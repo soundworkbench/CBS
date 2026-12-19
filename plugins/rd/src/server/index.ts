@@ -1,5 +1,11 @@
 export { createDrawingPkgActions } from './plugin-drawing-pkg-actions';
-export { PluginRdWorkbenchServer, default } from './plugin';
+export { PluginRdWorkbenchServer, PluginRdWorkbenchServer as PluginRdServer, default } from './plugin';
+export {
+  RdPolicyGateRegistry,
+  type PolicyGateEvaluator,
+  type PolicyGateInput,
+  type PolicyGateResult,
+} from './policy-gate';
 export {
   RD_WORKBENCH_COLLECTIONS,
   RD_WORKBENCH_COLLECTION_NAMES,

@@ -1,4 +1,5 @@
 import { projectScope } from './project-scope';
+import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
 import { weeklyBoardSnapshots, weeklyHistory } from './weekly';
 import { identifier } from './meegle-writeback/contract';
 import { projectSchedules } from './project-release';
@@ -443,6 +444,7 @@ async function loadIpdProjectDetail(db: Database, projectId: string) {
 }
 
 export interface CreateIpdEngineActionsOptions {
+  policyGate?: RdPolicyGateRegistry;
   fetchFn?: typeof fetch;
 }
 
@@ -635,6 +637,9 @@ export function createIpdEngineActions(
       try {
         const body = getRequestBody(ctx);
         const actor = await resolveIpdActorFromContext(ctx, db);
+        if (options.policyGate?.enabled && !await checkPolicyGate(
+          options.policyGate, ctx, db, 'rd.ipd.node_update', String(body.projectId ?? '').trim(), body,
+        )) return next();
         sendJson(ctx, await updateWorkflowNode(db, body as any, actor,
           ctx.request.method === 'POST' && typeof ctx.state.nodeEditRole === 'string'
             ? ctx.state.nodeEditRole : undefined));
@@ -686,6 +691,9 @@ export function createIpdEngineActions(
           await next();
           return;
         }
+        if (options.policyGate?.enabled && !await checkPolicyGate(
+          options.policyGate, ctx, db, 'rd.ipd.tr_evaluate', projectId.trim(), { projectId, nodeKey }, null,
+        )) return next();
         sendJson(ctx, await evaluateTrGateReadiness(db, projectId, nodeKey));
       } catch (err) {
         handleActionError(ctx, err);
@@ -707,6 +715,10 @@ export function createIpdEngineActions(
         }
         const { projectId: _p, nodeKey: _n, ...strictDecisionBody } = rawBody;
         const actor = await resolveIpdActorFromContext(ctx, db);
+        // The readiness query and the actual decision are separate host actions.
+        if (options.policyGate?.enabled && !await checkPolicyGate(
+          options.policyGate, ctx, db, 'rd.ipd.tr_evaluate', projectId, { ...strictDecisionBody, projectId, nodeKey },
+        )) return next();
         sendJson(ctx, await approveTrGate(db, projectId, nodeKey, actor, strictDecisionBody as any));
       } catch (err) {
         handleActionError(ctx, err);

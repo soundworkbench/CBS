@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import type { RdPolicyGateRegistry } from './policy-gate';
 import type { ActionContext, Plugin } from '@nocobase/server';
 import { ACCESS_CONTROL_ACTION_NAMES, createAccessControlActions } from './access-control/actions';
 import { GTM_ACTION_NAMES, createGtmActions } from './gtm/actions';
@@ -339,6 +340,7 @@ function mergeUniqueActions(
 
 export function createWave4Actions(
   pluginOrDb: Wave4PluginOrDb,
+  policyGate?: RdPolicyGateRegistry,
 ): Record<string, ResourcerActionHandler> {
   const db = resolvePluginDb(pluginOrDb);
   return mergeUniqueActions(
@@ -346,7 +348,7 @@ export function createWave4Actions(
       createDocRmaPilotActions(pluginOrDb),
       createIntelIntakeActions(pluginOrDb, { env: {} }),
       createWave4ReadinessActions(pluginOrDb),
-      createCommercialLoopActions(pluginOrDb),
+      createCommercialLoopActions(pluginOrDb, policyGate),
       createDrawingDiffActions(pluginOrDb),
       createAiPrereviewActions(pluginOrDb),
       createEcnImpactActions(pluginOrDb),

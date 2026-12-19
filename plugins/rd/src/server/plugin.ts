@@ -1,4 +1,5 @@
 import { createConfigActions } from './admin-config/actions';
+import { RdPolicyGateRegistry, type PolicyGateEvaluator } from './policy-gate';
 import { isSignoffSession, personalActions } from './plm/signoff-access';
 import { scheduleReminders } from './plm/signoff-reminders';
 import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collections';
@@ -117,6 +118,12 @@ const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
 );
 
 export class PluginRdWorkbenchServer extends Plugin {
+  readonly policyGate = new RdPolicyGateRegistry();
+
+  registerPolicyGate(evaluator: PolicyGateEvaluator): () => void {
+    return this.policyGate.register(evaluator);
+  }
+
   private readonly snapshots = new SnapshotCache();
   private readonly readCache = new RdReadCache({
     onInvalidate: (namespaces) => {
@@ -191,7 +198,9 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.registerShell();
 
     // 2. Define resourcer resource `rdWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
-    const createActions = (db: Database): Record<string, ActionHandler> => ({
+    const createActions = (db: Database): Record<string, ActionHandler> => {
+      const wave4 = createWave4Actions(db, this.policyGate);
+      return {
         ...createConfigActions(db),
         ...writebackActions(db),
         // ---- RD Snapshot ----
@@ -529,9 +538,9 @@ export class PluginRdWorkbenchServer extends Plugin {
         },
 
         ...catalogActions(db),
-        ...createPlmCoreActions(db),
+        ...createPlmCoreActions(db, this.policyGate),
         ...createPlmVaultAndP3Actions(db),
-        ...createIpdEngineActions(db),
+        ...createIpdEngineActions(db, process.env, { policyGate: this.policyGate }),
         ...createIpdOpsActions(db, {
           createEcrHook: async ({ issue, metadata, actor, note, transaction }) => {
             const targetMaterial = (
@@ -563,7 +572,20 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createDrawingPkgActions(db),
         ...createWave2Actions(db),
         ...createWave3Actions(db),
-        ...createWave4Actions(db),
+        ...wave4,
+        // Reuse the guarded handlers and their lock checks for both status changes and freezing.
+        businessCasesTransition: async (ctx, next) => {
+          const { action, status } = getRequestBody(ctx);
+          if (action === undefined && (status === 'draft' || status === 'under_review')) {
+            return wave4.businessCaseUpdate(ctx, next);
+          }
+          if ((action === undefined || action === 'freeze') &&
+              (status === undefined || status === 'baseline_frozen')) {
+            return wave4.businessCaseFreeze(ctx, next);
+          }
+          sendError(ctx, 400, 'INVALID_INPUT', '商业论证状态流转参数无效');
+          await next();
+        },
         ...createV2272Actions(db),
         ...createProductWorkbenchActions(db),
         ...createTechTreeActions(db),
@@ -598,7 +620,8 @@ export class PluginRdWorkbenchServer extends Plugin {
           }
           await next();
         },
-    });
+      };
+    };
     const actions = createActions(this.db);
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
