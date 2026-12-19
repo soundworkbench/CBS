@@ -47,6 +47,7 @@ import {
   QMS_NCR_SOURCE_STAGES,
   QMS_NCR_STATUS_LABELS,
   QMS_NCR_STATUSES,
+  type QmsPartPlmContext,
   type QmsCapaRecord,
   type QmsMrbDecision,
   type QmsMrbReviewRecord,
@@ -55,6 +56,7 @@ import {
   type QmsNcrStatus,
 } from '../../shared/types';
 import {
+  lookupPartPlmContext,
   createQmsNcr,
   escalateQmsNcrToCapa,
   fetchQmsNcrDetail,
@@ -70,6 +72,7 @@ import {
 import type { QmsPageProps } from './DashboardPage';
 
 export interface NcrPageApi {
+  readonly lookupPartPlmContext: typeof lookupPartPlmContext;
   readonly listNcr: (params?: QmsNcrListParams, signal?: AbortSignal) => Promise<{ items: QmsNcrRecord[]; total: number; page?: number; pageSize?: number }>;
   readonly getNcr: (id: number, signal?: AbortSignal) => Promise<{ item: QmsNcrRecord; reviews: QmsMrbReviewRecord[]; linkedCapa: QmsCapaRecord | null }>;
   readonly createNcr: (payload: CreateNcrPayload) => Promise<{ item: QmsNcrRecord }>;
@@ -80,6 +83,7 @@ export interface NcrPageApi {
 }
 
 const DEFAULT_NCR_API: NcrPageApi = {
+  lookupPartPlmContext,
   listNcr: fetchQmsNcrList,
   getNcr: fetchQmsNcrDetail,
   createNcr: createQmsNcr,
@@ -111,7 +115,56 @@ function ncrStatusTone(status: QmsNcrStatus): 'ok' | 'warn' | 'danger' | 'info' 
   }
 }
 
+function PartPlmLookup({ partCode, lookup, onSync }: {
+  partCode: string;
+  lookup: typeof lookupPartPlmContext;
+  onSync?: (result: QmsPartPlmContext) => void;
+}) {
+  const [result, setResult] = useState<QmsPartPlmContext>();
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const pending = useRef<AbortController>();
+  useEffect(() => () => pending.current?.abort(), []);
+
+  const sync = async () => {
+    const controller = new AbortController();
+    pending.current = controller;
+    setLoading(true);
+    setError('');
+    setResult(undefined);
+    try {
+      const data = await lookup(partCode.trim(), controller.signal);
+      if (!controller.signal.aborted) {
+        setResult(data);
+        onSync?.(data);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '查询 PLM 失败');
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  };
+  return (
+    <div className="qms-field">
+      <Button type="button" size="sm" variant="outline" onClick={() => void sync()} disabled={loading || !partCode.trim()}>
+        {loading ? '正在同步…' : '同步 PLM 防爆画像与 BOM 反查'}
+      </Button>
+      {error && <span role="alert">{error}</span>}
+      {result && (
+        <div role="status">
+          <StatusPill tone={result.exProof ? 'danger' : 'neutral'}>
+            {result.exProof ? '命中防爆锁' : '未命中防爆锁'}
+          </StatusPill>
+          <div>判定依据：{result.evidence.join('、') || '暂无'}</div>
+          <div>受影响整机：{result.bomUnavailable ? 'BOM 反查暂不可用' : result.affectedProducts.join('、') || '暂无'}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface NcrFormState {
+  syncedExPart?: string;
   title: string;
   sourceStage: QmsNcrSourceStage;
   partCode: string;
@@ -654,7 +707,9 @@ export function NcrPage({
         : null,
     [rows, editingNcrId, detailData],
   );
-  const isExFlagLocked =
+  const plmLocked = Boolean(form.syncedExPart && form.syncedExPart === form.partCode.trim()) ||
+    (drawerMode === 'edit' && Boolean(editingRecord?.plmExLocked));
+  const isExFlagLocked = plmLocked ||
     drawerMode === 'edit' && Boolean(editingRecord?.isExplosionProof) && !capabilities.canApproveExConcession;
 
   const updateFormField = <K extends keyof NcrFormState>(key: K, value: NcrFormState[K]) => {
@@ -1123,6 +1178,9 @@ export function NcrPage({
 
         <div className="qms-section-box">
           <h3 className="qms-section-title">受影响整机 / BOM 反查摘要与现象描述</h3>
+          {capabilities.canLookupPlm && (
+            <PartPlmLookup key={record.id} partCode={record.partCode} lookup={api.lookupPartPlmContext} />
+          )}
           <div>{record.whereUsedSummary || '暂无受影响整机反查摘要'}</div>
           <div className="qms-muted-text">{record.description || '暂无补充现象描述'}</div>
         </div>
@@ -1368,10 +1426,26 @@ export function NcrPage({
         </div>
       </div>
 
+      {capabilities.canLookupPlm && (
+        <PartPlmLookup
+          key={`${drawerMode}-${editingNcrId}-${form.partCode}`}
+          partCode={form.partCode}
+          lookup={api.lookupPartPlmContext}
+          onSync={(data) => {
+            setForm(prev => ({
+              ...prev,
+              syncedExPart: data.exProof ? prev.partCode.trim() : prev.syncedExPart,
+              isExplosionProof: data.exProof || prev.isExplosionProof,
+              whereUsedSummary: data.affectedProducts.join('、').slice(0, 1000) || prev.whereUsedSummary,
+            }));
+            setFormDirty(true);
+          }}
+        />
+      )}
       <Label className="qms-inline-row">
         <Switch
           aria-label="防爆安全关键件"
-          checked={form.isExplosionProof}
+          checked={isExFlagLocked || form.isExplosionProof}
           disabled={isExFlagLocked}
           onCheckedChange={(checked) => {
             if (isExFlagLocked && !checked) return;
@@ -1379,7 +1453,7 @@ export function NcrPage({
           }}
         />
         <span>
-          {isExFlagLocked
+          {plmLocked ? 'PLM 已锁定防爆安全关键件' : isExFlagLocked
             ? '防爆安全关键件标识已锁定（仅质量管理员可解除）'
             : '标记为防爆安全关键件（开启特采红线硬锁）'}
         </span>

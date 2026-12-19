@@ -1084,10 +1084,10 @@ export function ScarPage({
 
         {capabilities.canManageScar && !isTerminal && (
           <div className="qms-inline-row">
-            {(record.status === 'draft' || record.status === 'sqe_rejected') && (
+            {(record.status === 'draft' || record.status === 'issued' || record.status === 'sqe_rejected') && (
               <Button size="sm" disabled={submitting} onClick={() => void handleIssueScar(record)}>
                 <Send size={14} aria-hidden />
-                {record.status === 'sqe_rejected' ? '重新下发（刷新令牌）' : '下发供应改善'}
+                {record.status === 'draft' ? '下发供应改善' : '重新签发外部令牌'}
               </Button>
             )}
             {record.status === 'verifying' && (
@@ -1281,7 +1281,7 @@ export function ScarPage({
               <div className="qms-inline-row">
                 <Button
                   size="sm"
-                  disabled={submitting}
+                  disabled={submitting || !activeLot.lotNo.trim()}
                   onClick={() => void handleRecordLot(record, true)}
                 >
                   <CheckCircle2 size={14} aria-hidden />
@@ -1290,7 +1290,7 @@ export function ScarPage({
                 <Button
                   variant="destructive"
                   size="sm"
-                  disabled={submitting}
+                  disabled={submitting || !activeLot.lotNo.trim()}
                   onClick={() => void handleRecordLot(record, false)}
                 >
                   <XCircle size={14} aria-hidden />

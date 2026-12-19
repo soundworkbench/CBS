@@ -129,6 +129,49 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     }
   });
 
+  it('looks up the PLM safety evidence and BOM, locking the NCR form', async () => {
+    const lookupPartPlmContext = vi.fn(async () => ({
+      exProof: true, evidence: ['防爆证书命中'], affectedProducts: ['TOP-A 整机'],
+    }));
+    render(<NcrPage capabilities={computeQmsCapabilities(['qms_qe'])} api={{
+      listNcr: async () => ({ items: [], total: 0 }), lookupPartPlmContext,
+    }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '登记不合格品' }));
+    fireEvent.change(await screen.findByLabelText('物料编码'), { target: { value: 'PART-A' } });
+    fireEvent.click(screen.getByRole('button', { name: '同步 PLM 防爆画像与 BOM 反查' }));
+    expect(await screen.findByText(/判定依据：防爆证书命中/)).toBeTruthy();
+    expect(lookupPartPlmContext).toHaveBeenCalledWith('PART-A', expect.anything());
+    expect((screen.getByLabelText('受影响整机 / BOM 反查摘要') as HTMLTextAreaElement).value).toBe('TOP-A 整机');
+    expect(screen.getByLabelText('防爆安全关键件').getAttribute('aria-checked')).toBe('true');
+    expect((screen.getByLabelText('防爆安全关键件') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('launches an ECR with the displayed CAPA version and shows its linked number', async () => {
+    const launchCapaEcr = vi.fn(async () => ({
+      item: { ...SAMPLE_CAPA_1, linkedEcrNo: 'ECR-TEST', rowVersion: 2 }, ecrNo: 'ECR-TEST',
+    }));
+    render(<CapaPage capabilities={computeQmsCapabilities(['qms_qe'])} api={{
+      listCapa: async () => ({ items: [SAMPLE_CAPA_1], total: 1 }),
+      getCapa: async () => ({ item: SAMPLE_CAPA_1, sourceNcr: null }), launchCapaEcr,
+    }} />);
+    fireEvent.click(await screen.findByText(SAMPLE_CAPA_1.title));
+    fireEvent.click(await screen.findByRole('button', { name: '一键发起 PLM ECR' }));
+    expect(await screen.findByText('ECR-TEST')).toBeTruthy();
+    expect(launchCapaEcr).toHaveBeenCalledWith({ capaId: 21, expectedVersion: 1 });
+    expect(screen.queryByRole('button', { name: '一键发起 PLM ECR' })).toBeNull();
+  });
+
+  it('filters training by the command palette search and reports PLM catch-up results', async () => {
+    window.history.replaceState({}, '', '/qms/training?search=DOC%2DTEST');
+    const listTasks = vi.fn(async () => ({ items: [], total: 0, page: 1, pageSize: 20 }));
+    const syncPlmDocReleases = vi.fn(async () => ({ createdCount: 1, dispatchedCount: 2 }));
+    render(<TrainingPage capabilities={computeQmsCapabilities(['qms_doc_ctrl'])} api={{ listTasks, syncPlmDocReleases }} />);
+    await waitFor(() => expect(listTasks).toHaveBeenCalledWith(expect.objectContaining({ search: 'DOC-TEST' }), expect.anything()));
+    fireEvent.click(screen.getByRole('button', { name: '补拉 PLM 图档发布' }));
+    expect(await screen.findByText('新增 1 份图档，派发 2 条签收任务')).toBeTruthy();
+    expect(syncPlmDocReleases).toHaveBeenCalledOnce();
+  });
+
   it('renders SystemBlueprintPage iframe with strict sandbox (zero allow-same-origin)', async () => {
     render(
       <SystemBlueprintPage
@@ -1522,6 +1565,10 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       expect(issueScar).toHaveBeenCalledWith({ scarId: 31, expectedVersion: 1 });
       expect(screen.getByTestId('qms-scar-issued-token').textContent).toContain('one-time-demo-token-abc123');
     });
+
+    fireEvent.click(await screen.findByRole('button', { name: '重新签发外部令牌' }));
+    await waitFor(() => expect(issueScar).toHaveBeenLastCalledWith({ scarId: 31, expectedVersion: 2 }));
+    await waitFor(() => expect((screen.getByRole('button', { name: '重新签发外部令牌' }) as HTMLButtonElement).disabled).toBe(false));
 
     // Click cancel -> ConfirmDangerDialog enforces >= 2 chars reason
     fireEvent.click(screen.getByRole('button', { name: /作废单据/ }));

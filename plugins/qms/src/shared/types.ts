@@ -134,6 +134,7 @@ export interface QmsNcrRecord {
   readonly whereUsedSummary: string;
   readonly lotNo: string;
   readonly defectQty: number;
+  readonly plmExLocked?: boolean;
   readonly isExplosionProof: boolean;
   readonly quarantineLocation: string;
   readonly description: string;
@@ -161,7 +162,15 @@ export interface QmsMrbReviewRecord {
   readonly reviewedAt: string;
 }
 
+export interface QmsPartPlmContext {
+  readonly exProof: boolean;
+  readonly evidence: string[];
+  readonly affectedProducts: string[];
+  readonly bomUnavailable?: boolean;
+}
+
 export interface QmsCapaRecord {
+  readonly linkedEcrNo?: string;
   readonly id: number;
   readonly capaCode: string;
   readonly title: string;

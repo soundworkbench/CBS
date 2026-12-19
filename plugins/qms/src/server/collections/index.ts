@@ -12,6 +12,7 @@ import {
 } from '../../shared/types';
 
 export const QMS_CORE_INDEX_NAMES = [
+  'uq_qms_plm_cursor_key',
   'uq_qms_ncr_code',
   'idx_qms_ncr_status',
   'idx_qms_ncr_part',
@@ -82,6 +83,7 @@ export const qmsNcrCollection: CollectionOptions = {
     { type: 'text', name: 'where_used_summary', allowNull: false, defaultValue: '' },
     { type: 'string', name: 'lot_no', allowNull: false, defaultValue: '' },
     { type: 'integer', name: 'defect_qty', allowNull: false, defaultValue: 1 },
+    { type: 'boolean', name: 'plm_ex_locked', allowNull: false, defaultValue: false },
     { type: 'boolean', name: 'is_explosion_proof', allowNull: false, defaultValue: false },
     { type: 'string', name: 'quarantine_location', allowNull: false, defaultValue: '' },
     { type: 'text', name: 'description', allowNull: false, defaultValue: '' },
@@ -146,6 +148,7 @@ export const qmsCapaCollection: CollectionOptions = {
     { type: 'text', name: 'permanent_actions', allowNull: false, defaultValue: '' },
     { type: 'text', name: 'effectiveness_note', allowNull: false, defaultValue: '' },
     { type: 'boolean', name: 'requires_ecn', allowNull: false, defaultValue: false },
+    { type: 'string', name: 'linked_ecr_no', allowNull: false, defaultValue: '' },
     { type: 'string', name: 'linked_ecn_code', allowNull: false, defaultValue: '' },
     { type: 'string', name: 'linked_ecn_status', allowNull: false, defaultValue: 'none' },
     { type: 'string', name: 'status', allowNull: false, defaultValue: 'open' },
@@ -282,6 +285,20 @@ export const qmsTrainingTasksCollection: CollectionOptions = {
   ],
 };
 
+export const qmsPlmSyncCursorsCollection: CollectionOptions = {
+  name: 'qms_plm_sync_cursors',
+  title: 'PLM 图档同步游标',
+  createdAt: false,
+  updatedAt: false,
+  indexes: [{ name: 'uq_qms_plm_cursor_key', fields: ['cursor_key'], unique: true }],
+  fields: [
+    { type: 'string', name: 'cursor_key', allowNull: false },
+    { type: 'text', name: 'last_cursor', allowNull: true },
+    { type: 'date', name: 'synced_at', allowNull: true },
+    { type: 'integer', name: 'row_version', allowNull: false, defaultValue: 1 },
+  ],
+};
+
 export const QMS_CORE_COLLECTIONS: readonly CollectionOptions[] = [
   qmsNcrCollection,
   qmsMrbReviewsCollection,
@@ -290,6 +307,7 @@ export const QMS_CORE_COLLECTIONS: readonly CollectionOptions[] = [
   qmsTrainingDocsCollection,
   qmsTrainingSubscriptionsCollection,
   qmsTrainingTasksCollection,
+  qmsPlmSyncCursorsCollection,
 ];
 
 const ncrStageSql = QMS_NCR_SOURCE_STAGES.map((v) => `'${v}'`).join(', ');
@@ -339,6 +357,7 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE "qms_ncr" ADD COLUMN IF NOT EXISTS "plm_ex_locked" BOOLEAN NOT NULL DEFAULT FALSE`,
   `ALTER TABLE "qms_ncr" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_ncr_code" ON "qms_ncr" ("ncr_code")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_ncr_status" ON "qms_ncr" ("status", "created_at")`,
@@ -403,6 +422,7 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE "qms_capa" ADD COLUMN IF NOT EXISTS "linked_ecr_no" VARCHAR(100) NOT NULL DEFAULT ''`,
   `ALTER TABLE "qms_capa" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_capa_code" ON "qms_capa" ("capa_code")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_status" ON "qms_capa" ("status", "created_at")`,
@@ -464,6 +484,14 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_scar_active_ncr" ON "qms_scar" ("source_ncr_id") WHERE "source_ncr_id" IS NOT NULL AND "status" <> 'cancelled'`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_scar_created" ON "qms_scar" ("created_at")`,
 
+  `CREATE TABLE IF NOT EXISTS "qms_plm_sync_cursors" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "cursor_key" VARCHAR(64) NOT NULL,
+  "last_cursor" TEXT,
+  "synced_at" TIMESTAMPTZ,
+  "row_version" INTEGER NOT NULL DEFAULT 1
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_plm_cursor_key" ON "qms_plm_sync_cursors" ("cursor_key")`,
   `CREATE TABLE IF NOT EXISTS "qms_training_docs" (
   "id" BIGSERIAL PRIMARY KEY,
   "doc_code" VARCHAR(80) NOT NULL,

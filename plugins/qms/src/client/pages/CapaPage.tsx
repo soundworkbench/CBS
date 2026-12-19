@@ -50,6 +50,7 @@ import {
   type QmsNcrRecord,
 } from '../../shared/types';
 import {
+  launchCapaEcr,
   closeQmsCapa,
   createQmsCapa,
   fetchQmsCapaDetail,
@@ -62,6 +63,7 @@ import {
 import type { QmsPageProps } from './DashboardPage';
 
 export interface CapaPageApi {
+  readonly launchCapaEcr: typeof launchCapaEcr;
   readonly listCapa: (params?: QmsCapaListParams, signal?: AbortSignal) => Promise<{ items: QmsCapaRecord[]; total: number; page?: number; pageSize?: number }>;
   readonly getCapa: (id: number, signal?: AbortSignal) => Promise<{ item: QmsCapaRecord; sourceNcr: QmsNcrRecord | null }>;
   readonly createCapa: (payload: CreateCapaPayload) => Promise<{ item: QmsCapaRecord }>;
@@ -70,6 +72,7 @@ export interface CapaPageApi {
 }
 
 const DEFAULT_CAPA_API: CapaPageApi = {
+  launchCapaEcr,
   listCapa: fetchQmsCapaList,
   getCapa: fetchQmsCapaDetail,
   createCapa: createQmsCapa,
@@ -636,6 +639,28 @@ export function CapaPage({
     }
   };
 
+  const handleLaunchEcr = async (target: QmsCapaRecord) => {
+    if (formDirty || formOwnerId !== target.id || inspectedIdRef.current !== target.id) return;
+    setSubmitting(true);
+    setFeedback(null);
+    setVersionConflict(null);
+    try {
+      const { item } = await api.launchCapaEcr({ capaId: target.id, expectedVersion: formVersion ?? target.rowVersion });
+      if (inspectedIdRef.current === target.id) {
+        setDetailData(prev => prev?.item.id === target.id ? { ...prev, item } : prev);
+        setFormVersion(item.rowVersion);
+      }
+      await loadList();
+    } catch (err) {
+      if (inspectedIdRef.current !== target.id) return;
+      const message = err instanceof Error ? err.message : '发起 PLM ECR 失败';
+      if (isVersionConflictError(err)) setVersionConflict({ message, targetId: target.id });
+      else setFeedback({ variant: 'destructive', text: message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleCloseCapa = async (target: QmsCapaRecord) => {
     if (formOwnerId !== target.id || inspectedIdRef.current !== target.id) {
       setFeedback({
@@ -802,6 +827,18 @@ export function CapaPage({
 
         <StageProgressBar currentStage={form.currentStage} status={record.status} />
 
+        {record.linkedEcrNo ? (
+          <div>已关联 PLM ECR：<span className="qms-code-mono">{record.linkedEcrNo}</span></div>
+        ) : capabilities.canLaunchCapaEcr && !isClosed && (
+          <div className="qms-inline-row">
+            <Button size="sm" variant="outline" disabled={submitting || formDirty || formOwnerId !== record.id}
+              onClick={() => void handleLaunchEcr(record)}>
+              一键发起 PLM ECR
+            </Button>
+            {formDirty && <span>请先保存进度再发起变更</span>}
+          </div>
+        )}
+
         {isEcnBlocking && (
           <Alert variant="destructive" data-testid="qms-ecn-gate-banner">
             <AlertTitle className="qms-inline-row">
@@ -810,7 +847,7 @@ export function CapaPage({
             </AlertTitle>
             <AlertDescription>
               该 CAPA 需要工程变更（{form.linkedEcnCode || '未填 ECN 编号'}，当前状态：
-              {QMS_ECN_STATUS_LABELS[form.linkedEcnStatus]}）。在 PLM ECN 状态变为“已发布”前，系统将拒绝结案，防止图纸未发布而 CAPA 先结案。
+              {QMS_ECN_STATUS_LABELS[form.linkedEcnStatus]}）。结案时将实时核验关联 ECN 是否已生效。
             </AlertDescription>
           </Alert>
         )}

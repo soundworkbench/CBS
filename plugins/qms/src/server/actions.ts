@@ -2,6 +2,9 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
   QMS_AUDIT_READ_ROLES,
+  QMS_ROLES,
+  QMS_ECR_ROLES,
+  QMS_SYNC_ROLES,
   QMS_CAPA_WRITE_ROLES,
   QMS_MRB_REVIEW_ROLES,
   QMS_NCR_WRITE_ROLES,
@@ -16,6 +19,8 @@ import {
   requireQmsRole,
   resolveTrustedQmsActor,
 } from './access-control';
+import { lookupPartPlmContext, requireBridge, type PlmBridge } from './plm-bridge';
+import { syncPlmDocReleases } from './plm-bridge/training';
 import { resolveQmsBlueprintHtml } from './blueprint';
 import {
   cancelScarRecord,
@@ -33,6 +38,7 @@ import {
   getScarDetail,
   getTrainingMatrix,
   issueScarRecord,
+  launchCapaEcr,
   listCapaRecords,
   listNcrRecords,
   listScarRecords,
@@ -103,8 +109,47 @@ function handleActionError(ctx: ActionContext, err: unknown, fallbackMessage: st
   sendError(ctx, 500, 'INTERNAL_ERROR', fallbackMessage);
 }
 
-export function createQmsActions(db: Database) {
+export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) => PlmBridge | undefined = () => undefined) {
   return {
+    lookupPartPlmContext: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '物料画像仅支持 GET 请求');
+        await requireQmsRole(ctx, db, QMS_ROLES);
+        const { partCode } = readParams(ctx);
+        if (typeof partCode !== 'string' || !partCode.trim() || partCode.trim().length > 80) {
+          throw new QmsAccessError('VALIDATION_ERROR', 400, '请填写不超过 80 个字符的物料编码');
+        }
+        ctx.set?.('Cache-Control', 'no-store');
+        sendJson(ctx, await lookupPartPlmContext(requireBridge(bridgeFor(ctx)), partCode.trim()));
+      } catch (err) {
+        handleActionError(ctx, err, 'PLM 物料画像查询失败');
+      }
+      await next();
+    },
+
+    launchCapaEcr: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '发起 ECR 仅支持 POST 请求');
+        const actor = await requireQmsRole(ctx, db, QMS_ECR_ROLES);
+        sendJson(ctx, await launchCapaEcr(db, actor, readBody(ctx), bridgeFor(ctx)));
+      } catch (err) {
+        handleActionError(ctx, err, '发起 PLM ECR 失败');
+      }
+      await next();
+    },
+
+    syncPlmDocReleases: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '补拉图档仅支持 POST 请求');
+        const actor = await requireQmsRole(ctx, db, QMS_SYNC_ROLES);
+        if (Object.keys(readBody(ctx)).length) throw new QmsAccessError('VALIDATION_ERROR', 400, '补拉图档无需传入参数');
+        sendJson(ctx, await syncPlmDocReleases(db, actor, requireBridge(bridgeFor(ctx))));
+      } catch (err) {
+        handleActionError(ctx, err, '补拉 PLM 图档发布失败');
+      }
+      await next();
+    },
+
     /**
      * GET /api/qmsWorkbench:systemBlueprint
      * Anonymous -> 401; any authenticated non-guest user -> 200 neutral HTML (or private override).
@@ -311,7 +356,7 @@ export function createQmsActions(db: Database) {
           return;
         }
         const actor = await requireQmsRole(ctx, db, QMS_NCR_WRITE_ROLES);
-        const item = await createNcrRecord(db, actor, readBody(ctx));
+        const item = await createNcrRecord(db, actor, readBody(ctx), bridgeFor(ctx));
         sendJson(ctx, { item }, 201);
       } catch (err) {
         handleActionError(ctx, err, '新建不合格品失败');
@@ -331,7 +376,7 @@ export function createQmsActions(db: Database) {
           return;
         }
         const actor = await requireQmsRole(ctx, db, QMS_NCR_WRITE_ROLES);
-        const item = await updateNcrRecord(db, actor, readBody(ctx));
+        const item = await updateNcrRecord(db, actor, readBody(ctx), bridgeFor(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
         handleActionError(ctx, err, '更新不合格品失败');
@@ -501,7 +546,7 @@ export function createQmsActions(db: Database) {
           return;
         }
         const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
-        const item = await closeCapaRecord(db, actor, readBody(ctx));
+        const item = await closeCapaRecord(db, actor, readBody(ctx), bridgeFor(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
         handleActionError(ctx, err, 'CAPA 结案失败');

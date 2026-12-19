@@ -41,6 +41,7 @@ export const QMS_RESTRICTED_REST_COLLECTIONS = [
   'qms_training_docs',
   'qms_training_subscriptions',
   'qms_training_tasks',
+  'qms_plm_sync_cursors',
 ] as const;
 
 export const qmsAuditLogsCollection: CollectionOptions = {

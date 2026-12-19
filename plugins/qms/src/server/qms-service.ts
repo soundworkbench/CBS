@@ -48,49 +48,12 @@ import {
   QmsAccessError,
   redactPiiText,
   sanitizePlainText,
-  toPlainRow,
   type TrustedQmsActor,
 } from './access-control';
+import { execSql, withQmsTransaction } from './db';
+import { createPlmEcr, lookupPartPlmContext, requireBridge, requireEffectiveEcn, type PlmBridge } from './plm-bridge';
 
 type RawRow = Record<string, unknown>;
-
-async function execSql(
-  db: Database,
-  sql: string,
-  bind: unknown[] = [],
-  transaction?: unknown,
-): Promise<RawRow[]> {
-  if (!db?.sequelize || typeof db.sequelize.query !== 'function') {
-    throw new QmsAccessError('DB_UNAVAILABLE', 500, '质量工作台数据库连接不可用');
-  }
-  const result = await db.sequelize.query(sql, {
-    bind,
-    ...(transaction ? { transaction } : {}),
-  } as Record<string, unknown>);
-  if (Array.isArray(result)) {
-    if (Array.isArray(result[0])) {
-      return (result[0] as unknown[]).map((row) => toPlainRow(row));
-    }
-    return (result as unknown[]).map((row) => toPlainRow(row));
-  }
-  if (result && typeof result === 'object' && Array.isArray((result as { rows?: unknown[] }).rows)) {
-    return ((result as { rows: unknown[] }).rows).map((row) => toPlainRow(row));
-  }
-  return [];
-}
-
-async function withQmsTransaction<T>(
-  db: Database,
-  fn: (transaction?: unknown) => Promise<T>,
-): Promise<T> {
-  const seq = db?.sequelize as
-    | { transaction?: <R>(cb: (t: unknown) => Promise<R>) => Promise<R> }
-    | undefined;
-  if (seq && typeof seq.transaction === 'function') {
-    return seq.transaction((t) => fn(t));
-  }
-  return fn(undefined);
-}
 
 function toIsoString(val: unknown): string {
   if (!val) return '';
@@ -112,6 +75,7 @@ function mapNcrRow(row: RawRow): QmsNcrRecord {
     lotNo: String(row.lot_no ?? ''),
     defectQty: Number(row.defect_qty ?? 1),
     isExplosionProof: Boolean(row.is_explosion_proof),
+    plmExLocked: Boolean(row.plm_ex_locked),
     quarantineLocation: String(row.quarantine_location ?? ''),
     description: String(row.description ?? ''),
     status: (QMS_NCR_STATUSES.includes(String(row.status) as QmsNcrStatus)
@@ -178,6 +142,7 @@ function mapCapaRow(row: RawRow): QmsCapaRecord {
     permanentActions: String(row.permanent_actions ?? ''),
     effectivenessNote: String(row.effectiveness_note ?? ''),
     requiresEcn: Boolean(row.requires_ecn),
+    linkedEcrNo: String(row.linked_ecr_no ?? ''),
     linkedEcnCode: String(row.linked_ecn_code ?? ''),
     linkedEcnStatus: (QMS_ECN_STATUSES.includes(String(row.linked_ecn_status) as QmsEcnStatus)
       ? String(row.linked_ecn_status)
@@ -515,12 +480,20 @@ export async function getNcrDetail(
   return { item, reviews: reviewRows.map(mapMrbRow), linkedCapa };
 }
 
+async function ncrPlmContext(bridge: PlmBridge | undefined, partCode?: string) {
+  if (!bridge || !partCode) return;
+  // Local recording remains available when RD is offline or denies access.
+  return lookupPartPlmContext(bridge, cleanCode(partCode, 100)).catch(() => undefined);
+}
+
 export async function createNcrRecord(
   db: Database,
   actor: TrustedQmsActor,
   rawInput: unknown,
+  bridge?: PlmBridge,
 ): Promise<QmsNcrRecord> {
   const input = parseOrThrow(createNcrSchema, rawInput);
+  const plm = await ncrPlmContext(bridge, input.partCode);
   const ncrCode = cleanCode(input.ncrCode || generateBusinessCode('NCR'), 64);
   const nowIso = new Date().toISOString();
 
@@ -531,12 +504,12 @@ export async function createNcrRecord(
         "ncr_code", "title", "source_stage", "part_code", "part_name",
         "where_used_summary", "lot_no", "defect_qty", "is_explosion_proof",
         "quarantine_location", "description", "status", "owner_user_id",
-        "owner_name", "created_by_user_id", "created_at", "updated_at", "createdAt", "updatedAt"
+        "owner_name", "created_by_user_id", "created_at", "updated_at", "createdAt", "updatedAt", "plm_ex_locked"
       ) VALUES (
         $1, $2, $3, $4, $5,
         $6, $7, $8, $9,
         $10, $11, 'open', $12,
-        $13, $12, $14, $14, $14, $14
+        $13, $12, $14, $14, $14, $14, $15
       ) RETURNING *`,
       [
         ncrCode,
@@ -544,15 +517,16 @@ export async function createNcrRecord(
         input.sourceStage,
         cleanCode(input.partCode, 100),
         cleanText(input.partName, 200),
-        cleanText(input.whereUsedSummary, 1000),
+        cleanText(plm?.affectedProducts.join('、') || input.whereUsedSummary, 1000),
         cleanCode(input.lotNo, 100),
         input.defectQty,
-        input.isExplosionProof,
+        plm?.exProof || input.isExplosionProof,
         cleanText(input.quarantineLocation, 160),
         cleanText(input.description, 2000),
         actor.numericUserId,
         cleanText(actor.displayName, 120),
         nowIso,
+        plm?.exProof ?? false,
       ],
       tx,
     );
@@ -569,6 +543,7 @@ export async function createNcrRecord(
           partCode: created.partCode,
           defectQty: created.defectQty,
           isExplosionProof: created.isExplosionProof,
+          plm,
           status: created.status,
           ownerName: created.ownerName,
         },
@@ -584,8 +559,10 @@ export async function updateNcrRecord(
   db: Database,
   actor: TrustedQmsActor,
   rawInput: unknown,
+  bridge?: PlmBridge,
 ): Promise<QmsNcrRecord> {
   const input = parseOrThrow(updateNcrSchema, rawInput);
+  const plm = await ncrPlmContext(bridge, input.partCode);
   return withQmsTransaction(db, async (tx) => {
     const existingRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 FOR UPDATE`, [input.id], tx);
     if (!existingRows.length) {
@@ -597,7 +574,8 @@ export async function updateNcrRecord(
       throw new QmsAccessError('INVALID_STATE', 409, '已关闭或已作废的不合格品单禁止修改');
     }
 
-    const nextIsExplosionProof = input.isExplosionProof ?? before.isExplosionProof;
+    const plmExLocked = Boolean(before.plmExLocked || plm?.exProof);
+    const nextIsExplosionProof = plmExLocked || (input.isExplosionProof ?? before.isExplosionProof);
     const isDowngradingExFlag = before.isExplosionProof && !nextIsExplosionProof;
     if (isDowngradingExFlag && !actor.capabilities.canApproveExConcession) {
       throw new QmsAccessError(
@@ -622,6 +600,7 @@ export async function updateNcrRecord(
         "quarantine_location" = $10,
         "description" = $11,
         "status" = $12,
+        "plm_ex_locked" = $14,
         "row_version" = "row_version" + 1,
         "updated_at" = $13,
         "updatedAt" = $13
@@ -633,7 +612,7 @@ export async function updateNcrRecord(
         input.sourceStage ?? before.sourceStage,
         cleanCode(input.partCode ?? before.partCode, 100),
         cleanText(input.partName ?? before.partName, 200),
-        cleanText(input.whereUsedSummary ?? before.whereUsedSummary, 1000),
+        cleanText(plm?.affectedProducts.join('、') || (input.whereUsedSummary ?? before.whereUsedSummary), 1000),
         cleanCode(input.lotNo ?? before.lotNo, 100),
         input.defectQty ?? before.defectQty,
         nextIsExplosionProof,
@@ -641,6 +620,7 @@ export async function updateNcrRecord(
         cleanText(input.description ?? before.description, 2000),
         input.status ?? before.status,
         nowIso,
+        plmExLocked,
       ],
       tx,
     );
@@ -657,6 +637,7 @@ export async function updateNcrRecord(
           status: after.status,
           defectQty: after.defectQty,
           isExplosionProof: after.isExplosionProof,
+          plm,
           actorName: actor.displayName,
         },
         reason: isDowngradingExFlag
@@ -1255,10 +1236,39 @@ export async function updateCapaRecord(
   });
 }
 
+const launchEcrSchema = z.object({
+  capaId: z.number().int().positive().safe(),
+  expectedVersion: z.number().int().positive().safe(),
+}).strict();
+
+export async function launchCapaEcr(db: Database, actor: TrustedQmsActor, rawInput: unknown, bridge?: PlmBridge) {
+  const input = parseOrThrow(launchEcrSchema, rawInput);
+  return withQmsTransaction(db, async (tx) => {
+    const [row] = await execSql(db, 'SELECT * FROM "qms_capa" WHERE "id" = $1 FOR UPDATE', [input.capaId], tx);
+    if (!row) throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的 8D/CAPA 记录');
+    const before = mapCapaRow(row);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+    if (before.linkedEcrNo) return { item: before, ecrNo: before.linkedEcrNo, idempotent: true };
+    if (before.status === 'closed') throw new QmsAccessError('ALREADY_CLOSED', 409, '已结案的 CAPA 不能发起 ECR');
+    const ecr = await createPlmEcr(requireBridge(bridge), before);
+    const [updated] = await execSql(db, `UPDATE "qms_capa" SET
+      "linked_ecr_no" = $2, "row_version" = "row_version" + 1, "updated_at" = NOW(), "updatedAt" = NOW()
+      WHERE "id" = $1 RETURNING *`, [before.id, ecr.ecrNo], tx);
+    const item = mapCapaRow(updated);
+    await appendQmsAuditLog(db, {
+      eventType: 'capa_recorded', actor, entityType: 'qms_capa', entityId: before.capaCode,
+      afterJson: { linkedEcrNo: ecr.ecrNo, ecrStatus: ecr.status, rowVersion: item.rowVersion },
+      reason: `CAPA ${before.capaCode} 发起 PLM ECR ${ecr.ecrNo}`,
+    }, tx);
+    return { item, ...ecr, idempotent: false };
+  });
+}
+
 export async function closeCapaRecord(
   db: Database,
   actor: TrustedQmsActor,
   rawInput: unknown,
+  bridge?: PlmBridge,
 ): Promise<QmsCapaRecord> {
   const input = parseOrThrow(closeCapaSchema, rawInput);
   return withQmsTransaction(db, async (tx) => {
@@ -1273,7 +1283,10 @@ export async function closeCapaRecord(
     }
 
     // Hard closure gate: CAPA requiring ECN cannot close until a linked PLM ECN is specified and released.
-    if (before.requiresEcn && (!before.linkedEcnCode.trim() || before.linkedEcnStatus !== 'released')) {
+    const liveCheck = before.requiresEcn && before.linkedEcnCode.trim() && bridge;
+    if (liveCheck) {
+      await requireEffectiveEcn(liveCheck, before.linkedEcnCode.trim());
+    } else if (before.requiresEcn && (!before.linkedEcnCode.trim() || before.linkedEcnStatus !== 'released')) {
       const ecnStatusLabel = QMS_ECN_STATUS_LABELS[before.linkedEcnStatus] ?? before.linkedEcnStatus;
       const ecnRef = before.linkedEcnCode.trim()
         ? `（${before.linkedEcnCode.trim()}，当前状态：${ecnStatusLabel}）`
@@ -1299,6 +1312,7 @@ export async function closeCapaRecord(
       `UPDATE "qms_capa" SET
         "status" = 'closed',
         "current_stage" = 8,
+        "linked_ecn_status" = CASE WHEN "requires_ecn" THEN 'released' ELSE "linked_ecn_status" END,
         "row_version" = "row_version" + 1,
         "closed_at" = $2,
         "updated_at" = $2,
@@ -1322,6 +1336,7 @@ export async function closeCapaRecord(
           status: after.status,
           currentStage: after.currentStage,
           linkedEcnStatus: after.linkedEcnStatus,
+          ...(liveCheck && { verifiedPlmEcn: before.linkedEcnCode }),
           actorName: actor.displayName,
         },
         reason: `8D/CAPA ${after.capaCode} 校验通过并结案`,
@@ -1890,6 +1905,8 @@ export async function recordScarLotResult(
   rawInput: unknown,
 ): Promise<QmsScarRecord> {
   const input = parseOrThrow(recordLotResultSchema, rawInput);
+  const lotLabel = cleanCode(input.lotNo, 100).trim();
+  if (!lotLabel) throw new QmsAccessError('VALIDATION_ERROR', 400, '来料批次号不能为空');
   const targetId = (input.scarId ?? input.id)!;
 
   return withQmsTransaction(db, async (tx) => {
@@ -1907,12 +1924,11 @@ export async function recordScarLotResult(
       );
     }
 
-    const lotLabel = cleanCode(input.lotNo, 100).trim();
     const normalizedLot = lotLabel.toUpperCase();
     const existingRecordedLots = parseStringArrayJson(rows[0]!.recorded_lots_json).map((item) =>
       item.trim().toUpperCase(),
     );
-    if (normalizedLot && existingRecordedLots.includes(normalizedLot)) {
+    if (existingRecordedLots.includes(normalizedLot)) {
       throw new QmsAccessError(
         'DUPLICATE_LOT',
         409,
@@ -1920,9 +1936,7 @@ export async function recordScarLotResult(
       );
     }
 
-    const nextRecordedLots = normalizedLot
-      ? [...existingRecordedLots, normalizedLot]
-      : existingRecordedLots;
+    const nextRecordedLots = [...existingRecordedLots, normalizedLot];
     const nextPassLots = input.passed ? before.consecutivePassLots + 1 : 0;
     const nowIso = new Date().toISOString();
 
@@ -2727,8 +2741,9 @@ export async function upsertTrainingSubscription(
 
 export async function publishTrainingDoc(
   db: Database,
-  actor: TrustedQmsActor,
+  actor: Pick<TrustedQmsActor, 'displayName' | 'numericUserId' | 'roleLabel'>,
   rawInput: unknown,
+  transaction?: unknown,
 ): Promise<{ doc: QmsTrainingDocRecord; tasks: QmsTrainingTaskRecord[]; dispatchedCount: number }> {
   const input = parseOrThrow(publishTrainingDocSchema, rawInput);
   const docCode = cleanCode(input.docCode, 80);
@@ -2756,21 +2771,7 @@ export async function publishTrainingDoc(
     dueAtIso = new Date(parsedDue).toISOString();
   }
 
-  return withQmsTransaction(db, async (tx) => {
-    const dupRows = await execSql(
-      db,
-      `SELECT "id" FROM "qms_training_docs" WHERE "doc_code" = $1 AND "doc_version" = $2 LIMIT 1`,
-      [docCode, docVersion],
-      tx,
-    );
-    if (dupRows.length) {
-      throw new QmsAccessError(
-        'DUPLICATE_TRAINING_DOC',
-        409,
-        `文档 ${docCode} 版本 ${docVersion} 已发布，禁止重复发布同一版本`,
-      );
-    }
-
+  const publish = async (tx?: unknown) => {
     const docRows = await execSql(
       db,
       `INSERT INTO "qms_training_docs" (
@@ -2778,7 +2779,7 @@ export async function publishTrainingDoc(
         "change_summary", "published_by_user_id", "published_by_name", "published_at",
         "created_at", "updated_at", "createdAt", "updatedAt"
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, $9, $9)
-      RETURNING *`,
+      ON CONFLICT ("doc_code", "doc_version") DO NOTHING RETURNING *`,
       [
         docCode,
         docName,
@@ -2792,6 +2793,10 @@ export async function publishTrainingDoc(
       ],
       tx,
     );
+    if (!docRows.length) {
+      throw new QmsAccessError('DUPLICATE_TRAINING_DOC', 409,
+        `文档 ${docCode} 版本 ${docVersion} 已发布，禁止重复发布同一版本`);
+    }
     const doc = mapTrainingDocRow(docRows[0]!);
 
     // Match active subscription matrix rows + optional explicit assigneeUserIds
@@ -2864,7 +2869,8 @@ export async function publishTrainingDoc(
     );
 
     return { doc, tasks, dispatchedCount: tasks.length };
-  });
+  };
+  return transaction ? publish(transaction) : withQmsTransaction(db, publish);
 }
 
 export async function listTrainingTasks(

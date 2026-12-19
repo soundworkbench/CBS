@@ -14,6 +14,8 @@ import {
   toPlainRow,
 } from './access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from './actions';
+import { hostPlmBridge } from './plm-bridge';
+import { DOC_RELEASED, publishPlmRelease } from './plm-bridge/training';
 import { getQmsPendingSummary, searchQmsRecords } from './qms-service';
 
 export {
@@ -113,6 +115,14 @@ async function recoverQmsRoleHeader(ctx: ActionContext, db: Database) {
 export default class PluginQmsWorkbench extends Plugin {
   private unregisterShell?: () => void;
 
+  private readonly onDocReleased = async (payload: unknown) => {
+    try {
+      await publishPlmRelease(this.db, payload);
+    } catch {
+      this.app.log?.warn?.('PLM 图档派发失败，请从培训签收页补拉');
+    }
+  };
+
   async beforeLoad() {
     registerQmsCollections(this.db);
   }
@@ -127,7 +137,9 @@ export default class PluginQmsWorkbench extends Plugin {
       return next();
     }, { tag: 'qms-workbench-stale-role-recovery', after: 'auth', before: 'setCurrentRole' });
 
-    const actions = createQmsActions(this.db);
+    this.app.off?.(DOC_RELEASED, this.onDocReleased);
+    this.app.on?.(DOC_RELEASED, this.onDocReleased);
+    const actions = createQmsActions(this.db, ctx => hostPlmBridge(this.app, ctx));
     this.app.resourcer.define({
       name: 'qmsWorkbench',
       actions,
@@ -150,6 +162,7 @@ export default class PluginQmsWorkbench extends Plugin {
   }
 
   async afterDisable() {
+    this.app.off?.(DOC_RELEASED, this.onDocReleased);
     this.unregisterShell?.();
     this.unregisterShell = undefined;
   }

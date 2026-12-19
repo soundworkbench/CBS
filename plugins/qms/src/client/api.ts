@@ -1,6 +1,7 @@
 import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
 import type { QmsCapabilities } from '../shared/roles';
 import type {
+  QmsPartPlmContext,
   QmsCapaMode,
   QmsCapaRecord,
   QmsDashboardSummary,
@@ -507,5 +508,23 @@ export async function exportQmsTrainingEvidence(
   return requestJson<QmsTrainingEvidenceExport>(
     `/api/qmsWorkbench:exportTrainingEvidence${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
     { signal },
+  );
+}
+
+export function lookupPartPlmContext(partCode: string, signal?: AbortSignal) {
+  return requestJson<QmsPartPlmContext>(
+    `/api/qmsWorkbench:lookupPartPlmContext${buildQuery({ partCode })}`, { signal },
+  );
+}
+
+export function launchCapaEcr(payload: { capaId: number; expectedVersion: number }) {
+  return requestJson<{ item: QmsCapaRecord; ecrNo: string; status?: string }>(
+    '/api/qmsWorkbench:launchCapaEcr', { method: 'POST', body: payload },
+  );
+}
+
+export function syncPlmDocReleases() {
+  return requestJson<{ createdCount: number; dispatchedCount: number }>(
+    '/api/qmsWorkbench:syncPlmDocReleases', { method: 'POST', body: {} },
   );
 }

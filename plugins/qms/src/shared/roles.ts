@@ -112,7 +112,13 @@ export const QMS_TRAINING_MANAGE_ROLES = [
   'qms_doc_ctrl',
 ] as const;
 
+export const QMS_ECR_ROLES = ['qms_admin', 'qms_qa_mgr', 'qms_qe'] as const;
+export const QMS_SYNC_ROLES = ['qms_admin', 'qms_qa_mgr', 'qms_doc_ctrl'] as const;
+
 export interface QmsCapabilities {
+  readonly canLookupPlm: boolean;
+  readonly canLaunchCapaEcr: boolean;
+  readonly canSyncPlmDocs: boolean;
   readonly canAccessWorkbench: boolean;
   readonly canViewBlueprint: boolean;
   readonly canManageSettings: boolean;
@@ -127,6 +133,9 @@ export interface QmsCapabilities {
 }
 
 export const EMPTY_QMS_CAPABILITIES: QmsCapabilities = {
+  canLookupPlm: false,
+  canLaunchCapaEcr: false,
+  canSyncPlmDocs: false,
   canAccessWorkbench: false,
   canViewBlueprint: false,
   canManageSettings: false,
@@ -160,6 +169,9 @@ export function computeQmsCapabilities(
   const canAccessWorkbench = isAdmin || isQaMgr || isQe || isSqe || isDocCtrl || isViewer;
 
   return {
+    canLookupPlm: QMS_ROLES.some(role => set.has(role)),
+    canLaunchCapaEcr: QMS_ECR_ROLES.some(role => set.has(role)),
+    canSyncPlmDocs: QMS_SYNC_ROLES.some(role => set.has(role)),
     canAccessWorkbench,
     canViewBlueprint: true,
     canManageSettings: isAdmin,

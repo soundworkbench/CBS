@@ -53,6 +53,7 @@ import {
   fetchQmsTrainingSubscriptions,
   fetchQmsTrainingTasks,
   publishQmsTrainingDoc,
+  syncPlmDocReleases,
   signQmsTrainingTask,
   upsertQmsTrainingSubscription,
   type PublishTrainingDocPayload,
@@ -64,6 +65,7 @@ import {
 import type { QmsPageProps } from './DashboardPage';
 
 export interface TrainingPageApi {
+  readonly syncPlmDocReleases: typeof syncPlmDocReleases;
   readonly listTasks: (
     params?: QmsTrainingTaskListParams,
     signal?: AbortSignal,
@@ -91,6 +93,7 @@ export interface TrainingPageApi {
 }
 
 const DEFAULT_TRAINING_API: TrainingPageApi = {
+  syncPlmDocReleases,
   listTasks: fetchQmsTrainingTasks,
   signTask: signQmsTrainingTask,
   getMatrix: fetchQmsTrainingMatrix,
@@ -200,12 +203,16 @@ export function TrainingPage({
   const [activeTab, setActiveTab] = useState<TrainingTabKey>('mine');
   const effectiveTab: TrainingTabKey = canManage ? activeTab : 'mine';
 
+  const [syncing, setSyncing] = useState(false);
+  const initialSearch = useMemo(() => typeof window === 'undefined'
+    ? '' : new URLSearchParams(window.location.search).get('search')?.trim() ?? '', []);
+
   // "My Tasks" state
   const [tasks, setTasks] = useState<QmsTrainingTaskRecord[]>([]);
   const [taskTotal, setTaskTotal] = useState(0);
   const [taskPage, setTaskPage] = useState(1);
   const [taskPageSize] = useState(20);
-  const [taskSearch, setTaskSearch] = useState('');
+  const [taskSearch, setTaskSearch] = useState(initialSearch);
   const [taskStatusFilter, setTaskStatusFilter] = useState('');
   const [tasksLoading, setTasksLoading] = useState(true);
   const [tasksError, setTasksError] = useState<string | null>(null);
@@ -215,7 +222,7 @@ export function TrainingPage({
   const [matrixTotal, setMatrixTotal] = useState(0);
   const [matrixPage, setMatrixPage] = useState(1);
   const [matrixPageSize] = useState(20);
-  const [matrixSearch, setMatrixSearch] = useState('');
+  const [matrixSearch, setMatrixSearch] = useState(initialSearch);
   const [matrixSourceFilter, setMatrixSourceFilter] = useState('');
   const [matrixLoading, setMatrixLoading] = useState(false);
   const [matrixError, setMatrixError] = useState<string | null>(null);
@@ -656,6 +663,21 @@ export function TrainingPage({
     [exporting],
   );
 
+  const handleSync = async () => {
+    setSyncing(true);
+    setFeedback(null);
+    try {
+      const { createdCount, dispatchedCount } = await api.syncPlmDocReleases();
+      setFeedback({ variant: 'default', text: `新增 ${createdCount} 份图档，派发 ${dispatchedCount} 条签收任务` });
+      if (effectiveTab === 'matrix') await loadMatrix();
+      else await loadTasks();
+    } catch (err) {
+      setFeedback({ variant: 'destructive', text: err instanceof Error ? err.message : '补拉 PLM 图档失败' });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const tabItems = useMemo(
     () =>
       canManage
@@ -703,6 +725,11 @@ export function TrainingPage({
               <RefreshCw size={14} aria-hidden />
               刷新
             </Button>
+            {canManage && capabilities.canSyncPlmDocs && (
+              <Button variant="outline" size="sm" disabled={syncing} onClick={() => void handleSync()}>
+                {syncing ? '正在补拉…' : '补拉 PLM 图档发布'}
+              </Button>
+            )}
             {canManage ? (
               <Button size="sm" onClick={() => setPublishOpen(true)}>
                 <FilePlus2 size={14} aria-hidden />
