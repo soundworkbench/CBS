@@ -89,9 +89,40 @@
   color: var(--primary, var(--sw-accent));
   font-weight: 600;
 }
-.sw-shell-root .sw-domain-link[aria-current="page"] .sw-domain-icon {
-  border-color: color-mix(in srgb, var(--primary, var(--sw-accent)) 30%, var(--border));
-  color: var(--primary, var(--sw-accent));
+.sw-shell-root .sw-domain-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--sw-domain-tint, var(--sw-accent-soft, color-mix(in srgb, var(--primary, var(--sw-accent)) 10%, var(--background, var(--sw-surface)))));
+  border: 1px solid var(--sw-domain-border, color-mix(in srgb, var(--primary, var(--sw-accent)) 20%, var(--border, var(--sw-border))));
+  color: var(--sw-domain-fg, var(--primary, var(--sw-accent)));
+}
+.sw-shell-root .sw-domain-link[data-active="true"] .sw-domain-icon,
+.sw-shell-root .sw-domain-link[aria-current="page"] .sw-domain-icon,
+.sw-shell-root .sw-domain-icon[data-active="true"] {
+  background: var(--sw-domain-solid-bg, var(--sidebar-primary, var(--primary, var(--sw-accent))));
+  border-color: transparent;
+  color: var(--sw-domain-solid-fg, var(--sidebar-primary-foreground, var(--primary-foreground)));
+}
+.sw-shell-root:is([data-theme="dark"], .dark) .sw-domain-icon,
+:is([data-theme="dark"], .dark) .sw-shell-root .sw-domain-icon {
+  background: var(--sw-domain-dark-tint, color-mix(in srgb, var(--primary, var(--sw-accent)) 18%, var(--popover, var(--sw-surface))));
+  border-color: var(--sw-domain-dark-border, color-mix(in srgb, var(--primary, var(--sw-accent)) 36%, var(--border, var(--sw-border))));
+  color: var(--sw-domain-dark-fg, var(--primary, var(--sw-accent)));
+}
+.sw-shell-root:is([data-theme="dark"], .dark) .sw-domain-link[data-active="true"] .sw-domain-icon,
+.sw-shell-root:is([data-theme="dark"], .dark) .sw-domain-link[aria-current="page"] .sw-domain-icon,
+.sw-shell-root:is([data-theme="dark"], .dark) .sw-domain-icon[data-active="true"],
+:is([data-theme="dark"], .dark) .sw-shell-root .sw-domain-link[data-active="true"] .sw-domain-icon,
+:is([data-theme="dark"], .dark) .sw-shell-root .sw-domain-link[aria-current="page"] .sw-domain-icon,
+:is([data-theme="dark"], .dark) .sw-shell-root .sw-domain-icon[data-active="true"] {
+  background: var(--sw-domain-dark-solid-bg, var(--sw-domain-solid-bg, var(--sidebar-primary, var(--primary, var(--sw-accent)))));
+  border-color: transparent;
+  color: var(--sw-domain-dark-solid-fg, var(--sw-domain-solid-fg, var(--sidebar-primary-foreground, var(--primary-foreground))));
 }
 .sw-shell-root .sw-access-denied {
   margin: clamp(24px, 12vh, 120px) auto 24px; padding: 32px 24px; box-sizing: border-box;
@@ -301,7 +332,16 @@
 .sw-shell-inset .sw-team-switcher {
   border: 0; background: transparent; text-align: start;
 }
-.sw-shell-inset .sw-team-mark { flex: 0 0 28px; color: var(--sidebar-primary, var(--sw-accent)); }
+.sw-shell-inset .sw-team-mark {
+  flex: 0 0 28px;
+  background: transparent;
+  color: var(--sidebar-primary, var(--sw-accent));
+}
+.sw-shell-inset:is([data-theme="dark"], .dark) .sw-team-mark,
+:is([data-theme="dark"], .dark) .sw-shell-inset .sw-team-mark {
+  background: transparent;
+  color: var(--sw-domain-dark-solid-bg, var(--sidebar-primary, var(--sw-accent)));
+}
 .sw-shell-inset .sw-inset-sidebar-slot { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
 .sw-shell-inset .sw-inset-main {
   box-sizing: border-box; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
