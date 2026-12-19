@@ -102,6 +102,168 @@ const RUNTIME_THEME_STYLE_ID = 'sw-runtime-theme';
 const RUNTIME_THEME_SCOPE =
   ':root:root :is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap, .sw-hub, .sw-planning, .cry-ins-root, .cry-ont-root)';
 
+const DEFAULT_FAVICON_SVG_HREF = '/favicon.svg';
+const RUNTIME_FAVICON_ATTR = 'data-sw-runtime-favicon';
+const RUNTIME_FAVICON_SLOT_ATTR = 'data-sw-runtime-favicon-slot';
+const SAFE_ROOT_RELATIVE_FAVICON_URL = /^\/(?!\/)[A-Za-z0-9._~/%-]+$/;
+const SAFE_RELATIVE_FAVICON_PATH = /^[A-Za-z0-9._~/%-]+$/;
+const UNSAFE_FAVICON_CHARS = /[\s\x00-\x1f\x7f"'<>`\\]/;
+const PATH_TRAVERSAL_SEGMENT = /(?:^|\/)\.\.(?:\/|$)/;
+
+interface FaviconSlotSpec {
+  slot: 'svg' | 'png' | 'ico' | 'apple-touch-icon';
+  mountKeys: readonly string[];
+  manifestIds: readonly string[];
+  rel: string;
+  type?: string;
+  sizes?: string;
+  existingSelector: string;
+  defaultHref?: string;
+}
+
+const FAVICON_SLOTS: readonly FaviconSlotSpec[] = [
+  {
+    slot: 'svg',
+    mountKeys: ['faviconSvg', 'favicon'],
+    manifestIds: ['favicon-svg', 'favicon'],
+    rel: 'icon',
+    type: 'image/svg+xml',
+    existingSelector: 'link[rel="icon"][type="image/svg+xml"]',
+    defaultHref: DEFAULT_FAVICON_SVG_HREF,
+  },
+  {
+    slot: 'png',
+    mountKeys: ['faviconPng'],
+    manifestIds: ['favicon-png'],
+    rel: 'icon',
+    type: 'image/png',
+    sizes: '32x32',
+    existingSelector: 'link[rel="icon"][type="image/png"]',
+  },
+  {
+    slot: 'ico',
+    mountKeys: ['faviconIco'],
+    manifestIds: ['favicon-ico'],
+    rel: 'shortcut icon',
+    existingSelector: 'link[rel="shortcut icon"]',
+  },
+  {
+    slot: 'apple-touch-icon',
+    mountKeys: ['appleTouchIcon'],
+    manifestIds: ['apple-touch-icon'],
+    rel: 'apple-touch-icon',
+    existingSelector: 'link[rel="apple-touch-icon"]',
+  },
+];
+
+export function sanitizeFaviconUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return null;
+  if (UNSAFE_FAVICON_CHARS.test(raw)) return null;
+  if (SAFE_ROOT_RELATIVE_FAVICON_URL.test(raw)) {
+    return PATH_TRAVERSAL_SEGMENT.test(raw) ? null : raw;
+  }
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) return null;
+      if (parsed.username || parsed.password) return null;
+      return raw;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function resolveManifestAssetUrl(rawPath: string, staticBaseUrl: unknown): string | null {
+  if (rawPath.startsWith('/') || rawPath.includes(':')) {
+    return sanitizeFaviconUrl(rawPath);
+  }
+  if (!SAFE_RELATIVE_FAVICON_PATH.test(rawPath) || PATH_TRAVERSAL_SEGMENT.test(rawPath)) {
+    return null;
+  }
+  if (typeof staticBaseUrl !== 'string' || staticBaseUrl.length === 0) {
+    return null;
+  }
+  const base = staticBaseUrl.replace(/\/+$/, '');
+  if (base.length === 0) return null;
+  return sanitizeFaviconUrl(`${base}/${rawPath}`);
+}
+
+function resolveFaviconSlotUrl(
+  assets: RuntimeConfig['assets'] | undefined,
+  slot: FaviconSlotSpec,
+): string | null {
+  const mounts = assets?.mounts;
+  if (mounts && typeof mounts === 'object') {
+    for (const key of slot.mountKeys) {
+      const candidate = mounts[key];
+      if (typeof candidate === 'string' && candidate.length > 0) {
+        return sanitizeFaviconUrl(candidate);
+      }
+    }
+  }
+  const manifest = assets?.manifest;
+  if (Array.isArray(manifest)) {
+    for (const id of slot.manifestIds) {
+      const entry = manifest.find(
+        (item) => item && typeof item.id === 'string' && item.id === id && typeof item.path === 'string' && item.path.length > 0,
+      );
+      if (entry) {
+        return resolveManifestAssetUrl(entry.path, assets?.staticBaseUrl);
+      }
+    }
+  }
+  return null;
+}
+
+function applyFaviconLinksToHead(assets: RuntimeConfig['assets'] | undefined, doc: Document): void {
+  const head = doc.head;
+  if (!head) return;
+
+  for (const spec of FAVICON_SLOTS) {
+    const resolvedHref = resolveFaviconSlotUrl(assets, spec);
+    const dynamicLink = head.querySelector<HTMLLinkElement>(
+      `link[${RUNTIME_FAVICON_ATTR}="1"][${RUNTIME_FAVICON_SLOT_ATTR}="${spec.slot}"]`,
+    );
+    const staticLink = Array.from(head.querySelectorAll<HTMLLinkElement>(spec.existingSelector)).find(
+      (el) => el.getAttribute(RUNTIME_FAVICON_ATTR) !== '1',
+    );
+
+    if (resolvedHref) {
+      const target = staticLink ?? dynamicLink ?? doc.createElement('link');
+      target.setAttribute('rel', spec.rel);
+      if (spec.type) {
+        target.setAttribute('type', spec.type);
+      } else {
+        target.removeAttribute('type');
+      }
+      if (spec.sizes) {
+        target.setAttribute('sizes', spec.sizes);
+      } else {
+        target.removeAttribute('sizes');
+      }
+      target.setAttribute('href', resolvedHref);
+      if (!staticLink) {
+        target.setAttribute(RUNTIME_FAVICON_ATTR, '1');
+        target.setAttribute(RUNTIME_FAVICON_SLOT_ATTR, spec.slot);
+        if (!target.parentNode) {
+          head.appendChild(target);
+        }
+      } else if (dynamicLink) {
+        dynamicLink.remove();
+      }
+    } else {
+      if (dynamicLink) {
+        dynamicLink.remove();
+      }
+      if (staticLink && spec.defaultHref) {
+        staticLink.setAttribute('href', spec.defaultHref);
+      }
+    }
+  }
+}
+
 export function applyRuntimeConfigToDocument(config: RuntimeConfig, doc: Document | undefined = typeof document !== 'undefined' ? document : undefined): string[] {
   if (!doc?.documentElement) return [];
   const root = doc.documentElement;
@@ -141,6 +303,7 @@ export function applyRuntimeConfigToDocument(config: RuntimeConfig, doc: Documen
     } else if (styleEl) {
       styleEl.remove();
     }
+    applyFaviconLinksToHead(config.assets, doc);
   }
 
   return applied;
