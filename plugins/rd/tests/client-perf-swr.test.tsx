@@ -20,7 +20,12 @@ import {
   swrFetch,
   WARM_MAP,
 } from '../src/client/api/routeCache';
-import { PREFETCH_ROUTE_MANIFEST } from '../src/client/api/prefetch';
+import {
+  createPrefetch,
+  IDLE_WARM_API_ROUTES,
+  PREFETCH_ROUTE_MANIFEST,
+  prefetchPage as triggerPrefetchPage,
+} from '../src/client/api/prefetch';
 import { InsightRecommendationsPanel } from '../src/client/insight-actions/InsightRecommendationsPanel';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,7 +37,9 @@ function makeViewer(viewerKey: string, roles: string[]): RdViewer {
     roles,
     permissions: [
       '/rd/plan/insights',
+      '/rd/ipd/projects',
       '/rd/ipd/tasks',
+      '/rd/ipd/reviews',
       '/rd/plm/parts',
       '/rd/plm/bom',
       '/rd/eng/prototypes',
@@ -275,5 +282,246 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
 
     expect(observedRoles.every((r) => r.includes('rd_pmo'))).toBe(true);
     expect(getCached(scope, 'biz:overview')).toEqual({ kpi: 42 });
+  });
+
+  it('createPrefetch respects idle vs hover intent: idle skips heavy APIs while warming lightweight routes, hover/default warms full APIs', async () => {
+    expect([...IDLE_WARM_API_ROUTES]).toEqual(['/rd/plan/insights', '/rd/ipd/projects', '/rd/ipd/tasks']);
+
+    const viewer = makeViewer('u-idle', ['rd_pmo']);
+    const source = {
+      getSnapshot: () => viewer,
+      subscribe: () => () => undefined,
+    };
+    const preload = vi.fn(async () => undefined);
+    const request = vi.fn(async ({ url }: { url: string }) => {
+      if (url === 'rdWorkbench:insightRecsList') {
+        return {
+          status: 200,
+          data: {
+            data: {
+              rows: [],
+              total: 0,
+              countsByType: { new_charter: 0, product_upgrade: 0, tech_preresearch: 0, tender_compliance: 0 },
+              countsByStatus: { open: 0, adopted: 0, snoozed: 0, dismissed: 0 },
+            },
+          },
+        };
+      }
+      if (url === 'rdWorkbench:insightSyncStatus') {
+        return { status: 200, data: { data: { mode: 'local_only', endpoint_host: null } } };
+      }
+      return { status: 200, data: { data: { items: [], total: 0 } } };
+    });
+    const client = { request } as unknown as APIClientLike;
+    const prefetch = createPrefetch(source, client, preload);
+
+    // 1. idle on heavy routes (/rd/plm/parts, /rd/ipd/reviews) -> only preload, 0 API calls
+    await prefetch('/rd/plm/parts', { intent: 'idle' });
+    await prefetch('/rd/ipd/reviews', { intent: 'idle' });
+    expect(preload).toHaveBeenCalledWith('/rd/plm/parts');
+    expect(preload).toHaveBeenCalledWith('/rd/ipd/reviews');
+    expect(request).toHaveBeenCalledTimes(0);
+
+    // 2. idle via exported prefetchPage helper on heavy route -> still 0 API calls
+    await triggerPrefetchPage('/rd/plm/parts', { intent: 'idle' });
+    expect(request).toHaveBeenCalledTimes(0);
+
+    // 3. idle on whitelisted lightweight route (/rd/plan/insights) -> preload + API warm
+    await prefetch('/rd/plan/insights', { intent: 'idle' });
+    expect(preload).toHaveBeenCalledWith('/rd/plan/insights');
+    expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:insightRecsList')).toBe(true);
+    expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:insightSyncStatus')).toBe(true);
+
+    // 4. hover on /rd/plm/parts -> immediately warms plmParts
+    request.mockClear();
+    await prefetch('/rd/plm/parts', { intent: 'hover' });
+    expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:plmParts')).toBe(true);
+
+    // 5. omitted options (1-arg backward compat) on /rd/plm/parts after cache clear -> immediately warms plmParts
+    clearSwrCache();
+    request.mockClear();
+    const freshViewer = makeViewer('u-hover-default', ['rd_pmo']);
+    const defaultPrefetch = createPrefetch(
+      { getSnapshot: () => freshViewer, subscribe: () => () => undefined },
+      client,
+      preload,
+    );
+    await defaultPrefetch('/rd/plm/parts');
+    expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:plmParts')).toBe(true);
+  });
+
+  it('InsightRecommendationsPanel never shows stale viewer A data on out-of-order responses or failed viewer B requests', async () => {
+    const viewerA = makeViewer('u-alice-iso', ['rd_pmo']);
+    const viewerB = makeViewer('u-bob-iso', ['rd_viewer']);
+
+    const recA = {
+      id: 101,
+      rec_code: 'REC-A-101',
+      rec_type: 'product_upgrade',
+      title: '仅账号A可见的机密声学建议',
+      rationale: 'A 侧内部数据',
+      recommended_action: 'A 侧行动',
+      priority: 'P0',
+      status: 'open',
+      lock_version: 1,
+      evidence_json: [],
+      created_at: '2026-12-18T00:00:00Z',
+    };
+    const recB = {
+      id: 202,
+      rec_code: 'REC-B-202',
+      rec_type: 'tech_preresearch',
+      title: '账号B专属预研建议',
+      rationale: 'B 侧公开数据',
+      recommended_action: 'B 侧行动',
+      priority: 'P1',
+      status: 'open',
+      lock_version: 1,
+      evidence_json: [],
+      created_at: '2026-12-18T00:00:00Z',
+    };
+
+    // Scenario 1: Out-of-order response (A's request resolves AFTER B's request)
+    let resolveAList!: (val: unknown) => void;
+    let resolveASync!: (val: unknown) => void;
+    let listCallCount = 0;
+    let syncCallCount = 0;
+
+    const outOfOrderClient = {
+      request: vi.fn(({ url }: { url: string }) => {
+        if (url === 'rdWorkbench:insightRecsList') {
+          listCallCount += 1;
+          if (listCallCount === 1) {
+            return new Promise((r) => { resolveAList = r; });
+          }
+          return Promise.resolve({
+            status: 200,
+            data: {
+              data: {
+                rows: [recB],
+                total: 1,
+                countsByType: { new_charter: 0, product_upgrade: 0, tech_preresearch: 1, tender_compliance: 0 },
+                countsByStatus: { open: 1, adopted: 0, snoozed: 0, dismissed: 0 },
+              },
+            },
+          });
+        }
+        if (url === 'rdWorkbench:insightSyncStatus') {
+          syncCallCount += 1;
+          if (syncCallCount === 1) {
+            return new Promise((r) => { resolveASync = r; });
+          }
+          return Promise.resolve({
+            status: 200,
+            data: { data: { mode: 'local_only', endpoint_host: null } },
+          });
+        }
+        return Promise.resolve({ status: 200, data: { data: {} } });
+      }),
+    } as unknown as APIClientLike;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ViewerContext.Provider value={viewerA}>
+          <InsightRecommendationsPanel apiClient={outOfOrderClient} canWrite={false} />
+        </ViewerContext.Provider>,
+      );
+    });
+
+    // Switch to viewer B while viewer A's requests are still in flight
+    await act(async () => {
+      root!.render(
+        <ViewerContext.Provider value={viewerB}>
+          <InsightRecommendationsPanel apiClient={outOfOrderClient} canWrite={false} />
+        </ViewerContext.Provider>,
+      );
+    });
+    expect(container.textContent).toContain('账号B专属预研建议');
+    expect(container.textContent).not.toContain('仅账号A可见的机密声学建议');
+
+    // Now viewer A's old requests resolve late -> must be completely ignored
+    await act(async () => {
+      resolveAList({
+        status: 200,
+        data: {
+          data: {
+            rows: [recA],
+            total: 1,
+            countsByType: { new_charter: 0, product_upgrade: 1, tech_preresearch: 0, tender_compliance: 0 },
+            countsByStatus: { open: 1, adopted: 0, snoozed: 0, dismissed: 0 },
+          },
+        },
+      });
+      resolveASync({
+        status: 200,
+        data: { data: { mode: 'live_api', endpoint_host: 'secret-a.internal' } },
+      });
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('账号B专属预研建议');
+    expect(container.textContent).not.toContain('仅账号A可见的机密声学建议');
+    expect(container.textContent).not.toContain('secret-a.internal');
+
+    // Scenario 2: viewer A already rendered data, then switch to viewer B whose requests FAIL
+    await act(async () => {
+      root!.unmount();
+    });
+    clearSwrCache();
+
+    let failPhase = false;
+    const failOnBClient = {
+      request: vi.fn(async ({ url }: { url: string }) => {
+        if (failPhase) {
+          throw Object.assign(new Error('Forbidden for viewer B'), { status: 403 });
+        }
+        if (url === 'rdWorkbench:insightRecsList') {
+          return {
+            status: 200,
+            data: {
+              data: {
+                rows: [recA],
+                total: 1,
+                countsByType: { new_charter: 0, product_upgrade: 1, tech_preresearch: 0, tender_compliance: 0 },
+                countsByStatus: { open: 1, adopted: 0, snoozed: 0, dismissed: 0 },
+              },
+            },
+          };
+        }
+        if (url === 'rdWorkbench:insightSyncStatus') {
+          return {
+            status: 200,
+            data: { data: { mode: 'live_api', endpoint_host: 'secret-a.internal' } },
+          };
+        }
+        return { status: 200, data: { data: {} } };
+      }),
+    } as unknown as APIClientLike;
+
+    root = createRoot(container);
+    await act(async () => {
+      root!.render(
+        <ViewerContext.Provider value={viewerA}>
+          <InsightRecommendationsPanel apiClient={failOnBClient} canWrite={false} />
+        </ViewerContext.Provider>,
+      );
+    });
+    expect(container.textContent).toContain('仅账号A可见的机密声学建议');
+    expect(container.textContent).toContain('secret-a.internal');
+
+    // Switch to viewer B with failing requests -> viewer A's data & sync status MUST NOT remain visible
+    failPhase = true;
+    await act(async () => {
+      root!.render(
+        <ViewerContext.Provider value={viewerB}>
+          <InsightRecommendationsPanel apiClient={failOnBClient} canWrite={false} />
+        </ViewerContext.Provider>,
+      );
+    });
+    expect(container.textContent).not.toContain('仅账号A可见的机密声学建议');
+    expect(container.textContent).not.toContain('secret-a.internal');
+    expect(container.querySelector('[data-testid="insight-actions-error"]')?.textContent).toContain('没有权限执行此操作');
+    expect(container.textContent).toContain('同步状态暂不可用');
   });
 });

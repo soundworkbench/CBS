@@ -58,11 +58,23 @@ export function resolveNavItemPath(item: NavItem): string | undefined {
   return s ? `/rd/${s}` : undefined;
 }
 
-let activePrefetchHandler: ((path: string) => Promise<void>) | null = null;
+export type PrefetchIntent = 'hover' | 'idle';
 
-export async function prefetchPage(path: string): Promise<void> {
+export interface PrefetchOptions {
+  intent?: PrefetchIntent;
+}
+
+export const IDLE_WARM_API_ROUTES = new Set([
+  '/rd/plan/insights',
+  '/rd/ipd/projects',
+  '/rd/ipd/tasks',
+]);
+
+let activePrefetchHandler: ((path: string, options?: PrefetchOptions) => Promise<void>) | null = null;
+
+export async function prefetchPage(path: string, options?: PrefetchOptions): Promise<void> {
   if (!activePrefetchHandler) return;
-  await activePrefetchHandler(path).catch(() => undefined);
+  await activePrefetchHandler(path, options).catch(() => undefined);
 }
 
 export async function prefetchSidebarItem(
@@ -88,10 +100,14 @@ export async function prefetchSidebarItem(
 
 export function createPrefetch(source: NonNullable<RdShellRegistry['viewerV1']>,
   client: APIClientLike | null, preload: (path: string) => Promise<unknown>) {
-  const handler = async (path: string) => {
+  const handler = async (path: string, options?: PrefetchOptions) => {
     const viewer = source.getSnapshot();
     const pathname = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
     if (!confirmedViewer(viewer) || !viewer.permissions.includes(pathname)) return;
+    if (options?.intent === 'idle' && !IDLE_WARM_API_ROUTES.has(pathname)) {
+      await preload(path);
+      return;
+    }
     const { view, planning } = routeData(readInitialRoute(undefined, { pathname, hash: '' }).nav);
     await Promise.all([
       preload(path),

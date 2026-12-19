@@ -103,6 +103,8 @@ export function InsightRecommendationsPanel({
   const [syncRevision, setSyncRevision] = useState(0);
   const lastListRevRef = useRef(0);
   const lastSyncRevRef = useRef(0);
+  const lastListScopeRef = useRef(swrScopeKey);
+  const lastSyncScopeRef = useRef(swrScopeKey);
   const [converted, setConverted] = useState<InsightRecommendationRecord | null>(null);
   const [convertedToReqIds, setConvertedToReqIds] = useState<Record<number, string>>({});
   const [syncUnavailable, setSyncUnavailable] = useState(false);
@@ -112,6 +114,8 @@ export function InsightRecommendationsPanel({
     let current = true;
     const forceRefresh = listRevision !== lastListRevRef.current;
     lastListRevRef.current = listRevision;
+    const scopeChanged = swrScopeKey !== lastListScopeRef.current;
+    lastListScopeRef.current = swrScopeKey;
     const cached = useSwr && !forceRefresh
       ? getCached<InsightRecListResponse>(swrScopeKey, listCacheKey)
       : undefined;
@@ -131,6 +135,24 @@ export function InsightRecommendationsPanel({
       });
       setLoading(false);
     } else {
+      if (scopeChanged) {
+        setRecs([]);
+        setCountsByType({
+          new_charter: 0,
+          product_upgrade: 0,
+          tech_preresearch: 0,
+          tender_compliance: 0,
+        });
+        setCountsByStatus({
+          open: 0,
+          adopted: 0,
+          snoozed: 0,
+          dismissed: 0,
+        });
+        setNoticeMsg(null);
+        setConverted(null);
+        setConvertedToReqIds({});
+      }
       setLoading(true);
     }
     setErrorMsg(null);
@@ -181,11 +203,16 @@ export function InsightRecommendationsPanel({
     let current = true;
     const forceRefresh = syncRevision !== lastSyncRevRef.current;
     lastSyncRevRef.current = syncRevision;
+    const scopeChanged = swrScopeKey !== lastSyncScopeRef.current;
+    lastSyncScopeRef.current = swrScopeKey;
     const cached = useSwr && !forceRefresh
       ? getCached<InsightSyncStatusResponse>(swrScopeKey, syncCacheKey)
       : undefined;
     if (cached) {
       setSyncStatus(cached);
+      setSyncUnavailable(false);
+    } else if (scopeChanged) {
+      setSyncStatus(null);
       setSyncUnavailable(false);
     }
     const run = useSwr
