@@ -8,13 +8,14 @@ import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns } from './ProjectsListPanel';
-import { listStages, phase, projectRows, type OpenProject, type ProjectTab } from './projectModel';
+import { listStages, phase, projectFlow, projectFlows, projectRows, type ProjectFlow, type OpenProject, type ProjectTab } from './projectModel';
 import { deferPanel } from '../deferPanel';
 
 const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
 const views = { list: '列表', gantt: '甘特图', board: '看板', weekly: '周会看板' };
 
 export interface ProjectsListFilterState {
+  flow?: ProjectFlow;
   query: string;
   lines: string[];
   categories?: string[];
@@ -30,6 +31,7 @@ export interface ProjectsListFilterState {
 }
 
 export const DEFAULT_PROJECTS_LIST_FILTERS: ProjectsListFilterState = {
+  flow: '全部',
   query: '',
   lines: [],
   categories: [],
@@ -77,6 +79,8 @@ export function ProjectsView({
     if (onListFiltersChange) onListFiltersChange(next);
     else setLocalFilters(next);
   };
+  const list = projTab === 'list';
+  const flow = list ? currentFilters.flow ?? '全部' : '全部';
   const { query, lines, status } = currentFilters;
   const categories = currentFilters.categories ?? [];
   const stage = currentFilters.stage ? phase(currentFilters.stage) : '';
@@ -99,10 +103,11 @@ export function ProjectsView({
   const ledger = useLedger('projects', visibility ?? (currentFilters.savedId ? {} : undefined),
     () => patchFilters({ visibility: undefined, savedId: null }));
   const categoriesConfig = useDictionary('project_category');
-  const { columns, toggle } = useProjectColumns(all, open, ledger.visibility, ledger.change);
+  const flowRows = useMemo(() => flow === '全部' ? all : all.filter(row => projectFlow(row.project) === flow), [all, flow]);
+  const { columns, toggle } = useProjectColumns(flowRows, open, ledger.visibility, ledger.change);
   const baseRows = useMemo(
-    () => all.filter(({ project: p }) => (ovShowTest || !p.tst) && (ovTpl === 'ALL' || /产品开发|PDP/i.test(p.tpl))),
-    [all, ovShowTest, ovTpl],
+    () => flowRows.filter(({ project: p }) => (ovShowTest || !p.tst) && (ovTpl === 'ALL' || projectFlow(p) === '产品开发')),
+    [flowRows, ovShowTest, ovTpl],
   );
   const lineOptions = [...new Set(projects.map(p => p.ln || '未分线'))].map(value => ({
     value,
@@ -125,38 +130,36 @@ export function ProjectsView({
     ).length,
   }));
   const scopeOptions = [
-    { value: 'PDP', label: '仅产品开发', count: all.filter(({ project: p }) => /产品开发|PDP/i.test(p.tpl)).length },
+    { value: 'PDP', label: '仅产品开发', count: all.filter(({ project: p }) => projectFlow(p) === '产品开发').length },
     { value: 'test', label: '含测试项目', count: all.filter(({ project: p }) => Boolean(p.tst)).length },
   ];
   const resetAll = () => {
-    patchFilters({ savedId: null, query: '', lines: [], categories: [], status: [], stage: '', selected: new Set() });
+    patchFilters({ flow: '全部', savedId: null, query: '', lines: [], categories: [], status: [], stage: '', selected: new Set() });
     onChangeRmLevel('ALL');
     onChangeOvShowTest(false);
     onChangeOvTpl('ALL');
   };
   const hasActiveFilters = Boolean(
-    query.trim() || lines.length || categories.length || status.length || stage || rmLevel === '公司级' || ovTpl === 'PDP' || ovShowTest,
+    flow !== '全部' || query.trim() || lines.length || categories.length || status.length || stage || rmLevel === '公司级' || ovTpl === 'PDP' || ovShowTest,
   );
   const term = query.trim().toLowerCase();
-  const filtered = all.filter(({ project: p, risk, owner, category }) =>
-    (ovShowTest || !p.tst) && (ovTpl === 'ALL' || /产品开发|PDP/i.test(p.tpl))
-    && (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || p.lv === rmLevel)
+  const filtered = baseRows.filter(({ project: p, risk, owner, category }) =>
+    (!lines.length || lines.includes(p.ln || '未分线')) && (rmLevel === 'ALL' || p.lv === rmLevel)
     && (!categories.length || categories.includes(category))
     && (!status.length || status.includes(p.fin || category === '已结项' ? 'done' : 'open') || status.includes(risk))
     && [p.id, p.n, p.ln, owner, category].some(v => v?.toLowerCase().includes(term)));
   const stages = listStages(all);
-  const selectedStageKey = stage ? stages.find(s => s.label === stage)?.key : undefined;
+  const selectedStageKey = stage ? stages.find(s => phase(s.label) === stage)?.key : undefined;
   const visible = filtered.filter(row => !selectedStageKey || row.stageKey === selectedStageKey);
   const stageOptions = stages.map(s => ({
-    value: s.label,
+    value: phase(s.label),
     label: s.label,
     count: filtered.filter(row => row.stageKey === s.key).length,
   }));
-  const filterKey = JSON.stringify({ query, lines, categories, status, stage, rmLevel, ovShowTest, ovTpl });
+  const filterKey = JSON.stringify({ flow, query, lines, categories, status, stage, rmLevel, ovShowTest, ovTpl });
   const { rows, pagination } = useListPage(visible, '项目清单分页', filterKey, 20, {
     page: currentFilters.page, onChange: page => patchFilters({ page, selected: new Set() }),
   });
-  const list = projTab === 'list';
   return <>
     <StandaloneHeading title="项目清单" actions={onOpenCreateProject &&
       <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>+ 新建项目</Button>} />
@@ -165,6 +168,13 @@ export function ProjectsView({
         {Object.entries(views).map(([value, label]) =>
           <TabsTrigger key={value} value={value} data-ptab={value}>{label}</TabsTrigger>)}
       </TabsList>
+      {list && <div className="sw-tabs rd-project-flows" data-variant="pill" role="group" aria-label="项目流程">
+        {projectFlows.map(value => <button key={value} type="button" aria-pressed={flow === value}
+          onClick={() => {
+            if (value !== '产品开发' && ovTpl === 'PDP') onChangeOvTpl('ALL');
+            patchFilters({ flow: value, page: undefined, selected: new Set() });
+          }}>{value}</button>)}
+      </div>}
       <section className="cs-sheet-panel border-border">
         <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索项目', placeholder: '项目名称、编号或负责人',
           value: query, onChange: e => setQuery(e.target.value) }}
@@ -177,7 +187,7 @@ export function ProjectsView({
             <WorkbenchFacetedFilter title="范围" options={scopeOptions}
               value={[...(ovTpl === 'PDP' ? ['PDP'] : []), ...(ovShowTest ? ['test'] : [])]}
               onChange={next => {
-                patchFilters({ selected: new Set() });
+                patchFilters({ selected: new Set(), ...(list && next.includes('PDP') && { flow: '产品开发' as const }) });
                 onChangeOvTpl(next.includes('PDP') ? 'PDP' : 'ALL');
                 onChangeOvShowTest(next.includes('test'));
               }} />

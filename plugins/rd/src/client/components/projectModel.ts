@@ -1,4 +1,8 @@
-import { CUSTOMER_FLOW_STAGES, CUSTOMER_FLOW_TEMPLATE_KEY, currentProjectStage, nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, summarizeStages, type ProjectStageKey } from '../../shared/projectStages';
+import {
+  CBB_FLOW_STAGES, CBB_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES, CUSTOMER_FLOW_TEMPLATE_KEY,
+  SOFTWARE_FLOW_STAGES, SOFTWARE_FLOW_TEMPLATE_KEY, currentProjectStage, isSixStageTemplate,
+  nodeStage, normalizeProjectStage, PROJECT_STAGES, reviewState, summarizeStages, type ProjectStage, type ProjectStageKey,
+} from '../../shared/projectStages';
 import type { RdProject, RoadmapItem, WorkflowData, WorkflowNode } from '../../shared/types';
 import { parseRoadmapDate } from '../lib/ipd';
 
@@ -6,13 +10,35 @@ export type ProjectTab = 'list' | 'gantt' | 'board' | 'weekly';
 export type DetailTab = 'overview' | 'review' | 'ai';
 export type OpenProject = (project: RdProject, tab?: DetailTab, nodeKey?: string) => void;
 export const stages = PROJECT_STAGES.map(s => s.label);
-export const phase = (label: string) =>
-  CUSTOMER_FLOW_STAGES.find(stage => stage.label === label)?.label ?? normalizeProjectStage(label).label;
+export const projectFlows = ['全部', '产品开发', '客户定制', '软研', 'CBB'] as const;
+export type ProjectFlow = typeof projectFlows[number];
 
-export function listStages(rows: ProjectRow[]) {
-  if (!rows.some(row => row.project.templateKey === CUSTOMER_FLOW_TEMPLATE_KEY)) return PROJECT_STAGES;
-  return rows.every(row => row.project.templateKey === CUSTOMER_FLOW_TEMPLATE_KEY)
-    ? CUSTOMER_FLOW_STAGES : [...PROJECT_STAGES, ...CUSTOMER_FLOW_STAGES];
+export function projectFlow({ templateKey, tpl }: RdProject): ProjectFlow | undefined {
+  if (templateKey === SOFTWARE_FLOW_TEMPLATE_KEY) return '软研';
+  if (templateKey === CBB_FLOW_TEMPLATE_KEY) return 'CBB';
+  if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) return '客户定制';
+  if (isSixStageTemplate(templateKey) || templateKey === 'pdp_demo_v1') return '产品开发';
+  return /软研/.test(tpl) ? '软研' : /CBB/i.test(tpl) ? 'CBB' : /客户定制/.test(tpl) ? '客户定制'
+    : /产品开发|PDP|标准研发流程/i.test(tpl) ? '产品开发' : undefined;
+}
+
+const extraStages = new Map<string, readonly ProjectStage[]>([
+  [CUSTOMER_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_STAGES],
+  [SOFTWARE_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_STAGES],
+  [CBB_FLOW_TEMPLATE_KEY, CBB_FLOW_STAGES],
+]);
+const extraLabels = new Set<string>([...extraStages.values()].flat()
+  .filter(stage => !PROJECT_STAGES.some(p => p.key === stage.key)).map(stage => stage.label));
+export const phase = (label: string) => extraLabels.has(label) ? label : normalizeProjectStage(label).label;
+
+export function listStages(rows: ProjectRow[]): readonly ProjectStage[] {
+  const keys = new Set(rows.map(row => row.project.templateKey ?? ''));
+  const groups: (readonly ProjectStage[])[] = [];
+  if (!keys.size || [...keys].some(key => !extraStages.has(key))) groups.push(PROJECT_STAGES);
+  for (const [key, group] of extraStages) if (keys.has(key)) groups.push(group);
+  const stages = new Map<ProjectStageKey, ProjectStage>();
+  for (const stage of groups.flat()) if (!stages.has(stage.key)) stages.set(stage.key, stage);
+  return [...stages.values()];
 }
 export { PROJECT_STAGES, reviewState };
 
