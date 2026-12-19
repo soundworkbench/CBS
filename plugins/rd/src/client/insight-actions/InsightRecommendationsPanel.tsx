@@ -1,10 +1,11 @@
 import { PromoteCase } from './IdeaPool';
 import { errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
-import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -13,6 +14,7 @@ import {
   INSIGHT_REC_STATUSES,
   INSIGHT_REC_TYPE_SHORT_LABELS,
   INSIGHT_REC_TYPES,
+  type InsightRecListResponse,
   type InsightRecommendationRecord,
   type InsightRecStatus,
   type InsightRecType,
@@ -53,27 +55,45 @@ export function InsightRecommendationsPanel({
 }: InsightRecommendationsPanelProps) {
   const hookApi = useInsightActionsApi(apiClient);
   const api = explicitApi ?? hookApi;
-
-  const [recs, setRecs] = useState<InsightRecommendationRecord[]>([]);
-  const [countsByType, setCountsByType] = useState<Record<InsightRecType, number>>({
-    new_charter: 0,
-    product_upgrade: 0,
-    tech_preresearch: 0,
-    tender_compliance: 0,
-  });
-  const [countsByStatus, setCountsByStatus] = useState<Record<InsightRecStatus, number>>({
-    open: 0,
-    adopted: 0,
-    snoozed: 0,
-    dismissed: 0,
-  });
-  const [syncStatus, setSyncStatus] = useState<InsightSyncStatusResponse | null>(null);
+  const swrScopeKey = useSwrScopeKey(apiClient);
+  const useSwr = !explicitApi;
 
   const [selectedTypes, setSelectedTypes] = useState<string[]>([]);
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>(['open']);
   const [searchQ, setSearchQ] = useState('');
 
-  const [loading, setLoading] = useState(false);
+  const queryRecType: InsightRecType | 'ALL' =
+    selectedTypes.length === 1 ? (selectedTypes[0] as InsightRecType) : 'ALL';
+  const queryStatus: InsightRecStatus | 'ALL' =
+    selectedStatuses.length === 1 ? (selectedStatuses[0] as InsightRecStatus) : 'ALL';
+
+  const listCacheKey = `insights:recs:${queryRecType}:${queryStatus}:${searchQ.trim()}`;
+  const syncCacheKey = 'insights:sync-status';
+  const initialListCached = useSwr ? getCached<InsightRecListResponse>(swrScopeKey, listCacheKey) : undefined;
+  const initialSyncCached = useSwr ? getCached<InsightSyncStatusResponse>(swrScopeKey, syncCacheKey) : undefined;
+
+  const [recs, setRecs] = useState<InsightRecommendationRecord[]>(() =>
+    Array.isArray(initialListCached?.rows) ? initialListCached.rows : [],
+  );
+  const [countsByType, setCountsByType] = useState<Record<InsightRecType, number>>(() =>
+    initialListCached?.countsByType ?? {
+      new_charter: 0,
+      product_upgrade: 0,
+      tech_preresearch: 0,
+      tender_compliance: 0,
+    },
+  );
+  const [countsByStatus, setCountsByStatus] = useState<Record<InsightRecStatus, number>>(() =>
+    initialListCached?.countsByStatus ?? {
+      open: 0,
+      adopted: 0,
+      snoozed: 0,
+      dismissed: 0,
+    },
+  );
+  const [syncStatus, setSyncStatus] = useState<InsightSyncStatusResponse | null>(() => initialSyncCached ?? null);
+
+  const [loading, setLoading] = useState(!initialListCached);
   const [scanning, setScanning] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -81,21 +101,70 @@ export function InsightRecommendationsPanel({
 
   const [listRevision, setListRevision] = useState(0);
   const [syncRevision, setSyncRevision] = useState(0);
+  const lastListRevRef = useRef(0);
+  const lastSyncRevRef = useRef(0);
+  const lastListScopeRef = useRef(swrScopeKey);
+  const lastSyncScopeRef = useRef(swrScopeKey);
   const [converted, setConverted] = useState<InsightRecommendationRecord | null>(null);
   const [convertedToReqIds, setConvertedToReqIds] = useState<Record<number, string>>({});
   const [syncUnavailable, setSyncUnavailable] = useState(false);
   const refreshList = () => setListRevision((n) => n + 1);
 
-  const queryRecType: InsightRecType | 'ALL' =
-    selectedTypes.length === 1 ? (selectedTypes[0] as InsightRecType) : 'ALL';
-  const queryStatus: InsightRecStatus | 'ALL' =
-    selectedStatuses.length === 1 ? (selectedStatuses[0] as InsightRecStatus) : 'ALL';
-
   useLayoutEffect(() => {
     let current = true;
-    setLoading(true);
+    const forceRefresh = listRevision !== lastListRevRef.current;
+    lastListRevRef.current = listRevision;
+    const scopeChanged = swrScopeKey !== lastListScopeRef.current;
+    lastListScopeRef.current = swrScopeKey;
+    const cached = useSwr && !forceRefresh
+      ? getCached<InsightRecListResponse>(swrScopeKey, listCacheKey)
+      : undefined;
+    if (cached) {
+      setRecs(Array.isArray(cached.rows) ? cached.rows : []);
+      setCountsByType(cached.countsByType ?? {
+        new_charter: 0,
+        product_upgrade: 0,
+        tech_preresearch: 0,
+        tender_compliance: 0,
+      });
+      setCountsByStatus(cached.countsByStatus ?? {
+        open: 0,
+        adopted: 0,
+        snoozed: 0,
+        dismissed: 0,
+      });
+      setLoading(false);
+    } else {
+      if (scopeChanged) {
+        setRecs([]);
+        setCountsByType({
+          new_charter: 0,
+          product_upgrade: 0,
+          tech_preresearch: 0,
+          tender_compliance: 0,
+        });
+        setCountsByStatus({
+          open: 0,
+          adopted: 0,
+          snoozed: 0,
+          dismissed: 0,
+        });
+        setNoticeMsg(null);
+        setConverted(null);
+        setConvertedToReqIds({});
+      }
+      setLoading(true);
+    }
     setErrorMsg(null);
-    api.listRecs({ rec_type: queryRecType, status: queryStatus, q: searchQ.trim() || undefined }).then((data) => {
+    const run = useSwr
+      ? swrFetch<InsightRecListResponse>(
+          swrScopeKey,
+          listCacheKey,
+          () => api.listRecs({ rec_type: queryRecType, status: queryStatus, q: searchQ.trim() || undefined }),
+          { forceRefresh },
+        )
+      : api.listRecs({ rec_type: queryRecType, status: queryStatus, q: searchQ.trim() || undefined });
+    run.then((data) => {
       if (!current) return;
       setRecs(Array.isArray(data?.rows) ? data.rows : []);
       setCountsByType(data?.countsByType ?? {
@@ -116,7 +185,7 @@ export function InsightRecommendationsPanel({
       if (current) setLoading(false);
     });
     return () => { current = false; };
-  }, [api, queryRecType, queryStatus, searchQ, listRevision]);
+  }, [api, queryRecType, queryStatus, searchQ, listRevision, listCacheKey, swrScopeKey, useSwr]);
 
   const visibleRecs = useMemo(
     () => {
@@ -132,7 +201,24 @@ export function InsightRecommendationsPanel({
 
   useEffect(() => {
     let current = true;
-    api.getSyncStatus().then((status) => {
+    const forceRefresh = syncRevision !== lastSyncRevRef.current;
+    lastSyncRevRef.current = syncRevision;
+    const scopeChanged = swrScopeKey !== lastSyncScopeRef.current;
+    lastSyncScopeRef.current = swrScopeKey;
+    const cached = useSwr && !forceRefresh
+      ? getCached<InsightSyncStatusResponse>(swrScopeKey, syncCacheKey)
+      : undefined;
+    if (cached) {
+      setSyncStatus(cached);
+      setSyncUnavailable(false);
+    } else if (scopeChanged) {
+      setSyncStatus(null);
+      setSyncUnavailable(false);
+    }
+    const run = useSwr
+      ? swrFetch<InsightSyncStatusResponse>(swrScopeKey, syncCacheKey, () => api.getSyncStatus(), { forceRefresh })
+      : api.getSyncStatus();
+    run.then((status) => {
       if (!current) return;
       setSyncStatus(status);
       setSyncUnavailable(false);
@@ -140,7 +226,7 @@ export function InsightRecommendationsPanel({
       if (current) setSyncUnavailable(true);
     });
     return () => { current = false; };
-  }, [api, syncRevision]);
+  }, [api, syncRevision, syncCacheKey, swrScopeKey, useSwr]);
 
   const handleScan = async () => {
     setScanning(true);
@@ -149,6 +235,7 @@ export function InsightRecommendationsPanel({
     setConverted(null);
     try {
       const res = await api.generateRecs({});
+      invalidateSwr('insights:');
       setSyncRevision((n) => n + 1);
       setNoticeMsg(res.message);
       onToast?.(res.message);
@@ -174,6 +261,7 @@ export function InsightRecommendationsPanel({
         expected_lock_version: rec.lock_version,
         project_id: opts?.project_id,
       });
+      invalidateSwr('insights:');
       const msg = `${rec.rec_code} 已采纳并转化为${INSIGHT_CONVERT_TARGET_LABELS[res.target_type]} ${res.target_code}`;
       setNoticeMsg(msg);
       setConverted(res.recommendation);
@@ -206,6 +294,7 @@ export function InsightRecommendationsPanel({
         priority,
         status: '待评审',
       });
+      invalidateSwr('ipd:requirements');
       setConvertedToReqIds((prev) => ({ ...prev, [rec.id]: created.reqCode }));
       const msg = `${rec.rec_code} 已采纳转为研发需求 ${created.reqCode}`;
       setNoticeMsg(msg);
@@ -228,6 +317,7 @@ export function InsightRecommendationsPanel({
         expected_lock_version: rec.lock_version,
         days: 30,
       });
+      invalidateSwr('insights:');
       const msg = `${rec.rec_code} 已暂缓 30 天`;
       setNoticeMsg(msg);
       onToast?.(msg);
@@ -250,6 +340,7 @@ export function InsightRecommendationsPanel({
         expected_lock_version: rec.lock_version,
         decision_reason: reason,
       });
+      invalidateSwr('insights:');
       const msg = `${rec.rec_code} 已忽略`;
       setNoticeMsg(msg);
       onToast?.(msg);
@@ -271,6 +362,7 @@ export function InsightRecommendationsPanel({
         id: rec.id,
         expected_lock_version: rec.lock_version,
       });
+      invalidateSwr('insights:');
       const msg = `${rec.rec_code} 已重新打开`;
       setNoticeMsg(msg);
       onToast?.(msg);

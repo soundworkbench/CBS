@@ -668,6 +668,7 @@ async function resolveActorScopePrefix(
   const { roles: dbRoles, verifiedFromDb, hasOnlyGuestRole } = await queryCanonicalDbRoles(
     lookupDb,
     rawId,
+    ctx,
   );
   if (hasOnlyGuestRole) return null;
 

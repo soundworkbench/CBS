@@ -26,6 +26,7 @@ export interface UseWorkbenchDataArgs {
   apiClient: APIClientLike | null;
   nav: NavKey;
   createWizardOpen?: boolean;
+  skipInsightsBadge?: boolean;
   onDefaultProjectId: (pid: string) => void;
   showToast: (msg: string) => void;
 }
@@ -34,6 +35,7 @@ export function useWorkbenchData({
   apiClient,
   nav,
   createWizardOpen,
+  skipInsightsBadge = false,
   onDefaultProjectId,
   showToast,
 }: UseWorkbenchDataArgs) {
@@ -111,7 +113,7 @@ export function useWorkbenchData({
   }, [apiClient, viewer, wantPlanning, revision, redirectingAuth, failed]);
 
   useEffect(() => {
-    if (redirectingAuth) return;
+    if (redirectingAuth || skipInsightsBadge) return;
     let active = true;
     void fetchInsightsList({ includeLiveAlerts: false }).then(ins => {
       if (active && viewer?.isCurrent() !== false) setInsightsBadgeCount(ins.summary.openP0P1);
@@ -120,7 +122,7 @@ export function useWorkbenchData({
       active = false;
       if (pollTimerRef.current) window.clearTimeout(pollTimerRef.current);
     };
-  }, [viewer, apiClient, redirectingAuth]);
+  }, [viewer, apiClient, redirectingAuth, skipInsightsBadge]);
 
   const refreshSnapshotOnly = useCallback(async () => {
     try {

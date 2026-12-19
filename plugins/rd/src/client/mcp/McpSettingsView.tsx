@@ -19,6 +19,7 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { Check, Copy, Plus, RefreshCw, X } from 'lucide-react';
 import { canceled, errorText } from '../api/feedback';
+import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { Overlay } from '../ui/Overlay';
 import { RdSelect } from '../ui/RdSelect';
 import {
@@ -32,6 +33,7 @@ import {
   type McpAdminKeyRow,
   type McpAuditRow,
   type McpKeyRow,
+  type McpKeysListResponse,
   type McpKeyStatus,
   type McpTtlDays,
 } from './mcpApi';
@@ -234,19 +236,26 @@ export function McpSettingsView({
 }: McpSettingsViewProps) {
   useMcpSettingsStyles();
   const api = useMcpSettingsApi(apiClient);
+  const swrScopeKey = useSwrScopeKey(apiClient);
+  const initialKeysRes = getCached<McpKeysListResponse>(swrScopeKey, 'mcp:keys');
+  const initialKeyList = initialKeysRes
+    ? (Array.isArray(initialKeysRes.items) ? initialKeysRes.items : Array.isArray(initialKeysRes.keys) ? initialKeysRes.keys : [])
+    : [];
   const tabsId = useId();
   const createTitleId = useId();
   const revokeTitleId = useId();
 
   // Primary state from mcpKeysList
-  const [endpointPath, setEndpointPath] = useState<string>('/mcp');
-  const [canManageTeam, setCanManageTeam] = useState<boolean>(false);
-  const [canViewFinancials, setCanViewFinancials] = useState<boolean>(false);
-  const [canWrite, setCanWrite] = useState<boolean>(false);
-  const [keys, setKeys] = useState<McpKeyRow[]>([]);
-  const [loadingKeys, setLoadingKeys] = useState<boolean>(true);
+  const [endpointPath, setEndpointPath] = useState<string>(() => initialKeysRes?.endpointPath || '/mcp');
+  const [canManageTeam, setCanManageTeam] = useState<boolean>(() => Boolean(initialKeysRes?.canManageTeam));
+  const [canViewFinancials, setCanViewFinancials] = useState<boolean>(() => Boolean(initialKeysRes?.canViewFinancials));
+  const [canWrite, setCanWrite] = useState<boolean>(() => Boolean(initialKeysRes?.canWrite));
+  const [keys, setKeys] = useState<McpKeyRow[]>(() => initialKeyList);
+  const [loadingKeys, setLoadingKeys] = useState<boolean>(() => !initialKeysRes);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [keysError, setKeysError] = useState<string | null>(null);
+  const hasKeysRef = useRef(Boolean(initialKeysRes));
+  hasKeysRef.current = !loadingKeys;
 
   // Navigation & snippet tabs
   const [activeTab, setActiveTab] = useState<McpWorkspaceTab>('keys');
@@ -337,10 +346,10 @@ export function McpSettingsView({
     async (isRefresh = false) => {
       const gen = ++reqGenRef.current;
       if (isRefresh) setRefreshing(true);
-      else setLoadingKeys(true);
+      else if (!hasKeysRef.current) setLoadingKeys(true);
       setKeysError(null);
       try {
-        const res = await api.listKeys();
+        const res = await swrFetch(swrScopeKey, 'mcp:keys', () => api.listKeys(), { forceRefresh: isRefresh });
         if (gen !== reqGenRef.current) return;
         setEndpointPath(res.endpointPath || '/mcp');
         const nextManageTeam = Boolean(res.canManageTeam);
@@ -363,7 +372,7 @@ export function McpSettingsView({
         }
       }
     },
-    [api],
+    [api, swrScopeKey],
   );
 
   const loadPersonalAudit = useCallback(async () => {
@@ -452,6 +461,7 @@ export function McpSettingsView({
       setCreateError(null);
       try {
         const res = await api.createKey({ name: trimmed, ttlDays });
+        invalidateSwr('mcp:');
         const createdKey = res.key;
         setKeys((prev) => [createdKey, ...prev.filter((k) => k.keyId !== createdKey.keyId)]);
         setNewlyCreatedKey({
@@ -500,6 +510,7 @@ export function McpSettingsView({
               ...(trimmedReason ? { reason: trimmedReason } : {}),
             });
       const updated = res.key;
+      invalidateSwr('mcp:');
       setKeys((prev) =>
         prev.map((item) =>
           item.keyId === pendingRevoke.keyId

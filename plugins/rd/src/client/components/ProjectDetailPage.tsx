@@ -6,7 +6,7 @@ import { AtSign, Calendar, Check, ChevronLeft, Layers, Pencil, Plus, RefreshCw, 
 import { invalidateSwr, pages } from '../api/routeCache';
 import { PROJECT_DETAIL_TABS, detailStageSummaries, type ProjectDetailTabAlias } from './projectDetailModel';
 import { useProjectDetail } from './useProjectDetail';
-import { ProjectDetailPanel } from './ProjectDetailPanel';
+import { preloadProjectDetailPanelTab, ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectEditDrawer } from './ProjectEditDrawer';
 import { extractSnapshotMemberNames } from './projectMemberNames';
 import type { APIClientLike } from '@nocobase/client';
@@ -54,6 +54,12 @@ export function ProjectDetailPage(props: ProjectDetailPageProps) {
     ensureProjectDetailStyles();
   }, []);
   return <ProjectDetail key={props.projectId} {...props} />;
+}
+
+export async function preloadProjectDetailTab(tab?: string): Promise<void> {
+  if (typeof preloadProjectDetailPanelTab === 'function') {
+    await preloadProjectDetailPanelTab(tab);
+  }
 }
 
 function ProjectDetail(props: ProjectDetailPageProps) {

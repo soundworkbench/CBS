@@ -12,6 +12,7 @@ export {
 } from './ProjectBomWorkspace';
 export {
   EngPrototypesView,
+  preloadEngPrototypesTab,
   type EngPrototypesViewProps,
   type EngPrototypesTabKey,
 } from './EngPrototypesView';

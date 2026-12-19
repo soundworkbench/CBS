@@ -161,7 +161,6 @@
     "shared-ebom-tree": "src/client/compiled/shared-ebom-tree.js",
     "shared-escalation-center-panel": "src/client/compiled/shared-escalation-center-panel.js",
     "shared-esm-helpers": "src/client/compiled/shared-esm-helpers.js",
-    "shared-feedback": "src/client/compiled/shared-feedback.js",
     "shared-file-types": "src/client/compiled/shared-file-types.js",
     "shared-flow-node-ai-prereview-box": "src/client/compiled/shared-flow-node-ai-prereview-box.js",
     "shared-format-file-size": "src/client/compiled/shared-format-file-size.js",

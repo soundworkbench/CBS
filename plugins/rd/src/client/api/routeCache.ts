@@ -15,6 +15,7 @@ export const SWR_DEFAULT_TTL_MS = 45_000;
 export interface SwrViewerIdentity {
   userId?: string | number | null;
   roles?: readonly string[] | null;
+  roleRevision?: number;
 }
 
 export interface SwrCacheEntry<T> {
@@ -31,9 +32,66 @@ export interface SwrFetchOptions {
 }
 
 let activeScope: string | null = null;
+let currentRoleRevision = 0;
+let lastBoundClient: APIClientLike | null | undefined;
+let lastAuthToken: string | null | undefined;
+let authLifecycleBound = false;
 const swrEntries = new Map<string, { value: unknown; updatedAt: number; ttlMs: number }>();
 const swrInFlight = new Map<string, Promise<unknown>>();
 const swrClearListeners = new Set<() => void>();
+
+export function getRoleRevision(): number {
+  return currentRoleRevision;
+}
+
+export function bumpRoleRevision(): number {
+  currentRoleRevision += 1;
+  clearSwrCache();
+  return currentRoleRevision;
+}
+
+function readAuthToken(client?: APIClientLike | null): string | null {
+  try {
+    const token = client?.auth?.getToken?.();
+    if (typeof token === 'string' && token.trim()) return token.trim();
+  } catch {
+    // ignore standalone
+  }
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const stored = window.localStorage.getItem('NOCOBASE_TOKEN');
+      if (stored && stored.trim()) return stored.trim();
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function ensureAuthLifecycleListeners(): void {
+  if (authLifecycleBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  authLifecycleBound = true;
+  window.addEventListener('auth:signOut', clearSwrCache);
+  window.addEventListener('storage', (ev) => {
+    if (!ev.key || ev.key === 'NOCOBASE_TOKEN') {
+      lastAuthToken = undefined;
+      clearSwrCache();
+    }
+  });
+}
+
+export function syncSwrAuthContext(client?: APIClientLike | null): void {
+  ensureAuthLifecycleListeners();
+  if (client && lastBoundClient !== undefined && lastBoundClient !== client) {
+    clearSwrCache();
+  }
+  if (client) lastBoundClient = client;
+  const token = readAuthToken(client);
+  if (lastAuthToken !== undefined && token !== lastAuthToken) {
+    clearSwrCache();
+  }
+  lastAuthToken = token;
+}
 
 export function onSwrClear(fn: () => void): () => void {
   swrClearListeners.add(fn);
@@ -45,7 +103,8 @@ export function buildViewerScopeKey(id?: SwrViewerIdentity | null): string {
   const roles = Array.isArray(id?.roles)
     ? [...new Set(id.roles.map(r => String(r ?? '').trim()).filter(Boolean))].sort()
     : [];
-  return `${uid || 'anon'}::${roles.join(',')}`;
+  const rev = id?.roleRevision ?? currentRoleRevision;
+  return rev > 0 ? `${uid || 'anon'}::${roles.join(',')}::r${rev}` : `${uid || 'anon'}::${roles.join(',')}`;
 }
 
 export function clearSwrCache(): void {
@@ -65,15 +124,17 @@ function syncScope(scope: string): void {
 }
 
 export function clearSwrOnViewerChange(id?: SwrViewerIdentity | null): string {
+  ensureAuthLifecycleListeners();
   const next = buildViewerScopeKey(id);
   syncScope(next);
   return next;
 }
 
-export function useSwrScopeKey(): string {
+export function useSwrScopeKey(client?: APIClientLike | null): string {
+  syncSwrAuthContext(client);
   const viewer = useViewer();
   return viewer
-    ? clearSwrOnViewerChange({ userId: viewer.viewerKey, roles: viewer.roles })
+    ? clearSwrOnViewerChange({ userId: viewer.viewerKey, roles: viewer.roles, roleRevision: currentRoleRevision })
     : (activeScope ?? clearSwrOnViewerChange(null));
 }
 
@@ -115,7 +176,7 @@ export function swrFetch<T>(
     })
     .catch(err => {
       const st = (err as { status?: number })?.status;
-      if (st === 401 || st === 403) swrEntries.delete(k);
+      if (st === 401 || st === 403) clearSwrCache();
       throw err;
     })
     .finally(() => {
@@ -147,10 +208,12 @@ export function swrWarmAction<T>(
 }
 
 type WarmSpec = [key: string, action: string, params?: Record<string, unknown>, fin?: boolean];
-const WARM_MAP: Record<string, WarmSpec[]> = {
+export const WARM_MAP: Record<string, WarmSpec[]> = {
   '/rd': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
   '/rd/biz/overview': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
   '/rd/biz/products': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList']],
+  '/rd/plan/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
+  '/rd/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
   '/rd/plan/roadmap': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList'], ['plan:roadmap-deps', 'roadmapDepsList']],
   '/rd/plan/business-case': [['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
   '/rd/plan/portfolio': [['product:catalog', 'productCatalogList', undefined, true], ['biz:overview', 'bizOverviewSummary', undefined, true], ['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
@@ -161,8 +224,11 @@ const WARM_MAP: Record<string, WarmSpec[]> = {
   '/rd/ipd/schedule': [['ipd:schedule:member:all', 'ipdScheduleWeeklyLoad', { groupBy: 'member' }]],
   '/rd/plm/changes': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
   '/rd/plm/ecn': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
+  '/rd/eng/prototypes': [['doc-rma-pilot:pilot:ALL:ALL:', 'pilotBatchList'], ['doc-rma-pilot:pilot-trend', 'pilotYieldTrendGet']],
   '/rd/eng/reuse': [['eng:cbb-shelf', 'cbbShelf']],
   '/rd/eng/certs': [['eng:plm-certs', 'plmCerts']],
+  '/rd/workbox': [['workbox:summary', 'workboxSummary'], ['workbox:delegations', 'workboxDelegationsList']],
+  '/rd/settings/mcp': [['mcp:keys', 'mcpKeysList']],
 };
 
 export async function prefetchSwrRoute(
@@ -172,6 +238,7 @@ export async function prefetchSwrRoute(
   options?: { canViewFinancials?: boolean; signal?: AbortSignal },
 ): Promise<void> {
   if (!client) return;
+  syncSwrAuthContext(client);
   const p = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
   const scope = clearSwrOnViewerChange(identity);
   const canFin = options?.canViewFinancials ?? false;
@@ -222,15 +289,15 @@ function page<T>(
     prefetch: (viewer: RdViewer, client: APIClientLike) => refresh(
       viewer,
       async signal => (await requestAction<T>({ client, signal, action, params: params?.(viewer) })).data,
-      { force: true },
     ),
   };
 }
 
+export const reconciliationPage = page<InsightsListResponse>('/rd/plan/insights', 'insightsList', undefined, ['/rd/insights']);
+
 const firstPage = () => ({ page: 1, pageSize: 50 });
 export const pages = {
   sunset: page<FeishuSunsetReadinessReport>('/rd/sunset', 'feishuSunsetReadiness'),
-  insights: page<InsightsListResponse>('/rd/plan/insights', 'insightsList', undefined, ['/rd/insights']),
   tasks: page<IpdTaskListResponse>('/rd/ipd/tasks', 'ipdTasksList'),
   issues: page<IpdIssueListResponse>('/rd/ipd/issues', 'ipdIssuesList', () => ({ excludeRisk: true })),
   timesheet: page<IpdTimesheetListResponse>('/rd/ipd/timesheet', 'ipdTimesheetList',
@@ -259,12 +326,14 @@ export const bomIdentity = ({ productId, bomKey, plant }: ClientPlmBomSelection)
   JSON.stringify([productId, bomKey, plant]);
 
 export async function prefetchPage(path: string, viewer: RdViewer, client: APIClientLike, canViewFinancials = false) {
+  syncSwrAuthContext(client);
   const pathname = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
   const target = Object.values(pages).find(entry => entry.paths.includes(pathname));
   if (target && viewer.permissions.includes(pathname)) {
     if (target !== pages.bom) { await target.prefetch(viewer, client); return; }
     const selection = defaultBom(await pages.bom.prefetch(viewer, client));
     if (!selection || !selection.productId && !selection.bomKey) return;
+    if (bomTree.get(viewer, bomIdentity(selection)) !== undefined) return;
     const { productId, bomKey, plant } = selection;
     await bomTree.refresh(viewer, bomIdentity(selection), async signal => {
       const { data } = await requestAction<PlmBomResponse>({

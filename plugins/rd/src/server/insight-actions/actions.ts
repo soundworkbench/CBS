@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext, Plugin } from '@nocobase/server';
+import { queryCanonicalDbRoles } from '../access-control/auth-resolver';
 import {
   getQueryString,
   getRequestBody,
@@ -27,10 +28,8 @@ import {
   assertInsightReadAuthorized,
   InsightActionsError,
   isUniqueConstraintError,
-  normalizeRoleList,
   parseNumericUserId,
   resolveCanonicalRoleTitle,
-  toPlainRow,
   type InsightActionsActor,
 } from './errors';
 import {
@@ -108,76 +107,16 @@ export async function resolveTrustedInsightActionsActor(
     );
   }
 
-  const dbRoles = new Set<string>();
-
   const numericUserId = parseNumericUserId(rawId);
-  const userIdCandidates = numericUserId === null ? [rawId] : [numericUserId, rawId];
-
-  const collectRoleRows = (rows: unknown): void => {
-    if (!Array.isArray(rows)) return;
-    for (const r of rows) {
-      const p = toPlainRow(r);
-      const roleName = String(p.roleName ?? p.role_name ?? p.name ?? '').trim();
-      if (roleName) dbRoles.add(roleName);
-    }
-  };
-
-  try {
-    const rolesUsersCol = db?.getCollection?.('rolesUsers');
-    if (rolesUsersCol?.model && typeof rolesUsersCol.model.findAll === 'function') {
-      for (const uid of userIdCandidates) {
-        const rows = await rolesUsersCol.model.findAll({ where: { userId: uid } });
-        collectRoleRows(rows);
-        if (dbRoles.size > 0) break;
-      }
-    } else if (typeof db?.getRepository === 'function') {
-      const rolesUsersRepo = db.getRepository('rolesUsers');
-      if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
-        for (const uid of userIdCandidates) {
-          const rows = await rolesUsersRepo.find({ filter: { userId: uid } });
-          collectRoleRows(rows);
-          if (dbRoles.size > 0) break;
-        }
-      }
-    }
-  } catch {
+  const { roles: nonGuestRoles, hasOnlyGuestRole, dbQueryFailed } = await queryCanonicalDbRoles(
+    db,
+    rawId,
+    ctx,
+  );
+  if (dbQueryFailed) {
     throw new InsightActionsError('ROLE_LOOKUP_FAILED', 503, '暂时无法核验数据库角色');
   }
-
-  if (dbRoles.size === 0) {
-    try {
-      const usersRepo =
-        typeof db?.getRepository === 'function' ? db.getRepository('users') : null;
-      if (usersRepo && typeof usersRepo.findOne === 'function') {
-        for (const uid of userIdCandidates) {
-          const rec = await usersRepo.findOne({ filterByTk: uid, appends: ['roles'] });
-          if (rec) {
-            const plain = toPlainRow(rec);
-            for (const r of normalizeRoleList(plain.roles)) dbRoles.add(r);
-            if (dbRoles.size > 0) break;
-          }
-        }
-      } else {
-        const usersCol = db?.getCollection?.('users');
-        if (usersCol?.model && typeof usersCol.model.findOne === 'function') {
-          for (const uid of userIdCandidates) {
-            const rec = await usersCol.model.findOne({ where: { id: uid } });
-            if (rec) {
-              const plain = toPlainRow(rec);
-              for (const r of normalizeRoleList(plain.roles)) dbRoles.add(r);
-              if (dbRoles.size > 0) break;
-            }
-          }
-        }
-      }
-    } catch {
-      throw new InsightActionsError('ROLE_LOOKUP_FAILED', 503, '暂时无法核验数据库角色');
-    }
-  }
-
-  const allDbRoles = Array.from(dbRoles);
-  const nonGuestRoles = allDbRoles.filter((r) => !GUEST_IDENTIFIERS.has(r.toLowerCase()));
-  if (allDbRoles.length > 0 && nonGuestRoles.length === 0) {
+  if (hasOnlyGuestRole) {
     throw new InsightActionsError(
       'UNAUTHORIZED',
       401,
