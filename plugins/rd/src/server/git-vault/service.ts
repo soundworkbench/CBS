@@ -46,6 +46,7 @@ import {
 } from './git-plumbing';
 import {
   confidentialityRank,
+  readJailedFileViaReadOnlyFd,
   registerOidIndexEntry,
   resolveConfiguredRootDir,
   writeJailedOidBlob,
@@ -83,6 +84,7 @@ export interface DiffFileDetail {
   requiresBinaryDecision: boolean;
   confidentiality: string;
   redacted: boolean;
+  contentOids?: string[];
 }
 
 export interface GitVaultServiceOptions {
@@ -145,6 +147,7 @@ const MergeRequestDecideSchema = z.object({
   filePath: z.string().min(1).max(400).optional(),
   decision: z.enum(['take_branch', 'keep_main']).optional(),
   note: z.string().max(400).optional().default(''),
+  expectedLockVersion: z.number().int().min(1).optional(),
   decisions: z
     .array(
       z.object({
@@ -161,6 +164,7 @@ const MergeRequestSignoffSchema = z.object({
   party: z.enum(SIGNOFF_PARTIES),
   decision: z.enum(['approved', 'rejected']),
   comment: z.string().max(500).optional().default(''),
+  expectedLockVersion: z.number().int().min(1).optional(),
 });
 
 const MergeRequestPublishSchema = z.object({
@@ -333,7 +337,26 @@ async function loadSpaceConfidentialityResolver(db: Database, spaceKey: string) 
   };
 }
 
-function redactDiffSummaryForActor(rawSummary: unknown, actor: GitVaultActor): unknown {
+function extractAffectedRows(updateResult: unknown): number {
+  if (Array.isArray(updateResult)) {
+    return Number(updateResult[0] ?? 0);
+  }
+  if (typeof updateResult === 'number') {
+    return updateResult;
+  }
+  return 0;
+}
+
+type SpaceConfidentialityResolver = (
+  filePath: string,
+  candidateOids: readonly (string | null | undefined)[],
+) => string;
+
+function redactDiffSummaryForActor(
+  rawSummary: unknown,
+  actor: GitVaultActor,
+  resolveConf?: SpaceConfidentialityResolver,
+): unknown {
   if (!rawSummary || typeof rawSummary !== 'object' || Array.isArray(rawSummary)) {
     return rawSummary;
   }
@@ -341,7 +364,15 @@ function redactDiffSummaryForActor(rawSummary: unknown, actor: GitVaultActor): u
   if (!Array.isArray(summary.files)) return rawSummary;
   const visibility = vaultVisibility(actor.effectiveRoles);
   const files = summary.files.map((item) => {
-    const conf = String(item.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
+    const cachedConf = String(item.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
+    const liveConf = resolveConf
+      ? resolveConf(item.path, [
+          item.lfsPointerOld?.oidSha256 ?? null,
+          item.lfsPointerNew?.oidSha256 ?? null,
+          ...(Array.isArray(item.contentOids) ? item.contentOids : []),
+        ])
+      : cachedConf;
+    const conf = confidentialityRank(liveConf) > confidentialityRank(cachedConf) ? liveConf : cachedConf;
     const allowed = visibility.accepts({
       note: JSON.stringify({ confidentiality: conf }),
       file_name: path.basename(item.path),
@@ -354,7 +385,10 @@ function redactDiffSummaryForActor(rawSummary: unknown, actor: GitVaultActor): u
         redacted: true,
       };
     }
-    return item;
+    return {
+      ...item,
+      confidentiality: conf,
+    };
   });
   return { ...summary, files };
 }
@@ -448,6 +482,7 @@ async function computeBranchDiffDetails(
       requiresBinaryDecision: isBinary,
       confidentiality,
       redacted,
+      contentOids: candidateOids.filter((oid): oid is string => Boolean(oid)),
     };
     files.push(detail);
     if (isBinary) binaryFiles.push(item.path);
@@ -486,13 +521,25 @@ export async function getSpaceOverview(
   const activeLocks = (Array.isArray(rawLocks) ? rawLocks : [])
     .map((r) => toPlainRow(r))
     .filter((l) => !l.expires_at || Date.parse(String(l.expires_at)) > nowMs);
-  const mergeRequests: Array<Record<string, unknown>> = (Array.isArray(rawMrs) ? rawMrs : []).map((r) => {
+  const resolverCache = new Map<string, SpaceConfidentialityResolver>();
+  const getResolverForSpace = async (mrSpaceKey: string): Promise<SpaceConfidentialityResolver> => {
+    const cached = resolverCache.get(mrSpaceKey);
+    if (cached) return cached;
+    const loaded = await loadSpaceConfidentialityResolver(db, mrSpaceKey);
+    resolverCache.set(mrSpaceKey, loaded);
+    return loaded;
+  };
+
+  const mergeRequests: Array<Record<string, unknown>> = [];
+  for (const r of Array.isArray(rawMrs) ? rawMrs : []) {
     const plain = toPlainRow(r);
-    return {
+    const mrSpaceKey = String(plain.space_key ?? spaceKey ?? '').trim();
+    const resolveConf = mrSpaceKey ? await getResolverForSpace(mrSpaceKey) : undefined;
+    mergeRequests.push({
       ...plain,
-      diff_summary_json: redactDiffSummaryForActor(plain.diff_summary_json, actor),
-    };
-  });
+      diff_summary_json: redactDiffSummaryForActor(plain.diff_summary_json, actor, resolveConf),
+    });
+  }
 
   let baselineTags: Array<{ tagName: string; tagOid: string; commitOid: string; createdAt: string }> = [];
   let tagSnapshot: { tagName: string; entries: Array<{ path: string; oid: string; lfsPointer: LfsPointerInfo | null }> } | null = null;
@@ -841,6 +888,35 @@ export async function commitVaultFile(
   const filePath = normalizeVaultFilePath(input.filePath);
   const gitBin = opts.gitBin ?? 'git';
 
+  // Step 0: Enforce protected branch guard (main or any is_protected branch)
+  const branchCol = requireCol(db, 'rd_plm_vault_branches');
+  const existingBranchRow = await branchCol.model.findOne({
+    where: { space_key: spaceKey, branch_name: branchName },
+  });
+  const existingBranchPlain = existingBranchRow ? toPlainRow(existingBranchRow) : null;
+  if ((branchName === 'main' || Boolean(existingBranchPlain?.is_protected)) && !isGitVaultPrivileged(actor)) {
+    await appendGitVaultAudit(
+      db,
+      actor,
+      'plmVaultCommitFile',
+      `${spaceKey}:${branchName}:${filePath}`,
+      {
+        spaceKey,
+        branchName,
+        filePath,
+        allowed: false,
+        reason: 'protected_branch_direct_commit_denied',
+      },
+      `拦截非特权角色直接提交受保护分支 ${branchName}`,
+    );
+    throw new GitVaultError(
+      'PROTECTED_BRANCH_FORBIDDEN',
+      403,
+      `受保护分支 ${branchName} 禁止直接提交，请先在开发分支提交并发起合并评审与四方会签`,
+      { spaceKey, branchName },
+    );
+  }
+
   // Step 1: Mandatory first-64-byte encrypted header sniff BEFORE touching Git or OID index
   let rawBuffer: Buffer | null = null;
   let sniffBuffer: Buffer | null = null;
@@ -984,11 +1060,80 @@ export async function commitVaultFile(
         );
       }
       oidSha256 = input.oidSha256.toLowerCase();
-      sizeBytes = input.sizeBytes ?? 0;
-      effectiveRootId = input.rootId?.trim() || 'vault_default';
+      effectiveRootId = input.rootId?.trim() || 'git_vault_lfs';
       effectiveRelPath = normalizeVaultFilePath(
         input.relPath?.trim() || `${spaceKey}/${oidSha256.slice(0, 2)}/${oidSha256}`,
       );
+
+      // Guard against reusing an existing relPath for a different binary OID
+      const oidCol = requireCol(db, 'rd_plm_vault_oid_index');
+      const existingAtRelRaw = await oidCol.model.findAll({
+        where: {
+          space_key: spaceKey,
+          root_id: effectiveRootId,
+          rel_path: effectiveRelPath,
+        },
+      });
+      const existingAtRel = (Array.isArray(existingAtRelRaw) ? existingAtRelRaw : []).map((r) =>
+        toPlainRow(r),
+      );
+      if (existingAtRel.some((r) => String(r.oid_sha256 ?? '').toLowerCase() !== oidSha256)) {
+        throw new GitVaultError(
+          'OID_REL_PATH_CONFLICT',
+          409,
+          '目标受控对象路径已关联其他历史对象，禁止复写',
+          { relPath: effectiveRelPath, oidSha256 },
+        );
+      }
+
+      // Verify physical blob exists in jailed storage, matches SHA-256 & size, and is not encrypted
+      const rootDir = resolveConfiguredRootDir(effectiveRootId, opts.env ?? process.env);
+      const { buffer: existingBuf, sizeBytes: existingSizeBytes } = await readJailedFileViaReadOnlyFd(
+        rootDir,
+        effectiveRelPath,
+      );
+      const actualSha256 = computeSha256Hex(existingBuf);
+      if (actualSha256 !== oidSha256) {
+        throw new GitVaultError(
+          'OID_INTEGRITY_MISMATCH',
+          409,
+          '受控对象实体实际 SHA-256 与声明的 oidSha256 不一致，禁止推进分支',
+          { oidSha256, actualSha256, rootId: effectiveRootId, relPath: effectiveRelPath },
+        );
+      }
+      if (input.sizeBytes !== undefined && input.sizeBytes !== existingSizeBytes) {
+        throw new GitVaultError(
+          'OID_SIZE_MISMATCH',
+          400,
+          '传入的 sizeBytes 与受控对象实体实际字节数不一致',
+          { expectedSizeBytes: input.sizeBytes, actualSizeBytes: existingSizeBytes },
+        );
+      }
+      const actualSniff = sniffEncryptedHeader(existingBuf.subarray(0, 64));
+      if (actualSniff.isEncrypted) {
+        await appendGitVaultAudit(
+          db,
+          actor,
+          'plmVaultCommitFile',
+          `${spaceKey}:${filePath}`,
+          {
+            spaceKey,
+            branchName,
+            filePath,
+            allowed: false,
+            reason: 'encrypted_header_blocked',
+            signature: actualSniff.signature,
+          },
+          `拦截终端加密头入仓 (${actualSniff.signature})`,
+        );
+        throw new GitVaultError(
+          'ENCRYPTED_HEADER_BLOCKED',
+          422,
+          actualSniff.reason || '检测到受控仓禁入的终端加密文件头，已阻断入仓',
+          { signature: actualSniff.signature, filePath },
+        );
+      }
+      sizeBytes = existingSizeBytes;
     }
 
     blobPayload = formatLfsPointer(oidSha256, sizeBytes);
@@ -1000,9 +1145,16 @@ export async function commitVaultFile(
       sizeBytes,
     };
   } else {
+    if (input.contentText === undefined && rawBuffer === null) {
+      throw new GitVaultError(
+        'MISSING_CONTENT',
+        400,
+        '提交文本文件须提供完整内容（contentText / contentBase64）',
+      );
+    }
     blobPayload = input.contentText !== undefined
       ? input.contentText
-      : (rawBuffer ?? Buffer.alloc(0)).toString('utf8');
+      : rawBuffer!.toString('utf8');
     const textBuf = Buffer.from(blobPayload, 'utf8');
     pendingOidRegistration = {
       oidSha256: computeSha256Hex(textBuf),
@@ -1052,7 +1204,6 @@ export async function commitVaultFile(
 
   await updateRefCas(repoPath, refName, newCommitOid, casExpectedOldOid, gitBin);
 
-  const branchCol = requireCol(db, 'rd_plm_vault_branches');
   const nowIso = new Date().toISOString();
   await branchCol.model.update(
     { head_oid: newCommitOid, updated_by_user_id: actor.numericUserId, updated_at: nowIso },
@@ -1234,8 +1385,17 @@ export async function decideVaultMergeRequest(
     : mr.status === 'open'
       ? 'in_review'
       : String(mr.status);
-  const nextLockVersion = Number(mr.lock_version ?? 1) + 1;
-  await mrCol.model.update(
+  const currentLockVersion = Number(mr.lock_version ?? 1);
+  if (input.expectedLockVersion !== undefined && input.expectedLockVersion !== currentLockVersion) {
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 已被并发修改，请刷新最新状态后重试`,
+      { mrCode: input.mrCode, expectedLockVersion: input.expectedLockVersion, currentLockVersion },
+    );
+  }
+  const nextLockVersion = currentLockVersion + 1;
+  const updateResult = await mrCol.model.update(
     {
       binary_decisions_json: decisions,
       signoffs_json: nextSignoffs,
@@ -1243,8 +1403,16 @@ export async function decideVaultMergeRequest(
       lock_version: nextLockVersion,
       updated_at: nowIso,
     },
-    { where: { mr_code: input.mrCode } },
+    { where: { mr_code: input.mrCode, lock_version: currentLockVersion } },
   );
+  if (extractAffectedRows(updateResult) === 0) {
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 已被并发修改，请刷新最新裁决与会签状态后重试`,
+      { mrCode: input.mrCode, expectedLockVersion: currentLockVersion },
+    );
+  }
 
   await appendGitVaultAudit(
     db,
@@ -1262,10 +1430,14 @@ export async function decideVaultMergeRequest(
       : `记录二进制文件级裁决 ${input.mrCode}`,
   );
 
+  const resolveConf = mr.space_key
+    ? await loadSpaceConfidentialityResolver(db, String(mr.space_key))
+    : undefined;
+
   return {
     mergeRequest: {
       ...mr,
-      diff_summary_json: redactDiffSummaryForActor(mr.diff_summary_json, actor),
+      diff_summary_json: redactDiffSummaryForActor(mr.diff_summary_json, actor, resolveConf),
       binary_decisions_json: decisions,
       signoffs_json: nextSignoffs,
       status: nextStatus,
@@ -1311,17 +1483,34 @@ export async function signoffVaultMergeRequest(
   const allApproved = SIGNOFF_PARTIES.every((p) => signoffs[p]?.status === 'approved');
   const anyRejected = SIGNOFF_PARTIES.some((p) => signoffs[p]?.status === 'rejected');
   const nextStatus = anyRejected ? 'rejected' : allApproved ? 'approved' : 'in_review';
-  const nextLockVersion = Number(mr.lock_version ?? 1) + 1;
+  const currentLockVersion = Number(mr.lock_version ?? 1);
+  if (input.expectedLockVersion !== undefined && input.expectedLockVersion !== currentLockVersion) {
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 已被并发修改，请刷新最新状态后重试`,
+      { mrCode: input.mrCode, expectedLockVersion: input.expectedLockVersion, currentLockVersion },
+    );
+  }
+  const nextLockVersion = currentLockVersion + 1;
 
-  await mrCol.model.update(
+  const updateResult = await mrCol.model.update(
     {
       signoffs_json: signoffs,
       status: nextStatus,
       lock_version: nextLockVersion,
       updated_at: nowIso,
     },
-    { where: { mr_code: input.mrCode } },
+    { where: { mr_code: input.mrCode, lock_version: currentLockVersion } },
   );
+  if (extractAffectedRows(updateResult) === 0) {
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 已被并发修改，请刷新最新裁决与会签状态后重试`,
+      { mrCode: input.mrCode, expectedLockVersion: currentLockVersion },
+    );
+  }
 
   await appendGitVaultAudit(
     db,
@@ -1338,10 +1527,14 @@ export async function signoffVaultMergeRequest(
     `四方会签 (${input.party}: ${input.decision})`,
   );
 
+  const resolveConf = mr.space_key
+    ? await loadSpaceConfidentialityResolver(db, String(mr.space_key))
+    : undefined;
+
   return {
     mergeRequest: {
       ...mr,
-      diff_summary_json: redactDiffSummaryForActor(mr.diff_summary_json, actor),
+      diff_summary_json: redactDiffSummaryForActor(mr.diff_summary_json, actor, resolveConf),
       signoffs_json: signoffs,
       status: nextStatus,
       lock_version: nextLockVersion,
@@ -1531,8 +1724,9 @@ export async function publishVaultMergeRequest(
   });
 
   const nowIso = new Date().toISOString();
-  const nextLockVersion = Number(mr.lock_version ?? 1) + 1;
-  await mrCol.model.update(
+  const currentLockVersion = Number(mr.lock_version ?? 1);
+  const nextLockVersion = currentLockVersion + 1;
+  const publishUpdateResult = await mrCol.model.update(
     {
       status: 'published',
       baseline_tag: baselineTag,
@@ -1542,8 +1736,16 @@ export async function publishVaultMergeRequest(
       lock_version: nextLockVersion,
       updated_at: nowIso,
     },
-    { where: { mr_code: input.mrCode } },
+    { where: { mr_code: input.mrCode, lock_version: currentLockVersion } },
   );
+  if (extractAffectedRows(publishUpdateResult) === 0) {
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 状态已并发变更，请刷新后核对发布结果`,
+      { mrCode: input.mrCode, expectedLockVersion: currentLockVersion },
+    );
+  }
 
   const branchCol = requireCol(db, 'rd_plm_vault_branches');
   await branchCol.model.update(

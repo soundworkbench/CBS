@@ -1132,4 +1132,234 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     }
     expect(await resolveRef(repoPath, 'refs/heads/feat/long-secret')).toBe(headBeforeDbFail);
   });
+
+  it('enforces protected main branch, live MR redaction after confidentiality upgrade, OID existence/integrity check, and optimistic locking on MR decide/signoff', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+      { userId: 401, roleName: 'rd_viewer' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    // Setup space & feature branch
+    expect(
+      (
+        await invoke('plmVaultBranchCreate', 101, {
+          body: { spaceKey: 'GUARD-LAB', branchName: 'feat/guard-1' },
+        })
+      ).status,
+    ).toBe(201);
+    const repoPath = resolveBareRepoPath('GUARD-LAB', env);
+    const mainHeadInitial = await resolveRef(repoPath, 'refs/heads/main');
+
+    // 1. Protected branch guard: rd_member MUST NOT commit directly to main (403)
+    const directMainByMember = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        branchName: 'main',
+        filePath: 'docs/bypass.txt',
+        message: 'Attempt direct push to main as rd_member',
+        contentText: 'bypassed\n',
+      },
+    });
+    expect(directMainByMember.status).toBe(403);
+    expect(directMainByMember.body.code).toBe('PROTECTED_BRANCH_FORBIDDEN');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainHeadInitial);
+
+    // 2. Live MR redaction after confidentiality upgrade (internal -> secret on same file/OID)
+    const secretLine = 'UPGRADED_SECRET_FORMULA_XYZ=778899';
+    const internalCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        branchName: 'feat/guard-1',
+        filePath: 'docs/formula.txt',
+        message: 'Initial internal commit',
+        confidentiality: 'internal',
+        contentText: `${secretLine}\n`,
+      },
+    });
+    expect(internalCommit.status).toBe(201);
+
+    const mrRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        sourceBranch: 'feat/guard-1',
+        targetBranch: 'main',
+        title: 'Formula review',
+      },
+    });
+    expect(mrRes.status).toBe(201);
+
+    // Upgrade same file + same OID to secret
+    const upgradeCommit = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        branchName: 'feat/guard-1',
+        filePath: 'docs/formula.txt',
+        message: 'Upgrade classification to secret',
+        confidentiality: 'secret',
+        contentText: `${secretLine}\n`,
+      },
+    });
+    expect(upgradeCommit.status).toBe(201);
+
+    // rd_viewer querying space overview MUST NOT see plaintext in cached MR diff_summary_json
+    const viewerOverview = await invoke('plmVaultSpaceOverview', 401, {
+      query: { spaceKey: 'GUARD-LAB' },
+    });
+    expect(viewerOverview.status).toBe(200);
+    const overviewMr = viewerOverview.body.data.mergeRequests.find(
+      (m: any) => m.mr_code === mrRes.body.data.mergeRequest.mr_code,
+    );
+    expect(overviewMr).toBeTruthy();
+    const formulaDiff = overviewMr.diff_summary_json.files.find((f: any) => f.path === 'docs/formula.txt');
+    expect(formulaDiff.confidentiality).toBe('secret');
+    expect(formulaDiff.redacted).toBe(true);
+    expect(formulaDiff.textDiff).toBeNull();
+    expect(JSON.stringify(viewerOverview.body)).not.toContain(secretLine);
+
+    // 3. Binary OID commit with headerBase64 + non-existent OID MUST fail (404 OID_BLOB_MISSING)
+    const headBeforeFakeOid = await resolveRef(repoPath, 'refs/heads/feat/guard-1');
+    const oidCountBeforeFake = tables.rd_plm_vault_oid_index.length;
+    const fakeOid = 'f'.repeat(64);
+    const fakeOidCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        branchName: 'feat/guard-1',
+        filePath: 'cad/ghost.step',
+        message: 'Attempt to commit non-existent OID',
+        packageCode: 'PKG-GUARD-1',
+        oidSha256: fakeOid,
+        sizeBytes: 128,
+        headerBase64: Buffer.from('ISO-10303-21;\n/* header only */').toString('base64'),
+      },
+    });
+    expect(fakeOidCommit.status).toBe(404);
+    expect(fakeOidCommit.body.code).toBe('OID_BLOB_MISSING');
+    expect(await resolveRef(repoPath, 'refs/heads/feat/guard-1')).toBe(headBeforeFakeOid);
+    expect(tables.rd_plm_vault_oid_index.length).toBe(oidCountBeforeFake);
+
+    // Real binary upload followed by headerBase64 + existing valid OID reference succeeds
+    const realBinPayload = Buffer.from('ISO-10303-21;\n/* real cad payload */');
+    const realBinCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        branchName: 'feat/guard-1',
+        filePath: 'cad/real.step',
+        message: 'Upload real CAD',
+        packageCode: 'PKG-GUARD-1',
+        contentBase64: realBinPayload.toString('base64'),
+      },
+    });
+    expect(realBinCommit.status).toBe(201);
+    const realOid = realBinCommit.body.data.lfsPointer.oidSha256 as string;
+
+    const reuseValidOid = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        branchName: 'feat/guard-1',
+        filePath: 'cad/real-copy.step',
+        message: 'Reference verified existing LFS OID',
+        packageCode: 'PKG-GUARD-1',
+        oidSha256: realOid,
+        sizeBytes: realBinPayload.byteLength,
+        headerBase64: realBinPayload.subarray(0, 64).toString('base64'),
+      },
+    });
+    expect(reuseValidOid.status).toBe(201);
+
+    // 4. Optimistic locking (lock_version) on concurrent MR decide vs signoff
+    const mrBinRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'GUARD-LAB',
+        sourceBranch: 'feat/guard-1',
+        targetBranch: 'main',
+        title: 'Concurrent lock_version test',
+      },
+    });
+    expect(mrBinRes.status).toBe(201);
+    const lockMrCode = mrBinRes.body.data.mergeRequest.mr_code as string;
+
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: {
+            mrCode: lockMrCode,
+            decisions: [
+              { filePath: 'cad/real.step', decision: 'keep_main' },
+              { filePath: 'cad/real-copy.step', decision: 'keep_main' },
+            ],
+          },
+        })
+      ).status,
+    ).toBe(200);
+
+    // Sign 3 of 4 parties
+    for (const party of ['design', 'review', 'quality'] as const) {
+      expect(
+        (
+          await invoke('plmVaultMergeRequestSignoff', 201, {
+            body: { mrCode: lockMrCode, party, decision: 'approved' },
+          })
+        ).status,
+      ).toBe(200);
+    }
+
+    // Simulate race: both decide (flipping decision) and final signoff read the same lock_version
+    const mrCol = db.getCollection('rd_plm_vault_merge_requests')!;
+    const origFindOne = mrCol.model.findOne;
+    let releaseBarrier!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      releaseBarrier = resolve;
+    });
+    let readers = 0;
+    mrCol.model.findOne = async (opts: any) => {
+      const row = await origFindOne(opts);
+      readers += 1;
+      if (readers === 2) {
+        releaseBarrier();
+      } else {
+        await barrier;
+      }
+      return row;
+    };
+
+    let decideRace: { status: number; body: any };
+    let signoffRace: { status: number; body: any };
+    try {
+      [decideRace, signoffRace] = await Promise.all([
+        invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode: lockMrCode, filePath: 'cad/real.step', decision: 'take_branch' },
+        }),
+        invoke('plmVaultMergeRequestSignoff', 201, {
+          body: { mrCode: lockMrCode, party: 'doc_control', decision: 'approved' },
+        }),
+      ]);
+    } finally {
+      mrCol.model.findOne = origFindOne;
+    }
+
+    const statuses = [decideRace.status, signoffRace.status].sort();
+    expect(statuses).toEqual([200, 409]);
+    const conflicted = decideRace.status === 409 ? decideRace : signoffRace;
+    expect(conflicted.body.code).toBe('OPTIMISTIC_LOCK_CONFLICT');
+
+    // If decide won, status MUST remain in_review (NOT approved) so unreviewed decision cannot publish
+    const finalMr = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === lockMrCode);
+    if (decideRace.status === 200) {
+      expect(finalMr?.status).toBe('in_review');
+      expect(finalMr?.signoffs_json.doc_control.status).toBe('pending');
+    }
+  });
 });
