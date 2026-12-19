@@ -53,10 +53,6 @@ export async function appendQmsAuditLog(
   entry: AppendQmsAuditInput,
   transaction?: unknown,
 ): Promise<string> {
-  const auditCol = db.getCollection?.('qms_audit_logs');
-  if (!auditCol?.model || typeof auditCol.model.create !== 'function') {
-    throw new QmsAccessError('AUDIT_UNAVAILABLE', 500, '审计日志存储不可用');
-  }
   const eventType = QMS_AUDIT_EVENT_TYPES.includes(entry.eventType)
     ? entry.eventType
     : 'sensitive_action';
@@ -71,12 +67,45 @@ export async function appendQmsAuditLog(
     reason: redactPiiText(entry.reason).slice(0, 500),
     created_at: new Date().toISOString(),
   };
-  const created = await auditCol.model.create(
-    payload,
-    transaction ? { transaction } : undefined,
-  );
-  const plain = toPlainRow(created);
-  return plain.id !== undefined && plain.id !== null ? String(plain.id) : '';
+
+  const auditCol = db.getCollection?.('qms_audit_logs');
+  if (auditCol?.model && typeof auditCol.model.create === 'function') {
+    const created = await auditCol.model.create(
+      payload,
+      transaction ? { transaction } : undefined,
+    );
+    const plain = toPlainRow(created);
+    return plain.id !== undefined && plain.id !== null ? String(plain.id) : '';
+  }
+
+  if (db.sequelize && typeof db.sequelize.query === 'function') {
+    const res = await db.sequelize.query(
+      `INSERT INTO "qms_audit_logs" (
+        "event_type", "actor_user_id", "actor_role_label", "entity_type", "entity_id",
+        "before_json", "after_json", "reason", "created_at", "createdAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $9)
+      RETURNING "id"`,
+      {
+        bind: [
+          payload.event_type,
+          payload.actor_user_id,
+          payload.actor_role_label,
+          payload.entity_type,
+          payload.entity_id,
+          payload.before_json ? JSON.stringify(payload.before_json) : null,
+          payload.after_json ? JSON.stringify(payload.after_json) : null,
+          payload.reason,
+          payload.created_at,
+        ],
+        ...(transaction ? { transaction } : {}),
+      } as Record<string, unknown>,
+    );
+    const rows = Array.isArray(res) && Array.isArray(res[0]) ? res[0] : Array.isArray(res) ? res : [];
+    const first = rows[0] ? toPlainRow(rows[0]) : {};
+    return first.id !== undefined && first.id !== null ? String(first.id) : '';
+  }
+
+  throw new QmsAccessError('AUDIT_UNAVAILABLE', 500, '审计日志存储不可用');
 }
 
 export async function listQmsAuditLogs(

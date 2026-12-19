@@ -3,9 +3,20 @@ import { Plugin, type ClientApplication } from '@nocobase/client';
 import { loadPluginChunk } from '@soundworkbench/workbench-kit/chunk-loader';
 import qmsCss from '@qms/style';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
-import { DEFAULT_QMS_ROLE_LABEL } from '../shared/roles';
-import { QMS_ROUTES, QMS_WORKBENCH_REGISTRATION, registerQmsNavigation } from '../shared/shell-domain';
-import { fetchQmsAccess, type QmsAccessProfile } from './api';
+import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES, type QmsCapabilities } from '../shared/roles';
+import {
+  createQmsPendingCountAdapter,
+  createQmsSearchAdapter,
+  QMS_ROUTES,
+  QMS_WORKBENCH_REGISTRATION,
+  registerQmsNavigation,
+} from '../shared/shell-domain';
+import {
+  fetchQmsAccess,
+  fetchQmsPendingSummary,
+  fetchQmsSearch,
+  type QmsAccessProfile,
+} from './api';
 import { deferPanel } from './deferPanel';
 import type { QmsPageProps } from './pages/DashboardPage';
 import type { SystemBlueprintPageProps } from './pages/SystemBlueprintPage';
@@ -56,6 +67,7 @@ const ROUTE_PRELOADERS: Readonly<Record<string, () => Promise<unknown>>> = {
 
 export function QmsRouteContainer({ route }: { route?: QmsRouteKey }) {
   const [roleLabel, setRoleLabel] = useState<string>(DEFAULT_QMS_ROLE_LABEL);
+  const [capabilities, setCapabilities] = useState<QmsCapabilities>(EMPTY_QMS_CAPABILITIES);
   const activeRoute =
     route ?? (typeof window !== 'undefined' ? resolveRouteKey(window.location.pathname) : 'dashboard');
 
@@ -64,12 +76,13 @@ export function QmsRouteContainer({ route }: { route?: QmsRouteKey }) {
     const controller = new AbortController();
     fetchQmsAccess(controller.signal)
       .then((profile: QmsAccessProfile) => {
-        if (!controller.signal.aborted && profile.roleLabel) {
-          setRoleLabel(profile.roleLabel);
+        if (!controller.signal.aborted) {
+          if (profile.roleLabel) setRoleLabel(profile.roleLabel);
+          if (profile.capabilities) setCapabilities(profile.capabilities);
         }
       })
       .catch(() => {
-        // Keep neutral fallback role label when access profile is unavailable.
+        // Keep neutral fallback role label and fail-closed capabilities when access profile is unavailable.
       });
     return () => controller.abort();
   }, [activeRoute]);
@@ -80,19 +93,19 @@ export function QmsRouteContainer({ route }: { route?: QmsRouteKey }) {
       content = <DeferredBlueprintPage />;
       break;
     case 'ncr':
-      content = <DeferredNcrPage roleLabel={roleLabel} />;
+      content = <DeferredNcrPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
     case 'capa':
-      content = <DeferredCapaPage roleLabel={roleLabel} />;
+      content = <DeferredCapaPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
     case 'scar':
-      content = <DeferredScarPage roleLabel={roleLabel} />;
+      content = <DeferredScarPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
     case 'training':
-      content = <DeferredTrainingPage roleLabel={roleLabel} />;
+      content = <DeferredTrainingPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
     default:
-      content = <DeferredDashboardPage roleLabel={roleLabel} />;
+      content = <DeferredDashboardPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
   }
 
@@ -135,6 +148,12 @@ export default class PluginQmsWorkbenchClient extends Plugin {
         const loader = ROUTE_PRELOADERS[path.split(/[?#]/, 1)[0] ?? ''];
         if (loader) await loader();
       },
+      searchAdapter: createQmsSearchAdapter({
+        extraProvider: (query, signal) => fetchQmsSearch(query, signal).catch(() => []),
+      }),
+      pendingCountAdapter: createQmsPendingCountAdapter({
+        fetcher: () => fetchQmsPendingSummary().catch(() => ({ count: 0, items: [] })),
+      }),
     });
   }
 

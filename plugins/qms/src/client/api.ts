@@ -1,4 +1,16 @@
+import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
 import type { QmsCapabilities } from '../shared/roles';
+import type {
+  QmsCapaMode,
+  QmsCapaRecord,
+  QmsDashboardSummary,
+  QmsEcnStatus,
+  QmsMrbDecision,
+  QmsMrbReviewRecord,
+  QmsNcrRecord,
+  QmsNcrSourceStage,
+  QmsNcrStatus,
+} from '../shared/types';
 
 export interface QmsAccessProfile {
   readonly userId: string;
@@ -46,33 +58,213 @@ async function parseErrorResponse(response: Response): Promise<QmsClientApiError
   }
 }
 
-export async function fetchQmsAccess(signal?: AbortSignal): Promise<QmsAccessProfile> {
-  const response = await fetch('/api/qmsWorkbench:access', {
-    method: 'GET',
+async function requestJson<T>(
+  url: string,
+  options?: { method?: 'GET' | 'POST'; body?: unknown; signal?: AbortSignal },
+): Promise<T> {
+  const method = options?.method ?? 'GET';
+  const response = await fetch(url, {
+    method,
     credentials: 'include',
-    headers: { Accept: 'application/json' },
-    signal,
+    headers: {
+      Accept: 'application/json',
+      ...(options?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(options?.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    signal: options?.signal,
   });
   if (!response.ok) {
     throw await parseErrorResponse(response);
   }
-  const data = (await response.json()) as QmsAccessProfile;
-  return data;
+  return (await response.json()) as T;
+}
+
+function buildQuery(params?: Record<string, string | number | boolean | undefined | null>): string {
+  if (!params) return '';
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== '') {
+      sp.set(k, String(v));
+    }
+  }
+  const str = sp.toString();
+  return str ? `?${str}` : '';
+}
+
+export async function fetchQmsAccess(signal?: AbortSignal): Promise<QmsAccessProfile> {
+  return requestJson<QmsAccessProfile>('/api/qmsWorkbench:access', { signal });
 }
 
 export async function fetchQmsSystemBlueprint(signal?: AbortSignal): Promise<QmsBlueprintPayload> {
-  const response = await fetch('/api/qmsWorkbench:systemBlueprint', {
-    method: 'GET',
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-    signal,
-  });
-  if (!response.ok) {
-    throw await parseErrorResponse(response);
-  }
-  const data = (await response.json()) as QmsBlueprintPayload;
+  const data = await requestJson<QmsBlueprintPayload>('/api/qmsWorkbench:systemBlueprint', { signal });
   if (!data || typeof data.html !== 'string' || !data.html.trim()) {
     throw new QmsClientApiError(502, 'INVALID_BLUEPRINT', '系统蓝图返回内容为空，请稍后重试');
   }
   return data;
+}
+
+export async function fetchQmsDashboardSummary(signal?: AbortSignal): Promise<QmsDashboardSummary> {
+  return requestJson<QmsDashboardSummary>('/api/qmsWorkbench:dashboardSummary', { signal });
+}
+
+export async function fetchQmsSearch(
+  query: string,
+  signal?: AbortSignal,
+): Promise<ShellSearchResult[]> {
+  const data = await requestJson<{ items: ShellSearchResult[] }>(
+    `/api/qmsWorkbench:search${buildQuery({ q: query })}`,
+    { signal },
+  );
+  return Array.isArray(data?.items) ? data.items : [];
+}
+
+export async function fetchQmsPendingSummary(signal?: AbortSignal): Promise<ShellPendingSummary> {
+  const data = await requestJson<ShellPendingSummary>('/api/qmsWorkbench:pendingSummary', { signal });
+  return {
+    count: Number(data?.count ?? 0),
+    items: Array.isArray(data?.items) ? data.items : [],
+  };
+}
+
+export interface QmsNcrListParams {
+  search?: string;
+  status?: string;
+  sourceStage?: string;
+  explosionProofOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export async function fetchQmsNcrList(
+  params?: QmsNcrListParams,
+  signal?: AbortSignal,
+): Promise<{ items: QmsNcrRecord[]; total: number }> {
+  return requestJson<{ items: QmsNcrRecord[]; total: number }>(
+    `/api/qmsWorkbench:listNcr${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export async function fetchQmsNcrDetail(
+  id: number,
+  signal?: AbortSignal,
+): Promise<{ item: QmsNcrRecord; reviews: QmsMrbReviewRecord[]; linkedCapa: QmsCapaRecord | null }> {
+  return requestJson(`/api/qmsWorkbench:getNcr${buildQuery({ id })}`, { signal });
+}
+
+export interface CreateNcrPayload {
+  title: string;
+  sourceStage: QmsNcrSourceStage;
+  partCode: string;
+  partName?: string;
+  whereUsedSummary?: string;
+  lotNo?: string;
+  defectQty: number;
+  isExplosionProof: boolean;
+  quarantineLocation?: string;
+  description?: string;
+  ownerName?: string;
+}
+
+export async function createQmsNcr(payload: CreateNcrPayload): Promise<{ item: QmsNcrRecord }> {
+  return requestJson('/api/qmsWorkbench:createNcr', { method: 'POST', body: payload });
+}
+
+export interface UpdateNcrPayload extends Partial<CreateNcrPayload> {
+  id: number;
+  status?: Exclude<QmsNcrStatus, 'voided'>;
+}
+
+export async function updateQmsNcr(payload: UpdateNcrPayload): Promise<{ item: QmsNcrRecord }> {
+  return requestJson('/api/qmsWorkbench:updateNcr', { method: 'POST', body: payload });
+}
+
+export interface SubmitMrbReviewPayload {
+  ncrId: number;
+  decision: QmsMrbDecision;
+  exDualSigned?: boolean;
+  dualSignReason?: string;
+  summary: string;
+}
+
+export async function submitQmsMrbReview(
+  payload: SubmitMrbReviewPayload,
+): Promise<{ review: QmsMrbReviewRecord; ncr: QmsNcrRecord }> {
+  return requestJson('/api/qmsWorkbench:submitMrbReview', { method: 'POST', body: payload });
+}
+
+export async function voidQmsNcr(payload: { ncrId: number; reason: string }): Promise<{ item: QmsNcrRecord }> {
+  return requestJson('/api/qmsWorkbench:voidNcr', { method: 'POST', body: payload });
+}
+
+export async function escalateQmsNcrToCapa(payload: {
+  ncrId: number;
+  mode?: QmsCapaMode;
+  title?: string;
+  requiresEcn?: boolean;
+}): Promise<{ ncr: QmsNcrRecord; capa: QmsCapaRecord }> {
+  return requestJson('/api/qmsWorkbench:escalateNcrToCapa', { method: 'POST', body: payload });
+}
+
+export interface QmsCapaListParams {
+  search?: string;
+  status?: string;
+  mode?: string;
+  pendingEcnOnly?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export async function fetchQmsCapaList(
+  params?: QmsCapaListParams,
+  signal?: AbortSignal,
+): Promise<{ items: QmsCapaRecord[]; total: number }> {
+  return requestJson<{ items: QmsCapaRecord[]; total: number }>(
+    `/api/qmsWorkbench:listCapa${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export async function fetchQmsCapaDetail(
+  id: number,
+  signal?: AbortSignal,
+): Promise<{ item: QmsCapaRecord; sourceNcr: QmsNcrRecord | null }> {
+  return requestJson(`/api/qmsWorkbench:getCapa${buildQuery({ id })}`, { signal });
+}
+
+export interface CreateCapaPayload {
+  title: string;
+  mode: QmsCapaMode;
+  currentStage?: number;
+  sourceNcrId?: number | null;
+  partCode?: string;
+  lotNo?: string;
+  occurrenceCause?: string;
+  escapeCause?: string;
+  permanentActions?: string;
+  effectivenessNote?: string;
+  requiresEcn: boolean;
+  linkedEcnCode?: string;
+  linkedEcnStatus?: QmsEcnStatus;
+  ownerName?: string;
+}
+
+export async function createQmsCapa(payload: CreateCapaPayload): Promise<{ item: QmsCapaRecord }> {
+  return requestJson('/api/qmsWorkbench:createCapa', { method: 'POST', body: payload });
+}
+
+export interface UpdateCapaPayload extends Partial<CreateCapaPayload> {
+  id: number;
+  status?: 'open' | 'in_progress' | 'verifying';
+}
+
+export async function updateQmsCapa(payload: UpdateCapaPayload): Promise<{ item: QmsCapaRecord }> {
+  return requestJson('/api/qmsWorkbench:updateCapa', { method: 'POST', body: payload });
+}
+
+export async function closeQmsCapa(payload: {
+  capaId: number;
+  effectivenessNote?: string;
+}): Promise<{ item: QmsCapaRecord }> {
+  return requestJson('/api/qmsWorkbench:closeCapa', { method: 'POST', body: payload });
 }

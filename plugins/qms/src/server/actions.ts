@@ -1,6 +1,12 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import { QMS_AUDIT_READ_ROLES } from '../shared/roles';
+import {
+  QMS_AUDIT_READ_ROLES,
+  QMS_CAPA_WRITE_ROLES,
+  QMS_MRB_REVIEW_ROLES,
+  QMS_NCR_WRITE_ROLES,
+  QMS_VOID_NCR_ROLES,
+} from '../shared/roles';
 import {
   listQmsAuditLogs,
   QMS_RESTRICTED_REST_COLLECTIONS,
@@ -9,6 +15,23 @@ import {
   resolveTrustedQmsActor,
 } from './access-control';
 import { resolveQmsBlueprintHtml } from './blueprint';
+import {
+  closeCapaRecord,
+  createCapaRecord,
+  createNcrRecord,
+  escalateNcrToCapaRecord,
+  getCapaDetail,
+  getNcrDetail,
+  getQmsDashboardSummary,
+  getQmsPendingSummary,
+  listCapaRecords,
+  listNcrRecords,
+  searchQmsRecords,
+  submitMrbReviewRecord,
+  updateCapaRecord,
+  updateNcrRecord,
+  voidNcrRecord,
+} from './qms-service';
 
 function sendJson(ctx: ActionContext, data: unknown, status = 200): void {
   ctx.status = status;
@@ -26,6 +49,38 @@ function requestMethod(ctx: ActionContext): string {
       ?? (ctx as { method?: string }).method
       ?? 'GET',
   ).toUpperCase();
+}
+
+function readParams(ctx: ActionContext): Record<string, unknown> {
+  const query = ((ctx.request as { query?: Record<string, unknown> } | undefined)?.query ?? {}) as Record<string, unknown>;
+  const actionParams = ((ctx.action?.params ?? {}) as Record<string, unknown>);
+  return { ...query, ...actionParams };
+}
+
+function readBody(ctx: ActionContext): Record<string, unknown> {
+  const reqBody = (ctx.request as { body?: unknown } | undefined)?.body;
+  if (reqBody && typeof reqBody === 'object' && !Array.isArray(reqBody)) {
+    return reqBody as Record<string, unknown>;
+  }
+  const values = (ctx.action?.params as { values?: unknown } | undefined)?.values;
+  if (values && typeof values === 'object' && !Array.isArray(values)) {
+    return values as Record<string, unknown>;
+  }
+  return {};
+}
+
+function handleActionError(ctx: ActionContext, err: unknown, fallbackMessage: string): void {
+  if (err instanceof QmsAccessError) {
+    sendError(ctx, err.status, err.code, err.message);
+    return;
+  }
+  const pgCode = (err as { code?: string; parent?: { code?: string } } | undefined)?.code
+    ?? (err as { parent?: { code?: string } } | undefined)?.parent?.code;
+  if (pgCode === '23505') {
+    sendError(ctx, 409, 'DUPLICATE_CODE', '单号已存在，请刷新后重试');
+    return;
+  }
+  sendError(ctx, 500, 'INTERNAL_ERROR', fallbackMessage);
 }
 
 export function createQmsActions(db: Database) {
@@ -48,11 +103,7 @@ export function createQmsActions(db: Database) {
         }
         sendJson(ctx, { html }, 200);
       } catch (err) {
-        if (err instanceof QmsAccessError) {
-          sendError(ctx, err.status, err.code, err.message);
-        } else {
-          sendError(ctx, 500, 'INTERNAL_ERROR', '系统蓝图暂时不可用');
-        }
+        handleActionError(ctx, err, '系统蓝图暂时不可用');
       }
       await next();
     },
@@ -83,11 +134,7 @@ export function createQmsActions(db: Database) {
           200,
         );
       } catch (err) {
-        if (err instanceof QmsAccessError) {
-          sendError(ctx, err.status, err.code, err.message);
-        } else {
-          sendError(ctx, 500, 'INTERNAL_ERROR', '权限核验暂时不可用');
-        }
+        handleActionError(ctx, err, '权限核验暂时不可用');
       }
       await next();
     },
@@ -104,19 +151,336 @@ export function createQmsActions(db: Database) {
           return;
         }
         await requireQmsRole(ctx, db, QMS_AUDIT_READ_ROLES);
-        const rawLimit = Number(
-          (ctx.action?.params as { limit?: unknown } | undefined)?.limit ?? 50,
-        );
+        const params = readParams(ctx);
+        const rawLimit = Number(params.limit ?? 50);
         const items = await listQmsAuditLogs(db, {
           limit: Number.isFinite(rawLimit) ? rawLimit : 50,
         });
         sendJson(ctx, { items }, 200);
       } catch (err) {
-        if (err instanceof QmsAccessError) {
-          sendError(ctx, err.status, err.code, err.message);
-        } else {
-          sendError(ctx, 500, 'INTERNAL_ERROR', '审计日志查询暂时不可用');
+        handleActionError(ctx, err, '审计日志查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:dashboardSummary
+     */
+    dashboardSummary: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '质量总览接口仅支持 GET 请求');
+          await next();
+          return;
         }
+        await requireQmsRole(ctx, db);
+        if (typeof ctx.set === 'function') {
+          ctx.set('Cache-Control', 'no-store');
+        }
+        const summary = await getQmsDashboardSummary(db);
+        sendJson(ctx, summary, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '质量总览聚合数据暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:search
+     */
+    search: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '检索接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const q = String(params.q ?? params.query ?? '');
+        const items = await searchQmsRecords(db, q);
+        sendJson(ctx, { items }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '质量工作台检索暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:pendingSummary
+     */
+    pendingSummary: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '待办汇总接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const summary = await getQmsPendingSummary(db);
+        sendJson(ctx, summary, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '待办统计暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:listNcr
+     */
+    listNcr: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '不合格品列表接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const result = await listNcrRecords(db, {
+          search: typeof params.search === 'string' ? params.search : undefined,
+          status: typeof params.status === 'string' ? params.status : undefined,
+          sourceStage: typeof params.sourceStage === 'string' ? params.sourceStage : undefined,
+          explosionProofOnly:
+            params.explosionProofOnly === true || params.explosionProofOnly === 'true',
+          limit: Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+        });
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '不合格品列表查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:getNcr
+     */
+    getNcr: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '不合格品详情接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const id = Number(params.id ?? 0);
+        const ncrCode = typeof params.ncrCode === 'string' ? params.ncrCode : undefined;
+        const detail = await getNcrDetail(db, {
+          id: Number.isSafeInteger(id) && id > 0 ? id : undefined,
+          ncrCode,
+        });
+        sendJson(ctx, detail, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '不合格品详情查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:createNcr
+     */
+    createNcr: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '新建不合格品仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_NCR_WRITE_ROLES);
+        const item = await createNcrRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 201);
+      } catch (err) {
+        handleActionError(ctx, err, '新建不合格品失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:updateNcr
+     */
+    updateNcr: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        const method = requestMethod(ctx);
+        if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '更新不合格品仅支持 POST/PUT/PATCH 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_NCR_WRITE_ROLES);
+        const item = await updateNcrRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '更新不合格品失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:submitMrbReview
+     */
+    submitMrbReview: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '提交 MRB 评审仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_MRB_REVIEW_ROLES);
+        const result = await submitMrbReviewRecord(db, actor, readBody(ctx));
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '提交 MRB 评审失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:voidNcr
+     */
+    voidNcr: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '作废不合格品仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_VOID_NCR_ROLES);
+        const item = await voidNcrRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '作废不合格品失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:escalateNcrToCapa
+     */
+    escalateNcrToCapa: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '升级 8D/CAPA 仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const result = await escalateNcrToCapaRecord(db, actor, readBody(ctx));
+        sendJson(ctx, result, 201);
+      } catch (err) {
+        handleActionError(ctx, err, '升级 8D/CAPA 失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:listCapa
+     */
+    listCapa: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '纠正预防列表接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const result = await listCapaRecords(db, {
+          search: typeof params.search === 'string' ? params.search : undefined,
+          status: typeof params.status === 'string' ? params.status : undefined,
+          mode: typeof params.mode === 'string' ? params.mode : undefined,
+          pendingEcnOnly:
+            params.pendingEcnOnly === true || params.pendingEcnOnly === 'true',
+          limit: Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+        });
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '纠正预防列表查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:getCapa
+     */
+    getCapa: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '纠正预防详情接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const id = Number(params.id ?? 0);
+        const capaCode = typeof params.capaCode === 'string' ? params.capaCode : undefined;
+        const detail = await getCapaDetail(db, {
+          id: Number.isSafeInteger(id) && id > 0 ? id : undefined,
+          capaCode,
+        });
+        sendJson(ctx, detail, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '纠正预防详情查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:createCapa
+     */
+    createCapa: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '新建 8D/CAPA 仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const item = await createCapaRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 201);
+      } catch (err) {
+        handleActionError(ctx, err, '新建 8D/CAPA 失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:updateCapa
+     */
+    updateCapa: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        const method = requestMethod(ctx);
+        if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '更新 8D/CAPA 仅支持 POST/PUT/PATCH 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const item = await updateCapaRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '更新 8D/CAPA 失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:closeCapa
+     */
+    closeCapa: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', 'CAPA 结案仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const item = await closeCapaRecord(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, 'CAPA 结案失败');
       }
       await next();
     },
@@ -124,10 +488,10 @@ export function createQmsActions(db: Database) {
 }
 
 /**
- * Middleware enforcing Fail-Closed REST restriction on `qms_audit_logs`:
+ * Middleware enforcing Fail-Closed REST restriction on all QMS collections
+ * (`qms_audit_logs`, `qms_ncr`, `qms_mrb_reviews`, `qms_capa`):
  * - Anonymous -> 401
- * - All mutations (create/update/destroy) -> 403
- * - Ordinary roles on native REST read -> 403 (must use governed `qmsWorkbench:auditLogs` action)
+ * - Ordinary roles on native REST read/write -> 403 (must use governed `/api/qmsWorkbench:*` actions)
  */
 export function createQmsRestGuardMiddleware(db: Database) {
   const restricted = new Set<string>(QMS_RESTRICTED_REST_COLLECTIONS);
@@ -149,12 +513,11 @@ export function createQmsRestGuardMiddleware(db: Database) {
       return;
     }
 
-    // Native REST on qms_audit_logs is strictly closed (403) for all ordinary roles and all mutations.
     sendError(
       ctx,
       403,
-      'RESTRICTED_AUDIT_REST',
-      '审计日志为不可变受控资源，禁止通过原生接口直接读写',
+      'RESTRICTED_QMS_REST',
+      '质量工作台受控数据集合禁止通过原生接口直接读写，请通过质量工作台受控接口访问',
     );
   };
 }

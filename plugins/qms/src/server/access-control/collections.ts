@@ -1,5 +1,18 @@
 import type { CollectionOptions, Database } from '@nocobase/database';
 import { QMS_AUDIT_EVENT_TYPES } from '../../shared/roles';
+import {
+  buildQmsCoreDdlStatements,
+  QMS_CORE_COLLECTIONS,
+  QMS_CORE_CONSTRAINT_NAMES,
+  QMS_CORE_INDEX_NAMES,
+} from '../collections';
+
+export {
+  buildQmsCoreDdlStatements,
+  QMS_CORE_COLLECTIONS,
+  QMS_CORE_CONSTRAINT_NAMES,
+  QMS_CORE_INDEX_NAMES,
+};
 
 export const MAX_PG_IDENTIFIER_BYTES = 55;
 
@@ -21,6 +34,9 @@ export const QMS_AUDIT_TRIGGER_NAMES = [
 
 export const QMS_RESTRICTED_REST_COLLECTIONS = [
   'qms_audit_logs',
+  'qms_ncr',
+  'qms_mrb_reviews',
+  'qms_capa',
 ] as const;
 
 export const qmsAuditLogsCollection: CollectionOptions = {
@@ -121,6 +137,7 @@ export const qmsAuditLogsCollection: CollectionOptions = {
 
 export const QMS_COLLECTIONS: readonly CollectionOptions[] = [
   qmsAuditLogsCollection,
+  ...QMS_CORE_COLLECTIONS,
 ];
 
 const eventEnumSql = QMS_AUDIT_EVENT_TYPES.map((evt) => `'${evt}'`).join(', ');
@@ -179,6 +196,10 @@ export function buildQmsAuditDdlStatements(): string[] {
   return [...QMS_AUDIT_DDL_STATEMENTS];
 }
 
+export function buildAllQmsDdlStatements(): string[] {
+  return [...QMS_AUDIT_DDL_STATEMENTS, ...buildQmsCoreDdlStatements()];
+}
+
 export function isPostgresDatabase(db: Database): boolean {
   const dialect =
     (typeof db?.sequelize?.getDialect === 'function' ? db.sequelize.getDialect() : undefined)
@@ -201,12 +222,12 @@ export async function ensureQmsTables(
   if (!isPostgresDatabase(db) || !db.sequelize || typeof db.sequelize.query !== 'function') {
     return { executed: 0, statements: [] };
   }
-  const statements = buildQmsAuditDdlStatements();
+  const statements = buildAllQmsDdlStatements();
   for (const sql of statements) {
     await db.sequelize.query(sql);
   }
   logger?.info?.(
-    `[@soundworkbench/plugin-qms] QMS audit tables ensured (${statements.length} idempotent DDL statements)`,
+    `[@soundworkbench/plugin-qms] QMS tables ensured (${statements.length} idempotent DDL statements)`,
   );
   return { executed: statements.length, statements };
 }

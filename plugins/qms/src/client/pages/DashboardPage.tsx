@@ -1,47 +1,246 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
+  ClipboardCheck,
+  GitBranch,
+  RefreshCw,
+  ShieldAlert,
+} from 'lucide-react';
+import {
+  Button,
+  EntityLink,
   StatusPill,
   WorkbenchDataCard,
   WorkbenchEmpty,
+  WorkbenchError,
+  WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
+  WorkbenchStatCard,
+  WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
-import { DEFAULT_QMS_ROLE_LABEL } from '../../shared/roles';
+import {
+  DEFAULT_QMS_ROLE_LABEL,
+  EMPTY_QMS_CAPABILITIES,
+  type QmsCapabilities,
+} from '../../shared/roles';
+import { QMS_ROUTES } from '../../shared/shell-domain';
+import {
+  QMS_CAPA_STATUS_LABELS,
+  QMS_ECN_STATUS_LABELS,
+  type QmsDashboardSummary,
+  type QmsEcnStatus,
+} from '../../shared/types';
+import { fetchQmsDashboardSummary } from '../api';
 
 export interface QmsPageProps {
   readonly roleLabel?: string;
+  readonly capabilities?: QmsCapabilities;
 }
 
-export function DashboardPage({ roleLabel = DEFAULT_QMS_ROLE_LABEL }: QmsPageProps) {
+export interface DashboardPageProps extends QmsPageProps {
+  readonly summaryFetcher?: (signal?: AbortSignal) => Promise<QmsDashboardSummary>;
+  readonly onNavigate?: (path: string) => void;
+}
+
+function ecnTone(status: QmsEcnStatus): 'ok' | 'warn' | 'info' | 'neutral' {
+  if (status === 'released') return 'ok';
+  if (status === 'reviewing') return 'warn';
+  if (status === 'draft') return 'info';
+  return 'neutral';
+}
+
+export function DashboardPage({
+  roleLabel = DEFAULT_QMS_ROLE_LABEL,
+  capabilities: _capabilities = EMPTY_QMS_CAPABILITIES,
+  summaryFetcher = fetchQmsDashboardSummary,
+  onNavigate,
+}: DashboardPageProps) {
+  const [summary, setSummary] = useState<QmsDashboardSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadSummary = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await summaryFetcher(signal);
+        if (!signal?.aborted) {
+          setSummary(data);
+        }
+      } catch (err) {
+        if (!signal?.aborted) {
+          setError(err instanceof Error ? err.message : '质量总览数据加载失败，请稍后重试');
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [summaryFetcher],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadSummary(controller.signal);
+    return () => controller.abort();
+  }, [loadSummary]);
+
+  const navigateTo = (path: string, event?: React.MouseEvent) => {
+    if (onNavigate) {
+      event?.preventDefault();
+      onNavigate(path);
+      return;
+    }
+    if (!event && typeof window !== 'undefined') {
+      window.location.assign(path);
+    }
+  };
+
   return (
     <WorkbenchPage as="main">
       <WorkbenchPageHeader
         title="质量总览"
-        description="汇总质量健康指标、待办闭环与跨模块质量态势"
-        badge={<StatusPill tone="info">Phase 2 待建</StatusPill>}
-      />
-      <WorkbenchDataCard
-        title="质量总览指标面板"
-        footerSummary={
-          <div className="qms-skeleton-meta">
-            <span>当前身份：{roleLabel}</span>
-            <span>当前为 Phase 1 基础骨架，不展示模拟数据</span>
-          </div>
+        description="实时聚合不合格品（NCR）、防爆安全件红灯、8D/CAPA 与 PLM 工程变更门控态势"
+        badge={<StatusPill tone="ok">实时聚合</StatusPill>}
+        primaryAction={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void loadSummary()}
+            disabled={loading}
+          >
+            <RefreshCw size={14} aria-hidden />
+            刷新态势
+          </Button>
         }
-      >
-        <WorkbenchEmpty
-          message={
-            <div>
-              <p>质量总览聚合看板将在 Phase 2 接入真实业务数据流。</p>
-              <ul className="qms-skeleton-list">
-                <li>不合格品（NCR）未关闭数量与超期预警</li>
-                <li>纠正预防（CAPA）措施按期关闭率与有效性验证</li>
-                <li>供应改善（SCAR）与体系培训签收达成率</li>
-              </ul>
-            </div>
-          }
+      />
+
+      {loading && !summary ? (
+        <WorkbenchLoading message="正在汇总实时质量指标…" />
+      ) : error && !summary ? (
+        <WorkbenchError
+          message={error}
+          retryLabel="重新加载"
+          onRetry={() => void loadSummary()}
         />
-      </WorkbenchDataCard>
+      ) : (
+        <>
+          <WorkbenchStatGrid>
+            <WorkbenchStatCard
+              label="在途不合格品 (NCR)"
+              value={summary?.openNcrCount ?? 0}
+              icon={AlertTriangle}
+              description={`累计登记 ${summary?.totalNcrCount ?? 0} 单`}
+              onClick={() => navigateTo(QMS_ROUTES.ncr)}
+            />
+            <WorkbenchStatCard
+              label="防爆安全件红灯"
+              value={summary?.explosionProofRedCount ?? 0}
+              icon={ShieldAlert}
+              description="涉及防爆关键件的在途 NCR（禁普通特采）"
+              onClick={() => navigateTo(`${QMS_ROUTES.ncr}?explosionProof=1`)}
+            />
+            <WorkbenchStatCard
+              label="在途 8D / CAPA"
+              value={summary?.openCapaCount ?? 0}
+              icon={ClipboardCheck}
+              description={`累计发起 ${summary?.totalCapaCount ?? 0} 单`}
+              onClick={() => navigateTo(QMS_ROUTES.capa)}
+            />
+            <WorkbenchStatCard
+              label="待 ECN 解锁 CAPA"
+              value={summary?.pendingEcnCapaCount ?? 0}
+              icon={GitBranch}
+              description="需 PLM 工程变更发布后方可结案"
+              onClick={() => navigateTo(`${QMS_ROUTES.capa}?pendingEcn=1`)}
+            />
+          </WorkbenchStatGrid>
+
+          <div className="qms-dashboard-grid">
+            <WorkbenchDataCard
+              title="高优风险预警"
+              footerSummary={
+                <div className="qms-skeleton-meta">
+                  <span>当前身份：{roleLabel}</span>
+                  <span>数据严格来自实时业务台账</span>
+                </div>
+              }
+            >
+              {summary && summary.highPriorityAlerts.length > 0 ? (
+                <div className="qms-alert-list" data-testid="qms-dashboard-alerts">
+                  {summary.highPriorityAlerts.map((alert) => (
+                    <div key={alert.id} className="qms-alert-item">
+                      <div className="qms-alert-main">
+                        <div className="qms-inline-row">
+                          <EntityLink
+                            href={alert.path}
+                            onClick={(event) => navigateTo(alert.path, event)}
+                          >
+                            <span className="qms-code-mono">{alert.code}</span>
+                          </EntityLink>
+                          <StatusPill tone={alert.severity}>
+                            {alert.severity === 'danger' ? '防爆红灯' : 'ECN 门控'}
+                          </StatusPill>
+                        </div>
+                        <div>{alert.title}</div>
+                        <div className="qms-muted-text">
+                          物料 {alert.partCode || '未填写'} · {alert.reason}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <WorkbenchEmpty message="当前无防爆红灯或 ECN 阻断类高优预警" />
+              )}
+            </WorkbenchDataCard>
+
+            <WorkbenchDataCard
+              title="跨台 PLM ECN 门控脉冲"
+              footerSummary={
+                <div className="qms-skeleton-meta">
+                  <span>需工程变更的在途 CAPA 将在 ECN 发布后自动解锁结案</span>
+                </div>
+              }
+            >
+              {summary && summary.ecnGatePulses.length > 0 ? (
+                <div className="qms-pulse-list" data-testid="qms-dashboard-ecn-pulses">
+                  {summary.ecnGatePulses.map((pulse) => {
+                    const href = `${QMS_ROUTES.capa}?detail=${pulse.capaId}`;
+                    return (
+                      <div key={pulse.capaId} className="qms-pulse-item">
+                        <div className="qms-pulse-main">
+                          <div className="qms-inline-row">
+                            <EntityLink
+                              href={href}
+                              onClick={(event) => navigateTo(href, event)}
+                            >
+                              <span className="qms-code-mono">{pulse.capaCode}</span>
+                            </EntityLink>
+                            <StatusPill tone={ecnTone(pulse.linkedEcnStatus)}>
+                              ECN {QMS_ECN_STATUS_LABELS[pulse.linkedEcnStatus]}
+                            </StatusPill>
+                          </div>
+                          <div>{pulse.title}</div>
+                          <div className="qms-muted-text">
+                            关联 ECN：{pulse.linkedEcnCode || '待分配'} · CAPA 状态：
+                            {QMS_CAPA_STATUS_LABELS[pulse.status]}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <WorkbenchEmpty message="当前没有关联 PLM ECN 的在途 CAPA 记录" />
+              )}
+            </WorkbenchDataCard>
+          </div>
+        </>
+      )}
     </WorkbenchPage>
   );
 }

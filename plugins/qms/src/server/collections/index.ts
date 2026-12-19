@@ -1,0 +1,253 @@
+import type { CollectionOptions } from '@nocobase/database';
+import {
+  QMS_CAPA_MODES,
+  QMS_CAPA_STATUSES,
+  QMS_ECN_STATUSES,
+  QMS_MRB_DECISIONS,
+  QMS_NCR_SOURCE_STAGES,
+  QMS_NCR_STATUSES,
+} from '../../shared/types';
+
+export const QMS_CORE_INDEX_NAMES = [
+  'uq_qms_ncr_code',
+  'idx_qms_ncr_status',
+  'idx_qms_ncr_part',
+  'idx_qms_ncr_ex_open',
+  'idx_qms_ncr_created',
+  'idx_qms_mrb_ncr_at',
+  'uq_qms_capa_code',
+  'idx_qms_capa_status',
+  'idx_qms_capa_ecn',
+  'idx_qms_capa_ncr',
+  'idx_qms_capa_created',
+] as const;
+
+export const QMS_CORE_CONSTRAINT_NAMES = [
+  'chk_qms_ncr_stage',
+  'chk_qms_ncr_status',
+  'chk_qms_ncr_qty',
+  'fk_qms_mrb_ncr',
+  'chk_qms_mrb_dec',
+  'fk_qms_capa_ncr',
+  'chk_qms_capa_mode',
+  'chk_qms_capa_stage',
+  'chk_qms_capa_ecn_st',
+  'chk_qms_capa_status',
+] as const;
+
+export const qmsNcrCollection: CollectionOptions = {
+  name: 'qms_ncr',
+  title: '不合格品处置单 (NCR)',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_qms_ncr_code', fields: ['ncr_code'], unique: true },
+    { name: 'idx_qms_ncr_status', fields: ['status', 'created_at'] },
+    { name: 'idx_qms_ncr_part', fields: ['part_code'] },
+    { name: 'idx_qms_ncr_ex_open', fields: ['is_explosion_proof', 'status'] },
+    { name: 'idx_qms_ncr_created', fields: ['created_at'] },
+  ],
+  fields: [
+    { type: 'string', name: 'ncr_code', allowNull: false, unique: true },
+    { type: 'string', name: 'title', allowNull: false },
+    { type: 'string', name: 'source_stage', allowNull: false, defaultValue: 'iqc' },
+    { type: 'string', name: 'part_code', allowNull: false },
+    { type: 'string', name: 'part_name', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'where_used_summary', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'lot_no', allowNull: false, defaultValue: '' },
+    { type: 'integer', name: 'defect_qty', allowNull: false, defaultValue: 1 },
+    { type: 'boolean', name: 'is_explosion_proof', allowNull: false, defaultValue: false },
+    { type: 'string', name: 'quarantine_location', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'description', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'status', allowNull: false, defaultValue: 'open' },
+    { type: 'bigInt', name: 'linked_capa_id', allowNull: true },
+    { type: 'string', name: 'linked_capa_code', allowNull: true },
+    { type: 'bigInt', name: 'owner_user_id', allowNull: true },
+    { type: 'string', name: 'owner_name', allowNull: false, defaultValue: '' },
+    { type: 'bigInt', name: 'created_by_user_id', allowNull: true },
+    { type: 'text', name: 'void_reason', allowNull: false, defaultValue: '' },
+    { type: 'date', name: 'created_at', allowNull: false },
+    { type: 'date', name: 'updated_at', allowNull: false },
+  ],
+};
+
+export const qmsMrbReviewsCollection: CollectionOptions = {
+  name: 'qms_mrb_reviews',
+  title: 'MRB 评审记录',
+  createdAt: true,
+  updatedAt: false,
+  indexes: [
+    { name: 'idx_qms_mrb_ncr_at', fields: ['ncr_id', 'reviewed_at'] },
+  ],
+  fields: [
+    { type: 'bigInt', name: 'ncr_id', allowNull: false },
+    { type: 'string', name: 'decision', allowNull: false },
+    { type: 'boolean', name: 'ex_dual_signed', allowNull: false, defaultValue: false },
+    { type: 'text', name: 'dual_sign_reason', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'summary', allowNull: false, defaultValue: '' },
+    { type: 'bigInt', name: 'reviewer_user_id', allowNull: true },
+    { type: 'string', name: 'reviewer_role_label', allowNull: false, defaultValue: '质量工作台成员' },
+    { type: 'string', name: 'reviewer_name', allowNull: false, defaultValue: '' },
+    { type: 'date', name: 'reviewed_at', allowNull: false },
+    { type: 'date', name: 'created_at', allowNull: false },
+  ],
+};
+
+export const qmsCapaCollection: CollectionOptions = {
+  name: 'qms_capa',
+  title: '纠正预防措施 (8D/CAPA)',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_qms_capa_code', fields: ['capa_code'], unique: true },
+    { name: 'idx_qms_capa_status', fields: ['status', 'created_at'] },
+    { name: 'idx_qms_capa_ecn', fields: ['requires_ecn', 'linked_ecn_status'] },
+    { name: 'idx_qms_capa_ncr', fields: ['source_ncr_id'] },
+    { name: 'idx_qms_capa_created', fields: ['created_at'] },
+  ],
+  fields: [
+    { type: 'string', name: 'capa_code', allowNull: false, unique: true },
+    { type: 'string', name: 'title', allowNull: false },
+    { type: 'string', name: 'mode', allowNull: false, defaultValue: 'standard_8d' },
+    { type: 'integer', name: 'current_stage', allowNull: false, defaultValue: 1 },
+    { type: 'bigInt', name: 'source_ncr_id', allowNull: true },
+    { type: 'string', name: 'source_ncr_code', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'part_code', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'lot_no', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'occurrence_cause', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'escape_cause', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'permanent_actions', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'effectiveness_note', allowNull: false, defaultValue: '' },
+    { type: 'boolean', name: 'requires_ecn', allowNull: false, defaultValue: false },
+    { type: 'string', name: 'linked_ecn_code', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'linked_ecn_status', allowNull: false, defaultValue: 'none' },
+    { type: 'string', name: 'status', allowNull: false, defaultValue: 'open' },
+    { type: 'bigInt', name: 'owner_user_id', allowNull: true },
+    { type: 'string', name: 'owner_name', allowNull: false, defaultValue: '' },
+    { type: 'date', name: 'closed_at', allowNull: true },
+    { type: 'date', name: 'created_at', allowNull: false },
+    { type: 'date', name: 'updated_at', allowNull: false },
+  ],
+};
+
+export const QMS_CORE_COLLECTIONS: readonly CollectionOptions[] = [
+  qmsNcrCollection,
+  qmsMrbReviewsCollection,
+  qmsCapaCollection,
+];
+
+const ncrStageSql = QMS_NCR_SOURCE_STAGES.map((v) => `'${v}'`).join(', ');
+const ncrStatusSql = QMS_NCR_STATUSES.map((v) => `'${v}'`).join(', ');
+const mrbDecisionSql = QMS_MRB_DECISIONS.map((v) => `'${v}'`).join(', ');
+const capaModeSql = QMS_CAPA_MODES.map((v) => `'${v}'`).join(', ');
+const capaStatusSql = QMS_CAPA_STATUSES.map((v) => `'${v}'`).join(', ');
+const ecnStatusSql = QMS_ECN_STATUSES.map((v) => `'${v}'`).join(', ');
+
+/**
+ * 100% idempotent PostgreSQL DDL for `qms_ncr`, `qms_mrb_reviews`, and `qms_capa`.
+ * Every index and constraint identifier is strictly <= 55 bytes.
+ */
+export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS "qms_ncr" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "ncr_code" VARCHAR(64) NOT NULL,
+  "title" VARCHAR(200) NOT NULL,
+  "source_stage" VARCHAR(16) NOT NULL DEFAULT 'iqc'
+    CONSTRAINT "chk_qms_ncr_stage"
+    CHECK ("source_stage" IN (${ncrStageSql})),
+  "part_code" VARCHAR(100) NOT NULL,
+  "part_name" VARCHAR(200) NOT NULL DEFAULT '',
+  "where_used_summary" TEXT NOT NULL DEFAULT '',
+  "lot_no" VARCHAR(100) NOT NULL DEFAULT '',
+  "defect_qty" INTEGER NOT NULL DEFAULT 1
+    CONSTRAINT "chk_qms_ncr_qty"
+    CHECK ("defect_qty" >= 1),
+  "is_explosion_proof" BOOLEAN NOT NULL DEFAULT FALSE,
+  "quarantine_location" VARCHAR(160) NOT NULL DEFAULT '',
+  "description" TEXT NOT NULL DEFAULT '',
+  "status" VARCHAR(24) NOT NULL DEFAULT 'open'
+    CONSTRAINT "chk_qms_ncr_status"
+    CHECK ("status" IN (${ncrStatusSql})),
+  "linked_capa_id" BIGINT,
+  "linked_capa_code" VARCHAR(64),
+  "owner_user_id" BIGINT,
+  "owner_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "created_by_user_id" BIGINT,
+  "void_reason" TEXT NOT NULL DEFAULT '',
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_ncr_code" ON "qms_ncr" ("ncr_code")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_ncr_status" ON "qms_ncr" ("status", "created_at")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_ncr_part" ON "qms_ncr" ("part_code")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_ncr_ex_open" ON "qms_ncr" ("is_explosion_proof", "status")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_ncr_created" ON "qms_ncr" ("created_at")`,
+
+  `CREATE TABLE IF NOT EXISTS "qms_mrb_reviews" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "ncr_id" BIGINT NOT NULL
+    CONSTRAINT "fk_qms_mrb_ncr"
+    REFERENCES "qms_ncr" ("id") ON DELETE RESTRICT,
+  "decision" VARCHAR(24) NOT NULL
+    CONSTRAINT "chk_qms_mrb_dec"
+    CHECK ("decision" IN (${mrbDecisionSql})),
+  "ex_dual_signed" BOOLEAN NOT NULL DEFAULT FALSE,
+  "dual_sign_reason" TEXT NOT NULL DEFAULT '',
+  "summary" TEXT NOT NULL DEFAULT '',
+  "reviewer_user_id" BIGINT,
+  "reviewer_role_label" VARCHAR(120) NOT NULL DEFAULT '质量工作台成员',
+  "reviewer_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "reviewed_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_mrb_ncr_at" ON "qms_mrb_reviews" ("ncr_id", "reviewed_at")`,
+
+  `CREATE TABLE IF NOT EXISTS "qms_capa" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "capa_code" VARCHAR(64) NOT NULL,
+  "title" VARCHAR(200) NOT NULL,
+  "mode" VARCHAR(24) NOT NULL DEFAULT 'standard_8d'
+    CONSTRAINT "chk_qms_capa_mode"
+    CHECK ("mode" IN (${capaModeSql})),
+  "current_stage" INTEGER NOT NULL DEFAULT 1
+    CONSTRAINT "chk_qms_capa_stage"
+    CHECK ("current_stage" >= 1 AND "current_stage" <= 8),
+  "source_ncr_id" BIGINT
+    CONSTRAINT "fk_qms_capa_ncr"
+    REFERENCES "qms_ncr" ("id") ON DELETE SET NULL,
+  "source_ncr_code" VARCHAR(64) NOT NULL DEFAULT '',
+  "part_code" VARCHAR(100) NOT NULL DEFAULT '',
+  "lot_no" VARCHAR(100) NOT NULL DEFAULT '',
+  "occurrence_cause" TEXT NOT NULL DEFAULT '',
+  "escape_cause" TEXT NOT NULL DEFAULT '',
+  "permanent_actions" TEXT NOT NULL DEFAULT '',
+  "effectiveness_note" TEXT NOT NULL DEFAULT '',
+  "requires_ecn" BOOLEAN NOT NULL DEFAULT FALSE,
+  "linked_ecn_code" VARCHAR(80) NOT NULL DEFAULT '',
+  "linked_ecn_status" VARCHAR(24) NOT NULL DEFAULT 'none'
+    CONSTRAINT "chk_qms_capa_ecn_st"
+    CHECK ("linked_ecn_status" IN (${ecnStatusSql})),
+  "status" VARCHAR(24) NOT NULL DEFAULT 'open'
+    CONSTRAINT "chk_qms_capa_status"
+    CHECK ("status" IN (${capaStatusSql})),
+  "owner_user_id" BIGINT,
+  "owner_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "closed_at" TIMESTAMPTZ,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_capa_code" ON "qms_capa" ("capa_code")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_capa_status" ON "qms_capa" ("status", "created_at")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_capa_ecn" ON "qms_capa" ("requires_ecn", "linked_ecn_status")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_capa_ncr" ON "qms_capa" ("source_ncr_id")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_capa_created" ON "qms_capa" ("created_at")`,
+];
+
+export function buildQmsCoreDdlStatements(): string[] {
+  return [...QMS_CORE_DDL_STATEMENTS];
+}

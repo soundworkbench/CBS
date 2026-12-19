@@ -57,11 +57,53 @@ export function resolveQmsRoleLabel(roles: readonly string[]): string {
   return DEFAULT_QMS_ROLE_LABEL;
 }
 
+export const QMS_NCR_WRITE_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_qe',
+] as const;
+
+export const QMS_MRB_REVIEW_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_qe',
+  'qms_sqe',
+] as const;
+
+export const QMS_EX_CONCESSION_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+] as const;
+
+export const QMS_VOID_NCR_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+] as const;
+
+export const QMS_CAPA_WRITE_ROLES = [
+  'root',
+  'admin',
+  'qms_admin',
+  'qms_qa_mgr',
+  'qms_qe',
+  'qms_sqe',
+] as const;
+
 export interface QmsCapabilities {
   readonly canAccessWorkbench: boolean;
   readonly canViewBlueprint: boolean;
   readonly canManageSettings: boolean;
   readonly canManageNcr: boolean;
+  readonly canSubmitMrb: boolean;
+  readonly canApproveExConcession: boolean;
+  readonly canVoidNcr: boolean;
   readonly canManageCapa: boolean;
   readonly canManageScar: boolean;
   readonly canManageTraining: boolean;
@@ -73,6 +115,9 @@ export const EMPTY_QMS_CAPABILITIES: QmsCapabilities = {
   canViewBlueprint: false,
   canManageSettings: false,
   canManageNcr: false,
+  canSubmitMrb: false,
+  canApproveExConcession: false,
+  canVoidNcr: false,
   canManageCapa: false,
   canManageScar: false,
   canManageTraining: false,
@@ -103,6 +148,9 @@ export function computeQmsCapabilities(
     canViewBlueprint: true,
     canManageSettings: isAdmin,
     canManageNcr: isAdmin || isQaMgr || isQe,
+    canSubmitMrb: isAdmin || isQaMgr || isQe || isSqe,
+    canApproveExConcession: isAdmin,
+    canVoidNcr: isAdmin || isQaMgr,
     canManageCapa: isAdmin || isQaMgr || isQe || isSqe,
     canManageScar: isAdmin || isQaMgr || isSqe,
     canManageTraining: isAdmin || isQaMgr || isDocCtrl,
