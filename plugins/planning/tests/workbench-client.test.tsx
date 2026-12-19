@@ -598,7 +598,8 @@ it('traces both directions without crossing sibling branches, filters and ranks 
     companyArchitecture: [{ view: 'line1', architecture: { baseline, owner: { counts: {} } } }],
   });
   const browser = await screen.findByRole('region', { name: '细腰架构' });
-  expect(within(browser).getAllByRole('heading')).toHaveLength(4);
+  expect(within(browser).getAllByRole('heading')).toHaveLength(7);
+  expect(screen.getByRole('button', { name: '细腰图' }).getAttribute('aria-pressed')).toBe('true');
   const button = (name: string) => within(browser).getByRole('button', { name });
   expect(button('通用部件').textContent).toContain('支撑 2 款');
   expect(button('独用部件').textContent).toContain('支撑 1 款');
@@ -769,4 +770,91 @@ it('filters an annual chapter without changing row identity or the fields in its
   const detail = screen.getByRole('dialog', { name: /行详情/ });
   expect(within(detail).getByText('科目乙')).toBeTruthy();
   expect(within(detail).getByText('未掌握')).toBeTruthy();
+});
+
+it('renders seven-layer hourglass diagrams for company and line views with connectors, asset placement, planned status and highlighting', async () => {
+  const node = (kind: string, id: string, name: string, extra: Record<string, unknown> = {}) => ({
+    kind, id, name, links: [], platforms: [], parent: null, note: '', status: '', ...extra,
+  });
+  const baseline = [
+    node('industry_group', 'IG1', '汽车行业'),
+    node('industry', 'I1', '整车', { parent: 'IG1', links: ['application:A1'] }),
+    node('industry', 'I2', '电驱', { parent: 'IG1' }),
+    node('industry', 'I3', '底盘', { parent: 'IG1' }),
+    node('industry', 'I4', '车身', { parent: 'IG1' }),
+    node('industry', 'I5', '热管理', { parent: 'IG1' }),
+    node('industry_group', 'IG2', '能源行业'),
+    node('industry', 'I6', '储能', { parent: 'IG2' }),
+    node('application_group', 'AG1', '量产测试'),
+    node('application', 'A1', '产线终检', { parent: 'AG1', links: ['family:F1'] }),
+    node('family', 'F1', '分析系列', { platforms: ['P1'] }),
+    node('system', 'S1', '主控整机', { parent: 'F1', status: '规划中' }),
+    node('asset', 'AS1', '标定工装', { parent: 'F1', status: '规划中' }),
+    node('platform', 'P1', '通用平台', { links: ['cbb:C1'] }),
+    node('cbb', 'C1', '采集板卡', { status: '规划中', links: ['tech_platform:TP1'] }),
+    node('tech_platform', 'TP1', '算法平台', { links: ['core_tech:CT1'] }),
+    node('core_tech', 'CT1', '核心声学算法'),
+  ];
+
+  // Company view: 7 layers with exact widths and 6 trapezoid connectors
+  const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+    companyArchitecture: [{ view: 'line1', architecture: { baseline, owner: { counts: { added: 0, changed: 0, removed: 0 } } } }],
+  });
+  const companyRegion = await screen.findByRole('region', { name: '细腰架构' });
+  const companySections = [...companyRegion.querySelectorAll<HTMLElement>('section.plan-waist-layer')];
+  expect(companySections.map(el => el.getAttribute('aria-label'))).toEqual([
+    '行业', '应用', '产品类', '产品线', 'CBB', '技术平台', '核心技术',
+  ]);
+  expect(companySections.map(el => el.querySelector<HTMLElement>('.plan-waist-box')?.style.width)).toEqual([
+    '100%', '75%', '62.5%', '50%', '76%', '88%', '100%',
+  ]);
+  expect(companySections[3].dataset.waist).toBe('true');
+  expect(companySections[4].querySelector('h2')?.getAttribute('title')).toBe('共用基础模块：几条产品线共用的板卡、结构件和工装');
+
+  const companyConnectors = [...companyRegion.querySelectorAll<HTMLElement>('.plan-waist-connector')];
+  expect(companyConnectors).toHaveLength(6);
+  expect(companyConnectors[0].querySelector('polygon')?.getAttribute('points')).toBe('0,0 100,0 87.5,22 12.5,22');
+  expect(companyConnectors[2].querySelector('polygon')?.getAttribute('points')).toBe('18.75,0 81.25,0 75,22 25,22');
+  expect(companyConnectors[3].querySelector('polygon')?.getAttribute('points')).toBe('25,0 75,0 88,22 12,22');
+
+  // > 4 items in industry_group enables scrollable subgrid
+  expect(companySections[0].querySelector('[data-scrollable="true"]')).toBeTruthy();
+
+  // asset belongs in product layer, NOT in core_tech layer
+  expect(within(companySections[2]).getByRole('button', { name: '标定工装' })).toBeTruthy();
+  expect(within(companySections[6]).queryByRole('button', { name: '标定工装' })).toBeNull();
+
+  // 规划中 badge uses info tone
+  const plannedPills = within(companySections[2]).getAllByText('规划中');
+  expect(plannedPills).toHaveLength(2);
+  plannedPills.forEach(pill => expect(pill.dataset.tone).toBe('info'));
+
+  // Clicking group button highlights entire group & downstream chain, dims unrelated nodes, and blank click clears
+  fireEvent.click(within(companyRegion).getByRole('button', { name: '汽车行业' }));
+  fireEvent.click(screen.getByRole('button', { name: '关闭详情' }));
+  expect(within(companyRegion).getByRole('button', { name: '汽车行业' }).getAttribute('aria-pressed')).toBe('true');
+  expect(within(companyRegion).getByRole('button', { name: '标定工装' }).dataset.related).toBe('true');
+  expect(within(companyRegion).getByRole('button', { name: '核心声学算法' }).dataset.related).toBe('true');
+  expect(within(companyRegion).getByRole('button', { name: '能源行业' }).dataset.dimmed).toBe('true');
+  expect(within(companyRegion).getByRole('button', { name: '储能' }).dataset.dimmed).toBe('true');
+  fireEvent.click(companyRegion);
+  expect(within(companyRegion).getByRole('button', { name: '能源行业' }).dataset.dimmed).toBeUndefined();
+  unmount();
+
+  // Single line view: 7 layers with line-specific labels & widths
+  mount(<ArchitecturePanel path="/planning/products/architecture/line1" />, {
+    architecture: { baseline, owner: { counts: { added: 0, changed: 0, removed: 0 }, nodes: [] }, revision: 1 },
+  });
+  const lineRegion = await screen.findByRole('region', { name: '细腰架构' });
+  const lineSections = [...lineRegion.querySelectorAll<HTMLElement>('section.plan-waist-layer')];
+  expect(lineSections.map(el => el.getAttribute('aria-label'))).toEqual([
+    '行业', '应用', '产品类/系列', '产品平台', 'CBB', '技术平台', '核心技术',
+  ]);
+  expect(lineSections.map(el => el.querySelector<HTMLElement>('.plan-waist-box')?.style.width)).toEqual([
+    '100%', '80%', '68%', '52%', '74%', '88%', '100%',
+  ]);
+  expect(lineSections[3].dataset.waist).toBe('true');
+  expect(lineRegion.querySelectorAll('.plan-waist-connector')).toHaveLength(6);
+  expect(within(lineSections[2]).getByRole('button', { name: '标定工装' })).toBeTruthy();
+  expect(within(lineSections[3]).getByRole('button', { name: '通用平台' }).textContent).toContain('支撑 1 款');
 });
