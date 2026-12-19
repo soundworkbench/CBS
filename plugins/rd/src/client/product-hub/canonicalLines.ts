@@ -120,11 +120,19 @@ export function resolveClientCanonicalLineCode(
   return null;
 }
 
+const LINE_CODE_PREFIX_RE = /^L[1-5]\s*\/\s*[A-Z]{2}\s*/i;
+
 export function formatCanonicalLineLabel(lineCode: CanonicalLineCode, overrideName?: string | null): string {
   const spec = CANONICAL_LINE_MAP[lineCode];
-  const label = (overrideName ?? '').trim();
-  if (label && !EXCLUDED_UNIT_NAME_RE.test(label) && label !== lineCode && label !== spec.shortPrefix) {
-    return `${spec.lineCode}/${spec.shortPrefix} ${label}`;
+  const raw = (overrideName ?? '').trim().replace(LINE_CODE_PREFIX_RE, '').trim();
+  if (
+    raw &&
+    !EXCLUDED_UNIT_NAME_RE.test(raw) &&
+    raw !== lineCode &&
+    raw !== spec.shortPrefix &&
+    raw !== spec.shortName
+  ) {
+    return raw;
   }
-  return `${spec.lineCode}/${spec.shortPrefix} ${spec.shortName}`;
+  return spec.displayName;
 }

@@ -377,7 +377,7 @@ export function ReviewsView({
                       actions: (
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
                           data-open-review-detail={`${item.projectId}:${item.nodeKey}`}
                           onClick={() => onOpenProjectReview?.(item.projectId, item.nodeKey)}
                         >

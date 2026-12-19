@@ -29,6 +29,7 @@ export interface ViewerHeaderToolbarProps {
   onToggleSection: () => void;
   onToggleMeasure: () => void;
   onToggleMarkups?: () => void;
+  onDownload?: () => void;
   onClose: () => void;
 }
 
@@ -47,17 +48,26 @@ export function ViewerHeaderToolbar({
   onToggleSection,
   onToggleMeasure,
   onToggleMarkups,
+  onDownload,
   onClose,
 }: ViewerHeaderToolbarProps) {
   return (
-    <header className="plm-3d-header">
+    <header className="plm-3d-header" data-plm-3d-header="true">
       <div className="plm-3d-title-group">
-        <Box size={16} strokeWidth={1.8} className="plm-3d-brand-icon" />
+        <button
+          type="button"
+          className="plm-3d-ghost-btn"
+          data-plm-3d-back="true"
+          onClick={onClose}
+        >
+          ← 返回图档仓
+        </button>
+        <Box size={15} strokeWidth={1.8} className="plm-3d-brand-icon" />
         <strong className="plm-3d-filename" title={file.fileName}>
           {file.fileName}
         </strong>
-        <span className="plm-code plm-3d-meta-chip">{file.sapCode}</span>
-        {file.version && <span className="plm-rev">{file.version}</span>}
+        {file.version && <span className="plm-3d-ver-pill">{file.version}</span>}
+        {file.sapCode && <span className="plm-code plm-3d-meta-chip">{file.sapCode}</span>}
         {modelDims && (
           <span className="plm-3d-dims" title="三维模型外包络尺寸 (mm)">
             {modelDims.x} × {modelDims.y} × {modelDims.z} mm
@@ -119,11 +129,28 @@ export function ViewerHeaderToolbar({
             <span className="plm-3d-count-pill">{openMarkupsCount || markupsCount}</span>
           )}
         </button>}
+      </div>
+
+      <div className="plm-3d-right-actions">
+        {onDownload && (
+          <>
+            <button
+              type="button"
+              className="plm-3d-ghost-btn"
+              data-plm-3d-download="true"
+              onClick={onDownload}
+            >
+              下载原件
+            </button>
+            <span className="plm-3d-vsep" aria-hidden="true" />
+          </>
+        )}
         <button
           type="button"
           className="plm-3d-close-btn"
           data-plm-3d-close="true"
           aria-label="关闭 3D 看图"
+          title="关闭预览 (Esc)"
           onClick={onClose}
         >
           <X size={16} strokeWidth={1.8} />

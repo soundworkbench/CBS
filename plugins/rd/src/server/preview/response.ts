@@ -3,7 +3,7 @@ import type { ActionContext } from '@nocobase/server';
 import { getQueryString } from '../auth-helpers';
 import { PlmServiceError } from '../plm/common';
 import { sendJson } from '../plugin-action-helpers';
-import { MiB, type PreviewMode } from '../../shared/drawingPreview';
+import { isTerminalEncryptedHeader, MiB, type PreviewMode } from '../../shared/drawingPreview';
 import type { PreviewInput, processPreview } from './process';
 
 // The build embeds the static parser bundle. File bytes only travel as worker data.
@@ -65,10 +65,14 @@ export async function servePreview(ctx: ActionContext, mode: string, name: strin
   header('X-Content-Type-Options', 'nosniff');
   header('Content-Security-Policy', "default-src 'none'; sandbox");
   if (result.bytes) {
+    const out = Buffer.from(result.bytes);
+    if (isTerminalEncryptedHeader(out)) {
+      header('X-RD-Preview-Encrypted', 'terminal-lock');
+    }
     header('Content-Type', result.mime);
     header('Content-Disposition', result.mime === 'application/octet-stream' ? 'attachment' : 'inline');
     ctx.withoutDataWrapping = true;
     ctx.status = 200;
-    ctx.body = Buffer.from(result.bytes);
+    ctx.body = out;
   } else sendJson(ctx, result.data, 200);
 }

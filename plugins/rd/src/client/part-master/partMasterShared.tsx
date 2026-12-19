@@ -102,7 +102,13 @@ export function formatDiffValue(val: unknown): string {
     if (typeof val[0] === 'string') return val.join(', ');
     return `${val.length} 条记录`;
   }
-  if (typeof val === 'object') return JSON.stringify(val);
+  if (typeof val === 'object') {
+    const entries = Object.entries(val as Record<string, unknown>)
+      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+      .slice(0, 4)
+      .map(([k, v]) => `${k}: ${String(v)}`);
+    return entries.length > 0 ? entries.join(' · ') : '（空）';
+  }
   return String(val);
 }
 

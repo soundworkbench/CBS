@@ -309,7 +309,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
     }
     return (
       <ProductsDirectoryView
-        initialViewMode={props.routeQuery?.tab === 'issues' ? 'issues' : 'tree'}
+        initialViewMode={props.routeQuery?.tab === 'issues' ? 'issues' : 'list'}
         reconciliation={{
           onSummaryChange: props.onInsightsSummaryChange,
           onOpenDrawer: (payload, immediate) => props.onOpenPlmDrawer?.(payload, immediate),

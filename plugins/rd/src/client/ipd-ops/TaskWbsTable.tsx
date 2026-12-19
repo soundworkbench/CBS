@@ -167,8 +167,8 @@ const taskColumns: ColumnDef<TaskRow>[] = [
   { id: 'actions', header: '操作', cell: ({ row }) => {
     const { node, onAddSubtask, onEditTask } = row.original;
     return <div className="rd-inline-actions">
-      <Button size="sm" variant="outline" data-add-subtask={node.taskCode} onClick={() => onAddSubtask(node)}>+ 子任务</Button>
-      <Button size="sm" variant="outline" data-edit-task={node.taskCode} onClick={() => onEditTask(node)}>编辑</Button>
+      <Button size="sm" variant="ghost" data-add-subtask={node.taskCode} onClick={() => onAddSubtask(node)}>+ 子任务</Button>
+      <Button size="sm" variant="ghost" data-edit-task={node.taskCode} onClick={() => onEditTask(node)}>编辑</Button>
     </div>;
   } },
 ];

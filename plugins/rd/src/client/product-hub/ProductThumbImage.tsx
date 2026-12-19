@@ -211,6 +211,7 @@ export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
           src={objectUrl}
           alt={alt}
           loading="lazy"
+          decoding="async"
           onError={() => {
             setObjectUrl('');
             setLoadFailed(true);
