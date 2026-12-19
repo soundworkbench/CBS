@@ -12,6 +12,12 @@ import type {
   QmsNcrStatus,
   QmsPaginatedResult,
   QmsScarRecord,
+  QmsTrainingDocRecord,
+  QmsTrainingDocSource,
+  QmsTrainingEvidenceExport,
+  QmsTrainingMatrixRow,
+  QmsTrainingSubscriptionRecord,
+  QmsTrainingTaskRecord,
 } from '../shared/types';
 
 export interface QmsAccessProfile {
@@ -405,4 +411,101 @@ export async function cancelQmsScar(payload: {
   expectedVersion?: number;
 }): Promise<{ item: QmsScarRecord }> {
   return requestJson('/api/qmsWorkbench:cancelScar', { method: 'POST', body: payload });
+}
+
+export interface QmsTrainingTaskListParams {
+  scope?: 'mine' | 'all';
+  status?: string;
+  search?: string;
+  docId?: number;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchQmsTrainingTasks(
+  params?: QmsTrainingTaskListParams,
+  signal?: AbortSignal,
+): Promise<QmsPaginatedResult<QmsTrainingTaskRecord>> {
+  return requestJson<QmsPaginatedResult<QmsTrainingTaskRecord>>(
+    `/api/qmsWorkbench:listTrainingTasks${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export interface SignTrainingTaskPayload {
+  taskId: number;
+  expectedVersion?: number;
+  ackNote?: string;
+}
+
+export async function signQmsTrainingTask(
+  payload: SignTrainingTaskPayload,
+): Promise<{ item: QmsTrainingTaskRecord; alreadySigned: boolean }> {
+  return requestJson('/api/qmsWorkbench:signTrainingTask', { method: 'POST', body: payload });
+}
+
+export interface QmsTrainingMatrixParams {
+  search?: string;
+  source?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchQmsTrainingMatrix(
+  params?: QmsTrainingMatrixParams,
+  signal?: AbortSignal,
+): Promise<QmsPaginatedResult<QmsTrainingMatrixRow>> {
+  return requestJson<QmsPaginatedResult<QmsTrainingMatrixRow>>(
+    `/api/qmsWorkbench:trainingMatrix${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export interface PublishTrainingDocPayload {
+  docCode: string;
+  docName: string;
+  docVersion: string;
+  source: QmsTrainingDocSource;
+  effectiveAt?: string;
+  changeSummary?: string;
+  dueInDays?: number;
+  dueAt?: string;
+  assigneeUserIds?: string[];
+}
+
+export async function publishQmsTrainingDoc(
+  payload: PublishTrainingDocPayload,
+): Promise<{ doc: QmsTrainingDocRecord; tasks: QmsTrainingTaskRecord[]; dispatchedCount: number }> {
+  return requestJson('/api/qmsWorkbench:publishTrainingDoc', { method: 'POST', body: payload });
+}
+
+export async function fetchQmsTrainingSubscriptions(
+  signal?: AbortSignal,
+): Promise<{ items: QmsTrainingSubscriptionRecord[] }> {
+  return requestJson('/api/qmsWorkbench:listTrainingSubscriptions', { signal });
+}
+
+export interface UpsertTrainingSubscriptionPayload {
+  id?: number;
+  expectedVersion?: number;
+  docPattern: string;
+  targetGroup: string;
+  assigneeUserIds: string[];
+  isActive: boolean;
+}
+
+export async function upsertQmsTrainingSubscription(
+  payload: UpsertTrainingSubscriptionPayload,
+): Promise<{ item: QmsTrainingSubscriptionRecord }> {
+  return requestJson('/api/qmsWorkbench:upsertTrainingSubscription', { method: 'POST', body: payload });
+}
+
+export async function exportQmsTrainingEvidence(
+  params?: { docId?: number; status?: string },
+  signal?: AbortSignal,
+): Promise<QmsTrainingEvidenceExport> {
+  return requestJson<QmsTrainingEvidenceExport>(
+    `/api/qmsWorkbench:exportTrainingEvidence${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
 }

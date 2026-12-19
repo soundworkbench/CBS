@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BookOpen,
   ClipboardCheck,
   Clock,
   GitBranch,
@@ -172,6 +173,17 @@ export function DashboardPage({
               icon={Clock}
               description="已超整改截止时间的在途 SCAR"
               onClick={() => navigateTo(`${QMS_ROUTES.scar}?overdue=1`)}
+            />
+            <WorkbenchStatCard
+              label="待签收培训任务"
+              value={summary?.pendingTrainingCount ?? 0}
+              icon={BookOpen}
+              description={
+                summary?.trainingCompletionRate !== null && summary?.trainingCompletionRate !== undefined
+                  ? `全员签收完成率 ${summary.trainingCompletionRate}%`
+                  : '当前暂无培训签收任务'
+              }
+              onClick={() => navigateTo(QMS_ROUTES.training)}
             />
           </WorkbenchStatGrid>
 

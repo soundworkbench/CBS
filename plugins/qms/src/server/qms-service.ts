@@ -15,6 +15,9 @@ import {
   QMS_NCR_STATUSES,
   QMS_SCAR_STATUSES,
   QMS_SCAR_TARGET_PASS_LOTS,
+  QMS_TRAINING_DOC_SOURCE_LABELS,
+  QMS_TRAINING_DOC_SOURCES,
+  QMS_TRAINING_TASK_STATUSES,
   type QmsCapaMode,
   type QmsCapaRecord,
   type QmsCapaStatus,
@@ -30,6 +33,14 @@ import {
   type QmsPaginatedResult,
   type QmsScarRecord,
   type QmsScarStatus,
+  type QmsTrainingDocRecord,
+  type QmsTrainingDocSource,
+  type QmsTrainingEvidenceExport,
+  type QmsTrainingEvidenceItem,
+  type QmsTrainingMatrixRow,
+  type QmsTrainingSubscriptionRecord,
+  type QmsTrainingTaskRecord,
+  type QmsTrainingTaskStatus,
 } from '../shared/types';
 import { QMS_ROUTES } from '../shared/shell-domain';
 import {
@@ -186,6 +197,32 @@ function mapCapaRow(row: RawRow): QmsCapaRecord {
   };
 }
 
+function parseStringArrayJson(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return Array.from(
+      new Set(
+        raw
+          .map((item) => String(item ?? '').trim())
+          .filter(Boolean),
+      ),
+    );
+  }
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(
+        parsed
+          .map((item) => String(item ?? '').trim())
+          .filter(Boolean),
+      ),
+    );
+  } catch {
+    return [];
+  }
+}
+
 function mapScarRow(row: RawRow): QmsScarRecord {
   const tokenExpiresAt = row.token_expires_at ? toIsoString(row.token_expires_at) : null;
   const hasHash = Boolean(row.reply_token_hash && String(row.reply_token_hash).trim());
@@ -215,6 +252,7 @@ function mapScarRow(row: RawRow): QmsScarRecord {
     sqeReviewNote: String(row.sqe_review_note ?? ''),
     rejectCount: Math.max(0, Math.trunc(Number(row.reject_count ?? 0)) || 0),
     consecutivePassLots: Math.max(0, Math.trunc(Number(row.consecutive_pass_lots ?? 0)) || 0),
+    recordedLots: parseStringArrayJson(row.recorded_lots_json),
     hasActiveReplyToken,
     tokenExpiresAt,
     cancelReason: String(row.cancel_reason ?? ''),
@@ -1595,14 +1633,15 @@ export async function issueScarRecord(
     }
     const before = mapScarRow(rows[0]!);
     assertExpectedVersion(before.rowVersion, input.expectedVersion);
-    if (before.status !== 'draft' && before.status !== 'sqe_rejected') {
+    if (before.status !== 'draft' && before.status !== 'issued' && before.status !== 'sqe_rejected') {
       throw new QmsAccessError(
         'INVALID_STATE',
         409,
-        '仅草稿或 SQE 退回重改状态的供应改善单可执行下发操作',
+        '仅草稿、已下发（重签轮换令牌）或 SQE 退回重改状态的供应改善单可执行下发操作',
       );
     }
 
+    const isReissue = before.status === 'issued';
     const now = new Date();
     const nowIso = now.toISOString();
     const replyToken = randomBytes(24).toString('base64url');
@@ -1633,13 +1672,16 @@ export async function issueScarRecord(
         actor,
         entityType: 'qms_scar',
         entityId: after.scarCode,
-        beforeJson: { status: before.status },
+        beforeJson: { status: before.status, hadActiveToken: before.hasActiveReplyToken },
         afterJson: {
           status: after.status,
+          reissued: isReissue,
           tokenExpiresAt,
           actorName: actor.displayName,
         },
-        reason: `下发供应改善单 ${after.scarCode} 并签发一次性时效回复令牌`,
+        reason: isReissue
+          ? `重新签发供应改善单 ${after.scarCode} 回复令牌并立即作废旧令牌`
+          : `下发供应改善单 ${after.scarCode} 并签发一次性时效回复令牌`,
       },
       tx,
     );
@@ -1865,6 +1907,22 @@ export async function recordScarLotResult(
       );
     }
 
+    const lotLabel = cleanCode(input.lotNo, 100).trim();
+    const normalizedLot = lotLabel.toUpperCase();
+    const existingRecordedLots = parseStringArrayJson(rows[0]!.recorded_lots_json).map((item) =>
+      item.trim().toUpperCase(),
+    );
+    if (normalizedLot && existingRecordedLots.includes(normalizedLot)) {
+      throw new QmsAccessError(
+        'DUPLICATE_LOT',
+        409,
+        `批次 ${lotLabel} 已登记过验证结果，禁止同一批次重复登记`,
+      );
+    }
+
+    const nextRecordedLots = normalizedLot
+      ? [...existingRecordedLots, normalizedLot]
+      : existingRecordedLots;
     const nextPassLots = input.passed ? before.consecutivePassLots + 1 : 0;
     const nowIso = new Date().toISOString();
 
@@ -1872,17 +1930,17 @@ export async function recordScarLotResult(
       db,
       `UPDATE "qms_scar" SET
         "consecutive_pass_lots" = $2,
+        "recorded_lots_json" = $3,
         "row_version" = "row_version" + 1,
-        "updated_at" = $3,
-        "updatedAt" = $3
+        "updated_at" = $4,
+        "updatedAt" = $4
       WHERE "id" = $1
       RETURNING *`,
-      [before.id, nextPassLots, nowIso],
+      [before.id, nextPassLots, JSON.stringify(nextRecordedLots), nowIso],
       tx,
     );
     const after = mapScarRow(updated[0]!);
 
-    const lotLabel = cleanCode(input.lotNo, 100);
     const noteText = cleanText(input.note, 500);
     await appendQmsAuditLog(
       db,
@@ -2071,6 +2129,19 @@ export async function getQmsDashboardSummary(db: Database): Promise<QmsDashboard
       COUNT(*) FILTER (WHERE "due_at" IS NOT NULL AND "due_at" < NOW() AND "status" NOT IN ('closed', 'cancelled'))::int AS overdue_scar
     FROM "qms_scar"`,
   );
+  const trainingStatsRows = await execSql(
+    db,
+    `SELECT
+      COUNT(*)::int AS total_training,
+      COUNT(*) FILTER (WHERE "status" <> 'signed')::int AS pending_training,
+      COUNT(*) FILTER (WHERE "status" = 'signed')::int AS signed_training
+    FROM "qms_training_tasks"`,
+  );
+  const totalTraining = Number(trainingStatsRows[0]?.total_training ?? 0);
+  const pendingTrainingCount = Number(trainingStatsRows[0]?.pending_training ?? 0);
+  const signedTrainingCount = Number(trainingStatsRows[0]?.signed_training ?? 0);
+  const trainingCompletionRate =
+    totalTraining > 0 ? Math.round((signedTrainingCount / totalTraining) * 100) : null;
 
   const exNcrRows = await execSql(
     db,
@@ -2170,6 +2241,8 @@ export async function getQmsDashboardSummary(db: Database): Promise<QmsDashboard
     pendingEcnCapaCount: Number(capaStatsRows[0]?.pending_ecn_capa ?? 0),
     openScarCount: Number(scarStatsRows[0]?.open_scar ?? 0),
     overdueScarCount: Number(scarStatsRows[0]?.overdue_scar ?? 0),
+    pendingTrainingCount,
+    trainingCompletionRate,
     totalNcrCount: Number(ncrStatsRows[0]?.total_ncr ?? 0),
     totalCapaCount: Number(capaStatsRows[0]?.total_capa ?? 0),
     totalScarCount: Number(scarStatsRows[0]?.total_scar ?? 0),
@@ -2192,7 +2265,7 @@ export async function searchQmsRecords(
   if (!normalized || hasContactData(normalized)) return [];
 
   const pattern = `%${normalized}%`;
-  const [ncrRows, capaRows, scarRows] = await Promise.all([
+  const [ncrRows, capaRows, scarRows, trainingDocRows] = await Promise.all([
     execSql(
       db,
       `SELECT "id", "ncr_code", "title", "part_code", "status"
@@ -2217,6 +2290,15 @@ export async function searchQmsRecords(
        FROM "qms_scar"
        WHERE "scar_code" ILIKE $1 OR "part_code" ILIKE $1 OR "supplier_name" ILIKE $1 OR "supplier_code" ILIKE $1 OR "title" ILIKE $1
        ORDER BY "created_at" DESC, "id" DESC
+       LIMIT 10`,
+      [pattern],
+    ),
+    execSql(
+      db,
+      `SELECT "id", "doc_code", "doc_name", "doc_version", "source"
+       FROM "qms_training_docs"
+       WHERE "doc_code" ILIKE $1 OR "doc_name" ILIKE $1 OR "doc_version" ILIKE $1
+       ORDER BY "published_at" DESC, "id" DESC
        LIMIT 10`,
       [pattern],
     ),
@@ -2281,11 +2363,44 @@ export async function searchQmsRecords(
     if (results.length >= 10) return results;
   }
 
+  for (const row of trainingDocRows) {
+    const id = Number(row.id);
+    const docCode = sanitizePlainText(String(row.doc_code ?? ''));
+    const docVersion = sanitizePlainText(String(row.doc_version ?? ''));
+    const docName = redactPiiText(String(row.doc_name ?? ''));
+    const sourceKey = (QMS_TRAINING_DOC_SOURCES.includes(String(row.source) as QmsTrainingDocSource)
+      ? String(row.source)
+      : 'qms_sop') as QmsTrainingDocSource;
+    const sourceLabel = QMS_TRAINING_DOC_SOURCE_LABELS[sourceKey];
+    const candidate: ShellSearchResult = {
+      id: `qms:training:${id}`,
+      label: `${docCode} ${docVersion} ${docName}`.trim().slice(0, 100),
+      path: `${QMS_ROUTES.training}?search=${encodeURIComponent(docCode)}`,
+      detail: `培训签收 · ${sourceLabel}`.slice(0, 200),
+    };
+    if (!hasContactData(candidate.label) && !hasContactData(candidate.detail ?? '')) {
+      results.push(candidate);
+    }
+    if (results.length >= 10) return results;
+  }
+
   return results;
 }
 
-export async function getQmsPendingSummary(db: Database): Promise<ShellPendingSummary> {
+export async function getQmsPendingSummary(
+  db: Database,
+  actorUserId?: string,
+): Promise<ShellPendingSummary> {
   const summary = await getQmsDashboardSummary(db);
+  let userPendingTrainingCount = summary.pendingTrainingCount ?? 0;
+  if (actorUserId && actorUserId.trim()) {
+    const userTrainingRows = await execSql(
+      db,
+      `SELECT COUNT(*)::int AS cnt FROM "qms_training_tasks" WHERE "assignee_user_id" = $1 AND "status" <> 'signed'`,
+      [actorUserId.trim()],
+    );
+    userPendingTrainingCount = Number(userTrainingRows[0]?.cnt ?? 0);
+  }
   const items: ShellPendingSummary['items'] = [];
   if (summary.openNcrCount > 0) {
     items.push({
@@ -2335,8 +2450,756 @@ export async function getQmsPendingSummary(db: Database): Promise<ShellPendingSu
       count: summary.overdueScarCount,
     });
   }
+  if (userPendingTrainingCount > 0) {
+    items.push({
+      id: 'qms:training-pending',
+      label: '待签收培训任务',
+      path: QMS_ROUTES.training,
+      count: userPendingTrainingCount,
+    });
+  }
   return {
-    count: summary.openNcrCount + summary.openCapaCount + summary.openScarCount,
+    count: summary.openNcrCount + summary.openCapaCount + summary.openScarCount + userPendingTrainingCount,
+    items,
+  };
+}
+
+function mapTrainingDocRow(row: RawRow): QmsTrainingDocRecord {
+  return {
+    id: Number(row.id ?? 0),
+    docCode: String(row.doc_code ?? ''),
+    docName: String(row.doc_name ?? ''),
+    docVersion: String(row.doc_version ?? ''),
+    source: (QMS_TRAINING_DOC_SOURCES.includes(String(row.source) as QmsTrainingDocSource)
+      ? String(row.source)
+      : 'qms_sop') as QmsTrainingDocSource,
+    effectiveAt: toIsoString(row.effective_at ?? row.published_at),
+    changeSummary: String(row.change_summary ?? ''),
+    publishedByUserId:
+      row.published_by_user_id !== null && row.published_by_user_id !== undefined
+        ? String(row.published_by_user_id)
+        : null,
+    publishedByName: String(row.published_by_name ?? ''),
+    publishedAt: toIsoString(row.published_at ?? row.created_at),
+    rowVersion: Math.max(1, Math.trunc(Number(row.row_version ?? 1)) || 1),
+    createdAt: toIsoString(row.created_at ?? row.createdAt),
+    updatedAt: toIsoString(row.updated_at ?? row.updatedAt),
+  };
+}
+
+function mapTrainingSubscriptionRow(row: RawRow): QmsTrainingSubscriptionRecord {
+  const assigneeUserIds = parseStringArrayJson(row.assignee_user_ids_json);
+  return {
+    id: Number(row.id ?? 0),
+    docPattern: String(row.doc_pattern ?? ''),
+    targetGroup: String(row.target_group ?? ''),
+    assigneeUserIdsJson: JSON.stringify(assigneeUserIds),
+    assigneeUserIds,
+    isActive: row.is_active !== false,
+    updatedByUserId:
+      row.updated_by_user_id !== null && row.updated_by_user_id !== undefined
+        ? String(row.updated_by_user_id)
+        : null,
+    updatedByName: String(row.updated_by_name ?? ''),
+    rowVersion: Math.max(1, Math.trunc(Number(row.row_version ?? 1)) || 1),
+    createdAt: toIsoString(row.created_at ?? row.createdAt),
+    updatedAt: toIsoString(row.updated_at ?? row.updatedAt),
+  };
+}
+
+function mapTrainingTaskRow(row: RawRow): QmsTrainingTaskRecord {
+  const rawStatus = (QMS_TRAINING_TASK_STATUSES.includes(String(row.status) as QmsTrainingTaskStatus)
+    ? String(row.status)
+    : 'pending') as QmsTrainingTaskStatus;
+  const dueAt = row.due_at ? toIsoString(row.due_at) : null;
+  const dueMs = dueAt ? Date.parse(dueAt) : NaN;
+  const effectiveStatus: QmsTrainingTaskStatus =
+    rawStatus === 'pending' && Number.isFinite(dueMs) && dueMs < Date.now()
+      ? 'overdue'
+      : rawStatus;
+
+  return {
+    id: Number(row.id ?? 0),
+    docId: Number(row.doc_id ?? 0),
+    docCode: String(row.doc_code ?? ''),
+    docName: String(row.doc_name ?? row.joined_doc_name ?? ''),
+    docVersion: String(row.doc_version ?? ''),
+    source: (QMS_TRAINING_DOC_SOURCES.includes(String(row.doc_source ?? row.source) as QmsTrainingDocSource)
+      ? String(row.doc_source ?? row.source)
+      : 'qms_sop') as QmsTrainingDocSource,
+    effectiveAt: toIsoString(row.doc_effective_at ?? row.effective_at ?? row.created_at),
+    changeSummary: String(row.doc_change_summary ?? row.change_summary ?? ''),
+    publishedByName: String(row.doc_published_by_name ?? row.published_by_name ?? ''),
+    assigneeUserId: String(row.assignee_user_id ?? ''),
+    status: effectiveStatus,
+    dueAt,
+    signedAt: row.signed_at ? toIsoString(row.signed_at) : null,
+    signedByUserId:
+      row.signed_by_user_id !== null && row.signed_by_user_id !== undefined
+        ? String(row.signed_by_user_id)
+        : null,
+    signedByName: String(row.signed_by_name ?? ''),
+    ackNote: String(row.ack_note ?? ''),
+    rowVersion: Math.max(1, Math.trunc(Number(row.row_version ?? 1)) || 1),
+    createdAt: toIsoString(row.created_at ?? row.createdAt),
+    updatedAt: toIsoString(row.updated_at ?? row.updatedAt),
+  };
+}
+
+function matchesDocPattern(docPattern: string, docCode: string): boolean {
+  const normalizedPattern = docPattern.trim().toUpperCase();
+  const normalizedCode = docCode.trim().toUpperCase();
+  if (!normalizedPattern || normalizedPattern === '*') return true;
+  if (normalizedPattern.endsWith('*')) {
+    const prefix = normalizedPattern.slice(0, -1);
+    return normalizedCode.startsWith(prefix);
+  }
+  return normalizedCode.startsWith(normalizedPattern);
+}
+
+const upsertTrainingSubscriptionSchema = z.object({
+  id: z.coerce.number().int().positive().optional(),
+  expectedVersion: z.coerce.number().int().positive().optional(),
+  docPattern: z.string().trim().min(1, '请填写文档编码前缀或匹配规则').max(120),
+  targetGroup: z.string().trim().min(1, '请填写目标岗位或角色组').max(120),
+  assigneeUserIds: z.array(z.union([z.string(), z.number()])).optional(),
+  assigneeUserIdsJson: z.string().optional(),
+  isActive: z.boolean().default(true),
+});
+
+const publishTrainingDocSchema = z.object({
+  docCode: z.string().trim().min(2, '请填写受控文档编码').max(80),
+  docName: z.string().trim().min(2, '请填写受控文档名称').max(200),
+  docVersion: z.string().trim().min(1, '请填写文档版本号').max(40),
+  source: z.enum(QMS_TRAINING_DOC_SOURCES).default('qms_sop'),
+  effectiveAt: z.string().trim().optional(),
+  changeSummary: z.string().trim().max(2000).default(''),
+  dueInDays: z.coerce.number().int().min(1).max(365).default(7),
+  dueAt: z.string().trim().optional(),
+  assigneeUserIds: z.array(z.union([z.string(), z.number()])).optional(),
+});
+
+const signTrainingTaskSchema = z
+  .object({
+    taskId: z.coerce.number().int().positive().optional(),
+    id: z.coerce.number().int().positive().optional(),
+    expectedVersion: z.coerce.number().int().positive().optional(),
+    ackNote: z.string().trim().max(1000).default(''),
+  })
+  .refine((v) => v.taskId !== undefined || v.id !== undefined, {
+    message: '请指定待签收任务 ID',
+  });
+
+export async function listTrainingSubscriptions(
+  db: Database,
+): Promise<QmsTrainingSubscriptionRecord[]> {
+  const rows = await execSql(
+    db,
+    `SELECT * FROM "qms_training_subscriptions" ORDER BY "is_active" DESC, "updated_at" DESC, "id" DESC`,
+  );
+  return rows.map(mapTrainingSubscriptionRow);
+}
+
+export async function upsertTrainingSubscription(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<QmsTrainingSubscriptionRecord> {
+  const input = parseOrThrow(upsertTrainingSubscriptionSchema, rawInput);
+  const docPattern = cleanCode(input.docPattern, 120);
+  const targetGroup = cleanText(input.targetGroup, 120);
+  const parsedIds =
+    input.assigneeUserIds !== undefined
+      ? parseStringArrayJson(input.assigneeUserIds)
+      : parseStringArrayJson(input.assigneeUserIdsJson ?? '[]');
+  const assigneeUserIdsJson = JSON.stringify(parsedIds);
+  const nowIso = new Date().toISOString();
+
+  return withQmsTransaction(db, async (tx) => {
+    let existingRow: RawRow | null = null;
+    if (input.id) {
+      const rows = await execSql(
+        db,
+        `SELECT * FROM "qms_training_subscriptions" WHERE "id" = $1 FOR UPDATE`,
+        [input.id],
+        tx,
+      );
+      if (!rows.length) {
+        throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的培训订阅规则');
+      }
+      existingRow = rows[0]!;
+    } else {
+      const rows = await execSql(
+        db,
+        `SELECT * FROM "qms_training_subscriptions" WHERE "doc_pattern" = $1 AND "target_group" = $2 FOR UPDATE`,
+        [docPattern, targetGroup],
+        tx,
+      );
+      if (rows.length) existingRow = rows[0]!;
+    }
+
+    let resultRecord: QmsTrainingSubscriptionRecord;
+    let beforeSnapshot: Record<string, unknown> | undefined;
+
+    if (existingRow) {
+      const before = mapTrainingSubscriptionRow(existingRow);
+      assertExpectedVersion(before.rowVersion, input.expectedVersion);
+      beforeSnapshot = {
+        docPattern: before.docPattern,
+        targetGroup: before.targetGroup,
+        assigneeCount: before.assigneeUserIds.length,
+        isActive: before.isActive,
+      };
+      const updated = await execSql(
+        db,
+        `UPDATE "qms_training_subscriptions" SET
+          "doc_pattern" = $2,
+          "target_group" = $3,
+          "assignee_user_ids_json" = $4,
+          "is_active" = $5,
+          "updated_by_user_id" = $6,
+          "updated_by_name" = $7,
+          "row_version" = "row_version" + 1,
+          "updated_at" = $8,
+          "updatedAt" = $8
+        WHERE "id" = $1
+        RETURNING *`,
+        [
+          before.id,
+          docPattern,
+          targetGroup,
+          assigneeUserIdsJson,
+          input.isActive,
+          actor.numericUserId,
+          cleanText(actor.displayName, 120),
+          nowIso,
+        ],
+        tx,
+      );
+      resultRecord = mapTrainingSubscriptionRow(updated[0]!);
+    } else {
+      const inserted = await execSql(
+        db,
+        `INSERT INTO "qms_training_subscriptions" (
+          "doc_pattern", "target_group", "assignee_user_ids_json", "is_active",
+          "updated_by_user_id", "updated_by_name",
+          "created_at", "updated_at", "createdAt", "updatedAt"
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $7, $7)
+        RETURNING *`,
+        [
+          docPattern,
+          targetGroup,
+          assigneeUserIdsJson,
+          input.isActive,
+          actor.numericUserId,
+          cleanText(actor.displayName, 120),
+          nowIso,
+        ],
+        tx,
+      );
+      resultRecord = mapTrainingSubscriptionRow(inserted[0]!);
+    }
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'training_recorded',
+        actor,
+        entityType: 'qms_training_subscriptions',
+        entityId: `${resultRecord.docPattern}::${resultRecord.targetGroup}`,
+        beforeJson: beforeSnapshot,
+        afterJson: {
+          docPattern: resultRecord.docPattern,
+          targetGroup: resultRecord.targetGroup,
+          assigneeCount: resultRecord.assigneeUserIds.length,
+          isActive: resultRecord.isActive,
+          updatedByName: resultRecord.updatedByName,
+        },
+        reason: beforeSnapshot
+          ? `更新培训订阅规则 ${resultRecord.docPattern} (${resultRecord.targetGroup})`
+          : `新增培训订阅规则 ${resultRecord.docPattern} (${resultRecord.targetGroup})`,
+      },
+      tx,
+    );
+    return resultRecord;
+  });
+}
+
+export async function publishTrainingDoc(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<{ doc: QmsTrainingDocRecord; tasks: QmsTrainingTaskRecord[]; dispatchedCount: number }> {
+  const input = parseOrThrow(publishTrainingDocSchema, rawInput);
+  const docCode = cleanCode(input.docCode, 80);
+  const docName = cleanText(input.docName, 200);
+  const docVersion = cleanCode(input.docVersion, 40);
+  const changeSummary = cleanText(input.changeSummary, 2000);
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  let effectiveAtIso = nowIso;
+  if (input.effectiveAt) {
+    const parsedEff = Date.parse(input.effectiveAt);
+    if (!Number.isFinite(parsedEff)) {
+      throw new QmsAccessError('VALIDATION_ERROR', 400, '生效时间格式无效');
+    }
+    effectiveAtIso = new Date(parsedEff).toISOString();
+  }
+
+  let dueAtIso = new Date(now.getTime() + input.dueInDays * 24 * 60 * 60 * 1000).toISOString();
+  if (input.dueAt) {
+    const parsedDue = Date.parse(input.dueAt);
+    if (!Number.isFinite(parsedDue)) {
+      throw new QmsAccessError('VALIDATION_ERROR', 400, '签收截止时间格式无效');
+    }
+    dueAtIso = new Date(parsedDue).toISOString();
+  }
+
+  return withQmsTransaction(db, async (tx) => {
+    const dupRows = await execSql(
+      db,
+      `SELECT "id" FROM "qms_training_docs" WHERE "doc_code" = $1 AND "doc_version" = $2 LIMIT 1`,
+      [docCode, docVersion],
+      tx,
+    );
+    if (dupRows.length) {
+      throw new QmsAccessError(
+        'DUPLICATE_TRAINING_DOC',
+        409,
+        `文档 ${docCode} 版本 ${docVersion} 已发布，禁止重复发布同一版本`,
+      );
+    }
+
+    const docRows = await execSql(
+      db,
+      `INSERT INTO "qms_training_docs" (
+        "doc_code", "doc_name", "doc_version", "source", "effective_at",
+        "change_summary", "published_by_user_id", "published_by_name", "published_at",
+        "created_at", "updated_at", "createdAt", "updatedAt"
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, $9, $9)
+      RETURNING *`,
+      [
+        docCode,
+        docName,
+        docVersion,
+        input.source,
+        effectiveAtIso,
+        changeSummary,
+        actor.numericUserId,
+        cleanText(actor.displayName, 120),
+        nowIso,
+      ],
+      tx,
+    );
+    const doc = mapTrainingDocRow(docRows[0]!);
+
+    // Match active subscription matrix rows + optional explicit assigneeUserIds
+    const subRows = await execSql(
+      db,
+      `SELECT * FROM "qms_training_subscriptions" WHERE "is_active" = TRUE`,
+      [],
+      tx,
+    );
+    const assigneeSet = new Set<string>();
+    for (const subRow of subRows) {
+      const pattern = String(subRow.doc_pattern ?? '');
+      if (matchesDocPattern(pattern, docCode)) {
+        for (const uid of parseStringArrayJson(subRow.assignee_user_ids_json)) {
+          assigneeSet.add(uid);
+        }
+      }
+    }
+    if (input.assigneeUserIds) {
+      for (const uid of parseStringArrayJson(input.assigneeUserIds)) {
+        assigneeSet.add(uid);
+      }
+    }
+
+    const tasks: QmsTrainingTaskRecord[] = [];
+    for (const assigneeUserId of assigneeSet) {
+      const insertedTaskRows = await execSql(
+        db,
+        `INSERT INTO "qms_training_tasks" (
+          "doc_id", "doc_code", "doc_name", "doc_version",
+          "assignee_user_id", "status", "due_at",
+          "created_at", "updated_at", "createdAt", "updatedAt"
+        ) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $7, $7, $7)
+        ON CONFLICT ("doc_id", "assignee_user_id") DO NOTHING
+        RETURNING *`,
+        [doc.id, doc.docCode, doc.docName, doc.docVersion, assigneeUserId, dueAtIso, nowIso],
+        tx,
+      );
+      if (insertedTaskRows.length) {
+        tasks.push(
+          mapTrainingTaskRow({
+            ...insertedTaskRows[0]!,
+            doc_source: doc.source,
+            doc_effective_at: doc.effectiveAt,
+            doc_change_summary: doc.changeSummary,
+            doc_published_by_name: doc.publishedByName,
+          }),
+        );
+      }
+    }
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'training_recorded',
+        actor,
+        entityType: 'qms_training_docs',
+        entityId: `${doc.docCode}@${doc.docVersion}`,
+        afterJson: {
+          docId: doc.id,
+          docCode: doc.docCode,
+          docVersion: doc.docVersion,
+          source: doc.source,
+          dispatchedCount: tasks.length,
+          publishedByName: doc.publishedByName,
+        },
+        reason: `发布受控培训文档 ${doc.docCode} (${doc.docVersion})，自动派发 ${tasks.length} 条签收任务`,
+      },
+      tx,
+    );
+
+    return { doc, tasks, dispatchedCount: tasks.length };
+  });
+}
+
+export async function listTrainingTasks(
+  db: Database,
+  actor: TrustedQmsActor,
+  filters?: {
+    scope?: string;
+    status?: string;
+    search?: string;
+    docId?: number;
+    page?: number;
+    pageSize?: number;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<QmsPaginatedResult<QmsTrainingTaskRecord>> {
+  const where: string[] = [];
+  const bind: unknown[] = [];
+  let idx = 1;
+
+  const requestedScope = filters?.scope === 'all' ? 'all' : 'mine';
+  const effectiveScope = actor.capabilities.canManageTraining ? requestedScope : 'mine';
+  if (effectiveScope === 'mine') {
+    where.push(`"t"."assignee_user_id" = $${idx}`);
+    bind.push(String(actor.userId).trim());
+    idx += 1;
+  }
+
+  if (filters?.docId && Number.isSafeInteger(filters.docId) && filters.docId > 0) {
+    where.push(`"t"."doc_id" = $${idx}`);
+    bind.push(filters.docId);
+    idx += 1;
+  }
+
+  const search = sanitizePlainText(filters?.search ?? '');
+  if (search) {
+    where.push(
+      `("t"."doc_code" ILIKE $${idx} OR "t"."doc_name" ILIKE $${idx} OR "t"."doc_version" ILIKE $${idx} OR "d"."change_summary" ILIKE $${idx})`,
+    );
+    bind.push(`%${search}%`);
+    idx += 1;
+  }
+
+  if (filters?.status === 'signed') {
+    where.push(`"t"."status" = 'signed'`);
+  } else if (filters?.status === 'overdue') {
+    where.push(
+      `("t"."status" = 'overdue' OR ("t"."status" = 'pending' AND "t"."due_at" IS NOT NULL AND "t"."due_at" < NOW()))`,
+    );
+  } else if (filters?.status === 'pending') {
+    where.push(`("t"."status" = 'pending' AND ("t"."due_at" IS NULL OR "t"."due_at" >= NOW()))`);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const { page, pageSize, limit, offset } = resolvePagination(filters);
+
+  const countRows = await execSql(
+    db,
+    `SELECT COUNT(*)::int AS total
+     FROM "qms_training_tasks" "t"
+     LEFT JOIN "qms_training_docs" "d" ON "d"."id" = "t"."doc_id"
+     ${whereSql}`,
+    bind,
+  );
+  const total = Number(countRows[0]?.total ?? 0);
+
+  const rows = await execSql(
+    db,
+    `SELECT "t".*,
+            "d"."doc_name" AS "joined_doc_name",
+            "d"."source" AS "doc_source",
+            "d"."effective_at" AS "doc_effective_at",
+            "d"."change_summary" AS "doc_change_summary",
+            "d"."published_by_name" AS "doc_published_by_name"
+     FROM "qms_training_tasks" "t"
+     LEFT JOIN "qms_training_docs" "d" ON "d"."id" = "t"."doc_id"
+     ${whereSql}
+     ORDER BY CASE WHEN "t"."status" = 'signed' THEN 1 ELSE 0 END ASC, "t"."due_at" ASC NULLS LAST, "t"."id" DESC
+     LIMIT $${idx} OFFSET $${idx + 1}`,
+    [...bind, limit, offset],
+  );
+  return { items: rows.map(mapTrainingTaskRow), total, page, pageSize };
+}
+
+export async function signTrainingTask(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<{ item: QmsTrainingTaskRecord; alreadySigned: boolean }> {
+  const input = parseOrThrow(signTrainingTaskSchema, rawInput);
+  const targetId = (input.taskId ?? input.id)!;
+
+  return withQmsTransaction(db, async (tx) => {
+    const rows = await execSql(
+      db,
+      `SELECT "t".*,
+              "d"."doc_name" AS "joined_doc_name",
+              "d"."source" AS "doc_source",
+              "d"."effective_at" AS "doc_effective_at",
+              "d"."change_summary" AS "doc_change_summary",
+              "d"."published_by_name" AS "doc_published_by_name"
+       FROM "qms_training_tasks" "t"
+       LEFT JOIN "qms_training_docs" "d" ON "d"."id" = "t"."doc_id"
+       WHERE "t"."id" = $1
+       FOR UPDATE OF "t"`,
+      [targetId],
+      tx,
+    );
+    if (!rows.length) {
+      throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的培训签收任务');
+    }
+    const rawRow = rows[0]!;
+    const before = mapTrainingTaskRow(rawRow);
+
+    // Strict ownership enforcement: never allow signing another user's task
+    if (String(rawRow.assignee_user_id ?? '').trim() !== String(actor.userId).trim()) {
+      throw new QmsAccessError('FORBIDDEN', 403, '仅允许签收本人名下的培训任务，禁止代签他人任务');
+    }
+
+    // Idempotent duplicate sign-off
+    if (String(rawRow.status) === 'signed') {
+      return { item: before, alreadySigned: true };
+    }
+
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+
+    const nowIso = new Date().toISOString();
+    const trustedSignerName = cleanText(actor.displayName, 120);
+    const ackNote = cleanText(input.ackNote, 1000);
+
+    const updated = await execSql(
+      db,
+      `UPDATE "qms_training_tasks" SET
+        "status" = 'signed',
+        "signed_at" = $2,
+        "signed_by_user_id" = $3,
+        "signed_by_name" = $4,
+        "ack_note" = $5,
+        "row_version" = "row_version" + 1,
+        "updated_at" = $2,
+        "updatedAt" = $2
+      WHERE "id" = $1
+      RETURNING *`,
+      [before.id, nowIso, actor.numericUserId, trustedSignerName, ackNote],
+      tx,
+    );
+
+    const after = mapTrainingTaskRow({
+      ...updated[0]!,
+      joined_doc_name: rawRow.joined_doc_name,
+      doc_source: rawRow.doc_source,
+      doc_effective_at: rawRow.doc_effective_at,
+      doc_change_summary: rawRow.doc_change_summary,
+      doc_published_by_name: rawRow.doc_published_by_name,
+    });
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'training_recorded',
+        actor,
+        entityType: 'qms_training_tasks',
+        entityId: `${after.docCode}@${after.docVersion}#${after.id}`,
+        beforeJson: { status: before.status, assigneeUserId: before.assigneeUserId },
+        afterJson: {
+          status: after.status,
+          assigneeUserId: after.assigneeUserId,
+          signedByName: after.signedByName,
+          signedAt: after.signedAt,
+          ackNote: after.ackNote,
+        },
+        reason: `电子签收受控文档 ${after.docCode} (${after.docVersion})`,
+      },
+      tx,
+    );
+
+    return { item: after, alreadySigned: false };
+  });
+}
+
+export async function getTrainingMatrix(
+  db: Database,
+  filters?: {
+    search?: string;
+    source?: string;
+    page?: number;
+    pageSize?: number;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<QmsPaginatedResult<QmsTrainingMatrixRow>> {
+  const where: string[] = [];
+  const bind: unknown[] = [];
+  let idx = 1;
+
+  const search = sanitizePlainText(filters?.search ?? '');
+  if (search) {
+    where.push(`("doc_code" ILIKE $${idx} OR "doc_name" ILIKE $${idx} OR "doc_version" ILIKE $${idx})`);
+    bind.push(`%${search}%`);
+    idx += 1;
+  }
+  if (filters?.source && (QMS_TRAINING_DOC_SOURCES as readonly string[]).includes(filters.source)) {
+    where.push(`"source" = $${idx}`);
+    bind.push(filters.source);
+    idx += 1;
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const { page, pageSize, limit, offset } = resolvePagination(filters);
+
+  const countRows = await execSql(
+    db,
+    `SELECT COUNT(*)::int AS total FROM "qms_training_docs" ${whereSql}`,
+    bind,
+  );
+  const total = Number(countRows[0]?.total ?? 0);
+
+  const docRows = await execSql(
+    db,
+    `SELECT * FROM "qms_training_docs" ${whereSql} ORDER BY "published_at" DESC, "id" DESC LIMIT $${idx} OFFSET $${idx + 1}`,
+    [...bind, limit, offset],
+  );
+
+  const items: QmsTrainingMatrixRow[] = [];
+  for (const docRow of docRows) {
+    const doc = mapTrainingDocRow(docRow);
+    const taskRows = await execSql(
+      db,
+      `SELECT * FROM "qms_training_tasks" WHERE "doc_id" = $1 ORDER BY "id" ASC`,
+      [doc.id],
+    );
+    const tasks = taskRows.map((t) =>
+      mapTrainingTaskRow({
+        ...t,
+        joined_doc_name: doc.docName,
+        doc_source: doc.source,
+        doc_effective_at: doc.effectiveAt,
+        doc_change_summary: doc.changeSummary,
+        doc_published_by_name: doc.publishedByName,
+      }),
+    );
+    const totalAssignees = tasks.length;
+    const signedCount = tasks.filter((t) => t.status === 'signed').length;
+    const overdueCount = tasks.filter((t) => t.status === 'overdue').length;
+    const pendingCount = tasks.filter((t) => t.status === 'pending').length;
+    const completionRate = totalAssignees > 0 ? Math.round((signedCount / totalAssignees) * 100) : 100;
+
+    items.push({
+      docId: doc.id,
+      docCode: doc.docCode,
+      docName: doc.docName,
+      docVersion: doc.docVersion,
+      source: doc.source,
+      effectiveAt: doc.effectiveAt,
+      changeSummary: doc.changeSummary,
+      publishedByName: doc.publishedByName,
+      publishedAt: doc.publishedAt,
+      totalAssignees,
+      signedCount,
+      pendingCount,
+      overdueCount,
+      completionRate,
+      tasks,
+    });
+  }
+
+  return { items, total, page, pageSize };
+}
+
+export async function exportTrainingEvidence(
+  db: Database,
+  filters?: { docId?: number; status?: string },
+): Promise<QmsTrainingEvidenceExport> {
+  const where: string[] = [];
+  const bind: unknown[] = [];
+  let idx = 1;
+
+  const docId =
+    filters?.docId && Number.isSafeInteger(filters.docId) && filters.docId > 0
+      ? filters.docId
+      : null;
+  if (docId !== null) {
+    where.push(`"t"."doc_id" = $${idx}`);
+    bind.push(docId);
+    idx += 1;
+  }
+  if (filters?.status === 'signed') {
+    where.push(`"t"."status" = 'signed'`);
+  } else if (filters?.status === 'overdue') {
+    where.push(
+      `("t"."status" = 'overdue' OR ("t"."status" = 'pending' AND "t"."due_at" IS NOT NULL AND "t"."due_at" < NOW()))`,
+    );
+  } else if (filters?.status === 'pending') {
+    where.push(`("t"."status" = 'pending' AND ("t"."due_at" IS NULL OR "t"."due_at" >= NOW()))`);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const rows = await execSql(
+    db,
+    `SELECT "t".*,
+            "d"."doc_name" AS "joined_doc_name",
+            "d"."source" AS "doc_source",
+            "d"."effective_at" AS "doc_effective_at",
+            "d"."change_summary" AS "doc_change_summary",
+            "d"."published_by_name" AS "doc_published_by_name"
+     FROM "qms_training_tasks" "t"
+     LEFT JOIN "qms_training_docs" "d" ON "d"."id" = "t"."doc_id"
+     ${whereSql}
+     ORDER BY "t"."doc_id" DESC, "t"."id" ASC`,
+    bind,
+  );
+
+  const items: QmsTrainingEvidenceItem[] = rows.map((row) => {
+    const task = mapTrainingTaskRow(row);
+    return {
+      taskId: task.id,
+      docId: task.docId,
+      docCode: task.docCode,
+      docName: redactPiiText(task.docName),
+      docVersion: task.docVersion,
+      source: task.source,
+      effectiveAt: task.effectiveAt,
+      assigneeUserId: task.assigneeUserId,
+      status: task.status,
+      dueAt: task.dueAt,
+      signedAt: task.signedAt,
+      signedByName: redactPiiText(task.signedByName),
+      ackNote: redactPiiText(task.ackNote),
+    };
+  });
+
+  return {
+    exportedAt: new Date().toISOString(),
+    docId,
+    totalRecords: items.length,
     items,
   };
 }

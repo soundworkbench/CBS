@@ -51,22 +51,29 @@ export {
   createNcrRecord,
   createScarRecord,
   escalateNcrToCapaRecord,
+  exportTrainingEvidence,
   getCapaDetail,
   getNcrDetail,
   getQmsDashboardSummary,
   getQmsPendingSummary,
   getScarDetail,
+  getTrainingMatrix,
   issueScarRecord,
   listCapaRecords,
   listNcrRecords,
   listScarRecords,
+  listTrainingSubscriptions,
+  listTrainingTasks,
+  publishTrainingDoc,
   recordScarLotResult,
   recordSupplierReplyRecord,
   reviewScarRecord,
   searchQmsRecords,
+  signTrainingTask,
   submitMrbReviewRecord,
   updateCapaRecord,
   updateNcrRecord,
+  upsertTrainingSubscription,
   voidNcrRecord,
 } from './qms-service';
 
@@ -137,7 +144,7 @@ export default class PluginQmsWorkbench extends Plugin {
         extraProvider: (query, signal) => searchQmsRecords(this.db, query, signal),
       }),
       pendingCountAdapter: createQmsPendingCountAdapter({
-        fetcher: () => getQmsPendingSummary(this.db),
+        fetcher: (actor) => getQmsPendingSummary(this.db, actor?.userId),
       }),
     });
   }

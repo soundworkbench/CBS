@@ -7,6 +7,8 @@ import {
   QMS_NCR_SOURCE_STAGES,
   QMS_NCR_STATUSES,
   QMS_SCAR_STATUSES,
+  QMS_TRAINING_DOC_SOURCES,
+  QMS_TRAINING_TASK_STATUSES,
 } from '../../shared/types';
 
 export const QMS_CORE_INDEX_NAMES = [
@@ -28,6 +30,15 @@ export const QMS_CORE_INDEX_NAMES = [
   'idx_qms_scar_ncr',
   'uq_qms_scar_active_ncr',
   'idx_qms_scar_created',
+  'uq_qms_tdoc_code_ver',
+  'idx_qms_tdoc_src_at',
+  'idx_qms_tdoc_created',
+  'uq_qms_tsub_pat_grp',
+  'idx_qms_tsub_active',
+  'uq_qms_ttask_doc_usr',
+  'idx_qms_ttask_usr_st',
+  'idx_qms_ttask_doc_st',
+  'idx_qms_ttask_due',
 ] as const;
 
 export const QMS_CORE_CONSTRAINT_NAMES = [
@@ -45,6 +56,9 @@ export const QMS_CORE_CONSTRAINT_NAMES = [
   'chk_qms_scar_status',
   'chk_qms_scar_rej',
   'chk_qms_scar_lots',
+  'chk_qms_tdoc_src',
+  'fk_qms_ttask_doc',
+  'chk_qms_ttask_st',
 ] as const;
 
 export const qmsNcrCollection: CollectionOptions = {
@@ -174,6 +188,7 @@ export const qmsScarCollection: CollectionOptions = {
     { type: 'text', name: 'sqe_review_note', allowNull: false, defaultValue: '' },
     { type: 'integer', name: 'reject_count', allowNull: false, defaultValue: 0 },
     { type: 'integer', name: 'consecutive_pass_lots', allowNull: false, defaultValue: 0 },
+    { type: 'text', name: 'recorded_lots_json', allowNull: false, defaultValue: '[]' },
     { type: 'string', name: 'reply_token_hash', allowNull: true },
     { type: 'date', name: 'token_expires_at', allowNull: true },
     { type: 'text', name: 'cancel_reason', allowNull: false, defaultValue: '' },
@@ -190,11 +205,91 @@ export const qmsScarCollection: CollectionOptions = {
   ],
 };
 
+export const qmsTrainingDocsCollection: CollectionOptions = {
+  name: 'qms_training_docs',
+  title: '受控培训文档',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_qms_tdoc_code_ver', fields: ['doc_code', 'doc_version'], unique: true },
+    { name: 'idx_qms_tdoc_src_at', fields: ['source', 'published_at'] },
+    { name: 'idx_qms_tdoc_created', fields: ['created_at'] },
+  ],
+  fields: [
+    { type: 'string', name: 'doc_code', allowNull: false },
+    { type: 'string', name: 'doc_name', allowNull: false },
+    { type: 'string', name: 'doc_version', allowNull: false },
+    { type: 'string', name: 'source', allowNull: false, defaultValue: 'qms_sop' },
+    { type: 'date', name: 'effective_at', allowNull: false },
+    { type: 'text', name: 'change_summary', allowNull: false, defaultValue: '' },
+    { type: 'bigInt', name: 'published_by_user_id', allowNull: true },
+    { type: 'string', name: 'published_by_name', allowNull: false, defaultValue: '' },
+    { type: 'date', name: 'published_at', allowNull: false },
+    { type: 'integer', name: 'row_version', allowNull: false, defaultValue: 1 },
+    { type: 'date', name: 'created_at', allowNull: false },
+    { type: 'date', name: 'updated_at', allowNull: false },
+  ],
+};
+
+export const qmsTrainingSubscriptionsCollection: CollectionOptions = {
+  name: 'qms_training_subscriptions',
+  title: '培训订阅矩阵',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_qms_tsub_pat_grp', fields: ['doc_pattern', 'target_group'], unique: true },
+    { name: 'idx_qms_tsub_active', fields: ['is_active', 'updated_at'] },
+  ],
+  fields: [
+    { type: 'string', name: 'doc_pattern', allowNull: false },
+    { type: 'string', name: 'target_group', allowNull: false },
+    { type: 'text', name: 'assignee_user_ids_json', allowNull: false, defaultValue: '[]' },
+    { type: 'boolean', name: 'is_active', allowNull: false, defaultValue: true },
+    { type: 'bigInt', name: 'updated_by_user_id', allowNull: true },
+    { type: 'string', name: 'updated_by_name', allowNull: false, defaultValue: '' },
+    { type: 'integer', name: 'row_version', allowNull: false, defaultValue: 1 },
+    { type: 'date', name: 'created_at', allowNull: false },
+    { type: 'date', name: 'updated_at', allowNull: false },
+  ],
+};
+
+export const qmsTrainingTasksCollection: CollectionOptions = {
+  name: 'qms_training_tasks',
+  title: '培训签收任务',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [
+    { name: 'uq_qms_ttask_doc_usr', fields: ['doc_id', 'assignee_user_id'], unique: true },
+    { name: 'idx_qms_ttask_usr_st', fields: ['assignee_user_id', 'status'] },
+    { name: 'idx_qms_ttask_doc_st', fields: ['doc_id', 'status'] },
+    { name: 'idx_qms_ttask_due', fields: ['due_at', 'status'] },
+  ],
+  fields: [
+    { type: 'bigInt', name: 'doc_id', allowNull: false },
+    { type: 'string', name: 'doc_code', allowNull: false },
+    { type: 'string', name: 'doc_name', allowNull: false, defaultValue: '' },
+    { type: 'string', name: 'doc_version', allowNull: false },
+    { type: 'string', name: 'assignee_user_id', allowNull: false },
+    { type: 'string', name: 'status', allowNull: false, defaultValue: 'pending' },
+    { type: 'date', name: 'due_at', allowNull: true },
+    { type: 'date', name: 'signed_at', allowNull: true },
+    { type: 'bigInt', name: 'signed_by_user_id', allowNull: true },
+    { type: 'string', name: 'signed_by_name', allowNull: false, defaultValue: '' },
+    { type: 'text', name: 'ack_note', allowNull: false, defaultValue: '' },
+    { type: 'integer', name: 'row_version', allowNull: false, defaultValue: 1 },
+    { type: 'date', name: 'created_at', allowNull: false },
+    { type: 'date', name: 'updated_at', allowNull: false },
+  ],
+};
+
 export const QMS_CORE_COLLECTIONS: readonly CollectionOptions[] = [
   qmsNcrCollection,
   qmsMrbReviewsCollection,
   qmsCapaCollection,
   qmsScarCollection,
+  qmsTrainingDocsCollection,
+  qmsTrainingSubscriptionsCollection,
+  qmsTrainingTasksCollection,
 ];
 
 const ncrStageSql = QMS_NCR_SOURCE_STAGES.map((v) => `'${v}'`).join(', ');
@@ -204,6 +299,8 @@ const capaModeSql = QMS_CAPA_MODES.map((v) => `'${v}'`).join(', ');
 const capaStatusSql = QMS_CAPA_STATUSES.map((v) => `'${v}'`).join(', ');
 const ecnStatusSql = QMS_ECN_STATUSES.map((v) => `'${v}'`).join(', ');
 const scarStatusSql = QMS_SCAR_STATUSES.map((v) => `'${v}'`).join(', ');
+const trainingSourceSql = QMS_TRAINING_DOC_SOURCES.map((v) => `'${v}'`).join(', ');
+const trainingTaskStatusSql = QMS_TRAINING_TASK_STATUSES.map((v) => `'${v}'`).join(', ');
 
 /**
  * 100% idempotent PostgreSQL DDL for `qms_ncr`, `qms_mrb_reviews`, and `qms_capa`.
@@ -341,6 +438,7 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   "consecutive_pass_lots" INTEGER NOT NULL DEFAULT 0
     CONSTRAINT "chk_qms_scar_lots"
     CHECK ("consecutive_pass_lots" >= 0),
+  "recorded_lots_json" TEXT NOT NULL DEFAULT '[]',
   "reply_token_hash" VARCHAR(128),
   "token_expires_at" TIMESTAMPTZ,
   "cancel_reason" TEXT NOT NULL DEFAULT '',
@@ -358,12 +456,84 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
   `ALTER TABLE "qms_scar" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
+  `ALTER TABLE "qms_scar" ADD COLUMN IF NOT EXISTS "recorded_lots_json" TEXT NOT NULL DEFAULT '[]'`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_scar_code" ON "qms_scar" ("scar_code")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_scar_status" ON "qms_scar" ("status", "created_at")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_scar_due" ON "qms_scar" ("due_at", "status")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_scar_ncr" ON "qms_scar" ("source_ncr_id")`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_scar_active_ncr" ON "qms_scar" ("source_ncr_id") WHERE "source_ncr_id" IS NOT NULL AND "status" <> 'cancelled'`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_scar_created" ON "qms_scar" ("created_at")`,
+
+  `CREATE TABLE IF NOT EXISTS "qms_training_docs" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "doc_code" VARCHAR(80) NOT NULL,
+  "doc_name" VARCHAR(200) NOT NULL,
+  "doc_version" VARCHAR(40) NOT NULL,
+  "source" VARCHAR(24) NOT NULL DEFAULT 'qms_sop'
+    CONSTRAINT "chk_qms_tdoc_src"
+    CHECK ("source" IN (${trainingSourceSql})),
+  "effective_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "change_summary" TEXT NOT NULL DEFAULT '',
+  "published_by_user_id" BIGINT,
+  "published_by_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "published_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "row_version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `ALTER TABLE "qms_training_docs" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_tdoc_code_ver" ON "qms_training_docs" ("doc_code", "doc_version")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_tdoc_src_at" ON "qms_training_docs" ("source", "published_at")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_tdoc_created" ON "qms_training_docs" ("created_at")`,
+
+  `CREATE TABLE IF NOT EXISTS "qms_training_subscriptions" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "doc_pattern" VARCHAR(120) NOT NULL,
+  "target_group" VARCHAR(120) NOT NULL,
+  "assignee_user_ids_json" TEXT NOT NULL DEFAULT '[]',
+  "is_active" BOOLEAN NOT NULL DEFAULT TRUE,
+  "updated_by_user_id" BIGINT,
+  "updated_by_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "row_version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `ALTER TABLE "qms_training_subscriptions" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_tsub_pat_grp" ON "qms_training_subscriptions" ("doc_pattern", "target_group")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_tsub_active" ON "qms_training_subscriptions" ("is_active", "updated_at")`,
+
+  `CREATE TABLE IF NOT EXISTS "qms_training_tasks" (
+  "id" BIGSERIAL PRIMARY KEY,
+  "doc_id" BIGINT NOT NULL
+    CONSTRAINT "fk_qms_ttask_doc"
+    REFERENCES "qms_training_docs" ("id") ON DELETE RESTRICT,
+  "doc_code" VARCHAR(80) NOT NULL,
+  "doc_name" VARCHAR(200) NOT NULL DEFAULT '',
+  "doc_version" VARCHAR(40) NOT NULL,
+  "assignee_user_id" VARCHAR(64) NOT NULL,
+  "status" VARCHAR(24) NOT NULL DEFAULT 'pending'
+    CONSTRAINT "chk_qms_ttask_st"
+    CHECK ("status" IN (${trainingTaskStatusSql})),
+  "due_at" TIMESTAMPTZ,
+  "signed_at" TIMESTAMPTZ,
+  "signed_by_user_id" BIGINT,
+  "signed_by_name" VARCHAR(120) NOT NULL DEFAULT '',
+  "ack_note" TEXT NOT NULL DEFAULT '',
+  "row_version" INTEGER NOT NULL DEFAULT 1,
+  "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "createdAt" TIMESTAMPTZ DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+)`,
+  `ALTER TABLE "qms_training_tasks" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_ttask_doc_usr" ON "qms_training_tasks" ("doc_id", "assignee_user_id")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_usr_st" ON "qms_training_tasks" ("assignee_user_id", "status")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_doc_st" ON "qms_training_tasks" ("doc_id", "status")`,
+  `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_due" ON "qms_training_tasks" ("due_at", "status")`,
 ];
 
 export function buildQmsCoreDdlStatements(): string[] {

@@ -561,4 +561,144 @@ describe('QMS Phase 2B-1 PGlite PostgreSQL E2E (SCAR lifecycle, token security, 
       await pg.close();
     }
   }, 20_000);
+
+  it('blocks duplicate lotNo with 409 DUPLICATE_LOT and allows re-issuing SCAR token on issued state while invalidating old token', async () => {
+    const pg = new PGlite();
+    try {
+      const ddl = buildAllQmsDdlStatements();
+      for (const sql of ddl) await pg.exec(sql);
+      const db = createPgliteDb(pg, {
+        '1': ['qms_admin'],
+        '2': ['qms_qa_mgr'],
+        '4': ['qms_sqe'],
+        '5': ['qms_viewer'],
+      });
+      const actions = createQmsActions(db);
+
+      // Create SCAR
+      const createCtx = makeCtx({
+        method: 'POST',
+        userId: 4,
+        displayName: '王SQE',
+        body: {
+          supplierName: '华东精密连接器厂',
+          supplierCode: 'SUP-ROT-01',
+          partCode: 'MAT-ROT-100',
+          problemDescription: '插针镀层附着力不达标',
+        },
+      });
+      await actions.createScar(createCtx, async () => {});
+      expect(createCtx.status).toBe(201);
+      const scar = (createCtx.body as { item: QmsScarRecord }).item;
+
+      // First issue -> token1
+      const issue1Ctx = makeCtx({
+        method: 'POST',
+        userId: 4,
+        displayName: '王SQE',
+        body: { scarId: scar.id, expectedVersion: 1, expiresInHours: 24 },
+      });
+      await actions.issueScar(issue1Ctx, async () => {});
+      expect(issue1Ctx.status).toBe(200);
+      const token1 = (issue1Ctx.body as { replyToken: string }).replyToken;
+
+      // Force token1 expired, then SQE re-issues SCAR on `issued` state -> token2
+      await pg.query(`UPDATE "qms_scar" SET "token_expires_at" = NOW() - INTERVAL '2 hours' WHERE "id" = $1`, [
+        scar.id,
+      ]);
+      const reissueCtx = makeCtx({
+        method: 'POST',
+        userId: 4,
+        displayName: '王SQE',
+        body: { scarId: scar.id, expectedVersion: 2, expiresInHours: 48 },
+      });
+      await actions.issueScar(reissueCtx, async () => {});
+      expect(reissueCtx.status).toBe(200);
+      const reissued = reissueCtx.body as { item: QmsScarRecord; replyToken: string };
+      expect(reissued.item.status).toBe('issued');
+      expect(reissued.item.rowVersion).toBe(3);
+      expect(reissued.replyToken).not.toBe(token1);
+
+      // Old token1 is strictly rejected with 403
+      const oldTokenReplyCtx = makeCtx({
+        method: 'POST',
+        userId: 5,
+        body: {
+          scarId: scar.id,
+          replyToken: token1,
+          containmentAction: '旧令牌围堵',
+          rootCause: '旧令牌根因',
+          correctiveAction: '旧令牌纠正',
+          preventiveAction: '旧令牌预防',
+        },
+      });
+      await actions.recordSupplierReply(oldTokenReplyCtx, async () => {});
+      expect(oldTokenReplyCtx.status).toBe(403);
+
+      // New token2 succeeds
+      const newTokenReplyCtx = makeCtx({
+        method: 'POST',
+        userId: 5,
+        body: {
+          scarId: scar.id,
+          expectedVersion: 3,
+          replyToken: reissued.replyToken,
+          containmentAction: '全检隔离在途与在库批次',
+          rootCause: '电镀前处理槽液浓度衰减',
+          correctiveAction: '更换槽液并增加每班滴定检测',
+          preventiveAction: '将槽液浓度纳入自动监测告警',
+        },
+      });
+      await actions.recordSupplierReply(newTokenReplyCtx, async () => {});
+      expect(newTokenReplyCtx.status).toBe(200);
+
+      // SQE approves -> verifying
+      const approveCtx = makeCtx({
+        method: 'POST',
+        userId: 4,
+        body: {
+          scarId: scar.id,
+          expectedVersion: 4,
+          decision: 'approve',
+          reviewNote: '措施充分，进入来料验证',
+        },
+      });
+      await actions.reviewScar(approveCtx, async () => {});
+      expect(approveCtx.status).toBe(200);
+
+      // Record lot LOT-DUP-01 -> 200 (consecutivePassLots = 1)
+      const lot1Ctx = makeCtx({
+        method: 'POST',
+        userId: 4,
+        body: { scarId: scar.id, expectedVersion: 5, passed: true, lotNo: 'LOT-DUP-01' },
+      });
+      await actions.recordLotResult(lot1Ctx, async () => {});
+      expect(lot1Ctx.status).toBe(200);
+      expect((lot1Ctx.body as { item: QmsScarRecord }).item.consecutivePassLots).toBe(1);
+
+      // Re-submitting same lot with whitespace/lowercase variants -> 409 DUPLICATE_LOT
+      const dupLotCtx = makeCtx({
+        method: 'POST',
+        userId: 4,
+        body: { scarId: scar.id, expectedVersion: 6, passed: true, lotNo: '  lot-dup-01  ' },
+      });
+      await actions.recordLotResult(dupLotCtx, async () => {});
+      expect(dupLotCtx.status).toBe(409);
+      expect((dupLotCtx.body as { error: { code: string; message: string } }).error.code).toBe(
+        'DUPLICATE_LOT',
+      );
+      expect((dupLotCtx.body as { error: { message: string } }).error.message).toContain('重复登记');
+
+      // Audit log recorded token rotation
+      const auditRows = (
+        await pg.query<{ reason: string }>(
+          `SELECT "reason" FROM "qms_audit_logs" WHERE "entity_id" = $1 ORDER BY "id" ASC`,
+          [scar.scarCode],
+        )
+      ).rows;
+      expect(auditRows.some((r) => r.reason.includes('重新签发'))).toBe(true);
+    } finally {
+      await pg.close();
+    }
+  }, 20_000);
 });

@@ -6,6 +6,7 @@ import {
   QMS_MRB_REVIEW_ROLES,
   QMS_NCR_WRITE_ROLES,
   QMS_SCAR_WRITE_ROLES,
+  QMS_TRAINING_MANAGE_ROLES,
   QMS_VOID_NCR_ROLES,
 } from '../shared/roles';
 import {
@@ -24,22 +25,29 @@ import {
   createNcrRecord,
   createScarRecord,
   escalateNcrToCapaRecord,
+  exportTrainingEvidence,
   getCapaDetail,
   getNcrDetail,
   getQmsDashboardSummary,
   getQmsPendingSummary,
   getScarDetail,
+  getTrainingMatrix,
   issueScarRecord,
   listCapaRecords,
   listNcrRecords,
   listScarRecords,
+  listTrainingSubscriptions,
+  listTrainingTasks,
+  publishTrainingDoc,
   recordScarLotResult,
   recordSupplierReplyRecord,
   reviewScarRecord,
   searchQmsRecords,
+  signTrainingTask,
   submitMrbReviewRecord,
   updateCapaRecord,
   updateNcrRecord,
+  upsertTrainingSubscription,
   voidNcrRecord,
 } from './qms-service';
 
@@ -228,8 +236,8 @@ export function createQmsActions(db: Database) {
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
-        const summary = await getQmsPendingSummary(db);
+        const actor = await requireQmsRole(ctx, db);
+        const summary = await getQmsPendingSummary(db, actor.userId);
         sendJson(ctx, summary, 200);
       } catch (err) {
         handleActionError(ctx, err, '待办统计暂时不可用');
@@ -687,6 +695,166 @@ export function createQmsActions(db: Database) {
         sendJson(ctx, { item }, 200);
       } catch (err) {
         handleActionError(ctx, err, '作废供应改善单失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:listTrainingSubscriptions
+     */
+    listTrainingSubscriptions: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训订阅规则查询仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const items = await listTrainingSubscriptions(db);
+        sendJson(ctx, { items }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训订阅规则查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:upsertTrainingSubscription
+     */
+    upsertTrainingSubscription: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '保存培训订阅规则仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const item = await upsertTrainingSubscription(db, actor, readBody(ctx));
+        sendJson(ctx, { item }, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '保存培训订阅规则失败');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:publishTrainingDoc
+     */
+    publishTrainingDoc: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '发布受控培训文档仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const result = await publishTrainingDoc(db, actor, readBody(ctx));
+        sendJson(ctx, result, 201);
+      } catch (err) {
+        handleActionError(ctx, err, '发布受控培训文档失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:listTrainingTasks
+     */
+    listTrainingTasks: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训签收任务列表仅支持 GET 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db);
+        const params = readParams(ctx);
+        const rawDocId = Number(params.docId ?? 0);
+        const result = await listTrainingTasks(db, actor, {
+          scope: typeof params.scope === 'string' ? params.scope : undefined,
+          status: typeof params.status === 'string' ? params.status : undefined,
+          search: typeof params.search === 'string' ? params.search : undefined,
+          docId: Number.isSafeInteger(rawDocId) && rawDocId > 0 ? rawDocId : undefined,
+          page: params.page !== undefined && Number.isFinite(Number(params.page)) ? Number(params.page) : undefined,
+          pageSize: params.pageSize !== undefined && Number.isFinite(Number(params.pageSize)) ? Number(params.pageSize) : undefined,
+          limit: params.limit !== undefined && Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: params.offset !== undefined && Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+        });
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训签收任务列表查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * POST /api/qmsWorkbench:signTrainingTask
+     */
+    signTrainingTask: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'POST') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训任务签收仅支持 POST 请求');
+          await next();
+          return;
+        }
+        const actor = await requireQmsRole(ctx, db);
+        const result = await signTrainingTask(db, actor, readBody(ctx));
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训任务电子签收失败');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:trainingMatrix
+     */
+    trainingMatrix: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训签收矩阵仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const params = readParams(ctx);
+        const result = await getTrainingMatrix(db, {
+          search: typeof params.search === 'string' ? params.search : undefined,
+          source: typeof params.source === 'string' ? params.source : undefined,
+          page: params.page !== undefined && Number.isFinite(Number(params.page)) ? Number(params.page) : undefined,
+          pageSize: params.pageSize !== undefined && Number.isFinite(Number(params.pageSize)) ? Number(params.pageSize) : undefined,
+          limit: params.limit !== undefined && Number.isFinite(Number(params.limit)) ? Number(params.limit) : undefined,
+          offset: params.offset !== undefined && Number.isFinite(Number(params.offset)) ? Number(params.offset) : undefined,
+        });
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训签收矩阵查询暂时不可用');
+      }
+      await next();
+    },
+
+    /**
+     * GET /api/qmsWorkbench:exportTrainingEvidence
+     */
+    exportTrainingEvidence: async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '培训电子签收举证导出仅支持 GET 请求');
+          await next();
+          return;
+        }
+        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const params = readParams(ctx);
+        const rawDocId = Number(params.docId ?? 0);
+        const result = await exportTrainingEvidence(db, {
+          docId: Number.isSafeInteger(rawDocId) && rawDocId > 0 ? rawDocId : undefined,
+          status: typeof params.status === 'string' ? params.status : undefined,
+        });
+        if (typeof ctx.set === 'function') {
+          ctx.set('Cache-Control', 'no-store');
+        }
+        sendJson(ctx, result, 200);
+      } catch (err) {
+        handleActionError(ctx, err, '培训电子签收举证导出失败');
       }
       await next();
     },

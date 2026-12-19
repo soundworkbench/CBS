@@ -9,6 +9,8 @@ import type {
   QmsMrbReviewRecord,
   QmsNcrRecord,
   QmsScarRecord,
+  QmsTrainingMatrixRow,
+  QmsTrainingTaskRecord,
 } from '../src/shared/types';
 import { DashboardPage } from '../src/client/pages/DashboardPage';
 import { NcrPage } from '../src/client/pages/NcrPage';
@@ -158,13 +160,50 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     });
   });
 
-  it('renders remaining Phase 1 skeleton page (Training) with Chinese role label', () => {
-    const { container } = render(<TrainingPage roleLabel="质量工程师" />);
+  it('renders TrainingPage for ordinary/viewer role with Chinese role label and hides management actions', async () => {
+    const viewerCaps = computeQmsCapabilities(['qms_viewer']);
+    const sampleTask: QmsTrainingTaskRecord = {
+      id: 901,
+      docId: 501,
+      docCode: 'SOP-IQC-001',
+      docName: '防爆密封圈来料检验作业指导书',
+      docVersion: 'V2.0',
+      source: 'qms_sop',
+      effectiveAt: '2026-04-10T08:00:00.000Z',
+      changeSummary: '新增邵氏硬度全检抽样表与防爆件隔离流程',
+      publishedByName: '林文控',
+      assigneeUserId: '5',
+      status: 'pending',
+      dueAt: '2026-04-20T08:00:00.000Z',
+      signedAt: null,
+      signedByUserId: null,
+      signedByName: '',
+      ackNote: '',
+      rowVersion: 1,
+      createdAt: '2026-04-10T08:00:00.000Z',
+      updatedAt: '2026-04-10T08:00:00.000Z',
+    };
+
+    const { container } = render(
+      <TrainingPage
+        roleLabel="质量只读成员"
+        capabilities={viewerCaps}
+        api={{
+          listTasks: async () => ({ items: [sampleTask], total: 1, page: 1, pageSize: 20 }),
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('SOP-IQC-001')).toBeTruthy();
+    });
     expect(container.querySelector('[data-slot="workbench-page"]')).not.toBeNull();
-    expect(container.querySelector('[data-slot="data-card"]')).not.toBeNull();
     expect(screen.getByRole('heading', { name: '培训签收' })).toBeTruthy();
-    expect(container.textContent).toContain('质量工程师');
-    expect(container.textContent).not.toContain('qms_qe');
+    expect(container.textContent).toContain('质量只读成员');
+    expect(container.textContent).not.toContain('qms_viewer');
+    expect(screen.queryByRole('button', { name: /发布新版/ })).toBeNull();
+    expect(screen.queryByRole('tab', { name: '签收矩阵' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /导出/ })).toBeNull();
   });
 
   it('renders DashboardPage with real-time KPI cards (including SCAR), high-priority alerts, and ECN gate pulses', async () => {
@@ -1548,6 +1587,136 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
         expect.objectContaining({ search: 'MAT-EX', page: 1, pageSize: 50 }),
         expect.anything(),
       );
+    });
+  });
+
+  it('supports TrainingPage dual views (mine/matrix), Scheme B sign-off drawer with changeSummary, evidence export, and pagination', async () => {
+    const docCtrlCaps = computeQmsCapabilities(['qms_doc_ctrl']);
+    const pendingTask: QmsTrainingTaskRecord = {
+      id: 911,
+      docId: 511,
+      docCode: 'SOP-EX-009',
+      docName: '隔爆面粗糙度复测作业规范',
+      docVersion: 'V3.1',
+      source: 'qms_sop',
+      effectiveAt: '2026-04-12T08:00:00.000Z',
+      changeSummary: '密封槽粗糙度 Ra 上限由 3.2 收紧至 1.6',
+      publishedByName: '林文控',
+      assigneeUserId: '4',
+      status: 'pending',
+      dueAt: '2026-04-25T08:00:00.000Z',
+      signedAt: null,
+      signedByUserId: null,
+      signedByName: '',
+      ackNote: '',
+      rowVersion: 1,
+      createdAt: '2026-04-12T08:00:00.000Z',
+      updatedAt: '2026-04-12T08:00:00.000Z',
+    };
+    const signedTask: QmsTrainingTaskRecord = {
+      ...pendingTask,
+      status: 'signed',
+      signedAt: '2026-04-13T09:30:00.000Z',
+      signedByUserId: '4',
+      signedByName: '林文控',
+      ackNote: '已熟读变更要点',
+      rowVersion: 2,
+    };
+    const matrixRow: QmsTrainingMatrixRow = {
+      docId: 511,
+      docCode: 'SOP-EX-009',
+      docName: '隔爆面粗糙度复测作业规范',
+      docVersion: 'V3.1',
+      source: 'qms_sop',
+      effectiveAt: '2026-04-12T08:00:00.000Z',
+      changeSummary: '密封槽粗糙度 Ra 上限由 3.2 收紧至 1.6',
+      publishedByName: '林文控',
+      publishedAt: '2026-04-12T08:00:00.000Z',
+      totalAssignees: 4,
+      signedCount: 3,
+      pendingCount: 1,
+      overdueCount: 0,
+      completionRate: 75,
+      tasks: [pendingTask],
+    };
+
+    const listTasks = vi.fn(async (params?: { page?: number; pageSize?: number }) => ({
+      items: [pendingTask],
+      total: 45,
+      page: params?.page ?? 1,
+      pageSize: params?.pageSize ?? 20,
+    }));
+    const signTask = vi.fn(async () => ({ item: signedTask, alreadySigned: false }));
+    const getMatrix = vi.fn(async () => ({
+      items: [matrixRow],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+    }));
+    const exportEvidence = vi.fn(async () => ({
+      exportedAt: '2026-04-14T10:00:00.000Z',
+      docId: null,
+      totalRecords: 4,
+      items: [],
+    }));
+
+    render(
+      <TrainingPage
+        roleLabel="体系文控"
+        capabilities={docCtrlCaps}
+        api={{ listTasks, signTask, getMatrix, exportEvidence }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('SOP-EX-009')).toBeTruthy();
+    });
+
+    // Pagination next page triggers listTasks(page: 2)
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() => {
+      expect(listTasks).toHaveBeenCalledWith(
+        expect.objectContaining({ scope: 'mine', page: 2, pageSize: 20 }),
+        expect.anything(),
+      );
+    });
+
+    // Open Scheme B sign-off drawer -> shows changeSummary before sign button
+    fireEvent.click(screen.getByRole('button', { name: '阅读签收' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-training-change-summary').textContent).toContain('Ra 上限由 3.2 收紧至 1.6');
+    });
+
+    fireEvent.change(screen.getByLabelText(/阅读确认备注/), { target: { value: '已熟读变更要点' } });
+    fireEvent.click(screen.getByRole('button', { name: /确认已读并签收/ }));
+    await waitFor(() => {
+      expect(signTask).toHaveBeenCalledWith({
+        taskId: 911,
+        expectedVersion: 1,
+        ackNote: '已熟读变更要点',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-training-signed-receipt').textContent).toContain('林文控');
+    });
+
+    // Close drawer via dedicated 「完成返回」 button
+    fireEvent.click(screen.getByRole('button', { name: '完成返回' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('qms-training-sign-drawer')).toBeNull();
+    });
+
+    // Switch to 「签收矩阵」 tab -> renders matrix & triggers exportEvidence
+    fireEvent.click(screen.getByRole('tab', { name: '签收矩阵' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-training-matrix-table')).toBeTruthy();
+      expect(screen.getByText('75%')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /导出全量举证/ }));
+    await waitFor(() => {
+      expect(exportEvidence).toHaveBeenCalled();
+      expect(screen.getByTestId('qms-training-evidence-preview')).toBeTruthy();
     });
   });
 });
