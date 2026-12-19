@@ -747,11 +747,123 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
         expect.objectContaining({ action: 'plmVaultSecurityPosture' }),
       );
       expect(screen.getByText('4 层防泄密替代防线状态')).toBeTruthy();
+      expect(screen.getByText('第四层：四方会签与冻结')).toBeTruthy();
       expect(screen.getByText(/明文受控占比 85%/)).toBeTruthy();
       expect(screen.getByText('最近防泄密审计流水')).toBeTruthy();
     });
     expect(dlpRender.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
     void rerender;
     void container;
+  });
+
+  it('hides all write action buttons across version_space, merge_review, and history_baseline for read-only rd_viewer and hides 防泄密 tab', async () => {
+    accessState.roles = ['rd_viewer'];
+    accessState.isAdmin = false;
+    accessState.capabilities = {
+      canManageAccess: false,
+      canManageVault: false,
+      canDownloadVault: false,
+      canViewBom: false,
+    };
+
+    const reqMock = vi.mocked(requestAction);
+    reqMock.mockImplementation(async (opts) => {
+      if (opts.action === 'plmVaultSpaceOverview') {
+        const fixture = makeOverviewFixture();
+        // Mark all 4 signoffs approved to ensure even publish button stays hidden for rd_viewer
+        fixture.mergeRequests[0].signoffs_json.doc_control = {
+          party: 'doc_control',
+          status: 'approved',
+          userId: '200',
+          roleLabel: '文控',
+          comment: '通过',
+          signedAt: '2026-12-19T11:00:00Z',
+        };
+        return { status: 200, data: fixture };
+      }
+      if (opts.action === 'plmVaultBranchDiff') {
+        return { status: 200, data: { spaceKey: 'product-main', files: [] } };
+      }
+      return { status: 200, data: {} };
+    });
+
+    // 0. PlmCadVault hides 防泄密 tab for rd_viewer
+    render(
+      <PlmCadVault
+        parts={[]}
+        vaultFiles={[]}
+        releasePkgs={[]}
+        subTab="vault"
+        searchQuery=""
+        busyFileKey={null}
+        onChangeSubTab={vi.fn()}
+        onToggleLock={vi.fn()}
+        onSelectPart={vi.fn()}
+        onRefreshVault={vi.fn()}
+        onVaultFileUpdated={vi.fn()}
+        onOpenUploadDrawer={vi.fn()}
+        onOpenPreviewDrawer={vi.fn()}
+        onOpenCreatePkgDrawer={vi.fn()}
+        onSelectPkg={vi.fn()}
+        onOpenCadImport={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('tab', { name: '版本空间' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '合并评审' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '历史基线' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: '防泄密' })).toBeNull();
+    cleanup();
+
+    // 1. version_space: 0 write buttons, no 操作 column, only read-only browsing + 刷新
+    const vs = render(<GitVaultWorkbenchLazy mode="version_space" />);
+    await waitFor(() => {
+      expect(screen.getByText('cad/housing.step')).toBeTruthy();
+      expect(screen.getByText('bom/main-bom.csv')).toBeTruthy();
+    });
+    expect(vs.container.querySelectorAll('[data-vault-new-branch-btn="true"]')).toHaveLength(0);
+    expect(vs.container.querySelectorAll('[data-vault-upload-new-btn="true"]')).toHaveLength(0);
+    expect(vs.container.querySelectorAll('[data-vault-lock-toggle]')).toHaveLength(0);
+    expect(vs.container.querySelectorAll('[data-vault-upload-for]')).toHaveLength(0);
+    expect(screen.queryByText('+ 新建分支')).toBeNull();
+    expect(screen.queryByText('上传新版')).toBeNull();
+    expect(screen.queryByText('检出锁定')).toBeNull();
+    expect(screen.queryByText('释放锁定')).toBeNull();
+    const vsHeaders = Array.from(vs.container.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    expect(vsHeaders).not.toContain('操作');
+    expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy();
+    // Each 4-domain group header renders lucide SVG icons instead of Emoji
+    expect(vs.container.querySelectorAll('tr[data-vault-domain-group] svg').length).toBeGreaterThanOrEqual(8);
+    expect(vs.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+    cleanup();
+
+    // 2. merge_review: 0 write buttons (no + 发起合并评审, no binary decisions, no signoff buttons, no 发布冻结基线)
+    const mr = render(<GitVaultWorkbenchLazy mode="merge_review" />);
+    await waitFor(() => {
+      expect(screen.getAllByText('外壳声腔改型合并评审').length).toBeGreaterThanOrEqual(2);
+    });
+    expect(mr.container.querySelectorAll('[data-vault-create-mr-btn="true"]')).toHaveLength(0);
+    expect(mr.container.querySelectorAll('[data-vault-decide-take]')).toHaveLength(0);
+    expect(mr.container.querySelectorAll('[data-vault-decide-keep]')).toHaveLength(0);
+    expect(mr.container.querySelectorAll('[data-vault-signoff-approve]')).toHaveLength(0);
+    expect(mr.container.querySelectorAll('[data-vault-signoff-reject]')).toHaveLength(0);
+    expect(mr.container.querySelectorAll('[data-vault-publish-baseline-btn="true"]')).toHaveLength(0);
+    expect(screen.queryByText('+ 发起合并评审')).toBeNull();
+    expect(screen.queryByText('采用分支新版')).toBeNull();
+    expect(screen.queryByText('保留主线')).toBeNull();
+    expect(screen.queryByText('发布冻结基线')).toBeNull();
+    expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy();
+    expect(mr.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
+    cleanup();
+
+    // 3. history_baseline: 0 基于该基线拉新分支 buttons
+    const hb = render(<GitVaultWorkbenchLazy mode="history_baseline" />);
+    await waitFor(() => {
+      expect(screen.getByText('V1.0.0-REL')).toBeTruthy();
+      expect(screen.getByText('cad/housing.step')).toBeTruthy();
+    });
+    expect(hb.container.querySelectorAll('[data-vault-branch-from-baseline]')).toHaveLength(0);
+    expect(screen.queryByText('基于该基线拉新分支')).toBeNull();
+    expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy();
+    expect(hb.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
   });
 });

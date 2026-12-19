@@ -1,4 +1,5 @@
 import { Button, StatusPill, Table } from '@soundworkbench/workbench-kit/patterns';
+import { Box, ChevronDown, ChevronRight, Cpu, FileCode2, Layers, type LucideIcon } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
 import { RdSelect } from '../../ui/RdSelect';
@@ -7,6 +8,7 @@ import {
   canAccessDlpCenter,
   canPublishBaseline,
   canSignoffParty,
+  canWriteGitVault,
   classifyVaultDomain,
   commitPlmVaultFile,
   createPlmVaultBranch,
@@ -48,10 +50,18 @@ export type GitVaultWorkbenchMode =
 
 export interface GitVaultWorkbenchLazyProps {
   mode: GitVaultWorkbenchMode;
+  canWrite?: boolean;
   defaultSpaceKey?: string;
   defaultPackageCode?: string;
   onToast?: (msg: string) => void;
 }
+
+const VAULT_DOMAIN_ICONS: Record<VaultDomainKey, LucideIcon> = {
+  structure: Box,
+  hardware: Cpu,
+  firmware: FileCode2,
+  process_bom: Layers,
+};
 
 interface TreeFileRow {
   path: string;
@@ -79,9 +89,9 @@ const sectionBarStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  gap: 10,
+  gap: 8,
   flexWrap: 'wrap',
-  padding: '12px 16px',
+  padding: '10px 16px',
   borderBottom: '1px solid var(--sw-border)',
   background: 'var(--sw-surface)',
 };
@@ -132,6 +142,7 @@ const textareaStyle: React.CSSProperties = {
 
 export function GitVaultWorkbenchLazy({
   mode,
+  canWrite: canWriteProp,
   defaultSpaceKey = DEFAULT_SPACE_KEY,
   defaultPackageCode,
   onToast,
@@ -141,13 +152,21 @@ export function GitVaultWorkbenchLazy({
   const isAdmin = Boolean(capCtx?.isAdmin);
   const canManageAccess = Boolean(capCtx?.capabilities?.canManageAccess);
   const canManageVault = Boolean(capCtx?.capabilities?.canManageVault);
+  const canWriteWorkbench = Boolean(capCtx?.capabilities?.canWriteWorkbench);
+  const computedCanWrite = useMemo(
+    () => canWriteGitVault({ isAdmin, canManageAccess, canWriteWorkbench, roles }),
+    [isAdmin, canManageAccess, canWriteWorkbench, roles],
+  );
+  const canWrite = canWriteProp ?? computedCanWrite;
   const canViewDlp = useMemo(
     () => canAccessDlpCenter({ canManageAccess, isAdmin, roles }),
     [canManageAccess, isAdmin, roles],
   );
   const canPublish = useMemo(
-    () => canPublishBaseline({ isAdmin, canManageAccess, canManageVault, roles }),
-    [isAdmin, canManageAccess, canManageVault, roles],
+    () =>
+      canWrite &&
+      canPublishBaseline({ isAdmin, canManageAccess, canManageVault, canWriteWorkbench, roles }),
+    [canWrite, isAdmin, canManageAccess, canManageVault, canWriteWorkbench, roles],
   );
 
   const [spaceKey, setSpaceKey] = useState<string>(defaultSpaceKey);
@@ -697,38 +716,44 @@ export function GitVaultWorkbenchLazy({
   const renderTopBar = () => (
     <div style={sectionBarStyle} data-vault-workbench-topbar="true">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>受控产品空间</span>
-        <RdSelect
-          aria-label="选择受控产品空间"
-          data-vault-space-select="true"
-          style={{ minWidth: 160, fontSize: 13 }}
-          value={spaceKey}
-          onValueChange={(next) => {
-            setSpaceKey(next);
-            setSelectedMrCode(null);
-            setSelectedTag(null);
-          }}
-          options={spaceOptions}
-        />
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontSize: 12, color: 'var(--sw-muted-text)', whiteSpace: 'nowrap' }}>
+            受控产品空间
+          </span>
+          <RdSelect
+            aria-label="选择受控产品空间"
+            data-vault-space-select="true"
+            style={{ minWidth: 148, fontSize: 13 }}
+            value={spaceKey}
+            onValueChange={(next) => {
+              setSpaceKey(next);
+              setSelectedMrCode(null);
+              setSelectedTag(null);
+            }}
+            options={spaceOptions}
+          />
+        </div>
         {mode === 'version_space' && (
-          <>
-            <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>设计分支</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 12, color: 'var(--sw-muted-text)', whiteSpace: 'nowrap' }}>
+              设计分支
+            </span>
             <RdSelect
               aria-label="切换设计分支"
               data-vault-branch-select="true"
-              style={{ minWidth: 170, fontSize: 13 }}
+              style={{ minWidth: 156, fontSize: 13 }}
               value={selectedBranch}
               onValueChange={setSelectedBranch}
               options={branchOptions}
             />
-          </>
+          </div>
         )}
         <StatusPill tone={engineAvailable ? 'ok' : 'quiet'}>
           {engineAvailable ? '受控版本引擎就绪' : '受控引擎待初始化'}
         </StatusPill>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {mode === 'version_space' && (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
+        {mode === 'version_space' && canWrite && (
           <>
             <Button
               variant="outline"
@@ -752,7 +777,7 @@ export function GitVaultWorkbenchLazy({
             </Button>
           </>
         )}
-        {mode === 'merge_review' && (
+        {mode === 'merge_review' && canWrite && (
           <Button
             variant="default"
             data-vault-create-mr-btn="true"
@@ -790,7 +815,7 @@ export function GitVaultWorkbenchLazy({
 
   // Branch creation inline panel (shared by version_space & history_baseline)
   const renderBranchCreatePanel = () =>
-    branchModalOpen ? (
+    canWrite && branchModalOpen ? (
       <div style={mutedBoxStyle} data-vault-branch-modal="true">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <strong style={{ fontSize: 13 }}>新建设计分支</strong>
@@ -885,7 +910,7 @@ export function GitVaultWorkbenchLazy({
         detail: `按受控包范围隔离访问，已拦截跨包越权请求 ${metrics.blockedCrossPackageOids} 次`,
       },
       {
-        layer: '第四层：四方会签与基线冻结',
+        layer: '第四层：四方会签与冻结',
         status: '运行中',
         detail: `已发布不可篡改正式基线 ${metrics.publishedBaselines} 个，当前独占检出 ${metrics.activeExclusiveLocks} 件`,
       },
@@ -1069,34 +1094,36 @@ export function GitVaultWorkbenchLazy({
                         <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginTop: 4 }}>
                           {linkedMr?.title || shortSnapshotCode(tag.commitOid)} · {formatIsoShort(tag.createdAt)}
                         </div>
-                        <div style={{ marginTop: 8 }}>
-                          <Button
-                            variant="outline"
-                            disabled={!matchingBranch}
-                            data-vault-branch-from-baseline={tag.tagName}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (!matchingBranch) return;
-                              setNewBranchBase(matchingBranch.branch_name);
-                              setNewBranchPackageCode(
-                                matchingBranch.package_code?.trim() || defaultPackageCode?.trim() || spaceKey,
-                              );
-                              setNewBranchName(`from-${tag.tagName.replace(/[^a-zA-Z0-9._-]/g, '-')}`);
-                              setNewBranchDesc(`基于正式基线 ${tag.tagName} 拉取设计分支`);
-                              setBranchModalOpen(true);
-                            }}
-                          >
-                            基于该基线拉新分支
-                          </Button>
-                          {!matchingBranch && (
-                            <div
-                              style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginTop: 6 }}
-                              data-vault-baseline-diverged={tag.tagName}
+                        {canWrite && (
+                          <div style={{ marginTop: 8 }}>
+                            <Button
+                              variant="outline"
+                              disabled={!matchingBranch}
+                              data-vault-branch-from-baseline={tag.tagName}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (!matchingBranch) return;
+                                setNewBranchBase(matchingBranch.branch_name);
+                                setNewBranchPackageCode(
+                                  matchingBranch.package_code?.trim() || defaultPackageCode?.trim() || spaceKey,
+                                );
+                                setNewBranchName(`from-${tag.tagName.replace(/[^a-zA-Z0-9._-]/g, '-')}`);
+                                setNewBranchDesc(`基于正式基线 ${tag.tagName} 拉取设计分支`);
+                                setBranchModalOpen(true);
+                              }}
                             >
-                              主线已推进，该历史基线仅供同源快照查阅
-                            </div>
-                          )}
-                        </div>
+                              基于该基线拉新分支
+                            </Button>
+                            {!matchingBranch && (
+                              <div
+                                style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginTop: 6 }}
+                                data-vault-baseline-diverged={tag.tagName}
+                              >
+                                主线已推进，该历史基线仅供同源快照查阅
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1165,7 +1192,7 @@ export function GitVaultWorkbenchLazy({
         <div style={panelBodyStyle}>
           {errorMsg && <div style={mutedBoxStyle}>{errorMsg}</div>}
 
-          {mrModalOpen && (
+          {canWrite && mrModalOpen && (
             <div style={mutedBoxStyle} data-vault-mr-modal="true">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <strong style={{ fontSize: 13 }}>发起合并评审单</strong>
@@ -1212,7 +1239,9 @@ export function GitVaultWorkbenchLazy({
               <strong style={{ fontSize: 13, display: 'block', marginBottom: 10 }}>合并评审单列表</strong>
               {mergeRequests.length === 0 ? (
                 <div style={{ fontSize: 13, color: 'var(--sw-muted-text)' }}>
-                  暂无合并评审单，点击右上角「+ 发起合并评审」提交分支差异评审。
+                  {canWrite
+                    ? '暂无合并评审单，点击右上角「+ 发起合并评审」提交分支差异评审。'
+                    : '当前产品空间暂无合并评审单。'}
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1302,24 +1331,26 @@ export function GitVaultWorkbenchLazy({
                                       : '待裁决'}
                                 </div>
                               </div>
-                              <div style={{ display: 'flex', gap: 8 }}>
-                                <Button
-                                  variant={current === 'take_branch' ? 'default' : 'outline'}
-                                  disabled={isBusy || activeMr.status === 'published'}
-                                  data-vault-decide-take={file.path}
-                                  onClick={() => void handleBinaryDecision(activeMr, file.path, 'take_branch')}
-                                >
-                                  采用分支新版
-                                </Button>
-                                <Button
-                                  variant={current === 'keep_main' ? 'default' : 'outline'}
-                                  disabled={isBusy || activeMr.status === 'published'}
-                                  data-vault-decide-keep={file.path}
-                                  onClick={() => void handleBinaryDecision(activeMr, file.path, 'keep_main')}
-                                >
-                                  保留主线
-                                </Button>
-                              </div>
+                              {canWrite && (
+                                <div style={{ display: 'flex', gap: 8 }}>
+                                  <Button
+                                    variant={current === 'take_branch' ? 'default' : 'outline'}
+                                    disabled={isBusy || activeMr.status === 'published'}
+                                    data-vault-decide-take={file.path}
+                                    onClick={() => void handleBinaryDecision(activeMr, file.path, 'take_branch')}
+                                  >
+                                    采用分支新版
+                                  </Button>
+                                  <Button
+                                    variant={current === 'keep_main' ? 'default' : 'outline'}
+                                    disabled={isBusy || activeMr.status === 'published'}
+                                    data-vault-decide-keep={file.path}
+                                    onClick={() => void handleBinaryDecision(activeMr, file.path, 'keep_main')}
+                                  >
+                                    保留主线
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           );
                         })}
@@ -1415,7 +1446,15 @@ export function GitVaultWorkbenchLazy({
                       {SIGNOFF_PARTY_META.map(({ party, label }) => {
                         const slot = signoffs?.[party];
                         const status = slot?.status ?? 'pending';
-                        const allowed = canSignoffParty(party, { isAdmin, canManageAccess, canManageVault, roles });
+                        const allowed =
+                          canWrite &&
+                          canSignoffParty(party, {
+                            isAdmin,
+                            canManageAccess,
+                            canManageVault,
+                            canWriteWorkbench,
+                            roles,
+                          });
                         const isBusy = busyKey === `signoff:${activeMr.mr_code}:${party}`;
                         return (
                           <div key={party} style={flatBoxStyle} data-vault-signoff-party={party}>
@@ -1452,7 +1491,7 @@ export function GitVaultWorkbenchLazy({
                       })}
                     </div>
 
-                    {allSigned && canPublish && activeMr.status !== 'published' && (
+                    {canWrite && allSigned && canPublish && activeMr.status !== 'published' && (
                       <div
                         style={{
                           marginTop: 12,
@@ -1521,7 +1560,7 @@ export function GitVaultWorkbenchLazy({
           </div>
         )}
 
-        {uploadModalOpen && (
+        {canWrite && uploadModalOpen && (
           <div style={mutedBoxStyle} data-vault-upload-modal="true">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <strong style={{ fontSize: 13 }}>上传新版受控文件（分支：{selectedBranch}）</strong>
@@ -1629,13 +1668,14 @@ export function GitVaultWorkbenchLazy({
               <th>同源工程文件（四域分类）</th>
               <th>当前版本</th>
               <th>独占检出状态</th>
-              <th>操作</th>
+              {canWrite && <th>操作</th>}
             </tr>
           </thead>
           <tbody>
             {VAULT_DOMAIN_META.map((domain) => {
               const items = groupedDomainFiles[domain.key];
               const isCollapsed = collapsedDomains[domain.key];
+              const DomainIcon = VAULT_DOMAIN_ICONS[domain.key];
               return (
                 <React.Fragment key={domain.key}>
                   <tr
@@ -1645,12 +1685,31 @@ export function GitVaultWorkbenchLazy({
                       setCollapsedDomains((prev) => ({ ...prev, [domain.key]: !prev[domain.key] }))
                     }
                   >
-                    <td colSpan={4} style={{ paddingLeft: 12, fontWeight: 600 }}>
-                      <span>{isCollapsed ? '▸ ' : '▾ '}</span>
-                      <span>{domain.label}</span>
-                      <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'var(--sw-muted-text)' }}>
-                        {domain.hint} · {items.length} 件
-                      </span>
+                    <td colSpan={canWrite ? 4 : 3} style={{ paddingLeft: 12, fontWeight: 600 }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        {isCollapsed ? (
+                          <ChevronRight
+                            size={14}
+                            aria-hidden="true"
+                            style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }}
+                          />
+                        ) : (
+                          <ChevronDown
+                            size={14}
+                            aria-hidden="true"
+                            style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }}
+                          />
+                        )}
+                        <DomainIcon
+                          size={14}
+                          aria-hidden={true}
+                          style={{ color: 'var(--sw-muted-text)', flexShrink: 0 }}
+                        />
+                        <span>{domain.label}</span>
+                        <span style={{ marginLeft: 4, fontSize: 12, fontWeight: 400, color: 'var(--sw-muted-text)' }}>
+                          {domain.hint} · {items.length} 件
+                        </span>
+                      </div>
                     </td>
                   </tr>
                   {!isCollapsed &&
@@ -1675,25 +1734,27 @@ export function GitVaultWorkbenchLazy({
                               <StatusPill tone="ok">可检出</StatusPill>
                             )}
                           </td>
-                          <td>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              <Button
-                                variant="outline"
-                                disabled={isBusy}
-                                data-vault-lock-toggle={row.path}
-                                onClick={() => void handleToggleLock(row)}
-                              >
-                                {isBusy ? '处理中…' : isLocked ? '释放锁定' : '检出锁定'}
-                              </Button>
-                              <Button
-                                variant="outline"
-                                data-vault-upload-for={row.path}
-                                onClick={() => handleOpenUploadForPath(row.path)}
-                              >
-                                上传新版
-                              </Button>
-                            </div>
-                          </td>
+                          {canWrite && (
+                            <td>
+                              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                <Button
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  data-vault-lock-toggle={row.path}
+                                  onClick={() => void handleToggleLock(row)}
+                                >
+                                  {isBusy ? '处理中…' : isLocked ? '释放锁定' : '检出锁定'}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  data-vault-upload-for={row.path}
+                                  onClick={() => handleOpenUploadForPath(row.path)}
+                                >
+                                  上传新版
+                                </Button>
+                              </div>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -1702,8 +1763,10 @@ export function GitVaultWorkbenchLazy({
             })}
             {totalVisibleFiles === 0 && (
               <tr>
-                <td colSpan={4} style={{ textAlign: 'center', color: 'var(--sw-muted-text)', padding: 20 }}>
-                  当前设计分支暂无文件记录，点击右上角「上传新版」录入受控明文工程文件。
+                <td colSpan={canWrite ? 4 : 3} style={{ textAlign: 'center', color: 'var(--sw-muted-text)', padding: 20 }}>
+                  {canWrite
+                    ? '当前设计分支暂无文件记录，点击右上角「上传新版」录入受控明文工程文件。'
+                    : '当前设计分支暂无文件记录。'}
                 </td>
               </tr>
             )}

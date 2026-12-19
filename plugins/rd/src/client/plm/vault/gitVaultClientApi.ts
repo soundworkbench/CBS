@@ -1,3 +1,4 @@
+import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../../shared/access-control/roles';
 import { PlmApiError, requestAction } from '../../api/workbenchApi';
 
 export type VaultSignoffParty = 'design' | 'review' | 'quality' | 'doc_control';
@@ -205,17 +206,15 @@ export const DLP_ALLOWED_ROLES = new Set([
 ]);
 
 const WRITE_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'plm_admin',
-  'doc_control',
-  'rd_engineer',
+  ...WORKBENCH_WRITE_ALLOWED_ROLES.map((r) => r.toLowerCase()),
   'rd_lead',
   'project_manager',
   'product_manager',
 ]);
+
+const WORKBENCH_WRITE_ROLE_SET = new Set(
+  WORKBENCH_WRITE_ALLOWED_ROLES.map((r) => r.toLowerCase()),
+);
 
 const QUALITY_SIGNOFF_ROLES = new Set([
   'root',
@@ -235,6 +234,19 @@ const PUBLISH_ROLES = new Set([
   'doc_control',
 ]);
 
+export function canWriteGitVault(args: {
+  isAdmin?: boolean;
+  canManageAccess?: boolean;
+  canWriteWorkbench?: boolean;
+  roles?: readonly string[] | null;
+}): boolean {
+  if (args.isAdmin || args.canManageAccess || args.canWriteWorkbench) return true;
+  if (!Array.isArray(args.roles) || args.roles.length === 0) return false;
+  return args.roles.some((role) =>
+    WORKBENCH_WRITE_ROLE_SET.has(String(role ?? '').trim().toLowerCase()),
+  );
+}
+
 export function canAccessDlpCenter(args: {
   canManageAccess?: boolean;
   isAdmin?: boolean;
@@ -247,8 +259,15 @@ export function canAccessDlpCenter(args: {
 
 export function canSignoffParty(
   party: VaultSignoffParty,
-  args: { isAdmin?: boolean; canManageAccess?: boolean; canManageVault?: boolean; roles?: readonly string[] | null },
+  args: {
+    isAdmin?: boolean;
+    canManageAccess?: boolean;
+    canManageVault?: boolean;
+    canWriteWorkbench?: boolean;
+    roles?: readonly string[] | null;
+  },
 ): boolean {
+  if (!canWriteGitVault(args)) return false;
   if (args.isAdmin || args.canManageAccess) return true;
   const roleSet = new Set((args.roles ?? []).map((r) => String(r ?? '').trim().toLowerCase()));
   if (party === 'doc_control') {
@@ -264,8 +283,10 @@ export function canPublishBaseline(args: {
   isAdmin?: boolean;
   canManageAccess?: boolean;
   canManageVault?: boolean;
+  canWriteWorkbench?: boolean;
   roles?: readonly string[] | null;
 }): boolean {
+  if (!canWriteGitVault(args)) return false;
   if (args.isAdmin || args.canManageAccess || args.canManageVault) return true;
   return (args.roles ?? []).some((r) => PUBLISH_ROLES.has(String(r ?? '').trim().toLowerCase()));
 }

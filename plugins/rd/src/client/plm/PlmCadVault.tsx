@@ -1,4 +1,5 @@
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
+import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import { Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { TabList } from '../ui/TabList';
@@ -50,6 +51,9 @@ const VAULT_SUBTABS: Array<{ key: PlmVaultSubTab; label: string }> = [
 ];
 
 const DLP_TAB_ROLES = new Set(['doc_control', 'rd_builder', 'plm_admin', 'rd_admin', 'admin', 'root']);
+const WORKBENCH_WRITE_ROLE_SET = new Set(
+  WORKBENCH_WRITE_ALLOWED_ROLES.map((r) => r.toLowerCase()),
+);
 
 const CAD_TOOLS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
 const CAD_DISCIPLINE_OPTIONS = [
@@ -212,6 +216,13 @@ export function PlmCadVault({
 }: PlmCadVaultProps) {
   const capCtx = useWorkbenchCapabilities();
   const canManageVault = Boolean(capCtx?.capabilities?.canManageVault);
+  const canWriteVault = Boolean(
+    capCtx?.isAdmin ||
+      capCtx?.capabilities?.canManageAccess ||
+      capCtx?.capabilities?.canWriteWorkbench ||
+      (Array.isArray(capCtx?.roles) &&
+        capCtx.roles.some((r) => WORKBENCH_WRITE_ROLE_SET.has(String(r ?? '').trim().toLowerCase()))),
+  );
   const canViewDlp = Boolean(
     capCtx?.capabilities?.canManageAccess ||
       capCtx?.isAdmin ||
@@ -363,7 +374,7 @@ export function PlmCadVault({
       subTab === 'history_baseline' ||
       subTab === 'dlp_guard' ? (
         <div data-plm-git-vault-mount={subTab}>
-          <GitVaultWorkbenchLazy mode={subTab} onToast={onToast} />
+          <GitVaultWorkbenchLazy mode={subTab} canWrite={canWriteVault} onToast={onToast} />
         </div>
       ) : subTab === 'drawing_packages' ? (
         <div style={{ padding: '12px 16px 20px' }} data-plm-drawing-packages-panel="true">
