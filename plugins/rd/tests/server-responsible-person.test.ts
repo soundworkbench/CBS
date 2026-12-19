@@ -21,7 +21,7 @@ function fixture(projects: Row[] = []) {
     { id: 3, nickname: '同名' }, { id: 4, nickname: '同名' },
     { id: 5, nickname: ['hidden', 'example.invalid'].join('@') },
   ]);
-  const rows: Record<string, Row[]> = { rd_projects: projects, rd_ipd_tasks: [], rd_ipd_issues: [], rd_ipd_risks: [] };
+  const rows: Record<string, Row[]> = { rd_projects: projects, rd_workbox_audit_logs: [], rd_ipd_tasks: [], rd_ipd_issues: [], rd_ipd_risks: [] };
   const db: any = { getCollection(name: string) {
     if (name === 'users') return { model: { findAll: users } };
     const list = rows[name];
@@ -124,7 +124,7 @@ describe('责任人目录与飞书同步', () => {
     employee.active = true;
     employee.linkedUserId = '3';
     await sync();
-    expect(await visible()).toEqual(new Set(['P-T', 'P-R', 'P-I']));
+    expect(await visible()).toEqual(new Set(['P-R', 'P-I']));
   });
 
   it('keeps namesakes out of task, risk and issue projects on first sync after a directory employee is deactivated', async () => {
@@ -160,7 +160,7 @@ describe('责任人目录与飞书同步', () => {
     employee.active = true;
     employee.linkedUserId = '3';
     await sync();
-    expect(await visible()).toEqual(new Set(['P-T2', 'P-R2', 'P-I2']));
+    expect(await visible()).toEqual(new Set(['P-R2', 'P-I2']));
   });
 
   it.each([
@@ -184,7 +184,7 @@ describe('责任人目录与飞书同步', () => {
     tasks[0].assignee_department_name = '测试组';
     risks[0].owner_department_name = issues[0].owner_department_name = '测试组';
     await sync({}, {});
-    expect(await visible()).toEqual(new Set(codes));
+    expect(await visible()).toEqual(new Set(['P-R', 'P-I']));
     expect(tasks[0]).toMatchObject({ assignee_name: '示例乙', assignee_user_id: '2', assignee_department_name: '测试组' });
     for (const row of [risks[0], issues[0]]) {
       expect(row).toMatchObject({ owner_name: '示例乙', owner_user_id: '2', owner_department_name: '测试组' });

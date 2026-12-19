@@ -63,7 +63,7 @@ const SEARCH_SOURCES = [
   },
   {
     // rd_projects is the IPD master table. The client uses work_item_id as its public project ID.
-    kind: 'project', table: 'rd_projects', code: 'work_item_id', scope: 'is_test IS NOT TRUE',
+    kind: 'project', table: 'rd_projects', code: 'work_item_id', scope: 'is_test IS NOT TRUE AND src.deleted_at IS NULL',
     path: '/rd/ipd', param: 'project',
   },
 ] as const;

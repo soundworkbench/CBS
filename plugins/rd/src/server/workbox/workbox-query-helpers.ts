@@ -287,7 +287,7 @@ export async function safeReadTable(
           ? nodeQuery(db, col.model, pendingOnly, probe)
           : probe ? { limit: 1 } : {};
         const rows = await col.model.findAll(options);
-        return rows.map((r: unknown) => toPlain(r));
+        return rows.map((r: unknown) => toPlain(r)).filter(row => !row.deleted_at);
       } catch (err) {
         if (!isMissingTableError(err)) {
           degradedSources.push(logicalSource);
@@ -318,7 +318,7 @@ export async function safeReadTable(
         }
         const res = await seq.query(name === 'rd_workflow_nodes'
           ? nodeSelectSql(pendingOnly, probe)
-          : `SELECT * FROM "${name}" LIMIT ${probe ? 1 : 1000}`);
+          : `SELECT * FROM "${name}" ${['rd_projects','rd_ipd_tasks','rd_ipd_issues'].includes(name) ? 'WHERE deleted_at IS NULL' : ''} LIMIT ${probe ? 1 : 1000}`);
         const rows = Array.isArray(res?.[0]) ? res[0] : res;
         return Array.isArray(rows) ? rows.map((r: unknown) => toPlain(r)) : [];
       } catch {

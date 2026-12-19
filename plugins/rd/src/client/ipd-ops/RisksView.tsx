@@ -292,7 +292,8 @@ export function RisksView({
   };
 
   const handleDelete = async () => {
-    if (isDrawerReadOnly || synced || !editing) return;
+    if (isDrawerReadOnly || synced || !editing || busy ||
+      !window.confirm('确认删除风险「' + editing.title + '」？')) return;
     setBusy(true);
     setDrawerError(null);
     try {

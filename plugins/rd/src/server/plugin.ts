@@ -5,6 +5,7 @@ import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collec
 import type { Database } from '@nocobase/database';
 import { membershipCacheKey, projectScope } from './project-scope';
 import { tagMcpAction } from './meegle-writeback/enqueue';
+import { installActiveScopes } from './ipd-ops/soft-delete-schema';
 import { ensureWritebackSchema } from './meegle-writeback/schema';
 import { writebackActions } from './meegle-writeback/actions';
 import { readSunsetState } from './wave4-readiness/sunset-controls';
@@ -186,6 +187,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       this.db.collection(collectionDef);
     }
     registerIpdCollections(this.db);
+    installActiveScopes(this.db);
     registerDrawingPkgCollections(this.db);
     registerPartMasterCollections(this.db);
     this.registerShell();

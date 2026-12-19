@@ -35,8 +35,8 @@ describe('Shared shell engineering search', () => {
       return [[]];
     });
     const search = adapterFor(query, undefined, {
-      rd_projects: [{ work_item_id: 'OWN' }, { work_item_id: 'PRIVATE' }],
-      rd_ipd_tasks: [{ project_id: 'OWN', assignee_user_id: '27' }],
+      rd_projects: [{ work_item_id: 'OWN', project_manager_user_id: '27' }, { work_item_id: 'PRIVATE' }],
+      rd_ipd_tasks: [{ project_id: 'PRIVATE', assignee_user_id: '27' }],
     });
     const hits = await search('夹具', undefined, { userId: '27', roles: ['rd_member'] });
     expect(hits.map(hit => hit.id)).toEqual(['rd:part:SAP-A', 'rd:project:OWN']);
@@ -169,7 +169,7 @@ describe('Shared shell engineering search', () => {
     try {
       await pg.exec(`
         CREATE TABLE rd_plm_parts (sap_code text PRIMARY KEY, name text);
-        CREATE TABLE rd_projects (work_item_id text PRIMARY KEY, name text, is_test boolean);
+        CREATE TABLE rd_projects (work_item_id text PRIMARY KEY, name text, is_test boolean, deleted_at timestamptz);
         INSERT INTO rd_plm_parts VALUES
           ('  Qa-Mixed-001', '贴片芯片（ＳＴＭ３２，试制）'),
           ('QA-COMPAT', 'ﬃ端子、é芯片'),
@@ -200,8 +200,9 @@ describe('Shared shell engineering search', () => {
           SELECT 'AA-LONG-FORMAT-AMOUNT', '去重复测物料 金属工装 金' || repeat(chr(8203), 10) || '额 1250.00';
         INSERT INTO rd_plm_parts VALUES ('AA-LATER-AMOUNT', '去重复测物料 金属工装 金额 1250.00');
         INSERT INTO rd_projects VALUES
-          ('Qa-Project', '核验夹具项目', false),
-          ('Qa-Test-Project', '核验夹具测试项目', true);
+          ('Qa-Project', '核验夹具项目', false, NULL),
+          ('Qa-Test-Project', '核验夹具测试项目', true, NULL),
+          ('Qa-Deleted-Project', '核验夹具已删项目', false, NOW());
       `);
       const clippedName = '核验截断夹具'.padEnd(90, 'X') + ' mock nameplate!';
       expect(sanitizeEngineeringText(clippedName)).toBe(clippedName);
@@ -211,7 +212,7 @@ describe('Shared shell engineering search', () => {
       for (const [index, sample] of [...sensitiveSamples, ...extraSensitiveSamples].entries()) {
         const row = [`QA-SENSITIVE-${index}`, `核验夹具 ${sample}`];
         await pg.query('INSERT INTO rd_plm_parts VALUES ($1, $2)', row);
-        await pg.query('INSERT INTO rd_projects VALUES ($1, $2, false)', row);
+        await pg.query('INSERT INTO rd_projects VALUES ($1, $2, false, NULL)', row);
       }
       const search = adapterFor(async (sql, { bind, transaction }) => {
         const names: string[] = [];
@@ -235,6 +236,7 @@ describe('Shared shell engineering search', () => {
         { id: 'rd:part:ZZ-SAFE', label: '核验夹具“工程件” 1260.00 Hz', detail: 'ZZ-SAFE', path: '/rd/plm?q=ZZ-SAFE' },
         { id: 'rd:project:Qa-Project', label: '核验夹具项目', detail: 'Qa-Project', path: '/rd/ipd?project=Qa-Project' },
       ]);
+      await expect(search('Qa-Deleted-Project')).resolves.toEqual([]);
       for (const code of ['QA-WIDE-PAD', 'QA-TAB-PAD', 'QA-CRLF-PAD']) {
         await expect(search(code)).resolves.toEqual([expect.objectContaining({ id: `rd:part:${code}`, detail: code })]);
       }

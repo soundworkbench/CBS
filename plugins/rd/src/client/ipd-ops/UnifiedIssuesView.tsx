@@ -35,7 +35,7 @@ import {
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
 import {
-  createIpdIssueApi,
+  createIpdIssueApi, deleteIpdIssueApi,
   escalateIpdIssueToEcrApi,
   fetchIpdIssues,
   updateIpdIssueApi,
@@ -402,6 +402,23 @@ export function UnifiedIssuesView({
     }
   };
 
+  const removeIssue = async (issue: IpdIssueRecord) => {
+    if (readOnly || busy || !window.confirm('确认删除问题「' + issue.title + '」？')) return;
+    setBusy(true);
+    setDrawerConflict(false);
+    try {
+      await deleteIpdIssueApi(issue.id, issue.lockVersion);
+      pages.issues.invalidate(viewer);
+      setSelectedIssue(null);
+      if (complaint) closeComplaint();
+      setSelectedIds(prev => new Set([...prev].filter(id => id !== issue.id)));
+      setData(prev => prev && rebuildIssueListResponse(prev.items.filter(i => i.id !== issue.id), prev.createOptions));
+      if (!initialData) await loadIssues();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSaveDetail = async (nextStatus?: IpdIssueStatus) => {
     if (readOnly || !selectedIssue) return;
     setBusy(true);
@@ -613,7 +630,7 @@ export function UnifiedIssuesView({
 
       {rules && showRule && !readOnly && <ComplaintRuleDrawer onClose={() => setRules(false)} />}
       {complaint && <ComplaintDrawer key={complaint} id={complaint} projectId={projectId} projects={availableProjects}
-        readOnly={readOnly} onClose={closeComplaint} onSaved={issue => {
+        readOnly={readOnly} onDelete={removeIssue} onClose={closeComplaint} onSaved={issue => {
           closeComplaint();
           if (initialData) {
             setData(prev => rebuildIssueListResponse(
@@ -675,6 +692,8 @@ export function UnifiedIssuesView({
         onSeverityChange={setDetailSeverity}
         onOwnerChange={setDetailOwner}
         onSave={(nextStatus) => void handleSaveDetail(nextStatus)}
+        onDelete={() => selectedIssue && void removeIssue(selectedIssue).catch(err =>
+          setDrawerError(errorText(err, '删除问题失败')))}
         onEscalateEcr={() => void handleEscalateEcr()}
         onReload={() => void handleReloadAfterConflict()}
         onClose={() => {

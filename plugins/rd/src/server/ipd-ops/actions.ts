@@ -1,3 +1,4 @@
+import { createDeleteActions } from './delete-actions';
 import { parseTaskProductLines } from './task-filters';
 import { complaintActor, createComplaintActions } from './complaint-actions';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
@@ -38,9 +39,9 @@ import {
   updateIpdRequirement,
 } from './requirements-service';
 import { listIpdReviewCriteria, listIpdReviewFlows } from './reviews-service';
-import { createIpdRisk, deleteIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
+import { createIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
 import { getIpdScheduleWeeklyLoad } from './schedule-service';
-import { createIpdTask, deleteIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
+import { createIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
 import {
   createIpdTimesheet,
   deleteIpdTimesheet,
@@ -175,6 +176,7 @@ export function createIpdOpsActions(
   options: CreateIpdOpsActionsOptions = {},
 ): Record<string, ResourcerActionHandler> {
   return {
+    ...createDeleteActions(db, handleIpdOpsActionError),
     ...createComplaintActions(db, handleIpdOpsActionError),
     // ---- Unified WBS Tasks ----
     ipdTasksList: async (ctx, next) => {
@@ -231,28 +233,7 @@ export function createIpdOpsActions(
       await next();
     },
 
-    ipdTasksDelete: async (ctx, next) => {
-      try {
-        const roles = extractRoleNames(ctx);
-        const body = getRequestBody(ctx);
-        const id = resolveEntityId(ctx, body);
-        const cascade =
-          parseOptionalBoolean(getQueryString(ctx, 'cascade')) === true ||
-          body.cascade === true;
-        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
-        sendJson(
-          ctx,
-          await deleteIpdTask(db, id, {
-            cascade,
-            actorRoles: roles,
-            expectedLockVersion,
-          }),
-        );
-      } catch (err) {
-        handleIpdOpsActionError(ctx, err);
-      }
-      await next();
-    },
+
 
     // ---- Unified Issues / Defects / Complaints ----
     ipdIssuesList: async (ctx, next) => {
@@ -641,24 +622,7 @@ export function createIpdOpsActions(
       await next();
     },
 
-    ipdRisksDelete: async (ctx, next) => {
-      try {
-        await requireIpdWave2aRole(
-          ctx,
-          db,
-          IPD_WAVE2A_WRITE_ALLOWED_ROLES,
-          '删除项目风险',
-          'FORBIDDEN_WRITE_ROLE',
-        );
-        const body = getRequestBody(ctx);
-        const id = resolveEntityId(ctx, body);
-        const expectedLockVersion = resolveOptionalLockVersion(ctx, body);
-        sendJson(ctx, await deleteIpdRisk(db, id, { expectedLockVersion }));
-      } catch (err) {
-        handleIpdOpsActionError(ctx, err);
-      }
-      await next();
-    },
+
 
     // ---- IPD Reviews (评审流聚合 & 6 阶段评审标准库) ----
     ipdReviewFlowsList: async (ctx, next) => {
