@@ -977,12 +977,11 @@ export const SCOPED_WORKBENCH_CSS = `
 }
 
 .cry-rd-root .cs-sheet-head{
-  padding: 18px 20px 14px 22px;
+  padding: 6px 16px 14px 22px;
   border-bottom: 1px solid var(--border);
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   cursor: grab;
   user-select: none;
 }
@@ -991,10 +990,82 @@ export const SCOPED_WORKBENCH_CSS = `
   cursor: grabbing;
 }
 
+.cry-rd-root .cs-sheet-head-top{
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cry-rd-root .cs-sheet-head-controls{
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.cry-rd-root .cs-sheet-head-action{
+  display: inline-flex;
+  align-items: center;
+}
+
+.cry-rd-root .cs-sheet-head-divider{
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.cry-rd-root .cs-sheet-ghost-action{
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.cry-rd-root .cs-sheet-ghost-action:hover{
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.cry-rd-root .cs-sheet-close-btn{
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+
+.cry-rd-root .cs-sheet-close-btn:hover{
+  background: var(--muted);
+  color: var(--foreground);
+}
+
 .cry-rd-root .cs-sheet-title{
   margin: 0;
+  width: 100%;
   font-size: var(--t-h);
   font-weight: 600;
+  line-height: 1.35;
   letter-spacing: -0.015em;
   color: var(--foreground);
 }
@@ -1003,7 +1074,11 @@ export const SCOPED_WORKBENCH_CSS = `
   font-size: var(--t-sm);
   letter-spacing: 0.008em;
   color: var(--muted-foreground);
-  margin-top: 3px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cry-rd-root .cs-sheet-body{

@@ -30,6 +30,7 @@ export const EBOM_TREE_CSS = `
 }
 .cry-rd-root .rd-ebom-leaf { width: 32px; flex-shrink: 0; }
 .cry-rd-root .rd-ebom-name { padding: 0; height: auto; text-align: start; white-space: normal; min-width: 6em; }
+.cry-rd-root .rd-ebom-level-group { display: inline-flex; align-items: center; gap: 4px; }
 
 `;
 

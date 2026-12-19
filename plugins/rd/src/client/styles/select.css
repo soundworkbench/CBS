@@ -158,6 +158,20 @@
   cursor: pointer;
 }
 .sw-rd-root .rd-row-link:hover { color: var(--primary); }
+.sw-rd-root .rd-part-link {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: start;
+  text-decoration: none;
+  transition: color 120ms ease;
+}
+.sw-rd-root .rd-part-link:hover {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .sw-rd-root .border-border .sw-table-frame small { display: block; color: var(--muted-foreground); }
 
 .sw-rd-root .ops-main > .sw-page-shell {

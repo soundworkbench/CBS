@@ -8,6 +8,7 @@ import type {
   PlmBomSearchFilter,
   PlmBomSearchResponse,
 } from '../../shared/plm/index';
+import { getOrgConfig } from '../org-config';
 import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import {
   buildBomDiffSummary,
@@ -620,6 +621,7 @@ async function explodeSapLiveBom(
     bom,
     rows: diffSummary.rows,
     diffSummary,
+    productTypeLabels: { ...getOrgConfig().sapMaterialTypeLabels },
     truncated,
     maxDepthReached,
   };
@@ -656,6 +658,7 @@ export async function getBom(
         bom: firstSeed,
         rows: diffSummary.rows,
         diffSummary,
+        productTypeLabels: { ...getOrgConfig().sapMaterialTypeLabels },
         truncated: false,
         maxDepthReached,
       };
@@ -690,6 +693,7 @@ export async function getBom(
         bom,
         rows: diffSummary.rows,
         diffSummary,
+        productTypeLabels: { ...getOrgConfig().sapMaterialTypeLabels },
         truncated: false,
         maxDepthReached,
       };

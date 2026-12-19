@@ -8,7 +8,7 @@ import React, { useState } from 'react';
 import type { PlmBomEnrichedRow, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
-import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
+import { formatBomCategoryLabel, getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { formatCount } from './PlmBomPicker.js';
 import { deferPanel } from '../deferPanel';
 
@@ -92,7 +92,7 @@ export function PlmEbomGridTable({
             const part = row.part;
             const isCollapsed = !!collapsedMap[rowKey];
             const isSelected = selectedSap === row.sap;
-            const sapType = getSapTypeMeta(part?.productType);
+            const categoryDisplay = formatBomCategoryLabel(part?.category, part?.productType);
             const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
             const openPart = () => {
               const hasSubBom = Boolean(row.hasChildren || part?.hasBom);
@@ -116,8 +116,7 @@ export function PlmEbomGridTable({
                 </TableCell>
                 {visible('spec') && <TableCell>
                   <div className="rd-col-nowrap">
-                    {part?.category || sapType?.label || '—'}
-                    {sapType && part?.category && <span> · {sapType.label}</span>}
+                    {categoryDisplay}
                   </div>
                   <div className="text-xs text-muted-foreground rd-cell-clamp-2" title={part?.spec}>{part?.spec}</div>
                 </TableCell>}
@@ -204,12 +203,28 @@ export function PlmPartsMasterTable({
 
   const display = useVisibleColumns(cleansingMode ? { productType: 'SAP 类型', unit: '基本单位' } : { productType: 'SAP 类型', unit: '基本单位', plants: '工厂代码', sapSyncStatus: 'SAP 同步状态' });
   const selectPart = (part: PlmPart) => onSelectPart(part, { hasSubBom: Boolean(part.hasBom) });
+  const openPartDetailOrDrawer = (part: PlmPart) => (event: React.MouseEvent) => {
+    event.stopPropagation();
+    if (onOpenPartDetail) onOpenPartDetail(part.sap);
+    else selectPart(part);
+  };
   const columns: WorkbenchColumn<PlmPart>[] = [
     { key: 'image', header: '图片', cell: p => <PartImage part={p} /> },
-    { key: 'sap', header: 'SAP 料号', cell: p => <span className="plm-code rd-col-nowrap">{p.sap}</span> },
+    { key: 'sap', header: 'SAP 料号', cell: p => (
+      <button
+        type="button"
+        className="plm-code rd-part-link rd-col-nowrap"
+        data-plm-part-link="sap"
+        title={`查看 ${p.sap} 物料详情`}
+        onClick={openPartDetailOrDrawer(p)}
+      >
+        {p.sap}
+      </button>
+    ) },
     { key: 'name', header: '物料名称', cell: p => <>
-      <button type="button" className="plm-part-name rd-row-link rd-cell-clamp-2" title={p.name}
-        onClick={event => { event.stopPropagation(); selectPart(p); }}>
+      <button type="button" className="plm-part-name rd-row-link rd-part-link rd-cell-clamp-2"
+        data-plm-part-link="name" title={p.name}
+        onClick={openPartDetailOrDrawer(p)}>
         {p.name}
       </button>
     </> },

@@ -297,30 +297,38 @@ export function DetailSheet({
         aria-hidden="true"
         onPointerDown={handleDragPointerDown}
       />
-      <div className="cs-sheet-head" onPointerDown={handleDragPointerDown}>
-        <div>
-          <h2 className="cs-sheet-title">{title}</h2>
-          <div className="cs-sheet-sub">{subtitle}</div>
+      <div className="cs-sheet-head" data-sheet-header-variant="ghost-b" onPointerDown={handleDragPointerDown}>
+        <div className="cs-sheet-head-top" data-sheet-header-row="controls">
+          <div className="cs-sheet-sub" title={subtitle || undefined}>{subtitle}</div>
+          <div className="cs-sheet-head-controls">
+            {headerAction && (
+              <>
+                <div className="cs-sheet-head-action">{headerAction}</div>
+                <span className="cs-sheet-head-divider" data-sheet-header-divider="true" aria-hidden="true" />
+              </>
+            )}
+            <button
+              type="button"
+              className="cs-sheet-close-btn"
+              id="btnCloseSheet"
+              aria-label="关闭"
+              onClick={() => { if (sheetRef.current) requestOverlayDismiss(sheetRef.current, 'explicit'); }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                width="15"
+                height="15"
+                aria-hidden="true"
+              >
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </div>
         </div>
-        {headerAction}
-        <button
-          type="button"
-          className="ops-icon-btn"
-          id="btnCloseSheet"
-          aria-label="关闭"
-          onClick={() => { if (sheetRef.current) requestOverlayDismiss(sheetRef.current, 'explicit'); }}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            width="16"
-            height="16"
-          >
-            <path d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
+        <h2 className="cs-sheet-title">{title}</h2>
       </div>
       <div
         key={swapKey}

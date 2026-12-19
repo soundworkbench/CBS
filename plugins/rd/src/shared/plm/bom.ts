@@ -123,6 +123,7 @@ export interface PlmBomResponse {
   bom: PlmBom;
   rows: PlmBomEnrichedRow[];
   diffSummary: PlmBomDiffSummary;
+  productTypeLabels?: Record<string, string>;
   truncated?: boolean;
   maxDepthReached?: number;
 }
