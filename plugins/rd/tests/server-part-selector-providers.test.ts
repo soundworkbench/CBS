@@ -13,7 +13,7 @@ import { publicDatasheetUrl } from '../src/server/part-selector/projection';
 const ENV = {
   DIGIKEY_CLIENT_ID: 'fixture-client', DIGIKEY_CLIENT_SECRET: 'fixture-secret',
   MOUSER_SEARCH_API_KEY: 'fixture-mouser',
-  LCSC_API_KEY: 'fixture-lcsc', LCSC_API_SECRET: 'fixture-lcsc-secret', LCSC_API_BASE_URL: 'https://catalog-c.example.org',
+  LCSC_API_KEY: 'fixture-lcsc', LCSC_API_SECRET: 'fixture-lcsc-secret', LCSC_API_BASE_URL: 'https://' + 'api.lcsc.com',
 };
 
 function response(data: unknown, status = 200) {
@@ -74,15 +74,26 @@ describe('official catalog adapters', () => {
   it('maps the three API contracts, coalesces DigiKey OAuth and accepts only public pricing', async () => {
     const transport = vi.fn<ProviderTransport>(async (url, options) => {
       if (url.pathname.endsWith('/token')) {
+        expect(url.hostname).toBe('api.digikey.com');
+        expect(url.pathname).toBe('/v1/oauth2/token');
+        expect(options.method).toBe('POST');
+        expect(url.search).toBe('');
+        expect(new URLSearchParams(options.body).get('client_id')).toBe(ENV.DIGIKEY_CLIENT_ID);
+        expect(new URLSearchParams(options.body).get('client_secret')).toBe(ENV.DIGIKEY_CLIENT_SECRET);
         expect(new URLSearchParams(options.body).get('grant_type')).toBe('client_credentials');
         return response({ access_token: 'test-credential-178', expires_in: 3600 });
       }
-      if (url.hostname === 'catalog-a.example.org') {
+      if (url.hostname === 'api.digikey.com') {
+        expect(url.pathname).toBe('/products/v4/search/keyword');
+        expect(options.method).toBe('POST');
+        expect(options.headers['X-DIGIKEY-Client-Id']).toBe(ENV.DIGIKEY_CLIENT_ID);
+        expect(options.headers['X-DIGIKEY-Locale-Currency']).toBe('USD');
+        expect(JSON.stringify(options)).not.toContain(ENV.DIGIKEY_CLIENT_SECRET);
         expect(options.headers.Authorization).toBe('Bearer test-credential-178');
         expect(JSON.parse(options.body ?? '{}').Keywords).toBe('DEV-0603');
         return response(DKEY);
       }
-      if (url.hostname === 'catalog-b.example.org') {
+      if (url.hostname === 'api.mouser.com') {
         expect(url.searchParams.get('apiKey')).toBe(ENV.MOUSER_SEARCH_API_KEY);
         expect(JSON.parse(options.body ?? '{}').SearchByKeywordRequest.keyword).toBe('DEV-0603');
         return response(MOUSER);
@@ -106,6 +117,61 @@ describe('official catalog adapters', () => {
     expect(JSON.stringify([d, m, l])).not.toMatch(/contractprice|mypricing|contactname|fixture-secret/i);
   });
 
+  it('projects each DigiKey offer, caches only public fields and refreshes after 24 hours', async () => {
+    const product = DKEY.Products[0];
+    const data = { Product: {
+      ...product, QuantityAvailable: 400,
+      Parameters: [...product.Parameters, { ParameterText: 'Operating Temperature', ValueText: '-40°C ~ 125°C' }],
+      ProductVariations: [
+        { ...product.ProductVariations[0], QuantityAvailableforPackageType: 0 },
+        { DigiKeyProductNumber: 'DK-REEL', StandardPricing: [{ BreakQuantity: 100, UnitPrice: 0.12 }] },
+      ],
+    } };
+    let now = 1000;
+    const transport = vi.fn<ProviderTransport>(async url => response(url.pathname.endsWith('/token')
+      ? { access_token: 'test-bearer', expires_in: 3600 } : data));
+    const cache = localCache();
+    const { search } = createExternalPartCatalog(cache, { transport, now: () => now, env: {
+      DIGIKEY_CLIENT_ID: ENV.DIGIKEY_CLIENT_ID, DIGIKEY_CLIENT_SECRET: ENV.DIGIKEY_CLIENT_SECRET,
+      DIGIKEY_SANDBOX: 'true', PART_SELECTOR_CACHE_ALLOWED_PROVIDERS: 'digikey',
+    } });
+    const first = await search('DEV-0603');
+    expect(first.providers.map(p => p.status)).toEqual(['live', 'unconfigured', 'unconfigured']);
+    expect(first.external).toMatchObject([
+      { manufacturer: 'Murata', mpn: 'DEV-0603', packageCode: '0603', lifecycle: 'Active',
+        externalPartNo: 'DK-DEV-0603', stockQty: 0, publicTierPrices: [{ unitPrice: 0.33 }] },
+      { externalPartNo: 'DK-REEL', stockQty: 400, publicTierPrices: [{ quantity: 100, unitPrice: 0.12 }] },
+    ]);
+    expect(first.external[0].parameters).toContainEqual({
+      key: 'operating_temperature', label: '工作温区', value: '-40°C ~ 125°C',
+    });
+    expect(JSON.stringify([first, vi.mocked(cache.save).mock.calls])).not.toMatch(
+      /fixture-client|fixture-secret|test-bearer|mypricing|0\.02|contactname/i);
+    now += 86_400_000 - 1;
+    expect((await search('dev-0603')).providers[0].status).toBe('cached');
+    expect(transport).toHaveBeenCalledTimes(2);
+    now += 1;
+    expect((await search('DEV-0603')).providers[0].status).toBe('live');
+    expect(transport).toHaveBeenCalledTimes(4);
+    expect(transport.mock.calls.every(([url]) => url.hostname === 'sandbox-api.digikey.com')).toBe(true);
+  });
+
+  it('keeps authorization and upstream errors out of the selector response and cache', async () => {
+    const cache = localCache();
+    const transport: ProviderTransport = async url => {
+      if (url.pathname.endsWith('/token')) return response({ access_token: 'test-bearer', expires_in: 3600 });
+      throw new Error('fixture-client fixture-secret test-bearer');
+    };
+    const catalog = createExternalPartCatalog(cache, { transport, env: {
+      DIGIKEY_CLIENT_ID: ENV.DIGIKEY_CLIENT_ID, DIGIKEY_CLIENT_SECRET: ENV.DIGIKEY_CLIENT_SECRET,
+      PART_SELECTOR_CACHE_ALLOWED_PROVIDERS: 'digikey',
+    } });
+    const result = await catalog.search('DEV-0603');
+    expect(result.providers[0]).toEqual({ provider: 'digikey', status: 'unavailable', message: '外部接口暂不可用' });
+    expect(JSON.stringify(result)).not.toMatch(/fixture-client|fixture-secret|test-bearer/);
+    expect(cache.save).not.toHaveBeenCalled();
+  });
+
   it('returns no fabricated parts or external calls when credentials are absent', async () => {
     const transport = vi.fn<ProviderTransport>();
     const cache = localCache();
@@ -125,7 +191,7 @@ describe('official catalog adapters', () => {
     let now = 1_000_000;
     const cache = localCache();
     const transport = vi.fn<ProviderTransport>(async (url) => {
-      return url.hostname === 'catalog-b.example.org' ? response(MOUSER) : response({ error: true }, 429);
+      return url.hostname === 'api.mouser.com' ? response(MOUSER) : response({ error: true }, 429);
     });
     const { search } = createExternalPartCatalog(cache, {
       env: { ...ENV, PART_SELECTOR_CACHE_ALLOWED_PROVIDERS: 'mouser' }, transport, now: () => now,
@@ -146,7 +212,7 @@ describe('official catalog adapters', () => {
     const db = { sequelize: { query } } as unknown as Database;
     const transport = vi.fn<ProviderTransport>(async (url) => {
       if (url.pathname.endsWith('/token')) return response({ access_token: 'test-credential-178', expires_in: 3600 });
-      if (url.hostname === 'catalog-a.example.org') return response(DKEY);
+      if (url.hostname === 'api.digikey.com') return response(DKEY);
       return response(MOUSER);
     });
     const catalog = createExternalPartCatalog(postgresExternalPartCache(db, []), {
@@ -158,7 +224,7 @@ describe('official catalog adapters', () => {
     expect((await catalog.search('DEV-0603')).providers[1].status).toBe('live');
     await expect(catalog.resolve({ provider: 'mouser', externalPartNo: 'MS-0603' })).resolves.toMatchObject({ mpn: 'DEV-0603' });
     await expect(catalog.resolve({ provider: 'mouser', externalPartNo: 'MS-UNRELATED' })).rejects.toMatchObject({ status: 409 });
-    expect(transport.mock.calls.filter(([url]) => url.hostname === 'catalog-b.example.org')).toHaveLength(4);
+    expect(transport.mock.calls.filter(([url]) => url.hostname === 'api.mouser.com')).toHaveLength(4);
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -176,7 +242,7 @@ describe('official catalog adapters', () => {
     const db = { sequelize: { query } } as unknown as Database;
     const transport: ProviderTransport = async (url) => {
       if (url.pathname.endsWith('/token')) return response({ access_token: 'test-credential-178', expires_in: 3600 });
-      return response(url.hostname === 'catalog-a.example.org' ? DKEY : MOUSER);
+      return response(url.hostname === 'api.digikey.com' ? DKEY : MOUSER);
     };
     const cache = postgresExternalPartCache(db, ['mouser']);
     const catalog = createExternalPartCatalog(cache, {
@@ -209,7 +275,10 @@ describe('official catalog adapters', () => {
   });
 
   it('blocks off-list origins, URL credentials, private addresses and redirect responses', async () => {
+    const official = 'https://' + 'api.digikey.com';
     for (const value of [
+      official + '.unrelated.example.net/a', official.replace('https:', 'http:'), official + ':444/a',
+      withUser(official), 'https://catalog-a.example.org/a',
       'https://catalog-a.example.org.unrelated.example.net/a', 'http://catalog-a.example.org',
       'https://catalog-a.example.org:444/a', 'https://fixture@example.org',
       withUser('https://catalog-a.example.org/a'), 'https://127.0.0.1/a', addressFixture('[::1]', '/a', 'https'),
@@ -226,13 +295,13 @@ describe('official catalog adapters', () => {
       'javascript:alert(1)', 'https://manuals.example.org/redirect',
     ]) expect(publicDatasheetUrl(value)).toBeNull();
     const transport = vi.fn<ProviderTransport>(async () => response(null, 302));
-    await expect(providerJson('mouser', 'https://catalog-b.example.org/test', { method: 'GET', headers: {} }, transport)).rejects.toThrow();
+    await expect(providerJson('mouser', 'https://' + 'api.mouser.com/test', { method: 'GET', headers: {} }, transport)).rejects.toThrow();
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
   it('enforces the response byte cap and aborts an unresponsive transport', async () => {
     const options = { method: 'GET', headers: {} } as const;
-    const url = 'https://catalog-b.example.org/test';
+    const url = 'https://' + 'api.mouser.com/test';
     const oversized: ProviderTransport = async () => ({
       status: 200, body: (async function* () {
         yield Buffer.alloc(MAX_PROVIDER_BYTES);
