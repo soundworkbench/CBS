@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -61,6 +61,10 @@ test('scans tracked text and rejects symlinks', async () => {
     symlinkSync('fixture.txt', path.join(root, 'link'));
     git('add', 'link');
     await assert.rejects(scanTracked(root), /Only regular tracked files/);
+    unlinkSync(path.join(root, 'fixture.txt'));
+    await assert.rejects(scanTracked(root), /Only regular tracked files/);
+    unlinkSync(path.join(root, 'link'));
+    assert.deepEqual(await scanTracked(root), { files: 0, findings: [] });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

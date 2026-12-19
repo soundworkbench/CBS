@@ -7,6 +7,7 @@ import { allPlugins, buildScope, selectPlugins } from './plugin-scope.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const kit = 'packages/workbench-kit';
 const shell = 'plugins/workbench-shell';
+const insights = 'plugins/insights';
 const web = 'apps/workbench-web';
 const rootTests = [
   'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs', 'scripts/check-ui-drift.test.mjs',
@@ -60,7 +61,16 @@ function affected(git) {
   ]);
 }
 
-export function runScope([mode, ...args], env = process.env, exec = execFileSync) {
+function hasShellArchive(readDir) {
+  try {
+    return readDir(resolve(root, shell, 'dist-tar')).some(file => file.endsWith('.tgz'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+export function runScope([mode, ...args], env = process.env, exec = execFileSync, readDir = readdirSync) {
   const steps = { affected: ['build', 'test'], 'unit-test': ['build', 'test'], typecheck: ['typecheck'] };
   if (!Object.hasOwn(steps, mode)) throw new Error('Unknown scope command');
   let shard;
@@ -89,9 +99,18 @@ export function runScope([mode, ...args], env = process.env, exec = execFileSync
   if (selected.includes(kit)) run(process.execPath, ['--test', ...rootTests]);
   const workspaces = selected.filter(dir => dir !== web).map(dir => '--workspace=' + dir);
   if (workspaces.length) {
+    const needsShell = mode === 'unit-test' && selected.includes('plugins/rd') && !hasShellArchive(readDir);
+    if (needsShell && !selected.includes(shell)) {
+      run('npm', ['run', 'build', '--workspace=' + shell]);
+      run('npm', ['run', 'pack:tgz', '--workspace=' + shell]);
+    }
     for (const step of steps[mode]) {
       const flags = step === 'typecheck' ? ['--', '--incremental', '--tsBuildInfoFile', '.typecheck.tsbuildinfo'] : [];
       run('npm', ['run', step, ...workspaces, ...flags]);
+      if (mode === 'unit-test' && step === 'build') {
+        if (needsShell && selected.includes(shell)) run('npm', ['run', 'pack:tgz', '--workspace=' + shell]);
+        if (selected.includes(insights)) run('npm', ['run', 'pack:tgz', '--workspace=' + insights]);
+      }
     }
   }
   if (mode !== 'typecheck' && selected.includes(shell)) {

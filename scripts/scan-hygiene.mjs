@@ -2,7 +2,7 @@ import { allPlugins, pluginName } from './plugin-scope.mjs';
 import { verifyPluginArchive } from './plugin-archive.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { crc32, inflateSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,12 +129,16 @@ export async function scanTracked(checkout, options = {}) {
     cwd: checkout, encoding: 'utf8',
   }).split('\0').filter(Boolean);
   const findings = [];
+  let scanned = 0;
   const scan = (text, name) => text.split(/\r?\n/).forEach((line, index) => {
     for (const rule of inspect(line, options)) findings.push({ rule, path: inspect(name, options).length ? "<restricted-path>" : name, line: index + 1 });
   });
   for (const file of files) {
-    const stat = lstatSync(path.join(checkout, file));
+    // A missing index entry in the worktree is a deletion. Dangling symlinks still fail.
+    const stat = lstatSync(path.join(checkout, file), { throwIfNoEntry: false });
+    if (!stat) continue;
     assert(stat.isFile() && stat.nlink === 1, 'Only regular tracked files are permitted');
+    scanned++;
     if (/^\.env(?:\.|$)/i.test(path.basename(file))) findings.push({ rule: 'environment-file', path: inspect(file, options).length ? '<restricted-path>' : file, line: 0 });
     scan(file, file);
     if (file.endsWith('.tgz')) {
@@ -165,7 +169,7 @@ export async function scanTracked(checkout, options = {}) {
     const count = execFileSync('git', ['rev-list', '--all', '--count'], { cwd: checkout, encoding: 'utf8' });
     if (count.trim() !== '0') throw error;
   }
-  return { files: files.length, findings };
+  return { files: scanned, findings };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -183,7 +187,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     assert.equal(org.oidc.appBaseUrl, '');
     assert.deepEqual(org.oidc.allowedOrigins, []);
     const files = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' }).split('\0');
-    assert(!files.some((file) => file.startsWith('org/active/')), 'Organization overrides belong outside the shared source');
+    assert(!files.some(file => file.startsWith('org/active/') && existsSync(path.join(root, file))),
+      'Organization overrides belong outside the shared source');
     assert.equal(JSON.parse(readFileSync(path.join(root, 'packages/workbench-kit/package.json'), 'utf8')).name,
       '@soundworkbench/workbench-kit');
     for (const workspace of allPlugins) {

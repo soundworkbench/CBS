@@ -3,7 +3,7 @@ import { inspect, SNAPSHOT_PNG_PATH, verifySnapshotPng } from './scan-hygiene.mj
 import { allPlugins, buildScope } from './plugin-scope.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,13 +19,13 @@ function scan(text, file) {
   assert(!findings.length, 'Public hygiene failure in ' + file + ': ' + findings.join(', '));
 }
 
-async function verifyArchive({ name, plugin, manifest }) {
-  assert.equal(packageLock.packages[name].version, manifest.version);
-  assert.equal(packageLock.packages[name].name, manifest.name);
+async function verifyArchive({ plugin, manifest }, required) {
   const tarName = manifest.name.replace(/^@/, '').replace('/', '-') + '-' + manifest.version + '.tgz';
   const tarDir = path.join(plugin, 'dist-tar');
   const archive = path.join(tarDir, tarName);
-  assert.deepEqual(readdirSync(tarDir).filter((file) => file.endsWith('.tgz')).sort(), [tarName]);
+  const names = existsSync(tarDir) ? readdirSync(tarDir).filter(file => file.endsWith('.tgz')).sort() : [];
+  if (!required && !names.length) return;
+  assert.deepEqual(names, [tarName]);
   const summary = await verifyPluginArchive(archive, {
     manifest,
     inspect: (member, text) => scan(text, member),
@@ -38,14 +38,21 @@ async function verifyArchive({ name, plugin, manifest }) {
   return { package: manifest.name, archive: tarName, ...summary };
 }
 
-async function verify() {
+async function verify(required = []) {
+  assert.equal(packageLock.version, rootManifest.version);
   assert.equal(packageLock.packages[''].version, rootManifest.version);
-  const archives = [];
-  for (const workspace of workspaces) archives.push(await verifyArchive(workspace));
-  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+  for (const { name, manifest } of workspaces) {
+    assert.equal(packageLock.packages[name].version, manifest.version, name);
+    assert.equal(packageLock.packages[name].name, manifest.name, name);
+  }
+  const list = (...args) => execFileSync('git', ['ls-files', '-z', ...args], {
     cwd: root, encoding: 'utf8',
   }).split('\0').filter(Boolean);
-  for (const file of files) {
+  const tracked = new Set(list('--cached'));
+  for (const file of [...tracked, ...list('--others', '--exclude-standard')]) {
+    if (!existsSync(path.join(root, file))) continue;
+    assert(!tracked.has(file) || !/^plugins\/[^/]+\/dist-tar\/[^/]*\.tgz$/.test(file),
+      'Plugin archives must not be tracked: ' + file);
     assert(!path.basename(file).startsWith('.env'), 'Environment file must stay outside the repository');
     if (SNAPSHOT_PNG_PATH.test(file)) {
       verifySnapshotPng(readFileSync(path.join(root, file)), file, (text, source) => scan(text, source));
@@ -53,20 +60,27 @@ async function verify() {
       scan(readFileSync(path.join(root, file), 'utf8'), file);
     }
   }
+  const archives = [];
+  for (const workspace of workspaces) {
+    const archive = await verifyArchive(workspace, required.includes(workspace.name));
+    if (archive) archives.push(archive);
+  }
   const report = process.argv.indexOf('--archive-report');
   if (report !== -1) {
     assert(process.argv[report + 1], 'Supply an archive report filename');
     writeFileSync(process.argv[report + 1], JSON.stringify(archives, null, 2) + '\n', { flag: 'wx' });
   }
-  console.log('Guardrails passed: package version, archive contents and public hygiene.');
+  console.log('Guardrails passed: package versions, no tracked plugin archives, public hygiene. Archives verified:', archives.length);
 }
 
 if (process.argv.includes('--guardrails-only')) {
   await verify();
 } else {
-  const args = buildScope().map(dir => '--workspace=' + dir);
-  for (const command of ['typecheck', 'build', 'test', 'pack:tgz']) {
+  const selected = new Set(buildScope());
+  if (selected.has('plugins/rd')) selected.add('plugins/workbench-shell');
+  const args = [...selected].map(dir => '--workspace=' + dir);
+  for (const command of ['typecheck', 'build', 'pack:tgz', 'test']) {
     execFileSync('npm', ['run', command, ...args], { cwd: root, stdio: 'inherit' });
   }
-  await verify();
+  await verify([...selected]);
 }
