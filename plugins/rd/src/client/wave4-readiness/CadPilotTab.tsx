@@ -50,6 +50,13 @@ export interface CadPilotTabProps {
   ) => Promise<void>;
 }
 
+function displayRoles(text: string) {
+  return text.replace(/\brd_builder\b/g, '系统管理员').replace(/\badmin\b/g, '平台管理员')
+    .replace(/\bplm_admin\b/g, 'PLM 管理员').replace(/\bdoc_control\b/g, '文控管理员');
+}
+
+const statusLabels = { ...CAD_PILOT_STATUS_LABELS, online: '在线' };
+
 const WINDOWS_CHECK_CMD = `$env:SoundWorkbench_RD_API_TOKEN = "<your-token>"
 .\\scripts\\cad-pilot-windows-check.ps1 \`
   -ApiBaseUrl "https://<your-rd-workbench-host>" \`
@@ -138,10 +145,10 @@ export function CadPilotTab({
         >
           <div>
             <div style={{ fontSize: 14, fontWeight: 600, color: TEXT_PRIMARY }}>
-              4 大 CAD / ECAD 实机试点覆盖率看板
+              CAD / ECAD 试点工位验收进度
             </div>
             <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginTop: 2 }}>
-              机械 3D（SolidWorks / UG NX）核验桌面代理检入冒烟；原理图 ECAD（OrCAD CIS / Altium DbLib）核验 `v_plm_ecad_parts` 只读 SQL 视图连通性。
+              机械设计软件（SolidWorks、UG NX）需验证文件能否检入，原理图设计软件（OrCAD CIS、Altium DbLib）需验证能否读取元器件库。
             </div>
           </div>
           <div
@@ -174,7 +181,7 @@ export function CadPilotTab({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: TEXT_PRIMARY }}>{item.label}</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: TEXT_PRIMARY }}>{CAD_PILOT_TOOL_LABELS[item.cad_tool] ?? '其他设计软件'}</span>
                 {item.covered ? (
                   <CheckCircle2 size={15} color="var(--cs-success-fg)" />
                 ) : (
@@ -185,7 +192,7 @@ export function CadPilotTab({
                 已验收实机：{item.verifiedAgents} 台 · 在线：{item.onlineAgents} 台 · 登记总数：{item.totalAgents} 台
               </div>
               <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 4 }}>
-                核验模式：{item.integrationMode === 'ecad_sql_view' ? 'v_plm_ecad_parts 只读视图' : '桌面代理检入冒烟'}
+                验收项目：{item.integrationMode === 'ecad_sql_view' ? '只读访问元器件库' : '文件检入测试'}
               </div>
             </div>
           ))}
@@ -222,7 +229,7 @@ export function CadPilotTab({
             style={INPUT_STYLE}
             options={[
               { value: 'ALL', label: '全部状态' },
-              ...CAD_PILOT_STATUSES.map((st) => ({ value: st, label: CAD_PILOT_STATUS_LABELS[st] })),
+              ...CAD_PILOT_STATUSES.map((st) => ({ value: st, label: statusLabels[st] })),
             ]}
           />
         </div>
@@ -249,9 +256,9 @@ export function CadPilotTab({
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXT_SECONDARY }}>
-              实机代理编码
+              工位客户端编号
               <input
-                aria-label="实机代理编码"
+                aria-label="工位客户端编号"
                 placeholder="如 SW-LAB-01"
                 value={agentCode}
                 onChange={(e) => setAgentCode(e.target.value)}
@@ -309,7 +316,7 @@ export function CadPilotTab({
               />
             </label>
           </div>
-          {formError && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--cs-danger-fg)' }}>{formError}</div>}
+          {formError && <div style={{ marginTop: 8, fontSize: 12, color: 'var(--cs-danger-fg)' }}>{displayRoles(formError)}</div>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 10 }}>
             <button type="button" onClick={() => setShowRegForm(false)} style={BTN_SECONDARY_STYLE}>
               取消
@@ -332,7 +339,7 @@ export function CadPilotTab({
             fontSize: 13,
           }}
         >
-          {error}
+          {displayRoles(error)}
         </div>
       )}
 
@@ -341,11 +348,11 @@ export function CadPilotTab({
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
             <tr style={{ background: SURFACE_MUTED, borderBottom: `1px solid ${BORDER_SUBTLE}`, textAlign: 'left' }}>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>代理编码 / 工位代号</th>
+              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>客户端编号 / 工位代号</th>
               <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>CAD 工具</th>
               <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>环境版本</th>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>状态 / 最近心跳</th>
-              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>实机核验打勾</th>
+              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>状态 / 最近连接</th>
+              <th style={{ padding: '10px 12px', color: TEXT_SECONDARY, fontWeight: 600 }}>工位验收</th>
             </tr>
           </thead>
           <tbody>
@@ -365,10 +372,10 @@ export function CadPilotTab({
                     <div style={{ fontSize: 12, color: TEXT_MUTED }}>{agent.workstation_alias}</div>
                   </td>
                   <td style={{ padding: '10px 12px', color: TEXT_PRIMARY }}>
-                    {CAD_PILOT_TOOL_LABELS[agent.cad_tool] ?? agent.cad_tool}
+                    {CAD_PILOT_TOOL_LABELS[agent.cad_tool] ?? '其他设计软件'}
                   </td>
                   <td style={{ padding: '10px 12px', fontSize: 12, color: TEXT_SECONDARY }}>
-                    <div>OS：{agent.os_version || '—'}</div>
+                    <div>操作系统：{agent.os_version || '—'}</div>
                     <div>软件：{agent.cad_version || '—'} · 插件：{agent.plugin_version || '—'}</div>
                   </td>
                   <td style={{ padding: '10px 12px', fontSize: 12 }}>
@@ -381,15 +388,15 @@ export function CadPilotTab({
                           background: CAD_STATUS_DOT_COLOR[agent.status],
                         }}
                       />
-                      {CAD_PILOT_STATUS_LABELS[agent.status] ?? agent.status}
+                      {statusLabels[agent.status] ?? '状态未知'}
                     </div>
                     <div style={{ color: TEXT_MUTED, marginTop: 2 }}>
-                      心跳：{formatShortDateTime(agent.last_heartbeat_at)} · 自报视图：
-                      {agent.reported_db_view_ok ? '通过' : '未报'} / 冒烟：
-                      {agent.reported_checkin_smoke_ok ? '通过' : '未报'}
+                      最近连接：{formatShortDateTime(agent.last_heartbeat_at)} · 元器件库访问：
+                      {agent.reported_db_view_ok ? '通过' : '未上报'} / 文件检入：
+                      {agent.reported_checkin_smoke_ok ? '通过' : '未上报'}
                     </div>
                     <div style={{ color: TEXT_MUTED, marginTop: 2 }}>
-                      权威验收：{agent.verified_by_name ?? '待 rd_builder / admin 复核'}
+                      验收人：{agent.verified_by_name ? displayRoles(agent.verified_by_name) : '待系统管理员或平台管理员复核'}
                     </div>
                   </td>
                   <td style={{ padding: '10px 12px' }}>
@@ -409,7 +416,7 @@ export function CadPilotTab({
                               color: agent.db_view_verified ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
                             }}
                           >
-                            {agent.db_view_verified ? '✓' : '○'} SQL 视图连通
+                            {agent.db_view_verified ? '✓' : '○'} 可读取元器件库
                           </button>
                           <button
                             type="button"
@@ -426,7 +433,7 @@ export function CadPilotTab({
                               color: agent.checkin_smoke_passed ? 'var(--cs-success-fg)' : TEXT_PRIMARY,
                             }}
                           >
-                            {agent.checkin_smoke_passed ? '✓' : '○'} 检入冒烟通过
+                            {agent.checkin_smoke_passed ? '✓' : '○'} 文件检入测试通过
                           </button>
                         </>
                       ) : (
@@ -434,7 +441,7 @@ export function CadPilotTab({
                           data-testid={`cad-verify-locked-${agent.id}`}
                           style={{ fontSize: 11, color: TEXT_MUTED }}
                         >
-                          权威验收仅限 rd_builder / admin
+                          仅系统管理员或平台管理员可验收
                         </span>
                       )}
                     </div>
@@ -449,10 +456,10 @@ export function CadPilotTab({
       {/* Windows One-Click Diagnostic & Heartbeat Guide */}
       <div style={CARD_STYLE}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, color: TEXT_PRIMARY, marginBottom: 8 }}>
-          <Terminal size={15} /> Windows 实机一键体检与心跳上报指引（零硬编码凭据）
+          <Terminal size={15} /> Windows 工位检测指南
         </div>
         <div style={{ fontSize: 12, color: TEXT_SECONDARY, marginBottom: 8 }}>
-          在研发工程师 Windows 台式机上运行仓库内只读脚本 <code>scripts/cad-pilot-windows-check.ps1</code>，通过环境变量传入令牌即可自动检测 4 大 CAD 软件与 <code>v_plm_ecad_parts</code> 只读视图并上报心跳：
+          在试点工位运行检测脚本，可检查四款设计软件及元器件库的只读访问情况，并上报工位连接状态。请通过环境变量提供访问令牌，切勿写入脚本。
         </div>
         <pre
           style={{
