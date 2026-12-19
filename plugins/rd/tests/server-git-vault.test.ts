@@ -19,6 +19,8 @@ import {
   registerGitVaultCollections,
   registerOidIndexEntry,
   resolveAuthorizedOidFile,
+  resolveBareRepoPath,
+  resolveRef,
   sniffEncryptedHeader,
 } from '../src/server/git-vault';
 import { createMockAccessDb, makeAccessCtx } from './fixtures/access-control-db';
@@ -547,5 +549,239 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
         (a) => a.after_json?.action === 'plmVaultOidAccess' && a.after_json?.reason === 'cross_package_oid_denied',
       ),
     ).toBe(true);
+  });
+
+  it('persists direct binary commits to LFS storage and enforces MR snapshot drift & atomic tag publication', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 102, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    const signoffAll = async (mrCode: string) => {
+      for (const [party, uid] of [
+        ['design', 101],
+        ['review', 102],
+        ['quality', 201],
+        ['doc_control', 201],
+      ] as const) {
+        const sRes = await invoke('plmVaultMergeRequestSignoff', uid, {
+          body: { mrCode, party, decision: 'approved', comment: 'ok' },
+        });
+        expect(sRes.status).toBe(200);
+      }
+    };
+
+    // Setup branch & direct binary commit
+    const br1 = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'DRIFT-LAB', branchName: 'feat/part-v2', packageCode: 'PKG-DRIFT-1' },
+    });
+    expect(br1.status).toBe(201);
+
+    const binaryPayload = Buffer.from('ISO-10303-21;\n/* persisted direct binary payload v2 */');
+    const directBin = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        branchName: 'feat/part-v2',
+        filePath: 'cad/body.step',
+        message: 'Direct binary commit',
+        packageCode: 'PKG-DRIFT-1',
+        fileId: 'F-BODY-V2',
+        contentBase64: binaryPayload.toString('base64'),
+      },
+    });
+    expect(directBin.status).toBe(201);
+    const directOid = directBin.body.data.lfsPointer.oidSha256 as string;
+
+    // Defect #2 regression: immediately reading the committed binary OID succeeds (not OID_BLOB_MISSING)
+    const readBack = await resolveAuthorizedOidFile(
+      db,
+      { spaceKey: 'DRIFT-LAB', packageCode: 'PKG-DRIFT-1', oidSha256: directOid },
+      {
+        userId: '101',
+        numericUserId: 101,
+        roleLabel: '研发成员',
+        effectiveRoles: ['rd_member'],
+        rolesVerifiedFromDb: true,
+      },
+      { env },
+    );
+    expect(readBack.actualSha256).toBe(directOid);
+    expect(readBack.buffer.equals(binaryPayload)).toBe(true);
+
+    const repoPath = resolveBareRepoPath('DRIFT-LAB', env);
+
+    // Defect #1a regression: source branch modified after MR signoff -> 409 MR_SOURCE_DRIFTED
+    const mrSourceDrift = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/part-v2',
+        targetBranch: 'main',
+        title: 'MR before source drift',
+      },
+    });
+    expect(mrSourceDrift.status).toBe(201);
+    const mr1Code = mrSourceDrift.body.data.mergeRequest.mr_code as string;
+
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode: mr1Code, filePath: 'cad/body.step', decision: 'take_branch' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mr1Code);
+
+    const mainBeforeSourceDrift = await resolveRef(repoPath, 'refs/heads/main');
+
+    // Sneak an unreviewed commit onto feat/part-v2 after 4-party signoff
+    const sneakyCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        branchName: 'feat/part-v2',
+        filePath: 'cad/body.step',
+        message: 'Unreviewed post-signoff tamper',
+        packageCode: 'PKG-DRIFT-1',
+        fileId: 'F-BODY-TAMPER',
+        contentBase64: Buffer.from('ISO-10303-21;\n/* unreviewed tamper */').toString('base64'),
+      },
+    });
+    expect(sneakyCommit.status).toBe(201);
+
+    const pubSourceDrifted = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr1Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(pubSourceDrifted.status).toBe(409);
+    expect(pubSourceDrifted.body.code).toBe('MR_SOURCE_DRIFTED');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainBeforeSourceDrift);
+
+    // Defect #1b regression: target branch modified after MR signoff -> 409 MR_TARGET_DRIFTED
+    const mrTargetDrift = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/part-v2',
+        targetBranch: 'main',
+        title: 'MR before target drift',
+      },
+    });
+    expect(mrTargetDrift.status).toBe(201);
+    const mr2Code = mrTargetDrift.body.data.mergeRequest.mr_code as string;
+
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode: mr2Code, filePath: 'cad/body.step', decision: 'take_branch' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mr2Code);
+
+    const mainAdvance = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        branchName: 'main',
+        filePath: 'bom/notes.txt',
+        message: 'Concurrent target commit on main',
+        contentText: 'main hotfix\n',
+      },
+    });
+    expect(mainAdvance.status).toBe(201);
+    const mainAfterHotfix = mainAdvance.body.data.commitOid as string;
+
+    const pubTargetDrifted = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr2Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(pubTargetDrifted.status).toBe(409);
+    expect(pubTargetDrifted.body.code).toBe('MR_TARGET_DRIFTED');
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainAfterHotfix);
+
+    // Publish a clean MR for v1.0.0 first
+    const mrClean1 = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/part-v2',
+        targetBranch: 'main',
+        title: 'Clean MR v1.0.0',
+      },
+    });
+    expect(mrClean1.status).toBe(201);
+    const mr3Code = mrClean1.body.data.mergeRequest.mr_code as string;
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: { mrCode: mr3Code, filePath: 'cad/body.step', decision: 'take_branch' },
+        })
+      ).status,
+    ).toBe(200);
+    await signoffAll(mr3Code);
+
+    const pubClean1 = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr3Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(pubClean1.status).toBe(200);
+    const mainAfterV1 = pubClean1.body.data.publishedCommitOid as string;
+
+    // Defect #3 regression: publishing with an already-existing tag must NOT advance main or corrupt DB
+    const br2 = await invoke('plmVaultBranchCreate', 101, {
+      body: { spaceKey: 'DRIFT-LAB', branchName: 'feat/spec-v2' },
+    });
+    expect(br2.status).toBe(201);
+    expect(
+      (
+        await invoke('plmVaultCommitFile', 101, {
+          body: {
+            spaceKey: 'DRIFT-LAB',
+            branchName: 'feat/spec-v2',
+            filePath: 'bom/notes.txt',
+            message: 'Update notes for v1.1',
+            contentText: 'main hotfix + v1.1\n',
+          },
+        })
+      ).status,
+    ).toBe(201);
+
+    const mrDupTag = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'DRIFT-LAB',
+        sourceBranch: 'feat/spec-v2',
+        targetBranch: 'main',
+        title: 'MR testing duplicate tag atomicity',
+      },
+    });
+    expect(mrDupTag.status).toBe(201);
+    const mr4Code = mrDupTag.body.data.mergeRequest.mr_code as string;
+    await signoffAll(mr4Code);
+
+    const dupTagPublish = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr4Code, baselineTag: 'baseline/DRIFT-LAB/v1.0.0' },
+    });
+    expect(dupTagPublish.status).toBe(409);
+    expect(dupTagPublish.body.code).toBe('TAG_ALREADY_EXISTS');
+    // Crucial: main head was NOT mutated and MR remains 'approved'
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(mainAfterV1);
+    const mr4Row = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mr4Code);
+    expect(mr4Row?.status).toBe('approved');
+    expect(mr4Row?.published_commit_oid).toBeNull();
+
+    // Retry with a fresh tag succeeds cleanly
+    const freshTagPublish = await invoke('plmVaultMergeRequestPublish', 201, {
+      body: { mrCode: mr4Code, baselineTag: 'baseline/DRIFT-LAB/v1.1.0' },
+    });
+    expect(freshTagPublish.status).toBe(200);
+    expect(await resolveRef(repoPath, 'refs/heads/main')).toBe(
+      freshTagPublish.body.data.publishedCommitOid,
+    );
   });
 });

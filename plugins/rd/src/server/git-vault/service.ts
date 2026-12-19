@@ -16,13 +16,13 @@ import {
   type GitVaultActor,
 } from './errors';
 import {
+  atomicAdvanceBranchAndCreateTag,
   buildTreeFromEntries,
   catFileText,
   checkGitVaultEngine,
   commitTree,
   computeSha256Hex,
   computeTextSemanticDiff,
-  createAnnotatedTag,
   diffTree,
   ensureBareRepoInitialized,
   formatLfsPointer,
@@ -42,7 +42,11 @@ import {
   type LfsPointerInfo,
   type TextSemanticDiff,
 } from './git-plumbing';
-import { registerOidIndexEntry } from './oid-index-service';
+import {
+  registerOidIndexEntry,
+  resolveConfiguredRootDir,
+  writeJailedOidBlob,
+} from './oid-index-service';
 
 export const SIGNOFF_PARTIES = ['design', 'review', 'quality', 'doc_control'] as const;
 export type SignoffParty = (typeof SIGNOFF_PARTIES)[number];
@@ -114,7 +118,7 @@ const CommitFileSchema = z.object({
   packageCode: z.string().max(80).optional().default(''),
   fileId: z.string().max(80).optional().default(''),
   confidentiality: z.enum(['public', 'internal', 'pending_review', 'secret']).optional().default('internal'),
-  rootId: z.string().max(80).optional().default('vault_default'),
+  rootId: z.string().max(80).optional(),
   relPath: z.string().max(400).optional(),
   contentBase64: z.string().optional(),
   contentText: z.string().optional(),
@@ -766,32 +770,62 @@ export async function commitVaultFile(
   let blobPayload: string | Buffer;
   let lfsPointer: LfsPointerInfo | null = null;
   let oidIndexRecord: Record<string, unknown> | null = null;
+  let pendingOidRegistration: {
+    oidSha256: string;
+    rootId: string;
+    relPath: string;
+    sizeBytes: number;
+  } | null = null;
 
   if (binary) {
-    const oidSha256 = input.oidSha256
-      ? input.oidSha256.toLowerCase()
-      : computeSha256Hex(rawBuffer ?? Buffer.alloc(0));
-    const sizeBytes = input.sizeBytes ?? rawBuffer?.byteLength ?? 0;
+    let oidSha256: string;
+    let sizeBytes: number;
+    let effectiveRootId: string;
+    let effectiveRelPath: string;
+
+    if (rawBuffer !== null) {
+      const actualSha256 = computeSha256Hex(rawBuffer);
+      if (input.oidSha256 && input.oidSha256.toLowerCase() !== actualSha256) {
+        throw new GitVaultError(
+          'OID_INTEGRITY_MISMATCH',
+          400,
+          '传入的 oidSha256 与二进制文件内容实际 SHA-256 不一致',
+        );
+      }
+      oidSha256 = actualSha256;
+      sizeBytes = rawBuffer.byteLength;
+      effectiveRootId = input.rootId?.trim() || 'git_vault_lfs';
+      effectiveRelPath = normalizeVaultFilePath(
+        input.relPath?.trim() || `${spaceKey}/${oidSha256.slice(0, 2)}/${oidSha256}`,
+      );
+
+      // Persist raw binary payload to jailed LFS object storage BEFORE Git pointer commit
+      const rootDir = resolveConfiguredRootDir(effectiveRootId, opts.env ?? process.env);
+      await writeJailedOidBlob(rootDir, effectiveRelPath, rawBuffer);
+    } else {
+      if (!input.oidSha256) {
+        throw new GitVaultError(
+          'MISSING_CONTENT',
+          400,
+          '提交二进制文件须提供完整内容（contentBase64）或已存在的 oidSha256',
+        );
+      }
+      oidSha256 = input.oidSha256.toLowerCase();
+      sizeBytes = input.sizeBytes ?? 0;
+      effectiveRootId = input.rootId?.trim() || 'vault_default';
+      effectiveRelPath = normalizeVaultFilePath(
+        input.relPath?.trim() || `${spaceKey}/${oidSha256.slice(0, 2)}/${oidSha256}`,
+      );
+    }
+
     blobPayload = formatLfsPointer(oidSha256, sizeBytes);
     lfsPointer = { oidSha256, sizeBytes };
-
-    oidIndexRecord = (await registerOidIndexEntry(
-      db,
-      {
-        spaceKey,
-        oidSha256,
-        rootId: input.rootId,
-        relPath: input.relPath?.trim() || `${spaceKey}/${oidSha256.slice(0, 2)}/${oidSha256}`,
-        sizeBytes,
-        packageCode: input.packageCode,
-        fileId: input.fileId || `${spaceKey}:${filePath}`,
-        fileName: path.basename(filePath),
-        confidentiality: input.confidentiality,
-        isEncryptedLegacy: false,
-        detectedHeaderSig: null,
-      },
-      actor,
-    )) as unknown as Record<string, unknown>;
+    pendingOidRegistration = {
+      oidSha256,
+      rootId: effectiveRootId,
+      relPath: effectiveRelPath,
+      sizeBytes,
+    };
   } else {
     blobPayload = input.contentText !== undefined
       ? input.contentText
@@ -817,6 +851,26 @@ export async function commitVaultFile(
   });
 
   await updateRefCas(repoPath, refName, newCommitOid, casExpectedOldOid, gitBin);
+
+  if (pendingOidRegistration) {
+    oidIndexRecord = (await registerOidIndexEntry(
+      db,
+      {
+        spaceKey,
+        oidSha256: pendingOidRegistration.oidSha256,
+        rootId: pendingOidRegistration.rootId,
+        relPath: pendingOidRegistration.relPath,
+        sizeBytes: pendingOidRegistration.sizeBytes,
+        packageCode: input.packageCode,
+        fileId: input.fileId || `${spaceKey}:${filePath}`,
+        fileName: path.basename(filePath),
+        confidentiality: input.confidentiality,
+        isEncryptedLegacy: false,
+        detectedHeaderSig: null,
+      },
+      actor,
+    )) as unknown as Record<string, unknown>;
+  }
 
   const branchCol = requireCol(db, 'rd_plm_vault_branches');
   const nowIso = new Date().toISOString();
@@ -1155,14 +1209,75 @@ export async function publishVaultMergeRequest(
   const targetBranch = normalizeBranchName(String(mr.target_branch ?? 'main'));
   const repoPath = resolveBareRepoPath(spaceKey, env);
 
-  const sourceHeadOid = await resolveRef(repoPath, `refs/heads/${sourceBranch}`, gitBin);
-  const targetHeadOid = await resolveRef(repoPath, `refs/heads/${targetBranch}`, gitBin);
-  if (!sourceHeadOid || !targetHeadOid) {
+  const reviewedSourceOid = String(mr.source_head_oid ?? '').trim();
+  const reviewedTargetOid = String(mr.target_head_oid ?? '').trim();
+  if (!reviewedSourceOid || !reviewedTargetOid) {
+    throw new GitVaultError(
+      'MR_SNAPSHOT_MISSING',
+      409,
+      '合并评审单缺少已会签的源/目标提交快照，禁止发布',
+    );
+  }
+
+  const currentSourceHeadOid = await resolveRef(repoPath, `refs/heads/${sourceBranch}`, gitBin);
+  const currentTargetHeadOid = await resolveRef(repoPath, `refs/heads/${targetBranch}`, gitBin);
+  if (!currentSourceHeadOid || !currentTargetHeadOid) {
     throw new GitVaultError('BRANCH_NOT_FOUND', 404, '源分支或目标分支引用不存在');
   }
 
-  const targetEntries = await readTreeEntries(repoPath, targetHeadOid, gitBin);
-  const sourceEntries = await readTreeEntries(repoPath, sourceHeadOid, gitBin);
+  if (currentSourceHeadOid !== reviewedSourceOid) {
+    throw new GitVaultError(
+      'MR_SOURCE_DRIFTED',
+      409,
+      `源分支 ${sourceBranch} 在会签后已有新提交（评审快照 ${reviewedSourceOid.slice(0, 8)}，当前 ${currentSourceHeadOid.slice(0, 8)}），请重新发起评审与会签`,
+      {
+        mrCode: input.mrCode,
+        sourceBranch,
+        reviewedSourceOid,
+        currentSourceHeadOid,
+      },
+    );
+  }
+
+  if (currentTargetHeadOid !== reviewedTargetOid) {
+    throw new GitVaultError(
+      'MR_TARGET_DRIFTED',
+      409,
+      `目标分支 ${targetBranch} 在会签后已发生变更（评审快照 ${reviewedTargetOid.slice(0, 8)}，当前 ${currentTargetHeadOid.slice(0, 8)}），请重新比对并会签后再发布`,
+      {
+        mrCode: input.mrCode,
+        targetBranch,
+        reviewedTargetOid,
+        currentTargetHeadOid,
+      },
+    );
+  }
+
+  if (
+    input.expectedTargetHeadOid &&
+    input.expectedTargetHeadOid.toLowerCase() !== reviewedTargetOid.toLowerCase()
+  ) {
+    throw new GitVaultError(
+      'CAS_CONFLICT',
+      409,
+      `传入的 expectedTargetHeadOid 与已会签目标提交不一致`,
+      {
+        expectedTargetHeadOid: input.expectedTargetHeadOid,
+        reviewedTargetOid,
+      },
+    );
+  }
+
+  // Fast-fail if baseline tag already exists before creating merge commit objects
+  const existingTag = await resolveRef(repoPath, `refs/tags/${baselineTag}`, gitBin);
+  if (existingTag) {
+    throw new GitVaultError('TAG_ALREADY_EXISTS', 409, `基线 Tag ${baselineTag} 已存在`, {
+      tagName: baselineTag,
+    });
+  }
+
+  const targetEntries = await readTreeEntries(repoPath, reviewedTargetOid, gitBin);
+  const sourceEntries = await readTreeEntries(repoPath, reviewedSourceOid, gitBin);
   const mergedMap = new Map<string, { path: string; oid: string; mode: string }>();
   for (const e of targetEntries) {
     mergedMap.set(e.path, { path: e.path, oid: e.oid, mode: e.mode });
@@ -1194,19 +1309,19 @@ export async function publishVaultMergeRequest(
   const commitMsg = input.message?.trim() || `Publish ${input.mrCode} (${sourceBranch} -> ${targetBranch}) [${baselineTag}]`;
   const mergeCommitOid = await commitTree(repoPath, {
     treeOid: mergedTreeOid,
-    parentOids: [targetHeadOid, sourceHeadOid],
+    parentOids: [reviewedTargetOid, reviewedSourceOid],
     message: commitMsg,
     authorName: `user-${actor.userId}`,
     gitBin,
   });
 
-  const casExpectedTargetOid = input.expectedTargetHeadOid ?? targetHeadOid;
-  await updateRefCas(repoPath, `refs/heads/${targetBranch}`, mergeCommitOid, casExpectedTargetOid, gitBin);
-
-  await createAnnotatedTag(repoPath, {
+  // Atomically advance target branch (CAS against reviewed target head) and create annotated tag
+  await atomicAdvanceBranchAndCreateTag(repoPath, {
+    branchRef: `refs/heads/${targetBranch}`,
+    newCommitOid: mergeCommitOid,
+    expectedOldCommitOid: reviewedTargetOid,
     tagName: baselineTag,
-    targetOid: mergeCommitOid,
-    message: commitMsg,
+    tagMessage: commitMsg,
     taggerName: `user-${actor.userId}`,
     gitBin,
   });

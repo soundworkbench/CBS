@@ -539,6 +539,123 @@ export async function catFileText(
   return stdout;
 }
 
+export async function createAnnotatedTagObject(
+  repoPath: string,
+  options: {
+    tagName: string;
+    targetOid: string;
+    message: string;
+    taggerName?: string;
+    taggerEmail?: string;
+    gitBin?: string;
+  },
+): Promise<string> {
+  const cleanTag = normalizeTagName(options.tagName);
+  if (!HEX_40_RE.test(options.targetOid)) {
+    throw new GitVaultError('INVALID_OID', 400, '非法目标提交 OID');
+  }
+  const sanitizeHeader = (v: string, fallback: string) =>
+    v.replace(/[\r\n<>]/g, '').trim() || fallback;
+  const taggerName = sanitizeHeader(options.taggerName || 'plm-vault-bot', 'plm-vault-bot');
+  const taggerEmail = sanitizeHeader(
+    options.taggerEmail || 'plm-vault@example.org',
+    'plm-vault@example.org',
+  );
+  const timestamp = Math.floor(Date.now() / 1000);
+  const message = options.message.trim() || `Release ${cleanTag}`;
+  const tagPayload =
+    `object ${options.targetOid}\n` +
+    `type commit\n` +
+    `tag ${cleanTag}\n` +
+    `tagger ${taggerName} <${taggerEmail}> ${timestamp} +0000\n` +
+    `\n` +
+    `${message}\n`;
+
+  const { stdout } = await execGit(['--git-dir', repoPath, 'mktag'], {
+    stdin: tagPayload,
+    gitBin: options.gitBin,
+  });
+  const tagOid = stdout.trim();
+  if (!HEX_40_RE.test(tagOid)) {
+    throw new GitVaultError('GIT_MKTAG_FAILED', 500, 'Git mktag 返回了非法 Tag 对象 OID');
+  }
+  return tagOid;
+}
+
+/**
+ * Atomically advances a branch ref (CAS) and creates a new annotated tag ref in a single
+ * `git update-ref --stdin` transaction. If either ref fails (branch CAS conflict or tag already
+ * exists), Git aborts the entire transaction so neither ref is modified.
+ */
+export async function atomicAdvanceBranchAndCreateTag(
+  repoPath: string,
+  options: {
+    branchRef: string;
+    newCommitOid: string;
+    expectedOldCommitOid: string;
+    tagName: string;
+    tagMessage: string;
+    taggerName?: string;
+    taggerEmail?: string;
+    gitBin?: string;
+  },
+): Promise<{ tagName: string; tagOid: string; targetOid: string }> {
+  const cleanTag = normalizeTagName(options.tagName);
+  if (!HEX_40_RE.test(options.newCommitOid) || !HEX_40_RE.test(options.expectedOldCommitOid)) {
+    throw new GitVaultError('INVALID_OID', 400, '非法的 Git 引用 OID');
+  }
+
+  const tagRef = `refs/tags/${cleanTag}`;
+  const existingTag = await resolveRef(repoPath, tagRef, options.gitBin);
+  if (existingTag) {
+    throw new GitVaultError('TAG_ALREADY_EXISTS', 409, `基线 Tag ${cleanTag} 已存在`);
+  }
+
+  const tagOid = await createAnnotatedTagObject(repoPath, {
+    tagName: cleanTag,
+    targetOid: options.newCommitOid,
+    message: options.tagMessage,
+    taggerName: options.taggerName,
+    taggerEmail: options.taggerEmail,
+    gitBin: options.gitBin,
+  });
+
+  const txScript =
+    `update ${options.branchRef} ${options.newCommitOid} ${options.expectedOldCommitOid}\n` +
+    `create ${tagRef} ${tagOid}\n`;
+
+  try {
+    await execGit(['--git-dir', repoPath, 'update-ref', '--stdin'], {
+      stdin: txScript,
+      gitBin: options.gitBin,
+    });
+  } catch (err) {
+    const stderr = String((err as { stderr?: string })?.stderr ?? '');
+    if (stderr.includes(tagRef) && /already exists|cannot lock ref/i.test(stderr)) {
+      throw new GitVaultError('TAG_ALREADY_EXISTS', 409, `基线 Tag ${cleanTag} 已存在`, {
+        tagName: cleanTag,
+      });
+    }
+    if (
+      /cannot lock ref|is at [0-9a-f]{40} but expected|already exists|but expected/i.test(stderr)
+    ) {
+      throw new GitVaultError(
+        'CAS_CONFLICT',
+        409,
+        `分支引用 ${options.branchRef} 已被并发更新，请先拉取最新提交后重试`,
+        { refName: options.branchRef, expectedOldOid: options.expectedOldCommitOid },
+      );
+    }
+    throw new GitVaultError(
+      'GIT_UPDATE_REF_FAILED',
+      500,
+      `原子发布分支与基线 Tag 失败：${stderr.trim() || 'unknown error'}`,
+    );
+  }
+
+  return { tagName: cleanTag, tagOid, targetOid: options.newCommitOid };
+}
+
 export async function createAnnotatedTag(
   repoPath: string,
   options: {

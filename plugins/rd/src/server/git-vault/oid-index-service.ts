@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, promises as fsPromises } from 'node:fs';
 import path from 'node:path';
 import type { Database } from '@nocobase/database';
@@ -70,6 +71,70 @@ export function resolveConfiguredRootDir(
     return path.resolve(raw, '_lfs_objects');
   }
   throw new GitVaultError('UNKNOWN_ROOT_ID', 403, `未授权的受控存储根标识：${cleanRootId}`);
+}
+
+/**
+ * Persists a binary LFS object atomically under a jailed configured root directory.
+ * Rejects path traversal and symlink targets before writing via a sibling temp file + rename.
+ */
+export async function writeJailedOidBlob(
+  rootDir: string,
+  relPath: string,
+  data: Buffer,
+): Promise<void> {
+  const cleanRel = normalizeVaultFilePath(relPath);
+  const resolvedRoot = path.resolve(rootDir);
+  const fullPath = path.resolve(resolvedRoot, cleanRel);
+  if (!fullPath.startsWith(resolvedRoot + path.sep)) {
+    throw new GitVaultError('PATH_TRAVERSAL_BLOCKED', 400, '检测到受控仓路径越界写入，已阻断');
+  }
+
+  await fsPromises.mkdir(path.dirname(fullPath), { recursive: true });
+
+  try {
+    const existingStat = await fsPromises.lstat(fullPath);
+    if (existingStat.isSymbolicLink()) {
+      throw new GitVaultError('SYMLINK_BLOCKED', 403, '受控仓禁止向符号链接目标写入文件');
+    }
+    if (!existingStat.isFile()) {
+      throw new GitVaultError('INVALID_FILE_TYPE', 403, '受控对象目标不是常规文件，已阻断写入');
+    }
+  } catch (err) {
+    if (err instanceof GitVaultError) throw err;
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      throw new GitVaultError('OID_WRITE_FAILED', 500, '受控对象目标状态检查失败');
+    }
+  }
+
+  const tmpPath = `${fullPath}.${randomUUID().slice(0, 8)}.tmp`;
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  let handle: fsPromises.FileHandle | null = null;
+  try {
+    handle = await fsPromises.open(tmpPath, flags, 0o600);
+    await handle.writeFile(data);
+    await handle.close();
+    handle = null;
+    await fsPromises.rename(tmpPath, fullPath);
+  } catch (err) {
+    if (handle) {
+      try {
+        await handle.close();
+      } catch {
+        // ignore close error during cleanup
+      }
+    }
+    try {
+      await fsPromises.unlink(tmpPath);
+    } catch {
+      // ignore unlink error if temp file was never created or already moved
+    }
+    if (err instanceof GitVaultError) throw err;
+    throw new GitVaultError('OID_WRITE_FAILED', 500, '受控对象实体落盘失败');
+  }
 }
 
 /**
