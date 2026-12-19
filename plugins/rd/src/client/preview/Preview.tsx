@@ -171,11 +171,99 @@ export function Pages({ data, pdfs, archives = [], open, hasCompanionPdf, onDown
   );
 }
 
+async function readPreviewErrorPayload(response: Response): Promise<{ code: string; message: string }> {
+  try {
+    const text = await response.text();
+    const trimmed = text.trim();
+    if (trimmed.startsWith('{')) {
+      const data = JSON.parse(trimmed);
+      const code = String(data?.error?.code ?? data?.code ?? '').trim().toUpperCase();
+      const message = String(
+        data?.error?.message ?? data?.message ?? data?.errors?.[0]?.message ?? '',
+      ).trim();
+      return { code, message };
+    }
+  } catch {
+    // ignore malformed or non-JSON error body
+  }
+  return { code: '', message: '' };
+}
+
+function formatPreviewFailure(status: number, code: string, message: string): string {
+  switch (code) {
+    case 'VAULT_INTEGRITY_MISMATCH':
+      return '图档完整性校验异常，已阻断在线预览，请联系归档人或管理员核查';
+    case 'PREVIEW_UNVERIFIED':
+      return '缺少可校验的图档原件，暂无法在线预览';
+    case 'VAULT_BLOB_MISSING':
+    case 'VAULT_FILE_NOT_FOUND':
+    case 'FILE_NOT_FOUND':
+    case 'PACKAGE_NOT_FOUND':
+      return '图档原件暂不可用（文件未就绪或已迁移），请联系管理员核查';
+    case 'SIGNOFF_REQUIRED_BEFORE_DOWNLOAD':
+    case 'SIGNOFF_REQUIRED':
+    case 'PACKAGE_NOT_RELEASED':
+      return '该图档尚未完成会签签发，暂不可在线预览';
+    case 'PREVIEW_DENIED':
+    case 'VAULT_PREVIEW_DENIED':
+    case 'VAULT_DOWNLOAD_DENIED':
+    case 'FORBIDDEN':
+    case 'UNAUTHORIZED':
+      return '当前账号权限或密级不足，无法预览该图档';
+    case 'PREVIEW_SIZE':
+      return '文件超过在线预览大小上限，请下载原件后使用本地软件查看';
+    case 'ECAD_PREVIEW_INVALID_ENTRY':
+      return '压缩包内包含无效条目，暂不支持在线预览';
+    case 'INVALID_PREVIEW':
+      return '文件格式暂不支持、内容损坏或解析超时，请下载原件后使用本地软件查看';
+    case 'PREVIEW_BUSY':
+      return '在线预览服务繁忙，请稍后重试';
+    case 'INVALID_STORAGE_KEY':
+    case 'PATH_TRAVERSAL_BLOCKED':
+      return '图档索引信息异常，请联系管理员核查';
+  }
+  if (message) {
+    if (/会签|先签后下|未签发|未发布/.test(message)) {
+      return '该图档尚未完成会签签发，暂不可在线预览';
+    }
+    if (/无权|权限|密级/.test(message)) {
+      return '当前账号权限或密级不足，无法预览该图档';
+    }
+    if (/完整性|SHA-256|校验失败/.test(message)) {
+      return '图档完整性校验异常，已阻断在线预览，请联系归档人或管理员核查';
+    }
+    if (/实体缺失|未找到|不存在/.test(message)) {
+      return '图档原件暂不可用（文件未就绪或已迁移），请联系管理员核查';
+    }
+    if (/过大|上限|大小/.test(message)) {
+      return '文件超过在线预览大小上限，请下载原件后使用本地软件查看';
+    }
+    if (/超时/.test(message)) {
+      return '图档解析超时，请稍后重试或下载原件查看';
+    }
+    if (/格式不支持|损坏/.test(message)) {
+      return '文件格式暂不支持、内容损坏或解析超时，请下载原件后使用本地软件查看';
+    }
+  }
+  if (status === 401) return '登录状态已失效，请重新登录后再预览图档';
+  if (status === 403) return '当前账号权限不足或图档尚未完成会签，无法在线预览';
+  if (status === 404) return '图档原件暂不可用（文件未找到或暂未就绪），请联系管理员核查';
+  if (status === 408 || status === 504) return '图档解析超时，请稍后重试或下载原件查看';
+  if (status === 409) return '图档状态或完整性校验异常，暂无法在线预览';
+  if (status === 413) return '文件超过在线预览大小上限，请下载原件后使用本地软件查看';
+  if (status === 415 || status === 422) return '文件格式暂不支持或解析失败，请下载原件后使用本地软件查看';
+  if (status === 429 || status === 503) return '在线预览服务繁忙，请稍后重试';
+  return '图档预览暂时不可用，请稍后重试或下载原件查看';
+}
+
 async function load(request: Props['request'], file: FileRef, mode: PreviewMode, signal: AbortSignal) {
   const query = new URLSearchParams({ preview: mode });
   if (file.member) query.set('member', file.member);
   const response = await request(file.id, query, signal);
-  if (!response.ok) throw Error('无法预览，请检查角色权限、会签状态、文件格式及大小');
+  if (!response.ok) {
+    const { code, message } = await readPreviewErrorPayload(response);
+    throw Error(formatPreviewFailure(response.status, code, message));
+  }
   if (mode === 'file') return response;
   return (await response.json()).data;
 }

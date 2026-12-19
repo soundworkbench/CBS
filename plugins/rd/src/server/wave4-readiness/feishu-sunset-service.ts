@@ -149,10 +149,16 @@ async function verifyVaultDrawingIntegrity(
   const expected = expectedSha256.trim().toLowerCase();
   if (!storageKey || !STRICT_SHA256_RE.test(expected)) return 'mismatch';
 
-  if (adapter.driver === 'local' && typeof adapter.resolveLocalPath === 'function') {
+  const resolveRead =
+    typeof adapter.resolveReadPath === 'function'
+      ? adapter.resolveReadPath.bind(adapter)
+      : typeof adapter.resolveLocalPath === 'function'
+        ? adapter.resolveLocalPath.bind(adapter)
+        : null;
+  if (adapter.driver === 'local' && resolveRead) {
     let absPath: string;
     try {
-      absPath = adapter.resolveLocalPath(storageKey);
+      absPath = resolveRead(storageKey);
     } catch {
       return 'missing';
     }

@@ -9,7 +9,10 @@ export function storage(env: NodeJS.ProcessEnv = process.env) {
   if (root.split(path.sep).some(segment => ['uploads','public','static'].includes(segment.toLowerCase()))) {
     fail(503, 'PRIVATE_STORAGE_REQUIRED', '请配置私有文件存储目录');
   }
-  return new LocalVaultStorageAdapter({ RD_PLM_VAULT_DIR: root });
+  return new LocalVaultStorageAdapter({
+    RD_PLM_VAULT_DIR: root,
+    RD_PLM_VAULT_FALLBACK_READ_DIRS: env.RD_PLM_VAULT_FALLBACK_READ_DIRS,
+  });
 }
 const formats = {
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/avif': 'avif',
