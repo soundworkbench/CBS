@@ -285,6 +285,14 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
       expect(screen.getByText('bom/main-bom.csv')).toBeTruthy();
     });
 
+    // Topbar labels must never shrink or wrap behind adjacent select dropdowns
+    const spaceLabel = screen.getByText('受控产品空间');
+    const branchLabel = screen.getByText('设计分支');
+    expect(spaceLabel.style.whiteSpace).toBe('nowrap');
+    expect(spaceLabel.style.flexShrink).toBe('0');
+    expect(branchLabel.style.whiteSpace).toBe('nowrap');
+    expect(branchLabel.style.flexShrink).toBe('0');
+
     // Zero Git jargon check
     expect(container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
 

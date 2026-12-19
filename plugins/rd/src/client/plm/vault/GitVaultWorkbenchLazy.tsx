@@ -716,14 +716,21 @@ export function GitVaultWorkbenchLazy({
   const renderTopBar = () => (
     <div style={sectionBarStyle} data-vault-workbench-topbar="true">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontSize: 12, color: 'var(--sw-muted-text)', whiteSpace: 'nowrap' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <span
+            style={{
+              fontSize: 12,
+              color: 'var(--sw-muted-text)',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
             受控产品空间
           </span>
           <RdSelect
             aria-label="选择受控产品空间"
             data-vault-space-select="true"
-            style={{ minWidth: 148, fontSize: 13 }}
+            style={{ minWidth: 148, width: 'auto', flex: '0 1 auto', fontSize: 13 }}
             value={spaceKey}
             onValueChange={(next) => {
               setSpaceKey(next);
@@ -734,14 +741,21 @@ export function GitVaultWorkbenchLazy({
           />
         </div>
         {mode === 'version_space' && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ fontSize: 12, color: 'var(--sw-muted-text)', whiteSpace: 'nowrap' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <span
+              style={{
+                fontSize: 12,
+                color: 'var(--sw-muted-text)',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+            >
               设计分支
             </span>
             <RdSelect
               aria-label="切换设计分支"
               data-vault-branch-select="true"
-              style={{ minWidth: 156, fontSize: 13 }}
+              style={{ minWidth: 156, width: 'auto', flex: '0 1 auto', fontSize: 13 }}
               value={selectedBranch}
               onValueChange={setSelectedBranch}
               options={branchOptions}
