@@ -1,4 +1,3 @@
-import { onTaskAssigned } from '../ipd-ops/task-notification';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import { resolvePerson } from '../ipd-ops/responsible-person';
 import { enqueueItem, trackItem } from '../meegle-writeback/item-edits';
@@ -456,7 +455,6 @@ export async function bulkEditWorkItems(
           });
           continue;
         }
-        await onTaskAssigned(db, transaction, { ...existing, ...updates }, existing);
         if (existing.source_system === 'meegle') edits.push({ kind: 'task', row: existing, patch: updates });
         updatedIds.push(id);
       } else if (entityType === 'issues' && issuePatch) {

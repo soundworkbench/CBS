@@ -12,13 +12,14 @@ function identity(row: Row) {
   return row.assignee_name ? JSON.stringify([row.assignee_name, row.assignee_department_name]) : '';
 }
 
-export async function onTaskAssigned(db: Database, transaction: unknown, task: Row, previous?: Row) {
+export async function onTaskAssigned(db: Database, transaction: unknown, task: Row) {
+  if (task.source_system !== 'native' || Number(task.lock_version ?? 1) !== 1 || task.deleted_at) return;
   const assigned = identity(task);
-  if (!assigned || (previous && assigned === identity(previous))) return;
+  if (!assigned) return;
   const audit = db.getCollection('rd_workbox_audit_logs')!.model;
   const policy = await rule(db, transaction);
   const dry_run = !enabled() || !policy.taskAssignment || policy.taskDryRun || !task.assignee_user_id;
-  const event = { taskId: task.id, version: task.lock_version, trigger: previous ? 'reassign' : 'assign',
+  const event = { taskId: task.id, version: task.lock_version, trigger: 'assign',
     dry_run, enabled: enabled(), configured: policy.taskAssignment };
   await audit.create({
     action: 'ipd_task_assignment', actor_name: '任务指派通知', actor_user_id: 0,
@@ -41,7 +42,7 @@ async function send(db: Database, task: Row) {
   const recipientOpenId = await directRecipient(db, task.assignee_user_id);
   if (!recipientOpenId) return 'unlinked';
   const current = toPlain(await db.getCollection('rd_ipd_tasks')!.model.findOne({ where: { id: task.id } }));
-  if (current.deleted_at || identity(current) !== identity(task) ||
+  if (current.deleted_at || current.source_system !== 'native' || identity(current) !== identity(task) ||
       current.lock_version !== task.lock_version) return 'superseded';
   const deepLink = new URL('/rd/ipd/tasks', process.env.RD_APP_BASE_URL || getOrgConfig().defaultHostUrl).href;
   const outcome = await dispatchFeishuCardSafely(db, {

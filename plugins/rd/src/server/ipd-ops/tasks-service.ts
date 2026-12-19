@@ -560,7 +560,6 @@ export async function updateIpdTask(
     if (existing.sourceSystem === 'meegle') {
       await enqueueEdits(db, transaction, actor, [{ kind: 'task', row: existingPlain, patch: updates }]);
     }
-    await onTaskAssigned(db, transaction, { ...existingPlain, ...updates }, existingPlain);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     return refreshed ? mapTaskRow(toPlain(refreshed)) : mapTaskRow({ ...toPlain(row), ...updates });
   });

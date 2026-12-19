@@ -29,9 +29,14 @@ export async function projectBlockers(db: Database, project: Row, nodes: Row[], 
     ['rd_plm_ecrs', '工程变更 ECR', { product_model: keys }],
     ['rd_plm_ecns', '工程变更 ECN', { feishu_proj_id: code }],
   ];
+  const softDeletable = new Set(['rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_risks']);
   for (const [table, label, where] of checks) {
     const model = db.getCollection(table)?.model;
-    if (model && !found.has(label) && await model.findOne({ where, transaction, attributes: ['id'] })) {
+    if (!model || found.has(label)) continue;
+    if (softDeletable.has(table)) {
+      const rows = await model.findAll({ where, transaction, attributes: ['id', 'deleted_at'] });
+      if (rows.some((r: unknown) => !toPlain(r).deleted_at)) found.add(label);
+    } else if (await model.findOne({ where, transaction, attributes: ['id'] })) {
       found.add(label);
     }
   }
