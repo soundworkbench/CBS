@@ -1,5 +1,5 @@
 import { Button, StatusPill, Table } from '@soundworkbench/workbench-kit/patterns';
-import { Box, ChevronDown, ChevronRight, Cpu, FileCode2, Layers, type LucideIcon } from 'lucide-react';
+import { Box, ChevronDown, ChevronRight, Cpu, FileText, Layers, type LucideIcon } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
 import { RdSelect } from '../../ui/RdSelect';
@@ -59,7 +59,7 @@ export interface GitVaultWorkbenchLazyProps {
 const VAULT_DOMAIN_ICONS: Record<VaultDomainKey, LucideIcon> = {
   structure: Box,
   hardware: Cpu,
-  firmware: FileCode2,
+  firmware: FileText,
   process_bom: Layers,
 };
 
