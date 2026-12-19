@@ -17,13 +17,14 @@ import { buildEcrNotifyPreview, isEcnAutoNotifyEnabled, isValidAssigneeName, nor
 import { EcrHistoricalImportSchema, EcrNodeSignoffSchema, EcrNotifyDispatchSchema, nextSequenceNumber } from './p2p3-common';
 
 import { mapEcrRow } from './ecr-mapper';
+import { forbidden, ownsNode, signerDirectory, type PersonalActor } from './signoff-access';
 // ==================== JL-QA-005 V1.5 Electronic Signoff, Notify Preview & Historical Import ====================
 
 export async function signoffEcrReviewNode(
   db: Database,
   input: unknown,
   actor: WorkbenchActor,
-  options: { nowMs?: number; isAdmin?: boolean } = {},
+  options: { nowMs?: number; isAdmin?: boolean; personal?: PersonalActor } = {},
 ): Promise<PlmEcrNodeSignoffResponse> {
   const parsed = EcrNodeSignoffSchema.safeParse(input);
   if (!parsed.success) {
@@ -43,10 +44,19 @@ export async function signoffEcrReviewNode(
       lock: transaction?.LOCK?.UPDATE ?? 'UPDATE',
     });
     if (!row) {
+      if (options.personal) forbidden();
       throw new PlmServiceError('ECR_NOT_FOUND', 404, `未找到变更申请单：${ecrNo}`);
     }
     const plain = toPlain(row);
     const ecr = mapEcrRow(plain);
+    const personal = options.personal;
+    if (personal) {
+      const directory = await signerDirectory(db, personal, transaction);
+      const node = ecr.reviewNodes?.find(n => n.nodeId === nodeId);
+      if (personal.userId !== actor.userId || ecr.isHistoricalImport || !node ||
+          !ownsNode(node, personal, directory) || (node.status === 'pending' && ecr.status !== 'in_review')) forbidden();
+      if (directory) actor = { ...actor, name: directory.name };
+    }
 
     if (ecr.isHistoricalImport) {
       throw new PlmServiceError(
@@ -87,7 +97,9 @@ export async function signoffEcrReviewNode(
       );
     }
 
-    if (targetNode.assigneeMemberKey) {
+    if (personal) {
+      targetNode = { ...targetNode, assigneeUserId: personal.userId };
+    } else if (targetNode.assigneeMemberKey) {
       [targetNode] = await resolveReviewers(db, [targetNode], transaction, true);
     }
     const expectedUserId = targetNode.assigneeUserId?.trim() || null;
@@ -177,6 +189,10 @@ export async function signoffEcrReviewNode(
     }
 
     await ecrModel.update(updatePayload, { where: { ecr_no: ecrNo }, transaction });
+    await db.getCollection('rd_workbox_audit_logs')!.model.create({
+      action: 'plmEcrNodeSignoff', actor_user_id: actor.userId, actor_name: actor.name,
+      detail_json: { ecrNo, nodeId, decision, nextStatus }, created_at: new Date(nowMs),
+    }, { transaction });
 
     const updatedEcr: PlmEcr = {
       ...ecr,
