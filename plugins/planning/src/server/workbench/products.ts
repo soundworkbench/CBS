@@ -59,10 +59,15 @@ export async function architecture(query: Query, view: string, references = unav
   return rows.length ? project(rows[0]) : null;
 }
 
+const viewOrder = new Map<string, number>(ARCHITECTURE_VIEWS.map(({ view }, index) => [view, index]));
+
 export async function companyArchitecture(query: Query, references = unavailableReferences): Promise<CompanyArchitecture> {
   const rows = await architectureVersions(query, ARCHITECTURE_VIEWS.map(({ view }) => view));
-  const project = await architectureProjection(references, rows);
-  return rows.map((item) => ({ view: item.view, architecture: project(item) }));
+  const ordered = [...rows].sort((a, b) =>
+    (viewOrder.get(a.view) ?? Number.MAX_SAFE_INTEGER) - (viewOrder.get(b.view) ?? Number.MAX_SAFE_INTEGER),
+  );
+  const project = await architectureProjection(references, ordered);
+  return ordered.map((item) => ({ view: item.view, architecture: project(item) }));
 }
 
 export async function catalog(query: Query, productLine: string, references = unavailableReferences): Promise<Catalog> {
