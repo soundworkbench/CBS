@@ -1,5 +1,5 @@
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { X } from 'lucide-react';
+import { Button, Checkbox, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useState } from 'react';
@@ -105,9 +105,9 @@ export const BomTargetEditModal: React.FC<BomTargetEditModalProps> = ({
               整机料号：<span style={MONO_CODE_STYLE}>{productSapCode}</span>
             </div>
           </div>
-          <button type="button" style={SECONDARY_BTN_STYLE} onClick={onClose}>
-            关闭
-          </button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </Button>
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -293,9 +293,9 @@ export const PartCostEditModal: React.FC<PartCostEditModalProps> = ({
               <span style={MONO_CODE_STYLE}>{part.sap_code}</span> · {part.name}
             </div>
           </div>
-          <button type="button" style={SECONDARY_BTN_STYLE} onClick={onClose}>
-            关闭
-          </button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </Button>
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 11 }}>

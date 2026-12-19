@@ -113,8 +113,8 @@ export function VaultFilesTable({
   const activePreview = preview && filteredFiles.find(file => file.fileId === preview.fileId);
   const display = useVisibleColumns({
     fileCategory: '文件类别', sapCode: '归属 SAP 料号', version: '版本',
-    sizeBytes: '文件大小', sha256: 'SHA-256 摘要', lifecycle: '受控状态',
-  }, { sha256: false });
+    sizeBytes: '文件大小', lifecycle: '受控状态',
+  });
   const resolvedTotal = typeof totalCount === 'number' ? totalCount : filteredFiles.length;
   const resolvedTotalPages = Math.max(
     1,
@@ -262,11 +262,6 @@ export function VaultFilesTable({
           { key: 'sizeBytes', header: <span className="rd-align-right">文件大小</span>, cell: f => (
             <span className="rd-col-nowrap rd-align-right">{formatBytes(f.sizeBytes)}</span>
           ) },
-          { key: 'sha256', header: 'SHA-256 摘要', cell: f => (
-            <span className="plm-code rd-col-nowrap" style={{ fontSize: 11 }} title={f.sha256}>
-              {f.sha256 ? `${f.sha256.slice(0, 12)}…` : '—'}
-            </span>
-          ) },
           { key: 'lifecycle', header: '受控状态', cell: f => <span className="rd-col-nowrap">{renderVaultLifecycleBadge(f.lifecycle)}</span> },
           { key: 'actions', header: '操作', cell: f => (
             <div className="plm-row-actions" onClick={(e) => e.stopPropagation()}>
@@ -327,7 +322,7 @@ export function VaultFilesTable({
           const loadingHist = historyLoadingMaster === f.docMasterId;
           return (
             <tr data-plm-vault-history-row={f.docMasterId}>
-              <td colSpan={8 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
+              <td colSpan={7 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
                 <div style={{ padding: '6px 8px' }}>
                   <div
                     style={{
@@ -390,6 +385,18 @@ export function VaultFilesTable({
           );
         }}
       />
+      {!loading && !errorMsg && !filteredFiles.length && (
+        <div style={{ textAlign: 'center', paddingBottom: 12 }}>
+          <button type="button" className="cs-btn cs-btn--secondary plm-btn-sm"
+            onClick={() => {
+              onSearchChange?.('');
+              onCatFilterChange('ALL');
+              onLcFilterChange('ALL');
+            }}>
+            重置筛选
+          </button>
+        </div>
+      )}
       <div
         className="plm-table-footer"
         style={{

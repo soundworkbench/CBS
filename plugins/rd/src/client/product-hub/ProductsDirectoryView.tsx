@@ -1055,7 +1055,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
   const fusionGuides = useMemo(() => computeProductTreeGuides(fusionRows), [fusionRows]);
 
   const tableColumns: WorkbenchColumn<RdProductItem>[] = useMemo(
-    () => [
+    () => ([
       {
         key: 'product',
         header: '产品名称与编码',
@@ -1157,16 +1157,6 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
         header: '操作',
         cell: (row) => (
           <div className="rd-ph-meta-chips">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenProduct(resolveProductKey(row));
-              }}
-            >
-              详情
-            </Button>
             {canWrite && (
               <Button
                 size="sm"
@@ -1197,7 +1187,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           </div>
         ),
       },
-    ],
+    ] satisfies WorkbenchColumn<RdProductItem>[]).filter(col => canWrite || col.key !== 'actions'),
     [api, canWrite, onOpenProduct, versionTrackStats],
   );
 
@@ -2006,6 +1996,18 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                             key={key}
                             className="rd-ph-product-tile"
                             data-product-card-tile={product.product_code}
+                            style={{ cursor: 'pointer' }}
+                            tabIndex={0}
+                            aria-label={`预览 ${product.display_name}`}
+                            onClick={(event) => {
+                              if (!(event.target as Element).closest('button, a')) setPreviewProduct(product);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                                event.preventDefault();
+                                setPreviewProduct(product);
+                              }
+                            }}
                           >
                             <ProductThumbImage
                               api={api}
@@ -2052,25 +2054,19 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                             </div>
                             <div className="rd-ph-product-tile-foot">
                               {renderVersionBadges(product)}
-                              <div className="rd-ph-meta-chips">
-                                {canWrite && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    data-edit-product={product.product_code}
-                                    onClick={() => setDrawerTarget({ kind: 'product', product })}
-                                  >
-                                    编辑
-                                  </Button>
-                                )}
+                              {canWrite && (
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  onClick={() => onOpenProduct(key)}
+                                  data-edit-product={product.product_code}
+                                  onClick={() => {
+                                    setPreviewProduct(null);
+                                    setDrawerTarget({ kind: 'product', product });
+                                  }}
                                 >
-                                  详情
+                                  编辑
                                 </Button>
-                              </div>
+                              )}
                             </div>
                           </article>
                         );

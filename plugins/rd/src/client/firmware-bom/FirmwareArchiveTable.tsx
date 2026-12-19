@@ -1,3 +1,4 @@
+import { DetailSheet } from '../components/DetailSheet';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { ArrowRight, Check, Copy, Edit3, Lock, ShieldCheck } from 'lucide-react';
@@ -42,6 +43,9 @@ export function FirmwareArchiveTable({
   onEdit,
   onTransition,
 }: FirmwareArchiveTableProps) {
+  const [selectedId, setSelectedId] = React.useState<number | null>(null);
+  const selected = firmwares.find(item => item.id === selectedId);
+  const showRelease = firmwares.some(item => item.released_at || item.released_by_name?.trim());
   return (
     <div style={{ ...CARD_STYLE, padding: 0, overflow: 'hidden' }}>
       <Table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
@@ -52,7 +56,7 @@ export function FirmwareArchiveTable({
             <th style={{ padding: '9px 12px', fontWeight: 500 }}>受控镜像文件</th>
             <th style={{ padding: '9px 12px', fontWeight: 500 }}>SHA-256 摘要</th>
             <th style={{ padding: '9px 12px', fontWeight: 500 }}>受控状态</th>
-            <th style={{ padding: '9px 12px', fontWeight: 500 }}>发布信息</th>
+            {showRelease && <th style={{ padding: '9px 12px', fontWeight: 500 }}>发布信息</th>}
             <th style={{ padding: '9px 12px', fontWeight: 500, textAlign: 'right' }}>操作</th>
           </tr>
         </thead>
@@ -60,7 +64,7 @@ export function FirmwareArchiveTable({
           {firmwares.length === 0 ? (
             <tr>
               <td
-                colSpan={7}
+                colSpan={showRelease ? 7 : 6}
                 style={{ padding: 28, textAlign: 'center', fontSize: 13, color: TEXT_MUTED }}
               >
                 {loading ? '正在加载嵌入式固件归档库...' : '暂无符合条件的固件归档'}
@@ -74,12 +78,15 @@ export function FirmwareArchiveTable({
                 <tr
                   key={fw.id}
                   data-testid={`firmware-row-${fw.id}`}
-                  style={{ borderTop: BORDER_SUBTLE, backgroundColor: SURFACE_BASE }}
+                  style={{ borderTop: BORDER_SUBTLE, backgroundColor: SURFACE_BASE, cursor: 'pointer' }}
+                  onClick={() => setSelectedId(fw.id)}
                 >
                   <td style={{ padding: '9px 12px' }}>
-                    <div style={{ fontWeight: 600, fontSize: 13, color: TEXT_PRIMARY }}>
+                    <button type="button" aria-haspopup="dialog"
+                      style={{ background: 'none', border: 0, padding: 0, color: TEXT_PRIMARY, cursor: 'pointer',
+                        fontFamily: 'ui-monospace, monospace', fontWeight: 600, textAlign: 'left' }}>
                       {fw.firmware_code}
-                    </div>
+                    </button>
                     <div style={{ fontSize: 12, color: TEXT_SECONDARY }}>{fw.version}</div>
                   </td>
                   <td style={{ padding: '9px 12px' }}>
@@ -95,7 +102,7 @@ export function FirmwareArchiveTable({
                       {fw.vault_file_id ? ` · Vault #${fw.vault_file_id}` : ''}
                     </div>
                   </td>
-                  <td style={{ padding: '9px 12px' }}>
+                  <td style={{ padding: '9px 12px' }} onClick={event => event.stopPropagation()}>
                     <button
                       type="button"
                       data-testid={`copy-sha256-${fw.id}`}
@@ -126,18 +133,21 @@ export function FirmwareArchiveTable({
                       {FIRMWARE_LIFECYCLE_LABELS[fw.lifecycle_state]}
                     </span>
                   </td>
-                  <td style={{ padding: '9px 12px', fontSize: 11, color: TEXT_MUTED }}>
-                    <div>{fw.released_by_name || fw.created_by_name}</div>
-                    <div>{formatShortDate(fw.released_at || fw.updated_at)}</div>
-                  </td>
-                  <td style={{ padding: '9px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  {showRelease && (
+                    <td style={{ padding: '9px 12px', fontSize: 11, color: TEXT_MUTED }}>
+                      <div>{fw.released_by_name}</div>
+                      <div>{formatShortDate(fw.released_at)}</div>
+                    </td>
+                  )}
+                  <td style={{ padding: '9px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}
+                    onClick={event => event.stopPropagation()}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       {!isLocked && (
                         <button
                           type="button"
                           data-testid={`edit-fw-${fw.id}`}
                           style={{ ...BTN_SECONDARY_STYLE, padding: '4px 8px' }}
-                          onClick={() => onEdit(fw)}
+                          onClick={() => { setSelectedId(null); onEdit(fw); }}
                         >
                           <Edit3 size={12} />
                           编辑
@@ -197,6 +207,36 @@ export function FirmwareArchiveTable({
           )}
         </tbody>
       </Table>
+      {selected && (
+        <DetailSheet
+          open
+          swapKey={`firmware_code-${selected.id}`}
+          title={`${selected.firmware_code} · ${selected.version}`}
+          subtitle={`固件归档 · ${FIRMWARE_LIFECYCLE_LABELS[selected.lifecycle_state]}`}
+          onRequestClose={() => setSelectedId(null)}
+          body={
+            <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
+              {[
+                ['固件类型', FIRMWARE_KIND_LABELS[selected.firmware_kind]],
+                ['目标芯片', selected.target_mcu],
+                ['受控镜像文件', selected.file_name],
+                ['文件大小', formatFileSizeBytes(selected.file_size_bytes)],
+                ['电子仓文件', selected.vault_file_id ? `#${selected.vault_file_id}` : null],
+                ['SHA-256 摘要', selected.sha256],
+                ['发布人', selected.released_by_name],
+                ['发布时间', selected.released_at && formatShortDate(selected.released_at)],
+                ['发布说明', selected.release_notes],
+              ].map(([label, value]) => value ? (
+                <div key={label} className="cs-node-row">
+                  <dt className="cs-node-meta">{label}</dt>
+                  <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{value}</dd>
+                </div>
+              ) : null)}
+            </dl>
+          }
+          footer={<span className="cs-node-meta">创建人 · {selected.created_by_name} · 更新于 {formatShortDate(selected.updated_at)}</span>}
+        />
+      )}
     </div>
   );
 }

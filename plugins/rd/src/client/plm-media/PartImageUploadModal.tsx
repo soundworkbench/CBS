@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import React, { useState } from 'react';
 import { Button, Table, TableBody, TableHeader, TableRow, TableCell, TableHead } from '@soundworkbench/workbench-kit/patterns';
 import type { PlmPart } from '../../shared/plm';
@@ -44,7 +45,12 @@ export function PartImageUploadModal({ part, batch, onClose, onChanged }: {
   return <Overlay className="rd-part-overlay" aria-label={title} onRequestClose={onClose} canClose={() => !busy}>
     <style>{style}</style>
     <div className="rd-part-panel">
-      <header><strong>{title}</strong><Button variant="ghost" disabled={busy} onClick={onClose}>关闭</Button></header>
+      <header>
+        <strong>{title}</strong>
+        <Button variant="ghost" size="icon-sm" aria-label="关闭" disabled={busy} onClick={onClose}>
+          <X size={16} aria-hidden="true" />
+        </Button>
+      </header>
       <span>{batch ? '以完整 SAP 料号作为文件名，每批最多 25 张、25 MiB。' : part.sap} PNG / JPEG / WebP / AVIF，每张最多 5 MiB。</span>
       <input type="file" accept="image/png,image/jpeg,image/webp,image/avif" multiple={batch} disabled={busy}
         onChange={e => { setFiles(Array.from(e.target.files ?? [])); setMessage(''); e.target.value = ''; }} />

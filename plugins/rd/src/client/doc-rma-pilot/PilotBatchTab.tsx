@@ -1,3 +1,4 @@
+import { DetailSheet } from '../components/DetailSheet';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
@@ -63,6 +64,9 @@ export function PilotBatchTab({
   onStatusChange,
   onCreateBatch,
 }: PilotBatchTabProps) {
+  const [selectedId, setSelectedId] = React.useState<number | null>(null);
+  const selected = rows.find(item => item.id === selectedId);
+  const showBaseline = rows.some(item => item.hw_rev?.trim() || item.fw_version?.trim());
   const [showCreate, setShowCreate] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -418,30 +422,32 @@ export function PilotBatchTab({
               <th style={TH_STYLE}>产品 SAP 料号</th>
               <th style={TH_STYLE}>计划 / 实制 / 通过</th>
               <th style={TH_STYLE}>一次直通率</th>
-              <th style={TH_STYLE}>软硬件基线</th>
+              {showBaseline && <th style={TH_STYLE}>软硬件基线</th>}
               <th style={TH_STYLE}>状态 / 责任角色</th>
             </tr>
           </thead>
           <tbody>
             {loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                <td colSpan={showBaseline ? 6 : 5} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
                   正在加载样机试制批次台账...
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                <td colSpan={showBaseline ? 6 : 5} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
                   暂无样机试制批次记录，可点击上方「新建试制批次」登记 EVT/DVT/PVT 试制数据。
                 </td>
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={row.id}>
+                <tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedId(row.id)}>
                   <td style={TD_STYLE}>
-                    <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
+                    <button type="button" aria-haspopup="dialog"
+                      style={{ background: 'none', border: 0, padding: 0, color: TEXT_PRIMARY, cursor: 'pointer',
+                        fontFamily: 'ui-monospace, monospace', fontWeight: 600, textAlign: 'left' }}>
                       {row.batch_code}
-                    </div>
+                    </button>
                     <div style={{ fontSize: 11, color: TEXT_SECONDARY }}>
                       {PILOT_PHASE_LABELS[row.phase]}
                     </div>
@@ -461,10 +467,12 @@ export function PilotBatchTab({
                       {row.first_pass_yield.toFixed(1)}%
                     </strong>
                   </td>
-                  <td style={TD_STYLE}>
-                    <div style={{ fontSize: 12 }}>HW: {row.hw_rev || '—'}</div>
-                    <div style={{ fontSize: 11, color: TEXT_MUTED }}>FW: {row.fw_version || '—'}</div>
-                  </td>
+                  {showBaseline && (
+                    <td style={TD_STYLE}>
+                      <div style={{ fontSize: 12 }}>HW: {row.hw_rev || '—'}</div>
+                      <div style={{ fontSize: 11, color: TEXT_MUTED }}>FW: {row.fw_version || '—'}</div>
+                    </td>
+                  )}
                   <td style={TD_STYLE}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <StatusDot color={PILOT_STATUS_DOT_COLOR[row.status]} />
@@ -478,6 +486,34 @@ export function PilotBatchTab({
           </tbody>
         </Table>
       </div>
+      {selected && (
+        <DetailSheet
+          open
+          swapKey={`batch_code-${selected.id}`}
+          title={selected.batch_code}
+          subtitle={`试制批次 · ${PILOT_PHASE_LABELS[selected.phase]} · ${PILOT_BATCH_STATUS_LABELS[selected.status]}`}
+          onRequestClose={() => setSelectedId(null)}
+          body={
+            <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
+              {[
+                ['产品 SAP 料号', selected.product_sap_code],
+                ['关联项目', selected.project_id ? `#${selected.project_id}` : null],
+                ['计划 / 实制 / 通过', `${selected.planned_qty} / ${selected.built_qty} / ${selected.passed_qty}`],
+                ['一次直通率', `${selected.first_pass_yield.toFixed(1)}%`],
+                ['硬件版本', selected.hw_rev],
+                ['固件版本', selected.fw_version],
+                ['试制总结', selected.summary_notes],
+              ].map(([label, value]) => value ? (
+                <div key={label} className="cs-node-row">
+                  <dt className="cs-node-meta">{label}</dt>
+                  <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{value}</dd>
+                </div>
+              ) : null)}
+            </dl>
+          }
+          footer={<span className="cs-node-meta">试制责任角色 · {selected.owner_name}</span>}
+        />
+      )}
     </div>
   );
 }

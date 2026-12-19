@@ -1,4 +1,5 @@
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { X } from 'lucide-react';
+import { Button, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
@@ -151,9 +152,9 @@ export const TechTrlModal: React.FC<TechTrlModalProps> = ({
           <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
             {editing ? `更新 TRL 评估 · ${editing.techCode}` : '新增核心技术 TRL 1–9 评估'}
           </h3>
-          <button type="button" onClick={onClose} style={secondaryBtnStyle}>
-            关闭
-          </button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭" onClick={onClose}>
+            <X size={16} aria-hidden="true" />
+          </Button>
         </div>
 
         {error ? <div style={bannerStyle('error')}>{error}</div> : null}

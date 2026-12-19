@@ -1,3 +1,4 @@
+import { DetailSheet } from '../components/DetailSheet';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
@@ -68,6 +69,9 @@ export function RmaFeedbackTab({
   onConvertToIssue,
   onLinkEcr,
 }: RmaFeedbackTabProps) {
+  const [selectedId, setSelectedId] = React.useState<number | null>(null);
+  const selected = rows.find(item => item.id === selectedId);
+  const showLinks = rows.some(item => item.linked_issue_id || item.linked_ecr_id);
   const [showCreate, setShowCreate] = useState(false);
   const [linkingId, setLinkingId] = useState<number | null>(null);
   const [ecrIdInput, setEcrIdInput] = useState('');
@@ -298,30 +302,32 @@ export function RmaFeedbackTab({
               <th style={TH_STYLE}>整机与批次</th>
               <th style={TH_STYLE}>故障现象与根因</th>
               <th style={TH_STYLE}>等级 / 状态</th>
-              <th style={TH_STYLE}>研发闭环关联</th>
+              {showLinks && <th style={TH_STYLE}>研发闭环关联</th>}
               <th style={TH_STYLE}>操作</th>
             </tr>
           </thead>
           <tbody>
             {loading && rows.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                <td colSpan={showLinks ? 6 : 5} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
                   正在加载客诉 / RMA 回流台账...
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={6} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
+                <td colSpan={showLinks ? 6 : 5} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
                   当前筛选条件下暂无客诉或售后退货回流记录。
                 </td>
               </tr>
             ) : (
               rows.map((row) => (
-                <tr key={row.id}>
+                <tr key={row.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedId(row.id)}>
                   <td style={TD_STYLE}>
-                    <div style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 600 }}>
+                    <button type="button" aria-haspopup="dialog"
+                      style={{ background: 'none', border: 0, padding: 0, color: TEXT_PRIMARY, cursor: 'pointer',
+                        fontFamily: 'ui-monospace, monospace', fontWeight: 600, textAlign: 'left' }}>
                       {row.rma_code}
-                    </div>
+                    </button>
                     <div style={{ fontSize: 11, color: TEXT_MUTED, marginTop: 2 }}>
                       {formatShortDate(row.reported_at)}
                     </div>
@@ -349,45 +355,47 @@ export function RmaFeedbackTab({
                       <span>{RMA_STATUS_LABELS[row.status]}</span>
                     </div>
                   </td>
-                  <td style={TD_STYLE}>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      {row.linked_issue_id ? (
-                        <span
-                          data-testid={`rma-linked-issue-${row.id}`}
-                          style={{
-                            fontSize: 11,
-                            padding: '2px 7px',
-                            borderRadius: 6,
-                            border: BORDER_SUBTLE,
-                            backgroundColor: 'var(--accent)',
-                            color: 'var(--primary)',
-                            width: 'fit-content',
-                          }}
-                        >
-                          已转研发问题 #{row.linked_issue_id}
-                        </span>
-                      ) : (
-                        <span style={{ fontSize: 11, color: TEXT_MUTED }}>未转研发问题</span>
-                      )}
-                      {row.linked_ecr_id && (
-                        <span
-                          data-testid={`rma-linked-ecr-${row.id}`}
-                          style={{
-                            fontSize: 11,
-                            padding: '2px 7px',
-                            borderRadius: 6,
-                            border: BORDER_SUBTLE,
-                            backgroundColor: 'var(--accent)',
-                            color: 'var(--cs-brand)',
-                            width: 'fit-content',
-                          }}
-                        >
-                          已关联 ECR #{row.linked_ecr_id}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td style={TD_STYLE}>
+                  {showLinks && (
+                    <td style={TD_STYLE}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {row.linked_issue_id ? (
+                          <span
+                            data-testid={`rma-linked-issue-${row.id}`}
+                            style={{
+                              fontSize: 11,
+                              padding: '2px 7px',
+                              borderRadius: 6,
+                              border: BORDER_SUBTLE,
+                              backgroundColor: 'var(--accent)',
+                              color: 'var(--primary)',
+                              width: 'fit-content',
+                            }}
+                          >
+                            已转研发问题 #{row.linked_issue_id}
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: 11, color: TEXT_MUTED }}>未转研发问题</span>
+                        )}
+                        {row.linked_ecr_id && (
+                          <span
+                            data-testid={`rma-linked-ecr-${row.id}`}
+                            style={{
+                              fontSize: 11,
+                              padding: '2px 7px',
+                              borderRadius: 6,
+                              border: BORDER_SUBTLE,
+                              backgroundColor: 'var(--accent)',
+                              color: 'var(--cs-brand)',
+                              width: 'fit-content',
+                            }}
+                          >
+                            已关联 ECR #{row.linked_ecr_id}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  )}
+                  <td style={TD_STYLE} onClick={event => event.stopPropagation()}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                       <button
                         type="button"
@@ -443,6 +451,36 @@ export function RmaFeedbackTab({
           </tbody>
         </Table>
       </div>
+      {selected && (
+        <DetailSheet
+          open
+          swapKey={`rma_code-${selected.id}`}
+          title={selected.rma_code}
+          subtitle={`客诉回流 · ${RMA_SEVERITY_LABELS[selected.severity]} · ${RMA_STATUS_LABELS[selected.status]}`}
+          onRequestClose={() => setSelectedId(null)}
+          body={
+            <dl style={{ margin: 0, overflowWrap: 'anywhere' }}>
+              {[
+                ['产品型号', selected.product_model],
+                ['整机 SAP 料号', selected.product_sap_code],
+                ['机身序列号', selected.serial_no],
+                ['生产批次', selected.batch_code],
+                ['上报时间', formatShortDate(selected.reported_at)],
+                ['故障现象', selected.failure_symptom],
+                ['根因分类', RMA_ROOT_CAUSE_LABELS[selected.root_cause_category]],
+                ['研发问题', selected.linked_issue_id ? `#${selected.linked_issue_id}` : null],
+                ['关联 ECR', selected.linked_ecr_id ? `#${selected.linked_ecr_id}` : null],
+              ].map(([label, value]) => value ? (
+                <div key={label} className="cs-node-row">
+                  <dt className="cs-node-meta">{label}</dt>
+                  <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{value}</dd>
+                </div>
+              ) : null)}
+            </dl>
+          }
+          footer={<span className="cs-node-meta">跟进责任角色 · {selected.owner_name}</span>}
+        />
+      )}
     </div>
   );
 }
