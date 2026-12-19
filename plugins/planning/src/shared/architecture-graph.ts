@@ -47,6 +47,8 @@ export const REUSE_KINDS: NodeKind[] = ['platform', 'cbb', 'tech_platform'];
 
 const levels: readonly NodeKind[] = NODE_KINDS;
 export const nodeLevel = (node: Node) => levels.indexOf(node.kind);
+const sharedGroupKinds = new Set<NodeKind>(['industry_group', 'application_group']);
+const sharedItemKinds = new Set<NodeKind>(['industry', 'application']);
 const sharedKinds = new Set<NodeKind>(['industry_group', 'industry', 'application_group', 'application']);
 export const isSharedKind = (kind: NodeKind) => sharedKinds.has(kind);
 const bottomSharedKinds = new Set<NodeKind>(['cbb', 'tech_platform', 'core_tech']);
@@ -61,6 +63,7 @@ export type Node = ResolvedNode & { key: string; view: string; views: string[]; 
 export function architectureGraph(data: CompanyArchitecture, version: 'baseline' | 'owner' | 'changes') {
   const byNormalizedId = new Map<string, string>();
   const byNormalizedName = new Map<string, string>();
+  const canonicalNodeId = new Map<string, string>();
   const aliasToCanonical = new Map<string, string>();
 
   const entries = data.map(({ view, architecture: { baseline, owner } }) => ({
@@ -69,35 +72,46 @@ export function architectureGraph(data: CompanyArchitecture, version: 'baseline'
       .filter((node) => !(version === 'owner' && node.change === 'removed')),
   }));
 
+  const registerCanonical = (view: string, node: ResolvedNode, nameScope = '') => {
+    const idKey = `${node.kind}:${normalizeId(node.id)}`;
+    const trimmedName = normalizeName(node.name);
+    const nameKey = trimmedName ? `${node.kind}:${nameScope}${trimmedName}` : '';
+    const canonical = byNormalizedId.get(idKey) ?? (nameKey ? byNormalizedName.get(nameKey) : undefined) ?? idKey;
+    byNormalizedId.set(idKey, canonical);
+    if (nameKey && !byNormalizedName.has(nameKey)) byNormalizedName.set(nameKey, canonical);
+    if (!canonicalNodeId.has(canonical)) canonicalNodeId.set(canonical, node.id);
+    aliasToCanonical.set(`${view}:${node.kind}:${node.id}`, canonical);
+  };
+
   for (const { view, source } of entries) {
     for (const node of source) {
-      let canonical: string;
-      if (bottomSharedKinds.has(node.kind)) {
-        const idKey = `${node.kind}:${normalizeId(node.id)}`;
-        const trimmedName = normalizeName(node.name);
-        const nameKey = trimmedName ? `${node.kind}:${trimmedName}` : '';
-        canonical = byNormalizedId.get(idKey) ?? (nameKey ? byNormalizedName.get(nameKey) : undefined) ?? idKey;
-        byNormalizedId.set(idKey, canonical);
-        if (nameKey && !byNormalizedName.has(nameKey)) byNormalizedName.set(nameKey, canonical);
-      } else if (sharedKinds.has(node.kind)) {
-        canonical = `${node.kind}:${node.id}`;
+      if (sharedItemKinds.has(node.kind)) continue;
+      if (bottomSharedKinds.has(node.kind) || sharedGroupKinds.has(node.kind)) {
+        registerCanonical(view, node);
       } else {
-        canonical = `${view}:${node.kind}:${node.id}`;
+        aliasToCanonical.set(`${view}:${node.kind}:${node.id}`, `${view}:${node.kind}:${node.id}`);
       }
-      aliasToCanonical.set(`${view}:${node.kind}:${node.id}`, canonical);
     }
   }
 
   const resolveRef = (view: string, kind: string, id: string) => {
     const exact = aliasToCanonical.get(`${view}:${kind}:${id}`);
     if (exact) return exact;
-    if (bottomSharedKinds.has(kind as NodeKind)) {
+    if (bottomSharedKinds.has(kind as NodeKind) || sharedKinds.has(kind as NodeKind)) {
       const idKey = `${kind}:${normalizeId(id)}`;
       return byNormalizedId.get(idKey) ?? idKey;
     }
-    if (sharedKinds.has(kind as NodeKind)) return `${kind}:${id}`;
     return `${view}:${kind}:${id}`;
   };
+
+  for (const { view, source } of entries) {
+    for (const node of source) {
+      if (!sharedItemKinds.has(node.kind)) continue;
+      const parentKind = PARENT_KIND[node.kind];
+      const parentCanonical = node.parent && parentKind ? resolveRef(view, parentKind, node.parent) : '';
+      registerCanonical(view, node, `${parentCanonical}:`);
+    }
+  }
 
   const nodes = new Map<string, Node>();
   for (const { view, source } of entries) {
@@ -105,9 +119,11 @@ export function architectureGraph(data: CompanyArchitecture, version: 'baseline'
       const key = resolveRef(view, node.kind, node.id);
       const previous = nodes.get(key);
       const parentKind = PARENT_KIND[node.kind];
+      const parentCanonical = node.parent && parentKind ? resolveRef(view, parentKind, node.parent) : undefined;
+      const remappedParent = parentCanonical ? (canonicalNodeId.get(parentCanonical) ?? node.parent) : node.parent;
       const connections = [
         ...(previous?.connections ?? []),
-        ...(node.parent && parentKind ? [resolveRef(view, parentKind, node.parent)] : []),
+        ...(parentCanonical ? [parentCanonical] : []),
         ...node.platforms.map((platform) => resolveRef(view, 'platform', platform)),
         ...(node.links ?? []).map((link) => {
           const split = link.indexOf(':');
@@ -115,8 +131,10 @@ export function architectureGraph(data: CompanyArchitecture, version: 'baseline'
         }),
       ];
       const displayed = previous && (previous.change || !node.change) ? previous : node;
+      const id = previous?.id ?? canonicalNodeId.get(key) ?? node.id;
+      const parent = previous?.parent ?? remappedParent;
       const views = [...new Set([...(previous?.views ?? []), view])];
-      nodes.set(key, { ...displayed, view: previous?.view ?? view, views, key, connections: [...new Set(connections)] });
+      nodes.set(key, { ...displayed, id, parent, view: previous?.view ?? view, views, key, connections: [...new Set(connections)] });
     }
   }
 

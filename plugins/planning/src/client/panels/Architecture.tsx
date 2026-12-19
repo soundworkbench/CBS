@@ -255,12 +255,11 @@ function ArchitectureContent({ data, company, container }: {
       </div>;
     }
 
-    const colCount = groups.length + (orphans.length ? 1 : 0);
-    return <div className="plan-waist-columns" style={{ gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` }}>
+    return <div className="plan-waist-columns">
       {groups.map(group => {
         const children = items.filter(item => item.parent === group.id);
         const scrollable = children.length > 4;
-        return <div className="plan-waist-col" key={group.key}>
+        return <div className="plan-waist-col plan-waist-group" key={group.key}>
           <div className="plan-waist-col-head">{nodeButton(group, 'group')}</div>
           {children.length > 0 && <div className={`plan-waist-subgrid${scrollable ? ' plan-waist-subgrid-scroll' : ''}`}
             data-scrollable={scrollable ? 'true' : undefined}>
@@ -268,7 +267,7 @@ function ArchitectureContent({ data, company, container }: {
           </div>}
         </div>;
       })}
-      {orphans.length > 0 && <div className="plan-waist-col" key="__orphans">
+      {orphans.length > 0 && <div className="plan-waist-col plan-waist-group" key="__orphans">
         <div className={`plan-waist-subgrid${orphans.length > 4 ? ' plan-waist-subgrid-scroll' : ''}`}
           data-scrollable={orphans.length > 4 ? 'true' : undefined}>
           {orphans.map(item => nodeButton(item, 'sub'))}
@@ -471,7 +470,7 @@ function ArchitectureContent({ data, company, container }: {
             <span>{products.map(item => item.name).join('、') || '暂无关联整机'}</span>
           </li>;
         })}</ol> :
-        <div ref={board} className="plan-waist" role="region" aria-label="细腰架构" tabIndex={0}
+        <div ref={board} className="plan-waist plan-waist-diagram" role="region" aria-label="细腰架构" tabIndex={0}
           onClick={event => {
             if ((selected || selectedLine) && !(event.target as HTMLElement).closest('button')) select('');
           }}>

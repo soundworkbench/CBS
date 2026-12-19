@@ -305,14 +305,29 @@
   color: var(--foreground);
   box-shadow: var(--shadow-card);
 }
-.plan-waist {
-  overflow-x: auto;
+.plan-waist,
+.plan-waist-diagram {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   padding: 4px 0;
+  box-sizing: border-box;
 }
 .plan-waist-stage {
-  min-width: 960px;
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
+}
+@media (max-width: 1279px) {
+  .plan-waist,
+  .plan-waist-diagram {
+    overflow-x: auto;
+  }
+  .plan-waist-stage {
+    min-width: 820px;
+  }
 }
 .plan-waist-layer {
   display: grid;
@@ -391,18 +406,33 @@
 }
 .plan-waist-columns {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
   align-items: start;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
-.plan-waist-col {
+.plan-waist-col,
+.plan-waist-group {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  padding: 0 10px;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  padding: 6px;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--muted) 45%, var(--card));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
 }
-.plan-waist-col:first-child { padding-left: 0; }
-.plan-waist-col:last-child { padding-right: 0; }
-.plan-waist-col + .plan-waist-col { border-left: 1px solid var(--border); }
+.plan-waist-col-head,
 .plan-waist-col-head > .sw-hover-anchor,
 .plan-waist-subgrid > .sw-hover-anchor,
 .plan-waist-grid > .sw-hover-anchor,
@@ -413,14 +443,22 @@
 .plan-reuse .sw-hover-anchor {
   display: block;
   min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .plan-waist-subgrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 104px), 1fr));
   gap: 5px;
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .plan-waist-subgrid-scroll {
   max-height: 155px;
+  overflow-x: hidden;
   overflow-y: auto;
   padding-right: 2px;
 }
@@ -468,8 +506,9 @@
 .plan-waist-product-items { gap: 5px; }
 .plan-waist-product-items-scroll {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
   max-height: 220px;
+  overflow-x: hidden;
   overflow-y: auto;
   padding-right: 2px;
   align-content: start;
@@ -515,33 +554,55 @@
   font-size: 12px;
   text-align: center;
 }
-.plan-main .plan-waist-node[data-slot="button"] {
+.plan-main .plan-waist-node[data-slot="button"],
+.plan-waist .plan-waist-node[data-slot="button"] {
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
   height: auto;
   padding: 6px 9px;
   font-size: 13px;
   line-height: 1.35;
   text-align: start;
   white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
   transition: opacity var(--plan-motion), background-color var(--plan-motion), border-color var(--plan-motion);
 }
-.plan-main .plan-waist-node--group[data-slot="button"] {
+.plan-main .plan-waist-node--group[data-slot="button"],
+.plan-waist .plan-waist-node--group[data-slot="button"] {
+  min-width: 0;
   width: 100%;
+  max-width: 100%;
+  height: auto;
   padding: 6px 8px;
   font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
   background: var(--muted);
 }
-.plan-main .plan-waist-node--sub[data-slot="button"] {
+.plan-main .plan-waist-node--sub[data-slot="button"],
+.plan-waist .plan-waist-node--sub[data-slot="button"] {
+  min-width: 0;
   width: 100%;
+  max-width: 100%;
+  height: auto;
   padding: 5px 7px;
   font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  box-sizing: border-box;
 }
 .plan-main .plan-waist-node--family[data-slot="button"] {
   width: 100%;
@@ -574,10 +635,17 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
 }
-.plan-node-name { overflow: hidden; text-overflow: ellipsis; }
+.plan-node-name {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .plan-waist-node .sw-status-pill {
   font-size: 10px;
   padding: 0 5px;
