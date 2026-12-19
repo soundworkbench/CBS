@@ -104,6 +104,7 @@ export async function viewerDatabase(ctx: ActionContext, db: Database) {
   return forProjectViewer(db, {
     userId: actor.userId,
     roles: actor.effectiveRoles,
+    tenantId: String(ctx.state.tenantId ?? ''),
     displayName: user?.nickname || user?.username,
     loadDisplayName: () => resolveSafeUserDisplayName(db, actor.userId),
   });

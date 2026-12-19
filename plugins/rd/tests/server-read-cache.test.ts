@@ -27,7 +27,10 @@ import {
   DEFAULT_READ_CACHE_TTL_MS,
   RdReadCache,
 } from '../src/server/read-cache';
-import { ensurePlmScaleIndexes } from '../src/server/sap-plm-service';
+import { forProjectViewer, projectScope } from '../src/server/project-scope';
+import { listParts } from '../src/server/plm/parts-service';
+import { listIpdReviewFlows } from '../src/server/ipd-ops/reviews-service';
+import { ensurePlmScaleIndexes, RD_PG_SCALE_INDEX_STATEMENTS } from '../src/server/sap-plm-service';
 import { PluginRdWorkbenchServer } from '../src/server/plugin';
 
 function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
@@ -327,6 +330,75 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
       expect(await catalog()).toBe(1);
     },
   );
+
+  it('reuses member assignments across requests and retires scoped responses on reassignment and expiry', async () => {
+    const db = createTestDb();
+    const cache = new RdReadCache();
+    for (const id of ['member_a', 'member_b']) db.seedRole(id, 'rd_member');
+    const task = { project_id: 'WI-100', assignee_user_id: 'member_a' };
+    await db.getCollection('rd_ipd_tasks').model.create(task);
+    const stored = db.tables.get('rd_ipd_tasks')[0];
+    const read = async (id: string, page = 1) => {
+      const scoped = forProjectViewer(db, { userId: id, roles: ['rd_member'] });
+      const ctx = makeCtx(scoped, id, { query: { page } });
+      await cache.wrap('ipdTasksList', async (c) => {
+        c.body = { data: [...(await projectScope(scoped)!.visible()).codes] };
+      }, scoped)(ctx, async () => {});
+      return ctx.body.data;
+    };
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    try {
+      expect(await read('member_a')).toEqual(['WI-100']);
+      expect(await read('member_a')).toEqual(['WI-100']);
+      expect(cache.getStats().hits).toBe(1);
+      expect(await read('member_a', 2)).toEqual(['WI-100']);
+      expect(db.findAllCounts.get('rd_projects')).toBe(1);
+      expect(await read('member_b')).toEqual([]);
+      await cache.wrap('ipdTasksUpdate', async () => {
+        stored.assignee_user_id = 'member_b';
+      }, db)(makeCtx(db, 'member_a'), async () => {});
+      expect(await read('member_a')).toEqual([]);
+      expect(await read('member_b')).toEqual(['WI-100']);
+      stored.assignee_user_id = 'member_a';
+      clock.mockReturnValue(115_000);
+      expect(await read('member_b')).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('shares only global parts facets across pages for five minutes and invalidates on PLM writes', async () => {
+    const db = createTestDb();
+    const cache = new RdReadCache();
+    db.sequelize.getDialect = () => 'postgres';
+    let scans = 0;
+    db.sequelize.query = async (sql: string) => {
+      if (sql.includes('GROUP BY 1')) {
+        scans++;
+        return [[{ code: 'ROH', count: scans, sap_live_parts: scans, seed_parts: 0 }], {}];
+      }
+      return [[], {}];
+    };
+    const page = (page: number) => listParts(db, { page, pageSize: 1 });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    try {
+      const [one, two] = await Promise.all([page(1), page(2)]);
+      expect(scans).toBe(1);
+      one.facets.productTypes.length = 0;
+      expect(two.facets.productTypes[0].count).toBe(1);
+      clock.mockReturnValue(399_999);
+      expect((await page(3)).total).toBe(1);
+      clock.mockReturnValue(400_000);
+      expect((await page(1)).total).toBe(2);
+      for (const action of ['syncSapPlm', 'plmCreatePart', 'plmUpdatePart', 'plmPartBulkEnrich']) {
+        const previous = scans;
+        await cache.wrap(action, async () => {}, db)(makeCtx(db, 'editor', { method: 'POST' }), async () => {});
+        expect((await page(1)).facets.sapLiveParts).toBe(previous + 1);
+      }
+    } finally {
+      clock.mockRestore();
+    }
+  });
 
   it('never coalesces or shares general project queries between equal-role users', async () => {
     const db = createTestDb();
@@ -849,21 +921,47 @@ describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
         CREATE TABLE rd_plm_bom_headers (material TEXT, plant TEXT, data_source TEXT, product_type TEXT, item_count INT);
         CREATE TABLE rd_plm_bom_rows (bom_key TEXT, parent_material TEXT, child_material TEXT);
         CREATE TABLE rd_plm_bom_baselines (material TEXT);
-        CREATE TABLE rd_plm_files (file_id TEXT, sap_code TEXT, lifecycle TEXT, version TEXT);
+        CREATE TABLE rd_plm_files (id INT, uploaded_at TIMESTAMPTZ, file_id TEXT, sap_code TEXT, lifecycle TEXT, version TEXT);
         CREATE TABLE rd_plm_quality_issues (material TEXT, status TEXT);
         CREATE TABLE rd_plm_compliance_certs (material TEXT, expires_at TEXT);
         CREATE TABLE rd_plm_requirements (record_type TEXT, material TEXT);
         CREATE TABLE rd_plm_file_markups (file_id TEXT, sap_code TEXT);
         CREATE TABLE rd_plm_ecns (id INT);
         CREATE TABLE rd_projects (work_item_id TEXT);
-        CREATE TABLE rd_workflow_nodes (project_work_item_id TEXT, node_type TEXT);
+        CREATE TABLE rd_workflow_nodes (project_work_item_id TEXT, node_type TEXT, stage_key TEXT,
+          node_key TEXT, archived BOOLEAN);
+        INSERT INTO rd_workflow_nodes VALUES ('A','gate','dev','old',true), ('A','gate','dev','current',false),
+          ('A','gate','dev','legacy',null);
+        CREATE TABLE rd_insight_recommendations (status TEXT, priority TEXT, updated_at TIMESTAMPTZ);
         CREATE TABLE rd_ipd_timesheets (submitted_by_user_id TEXT, entry_date TEXT);
-        CREATE TABLE rd_ipd_tasks (project_id TEXT, status TEXT);
-        CREATE TABLE rd_ipd_issues (project_id TEXT, status TEXT);
+        CREATE TABLE rd_ipd_tasks (project_id TEXT, status TEXT, "updatedAt" TIMESTAMPTZ);
+        CREATE TABLE rd_ipd_issues (project_id TEXT, status TEXT, "updatedAt" TIMESTAMPTZ);
         CREATE TABLE rd_rma_feedbacks (id INT);
       `);
-      await ensurePlmScaleIndexes(db);
-      await ensurePlmScaleIndexes(db);
+      const warn = vi.fn();
+      await ensurePlmScaleIndexes(db, { warn });
+      await ensurePlmScaleIndexes(db, { warn });
+      expect(warn.mock.calls).toEqual([]);
+      const names = RD_PG_SCALE_INDEX_STATEMENTS.map(sql => {
+        const name = /^CREATE INDEX IF NOT EXISTS (\w+) ON /.exec(sql)![1];
+        expect(Buffer.byteLength(name)).toBeLessThanOrEqual(55);
+        return name;
+      });
+      expect(new Set(names).size).toBe(7 + 8);
+      const indexes = await pg.query<{ indexname: string }>('SELECT indexname FROM pg_indexes');
+      expect(indexes.rows.map(row => row.indexname)).toEqual(expect.arrayContaining(names));
+      const activeDb = createTestDb(pg);
+      activeDb.sequelize.literal = (sql: string) => sql;
+      const nodeModel = activeDb.getCollection('rd_workflow_nodes').model;
+      nodeModel.findAll = vi.fn(async (opts: any) => {
+        expect(opts.raw).toBe(true);
+        expect(opts.attributes).not.toContain('raw_json');
+        const predicate = opts.where[Symbol.for('and')];
+        expect(predicate).toBe('archived IS NOT TRUE');
+        return (await pg.query('SELECT * FROM rd_workflow_nodes WHERE ' + predicate)).rows;
+      });
+      const flows = await listIpdReviewFlows(activeDb);
+      expect(flows.items.map(row => row.nodeKey).sort()).toEqual(['current', 'legacy']);
       const idxCheck = await pg.query(
         `SELECT indexname FROM pg_indexes WHERE indexname IN (
           'idx_rd_plm_bom_headers_src_type',
