@@ -7,7 +7,7 @@ import {
 import { PlanningStatus } from '../ui/status';
 import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeField, type NodeKind } from '../../shared/legacy/architecture-version';
 import {
-  architectureGraph, architectureLayers, isSharedKind, nodeLevel, REUSE_KINDS,
+  architectureGraph, architectureLayers, isBottomSharedKind, isSharedKind, nodeLevel, REUSE_KINDS,
   type ArchitectureLayer, type Node,
 } from '../../shared/architecture-graph';
 import type { CompanyArchitecture } from '../../shared/panels';
@@ -16,8 +16,14 @@ import { DataState, useData } from '../api';
 import { ProductWorkbenchLink, VersionSummary, versionOptions, changeLabels, type ProductVersion } from './ProductVersions';
 
 const route = planningPath + '/products/architecture';
-const lineLabel = (node: Node) => ARCHITECTURE_VIEWS.find(item => item.view === node.view)?.label ?? node.view;
+const LINE_SELECTION_PREFIX = '__line__:';
+const viewLabel = (view: string) => ARCHITECTURE_VIEWS.find(item => item.view === view)?.label ?? view;
+const lineLabels = (node: Node) => (node.views.length ? node.views : [node.view]).map(viewLabel).join('、');
 const isPlatform = (node: Node) => REUSE_KINDS.includes(node.kind);
+const supportCountOf = (node: Node, products?: Node[]) => Math.max(node.productCount ?? 0, products?.length ?? 0);
+const companyDiagramKinds = new Set<NodeKind>([
+  'industry_group', 'industry', 'application_group', 'application', 'family', 'cbb', 'tech_platform', 'core_tech',
+]);
 
 const previousLabels: Record<string, string> = {
   name: '名称', status: '状态', note: '备注', parent: '归属', platforms: '平台', links: '关联', estimate: '规模估算',
@@ -33,7 +39,7 @@ function ownership(node: Node, direct: Node[]) {
   const parent = node.parent && (direct.find(item => item.kind === PARENT_KIND[node.kind] && item.id === node.parent)?.name ?? node.parent);
   const platforms = node.platforms.map(id => direct.find(item => item.kind === 'platform' && item.id === id)?.name ?? id);
   const shared = isSharedKind(node.kind);
-  return [shared ? '公司' : lineLabel(node), parent, ...platforms].filter(Boolean).join(' · ') || '—';
+  return [shared ? '公司' : lineLabels(node), parent, ...platforms].filter(Boolean).join(' · ') || '—';
 }
 
 function NodePreview({ node, graph }: { node: Node; graph: ReturnType<typeof architectureGraph> }) {
@@ -41,10 +47,13 @@ function NodePreview({ node, graph }: { node: Node; graph: ReturnType<typeof arc
   const upstream = links.filter(item => nodeLevel(item) < nodeLevel(node)).length;
   const downstream = links.filter(item => nodeLevel(item) > nodeLevel(node)).length;
   const peers = links.length - upstream - downstream;
+  const showSupport = isPlatform(node) || node.productCount !== undefined;
+  const supported = showSupport ? supportCountOf(node, isPlatform(node) ? graph.products(node) : undefined) : null;
   return <>
     <strong>{node.name}</strong>
     <div>归属 · {ownership(node, graph.direct.get(node.key)!)}</div>
     <div>上游 {upstream} · 下游 {downstream}{peers > 0 && ' · 同级 ' + peers}</div>
+    {supported !== null && <div>支撑产品 · {supported} 款</div>}
     {node.note && <div>{node.note}</div>}
   </>;
 }
@@ -84,23 +93,60 @@ function ArchitectureContent({ data, company, container }: {
   const layers = useMemo(() => architectureLayers(company), [company]);
   const graph = useMemo(() => architectureGraph(data, version), [data, version]);
   const { nodes } = graph;
-  const selected = nodes.find(({ key }) => key === selection);
-  const related = useMemo(() => selected && graph.trace(selected), [graph, selected]);
+  const productLines = useMemo(() => data.map(({ view }) => ({ view, label: viewLabel(view) })), [data]);
+  const selectedLine = company && selection.startsWith(LINE_SELECTION_PREFIX)
+    ? selection.slice(LINE_SELECTION_PREFIX.length)
+    : '';
+  const selectedLineInfo = selectedLine ? productLines.find(item => item.view === selectedLine) : undefined;
+  const selected = selectedLine ? undefined : nodes.find(({ key }) => key === selection);
+  const related = useMemo(() => {
+    if (selected) return graph.trace(selected);
+    if (!selectedLine) return undefined;
+    const set = new Set<Node>();
+    for (const node of nodes) {
+      if (!isSharedKind(node.kind) && !isBottomSharedKind(node.kind) && node.view === selectedLine) {
+        for (const item of graph.trace(node)) set.add(item);
+      }
+    }
+    for (const node of nodes) {
+      if (isBottomSharedKind(node.kind) && node.views.includes(selectedLine)) set.add(node);
+    }
+    return set;
+  }, [graph, nodes, selected, selectedLine]);
+  const lineRelated = (view: string): boolean | undefined => {
+    if (!related) return undefined;
+    if (selectedLine) return selectedLine === view;
+    return [...related].some(node =>
+      !isSharedKind(node.kind) && !isBottomSharedKind(node.kind) && node.view === view,
+    ) || (!!selected && isBottomSharedKind(selected.kind) && selected.views.includes(view));
+  };
   const direct = selected ? graph.direct.get(selected.key)! : [];
   const reuse = useMemo(() => new Map(nodes.filter(isPlatform).map(node => [node, graph.products(node)])), [graph, nodes]);
   const needle = query.trim().toLocaleLowerCase();
   const matches = (node: Node) => (!kinds.length || kinds.includes(node.kind)) &&
     (node.name.toLocaleLowerCase().includes(needle) || node.id.toLocaleLowerCase().includes(needle));
-  const candidates = ranking ? [...reuse.keys()] : nodes;
+  const candidates = ranking
+    ? [...reuse.keys()]
+    : company
+      ? nodes.filter(node => companyDiagramKinds.has(node.kind))
+      : nodes;
   const shown = candidates.filter(matches);
-  const visible = !ranking && related ? nodes.filter(node => related.has(node) || matches(node)) : shown;
-  const ranked = ranking ? [...shown].sort((a, b) => reuse.get(b)!.length - reuse.get(a)!.length) : [];
-  const maximum = Math.max(1, ...ranked.map(node => reuse.get(node)!.length));
+  const visible = !ranking && related ? candidates.filter(node => related.has(node) || matches(node)) : shown;
+  const matchedLines = company && !ranking
+    ? productLines.filter(line => !kinds.length && (!needle ||
+      line.label.toLocaleLowerCase().includes(needle) || line.view.toLocaleLowerCase().includes(needle)))
+    : [];
+  const visibleLines = company && !ranking
+    ? (related ? productLines.filter(line => lineRelated(line.view) || matchedLines.includes(line)) : matchedLines)
+    : [];
+  const hasMatches = shown.length > 0 || visibleLines.length > 0;
+  const ranked = ranking ? [...shown].sort((a, b) => supportCountOf(b, reuse.get(b)) - supportCountOf(a, reuse.get(a))) : [];
+  const maximum = Math.max(1, ...ranked.map(node => supportCountOf(node, reuse.get(node))));
   const board = React.useRef<HTMLDivElement>(null);
 
   React.useLayoutEffect(() => {
-    if (!selected) return;
-    board.current?.querySelectorAll<HTMLElement>('.plan-waist-subgrid-scroll').forEach(list => {
+    if (!selected && !selectedLine) return;
+    board.current?.querySelectorAll<HTMLElement>('.plan-waist-subgrid-scroll, .plan-waist-product-items-scroll').forEach(list => {
       const target = list.querySelector<HTMLElement>('[aria-pressed="true"]') ??
         list.querySelector<HTMLElement>('[data-related="true"]');
       if (!target) return;
@@ -108,7 +154,7 @@ function ArchitectureContent({ data, company, container }: {
       const item = target.getBoundingClientRect();
       if (item.top < box.top || item.bottom > box.bottom) list.scrollTop += item.top - box.top - 8;
     });
-  }, [selected]);
+  }, [selected, selectedLine]);
 
   const counts = data.reduce((sum, item) => {
     const changes = item.architecture.owner.counts;
@@ -126,10 +172,10 @@ function ArchitectureContent({ data, company, container }: {
     const products = reuse.get(node);
     const change = version === 'changes' && node.change ? changeLabels[node.change] : '';
     const isPlanned = node.status.trim() === '规划中';
-    const supportCount = node.productCount !== undefined || products ? (node.productCount ?? products?.length ?? 0) : null;
+    const supportCount = node.productCount !== undefined || products ? supportCountOf(node, products) : null;
+    const showSupportBadge = variant === 'reuse' && supportCount !== null;
     const isRelated = related ? related.has(node) : undefined;
     const isDimmed = related ? !related.has(node) : false;
-    const showLine = company && variant === 'waist';
     const showReuseMeta = variant === 'reuse';
 
     const trigger = <Button variant="ghost" type="button"
@@ -151,17 +197,46 @@ function ArchitectureContent({ data, company, container }: {
         {isPlanned && <PlanningStatus value={node.status} />}
         {change && <strong className="plan-node-change">{change}</strong>}
       </span>
-      {(showReuseMeta || showLine || supportCount !== null) && <span className="plan-node-meta">
+      {(showReuseMeta || showSupportBadge) && <span className="plan-node-meta">
         {showReuseMeta && <>
-          {company && !isSharedKind(node.kind) && lineLabel(node) + ' · '}
+          {company && !isSharedKind(node.kind) && lineLabels(node) + ' · '}
           {NODE_KIND_LABELS[node.kind]}
         </>}
-        {showLine && <span>{lineLabel(node)}</span>}
-        {supportCount !== null && <Badge variant="secondary">支撑 {supportCount} 款</Badge>}
+        {showSupportBadge && <Badge variant="secondary">支撑 {supportCount} 款</Badge>}
       </span>}
     </Button>;
-    return <WorkbenchHoverCard key={node.key} trigger={trigger} disabled={detailsOpen && !!selected}>
+    return <WorkbenchHoverCard key={node.key} trigger={trigger} disabled={detailsOpen && !!(selected || selectedLine)}>
       <NodePreview node={node} graph={graph} />
+    </WorkbenchHoverCard>;
+  }
+
+  function lineWaistButton(line: { view: string; label: string }) {
+    const isRelated = lineRelated(line.view);
+    const isDimmed = isRelated === false;
+    const familyCount = nodes.filter(node => node.kind === 'family' && node.view === line.view).length;
+    const platformCount = nodes.filter(node => node.kind === 'platform' && node.view === line.view).length;
+    const trigger = <Button variant="ghost" type="button"
+      className="plan-waist-node plan-waist-node--waist plan-waist-node--line"
+      aria-haspopup="dialog"
+      data-kind="line"
+      data-view={line.view}
+      aria-label={line.label}
+      aria-pressed={selectedLine === line.view}
+      data-related={isRelated}
+      data-dimmed={isDimmed ? 'true' : undefined}
+      onClick={event => {
+        event.stopPropagation();
+        select(LINE_SELECTION_PREFIX + line.view);
+        setDetailsOpen(true);
+      }}>
+      <span className="plan-node-main">
+        <span className="plan-node-name">{line.label}</span>
+      </span>
+    </Button>;
+    return <WorkbenchHoverCard key={LINE_SELECTION_PREFIX + line.view} trigger={trigger} disabled={detailsOpen && !!(selected || selectedLine)}>
+      <strong>{line.label}</strong>
+      <div>产品族 {familyCount} · 产品平台 {platformCount}</div>
+      <div>点击高亮产线链路并查看详情</div>
     </WorkbenchHoverCard>;
   }
 
@@ -205,37 +280,27 @@ function ArchitectureContent({ data, company, container }: {
   function renderProductLayer(layerNodes: Node[]) {
     if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
     if (company) {
+      const familiesOnly = layerNodes.filter(node => node.kind === 'family');
+      if (!familiesOnly.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
       const byView = new Map<string, Node[]>();
-      for (const node of layerNodes) {
-        const bucket = byView.get(node.view) ?? [];
-        bucket.push(node);
-        byView.set(node.view, bucket);
+      for (const { view } of productLines) {
+        const bucket = familiesOnly.filter(node => node.view === view);
+        if (bucket.length) byView.set(view, bucket);
       }
-      return <div className="plan-waist-product-cards">
-        {[...byView.entries()].map(([view, viewNodes]) => {
-          const families = viewNodes.filter(node => node.kind === 'family');
-          const children = viewNodes.filter(node => node.kind === 'system' || node.kind === 'asset');
-          const familyIds = new Set(families.map(family => family.id));
-          const orphans = children.filter(child => !child.parent || !familyIds.has(child.parent));
-          const label = ARCHITECTURE_VIEWS.find(item => item.view === view)?.label ?? view;
-          return <div className="plan-waist-product-card" key={view} data-group-view={view}>
-            <div className="plan-waist-card-title">{label}</div>
+      for (const node of familiesOnly) {
+        if (!byView.has(node.view)) byView.set(node.view, familiesOnly.filter(item => item.view === node.view));
+      }
+      const columns = [...byView.entries()];
+      return <div className="plan-waist-product-cards plan-waist-product-cards--company"
+        style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}>
+        {columns.map(([view, families]) => (
+          <div className="plan-waist-product-card" key={view} data-group-view={view}>
+            <div className="plan-waist-card-title">{viewLabel(view)}</div>
             <div className="plan-waist-family-stack">
-              {families.map(family => {
-                const members = children.filter(child => child.parent === family.id);
-                return <div className="plan-waist-family-group" key={family.key}>
-                  {nodeButton(family, 'family')}
-                  {members.length > 0 && <div className="plan-waist-product-items">
-                    {members.map(member => nodeButton(member, 'product'))}
-                  </div>}
-                </div>;
-              })}
-              {orphans.length > 0 && <div className="plan-waist-product-items">
-                {orphans.map(member => nodeButton(member, 'product'))}
-              </div>}
+              {families.map(family => nodeButton(family, 'family'))}
             </div>
-          </div>;
-        })}
+          </div>
+        ))}
       </div>;
     }
 
@@ -247,15 +312,18 @@ function ArchitectureContent({ data, company, container }: {
     return <div className="plan-waist-product-cards">
       {families.map(family => {
         const members = children.filter(child => child.parent === family.id);
+        const scrollable = members.length > 12;
         return <div className="plan-waist-product-card" key={family.key}>
           <div className="plan-waist-card-head">{nodeButton(family, 'family')}</div>
-          {members.length > 0 && <div className="plan-waist-product-items">
+          {members.length > 0 && <div className={`plan-waist-product-items${scrollable ? ' plan-waist-product-items-scroll' : ''}`}
+            data-scrollable={scrollable ? 'true' : undefined}>
             {members.map(member => nodeButton(member, 'product'))}
           </div>}
         </div>;
       })}
       {orphans.length > 0 && <div className="plan-waist-product-card" key="__orphans">
-        <div className="plan-waist-product-items">
+        <div className={`plan-waist-product-items${orphans.length > 12 ? ' plan-waist-product-items-scroll' : ''}`}
+          data-scrollable={orphans.length > 12 ? 'true' : undefined}>
           {orphans.map(member => nodeButton(member, 'product'))}
         </div>
       </div>}
@@ -263,6 +331,13 @@ function ArchitectureContent({ data, company, container }: {
   }
 
   function renderLayerBody(layer: ArchitectureLayer) {
+    if (layer.id === 'waist' && company) {
+      if (!visibleLines.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
+      return <div className="plan-waist-grid plan-waist-grid--lines"
+        style={{ gridTemplateColumns: `repeat(${visibleLines.length}, minmax(0, 1fr))` }}>
+        {visibleLines.map(lineWaistButton)}
+      </div>;
+    }
     const layerNodes = layer.kinds.flatMap(kind => visible.filter(node => node.kind === kind));
     if (layer.id === 'industry') return renderGroupedLayer(layerNodes, 'industry_group', 'industry');
     if (layer.id === 'application') return renderGroupedLayer(layerNodes, 'application_group', 'application');
@@ -282,53 +357,91 @@ function ArchitectureContent({ data, company, container }: {
         {versions.map(({ value, label }) => <TabsTrigger value={value} key={value}>{label}</TabsTrigger>)}
       </TabsList>
       <WorkbenchFacetedFilter title="节点类型" value={kinds} onChange={next => { setKinds(next); select(''); }}
-        options={NODE_KINDS.filter(item => !ranking || REUSE_KINDS.includes(item)).map(value =>
+        options={NODE_KINDS.filter(item => ranking ? REUSE_KINDS.includes(item) : (!company || companyDiagramKinds.has(item))).map(value =>
           ({ value, label: NODE_KIND_LABELS[value], count: candidates.filter(node => node.kind === value).length }))} />
-      {selected && <Button size="sm" variant="ghost" onClick={() => select('')}>清除高亮</Button>}
+      {(selected || selectedLine) && <Button size="sm" variant="ghost" onClick={() => select('')}>清除高亮</Button>}
+      {selectedLineInfo && <a className="plan-waist-line-link" href={route + '/' + selectedLineInfo.view}>
+        进入{selectedLineInfo.label}视图
+      </a>}
     </>,
     onReset: kinds.length ? () => setKinds([]) : undefined,
     summary: <>匹配 {shown.length} / {candidates.length} 个节点
       <VersionSummary version={version} counts={counts} comparison="变更对照" /></>,
   };
 
-  const details = selected && detailsOpen && <Sheet open onOpenChange={setDetailsOpen}>
+  const selectedSupportCount = selected && (reuse.has(selected) || selected.productCount !== undefined)
+    ? supportCountOf(selected, reuse.get(selected))
+    : null;
+
+  const details = (selected || selectedLineInfo) && detailsOpen && <Sheet open onOpenChange={setDetailsOpen}>
     <SheetPortal container={container}>
       <div className="plan-modal-layer">
         <SheetContent side="right" className="plan-dialog plan-row-drawer" showCloseButton={false} aria-describedby={undefined}>
           <SheetHeader className="plan-dialog-heading plan-drawer-header">
-            <SheetTitle>{selected.name}</SheetTitle>
+            <SheetTitle>{selected ? selected.name : selectedLineInfo!.label}</SheetTitle>
             <SheetClose asChild><Button variant="ghost" size="sm">关闭详情</Button></SheetClose>
           </SheetHeader>
           <div className="plan-dialog-content">
-            <dl className="plan-fields">
-              <dt>类型</dt><dd>{NODE_KIND_LABELS[selected.kind]}</dd>
-              <dt>编号</dt><dd>{selected.id}</dd>
-              <dt>归属</dt><dd>{ownership(selected, direct)}</dd>
-              <dt>直接关联</dt><dd>{direct.map(item => item.name).join('、') || '—'}</dd>
-              {reuse.has(selected) && <><dt>关联产品</dt><dd>{reuse.get(selected)!.map(item => item.name).join('、') || '—'}</dd></>}
-              <dt>状态</dt><dd><PlanningStatus value={selected.status} /></dd>
-              <dt>备注</dt><dd>{selected.note || '—'}</dd>
-              {selected.estimate && <><dt>规模估算</dt><dd>{selected.estimate.value} {selected.estimate.unit}</dd></>}
-            </dl>
-            <h3>关联链路</h3>
-            <dl className="plan-fields">
-              {layers.map(({ id, label, kinds: layerKinds }) => {
-                const chain = nodes.filter(item => related?.has(item) && layerKinds.includes(item.kind));
-                return <React.Fragment key={id}>
-                  <dt>{label}</dt>
-                  <dd>{chain.length ? chain.map(item =>
-                    <div key={item.key}>{item.name} · {item.id}{company && !isSharedKind(item.kind) && ' · ' + lineLabel(item)}
-                      {item.change && ' · ' + changeLabels[item.change]}</div>) : '—'}</dd>
-                </React.Fragment>;
-              })}
-            </dl>
-            <h3>版本变更</h3>
-            <p>{versions.find(item => item.value === version)?.label} · {selected.change ? changeLabels[selected.change] : version === 'baseline' ? '基线记录' : '无变更'}</p>
-            {selected.was && <dl className="plan-fields">
-              {Object.entries(selected.was).map(([key, value]) => <React.Fragment key={key}>
-                <dt>原{previousLabels[key] ?? key}</dt><dd>{previousValue(value)} → {previousValue(selected[key as NodeField])}</dd>
-              </React.Fragment>)}
-            </dl>}
+            {selected ? <>
+              <dl className="plan-fields">
+                <dt>类型</dt><dd>{NODE_KIND_LABELS[selected.kind]}</dd>
+                <dt>编号</dt><dd>{selected.id}</dd>
+                <dt>归属</dt><dd>{ownership(selected, direct)}</dd>
+                <dt>直接关联</dt><dd>{direct.map(item => item.name).join('、') || '—'}</dd>
+                {selectedSupportCount !== null && <><dt>支撑产品</dt><dd>支撑 {selectedSupportCount} 款</dd></>}
+                {reuse.has(selected) && <><dt>关联产品</dt><dd>{reuse.get(selected)!.map(item => item.name).join('、') || '—'}</dd></>}
+                <dt>状态</dt><dd><PlanningStatus value={selected.status} /></dd>
+                <dt>备注</dt><dd>{selected.note || '—'}</dd>
+                {selected.estimate && <><dt>规模估算</dt><dd>{selected.estimate.value} {selected.estimate.unit}</dd></>}
+              </dl>
+              <h3>关联链路</h3>
+              <dl className="plan-fields">
+                {layers.map(({ id, label, kinds: layerKinds }) => {
+                  if (id === 'waist' && company) {
+                    const relatedLines = productLines.filter(line => lineRelated(line.view));
+                    return <React.Fragment key={id}>
+                      <dt>{label}</dt>
+                      <dd>{relatedLines.length ? relatedLines.map(line =>
+                        <div key={line.view}><a href={route + '/' + line.view}>{line.label}</a></div>) : '—'}</dd>
+                    </React.Fragment>;
+                  }
+                  const chain = nodes.filter(item => related?.has(item) && layerKinds.includes(item.kind));
+                  return <React.Fragment key={id}>
+                    <dt>{label}</dt>
+                    <dd>{chain.length ? chain.map(item =>
+                      <div key={item.key}>{item.name} · {item.id}{company && !isSharedKind(item.kind) && ' · ' + lineLabels(item)}
+                        {item.change && ' · ' + changeLabels[item.change]}</div>) : '—'}</dd>
+                  </React.Fragment>;
+                })}
+              </dl>
+              <h3>版本变更</h3>
+              <p>{versions.find(item => item.value === version)?.label} · {selected.change ? changeLabels[selected.change] : version === 'baseline' ? '基线记录' : '无变更'}</p>
+              {selected.was && <dl className="plan-fields">
+                {Object.entries(selected.was).map(([key, value]) => <React.Fragment key={key}>
+                  <dt>原{previousLabels[key] ?? key}</dt><dd>{previousValue(value)} → {previousValue(selected[key as NodeField])}</dd>
+                </React.Fragment>)}
+              </dl>}
+            </> : selectedLineInfo && <>
+              <p><a className="plan-waist-line-link" href={route + '/' + selectedLineInfo.view}>进入{selectedLineInfo.label}视图</a></p>
+              <dl className="plan-fields">
+                <dt>类型</dt><dd>产品线</dd>
+                <dt>视图标识</dt><dd>{selectedLineInfo.view}</dd>
+                <dt>产品族</dt><dd>{nodes.filter(item => item.kind === 'family' && item.view === selectedLineInfo.view).map(item => item.name).join('、') || '—'}</dd>
+                <dt>产品平台</dt><dd>{nodes.filter(item => item.kind === 'platform' && item.view === selectedLineInfo.view).map(item => item.name).join('、') || '—'}</dd>
+              </dl>
+              <h3>关联链路</h3>
+              <dl className="plan-fields">
+                {layers.filter(layer => layer.id !== 'waist').map(({ id, label, kinds: layerKinds }) => {
+                  const chain = nodes.filter(item => related?.has(item) && layerKinds.includes(item.kind));
+                  return <React.Fragment key={id}>
+                    <dt>{label}</dt>
+                    <dd>{chain.length ? chain.map(item =>
+                      <div key={item.key}>{item.name} · {item.id}{!isSharedKind(item.kind) && ' · ' + lineLabels(item)}
+                        {item.change && ' · ' + changeLabels[item.change]}</div>) : '—'}</dd>
+                  </React.Fragment>;
+                })}
+              </dl>
+            </>}
           </div>
         </SheetContent>
       </div>
@@ -348,18 +461,19 @@ function ArchitectureContent({ data, company, container }: {
       </div>
     </DataTableToolbar>
     <TabsContent value={version}>
-      {!shown.length ? <EmptyState title="没有符合条件的节点。" /> : ranking ?
+      {!hasMatches ? <EmptyState title="没有符合条件的节点。" /> : ranking ?
         <ol className="plan-reuse" aria-label="复用排行">{ranked.map(node => {
           const products = reuse.get(node)!;
+          const count = supportCountOf(node, products);
           return <li key={node.key}>
             {nodeButton(node, 'reuse')}
-            <progress value={products.length} max={maximum} aria-label={node.name + '支撑产品数'} />
+            <progress value={count} max={maximum} aria-label={node.name + '支撑产品数'} />
             <span>{products.map(item => item.name).join('、') || '暂无关联整机'}</span>
           </li>;
         })}</ol> :
         <div ref={board} className="plan-waist" role="region" aria-label="细腰架构" tabIndex={0}
           onClick={event => {
-            if (selected && !(event.target as HTMLElement).closest('button')) select('');
+            if ((selected || selectedLine) && !(event.target as HTMLElement).closest('button')) select('');
           }}>
           <div className="plan-waist-stage">
             {layers.map((layer, index) => <React.Fragment key={layer.id}>

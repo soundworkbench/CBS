@@ -407,7 +407,9 @@
 .plan-waist-subgrid > .sw-hover-anchor,
 .plan-waist-grid > .sw-hover-anchor,
 .plan-waist-card-head > .sw-hover-anchor,
+.plan-waist-family-stack > .sw-hover-anchor,
 .plan-waist-family-group > .sw-hover-anchor,
+.plan-waist-product-items-scroll > .sw-hover-anchor,
 .plan-reuse .sw-hover-anchor {
   display: block;
   min-width: 0;
@@ -426,6 +428,9 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 8px;
+}
+.plan-waist-product-cards--company {
+  align-items: stretch;
 }
 .plan-waist-product-card {
   display: flex;
@@ -446,7 +451,7 @@
 .plan-waist-family-stack {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 .plan-waist-family-group {
   display: flex;
@@ -461,16 +466,49 @@
   align-items: stretch;
 }
 .plan-waist-product-items { gap: 5px; }
+.plan-waist-product-items-scroll {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+  align-content: start;
+}
+.plan-waist-product-items-scroll .plan-waist-node--product[data-slot="button"] {
+  width: 100%;
+}
 .plan-waist-product-items > .sw-hover-anchor,
 .plan-waist-flow > .sw-hover-anchor {
   display: inline-flex;
   max-width: 100%;
   min-width: 0;
 }
+.plan-waist-product-items-scroll > .sw-hover-anchor {
+  display: block;
+}
 .plan-waist-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
   gap: 8px;
+}
+.plan-waist-grid--lines {
+  align-items: stretch;
+}
+.plan-main .plan-waist-node--line[data-slot="button"] {
+  align-items: center;
+  text-align: center;
+  padding: 9px 8px;
+}
+.plan-waist-line-link {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--primary);
+  text-decoration: none;
+}
+.plan-waist-line-link:hover {
+  text-decoration: underline;
 }
 .plan-waist-empty {
   margin: 0;
