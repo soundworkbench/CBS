@@ -25,6 +25,7 @@ import {
   toIso,
   toPlain,
 } from './errors';
+import { itemAssignment } from './responsible-person';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 
 function getRisksModel(db: Database) {
@@ -45,7 +46,9 @@ export function mapRiskRow(raw: Record<string, any>): IpdRiskRecord {
     riskType: raw.risk_type ?? undefined,
     riskLevel: (raw.risk_level || 'medium') as IpdRiskLevel,
     mitigationPlan: String(raw.mitigation_plan ?? ''),
+    ownerUserId: raw.owner_user_id ?? null,
     ownerName: String(raw.owner_name ?? ''),
+    ownerDepartmentName: raw.owner_department_name ?? undefined,
     dueDate: raw.due_date ? String(raw.due_date) : null,
     status: (raw.status || 'monitoring') as IpdRiskStatus,
     sourceSystem: (raw.source_system === 'meegle' ? 'meegle' : 'native') as IpdSourceSystem,
@@ -181,7 +184,7 @@ export async function createIpdRisk(
             ...(data.riskType && { risk_type: data.riskType }),
             risk_level: data.riskLevel,
             mitigation_plan: data.mitigationPlan,
-            owner_name: data.ownerName?.trim() || actor.name,
+            ...await itemAssignment(db, transaction, data, actor),
             due_date: data.dueDate ?? null,
             status: data.status,
             source_system: 'native',
@@ -263,15 +266,15 @@ export async function updateIpdRisk(
 
     const now = new Date(nowMs);
     const updates = {
-      project_id: data.projectId !== undefined ? data.projectId : existing.projectId,
-      title: data.title ?? existing.title,
-      description: data.description ?? existing.description,
+      ...(data.projectId !== undefined && { project_id: data.projectId }),
+      ...(data.title !== undefined && { title: data.title }),
+      ...(data.description !== undefined && { description: data.description }),
       ...(data.riskType && { risk_type: data.riskType }),
-      risk_level: data.riskLevel ?? existing.riskLevel,
-      mitigation_plan: data.mitigationPlan ?? existing.mitigationPlan,
-      owner_name: data.ownerName ?? existing.ownerName,
-      due_date: data.dueDate !== undefined ? data.dueDate : existing.dueDate,
-      status: data.status ?? existing.status,
+      ...(data.riskLevel !== undefined && { risk_level: data.riskLevel }),
+      ...(data.mitigationPlan !== undefined && { mitigation_plan: data.mitigationPlan }),
+      ...await itemAssignment(db, transaction, data),
+      ...(data.dueDate !== undefined && { due_date: data.dueDate }),
+      ...(data.status !== undefined && { status: data.status }),
       lock_version: existing.lockVersion + 1,
       updated_at: now,
     };

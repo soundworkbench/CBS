@@ -13,14 +13,36 @@ function readOnly(): never {
   throw new IpdOpsServiceError('MEEGLE_RECORD_READONLY', 409, '该飞书工作项或字段未开放回写');
 }
 
+// Local assignments never enter the outbound field map. Keep the pair protected even for null -> null IDs.
+const ownerFields = ['owner_name', 'owner_user_id'];
+const ownerColumns = [...ownerFields, 'owner_department_name'];
+function localAssignment(family: Family, row: Row, patch: Row) {
+  return (family === 'risk' || (family === 'issue' && row.source_type !== 'customer_complaint'))
+    && Object.hasOwn(patch, 'owner_name') && Object.hasOwn(patch, 'owner_user_id');
+}
+
+function ownerOnly(family: Family, row: Row, patch: Row) {
+  return localAssignment(family, row, patch) && Object.keys(patch).every(key => ownerColumns.includes(key)
+    || ['lock_version', 'updated_at', 'local_edited_fields', 'local_edited_by', 'local_edited_at'].includes(key));
+}
+
 export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
   if (row.source_system !== 'meegle') return;
+  const local = localAssignment(family, row, patch);
+  if (local) {
+    Object.assign(patch, {
+      local_edited_fields: mergeLocalEditedFields(row.local_edited_fields, ownerFields),
+      local_edited_at: new Date(), local_edited_by: actor.userId ?? 'workbench',
+    });
+    if (ownerOnly(family, row, patch)) return;
+  }
   const kind = kindFor(family, row);
   if (!kind || row.external_item_type !== workItems[kind].code || !row.external_work_item_id) readOnly();
   const config = enabledRoute()?.items[kind];
   if (!config) readOnly();
   if (family !== 'timesheet') {
     for (const [column, value] of Object.entries(patch)) {
+      if (local && (ownerColumns.includes(column) || column.startsWith('local_edited_'))) continue;
       if (family === 'issue' && kind !== 'complaint' && column === 'root_cause') continue;
       if (itemColumns[kind].includes(column) || ['updated_at', 'lock_version'].includes(column)) continue;
       if (column === 'parent_req_id' && row[column] != null && Number(row[column]) === value) continue;
@@ -37,7 +59,7 @@ export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
         (config.options[key] && !config.options[key].includes(value))) readOnly();
   }
   Object.assign(patch, {
-    local_edited_fields: mergeLocalEditedFields(row.local_edited_fields, keys),
+    local_edited_fields: mergeLocalEditedFields(patch.local_edited_fields ?? row.local_edited_fields, keys),
     local_edited_at: new Date(), local_edited_by: actor.userId ?? 'workbench',
   });
 }
@@ -102,6 +124,7 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   const create = !patch;
   const kind = kindFor(family, row);
   const synced = row.source_system === 'meegle';
+  if (synced && patch && ownerOnly(family, row, patch)) return;
   const localId = String(row.id);
   if (!create && !synced) {
     await guardNativeCreate(db, transaction, family, localId);

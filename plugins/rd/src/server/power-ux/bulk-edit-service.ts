@@ -1,3 +1,5 @@
+import { IpdOpsServiceError } from '../ipd-ops/errors';
+import { resolvePerson } from '../ipd-ops/responsible-person';
 import { enqueueItem, trackItem } from '../meegle-writeback/item-edits';
 import { projectScope } from '../project-scope';
 import { enqueueEdits, type Edit } from '../meegle-writeback/enqueue';
@@ -187,36 +189,6 @@ function validateAndNormalizeIssuePatch(
   return out;
 }
 
-async function resolveAssigneeNameFromUserId(
-  db: Database,
-  assigneeUserId: string | number | null,
-): Promise<string | null> {
-  if (assigneeUserId === null) return '';
-  try {
-    if (typeof db.getRepository === 'function') {
-      const usersRepo = db.getRepository('users');
-      if (usersRepo && typeof usersRepo.findOne === 'function') {
-        const found = await usersRepo.findOne({ filterByTk: assigneeUserId });
-        const plain = toPlain(found);
-        const name = sanitizeZeroPiiText(plain.nickname || plain.username || '');
-        if (name) return name;
-      }
-    }
-  } catch {
-    // Fall back to safe role-neutral identifier
-  }
-  return `成员#${String(assigneeUserId).trim()}`;
-}
-
-function collectionHasField(col: any, fieldName: string): boolean {
-  if (!col) return false;
-  if (typeof col.hasField === 'function') return Boolean(col.hasField(fieldName));
-  if (Array.isArray(col.def?.fields)) {
-    return col.def.fields.some((f: any) => f?.name === fieldName);
-  }
-  return false;
-}
-
 function extractQueryRows(raw: unknown): Record<string, any>[] {
   if (!Array.isArray(raw)) return [];
   if (raw.length > 0 && Array.isArray(raw[0])) {
@@ -318,22 +290,11 @@ export async function bulkEditWorkItems(
     );
   }
   const model = col.model;
-  const hasAssigneeUserIdCol = collectionHasField(col, 'assignee_user_id');
 
   const taskPatch =
     entityType === 'tasks' ? validateAndNormalizeTaskPatch(patch) : null;
   const issuePatch =
     entityType === 'issues' ? validateAndNormalizeIssuePatch(patch) : null;
-
-  // Resolve assignee name from assigneeUserId when explicit name is omitted
-  if (taskPatch && taskPatch.assigneeName === undefined && taskPatch.assigneeUserId !== undefined) {
-    const resolved = await resolveAssigneeNameFromUserId(db, taskPatch.assigneeUserId);
-    if (resolved !== null) taskPatch.assigneeName = resolved;
-  }
-  if (issuePatch && issuePatch.ownerName === undefined && issuePatch.assigneeUserId !== undefined) {
-    const resolved = await resolveAssigneeNameFromUserId(db, issuePatch.assigneeUserId);
-    if (resolved !== null) issuePatch.ownerName = resolved;
-  }
 
   // Deduplicate and strictly sort IDs ascending for deterministic lock order (deadlock-free)
   const sortedIds = Array.from(new Set(ids)).sort((a, b) => a - b);
@@ -341,6 +302,22 @@ export async function bulkEditWorkItems(
 
   return runInPowerUxTransaction(db, `bulk_edit:${tableName}`, async (transaction) => {
     const txOpts = transaction ? { transaction } : {};
+    const name = taskPatch?.assigneeName ?? issuePatch?.ownerName;
+    const target = taskPatch ?? issuePatch;
+    let department: string | null = null;
+    if (target && (name !== undefined || target.assigneeUserId !== undefined)) {
+      try {
+        const id = target.assigneeUserId;
+        const person = await resolvePerson(db, transaction, name, id == null ? id : String(id), undefined, patch.departmentName);
+        department = person.departmentName ?? null;
+        target.assigneeUserId = person.userId;
+        if (taskPatch) taskPatch.assigneeName = person.name;
+        if (issuePatch) issuePatch.ownerName = person.name;
+      } catch (error) {
+        if (!(error instanceof IpdOpsServiceError)) throw error;
+        throw new PowerUxServiceError(error.code, error.status, error.message);
+      }
+    }
     const lockedMap = await lockRowsAscending(db, tableName, model, sortedIds, transaction);
 
     const edits: Edit[] = [];
@@ -415,9 +392,8 @@ export async function bulkEditWorkItems(
           nextAssignee !== curAssignee ||
           nextPlannedEnd !== curPlannedEnd ||
           nextActualEnd !== curActualEnd ||
-          (hasAssigneeUserIdCol &&
-            taskPatch.assigneeUserId !== undefined &&
-            existing.assignee_user_id !== taskPatch.assigneeUserId);
+          (taskPatch.assigneeUserId !== undefined &&
+            (existing.assignee_user_id !== taskPatch.assigneeUserId || (existing.assignee_department_name ?? null) !== department));
 
         if (!changed) {
           skipped.push({
@@ -436,18 +412,21 @@ export async function bulkEditWorkItems(
           actual_end: nextActualEnd,
           lock_version: currentLockVersion + 1,
         };
-        if (hasAssigneeUserIdCol && taskPatch.assigneeUserId !== undefined) {
+        if (taskPatch.assigneeUserId !== undefined) {
           updates.assignee_user_id = taskPatch.assigneeUserId;
+          updates.assignee_department_name = department;
         }
         if (existing.source_system === 'meegle') {
           const editedCols: string[] = [];
           if (nextStatus !== curStatus) editedCols.push('status');
           if (nextPriority !== curPriority) editedCols.push('priority');
           if (nextAssignee !== curAssignee) editedCols.push('assignee_name');
+          if (taskPatch.assigneeUserId !== undefined && (existing.assignee_department_name ?? null) !== department) {
+            editedCols.push('assignee_department_name');
+          }
           if (nextPlannedEnd !== curPlannedEnd) editedCols.push('planned_end');
           if (nextActualEnd !== curActualEnd) editedCols.push('actual_end');
           if (
-            hasAssigneeUserIdCol &&
             taskPatch.assigneeUserId !== undefined &&
             existing.assignee_user_id !== taskPatch.assigneeUserId
           ) {
@@ -518,9 +497,8 @@ export async function bulkEditWorkItems(
           nextStatus !== curStatus ||
           nextSeverity !== curSeverity ||
           nextOwner !== curOwner ||
-          (hasAssigneeUserIdCol &&
-            issuePatch.assigneeUserId !== undefined &&
-            existing.assignee_user_id !== issuePatch.assigneeUserId);
+          (issuePatch.assigneeUserId !== undefined &&
+            (existing.owner_user_id !== issuePatch.assigneeUserId || (existing.owner_department_name ?? null) !== department));
 
         if (!changed) {
           skipped.push({
@@ -532,13 +510,14 @@ export async function bulkEditWorkItems(
         }
 
         const updates: Record<string, unknown> = {
-          status: nextStatus,
-          severity: nextSeverity,
-          owner_name: nextOwner,
+          ...(issuePatch.status !== undefined && { status: nextStatus }),
+          ...(issuePatch.severity !== undefined && { severity: nextSeverity }),
           lock_version: currentLockVersion + 1,
         };
-        if (hasAssigneeUserIdCol && issuePatch.assigneeUserId !== undefined) {
-          updates.assignee_user_id = issuePatch.assigneeUserId;
+        if (issuePatch.assigneeUserId !== undefined) {
+          updates.owner_name = nextOwner;
+          updates.owner_user_id = issuePatch.assigneeUserId;
+          updates.owner_department_name = department;
         }
 
         trackItem('issue', existing, updates, actor);
