@@ -109,20 +109,20 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   const identities = ['owner_user_id', 'owner_id', 'owner_name', 'assignee_user_id', 'assignee_name',
     'collaborators', 'collaborator_names', 'collaborator_user_ids', 'tester_name', 'tester_user_id'];
   const [projects, nodes, tasks, risks, issues, defects, tests, runs] = await Promise.all([
-    rows('rd_projects', ['id', 'work_item_id', 'lpdt_role_code', 'project_members', 'raw_json',
+    rows('rd_projects', ['id', 'work_item_id', 'deleted_at', 'lpdt_role_code', 'project_members', 'raw_json',
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
       'project_manager_user_id', 'product_manager_user_id', 'owner', 'pm', ...identities]),
-    rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'owner_role', ...identities]),
-    rows('rd_ipd_tasks', ['project_id', 'assignee_department_name', ...identities]),
-    rows('rd_ipd_risks', ['project_id', 'owner_department_name', ...identities]),
-    rows('rd_ipd_issues', ['project_id', 'source_type', 'owner_department_name', ...identities]),
+    rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'deleted_at', 'owner_role', ...identities]),
+    rows('rd_ipd_tasks', ['project_id', 'deleted_at', 'assignee_department_name', ...identities]),
+    rows('rd_ipd_risks', ['project_id', 'deleted_at', 'owner_department_name', ...identities]),
+    rows('rd_ipd_issues', ['project_id', 'deleted_at', 'source_type', 'owner_department_name', ...identities]),
     rows('rd_plm_quality_issues', ['project_work_item_id', ...identities]),
     rows('rd_test_plans', ['id', 'project_id', 'plan_code', 'owner_role', ...identities]),
     rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
   ]);
   for (const plan of tests) plans.set(str(plan.id), str(plan.project_id));
   for (const row of [...tasks, ...risks, ...issues, ...nodes.filter(node => !node.archived), ...defects, ...tests]) {
-    if (complaint(row)) continue;
+    if (row.deleted_at || complaint(row)) continue;
     // Template-generated nodes copy the role label into owner_name before assignment.
     const assigned = row.owner_role && row.owner_name === row.owner_role ? { ...row, owner_name: '' } : row;
     if (participates(assigned, viewer) || (!row.owner_name && participates(row.legacy_identity ?? row.raw_json ?? {}, viewer))
@@ -135,6 +135,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   }
   const existing = new Set<string>();
   for (const project of projects) {
+    if (project.deleted_at) continue;
     const code = str(project.work_item_id);
     if (!code) continue;
     existing.add(code);
@@ -400,7 +401,7 @@ export function forProjectViewer(db: Database, viewer: ProjectViewer): Database 
 
 // Business numbers have global unique constraints. Read only the code column for allocation.
 export async function allocationCodes(db: Database, table: string, column: string, options = {}) {
-  const rows = await (projectScope(db)?.source ?? db).getCollection(table)!.model
-    .findAll({ ...options, attributes: [column], raw: true });
-  return rows.map(row => str(toPlain(row)[column]));
+  const model = (projectScope(db)?.source ?? db).getCollection(table)!.model;
+  const rows = await (model.unscoped?.() ?? model).findAll({ ...options, attributes: [column], raw: true });
+  return rows.map((row: Row) => str(toPlain(row)[column]));
 }

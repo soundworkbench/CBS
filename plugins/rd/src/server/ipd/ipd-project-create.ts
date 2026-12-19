@@ -126,6 +126,7 @@ export async function createNativeProject(
           template_key: template.templateKey,
           template_name: template.name,
           source: 'native',
+          created_by_user_id: actor.userId,
           grade: input.grade,
           planning_product_code: input.planningProductCode ?? null,
           lpdt_role_code: input.lpdtRoleCode ?? 'PDT经理',

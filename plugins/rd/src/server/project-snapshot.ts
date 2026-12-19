@@ -430,7 +430,7 @@ export async function buildSnapshotFromDb(
     nodesByProj.set(pid, list);
   }
 
-  const projectRows = projRowsRaw.map(row => toPlain(row));
+  const projectRows = projRowsRaw.map(row => toPlain(row)).filter(row => !row.deleted_at);
   const schedules = await projectSchedules(db, projectRows, view === 'projects' ? undefined : nodeRowsRaw, nowMs);
   if (view === 'full') await applyNativeReviews(db, projectRows, nodesByProj);
 

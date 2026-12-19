@@ -1,0 +1,61 @@
+import type { CollectionFieldOptions, Database } from '@nocobase/database';
+import { IpdOpsServiceError, toPlain } from './errors';
+
+const tables = ['rd_projects', 'rd_workflow_nodes', 'rd_ipd_tasks', 'rd_ipd_risks', 'rd_ipd_issues'];
+
+export function softDeleteFields(): CollectionFieldOptions[] {
+  return [
+    { name: 'created_by_user_id', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '创建人 ID', readOnly: true } },
+    { name: 'deleted_by_user_id', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '删除人 ID', readOnly: true } },
+    { name: 'deleted_at', type: 'date', allowNull: true, interface: 'datetime', uiSchema: { title: '删除时间', readOnly: true } },
+  ];
+}
+
+export const softDeleteDdl = [...tables.map(table => `ALTER TABLE IF EXISTS "${table}"
+  ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS deleted_by_user_id VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`),
+  `CREATE OR REPLACE FUNCTION rd_guard_deletion_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+     IF OLD.action IN ('project_deleted','ipd_task_deleted','ipd_issue_deleted','ipd_risk_deleted',
+       'ipd_task_assignment','ipd_task_delivery') THEN RAISE EXCEPTION 'immutable deletion or assignment event'; END IF;
+     IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+     RETURN NEW;
+   END $$`,
+  ...['rd_node_audit_logs', 'rd_workbox_audit_logs'].map(table => `DO $$ BEGIN
+    IF to_regclass('${table}') IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM pg_trigger WHERE tgname='rd_guard_deletion_audit' AND tgrelid=to_regclass('${table}')
+    ) THEN
+      CREATE TRIGGER rd_guard_deletion_audit BEFORE UPDATE OR DELETE ON "${table}"
+        FOR EACH ROW EXECUTE FUNCTION rd_guard_deletion_audit();
+    END IF;
+  END $$`),
+];
+
+// Apply before pagination, aggregates and membership projections, including native host reads.
+export function installActiveScopes(db: Database) {
+  for (const name of tables) {
+    const model = db.getCollection(name)?.model;
+    if (!model?.addScope) continue;
+    const base = model.options?.defaultScope ?? {};
+    model.addScope('defaultScope', { ...base, where: { ...base.where, deleted_at: null } }, { override: true });
+  }
+
+  // Serialize new links with the project delete lock. Unknown legacy codes may still be imported.
+  const projects = db.getCollection('rd_projects')?.model;
+  if (!projects?.unscoped) return;
+  for (const name of ['rd_ipd_tasks', 'rd_ipd_risks', 'rd_ipd_issues', 'rd_ipd_timesheets',
+    'rd_ipd_requirements', 'rd_node_deliverables', 'rd_prereview_runs', 'rd_node_comments', 'rd_product_project_links']) {
+    const model = db.getCollection(name)?.model;
+    if (!model?.addHook) continue;
+    const key = name.startsWith('rd_ipd_') ? 'project_id' : 'project_work_item_id';
+    async function check(code: unknown, transaction: unknown) {
+      if (!code) return;
+      const row = await projects!.unscoped().findOne({ where: { work_item_id: code },
+        attributes: ['deleted_at'], transaction, lock: transaction ? 'SHARE' : false });
+      if (toPlain(row).deleted_at) throw new IpdOpsServiceError('PROJECT_DELETED', 409, '该项目已删除');
+    }
+    model.addHook('beforeCreate', 'activeProject', (row: any, opts: any) => check(row[key], opts.transaction));
+    model.addHook('beforeBulkUpdate', 'activeProject', (opts: any) => check(opts.attributes[key], opts.transaction));
+  }
+}

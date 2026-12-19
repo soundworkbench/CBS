@@ -58,7 +58,7 @@ export const LOGGED_IN_ACTIONS = [
   ...IPD_LOGGED_IN_ACTION_NAMES,
   // IPD-Ops (WBS Tasks, Unified Issues, Lightweight Daily Timesheet, Requirements, Risks, Reviews, Weekly Schedule)
   'ipdTasksList', 'ipdTasksCreate', 'ipdTasksUpdate', 'ipdTasksDelete',
-  'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
+  'ipdIssuesList', 'ipdIssuesCreate', 'ipdIssuesUpdate', 'ipdIssuesDelete', 'ipdProjectDelete', 'ipdIssuesTransition', 'ipdIssuesEscalateEcr',
   'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
   'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
   'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
@@ -152,6 +152,10 @@ export function registerReadAccess(plugin: Plugin) {
       if (!projectCollection(table) || !['list', 'get'].includes(ctx.action.actionName)) return next();
       if (!ctx.state.currentUser?.id || ctx.state.currentUser.isGuest) {
         return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+      }
+      if (['rd_projects', 'rd_workflow_nodes', 'rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_risks'].includes(table)) {
+        const params = ctx.action.params;
+        params.filter = { $and: [params.filter ?? {}, { deleted_at: { $is: null } }] };
       }
       const db = await viewerDatabase(ctx, plugin.db);
       if (projectScope(db)) {

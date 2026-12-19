@@ -34,8 +34,9 @@ function blank(projectId?: string) {
   } as ComplaintFields;
 }
 
-export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, onSaved }: {
+export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, onSaved, onDelete }: {
   id: number | 'new'; projectId?: string; projects: IssueProjectOption[]; readOnly: boolean;
+  onDelete?: (issue: IpdIssueRecord) => Promise<void>;
   onClose: () => void; onSaved: (issue: IpdIssueRecord) => void;
 }) {
   const [detail, setDetail] = useState<ComplaintDetail>();
@@ -204,6 +205,13 @@ export function ComplaintDrawer({ id, projectId, projects, readOnly, onClose, on
         </React.Fragment>)}
         {error && <p role="alert">{error}</p>}
         {(!readOnly && (creating || detail?.canEdit)) && <div style={{ display: 'flex', gap: 8 }}>
+          {detail && onDelete && detail.issue.sourceSystem === 'native' && !detail.issue.syncedAt &&
+            <Button type="button" variant="outline" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { await onDelete(detail.issue); }
+              catch (err) { setError(errorText(err, '删除问题失败')); }
+              finally { setBusy(false); }
+            }}>删除问题</Button>}
           <Button type="submit" disabled={busy || !fields.productLine}>{creating ? '提交投诉' : '保存 8D 进展'}</Button>
           {detail && !detail.issue.linkedEcrNo && detail.issue.status !== 'closed' &&
             <Button type="button" variant="outline" disabled={busy || JSON.stringify([fields, savedExtras, people, owner]) !==

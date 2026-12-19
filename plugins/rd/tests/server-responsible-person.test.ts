@@ -21,7 +21,7 @@ function fixture(projects: Row[] = []) {
     { id: 3, nickname: '同名' }, { id: 4, nickname: '同名' },
     { id: 5, nickname: ['hidden', 'example.invalid'].join('@') },
   ]);
-  const rows: Record<string, Row[]> = { rd_projects: projects, rd_ipd_tasks: [], rd_ipd_issues: [], rd_ipd_risks: [] };
+  const rows: Record<string, Row[]> = { rd_projects: projects, rd_workbox_audit_logs: [], rd_ipd_tasks: [], rd_ipd_issues: [], rd_ipd_risks: [] };
   const db: any = { getCollection(name: string) {
     if (name === 'users') return { model: { findAll: users } };
     const list = rows[name];
