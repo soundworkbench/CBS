@@ -23,6 +23,8 @@ import { PRODUCT_WORKBENCH_ACTION_NAMES } from './product-workbench/actions';
 import { TECH_TREE_ACTION_NAMES } from './tech-tree/actions';
 import { MCP_LOGGED_IN_ACTION_NAMES, MCP_TOKEN_ACTION_NAMES } from './mcp';
 import { TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
+import { GIT_VAULT_ACTION_NAMES } from './git-vault/actions';
+import { GIT_VAULT_COLLECTION_NAMES } from './git-vault/collections';
 import { QMS_BRIDGE_ACTION_NAMES, QMS_BRIDGE_READ_ROLES } from './qms-bridge';
 import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 
@@ -96,6 +98,8 @@ export const LOGGED_IN_ACTIONS = [
   ...TEST_MGMT_ACTION_NAMES,
   // QMS Wave 1 Bridge actions (strict RBAC + policy gate + audit; ZERO public actions)
   ...QMS_BRIDGE_ACTION_NAMES,
+  // PLM Headless Bare Git+LFS Controlled Vault (11 actions; ZERO public actions)
+  ...GIT_VAULT_ACTION_NAMES,
 ];
 
 export const TOKEN_OR_ROLE_ACTIONS = [
@@ -189,6 +193,9 @@ export function registerReadAccess(plugin: Plugin) {
     const reader = plugin.app.acl.getRole?.('mcp_readonly');
     for (const table of MCP_READONLY_CONFIG_TABLES) {
       plugin.app.acl.allow(table, ['list', 'get'], 'loggedIn');
+      for (const action of ['list', 'get']) reader?.grantAction?.(table + ':' + action, {});
+    }
+    for (const table of GIT_VAULT_COLLECTION_NAMES) {
       for (const action of ['list', 'get']) reader?.grantAction?.(table + ':' + action, {});
     }
   }
