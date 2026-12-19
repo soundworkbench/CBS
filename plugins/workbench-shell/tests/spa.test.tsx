@@ -29,6 +29,8 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
+const bootUrl = 'workbenchShell:bootstrap';
+const pendingUrl = 'workbenchShell:pending';
 type Options = Parameters<ClientHost['apiClient']['request']>[0];
 async function setup(start = '/my', respond: (options: Options) => unknown = () => session, profile?: HostProfile,
   flowEngine?: ClientHost['flowEngine']) {
@@ -44,7 +46,10 @@ async function setup(start = '/my', respond: (options: Options) => unknown = () 
   const bus = new EventTarget();
   let revision = 1;
   let role: string | null = 'viewer';
-  const request = vi.fn(async (options: Options) => ({ data: { data: await respond(options) } }));
+  const request = vi.fn(async (options: Options) => ({
+    data: { data: options.url === pendingUrl ? session.pending : await respond(options) },
+  }));
+  const urls = () => request.mock.calls.map(([options]) => options.url);
   const auth = {
     getToken: () => revision ? String(revision) : null, getRole: () => role,
     setRole: (value: string | null) => { role = value; }, setToken: vi.fn(),
@@ -67,7 +72,7 @@ async function setup(start = '/my', respond: (options: Options) => unknown = () 
     window.dispatchEvent(new Event('storage'));
   });
   const change = (next: number) => act(() => { revision = next; bus.dispatchEvent(new Event('auth:tokenChanged')); });
-  return { request, router, mount, leave, change, auth, view, storage, publish, silent: (next: number) => { revision = next; } };
+  return { request, urls, router, mount, leave, change, auth, view, storage, publish, silent: (next: number) => { revision = next; } };
 }
 
 it('keeps old personal bookmarks closed when no business domain is granted', async () => {
@@ -82,7 +87,7 @@ it('keeps the same document, provider, header and collapsed sidebar through /my,
   const user = userEvent.setup();
   const rd: WorkbenchDomain = { id: 'rd', shortName: 'Research', group: 'core-process', basePath: '/rd',
     displayTitle: 'Research Workbench', menus: [{ key: 'projects', label: 'Projects', path: '/rd' }] };
-  const { request, mount } = await setup('/my', () => ({ ...session, domains: [...session.domains, rd] }));
+  const { urls, mount } = await setup('/my', () => ({ ...session, domains: [...session.domains, rd] }));
   const original = document;
   await waitFor(() => el('[data-business]'));
   const persistent = ['.sw-shell-root', '[data-slot="sidebar-wrapper"]', '[data-slot="sidebar"]',
@@ -119,7 +124,7 @@ it('keeps the same document, provider, header and collapsed sidebar through /my,
   await check('/hub');
   history.forward();
   await check('/rd');
-  expect(request).toHaveBeenCalledOnce();
+  expect(urls()).toEqual([bootUrl, pendingUrl]);
 });
 
 it('holds a deep link until bootstrap and restores preferences on fresh document initialization', async () => {
@@ -161,7 +166,7 @@ it('drops stale bootstrap, pending, favorites and command results across role, s
     pending: { count: 0, items: [] } };
   let phase = 0;
   let late!: (value: unknown) => void;
-  const { auth, change, request, router } = await setup('/my', ({ url }) => {
+  const { auth, change, request, urls, router } = await setup('/my', ({ url }) => {
     if (url.endsWith('search') || phase === 1) return new Promise(done => { late = done; });
     return phase ? limited : session;
   });
@@ -170,17 +175,18 @@ it('drops stale bootstrap, pending, favorites and command results across role, s
   expect(document.querySelector('a[href="/hidden"]')).toBeNull();
   await user.click(el('.sw-search-trigger'));
   fireEvent.change(el('[cmdk-input]'), { target: { value: 'old' } });
-  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(urls())
+    .toEqual([bootUrl, pendingUrl, 'workbenchShell:search']));
   const oldSearch = late;
   phase = 1;
   act(() => auth.setRole('limited'));
-  expect(request.mock.calls[1]![0].signal?.aborted).toBe(true);
+  expect(request.mock.calls[2]![0].signal?.aborted).toBe(true);
   expect(document.querySelector('.sw-shell-root')).toBeNull();
   const stale = late;
   phase = 2;
   change(2);
   await waitFor(() => el('.sw-forbidden'));
-  expect(request.mock.calls[2]![0].signal?.aborted).toBe(true);
+  expect(request.mock.calls[3]![0].signal?.aborted).toBe(true);
   await act(async () => { stale(session); oldSearch([{ id: 'old', label: 'Old', path: '/hub' }]); });
   expect(document.querySelector('.sw-badge, .sw-home-card, [cmdk-root]')).toBeNull();
   await act(async () => { await router.navigate('/hub'); });
@@ -241,7 +247,7 @@ it('keeps one frame across all five granted domains and canonical aliases', asyn
     menus: [{ key: 'home', label: id + ' menu', path: '/' + id }],
   }));
   dispose.push(workbenchRegistry.register(hub));
-  const { router, request } = await setup('/my', () => ({ ...session, domains: [...session.domains, ...others] }));
+  const { router, urls } = await setup('/my', () => ({ ...session, domains: [...session.domains, ...others] }));
   await waitFor(() => el('[data-business]'));
   const header = el('.sw-inset-header');
   const rail = el('[data-slot="sidebar"]');
@@ -258,7 +264,7 @@ it('keeps one frame across all five granted domains and canonical aliases', asyn
   await act(async () => { await router.navigate('/hub-workbench/build?x=1#y'); });
   expect(location.pathname + location.search + location.hash).toBe('/hub/build?x=1#y');
   expect(el('.sw-inset-header')).toBe(header);
-  expect(request).toHaveBeenCalledOnce();
+  expect(urls()).toEqual([bootUrl, pendingUrl]);
 });
 
 it('does not replay late browser pending values after leaving a route', async () => {
@@ -318,7 +324,7 @@ for (const status of [401, 403]) {
 it.each(['/workbench', '/admin'])('shares one budget across four %s slash changes and permits manual restart', async base => {
   vi.useFakeTimers();
   let available = false;
-  const { router, request, mount } = await setup(base, () => {
+  const { router, request, urls, mount } = await setup(base, () => {
     if (!available) throw { response: { status: 503 } };
     return { ...session, defaultLandingPath: '/hub' };
   });
@@ -333,7 +339,7 @@ it.each(['/workbench', '/admin'])('shares one budget across four %s slash change
   expect(document.title).toContain('unavailable');
   available = true;
   await act(async () => { fireEvent.click(el('[role="alert"] button')); });
-  expect(request).toHaveBeenCalledTimes(5);
+  expect(urls()).toEqual([...Array(5).fill(bootUrl), pendingUrl]);
   expect(location.pathname + location.search + location.hash).toBe('/hub?step=3#row');
   expect(mount).toHaveBeenCalledOnce();
 });
@@ -347,7 +353,7 @@ it.each(['/my', '/my/', '/workbench', '/workbench/', '/admin', '/admin/'])('reso
 
 it('settles an empty object as failed, holds children and supports explicit retry', async () => {
   let malformed = true;
-  const { request } = await setup('/workbench', () => malformed ? {} : session);
+  const { request, urls } = await setup('/workbench', () => malformed ? {} : session);
   await waitFor(() => el('[role="alert"]'));
   expect(document.title).toContain('Failed to load');
   expect(document.querySelector('.sw-home')).toBeNull();
@@ -355,13 +361,13 @@ it('settles an empty object as failed, holds children and supports explicit retr
   malformed = false;
   fireEvent.click(el('[role="alert"] button'));
   await waitFor(() => el('[data-business]'));
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(urls()).toEqual([bootUrl, bootUrl, pendingUrl]);
 });
 
 it('restores confirmed theme after rejection and prevents cross-viewer inheritance', async () => {
   let dark = true;
   localStorage.setItem('sw.shell.theme', 'dark');
-  const { change, request } = await setup('/my', ({ method }) => {
+  const { change, urls } = await setup('/my', ({ method }) => {
     if (method === 'post') throw { code: 'ERR_NETWORK' };
     return dark ? { ...session, preferences: { ...session.preferences, theme: 'dark' } } : session;
   });
@@ -373,7 +379,7 @@ it('restores confirmed theme after rejection and prevents cross-viewer inheritan
   await waitFor(() => el('.sw-toast'));
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(el('.sw-shell-root').dataset.theme).toBe('dark');
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(urls()).toEqual([bootUrl, pendingUrl, 'workbenchShell:preferences']);
   dark = false;
   change(2);
   await waitFor(() => el('[data-business]'));
@@ -417,7 +423,7 @@ it.each(['refreshAsync', 'refresh'])('gates cross-tab business content on a matc
   const refresh = vi.fn(() => new Promise<void>(done => { finish = done; }));
   const profile = { data: { data: viewer(1) }, [method]: refresh };
   let viewerKey = '1';
-  const { mount, leave, storage, publish, request } = await setup('/hub', () => ({ ...session, viewerKey }), profile);
+  const { mount, leave, storage, publish, urls } = await setup('/hub', () => ({ ...session, viewerKey }), profile);
   await waitFor(() => el('[data-business]'));
   expect(refresh).not.toHaveBeenCalled();
   viewerKey = '2';
@@ -431,7 +437,7 @@ it.each(['refreshAsync', 'refresh'])('gates cross-tab business content on a matc
   publish({ ...profile, data: { data: viewer(2) } });
   await waitFor(() => el('[data-business]'));
   expect(mount).toHaveBeenCalledTimes(2);
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(urls()).toEqual([bootUrl, pendingUrl, bootUrl, pendingUrl]);
   storage(0);
   expect(document.querySelector('.sw-shell-root, [data-business]')).toBeNull();
   expect(el('[role="alert"]').textContent).toContain('expired');
@@ -477,7 +483,7 @@ it.each(['reject', 'stale', 'missing', 'hang'])('fails closed if host confirmati
 });
 
 it('allows cancelling sign-out and reports a failed single POST without leaving the page', async () => {
-  const { request, auth } = await setup('/my', options => {
+  const { request, urls, auth } = await setup('/my', options => {
     if (options.method === 'post') throw { code: 'ERR_NETWORK' };
     return session;
   });
@@ -486,11 +492,11 @@ it('allows cancelling sign-out and reports a failed single POST without leaving 
   await user.click(el('.sw-nav-user'));
   await user.click(el('.sw-signout'));
   await user.click(el('.sw-confirm button'));
-  expect(request).toHaveBeenCalledOnce();
+  expect(urls()).toEqual([bootUrl, pendingUrl]);
   await user.click(el('.sw-signout'));
   await user.click(el('.sw-confirm button:nth-child(2)'));
   expect(el('.sw-confirm [role="alert"]').textContent).toContain('Could not sign out');
-  expect(request).toHaveBeenCalledTimes(2);
+  expect(urls()).toEqual([bootUrl, pendingUrl, 'auth:signOut']);
   expect(request.mock.calls.at(-1)?.[0].method).toBe('post');
   expect(request.mock.calls.at(-1)?.[0].url).toBe('auth:signOut');
   expect(auth.setToken).not.toHaveBeenCalled();
@@ -522,7 +528,7 @@ it('retains the previous barrier through timeout and manual retry until refresh 
   const profile = { data: { data: viewer(1) }, refreshAsync: vi.fn(() => new Promise<void>(resolve => done.push(resolve))) };
   let viewerKey = '1';
   const flow = { context: { user: { id: 1 } } };
-  const { storage, mount, publish, request } = await setup('/hub', () => ({ ...session, viewerKey }), profile, flow);
+  const { storage, mount, publish, urls } = await setup('/hub', () => ({ ...session, viewerKey }), profile, flow);
   const advance = async (ms = 1) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   await advance();
   viewerKey = '2';
@@ -534,7 +540,7 @@ it('retains the previous barrier through timeout and manual retry until refresh 
   await advance(5001);
   fireEvent.click(el('[role="alert"] button'));
   await advance();
-  expect(request.mock.calls.length).toBe(4);
+  expect(urls()).toEqual([bootUrl, pendingUrl, bootUrl, bootUrl, bootUrl]);
   expect(done).toHaveLength(1);
   expect(mount).toHaveBeenCalledOnce();
   await act(async () => { done[0]!(); });
@@ -553,7 +559,7 @@ it.each(['visible', 'both', 'focus'])('withdraws the old shell at the first %s n
   const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
   let viewerKey = '1';
   const profile = { data: { data: viewer(1) }, refreshAsync: vi.fn(async () => {}) };
-  const { request, auth, publish } = await setup('/hub', () => ({ ...session, viewerKey }), profile);
+  const { urls, auth, publish } = await setup('/hub', () => ({ ...session, viewerKey }), profile);
   await waitFor(() => el('[data-business]'));
   viewerKey = '2';
   auth.getToken = () => String(2);
@@ -569,7 +575,7 @@ it.each(['visible', 'both', 'focus'])('withdraws the old shell at the first %s n
   publish({ ...profile, data: { data: viewer(2) } });
   await waitFor(() => el('[data-business]'));
   act(() => { visible(); visible(); focus(); });
-  expect(request.mock.calls.length).toBe(2);
+  expect(urls()).toEqual([bootUrl, pendingUrl, bootUrl, pendingUrl]);
   expect(profile.refreshAsync).toHaveBeenCalledOnce();
 });
 
@@ -601,14 +607,14 @@ it.each(['bootstrap', 'profile', 'render'])('prevents a stale mount during %s wi
   await waitFor(() => el('[data-business]'));
   generation = 2;
   t.storage(2);
-  await waitFor(() => expect(t.request).toHaveBeenCalledTimes(3));
+  await waitFor(() => expect(t.urls()).toEqual([bootUrl, pendingUrl, bootUrl, bootUrl, pendingUrl]));
   await waitFor(() => el('[data-business]'));
   expect(record.id).toBe(3);
   expect(t.mount).toHaveBeenCalledTimes(2);
   expect(pending).toEqual([1, 3]);
   expect(el('.sw-shell-root').dataset.theme).toBe('light');
   t.storage(3);
-  expect(t.request).toHaveBeenCalledTimes(3);
+  expect(t.urls()).toEqual([bootUrl, pendingUrl, bootUrl, bootUrl, pendingUrl]);
 });
 
 it.each(['search', 'preferences'])('does not start a stale %s before the event arrives', async action => {
@@ -626,8 +632,8 @@ it.each(['search', 'preferences'])('does not start a stale %s before the event a
     t.silent(2);
     fireEvent.click(el('.sw-user-menu button[role="tab"][data-value="dark"]'));
   }
-  await waitFor(() => expect(t.request).toHaveBeenCalledTimes(2));
-  expect(t.request.mock.calls.map(([options]) => options.url)).toEqual(Array(2).fill('workbenchShell:bootstrap'));
+  await waitFor(() => expect(t.request).toHaveBeenCalledTimes(4));
+  expect(t.urls()).toEqual([bootUrl, pendingUrl, bootUrl, pendingUrl]);
   expect(adapter).not.toHaveBeenCalled();
 });
 
@@ -695,6 +701,7 @@ async function roleFixture(selected: string | null, roles: unknown, mode = 'norm
   };
   const request: ClientHost['apiClient']['request'] = async ({ url }) => {
     calls.push([url, role]);
+    if (url === pendingUrl) return { data: { data: session.pending }, status: 200 };
     const data = url === '/auth:check' ? user() : { ...session, viewerKey: String(current) };
     if (mode === 'wrong' && url === '/auth:check') return { data: { data: { ...user(), id: 2 } }, status: 200 };
     if (mode === 'late' && url === '/auth:check' && current === 1) await new Promise<void>(done => { release = done; });
@@ -754,7 +761,7 @@ it('clears only a freshly confirmed stale preference and reboots without the old
   await t.tick(60000);
   expect(t.calls).toEqual([
     ['workbenchShell:bootstrap', 'member'], ['/auth:check', 'member'],
-    ['workbenchShell:bootstrap', null], ['/auth:check', null],
+    ['workbenchShell:bootstrap', null], ['/auth:check', null], [pendingUrl, null],
   ]);
   expect(t.capture()?.()).toBe(true);
   expect(t.mounts).toEqual([1]);
@@ -763,7 +770,7 @@ it('clears only a freshly confirmed stale preference and reboots without the old
 it.each(['root', '__union__', '', null])('preserves the fast path for %s', async selected => {
   const t = await roleFixture(selected, adminRoles);
   expect(t.capture()?.()).toBe(true);
-  expect(t.calls).toEqual([['workbenchShell:bootstrap', selected]]);
+  expect(t.calls).toEqual([[bootUrl, selected], [pendingUrl, selected]]);
   expect(t.set).not.toHaveBeenCalled();
 });
 
@@ -818,7 +825,8 @@ it.each([2, 3])('never clears a new login during a stale check ending at viewer 
   await act(async () => t.release());
   await t.tick();
   expect(t.set).not.toHaveBeenCalled();
-  expect(t.calls.at(-1)).toEqual(['/auth:check', last === 2 ? 'root' : 'editor']);
+  const role = last === 2 ? 'root' : 'editor';
+  expect(t.calls.slice(-2)).toEqual([['/auth:check', role], [pendingUrl, role]]);
   expect(t.mounts).toEqual([last]);
   expect(t.capture()?.()).toBe(true);
 });
@@ -865,7 +873,7 @@ it('withholds the obsolete native index until the host commits the destination',
 it('reuses one confirmed viewer for throttled menu and switcher prefetch and revokes it on logout', async () => {
   const prefetch = vi.fn(async (_path: string) => {});
   dispose.push(workbenchRegistry.register({ ...hub, prefetch }));
-  const { change, request } = await setup('/hub', () => ({ ...session, roles: ['viewer'] }));
+  const { change, request, urls } = await setup('/hub', () => ({ ...session, roles: ['viewer'] }));
   await waitFor(() => el('[data-business]'));
   const viewer = workbenchRegistry.viewerV1!.getSnapshot()!;
   expect(viewer.viewerKey).toBe('1');
@@ -884,9 +892,11 @@ it('reuses one confirmed viewer for throttled menu and switcher prefetch and rev
   await user.keyboard('{Escape}');
   await user.click(menu);
   expect(workbenchRegistry.viewerV1!.getSnapshot()).toBe(viewer);
-  expect(request).toHaveBeenCalledOnce();
+  expect(urls()).toEqual([bootUrl, pendingUrl]);
+  expect(request.mock.calls[1]![0]).toMatchObject({ method: 'get', skipNotify: true });
   expect(request.mock.calls[0]![0].skipNotify).toBe(true);
   change(0);
+  expect(request.mock.calls[1]![0].signal?.aborted).toBe(true);
   expect(viewer.signal.aborted).toBe(true);
   expect(workbenchRegistry.viewerV1!.getSnapshot()).toBeNull();
 });

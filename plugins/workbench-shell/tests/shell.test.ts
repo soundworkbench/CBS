@@ -250,8 +250,8 @@ describe('shell resource authorization', () => {
     expect(getCollection).toHaveBeenCalledExactlyOnceWith('wb_user_shell_prefs');
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
-    expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'search', 'preferences'], 'loggedIn');
-    expect(define.mock.calls[0]![0].only).toEqual(['bootstrap', 'search', 'preferences', 'runtimeConfig']);
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
+    expect(define.mock.calls[0]![0].only).toEqual(['bootstrap', 'pending', 'search', 'preferences', 'runtimeConfig']);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };
     const request = (method: string, values?: object, q?: string) => ({
@@ -262,7 +262,16 @@ describe('shell resource authorization', () => {
       if (name === 'runtimeConfig') continue;
       await expect(handler({ ...request('GET'), state: undefined }, next)).rejects.toThrow('401');
     }
+    await expect(actions.pending!(request('POST'), next)).rejects.toThrow('405');
     const bootstrap = request('GET');
+    await actions.bootstrap!(bootstrap, next);
+    expect(bootstrap.body).toMatchObject({ data: { pending: { count: 0, items: [] } } });
+    expect(query).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledExactlyOnceWith('7', { raw: true });
+    const inbox = request('GET');
+    await actions.pending!(inbox, next);
+    expect(inbox.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+    expect(inbox.body).toMatchObject({ data: { count: 3, items: [{ id: 'ontology-conflicts' }] } });
     await actions.bootstrap!(bootstrap, next);
     expect(bootstrap.body).toMatchObject({
       data: { roles: ['ontology_reader'], domains: [{ id: 'platform', layoutMode: 'inset', displayTitle: 'Ontology Workbench' }],
