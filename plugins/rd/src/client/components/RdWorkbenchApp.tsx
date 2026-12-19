@@ -3,8 +3,6 @@ import { Alert, Skeleton, toast, WorkbenchPageShell } from '@soundworkbench/work
 import type { ProjectsListFilterState } from './ProjectsView';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, ViewerContext, useShellViewer } from '../viewer';
-import { clearSwrCache, clearSwrOnViewerChange, prefetchSwrRoute } from '../api/routeCache';
-import { prefetchSidebarItem } from '../api/prefetch';
 import { OverlayHostContext } from '../ui/Overlay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
@@ -26,71 +24,25 @@ import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import { injectWorkbenchStyles } from '../styles/injectStyles';
 import { hasRdGovernanceRole } from '../../shared/shell-domain';
 import { INSIGHTS_SUB_TAB_LABELS, type InsightsSubTab } from './insightNavigation';
-import { AdminPage, adminPanels } from './AdminPage';
+import { AdminPage } from './AdminPage';
 import { useInsetShell, useShellNavigation } from './useInsetShell';
 import { LegacyNavigation, type NavKey } from './Sidebar';
 import { DomainPage } from './TopBar';
 import { useWorkbenchData, useWorkbenchDismissListeners } from './useWorkbenchData';
 import {
-  buildSigninRedirectUrl, readInitialRoute,
-  useLegacyRdRedirect,
-  useWorkbenchCurrentUser,
-  useWorkbenchRouter,
+  buildSigninRedirectUrl, useLegacyRdRedirect, useWorkbenchCurrentUser, useWorkbenchRouter,
 } from './useWorkbenchRouter';
 import type { BuildWorkbenchSheetArgs, SheetState } from './WorkbenchDrawers';
-import {
-  navigateFromCommandPaletteItem,
-  navigateFromWorkboxTarget,
-  WorkbenchMainContent, mainPanels,
-} from './WorkbenchMainContent';
+import { navigateFromCommandPaletteItem, navigateFromWorkboxTarget, WorkbenchMainContent } from './WorkbenchMainContent';
 import { WorkbenchOverlays } from './WorkbenchOverlays';
 import { deferPanel } from '../deferPanel';
-
-const GtmHubView = deferPanel(() => import('../gtm').then(m => m.GtmHubView));
-const PlmView = deferPanel(() => import('../plm/PlmView').then(m => m.PlmView));
+import {
+  GtmHubView, PlmView, CbbShelfView, InsightsView, ProjectDetailPage,
+  SignoffPage, useSignoffTarget, useWorkbenchPrefetch, preloadPanelRoute,
+} from './workbenchPanels';
 const OverviewView = deferPanel(() => import('./OverviewView').then(m => m.OverviewView));
-const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
-const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
-const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
 const McpSettingsView = deferPanel(() => import('../mcp/McpSettingsView').then(m => m.McpSettingsView));
-
-const panels = {
-  ...mainPanels,
-  'biz-growth': GtmHubView,
-  ...adminPanels,
-  gtm: GtmHubView,
-  plm: PlmView,
-  overview: OverviewView,
-  cbb: CbbShelfView,
-  insights: InsightsView,
-  mcp: McpSettingsView,
-};
-
-export function preloadRoute(path: string) {
-  const [pathname, rawSearch = ''] = path.split(/[?#]/);
-  const tab = rawSearch ? (new URLSearchParams(rawSearch).get('tab') ?? undefined) : undefined;
-  const route = readInitialRoute(undefined, { pathname, search: rawSearch ? `?${rawSearch}` : '', hash: '' });
-  const panel = panels[route.nav].preload();
-  if (route.projectDetailId) {
-    return Promise.all([
-      panel,
-      ProjectDetailPage.preload().then(() => import('./ProjectDetailPage').then(m => m.preloadProjectDetailTab?.(tab))),
-    ]);
-  }
-  if (route.nav === 'plm') {
-    return Promise.all([panel, import('../plm/PlmView').then(m => m.preloadPlmTab(route.plmTab))]);
-  }
-  if (route.nav === 'eng-prototypes') {
-    return Promise.all([panel, import('../engineering-ext/engineeringExtBundle').then(m => m.preloadEngPrototypesTab?.(tab))]);
-  }
-  if (route.nav === 'admin') {
-    const sub = tab && Object.hasOwn(adminPanels, tab)
-      ? adminPanels[tab as keyof typeof adminPanels]
-      : adminPanels.admin;
-    return Promise.all([panel, sub.preload()]);
-  }
-  return panel;
-}
+export const preloadRoute = (path: string) => preloadPanelRoute(path, { mcp: McpSettingsView, overview: OverviewView });
 
 export interface RdWorkbenchAppProps {
   initialNav?: NavKey;
@@ -122,7 +74,13 @@ export function RdWorkbenchApp({ initialNav, embedded = false }: RdWorkbenchAppP
   if (session.apiClient !== apiClient || session.hostId !== hostId || session.viewer !== viewer) {
     setSession({ apiClient, hostId, viewer, revision: session.revision + 1 });
   }
+  const target = useSignoffTarget();
   if (redirect === '/planning') return <p role="status">正在前往<a href={redirect}>产品规划</a>…</p>;
+  if (!initialNav && !embedded && target !== undefined) {
+    if (viewer !== undefined && (!viewer?.isCurrent() || viewer.signal.aborted ||
+        viewer.bootstrap.viewerKey !== viewer.viewerKey || (hostId && hostId !== viewer.viewerKey))) return null;
+    return <SignoffPage key={session.revision + ':' + target} ecrId={target} client={apiClient} />;
+  }
   if (viewer !== undefined && !confirmedViewer(viewer, hostId)) return null;
   return (
     <ViewerContext.Provider key={session.revision} value={viewer}>
@@ -138,20 +96,8 @@ function RdWorkbenchView({
   embedded,
   apiClient,
 }: RdWorkbenchAppProps & { apiClient: ReturnType<typeof useAPIClient> | null }) {
-  const { capabilities, roles, userId, loaded: accessLoaded } = useWorkbenchCapabilities();
-  const viewer = useShellViewer();
-  const effectiveUserId = userId ?? viewer?.viewerKey ?? null;
-  const effectiveRoles = useMemo(
-    () => (roles.length > 0 ? roles : (viewer?.roles ?? [])),
-    [roles, viewer?.roles],
-  );
-  clearSwrOnViewerChange({ userId: effectiveUserId, roles: effectiveRoles });
-  useEffect(() => {
-    if (!viewer) return;
-    const onAbort = () => clearSwrCache();
-    viewer.signal.addEventListener('abort', onAbort, { once: true });
-    return () => viewer.signal.removeEventListener('abort', onAbort);
-  }, [viewer]);
+  const { capabilities, roles, userId } = useWorkbenchCapabilities();
+  const handlePrefetchItem = useWorkbenchPrefetch(apiClient, preloadRoute);
   const injectedApiRef = useRef<unknown>(undefined);
   if (apiClient && injectedApiRef.current !== apiClient) {
     injectedApiRef.current = apiClient;
@@ -547,51 +493,6 @@ function RdWorkbenchView({
   const insightsTab = routeQuery.tab === 'requirements' ? 'ideas'
     : Object.hasOwn(INSIGHTS_SUB_TAB_LABELS, routeQuery.tab ?? '')
       ? routeQuery.tab as InsightsSubTab : 'recommendations';
-  const handlePrefetchItem = useCallback(
-    (item: Parameters<typeof prefetchSidebarItem>[0]) => {
-      void prefetchSidebarItem(item, {
-        viewer: viewer ?? undefined,
-        userId: effectiveUserId,
-        roles: effectiveRoles,
-        canViewFinancials: capabilities.canViewBusinessFinancials,
-        client: apiClient,
-        preload: preloadRoute,
-      });
-    },
-    [viewer, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, apiClient],
-  );
-
-  useEffect(() => {
-    if (!apiClient || !accessLoaded) return;
-    const priorityPaths = [
-      '/rd/biz/overview',
-      '/rd/biz/products',
-      '/rd/biz/growth',
-      '/rd/plan/roadmap',
-      ...(capabilities.canViewBusinessFinancials ? ['/rd/plan/portfolio'] : []),
-    ];
-    let cancelled = false;
-    const runWarm = () => {
-      if (cancelled) return;
-      for (const path of priorityPaths) {
-        void prefetchSwrRoute(
-          path,
-          { userId: effectiveUserId, roles: effectiveRoles },
-          apiClient,
-          { canViewFinancials: capabilities.canViewBusinessFinancials, signal: viewer?.signal },
-        ).catch(() => undefined);
-      }
-    };
-    const timer = window.setTimeout(() => {
-      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-      if (typeof ric === 'function') ric(runWarm, { timeout: 2500 });
-      else runWarm();
-    }, 1500);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [apiClient, accessLoaded, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, viewer]);
 
   const sidebar = (
     <LegacyNavigation

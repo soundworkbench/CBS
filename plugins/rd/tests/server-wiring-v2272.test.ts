@@ -320,6 +320,72 @@ describe('2.2.72 production wiring', () => {
     expect(route('#plm/parts').partSapCode).toBeUndefined();
   });
 
+  it('allows a linked employee without DB roles to read their signoff but not protected workbench data', async () => {
+    const host = createHost('both');
+    await host.plugin.load();
+    host.roleLookup.mockResolvedValue([]);
+    const member = { member_key: 'a'.repeat(64), active: true, linked_user_id: 8, display_name: '测试甲' };
+    Object.assign(host.db.sequelize, { query: async () => [[member]] });
+    host.collections.set('rd_plm_ecrs', {
+      name: 'rd_plm_ecrs',
+      model: { findOne: async () => ({
+        id: 1, ecr_no: 'ECR-1', status: 'in_review',
+        review_nodes_json: [{ nodeId: 'n1', status: 'pending', assigneeName: member.display_name,
+          assigneeMemberKey: member.member_key, roleLabel: '质量', required: true }],
+      }) },
+    });
+    const middleware = host.use.mock.calls[0][0];
+    async function read(actionName: string, resourceName = 'rdWorkbench') {
+      const ctx = {
+        db: host.db, request: { method: 'GET' }, status: 200,
+        action: { resourceName, actionName, params: { ecrId: 'ECR-1' } },
+        state: { currentUser: { id: 8, roles: ['admin'] }, currentRole: 'admin' },
+      } as unknown as ActionContext;
+      await middleware(ctx, async () => {
+        if (resourceName === 'rdWorkbench') await host.actions[actionName]!(ctx, async () => {});
+      });
+      return ctx;
+    }
+    expect(await read('plmEcrSignoffSummary')).toMatchObject({
+      status: 200, body: { data: { reviewNodes: [{ nodeId: 'n1', mine: true }] } },
+    });
+    for (const action of ['plmBom', 'plmBomLinkedDocs', 'plmVaultFiles', 'plmReleasePkgs', 'plmEcrReminderSettings']) {
+      expect((await read(action)).status, action).toBe(403);
+    }
+    expect((await read('list', 'rd_plm_ecrs')).status).toBe(403);
+    expect((await read('search', 'workbenchShell')).status).toBe(403);
+    member.active = false;
+    expect((await read('plmEcrSignoffSummary')).status).toBe(403);
+  });
+
+  it('limits signoff sessions to personal endpoints and preserves blueprint authentication through middleware', async () => {
+    const host = createHost();
+    await host.plugin.load();
+    const middleware = host.use.mock.calls[0][0];
+    const invoke = async (resourceName: string, actionName: string, currentUser: object) => {
+      const ctx = {
+        db: host.db, action: { resourceName, actionName, params: {} }, request: { method: 'GET' },
+        state: { currentUser, feishuOidcSignoff: { userId: 8, memberKey: 'a'.repeat(64) } }, status: 200,
+      } as unknown as ActionContext;
+      const next = vi.fn(async () => {
+        if (actionName === 'systemOverview') await host.actions.systemOverview(ctx, async () => {});
+      });
+      await middleware(ctx, next);
+      return { status: ctx.status, reached: next.mock.calls.length };
+    };
+    const user = { id: 8 };
+    host.roleLookup.mockResolvedValue([{ roleName: 'admin' }, { roleName: 'mcp_readonly' }]);
+    for (const name of ['plmEcrSignoffSummary', 'plmEcrSignoffDecision']) {
+      expect(await invoke('rdWorkbench', name, user)).toEqual({ status: 200, reached: 1 });
+    }
+    for (const name of ['plmEcrs', 'plmEcrNodeSignoff', 'adminConfigList', 'plmEcrReminderSettings']) {
+      expect(await invoke('rdWorkbench', name, user)).toEqual({ status: 403, reached: 0 });
+    }
+    expect(await invoke('rd_admin_configs', 'list', user)).toEqual({ status: 403, reached: 0 });
+    expect((await invoke('rdWorkbench', 'systemOverview', user)).status).toBe(403);
+    expect((await invoke('rdWorkbench', 'systemOverview', { ...user, isGuest: true })).status).toBe(401);
+  });
+
   it('guards rdWorkbench:systemOverview with 401 for anonymous/guest, 403 FORBIDDEN_BLUEPRINT_ROLE for unauthorized roles, and 200 for blueprint roles', async () => {
     const host = createHost();
     await host.plugin.load();

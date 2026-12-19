@@ -216,6 +216,7 @@
     "shared-workbench-api": "src/client/compiled/shared-workbench-api.js",
     "shared-workbench-density": "src/client/compiled/shared-workbench-density.js",
     "shared-workbench-page": "src/client/compiled/shared-workbench-page.js",
+    "signoff-page": "src/client/compiled/signoff-page.js",
     "tech-tree-view": "src/client/compiled/tech-tree-view.js",
     "test-mgmt-bundle": "src/client/compiled/test-mgmt-bundle.js",
     "viewer": "src/client/compiled/viewer.js",
