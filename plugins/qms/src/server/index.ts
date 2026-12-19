@@ -1,4 +1,6 @@
-import { Plugin } from '@nocobase/server';
+import type { Database } from '@nocobase/database';
+import { Plugin, type ActionContext } from '@nocobase/server';
+import { activeRoleScope, type RoleState } from '../../../workbench-shell/src/server/roles';
 import { serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
 import {
   createQmsPendingCountAdapter,
@@ -9,6 +11,7 @@ import {
   attachQmsAuditImmutabilityHooks,
   ensureQmsTables,
   registerQmsCollections,
+  toPlainRow,
 } from './access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from './actions';
 import { getQmsPendingSummary, searchQmsRecords } from './qms-service';
@@ -58,6 +61,39 @@ export {
   voidNcrRecord,
 } from './qms-service';
 
+async function recoverQmsRoleHeader(ctx: ActionContext, db: Database) {
+  const headers = ctx.headers ?? ctx.request?.headers;
+  const state = ctx.state as RoleState & { currentUser?: { id?: unknown; isGuest?: boolean } };
+  const user = state?.currentUser;
+  const userId = user?.id;
+  const requested = headers?.['x-role'];
+  if (!headers || user?.isGuest || (typeof userId !== 'string' && typeof userId !== 'number') ||
+      !String(userId).trim() || /^(anonymous|guest)$/i.test(String(userId).trim()) ||
+      activeRoleScope(state).isApiKey ||
+      requested === 'anonymous' || requested === '__union__' ||
+      state?.attachRoles?.some(({ name }) => name === requested)) return;
+
+  // Only repair host role selection. QMS actions independently verify database membership.
+  let rows: unknown[];
+  try {
+    const repo = db.getRepository?.('rolesUsers');
+    rows = repo
+      ? await repo.find({ filter: { userId }, fields: ['roleName', 'default'], raw: true })
+      : await db.getCollection('rolesUsers')?.model.findAll({ where: { userId } }) ?? [];
+  } catch {
+    // Leave the host's checks intact when the grant lookup is unavailable.
+    return;
+  }
+  const grants = rows.map(toPlainRow).filter(
+    (row): row is { roleName: string; default?: boolean } =>
+      typeof row.roleName === 'string' && !!row.roleName.trim(),
+  );
+  if (grants.some(({ roleName }) => roleName === requested)) return;
+  const fallback = grants.find((grant) => grant.default === true) ?? grants[0];
+  if (fallback) headers['x-role'] = fallback.roleName;
+  else delete headers['x-role'];
+}
+
 export default class PluginQmsWorkbench extends Plugin {
   private unregisterShell?: () => void;
 
@@ -69,6 +105,11 @@ export default class PluginQmsWorkbench extends Plugin {
     registerQmsCollections(this.db);
     attachQmsAuditImmutabilityHooks(this.db);
     await ensureQmsTables(this.db, this.app?.log);
+
+    this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName === 'qmsWorkbench') await recoverQmsRoleHeader(ctx, this.db);
+      return next();
+    }, { tag: 'qms-workbench-stale-role-recovery', after: 'auth', before: 'setCurrentRole' });
 
     const actions = createQmsActions(this.db);
     this.app.resourcer.define({

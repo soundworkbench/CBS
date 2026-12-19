@@ -39,12 +39,14 @@ async function parseErrorResponse(response: Response): Promise<QmsClientApiError
   try {
     const payload = (await response.json()) as {
       error?: { code?: string; message?: string };
+      errors?: Array<{ code?: string; message?: string }>;
       code?: string;
       message?: string;
     };
-    const code = String(payload?.error?.code ?? payload?.code ?? 'REQUEST_FAILED');
+    const error = payload?.error ?? payload?.errors?.[0];
+    const code = String(error?.code ?? payload?.code ?? 'REQUEST_FAILED');
     const message = String(
-      payload?.error?.message ?? payload?.message ?? '请求未能完成，请稍后重试',
+      error?.message ?? payload?.message ?? '请求未能完成，请稍后重试',
     );
     return new QmsClientApiError(response.status, code, message);
   } catch {
@@ -58,6 +60,19 @@ async function parseErrorResponse(response: Response): Promise<QmsClientApiError
   }
 }
 
+function hostAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  try {
+    const token = window.localStorage.getItem('NOCOBASE_TOKEN')?.trim();
+    const authenticator = window.localStorage.getItem('NOCOBASE_AUTH')?.trim();
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (authenticator) headers['X-Authenticator'] = authenticator;
+  } catch {
+    // Storage can be disabled. The host can still authenticate with cookies.
+  }
+  return headers;
+}
+
 async function requestJson<T>(
   url: string,
   options?: { method?: 'GET' | 'POST'; body?: unknown; signal?: AbortSignal },
@@ -68,6 +83,7 @@ async function requestJson<T>(
     credentials: 'include',
     headers: {
       Accept: 'application/json',
+      ...hostAuthHeaders(),
       ...(options?.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     ...(options?.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
@@ -76,7 +92,13 @@ async function requestJson<T>(
   if (!response.ok) {
     throw await parseErrorResponse(response);
   }
-  return (await response.json()) as T;
+  const payload: unknown = await response.json();
+  if (payload && typeof payload === 'object' && Object.keys(payload).length === 1 &&
+      'data' in payload && payload.data !== null && typeof payload.data === 'object' &&
+      !Array.isArray(payload.data)) {
+    return payload.data as T;
+  }
+  return payload as T;
 }
 
 function buildQuery(params?: Record<string, string | number | boolean | undefined | null>): string {

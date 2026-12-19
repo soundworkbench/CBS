@@ -77,6 +77,7 @@ declare module '@nocobase/server' {
 
   export interface ActionContext {
     method?: string;
+    headers?: Record<string, string | string[] | undefined>;
     request?: {
       method?: string;
       headers?: Record<string, string | string[] | undefined>;
@@ -97,7 +98,12 @@ declare module '@nocobase/server' {
 
   export interface ServerApplication {
     db: Database;
-    resourceManager: object;
+    resourceManager: {
+      use(
+        middleware: (ctx: ActionContext, next: () => Promise<void>) => Promise<void>,
+        options: { tag: string; after: string; before: string },
+      ): void;
+    };
     log?: {
       info?(...args: unknown[]): void;
       warn?(...args: unknown[]): void;
