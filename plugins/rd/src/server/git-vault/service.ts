@@ -52,6 +52,7 @@ import {
   registerOidIndexEntry,
   resolveConfiguredRootDir,
   writeJailedOidBlob,
+  type OidIndexRecord,
 } from './oid-index-service';
 
 export const SIGNOFF_PARTIES = ['design', 'review', 'quality', 'doc_control'] as const;
@@ -1034,11 +1035,10 @@ export async function commitVaultFile(
         input.relPath?.trim() || `${spaceKey}/${oidSha256.slice(0, 2)}/${oidSha256}`,
       );
 
-      // Guard against reusing an existing relPath for a different binary OID
+      // Guard against reusing an existing relPath for a different binary OID (across all spaces)
       const oidCol = requireCol(db, 'rd_plm_vault_oid_index');
       const existingAtRelRaw = await oidCol.model.findAll({
         where: {
-          space_key: spaceKey,
           root_id: effectiveRootId,
           rel_path: effectiveRelPath,
         },
@@ -1072,11 +1072,10 @@ export async function commitVaultFile(
         input.relPath?.trim() || `${spaceKey}/${oidSha256.slice(0, 2)}/${oidSha256}`,
       );
 
-      // Guard against reusing an existing relPath for a different binary OID
+      // Guard against reusing an existing relPath for a different binary OID (across all spaces)
       const oidCol = requireCol(db, 'rd_plm_vault_oid_index');
       const existingAtRelRaw = await oidCol.model.findAll({
         where: {
-          space_key: spaceKey,
           root_id: effectiveRootId,
           rel_path: effectiveRelPath,
         },
@@ -1093,12 +1092,136 @@ export async function commitVaultFile(
         );
       }
 
+      // Guard against cross-space / cross-package OID reuse and confidentiality bypass / downgrade
+      const requestedPackageCode = input.packageCode.trim();
+      const requestedConf = (input.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
+      const existingByOidRaw = await oidCol.model.findAll({
+        where: { oid_sha256: oidSha256 },
+      });
+      const existingByOid = (Array.isArray(existingByOidRaw) ? existingByOidRaw : []).map((r) =>
+        toPlainRow<OidIndexRecord>(r),
+      );
+
+      if (existingByOid.length > 0) {
+        const hasSamePackageOwnership = existingByOid.some(
+          (r) => r.space_key === spaceKey && r.package_code === requestedPackageCode,
+        );
+        if (!hasSamePackageOwnership) {
+          await appendGitVaultAudit(
+            db,
+            actor,
+            'plmVaultCommitFile',
+            `${spaceKey}:${branchName}:${filePath}`,
+            {
+              spaceKey,
+              branchName,
+              filePath,
+              packageCode: requestedPackageCode,
+              oidSha256,
+              allowed: false,
+              reason: 'cross_package_oid_reuse_denied',
+            },
+            '禁止跨空间或跨图纸包复用已有受控 OID 对象',
+          );
+          throw new GitVaultError(
+            'OID_CROSS_PACKAGE_FORBIDDEN',
+            403,
+            '该 OID 不属于当前授权空间或图纸包，禁止跨包复用登记',
+            { spaceKey, packageCode: requestedPackageCode, oidSha256 },
+          );
+        }
+
+        const visibility = vaultVisibility(actor.effectiveRoles);
+        const actorCanReadExisting = existingByOid.every((r) =>
+          visibility.accepts({
+            note: JSON.stringify({ confidentiality: r.confidentiality }),
+            file_name: r.file_name,
+          }),
+        );
+        if (!actorCanReadExisting) {
+          await appendGitVaultAudit(
+            db,
+            actor,
+            'plmVaultCommitFile',
+            `${spaceKey}:${branchName}:${filePath}`,
+            {
+              spaceKey,
+              branchName,
+              filePath,
+              packageCode: requestedPackageCode,
+              oidSha256,
+              allowed: false,
+              reason: 'oid_reuse_confidentiality_denied',
+            },
+            '当前角色无权复用高于自身密级权限的受控 OID 对象',
+          );
+          throw new GitVaultError(
+            'VAULT_CONFIDENTIALITY_FORBIDDEN',
+            403,
+            '当前角色无权复用该密级的已有受控对象',
+            { spaceKey, packageCode: requestedPackageCode, oidSha256 },
+          );
+        }
+
+        const maxExistingRank = Math.max(
+          ...existingByOid.map((r) => confidentialityRank(r.confidentiality)),
+        );
+        if (confidentialityRank(requestedConf) < maxExistingRank) {
+          await appendGitVaultAudit(
+            db,
+            actor,
+            'plmVaultCommitFile',
+            `${spaceKey}:${branchName}:${filePath}`,
+            {
+              spaceKey,
+              branchName,
+              filePath,
+              packageCode: requestedPackageCode,
+              oidSha256,
+              requestedConfidentiality: requestedConf,
+              allowed: false,
+              reason: 'oid_confidentiality_downgrade_denied',
+            },
+            '禁止将已有高密级受控对象降密登记为低密级索引',
+          );
+          throw new GitVaultError(
+            'OID_CONFIDENTIALITY_DOWNGRADE_FORBIDDEN',
+            403,
+            '禁止将已有高密级受控对象降密登记为低密级索引',
+            { spaceKey, packageCode: requestedPackageCode, oidSha256, requestedConf },
+          );
+        }
+      }
+
       // Verify physical blob exists in jailed storage, matches SHA-256 & size, and is not encrypted
       const rootDir = resolveConfiguredRootDir(effectiveRootId, opts.env ?? process.env);
       const { buffer: existingBuf, sizeBytes: existingSizeBytes } = await readJailedFileViaReadOnlyFd(
         rootDir,
         effectiveRelPath,
       );
+      if (existingByOid.length === 0 && !isGitVaultPrivileged(actor)) {
+        await appendGitVaultAudit(
+          db,
+          actor,
+          'plmVaultCommitFile',
+          `${spaceKey}:${branchName}:${filePath}`,
+          {
+            spaceKey,
+            branchName,
+            filePath,
+            oidSha256,
+            allowed: false,
+            reason: 'unindexed_oid_reuse_denied',
+          },
+          '禁止非特权角色直接引用未建索引的受控存储实体',
+        );
+        throw new GitVaultError(
+          'OID_CROSS_PACKAGE_FORBIDDEN',
+          403,
+          '该 OID 缺少当前空间与图纸包的授权索引，禁止直接引用',
+          { spaceKey, packageCode: requestedPackageCode, oidSha256 },
+        );
+      }
       const actualSha256 = computeSha256Hex(existingBuf);
       if (actualSha256 !== oidSha256) {
         throw new GitVaultError(

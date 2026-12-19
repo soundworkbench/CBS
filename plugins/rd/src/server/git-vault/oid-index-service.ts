@@ -246,6 +246,21 @@ export async function registerOidIndexEntry(
   const nowIso = new Date().toISOString();
 
   const txOpt = transaction ? { transaction } : {};
+  const existingForOidRaw = await col.model.findAll({
+    where: { oid_sha256: oidSha256 },
+    ...txOpt,
+  });
+  const existingForOid = (Array.isArray(existingForOidRaw) ? existingForOidRaw : []).map((r) =>
+    toPlainRow<OidIndexRecord>(r),
+  );
+
+  let effectiveConf = (input.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
+  for (const row of existingForOid) {
+    if (confidentialityRank(row.confidentiality) > confidentialityRank(effectiveConf)) {
+      effectiveConf = (row.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
+    }
+  }
+
   const existing = await col.model.findOne({
     where: {
       space_key: spaceKey,
@@ -256,15 +271,14 @@ export async function registerOidIndexEntry(
     ...txOpt,
   });
 
-  const nextConf = (input.confidentiality ?? 'internal').trim().toLowerCase() || 'internal';
   if (existing) {
     const plain = toPlainRow<OidIndexRecord>(existing);
-    if (confidentialityRank(nextConf) > confidentialityRank(plain.confidentiality)) {
+    if (confidentialityRank(effectiveConf) > confidentialityRank(plain.confidentiality)) {
       await col.model.update(
-        { confidentiality: nextConf, updated_at: nowIso },
+        { confidentiality: effectiveConf, updated_at: nowIso },
         { where: { id: plain.id }, ...txOpt },
       );
-      return { ...plain, confidentiality: nextConf, updated_at: nowIso };
+      return { ...plain, confidentiality: effectiveConf, updated_at: nowIso };
     }
     return plain;
   }
@@ -279,7 +293,7 @@ export async function registerOidIndexEntry(
       package_code: packageCode,
       file_id: fileId,
       file_name: input.fileName.trim().slice(0, 255),
-      confidentiality: nextConf,
+      confidentiality: effectiveConf,
       is_encrypted_legacy: input.isEncryptedLegacy === true,
       detected_header_sig: input.detectedHeaderSig ?? null,
       created_by_user_id: actor.numericUserId,
@@ -340,12 +354,15 @@ export async function resolveAuthorizedOidFile(
     throw new GitVaultError('OID_NOT_FOUND', 404, '受控 OID 索引不存在');
   }
 
-  const matched = allByOid.find(
+  const matchedCandidates = allByOid.filter(
     (r) =>
       r.space_key === spaceKey &&
       r.package_code === packageCode &&
       (!query.fileId || r.file_id === query.fileId),
   );
+  const matched = matchedCandidates.sort(
+    (a, b) => confidentialityRank(b.confidentiality) - confidentialityRank(a.confidentiality),
+  )[0];
 
   if (!matched) {
     await appendGitVaultAudit(
@@ -363,11 +380,14 @@ export async function resolveAuthorizedOidFile(
     );
   }
 
+  // Enforce strictest confidentiality across ALL index records referencing this OID
   const visibility = vaultVisibility(actor.effectiveRoles);
-  const allowedByConf = visibility.accepts({
-    note: JSON.stringify({ confidentiality: matched.confidentiality }),
-    file_name: matched.file_name,
-  });
+  const allowedByConf = allByOid.every((r) =>
+    visibility.accepts({
+      note: JSON.stringify({ confidentiality: r.confidentiality }),
+      file_name: r.file_name,
+    }),
+  );
   if (!allowedByConf) {
     await appendGitVaultAudit(
       db,

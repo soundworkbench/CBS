@@ -1557,4 +1557,199 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     const mrAfter = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mrCode);
     expect(mrAfter?.status).toBe('in_review');
   });
+
+  it('blocks cross-package and confidentiality-downgrade binary OID reuse and enforces strictest OID confidentiality on read', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    expect(
+      (
+        await invoke('plmVaultBranchCreate', 101, {
+          body: { spaceKey: 'OID-SEC-A', branchName: 'feat/pkg-sec' },
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await invoke('plmVaultBranchCreate', 101, {
+          body: { spaceKey: 'OID-SEC-B', branchName: 'feat/cross-space' },
+        })
+      ).status,
+    ).toBe(201);
+
+    const secretBinPayload = Buffer.from('ISO-10303-21;\n/* top secret acoustic housing blueprint */');
+    const secretCommit = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'OID-SEC-A',
+        branchName: 'feat/pkg-sec',
+        filePath: 'cad/secret-housing.step',
+        message: 'Commit secret CAD into PKG-A',
+        packageCode: 'PKG-A',
+        confidentiality: 'secret',
+        contentBase64: secretBinPayload.toString('base64'),
+      },
+    });
+    expect(secretCommit.status).toBe(201);
+    const secretOid = secretCommit.body.data.lfsPointer.oidSha256 as string;
+    const secretRelPath = secretCommit.body.data.oidIndex.rel_path as string;
+    const repoPathA = resolveBareRepoPath('OID-SEC-A', env);
+    const headBeforeAttacks = await resolveRef(repoPathA, 'refs/heads/feat/pkg-sec');
+    const indexCountBeforeAttacks = tables.rd_plm_vault_oid_index.length;
+
+    // 1. Ordinary rd_member tries to re-register PKG-A's secret OID as PKG-B internal -> 403 OID_CROSS_PACKAGE_FORBIDDEN
+    const crossPkgReuse = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'OID-SEC-A',
+        branchName: 'feat/pkg-sec',
+        filePath: 'cad/stolen-copy.step',
+        message: 'Attempt cross-package downgrade reuse',
+        packageCode: 'PKG-B',
+        confidentiality: 'internal',
+        oidSha256: secretOid,
+        sizeBytes: secretBinPayload.byteLength,
+        headerBase64: secretBinPayload.subarray(0, 64).toString('base64'),
+      },
+    });
+    expect(crossPkgReuse.status).toBe(403);
+    expect(crossPkgReuse.body.code).toBe('OID_CROSS_PACKAGE_FORBIDDEN');
+    expect(await resolveRef(repoPathA, 'refs/heads/feat/pkg-sec')).toBe(headBeforeAttacks);
+    expect(tables.rd_plm_vault_oid_index.length).toBe(indexCountBeforeAttacks);
+
+    // 2. Ordinary rd_member tries to reuse PKG-A's secret OID within PKG-A -> 403 VAULT_CONFIDENTIALITY_FORBIDDEN
+    const memberSamePkgReuse = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'OID-SEC-A',
+        branchName: 'feat/pkg-sec',
+        filePath: 'cad/same-pkg-bypass.step',
+        message: 'Attempt same-package secret OID reuse by rd_member',
+        packageCode: 'PKG-A',
+        confidentiality: 'secret',
+        oidSha256: secretOid,
+        sizeBytes: secretBinPayload.byteLength,
+        headerBase64: secretBinPayload.subarray(0, 64).toString('base64'),
+      },
+    });
+    expect(memberSamePkgReuse.status).toBe(403);
+    expect(memberSamePkgReuse.body.code).toBe('VAULT_CONFIDENTIALITY_FORBIDDEN');
+    expect(await resolveRef(repoPathA, 'refs/heads/feat/pkg-sec')).toBe(headBeforeAttacks);
+    expect(tables.rd_plm_vault_oid_index.length).toBe(indexCountBeforeAttacks);
+
+    // 3. Cross-space OID reuse via explicit relPath -> 403 OID_CROSS_PACKAGE_FORBIDDEN
+    const crossSpaceReuse = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'OID-SEC-B',
+        branchName: 'feat/cross-space',
+        filePath: 'cad/cross-space-steal.step',
+        message: 'Attempt cross-space OID reuse',
+        packageCode: 'PKG-A',
+        confidentiality: 'internal',
+        oidSha256: secretOid,
+        relPath: secretRelPath,
+        sizeBytes: secretBinPayload.byteLength,
+        headerBase64: secretBinPayload.subarray(0, 64).toString('base64'),
+      },
+    });
+    expect(crossSpaceReuse.status).toBe(403);
+    expect(crossSpaceReuse.body.code).toBe('OID_CROSS_PACKAGE_FORBIDDEN');
+    expect(tables.rd_plm_vault_oid_index.length).toBe(indexCountBeforeAttacks);
+
+    // 4. Privileged doc_control attempting downgrade (secret -> internal) in same PKG-A -> 403 OID_CONFIDENTIALITY_DOWNGRADE_FORBIDDEN
+    const privDowngrade = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'OID-SEC-A',
+        branchName: 'feat/pkg-sec',
+        filePath: 'cad/downgraded.step',
+        message: 'Attempt confidentiality downgrade',
+        packageCode: 'PKG-A',
+        confidentiality: 'internal',
+        oidSha256: secretOid,
+        sizeBytes: secretBinPayload.byteLength,
+        headerBase64: secretBinPayload.subarray(0, 64).toString('base64'),
+      },
+    });
+    expect(privDowngrade.status).toBe(403);
+    expect(privDowngrade.body.code).toBe('OID_CONFIDENTIALITY_DOWNGRADE_FORBIDDEN');
+    expect(await resolveRef(repoPathA, 'refs/heads/feat/pkg-sec')).toBe(headBeforeAttacks);
+
+    // 5. Privileged doc_control reusing same PKG-A secret OID with secret confidentiality -> 201 succeeds
+    const privSamePkgReuse = await invoke('plmVaultCommitFile', 201, {
+      body: {
+        spaceKey: 'OID-SEC-A',
+        branchName: 'feat/pkg-sec',
+        filePath: 'cad/secret-housing-alias.step',
+        message: 'Authorized secret OID reuse within PKG-A',
+        packageCode: 'PKG-A',
+        confidentiality: 'secret',
+        oidSha256: secretOid,
+        sizeBytes: secretBinPayload.byteLength,
+        headerBase64: secretBinPayload.subarray(0, 64).toString('base64'),
+      },
+    });
+    expect(privSamePkgReuse.status).toBe(201);
+
+    // 6. Defense-in-depth on read: even if a legacy lower-confidentiality index row exists in PKG-B
+    // for the same secret OID, rd_member MUST still be blocked with 403 VAULT_CONFIDENTIALITY_FORBIDDEN!
+    tables.rd_plm_vault_oid_index.push({
+      id: 9999,
+      space_key: 'OID-SEC-A',
+      oid_sha256: secretOid,
+      root_id: 'git_vault_lfs',
+      rel_path: secretRelPath,
+      size_bytes: secretBinPayload.byteLength,
+      package_code: 'PKG-B',
+      file_id: 'LEGACY-LOWER-ROW',
+      file_name: 'legacy-copy.step',
+      confidentiality: 'internal',
+      is_encrypted_legacy: false,
+      detected_header_sig: null,
+      created_by_user_id: 101,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    await expect(
+      resolveAuthorizedOidFile(
+        db,
+        { spaceKey: 'OID-SEC-A', packageCode: 'PKG-B', oidSha256: secretOid },
+        {
+          userId: '101',
+          numericUserId: 101,
+          roleLabel: '研发成员',
+          effectiveRoles: ['rd_member'],
+          rolesVerifiedFromDb: true,
+        },
+        { env },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: 'VAULT_CONFIDENTIALITY_FORBIDDEN' });
+
+    // Privileged doc_control can still read the secret OID in PKG-A
+    const docControlRead = await resolveAuthorizedOidFile(
+      db,
+      { spaceKey: 'OID-SEC-A', packageCode: 'PKG-A', oidSha256: secretOid },
+      {
+        userId: '201',
+        numericUserId: 201,
+        roleLabel: '文控',
+        effectiveRoles: ['doc_control'],
+        rolesVerifiedFromDb: true,
+      },
+      { env },
+    );
+    expect(docControlRead.actualSha256).toBe(secretOid);
+    expect(docControlRead.buffer.equals(secretBinPayload)).toBe(true);
+  });
 });
