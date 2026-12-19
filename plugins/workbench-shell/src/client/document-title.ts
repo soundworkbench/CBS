@@ -4,7 +4,7 @@ import { pathWithin, type WorkbenchDomain } from '../shared/registration';
 
 const chineseTitles: Record<string, string> = {
   my: '我的', hub: '经营工作台', rd: '产品工作台', planning: '规划工作台',
-  insights: '洞察工作台', platform: '数智底座',
+  insights: '洞察工作台', platform: '中枢工作台',
 };
 
 export function workbenchTitle(domain: WorkbenchDomain, chinese = inChinese, brandName?: string): string {
