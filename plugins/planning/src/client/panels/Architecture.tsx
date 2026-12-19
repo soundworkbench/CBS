@@ -5,16 +5,19 @@ import {
   Sheet, SheetContent, SheetPortal, SheetHeader, SheetTitle, SheetClose, Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@soundworkbench/workbench-kit';
 import { PlanningStatus } from '../ui/status';
-import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeField } from '../../shared/legacy/architecture-version';
-import { architectureGraph, columns, nodeLevel, type Node } from '../../shared/architecture-graph';
+import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeField, type NodeKind } from '../../shared/legacy/architecture-version';
+import {
+  architectureGraph, architectureLayers, isSharedKind, nodeLevel, REUSE_KINDS,
+  type ArchitectureLayer, type Node,
+} from '../../shared/architecture-graph';
 import type { CompanyArchitecture } from '../../shared/panels';
 import { planningPath } from '../../shared/workbench';
 import { DataState, useData } from '../api';
 import { ProductWorkbenchLink, VersionSummary, versionOptions, changeLabels, type ProductVersion } from './ProductVersions';
 
 const route = planningPath + '/products/architecture';
-const lineLabel = (node: Node) => ARCHITECTURE_VIEWS.find(item => item.view === node.view)?.label;
-const isPlatform = (node: Node) => columns[2].kinds.includes(node.kind);
+const lineLabel = (node: Node) => ARCHITECTURE_VIEWS.find(item => item.view === node.view)?.label ?? node.view;
+const isPlatform = (node: Node) => REUSE_KINDS.includes(node.kind);
 
 const previousLabels: Record<string, string> = {
   name: '名称', status: '状态', note: '备注', parent: '归属', platforms: '平台', links: '关联', estimate: '规模估算',
@@ -29,7 +32,7 @@ function previousValue(value: unknown) {
 function ownership(node: Node, direct: Node[]) {
   const parent = node.parent && (direct.find(item => item.kind === PARENT_KIND[node.kind] && item.id === node.parent)?.name ?? node.parent);
   const platforms = node.platforms.map(id => direct.find(item => item.kind === 'platform' && item.id === id)?.name ?? id);
-  const shared = columns[0].kinds.includes(node.kind);
+  const shared = isSharedKind(node.kind);
   return [shared ? '公司' : lineLabel(node), parent, ...platforms].filter(Boolean).join(' · ') || '—';
 }
 
@@ -46,6 +49,27 @@ function NodePreview({ node, graph }: { node: Node; graph: ReturnType<typeof arc
   </>;
 }
 
+function TrapezoidConnector({ from, to }: { from: number; to: number }) {
+  const topLeft = (100 - from) / 2;
+  const topRight = 100 - topLeft;
+  const bottomLeft = (100 - to) / 2;
+  const bottomRight = 100 - bottomLeft;
+  const points = `${topLeft},0 ${topRight},0 ${bottomRight},22 ${bottomLeft},22`;
+  return <div className="plan-waist-connector" data-from={from} data-to={to} aria-hidden="true">
+    <span className="plan-waist-connector-rail" />
+    <div className="plan-waist-connector-track">
+      <svg className="plan-waist-trapezoid" viewBox="0 0 100 22" preserveAspectRatio="none">
+        <polygon points={points} className="plan-waist-trapezoid-fill" />
+        <line x1={topLeft} y1={0} x2={bottomLeft} y2={22} className="plan-waist-trapezoid-edge" vectorEffect="non-scaling-stroke" />
+        <line x1={topRight} y1={0} x2={bottomRight} y2={22} className="plan-waist-trapezoid-edge" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <svg className="plan-waist-arrow" width="12" height="8" viewBox="0 0 12 8">
+        <path d="M2 1.5L6 6L10 1.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </div>
+  </div>;
+}
+
 const versions = versionOptions('变更对照');
 
 function ArchitectureContent({ data, company, container }: {
@@ -57,6 +81,7 @@ function ArchitectureContent({ data, company, container }: {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [selection, select] = useState('');
   const [ranking, setRanking] = useState(false);
+  const layers = useMemo(() => architectureLayers(company), [company]);
   const graph = useMemo(() => architectureGraph(data, version), [data, version]);
   const { nodes } = graph;
   const selected = nodes.find(({ key }) => key === selection);
@@ -72,9 +97,10 @@ function ArchitectureContent({ data, company, container }: {
   const ranked = ranking ? [...shown].sort((a, b) => reuse.get(b)!.length - reuse.get(a)!.length) : [];
   const maximum = Math.max(1, ...ranked.map(node => reuse.get(node)!.length));
   const board = React.useRef<HTMLDivElement>(null);
+
   React.useLayoutEffect(() => {
     if (!selected) return;
-    board.current?.querySelectorAll<HTMLElement>('.plan-waist-list').forEach(list => {
+    board.current?.querySelectorAll<HTMLElement>('.plan-waist-subgrid-scroll').forEach(list => {
       const target = list.querySelector<HTMLElement>('[aria-pressed="true"]') ??
         list.querySelector<HTMLElement>('[data-related="true"]');
       if (!target) return;
@@ -83,29 +109,170 @@ function ArchitectureContent({ data, company, container }: {
       if (item.top < box.top || item.bottom > box.bottom) list.scrollTop += item.top - box.top - 8;
     });
   }, [selected]);
+
   const counts = data.reduce((sum, item) => {
     const changes = item.architecture.owner.counts;
-    return { added: sum.added + changes.added, changed: sum.changed + changes.changed, removed: sum.removed + changes.removed,
-      stale: sum.stale + (changes.stale ?? 0) };
+    return {
+      added: sum.added + changes.added,
+      changed: sum.changed + changes.changed,
+      removed: sum.removed + changes.removed,
+      stale: sum.stale + (changes.stale ?? 0),
+    };
   }, { added: 0, changed: 0, removed: 0, stale: 0 });
 
-  function nodeButton(node: Node) {
+  type NodeVariant = 'group' | 'sub' | 'family' | 'product' | 'waist' | 'flow' | 'reuse';
+
+  function nodeButton(node: Node, variant: NodeVariant = 'flow') {
     const products = reuse.get(node);
     const change = version === 'changes' && node.change ? changeLabels[node.change] : '';
-    const trigger = <Button variant="ghost" type="button" className="plan-waist-node" aria-haspopup="dialog"
-      data-change={version === 'changes' ? node.change : undefined} aria-label={[node.name, change].filter(Boolean).join(' ')}
-      aria-pressed={node === selected} data-related={related?.has(node)}
-      onClick={() => { select(node.key); setDetailsOpen(true); }}>
-      <span className="plan-node-name">{node.name}</span>
-      <span className="plan-node-meta">
-        {company && node.kind !== 'industry' && node.kind !== 'application' && !node.kind.endsWith('_group') && lineLabel(node) + ' · '}
-        {NODE_KIND_LABELS[node.kind]}{change && <strong>{change}</strong>}
-        {(node.productCount !== undefined || products) && <Badge variant="secondary">支撑 {node.productCount ?? products?.length} 款</Badge>}
+    const isPlanned = node.status.trim() === '规划中';
+    const supportCount = node.productCount !== undefined || products ? (node.productCount ?? products?.length ?? 0) : null;
+    const isRelated = related ? related.has(node) : undefined;
+    const isDimmed = related ? !related.has(node) : false;
+    const showLine = company && variant === 'waist';
+    const showReuseMeta = variant === 'reuse';
+
+    const trigger = <Button variant="ghost" type="button"
+      className={`plan-waist-node plan-waist-node--${variant}`}
+      aria-haspopup="dialog"
+      data-kind={node.kind}
+      data-change={version === 'changes' ? node.change ?? undefined : undefined}
+      aria-label={[node.name, change].filter(Boolean).join(' ')}
+      aria-pressed={node === selected}
+      data-related={isRelated}
+      data-dimmed={isDimmed ? 'true' : undefined}
+      onClick={event => {
+        event.stopPropagation();
+        select(node.key);
+        setDetailsOpen(true);
+      }}>
+      <span className="plan-node-main">
+        <span className="plan-node-name">{node.name}</span>
+        {isPlanned && <PlanningStatus value={node.status} />}
+        {change && <strong className="plan-node-change">{change}</strong>}
       </span>
+      {(showReuseMeta || showLine || supportCount !== null) && <span className="plan-node-meta">
+        {showReuseMeta && <>
+          {company && !isSharedKind(node.kind) && lineLabel(node) + ' · '}
+          {NODE_KIND_LABELS[node.kind]}
+        </>}
+        {showLine && <span>{lineLabel(node)}</span>}
+        {supportCount !== null && <Badge variant="secondary">支撑 {supportCount} 款</Badge>}
+      </span>}
     </Button>;
     return <WorkbenchHoverCard key={node.key} trigger={trigger} disabled={detailsOpen && !!selected}>
       <NodePreview node={node} graph={graph} />
     </WorkbenchHoverCard>;
+  }
+
+  function renderGroupedLayer(layerNodes: Node[], groupKind: NodeKind, itemKind: NodeKind) {
+    const groups = layerNodes.filter(node => node.kind === groupKind);
+    const items = layerNodes.filter(node => node.kind === itemKind);
+    if (!groups.length && !items.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
+
+    const groupedIds = new Set(groups.map(group => group.id));
+    const orphans = items.filter(item => !item.parent || !groupedIds.has(item.parent));
+
+    if (!groups.length) {
+      return <div className={`plan-waist-subgrid${orphans.length > 4 ? ' plan-waist-subgrid-scroll' : ''}`}
+        data-scrollable={orphans.length > 4 ? 'true' : undefined}>
+        {orphans.map(item => nodeButton(item, 'sub'))}
+      </div>;
+    }
+
+    const colCount = groups.length + (orphans.length ? 1 : 0);
+    return <div className="plan-waist-columns" style={{ gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` }}>
+      {groups.map(group => {
+        const children = items.filter(item => item.parent === group.id);
+        const scrollable = children.length > 4;
+        return <div className="plan-waist-col" key={group.key}>
+          <div className="plan-waist-col-head">{nodeButton(group, 'group')}</div>
+          {children.length > 0 && <div className={`plan-waist-subgrid${scrollable ? ' plan-waist-subgrid-scroll' : ''}`}
+            data-scrollable={scrollable ? 'true' : undefined}>
+            {children.map(child => nodeButton(child, 'sub'))}
+          </div>}
+        </div>;
+      })}
+      {orphans.length > 0 && <div className="plan-waist-col" key="__orphans">
+        <div className={`plan-waist-subgrid${orphans.length > 4 ? ' plan-waist-subgrid-scroll' : ''}`}
+          data-scrollable={orphans.length > 4 ? 'true' : undefined}>
+          {orphans.map(item => nodeButton(item, 'sub'))}
+        </div>
+      </div>}
+    </div>;
+  }
+
+  function renderProductLayer(layerNodes: Node[]) {
+    if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
+    if (company) {
+      const byView = new Map<string, Node[]>();
+      for (const node of layerNodes) {
+        const bucket = byView.get(node.view) ?? [];
+        bucket.push(node);
+        byView.set(node.view, bucket);
+      }
+      return <div className="plan-waist-product-cards">
+        {[...byView.entries()].map(([view, viewNodes]) => {
+          const families = viewNodes.filter(node => node.kind === 'family');
+          const children = viewNodes.filter(node => node.kind === 'system' || node.kind === 'asset');
+          const familyIds = new Set(families.map(family => family.id));
+          const orphans = children.filter(child => !child.parent || !familyIds.has(child.parent));
+          const label = ARCHITECTURE_VIEWS.find(item => item.view === view)?.label ?? view;
+          return <div className="plan-waist-product-card" key={view} data-group-view={view}>
+            <div className="plan-waist-card-title">{label}</div>
+            <div className="plan-waist-family-stack">
+              {families.map(family => {
+                const members = children.filter(child => child.parent === family.id);
+                return <div className="plan-waist-family-group" key={family.key}>
+                  {nodeButton(family, 'family')}
+                  {members.length > 0 && <div className="plan-waist-product-items">
+                    {members.map(member => nodeButton(member, 'product'))}
+                  </div>}
+                </div>;
+              })}
+              {orphans.length > 0 && <div className="plan-waist-product-items">
+                {orphans.map(member => nodeButton(member, 'product'))}
+              </div>}
+            </div>
+          </div>;
+        })}
+      </div>;
+    }
+
+    const families = layerNodes.filter(node => node.kind === 'family');
+    const children = layerNodes.filter(node => node.kind === 'system' || node.kind === 'asset');
+    const familyIds = new Set(families.map(family => family.id));
+    const orphans = children.filter(child => !child.parent || !familyIds.has(child.parent));
+
+    return <div className="plan-waist-product-cards">
+      {families.map(family => {
+        const members = children.filter(child => child.parent === family.id);
+        return <div className="plan-waist-product-card" key={family.key}>
+          <div className="plan-waist-card-head">{nodeButton(family, 'family')}</div>
+          {members.length > 0 && <div className="plan-waist-product-items">
+            {members.map(member => nodeButton(member, 'product'))}
+          </div>}
+        </div>;
+      })}
+      {orphans.length > 0 && <div className="plan-waist-product-card" key="__orphans">
+        <div className="plan-waist-product-items">
+          {orphans.map(member => nodeButton(member, 'product'))}
+        </div>
+      </div>}
+    </div>;
+  }
+
+  function renderLayerBody(layer: ArchitectureLayer) {
+    const layerNodes = layer.kinds.flatMap(kind => visible.filter(node => node.kind === kind));
+    if (layer.id === 'industry') return renderGroupedLayer(layerNodes, 'industry_group', 'industry');
+    if (layer.id === 'application') return renderGroupedLayer(layerNodes, 'application_group', 'application');
+    if (layer.id === 'product') return renderProductLayer(layerNodes);
+    if (layer.id === 'waist') {
+      if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
+      return <div className="plan-waist-grid">{layerNodes.map(node => nodeButton(node, 'waist'))}</div>;
+    }
+    if (!layerNodes.length) return <p className="plan-muted plan-waist-empty">暂无匹配节点</p>;
+    return <div className="plan-waist-flow">{layerNodes.map(node => nodeButton(node, 'flow'))}</div>;
   }
 
   const controls: ToolbarProps = {
@@ -115,7 +282,7 @@ function ArchitectureContent({ data, company, container }: {
         {versions.map(({ value, label }) => <TabsTrigger value={value} key={value}>{label}</TabsTrigger>)}
       </TabsList>
       <WorkbenchFacetedFilter title="节点类型" value={kinds} onChange={next => { setKinds(next); select(''); }}
-        options={NODE_KINDS.filter(item => !ranking || columns[2].kinds.includes(item)).map(value =>
+        options={NODE_KINDS.filter(item => !ranking || REUSE_KINDS.includes(item)).map(value =>
           ({ value, label: NODE_KIND_LABELS[value], count: candidates.filter(node => node.kind === value).length }))} />
       {selected && <Button size="sm" variant="ghost" onClick={() => select('')}>清除高亮</Button>}
     </>,
@@ -145,12 +312,12 @@ function ArchitectureContent({ data, company, container }: {
             </dl>
             <h3>关联链路</h3>
             <dl className="plan-fields">
-              {columns.map(({ label, kinds }) => {
-                const chain = nodes.filter(item => related?.has(item) && kinds.includes(item.kind));
-                return <React.Fragment key={label}>
+              {layers.map(({ id, label, kinds: layerKinds }) => {
+                const chain = nodes.filter(item => related?.has(item) && layerKinds.includes(item.kind));
+                return <React.Fragment key={id}>
                   <dt>{label}</dt>
                   <dd>{chain.length ? chain.map(item =>
-                    <div key={item.key}>{item.name} · {item.id}{company && !columns[0].kinds.includes(item.kind) && ' · ' + lineLabel(item)}
+                    <div key={item.key}>{item.name} · {item.id}{company && !isSharedKind(item.kind) && ' · ' + lineLabel(item)}
                       {item.change && ' · ' + changeLabels[item.change]}</div>) : '—'}</dd>
                 </React.Fragment>;
               })}
@@ -167,13 +334,14 @@ function ArchitectureContent({ data, company, container }: {
       </div>
     </SheetPortal>
   </Sheet>;
+
   return <Tabs className="plan-tab-view plan-architecture" value={version} onValueChange={value => {
     const option = versions.find(item => item.value === value);
     if (option) { select(''); setVersion(option.value); }
   }}>
     <DataTableToolbar {...controls}>
       <div className="plan-waist-toggle" role="group" aria-label="架构展示方式">
-        {['四栏联动', '复用排行'].map((label, index) => <Button type="button" key={label} size="sm" variant="ghost"
+        {['细腰图', '复用排行'].map((label, index) => <Button type="button" key={label} size="sm" variant="ghost"
           aria-pressed={ranking === Boolean(index)} onClick={() => {
             setRanking(Boolean(index)); setKinds([]); select('');
           }}>{label}</Button>)}
@@ -184,22 +352,29 @@ function ArchitectureContent({ data, company, container }: {
         <ol className="plan-reuse" aria-label="复用排行">{ranked.map(node => {
           const products = reuse.get(node)!;
           return <li key={node.key}>
-            {nodeButton(node)}
+            {nodeButton(node, 'reuse')}
             <progress value={products.length} max={maximum} aria-label={node.name + '支撑产品数'} />
             <span>{products.map(item => item.name).join('、') || '暂无关联整机'}</span>
           </li>;
         })}</ol> :
-        <div ref={board} className="plan-waist" role="region" aria-label="细腰架构" tabIndex={0}>
-          {columns.map(({ label, kinds }) => {
-            const items = kinds.flatMap(kind => visible.filter(node => node.kind === kind));
-            return <section className="plan-waist-column" key={label} aria-label={label}>
-              <h2>{label}<Badge variant="outline">{items.length}</Badge></h2>
-              <div className="plan-waist-list">
-                {items.map(nodeButton)}
-                {!items.length && <p className="plan-muted">暂无匹配节点</p>}
-              </div>
-            </section>;
-          })}
+        <div ref={board} className="plan-waist" role="region" aria-label="细腰架构" tabIndex={0}
+          onClick={event => {
+            if (selected && !(event.target as HTMLElement).closest('button')) select('');
+          }}>
+          <div className="plan-waist-stage">
+            {layers.map((layer, index) => <React.Fragment key={layer.id}>
+              <section className="plan-waist-layer" data-layer={layer.id}
+                data-waist={layer.waist ? 'true' : undefined} aria-label={layer.label}>
+                <h2 className="plan-waist-label" title={layer.title}>{layer.label}</h2>
+                <div className="plan-waist-track">
+                  <div className="plan-waist-box" style={{ width: `${layer.width}%` }} data-width={layer.width}>
+                    {renderLayerBody(layer)}
+                  </div>
+                </div>
+              </section>
+              {index < layers.length - 1 && <TrapezoidConnector from={layer.width} to={layers[index + 1].width} />}
+            </React.Fragment>)}
+          </div>
         </div>}
       {details}
     </TabsContent>

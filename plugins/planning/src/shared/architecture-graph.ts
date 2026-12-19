@@ -1,16 +1,55 @@
-import { PARENT_KIND, type NodeKind, type ResolvedNode } from './legacy/architecture-version';
+import { NODE_KINDS, PARENT_KIND, type NodeKind, type ResolvedNode } from './legacy/architecture-version';
 import type { CompanyArchitecture } from './panels';
 
-export const columns: { label: string; kinds: NodeKind[] }[] = [
-  { label: '客户场景 / 应用', kinds: ['industry_group', 'industry', 'application_group', 'application'] },
-  { label: '整机产品', kinds: ['family', 'system'] },
-  { label: '公共平台 / CBB', kinds: ['platform', 'cbb', 'tech_platform'] },
-  { label: '核心技术 / 器件', kinds: ['core_tech', 'asset'] },
+export type ArchitectureLayerId =
+  | 'industry'
+  | 'application'
+  | 'product'
+  | 'waist'
+  | 'cbb'
+  | 'tech_platform'
+  | 'core_tech';
+
+export type ArchitectureLayer = {
+  id: ArchitectureLayerId;
+  label: string;
+  width: number;
+  kinds: NodeKind[];
+  waist?: boolean;
+  title?: string;
+};
+
+export const CBB_LAYER_TITLE = '共用基础模块：几条产品线共用的板卡、结构件和工装';
+
+export const COMPANY_LAYERS: ArchitectureLayer[] = [
+  { id: 'industry', label: '行业', width: 100, kinds: ['industry_group', 'industry'] },
+  { id: 'application', label: '应用', width: 75, kinds: ['application_group', 'application'] },
+  { id: 'product', label: '产品类', width: 62.5, kinds: ['family', 'system', 'asset'] },
+  { id: 'waist', label: '产品线', width: 50, kinds: ['platform'], waist: true },
+  { id: 'cbb', label: 'CBB', width: 76, kinds: ['cbb'], title: CBB_LAYER_TITLE },
+  { id: 'tech_platform', label: '技术平台', width: 88, kinds: ['tech_platform'] },
+  { id: 'core_tech', label: '核心技术', width: 100, kinds: ['core_tech'] },
 ];
 
-const levels = columns.flatMap(column => column.kinds);
+export const LINE_LAYERS: ArchitectureLayer[] = [
+  { id: 'industry', label: '行业', width: 100, kinds: ['industry_group', 'industry'] },
+  { id: 'application', label: '应用', width: 80, kinds: ['application_group', 'application'] },
+  { id: 'product', label: '产品类/系列', width: 68, kinds: ['family', 'system', 'asset'] },
+  { id: 'waist', label: '产品平台', width: 52, kinds: ['platform'], waist: true },
+  { id: 'cbb', label: 'CBB', width: 74, kinds: ['cbb'], title: CBB_LAYER_TITLE },
+  { id: 'tech_platform', label: '技术平台', width: 88, kinds: ['tech_platform'] },
+  { id: 'core_tech', label: '核心技术', width: 100, kinds: ['core_tech'] },
+];
+
+export const architectureLayers = (company: boolean): ArchitectureLayer[] => (company ? COMPANY_LAYERS : LINE_LAYERS);
+
+export const REUSE_KINDS: NodeKind[] = ['platform', 'cbb', 'tech_platform'];
+
+const levels: readonly NodeKind[] = NODE_KINDS;
 export const nodeLevel = (node: Node) => levels.indexOf(node.kind);
 const sharedKinds = new Set<NodeKind>(['industry_group', 'industry', 'application_group', 'application']);
+export const isSharedKind = (kind: NodeKind) => sharedKinds.has(kind);
+const productChildKinds = new Set<NodeKind>(['system', 'asset']);
 
 export type Node = ResolvedNode & { key: string; view: string; connections: string[] };
 
@@ -51,16 +90,16 @@ export function architectureGraph(data: CompanyArchitecture, version: 'baseline'
     }
   }
 
-  // A family-level platform assignment covers the family's systems. Build
+  // A family-level platform assignment covers the family's systems and assets. Build
   // those edges explicitly so traversal never needs to turn back at a parent
-  // and accidentally include all siblings of an individually linked system.
+  // and accidentally include all siblings of an individually linked system or asset.
   const direct = new Map([...neighbors].map(([key, items]) => [key, [...items]]));
   for (const family of nodes.values()) {
     if (family.kind !== 'family') continue;
     const links = direct.get(family.key)!;
-    for (const child of links.filter(item => item.kind === 'system' && item.parent === family.id)) {
+    for (const child of links.filter(item => productChildKinds.has(item.kind) && item.parent === family.id)) {
       for (const target of links) {
-        if (nodeLevel(target) > nodeLevel(child)) connect(child, target);
+        if (!productChildKinds.has(target.kind) && nodeLevel(target) > nodeLevel(child)) connect(child, target);
       }
     }
   }
