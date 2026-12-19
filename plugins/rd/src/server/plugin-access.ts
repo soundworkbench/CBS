@@ -15,7 +15,7 @@ import { complaintActions } from './ipd-ops/complaint-actions';
 import { DRAWING_PKG_ACTION_NAMES } from './plugin-drawing-pkg-actions';
 import { IPD_CALLBACK_ACTION_NAMES, IPD_LOGGED_IN_ACTION_NAMES } from './plugin-ipd-actions';
 import { OPTIMIZATION_ACTIONS } from './plm-optimization/actions';
-import { PART_GOVERNANCE_ACTIONS } from './plm-media/actions';
+import { BATCH_SPEC_ACTIONS, PART_GOVERNANCE_ACTIONS } from './plm-media/actions';
 import { WAVE2_LOGGED_IN_ACTION_NAMES, WAVE2_SCHEDULED_SYNC_ACTION_NAMES } from './plugin-wave2-actions';
 import { WAVE3_CALLBACK_ACTION_NAMES, WAVE3_LOGGED_IN_ACTION_NAMES } from './plugin-wave3-actions';
 import { V2272_LOGGED_IN_ACTION_NAMES, WAVE4_LOGGED_IN_ACTION_NAMES } from './plugin-wave4-actions';
@@ -35,6 +35,7 @@ export const LOGGED_IN_ACTIONS = [
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
   'plmBomSearch', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
   ...PART_GOVERNANCE_ACTIONS,
+  ...BATCH_SPEC_ACTIONS,
   ...OPTIMIZATION_ACTIONS,
   'plmCadLock', 'plmSapSync',
   // P2 + P3 PLM Governance, Electronic Vault, Quality, Compliance & CAD Bridge actions

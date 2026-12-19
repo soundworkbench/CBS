@@ -358,6 +358,26 @@ describe('new part and AVL workflow handoff', () => {
 
 describe('detail projections and guarded lookup', () => {
   it.each([
+    { role: 'rd_viewer', ids: ['PUBLIC'] },
+    { role: 'admin', ids: ['PUBLIC', 'RESTRICTED'] },
+  ])('limits model documents to the verified $role visibility', async ({ role, ids }) => {
+    const f = fixture([role]);
+    f.query.mockImplementation(async sql => {
+      if (sql.includes('p.avl_json')) return [[{ ...PART, name: '整机 DEMO42', product_type: 'FERT' }]];
+      if (sql.includes('FROM rd_plm_files')) return [[
+        { file_id: 'PUBLIC', file_name: 'sample.step', file_category: 'step_3d' },
+        { file_id: 'RESTRICTED', file_name: 'drawing.pdf', file_category: 'pdf_2d', note: '机密' },
+      ]];
+      return [[]];
+    });
+    const result = await f.invoke('partSelectorDetail', { sapCode: PART.sap_code });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ files: ids.map(id => ({ id })) });
+    expect(f.query.mock.calls.find(([sql]) => sql.includes('FROM rd_plm_files'))?.[1])
+      .toMatchObject({ bind: { models: ['DEMO42'] } });
+  });
+
+  it.each([
     { name: '张紧轮组件', spec: '耐磨钢轴', keyword: '张紧轮 耐磨钢轴', tokens: ['张紧轮', '耐磨钢轴'] },
     { name: '周转箱', spec: '防静电 PP', keyword: '周转箱 防静电', tokens: ['周转箱', '防静电'] },
     { name: '杜邦线 2.54mm', spec: '双头母座', keyword: '杜邦线 2.54mm', tokens: ['杜邦线', '2.54mm'] },

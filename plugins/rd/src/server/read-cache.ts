@@ -362,6 +362,8 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   plmPartSpecSaveDraft: ['plm'],
   plmPartSpecApprove: ['plm'],
   plmPartSpecBatchApprove: ['plm'],
+  partSpecsBatchParse: ['plm'],
+  partSpecsBatchEnrichExternal: ['plm'],
   plmPartEngineeringUpdate: ['plm', 'products'],
   plmPartBulkEnrich: ['plm', 'products'],
   plmCreateEcn: ['plm', 'inbox', 'overview'],

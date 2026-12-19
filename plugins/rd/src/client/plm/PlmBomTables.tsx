@@ -1,3 +1,4 @@
+import { PartSpecBatchBar } from './PartSpecBatchBar';
 import { useVisibleColumns } from '../ui/tableFilters';
 import { StatusPill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
 import { EbomLevel } from '../ui/EbomTree';
@@ -218,7 +219,7 @@ export function PlmPartsMasterTable({
     } },
     { key: 'cleansing', header: '清洗状态', cell: p => {
       const label = p.cleansingStatus === 'approved' ? '已核准' : p.cleansingStatus === 'conflict' ? '有冲突'
-        : p.cleansingStatus === 'external_draft' ? '待核准' : '待清洗';
+        : p.cleansingStatus === 'pending_review' ? '待复核' : p.cleansingStatus === 'external_draft' ? '待核准' : '待清洗';
       const draft = p.specDraft;
       return canEditPartMaster ? <div className="rd-inline-actions" onClick={e => e.stopPropagation()}>
         {draft && p.cleansingStatus === 'external_draft' && draft.confidence >= 0.95 &&
@@ -276,6 +277,7 @@ export function PlmPartsMasterTable({
             {actions}
           </>}
         />
+        {cleansingMode && <PartSpecBatchBar onChanged={() => { setChecked([]); onRetry(); }} />}
       </div>
 
       {canEditPartMaster && review.length > 0 && <Review parts={review} onClose={() => setReview([])}

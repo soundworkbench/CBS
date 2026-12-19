@@ -22,7 +22,7 @@ const draftInput = z.object({
   }).strict().optional(),
 }).strict();
 
-function hash(part: Record<string, unknown>) {
+export function partHash(part: Record<string, unknown>) {
   return createHash('sha256').update(JSON.stringify([part.sap_code,part.name,part.product_type,part.spec,
     part.eng_lock_version,part.lifecycle,part.sap_deletion_flag])).digest('hex');
 }
@@ -50,26 +50,32 @@ export async function saveDraft(db: Database, actor: Actor, body: unknown, catal
     const part = await readPart(db, sap, tx);
     const [previous] = await runPgSelect(db, `SELECT * FROM rd_plm_part_specs WHERE sap_code=$1
       ORDER BY revision DESC LIMIT 1 FOR UPDATE`, [sap], tx);
-    if (hash(origin) !== hash(part) || (previous?.revision ?? 0) !== input.expected_revision) {
+    if (partHash(origin) !== partHash(part) || (previous?.revision ?? 0) !== input.expected_revision) {
       fail(409, 'STALE_DRAFT', '物料或规格已变更，请刷新');
     }
-    await runPgSelect(db, `UPDATE rd_plm_part_specs SET superseded_at=now(),lock_version=lock_version+1
-      WHERE sap_code=$1 AND superseded_at IS NULL AND cleansing_status <> 'approved'`, [sap], tx);
-    const [row] = await runPgSelect(db, `INSERT INTO rd_plm_part_specs
-      (sap_code,revision,taxonomy_standard,category_path,manufacturer,mpn,package_case,mounting_type,
-       rohs_status,lifecycle_status,operating_temp,datasheet_url,catalog_photo_url,parameters_json,
-       spec_normalized,cleansing_status,cleansing_source,provider_part_id,cleansing_confidence,
-       conflicts_json,input_hash,proposed_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20::jsonb,$21,$22)
-      RETURNING *`, [sap, input.expected_revision + 1, proposal.taxonomy_standard, proposal.category_path,
-      proposal.manufacturer, proposal.mpn, proposal.package_case, proposal.mounting_type, proposal.rohs_status,
-      proposal.lifecycle_status, proposal.operating_temp, proposal.datasheet_url, proposal.catalog_photo_url,
-      JSON.stringify(proposal.parameters_json), proposal.spec_normalized, status, proposal.cleansing_source,
-      proposal.provider_part_id, proposal.cleansing_confidence, JSON.stringify(proposal.conflicts_json), hash(part), actor.userId], tx);
-    await audit(db, tx, actor, sap, 'spec.draft', { revision: previous?.revision ?? 0 },
-      { revision: row.revision, cleansing_status: status, spec_normalized: row.spec_normalized, lock_version: row.lock_version });
-    return { ...publicItem(row), id: Number(row.id) };
+    return insertDraft(db, tx, actor, part, input.expected_revision, proposal, status);
   });
+}
+
+export async function insertDraft(db: Database, tx: unknown, actor: Actor, part: Record<string, any>,
+  revision: number, proposal: ReturnType<typeof evaluate>, status: 'pending_review' | 'external_draft' | 'conflict') {
+  const sap = part.sap_code;
+  await runPgSelect(db, `UPDATE rd_plm_part_specs SET superseded_at=now(),lock_version=lock_version+1
+    WHERE sap_code=$1 AND superseded_at IS NULL AND cleansing_status <> 'approved'`, [sap], tx);
+  const [row] = await runPgSelect(db, `INSERT INTO rd_plm_part_specs
+    (sap_code,revision,taxonomy_standard,category_path,manufacturer,mpn,package_case,mounting_type,
+     rohs_status,lifecycle_status,operating_temp,datasheet_url,catalog_photo_url,parameters_json,
+     spec_normalized,cleansing_status,cleansing_source,provider_part_id,cleansing_confidence,
+     conflicts_json,input_hash,proposed_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15,$16,$17,$18,$19,$20::jsonb,$21,$22)
+    RETURNING *`, [sap, revision + 1, proposal.taxonomy_standard, proposal.category_path,
+    proposal.manufacturer, proposal.mpn, proposal.package_case, proposal.mounting_type, proposal.rohs_status,
+    proposal.lifecycle_status, proposal.operating_temp, proposal.datasheet_url, proposal.catalog_photo_url,
+    JSON.stringify(proposal.parameters_json), proposal.spec_normalized, status, proposal.cleansing_source,
+    proposal.provider_part_id, proposal.cleansing_confidence, JSON.stringify(proposal.conflicts_json), partHash(part), actor.userId], tx);
+  await audit(db, tx, actor, sap, 'spec.draft', { revision },
+    { revision: row.revision, cleansing_status: status, spec_normalized: row.spec_normalized, lock_version: row.lock_version });
+  return { ...publicItem(row), id: Number(row.id) };
 }
 
 async function publishParameters(db: Database, tx: unknown, sap: string, spec: CatalogItem, name: string, confidence: number) {
@@ -127,9 +133,9 @@ export async function approve(db: Database, actor: Actor, body: unknown, batch: 
       const [draft] = await runPgSelect(db, `SELECT * FROM rd_plm_part_specs WHERE id=$1 AND sap_code=$2
         AND lock_version=$3 AND superseded_at IS NULL AND cleansing_status <> 'approved' FOR UPDATE`,
       [item.id, sap, item.expected_lock_version], tx);
-      if (!draft || draft.input_hash !== hash(part)) fail(409, 'STALE_DRAFT', '物料或草稿已变更，请重新核对');
+      if (!draft || draft.input_hash !== partHash(part)) fail(409, 'STALE_DRAFT', '物料或草稿已变更，请重新核对');
       if (draft.proposed_by === actor.userId) fail(403, 'DISTINCT_REVIEWER', '请由另一位工程师核准');
-      if (draft.cleansing_status !== 'external_draft' || draft.conflicts_json.length || draft.cleansing_confidence < 0.95) {
+      if (!['external_draft','pending_review'].includes(draft.cleansing_status) || draft.conflicts_json.length || draft.cleansing_confidence < 0.95) {
         fail(409,'REVIEW_REQUIRED','草稿存在冲突或置信度不足');
       }
       await publishParameters(db, tx, sap, draft as CatalogItem, part.name, draft.cleansing_confidence);

@@ -25,7 +25,7 @@ export class Catalog {
     this.providers = providers ?? [new DigiKeyV4Provider(env, http), new MouserProvider(env, http), new LcscProvider(env, http)];
   }
 
-  private async cached(provider: CatalogProvider, query: string) {
+  async cached(provider: CatalogProvider, query: string) {
     const key = (provider.scope ?? '') + '/' + query.trim().replace(/\s+/g, ' ').toUpperCase();
     const bind = [provider.name, key];
     // Serialize only identical misses, including across server processes.
@@ -44,7 +44,8 @@ export class Catalog {
     }) as Promise<CatalogItem[]>;
   }
 
-  private async cacheImage(actor: Actor, sap: string, photo: string) {
+  async cacheImage(actor: Actor, sap: string, photo: string, stillCurrent?: Parameters<PartImages['attach']>[3]) {
+    if (this.env.PLM_CATALOG_IMAGE_CACHE_ENABLED === 'false') return 'skipped';
     const version = createHash('sha256').update(photo).digest('hex');
     const [recent] = await runPgSelect(this.db, `SELECT id FROM rd_plm_part_images WHERE sap_code=$1
       AND source='catalog_cached' AND source_version=$2 AND deleted_at IS NULL
@@ -52,7 +53,7 @@ export class Catalog {
     if (recent) return 'skipped_duplicate';
     const file = await fetchPhoto(photo, this.http);
     return (await this.images.attach(actor, { sap_code: sap, source: 'catalog_cached',
-      source_version: version, source_sha256: file.sha }, file)).status;
+      source_version: version, source_sha256: file.sha }, file, stillCurrent)).status;
   }
 
   async lookup(actor: Actor, body: unknown) {
@@ -68,7 +69,7 @@ export class Catalog {
   async preview(actor: Actor, body: unknown) {
     const input = request.parse(body);
     const part = await readPart(this.db, input.sap_code);
-    const candidate = extractLookupCandidate(part.name);
+    const candidate = extractLookupCandidate(part.name,part.spec);
     const [latest] = await runPgSelect(this.db, `SELECT * FROM rd_plm_part_specs
       WHERE sap_code=$1 AND superseded_at IS NULL ORDER BY revision DESC LIMIT 1`, [input.sap_code]);
     const draft = latest?.cleansing_status !== 'approved' ? latest : null;
@@ -103,7 +104,7 @@ export class Catalog {
   }
 
   async proposal(part: Record<string, any>, source: string, id: string) {
-    const candidate = extractLookupCandidate(part.name);
+    const candidate = extractLookupCandidate(part.name,part.spec);
     const provider = this.providers.find(p => p.name === source);
     const rule = ruleProposal(candidate, part.product_type);
     const items = source === 'rule' ? rule ? [rule] : [] :

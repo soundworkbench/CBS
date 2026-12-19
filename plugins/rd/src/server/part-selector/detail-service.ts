@@ -1,3 +1,5 @@
+import { productModels, modelDocument } from '../plm/product-model';
+import { vaultVisibility } from '../plm/vault-access';
 import type { Database } from '@nocobase/database';
 import { PROVIDER_LABELS, type PartDetail, type PartDocument, type PartProvider } from '../../shared/part-selector';
 import { companyParameters, companyPart, PART_FIELDS } from './company-search';
@@ -30,21 +32,26 @@ function companySupplier(value: unknown): string {
     || catalogManufacturer(value) || '供应商';
 }
 
-export async function getPartDetail(db: Database, sapCode: string, allowCache: readonly PartProvider[] = []): Promise<PartDetail> {
+export async function getPartDetail(
+  db: Database, sapCode: string, allowCache: readonly PartProvider[] = [], roles: readonly string[] = [],
+): Promise<PartDetail> {
   const [base] = await selectRows(db, `
-    SELECT ${PART_FIELDS}, p.avl_json, p.datasheet_file_id
+    SELECT ${PART_FIELDS}, p.avl_json, p.datasheet_file_id, p.product_type
     FROM rd_plm_parts p WHERE p.sap_code = $sapCode`, { sapCode });
   if (!base) throw new PartSelectorError(404, 'PART_NOT_FOUND', '未找到物料');
 
+  const visibility = vaultVisibility(roles);
   const [parameters, genealogy, documents, candidates, changes, pricing] = await Promise.all([
     companyParameters(db, [sapCode]),
     loadWhereUsed(db, sapCode),
     selectRows(db, `
-      SELECT file_id, file_name, file_category, version, mime_type
-      FROM rd_plm_files WHERE sap_code = $sapCode AND lifecycle = '已发布'
-        AND (is_latest IS DISTINCT FROM false OR file_id = $datasheetId)
-      ORDER BY (file_id = $datasheetId) DESC NULLS LAST, file_id LIMIT 80`,
-    { sapCode, datasheetId: catalogId(base.datasheet_file_id) || null }),
+      SELECT file_id, file_name, file_category, version, mime_type, note
+      FROM rd_plm_files f WHERE ${visibility.predicate || 'TRUE'}
+        AND ((sap_code = $sapCode AND lifecycle = '已发布'
+        AND (is_latest IS DISTINCT FROM false OR file_id = $datasheetId))
+        OR (upper(f.sap_code)=ANY($models::text[]) AND ${modelDocument}))
+      ORDER BY (sap_code = $sapCode) DESC, (file_id = $datasheetId) DESC NULLS LAST, file_id LIMIT 80`,
+    { sapCode, models: productModels(base.name,base.product_type), datasheetId: catalogId(base.datasheet_file_id) || null }),
     selectRows(db, `
       SELECT req_no, supplier_name, mpn, status FROM rd_plm_requirements
       WHERE record_type = 'avl_qual' AND material = $sapCode AND status IS DISTINCT FROM 'approved'
@@ -59,7 +66,7 @@ export async function getPartDetail(db: Database, sapCode: string, allowCache: r
     SELECT rma_code, product_sap_code, root_cause_category, severity, status
     FROM rd_rma_feedbacks WHERE product_sap_code = ANY($codes::varchar[])
     ORDER BY rma_code DESC LIMIT 80`, { codes: [sapCode, ...genealogy.whereUsed.map((parent) => parent.sapCode)] });
-  const files = documents.map(fileProjection).filter((doc) => doc.id);
+  const files = documents.filter(visibility.accepts).map(fileProjection).filter((doc) => doc.id);
   const part = companyPart({ ...base, reuse_count: genealogy.whereUsed.length }, parameters.get(sapCode));
   part.publicTierPrices = pricing;
   const avl = [

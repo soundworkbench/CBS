@@ -573,6 +573,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'plmPartImageList', 'plmPartImageServe', 'plmPartImageUpload', 'plmPartImageBatchImport',
       'plmPartImageSetPrimary', 'plmPartImageDelete', 'plmPartImageDeriveFromVault', 'plmPartCatalogLookup',
       'plmPartSpecSaveDraft', 'plmPartSpecApprove', 'plmPartSpecBatchApprove', 'syncSapInventory',
+      'partSpecsBatchParse', 'partSpecsBatchEnrichExternal',
       'plmOptimizationSummary', 'plmNormalizationClusters', 'plmNormalizationApply',
       'plmDeadstockList', 'plmDeadstockSubstitute',
     ];
