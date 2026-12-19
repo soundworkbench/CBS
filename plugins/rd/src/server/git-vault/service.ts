@@ -18,6 +18,7 @@ import {
 } from './errors';
 import {
   atomicAdvanceBranchAndCreateTag,
+  atomicRollbackBranchAndDeleteTag,
   buildTreeFromEntries,
   catFileText,
   checkGitVaultEngine,
@@ -28,6 +29,7 @@ import {
   ensureBareRepoInitialized,
   formatLfsPointer,
   hashObject,
+  isBinaryBuffer,
   isBinaryFilePath,
   listBaselineTags,
   mergeBase,
@@ -172,6 +174,7 @@ const MergeRequestPublishSchema = z.object({
   baselineTag: z.string().min(1).max(160),
   message: z.string().max(500).optional(),
   expectedTargetHeadOid: z.string().regex(/^[0-9a-f]{40}$/i).optional(),
+  expectedLockVersion: z.number().int().min(1).optional(),
 });
 
 function parseInput<S extends z.ZodTypeAny>(schema: S, raw: unknown): z.output<S> {
@@ -555,11 +558,8 @@ export async function getSpaceOverview(
           const tagEntries = await readTreeEntries(repoPath, `refs/tags/${cleanTag}`, gitBin);
           const hydrated = [];
           for (const entry of tagEntries) {
-            let lfsPointer: LfsPointerInfo | null = null;
-            if (isBinaryFilePath(entry.path)) {
-              const rawBlob = await catFileText(repoPath, entry.oid, gitBin);
-              lfsPointer = parseLfsPointer(rawBlob);
-            }
+            const rawBlob = await catFileText(repoPath, entry.oid, gitBin);
+            const lfsPointer = parseLfsPointer(rawBlob);
             hydrated.push({ path: entry.path, oid: entry.oid, lfsPointer });
           }
           tagSnapshot = { tagName: cleanTag, entries: hydrated };
@@ -587,7 +587,9 @@ export async function getSpaceOverview(
     summary: {
       branchCount: branches.length,
       activeLockCount: activeLocks.length,
-      openMergeRequestCount: mergeRequests.filter((m) => ['open', 'in_review', 'approved'].includes(String(m.status))).length,
+      openMergeRequestCount: mergeRequests.filter((m) =>
+        ['open', 'in_review', 'approved', 'publishing'].includes(String(m.status)),
+      ).length,
       publishedBaselineCount: mergeRequests.filter((m) => m.status === 'published').length,
     },
   };
@@ -994,7 +996,12 @@ export async function commitVaultFile(
   }
 
   // Step 4: Determine binary LFS pointer vs text blob (ZERO large binary copy into Git)
-  const binary = isBinaryFilePath(filePath) || Boolean(input.oidSha256);
+  // Detect binary by extension, explicit oidSha256, OR raw payload content (NUL byte / invalid UTF-8)
+  // so non-whitelisted binary files (e.g. .wav / custom binary) are never corrupted by UTF-8 decoding.
+  const binary =
+    isBinaryFilePath(filePath) ||
+    Boolean(input.oidSha256) ||
+    (rawBuffer !== null && isBinaryBuffer(rawBuffer));
   let blobPayload: string | Buffer;
   let lfsPointer: LfsPointerInfo | null = null;
   let oidIndexRecord: Record<string, unknown> | null = null;
@@ -1152,10 +1159,10 @@ export async function commitVaultFile(
         '提交文本文件须提供完整内容（contentText / contentBase64）',
       );
     }
-    blobPayload = input.contentText !== undefined
-      ? input.contentText
-      : rawBuffer!.toString('utf8');
-    const textBuf = Buffer.from(blobPayload, 'utf8');
+    const textBuf = input.contentText !== undefined
+      ? Buffer.from(input.contentText, 'utf8')
+      : rawBuffer!;
+    blobPayload = textBuf;
     pendingOidRegistration = {
       oidSha256: computeSha256Hex(textBuf),
       rootId: 'git_text_blob',
@@ -1341,8 +1348,8 @@ export async function decideVaultMergeRequest(
     throw new GitVaultError('MR_NOT_FOUND', 404, `合并评审单 ${input.mrCode} 不存在`);
   }
   const mr = toPlainRow(existing);
-  if (mr.status === 'published' || mr.status === 'closed') {
-    throw new GitVaultError('MR_IMMUTABLE', 409, `合并评审单 ${input.mrCode} 已终态，禁止修改裁决`);
+  if (mr.status === 'published' || mr.status === 'closed' || mr.status === 'publishing') {
+    throw new GitVaultError('MR_IMMUTABLE', 409, `合并评审单 ${input.mrCode} 已终态或正在发布，禁止修改裁决`);
   }
 
   const diffSummary = parseJsonMap<{ binaryFiles?: string[] }>(mr.diff_summary_json, {});
@@ -1462,8 +1469,8 @@ export async function signoffVaultMergeRequest(
     throw new GitVaultError('MR_NOT_FOUND', 404, `合并评审单 ${input.mrCode} 不存在`);
   }
   const mr = toPlainRow(existing);
-  if (mr.status === 'published' || mr.status === 'closed') {
-    throw new GitVaultError('MR_IMMUTABLE', 409, `合并评审单 ${input.mrCode} 已终态，禁止重复会签`);
+  if (mr.status === 'published' || mr.status === 'closed' || mr.status === 'publishing') {
+    throw new GitVaultError('MR_IMMUTABLE', 409, `合并评审单 ${input.mrCode} 已终态或正在发布，禁止重复会签`);
   }
 
   const signoffs = {
@@ -1565,6 +1572,23 @@ export async function publishVaultMergeRequest(
   const mr = toPlainRow(existing);
   if (mr.status === 'published') {
     throw new GitVaultError('MR_ALREADY_PUBLISHED', 409, `合并评审单 ${input.mrCode} 已发布基线`);
+  }
+  if (mr.status === 'publishing') {
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 正在发布中，请勿重复提交`,
+      { mrCode: input.mrCode },
+    );
+  }
+  const currentLockVersion = Number(mr.lock_version ?? 1);
+  if (input.expectedLockVersion !== undefined && input.expectedLockVersion !== currentLockVersion) {
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 已被并发修改，请刷新最新状态后重试`,
+      { mrCode: input.mrCode, expectedLockVersion: input.expectedLockVersion, currentLockVersion },
+    );
   }
 
   // Verify four-party signoff completeness
@@ -1712,38 +1736,104 @@ export async function publishVaultMergeRequest(
     gitBin,
   });
 
-  // Atomically advance target branch (CAS against reviewed target head) and create annotated tag
-  await atomicAdvanceBranchAndCreateTag(repoPath, {
-    branchRef: `refs/heads/${targetBranch}`,
-    newCommitOid: mergeCommitOid,
-    expectedOldCommitOid: reviewedTargetOid,
-    tagName: baselineTag,
-    tagMessage: commitMsg,
-    taggerName: `user-${actor.userId}`,
-    gitBin,
-  });
-
-  const nowIso = new Date().toISOString();
-  const currentLockVersion = Number(mr.lock_version ?? 1);
-  const nextLockVersion = currentLockVersion + 1;
-  const publishUpdateResult = await mrCol.model.update(
+  // Claim the MR row with optimistic lock BEFORE mutating any Git ref so concurrent
+  // decide/signoff/publish requests cannot invalidate signoffs after Git refs advance.
+  const claimNowIso = new Date().toISOString();
+  const claimLockVersion = currentLockVersion + 1;
+  const claimResult = await mrCol.model.update(
     {
-      status: 'published',
-      baseline_tag: baselineTag,
-      published_commit_oid: mergeCommitOid,
-      published_at: nowIso,
-      published_by_user_id: actor.numericUserId,
-      lock_version: nextLockVersion,
-      updated_at: nowIso,
+      status: 'publishing',
+      lock_version: claimLockVersion,
+      updated_at: claimNowIso,
     },
-    { where: { mr_code: input.mrCode, lock_version: currentLockVersion } },
+    { where: { mr_code: input.mrCode, status: 'approved', lock_version: currentLockVersion } },
   );
-  if (extractAffectedRows(publishUpdateResult) === 0) {
+  if (extractAffectedRows(claimResult) === 0) {
     throw new GitVaultError(
       'OPTIMISTIC_LOCK_CONFLICT',
       409,
-      `合并评审单 ${input.mrCode} 状态已并发变更，请刷新后核对发布结果`,
+      `合并评审单 ${input.mrCode} 状态或会签已并发变更，已中止发布且未推进基线`,
       { mrCode: input.mrCode, expectedLockVersion: currentLockVersion },
+    );
+  }
+
+  // Atomically advance target branch (CAS against reviewed target head) and create annotated tag
+  let tagResult: { tagName: string; tagOid: string; targetOid: string };
+  try {
+    tagResult = await atomicAdvanceBranchAndCreateTag(repoPath, {
+      branchRef: `refs/heads/${targetBranch}`,
+      newCommitOid: mergeCommitOid,
+      expectedOldCommitOid: reviewedTargetOid,
+      tagName: baselineTag,
+      tagMessage: commitMsg,
+      taggerName: `user-${actor.userId}`,
+      gitBin,
+    });
+  } catch (gitErr) {
+    try {
+      await mrCol.model.update(
+        {
+          status: 'approved',
+          lock_version: claimLockVersion + 1,
+          updated_at: new Date().toISOString(),
+        },
+        { where: { mr_code: input.mrCode, status: 'publishing', lock_version: claimLockVersion } },
+      );
+    } catch {
+      // Preserve original Git error if rollback update also fails
+    }
+    throw gitErr;
+  }
+
+  const nowIso = new Date().toISOString();
+  const finalLockVersion = claimLockVersion + 1;
+  let publishUpdateResult: unknown;
+  try {
+    publishUpdateResult = await mrCol.model.update(
+      {
+        status: 'published',
+        baseline_tag: baselineTag,
+        published_commit_oid: mergeCommitOid,
+        published_at: nowIso,
+        published_by_user_id: actor.numericUserId,
+        lock_version: finalLockVersion,
+        updated_at: nowIso,
+      },
+      { where: { mr_code: input.mrCode, status: 'publishing', lock_version: claimLockVersion } },
+    );
+  } catch (dbErr) {
+    try {
+      await atomicRollbackBranchAndDeleteTag(repoPath, {
+        branchRef: `refs/heads/${targetBranch}`,
+        expectedCurrentCommitOid: mergeCommitOid,
+        restoreOldCommitOid: reviewedTargetOid,
+        tagName: baselineTag,
+        expectedTagOid: tagResult.tagOid,
+        gitBin,
+      });
+    } catch {
+      // Best-effort compensating rollback
+    }
+    throw dbErr;
+  }
+  if (extractAffectedRows(publishUpdateResult) === 0) {
+    try {
+      await atomicRollbackBranchAndDeleteTag(repoPath, {
+        branchRef: `refs/heads/${targetBranch}`,
+        expectedCurrentCommitOid: mergeCommitOid,
+        restoreOldCommitOid: reviewedTargetOid,
+        tagName: baselineTag,
+        expectedTagOid: tagResult.tagOid,
+        gitBin,
+      });
+    } catch {
+      // Best-effort compensating rollback
+    }
+    throw new GitVaultError(
+      'OPTIMISTIC_LOCK_CONFLICT',
+      409,
+      `合并评审单 ${input.mrCode} 状态已并发变更，已回滚基线引用，请刷新后重试`,
+      { mrCode: input.mrCode, expectedLockVersion: claimLockVersion },
     );
   }
 

@@ -18,7 +18,13 @@ const BINARY_EXTENSIONS = new Set([
   '.zip', '.7z', '.rar', '.gz', '.tar', '.bin', '.hex', '.elf', '.img',
   '.glb', '.gltf', '.stl', '.obj', '.3mf', '.pcbdoc', '.schdoc', '.gerber',
   '.gbr', '.xlsx', '.xls', '.docx', '.doc', '.pptx', '.ppt',
+  '.wav', '.mp3', '.flac', '.ogg', '.aac', '.m4a', '.aiff',
+  '.mp4', '.mov', '.avi', '.mkv', '.webm',
+  '.wasm', '.so', '.dll', '.dylib', '.exe', '.o', '.a',
+  '.dat', '.db', '.sqlite', '.ttf', '.otf', '.woff', '.woff2',
 ]);
+
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export interface GitEngineStatus {
   available: boolean;
@@ -121,6 +127,21 @@ export function normalizeVaultFilePath(raw: string): string {
 export function isBinaryFilePath(filePath: string): boolean {
   const ext = path.extname(filePath).toLowerCase();
   return BINARY_EXTENSIONS.has(ext);
+}
+
+/**
+ * Detects whether a raw byte buffer contains binary content (NUL bytes or invalid UTF-8)
+ * so that non-whitelisted binary extensions are never corrupted by UTF-8 decoding/re-encoding.
+ */
+export function isBinaryBuffer(buf: Buffer): boolean {
+  if (buf.byteLength === 0) return false;
+  if (buf.includes(0)) return true;
+  try {
+    UTF8_FATAL_DECODER.decode(buf);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 export function formatLfsPointer(oidSha256: string, sizeBytes: number): string {
@@ -672,6 +693,39 @@ export async function atomicAdvanceBranchAndCreateTag(
   }
 
   return { tagName: cleanTag, tagOid, targetOid: options.newCommitOid };
+}
+
+/**
+ * CAS-guarded compensating rollback for `atomicAdvanceBranchAndCreateTag` when post-Git
+ * database finalization fails unexpectedly.
+ */
+export async function atomicRollbackBranchAndDeleteTag(
+  repoPath: string,
+  options: {
+    branchRef: string;
+    expectedCurrentCommitOid: string;
+    restoreOldCommitOid: string;
+    tagName: string;
+    expectedTagOid: string;
+    gitBin?: string;
+  },
+): Promise<void> {
+  const cleanTag = normalizeTagName(options.tagName);
+  if (
+    !HEX_40_RE.test(options.expectedCurrentCommitOid) ||
+    !HEX_40_RE.test(options.restoreOldCommitOid) ||
+    !HEX_40_RE.test(options.expectedTagOid)
+  ) {
+    throw new GitVaultError('INVALID_OID', 400, '非法的 Git 回滚引用 OID');
+  }
+  const tagRef = `refs/tags/${cleanTag}`;
+  const txScript =
+    `update ${options.branchRef} ${options.restoreOldCommitOid} ${options.expectedCurrentCommitOid}\n` +
+    `delete ${tagRef} ${options.expectedTagOid}\n`;
+  await execGit(['--git-dir', repoPath, 'update-ref', '--stdin'], {
+    stdin: txScript,
+    gitBin: options.gitBin,
+  });
 }
 
 export async function createAnnotatedTag(

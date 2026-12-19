@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +9,7 @@ import {
 import {
   buildGitVaultDdlStatements,
   checkGitVaultEngine,
+  computeSha256Hex,
   createGitVaultActions,
   formatLfsPointer,
   GIT_VAULT_ACTION_NAMES,
@@ -20,6 +21,7 @@ import {
   registerOidIndexEntry,
   resolveAuthorizedOidFile,
   resolveBareRepoPath,
+  resolveConfiguredRootDir,
   resolveRef,
   sniffEncryptedHeader,
 } from '../src/server/git-vault';
@@ -1361,5 +1363,184 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
       expect(finalMr?.status).toBe('in_review');
       expect(finalMr?.signoffs_json.doc_control.status).toBe('pending');
     }
+  });
+
+  it('preserves raw bytes for non-whitelisted binary contentBase64 uploads and aborts publish before Git ref mutation on concurrent decide', async () => {
+    const { db, tables } = createGitVaultTestFixture([
+      { userId: 101, roleName: 'rd_member' },
+      { userId: 201, roleName: 'doc_control' },
+    ]);
+    const env = { PLM_GIT_VAULT_ROOT: tempRoot };
+    const actions = createGitVaultActions(db, { env });
+    const lfsRoot = resolveConfiguredRootDir('git_vault_lfs', env);
+
+    const invoke = async (
+      action: (typeof GIT_VAULT_ACTION_NAMES)[number],
+      userId: number,
+      opts: { body?: Record<string, unknown>; query?: Record<string, string> } = {},
+    ): Promise<{ status: number; body: any }> => {
+      const ctx: any = makeAccessCtx(db, { user: { id: userId }, body: opts.body, query: opts.query });
+      await actions[action](ctx, async () => {});
+      return ctx;
+    };
+
+    expect(
+      (
+        await invoke('plmVaultBranchCreate', 101, {
+          body: { spaceKey: 'INTEGRITY-LAB', branchName: 'feat/bin-and-race', baseBranch: 'main' },
+        })
+      ).status,
+    ).toBe(201);
+
+    // 1. Binary .wav and completely unlisted .custombin uploaded via contentBase64 with NUL & invalid UTF-8 bytes
+    const wavBytes = Buffer.concat([
+      Buffer.from('RIFF', 'ascii'),
+      Buffer.from([0x24, 0x00, 0x00, 0x00]),
+      Buffer.from('WAVEfmt ', 'ascii'),
+      Buffer.from([0x10, 0x00, 0x00, 0x00, 0xff, 0xfe, 0x80, 0x91, 0xc3, 0x28, 0xa0, 0xa1]),
+    ]);
+    const customBinBytes = Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x00, 0xff, 0xfe, 0x80, 0x99, 0x01, 0x02]);
+
+    const wavCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'INTEGRITY-LAB',
+        branchName: 'feat/bin-and-race',
+        filePath: 'audio/test-tone.wav',
+        message: 'Add binary wav audio',
+        contentBase64: wavBytes.toString('base64'),
+        packageCode: 'PKG-AUDIO',
+      },
+    });
+    expect(wavCommit.status).toBe(201);
+    expect(wavCommit.body.data.isBinary).toBe(true);
+    expect(wavCommit.body.data.lfsPointer.oidSha256).toBe(computeSha256Hex(wavBytes));
+    expect(wavCommit.body.data.lfsPointer.sizeBytes).toBe(wavBytes.byteLength);
+
+    const wavStored = readFileSync(path.join(lfsRoot, wavCommit.body.data.oidIndex.rel_path));
+    expect(Buffer.compare(wavStored, wavBytes)).toBe(0);
+
+    const customCommit = await invoke('plmVaultCommitFile', 101, {
+      body: {
+        spaceKey: 'INTEGRITY-LAB',
+        branchName: 'feat/bin-and-race',
+        filePath: 'firmware/calibration.custombin',
+        message: 'Add unlisted binary calibration blob',
+        contentBase64: customBinBytes.toString('base64'),
+        packageCode: 'PKG-AUDIO',
+      },
+    });
+    expect(customCommit.status).toBe(201);
+    expect(customCommit.body.data.isBinary).toBe(true);
+    expect(customCommit.body.data.lfsPointer.oidSha256).toBe(computeSha256Hex(customBinBytes));
+    expect(customCommit.body.data.lfsPointer.sizeBytes).toBe(customBinBytes.byteLength);
+
+    const customStored = readFileSync(path.join(lfsRoot, customCommit.body.data.oidIndex.rel_path));
+    expect(Buffer.compare(customStored, customBinBytes)).toBe(0);
+
+    const diffRes = await invoke('plmVaultBranchDiff', 101, {
+      query: { spaceKey: 'INTEGRITY-LAB', sourceBranch: 'feat/bin-and-race', targetBranch: 'main' },
+    });
+    expect(diffRes.status).toBe(200);
+    expect(diffRes.body.data.binaryFiles.sort()).toEqual([
+      'audio/test-tone.wav',
+      'firmware/calibration.custombin',
+    ]);
+
+    // 2. Concurrent decide (invalidating signoffs) vs publish: publish must NOT advance main or create baseline tag
+    const mrRes = await invoke('plmVaultMergeRequestCreate', 101, {
+      body: {
+        spaceKey: 'INTEGRITY-LAB',
+        sourceBranch: 'feat/bin-and-race',
+        targetBranch: 'main',
+        title: 'Publish vs decide race test',
+      },
+    });
+    expect(mrRes.status).toBe(201);
+    const mrCode = mrRes.body.data.mergeRequest.mr_code as string;
+
+    expect(
+      (
+        await invoke('plmVaultMergeRequestDecide', 101, {
+          body: {
+            mrCode,
+            decisions: [
+              { filePath: 'audio/test-tone.wav', decision: 'take_branch' },
+              { filePath: 'firmware/calibration.custombin', decision: 'take_branch' },
+            ],
+          },
+        })
+      ).status,
+    ).toBe(200);
+
+    for (const party of ['design', 'review', 'quality', 'doc_control'] as const) {
+      expect(
+        (
+          await invoke('plmVaultMergeRequestSignoff', 201, {
+            body: { mrCode, party, decision: 'approved' },
+          })
+        ).status,
+      ).toBe(200);
+    }
+
+    const repoPath = resolveBareRepoPath('INTEGRITY-LAB', env);
+    const mainHeadBefore = await resolveRef(repoPath, 'refs/heads/main');
+    expect(mainHeadBefore).toBeTruthy();
+
+    // Force deterministic race: publish reads the approved MR, then pauses before claiming;
+    // decide runs to completion (invalidating signoffs & bumping lock_version), then publish resumes.
+    const mrCol = db.getCollection('rd_plm_vault_merge_requests')!;
+    const origFindOne = mrCol.model.findOne;
+    let publishReadDone!: () => void;
+    const waitPublishRead = new Promise<void>((resolve) => {
+      publishReadDone = resolve;
+    });
+    let allowPublishResume!: () => void;
+    const waitDecideDone = new Promise<void>((resolve) => {
+      allowPublishResume = resolve;
+    });
+    let findCalls = 0;
+    mrCol.model.findOne = async (opts: any) => {
+      const row = await origFindOne(opts);
+      findCalls += 1;
+      if (findCalls === 1) {
+        // First reader is publish: snapshot the approved row, notify decide, wait for decide to finish
+        const snapshot = row ? { ...row } : row;
+        publishReadDone();
+        await waitDecideDone;
+        return snapshot;
+      }
+      return row;
+    };
+
+    let publishRes: { status: number; body: any };
+    let decideRes: { status: number; body: any };
+    try {
+      const publishPromise = invoke('plmVaultMergeRequestPublish', 201, {
+        body: { mrCode, baselineTag: 'BL-RACE-ABORT-001' },
+      });
+      await waitPublishRead;
+      decideRes = await invoke('plmVaultMergeRequestDecide', 101, {
+        body: { mrCode, filePath: 'audio/test-tone.wav', decision: 'keep_main' },
+      });
+      allowPublishResume();
+      publishRes = await publishPromise;
+    } finally {
+      mrCol.model.findOne = origFindOne;
+    }
+
+    expect(decideRes.status).toBe(200);
+    expect(decideRes.body.data.signoffsInvalidated).toBe(true);
+
+    expect(publishRes.status).toBe(409);
+    expect(publishRes.body.code).toBe('OPTIMISTIC_LOCK_CONFLICT');
+
+    // CRITICAL: Git main ref MUST remain untouched and baseline tag MUST NOT exist
+    const mainHeadAfter = await resolveRef(repoPath, 'refs/heads/main');
+    expect(mainHeadAfter).toBe(mainHeadBefore);
+    const createdTag = await resolveRef(repoPath, 'refs/tags/BL-RACE-ABORT-001');
+    expect(createdTag).toBeNull();
+
+    const mrAfter = tables.rd_plm_vault_merge_requests.find((r) => r.mr_code === mrCode);
+    expect(mrAfter?.status).toBe('in_review');
   });
 });
