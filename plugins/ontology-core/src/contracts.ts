@@ -1,6 +1,12 @@
 export const CONFLICT_STATES = ['new', 'ack', 'assigned', 'resolved'] as const;
 export type ConflictState = typeof CONFLICT_STATES[number];
 export type Transition = 'ack' | 'assign' | 'resolve' | 'reject' | 'undo';
+export const PROJECTION_TYPES = [
+  'rd_project', 'business_case', 'hardware_baseline', 'test_station', 'failure_case',
+] as const;
+export function isProjectionType(type: string) {
+  return (PROJECTION_TYPES as readonly string[]).includes(type);
+}
 export const ENTITY_TYPES = [
   'product_line',
   'product_model',
@@ -11,6 +17,7 @@ export const ENTITY_TYPES = [
   'customer',
   'channel',
   'metric_definition',
+  ...PROJECTION_TYPES,
 ] as const;
 export type EntityType = typeof ENTITY_TYPES[number];
 export const RESOLUTION_ACTIONS = [

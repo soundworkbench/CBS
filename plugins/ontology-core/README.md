@@ -5,3 +5,17 @@ Native plugin for NocoBase 2.2.57. Install the tarball through the host plugin m
 `ontologyWorkbench:listEntities` returns a directory page with `entity_id`, `canonical_code`, `display_name`, `entity_type`, `owner_line` and `status`. Use the boolean `includeAttributes: true` for full rows, or `getEntity360` for one entity. The default page size is 30 and `include_total` counts the full filtered result.
 
 The browser reuses landing pages and summary counts for 20 seconds per viewer handle. Returning to an older page shows its cached data while it refreshes. Explicit refresh, writes and sign-out invalidate the cache. Search text, decision lookups, session and audit data are excluded.
+
+## Read-only projections
+
+The source plugin owns edits to `rd_project`, `business_case`, `hardware_baseline`, `test_station` and `failure_case`. An active `ontology_integration` role can refresh local copies through `ingestBatch`. Directory queries, crosswalks and relations use the existing ontology actions. Manual upserts and conflict decisions cannot create master records of these types.
+
+## Confirmation policies
+
+Register a server-side `PolicyGateEvaluator` with `const unregister = ontologyPlugin.policyGate.register(evaluator)` on the host's ontology plugin instance. Call `unregister()` when disabling the provider. Each evaluator receives its own copy of the validated action payload and actor, the action name as `actionType`, the target `entityType` and the `entityId`. For new records without an ID, the confirmation target identifies the request. Keep evaluators read-only.
+
+Return `{ passed, violatedRules, proofHash, summary? }` synchronously or asynchronously. Use public rule identifiers and opaque proof hashes. All evaluators must pass. With no registrations, existing actions and audit entries remain unchanged. The hook covers all confirmation-capable mutations, even when tokens are optional. Batch synchronization uses its own role check.
+
+The action audit stores `decision_trace_json.policyGate` without the optional summary. Multiple results include the individual proofs and a digest over the ordered results. A denial commits a `policyGateBlocked` entry and leaves the token pending. Evaluation errors and malformed results stop execution.
+
+Only the confirmation owner with the active `root` role can override a denial. Supply the same top-level `ownerOverride: { reason: "Verified against the source record" }` when requesting a new confirmation and when executing it. The reason is required, trimmed and limited to 500 characters. The action audit retains the failed decision and the reason. Override never bypasses role checks, separation of duties, token validation or optimistic locking.
