@@ -198,16 +198,16 @@ describe('责任人目录与飞书同步', () => {
     }
   });
 
-  it('keeps local risk and issue reassignments across sync without enabling any other writes', async () => {
+  it('keeps local risk and issue reassignments across sync without enabling other issue writes', async () => {
     const { db, risks, issues } = fixture();
     const sync = () => syncMeegleWorkItemsToDb(db, {
       risks: [{ ...base, externalWorkItemId: 'R', ownerName: actor.name }],
       issues: [{ ...base, externalWorkItemId: 'I', externalItemType: '06', ownerName: actor.name }],
     });
     await sync();
+    await expect(updateIpdIssue(db, 1, { lockVersion: 1, ...selected, title: '改标题' }, actor))
+      .rejects.toMatchObject({ code: 'MEEGLE_RECORD_READONLY' });
     for (const update of [updateIpdRisk, updateIpdIssue]) {
-      await expect(update(db, 1, { lockVersion: 1, ...selected, title: '改标题' }, actor))
-        .rejects.toMatchObject({ code: 'MEEGLE_RECORD_READONLY' });
       expect(await update(db, 1, { lockVersion: 1, ...selected }, actor)).toMatchObject(selected);
       await expect(update(db, 1, { lockVersion: 1, ownerName: '' }, actor))
         .rejects.toMatchObject({ code: 'VERSION_CONFLICT' });

@@ -409,7 +409,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
         byLayer: { customer: 0, product: 1, system: 1 },
         bySource: { 客户需求: 1, 市场规划: 0, 合规标准: 0, 内部优化: 1, 洞察转化: 0, 复盘纠偏: 0 },
         byPriority: { P0: 1, P1: 1, P2: 0 },
-        byStatus: { 待评审: 0, 已规划: 1, 开发中: 1, 已验证: 0, 已发布: 0 },
+        byStatus: { 待评审: 0, 已规划: 1, 开发中: 1, 已验证: 0, pending_requester_acceptance: 0, 已发布: 0 },
         bySourceSystem: { native: 1, meegle: 1 },
       },
       items: [
@@ -494,6 +494,30 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect((await inspectOptions(select)).map(option => option.value)).toEqual(['P0','P1']);
   });
 
+  it('shows pending decisions only to eligible users and requires a return reason', async () => {
+    const item = { id: 7, title: '待验收样机', reqCode: 'R7', status: 'pending_requester_acceptance',
+      ownerName: '测试', sourceSystem: 'native', reqLayer: 'product', priority: 'P1', source: '内部优化',
+      description: '', lockVersion: 3 };
+    const update = vi.fn(async (_id, patch) => ({ ...item, ...patch, status: '开发中' }));
+    const view = (canAccept: boolean) => <RequirementsView key={String(canAccept)} onUpdateRequirement={update}
+      initialData={{ total: 1, items: [{ ...item, canAccept }] } as any} />;
+    const { container, rerender } = render(view(false));
+    const open = () => fireEvent.click(container.querySelector('[data-req-row="R7"]')!);
+    open();
+    expect(screen.queryByText('验收通过（闭环）')).toBeNull();
+    expect(screen.queryByText('退回修改')).toBeNull();
+    rerender(view(true));
+    open();
+    expect(screen.getByText('验收通过（闭环）')).toBeTruthy();
+    fireEvent.click(screen.getByText('退回修改'));
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('退回原因'), { target: { value: ' 补充验证 ' } });
+    fireEvent.click(screen.getByText('退回修改'));
+    await waitFor(() => expect(update).toHaveBeenCalledWith(7, {
+      lockVersion: 3, acceptanceAction: 'return', returnReason: '补充验证',
+    }));
+  });
+
   it('renders RisksView (风险) with severity/status facets, leading checkboxes, mitigation display, and meegle guard', async () => {
     const riskList: IpdRiskListResponse = {
       total: 2,
@@ -547,7 +571,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     };
 
     const { container, rerender } = render(
-      <RisksView
+      <RisksView readOnly
         initialData={riskList}
         projectOptions={[{ projectId: 'PRJ-A', projectName: '示例项目 A' }]}
       />,
@@ -570,15 +594,16 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(drawer.textContent).toContain('只读');
     expect(drawer.querySelector('button[type="submit"]')).toBeNull();
 
-    const synced = { ...riskList.items[1], writebackEnabled: true,
+    const synced = { ...riskList.items[1], localEditedFields: ['title'], writebackEnabled: true,
       writebackFields: ['risk_level'], writebackOptions: { risk_level: ['medium','low'] } };
     rerender(<RisksView key="editable" initialData={{ ...riskList, items: [riskList.items[0], synced] }} />);
     fireEvent.click(container.querySelector('[data-risk-row="RSK-002"]')!);
-    for (const label of ['风险标题','缓解措施']) {
-      expect(container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!.disabled).toBe(true);
+    expect(screen.getByText('本地已修改（防同步覆盖）')).toBeTruthy();
+    for (const label of ['风险标题','缓解措施','风险截止日期','风险类型']) {
+      expect(container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!.disabled).toBe(false);
     }
     const select = container.querySelector<HTMLButtonElement>('[aria-label="风险等级"][role="combobox"]')!;
-    expect((await inspectOptions(select)).map(option => option.value)).toEqual(['medium','low']);
+    expect((await inspectOptions(select)).map(option => option.value)).toEqual(['high','medium','low']);
   });
 
   it('renders UnifiedIssuesView (问题) with strict 3-in-1 tabs, excludeRisk=true, checkboxes, and meegle read-only lock', async () => {

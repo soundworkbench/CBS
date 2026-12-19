@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { MeegleStreamSyncCounts, MeegleTimesheetSyncItem } from '../../shared/ipd-ops/wave2a';
+import { pendingAcceptance } from '../../shared/ipd-ops/wave2a';
 import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { roundHours, toPlain } from '../ipd-ops/errors';
 import type { Row } from './contract';
@@ -37,6 +38,7 @@ export function skipIncoming(existing: Row | undefined, item: Row, deferred: Set
       (existing.external_item_type && existing.external_item_type !== spec.code))) return true;
   const wait = existing
     ? existing.project_id && item.projectId !== undefined && existing.project_id !== item.projectId &&
+      !(kind === 'risk' && parseLocalEditedFields(existing.local_edited_fields).has('project_id')) &&
       parseLocalEditedFields(existing.local_edited_fields).size > 0
     : deferred.has(kind + ':' + item.projectId);
   if (wait) deferRead(counts, item.externalWorkItemId);
@@ -45,9 +47,26 @@ export function skipIncoming(existing: Row | undefined, item: Row, deferred: Set
 
 // Defaults are useful on import but cannot acknowledge a field omitted by the upstream reader.
 export function mergeIncoming(existing: Row, values: Row, wire: Row) {
-  const kind = itemForCode(existing.external_item_type);
+  const kind = itemForCode(existing.external_item_type || values.external_item_type);
   if (!kind) return;
   const dirty = parseLocalEditedFields(existing.local_edited_fields);
+  if (kind === 'risk') {
+    // No echo can retire a local risk edit. Preserve omitted fields on partial imports.
+    for (const key of ['title', 'description', 'risk_type', 'risk_level', 'mitigation_plan', 'status', 'due_date', 'project_id']) {
+      const input = key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+      if (dirty.has(key) || wire[input] === undefined) delete values[key];
+    }
+    if (['owner_name', 'owner_user_id', 'owner_department_name'].some(key => dirty.has(key))) {
+      delete values.owner_name;
+      delete values.owner_user_id;
+      delete values.owner_department_name;
+    }
+    return;
+  }
+  if (kind === 'requirement') {
+    if (dirty.has('status') || existing.status === pendingAcceptance) delete values.status;
+    else if (values.status === '已发布' && existing.status !== '已发布') values.status = pendingAcceptance;
+  }
   const observed: Row = {};
   for (const key of itemColumns[kind]) {
     const camel = key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());

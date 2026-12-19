@@ -1,5 +1,6 @@
 import { optionGuard } from '../admin-config/runtime';
-import { guardNativeCreate, enqueueItem, trackItem, markWritable } from '../meegle-writeback/item-edits';
+import { buildLocalEditTrackingPatch, parseLocalEditedFields } from '../../shared/local-edit-fields';
+import { guardNativeCreate, enqueueItem } from '../meegle-writeback/item-edits';
 import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import {
@@ -39,6 +40,7 @@ function getRisksModel(db: Database) {
 export function mapRiskRow(raw: Record<string, any>): IpdRiskRecord {
   return {
     id: Number(raw.id ?? 0),
+    localEditedFields: [...parseLocalEditedFields(raw.local_edited_fields)].sort(),
     riskCode: String(raw.risk_code ?? ''),
     projectId: raw.project_id ? String(raw.project_id) : null,
     title: String(raw.title ?? ''),
@@ -89,7 +91,6 @@ export async function listIpdRisks(
       })
     : [];
   const all = rows.map((r: any) => mapRiskRow(toPlain(r)));
-  await markWritable(db, all);
 
   const baseScoped = all.filter((item) => {
     if (projectId && item.projectId !== projectId) return false;
@@ -279,8 +280,14 @@ export async function updateIpdRisk(
       updated_at: now,
     };
 
-    trackItem('risk', toPlain(row), updates, actor);
-    const hint = await enqueueItem(db, transaction, actor, 'risk', toPlain(row), updates);
+    if (existing.sourceSystem === 'meegle') {
+      Object.assign(updates, buildLocalEditTrackingPatch(toPlain(row), updates, [
+        'project_id', 'title', 'description', 'risk_type', 'risk_level', 'mitigation_plan',
+        'owner_name', 'owner_user_id', 'owner_department_name', 'due_date', 'status',
+      ], actor.userId ?? '', nowMs));
+    } else {
+      await guardNativeCreate(db, transaction, 'risk', String(id));
+    }
     const updateRes = await model.update(updates, {
       where: { id, lock_version: data.lockVersion },
       ...txOpts,
@@ -297,7 +304,7 @@ export async function updateIpdRisk(
 
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     const result = mapRiskRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
-    return { ...result, ...hint };
+    return result;
   });
 }
 
@@ -323,7 +330,7 @@ export async function deleteIpdRisk(
       throw new IpdOpsServiceError(
         'MEEGLE_RECORD_READONLY',
         409,
-        `风险 ${existing.riskCode} 来自飞书项目只读同步，禁止删除`,
+        `风险 ${existing.riskCode} 来自飞书项目同步，禁止删除`,
         { riskId: id, riskCode: existing.riskCode, sourceSystem: existing.sourceSystem },
       );
     }
