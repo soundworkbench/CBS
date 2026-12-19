@@ -9,7 +9,7 @@ import {
   type PrimaryWorkbenchRole,
   type StandardWorkbenchRole,
   type WorkbenchCapabilities,
-} from '../../shared/access-control/index';
+} from '../../shared/access-control/types';
 import type { RdViewer } from '../../shared/shell-domain';
 import { bumpRoleRevision, clearSwrCache } from '../api/routeCache';
 import { useViewer } from '../viewer';
@@ -51,6 +51,7 @@ export interface WorkbenchCapabilitiesContextValue {
   primaryRole: PrimaryWorkbenchRole;
   primaryRoleLabel: string;
   isAdmin: boolean;
+  accessAdminEnabled: boolean | null;
   capabilities: WorkbenchCapabilities;
   refresh: () => Promise<void>;
 }
@@ -65,6 +66,7 @@ const FAIL_CLOSED_DEFAULT_VALUE: WorkbenchCapabilitiesContextValue = {
   primaryRole: 'none',
   primaryRoleLabel: getStandardRoleLabel('none'),
   isAdmin: false,
+  accessAdminEnabled: false,
   capabilities: { ...DEFAULT_READONLY_CAPABILITIES },
   refresh: async () => {},
 };
@@ -99,6 +101,7 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
   const seedProfile = initialProfile ?? viewerHydrated;
 
   const [profile, setProfile] = useState<AccessProfileMeResponse | null>(seedProfile);
+  const [profileResolved, setProfileResolved] = useState<boolean>(Boolean(initialProfile));
   const [loading, setLoading] = useState<boolean>(!seedProfile && !skipInitialFetch);
   const [loaded, setLoaded] = useState<boolean>(Boolean(seedProfile));
   const [error, setError] = useState<string | null>(null);
@@ -120,10 +123,12 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
         bumpRoleRevision();
       }
       setProfile(next);
+      setProfileResolved(true);
       setLoaded(true);
     } catch (err) {
       // Fail-closed: clear profile to read-only capabilities on any error
       setProfile(null);
+      setProfileResolved(true);
       setLoaded(true);
       setError(errorText(err, '无法加载当前用户角色能力'));
       clearSwrCache();
@@ -135,6 +140,7 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
   useEffect(() => {
     if (initialProfile) {
       setProfile(initialProfile);
+      setProfileResolved(true);
       setLoaded(true);
       setLoading(false);
       return;
@@ -161,6 +167,7 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
         primaryRole: 'none',
         primaryRoleLabel: getStandardRoleLabel('none'),
         isAdmin: false,
+        accessAdminEnabled: loading ? null : false,
         capabilities: { ...DEFAULT_READONLY_CAPABILITIES },
         refresh,
       };
@@ -185,6 +192,12 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       primaryRole: profile.primaryRole,
       primaryRoleLabel: profile.primaryRoleLabel || getStandardRoleLabel(profile.primaryRole),
       isAdmin: Boolean(profile.isAdmin),
+      accessAdminEnabled:
+        typeof profile.accessAdminEnabled === 'boolean'
+          ? profile.accessAdminEnabled
+          : profileResolved
+            ? true
+            : null,
       capabilities: {
         ...DEFAULT_READONLY_CAPABILITIES,
         ...roleFallbackCapabilities,
@@ -192,7 +205,7 @@ export const AccessControlProvider: React.FC<AccessControlProviderProps> = ({
       },
       refresh,
     };
-  }, [profile, loading, loaded, error, refresh]);
+  }, [profile, profileResolved, loading, loaded, error, refresh]);
 
   return (
     <AccessControlMountedContext.Provider value={true}>

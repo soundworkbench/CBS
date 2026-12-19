@@ -53,6 +53,7 @@ afterEach(() => {
   clearSwrCache();
   mockHost.client = null;
   window.localStorage.removeItem('NOCOBASE_TOKEN');
+  window.localStorage.removeItem('sw.rd.tasks.scopeTab');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, '', '/');

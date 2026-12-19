@@ -106,12 +106,22 @@ export function readFileAsBase64(file: File): Promise<string> {
 export interface ProductThumbImageProps {
   api: ProductHubApiClient;
   imageId?: number | null;
+  imageUrl?: string | null;
   productCode?: string;
   hasImage?: boolean;
   size: 'thumb' | 'card' | 'detail';
   alt: string;
   className?: string;
   cacheBustKey?: string | number;
+}
+
+function resolveSafeImageUrl(raw?: string | null): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') || trimmed.startsWith('data:image/') || trimmed.startsWith('blob:')) {
+    return trimmed;
+  }
+  return '';
 }
 
 /**
@@ -122,6 +132,7 @@ export interface ProductThumbImageProps {
 export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
   api,
   imageId,
+  imageUrl,
   productCode,
   hasImage,
   size,
@@ -129,7 +140,9 @@ export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
   className,
   cacheBustKey,
 }) => {
-  const enabled = Boolean(imageId || (hasImage && productCode));
+  const directUrl = resolveSafeImageUrl(imageUrl);
+  const fetchEnabled = Boolean(imageId || (hasImage && productCode));
+  const enabled = Boolean(fetchEnabled || directUrl);
   const containerRef = useRef<HTMLSpanElement | null>(null);
   const [objectUrl, setObjectUrl] = useState<string>('');
   const [loadFailed, setLoadFailed] = useState(false);
@@ -137,7 +150,7 @@ export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
   useEffect(() => {
     setObjectUrl('');
     setLoadFailed(false);
-    if (!enabled) return;
+    if (!fetchEnabled) return;
 
     const controller = new AbortController();
     let createdUrl: string | null = null;
@@ -193,9 +206,10 @@ export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [api, enabled, imageId, productCode, cacheBustKey]);
+  }, [api, fetchEnabled, imageId, productCode, cacheBustKey]);
 
   const iconSize = size === 'thumb' ? 14 : 24;
+  const effectiveSrc = !loadFailed ? (objectUrl || (!fetchEnabled ? directUrl : '')) : '';
 
   return (
     <span
@@ -204,13 +218,14 @@ export const ProductThumbImage: React.FC<ProductThumbImageProps> = ({
       data-product-image-box={size}
       data-size={size}
       data-enabled={enabled && !loadFailed ? 'true' : 'false'}
-      data-loaded={objectUrl ? 'true' : 'false'}
+      data-loaded={effectiveSrc ? 'true' : 'false'}
     >
-      {objectUrl ? (
+      {effectiveSrc ? (
         <img
-          src={objectUrl}
+          src={effectiveSrc}
           alt={alt}
           loading="lazy"
+          decoding="async"
           onError={() => {
             setObjectUrl('');
             setLoadFailed(true);

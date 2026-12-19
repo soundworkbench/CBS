@@ -1006,3 +1006,222 @@
 }
 .rd-ph .rd-ph-card { min-width: 0; }
 .rd-ph .rd-ph-card > [data-slot="table-container"] { overflow-x: auto; }
+.rd-ph .rd-ph-sheet .sw-table-frame,
+.rd-ph .sw-data-card .sw-table-frame {
+  border: 0;
+  border-radius: 0;
+}
+
+/* Merged 6-column Product Fusion Tree Table (aligned with BOM Plan 1 + Drawer B) */
+.rd-ph-list-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rd-ph-hide-empty-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+}
+.rd-ph-mode-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+.rd-ph-mode-seg button {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rd-ph-mode-seg button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+.rd-ph-fusion-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.rd-ph-fusion-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--foreground);
+}
+.rd-ph-fusion-table thead th {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.rd-ph-fusion-table tbody tr {
+  border-bottom: 1px solid var(--border);
+  transition: background-color 120ms ease;
+}
+.rd-ph-fusion-table tbody tr:last-child {
+  border-bottom: 0;
+}
+.rd-ph-fusion-table tbody tr[data-clickable="true"] {
+  cursor: pointer;
+}
+.rd-ph-fusion-table tbody tr:hover,
+.rd-ph-fusion-table tbody tr[data-selected="true"] {
+  background: var(--accent);
+}
+.rd-ph-fusion-table tbody tr.rd-ph-tree-row--group {
+  background: color-mix(in srgb, var(--muted) 36%, var(--card));
+}
+.rd-ph-fusion-table tbody tr.rd-ph-tree-row--group:hover {
+  background: color-mix(in srgb, var(--muted) 65%, var(--card));
+}
+.rd-ph-fusion-table tbody tr.rd-ph-tree-row--empty-series {
+  opacity: 0.6;
+  background: transparent;
+}
+.rd-ph-fusion-table tbody tr.rd-ph-tree-row--empty-series .tree-content {
+  min-height: 30px;
+  padding-block: 3px;
+}
+.rd-ph-fusion-table td {
+  padding: 6px 10px;
+  vertical-align: middle;
+}
+.rd-ph-fusion-table th.rd-ph-outline-head,
+.rd-ph-fusion-table td.rd-ph-outline-cell {
+  width: 64px;
+  min-width: 64px;
+  max-width: 64px;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.rd-ph-fusion-table td.rd-ph-outline-cell.is-parent {
+  font-weight: 600;
+  color: var(--foreground);
+}
+.rd-ph-fusion-table td.tree-cell {
+  position: relative;
+  padding-left: 0 !important;
+  padding-top: 0;
+  padding-bottom: 0;
+  vertical-align: middle;
+}
+.rd-ph-fusion-table .tree-guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.rd-ph-fusion-table .tree-guide-stem {
+  position: absolute;
+  width: 1px;
+  top: calc(50% + 10px);
+  bottom: -1px;
+  background: var(--border);
+}
+.rd-ph-fusion-table .tree-guide-pass {
+  position: absolute;
+  width: 1px;
+  top: -1px;
+  bottom: -1px;
+  background: var(--border);
+}
+.rd-ph-fusion-table .tree-guide-elbow {
+  position: absolute;
+  top: -1px;
+  height: calc(50% + 1px);
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+  box-sizing: border-box;
+}
+.rd-ph-fusion-table .tree-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding-block: 5px;
+  padding-right: 10px;
+}
+.rd-ph-fusion-toggle {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  padding: 0;
+  cursor: pointer;
+}
+.rd-ph-fusion-toggle:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.rd-ph-fusion-thumb {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.rd-ph-fusion-thumb .rd-ph-thumb,
+.rd-ph-fusion-thumb .rd-ph-img {
+  width: 28px !important;
+  height: 28px !important;
+  min-width: 28px !important;
+  min-height: 28px !important;
+  border-radius: 5px;
+}
+.rd-ph-drawer-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.rd-ph-drawer-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rd-ph-drawer-kv-label {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+.rd-ph-drawer-kv-value {
+  font-size: 13px;
+  color: var(--foreground);
+  font-weight: 500;
+}

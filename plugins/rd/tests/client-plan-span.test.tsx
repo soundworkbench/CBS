@@ -213,11 +213,11 @@ describe('computeSpanPoints & pure IPD SPAN model', () => {
 
   it('normalizes canonical 5 product line aliases deterministically', () => {
     expect(CANONICAL_SPAN_LINES.map((l) => l.label)).toEqual([
-      'L1/EL 电声',
-      'L2/IM 声像',
-      'L3/NO 噪声',
-      'L4/DA 数采',
-      'L5/SE 传感',
+      '电声产品线',
+      '声像产品线',
+      '噪声产品线',
+      '数采产品线',
+      '传感产品线',
     ]);
     expect(normalizeCanonicalLineCode('L1')).toBe('L1');
     expect(normalizeCanonicalLineCode('EL')).toBe('L1');
@@ -247,7 +247,7 @@ describe('computeSpanPoints & pure IPD SPAN model', () => {
     expect(res.plotted).toHaveLength(4);
     expect(res.pending).toHaveLength(1);
     expect(res.pending[0]?.targetKey).toBe('L4');
-    expect(res.pending[0]?.label).toBe('L4/DA 数采');
+    expect(res.pending[0]?.label).toBe('数采产品线');
     expect(res.pending[0]?.marketAttractiveness).toBeNull();
     expect(res.pending[0]?.competitivePosition).toBe(50);
     expect(res.pending[0]?.missingDimensions).toEqual(['marketAttractiveness']);
@@ -424,7 +424,7 @@ describe('PlanSpanMatrix interactive UI component', () => {
 
     const detail = container.querySelector('[data-span-detail-card="L1"]')!;
     expect(detail).toBeTruthy();
-    expect(detail.textContent).toContain('L1/EL 电声');
+    expect(detail.textContent).toContain('电声产品线');
     expect(detail.textContent).toContain('增长投资');
     expect(detail.textContent).toContain('82 / 100');
     expect(detail.textContent).toContain('78 / 100');
@@ -512,7 +512,7 @@ describe('PlanSpanMatrix interactive UI component', () => {
       expect(onSaveSpanScore).toHaveBeenCalledWith({
         targetType: 'line',
         targetKey: 'L4',
-        targetLabel: 'L4/DA 数采',
+        targetLabel: '数采产品线',
         lineCode: 'L4',
         marketAttractiveness: 76,
         competitivePosition: 62,
@@ -545,7 +545,7 @@ describe('PlanSpanMatrix interactive UI component', () => {
     expect(container.querySelectorAll('[data-span-bubble]')).toHaveLength(3);
     expect(container.querySelectorAll('[data-span-pending-item]')).toHaveLength(3);
 
-    // Open WorkbenchFacetedFilter ("产品线") and filter to L1/EL 电声
+    // Open WorkbenchFacetedFilter ("产品线") and filter to 电声产品线
     const filterBtn = screen.getByRole('button', { name: /产品线/ });
     await act(async () => {
       fireEvent.click(filterBtn);
@@ -553,7 +553,7 @@ describe('PlanSpanMatrix interactive UI component', () => {
 
     const l1Option = Array.from(
       document.querySelectorAll<HTMLElement>('[role="option"], [cmdk-item]'),
-    ).find((el) => el.textContent?.includes('L1/EL 电声'));
+    ).find((el) => el.textContent?.includes('电声产品线'));
     expect(l1Option).toBeTruthy();
 
     await act(async () => {

@@ -2,6 +2,9 @@ import { expect, it, vi } from 'vitest';
 vi.mock('@nocobase/database', () => ({ defineCollection: (c: any) => c }));
 import Module from 'node:module';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import JSZip from 'jszip';
 import * as CFB from 'cfb';
 import { checkPath, validateEntries } from '../src/server/preview/archive';
@@ -132,11 +135,14 @@ it('renders both board sides and opens an individual deflated file', async () =>
   expect((await processPreview({ ...source, mode: 'file', member: 'pcb/x.pdf' })).bytes?.toString()).toBe('%PDF-1.4');
 });
 
-it('reads schematic page names and reference candidates from CFB streams', () => {
+it('reads schematic page names and reference candidates from CFB streams while filtering Cache, Library and INS noise', () => {
   const cfb = CFB.utils.cfb_new();
-  CFB.utils.cfb_add(cfb, 'Pages/PAGE1/Parts', Buffer.from('R12 C4 R12'));
+  CFB.utils.cfb_add(cfb, 'Pages/PAGE1/Parts', Buffer.from('R12 C4 R12 INS1024 INS99'));
+  CFB.utils.cfb_add(cfb, 'Cache/RESISTOR/Parts', Buffer.from('R999 INS1'));
+  CFB.utils.cfb_add(cfb, 'Library/CAP/Parts', Buffer.from('C999 INS2'));
   const result = structure(CFB.write(cfb, { type: 'buffer' }));
-  expect(result.pages).toContainEqual({ name: 'Pages/PAGE1', refs: ['R12','C4'] });
+  expect(result.pages).toContainEqual({ name: 'Pages/PAGE1', refs: ['R12', 'C4'] });
+  expect(result.pages.some(p => /Cache|Library/i.test(p.name))).toBe(false);
   expect(() => structure(Buffer.from('invalid'))).toThrow();
 });
 
@@ -239,5 +245,62 @@ it('maps Cadence Allegro .art layers, excludes place.txt and renders sanitized m
   }
   for (const svg of [board.top, board.bottom]) {
     expect(svg).not.toMatch(/<script|<foreignObject|\son[a-z]+\s*=/i);
+  }
+});
+
+it('fast-probes first 64 bytes of encrypted STEP on preview=file and returns lightweight JSON (< 512 B) without reading full ciphertext', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'rd-enc-preview-'));
+  try {
+    const encryptedPath = path.join(dir, 'housing.step');
+    const payload = Buffer.alloc(2 * MiB, 0x5a);
+    Buffer.from('E-SafeNet\0\0LOCK\0v4', 'ascii').copy(payload, 0);
+    writeFileSync(encryptedPath, payload);
+
+    const pkg = { package_code: 'PKG-ENC', sign_before_download: false, status: 'released' };
+    const file = {
+      file_id: 'STEP-ENC',
+      drawing_package_id: 'PKG-ENC',
+      file_name: 'housing.step',
+      storage_key: 'files/housing.step',
+      sha256: createHash('sha256').update(payload).digest('hex'),
+    };
+    const db = {
+      getCollection: (name: string) => ({
+        model: {
+          findOne: async () => (name === 'rd_plm_files' ? file : pkg),
+          findAll: async () => [],
+        },
+      }),
+    };
+    const getObject = vi.fn(async () => payload);
+    const action = builtActions()(db, {
+      storageAdapter: {
+        resolveLocalPath: () => encryptedPath,
+        getObject,
+      },
+    }).drawingPkgDownload;
+
+    const ctx: any = {
+      state: { currentUser: { id: 9, roles: ['member'] }, currentRole: 'member' },
+      request: {
+        method: 'GET',
+        query: { package_code: 'PKG-ENC', file_id: 'STEP-ENC', preview: 'file' },
+      },
+    };
+    await action(ctx, async () => {});
+
+    expect(ctx.status).toBe(200);
+    expect(ctx.responseHeaders['X-RD-Preview-Encrypted']).toBe('terminal-lock');
+    expect(ctx.responseHeaders['Content-Type']).toBe('application/json; charset=utf-8');
+    const bodyBuf = Buffer.isBuffer(ctx.body) ? ctx.body : Buffer.from(String(ctx.body), 'utf8');
+    expect(bodyBuf.byteLength).toBeLessThan(512);
+    expect(JSON.parse(bodyBuf.toString('utf8'))).toEqual({
+      encrypted: true,
+      format: 'terminal-lock',
+      sizeBytes: payload.byteLength,
+    });
+    expect(getObject).not.toHaveBeenCalled();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
