@@ -1230,4 +1230,161 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       await pg.close();
     }
   });
+
+  it('preserves 18-digit numeric partCode and lotNo verbatim across NCR/CAPA create, update, and audit logs without PII redaction corruption', async () => {
+    const pg = new PGlite();
+    try {
+      for (const stmt of buildAllQmsDdlStatements()) {
+        await pg.exec(stmt);
+      }
+
+      const db = createPgliteDb(pg, { '42': ['qms_qe'] });
+      const actions = createQmsActions(db);
+      const partCode1 = `${'0'.repeat(17)}1`;
+      const partCode2 = `${'0'.repeat(17)}2`;
+      const partCode3 = `${'0'.repeat(17)}3`;
+      const partCode4 = `${'0'.repeat(17)}4`;
+      const partCode5 = `${'0'.repeat(17)}5`;
+      const lotNo1 = `20261219${'0'.repeat(9)}1`;
+      const lotNo2 = `20261219${'0'.repeat(9)}2`;
+      const lotNo3 = `20261219${'0'.repeat(9)}3`;
+      const lotNo4 = `20261219${'0'.repeat(9)}4`;
+      const lotNo5 = `20261219${'0'.repeat(9)}5`;
+      const ecnCode1 = `20261219${'0'.repeat(8)}99`;
+      const ecnCode2 = `20261219${'0'.repeat(7)}100`;
+
+      // 1. Create two NCRs with distinct 18-digit material codes and 18-digit lot numbers
+      const ncr1Ctx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          title: '18位物料编码防误脱敏单1',
+          sourceStage: 'iqc',
+          partCode: partCode1,
+          lotNo: lotNo1,
+          defectQty: 3,
+          description: '联系人 test@example.com 反馈表面划伤',
+        },
+      });
+      await actions.createNcr(ncr1Ctx, async () => {});
+      expect(ncr1Ctx.status).toBe(201);
+      const ncr1 = (ncr1Ctx.body as { item: { id: number; ncrCode: string; partCode: string; lotNo: string; description: string } }).item;
+      expect(ncr1.partCode).toBe(partCode1);
+      expect(ncr1.lotNo).toBe(lotNo1);
+      expect(ncr1.description).toContain('[已脱敏邮箱]');
+
+      const ncr2Ctx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          title: '18位物料编码防误脱敏单2',
+          sourceStage: 'ipqc',
+          partCode: partCode2,
+          lotNo: lotNo2,
+          defectQty: 5,
+        },
+      });
+      await actions.createNcr(ncr2Ctx, async () => {});
+      expect(ncr2Ctx.status).toBe(201);
+      const ncr2 = (ncr2Ctx.body as { item: { id: number; ncrCode: string; partCode: string; lotNo: string } }).item;
+      expect(ncr2.partCode).toBe(partCode2);
+      expect(ncr2.lotNo).toBe(lotNo2);
+      expect(ncr1.partCode).not.toBe(ncr2.partCode);
+
+      // Verify persisted rows in qms_ncr and qms_audit_logs
+      const ncrDbRows = (
+        await pg.query<{ id: number; part_code: string; lot_no: string }>(
+          `SELECT "id", "part_code", "lot_no" FROM "qms_ncr" ORDER BY "id" ASC`,
+        )
+      ).rows;
+      expect(ncrDbRows).toEqual([
+        { id: ncr1.id, part_code: partCode1, lot_no: lotNo1 },
+        { id: ncr2.id, part_code: partCode2, lot_no: lotNo2 },
+      ]);
+
+      const ncrAuditRows = (
+        await pg.query<{ entity_id: string; after_json: Record<string, unknown> }>(
+          `SELECT "entity_id", "after_json" FROM "qms_audit_logs" WHERE "entity_type" = 'qms_ncr' ORDER BY "id" ASC`,
+        )
+      ).rows;
+      expect(ncrAuditRows[0]?.after_json?.partCode).toBe(partCode1);
+      expect(ncrAuditRows[1]?.after_json?.partCode).toBe(partCode2);
+
+      // 2. Update NCR partCode & lotNo with new 18-digit numeric codes
+      const updateNcrCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          id: ncr1.id,
+          partCode: partCode3,
+          lotNo: lotNo3,
+        },
+      });
+      await actions.updateNcr(updateNcrCtx, async () => {});
+      expect(updateNcrCtx.status).toBe(200);
+      const updatedNcr = (updateNcrCtx.body as { item: { partCode: string; lotNo: string } }).item;
+      expect(updatedNcr.partCode).toBe(partCode3);
+      expect(updatedNcr.lotNo).toBe(lotNo3);
+
+      // 3. Create & update CAPA with 18-digit partCode, lotNo, and linkedEcnCode
+      const createCapaCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          title: 'CAPA 18位物料编码防误脱敏单',
+          partCode: partCode4,
+          lotNo: lotNo4,
+          requiresEcn: true,
+          linkedEcnCode: ecnCode1,
+        },
+      });
+      await actions.createCapa(createCapaCtx, async () => {});
+      expect(createCapaCtx.status).toBe(201);
+      const capa = (
+        createCapaCtx.body as { item: { id: number; partCode: string; lotNo: string; linkedEcnCode: string } }
+      ).item;
+      expect(capa.partCode).toBe(partCode4);
+      expect(capa.lotNo).toBe(lotNo4);
+      expect(capa.linkedEcnCode).toBe(ecnCode1);
+
+      const updateCapaCtx = makeCtx({
+        method: 'POST',
+        userId: 42,
+        displayName: 'QE-Real',
+        body: {
+          id: capa.id,
+          partCode: partCode5,
+          lotNo: lotNo5,
+          requiresEcn: true,
+          linkedEcnCode: ecnCode2,
+        },
+      });
+      await actions.updateCapa(updateCapaCtx, async () => {});
+      expect(updateCapaCtx.status).toBe(200);
+      const updatedCapa = (
+        updateCapaCtx.body as { item: { partCode: string; lotNo: string; linkedEcnCode: string } }
+      ).item;
+      expect(updatedCapa.partCode).toBe(partCode5);
+      expect(updatedCapa.lotNo).toBe(lotNo5);
+      expect(updatedCapa.linkedEcnCode).toBe(ecnCode2);
+
+      const capaDbRow = (
+        await pg.query<{ part_code: string; lot_no: string; linked_ecn_code: string }>(
+          `SELECT "part_code", "lot_no", "linked_ecn_code" FROM "qms_capa" WHERE "id" = $1`,
+          [capa.id],
+        )
+      ).rows[0];
+      expect(capaDbRow).toEqual({
+        part_code: partCode5,
+        lot_no: lotNo5,
+        linked_ecn_code: ecnCode2,
+      });
+    } finally {
+      await pg.close();
+    }
+  });
 });

@@ -46,6 +46,23 @@ export function redactPiiText(input: string): string {
     .replace(NATIONAL_ID_RE, '[已脱敏证件]');
 }
 
+const NON_PII_CODE_KEYS = new Set([
+  'partCode',
+  'part_code',
+  'lotNo',
+  'lot_no',
+  'ncrCode',
+  'ncr_code',
+  'capaCode',
+  'capa_code',
+  'sourceNcrCode',
+  'source_ncr_code',
+  'linkedEcnCode',
+  'linked_ecn_code',
+  'linkedCapaCode',
+  'linked_capa_code',
+]);
+
 export function redactPiiPayload(
   payload: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> | null {
@@ -53,7 +70,7 @@ export function redactPiiPayload(
   const out: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(payload)) {
     if (typeof val === 'string') {
-      out[key] = redactPiiText(val);
+      out[key] = NON_PII_CODE_KEYS.has(key) ? sanitizePlainText(val) : redactPiiText(val);
     } else if (val && typeof val === 'object' && !Array.isArray(val)) {
       out[key] = redactPiiPayload(val as Record<string, unknown>);
     } else if (Array.isArray(val)) {

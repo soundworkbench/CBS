@@ -190,6 +190,10 @@ function cleanText(value: string, maxLen: number): string {
   return redactPiiText(sanitizePlainText(value)).slice(0, maxLen);
 }
 
+function cleanCode(value: string, maxLen: number): string {
+  return sanitizePlainText(value).slice(0, maxLen);
+}
+
 const createNcrSchema = z.object({
   ncrCode: z.string().trim().min(3).max(64).optional(),
   title: z.string().trim().min(2, '请填写不合格品标题').max(200),
@@ -389,7 +393,7 @@ export async function createNcrRecord(
   rawInput: unknown,
 ): Promise<QmsNcrRecord> {
   const input = parseOrThrow(createNcrSchema, rawInput);
-  const ncrCode = cleanText(input.ncrCode || generateBusinessCode('NCR'), 64);
+  const ncrCode = cleanCode(input.ncrCode || generateBusinessCode('NCR'), 64);
   const nowIso = new Date().toISOString();
 
   return withQmsTransaction(db, async (tx) => {
@@ -410,10 +414,10 @@ export async function createNcrRecord(
         ncrCode,
         cleanText(input.title, 200),
         input.sourceStage,
-        cleanText(input.partCode, 100),
+        cleanCode(input.partCode, 100),
         cleanText(input.partName, 200),
         cleanText(input.whereUsedSummary, 1000),
-        cleanText(input.lotNo, 100),
+        cleanCode(input.lotNo, 100),
         input.defectQty,
         input.isExplosionProof,
         cleanText(input.quarantineLocation, 160),
@@ -499,10 +503,10 @@ export async function updateNcrRecord(
         input.id,
         cleanText(input.title ?? before.title, 200),
         input.sourceStage ?? before.sourceStage,
-        cleanText(input.partCode ?? before.partCode, 100),
+        cleanCode(input.partCode ?? before.partCode, 100),
         cleanText(input.partName ?? before.partName, 200),
         cleanText(input.whereUsedSummary ?? before.whereUsedSummary, 1000),
-        cleanText(input.lotNo ?? before.lotNo, 100),
+        cleanCode(input.lotNo ?? before.lotNo, 100),
         input.defectQty ?? before.defectQty,
         nextIsExplosionProof,
         cleanText(input.quarantineLocation ?? before.quarantineLocation, 160),
@@ -877,7 +881,7 @@ export async function createCapaRecord(
   rawInput: unknown,
 ): Promise<QmsCapaRecord> {
   const input = parseOrThrow(createCapaSchema, rawInput);
-  const capaCode = cleanText(input.capaCode || generateBusinessCode('CAPA'), 64);
+  const capaCode = cleanCode(input.capaCode || generateBusinessCode('CAPA'), 64);
   const nowIso = new Date().toISOString();
 
   return withQmsTransaction(db, async (tx) => {
@@ -919,7 +923,7 @@ export async function createCapaRecord(
       sourceNcrCode = String(sourceNcr.ncr_code ?? '');
     }
 
-    const linkedEcnCode = input.requiresEcn ? cleanText(input.linkedEcnCode, 80) : '';
+    const linkedEcnCode = input.requiresEcn ? cleanCode(input.linkedEcnCode, 80) : '';
     const linkedEcnStatus: QmsEcnStatus = input.requiresEcn
       ? (!linkedEcnCode || input.linkedEcnStatus === 'none'
           ? 'draft'
@@ -948,8 +952,8 @@ export async function createCapaRecord(
         input.currentStage,
         input.sourceNcrId ?? null,
         sourceNcrCode,
-        cleanText(input.partCode, 100),
-        cleanText(input.lotNo, 100),
+        cleanCode(input.partCode, 100),
+        cleanCode(input.lotNo, 100),
         cleanText(input.occurrenceCause, 2000),
         cleanText(input.escapeCause, 2000),
         cleanText(input.permanentActions, 2000),
@@ -1021,9 +1025,9 @@ export async function updateCapaRecord(
     }
 
     const requiresEcn = input.requiresEcn ?? before.requiresEcn;
-    const prevLinkedEcnCode = cleanText(before.linkedEcnCode, 80);
+    const prevLinkedEcnCode = cleanCode(before.linkedEcnCode, 80);
     const nextLinkedEcnCode = requiresEcn
-      ? cleanText(input.linkedEcnCode ?? before.linkedEcnCode, 80)
+      ? cleanCode(input.linkedEcnCode ?? before.linkedEcnCode, 80)
       : '';
     const ecnCodeChanged =
       requiresEcn &&
@@ -1079,8 +1083,8 @@ export async function updateCapaRecord(
         cleanText(input.title ?? before.title, 200),
         input.mode ?? before.mode,
         nextStage,
-        cleanText(input.partCode ?? before.partCode, 100),
-        cleanText(input.lotNo ?? before.lotNo, 100),
+        cleanCode(input.partCode ?? before.partCode, 100),
+        cleanCode(input.lotNo ?? before.lotNo, 100),
         cleanText(input.occurrenceCause ?? before.occurrenceCause, 2000),
         cleanText(input.escapeCause ?? before.escapeCause, 2000),
         cleanText(input.permanentActions ?? before.permanentActions, 2000),
@@ -1339,9 +1343,9 @@ export async function searchQmsRecords(
   const results: ShellSearchResult[] = [];
   for (const row of ncrRows) {
     const id = Number(row.id);
-    const code = redactPiiText(String(row.ncr_code ?? ''));
+    const code = sanitizePlainText(String(row.ncr_code ?? ''));
     const title = redactPiiText(String(row.title ?? ''));
-    const partCode = redactPiiText(String(row.part_code ?? ''));
+    const partCode = sanitizePlainText(String(row.part_code ?? ''));
     const candidate: ShellSearchResult = {
       id: `qms:ncr:${id}`,
       label: `${code} ${title}`.trim().slice(0, 100),
@@ -1356,9 +1360,9 @@ export async function searchQmsRecords(
 
   for (const row of capaRows) {
     const id = Number(row.id);
-    const code = redactPiiText(String(row.capa_code ?? ''));
+    const code = sanitizePlainText(String(row.capa_code ?? ''));
     const title = redactPiiText(String(row.title ?? ''));
-    const partCode = redactPiiText(String(row.part_code ?? ''));
+    const partCode = sanitizePlainText(String(row.part_code ?? ''));
     const candidate: ShellSearchResult = {
       id: `qms:capa:${id}`,
       label: `${code} ${title}`.trim().slice(0, 100),
