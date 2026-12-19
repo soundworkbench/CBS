@@ -10,6 +10,23 @@ const entry = output + '/index.js';
 const optional = ['three', 'three/examples/jsm/controls/OrbitControls.js',
   'three/examples/jsm/loaders/OBJLoader.js', 'three/examples/jsm/loaders/STLLoader.js'];
 const externals = [...host, 'antd', ...shared, ...optional];
+
+function compactCss(css, file) {
+  const result = transformSync(css, {
+    loader: 'css', sourcefile: file, minifyWhitespace: true, charset: 'utf8',
+  });
+  if (result.warnings.length) throw Error(`Invalid CSS in ${file}: ${result.warnings[0].text}`);
+  return result.code;
+}
+
+// Store the repeated scope once and reconstruct the exact CSS at module load.
+function themeExpression(css) {
+  const scope = '.cry-rd-root';
+  const literal = JSON.stringify(css);
+  const joined = `${JSON.stringify(css.split(scope))}.join(${JSON.stringify(scope)})`;
+  return joined.length < literal.length ? joined : literal;
+}
+
 export async function splitClient() {
   const active = path.resolve('../../org/active/organization.json');
   const config = existsSync(active) ? active : path.resolve('../../org/default/organization.json');
@@ -18,10 +35,13 @@ export async function splitClient() {
     entryPoints: ['src/client/index.tsx'], bundle: true, splitting: true, outdir: output,
     chunkNames: 'chunks/[name]-[hash]', platform: 'browser', format: 'esm', target: 'es2020',
     charset: 'utf8', jsx: 'transform', minify: true, write: false, metafile: true,
-    external: externals, loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' },
+    external: externals, define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{
       name: 'planning-endpoint',
       setup(builder) {
+        builder.onLoad({ filter: /\.css$/ }, ({ path: file }) => ({
+          loader: 'text', contents: compactCss(readFileSync(file, 'utf8'), file),
+        }));
         // These generated themes contain only static CSS literals. Preserve
         // selector order and values while removing comments and whitespace.
         builder.onLoad({ filter: /\.theme\.ts$/ }, ({path: file}) => {
@@ -29,9 +49,7 @@ export async function splitClient() {
           const contents = text.replace(/(const \w+ = )("[^\n]*"|\x60[^\x60]*\x60);/g, (_, prefix, literal) => {
             const css = literal.startsWith('"') ? JSON.parse(literal) : literal.slice(1,-1);
             if (css.includes('${')) throw Error('Expected static theme');
-            const result = transformSync(css, { loader:'css', minifyWhitespace:true, charset:'utf8' });
-            if (result.warnings.length) throw Error('Invalid theme CSS');
-            return prefix + JSON.stringify(result.code) + ';';
+            return prefix + themeExpression(compactCss(css, file)) + ';';
           });
           return { loader:'ts', contents };
         });

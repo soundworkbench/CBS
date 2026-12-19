@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { transformSync } from 'esbuild';
 import * as React from 'react';
+import { SCOPED_WORKBENCH_CSS } from '../src/client/styles/base.theme';
+import { SCOPED_PLUGIN_OVERRIDES_CSS } from '../src/client/styles/overrides.theme';
 import { RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +29,33 @@ const allCode = [readFileSync(CLIENT_BUNDLE_PATH, 'utf8'), ...chunks].join('\n')
 const pkg = '@soundworkbench/plugin-rd';
 
 describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
+  it('injects the full scoped theme and select rules in source order after CSS compression', () => {
+    const styles = new Map<string, string>();
+    const document = {
+      createElement: () => ({}),
+      getElementById: () => null,
+      head: {
+        querySelector: () => null,
+        appendChild: (style: HTMLStyleElement) => styles.set(style.id, style.textContent!),
+      },
+    };
+    const self: Record<string, Record<string, () => void>> = {};
+    vm.runInNewContext(readFileSync(path.join(chunkDir, 'shared-base-theme.js'), 'utf8'), { self, document });
+    // The split module minifies export names. Only injectWorkbenchStyles takes no arguments.
+    const theme = self[pkg + '/dist/client/chunks/shared-base-theme'];
+    const inject = Object.values(theme).find(fn => typeof fn === 'function' && fn.length === 0);
+    expect(inject).toBeDefined();
+    inject!();
+
+    const compact = (css: string) => transformSync(css, { loader: 'css', minifyWhitespace: true, charset: 'utf8' }).code;
+    expect(compact(styles.get('swb-rd-workbench-styles')!)).toBe(
+      compact(SCOPED_WORKBENCH_CSS + '\n' + SCOPED_PLUGIN_OVERRIDES_CSS),
+    );
+    expect(styles.get('swb-rd-select-styles')).toBe(
+      compact(readFileSync(path.join(PLUGIN_ROOT, 'src/client/styles/select.css'), 'utf8')),
+    );
+  });
+
   it('verifies every chunk digest, byte limit, static closure and lazy dependency', () => {
     const meta = JSON.parse(readFileSync(path.join(PLUGIN_ROOT, '.client-meta.json'), 'utf8'));
     const entry = 'dist/client/index.js';

@@ -176,8 +176,26 @@ export function buildPlmDrawerPayload(args: BuildPlmDrawerArgs): PlmDrawerPayloa
       title: activeDrawer.engineeringOnly ? '工程主数据补录' : part.name,
       subtitle: subtitleParts.join(' · '),
       headerAction: !activeDrawer.engineeringOnly && onOpenPartDetail && (
-        <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs" onClick={() => onOpenPartDetail(part.sap)}>
-          进入详情页 ↗
+        <button
+          type="button"
+          className="cs-sheet-ghost-action"
+          data-sheet-expand-detail="true"
+          onClick={() => onOpenPartDetail(part.sap)}
+        >
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            width="14"
+            height="14"
+            aria-hidden="true"
+          >
+            <path d="M9.5 2.5h4v4M13.5 2.5L8.75 7.25M6.5 13.5h-4v-4M2.5 13.5l4.75-4.75" />
+          </svg>
+          <span>完整详情</span>
         </button>
       ),
       body: (

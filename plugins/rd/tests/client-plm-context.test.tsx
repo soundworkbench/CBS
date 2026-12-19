@@ -158,11 +158,14 @@ describe('EBOM request ownership', () => {
     expect(screen.queryByRole('button', { name: '全部展开' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /红线/ }));
     expect(keys()).toEqual(['ASM-A', 'TARGET']);
+    const targetRow = container.querySelector<HTMLTableRowElement>('tr[data-plm-bom-row="TARGET"]')!;
+    fireEvent.click(targetRow);
+    expect(closeDrawer).toHaveBeenCalledWith(expect.objectContaining({ title: part.name }));
     const quickView = screen.getByRole('button', { name: part.name });
     quickView.focus();
     expect(document.activeElement).toBe(quickView);
     fireEvent.click(quickView);
-    expect(closeDrawer).toHaveBeenCalledWith(expect.objectContaining({ title: part.name }));
+    expect(window.location.hash).toBe('#plm/parts/TARGET');
   });
 
   it('removes A and disables its actions while B loads or fails, then retries B in place', async () => {

@@ -11,8 +11,8 @@ import {
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import type { APIClientLike } from '@nocobase/client';
-import { Download, FileText, Lock } from 'lucide-react';
-import { EbomLevel, EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
+import { ChevronDown, ChevronRight, Download, FileText, Lock } from 'lucide-react';
+import { EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { errorText } from '../api/feedback';
@@ -35,7 +35,7 @@ import type {
 } from '../../shared/plm/index.js';
 import type { BomLinkedDocsEntry } from '../../shared/product-workbench/types';
 import { fetchPlmParts } from './plmApi.js';
-import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
+import { formatBomCategoryLabel, getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { PlmBomMetaRow } from './PlmBomMetaRow.js';
 import { PlmBomPicker } from './PlmBomPicker.js';
 import { PlmPartsMasterTable } from './PlmBomTables.js';
@@ -101,6 +101,178 @@ export interface PlmBomTreeProps {
 }
 
 const BOM_DIFF_LABELS = { add: '+ 新增', mod: '~ 升版', del: '- 移除' } as const;
+
+export const BOM_TREE_BASE_LEFT = 10;
+export const BOM_TREE_INDENT_STEP = 22;
+export const BOM_TREE_TOGGLE_SIZE = 20;
+
+export function bomTreeGuideX(level: number): number {
+  return BOM_TREE_BASE_LEFT + Math.max(0, level) * BOM_TREE_INDENT_STEP + 9.5;
+}
+
+export function computeBomOutlineNumbers(rows: PlmBomEnrichedRow[]): string[] {
+  const counters: number[] = [];
+  let rootCount = 0;
+  return rows.map((row) => {
+    const lvl = Math.max(0, row.lvl);
+    if (lvl === 0) {
+      counters.length = 0;
+      rootCount += 1;
+      return rootCount === 1 ? '0' : String(rootCount - 1);
+    }
+    while (counters.length < lvl - 1) counters.push(1);
+    if (counters.length < lvl) counters.push(0);
+    counters.length = lvl;
+    counters[lvl - 1] = (counters[lvl - 1] ?? 0) + 1;
+    return counters.join('.');
+  });
+}
+
+export interface VisibleTreeGuidePass {
+  depth: number;
+  left: number;
+  ownerRowKey: string;
+}
+
+export interface VisibleTreeGuideInfo {
+  hasVisibleChildren: boolean;
+  stemLeft: number | null;
+  passThroughs: VisibleTreeGuidePass[];
+  elbow: {
+    depth: number;
+    left: number;
+    ownerRowKey: string;
+  } | null;
+}
+
+export function computeVisibleTreeGuides(
+  visibleRows: Array<{ row: PlmBomEnrichedRow; rowKey: string }>,
+): VisibleTreeGuideInfo[] {
+  const stack: Array<{ index: number; lvl: number; rowKey: string }> = [];
+  const parentOf: Array<{ index: number; lvl: number; rowKey: string } | null> = [];
+  const ancestorsOf: Array<Array<{ index: number; lvl: number; rowKey: string }>> = [];
+  const lastChildIndexOfParent = new Map<number, number>();
+
+  for (let i = 0; i < visibleRows.length; i++) {
+    const { row, rowKey } = visibleRows[i]!;
+    while (stack.length > 0 && stack[stack.length - 1]!.lvl >= row.lvl) {
+      stack.pop();
+    }
+    const parent = stack.length > 0 ? stack[stack.length - 1]! : null;
+    parentOf.push(parent);
+    ancestorsOf.push([...stack]);
+    if (parent) {
+      lastChildIndexOfParent.set(parent.index, i);
+    }
+    stack.push({ index: i, lvl: row.lvl, rowKey });
+  }
+
+  return visibleRows.map(({ row }, i) => {
+    const hasVisibleChildren = lastChildIndexOfParent.has(i);
+    const parent = parentOf[i];
+    const passThroughs: VisibleTreeGuidePass[] = [];
+    for (const anc of ancestorsOf[i]!) {
+      const lastChildIdx = lastChildIndexOfParent.get(anc.index) ?? -1;
+      if (i < lastChildIdx) {
+        passThroughs.push({
+          depth: anc.lvl,
+          left: bomTreeGuideX(anc.lvl),
+          ownerRowKey: anc.rowKey,
+        });
+      }
+    }
+    return {
+      hasVisibleChildren,
+      stemLeft: hasVisibleChildren ? bomTreeGuideX(row.lvl) : null,
+      passThroughs,
+      elbow: parent
+        ? {
+            depth: parent.lvl,
+            left: bomTreeGuideX(parent.lvl),
+            ownerRowKey: parent.rowKey,
+          }
+        : null,
+    };
+  });
+}
+
+export type BomPartKind = 'assembly' | 'subassembly' | 'pcba' | 'electronic' | 'mechanical';
+
+export function classifyBomPartKind(row: PlmBomEnrichedRow): BomPartKind {
+  const part = row.part;
+  const code = (part?.productType ?? '').trim().toUpperCase();
+  const hint = `${part?.name ?? ''} ${part?.category ?? ''} ${part?.spec ?? ''}`;
+  if (row.lvl === 0 || code === 'FERT') return 'assembly';
+  if (part?.shape === 'pcb' || code === '9003' || /pcba|pcb|主板|电路板|控制板|屏蔽箱/i.test(hint)) {
+    return 'pcba';
+  }
+  if (row.hasChildren || code === 'HALB') return 'subassembly';
+  if (
+    code === '9005' ||
+    code === 'ROH' ||
+    part?.tool === 'Cadence' ||
+    part?.tool === 'Altium' ||
+    /电子|元器件|电阻|电容|芯片|传感器|连接器|二极管|晶体|ic\b|mos/i.test(hint)
+  ) {
+    return 'electronic';
+  }
+  return 'mechanical';
+}
+
+function PartKindMicroIcon({ kind }: { kind: BomPartKind }) {
+  const paths: Record<BomPartKind, React.ReactNode> = {
+    assembly: (
+      <>
+        <path d="M8 1.75 13.5 4.8v6.4L8 14.25 2.5 11.2V4.8L8 1.75Z" />
+        <path d="M2.5 4.8 8 7.85l5.5-3.05M8 7.85v6.4" />
+      </>
+    ),
+    subassembly: (
+      <>
+        <path d="M8 2.25 13.5 5.2 8 8.15 2.5 5.2 8 2.25Z" />
+        <path d="M2.5 8.1 8 11.05l5.5-2.95M2.5 10.9 8 13.85l5.5-2.95" />
+      </>
+    ),
+    pcba: (
+      <>
+        <rect x="3" y="3" width="10" height="10" rx="1.6" />
+        <rect x="6" y="6" width="4" height="4" rx="0.6" />
+        <path d="M6 1.5V3M10 1.5V3M6 13v1.5M10 13v1.5M1.5 6H3M1.5 10H3M13 6h1.5M13 10h1.5" />
+      </>
+    ),
+    electronic: (
+      <>
+        <path d="M1.5 8h2.5l1.2-3 2 6 2-6 1.3 3H14.5" />
+      </>
+    ),
+    mechanical: (
+      <>
+        <path d="M8 1.75 13.25 4.8v6.4L8 14.25 2.75 11.2V4.8L8 1.75Z" />
+        <circle cx="8" cy="8" r="2.2" />
+      </>
+    ),
+  };
+  return (
+    <span
+      className={`rd-ebom-kind-icon rd-ebom-kind-icon--${kind}`}
+      data-plm-part-kind={kind}
+      aria-hidden="true"
+    >
+      <svg
+        viewBox="0 0 16 16"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {paths[kind]}
+      </svg>
+    </span>
+  );
+}
 
 function isStepModelFile(file: BomLinkedDocsEntry['files'][number]): boolean {
   const cat = String(file.fileCategory ?? '').toLowerCase();
@@ -219,10 +391,12 @@ export function PlmBomTree({
   const [redlineFilter, setRedlineFilter] = useState<PlmRedlineFilter>('all');
   const [cadTool, setCadTool] = useState<(typeof CAD_FILTER_OPTIONS)[number]>('ALL');
   const [lifecycle, setLifecycle] = useState<string[]>([]);
-  const display = useVisibleColumns({ spec: '类别与规格', qty: '单机用量', unit: '单位', rev: '版本', status: '受控状态',
+  const display = useVisibleColumns({ spec: '类别与规格', qty: '单机用量', rev: '版本', status: '受控状态',
     docs: '图档 / 合规锁', plant: '工厂 / 工具', diff: '红线差异 / SAP 状态' });
   const [bomTreeQuery, setBomTreeQuery] = useState<string>('');
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
+  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
+  const [activeExpandLevel, setActiveExpandLevel] = useState<'all' | 'collapsed' | 1 | 2 | null>('all');
   const [fetchedLinkedDocs, setFetchedLinkedDocs] = useState<Record<string, BomLinkedDocsEntry>>({});
   const [linkedDocsLoading, setLinkedDocsLoading] = useState<boolean>(false);
 
@@ -252,6 +426,8 @@ export function PlmBomTree({
   const bomResetKey = `${bomSelection.productId}|${bomSelection.bomKey ?? ''}|${bomSelection.plant ?? ''}`;
   useEffect(() => {
     setCollapsedMap({});
+    setActiveExpandLevel('all');
+    setHoveredRowKey(null);
     setRedlineFilter('all');
     setLifecycle([]);
     setCadTool('ALL');
@@ -361,13 +537,54 @@ export function PlmBomTree({
   const expandableKeys = useMemo(() => rawBomRows.flatMap((row, index) =>
     row.hasChildren ? [bomRowKey(row, index)] : []), [rawBomRows]);
   const levels = useMemo(() => new Set(rawBomRows.map(row => row.lvl)).size, [rawBomRows]);
+  const minBomLevel = useMemo(
+    () => (rawBomRows.length > 0 ? rawBomRows.reduce((m, r) => Math.min(m, r.lvl), Infinity) : 0),
+    [rawBomRows],
+  );
+
+  const { outlineByKey, directChildCountByKey } = useMemo(() => {
+    const outlines = computeBomOutlineNumbers(rawBomRows);
+    const outlineMap = new Map<string, string>();
+    const childCountMap = new Map<string, number>();
+    const parentStack: Array<{ key: string; lvl: number }> = [];
+    rawBomRows.forEach((row, idx) => {
+      const key = bomRowKey(row, idx);
+      outlineMap.set(key, outlines[idx] ?? String(row.lvl));
+      while (parentStack.length > 0 && parentStack[parentStack.length - 1]!.lvl >= row.lvl) {
+        parentStack.pop();
+      }
+      const parent = parentStack[parentStack.length - 1];
+      if (parent) {
+        childCountMap.set(parent.key, (childCountMap.get(parent.key) ?? 0) + 1);
+      }
+      parentStack.push({ key, lvl: row.lvl });
+    });
+    return { outlineByKey: outlineMap, directChildCountByKey: childCountMap };
+  }, [rawBomRows]);
 
   const visibleBomRows = useMemo(() => selectBomRows(rawBomRows, { redlineFilter, cadTool, query, lifecycle }, collapsedMap),
     [rawBomRows, redlineFilter, cadTool, query, lifecycle, collapsedMap]);
 
+  const visibleTreeGuides = useMemo(
+    () => computeVisibleTreeGuides(visibleBomRows),
+    [visibleBomRows],
+  );
+
   const toggleNode = (rowKey: string) => {
+    setActiveExpandLevel(null);
     setCollapsedMap((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }));
   };
+
+  const expandToLevel = useCallback((targetLevel: 1 | 2) => {
+    const nextCollapsed: Record<string, boolean> = {};
+    rawBomRows.forEach((row, index) => {
+      if (row.hasChildren && row.lvl >= minBomLevel + targetLevel) {
+        nextCollapsed[bomRowKey(row, index)] = true;
+      }
+    });
+    setCollapsedMap(nextCollapsed);
+    setActiveExpandLevel(targetLevel);
+  }, [minBomLevel, rawBomRows]);
 
   const partItems = partsData?.items ?? [];
   const totalParts = partsData?.total ?? 0;
@@ -489,9 +706,16 @@ export function PlmBomTree({
               />
               <div className="rd-ebom-actions">
                 <EbomTreeTools query={bomTreeQuery} onChange={setBomTreeQuery} levels={levels}
-                  onExpand={showTreeActions ? () => setCollapsedMap({}) : undefined}
-                  onCollapse={showTreeActions ? () => setCollapsedMap(Object.fromEntries(
-                    expandableKeys.map(key => [key, true]))) : undefined} />
+                  activeLevel={activeExpandLevel}
+                  onExpandLevel={showTreeActions ? expandToLevel : undefined}
+                  onExpand={showTreeActions ? () => {
+                    setCollapsedMap({});
+                    setActiveExpandLevel('all');
+                  } : undefined}
+                  onCollapse={showTreeActions ? () => {
+                    setCollapsedMap(Object.fromEntries(expandableKeys.map(key => [key, true])));
+                    setActiveExpandLevel('collapsed');
+                  } : undefined} />
                 {changedCount > 0 && (
                   <div className="inline-flex" data-plm-redline-filter="true">
                     <Button size="sm" variant={redlineFilter === 'all' ? 'secondary' : 'ghost'}
@@ -544,12 +768,10 @@ export function PlmBomTree({
               <div className="plm-empty" role="status">正在加载 {activeBomTitle || '多级 EBOM 结构树'}…</div>
             ) : (() => {
               const ebomHeadings = Object.entries({
-                level: '层级',
-                sap: 'SAP 料号',
-                name: '物料名称',
+                outline: '大纲号',
+                structure: 'BOM 结构与物料',
                 spec: '类别与规格',
                 qty: '单机用量',
-                unit: '单位',
                 rev: '版本',
                 status: '受控状态',
                 docs: '图档 / 合规锁',
@@ -562,10 +784,23 @@ export function PlmBomTree({
                 <Table className="rd-ebom" data-plm-table="ebom" aria-label="SAP EBOM 树表">
                   <TableHeader>
                     <TableRow>
-                      {ebomHeadings.map(([key, label]) => <TableHead key={key}>{label}</TableHead>)}
+                      {ebomHeadings.map(([key, label]) => (
+                        <TableHead
+                          key={key}
+                          className={
+                            key === 'outline'
+                              ? 'rd-ebom-outline-head'
+                              : key === 'qty'
+                                ? 'rd-ebom-qty-head'
+                                : undefined
+                          }
+                        >
+                          {label}
+                        </TableHead>
+                      ))}
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
+                  <TableBody onMouseLeave={() => setHoveredRowKey(null)}>
                     {visibleBomRows.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={ebomHeadings.length} className="plm-empty">
@@ -575,11 +810,29 @@ export function PlmBomTree({
                         </TableCell>
                       </TableRow>
                     ) : (
-                      visibleBomRows.map(({ row, rowKey, match }) => {
+                      visibleBomRows.map(({ row, rowKey, match }, visibleIdx) => {
                         const part = row.part;
                         const isCollapsed = !!collapsedMap[rowKey];
                         const isSelected = selectedSap === row.sap;
-                        const sapType = getSapTypeMeta(part?.productType);
+                        const typeCode = (part?.productType ?? '').trim().toUpperCase();
+                        const configuredTypeLabel = typeCode
+                          ? bomResponse?.productTypeLabels?.[typeCode] ?? typeLabels[typeCode]
+                          : undefined;
+                        const categoryDisplay = formatBomCategoryLabel(
+                          part?.category,
+                          part?.productType,
+                          configuredTypeLabel,
+                        );
+                        const outlineNo = outlineByKey.get(rowKey) ?? String(row.lvl);
+                        const directChildCount = directChildCountByKey.get(rowKey) ?? 0;
+                        const guideInfo = visibleTreeGuides[visibleIdx]!;
+                        const hasToggle = Boolean(row.hasChildren && canToggleTreeNodes);
+                        const contentPadLeft =
+                          BOM_TREE_BASE_LEFT + row.lvl * BOM_TREE_INDENT_STEP + (hasToggle ? 0 : 2.5);
+                        const elbowWidth = guideInfo.elbow
+                          ? Math.max(8, contentPadLeft - guideInfo.elbow.left - 1)
+                          : 0;
+                        const partKind = classifyBomPartKind(row);
                         const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
                         const docEntry = effectiveLinkedDocs[row.sap];
                         const stepCount = docEntry ? docEntry.files.filter(isStepModelFile).length : 0;
@@ -597,6 +850,11 @@ export function PlmBomTree({
                           if (part) onSelectPart(part, { hasSubBom });
                           else onSelectPartSap?.(row.sap, { hasSubBom });
                         };
+                        const openPartDetailOrDrawer = (event: React.MouseEvent) => {
+                          event.stopPropagation();
+                          if (onOpenPartDetail) onOpenPartDetail(row.sap);
+                          else openPart();
+                        };
 
                         return (
                           <TableRow
@@ -605,37 +863,106 @@ export function PlmBomTree({
                             data-plm-bom-row={row.sap}
                             data-plm-diff={row.diff}
                             data-plm-bom-match={match}
+                            data-plm-outline={outlineNo}
+                            onMouseEnter={() => setHoveredRowKey(rowKey)}
                             onClick={openPart}
                           >
-                            <TableCell>
-                              <EbomLevel
-                                depth={row.lvl}
-                                label={`L${row.lvl}`}
-                                sap={row.sap}
-                                collapsed={isCollapsed}
-                                onToggle={row.hasChildren && canToggleTreeNodes ? () => toggleNode(rowKey) : undefined}
-                              />
+                            <TableCell
+                              className={`rd-ebom-outline-cell${row.hasChildren ? ' is-parent' : ''}`}
+                              data-plm-outline-cell={outlineNo}
+                            >
+                              {outlineNo}
                             </TableCell>
-                            <TableCell className="font-mono text-xs">{row.sap}</TableCell>
-                            <TableCell>
-                              <Button
-                                size="sm"
-                                variant="link"
-                                className="rd-ebom-name"
-                                onClick={(event) => { event.stopPropagation(); openPart(); }}
-                              >
-                                {part?.name || row.sap}
-                              </Button>
+                            <TableCell
+                              className="rd-ebom-tree-cell"
+                              data-plm-tree-cell={row.sap}
+                              style={{ paddingLeft: 0 }}
+                            >
+                              <div className="tree-guides" aria-hidden="true">
+                                {guideInfo.passThroughs.map((pass) => (
+                                  <span
+                                    key={`pass:${pass.depth}`}
+                                    className={`tree-guide-pass${hoveredRowKey === pass.ownerRowKey ? ' is-highlighted' : ''}`}
+                                    data-guide-depth={pass.depth}
+                                    style={{ left: `${pass.left}px` }}
+                                  />
+                                ))}
+                                {guideInfo.elbow && (
+                                  <span
+                                    className={`tree-guide-elbow${
+                                      hoveredRowKey === guideInfo.elbow.ownerRowKey || hoveredRowKey === rowKey
+                                        ? ' is-highlighted'
+                                        : ''
+                                    }`}
+                                    data-guide-elbow-depth={guideInfo.elbow.depth}
+                                    style={{
+                                      left: `${guideInfo.elbow.left}px`,
+                                      width: `${elbowWidth}px`,
+                                    }}
+                                  />
+                                )}
+                                {guideInfo.hasVisibleChildren && guideInfo.stemLeft !== null && (
+                                  <span
+                                    className={`tree-guide-stem${hoveredRowKey === rowKey ? ' is-highlighted' : ''}`}
+                                    data-guide-stem-depth={row.lvl}
+                                    style={{ left: `${guideInfo.stemLeft}px` }}
+                                  />
+                                )}
+                              </div>
+                              <div className="tree-content" style={{ paddingLeft: `${contentPadLeft}px` }}>
+                                {hasToggle && (
+                                  <button
+                                    type="button"
+                                    className="rd-ebom-toggle"
+                                    data-plm-tree-toggle={row.sap}
+                                    aria-label={isCollapsed ? '展开子级' : '收起子级'}
+                                    aria-expanded={!isCollapsed}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      toggleNode(rowKey);
+                                    }}
+                                  >
+                                    {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                                  </button>
+                                )}
+                                <PartKindMicroIcon kind={partKind} />
+                                <button
+                                  type="button"
+                                  className="rd-ebom-sap rd-part-link"
+                                  data-plm-part-link="sap"
+                                  title={`查看 ${row.sap} 物料详情`}
+                                  onClick={openPartDetailOrDrawer}
+                                >
+                                  {row.sap}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="rd-ebom-node-name rd-part-link"
+                                  data-plm-part-link="name"
+                                  title={part?.name || row.sap}
+                                  onClick={openPartDetailOrDrawer}
+                                >
+                                  {part?.name || row.sap}
+                                </button>
+                                {row.hasChildren && directChildCount > 0 && (
+                                  <span className="rd-ebom-count-pill" data-plm-child-count={directChildCount}>
+                                    {directChildCount} 项
+                                  </span>
+                                )}
+                              </div>
                             </TableCell>
                             {display.visible('spec') && (
-                              <TableCell>
-                                {part?.category || sapType?.label || '—'}
-                                {sapType && part?.category && <span> · {sapType.label}</span>}
-                                <div className="text-xs text-muted-foreground">{part?.spec}</div>
+                              <TableCell data-plm-bom-category-cell={row.sap}>
+                                <div>{categoryDisplay}</div>
+                                {part?.spec && <div className="text-xs text-muted-foreground">{part.spec}</div>}
                               </TableCell>
                             )}
-                            {display.visible('qty') && <TableCell>{row.qty}</TableCell>}
-                            {display.visible('unit') && <TableCell>{row.unit}</TableCell>}
+                            {display.visible('qty') && (
+                              <TableCell className="rd-ebom-qty-cell" data-align="right">
+                                <span className="rd-ebom-qty-num">{row.qty}</span>
+                                {row.unit && <span className="rd-ebom-qty-unit">{row.unit}</span>}
+                              </TableCell>
+                            )}
                             {display.visible('rev') && <TableCell>{part?.rev || '—'}</TableCell>}
                             {display.visible('status') && (
                               <TableCell>
