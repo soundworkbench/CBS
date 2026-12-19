@@ -41,6 +41,13 @@ for (const domainChunk of ['HubView', 'PlanningView', 'InsightsView', 'RdView', 
   );
 }
 
+const lucideChunks = jsFiles.filter((file) => file.startsWith('vendor-lucide-'));
+assert.equal(
+  lucideChunks.length,
+  1,
+  `Expected exactly 1 vendor-lucide chunk in dist/wb-assets, got ${lucideChunks.length}: ${jsFiles.join(', ')}`,
+);
+
 const FORBIDDEN_PATTERNS = [
   { name: 'requirejs', pattern: /\brequirejs\b/i },
   { name: 'define.amd', pattern: /\bdefine\.amd\b/ },

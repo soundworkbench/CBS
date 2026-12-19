@@ -23,8 +23,8 @@ const displayIdentity = installDisplayIdentity(workbenchRegistry);
 type PrefetchRef = { current?: ReturnType<typeof createViewPrefetch> };
 
 // Mounted inside the shell's Suspense boundary, after the lazy route commits.
-function PrefetchAfterRender({ queue }: { queue: PrefetchRef }) {
-  useEffect(() => { queue.current?.afterRender(); }, [queue]);
+function PrefetchAfterRender({ queue, trigger }: { queue: PrefetchRef; trigger: unknown }) {
+  useEffect(() => { queue.current?.afterRender(); }, [queue, trigger]);
   return null;
 }
 
@@ -254,27 +254,33 @@ export function WorkbenchAppShell() {
 
   const fullLocation = `${location.pathname}${location.search}${location.hash}`;
   const verifiedUser = currentUser.loading ? null : hostUserId;
-  const queue = useMemo<PrefetchRef>(() => ({}), [apiClient, sessionIdentityKey, verifiedUser, effectiveSession, fullLocation]);
+  const queueRef = useRef<ReturnType<typeof createViewPrefetch> | undefined>(undefined);
+  const prefetchTrigger = useMemo(
+    () => ({}),
+    [apiClient, sessionIdentityKey, verifiedUser, effectiveSession, fullLocation],
+  );
   useLayoutEffect(() => {
     if (!verifiedUser || !effectiveSession || apiClient.signingOut) return;
     const viewer = workbenchRegistry.viewerV1?.getSnapshot();
     if (!viewer || viewer.viewerKey !== verifiedUser || viewer.viewerKey !== effectiveSession.viewerKey) return;
     const tasks = createViewPrefetch(viewer, effectiveSession.domains, fullLocation);
     if (!tasks) return;
-    queue.current = tasks;
+    queueRef.current = tasks;
     const unsubscribe = observeAuthChanges(tasks.stop);
     window.addEventListener('auth:signOut', tasks.stop);
     return () => {
-      queue.current = undefined;
+      queueRef.current = undefined;
       tasks.stop();
       unsubscribe();
       window.removeEventListener('auth:signOut', tasks.stop);
     };
-  }, [queue, apiClient, verifiedUser, effectiveSession, fullLocation]);
+  }, [apiClient, verifiedUser, effectiveSession, fullLocation]);
 
-  const shellApi = useMemo<ShellApi & { onPrefetch(path: string): void }>(
+  const shellApi = useMemo<
+    ShellApi & { onPrefetch(path: string): void; pending(signal: AbortSignal): Promise<unknown> }
+  >(
     () => ({
-      onPrefetch: path => queue.current?.onPrefetch(path),
+      onPrefetch: path => queueRef.current?.onPrefetch(path),
       current: () =>
         Boolean(sessionIdentityKey) &&
         (fp ? credentialFingerprint(apiClient.auth) === fp : liveHostUserIdRef.current === hostUserId),
@@ -282,6 +288,18 @@ export function WorkbenchAppShell() {
       canInvoke: () =>
         Boolean(sessionIdentityKey) &&
         (fp ? credentialFingerprint(apiClient.auth) === fp : liveHostUserIdRef.current === hostUserId),
+      async pending(signal: AbortSignal): Promise<unknown> {
+        if (!sessionIdentityKey || apiClient.signingOut) {
+          return { count: 0, items: [] };
+        }
+        const res = await apiClient.request<{ data?: unknown }>({
+          url: 'workbenchShell:pending',
+          method: 'get',
+          skipNotify: true,
+          signal,
+        });
+        return res.data?.data;
+      },
       async search(query: string, signal: AbortSignal): Promise<ShellSearchResult[]> {
         const res = await apiClient.request<{ data?: ShellSearchResult[] }>({
           url: 'workbenchShell:search',
@@ -322,7 +340,7 @@ export function WorkbenchAppShell() {
         window.location.replace('/signin');
       },
     }),
-    [apiClient, fp, hostUserId, sessionIdentityKey, effectiveSession, queue],
+    [apiClient, fp, hostUserId, sessionIdentityKey, effectiveSession],
   );
 
   if (isBackendFallbackPath(location.pathname)) {
@@ -411,7 +429,7 @@ export function WorkbenchAppShell() {
         <Route path="/oauth/*" element={<BackendFallbackRedirect />} />
         <Route path="*" element={<LandingRedirect session={effectiveSession} />} />
       </Routes>
-      <PrefetchAfterRender queue={queue} />
+      <PrefetchAfterRender queue={queueRef} trigger={prefetchTrigger} />
     </WorkbenchShell>
   );
 }
