@@ -88,7 +88,8 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
       const snapshot = identity("raw_json->'project'", [...legacyIdentityKeys, 'projectMembers']);
       const sql = `${identity('raw_json', legacyIdentityKeys)} || jsonb_build_object(
         'project', ${snapshot}, 'roadmap', jsonb_build_object('owner', raw_json->'roadmap'->'owner'))`;
-      projection.splice(projection.indexOf('raw_json'), 1, [db.sequelize.literal(sql), 'raw_json']);
+      const rawIndex = projection.indexOf('raw_json');
+      if (rawIndex >= 0) projection.splice(rawIndex, 1, [db.sequelize.literal(sql), 'raw_json']);
     }
     if (table === 'rd_workflow_nodes') {
       query.where = viewer.pendingOnly ? openNodes() : unarchivedNodes(db);

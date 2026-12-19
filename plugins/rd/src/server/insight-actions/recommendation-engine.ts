@@ -241,11 +241,13 @@ export async function listRecommendations(
   }
 
   const now = new Date();
+  const fields = ['id', 'rec_code', 'dedup_key', 'rec_type', 'priority', 'product_line', 'target_model_or_sap',
+    'confidence_score', 'signal_count', 'evidence_json', 'comparison_json', 'status', 'snooze_until', 'decision_reason',
+    'converted_target_type', 'converted_target_id', 'converted_target_code', 'lock_version', 'decided_by_name',
+    'created_at', 'updated_at', 'createdAt', 'updatedAt'];
+  const modelFields = recCol.model.rawAttributes;
   const allRows = (await recCol.model.findAll({
-    raw: true, attributes: ['id', 'rec_code', 'dedup_key', 'rec_type', 'priority', 'product_line', 'target_model_or_sap',
-      'confidence_score', 'signal_count', 'evidence_json', 'comparison_json', 'status', 'snooze_until', 'decision_reason',
-      'converted_target_type', 'converted_target_id', 'converted_target_code', 'lock_version', 'decided_by_name',
-      'created_at', 'updated_at', 'createdAt', 'updatedAt'],
+    raw: true, attributes: modelFields ? fields.filter(key => Object.hasOwn(modelFields, key)) : fields,
   })).map((r) => mapRecommendationRow(toPlainRow(r), now));
   const countsByType: Record<InsightRecType, number> = {
     new_charter: 0,

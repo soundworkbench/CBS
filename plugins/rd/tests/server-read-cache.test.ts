@@ -18,9 +18,11 @@ vi.mock('@nocobase/server', () => ({
 
 import { createCommercialLoopActions } from '../src/server/commercial-loop/actions';
 import { getGtmActions } from '../src/server/gtm/actions';
+import { listRecommendations } from '../src/server/insight-actions/recommendation-engine';
 import { createIpdOpsActions } from '../src/server/ipd-ops/actions';
 import { createProductWorkbenchActions } from '../src/server/product-workbench/actions';
 import { registerProductWorkbenchCollections } from '../src/server/product-workbench/collections';
+import { listDataGapRegistry } from '../src/server/product-workbench/data-gap-and-summary-service';
 import { listProductCatalog } from '../src/server/product-workbench/product-catalog-service';
 import {
   DEFAULT_READ_CACHE_MAX_ENTRIES,
@@ -302,6 +304,27 @@ function makeCtx(
     },
   };
 }
+
+it.each([
+  ['createdAt', 'updatedAt'],
+  ['created_at', 'updated_at'],
+])('projects only registered timestamps (%s, %s) in recommendation and data gap lists', async (created, updated) => {
+  const db = createTestDb();
+  const recommendations = db.getCollection('rd_insight_recommendations').model;
+  const gaps = db.getCollection('rd_data_gap_registry').model;
+  const rawAttributes = { [created]: {}, [updated]: {} };
+  recommendations.rawAttributes = gaps.rawAttributes = rawAttributes;
+  const findRecommendations = vi.spyOn(recommendations, 'findAll');
+  const findGaps = vi.spyOn(gaps, 'findAll');
+
+  await listRecommendations(db);
+  await listDataGapRegistry(db, {
+    userId: 'viewer', roles: [], rolesVerifiedFromDb: true, canViewBusinessFinancials: false, roleLabel: 'viewer',
+  });
+
+  expect(findRecommendations).toHaveBeenCalledWith(expect.objectContaining({ attributes: [created, updated] }));
+  expect(findGaps).toHaveBeenCalledWith(expect.objectContaining({ attributes: [updated] }));
+});
 
 describe('Server Role- & Financial-Isolated Short-TTL Read Cache', () => {
   it.each(['plmPartImageList', 'plmPartImageServe', 'meegleWritebackStatus'])(

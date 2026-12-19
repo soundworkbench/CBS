@@ -317,11 +317,13 @@ export async function listDataGapRegistry(
   filter: { domain?: string; status?: string } = {},
 ) {
   const col = db.getCollection('rd_data_gap_registry');
+  const fields = ['id', 'metric_key', 'metric_label', 'domain', 'is_financial', 'source_system', 'source_field',
+    'definition', 'owner_role', 'status', 'gap_description', 'integration_plan_status', 'probe_table',
+    'lock_version', 'updated_at', 'updatedAt'];
+  const modelFields = col?.model?.rawAttributes;
   const overrideRows = col?.model?.findAll ? await col.model.findAll({
     order: [['id', 'ASC']], raw: true,
-    attributes: ['id', 'metric_key', 'metric_label', 'domain', 'is_financial', 'source_system', 'source_field',
-      'definition', 'owner_role', 'status', 'gap_description', 'integration_plan_status', 'probe_table',
-      'lock_version', 'updated_at', 'updatedAt'],
+    attributes: modelFields ? fields.filter(key => Object.hasOwn(modelFields, key)) : fields,
   }) : [];
   const overridesByKey = new Map<string, Record<string, any>>();
   for (const r of overrideRows) {
