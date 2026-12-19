@@ -1,4 +1,6 @@
 import { createConfigActions } from './admin-config/actions';
+import { isSignoffSession, personalActions } from './plm/signoff-access';
+import { scheduleReminders } from './plm/signoff-reminders';
 import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collections';
 import type { Database } from '@nocobase/database';
 import { projectScope } from './project-scope';
@@ -125,6 +127,7 @@ export class PluginRdWorkbenchServer extends Plugin {
   });
   private bootstrapInFlight: Promise<void> | null = null;
   private unregisterShell?: () => void;
+  private stopReminders?: () => void;
   private lifecycleHooksRegistered = false;
   private disabled = false;
 
@@ -292,7 +295,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             }
             const actor = await resolveTrustedAccessActor(ctx, db);
             const hasBlueprintRole =
-              actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);
+              !ctx.state.feishuOidcSignoff && actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);
             if (!hasBlueprintRole) {
               sendError(ctx, 403, 'FORBIDDEN_BLUEPRINT_ROLE', '当前角色无权查看系统蓝图');
             } else {
@@ -625,6 +628,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         if (!user?.id || user.isGuest || !String(user.id).trim()) {
           return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
         }
+        if (personalActions.has(name)) return handler(ctx, next);
         if (name.startsWith('ipd') && !ipdQueries.has(name)) {
           const access = await requireWorkbenchWriteAccess(ctx, this.db, name);
           if (!access.ok) return;
@@ -673,6 +677,15 @@ export class PluginRdWorkbenchServer extends Plugin {
         }
       };
     }
+    for (const [name, handler] of Object.entries(actions)) {
+      if (personalActions.has(name) || name === 'systemOverview') continue;
+      actions[name] = async (ctx, next) => {
+        if (await isSignoffSession(ctx, this.db)) {
+          return sendError(ctx, 403, 'SIGNOFF_ONLY', '仅可访问本人会签记录');
+        }
+        return handler(ctx, next);
+      };
+    }
     if (Object.hasOwn(actions, 'mcp')) actions.mcp = tagMcpAction(actions.mcp);
     this.app.resourcer.define({ name: 'rdWorkbench', actions });
     this.app.acl.allow('rdWorkbench', [...enabled].filter(name => Object.hasOwn(actions, name)), 'loggedIn');
@@ -703,6 +716,8 @@ export class PluginRdWorkbenchServer extends Plugin {
   private async startWorkbench(): Promise<void> {
     this.registerShell();
     await this.runIdempotentBootstrap();
+    if (!this.disabled) this.stopReminders ??= scheduleReminders(this.db,
+      () => this.app.log?.warn('工程变更会签每日催办失败'));
     // Join the same in-flight request and TTL cache as the planning action.
     if (!this.disabled) void getPlanningBundle().catch(() => {
       this.app.log?.warn?.('研发规划预热失败，首次访问时将重新加载');
@@ -733,13 +748,15 @@ export class PluginRdWorkbenchServer extends Plugin {
 
   async afterDisable(): Promise<void> {
     this.disabled = true;
+    this.stopReminders?.();
+    this.stopReminders = undefined;
     this.readCache.clear();
     this.snapshots.clear();
     this.unregisterShell?.();
     this.unregisterShell = undefined;
   }
 
-  async remove(): Promise<void> {}
+  async remove(): Promise<void> { this.stopReminders?.(); }
 }
 
 export default PluginRdWorkbenchServer;
