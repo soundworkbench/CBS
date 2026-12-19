@@ -477,6 +477,16 @@ export function NcrPage({
   ) => {
     setMrbForm((prev) => {
       const base = prev.ncrId === ncrId ? prev : createEmptyMrbForm(ncrId);
+      if (key === 'decision' && value !== 'concession') {
+        return {
+          ...base,
+          ncrId,
+          decision: value as QmsMrbDecision,
+          exDualSigned: false,
+          dualSignReason: '',
+          dirty: true,
+        };
+      }
       return { ...base, ncrId, [key]: value, dirty: true };
     });
   };
@@ -561,12 +571,13 @@ export function NcrPage({
     }
     setSubmitting(true);
     setFeedback(null);
+    const isExConcession = target.isExplosionProof && mrbForm.decision === 'concession';
     try {
       const res = await api.submitMrbReview({
         ncrId: target.id,
         decision: mrbForm.decision,
-        exDualSigned: mrbForm.exDualSigned,
-        dualSignReason: mrbForm.dualSignReason.trim(),
+        exDualSigned: isExConcession ? mrbForm.exDualSigned : false,
+        dualSignReason: isExConcession ? mrbForm.dualSignReason.trim() : '',
         summary: mrbForm.summary.trim(),
       });
       setFeedback({
@@ -970,13 +981,15 @@ export function NcrPage({
                       <StatusPill tone={rev.decision === 'concession' ? 'warn' : 'info'}>
                         {QMS_MRB_DECISION_LABELS[rev.decision]}
                       </StatusPill>
-                      {rev.exDualSigned && <StatusPill tone="danger">防爆双签</StatusPill>}
+                      {rev.decision === 'concession' && rev.exDualSigned && (
+                        <StatusPill tone="danger">防爆双签</StatusPill>
+                      )}
                       <span className="qms-muted-text">
                         {rev.reviewerName || rev.reviewerRoleLabel} · {rev.reviewedAt.slice(0, 16).replace('T', ' ')}
                       </span>
                     </div>
                     <div>{rev.summary}</div>
-                    {rev.dualSignReason && (
+                    {rev.decision === 'concession' && rev.exDualSigned && rev.dualSignReason && (
                       <div className="qms-muted-text">双签理由：{rev.dualSignReason}</div>
                     )}
                   </div>

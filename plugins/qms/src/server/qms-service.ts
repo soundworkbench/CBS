@@ -556,6 +556,9 @@ export async function submitMrbReviewRecord(
       }
     }
 
+    const normalizedExDualSigned = isExConcession;
+    const normalizedDualSignReason = isExConcession ? cleanText(input.dualSignReason, 500) : '';
+
     const nowIso = new Date().toISOString();
     const reviewRows = await execSql(
       db,
@@ -567,8 +570,8 @@ export async function submitMrbReviewRecord(
       [
         ncr.id,
         input.decision,
-        isExConcession ? true : Boolean(input.exDualSigned),
-        isExConcession ? cleanText(input.dualSignReason, 500) : '',
+        normalizedExDualSigned,
+        normalizedDualSignReason,
         cleanText(input.summary, 1000),
         actor.numericUserId,
         actor.roleLabel,

@@ -883,4 +883,106 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       expect(screen.getByText(/ECN 尚未发布（ECN-B/)).toBeTruthy();
     });
   });
+
+  it('clears exDualSigned and dualSignReason when switching MRB decision from concession to rework and hides false dual-sign badges', async () => {
+    const adminCaps = computeQmsCapabilities(['qms_admin']);
+    let currentReviews: QmsMrbReviewRecord[] = [];
+    const submitMrbReview = vi.fn(
+      async (payload: {
+        ncrId: number;
+        decision: QmsMrbReviewRecord['decision'];
+        exDualSigned?: boolean;
+        dualSignReason?: string;
+        summary: string;
+      }) => {
+        const review: QmsMrbReviewRecord = {
+          id: 950,
+          ncrId: payload.ncrId,
+          decision: payload.decision,
+          exDualSigned: Boolean(payload.exDualSigned),
+          dualSignReason: payload.dualSignReason ?? '',
+          summary: payload.summary,
+          reviewerUserId: '1',
+          reviewerRoleLabel: '质量管理员',
+          reviewerName: '质量管理员',
+          reviewedAt: '2026-04-05T09:00:00.000Z',
+        };
+        currentReviews = [review];
+        return {
+          review,
+          ncr: { ...SAMPLE_NCR_1, status: 'rework_verify' as const },
+        };
+      },
+    );
+
+    render(
+      <NcrPage
+        roleLabel="质量管理员"
+        capabilities={adminCaps}
+        api={{
+          listNcr: async () => ({ items: [SAMPLE_NCR_1], total: 1 }),
+          getNcr: async () => ({
+            item: SAMPLE_NCR_1,
+            reviews: currentReviews,
+            linkedCapa: null,
+          }),
+          submitMrbReview,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('NCR-2026-0011')).toBeTruthy();
+    });
+
+    // 1. Open explosion-proof NCR in full detail
+    fireEvent.click(screen.getByText('NCR-2026-0011'));
+    await waitFor(() => {
+      expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
+    });
+
+    // 2. Select '特采让步' (concession), check dual-sign, and fill dual-sign reason
+    const decisionTrigger = document.getElementById('qms-mrb-decision') as HTMLElement;
+    fireEvent.keyDown(decisionTrigger, { key: 'ArrowDown' });
+    fireEvent.click(await waitFor(() => screen.getByRole('option', { name: '特采让步' })));
+
+    const dualSignCheckbox = await waitFor(() => screen.getByLabelText('确认防爆安全件双签放行'));
+    fireEvent.click(dualSignCheckbox);
+    expect(dualSignCheckbox.getAttribute('aria-checked')).toBe('true');
+
+    fireEvent.change(screen.getByLabelText(/防爆双签理由/), {
+      target: { value: '临时输入的特采双签理由' },
+    });
+
+    // 3. Switch decision from '特采让步' to '返工返修' (rework)
+    fireEvent.keyDown(decisionTrigger, { key: 'ArrowDown' });
+    fireEvent.click(await waitFor(() => screen.getByRole('option', { name: '返工返修' })));
+    expect(screen.queryByLabelText('确认防爆安全件双签放行')).toBeNull();
+
+    // 4. Fill summary and submit MRB review
+    fireEvent.change(screen.getByLabelText('MRB 评审意见摘要'), {
+      target: { value: '改为返工处理并复检' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '提交 MRB 评审结论' }));
+
+    await waitFor(() => {
+      expect(submitMrbReview).toHaveBeenCalledTimes(1);
+    });
+
+    // Assert request payload explicitly clears exDualSigned and dualSignReason
+    expect(submitMrbReview).toHaveBeenCalledWith({
+      ncrId: SAMPLE_NCR_1.id,
+      decision: 'rework',
+      exDualSigned: false,
+      dualSignReason: '',
+      summary: '改为返工处理并复检',
+    });
+
+    // Assert rendered MRB history contains the review summary and NO false '防爆双签' badge or reason
+    await waitFor(() => {
+      expect(screen.getByText('改为返工处理并复检')).toBeTruthy();
+    });
+    expect(screen.queryByText('防爆双签')).toBeNull();
+    expect(screen.queryByText(/临时输入的特采双签理由/)).toBeNull();
+  });
 });

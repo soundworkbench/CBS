@@ -651,4 +651,124 @@ describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA
       await pg.close();
     }
   });
+
+  it('normalizes exDualSigned=false and clears dualSignReason for non-concession or non-explosion-proof MRB reviews', async () => {
+    const pg = new PGlite();
+    try {
+      for (const stmt of buildAllQmsDdlStatements()) {
+        await pg.exec(stmt);
+      }
+
+      const db = createPgliteDb(pg, { '1': ['qms_admin'], '3': ['qms_qe'] });
+      const actions = createQmsActions(db);
+
+      // 1. Create an explosion-proof NCR
+      const createExCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '防爆接线盒端面划伤返工单',
+          sourceStage: 'iqc',
+          partCode: 'MAT-EX-777',
+          defectQty: 4,
+          isExplosionProof: true,
+        },
+      });
+      await actions.createNcr(createExCtx, async () => {});
+      expect(createExCtx.status).toBe(201);
+      const exNcr = (createExCtx.body as { item: { id: number; ncrCode: string } }).item;
+
+      // 2. Submit non-concession ('rework') with forged/stale exDualSigned=true & dualSignReason
+      const reworkCtx = makeCtx({
+        method: 'POST',
+        userId: 1,
+        body: {
+          ncrId: exNcr.id,
+          decision: 'rework',
+          exDualSigned: true,
+          dualSignReason: '虚假防爆双签理由 xxx',
+          summary: '安排隔离返工并 100% 复检',
+        },
+      });
+      await actions.submitMrbReview(reworkCtx, async () => {});
+      expect(reworkCtx.status).toBe(200);
+      const reworkBody = reworkCtx.body as {
+        review: { id: number; decision: string; exDualSigned: boolean; dualSignReason: string };
+      };
+      expect(reworkBody.review.decision).toBe('rework');
+      expect(reworkBody.review.exDualSigned).toBe(false);
+      expect(reworkBody.review.dualSignReason).toBe('');
+
+      // Verify persisted row in qms_mrb_reviews
+      const persistedReview = (
+        await pg.query<{ ex_dual_signed: boolean; dual_sign_reason: string; decision: string }>(
+          `SELECT "decision", "ex_dual_signed", "dual_sign_reason" FROM "qms_mrb_reviews" WHERE "id" = $1`,
+          [reworkBody.review.id],
+        )
+      ).rows[0];
+      expect(persistedReview).toEqual({
+        decision: 'rework',
+        ex_dual_signed: false,
+        dual_sign_reason: '',
+      });
+
+      // Verify persisted row in qms_audit_logs has no false exDualSigned flag or reason
+      const auditRow = (
+        await pg.query<{ event_type: string; reason: string; after_json: Record<string, unknown> }>(
+          `SELECT "event_type", "reason", "after_json" FROM "qms_audit_logs" WHERE "entity_type" = 'qms_mrb_reviews' AND "entity_id" = $1 ORDER BY "id" DESC LIMIT 1`,
+          [exNcr.ncrCode],
+        )
+      ).rows[0];
+      expect(auditRow?.event_type).toBe('ncr_recorded');
+      expect(auditRow?.after_json?.exDualSigned).toBe(false);
+      expect(auditRow?.after_json?.dualSignReason).toBe('');
+      expect(auditRow?.reason).not.toContain('防爆双签');
+
+      // 3. Also verify non-explosion-proof NCR with decision='concession' forces exDualSigned=false
+      const createNormalCtx = makeCtx({
+        method: 'POST',
+        userId: 3,
+        body: {
+          title: '普通包装件色差特采单',
+          sourceStage: 'oqc',
+          partCode: 'MAT-STD-777',
+          defectQty: 2,
+          isExplosionProof: false,
+        },
+      });
+      await actions.createNcr(createNormalCtx, async () => {});
+      expect(createNormalCtx.status).toBe(201);
+      const normalNcr = (createNormalCtx.body as { item: { id: number; ncrCode: string } }).item;
+
+      const normalConcessionCtx = makeCtx({
+        method: 'POST',
+        userId: 1,
+        body: {
+          ncrId: normalNcr.id,
+          decision: 'concession',
+          exDualSigned: true,
+          dualSignReason: '普通件误传双签理由',
+          summary: '外观轻微色差不影响使用，特采放行',
+        },
+      });
+      await actions.submitMrbReview(normalConcessionCtx, async () => {});
+      expect(normalConcessionCtx.status).toBe(200);
+      const normalBody = normalConcessionCtx.body as {
+        review: { id: number; exDualSigned: boolean; dualSignReason: string };
+      };
+      expect(normalBody.review.exDualSigned).toBe(false);
+      expect(normalBody.review.dualSignReason).toBe('');
+
+      const normalAuditRow = (
+        await pg.query<{ after_json: Record<string, unknown> }>(
+          `SELECT "after_json" FROM "qms_audit_logs" WHERE "entity_type" = 'qms_mrb_reviews' AND "entity_id" = $1 ORDER BY "id" DESC LIMIT 1`,
+          [normalNcr.ncrCode],
+        )
+      ).rows[0];
+      expect(normalAuditRow?.after_json?.exDualSigned).toBe(false);
+      expect(normalAuditRow?.after_json?.dualSignReason).toBe('');
+    } finally {
+      await pg.close();
+    }
+  });
 });
