@@ -12,6 +12,7 @@ import {
   checkGitVaultEngine,
   computeSha256Hex,
   createGitVaultActions,
+  ensureGitVaultTables,
   formatLfsPointer,
   GIT_VAULT_ACTION_NAMES,
   GIT_VAULT_COLLECTION_NAMES,
@@ -2522,5 +2523,75 @@ describe('PLM Headless Bare Git+LFS Controlled Vault (Phase 2A)', () => {
     const postureRes = await invoke('plmVaultSecurityPosture', 301, { query: { spaceKey: 'ENCBYPASS' } });
     expect(postureRes.status).toBe(200);
     expect(postureRes.body.data.metrics.blockedEncryptedUploads).toBe(2);
+  });
+
+  it('idempotently installs chk_rd_plm_vault_mr_status CHECK constraint even when NocoBase sync pre-created plain varchar table', async () => {
+    // 1. Mock DB without SQL executor safely skips
+    const mockSkip = await ensureGitVaultTables({} as any);
+    expect(mockSkip).toEqual({ executed: 0, statements: [] });
+
+    // 2. Real PGlite: simulate NocoBase collection sync pre-creating rd_plm_vault_merge_requests with plain VARCHAR and 0 CHECK constraints
+    const { PGlite } = await import('@electric-sql/pglite');
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE "rd_plm_vault_merge_requests" (
+          "id" BIGSERIAL PRIMARY KEY,
+          "mr_code" VARCHAR(80) NOT NULL,
+          "space_key" VARCHAR(80) NOT NULL,
+          "source_branch" VARCHAR(120) NOT NULL,
+          "target_branch" VARCHAR(120) NOT NULL DEFAULT 'main',
+          "title" VARCHAR(240) NOT NULL,
+          "status" VARCHAR(24) NOT NULL DEFAULT 'open',
+          "baseline_tag" VARCHAR(160)
+        )
+      `);
+
+      const beforeConstraints = await pg.query<{ conname: string }>(
+        `SELECT conname FROM pg_constraint WHERE conrelid = 'rd_plm_vault_merge_requests'::regclass AND contype = 'c'`,
+      );
+      expect(beforeConstraints.rows).toHaveLength(0);
+
+      const pgDb = {
+        sequelize: {
+          getDialect: () => 'postgres',
+          query: (sql: string) => pg.exec(sql),
+        },
+      } as any;
+
+      // Run ensureGitVaultTables twice to confirm idempotency
+      const firstRun = await ensureGitVaultTables(pgDb);
+      expect(firstRun.executed).toBeGreaterThan(0);
+      const secondRun = await ensureGitVaultTables(pgDb);
+      expect(secondRun.executed).toBe(firstRun.executed);
+
+      const afterConstraints = await pg.query<{ conname: string; def: string }>(
+        `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'rd_plm_vault_merge_requests'::regclass AND contype = 'c'`,
+      );
+      expect(afterConstraints.rows.map((r) => r.conname)).toContain('chk_rd_plm_vault_mr_status');
+      expect(
+        afterConstraints.rows.find((r) => r.conname === 'chk_rd_plm_vault_mr_status')?.def,
+      ).toContain('publishing');
+
+      // Valid status 'publishing' succeeds
+      await pg.exec(`
+        INSERT INTO "rd_plm_vault_merge_requests" ("mr_code", "space_key", "source_branch", "target_branch", "title", "status")
+        VALUES ('MR-CHECK-VALID', 'space-1', 'feat/a', 'main', 'Valid Publishing Status', 'publishing')
+      `);
+      const validRow = await pg.query<{ status: string }>(
+        `SELECT "status" FROM "rd_plm_vault_merge_requests" WHERE "mr_code" = 'MR-CHECK-VALID'`,
+      );
+      expect(validRow.rows[0]?.status).toBe('publishing');
+
+      // Invalid status 'invalid_qa' MUST be rejected by database CHECK constraint
+      await expect(
+        pg.exec(`
+          INSERT INTO "rd_plm_vault_merge_requests" ("mr_code", "space_key", "source_branch", "target_branch", "title", "status")
+          VALUES ('MR-CHECK-INVALID', 'space-1', 'feat/b', 'main', 'Invalid Status', 'invalid_qa')
+        `),
+      ).rejects.toThrow(/chk_rd_plm_vault_mr_status|violates check constraint/i);
+    } finally {
+      await pg.close();
+    }
   });
 });
