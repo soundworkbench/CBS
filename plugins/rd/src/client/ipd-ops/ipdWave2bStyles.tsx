@@ -34,6 +34,11 @@ const IPD_WAVE2B_CSS = `
   border-bottom: 1px solid var(--border);
   margin: 0;
 }
+.sw-rd-root .rd-ledger-card .sw-table-frame,
+.sw-rd-root .sw-data-card .sw-table-frame {
+  border: 0;
+  border-radius: 0;
+}
 .sw-rd-root .rd-ledger-table-wrap {
   width: 100%;
   overflow-x: auto;

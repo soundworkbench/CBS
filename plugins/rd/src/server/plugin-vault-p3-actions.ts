@@ -1,6 +1,10 @@
 import { VAULT_PRIVILEGED_ROLES } from '../shared/access-control/roles';
 import { auditVault } from './plm/vault-access';
-import { checkPreviewRequest, servePreview } from './preview/response';
+import {
+  checkPreviewRequest,
+  sendTerminalEncryptedPreview,
+  servePreview,
+} from './preview/response';
 import type { Database } from '@nocobase/database';
 import {
   getActorFromContext,
@@ -182,8 +186,19 @@ export function createPlmVaultAndP3Actions(db: Database): Record<string, Resourc
             const roles = await resolveEffectiveRoleNames(ctx, db);
             const actor = { ...baseActor, roles };
             if (preview !== undefined) checkPreviewRequest(ctx, roles, preview);
-            const dl = await downloadVaultFile(db, fileId, inline, process.env, actor, preview !== undefined);
-            if (preview !== undefined) {
+            const fastEncryptedPreview = preview === 'file' && !getQueryString(ctx, 'member');
+            const dl = await downloadVaultFile(
+              db,
+              fileId,
+              inline,
+              process.env,
+              actor,
+              preview !== undefined,
+              fastEncryptedPreview,
+            );
+            if (dl.encryptedPreview) {
+              sendTerminalEncryptedPreview(ctx, dl.encryptedPreview.sizeBytes);
+            } else if (preview !== undefined) {
               await servePreview(ctx, preview, dl.file.fileName, dl.buffer);
             } else {
               ctx.withoutDataWrapping = true;

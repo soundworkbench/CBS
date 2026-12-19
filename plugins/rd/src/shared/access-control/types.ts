@@ -75,210 +75,14 @@ export const ACCESS_AUDIT_EVENT_TYPES = [
 
 export type AccessAuditEventType = (typeof ACCESS_AUDIT_EVENT_TYPES)[number];
 
-export interface StandardRoleDefinition {
-  code: StandardWorkbenchRole;
-  label: string;
-  shortLabel: string;
-  summary: string;
-  aliases: readonly string[];
-  defaultForTrial: boolean;
-  responsibilities: readonly string[];
-}
-
-export const STANDARD_ROLE_DEFINITIONS: readonly StandardRoleDefinition[] = [
-  {
-    code: 'rd_builder',
-    label: '系统管理员',
-    shortLabel: '系统管理',
-    summary: '全站配置、成员角色分配、动态试用白名单、权限审计与系统治理',
-    aliases: [],
-    defaultForTrial: false,
-    responsibilities: [
-      '成员角色分配与权限治理（不含宿主特权角色 root/admin）',
-      '飞书动态试用白名单开通与一键停用',
-      '权限与敏感操作不可变审计台账核查',
-      '全站能力开关与系统蓝图治理',
-    ],
-  },
-  {
-    code: 'rd_pmo',
-    label: 'PMO 治理',
-    shortLabel: 'PMO',
-    summary: 'IPD 阶段预审、PDCP 计划基线冻结、FTE 产能池配置、TRL 卡点治理',
-    aliases: ['pmo'],
-    defaultForTrial: false,
-    responsibilities: [
-      'IPD 阶段评审与 AI 预审放行核验',
-      'PDCP 计划基线冻结与延期偏差审计',
-      '部门 FTE 产能预算池配置与负荷治理',
-      '核心技术 TRL 1-9 成熟度卡点维护',
-    ],
-  },
-  {
-    code: 'plm_admin',
-    label: 'PLM 管理员',
-    shortLabel: 'PLM 管理',
-    summary: 'ECN 跨整机批量替料、防护禁替锁、参数模板管理与 BOM 工程目标参考价维护',
-    aliases: [],
-    defaultForTrial: false,
-    responsibilities: [
-      'ECN 影响穿透与跨整机批量替料执行',
-      '本安防护禁替锁与替代合规配置',
-      '物料参数化分类模板与属性规范治理',
-      'BOM 工程目标参考价与 CBB 复用快照治理',
-    ],
-  },
-  {
-    code: 'doc_control',
-    label: '文控管理员',
-    shortLabel: '文控管理',
-    summary: '受控文档模板与自动编号、电子仓发布/作废、外发包签发',
-    aliases: [],
-    defaultForTrial: false,
-    responsibilities: [
-      '受控文档编号规则与标准模板维护',
-      '受控电子仓图档发布、升版与作废',
-      '水印受控外发包签发与先签后下核验',
-    ],
-  },
-  {
-    code: 'rd_member',
-    label: '研发成员',
-    shortLabel: '研发成员',
-    summary: '日常项目/任务/缺陷/工时、工程属性编辑、提交新料/ECR/DFMEA/试验报告、受控图档检入下载',
-    aliases: [],
-    defaultForTrial: true,
-    responsibilities: [
-      '项目任务、缺陷与工时日常协同录入',
-      '物料工程属性维护、新料申请与草稿 EBOM 编辑',
-      '提交 ECR、DFMEA 风险分析与实验室试验报告',
-      '受控图档检入下载（受制于采购底价脱敏、防护锁与先签后下锁）',
-    ],
-  },
-  {
-    code: 'rd_viewer',
-    label: '只读观察者',
-    shortLabel: '只读观察',
-    summary: '跨部门/管理层旁听使用，全站只读浏览、零写入',
-    aliases: [],
-    defaultForTrial: false,
-    responsibilities: [
-      '异常监控、规划视图与项目进度只读浏览',
-      '受控台账与 BOM 脱敏信息查阅',
-      '全站零写入、零审批、零导出涉密底价',
-    ],
-  },
-] as const;
-
-export type MatrixPermissionLevel = 'manage' | 'write' | 'read' | 'masked';
-
-export interface RoleMatrixCell {
-  level: MatrixPermissionLevel;
-  label: string;
-}
-
-export interface RolePermissionMatrixRow {
-  moduleKey: string;
-  moduleName: string;
-  scopeDesc: string;
-  permissions: Readonly<Record<StandardWorkbenchRole, RoleMatrixCell>>;
-}
-
-const CELL_READ_BLUEPRINT: RoleMatrixCell = { level: 'read', label: '蓝图只读' };
-
-export const ROLE_PERMISSION_MATRIX: readonly RolePermissionMatrixRow[] = [
-  {
-    moduleKey: 'insights',
-    moduleName: '异常监控',
-    scopeDesc: '研发效能指标、项目健康度与质量趋势总览',
-    permissions: {
-      rd_builder: { level: 'manage', label: '管理配置' },
-      rd_pmo: { level: 'write', label: '核验/治理' },
-      plm_admin: { level: 'read', label: '只读查看' },
-      doc_control: { level: 'read', label: '只读查看' },
-      rd_member: { level: 'read', label: '只读查看' },
-      rd_viewer: { level: 'read', label: '只读查看' },
-    },
-  },
-  {
-    moduleKey: 'planning',
-    moduleName: '研发规划与产能',
-    scopeDesc: '产品路标、FTE 产能池配置、PDCP 基线冻结',
-    permissions: {
-      rd_builder: { level: 'manage', label: '全权治理' },
-      rd_pmo: { level: 'manage', label: '基线冻结/产能' },
-      plm_admin: { level: 'read', label: '只读查看' },
-      doc_control: { level: 'read', label: '只读查看' },
-      rd_member: { level: 'read', label: '只读查看' },
-      rd_viewer: { level: 'read', label: '只读查看' },
-    },
-  },
-  {
-    moduleKey: 'ipd',
-    moduleName: 'IPD 项目协同',
-    scopeDesc: '阶段预审、TRL 卡点、任务/缺陷/工时、DFMEA/试验',
-    permissions: {
-      rd_builder: { level: 'manage', label: '全权治理' },
-      rd_pmo: { level: 'manage', label: '预审/TRL 卡点' },
-      plm_admin: { level: 'write', label: 'TRL/技术协同' },
-      doc_control: { level: 'write', label: '交付物核验' },
-      rd_member: { level: 'write', label: '日常提报/编辑' },
-      rd_viewer: { level: 'read', label: '只读旁听' },
-    },
-  },
-  {
-    moduleKey: 'plm',
-    moduleName: 'PLM 物料与 BOM',
-    scopeDesc: '新料申请、工程属性、ECN 跨整机批量替料、参数模板',
-    permissions: {
-      rd_builder: { level: 'manage', label: '全权治理' },
-      rd_pmo: { level: 'read', label: '只读查看' },
-      plm_admin: { level: 'manage', label: '批量替料/模板' },
-      doc_control: { level: 'read', label: '只读查看' },
-      rd_member: { level: 'write', label: '属性/新料/ECR' },
-      rd_viewer: { level: 'read', label: '只读旁听' },
-    },
-  },
-  {
-    moduleKey: 'vault_doc',
-    moduleName: '受控电子仓与文控',
-    scopeDesc: '受控模板编号、图档发布/作废、水印外发包、检入下载',
-    permissions: {
-      rd_builder: { level: 'manage', label: '全权治理' },
-      rd_pmo: { level: 'read', label: '受控查阅' },
-      plm_admin: { level: 'write', label: 'BOM 联动查阅' },
-      doc_control: { level: 'manage', label: '发布/作废/外发' },
-      rd_member: { level: 'write', label: '检入/先签后下' },
-      rd_viewer: { level: 'read', label: '受控只读' },
-    },
-  },
-  {
-    moduleKey: 'cost_ex',
-    moduleName: '成本与防护护栏',
-    scopeDesc: 'BOM 目标参考价、防护禁替锁、采购底价脱敏隔离',
-    permissions: {
-      rd_builder: { level: 'manage', label: '护栏管理' },
-      rd_pmo: { level: 'masked', label: '底价脱敏只读' },
-      plm_admin: { level: 'manage', label: '目标价/防护锁' },
-      doc_control: { level: 'masked', label: '底价脱敏只读' },
-      rd_member: { level: 'masked', label: '底价脱敏/受锁' },
-      rd_viewer: { level: 'masked', label: '脱敏只读' },
-    },
-  },
-  {
-    moduleKey: 'governance',
-    moduleName: '权限治理与系统蓝图',
-    scopeDesc: '6 角色分配、飞书试用白名单、不可变审计与系统蓝图',
-    permissions: {
-      rd_builder: { level: 'manage', label: '治理台全权' },
-      rd_pmo: CELL_READ_BLUEPRINT,
-      plm_admin: CELL_READ_BLUEPRINT,
-      doc_control: CELL_READ_BLUEPRINT,
-      rd_member: CELL_READ_BLUEPRINT,
-      rd_viewer: CELL_READ_BLUEPRINT,
-    },
-  },
-] as const;
+const STANDARD_ROLE_LABELS: Readonly<Record<StandardWorkbenchRole, string>> = {
+  rd_builder: '系统管理员',
+  rd_pmo: 'PMO 治理',
+  plm_admin: 'PLM 管理员',
+  doc_control: '文控管理员',
+  rd_member: '研发成员',
+  rd_viewer: '只读观察者',
+};
 
 export interface WorkbenchCapabilities {
   canDownloadVault: boolean;
@@ -328,6 +132,7 @@ export interface AccessProfileMeResponse {
   primaryRole: PrimaryWorkbenchRole;
   primaryRoleLabel: string;
   isAdmin: boolean;
+  accessAdminEnabled?: boolean;
   capabilities: WorkbenchCapabilities;
 }
 
@@ -352,8 +157,7 @@ export function isForbiddenPrivilegedRole(rawRole: string): boolean {
 export function getStandardRoleLabel(role: PrimaryWorkbenchRole): string {
   if (role === 'admin') return '宿主管理员';
   if (role === 'none') return '只读/未分配';
-  const def = STANDARD_ROLE_DEFINITIONS.find((d) => d.code === role);
-  return def ? def.label : role;
+  return STANDARD_ROLE_LABELS[role] ?? role;
 }
 
 const PRIMARY_ROLE_PRIORITY: readonly PrimaryWorkbenchRole[] = [

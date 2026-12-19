@@ -439,8 +439,14 @@ export const GrowthProfitabilityPanel: React.FC<GrowthProfitabilityPanelProps> =
                     {' · '}
                     推演毛利率：{simMargin !== null ? formatPct(simMargin) : <StatusPill tone="neutral">未接入</StatusPill>}
                   </div>
-                  <div className="sw-growth-kpi-meta sw-growth-mono">
-                    假设参数：{JSON.stringify(sim.assumptions_json)}
+                  <div className="sw-growth-kpi-meta">
+                    假设参数：
+                    {sim.assumptions_json && typeof sim.assumptions_json === 'object'
+                      ? Object.entries(sim.assumptions_json as Record<string, unknown>)
+                          .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+                          .map(([k, v]) => `${k}: ${String(v)}`)
+                          .join(' · ') || '默认假设'
+                      : '默认假设'}
                   </div>
                 </article>
               );

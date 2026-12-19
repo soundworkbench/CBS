@@ -86,7 +86,7 @@ it('keeps the shell menu visible and the roadmap full width throughout a cold /r
   expect(title.querySelector('h1')?.textContent).toBe('项目清单');
   const tabs = title.nextElementSibling!;
   expect(tabs.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('项目视图');
-  expect(tabs.querySelector('.cs-sheet-panel [role="tabpanel"][data-state="active"] table')).toBeTruthy();
+  expect(tabs.querySelector('[data-slot="data-card"] [role="tabpanel"][data-state="active"] table')).toBeTruthy();
   fireEvent.mouseDown(tabs.querySelector('[data-ptab="gantt"]')!, {button:0});
   await screen.findByRole('region', {name:'项目甘特图'});
   const scroll = app.querySelector('.ops-main .ops-content .rm-scroll')!;

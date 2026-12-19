@@ -6,7 +6,14 @@ import { Canvas } from '../src/client/preview/Canvas';
 import { parseDrawing } from '../src/client/preview/dxf';
 import { Preview } from '../src/client/preview/Preview';
 import { DEFAULT_OCCT_ASSET_BASE, resolveDefaultOcctAssetBase } from '../src/client/plm/occtLoader';
-import { dxfLimit, previewKind } from '../src/shared/drawingPreview';
+import {
+  cleanStructure,
+  dxfLimit,
+  isAssemblyDrawingPdf,
+  isSchematicCompanionPdf,
+  isTerminalEncryptedHeader,
+  previewKind,
+} from '../src/shared/drawingPreview';
 
 afterEach(() => {
   cleanup();
@@ -38,29 +45,60 @@ it('limits DXF before requesting the file and recognizes package models and imag
   expect(request).not.toHaveBeenCalled();
 });
 
-it('loads archive members by exact name and links matching documents through the controlled route', async () => {
+it('loads archive members by exact name, defaults DSN to companion schematic PDF and toggles to source index', async () => {
+  const createObjectURL = vi.fn(() => 'blob:pdf-doc');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
   const request = vi.fn(async (_id: string, params: URLSearchParams) => {
-    const data = params.get('preview') === 'list'
-      ? ['a/design.dsn','a/manual.pdf','a/code.html'].map(name => ({ name, size: 5, directory: false }))
-      : { pages: [{ name: 'Sheet A', refs: ['R1'] }, { name: 'Sheet B', refs: ['R2'] }], streams: 2 };
-    return new Response(JSON.stringify({ data }));
+    const mode = params.get('preview');
+    if (mode === 'list') {
+      return new Response(JSON.stringify({
+        data: ['a/design.dsn', 'a/manual.pdf', 'a/code.html'].map(name => ({ name, size: 5, directory: false })),
+      }));
+    }
+    if (mode === 'file') {
+      return new Response(new Blob(['%PDF-1.4'], { type: 'application/pdf' }), {
+        headers: { 'Content-Type': 'application/pdf' },
+      });
+    }
+    return new Response(JSON.stringify({
+      data: {
+        pages: [
+          { name: 'Cache/RES', refs: ['INS100'] },
+          { name: 'Library/CAP', refs: ['INS200'] },
+          { name: 'Sheet A', refs: ['R1', 'INS999'] },
+          { name: 'Sheet B', refs: ['R2'] },
+        ],
+        streams: 4,
+        truncated: false,
+      },
+    }));
   });
-  const { container } = render(<Preview file={{ id: 'x', name: 'docs.zip' }} request={request} onClose={vi.fn()} />);
+  const { container } = render(<Preview file={{ id: 'x', name: 'docs.zip', version: 'V1.2' }} request={request} onClose={vi.fn()} />);
   expect(container.querySelector('style[data-rd-preview-styles]')).toBeTruthy();
+  expect(screen.getByText('V1.2')).toBeTruthy();
+  expect(screen.getByText('← 返回图档仓')).toBeTruthy();
+  expect(screen.queryByText('下载原件')).toBeNull();
   fireEvent.click(await screen.findByText('design.dsn'));
   expect(screen.queryByRole('button', { name: 'code.html' })).toBeNull();
-  fireEvent.change(await screen.findByLabelText('检索页名或位号'), { target: { value: 'r2' } });
+  // Defaults to companion schematic PDF and shows top switcher
+  expect(await screen.findByTitle('a/manual.pdf')).toBeTruthy();
+  expect(screen.getByRole('tab', { name: '关联原理图 PDF' }).getAttribute('aria-selected')).toBe('true');
+  // Switch to source index and verify Cache/Library/INS noise is stripped
+  fireEvent.click(screen.getByRole('tab', { name: '源文件索引' }));
+  expect(await screen.findByText('Sheet A')).toBeTruthy();
+  expect(screen.queryByText('Cache/RES')).toBeNull();
+  expect(screen.queryByText('Library/CAP')).toBeNull();
+  expect(screen.queryByText(/INS999/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('检索页名或位号'), { target: { value: 'r2' } });
   expect(screen.queryByText('Sheet A')).toBeNull();
   expect(screen.getByText('Sheet B')).toBeTruthy();
-  fireEvent.click(screen.getByText(/打开配套 PDF/));
   await waitFor(() => expect(request).toHaveBeenCalledTimes(3));
   expect(request.mock.calls.map(([id, params]) => [id, params.get('preview'), params.get('member')]))
-    .toEqual([['x','list',null],['x','structure','a/design.dsn'],['x','file','a/manual.pdf']]);
-  fireEvent.click(screen.getByText('返回原理图'));
-  expect(await screen.findByText('Sheet A')).toBeTruthy();
-  fireEvent.click(screen.getByText('返回压缩包'));
+    .toEqual([['x', 'list', null], ['x', 'file', 'a/manual.pdf'], ['x', 'structure', 'a/design.dsn']]);
+  fireEvent.click(screen.getByText('← 返回压缩包'));
   expect(screen.getByText('选择文件在线预览')).toBeTruthy();
-  expect(screen.queryByText('返回压缩包')).toBeNull();
+  expect(screen.queryByText('← 返回压缩包')).toBeNull();
 });
 
 it('flips the board, changes visibility and releases generated image URLs', () => {
@@ -96,37 +134,131 @@ it.each([['阻焊', 'sm'], ['丝印', 'ss'], ['锡膏', 'sp']])('toggles only th
   expect(await Promise.all(sources)).toEqual([svg, svg.replace('</style>', `.rd_${code}{display:none}</style>`), svg]);
 });
 
-it('shows proprietary format note and companion archive/pdf switcher for standalone DSN preview', async () => {
+it('excludes PCB assembly PDFs for standalone DSN, shows guidance card + companion Gerber jump and supports download gating', async () => {
+  expect(isAssemblyDrawingPdf('MAIN_ADT.pdf')).toBe(true);
+  expect(isAssemblyDrawingPdf('MAIN_ADB.pdf')).toBe(true);
+  expect(isSchematicCompanionPdf('MAIN_ADT.pdf')).toBe(false);
+  expect(isSchematicCompanionPdf('MAIN_SCH.pdf')).toBe(true);
+
   const request = vi.fn(async (id: string, params: URLSearchParams) => {
     if (id === 'dsn1' && params.get('preview') === 'structure') {
-      return new Response(JSON.stringify({ data: { pages: [{ name: 'Views/MAIN/Pages/01_POWER', refs: ['U1'] }], streams: 1, truncated: false } }));
+      return new Response(JSON.stringify({
+        data: {
+          pages: [
+            { name: 'Cache/PART1', refs: ['INS101'] },
+            { name: 'Views/MAIN/Pages/01_POWER', refs: ['U1', 'INS404'] },
+          ],
+          streams: 2,
+          truncated: false,
+        },
+      }));
     }
     if (id === 'rar1' && params.get('preview') === 'list') {
       return new Response(JSON.stringify({ data: [{ name: 'schematic.pdf', size: 100, directory: false }] }));
     }
     return new Response(JSON.stringify({ data: [] }));
   });
+  const onDownload = vi.fn();
   render(
     <Preview
-      file={{ id: 'dsn1', name: 'main.dsn' }}
+      file={{ id: 'dsn1', name: 'main.dsn', version: 'R0.3' }}
       siblings={[
         { id: 'dsn1', name: 'main.dsn' },
-        { id: 'pdf1', name: 'board.pdf' },
-        { id: 'rar1', name: 'schematics_pack.rar' },
+        { id: 'adt1', name: 'main_ADT.pdf' },
+        { id: 'adb1', name: 'main_ADB.pdf' },
+        { id: 'rar1', name: 'gerber_pack.rar' },
       ]}
       request={request}
+      onDownload={onDownload}
       onClose={vi.fn()}
     />,
   );
-  expect(await screen.findByText(/专有二进制原理图格式/)).toBeTruthy();
-  expect(screen.getByText(/打开配套 PDF · board.pdf/)).toBeTruthy();
-  fireEvent.click(screen.getByText(/打开配套压缩包 · schematics_pack.rar/));
+  // ADT/ADB assembly PDFs must NOT be treated as schematic companion PDF
+  expect(await screen.findByText('同包暂无关联原理图 PDF')).toBeTruthy();
+  expect(screen.queryByRole('tab', { name: '关联原理图 PDF' })).toBeNull();
+  expect(screen.getByText('Views/MAIN/Pages/01_POWER')).toBeTruthy();
+  expect(screen.queryByText('Cache/PART1')).toBeNull();
+  expect(screen.queryByText(/INS404/)).toBeNull();
+  fireEvent.click(screen.getByText(/跳转 Gerber 预览 · gerber_pack.rar/));
   expect(await screen.findByText('schematic.pdf')).toBeTruthy();
-  fireEvent.click(screen.getByText('schematic.pdf'));
-  fireEvent.click(screen.getByText('返回压缩包'));
-  expect(screen.getByText('选择文件在线预览')).toBeTruthy();
-  fireEvent.click(screen.getByText('返回原理图'));
+  fireEvent.click(screen.getByText('← 返回原理图'));
   expect(await screen.findByText('Views/MAIN/Pages/01_POWER')).toBeTruthy();
+  // Header download button invokes onDownload
+  const headerDownload = document.querySelector('[data-rd-pv-download]') as HTMLButtonElement;
+  expect(headerDownload).toBeTruthy();
+  fireEvent.click(headerDownload);
+  expect(onDownload).toHaveBeenCalledOnce();
+});
+
+it('renders Gerber 3-section sidebar with collapsed raw layers, custom switch toggles and enable-all button', async () => {
+  const createObjectURL = vi.fn(() => 'blob:gerber');
+  const revokeObjectURL = vi.fn();
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }));
+  const request = vi.fn(async (_id: string, params: URLSearchParams) => {
+    if (params.get('preview') === 'list') {
+      return new Response(JSON.stringify({
+        data: [
+          { name: 'gerber/top.art', size: 100, directory: false, layer: 'top/copper' },
+          { name: 'gerber/holes.drl', size: 50, directory: false, layer: 'all/drill' },
+          { name: 'gerber/board_ADT.pdf', size: 200, directory: false },
+          { name: 'gerber/board_ADB.pdf', size: 200, directory: false },
+          { name: 'gerber/fab_spec.xlsx', size: 80, directory: false },
+          { name: 'gerber/place.txt', size: 80, directory: false },
+        ],
+      }));
+    }
+    return new Response(JSON.stringify({
+      data: { top: '<svg><defs><style></style></defs></svg>', bottom: '<svg><defs><style></style></defs></svg>' },
+    }));
+  });
+  const { container } = render(
+    <Preview file={{ id: 'g1', name: 'board_gerber.zip', version: 'V2.0' }} request={request} onClose={vi.fn()} />,
+  );
+  // Section 1: borderless previewable views
+  expect(await screen.findByText('PCB 多层合成图')).toBeTruthy();
+  expect(screen.getByText('正面装配图 PDF')).toBeTruthy();
+  expect(screen.getByText('背面装配图 PDF')).toBeTruthy();
+  expect(screen.getByText('制板要求表')).toBeTruthy();
+  expect(screen.getByText('贴片坐标表')).toBeTruthy();
+  // Section 2: custom switch toggles + enable-all
+  const copperToggle = await screen.findByLabelText('铜层');
+  const enableAll = screen.getByRole('button', { name: '一键全开' }) as HTMLButtonElement;
+  expect(enableAll.disabled).toBe(true);
+  fireEvent.click(copperToggle);
+  expect(enableAll.disabled).toBe(false);
+  fireEvent.click(enableAll);
+  expect(enableAll.disabled).toBe(true);
+  // Section 3: raw layer files collapsed by default with count
+  const details = container.querySelector('details.rd-pv-raw-layers') as HTMLDetailsElement;
+  expect(details).toBeTruthy();
+  expect(details.open).toBe(false);
+  expect(screen.getByText('原始层文件 (2)')).toBeTruthy();
+});
+
+it('detects terminal-encrypted 3D STEP magic header in Preview and renders neutral guidance card', async () => {
+  const encryptedBytes = new TextEncoder().encode('E-SafeNet\0\0LOCK_V3_ENCRYPTED_STEP_PAYLOAD');
+  expect(isTerminalEncryptedHeader(encryptedBytes)).toBe(true);
+  expect(isTerminalEncryptedHeader(new TextEncoder().encode('ISO-10303-21;\nHEADER;'))).toBe(false);
+  expect(cleanStructure({
+    pages: [{ name: 'Cache/A', refs: ['R1'] }, { name: 'Pages/P1', refs: ['R1', 'INS12'] }],
+    streams: 2,
+    truncated: false,
+  }).pages).toEqual([{ name: 'Pages/P1', refs: ['R1'] }]);
+
+  const request = vi.fn(async () => new Response(encryptedBytes, {
+    headers: { 'Content-Type': 'application/octet-stream' },
+  }));
+  const onDownload = vi.fn();
+  render(
+    <Preview
+      file={{ id: 'm1', name: 'housing.step', version: 'V1.0' }}
+      request={request}
+      onDownload={onDownload}
+      onClose={vi.fn()}
+    />,
+  );
+  expect(await screen.findByText('该文件受终端加密保护，浏览器无法直接解析')).toBeTruthy();
+  expect(screen.queryByText(/无法解析三维模型/)).toBeNull();
 });
 
 it('defaults OCCT asset base to same-origin /workbench-assets/occt/ while preserving override priority and safety', () => {
