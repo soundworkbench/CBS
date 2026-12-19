@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@soundworkbench/workbench-kit';
-import { Button, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, WorkbenchDataTable } from '@soundworkbench/workbench-kit/patterns';
+import { Button, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import { weeklyFields, weeklyMonday, weeklyTextLimit, type Weekly, type WeeklySnapshot } from '../../shared/weekly';
 import type { RdProject } from '../../shared/types';
 import { errorText } from '../api/feedback';
@@ -86,9 +86,28 @@ function WeeklyEditor({ project, close, saved }: {
   </form>;
 }
 
+const visibilityKey = 'rd.weekly.columns.v1';
+function readVisibility(): Record<string, boolean> {
+  try {
+    const hidden: unknown = JSON.parse(localStorage.getItem(visibilityKey) ?? '[]');
+    if (Array.isArray(hidden)) {
+      return Object.fromEntries(hidden.filter(k => typeof k === 'string' && k !== 'project').map(k => [k, false]));
+    }
+  } catch { /* Browser storage can be unavailable. */ }
+  return {};
+}
+
 export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
   rows: ProjectRow[]; open: OpenProject; filterKey: string; canWrite?: boolean; refresh?: () => void;
 }) {
+  const [visibility, setVisibility] = useState(readVisibility);
+  function updateVisibility(next: Record<string, boolean>) {
+    setVisibility(next);
+    try {
+      const hidden = Object.keys(next).filter(key => !next[key] && key !== 'project');
+      localStorage.setItem(visibilityKey, JSON.stringify(hidden));
+    } catch { /* The selection still applies until unmount. */ }
+  }
   const [filter, setFilter] = useState('all');
   const [panel, setPanel] = useState<{ project: RdProject; tab: string }>();
   const [updates, setUpdates] = useState<Map<string, RdProject>>(new Map());
@@ -126,6 +145,22 @@ export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
   const page = useListPage(visible, '周会看板分页', filterKey + filter + week, 20);
   const close = () => setPanel(undefined);
   const editable = (project: RdProject) => Boolean(canWrite && project.lockVersion && project.status !== 'archived');
+  const columns: WorkbenchColumn<ProjectRow>[] = [
+    { key: 'project', header: '项目名称', cell: ({ project }) => (
+      <button type="button" className="rd-row-link rd-cell-clamp-2" title={project.n} onClick={() => open(project)}>{project.n}</button>
+    ) },
+    { key: 'owner', header: '负责人', cell: ({ owner }) => <span className="rd-col-nowrap">{owner || '—'}</span> },
+    { key: 'stage', header: '阶段', cell: ({ project }) => <span className="rd-col-nowrap">{project.st || '—'}</span> },
+    ...weeklyFields.map(({ key, label }) => ({ key, header: label, cell: ({ project }: ProjectRow) =>
+      key === 'required' ? <span className="rd-col-nowrap"><StatusPill tone={values(project)?.required ? 'info' : 'neutral'}>
+        {choices.find(c => c.value === meeting(values(project)?.required))?.label}</StatusPill></span>
+        : <div className="rd-cell-clamp-2" title={values(project)?.[key] || undefined} style={{ minWidth: 150, maxWidth: 320 }}>{values(project)?.[key] || '—'}</div> })),
+    { key: 'actions', header: '操作', cell: ({ project }) => <div className="rd-inline-actions">
+      {!historyWeek && editable(project) &&
+        <Button size="sm" variant="outline" onClick={() => setPanel({ project, tab: 'edit' })}>编辑周会</Button>}
+      <Button size="sm" variant="ghost" onClick={() => setPanel({ project, tab: 'history' })}>周会记录</Button>
+    </div> },
+  ];
   return <>
     <div className="rd-weekly-toolbar">
       <Button size="sm" variant="ghost" onClick={() => move(-1)}>上一周</Button>
@@ -139,27 +174,16 @@ export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
         <RdSelect aria-label="筛选是否需要周会" value={filter} onValueChange={setFilter}
           options={[{ value: 'all', label: '全部' }, { value: 'yes', label: '需要周会' }, { value: 'no', label: '不需要周会' }]} />
       </div>
+      <WorkbenchColumnToggle columns={columns.map(({ key, header }) => ({
+        key, label: String(header), locked: key === 'project',
+      }))} visibility={visibility} onChange={updateVisibility}
+        presets={[{ id: 'reset', label: '恢复默认', visibility: {} }]} />
     </div>
     {historyWeek && loaded?.error ? <p role="alert">{loaded.error}</p> : pending ?
       <p role="status">正在加载周快照…</p> : <>
     <div style={{ overflowX: 'auto' }}>
       <WorkbenchDataTable<ProjectRow> label="周会看板" rows={page.rows} rowKey={row => row.project.id}
-        empty={historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目'} pagination={null} columns={[
-          { key: 'project', header: '项目名称', cell: ({ project }) => (
-            <button type="button" className="rd-row-link rd-cell-clamp-2" title={project.n} onClick={() => open(project)}>{project.n}</button>
-          ) },
-          { key: 'owner', header: '负责人', cell: ({ owner }) => <span className="rd-col-nowrap">{owner || '—'}</span> },
-          { key: 'stage', header: '阶段', cell: ({ project }) => <span className="rd-col-nowrap">{project.st || '—'}</span> },
-          ...weeklyFields.map(({ key, label }) => ({ key, header: label, cell: ({ project }: ProjectRow) =>
-            key === 'required' ? <span className="rd-col-nowrap"><StatusPill tone={values(project)?.required ? 'info' : 'neutral'}>
-              {choices.find(c => c.value === meeting(values(project)?.required))?.label}</StatusPill></span>
-              : <div className="rd-cell-clamp-2" title={values(project)?.[key] || undefined} style={{ minWidth: 150, maxWidth: 320 }}>{values(project)?.[key] || '—'}</div> })),
-          { key: 'actions', header: '操作', cell: ({ project }) => <div className="rd-inline-actions">
-            {!historyWeek && editable(project) &&
-              <Button size="sm" variant="outline" onClick={() => setPanel({ project, tab: 'edit' })}>编辑周会</Button>}
-            <Button size="sm" variant="ghost" onClick={() => setPanel({ project, tab: 'history' })}>周会记录</Button>
-          </div> },
-        ]} />
+        empty={historyWeek && !reports.length ? '该周暂无快照' : '当前筛选条件下暂无项目'} pagination={null} columns={columns.filter(c => c.key === 'project' || visibility[c.key] !== false)} />
     </div>
     {page.pagination}
     </>}

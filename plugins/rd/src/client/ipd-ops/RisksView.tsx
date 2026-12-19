@@ -1,7 +1,6 @@
 import { useDictionary } from '../admin-config/runtime';
 import { ownerFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { personName } from '../../shared/ipd-ops/person';
-import { canEdit, fieldOptions } from './writeback';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -246,27 +245,25 @@ export function RisksView({
   };
 
   const synced = editing?.sourceSystem === 'meegle';
-  const isDrawerReadOnly = readOnly || (synced && !editing.writebackEnabled);
+  const isDrawerReadOnly = readOnly;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly || (isDrawerReadOnly ? !formOwner : !formTitle.trim())) return;
+    if (readOnly || busy || !formTitle.trim()) return;
     setBusy(true);
     setDrawerError(null);
     try {
       if (editing) {
         const updated = await onUpdateRisk(editing.id, {
-          ...(canEdit(editing, 'title') && { title: formTitle.trim() }),
-          ...(canEdit(editing, 'risk_level') && { riskLevel: formLevel }),
-          ...(canEdit(editing, 'mitigation_plan') && { mitigationPlan: formMitigation.trim() }),
+          ...(formTitle !== editing.title && { title: formTitle.trim() }),
+          ...(formLevel !== editing.riskLevel && { riskLevel: formLevel }),
+          ...(formMitigation !== editing.mitigationPlan && { mitigationPlan: formMitigation.trim() }),
           ...(formOwner && ownerFields(formOwner)),
-          ...(!synced && {
-            ...(riskType && { riskType }),
-            description: formDesc.trim(),
-            projectId: formProjectId.trim() || null,
-            status: formStatus,
-            dueDate: formDueDate || null,
-          }),
+          ...(riskType && riskType !== editing.riskType && { riskType }),
+          ...(formDesc !== editing.description && { description: formDesc.trim() }),
+          ...(formProjectId !== (editing.projectId ?? '') && { projectId: formProjectId.trim() || null }),
+          ...(formStatus !== editing.status && { status: formStatus }),
+          ...(formDueDate !== (editing.dueDate ?? '') && { dueDate: formDueDate || null }),
           lockVersion: editing.lockVersion,
         });
         setData((prev) => prev ? { ...prev, items: prev.items.map((x) => (x.id === updated.id ? updated : x)) } : prev);
@@ -459,16 +456,16 @@ export function RisksView({
         onClose={() => setDrawerOpen(false)}
       >
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {synced && isDrawerReadOnly && (
+          {synced && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
-              <Lock size={13} aria-hidden />
-              <span>{readOnly ? '该风险同步自飞书项目，当前仅支持只读查看。' : '责任人可在本地改派，其他飞书字段只读。'}</span>
+              {readOnly && <><Lock size={13} aria-hidden />只读</>}
+              <span>{editing.localEditedFields?.length ? '本地已修改（防同步覆盖）' : '飞书同步 · 修改仅保存在本地'}</span>
             </div>
           )}
           {drawerError && <Alert variant="destructive">{drawerError}</Alert>}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span>风险类型</span>
-            <RdSelect aria-label="风险类型" disabled={synced || isDrawerReadOnly} value={riskType} onValueChange={setRiskType}
+            <RdSelect aria-label="风险类型" disabled={isDrawerReadOnly} value={riskType} onValueChange={setRiskType}
               options={[...(!editing?.riskType ? [{ value: '', label: '未指定' }] : []),
                 ...types.choices([], editing?.riskType)]} />
           </label>
@@ -478,7 +475,7 @@ export function RisksView({
               type="text"
               aria-label="风险标题"
               required
-              disabled={isDrawerReadOnly || !canEdit(editing, 'title')}
+              disabled={isDrawerReadOnly}
               value={formTitle}
               onChange={(e) => setFormTitle(e.target.value)}
               style={{ ...INPUT_STYLE, width: '100%' }}
@@ -489,18 +486,18 @@ export function RisksView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险等级</span>
               <RdSelect
                 aria-label="风险等级"
-                disabled={isDrawerReadOnly || !canEdit(editing, 'risk_level')}
+                disabled={isDrawerReadOnly}
                 value={formLevel}
                 onValueChange={(v) => setFormLevel(v as IpdRiskLevel)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
-                options={fieldOptions(editing, 'risk_level', IPD_RISK_LEVELS, formLevel, IPD_RISK_LEVEL_LABELS)}
+                options={IPD_RISK_LEVELS.map(value => ({ value, label: IPD_RISK_LEVEL_LABELS[value] }))}
               />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>状态</span>
               <RdSelect
                 aria-label="风险状态"
-                disabled={synced || isDrawerReadOnly}
+                disabled={isDrawerReadOnly}
                 value={formStatus}
                 onValueChange={(v) => setFormStatus(v as IpdRiskStatus)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -513,7 +510,7 @@ export function RisksView({
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>关联项目</span>
               <RdSelect
                 aria-label="风险关联项目"
-                disabled={synced || isDrawerReadOnly || Boolean(projectId)}
+                disabled={isDrawerReadOnly || Boolean(projectId)}
                 value={formProjectId}
                 onValueChange={setFormProjectId}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -528,7 +525,7 @@ export function RisksView({
               <input
                 type="date"
                 aria-label="风险截止日期"
-                disabled={synced || isDrawerReadOnly}
+                disabled={isDrawerReadOnly}
                 value={formDueDate}
                 onChange={(e) => setFormDueDate(e.target.value)}
                 style={{ ...INPUT_STYLE, width: '100%' }}
@@ -546,7 +543,7 @@ export function RisksView({
             <Textarea
               rows={3}
               aria-label="缓解措施"
-              disabled={isDrawerReadOnly || !canEdit(editing, 'mitigation_plan')}
+              disabled={isDrawerReadOnly}
               value={formMitigation}
               onChange={(e) => setFormMitigation(e.target.value)}
               style={TEXTAREA_STYLE}
@@ -557,7 +554,7 @@ export function RisksView({
             <Textarea
               rows={3}
               aria-label="风险描述"
-              disabled={synced || isDrawerReadOnly}
+              disabled={isDrawerReadOnly}
               value={formDesc}
               onChange={(e) => setFormDesc(e.target.value)}
               style={TEXTAREA_STYLE}
@@ -573,9 +570,9 @@ export function RisksView({
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>关闭</button>
-              {(!isDrawerReadOnly || (!readOnly && formOwner)) && (
+              {!isDrawerReadOnly && (
                 <button type="submit" disabled={busy} style={PRIMARY_BTN_STYLE}>
-                  {busy ? '保存中…' : isDrawerReadOnly ? '保存责任人' : editing ? '保存修改' : '确认登记'}
+                  {busy ? '保存中…' : editing ? '保存修改' : '确认登记'}
                 </button>
               )}
             </div>
@@ -595,7 +592,7 @@ export function RisksView({
               }}
             >
               <span>风险编号：{editing.riskCode}</span>
-              <span>同步来源：{synced ? (editing.writebackEnabled ? '飞书同步' : '飞书只读') : '本地登记'}</span>
+              <span>同步来源：{synced ? '飞书同步' : '本地登记'}</span>
             </div>
           ) : null}
         </form>
