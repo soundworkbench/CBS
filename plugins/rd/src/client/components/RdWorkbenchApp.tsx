@@ -33,17 +33,15 @@ import {
   buildSigninRedirectUrl, useLegacyRdRedirect, useWorkbenchCurrentUser, useWorkbenchRouter,
 } from './useWorkbenchRouter';
 import type { BuildWorkbenchSheetArgs, SheetState } from './WorkbenchDrawers';
-import {
-  navigateFromCommandPaletteItem,
-  navigateFromWorkboxTarget,
-  WorkbenchMainContent,
-} from './WorkbenchMainContent';
+import { navigateFromCommandPaletteItem, navigateFromWorkboxTarget, WorkbenchMainContent } from './WorkbenchMainContent';
 import { WorkbenchOverlays } from './WorkbenchOverlays';
+import { deferPanel } from '../deferPanel';
 import {
-  GtmHubView, PlmView, OverviewView, CbbShelfView, InsightsView, ProjectDetailPage, McpSettingsView,
-  SignoffPage, useSignoffTarget, useWorkbenchPrefetch,
+  GtmHubView, PlmView, OverviewView, CbbShelfView, InsightsView, ProjectDetailPage,
+  SignoffPage, useSignoffTarget, useWorkbenchPrefetch, preloadPanelRoute,
 } from './workbenchPanels';
-export { preloadRoute } from './workbenchPanels';
+const McpSettingsView = deferPanel(() => import('../mcp/McpSettingsView').then(m => m.McpSettingsView));
+export const preloadRoute = (path: string) => preloadPanelRoute(path, McpSettingsView);
 
 export interface RdWorkbenchAppProps {
   initialNav?: NavKey;
@@ -98,7 +96,7 @@ function RdWorkbenchView({
   apiClient,
 }: RdWorkbenchAppProps & { apiClient: ReturnType<typeof useAPIClient> | null }) {
   const { capabilities, roles, userId } = useWorkbenchCapabilities();
-  const handlePrefetchItem = useWorkbenchPrefetch(apiClient);
+  const handlePrefetchItem = useWorkbenchPrefetch(apiClient, preloadRoute);
   const injectedApiRef = useRef<unknown>(undefined);
   if (apiClient && injectedApiRef.current !== apiClient) {
     injectedApiRef.current = apiClient;

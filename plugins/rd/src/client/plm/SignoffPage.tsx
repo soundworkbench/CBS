@@ -44,7 +44,7 @@ function ReviewForm({ ecr }: { ecr: Summary }) {
     <Fields title="库存处置与影响评估" rows={[
       ['库存数量', plan?.currentStock], ['在途采购', plan?.inTransitPo], ['供应商在制', plan?.supplierWip],
       ['处置方案', plan?.disposition], ['模具费用', ecr.moldCostEst], ['呆滞估值', ecr.obsoleteStockEst],
-      ['预计周期', ecr.cycleDaysEst + ' 天'], ['评估人', ecr.evaluator], ['评估意见', ecr.evalNote],
+      ['预计周期', ecr.cycleDaysEst == null ? null : ecr.cycleDaysEst + ' 天'], ['评估人', ecr.evaluator], ['评估意见', ecr.evalNote],
       ['通知部门', ecr.notifyDepartments?.join('、')], ['通告状态', ecr.notifyStatus === 'notified' ? '已通告' : '未通告'],
       ['关联 ECN', ecr.convertedEcnNo],
     ]} />

@@ -25,6 +25,7 @@ it('posts the personal decision and updates all reviewers without fetching workb
   });
   const ui = render(<SignoffPage client={{ request } as any} ecrId="ECR-1" />);
   expect(await ui.findByText('原材料')).toBeTruthy();
+  expect(ui.getByText('预计周期').nextElementSibling?.textContent).toBe('—');
   expect(ui.getByText('测试乙')).toBeTruthy();
   expect(ui.getAllByRole('button')).toHaveLength(2);
   fireEvent.change(ui.getByLabelText('会签意见'), { target: { value: '检查通过' } });
@@ -35,6 +36,15 @@ it('posts the personal decision and updates all reviewers without fetching workb
   }));
   expect(request).toHaveBeenCalledTimes(3);
   expect(ui.queryAllByRole('button')).toHaveLength(0);
+});
+
+it.each([undefined, null, {}])('renders an empty audit list for incomplete logs (%j)', async logs => {
+  const request = vi.fn(async () => ({ data: { data: {
+    enabled: false, rule: { version: 0, dry_run: true, daily: true, immediate: true }, logs,
+  } } }));
+  const ui = render(<SignoffReminderRules client={{ request } as any} />);
+  expect(await ui.findByText('暂无记录')).toBeTruthy();
+  expect(ui.getByText('保存规则')).toBeTruthy();
 });
 
 it('uses the preview-only action from the administration panel', async () => {

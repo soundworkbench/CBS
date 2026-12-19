@@ -8,7 +8,7 @@ interface Log extends Rule {
   id: string; time: string; operator: string; trigger?: 'immediate' | 'daily' | 'manual';
   pending: number; sent: number; skipped: number; failed: number; ecrNo?: string;
 }
-interface Settings { enabled: boolean; rule: Rule; logs: Log[] }
+interface Settings { enabled: boolean; rule: Rule; logs?: Log[] }
 const labels = { immediate: '发起会签时提醒', daily: '每日 09:00 催办（北京时间）', dry_run: '仅预演' };
 const triggers = { immediate: '发起会签', daily: '每日催办', manual: '手动执行' };
 
@@ -17,6 +17,7 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
   const [draft, setDraft] = useState<Rule>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const logs = Array.isArray(state?.logs) ? state.logs : [];
   async function load(mode: 'read' | 'save' | 'preview', signal?: AbortSignal) {
     setBusy(true);
     setMessage('');
@@ -69,7 +70,7 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
       <Table><TableHeader><TableRow>
         {['时间', '操作人', '来源', '模式', '配置或执行结果'].map(title => <TableHead key={title}>{title}</TableHead>)}
       </TableRow></TableHeader><TableBody>
-        {state.logs.map(log => <TableRow key={log.id}>
+        {logs.map(log => <TableRow key={log.id}>
           <TableCell>{new Date(log.time).toLocaleString('zh-CN')}</TableCell>
           <TableCell>{log.operator}</TableCell>
           <TableCell>{log.trigger ? triggers[log.trigger] : '配置更新'}</TableCell>
@@ -79,7 +80,7 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
             : '即时' + (log.immediate ? '开启' : '关闭') + ' · 每日' + (log.daily ? '开启' : '关闭')}</TableCell>
         </TableRow>)}
       </TableBody></Table>
-      {!state.logs.length && <p>暂无记录</p>}
+      {!logs.length && <p>暂无记录</p>}
     </div>}
   </section>;
 }

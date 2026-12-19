@@ -15,7 +15,6 @@ export const OverviewView = deferPanel(() => import('./OverviewView').then(m => 
 export const CbbShelfView = deferPanel(() => import('./CbbShelfView').then(m => m.CbbShelfView));
 export const InsightsView = deferPanel(() => import('./InsightsView').then(m => m.InsightsView));
 export const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').then(m => m.ProjectDetailPage));
-export const McpSettingsView = deferPanel(() => import('../mcp/McpSettingsView').then(m => m.McpSettingsView));
 export const SignoffPage = deferPanel(() => import('../plm/SignoffPage').then(m => m.SignoffPage));
 
 export function signoffTarget(pathname: string, search: string) {
@@ -47,14 +46,14 @@ const panels = {
   overview: OverviewView,
   cbb: CbbShelfView,
   insights: InsightsView,
-  mcp: McpSettingsView,
 };
 
-export function preloadRoute(path: string) {
+export function preloadPanelRoute(path: string, mcp: { preload: () => Promise<unknown> }) {
   const [pathname, rawSearch = ''] = path.split(/[?#]/);
   if (signoffTarget(pathname, rawSearch) !== undefined) return SignoffPage.preload();
   const tab = rawSearch ? (new URLSearchParams(rawSearch).get('tab') ?? undefined) : undefined;
   const route = readInitialRoute(undefined, { pathname, search: rawSearch ? `?${rawSearch}` : '', hash: '' });
+  if (route.nav === 'mcp') return mcp.preload();
   const panel = panels[route.nav].preload();
   if (route.projectDetailId) {
     return Promise.all([
@@ -77,7 +76,7 @@ export function preloadRoute(path: string) {
   return panel;
 }
 
-export function useWorkbenchPrefetch(apiClient: APIClientLike | null) {
+export function useWorkbenchPrefetch(apiClient: APIClientLike | null, preloadRoute: (path: string) => Promise<unknown>) {
   const { capabilities, roles, userId, loaded: accessLoaded } = useWorkbenchCapabilities();
   const viewer = useShellViewer();
   const effectiveUserId = userId ?? viewer?.viewerKey ?? null;
@@ -103,7 +102,7 @@ export function useWorkbenchPrefetch(apiClient: APIClientLike | null) {
         preload: preloadRoute,
       });
     },
-    [viewer, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, apiClient],
+    [viewer, effectiveUserId, effectiveRoles, capabilities.canViewBusinessFinancials, apiClient, preloadRoute],
   );
 
   useEffect(() => {

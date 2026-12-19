@@ -295,7 +295,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             }
             const actor = await resolveTrustedAccessActor(ctx, db);
             const hasBlueprintRole =
-              actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);
+              !ctx.state.feishuOidcSignoff && actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);
             if (!hasBlueprintRole) {
               sendError(ctx, 403, 'FORBIDDEN_BLUEPRINT_ROLE', '当前角色无权查看系统蓝图');
             } else {
@@ -678,7 +678,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       };
     }
     for (const [name, handler] of Object.entries(actions)) {
-      if (personalActions.has(name)) continue;
+      if (personalActions.has(name) || name === 'systemOverview') continue;
       actions[name] = async (ctx, next) => {
         if (await isSignoffSession(ctx, this.db)) {
           return sendError(ctx, 403, 'SIGNOFF_ONLY', '仅可访问本人会签记录');

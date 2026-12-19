@@ -125,13 +125,6 @@ export function registerReadAccess(plugin: Plugin) {
   if (typeof resourcer.use === 'function') {
     resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
       const table = ctx.action?.resourceName;
-      if (ctx.state?.currentUser?.id && (
-          (table?.startsWith('rd_') && !await hasRdAccount(ctx, plugin.db)) ||
-          (table === 'rdWorkbench' && LOGGED_IN_ACTIONS.includes(ctx.action.actionName) &&
-            !personalActions.has(ctx.action.actionName) && !await hasRdAccount(ctx, plugin.db)) ||
-          (table === 'workbenchShell' && ctx.action.actionName === 'search' && await isSignoffSession(ctx, plugin.db)))) {
-        return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
-      }
       if (MCP_READONLY_CONFIG_TABLES.includes(table)) {
         let actor;
         try {
@@ -141,9 +134,18 @@ export function registerReadAccess(plugin: Plugin) {
             return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
           }
         }
-        if (actor?.rolesVerifiedFromDb && actor.effectiveRoles.includes('mcp_readonly') &&
+        if (!ctx.state.feishuOidcSignoff && actor?.rolesVerifiedFromDb && actor.effectiveRoles.includes('mcp_readonly') &&
             ['list', 'get'].includes(ctx.action.actionName)) return next();
         return sendError(ctx, 403, 'FORBIDDEN', '请通过配置中心访问');
+      }
+      // The blueprint handler authenticates guests and verifies its own DB role allowlist.
+      const action = ctx.action?.actionName;
+      const needsAccount = table?.startsWith('rd_') || (table === 'rdWorkbench' &&
+        action !== 'systemOverview' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
+      if (ctx.state?.currentUser?.id && (
+          (needsAccount && !await hasRdAccount(ctx, plugin.db)) ||
+          (table === 'workbenchShell' && action === 'search' && await isSignoffSession(ctx, plugin.db)))) {
+        return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
       }
       if (!projectCollection(table) || !['list', 'get'].includes(ctx.action.actionName)) return next();
       if (!ctx.state.currentUser?.id || ctx.state.currentUser.isGuest) {

@@ -6,7 +6,7 @@ import { nextReminderDelay, runReminders, saveRule } from '../src/server/plm/sig
 
 function fixture() {
   const key = 'a'.repeat(64);
-  const directory = { active: true, member_key: key, linked_user_id: null as string | null, display_name: '测试甲' };
+  const directory = { active: true, member_key: key, linked_user_id: null as string | number | null, display_name: '测试甲' };
   const node = { nodeId: 'n1', status: 'pending', assigneeMemberKey: key, assigneeName: '测试甲', roleLabel: '质量', required: true };
   const other = { ...node, nodeId: 'n2', assigneeMemberKey: 'b'.repeat(64), assigneeName: '测试乙' };
   const row = { id: 1, ecr_no: 'ECR-1', status: 'in_review', title: '样品换料', applicant_user_id: '2',
@@ -87,6 +87,17 @@ describe('personal ECR signoff', () => {
     expect((await call('plmEcrSignoffSummary')).status).toBe(403);
     expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
   });
+  it('accepts only the same numeric directory ID and rejects guest-only membership', async () => {
+    const { directory, call, models, state } = fixture();
+    directory.linked_user_id = 9;
+    expect((await call('plmEcrSignoffSummary')).status).toBe(403);
+    directory.linked_user_id = 8;
+    expect((await call('plmEcrSignoffSummary')).status).toBe(200);
+    models.rolesUsers.findAll = async () => [{ roleName: 'guest' }];
+    state.currentUser = { id: 9 };
+    state.feishuOidcSignoff.userId = directory.linked_user_id = 9;
+    expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
+  });
   it.each(['applicant_user_id', 'submitted_by_user_id'] as const)('enforces SoD for %s', async field => {
     const { call, row, audit } = fixture();
     row[field] = '8';
@@ -96,6 +107,33 @@ describe('personal ECR signoff', () => {
 });
 
 describe('ECR reminders', () => {
+  it('keeps signoff sessions out of management and records only safe operator labels', async () => {
+    const { state, models, call, audit } = fixture();
+    models.rolesUsers.findAll = async () => [{ roleName: 'admin' }];
+    const rule = { version: 0, immediate: true, daily: true, dry_run: true };
+    expect((await call('plmEcrReminderConfigure', rule)).status).toBe(403);
+    expect(audit).toHaveLength(0);
+    delete state.feishuOidcSignoff;
+    expect((await call('plmEcrReminderConfigure', rule)).status).toBe(200);
+    expect(audit[0]).toMatchObject({ actor_user_id: '8', actor_name: '测试甲' });
+    state.currentUser.nickname = '<invalid>';
+    expect((await call('plmEcrReminderConfigure', { ...rule, version: 1 })).status).toBe(200);
+    expect(audit[0].actor_name).toBe('治理管理员');
+  });
+  it('matches numeric linked IDs to string assignments without redirecting mismatched reminders', async () => {
+    const { db, node, other, directory, models } = fixture();
+    other.status = 'approved';
+    Object.assign(node, { assigneeUserId: '8' });
+    directory.linked_user_id = 8;
+    models.users = { findOne: vi.fn(async () => ({ feishuOpenId: 'demo-target' })) };
+    await saveRule(db, { version: 0, immediate: true, daily: true, dry_run: false }, '3');
+    const options = { env: { RD_ECR_SIGNOFF_REMINDER_ENABLED: 'true' } };
+    await runReminders(db, 'daily', {}, options);
+    expect(models.users.findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { id: '8' } }));
+    directory.linked_user_id = 9;
+    await runReminders(db, 'daily', {}, options);
+    expect(models.users.findOne).toHaveBeenCalledTimes(1);
+  });
   it('uses 09:00 Asia/Shanghai across calendar boundaries', () => {
     expect(nextReminderDelay(Date.parse('2026-12-31T00:59:59Z'))).toBe(1000);
     expect(nextReminderDelay(Date.parse('2026-12-31T01:00:00Z'))).toBe(86400000);

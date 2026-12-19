@@ -5,6 +5,7 @@ import { runInIpdOpsTransaction } from '../ipd-ops/errors';
 import { dispatchFeishuCardSafely, type FeishuDispatchOptions } from '../collab-ops/feishu-dispatch-guard';
 import { hasFeishuAppDirectAuth } from '../collab-ops/feishu-open-client';
 import { getOrgConfig } from '../org-config';
+import { safeDisplayName } from '../pii-guard';
 import { PlmServiceError, toPlain } from './common';
 import { mapEcrRow } from './ecr-mapper';
 import { isValidAssigneeName } from './ecr-review-helpers';
@@ -35,7 +36,7 @@ export async function reminderSettings(db: Database) {
   }) };
 }
 
-export async function saveRule(db: Database, body: unknown, actorId: string) {
+export async function saveRule(db: Database, body: unknown, actorId: string, actorName = '') {
   const parsed = config.safeParse(body);
   if (!parsed.success) throw new PlmServiceError('INVALID_REMINDER', 400, '催办配置无效');
   await runInIpdOpsTransaction(db, ruleAction, async transaction => {
@@ -46,7 +47,7 @@ export async function saveRule(db: Database, body: unknown, actorId: string) {
     }
     // The append-only event is both the new configuration and its audit record.
     await audit(db).create({
-      action: ruleAction, actor_user_id: actorId, actor_name: '治理管理员', created_at: new Date(),
+      action: ruleAction, actor_user_id: actorId, actor_name: safeDisplayName(actorName) ?? '治理管理员', created_at: new Date(),
       detail_json: { ...parsed.data, version: before.version + 1 },
     }, { transaction });
   });
@@ -58,8 +59,10 @@ async function recipient(db: Database, node: PlmEcrReviewNode) {
     const [rows] = await db.sequelize.query(
       'SELECT linked_user_id FROM rd_org_directory_members WHERE active AND member_key=$1',
       { bind: [node.assigneeMemberKey] });
-    if (!rows.length || (id && id !== rows[0].linked_user_id)) return null;
-    id = rows[0].linked_user_id;
+    if (!rows.length) return null;
+    const linkedId = String(rows[0].linked_user_id ?? '');
+    if (id && String(id) !== linkedId) return null;
+    id = linkedId;
     // Optional server-side directory adapter for employees without a local user.
     if (!id) return db.resolveFeishuRecipient?.(node.assigneeMemberKey) ?? null;
   }

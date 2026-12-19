@@ -38,10 +38,15 @@ export async function isSignoffSession(ctx: ActionContext, db: Database) {
 // Otherwise the active directory record must be explicitly linked to the host user.
 export async function personalActor(ctx: ActionContext, db: Database) {
   const { userId, name } = getActorFromContext(ctx);
-  if (!userId || ctx.state.currentUser?.isGuest || ctx.state.sourceChannel === 'mcp') forbidden();
+  const user = ctx.state?.currentUser;
+  if (!userId || user?.isGuest || ctx.state.sourceChannel === 'mcp' ||
+      [userId, user?.username].some(value => /^(guest|anonymous)$/i.test(String(value).trim()))) forbidden();
   const claim = oidcSession.safeParse(ctx.state.feishuOidcSignoff);
   if (ctx.state.feishuOidcSignoff && (!claim.success || String(claim.data.userId) !== userId)) forbidden();
-  return { userId, name: safeDisplayName(name) ?? '会签人', internal: await hasRdAccount(ctx, db),
+  const result = await queryCanonicalDbRoles(db, userId, ctx);
+  if (result.hasOnlyGuestRole || result.dbQueryFailed) forbidden();
+  const internal = !claim.success && result.verifiedFromDb && result.roles.some(role => rdRoles.has(role));
+  return { userId, name: safeDisplayName(name) ?? '会签人', internal,
     memberKey: claim.success ? claim.data.memberKey : null };
 }
 export type PersonalActor = Awaited<ReturnType<typeof personalActor>>;
@@ -58,7 +63,7 @@ export async function signerDirectory(db: Database, actor: PersonalActor, transa
   const row = rows[0];
   if (rows.length !== 1 || row.active !== true ||
       (actor.memberKey && row.member_key !== actor.memberKey) ||
-      (row.linked_user_id && row.linked_user_id !== actor.userId)) forbidden();
+      (row.linked_user_id != null && String(row.linked_user_id) !== actor.userId)) forbidden();
   return { key: String(row.member_key), name: String(row.display_name) };
 }
 

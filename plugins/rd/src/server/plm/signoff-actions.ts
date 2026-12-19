@@ -1,5 +1,5 @@
 import type { Database } from '@nocobase/database';
-import { getQueryString, getRequestBody, sendError } from '../auth-helpers';
+import { getActorFromContext, getQueryString, getRequestBody, sendError } from '../auth-helpers';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError } from '../access-control/errors';
 import { SUNSET_MANAGER_ROLES } from '../wave4-readiness/sunset-controls';
@@ -30,13 +30,14 @@ export function signoffActions(db: Database): Record<string, ResourcerActionHand
     };
   }
 
-  function manager(method: string, execute: (body: unknown, id: string) => Promise<unknown>) {
+  function manager(method: string, execute: (body: unknown, id: string, name: string) => Promise<unknown>) {
     return endpoint(method, async ctx => {
       const actor = await resolveTrustedAccessActor(ctx, db);
-      if (!actor.rolesVerifiedFromDb || !actor.effectiveRoles.some(role => SUNSET_MANAGER_ROLES.has(role))) {
+      if (ctx.state.feishuOidcSignoff || !actor.rolesVerifiedFromDb ||
+          !actor.effectiveRoles.some(role => SUNSET_MANAGER_ROLES.has(role))) {
         throw new PlmServiceError('FORBIDDEN', 403, '仅限管理员或 PMO');
       }
-      return execute(getRequestBody(ctx), actor.userId);
+      return execute(getRequestBody(ctx), actor.userId, getActorFromContext(ctx).name);
     });
   }
 
@@ -49,8 +50,8 @@ export function signoffActions(db: Database): Record<string, ResourcerActionHand
       return { ok: true };
     }),
     plmEcrReminderSettings: manager('GET', () => reminderSettings(db)),
-    plmEcrReminderConfigure: manager('POST', async (body, id) => {
-      await saveRule(db, body, id);
+    plmEcrReminderConfigure: manager('POST', async (body, id, name) => {
+      await saveRule(db, body, id, name);
       return reminderSettings(db);
     }),
     plmEcrReminderRun: manager('POST', async (body, id) => {
