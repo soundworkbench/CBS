@@ -4,7 +4,7 @@ import type { APIClientLike } from '@nocobase/client';
 import type { SelectablePart } from '../../shared/part-selector';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
-import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
+import { useWorkbenchCapabilities, useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { createPartSelectorApi } from '../part-selector/partSelectorApi';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -113,6 +113,7 @@ export function PlmView({
   onToast,
   onOpenCommandPalette,
 }: PlmViewProps) {
+  const { capabilities: { canManageVault, canViewBom } } = useWorkbenchCapabilities();
   const canWrite = useWorkbenchRoleAccess(WORKBENCH_WRITE_ALLOWED_ROLES);
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
   const [partDetailRevision, setPartDetailRevision] = useState(0);
@@ -178,7 +179,8 @@ export function PlmView({
 
   // Sync live drawer payload whenever activeDrawer or underlying data changes
   useEffect(() => {
-    if ((!canWrite && ws.activeDrawer?.kind === 'baseline' && ws.activeDrawer.mode === 'freeze')
+    if ((!canManageVault && ['vault_upload', 'pkg_create', 'pkg_detail'].includes(ws.activeDrawer?.kind ?? ''))
+      || (!canWrite && ws.activeDrawer?.kind === 'baseline' && ws.activeDrawer.mode === 'freeze')
       || (!canEditPartMaster && ws.activeDrawer?.kind === 'part' && ws.activeDrawer.engineeringOnly)) {
       ws.setActiveDrawer(null);
       onOpenDrawer(null, true);
@@ -239,6 +241,7 @@ export function PlmView({
     }
   }, [
     canWrite,
+    canManageVault,
     canEditPartMaster,
     refreshPartDetail,
     ws.activeDrawer,
@@ -298,7 +301,7 @@ export function PlmView({
       新料查重申请
     </button>
   );
-  const vaultUpload = canWrite && ws.tab === 'cad' && ws.vaultSubTab === 'vault' && (
+  const vaultUpload = canManageVault && ws.tab === 'cad' && ws.vaultSubTab === 'vault' && (
     <button
       type="button"
       className="cs-btn cs-btn--primary"
@@ -354,7 +357,7 @@ export function PlmView({
             </button>
           )}
           {vaultUpload}
-          {canWrite && ws.tab === 'cad' && ws.vaultSubTab === 'packages' && (
+          {canManageVault && ws.tab === 'cad' && ws.vaultSubTab === 'packages' && (
             <button
               type="button"
               className="cs-btn cs-btn--primary"
@@ -468,7 +471,8 @@ export function PlmView({
 
         {ws.tab === 'parts' && !partSapCode && !selectorOpen && optimization &&
           <OptimizationPanel mode={partsMode} client={apiClient} />}
-        {(ws.tab === 'bom' || (ws.tab === 'parts' && !optimization && (keepLedger || (!partSapCode && !selectorOpen)))) && (
+        {ws.tab === 'bom' && !canViewBom && <div className="plm-empty">当前角色无权查看工程 BOM</div>}
+        {((ws.tab === 'bom' && canViewBom) || (ws.tab === 'parts' && !optimization && (keepLedger || (!partSapCode && !selectorOpen)))) && (
           <div ref={ledgerRef} hidden={keepLedger}>
             <PlmBomTree
               bomSummaries={ws.overview?.bomSummaries ?? []}

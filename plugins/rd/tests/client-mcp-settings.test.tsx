@@ -62,6 +62,7 @@ function makeMockApiClient(options: {
             data: {
               endpointPath: options.endpointPath ?? '/mcp',
               canManageTeam: options.canManageTeam ?? false,
+              canManageMcpKeys: options.canManageTeam ?? false,
               canViewFinancials: options.canViewFinancials ?? false,
               canWrite: options.canWrite ?? true,
               items: [...keysState],
@@ -213,6 +214,8 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
       expect(screen.getByRole('heading', { level: 1, name: 'MCP 接入' })).toBeTruthy();
     });
 
+    expect(screen.queryByTestId('mcp-open-create-key-btn')).toBeNull();
+    expect(screen.queryByTestId('mcp-inline-create-btn')).toBeNull();
     // Dynamic endpoint URL uses live window.location.origin + /mcp
     const expectedUrl = `${window.location.origin}/mcp`;
     expect(resolveMcpEndpointUrl('/mcp')).toBe(expectedUrl);
@@ -266,7 +269,7 @@ describe('MCP Self-Service Settings View (#85 Track 2)', () => {
   });
 
   it('supports creating a personal key, one-time plaintext reveal with snippet auto-fill toggle, and revoking with confirmation', async () => {
-    const client = makeMockApiClient({ canManageTeam: false, canViewFinancials: false });
+    const client = makeMockApiClient({ canManageTeam: true, canViewFinancials: false });
     const toastSpy = vi.fn();
 
     render(

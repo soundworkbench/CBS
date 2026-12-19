@@ -247,6 +247,7 @@ export function McpSettingsView({
 
   // Primary state from mcpKeysList
   const [endpointPath, setEndpointPath] = useState<string>(() => initialKeysRes?.endpointPath || '/mcp');
+  const [canManageMcpKeys, setCanManageMcpKeys] = useState(initialKeysRes?.canManageMcpKeys === true);
   const [canManageTeam, setCanManageTeam] = useState<boolean>(() => Boolean(initialKeysRes?.canManageTeam));
   const [canViewFinancials, setCanViewFinancials] = useState<boolean>(() => Boolean(initialKeysRes?.canViewFinancials));
   const [canWrite, setCanWrite] = useState<boolean>(() => Boolean(initialKeysRes?.canWrite));
@@ -354,6 +355,7 @@ export function McpSettingsView({
         setEndpointPath(res.endpointPath || '/mcp');
         const nextManageTeam = Boolean(res.canManageTeam);
         setCanManageTeam(nextManageTeam);
+        setCanManageMcpKeys(res.canManageMcpKeys === true);
         setCanViewFinancials(Boolean(res.canViewFinancials));
         setCanWrite(Boolean(res.canWrite));
         const list = Array.isArray(res.items) ? res.items : Array.isArray(res.keys) ? res.keys : [];
@@ -695,7 +697,7 @@ export function McpSettingsView({
               <RefreshCw size={13} aria-hidden="true" />
               <span>刷新</span>
             </Button>
-            <Button
+            {canManageMcpKeys && <Button
               variant="default"
               size="sm"
               onClick={openCreateDialog}
@@ -703,7 +705,7 @@ export function McpSettingsView({
             >
               <Plus size={14} aria-hidden="true" />
               <span>创建个人密钥</span>
-            </Button>
+            </Button>}
           </div>
         }
       />
@@ -848,13 +850,13 @@ export function McpSettingsView({
               <div>
                 <h2 className="rd-mcp-card-title">个人密钥</h2>
                 <p className="rd-mcp-card-subtitle">
-                  当前生效 {activeKeyCount} 个 · 建议按设备或客户端独立创建密钥，便于随时按设备吊销
+                  当前生效 {activeKeyCount} 个{canManageMcpKeys ? ' · 建议按设备或客户端独立创建密钥' : ' · 仅管理员可创建密钥'}
                 </p>
               </div>
-              <Button variant="outline" size="sm" onClick={openCreateDialog} data-testid="mcp-inline-create-btn">
+              {canManageMcpKeys && <Button variant="outline" size="sm" onClick={openCreateDialog} data-testid="mcp-inline-create-btn">
                 <Plus size={13} aria-hidden="true" />
                 <span>新建密钥</span>
-              </Button>
+              </Button>}
             </div>
             <div className="rd-mcp-table-wrap">
               <Table aria-label="个人 MCP 密钥台账">
@@ -1525,7 +1527,7 @@ export function McpSettingsView({
       )}
 
       {/* Create Personal Key Dialog */}
-      {createOpen && (
+      {canManageMcpKeys && createOpen && (
         <Overlay
           className="rd-mcp-modal-backdrop"
           aria-labelledby={createTitleId}

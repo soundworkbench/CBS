@@ -16,7 +16,10 @@ vi.mock('../src/client/part-selector/partSelectorApi', async (importOriginal) =>
   ...await importOriginal<typeof import('../src/client/part-selector/partSelectorApi')>(),
   createPartSelectorApi: () => selector,
 }));
-vi.mock('../src/client/access-control/AccessControlContext', () => ({ useWorkbenchRoleAccess: () => true }));
+vi.mock('../src/client/access-control/AccessControlContext', () => ({
+  useWorkbenchRoleAccess: () => true,
+  useWorkbenchCapabilities: () => ({ capabilities: { canManageVault: true, canDownloadVault: true, canViewBom: true } }),
+}));
 vi.mock('../src/client/plm-optimization', () => ({
   OptimizationPanel: ({ mode }: { mode: string }) => <div>{mode}</div>,
 }));

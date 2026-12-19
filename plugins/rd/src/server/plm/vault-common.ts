@@ -1,3 +1,4 @@
+import { parseVaultFileNote } from '../../shared/plm/vault';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -569,7 +570,8 @@ export function mapVaultFileRow(raw: Record<string, any>): PlmVaultFile {
     uploadedBy: String(raw.uploaded_by ?? ''),
     uploadedByUserId: raw.uploaded_by_user_id ? String(raw.uploaded_by_user_id) : null,
     uploadedAt: toIso(raw.uploaded_at ?? raw.createdAt ?? new Date()),
-    note: String(raw.note ?? ''),
+    note: /[{}]|versionDigest|nodeHash|objectHash/i.test(String(raw.note ?? '')) ? '' : String(raw.note ?? ''),
+    metadata: parseVaultFileNote(raw.note, String(raw.file_name ?? '')),
   };
 }
 

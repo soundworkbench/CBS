@@ -26,6 +26,7 @@ function fixture() {
       { project_id: 'X', owner_name: '成员甲乙' },
       { project_id: 'X', source_type: 'customer_complaint', owner_user_id: '17' },
       { project_id: '', source_type: 'customer_complaint', collaborators: ['17'] },
+      { project_id: 'X', source_type: 'customer_complaint', owner_user_id: '18', owner_name: '成员甲' },
     ],
     rd_test_plans: [{ id: 1, project_id: 'H' }, { id: 2, project_id: 'X' }],
     rd_test_plan_runs: [{ plan_id: 1, executed_by: '17' }, { plan_id: 2, executed_by: '18' }],

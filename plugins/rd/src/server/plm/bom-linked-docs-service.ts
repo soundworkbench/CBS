@@ -1,3 +1,4 @@
+import { vaultVisibility } from './vault-access';
 import type { Database } from '@nocobase/database';
 import type {
   BomLinkedDocFileItem,
@@ -46,7 +47,7 @@ async function batchReadPlmFiles(db: Database, sapCodes: string[]): Promise<Reco
       if (!extractSqlRows(reg)[0]?.rel) return [];
       const raw = await db.sequelize.query(
         `SELECT "file_id", "sap_code", "file_name", "file_category", "version", "lifecycle",
-                "drawing_package_id", "drawing_no", "signoff_locked"
+                "drawing_package_id", "drawing_no", "signoff_locked", "note"
          FROM "rd_plm_files"
          WHERE "sap_code" = ANY($1::text[])
            AND COALESCE("lifecycle", 'WIP') <> '已作废'
@@ -154,17 +155,19 @@ async function batchReadActiveExGuardLocks(
 export async function getBomLinkedDocsBatch(
   db: Database,
   rawSapCodes: unknown,
+  roles: readonly string[] = [],
 ): Promise<BomLinkedDocsResponse> {
   const sapCodes = normalizeSapCodes(rawSapCodes);
   if (sapCodes.length === 0) {
     return { items: [], bySapCode: {}, requestedCount: 0 };
   }
 
-  const [fileRows, exLockRows] = await Promise.all([
+  const [allFiles, exLockRows] = await Promise.all([
     batchReadPlmFiles(db, sapCodes),
     batchReadActiveExGuardLocks(db, sapCodes),
   ]);
 
+  const fileRows = allFiles.filter(vaultVisibility(roles).accepts);
   const linkedPkgCodes = Array.from(
     new Set(
       fileRows

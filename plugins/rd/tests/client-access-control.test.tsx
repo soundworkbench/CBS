@@ -86,6 +86,11 @@ function makeAdminProfile(): AccessProfileMeResponse {
     isAdmin: true,
     capabilities: {
       canManageAccess: true,
+      canManageVault: true,
+      canDownloadVault: true,
+      canViewConfidentialVault: true,
+      canViewBom: true,
+      canManageMcpKeys: true,
       canViewBlueprint: true,
       canViewBusinessFinancials: false,
       canFreezeBaseline: true,
@@ -110,6 +115,11 @@ function makeMemberProfile(): AccessProfileMeResponse {
     isAdmin: false,
     capabilities: {
       canManageAccess: false,
+      canManageVault: false,
+      canDownloadVault: false,
+      canViewConfidentialVault: false,
+      canViewBom: true,
+      canManageMcpKeys: false,
       canViewBlueprint: true,
       canViewBusinessFinancials: false,
       canFreezeBaseline: false,
