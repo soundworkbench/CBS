@@ -16,7 +16,7 @@ export function ontologyWords(inChinese: boolean) {
     upstream: '上游关系', downstream: '下游关系', noRelations: '暂无关系', recent: '最近防篡改审计', noOwner: '未指定产线',
     merge: '确认合并到已有实体', create: '确认新建独立主实体', ignore: '忽略误报', target: '合并目标', incoming: '待映射的来源',
     chooseTarget: '选择已有实体', direct: '直接裁决', mergeSearch: '查找合并目标', undoScope: '撤销只会重新打开冲突，已创建的实体和映射会保留。',
-    title: '数智底座', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '底座视图', conflicts: '冲突审批队列', crosswalk: '实体映射台账', audit: '防篡改审计',
+    title: '中枢工作台', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '中枢视图', conflicts: '冲突审批队列', crosswalk: '实体映射台账', audit: '防篡改审计',
     close: '关闭详情', pageCount: '当前页', findCandidate: '在当前页查找候选项', auditEvent: '审计事件', occurredAt: '发生时间',
     auditDescription: '查看操作记录及变更前后的数据。', crosswalkDescription: '按外部系统编号 查询来源与实体的对应关系。',
     reviewState: '审核状态', allStates: '全部状态', conflictKind: '冲突类型', allKinds: '全部类型', fixed: '固定', timeVarying: '时变',
@@ -187,7 +187,7 @@ export function formatRelation(type: string, chinese: boolean) {
 }
 
 const sources: Record<string, string> = {
-  planning: '规划', rd: '研发', insights: '洞察', insight: '洞察', hub: '协作', platform: '数智底座',
+  planning: '规划', rd: '研发', insights: '洞察', insight: '洞察', hub: '协作', platform: '中枢',
   erp: '企业资源计划', plm: '产品生命周期管理', sap: 'SAP',
 };
 

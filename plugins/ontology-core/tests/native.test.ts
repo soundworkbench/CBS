@@ -14,10 +14,20 @@ import { RdReadonlyBridge } from '../src/server/rd-readonly-bridge';
 import { isNativeOntologyResource, NativeStore } from '../src/server/store';
 import { previewReconciliation } from '../src/server/reconciliation';
 
-it('declares nine native collections with separate IDs, temporal columns and indexed URNs', () => {
+it('declares twelve native collections with separate IDs, temporal columns and indexed URNs', () => {
   expect(ONTOLOGY_COLLECTIONS.map((item) => item.name)).toEqual(Object.values(TABLE));
-  expect(ONTOLOGY_COLLECTIONS).toHaveLength(9);
+  expect(ONTOLOGY_COLLECTIONS).toHaveLength(12);
   const byName = (table: string) => ONTOLOGY_COLLECTIONS.find((item) => item.name === table)!;
+  expect(byName(TABLE.snippets).indexes.map(index => index.fields)).toEqual([
+    ['status', 'layer', 'domain_id'], ['snippet_key', 'status'], ['entity_ref', 'status'],
+  ]);
+  expect(byName(TABLE.feedback).indexes.map(index => index.fields)).toEqual([['ref_type', 'ref_id', 'created_at']]);
+  expect(byName(TABLE.metrics).indexes.map(index => index.fields)).toEqual([['domain_id', 'status']]);
+  expect(byName(TABLE.metrics).fields.find(field => field.name === 'metric_code')?.unique).toBe(true);
+  for (const table of [TABLE.snippets, TABLE.metrics, TABLE.feedback]) {
+    expect(byName(table).fields[0]).toMatchObject({ name: 'id', primaryKey: true, type: 'uuid' });
+    expect(isNativeOntologyResource('parent.' + table)).toBe(true);
+  }
   for (const table of [TABLE.models, TABLE.links, TABLE.entities, TABLE.relations]) {
     expect(byName(table).fields.map((field) => field.name)).toEqual(expect.arrayContaining(['valid_at', 'invalid_at', 'created_at', 'expired_at']));
   }
@@ -193,8 +203,20 @@ it('loads the built server in CJS and registers the custom resource and native p
   vm.runInNewContext(js, cjs);
   const PluginClass = (cjs.module.exports as { default: new () => ServerPlugin & { load: () => Promise<void> } }).default;
   await new PluginClass().load();
-  expect(collection).toHaveBeenCalledTimes(9);
+  expect(collection).toHaveBeenCalledTimes(12);
+  expect(cjs.module.exports).toHaveProperty('MetricQueryRegistry');
   expect(define).toHaveBeenCalledWith({ name: 'ontologyWorkbench', actions: expect.objectContaining({
+    mcp: expect.any(Function),
+    searchKnowledge: expect.any(Function),
+    listDomains: expect.any(Function),
+    proposeDraft: expect.any(Function),
+    listDrafts: expect.any(Function),
+    reviewDraft: expect.any(Function),
+    listKnowledgeHealth: expect.any(Function),
+    submitFeedback: expect.any(Function),
+    listMetrics: expect.any(Function),
+    upsertMetricView: expect.any(Function),
+    queryMetric: expect.any(Function),
     applyConflictAction: expect.any(Function),
     issueConfirmation: expect.any(Function),
     listEntities: expect.any(Function),
@@ -219,7 +241,7 @@ it('loads the built server in CJS and registers the custom resource and native p
   }
   expect(next).not.toHaveBeenCalled();
 
-  const { session } = define.mock.calls[0]![0].actions;
+  const { session, mcp } = define.mock.calls[0]![0].actions;
   const [recover, order] = use.mock.calls[1]!;
   expect(order).toMatchObject({ after: 'auth', before: 'setCurrentRole' });
   const request = (state: { currentRole?: string; currentRoles?: string[]; authTokenRole?: string; isApiKey?: boolean }, header = 'member') => ({
@@ -247,4 +269,23 @@ it('loads the built server in CJS and registers the custom resource and native p
   await expect(session(request({ currentRole: 'root', isApiKey: true }), next)).rejects.toThrow('403');
   find.mockResolvedValueOnce([]);
   await expect(session(request({ currentRole: 'root' }), next)).rejects.toThrow('403');
+  const rpc = (method: string, id?: number) => ({
+    ...request({ currentRole: 'root' }),
+    request: { method: 'POST', body: { jsonrpc: '2.0', method, id } },
+  });
+  await expect(mcp({ ...rpc('initialize', 1), state: {} }, next)).rejects.toThrow('401');
+  find.mockResolvedValueOnce([{ roleName: 'member' }]);
+  await expect(mcp(rpc('initialize', 1), next)).rejects.toThrow('403');
+  await expect(mcp({ ...rpc('initialize', 1), headers: { origin: 'null' } }, next)).rejects.toThrow('403');
+  const init = rpc('initialize', 2);
+  await mcp(init, next);
+  expect(init).toMatchObject({ withoutDataWrapping: true, body: {
+    jsonrpc: '2.0', id: 2, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} } },
+  } });
+  expect(init.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
+  const initialized = rpc('notifications/initialized');
+  await mcp(initialized, next);
+  expect(initialized).toMatchObject({ status: 202, body: null });
+  find.mockResolvedValueOnce([]);
+  await expect(mcp(rpc('tools/list', 3), next)).rejects.toThrow('403');
 });

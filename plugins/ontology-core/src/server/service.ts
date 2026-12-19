@@ -68,7 +68,7 @@ function isEntityType(value: string): value is EntityType {
   return (ENTITY_TYPES as readonly string[]).includes(value);
 }
 
-async function appendAudit(tx: Writer, action: string, actor: Actor, result: WriteResult, trace: JsonObject) {
+export async function appendAudit(tx: Writer, action: string, actor: Actor, result: WriteResult, trace: JsonObject) {
   const previous = await tx.one<AuditEntry>(TABLE.audit, {}, DESC);
   const row = {
     seq_id: String(BigInt(previous?.seq_id ?? 0) + 1n), action_name: action, actor_user_id: actor.id,
@@ -110,7 +110,7 @@ async function activeModel(tx: Reader, entity_id: string) {
   return row;
 }
 
-async function activeEntityOrModel(tx: Reader, entity_id: string, entity_type?: EntityType): Promise<OntologyEntity> {
+export async function activeEntityOrModel(tx: Reader, entity_id: string, entity_type?: EntityType): Promise<OntologyEntity> {
   const query = entity_type
     ? { entity_id, entity_type, expired_at: null }
     : { entity_id, expired_at: null };

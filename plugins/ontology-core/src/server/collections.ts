@@ -24,6 +24,9 @@ export const TABLE = {
   entities: 'ont_entities',
   relations: 'ont_entity_relations',
   syncRuns: 'ont_sync_runs',
+  snippets: 'ont_knowledge_snippets',
+  feedback: 'ont_knowledge_feedback',
+  metrics: 'ont_metric_views',
 } as const;
 export type TableName = typeof TABLE[keyof typeof TABLE];
 export const NATIVE_COLLECTIONS = new Set<string>(Object.values(TABLE));
@@ -118,4 +121,22 @@ export const ONTOLOGY_COLLECTIONS = [
   ], [
     index('ont_sync_source_type', 'source_system', 'entity_type', 'started_at'),
   ]),
+  collection(TABLE.snippets, [
+    id(), field('snippet_key'), field('layer'), field('status'), field('domain_id'), field('entity_ref', 'uuid', true),
+    field('title'), field('content', 'text'), field('visibility_roles_json', 'json'), provenance(),
+    field('created_by'), field('reviewed_by', 'string', true), field('review_note', 'text', true),
+    field('superseded_by', 'uuid', true), version(), field('created_at', 'date'), field('updated_at', 'date'),
+  ], [
+    index('ont_snippet_facets', 'status', 'layer', 'domain_id'),
+    index('ont_snippet_key', 'snippet_key', 'status'), index('ont_snippet_entity', 'entity_ref', 'status'),
+  ]),
+  collection(TABLE.feedback, [
+    id(), field('ref_type'), field('ref_id'), field('tool_name'), field('useful', 'boolean'),
+    field('actor_user_id'), field('note', 'text', true), field('created_at', 'date'),
+  ], [index('ont_feedback_reference', 'ref_type', 'ref_id', 'created_at')]),
+  collection(TABLE.metrics, [
+    id(), { ...field('metric_code'), unique: true }, field('display_name'), field('domain_id'), field('description', 'text'),
+    field('measure_spec_json', 'json'), field('allowed_dimensions_json', 'json'), field('source_view_key'),
+    field('visibility_roles_json', 'json'), field('status'), version(), field('created_at', 'date'), field('updated_at', 'date'),
+  ], [index('ont_metric_domain', 'domain_id', 'status')]),
 ];

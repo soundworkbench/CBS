@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { CONFLICT_STATES, ENTITY_TYPES, type Json, type JsonObject } from '../contracts';
 import { ActionError, ROLE } from './authorization';
 
-const key = z.string().trim().min(1).max(180);
+export const key = z.string().trim().min(1).max(180);
 const id = z.string().uuid();
 const urn = z.string().min(7).max(255).regex(/^urn:[a-zA-Z0-9][a-zA-Z0-9-]*:[!-~]+$/);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
-const version = z.number().int().min(0).max(2_147_483_646);
+export const version = z.number().int().min(0).max(2_147_483_646);
 const probability = z.number().finite().min(0).max(1);
 const isoTime = z.string().datetime({ offset: true }).transform((date) => new Date(date).toISOString());
 const json: z.ZodType<Json> = z.lazy(() => z.union([
@@ -16,7 +16,7 @@ const json: z.ZodType<Json> = z.lazy(() => z.union([
 const safeJsonKey = z.string().min(1).max(100).refine((name) => ![
   '__proto__', 'constructor', 'prototype',
 ].includes(name));
-const jsonObject: z.ZodType<JsonObject> = z.record(safeJsonKey, json);
+export const jsonObject: z.ZodType<JsonObject> = z.record(safeJsonKey, json);
 
 function assertPayloadBounds(value: unknown) {
   const pending = [{ value, depth: 0 }];
@@ -201,7 +201,7 @@ export const issueInput = z.object({ operation: z.enum(operations), payload: z.u
 export const executeInput = z.object({
   payload: z.unknown(), confirmation: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(), ownerOverride,
 }).strict();
-const page = { offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(100).default(30) };
+export const page = { offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(100).default(30) };
 const countedPage = { ...page, include_total: z.boolean().optional() };
 export const conflictsQuery = z.object({ ...countedPage, state: z.enum(CONFLICT_STATES).optional(), conflict_kind: conflictKind.optional(), entity_type: key.optional() }).strict();
 export const crosswalkQuery = z.object({ ...countedPage, urn: urn.optional(), entity_id: id.optional(), entity_type: entityType.optional(), source_system: key.optional() }).strict();

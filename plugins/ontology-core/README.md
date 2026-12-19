@@ -19,3 +19,15 @@ Return `{ passed, violatedRules, proofHash, summary? }` synchronously or asynchr
 The action audit stores `decision_trace_json.policyGate` without the optional summary. Multiple results include the individual proofs and a digest over the ordered results. A denial commits a `policyGateBlocked` entry and leaves the token pending. Evaluation errors and malformed results stop execution.
 
 Only the confirmation owner with the active `root` role can override a denial. Supply the same top-level `ownerOverride: { reason: "Verified against the source record" }` when requesting a new confirmation and when executing it. The reason is required, trimmed and limited to 500 characters. The action audit retains the failed decision and the reason. Override never bypasses role checks, separation of duties, token validation or optimistic locking.
+
+## Knowledge and metrics
+
+Use POST on `ontologyWorkbench:mcp` with JSON-RPC 2.0 and protocol version `2025-03-26`. The endpoint is stateless. Each request uses the host session and current database grants. Send `initialize`, then `notifications/initialized` and `tools/list` to discover input schemas. Tool results contain JSON in a text content block.
+
+`searchKnowledge` takes an optional `keyword`, `domain_id` and per-category `limit`. Entity domains correspond to entity types. Approved modeled knowledge takes precedence over learned knowledge with the same key across all domains. The same visibility and precedence rules apply to entity details in MCP and to feedback references. A nonempty role list requires a matching active role or root.
+
+`proposeDraft` creates learned drafts. A different reviewer, steward or root user can call `listDrafts` and submit `reviewDraft` with `id`, `lock_version`, `action` (approve, reject or archive) and an optional `review_note`. Feedback uses the entity ID, snippet UUID or metric UUID. Health statistics count each feedback entry as a citation. The correction list includes references with at most half of citations marked useful. Both rankings show up to 20 references. The stale list includes all visible, effective approved snippets without citations.
+
+Stewards and root can define metrics with `upsertMetricView`. Include the current `lock_version` when updating. The built-in sources count current entities by entity type, owner line or status and conflicts by entity type, state, conflict kind or assignee role. Each view can expose a subset of the source dimensions. For example, send `{"metric_code":"sample_count","dimensions":["entity_type"]}` to `queryMetric`. The response includes metric identity and rows with `dimensions` and a numeric `value`.
+
+Server extensions can register a read-only executor through `ontologyPlugin.metricQueries.register(sourceKey, dimensionNames, executor)`. The executor receives `{ reader, actor, metric, dimensions }` and returns a promise of rows. Treat the measure specification as data. Call the returned unregister function when disabling the extension.
