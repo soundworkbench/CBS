@@ -41,6 +41,17 @@ export interface Writer extends Reader {
   update(table: TableName, where: Values, values: Values): Promise<boolean>;
 }
 
+export async function* scanRows<T>(
+  reader: Reader, table: TableName, where: Values, attributes?: readonly string[],
+) {
+  const size = 500;
+  for (let offset = 0; ; offset += size) {
+    const rows = await reader.list<T>(table, where, [['id', 'ASC']], size, offset, attributes);
+    yield* rows;
+    if (rows.length < size) return;
+  }
+}
+
 export interface Store extends Reader {
   count(table: TableName, where: Values): Promise<number>;
   entitySearch(keyword: string): Values;

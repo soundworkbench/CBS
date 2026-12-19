@@ -8,6 +8,9 @@ import organization from '../../../../org/default/organization.json';
 import { ActionError, READ_ROLES, requireRole, resolveActor, ROLE, type Actor } from './authorization';
 import { ONTOLOGY_COLLECTIONS } from './collections';
 import { readConfig } from './config';
+import { KnowledgeService } from './knowledge';
+import { createMcp } from './mcp';
+import { MetricQueryRegistry, MetricService } from './metrics';
 import { PolicyGateRegistry } from './policy-gate';
 import { RdReadonlyBridge } from './rd-readonly-bridge';
 import { previewReconciliation } from './reconciliation';
@@ -18,7 +21,9 @@ import { mutations, type Mutation } from './validation';
 export const RESOURCE = 'ontologyWorkbench';
 interface Context extends RoleRequest {
   action?: { resourceName?: string; actionName?: string; params?: { values?: unknown } };
-  request: { method: string };
+  request: { method: string; body?: unknown };
+  origin?: string;
+  status?: number;
   body: unknown;
   withoutDataWrapping?: boolean;
   set(name: string, value: string): void;
@@ -42,6 +47,7 @@ export async function blockNativeOntologyActions(ctx: Context, next: () => Promi
 
 export class PluginOntologyCoreServer extends Plugin {
   readonly policyGate = new PolicyGateRegistry();
+  readonly metricQueries = new MetricQueryRegistry();
   private onDisableWorkbench?: () => void;
 
   async afterDisable() {
@@ -77,6 +83,27 @@ export class PluginOntologyCoreServer extends Plugin {
       store.protect(definition.name, collection.model);
     }
     const service = new OntologyService(store, config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION, undefined, this.policyGate);
+    const metrics = new MetricService(store, this.metricQueries);
+    const knowledge = new KnowledgeService(store, metrics);
+    const rpc = createMcp(service, knowledge, metrics);
+    const mcp: Handler = async (ctx, next) => {
+      ctx.set('Cache-Control', 'no-store');
+      ctx.withoutDataWrapping = true;
+      if (ctx.request.method !== 'POST') {
+        ctx.set('Allow', 'POST');
+        ctx.throw(405, 'Use POST for MCP');
+      }
+      if (ctx.headers?.origin && ctx.headers.origin !== ctx.origin) ctx.throw(403, 'Origin unavailable');
+      try {
+        const result = await rpc(await this.actor(ctx), ctx.request.body ?? ctx.action?.params?.values);
+        ctx.body = result;
+        if (result === null) ctx.status = 202;
+      } catch (error) {
+        if (error instanceof ActionError) ctx.throw(error.status, error.message);
+        throw error;
+      }
+      return next();
+    };
     const bridge = new RdReadonlyBridge(this.db.sequelize, config.ONTOLOGY_READONLY_RD_SCHEMA);
     const action = (fn: (actor: Actor, values: unknown) => unknown): Handler => async (ctx, next) => {
       if (ctx.request.method !== 'POST') ctx.throw(405, 'Use POST for workbench actions');
@@ -91,6 +118,16 @@ export class PluginOntologyCoreServer extends Plugin {
       return next();
     };
     const actions = {
+      mcp,
+      searchKnowledge: action((actor, input) => knowledge.searchKnowledge(actor, input)),
+      proposeDraft: action((actor, input) => knowledge.proposeDraft(actor, input)),
+      listDrafts: action((actor, input) => knowledge.listDrafts(actor, input)),
+      reviewDraft: action((actor, input) => knowledge.reviewDraft(actor, input)),
+      submitFeedback: action((actor, input) => knowledge.submitFeedback(actor, input)),
+      listKnowledgeHealth: action((actor, input) => knowledge.listKnowledgeHealth(actor, input)),
+      listMetrics: action((actor, input) => metrics.listMetrics(actor, input)),
+      upsertMetricView: action((actor, input) => metrics.upsertMetricView(actor, input)),
+      queryMetric: action((actor, input) => metrics.queryMetric(actor, input)),
       session: action((actor) => {
         requireRole(actor, ...READ_ROLES);
         return { actor, confirmationRequired: config.ONTOLOGY_ACTION_REQUIRE_CONFIRMATION };

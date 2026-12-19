@@ -8,7 +8,7 @@ export function platformRegistration(locale = organization.locale): WorkbenchReg
   const words = ontologyWords(chinese);
   return {
     id: 'platform',
-    shortName: chinese ? words.title : 'Ontology',
+    shortName: chinese ? '中枢' : 'Central Hub',
     displayTitle: words.title,
     layoutMode: 'inset',
     group: 'enabling',

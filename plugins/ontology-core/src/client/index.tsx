@@ -1,6 +1,7 @@
 import { normalizeDocumentTitle } from '../../../../packages/workbench-kit/src/document-title';
 import React from 'react';
 import { OntologyRoute } from './OntologyRoute';
+import { ontologyWords } from './i18n';
 import { Plugin } from '@nocobase/client';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
 import { registerPlatform } from './adapters';
@@ -30,7 +31,7 @@ export class PluginOntologyCoreClient extends Plugin {
       React.useLayoutEffect(() => {
         // The shell owns managed titles. Only a standalone page needs a fallback.
         if (document.querySelector('.sw-shell-root[data-sw-domain="platform"]')) return;
-        const title = normalizeDocumentTitle(currentLocale.toLowerCase().startsWith('zh') ? '数智底座' : 'Ontology Workbench');
+        const title = normalizeDocumentTitle(ontologyWords(currentLocale.toLowerCase().startsWith('zh')).title);
         const previousTitle = document.title;
         if (previousTitle === title) return;
         document.title = title;
