@@ -118,7 +118,7 @@ export const PART_CATEGORIES = [
 
 export const LIFECYCLES = [
   'WIP', '变更中', '已发布', '已停用', '已停用/冻结', 'Active', '在产', 'Obsolete',
-  'Discontinued', 'Not For New Designs', 'End of Life', 'NRND', 'EOL', '停产',
+  'Discontinued', 'Not For New Designs', 'End of Life', 'NRND', 'LastTimeBuy', 'EOL', '停产',
 ] as const;
 
 export const AVL_STATUSES = [
