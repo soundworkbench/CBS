@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ClipboardCheck,
+  Clock,
   GitBranch,
+  PackageCheck,
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
@@ -103,7 +105,7 @@ export function DashboardPage({
     <WorkbenchPage as="main">
       <WorkbenchPageHeader
         title="质量总览"
-        description="实时聚合不合格品（NCR）、防爆安全件红灯、8D/CAPA 与 PLM 工程变更门控态势"
+        description="实时聚合不合格品（NCR）、防爆安全件红灯、8D/CAPA、供应改善（SCAR）与 PLM 工程变更门控态势"
         badge={<StatusPill tone="ok">实时聚合</StatusPill>}
         primaryAction={
           <Button
@@ -157,6 +159,20 @@ export function DashboardPage({
               description="需 PLM 工程变更发布后方可结案"
               onClick={() => navigateTo(`${QMS_ROUTES.capa}?pendingEcn=1`)}
             />
+            <WorkbenchStatCard
+              label="在途供应改善 (SCAR)"
+              value={summary?.openScarCount ?? 0}
+              icon={PackageCheck}
+              description={`累计发起 ${summary?.totalScarCount ?? 0} 单`}
+              onClick={() => navigateTo(QMS_ROUTES.scar)}
+            />
+            <WorkbenchStatCard
+              label="超期供应改善 (SCAR)"
+              value={summary?.overdueScarCount ?? 0}
+              icon={Clock}
+              description="已超整改截止时间的在途 SCAR"
+              onClick={() => navigateTo(`${QMS_ROUTES.scar}?overdue=1`)}
+            />
           </WorkbenchStatGrid>
 
           <div className="qms-dashboard-grid">
@@ -182,7 +198,11 @@ export function DashboardPage({
                             <span className="qms-code-mono">{alert.code}</span>
                           </EntityLink>
                           <StatusPill tone={alert.severity}>
-                            {alert.severity === 'danger' ? '防爆红灯' : 'ECN 门控'}
+                            {alert.entityType === 'scar'
+                              ? 'SCAR 超期'
+                              : alert.severity === 'danger'
+                                ? '防爆红灯'
+                                : 'ECN 门控'}
                           </StatusPill>
                         </div>
                         <div>{alert.title}</div>

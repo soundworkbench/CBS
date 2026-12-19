@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
@@ -12,6 +13,8 @@ import {
   QMS_MRB_DECISIONS,
   QMS_NCR_SOURCE_STAGES,
   QMS_NCR_STATUSES,
+  QMS_SCAR_STATUSES,
+  QMS_SCAR_TARGET_PASS_LOTS,
   type QmsCapaMode,
   type QmsCapaRecord,
   type QmsCapaStatus,
@@ -24,6 +27,9 @@ import {
   type QmsNcrRecord,
   type QmsNcrSourceStage,
   type QmsNcrStatus,
+  type QmsPaginatedResult,
+  type QmsScarRecord,
+  type QmsScarStatus,
 } from '../shared/types';
 import { QMS_ROUTES } from '../shared/shell-domain';
 import {
@@ -180,10 +186,93 @@ function mapCapaRow(row: RawRow): QmsCapaRecord {
   };
 }
 
-function generateBusinessCode(prefix: 'NCR' | 'CAPA'): string {
+function mapScarRow(row: RawRow): QmsScarRecord {
+  const tokenExpiresAt = row.token_expires_at ? toIsoString(row.token_expires_at) : null;
+  const hasHash = Boolean(row.reply_token_hash && String(row.reply_token_hash).trim());
+  const expiresMs = tokenExpiresAt ? Date.parse(tokenExpiresAt) : NaN;
+  const hasActiveReplyToken = hasHash && (!tokenExpiresAt || (Number.isFinite(expiresMs) && expiresMs > Date.now()));
+  return {
+    id: Number(row.id ?? 0),
+    scarCode: String(row.scar_code ?? ''),
+    title: String(row.title ?? ''),
+    supplierName: String(row.supplier_name ?? ''),
+    supplierCode: String(row.supplier_code ?? ''),
+    sourceNcrId:
+      row.source_ncr_id !== null && row.source_ncr_id !== undefined
+        ? Number(row.source_ncr_id)
+        : null,
+    sourceNcrCode: String(row.source_ncr_code ?? ''),
+    partCode: String(row.part_code ?? ''),
+    problemDescription: String(row.problem_description ?? ''),
+    dueAt: row.due_at ? toIsoString(row.due_at) : null,
+    status: (QMS_SCAR_STATUSES.includes(String(row.status) as QmsScarStatus)
+      ? String(row.status)
+      : 'draft') as QmsScarStatus,
+    containmentAction: String(row.containment_action ?? ''),
+    rootCause: String(row.root_cause ?? ''),
+    correctiveAction: String(row.corrective_action ?? ''),
+    preventiveAction: String(row.preventive_action ?? ''),
+    sqeReviewNote: String(row.sqe_review_note ?? ''),
+    rejectCount: Math.max(0, Math.trunc(Number(row.reject_count ?? 0)) || 0),
+    consecutivePassLots: Math.max(0, Math.trunc(Number(row.consecutive_pass_lots ?? 0)) || 0),
+    hasActiveReplyToken,
+    tokenExpiresAt,
+    cancelReason: String(row.cancel_reason ?? ''),
+    createdByUserId:
+      row.created_by_user_id !== null && row.created_by_user_id !== undefined
+        ? String(row.created_by_user_id)
+        : null,
+    createdByName: String(row.created_by_name ?? ''),
+    ownerUserId:
+      row.owner_user_id !== null && row.owner_user_id !== undefined
+        ? String(row.owner_user_id)
+        : null,
+    ownerName: String(row.owner_name ?? ''),
+    rowVersion: Math.max(1, Math.trunc(Number(row.row_version ?? 1)) || 1),
+    issuedAt: row.issued_at ? toIsoString(row.issued_at) : null,
+    repliedAt: row.replied_at ? toIsoString(row.replied_at) : null,
+    closedAt: row.closed_at ? toIsoString(row.closed_at) : null,
+    createdAt: toIsoString(row.created_at ?? row.createdAt),
+    updatedAt: toIsoString(row.updated_at ?? row.updatedAt),
+  };
+}
+
+function generateBusinessCode(prefix: 'NCR' | 'CAPA' | 'SCAR'): string {
   const year = new Date().getUTCFullYear();
   const suffix = `${Date.now().toString().slice(-5)}${Math.floor(10 + Math.random() * 89)}`;
   return `${prefix}-${year}-${suffix}`;
+}
+
+function hashReplyToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function verifyReplyTokenHash(rawToken: string, storedHash: string): boolean {
+  const computed = hashReplyToken(rawToken);
+  const a = Buffer.from(computed, 'utf8');
+  const b = Buffer.from(storedHash, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function resolvePagination(filters?: {
+  page?: number;
+  pageSize?: number;
+  limit?: number;
+  offset?: number;
+}): { page: number; pageSize: number; limit: number; offset: number } {
+  const rawSize = filters?.pageSize ?? filters?.limit ?? 50;
+  const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(rawSize) || 50)));
+  if (filters?.page !== undefined && Number.isFinite(Number(filters.page))) {
+    const page = Math.max(1, Math.trunc(Number(filters.page) || 1));
+    return { page, pageSize, limit: pageSize, offset: (page - 1) * pageSize };
+  }
+  if (filters?.offset !== undefined && Number.isFinite(Number(filters.offset))) {
+    const offset = Math.max(0, Math.trunc(Number(filters.offset) || 0));
+    const page = Math.floor(offset / pageSize) + 1;
+    return { page, pageSize, limit: pageSize, offset };
+  }
+  return { page: 1, pageSize, limit: pageSize, offset: 0 };
 }
 
 function cleanText(value: string, maxLen: number): string {
@@ -317,10 +406,12 @@ export async function listNcrRecords(
     status?: string;
     sourceStage?: string;
     explosionProofOnly?: boolean;
+    page?: number;
+    pageSize?: number;
     limit?: number;
     offset?: number;
   },
-): Promise<{ items: QmsNcrRecord[]; total: number }> {
+): Promise<QmsPaginatedResult<QmsNcrRecord>> {
   const where: string[] = [];
   const bind: unknown[] = [];
   let idx = 1;
@@ -346,8 +437,7 @@ export async function listNcrRecords(
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const limit = Math.min(100, Math.max(1, Math.trunc(filters?.limit ?? 50)));
-  const offset = Math.max(0, Math.trunc(filters?.offset ?? 0));
+  const { page, pageSize, limit, offset } = resolvePagination(filters);
 
   const countRows = await execSql(db, `SELECT COUNT(*)::int AS total FROM "qms_ncr" ${whereSql}`, bind);
   const total = Number(countRows[0]?.total ?? 0);
@@ -357,7 +447,7 @@ export async function listNcrRecords(
     `SELECT * FROM "qms_ncr" ${whereSql} ORDER BY "is_explosion_proof" DESC, "created_at" DESC, "id" DESC LIMIT $${idx} OFFSET $${idx + 1}`,
     [...bind, limit, offset],
   );
-  return { items: rows.map(mapNcrRow), total };
+  return { items: rows.map(mapNcrRow), total, page, pageSize };
 }
 
 export async function getNcrDetail(
@@ -810,10 +900,12 @@ export async function listCapaRecords(
     status?: string;
     mode?: string;
     pendingEcnOnly?: boolean;
+    page?: number;
+    pageSize?: number;
     limit?: number;
     offset?: number;
   },
-): Promise<{ items: QmsCapaRecord[]; total: number }> {
+): Promise<QmsPaginatedResult<QmsCapaRecord>> {
   const where: string[] = [];
   const bind: unknown[] = [];
   let idx = 1;
@@ -839,8 +931,7 @@ export async function listCapaRecords(
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const limit = Math.min(100, Math.max(1, Math.trunc(filters?.limit ?? 50)));
-  const offset = Math.max(0, Math.trunc(filters?.offset ?? 0));
+  const { page, pageSize, limit, offset } = resolvePagination(filters);
 
   const countRows = await execSql(db, `SELECT COUNT(*)::int AS total FROM "qms_capa" ${whereSql}`, bind);
   const total = Number(countRows[0]?.total ?? 0);
@@ -850,7 +941,7 @@ export async function listCapaRecords(
     `SELECT * FROM "qms_capa" ${whereSql} ORDER BY "created_at" DESC, "id" DESC LIMIT $${idx} OFFSET $${idx + 1}`,
     [...bind, limit, offset],
   );
-  return { items: rows.map(mapCapaRow), total };
+  return { items: rows.map(mapCapaRow), total, page, pageSize };
 }
 
 export async function getCapaDetail(
@@ -1203,6 +1294,758 @@ export async function closeCapaRecord(
   });
 }
 
+const createScarSchema = z.object({
+  scarCode: z.string().trim().min(3).max(64).optional(),
+  title: z.string().trim().max(200).optional(),
+  supplierName: z
+    .string({
+      required_error: '请填写供应商名称',
+      invalid_type_error: '请填写供应商名称',
+    })
+    .trim()
+    .min(2, '请填写供应商名称（至少 2 个字）')
+    .max(160),
+  supplierCode: z.string().trim().max(80).default(''),
+  sourceNcrId: z.coerce.number().int().positive().nullable().optional(),
+  partCode: z.string().trim().max(100).optional(),
+  problemDescription: z.string().trim().max(2000).optional(),
+  dueAt: z.string().trim().max(64).nullable().optional(),
+});
+
+const scarIdSchema = z
+  .object({
+    scarId: z.coerce.number().int().positive().optional(),
+    id: z.coerce.number().int().positive().optional(),
+  })
+  .refine((v) => Boolean(v.scarId ?? v.id), { message: '缺少有效的 SCAR 单据 ID' });
+
+const issueScarSchema = scarIdSchema.and(
+  z.object({
+    expectedVersion: z.coerce.number().int().positive().optional(),
+    expiresInHours: z.coerce.number().int().min(1).max(720).default(72),
+  }),
+);
+
+const recordSupplierReplySchema = scarIdSchema.and(
+  z.object({
+    expectedVersion: z.coerce.number().int().positive().optional(),
+    replyToken: z.string().trim().max(256).optional(),
+    containmentAction: z.string().trim().min(2, '请填写围堵措施').max(2000),
+    rootCause: z.string().trim().min(2, '请填写根因分析').max(2000),
+    correctiveAction: z.string().trim().min(2, '请填写纠正措施').max(2000),
+    preventiveAction: z.string().trim().min(2, '请填写预防措施').max(2000),
+  }),
+);
+
+const reviewScarSchema = scarIdSchema.and(
+  z.object({
+    expectedVersion: z.coerce.number().int().positive().optional(),
+    decision: z.enum(['approve', 'reject']),
+    reviewNote: z.string().trim().max(1000).default(''),
+  }),
+);
+
+const recordLotResultSchema = scarIdSchema.and(
+  z.object({
+    expectedVersion: z.coerce.number().int().positive().optional(),
+    passed: z.boolean(),
+    lotNo: z.string().trim().max(100).default(''),
+    note: z.string().trim().max(500).default(''),
+  }),
+);
+
+const closeScarSchema = scarIdSchema.and(
+  z.object({
+    expectedVersion: z.coerce.number().int().positive().optional(),
+  }),
+);
+
+const cancelScarSchema = scarIdSchema.and(
+  z.object({
+    expectedVersion: z.coerce.number().int().positive().optional(),
+    reason: z
+      .string({
+        required_error: '请填写不少于 2 个字的作废原因',
+        invalid_type_error: '请填写不少于 2 个字的作废原因',
+      })
+      .trim()
+      .min(2, '请填写不少于 2 个字的作废原因')
+      .max(500),
+  }),
+);
+
+export async function listScarRecords(
+  db: Database,
+  filters?: {
+    search?: string;
+    status?: string;
+    overdueOnly?: boolean;
+    page?: number;
+    pageSize?: number;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<QmsPaginatedResult<QmsScarRecord>> {
+  const where: string[] = [];
+  const bind: unknown[] = [];
+  let idx = 1;
+
+  const search = sanitizePlainText(filters?.search ?? '');
+  if (search) {
+    where.push(
+      `("scar_code" ILIKE $${idx} OR "supplier_name" ILIKE $${idx} OR "supplier_code" ILIKE $${idx} OR "part_code" ILIKE $${idx} OR "title" ILIKE $${idx} OR "source_ncr_code" ILIKE $${idx})`,
+    );
+    bind.push(`%${search}%`);
+    idx += 1;
+  }
+  if (filters?.status && (QMS_SCAR_STATUSES as readonly string[]).includes(filters.status)) {
+    where.push(`"status" = $${idx}`);
+    bind.push(filters.status);
+    idx += 1;
+  }
+  if (filters?.overdueOnly) {
+    where.push(`"due_at" IS NOT NULL AND "due_at" < NOW() AND "status" NOT IN ('closed', 'cancelled')`);
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const { page, pageSize, limit, offset } = resolvePagination(filters);
+
+  const countRows = await execSql(db, `SELECT COUNT(*)::int AS total FROM "qms_scar" ${whereSql}`, bind);
+  const total = Number(countRows[0]?.total ?? 0);
+
+  const rows = await execSql(
+    db,
+    `SELECT * FROM "qms_scar" ${whereSql} ORDER BY "created_at" DESC, "id" DESC LIMIT $${idx} OFFSET $${idx + 1}`,
+    [...bind, limit, offset],
+  );
+  return { items: rows.map(mapScarRow), total, page, pageSize };
+}
+
+export async function getScarDetail(
+  db: Database,
+  lookup: { id?: number; scarCode?: string },
+): Promise<{ item: QmsScarRecord; sourceNcr: QmsNcrRecord | null }> {
+  let rows: RawRow[] = [];
+  if (lookup.id && lookup.id > 0) {
+    rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 LIMIT 1`, [lookup.id]);
+  } else if (lookup.scarCode) {
+    rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "scar_code" = $1 LIMIT 1`, [lookup.scarCode.trim()]);
+  }
+  if (!rows.length) {
+    throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的供应改善（SCAR）记录');
+  }
+  const item = mapScarRow(rows[0]!);
+  let sourceNcr: QmsNcrRecord | null = null;
+  if (item.sourceNcrId) {
+    const ncrRows = await execSql(db, `SELECT * FROM "qms_ncr" WHERE "id" = $1 LIMIT 1`, [item.sourceNcrId]);
+    if (ncrRows.length) sourceNcr = mapNcrRow(ncrRows[0]!);
+  }
+  return { item, sourceNcr };
+}
+
+export async function createScarRecord(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<QmsScarRecord> {
+  const input = parseOrThrow(createScarSchema, rawInput);
+  const scarCode = cleanCode(input.scarCode || generateBusinessCode('SCAR'), 64);
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  let parsedDueAt: string | null = null;
+  if (input.dueAt !== undefined && input.dueAt !== null && input.dueAt !== '') {
+    const ms = Date.parse(input.dueAt);
+    if (!Number.isFinite(ms)) {
+      throw new QmsAccessError('VALIDATION_ERROR', 400, '整改截止时间格式不正确');
+    }
+    parsedDueAt = new Date(ms).toISOString();
+  } else if (input.dueAt === undefined) {
+    parsedDueAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  }
+
+  return withQmsTransaction(db, async (tx) => {
+    let sourceNcrCode = '';
+    let inheritedPartCode = '';
+    let inheritedProblem = '';
+    let inheritedTitle = '';
+
+    if (input.sourceNcrId) {
+      const ncrRows = await execSql(
+        db,
+        `SELECT "id", "ncr_code", "title", "part_code", "description", "status" FROM "qms_ncr" WHERE "id" = $1 FOR UPDATE`,
+        [input.sourceNcrId],
+        tx,
+      );
+      if (!ncrRows.length) {
+        throw new QmsAccessError('NOT_FOUND', 404, '关联的来源 NCR 不存在');
+      }
+      const ncr = ncrRows[0]!;
+      if (String(ncr.status ?? '') === 'voided') {
+        throw new QmsAccessError('INVALID_STATE', 409, '已作废的不合格品单无法发起供应改善（SCAR）');
+      }
+      const existingScarRows = await execSql(
+        db,
+        `SELECT "id", "scar_code" FROM "qms_scar" WHERE "source_ncr_id" = $1 AND "status" <> 'cancelled' LIMIT 1`,
+        [input.sourceNcrId],
+        tx,
+      );
+      if (existingScarRows.length) {
+        throw new QmsAccessError(
+          'SCAR_ALREADY_EXISTS',
+          409,
+          `来源不合格品单已关联未取消的供应改善单 ${existingScarRows[0]!.scar_code ?? existingScarRows[0]!.id}，禁止重复发起或覆盖`,
+        );
+      }
+      sourceNcrCode = String(ncr.ncr_code ?? '');
+      inheritedPartCode = String(ncr.part_code ?? '');
+      inheritedProblem = String(ncr.description ?? '') || String(ncr.title ?? '');
+      inheritedTitle = `[SCAR] ${String(ncr.title ?? '')}`;
+    }
+
+    const partCode = cleanCode((input.partCode ?? '').trim() || inheritedPartCode, 100);
+    if (!partCode) {
+      throw new QmsAccessError('VALIDATION_ERROR', 400, '请填写物料编码或关联来源不合格品单');
+    }
+    const problemDescription = cleanText((input.problemDescription ?? '').trim() || inheritedProblem, 2000);
+    if (!problemDescription) {
+      throw new QmsAccessError('VALIDATION_ERROR', 400, '请填写供应异常问题描述');
+    }
+    const title = cleanText(
+      (input.title ?? '').trim() || inheritedTitle || `${cleanText(input.supplierName, 60)} · ${partCode}`,
+      200,
+    );
+
+    const inserted = await execSql(
+      db,
+      `INSERT INTO "qms_scar" (
+        "scar_code", "title", "supplier_name", "supplier_code",
+        "source_ncr_id", "source_ncr_code", "part_code", "problem_description",
+        "due_at", "status", "containment_action", "root_cause",
+        "corrective_action", "preventive_action", "sqe_review_note",
+        "reject_count", "consecutive_pass_lots",
+        "created_by_user_id", "created_by_name", "owner_user_id", "owner_name",
+        "created_at", "updated_at", "createdAt", "updatedAt"
+      ) VALUES (
+        $1, $2, $3, $4,
+        $5, $6, $7, $8,
+        $9, 'draft', '', '',
+        '', '', '',
+        0, 0,
+        $10, $11, $10, $11,
+        $12, $12, $12, $12
+      ) RETURNING *`,
+      [
+        scarCode,
+        title,
+        cleanText(input.supplierName, 160),
+        cleanCode(input.supplierCode, 80),
+        input.sourceNcrId ?? null,
+        sourceNcrCode,
+        partCode,
+        problemDescription,
+        parsedDueAt,
+        actor.numericUserId,
+        cleanText(actor.displayName, 120),
+        nowIso,
+      ],
+      tx,
+    );
+    const created = mapScarRow(inserted[0]!);
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'scar_recorded',
+        actor,
+        entityType: 'qms_scar',
+        entityId: created.scarCode,
+        afterJson: {
+          scarCode: created.scarCode,
+          supplierName: created.supplierName,
+          supplierCode: created.supplierCode,
+          sourceNcrId: created.sourceNcrId,
+          sourceNcrCode: created.sourceNcrCode,
+          partCode: created.partCode,
+          status: created.status,
+          ownerName: created.ownerName,
+        },
+        reason: created.sourceNcrCode
+          ? `由不合格品 ${created.sourceNcrCode} 发起供应改善单 ${created.scarCode}`
+          : `新建供应改善单 ${created.scarCode}`,
+      },
+      tx,
+    );
+    return created;
+  });
+}
+
+export async function issueScarRecord(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<{ item: QmsScarRecord; replyToken: string; tokenExpiresAt: string }> {
+  const input = parseOrThrow(issueScarSchema, rawInput);
+  const targetId = (input.scarId ?? input.id)!;
+
+  return withQmsTransaction(db, async (tx) => {
+    const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
+    if (!rows.length) {
+      throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的供应改善（SCAR）记录');
+    }
+    const before = mapScarRow(rows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+    if (before.status !== 'draft' && before.status !== 'sqe_rejected') {
+      throw new QmsAccessError(
+        'INVALID_STATE',
+        409,
+        '仅草稿或 SQE 退回重改状态的供应改善单可执行下发操作',
+      );
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const replyToken = randomBytes(24).toString('base64url');
+    const tokenHash = hashReplyToken(replyToken);
+    const tokenExpiresAt = new Date(now.getTime() + input.expiresInHours * 60 * 60 * 1000).toISOString();
+
+    const updated = await execSql(
+      db,
+      `UPDATE "qms_scar" SET
+        "status" = 'issued',
+        "reply_token_hash" = $2,
+        "token_expires_at" = $3,
+        "issued_at" = $4,
+        "row_version" = "row_version" + 1,
+        "updated_at" = $4,
+        "updatedAt" = $4
+      WHERE "id" = $1
+      RETURNING *`,
+      [before.id, tokenHash, tokenExpiresAt, nowIso],
+      tx,
+    );
+    const after = mapScarRow(updated[0]!);
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'scar_recorded',
+        actor,
+        entityType: 'qms_scar',
+        entityId: after.scarCode,
+        beforeJson: { status: before.status },
+        afterJson: {
+          status: after.status,
+          tokenExpiresAt,
+          actorName: actor.displayName,
+        },
+        reason: `下发供应改善单 ${after.scarCode} 并签发一次性时效回复令牌`,
+      },
+      tx,
+    );
+
+    return { item: after, replyToken, tokenExpiresAt };
+  });
+}
+
+export async function recordSupplierReplyRecord(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<QmsScarRecord> {
+  const input = parseOrThrow(recordSupplierReplySchema, rawInput);
+  const targetId = (input.scarId ?? input.id)!;
+  const rawToken = (input.replyToken ?? '').trim();
+
+  return withQmsTransaction(db, async (tx) => {
+    const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
+    if (!rows.length) {
+      throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的供应改善（SCAR）记录');
+    }
+    const rawRow = rows[0]!;
+    const before = mapScarRow(rawRow);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+
+    const viaToken = rawToken.length > 0;
+    if (viaToken) {
+      if (before.status !== 'issued' && before.status !== 'sqe_rejected') {
+        throw new QmsAccessError(
+          'SCAR_TOKEN_FORBIDDEN',
+          403,
+          '该供应改善单已关闭、已作废或当前状态不允许通过回复令牌提交',
+        );
+      }
+      const storedHash = rawRow.reply_token_hash ? String(rawRow.reply_token_hash).trim() : '';
+      const expiresAtStr = rawRow.token_expires_at ? toIsoString(rawRow.token_expires_at) : '';
+      const expiresMs = expiresAtStr ? Date.parse(expiresAtStr) : NaN;
+      if (!storedHash || !Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+        throw new QmsAccessError(
+          'SCAR_TOKEN_EXPIRED',
+          403,
+          '供应改善回复令牌已失效、已使用或已过期，请联系 SQE 重新下发',
+        );
+      }
+      if (!verifyReplyTokenHash(rawToken, storedHash)) {
+        throw new QmsAccessError(
+          'SCAR_TOKEN_INVALID',
+          403,
+          '供应改善回复令牌校验失败，无权提交本单回复',
+        );
+      }
+    } else {
+      if (!actor.rolesVerifiedFromDb || !actor.capabilities.canManageScar) {
+        throw new QmsAccessError(
+          'FORBIDDEN',
+          403,
+          '仅质量管理员、质量经理、供应质量工程师可代录供应商回复，或需提供有效单据回复令牌',
+        );
+      }
+      if (before.status === 'closed' || before.status === 'cancelled') {
+        throw new QmsAccessError(
+          'SCAR_CLOSED_OR_CANCELLED',
+          403,
+          '已结案或已作废的供应改善单禁止提交供应商回复',
+        );
+      }
+      if (before.status !== 'issued' && before.status !== 'sqe_rejected') {
+        throw new QmsAccessError(
+          'INVALID_STATE',
+          409,
+          '仅已下发或 SQE 退回重改状态的供应改善单可录入供应商 8D 回复',
+        );
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated = await execSql(
+      db,
+      `UPDATE "qms_scar" SET
+        "containment_action" = $2,
+        "root_cause" = $3,
+        "corrective_action" = $4,
+        "preventive_action" = $5,
+        "status" = 'supplier_replied',
+        "reply_token_hash" = NULL,
+        "token_expires_at" = NULL,
+        "replied_at" = $6,
+        "row_version" = "row_version" + 1,
+        "updated_at" = $6,
+        "updatedAt" = $6
+      WHERE "id" = $1
+      RETURNING *`,
+      [
+        before.id,
+        cleanText(input.containmentAction, 2000),
+        cleanText(input.rootCause, 2000),
+        cleanText(input.correctiveAction, 2000),
+        cleanText(input.preventiveAction, 2000),
+        nowIso,
+      ],
+      tx,
+    );
+    const after = mapScarRow(updated[0]!);
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'scar_recorded',
+        actor,
+        entityType: 'qms_scar',
+        entityId: after.scarCode,
+        beforeJson: { status: before.status },
+        afterJson: {
+          status: after.status,
+          replyMode: viaToken ? 'token' : 'internal_proxy',
+          tokenCleared: true,
+          actorName: actor.displayName,
+        },
+        reason: viaToken
+          ? `持一次性令牌提交供应改善单 ${after.scarCode} 8D 回复（令牌已失效）`
+          : `内部代录供应改善单 ${after.scarCode} 供应商 8D 回复`,
+      },
+      tx,
+    );
+    return after;
+  });
+}
+
+export async function reviewScarRecord(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<QmsScarRecord> {
+  const input = parseOrThrow(reviewScarSchema, rawInput);
+  const targetId = (input.scarId ?? input.id)!;
+  const cleanedNote = cleanText(input.reviewNote, 1000);
+  if (input.decision === 'reject' && cleanedNote.trim().length < 2) {
+    throw new QmsAccessError('VALIDATION_ERROR', 400, '退回供应商重改时必须填写不少于 2 个字的 SQE 审核意见');
+  }
+
+  return withQmsTransaction(db, async (tx) => {
+    const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
+    if (!rows.length) {
+      throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的供应改善（SCAR）记录');
+    }
+    const before = mapScarRow(rows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+    if (before.status !== 'supplier_replied') {
+      throw new QmsAccessError(
+        'INVALID_STATE',
+        409,
+        '仅处于供应商已回复（supplier_replied）状态的供应改善单可执行 SQE 审核',
+      );
+    }
+
+    const nextStatus: QmsScarStatus = input.decision === 'approve' ? 'verifying' : 'sqe_rejected';
+    const nextRejectCount = input.decision === 'reject' ? before.rejectCount + 1 : before.rejectCount;
+    const nowIso = new Date().toISOString();
+
+    const updated = await execSql(
+      db,
+      `UPDATE "qms_scar" SET
+        "status" = $2,
+        "sqe_review_note" = $3,
+        "reject_count" = $4,
+        "row_version" = "row_version" + 1,
+        "updated_at" = $5,
+        "updatedAt" = $5
+      WHERE "id" = $1
+      RETURNING *`,
+      [before.id, nextStatus, cleanedNote, nextRejectCount, nowIso],
+      tx,
+    );
+    const after = mapScarRow(updated[0]!);
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'scar_recorded',
+        actor,
+        entityType: 'qms_scar',
+        entityId: after.scarCode,
+        beforeJson: { status: before.status, rejectCount: before.rejectCount },
+        afterJson: {
+          status: after.status,
+          decision: input.decision,
+          rejectCount: after.rejectCount,
+          sqeReviewNote: after.sqeReviewNote,
+          actorName: actor.displayName,
+        },
+        reason:
+          input.decision === 'approve'
+            ? `SQE 审核通过供应改善单 ${after.scarCode}，进入来料连续批次效果验证`
+            : `SQE 退回供应改善单 ${after.scarCode}（累计退回 ${after.rejectCount} 次）：${after.sqeReviewNote}`,
+      },
+      tx,
+    );
+    return after;
+  });
+}
+
+export async function recordScarLotResult(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<QmsScarRecord> {
+  const input = parseOrThrow(recordLotResultSchema, rawInput);
+  const targetId = (input.scarId ?? input.id)!;
+
+  return withQmsTransaction(db, async (tx) => {
+    const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
+    if (!rows.length) {
+      throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的供应改善（SCAR）记录');
+    }
+    const before = mapScarRow(rows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+    if (before.status !== 'verifying') {
+      throw new QmsAccessError(
+        'INVALID_STATE',
+        409,
+        '仅处于效果验证中（verifying）状态的供应改善单可登记来料批次验证结果',
+      );
+    }
+
+    const nextPassLots = input.passed ? before.consecutivePassLots + 1 : 0;
+    const nowIso = new Date().toISOString();
+
+    const updated = await execSql(
+      db,
+      `UPDATE "qms_scar" SET
+        "consecutive_pass_lots" = $2,
+        "row_version" = "row_version" + 1,
+        "updated_at" = $3,
+        "updatedAt" = $3
+      WHERE "id" = $1
+      RETURNING *`,
+      [before.id, nextPassLots, nowIso],
+      tx,
+    );
+    const after = mapScarRow(updated[0]!);
+
+    const lotLabel = cleanCode(input.lotNo, 100);
+    const noteText = cleanText(input.note, 500);
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'scar_recorded',
+        actor,
+        entityType: 'qms_scar',
+        entityId: after.scarCode,
+        beforeJson: { consecutivePassLots: before.consecutivePassLots },
+        afterJson: {
+          passed: input.passed,
+          lotNo: lotLabel,
+          note: noteText,
+          consecutivePassLots: after.consecutivePassLots,
+          actorName: actor.displayName,
+        },
+        reason: input.passed
+          ? `供应改善单 ${after.scarCode} 来料批次检验合格（连续合格 ${after.consecutivePassLots}/${QMS_SCAR_TARGET_PASS_LOTS} 批）`
+          : `供应改善单 ${after.scarCode} 来料批次检验不合格，连续合格批次数已清零`,
+      },
+      tx,
+    );
+    return after;
+  });
+}
+
+export async function closeScarRecord(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<QmsScarRecord> {
+  const input = parseOrThrow(closeScarSchema, rawInput);
+  const targetId = (input.scarId ?? input.id)!;
+
+  return withQmsTransaction(db, async (tx) => {
+    const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
+    if (!rows.length) {
+      throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的供应改善（SCAR）记录');
+    }
+    const before = mapScarRow(rows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+    if (before.status === 'closed') {
+      throw new QmsAccessError('ALREADY_CLOSED', 409, '该供应改善单已完成结案');
+    }
+    if (before.status !== 'verifying') {
+      throw new QmsAccessError(
+        'INVALID_STATE',
+        409,
+        '仅处于效果验证中（verifying）且连续合格批次数达到 3 批的供应改善单允许结案',
+      );
+    }
+    if (before.consecutivePassLots < QMS_SCAR_TARGET_PASS_LOTS) {
+      throw new QmsAccessError(
+        'INSUFFICIENT_PASS_LOTS',
+        409,
+        `连续合格批次数不足 ${QMS_SCAR_TARGET_PASS_LOTS} 批（当前 ${before.consecutivePassLots}/${QMS_SCAR_TARGET_PASS_LOTS} 批），禁止供应改善单结案`,
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated = await execSql(
+      db,
+      `UPDATE "qms_scar" SET
+        "status" = 'closed',
+        "reply_token_hash" = NULL,
+        "token_expires_at" = NULL,
+        "closed_at" = $2,
+        "row_version" = "row_version" + 1,
+        "updated_at" = $2,
+        "updatedAt" = $2
+      WHERE "id" = $1
+      RETURNING *`,
+      [before.id, nowIso],
+      tx,
+    );
+    const after = mapScarRow(updated[0]!);
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'scar_recorded',
+        actor,
+        entityType: 'qms_scar',
+        entityId: after.scarCode,
+        beforeJson: { status: before.status, consecutivePassLots: before.consecutivePassLots },
+        afterJson: {
+          status: after.status,
+          consecutivePassLots: after.consecutivePassLots,
+          actorName: actor.displayName,
+        },
+        reason: `供应改善单 ${after.scarCode} 连续 ${after.consecutivePassLots} 批验证合格并结案`,
+      },
+      tx,
+    );
+    return after;
+  });
+}
+
+export async function cancelScarRecord(
+  db: Database,
+  actor: TrustedQmsActor,
+  rawInput: unknown,
+): Promise<QmsScarRecord> {
+  const input = parseOrThrow(cancelScarSchema, rawInput);
+  const targetId = (input.scarId ?? input.id)!;
+
+  return withQmsTransaction(db, async (tx) => {
+    const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
+    if (!rows.length) {
+      throw new QmsAccessError('NOT_FOUND', 404, '未找到指定的供应改善（SCAR）记录');
+    }
+    const before = mapScarRow(rows[0]!);
+    assertExpectedVersion(before.rowVersion, input.expectedVersion);
+    if (before.status === 'cancelled') {
+      throw new QmsAccessError('ALREADY_CANCELLED', 409, '该供应改善单已处于作废状态');
+    }
+    if (before.status === 'closed') {
+      throw new QmsAccessError('INVALID_STATE', 409, '已结案的供应改善单禁止作废');
+    }
+
+    const reason = cleanText(input.reason, 500).trim();
+    if (reason.length < 2) {
+      throw new QmsAccessError('VALIDATION_ERROR', 400, '请填写不少于 2 个字的作废原因');
+    }
+    const nowIso = new Date().toISOString();
+    const updated = await execSql(
+      db,
+      `UPDATE "qms_scar" SET
+        "status" = 'cancelled',
+        "cancel_reason" = $2,
+        "reply_token_hash" = NULL,
+        "token_expires_at" = NULL,
+        "row_version" = "row_version" + 1,
+        "updated_at" = $3,
+        "updatedAt" = $3
+      WHERE "id" = $1
+      RETURNING *`,
+      [before.id, reason, nowIso],
+      tx,
+    );
+    const after = mapScarRow(updated[0]!);
+
+    await appendQmsAuditLog(
+      db,
+      {
+        eventType: 'sensitive_action',
+        actor,
+        entityType: 'qms_scar',
+        entityId: after.scarCode,
+        beforeJson: { status: before.status, supplierName: before.supplierName, partCode: before.partCode },
+        afterJson: {
+          status: after.status,
+          cancelReason: reason,
+          actorName: actor.displayName,
+        },
+        reason: `作废供应改善单 ${after.scarCode}：${reason}`,
+      },
+      tx,
+    );
+    return after;
+  });
+}
+
 export async function getQmsDashboardSummary(db: Database): Promise<QmsDashboardSummary> {
   const ncrStatsRows = await execSql(
     db,
@@ -1219,6 +2062,14 @@ export async function getQmsDashboardSummary(db: Database): Promise<QmsDashboard
       COUNT(*) FILTER (WHERE "status" <> 'closed')::int AS open_capa,
       COUNT(*) FILTER (WHERE "requires_ecn" = TRUE AND "linked_ecn_status" <> 'released' AND "status" <> 'closed')::int AS pending_ecn_capa
     FROM "qms_capa"`,
+  );
+  const scarStatsRows = await execSql(
+    db,
+    `SELECT
+      COUNT(*)::int AS total_scar,
+      COUNT(*) FILTER (WHERE "status" NOT IN ('closed', 'cancelled'))::int AS open_scar,
+      COUNT(*) FILTER (WHERE "due_at" IS NOT NULL AND "due_at" < NOW() AND "status" NOT IN ('closed', 'cancelled'))::int AS overdue_scar
+    FROM "qms_scar"`,
   );
 
   const exNcrRows = await execSql(
@@ -1237,6 +2088,15 @@ export async function getQmsDashboardSummary(db: Database): Promise<QmsDashboard
      WHERE "requires_ecn" = TRUE AND "status" <> 'closed'
      ORDER BY CASE WHEN "linked_ecn_status" <> 'released' THEN 0 ELSE 1 END, "created_at" DESC, "id" DESC
      LIMIT 8`,
+  );
+
+  const overdueScarRows = await execSql(
+    db,
+    `SELECT "id", "scar_code", "title", "supplier_name", "part_code", "due_at"
+     FROM "qms_scar"
+     WHERE "due_at" IS NOT NULL AND "due_at" < NOW() AND "status" NOT IN ('closed', 'cancelled')
+     ORDER BY "due_at" ASC, "id" DESC
+     LIMIT 4`,
   );
 
   const highPriorityAlerts: QmsDashboardAlert[] = [];
@@ -1273,6 +2133,22 @@ export async function getQmsDashboardSummary(db: Database): Promise<QmsDashboard
       path: `${QMS_ROUTES.capa}?detail=${id}`,
     });
   }
+  for (const row of overdueScarRows) {
+    const id = Number(row.id);
+    const code = String(row.scar_code ?? '');
+    const supplier = String(row.supplier_name ?? '');
+    highPriorityAlerts.push({
+      id: `scar:${id}`,
+      entityType: 'scar',
+      entityId: id,
+      code,
+      title: String(row.title ?? ''),
+      partCode: String(row.part_code ?? ''),
+      severity: 'warn',
+      reason: `供应商 ${supplier || '未填'} 整改已超期，请及时跟进闭环`,
+      path: `${QMS_ROUTES.scar}?detail=${id}`,
+    });
+  }
 
   const ecnGatePulses: QmsEcnGatePulse[] = pendingEcnRows.map((row) => ({
     capaId: Number(row.id),
@@ -1292,8 +2168,11 @@ export async function getQmsDashboardSummary(db: Database): Promise<QmsDashboard
     explosionProofRedCount: Number(ncrStatsRows[0]?.ex_red_ncr ?? 0),
     openCapaCount: Number(capaStatsRows[0]?.open_capa ?? 0),
     pendingEcnCapaCount: Number(capaStatsRows[0]?.pending_ecn_capa ?? 0),
+    openScarCount: Number(scarStatsRows[0]?.open_scar ?? 0),
+    overdueScarCount: Number(scarStatsRows[0]?.overdue_scar ?? 0),
     totalNcrCount: Number(ncrStatsRows[0]?.total_ncr ?? 0),
     totalCapaCount: Number(capaStatsRows[0]?.total_capa ?? 0),
+    totalScarCount: Number(scarStatsRows[0]?.total_scar ?? 0),
     highPriorityAlerts: highPriorityAlerts.slice(0, 10),
     ecnGatePulses,
   };
@@ -1313,7 +2192,7 @@ export async function searchQmsRecords(
   if (!normalized || hasContactData(normalized)) return [];
 
   const pattern = `%${normalized}%`;
-  const [ncrRows, capaRows] = await Promise.all([
+  const [ncrRows, capaRows, scarRows] = await Promise.all([
     execSql(
       db,
       `SELECT "id", "ncr_code", "title", "part_code", "status"
@@ -1328,6 +2207,15 @@ export async function searchQmsRecords(
       `SELECT "id", "capa_code", "title", "part_code", "status"
        FROM "qms_capa"
        WHERE "capa_code" ILIKE $1 OR "part_code" ILIKE $1 OR "title" ILIKE $1
+       ORDER BY "created_at" DESC, "id" DESC
+       LIMIT 10`,
+      [pattern],
+    ),
+    execSql(
+      db,
+      `SELECT "id", "scar_code", "title", "supplier_name", "part_code", "status"
+       FROM "qms_scar"
+       WHERE "scar_code" ILIKE $1 OR "part_code" ILIKE $1 OR "supplier_name" ILIKE $1 OR "supplier_code" ILIKE $1 OR "title" ILIKE $1
        ORDER BY "created_at" DESC, "id" DESC
        LIMIT 10`,
       [pattern],
@@ -1375,6 +2263,24 @@ export async function searchQmsRecords(
     if (results.length >= 10) return results;
   }
 
+  for (const row of scarRows) {
+    const id = Number(row.id);
+    const code = sanitizePlainText(String(row.scar_code ?? ''));
+    const title = redactPiiText(String(row.title ?? ''));
+    const supplierName = redactPiiText(String(row.supplier_name ?? ''));
+    const partCode = sanitizePlainText(String(row.part_code ?? ''));
+    const candidate: ShellSearchResult = {
+      id: `qms:scar:${id}`,
+      label: `${code} ${title}`.trim().slice(0, 100),
+      path: `${QMS_ROUTES.scar}?detail=${id}`,
+      detail: `供应改善 · ${supplierName} · 物料 ${partCode}`.slice(0, 200),
+    };
+    if (!hasContactData(candidate.label) && !hasContactData(candidate.detail ?? '')) {
+      results.push(candidate);
+    }
+    if (results.length >= 10) return results;
+  }
+
   return results;
 }
 
@@ -1413,8 +2319,24 @@ export async function getQmsPendingSummary(db: Database): Promise<ShellPendingSu
       count: summary.pendingEcnCapaCount,
     });
   }
+  if (summary.openScarCount > 0) {
+    items.push({
+      id: 'qms:scar-open',
+      label: '在途供应改善 (SCAR)',
+      path: QMS_ROUTES.scar,
+      count: summary.openScarCount,
+    });
+  }
+  if (summary.overdueScarCount > 0) {
+    items.push({
+      id: 'qms:scar-overdue',
+      label: '超期供应改善 (SCAR)',
+      path: `${QMS_ROUTES.scar}?overdue=1`,
+      count: summary.overdueScarCount,
+    });
+  }
   return {
-    count: summary.openNcrCount + summary.openCapaCount,
+    count: summary.openNcrCount + summary.openCapaCount + summary.openScarCount,
     items,
   };
 }

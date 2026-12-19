@@ -37,6 +37,7 @@ export const QMS_RESTRICTED_REST_COLLECTIONS = [
   'qms_ncr',
   'qms_mrb_reviews',
   'qms_capa',
+  'qms_scar',
 ] as const;
 
 export const qmsAuditLogsCollection: CollectionOptions = {
