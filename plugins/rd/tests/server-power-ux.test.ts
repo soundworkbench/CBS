@@ -126,11 +126,11 @@ function createInMemoryDb(
       async query(sql: string, opts: { bind?: unknown[]; transaction?: unknown } = {}) {
         sqlCalls.push({ sql, bind: opts.bind });
         // Simulate Postgres FOR UPDATE query for rd_ipd_tasks / rd_ipd_issues
-        if (/SELECT \* FROM "(rd_ipd_tasks|rd_ipd_issues)" WHERE "id" = ANY\(\$1::bigint\[\]\) ORDER BY "id" ASC FOR UPDATE/.test(sql)) {
+        if (/SELECT \* FROM "(rd_ipd_tasks|rd_ipd_issues)" WHERE deleted_at IS NULL AND "id" = ANY\(\$1::bigint\[\]\) ORDER BY "id" ASC FOR UPDATE/.test(sql)) {
           const table = sql.includes('rd_ipd_tasks') ? 'rd_ipd_tasks' : 'rd_ipd_issues';
           const ids = Array.isArray(opts.bind?.[0]) ? (opts.bind![0] as number[]) : [];
           const rows = (tables.get(table) ?? [])
-            .filter((r) => ids.includes(Number(r.id)))
+            .filter((r) => r.deleted_at == null && ids.includes(Number(r.id)))
             .sort((a, b) => Number(a.id) - Number(b.id));
           return [rows];
         }
@@ -686,6 +686,7 @@ describe('Bulk Edit service (100 limit, enum guard, id ASC FOR UPDATE, outcome s
       String(c.sql).includes('ORDER BY "id" ASC FOR UPDATE'),
     );
     expect(forUpdateCall).toBeDefined();
+    expect(String(forUpdateCall.sql)).toContain('deleted_at IS NULL');
     expect(forUpdateCall.bind).toEqual([[2, 5, 9]]);
   });
 

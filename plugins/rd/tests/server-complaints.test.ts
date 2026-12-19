@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { expect, it, vi } from 'vitest';
 import { complaintKeys } from '../src/shared/ipd-ops/complaints';
 import { complaintDdl } from '../src/server/ipd-ops/complaint-schema';
+import { softDeleteDdl } from '../src/server/ipd-ops/soft-delete-schema';
 import { Complaints } from '../src/server/ipd-ops/complaints';
 import { createIpdOpsActions } from '../src/server/ipd-ops/actions';
 import { complaintActor } from '../src/server/ipd-ops/complaint-actions';
@@ -35,7 +36,7 @@ async function withComplaints(test: (pg: PGlite, run: Run) => Promise<void>) {
     await pg.exec(`CREATE TABLE rd_ipd_issues(id serial PRIMARY KEY, source_type text, issue_code text,
       title text, severity text, status text, root_cause text, repro_steps text, product_code text,
       project_id text, owner_name text, source_system text, lock_version int, synced_at timestamptz)`);
-    for (const ddl of complaintDdl) await pg.query(ddl);
+    for (const ddl of [...softDeleteDdl, ...complaintDdl]) await pg.query(ddl);
     function run<T>(actor: typeof admin, fn: (c: Complaints) => Promise<T>, host = true) {
       return pg.transaction(async tx => {
         const query = async (sql: string, bind: unknown[] = []) => (await tx.query(sql, bind)).rows;
