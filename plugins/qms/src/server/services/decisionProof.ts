@@ -7,6 +7,7 @@ import {
 } from '../../shared/inspection';
 import type { TrustedQmsActor } from '../access-control';
 import { execSql } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { audit, code, listRecords, newCode, parse, positiveId, record, type Params } from './inspectionDb';
 
 export { canonicalizeJson };
@@ -34,10 +35,11 @@ export async function issueDecisionProof(
     issuedBy: actor.displayName, issuedAt: new Date().toISOString(),
   };
   const hash = computeProofSha256(payload);
+  const timestamps = await insertTimestamps(db, 'qms_decision_proofs', tx);
   const [row] = await execSql(db, `INSERT INTO qms_decision_proofs
     (proof_code, decision_type, subject_type, subject_id, subject_code, rule_version, trust_level, verdict,
-     input_snapshot_json, checks_json, canonical_sha256, issued_by, issued_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13) RETURNING *`,
+     input_snapshot_json, checks_json, canonical_sha256, issued_by, issued_at${timestamps.columns})
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13${timestamps.values}) RETURNING *`,
   [payload.proofCode, payload.decisionType, payload.subjectType, payload.subjectId, payload.subjectCode,
     payload.ruleVersion, payload.trustLevel, payload.verdict, JSON.stringify(payload.inputSnapshotJson),
     JSON.stringify(payload.checksJson), hash, payload.issuedBy, payload.issuedAt], tx);

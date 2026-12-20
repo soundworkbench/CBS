@@ -5,6 +5,7 @@ import {
 } from '../../shared/inspection';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import type { PlmBridge } from '../plm-bridge';
 import { createInspectionNcr } from '../qms-service';
 import { issueDecisionProof } from './decisionProof';
@@ -82,10 +83,11 @@ export async function createInspection(db: Database, actor: TrustedQmsActor, raw
         (sip.inspectionMode === 'normal' && ruleMode === 'reduced'))) invalid('不能自行放宽规范检验模式');
     const { measurements, defectQty, verdict, allAutomatic } = judge(input, sip);
     const inspectionCode = input.inspectionCode ?? newCode('INS');
+    const timestamps = await insertTimestamps(db, 'qms_inspections', tx);
     const [created] = await execSql(db, `INSERT INTO qms_inspections
       (inspection_code,stage,sip_id,part_code,part_name,lot_no,supplier_name,product_line,sample_qty,defect_qty,
-       defect_category,measurements_json,verdict,rule_mode,ex_proof,inspector_name,inspected_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,NOW()) RETURNING *`,
+       defect_category,measurements_json,verdict,rule_mode,ex_proof,inspector_name,inspected_at${timestamps.columns})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,NOW()${timestamps.values}) RETURNING *`,
     [inspectionCode, input.stage, input.sipId ?? null, input.partCode, input.partName, input.lotNo, input.supplierName,
       input.productLine, input.sampleQty, defectQty, input.defectCategory, JSON.stringify(measurements), verdict,
       ruleMode, exProof, actor.displayName], tx);

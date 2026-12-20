@@ -31,7 +31,13 @@ export function checkVersion(version: number, expected?: number) {
 // Normalize only the outer DB row. JSONB evidence must keep its original keys and types.
 export function record<T>(row?: Params): T {
   if (!row) throw new QmsAccessError('NOT_FOUND', 404, '记录不存在');
-  return Object.fromEntries(Object.entries(row).map(([key, value]) => {
+  // Host timestamps must not override business dates or enter the signed proof payload.
+  const { createdAt, updatedAt, ...fields } = row;
+  if ('canonical_sha256' in fields) {
+    delete fields.created_at;
+    delete fields.updated_at;
+  }
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => {
     const name = key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
     if (value !== null && (key === 'id' || (key.endsWith('_id') && key !== 'plm_file_id'))) return [name, Number(value)];
     if (value !== null && key.endsWith('_at')) return [name, new Date(String(value instanceof Date ? value.toISOString() : value)).toISOString()];

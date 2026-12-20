@@ -7,6 +7,7 @@ import {
 } from '../../shared/rma';
 import { QmsAccessError, redactPiiText, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { lookupPartPlmContext, type PlmBridge } from '../plm-bridge';
 import { createLinkedCapa } from '../plm-bridge/issues';
 import { issueDecisionProof } from './decisionProof';
@@ -76,9 +77,10 @@ export async function getRmaCase(db: Database, input: Params) {
 
 async function event(db: Database, tx: unknown, actor: TrustedQmsActor, item: QmsRmaCase,
   eventType: keyof typeof QMS_RMA_TARGETS, summary: string, payload: Params) {
+  const timestamps = await insertTimestamps(db, 'qms_rma_sync_events', tx, 'created_at');
   const [row] = await execSql(db, `INSERT INTO qms_rma_sync_events
-    (rma_id,rma_code,event_type,target_system,summary,payload_json,actor_name,created_at)
-    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,NOW()) RETURNING *`,
+    (rma_id,rma_code,event_type,target_system,summary,payload_json,actor_name,created_at${timestamps.columns})
+    VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,NOW()${timestamps.values}) RETURNING *`,
   [item.id, item.rmaCode, eventType, QMS_RMA_TARGETS[eventType], summary, JSON.stringify(payload), actor.displayName], tx);
   await audit(db, tx, actor, 'qms_rma_cases', item.rmaCode, eventType, { eventId: Number(row.id), status: item.status });
   return record<QmsRmaSyncEvent>(row);
@@ -95,11 +97,12 @@ export async function createRmaCase(db: Database, actor: TrustedQmsActor, raw: P
   const due = new Date(now.getTime() + hours * 3600_000);
   const locked = profile?.exProof === true;
   return withQmsTransaction(db, async tx => {
+    const timestamps = await insertTimestamps(db, 'qms_rma_cases', tx, 'created_at', 'updated_at');
     const [row] = await execSql(db, `INSERT INTO qms_rma_cases
       (rma_code,title,source_channel,severity,sla_hours,sla_due_at,serial_no,part_code,part_name,lot_no,
        affected_products_json,ex_proof,plm_ex_locked,customer_ref,blame_category,status,teardown_notes,internal_memo,
-       evidence_media_json,linked_plm_issue_code,owner_name,created_by,created_at,updated_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,'open',$16,$17,$18::jsonb,$19,$20,$20,$21,$21)
+       evidence_media_json,linked_plm_issue_code,owner_name,created_by,created_at,updated_at${timestamps.columns})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,'open',$16,$17,$18::jsonb,$19,$20,$20,$21,$21${timestamps.values})
       RETURNING *`, [newCode('RMA-' + now.getUTCFullYear()), input.title, input.sourceChannel, input.severity,
       hours, due.toISOString(), input.serialNo, input.partCode, input.partName, input.lotNo,
       JSON.stringify(profile?.affectedProducts ?? []), locked || input.exProof || input.severity === 'ex_safety', locked,

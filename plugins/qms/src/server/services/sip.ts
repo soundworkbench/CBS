@@ -6,6 +6,7 @@ import {
 } from '../../shared/inspection';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import type { PlmBridge } from '../plm-bridge';
 import { audit, checkVersion, code, invalid, listRecords, newCode, parse, positiveId, record, text, type Params } from './inspectionDb';
 
@@ -49,13 +50,14 @@ export async function saveSipTemplate(db: Database, actor: TrustedQmsActor, raw:
     enforceExMode(input.exProofRequired, input.inspectionMode);
     const values = [input.partCode, input.stage, input.partCategory, input.aqlLevel, input.inspectionMode,
       input.exProofRequired, JSON.stringify(input.itemsJson), input.status];
+    const timestamps = await insertTimestamps(db, 'qms_sip_templates', tx);
     const [saved] = before
       ? await execSql(db, `UPDATE qms_sip_templates SET part_code=$1,stage=$2,part_category=$3,aql_level=$4,
           inspection_mode=$5,ex_proof_required=$6,items_json=$7::jsonb,status=$8,row_version=row_version+1
           WHERE id=$9 RETURNING *`, [...values, before.id], tx)
       : await execSql(db, `INSERT INTO qms_sip_templates (part_code,stage,part_category,aql_level,inspection_mode,
-          ex_proof_required,items_json,status,sip_code,created_by)
-          VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10) RETURNING *`,
+          ex_proof_required,items_json,status,sip_code,created_by${timestamps.columns})
+          VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10${timestamps.values}) RETURNING *`,
         [...values, input.sipCode ?? newCode('SIP'), actor.displayName], tx);
     const item = record<QmsSipTemplate>(saved);
     await audit(db, tx, actor, 'qms_sip_templates', item.sipCode, update ? '更新检验规范' : '创建检验规范',

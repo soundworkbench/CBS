@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { QmsCapaRecord } from '../../shared/types';
 import { appendQmsAuditLog, QmsAccessError, redactPiiText, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { mapCapaRow } from '../qms-service';
 import { code, newCode, parse, positiveId, text, type Params } from '../services/inspectionDb';
 import type { PlmBridge } from './index';
@@ -12,9 +13,11 @@ type CapaSource = Pick<QmsCapaRecord, 'title' | 'mode' | 'partCode' | 'lotNo' | 
 };
 
 export async function createLinkedCapa(db: Database, tx: unknown, actor: TrustedQmsActor, input: CapaSource) {
+  const timestamps = await insertTimestamps(db, 'qms_capa', tx, 'created_at', 'updated_at');
   const [row] = await execSql(db, `INSERT INTO qms_capa
-    (capa_code,title,mode,part_code,lot_no,serial_no,ex_proof,occurrence_cause,linked_plm_issue_code,owner_user_id,owner_name)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+    (capa_code,title,mode,part_code,lot_no,serial_no,ex_proof,occurrence_cause,linked_plm_issue_code,owner_user_id,owner_name,
+     created_at,updated_at${timestamps.columns})
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW(),NOW()${timestamps.values})
     ON CONFLICT (linked_plm_issue_code) DO NOTHING RETURNING *`,
   [newCode('CAPA'), input.title, input.mode, input.partCode, input.lotNo, input.serialNo, input.exProof,
     input.occurrenceCause, input.issueCode, actor.numericUserId, actor.displayName], tx);
@@ -63,8 +66,9 @@ export async function syncPlmEscalatedIssues(db: Database, actor: TrustedQmsActo
       throw new QmsAccessError('INVALID_PLM_CURSOR', 502, '研发问题游标未推进');
     }
     createdCount += await withQmsTransaction(db, async tx => {
-      const [claim] = await execSql(db, `INSERT INTO qms_plm_sync_cursors (cursor_key,last_cursor,synced_at)
-        VALUES ('rd_escalated_issues',$1,NOW()) ON CONFLICT (cursor_key) DO UPDATE SET
+      const timestamps = await insertTimestamps(db, 'qms_plm_sync_cursors', tx);
+      const [claim] = await execSql(db, `INSERT INTO qms_plm_sync_cursors (cursor_key,last_cursor,synced_at${timestamps.columns})
+        VALUES ('rd_escalated_issues',$1,NOW()${timestamps.values}) ON CONFLICT (cursor_key) DO UPDATE SET
         last_cursor=EXCLUDED.last_cursor,synced_at=NOW(),row_version=qms_plm_sync_cursors.row_version+1
         WHERE qms_plm_sync_cursors.row_version=$2 RETURNING row_version`, [nextSince, current?.row_version ?? 0], tx);
       if (!claim) throw new QmsAccessError('VERSION_CONFLICT', 409, '研发问题同步游标已更新');

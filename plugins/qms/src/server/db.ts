@@ -1,5 +1,5 @@
 import type { Database } from '@nocobase/database';
-import { QmsAccessError, toPlainRow } from './access-control';
+import { QmsAccessError, toPlainRow } from './access-control/errors';
 
 type RawRow = Record<string, unknown>;
 

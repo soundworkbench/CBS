@@ -53,6 +53,7 @@ import {
 } from './access-control';
 import { issueDecisionProof } from './services/decisionProof';
 import { execSql, withQmsTransaction } from './db';
+import { insertTimestamps } from './timestamps';
 import { createPlmEcr, lookupPartPlmContext, requireBridge, requireEffectiveEcn, type PlmBridge } from './plm-bridge';
 
 type RawRow = Record<string, unknown>;
@@ -514,18 +515,19 @@ async function insertNcr(
   const ncrCode = cleanCode(input.ncrCode || generateBusinessCode('NCR'), 64);
   const nowIso = new Date().toISOString();
 
+  const timestamps = await insertTimestamps(db, 'qms_ncr', tx, 'created_at', 'updated_at');
   const inserted = await execSql(
     db,
     `INSERT INTO "qms_ncr" (
       "ncr_code", "title", "source_stage", "part_code", "part_name",
       "where_used_summary", "lot_no", "defect_qty", "is_explosion_proof",
       "quarantine_location", "description", "status", "owner_user_id",
-      "owner_name", "created_by_user_id", "created_at", "updated_at", "createdAt", "updatedAt", "plm_ex_locked"
+      "owner_name", "created_by_user_id", "created_at", "updated_at", "plm_ex_locked"${timestamps.columns}
     ) VALUES (
       $1, $2, $3, $4, $5,
       $6, $7, $8, $9,
       $10, $11, 'open', $12,
-      $13, $12, $14, $14, $14, $14, $15
+      $13, $12, $14, $14, $15${timestamps.values}
     ) RETURNING *`,
     [
       ncrCode,
@@ -705,12 +707,13 @@ export async function submitMrbReviewRecord(
     const normalizedDualSignReason = isExConcession ? cleanText(input.dualSignReason, 500) : '';
 
     const nowIso = new Date().toISOString();
+    const timestamps = await insertTimestamps(db, 'qms_mrb_reviews', tx, 'created_at');
     const reviewRows = await execSql(
       db,
       `INSERT INTO "qms_mrb_reviews" (
         "ncr_id", "decision", "ex_dual_signed", "dual_sign_reason", "summary",
-        "reviewer_user_id", "reviewer_role_label", "reviewer_name", "reviewed_at", "created_at", "createdAt"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9)
+        "reviewer_user_id", "reviewer_role_label", "reviewer_name", "reviewed_at", "created_at"${timestamps.columns}
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9${timestamps.values})
       RETURNING *`,
       [
         ncr.id,
@@ -874,6 +877,7 @@ export async function escalateNcrToCapaRecord(
     const requiresEcn = input.requiresEcn ?? ncr.isExplosionProof;
     const nowIso = new Date().toISOString();
 
+    const timestamps = await insertTimestamps(db, 'qms_capa', tx, 'created_at', 'updated_at');
     const capaRows = await execSql(
       db,
       `INSERT INTO "qms_capa" (
@@ -881,13 +885,13 @@ export async function escalateNcrToCapaRecord(
         "source_ncr_id", "source_ncr_code", "part_code", "lot_no",
         "occurrence_cause", "escape_cause", "permanent_actions", "effectiveness_note",
         "requires_ecn", "linked_ecn_code", "linked_ecn_status", "status",
-        "owner_user_id", "owner_name", "created_at", "updated_at", "createdAt", "updatedAt"
+        "owner_user_id", "owner_name", "created_at", "updated_at"${timestamps.columns}
       ) VALUES (
         $1, $2, $3, 2,
         $4, $5, $6, $7,
         '', '', '', '',
         $8, '', $9, 'open',
-        $10, $11, $12, $12, $12, $12
+        $10, $11, $12, $12${timestamps.values}
       ) RETURNING *`,
       [
         capaCode,
@@ -1067,6 +1071,7 @@ export async function createCapaRecord(
           : input.linkedEcnStatus)
       : 'none';
 
+    const timestamps = await insertTimestamps(db, 'qms_capa', tx, 'created_at', 'updated_at');
     const inserted = await execSql(
       db,
       `INSERT INTO "qms_capa" (
@@ -1074,13 +1079,13 @@ export async function createCapaRecord(
         "source_ncr_id", "source_ncr_code", "part_code", "lot_no",
         "occurrence_cause", "escape_cause", "permanent_actions", "effectiveness_note",
         "requires_ecn", "linked_ecn_code", "linked_ecn_status", "status",
-        "owner_user_id", "owner_name", "created_at", "updated_at", "createdAt", "updatedAt"
+        "owner_user_id", "owner_name", "created_at", "updated_at"${timestamps.columns}
       ) VALUES (
         $1, $2, $3, $4,
         $5, $6, $7, $8,
         $9, $10, $11, $12,
         $13, $14, $15, 'open',
-        $16, $17, $18, $18, $18, $18
+        $16, $17, $18, $18${timestamps.values}
       ) RETURNING *`,
       [
         capaCode,
@@ -1613,6 +1618,7 @@ export async function createScarRecord(
       200,
     );
 
+    const timestamps = await insertTimestamps(db, 'qms_scar', tx, 'created_at', 'updated_at');
     const inserted = await execSql(
       db,
       `INSERT INTO "qms_scar" (
@@ -1622,7 +1628,7 @@ export async function createScarRecord(
         "corrective_action", "preventive_action", "sqe_review_note",
         "reject_count", "consecutive_pass_lots",
         "created_by_user_id", "created_by_name", "owner_user_id", "owner_name",
-        "created_at", "updated_at", "createdAt", "updatedAt"
+        "created_at", "updated_at"${timestamps.columns}
       ) VALUES (
         $1, $2, $3, $4,
         $5, $6, $7, $8,
@@ -1630,7 +1636,7 @@ export async function createScarRecord(
         '', '', '',
         0, 0,
         $10, $11, $10, $11,
-        $12, $12, $12, $12
+        $12, $12${timestamps.values}
       ) RETURNING *`,
       [
         scarCode,
@@ -2736,13 +2742,14 @@ export async function upsertTrainingSubscription(
       );
       resultRecord = mapTrainingSubscriptionRow(updated[0]!);
     } else {
+      const timestamps = await insertTimestamps(db, 'qms_training_subscriptions', tx, 'created_at', 'updated_at');
       const inserted = await execSql(
         db,
         `INSERT INTO "qms_training_subscriptions" (
           "doc_pattern", "target_group", "assignee_user_ids_json", "is_active",
           "updated_by_user_id", "updated_by_name",
-          "created_at", "updated_at", "createdAt", "updatedAt"
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $7, $7)
+          "created_at", "updated_at"${timestamps.columns}
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $7${timestamps.values})
         RETURNING *`,
         [
           docPattern,
@@ -2816,13 +2823,14 @@ export async function publishTrainingDoc(
   }
 
   const publish = async (tx?: unknown) => {
+    const docTimes = await insertTimestamps(db, 'qms_training_docs', tx, 'created_at', 'updated_at');
     const docRows = await execSql(
       db,
       `INSERT INTO "qms_training_docs" (
         "doc_code", "doc_name", "doc_version", "source", "effective_at",
         "change_summary", "published_by_user_id", "published_by_name", "published_at",
-        "created_at", "updated_at", "createdAt", "updatedAt"
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9, $9, $9)
+        "created_at", "updated_at"${docTimes.columns}
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9${docTimes.values})
       ON CONFLICT ("doc_code", "doc_version") DO NOTHING RETURNING *`,
       [
         docCode,
@@ -2866,14 +2874,15 @@ export async function publishTrainingDoc(
     }
 
     const tasks: QmsTrainingTaskRecord[] = [];
+    const taskTimes = await insertTimestamps(db, 'qms_training_tasks', tx, 'created_at', 'updated_at');
     for (const assigneeUserId of assigneeSet) {
       const insertedTaskRows = await execSql(
         db,
         `INSERT INTO "qms_training_tasks" (
           "doc_id", "doc_code", "doc_name", "doc_version",
           "assignee_user_id", "status", "due_at",
-          "created_at", "updated_at", "createdAt", "updatedAt"
-        ) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $7, $7, $7)
+          "created_at", "updated_at"${taskTimes.columns}
+        ) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $7${taskTimes.values})
         ON CONFLICT ("doc_id", "assignee_user_id") DO NOTHING
         RETURNING *`,
         [doc.id, doc.docCode, doc.docName, doc.docVersion, assigneeUserId, dueAtIso, nowIso],

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { QMS_FIRST_LOT_VERDICTS, type QmsFirstLotTrack } from '../../shared/inspection';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { audit, checkVersion, code, invalid, listRecords, newCode, parse, positiveId, record, text, type Params } from './inspectionDb';
 import { getInspection } from './inspections';
 import { partCode } from './sip';
@@ -40,9 +41,10 @@ export async function createFirstLotTrack(db: Database, actor: TrustedQmsActor, 
     }
     const inspection = input.inspectionId || input.inspectionCode
       ? await matchedInspection(db, tx, input, input) : undefined;
+    const timestamps = await insertTimestamps(db, 'qms_ecn_first_lot_tracks', tx);
     const [row] = await execSql(db, `INSERT INTO qms_ecn_first_lot_tracks
-      (track_code,ecn_code,capa_id,capa_code,part_code,lot_no,inspection_id,inspection_code,verdict,notes)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9) RETURNING *`,
+      (track_code,ecn_code,capa_id,capa_code,part_code,lot_no,inspection_id,inspection_code,verdict,notes${timestamps.columns})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9${timestamps.values}) RETURNING *`,
     [input.trackCode ?? newCode('LOT'), input.ecnCode, capa?.id ?? null, capa?.capa_code ?? null,
       input.partCode, input.lotNo, inspection?.id ?? null, inspection?.inspectionCode ?? null, input.notes], tx);
     const item = record<QmsFirstLotTrack>(row);

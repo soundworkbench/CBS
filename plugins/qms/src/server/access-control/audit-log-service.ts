@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { insertTimestamps } from '../timestamps';
 import { QMS_AUDIT_EVENT_TYPES, type QmsAuditEventType } from '../../shared/roles';
 import type { TrustedQmsActor } from './auth-resolver';
 import { QmsAccessError, redactPiiPayload, redactPiiText, sanitizePlainText, toPlainRow } from './errors';
@@ -79,11 +80,12 @@ export async function appendQmsAuditLog(
   }
 
   if (db.sequelize && typeof db.sequelize.query === 'function') {
+    const timestamps = await insertTimestamps(db, 'qms_audit_logs', transaction, 'created_at');
     const res = await db.sequelize.query(
       `INSERT INTO "qms_audit_logs" (
         "event_type", "actor_user_id", "actor_role_label", "entity_type", "entity_id",
-        "before_json", "after_json", "reason", "created_at", "createdAt"
-      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $9)
+        "before_json", "after_json", "reason", "created_at"${timestamps.columns}
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9${timestamps.values})
       RETURNING "id"`,
       {
         bind: [

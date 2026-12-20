@@ -62,6 +62,20 @@ beforeEach(async () => {
 afterAll(async () => { await pg.close(); }, 20_000);
 
 describe('QMS inspections and decisions', { timeout: 20_000 }, () => {
+  it('writes host timestamps without changing the proof payload or requiring camelCase on NCR and audit logs', async () => {
+    await pg.exec(`ALTER TABLE qms_inspections ADD COLUMN "createdAt" TIMESTAMPTZ NOT NULL;
+      ALTER TABLE qms_decision_proofs ADD COLUMN created_at TIMESTAMPTZ NOT NULL,
+        ADD COLUMN updated_at TIMESTAMPTZ NOT NULL, ADD COLUMN "createdAt" TIMESTAMPTZ NOT NULL,
+        ADD COLUMN "updatedAt" TIMESTAMPTZ NOT NULL;
+      ALTER TABLE qms_audit_logs DROP COLUMN "createdAt", ALTER COLUMN created_at DROP DEFAULT;
+      ALTER TABLE qms_ncr DROP COLUMN "createdAt", DROP COLUMN "updatedAt",
+        ALTER COLUMN created_at DROP DEFAULT, ALTER COLUMN updated_at DROP DEFAULT`);
+    const inspection = await inspect({ defectQty: 1 });
+    expect(await call('verifyDecisionProof', { id: inspection.proofId })).toMatchObject({ valid: true });
+    await call('escalateInspectionToNcr', { inspectionId: inspection.id, expectedVersion: 1 }, 201);
+    expect((await pg.query('SELECT id FROM qms_ncr')).rows).toHaveLength(1);
+  });
+
   it('runs all nine MCP reads with scoped training and no free text, identities or raw evidence', async () => {
     const marker = 'SYNTHETIC-PRIVATE-FIELD';
     const inspection = await inspect({

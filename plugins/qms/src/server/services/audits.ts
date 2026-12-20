@@ -6,6 +6,7 @@ import {
 } from '../../shared/compliance';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, requireQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { createLinkedCapa } from '../plm-bridge/issues';
 import { audit, checkVersion, code, invalid, listRecords, parse, positiveId, record, text, type Params } from './inspectionDb';
 
@@ -49,10 +50,11 @@ export async function createAudit(db: Database, actor: TrustedQmsActor, raw: Par
   const input = parse(plan, raw);
   return requireQmsTransaction(db, async tx => {
     const [id, auditCode] = await allocateCode(db, tx, 'qms_audits');
+    const timestamps = await insertTimestamps(db, 'qms_audits', tx);
     const [row] = await execSql(db, `INSERT INTO qms_audits
       (id,audit_code,title,audit_type,standard_set,planned_date,lead_auditor,audit_scope,checklist_json,
-       status,read_only_pack_enabled,pack_evidence_codes_json)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'planned',$10,$11::jsonb) RETURNING *`,
+       status,read_only_pack_enabled,pack_evidence_codes_json${timestamps.columns})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'planned',$10,$11::jsonb${timestamps.values}) RETURNING *`,
     [id, auditCode, input.title, input.auditType, input.standardSet, input.plannedDate, actor.displayName,
       input.auditScope, JSON.stringify(template(input.standardSet)), input.readOnlyPackEnabled ?? false,
       JSON.stringify(input.packEvidenceCodesJson ?? [])], tx);
@@ -156,9 +158,10 @@ export async function createAuditFinding(db: Database, actor: TrustedQmsActor, r
     if (parent.status === 'closed') throw new QmsAccessError('INVALID_STATE', 409, '审核已关闭');
     if (!parent.checklistJson.some(c => c.clauseCode === input.clauseCode)) invalid('发现项须关联本次审核的条款');
     const [id, findingCode] = await allocateCode(db, tx, 'qms_audit_findings');
+    const timestamps = await insertTimestamps(db, 'qms_audit_findings', tx);
     const [row] = await execSql(db, `INSERT INTO qms_audit_findings
-      (id,finding_code,audit_id,audit_code,clause_code,severity,description,evidence_summary,status,created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',$9) RETURNING *`,
+      (id,finding_code,audit_id,audit_code,clause_code,severity,description,evidence_summary,status,created_by${timestamps.columns})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',$9${timestamps.values}) RETURNING *`,
     [id, findingCode, parent.id, parent.auditCode, input.clauseCode, input.severity, input.description,
       input.evidenceSummary, actor.displayName], tx);
     await execSql(db, `UPDATE qms_audits SET status='findings_open',row_version=row_version+1 WHERE id=$1`, [parent.id], tx);

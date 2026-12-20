@@ -5,6 +5,7 @@ import {
 } from '../../shared/supplierQuality';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import type { PlmBridge } from '../plm-bridge';
 import { syncSupplierRisk } from '../plm-bridge/supplierRisk';
 import { issueDecisionProof } from './decisionProof';
@@ -41,14 +42,15 @@ export async function createSupplierFreeze(db: Database, actor: TrustedQmsActor,
     if (!supplierCode || !supplierName) invalid('请提供供应商编码和名称');
     if (card && (card.snapshotJson.supplierCodeConflict || card.supplierName !== supplierName ||
         (card.supplierCode && card.supplierCode !== supplierCode))) invalid('供应商与绩效卡不一致');
+    const timestamps = await insertTimestamps(db, 'qms_supplier_freezes', tx);
     const [row] = await execSql(db, `WITH next AS (
         SELECT nextval(pg_get_serial_sequence('qms_supplier_freezes','id')) AS seq
       )
       INSERT INTO qms_supplier_freezes
         (id,freeze_code,scorecard_id,supplier_code,supplier_name,part_sap_code,target_risk_level,freeze_preferred,
-         reason,status,requested_by,requester_key,plm_sync_status)
+         reason,status,requested_by,requester_key,plm_sync_status${timestamps.columns})
       SELECT seq,'SFR-' || to_char(now() AT TIME ZONE 'UTC','YYYY') || '-' || lpad(seq::text,greatest(4,length(seq::text)),'0'),
-        $1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,'pending' FROM next RETURNING *`,
+        $1,$2,$3,$4,$5,$6,$7,'pending',$8,$9,'pending'${timestamps.values} FROM next RETURNING *`,
     [input.scorecardId ?? null, supplierCode, supplierName, input.partSapCode ?? null, input.targetRiskLevel,
       input.freezePreferred ?? (input.targetRiskLevel === 'frozen'), input.reason, actor.displayName, actor.userId], tx);
     const item = publicFreeze(record<FreezeRow>(row));
