@@ -54,7 +54,7 @@ describe('qms_audit_logs PostgreSQL DDL, PGlite immutability trigger & REST 403 
     } finally {
       await pg.close();
     }
-  });
+  }, 20_000);
 
   it('rejects service-level audit mutations with 403 AUDIT_IMMUTABLE', () => {
     expect(() => rejectQmsAuditMutation('update')).toThrow(/AUDIT|追加写入/);

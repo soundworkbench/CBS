@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, type ComponentType, type ReactNode } from 'react';
+import React, { Suspense, useState, type ComponentType, type ReactNode } from 'react';
 
 class PanelBoundary extends React.Component<{ children: ReactNode; retry: () => void }, { failed: boolean }> {
   state = { failed: false };
@@ -43,7 +43,7 @@ export function deferPanel<P extends object>(load: () => Promise<ComponentType<P
     if (Loaded) {
       return ({ input }: { input: P }) => <Loaded {...input} />;
     }
-    return lazy(async () => {
+    return React.lazy(async () => {
       const View = await preload();
       return { default: ({ input }: { input: P }) => <View {...input} /> };
     });

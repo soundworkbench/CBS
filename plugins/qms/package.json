@@ -15,10 +15,14 @@
     "README.md"
   ],
   "clientChunks": {
+    "analytics": "src/client/pages/DashboardAnalyticsPanel.tsx",
     "blueprint": "src/client/pages/SystemBlueprintPage.tsx",
     "capa": "src/client/pages/CapaPage.tsx",
     "dashboard": "src/client/pages/DashboardPage.tsx",
+    "inspections": "src/client/pages/InspectionsPage.tsx",
     "ncr": "src/client/pages/NcrPage.tsx",
+    "proofs": "src/client/pages/DashboardProofsPanel.tsx",
+    "rma": "src/client/pages/RmaPage.tsx",
     "scar": "src/client/pages/ScarPage.tsx",
     "training": "src/client/pages/TrainingPage.tsx"
   },
