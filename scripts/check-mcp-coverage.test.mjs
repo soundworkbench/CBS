@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { checkMcpCoverage, declaresMcp, mcpCoverageBaseline } from './check-mcp-coverage.mjs';
 
 test('only existing gaps may be baselined and resolved gaps must be removed', () => {
-  const legacy = ['plugins/hub', 'plugins/insights', 'plugins/qms'];
+  const legacy = ['plugins/hub', 'plugins/insights'];
   assert.deepEqual(mcpCoverageBaseline, legacy.filter(plugin => mcpCoverageBaseline.includes(plugin)));
   assert.deepEqual(checkMcpCoverage(), []);
   assert.deepEqual(checkMcpCoverage(undefined, []).map(error => error.split(':')[0]), mcpCoverageBaseline);
