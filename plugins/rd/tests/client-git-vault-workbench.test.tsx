@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlmApiError, requestAction } from '../src/client/api/workbenchApi';
 import { PlmCadVault } from '../src/client/plm/PlmCadVault';
 import { GitVaultWorkbenchLazy } from '../src/client/plm/vault/GitVaultWorkbenchLazy';
 import * as vaultShared from '../src/client/plm/vault/vaultShared';
+import { vaultDestination } from '../src/client/plm/vault/routes';
+import { directoryNodes } from '../src/client/plm/vault/directory';
+import type { DrawingPackage } from '../src/shared/drawing-pkg/types';
+import type { PlmVaultFile } from '../src/shared/plm/vault';
 import { chooseOption } from './rd-select';
 
 const accessState = vi.hoisted(() => ({
@@ -726,10 +730,15 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
       />,
     );
 
-    expect(screen.getByRole('tab', { name: '版本空间' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '图档库' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '合并评审' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '历史基线' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '基线外发' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '防泄密' })).toBeNull();
+
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(screen.queryByRole('tab', { name: '图档比对' })).toBeNull();
+    expect(screen.getByRole('button', { name: '桌面同步' })).toBeTruthy();
+    expect(reqMock).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'plmVaultSecurityPosture' }));
 
     // Every vault subtab label must be <= 5 chars
     for (const tab of screen.getAllByRole('tab')) {
@@ -739,6 +748,7 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
 
     // Direct dlp_guard render for engineer -> access denied, zero API call
     cleanup();
+    reqMock.mockClear();
     const deniedRender = render(<GitVaultWorkbenchLazy mode="dlp_guard" />);
     expect(screen.getByText('防泄密中心仅限授权管理角色访问')).toBeTruthy();
     expect(reqMock).not.toHaveBeenCalled();
@@ -816,10 +826,14 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
         onOpenCadImport={vi.fn()}
       />,
     );
-    expect(screen.getByRole('tab', { name: '版本空间' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '图档库' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '合并评审' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '历史基线' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '基线外发' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '防泄密' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '上传新版' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '桌面同步' }));
+    expect(screen.getByRole('dialog', { name: '桌面同步' })).toBeTruthy();
+    expect(screen.queryByText('导入 CAD BOM 校对')).toBeNull();
     cleanup();
 
     // 1. version_space: 0 write buttons, no 操作 column, only read-only browsing + 刷新
@@ -874,4 +888,92 @@ describe('PLM Controlled Vault Phase 2B 4-View Lazy Workbench', () => {
     expect(screen.getByRole('button', { name: '刷新' })).toBeTruthy();
     expect(hb.container.textContent ?? '').not.toMatch(FORBIDDEN_GIT_JARGON_RE);
   });
+});
+
+describe('受控图档工作区', () => {
+  it('maps legacy deep links without restoring removed tabs', () => {
+    expect(['vault', 'branches', 'reviews', 'baselines', 'packages', 'release', 'cad', 'diff', 'docs', 'security']
+      .map(vaultDestination)).toEqual(['vault', 'version_space', 'merge_review', 'history_baseline', 'drawing_packages',
+        'history_baseline', 'bridge', 'drawing_diff', 'doc_templates', 'vault']);
+    expect(vaultDestination('constructor')).toBeUndefined();
+  });
+
+  it('groups actual package counts by product independent of the current vault page', () => {
+    const items = [20, 47].map((file_count, i) => ({
+      product_code: 'A', product_name: '测试组件', package_code: 'P' + i, package_name: '部件' + i, file_count,
+    } as DrawingPackage));
+    expect(directoryNodes(items, false).get('A')).toMatchObject({ label: '测试组件', count: 67 });
+    expect(directoryNodes(items, true).get('P1')?.count).toBe(47);
+  });
+
+  it('switches between the same rows, isolates ciphertext and routes replacement to the selected revision', async () => {
+    const file = { id: 7, fileId: 'F-7', fileName: '测试件.step', docMasterId: 'D-7', fileCategory: 'step_3d',
+      note: '终端加密', sha256: 'a'.repeat(64), isLatest: true, version: 'A.2', lifecycle: '已发布', sizeBytes: 128 } as PlmVaultFile;
+    vi.mocked(requestAction).mockImplementation(async ({ action }) => ({ status: 200, data:
+      action === 'plmVaultSpaceOverview' ? makeOverviewFixture() : { items: [], total: 0 } }));
+    const upload = vi.fn();
+    const { container } = render(<PlmCadVault parts={[]} vaultFiles={[file]} vaultTotal={5666} releasePkgs={[]}
+      subTab="vault" searchQuery="" busyFileKey={null} onChangeSubTab={vi.fn()} onToggleLock={vi.fn()}
+      onSelectPart={vi.fn()} onRefreshVault={vi.fn()} onVaultFileUpdated={vi.fn()} onOpenUploadDrawer={upload}
+      onOpenPreviewDrawer={vi.fn()} onOpenCreatePkgDrawer={vi.fn()} onSelectPkg={vi.fn()} onOpenCadImport={vi.fn()} />);
+    expect(await screen.findByLabelText('切换设计分支')).toBeTruthy();
+    expect(screen.getByRole('table').textContent).not.toContain(file.sha256);
+    expect(screen.getByText('正式主线')).toBeTruthy();
+    expect(container.textContent).not.toContain('product-main');
+    expect(container.querySelectorAll('button.cs-btn--primary')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '网格' }));
+    expect(screen.getByText('密文隔离 · 待明文替换')).toBeTruthy();
+    expect(screen.getByText('第 1 / 114 页')).toBeTruthy();
+    fireEvent.click(screen.getByText(file.fileName));
+    expect(screen.getByText(file.sha256)).toBeTruthy();
+    expect(screen.getByText('0444 · 只读')).toBeTruthy();
+    expect(screen.getByText('完整看图')).toBeTruthy();
+    fireEvent.click(screen.getByText('明文重传'));
+    expect(upload).toHaveBeenCalledWith(file);
+  });
+
+  it('rejects a terminal lock within the first 64 bytes before sending any content', async () => {
+    expect(await vaultShared.encryptedUpload(new File(['E-SafeNet\0LOCK'], 'test.step'))).toBe(true);
+    expect(await vaultShared.encryptedUpload(new File([' '.repeat(64) + 'E-SafeNet LOCK'], 'test.step'))).toBe(false);
+  });
+});
+
+it('opens the protected PDF inline on row selection and expands the same preview without a second request', async () => {
+  const file = { id: 31, fileId: 'F-31', docMasterId: 'D-31', fileName: '面板.pdf', version: 'A.2',
+    note: '模板编号：DOC-12', fileCategory: 'pdf_2d', sizeBytes: 1024, uploadedAt: '2026-01-01',
+    sapCode: 'T-01', lifecycle: '已发布', isLatest: true, sha256: 'b'.repeat(64) } as PlmVaultFile;
+  const prev = { ...file, id: 30, fileId: 'F-30', isLatest: false, version: 'A.1' };
+  const read = vi.fn(async (url: RequestInfo | URL) => String(url).includes('plmVaultHistory')
+    ? new Response(JSON.stringify({ data: { items: [prev, file] } }))
+    : new Response('%PDF-1.5', { headers: { 'Content-Type': 'application/pdf' } }));
+  vi.stubGlobal('fetch', read);
+  const create = URL.createObjectURL;
+  const revoke = URL.revokeObjectURL;
+  URL.createObjectURL = vi.fn(() => 'blob:test-vault-pdf');
+  URL.revokeObjectURL = vi.fn();
+  try {
+    vi.mocked(requestAction).mockImplementation(async ({ action }) => ({ status: 200, data:
+      action === 'plmVaultSpaceOverview' ? makeOverviewFixture() : { items: [], total: 0 } }));
+    const { container } = render(<PlmCadVault parts={[]} vaultFiles={[file]} releasePkgs={[]}
+      subTab="vault" searchQuery="" busyFileKey={null} onChangeSubTab={vi.fn()} onToggleLock={vi.fn()}
+      onSelectPart={vi.fn()} onRefreshVault={vi.fn()} onVaultFileUpdated={vi.fn()} onOpenUploadDrawer={vi.fn()}
+      onOpenPreviewDrawer={vi.fn()} onOpenCreatePkgDrawer={vi.fn()} onSelectPkg={vi.fn()} onOpenCadImport={vi.fn()} />);
+    fireEvent.click(screen.getByText(file.fileName));
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const selector = '[data-plm-vault-preview="F-31"] iframe';
+    await waitFor(() => expect(container.querySelector(selector)?.getAttribute('src')).toBe('blob:test-vault-pdf'));
+    const frame = container.querySelector(selector);
+    expect(screen.getByText('DOC-12')).toBeTruthy();
+    expect(screen.getByText('与历史版本比对').hasAttribute('disabled')).toBe(false);
+    fireEvent.click(screen.getByText('完整看图'));
+    expect(container.querySelector(selector)).toBe(frame);
+    expect(read.mock.calls.filter(([url]) => String(url).includes('fileId=F-31&preview=file'))).toHaveLength(1);
+    expect(screen.getByText('返回详情')).toBeTruthy();
+    cleanup();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-vault-pdf');
+  } finally {
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+    vi.unstubAllGlobals();
+  }
 });

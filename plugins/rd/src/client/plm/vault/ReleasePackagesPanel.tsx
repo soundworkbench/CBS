@@ -312,7 +312,7 @@ export function PlmReleasePkgCreateDrawer({
       <div className="plm-detail-actions">
         <button
           type="submit"
-          className="cs-btn cs-btn--primary"
+          className="cs-btn cs-btn--secondary" style={{ border: '1px solid var(--border)' }}
           disabled={submitting || selectedFileIds.length === 0}
           data-plm-submit-pkg="true"
         >
@@ -586,7 +586,7 @@ export function ReleasePackagesPanel({
           ) : filteredPkgs.length === 0 ? (
             <tr>
               <td colSpan={8} className="plm-empty">
-                暂无供应商外发包记录，点击右上角「+ 创建外发包」打包已发布受控图档并附加动态水印
+                暂无供应商外发包记录，点击「生成外发受控包」打包已发布受控图档并附加动态水印
               </td>
             </tr>
           ) : (

@@ -975,14 +975,16 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
         parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '规格清洗', '归一优选', '呆滞治理'] },
         bom: { selector: '[data-plm-ebom-mode]', labels: ['SAP正本', '研发草稿', '替代料管理', '固件清单', '成本与风险'] },
         ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更执行', '变更申请', '影响与替料'] },
-        cad: { selector: '[data-plm-vault-subtab] button', labels: ['受控电子仓', '版本空间', '合并评审', '历史基线', '防泄密', '受控图纸包', '外发受控包', 'CAD集成', '图档比对', '受控文档'] },
+        cad: { selector: '[data-plm-vault-subtab] button', labels: ['图档库', '合并评审', '基线外发'] },
         quality: { selector: '[data-plm-quality-subtab] button', labels: ['质量整改', '需求追踪', '认证与二供', 'RMA试制', 'DFMEA'] },
         sap: { selector: '[data-plm-sap-subtab]', labels: ['抛转预检', '写回与退场'] },
       };
       const { selector, labels } = tabGroups[tabKey];
       await expectTabLabels(selector, labels);
       if (tabKey === 'cad') {
-        await expectTabLabels('[data-plm-panel="cad"] .plm-seg-inline button', ['电子仓文件', '检入锁']);
+        await expectTabLabels('[data-plm-panel="cad"] .plm-catalog .plm-seg-inline button', ['产品树', '图纸包']);
+        expect(container.querySelectorAll('[data-plm-panel="cad"] button[aria-pressed][title="网格"], [data-plm-panel="cad"] button[aria-pressed][title="列表"]')).toHaveLength(2);
+        expect(container.querySelectorAll('[data-plm-vault-subtab] [role="tab"]')).toHaveLength(3);
       }
       // Every PLM view has AT MOST 1 search input
       expect(container.querySelectorAll('input[type="search"]').length).toBeLessThanOrEqual(1);

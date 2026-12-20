@@ -18,6 +18,8 @@ import {
   useWorkbenchCurrentUser,
 } from '../src/client/components/useWorkbenchRouter';
 import { PlmCadVault, type PlmVaultSubTab } from '../src/client/plm/PlmCadVault';
+import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
+import { DEFAULT_READONLY_CAPABILITIES } from '../src/shared/access-control/types';
 import { Sidebar, type NavKey } from '../src/client/components/Sidebar';
 import { IpdFlowNodeDrawers } from '../src/client/components/IpdFlowNodeDrawers';
 import {
@@ -140,55 +142,74 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
     });
   });
 
-  it('mounts DrawingPackagesView under PlmCadVault "受控图纸包" sub-tab with at most 1 search input', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: {
-            items: [],
-            total: 0,
-            limit: 50,
-            offset: 0,
-            counters: {
+  it('mounts DrawingPackagesView under PlmCadVault "合并评审" sub-tab with at most 1 search input', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            data: {
+              items: [],
               total: 0,
-              draft: 0,
-              in_signoff: 0,
-              approved: 0,
-              released: 0,
-              superseded: 0,
-              locked_count: 0,
+              limit: 50,
+              offset: 0,
+              counters: {
+                total: 0,
+                draft: 0,
+                in_signoff: 0,
+                approved: 0,
+                released: 0,
+                superseded: 0,
+                locked_count: 0,
+              },
             },
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
           },
-        }),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        },
+        ),
       ),
     );
 
     function Harness() {
       const [subTab, setSubTab] = React.useState<PlmVaultSubTab>('vault');
       return (
-        <PlmCadVault
-          parts={[]}
-          vaultFiles={[]}
-          releasePkgs={[]}
-          subTab={subTab}
-          searchQuery=""
-          onSearchChange={() => {}}
-          busyFileKey={null}
-          onChangeSubTab={setSubTab}
-          onToggleLock={() => {}}
-          onSelectPart={() => {}}
-          onRefreshVault={() => {}}
-          onVaultFileUpdated={() => {}}
-          onOpenUploadDrawer={() => {}}
-          onOpenPreviewDrawer={() => {}}
-          onOpenCreatePkgDrawer={() => {}}
-          onSelectPkg={() => {}}
-          onOpenCadImport={() => {}}
-        />
+        <AccessControlProvider
+          skipInitialFetch
+          initialProfile={{
+            userId: '101',
+            roles: ['rd_builder'],
+            standardRoles: ['rd_builder'],
+            primaryRole: 'rd_builder',
+            primaryRoleLabel: '研发工程师',
+            isAdmin: false,
+            capabilities: {
+              ...DEFAULT_READONLY_CAPABILITIES,
+              canWriteWorkbench: true,
+              canManageVault: true,
+            },
+          }}
+        >
+          <PlmCadVault
+            parts={[]}
+            vaultFiles={[]}
+            releasePkgs={[]}
+            subTab={subTab}
+            searchQuery=""
+            onSearchChange={() => {}}
+            busyFileKey={null}
+            onChangeSubTab={setSubTab}
+            onToggleLock={() => {}}
+            onSelectPart={() => {}}
+            onRefreshVault={() => {}}
+            onVaultFileUpdated={() => {}}
+            onOpenUploadDrawer={() => {}}
+            onOpenPreviewDrawer={() => {}}
+            onOpenCreatePkgDrawer={() => {}}
+            onSelectPkg={() => {}}
+            onOpenCadImport={() => {}}
+          />
+        </AccessControlProvider>
       );
     }
 
@@ -196,19 +217,22 @@ describe('v2.2.65 Frontend Wiring — Routes, Sidebar, ProjectsView, FlowView Dr
       root.render(<Harness />);
     });
 
-    const drawingTabBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-plm-subtab="drawing_packages"]',
+    expect(container.querySelector('button[data-plm-subtab="drawing_packages"]')).toBeNull();
+    const mergeReviewTabBtn = container.querySelector<HTMLButtonElement>(
+      'button[data-plm-subtab="merge_review"]',
     );
-    expect(drawingTabBtn).toBeTruthy();
-    expect(drawingTabBtn!.textContent?.trim()).toBe('受控图纸包');
+    expect(mergeReviewTabBtn).toBeTruthy();
+    expect(mergeReviewTabBtn!.textContent?.trim()).toBe('合并评审');
 
     act(() => {
-      drawingTabBtn!.click();
+      mergeReviewTabBtn!.click();
     });
 
     await act(async () => { await vi.dynamicImportSettled(); });
-    expect(container.querySelector('[data-drawing-packages-view="true"]')).toBeTruthy();
-    expect(container.querySelector('[data-plm-drawing-packages-panel="true"]')).toBeTruthy();
+    await waitFor(() => {
+      expect(container.querySelector('section[aria-label="图纸包会签"]')).toBeTruthy();
+      expect(container.querySelector('[data-drawing-packages-view="true"]')).toBeTruthy();
+    });
     expect(container.querySelectorAll('input[type="search"]').length).toBeLessThanOrEqual(1);
     fetchSpy.mockRestore();
   });

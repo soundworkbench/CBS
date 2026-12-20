@@ -3,7 +3,8 @@ import { Box, ChevronDown, ChevronRight, Cpu, FileText, Layers, type LucideIcon 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
 import { RdSelect } from '../../ui/RdSelect';
-import { readBlobAsBase64 } from './vaultShared.js';
+import { Overlay } from '../../ui/Overlay';
+import { encryptedUpload, readBlobAsBase64 } from './vaultShared.js';
 import {
   canAccessDlpCenter,
   canPublishBaseline,
@@ -50,6 +51,7 @@ export type GitVaultWorkbenchMode =
 
 export interface GitVaultWorkbenchLazyProps {
   mode: GitVaultWorkbenchMode;
+  onLibraryChange?: (state: BranchLibrary) => void;
   canWrite?: boolean;
   defaultSpaceKey?: string;
   defaultPackageCode?: string;
@@ -63,7 +65,20 @@ const VAULT_DOMAIN_ICONS: Record<VaultDomainKey, LucideIcon> = {
   process_bom: Layers,
 };
 
-interface TreeFileRow {
+export interface BranchLibrary {
+  name: string;
+  rows: TreeFileRow[];
+  busy: boolean;
+  error: string | null;
+  toggleLock: (path: string) => void;
+  upload: (path?: string) => void;
+}
+
+function branchLabel(name: string) {
+  return name === 'main' ? '正式主线' : name;
+}
+
+export interface TreeFileRow {
   path: string;
   domain: VaultDomainKey;
   versionLabel: string;
@@ -142,6 +157,7 @@ const textareaStyle: React.CSSProperties = {
 
 export function GitVaultWorkbenchLazy({
   mode,
+  onLibraryChange,
   canWrite: canWriteProp,
   defaultSpaceKey = DEFAULT_SPACE_KEY,
   defaultPackageCode,
@@ -197,7 +213,7 @@ export function GitVaultWorkbenchLazy({
   const [uploadReadError, setUploadReadError] = useState<string | null>(null);
   const uploadReadSeqRef = useRef<number>(0);
   const [encryptedBlockBanner, setEncryptedBlockBanner] = useState<string | null>(null);
-  const [sessionFiles, setSessionFiles] = useState<string[]>([]);
+  const [sessionFiles, setSessionFiles] = useState<Record<string, string[]>>({});
 
   const [collapsedDomains, setCollapsedDomains] = useState<Record<VaultDomainKey, boolean>>({
     structure: false,
@@ -217,11 +233,14 @@ export function GitVaultWorkbenchLazy({
   const [publishTagInput, setPublishTagInput] = useState<string>('');
 
   // History baseline states
+  const [freezing, setFreezing] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tagEntries, setTagEntries] = useState<Array<{ path: string; oid: string }>>([]);
 
+  const overviewSeq = useRef(0);
   const loadOverview = useCallback(
     async (targetSpace: string, tag?: string) => {
+      const seq = ++overviewSeq.current;
       setLoading(true);
       setErrorMsg(null);
       try {
@@ -261,6 +280,8 @@ export function GitVaultWorkbenchLazy({
             }
           }
         }
+        if (seq !== overviewSeq.current) return;
+        if (!res?.branches || !res.mergeRequests || !res.baselineTags) throw new Error('版本服务暂不可用');
         setOverview(res);
         if (res.tagSnapshot?.entries) {
           setTagEntries(res.tagSnapshot.entries.map((e) => ({ path: e.path, oid: e.oid })));
@@ -275,9 +296,9 @@ export function GitVaultWorkbenchLazy({
           setSelectedTag(res.baselineTags[0].tagName);
         }
       } catch (err) {
-        setErrorMsg(formatFriendlyVaultError(err, '加载受控版本空间失败，请重试'));
+        if (seq === overviewSeq.current) setErrorMsg(formatFriendlyVaultError(err, '加载受控版本空间失败，请重试'));
       } finally {
-        setLoading(false);
+        if (seq === overviewSeq.current) setLoading(false);
       }
     },
     [mode, selectedBranch, selectedMrCode, selectedTag],
@@ -307,9 +328,12 @@ export function GitVaultWorkbenchLazy({
       setBranchDiff(null);
       return;
     }
+    let active = true;
+    setBranchDiff(null);
     fetchPlmVaultBranchDiff({ spaceKey, sourceBranch: selectedBranch, targetBranch: 'main' })
-      .then((res) => setBranchDiff(res))
-      .catch(() => setBranchDiff(null));
+      .then(res => { if (active) setBranchDiff({ ...res, sourceBranch: selectedBranch }); })
+      .catch(() => { if (active) setErrorMsg('设计分支文件加载失败'); });
+    return () => { active = false; };
   }, [mode, spaceKey, selectedBranch, overview?.engine?.available]);
 
   const activeMr: VaultMergeRequestRecord | null = useMemo(() => {
@@ -341,15 +365,15 @@ export function GitVaultWorkbenchLazy({
     for (const b of overview?.branches ?? []) {
       if (b.space_key) set.add(b.space_key);
     }
-    return [...set].map((k) => ({ value: k, label: k }));
+    return [...set].map((k) => ({ value: k, label: k === DEFAULT_SPACE_KEY ? '产品空间' : k }));
   }, [overview?.branches, spaceKey]);
 
   const branchOptions = useMemo(() => {
     const list = overview?.branches ?? [];
-    if (list.length === 0) return [{ value: 'main', label: '主线基线 (main)' }];
+    if (list.length === 0) return [{ value: 'main', label: '正式主线' }];
     return list.map((b) => ({
       value: b.branch_name,
-      label: b.branch_name === 'main' ? '主线基线 (main)' : b.branch_name,
+      label: branchLabel(b.branch_name),
     }));
   }, [overview?.branches]);
 
@@ -380,7 +404,7 @@ export function GitVaultWorkbenchLazy({
     for (const entry of overview?.tagSnapshot?.entries ?? []) {
       addPath(entry.path, overview?.tagSnapshot?.tagName || '基线版');
     }
-    for (const diffFile of branchDiff?.files ?? []) {
+    for (const diffFile of branchDiff?.sourceBranch === selectedBranch ? branchDiff.files ?? [] : []) {
       if (diffFile.status === 'D') {
         fileMap.delete(diffFile.path);
       } else {
@@ -389,11 +413,11 @@ export function GitVaultWorkbenchLazy({
     }
     for (const lock of overview?.activeLocks ?? []) {
       if (!lock.branch_name || lock.branch_name === selectedBranch || selectedBranch === 'main') {
-        addPath(lock.file_path, `${lock.branch_name || selectedBranch} 检出`);
+        addPath(lock.file_path, `${branchLabel(lock.branch_name || selectedBranch)} 检出`);
       }
     }
-    for (const f of sessionFiles) {
-      addPath(f, `${selectedBranch} 最新`);
+    for (const f of sessionFiles[selectedBranch] ?? []) {
+      addPath(f, `${branchLabel(selectedBranch)} 最新`);
     }
 
     const groups: Record<VaultDomainKey, TreeFileRow[]> = {
@@ -406,7 +430,7 @@ export function GitVaultWorkbenchLazy({
       groups[row.domain].push(row);
     }
     return groups;
-  }, [overview?.activeLocks, overview?.tagSnapshot, branchDiff?.files, selectedBranch, sessionFiles]);
+  }, [overview?.activeLocks, overview?.tagSnapshot, branchDiff, selectedBranch, sessionFiles]);
 
   const handleCreateBranch = async () => {
     const cleanName = newBranchName.trim();
@@ -507,6 +531,7 @@ export function GitVaultWorkbenchLazy({
       return;
     }
     setUploadContentBase64(undefined);
+    setUploadContentText('');
     setUploadFileName(file.name);
     setUploadReadError(null);
     if (file.size === 0) {
@@ -518,6 +543,15 @@ export function GitVaultWorkbenchLazy({
     }
     setReadingFile(true);
     try {
+      if (await encryptedUpload(file)) {
+        if (seq === uploadReadSeqRef.current) {
+          setUploadReadError('请重新选择明文文件');
+          setEncryptedBlockBanner('检测到加密文件头，请在授权终端导出明文受控版后重传');
+        }
+        return;
+      }
+      if (seq !== uploadReadSeqRef.current) return;
+      setEncryptedBlockBanner(null);
       const b64 = await readBlobAsBase64(file);
       if (uploadReadSeqRef.current !== seq) return;
       if (!b64) {
@@ -579,7 +613,9 @@ export function GitVaultWorkbenchLazy({
         contentBase64: uploadContentBase64,
         contentText: uploadContentBase64 ? undefined : uploadContentText,
       });
-      setSessionFiles((prev) => (prev.includes(cleanPath) ? prev : [...prev, cleanPath]));
+      setSessionFiles(prev => ({ ...prev,
+        [selectedBranch]: [...new Set([...(prev[selectedBranch] ?? []), cleanPath])],
+      }));
       setUploadModalOpen(false);
       onToast?.(`已提交新版受控文件 ${cleanPath}`);
       await loadOverview(spaceKey);
@@ -687,6 +723,8 @@ export function GitVaultWorkbenchLazy({
         expectedLockVersion: mr.lock_version,
       });
       setPublishTagInput('');
+      setFreezing(false);
+      setSelectedTag(tag);
       onToast?.(`已发布冻结基线 ${tag}`);
       await loadOverview(spaceKey);
     } catch (err) {
@@ -696,19 +734,27 @@ export function GitVaultWorkbenchLazy({
     }
   };
 
-  const handleSelectBaselineTag = async (tagName: string) => {
+  const handleSelectBaselineTag = (tagName: string) => {
+    setTagEntries([]);
     setSelectedTag(tagName);
-    setBusyKey(`tag:${tagName}`);
-    try {
-      const res = await fetchPlmVaultSpaceOverview({ spaceKey, tag: tagName });
-      setOverview(res);
-      setTagEntries((res.tagSnapshot?.entries ?? []).map((e) => ({ path: e.path, oid: e.oid })));
-    } catch (err) {
-      onToast?.(formatFriendlyVaultError(err, '加载基线同源快照失败'));
-    } finally {
-      setBusyKey(null);
-    }
   };
+
+  React.useLayoutEffect(() => {
+    if (!onLibraryChange) return;
+    const rows = Object.values(groupedDomainFiles).flat();
+    const pending = selectedBranch !== 'main' && branchDiff?.sourceBranch !== selectedBranch;
+    onLibraryChange({
+      name: selectedBranch, rows: pending ? [] : rows, busy: loading || !!busyKey || pending, error: errorMsg,
+      upload: handleOpenUploadForPath,
+      toggleLock: path => {
+        if (!canWrite || busyKey || pending) return;
+        void handleToggleLock(rows.find(row => row.path === path) ?? {
+          path, domain: classifyVaultDomain(path), lock: null, versionLabel: '',
+        });
+      },
+    });
+  }, [onLibraryChange, selectedBranch, groupedDomainFiles, branchDiff, loading, busyKey, errorMsg,
+    canWrite, spaceKey, activeBranchRecord, defaultPackageCode]);
 
   // Shared top bar
   const engineAvailable = mode === 'dlp_guard' ? posture?.engine?.available : overview?.engine?.available;
@@ -823,6 +869,8 @@ export function GitVaultWorkbenchLazy({
         >
           {loading ? '加载中…' : '刷新'}
         </Button>
+        {mode === 'history_baseline' && canPublish && <Button variant="default"
+          onClick={() => setFreezing(!freezing)}>+ 冻结新基线</Button>}
       </div>
     </div>
   );
@@ -858,7 +906,7 @@ export function GitVaultWorkbenchLazy({
             data-vault-branch-package-input="true"
             style={inputStyle}
             placeholder="归属受控包编码（如 PKG-001）"
-            value={newBranchPackageCode}
+            value={newBranchPackageCode === DEFAULT_SPACE_KEY ? '' : newBranchPackageCode}
             onChange={(e) => setNewBranchPackageCode(e.target.value)}
           />
           <input
@@ -869,7 +917,7 @@ export function GitVaultWorkbenchLazy({
             onChange={(e) => setNewBranchDesc(e.target.value)}
           />
           <Button
-            variant="default"
+            variant="outline"
             data-vault-branch-submit-btn="true"
             disabled={busyKey === 'create_branch'}
             onClick={() => void handleCreateBranch()}
@@ -1066,6 +1114,10 @@ export function GitVaultWorkbenchLazy({
   // View 3: 历史基线
   if (mode === 'history_baseline') {
     const tags = overview?.baselineTags ?? [];
+    const approved = (overview?.mergeRequests ?? []).filter(m =>
+      (m.status === 'approved' || m.status === 'in_review') &&
+      SIGNOFF_PARTY_META.every(({ party }) => m.signoffs_json?.[party]?.status === 'approved'));
+    const candidate = approved.find(m => m.mr_code === selectedMrCode) ?? approved[0];
     const publishedMrs = (overview?.mergeRequests ?? []).filter((m) => m.status === 'published' && m.baseline_tag);
     const mrByTag = new Map(publishedMrs.map((m) => [String(m.baseline_tag), m]));
 
@@ -1075,8 +1127,18 @@ export function GitVaultWorkbenchLazy({
         <div style={panelBodyStyle}>
           {errorMsg && <div style={mutedBoxStyle}>{errorMsg}</div>}
           {renderBranchCreatePanel()}
+          {freezing && canPublish && <div style={mutedBoxStyle}>
+            {candidate ? <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <RdSelect aria-label="已会签评审" value={candidate.mr_code} onValueChange={setSelectedMrCode}
+                options={approved.map(m => ({ value: m.mr_code, label: m.title }))} />
+              <input aria-label="正式基线版本号" placeholder="正式基线版本号" style={inputStyle}
+                value={publishTagInput} onChange={e => setPublishTagInput(e.target.value)} />
+              <Button variant="outline" disabled={!!busyKey || !publishTagInput.trim()}
+                onClick={() => void handlePublishBaseline(candidate)}>确认冻结</Button>
+            </div> : '暂无可冻结的评审，请先在合并评审中完成四方会签。'}
+          </div>}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 340px) 1fr', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: 14 }}>
             <div style={flatBoxStyle}>
               <strong style={{ fontSize: 13, display: 'block', marginBottom: 10 }}>整包正式基线时间线</strong>
               {tags.length === 0 ? (
@@ -1283,7 +1345,7 @@ export function GitVaultWorkbenchLazy({
                           </StatusPill>
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginTop: 4 }}>
-                          {mr.source_branch} → {mr.target_branch} · 四方会签 {mrApproved}/4
+                          {branchLabel(mr.source_branch)} → {branchLabel(mr.target_branch)} · 四方会签 {mrApproved}/4
                         </div>
                       </div>
                     );
@@ -1301,7 +1363,7 @@ export function GitVaultWorkbenchLazy({
                     <div>
                       <strong style={{ fontSize: 14 }}>{activeMr.title}</strong>
                       <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginTop: 2 }}>
-                        单号 {activeMr.mr_code} · 设计分支 {activeMr.source_branch} 合入 {activeMr.target_branch}
+                        单号 {activeMr.mr_code} · 设计分支 {branchLabel(activeMr.source_branch)} 合入 {branchLabel(activeMr.target_branch)}
                       </div>
                     </div>
                     <StatusPill tone={activeMr.status === 'published' ? 'ok' : 'quiet'}>
@@ -1551,11 +1613,7 @@ export function GitVaultWorkbenchLazy({
     0,
   );
 
-  return (
-    <div data-vault-mode="version_space">
-      {renderTopBar()}
-      <div style={panelBodyStyle}>
-        {errorMsg && <div style={mutedBoxStyle}>{errorMsg}</div>}
+  const forms = <>
         {renderBranchCreatePanel()}
 
         {encryptedBlockBanner && (
@@ -1577,7 +1635,7 @@ export function GitVaultWorkbenchLazy({
         {canWrite && uploadModalOpen && (
           <div style={mutedBoxStyle} data-vault-upload-modal="true">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <strong style={{ fontSize: 13 }}>上传新版受控文件（分支：{selectedBranch}）</strong>
+              <strong style={{ fontSize: 13 }}>上传新版受控文件（分支：{branchLabel(selectedBranch)}）</strong>
               <Button
                 variant="ghost"
                 onClick={() => {
@@ -1604,7 +1662,7 @@ export function GitVaultWorkbenchLazy({
                   data-vault-upload-package="true"
                   style={inputStyle}
                   placeholder="归属受控包编码（如 PKG-001）"
-                  value={uploadPackageCode}
+                  value={uploadPackageCode === DEFAULT_SPACE_KEY ? '' : uploadPackageCode}
                   onChange={(e) => setUploadPackageCode(e.target.value)}
                 />
                 <RdSelect
@@ -1675,6 +1733,38 @@ export function GitVaultWorkbenchLazy({
           </div>
         )}
 
+  </>;
+  if (onLibraryChange) {
+    const close = () => {
+      setBranchModalOpen(false);
+      setUploadModalOpen(false);
+      setEncryptedBlockBanner(null);
+      uploadReadSeqRef.current++;
+    };
+    return <>
+      <RdSelect aria-label="切换设计分支" data-vault-branch-select="true" value={selectedBranch}
+        style={{ maxWidth: 180 }} disabled={!!busyKey}
+        options={canWrite ? [...branchOptions, { value: ':new', label: '+ 新建设计分支' }] : branchOptions}
+        onValueChange={value => {
+          if (value !== ':new') return setSelectedBranch(value);
+          setNewBranchBase(selectedBranch);
+          setNewBranchPackageCode(defaultPackageCode ?? '');
+          setBranchModalOpen(true);
+        }} />
+      {canWrite && (branchModalOpen || uploadModalOpen) && <Overlay drawer aria-label={branchModalOpen ? '新建设计分支' : '上传新版'}
+        onRequestClose={close} style={{ position: 'fixed', inset: '0 0 0 auto', width: 'min(580px, 100%)',
+          overflow: 'auto', padding: 20, background: 'var(--card)', boxShadow: '0 0 24px rgb(0 0 0 / 16%)' }}>
+        {forms}
+      </Overlay>}
+    </>;
+  }
+
+  return (
+    <div data-vault-mode="version_space">
+      {renderTopBar()}
+      <div style={panelBodyStyle}>
+        {errorMsg && <div style={mutedBoxStyle}>{errorMsg}</div>}
+        {forms}
         {/* Zero-pixel indentation 4-domain tree table */}
         <Table data-vault-domain-tree="true">
           <thead>
