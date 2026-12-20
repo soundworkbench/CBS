@@ -237,12 +237,14 @@ export function LegacyNavigation({
           })}
         </ul>
       </div>
-      <div className="rd-nav-section ops-sidebar-foot">
-        <div className="rd-nav-heading">治理</div>
-        <ul className="rd-nav-list">
-          {governanceItems({ ...capabilities, roles }).map((item) => renderItem(item, governanceIcons[item.id]))}
-        </ul>
-      </div>
+      {!(inShell || Boolean(slot)) && (
+        <div className="rd-nav-section ops-sidebar-foot">
+          <div className="rd-nav-heading">治理</div>
+          <ul className="rd-nav-list">
+            {governanceItems({ ...capabilities, roles }).map((item) => renderItem(item, governanceIcons[item.id]))}
+          </ul>
+        </div>
+      )}
     </nav>
   );
 

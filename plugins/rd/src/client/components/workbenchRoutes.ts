@@ -380,6 +380,10 @@ export function readInitialRoute(
   }
 
   if (locationObj) {
+    if (/^\/(?:plm|rd)\/overview\/?$/i.test(locationObj.pathname)) {
+      const searchEntries = params.size > 0 ? Object.fromEntries(params.entries()) : undefined;
+      return { nav: 'overview', projTab: 'list', flowMode: 'l2', ...(searchEntries ? { queryParams: searchEntries } : {}) };
+    }
     // P2-1: Evaluate explicit #hash before /rd-workbench/<seg> so mixed /rd-workbench/<seg>#<nav> reloads preserve the hash
     if (hashRoute) return hashRoute;
     if (partRoute) return partRoute;

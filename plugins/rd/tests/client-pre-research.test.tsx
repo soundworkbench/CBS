@@ -5,9 +5,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import type { APIClientLike } from '@nocobase/client';
 import { registerRdShell } from '../src/client';
 import { buildRdShellDomain, type RdShellRegistry, type RdViewer } from '../src/shared/shell-domain';
-import { fetchPreResearchTopicDetail } from '../src/client/pre-research/preResearchApi';
+import {
+  fetchPreResearchTopicDetail,
+  mapPreResearchCategoryLabel,
+  normalizeRoadmapSteps,
+} from '../src/client/pre-research/preResearchApi';
 import { PreResearchWorkspace } from '../src/client/pre-research/PreResearchWorkspace';
-import { parseMarkdownDocument } from '../src/client/pre-research/PreResearchMarkdown';
+import { PreResearchTopicDetailPage } from '../src/client/pre-research/PreResearchTopicDetailPage';
+import { PreResearchMarkdown, parseMarkdownDocument } from '../src/client/pre-research/PreResearchMarkdown';
 import { LegacyNavigation } from '../src/client/components/Sidebar';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/workbenchRoutes';
@@ -384,11 +389,25 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     expect(container.querySelector('[data-pr-topic-drawer="true"]')).toBeTruthy();
     expect(screen.getByRole('button', { name: /打开独立详情页/ })).toBeTruthy();
 
-    // Navigate from drawer to Fullscreen Topic Detail Page
+    // Navigate from drawer to Fullscreen Topic Detail Page -> defaults to 可行性报告 tab
     fireEvent.click(screen.getByRole('button', { name: /打开独立详情页/ }));
     await waitFor(() => {
       expect(container.querySelector('[data-pr-topic-detail-page="true"]')).toBeTruthy();
     });
+    const detailTabs = container.querySelectorAll('[data-pr-topic-tabs="true"] [role="tab"]');
+    expect(Array.from(detailTabs).map((t) => t.textContent?.trim())).toEqual(['可行性报告', '进展与盲审', '原始资料']);
+    expect(detailTabs[0]?.getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => {
+      expect(container.querySelector('[data-pr-report-html="true"] iframe')).toBeTruthy();
+    });
+    const detailIframe = container.querySelector('[data-pr-report-html="true"] iframe')!;
+    expect(detailIframe.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(detailIframe.getAttribute('sandbox')).not.toContain('allow-same-origin');
+    expect(detailIframe.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(screen.getByRole('button', { name: /独立全屏/ })).toBeTruthy();
+
+    // Switch to Tab 2 · 进展与盲审
+    fireEvent.click(screen.getByRole('tab', { name: '进展与盲审' }));
     expect(await screen.findByText('课题定位与成熟度路线')).toBeTruthy();
     expect(Array.from(container.querySelectorAll('.pr-step-label'), step => step.textContent))
       .toEqual(['链路建模', '仿真边界', '版图寄生复核', '实测签核', '移交归档']);
@@ -397,9 +416,12 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
       expect(container.textContent).toContain(text);
     }
     expect(screen.getByText('全量关键指标矩阵')).toBeTruthy();
-    expect(screen.getByText('课题专属原始资料')).toBeTruthy();
     expect(screen.getByText('多席盲审收敛结论')).toBeTruthy();
     expect(screen.getByText('核心专利卡位与防规避')).toBeTruthy();
+
+    // Switch to Tab 3 · 原始资料
+    fireEvent.click(screen.getByRole('tab', { name: '原始资料' }));
+    expect(await screen.findByText('课题专属原始资料')).toBeTruthy();
     expect(container.querySelectorAll('table').length).toBe(0);
 
     // Return to workbench and open Tab 2 · 资料总库
@@ -451,7 +473,7 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     expect(iframe?.getAttribute('src')).toBeNull();
     expect(iframe?.getAttribute('srcdoc')).toContain(htmlSource.slice('<!doctype html>'.length));
     expect(iframe?.title).toBe('DEMO-CHIP-01 噪声谱交互仿真报告');
-    expect(calls.filter(c => c.params?.mode === 'html')).toHaveLength(2);
+    expect(calls.filter(c => c.params?.mode === 'html')).toHaveLength(3);
     expect(client.request).toHaveBeenLastCalledWith(expect.objectContaining(htmlRequest));
     const createObjectURL = vi.fn(() => 'blob:demo');
     vi.stubGlobal('URL', class extends URL {
@@ -535,5 +557,108 @@ describe('Pre-Research Markdown Parser Regression', () => {
       { type: 'paragraph', text: '# Title\u2028Body' },
       { type: 'paragraph', text: 'After' },
     ]);
+  });
+
+  it('renders inline **bold**, `code`, and pipe tables as pure React nodes without raw markdown syntax', () => {
+    const md = `# **关键结论**与 \`SNR\` 指标
+
+本方案采用 **低噪声架构** 并通过 \`demo_cfg\` 参数完成验证。
+
+| 指标 | **目标** | 参数键 |
+| --- | --- | --- |
+| 噪声 | **<= 2.0 uV** | \`vn_in\` |
+`;
+    const { container } = render(<PreResearchMarkdown content={md} showToc={false} />);
+    expect(container.querySelectorAll('strong').length).toBeGreaterThanOrEqual(4);
+    expect(container.querySelectorAll('code.pr-md-inline-code').length).toBe(3);
+    expect(container.textContent).not.toContain('**');
+    expect(container.textContent).not.toContain('`');
+    expect(container.querySelectorAll('.pr-md-table-row').length).toBe(2);
+  });
+});
+
+describe('Issue #527 Pre-Research Topic Detail, Roadmap Normalization & Category Mapping', () => {
+  it('normalizes both {step:"中文名", status:"in_progress", detail} and {step:1, label, status:"current", note} without placeholder labels', () => {
+    const steps = normalizeRoadmapSteps([
+      { step: '机理建模', status: 'done', detail: '模型已收敛' },
+      { step: '核心仿真', status: 'in_progress', detail: '边界扫描中' },
+      { step: 3, label: '工程样机', status: 'current', note: '试制排期中' },
+      { step: 4, label: '实测签核', status: 'pending', note: '待样机回传' },
+    ]);
+    expect(steps).toEqual([
+      { step: 1, label: '机理建模', status: 'done', note: '模型已收敛' },
+      { step: 2, label: '核心仿真', status: 'current', note: '边界扫描中' },
+      { step: 3, label: '工程样机', status: 'current', note: '试制排期中' },
+      { step: 4, label: '实测签核', status: 'pending', note: '待样机回传' },
+    ]);
+  });
+
+  it('maps English categories to Chinese labels, preserves Chinese labels, and pins 可行性研究报告 & 交互总书 first', async () => {
+    expect(mapPreResearchCategoryLabel('design_doc')).toBe('核心设计书');
+    expect(mapPreResearchCategoryLabel('html_explainer')).toBe('交互总书');
+    expect(mapPreResearchCategoryLabel('patent_fto')).toBe('专利FTO');
+    expect(mapPreResearchCategoryLabel('blind_review')).toBe('盲审裁决');
+    expect(mapPreResearchCategoryLabel('sim_signoff')).toBe('仿真签核');
+    expect(mapPreResearchCategoryLabel('engineering_pack')).toBe('工程包');
+    expect(mapPreResearchCategoryLabel('manifest')).toBe('归档清单');
+    expect(mapPreResearchCategoryLabel('可行性研究报告')).toBe('可行性研究报告');
+    expect(mapPreResearchCategoryLabel('单品构想书')).toBe('单品构想书');
+
+    const multiReportClient = {
+      request: vi.fn(async (cfg: { url: string; params?: Record<string, string> }) => {
+        if (cfg.url.includes('preResearchTopicDetail')) {
+          return {
+            data: {
+              data: {
+                topic: { topic_key: 'demo-topic-1', title: 'demo-topic-1 合成预研课题', domain: 'system', trl_stage: 'TRL 4' },
+                roadmapSteps: [{ step: '方案论证', status: 'in_progress', detail: '正在评审' }],
+                documents: [
+                  { doc_key: 'doc-design', topic_key: 'demo-topic-1', category: 'design_doc', title: '核心架构书', format: 'md', is_inline_html: false },
+                  { doc_key: 'doc-explainer', topic_key: 'demo-topic-1', category: 'html_explainer', title: '交互总书报告', format: 'html', is_inline_html: true },
+                  { doc_key: 'doc-feasibility', topic_key: 'demo-topic-1', category: '可行性研究报告', title: '完整可行性报告', format: 'html', is_inline_html: true },
+                  { doc_key: 'doc-concept', topic_key: 'demo-topic-1', category: '单品构想书', title: '单品构想说明', format: 'md', is_inline_html: false },
+                ],
+                reviews: [],
+                patents: [],
+              },
+            },
+          };
+        }
+        if (cfg.url.includes('preResearchDocumentContent')) {
+          if (cfg.params?.mode === 'html') return { data: '<!doctype html><p>合成报告内容</p>' };
+          return { data: { data: { document: { doc_key: cfg.params?.docKey, title: '单品构想说明', format: 'md' }, preview_markdown: '# **构想摘要**\n含 `param_a` 说明' } } };
+        }
+        return { data: { data: {} } };
+      }),
+    } as unknown as APIClientLike;
+
+    const { container } = render(
+      <PreResearchTopicDetailPage
+        topicKey="demo-topic-1"
+        apiClient={multiReportClient}
+        onBack={vi.fn()}
+        onOpenDoc={vi.fn()}
+      />,
+    );
+
+    const selector = await screen.findByLabelText('切换主报告') as HTMLSelectElement;
+    expect(selector.value).toBe('doc-feasibility');
+    expect(Array.from(selector.options).map((o) => o.value)).toEqual(['doc-feasibility', 'doc-explainer', 'doc-concept']);
+
+    // Switch to MD concept report and verify inline Markdown rendering
+    fireEvent.change(selector, { target: { value: 'doc-concept' } });
+    await waitFor(() => {
+      expect(container.querySelector('[data-pr-report-md="true"] strong')?.textContent).toBe('构想摘要');
+    });
+    expect(container.querySelector('[data-pr-report-md="true"] code.pr-md-inline-code')?.textContent).toBe('param_a');
+
+    // Switch to 原始资料 and verify Chinese categories & pinned ordering
+    fireEvent.click(screen.getByRole('tab', { name: '原始资料' }));
+    const rows = container.querySelectorAll('.pr-grid-row.pr-grid-docs');
+    expect(rows.length).toBe(4);
+    expect(rows[0]?.textContent).toContain('可行性研究报告');
+    expect(rows[1]?.textContent).toContain('交互总书');
+    expect(rows[2]?.textContent).toContain('单品构想书');
+    expect(rows[3]?.textContent).toContain('核心设计书');
   });
 });

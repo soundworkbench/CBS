@@ -220,10 +220,7 @@ describe('研发工作台搜索与导航', () => {
         expect(host.bootstrap).toHaveBeenCalledWith({ url: 'workbenchShell:bootstrap', method: 'GET' });
         expect(host.slot.querySelectorAll('[data-nav-group]')).toHaveLength(4);
         expect(host.slot.querySelector('[data-nav-id="insights"]')).not.toBeNull();
-        const expectedAccess = role === 'admin' || role === 'rd_builder';
-        const expectedOverview = role !== 'member' && role !== 'insights_viewer';
-        expect(Boolean(host.slot.querySelector('[data-nav-id="admin"]'))).toBe(expectedAccess);
-        expect(Boolean(host.slot.querySelector('[data-nav-id="overview"]'))).toBe(expectedOverview);
+        expect(host.slot.querySelector('.ops-sidebar-foot')).toBeNull();
         await act(async () => finish(responseFor(role)));
         expect(host.slot.childNodes).toHaveLength(0);
         expect(document.querySelector('#sideNav, .ops-sidebar-foot, .ops-logo-mark')).toBeNull();
@@ -249,18 +246,20 @@ describe('研发工作台搜索与导航', () => {
       await host.render('7', 'admin');
       await host.render('8', 'rd_member');
       await act(async () => finish(responseFor('admin')));
-      expect(host.slot.querySelector('[data-nav-id="admin"]')).toBeNull();
-      expect(host.slot.querySelector('[data-nav-id="overview"]')).not.toBeNull();
+      expect(host.slot.querySelector('#sideNav')).not.toBeNull();
+      expect(host.slot.querySelector('.ops-sidebar-foot')).toBeNull();
       for (const id of ['9', '10', '11']) {
         await host.render(id, 'rd_builder');
-        expect(host.slot.querySelector('[data-nav-id="admin"]')).not.toBeNull();
+        expect(host.slot.querySelector('#sideNav')).not.toBeNull();
+        expect(host.slot.querySelector('.ops-sidebar-foot')).toBeNull();
       }
       await host.render('12', 'admin');
       expect(host.slot.childNodes).toHaveLength(0);
       const replacement = host.slot.cloneNode(false) as HTMLElement;
       host.bootstrap.mockResolvedValueOnce(responseFor('rd_member'));
       await act(async () => host.slot.replaceWith(replacement));
-      expect(replacement.querySelector('[data-nav-id="admin"]')).not.toBeNull();
+      expect(replacement.querySelector('#sideNav')).not.toBeNull();
+      expect(replacement.querySelector('.ops-sidebar-foot')).toBeNull();
       expect(host.bootstrap).toHaveBeenCalledTimes(7);
     } finally {
       host.close();
@@ -419,8 +418,8 @@ describe('研发工作台搜索与导航', () => {
     }
     for (const [canManageAccess, canViewBlueprint, expectedKeys] of [
       [false, false, []],
-      [false, true, ['mcp', 'overview']],
-      [true, true, ['mcp', 'overview', 'admin']],
+      [false, true, ['overview']],
+      [true, true, ['overview', 'admin']],
     ] as const) {
       const { menus, settings } = rdSettingsNavigation({ canManageAccess, canViewBlueprint });
       expect(menus.map(({ key }) => key)).toEqual(['biz', 'plan', 'dev', 'eng']);
@@ -443,13 +442,11 @@ describe('研发工作台搜索与导航', () => {
     }
     // Backward compatibility when canViewBlueprint is omitted
     expect(rdSettingsNavigation({ canManageAccess: false }).settings.map(({ key, label }) => [key, label])).toEqual([
-      ['mcp', 'MCP 接入'],
       ['overview', '系统蓝图'],
     ]);
     expect(rdSettingsNavigation({ canManageAccess: true }).settings.map(({ key, label }) => [key, label])).toEqual([
-      ['mcp', 'MCP 接入'],
       ['overview', '系统蓝图'],
-      ['admin', '工作台管理'],
+      ['admin', '产品台配置'],
     ]);
   });
 
@@ -479,8 +476,8 @@ describe('研发工作台搜索与导航', () => {
         const links = governanceItems({ canManageAccess, canViewBlueprint, roles: [role] });
         expect(links.map(({ path }) => path)).toEqual(
           canManageAccess || role === 'pmo'
-            ? ['/plm/settings/mcp', '/plm/overview', '/plm/admin']
-            : canViewBlueprint ? ['/plm/settings/mcp', '/plm/overview'] : [],
+            ? ['/plm/overview', '/plm/admin']
+            : canViewBlueprint ? ['/plm/overview'] : [],
         );
         expect([...host.querySelectorAll<HTMLElement>('.ops-sidebar-foot [data-nav-id]')].map((btn) => btn.dataset.navId))
           .toEqual(links.map(({ path }) => readInitialRoute(undefined, { pathname: path, hash: '' }).nav));
@@ -566,6 +563,77 @@ describe('研发工作台搜索与导航', () => {
       shell.remove();
       window.history.replaceState(null, '', prevPath);
     }
+  });
+
+  it('hides duplicate 治理 footer in Sidebar when rendered inside shared shell (inShell or slot) while preserving 技术预研 for authorized owners', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const slotEl = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    try {
+      await act(async () => root.render(
+        <WithWorkbenchRole role="admin">
+          <Sidebar
+            activeNav="plan-pre-research"
+            inShell={true}
+            collapsed={false}
+            preResearchAllowed={true}
+            onSelectNav={vi.fn()}
+            onToggleSide={vi.fn()}
+            onBrandHome={vi.fn()}
+          />
+        </WithWorkbenchRole>,
+      ));
+      expect(host.querySelector('.ops-sidebar-foot')).toBeNull();
+      expect(host.querySelector('[data-nav-id="plan-pre-research"]')?.textContent).toBe('技术预研');
+
+      await act(async () => root.render(
+        <WithWorkbenchRole role="admin">
+          <Sidebar
+            activeNav="plan-pre-research"
+            slot={slotEl}
+            collapsed={false}
+            preResearchAllowed={true}
+            onSelectNav={vi.fn()}
+            onToggleSide={vi.fn()}
+            onBrandHome={vi.fn()}
+          />
+        </WithWorkbenchRole>,
+      ));
+      expect(slotEl.querySelector('.ops-sidebar-foot')).toBeNull();
+      expect(slotEl.querySelector('[data-nav-id="plan-pre-research"]')?.textContent).toBe('技术预研');
+
+      await act(async () => root.render(
+        <WithWorkbenchRole role="admin">
+          <Sidebar
+            activeNav="projects"
+            slot={slotEl}
+            collapsed={false}
+            preResearchAllowed={false}
+            onSelectNav={vi.fn()}
+            onToggleSide={vi.fn()}
+            onBrandHome={vi.fn()}
+          />
+        </WithWorkbenchRole>,
+      ));
+      expect(slotEl.querySelector('.ops-sidebar-foot')).toBeNull();
+      expect(slotEl.querySelector('[data-nav-id="plan-pre-research"]')).toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+      slotEl.remove();
+    }
+  });
+
+  it('resolves /plm/overview even with stale hash and #overview cleanly without white screen', () => {
+    expect(readInitialRoute(undefined, { pathname: '/plm/overview', hash: '#projects' })).toMatchObject({
+      nav: 'overview',
+    });
+    expect(readInitialRoute(undefined, { pathname: '/plm/overview', hash: '' })).toMatchObject({
+      nav: 'overview',
+    });
+    expect(readInitialRoute(undefined, { pathname: '/plm/biz/overview', hash: '#overview' })).toMatchObject({
+      nav: 'overview',
+    });
   });
 
   it('resolves shorthand /rd/products and /rd/growth defensively and routes BizOverviewView 产品/全部产品 CTAs to /rd/biz/products', async () => {

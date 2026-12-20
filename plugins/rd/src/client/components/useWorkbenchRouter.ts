@@ -491,7 +491,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   }, [closeSheet]);
 
   // 宿主路由可复用 /plm/* 组件，pushState 不触发 popstate。
-  const locationKey = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}`;
+  const locationKey = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const lastLocation = useRef(locationKey);
   useLayoutEffect(() => {
     if (lastLocation.current === locationKey) return;

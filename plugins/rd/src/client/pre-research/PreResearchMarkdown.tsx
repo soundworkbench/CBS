@@ -14,8 +14,47 @@ type MarkdownBlock =
   | { type: 'list'; ordered: boolean; items: string[] }
   | { type: 'table'; headers: string[]; rows: string[][] };
 
+function stripInlineSyntax(text: string): string {
+  return text
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1');
+}
+
+export function renderInlineMarkdown(text: string): React.ReactNode {
+  if (!text || (!text.includes('`') && !text.includes('**'))) {
+    return text;
+  }
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+?\*\*)/g;
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let key = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
+      nodes.push(
+        <code key={`ic-${key++}`} className="pr-md-inline-code">
+          {token.slice(1, -1)}
+        </code>,
+      );
+    } else if (token.startsWith('**') && token.endsWith('**') && token.length >= 4) {
+      nodes.push(<strong key={`b-${key++}`}>{token.slice(2, -2)}</strong>);
+    } else {
+      nodes.push(token);
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes.length === 1 ? nodes[0] : nodes;
+}
+
 function slugifyHeading(text: string, idx: number): string {
-  const clean = text
+  const clean = stripInlineSyntax(text)
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s-]/gu, '')
     .trim()
@@ -73,7 +112,7 @@ export function parseMarkdownDocument(source: string): {
       const level = headingMatch[1]!.length as 1 | 2 | 3;
       const text = headingMatch[2]!.trim();
       const id = slugifyHeading(text, headings.length);
-      headings.push({ id, level, text });
+      headings.push({ id, level, text: stripInlineSyntax(text) });
       blocks.push({ type: 'heading', level, id, text });
       i += 1;
       continue;
@@ -160,9 +199,9 @@ export function PreResearchMarkdown({ content, showToc = true }: PreResearchMark
       ) : (
         blocks.map((block, idx) => {
           if (block.type === 'heading') {
-            if (block.level === 1) return <h1 key={idx} id={block.id}>{block.text}</h1>;
-            if (block.level === 2) return <h2 key={idx} id={block.id}>{block.text}</h2>;
-            return <h3 key={idx} id={block.id}>{block.text}</h3>;
+            if (block.level === 1) return <h1 key={idx} id={block.id}>{renderInlineMarkdown(block.text)}</h1>;
+            if (block.level === 2) return <h2 key={idx} id={block.id}>{renderInlineMarkdown(block.text)}</h2>;
+            return <h3 key={idx} id={block.id}>{renderInlineMarkdown(block.text)}</h3>;
           }
           if (block.type === 'code') {
             return (
@@ -172,16 +211,16 @@ export function PreResearchMarkdown({ content, showToc = true }: PreResearchMark
             );
           }
           if (block.type === 'quote') {
-            return <blockquote key={idx}>{block.text}</blockquote>;
+            return <blockquote key={idx}>{renderInlineMarkdown(block.text)}</blockquote>;
           }
           if (block.type === 'list') {
             return block.ordered ? (
               <ol key={idx}>
-                {block.items.map((item, j) => <li key={j}>{item}</li>)}
+                {block.items.map((item, j) => <li key={j}>{renderInlineMarkdown(item)}</li>)}
               </ol>
             ) : (
               <ul key={idx}>
-                {block.items.map((item, j) => <li key={j}>{item}</li>)}
+                {block.items.map((item, j) => <li key={j}>{renderInlineMarkdown(item)}</li>)}
               </ul>
             );
           }
@@ -194,14 +233,14 @@ export function PreResearchMarkdown({ content, showToc = true }: PreResearchMark
               <div key={idx} className="pr-md-table" role="grid">
                 <div className="pr-md-table-row pr-md-table-row--head" style={gridStyle} role="row">
                   {block.headers.map((h, j) => (
-                    <div key={j} className="pr-md-table-cell" role="columnheader">{h}</div>
+                    <div key={j} className="pr-md-table-cell" role="columnheader">{renderInlineMarkdown(h)}</div>
                   ))}
                 </div>
                 {block.rows.map((row, rIdx) => (
                   <div key={rIdx} className="pr-md-table-row" style={gridStyle} role="row">
                     {block.headers.map((_, cIdx) => (
                       <div key={cIdx} className="pr-md-table-cell" role="gridcell">
-                        {row[cIdx] ?? '—'}
+                        {row[cIdx] !== undefined ? renderInlineMarkdown(row[cIdx]!) : '—'}
                       </div>
                     ))}
                   </div>
@@ -209,7 +248,7 @@ export function PreResearchMarkdown({ content, showToc = true }: PreResearchMark
               </div>
             );
           }
-          return <p key={idx}>{block.text}</p>;
+          return <p key={idx}>{renderInlineMarkdown(block.text)}</p>;
         })
       )}
     </article>

@@ -10,28 +10,36 @@ import { useViewer } from '../viewer';
 const BLUEPRINT_STYLE_ID = 'swb-rd-blueprint-styles';
 
 export const OVERVIEW_BLUEPRINT_CSS = `
+.rd-blueprint-page,
 .sw-rd-root .rd-blueprint-page,
 .cry-rd-root .rd-blueprint-page {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  flex: 1 1 auto;
   min-height: calc(100vh - 72px);
+  color: var(--foreground);
 }
+.rd-blueprint-actions,
 .sw-rd-root .rd-blueprint-actions,
 .cry-rd-root .rd-blueprint-actions {
   display: inline-flex;
   align-items: center;
   gap: 8px;
 }
+.rd-blueprint-frame,
 .sw-rd-root .rd-blueprint-frame,
 .cry-rd-root .rd-blueprint-frame {
   width: 100%;
-  flex: 1;
+  flex: 1 1 auto;
+  height: calc(100vh - 140px);
   min-height: calc(100vh - 140px);
   border: 0;
   border-radius: var(--radius-md, 8px);
   background: var(--card);
   display: block;
 }
+.rd-blueprint-alert,
 .sw-rd-root .rd-blueprint-alert,
 .cry-rd-root .rd-blueprint-alert {
   display: flex;
@@ -42,6 +50,20 @@ export const OVERVIEW_BLUEPRINT_CSS = `
   border-radius: var(--radius-md, 8px);
   background: var(--card);
   color: var(--foreground);
+}
+.rd-blueprint-loading,
+.sw-rd-root .rd-blueprint-loading,
+.cry-rd-root .rd-blueprint-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 14px;
 }
 `;
 
@@ -153,11 +175,18 @@ export function OverviewView({
     try {
       const result = await fetchSystemOverview();
       if (current !== generation.current) return;
-      if (typeof result?.html !== 'string' || !result.html.trim()) throw new Error('Invalid content');
+      const nestedHtml = (result as unknown as { data?: { html?: unknown } } | null)?.data?.html;
+      const html =
+        typeof result?.html === 'string'
+          ? result.html
+          : typeof nestedHtml === 'string'
+            ? nestedHtml
+            : '';
+      if (!html.trim()) throw new Error('Invalid content');
       if (sessionKey) {
-        cachedBlueprint = { key: sessionKey, html: result.html };
+        cachedBlueprint = { key: sessionKey, html };
       }
-      setLoaded({ key: sessionKey, html: result.html });
+      setLoaded({ key: sessionKey, html });
     } catch (err) {
       if (current !== generation.current) return;
       if (isForbiddenBlueprintError(err)) {
@@ -261,7 +290,9 @@ export function OverviewView({
           srcDoc={markup}
         />
       ) : (
-        <span className="rd-blueprint-loading">加载中</span>
+        <div role="status" aria-live="polite" className="rd-blueprint-loading">
+          正在加载系统蓝图…
+        </div>
       )}
     </main>
   );
