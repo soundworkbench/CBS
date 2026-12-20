@@ -130,8 +130,8 @@ describe('QMS Fail-Closed 6-role auth, access & systemBlueprint endpoints', () =
     expect(ctx.status).toBe(403);
   });
 
-  it('serves neutral systemBlueprint HTML to any authenticated user (200), rejects non-GET (405), and supports private override hook', async () => {
-    const { db } = makeMockDb({ '88': [] });
+  it('serves systemBlueprint HTML to QMS readers, rejects non-GET and guards the private override hook', async () => {
+    const { db } = makeMockDb({ '88': ['qms_viewer'], '89': [] });
     const actions = createQmsActions(db);
 
     const postCtx = makeCtx({ method: 'POST', userId: '88' });
@@ -141,9 +141,16 @@ describe('QMS Fail-Closed 6-role auth, access & systemBlueprint endpoints', () =
     const getCtx = makeCtx({ method: 'GET', userId: '88' });
     await actions.systemBlueprint(getCtx, async () => {});
     expect(getCtx.status).toBe(200);
+    expect(getCtx.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect((getCtx.body as { html: string }).html).toContain('质量工作台系统蓝图');
 
-    setQmsBlueprintProvider(() => '<main><h1>定制质量蓝图</h1></main>');
+    const provider = vi.fn(() => '<main><h1>定制质量蓝图</h1></main>');
+    setQmsBlueprintProvider(provider);
+    const denied = makeCtx({ userId: '89', spoofedHeaderRole: 'admin' });
+    await actions.systemBlueprint(denied, async () => {});
+    expect(denied.status).toBe(403);
+    expect(provider).not.toHaveBeenCalled();
+
     const overrideCtx = makeCtx({ method: 'GET', userId: '88' });
     await actions.systemBlueprint(overrideCtx, async () => {});
     expect(overrideCtx.status).toBe(200);

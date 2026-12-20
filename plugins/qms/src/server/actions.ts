@@ -250,7 +250,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
 
     /**
      * GET /api/qmsWorkbench:systemBlueprint
-     * Anonymous -> 401; any authenticated non-guest user -> 200 neutral HTML (or private override).
+     * Anonymous -> 401; no QMS access -> 403; authorized -> 200.
      */
     systemBlueprint: async (ctx: ActionContext, next: () => Promise<void>) => {
       try {
@@ -259,7 +259,10 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await resolveTrustedQmsActor(ctx, db);
+        const actor = await resolveTrustedQmsActor(ctx, db);
+        if (!actor.capabilities.canViewBlueprint) {
+          throw new QmsAccessError('FORBIDDEN', 403, '当前账号无权执行该操作');
+        }
         const html = await resolveQmsBlueprintHtml();
         if (typeof ctx.set === 'function') {
           ctx.set('Cache-Control', 'no-store');
