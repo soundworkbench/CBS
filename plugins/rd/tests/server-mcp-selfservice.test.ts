@@ -427,7 +427,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(mcpSetting).toEqual({
         key: 'mcp',
         label: 'MCP 接入',
-        path: '/rd/settings/mcp',
+        path: '/plm/settings/mcp',
         scope: 'workbench',
         section: 'tools',
         icon: 'key',

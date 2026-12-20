@@ -102,14 +102,14 @@ function subscribeToHistory(listener: () => void) {
   return () => window.removeEventListener('popstate', listener);
 }
 
-export function useLegacyRdRedirect(enabled: boolean) {
+export function useLegacyRdRedirect(enabled: boolean, targetBasePath?: string) {
   const target = useSyncExternalStore(
     subscribeToHistory,
-    () => (enabled ? legacyRdTarget(window.location.pathname, window.location.search, window.location.hash) : undefined),
+    () => (enabled ? legacyRdTarget(window.location.pathname, window.location.search, window.location.hash, targetBasePath) : undefined),
     () => undefined,
   );
   useLayoutEffect(() => {
-    const currentTarget = legacyRdTarget(window.location.pathname, window.location.search, window.location.hash);
+    const currentTarget = legacyRdTarget(window.location.pathname, window.location.search, window.location.hash, targetBasePath);
     if (!target || currentTarget !== target) return;
     if (target === '/planning') {
       window.location.replace(target);
@@ -125,7 +125,7 @@ export function useLegacyRdRedirect(enabled: boolean) {
     if (nextUrl === currentUrl) return;
     window.history.replaceState(window.history.state, '', nextUrl);
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-  }, [target]);
+  }, [target, targetBasePath]);
   return target;
 }
 

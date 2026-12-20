@@ -188,7 +188,7 @@ interface ShellPendingSummary {
 export interface RdViewer extends ViewerScope {
   readonly roles: readonly string[];
   readonly permissions: readonly string[];
-  readonly bootstrap: { viewerKey?: string; domains: readonly { id: string }[] };
+  readonly bootstrap: { viewerKey?: string; domains: readonly { id: string; basePath?: string }[] };
 }
 
 export interface ShellActorContext {
@@ -213,7 +213,7 @@ export interface RdShellRegistry {
     subscribe(listener: () => void): () => void;
   };
   register(registration: (typeof RD_SHELL_DOMAIN | typeof legacyDomain) & ShellAdapters): () => void;
-  getSnapshot(): readonly { id: string }[];
+  getSnapshot(): readonly { id: string; basePath?: string }[];
 }
 
 export function registerRdNavigation(registry?: RdShellRegistry, adapters: ShellAdapters = {}) {

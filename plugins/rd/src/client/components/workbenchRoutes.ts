@@ -229,7 +229,9 @@ export function resolvePlmLegacyRedirect(
   pathname: string,
   search = '',
   hash = '',
+  targetBasePath: string = WORKBENCH_BASE_PATH,
 ): string | undefined {
+  const normalizedBase = targetBasePath.trim().replace(/\/+$/, '') || WORKBENCH_BASE_PATH;
   let cleanPath = pathname;
   let effectiveSearch = search;
   let effectiveHash = hash;
@@ -249,12 +251,13 @@ export function resolvePlmLegacyRedirect(
   if (/^\/rd-workbench(?:\/|$)/i.test(cleanPath)) {
     rawSuffix = cleanPath.slice('/rd-workbench'.length);
   } else if (/^\/rd(?:\/|$)/i.test(cleanPath)) {
+    if (normalizedBase.toLowerCase() === '/rd') return undefined;
     rawSuffix = cleanPath.slice('/rd'.length);
   } else {
     return undefined;
   }
   const suffix = rawSuffix === '/' ? '' : rawSuffix;
-  return `${WORKBENCH_BASE_PATH}${suffix}${effectiveSearch}${effectiveHash}`;
+  return `${normalizedBase}${suffix}${effectiveSearch}${effectiveHash}`;
 }
 
 function legacyAdminTab(pathname: string) {
@@ -263,7 +266,13 @@ function legacyAdminTab(pathname: string) {
   return isAdminTab(tab) ? tab : undefined;
 }
 
-export function legacyRdTarget(pathname: string, search = '', hash = '') {
+export function legacyRdTarget(
+  pathname: string,
+  search = '',
+  hash = '',
+  targetBasePath: string = WORKBENCH_BASE_PATH,
+) {
+  const normalizedBase = targetBasePath.trim().replace(/\/+$/, '') || WORKBENCH_BASE_PATH;
   let cleanPath = pathname;
   let effectiveSearch = search;
   let effectiveHash = hash;
@@ -280,21 +289,21 @@ export function legacyRdTarget(pathname: string, search = '', hash = '') {
     }
   }
   if (/^\/(?:plm|rd)\/planning(?:\/|$)/i.test(cleanPath)) return '/planning';
-  if (/^\/(?:(?:plm|rd)\/ipd|rd-workbench|plm)\/flow\/?$/i.test(cleanPath)) return '/plm/ipd/projects';
-  if (/^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(cleanPath)) return '/plm/ipd/projects';
+  if (/^\/(?:(?:plm|rd)\/ipd|rd-workbench|plm)\/flow\/?$/i.test(cleanPath)) return `${normalizedBase}/ipd/projects`;
+  if (/^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(cleanPath)) return `${normalizedBase}/ipd/projects`;
   const adminTab = legacyAdminTab(cleanPath);
-  if (adminTab) return `/plm/admin?tab=${adminTab}`;
-  if (/^\/(?:plm|rd)\/insights\/issues\/?$/i.test(cleanPath)) return '/plm/plan/insights?tab=issues';
-  if (/^\/(?:plm|rd)\/insights\/requirements\/?$/i.test(cleanPath)) return '/plm/plan/insights?tab=requirements';
-  if (/^\/(?:plm|rd)\/insights\/recommendations\/?$/i.test(cleanPath)) return '/plm/plan/insights';
-  if (/^\/(?:plm|rd)\/insights\/intel\/?$/i.test(cleanPath)) return '/plm/plan/insights';
+  if (adminTab) return `${normalizedBase}/admin?tab=${adminTab}`;
+  if (/^\/(?:plm|rd)\/insights\/issues\/?$/i.test(cleanPath)) return `${normalizedBase}/plan/insights?tab=issues`;
+  if (/^\/(?:plm|rd)\/insights\/requirements\/?$/i.test(cleanPath)) return `${normalizedBase}/plan/insights?tab=requirements`;
+  if (/^\/(?:plm|rd)\/insights\/recommendations\/?$/i.test(cleanPath)) return `${normalizedBase}/plan/insights`;
+  if (/^\/(?:plm|rd)\/insights\/intel\/?$/i.test(cleanPath)) return `${normalizedBase}/plan/insights`;
   const gtmMatch = /^\/(?:plm|rd)\/gtm(?:\/([^/]+))?\/?$/i.exec(cleanPath);
   if (gtmMatch) {
     const rawSub = gtmMatch[1]?.toLowerCase();
     const mapped = rawSub ? (LEGACY_GTM_TO_GROWTH_TAB[rawSub] ?? rawSub) : undefined;
-    return mapped ? `/plm/biz/growth?tab=${encodeURIComponent(mapped)}` : '/plm/biz/growth';
+    return mapped ? `${normalizedBase}/biz/growth?tab=${encodeURIComponent(mapped)}` : `${normalizedBase}/biz/growth`;
   }
-  return resolvePlmLegacyRedirect(cleanPath, effectiveSearch, effectiveHash);
+  return resolvePlmLegacyRedirect(cleanPath, effectiveSearch, effectiveHash, normalizedBase);
 }
 
 export function readInitialRoute(

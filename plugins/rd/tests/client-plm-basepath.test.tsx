@@ -13,6 +13,7 @@ import { RdWorkbenchApp } from '../src/client/components/RdWorkbenchApp';
 describe('PLM basePath switchover & legacy /rd, /rd-workbench compatibility', () => {
   afterEach(() => {
     cleanup();
+    delete (window as Window & { __SW_WORKBENCH_SHELL__?: RdShellRegistry }).__SW_WORKBENCH_SHELL__;
     window.history.replaceState(null, '', '/');
   });
 
@@ -113,5 +114,92 @@ describe('PLM basePath switchover & legacy /rd, /rd-workbench compatibility', ()
     expect(replaceSpy).not.toHaveBeenCalled();
     expect(document.querySelector('.sw-workbench-root, .rd-workbench-shell, main, [role="main"]') ?? document.body.firstElementChild).not.toBeNull();
     replaceSpy.mockRestore();
+  });
+
+  it('respects host shell basePath "/rd" on /rd and /rd/plm without redirecting to /plm, while redirecting /rd-workbench to /rd', async () => {
+    const controller = new AbortController();
+    const viewerSnapshot = {
+      viewerKey: 'u-rd-shell',
+      roles: ['root'],
+      permissions: ['/rd', '/rd/plm'],
+      bootstrap: {
+        viewerKey: 'u-rd-shell',
+        domains: [{ id: 'rd', basePath: '/rd' }],
+      },
+      signal: controller.signal,
+      isCurrent: () => true,
+    };
+    const domainSnapshot = [{ id: 'rd', basePath: '/rd' }];
+    (window as Window & { __SW_WORKBENCH_SHELL__?: RdShellRegistry }).__SW_WORKBENCH_SHELL__ = {
+      viewerV1: {
+        getSnapshot: () => viewerSnapshot,
+        subscribe: () => () => {},
+      },
+      register: () => () => {},
+      getSnapshot: () => domainSnapshot,
+    };
+
+    window.history.replaceState(null, '', '/rd');
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+
+    const { unmount } = render(<RdWorkbenchApp />);
+    await waitFor(() => {
+      expect(document.querySelector('.sw-workbench-root, .rd-workbench-shell, main, [role="main"]') ?? document.body.firstElementChild).not.toBeNull();
+    });
+    expect(window.location.pathname).toBe('/rd');
+    expect(replaceSpy).not.toHaveBeenCalled();
+    unmount();
+
+    replaceSpy.mockClear();
+    window.history.replaceState(null, '', '/rd-workbench/ipd/projects?stage=TR3');
+    replaceSpy.mockClear();
+
+    render(<RdWorkbenchApp />);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/rd/ipd/projects');
+      expect(window.location.search).toBe('?stage=TR3');
+    });
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    replaceSpy.mockRestore();
+  });
+
+  it('redirects /rd and /rd-workbench losslessly to /plm when host shell declares basePath "/plm"', async () => {
+    const controller = new AbortController();
+    const viewerSnapshot = {
+      viewerKey: 'u-plm-shell',
+      roles: ['root'],
+      permissions: ['/plm'],
+      bootstrap: {
+        viewerKey: 'u-plm-shell',
+        domains: [{ id: 'rd', basePath: '/plm' }],
+      },
+      signal: controller.signal,
+      isCurrent: () => true,
+    };
+    const domainSnapshot = [{ id: 'rd', basePath: '/plm' }];
+    (window as Window & { __SW_WORKBENCH_SHELL__?: RdShellRegistry }).__SW_WORKBENCH_SHELL__ = {
+      viewerV1: {
+        getSnapshot: () => viewerSnapshot,
+        subscribe: () => () => {},
+      },
+      register: () => () => {},
+      getSnapshot: () => domainSnapshot,
+    };
+
+    window.history.replaceState(null, '', '/rd/eng/vault?tab=library');
+    const { unmount } = render(<RdWorkbenchApp />);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/plm/eng/vault');
+      expect(window.location.search).toBe('?tab=library');
+    });
+    unmount();
+
+    window.history.replaceState(null, '', '/rd-workbench/ipd/projects?stage=TR3#list');
+    render(<RdWorkbenchApp />);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/plm/ipd/projects');
+      expect(window.location.search).toBe('?stage=TR3');
+      expect(window.location.hash).toBe('#list');
+    });
   });
 });
