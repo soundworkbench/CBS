@@ -5,7 +5,7 @@ import {
   serverNotifications, resolveEffectiveApprover, createMcpRegistry, serverMcpRegistry, serverAttachments, WorkbenchShellPlugin, type AttachmentMetadata, type Handler, type HostApp, type HostDatabase,
   type McpToolActor, type McpToolDefinition, type McpToolProvider,
 } from '../src/server';
-import { serverSecurityGuard, serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
+import { serverBlueprintRegistry, serverSecurityGuard, serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
 import { createMcpGateway } from '../src/server/mcp-gateway';
 import type { McpDatabase } from '../src/server/mcp-keys';
 import { redactMcpResult } from '../src/server/mcp-privacy';
@@ -169,6 +169,44 @@ async function fixture(tools = provider.tools) {
 }
 
 describe('shell MCP resource', () => {
+  it('shares only blueprint summaries over MCP and restricts full specs to member GET requests', async () => {
+    const { app, issue, rpc, session, actions, context, logs, roles } = await fixture();
+    const registry = serverBlueprintRegistry(app);
+    const spec = { id: 'sample', title: 'Sample', nodes: [
+      { id: 'draft', title: 'Draft detail', status: 'verified' as const },
+    ] };
+    registry.register(spec);
+    registry.register({ id: 'other', title: 'Other', nodes: [] });
+    for (const name of ['blueprintsList', 'blueprintGet']) {
+      await expect(actions[name]!({ ...context(name, 'GET'), state: undefined }, next)).rejects.toThrow('401');
+      await expect(actions[name]!(context(name, 'POST'), next)).rejects.toThrow('405');
+      await expect(session(name, {}, '1', 'admin')).rejects.toThrow('403');
+    }
+    for (const id of [undefined, '', '../sample', ['sample'], 'sample\n', 'x'.repeat(49)]) {
+      await expect(session('blueprintGet', { id })).rejects.toThrow('400');
+    }
+    await expect(session('blueprintGet', { id: 'absent' })).rejects.toThrow('404');
+    await expect(session('blueprintGet', { id: spec.id })).resolves.toEqual(spec);
+    const summaries = registry.listSummaries();
+    expect(summaries[0]).toMatchObject({ verifiedCount: 0, needsEvidenceCount: 1 });
+    await expect(session('blueprintsList')).resolves.toEqual(summaries);
+
+    const { token } = await issue();
+    const name = 'shell_blueprints_summary';
+    for (const [input, expected] of [[{}, summaries], [{ workbenchId: spec.id }, summaries[0]]] as const) {
+      expect(await rpc(token, call(name, input))).toMatchObject({
+        status: 200, body: { result: { content: [{ type: 'text', text: JSON.stringify(expected) }] } },
+      });
+      expect(logs().at(-1)).toMatchObject({ tool_name: name, action_kind: 'read', status: 'ok' });
+    }
+    for (const args of [{ workbenchId: '../sample' }, { workbenchId: 1 }, { extra: true }]) {
+      expect(await rpc(token, call(name, args))).toMatchObject({ body: { error: {} } });
+    }
+    roles.set('1', []);
+    expect(await rpc(token, call(name))).toMatchObject({ status: 403 });
+    await expect(session('blueprintsList')).rejects.toThrow('403');
+  });
+
   it('locks down native REST and session actions and supports the protocol without host login', async () => {
     const { guard, context, actions, allow, issue, rpc } = await fixture();
     expect(allow).toHaveBeenCalledWith('workbenchShell',
@@ -199,7 +237,7 @@ describe('shell MCP resource', () => {
   it('lists canonical names, honors active session roles and rechecks live DB grants on every bearer request', async () => {
     const { roles, users, issue, session, rpc, logs } = await fixture();
     const { token, key } = await issue();
-    const personal = [{ name: 'shell_delegations_list' }, { name: 'shell_notifications_list' }];
+    const personal = [{ name: 'shell_delegations_list' }, { name: 'shell_notifications_list' }, { name: 'shell_blueprints_summary' }];
     expect(await session('mcpCatalog')).toMatchObject({ domains: ['shell', 'demo'],
       tools: [...personal.map(tool => ({ ...tool, tier: 'read' })), { name: read.name, tier: 'read' }] });
     const list = { ...ping, method: 'tools/list' };
@@ -509,6 +547,7 @@ describe('scoped attachments', () => {
     const tools = registry.listToolsForActor({ ...actor, roles: ['editor'] }).filter(tool => tool.domainId === 'shell');
     expect(tools.map(tool => [tool.name, tool.tier])).toEqual([
       [name, 'read'], ['shell_delegations_list', 'read'], ['shell_notifications_list', 'read'],
+      ['shell_blueprints_summary', 'read'],
     ]);
     const { token } = await issue();
     const { body } = await rpc(token, call(name, scope));
