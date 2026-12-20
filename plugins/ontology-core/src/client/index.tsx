@@ -49,4 +49,11 @@ export class PluginOntologyCoreClient extends Plugin {
   }
 }
 
+export {
+  buildOwnerLineOptions,
+  formatOwnerLine,
+  resolveOwnerLineLabels,
+  type OwnerLineLabels,
+} from './owner-lines';
+
 export default PluginOntologyCoreClient;

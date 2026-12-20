@@ -9,14 +9,14 @@ export function ontologyWords(inChinese: boolean) {
     columns: '显示列', fullscreen: '全屏查看', properties: '基础属性', relations: '上下游关系', ledger: '映射台账', history: '审计',
     selectPage: '全选本页可裁决项', selectRow: '勾选', acceptBatch: '批量采纳', rejectBatch: '批量驳回', clearSelection: '取消勾选',
     verdictOnly: '批量裁决只记录决议，不合并或新建实体。',
-    directory: '主实体目录', panorama: '实体全景', findEntity: '搜索标准码或名称', entityType: '实体类型', owner: '归属产线',
-    code: '标准码', name: '名称', total: '总数', entityCount: '主实体总数', pending: '待裁决冲突', mappings: '映射条数',
+    directory: '实体目录', panorama: '实体全景', findEntity: '搜索标准码或名称', entityType: '实体类型', owner: '产品线',
+    code: '标准码', name: '名称', total: '总数', entityCount: '实体总数', pending: '待裁决冲突', mappings: '映射条数',
     latestSync: '最近同步', noSync: '暂无同步', noEntities: '没有符合筛选条件的实体。', rawFields: '查看原始字段', missingEntity: '关联实体不可用',
     basics: '基础属性与版本', valid: '业务有效期', recorded: '系统记录期', ongoing: '至今', version: '版本',
     upstream: '上游关系', downstream: '下游关系', noRelations: '暂无关系', recent: '最近防篡改审计', noOwner: '未指定产线',
     merge: '确认合并到已有实体', create: '确认新建独立主实体', ignore: '忽略误报', target: '合并目标', incoming: '待映射的来源',
     chooseTarget: '选择已有实体', direct: '直接裁决', mergeSearch: '查找合并目标', undoScope: '撤销只会重新打开冲突，已创建的实体和映射会保留。',
-    title: '中枢工作台', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '中枢视图', conflicts: '冲突审批队列', crosswalk: '实体映射台账', audit: '防篡改审计',
+    title: '底座工作台', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '底座视图', conflicts: '冲突审批', crosswalk: '映射台账', audit: '防篡改审计',
     close: '关闭详情', pageCount: '当前页', findCandidate: '在当前页查找候选项', auditEvent: '审计事件', occurredAt: '发生时间',
     auditDescription: '查看操作记录及变更前后的数据。', crosswalkDescription: '按外部系统编号 查询来源与实体的对应关系。',
     reviewState: '审核状态', allStates: '全部状态', conflictKind: '冲突类型', allKinds: '全部类型', fixed: '固定', timeVarying: '时变',
@@ -29,9 +29,9 @@ export function ontologyWords(inChinese: boolean) {
     reviewDetails: '冲突详情视图', noAudit: '此视图暂无审计条目。', couldNotVerify: '无法验证结果，请刷新后重试。', saved: '决策已保存', requestFailed: '请求未完成，请稍后重试。',
     auditFallback: '审计记录', auditUnknown: '其他审计操作',
     // Phase 2: Draft Review Queue, Knowledge & Health, Certified Metric Explorer
-    drafts: '待审草稿队列', draftsDescription: '审阅待发布的规则与知识草稿，通过后进入双层知识库。',
-    knowledge: '知识检索与健康度', knowledgeDescription: '统一检索建模层与经验碎片层知识，并跟踪引用与反馈健康度。',
-    metrics: '认证指标浏览器', metricsDescription: '浏览已认证的可执行指标口径，支持按维度只读试算。',
+    drafts: '待审草稿', draftsDescription: '审阅待发布的规则与知识草稿，通过后进入双层知识库。',
+    knowledge: '知识检索', knowledgeDescription: '统一检索建模层与经验碎片层知识，并跟踪引用与反馈健康度。',
+    metrics: '认证指标', metricsDescription: '浏览已认证的可执行指标口径，支持按维度只读试算。',
     newDraft: '新建草稿', createDraftTitle: '提交新知识草稿', submitDraft: '提交草稿', draftCreated: '草稿已提交，等待审核。',
     snippetKey: '知识标识键', draftTitle: '标题', scopeDomain: '业务域', entityRef: '关联实体编号', draftContent: '知识内容',
     visibilityRoles: '可见角色', allRolesVisible: '全部已授权角色', proposer: '提交人', layer: '知识层级',
@@ -74,6 +74,16 @@ export function ontologyWords(inChinese: boolean) {
     evidenceGrade: '可信度分级',
     gradeConstitutionProved: '宪法已证', gradeCertifiedRule: '已认证规则', gradeEmpiricalEstimate: '经验参考',
     gradePendingData: '待接入/估算', gradePendingEstimate: '经验参考 · 待接入/估算',
+    viewOverview: '总览', viewList: '列表', viewGraph: '图谱', directoryViews: '实体目录视图',
+    directorySubtitle: '统一浏览本体实体、跨系统映射血缘与待裁决冲突。',
+    governanceStatus: '治理状态', matrixTotal: '合计', matrixConflictTag: '冲突',
+    matrixHint: '点击产品线、对象类型列头或交叉格均可直达对应列表',
+    resetFilters: '重置', listInteractionHint: '点击名称打开完整详情，点击行展开右侧抽屉',
+    graphFocusList: '焦点实体链路', graphTitle: '实体血缘关系图谱', graphHint: '点击任意节点高亮上下游链路',
+    graphConflictOverlay: '叠加冲突图层', graphInspect: '查看详情', graphEmpty: '当前暂无可展示的血缘链路。',
+    graphLevelUpstream: '上游来源', graphLevelFocus: '焦点实体', graphLevelDownstream: '下游关联', graphLevelMapping: '外部映射',
+    batchLock: '批量锁定', batchUnlock: '批量解锁', batchToolbar: '实体批量操作', lockedCount: '核心已锁定',
+    batchLockDone: '已完成批量锁定。', batchUnlockDone: '已完成批量解锁。',
   } : {
     columns: 'Columns', fullscreen: 'View full screen', properties: 'Properties', relations: 'Relations', ledger: 'Mappings', history: 'Audit',
     selectPage: 'Select all eligible on this page', selectRow: 'Select', acceptBatch: 'Accept selected', rejectBatch: 'Reject selected', clearSelection: 'Clear selection',
@@ -143,6 +153,16 @@ export function ontologyWords(inChinese: boolean) {
     evidenceGrade: 'Evidence grade',
     gradeConstitutionProved: 'Constitution Proved', gradeCertifiedRule: 'Certified Rule', gradeEmpiricalEstimate: 'Empirical Estimate',
     gradePendingData: 'Pending / Estimate', gradePendingEstimate: 'Empirical Estimate · Pending Data',
+    viewOverview: 'Overview', viewList: 'List', viewGraph: 'Graph', directoryViews: 'Entity directory views',
+    directorySubtitle: 'Browse ontology entities, cross-system lineage, and pending conflicts.',
+    governanceStatus: 'Governance status', matrixTotal: 'Total', matrixConflictTag: 'Conflicts',
+    matrixHint: 'Click any product line, type column, or cell to open the filtered list',
+    resetFilters: 'Reset', listInteractionHint: 'Click name for full page, click row for side drawer',
+    graphFocusList: 'Focus entity chains', graphTitle: 'Entity lineage graph', graphHint: 'Click any node to highlight connected lineage',
+    graphConflictOverlay: 'Conflict overlay', graphInspect: 'Inspect details', graphEmpty: 'No entity lineage available yet.',
+    graphLevelUpstream: 'Upstream', graphLevelFocus: 'Focus entity', graphLevelDownstream: 'Downstream', graphLevelMapping: 'Cross-system',
+    batchLock: 'Lock selected', batchUnlock: 'Unlock selected', batchToolbar: 'Entity batch actions', lockedCount: 'Core locked',
+    batchLockDone: 'Selected entities locked.', batchUnlockDone: 'Selected entities unlocked.',
   };
 }
 
@@ -284,7 +304,7 @@ export function formatRelation(type: string, chinese: boolean) {
 }
 
 const sources: Record<string, string> = {
-  planning: '规划', rd: '研发', insights: '洞察', insight: '洞察', hub: '协作', platform: '中枢',
+  planning: '规划', rd: '研发', insights: '洞察', insight: '洞察', hub: '协作', platform: '底座',
   erp: '企业资源计划', plm: '产品生命周期管理', sap: 'SAP',
 };
 

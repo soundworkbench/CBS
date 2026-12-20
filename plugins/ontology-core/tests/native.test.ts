@@ -147,7 +147,7 @@ it('loads the built client as named AMD and UMD and registers the route and page
     app = { router: { add }, addComponents, apiClient: {} };
   }
   const dependencies = ['react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom',
-    '@soundworkbench/workbench-kit', '@soundworkbench/workbench-kit/patterns', '@soundworkbench/workbench-kit/viewer', 'lucide-react'];
+    '@soundworkbench/workbench-kit/patterns', '@soundworkbench/workbench-kit/viewer', 'lucide-react'];
   const amdDependencies = ['@soundworkbench/plugin-workbench-shell', 'react', 'react-dom', 'antd', '@nocobase/client', 'react-router-dom'];
   const shared = { '@soundworkbench/workbench-kit': kit, '@soundworkbench/workbench-kit/patterns': patterns,
     '@soundworkbench/workbench-kit/viewer': viewer, 'lucide-react': icons };

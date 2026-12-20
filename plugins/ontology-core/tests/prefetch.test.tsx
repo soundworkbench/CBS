@@ -72,15 +72,17 @@ it('warms all three pages once and renders the directory, statistics, queue and 
   await Promise.all([...paths, ...paths].map(path => entry().prefetch!(path)));
   expect(lists()).toHaveLength(9);
   const view = render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="en-US" /></MemoryRouter>);
+  const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+  tab('List');
   expect(screen.getByText('first model')).toBeTruthy();
   expect(Array.from(view.container.querySelectorAll('.sw-stat-value'), node => node.textContent))
     .toEqual(['540', '1', '7', 'Completed']);
-  const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
   tab('Conflict queue');
   expect(screen.getByRole('button', { name: /sample-a/ })).toBeTruthy();
   tab('URN crosswalk');
   expect(screen.getByText('urn:test:first')).toBeTruthy();
   tab('Master entity directory');
+  tab('List');
   expect(screen.getByText('first model')).toBeTruthy();
   await act(async () => {});
   expect(lists()).toHaveLength(9);
@@ -91,12 +93,14 @@ it('warms all three pages once and renders the directory, statistics, queue and 
   act(() => switchViewer(identity('second')));
   expect(screen.queryByText('first model')).toBeNull();
   expect(api.peek?.('listSyncRuns', JSON.stringify(latestSyncQuery))).toBeUndefined();
+  tab('List');
   await screen.findByText('second model');
   act(() => { window.dispatchEvent(new Event('auth:signOut')); });
   expect(screen.queryByText('second model')).toBeNull();
   expect(api.peek?.('listEntities', JSON.stringify(directoryQuery))).toBeUndefined();
   act(() => switchViewer(identity('second')));
   expect(screen.queryByText('second model')).toBeNull();
+  tab('List');
   await screen.findByText('second model');
 });
 

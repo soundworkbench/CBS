@@ -67,19 +67,23 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   const { api, request } = directory();
   const tree = (locale: string) => <MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale={locale} /></MemoryRouter>;
   const view = render(tree('en-US'));
+  fireEvent.click(screen.getByRole('tab', { name: 'List' }));
   await screen.findByText('Sample line');
   expect(Array.from(view.container.querySelectorAll('.sw-stat-value'), node => node.textContent))
     .toEqual(['2', '3', '1', 'Completed']);
+  expect(screen.queryByRole('textbox', { name: 'Product line' })).toBeNull();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' drive ' } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Product line' }), { target: { value: 'Line A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Product line' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Line A' }));
+  fireEvent.keyDown(document, { key: 'Escape' });
   await screen.findByText('Total 1');
   expect(request).toHaveBeenCalledWith('listEntities', { offset: 0, keyword: 'drive', owner_line: 'Line A', include_total: true });
   expect(screen.queryByText('Sample line')).toBeNull();
   fireEvent.click(screen.getByText('MOD-71'));
   await screen.findByText('Amber');
   expect(request).toHaveBeenCalledWith('getEntity360', { entity_id: entity.entity_id });
-  const preview = screen.getByRole('dialog', { name: 'Entity 360' });
-  expect(preview.matches('[data-slot="sheet-content"].sw-drawer')).toBe(true);
+  const preview = screen.getByRole('dialog');
+  expect(preview.matches('[data-slot="detail-drawer"]')).toBe(true);
   expect(within(preview).getByRole('tab', { selected: true }).textContent).toBe('Properties');
   for (const [tab, text] of [['Relations', 'L-2'], ['Mappings', 'native-key'], ['Audit', 'Save entity']] as const) {
     fireEvent.click(within(preview).getByRole('tab', { name: tab }));
@@ -115,7 +119,7 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   fireEvent.click(screen.getByText('查看原始字段'));
   expect(raw.open).toBe(true);
   expect(screen.queryByText('Entity 360')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '主实体目录' }));
+  fireEvent.click(screen.getByRole('button', { name: '实体目录' }));
   expect(await screen.findByText('已完成')).toBeTruthy();
 });
 
@@ -124,17 +128,17 @@ it('registers localized search and counts the three open states across pages', a
   store.tables.get(TABLE.conflicts)!.push(...Array.from({ length: 40 }, () => ({ ...conflict })));
   const entry = workbenchRegistrationSchema.parse(browserRegistration(api, 'zh-CN'));
   expect(entry.menus.map(item => [item.label, item.icon, item.group])).toEqual([
-    ['主实体目录', 'database', undefined],
-    ['冲突审批队列', 'clipboard-check', undefined],
-    ['实体映射台账', 'git-branch', undefined],
-    ['待审草稿队列', 'file-check', undefined],
-    ['知识检索与健康度', 'book-open', undefined],
-    ['认证指标浏览器', 'bar-chart-3', undefined],
+    ['实体目录', 'database', undefined],
+    ['冲突审批', 'clipboard-check', undefined],
+    ['映射台账', 'git-branch', undefined],
+    ['待审草稿', 'file-check', undefined],
+    ['知识检索', 'book-open', undefined],
+    ['认证指标', 'bar-chart-3', undefined],
   ]);
   expect(await entry.searchAdapter!('  ')).toEqual([]);
   expect(request).not.toHaveBeenCalled();
   expect(await entry.searchAdapter!('MOD')).toEqual([
-    { id: 'entity:' + entity.entity_id, label: 'Sample drive · MOD-71', detail: '产品型号 · Line A', path },
+    { id: 'entity:' + entity.entity_id, label: 'Sample drive · MOD-71', detail: '产品型号 · 产线 A', path },
   ]);
   expect(await entry.pendingCountAdapter!()).toEqual({
     count: 43, items: [{ count: 43, path: '/platform/conflicts', label: '待裁决冲突', id: 'conflicts' }],
@@ -256,6 +260,7 @@ it('keeps the route, directory scroll, filter and second page while previewing a
   })));
   function Location() { return <output aria-label="Route">{useLocation().pathname}</output>; }
   render(<MemoryRouter initialEntries={['/platform/entities']}><Location /><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('tab', { name: '列表' }));
   await screen.findByText('MOD-200');
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Sample' } });
   fireEvent.click(await screen.findByRole('button', { name: '下一页' }));
@@ -263,10 +268,10 @@ it('keeps the route, directory scroll, filter and second page while previewing a
   const frame = cell.closest('.sw-table-frame')!;
   frame.scrollTop = 80;
   fireEvent.click(cell);
-  const sheet = await screen.findByRole('dialog', { name: '实体全景' });
+  const sheet = await screen.findByRole('dialog');
   await within(sheet).findByText('Amber');
   expect(within(sheet).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['基础属性', '上下游关系', '映射台账', '审计']);
-  expect(screen.getByRole('status', { name: 'Route' }).textContent).toBe('/platform/entities');
+  expect(screen.getByLabelText('Route').textContent).toBe('/platform/entities');
   fireEvent.click(within(sheet).getByRole('button', { name: '关闭详情' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByText('MOD-230').closest('.sw-table-frame')).toBe(frame);
@@ -275,7 +280,6 @@ it('keeps the route, directory scroll, filter and second page while previewing a
   expect(request.mock.calls.filter(([name]) => name === 'listEntities').at(-1)?.[1])
     .toEqual({ offset: 30, include_total: true, keyword: 'Sample' });
   fireEvent.click(screen.getByRole('button', { name: 'Sample 230' }));
-  fireEvent.click(screen.getByRole('button', { name: '全屏查看' }));
   await screen.findByText('Amber');
   expect(screen.getByRole('status', { name: 'Route' }).textContent).toBe('/platform/entities/' + entity.entity_id.slice(0, -3) + '230');
 });
@@ -283,9 +287,10 @@ it('keeps the route, directory scroll, filter and second page while previewing a
 it('combines directory facets on the server and toggles optional columns without losing the name trigger', async () => {
   const { api, request } = directory();
   render(<MemoryRouter><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('tab', { name: '列表' }));
   await screen.findByText('MOD-71');
   expect(screen.getByText('草稿').dataset.tone).toBe('quiet');
-  for (const [title, item] of [['实体类型', '产品型号'], ['归属产线', 'Line A'], ['状态', '启用']] as const) {
+  for (const [title, item] of [['实体类型', '产品型号'], ['产品线', '产线 A'], ['治理状态', '启用']] as const) {
     fireEvent.click(screen.getByRole('button', { name: title }));
     fireEvent.click(await screen.findByRole('option', { name: item }));
     fireEvent.keyDown(document, { key: 'Escape' });
@@ -303,4 +308,66 @@ it('combines directory facets on the server and toggles optional columns without
   expect(within(table).queryByText('MOD-71')).toBeNull();
   fireEvent.click(item);
   expect(within(table).getByText('MOD-71')).toBeTruthy();
+});
+
+it('switches between the 3 pure-text views, drills down from the coverage matrix, maps ownerLineLabels without bare codes, and supports graph lineage', async () => {
+  const previousOrg = window.__WORKBENCH_ORG__;
+  window.__WORKBENCH_ORG__ = {
+    ownerLineLabels: {
+      DA: '示范产线一',
+      IM: '示范产线二',
+      CO: '公司级',
+    },
+  };
+  try {
+    const { api, store, request } = directory();
+    const secondId = '550e8400-e29b-41d4-a716-446655440199';
+    store.tables.set(TABLE.entities, [
+      { ...entity, owner_line: 'DA', entity_type: 'product_model' },
+      { ...entity, entity_id: secondId, canonical_code: 'MOD-88', display_name: 'Module Beta', owner_line: 'IM', entity_type: 'cbb_module' },
+      { ...entity, entity_id: related, canonical_code: 'MET-1', display_name: 'Corp Metric', owner_line: 'CO', entity_type: 'metric_definition' },
+    ]);
+    render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+
+    // 1) Pure-text 3 top-level tabs (zero icons, zero numeric badges)
+    const dirTabs = screen.getByRole('tablist', { name: '实体目录视图' });
+    const tabButtons = within(dirTabs).getAllByRole('tab');
+    expect(tabButtons.map(tab => tab.textContent)).toEqual(['总览', '列表', '图谱']);
+    expect(dirTabs.querySelectorAll('svg')).toHaveLength(0);
+    expect(dirTabs.querySelectorAll('.sw-page-tab-count')).toHaveLength(0);
+
+    // 2) No duplicate exact-line text input
+    expect(screen.queryByPlaceholderText('输入完整产线名')).toBeNull();
+
+    // 3) Overview matrix resolves Chinese product line names and never exposes bare DA/IM/CO
+    const grid = await screen.findByRole('grid', { name: '总览' });
+    expect(within(grid).getByText('示范产线一')).toBeTruthy();
+    expect(within(grid).getByText('示范产线二')).toBeTruthy();
+    expect(within(grid).getByText('公司级')).toBeTruthy();
+    expect(within(grid).queryByText('DA')).toBeNull();
+    expect(within(grid).queryByText('IM')).toBeNull();
+    expect(within(grid).queryByText('CO')).toBeNull();
+
+    // 4) Clicking intersection cell drills down to filtered List view
+    const cellBtn = within(grid).getByRole('button', { name: '示范产线一 产品型号 1' });
+    fireEvent.click(cellBtn);
+    await screen.findByText('MOD-71');
+    expect(request).toHaveBeenCalledWith('listEntities', {
+      offset: 0, include_total: true, entity_type: 'product_model', owner_line: 'DA',
+    });
+    expect(screen.queryByText('MOD-88')).toBeNull();
+
+    // 5) Reset filters and verify Graph view focus list + node highlight + conflict overlay
+    fireEvent.click(screen.getByRole('button', { name: '重置' }));
+    await screen.findByText('MOD-88');
+    fireEvent.click(screen.getByRole('tab', { name: '图谱' }));
+    const graphSvg = await screen.findByRole('img', { name: '实体血缘关系图谱' });
+    expect(graphSvg.querySelectorAll('.ont-graph-node').length).toBeGreaterThanOrEqual(2);
+    const conflictBtn = screen.getByRole('button', { name: '叠加冲突图层' });
+    expect(conflictBtn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(conflictBtn);
+    expect(conflictBtn.getAttribute('aria-pressed')).toBe('true');
+  } finally {
+    window.__WORKBENCH_ORG__ = previousOrg;
+  }
 });

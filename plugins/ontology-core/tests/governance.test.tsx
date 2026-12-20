@@ -678,6 +678,7 @@ describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual 
 
     // Admin view: sees locked badge, unlocks, then re-locks with a reason
     const adminView = render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('tab', { name: '列表' }));
     expect(await screen.findByText('Core Platform Drive')).toBeTruthy();
     expect(await screen.findByText('已锁定')).toBeTruthy();
 
@@ -699,6 +700,7 @@ describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual 
     // Non-admin member: sees locked badge & reason, no lock/unlock buttons
     currentRoles = ['ontology_reader'];
     render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('tab', { name: '列表' }));
     expect(await screen.findByText('Core Platform Drive')).toBeTruthy();
     expect(await screen.findByText('已锁定')).toBeTruthy();
     fireEvent.click(screen.getByText('MOD-88'));
@@ -818,6 +820,7 @@ describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual 
     };
 
     render(<OntologyWorkbenchApp api={api} locale="zh-CN" />);
+    fireEvent.click(screen.getByRole('tab', { name: '列表' }));
     expect(await screen.findByText('Entity Alpha')).toBeTruthy();
 
     // Open Entity A preview drawer and enter fullscreen EntityPanorama
@@ -1018,6 +1021,7 @@ describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual 
     };
 
     render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('tab', { name: '列表' }));
     expect(await screen.findByText('Paged Locked Entity')).toBeTruthy();
     expect(await screen.findByText('已锁定')).toBeTruthy();
     expect(lockQueries).toEqual([

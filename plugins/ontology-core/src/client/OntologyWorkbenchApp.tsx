@@ -302,7 +302,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
     : tab === 'knowledge' ? words.knowledge
     : tab === 'metrics' ? words.metrics
     : words.audit;
-  const description = tab === 'entities' ? undefined
+  const description = tab === 'entities' ? (selectedEntity ? undefined : words.directorySubtitle)
     : tab === 'conflicts' ? words.subtitle
     : tab === 'crosswalk' ? words.crosswalkDescription
     : tab === 'drafts' ? words.draftsDescription
