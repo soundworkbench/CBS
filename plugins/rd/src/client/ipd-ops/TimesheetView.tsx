@@ -6,52 +6,30 @@ injectScopedStyle('swb-rd-timesheet-styles', timesheetCss);
 import { MonthlyCard } from './MonthlyCard';
 import type { APIClientLike } from '@nocobase/client';
 import { useViewer } from '../viewer';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { pages } from '../api/routeCache';
-import { errorText } from '../api/feedback';
+import { errorText, canceled } from '../api/feedback';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogTitle, AlertDialogDescription } from '@soundworkbench/workbench-kit';
 import {
-  Alert,
-  EmptyState,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
-  WorkbenchFacetedFilter,
-  WorkbenchTabs,
-  type WorkbenchColumn,
+  Alert, EmptyState, WorkbenchDataTable, WorkbenchDataTableToolbar,
+  WorkbenchFacetedFilter, WorkbenchTabs, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import { TimesheetHeading } from '../components/WorkbenchPage';
-import { canceled } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Plus, Trash2 } from 'lucide-react';
 import {
-  DEFAULT_TIMESHEET_DEPARTMENTS,
-  IPD_TIMESHEET_CATEGORIES,
-  IPD_TIMESHEET_CATEGORY_LABELS,
-  IPD_TIMESHEET_ONSITE_LABELS,
-  IPD_TIMESHEET_ONSITE_TYPES,
-  IPD_TIMESHEET_WORK_TYPES,
-  IPD_TIMESHEET_WORK_TYPE_LABELS,
-  type IpdTaskListFilter,
-  type IpdTaskListResponse,
-  type IpdTaskRecord,
-  type IpdTimesheetCategory,
-  type IpdTimesheetCreateInput,
-  type IpdTimesheetDepartmentsResponse,
-  type IpdTimesheetListFilter,
-  type IpdTimesheetListResponse,
-  type IpdTimesheetOnsiteType,
-  type IpdTimesheetRecord,
-  type IpdTimesheetSummaryFilter,
-  type IpdTimesheetSummaryResponse,
-  type IpdTimesheetWorkType,
+  DEFAULT_TIMESHEET_DEPARTMENTS, IPD_TIMESHEET_CATEGORIES, IPD_TIMESHEET_CATEGORY_LABELS,
+  IPD_TIMESHEET_ONSITE_LABELS, IPD_TIMESHEET_ONSITE_TYPES, IPD_TIMESHEET_WORK_TYPES,
+  IPD_TIMESHEET_WORK_TYPE_LABELS, type IpdTaskListFilter, type IpdTaskListResponse,
+  type IpdTaskRecord, type IpdTimesheetCategory, type IpdTimesheetCreateInput,
+  type IpdTimesheetDepartmentsResponse, type IpdTimesheetListFilter, type IpdTimesheetListResponse,
+  type IpdTimesheetOnsiteType, type IpdTimesheetRecord, type IpdTimesheetSummaryFilter,
+  type IpdTimesheetSummaryResponse, type IpdTimesheetWorkType,
 } from '../../shared/ipd-ops/index';
 import {
-  createIpdTimesheetApi,
-  deleteIpdTimesheetApi,
-  fetchIpdTasks,
-  fetchIpdTimesheetDepartments,
-  fetchIpdTimesheets,
-  fetchIpdTimesheetSummary,
+  createIpdTimesheetApi, deleteIpdTimesheetApi, fetchIpdTasks,
+  fetchIpdTimesheetDepartments, fetchIpdTimesheets, fetchIpdTimesheetSummary,
 } from './ipdOpsApi';
 import {
   buildDepartmentComboboxOptions, buildProjectComboboxOptions,
@@ -126,8 +104,17 @@ function UserTimesheet({
 }: TimesheetViewProps) {
   useIpdWave2bStyles();
   const session = useViewer();
+  const accessControl = useWorkbenchCapabilities();
+  const hasSummaryAdminAccess = Boolean(
+    isAdmin
+      || accessControl.isAdmin
+      || accessControl.capabilities.canManageAccess
+      || accessControl.standardRoles.includes('rd_pmo')
+      || accessControl.roles.includes('rd_timesheet_export'),
+  );
   const viewer = !fixedProjectId && session?.viewerKey === currentUserId ? session : undefined;
   const formRef = useRef<HTMLFormElement>(null);
+  const autoSwitchedMonthlyRef = useRef(false);
   const [viewTab, setViewTab] = useState<'daily' | 'monthly'>('daily');
   const warmTimesheet = pages.timesheet.get(viewer);
   const [listData, setListData] = useState<IpdTimesheetListResponse | null>(() => initialList ?? warmTimesheet ?? null);
@@ -321,6 +308,15 @@ function UserTimesheet({
     void loadList();
     return () => { active = false; };
   }, [currentUserId, fixedProjectId, initialList, listRevision, onFetchTimesheets, viewer]);
+
+  useEffect(() => {
+    if (autoSwitchedMonthlyRef.current || loading || listFailed || !listData) return;
+    if (!isAdmin && accessControl.loading) return;
+    autoSwitchedMonthlyRef.current = true;
+    if (hasSummaryAdminAccess && listData.items.length === 0) {
+      setViewTab('monthly');
+    }
+  }, [accessControl.loading, hasSummaryAdminAccess, isAdmin, listData, listFailed, loading]);
 
   useEffect(() => {
     if (summaryRevision === 0 && initialSummary?.period === period) return;

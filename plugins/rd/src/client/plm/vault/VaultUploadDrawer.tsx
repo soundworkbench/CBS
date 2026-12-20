@@ -385,8 +385,8 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
     /\.(png|jpg|jpeg|svg|webp)$/i.test(file.fileName);
 
   return (
-    <div className="plm-drawer-stack" data-plm-vault-preview={file.fileId}>
-      <div className="cs-node-row">
+    <div className="plm-drawer-stack" data-plm-vault-preview={file.fileId} style={{ minWidth: 0, maxWidth: '100%' }}>
+      <div className="cs-node-row" style={{ minWidth: 0, maxWidth: '100%' }}>
         <div className="cs-node-head">
           <span className="cs-node-name">{file.fileName}</span>
           {renderVaultLifecycleBadge(file.lifecycle)}
@@ -406,9 +406,20 @@ export function PlmVaultPreviewDrawer({ file, onDownload }: PlmVaultPreviewDrawe
         {Object.entries({
           归档路径: metadata.archivePath, 密级: metadata.confidentiality && vaultLevelLabel[metadata.confidentiality],
           用途: metadata.purpose, 来源: metadata.source, 'SHA-256 校验码': file.sha256,
-        }).map(([label, value]) => <div className="cs-deliv-row" key={label}>
-          <span className="plm-muted">{label}</span>
-          <span className="plm-code" style={{ overflowWrap: 'anywhere' }}>{value || '—'}</span>
+        }).map(([label, value]) => <div className="cs-deliv-row" key={label} style={{ minWidth: 0, maxWidth: '100%', alignItems: 'flex-start' }}>
+          <span className="plm-muted" style={{ flexShrink: 0 }}>{label}</span>
+          <span
+            className="plm-code"
+            style={{
+              minWidth: 0,
+              maxWidth: '100%',
+              flex: '1 1 auto',
+              textAlign: 'right',
+              overflowWrap: 'anywhere',
+              wordBreak: 'break-all',
+              whiteSpace: 'normal',
+            }}
+          >{value || '—'}</span>
         </div>)}
       </div>
 

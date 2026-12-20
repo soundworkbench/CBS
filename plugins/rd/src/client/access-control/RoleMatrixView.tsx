@@ -28,7 +28,7 @@ export const RoleMatrixView: React.FC = () => {
         {STANDARD_ROLE_DEFINITIONS.map((roleDef) => (
           <div
             key={roleDef.code}
-            title={`角色代号：${roleDef.code}`}
+            title={`${roleDef.label}：${roleDef.summary}`}
             data-role-card={roleDef.code}
             style={{
               ...cardStyle,
@@ -38,7 +38,7 @@ export const RoleMatrixView: React.FC = () => {
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '14px', fontWeight: 600 }} title={`角色代号：${roleDef.code}`}>
+              <span style={{ fontSize: '14px', fontWeight: 600 }} title={`${roleDef.label}：${roleDef.summary}`}>
                 {roleDef.label}
               </span>
               {roleDef.defaultForTrial && (
@@ -81,7 +81,7 @@ export const RoleMatrixView: React.FC = () => {
               {STANDARD_ROLE_DEFINITIONS.map((roleDef) => (
                 <th
                   key={roleDef.code}
-                  title={`角色代号：${roleDef.code}`}
+                  title={`${roleDef.label}：${roleDef.summary}`}
                   data-role-col={roleDef.code}
                   style={{ ...thStyle, textAlign: 'center' }}
                 >

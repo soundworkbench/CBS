@@ -250,13 +250,13 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
     expect(grid).toBeTruthy();
     expect(grid.style.gridTemplateColumns).toBe('repeat(3, minmax(0, 1fr))');
 
-    // English role codes hidden from visible text and moved into title tooltips
+    // English role codes hidden from visible text and title tooltips (Chinese label + summary only)
     for (const code of ['rd_builder', 'rd_pmo', 'plm_admin', 'doc_control', 'rd_member', 'rd_viewer']) {
       expect(container.textContent).not.toContain(code);
       const card = container.querySelector(`[data-role-card="${code}"]`) as HTMLElement;
-      expect(card.getAttribute('title')).toContain(code);
+      expect(card.getAttribute('title')).not.toContain(code);
       const th = container.querySelector(`[data-role-col="${code}"]`) as HTMLElement;
-      expect(th.getAttribute('title')).toContain(code);
+      expect(th.getAttribute('title')).not.toContain(code);
     }
 
     // 1:1 left menu domain groups + 数据安全红线 + verbatim left-nav module names
