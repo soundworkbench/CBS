@@ -34,6 +34,9 @@ import { cn } from './utils'
 
 export type CollaborationLocale = 'zh-CN' | 'en-US'
 
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? React.useLayoutEffect : React.useEffect
+
 function pad2(value: number): string {
   return value < 10 ? `0${value}` : String(value)
 }
@@ -126,18 +129,33 @@ function syncMentionsFromText(
   candidates: readonly MentionCandidate[],
   priorIds: readonly string[],
 ): string[] {
-  const candidateById = new Map<string, MentionCandidate>()
-  for (const candidate of candidates) {
-    candidateById.set(candidate.id, candidate)
+  const enabledCandidates = candidates.filter(candidate => !candidate.disabled)
+  const priorSet = new Set(priorIds)
+
+  const nameMatchedByKey = new Map<string, MentionCandidate[]>()
+  const matchedIds = new Set<string>()
+
+  for (const candidate of enabledCandidates) {
+    if (candidate.handle && textContainsMentionToken(text, candidate.handle)) {
+      matchedIds.add(candidate.id)
+    }
+    if (textContainsMentionToken(text, candidate.name)) {
+      const key = candidate.name.trim()
+      const group = nameMatchedByKey.get(key)
+      if (group) group.push(candidate)
+      else nameMatchedByKey.set(key, [candidate])
+    }
   }
 
-  const matchedIds = new Set<string>()
-  for (const candidate of candidates) {
-    if (
-      textContainsMentionToken(text, candidate.name) ||
-      (candidate.handle ? textContainsMentionToken(text, candidate.handle) : false)
-    ) {
-      matchedIds.add(candidate.id)
+  for (const group of nameMatchedByKey.values()) {
+    if (group.length === 1) {
+      matchedIds.add(group[0]!.id)
+      continue
+    }
+    for (const candidate of group) {
+      if (priorSet.has(candidate.id)) {
+        matchedIds.add(candidate.id)
+      }
     }
   }
 
@@ -145,11 +163,9 @@ function syncMentionsFromText(
   const seen = new Set<string>()
   for (const id of priorIds) {
     if (seen.has(id)) continue
-    if (matchedIds.has(id) || !candidateById.has(id)) {
-      if (matchedIds.has(id)) {
-        seen.add(id)
-        ordered.push(id)
-      }
+    if (matchedIds.has(id)) {
+      seen.add(id)
+      ordered.push(id)
     }
   }
   for (const id of matchedIds) {
@@ -306,6 +322,7 @@ export function MentionComposer({
   }
 
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null)
+  const pendingSelectionRef = React.useRef<{ value: string; caret: number } | null>(null)
   const listboxId = React.useId()
   const mountedRef = React.useRef(true)
   const inFlightRef = React.useRef(false)
@@ -376,7 +393,24 @@ export function MentionComposer({
     [controlledMentions, onChange, onMentionsChange],
   )
 
+  useIsomorphicLayoutEffect(() => {
+    const pending = pendingSelectionRef.current
+    if (!pending) return
+    if (value !== pending.value) {
+      pendingSelectionRef.current = null
+      return
+    }
+    const el = textareaRef.current
+    if (!el || el.value !== pending.value) return
+    pendingSelectionRef.current = null
+    if (document.activeElement !== el) {
+      el.focus()
+    }
+    el.setSelectionRange(pending.caret, pending.caret)
+  }, [value])
+
   const handleTextChange = (event: React.ChangeEvent<HTMLTextAreaElement>) => {
+    pendingSelectionRef.current = null
     const nextValue = event.target.value
     const caret = event.target.selectionStart ?? nextValue.length
     const nextMentions = syncMentionsFromText(nextValue, candidates, activeMentions)
@@ -395,17 +429,11 @@ export function MentionComposer({
         ? baseMentions
         : [...baseMentions, candidate.id]
 
+      pendingSelectionRef.current = { value: nextValue, caret: nextCaret }
       setTrigger(null)
       setDismissedAt(null)
       setActiveIndex(0)
       emitChange(nextValue, nextMentions)
-
-      requestAnimationFrame(() => {
-        const el = textareaRef.current
-        if (!el) return
-        el.focus()
-        el.setSelectionRange(nextCaret, nextCaret)
-      })
     },
     [activeMentions, candidates, emitChange, trigger, value],
   )
@@ -1230,7 +1258,7 @@ export function ActivityTimeline({
 
   const handleLoadMore = () => {
     if (loadingMore) return
-    if (hasLocalMore && pageSize != null && pageSize > 0) {
+    if (pageSize != null && pageSize > 0) {
       setVisibleCount(prev => prev + pageSize)
     }
     onLoadMore?.()

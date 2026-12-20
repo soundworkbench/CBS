@@ -297,6 +297,142 @@ it('renders ActivityTimeline with date grouping, type filtering, diff capsules, 
   expect(screen.getByRole('status').textContent).toContain('No activity yet')
 })
 
+it('filters out disabled candidates and disambiguates duplicate-name mention IDs accurately', async () => {
+  const user = userEvent.setup()
+  const mixedCandidates: readonly MentionCandidate[] = [
+    { id: 'u-rd', name: '王明', role: '后端工程师', department: '研发部', handle: 'wangming_rd' },
+    { id: 'u-qa', name: '王明', role: '测试工程师', department: '测试部', handle: 'wangming_qa' },
+    { id: 'u-off-dup', name: '王明', role: '已离职', department: '历史组', disabled: true },
+    { id: 'u-off', name: '离职成员', role: '已离职', department: '历史组', disabled: true },
+  ]
+  let latestMentions: string[] = []
+
+  function Harness() {
+    const [value, setValue] = React.useState('')
+    const [mentions, setMentions] = React.useState<string[]>([])
+    return (
+      <MentionComposer
+        value={value}
+        mentions={mentions}
+        candidates={mixedCandidates}
+        onChange={(nextValue, nextMentions) => {
+          setValue(nextValue)
+          setMentions(nextMentions)
+          latestMentions = nextMentions
+        }}
+      />
+    )
+  }
+
+  render(<Harness />)
+  const textarea = screen.getByRole('textbox', { name: '评论输入框' }) as HTMLTextAreaElement
+
+  // Disabled candidates must not appear in popover
+  await user.type(textarea, '@')
+  const options = screen.getAllByRole('option')
+  expect(options.length).toBe(2)
+  expect(options.map(el => el.textContent)).toEqual([
+    expect.stringContaining('研发部'),
+    expect.stringContaining('测试部'),
+  ])
+
+  // Querying a disabled candidate yields empty state and typing it manually never matches its ID
+  await user.type(textarea, '离职成员 ')
+  expect(screen.queryByRole('option')).toBeNull()
+  expect(latestMentions).toEqual([])
+
+  // Select the second same-name candidate (测试部 u-qa) and keep typing immediately
+  await user.type(textarea, '请 @测试')
+  expect(screen.getAllByRole('option').length).toBe(1)
+  await user.keyboard('{Enter}')
+  expect(textarea.value).toBe('@离职成员 请 @王明 ')
+  expect(latestMentions).toEqual(['u-qa'])
+
+  // Subsequent typing must not pull caret backward or pollute mentions with u-rd / u-off-dup
+  await user.type(textarea, '与 @研发')
+  expect(screen.getAllByRole('option').length).toBe(1)
+  await user.keyboard('{Tab}')
+  expect(textarea.value).toBe('@离职成员 请 @王明 与 @王明 ')
+  expect(latestMentions).toEqual(['u-qa', 'u-rd'])
+})
+
+it('coordinates local pageSize pagination with remote onLoadMore in ActivityTimeline', async () => {
+  const user = userEvent.setup()
+  const now = new Date('2026-12-19T16:00:00Z')
+  const initialEvents: ActivityEvent[] = [
+    { id: 'e-1', type: 'status_change', title: '事件一', createdAt: '2026-12-19T15:00:00Z' },
+    { id: 'e-2', type: 'approval', title: '事件二', createdAt: '2026-12-19T14:00:00Z' },
+    { id: 'e-3', type: 'comment', title: '事件三', createdAt: '2026-12-19T13:00:00Z' },
+  ]
+  const remoteBatch: ActivityEvent[] = [
+    { id: 'e-4', type: 'field_edit', title: '远端事件四', createdAt: '2026-12-18T12:00:00Z' },
+    { id: 'e-5', type: 'attachment', title: '远端事件五', createdAt: '2026-12-18T11:00:00Z' },
+  ]
+
+  const onRemoteFetch = vi.fn()
+
+  function HybridHarness() {
+    const [events, setEvents] = React.useState<ActivityEvent[]>(initialEvents)
+    const [hasMore, setHasMore] = React.useState(true)
+    const handleLoadMore = () => {
+      onRemoteFetch()
+      if (hasMore) {
+        setEvents(prev => [...prev, ...remoteBatch])
+        setHasMore(false)
+      }
+    }
+    return (
+      <ActivityTimeline
+        events={events}
+        now={now}
+        pageSize={2}
+        hasMore={hasMore}
+        onLoadMore={handleLoadMore}
+      />
+    )
+  }
+
+  render(<HybridHarness />)
+  expect(document.querySelectorAll('[data-slot="activity-item"]').length).toBe(2)
+
+  // First click reveals next local page (4 visible) and triggers remote load (total becomes 5, hasMore=false)
+  await user.click(screen.getByRole('button', { name: '加载更多' }))
+  expect(onRemoteFetch).toHaveBeenCalledTimes(1)
+  expect(document.querySelectorAll('[data-slot="activity-item"]').length).toBe(4)
+  expect(screen.getByRole('button', { name: '加载更多' })).toBeTruthy()
+
+  // Second click reveals remaining 5th item and hides load-more button
+  await user.click(screen.getByRole('button', { name: '加载更多' }))
+  expect(onRemoteFetch).toHaveBeenCalledTimes(2)
+  expect(document.querySelectorAll('[data-slot="activity-item"]').length).toBe(5)
+  expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull()
+
+  // Edge case: exact pageSize boundary with hasMore=true reveals newly fetched remote page immediately
+  cleanup()
+  function ExactBoundaryHarness() {
+    const [events, setEvents] = React.useState<ActivityEvent[]>(initialEvents.slice(0, 2))
+    const [hasMore, setHasMore] = React.useState(true)
+    return (
+      <ActivityTimeline
+        events={events}
+        now={now}
+        pageSize={2}
+        hasMore={hasMore}
+        onLoadMore={() => {
+          setEvents(prev => [...prev, ...remoteBatch])
+          setHasMore(false)
+        }}
+      />
+    )
+  }
+
+  render(<ExactBoundaryHarness />)
+  expect(document.querySelectorAll('[data-slot="activity-item"]').length).toBe(2)
+  await user.click(screen.getByRole('button', { name: '加载更多' }))
+  expect(document.querySelectorAll('[data-slot="activity-item"]').length).toBe(4)
+  expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull()
+})
+
 it('adheres to semantic CSS variables and v2 standard gates without raw confirm/table/emoji/hex', () => {
   const src = readFileSync(path.resolve(__dirname, '../src/collaboration-primitives.tsx'), 'utf8')
   const css = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
