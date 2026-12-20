@@ -258,14 +258,14 @@ describe('admin center', () => {
     const { token } = await call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'rd_viewer');
     expect(await rpc(token, 'shell_list_members')).toMatchObject({ status: 403 });
     sql.exec("INSERT INTO sw_governance_audit_logs VALUES(50,2,'test','shell','','null','null','error','2000-01-01')");
-    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 6 };
+    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 7 };
     expect(await call('adminAuditOverview', { limit: 1, offset: 1 })).toMatchObject({ total: 5, metrics, items: [expect.anything()] });
     expect(await call('adminAuditOverview', { category: 'mcp', status: 'denied' })).toMatchObject({
       total: 1, metrics, items: [{ category: 'mcp', action: 'shell_list_members' }],
     });
   });
 
-  it('exposes exactly three admin reads, denying ordinary members and revoked administrators on the gateway', async () => {
+  it('exposes exactly four admin reads, denying ordinary members and revoked administrators on the gateway', async () => {
     const { app, call, rpc, sql } = await fixture();
     const issue = (id: string, role: string) => call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, id, role);
     const { token } = await issue('2', 'admin');
@@ -273,16 +273,18 @@ describe('admin center', () => {
     const names = ['shell_admin_posture', 'shell_list_members', 'shell_list_allowlist'];
     const personal = ['shell_delegations_list', 'shell_notifications_list'];
     const catalog = await call<{ tools: { name: string; tier: string }[] }>('mcpCatalog');
-    expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal]);
+    const guard = 'shell_security_guard_summary';
+    expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal, guard]);
     expect(catalog.tools.every(tool => tool.tier === 'read')).toBe(true);
-    expect(serverMcpRegistry(app).countTools()).toBe(6);
+    expect(serverMcpRegistry(app).countTools()).toBe(7);
     expect(await rpc(ordinary.token)).toMatchObject({ body: { result: { tools: personal.map(name => ({ name })) } } });
-    for (const name of names) {
+    for (const name of [...names, guard]) {
       expect(await rpc(ordinary.token, name)).toMatchObject({ status: 403 });
       expect(await rpc(token, name)).toMatchObject({ status: 200 });
     }
     sql.exec("DELETE FROM rolesUsers WHERE userId=2 AND roleName='admin'");
     expect(await rpc(token)).toMatchObject({ body: { result: { tools: personal.map(name => ({ name })) } } });
     expect(await rpc(token, names[0])).toMatchObject({ status: 403 });
+    expect(await rpc(token, guard)).toMatchObject({ status: 403 });
   });
 });

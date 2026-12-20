@@ -1,3 +1,6 @@
+import { registerSecurityGuard } from './security-guard';
+import { GUARD_EVENTS, syncSecurityGuard } from './security-guard-store';
+export { buildWatermarkPayload, SecurityGuardError } from './security-guard';
 import { registerNotifications } from './notifications';
 import { notificationTables } from './notification-store';
 import { ATTACHMENTS, registerAttachments } from './attachments';
@@ -190,6 +193,7 @@ export class WorkbenchShellPlugin extends Plugin {
     for (const name of [ATTACHMENTS, ...notificationTables]) {
       await db.getCollection(name).model.sync({ force: false, alter: false });
     }
+    await syncSecurityGuard(db);
   }
 
   async install() {
@@ -285,6 +289,7 @@ export class WorkbenchShellPlugin extends Plugin {
       }) as Handler,
     };
     this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName?.split('.').includes(GUARD_EVENTS)) ctx.throw(403, 'Private security events');
       if (ctx.action?.resourceName?.split('.').some(name => notificationTables.includes(name))) {
         ctx.throw(403, 'Use scoped notification actions');
       }
@@ -303,7 +308,7 @@ export class WorkbenchShellPlugin extends Plugin {
     const loggedInActions = Object.keys(actions).filter((name) => name !== 'runtimeConfig');
     const db = this.db as unknown as McpDatabase;
     const allActions = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
-      ...registerAttachments(this.app, db), ...registerNotifications(this.app, db) };
+      ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db) };
     this.app.resourceManager.define({ name: RESOURCE, actions: allActions, only: Object.keys(allActions) });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');
