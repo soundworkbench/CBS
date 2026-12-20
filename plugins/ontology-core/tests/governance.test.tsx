@@ -16,6 +16,7 @@ import type {
   MetricView,
 } from '../src/contracts';
 import { OntologyRoute } from '../src/client/OntologyRoute';
+import { OntologyWorkbenchApp } from '../src/client/OntologyWorkbenchApp';
 import { usingHost, type WorkbenchApi } from '../src/client/host-api';
 import { EvidenceGradePill } from '../src/client/TableControls';
 import { formatMetricUnit, formatRoleLabel } from '../src/client/i18n';
@@ -704,6 +705,151 @@ describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual 
     expect(await within(readerDrawer).findByText(/Audit freeze/)).toBeTruthy();
     expect(within(readerDrawer).queryByRole('button', { name: '解除锁定' })).toBeNull();
     expect(within(readerDrawer).queryByRole('button', { name: '锁定防误改' })).toBeNull();
+  });
+
+  it('does not leak prior entity target_key or lock_version when unlocking A then switching to B in fullscreen EntityPanorama', async () => {
+    const entityAId = '550e8400-e29b-41d4-a716-446655440201';
+    const entityBId = '550e8400-e29b-41d4-a716-446655440202';
+    const entityA360: Entity360 = {
+      entity: {
+        id: 'row-a',
+        entity_id: entityAId,
+        entity_type: 'product_model',
+        canonical_code: 'MOD-A',
+        display_name: 'Entity Alpha',
+        owner_line: 'Line A',
+        status: 'active',
+        attrs_json: {},
+        valid_at: '2026-01-01T00:00:00.000Z',
+        invalid_at: null,
+        created_at: '2026-01-01T00:00:00.000Z',
+        expired_at: null,
+        provenance_json: {},
+        lock_version: 1,
+      },
+      crosswalks: [],
+      incoming_relations: [],
+      outgoing_relations: [
+        {
+          id: 'rel-a-b',
+          relation_type: 'uses',
+          from_entity_id: entityAId,
+          to_entity_id: entityBId,
+          attrs_json: {},
+          valid_at: '2026-01-01T00:00:00.000Z',
+          invalid_at: null,
+          created_at: '2026-01-01T00:00:00.000Z',
+          expired_at: null,
+          provenance_json: {},
+          lock_version: 0,
+          from_display_name: 'Entity Alpha',
+          from_canonical_code: 'MOD-A',
+          to_display_name: 'Entity Beta',
+          to_canonical_code: 'MOD-B',
+        },
+      ],
+      open_conflicts: [],
+      recent_audit: [],
+    };
+    const entityB360: Entity360 = {
+      entity: {
+        id: 'row-b',
+        entity_id: entityBId,
+        entity_type: 'product_model',
+        canonical_code: 'MOD-B',
+        display_name: 'Entity Beta',
+        owner_line: 'Line B',
+        status: 'active',
+        attrs_json: {},
+        valid_at: '2026-01-01T00:00:00.000Z',
+        invalid_at: null,
+        created_at: '2026-01-01T00:00:00.000Z',
+        expired_at: null,
+        provenance_json: {},
+        lock_version: 1,
+      },
+      crosswalks: [],
+      incoming_relations: [],
+      outgoing_relations: [],
+      open_conflicts: [],
+      recent_audit: [],
+    };
+    const lockA: LockedNode = {
+      id: 'lock-a',
+      target_kind: 'entity',
+      target_key: entityAId,
+      lock_reason: 'Freeze A',
+      locked_by: 'admin-u1',
+      locked_at: '2026-12-10T00:00:00.000Z',
+      active: true,
+      lock_version: 4,
+    };
+    const lockCalls: Array<Record<string, unknown>> = [];
+    let lockedItems: LockedNode[] = [lockA];
+
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'admin-u1', roles: ['root'] }, confirmationRequired: false } as T;
+        if (action === 'listEntities') return { items: [entityA360.entity, entityB360.entity], total: 2, nextOffset: null } as T;
+        if (action === 'listLockedNodes') return { items: lockedItems, nextOffset: null } as T;
+        if (action === 'getEntity360') {
+          const payload = input as { entity_id: string };
+          return (payload.entity_id === entityBId ? entityB360 : entityA360) as T;
+        }
+        if (action === 'setNodeLock') {
+          const payload = input as { target_kind: 'entity'; target_key: string; active: boolean; lock_reason?: string; lock_version?: number };
+          lockCalls.push(payload);
+          const next: LockedNode = {
+            id: `lock-${payload.target_key}`,
+            target_kind: 'entity',
+            target_key: payload.target_key,
+            lock_reason: payload.lock_reason ?? 'Freeze A',
+            locked_by: 'admin-u1',
+            locked_at: '2026-12-10T00:00:00.000Z',
+            active: payload.active,
+            lock_version: (payload.lock_version ?? 0) + 1,
+          };
+          lockedItems = next.active ? [next] : [];
+          return next as T;
+        }
+        return { items: [], total: 0, nextOffset: null } as T;
+      },
+    };
+
+    render(<OntologyWorkbenchApp api={api} locale="zh-CN" />);
+    expect(await screen.findByText('Entity Alpha')).toBeTruthy();
+
+    // Open Entity A preview drawer and enter fullscreen EntityPanorama
+    fireEvent.click(screen.getByText('MOD-A'));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: '全屏查看' }));
+    expect(await screen.findByText(/Freeze A/)).toBeTruthy();
+
+    // 1) Admin unlocks Entity A
+    fireEvent.click(screen.getByRole('button', { name: '解除锁定' }));
+    await waitFor(() => expect(lockCalls).toHaveLength(1));
+    expect(lockCalls[0]).toEqual({
+      target_kind: 'entity',
+      target_key: entityAId,
+      active: false,
+      lock_version: 4,
+    });
+
+    // 2) Switch directly to unlocked Entity B in fullscreen EntityPanorama
+    fireEvent.click(screen.getByRole('button', { name: /Entity Beta/ }));
+    expect(await screen.findByRole('heading', { name: 'Entity Beta' })).toBeTruthy();
+
+    // 3) Lock Entity B — must submit B's target_key and must NOT include A's lock_version
+    fireEvent.click(screen.getByRole('button', { name: '锁定防误改' }));
+    fireEvent.change(screen.getByLabelText('锁定原因'), { target: { value: 'Protect B' } });
+    fireEvent.click(screen.getByRole('button', { name: '确认锁定' }));
+    await waitFor(() => expect(lockCalls).toHaveLength(2));
+    expect(lockCalls[1]).toEqual({
+      target_kind: 'entity',
+      target_key: entityBId,
+      active: true,
+      lock_reason: 'Protect B',
+    });
   });
 
   it('renders three-tier evidence grade badges, pending_data degraded label, metric locks, and humanized unit/role labels', async () => {

@@ -360,7 +360,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
         ]} />
       </div>}
       {tab === 'entities' ? selectedEntity ?
-        <EntityPanorama api={api} session={session?.data} id={selectedEntity} chinese={inChinese} refresh={refresh} retry={reload}
+        <EntityPanorama key={selectedEntity} api={api} session={session?.data} id={selectedEntity} chinese={inChinese} refresh={refresh} retry={reload}
           open={openEntity} queue={() => openTab('conflicts')} /> :
         <EntityDirectory api={api} session={session?.data} chinese={inChinese} refresh={refresh} retry={reload} open={openEntity} queue={() => openTab('conflicts')} /> :
       tab === 'drafts' ?

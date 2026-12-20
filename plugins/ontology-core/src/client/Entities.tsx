@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@soundworkbench/workbench-kit';
 import {
   Badge, Button, Input, Label, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchHoverCard, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchLoading,
@@ -192,6 +192,13 @@ export function EntityPanorama({ api, session, id, chinese, open, queue, retry, 
   const [lockSaving, setLockSaving] = useState(false);
   const [lockNotice, setLockNotice] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null);
 
+  useEffect(() => {
+    setLocalLock(null);
+    setLockFormOpen(false);
+    setLockReason('');
+    setLockNotice(null);
+  }, [id]);
+
   if (detail?.error) return <ReadFailure result={detail} retry={retry} chinese={chinese} />;
   if (!detail?.data) return <WorkbenchLoading message={words.loading} />;
   const { entity, crosswalks, incoming_relations, outgoing_relations, open_conflicts, recent_audit } = detail.data;
@@ -202,8 +209,11 @@ export function EntityPanorama({ api, session, id, chinese, open, queue, retry, 
   ]);
   const serverLock = (Array.isArray(lockedPage?.data?.items) ? lockedPage.data.items : [])
     .find(item => item.active && candidateKeys.has(item.target_key.toLowerCase())) ?? null;
-  const activeLock = localLock && candidateKeys.has(localLock.target_key.toLowerCase())
-    ? (localLock.active ? localLock : null)
+  const matchedLocalLock = localLock && candidateKeys.has(localLock.target_key.toLowerCase())
+    ? localLock
+    : null;
+  const activeLock = matchedLocalLock
+    ? (matchedLocalLock.active ? matchedLocalLock : null)
     : serverLock;
 
   async function handleLock(event: React.FormEvent) {
@@ -212,13 +222,13 @@ export function EntityPanorama({ api, session, id, chinese, open, queue, retry, 
     setLockSaving(true);
     setLockNotice(null);
     try {
-      const targetKey = localLock?.target_key ?? entity.entity_id;
+      const targetKey = matchedLocalLock?.target_key ?? entity.entity_id;
       const saved = await ontology.setNodeLock({
         target_kind: 'entity',
         target_key: targetKey,
         active: true,
         lock_reason: lockReason.trim(),
-        ...(localLock && !localLock.active ? { lock_version: localLock.lock_version } : {}),
+        ...(matchedLocalLock && !matchedLocalLock.active ? { lock_version: matchedLocalLock.lock_version } : {}),
       });
       setLocalLock(saved);
       setLockFormOpen(false);
