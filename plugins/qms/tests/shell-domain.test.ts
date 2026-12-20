@@ -47,11 +47,17 @@ describe('QMS_WORKBENCH_REGISTRATION contract & privacy', () => {
     const leafPaths = QMS_SHELL_DOMAIN.menus.flatMap((m) => m.children.map((c) => c.path));
     expect(leafPaths).toEqual([
       QMS_ROUTES.dashboard,
+      QMS_ROUTES.rma,
+      QMS_ROUTES.inspections,
       QMS_ROUTES.ncr,
       QMS_ROUTES.capa,
       QMS_ROUTES.scar,
+      QMS_ROUTES.supplierQuality,
       QMS_ROUTES.training,
     ]);
+    expect(QMS_SHELL_DOMAIN.menus.find(menu => menu.label === '供应质量')?.children)
+      .toContainEqual({ key: 'supplier-quality', label: '供应绩效', path: '/qms/supplier-quality' });
+    expect(QMS_WORKBENCH_REGISTRATION.requiredRoles).toEqual(expect.arrayContaining(['qms_engineer', 'qms_auditor']));
   });
 
   it('registers overview (/qms/overview) in personal settings visible read-only to all logged-in users', () => {

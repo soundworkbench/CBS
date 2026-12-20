@@ -11,6 +11,9 @@ export type QmsRole = (typeof QMS_ROLES)[number];
 
 export const QMS_HOST_ADMIN_ROLES = ['root', 'admin'] as const;
 
+export const QMS_INSPECTION_WRITE_ROLES = [...QMS_HOST_ADMIN_ROLES, 'qms_admin', 'qms_engineer'] as const;
+export const QMS_INSPECTION_READ_ROLES = [...QMS_INSPECTION_WRITE_ROLES, 'qms_viewer', 'qms_auditor'] as const;
+
 export const QMS_ALL_ACCESS_ROLES = [
   ...QMS_HOST_ADMIN_ROLES,
   ...QMS_ROLES,
@@ -29,8 +32,10 @@ export const QMS_ROLE_PRIORITY: readonly string[] = [
   'admin',
   'qms_qa_mgr',
   'qms_qe',
+  'qms_engineer',
   'qms_sqe',
   'qms_doc_ctrl',
+  'qms_auditor',
   'qms_viewer',
 ];
 
@@ -38,6 +43,8 @@ const QMS_ROLE_LABELS: Readonly<Record<string, string>> = {
   qms_admin: '质量管理员',
   qms_qa_mgr: '质量经理',
   qms_qe: '质量工程师',
+  qms_engineer: '质量工程师',
+  qms_auditor: '质量审核员',
   qms_sqe: '供应质量工程师',
   qms_doc_ctrl: '体系文控',
   qms_viewer: '质量只读成员',
@@ -129,6 +136,8 @@ export interface QmsCapabilities {
   readonly canManageCapa: boolean;
   readonly canManageScar: boolean;
   readonly canManageTraining: boolean;
+  readonly canManageInspections: boolean;
+  readonly canApproveFreeze: boolean;
   readonly canReadAuditLogs: boolean;
 }
 
@@ -146,6 +155,8 @@ export const EMPTY_QMS_CAPABILITIES: QmsCapabilities = {
   canManageCapa: false,
   canManageScar: false,
   canManageTraining: false,
+  canManageInspections: false,
+  canApproveFreeze: false,
   canReadAuditLogs: false,
 };
 
@@ -165,7 +176,7 @@ export function computeQmsCapabilities(
   const isQe = set.has('qms_qe');
   const isSqe = set.has('qms_sqe');
   const isDocCtrl = set.has('qms_doc_ctrl');
-  const canAccessWorkbench = hasAnyQmsAccessRole(roles);
+  const canAccessWorkbench = hasAnyQmsAccessRole(roles) || QMS_INSPECTION_READ_ROLES.some(role => set.has(role));
 
   return {
     canLookupPlm: canAccessWorkbench,
@@ -181,6 +192,8 @@ export function computeQmsCapabilities(
     canManageCapa: isAdmin || isQaMgr || isQe || isSqe,
     canManageScar: isAdmin || isQaMgr || isSqe,
     canManageTraining: isAdmin || isQaMgr || isDocCtrl,
+    canManageInspections: QMS_INSPECTION_WRITE_ROLES.some(role => set.has(role)),
+    canApproveFreeze: isAdmin,
     canReadAuditLogs: isAdmin || isQaMgr,
   };
 }
