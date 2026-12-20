@@ -217,11 +217,11 @@ function parseSearchContext(value: unknown): ShellSearchContext {
   }
 }
 
-const LINK_KEYS = ['key', 'label', 'path', 'alert', 'badge'] as const;
+const LINK_KEYS = ['key', 'label', 'path', 'alert', 'badge', 'requiredRoles'] as const;
 const MENU_KEYS = [...LINK_KEYS, 'icon', 'group', 'defaultCollapsed', 'children'] as const;
 const SETTING_KEYS = ['key', 'label', 'path', 'scope', 'section', 'icon', 'meta', 'consolidatesSystemKeys', 'requiredRoles'] as const;
 const DOMAIN_KEYS = ['id', 'systemBlueprint', 'layoutMode', 'displayTitle', 'shortName', 'group', 'basePath', 'legacyPaths', 'menus', 'settings', 'requiredRoles'] as const;
-const REGISTRATION_KEYS = [...DOMAIN_KEYS, 'prefetch', 'searchAdapter', 'pendingCountAdapter'] as const;
+const REGISTRATION_KEYS = [...DOMAIN_KEYS, 'resolveMenus', 'prefetch', 'searchAdapter', 'pendingCountAdapter'] as const;
 
 function parseLink(value: unknown, allowedKeys: readonly string[] = LINK_KEYS) {
   const obj = assertStrictObject(value, allowedKeys);
@@ -232,6 +232,9 @@ function parseLink(value: unknown, allowedKeys: readonly string[] = LINK_KEYS) {
   };
   if (obj.alert !== undefined) out.alert = parseEnum(obj.alert, ['red', 'orange'] as const);
   if (obj.badge !== undefined) out.badge = parseIntRange(obj.badge, 0, Number.MAX_SAFE_INTEGER);
+  if (obj.requiredRoles !== undefined) {
+    out.requiredRoles = parseArray(obj.requiredRoles, v => parseRegexString(v, rolePattern), 50);
+  }
   return { obj, out };
 }
 
@@ -399,6 +402,10 @@ function parseBaseDomain(value: unknown, allowRegistration: boolean): WorkbenchD
   if (obj.settings !== undefined) out.settings = parseArray(obj.settings, parseSetting, 20);
   if (obj.requiredRoles !== undefined) out.requiredRoles = parseArray(obj.requiredRoles, v => parseRegexString(v, rolePattern), 50);
   if (allowRegistration) {
+    if (obj.resolveMenus !== undefined) {
+      if (typeof obj.resolveMenus !== 'function') fail('Expected function');
+      out.resolveMenus = obj.resolveMenus as WorkbenchRegistration['resolveMenus'];
+    }
     if (obj.prefetch !== undefined) out.prefetch = prefetchAdapter.parseField(obj.prefetch);
     if (obj.searchAdapter !== undefined) out.searchAdapter = searchAdapter.parseField(obj.searchAdapter);
     if (obj.pendingCountAdapter !== undefined) out.pendingCountAdapter = pendingAdapter.parseField(obj.pendingCountAdapter);

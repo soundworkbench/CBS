@@ -13,8 +13,8 @@ import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { isBusinessDomain, shellOrganization } from '../shared/catalog';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
-import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
-  type WorkbenchRegistration } from '../shared/registration';
+import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, workbenchDomainSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
+  type WorkbenchMenu, type WorkbenchRegistration } from '../shared/registration';
 import { serverWorkbenchRegistry } from '../shared/server-registry';
 import { adapterPending, adapterResults, pendingTables, searchTables, type SearchDatabase } from './data';
 import { activeRoleScope, recoverStaleRoleHeader, resolveGrantedRoles, type RoleGrant, type RoleRequest } from './roles';
@@ -87,22 +87,80 @@ export interface HostApp {
   acl: { allow(resource: string, actions: string[], role: 'loggedIn' | 'public'): void };
 }
 
+const MENU_RESOLVER_TIMEOUT_MS = 3000;
+
+function hasRequiredRole(entry: { requiredRoles?: string[] }, roles: readonly string[]) {
+  return !entry.requiredRoles?.length || entry.requiredRoles.some(role => roles.includes(role));
+}
+
+function isVisibleDomainItem(domainId: string, item: { path: string }, roles: readonly string[]) {
+  const audit = roles.some(role => ['root', 'ontology_reader', 'ontology_reviewer', 'ontology_steward'].includes(role));
+  return domainId !== 'platform' || audit || !pathWithin(item.path, '/platform/audit');
+}
+
+function filterDomainMenus(domainId: string, menus: readonly WorkbenchMenu[], roles: readonly string[]): WorkbenchMenu[] {
+  return menus
+    .filter(item => hasRequiredRole(item, roles) && isVisibleDomainItem(domainId, item, roles))
+    .map(item => item.children
+      ? { ...item, children: item.children.filter(child => hasRequiredRole(child, roles) && isVisibleDomainItem(domainId, child, roles)) }
+      : item);
+}
+
+function toPublicDomain(registration: WorkbenchRegistration): WorkbenchDomain {
+  const {
+    searchAdapter: _search,
+    pendingCountAdapter: _pending,
+    prefetch: _prefetch,
+    resolveMenus: _resolveMenus,
+    ...domain
+  } = registration;
+  return domain.systemBlueprint
+    ? { ...domain, systemBlueprint: resolveDomainBlueprintMeta(domain) }
+    : domain;
+}
+
+async function resolveDynamicMenus(
+  domain: WorkbenchRegistration,
+  userId: string,
+  roles: readonly string[],
+): Promise<WorkbenchRegistration> {
+  if (!domain.resolveMenus) return domain;
+  const inputMenus = domain.menus.map(item =>
+    item.children ? { ...item, children: item.children.map(child => ({ ...child })) } : { ...item });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Menu resolver timeout')), MENU_RESOLVER_TIMEOUT_MS);
+    });
+    const resolved = await Promise.race([
+      Promise.resolve().then(() => domain.resolveMenus!({ userId, roles }, inputMenus)),
+      timeout,
+    ]);
+    const parsed = workbenchDomainSchema.safeParse({
+      ...toPublicDomain(domain),
+      menus: resolved,
+    });
+    if (!parsed.success) return domain;
+    return {
+      ...domain,
+      menus: filterDomainMenus(domain.id, parsed.data.menus, roles),
+    };
+  } catch {
+    return domain;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: string[]) {
   const catalog = shellOrganization.shell.domains;
   const order = new Map(Object.keys(catalog).map((id, index) => [id, index]));
-  const granted = (entry: { requiredRoles?: string[] }) =>
-    !entry.requiredRoles?.length || entry.requiredRoles.some(role => roles.includes(role));
-  const audit = roles.some(role => ['root', 'ontology_reader', 'ontology_reviewer', 'ontology_steward'].includes(role));
-  return registrations.filter(isBusinessDomain).filter(granted).map(domain => {
-    const visible = (item: { path: string }) =>
-      domain.id !== 'platform' || audit || !pathWithin(item.path, '/platform/audit');
-    return {
-      ...domain, shortName: catalog[domain.id] ?? domain.shortName,
-      menus: domain.menus.filter(visible).map(item => item.children
-        ? { ...item, children: item.children.filter(visible) } : item),
-      settings: domain.settings?.filter(granted).filter(visible),
-    };
-  })
+  return registrations.filter(isBusinessDomain).filter(domain => hasRequiredRole(domain, roles)).map(domain => ({
+    ...domain,
+    shortName: catalog[domain.id] ?? domain.shortName,
+    menus: filterDomainMenus(domain.id, domain.menus, roles),
+    settings: domain.settings?.filter(item => hasRequiredRole(item, roles) && isVisibleDomainItem(domain.id, item, roles)),
+  }))
     .sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
 }
 
@@ -235,17 +293,17 @@ export class WorkbenchShellPlugin extends Plugin {
     const pendingFor = createPendingReader(this.db, registry);
     const actions = {
       bootstrap: action('GET', async (ctx, id, roles, domains): Promise<ShellBootstrap> => {
-        const [row, pending] = await Promise.all([
+        const [resolvedDomains, row, pending] = await Promise.all([
+          Promise.all(domains.map(domain => resolveDynamicMenus(domain, id, roles))),
           preferences.findByPk(id, { raw: true }),
           pendingFor(id, roles, domains, ctx.query?.includePending === '1'),
         ]);
-        const prefs = resolvePreferences(row, domains);
+        const prefs = resolvePreferences(row, resolvedDomains);
         return {
           viewerKey: id, roles,
-          domains: domains.map(({ searchAdapter: _search, pendingCountAdapter: _pending, prefetch: _prefetch, ...domain }) =>
-            domain.systemBlueprint ? { ...domain, systemBlueprint: resolveDomainBlueprintMeta(domain) } : domain),
-          defaultLandingPath: landingPath(domains, roles, prefs),
-          roleLandingPath: landingPath(domains, roles, { ...prefs, defaultHome: null }),
+          domains: resolvedDomains.map(toPublicDomain),
+          defaultLandingPath: landingPath(resolvedDomains, roles, prefs),
+          roleLandingPath: landingPath(resolvedDomains, roles, { ...prefs, defaultHome: null }),
           preferences: prefs, pending,
         };
       }),

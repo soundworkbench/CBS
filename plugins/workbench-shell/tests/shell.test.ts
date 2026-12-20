@@ -71,6 +71,7 @@ describe('default landing', () => {
       annual: 'planning',
       'planning-workbench': 'planning',
       insights: 'insights',
+      'insights-workbench': 'insights',
       qms: 'qms',
     });
     expect(workbenchScope('/my', [])).toBe('my');
@@ -90,6 +91,8 @@ describe('default landing', () => {
     expect(workbenchScope('/planning-workbench', [])).toBe('planning');
     expect(workbenchScope('/planning-workbench/okrs', [])).toBe('planning');
     expect(workbenchScope('/insights', [])).toBe('insights');
+    expect(workbenchScope('/insights-workbench', [])).toBe('insights');
+    expect(workbenchScope('/insights-workbench/reports', [])).toBe('insights');
     expect(workbenchScope('/qms/ncr', [])).toBe('qms');
     expect(workbenchScope('/plm-other', [])).toBeUndefined();
     expect(workbenchScope('/blueprint', [])).toBeUndefined();
@@ -488,4 +491,115 @@ it('checks nested menu and settings routes, duplicates and per-setting grants on
   expect(workbenchRegistrationSchema.safeParse({ ...research, menus: [
     { ...research.menus[0], children: [{ ...child, path: '/platform' }] },
   ] }).success).toBe(false);
+});
+
+it('filters top-level and child menus by requiredRoles in visibleDomains and validates schema bounds', () => {
+  const rdWithRoleMenus: WorkbenchRegistration = {
+    ...research,
+    menus: [
+      {
+        key: 'projects',
+        label: 'Projects',
+        path: '/rd/projects',
+        children: [
+          { key: 'all-projects', label: 'All Projects', path: '/rd/projects/all' },
+          { key: 'pre-research', label: 'Pre-Research', path: '/rd/projects/pre-research', requiredRoles: ['rd_owner'] },
+        ],
+      },
+      {
+        key: 'admin-lab',
+        label: 'Admin Lab',
+        path: '/rd/admin-lab',
+        requiredRoles: ['rd_admin'],
+      },
+    ],
+  };
+  const registry = createWorkbenchRegistry();
+  registry.register(rdWithRoleMenus);
+  const viewerOnly = visibleDomains(registry.getSnapshot(), ['rd_viewer']);
+  expect(viewerOnly[0]?.menus).toEqual([
+    {
+      key: 'projects',
+      label: 'Projects',
+      path: '/rd/projects',
+      children: [{ key: 'all-projects', label: 'All Projects', path: '/rd/projects/all' }],
+    },
+  ]);
+  const ownerAndAdmin = visibleDomains(registry.getSnapshot(), ['rd_viewer', 'rd_owner', 'rd_admin']);
+  expect(ownerAndAdmin[0]?.menus.map(item => item.key)).toEqual(['projects', 'admin-lab']);
+  expect(ownerAndAdmin[0]?.menus[0]?.children?.map(item => item.key)).toEqual(['all-projects', 'pre-research']);
+  expect(workbenchDomainSchema.safeParse({
+    ...research,
+    menus: [{ key: 'bad', label: 'Bad', path: '/rd/bad', requiredRoles: ['bad role!'] }],
+  }).success).toBe(false);
+});
+
+it('resolves per-user dynamic menus in bootstrap, syncs preferences, strips resolveMenus, and degrades safely on error or cross-domain injection', async () => {
+  const storedPrefs = new Map<string, { user_id: string; favorites: string[]; defaultHome: string | null; theme: 'system' }>([
+    ['42', { user_id: '42', favorites: ['/rd/pre-research', '/rd/plm'], defaultHome: '/rd', theme: 'system' }],
+    ['99', { user_id: '99', favorites: ['/rd/pre-research', '/rd/plm'], defaultHome: '/rd', theme: 'system' }],
+  ]);
+  const db = {
+    sequelize: { query: vi.fn(async () => []) },
+    getRepository: () => ({ find: async () => [{ roleName: 'rd_viewer' }, { roleName: 'ontology_reader' }] }),
+    collection: () => ({ model: { findByPk: vi.fn(async (id: string) => storedPrefs.get(id) ?? null), upsert: vi.fn(), sync: vi.fn() } }),
+    getCollection: vi.fn(),
+  } as unknown as HostDatabase;
+  const define = vi.fn<HostApp['resourceManager']['define']>();
+  const use = vi.fn<HostApp['resourceManager']['use']>();
+  const app: HostApp = { acl: { allow: vi.fn() }, resourceManager: { define, use } };
+
+  const resolveRd = vi.fn(async ({ userId }: { userId: string; roles: readonly string[] }, menus: readonly WorkbenchRegistration['menus'][number][]) => {
+    if (userId === '42') {
+      return [
+        ...menus,
+        { key: 'pre-research', label: 'Pre-Research', path: '/rd/pre-research' },
+        { key: 'secret-only', label: 'Secret', path: '/rd/secret', requiredRoles: ['rd_secret'] },
+      ];
+    }
+    if (userId === '77') {
+      throw new Error('upstream resolver failed');
+    }
+    if (userId === '88') {
+      return [...menus, { key: 'evil', label: 'Evil', path: '/platform/evil' }];
+    }
+    return menus;
+  });
+
+  serverWorkbenchRegistry(app).register({ ...research, resolveMenus: resolveRd });
+  serverWorkbenchRegistry(app).register(platform);
+
+  const Shell = WorkbenchShellPlugin as unknown as new (app: HostApp, db: HostDatabase) => WorkbenchShellPlugin;
+  await new Shell(app, db).load();
+  const bootstrap = define.mock.calls[0]![0].actions.bootstrap!;
+
+  const callBootstrap = async (userId: string) => {
+    const ctx = {
+      request: { method: 'GET' },
+      state: { currentUser: { id: userId }, currentRole: '__union__', currentRoles: ['rd_viewer', 'ontology_reader'] },
+      query: {},
+      body: undefined as unknown,
+      set: vi.fn(),
+      throw(status: number): never { throw new Error(String(status)); },
+    };
+    await bootstrap(ctx, next);
+    return (ctx.body as { data: ShellBootstrap }).data;
+  };
+
+  const ownerRes = await callBootstrap('42');
+  const ownerRd = ownerRes.domains.find(d => d.id === 'rd')!;
+  expect(ownerRd.menus.map(m => m.key)).toEqual(['parts', 'pre-research']);
+  expect(ownerRes.preferences.favorites).toEqual(['/rd/pre-research', '/rd/plm']);
+  expect('resolveMenus' in ownerRd).toBe(false);
+  expect(() => parseBootstrap(JSON.parse(JSON.stringify(ownerRes)))).not.toThrow();
+
+  const regularRes = await callBootstrap('99');
+  expect(regularRes.domains.find(d => d.id === 'rd')?.menus.map(m => m.key)).toEqual(['parts']);
+  expect(regularRes.preferences.favorites).toEqual(['/rd/plm']);
+
+  const failedRes = await callBootstrap('77');
+  expect(failedRes.domains.find(d => d.id === 'rd')?.menus.map(m => m.key)).toEqual(['parts']);
+
+  const crossDomainRes = await callBootstrap('88');
+  expect(crossDomainRes.domains.find(d => d.id === 'rd')?.menus.map(m => m.key)).toEqual(['parts']);
 });

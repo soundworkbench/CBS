@@ -45,6 +45,7 @@ export const KNOWN_DOMAIN_ROUTE_ALIASES: Readonly<Record<string, string>> = Obje
   annual: 'planning',
   'planning-workbench': 'planning',
   insights: 'insights',
+  'insights-workbench': 'insights',
   qms: 'qms',
 });
 
