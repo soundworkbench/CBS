@@ -21,7 +21,7 @@ describe('blueprint mounting', () => {
       registry.register({ ...domain, systemBlueprint: { loadSpec } });
       const registered = registry.getSnapshot()[0]!;
       const meta = resolveDomainBlueprintMeta(registered);
-      expect(meta).toEqual({ route: '/sample/blueprint', label: '系统蓝图' });
+      expect(meta).toEqual({ route: '/blueprint/sample', label: '系统蓝图' });
       expect(workbenchDomainSchema.parse({ ...domain, systemBlueprint: meta }).systemBlueprint).toEqual(meta);
       expect(workbenchDomainSchema.safeParse(registered).success).toBe(false);
       expect(loadSpec).not.toHaveBeenCalled();

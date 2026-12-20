@@ -46,7 +46,7 @@ it('renders one deduplicated inset header and a single-row SidebarFooter user me
   expect(menu.querySelector('.sw-user-menu-role')).toBeNull();
   expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Research Workbench · Member');
   expect(menu.querySelector('.lucide-chevron-right')).toBeNull();
-  expect(menu.querySelectorAll('[data-section="tools"] [data-slot="settings-list-item"]')).toHaveLength(2);
+  expect(menu.querySelectorAll('[data-section="tools"] [data-slot="settings-list-item"]')).toHaveLength(3);
   expect(menu.querySelector('.sw-signout')).toBeTruthy();
 });
 

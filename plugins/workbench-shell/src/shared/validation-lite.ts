@@ -275,7 +275,7 @@ export function menuLinks(menus: WorkbenchDomain['menus']) {
 }
 
 function validRoutes(domain: WorkbenchDomain) {
-  if (domain.systemBlueprint?.route && !pathWithin(domain.systemBlueprint.route, domain.basePath)) return false;
+  if (domain.systemBlueprint?.route && !pathWithin(domain.systemBlueprint.route, domain.basePath) && !pathWithin(domain.systemBlueprint.route, '/blueprint')) return false;
   const entries = [...menuLinks(domain.menus), ...domain.settings ?? []];
   return new Set([domain.basePath, ...(domain.legacyPaths ?? [])]).size === 1 + (domain.legacyPaths?.length ?? 0) &&
     new Set(entries.map(({ key }) => key)).size === entries.length &&
@@ -418,9 +418,9 @@ export const workbenchDomainSchema = makeValidator<WorkbenchDomain>(value => par
 export const workbenchRegistrationSchema = makeValidator<WorkbenchRegistration>(value => parseBaseDomain(value, true) as WorkbenchRegistration);
 
 /** Safe to pass to navigation or bootstrap without invoking or exposing a local loader. */
-export function resolveDomainBlueprintMeta({ basePath, systemBlueprint }: WorkbenchDomain) {
+export function resolveDomainBlueprintMeta({ id, systemBlueprint }: WorkbenchDomain) {
   if (!systemBlueprint) return undefined;
-  return { route: systemBlueprint.route ?? basePath + '/blueprint', label: systemBlueprint.label ?? '系统蓝图' };
+  return { route: systemBlueprint.route ?? '/blueprint/' + encodeURIComponent(id), label: systemBlueprint.label ?? '系统蓝图' };
 }
 
 export function parseBootstrapPayload(value: unknown): ShellBootstrap {

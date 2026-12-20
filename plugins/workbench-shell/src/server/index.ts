@@ -15,7 +15,7 @@ import { isBusinessDomain, shellOrganization } from '../shared/catalog';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, workbenchDomainSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchMenu, type WorkbenchRegistration } from '../shared/registration';
-import { serverWorkbenchRegistry } from '../shared/server-registry';
+import { serverBlueprintRegistry, serverWorkbenchRegistry } from '../shared/server-registry';
 import { adapterPending, adapterResults, pendingTables, searchTables, type SearchDatabase } from './data';
 import { activeRoleScope, recoverStaleRoleHeader, resolveGrantedRoles, type RoleGrant, type RoleRequest } from './roles';
 import {
@@ -106,7 +106,7 @@ function filterDomainMenus(domainId: string, menus: readonly WorkbenchMenu[], ro
       : item);
 }
 
-function toPublicDomain(registration: WorkbenchRegistration): WorkbenchDomain {
+function toPublicDomain(registration: WorkbenchRegistration, blueprintIds?: ReadonlySet<string>): WorkbenchDomain {
   const {
     searchAdapter: _search,
     pendingCountAdapter: _pending,
@@ -114,9 +114,21 @@ function toPublicDomain(registration: WorkbenchRegistration): WorkbenchDomain {
     resolveMenus: _resolveMenus,
     ...domain
   } = registration;
-  return domain.systemBlueprint
-    ? { ...domain, systemBlueprint: resolveDomainBlueprintMeta(domain) }
-    : domain;
+  if (domain.systemBlueprint) {
+    return { ...domain, systemBlueprint: resolveDomainBlueprintMeta(domain) };
+  }
+  if (blueprintIds?.size) {
+    const baseSlug = domain.basePath.replace(/^\//, '');
+    const matchedId = blueprintIds.has(domain.id) ? domain.id
+      : blueprintIds.has(baseSlug) ? baseSlug : undefined;
+    if (matchedId) {
+      return {
+        ...domain,
+        systemBlueprint: { route: '/blueprint/' + encodeURIComponent(matchedId), label: '系统蓝图' },
+      };
+    }
+  }
+  return domain;
 }
 
 async function resolveDynamicMenus(
@@ -299,9 +311,10 @@ export class WorkbenchShellPlugin extends Plugin {
           pendingFor(id, roles, domains, ctx.query?.includePending === '1'),
         ]);
         const prefs = resolvePreferences(row, resolvedDomains);
+        const blueprintIds = new Set(serverBlueprintRegistry(this.app).listSummaries().map(({ id: bpId }) => bpId));
         return {
           viewerKey: id, roles,
-          domains: resolvedDomains.map(toPublicDomain),
+          domains: resolvedDomains.map(domain => toPublicDomain(domain, blueprintIds)),
           defaultLandingPath: landingPath(resolvedDomains, roles, prefs),
           roleLandingPath: landingPath(resolvedDomains, roles, { ...prefs, defaultHome: null }),
           preferences: prefs, pending,

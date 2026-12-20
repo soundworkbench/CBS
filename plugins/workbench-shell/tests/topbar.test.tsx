@@ -69,7 +69,7 @@ it('unifies governance links, theme, default home, and sign-out inside the Sideb
   expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Engineering · Admin');
   expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
   const items = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'));
-  expect(items.map(node => node.textContent)).toEqual(['Preferences', 'MCP access', 'Rules', 'System logs']);
+  expect(items.map(node => node.textContent)).toEqual(['Preferences', 'MCP access', 'System blueprint', 'Rules', 'System logs']);
   for (const item of items) {
     expect(item.querySelectorAll('svg')).toHaveLength(1);
     expect(item.querySelector('.lucide-chevron-right')).toBeNull();
@@ -77,7 +77,7 @@ it('unifies governance links, theme, default home, and sign-out inside the Sideb
   expect(menu.querySelector('[data-section="tools"] .lucide-settings')).toBeTruthy();
   expect(menu.querySelector('[data-section="tools"] a .lucide-sliders-horizontal')).toBeTruthy();
   expect(menu.querySelector('[data-section="admin"] a .lucide-shield-check')).toBeTruthy();
-  expect(Array.from(menu.querySelectorAll('a'), node => node.textContent)).toEqual(['Rules', 'System logs']);
+  expect(Array.from(menu.querySelectorAll('a'), node => node.textContent)).toEqual(['System blueprint', 'Rules', 'System logs']);
   expect(document.querySelector('.sw-user-menu select, .sw-user-menu [role="combobox"], .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
   await user.click(el('.sw-user-menu button[aria-haspopup="dialog"]'));
   expect(document.querySelector('.sw-user-menu')).toBeNull();
@@ -148,6 +148,7 @@ it('supports full keyboard Tab traversal across preferences, tools, governance, 
   const { user, api } = renderShell('/rd');
   const trigger = el('.sw-nav-user');
   await user.click(trigger);
+  const blueprintLink = el('.sw-user-menu a[href="/blueprint"]');
   const firstLink = el('.sw-user-menu a[href="/rd/rules"]');
   const secondLink = el('.sw-user-menu a[href="/hub/logs"]');
   const dialogButtons = Array.from(document.querySelectorAll('.sw-user-menu button[aria-haspopup="dialog"]'));
@@ -159,15 +160,20 @@ it('supports full keyboard Tab traversal across preferences, tools, governance, 
   await user.tab();
   expect(document.activeElement).toBe(mcpAccess);
   await user.tab();
+  expect(document.activeElement).toBe(blueprintLink);
+  await user.tab();
   expect(document.activeElement).toBe(firstLink);
   await user.tab();
   expect(document.activeElement).toBe(secondLink);
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(firstLink);
   await user.tab({ shift: true });
+  expect(document.activeElement).toBe(blueprintLink);
+  await user.tab({ shift: true });
   expect(document.activeElement).toBe(mcpAccess);
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(preferences);
+  await user.tab();
   await user.tab();
   await user.tab();
   await user.tab();
@@ -489,8 +495,123 @@ it('exposes stable data-testid markers for user menu, sidebar nav/groups, and ma
   expect(menuItems.map(item => item.textContent)).toEqual([
     'Preferences',
     'MCP access',
+    'System blueprint',
     'Rules',
     'System logs',
     'Sign out',
   ]);
+});
+
+it('renders exactly one system blueprint link in SidebarUserMenu across all four scenarios and navigates via SPA', async () => {
+  const user = userEvent.setup();
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+
+  // Scenario A: domain has systemBlueprint and empty settings -> 1 link to /blueprint/qms
+  const navigateA = vi.fn();
+  const viewA = render(
+    <WorkbenchShell
+      session={{
+        ...session,
+        domains: [{
+          id: 'qms', shortName: '质量', group: 'core-process', basePath: '/qms', menus: [], settings: [],
+          systemBlueprint: { route: '/blueprint/qms', label: '系统蓝图' },
+        }],
+        defaultLandingPath: '/qms',
+      }}
+      api={api}
+      location="/qms"
+      navigate={navigateA}
+      locale="zh-CN"
+    />,
+  );
+  await user.click(el('[data-testid="sw-user-menu-trigger"]'));
+  const menuA = el('[data-testid="sw-user-menu-popover"]');
+  const linksA = Array.from(menuA.querySelectorAll<HTMLAnchorElement>('[data-testid="sw-user-menu-item"]'))
+    .filter(node => node.textContent === '系统蓝图');
+  expect(linksA).toHaveLength(1);
+  expect(linksA[0]!.getAttribute('href')).toBe('/blueprint/qms');
+  expect(linksA[0]!.querySelector('.lucide-map')).toBeTruthy();
+  await user.click(linksA[0]!);
+  expect(navigateA).toHaveBeenCalledExactlyOnceWith('/blueprint/qms');
+  expect(document.querySelector('[data-testid="sw-user-menu-popover"]')).toBeNull();
+  viewA.unmount();
+
+  // Scenario B: domain has both systemBlueprint and legacy overview setting -> suppresses legacy, 1 link to /blueprint/plm
+  const viewB = render(
+    <WorkbenchShell
+      session={{
+        ...session,
+        domains: [{
+          id: 'rd', shortName: '产品', group: 'core-process', basePath: '/plm', menus: [],
+          systemBlueprint: { route: '/blueprint/plm', label: '系统蓝图' },
+          settings: [{ key: 'overview', label: '系统蓝图', path: '/plm/overview', icon: 'map' }],
+        }],
+        defaultLandingPath: '/plm',
+      }}
+      api={api}
+      location="/plm"
+      locale="zh-CN"
+    />,
+  );
+  await user.click(el('[data-testid="sw-user-menu-trigger"]'));
+  const menuB = el('[data-testid="sw-user-menu-popover"]');
+  const linksB = Array.from(menuB.querySelectorAll<HTMLAnchorElement>('[data-testid="sw-user-menu-item"]'))
+    .filter(node => node.textContent === '系统蓝图');
+  expect(linksB).toHaveLength(1);
+  expect(linksB[0]!.getAttribute('href')).toBe('/blueprint/plm');
+  expect(menuB.querySelector('a[href="/plm/overview"]')).toBeNull();
+  viewB.unmount();
+
+  // Scenario C: domain has neither systemBlueprint nor legacy setting -> 1 fallback link to /blueprint
+  const navigateC = vi.fn();
+  const viewC = render(
+    <WorkbenchShell
+      session={{
+        ...session,
+        domains: [{
+          id: 'hub', shortName: '经营', group: 'strategy', basePath: '/hub', menus: [], settings: [],
+        }],
+        defaultLandingPath: '/hub',
+      }}
+      api={api}
+      location="/hub"
+      navigate={navigateC}
+      locale="zh-CN"
+    />,
+  );
+  await user.click(el('[data-testid="sw-user-menu-trigger"]'));
+  const menuC = el('[data-testid="sw-user-menu-popover"]');
+  const linksC = Array.from(menuC.querySelectorAll<HTMLAnchorElement>('[data-testid="sw-user-menu-item"]'))
+    .filter(node => node.textContent === '系统蓝图');
+  expect(linksC).toHaveLength(1);
+  expect(linksC[0]!.getAttribute('href')).toBe('/blueprint');
+  await user.click(linksC[0]!);
+  expect(navigateC).toHaveBeenCalledExactlyOnceWith('/blueprint');
+  expect(document.querySelector('[data-testid="sw-user-menu-popover"]')).toBeNull();
+  viewC.unmount();
+
+  // Scenario D: domain has no systemBlueprint but has legacy /plm/overview -> keeps 1 link to /plm/overview
+  const viewD = render(
+    <WorkbenchShell
+      session={{
+        ...session,
+        domains: [{
+          id: 'rd', shortName: '产品', group: 'core-process', basePath: '/plm', menus: [],
+          settings: [{ key: 'overview', label: '系统蓝图', path: '/plm/overview', icon: 'map' }],
+        }],
+        defaultLandingPath: '/plm',
+      }}
+      api={api}
+      location="/plm"
+      locale="zh-CN"
+    />,
+  );
+  await user.click(el('[data-testid="sw-user-menu-trigger"]'));
+  const menuD = el('[data-testid="sw-user-menu-popover"]');
+  const linksD = Array.from(menuD.querySelectorAll<HTMLAnchorElement>('[data-testid="sw-user-menu-item"]'))
+    .filter(node => node.textContent === '系统蓝图');
+  expect(linksD).toHaveLength(1);
+  expect(linksD[0]!.getAttribute('href')).toBe('/plm/overview');
+  expect(menuD.querySelector('a[href="/blueprint"]')).toBeNull();
+  viewD.unmount();
 });
