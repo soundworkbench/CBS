@@ -1,3 +1,5 @@
+import { ATTACHMENTS, registerAttachments } from './attachments';
+export { LocalAttachmentStorage, ThumbnailCachePipeline, MCP_DOMAIN_COVERAGE_MANIFEST } from './attachments';
 import { GOVERNANCE, registerAdminCenter, syncGovernance } from './admin-center';
 import { registerMcp } from './plugin';
 import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './mcp-keys';
@@ -183,6 +185,7 @@ export class WorkbenchShellPlugin extends Plugin {
     const db = this.db as unknown as McpDatabase;
     await syncMcpCollections(db);
     await syncGovernance(db);
+    await db.getCollection(ATTACHMENTS).model.sync({ force: false, alter: false });
   }
 
   async install() {
@@ -278,6 +281,7 @@ export class WorkbenchShellPlugin extends Plugin {
       }) as Handler,
     };
     this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName?.split('.').includes(ATTACHMENTS)) ctx.throw(403, 'Use scoped attachment actions');
       if (ctx.action?.resourceName?.split('.').includes(GOVERNANCE)) ctx.throw(403, 'Private governance collection');
       if (ctx.action?.resourceName?.split('.').includes(PREFS)) ctx.throw(403, 'Use the scoped shell preferences action');
       if (ctx.action?.resourceName?.split('.').some(name => privateMcpCollections.has(name))) {
@@ -291,7 +295,8 @@ export class WorkbenchShellPlugin extends Plugin {
     }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
     const loggedInActions = Object.keys(actions).filter((name) => name !== 'runtimeConfig');
     const db = this.db as unknown as McpDatabase;
-    const allActions = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db) };
+    const allActions = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
+      ...registerAttachments(this.app, db) };
     this.app.resourceManager.define({ name: RESOURCE, actions: allActions, only: Object.keys(allActions) });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');

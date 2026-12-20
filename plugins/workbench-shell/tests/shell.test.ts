@@ -253,8 +253,8 @@ describe('shell resource authorization', () => {
     const shell = new Shell(app, db);
     await shell.load();
     await shell.install();
-    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs']]);
-    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ force: false, alter: false }]));
+    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'], ['sw_attachments']]);
+    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 4 }, () => [{ force: false, alter: false }]));
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
@@ -263,6 +263,7 @@ describe('shell resource authorization', () => {
       'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog',
       'adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
       'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview',
+      'attachmentsList', 'attachmentsRegister', 'attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete',
     ]);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };
