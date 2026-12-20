@@ -222,28 +222,79 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   return null;
 }
 
+export const WORKBENCH_BASE_PATH = '/plm';
+export const WORKBENCH_LEGACY_PATHS = ['/rd', '/rd-workbench'] as const;
+
+export function resolvePlmLegacyRedirect(
+  pathname: string,
+  search = '',
+  hash = '',
+): string | undefined {
+  let cleanPath = pathname;
+  let effectiveSearch = search;
+  let effectiveHash = hash;
+  if (!effectiveSearch && !effectiveHash && (cleanPath.includes('?') || cleanPath.includes('#'))) {
+    const hashIdx = cleanPath.indexOf('#');
+    if (hashIdx !== -1) {
+      effectiveHash = cleanPath.slice(hashIdx);
+      cleanPath = cleanPath.slice(0, hashIdx);
+    }
+    const queryIdx = cleanPath.indexOf('?');
+    if (queryIdx !== -1) {
+      effectiveSearch = cleanPath.slice(queryIdx);
+      cleanPath = cleanPath.slice(0, queryIdx);
+    }
+  }
+  let rawSuffix: string | undefined;
+  if (/^\/rd-workbench(?:\/|$)/i.test(cleanPath)) {
+    rawSuffix = cleanPath.slice('/rd-workbench'.length);
+  } else if (/^\/rd(?:\/|$)/i.test(cleanPath)) {
+    rawSuffix = cleanPath.slice('/rd'.length);
+  } else {
+    return undefined;
+  }
+  const suffix = rawSuffix === '/' ? '' : rawSuffix;
+  return `${WORKBENCH_BASE_PATH}${suffix}${effectiveSearch}${effectiveHash}`;
+}
+
 function legacyAdminTab(pathname: string) {
-  const key = /^\/rd\/(?:insights\/(sunset|escalation)|([^/]+))\/?$/i.exec(pathname);
+  const key = /^\/(?:plm|rd)\/(?:insights\/(sunset|escalation)|([^/]+))\/?$/i.exec(pathname);
   const tab = (key?.[1] ?? key?.[2])?.toLowerCase();
   return isAdminTab(tab) ? tab : undefined;
 }
 
-export function legacyRdTarget(pathname: string) {
-  if (/^\/rd\/planning(?:\/|$)/i.test(pathname)) return '/planning';
-  if (/^\/(?:rd\/ipd|rd-workbench)\/flow\/?$/i.test(pathname)) return '/rd/ipd/projects';
-  if (/^\/rd\/ipd\/workbox\/?$/i.test(pathname)) return '/rd/ipd/projects';
-  const adminTab = legacyAdminTab(pathname);
-  if (adminTab) return `/rd/admin?tab=${adminTab}`;
-  if (/^\/rd\/insights\/issues\/?$/i.test(pathname)) return '/rd/plan/insights?tab=issues';
-  if (/^\/rd\/insights\/requirements\/?$/i.test(pathname)) return '/rd/plan/insights?tab=requirements';
-  if (/^\/rd\/insights\/recommendations\/?$/i.test(pathname)) return '/rd/plan/insights';
-  if (/^\/rd\/insights\/intel\/?$/i.test(pathname)) return '/rd/plan/insights';
-  const gtmMatch = /^\/rd\/gtm(?:\/([^/]+))?\/?$/i.exec(pathname);
+export function legacyRdTarget(pathname: string, search = '', hash = '') {
+  let cleanPath = pathname;
+  let effectiveSearch = search;
+  let effectiveHash = hash;
+  if (!effectiveSearch && !effectiveHash && (cleanPath.includes('?') || cleanPath.includes('#'))) {
+    const hashIdx = cleanPath.indexOf('#');
+    if (hashIdx !== -1) {
+      effectiveHash = cleanPath.slice(hashIdx);
+      cleanPath = cleanPath.slice(0, hashIdx);
+    }
+    const queryIdx = cleanPath.indexOf('?');
+    if (queryIdx !== -1) {
+      effectiveSearch = cleanPath.slice(queryIdx);
+      cleanPath = cleanPath.slice(0, queryIdx);
+    }
+  }
+  if (/^\/(?:plm|rd)\/planning(?:\/|$)/i.test(cleanPath)) return '/planning';
+  if (/^\/(?:(?:plm|rd)\/ipd|rd-workbench|plm)\/flow\/?$/i.test(cleanPath)) return '/plm/ipd/projects';
+  if (/^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(cleanPath)) return '/plm/ipd/projects';
+  const adminTab = legacyAdminTab(cleanPath);
+  if (adminTab) return `/plm/admin?tab=${adminTab}`;
+  if (/^\/(?:plm|rd)\/insights\/issues\/?$/i.test(cleanPath)) return '/plm/plan/insights?tab=issues';
+  if (/^\/(?:plm|rd)\/insights\/requirements\/?$/i.test(cleanPath)) return '/plm/plan/insights?tab=requirements';
+  if (/^\/(?:plm|rd)\/insights\/recommendations\/?$/i.test(cleanPath)) return '/plm/plan/insights';
+  if (/^\/(?:plm|rd)\/insights\/intel\/?$/i.test(cleanPath)) return '/plm/plan/insights';
+  const gtmMatch = /^\/(?:plm|rd)\/gtm(?:\/([^/]+))?\/?$/i.exec(cleanPath);
   if (gtmMatch) {
     const rawSub = gtmMatch[1]?.toLowerCase();
     const mapped = rawSub ? (LEGACY_GTM_TO_GROWTH_TAB[rawSub] ?? rawSub) : undefined;
-    return mapped ? `/rd/biz/growth?tab=${encodeURIComponent(mapped)}` : '/rd/biz/growth';
+    return mapped ? `/plm/biz/growth?tab=${encodeURIComponent(mapped)}` : '/plm/biz/growth';
   }
+  return resolvePlmLegacyRedirect(cleanPath, effectiveSearch, effectiveHash);
 }
 
 export function readInitialRoute(
@@ -257,10 +308,10 @@ export function readInitialRoute(
     const adminTab = legacyAdminTab(locationObj.pathname);
     if (adminTab) return adminRoute(adminTab);
     const legacy = legacyRdTarget(locationObj.pathname);
-    if (legacy === '/rd/plan/insights?tab=issues') return insightsRoute({ tab: 'issues' });
-    if (legacy === '/rd/plan/insights?tab=requirements') return insightsRoute({ tab: 'requirements' });
-    if (legacy === '/rd/plan/insights') return insightsRoute();
-    if (legacy && legacy.startsWith('/rd/biz/growth')) {
+    if (/^\/(?:plm|rd)\/insights\/issues\/?$/i.test(locationObj.pathname)) return insightsRoute({ tab: 'issues' });
+    if (/^\/(?:plm|rd)\/insights\/requirements\/?$/i.test(locationObj.pathname)) return insightsRoute({ tab: 'requirements' });
+    if (/^\/(?:plm|rd)\/insights\/(?:recommendations|intel)\/?$/i.test(locationObj.pathname)) return insightsRoute();
+    if (legacy && legacy.startsWith('/plm/biz/growth') && /^\/(?:plm|rd)\/gtm(?:\/|$)/i.test(locationObj.pathname)) {
       const legacyParams = new URLSearchParams(legacy.includes('?') ? legacy.slice(legacy.indexOf('?') + 1) : '');
       const searchParams = new URLSearchParams(locationObj.search);
       const merged: Record<string, string> = {};
@@ -274,18 +325,18 @@ export function readInitialRoute(
         ...(Object.keys(merged).length > 0 ? { queryParams: merged } : {}),
       };
     }
-    if (legacy && !/\/flow\/?$/i.test(locationObj.pathname)) {
+    if (legacy === '/planning' || /^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(locationObj.pathname)) {
       return { nav: 'projects', projTab: 'list', flowMode: 'l2' };
     }
   }
   const hash = locationObj?.hash ?? '';
   const hashRoute = parseHashRoute(hash);
   const params = new URLSearchParams(locationObj?.search);
-  if ((initialNav === 'issues' || (!initialNav && !hashRoute && /^\/rd\/issues\/?$/i.test(locationObj?.pathname ?? '')))
+  if ((initialNav === 'issues' || (!initialNav && !hashRoute && /^\/(?:plm|rd)\/issues\/?$/i.test(locationObj?.pathname ?? '')))
     && (params.get('tab') === 'complaints' || params.has('complaintId'))) {
     return { nav: 'issues', projTab: 'list', flowMode: 'l2', queryParams: Object.fromEntries(params) };
   }
-  const sapCode = /^\/rd\/plm\/?$/i.test(locationObj?.pathname ?? '') ? params.get('q') : null;
+  const sapCode = /^\/(?:plm|rd)\/plm\/?$/i.test(locationObj?.pathname ?? '') ? params.get('q') : null;
   const searchPartRoute = sapCode ? parseHashRoute(partDetailHash(sapCode)) : null;
   const partRoute = searchPartRoute?.partSapCode ? searchPartRoute : null;
 
@@ -304,7 +355,7 @@ export function readInitialRoute(
     if (hashRoute) return hashRoute;
     if (partRoute) return partRoute;
 
-    const shellMatch = /^\/rd(?:\/([^?#]*))?$/i.exec(locationObj.pathname);
+    const shellMatch = /^\/(?:plm|rd)(?:\/([^?#]*))?$/i.exec(locationObj.pathname);
     if (shellMatch?.[1]) {
       const rawSegment = shellMatch[1].replace(/\/$/, '');
       const segment = rawSegment.toLowerCase();
@@ -442,7 +493,7 @@ export function readInitialRoute(
       }
       const route = segment === 'ipd' ? 'projects' : segment;
       const parsed = parseHashRoute(`#${route}`);
-      if (parsed) return parsed;
+      if (parsed) return searchEntries && !parsed.queryParams ? { ...parsed, queryParams: searchEntries } : parsed;
     }
 
     const match = /^\/rd-workbench\/([a-z0-9_-]+)(?:\/|$)/i.exec(locationObj.pathname);

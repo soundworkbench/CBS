@@ -67,7 +67,7 @@ export function RdWorkbenchApp({ initialNav, embedded = false }: RdWorkbenchAppP
 
   const redirect = useLegacyRdRedirect(!embedded && !initialNav);
   const shellViewer = useShellViewer();
-  const viewer = embedded && !shellViewer && !/^\/rd(?:\/|$)/.test(window.location.pathname)
+  const viewer = embedded && !shellViewer && !/^\/(?:plm|rd)(?:\/|$)/.test(window.location.pathname)
     ? undefined : shellViewer;
   // 宿主可在同一个路由组件内切换身份，旧页面的权限、草稿和未完成请求不能沿用。
   const [session, setSession] = useState({ apiClient, hostId, viewer, revision: 0 });
@@ -229,15 +229,15 @@ function RdWorkbenchView({
       prev?.nav && prev.nav !== 'overview' && (prev.nav !== 'admin' || canAccessGovernance)
         ? prev.nav
         : 'biz-overview';
-    if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+    if (typeof window !== 'undefined' && /^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
       const canRestorePrevPath =
         prev &&
-        /^\/rd(?:\/|$)/i.test(prev.pathname) &&
-        !/^\/rd\/overview(?:\/|$)/i.test(prev.pathname) &&
+        /^\/(?:plm|rd)(?:\/|$)/i.test(prev.pathname) &&
+        !/^\/(?:plm|rd)\/overview(?:\/|$)/i.test(prev.pathname) &&
         (prev.nav !== 'admin' || canAccessGovernance);
       const targetUrl = canRestorePrevPath
         ? `${prev.pathname}${prev.search}${prev.hash}`
-        : '/rd/biz/overview';
+        : '/plm/biz/overview';
       try {
         window.history.pushState(window.history.state, '', targetUrl);
         window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
@@ -734,7 +734,7 @@ function RdWorkbenchView({
                     navigateGrowth(
                       pid,
                       tab,
-                      productDetailId ? `/rd/biz/products/${encodeURIComponent(productDetailId)}` : undefined,
+                      productDetailId ? `/plm/biz/products/${encodeURIComponent(productDetailId)}` : undefined,
                     )
                   }
                   onOpenProject={openProjectDetail}

@@ -177,7 +177,7 @@ export function RdFlowBlock() {
               >
                 {flowMode === 'l2' ? '切换三级活动' : '切换二级活动'}
               </button>
-              <a className="cs-btn cs-btn--primary" href="/rd-workbench/flow">
+              <a className="cs-btn cs-btn--primary" href="/plm/ipd/projects">
                 全屏打开
               </a>
             </div>

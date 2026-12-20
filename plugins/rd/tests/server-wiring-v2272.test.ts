@@ -214,14 +214,14 @@ describe('2.2.72 production wiring', () => {
     const [domain] = registrations;
     expect(domain).toMatchObject(RD_SHELL_DOMAIN);
     expect(domain).toHaveProperty('settings', [
-      { key: 'mcp', label: 'MCP 接入', path: '/rd/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-      { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-      { key: 'admin', label: '工作台管理', path: '/rd/admin', scope: 'workbench', section: 'admin', icon: 'shield',
+      { key: 'mcp', label: 'MCP 接入', path: '/plm/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+      { key: 'overview', label: '系统蓝图', path: '/plm/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+      { key: 'admin', label: '工作台管理', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
         meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES] },
     ]);
     expect(await domain!.searchAdapter!('权限与成员')).toEqual([]);
     expect(await domain!.searchAdapter!('工作台管理')).toEqual([]);
-    expect(await domain!.searchAdapter!('  dev  ')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/rd/dev' }]);
+    expect(await domain!.searchAdapter!('  dev  ')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/plm/dev' }]);
     expect(await domain!.searchAdapter!('test@example.com')).toEqual([]);
     const allSearchResults = (await Promise.all(RD_SHELL_DOMAIN.menus.map(({ key }) => domain!.searchAdapter!(key)))).flat();
     expect(allSearchResults).toEqual(RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ id: `rd:${key}`, label, path })));
@@ -238,7 +238,7 @@ describe('2.2.72 production wiring', () => {
     };
     expect(await domain!.pendingCountAdapter!({ userId: '7', roles: ['rd_member'] })).toEqual({
       count: 1,
-      items: [{ id: 'rd:tasks', label: '我的任务', path: '/rd/ipd/tasks', count: 1 }],
+      items: [{ id: 'rd:tasks', label: '我的任务', path: '/plm/ipd/tasks', count: 1 }],
     });
     expect(host.countPending).not.toHaveBeenCalled();
     await host.plugin.afterDisable();
@@ -258,7 +258,7 @@ describe('2.2.72 production wiring', () => {
     await host.plugin.load();
     expect(register).toHaveBeenCalledTimes(2);
     const legacy = register.mock.calls[1]![0];
-    expect(await legacy.searchAdapter!('DEV')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/rd/dev' }]);
+    expect(await legacy.searchAdapter!('DEV')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/plm/dev' }]);
     host.collections.get('rd_projects')!.model = { findAll: async () => [{ work_item_id: 'P1' }] };
     host.collections.get('rd_ipd_tasks')!.model = {
       findAll: async () => [
@@ -284,16 +284,16 @@ describe('2.2.72 production wiring', () => {
     for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {
       expect(legacyRdTarget('/rd/planning' + suffix)).toBe('/planning');
     }
-    expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/rd/ipd/projects');
-    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/admin?tab=sunset');
-    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/admin?tab=escalation');
-    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/plan/insights?tab=issues');
-    expect(legacyRdTarget('/rd/insights/requirements')).toBe('/rd/plan/insights?tab=requirements');
-    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/plan/insights');
-    expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/plan/insights');
-    expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');
-    expect(legacyRdTarget('/rd/gtm/gtm-sales-kit')).toBe('/rd/biz/growth?tab=sales-kit');
-    for (const path of ['/planning', '/rd/ipd/projects', '/rd/ipd/workbox-extra', '/rd/insights', '/rd/plan/insights', '/rd/biz/overview']) {
+    expect(legacyRdTarget('/rd/ipd/workbox/')).toBe('/plm/ipd/projects');
+    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/plm/admin?tab=sunset');
+    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/plm/admin?tab=escalation');
+    expect(legacyRdTarget('/rd/insights/issues')).toBe('/plm/plan/insights?tab=issues');
+    expect(legacyRdTarget('/rd/insights/requirements')).toBe('/plm/plan/insights?tab=requirements');
+    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/plm/plan/insights');
+    expect(legacyRdTarget('/rd/insights/intel')).toBe('/plm/plan/insights');
+    expect(legacyRdTarget('/rd/gtm')).toBe('/plm/biz/growth');
+    expect(legacyRdTarget('/rd/gtm/gtm-sales-kit')).toBe('/plm/biz/growth?tab=sales-kit');
+    for (const path of ['/planning', '/plm/ipd/projects', '/plm/ipd/workbox-extra', '/plm/insights', '/plm/plan/insights', '/plm/biz/overview']) {
       expect(legacyRdTarget(path)).toBeUndefined();
     }
     for (const [pathname, nav] of [

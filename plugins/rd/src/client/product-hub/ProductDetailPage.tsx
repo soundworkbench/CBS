@@ -1673,7 +1673,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               plant: selectedVersion?.bom_plant ?? bomData?.bom?.plant ?? null,
                             });
                           } else {
-                            navigateToPath(`/rd/plm/bom?productId=${encodeURIComponent(row.sap)}`);
+                            navigateToPath(`/plm/plm/bom?productId=${encodeURIComponent(row.sap)}`);
                           }
                         };
                         return (
@@ -1802,7 +1802,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     {ecrs.map((e) => {
                       const ecrSt = resolveStatusMeta(CHANGE_STATUS_ZH, e.status, 'info');
                       const jumpEcr = () =>
-                        navigateToPath(`/rd/plm/changes?tab=ecr&q=${encodeURIComponent(e.ecrNo)}`);
+                        navigateToPath(`/plm/plm/changes?tab=ecr&q=${encodeURIComponent(e.ecrNo)}`);
                       return (
                         <tr
                           key={e.ecrNo}
@@ -1869,7 +1869,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     {ecns.map((e) => {
                       const ecnSt = resolveStatusMeta(CHANGE_STATUS_ZH, e.status, 'warn');
                       const jumpEcn = () =>
-                        navigateToPath(`/rd/plm/changes?tab=ecn&q=${encodeURIComponent(e.id)}`);
+                        navigateToPath(`/plm/plm/changes?tab=ecn&q=${encodeURIComponent(e.id)}`);
                       return (
                         <tr
                           key={e.id}
@@ -1973,7 +1973,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               onOpenProject(q.projectWorkItemId);
                             } else {
                               navigateToPath(
-                                `/rd/plm/quality?q=${encodeURIComponent(q.issueNo || q.title)}`,
+                                `/plm/plm/quality?q=${encodeURIComponent(q.issueNo || q.title)}`,
                               );
                             }
                           };
@@ -2019,7 +2019,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               onOpenProject(iss.projectId);
                             } else {
                               navigateToPath(
-                                `/rd/ipd/issues?q=${encodeURIComponent(iss.issueCode || iss.title)}`,
+                                `/plm/ipd/issues?q=${encodeURIComponent(iss.issueCode || iss.title)}`,
                               );
                             }
                           };

@@ -168,5 +168,5 @@ export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClien
   if (confirmed !== null) return confirmed;
   // 旧外壳可能只提供空插槽，此时仍需立即显示本地导航。
   const pending = apiClient?.request && (profile.loading || (profile.userId && profile.userId === userId));
-  return Boolean(pending && slot.closest('.sw-inset-sidebar')?.querySelector('.sw-sidebar-nav a[href^="/rd/"]'));
+  return Boolean(pending && slot.closest('.sw-inset-sidebar')?.querySelector('.sw-sidebar-nav a[href^="/plm/"], .sw-sidebar-nav a[href^="/rd/"]'));
 }

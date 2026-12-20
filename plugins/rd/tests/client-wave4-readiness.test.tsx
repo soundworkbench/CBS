@@ -399,7 +399,7 @@ import { sunsetLabels, type SunsetKey } from '../src/shared/wave4-readiness/suns
 import { MonthlyCard } from '../src/client/ipd-ops/MonthlyCard';
 
 it('mounts sunset at its prefetched route and confirms each audited change in an AlertDialog', async () => {
-  expect(pages.sunset.path).toBe('/rd/sunset');
+  expect(pages.sunset.path).toBe('/plm/sunset');
   expect(readInitialRoute(undefined, { pathname: pages.sunset.path, hash: '' }))
     .toMatchObject({ nav: 'admin', queryParams: { tab: 'sunset' } });
   const report = await makeFixtureApi().api.getFeishuSunsetReadiness();
@@ -415,7 +415,7 @@ it('mounts sunset at its prefetched route and confirms each audited change in an
   });
   await act(async () => root.render(<SunsetCommand apiClient={{ request } as any} />));
   expect(container.querySelectorAll('tbody a')).toHaveLength(5);
-  expect(container.querySelectorAll('tbody a')[4].getAttribute('href')).toBe('/rd/ipd/timesheet');
+  expect(container.querySelectorAll('tbody a')[4].getAttribute('href')).toBe('/plm/ipd/timesheet');
   const controls = within(container).getAllByRole('switch');
   expect(controls).toHaveLength(4);
   for (const [i, control] of controls.entries()) {
