@@ -25,6 +25,7 @@ import { pendingAggregateSchema } from './recovery';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { isPriceFreeSearchResult } from '../shared/search-privacy';
 import { McpAccessDialog, type ShellMcpApi } from './McpAccessDialog';
+import { AdminCenterDialog, type ShellAdminApi } from './AdminCenterDialog';
 import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellAdapterActor, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
   type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
 
@@ -37,7 +38,7 @@ function isChineseLocale(locale?: string): boolean {
 export function shellWords(chinese: boolean) {
   return chinese ? {
     workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', systemGovernance: '系统与治理',
-    preferences: '偏好设置', mcpAccess: 'MCP 接入', admin: '管理员', member: '成员', appearance: '外观主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
+    preferences: '偏好设置', mcpAccess: 'MCP 接入', adminCenter: '工作台管理中心', admin: '管理员', member: '成员', appearance: '外观主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
     start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
     pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
     description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
@@ -48,7 +49,7 @@ export function shellWords(chinese: boolean) {
     collapse: '折叠侧栏', expand: '展开侧栏',
   } : {
     workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', systemGovernance: 'System & governance',
-    preferences: 'Preferences', mcpAccess: 'MCP access', admin: 'Admin', member: 'Member', appearance: 'Appearance', search: 'Global search',
+    preferences: 'Preferences', mcpAccess: 'MCP access', adminCenter: 'Admin center', admin: 'Admin', member: 'Member', appearance: 'Appearance', search: 'Global search',
     placeholder: 'Search menus, models, parts or entity IDs',
     start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
     result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
@@ -80,7 +81,7 @@ function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
     stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={iconPaths[name]} /></svg>;
 }
 
-export interface ShellApi extends ShellMcpApi {
+export interface ShellApi extends ShellMcpApi, ShellAdminApi {
   fresh?(): boolean;
   canInvoke?(): boolean;
   current?(): boolean;
@@ -90,7 +91,7 @@ export interface ShellApi extends ShellMcpApi {
   signOut(): Promise<void>;
 }
 
-type Overlay = 'switcher' | 'search' | 'inbox' | 'profile' | 'preferences' | 'mcp';
+type Overlay = 'switcher' | 'search' | 'inbox' | 'profile' | 'preferences' | 'mcp' | 'admin';
 type DisplayResult = ShellSearchResult & { action?: Overlay; icon?: IconName };
 const EMPTY_RESULTS: DisplayResult[] = [];
 const useBrowserEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -436,10 +437,11 @@ function PreferencesDialog({ domains, defaultHome, busy, error, save, close, tri
 }
 
 function SidebarUserMenuBody({
-  domains, current, preferences, api, displayName, avatar, busy, save, close, openPreferences, openMcp, words,
+  domains, current, preferences, api, displayName, avatar, busy, isAdmin, save, close, openPreferences, openMcp, openAdminCenter, words,
 }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
-  displayName: string; avatar: React.ReactNode; busy: boolean; openPreferences: () => void; openMcp: () => void;
+  displayName: string; avatar: React.ReactNode; busy: boolean; isAdmin: boolean;
+  openPreferences: () => void; openMcp: () => void; openAdminCenter: () => void;
   save: (changes: Partial<ShellPreferences>) => void; close: () => void; words: ShellWords;
 }) {
   const [confirm, setConfirm] = useState(false);
@@ -451,7 +453,7 @@ function SidebarUserMenuBody({
   }, [confirm]);
   if (!useLiveFrame(api)) return null;
   const { tools, admin } = menuSections(domains, current);
-  const roleLabel = admin.length ? words.admin : words.member;
+  const roleLabel = isAdmin || admin.length ? words.admin : words.member;
   const domainLabel = current?.displayTitle ?? current?.shortName;
   const subtitle = domainLabel ? `${domainLabel} · ${roleLabel}` : roleLabel;
   const link = ({ key, path, ...item }: Setting) =>
@@ -478,7 +480,11 @@ function SidebarUserMenuBody({
       </button>
       {tools.map(link)}
     </div>
-    {admin.length > 0 && <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
+    {(isAdmin || admin.length > 0) && <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
+      {isAdmin && <button type="button" className="sw-user-menu-link" data-slot="settings-list-item"
+        aria-haspopup="dialog" onClick={openAdminCenter}>
+        <SettingLabel icon="shield" label={words.adminCenter} section="admin" />
+      </button>}
       {admin.map(link)}
     </div>}
     <div className="sw-user-menu-appearance">
@@ -514,12 +520,12 @@ function SidebarUserMenuBody({
 }
 
 function SidebarUserMenu({
-  domains, current, preferences, api, viewerKey, busy, save, open, onOpenChange, trigger, openPreferences, openMcp, words,
+  domains, current, preferences, api, viewerKey, busy, isAdmin, save, open, onOpenChange, trigger, openPreferences, openMcp, openAdminCenter, words,
 }: {
   domains: WorkbenchDomain[]; current?: WorkbenchDomain; preferences: ShellPreferences; api: ShellApi;
-  viewerKey?: string; busy: boolean; save: (changes: Partial<ShellPreferences>) => void;
+  viewerKey?: string; busy: boolean; isAdmin: boolean; save: (changes: Partial<ShellPreferences>) => void;
   open: boolean; onOpenChange: (open: boolean) => void; words: ShellWords;
-  trigger: React.RefObject<HTMLButtonElement>; openPreferences: () => void; openMcp: () => void;
+  trigger: React.RefObject<HTMLButtonElement>; openPreferences: () => void; openMcp: () => void; openAdminCenter: () => void;
 }) {
   const openingDialog = useRef(false);
   const verifiedName = useVerifiedDisplayName(viewerKey);
@@ -543,8 +549,10 @@ function SidebarUserMenu({
           openingDialog.current = false;
         }}>
         <SidebarUserMenuBody domains={domains} current={current} preferences={preferences} api={api}
+          isAdmin={isAdmin}
           openPreferences={() => { openingDialog.current = true; openPreferences(); }}
           openMcp={() => { openingDialog.current = true; openMcp(); }}
+          openAdminCenter={() => { openingDialog.current = true; openAdminCenter(); }}
           displayName={displayName} avatar={avatar} busy={busy} save={save} close={() => onOpenChange(false)} words={words} />
       </PopoverContent>
     </Popover>
@@ -753,6 +761,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       </DropdownMenuContent>
     </DropdownMenu>
   </div>;
+  const isAdmin = useMemo(() => (session.roles ?? []).some(role => role === 'root' || role === 'admin'), [session.roles]);
   const userFooter = <SidebarUserMenu
     domains={domains}
     current={current}
@@ -760,10 +769,12 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     api={api}
     viewerKey={verified ? session.viewerKey : undefined}
     busy={busy || !verified}
+    isAdmin={isAdmin}
     save={save}
     trigger={userButton}
     openPreferences={() => { setError(false); setPanel('preferences'); }}
     openMcp={() => { setError(false); setPanel('mcp'); }}
+    openAdminCenter={() => { setError(false); setPanel('admin'); }}
     open={panel === 'profile'}
     onOpenChange={open => setPanel(open ? 'profile' : null)}
     words={words}
@@ -804,6 +815,8 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     {panel === 'preferences' && <PreferencesDialog domains={domains} defaultHome={preferences.defaultHome}
       busy={busy || !verified} error={error} save={save} close={close} trigger={userButton} words={words} />}
     {panel === 'mcp' && <McpAccessDialog api={api} domains={domains} roles={session.roles}
+      chinese={chinese} close={close} trigger={userButton} />}
+    {panel === 'admin' && isAdmin && <AdminCenterDialog api={api} domains={domains} roles={session.roles}
       chinese={chinese} close={close} trigger={userButton} />}
     {error && panel !== 'preferences' && <div className="sw-toast" role="alert">{words.saveFailed}</div>}
     {panel === 'search' && <SearchDialog domains={domains} registrations={registrations} api={api} actor={actor}

@@ -59,9 +59,11 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
 
   async function listRoles(transaction?: object) {
     const rows = await model('roles').findAll({ attributes: ['name', 'title'], raw: true, order: [['name', 'ASC']], transaction });
-    const items = rows.map(({ name, title }) => ({
-      name, title: title || name, domain: domainFor(name), securityLevel: privileged(name) ? 'privileged' : 'standard',
-    }));
+    const items = rows
+      .map(({ name, title }) => ({
+        name, title: title || name, domain: domainFor(name), securityLevel: privileged(name) ? 'privileged' : 'standard',
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
     return { items, groups: Object.fromEntries(domains.map(d => [d, items.filter(item => item.domain === d)])) };
   }
 
@@ -115,7 +117,7 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
     const before = rows.map(row => row.roleName).sort();
     const after = [...new Set(roles ?? [...before.filter(r => !revoke.includes(r)), ...grant])].sort();
     if (!after.length) throw new McpError(400, 'At least one role is required');
-    if (expectedRoles && JSON.stringify(expectedRoles.sort()) !== JSON.stringify(before)) throw new McpError(409, 'Roles changed');
+    if (expectedRoles && JSON.stringify([...expectedRoles].sort()) !== JSON.stringify(before)) throw new McpError(409, 'Roles changed');
     const removed = before.filter(r => !after.includes(r));
     const added = after.filter(r => !before.includes(r));
     if (actor.userId === userId && removed.some(privileged)) throw new McpError(403, 'Cannot remove own administrator role');
