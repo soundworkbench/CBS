@@ -183,7 +183,7 @@ export function computeQmsCapabilities(
     canLaunchCapaEcr: QMS_ECR_ROLES.some(role => set.has(role)),
     canSyncPlmDocs: QMS_SYNC_ROLES.some(role => set.has(role)),
     canAccessWorkbench,
-    canViewBlueprint: true,
+    canViewBlueprint: canAccessWorkbench,
     canManageSettings: isAdmin,
     canManageNcr: isAdmin || isQaMgr || isQe,
     canSubmitMrb: isAdmin || isQaMgr || isQe || isSqe,

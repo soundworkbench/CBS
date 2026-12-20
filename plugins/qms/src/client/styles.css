@@ -4,6 +4,48 @@
   min-height: 100%;
 }
 
+:is([data-theme="dark"], .dark) .sw-qms-root,
+.sw-qms-root:is([data-theme="dark"], .dark) {
+  --sw-surface: var(--card);
+  --sw-text: var(--foreground);
+  --sw-muted-text: var(--muted-foreground);
+  --sw-border: var(--border);
+  --sw-hover: var(--muted);
+  --sw-input: var(--border);
+}
+
+.sw-qms-root .sw-modal,
+.sw-qms-root .sw-drawer,
+.sw-qms-root .sw-detail-drawer,
+.sw-qms-root .sw-detail-drawer-header,
+.sw-qms-root .sw-detail-drawer-body,
+.sw-qms-root .sw-data-table,
+.sw-qms-root .sw-data-table table,
+.sw-qms-root .sw-data-table tbody td {
+  background: var(--card);
+  color: var(--card-foreground, var(--foreground));
+}
+
+.sw-qms-root .sw-detail-drawer-title {
+  color: var(--card-foreground, var(--foreground));
+}
+
+.sw-qms-root .sw-data-table thead th {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.sw-qms-root :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]) {
+  background: var(--background);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.sw-qms-root .sw-tabs > button[role="tab"][aria-selected="true"] {
+  background: var(--card);
+  color: var(--foreground);
+}
+
 .sw-qms-root .qms-skeleton-meta {
   display: flex;
   flex-wrap: wrap;

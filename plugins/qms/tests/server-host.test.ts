@@ -38,19 +38,19 @@ async function loadHost() {
   const { actions, name } = define.mock.calls[0][0];
   expect(name).toBe('qmsWorkbench');
 
-  async function run(id: number, requested?: string, actionName = 'access') {
+  async function run(id: number | null, requested?: string, actionName = 'access') {
     const headers: Record<string, string> = requested ? { 'x-role': requested } : {};
     const ctx: ActionContext = {
       action: { resourceName: name, actionName },
       request: { method: 'GET', headers },
       headers,
-      state: { currentUser: { id, roles: ['root'] } },
+      state: id === null ? {} : { currentUser: { id, roles: ['root'] } },
       status: 0,
       body: undefined,
     };
     await recover(ctx, async () => {
       const selected = headers['x-role'];
-      if (grants[id].length) {
+      if (id !== null && grants[id].length) {
         expect(grants[id].some(({ roleName }) => roleName === selected)).toBe(true);
       } else {
         expect(selected).toBeUndefined();
@@ -182,7 +182,7 @@ describe('QMS middleware before host role selection', () => {
     expect(await run(2, 'member')).toMatchObject({ role: 'member', status: 200 });
   });
 
-  it('rechecks grants after revocation and denies non-QMS members except for the blueprint', async () => {
+  it('rechecks grants after revocation and denies non-QMS members', async () => {
     const { run, grants } = await loadHost();
     expect((await run(2, 'qms_qe')).status).toBe(200);
     grants[2] = [{ roleName: 'member' }];
@@ -190,10 +190,23 @@ describe('QMS middleware before host role selection', () => {
     expect(await run(3, 'root')).toEqual({
       role: 'member', status: 403, body: { error: { code: 'FORBIDDEN', message: '当前账号无权执行该操作' } },
     });
-    expect(await run(3, 'root', 'systemBlueprint')).toMatchObject({
-      role: 'member', status: 200, body: { html: expect.stringContaining('质量工作台系统蓝图') },
-    });
     expect(await run(4, 'root')).toMatchObject({ role: undefined, status: 403 });
+  });
+
+  it('requires verified QMS access for the legacy system blueprint', async () => {
+    const { run, grants } = await loadHost();
+    expect(await run(null, undefined, 'systemBlueprint')).toMatchObject({
+      status: 401, body: { error: { code: 'UNAUTHENTICATED' } },
+    });
+    expect(await run(3, 'root', 'systemBlueprint')).toMatchObject({
+      role: 'member', status: 403, body: { error: { code: 'FORBIDDEN' } },
+    });
+    expect(await run(1, undefined, 'systemBlueprint')).toMatchObject({
+      role: 'admin', status: 200, body: { html: expect.stringContaining('质量工作台系统蓝图') },
+    });
+    expect(await run(2, 'retired', 'systemBlueprint')).toMatchObject({ role: 'qms_qe', status: 200 });
+    grants[2] = [{ roleName: 'member' }];
+    expect(await run(2, 'qms_qe', 'systemBlueprint')).toMatchObject({ role: 'member', status: 403 });
   });
 
   it('leaves unrelated resources, unauthenticated requests and host-scoped roles alone', async () => {
