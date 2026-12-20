@@ -1,5 +1,10 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import { DocRmaPilotError } from '../doc-rma-pilot/errors';
+import { GtmServiceError } from '../gtm/guards';
+import { InsightActionsError } from '../insight-actions/errors';
+import { PlmServiceError } from '../plm/common';
+import { TestMgmtError } from '../test-mgmt/errors';
 import { AccessControlError } from '../access-control/errors';
 import { getRequestBody } from '../auth-helpers';
 import { CommercialLoopError } from '../commercial-loop/errors';
@@ -35,7 +40,38 @@ export const MCP_SERVER_INSTRUCTIONS = [
 export interface McpProtocolHandlerOptions {
   readCache?: RdReadCache;
   toolTimeoutMs?: number;
+  rateLimits?: { read?: number; write?: number };
   nowMs?: () => number;
+}
+
+const minute = 60_000;
+type Windows = { read: number[]; write: number[] };
+const usage = new WeakMap<Database, { keys: Map<string, Windows>; sweepAt: number }>();
+
+// Admission is synchronous so overlapping calls cannot claim the same slot.
+function admitCall(db: Database, keyId: string, kind: 'read' | 'write', now: number,
+  limits: McpProtocolHandlerOptions['rateLimits']): boolean {
+  let state = usage.get(db);
+  if (!state) {
+    state = { keys: new Map(), sweepAt: now + minute };
+    usage.set(db, state);
+  }
+  const cutoff = now - minute;
+  if (now >= state.sweepAt) {
+    for (const [id, windows] of state.keys) {
+      if (Math.max(windows.read.at(-1) ?? -Infinity, windows.write.at(-1) ?? -Infinity) <= cutoff) {
+        state.keys.delete(id);
+      }
+    }
+    state.sweepAt = now + minute;
+  }
+  const windows = state.keys.get(keyId) ?? { read: [], write: [] };
+  const calls = windows[kind];
+  while (calls.length && calls[0] <= cutoff) calls.shift();
+  if (calls.length >= (limits?.[kind] ?? (kind === 'read' ? 120 : 30))) return false;
+  calls.push(now);
+  state.keys.set(keyId, windows);
+  return true;
 }
 
 function sendJsonRpc(
@@ -108,6 +144,11 @@ function classifyToolError(err: unknown): {
     err instanceof IpdOpsServiceError ||
     err instanceof ProductWorkbenchError ||
     err instanceof CommercialLoopError ||
+    err instanceof DocRmaPilotError ||
+    err instanceof GtmServiceError ||
+    err instanceof InsightActionsError ||
+    err instanceof PlmServiceError ||
+    err instanceof TestMgmtError ||
     err instanceof AccessControlError
   ) {
     return {
@@ -403,6 +444,19 @@ export async function handleMcpProtocolRequest(
       return;
     }
 
+    const kind = tool.actionKind === 'write' ? 'write' : 'read';
+    if (!admitCall(db, auth.keyId, kind, callStartMs, options.rateLimits)) {
+      await safeAppendAudit(db, {
+        keyId: auth.keyId, userId: auth.userId, toolName, actionKind: kind,
+        targetEntity: tool.targetEntity, targetId: '', status: 'denied',
+        deniedReason: 'RATE_LIMITED', durationMs: Math.max(0, nowFn() - callStartMs),
+      }, callStartMs);
+      sendJsonRpcError(ctx, reqId, -32029, '工具调用频率超限，请稍后重试', 429, {
+        code: 'RATE_LIMITED', status: 'denied', toolName,
+      });
+      return;
+    }
+
     const timeoutMs = options.toolTimeoutMs ?? MCP_DEFAULT_TOOL_TIMEOUT_MS;
     try {
       const execResult = await runWithTimeout(timeoutMs, (signal) =>
@@ -420,7 +474,7 @@ export async function handleMcpProtocolRequest(
       }
 
       const durationMs = Math.max(0, nowFn() - callStartMs);
-      await safeAppendAudit(
+      if (!execResult.auditRecorded) await safeAppendAudit(
         db,
         {
           keyId: auth.keyId,
@@ -468,7 +522,7 @@ export async function handleMcpProtocolRequest(
           toolName: tool.name,
           actionKind: tool.actionKind,
           targetEntity: tool.targetEntity,
-          targetId: String(toolArgs.projectId ?? toolArgs.id ?? ''),
+          targetId: classified.code === 'ZERO_PII_VIOLATION' ? '' : String(toolArgs.projectId ?? toolArgs.id ?? ''),
           status: auditStatus,
           deniedReason: classified.code,
           durationMs,

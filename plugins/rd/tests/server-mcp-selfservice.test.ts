@@ -940,6 +940,11 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       ).rows;
       expect(deniedWriteRows.length).toBeGreaterThanOrEqual(1);
 
+      await h.setUserRoles(301, ['planning_reader']);
+      const crossDomain = await h.callMcp(memberToken, { jsonrpc: '2.0', id: 10, method: 'tools/list' });
+      expect(crossDomain.status).toBe(403);
+      expect(crossDomain.body.error.data.code).toBe('FORBIDDEN_READ_ROLE');
+
       // 5. Removing ALL roles in DB immediately blocks even read calls (fail-closed 403)
       await h.setUserRoles(301, []);
       const noRolesRes = await h.callMcp(memberToken, {

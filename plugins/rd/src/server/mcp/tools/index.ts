@@ -1,3 +1,5 @@
+import { plmTools } from './plm-tools';
+import { extendedDomainTools } from './extended-domain-tools';
 import { parseVaultFileNote } from '../../../shared/plm/vault';
 import { forProjectViewer, projectScope } from '../../project-scope';
 import { projectSchedules } from '../../project-release';
@@ -41,7 +43,7 @@ import {
   updateIpdTimesheet,
 } from '../../ipd-ops/timesheet-service';
 import { scanZeroPiiStrict } from '../../pii-guard';
-import type { ProductWorkbenchActor } from '../../product-workbench/errors';
+import { buildProductActor } from './domain-tool';
 import {
   getProductDetail,
   listProductCatalog,
@@ -61,6 +63,7 @@ export type McpToolAccessTier = 'read' | 'financial_read' | 'write' | 'product_w
 
 export interface McpToolExecutionResult {
   data: unknown;
+  auditRecorded?: boolean;
   targetEntity: string;
   targetId: string;
 }
@@ -71,6 +74,7 @@ export interface McpToolDefinition {
   actionKind: McpActionKind;
   accessTier: McpToolAccessTier;
   targetEntity: string;
+  allowedRoles?: readonly string[];
   invalidateNamespaces?: readonly RdCacheNamespace[];
   inputSchema: Record<string, unknown>;
   execute: (
@@ -139,16 +143,6 @@ function buildIpdActor(auth: McpAuthenticatedContext): IpdActor {
     userId: auth.userId,
     role: primaryRole,
     authorizedRoles,
-  };
-}
-
-function buildProductActor(auth: McpAuthenticatedContext): ProductWorkbenchActor {
-  return {
-    userId: auth.userId,
-    roles: [...auth.roles],
-    rolesVerifiedFromDb: true,
-    canViewBusinessFinancials: auth.canViewFinancials,
-    roleLabel: auth.roles[0] ?? 'rd_member',
   };
 }
 
@@ -238,6 +232,8 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
  * - ZERO MCP key creation/revocation tools
  */
 const definitions: readonly McpToolDefinition[] = [
+  ...plmTools,
+  ...extendedDomainTools,
   // ==================== 1. IPD Projects & Nodes (Read) ====================
   {
     name: 'ipd_projects_list',
@@ -745,7 +741,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_project_update');
       const { lockVersion, ...rest } = args;
       const payload = {
         ...rest,
@@ -801,7 +796,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_node_update');
       const ipdActor = buildIpdActor(auth);
       const result = await updateWorkflowNode(db, args as any, ipdActor);
       if (!result.idempotentReplay) {
@@ -853,7 +847,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_task_create');
       const created = await createIpdTask(db, args, buildWorkbenchActor(auth));
       const ipdActor = buildIpdActor(auth);
       await appendIpdNodeMcpAuditLog(db, {
@@ -909,7 +902,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_task_update');
       const id = asOptionalPositiveInt(args.id) ?? 0;
       const { id: _id, ...patch } = args;
       const updated = await updateIpdTask(db, id, patch, buildWorkbenchActor(auth));
@@ -961,7 +953,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_requirement_upsert');
       const id = asOptionalPositiveInt(args.id);
       const actor = buildWorkbenchActor(auth);
       if (id !== undefined) {
@@ -997,7 +988,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_risk_upsert');
       const id = asOptionalPositiveInt(args.id);
       const actor = buildWorkbenchActor(auth);
       if (id !== undefined) {
@@ -1032,7 +1022,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_issue_create');
       const created = await createIpdIssue(db, args, buildWorkbenchActor(auth));
       return {
         data: created,
@@ -1064,7 +1053,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_issue_transition');
       const id = asOptionalPositiveInt(args.id) ?? 0;
       const actor = buildWorkbenchActor(auth);
       if (args.targetStatus !== undefined) {
@@ -1114,7 +1102,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'ipd_timesheet_log');
       const actor = buildWorkbenchActor(auth);
       const id = asOptionalPositiveInt(args.id);
       if (id !== undefined) {
@@ -1152,7 +1139,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'product_update');
       const { lockVersion, ...rest } = args;
       const payload = {
         ...rest,
@@ -1192,7 +1178,6 @@ const definitions: readonly McpToolDefinition[] = [
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      assertZeroPiiArgs(args, 'product_version_upsert');
       const { lockVersion, ...rest } = args;
       const payload = {
         ...rest,
@@ -1210,7 +1195,7 @@ const definitions: readonly McpToolDefinition[] = [
   },
 ];
 
-// Apply the same projection to nested files in every read tool, including snapshots.
+// Apply the same projection to nested files in every tool, including snapshots.
 export function sanitizeMcpRead(value: unknown, fileRecord = false): unknown {
   if (Array.isArray(value)) return value.map(item => sanitizeMcpRead(item, fileRecord)).filter(item => item !== undefined);
   if (typeof value === 'string') {
@@ -1223,7 +1208,7 @@ export function sanitizeMcpRead(value: unknown, fileRecord = false): unknown {
     const name = String(row.fileName ?? row.file_name ?? '');
     if ([row.note, row, row.metadata].some(note => parseVaultFileNote(note, name).confidentiality === 'secret')) return undefined;
   }
-  const entries = Object.entries(row).filter(([key]) => !/download|version_?digest|node_?hash|object_?hash|storage_?key/i.test(key));
+  const entries = Object.entries(row).filter(([key]) => !/download|version_?digest|node_?hash|object_?hash|(?:storage|archive|object|file)_?(?:key|path|url)|secret|ciphertext|sha256/i.test(key));
   return Object.fromEntries(entries.map(([key, item]) => [
     key, sanitizeMcpRead(item, /^(?:rd_plm_|vault_?)?files?$/i.test(key)),
   ]).filter(([, item]) => item !== undefined));
@@ -1232,14 +1217,14 @@ export function sanitizeMcpRead(value: unknown, fileRecord = false): unknown {
 export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => ({
   ...tool,
   async execute(db, args, auth, signal) {
+    const access = isToolAllowedForContext(tool, auth);
+    if (!access.allowed) throw new McpServiceError(access.code, 403, access.message);
+    if (tool.actionKind === 'write') assertZeroPiiArgs(args, tool.name);
     const scoped = forProjectViewer(db, auth);
     const scope = projectScope(scoped);
     const result = await tool.execute(scoped, args, auth, signal);
     if (scope?.denied) scope.deny();
-    if (tool.accessTier === 'read' || tool.accessTier === 'financial_read') {
-      return { ...result, data: sanitizeMcpRead(result.data) ?? null };
-    }
-    return result;
+    return { ...result, data: sanitizeMcpRead(result.data) ?? null };
   },
 }));
 
@@ -1256,7 +1241,7 @@ export function isToolAllowedForContext(
   auth: Pick<
     McpAuthenticatedContext,
     'canRead' | 'canWrite' | 'canWriteProduct' | 'canViewFinancials'
-  >,
+  > & { roles?: readonly string[] },
 ): { allowed: true } | { allowed: false; code: string; message: string } {
   if (!auth.canRead) {
     return {
@@ -1264,6 +1249,9 @@ export function isToolAllowedForContext(
       code: 'FORBIDDEN_READ_ROLE',
       message: '当前角色无权访问工作台只读工具',
     };
+  }
+  if (tool.allowedRoles && !auth.roles?.some(role => tool.allowedRoles!.includes(role))) {
+    return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
   }
   switch (tool.accessTier) {
     case 'read':
@@ -1302,7 +1290,7 @@ export function listVisibleMcpToolsForContext(
   auth: Pick<
     McpAuthenticatedContext,
     'canRead' | 'canWrite' | 'canWriteProduct' | 'canViewFinancials'
-  >,
+  > & { roles?: readonly string[] },
 ): McpToolDefinition[] {
   return MCP_TOOLS.filter((tool) => isToolAllowedForContext(tool, auth).allowed);
 }
