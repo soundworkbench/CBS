@@ -156,6 +156,9 @@ export class PluginOntologyCoreServer extends Plugin {
     };
     const actions = {
       mcp,
+      setNodeLock: action((actor, input) => service.setNodeLock(actor, input)),
+      listLockedNodes: action((actor, input) => service.listLockedNodes(actor, input)),
+      previewDraftImpact: action((actor, input) => knowledge.previewDraftImpact(actor, input)),
       searchKnowledge: action((actor, input) => knowledge.searchKnowledge(actor, input)),
       proposeDraft: action((actor, input) => knowledge.proposeDraft(actor, input)),
       listDrafts: action((actor, input) => knowledge.listDrafts(actor, input)),

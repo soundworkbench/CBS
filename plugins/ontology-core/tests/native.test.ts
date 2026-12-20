@@ -14,13 +14,22 @@ import { RdReadonlyBridge } from '../src/server/rd-readonly-bridge';
 import { isNativeOntologyResource, NativeStore } from '../src/server/store';
 import { previewReconciliation } from '../src/server/reconciliation';
 
-it('declares twelve native collections with separate IDs, temporal columns and indexed URNs', () => {
+it('declares thirteen native collections with separate IDs, temporal columns and indexed URNs', () => {
   expect(ONTOLOGY_COLLECTIONS.map((item) => item.name)).toEqual(Object.values(TABLE));
-  expect(ONTOLOGY_COLLECTIONS).toHaveLength(12);
+  expect(ONTOLOGY_COLLECTIONS).toHaveLength(13);
   const byName = (table: string) => ONTOLOGY_COLLECTIONS.find((item) => item.name === table)!;
   expect(byName(TABLE.snippets).indexes.map(index => index.fields)).toEqual([
     ['status', 'layer', 'domain_id'], ['snippet_key', 'status'], ['entity_ref', 'status'],
   ]);
+  expect(byName(TABLE.lockedNodes).indexes).toEqual([
+    { name: 'ont_locked_target', unique: true, fields: ['target_kind', 'target_key'] },
+  ]);
+  expect(byName(TABLE.lockedNodes).fields).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'id', primaryKey: true, type: 'uuid' }),
+    expect.objectContaining({ name: 'active', defaultValue: true }),
+    expect.objectContaining({ name: 'lock_reason', length: 500 }),
+    expect.objectContaining({ name: 'lock_version', defaultValue: 0 }),
+  ]));
   expect(byName(TABLE.feedback).indexes[0]?.fields).toEqual(['ref_type', 'ref_id', 'created_at']);
   expect(byName(TABLE.metrics).indexes[0]?.fields).toEqual(['domain_id', 'status']);
   expect(byName(TABLE.metrics).fields.find(field => field.name === 'metric_code')?.unique).toBe(true);
@@ -200,8 +209,11 @@ it('loads the built server in CJS and registers the custom resource and native p
   vm.runInNewContext(js, cjs);
   const PluginClass = (cjs.module.exports as { default: new () => ServerPlugin & { load: () => Promise<void> } }).default;
   await new PluginClass().load();
-  expect(collection).toHaveBeenCalledTimes(12);
+  expect(collection).toHaveBeenCalledTimes(13);
   expect(define).toHaveBeenCalledWith({ name: 'ontologyWorkbench', actions: expect.objectContaining({
+    setNodeLock: expect.any(Function),
+    listLockedNodes: expect.any(Function),
+    previewDraftImpact: expect.any(Function),
     applyConflictAction: expect.any(Function),
     issueConfirmation: expect.any(Function),
     listEntities: expect.any(Function),
@@ -216,6 +228,7 @@ it('loads the built server in CJS and registers the custom resource and native p
   expect([resource, strategy]).toEqual(['ontologyWorkbench', 'loggedIn']);
   expect(Array.from(allowed)).toContain('applyConflictAction');
   expect(Array.from(allowed)).toEqual(expect.arrayContaining([
+    'setNodeLock', 'listLockedNodes', 'previewDraftImpact',
     'mcp', 'searchKnowledge', 'listDrafts', 'proposeDraft', 'reviewDraft', 'submitFeedback',
     'listKnowledgeHealth', 'listMetrics', 'upsertMetricView', 'queryMetric',
   ]));

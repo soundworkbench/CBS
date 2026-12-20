@@ -45,8 +45,12 @@ export function createMcp(service: OntologyService, knowledge: KnowledgeService,
     }),
     tool('ontology_list_domains', 'List visible knowledge domains.', {}, [],
       (actor, args) => knowledge.listDomains(actor, args)),
+    tool('preview_draft_impact', 'Preview the impact of a visible draft without changing it.', {
+      draft_id: { type: 'string', format: 'uuid' },
+    }, ['draft_id'], (actor, args) => knowledge.previewDraftImpact(actor, args)),
     tool('ontology_propose_draft', 'Submit a learned draft for independent review.', {
       snippet_key: string, domain_id: string, title: string, content: string, entity_ref: nullable,
+      target_entity_id: { type: 'string', format: 'uuid' }, scope: { type: 'string', enum: ['entity', 'domain'] },
       visibility_roles_json: strings, provenance_json: { type: 'object' },
     }, ['snippet_key', 'domain_id', 'title', 'content'], (actor, args) => knowledge.proposeDraft(actor, args)),
     tool('ontology_submit_feedback', 'Record usefulness against an entity ID, snippet ID or metric ID.', {

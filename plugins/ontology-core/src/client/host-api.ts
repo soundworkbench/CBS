@@ -1,5 +1,6 @@
 import { createViewerCache, isRequestCancellation, type ViewerScope } from '@soundworkbench/workbench-kit/viewer';
 import type {
+  DraftImpact, Graded, ListLockedNodesInput, LockedNode, PreviewDraftImpactInput, SetNodeLockInput,
   KnowledgeHealth,
   KnowledgeSearchResult,
   KnowledgeSnippet,
@@ -43,13 +44,16 @@ export interface WorkbenchApi {
 }
 
 export interface OntologyApi extends WorkbenchApi {
+  setNodeLock(input: SetNodeLockInput): Promise<LockedNode>;
+  listLockedNodes(input?: ListLockedNodesInput): Promise<Page<LockedNode>>;
+  previewDraftImpact(input: PreviewDraftImpactInput): Promise<DraftImpact>;
   searchKnowledge(input?: SearchKnowledgeInput): Promise<KnowledgeSearchResult>;
   proposeDraft(input: ProposeDraftInput): Promise<KnowledgeSnippet>;
   listDrafts(input?: ListDraftsInput): Promise<Page<KnowledgeSnippet>>;
   reviewDraft(input: ReviewDraftInput): Promise<KnowledgeSnippet>;
   submitFeedback(input: SubmitFeedbackInput): Promise<{ id: string }>;
   listKnowledgeHealth(input?: ListKnowledgeHealthInput): Promise<KnowledgeHealth>;
-  listMetrics(input?: ListMetricsInput): Promise<Page<MetricView>>;
+  listMetrics(input?: ListMetricsInput): Promise<Page<Graded<MetricView>>>;
   upsertMetricView(input: UpsertMetricViewInput): Promise<MetricView>;
   queryMetric(input: QueryMetricInput): Promise<MetricQueryResult>;
 }
@@ -59,13 +63,16 @@ export function createOntologyApi(api: WorkbenchApi): OntologyApi {
   return {
     ...api,
     call: api.call.bind(api),
+    setNodeLock: input => existing.setNodeLock ? existing.setNodeLock(input) : api.call<LockedNode>('setNodeLock', input),
+    listLockedNodes: (input = {}) => existing.listLockedNodes ? existing.listLockedNodes(input) : api.call<Page<LockedNode>>('listLockedNodes', input),
+    previewDraftImpact: input => existing.previewDraftImpact ? existing.previewDraftImpact(input) : api.call<DraftImpact>('previewDraftImpact', input),
     searchKnowledge: (input = {}) => existing.searchKnowledge ? existing.searchKnowledge(input) : api.call<KnowledgeSearchResult>('searchKnowledge', input),
     proposeDraft: (input) => existing.proposeDraft ? existing.proposeDraft(input) : api.call<KnowledgeSnippet>('proposeDraft', input),
     listDrafts: (input = {}) => existing.listDrafts ? existing.listDrafts(input) : api.call<Page<KnowledgeSnippet>>('listDrafts', input),
     reviewDraft: (input) => existing.reviewDraft ? existing.reviewDraft(input) : api.call<KnowledgeSnippet>('reviewDraft', input),
     submitFeedback: (input) => existing.submitFeedback ? existing.submitFeedback(input) : api.call<{ id: string }>('submitFeedback', input),
     listKnowledgeHealth: (input = {}) => existing.listKnowledgeHealth ? existing.listKnowledgeHealth(input) : api.call<KnowledgeHealth>('listKnowledgeHealth', input),
-    listMetrics: (input = {}) => existing.listMetrics ? existing.listMetrics(input) : api.call<Page<MetricView>>('listMetrics', input),
+    listMetrics: (input = {}) => existing.listMetrics ? existing.listMetrics(input) : api.call<Page<Graded<MetricView>>>('listMetrics', input),
     upsertMetricView: (input) => existing.upsertMetricView ? existing.upsertMetricView(input) : api.call<MetricView>('upsertMetricView', input),
     queryMetric: (input) => existing.queryMetric ? existing.queryMetric(input) : api.call<MetricQueryResult>('queryMetric', input),
   };
@@ -74,7 +81,7 @@ export function createOntologyApi(api: WorkbenchApi): OntologyApi {
 const freshMs = 20_000;
 const writes = new Set(['applyConflictAction', 'submitConflict', 'registerModel', 'reviseModel',
   'registerCrosswalk', 'registerSkuLink', 'upsertEntity', 'upsertRelation', 'ingestBatch',
-  'proposeDraft', 'reviewDraft', 'submitFeedback', 'upsertMetricView']);
+  'proposeDraft', 'reviewDraft', 'submitFeedback', 'upsertMetricView', 'setNodeLock']);
 
 function createHostCache() {
   const pages = createViewerCache<{ value: unknown; updated: number }>();

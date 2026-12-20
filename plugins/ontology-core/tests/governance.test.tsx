@@ -87,12 +87,13 @@ const sampleMetric: MetricView = {
 };
 
 const sampleQueryResult: MetricQueryResult = {
+  evidence_grade: 'certified_rule',
   metric_code: 'active_entities_total',
   display_name: 'Active Master Entities',
   dimensions: ['entity_type'],
   rows: [
-    { dimensions: { entity_type: 'product_model' }, value: 42 },
-    { dimensions: { entity_type: 'cbb_module' }, value: 18 },
+    { evidence_grade: 'certified_rule', dimensions: { entity_type: 'product_model' }, value: 42 },
+    { evidence_grade: 'certified_rule', dimensions: { entity_type: 'cbb_module' }, value: 18 },
   ],
 };
 
@@ -222,8 +223,11 @@ describe('Knowledge & Health Panel UI', () => {
     const feedbackCalls: unknown[] = [];
     const searchPayload: KnowledgeSearchResult = {
       entities: [],
-      snippets: [modeledSnippet, learnedSnippet],
-      metrics: [sampleMetric],
+      snippets: [
+        { ...modeledSnippet, evidence_grade: 'certified_rule' },
+        { ...learnedSnippet, evidence_grade: 'empirical_estimate' },
+      ],
+      metrics: [{ ...sampleMetric, evidence_grade: 'certified_rule' }],
       nextOffset: null,
     };
     const api: WorkbenchApi = {
@@ -266,7 +270,10 @@ describe('Knowledge & Health Panel UI', () => {
   it('clears the feedback note input when switching selected snippets in DetailDrawer', async () => {
     const searchPayload: KnowledgeSearchResult = {
       entities: [],
-      snippets: [modeledSnippet, learnedSnippet],
+      snippets: [
+        { ...modeledSnippet, evidence_grade: 'certified_rule' },
+        { ...learnedSnippet, evidence_grade: 'empirical_estimate' },
+      ],
       metrics: [],
       nextOffset: null,
     };

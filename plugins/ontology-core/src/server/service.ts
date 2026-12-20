@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   directoryFields, ENTITY_TYPES, isProjectionType, type DirectoryEntity,
   type AuditEntry, type Conflict, type Crosswalk, type Entity360, type EntityRelation,
-  type EntityType, type Json, type JsonObject, type OntologyEntity, type Page, type SyncRun,
+  type EntityType, type Json, type JsonObject, type LockedNode, type OntologyEntity, type Page, type SyncRun,
 } from '../contracts';
 import { ActionError, READ_ROLES, requireRole, ROLE, type Actor } from './authorization';
 import { TABLE } from './collections';
@@ -14,7 +14,7 @@ import { PolicyGateRegistry } from './policy-gate';
 import type { Reader, Store, Writer } from './store';
 import {
   auditQuery, conflictsQuery, crosswalkQuery, entitiesQuery, entity360Query, executeInput,
-  ingestBatchInput, issueInput, mutations, parse, relationsQuery, syncRunsQuery,
+  ingestBatchInput, issueInput, lockedNodesQuery, mutations, parse, relationsQuery, setNodeLockInput, syncRunsQuery,
   type Mutation, type MutationPayload, type ResolutionPayload,
 } from './validation';
 
@@ -31,12 +31,15 @@ interface WriteResult {
   after: unknown;
   trace?: JsonObject;
 }
+type MutationResult = Conflict | OntologyEntity | EntityRelation | Crosswalk | ModelRevision |
+  { model: ModelRevision; crosswalk: Crosswalk } | MutationPayload<'registerSkuLink'>;
+
 interface Command {
   target: string;
   entityType: string;
   entityId?: string;
   payload: Record<string, unknown>;
-  run: (tx: Writer, now: Date) => Promise<WriteResult>;
+  run: (tx: Writer, now: Date) => Promise<WriteResult & { after: MutationResult }>;
 }
 
 function asJson(value: unknown): Json {
@@ -408,6 +411,41 @@ export class OntologyService {
     private readonly policyGate = new PolicyGateRegistry(),
   ) {}
 
+  async listLockedNodes(actor: Actor, input: unknown) {
+    requireRole(actor, ...READ_ROLES);
+    const { limit, offset, ...where } = parse(lockedNodesQuery, input);
+    return page<LockedNode>(this.store, TABLE.lockedNodes, { limit, offset }, where,
+      [['target_kind', 'ASC'], ['target_key', 'ASC']]);
+  }
+
+  async setNodeLock(actor: Actor, input: unknown) {
+    requireRole(actor, ROLE.admin);
+    const { active, lock_reason, lock_version, ...target } = parse(setNodeLockInput, input);
+    return this.store.write(async tx => {
+      const before = await tx.one<LockedNode>(TABLE.lockedNodes, target);
+      const reason = lock_reason ?? before?.lock_reason;
+      const stale = before ? before.lock_version !== lock_version : !active || (lock_version ?? 0) !== 0;
+      if (!reason || stale) {
+        throw new ActionError(409, 'Node lock changed. Reload before editing');
+      }
+      const row: LockedNode = {
+        ...target, id: before?.id ?? randomUUID(), active, lock_reason: reason,
+        locked_by: actor.id, locked_at: this.clock().toISOString(), lock_version: before ? before.lock_version + 1 : 0,
+      };
+      if (before) {
+        if (!await tx.update(TABLE.lockedNodes, { id: before.id, lock_version }, { ...row })) {
+          throw new ActionError(409, 'Node lock changed. Reload before editing');
+        }
+      } else {
+        await tx.insert(TABLE.lockedNodes, { ...row });
+      }
+      await appendAudit(tx, 'setNodeLock', actor, {
+        target: row.id, entityType: 'locked_node', before: before && digest(before), after: digest(row),
+      }, { ...target, active, lock_version: row.lock_version, occurred_at: row.locked_at });
+      return row;
+    });
+  }
+
   listConflicts(actor: Actor, input: unknown) {
     requireRole(actor, ...READ_ROLES);
     const { limit, offset, include_total, ...where } = parse(conflictsQuery, input);
@@ -541,13 +579,15 @@ export class OntologyService {
     const policy = gated ? await this.policyGate.evaluate({
       actionType: operation, entityType: command.entityType, entityId, actor, payload: command.payload,
     }) : undefined;
+    // A manual exception does not turn an evaluator's denial into a proof of approval.
+    const evidence_grade = policy && (policy.passed || !ownerOverride) ? policy.evidence_grade : 'certified_rule';
     try {
       const outcome = await this.store.write(async (tx) => {
         const now = this.clock();
         const tokenHash = needsToken ? await checkConfirmation(tx, confirmation, binding, now) : undefined;
         if (version !== this.policyGate.version) throw new ActionError(409, 'Policy configuration changed');
         const trace: JsonObject = {
-          occurred_at: now.toISOString(), payload_hash: binding.payload_hash, confirmed: Boolean(confirmation),
+          evidence_grade, occurred_at: now.toISOString(), payload_hash: binding.payload_hash, confirmed: Boolean(confirmation),
           ...(policy && { policyGate: asJson(policy) }),
           ...(ownerOverride && { ownerOverride }),
         };
@@ -563,8 +603,10 @@ export class OntologyService {
         return result;
       });
       // Throw only after committing the denial record.
-      if (!outcome) throw new ActionError(409, 'Policy gate blocked this action');
-      return outcome.after;
+      if (!outcome) {
+        throw Object.assign(new ActionError(409, 'Policy gate blocked this action'), { evidence_grade });
+      }
+      return { ...outcome.after, evidence_grade };
     } catch (error) {
       if (isDuplicate(error)) throw new ActionError(409, 'An existing record already uses this identity');
       throw error;
