@@ -55,6 +55,14 @@ describe('default landing', () => {
     expect(workbenchScope('/qms/ncr', [])).toBe('qms');
     expect(workbenchScope('/qms', [])).toBe('qms');
   });
+
+  it('normalizes fallback plm and rd-workbench routes to rd without matching sibling prefixes', () => {
+    expect(workbenchScope('/plm/planning/pre-research', [])).toBe('rd');
+    expect(workbenchScope('/plm', [])).toBe('rd');
+    expect(workbenchScope('/rd', [])).toBe('rd');
+    expect(workbenchScope('/rd-workbench/x', [])).toBe('rd');
+    expect(workbenchScope('/plm-other', [])).toBeUndefined();
+  });
 });
 
 describe('workbench registrations', () => {
