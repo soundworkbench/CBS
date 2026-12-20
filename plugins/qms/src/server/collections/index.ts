@@ -1,3 +1,4 @@
+import { inspectionCollections, inspectionIndexNames, inspectionConstraintNames, inspectionDdl } from './inspection';
 import type { CollectionOptions } from '@nocobase/database';
 import {
   QMS_CAPA_MODES,
@@ -12,6 +13,7 @@ import {
 } from '../../shared/types';
 
 export const QMS_CORE_INDEX_NAMES = [
+  ...inspectionIndexNames,
   'uq_qms_plm_cursor_key',
   'uq_qms_ncr_code',
   'idx_qms_ncr_status',
@@ -20,6 +22,7 @@ export const QMS_CORE_INDEX_NAMES = [
   'idx_qms_ncr_created',
   'idx_qms_mrb_ncr_at',
   'uq_qms_capa_code',
+  'uq_qms_capa_plm_issue',
   'idx_qms_capa_status',
   'idx_qms_capa_ecn',
   'idx_qms_capa_ncr',
@@ -43,6 +46,7 @@ export const QMS_CORE_INDEX_NAMES = [
 ] as const;
 
 export const QMS_CORE_CONSTRAINT_NAMES = [
+  ...inspectionConstraintNames,
   'chk_qms_ncr_stage',
   'chk_qms_ncr_status',
   'chk_qms_ncr_qty',
@@ -135,6 +139,9 @@ export const qmsCapaCollection: CollectionOptions = {
     { name: 'idx_qms_capa_created', fields: ['created_at'] },
   ],
   fields: [
+    { type: 'string', name: 'serial_no', allowNull: false, defaultValue: '' },
+    { type: 'boolean', name: 'ex_proof', allowNull: false, defaultValue: false },
+    { type: 'string', name: 'linked_plm_issue_code', allowNull: true },
     { type: 'string', name: 'capa_code', allowNull: false, unique: true },
     { type: 'string', name: 'title', allowNull: false },
     { type: 'string', name: 'mode', allowNull: false, defaultValue: 'standard_8d' },
@@ -308,6 +315,7 @@ export const QMS_CORE_COLLECTIONS: readonly CollectionOptions[] = [
   qmsTrainingSubscriptionsCollection,
   qmsTrainingTasksCollection,
   qmsPlmSyncCursorsCollection,
+  ...inspectionCollections,
 ];
 
 const ncrStageSql = QMS_NCR_SOURCE_STAGES.map((v) => `'${v}'`).join(', ');
@@ -424,6 +432,10 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
 )`,
   `ALTER TABLE "qms_capa" ADD COLUMN IF NOT EXISTS "linked_ecr_no" VARCHAR(100) NOT NULL DEFAULT ''`,
   `ALTER TABLE "qms_capa" ADD COLUMN IF NOT EXISTS "row_version" INTEGER NOT NULL DEFAULT 1`,
+  `ALTER TABLE qms_capa ADD COLUMN IF NOT EXISTS serial_no VARCHAR(100) NOT NULL DEFAULT ''`,
+  `ALTER TABLE qms_capa ADD COLUMN IF NOT EXISTS ex_proof BOOLEAN NOT NULL DEFAULT FALSE`,
+  `ALTER TABLE qms_capa ADD COLUMN IF NOT EXISTS linked_plm_issue_code VARCHAR(80)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_capa_plm_issue" ON qms_capa (linked_plm_issue_code)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_qms_capa_code" ON "qms_capa" ("capa_code")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_status" ON "qms_capa" ("status", "created_at")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_capa_ecn" ON "qms_capa" ("requires_ecn", "linked_ecn_status")`,
@@ -562,6 +574,7 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_usr_st" ON "qms_training_tasks" ("assignee_user_id", "status")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_doc_st" ON "qms_training_tasks" ("doc_id", "status")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_due" ON "qms_training_tasks" ("due_at", "status")`,
+  ...inspectionDdl,
 ];
 
 export function buildQmsCoreDdlStatements(): string[] {
