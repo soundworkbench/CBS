@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { randomInt, randomUUID } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
 import { MCP_DOMAIN_COVERAGE_MANIFEST, serverAttachments, serverMcpRegistry } from '../src/server';
 import { FEEDBACK_COLLECTION } from '../src/server/feedback';
 import type { FeedbackItem } from '../src/shared/feedback';
@@ -8,6 +8,62 @@ import { shellFixture, type Issued } from './shell-fixture';
 
 const report = { domainId: 'demo', category: 'bug', description: 'Unable to save' };
 const next = async () => undefined;
+const codeIndex = 'CREATE UNIQUE INDEX IF NOT EXISTS sw_feedback_items_code_uidx ON sw_feedback_items (code)';
+
+vi.mock('node:crypto', async importOriginal => {
+  const crypto = await importOriginal<typeof import('node:crypto')>();
+  return { ...crypto, randomInt: vi.fn(crypto.randomInt) };
+});
+
+it('declares both unique code constraints and skips the PostgreSQL guard on SQLite', async () => {
+  const { definitions, indexes, sequelize, session, events } = await shellFixture();
+  expect(definitions.get(FEEDBACK_COLLECTION)).toContainEqual(expect.objectContaining({ name: 'code', unique: true }));
+  expect(indexes.get(FEEDBACK_COLLECTION)).toContainEqual({
+    name: 'sw_feedback_items_code_uidx', fields: ['code'], unique: true,
+  });
+  const query = vi.spyOn(sequelize, 'query');
+  events.emit('afterSync');
+  await session('feedbackCreate', report);
+  expect(query.mock.calls.map(([sql]) => sql)).not.toContain(codeIndex);
+});
+
+it('repairs a missing PostgreSQL code index before the first transaction and retries duplicate codes', async () => {
+  const { sql, sequelize, session } = await shellFixture();
+  // Reproduce a synced table with no uniqueness on code in the in-memory database.
+  sql.exec(`CREATE TABLE legacy_feedback AS SELECT * FROM sw_feedback_items;
+    DROP TABLE sw_feedback_items;
+    ALTER TABLE legacy_feedback RENAME TO sw_feedback_items;`);
+  sequelize.getDialect = () => 'postgres';
+  const query = vi.spyOn(sequelize, 'query');
+  const transaction = vi.spyOn(sequelize, 'transaction');
+  const suffix = vi.mocked<(max: number) => number>(randomInt);
+  suffix.mockReturnValueOnce(1).mockReturnValueOnce(1).mockReturnValueOnce(2);
+  const first = await session<FeedbackItem>('feedbackCreate', report);
+  const second = await session<FeedbackItem>('feedbackCreate', report);
+  expect(query.mock.calls[0]).toEqual([codeIndex]);
+  expect(query.mock.invocationCallOrder[0]).toBeLessThan(transaction.mock.invocationCallOrder[0]!);
+  expect(query.mock.calls.filter(([statement]) => statement === codeIndex)).toHaveLength(1);
+  const inserts = query.mock.calls.filter(([statement]) => statement.includes('ON CONFLICT (code) DO NOTHING'));
+  expect(inserts.map(([, options]) => options?.bind?.[1])).toEqual([first.code, first.code, second.code]);
+  expect(second.code).not.toBe(first.code);
+  expect(sql.prepare('SELECT code FROM sw_feedback_items ORDER BY code').all())
+    .toEqual([{ code: first.code }, { code: second.code }]);
+});
+
+it('shares pending afterSync DDL with feedback creation and retries after failure outside the transaction', async () => {
+  const { sequelize, events, session } = await shellFixture();
+  sequelize.getDialect = () => 'postgres';
+  const query = vi.spyOn(sequelize, 'query').mockRejectedValueOnce(new Error('Index unavailable'));
+  const transaction = vi.spyOn(sequelize, 'transaction');
+  events.emit('afterSync');
+  expect(query.mock.calls).toEqual([[codeIndex]]);
+  await expect(session('feedbackCreate', report)).rejects.toThrow('500');
+  expect(transaction).not.toHaveBeenCalled();
+  expect(query).toHaveBeenCalledTimes(1);
+  await expect(session('feedbackCreate', report)).resolves.toMatchObject({ description: report.description });
+  expect(query.mock.calls[1]).toEqual([codeIndex]);
+  expect(transaction).toHaveBeenCalledTimes(1);
+});
 
 it('exposes only scoped session actions and rejects invalid methods, missing roles and forged reporters', async () => {
   const { guard, allow, context, actions, session, roles, sql } = await shellFixture();
