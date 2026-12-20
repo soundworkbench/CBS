@@ -2,6 +2,8 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext, ServerApplication } from '@nocobase/server';
 import { describe, expect, it, vi } from 'vitest';
 import PluginQmsWorkbench from '../src/server';
+import { serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
+import { QMS_MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/qmsMcpProvider';
 
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
@@ -55,8 +57,57 @@ async function loadHost() {
     expect(ctx.withoutDataWrapping).toBe(true);
     return { status: ctx.status, body: ctx.body, role: headers['x-role'] };
   }
-  return { run, recover, grants, find };
+  return { run, recover, grants, find, plugin };
 }
+
+describe('QMS MCP coverage and lifecycle', () => {
+  it('covers all eleven domains with exactly seventeen read tools and no write aliases', async () => {
+    const { plugin } = await loadHost();
+    const registry = serverMcpRegistry(plugin.app);
+    const { domains, permanentlyForbidden } = QMS_MCP_DOMAIN_COVERAGE_MANIFEST;
+    expect(domains).toEqual({
+      dashboard: ['qms_dashboard_summary'],
+      ncr: ['qms_list_ncr'],
+      capa: ['qms_list_capa'],
+      scar: ['qms_list_scar'],
+      training: ['qms_list_training_tasks'],
+      inspections: ['qms_list_inspections', 'qms_inspection_analytics'],
+      rma: ['qms_list_rma', 'qms_get_rma'],
+      decision_proofs: ['qms_list_decision_proofs', 'qms_verify_decision_proof'],
+      supplier_quality: ['qms_list_supplier_scorecards', 'qms_list_supplier_freezes'],
+      documents: ['qms_list_controlled_docs', 'qms_list_due_review_docs'],
+      audits: ['qms_list_audits', 'qms_list_audit_findings'],
+    });
+    expect(permanentlyForbidden).toEqual(['硬删除', '防爆特采放行', '权限配置', '原件下载', '对外报告签发', '优选冻结审批裁决', 'PLM 供应风险写回', '文件签批作废', '迎审白名单修改']);
+    const names = Object.values(domains).flat().sort();
+    const actor: McpToolActor = {
+      userId: '1', numericUserId: 1, displayName: '测试', roles: [], keyId: '', keyPrefix: '', keyName: '',
+    };
+    for (const role of ['root', 'admin', 'qms_admin', 'qms_engineer', 'qms_viewer', 'qms_auditor']) {
+      actor.roles = ['member', role];
+      const tools = registry.listToolsForActor(actor);
+      expect(tools.map(t => t.name).sort()).toEqual(names);
+      for (const tool of tools) {
+        expect(tool).toMatchObject({ domainId: 'qms', tier: 'read', legacyAliases: [] });
+        expect(registry.resolveTool(tool.name, actor).status).toBe('ok');
+      }
+    }
+    const [previous] = registry.listToolsForActor(actor);
+    for (const roles of [[], ['member'], ['qms_qe'], ['qms_qa_mgr'], ['qms_sqe'], ['qms_doc_ctrl'], ['qms_admin_extra']]) {
+      actor.roles = roles;
+      expect(registry.listToolsForActor(actor)).toEqual([]);
+      for (const name of names) expect(registry.resolveTool(name, actor).status).toBe('denied');
+    }
+    await expect(previous.execute({}, { actor, signal: new AbortController().signal }))
+      .rejects.toMatchObject({ code: 'FORBIDDEN' });
+    actor.roles = ['admin'];
+    await plugin.load();
+    expect(registry.listToolsForActor(actor)).toHaveLength(17);
+    await plugin.afterDisable();
+    expect(registry.listToolsForActor(actor)).toEqual([]);
+    for (const name of names) expect(registry.resolveTool(name, actor).status).toBe('not_found');
+  });
+});
 
 describe('QMS middleware before host role selection', () => {
   it('recovers an administrator without a base or default role and respects valid selections', async () => {

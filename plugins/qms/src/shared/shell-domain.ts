@@ -6,16 +6,21 @@ import {
   type ShellSearchResult,
   type WorkbenchRegistration,
 } from '../../../workbench-shell/src/shared/registration';
-import { QMS_ALL_ACCESS_ROLES } from './roles';
+import { QMS_ALL_ACCESS_ROLES, QMS_INSPECTION_READ_ROLES } from './roles';
 
 export const QMS_WORKBENCH_ICON = 'shield-check' as const;
 
 export const QMS_ROUTES = {
   root: '/qms',
   dashboard: '/qms/dashboard',
+  rma: '/qms/rma',
+  inspections: '/qms/inspections',
   ncr: '/qms/ncr',
   capa: '/qms/capa',
   scar: '/qms/scar',
+  supplierQuality: '/qms/supplier-quality',
+  documents: '/qms/documents',
+  audits: '/qms/audits',
   training: '/qms/training',
   overview: '/qms/overview',
 } as const;
@@ -35,6 +40,20 @@ const QMS_SEARCH_CATALOG: readonly QmsSearchEntry[] = [
     path: QMS_ROUTES.dashboard,
     detail: '质量工作台 · 总览指标与待办概览',
     keywords: ['质量总览', '总览', '质量', 'dashboard', 'qms'],
+  },
+  {
+    id: 'qms:rma',
+    label: '客诉客退',
+    path: QMS_ROUTES.rma,
+    detail: '质量总览 · 客诉台账与拆检看板',
+    keywords: ['客诉', '客退', '拆检', '售后', 'rma'],
+  },
+  {
+    id: 'qms:inspections',
+    label: '检验检测',
+    path: QMS_ROUTES.inspections,
+    detail: '问题闭环 · 来料/过程/出货检验、SIP 模板与首批追踪',
+    keywords: ['检验检测', '问题闭环', '来料检验', '过程检验', '出货检验', 'sip', '首批追踪', 'inspections'],
   },
   {
     id: 'qms:ncr',
@@ -58,11 +77,32 @@ const QMS_SEARCH_CATALOG: readonly QmsSearchEntry[] = [
     keywords: ['供应改善', '供应质量', '供应商', '整改', 'scar'],
   },
   {
+    id: 'qms:supplier-quality',
+    label: '供应绩效',
+    path: QMS_ROUTES.supplierQuality,
+    detail: '供应质量 · 绩效评分与冻结审批',
+    keywords: ['供应商', '评分', '风险预警', '优选冻结', '绩效'],
+  },
+  {
     id: 'qms:training',
     label: '培训签收',
     path: QMS_ROUTES.training,
     detail: '体系合规 · 质量体系文件宣贯与签收',
     keywords: ['培训签收', '体系合规', '培训', '签收', 'training'],
+  },
+  {
+    id: 'qms:documents',
+    label: '体系文件',
+    path: QMS_ROUTES.documents,
+    detail: '体系合规 · 受控文库与复审提醒',
+    keywords: ['体系合规', '体系文件', 'documents'],
+  },
+  {
+    id: 'qms:audits',
+    label: '内外审核',
+    path: QMS_ROUTES.audits,
+    detail: '体系合规 · 审核计划、不符合项与迎审资料',
+    keywords: ['体系合规', '内外审核', 'audits'],
   },
   {
     id: 'qms:overview',
@@ -222,7 +262,7 @@ export const QMS_SHELL_DOMAIN = {
   shortName: '质量',
   group: 'core-process',
   basePath: QMS_ROUTES.root,
-  requiredRoles: [...QMS_ALL_ACCESS_ROLES],
+  requiredRoles: [...new Set([...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES])],
   menus: [
     {
       key: 'summary',
@@ -231,6 +271,7 @@ export const QMS_SHELL_DOMAIN = {
       icon: QMS_WORKBENCH_ICON,
       children: [
         { key: 'dashboard', label: '质量总览', path: QMS_ROUTES.dashboard },
+        { key: 'rma', label: '客诉客退', path: QMS_ROUTES.rma },
       ],
     },
     {
@@ -239,6 +280,7 @@ export const QMS_SHELL_DOMAIN = {
       path: '/qms/issues',
       icon: 'alert-circle',
       children: [
+        { key: 'inspections', label: '检验检测', path: QMS_ROUTES.inspections },
         { key: 'ncr', label: '不合格品', path: QMS_ROUTES.ncr },
         { key: 'capa', label: '纠正预防', path: QMS_ROUTES.capa },
       ],
@@ -250,6 +292,7 @@ export const QMS_SHELL_DOMAIN = {
       icon: 'package-check',
       children: [
         { key: 'scar', label: '供应改善', path: QMS_ROUTES.scar },
+        { key: 'supplier-quality', label: '供应绩效', path: QMS_ROUTES.supplierQuality },
       ],
     },
     {
@@ -258,7 +301,9 @@ export const QMS_SHELL_DOMAIN = {
       path: '/qms/compliance',
       icon: 'book-open',
       children: [
+        { key: 'documents', label: '体系文件', path: QMS_ROUTES.documents },
         { key: 'training', label: '培训签收', path: QMS_ROUTES.training },
+        { key: 'audits', label: '内外审核', path: QMS_ROUTES.audits },
       ],
     },
   ],

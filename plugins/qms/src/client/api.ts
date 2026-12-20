@@ -1,3 +1,8 @@
+import type {
+  QmsAudit, QmsAuditClause, QmsAuditFinding, QmsAuditReadOnlyPack, QmsAuditSummary, QmsControlledDoc, QmsDocumentMetadata,
+} from '../shared/compliance';
+import type { QmsSupplierFreeze, QmsSupplierScorecard } from '../shared/supplierQuality';
+import type { QmsRmaCase, QmsRmaExternalReport, QmsRmaSyncEvent } from '../shared/rma';
 import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
 import type { QmsCapabilities } from '../shared/roles';
 import type {
@@ -5,14 +10,30 @@ import type {
   QmsCapaMode,
   QmsCapaRecord,
   QmsDashboardSummary,
+  QmsDecisionProof,
+  QmsDecisionType,
   QmsEcnStatus,
+  QmsFirstLotTrack,
+  QmsFirstLotVerdict,
+  QmsInspectionAnalytics,
+  QmsInspectionMode,
+  QmsInspectionRecord,
+  QmsInspectionStage,
+  QmsInspectionSuggestion,
+  QmsInspectionVerdict,
+  QmsMeasurement,
   QmsMrbDecision,
   QmsMrbReviewRecord,
   QmsNcrRecord,
   QmsNcrSourceStage,
   QmsNcrStatus,
   QmsPaginatedResult,
+  QmsProductLine,
+  QmsProofVerification,
   QmsScarRecord,
+  QmsSipItem,
+  QmsSipStatus,
+  QmsSipTemplate,
   QmsTrainingDocRecord,
   QmsTrainingDocSource,
   QmsTrainingEvidenceExport,
@@ -527,4 +548,425 @@ export function syncPlmDocReleases() {
   return requestJson<{ createdCount: number; dispatchedCount: number }>(
     '/api/qmsWorkbench:syncPlmDocReleases', { method: 'POST', body: {} },
   );
+}
+
+// ── Phase 2A-2: Inspection, SIP, First-Lot, Analytics & Decision Proofs ──────
+
+export interface QmsInspectionListParams {
+  partCode?: string;
+  stage?: QmsInspectionStage | '';
+  lotNo?: string;
+  sipId?: number;
+  verdict?: QmsInspectionVerdict | '';
+  productLine?: QmsProductLine | '';
+  inspectionCode?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchQmsInspections(
+  params?: QmsInspectionListParams,
+  signal?: AbortSignal,
+): Promise<QmsPaginatedResult<QmsInspectionRecord>> {
+  return requestJson<QmsPaginatedResult<QmsInspectionRecord>>(
+    `/api/qmsWorkbench:listInspections${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export async function fetchQmsInspectionDetail(
+  params: { id?: number; inspectionCode?: string },
+  signal?: AbortSignal,
+): Promise<{ item: QmsInspectionRecord }> {
+  return requestJson<{ item: QmsInspectionRecord }>(
+    `/api/qmsWorkbench:getInspection${buildQuery(params)}`,
+    { signal },
+  );
+}
+
+export interface CreateInspectionPayload {
+  partCode: string;
+  stage: QmsInspectionStage;
+  lotNo: string;
+  sipId?: number | null;
+  partName?: string;
+  supplierName?: string;
+  productLine?: QmsProductLine;
+  sampleQty: number;
+  defectQty?: number;
+  defectCategory?: string;
+  exProof?: boolean;
+  ruleMode?: QmsInspectionMode;
+  verdict?: QmsInspectionVerdict;
+  measurementsJson?: Array<{
+    name: string;
+    spec?: string;
+    actual: number | string;
+    pass?: boolean;
+  }>;
+}
+
+export async function createQmsInspection(
+  payload: CreateInspectionPayload,
+): Promise<{ item: QmsInspectionRecord }> {
+  return requestJson('/api/qmsWorkbench:createInspection', { method: 'POST', body: payload });
+}
+
+export async function escalateQmsInspectionToNcr(payload: {
+  id?: number;
+  inspectionId?: number;
+  inspectionCode?: string;
+  expectedVersion?: number;
+}): Promise<{ item: QmsInspectionRecord; ncr: QmsNcrRecord }> {
+  return requestJson('/api/qmsWorkbench:escalateInspectionToNcr', { method: 'POST', body: payload });
+}
+
+export interface QmsSipListParams {
+  partCode?: string;
+  stage?: QmsInspectionStage | '';
+  status?: QmsSipStatus | '';
+  sipCode?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchQmsSipTemplates(
+  params?: QmsSipListParams,
+  signal?: AbortSignal,
+): Promise<QmsPaginatedResult<QmsSipTemplate>> {
+  return requestJson<QmsPaginatedResult<QmsSipTemplate>>(
+    `/api/qmsWorkbench:listSipTemplates${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export interface SaveSipTemplatePayload {
+  id?: number;
+  expectedVersion?: number;
+  partCode: string;
+  partCategory?: string;
+  stage: QmsInspectionStage;
+  aqlLevel?: string;
+  inspectionMode?: QmsInspectionMode;
+  exProofRequired?: boolean;
+  itemsJson: QmsSipItem[];
+  status?: QmsSipStatus;
+}
+
+export async function createQmsSipTemplate(
+  payload: SaveSipTemplatePayload,
+): Promise<{ item: QmsSipTemplate }> {
+  return requestJson('/api/qmsWorkbench:createSipTemplate', { method: 'POST', body: payload });
+}
+
+export async function updateQmsSipTemplate(
+  payload: SaveSipTemplatePayload & { id: number; expectedVersion: number },
+): Promise<{ item: QmsSipTemplate }> {
+  return requestJson('/api/qmsWorkbench:updateSipTemplate', { method: 'POST', body: payload });
+}
+
+export async function fetchQmsInspectionSuggestion(
+  params: { partCode?: string; stage?: QmsInspectionStage; sipId?: number; exProofRequired?: boolean },
+  signal?: AbortSignal,
+): Promise<QmsInspectionSuggestion> {
+  return requestJson<QmsInspectionSuggestion>(
+    `/api/qmsWorkbench:suggestInspectionMode${buildQuery(params)}`,
+    { signal },
+  );
+}
+
+export interface QmsFirstLotListParams {
+  partCode?: string;
+  lotNo?: string;
+  ecnCode?: string;
+  capaId?: number;
+  verdict?: QmsFirstLotVerdict | '';
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchQmsFirstLotTracks(
+  params?: QmsFirstLotListParams,
+  signal?: AbortSignal,
+): Promise<QmsPaginatedResult<QmsFirstLotTrack>> {
+  return requestJson<QmsPaginatedResult<QmsFirstLotTrack>>(
+    `/api/qmsWorkbench:listFirstLotTracks${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export interface CreateFirstLotTrackPayload {
+  ecnCode: string;
+  partCode: string;
+  lotNo: string;
+  capaId?: number | null;
+  capaCode?: string | null;
+  inspectionId?: number | null;
+  inspectionCode?: string | null;
+  notes?: string;
+}
+
+export async function createQmsFirstLotTrack(
+  payload: CreateFirstLotTrackPayload,
+): Promise<{ item: QmsFirstLotTrack }> {
+  return requestJson('/api/qmsWorkbench:createFirstLotTrack', { method: 'POST', body: payload });
+}
+
+export interface VerifyFirstLotTrackPayload {
+  id: number;
+  expectedVersion?: number;
+  inspectionId?: number;
+  inspectionCode?: string;
+  notes?: string;
+}
+
+export async function verifyQmsFirstLotTrack(
+  payload: VerifyFirstLotTrackPayload,
+): Promise<{ item: QmsFirstLotTrack }> {
+  return requestJson('/api/qmsWorkbench:verifyFirstLotTrack', { method: 'POST', body: payload });
+}
+
+export async function fetchQmsInspectionAnalytics(
+  signal?: AbortSignal,
+): Promise<QmsInspectionAnalytics> {
+  return requestJson<QmsInspectionAnalytics>('/api/qmsWorkbench:inspectionAnalytics', { signal });
+}
+
+export interface QmsDecisionProofListParams {
+  decisionType?: QmsDecisionType | '';
+  subjectType?: string;
+  subjectCode?: string;
+  subjectId?: number;
+  proofCode?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export async function fetchQmsDecisionProofs(
+  params?: QmsDecisionProofListParams,
+  signal?: AbortSignal,
+): Promise<QmsPaginatedResult<QmsDecisionProof>> {
+  return requestJson<QmsPaginatedResult<QmsDecisionProof>>(
+    `/api/qmsWorkbench:listDecisionProofs${buildQuery(params as Record<string, string | number | boolean | undefined>)}`,
+    { signal },
+  );
+}
+
+export async function fetchQmsDecisionProofDetail(
+  params: { id?: number; proofCode?: string },
+  signal?: AbortSignal,
+): Promise<{ item: QmsDecisionProof }> {
+  return requestJson<{ item: QmsDecisionProof }>(
+    `/api/qmsWorkbench:getDecisionProof${buildQuery(params)}`,
+    { signal },
+  );
+}
+
+export async function verifyQmsDecisionProof(
+  params: { id?: number; proofCode?: string },
+  signal?: AbortSignal,
+): Promise<QmsProofVerification> {
+  return requestJson<QmsProofVerification>(
+    `/api/qmsWorkbench:verifyDecisionProof${buildQuery(params)}`,
+    { signal },
+  );
+}
+
+export type { QmsMeasurement };
+
+export type RmaListParams = {
+  severity?: QmsRmaCase['severity'] | '';
+  status?: QmsRmaCase['status'] | '';
+  blameCategory?: QmsRmaCase['blameCategory'] | '';
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type RmaRegistration = Pick<QmsRmaCase,
+  'title' | 'sourceChannel' | 'severity' | 'partCode' | 'serialNo' | 'lotNo' | 'customerRef'> &
+  { partName?: string; linkedPlmIssueCode?: string };
+
+type RmaVersion = Pick<QmsRmaCase, 'id' | 'rowVersion'>;
+export type RmaAnalysis = Pick<QmsRmaCase, 'blameCategory' | 'status' | 'teardownNotes' | 'evidenceMediaJson'>;
+
+export function listRmaCases(params: RmaListParams, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<QmsRmaCase>>(
+    `/api/qmsWorkbench:listRmaCases${buildQuery(params)}`, { signal },
+  );
+}
+
+export function getRmaCase(id: number, signal?: AbortSignal) {
+  return requestJson<{ item: QmsRmaCase; syncEvents: QmsRmaSyncEvent[] }>(
+    `/api/qmsWorkbench:getRmaCase${buildQuery({ id })}`, { signal },
+  );
+}
+
+export function createRmaCase(body: RmaRegistration) {
+  return requestJson<{ item: QmsRmaCase }>('/api/qmsWorkbench:createRmaCase', { method: 'POST', body });
+}
+
+export function updateRmaTeardown(body: RmaVersion & RmaAnalysis) {
+  return requestJson<{ item: QmsRmaCase }>('/api/qmsWorkbench:updateRmaTeardown', { method: 'POST', body });
+}
+
+export function escalateRmaToCapa(body: RmaVersion) {
+  return requestJson<{ item: QmsRmaCase; capa: QmsCapaRecord }>(
+    '/api/qmsWorkbench:escalateRmaToCapa', { method: 'POST', body },
+  );
+}
+
+export function generateRmaExternalReport(body: RmaVersion & Pick<QmsRmaExternalReport, 'rootCauseSummary' | 'preventiveAction'>) {
+  return requestJson<{ report: QmsRmaExternalReport; proofCode: string; proofId: number }>(
+    '/api/qmsWorkbench:generateRmaExternalReport', { method: 'POST', body },
+  );
+}
+
+export function recordRmaStatusSync(body: { id: number; summary: string }) {
+  return requestJson<{ item: QmsRmaSyncEvent }>('/api/qmsWorkbench:recordRmaStatusSync', { method: 'POST', body });
+}
+
+export function syncPlmEscalatedIssues() {
+  return requestJson<{ createdCount: number; deferred: boolean }>(
+    '/api/qmsWorkbench:syncPlmEscalatedIssues', { method: 'POST', body: {} },
+  );
+}
+
+export function backfillPlmQualityIssue(capaId: number) {
+  return requestJson<{ deferred: boolean; idempotent?: boolean }>(
+    '/api/qmsWorkbench:backfillPlmQualityIssue', { method: 'POST', body: { capaId } },
+  );
+}
+
+type SupplierPage = { page?: number; pageSize?: number };
+
+export function listSupplierScorecards(
+  params: SupplierPage & Partial<Pick<QmsSupplierScorecard, 'periodKey' | 'grade' | 'supplierName' | 'supplierCode'>>,
+  signal?: AbortSignal,
+) {
+  return requestJson<QmsPaginatedResult<QmsSupplierScorecard>>(
+    `/api/qmsWorkbench:listSupplierScorecards${buildQuery(params)}`, { signal },
+  );
+}
+
+export function getSupplierScorecard(id: number, signal?: AbortSignal) {
+  return requestJson<{ item: QmsSupplierScorecard }>(
+    `/api/qmsWorkbench:getSupplierScorecard${buildQuery({ id })}`, { signal },
+  );
+}
+
+export function computeSupplierScorecards(body: { periodKey: string }) {
+  return requestJson<{ periodKey: string; items: QmsSupplierScorecard[]; total: number }>(
+    '/api/qmsWorkbench:computeSupplierScorecards', { method: 'POST', body },
+  );
+}
+
+export function listSupplierFreezes(
+  params: SupplierPage & Partial<Pick<QmsSupplierFreeze, 'status' | 'plmSyncStatus' | 'scorecardId' | 'supplierCode'>>,
+  signal?: AbortSignal,
+) {
+  return requestJson<QmsPaginatedResult<QmsSupplierFreeze>>(
+    `/api/qmsWorkbench:listSupplierFreezes${buildQuery(params)}`, { signal },
+  );
+}
+
+export type SupplierFreezeRequest = Pick<QmsSupplierFreeze,
+  'supplierCode' | 'supplierName' | 'reason' | 'targetRiskLevel' | 'freezePreferred'> &
+  Partial<Pick<QmsSupplierFreeze, 'scorecardId' | 'partSapCode'>>;
+
+export function createSupplierFreeze(body: SupplierFreezeRequest) {
+  return requestJson<{ item: QmsSupplierFreeze }>('/api/qmsWorkbench:createSupplierFreeze', { method: 'POST', body });
+}
+
+export function decideSupplierFreeze(
+  body: Pick<QmsSupplierFreeze, 'id' | 'rowVersion'> & { decision: 'approved' | 'rejected' },
+) {
+  return requestJson<{ item: QmsSupplierFreeze }>('/api/qmsWorkbench:decideSupplierFreeze', { method: 'POST', body });
+}
+
+export interface PlmSupplierRisk {
+  id: number;
+  supplierCode: string;
+  partSapCode?: string | null;
+  riskLevel: QmsSupplierScorecard['plmRiskLevel'];
+  freezePreferred?: boolean;
+  active?: boolean;
+  reason?: string;
+}
+
+export function listPlmSupplierRisks(params: { supplierCode: string; activeOnly?: boolean }, signal?: AbortSignal) {
+  return requestJson<{ items: PlmSupplierRisk[]; degraded: boolean }>(
+    `/api/qmsWorkbench:listPlmSupplierRisks${buildQuery(params)}`, { signal },
+  );
+}
+
+type CompliancePage = { page?: number; pageSize?: number };
+export type DocumentRow = QmsDocumentMetadata & Partial<Pick<QmsControlledDoc, 'plmFileId' | 'plmDocRev'>>;
+export type DocumentDetail =
+  | { obsoleteBlocked: false; item: QmsControlledDoc }
+  | { obsoleteBlocked: true; item: QmsDocumentMetadata;
+      replacement: Pick<QmsControlledDoc, 'id' | 'docCode' | 'revision' | 'title'> | null };
+
+export function listControlledDocs(params: CompliancePage & {
+  docLevel?: QmsControlledDoc['docLevel'] | ''; status?: QmsControlledDoc['status'] | '';
+  keyword?: string; dueReviewOnly?: boolean;
+}, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<DocumentRow>>(
+    `/api/qmsWorkbench:listControlledDocs${buildQuery({ ...params, includeBaseline: true })}`, { signal },
+  );
+}
+
+export function getControlledDoc(id: number, signal?: AbortSignal) {
+  return requestJson<DocumentDetail>(`/api/qmsWorkbench:getControlledDoc${buildQuery({ id })}`, { signal });
+}
+
+export function createControlledDoc(body: Pick<QmsControlledDoc,
+  'docCode' | 'revision' | 'title' | 'docLevel' | 'reviewCycleDays' | 'plmFileId' | 'plmDocRev' | 'contentSummary'>) {
+  return requestJson<{ item: QmsControlledDoc }>('/api/qmsWorkbench:createControlledDoc', { method: 'POST', body });
+}
+
+export function publishControlledDoc(body: Pick<QmsControlledDoc, 'id' | 'rowVersion'> & { triggerTraining: boolean }) {
+  return requestJson<{ item: QmsControlledDoc; training: { dispatchedCount: number } | null }>(
+    '/api/qmsWorkbench:publishControlledDoc', { method: 'POST', body },
+  );
+}
+
+export function listAudits(params: CompliancePage & { readOnlyPackEnabled?: boolean }, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<QmsAuditSummary>>(`/api/qmsWorkbench:listAudits${buildQuery(params)}`, { signal });
+}
+
+export function getAudit(id: number, signal?: AbortSignal) {
+  return requestJson<{ item: QmsAuditSummary; findings: QmsAuditFinding[] }>(
+    `/api/qmsWorkbench:getAudit${buildQuery({ id })}`, { signal },
+  );
+}
+
+export function createAudit(body: Pick<QmsAudit, 'title' | 'auditType' | 'standardSet' | 'plannedDate' | 'auditScope'>) {
+  return requestJson<{ item: QmsAudit }>('/api/qmsWorkbench:createAudit', { method: 'POST', body });
+}
+
+export function updateAuditChecklist(body: Pick<QmsAudit, 'id' | 'rowVersion' | 'readOnlyPackEnabled' | 'packEvidenceCodesJson'>
+  & { checklistJson?: QmsAuditClause[] }) {
+  return requestJson<{ item: QmsAudit }>('/api/qmsWorkbench:updateAuditChecklist', { method: 'POST', body });
+}
+
+export function listAuditFindings(params: CompliancePage & { auditId?: number }, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<QmsAuditFinding>>(
+    `/api/qmsWorkbench:listAuditFindings${buildQuery(params)}`, { signal },
+  );
+}
+
+export function createAuditFinding(body: Pick<QmsAuditFinding,
+  'auditId' | 'clauseCode' | 'severity' | 'description' | 'evidenceSummary'> & { rowVersion: number }) {
+  return requestJson<{ item: QmsAuditFinding }>('/api/qmsWorkbench:createAuditFinding', { method: 'POST', body });
+}
+
+export function escalateFindingToCapa(body: { findingId: number; rowVersion: number }) {
+  return requestJson<{ item: QmsAuditFinding; capa: QmsCapaRecord }>(
+    '/api/qmsWorkbench:escalateFindingToCapa', { method: 'POST', body },
+  );
+}
+
+export function getAuditReadOnlyPack(id: number, signal?: AbortSignal) {
+  return requestJson<QmsAuditReadOnlyPack>(`/api/qmsWorkbench:getAuditReadOnlyPack${buildQuery({ id })}`, { signal });
 }
