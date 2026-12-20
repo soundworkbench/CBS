@@ -1,4 +1,5 @@
 import type { APIClientLike } from '@nocobase/client';
+import { formatFileSize } from '../ui/formatFileSize';
 
 export type PreResearchDomainKey = 'all' | 'chip' | 'sensor' | 'system';
 
@@ -178,9 +179,7 @@ function normalizeStatusTone(raw: string): 'ok' | 'warn' | 'muted' {
 export function formatBytesCompact(bytes?: number, fallback?: string): string {
   if (fallback && fallback.trim()) return fallback;
   if (bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '—';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return formatFileSize(bytes);
 }
 
 function normalizeMetric(raw: unknown): PreResearchMetricItem {
