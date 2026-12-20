@@ -8,6 +8,7 @@ import {
 } from '../../../workbench-shell/src/shared/registration';
 import {
   QMS_CAPA_MODES,
+  QMS_CAPA_STATUSES,
   QMS_ECN_STATUS_LABELS,
   QMS_ECN_STATUSES,
   QMS_MRB_DECISIONS,
@@ -50,6 +51,7 @@ import {
   sanitizePlainText,
   type TrustedQmsActor,
 } from './access-control';
+import { issueDecisionProof } from './services/decisionProof';
 import { execSql, withQmsTransaction } from './db';
 import { createPlmEcr, lookupPartPlmContext, requireBridge, requireEffectiveEcn, type PlmBridge } from './plm-bridge';
 
@@ -385,7 +387,7 @@ const updateCapaSchema = z.object({
   requiresEcn: z.boolean().optional(),
   linkedEcnCode: z.string().trim().max(80).optional(),
   linkedEcnStatus: z.enum(QMS_ECN_STATUSES).optional(),
-  status: z.enum(['open', 'in_progress', 'verifying']).optional(),
+  status: z.enum(QMS_CAPA_STATUSES).optional(),
 });
 
 const closeCapaSchema = z.object({
@@ -494,65 +496,76 @@ export async function createNcrRecord(
 ): Promise<QmsNcrRecord> {
   const input = parseOrThrow(createNcrSchema, rawInput);
   const plm = await ncrPlmContext(bridge, input.partCode);
+  return withQmsTransaction(db, tx => insertNcr(db, actor, input, tx, plm));
+}
+
+export function createInspectionNcr(db: Database, actor: TrustedQmsActor, raw: unknown, tx: unknown) {
+  const input = parseOrThrow(createNcrSchema, raw);
+  return insertNcr(db, actor, input, tx, undefined, input.isExplosionProof);
+}
+
+async function insertNcr(
+  db: Database, actor: TrustedQmsActor, input: z.output<typeof createNcrSchema>, tx: unknown,
+  plm?: Awaited<ReturnType<typeof ncrPlmContext>>, inspectionExLocked = false,
+) {
   const ncrCode = cleanCode(input.ncrCode || generateBusinessCode('NCR'), 64);
   const nowIso = new Date().toISOString();
 
-  return withQmsTransaction(db, async (tx) => {
-    const inserted = await execSql(
-      db,
-      `INSERT INTO "qms_ncr" (
-        "ncr_code", "title", "source_stage", "part_code", "part_name",
-        "where_used_summary", "lot_no", "defect_qty", "is_explosion_proof",
-        "quarantine_location", "description", "status", "owner_user_id",
-        "owner_name", "created_by_user_id", "created_at", "updated_at", "createdAt", "updatedAt", "plm_ex_locked"
-      ) VALUES (
-        $1, $2, $3, $4, $5,
-        $6, $7, $8, $9,
-        $10, $11, 'open', $12,
-        $13, $12, $14, $14, $14, $14, $15
-      ) RETURNING *`,
-      [
-        ncrCode,
-        cleanText(input.title, 200),
-        input.sourceStage,
-        cleanCode(input.partCode, 100),
-        cleanText(input.partName, 200),
-        cleanText(plm?.affectedProducts.join('、') || input.whereUsedSummary, 1000),
-        cleanCode(input.lotNo, 100),
-        input.defectQty,
-        plm?.exProof || input.isExplosionProof,
-        cleanText(input.quarantineLocation, 160),
-        cleanText(input.description, 2000),
-        actor.numericUserId,
-        cleanText(actor.displayName, 120),
-        nowIso,
-        plm?.exProof ?? false,
-      ],
-      tx,
-    );
-    const created = mapNcrRow(inserted[0]!);
-    await appendQmsAuditLog(
-      db,
-      {
-        eventType: 'ncr_recorded',
-        actor,
-        entityType: 'qms_ncr',
-        entityId: created.ncrCode,
-        afterJson: {
-          ncrCode: created.ncrCode,
-          partCode: created.partCode,
-          defectQty: created.defectQty,
-          isExplosionProof: created.isExplosionProof,
-          plm,
-          status: created.status,
-          ownerName: created.ownerName,
-        },
-        reason: `新建不合格品单 ${created.ncrCode}`,
+  const inserted = await execSql(
+    db,
+    `INSERT INTO "qms_ncr" (
+      "ncr_code", "title", "source_stage", "part_code", "part_name",
+      "where_used_summary", "lot_no", "defect_qty", "is_explosion_proof",
+      "quarantine_location", "description", "status", "owner_user_id",
+      "owner_name", "created_by_user_id", "created_at", "updated_at", "createdAt", "updatedAt", "plm_ex_locked"
+    ) VALUES (
+      $1, $2, $3, $4, $5,
+      $6, $7, $8, $9,
+      $10, $11, 'open', $12,
+      $13, $12, $14, $14, $14, $14, $15
+    ) RETURNING *`,
+    [
+      ncrCode,
+      cleanText(input.title, 200),
+      input.sourceStage,
+      cleanCode(input.partCode, 100),
+      cleanText(input.partName, 200),
+      cleanText(plm?.affectedProducts.join('、') || input.whereUsedSummary, 1000),
+      cleanCode(input.lotNo, 100),
+      input.defectQty,
+      plm?.exProof || input.isExplosionProof,
+      cleanText(input.quarantineLocation, 160),
+      cleanText(input.description, 2000),
+      actor.numericUserId,
+      cleanText(actor.displayName, 120),
+      nowIso,
+      inspectionExLocked || (plm?.exProof ?? false),
+    ],
+    tx,
+  );
+  const created = mapNcrRow(inserted[0]!);
+  await appendQmsAuditLog(
+    db,
+    {
+      eventType: 'ncr_recorded',
+      actor,
+      entityType: 'qms_ncr',
+      entityId: created.ncrCode,
+      afterJson: {
+        ncrCode: created.ncrCode,
+        partCode: created.partCode,
+        defectQty: created.defectQty,
+        isExplosionProof: created.isExplosionProof,
+        plm,
+        status: created.status,
+        ownerName: created.ownerName,
       },
-      tx,
-    );
-    return created;
-  });
+      reason: `新建不合格品单 ${created.ncrCode}`,
+    },
+    tx,
+  );
+  return created;
+
 }
 
 export async function updateNcrRecord(
@@ -747,6 +760,17 @@ export async function submitMrbReviewRecord(
       tx,
     );
 
+    if (ncr.isExplosionProof) {
+      await issueDecisionProof(db, tx, actor, {
+        decisionType: 'mrb_ex_release', subjectType: 'qms_ncr', subjectId: ncr.id, subjectCode: ncr.ncrCode,
+        trustLevel: 'constitutional_proven', verdict: isExConcession ? 'pass' : 'blocked',
+        inputSnapshotJson: {
+          reviewId: review.id, partCode: ncr.partCode, lotNo: ncr.lotNo, decision: review.decision,
+          dualSignReason: review.dualSignReason, rowVersion: ncr.rowVersion,
+        },
+        checksJson: { exProof: true, exDualSigned: review.exDualSigned, canApprove: actor.capabilities.canApproveExConcession },
+      });
+    }
     return { review, ncr: updatedNcr };
   });
 }
@@ -1121,8 +1145,13 @@ export async function updateCapaRecord(
   db: Database,
   actor: TrustedQmsActor,
   rawInput: unknown,
+  bridge?: PlmBridge,
 ): Promise<QmsCapaRecord> {
   const input = parseOrThrow(updateCapaSchema, rawInput);
+  // Closure always checks the saved row. Inline edits cannot override the ECN gate.
+  if (input.status === 'closed') {
+    return closeCapaRecord(db, actor, { capaId: input.id, expectedVersion: input.expectedVersion }, bridge);
+  }
   return withQmsTransaction(db, async (tx) => {
     const existingRows = await execSql(db, `SELECT * FROM "qms_capa" WHERE "id" = $1 FOR UPDATE`, [input.id], tx);
     if (!existingRows.length) {
@@ -1343,6 +1372,18 @@ export async function closeCapaRecord(
       },
       tx,
     );
+    if (after.requiresEcn) {
+      await issueDecisionProof(db, tx, actor, {
+        decisionType: 'capa_ecn_close', subjectType: 'qms_capa', subjectId: after.id, subjectCode: after.capaCode,
+        verdict: 'pass', trustLevel: 'constitutional_proven',
+        inputSnapshotJson: {
+          ecnCode: before.linkedEcnCode, linkedEcnStatus: before.linkedEcnStatus, rowVersion: before.rowVersion,
+          occurrenceCause: before.occurrenceCause, permanentActions: before.permanentActions,
+          effectivenessNote: before.effectivenessNote,
+        },
+        checksJson: { ecnReleased: true, liveCheck: Boolean(liveCheck), complete: true },
+      });
+    }
     return after;
   });
 }

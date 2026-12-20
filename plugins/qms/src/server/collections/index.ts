@@ -1,3 +1,4 @@
+import { inspectionCollections, inspectionIndexNames, inspectionConstraintNames, inspectionDdl } from './inspection';
 import type { CollectionOptions } from '@nocobase/database';
 import {
   QMS_CAPA_MODES,
@@ -12,6 +13,7 @@ import {
 } from '../../shared/types';
 
 export const QMS_CORE_INDEX_NAMES = [
+  ...inspectionIndexNames,
   'uq_qms_plm_cursor_key',
   'uq_qms_ncr_code',
   'idx_qms_ncr_status',
@@ -43,6 +45,7 @@ export const QMS_CORE_INDEX_NAMES = [
 ] as const;
 
 export const QMS_CORE_CONSTRAINT_NAMES = [
+  ...inspectionConstraintNames,
   'chk_qms_ncr_stage',
   'chk_qms_ncr_status',
   'chk_qms_ncr_qty',
@@ -308,6 +311,7 @@ export const QMS_CORE_COLLECTIONS: readonly CollectionOptions[] = [
   qmsTrainingSubscriptionsCollection,
   qmsTrainingTasksCollection,
   qmsPlmSyncCursorsCollection,
+  ...inspectionCollections,
 ];
 
 const ncrStageSql = QMS_NCR_SOURCE_STAGES.map((v) => `'${v}'`).join(', ');
@@ -562,6 +566,7 @@ export const QMS_CORE_DDL_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_usr_st" ON "qms_training_tasks" ("assignee_user_id", "status")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_doc_st" ON "qms_training_tasks" ("doc_id", "status")`,
   `CREATE INDEX IF NOT EXISTS "idx_qms_ttask_due" ON "qms_training_tasks" ("due_at", "status")`,
+  ...inspectionDdl,
 ];
 
 export function buildQmsCoreDdlStatements(): string[] {
