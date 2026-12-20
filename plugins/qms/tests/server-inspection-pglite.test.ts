@@ -3,6 +3,8 @@ import { PGlite } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
+import { createQmsMcpProvider } from '../src/server/mcp/qmsMcpProvider';
 import { buildAllQmsDdlStatements } from '../src/server/access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from '../src/server/actions';
 import { canonicalizeJson, computeProofSha256, verifyProofRecord } from '../src/server/services/decisionProof';
@@ -60,6 +62,52 @@ beforeEach(async () => {
 afterAll(async () => { await pg.close(); }, 20_000);
 
 describe('QMS inspections and decisions', { timeout: 20_000 }, () => {
+  it('runs all nine MCP reads with scoped training and no free text, identities or raw evidence', async () => {
+    const marker = 'SYNTHETIC-PRIVATE-FIELD';
+    const inspection = await inspect({
+      defectQty: 1, defectCategory: marker, exProof: true, supplierName: marker,
+      measurementsJson: [{ name: '外观', actual: marker, pass: false }],
+    });
+    await call('escalateInspectionToNcr', { inspectionId: inspection.id, expectedVersion: 1 }, 201);
+    await call('createCapa', { title: marker, requiresEcn: true }, 201, 3);
+    await call('createScar', { title: marker, supplierName: marker, problemDescription: marker, partCode: 'PART-A' }, 201, 3);
+    await call('publishTrainingDoc', {
+      docName: marker, docCode: 'DOC-A', docVersion: '1', assigneeUserIds: ['5', '6'],
+    }, 201, 3);
+
+    const registry = serverMcpRegistry({ resourceManager: {} });
+    const unregister = registry.register(createQmsMcpProvider(db));
+    const actor: McpToolActor = {
+      userId: '5', numericUserId: 5, displayName: marker, roles: ['qms_viewer'], keyId: '', keyPrefix: '', keyName: '',
+    };
+    const run = async (name: string, args: Values = {}) => {
+      const result = registry.resolveTool(name, actor);
+      if (result.status !== 'ok') throw new Error(result.status);
+      const data = await result.tool.execute(args, { actor, signal: new AbortController().signal });
+      expect(JSON.stringify(data)).not.toContain(marker);
+      expect(JSON.stringify(data)).not.toMatch(/操作员|UserId|Name|issuedBy|inputSnapshotJson|checksJson|measurementsJson|path|token/i);
+      return data;
+    };
+    expect(await run('qms_dashboard_summary')).toMatchObject({
+      totalNcrCount: 1, totalCapaCount: 1, totalScarCount: 1, pendingTrainingCount: 2,
+    });
+    for (const name of ['qms_list_ncr', 'qms_list_capa', 'qms_list_scar', 'qms_list_training_tasks']) {
+      expect(await run(name, { pageSize: 5 })).toMatchObject({ total: 1, page: 1, pageSize: 5, items: [{ id: expect.any(Number) }] });
+    }
+    actor.userId = '3';
+    actor.numericUserId = 3;
+    actor.roles = ['qms_admin'];
+    expect(await run('qms_list_training_tasks')).toMatchObject({ total: 0 });
+    await expect(run('qms_list_training_tasks', { scope: 'all' })).rejects.toThrow();
+    await expect(run('qms_list_ncr', { pageSize: 101 })).rejects.toThrow();
+    await expect(run('qms_verify_decision_proof', {})).rejects.toThrow();
+    expect(await run('qms_list_inspections')).toMatchObject({ items: [{ verdict: 'fail', proofId: inspection.proofId }] });
+    expect(await run('qms_inspection_analytics')).toMatchObject({ total: 1, defectQty: 1, passed: 0 });
+    expect(await run('qms_list_decision_proofs')).toMatchObject({ items: [{ id: inspection.proofId, verdict: 'blocked' }] });
+    expect(await run('qms_verify_decision_proof', { id: inspection.proofId })).toMatchObject({ valid: true });
+    unregister();
+  });
+
   it('checks live grants on every request and closes native REST for all four collections', async () => {
     await pg.exec(ddl);
     const tables = ['qms_sip_templates', 'qms_inspections', 'qms_decision_proofs', 'qms_ecn_first_lot_tracks'];
@@ -104,6 +152,24 @@ describe('QMS inspections and decisions', { timeout: 20_000 }, () => {
     expect(ctx.status).toBe(405);
   });
 
+  it('rejects incomplete free inspections and never issues a passing proof for a failed item', async () => {
+    const appearance = { name: '外观', actual: '', pass: false };
+    const input = { ...sample, verdict: 'pass', defectQty: 0, measurementsJson: [appearance] };
+    expect(await call('createInspection', input, 400)).toMatchObject({ error: { code: 'VALIDATION_ERROR' } });
+    await call('createInspection', { ...input, measurementsJson: [{ ...appearance, actual: '  ', pass: true }] }, 400);
+    const measurementsJson = [{ ...appearance, actual: '划痕' }];
+    expect(await call('createInspection', { ...input, measurementsJson }, 400))
+      .toMatchObject({ error: { code: 'DEFECT_QTY_REQUIRED' } });
+    expect(await call('listInspections')).toMatchObject({ total: 0 });
+    expect(await call('listDecisionProofs')).toMatchObject({ total: 0 });
+
+    const saved = await inspect({ ...input, measurementsJson, defectQty: 1 });
+    expect(saved).toMatchObject({ verdict: 'fail', measurementsJson, defectQty: 1 });
+    expect(await call('getDecisionProof', { id: saved.proofId })).toMatchObject({
+      item: { verdict: 'blocked', inputSnapshotJson: { measurementsJson }, checksJson: { failedItems: ['外观'] } },
+    });
+  });
+
   it('uses versioned SIP limits, blocks reduced Ex inspection, and verifies immutable evidence offline', async () => {
     const reduced = { inspectionMode: 'reduced', exProofRequired: true };
     expect(await call('createSipTemplate', { ...template, ...reduced }, 400)).toMatchObject({ error: { code: 'EX_PROOF_NO_REDUCED' } });
@@ -117,12 +183,18 @@ describe('QMS inspections and decisions', { timeout: 20_000 }, () => {
     await call('createInspection', { ...sample, sipId: item.id }, 400);
     await call('createInspection', { ...sample, partCode: 'EX', ruleMode: 'reduced' }, 400);
     const measure = { name: '长度', actual: '12.5', pass: true, spec: '伪造' };
-    const failed = await inspect({ sipId: item.id, measurementsJson: [measure], inspectorName: '伪造', verdict: 'pass' });
+    const outside = { sipId: item.id, measurementsJson: [measure], inspectorName: '伪造', verdict: 'pass' };
+    expect(await call('createInspection', { ...sample, ...outside }, 400))
+      .toMatchObject({ error: { code: 'DEFECT_QTY_REQUIRED' } });
+    const failed = await inspect({ ...outside, defectQty: 1 });
     expect(failed).toMatchObject({
       inspectorName: '操作员4', ruleMode: 'tightened', verdict: 'fail', defectQty: 1,
       measurementsJson: [{ spec: '9-11', pass: false }],
     });
-    const passed = await inspect({ sipId: item.id, measurementsJson: [{ ...measure, actual: 9, pass: false }] });
+    const flagged = { sipId: item.id, measurementsJson: [{ ...measure, actual: 9, pass: false }] };
+    await call('createInspection', { ...sample, ...flagged }, 400);
+    expect(await inspect({ ...flagged, defectQty: 1 })).toMatchObject({ verdict: 'fail', measurementsJson: [{ pass: false }] });
+    const passed = await inspect({ sipId: item.id, measurementsJson: [{ name: measure.name, actual: 9 }] });
     expect(passed.verdict).toBe('pass');
     const { item: proof } = await call<{ item: QmsDecisionProof }>('getDecisionProof', { proofCode: failed.proofCode }, 200, 6);
     expect(proof).toMatchObject({

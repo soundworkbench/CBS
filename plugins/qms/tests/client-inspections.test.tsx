@@ -318,6 +318,36 @@ describe('QMS Phase 2A-2 InspectionsPage & DashboardPage extensions', () => {
     );
   });
 
+  it('keeps failed free-form measurements until the actual value and defect count are supplied', async () => {
+    const createInspection = vi.fn(async () => ({ item: SAMPLE_INSPECTION_FAIL }));
+    const empty = async () => ({ items: [], total: 0, page: 1, pageSize: 20 });
+    render(<InspectionsPage
+      capabilities={computeQmsCapabilities(['qms_engineer'])}
+      api={{ listInspections: empty, listSipTemplates: empty, createInspection }}
+    />);
+    fireEvent.click(await screen.findByRole('button', { name: '登记检验批次' }));
+    fireEvent.change(await screen.findByLabelText('物料编码'), { target: { value: 'PART-A' } });
+    fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-A' } });
+    fireEvent.click(screen.getByRole('button', { name: '添加检验项' }));
+    fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '外观' } });
+    const submit = screen.getByRole('button', { name: '提交检验记录' }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('外观定性合格'));
+    expect(screen.getByText('定性判定：不合格')).toBeTruthy();
+    expect((screen.getByLabelText('不良数量') as HTMLInputElement).value).toBe('0');
+    expect(screen.getByRole('alert').textContent).toMatch(/实测值.*不良数量必须大于 0/);
+    fireEvent.submit(submit.form!);
+    expect(createInspection).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('实测值'), { target: { value: '划痕' } });
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('不良数量'), { target: { value: '1' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(createInspection).toHaveBeenCalledOnce());
+    expect(createInspection).toHaveBeenCalledWith(expect.objectContaining({
+      defectQty: 1, measurementsJson: [{ name: '外观', spec: '', actual: '划痕', pass: false }],
+    }));
+  });
+
   it.each(['qms_viewer', 'qms_auditor'])('hides all write buttons for read-only role %s', async (role) => {
     render(
       <InspectionsPage

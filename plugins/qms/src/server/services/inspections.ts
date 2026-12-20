@@ -37,7 +37,9 @@ function judge(input: z.output<typeof inspection>, sip?: QmsSipTemplate) {
       if (typeof actual === 'string' && !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(actual)) invalid('公差项必须为数值');
       const value = Number(actual);
       if (!Number.isFinite(value)) invalid('无效测量值');
-      pass = (item.minVal === undefined || value >= item.minVal) && (item.maxVal === undefined || value <= item.maxVal);
+      if (pass === false) allAutomatic = false;
+      pass = pass !== false && (item.minVal === undefined || value >= item.minVal) &&
+        (item.maxVal === undefined || value <= item.maxVal);
     } else {
       allAutomatic = false;
       if (pass === undefined) invalid('定性项目需要填写判定结果');
@@ -46,9 +48,11 @@ function judge(input: z.output<typeof inspection>, sip?: QmsSipTemplate) {
   });
   if (sip && seen.size !== specs.size) invalid('未完成全部规范项目');
   const failed = measurements.some(m => !m.pass);
-  const defectQty = Math.max(input.defectQty, failed ? 1 : 0);
+  const { defectQty } = input;
   const verdict = failed || (defectQty > 0 && input.verdict !== 'conditional') ? 'fail' : input.verdict ?? 'pass';
-  if (verdict === 'fail' && !defectQty) invalid('不合格检验须记录不良数量或超差项');
+  if (verdict === 'fail' && defectQty <= 0) {
+    throw new QmsAccessError('DEFECT_QTY_REQUIRED', 400, '不合格检验的不良数量必须大于 0');
+  }
   return { measurements, allAutomatic, defectQty, verdict };
 }
 

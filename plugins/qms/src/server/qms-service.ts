@@ -2916,7 +2916,7 @@ export async function publishTrainingDoc(
 
 export async function listTrainingTasks(
   db: Database,
-  actor: TrustedQmsActor,
+  actor: Pick<TrustedQmsActor, 'userId' | 'capabilities'>,
   filters?: {
     scope?: string;
     status?: string;

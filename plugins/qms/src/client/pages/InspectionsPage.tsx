@@ -642,23 +642,38 @@ export function InspectionsPage({
     }
   };
 
+  // Ignore only untouched placeholders. A negative judgement is itself user input.
+  const measurements = inspForm.measurements.filter(
+    (m) => !m.pass || m.name.trim() || m.actual.trim() || m.spec.trim(),
+  );
+  const defectQty = Number(inspForm.defectQty);
+  const hasFailure = measurements.some(({ pass, actual, minVal, maxVal }) =>
+    !pass || (actual.trim() && (
+      (minVal !== undefined && Number(actual) < minVal) ||
+      (maxVal !== undefined && Number(actual) > maxVal)
+    )),
+  );
+  const measurementErrors = [
+    measurements.some((m) => !m.name.trim() || !m.actual.trim()) && '请补全检验项目名称和实测值或描述。',
+    hasFailure && (!Number.isInteger(defectQty) || defectQty < 1) && '存在不合格项，不良数量必须大于 0，不能判为合格。',
+  ].filter(Boolean).join(' ');
+
   const handleCreateInspection = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (measurementErrors) return;
     setInspSaving(true);
     setFeedback(null);
     try {
-      const measurementsJson = inspForm.measurements
-        .filter((m) => m.name.trim() && m.actual.trim())
-        .map((m) => {
-          const isNumeric = m.minVal !== undefined || m.maxVal !== undefined;
-          const numericVal = Number(m.actual);
-          return {
-            name: m.name.trim(),
-            spec: m.spec.trim(),
-            actual: isNumeric && Number.isFinite(numericVal) ? numericVal : m.actual.trim(),
-            ...(isNumeric ? {} : { pass: m.pass }),
-          };
-        });
+      const measurementsJson = measurements.map((m) => {
+        const isNumeric = m.minVal !== undefined || m.maxVal !== undefined;
+        const numericVal = Number(m.actual);
+        return {
+          name: m.name.trim(),
+          spec: m.spec.trim(),
+          actual: isNumeric && Number.isFinite(numericVal) ? numericVal : m.actual.trim(),
+          ...(isNumeric ? {} : { pass: m.pass }),
+        };
+      });
       const res = await api.createInspection({
         partCode: inspForm.partCode.trim(),
         partName: inspForm.partName.trim(),
@@ -668,7 +683,7 @@ export function InspectionsPage({
         productLine: inspForm.productLine,
         sipId: inspForm.sipId ? Number(inspForm.sipId) : undefined,
         sampleQty: Math.max(1, Math.trunc(Number(inspForm.sampleQty) || 1)),
-        defectQty: Math.max(0, Math.trunc(Number(inspForm.defectQty) || 0)),
+        defectQty,
         defectCategory: inspForm.defectCategory.trim(),
         exProof: inspForm.exProof,
         ruleMode: inspForm.ruleMode,
@@ -1651,7 +1666,7 @@ export function InspectionsPage({
                 {inspForm.measurements.map((item, idx) => {
                   const isNumeric = item.minVal !== undefined || item.maxVal !== undefined;
                   return (
-                    <div key={`${item.name}-${idx}`} className="qms-sip-item-card">
+                    <div key={idx} className="qms-sip-item-card">
                       <div className="qms-form-row-3">
                         <div className="qms-field">
                           <Label htmlFor={`qms-m-name-${idx}`}>项目名称</Label>
@@ -1716,11 +1731,16 @@ export function InspectionsPage({
             )}
           </div>
 
+          {measurementErrors && (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{measurementErrors}</AlertDescription>
+            </Alert>
+          )}
           <div className="qms-inline-row" style={{ justifyContent: 'flex-end' }}>
             <Button type="button" variant="outline" onClick={() => setCreateInspOpen(false)}>
               取消
             </Button>
-            <Button type="submit" disabled={inspSaving}>
+            <Button type="submit" disabled={inspSaving || Boolean(measurementErrors)}>
               {inspSaving ? '正在提交…' : '提交检验记录'}
             </Button>
           </div>
