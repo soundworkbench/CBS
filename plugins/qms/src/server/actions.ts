@@ -33,6 +33,10 @@ import { listPlmSupplierRisks } from './plm-bridge/supplierRisk';
 import { createSupplierFreeze, decideSupplierFreeze, listSupplierFreezes } from './services/supplierFreezes';
 import { computeSupplierScorecards, getSupplierScorecard, listSupplierScorecards } from './services/supplierScorecards';
 import { syncPlmDocReleases } from './plm-bridge/training';
+import {
+  createAudit, createAuditFinding, escalateFindingToCapa, getAudit, getAuditReadOnlyPack, listAudits, updateAuditChecklist,
+} from './services/audits';
+import { createControlledDoc, getControlledDoc, listControlledDocs, publishControlledDoc } from './services/controlledDocs';
 import { getDecisionProof, listDecisionProofs, verifyDecisionProof } from './services/decisionProof';
 import { createFirstLotTrack, listFirstLotTracks, verifyFirstLotTrack } from './services/firstLot';
 import { inspectionAnalytics } from './services/inspectionAnalytics';
@@ -148,6 +152,20 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
   }
 
   return {
+    listControlledDocs: inspectionAction('GET', q => listControlledDocs(db, q)),
+    getControlledDoc: inspectionAction('GET', (q, actor) => getControlledDoc(db, actor, q)),
+    createControlledDoc: inspectionAction('POST', async (p, actor) => ({ item: await createControlledDoc(db, actor, p) }), 201),
+    publishControlledDoc: inspectionAction('POST', (p, actor) => publishControlledDoc(db, actor, p),
+      200, [...QMS_HOST_ADMIN_ROLES, 'qms_admin']),
+
+    listAudits: inspectionAction('GET', q => listAudits(db, q)),
+    getAudit: inspectionAction('GET', q => getAudit(db, q)),
+    createAudit: inspectionAction('POST', async (p, actor) => ({ item: await createAudit(db, actor, p) }), 201),
+    updateAuditChecklist: inspectionAction('POST', async (p, actor) => ({ item: await updateAuditChecklist(db, actor, p) })),
+    createAuditFinding: inspectionAction('POST', async (p, actor) => ({ item: await createAuditFinding(db, actor, p) }), 201),
+    escalateFindingToCapa: inspectionAction('POST', (p, actor) => escalateFindingToCapa(db, actor, p), 201),
+    getAuditReadOnlyPack: inspectionAction('GET', q => getAuditReadOnlyPack(db, q)),
+
     computeSupplierScorecards: inspectionAction('POST', (p, actor) => computeSupplierScorecards(db, actor, p)),
     listSupplierScorecards: inspectionAction('GET', q => listSupplierScorecards(db, q)),
     getSupplierScorecard: inspectionAction('GET', async q => ({ item: await getSupplierScorecard(db, q) })),

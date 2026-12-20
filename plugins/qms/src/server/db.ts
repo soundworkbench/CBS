@@ -40,3 +40,10 @@ export async function withQmsTransaction<T>(
   }
   return fn(undefined);
 }
+
+export function requireQmsTransaction<T>(db: Database, fn: (tx: unknown) => Promise<T>) {
+  return withQmsTransaction(db, tx => {
+    if (!tx) throw new QmsAccessError('DB_UNAVAILABLE', 500, '质量工作台事务不可用');
+    return fn(tx);
+  });
+}

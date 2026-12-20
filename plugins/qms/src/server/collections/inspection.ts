@@ -1,3 +1,4 @@
+import { complianceDefinitions } from './compliance';
 import { supplierQualityDefinitions } from './supplierQuality';
 import { rmaDefinitions } from './rma';
 import type { CollectionOptions } from '@nocobase/database';
@@ -97,6 +98,7 @@ const definitions: Definition[] = [
   },
   ...rmaDefinitions,
   ...supplierQualityDefinitions,
+  ...complianceDefinitions,
 ];
 
 // Host metadata and PostgreSQL DDL come from the same static, server-owned definitions.
@@ -106,7 +108,7 @@ export const inspectionCollections: CollectionOptions[] = definitions.map(({ nam
     name, type, allowNull: !!options?.nullable, defaultValue: options?.defaultValue,
   })),
 }));
-export const inspectionIndexNames = definitions.flatMap(d => d.indexes.map(i => i.name));
+export const inspectionIndexNames = definitions.flatMap(d => d.indexes.map(i => i.name)).concat('uq_qms_cdoc_effective');
 export const inspectionConstraintNames = definitions.flatMap(d => Object.keys(d.checks ?? {}));
 
 function column([name, type, options]: Field) {
@@ -127,6 +129,7 @@ export const inspectionDdl = definitions.flatMap(({ name, fields, indexes, check
   ];
 });
 inspectionDdl.push(
+  "CREATE UNIQUE INDEX IF NOT EXISTS uq_qms_cdoc_effective ON qms_controlled_docs (doc_code) WHERE status='effective'",
   `CREATE OR REPLACE FUNCTION fn_qms_proof_immutable() RETURNS TRIGGER AS $$
    BEGIN
      RAISE EXCEPTION '% is append-only (op=%)', TG_TABLE_NAME, TG_OP USING ERRCODE = '42501';

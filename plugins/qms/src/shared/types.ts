@@ -374,3 +374,4 @@ export interface QmsDashboardSummary {
 export * from './inspection';
 export * from './rma';
 export * from './supplierQuality';
+export * from './compliance';

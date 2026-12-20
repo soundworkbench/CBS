@@ -5,6 +5,12 @@ import { computeQmsCapabilities, QMS_INSPECTION_READ_ROLES } from '../../shared/
 import type { QmsPaginatedResult } from '../../shared/types';
 import { QmsAccessError } from '../access-control';
 import { getQmsDashboardSummary, listCapaRecords, listNcrRecords, listScarRecords, listTrainingTasks } from '../qms-service';
+import {
+  QMS_AUDIT_STATUSES, QMS_AUDIT_TYPES, QMS_DOC_LEVELS, QMS_DOC_STATUSES, QMS_FINDING_SEVERITIES, QMS_FINDING_STATUSES,
+  QMS_STANDARD_SETS, type QmsDocumentMetadata,
+} from '../../shared/compliance';
+import { listAuditFindings, listAudits } from '../services/audits';
+import { listControlledDocs } from '../services/controlledDocs';
 import { listDecisionProofs, verifyDecisionProof } from '../services/decisionProof';
 import { inspectionAnalytics } from '../services/inspectionAnalytics';
 import { getRmaCase, listRmaCases } from '../services/rma';
@@ -24,8 +30,10 @@ export const QMS_MCP_DOMAIN_COVERAGE_MANIFEST = {
     rma: ['qms_list_rma', 'qms_get_rma'],
     decision_proofs: ['qms_list_decision_proofs', 'qms_verify_decision_proof'],
     supplier_quality: ['qms_list_supplier_scorecards', 'qms_list_supplier_freezes'],
+    documents: ['qms_list_controlled_docs', 'qms_list_due_review_docs'],
+    audits: ['qms_list_audits', 'qms_list_audit_findings'],
   },
-  permanentlyForbidden: ['硬删除', '防爆特采放行', '权限配置', '原件下载', '对外报告签发', '优选冻结审批裁决', 'PLM 供应风险写回'],
+  permanentlyForbidden: ['硬删除', '防爆特采放行', '权限配置', '原件下载', '对外报告签发', '优选冻结审批裁决', 'PLM 供应风险写回', '文件签批作废', '迎审白名单修改'],
 } as const;
 
 type Domains = typeof QMS_MCP_DOMAIN_COVERAGE_MANIFEST.domains;
@@ -46,6 +54,41 @@ const pagination = {
     pageSize: { type: 'integer', minimum: 1, maximum: 100 },
   },
 };
+const docsQuery = {
+  schema: pagination.schema.extend({
+    docLevel: z.enum(QMS_DOC_LEVELS).optional(), status: z.enum(QMS_DOC_STATUSES).optional(),
+  }),
+  properties: {
+    ...pagination.properties, docLevel: { type: 'string', enum: QMS_DOC_LEVELS },
+    status: { type: 'string', enum: QMS_DOC_STATUSES },
+  },
+};
+const auditsQuery = {
+  schema: pagination.schema.extend({
+    auditType: z.enum(QMS_AUDIT_TYPES).optional(), standardSet: z.enum(QMS_STANDARD_SETS).optional(),
+    status: z.enum(QMS_AUDIT_STATUSES).optional(),
+  }),
+  properties: {
+    ...pagination.properties, auditType: { type: 'string', enum: QMS_AUDIT_TYPES },
+    standardSet: { type: 'string', enum: QMS_STANDARD_SETS }, status: { type: 'string', enum: QMS_AUDIT_STATUSES },
+  },
+};
+const findingsQuery = {
+  schema: pagination.schema.extend({
+    auditId: z.number().safe().int().positive().optional(), severity: z.enum(QMS_FINDING_SEVERITIES).optional(),
+    status: z.enum(QMS_FINDING_STATUSES).optional(),
+  }),
+  properties: {
+    ...pagination.properties, auditId: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+    severity: { type: 'string', enum: QMS_FINDING_SEVERITIES }, status: { type: 'string', enum: QMS_FINDING_STATUSES },
+  },
+};
+
+function projectDocument(doc: QmsDocumentMetadata) {
+  const { id, docLevel, status, effectiveAt, nextReviewAt, supersededById, trainingTriggered } = doc;
+  return { id, docLevel, status, effectiveAt, nextReviewAt, supersededById, trainingTriggered };
+}
+
 const rmaQuery = {
   schema: pagination.schema.extend({
     severity: z.enum(QMS_RMA_SEVERITIES).optional(), status: z.enum(QMS_RMA_STATUSES).optional(),
@@ -157,6 +200,19 @@ export function createQmsMcpProvider(db: Database): McpToolProvider {
         page(await listSupplierFreezes(db, args), r => ({
           id: r.id, scorecardId: r.scorecardId, targetRiskLevel: r.targetRiskLevel, freezePreferred: r.freezePreferred,
           status: r.status, plmSyncStatus: r.plmSyncStatus, plmRiskId: r.plmRiskId, proofId: r.proofId,
+        }))),
+      read('qms_list_controlled_docs', '分页查询受控文件状态与复审日期', docsQuery, async args =>
+        page(await listControlledDocs(db, args), projectDocument)),
+      read('qms_list_due_review_docs', '查询已到期或未来三十天应复审的现行文件', pagination, async args =>
+        page(await listControlledDocs(db, { ...args, dueReviewOnly: true }), projectDocument)),
+      read('qms_list_audits', '分页查询审核进度与整改闭环率', auditsQuery, async args =>
+        page(await listAudits(db, args), r => ({
+          id: r.id, auditType: r.auditType, standardSet: r.standardSet, plannedDate: r.plannedDate, status: r.status,
+          findingCount: r.findingCount, closedFindingCount: r.closedFindingCount, closureRatePct: r.closureRatePct,
+        }))),
+      read('qms_list_audit_findings', '分页查询审核发现项及整改状态', findingsQuery, async args =>
+        page(await listAuditFindings(db, args), r => ({
+          id: r.id, auditId: r.auditId, severity: r.severity, status: r.status, linkedCapaId: r.linkedCapaId,
         }))),
       read('qms_list_rma', '分页查询客退状态与证据目录', rmaQuery, async args =>
         page(await listRmaCases(db, args), projectRma)),

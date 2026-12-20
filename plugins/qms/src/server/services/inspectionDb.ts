@@ -33,13 +33,14 @@ export function record<T>(row?: Params): T {
   if (!row) throw new QmsAccessError('NOT_FOUND', 404, '记录不存在');
   return Object.fromEntries(Object.entries(row).map(([key, value]) => {
     const name = key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
-    if (value !== null && (key === 'id' || key.endsWith('_id'))) return [name, Number(value)];
+    if (value !== null && (key === 'id' || (key.endsWith('_id') && key !== 'plm_file_id'))) return [name, Number(value)];
     if (value !== null && key.endsWith('_at')) return [name, new Date(String(value instanceof Date ? value.toISOString() : value)).toISOString()];
     return [name, value];
   })) as T;
 }
 
-type Table = 'qms_supplier_scorecards' | 'qms_supplier_freezes'
+type Table = 'qms_controlled_docs' | 'qms_audits' | 'qms_audit_findings'
+  | 'qms_supplier_scorecards' | 'qms_supplier_freezes'
   | 'qms_rma_cases' | 'qms_decision_proofs' | 'qms_inspections' | 'qms_ecn_first_lot_tracks' | 'qms_sip_templates';
 
 export async function listRecords<T>(
@@ -54,6 +55,10 @@ export async function listRecords<T>(
     const field = key.replace(/[A-Z]/g, c => '_' + c.toLowerCase());
     values.push(parse(schema, query[key]));
     conditions.push(`${field} = $${values.length}`);
+  }
+  if (table === 'qms_controlled_docs') {
+    const due = parse(z.union([z.boolean(), z.enum(['true', 'false'])]), query.dueReviewOnly ?? false);
+    if (due === true || due === 'true') conditions.push("status='effective' AND next_review_at <= NOW() + INTERVAL '30 days'");
   }
   const source = table + (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '');
   const [count] = await execSql(db, 'SELECT COUNT(*) AS total FROM ' + source, values);
