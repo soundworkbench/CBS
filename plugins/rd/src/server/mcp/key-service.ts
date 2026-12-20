@@ -821,6 +821,7 @@ export async function appendMcpAuditLog(
   db: Database,
   entry: AppendMcpAuditEntry,
   nowMs = Date.now(),
+  transaction?: unknown,
 ): Promise<McpAuditLogRecord> {
   const numericUserId = /^\d+$/.test(String(entry.userId ?? '').trim())
     ? Number(String(entry.userId).trim())
@@ -845,6 +846,7 @@ export async function appendMcpAuditLog(
                  "target_entity", "target_id", "status", "denied_reason",
                  "duration_ms", "created_at"`,
       {
+        transaction,
         bind: [
           keyId,
           numericUserId,
@@ -875,7 +877,7 @@ export async function appendMcpAuditLog(
     duration_ms: durationMs,
     created_at: new Date(nowIso),
     createdAt: new Date(nowIso),
-  });
+  }, { transaction });
   return mapAuditLogRow(created);
 }
 

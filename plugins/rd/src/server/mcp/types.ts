@@ -38,8 +38,7 @@ export const MCP_READ_ALLOWED_ROLES: ReadonlySet<string> = new Set([
   'viewer',
   'readonly',
   'mcp_readonly',
-  'planning_reader',
-]);
+].filter(role => role !== 'planning_reader'));
 
 export const MCP_WRITE_ALLOWED_ROLES: ReadonlySet<string> = new Set([
   ...WORKBENCH_WRITE_ALLOWED_ROLES,

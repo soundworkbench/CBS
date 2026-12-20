@@ -132,6 +132,10 @@ async function assertUserActiveIfUsersTableAvailable(
   }
 }
 
+export function hasMcpReadRole(roles: readonly string[]): boolean {
+  return roles.some(role => MCP_READ_ALLOWED_ROLES.has(role.trim()));
+}
+
 export function computeMcpCapabilitiesFromRoles(
   roles: readonly string[],
   verifiedFromDb: boolean,
@@ -153,7 +157,7 @@ export function computeMcpCapabilitiesFromRoles(
   }
   const normalized = roles.map((r) => String(r ?? '').trim()).filter(Boolean);
   return {
-    canRead: normalized.some((r) => MCP_READ_ALLOWED_ROLES.has(r)),
+    canRead: hasMcpReadRole(normalized),
     canWrite: normalized.some((r) => MCP_WRITE_ALLOWED_ROLES.has(r)),
     canWriteProduct: normalized.some((r) => MCP_PRODUCT_WRITE_ALLOWED_ROLES.has(r)),
     canViewFinancials: hasFinancialViewRole(normalized),

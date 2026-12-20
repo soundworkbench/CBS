@@ -8,8 +8,7 @@ import {
   sendJson,
   type ResourcerActionHandler,
 } from '../plugin-action-helpers';
-import type { RdReadCache } from '../read-cache';
-import { requireMcpAdminActor, resolveMcpSessionActor } from './auth-guard';
+import { hasMcpReadRole, requireMcpAdminActor, resolveMcpSessionActor } from './auth-guard';
 import {
   adminRevokeMcpKey,
   appendMcpAuditLog,
@@ -20,7 +19,7 @@ import {
   listPersonalMcpKeys,
   revokePersonalMcpKey,
 } from './key-service';
-import { handleMcpProtocolRequest } from './protocol-handler';
+import { handleMcpProtocolRequest, type McpProtocolHandlerOptions } from './protocol-handler';
 import { listVisibleMcpToolsForContext } from './tools';
 import {
   MCP_ACTION_KINDS,
@@ -51,11 +50,7 @@ export const MCP_ALL_ACTION_NAMES = [
   ...MCP_LOGGED_IN_ACTION_NAMES,
 ] as const;
 
-export interface CreateMcpActionsOptions {
-  readCache?: RdReadCache;
-  toolTimeoutMs?: number;
-  nowMs?: () => number;
-}
+export type CreateMcpActionsOptions = McpProtocolHandlerOptions;
 
 function resolveHttpMethod(ctx: ActionContext): string {
   return String(
@@ -116,7 +111,8 @@ export function createMcpActions(
         const nowMs = nowFn();
         const { items, total, activeCount } = await listPersonalMcpKeys(db, actor.userId, nowMs);
         const visibleTools = listVisibleMcpToolsForContext({
-          canRead: actor.rolesVerifiedFromDb && actor.roles.length > 0,
+          canRead: actor.rolesVerifiedFromDb && hasMcpReadRole(actor.roles),
+          roles: actor.roles,
           canWrite: actor.canWrite,
           canWriteProduct: actor.canWriteProduct,
           canViewFinancials: actor.canViewFinancials,
