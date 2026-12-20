@@ -67,10 +67,13 @@ it('registers platform in inset mode without duplicating shell pending counts', 
 it('localizes conflict kinds, entity types and all audit summaries (known, missing, unknown, and en fallback)', () => {
   const zh = ontologyWords(true);
   const en = ontologyWords(false);
-  expect(zh.title).toBe('中枢工作台');
-  expect(zh.views).toBe('中枢视图');
-  expect(formatSource('platform', true)).toBe('中枢');
-  expect(platformRegistration('zh-CN')).toMatchObject({ shortName: '中枢', displayTitle: zh.title });
+  expect(zh.title).toBe('底座工作台');
+  expect(zh.views).toBe('底座视图');
+  expect(zh.directory).toBe('实体目录');
+  expect(zh.conflicts).toBe('冲突审批队列');
+  expect(zh.crosswalk).toBe('实体映射台账');
+  expect(formatSource('platform', true)).toBe('底座');
+  expect(platformRegistration('zh-CN')).toMatchObject({ shortName: '底座', displayTitle: zh.title });
   expect(platformRegistration('en')).toMatchObject({ shortName: 'Central Hub', displayTitle: en.title });
   expect(en.title).toBe('Ontology Workbench');
   for (const [key, value] of Object.entries(zh)) {

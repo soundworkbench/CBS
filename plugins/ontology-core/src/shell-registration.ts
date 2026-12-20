@@ -8,7 +8,7 @@ export function platformRegistration(locale = organization.locale): WorkbenchReg
   const words = ontologyWords(chinese);
   return {
     id: 'platform',
-    shortName: chinese ? '中枢' : 'Central Hub',
+    shortName: chinese ? '底座' : 'Central Hub',
     displayTitle: words.title,
     layoutMode: 'inset',
     group: 'enabling',
@@ -16,12 +16,12 @@ export function platformRegistration(locale = organization.locale): WorkbenchReg
     legacyPaths: ['/ontology-workbench'],
     requiredRoles: [...READ_ROLES],
     menus: [
-      { key: 'entities', label: words.directory, path: '/platform', icon: 'database' },
-      { key: 'conflicts', label: words.conflicts, path: '/platform/conflicts', icon: 'clipboard-check' },
-      { key: 'crosswalk', label: words.crosswalk, path: '/platform/crosswalk', icon: 'git-branch' },
-      { key: 'drafts', label: words.drafts, path: '/platform/drafts', icon: 'file-check' },
-      { key: 'knowledge', label: words.knowledge, path: '/platform/knowledge', icon: 'book-open' },
-      { key: 'metrics', label: words.metrics, path: '/platform/metrics', icon: 'bar-chart-3' },
+      { key: 'entities', label: chinese ? '实体目录' : words.directory, path: '/platform', icon: 'database' },
+      { key: 'conflicts', label: chinese ? '冲突审批' : words.conflicts, path: '/platform/conflicts', icon: 'clipboard-check' },
+      { key: 'crosswalk', label: chinese ? '映射台账' : words.crosswalk, path: '/platform/crosswalk', icon: 'git-branch' },
+      { key: 'drafts', label: chinese ? '待审草稿' : words.drafts, path: '/platform/drafts', icon: 'file-check' },
+      { key: 'knowledge', label: chinese ? '知识检索' : words.knowledge, path: '/platform/knowledge', icon: 'book-open' },
+      { key: 'metrics', label: chinese ? '认证指标' : words.metrics, path: '/platform/metrics', icon: 'bar-chart-3' },
     ],
     settings: [
       { key: 'audit', label: words.audit, path: '/platform/audit', scope: 'system' },

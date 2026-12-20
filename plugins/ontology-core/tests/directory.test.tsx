@@ -71,7 +71,9 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   expect(Array.from(view.container.querySelectorAll('.sw-stat-value'), node => node.textContent))
     .toEqual(['2', '3', '1', 'Completed']);
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' drive ' } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Product line' }), { target: { value: 'Line A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Product line' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Line A' }));
+  fireEvent.keyDown(document, { key: 'Escape' });
   await screen.findByText('Total 1');
   expect(request).toHaveBeenCalledWith('listEntities', { offset: 0, keyword: 'drive', owner_line: 'Line A', include_total: true });
   expect(screen.queryByText('Sample line')).toBeNull();
@@ -79,7 +81,7 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   await screen.findByText('Amber');
   expect(request).toHaveBeenCalledWith('getEntity360', { entity_id: entity.entity_id });
   const preview = screen.getByRole('dialog', { name: 'Entity 360' });
-  expect(preview.matches('[data-slot="sheet-content"].sw-drawer')).toBe(true);
+  expect(preview.matches('[data-slot="detail-drawer"].sw-detail-drawer')).toBe(true);
   expect(within(preview).getByRole('tab', { selected: true }).textContent).toBe('Properties');
   for (const [tab, text] of [['Relations', 'L-2'], ['Mappings', 'native-key'], ['Audit', 'Save entity']] as const) {
     fireEvent.click(within(preview).getByRole('tab', { name: tab }));
@@ -115,7 +117,7 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   fireEvent.click(screen.getByText('查看原始字段'));
   expect(raw.open).toBe(true);
   expect(screen.queryByText('Entity 360')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '主实体目录' }));
+  fireEvent.click(screen.getByRole('button', { name: '实体目录' }));
   expect(await screen.findByText('已完成')).toBeTruthy();
 });
 
@@ -124,12 +126,12 @@ it('registers localized search and counts the three open states across pages', a
   store.tables.get(TABLE.conflicts)!.push(...Array.from({ length: 40 }, () => ({ ...conflict })));
   const entry = workbenchRegistrationSchema.parse(browserRegistration(api, 'zh-CN'));
   expect(entry.menus.map(item => [item.label, item.icon, item.group])).toEqual([
-    ['主实体目录', 'database', undefined],
-    ['冲突审批队列', 'clipboard-check', undefined],
-    ['实体映射台账', 'git-branch', undefined],
-    ['待审草稿队列', 'file-check', undefined],
-    ['知识检索与健康度', 'book-open', undefined],
-    ['认证指标浏览器', 'bar-chart-3', undefined],
+    ['实体目录', 'database', undefined],
+    ['冲突审批', 'clipboard-check', undefined],
+    ['映射台账', 'git-branch', undefined],
+    ['待审草稿', 'file-check', undefined],
+    ['知识检索', 'book-open', undefined],
+    ['认证指标', 'bar-chart-3', undefined],
   ]);
   expect(await entry.searchAdapter!('  ')).toEqual([]);
   expect(request).not.toHaveBeenCalled();
@@ -266,7 +268,7 @@ it('keeps the route, directory scroll, filter and second page while previewing a
   const sheet = await screen.findByRole('dialog', { name: '实体全景' });
   await within(sheet).findByText('Amber');
   expect(within(sheet).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['基础属性', '上下游关系', '映射台账', '审计']);
-  expect(screen.getByRole('status', { name: 'Route' }).textContent).toBe('/platform/entities');
+  expect(screen.getByLabelText('Route').textContent).toBe('/platform/entities');
   fireEvent.click(within(sheet).getByRole('button', { name: '关闭详情' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.getByText('MOD-230').closest('.sw-table-frame')).toBe(frame);

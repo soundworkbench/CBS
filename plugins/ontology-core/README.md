@@ -33,3 +33,22 @@ POST JSON-RPC 2.0 messages to `ontologyWorkbench:mcp` with the same host authent
 The built-in sources count current entities by `entity_type`, `owner_line` or `status`, and conflicts by `entity_type`, `conflict_kind` or `state`. The respective keys are `ontology_entity_counts` and `ontology_conflict_summary`. Measure specifications are descriptive JSON. Only server-registered executors run. A host provider can register a read-only executor with `ontologyPlugin.metricQueries.register(name, dimensions, execute)` and call the returned function on disable.
 
 An empty visibility list allows all ontology readers. A nonempty list requires an active granted role in the list or root. The shared audit chain stores digests of knowledge, feedback and metric records to keep restricted content out of audit views.
+
+## Organization owner-line labels
+
+Keep this public plugin organization-neutral. Product-line display names for `owner_line` values are resolved in the following order:
+
+1. Runtime injection via `window.__WORKBENCH_ORG__.ownerLineLabels` (highest priority; populated by the private deployment assembler).
+2. Build-time configuration via `ownerLineLabels` in `org/default/organization.json`.
+3. Neutral fallback: returns the trimmed raw value in English mode, and masks unmapped bare 2–4 letter English abbreviations with a neutral placeholder in Chinese mode.
+
+Each dictionary entry accepts either a plain string or a locale object `{ zh?: string, en?: string }`:
+
+```json
+{
+  "ownerLineLabels": {
+    "LINE_A": { "zh": "标准产线 A", "en": "Product Line A" },
+    "LINE_B": "Product Line B"
+  }
+}
+```
