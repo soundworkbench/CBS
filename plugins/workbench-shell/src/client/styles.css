@@ -529,3 +529,13 @@
 .sw-shell-root .sw-feedback-item time { margin-left: auto; }
 .sw-shell-root .sw-feedback-item p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .sw-shell-root .sw-feedback-reply { padding: 10px; border-radius: 6px; background: var(--sw-hover); }
+
+.sw-shell-root .sw-admin-feedback { margin: 0; padding: 0; border: 0; min-width: 0; min-height: 300px; overflow-wrap: anywhere; }
+.sw-shell-root .sw-admin-feedback .sw-mcp-scope-group { flex-wrap: wrap; }
+.sw-shell-root .sw-admin-feedback .sw-mcp-pre { white-space: pre-wrap; }
+.sw-shell-root .sw-admin-entry {
+  display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 8px; text-align: left;
+  border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer;
+}
+.sw-shell-root .sw-admin-entry:hover { background: var(--sw-hover); }
+.sw-shell-root .sw-admin-preview { width: 100%; max-height: 320px; object-fit: contain; }

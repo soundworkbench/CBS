@@ -16,6 +16,19 @@ export function readLocalStorageValue(key: string): string | null {
   }
 }
 
+export function shellAuthHeaders() {
+  const headers: Record<string, string> = {};
+  const token = readLocalStorageValue('NOCOBASE_TOKEN');
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const role = readLocalStorageValue('NOCOBASE_ROLE');
+  if (role) {
+    headers['X-Role'] = role;
+  }
+  return headers;
+}
+
 export async function shellFallbackFetch<T>(
   action: string,
   method: 'GET' | 'POST',
@@ -30,17 +43,9 @@ export async function shellFallbackFetch<T>(
     ).toString()
     : '';
   const url = `/api/workbenchShell:${action}${query === '?' ? '' : query}`;
-  const headers: Record<string, string> = {};
+  const headers = shellAuthHeaders();
   if (method === 'POST') {
     headers['Content-Type'] = 'application/json';
-  }
-  const token = readLocalStorageValue('NOCOBASE_TOKEN');
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const role = readLocalStorageValue('NOCOBASE_ROLE');
-  if (role) {
-    headers['X-Role'] = role;
   }
   const response = await fetch(url, {
     method,

@@ -7,6 +7,7 @@ import {
 import { FEEDBACK_CATEGORIES, type FeedbackItem } from '../shared/feedback';
 import type { WorkbenchDomain } from '../shared/registration';
 import { collectFeedbackContext } from './feedback-diagnostics';
+import { categories, statuses } from './feedback-labels';
 import { formatDateTime, shellFallbackFetch } from './shell-fetch';
 
 type Props = {
@@ -15,13 +16,6 @@ type Props = {
 };
 type Shot = { key: number; name: string; preview?: string; id?: string };
 const formats = ['image/png', 'image/jpeg', 'image/webp'];
-const categories = {
-  bug: ['功能缺陷', 'Bug'], suggestion: ['体验建议', 'Suggestion'], data_issue: ['数据异常', 'Data issue'],
-};
-const statuses = {
-  open: ['待处理', 'Pending'], in_progress: ['处理中', 'In progress'],
-  resolved: ['已解决', 'Resolved'], closed: ['已关闭', 'Closed'],
-};
 
 function MyFeedback({ chinese }: { chinese: boolean }) {
   const lang = chinese ? 0 : 1;

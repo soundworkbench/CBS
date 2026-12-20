@@ -15,7 +15,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --maxWorkers=2",
+    "test": "vitest run",
     "pack:tgz": "mkdir -p dist-tar && npm pack --ignore-scripts --pack-destination dist-tar"
   },
   "peerDependencies": {
