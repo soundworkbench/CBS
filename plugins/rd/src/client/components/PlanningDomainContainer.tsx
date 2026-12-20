@@ -9,6 +9,7 @@ import { CbbTrlScorePanel } from '../cbb-trl-score/index';
 import { CommercialLoopPanel } from '../commercial-loop/index';
 import type { WaistKind, WaistSelection } from '../lib/ipd';
 import { WaistView } from './WaistView';
+export { PreResearchWorkspace } from '../pre-research/PreResearchWorkspace';
 
 export type PlanningDomainSubTab = 'waist' | 'commercial_loop' | 'cbb_trl';
 

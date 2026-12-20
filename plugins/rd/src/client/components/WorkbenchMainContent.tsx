@@ -46,6 +46,7 @@ const ReviewsView = deferPanel(() => import('../ipd-ops/ipdWave2bBundle').then(m
 const TestMgmtView = deferPanel(() => import('../test-mgmt/testMgmtBundle').then(m => m.TestMgmtView));
 const WorkboxView = deferPanel(() => import('../workbox/index').then(m => m.WorkboxView));
 const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PlanningDomainContainer));
+const PreResearchWorkspace = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PreResearchWorkspace));
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
@@ -56,6 +57,7 @@ export const mainPanels = {
   'plan-roadmap': PlanRoadmapView,
   'plan-business-case': PlanBusinessCaseView,
   'plan-portfolio': PlanPortfolioView,
+  'plan-pre-research': PreResearchWorkspace,
   'eng-prototypes': EngPrototypesView,
   'eng-certs': EngCertsView,
   'eng-reuse': EngReuseView,
@@ -196,6 +198,13 @@ export interface WorkbenchMainContentProps {
   // IPD Ops
   canWrite?: boolean;
   canViewBusinessFinancials?: boolean;
+  preResearchAllowed?: boolean;
+  preResearchAccessLoading?: boolean;
+  preResearchTopicKey?: string;
+  preResearchDocKey?: string;
+  onOpenPreResearchTopic?: (topicKey: string) => void;
+  onOpenPreResearchDoc?: (docKey: string) => void;
+  onClosePreResearchDetail?: () => void;
   productDetailId?: string;
   routeQuery?: Record<string, string>;
   onInsightsSummaryChange?: (summary: { openP0P1: number }) => void;
@@ -353,6 +362,21 @@ function renderPanel(props: WorkbenchMainContentProps) {
         apiClient={apiClient}
         canViewBusinessFinancials={props.canViewBusinessFinancials === true}
         onOpenProduct={(id) => props.onNavigateProduct?.(id)}
+      />
+    );
+  }
+
+  if (nav === 'plan-pre-research') {
+    return (
+      <PreResearchWorkspace
+        apiClient={apiClient}
+        accessAllowed={props.preResearchAllowed}
+        accessLoading={props.preResearchAccessLoading}
+        topicKey={props.preResearchTopicKey}
+        docKey={props.preResearchDocKey}
+        onNavigateTopic={props.onOpenPreResearchTopic}
+        onNavigateDoc={props.onOpenPreResearchDoc}
+        onNavigateHome={() => props.onClosePreResearchDetail?.()}
       />
     );
   }

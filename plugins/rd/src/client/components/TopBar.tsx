@@ -147,6 +147,7 @@ export function DomainPage(props: DomainPageProps) {
     nav === 'plan-roadmap' ||
     nav === 'plan-business-case' ||
     nav === 'plan-portfolio' ||
+    nav === 'plan-pre-research' ||
     nav === 'eng-prototypes' ||
     nav === 'eng-certs' ||
     nav === 'eng-reuse' ||

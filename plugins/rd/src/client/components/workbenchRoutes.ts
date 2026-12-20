@@ -26,6 +26,7 @@ export const VALID_NAVS: readonly NavKey[] = [
   'plan-roadmap',
   'plan-business-case',
   'plan-portfolio',
+  'plan-pre-research',
   'eng-prototypes',
   'eng-certs',
   'eng-reuse',
@@ -68,6 +69,8 @@ export interface InitialRouteState {
   flowMode: 'l2' | 'l3';
   projectDetailId?: string;
   productDetailId?: string;
+  preResearchTopicKey?: string;
+  preResearchDocKey?: string;
   plmTab?: PlmTabKey;
   plmSubTab?: string;
   plmProductId?: string;
@@ -126,7 +129,7 @@ export function buildNavHash(nextNav: NavKey, plmTab: PlmTabKey = 'bom'): string
 }
 
 const SIMPLE_HASH_NAVS = new Set<string>([
-  'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio',
+  'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio', 'plan-pre-research',
   'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'projects',
   'tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule',
   'reviews', 'waist', 'ptree', 'ttree', 'cbb', 'overview',
@@ -163,6 +166,23 @@ function parseHashRoute(hash: string): InitialRouteState | null {
   if (key === 'ipd-tests') return withQuery({ nav: 'tests', projTab: 'list', flowMode: 'l2' });
   if (key === 'list' || key === 'flow') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l2' });
   if (key === 'flow-l3') return withQuery({ nav: 'projects', projTab: 'list', flowMode: 'l3' });
+  if (baseLower.startsWith('#plan-pre-research/')) {
+    const rawBase = hash.trim().split('?', 1)[0] ?? '';
+    const sub = rawBase.slice('#plan-pre-research/'.length).replace(/\/+$/, '');
+    const [kind, ...rest] = sub.split('/');
+    const rawKey = rest.join('/');
+    if (kind?.toLowerCase() === 'topics' && rawKey) {
+      let decoded = rawKey;
+      try { decoded = decodeURIComponent(rawKey); } catch { /* keep raw */ }
+      return withQuery({ nav: 'plan-pre-research', projTab: 'list', flowMode: 'l2', preResearchTopicKey: decoded });
+    }
+    if (kind?.toLowerCase() === 'docs' && rawKey) {
+      let decoded = rawKey;
+      try { decoded = decodeURIComponent(rawKey); } catch { /* keep raw */ }
+      return withQuery({ nav: 'plan-pre-research', projTab: 'list', flowMode: 'l2', preResearchDocKey: decoded });
+    }
+    return withQuery({ nav: 'plan-pre-research', projTab: 'list', flowMode: 'l2' });
+  }
   if (baseLower.startsWith('#biz-products/')) {
     const rawBase = hash.trim().split('?', 1)[0] ?? '';
     const rawId = rawBase.slice('#biz-products/'.length).replace(/\/+$/, '');
@@ -288,7 +308,7 @@ export function legacyRdTarget(
       cleanPath = cleanPath.slice(0, queryIdx);
     }
   }
-  if (/^\/(?:plm|rd)\/planning(?:\/|$)/i.test(cleanPath)) return '/planning';
+  if (/^\/(?:plm|rd)\/planning(?:\/|$)/i.test(cleanPath) && !/^\/(?:plm|rd)\/planning\/pre-research(?:\/|$)/i.test(cleanPath)) return '/planning';
   if (/^\/(?:(?:plm|rd)\/ipd|rd-workbench|plm)\/flow\/?$/i.test(cleanPath)) return `${normalizedBase}/ipd/projects`;
   if (/^\/(?:plm|rd)\/ipd\/workbox\/?$/i.test(cleanPath)) return `${normalizedBase}/ipd/projects`;
   const adminTab = legacyAdminTab(cleanPath);
@@ -437,6 +457,38 @@ export function readInitialRoute(
           projTab: 'list',
           flowMode: 'l2',
           ...(growthTab ? { growthTab } : {}),
+          ...(searchEntries ? { queryParams: searchEntries } : {}),
+        };
+      }
+      if ((group === 'planning' || group === 'plan') && tab === 'pre-research') {
+        const subKind = rawParts[2]?.toLowerCase();
+        const rawKey = rawParts.slice(3).join('/').replace(/\/+$/, '');
+        if (subKind === 'topics' && rawKey) {
+          let decoded = rawKey;
+          try { decoded = decodeURIComponent(rawKey); } catch { /* keep raw */ }
+          return {
+            nav: 'plan-pre-research',
+            projTab: 'list',
+            flowMode: 'l2',
+            preResearchTopicKey: decoded,
+            ...(searchEntries ? { queryParams: searchEntries } : {}),
+          };
+        }
+        if (subKind === 'docs' && rawKey) {
+          let decoded = rawKey;
+          try { decoded = decodeURIComponent(rawKey); } catch { /* keep raw */ }
+          return {
+            nav: 'plan-pre-research',
+            projTab: 'list',
+            flowMode: 'l2',
+            preResearchDocKey: decoded,
+            ...(searchEntries ? { queryParams: searchEntries } : {}),
+          };
+        }
+        return {
+          nav: 'plan-pre-research',
+          projTab: 'list',
+          flowMode: 'l2',
           ...(searchEntries ? { queryParams: searchEntries } : {}),
         };
       }

@@ -35,6 +35,7 @@ import {
 import type { BuildWorkbenchSheetArgs, SheetState } from './WorkbenchDrawers';
 import { navigateFromCommandPaletteItem, navigateFromWorkboxTarget, WorkbenchMainContent } from './WorkbenchMainContent';
 import { WorkbenchOverlays } from './WorkbenchOverlays';
+import { usePreResearchAccess } from '../pre-research/usePreResearchAccess';
 import { deferPanel } from '../deferPanel';
 import {
   GtmHubView, PlmView, CbbShelfView, InsightsView, ProjectDetailPage,
@@ -107,6 +108,7 @@ function RdWorkbenchView({
   useEffect(() => { injectAllWorkbenchApiClients(apiClient); }, [apiClient]);
 
   const currentUser = useWorkbenchCurrentUser(apiClient);
+  const preResearchAccess = usePreResearchAccess(apiClient);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState<boolean>(false);
   const [overlayHost, setOverlayHost] = useState<HTMLDivElement | null>(null);
   const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null);
@@ -178,6 +180,11 @@ function RdWorkbenchView({
     productDetailId,
     openProductDetail,
     closeProductDetail,
+    preResearchTopicKey,
+    preResearchDocKey,
+    openPreResearchTopic,
+    openPreResearchDoc,
+    closePreResearchDetail,
     growthTab,
     navigateGrowth,
     handleSelectGrowthTab,
@@ -506,6 +513,7 @@ function RdWorkbenchView({
       activeInsightsSubTab={insightsTab}
       collapsed={inInset ? shellCollapsed : collapsed}
       insightsBadgeCount={insightsBadgeCount}
+      preResearchAllowed={preResearchAccess.allowed}
       onSelectNav={handleSelectNav}
       onSelectPlmTab={handleSelectPlmTab}
       onSelectGtmTab={handleSelectGtmTab}
@@ -726,6 +734,13 @@ function RdWorkbenchView({
                   onClickProjectRow={handleClickProjectRow}
                   canWrite={capabilities.canWriteWorkbench}
                   canViewBusinessFinancials={capabilities.canViewBusinessFinancials}
+                  preResearchAllowed={preResearchAccess.allowed}
+                  preResearchAccessLoading={preResearchAccess.loading}
+                  preResearchTopicKey={preResearchTopicKey}
+                  preResearchDocKey={preResearchDocKey}
+                  onOpenPreResearchTopic={openPreResearchTopic}
+                  onOpenPreResearchDoc={openPreResearchDoc}
+                  onClosePreResearchDetail={closePreResearchDetail}
                   productDetailId={productDetailId}
                   routeQuery={routeQuery}
                   onInsightsSummaryChange={updateBadge}
