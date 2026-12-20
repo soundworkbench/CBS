@@ -60,7 +60,12 @@ function activeMenu(domain: WorkbenchDomain, location: string) {
     location,
     location.split('#')[0],
     pathname,
-    ...(pathname === '/rd' && !location.includes('#') ? ['/rd/biz/overview', '/rd/ipd/projects'] : []),
+    ...(pathname === '/plm' && !location.includes('#') ? ['/plm/biz/overview', '/plm/ipd/projects'] : []),
+    ...(pathname === '/rd' && !location.includes('#')
+      ? domain.basePath === '/plm'
+        ? ['/plm/biz/overview', '/plm/ipd/projects']
+        : ['/rd/biz/overview', '/rd/ipd/projects']
+      : []),
     ...(pathname === '/qms' && !location.includes('#') ? ['/qms/dashboard'] : []),
   ].find(path => path && paths.includes(path));
 }

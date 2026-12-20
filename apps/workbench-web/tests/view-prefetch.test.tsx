@@ -372,3 +372,66 @@ it('treats /rd/biz/overview as active RD root when present and falls back to /rd
   expect(legacyOnly).not.toContain('/rd/ipd/projects');
   expect(legacyOnly).toContain('/rd/ipd/tasks');
 });
+
+it('treats /plm/biz/overview as active PLM root when present and falls back to /plm/ipd/projects', async () => {
+  const runPlmRoot = async (plmMenus: WorkbenchDomain['menus']) => {
+    cleanup();
+    for (const unregister of dispose.splice(0)) unregister();
+    const plmDomain: WorkbenchDomain = {
+      id: 'rd', shortName: '产品', group: 'core-process', basePath: '/plm', menus: plmMenus,
+    };
+    const plmPrefetch = vi.fn(async (_path: string) => {});
+    dispose.push(workbenchRegistry.register({ ...plmDomain, prefetch: plmPrefetch }));
+    const plmSession: ShellBootstrap = {
+      viewerKey: 'member-a', domains: [plmDomain], defaultLandingPath: '/plm',
+      preferences: { favorites: [], theme: 'light', defaultHome: null },
+      pending: { count: 0, items: [] },
+    };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const data = url.endsWith('auth:check') ? { id: 'member-a' } : plmSession;
+      return Response.json({ data });
+    }));
+    const client = new APIClient({ onUnauthorized: vi.fn() });
+    render(
+      <APIClientProvider client={client}>
+        <CurrentUserProvider>
+          <MemoryRouter initialEntries={['/plm']}>
+            <WorkbenchAppShell />
+          </MemoryRouter>
+        </CurrentUserProvider>
+      </APIClientProvider>,
+    );
+    await advance(0);
+    await advance(1500);
+    await advance(10);
+    await advance(10);
+    await advance(10);
+    await advance(10);
+    return plmPrefetch.mock.calls.map(([path]) => path);
+  };
+
+  const withOverview = await runPlmRoot([
+    {
+      key: 'biz', label: '经营', path: '/plm/biz',
+      children: [{ key: 'overview', label: '总览', path: '/plm/biz/overview' }],
+    },
+    {
+      key: 'dev', label: '开发', path: '/plm/ipd',
+      children: [{ key: 'projects', label: '项目', path: '/plm/ipd/projects' }],
+    },
+  ]);
+  expect(withOverview).not.toContain('/plm/biz/overview');
+  expect(withOverview).toContain('/plm/ipd/projects');
+
+  const legacyOnly = await runPlmRoot([
+    {
+      key: 'dev', label: '开发', path: '/plm/ipd',
+      children: [
+        { key: 'projects', label: '项目', path: '/plm/ipd/projects' },
+        { key: 'tasks', label: '任务', path: '/plm/ipd/tasks' },
+      ],
+    },
+  ]);
+  expect(legacyOnly).not.toContain('/plm/ipd/projects');
+  expect(legacyOnly).toContain('/plm/ipd/tasks');
+});
