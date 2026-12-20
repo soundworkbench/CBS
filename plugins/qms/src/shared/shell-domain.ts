@@ -13,6 +13,7 @@ export const QMS_WORKBENCH_ICON = 'shield-check' as const;
 export const QMS_ROUTES = {
   root: '/qms',
   dashboard: '/qms/dashboard',
+  inspections: '/qms/inspections',
   ncr: '/qms/ncr',
   capa: '/qms/capa',
   scar: '/qms/scar',
@@ -35,6 +36,13 @@ const QMS_SEARCH_CATALOG: readonly QmsSearchEntry[] = [
     path: QMS_ROUTES.dashboard,
     detail: '质量工作台 · 总览指标与待办概览',
     keywords: ['质量总览', '总览', '质量', 'dashboard', 'qms'],
+  },
+  {
+    id: 'qms:inspections',
+    label: '检验检测',
+    path: QMS_ROUTES.inspections,
+    detail: '问题闭环 · 来料/过程/出货检验、SIP 模板与首批追踪',
+    keywords: ['检验检测', '问题闭环', '来料检验', '过程检验', '出货检验', 'sip', '首批追踪', 'inspections'],
   },
   {
     id: 'qms:ncr',
@@ -239,6 +247,7 @@ export const QMS_SHELL_DOMAIN = {
       path: '/qms/issues',
       icon: 'alert-circle',
       children: [
+        { key: 'inspections', label: '检验检测', path: QMS_ROUTES.inspections },
         { key: 'ncr', label: '不合格品', path: QMS_ROUTES.ncr },
         { key: 'capa', label: '纠正预防', path: QMS_ROUTES.capa },
       ],
