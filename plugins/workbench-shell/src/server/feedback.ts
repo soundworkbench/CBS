@@ -12,6 +12,26 @@ import type { RoleState } from './roles';
 
 export const FEEDBACK_COLLECTION = 'sw_feedback_items';
 
+type FeedbackDatabase = McpDatabase & { on?(event: 'afterSync', listener: () => void): void };
+
+// Some hosts sync the table without the unique index required by ON CONFLICT (code).
+const codeIndexes = new WeakMap<McpDatabase, Promise<void>>();
+
+async function ensureCodeUniqueIndex(db: McpDatabase) {
+  if (db.sequelize.getDialect?.() !== 'postgres') return;
+  const existing = codeIndexes.get(db);
+  if (existing) return existing;
+
+  const ready = db.sequelize.query(
+    'CREATE UNIQUE INDEX IF NOT EXISTS sw_feedback_items_code_uidx ON sw_feedback_items (code)',
+  ).then(() => undefined).catch(error => {
+    codeIndexes.delete(db);
+    throw error;
+  });
+  codeIndexes.set(db, ready);
+  return ready;
+}
+
 function defineFeedback(db: McpDatabase) {
   const field = (name: string, type = 'string', allowNull = false) => ({ name, type, allowNull });
   db.collection({
@@ -24,7 +44,8 @@ function defineFeedback(db: McpDatabase) {
       { name: 'sw_feedback_items_status_created_idx', fields: ['status', 'created_at'] },
     ],
     fields: [
-      { ...field('id'), primaryKey: true }, field('code'), field('reporter_user_id'), field('reporter_roles_json', 'json'),
+      { ...field('id'), primaryKey: true }, { ...field('code'), unique: true },
+      field('reporter_user_id'), field('reporter_roles_json', 'json'),
       field('domain_id'), field('category'), { ...field('status'), defaultValue: 'open' }, field('description', 'text'),
       field('context_json', 'json'), field('attachment_ids_json', 'json'), field('assignee_user_id', 'string', true),
       field('resolution_note', 'text', true), field('resolved_by', 'string', true), field('resolved_at', 'date', true),
@@ -79,8 +100,11 @@ async function notify(app: HostApp, db: McpDatabase, feedback: FeedbackItem, eve
 
 interface Identity { userId: string; state: RoleState }
 
-export function registerFeedback(app: HostApp, db: McpDatabase) {
+export function registerFeedback(app: HostApp, db: FeedbackDatabase) {
   defineFeedback(db);
+  db.on?.('afterSync', () => {
+    void ensureCodeUniqueIndex(db).catch(() => {});
+  });
   serverAttachments(app).registerDomain('feedback', {
     canAccess(actor, record) {
       if (!actor.userId || !actor.roles.length || record.entityType !== 'feedback_item') return false;
@@ -105,10 +129,11 @@ export function registerFeedback(app: HostApp, db: McpDatabase) {
   }
 
   async function create(input: unknown, caller: Identity) {
+    await ensureCodeUniqueIndex(db);
     const feedback = await db.sequelize.transaction(async tx => {
       const actor = await identity(caller, tx);
       const data = createInput.parse(input);
-      const lock = db.sequelize.getDialect() === 'postgres' ? ' FOR UPDATE' : '';
+      const lock = db.sequelize.getDialect?.() === 'postgres' ? ' FOR UPDATE' : '';
       for (const id of data.attachmentIds) {
         const [row] = await query(`SELECT mime_type FROM sw_attachments WHERE id=$1 AND uploaded_by=$2
           AND domain='feedback' AND entity_type='feedback_item' AND deleted_at IS NULL` + lock, [id, actor.userId], tx);

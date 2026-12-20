@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, expect, vi } from 'vitest';
 import { WorkbenchShellPlugin, serverMcpRegistry, type HostApp, type HostDatabase, type McpToolProvider } from '../src/server';
@@ -19,7 +20,9 @@ export async function shellFixture(provider?: McpToolProvider) {
   const users = new Set(roles.keys());
   const definitions = new Map<string, Field[]>();
   const indexes = new Map<string, { name: string; fields: string[]; unique?: boolean }[]>();
+  const events = new EventEmitter();
   const db = {
+    on: events.on.bind(events),
     collection({ name, fields, indexes: keys }: {
       name: string; fields: Field[]; indexes?: { name: string; fields: string[]; unique?: boolean }[];
     }) {
@@ -108,5 +111,6 @@ export async function shellFixture(provider?: McpToolProvider) {
   }
   const logs = () => sql.prepare('SELECT * FROM sw_mcp_audit_logs ORDER BY id').all();
   const limited = () => createMcpGateway(db as unknown as McpDatabase, registry, { read: 1, controlled_write: 1 });
-  return { app, sql, roles, users, logs, guard, actions, allow, context, issue, session, rpc, limited };
+  return { app, sql, roles, users, logs, guard, actions, allow, context, issue, session, rpc, limited,
+    definitions, indexes, events, sequelize: db.sequelize };
 }
