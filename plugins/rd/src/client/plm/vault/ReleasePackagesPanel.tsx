@@ -1,6 +1,13 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import {
+  Checkbox,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../../api/feedback';
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import React, { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   createPlmReleasePkg,
@@ -563,83 +570,85 @@ export function ReleasePackagesPanel({
         </div>
       </div>
 
-      <Table className="cs-table" data-plm-table="release-packages">
-        <thead>
-          <tr>
-            <th>外发包编号</th>
-            <th>供应商</th>
-            <th>动态水印</th>
-            <th className="rd-align-right">文件数</th>
-            <th className="rd-align-right">下载进度</th>
-            <th>有效期</th>
-            <th>状态</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {loading && filteredPkgs.length === 0 ? (
-            <tr>
-              <td colSpan={8} className="plm-empty">
-                正在加载外发受控包…
-              </td>
-            </tr>
-          ) : filteredPkgs.length === 0 ? (
-            <tr>
-              <td colSpan={8} className="plm-empty">
-                暂无供应商外发包记录，点击「生成外发受控包」打包已发布受控图档并附加动态水印
-              </td>
-            </tr>
-          ) : (
-            filteredPkgs.map((pkg) => {
-              const isDl = busyPkgNo === pkg.pkgNo;
-              return (
-                <tr
-                  key={pkg.pkgNo}
-                  className="is-click"
-                  data-plm-pkg-row={pkg.pkgNo}
-                  onClick={() => onSelectPkg(pkg)}
-                >
-                  <td className="rd-col-nowrap">
-                    <span className="plm-code">{pkg.pkgNo}</span>
-                  </td>
-                  <td className="rd-col-nowrap">
-                    <strong>{pkg.supplierName}</strong>
-                  </td>
-                  <td>
-                    <span className="plm-muted rd-cell-clamp-2" style={{ fontSize: 12 }} title={pkg.watermarkText}>
-                      {pkg.watermarkText}
-                    </span>
-                  </td>
-                  <td className="plm-qty rd-align-right rd-col-nowrap">
-                    {pkg.fileIds.length} 份
-                  </td>
-                  <td className="plm-qty rd-align-right rd-col-nowrap">
-                    {pkg.downloadCount}/{pkg.maxDownloads} 次
-                  </td>
-                  <td className="plm-muted rd-col-nowrap">{pkg.expiresAt.slice(0, 10)}</td>
-                  <td className="rd-col-nowrap">{renderPkgStatusBadge(pkg.status)}</td>
-                  <td className="rd-col-nowrap">
-                    {pkg.status === 'active' && pkg.fileIds.length > 0 ? (
-                      <button
-                        type="button"
-                        className="cs-btn cs-btn--secondary plm-btn-xs"
-                        disabled={isDl}
-                        data-plm-pkg-quick-wm={pkg.pkgNo}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onQuickWatermarkedDownload(pkg);
-                        }}
-                      >
-                        {isDl ? '水印生成中…' : '下载水印受控件'}
-                      </button>
-                    ) : <span className="plm-muted">—</span>}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </Table>
+      <div className="cs-table-wrap">
+        <Table className="cs-table" data-plm-table="release-packages" aria-label="外发受控包列表">
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">外发包编号</TableHead>
+              <TableHead scope="col">供应商</TableHead>
+              <TableHead scope="col">动态水印</TableHead>
+              <TableHead scope="col"><span className="rd-align-right rd-col-nowrap">文件数</span></TableHead>
+              <TableHead scope="col"><span className="rd-align-right rd-col-nowrap">下载进度</span></TableHead>
+              <TableHead scope="col">有效期</TableHead>
+              <TableHead scope="col">状态</TableHead>
+              <TableHead scope="col">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {loading && filteredPkgs.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="plm-empty">
+                  正在加载外发受控包…
+                </TableCell>
+              </TableRow>
+            ) : filteredPkgs.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="plm-empty">
+                  暂无供应商外发包记录，点击「生成外发受控包」打包已发布受控图档并附加动态水印
+                </TableCell>
+              </TableRow>
+            ) : (
+              filteredPkgs.map((pkg) => {
+                const isDl = busyPkgNo === pkg.pkgNo;
+                return (
+                  <TableRow
+                    key={pkg.pkgNo}
+                    className="is-click"
+                    data-plm-pkg-row={pkg.pkgNo}
+                    onClick={() => onSelectPkg(pkg)}
+                  >
+                    <TableCell className="rd-col-nowrap">
+                      <span className="plm-code">{pkg.pkgNo}</span>
+                    </TableCell>
+                    <TableCell className="rd-col-nowrap">
+                      <strong>{pkg.supplierName}</strong>
+                    </TableCell>
+                    <TableCell>
+                      <span className="plm-muted rd-cell-clamp-2" style={{ fontSize: 12 }} title={pkg.watermarkText}>
+                        {pkg.watermarkText}
+                      </span>
+                    </TableCell>
+                    <TableCell className="plm-qty rd-col-nowrap">
+                      <span className="rd-align-right rd-col-nowrap">{pkg.fileIds.length} 份</span>
+                    </TableCell>
+                    <TableCell className="plm-qty rd-col-nowrap">
+                      <span className="rd-align-right rd-col-nowrap">{pkg.downloadCount}/{pkg.maxDownloads} 次</span>
+                    </TableCell>
+                    <TableCell className="plm-muted rd-col-nowrap">{pkg.expiresAt.slice(0, 10)}</TableCell>
+                    <TableCell className="rd-col-nowrap">{renderPkgStatusBadge(pkg.status)}</TableCell>
+                    <TableCell className="rd-col-nowrap">
+                      {pkg.status === 'active' && pkg.fileIds.length > 0 ? (
+                        <button
+                          type="button"
+                          className="cs-btn cs-btn--secondary plm-btn-xs"
+                          disabled={isDl}
+                          data-plm-pkg-quick-wm={pkg.pkgNo}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onQuickWatermarkedDownload(pkg);
+                          }}
+                        >
+                          {isDl ? '水印生成中…' : '下载水印受控件'}
+                        </button>
+                      ) : <span className="plm-muted">—</span>}
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   );
 }

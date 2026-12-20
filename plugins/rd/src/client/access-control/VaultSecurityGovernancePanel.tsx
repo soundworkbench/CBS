@@ -77,15 +77,19 @@ function InventoryOverview({ inventory }: { inventory: Inventory }) {
 
 function ProductLedger({ inventory }: { inventory: Inventory }) {
   if (!inventory.totalFiles) return null;
+  const numericThStyle: React.CSSProperties = { ...thStyle, ...numericCell, whiteSpace: 'nowrap' };
+  const numericTdStyle: React.CSSProperties = { ...tdStyle, ...numericCell, whiteSpace: 'nowrap' };
   return (
     <section style={{ ...cardStyle, minWidth: 0 }}>
       <h3 className="text-sm font-semibold">产品空间 · 加密件清零台账</h3>
-      <div role="region" aria-label="按产品空间统计图档">
-        <Table aria-label="按产品空间统计图档">
+      <div role="region" aria-label="按产品空间统计图档" style={{ overflowX: 'auto' }}>
+        <Table aria-label="按产品空间统计图档" style={{ width: '100%' }}>
           <TableHeader><TableRow>
-            <TableHead style={thStyle}>产品空间</TableHead>
+            <TableHead scope="col" style={thStyle}>产品空间</TableHead>
             {['存量', '明文', '待替换', '待核验', '明文占比'].map(label => (
-              <TableHead key={label} className="rd-align-right" style={{ ...thStyle, ...numericCell }}>{label}</TableHead>
+              <TableHead scope="col" key={label} style={numericThStyle}>
+                <span className="rd-align-right rd-col-nowrap">{label}</span>
+              </TableHead>
             ))}
           </TableRow></TableHeader>
           <TableBody>
@@ -98,7 +102,9 @@ function ProductLedger({ inventory }: { inventory: Inventory }) {
                 </TableCell>
                 {[row.totalCount, row.plaintextCount, row.pendingEncryptedCount, row.unverifiedCount,
                   percent(row.plaintextCount, row.totalCount)].map((value, index) => (
-                  <TableCell key={index} className="rd-align-right" style={{ ...tdStyle, ...numericCell }}>{value}</TableCell>
+                  <TableCell key={index} style={numericTdStyle}>
+                    <span className="rd-align-right rd-col-nowrap">{value}</span>
+                  </TableCell>
                 ))}
               </TableRow>
             ))}

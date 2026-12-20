@@ -453,15 +453,15 @@ export function PlmVaultPanel({
                 onClick={() => { setByPackage(Boolean(i)); selectNode(); }}>{name}</button>)}
           </div>
           <button type="button" aria-pressed={!node && !branchOnly} disabled={branchOnly && !snapshot}
-            onClick={() => selectNode()}><Folder size={14} />全部图档<span>{(vaultTotal ?? vaultFiles.length).toLocaleString('zh-CN')}</span></button>
+            onClick={() => selectNode()}><Folder size={14} /><span className="plm-node-label">全部图档</span><span className="plm-node-count">{(vaultTotal ?? vaultFiles.length).toLocaleString('zh-CN')}</span></button>
           {branch && (branch.rows.length > 0 || branchOnly) && <button type="button" aria-pressed={branchOnly}
             onClick={() => selectNode(undefined, branch.name === 'main')}>
-            <Folder size={14} />{branch.name === 'main' ? '主线快照' : '分支文件'}<span>{branch.rows.length}</span>
+            <Folder size={14} /><span className="plm-node-label">{branch.name === 'main' ? '主线快照' : '分支文件'}</span><span className="plm-node-count">{branch.rows.length}</span>
           </button>}
           {directory?.error && <small>{directory.error}</small>}
           {[...nodes].map(([key, item]) => <button type="button" key={key} disabled={branchOnly && !snapshot}
             aria-pressed={!branchOnly && nodeKey === key} onClick={() => selectNode(key)} title={item.label}>
-            <Folder size={14} /><span className="plm-node-label">{item.label}</span><span>{item.count}</span>
+            <Folder size={14} /><span className="plm-node-label">{item.label}</span><span className="plm-node-count">{item.count}</span>
           </button>)}
         </nav>
         <div style={{ minWidth: 0 }}>
@@ -531,8 +531,9 @@ export function PlmVaultPanel({
 const libraryStyle = `
 .plm-library {display:grid;grid-template-columns:clamp(168px,16%,240px) minmax(0,1fr);align-items:start}
 .plm-catalog {padding:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:74vh;overflow:auto}
-.plm-catalog>button {display:flex;align-items:center;gap:6px;padding:8px;border:0;border-radius:6px;color:inherit;background:transparent;cursor:pointer;font-size:13px}
-.plm-catalog>button>span:last-child {margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}
+.plm-catalog>button {display:flex;align-items:center;gap:6px;width:100%;min-width:0;text-align:left;padding:8px;border:0;border-radius:6px;color:inherit;background:transparent;cursor:pointer;font-size:13px}
+.plm-catalog>button>.plm-node-label {min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plm-catalog>button>span:last-child,.plm-catalog>button>.plm-node-count {margin-left:auto;white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}
 .plm-catalog>button:hover,.plm-library button[aria-pressed=true] {background:var(--muted);color:var(--primary)}
 .plm-catalog svg {flex-shrink:0}
 .plm-node-label {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

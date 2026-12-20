@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Maximize2 } from 'lucide-react';
 import type { PlmVaultFile } from '../../../shared/plm/vault';
 import { parseVaultFileNote, vaultLevelLabel } from '../../../shared/plm/vault';
-import { isTerminalEncryptedHeader, isTerminalEncryptedJsonPayload, previewKind } from '../../../shared/drawingPreview';
+import { isTerminalEncryptedHeader, isTerminalEncryptedJsonPayload } from '../../../shared/drawingPreview';
 import { useWorkbenchCapabilities } from '../../access-control/AccessControlContext';
 import { OverlayHostContext } from '../../ui/Overlay';
 import { deferPanel } from '../../deferPanel';
 import { RdSelect } from '../../ui/RdSelect';
 import { VaultSheet } from './VaultSheet';
-import { requestPreview } from './VaultThumbnail';
+import { getVaultPreviewBlockReason, requestPreview } from './VaultThumbnail';
 import { formatBytes, renderVaultLifecycleBadge, templateNumber } from './vaultShared';
 import type { VaultFilesTableProps } from './VaultFilesTable';
 import type { DrawingDiffSummaryPayload, DrawingDiffKind } from '../../../shared/drawing-diff/types';
@@ -109,11 +109,12 @@ export function VaultFileDetail({ file, table, close, isolated, onEncrypted }: {
     }
     return res;
   }, [file.fileId, onEncrypted]);
-  const previewable = !!previewKind(file.fileName);
+  const previewBlock = getVaultPreviewBlockReason(file, pkg);
+  const canFullPreview = !previewBlock;
   return <VaultSheet title={file.fileName} wide={full || compare} onClose={close}
     tools={compare ? <button className="cs-btn" onClick={() => setCompare(false)}>返回详情</button> :
-      <button type="button" className="cs-btn" style={{ border: 0, background: 'transparent' }}
-        onClick={() => setFull(!full)}><Maximize2 size={14} />{full ? '返回详情' : '完整看图'}</button>}>
+      canFullPreview ? <button type="button" className="cs-btn" style={{ border: 0, background: 'transparent' }}
+        onClick={() => setFull(!full)}><Maximize2 size={14} />{full ? '返回详情' : '完整看图'}</button> : undefined}>
     {compare && base ? <>
       <RdSelect aria-label="历史版本" value={base.id} onValueChange={v => setBaseId(Number(v))}
         options={others.map(f => ({ value: f.id, label: f.version }))} />
@@ -129,7 +130,11 @@ export function VaultFileDetail({ file, table, close, isolated, onEncrypted }: {
             onClick={() => { close(); onOpenUploadDrawer(canRevise ? file : replacement); }}>明文重传</button>}
           {!canManageVault && canWrite && branch && <button type="button" className="cs-btn cs-btn--secondary"
             disabled={branch.busy || !!branch.error} onClick={() => { close(); branch.upload(path); }}>在设计分支重传明文</button>}
-        </div> : !previewable ? <div className="plm-empty">此格式需在桌面端查看原件</div> :
+        </div> : previewBlock ? <div className="plm-empty" data-plm-vault-preview-blocked={previewBlock.code}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, height: '100%', padding: 24, textAlign: 'center' }}>
+          <strong>{previewBlock.title}</strong>
+          <p style={{ margin: 0 }}>{previewBlock.message}</p>
+        </div> :
           host && <OverlayHostContext.Provider value={host}>
             <Preview file={fileRef(file)} request={request}
               siblings={table.filteredFiles.filter(f => file.sapCode && f.sapCode === file.sapCode).map(fileRef)}
