@@ -796,6 +796,12 @@ const PRE_RESEARCH_CSS = `
   color: #111827;
 }
 .cry-rd-root .pr-report-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: auto;
+  min-width: 0;
   height: 32px;
   max-width: 420px;
   padding: 0 10px;
@@ -805,6 +811,7 @@ const PRE_RESEARCH_CSS = `
   color: #111827;
   font-size: 13px;
   font-weight: 500;
+  cursor: pointer;
 }
 .cry-rd-root .pr-report-iframe-host {
   border: 1px solid #e5e7eb;

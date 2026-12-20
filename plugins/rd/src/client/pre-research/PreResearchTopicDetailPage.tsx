@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { WorkbenchPage } from '@soundworkbench/workbench-kit/patterns';
 import { ArrowLeft, ExternalLink, FileText, Lock, RefreshCw } from 'lucide-react';
+import { RdSelect } from '../ui/RdSelect';
 import { TabList } from '../ui/TabList';
 import {
   fetchPreResearchDocumentMeta,
@@ -298,19 +299,18 @@ export function PreResearchTopicDetailPage({
                     <div className="pr-report-bar">
                       <div className="pr-report-bar-left">
                         {primaryReports.length > 1 ? (
-                          <select
-                            className="pr-report-select"
-                            aria-label="切换主报告"
-                            data-pr-report-selector="true"
-                            value={activeReport.docKey}
-                            onChange={(e) => setSelectedReportKey(e.target.value)}
-                          >
-                            {primaryReports.map((doc) => (
-                              <option key={doc.docKey} value={doc.docKey}>
-                                {`${mapPreResearchCategoryLabel(doc.category)} · ${doc.title}`}
-                              </option>
-                            ))}
-                          </select>
+                          <span data-pr-report-selector="true">
+                            <RdSelect
+                              className="pr-report-select"
+                              aria-label="切换主报告"
+                              value={activeReport.docKey}
+                              options={primaryReports.map((doc) => ({
+                                value: doc.docKey,
+                                label: `${mapPreResearchCategoryLabel(doc.category)} · ${doc.title}`,
+                              }))}
+                              onValueChange={(next) => setSelectedReportKey(next)}
+                            />
+                          </span>
                         ) : (
                           <div className="pr-report-title-wrap">
                             <span className="pr-tag pr-tag--brand">

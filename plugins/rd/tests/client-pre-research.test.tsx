@@ -16,6 +16,7 @@ import { PreResearchMarkdown, parseMarkdownDocument } from '../src/client/pre-re
 import { LegacyNavigation } from '../src/client/components/Sidebar';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/workbenchRoutes';
+import { chooseOption, inspectOptions } from './rd-select';
 
 vi.mock('@nocobase/client', () => ({ Plugin: class {}, useAPIClient: () => null }));
 
@@ -641,12 +642,15 @@ describe('Issue #527 Pre-Research Topic Detail, Roadmap Normalization & Category
       />,
     );
 
-    const selector = await screen.findByLabelText('切换主报告') as HTMLSelectElement;
-    expect(selector.value).toBe('doc-feasibility');
-    expect(Array.from(selector.options).map((o) => o.value)).toEqual(['doc-feasibility', 'doc-explainer', 'doc-concept']);
+    const selector = await screen.findByRole('combobox', { name: '切换主报告' });
+    expect(selector.getAttribute('data-value')).toBe('doc-feasibility');
+    expect(container.querySelector('[data-pr-report-selector="true"]')).toBeTruthy();
+    expect(container.querySelectorAll('select').length).toBe(0);
+    const reportOptions = await inspectOptions(selector);
+    expect(reportOptions.map((o) => o.value)).toEqual(['doc-feasibility', 'doc-explainer', 'doc-concept']);
 
     // Switch to MD concept report and verify inline Markdown rendering
-    fireEvent.change(selector, { target: { value: 'doc-concept' } });
+    await chooseOption(selector, 'doc-concept');
     await waitFor(() => {
       expect(container.querySelector('[data-pr-report-md="true"] strong')?.textContent).toBe('构想摘要');
     });
