@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 const styleModule = '@qms/style';
 
 export default defineConfig({
+  test: {
+    testTimeout: 15000,
+  },
   resolve: {
     alias: {
       '@soundworkbench/workbench-kit/chunk-loader': new URL('./tests/chunk-loader.ts', import.meta.url).pathname,

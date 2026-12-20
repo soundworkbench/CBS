@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState, type ComponentType } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -21,6 +21,7 @@ import {
   WorkbenchPageHeader,
   WorkbenchStatCard,
   WorkbenchStatGrid,
+  WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   DEFAULT_QMS_ROLE_LABEL,
@@ -33,8 +34,11 @@ import {
   QMS_ECN_STATUS_LABELS,
   type QmsDashboardSummary,
   type QmsEcnStatus,
+  type QmsInspectionAnalytics,
 } from '../../shared/types';
 import { fetchQmsDashboardSummary } from '../api';
+import type { DashboardAnalyticsPanelProps } from './DashboardAnalyticsPanel';
+import type { DashboardProofsApi, DashboardProofsPanelProps } from './DashboardProofsPanel';
 
 export interface QmsPageProps {
   readonly roleLabel?: string;
@@ -43,8 +47,20 @@ export interface QmsPageProps {
 
 export interface DashboardPageProps extends QmsPageProps {
   readonly summaryFetcher?: (signal?: AbortSignal) => Promise<QmsDashboardSummary>;
+  readonly analyticsFetcher?: (signal?: AbortSignal) => Promise<QmsInspectionAnalytics>;
+  readonly proofsApi?: Partial<DashboardProofsApi>;
+  readonly AnalyticsPanel?: ComponentType<DashboardAnalyticsPanelProps>;
+  readonly ProofsPanel?: ComponentType<DashboardProofsPanelProps>;
   readonly onNavigate?: (path: string) => void;
 }
+
+type DashboardTabKey = 'overview' | 'analytics' | 'proofs';
+
+const DASHBOARD_TABS: readonly { key: DashboardTabKey; label: string }[] = [
+  { key: 'overview', label: '态势总览' },
+  { key: 'analytics', label: '良率柏拉图' },
+  { key: 'proofs', label: '裁决凭证' },
+];
 
 function ecnTone(status: QmsEcnStatus): 'ok' | 'warn' | 'info' | 'neutral' {
   if (status === 'released') return 'ok';
@@ -57,8 +73,13 @@ export function DashboardPage({
   roleLabel = DEFAULT_QMS_ROLE_LABEL,
   capabilities: _capabilities = EMPTY_QMS_CAPABILITIES,
   summaryFetcher = fetchQmsDashboardSummary,
+  analyticsFetcher,
+  proofsApi,
+  AnalyticsPanel,
+  ProofsPanel,
   onNavigate,
 }: DashboardPageProps) {
+  const [activeTab, setActiveTab] = useState<DashboardTabKey>('overview');
   const [summary, setSummary] = useState<QmsDashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,22 +127,43 @@ export function DashboardPage({
     <WorkbenchPage as="main">
       <WorkbenchPageHeader
         title="质量总览"
-        description="实时聚合不合格品（NCR）、防爆安全件红灯、8D/CAPA、供应改善（SCAR）与 PLM 工程变更门控态势"
+        description="实时聚合不合格品（NCR）、防爆安全件红灯、8D/CAPA、供应改善（SCAR）、检验良率柏拉图与不可变裁决凭证"
         badge={<StatusPill tone="ok">实时聚合</StatusPill>}
         primaryAction={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadSummary()}
-            disabled={loading}
-          >
-            <RefreshCw size={14} aria-hidden />
-            刷新态势
-          </Button>
+          activeTab === 'overview' ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadSummary()}
+              disabled={loading}
+            >
+              <RefreshCw size={14} aria-hidden />
+              刷新态势
+            </Button>
+          ) : undefined
         }
       />
 
-      {loading && !summary ? (
+      <WorkbenchTabs
+        label="质量总览视图切换"
+        items={DASHBOARD_TABS}
+        value={activeTab}
+        onChange={(nextKey) => setActiveTab(nextKey as DashboardTabKey)}
+      />
+
+      {activeTab === 'analytics' ? (
+        AnalyticsPanel ? (
+          <AnalyticsPanel analyticsFetcher={analyticsFetcher} />
+        ) : (
+          <WorkbenchEmpty message="良率分析模块未挂载" />
+        )
+      ) : activeTab === 'proofs' ? (
+        ProofsPanel ? (
+          <ProofsPanel api={proofsApi} />
+        ) : (
+          <WorkbenchEmpty message="裁决凭证模块未挂载" />
+        )
+      ) : loading && !summary ? (
         <WorkbenchLoading message="正在汇总实时质量指标…" />
       ) : error && !summary ? (
         <WorkbenchError

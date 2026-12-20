@@ -2,6 +2,9 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
   QMS_AUDIT_READ_ROLES,
+  QMS_ALL_ACCESS_ROLES,
+  QMS_INSPECTION_READ_ROLES,
+  QMS_INSPECTION_WRITE_ROLES,
   QMS_ECR_ROLES,
   QMS_SYNC_ROLES,
   QMS_CAPA_WRITE_ROLES,
@@ -12,6 +15,7 @@ import {
   QMS_VOID_NCR_ROLES,
 } from '../shared/roles';
 import {
+  type TrustedQmsActor,
   listQmsAuditLogs,
   QMS_RESTRICTED_REST_COLLECTIONS,
   QmsAccessError,
@@ -19,7 +23,17 @@ import {
   resolveTrustedQmsActor,
 } from './access-control';
 import { lookupPartPlmContext, requireBridge, type PlmBridge } from './plm-bridge';
+import { backfillPlmQualityIssue, syncPlmEscalatedIssues } from './plm-bridge/issues';
+import {
+  createRmaCase, escalateRmaToCapa, generateRmaExternalReport, getRmaCase,
+  listRmaCases, recordRmaStatusSync, updateRmaTeardown,
+} from './services/rma';
 import { syncPlmDocReleases } from './plm-bridge/training';
+import { getDecisionProof, listDecisionProofs, verifyDecisionProof } from './services/decisionProof';
+import { createFirstLotTrack, listFirstLotTracks, verifyFirstLotTrack } from './services/firstLot';
+import { inspectionAnalytics } from './services/inspectionAnalytics';
+import { createInspection, escalateInspectionToNcr, getInspection, listInspections } from './services/inspections';
+import { listSipTemplates, saveSipTemplate, suggestInspectionMode } from './services/sip';
 import { resolveQmsBlueprintHtml } from './blueprint';
 import {
   cancelScarRecord,
@@ -109,7 +123,59 @@ function handleActionError(ctx: ActionContext, err: unknown, fallbackMessage: st
 }
 
 export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) => PlmBridge | undefined = () => undefined) {
+  function inspectionAction(
+    method: 'GET' | 'POST',
+    run: (params: Record<string, unknown>, actor: TrustedQmsActor, ctx: ActionContext) => Promise<unknown>,
+    status = 200,
+    roles: readonly string[] = method === 'GET' ? QMS_INSPECTION_READ_ROLES : QMS_INSPECTION_WRITE_ROLES,
+  ) {
+    return async (ctx: ActionContext, next: () => Promise<void>) => {
+      try {
+        if (requestMethod(ctx) !== method) throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '请求方法不支持');
+        const read = method === 'GET';
+        const actor = await requireQmsRole(ctx, db, roles);
+        ctx.set?.('Cache-Control', 'no-store');
+        sendJson(ctx, await run(read ? readParams(ctx) : readBody(ctx), actor, ctx), status);
+      } catch (err) {
+        handleActionError(ctx, err, '质量操作失败');
+      }
+      await next();
+    };
+  }
+
   return {
+    listRmaCases: inspectionAction('GET', q => listRmaCases(db, q)),
+    getRmaCase: inspectionAction('GET', q => getRmaCase(db, q)),
+    createRmaCase: inspectionAction('POST', async (p, actor, ctx) => ({
+      item: await createRmaCase(db, actor, p, bridgeFor(ctx)),
+    }), 201),
+    updateRmaTeardown: inspectionAction('POST', async (p, actor) => ({ item: await updateRmaTeardown(db, actor, p) })),
+    escalateRmaToCapa: inspectionAction('POST', (p, actor) => escalateRmaToCapa(db, actor, p), 201),
+    generateRmaExternalReport: inspectionAction('POST', (p, actor) => generateRmaExternalReport(db, actor, p)),
+    recordRmaStatusSync: inspectionAction('POST', async (p, actor) => ({ item: await recordRmaStatusSync(db, actor, p) })),
+    syncPlmEscalatedIssues: inspectionAction('POST', (p, actor, ctx) =>
+      syncPlmEscalatedIssues(db, actor, p, bridgeFor(ctx)), 200, QMS_CAPA_WRITE_ROLES),
+    backfillPlmQualityIssue: inspectionAction('POST', (p, actor, ctx) =>
+      backfillPlmQualityIssue(db, actor, p, bridgeFor(ctx)), 200, QMS_CAPA_WRITE_ROLES),
+
+    listDecisionProofs: inspectionAction('GET', q => listDecisionProofs(db, q)),
+    getDecisionProof: inspectionAction('GET', async q => ({ item: await getDecisionProof(db, q) })),
+    verifyDecisionProof: inspectionAction('GET', q => verifyDecisionProof(db, q)),
+    listSipTemplates: inspectionAction('GET', q => listSipTemplates(db, q)),
+    createSipTemplate: inspectionAction('POST', async (p, actor) => ({ item: await saveSipTemplate(db, actor, p, false) }), 201),
+    updateSipTemplate: inspectionAction('POST', async (p, actor) => ({ item: await saveSipTemplate(db, actor, p, true) })),
+    suggestInspectionMode: inspectionAction('GET', (q, actor, ctx) => suggestInspectionMode(db, q, bridgeFor(ctx))),
+    listInspections: inspectionAction('GET', q => listInspections(db, q)),
+    getInspection: inspectionAction('GET', async q => ({ item: await getInspection(db, q) })),
+    createInspection: inspectionAction('POST', async (p, actor, ctx) => ({
+      item: await createInspection(db, actor, p, bridgeFor(ctx)),
+    }), 201),
+    escalateInspectionToNcr: inspectionAction('POST', (p, actor) => escalateInspectionToNcr(db, actor, p), 201),
+    listFirstLotTracks: inspectionAction('GET', q => listFirstLotTracks(db, q)),
+    createFirstLotTrack: inspectionAction('POST', async (p, actor) => ({ item: await createFirstLotTrack(db, actor, p) }), 201),
+    verifyFirstLotTrack: inspectionAction('POST', async (p, actor) => ({ item: await verifyFirstLotTrack(db, actor, p) })),
+    inspectionAnalytics: inspectionAction('GET', () => inspectionAnalytics(db)),
+
     lookupPartPlmContext: async (ctx: ActionContext, next: () => Promise<void>) => {
       try {
         if (requestMethod(ctx) !== 'GET') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '物料画像仅支持 GET 请求');
@@ -183,7 +249,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db);
+        const actor = await requireQmsRole(ctx, db, [...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES]);
         if (typeof ctx.set === 'function') {
           ctx.set('Cache-Control', 'no-store');
         }
@@ -526,7 +592,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           return;
         }
         const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
-        const item = await updateCapaRecord(db, actor, readBody(ctx));
+        const item = await updateCapaRecord(db, actor, readBody(ctx), bridgeFor(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
         handleActionError(ctx, err, '更新 8D/CAPA 失败');
@@ -545,8 +611,15 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           return;
         }
         const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
-        const item = await closeCapaRecord(db, actor, readBody(ctx), bridgeFor(ctx));
-        sendJson(ctx, { item }, 200);
+        const input = readBody(ctx);
+        const bridge = bridgeFor(ctx);
+        const item = await closeCapaRecord(db, actor, input, bridge);
+        // The remote action runs after local commit. Manual retries use the same server-owned key.
+        const backfill = input.backfillPlm === true && item.linkedPlmIssueCode
+          ? await backfillPlmQualityIssue(db, actor, { capaId: item.id }, bridge)
+            .catch(error => ({ deferred: true, code: error instanceof QmsAccessError ? error.code : 'BACKFILL_FAILED' }))
+          : undefined;
+        sendJson(ctx, { item, ...(backfill && { backfill }) }, 200);
       } catch (err) {
         handleActionError(ctx, err, 'CAPA 结案失败');
       }
@@ -907,7 +980,6 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
 
 /**
  * Middleware enforcing Fail-Closed REST restriction on all QMS collections
- * (`qms_audit_logs`, `qms_ncr`, `qms_mrb_reviews`, `qms_capa`):
  * - Anonymous -> 401
  * - Ordinary roles on native REST read/write -> 403 (must use governed `/api/qmsWorkbench:*` actions)
  */
