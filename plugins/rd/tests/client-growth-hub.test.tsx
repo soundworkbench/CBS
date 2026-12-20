@@ -456,11 +456,11 @@ describe('Track 3A Growth Hub (6 Tabs + Scope + Non-Additive Lead + Sandbox + Id
     expect(container.textContent).toContain('REQ-PLR-901-ABCD1234');
     expect(container.textContent).toContain('TSK-PLR-901-R1-ABCD1234');
 
-    // Click inbox jump link -> navigates to /rd/ipd/tasks?taskCode=...
+    // Click inbox jump link -> navigates to /plm/ipd/tasks?taskCode=...
     const taskLink = container.querySelector<HTMLAnchorElement>('[data-growth-task-link="TSK-PLR-901-R1-ABCD1234"]');
-    expect(taskLink?.getAttribute('href')).toBe('/rd/ipd/tasks?taskCode=TSK-PLR-901-R1-ABCD1234');
+    expect(taskLink?.getAttribute('href')).toBe('/plm/ipd/tasks?taskCode=TSK-PLR-901-R1-ABCD1234');
     fireEvent.click(taskLink!);
-    expect(onNavigatePath).toHaveBeenCalledWith('/rd/ipd/tasks?taskCode=TSK-PLR-901-R1-ABCD1234');
+    expect(onNavigatePath).toHaveBeenCalledWith('/plm/ipd/tasks?taskCode=TSK-PLR-901-R1-ABCD1234');
 
     // 2nd submit with same idempotency_key surfaces idempotentHit badge without duplicating rows
     await act(async () => {

@@ -261,7 +261,7 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     expect(screen.getByRole('heading', { level: 1, name: '经营总览' })).toBeTruthy();
     expect(screen.getByTestId('rd-cockpit-open-gaps-btn').textContent).toContain('数据缺口清单');
     fireEvent.click(screen.getByRole('button', { name: '全部产品' }));
-    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/biz/products');
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/plm/biz/products');
 
     // Layer 1: 4 North Star KPI cards with inline mini sparklines
     const layer1 = screen.getByTestId('ck-layer-1');
@@ -286,7 +286,7 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     const devStageBtn = screen.getByTestId('ck-funnel-开发');
     expect(devStageBtn.textContent).toContain('延期 2');
     fireEvent.click(devStageBtn);
-    expect(onNavigatePath).toHaveBeenCalledWith('/rd/ipd/projects?stage=%E5%BC%80%E5%8F%91');
+    expect(onNavigatePath).toHaveBeenCalledWith('/plm/ipd/projects?stage=%E5%BC%80%E5%8F%91');
 
     // Layer 3: 5 canonical product lines lifecycle stacked bar + 30d R&D hours donut & ranking
     const linesCard = screen.getByTestId('ck-line-lifecycle');
@@ -303,17 +303,17 @@ describe('Track 2B: product-cockpit (4-Layer BizOverviewView & DataGapPanel)', (
     expect(reviewsCard.textContent).toContain('TR4A 技术评审');
     expect(reviewsCard.textContent).toContain('延期 5 天');
     fireEvent.click(within(reviewsCard).getByRole('button', { name: /查看全部/ }));
-    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/ipd/reviews');
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/plm/ipd/reviews');
 
     const insightsCard = screen.getByTestId('ck-action-insights');
     expect(insightsCard.textContent).toContain('声像防爆认证补齐建议');
     fireEvent.click(within(insightsCard).getByRole('button', { name: /查看全部/ }));
-    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/insights');
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/plm/insights');
 
     const risksCard = screen.getByTestId('ck-action-risks');
     expect(risksCard.textContent).toContain('关键 MEMS 传感器交期波动');
     fireEvent.click(within(risksCard).getByRole('button', { name: /查看全部/ }));
-    expect(onNavigatePath).toHaveBeenLastCalledWith('/rd/ipd/risks');
+    expect(onNavigatePath).toHaveBeenLastCalledWith('/plm/ipd/risks');
 
     // DataGapDrawer opens from header button
     fireEvent.click(screen.getByTestId('rd-cockpit-open-gaps-btn'));

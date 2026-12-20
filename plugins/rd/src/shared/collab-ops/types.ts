@@ -45,7 +45,7 @@ export type DeliveryMode = (typeof DELIVERY_MODES)[number];
 
 export const COMMENT_MAX_BODY_LENGTH = 4000;
 export const COMMENT_DELETED_PLACEHOLDER = '该评论已撤回';
-export const DEFAULT_WORKBENCH_BASE_URL = 'https://app.example.com/rd-workbench';
+export const DEFAULT_WORKBENCH_BASE_URL = 'https://app.example.com/plm';
 
 export const COLLAB_ENTITY_LABELS: Readonly<Record<EscalationEntityType, string>> = {
   project: '研发项目',

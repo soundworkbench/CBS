@@ -59,7 +59,7 @@ export interface ComplaintCard {
   collaborators: string[];
 }
 export function complaintLink(id: number) {
-  return '/rd/issues?tab=complaints&complaintId=' + id;
+  return '/plm/issues?tab=complaints&complaintId=' + id;
 }
 export function maskCustomer(alias?: string) {
   const chars = Array.from(alias?.trim() || '');

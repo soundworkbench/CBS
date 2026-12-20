@@ -136,8 +136,8 @@ export function OverviewView({
     }
     if (typeof window !== 'undefined') {
       try {
-        if (window.location.pathname !== '/rd/biz/overview') {
-          window.history.pushState(window.history.state, '', '/rd/biz/overview');
+        if (window.location.pathname !== '/plm/biz/overview') {
+          window.history.pushState(window.history.state, '', '/plm/biz/overview');
           window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
         }
       } catch {

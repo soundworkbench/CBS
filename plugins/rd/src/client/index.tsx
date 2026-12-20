@@ -61,7 +61,7 @@ function WorkbenchPinnedShortcut() {
       }}
       onClick={() => {
         if (typeof window !== 'undefined') {
-          window.location.href = '/rd-workbench';
+          window.location.href = '/plm';
         }
       }}
     >
@@ -99,7 +99,7 @@ function WorkbenchPluginSettingsPage() {
         }}
         onClick={() => {
           if (typeof window !== 'undefined') {
-            window.location.href = '/rd-workbench';
+            window.location.href = '/plm';
           }
         }}
       >
@@ -137,8 +137,10 @@ export class PluginRdWorkbenchClient extends Plugin {
       prefetch: createPrefetch(shell.viewerV1, hostApiClient, preloadRoute),
     } : {});
 
-    // 1. Register dedicated /rd-workbench and /rd-workbench/:tab routes
+    // 1. Register /plm primary routes and legacy /rd, /rd-workbench compatibility routes
     if (this.app?.router && typeof this.app.router.add === 'function') {
+      this.app.router.add('plm-shell', { path: '/plm', Component: RdWorkbenchApp });
+      this.app.router.add('plm-shell-subpath', { path: '/plm/*', Component: RdWorkbenchApp });
       this.app.router.add('rd-shell', { path: '/rd', Component: RdWorkbenchApp });
       this.app.router.add('rd-shell-subpath', { path: '/rd/*', Component: RdWorkbenchApp });
       this.app.router.add('rd-workbench', {
@@ -147,6 +149,10 @@ export class PluginRdWorkbenchClient extends Plugin {
       });
       this.app.router.add('rd-workbench-tab', {
         path: '/rd-workbench/:tab',
+        Component: RdWorkbenchApp,
+      });
+      this.app.router.add('rd-workbench-subpath', {
+        path: '/rd-workbench/*',
         Component: RdWorkbenchApp,
       });
     }

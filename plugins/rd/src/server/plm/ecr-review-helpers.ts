@@ -250,7 +250,7 @@ export function buildEcrNotifyPreview(
     ),
   );
   const effectiveDepts = departments.length > 0 ? departments : ['研发部', '质量部 (DQE/SQE)'];
-  const deepLink = `/rd/plm/ecn?subTab=ecr&ecrNo=${encodeURIComponent(ecr.ecrNo)}`;
+  const deepLink = `/plm/plm/ecn?subTab=ecr&ecrNo=${encodeURIComponent(ecr.ecrNo)}`;
 
   const deliveryMode: PlmEcrNotifyDeptMapping['deliveryMode'] = isHistoricalImport
     ? 'live_disabled'

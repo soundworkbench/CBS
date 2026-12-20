@@ -120,7 +120,7 @@ export async function remindMissing(db: Database, actor: Wave4ReadinessActor, bo
     const outcome = await dispatchFeishuCardSafely(db, {
       dedupeKey: 'timesheet:' + summary.yesterday + ':' + userId,
       entityType: 'timesheet', entityId: summary.yesterday, escalationLevel: 'L2_overdue',
-      recipientName: '研发成员', recipientOpenId, deepLink: '/rd/ipd/timesheet',
+      recipientName: '研发成员', recipientOpenId, deepLink: '/plm/ipd/timesheet',
       metadata: { actorId: actor.userId },
       card: {
         schema: '2.0', config: { wide_screen_mode: true },

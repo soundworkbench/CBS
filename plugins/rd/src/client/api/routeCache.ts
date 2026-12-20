@@ -209,27 +209,34 @@ export function swrWarmAction<T>(
 
 type WarmSpec = [key: string, action: string, params?: Record<string, unknown>, fin?: boolean];
 export const WARM_MAP: Record<string, WarmSpec[]> = {
-  '/rd': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
-  '/rd/biz/overview': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
-  '/rd/biz/products': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList']],
-  '/rd/plan/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
-  '/rd/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
-  '/rd/plan/roadmap': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList'], ['plan:roadmap-deps', 'roadmapDepsList']],
-  '/rd/plan/business-case': [['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
-  '/rd/plan/portfolio': [['product:catalog', 'productCatalogList', undefined, true], ['biz:overview', 'bizOverviewSummary', undefined, true], ['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
-  '/rd/ipd/requirements': [['ipd:requirements:all', 'ipdRequirementsList']],
-  '/rd/ipd/risks': [['ipd:risks:all', 'ipdRisksList']],
-  '/rd/ipd/tests': [['test-mgmt:plans:all', 'testPlansList'], ['test-mgmt:suites', 'testSuitesList']],
-  '/rd/ipd/reviews': [['ipd:review-flows', 'ipdReviewFlowsList']],
-  '/rd/ipd/schedule': [['ipd:schedule:member:all', 'ipdScheduleWeeklyLoad', { groupBy: 'member' }]],
-  '/rd/plm/changes': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
-  '/rd/plm/ecn': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
-  '/rd/eng/prototypes': [['doc-rma-pilot:pilot:ALL:ALL:', 'pilotBatchList'], ['doc-rma-pilot:pilot-trend', 'pilotYieldTrendGet']],
-  '/rd/eng/reuse': [['eng:cbb-shelf', 'cbbShelf']],
-  '/rd/eng/certs': [['eng:plm-certs', 'plmCerts']],
-  '/rd/workbox': [['workbox:summary', 'workboxSummary'], ['workbox:delegations', 'workboxDelegationsList']],
-  '/rd/settings/mcp': [['mcp:keys', 'mcpKeysList']],
+  '/plm': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
+  '/plm/biz/overview': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
+  '/plm/biz/products': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList']],
+  '/plm/plan/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
+  '/plm/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
+  '/plm/plan/roadmap': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList'], ['plan:roadmap-deps', 'roadmapDepsList']],
+  '/plm/plan/business-case': [['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
+  '/plm/plan/portfolio': [['product:catalog', 'productCatalogList', undefined, true], ['biz:overview', 'bizOverviewSummary', undefined, true], ['plan:business-cases', 'businessCasesList', undefined, true], ['biz:gaps:commercial', 'dataGapRegistryList', { domain: 'commercial' }, true]],
+  '/plm/ipd/requirements': [['ipd:requirements:all', 'ipdRequirementsList']],
+  '/plm/ipd/risks': [['ipd:risks:all', 'ipdRisksList']],
+  '/plm/ipd/tests': [['test-mgmt:plans:all', 'testPlansList'], ['test-mgmt:suites', 'testSuitesList']],
+  '/plm/ipd/reviews': [['ipd:review-flows', 'ipdReviewFlowsList']],
+  '/plm/ipd/schedule': [['ipd:schedule:member:all', 'ipdScheduleWeeklyLoad', { groupBy: 'member' }]],
+  '/plm/plm/changes': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
+  '/plm/plm/ecn': [['plm:ecns', 'plmEcns'], ['plm:ecrs', 'plmEcrs']],
+  '/plm/eng/prototypes': [['doc-rma-pilot:pilot:ALL:ALL:', 'pilotBatchList'], ['doc-rma-pilot:pilot-trend', 'pilotYieldTrendGet']],
+  '/plm/eng/reuse': [['eng:cbb-shelf', 'cbbShelf']],
+  '/plm/eng/certs': [['eng:plm-certs', 'plmCerts']],
+  '/plm/workbox': [['workbox:summary', 'workboxSummary'], ['workbox:delegations', 'workboxDelegationsList']],
+  '/plm/settings/mcp': [['mcp:keys', 'mcpKeysList']],
 };
+
+function normalizePlmCachePath(path: string): string {
+  const clean = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+  if (clean === '/rd') return '/plm';
+  if (clean.startsWith('/rd/')) return `/plm${clean.slice(3)}`;
+  return clean;
+}
 
 export async function prefetchSwrRoute(
   path: string,
@@ -239,11 +246,11 @@ export async function prefetchSwrRoute(
 ): Promise<void> {
   if (!client) return;
   syncSwrAuthContext(client);
-  const p = path.split(/[?#]/, 1)[0].replace(/\/$/, '');
+  const p = normalizePlmCachePath(path);
   const scope = clearSwrOnViewerChange(identity);
   const canFin = options?.canViewFinancials ?? false;
   const sig = options?.signal;
-  if (p === '/rd/biz/growth') {
+  if (p === '/plm/biz/growth') {
     await Promise.all([
       swrWarmAction(scope, 'gtm:summary', client, 'gtmSummary', undefined, sig),
       swrWarmAction(scope, `gtm:growth-summary:${canFin ? '1' : '0'}`, client, 'growthSummary', { includeFinancials: canFin ? 'true' : 'false' }, sig),
@@ -293,19 +300,19 @@ function page<T>(
   };
 }
 
-export const reconciliationPage = page<InsightsListResponse>('/rd/plan/insights', 'insightsList', undefined, ['/rd/insights']);
+export const reconciliationPage = page<InsightsListResponse>('/plm/plan/insights', 'insightsList', undefined, ['/plm/insights', '/rd/plan/insights', '/rd/insights']);
 
 const firstPage = () => ({ page: 1, pageSize: 50 });
 export const pages = {
-  sunset: page<FeishuSunsetReadinessReport>('/rd/sunset', 'feishuSunsetReadiness'),
-  tasks: page<IpdTaskListResponse>('/rd/ipd/tasks', 'ipdTasksList'),
-  issues: page<IpdIssueListResponse>('/rd/ipd/issues', 'ipdIssuesList', () => ({ excludeRisk: true })),
-  timesheet: page<IpdTimesheetListResponse>('/rd/ipd/timesheet', 'ipdTimesheetList',
-    viewer => ({ submittedByUserId: viewer.viewerKey })),
-  launch: page<GtmLaunchPlanListResponse>('/rd/gtm/gtm-launch', 'gtmLaunchList'),
-  parts: page<PlmPartsListResponse>('/rd/plm/parts', 'plmParts', firstPage),
-  vault: page<PlmVaultFilesListResponse>('/rd/plm/docs', 'plmVaultFiles', firstPage, ['/rd/plm/cad', '/rd/plm/documents']),
-  bom: page<PlmBomOverviewResponse>('/rd/plm/bom', 'plmOverview', () => ({ scope: 'bom' })),
+  sunset: page<FeishuSunsetReadinessReport>('/plm/sunset', 'feishuSunsetReadiness', undefined, ['/rd/sunset']),
+  tasks: page<IpdTaskListResponse>('/plm/ipd/tasks', 'ipdTasksList', undefined, ['/rd/ipd/tasks']),
+  issues: page<IpdIssueListResponse>('/plm/ipd/issues', 'ipdIssuesList', () => ({ excludeRisk: true }), ['/rd/ipd/issues']),
+  timesheet: page<IpdTimesheetListResponse>('/plm/ipd/timesheet', 'ipdTimesheetList',
+    viewer => ({ submittedByUserId: viewer.viewerKey }), ['/rd/ipd/timesheet']),
+  launch: page<GtmLaunchPlanListResponse>('/plm/gtm/gtm-launch', 'gtmLaunchList', undefined, ['/rd/gtm/gtm-launch']),
+  parts: page<PlmPartsListResponse>('/plm/plm/parts', 'plmParts', firstPage, ['/rd/plm/parts']),
+  vault: page<PlmVaultFilesListResponse>('/plm/plm/docs', 'plmVaultFiles', firstPage, ['/plm/plm/cad', '/plm/plm/documents', '/rd/plm/docs', '/rd/plm/cad', '/rd/plm/documents']),
+  bom: page<PlmBomOverviewResponse>('/plm/plm/bom', 'plmOverview', () => ({ scope: 'bom' }), ['/rd/plm/bom']),
 };
 
 export function defaultBom(data?: PlmBomOverviewResponse): ClientPlmBomSelection | undefined {

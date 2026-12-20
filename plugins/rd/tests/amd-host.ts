@@ -1,16 +1,24 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 
-// Resolve the actual shell AMD providers from the same tracked distribution
-// as the host. Never substitute the development icon catalogue.
+// Resolve the actual shell AMD providers from the tracked archive when present,
+// or fall back to the locally built workbench-shell client bundle.
 export function shellProviders() {
   const dir = '../workbench-shell/dist-tar';
-  const archives = readdirSync(dir).filter(name => name.endsWith('.tgz'));
-  if (archives.length !== 1) throw Error('Expected a single shell archive');
-  const source = execFileSync('tar', ['-xOf', dir + '/' + archives[0], 'package/dist/client/index.js'], { encoding: 'utf8' });
+  const built = '../workbench-shell/dist/client/index.js';
+  const archives = existsSync(dir) ? readdirSync(dir).filter(name => name.endsWith('.tgz')) : [];
+  let source: string;
+  if (archives.length > 0) {
+    if (archives.length !== 1) throw Error('Expected a single shell archive');
+    source = execFileSync('tar', ['-xOf', dir + '/' + archives[0], 'package/dist/client/index.js'], { encoding: 'utf8' });
+  } else if (existsSync(built)) {
+    source = readFileSync(built, 'utf8');
+  } else {
+    throw Error('Expected a single shell archive or built workbench-shell client');
+  }
   const modules: Record<string, any> = {
     react: React, 'react-dom': ReactDOM, '@nocobase/client': { Plugin: class {} }, 'react-router-dom': {},
   };

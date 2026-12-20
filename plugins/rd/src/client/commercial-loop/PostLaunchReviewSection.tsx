@@ -463,7 +463,7 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
                           const meta = gapMetaById[ga.id];
                           const taskCode = meta?.taskCode ?? (ga.verification_task_id ? `TSK-#${ga.verification_task_id}` : '');
                           const reqLabel = meta?.reqCode ?? (ga.requirement_id ? `REQ-#${ga.requirement_id}` : '');
-                          const href = taskCode ? `/rd/ipd/tasks?taskCode=${encodeURIComponent(taskCode)}` : '';
+                          const href = taskCode ? `/plm/ipd/tasks?taskCode=${encodeURIComponent(taskCode)}` : '';
                           return (
                             <div key={ga.id} data-plr-gap-action={ga.id} style={{ ...mutedBoxStyle, padding: 6, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 12 }}>
                               <StatusPill tone="info">第 {ga.verification_round} 轮验证</StatusPill>

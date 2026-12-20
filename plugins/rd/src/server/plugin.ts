@@ -652,7 +652,7 @@ export class PluginRdWorkbenchServer extends Plugin {
             const appBaseUrl = (
               process.env.RD_APP_BASE_URL ??
               process.env.APP_PUBLIC_PATH ??
-              `${getOrgConfig().defaultHostUrl}/rd-workbench`
+              `${getOrgConfig().defaultHostUrl}/plm`
             ).trim();
             sendJson(ctx, buildZeroPiiHubSummary(snapshot, appBaseUrl, plm));
           } catch (err) {

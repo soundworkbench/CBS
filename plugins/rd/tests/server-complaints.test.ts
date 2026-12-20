@@ -127,7 +127,7 @@ it('persists 8D, isolates editors, merges per field, leases changes and scans on
     const config = await run(admin, c => c.policy());
     expect(config).toEqual({ enabled: false, dryRun: true, hour: 9, writeback: false, version: 0 });
     const preview = await run(admin, c => c.scan({ dryRun: false }));
-    expect(preview).toMatchObject({ dryRun: true, cards: [{ customer: '样＊＊＊', href: '/rd/issues?tab=complaints&complaintId=1' }] });
+    expect(preview).toMatchObject({ dryRun: true, cards: [{ customer: '样＊＊＊', href: '/plm/issues?tab=complaints&complaintId=1' }] });
     expect(JSON.stringify(preview)).not.toContain(fields.customerAlias);
     const settings = { ...config, enabled: true, dryRun: false, writeback: true };
     await run(admin, c => c.configure(settings));
