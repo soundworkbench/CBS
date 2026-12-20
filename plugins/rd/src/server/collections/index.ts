@@ -1,4 +1,5 @@
 import { configCollections, MCP_READONLY_CONFIG_TABLES } from '../admin-config/collections';
+import { QMS_PRIVATE_TABLES } from '../qms-bridge/schema';
 import { WRITEBACK_TABLES } from '../meegle-writeback/schema';
 import rdProjects from './rd_projects';
 import rdWorkflowNodes from './rd_workflow_nodes';
@@ -239,6 +240,7 @@ export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) =>
 export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
   new Set<string>([
     ...WRITEBACK_TABLES,
+    ...QMS_PRIVATE_TABLES,
     'rd_project_weekly_snapshots',
     ...IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,
     'rd_saved_views',

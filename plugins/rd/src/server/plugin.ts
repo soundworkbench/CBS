@@ -97,6 +97,7 @@ import {
   RD_PLM_DOC_RELEASED_EVENT,
   type PlmDocReleasedEventPayload,
 } from './qms-bridge';
+import { ensureQmsBridgeSchema } from './qms-bridge/schema';
 import { ensureTestMgmtTables } from './test-mgmt/ddl';
 import { createGitVaultActions } from './git-vault/actions';
 import { ensureGitVaultTables } from './git-vault/ddl';
@@ -161,6 +162,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       await ensureMissingNativeTablesExist(this.db, BASE_COLLECTIONS, this.app.log);
       if (isPostgresDb(this.db)) {
         await upgradeConfig(this.db, buildCreateTableIfNotExistsStatements);
+        await ensureQmsBridgeSchema(this.db);
         await ensureComplianceSyncSchema(this.db);
         await ensureOrgDirectory(this.db);
         await ensureAccessControlTables(this.db, this.app.log);
@@ -209,7 +211,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     registerPartMasterCollections(this.db);
     this.registerShell();
 
-    const emitDocReleased = async (payload: PlmDocReleasedEventPayload): Promise<void> => {
+    const emitBridgeEvent = async (event: string, payload: unknown): Promise<void> => {
       const appEmitter = this.app as unknown as {
         emitAsync?: (event: string, ...args: unknown[]) => Promise<unknown>;
         emit?: (event: string, ...args: unknown[]) => unknown;
@@ -217,16 +219,18 @@ export class PluginRdWorkbenchServer extends Plugin {
       };
       try {
         if (typeof appEmitter.emitAsync === 'function') {
-          await appEmitter.emitAsync(RD_PLM_DOC_RELEASED_EVENT, payload);
+          await appEmitter.emitAsync(event, payload);
         } else if (typeof appEmitter.emit === 'function') {
-          appEmitter.emit(RD_PLM_DOC_RELEASED_EVENT, payload);
+          appEmitter.emit(event, payload);
         }
       } catch (err) {
         appEmitter.log?.warn?.(
-          `[@soundworkbench/plugin-rd] ${RD_PLM_DOC_RELEASED_EVENT} listener warning: ${err instanceof Error ? err.message : String(err)}`,
+          `[@soundworkbench/plugin-rd] ${event} listener warning: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
     };
+
+    const emitDocReleased = (payload: PlmDocReleasedEventPayload) => emitBridgeEvent(RD_PLM_DOC_RELEASED_EVENT, payload);
 
     // 2. Define resourcer resource `rdWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
     const createActions = (db: Database): Record<string, ActionHandler> => {
@@ -622,7 +626,10 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createTechTreeActions(db),
         ...createMcpActions(db, { readCache: this.readCache }),
         ...createTestMgmtActions(db),
-        ...createQmsBridgeActions(db, this.policyGate),
+        ...createQmsBridgeActions(db, this.policyGate, {
+          emit: emitBridgeEvent,
+          onClosure: () => this.readCache.invalidateNamespaces(['plm', 'projects', 'overview']),
+        }),
         ...createGitVaultActions(db),
 
         // ---- Strictly Zero-PII Hub Summary ----
