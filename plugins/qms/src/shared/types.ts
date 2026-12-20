@@ -170,6 +170,9 @@ export interface QmsPartPlmContext {
 }
 
 export interface QmsCapaRecord {
+  readonly serialNo?: string;
+  readonly exProof?: boolean;
+  readonly linkedPlmIssueCode?: string | null;
   readonly linkedEcrNo?: string;
   readonly id: number;
   readonly capaCode: string;
@@ -369,3 +372,4 @@ export interface QmsDashboardSummary {
 }
 
 export * from './inspection';
+export * from './rma';

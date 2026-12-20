@@ -123,10 +123,13 @@ function mapMrbRow(row: RawRow): QmsMrbReviewRecord {
   };
 }
 
-function mapCapaRow(row: RawRow): QmsCapaRecord {
+export function mapCapaRow(row: RawRow): QmsCapaRecord {
   return {
     id: Number(row.id ?? 0),
     capaCode: String(row.capa_code ?? ''),
+    serialNo: String(row.serial_no ?? ''),
+    exProof: Boolean(row.ex_proof),
+    linkedPlmIssueCode: row.linked_plm_issue_code ? String(row.linked_plm_issue_code) : null,
     title: String(row.title ?? ''),
     mode: (QMS_CAPA_MODES.includes(String(row.mode) as QmsCapaMode)
       ? String(row.mode)

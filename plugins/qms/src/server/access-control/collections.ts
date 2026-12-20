@@ -46,6 +46,8 @@ export const QMS_RESTRICTED_REST_COLLECTIONS = [
   'qms_inspections',
   'qms_ecn_first_lot_tracks',
   'qms_decision_proofs',
+  'qms_rma_cases',
+  'qms_rma_sync_events',
 ] as const;
 
 export const qmsAuditLogsCollection: CollectionOptions = {

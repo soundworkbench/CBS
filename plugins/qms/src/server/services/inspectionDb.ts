@@ -39,7 +39,7 @@ export function record<T>(row?: Params): T {
   })) as T;
 }
 
-type Table = 'qms_decision_proofs' | 'qms_inspections' | 'qms_ecn_first_lot_tracks' | 'qms_sip_templates';
+type Table = 'qms_rma_cases' | 'qms_decision_proofs' | 'qms_inspections' | 'qms_ecn_first_lot_tracks' | 'qms_sip_templates';
 
 export async function listRecords<T>(
   db: Database, table: Table, query: Params, filters: Record<string, z.ZodTypeAny>,

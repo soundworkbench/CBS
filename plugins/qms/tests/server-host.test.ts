@@ -61,7 +61,7 @@ async function loadHost() {
 }
 
 describe('QMS MCP coverage and lifecycle', () => {
-  it('covers all seven domains with exactly nine read tools and no write aliases', async () => {
+  it('covers all eight domains with exactly eleven read tools and no write aliases', async () => {
     const { plugin } = await loadHost();
     const registry = serverMcpRegistry(plugin.app);
     const { domains, permanentlyForbidden } = QMS_MCP_DOMAIN_COVERAGE_MANIFEST;
@@ -72,9 +72,10 @@ describe('QMS MCP coverage and lifecycle', () => {
       scar: ['qms_list_scar'],
       training: ['qms_list_training_tasks'],
       inspections: ['qms_list_inspections', 'qms_inspection_analytics'],
+      rma: ['qms_list_rma', 'qms_get_rma'],
       decision_proofs: ['qms_list_decision_proofs', 'qms_verify_decision_proof'],
     });
-    expect(permanentlyForbidden).toEqual(['硬删除', '防爆特采放行', '权限配置', '原件下载']);
+    expect(permanentlyForbidden).toEqual(['硬删除', '防爆特采放行', '权限配置', '原件下载', '对外报告签发']);
     const names = Object.values(domains).flat().sort();
     const actor: McpToolActor = {
       userId: '1', numericUserId: 1, displayName: '测试', roles: [], keyId: '', keyPrefix: '', keyName: '',
@@ -98,7 +99,7 @@ describe('QMS MCP coverage and lifecycle', () => {
       .rejects.toMatchObject({ code: 'FORBIDDEN' });
     actor.roles = ['admin'];
     await plugin.load();
-    expect(registry.listToolsForActor(actor)).toHaveLength(9);
+    expect(registry.listToolsForActor(actor)).toHaveLength(11);
     await plugin.afterDisable();
     expect(registry.listToolsForActor(actor)).toEqual([]);
     for (const name of names) expect(registry.resolveTool(name, actor).status).toBe('not_found');

@@ -7,6 +7,8 @@ import { QmsAccessError } from '../access-control';
 import { getQmsDashboardSummary, listCapaRecords, listNcrRecords, listScarRecords, listTrainingTasks } from '../qms-service';
 import { listDecisionProofs, verifyDecisionProof } from '../services/decisionProof';
 import { inspectionAnalytics } from '../services/inspectionAnalytics';
+import { getRmaCase, listRmaCases } from '../services/rma';
+import { QMS_RMA_BLAME, QMS_RMA_SEVERITIES, QMS_RMA_STATUSES, type QmsRmaCase } from '../../shared/rma';
 import { listInspections } from '../services/inspections';
 
 export const QMS_MCP_DOMAIN_COVERAGE_MANIFEST = {
@@ -17,9 +19,10 @@ export const QMS_MCP_DOMAIN_COVERAGE_MANIFEST = {
     scar: ['qms_list_scar'],
     training: ['qms_list_training_tasks'],
     inspections: ['qms_list_inspections', 'qms_inspection_analytics'],
+    rma: ['qms_list_rma', 'qms_get_rma'],
     decision_proofs: ['qms_list_decision_proofs', 'qms_verify_decision_proof'],
   },
-  permanentlyForbidden: ['硬删除', '防爆特采放行', '权限配置', '原件下载'],
+  permanentlyForbidden: ['硬删除', '防爆特采放行', '权限配置', '原件下载', '对外报告签发'],
 } as const;
 
 type Domains = typeof QMS_MCP_DOMAIN_COVERAGE_MANIFEST.domains;
@@ -40,6 +43,27 @@ const pagination = {
     pageSize: { type: 'integer', minimum: 1, maximum: 100 },
   },
 };
+const rmaQuery = {
+  schema: pagination.schema.extend({
+    severity: z.enum(QMS_RMA_SEVERITIES).optional(), status: z.enum(QMS_RMA_STATUSES).optional(),
+    blameCategory: z.enum(QMS_RMA_BLAME).optional(), keyword: z.string().max(100).optional(),
+  }),
+  properties: {
+    ...pagination.properties, severity: { type: 'string', enum: QMS_RMA_SEVERITIES },
+    status: { type: 'string', enum: QMS_RMA_STATUSES }, blameCategory: { type: 'string', enum: QMS_RMA_BLAME },
+    keyword: { type: 'string', maxLength: 100 },
+  },
+};
+
+function projectRma(r: QmsRmaCase) {
+  return {
+    id: r.id, rmaCode: r.rmaCode, severity: r.severity, status: r.status, blameCategory: r.blameCategory,
+    sourceChannel: r.sourceChannel, slaHours: r.slaHours, slaDueAt: r.slaDueAt, exProof: r.exProof,
+    linkedCapaId: r.linkedCapaId, proofId: r.proofId,
+    evidenceMediaJson: r.evidenceMediaJson.map(({ title, kind }) => ({ title, kind })),
+  };
+}
+
 const proofLookup = {
   schema: z.object({ id: z.number().int().safe().positive() }).strict(),
   properties: { id: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER } },
@@ -118,6 +142,13 @@ export function createQmsMcpProvider(db: Database): McpToolProvider {
           defectQty: a.defectQty, yieldPct: a.yieldPct, trustLevel: a.trustLevel,
           byStage: a.byStage, monthlyTrend: a.monthlyTrend, byProductLine: a.byProductLine,
         };
+      }),
+      read('qms_list_rma', '分页查询客退状态与证据目录', rmaQuery, async args =>
+        page(await listRmaCases(db, args), projectRma)),
+      read('qms_get_rma', '按 ID 查询客退详情与证据目录', proofLookup, async args => {
+        const { item, syncEvents } = await getRmaCase(db, args);
+        return { item: projectRma(item), syncEvents: syncEvents.map(({ eventType, targetSystem, createdAt }) =>
+          ({ eventType, targetSystem, createdAt })) };
       }),
       read('qms_list_decision_proofs', '分页查询裁决凭证 ID、判定与可信度', pagination, async args =>
         page(await listDecisionProofs(db, args), r => ({

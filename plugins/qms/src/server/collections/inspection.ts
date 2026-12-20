@@ -1,3 +1,4 @@
+import { rmaDefinitions } from './rma';
 import type { CollectionOptions } from '@nocobase/database';
 import {
   QMS_DECISION_TYPES, QMS_FIRST_LOT_VERDICTS, QMS_INSPECTION_MODES, QMS_INSPECTION_STAGES,
@@ -11,7 +12,8 @@ const sqlTypes = {
 type Field = [name: string, type: keyof typeof sqlTypes, options?: {
   nullable?: boolean; values?: readonly string[]; references?: string; defaultValue?: number;
 }];
-type Definition = {
+
+export type Definition = {
   name: string;
   title: string;
   fields: Field[];
@@ -92,6 +94,7 @@ const definitions: Definition[] = [
     ],
     checks: { chk_qms_lot_pct: 'pass_rate_pct BETWEEN 0 AND 100' },
   },
+  ...rmaDefinitions,
 ];
 
 // Host metadata and PostgreSQL DDL come from the same static, server-owned definitions.
@@ -124,7 +127,7 @@ export const inspectionDdl = definitions.flatMap(({ name, fields, indexes, check
 inspectionDdl.push(
   `CREATE OR REPLACE FUNCTION fn_qms_proof_immutable() RETURNS TRIGGER AS $$
    BEGIN
-     RAISE EXCEPTION 'qms_decision_proofs is append-only (op=%)', TG_OP USING ERRCODE = '42501';
+     RAISE EXCEPTION '% is append-only (op=%)', TG_TABLE_NAME, TG_OP USING ERRCODE = '42501';
    END;
    $$ LANGUAGE plpgsql`,
   `DO $$
@@ -132,6 +135,11 @@ inspectionDdl.push(
      IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'qms_decision_proofs'::regclass
                     AND tgname = 'trg_qms_proof_immutable' AND NOT tgisinternal) THEN
        CREATE TRIGGER trg_qms_proof_immutable BEFORE UPDATE OR DELETE ON qms_decision_proofs
+         FOR EACH ROW EXECUTE FUNCTION fn_qms_proof_immutable();
+     END IF;
+     IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = 'qms_rma_sync_events'::regclass
+                    AND tgname = 'trg_qms_rma_immutable' AND NOT tgisinternal) THEN
+       CREATE TRIGGER trg_qms_rma_immutable BEFORE UPDATE OR DELETE ON qms_rma_sync_events
          FOR EACH ROW EXECUTE FUNCTION fn_qms_proof_immutable();
      END IF;
    END $$`,
