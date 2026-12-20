@@ -451,7 +451,7 @@ export function TaskWbsTable({
     onEditTask,
   }));
 
-  const colSpan = (readOnly ? 0 : 1) + 1 + visibleColumns.length;
+  const colSpan = (readOnly ? 0 : 1) + visibleColumns.length;
 
   return (
     <div data-ipd-ops-table="tasks" className="rd-ledger-table-wrap">
@@ -463,7 +463,6 @@ export function TaskWbsTable({
                 <Checkbox aria-label="全选研发任务" checked={allVisibleSelected} onCheckedChange={onToggleSelectAll} />
               </TableHead>
             )}
-            <TableHead className="rd-tree-outline-cell">大纲</TableHead>
             {visibleColumns.map((col) => (
               <TableHead key={col.id}>
                 {typeof col.header === 'function' ? (col.header as () => React.ReactNode)() : col.header}
@@ -483,42 +482,33 @@ export function TaskWbsTable({
               <TableCell colSpan={colSpan} className="rd-empty-cell">暂无匹配的研发任务记录</TableCell>
             </TableRow>
           ) : (
-            data.map((row) => {
-              const hasChildren = row.node.children.length > 0;
-              return (
-                <TableRow
-                  key={row.node.id}
-                  data-selected={row.checked}
-                  data-clickable="true"
-                  data-wbs-outline={row.outlineNo}
-                  onMouseEnter={() => setHoveredRowKey(row.rowKey)}
-                  onMouseLeave={() => setHoveredRowKey(null)}
-                  onClick={() => onEditTask(row.node)}
-                >
-                  {!readOnly && (
-                    <TableCell className="rd-col-check" onClick={(e) => e.stopPropagation()}>
-                      <TaskSelection node={row.node} checked={row.checked} onToggleSelect={onToggleSelect} />
-                    </TableCell>
-                  )}
-                  <TableCell
-                    className={`rd-tree-outline-cell${hasChildren ? ' is-parent' : ''}`}
-                    data-wbs-outline-cell={row.outlineNo}
-                  >
-                    {row.outlineNo}
+            data.map((row) => (
+              <TableRow
+                key={row.node.id}
+                data-selected={row.checked}
+                data-clickable="true"
+                data-wbs-outline={row.outlineNo}
+                onMouseEnter={() => setHoveredRowKey(row.rowKey)}
+                onMouseLeave={() => setHoveredRowKey(null)}
+                onClick={() => onEditTask(row.node)}
+              >
+                {!readOnly && (
+                  <TableCell className="rd-col-check" onClick={(e) => e.stopPropagation()}>
+                    <TaskSelection node={row.node} checked={row.checked} onToggleSelect={onToggleSelect} />
                   </TableCell>
-                  {visibleColumns.map((col) => (
-                    <TableCell
-                      key={col.id}
-                      className={col.cellClassName}
-                      style={col.cellStyle}
-                      onClick={col.stopRowClick ? (e) => e.stopPropagation() : undefined}
-                    >
-                      {col.render(row)}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              );
-            })
+                )}
+                {visibleColumns.map((col) => (
+                  <TableCell
+                    key={col.id}
+                    className={col.cellClassName}
+                    style={col.cellStyle}
+                    onClick={col.stopRowClick ? (e) => e.stopPropagation() : undefined}
+                  >
+                    {col.render(row)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))
           )}
         </TableBody>
       </Table>

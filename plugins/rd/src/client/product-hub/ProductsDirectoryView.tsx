@@ -1426,7 +1426,6 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                         >
                           <thead>
                             <tr>
-                              <th className="rd-ph-outline-head">大纲</th>
                               <th>产品目录</th>
                               <th>分类层级</th>
                               <th>状态与成熟度</th>
@@ -1500,11 +1499,6 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                                       : undefined
                                   }
                                 >
-                                  <td
-                                    className={`rd-ph-outline-cell${row.isParent ? ' is-parent' : ''}`}
-                                  >
-                                    {row.outline}
-                                  </td>
                                   <td className="tree-cell">
                                     <div className="tree-guides" aria-hidden="true">
                                       {guide.passThroughs.map((pass) => (

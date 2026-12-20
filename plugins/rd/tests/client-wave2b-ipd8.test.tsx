@@ -468,6 +468,18 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
 
     expect(container.querySelector('h1')?.textContent).toBe('创意需求');
     expect(container.textContent).not.toContain('保存当前筛选');
+    const reqHeaders = Array.from(container.querySelectorAll('table[aria-label="需求列表"] thead th')).map(
+      (th) => th.textContent?.trim(),
+    );
+    expect(reqHeaders).not.toContain('大纲');
+    expect(reqHeaders).not.toContain('大纲号');
+    expect(reqHeaders).toContain('层级');
+    expect(container.querySelector('[data-req-outline-cell]')).toBeNull();
+    const reqTreeContents = Array.from(container.querySelectorAll<HTMLElement>('td.tree-cell .tree-content'));
+    expect(reqTreeContents.length).toBe(2);
+    expect(parseFloat(reqTreeContents[1]!.style.paddingLeft)).toBeGreaterThan(
+      parseFloat(reqTreeContents[0]!.style.paddingLeft),
+    );
     expect(container.querySelector('.sw-status-dot, .rd-status-dot')).toBeNull();
     expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('共 2 条需求');
 

@@ -308,7 +308,7 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
               <VaultThumbnail small name={f.fileName} file={f} isolated={isolated(f)} onEncrypted={markEncrypted} />
               {locked(f) && <Lock size={13} aria-label="已检出" />}
               <span className="plm-file-name" title={f.fileName}
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 320, whiteSpace: 'nowrap' }}>
+                style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 240, whiteSpace: 'nowrap' }}>
                 {f.fileName}
               </span>
               {confidentiality && <span className="cs-badge cs-badge--info">{vaultLevelLabel[confidentiality]}</span>}
@@ -329,13 +329,19 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
             <span className="rd-col-nowrap rd-align-right">{formatBytes(f.sizeBytes)}</span>
           ) },
           { key: 'lifecycle', header: '受控状态', cell: f => <span className="rd-col-nowrap">{renderVaultLifecycleBadge(f.lifecycle)}</span> },
-          { key: 'actions', header: '操作', cell: f => (
-            <div className="plm-row-actions" onClick={(e) => e.stopPropagation()}>
+          { key: 'actions', header: <span className="rd-col-nowrap">操作</span>, cell: f => (
+            <div
+              className="plm-row-actions"
+              data-plm-vault-actions="true"
+              style={{ flexWrap: 'nowrap', whiteSpace: 'nowrap', justifyContent: 'flex-end' }}
+              onClick={(e) => e.stopPropagation()}
+            >
               {!isolated(f) && is3dViewableFileName(f.fileName) && onOpen3dViewer && (
                 <button
                   type="button"
                   className="cs-btn cs-btn--secondary plm-btn-xs"
                   data-plm-3d-open={f.fileId}
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                   onClick={() => onOpen3dViewer(f)}
                 >
                   3D 看图
@@ -343,7 +349,13 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
               )}
               <Popover open={menuFile === f.fileId} onOpenChange={open => setMenuFile(open ? f.fileId : undefined)}>
                 <PopoverTrigger asChild>
-                  <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs">更多</button>
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn--secondary plm-btn-xs"
+                    style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                  >
+                    更多
+                  </button>
                 </PopoverTrigger>
                 <PopoverContent align="end" style={{ display: 'grid', gap: 4, width: 132, padding: 6 }}
                   onClick={() => setMenuFile(undefined)}>

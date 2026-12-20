@@ -775,7 +775,6 @@ export function PlmBomTree({
               <div className="plm-empty" role="status">正在加载 {activeBomTitle || '多级 EBOM 结构树'}…</div>
             ) : (() => {
               const ebomHeadings = Object.entries({
-                outline: '大纲号',
                 structure: 'BOM 结构与物料',
                 spec: '类别与规格',
                 qty: '单机用量',
@@ -794,13 +793,7 @@ export function PlmBomTree({
                       {ebomHeadings.map(([key, label]) => (
                         <TableHead
                           key={key}
-                          className={
-                            key === 'outline'
-                              ? 'rd-ebom-outline-head'
-                              : key === 'qty'
-                                ? 'rd-ebom-qty-head'
-                                : undefined
-                          }
+                          className={key === 'qty' ? 'rd-ebom-qty-head' : undefined}
                         >
                           {label}
                         </TableHead>
@@ -874,12 +867,6 @@ export function PlmBomTree({
                             onMouseEnter={() => setHoveredRowKey(rowKey)}
                             onClick={openPart}
                           >
-                            <TableCell
-                              className={`rd-ebom-outline-cell${row.hasChildren ? ' is-parent' : ''}`}
-                              data-plm-outline-cell={outlineNo}
-                            >
-                              {outlineNo}
-                            </TableCell>
                             <TableCell
                               className="rd-ebom-tree-cell"
                               data-plm-tree-cell={row.sap}

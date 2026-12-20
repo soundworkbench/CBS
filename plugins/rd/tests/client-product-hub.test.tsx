@@ -782,6 +782,18 @@ describe('Track 2C Product Hub: ProductsDirectoryView', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-products-view="list"]')).toBeTruthy();
     });
+    const fusionTable = document.querySelector('[data-products-fusion-tree="true"]');
+    expect(fusionTable).toBeTruthy();
+    const fusionHeaders = Array.from(fusionTable!.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    expect(fusionHeaders).not.toContain('大纲');
+    expect(fusionHeaders).not.toContain('大纲号');
+    expect(fusionTable!.querySelector('.rd-ph-outline-head')).toBeNull();
+    expect(fusionTable!.querySelector('.rd-ph-outline-cell')).toBeNull();
+    const fusionTreeContents = Array.from(fusionTable!.querySelectorAll<HTMLElement>('td.tree-cell .tree-content'));
+    expect(fusionTreeContents.length).toBeGreaterThanOrEqual(2);
+    const depths = fusionTreeContents.map((el) => parseFloat(el.style.paddingLeft));
+    expect(Math.max(...depths)).toBeGreaterThan(Math.min(...depths));
+    expect(fusionTable!.querySelector('.tree-guides')).toBeTruthy();
 
     // Switch to Lifecycle view (includes retired/EOL product)
     const lifecycleTab = screen.getByRole('tab', { name: '生命周期' });

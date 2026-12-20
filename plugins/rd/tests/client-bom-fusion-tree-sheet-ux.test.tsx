@@ -138,7 +138,7 @@ function makeMultiLevelBom(): PlmBomResponse {
 }
 
 describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigation', () => {
-  it('renders outline numbers (0/1/1.1/1.2/1.2.1/2), 1级/2级 controls, 0px zero-offset guides, and deduplicated SAP categories', () => {
+  it('omits outline column by default while rendering 1级/2级 controls, 0px zero-offset guides, parent/child indentation, and deduplicated SAP categories', () => {
     const bomRes = makeMultiLevelBom();
     expect(computeBomOutlineNumbers(bomRes.rows)).toEqual(['0', '1', '1.1', '1.2', '1.2.1', '2']);
     expect(formatBomCategoryLabel('9003', '9003', 'PCBA与屏蔽箱半成品')).toBe('9003 PCBA与屏蔽箱半成品');
@@ -164,12 +164,13 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
       />,
     );
 
-    // 1. Outline numbers
-    const outlineCells = Array.from(container.querySelectorAll<HTMLElement>('[data-plm-outline-cell]'));
-    expect(outlineCells.map((el) => el.textContent?.trim())).toEqual(['0', '1', '1.1', '1.2', '1.2.1', '2']);
-    expect(outlineCells[0]!.className).toContain('is-parent');
-    expect(outlineCells[1]!.className).toContain('is-parent');
-    expect(outlineCells[2]!.className).not.toContain('is-parent');
+    // 1. Default headers omit pure outline column ("大纲" / "大纲号")
+    const headerTexts = Array.from(container.querySelectorAll('table[data-plm-table="ebom"] thead th')).map(
+      (th) => th.textContent?.trim(),
+    );
+    expect(headerTexts).not.toContain('大纲');
+    expect(headerTexts).not.toContain('大纲号');
+    expect(container.querySelectorAll('[data-plm-outline-cell]')).toHaveLength(0);
 
     // 2. Zero-offset geometry iron rule: tree cell paddingLeft === 0px, stem/elbow aligned with baseLeft + level*22 + 9.5
     const rootTreeCell = container.querySelector<HTMLElement>('[data-plm-tree-cell="100-0001"]')!;
@@ -183,6 +184,9 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
     const sub1Elbow = sub1TreeCell.querySelector<HTMLElement>('.tree-guide-elbow')!;
     expect(sub1Stem.style.left).toBe(`${BOM_TREE_BASE_LEFT + 1 * BOM_TREE_INDENT_STEP + 9.5}px`);
     expect(sub1Elbow.style.left).toBe(`${BOM_TREE_BASE_LEFT + 0 * BOM_TREE_INDENT_STEP + 9.5}px`);
+    const rootPad = parseFloat(rootTreeCell.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
+    const sub1Pad = parseFloat(sub1TreeCell.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
+    expect(sub1Pad).toBeGreaterThan(rootPad);
 
     // 3. Sub-assembly child count pills
     const rootCountPill = rootTreeCell.querySelector<HTMLElement>('[data-plm-child-count]')!;
@@ -203,13 +207,13 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
     // 5. Level 1 / Level 2 / Expand All / Collapse All buttons
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="1"]')!);
     expect(
-      Array.from(container.querySelectorAll<HTMLElement>('[data-plm-outline-cell]')).map((el) => el.textContent?.trim()),
-    ).toEqual(['0', '1', '2']);
+      Array.from(container.querySelectorAll<HTMLElement>('tr[data-plm-bom-row]')).map((el) => el.dataset.plmBomRow),
+    ).toEqual(['100-0001', '200-0010', '400-0020']);
 
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="2"]')!);
     expect(
-      Array.from(container.querySelectorAll<HTMLElement>('[data-plm-outline-cell]')).map((el) => el.textContent?.trim()),
-    ).toEqual(['0', '1', '1.1', '1.2', '2']);
+      Array.from(container.querySelectorAll<HTMLElement>('tr[data-plm-bom-row]')).map((el) => el.dataset.plmBomRow),
+    ).toEqual(['100-0001', '200-0010', '300-0101', '200-0012', '400-0020']);
 
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="all"]')!);
     expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(6);
