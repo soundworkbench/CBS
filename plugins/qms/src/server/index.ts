@@ -1,7 +1,12 @@
 import type { Database } from '@nocobase/database';
 import { Plugin, type ActionContext } from '@nocobase/server';
 import { activeRoleScope, type RoleState } from '../../../workbench-shell/src/server/roles';
-import { serverMcpRegistry, serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
+import {
+  serverBlueprintRegistry,
+  serverMcpRegistry,
+  serverWorkbenchRegistry,
+} from '../../../workbench-shell/src/shared/server-registry';
+import { QMS_BLUEPRINT_SPEC } from '../shared/blueprint';
 import {
   createQmsPendingCountAdapter,
   createQmsSearchAdapter,
@@ -45,6 +50,7 @@ export {
   resolveTrustedQmsActor,
 } from './access-control';
 export { buildDefaultQmsBlueprintHtml, resolveQmsBlueprintHtml, setQmsBlueprintProvider } from './blueprint';
+export { QMS_BLUEPRINT_SPEC } from '../shared/blueprint';
 export { canonicalizeJson, computeProofSha256, verifyProofRecord } from './services/decisionProof';
 export { createQmsActions, createQmsRestGuardMiddleware } from './actions';
 export {
@@ -117,6 +123,7 @@ async function recoverQmsRoleHeader(ctx: ActionContext, db: Database) {
 export default class PluginQmsWorkbench extends Plugin {
   private unregisterShell?: () => void;
   private unregisterMcp?: () => void;
+  private unregisterBlueprint?: () => void;
 
   private readonly onDocReleased = async (payload: unknown) => {
     try {
@@ -164,9 +171,13 @@ export default class PluginQmsWorkbench extends Plugin {
     });
     this.unregisterMcp?.();
     this.unregisterMcp = serverMcpRegistry(this.app).register(createQmsMcpProvider(this.db));
+    this.unregisterBlueprint?.();
+    this.unregisterBlueprint = serverBlueprintRegistry(this.app).register(QMS_BLUEPRINT_SPEC);
   }
 
   async afterDisable() {
+    this.unregisterBlueprint?.();
+    this.unregisterBlueprint = undefined;
     this.unregisterMcp?.();
     this.unregisterMcp = undefined;
     this.app.off?.(DOC_RELEASED, this.onDocReleased);

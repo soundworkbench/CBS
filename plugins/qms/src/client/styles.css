@@ -1,6 +1,6 @@
 .sw-qms-root {
-  color: var(--foreground);
-  background: var(--background);
+  color: var(--foreground, var(--sw-text));
+  background: var(--background, var(--sw-surface));
   min-height: 100%;
 }
 
@@ -22,13 +22,11 @@
   color: var(--muted-foreground);
 }
 
-.sw-qms-root .qms-blueprint-frame {
-  width: 100%;
-  min-height: calc(100vh - 180px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md, 8px);
-  background: var(--card);
-  display: block;
+.sw-qms-root .qms-blueprint-redirect {
+  display: grid;
+  gap: 14px;
+  padding: 8px 4px;
+  color: var(--card-foreground, var(--foreground, var(--sw-text)));
 }
 
 .sw-qms-root .qms-panel-fallback {
@@ -59,18 +57,18 @@
   justify-content: space-between;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-md, 8px);
-  background: var(--card);
+  background: var(--card, var(--sw-surface));
   text-decoration: none;
-  color: inherit;
+  color: var(--card-foreground, var(--foreground, var(--sw-text)));
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .sw-qms-root .qms-alert-item:hover,
 .sw-qms-root .qms-pulse-item:hover {
-  background: var(--muted);
-  border-color: var(--ring);
+  background: var(--muted, var(--sw-hover));
+  border-color: var(--ring, var(--sw-accent));
 }
 
 .sw-qms-root .qms-alert-main,
@@ -125,9 +123,10 @@
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-md, 8px);
-  background: var(--muted);
+  background: var(--muted, var(--sw-hover));
+  color: var(--foreground, var(--sw-text));
 }
 
 .sw-qms-root .qms-kv-item {
@@ -137,29 +136,30 @@
 
 .sw-qms-root .qms-kv-label {
   font-size: 12px;
-  color: var(--muted-foreground);
+  color: var(--muted-foreground, var(--sw-muted-text));
 }
 
 .sw-qms-root .qms-kv-value {
   font-size: 14px;
   font-weight: 500;
-  color: var(--foreground);
+  color: var(--foreground, var(--sw-text));
 }
 
 .sw-qms-root .qms-section-box {
   display: grid;
   gap: 10px;
   padding: 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-md, 8px);
-  background: var(--card);
+  background: var(--card, var(--sw-surface));
+  color: var(--card-foreground, var(--foreground, var(--sw-text)));
 }
 
 .sw-qms-root .qms-section-title {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  color: var(--foreground);
+  color: var(--card-foreground, var(--foreground, var(--sw-text)));
 }
 
 .sw-qms-root .qms-stage-bar {
@@ -172,23 +172,23 @@
   display: grid;
   gap: 2px;
   padding: 8px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-sm, 6px);
-  background: var(--muted);
+  background: var(--muted, var(--sw-hover));
   text-align: center;
   font-size: 12px;
-  color: var(--muted-foreground);
+  color: var(--muted-foreground, var(--sw-muted-text));
 }
 
 .sw-qms-root .qms-stage-step[data-state='done'] {
-  background: var(--secondary);
-  border-color: var(--primary);
-  color: var(--foreground);
+  background: color-mix(in srgb, var(--primary, var(--sw-accent)) 14%, var(--card, var(--sw-surface)));
+  border-color: var(--primary, var(--sw-accent));
+  color: var(--foreground, var(--sw-text));
 }
 
 .sw-qms-root .qms-stage-step[data-state='active'] {
-  background: var(--primary);
-  border-color: var(--primary);
+  background: var(--primary, var(--sw-accent));
+  border-color: var(--primary, var(--sw-accent));
   color: var(--primary-foreground);
   font-weight: 600;
 }
@@ -240,9 +240,10 @@
   display: grid;
   gap: 8px;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-md, 8px);
-  background: var(--muted);
+  background: var(--muted, var(--sw-hover));
+  color: var(--foreground, var(--sw-text));
 }
 
 .sw-qms-root .qms-token-value {
@@ -250,9 +251,10 @@
   font-size: 13px;
   word-break: break-all;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-sm, 6px);
-  background: var(--card);
+  background: var(--card, var(--sw-surface));
+  color: var(--card-foreground, var(--foreground, var(--sw-text)));
 }
 
 .sw-qms-root .qms-bar-list {
@@ -272,13 +274,15 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
+  color: var(--foreground, var(--sw-text));
 }
 
 .sw-qms-root .qms-bar-track {
   width: 100%;
   height: 10px;
   border-radius: 999px;
-  background: var(--muted);
+  background: var(--muted, var(--sw-hover));
+  border: 1px solid var(--border, var(--sw-border));
   overflow: hidden;
 }
 
@@ -316,19 +320,20 @@
   align-items: center;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-sm, 6px);
-  background: var(--muted);
+  background: var(--muted, var(--sw-hover));
+  color: var(--foreground, var(--sw-text));
   font-size: 13px;
 }
 
 .sw-qms-root .qms-json-pre {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-sm, 6px);
-  background: var(--muted);
-  color: var(--foreground);
+  background: var(--muted, var(--sw-hover));
+  color: var(--foreground, var(--sw-text));
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
@@ -347,9 +352,10 @@
   display: grid;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius-sm, 6px);
-  background: var(--muted);
+  background: var(--muted, var(--sw-hover));
+  color: var(--foreground, var(--sw-text));
 }
 
 .sw-qms-root .qms-rma-board {

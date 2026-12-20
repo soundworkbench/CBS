@@ -62,12 +62,13 @@ describe('QMS_WORKBENCH_REGISTRATION contract & privacy', () => {
     expect(QMS_WORKBENCH_REGISTRATION.requiredRoles).toEqual(expect.arrayContaining(['qms_engineer', 'qms_auditor']));
   });
 
-  it('registers overview (/qms/overview) in personal settings visible read-only to all logged-in users', () => {
-    const overview = QMS_WORKBENCH_REGISTRATION.settings?.find((s) => s.key === 'overview');
-    expect(overview).toBeDefined();
-    expect(overview?.label).toBe('系统蓝图');
-    expect(overview?.path).toBe('/qms/overview');
-    expect(overview?.requiredRoles).toBeUndefined();
+  it('retires standalone overview / 系统蓝图 personal settings entry in favor of shared /blueprint/qms', () => {
+    expect(QMS_WORKBENCH_REGISTRATION.settings).toEqual([]);
+    expect(
+      QMS_WORKBENCH_REGISTRATION.settings?.some(
+        (s) => s.key === 'overview' || s.label === '系统蓝图' || s.path === '/qms/overview',
+      ),
+    ).toBe(false);
   });
 
   it('maps every internal QMS role code to a Chinese business role label without leaking raw codes', () => {

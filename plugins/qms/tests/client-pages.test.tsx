@@ -18,7 +18,7 @@ import { CapaPage } from '../src/client/pages/CapaPage';
 import { ScarPage } from '../src/client/pages/ScarPage';
 import { TrainingPage } from '../src/client/pages/TrainingPage';
 import {
-  QMS_BLUEPRINT_IFRAME_SANDBOX,
+  QMS_SHARED_BLUEPRINT_PATH,
   SystemBlueprintPage,
 } from '../src/client/pages/SystemBlueprintPage';
 import { QmsClientApiError } from '../src/client/api';
@@ -172,35 +172,37 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     expect(syncPlmDocReleases).toHaveBeenCalledOnce();
   });
 
-  it('renders SystemBlueprintPage iframe with strict sandbox (zero allow-same-origin)', async () => {
-    render(
-      <SystemBlueprintPage
-        fetcher={async () => ({ html: '<main><h1>质量工作台系统蓝图</h1></main>' })}
-      />,
-    );
+  it('smoothly redirects legacy /qms/overview SystemBlueprintPage to /blueprint/qms without iframe', async () => {
+    const popstateListener = vi.fn();
+    window.addEventListener('popstate', popstateListener);
+    window.history.replaceState(null, '', '/qms/overview');
 
-    const frame = await waitFor(() => screen.getByTitle('质量工作台系统蓝图'));
-    const sandbox = frame.getAttribute('sandbox') ?? '';
-    expect(sandbox).toBe(QMS_BLUEPRINT_IFRAME_SANDBOX);
-    expect(sandbox).toContain('allow-scripts');
-    expect(sandbox).toContain('allow-popups');
-    expect(sandbox).toContain('allow-popups-to-escape-sandbox');
-    expect(sandbox).not.toContain('allow-same-origin');
-    expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
+    try {
+      render(<SystemBlueprintPage />);
+
+      await waitFor(() => {
+        expect(window.location.pathname).toBe(QMS_SHARED_BLUEPRINT_PATH);
+      });
+      expect(popstateListener).toHaveBeenCalled();
+      expect(screen.getByTestId('qms-blueprint-redirect')).toBeTruthy();
+      expect(screen.getByText('正在前往共享系统蓝图')).toBeTruthy();
+      expect(document.querySelector('iframe')).toBeNull();
+    } finally {
+      window.removeEventListener('popstate', popstateListener);
+    }
   });
 
-  it('shows forbidden state when blueprint API returns 401/403', async () => {
-    render(
-      <SystemBlueprintPage
-        fetcher={async () => {
-          throw new QmsClientApiError(401, 'UNAUTHENTICATED', '请先登录后再访问质量工作台');
-        }}
-      />,
-    );
+  it('supports manual redirect fallback button and custom onRedirect handler on SystemBlueprintPage', async () => {
+    const onRedirect = vi.fn();
+    render(<SystemBlueprintPage onRedirect={onRedirect} />);
 
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toContain('请先登录');
+      expect(onRedirect).toHaveBeenCalledWith('/blueprint/qms');
     });
+
+    fireEvent.click(screen.getByRole('button', { name: '前往共享系统蓝图' }));
+    expect(onRedirect).toHaveBeenCalledTimes(2);
+    expect(onRedirect).toHaveBeenLastCalledWith('/blueprint/qms');
   });
 
   it('renders TrainingPage for ordinary/viewer role with Chinese role label and hides management actions', async () => {
