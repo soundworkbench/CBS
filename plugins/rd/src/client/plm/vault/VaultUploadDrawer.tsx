@@ -12,6 +12,8 @@ import {
 } from '../plmApi.js';
 import type { PlmVaultFile, PlmVaultFileCategory } from '../../../shared/plm/index.js';
 import {
+  encryptedUpload,
+  templateNumber,
   formatBytes,
   readBlobAsBase64,
   renderVaultLifecycleBadge,
@@ -46,6 +48,7 @@ export function PlmVaultUploadDrawer({
   const [cadTool, setCadTool] = useState(reviseTarget?.cadTool || 'SolidWorks');
   const [version, setVersion] = useState(reviseTarget ? '' : 'A.1');
   const [ecnNo, setEcnNo] = useState('');
+  const [docNumber, setDocNumber] = useState(templateNumber(reviseTarget?.note) ?? '');
   const [note, setNote] = useState('');
   const [pickedFile, setPickedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -68,7 +71,12 @@ export function PlmVaultUploadDrawer({
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
+    setPickedFile(null);
     if (!f) return;
+    if (!f.size) {
+      setErrorMsg('文件为空，请选择非空明文文件');
+      return;
+    }
     if (f.size > MAX_CHUNKED_UPLOAD_BYTES) {
       setErrorMsg('单个文件大小不能超过 200MB');
       return;
@@ -97,6 +105,10 @@ export function PlmVaultUploadDrawer({
     setUploadProgress(null);
 
     try {
+      if (await encryptedUpload(pickedFile)) {
+        setErrorMsg('已拦截终端加密文件，请在授权终端导出明文受控版后重传');
+        return;
+      }
       const commonMeta = {
         sapCode: sapCode.trim(),
         fileName: pickedFile.name,
@@ -104,7 +116,7 @@ export function PlmVaultUploadDrawer({
         cadTool,
         version: !reviseTarget ? version.trim() || 'A.1' : undefined,
         mimeType: pickedFile.type || 'application/octet-stream',
-        note: note.trim() || undefined,
+        note: [docNumber.trim() && '模板编号：' + docNumber.trim(), note.trim()].filter(Boolean).join(' · ') || undefined,
         docMasterId: reviseTarget?.docMasterId || undefined,
         revAction: reviseTarget ? (isMajorRevision ? ('major' as const) : ('minor' as const)) : undefined,
         ecnNo: ecnNo.trim() || undefined,
@@ -303,6 +315,12 @@ export function PlmVaultUploadDrawer({
         </div>
       </div>
 
+      <div className="plm-field">
+        <label htmlFor="plmVaultDocNo">受控模板编号（可选）</label>
+        <input id="plmVaultDocNo" className="plm-input" value={docNumber}
+          maxLength={80} pattern="[A-Za-z0-9._\-]+" placeholder="填写模板分配的文档编号"
+          onChange={e => setDocNumber(e.target.value)} />
+      </div>
       <div className="plm-field">
         <label htmlFor="plmVaultNote">变更说明（可选）</label>
         <input

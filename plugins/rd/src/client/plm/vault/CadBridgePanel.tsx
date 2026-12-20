@@ -76,7 +76,7 @@ export function CadBridgePanel({ onOpenCadImport, onToast }: CadBridgePanelProps
         </div>
       </div>
 
-      <div className="plm-bridge-grid">
+      <div className="plm-bridge-grid" style={{ gridTemplateColumns: '1fr' }}>
         {BRIDGE_CARDS.map((card) => {
           const isExporting = exportingFormat === card.format;
           return (

@@ -2,11 +2,16 @@ import { useWorkbenchCapabilities } from '../../access-control/AccessControlCont
 import { parseVaultFileNote, vaultLevelLabel } from '../../../shared/plm/vault';
 import { SingleFacet, useVisibleColumns } from '../../ui/tableFilters';
 import { PlmServerTable } from '../PlmServerTable';
-import { Popover, PopoverContent, PopoverTrigger, WorkbenchDataTableToolbar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
+import { Popover, PopoverContent, PopoverTrigger, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
-import { deferPanel } from '../../deferPanel';
-import { getAuthHeaders } from '../../api/workbenchApi';
-import { getPlmVaultDownloadUrl } from '../plmApi';
+import { LayoutGrid, ListChecks, Lock } from 'lucide-react';
+import { RdSelect } from '../../ui/RdSelect';
+import { domains, spaceName, type Directory, type Domain } from './directory';
+import { controlledPath, VaultFileDetail } from './VaultFileDetail';
+import { VaultThumbnail, encryptedHint } from './VaultThumbnail';
+import { GitVaultWorkbenchLazy } from './lazy';
+import { VaultSheet } from './VaultSheet';
+import type { BranchLibrary, TreeFileRow } from './GitVaultWorkbenchLazy';
 import { is3dViewableFileName } from '../viewer3d/fileTypes';
 import type {
   PlmVaultFile,
@@ -16,21 +21,27 @@ import type {
 } from '../../../shared/plm/index.js';
 import {
   formatBytes,
-  isPreviewableFile,
   renderVaultLifecycleBadge,
   vaultCategoryLabel,
   VAULT_CATEGORIES,
   VAULT_CATEGORY_LABELS,
 } from './vaultShared.js';
 
-const Preview = deferPanel(() => import('../../preview/Preview').then(m => m.Preview));
-function requestPreview(id: string, query: URLSearchParams, signal: AbortSignal) {
-  return fetch(getPlmVaultDownloadUrl(id) + '&' + query, {
-    signal, credentials: 'include', headers: getAuthHeaders(),
-  });
-}
-
 export interface VaultFilesTableProps {
+  library?: {
+    canWrite: boolean;
+    branch?: BranchLibrary;
+    setBranch: (state: BranchLibrary) => void;
+    onToast?: (message: string) => void;
+    onTemplates?: () => void;
+    domain: Domain;
+    directory?: Directory;
+    product?: string;
+    packageCode?: string;
+    members?: Map<string, string>;
+    paths?: TreeFileRow[];
+    onDomainChange: (next: Domain) => void;
+  };
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   actions?: React.ReactNode;
@@ -73,44 +84,68 @@ function formatCount(n: number): string {
   return n.toLocaleString('zh-CN');
 }
 
-export function VaultFilesTable({
-  searchQuery = '',
-  onSearchChange,
-  actions,
-  loading,
-  errorMsg = null,
-  onRetry,
-  filteredFiles,
-  totalCount,
-  currentPage = 1,
-  pageSize = 50,
-  totalPages,
-  catFilter,
-  lcFilter,
-  busyFileId,
-  expandedHistoryFileId,
-  historyMap,
-  historyLoadingMaster,
-  sodReleaseTarget,
-  sodOverrideReason,
-  onCatFilterChange,
-  onLcFilterChange,
-  onPrevPage,
-  onNextPage,
-  onSodOverrideReasonChange,
-  onCancelSodPrompt,
-  onOpenUploadDrawer,
-  onOpenPreviewDrawer,
-  onRowClick,
-  onOpen3dViewer,
-  onToggleHistory,
-  onDownloadFile,
-  onReleaseAction,
-}: VaultFilesTableProps) {
+export function VaultFilesTable(props: VaultFilesTableProps) {
+  const {
+    library,
+    searchQuery = '',
+    onSearchChange,
+    actions,
+    loading,
+    errorMsg = null,
+    onRetry,
+    filteredFiles,
+    totalCount,
+    currentPage = 1,
+    pageSize = 50,
+    totalPages,
+    catFilter,
+    lcFilter,
+    busyFileId,
+    expandedHistoryFileId,
+    sodReleaseTarget,
+    sodOverrideReason,
+    onCatFilterChange,
+    onLcFilterChange,
+    onPrevPage,
+    onNextPage,
+    onSodOverrideReasonChange,
+    onCancelSodPrompt,
+    onOpenUploadDrawer,
+    onOpenPreviewDrawer,
+    onRowClick,
+    onOpen3dViewer,
+    onToggleHistory,
+    onDownloadFile,
+    onReleaseAction,
+  } = props;
   const { capabilities: { canManageVault, canDownloadVault } } = useWorkbenchCapabilities();
   const [menuFile, setMenuFile] = React.useState<string>();
   const [preview, select] = React.useState<PlmVaultFile>();
-  const activePreview = preview && filteredFiles.find(file => file.fileId === preview.fileId);
+  const [grid, setGrid] = React.useState(false);
+  const [path, setPath] = React.useState<string>();
+  const [encrypted, setEncrypted] = React.useState(new Set<string>());
+  const markEncrypted = React.useCallback((id: string) => setEncrypted(prev =>
+    prev.has(id) ? prev : new Set([...prev, id])), []);
+  const isolated = (file: PlmVaultFile) => encrypted.has(file.fileId) || encryptedHint(file);
+  const branch = library?.branch;
+  const paths = library?.paths;
+  const pathRow = paths?.find(row => row.path === path);
+  const activePreview = !paths && preview && filteredFiles.find(file => file.fileId === preview.fileId);
+  const open = (file: PlmVaultFile) => {
+    if (!library) return (onRowClick ?? onOpenPreviewDrawer)(file);
+    select(file);
+    if (expandedHistoryFileId !== file.fileId) onToggleHistory(file.fileId, file.docMasterId);
+  };
+  const locks = React.useMemo(() => new Set(branch?.rows.filter(row => row.lock).map(row => row.path)), [branch?.rows]);
+  const locked = (file: PlmVaultFile) => locks.has(controlledPath(file));
+  const canUpload = library?.canWrite;
+  const upload = () => {
+    if (!paths && canManageVault) onOpenUploadDrawer();
+    else branch?.upload();
+  };
+  const products = new Set(library?.directory?.items.map(pkg => spaceName(pkg.product_name)));
+  const product = library?.product ?? (products.size === 1 ? [...products][0] : '全部产品');
+  const itemCount = paths?.length ?? filteredFiles.length;
   const display = useVisibleColumns({
     fileCategory: '文件类别', sapCode: '归属 SAP 料号', version: '版本',
     sizeBytes: '文件大小', lifecycle: '受控状态',
@@ -124,28 +159,34 @@ export function VaultFilesTable({
   const pageEnd =
     resolvedTotal === 0
       ? 0
-      : Math.min(resolvedTotal, (currentPage - 1) * pageSize + filteredFiles.length);
+      : Math.min(resolvedTotal, (currentPage - 1) * pageSize + itemCount);
 
   return (
     <div data-plm-vault-files="true">
-      {activePreview && <Preview key={activePreview.fileId}
-        file={{
-          id: activePreview.fileId,
-          name: activePreview.fileName,
-          size: activePreview.sizeBytes,
-          version: activePreview.version,
-        }}
-        siblings={filteredFiles
-          .filter(f => !activePreview.sapCode || f.sapCode === activePreview.sapCode)
-          .map(f => ({ id: f.fileId, name: f.fileName, size: f.sizeBytes, version: f.version }))}
-        onDownload={canDownloadVault ? () => onDownloadFile(activePreview) : undefined}
-        request={requestPreview} onClose={() => select(undefined)} />}
-      <WorkbenchDataTableToolbar
-        search={onSearchChange && {
-          id: 'plmVaultSearch', 'aria-label': '搜索图档与外发仓', placeholder: '搜索受控文件或料号…',
-          value: searchQuery, onChange: event => onSearchChange(event.target.value),
-        }}
-        filters={<>
+      {activePreview && <VaultFileDetail key={activePreview.fileId} table={props} file={activePreview}
+        isolated={isolated(activePreview)} onEncrypted={markEncrypted} close={() => select(undefined)} />}
+      {pathRow && branch && <VaultSheet title={pathRow.path} onClose={() => setPath(undefined)}>
+        <VaultThumbnail name={pathRow.path} />
+        <p>{pathRow.versionLabel} · {pathRow.lock ? '已检出' : '可检出'}</p>
+        {canUpload && <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="cs-btn cs-btn--secondary" disabled={branch.busy}
+            onClick={() => branch.toggleLock(pathRow.path)}>{pathRow.lock ? '释放独占锁' : '独占检出'}</button>
+          <button type="button" className="cs-btn cs-btn--secondary"
+            onClick={() => { setPath(undefined); branch.upload(pathRow.path); }}>上传新版</button>
+        </div>}
+      </VaultSheet>}
+      <div className="plm-library-tools">
+        {library && <>
+          <strong className="plm-node-label" style={{ maxWidth: 150 }} title={product}>{product}</strong>
+          <GitVaultWorkbenchLazy mode="version_space" canWrite={library.canWrite} onToast={library.onToast}
+            defaultPackageCode={library.packageCode} onLibraryChange={library.setBranch} />
+          <RdSelect aria-label="大类筛选" value={library.domain}
+            options={domains.map(label => ({ value: label, label }))}
+            onValueChange={v => { library.onDomainChange(v as Domain); onCatFilterChange('ALL'); }} />
+          {library.domain === '文档' && canUpload && <button type="button" className="cs-btn cs-btn--secondary"
+            onClick={library.onTemplates}>模板编号</button>}
+        </>}
+        {!paths && <>
           <SingleFacet<PlmVaultFileCategory>
             title="文件类别"
             value={catFilter}
@@ -158,9 +199,19 @@ export function VaultFilesTable({
               { value: '已发布', label: '已发布' },
               { value: '已作废', label: '已作废' },
             ]} />
+          {!grid && display.toggle}
         </>}
-        actions={<>{display.toggle}{actions}</>}
-      />
+        <div className="plm-seg-inline" aria-label="视图">
+          <button type="button" title="网格" aria-label="网格" className="plm-seg-btn" aria-pressed={grid} onClick={() => setGrid(true)}><LayoutGrid size={16} /></button>
+          <button type="button" title="列表" aria-label="列表" className="plm-seg-btn" aria-pressed={!grid} onClick={() => setGrid(false)}><ListChecks size={16} /></button>
+        </div>
+        {onSearchChange && <input id="plmVaultSearch" type="search" className="plm-inline-search" placeholder="搜索文件或料号"
+          aria-label="搜索图档与外发仓" value={searchQuery} onChange={e => onSearchChange(e.target.value)} />}
+        {actions}
+        {canUpload && <button className="cs-btn cs-btn--primary" type="button" data-plm-vault-upload-btn="true"
+          disabled={!!(paths || !canManageVault) && (!branch || branch.busy || !!branch.error)} style={{ position: 'sticky', right: 0 }} onClick={upload}>上传新版</button>}
+      </div>
+      {branch?.error && !paths && <small role="status">设计分支暂不可用</small>}
 
       {errorMsg && (
         <div
@@ -221,14 +272,41 @@ export function VaultFilesTable({
         </div>
       )}
 
-      <PlmServerTable<PlmVaultFile>
+      {grid ? <div className="plm-file-grid" data-plm-vault-grid="true">
+        {paths ? paths.map(row => <button type="button" key={row.path} onClick={() => setPath(row.path)}>
+          <VaultThumbnail name={row.path} />
+          <span style={{ display: 'grid', padding: 12, gap: 8 }}>
+            <strong className="plm-node-label" title={row.path}>{row.path}</strong>
+            {row.versionLabel} · {row.lock ? '已检出' : '可检出'}
+          </span>
+        </button>) : filteredFiles.map(f => <button type="button" key={f.fileId} onClick={() => open(f)}>
+          <VaultThumbnail name={f.fileName} file={f} isolated={isolated(f)} onEncrypted={markEncrypted} />
+          <span style={{ display: 'grid', padding: 12, gap: 8 }}>
+            <strong className="plm-node-label" title={f.fileName}>{f.fileName}</strong>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {f.version} {locked(f) && <Lock size={13} aria-label="已检出" />}
+              <span style={{ marginLeft: 'auto' }}>{renderVaultLifecycleBadge(f.lifecycle)}</span>
+            </span>
+          </span>
+        </button>)}
+        {!itemCount && <div className="plm-empty">{loading ? '正在加载…' : '暂无匹配图档'}</div>}
+      </div> : paths ? <PlmServerTable<TreeFileRow> name="vault-files" label="分支文件" rows={paths}
+        rowKey={row => row.path} loading={loading} empty={loading ? '正在加载…' : '当前分支暂无文件'}
+        onSelect={row => setPath(row.path)} columns={[
+          { key: 'path', header: '文件名', cell: row => <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <VaultThumbnail small name={row.path} />{row.path}</span> },
+          { key: 'version', header: '版本', cell: row => row.versionLabel },
+          { key: 'lock', header: '检出状态', cell: row => row.lock ? '已检出' : '可检出' },
+        ]} /> : <PlmServerTable<PlmVaultFile>
         name="vault-files" label="受控电子仓文件" rows={filteredFiles} rowKey={file => file.fileId}
         loading={loading} empty={loading ? '正在加载受控电子仓…' : '当前筛选条件下暂无受控文件'}
-        onSelect={file => (onRowClick ? onRowClick(file) : onOpenPreviewDrawer(file))}
+        onSelect={open}
         columns={([
           { key: 'fileName', header: '受控文件', cell: f => {
             const { confidentiality } = f.metadata ?? parseVaultFileNote(f.note, f.fileName);
             return <div className="rd-col-nowrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <VaultThumbnail small name={f.fileName} file={f} isolated={isolated(f)} onEncrypted={markEncrypted} />
+              {locked(f) && <Lock size={13} aria-label="已检出" />}
               <span className="plm-file-name" title={f.fileName}
                 style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 320, whiteSpace: 'nowrap' }}>
                 {f.fileName}
@@ -245,18 +323,6 @@ export function VaultFilesTable({
           { key: 'version', header: '版本', cell: f => (
             <div className="rd-col-nowrap" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
               <span className="plm-rev">{f.version}</span>
-              <button
-                type="button"
-                className="cs-btn cs-btn--secondary plm-btn-xs"
-                aria-expanded={expandedHistoryFileId === f.fileId}
-                data-plm-vault-history-btn={f.fileId}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleHistory(f.fileId, f.docMasterId);
-                }}
-              >
-                {expandedHistoryFileId === f.fileId ? '收起版本' : '历史版本'}
-              </button>
             </div>
           ) },
           { key: 'sizeBytes', header: <span className="rd-align-right">文件大小</span>, cell: f => (
@@ -265,7 +331,7 @@ export function VaultFilesTable({
           { key: 'lifecycle', header: '受控状态', cell: f => <span className="rd-col-nowrap">{renderVaultLifecycleBadge(f.lifecycle)}</span> },
           { key: 'actions', header: '操作', cell: f => (
             <div className="plm-row-actions" onClick={(e) => e.stopPropagation()}>
-              {is3dViewableFileName(f.fileName) && onOpen3dViewer && (
+              {!isolated(f) && is3dViewableFileName(f.fileName) && onOpen3dViewer && (
                 <button
                   type="button"
                   className="cs-btn cs-btn--secondary plm-btn-xs"
@@ -275,19 +341,6 @@ export function VaultFilesTable({
                   3D 看图
                 </button>
               )}
-              {/\.(dxf|zip|rar|dsn)$/i.test(f.fileName) ? (
-                <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs"
-                  onClick={() => select(f)}>预览</button>
-              ) : isPreviewableFile(f) && (
-                <button
-                  type="button"
-                  className="cs-btn cs-btn--secondary plm-btn-xs"
-                  data-plm-drawer-trigger="true"
-                  onClick={() => onOpenPreviewDrawer(f)}
-                >
-                  预览
-                </button>
-              )}
               <Popover open={menuFile === f.fileId} onOpenChange={open => setMenuFile(open ? f.fileId : undefined)}>
                 <PopoverTrigger asChild>
                   <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs">更多</button>
@@ -295,7 +348,7 @@ export function VaultFilesTable({
                 <PopoverContent align="end" style={{ display: 'grid', gap: 4, width: 132, padding: 6 }}
                   onClick={() => setMenuFile(undefined)}>
                   <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs"
-                    onClick={() => onOpenPreviewDrawer(f)}>文件详情</button>
+                    onClick={() => open(f)}>文件详情</button>
                   {canDownloadVault && <button type="button" className="cs-btn cs-btn--secondary plm-btn-xs"
                     disabled={busyFileId === f.fileId} onClick={() => onDownloadFile(f)}>下载</button>}
                   {canManageVault && f.isLatest && f.lifecycle !== '已作废' && (
@@ -316,79 +369,12 @@ export function VaultFilesTable({
             </div>
           ) },
         ] satisfies WorkbenchColumn<PlmVaultFile>[]).filter(c => display.visible(c.key))}
-        detail={f => {
-          if (expandedHistoryFileId !== f.fileId) return null;
-          const historyData = historyMap[f.docMasterId];
-          const loadingHist = historyLoadingMaster === f.docMasterId;
-          return (
-            <tr data-plm-vault-history-row={f.docMasterId}>
-              <td colSpan={7 - display.hiddenCount} style={{ background: 'var(--muted)' }}>
-                <div style={{ padding: '6px 8px' }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: 6,
-                    }}
-                  >
-                    <strong style={{ fontSize: 12 }}>
-                      不可变版本链 · <span className="plm-code">{f.docMasterId}</span>
-                    </strong>
-                    <span className="plm-muted" style={{ fontSize: 11 }}>
-                      {historyData ? `共 ${historyData.total} 个受控版本` : '加载版本链…'}
-                    </span>
-                  </div>
-                  {loadingHist ? (
-                    <div className="cs-node-meta">正在读取受控版本历史…</div>
-                  ) : historyData && historyData.items.length > 0 ? (
-                    <div className="plm-history-list">
-                      {historyData.items.map((rev) => (
-                        <div className="plm-history-item" key={rev.fileId}>
-                          <span className="plm-rev">{rev.version}</span>
-                          {renderVaultLifecycleBadge(rev.lifecycle)}
-                          {rev.isLatest ? (
-                            <span className="cs-badge cs-badge--info">当前最新</span>
-                          ) : (
-                            <span className="plm-muted" style={{ fontSize: 11 }}>
-                              已替代 → {rev.supersededByFileId || '—'}
-                            </span>
-                          )}
-                          <span className="plm-code" style={{ fontSize: 11 }}>
-                            {rev.fileId}
-                          </span>
-                          {rev.ecnNo && (
-                            <span className="plm-code" style={{ fontSize: 11 }}>
-                              ECN: {rev.ecnNo}
-                            </span>
-                          )}
-                          <span className="plm-muted" style={{ fontSize: 11 }}>
-                            {rev.uploadedBy} · {rev.uploadedAt.replace('T', ' ').slice(0, 16)}
-                          </span>
-                          {canDownloadVault && <button
-                            type="button"
-                            className="cs-btn cs-btn--secondary plm-btn-xs"
-                            style={{ marginLeft: 'auto' }}
-                            onClick={() => onDownloadFile(rev)}
-                          >
-                            下载该版
-                          </button>}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="cs-node-meta">暂无更多历史版本记录</div>
-                  )}
-                </div>
-              </td>
-            </tr>
-          );
-        }}
-      />
-      {!loading && !errorMsg && !filteredFiles.length && (
+      />}
+      {!loading && !errorMsg && !itemCount && (
         <div style={{ textAlign: 'center', paddingBottom: 12 }}>
           <button type="button" className="cs-btn cs-btn--secondary plm-btn-sm"
             onClick={() => {
+              library?.onDomainChange('全部');
               onSearchChange?.('');
               onCatFilterChange('ALL');
               onLcFilterChange('ALL');

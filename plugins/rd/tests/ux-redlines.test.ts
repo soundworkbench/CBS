@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -46,6 +47,35 @@ const LEGACY_SAP_HALB_FILES = new Set([
 ]);
 
 describe('UX Redlines Static Guard (plugins/rd/src/client)', () => {
+  it('limits the top-level segmented tab definition on a vault page to four static entries', () => {
+    const page = ALL_CLIENT_FILES.find(f => f.rel === 'plm/PlmCadVault.tsx')!;
+    const tree = ts.createSourceFile(page.rel, page.text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const arrays = new Map<string, ts.ArrayLiteralExpression>();
+    const rendered = new Set<string>();
+    function scan(node: ts.Node) {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+        let value = node.initializer;
+        while (ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isParenthesizedExpression(value)) {
+          value = value.expression;
+        }
+        if (ts.isArrayLiteralExpression(value)) arrays.set(node.name.text, value);
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+        && node.expression.name.text === 'map' && ts.findAncestor(node, ancestor =>
+          ts.isJsxElement(ancestor) && ancestor.openingElement.tagName.getText(tree) === 'TabList')) {
+        rendered.add(node.expression.expression.getText(tree));
+      }
+      ts.forEachChild(node, scan);
+    }
+    scan(tree);
+    expect([...rendered]).toEqual(['VAULT_SUBTABS']);
+    for (const name of rendered) {
+      const entries = arrays.get(name)!.elements;
+      expect(entries.every(ts.isObjectLiteralExpression)).toBe(true);
+      expect(entries.length).toBeLessThanOrEqual(4);
+    }
+  });
+
   it('enforces zero antd imports in plugins/rd/src/client/', () => {
     const violations: string[] = [];
     const antdImportRe = /from\s+['"]antd(?:\/[^'"]*)?['"]/;
