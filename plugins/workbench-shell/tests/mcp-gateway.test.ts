@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  createMcpRegistry, serverMcpRegistry, serverAttachments, WorkbenchShellPlugin, type AttachmentMetadata, type Handler, type HostApp, type HostDatabase,
+  serverNotifications, resolveEffectiveApprover, createMcpRegistry, serverMcpRegistry, serverAttachments, WorkbenchShellPlugin, type AttachmentMetadata, type Handler, type HostApp, type HostDatabase,
   type McpToolActor, type McpToolDefinition, type McpToolProvider,
 } from '../src/server';
 import { serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
@@ -146,7 +146,7 @@ async function fixture(tools = provider.tools) {
     };
   }
   async function session<T = unknown>(name: string, input: Record<string, unknown> = {}, id = '1', role = 'member') {
-    const post = ['mcpCreateKey', 'mcpRevokeKey'].includes(name);
+    const post = ['mcpCreateKey', 'mcpRevokeKey', 'delegationsCreate', 'delegationsRevoke', 'notificationsRemind'].includes(name);
     const ctx = { ...context(name, post ? 'POST' : 'GET', post ? input : undefined, id, role), query: post ? {} : input };
     await actions[name]!(ctx, next);
     expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
@@ -199,11 +199,13 @@ describe('shell MCP resource', () => {
   it('lists canonical names, honors active session roles and rechecks live DB grants on every bearer request', async () => {
     const { roles, users, issue, session, rpc, logs } = await fixture();
     const { token, key } = await issue();
-    expect(await session('mcpCatalog')).toMatchObject({ domains: ['demo'], tools: [{ name: read.name, tier: 'read' }] });
+    const personal = [{ name: 'shell_delegations_list' }, { name: 'shell_notifications_list' }];
+    expect(await session('mcpCatalog')).toMatchObject({ domains: ['shell', 'demo'],
+      tools: [...personal.map(tool => ({ ...tool, tier: 'read' })), { name: read.name, tier: 'read' }] });
     const list = { ...ping, method: 'tools/list' };
-    expect(await rpc(token, list)).toMatchObject({ body: { result: { tools: [{ name: read.name }, { name: write.name }] } } });
+    expect(await rpc(token, list)).toMatchObject({ body: { result: { tools: [...personal, { name: read.name }, { name: write.name }] } } });
     roles.set('1', ['member']);
-    expect(await rpc(token, list)).toMatchObject({ body: { result: { tools: [{ name: read.name }] } } });
+    expect(await rpc(token, list)).toMatchObject({ body: { result: { tools: [...personal, { name: read.name }] } } });
     expect(await rpc(token, call(write.name))).toMatchObject({ status: 403 });
     expect(logs().at(-1)).toMatchObject({
       key_id: key.keyId, user_id: 1, domain_id: 'demo', tool_name: write.name, status: 'denied',
@@ -505,7 +507,9 @@ describe('scoped attachments', () => {
     const registry = serverMcpRegistry(app);
     expect(registry.resolveTool(name, actor).status).toBe('denied');
     const tools = registry.listToolsForActor({ ...actor, roles: ['editor'] }).filter(tool => tool.domainId === 'shell');
-    expect(tools.map(tool => [tool.name, tool.tier])).toEqual([[name, 'read']]);
+    expect(tools.map(tool => [tool.name, tool.tier])).toEqual([
+      [name, 'read'], ['shell_delegations_list', 'read'], ['shell_notifications_list', 'read'],
+    ]);
     const { token } = await issue();
     const { body } = await rpc(token, call(name, scope));
     expect(JSON.stringify(body)).toContain(record.id);
@@ -516,5 +520,173 @@ describe('scoped attachments', () => {
     expect(await rpc(token, call(name, scope))).toMatchObject({ status: 403 });
     unregister();
     expect(registry.resolveTool(name, { ...actor, roles: ['editor'] }).status).toBe('denied');
+  });
+});
+
+describe('delegations and notification deliveries', () => {
+  const leave = { delegateUserId: '2', domains: ['planning'], reason: 'Leave',
+    startsAt: '2020-01-01T00:00:00Z', endsAt: '2090-01-01T00:00:00Z' };
+  const reminder = { domain: 'planning', objectId: 'task-1', recipientUserId: '1', dedupeKey: 'first', title: 'Review' };
+  const request = { ...reminder, eventType: 'approval_request' as const };
+  const create = 'delegationsCreate';
+  const revoke = 'delegationsRevoke';
+  const list = 'notificationsList';
+  const remind = 'notificationsRemind';
+  type Page = { items: { id: string; status: string }[]; hasMore: boolean };
+
+  it('resolves only one hop within the domain and half-open window, and handles revoked and corrupted links', async () => {
+    const { app, session, sql } = await fixture();
+    const resolve = (at?: string) => resolveEffectiveApprover(app, 1, 'planning', at);
+    await expect(session(create, { ...leave, delegateUserId: 1 })).rejects.toThrow('400');
+    await expect(session(create, { ...leave, endsAt: leave.startsAt })).rejects.toThrow('400');
+    const { id } = await session<{ id: string }>(create, leave);
+    expect(await resolve('2019-12-31T23:59:59Z')).toBe('1');
+    expect(await resolve(leave.startsAt)).toBe('2');
+    expect(await resolve(leave.endsAt)).toBe('1');
+    expect(await resolveEffectiveApprover(app, '1', 'hub')).toBe('1');
+    await expect(session(create, { ...leave, delegateUserId: 1, domains: ['*'] }, '2')).rejects.toThrow('400');
+    await session(create, { ...leave, delegateUserId: 3, domains: ['*'] }, '2');
+    expect(await resolve()).toBe('2');
+    await expect(session(create, { ...leave, delegateUserId: 1 }, '3')).rejects.toThrow('400');
+    sql.exec("UPDATE sw_approval_delegations SET delegate_user_id='1' WHERE delegator_user_id='2'");
+    expect(await resolve()).toBe('1');
+    await expect(session(revoke, { id }, '2')).rejects.toThrow('403');
+    await session(revoke, { id });
+    await expect(session(revoke, { id })).rejects.toThrow('409');
+    expect(await resolve()).toBe('1');
+    expect(sql.prepare('SELECT action FROM sw_governance_audit_logs ORDER BY id').all().map(row => row.action))
+      .toEqual([create, create, revoke]);
+  });
+
+  it('protects native resources and checks session, live membership and delegated administration', async () => {
+    const { session, guard, context, actions, roles, allow } = await fixture();
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['delegationsList', create, revoke, list, remind], 'loggedIn');
+    for (const table of ['sw_approval_delegations', 'sw_notification_deliveries']) {
+      const ctx = context('list', 'GET');
+      ctx.action.resourceName = 'users.' + table;
+      await expect(guard(ctx, next)).rejects.toThrow('403');
+    }
+    await expect(actions[remind]!(context(remind, 'GET'), next)).rejects.toThrow('405');
+    await expect(session(list, {}, '')).rejects.toThrow('401');
+    await expect(session(list, { userId: 1 }, '3', 'admin')).rejects.toThrow('403');
+    await expect(session('delegationsList', { userId: 1 }, '2')).rejects.toThrow('403');
+    await expect(session(create, { ...leave, delegatorUserId: '1' }, '3')).rejects.toThrow('403');
+    await expect(session(remind, reminder, '2')).rejects.toThrow('403');
+    const past = { ...leave, delegatorUserId: 1, endsAt: '2021-01-01T00:00:00Z' };
+    const record = await session<{ id: string }>(create, past, '3', 'admin');
+    for (const id of ['1', '2']) {
+      expect(await session('delegationsList', {}, id)).toMatchObject({ items: [{ id: record.id, status: 'expired' }] });
+    }
+    expect(await session('delegationsList', { userId: 1 }, '3', 'admin')).toMatchObject({ items: [{ id: record.id }] });
+    expect(await session('delegationsList', {}, '3', 'admin')).toMatchObject({ items: [] });
+    roles.delete('2');
+    await expect(session(create, leave)).rejects.toThrow('403');
+  });
+
+  it('routes reminders to the delegate, deduplicates across retries and limits each recipient and object', async () => {
+    const { session, sql, app } = await fixture();
+    await session(create, { ...leave, domains: ['*'] });
+    const send = (values: object) => session<{ id: string }>(remind, { ...reminder, ...values }, '3', 'admin');
+    await expect(send({ dedupeKey: '' })).rejects.toThrow('400');
+    await expect(send({ actionUrl: '//example.org' })).rejects.toThrow('400');
+    const first = await send({});
+    expect(first).toMatchObject({ status: 'sent' });
+    expect(await send({})).toEqual(first);
+    await expect(send({ dedupeKey: 'second', channel: 'im_card' })).rejects.toThrow('409');
+    await expect(send({ dedupeKey: 'third', recipientUserId: 2 })).rejects.toThrow('409');
+    await send({ objectId: 'task-2', dedupeKey: 'other' });
+    expect(await session(list)).toMatchObject({ items: [] });
+    const filter = { domain: 'planning', eventType: 'reminder', status: 'sent', limit: '1' };
+    const page = await session<Page>(list, filter, '2');
+    expect(page).toMatchObject({ items: [{ recipientUserId: '1', effectiveRecipientUserId: '2' }], hasMore: true });
+    const last = await session<Page>(list, { ...filter, offset: 1 }, '2');
+    expect(last.hasMore).toBe(false);
+    expect(last.items[0]?.id).not.toBe(page.items[0]?.id);
+    for (const input of [{ status: 'failed' }, { domain: 'hub' }, { eventType: 'mention' }]) {
+      expect(await session(list, input, '2')).toMatchObject({ items: [] });
+    }
+    expect(sql.prepare("SELECT id FROM sw_governance_audit_logs WHERE action='notificationsRemind'").all()).toHaveLength(2);
+    sql.exec("UPDATE sw_notification_deliveries SET created_at='2020-01-01T00:00:00.000Z'");
+    serverNotifications(app).registerDomain('planning', { canRemind: actor => actor.userId === '2' });
+    expect(await session(remind, { ...reminder, dedupeKey: 'later' }, '2')).toMatchObject({ status: 'sent' });
+  });
+
+  it('commits the audit before external dispatch and rolls back the queue on an audit failure', async () => {
+    const { app, sql, session } = await fixture();
+    const send = vi.fn(async () => {});
+    serverNotifications(app).registerChannelAdapter('im_card', send);
+    sql.exec("CREATE TRIGGER fail_log BEFORE INSERT ON sw_governance_audit_logs BEGIN SELECT RAISE(ABORT,'fail'); END");
+    await expect(session(remind, { ...reminder, channel: 'im_card' })).rejects.toThrow('500');
+    await expect(session(create, leave)).rejects.toThrow('500');
+    expect(sql.prepare('SELECT id FROM sw_notification_deliveries').all()).toEqual([]);
+    expect(sql.prepare('SELECT id FROM sw_approval_delegations').all()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('uses safe external defaults and durable exponential retries without disclosing adapter errors', async () => {
+    const { app, session, sql } = await fixture();
+    const api = serverNotifications(app);
+    expect(await api.send({ ...request, channel: 'webhook' })).toMatchObject({ status: 'suppressed' });
+    const adapter = vi.fn(async () => {}).mockRejectedValueOnce(new Error('internal')).mockRejectedValueOnce(new Error('internal'));
+    api.registerChannelAdapter('im_card', adapter);
+    const card = { ...request, channel: 'im_card', dedupeKey: 'card' };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const failed = await api.send(card);
+    expect(failed).toMatchObject({ status: 'failed', retryCount: 1 });
+    expect(await api.send(card)).toEqual(failed);
+    expect(await api.dispatchDue()).toEqual([]);
+    vi.advanceTimersByTime(30_000);
+    expect(await api.dispatchDue()).toEqual([{ ...failed, retryCount: 2 }]);
+    expect(JSON.stringify(sql.prepare('SELECT * FROM sw_notification_deliveries').all())).not.toContain('internal');
+    vi.advanceTimersByTime(59_999);
+    expect(await api.dispatchDue()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(await api.dispatchDue()).toEqual([{ ...failed, retryCount: 2, status: 'sent' }]);
+    expect(adapter).toHaveBeenCalledTimes(3);
+    expect(adapter).toHaveBeenCalledWith(expect.objectContaining({ ...card, id: failed.id }));
+    expect(await session(list, { status: 'sent' })).toMatchObject({ items: [{ id: failed.id, errorMessage: null }] });
+  });
+
+  it('requires an authorized, still-effective approver and consumes a card only once', async () => {
+    const { app, session, context, sql } = await fixture();
+    const api = serverNotifications(app);
+    const { id } = await session<{ id: string }>(create, leave);
+    const card = await api.send(request);
+    const decide = vi.fn(async () => true).mockResolvedValueOnce(false);
+    api.registerDomain('planning', { decide });
+    const approve = (user: string, delivery = card.id) =>
+      api.handleApproval(context('decision', 'POST', {}, user), { id: delivery, decision: 'approve' });
+    await expect(approve('1')).rejects.toMatchObject({ status: 403 });
+    await expect(approve('2')).rejects.toMatchObject({ status: 403 });
+    await approve('2');
+    await expect(approve('2')).rejects.toMatchObject({ status: 409 });
+    expect(decide).toHaveBeenCalledTimes(2);
+    expect(sql.prepare("SELECT actor_user_id FROM sw_governance_audit_logs WHERE action='notificationsApproval'").get())
+      .toMatchObject({ actor_user_id: 2 });
+    const stale = await api.send({ ...request, dedupeKey: 'stale' });
+    await session(revoke, { id });
+    await expect(approve('2', stale.id)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('exposes only personal reads through the gateway without reasons or raw payloads', async () => {
+    const { app, session, issue, rpc } = await fixture();
+    const { token } = await issue();
+    const { id } = await session<{ id: string }>(create, leave);
+    const api = serverNotifications(app);
+    const foreign = await api.send(request);
+    const mine = await api.send({ ...request, eventType: 'mention', dedupeKey: 'mine', payload: { ref: 'hidden' } });
+    const delegations = await rpc(token, call('shell_delegations_list'));
+    expect(delegations.status).toBe(200);
+    expect(JSON.stringify(delegations.body)).toContain(id);
+    expect(JSON.stringify(delegations.body)).not.toContain(leave.reason);
+    const notifications = await rpc(token, call('shell_notifications_list'));
+    expect(notifications.status).toBe(200);
+    expect(JSON.stringify(notifications.body)).toContain(mine.id);
+    expect(JSON.stringify(notifications.body)).not.toContain(foreign.id);
+    expect(JSON.stringify(notifications.body)).not.toContain('hidden');
+    for (const name of ['shell_delegations_list', 'shell_notifications_list']) {
+      expect((await rpc(token, call(name, { userId: 2 }))).body).toHaveProperty('error');
+    }
+    expect((await rpc(token, call('shell_notifications_remind'))).status).toBe(404);
   });
 });
