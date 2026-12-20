@@ -33,7 +33,7 @@ export type { WorkbenchIdentityV1, WorkbenchViewer, WorkbenchViewerV1 } from '..
 // Only the shell client owns the confirmation lifecycle.
 const displayIdentity = typeof window === 'undefined'
   ? createDisplayIdentity() : installDisplayIdentity(workbenchRegistry);
-export { workbenchRegistrationSchema } from '../shared/registration';
+export { resolveDomainBlueprintMeta, workbenchRegistrationSchema } from '../shared/registration';
 export type { WorkbenchRegistration, ShellSearchResult, ShellPendingSummary } from '../shared/registration';
 
 interface ApiClient {

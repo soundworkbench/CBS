@@ -1,10 +1,14 @@
 import { createWorkbenchRegistry, type WorkbenchRegistry } from './registry';
+import type { BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/blueprint';
+import { createBlueprintRegistry } from './blueprint';
 
 const key = Symbol.for('soundworkbench.shell.registries');
 const mcpKey = Symbol.for('soundworkbench.shell.mcpRegistries');
+const blueprintKey = Symbol.for('soundworkbench.shell.blueprintRegistries');
 const runtime = globalThis as typeof globalThis & {
   [key]?: WeakMap<object, WorkbenchRegistry>;
   [mcpKey]?: WeakMap<object, McpRegistry>;
+  [blueprintKey]?: WeakMap<object, BlueprintRegistry>;
 };
 
 export function serverWorkbenchRegistry(app: { resourceManager: object }): WorkbenchRegistry {
@@ -15,6 +19,36 @@ export function serverWorkbenchRegistry(app: { resourceManager: object }): Workb
   if (!registry) {
     registry = createWorkbenchRegistry();
     registries.set(keyForApp, registry);
+  }
+  return registry;
+}
+
+export interface BlueprintSummary {
+  id: string;
+  name: string;
+  version: string | null;
+  moduleCount: number;
+  leafCount: number;
+  verifiedCount: number;
+  needsEvidenceCount: number;
+  contractsCount: number;
+  tabCompliantModules: number;
+  architectureBlocksCount: number;
+}
+
+export type RegisteredBlueprint = BlueprintWorkbenchSpec & { version?: string };
+export interface BlueprintRegistry {
+  register(spec: RegisteredBlueprint): () => void;
+  listSummaries(): BlueprintSummary[];
+  get(id: string): RegisteredBlueprint | null;
+}
+
+export function serverBlueprintRegistry({ resourceManager }: { resourceManager: object }): BlueprintRegistry {
+  const registries = runtime[blueprintKey] ??= new WeakMap();
+  let registry = registries.get(resourceManager);
+  if (!registry) {
+    registry = createBlueprintRegistry();
+    registries.set(resourceManager, registry);
   }
   return registry;
 }

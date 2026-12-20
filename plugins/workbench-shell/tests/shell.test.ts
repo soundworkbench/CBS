@@ -247,6 +247,7 @@ describe('shell resource authorization', () => {
     serverWorkbenchRegistry(app).register({
       ...platform,
       layoutMode: 'inset', displayTitle: 'Ontology Workbench',
+      systemBlueprint: { loadSpec: () => { throw new Error('Client only'); } },
       searchAdapter: async () => [{ id: 'invalid', label: 'Unregistered result', path: '/rd/plm' }],
     });
     const Shell = WorkbenchShellPlugin as unknown as new (app: HostApp, db: HostDatabase) => WorkbenchShellPlugin;
@@ -259,6 +260,7 @@ describe('shell resource authorization', () => {
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['blueprintsList', 'blueprintGet'], 'loggedIn');
     expect(define.mock.calls[0]![0].only).toEqual([
       'bootstrap', 'pending', 'search', 'preferences', 'runtimeConfig', 'mcp', 'mcpListKeys', 'mcpCreateKey',
       'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog',
@@ -266,7 +268,7 @@ describe('shell resource authorization', () => {
       'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview',
       'attachmentsList', 'attachmentsRegister', 'attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete',
       'delegationsList', 'delegationsCreate', 'delegationsRevoke', 'notificationsList', 'notificationsRemind',
-      'securityGuardEventsList', 'securityGuardSummary',
+      'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet',
     ]);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };
@@ -289,6 +291,9 @@ describe('shell resource authorization', () => {
     const bootstrap = request('GET');
     await actions.bootstrap!(bootstrap, next);
     expect(bootstrap.body).toMatchObject({ data: { pending: { count: 0, items: [] } } });
+    const domain = (bootstrap.body as { data: ShellBootstrap }).data.domains[0]!;
+    expect(domain.systemBlueprint).toEqual({ route: '/platform/blueprint', label: '系统蓝图' });
+    expect(workbenchDomainSchema.parse(domain).systemBlueprint).toEqual(domain.systemBlueprint);
     expect(query).not.toHaveBeenCalled();
     expect(read).toHaveBeenCalledExactlyOnceWith('7', { raw: true });
     const inbox = request('GET');

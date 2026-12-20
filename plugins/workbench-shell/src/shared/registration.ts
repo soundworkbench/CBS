@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import type { BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/blueprint';
 
 export const WORKBENCH_GROUPS = ['strategy', 'core-process', 'enabling'] as const;
-const identifier = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
+export const workbenchIdPattern = /^[a-z][a-z0-9-]{0,47}$/;
+const identifier = z.string().regex(workbenchIdPattern);
 const label = z.string().trim().min(1).max(100);
 const role = z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$/);
 const route = z.string().regex(/^\/(?:[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*)?$/)
@@ -130,8 +132,12 @@ const setting = z.object({
   requiredRoles: z.array(role).max(50).optional(),
 }).strict();
 
+const blueprintMeta = z.object({ route: route.optional(), label: label.optional() }).strict();
+type LoadBlueprint = () => BlueprintWorkbenchSpec | Promise<BlueprintWorkbenchSpec>;
+
 const baseRegistration = z.object({
   id: identifier,
+  systemBlueprint: blueprintMeta.optional(),
   layoutMode: z.enum(['topbar', 'inset']).optional(),
   displayTitle: z.string().trim().min(1).max(24).refine((title) => !/[\r\n\u2028\u2029]/.test(title),
     'Use a single-line title').optional(),
@@ -152,6 +158,7 @@ export function menuLinks(menus: z.infer<typeof menu>[]) {
 }
 
 function validRoutes(domain: z.infer<typeof baseRegistration>) {
+  if (domain.systemBlueprint?.route && !pathWithin(domain.systemBlueprint.route, domain.basePath)) return false;
   const entries = [...menuLinks(domain.menus), ...domain.settings ?? []];
   return new Set([domain.basePath, ...(domain.legacyPaths ?? [])]).size === 1 + (domain.legacyPaths?.length ?? 0) &&
     new Set(entries.map(({ key }) => key)).size === entries.length &&
@@ -222,6 +229,9 @@ export const invokeSearch = search.invoke;
 export const invokePending = pending.invoke;
 
 export const workbenchRegistrationSchema = baseRegistration.extend({
+  systemBlueprint: blueprintMeta.extend({
+    loadSpec: z.custom<LoadBlueprint>(value => typeof value === 'function').optional(),
+  }).optional(),
   prefetch: prefetch.field.optional(),
   searchAdapter: search.field.optional(),
   pendingCountAdapter: pending.field.optional(),
@@ -229,6 +239,13 @@ export const workbenchRegistrationSchema = baseRegistration.extend({
 
 export type WorkbenchDomain = z.infer<typeof workbenchDomainSchema>;
 export type WorkbenchRegistration = z.infer<typeof workbenchRegistrationSchema>;
+
+/** Safe to pass to navigation or bootstrap without invoking or exposing a local loader. */
+export function resolveDomainBlueprintMeta({ basePath, systemBlueprint }: WorkbenchDomain) {
+  if (!systemBlueprint) return undefined;
+  return { route: systemBlueprint.route ?? basePath + '/blueprint', label: systemBlueprint.label ?? '系统蓝图' };
+}
+
 export type ShellSearchResult = z.infer<typeof shellSearchResultSchema>;
 export type ShellPendingSummary = z.infer<typeof shellPendingSummarySchema>;
 export type ShellTheme = 'system' | 'light' | 'dark';

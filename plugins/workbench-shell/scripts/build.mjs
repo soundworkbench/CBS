@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -23,11 +24,22 @@ const shared = await build({
   platform: 'neutral', mainFields: ['module', 'main'], format: 'cjs', target: 'es2020',
 });
 const require = createRequire(import.meta.url);
-execFileSync(process.execPath, [
-  require.resolve('typescript/bin/tsc'), '--declaration', '--emitDeclarationOnly', '--strict',
-  '--target', 'ES2022', '--moduleResolution', 'Bundler', '--module', 'ESNext',
-  '--skipLibCheck', '--outDir', 'dist/shared', ...entries,
-], { cwd: directory, stdio: 'inherit' });
+// The server registry bundles the kit's pure blueprint gate. Keep implementation
+// declarations out of the public shared entry points and the distribution.
+const types = await mkdtemp(path.join(tmpdir(), 'shell-types-'));
+try {
+  execFileSync(process.execPath, [
+    require.resolve('typescript/bin/tsc'), '--declaration', '--emitDeclarationOnly', '--strict',
+    '--target', 'ES2022', '--moduleResolution', 'Bundler', '--module', 'ESNext', '--jsx', 'react',
+    '--skipLibCheck', '--rootDir', '../..', '--outDir', types, ...entries,
+  ], { cwd: directory, stdio: 'inherit' });
+  for (const entry of [...entries, 'src/shared/registry.ts']) {
+    const name = path.basename(entry, '.ts') + '.d.ts';
+    await copyFile(path.join(types, 'plugins/workbench-shell/src/shared', name), path.join(directory, 'dist/shared', name));
+  }
+} finally {
+  await rm(types, { recursive: true, force: true });
+}
 
 const notices = await readFile(new URL('../../../packages/workbench-kit/THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8');
 if (!(await readFile(new URL('../LICENSE', import.meta.url), 'utf8')).endsWith(notices)) {

@@ -258,7 +258,7 @@ describe('admin center', () => {
     const { token } = await call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'rd_viewer');
     expect(await rpc(token, 'shell_list_members')).toMatchObject({ status: 403 });
     sql.exec("INSERT INTO sw_governance_audit_logs VALUES(50,2,'test','shell','','null','null','error','2000-01-01')");
-    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 7 };
+    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 8 };
     expect(await call('adminAuditOverview', { limit: 1, offset: 1 })).toMatchObject({ total: 5, metrics, items: [expect.anything()] });
     expect(await call('adminAuditOverview', { category: 'mcp', status: 'denied' })).toMatchObject({
       total: 1, metrics, items: [{ category: 'mcp', action: 'shell_list_members' }],
@@ -274,16 +274,18 @@ describe('admin center', () => {
     const personal = ['shell_delegations_list', 'shell_notifications_list'];
     const catalog = await call<{ tools: { name: string; tier: string }[] }>('mcpCatalog');
     const guard = 'shell_security_guard_summary';
-    expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal, guard]);
+    const blueprint = 'shell_blueprints_summary';
+    expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal, guard, blueprint]);
     expect(catalog.tools.every(tool => tool.tier === 'read')).toBe(true);
-    expect(serverMcpRegistry(app).countTools()).toBe(7);
-    expect(await rpc(ordinary.token)).toMatchObject({ body: { result: { tools: personal.map(name => ({ name })) } } });
+    expect(serverMcpRegistry(app).countTools()).toBe(8);
+    const memberTools = [...personal, blueprint].map(name => ({ name }));
+    expect(await rpc(ordinary.token)).toMatchObject({ body: { result: { tools: memberTools } } });
     for (const name of [...names, guard]) {
       expect(await rpc(ordinary.token, name)).toMatchObject({ status: 403 });
       expect(await rpc(token, name)).toMatchObject({ status: 200 });
     }
     sql.exec("DELETE FROM rolesUsers WHERE userId=2 AND roleName='admin'");
-    expect(await rpc(token)).toMatchObject({ body: { result: { tools: personal.map(name => ({ name })) } } });
+    expect(await rpc(token)).toMatchObject({ body: { result: { tools: memberTools } } });
     expect(await rpc(token, names[0])).toMatchObject({ status: 403 });
     expect(await rpc(token, guard)).toMatchObject({ status: 403 });
   });

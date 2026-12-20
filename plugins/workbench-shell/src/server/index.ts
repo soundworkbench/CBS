@@ -1,4 +1,5 @@
 import { registerSecurityGuard } from './security-guard';
+import { registerBlueprints } from './blueprints';
 import { GUARD_EVENTS, syncSecurityGuard } from './security-guard-store';
 export { buildWatermarkPayload, SecurityGuardError } from './security-guard';
 import { registerNotifications } from './notifications';
@@ -12,7 +13,7 @@ import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { isBusinessDomain, shellOrganization } from '../shared/catalog';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
-import { menuLinks, pathWithin, shellPath, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
+import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchRegistration } from '../shared/registration';
 import { serverWorkbenchRegistry } from '../shared/server-registry';
 import { adapterPending, adapterResults, pendingTables, searchTables, type SearchDatabase } from './data';
@@ -241,7 +242,8 @@ export class WorkbenchShellPlugin extends Plugin {
         const prefs = resolvePreferences(row, domains);
         return {
           viewerKey: id, roles,
-          domains: domains.map(({ searchAdapter: _search, pendingCountAdapter: _pending, prefetch: _prefetch, ...domain }) => domain),
+          domains: domains.map(({ searchAdapter: _search, pendingCountAdapter: _pending, prefetch: _prefetch, ...domain }) =>
+            domain.systemBlueprint ? { ...domain, systemBlueprint: resolveDomainBlueprintMeta(domain) } : domain),
           defaultLandingPath: landingPath(domains, roles, prefs),
           roleLandingPath: landingPath(domains, roles, { ...prefs, defaultHome: null }),
           preferences: prefs, pending,
@@ -308,7 +310,8 @@ export class WorkbenchShellPlugin extends Plugin {
     const loggedInActions = Object.keys(actions).filter((name) => name !== 'runtimeConfig');
     const db = this.db as unknown as McpDatabase;
     const allActions = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
-      ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db) };
+      ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db),
+      ...registerBlueprints(this.app, db) };
     this.app.resourceManager.define({ name: RESOURCE, actions: allActions, only: Object.keys(allActions) });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');
