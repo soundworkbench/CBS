@@ -265,6 +265,7 @@ describe('runtimeConfig loader & endpoint', () => {
       JSON.stringify({
         schemaVersion: '1.0.0',
         organizationId: 'demo-org',
+        oidc: { allowlistTable: 'custom_entries' },
         brandName: 'Demo Workspace',
         shortName: 'Demo',
         locale: 'zh-CN',
@@ -306,7 +307,9 @@ describe('runtimeConfig loader & endpoint', () => {
     };
 
     // Unauthenticated request passes middleware and succeeds
+    expect(loadRuntimeConfig().oidc?.allowlistTable).toBe('custom_entries');
     await getMiddleware()!(ctx, async () => getActions().runtimeConfig!(ctx, async () => undefined));
+    expect(ctx.body.data).not.toHaveProperty('oidc');
 
     expect(ctx.withoutDataWrapping).toBe(true);
     expect(headers.get('Cache-Control')).toBe('public, max-age=60');

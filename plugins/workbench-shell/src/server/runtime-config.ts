@@ -90,6 +90,7 @@ export const runtimeConfigInputSchema = z
   .object({
     schemaVersion: z.literal(RUNTIME_CONFIG_SCHEMA_VERSION),
     organizationId: safeIdentifier,
+    oidc: z.object({ allowlistTable: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,62}$/) }).strict().optional(),
     brandName: z.string().trim().min(1).max(80),
     shortName: z.string().trim().min(1).max(32),
     locale: z.string().trim().min(2).max(16).regex(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/),

@@ -1,3 +1,4 @@
+import { GOVERNANCE, registerAdminCenter, syncGovernance } from './admin-center';
 import { registerMcp } from './plugin';
 import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './mcp-keys';
 import { Plugin } from '@nocobase/server';
@@ -179,7 +180,9 @@ function createPendingReader(db: SearchDatabase, registry: ReturnType<typeof ser
 
 export class WorkbenchShellPlugin extends Plugin {
   async upgrade() {
-    await syncMcpCollections(this.db as unknown as McpDatabase);
+    const db = this.db as unknown as McpDatabase;
+    await syncMcpCollections(db);
+    await syncGovernance(db);
   }
 
   async install() {
@@ -266,7 +269,7 @@ export class WorkbenchShellPlugin extends Plugin {
       }),
       runtimeConfig: (async (ctx: Context, next: () => Promise<unknown>) => {
         if (ctx.request.method !== 'GET') ctx.throw(405, 'Method not allowed');
-        const config = loadRuntimeConfig();
+        const { oidc: _serverOnly, ...config } = loadRuntimeConfig();
         ctx.set('Cache-Control', 'public, max-age=60');
         ctx.set('ETag', `"${config.versionFingerprint}"`);
         ctx.withoutDataWrapping = true;
@@ -275,6 +278,7 @@ export class WorkbenchShellPlugin extends Plugin {
       }) as Handler,
     };
     this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName?.split('.').includes(GOVERNANCE)) ctx.throw(403, 'Private governance collection');
       if (ctx.action?.resourceName?.split('.').includes(PREFS)) ctx.throw(403, 'Use the scoped shell preferences action');
       if (ctx.action?.resourceName?.split('.').some(name => privateMcpCollections.has(name))) {
         ctx.throw(403, 'Use the scoped MCP actions');
@@ -286,7 +290,8 @@ export class WorkbenchShellPlugin extends Plugin {
       return next();
     }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
     const loggedInActions = Object.keys(actions).filter((name) => name !== 'runtimeConfig');
-    const allActions = { ...actions, ...registerMcp(this.app, this.db as unknown as McpDatabase) };
+    const db = this.db as unknown as McpDatabase;
+    const allActions = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db) };
     this.app.resourceManager.define({ name: RESOURCE, actions: allActions, only: Object.keys(allActions) });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');
