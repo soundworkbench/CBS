@@ -142,6 +142,14 @@ function setup(options: {
     return { items: filtered, total: filtered.length };
   });
   const adminSetMemberRoles = vi.fn(async (data: AdminSetRolesRequest) => {
+    const target = members.find(member => member.id === data.userId);
+    if (target && data.expectedRoles) {
+      const currentSorted = [...target.roles].sort();
+      const expectedSorted = [...data.expectedRoles].sort();
+      if (JSON.stringify(currentSorted) !== JSON.stringify(expectedSorted)) {
+        throw Object.assign(new Error('Conflict'), { status: 409 });
+      }
+    }
     const nextRoles = data.roles ?? [];
     members = members.map(member => member.id === data.userId ? { ...member, roles: nextRoles } : member);
     return { userId: data.userId, roles: nextRoles };
@@ -214,6 +222,9 @@ function setup(options: {
     adminUpsertAllowlist,
     adminToggleAllowlist,
     adminAuditOverview,
+    setServerMemberRoles(userId: string, nextRoles: string[]) {
+      members = members.map(member => member.id === userId ? { ...member, roles: [...nextRoles] } : member);
+    },
   };
 }
 
@@ -354,5 +365,53 @@ describe('AdminCenterDialog in WorkbenchShell', () => {
     expect(screen.getByText('shell_list_members')).toBeTruthy();
 
     expect(auditPanel.textContent).not.toMatch(/\b(?:401|403|404|500|503|504)\b/);
+  });
+
+  it('resets the member role editor after refresh on 409 conflict so stale drafts cannot restore revoked admin roles', async () => {
+    const { user, adminSetMemberRoles, setServerMemberRoles } = setup({ roles: ['admin'] });
+    await user.click(el('.sw-nav-user'));
+    await user.click(screen.getByRole('button', { name: '工作台管理中心' }));
+
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(screen.getByText('Dev One')).toBeTruthy());
+
+    // Admin A opens role editor for Dev One (initially ['admin', 'rd_viewer']) and adds rd_member
+    const devRow = dialog.querySelector('[data-member-id="3"]') as HTMLElement;
+    await user.click(within(devRow).getByRole('button', { name: '调整角色' }));
+    const editor = await waitFor(() => dialog.querySelector('[data-slot="admin-member-role-editor"]') as HTMLElement);
+    await user.click(within(editor).getByLabelText('研发成员'));
+
+    // Concurrently, Admin B revokes admin from Dev One on the server
+    setServerMemberRoles('3', ['rd_viewer']);
+
+    // Admin A clicks Save -> 409 conflict
+    await user.click(within(editor).getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(within(editor).getByRole('alert').textContent).toContain('该成员角色已被其他管理员更新'));
+    expect(adminSetMemberRoles).toHaveBeenLastCalledWith({
+      userId: '3',
+      roles: ['admin', 'rd_member', 'rd_viewer'],
+      expectedRoles: ['admin', 'rd_viewer'],
+    });
+
+    // Admin A refreshes member list -> editor must reset/close so stale draft with admin cannot be submitted
+    const membersPanel = dialog.querySelector('[data-slot="admin-panel-members"]') as HTMLElement;
+    await user.click(within(membersPanel).getByRole('button', { name: '刷新' }));
+    await waitFor(() => expect(dialog.querySelector('[data-slot="admin-member-role-editor"]')).toBeNull());
+
+    // Admin A re-opens editor -> admin checkbox is unchecked; adding rd_member saves without restoring admin
+    const refreshedDevRow = dialog.querySelector('[data-member-id="3"]') as HTMLElement;
+    await user.click(within(refreshedDevRow).getByRole('button', { name: '调整角色' }));
+    const reopenedEditor = await waitFor(() => dialog.querySelector('[data-slot="admin-member-role-editor"]') as HTMLElement);
+    expect((within(reopenedEditor).getByLabelText('系统管理员') as HTMLInputElement).checked).toBe(false);
+
+    await user.click(within(reopenedEditor).getByLabelText('研发成员'));
+    await user.click(within(reopenedEditor).getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(adminSetMemberRoles).toHaveBeenLastCalledWith({
+      userId: '3',
+      roles: ['rd_member', 'rd_viewer'],
+      expectedRoles: ['rd_viewer'],
+    }));
+    await waitFor(() => expect(dialog.querySelector('[data-slot="admin-member-role-editor"]')).toBeNull());
   });
 });

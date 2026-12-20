@@ -501,12 +501,14 @@ export function AdminCenterDialog({
   const [memberDomain, setMemberDomain] = useState<DomainFilter>('all');
   const [memberRole, setMemberRole] = useState('all');
   const [editingMemberId, setEditingMemberId] = useState<string | null>(null);
+  const [editingBaselineRoles, setEditingBaselineRoles] = useState<string[]>([]);
   const [draftRoles, setDraftRoles] = useState<string[]>([]);
   const [savingRoles, setSavingRoles] = useState(false);
   const [roleSaveError, setRoleSaveError] = useState<string | null>(null);
   const [confirmAdminRevoke, setConfirmAdminRevoke] = useState<{
     member: AdminMemberItem;
     nextRoles: string[];
+    expectedRoles: string[];
   } | null>(null);
 
   // Allowlist tab state
@@ -546,6 +548,14 @@ export function AdminCenterDialog({
     }
   }, [api]);
 
+  const closeRoleEditor = useCallback(() => {
+    setEditingMemberId(null);
+    setEditingBaselineRoles([]);
+    setDraftRoles([]);
+    setRoleSaveError(null);
+    setConfirmAdminRevoke(null);
+  }, []);
+
   const loadMembers = useCallback(async () => {
     membersAbort.current?.abort();
     const controller = membersAbort.current = new AbortController();
@@ -560,13 +570,14 @@ export function AdminCenterDialog({
         : await fallbackFetch<AdminMembersResponse>('adminListMembers', 'GET', params, controller.signal);
       if (!controller.signal.aborted) {
         setMembersState({ status: 'ready', data });
+        closeRoleEditor();
       }
     } catch (error) {
       if (!isRequestCancellation(error) && !controller.signal.aborted) {
         setMembersState(previous => ({ status: 'error', data: previous.data }));
       }
     }
-  }, [api, memberKeyword, memberDomain, memberRole]);
+  }, [api, memberKeyword, memberDomain, memberRole, closeRoleEditor]);
 
   const loadAllowlist = useCallback(async () => {
     allowlistAbort.current?.abort();
@@ -641,13 +652,14 @@ export function AdminCenterDialog({
 
   const openRoleEditor = (member: AdminMemberItem) => {
     if (editingMemberId === member.id) {
-      setEditingMemberId(null);
-      setRoleSaveError(null);
+      closeRoleEditor();
       return;
     }
     setEditingMemberId(member.id);
+    setEditingBaselineRoles([...member.roles]);
     setDraftRoles([...member.roles]);
     setRoleSaveError(null);
+    setConfirmAdminRevoke(null);
   };
 
   const toggleDraftRole = (roleName: string) => {
@@ -659,25 +671,25 @@ export function AdminCenterDialog({
     );
   };
 
-  const commitMemberRoles = async (member: AdminMemberItem, nextRoles: string[]) => {
+  const commitMemberRoles = async (member: AdminMemberItem, nextRoles: string[], expectedRoles: string[]) => {
     setSavingRoles(true);
     setRoleSaveError(null);
     try {
       const payload: AdminSetRolesRequest = {
         userId: member.id,
         roles: [...nextRoles].sort(),
-        expectedRoles: [...member.roles].sort(),
+        expectedRoles: [...expectedRoles].sort(),
       };
       if (api.adminSetMemberRoles) {
         await api.adminSetMemberRoles(payload);
       } else {
         await fallbackFetch<AdminSetRolesResponse>('adminSetMemberRoles', 'POST', payload as unknown as Record<string, unknown>);
       }
-      setEditingMemberId(null);
-      setConfirmAdminRevoke(null);
+      closeRoleEditor();
       await loadMembers();
     } catch (error) {
       if (!isRequestCancellation(error)) {
+        setConfirmAdminRevoke(null);
         const status = errorStatus(error);
         if (status === 403) setRoleSaveError(words.roleUpdateDenied);
         else if (status === 409) setRoleSaveError(words.roleUpdateConflict);
@@ -693,12 +705,13 @@ export function AdminCenterDialog({
       setRoleSaveError(words.roleRequired);
       return;
     }
-    const revokingAdmin = member.roles.some(role => PRIVILEGED_ROLES.has(role) && !draftRoles.includes(role));
+    const baselineRoles = [...editingBaselineRoles];
+    const revokingAdmin = baselineRoles.some(role => PRIVILEGED_ROLES.has(role) && !draftRoles.includes(role));
     if (revokingAdmin) {
-      setConfirmAdminRevoke({ member, nextRoles: draftRoles });
+      setConfirmAdminRevoke({ member, nextRoles: [...draftRoles], expectedRoles: baselineRoles });
       return;
     }
-    void commitMemberRoles(member, draftRoles);
+    void commitMemberRoles(member, draftRoles, baselineRoles);
   };
 
   const resetAllowlistForm = () => {
@@ -978,7 +991,7 @@ export function AdminCenterDialog({
                                       variant="outline"
                                       size="sm"
                                       disabled={savingRoles}
-                                      onClick={() => { setEditingMemberId(null); setRoleSaveError(null); }}
+                                      onClick={closeRoleEditor}
                                     >
                                       {words.cancel}
                                     </Button>
@@ -1331,7 +1344,13 @@ export function AdminCenterDialog({
       cancelLabel={words.cancel}
       loading={savingRoles}
       onConfirm={() => {
-        if (confirmAdminRevoke) void commitMemberRoles(confirmAdminRevoke.member, confirmAdminRevoke.nextRoles);
+        if (confirmAdminRevoke) {
+          void commitMemberRoles(
+            confirmAdminRevoke.member,
+            confirmAdminRevoke.nextRoles,
+            confirmAdminRevoke.expectedRoles,
+          );
+        }
       }}
     />
 
