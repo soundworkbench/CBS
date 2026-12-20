@@ -41,7 +41,9 @@ async function execute(tool: McpToolDefinition, args: Record<string, unknown>, a
         controller.abort();
       }, ms);
     });
-    const output = await Promise.race([deadline, tool.execute(args, { actor, signal: controller.signal })]);
+    const run = Promise.resolve().then(() => tool.execute(args, { actor, signal: controller.signal }));
+    run.catch(() => {});
+    const output = await Promise.race([deadline, run]);
     const safe = redactMcpResult(output);
     return { content: [{ type: 'text', text: typeof safe === 'string' ? safe : JSON.stringify(safe) }] };
   } catch (error) {

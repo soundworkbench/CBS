@@ -69,7 +69,7 @@ it('unifies governance links, theme, default home, and sign-out inside the Sideb
   expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Engineering');
   expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(4);
   const items = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'));
-  expect(items.map(node => node.textContent)).toEqual(['PreferencesDefault home', 'Rules', 'System logs']);
+  expect(items.map(node => node.textContent)).toEqual(['PreferencesDefault home', 'MCP access', 'Rules', 'System logs']);
   for (const item of items) {
     expect(item.querySelectorAll('svg')).toHaveLength(2);
   }
@@ -149,10 +149,14 @@ it('supports full keyboard Tab traversal across preferences, tools, governance, 
   await user.click(trigger);
   const firstLink = el('.sw-user-menu a[href="/rd/rules"]');
   const secondLink = el('.sw-user-menu a[href="/hub/logs"]');
-  const preferences = el('.sw-user-menu button[aria-haspopup="dialog"]');
+  const dialogButtons = Array.from(document.querySelectorAll('.sw-user-menu button[aria-haspopup="dialog"]'));
+  const preferences = dialogButtons[0]!;
+  const mcpAccess = dialogButtons[1]!;
   const signOutBtn = el('.sw-user-menu .sw-signout');
 
   expect(document.activeElement).toBe(preferences);
+  await user.tab();
+  expect(document.activeElement).toBe(mcpAccess);
   await user.tab();
   expect(document.activeElement).toBe(firstLink);
   await user.tab();
@@ -160,7 +164,10 @@ it('supports full keyboard Tab traversal across preferences, tools, governance, 
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(firstLink);
   await user.tab({ shift: true });
+  expect(document.activeElement).toBe(mcpAccess);
+  await user.tab({ shift: true });
   expect(document.activeElement).toBe(preferences);
+  await user.tab();
   await user.tab();
   await user.tab();
   expect(document.activeElement).toBe(secondLink);

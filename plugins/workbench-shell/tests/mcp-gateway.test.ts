@@ -329,4 +329,48 @@ describe('shell MCP resource', () => {
     const serialized = JSON.stringify([response, failed, logs()]);
     for (const value of [...memo, token, 'hidden']) expect(serialized).not.toContain(value);
   });
+
+  it('deduplicates keys by key_id with primary precedence when legacy table coexists', async () => {
+    const { sql, issue, session } = await fixture();
+    const first = await issue();
+    const second = await issue();
+    sql.exec('CREATE TABLE rd_mcp_api_keys AS SELECT * FROM sw_mcp_api_keys');
+    sql.prepare("UPDATE rd_mcp_api_keys SET name='Legacy copy' WHERE key_id=?").run(first.key.keyId);
+    sql.prepare('DELETE FROM sw_mcp_api_keys WHERE key_id=?').run(second.key.keyId);
+    const listed = await session<{ items: Array<{ keyId: string; name: string; source: string }>; total: number; activeCount: number }>('mcpListKeys');
+    expect(listed.total).toBe(2);
+    expect(listed.activeCount).toBe(2);
+    expect(listed.items).toHaveLength(2);
+    const primaryItem = listed.items.find(item => item.keyId === first.key.keyId);
+    const legacyItem = listed.items.find(item => item.keyId === second.key.keyId);
+    expect(primaryItem).toMatchObject({ name: 'Local', source: 'primary' });
+    expect(legacyItem).toMatchObject({ name: 'Local', source: 'legacy' });
+  });
+
+  it('swallows late rejections from timed-out tools without unhandledRejection', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const { issue, rpc } = await fixture([{
+        ...read,
+        timeoutMs: 1000,
+        execute: async (_, { signal }) => new Promise((_, reject) => {
+          signal.addEventListener('abort', () => {
+            queueMicrotask(() => reject(new Error('late abort rejection')));
+          });
+        }),
+      }]);
+      const { token } = await issue();
+      vi.useFakeTimers();
+      const pending = rpc(token, call(read.name));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await pending).toMatchObject({ status: 504, body: { error: { message: 'Tool timeout' } } });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
 });

@@ -143,6 +143,7 @@ function publicKey(row: Row) {
     name: redactText(String(row.name)), status: status(row), expiresAt: row.expires_at, revokedAt: row.revoked_at,
     revokedBy: row.revoked_by == null ? null : String(row.revoked_by), revokeReason: redactText(String(row.revoke_reason)),
     lastUsedAt: row.last_used_at, callCount: Number(row.call_count), createdAt: row.created_at,
+    source: row.source === 'legacy' ? 'legacy' : 'primary',
   };
 }
 
@@ -211,7 +212,10 @@ export function createMcpKeys(db: McpDatabase) {
   async function list(actor: McpToolActor, input: unknown) {
     const { scope, limit, offset } = keysQuery.parse(input);
     if (scope === 'team' && !admin(actor)) throw new McpError(403, 'Administrator required');
-    const source = (await tables()).map(table => `SELECT ${columns} FROM ${table}`).join(' UNION ALL ');
+    const present = await tables();
+    const source = present.includes(LEGACY)
+      ? `SELECT ${columns},'primary' AS source FROM ${KEYS} UNION ALL SELECT ${columns},'legacy' AS source FROM ${LEGACY} WHERE NOT EXISTS (SELECT 1 FROM ${KEYS} p WHERE p.key_id=${LEGACY}.key_id)`
+      : `SELECT ${columns},'primary' AS source FROM ${KEYS}`;
     const personal = scope === 'personal';
     const from = `FROM (${source}) AS keys_list${personal ? ' WHERE user_id=$1' : ''}`;
     const bind = personal ? [actor.userId] : [];
@@ -258,7 +262,7 @@ export function createMcpKeys(db: McpDatabase) {
       WHERE key_id=$4 AND user_id=$5 AND revoked_at IS NULL RETURNING ${columns}`,
     [new Date().toISOString(), actor.userId, reason ?? '', keyId, found.row.user_id], tx);
     const row = updated ?? (await lookup(keyId, tx))!.row;
-    return { key: publicKey(row), alreadyRevoked: !updated };
+    return { key: publicKey({ ...row, source: found.table === LEGACY ? 'legacy' : 'primary' }), alreadyRevoked: !updated };
   }
 
   async function listAudit(actor: McpToolActor, input: unknown) {

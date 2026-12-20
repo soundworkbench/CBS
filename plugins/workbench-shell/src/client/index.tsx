@@ -15,6 +15,10 @@ import { pathWithin, shellPath, type ShellBootstrap } from '../shared/registrati
 import { createDisplayIdentity, installDisplayIdentity } from './display-identity';
 import { workbenchRegistry } from '../shared/browser-registry';
 import { WorkbenchHome, WorkbenchShell, type ShellApi } from './WorkbenchShell';
+import type {
+  ShellMcpAuditResponse, ShellMcpCatalogResponse, ShellMcpCreateKeyResponse,
+  ShellMcpKeysResponse, ShellMcpRevokeKeyResponse,
+} from './McpAccessDialog';
 
 export { WorkbenchShell, workbenchRegistry };
 export { createViewerCache, createViewerDraftStore } from '@soundworkbench/workbench-kit';
@@ -141,6 +145,17 @@ function shellRequests(client: ApiClient, current: () => boolean): Omit<ShellApi
       const response = await request({ url: 'workbenchShell:preferences', method: 'post', data, signal });
       return response.data.data as Awaited<ReturnType<ShellApi['save']>>;
     },
+    mcpListKeys: (params, signal) => read<ShellMcpKeysResponse>('mcpListKeys', params, signal),
+    async mcpCreateKey(data, signal) {
+      const response = await request({ url: 'workbenchShell:mcpCreateKey', method: 'post', data, signal });
+      return response.data.data as ShellMcpCreateKeyResponse;
+    },
+    async mcpRevokeKey(data, signal) {
+      const response = await request({ url: 'workbenchShell:mcpRevokeKey', method: 'post', data, signal });
+      return response.data.data as ShellMcpRevokeKeyResponse;
+    },
+    mcpCatalog: (signal) => read<ShellMcpCatalogResponse>('mcpCatalog', undefined, signal),
+    mcpListAudit: (params, signal) => read<ShellMcpAuditResponse>('mcpListAudit', params, signal),
     current,
   };
 }
