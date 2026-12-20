@@ -36,14 +36,14 @@ function makeViewer(viewerKey: string, roles: string[]): RdViewer {
     viewerKey,
     roles,
     permissions: [
-      '/rd/plan/insights',
-      '/rd/ipd/projects',
-      '/rd/ipd/tasks',
-      '/rd/ipd/reviews',
-      '/rd/plm/parts',
-      '/rd/plm/bom',
-      '/rd/eng/prototypes',
-      '/rd/settings/mcp',
+      '/plm/plan/insights',
+      '/plm/ipd/projects',
+      '/plm/ipd/tasks',
+      '/plm/ipd/reviews',
+      '/plm/plm/parts',
+      '/plm/plm/bom',
+      '/plm/eng/prototypes',
+      '/plm/settings/mcp',
     ],
     bootstrap: { viewerKey, domains: [{ id: 'rd' }] },
     signal: controller.signal,
@@ -72,8 +72,8 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
     clearSwrCache();
   });
 
-  it('WARM_MAP[/rd/plan/insights] warms insightRecsList (status=open) and insightSyncStatus instead of insightsList', () => {
-    const specs = WARM_MAP['/rd/plan/insights'];
+  it('WARM_MAP[/plm/plan/insights] warms insightRecsList (status=open) and insightSyncStatus instead of insightsList', () => {
+    const specs = WARM_MAP['/plm/plan/insights'];
     expect(specs).toBeDefined();
     expect(specs.map((s) => s[1])).toEqual(['insightRecsList', 'insightSyncStatus']);
     expect(specs[0][2]).toEqual({ status: 'open' });
@@ -116,14 +116,14 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
     const client = { request } as unknown as APIClientLike;
 
     // 1. Page cache (pages.tasks) should NOT force refresh on second hover
-    await prefetchPage('/rd/ipd/tasks', viewer, client);
-    await prefetchPage('/rd/ipd/tasks', viewer, client);
+    await prefetchPage('/plm/ipd/tasks', viewer, client);
+    await prefetchPage('/plm/ipd/tasks', viewer, client);
     expect(request.mock.calls.filter(([arg]) => arg.url === 'rdWorkbench:ipdTasksList')).toHaveLength(1);
     expect(pages.tasks.get(viewer)).toBeDefined();
 
     // 2. Insights route warms insightRecsList + insightSyncStatus and skips insightsList
-    await prefetchPage('/rd/plan/insights', viewer, client);
-    await prefetchPage('/rd/plan/insights', viewer, client);
+    await prefetchPage('/plm/plan/insights', viewer, client);
+    await prefetchPage('/plm/plan/insights', viewer, client);
     expect(request.mock.calls.filter(([arg]) => arg.url === 'rdWorkbench:insightRecsList')).toHaveLength(1);
     expect(request.mock.calls.filter(([arg]) => arg.url === 'rdWorkbench:insightSyncStatus')).toHaveLength(1);
     expect(request.mock.calls.filter(([arg]) => arg.url === 'rdWorkbench:insightsList')).toHaveLength(0);
@@ -170,7 +170,7 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
     const client = { request } as unknown as APIClientLike;
 
     // Warm via prefetchPage first (simulating hover or previous visit)
-    await prefetchPage('/rd/plan/insights', viewerA, client);
+    await prefetchPage('/plm/plan/insights', viewerA, client);
     expect(request).toHaveBeenCalledTimes(2);
 
     // Mount panel: synchronous first paint must already show data and sync status with 0 flicker
@@ -285,7 +285,7 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
   });
 
   it('createPrefetch respects idle vs hover intent: idle skips heavy APIs while warming lightweight routes, hover/default warms full APIs', async () => {
-    expect([...IDLE_WARM_API_ROUTES]).toEqual(['/rd/plan/insights', '/rd/ipd/projects', '/rd/ipd/tasks']);
+    expect([...IDLE_WARM_API_ROUTES]).toEqual(['/plm/plan/insights', '/plm/ipd/projects', '/plm/ipd/tasks']);
 
     const viewer = makeViewer('u-idle', ['rd_pmo']);
     const source = {
@@ -315,29 +315,29 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
     const client = { request } as unknown as APIClientLike;
     const prefetch = createPrefetch(source, client, preload);
 
-    // 1. idle on heavy routes (/rd/plm/parts, /rd/ipd/reviews) -> only preload, 0 API calls
-    await prefetch('/rd/plm/parts', { intent: 'idle' });
-    await prefetch('/rd/ipd/reviews', { intent: 'idle' });
-    expect(preload).toHaveBeenCalledWith('/rd/plm/parts');
-    expect(preload).toHaveBeenCalledWith('/rd/ipd/reviews');
+    // 1. idle on heavy routes (/plm/plm/parts, /plm/ipd/reviews) -> only preload, 0 API calls
+    await prefetch('/plm/plm/parts', { intent: 'idle' });
+    await prefetch('/plm/ipd/reviews', { intent: 'idle' });
+    expect(preload).toHaveBeenCalledWith('/plm/plm/parts');
+    expect(preload).toHaveBeenCalledWith('/plm/ipd/reviews');
     expect(request).toHaveBeenCalledTimes(0);
 
     // 2. idle via exported prefetchPage helper on heavy route -> still 0 API calls
-    await triggerPrefetchPage('/rd/plm/parts', { intent: 'idle' });
+    await triggerPrefetchPage('/plm/plm/parts', { intent: 'idle' });
     expect(request).toHaveBeenCalledTimes(0);
 
-    // 3. idle on whitelisted lightweight route (/rd/plan/insights) -> preload + API warm
-    await prefetch('/rd/plan/insights', { intent: 'idle' });
-    expect(preload).toHaveBeenCalledWith('/rd/plan/insights');
+    // 3. idle on whitelisted lightweight route (/plm/plan/insights) -> preload + API warm
+    await prefetch('/plm/plan/insights', { intent: 'idle' });
+    expect(preload).toHaveBeenCalledWith('/plm/plan/insights');
     expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:insightRecsList')).toBe(true);
     expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:insightSyncStatus')).toBe(true);
 
-    // 4. hover on /rd/plm/parts -> immediately warms plmParts
+    // 4. hover on /plm/plm/parts -> immediately warms plmParts
     request.mockClear();
-    await prefetch('/rd/plm/parts', { intent: 'hover' });
+    await prefetch('/plm/plm/parts', { intent: 'hover' });
     expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:plmParts')).toBe(true);
 
-    // 5. omitted options (1-arg backward compat) on /rd/plm/parts after cache clear -> immediately warms plmParts
+    // 5. omitted options (1-arg backward compat) on /plm/plm/parts after cache clear -> immediately warms plmParts
     clearSwrCache();
     request.mockClear();
     const freshViewer = makeViewer('u-hover-default', ['rd_pmo']);
@@ -346,7 +346,7 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
       client,
       preload,
     );
-    await defaultPrefetch('/rd/plm/parts');
+    await defaultPrefetch('/plm/plm/parts');
     expect(request.mock.calls.some(([arg]) => arg.url === 'rdWorkbench:plmParts')).toBe(true);
   });
 

@@ -195,7 +195,7 @@ describe('ECR reminders', () => {
     await runReminders(db, 'manual', {}, options);
     expect(transport).not.toHaveBeenCalled();
     expect(await runReminders(db, 'immediate', input, options)).toMatchObject({ pending: 1, sent: 1 });
-    expect(sent[0]).toMatchObject({ recipient_open_id: null, deep_link: 'https://workbench.example.com/rd/plm/ecn/signoff/ECR-1' });
+    expect(sent[0]).toMatchObject({ recipient_open_id: null, deep_link: 'https://workbench.example.com/plm/plm/ecn/signoff/ECR-1' });
     expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ sent: 0, skipped: 1 });
     options.now = new Date('2026-12-19T16:00:00Z');
     expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ sent: 1 });

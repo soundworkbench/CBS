@@ -73,7 +73,7 @@ function makeHost() {
         define, performance, window, self: root, document, console, navigator, URL, URLSearchParams, TextEncoder, TextDecoder,
         setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame, cancelAnimationFrame, ResizeObserver, Blob,
         Event, Element, HTMLElement, HTMLInputElement, MutationObserver, AbortController, fetch, location, history,
-        sessionStorage, localStorage, getComputedStyle, CustomEvent, Node, queueMicrotask,
+        sessionStorage, localStorage, getComputedStyle, CustomEvent, PopStateEvent, Node, queueMicrotask,
       }, { filename: file });
     }
     return loaded.get(file);
@@ -98,10 +98,10 @@ it.each(['overview', 'list', 'bom'])('mounts the compiled %s route with a cold A
     null,
     '',
     route === 'bom'
-      ? '/rd/plm?oidc_complete=1#plm/bom?productId=A'
+      ? '/plm/plm?oidc_complete=1#plm/bom?productId=A'
       : route === 'list'
-        ? '/rd/ipd/projects?oidc_complete=1'
-        : '/rd?oidc_complete=1',
+        ? '/plm/ipd/projects?oidc_complete=1'
+        : '/plm?oidc_complete=1',
   );
   const { App, log } = makeHost();
   const { container } = render(<App />);
