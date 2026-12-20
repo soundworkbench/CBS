@@ -17,7 +17,7 @@ vi.mock('@nocobase/server', () => ({
   },
 }));
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 function actor(role: string, id = 7): McpToolActor {
   return {
@@ -58,10 +58,18 @@ describe('RD tools in the shared MCP gateway', () => {
     plugin.afterLoad();
     plugin.beforeStart();
     const admin = actor('admin');
+    vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '8');
     const tools = registry.listToolsForActor(admin);
     expect(tools).toHaveLength(43);
     expect(tools.filter(t => t.tier === 'read')).toHaveLength(28);
     expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(15);
+    expect(tools.some(t => t.name.startsWith('rd_pre_research_'))).toBe(false);
+    expect(registry.resolveTool('rd_pre_research_get_document', admin).status).toBe('denied');
+    vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '7');
+    const all = registry.listToolsForActor(admin);
+    expect(all).toHaveLength(47);
+    expect(all.filter(t => t.tier === 'read')).toHaveLength(31);
+    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(16);
     for (const original of MCP_TOOLS) {
       const resolved = registry.resolveTool(original.name, admin);
       if (resolved.status !== 'ok') throw new Error(original.name);
@@ -79,6 +87,8 @@ describe('RD tools in the shared MCP gateway', () => {
     const replacement = new PluginRdWorkbenchServer(app);
     await replacement.load();
     await plugin.remove();
+    expect(registry.listToolsForActor(admin)).toHaveLength(47);
+    vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '');
     expect(registry.listToolsForActor(admin)).toHaveLength(43);
     await replacement.remove();
     replacement.afterLoad();

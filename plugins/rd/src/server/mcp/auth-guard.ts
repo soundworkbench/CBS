@@ -1,5 +1,6 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import { personalOwnerIdentity } from '../pre-research/auth';
 import { hasFinancialViewRole } from '../../shared/access-control/types';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { getBearerToken, getQueryString } from '../auth-helpers';
@@ -261,6 +262,7 @@ export async function authenticateMcpBearerRequest(
   const numericUserId = /^\d+$/.test(keyRow.userId) ? Number(keyRow.userId) : null;
 
   return {
+    ...await personalOwnerIdentity(db, keyRow.userId),
     keyId: keyRow.keyId,
     keyPrefix: keyRow.keyPrefix,
     keyName: keyRow.name,

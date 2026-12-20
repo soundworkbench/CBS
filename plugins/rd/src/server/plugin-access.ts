@@ -1,3 +1,5 @@
+import { PRE_RESEARCH_ACTION_NAMES } from './pre-research/actions';
+import { PRE_RESEARCH_TABLES } from './db/ddl';
 import { configActions } from './admin-config/actions';
 import { hasRdAccount, isSignoffSession, personalActions } from './plm/signoff-access';
 import { reminderActions } from './plm/signoff-actions';
@@ -42,6 +44,7 @@ async function hasQmsBridgeAccount(ctx: ActionContext, db: Database): Promise<bo
 export const LOGGED_IN_ACTIONS = [
   ...personalActions, ...reminderActions,
   ...configActions,
+  ...PRE_RESEARCH_ACTION_NAMES,
   ...complaintActions,
   'meegleWritebackStatus', 'meegleWritebackToggle',
   'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
@@ -147,6 +150,9 @@ export function registerReadAccess(plugin: Plugin) {
   if (typeof resourcer.use === 'function') {
     resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
       const table = ctx.action?.resourceName;
+      if (Object.values(PRE_RESEARCH_TABLES).includes(table)) {
+        return sendError(ctx, 403, 'FORBIDDEN', '无权访问');
+      }
       if (QMS_PRIVATE_TABLES.includes(table)) {
         return sendError(ctx, 403, 'FORBIDDEN', '请通过 QMS 桥接动作访问');
       }
@@ -167,7 +173,7 @@ export function registerReadAccess(plugin: Plugin) {
       const action = ctx.action?.actionName;
       const isQmsBridgeAction = table === 'rdWorkbench' && typeof action === 'string' && qmsBridgeActionSet.has(action);
       const needsAccount = table?.startsWith('rd_') || (table === 'rdWorkbench' &&
-        action !== 'systemOverview' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
+        action !== 'systemOverview' && action !== 'preResearchAccess' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
       if (ctx.state?.currentUser?.id && (
           (needsAccount && !(isQmsBridgeAction ? await hasQmsBridgeAccount(ctx, plugin.db) : await hasRdAccount(ctx, plugin.db))) ||
           (table === 'workbenchShell' && action === 'search' && await isSignoffSession(ctx, plugin.db)))) {

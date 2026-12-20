@@ -86,6 +86,8 @@ import {
   createV2272Actions,
   createWave4Actions,
 } from './plugin-wave4-actions';
+import { ensurePreResearchTables } from './db/ddl';
+import { createPreResearchActions, PRE_RESEARCH_ACTION_NAMES } from './pre-research/actions';
 import { createProductWorkbenchActions } from './product-workbench/actions';
 import { ensureProductWorkbenchTables } from './product-workbench/ddl';
 import { createTechTreeActions } from './tech-tree/actions';
@@ -176,6 +178,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensureGtmTables(this.db, this.app.log);
         await ensurePartSelectorSchema(this.db);
         await ensureProductWorkbenchTables(this.db, this.app.log);
+        await ensurePreResearchTables(this.db);
         await ensureTechTreeTables(this.db, this.app.log);
         await ensureMcpTables(this.db, this.app.log);
         await ensureTestMgmtTables(this.db, this.app.log);
@@ -629,6 +632,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         },
         ...createV2272Actions(db),
         ...createProductWorkbenchActions(db),
+        ...createPreResearchActions(db),
         ...createTechTreeActions(db),
         ...createMcpActions(db, { readCache: this.readCache }),
         ...createTestMgmtActions(db),
@@ -697,7 +701,8 @@ export class PluginRdWorkbenchServer extends Plugin {
         if (!user?.id || user.isGuest || !String(user.id).trim()) {
           return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
         }
-        if (personalActions.has(name)) return handler(ctx, next);
+        // Owner grants must be checked on each request, including binary responses.
+        if (personalActions.has(name) || PRE_RESEARCH_ACTION_NAMES.includes(name)) return handler(ctx, next);
         if (name.startsWith('ipd') && !ipdQueries.has(name)) {
           const access = await requireWorkbenchWriteAccess(ctx, this.db, name);
           if (!access.ok) return;
@@ -747,7 +752,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       };
     }
     for (const [name, handler] of Object.entries(actions)) {
-      if (personalActions.has(name) || name === 'systemOverview') continue;
+      if (personalActions.has(name) || name === 'systemOverview' || name === 'preResearchAccess') continue;
       actions[name] = async (ctx, next) => {
         if (await isSignoffSession(ctx, this.db)) {
           return sendError(ctx, 403, 'SIGNOFF_ONLY', '仅可访问本人会签记录');

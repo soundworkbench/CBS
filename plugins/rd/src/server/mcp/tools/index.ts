@@ -1,3 +1,5 @@
+import { isPreResearchOwner, type OwnerIdentity } from '../../pre-research/auth';
+import { preResearchTools } from './pre-research';
 import { plmTools } from './plm-tools';
 import { extendedDomainTools } from './extended-domain-tools';
 import { parseVaultFileNote } from '../../../shared/plm/vault';
@@ -74,6 +76,7 @@ export interface McpToolDefinition {
   actionKind: McpActionKind;
   accessTier: McpToolAccessTier;
   targetEntity: string;
+  ownerOnly?: boolean;
   allowedRoles?: readonly string[];
   invalidateNamespaces?: readonly RdCacheNamespace[];
   inputSchema: Record<string, unknown>;
@@ -232,6 +235,7 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
  * - ZERO MCP key creation/revocation tools
  */
 const definitions: readonly McpToolDefinition[] = [
+  ...preResearchTools,
   ...plmTools,
   ...extendedDomainTools,
   // ==================== 1. IPD Projects & Nodes (Read) ====================
@@ -1253,8 +1257,11 @@ export function isToolAllowedForContext(
   auth: Pick<
     McpAuthenticatedContext,
     'canRead' | 'canWrite' | 'canWriteProduct' | 'canViewFinancials'
-  > & { roles?: readonly string[] },
+  > & OwnerIdentity & { roles?: readonly string[] },
 ): { allowed: true } | { allowed: false; code: string; message: string } {
+  if (tool.ownerOnly && !isPreResearchOwner(auth)) {
+    return { allowed: false, code: 'FORBIDDEN', message: '无权访问' };
+  }
   if (!auth.canRead) {
     return {
       allowed: false,
@@ -1302,7 +1309,7 @@ export function listVisibleMcpToolsForContext(
   auth: Pick<
     McpAuthenticatedContext,
     'canRead' | 'canWrite' | 'canWriteProduct' | 'canViewFinancials'
-  > & { roles?: readonly string[] },
+  > & OwnerIdentity & { roles?: readonly string[] },
 ): McpToolDefinition[] {
   return MCP_TOOLS.filter((tool) => isToolAllowedForContext(tool, auth).allowed);
 }

@@ -856,6 +856,14 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         method: 'tools/list',
       });
       const adminToolNames = adminToolsRes.body.result.tools.map((t: any) => t.name);
+      expect(MCP_TOOLS).toHaveLength(47);
+      expect(adminToolNames.some((name: string) => name.startsWith('rd_pre_research_'))).toBe(false);
+      const denied = await h.callMcp(adminToken, {
+        jsonrpc: '2.0', id: 31, method: 'tools/call',
+        params: { name: 'rd_pre_research_list_topics', arguments: { userId: 301 } },
+      });
+      expect(denied.status).toBe(403);
+      expect(denied.body.error.data.code).toBe('FORBIDDEN');
       expect(adminToolNames).toContain('biz_cases_list');
       expect(adminToolNames).toContain('biz_case_get');
       expect(adminToolNames).toContain('biz_plr_list');
