@@ -3,7 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Plugin } from '@nocobase/server';
 import { activeRoleScope, recoverStaleRoleHeader, type RoleRequest } from '../../../workbench-shell/src/server/roles';
-import { serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
+import { serverMcpRegistry, serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
 import { loadRuntimeConfig } from '../../../workbench-shell/src/server/runtime-config';
 import { platformRegistration } from '../shell-registration';
 import { searchEntities } from '../search';
@@ -12,7 +12,7 @@ import { ActionError, READ_ROLES, requireRole, resolveActor, ROLE, type Actor } 
 import { ONTOLOGY_COLLECTIONS } from './collections';
 import { readConfig } from './config';
 import { KnowledgeService } from './knowledge';
-import { createMcp } from './mcp';
+import { createMcp, createOntologyMcpProvider } from './mcp';
 import { MetricQueryRegistry, MetricService } from './metrics';
 import { PolicyGateRegistry } from './policy-gate';
 import { RdReadonlyBridge } from './rd-readonly-bridge';
@@ -52,10 +52,18 @@ export class PluginOntologyCoreServer extends Plugin {
   readonly policyGate = new PolicyGateRegistry();
   readonly metricQueries = new MetricQueryRegistry();
   private onDisableWorkbench?: () => void;
+  private onDisableMcp?: () => void;
 
-  async afterDisable() {
+  private unregister() {
+    this.onDisableMcp?.();
+    this.onDisableMcp = undefined;
     this.onDisableWorkbench?.();
+    this.onDisableWorkbench = undefined;
   }
+
+  async disable() { this.unregister(); }
+  async afterDisable() { this.unregister(); }
+  async remove() { this.unregister(); }
 
   private async readGrants(userId: string | number) {
     return await this.db.getRepository('rolesUsers')?.find({
@@ -105,15 +113,10 @@ export class PluginOntologyCoreServer extends Plugin {
   }
 
   async load() {
+    this.unregister();
     const config = readConfig();
     const store = new NativeStore(this.db);
     const locale = process.env.WORKBENCH_ORG_CONFIG_DIR ? loadRuntimeConfig().locale : organization.locale;
-    // The shell invokes only registrations visible to this member. Supply search
-    // before the standalone web app has lazy-loaded the platform route.
-    this.onDisableWorkbench = serverWorkbenchRegistry(this.app).register({
-      ...platformRegistration(locale),
-      searchAdapter: query => searchEntities(query, locale.toLowerCase().startsWith('zh'), input => listEntitiesPage(store, input)),
-    });
     for (const definition of ONTOLOGY_COLLECTIONS) {
       const collection = this.db.collection(definition);
       store.protect(definition.name, collection.model);
@@ -199,6 +202,17 @@ export class PluginOntologyCoreServer extends Plugin {
     }, { tag: 'ontology-role-recovery', before: 'setCurrentRole', after: 'auth' });
     this.app.resourceManager.define({ name: RESOURCE, actions });
     this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');
+
+    this.onDisableWorkbench = serverWorkbenchRegistry(this.app).register({
+      ...platformRegistration(locale),
+      searchAdapter: query => searchEntities(query, locale.toLowerCase().startsWith('zh'), input => listEntitiesPage(store, input)),
+    });
+    try {
+      this.onDisableMcp = serverMcpRegistry(this.app).register(createOntologyMcpProvider(service, knowledge, metrics));
+    } catch (error) {
+      this.unregister();
+      throw error;
+    }
   }
 }
 
