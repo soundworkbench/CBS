@@ -20,6 +20,7 @@ import { OntologyWorkbenchApp } from '../src/client/OntologyWorkbenchApp';
 import { usingHost, type WorkbenchApi } from '../src/client/host-api';
 import { EvidenceGradePill } from '../src/client/TableControls';
 import { formatMetricUnit, formatRoleLabel } from '../src/client/i18n';
+import { listAllLockedNodes, MAX_LOCKED_NODE_PAGES } from '../src/client/resources';
 
 afterEach(cleanup);
 
@@ -955,6 +956,99 @@ describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual 
     expect(screen.getByText('Constitution Proved')).toBeTruthy();
     expect(screen.getByText('Certified Rule')).toBeTruthy();
     expect(screen.getByText('Empirical Estimate')).toBeTruthy();
+  });
+
+  it('follows nextOffset pagination in listLockedNodes so entities locked on later pages show the locked badge and caps at MAX_LOCKED_NODE_PAGES', async () => {
+    const entityId = '550e8400-e29b-41d4-a716-446655440301';
+    const page1Lock: LockedNode = {
+      id: 'lock-p1',
+      target_kind: 'entity',
+      target_key: '550e8400-e29b-41d4-a716-446655440999',
+      lock_reason: 'Other entity freeze',
+      locked_by: 'admin-u1',
+      locked_at: '2026-12-10T00:00:00.000Z',
+      active: true,
+      lock_version: 0,
+    };
+    const page2Lock: LockedNode = {
+      id: 'lock-p2',
+      target_kind: 'entity',
+      target_key: entityId,
+      lock_reason: 'Second page freeze',
+      locked_by: 'admin-u1',
+      locked_at: '2026-12-10T00:00:00.000Z',
+      active: true,
+      lock_version: 2,
+    };
+    const lockQueries: Array<Record<string, unknown>> = [];
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'u-1', roles: ['ontology_reader'] }, confirmationRequired: false } as T;
+        if (action === 'listEntities') {
+          return {
+            items: [{
+              id: 'row-p2',
+              entity_id: entityId,
+              entity_type: 'product_model',
+              canonical_code: 'MOD-P2',
+              display_name: 'Paged Locked Entity',
+              owner_line: 'Line P',
+              status: 'active',
+              attrs_json: {},
+              valid_at: '2026-01-01T00:00:00.000Z',
+              invalid_at: null,
+              created_at: '2026-01-01T00:00:00.000Z',
+              expired_at: null,
+              provenance_json: {},
+              lock_version: 0,
+            }],
+            total: 1,
+            nextOffset: null,
+          } as T;
+        }
+        if (action === 'listLockedNodes') {
+          const query = (input ?? {}) as Record<string, unknown>;
+          lockQueries.push(query);
+          if (!query.offset) return { items: [page1Lock], nextOffset: 50 } as T;
+          if (query.offset === 50) return { items: [page2Lock], nextOffset: null } as T;
+          return { items: [], nextOffset: null } as T;
+        }
+        return { items: [], total: 0, nextOffset: null } as T;
+      },
+    };
+
+    render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Paged Locked Entity')).toBeTruthy();
+    expect(await screen.findByText('已锁定')).toBeTruthy();
+    expect(lockQueries).toEqual([
+      { target_kind: 'entity', active: true },
+      { target_kind: 'entity', active: true, offset: 50 },
+    ]);
+
+    // Safety cap: stop after MAX_LOCKED_NODE_PAGES even if server keeps returning advancing nextOffset
+    let infiniteCalls = 0;
+    const endlessApi: WorkbenchApi = {
+      call: async <T,>(_action: string, input?: object) => {
+        infiniteCalls += 1;
+        const offset = Number((input as { offset?: number } | undefined)?.offset ?? 0);
+        return {
+          items: [{
+            id: `lock-${infiniteCalls}`,
+            target_kind: 'metric',
+            target_key: `metric_${infiniteCalls}`,
+            lock_reason: 'cap test',
+            locked_by: 'admin-u1',
+            locked_at: '2026-12-10T00:00:00.000Z',
+            active: true,
+            lock_version: 0,
+          }],
+          nextOffset: offset + 1,
+        } as T;
+      },
+    };
+    const capped = await listAllLockedNodes(endlessApi, { target_kind: 'metric', active: true });
+    expect(infiniteCalls).toBe(MAX_LOCKED_NODE_PAGES);
+    expect(capped.items).toHaveLength(MAX_LOCKED_NODE_PAGES);
   });
 
   it('uses semantic CSS theme tokens with zero hardcoded hex colors or white backgrounds in styles.css', () => {

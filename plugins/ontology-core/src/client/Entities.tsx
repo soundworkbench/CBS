@@ -12,7 +12,7 @@ import { pendingCount, peekPending } from './adapters';
 import { countQuery, directoryQuery, latestSyncQuery, lockedEntitiesQuery } from './queries';
 import { attributeLabel, formatEntityType, formatRelation, formatSource, formatTerm, ontologyWords } from './i18n';
 import { ConflictStatus, EntityStatus, Facet, useVisibleColumns } from './TableControls';
-import { AuditRows, ReadFailure, failureMessage, useResource } from './resources';
+import { AuditRows, ReadFailure, failureMessage, listAllLockedNodes, useResource } from './resources';
 
 type EntityProps = {
   api: WorkbenchApi; session?: Session; chinese: boolean; refresh: number; retry(): void; open(id: string): void;
@@ -38,7 +38,7 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
   const pending = useResource(api, 'pendingCount', {}, refresh, chinese, pendingCount);
   const mappings = useResource<Page<unknown>>(api, 'listCrosswalk', countQuery, refresh, chinese);
   const sync = useResource<Page<SyncRun>>(api, 'listSyncRuns', latestSyncQuery, refresh, chinese);
-  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedEntitiesQuery, refresh, chinese);
+  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedEntitiesQuery, refresh, chinese, listAllLockedNodes);
   const lockedKeys = useMemo(() => {
     const items = Array.isArray(lockedPage?.data?.items) ? lockedPage.data.items : [];
     return new Set(items.filter(item => item.active).map(item => item.target_key.toLowerCase()));
@@ -185,7 +185,7 @@ export function EntityPanorama({ api, session, id, chinese, open, queue, retry, 
   const ontology = useMemo(() => createOntologyApi(api), [api]);
   const isAdmin = Boolean(session?.actor?.roles?.includes('root'));
   const detail = useResource<Entity360>(api, 'getEntity360', { entity_id: id }, refresh, chinese);
-  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedEntitiesQuery, refresh, chinese);
+  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedEntitiesQuery, refresh, chinese, listAllLockedNodes);
   const [localLock, setLocalLock] = useState<LockedNode | null>(null);
   const [lockFormOpen, setLockFormOpen] = useState(false);
   const [lockReason, setLockReason] = useState('');

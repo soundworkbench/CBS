@@ -26,7 +26,7 @@ import type { Session } from './conflict-action';
 import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { formatMetricUnit, formatRoleLabel, ontologyWords } from './i18n';
 import { lockedMetricsQuery } from './queries';
-import { ReadFailure, failureMessage, useResource } from './resources';
+import { ReadFailure, failureMessage, listAllLockedNodes, useResource } from './resources';
 import { EvidenceGradePill } from './TableControls';
 
 const METRIC_WRITER_ROLES = new Set(['root', 'ontology_steward']);
@@ -128,7 +128,7 @@ export function MetricExplorer({
     [offset, domainFilter],
   );
   const metricPage = useResource<Page<Graded<MetricView>>>(api, 'listMetrics', metricQuery, refresh, chinese);
-  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedMetricsQuery, refresh, chinese);
+  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedMetricsQuery, refresh, chinese, listAllLockedNodes);
 
   const serverLockMap = useMemo(() => {
     const map = new Map<string, LockedNode>();
