@@ -1,8 +1,11 @@
 const CHUNK_MAP: Record<string, () => Promise<unknown>> = {
+  analytics: () => import('../src/client/pages/DashboardAnalyticsPanel'),
   blueprint: () => import('../src/client/pages/SystemBlueprintPage'),
   capa: () => import('../src/client/pages/CapaPage'),
   dashboard: () => import('../src/client/pages/DashboardPage'),
+  inspections: () => import('../src/client/pages/InspectionsPage'),
   ncr: () => import('../src/client/pages/NcrPage'),
+  proofs: () => import('../src/client/pages/DashboardProofsPanel'),
   scar: () => import('../src/client/pages/ScarPage'),
   training: () => import('../src/client/pages/TrainingPage'),
 };
