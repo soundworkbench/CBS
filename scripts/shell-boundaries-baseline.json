@@ -1,0 +1,17 @@
+[
+  "plugins/planning/src/shared/workbench.ts: duplicate MCP setting mcp-credentials /planning/settings/mcp-credentials",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-1",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-10",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-11",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-12",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-2",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-3",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-4",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-5",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-6",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-7",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-8",
+  "plugins/planning/src/shared/workbench.ts: missing shell route alias legacyPaths /legacy-9",
+  "plugins/rd/src/shared/shell-domain.ts: duplicate MCP setting mcp /plm/settings/mcp",
+  "plugins/rd/src/shared/shell-domain.ts: reserved setting label 工作台管理 admin /plm/admin"
+]
