@@ -9,7 +9,7 @@ import {
   FileText,
   Folder,
   LayoutGrid,
-  List,
+  ListChecks,
   Lock,
   RefreshCw,
   Search,
@@ -434,7 +434,7 @@ export function PreResearchWorkspace({
                   className={`pr-view-btn ${topicViewMode === 'list' ? 'pr-view-btn--active' : ''}`}
                   onClick={() => setTopicViewMode('list')}
                 >
-                  <List size={13} aria-hidden="true" />
+                  <ListChecks size={13} aria-hidden="true" />
                   列表
                 </button>
               </div>
