@@ -1646,7 +1646,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <Table className="rd-ph-fusion-table" aria-label="产品版本 BOM 结构与图档">
                   <thead>
                     <tr>
-                      <th className="rd-ph-outline-head">层级</th>
                       <th>物料号</th>
                       <th>物料名称</th>
                       <th>用量</th>
@@ -1683,9 +1682,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             data-clickable="true"
                             onClick={handleJumpBom}
                           >
-                            <td className={`rd-ph-outline-cell${guide.stemLeft !== null ? ' is-parent' : ''}`}>
-                              L{row.lvl}
-                            </td>
                             <td className="tree-cell">
                               <div className="tree-guides" aria-hidden="true">
                                 {guide.passThroughs.map((pass) => (

@@ -10,7 +10,7 @@ import { PlmVaultPanel } from '../src/client/plm/vault/PlmVaultPanel';
 import { ReleasePackagesPanel } from '../src/client/plm/vault/ReleasePackagesPanel';
 import { VaultFileDetail } from '../src/client/plm/vault/VaultFileDetail';
 import { VaultThumbnail } from '../src/client/plm/vault/VaultThumbnail';
-import type { VaultFilesTableProps } from '../src/client/plm/vault/VaultFilesTable';
+import { VaultFilesTable, type VaultFilesTableProps } from '../src/client/plm/vault/VaultFilesTable';
 
 vi.mock('../src/client/plm/vault/lazy', () => ({
   GitVaultWorkbenchLazy: () => <span data-testid="mock-branch-select">正式主线</span>,
@@ -255,5 +255,47 @@ describe('受控图档预览与布局回归', () => {
     expect(longNodeBtn.querySelector('.plm-node-count')?.textContent).toBe('128');
     const domainSelect = screen.getByLabelText('大类筛选');
     expect(domainSelect.textContent).toContain('全部大类');
+  });
+
+  it('keeps STEP 3D viewer action button non-wrapping and protected against 1440px right-edge clipping', () => {
+    const stepFile = makeVaultFile({
+      fileId: 'VF-STEP-01',
+      fileName: 'industrial-housing-assembly-long-filename-v2.step',
+      fileCategory: 'step_3d',
+      cadTool: 'SolidWorks',
+      lifecycle: '已发布',
+    });
+    const onOpen3dViewer = vi.fn();
+    const { container } = render(
+      <VaultFilesTable
+        {...makeTableProps([stepFile])}
+        onOpen3dViewer={onOpen3dViewer}
+      />,
+    );
+
+    const actionsWrap = container.querySelector<HTMLElement>('[data-plm-vault-actions="true"]');
+    expect(actionsWrap).toBeTruthy();
+    expect(actionsWrap!.style.whiteSpace).toBe('nowrap');
+    expect(actionsWrap!.style.flexWrap).toBe('nowrap');
+
+    const btn3d = container.querySelector<HTMLButtonElement>('[data-plm-3d-open="VF-STEP-01"]');
+    expect(btn3d).toBeTruthy();
+    expect(btn3d!.textContent?.trim()).toBe('3D 看图');
+    expect(btn3d!.style.whiteSpace).toBe('nowrap');
+    expect(btn3d!.style.flexShrink).toBe('0');
+
+    const moreBtn = within(actionsWrap!).getByRole('button', { name: '更多' });
+    expect(moreBtn.style.whiteSpace).toBe('nowrap');
+    expect(moreBtn.style.flexShrink).toBe('0');
+
+    const fileNameSpan = container.querySelector<HTMLElement>('.plm-file-name');
+    expect(fileNameSpan).toBeTruthy();
+    expect(parseFloat(fileNameSpan!.style.maxWidth)).toBeLessThanOrEqual(240);
+
+    const plmTheme = readFileSync(resolve(__dirname, '../src/client/plm/plm-ui.theme.ts'), 'utf8');
+    expect(plmTheme).toContain('[data-plm-table="vault-files"] :is(th:last-child, td:last-child)');
+    expect(plmTheme).toContain('min-width: 124px;');
+    expect(plmTheme).toContain('padding-right: 14px;');
+    expect(plmTheme).toContain('flex: 0 0 auto;');
   });
 });

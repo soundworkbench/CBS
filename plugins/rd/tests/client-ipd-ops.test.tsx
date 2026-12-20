@@ -451,13 +451,20 @@ describe('TasksWbsView', () => {
       );
     });
 
-    // Scheme 1 WBS outline numbers & 0px tree-cell
-    expect(container.querySelector('[data-wbs-outline-cell="1"]')?.textContent).toBe('1');
-    expect(container.querySelector('[data-wbs-outline-cell="1.1"]')?.textContent).toBe('1.1');
-    const treeCell = container.querySelector<HTMLTableCellElement>('td.tree-cell')!;
-    expect(treeCell).toBeTruthy();
-    expect(treeCell.style.paddingLeft).toBe('0px');
+    // Default headers omit pure outline column ("大纲" / "大纲号") and render 0px tree-cell with parent/child indentation
+    const headerTexts = Array.from(container.querySelectorAll('[data-ipd-ops-table="tasks"] thead th')).map(
+      (th) => th.textContent?.trim(),
+    );
+    expect(headerTexts).not.toContain('大纲');
+    expect(headerTexts).not.toContain('大纲号');
+    expect(container.querySelector('[data-wbs-outline-cell]')).toBeNull();
+    const treeCells = Array.from(container.querySelectorAll<HTMLTableCellElement>('td.tree-cell'));
+    expect(treeCells.length).toBeGreaterThanOrEqual(2);
+    expect(treeCells[0]!.style.paddingLeft).toBe('0px');
     expect(container.querySelector('.tree-guides')).toBeTruthy();
+    const parentPad = parseFloat(treeCells[0]!.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
+    const childPad = parseFloat(treeCells[1]!.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
+    expect(childPad).toBeGreaterThan(parentPad);
 
     // Whole-row click in readOnly mode opens read-only Scheme B drawer
     const parentRow = container.querySelector('[data-task-row="TSK-2026-001"]')!.closest('tr')!;

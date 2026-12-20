@@ -509,7 +509,6 @@ export function RequirementsView({
                     onCheckedChange={(v) => toggleSelectAll(v === true)}
                   />
                 </TableHead>
-                <TableHead className="rd-tree-outline-cell">大纲</TableHead>
                 <TableHead>需求标题</TableHead>
                 <TableHead>所属项目</TableHead>
                 <TableHead>层级</TableHead>
@@ -522,9 +521,9 @@ export function RequirementsView({
             </TableHeader>
             <TableBody>
               {loading && !data ? (
-                <TableRow><TableCell colSpan={10} className="rd-empty-cell">正在加载需求数据…</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="rd-empty-cell">正在加载需求数据…</TableCell></TableRow>
               ) : visibleFlat.length === 0 ? (
-                <TableRow><TableCell colSpan={10} className="rd-empty-cell">当前筛选条件下暂无需求记录</TableCell></TableRow>
+                <TableRow><TableCell colSpan={9} className="rd-empty-cell">当前筛选条件下暂无需求记录</TableCell></TableRow>
               ) : (
                 visibleFlat.map(({ item, depth, childCount }, idx) => {
                   const isCollapsed = collapsedIds.has(item.id);
@@ -540,9 +539,6 @@ export function RequirementsView({
                       <TableCell className="rd-col-check" onClick={stopClick}>
                         <Checkbox aria-label={`选择需求 ${item.reqCode}`} data-req-select={item.id}
                           checked={selectedIds.has(item.id)} onCheckedChange={(v) => toggleSelectRow(item.id, v === true)} />
-                      </TableCell>
-                      <TableCell className={`rd-tree-outline-cell${hasToggle ? ' is-parent' : ''}`} data-req-outline-cell={outlineNo}>
-                        {outlineNo}
                       </TableCell>
                       <TableCell className="tree-cell rd-tree-cell" style={{ paddingLeft: 0 }}>
                         <TreeGuidesOverlay guideInfo={guideInfo} depth={depth} rowKey={rowKey} hoveredRowKey={hoveredRowKey} contentPadLeft={contentPadLeft} />

@@ -534,7 +534,23 @@ export const PLM_UI_CSS = `
 .cry-rd-root [data-plm-table="parts"] td:nth-child(2) { min-width: 12rem; }
 .cry-rd-root [data-plm-table="parts"] td:nth-child(2) small { display: block; }
 .cry-rd-root [data-plm-table="vault-files"] .plm-file-cell { min-width: 14rem; }
-.cry-rd-root [data-plm-table="vault-files"] .plm-row-actions > button { flex: none; }
+.cry-rd-root [data-plm-table="vault-files"] :is(th:last-child, td:last-child) {
+  min-width: 124px;
+  white-space: nowrap;
+  text-align: right;
+  padding-right: 14px;
+}
+.cry-rd-root [data-plm-table="vault-files"] .plm-row-actions {
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  gap: 4px;
+}
+.cry-rd-root [data-plm-table="vault-files"] .plm-row-actions > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  padding: 0 7px;
+}
 .cry-rd-root .plm-select-compact {
   height: 26px;
   padding: 0 22px 0 8px;
