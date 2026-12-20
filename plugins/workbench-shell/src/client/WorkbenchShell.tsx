@@ -474,7 +474,7 @@ function SidebarUserMenuBody({
   const domainLabel = current?.displayTitle ?? current?.shortName;
   const subtitle = domainLabel ? `${domainLabel} · ${roleLabel}` : roleLabel;
   const link = ({ key, path, ...item }: Setting) =>
-    <a key={`${key}:${path}`} href={path} className="sw-user-menu-link" data-slot="settings-list-item" onClick={close}>
+    <a key={`${key}:${path}`} href={path} className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item" onClick={close}>
       <SettingLabel {...item} />
     </a>;
   return <>
@@ -487,18 +487,18 @@ function SidebarUserMenuBody({
     </div>
     <div role="separator" className="sw-user-menu-sep" />
     <div data-slot="settings-group" data-section="tools" role="group" aria-label={words.settings}>
-      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item"
+      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
         aria-haspopup="dialog" onClick={openPreferences}>
         <SettingLabel icon="settings" label={words.preferences} />
       </button>
-      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item"
+      <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
         aria-haspopup="dialog" onClick={openMcp}>
         <SettingLabel icon="key" label={words.mcpAccess} />
       </button>
       {tools.map(link)}
     </div>
     {(isAdmin || admin.length > 0) && <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
-      {isAdmin && <button type="button" className="sw-user-menu-link" data-slot="settings-list-item"
+      {isAdmin && <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
         aria-haspopup="dialog" onClick={openAdminCenter}>
         <SettingLabel icon="shield" label={words.adminCenter} section="admin" />
       </button>}
@@ -530,7 +530,7 @@ function SidebarUserMenuBody({
         }}>{words.logout}</button>
       </div>
       {error && <p role="alert">{words.signOutFailed}</p>}
-    </div> : <button type="button" className="sw-signout" onClick={() => setConfirm(true)}>
+    </div> : <button type="button" className="sw-signout" data-testid="sw-user-menu-item" onClick={() => setConfirm(true)}>
       <LogOut size={15} strokeWidth={1.75} aria-hidden />{words.logout}
     </button>}
   </>;
@@ -554,13 +554,13 @@ function SidebarUserMenu({
   return <div className="sw-user-anchor">
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <button ref={trigger} type="button" className="sw-nav-user" aria-label={displayName} aria-haspopup="dialog" title={displayName}>
+        <button ref={trigger} type="button" className="sw-nav-user" data-testid="sw-user-menu-trigger" aria-label={displayName} aria-haspopup="dialog" title={displayName}>
           {avatar}
           <span className="sw-nav-user-name">{displayName}</span>
           <ChevronsUpDown size={14} strokeWidth={1.75} className="sw-nav-user-chevron" aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu"
+      <PopoverContent side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu" data-testid="sw-user-menu-popover"
         onCloseAutoFocus={event => {
           if (openingDialog.current) event.preventDefault();
           openingDialog.current = false;
@@ -577,9 +577,27 @@ function SidebarUserMenu({
 }
 
 function InsetSidebarNav({ location, domain, prefetch }: { location: string; domain: WorkbenchDomain; prefetch: Prefetch }) {
-  const { open, isMobile, setOpen } = useSidebar();
+  const { open, isMobile, openMobile, setOpen } = useSidebar();
+  const label = domain.displayTitle ?? domain.shortName;
+  useBrowserEffect(() => {
+    if (typeof document === 'undefined') return;
+    const navs = document.querySelectorAll<HTMLElement>('nav.sw-sidebar-nav');
+    for (const nav of navs) {
+      if (nav.getAttribute('aria-label') !== label) continue;
+      nav.setAttribute('data-testid', 'sw-sidebar-nav');
+      const list = nav.querySelector<HTMLElement>('[data-slot="sidebar-menu"]');
+      const items = list ? Array.from(list.children).filter((node): node is HTMLElement =>
+        node instanceof HTMLElement && node.getAttribute('data-slot') === 'sidebar-menu-item') : [];
+      items.forEach((el, index) => {
+        const menu = domain.menus[index];
+        if (!menu) return;
+        el.setAttribute('data-testid', 'sw-sidebar-group');
+        el.setAttribute('data-group-key', menu.key);
+      });
+    }
+  }, [domain.id, domain.menus, label, open, isMobile, openMobile, location]);
   return <WorkbenchSidebarNav key={domain.id} items={domain.menus} location={location} onPrefetch={prefetch}
-    label={domain.displayTitle ?? domain.shortName} collapsed={!open && !isMobile} onExpand={() => setOpen(true)} />;
+    label={label} collapsed={!open && !isMobile} onExpand={() => setOpen(true)} />;
 }
 
 // The provider replaces both legacy entry routes before mounting business content.
@@ -819,7 +837,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
           </button>
         </div>
       </header>
-      <main className="sw-content">
+      <main className="sw-content" data-testid="sw-main-content">
         <React.Suspense fallback={<div className="sw-transition" role="status" aria-busy="true" />}>
           {denied ? <section className="sw-access-denied" role="alert">
             <h1>{words.denied}</h1>

@@ -114,6 +114,7 @@ const link = z.object({
   path: shellPath,
   alert: z.enum(['red', 'orange']).optional(),
   badge: z.number().int().nonnegative().optional(),
+  requiredRoles: z.array(role).max(50).optional(),
 }).strict();
 
 const menu = link.extend({
@@ -167,6 +168,17 @@ function validRoutes(domain: z.infer<typeof baseRegistration>) {
 }
 
 export const workbenchDomainSchema = baseRegistration.refine(validRoutes, 'Menus and aliases must use unique routes in their workbench');
+export type WorkbenchDomain = z.infer<typeof workbenchDomainSchema>;
+
+export interface ShellMenuResolverContext {
+  userId: string;
+  roles: readonly string[];
+}
+export type WorkbenchMenu = WorkbenchDomain['menus'][number];
+export type ResolveWorkbenchMenus = (
+  ctx: ShellMenuResolverContext,
+  menus: readonly WorkbenchMenu[],
+) => readonly WorkbenchMenu[] | Promise<readonly WorkbenchMenu[]>;
 // Zod awaits argument validation before it invokes a promise-returning
 // function. Put the per-call guard *inside* that boundary, not before it.
 // The browser registry may come from a separately bundled domain. Preserve
@@ -232,12 +244,12 @@ export const workbenchRegistrationSchema = baseRegistration.extend({
   systemBlueprint: blueprintMeta.extend({
     loadSpec: z.custom<LoadBlueprint>(value => typeof value === 'function').optional(),
   }).optional(),
+  resolveMenus: z.custom<ResolveWorkbenchMenus>(value => typeof value === 'function').optional(),
   prefetch: prefetch.field.optional(),
   searchAdapter: search.field.optional(),
   pendingCountAdapter: pending.field.optional(),
 }).refine(validRoutes, 'Menus and aliases must use unique routes in their workbench');
 
-export type WorkbenchDomain = z.infer<typeof workbenchDomainSchema>;
 export type WorkbenchRegistration = z.infer<typeof workbenchRegistrationSchema>;
 
 /** Safe to pass to navigation or bootstrap without invoking or exposing a local loader. */

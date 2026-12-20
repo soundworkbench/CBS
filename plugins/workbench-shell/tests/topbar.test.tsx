@@ -472,3 +472,25 @@ it('suppresses cross-domain system audit entry when admin center is shown while 
   expect(auditorMenu.querySelector('a[href="/platform/audit"]')?.textContent).toBe('防篡改审计');
   expect(auditorMenu.querySelector('a[href="/platform/blueprint"]')?.textContent).toBe('系统蓝图');
 });
+
+it('exposes stable data-testid markers for user menu, sidebar nav/groups, and main content', async () => {
+  const { user } = renderShell('/rd');
+  expect(el('[data-testid="sw-main-content"]').tagName).toBe('MAIN');
+  expect(el('[data-testid="sw-main-content"]').textContent).toBe('Workbench content');
+  const nav = el('[data-testid="sw-sidebar-nav"]');
+  expect(nav.tagName).toBe('NAV');
+  const groups = Array.from(nav.querySelectorAll<HTMLElement>('[data-testid="sw-sidebar-group"]'));
+  expect(groups.map(group => group.getAttribute('data-group-key'))).toEqual(['overview', 'active']);
+
+  const trigger = el('[data-testid="sw-user-menu-trigger"]');
+  await user.click(trigger);
+  const popover = el('[data-testid="sw-user-menu-popover"]');
+  const menuItems = Array.from(popover.querySelectorAll<HTMLElement>('[data-testid="sw-user-menu-item"]'));
+  expect(menuItems.map(item => item.textContent)).toEqual([
+    'Preferences',
+    'MCP access',
+    'Rules',
+    'System logs',
+    'Sign out',
+  ]);
+});
