@@ -143,6 +143,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   const [nav, setNavState] = useState<NavKey>(initialRoute.nav);
   const [projectDetailId, setProjectDetailId] = useState<string | undefined>(initialRoute.projectDetailId);
   const [productDetailId, setProductDetailId] = useState<string | undefined>(initialRoute.productDetailId);
+  const [preResearchTopicKey, setPreResearchTopicKey] = useState<string | undefined>(initialRoute.preResearchTopicKey);
+  const [preResearchDocKey, setPreResearchDocKey] = useState<string | undefined>(initialRoute.preResearchDocKey);
   const [gtmSubTab, setGtmSubTab] = useState<GtmSubTab>(initialRoute.gtmSubTab ?? 'gtm-launch');
   const [growthTab, setGrowthTab] = useState<string | undefined>(initialRoute.growthTab);
   const [projTab, setProjTab] = useState<ProjectTab>(initialRoute.projTab);
@@ -172,8 +174,88 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     setNavState(nextNav);
     setProjectDetailId(undefined);
     setProductDetailId(undefined);
+    setPreResearchTopicKey(undefined);
+    setPreResearchDocKey(undefined);
     updateLocationHash(buildNavHash(nextNav));
   }, []);
+
+  const openPreResearchTopic = useCallback(
+    (topicKey: string) => {
+      const trimmed = topicKey.trim();
+      if (!trimmed) return;
+      setNavState('plan-pre-research');
+      setProjectDetailId(undefined);
+      setProductDetailId(undefined);
+      setPreResearchDocKey(undefined);
+      setPreResearchTopicKey(trimmed);
+      setMobileNavOpen(false);
+      closeSheet(true);
+      if (typeof window !== 'undefined') {
+        try {
+          if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+            const nextPath = `/plm/planning/pre-research/topics/${encodeURIComponent(trimmed)}`;
+            if (window.location.pathname !== nextPath) {
+              window.history.pushState(window.history.state, '', nextPath);
+            }
+          } else {
+            updateLocationHash(`#plan-pre-research/topics/${encodeURIComponent(trimmed)}`, 'pushState');
+          }
+        } catch {
+          // ignore history restrictions
+        }
+      }
+    },
+    [closeSheet],
+  );
+
+  const openPreResearchDoc = useCallback(
+    (docKey: string) => {
+      const trimmed = docKey.trim();
+      if (!trimmed) return;
+      setNavState('plan-pre-research');
+      setProjectDetailId(undefined);
+      setProductDetailId(undefined);
+      setPreResearchTopicKey(undefined);
+      setPreResearchDocKey(trimmed);
+      setMobileNavOpen(false);
+      closeSheet(true);
+      if (typeof window !== 'undefined') {
+        try {
+          if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+            const nextPath = `/plm/planning/pre-research/docs/${encodeURIComponent(trimmed)}`;
+            if (window.location.pathname !== nextPath) {
+              window.history.pushState(window.history.state, '', nextPath);
+            }
+          } else {
+            updateLocationHash(`#plan-pre-research/docs/${encodeURIComponent(trimmed)}`, 'pushState');
+          }
+        } catch {
+          // ignore history restrictions
+        }
+      }
+    },
+    [closeSheet],
+  );
+
+  const closePreResearchDetail = useCallback(() => {
+    setNavState('plan-pre-research');
+    setPreResearchTopicKey(undefined);
+    setPreResearchDocKey(undefined);
+    closeSheet(true);
+    if (typeof window !== 'undefined') {
+      try {
+        if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+          if (window.location.pathname !== '/plm/planning/pre-research') {
+            window.history.pushState(window.history.state, '', '/plm/planning/pre-research');
+          }
+        } else {
+          updateLocationHash('#plan-pre-research', 'pushState');
+        }
+      } catch {
+        // ignore history restrictions
+      }
+    }
+  }, [closeSheet]);
 
   const openProductDetail = useCallback(
     (nextProductId: string, tab?: string) => {
@@ -318,6 +400,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
       setNavState(parsed.nav);
       setProjectDetailId(parsed.projectDetailId);
       setProductDetailId(parsed.productDetailId);
+      setPreResearchTopicKey(parsed.preResearchTopicKey);
+      setPreResearchDocKey(parsed.preResearchDocKey);
       setGrowthTab(parsed.growthTab);
       setRouteQuery(parsed.queryParams ?? {});
       if (parsed.nav === 'plm' && parsed.plmTab) {
@@ -389,6 +473,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     setNavState(parsed.nav);
     setProjectDetailId(parsed.projectDetailId);
     setProductDetailId(parsed.productDetailId);
+    setPreResearchTopicKey(parsed.preResearchTopicKey);
+    setPreResearchDocKey(parsed.preResearchDocKey);
     setGrowthTab(parsed.growthTab);
     setRouteQuery(parsed.queryParams ?? {});
     if (parsed.nav === 'gtm') setGtmSubTab(parsed.gtmSubTab ?? 'gtm-launch');
@@ -449,10 +535,18 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
         navigatePath(nextNav === 'admin' ? '/plm/admin' : `/plm/admin?tab=${nextNav}`);
         return;
       }
+      if (nextNav === 'plan-pre-research') {
+        if (typeof window !== 'undefined' && /^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+          navigatePath('/plm/planning/pre-research');
+          return;
+        }
+      }
       if (nextNav === 'flow') nextNav = 'projects';
       setNavState(nextNav);
       setProjectDetailId(undefined);
       setProductDetailId(undefined);
+      setPreResearchTopicKey(undefined);
+      setPreResearchDocKey(undefined);
       setMobileNavOpen(false);
       closeSheet(true);
       if (nextNav === 'plm') {
@@ -629,6 +723,11 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     productDetailId,
     openProductDetail,
     closeProductDetail,
+    preResearchTopicKey,
+    preResearchDocKey,
+    openPreResearchTopic,
+    openPreResearchDoc,
+    closePreResearchDetail,
     growthTab,
     navigateGrowth,
     handleSelectGrowthTab,
