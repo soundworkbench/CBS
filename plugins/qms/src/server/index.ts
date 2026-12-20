@@ -1,7 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { Plugin, type ActionContext } from '@nocobase/server';
 import { activeRoleScope, type RoleState } from '../../../workbench-shell/src/server/roles';
-import { serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
+import { serverMcpRegistry, serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
 import {
   createQmsPendingCountAdapter,
   createQmsSearchAdapter,
@@ -14,6 +14,7 @@ import {
   toPlainRow,
 } from './access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from './actions';
+import { createQmsMcpProvider } from './mcp/qmsMcpProvider';
 import { hostPlmBridge } from './plm-bridge';
 import { DOC_RELEASED, publishPlmRelease } from './plm-bridge/training';
 import { getQmsPendingSummary, searchQmsRecords } from './qms-service';
@@ -44,6 +45,7 @@ export {
   resolveTrustedQmsActor,
 } from './access-control';
 export { buildDefaultQmsBlueprintHtml, resolveQmsBlueprintHtml, setQmsBlueprintProvider } from './blueprint';
+export { canonicalizeJson, computeProofSha256, verifyProofRecord } from './services/decisionProof';
 export { createQmsActions, createQmsRestGuardMiddleware } from './actions';
 export {
   cancelScarRecord,
@@ -114,6 +116,7 @@ async function recoverQmsRoleHeader(ctx: ActionContext, db: Database) {
 
 export default class PluginQmsWorkbench extends Plugin {
   private unregisterShell?: () => void;
+  private unregisterMcp?: () => void;
 
   private readonly onDocReleased = async (payload: unknown) => {
     try {
@@ -159,9 +162,13 @@ export default class PluginQmsWorkbench extends Plugin {
         fetcher: (actor) => getQmsPendingSummary(this.db, actor?.userId),
       }),
     });
+    this.unregisterMcp?.();
+    this.unregisterMcp = serverMcpRegistry(this.app).register(createQmsMcpProvider(this.db));
   }
 
   async afterDisable() {
+    this.unregisterMcp?.();
+    this.unregisterMcp = undefined;
     this.app.off?.(DOC_RELEASED, this.onDocReleased);
     this.unregisterShell?.();
     this.unregisterShell = undefined;

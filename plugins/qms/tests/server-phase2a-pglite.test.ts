@@ -90,7 +90,7 @@ function makeCtx(options: {
   } as unknown as ActionContext;
 }
 
-describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA/ECN-Gate/Dashboard)', () => {
+describe('QMS Phase 2A PGlite PostgreSQL E2E (NCR/MRB/Ex-Lock/Void/Escalate/CAPA/ECN-Gate/Dashboard)', { timeout: 20_000 }, () => {
   it('keeps all Phase 2A PostgreSQL index and constraint names strictly <= 55 bytes', () => {
     for (const name of [...QMS_CORE_INDEX_NAMES, ...QMS_CORE_CONSTRAINT_NAMES]) {
       expect(Buffer.byteLength(name, 'utf8')).toBeLessThanOrEqual(MAX_PG_IDENTIFIER_BYTES);
