@@ -2,7 +2,11 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext, ServerApplication } from '@nocobase/server';
 import { describe, expect, it, vi } from 'vitest';
 import PluginQmsWorkbench from '../src/server';
-import { serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
+import {
+  serverBlueprintRegistry,
+  serverMcpRegistry,
+  type McpToolActor,
+} from '../../workbench-shell/src/shared/server-registry';
 import { QMS_MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/qmsMcpProvider';
 
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
@@ -106,6 +110,63 @@ describe('QMS MCP coverage and lifecycle', () => {
     await plugin.afterDisable();
     expect(registry.listToolsForActor(actor)).toEqual([]);
     for (const name of names) expect(registry.resolveTool(name, actor).status).toBe('not_found');
+  });
+});
+
+describe('QMS shared system blueprint registration and lifecycle', () => {
+  it('registers declarative QMS blueprint with 6 architecture blocks, zero needsEvidence, and unregisters on disable', async () => {
+    const { plugin } = await loadHost();
+    const registry = serverBlueprintRegistry(plugin.app);
+    const summaries = registry.listSummaries();
+    const qmsSummary = summaries.find((item) => item.id === 'qms');
+
+    expect(qmsSummary).toBeDefined();
+    expect(qmsSummary).toMatchObject({
+      id: 'qms',
+      name: '质量工作台',
+      version: 'v2.0',
+      architectureBlocksCount: 6,
+      needsEvidenceCount: 0,
+    });
+    expect(qmsSummary!.tabCompliantModules).toBeGreaterThan(0);
+    expect(qmsSummary!.tabCompliantModules).toBe(qmsSummary!.leafCount);
+    expect(qmsSummary!.verifiedCount).toBeGreaterThan(0);
+
+    const spec = registry.get('qms');
+    expect(spec).not.toBeNull();
+    expect(spec!.domainNodes).toHaveLength(4);
+    expect(spec!.domainRelations!.length).toBeGreaterThanOrEqual(4);
+
+    // Ensure no outline numbering prefixes (e.g. 3.1 / 3.1.1.1) and every L2 has valid viewForm and <= 4 tabs (<= 5 Han chars).
+    const plannedIds: string[] = [];
+    for (const l1 of spec!.nodes) {
+      expect(l1.title).not.toMatch(/^\d+\.\d+/);
+      for (const l2 of l1.children ?? []) {
+        expect(l2.title).not.toMatch(/^\d+\.\d+/);
+        expect(l2.viewForm?.trim().length).toBeGreaterThan(0);
+        expect((l2.tabs ?? []).length).toBeGreaterThan(0);
+        expect((l2.tabs ?? []).length).toBeLessThanOrEqual(4);
+        for (const tab of l2.tabs ?? []) {
+          expect((tab.match(/\p{Script=Han}/gu) ?? []).length).toBeLessThanOrEqual(5);
+        }
+        for (const leaf of l2.children ?? []) {
+          expect(leaf.title).not.toMatch(/^\d+\.\d+/);
+          if (leaf.status === 'planned') plannedIds.push(leaf.id);
+        }
+      }
+    }
+    expect(plannedIds).toEqual(
+      expect.arrayContaining([
+        'qms-leaf-coq-planned',
+        'qms-leaf-calibration-planned',
+        'qms-leaf-supplier-audit-planned',
+        'qms-leaf-mgmt-review-planned',
+      ]),
+    );
+
+    await plugin.afterDisable();
+    expect(registry.get('qms')).toBeNull();
+    expect(registry.listSummaries().some((item) => item.id === 'qms')).toBe(false);
   });
 });
 

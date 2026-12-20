@@ -107,8 +107,8 @@ const QMS_SEARCH_CATALOG: readonly QmsSearchEntry[] = [
   {
     id: 'qms:overview',
     label: '系统蓝图',
-    path: QMS_ROUTES.overview,
-    detail: '质量工作台 · 架构与演进蓝图（只读）',
+    path: '/blueprint/qms',
+    detail: '质量工作台 · 共享系统蓝图与架构演进（只读）',
     keywords: ['系统蓝图', '蓝图', '架构', 'overview', 'blueprint'],
   },
 ];
@@ -307,16 +307,7 @@ export const QMS_SHELL_DOMAIN = {
       ],
     },
   ],
-  settings: [
-    {
-      key: 'overview',
-      label: '系统蓝图',
-      path: QMS_ROUTES.overview,
-      scope: 'workbench',
-      section: 'tools',
-      icon: 'map',
-    },
-  ],
+  settings: [],
 } as const;
 
 export const QMS_WORKBENCH_REGISTRATION: WorkbenchRegistration = {
@@ -338,14 +329,7 @@ export const QMS_WORKBENCH_REGISTRATION: WorkbenchRegistration = {
       path: child.path,
     })),
   })),
-  settings: QMS_SHELL_DOMAIN.settings.map((setting) => ({
-    key: setting.key,
-    label: setting.label,
-    path: setting.path,
-    scope: setting.scope,
-    section: setting.section,
-    icon: setting.icon,
-  })),
+  settings: [],
   searchAdapter: createQmsSearchAdapter(),
   pendingCountAdapter: createQmsPendingCountAdapter(),
 };
