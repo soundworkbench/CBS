@@ -1,0 +1,414 @@
+// @vitest-environment jsdom
+import * as React from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import {
+  SystemBlueprintView,
+  evaluateLeafGateStatus,
+  summarizeBlueprintMetrics,
+  type BlueprintWorkbenchSpec,
+} from '../src/blueprint'
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  HTMLElement.prototype.hasPointerCapture = () => false
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+function buildSampleSpec(id = 'spec-alpha', title = '核心业务台系统蓝图'): BlueprintWorkbenchSpec {
+  return {
+    id,
+    title,
+    subtitle: '用于验证共享系统蓝图三页签契约的合成样例',
+    updatedAt: '2026-12-20',
+    domainNodes: [
+      { id: 'dom-intake', title: '需求受理域', subtitle: '统一登记与初审' },
+      { id: 'dom-exec', title: '执行交付域', subtitle: '计划排程与里程碑推进' },
+      { id: 'dom-review', title: '质量复核域', subtitle: '验收核验与归档闭环' },
+    ],
+    domainRelations: [
+      { from: 'dom-intake', to: 'dom-exec', label: '立项基线移交' },
+      { from: 'dom-exec', to: 'dom-review', label: '交付物提审' },
+    ],
+    nodes: [
+      {
+        id: 'dom-intake',
+        title: '需求受理域',
+        summary: '统一登记外部与内部需求',
+        children: [
+          {
+            id: 'mod-triage',
+            title: '需求分诊模块',
+            summary: '分级分类与去重',
+            children: [
+              {
+                id: 'feat-closed',
+                title: '需求建档与分派',
+                summary: '校验必填字段并写入审计日志',
+                viewForm: '列表 + 右侧抽屉',
+                tabs: ['全部需求', '待分派'],
+                status: 'done',
+                contract: {
+                  observableBehaviors: ['提交后列表立即出现新记录并附带审计流水'],
+                  userEntrypoints: ['顶部主按钮「新建需求」', '快捷键 Cmd+K 命令面板'],
+                  preconditionsAndSteps: ['以常规成员登录，填写标题与优先级后点击提交'],
+                  knownPitfallsAndRedlines: ['严禁跳过乐观锁校验，严禁前端伪造提交人'],
+                },
+                evidences: [
+                  {
+                    id: 'ev-1',
+                    title: '真实浏览器验收截图',
+                    kind: 'screenshot',
+                    summary: '常规成员建档并分派闭环实拍',
+                    verifiedAt: '2026-12-19',
+                    imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
+                  },
+                ],
+                benchmarks: [
+                  {
+                    id: 'bm-1',
+                    era: 'gen3',
+                    product: 'Linear',
+                    summary: '键盘优先快速建单与即时分派',
+                    caption: 'Triage 视图实证',
+                    imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
+                  },
+                  {
+                    id: 'bm-2',
+                    era: 'gen3',
+                    product: 'Plane',
+                    summary: '轻量级分诊队列与批量接收',
+                  },
+                ],
+              },
+              {
+                id: 'feat-downgraded',
+                title: '重复需求智能合并',
+                summary: '检测相似标题并提示关联',
+                viewForm: '树表 + 对比抽屉',
+                tabs: ['相似候选'],
+                status: 'done',
+                contract: {
+                  observableBehaviors: ['命中相似标题时展示候选合并清单'],
+                  userEntrypoints: ['需求详情页「查找相似」按钮'],
+                  preconditionsAndSteps: ['存在两条相似标题需求时触发比对'],
+                  knownPitfallsAndRedlines: ['严禁自动覆盖主记录描述'],
+                },
+                evidences: [],
+                benchmarks: [
+                  {
+                    id: 'bm-3',
+                    era: 'gen3',
+                    product: 'Linear',
+                    summary: 'Duplicate 标记与自动归档',
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'dom-review',
+        title: '质量复核域',
+        summary: '验收核验与归档',
+        children: [
+          {
+            id: 'mod-gate',
+            title: '核验验收模块',
+            children: [
+              {
+                id: 'feat-partial-contract',
+                title: '签核放行确认',
+                viewForm: '审批抽屉',
+                tabs: ['待签核'],
+                status: 'verified',
+                contract: {
+                  observableBehaviors: ['审批人点击放行后写入不可变签核记录'],
+                  userEntrypoints: ['待办列表行操作'],
+                  preconditionsAndSteps: [],
+                  knownPitfallsAndRedlines: ['严禁提交人自审自批'],
+                },
+                evidences: [
+                  { id: 'ev-2', title: '单测报告', kind: 'unit' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    architecture: {
+      layers: [
+        {
+          id: 'layer-shell',
+          name: '壳层',
+          responsibility: '宿主导航、会话与权限路由编排',
+          components: ['workbench-shell', '路由守卫'],
+          boundaryNote: '不承载业务写模型',
+        },
+        {
+          id: 'layer-kit',
+          name: '视觉原语层',
+          responsibility: '跨台共享的无状态组件与语义令牌',
+          components: ['workbench-kit', '子路径 blueprint'],
+          boundaryNote: '严禁污染主包体积',
+        },
+        {
+          id: 'layer-domain',
+          name: '业务台层',
+          responsibility: '垂直领域交互与命名动作调用',
+          components: ['业务插件客户端', '领域编排'],
+        },
+        {
+          id: 'layer-data',
+          name: '数据与安全底座',
+          responsibility: '集合约束、乐观锁与同事务审计',
+          components: ['ACL 策略引擎', '统一审计表'],
+        },
+      ],
+      stateMachines: [
+        {
+          id: 'sm-req',
+          objectName: '业务单据',
+          description: '核心受控单据全生命周期',
+          states: ['草稿', '待审', '已批准', '已归档'],
+          transitions: [
+            { from: '草稿', to: '待审', trigger: '提交审核', guard: '必填契约校验通过' },
+            { from: '待审', to: '已批准', trigger: '审批通过', guard: '审批人不得与提交人为同一人' },
+          ],
+          invariants: ['已归档单据禁止原地修改正文', '每次状态跃迁必在同事务写入审计条目'],
+        },
+      ],
+      dataBoundaries: [
+        {
+          id: 'db-1',
+          objectName: '立项主档',
+          singleSourceOfTruth: '计划业务台',
+          readonlyConsumers: ['质量复核台', '总览分析台'],
+          contract: '下游仅通过只读聚合视图消费，严禁跨台直接写回',
+        },
+      ],
+      permissionMatrix: {
+        rows: [
+          {
+            role: '常规成员',
+            objectName: '业务单据',
+            read: '所属空间',
+            write: '本人草稿',
+            approve: '禁止',
+            export: '脱敏摘要',
+            personalApi: '仅本人待办',
+          },
+          {
+            role: '复核审批人',
+            objectName: '业务单据',
+            read: '授权业务域',
+            write: '审批意见',
+            approve: '允许（非本人提交）',
+            export: '允许（留痕）',
+            personalApi: '仅本人待审',
+          },
+        ],
+        securityGuards: [
+          '公开仓严禁出现组织私有标识与生产凭据',
+          '所有写操作必须走命名动作并校验宿主成员身份',
+        ],
+      },
+      qualityBaselines: [
+        {
+          id: 'qb-1',
+          dimension: '客户端包体预算',
+          targetOrRule: 'workbench-shell 主包增量必须为 0 字节',
+          fallbackOrRollback: '蓝图模块强制走独立子路径按需加载，超限立即阻断合入',
+        },
+      ],
+      adrs: [
+        {
+          id: 'adr-1',
+          topic: '蓝图组件采用独立子路径导出',
+          decision: '通过 ./blueprint 与 ./blueprint.css 独立导出，不进入主入口与 patterns.css',
+          rejectedAlternatives: '否决顶层重导出方案：会向未引用蓝图的壳层主包注入冗余体积并触发 bundle-budget 失败',
+        },
+      ],
+      trimmed: [
+        '永久不在公开蓝图中展示具体数据库字段清单与类图',
+        '永久不内置服务器内网运维拓扑与凭据配置',
+      ],
+    },
+  }
+}
+
+describe('SystemBlueprintView & Gate Logic', () => {
+  it('enforces evidence and 4-section contract downgrade gate strictly', () => {
+    const spec = buildSampleSpec()
+    const closedNode = spec.nodes[0]!.children![0]!.children![0]!
+    const noEvidenceNode = spec.nodes[0]!.children![0]!.children![1]!
+    const partialContractNode = spec.nodes[1]!.children![0]!.children![0]!
+
+    const closedGate = evaluateLeafGateStatus(closedNode)
+    expect(closedGate.effectiveStatus).toBe('closed')
+    expect(closedGate.downgraded).toBe(false)
+    expect(closedGate.benchmarkMet).toBe(true)
+    expect(closedGate.gen3BenchmarkCount).toBe(2)
+
+    const noEvGate = evaluateLeafGateStatus(noEvidenceNode)
+    expect(noEvGate.effectiveStatus).toBe('needs_evidence')
+    expect(noEvGate.downgraded).toBe(true)
+    expect(noEvGate.hasCompleteContract).toBe(true)
+    expect(noEvGate.hasEvidence).toBe(false)
+    expect(noEvGate.benchmarkMet).toBe(false)
+
+    const partialGate = evaluateLeafGateStatus(partialContractNode)
+    expect(partialGate.effectiveStatus).toBe('needs_evidence')
+    expect(partialGate.downgraded).toBe(true)
+    expect(partialGate.missingContractSections).toEqual(['前置条件与可执行验收步骤'])
+
+    const summary = summarizeBlueprintMetrics(spec.nodes)
+    expect(summary.totalLeaves).toBe(3)
+    expect(summary.closedWithEvidence).toBe(1)
+    expect(summary.needsEvidence).toBe(2)
+    expect(summary.downgradedCount).toBe(2)
+    expect(summary.completeContractCount).toBe(2)
+    expect(summary.benchmarkFullyMetCount).toBe(1)
+    expect(summary.benchmarkCoveredCount).toBe(2)
+  })
+
+  it('renders 3 plain-text tabs with zero icons/badges and interactive domain topology', async () => {
+    const user = userEvent.setup()
+    render(<SystemBlueprintView spec={buildSampleSpec()} />)
+
+    const tablist = screen.getByRole('tablist', { name: '系统蓝图视图' })
+    const tabs = within(tablist).getAllByRole('tab')
+    expect(tabs.map(t => t.textContent)).toEqual(['业务全景', '功能地图', '系统架构'])
+    for (const tab of tabs) {
+      expect(tab.querySelector('svg')).toBeNull()
+      expect(tab.children.length).toBe(0)
+    }
+
+    // KPI cards & consistent benchmark standard
+    expect(screen.getByText('已闭环含实证')).toBeTruthy()
+    expect(screen.getByText('已建四段契约')).toBeTruthy()
+    expect(screen.getByText('三代标杆覆盖')).toBeTruthy()
+    expect(screen.getByText('视图与页签合规')).toBeTruthy()
+    expect(screen.getByText(/云原生标杆为完全达标（已覆盖 2 \/ 3）/)).toBeTruthy()
+    expect(screen.getByText('实证降级 2 项')).toBeTruthy()
+
+    // Topology default: zero selection & no detail panel
+    expect(document.querySelector('[data-bp-topology-detail="true"]')).toBeNull()
+    const execNode = screen.getByRole('button', { name: /执行交付域/ })
+    await user.click(execNode)
+
+    expect(execNode.getAttribute('data-relation')).toBe('selected')
+    expect(screen.getByRole('button', { name: /需求受理域/ }).getAttribute('data-relation')).toBe('upstream')
+    expect(screen.getByRole('button', { name: /质量复核域/ }).getAttribute('data-relation')).toBe('downstream')
+    expect(document.querySelector('[data-bp-topology-detail="true"]')).not.toBeNull()
+
+    // Clicking again restores default unselected state
+    await user.click(execNode)
+    expect(execNode.getAttribute('data-relation')).toBe('idle')
+    expect(document.querySelector('[data-bp-topology-detail="true"]')).toBeNull()
+  })
+
+  it('renders Feature Map without outline-number column, converges columns on drawer open, and displays 4-section contract', async () => {
+    const user = userEvent.setup()
+    render(<SystemBlueprintView spec={buildSampleSpec()} defaultTab="map" />)
+
+    // Verify zero native <select> elements
+    expect(document.querySelector('select')).toBeNull()
+
+    // Verify 5 exact columns and NO 大纲号 column
+    const headers = screen.getAllByRole('columnheader').map(h => h.textContent)
+    expect(headers).toEqual(['功能地图结构', '视图形态 / 契约', '页签', '验收状态', '三代标杆实证'])
+    expect(headers).not.toContain('大纲号')
+
+    // Collapse to level 2 hides atomic leaves; Expand all restores them
+    await user.click(screen.getByRole('button', { name: '收至二级' }))
+    expect(screen.queryByText('需求建档与分派')).toBeNull()
+    expect(screen.getByText('需求分诊模块')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '展开全部' }))
+    expect(screen.getByText('需求建档与分派')).toBeTruthy()
+
+    // Click downgraded feature -> opens Plan B drawer with amber banner & hides secondary columns
+    await user.click(screen.getByText('重复需求智能合并'))
+    const compactHeaders = screen.getAllByRole('columnheader').map(h => h.textContent)
+    expect(compactHeaders).toEqual(['功能地图结构', '验收状态'])
+
+    const drawer = screen.getByLabelText('功能详情抽屉')
+    expect(within(drawer).getByText('原子功能')).toBeTruthy()
+    expect(within(drawer).getByText('需求受理域 / 需求分诊模块')).toBeTruthy()
+    expect(drawer.querySelector('[data-bp-gate-status="needs_evidence"]')).not.toBeNull()
+    expect(within(drawer).getByText('一、可观测行为子项')).toBeTruthy()
+    expect(within(drawer).getByText('二、全部用户入口')).toBeTruthy()
+    expect(within(drawer).getByText('三、前置条件与可执行验收步骤')).toBeTruthy()
+    expect(within(drawer).getByText('四、已知陷阱与防回归红线')).toBeTruthy()
+
+    // Switch to sibling closed feature via 同模块功能 tab
+    await user.click(within(drawer).getByRole('tab', { name: '同模块功能' }))
+    await user.click(within(drawer).getByRole('button', { name: /需求建档与分派/ }))
+    expect(drawer.querySelector('[data-bp-gate-status="closed"]')).not.toBeNull()
+
+    // Switch to 三代标杆实证 tab & open Lightbox
+    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    await user.click(within(drawer).getByRole('button', { name: /放大查看 Linear 标杆截图/ }))
+    expect(screen.getByRole('dialog', { name: '图片预览：Linear' })).toBeTruthy()
+  })
+
+  it('switches to Architecture tab and renders all 6 declarative engineering blocks', async () => {
+    const user = userEvent.setup()
+    render(<SystemBlueprintView spec={buildSampleSpec()} />)
+
+    await user.click(screen.getByRole('tab', { name: '系统架构' }))
+    const panel = document.querySelector('[data-bp-panel="architecture"]')!
+    expect(panel).not.toBeNull()
+
+    expect(panel.querySelector('[data-bp-arch-block="layers"]')).not.toBeNull()
+    expect(panel.querySelector('[data-bp-arch-block="stateMachines"]')).not.toBeNull()
+    expect(panel.querySelector('[data-bp-arch-block="dataBoundaries"]')).not.toBeNull()
+    expect(panel.querySelector('[data-bp-arch-block="permissionMatrix"]')).not.toBeNull()
+    expect(panel.querySelector('[data-bp-arch-block="qualityBaselines"]')).not.toBeNull()
+    expect(panel.querySelector('[data-bp-arch-block="adrs"]')).not.toBeNull()
+
+    expect(screen.getByText('四层单一底座分层')).toBeTruthy()
+    expect(screen.getByText('核心领域对象与关键状态机（含不变式）')).toBeTruthy()
+    expect(screen.getByText('跨工作台单源正本与数据流边界')).toBeTruthy()
+    expect(screen.getByText('角色权限矩阵与公私隔离护栏')).toBeTruthy()
+    expect(screen.getByText('质量底线、失败降级与回退基线')).toBeTruthy()
+    expect(screen.getByText('关键架构决策记录（ADR）与明确裁剪红线')).toBeTruthy()
+    expect(screen.getByText('已归档单据禁止原地修改正文')).toBeTruthy()
+    expect(screen.getByText('永久不在公开蓝图中展示具体数据库字段清单与类图')).toBeTruthy()
+  })
+
+  it('resets drawer, search filter and lightbox state automatically when spec changes', async () => {
+    const user = userEvent.setup()
+    const specA = buildSampleSpec('spec-a', '工作台 A 蓝图')
+    const specB = buildSampleSpec('spec-b', '工作台 B 蓝图')
+
+    const { rerender } = render(<SystemBlueprintView spec={specA} defaultTab="map" />)
+
+    // Type search query, open drawer, open lightbox
+    const searchInput = screen.getByRole('searchbox', { name: '搜索功能地图' }) as HTMLInputElement
+    await user.type(searchInput, '建档')
+    expect(searchInput.value).toBe('建档')
+
+    await user.click(screen.getByText('需求建档与分派'))
+    const drawer = screen.getByLabelText('功能详情抽屉')
+    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    await user.click(within(drawer).getByRole('button', { name: /放大查看 Linear 标杆截图/ }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+
+    // Switch spec prop -> drawer, search filter, and lightbox must all reset cleanly
+    rerender(<SystemBlueprintView spec={specB} defaultTab="map" />)
+    expect(screen.queryByLabelText('功能详情抽屉')).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect((screen.getByRole('searchbox', { name: '搜索功能地图' }) as HTMLInputElement).value).toBe('')
+    expect(screen.getByText('工作台 B 蓝图')).toBeTruthy()
+  })
+})
