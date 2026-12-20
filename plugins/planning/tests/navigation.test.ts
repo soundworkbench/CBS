@@ -3,20 +3,21 @@ import type { Query } from '../src/server/database';
 import { pendingPlanning } from '../src/server/workbench/adapters';
 import { menuLinks, workbenchDomainSchema, workbenchRegistrationSchema } from '../src/shared/shell/registration';
 import { createWorkbenchRegistry } from '../src/shared/shell/registry';
-import { mcpSettingsPath, planningDestination, planningDomain, planningRoles, registerPlanning } from '../src/shared/workbench';
+import { planningDestination, planningDomain, planningRoles, registerPlanning } from '../src/shared/workbench';
 
 const child = { key: 'inner', label: '内页', path: '/planning/inner', alert: 'orange' as const, badge: 0 };
 const menu = { ...planningDomain.menus[0], group: '经营规划', alert: 'red' as const, badge: 3, children: [child] };
-const domain = { ...planningDomain, menus: [menu] };
+const sampleSetting = { key: 'sample', label: '示例设置', path: '/planning/settings/sample', scope: 'workbench' as const, requiredRoles: planningRoles };
+const domain = { ...planningDomain, menus: [menu], settings: [sampleSetting] };
 
-it('registers the complete shared navigation and role-limited gear entry with both adapters', async () => {
+it('registers the complete shared navigation without legacy mcp-credentials setting and with both adapters', async () => {
   const registry = createWorkbenchRegistry();
   const pending = { count: 0, items: [] };
   registerPlanning(registry, { ...planningDomain, searchAdapter: async () => [], pendingCountAdapter: async () => pending });
   const [registered] = registry.getSnapshot();
   expect(registered).toMatchObject(planningDomain);
-  expect(registered.settings).toEqual([{ key: 'mcp-credentials', label: 'MCP 凭证管理',
-    path: '/planning/settings/mcp-credentials', scope: 'workbench', requiredRoles: planningRoles }]);
+  expect(registered.settings ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ key: 'mcp-credentials' })]));
+  expect(registered.settings).toBeUndefined();
   expect(registered.menus.map(({ label, icon }) => [label, icon])).toEqual([
     ['年度计划', 'calendar'], ['三年规划', 'milestone'], ['细腰架构', 'network'],
     ['产品树', 'folder-tree'], ['技术树', 'flask'], ['市场总览', 'globe'], ['预算编制', 'calculator'],
@@ -44,7 +45,7 @@ it('validates strict links and checks keys and paths across menus, children and 
       expect(schema.safeParse({ ...domain, menus: [{ ...menu, ...bad }] }).success).toBe(false);
     }
     for (const bad of [{ icon: 'grid' }, { group: '业务' }, { alert: false }, { children: [] },
-      { path: '/planning-other' }, { key: menu.key }, { path: menu.path }, { key: 'mcp-credentials' }, { path: mcpSettingsPath }]) {
+      { path: '/planning-other' }, { key: menu.key }, { path: menu.path }, { key: sampleSetting.key }, { path: sampleSetting.path }]) {
       expect(schema.safeParse({ ...domain, menus: [{ ...menu, children: [{ ...child, ...bad }] }] }).success).toBe(false);
     }
     for (const bad of [{ scope: 'other' }, { path: '/other' }, { key: menu.key }, { icon: 'file' },
@@ -83,10 +84,11 @@ it('only removes explicitly rejected metadata and leaves roles and the original 
   expect(register).toHaveBeenCalledTimes(3);
 });
 
-it('canonicalizes the settings aliases without dropping unrelated query or hash data', () => {
-  expect(planningDestination('/legacy-12/mcp-guide', '?line=P1', '#help')).toBe(mcpSettingsPath + '?line=P1#help');
-  expect(planningDestination('/planning', '?credentials=1&line=P1')).toBe(mcpSettingsPath + '?line=P1');
-  expect(planningDestination(mcpSettingsPath)).toBe(mcpSettingsPath);
+it('falls back retired mcp credential paths safely to /planning without dropping unrelated query or hash data', () => {
+  expect(planningDestination('/legacy-12/mcp-guide', '?line=P1', '#help')).toBe('/planning?line=P1#help');
+  expect(planningDestination('/planning/annual/mcp-credentials', '?line=P1')).toBe('/planning?line=P1');
+  expect(planningDestination('/planning', '?credentials=1&line=P1')).toBe('/planning?line=P1');
+  expect(planningDestination('/planning/settings/mcp-credentials')).toBe('/planning');
 });
 
 it('scopes pendingPlanning items by actor roles and emits deterministic dedupeKeys', async () => {

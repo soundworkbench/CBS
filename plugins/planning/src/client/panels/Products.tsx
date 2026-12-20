@@ -33,7 +33,7 @@ function ProductDetails({ product, family, series, container, close }: {
       <dt>标签</dt><dd>{product.tags?.join('、') || '—'}</dd>
       <dt>备注</dt><dd>{product.note || '—'}</dd>
       {product.code && <><dt>产品工作台</dt><dd>
-        <a href={'/rd/biz/products/' + encodeURIComponent(product.code)}>查看产品详情</a>
+        <a href={'/plm/biz/products/' + encodeURIComponent(product.code)}>查看产品详情</a>
       </dd></>}
     </dl>
     <h3>核心规格</h3>

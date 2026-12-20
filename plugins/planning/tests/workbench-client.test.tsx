@@ -124,9 +124,9 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   const productDrawer = await screen.findByRole('dialog', { name: '负责人型号' });
   expect(within(productDrawer).getByText('测试族')).toBeTruthy();
   expect(await within(productDrawer).findByText('SAP001')).toBeTruthy();
-  expect(within(productDrawer).getByRole('link', { name: '查看产品详情' }).getAttribute('href')).toBe('/rd/biz/products/TX-1');
+  expect(within(productDrawer).getByRole('link', { name: '查看产品详情' }).getAttribute('href')).toBe('/plm/biz/products/TX-1');
   fireEvent.click(within(productDrawer).getByRole('button', { name: '关闭型号详情' }));
-  expect(screen.getByRole('link', { name: /前往产品工作台编辑/ }).getAttribute('href')).toBe('/rd/biz/products');
+  expect(screen.getByRole('link', { name: /前往产品工作台编辑/ }).getAttribute('href')).toBe('/plm/biz/products');
   expect(screen.queryByRole('combobox', { name: '版本' })).toBeNull();
   expect(screen.queryByRole('tablist')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -369,41 +369,13 @@ it('keeps seven standalone navigation links and highlights the legacy growth vie
 it.each([
   ['/planning/settings/mcp-credentials', ''], ['/planning/annual/mcp-guide', ''],
   ['/planning/annual/mcp-credentials', ''], ['/planning', '?credentials=1'],
-])('opens only the personal settings page at %s%s', async (pathname, search) => {
-  const { client, container } = workbench(pathname, { mcpCredentials: [] }, search);
-  expect(await screen.findByText('暂无个人凭证。')).toBeTruthy();
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('MCP 凭证管理');
-  expect(client.request).toHaveBeenCalledTimes(1);
-  expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:mcpCredentials' }));
-  expect(container.querySelectorAll('.plan-form-grid input')).toHaveLength(2);
-  const issue = screen.getByRole('button', { name: '签发新凭证' });
-  expect(issue.closest('.plan-form-grid')).toBeNull();
-  expect(issue).toHaveProperty('disabled', true);
-  fireEvent.change(screen.getByLabelText('凭证名称'), { target: { value: '测试' } });
-  expect(issue).toHaveProperty('disabled', false);
-  fireEvent.click(screen.getByRole('checkbox', { name: '仅看有效凭证' }));
-  expect(screen.getByText('暂无有效凭证。')).toBeTruthy();
-});
-
-it('clears settings and in-progress input before a different client finishes loading', async () => {
-  const location = { pathname: '/planning/settings/mcp-credentials', search: '', hash: '' };
-  const first = { request: async () => ({ data: { data: [] } }) };
-  const next = { request: async () => { throw new Error('fixture unavailable'); } };
-  const { rerender } = render(<PlanningWorkbenchView client={first} location={location} />);
-  fireEvent.change(await screen.findByLabelText('凭证名称'), { target: { value: '未提交输入' } });
-  rerender(<PlanningWorkbenchView client={next} location={location} />);
-  expect(screen.queryByDisplayValue('未提交输入')).toBeNull();
-  expect(screen.getByRole('status').dataset.state).toBe('loading');
-  expect((await screen.findByRole('alert')).dataset.state).toBe('error');
-  expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
-});
-
-it('shows one access notice without a retry or an issuance form for a denied settings request', async () => {
-  const client = { request: vi.fn(async () => { throw { response: { status: 403 } }; }) };
-  render(<PlanningWorkbenchView client={client} location={{ pathname: '/planning/settings/mcp-credentials', search: '', hash: '' }} />);
-  expect((await screen.findByRole('alert')).dataset.state).toBe('forbidden');
-  expect(screen.queryByRole('button', { name: /重试|签发/ })).toBeNull();
-  expect(client.request).toHaveBeenCalledTimes(1);
+])('falls back retired MCP credential link %s%s to /planning overview without rendering legacy credentials page', async (pathname, search) => {
+  const { client } = workbench(pathname, {
+    overview: { years: [2027], lines: [{ id: 'A', name: '甲单元', sections: [], tiers: [], status: 'draft' }] },
+  }, search);
+  expect(await screen.findByText('甲单元')).toBeTruthy();
+  expect(screen.queryByText('MCP 凭证管理')).toBeNull();
+  expect(client.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:mcpCredentials' }));
 });
 
 it('opens the annual chapter directory and full row details for a reader', async () => {

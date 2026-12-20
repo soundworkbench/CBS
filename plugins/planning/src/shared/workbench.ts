@@ -5,7 +5,6 @@ import type { WorkbenchRegistry } from './shell/registry';
 export const planningPath = '/planning';
 export const planningApproverRoles = ['root', 'planning_admin', 'planning_approver'];
 export const planningRoles = ['planning_reader', 'planning_editor', ...planningApproverRoles];
-export const mcpSettingsPath = planningPath + '/settings/mcp-credentials';
 export const planningMenus = [
   { key: 'overview', label: '年度计划', path: planningPath, icon: 'calendar' },
   { key: 'targets', label: '三年规划', path: planningPath + '/targets', icon: 'milestone' },
@@ -33,8 +32,6 @@ export const planningDomain = {
   id: 'planning', shortName: '规划', group: 'strategy', basePath: planningPath,
   layoutMode: 'inset', displayTitle: organization.brandName,
   legacyPaths, menus: planningMenus, requiredRoles: planningRoles,
-  settings: [{ key: 'mcp-credentials', label: 'MCP 凭证管理', path: mcpSettingsPath,
-    scope: 'workbench', requiredRoles: planningRoles }],
 } satisfies WorkbenchDomain;
 
 export const planningRegistration = (adapters: Pick<Registration, 'searchAdapter' | 'pendingCountAdapter' | 'prefetch'>) =>
@@ -78,10 +75,15 @@ export function planningDestination(pathname: string, search = '', hash = ''): s
     ? planningPath + redirects[alias as keyof typeof redirects] + suffix
     : location;
   const params = new URLSearchParams(search);
-  if (canonical === annualPath + '/mcp-credentials' || canonical === annualPath + '/mcp-guide' ||
+  const legacyMcpPaths = new Set([
+    planningPath + '/settings/mcp-credentials',
+    annualPath + '/mcp-credentials',
+    annualPath + '/mcp-guide',
+  ]);
+  if (legacyMcpPaths.has(canonical) ||
     (params.get('credentials') === '1' && (canonical === planningPath || canonical.startsWith(planningPath + '/')))) {
     params.delete('credentials');
-    return mcpSettingsPath + (params.size ? '?' + params : '') + hash;
+    return planningPath + (params.size ? '?' + params : '') + hash;
   }
   if (canonical === annualPath + '/materials' || canonical === annualPath + '/my' || canonical === annualPath + '/target-comparison') {
     params.set('tab', canonical.endsWith('target-comparison') ? 'comparison' : canonical.slice(annualPath.length + 1));

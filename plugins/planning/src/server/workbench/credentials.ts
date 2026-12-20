@@ -4,7 +4,6 @@ import type { McpCredential } from '../../shared/panels';
 import type { Database, Query } from '../database';
 import { tokenDigest } from '../mcp/access';
 import type { Actor } from './annual';
-import { mcpSettingsPath, planningRoles } from '../../shared/workbench';
 import { isRoleScoped, validUserId, type RoleState } from './roles';
 import { WorkbenchError } from './errors';
 
@@ -26,20 +25,6 @@ export function boundIdentity(state: RoleState | undefined, lookup: (id: string)
   if (!validUserId(user?.id) || isRoleScoped(state)) return;
   return lookup(String(user.id)) ?? (typeof user.unionId === 'string' ? user.unionId :
     typeof user.union_id === 'string' ? user.union_id : undefined);
-}
-
-// The shell has already filtered settings by granted role. Only narrow this
-// request's projection, never the shared registration or another domain.
-export function filterPlanningSettings(state: RoleState, body: unknown, lookup: (id: string) => string | undefined) {
-  const data = (body as { data?: { viewerKey?: string; roles?: string[];
-    domains?: { id: string; settings?: { path: string }[] }[] } })?.data;
-  if (!Array.isArray(data?.domains)) return;
-  const domain = data.domains.find(item => item.id === 'planning');
-  if (!domain?.settings?.length) return;
-  if (data.viewerKey === String(state.currentUser?.id) && data.roles?.some(role => planningRoles.includes(role)) &&
-      unionIdSchema.safeParse(boundIdentity(state, lookup)).success) return;
-  data.domains = data.domains.map(item => item === domain
-    ? { ...item, settings: item.settings?.filter(setting => setting.path !== mcpSettingsPath) } : item);
 }
 
 function credentialOwner(actor: Actor) {
