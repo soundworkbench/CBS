@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { APIClientLike } from '@nocobase/client';
 import { PreResearchWorkspace } from '../src/client/pre-research/PreResearchWorkspace';
+import { parseMarkdownDocument } from '../src/client/pre-research/PreResearchMarkdown';
 import { LegacyNavigation } from '../src/client/components/Sidebar';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/workbenchRoutes';
@@ -397,5 +398,38 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     expect(container.querySelector('iframe')).toBeNull();
     expect(screen.getByText(/cccccccccccccccc/)).toBeTruthy();
     expect(calls.some((c) => c.params?.docKey === 'DEMO-DOC-GDS-01' && c.params?.mode === 'html')).toBe(false);
+  });
+});
+
+describe('Pre-Research Markdown Parser Regression', () => {
+  it('normalizes CR, CRLF, and LF line endings without hanging on "# Title\\rBody line\\r\\nSecond"', () => {
+    const parsed = parseMarkdownDocument('# Title\rBody line\r\nSecond');
+    expect(parsed.headings).toEqual([
+      { id: 'pr-sec-1-title', level: 1, text: 'Title' },
+    ]);
+    expect(parsed.blocks).toEqual([
+      { type: 'heading', level: 1, id: 'pr-sec-1-title', text: 'Title' },
+      { type: 'paragraph', text: 'Body line Second' },
+    ]);
+  });
+
+  it('always advances cursor on unusual prefix combinations without infinite loop or empty paragraphs', () => {
+    const weirdInputs = [
+      '# Title\u2028Body',
+      '## Sub\u2029Next\n### \u2028End',
+      '#### Level4 heading\n#   \n-   \n1.   \n>\nFinal paragraph',
+    ];
+
+    for (const input of weirdInputs) {
+      const parsed = parseMarkdownDocument(input);
+      expect(parsed.blocks.length).toBeGreaterThan(0);
+      expect(parsed.blocks.every((b) => b.type !== 'paragraph' || b.text.trim().length > 0)).toBe(true);
+    }
+
+    const withLineSep = parseMarkdownDocument('# Title\u2028Body\nAfter');
+    expect(withLineSep.blocks).toEqual([
+      { type: 'paragraph', text: '# Title\u2028Body' },
+      { type: 'paragraph', text: 'After' },
+    ]);
   });
 });

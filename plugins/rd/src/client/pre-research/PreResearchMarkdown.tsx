@@ -37,12 +37,13 @@ export function parseMarkdownDocument(source: string): {
   headings: MarkdownHeading[];
   blocks: MarkdownBlock[];
 } {
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
   const headings: MarkdownHeading[] = [];
   const blocks: MarkdownBlock[] = [];
   let i = 0;
 
   while (i < lines.length) {
+    const startIndex = i;
     const line = lines[i] ?? '';
     const trimmed = line.trim();
 
@@ -125,7 +126,13 @@ export function parseMarkdownDocument(source: string): {
       para.push((lines[i] ?? '').trim());
       i += 1;
     }
-    blocks.push({ type: 'paragraph', text: para.join(' ') });
+    if (i === startIndex) {
+      para.push(trimmed);
+      i += 1;
+    }
+    if (para.length > 0) {
+      blocks.push({ type: 'paragraph', text: para.join(' ') });
+    }
   }
 
   return { headings, blocks };
