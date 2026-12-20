@@ -15,7 +15,7 @@ import { inChinese, shellDestination } from '../../../plugins/workbench-shell/sr
 import type { ShellBootstrap, ShellPreferences, ShellSearchResult } from '../../../plugins/workbench-shell/src/shared/registration';
 import { APIClient, APIClientProvider, CurrentUserProvider, observeAuthChanges, useAPIClient, useCurrentUserContext } from './nocobase-compat';
 import { applyRuntimeConfigToBootstrap, RuntimeConfigProvider, useRuntimeConfig } from './runtime-config';
-import { HubView, PlanningView, InsightsView, RdView, PlatformView, QmsView } from './view-loaders';
+import { HubView, PlanningView, InsightsView, RdView, PlatformView, QmsView, BlueprintView } from './view-loaders';
 import { createViewPrefetch } from './view-prefetch';
 
 const displayIdentity = installDisplayIdentity(workbenchRegistry);
@@ -426,19 +426,52 @@ export function WorkbenchAppShell() {
   }
 
   const viewerBoundaryKey = `${effectiveSession.viewerKey ?? 'anon'}:${sessionIdentityKey ?? 'none'}`;
+  const isBlueprintPath =
+    location.pathname === '/blueprint' || location.pathname.startsWith('/blueprint/');
+  const blueprintTargetId = isBlueprintPath
+    ? location.pathname.slice('/blueprint'.length).replace(/^\/+/, '').split('/')[0] || null
+    : null;
+  const blueprintShellDomain = isBlueprintPath
+    ? (blueprintTargetId
+        ? effectiveSession.domains.find((d) => d.id === blueprintTargetId)
+        : undefined) ??
+      effectiveSession.domains.find(
+        (d) =>
+          effectiveSession.defaultLandingPath === d.basePath ||
+          effectiveSession.defaultLandingPath.startsWith(`${d.basePath}/`),
+      ) ??
+      effectiveSession.domains[0]
+    : undefined;
+  const shellLocation =
+    isBlueprintPath && blueprintShellDomain ? blueprintShellDomain.basePath : fullLocation;
+
+  if (isBlueprintPath && effectiveSession.domains.length === 0) {
+    return (
+      <div className="sw-shell-root" style={{ minHeight: '100vh' }}>
+        <React.Suspense fallback={<div className="sw-transition" role="status" aria-busy="true" />}>
+          <Routes>
+            <Route path="/blueprint" element={<BlueprintView />} />
+            <Route path="/blueprint/:workbenchId" element={<BlueprintView />} />
+          </Routes>
+        </React.Suspense>
+      </div>
+    );
+  }
 
   return (
     <WorkbenchShell
       key={viewerBoundaryKey}
       session={effectiveSession}
       api={shellApi}
-      location={fullLocation}
+      location={shellLocation}
       navigate={handleNavigate}
       brandName={runtimeConfig.brandName}
       locale={runtimeConfig.locale}
       verified
     >
       <Routes>
+        <Route path="/blueprint" element={<BlueprintView />} />
+        <Route path="/blueprint/:workbenchId" element={<BlueprintView />} />
         <Route path="/hub/*" element={<HubView />} />
         <Route path="/planning/*" element={<PlanningView />} />
         <Route path="/insights/*" element={<InsightsView />} />

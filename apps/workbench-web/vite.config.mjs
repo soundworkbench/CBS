@@ -168,6 +168,8 @@ export default defineConfig({
       { find: '@soundworkbench/workbench-kit/grid', replacement: path.join(repoRoot, 'packages/workbench-kit/src/grid.tsx') },
       { find: '@soundworkbench/workbench-kit/charts', replacement: path.join(repoRoot, 'packages/workbench-kit/src/charts.tsx') },
       { find: '@soundworkbench/workbench-kit/runtime', replacement: path.join(repoRoot, 'packages/workbench-kit/src/runtime.ts') },
+      { find: '@soundworkbench/workbench-kit/blueprint.css', replacement: path.join(repoRoot, 'packages/workbench-kit/src/blueprint/blueprint.css') },
+      { find: '@soundworkbench/workbench-kit/blueprint', replacement: path.join(repoRoot, 'packages/workbench-kit/src/blueprint/index.ts') },
       { find: '@soundworkbench/workbench-kit', replacement: path.join(repoRoot, 'packages/workbench-kit/src/index.tsx') },
     ],
   },
