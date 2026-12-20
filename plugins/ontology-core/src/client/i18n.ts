@@ -9,14 +9,14 @@ export function ontologyWords(inChinese: boolean) {
     columns: '显示列', fullscreen: '全屏查看', properties: '基础属性', relations: '上下游关系', ledger: '映射台账', history: '审计',
     selectPage: '全选本页可裁决项', selectRow: '勾选', acceptBatch: '批量采纳', rejectBatch: '批量驳回', clearSelection: '取消勾选',
     verdictOnly: '批量裁决只记录决议，不合并或新建实体。',
-    directory: '主实体目录', panorama: '实体全景', findEntity: '搜索标准码或名称', entityType: '实体类型', owner: '归属产线',
+    directory: '实体目录', panorama: '实体全景', findEntity: '搜索标准码或名称', entityType: '实体类型', owner: '归属产线',
     code: '标准码', name: '名称', total: '总数', entityCount: '主实体总数', pending: '待裁决冲突', mappings: '映射条数',
     latestSync: '最近同步', noSync: '暂无同步', noEntities: '没有符合筛选条件的实体。', rawFields: '查看原始字段', missingEntity: '关联实体不可用',
     basics: '基础属性与版本', valid: '业务有效期', recorded: '系统记录期', ongoing: '至今', version: '版本',
     upstream: '上游关系', downstream: '下游关系', noRelations: '暂无关系', recent: '最近防篡改审计', noOwner: '未指定产线',
     merge: '确认合并到已有实体', create: '确认新建独立主实体', ignore: '忽略误报', target: '合并目标', incoming: '待映射的来源',
     chooseTarget: '选择已有实体', direct: '直接裁决', mergeSearch: '查找合并目标', undoScope: '撤销只会重新打开冲突，已创建的实体和映射会保留。',
-    title: '中枢工作台', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '中枢视图', conflicts: '冲突审批队列', crosswalk: '实体映射台账', audit: '防篡改审计',
+    title: '底座工作台', subtitle: '审阅身份匹配及其来源证据。', refresh: '刷新', views: '底座视图', conflicts: '冲突审批队列', crosswalk: '实体映射台账', audit: '防篡改审计',
     close: '关闭详情', pageCount: '当前页', findCandidate: '在当前页查找候选项', auditEvent: '审计事件', occurredAt: '发生时间',
     auditDescription: '查看操作记录及变更前后的数据。', crosswalkDescription: '按外部系统编号 查询来源与实体的对应关系。',
     reviewState: '审核状态', allStates: '全部状态', conflictKind: '冲突类型', allKinds: '全部类型', fixed: '固定', timeVarying: '时变',
@@ -74,6 +74,20 @@ export function ontologyWords(inChinese: boolean) {
     evidenceGrade: '可信度分级',
     gradeConstitutionProved: '宪法已证', gradeCertifiedRule: '已认证规则', gradeEmpiricalEstimate: '经验参考',
     gradePendingData: '待接入/估算', gradePendingEstimate: '经验参考 · 待接入/估算',
+    // Three-view directory (Overview / List / Graph) & batch lock controls
+    viewOverview: '总览', viewList: '列表', viewGraph: '图谱', viewSwitcher: '实体目录视图',
+    resetFilters: '重置筛选',
+    coverageMatrix: '产线 × 类型覆盖矩阵', matrixDrillHint: '点击任意非零单元格或合计项下钻至列表视图',
+    matrixRowTotal: '产线合计', matrixColTotal: '类型合计', matrixEmpty: '暂无可统计的实体数据。',
+    matrixOwnerHeader: '归属产线',
+    batchLock: '批量锁定', batchUnlock: '批量解锁', batchLockPrompt: '锁定原因（选填）',
+    batchLockDefaultReason: '核心节点批量锁定保护', selectAllEntities: '全选本页实体',
+    graphFocus: '焦点链路图谱', graphSelectFocus: '切换焦点实体', graphUpstream: '上游血缘',
+    graphFocusNode: '焦点主实体', graphDownstream: '下游血缘', graphMappings: '外部映射',
+    graphConflicts: '关联冲突图层', graphToggleConflicts: '显示冲突图层',
+    graphNoFocus: '暂无可展示图谱的主实体。', graphNoMappings: '暂无外部映射',
+    graphNoConflicts: '暂无未决冲突', graphOpenConflicts: '前往冲突审批',
+    graphOwnerTag: '归属', graphEdgeSummary: '真实归属连线',
   } : {
     columns: 'Columns', fullscreen: 'View full screen', properties: 'Properties', relations: 'Relations', ledger: 'Mappings', history: 'Audit',
     selectPage: 'Select all eligible on this page', selectRow: 'Select', acceptBatch: 'Accept selected', rejectBatch: 'Reject selected', clearSelection: 'Clear selection',
@@ -143,6 +157,20 @@ export function ontologyWords(inChinese: boolean) {
     evidenceGrade: 'Evidence grade',
     gradeConstitutionProved: 'Constitution Proved', gradeCertifiedRule: 'Certified Rule', gradeEmpiricalEstimate: 'Empirical Estimate',
     gradePendingData: 'Pending / Estimate', gradePendingEstimate: 'Empirical Estimate · Pending Data',
+    // Three-view directory (Overview / List / Graph) & batch lock controls
+    viewOverview: 'Overview', viewList: 'List', viewGraph: 'Graph', viewSwitcher: 'Entity directory views',
+    resetFilters: 'Reset',
+    coverageMatrix: 'Product line × type coverage matrix', matrixDrillHint: 'Click any non-zero cell or total to drill down into the list view',
+    matrixRowTotal: 'Line total', matrixColTotal: 'Type total', matrixEmpty: 'No entities available for coverage statistics.',
+    matrixOwnerHeader: 'Product line',
+    batchLock: 'Batch lock', batchUnlock: 'Batch unlock', batchLockPrompt: 'Lock reason (optional)',
+    batchLockDefaultReason: 'Core node batch lock protection', selectAllEntities: 'Select all entities on this page',
+    graphFocus: 'Focus lineage graph', graphSelectFocus: 'Focus entity', graphUpstream: 'Upstream lineage',
+    graphFocusNode: 'Focus entity', graphDownstream: 'Downstream lineage', graphMappings: 'External mappings',
+    graphConflicts: 'Conflict overlay', graphToggleConflicts: 'Show conflict layer',
+    graphNoFocus: 'No master entities available for graph view.', graphNoMappings: 'No external mappings',
+    graphNoConflicts: 'No open conflicts', graphOpenConflicts: 'Open conflict queue',
+    graphOwnerTag: 'Owner', graphEdgeSummary: 'Ownership links',
   };
 }
 
@@ -284,7 +312,7 @@ export function formatRelation(type: string, chinese: boolean) {
 }
 
 const sources: Record<string, string> = {
-  planning: '规划', rd: '研发', insights: '洞察', insight: '洞察', hub: '协作', platform: '中枢',
+  planning: '规划', rd: '研发', insights: '洞察', insight: '洞察', hub: '协作', platform: '底座',
   erp: '企业资源计划', plm: '产品生命周期管理', sap: 'SAP',
 };
 
