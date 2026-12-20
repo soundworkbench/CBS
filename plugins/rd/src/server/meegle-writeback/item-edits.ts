@@ -1,9 +1,9 @@
 import type { Database } from '@nocobase/database';
-import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
+import { mergeLocalEditedFields, parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { IpdOpsServiceError, isAdminRoles, toPlain } from '../ipd-ops/errors';
 import { digest, fingerprint, identifier, validateEnvelope, type Editor, type Row, type WritebackRoute } from './contract';
 import { activeRoute, channelOf, enabledRoute, insertEvents } from './enqueue';
-import { issueKind, itemColumns, itemForCode, workItems } from './work-items';
+import { inItemScope, issueKind, itemColumns, itemForCode, itemScope, workItems, type WorkItem } from './work-items';
 
 type Family = 'issue' | 'risk' | 'requirement' | 'timesheet';
 function kindFor(family: Family, row: Row) {
@@ -11,6 +11,17 @@ function kindFor(family: Family, row: Row) {
 }
 function readOnly(): never {
   throw new IpdOpsServiceError('MEEGLE_RECORD_READONLY', 409, '该飞书工作项或字段未开放回写');
+}
+
+function scopedItem(kind: WorkItem, row: Row, patch?: Row) {
+  const scope = itemScope();
+  if (!inItemScope(scope, kind, row.project_id, row.external_work_item_id)) return;
+  if (patch && patch.project_id !== undefined &&
+      !inItemScope(scope, kind, patch.project_id, row.external_work_item_id)) return;
+  // A locally reassigned risk is no longer proof of the upstream project's identity.
+  if (kind === 'risk' && (parseLocalEditedFields(row.local_edited_fields).has('project_id') ||
+      (patch?.project_id !== undefined && patch.project_id !== row.project_id))) return;
+  return enabledRoute()?.items[kind];
 }
 
 // Local assignments never enter the outbound field map. Keep the pair protected even for null -> null IDs.
@@ -38,7 +49,7 @@ export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
   }
   const kind = kindFor(family, row);
   if (!kind || row.external_item_type !== workItems[kind].code || !row.external_work_item_id) readOnly();
-  const config = enabledRoute()?.items[kind];
+  const config = scopedItem(kind, row, patch);
   if (!config) readOnly();
   if (family !== 'timesheet') {
     for (const [column, value] of Object.entries(patch)) {
@@ -64,7 +75,11 @@ export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
   });
 }
 
-const value = (record: Row, key: string) => key === 'hours' ? Number(record[key]) : record[key];
+function value(record: Row, key: string) {
+  if (key === 'hours') return Number(record[key]);
+  if (key === 'mitigation_plan') return record[key] ?? '';
+  return record[key];
+}
 function changedKeys(kind: keyof typeof workItems, row: Row, next: Row) {
   return itemColumns[kind].filter(key => next[key] !== undefined && value(next, key) !== value(row, key));
 }
@@ -91,9 +106,11 @@ export async function markWritable(db: Database, records: Array<{
 }>) {
   const route = enabledRoute();
   if (!route) return;
+  const scope = itemScope();
   const eligible = records.filter(record => {
     const kind = itemForCode(record.externalItemType ?? '');
-    return kind && route.types[kind] && (!record.sourceType || issueKind(record.sourceType) === kind)
+    return kind && route.types[kind] && inItemScope(scope, kind, record.projectId, record.externalWorkItemId)
+      && (!record.sourceType || issueKind(record.sourceType) === kind)
       && record.sourceSystem === 'meegle' && record.externalWorkItemId && record.projectId;
   });
   if (!eligible.length) return;
@@ -111,12 +128,27 @@ export async function markWritable(db: Database, records: Array<{
 
 export async function issueCreateOptions(db: Database, projectId: string) {
   const route = enabledRoute();
-  const kinds = (['issue', 'defect'] as const).filter(kind => route?.items[kind]?.create);
+  const scope = itemScope();
+  const kinds = (['issue', 'defect'] as const).filter(kind =>
+    route?.items[kind]?.create && inItemScope(scope, kind, projectId));
   if (!route || !kinds.length || /^NAT-/i.test(projectId)) return;
   const [active] = await db.sequelize.query(`SELECT id FROM rd_meegle_writeback_config WHERE id=1 AND enabled
     AND ($1::text='' OR EXISTS (SELECT 1 FROM rd_projects WHERE work_item_id=$1
       AND source='meegle' AND data_source='live'))`, { bind: [projectId] });
   if (active.length) return Object.fromEntries(kinds.map(kind => [workItems[kind].source, route.items[kind].options]));
+}
+
+// Risk edits are always protected locally. Project only verified changes into the transaction.
+export async function enqueueRiskUpdate(db: Database, transaction: unknown, actor: Editor, row: Row, patch: Row) {
+  if (row.source_system !== 'meegle' || row.external_item_type !== '03' || !row.external_work_item_id) return;
+  const config = scopedItem('risk', row, patch);
+  if (!config) return;
+  const keys = changedKeys('risk', row, patch).filter(key => Object.hasOwn(config.fields, key)
+    && typeof patch[key] === 'string' && patch[key].trim()
+    && (!config.options[key] || config.options[key].includes(patch[key])));
+  if (!keys.length) return;
+  const outbound = Object.fromEntries(keys.map(key => [key, patch[key]]));
+  return enqueueItem(db, transaction, actor, 'risk', row, { ...outbound, lock_version: patch.lock_version });
 }
 
 export async function enqueueItem(db: Database, transaction: unknown, actor: Editor, family: Family,
@@ -130,14 +162,14 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
     await guardNativeCreate(db, transaction, family, localId);
     return;
   }
-  const config = kind && enabledRoute()?.items[kind];
+  const config = kind && scopedItem(kind, row, patch);
   if (!kind || !config || (create && !config.create)) {
     if (synced) readOnly();
     return;
   }
   const route = await activeRoute(db, transaction);
   if (!route) {
-    if (synced) readOnly();
+    if (synced && kind !== 'risk') readOnly();
     return;
   }
   const projectId = patch?.project_id ?? row.project_id;
@@ -146,7 +178,7 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   { transaction, bind: [[row.project_id, projectId]] });
   const live = new Set(projects.map((p: Row) => p.work_item_id));
   if (!live.has(projectId) || !live.has(row.project_id) || /^NAT-/i.test(projectId)) {
-    if (synced) readOnly();
+    if (synced && kind !== 'risk') readOnly();
     return;
   }
   if (create ? synced || row.external_work_item_id || kind === 'requirement'

@@ -51,8 +51,8 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
   if (!kind) return;
   const dirty = parseLocalEditedFields(existing.local_edited_fields);
   if (kind === 'risk') {
-    // No echo can retire a local risk edit. Preserve omitted fields on partial imports.
-    for (const key of ['title', 'description', 'risk_type', 'risk_level', 'mitigation_plan', 'status', 'due_date', 'project_id']) {
+    // Keep local-only columns out of the echo comparison, including on partial imports.
+    for (const key of ['description', 'risk_type', 'status', 'due_date', 'project_id']) {
       const input = key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
       if (dirty.has(key) || wire[input] === undefined) delete values[key];
     }
@@ -61,7 +61,6 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
       delete values.owner_user_id;
       delete values.owner_department_name;
     }
-    return;
   }
   if (kind === 'requirement') {
     if (dirty.has('status') || existing.status === pendingAcceptance) delete values.status;
@@ -72,7 +71,7 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
     const camel = key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
     const raw = wire[camel];
     if (!Object.hasOwn(wire, camel) || raw == null || (typeof raw === 'string' && !raw.trim())) {
-      delete values[key];
+      if (kind !== 'risk' || key !== 'mitigation_plan' || raw !== '') delete values[key];
     } else if (raw === values[key]) {
       observed[key] = raw;
     }
@@ -93,7 +92,7 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
     if (!Object.hasOwn(wire, input) || wire[input] === undefined) delete values[key];
   }
   if (kind !== 'timesheet' && wire.projectId === undefined) delete values.project_id;
-  Object.assign(values, consumeEcho(existing, observed));
+  if (kind !== 'risk' || !dirty.has('project_id')) Object.assign(values, consumeEcho(existing, observed));
 }
 
 // An inbound sheet can only update an ID already bound to a local submitter. The wire never sets ownership.

@@ -1,5 +1,5 @@
 import { mergeLocalEditedFields, parseLocalEditedFields } from '../../shared/local-edit-fields';
-import { isWorkItem, itemKinds, workItems } from './work-items';
+import { isWorkItem, itemKinds, itemScope, workItems } from './work-items';
 import type { WritebackRoute } from './contract';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -69,7 +69,7 @@ export async function writebackStatus(db: Database) {
     const deadLetters = await query(`SELECT id,entity_type,local_id,external_id,operation,retry_count,
       last_error,updated_at FROM ${table} WHERE status='dead_letter' ORDER BY updated_at DESC LIMIT 50`);
     const route = enabledRoute();
-    const extended = itemKinds.some(kind => route?.types[kind]);
+    const extended = itemScope()?.entities.some(kind => route?.types[kind]);
     return {
       ...state, contractVersion: MEEGLE_WRITEBACK_CONTRACT_VERSION,
       ...(extended && { itemContractVersion: ITEM_CONTRACT_VERSION }),
@@ -137,8 +137,9 @@ function bindingCheck(route: WritebackRoute, extended: boolean) {
   const items = itemKinds.filter(kind => extended && route.types[kind]).map(kind => {
     const spec = workItems[kind];
     const source = 'source' in spec ? `AND t.source_type='${spec.source}'` : '';
+    const project = kind === 'risk' ? "AND NOT coalesce(jsonb_exists(t.local_edited_fields,'project_id'),false)" : '';
     return `(o.entity_type='${kind}' AND EXISTS (SELECT 1 FROM ${spec.table} t
-      WHERE t.id::text=o.local_id AND t.project_id=o.project_id ${source} AND (
+      WHERE t.id::text=o.local_id AND t.project_id=o.project_id ${source} ${project} AND (
         (o.operation='update' AND t.source_system='meegle' AND t.external_item_type='${spec.code}'
           AND t.external_work_item_id=o.external_id)
         OR (${route.items[kind].create ? 'TRUE' : 'FALSE'} AND o.operation='create'
@@ -166,6 +167,8 @@ export async function claimWriteback(db: Database, input: unknown) {
   const route = enabledRoute();
   if (!route) return [];
   const extended = request.contractVersion === ITEM_CONTRACT_VERSION;
+  const items = extended ? itemScope() : undefined;
+  if (extended && !items?.entities.some(kind => route.types[kind])) return [];
   // Apply the same capability check before reserving, permitting or expiring a lease.
   const columns = `ARRAY['${weeklyColumns.join("','")}']`;
   const weeklyEligible = request.supportsWeekly && weeklyWritebackEnabled() ? 'TRUE' :
@@ -173,11 +176,17 @@ export async function claimWriteback(db: Database, input: unknown) {
       jsonb_exists_any(o.changed_fields_json, ${columns}) OR
       jsonb_exists_any(o.before_json, ${columns}) OR jsonb_exists_any(o.after_json, ${columns})))`;
   const projects = !extended && request.supportsNode && isNodeSpace(route.space) ? nodeWritebackProjects() : [];
-  const scope = projects === null ? null : JSON.stringify(projects);
-  const eligible = `${weeklyEligible} AND (o.entity_type <> 'node' OR
+  const scope = items ? JSON.stringify({ ...items, space: route.space, types: route.types })
+    : projects === null ? null : JSON.stringify(projects);
+  const eligible = extended ? `o.space_key=($1::jsonb->>'space')
+    AND jsonb_exists($1::jsonb->'entities',o.entity_type)
+    AND o.meegle_type_key=($1::jsonb->'types'->>o.entity_type)
+    AND jsonb_exists($1::jsonb->'projects',o.project_id)
+    AND (($1::jsonb->'externalIds') IS NULL OR jsonb_exists($1::jsonb->'externalIds',o.external_id))`
+    : `${weeklyEligible} AND (o.entity_type <> 'node' OR
     (o.operation='update_node' AND ($1::jsonb IS NULL OR jsonb_exists($1::jsonb, o.project_id))))`;
-  const bound = `${eligible} AND NOT (o.entity_type='risk' AND o.operation='update') AND ${bindingCheck(route, extended)}`;
-  const batch = `entity_type ${extended ? 'NOT IN' : 'IN'} ('project','task','subtask','node')`;
+  const bound = `${eligible} AND ${bindingCheck(route, extended)}`;
+  const expirable = extended ? bound : `entity_type IN ('project','task','subtask','node') AND ${eligible}`;
   return db.sequelize.transaction(async tx => {
     const query = queryFor(db, tx);
     if (!(await query(`SELECT id FROM ${config} WHERE id=1 AND enabled FOR SHARE`)).length) return [];
@@ -188,7 +197,7 @@ export async function claimWriteback(db: Database, input: unknown) {
         WHERE id=$2 AND claim_token=$3 AND status='claimed' AND permitted_at IS NULL
           AND lease_until>clock_timestamp()+interval '500 milliseconds' AND ${bound} RETURNING o.*`, scope, request.id, request.claimToken);
     } else {
-      const expired = await query(`SELECT * FROM ${table} o WHERE ${batch} AND ${eligible} AND status='claimed' AND lease_until<=now()
+      const expired = await query(`SELECT * FROM ${table} o WHERE ${expirable} AND status='claimed' AND lease_until<=now()
         ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED`, scope);
       for (const job of expired) await fail(query, job, 'LEASE_EXPIRED', 0);
       jobs = await query(`WITH due AS (
