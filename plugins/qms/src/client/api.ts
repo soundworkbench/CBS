@@ -1,3 +1,6 @@
+import type {
+  QmsAudit, QmsAuditClause, QmsAuditFinding, QmsAuditReadOnlyPack, QmsAuditSummary, QmsControlledDoc, QmsDocumentMetadata,
+} from '../shared/compliance';
 import type { QmsSupplierFreeze, QmsSupplierScorecard } from '../shared/supplierQuality';
 import type { QmsRmaCase, QmsRmaExternalReport, QmsRmaSyncEvent } from '../shared/rma';
 import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
@@ -895,4 +898,75 @@ export function listPlmSupplierRisks(params: { supplierCode: string; activeOnly?
   return requestJson<{ items: PlmSupplierRisk[]; degraded: boolean }>(
     `/api/qmsWorkbench:listPlmSupplierRisks${buildQuery(params)}`, { signal },
   );
+}
+
+type CompliancePage = { page?: number; pageSize?: number };
+export type DocumentRow = QmsDocumentMetadata & Partial<Pick<QmsControlledDoc, 'plmFileId' | 'plmDocRev'>>;
+export type DocumentDetail =
+  | { obsoleteBlocked: false; item: QmsControlledDoc }
+  | { obsoleteBlocked: true; item: QmsDocumentMetadata;
+      replacement: Pick<QmsControlledDoc, 'id' | 'docCode' | 'revision' | 'title'> | null };
+
+export function listControlledDocs(params: CompliancePage & {
+  docLevel?: QmsControlledDoc['docLevel'] | ''; status?: QmsControlledDoc['status'] | '';
+  keyword?: string; dueReviewOnly?: boolean;
+}, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<DocumentRow>>(
+    `/api/qmsWorkbench:listControlledDocs${buildQuery({ ...params, includeBaseline: true })}`, { signal },
+  );
+}
+
+export function getControlledDoc(id: number, signal?: AbortSignal) {
+  return requestJson<DocumentDetail>(`/api/qmsWorkbench:getControlledDoc${buildQuery({ id })}`, { signal });
+}
+
+export function createControlledDoc(body: Pick<QmsControlledDoc,
+  'docCode' | 'revision' | 'title' | 'docLevel' | 'reviewCycleDays' | 'plmFileId' | 'plmDocRev' | 'contentSummary'>) {
+  return requestJson<{ item: QmsControlledDoc }>('/api/qmsWorkbench:createControlledDoc', { method: 'POST', body });
+}
+
+export function publishControlledDoc(body: Pick<QmsControlledDoc, 'id' | 'rowVersion'> & { triggerTraining: boolean }) {
+  return requestJson<{ item: QmsControlledDoc; training: { dispatchedCount: number } | null }>(
+    '/api/qmsWorkbench:publishControlledDoc', { method: 'POST', body },
+  );
+}
+
+export function listAudits(params: CompliancePage & { readOnlyPackEnabled?: boolean }, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<QmsAuditSummary>>(`/api/qmsWorkbench:listAudits${buildQuery(params)}`, { signal });
+}
+
+export function getAudit(id: number, signal?: AbortSignal) {
+  return requestJson<{ item: QmsAuditSummary; findings: QmsAuditFinding[] }>(
+    `/api/qmsWorkbench:getAudit${buildQuery({ id })}`, { signal },
+  );
+}
+
+export function createAudit(body: Pick<QmsAudit, 'title' | 'auditType' | 'standardSet' | 'plannedDate' | 'auditScope'>) {
+  return requestJson<{ item: QmsAudit }>('/api/qmsWorkbench:createAudit', { method: 'POST', body });
+}
+
+export function updateAuditChecklist(body: Pick<QmsAudit, 'id' | 'rowVersion' | 'readOnlyPackEnabled' | 'packEvidenceCodesJson'>
+  & { checklistJson?: QmsAuditClause[] }) {
+  return requestJson<{ item: QmsAudit }>('/api/qmsWorkbench:updateAuditChecklist', { method: 'POST', body });
+}
+
+export function listAuditFindings(params: CompliancePage & { auditId?: number }, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<QmsAuditFinding>>(
+    `/api/qmsWorkbench:listAuditFindings${buildQuery(params)}`, { signal },
+  );
+}
+
+export function createAuditFinding(body: Pick<QmsAuditFinding,
+  'auditId' | 'clauseCode' | 'severity' | 'description' | 'evidenceSummary'> & { rowVersion: number }) {
+  return requestJson<{ item: QmsAuditFinding }>('/api/qmsWorkbench:createAuditFinding', { method: 'POST', body });
+}
+
+export function escalateFindingToCapa(body: { findingId: number; rowVersion: number }) {
+  return requestJson<{ item: QmsAuditFinding; capa: QmsCapaRecord }>(
+    '/api/qmsWorkbench:escalateFindingToCapa', { method: 'POST', body },
+  );
+}
+
+export function getAuditReadOnlyPack(id: number, signal?: AbortSignal) {
+  return requestJson<QmsAuditReadOnlyPack>(`/api/qmsWorkbench:getAuditReadOnlyPack${buildQuery({ id })}`, { signal });
 }

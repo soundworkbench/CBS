@@ -34,7 +34,7 @@ import { createSupplierFreeze, decideSupplierFreeze, listSupplierFreezes } from 
 import { computeSupplierScorecards, getSupplierScorecard, listSupplierScorecards } from './services/supplierScorecards';
 import { syncPlmDocReleases } from './plm-bridge/training';
 import {
-  createAudit, createAuditFinding, escalateFindingToCapa, getAudit, getAuditReadOnlyPack, listAudits, updateAuditChecklist,
+  createAudit, createAuditFinding, escalateFindingToCapa, getAudit, getAuditReadOnlyPack, listAuditFindings, listAudits, updateAuditChecklist,
 } from './services/audits';
 import { createControlledDoc, getControlledDoc, listControlledDocs, publishControlledDoc } from './services/controlledDocs';
 import { getDecisionProof, listDecisionProofs, verifyDecisionProof } from './services/decisionProof';
@@ -159,6 +159,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
       200, [...QMS_HOST_ADMIN_ROLES, 'qms_admin']),
 
     listAudits: inspectionAction('GET', q => listAudits(db, q)),
+    listAuditFindings: inspectionAction('GET', q => listAuditFindings(db, q)),
     getAudit: inspectionAction('GET', q => getAudit(db, q)),
     createAudit: inspectionAction('POST', async (p, actor) => ({ item: await createAudit(db, actor, p) }), 201),
     updateAuditChecklist: inspectionAction('POST', async (p, actor) => ({ item: await updateAuditChecklist(db, actor, p) })),

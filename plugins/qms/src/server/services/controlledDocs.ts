@@ -73,7 +73,10 @@ export async function listControlledDocs(db: Database, query: Params) {
   const result = await listRecords<QmsControlledDoc>(db, 'qms_controlled_docs', query, {
     docCode, docLevel, status: z.enum(QMS_DOC_STATUSES),
   });
-  return { ...result, items: result.items.map(({ contentSummary, plmFileId, plmDocRev, ...metadata }) => metadata) };
+  const includeBaseline = parse(z.union([z.boolean(), z.enum(['true', 'false'])]), query.includeBaseline ?? false);
+  return { ...result, items: result.items.map(({ contentSummary, plmFileId, plmDocRev, ...metadata }) =>
+    (includeBaseline === true || includeBaseline === 'true') && metadata.status !== 'obsolete'
+      ? { ...metadata, plmFileId, plmDocRev } : metadata) };
 }
 
 export async function getControlledDoc(db: Database, actor: TrustedQmsActor, query: Params) {

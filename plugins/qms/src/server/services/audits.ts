@@ -90,6 +90,7 @@ async function summaries(db: Database, items: QmsAudit[], tx?: unknown): Promise
 export async function listAudits(db: Database, query: Params) {
   const result = await listRecords<QmsAudit>(db, 'qms_audits', query, {
     auditType, standardSet, status: z.enum(QMS_AUDIT_STATUSES), auditCode: code(),
+    readOnlyPackEnabled: z.union([z.boolean(), z.enum(['true', 'false'])]),
   });
   return { ...result, items: await summaries(db, result.items) };
 }

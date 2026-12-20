@@ -19,6 +19,8 @@ export const QMS_ROUTES = {
   capa: '/qms/capa',
   scar: '/qms/scar',
   supplierQuality: '/qms/supplier-quality',
+  documents: '/qms/documents',
+  audits: '/qms/audits',
   training: '/qms/training',
   overview: '/qms/overview',
 } as const;
@@ -87,6 +89,20 @@ const QMS_SEARCH_CATALOG: readonly QmsSearchEntry[] = [
     path: QMS_ROUTES.training,
     detail: '体系合规 · 质量体系文件宣贯与签收',
     keywords: ['培训签收', '体系合规', '培训', '签收', 'training'],
+  },
+  {
+    id: 'qms:documents',
+    label: '体系文件',
+    path: QMS_ROUTES.documents,
+    detail: '体系合规 · 受控文库与复审提醒',
+    keywords: ['体系合规', '体系文件', 'documents'],
+  },
+  {
+    id: 'qms:audits',
+    label: '内外审核',
+    path: QMS_ROUTES.audits,
+    detail: '体系合规 · 审核计划、不符合项与迎审资料',
+    keywords: ['体系合规', '内外审核', 'audits'],
   },
   {
     id: 'qms:overview',
@@ -285,7 +301,9 @@ export const QMS_SHELL_DOMAIN = {
       path: '/qms/compliance',
       icon: 'book-open',
       children: [
+        { key: 'documents', label: '体系文件', path: QMS_ROUTES.documents },
         { key: 'training', label: '培训签收', path: QMS_ROUTES.training },
+        { key: 'audits', label: '内外审核', path: QMS_ROUTES.audits },
       ],
     },
   ],

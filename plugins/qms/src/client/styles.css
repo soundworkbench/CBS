@@ -430,3 +430,18 @@
   font-weight: 600;
   color: var(--foreground);
 }
+
+.sw-qms-root .qms-compliance-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sw-qms-root .qms-pack {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  overflow-wrap: anywhere;
+}
+
+.sw-qms-root .qms-pack > section {
+  align-content: start;
+  min-width: 0;
+}

@@ -57,6 +57,12 @@ export async function listRecords<T>(
     conditions.push(`${field} = $${values.length}`);
   }
   if (table === 'qms_controlled_docs') {
+    const keyword = parse(z.string().trim().max(200), query.keyword ?? '');
+    if (keyword) {
+      values.push(keyword);
+      const needle = 'LOWER($' + values.length + '::text)';
+      conditions.push(`(strpos(LOWER(doc_code), ${needle}) > 0 OR strpos(LOWER(title), ${needle}) > 0)`);
+    }
     const due = parse(z.union([z.boolean(), z.enum(['true', 'false'])]), query.dueReviewOnly ?? false);
     if (due === true || due === 'true') conditions.push("status='effective' AND next_review_at <= NOW() + INTERVAL '30 days'");
   }

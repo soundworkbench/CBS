@@ -89,7 +89,7 @@ describe('QMS compliance', { timeout: testTimeout }, () => {
     expect(next).not.toHaveBeenCalled();
     for (let user = 0; user <= 7; user++) {
       const denied = !user ? 401 : 403;
-      for (const name of ['listControlledDocs', 'listAudits'] as const) {
+      for (const name of ['listControlledDocs', 'listAudits', 'listAuditFindings'] as const) {
         await call(name, {}, user && user < 7 ? 200 : denied, user);
       }
       if (user >= 1 && user <= 4) {
@@ -118,6 +118,10 @@ describe('QMS compliance', { timeout: testTimeout }, () => {
     await call('publishControlledDoc', { id: first.id, rowVersion: 2 }, 409, 3);
     await call('upsertTrainingSubscription', { docPattern: 'DOC-*', targetGroup: '岗位甲', assigneeUserIds: ['5'] }, 200, 3);
     const { item, training } = await publish(first, { triggerTraining: true, approvedBy: 'fake' });
+    const library = await call('listControlledDocs', { keyword: 'doc-a', includeBaseline: 'true' }, 200, 5);
+    expect(library).toMatchObject({ total: 1, items: [{ plmFileId: 'FILE-A', plmDocRev: 'A.1' }] });
+    expect(JSON.stringify(library)).not.toContain(marker);
+    expect(await call('listControlledDocs', { keyword: '%' })).toMatchObject({ total: 0 });
     expect(item).toMatchObject({ status: 'effective', trainingTriggered: true, approvedBy: '操作员3', rowVersion: 2 });
     expect(Date.parse(item.nextReviewAt!) - Date.parse(item.effectiveAt!)).toBe(30 * 86400000);
     expect(training.dispatchedCount).toBe(1);
@@ -133,6 +137,8 @@ describe('QMS compliance', { timeout: testTimeout }, () => {
     expect(await call('listControlledDocs', { dueReviewOnly: true })).toMatchObject({ items: [{ revision: 'C' }] });
     const list = await call('listControlledDocs', { status: 'obsolete' }, 200, 6);
     expect(list).toMatchObject({ total: 2 });
+    const retired = await call('listControlledDocs', { status: 'obsolete', includeBaseline: true }, 200, 6);
+    expect(JSON.stringify(retired)).not.toMatch(/plmFileId|plmDocRev|contentSummary/);
     expect(JSON.stringify(list)).not.toContain(marker);
     for (const user of [4, 5, 6]) {
       const view = await call('getControlledDoc', { id: first.id }, 200, user);
@@ -209,6 +215,10 @@ describe('QMS compliance', { timeout: testTimeout }, () => {
     await call('updateAuditChecklist', enabled);
     await addFinding(audit);
     await addFinding(await createPlan(), { description: marker });
+    expect(await call('listAudits', { readOnlyPackEnabled: 'true' }, 200, 6))
+      .toMatchObject({ total: 1, items: [{ id }] });
+    expect(await call('listAuditFindings', { auditId: id }, 200, 6))
+      .toMatchObject({ total: 1, items: [{ auditId: id, description: '记录缺失' }] });
     const pack = await call<QmsAuditReadOnlyPack>('getAuditReadOnlyPack', { id, packEvidenceCodesJson: [hidden.proofCode] }, 200, 6);
     expect(pack.audit.checklistJson).toEqual(audit.checklistJson);
     expect(pack.findings).toHaveLength(1);

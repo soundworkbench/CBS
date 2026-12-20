@@ -25,6 +25,8 @@
     "rma": "src/client/pages/RmaPage.tsx",
     "scar": "src/client/pages/ScarPage.tsx",
     "supplier-quality": "src/client/pages/SupplierQualityPage.tsx",
+    "documents": "src/client/pages/DocumentsPage.tsx",
+    "audits": "src/client/pages/AuditsPage.tsx",
     "training": "src/client/pages/TrainingPage.tsx"
   },
   "scripts": {

@@ -53,7 +53,9 @@ describe('QMS_WORKBENCH_REGISTRATION contract & privacy', () => {
       QMS_ROUTES.capa,
       QMS_ROUTES.scar,
       QMS_ROUTES.supplierQuality,
+      QMS_ROUTES.documents,
       QMS_ROUTES.training,
+      QMS_ROUTES.audits,
     ]);
     expect(QMS_SHELL_DOMAIN.menus.find(menu => menu.label === '供应质量')?.children)
       .toContainEqual({ key: 'supplier-quality', label: '供应绩效', path: '/qms/supplier-quality' });
