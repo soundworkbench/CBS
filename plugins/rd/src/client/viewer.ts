@@ -22,3 +22,19 @@ export function confirmedViewer(viewer: RdViewer | null, hostId?: string): viewe
     && (!hostId || viewer.viewerKey === hostId) && viewer.bootstrap.viewerKey === viewer.viewerKey
     && viewer.bootstrap.domains.some(domain => domain.id === 'rd');
 }
+
+export function resolveShellRdBasePath(viewer?: RdViewer | null): string | undefined {
+  const fromViewer = viewer?.bootstrap?.domains?.find((domain) => domain.id === 'rd')?.basePath;
+  if (typeof fromViewer === 'string' && fromViewer.trim()) {
+    return fromViewer.trim().replace(/\/+$/, '') || '/';
+  }
+  if (viewer === null) return undefined;
+  const registry = typeof window !== 'undefined'
+    ? (window as Window & { __SW_WORKBENCH_SHELL__?: RdShellRegistry }).__SW_WORKBENCH_SHELL__
+    : undefined;
+  const fromRegistry = registry?.getSnapshot?.().find((domain) => domain.id === 'rd')?.basePath;
+  if (typeof fromRegistry === 'string' && fromRegistry.trim()) {
+    return fromRegistry.trim().replace(/\/+$/, '') || '/';
+  }
+  return undefined;
+}

@@ -4,7 +4,10 @@ import {
   buildNavHash, LEGACY_GTM_TO_GROWTH_TAB, legacyRdTarget, partDetailHash,
   readInitialRoute, splitHashAndQuery, VALID_PLM_TABS,
 } from './workbenchRoutes';
-export { legacyRdTarget, readInitialRoute, VALID_NAVS, VALID_PLM_TABS, type InitialRouteState } from './workbenchRoutes';
+export {
+  legacyRdTarget, readInitialRoute, resolvePlmLegacyRedirect, VALID_NAVS, VALID_PLM_TABS,
+  WORKBENCH_BASE_PATH, WORKBENCH_LEGACY_PATHS, type InitialRouteState,
+} from './workbenchRoutes';
 import type { InsightsRouteTab } from './insightNavigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { useAPIClient } from '@nocobase/client';
@@ -89,9 +92,9 @@ export function shouldSilentRedirectToSignin(client: ReturnType<typeof useAPICli
 }
 
 export function buildSigninRedirectUrl(): string {
-  if (typeof window === 'undefined') return '/signin?redirect=%2Frd-workbench';
+  if (typeof window === 'undefined') return '/signin?redirect=%2Fplm';
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  return `/signin?redirect=${encodeURIComponent(current || '/rd-workbench')}`;
+  return `/signin?redirect=${encodeURIComponent(current || '/plm')}`;
 }
 
 function subscribeToHistory(listener: () => void) {
@@ -99,20 +102,30 @@ function subscribeToHistory(listener: () => void) {
   return () => window.removeEventListener('popstate', listener);
 }
 
-export function useLegacyRdRedirect(enabled: boolean) {
-  const target = useSyncExternalStore(subscribeToHistory,
-    () => enabled ? legacyRdTarget(window.location.pathname) : undefined, () => undefined);
+export function useLegacyRdRedirect(enabled: boolean, targetBasePath?: string) {
+  const target = useSyncExternalStore(
+    subscribeToHistory,
+    () => (enabled ? legacyRdTarget(window.location.pathname, window.location.search, window.location.hash, targetBasePath) : undefined),
+    () => undefined,
+  );
   useLayoutEffect(() => {
-    if (!target || legacyRdTarget(window.location.pathname) !== target) return;
+    const currentTarget = legacyRdTarget(window.location.pathname, window.location.search, window.location.hash, targetBasePath);
+    if (!target || currentTarget !== target) return;
     if (target === '/planning') {
       window.location.replace(target);
       return;
     }
     // Keep the current host session and notify the shell of the new active link.
-    const suffix = /\/flow\/?$/i.test(window.location.pathname) ? window.location.search + window.location.hash : '';
-    window.history.replaceState(window.history.state, '', target + suffix);
+    const suffix =
+      /\/flow\/?$/i.test(window.location.pathname) && !target.includes('?') && !target.includes('#')
+        ? window.location.search + window.location.hash
+        : '';
+    const nextUrl = target + suffix;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl === currentUrl) return;
+    window.history.replaceState(window.history.state, '', nextUrl);
     window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-  }, [target]);
+  }, [target, targetBasePath]);
   return target;
 }
 
@@ -175,8 +188,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
       if (typeof window !== 'undefined') {
         try {
           const suffix = tab ? `?tab=${encodeURIComponent(tab)}` : '';
-          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-            const nextPath = `/rd/biz/products/${encodeURIComponent(trimmed)}${suffix}`;
+          if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+            const nextPath = `/plm/biz/products/${encodeURIComponent(trimmed)}${suffix}`;
             if (`${window.location.pathname}${window.location.search}` !== nextPath) {
               window.history.pushState(window.history.state, '', nextPath);
             }
@@ -198,9 +211,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     closeSheet(true);
     if (typeof window !== 'undefined') {
       try {
-        if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-          if (window.location.pathname !== '/rd/biz/products') {
-            window.history.pushState(window.history.state, '', '/rd/biz/products');
+        if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+          if (window.location.pathname !== '/plm/biz/products') {
+            window.history.pushState(window.history.state, '', '/plm/biz/products');
           }
         } else {
           updateLocationHash('#biz-products', 'pushState');
@@ -230,8 +243,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
       if (typeof window !== 'undefined') {
         try {
           const qs = sp.toString();
-          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-            const nextUrl = qs ? `/rd/biz/growth?${qs}` : '/rd/biz/growth';
+          if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+            const nextUrl = qs ? `/plm/biz/growth?${qs}` : '/plm/biz/growth';
             window.history.pushState(window.history.state, '', nextUrl);
           } else {
             updateLocationHash(qs ? `#biz-growth?${qs}` : '#biz-growth', 'pushState');
@@ -266,8 +279,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
             if (v && !sp.has(k)) sp.set(k, v);
           }
           sp.set('tab', tab);
-          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-            const nextUrl = `/rd/biz/growth?${sp.toString()}`;
+          if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+            const nextUrl = `/plm/biz/growth?${sp.toString()}`;
             if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
               window.history.replaceState(window.history.state, '', nextUrl);
             }
@@ -286,7 +299,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     (rawPath: string) => {
       const target = rawPath.trim();
       if (!target) return;
-      if (typeof window !== 'undefined' && target.startsWith('/rd')) {
+      if (typeof window !== 'undefined' && (target.startsWith('/plm') || target.startsWith('/rd'))) {
         try {
           window.history.pushState(window.history.state, '', target);
           window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
@@ -298,7 +311,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
       const [pathPart, hashPart = ''] = target.split('#', 2);
       const [pathnamePart, searchPart = ''] = (pathPart ?? '').split('?', 2);
       const parsed = readInitialRoute(undefined, {
-        pathname: pathnamePart || '/rd/biz/overview',
+        pathname: pathnamePart || '/plm/biz/overview',
         search: searchPart ? `?${searchPart}` : '',
         hash: hashPart ? `#${hashPart}` : '',
       });
@@ -331,8 +344,8 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
       closeSheet(true);
       if (typeof window !== 'undefined') {
         try {
-          if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-            const nextPath = `/rd/ipd/projects/${encodeURIComponent(trimmed)}`;
+          if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+            const nextPath = `/plm/ipd/projects/${encodeURIComponent(trimmed)}`;
             if (window.location.pathname !== nextPath) {
               window.history.pushState(window.history.state, '', nextPath);
             }
@@ -353,9 +366,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     closeSheet(true);
     if (typeof window !== 'undefined') {
       try {
-        if (/^\/rd(?:\/|$)/i.test(window.location.pathname)) {
-          if (window.location.pathname !== '/rd/ipd/projects') {
-            window.history.pushState(window.history.state, '', '/rd/ipd/projects');
+        if (/^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
+          if (window.location.pathname !== '/plm/ipd/projects') {
+            window.history.pushState(window.history.state, '', '/plm/ipd/projects');
           }
         } else {
           updateLocationHash('#projects', 'pushState');
@@ -391,13 +404,13 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     }
   }, [closeSheet]);
 
-  // 宿主路由可复用 /rd/* 组件，pushState 不触发 popstate。
+  // 宿主路由可复用 /plm/* 组件，pushState 不触发 popstate。
   const locationKey = typeof window === 'undefined' ? '' : `${window.location.pathname}${window.location.search}`;
   const lastLocation = useRef(locationKey);
   useLayoutEffect(() => {
     if (lastLocation.current === locationKey) return;
     lastLocation.current = locationKey;
-    if (!initialNav && /^\/rd(?:\/|$)/.test(window.location.pathname)) syncRoute();
+    if (!initialNav && /^\/(?:plm|rd)(?:\/|$)/.test(window.location.pathname)) syncRoute();
   }, [initialNav, locationKey, syncRoute]);
 
   useEffect(() => {
@@ -433,7 +446,7 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
   const handleSelectNav = useCallback(
     (nextNav: NavKey) => {
       if (nextNav === 'admin' || isAdminTab(nextNav)) {
-        navigatePath(nextNav === 'admin' ? '/rd/admin' : `/rd/admin?tab=${nextNav}`);
+        navigatePath(nextNav === 'admin' ? '/plm/admin' : `/plm/admin?tab=${nextNav}`);
         return;
       }
       if (nextNav === 'flow') nextNav = 'projects';
@@ -456,11 +469,11 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     setRouteQuery({ tab });
     setMobileNavOpen(false);
     closeSheet(true);
-    if (typeof window !== 'undefined' && /^\/rd\/(?:plan\/)?insights(?:\/|$)/i.test(window.location.pathname)) {
+    if (typeof window !== 'undefined' && /^\/(?:plm|rd)\/(?:plan\/)?insights(?:\/|$)/i.test(window.location.pathname)) {
       try {
-        const basePath = /^\/rd\/plan\/insights(?:\/|$)/i.test(window.location.pathname)
-          ? '/rd/plan/insights'
-          : '/rd/insights';
+        const basePath = /^\/(?:plm|rd)\/plan\/insights(?:\/|$)/i.test(window.location.pathname)
+          ? '/plm/plan/insights'
+          : '/plm/insights';
         const nextUrl = tab === 'recommendations' ? basePath : `${basePath}?tab=${tab}`;
         if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
           window.history.replaceState(window.history.state, '', nextUrl);
@@ -567,9 +580,9 @@ export function useWorkbenchRouter(initialNav: NavKey | undefined, closeSheet: (
     setProjTab('list');
     setMobileNavOpen(false);
     closeSheet(true);
-    if (typeof window !== 'undefined' && /^\/rd(?:\/|$)/i.test(window.location.pathname)) {
+    if (typeof window !== 'undefined' && /^\/(?:plm|rd)(?:\/|$)/i.test(window.location.pathname)) {
       try {
-        window.history.pushState(window.history.state, '', '/rd/biz/overview');
+        window.history.pushState(window.history.state, '', '/plm/biz/overview');
         return;
       } catch {
         // fallback to hash

@@ -59,12 +59,12 @@ for (let codePoint = 0x80; codePoint <= 0x10ffff; codePoint++) {
 const SEARCH_SOURCES = [
   {
     kind: 'part', table: 'rd_plm_parts', code: 'sap_code', scope: 'TRUE',
-    path: '/rd/plm', param: 'q',
+    path: '/plm/plm', param: 'q',
   },
   {
     // rd_projects is the IPD master table. The client uses work_item_id as its public project ID.
     kind: 'project', table: 'rd_projects', code: 'work_item_id', scope: 'is_test IS NOT TRUE AND src.deleted_at IS NULL',
-    path: '/rd/ipd', param: 'project',
+    path: '/plm/ipd', param: 'project',
   },
 ] as const;
 
@@ -261,7 +261,7 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
       // The shell drops rejected adapters. Report a safe, scoped result so the
       // failure remains visible alongside successful results from either source.
       const unavailable = batches.some((batch) => batch.status === 'rejected')
-        ? [{ id: 'rd:search-unavailable', label: '研发搜索暂不可用', detail: '请重新搜索，或打开物料台账查找。', path: '/rd/plm#plm/parts' }]
+        ? [{ id: 'rd:search-unavailable', label: '研发搜索暂不可用', detail: '请重新搜索，或打开物料台账查找。', path: '/plm/plm#plm/parts' }]
         : [];
       const hits = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value : []);
       return [...unavailable, ...menus, ...hits].slice(0, 12);
@@ -309,13 +309,13 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
 
         const items: Array<{ id: string; label: string; path: string; count: number }> = [];
         if (taskCount > 0) {
-          items.push({ id: 'rd:tasks', label: '我的任务', path: '/rd/ipd/tasks', count: taskCount });
+          items.push({ id: 'rd:tasks', label: '我的任务', path: '/plm/ipd/tasks', count: taskCount });
         }
         if (issueCount > 0) {
-          items.push({ id: 'rd:issues', label: '我的问题', path: '/rd/ipd/issues', count: issueCount });
+          items.push({ id: 'rd:issues', label: '我的问题', path: '/plm/ipd/issues', count: issueCount });
         }
         if (approvalCount > 0) {
-          items.push({ id: 'rd:approvals', label: '待我审批', path: '/rd/workbox', count: approvalCount });
+          items.push({ id: 'rd:approvals', label: '待我审批', path: '/plm/workbox', count: approvalCount });
         }
         return { count: total, items };
       } catch {

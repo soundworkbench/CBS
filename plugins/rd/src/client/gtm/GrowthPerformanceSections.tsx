@@ -405,7 +405,7 @@ export const GrowthGapLoopSection: React.FC<GrowthGapLoopSectionProps> = ({
               const meta = gapMetaById[ga.id];
               const reqLabel = meta?.reqCode ?? (ga.requirement_id ? `REQ-#${ga.requirement_id}` : '—');
               const taskCode = meta?.taskCode ?? (ga.verification_task_id ? `TSK-#${ga.verification_task_id}` : '');
-              const inboxHref = taskCode ? `/rd/ipd/tasks?taskCode=${encodeURIComponent(taskCode)}` : '';
+              const inboxHref = taskCode ? `/plm/ipd/tasks?taskCode=${encodeURIComponent(taskCode)}` : '';
               return (
                 <tr key={ga.id} data-growth-gap-row={ga.id}>
                   <td>

@@ -357,20 +357,20 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
   it('places 2-char 测试 strictly between 问题 and 评审 under 开发, routes /rd/ipd/tests, and warms viewer-scoped SWR cache on prefetch', async () => {
     const devMenu = RD_SHELL_DOMAIN.menus.find((m) => m.key === 'dev')!;
     expect(devMenu.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['projects', '项目清单', '/rd/ipd/projects'],
-      ['tasks', '研发任务', '/rd/ipd/tasks'],
-      ['risks', '项目风险', '/rd/ipd/risks'],
-      ['issues', '问题缺陷', '/rd/ipd/issues'],
-      ['tests', '测试验证', '/rd/ipd/tests'],
-      ['reviews', '阶段评审', '/rd/ipd/reviews'],
-      ['schedule', '人员排期', '/rd/ipd/schedule'],
-      ['timesheet', '研发工时', '/rd/ipd/timesheet'],
+      ['projects', '项目清单', '/plm/ipd/projects'],
+      ['tasks', '研发任务', '/plm/ipd/tasks'],
+      ['risks', '项目风险', '/plm/ipd/risks'],
+      ['issues', '问题缺陷', '/plm/ipd/issues'],
+      ['tests', '测试验证', '/plm/ipd/tests'],
+      ['reviews', '阶段评审', '/plm/ipd/reviews'],
+      ['schedule', '人员排期', '/plm/ipd/schedule'],
+      ['timesheet', '研发工时', '/plm/ipd/timesheet'],
     ]);
 
     const localDev = NAV_GROUPS.find((g) => g.key === 'dev')!;
     const testsNavItem = localDev.items.find((i) => i.id === 'tests')!;
     expect(testsNavItem).toEqual({ id: 'tests', navKey: 'tests', label: '测试验证' });
-    expect(resolveNavItemPath(testsNavItem)).toBe('/rd/ipd/tests');
+    expect(resolveNavItemPath(testsNavItem)).toBe('/plm/ipd/tests');
 
     expect(readInitialRoute(undefined, { pathname: '/rd/ipd/tests', hash: '' }).nav).toBe('tests');
     expect(readInitialRoute(undefined, { pathname: '/rd/ipd/tests', hash: '', search: '?tab=cases' })).toMatchObject({
@@ -388,7 +388,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
       client: mockApi as any,
       preload,
     });
-    expect(preload).toHaveBeenCalledWith('/rd/ipd/tests');
+    expect(preload).toHaveBeenCalledWith('/plm/ipd/tests');
     expect(getCached('u-1::rd_member', 'test-mgmt:plans:all')).toBeTruthy();
     expect(getCached('u-1::rd_member', 'test-mgmt:suites')).toBeTruthy();
 

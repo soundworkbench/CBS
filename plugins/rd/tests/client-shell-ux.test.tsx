@@ -373,7 +373,7 @@ describe('研发工作台搜索与导航', () => {
         await act(async () => root.render(<RdWorkbenchApp />));
         expect(host.querySelector('.cs-app')?.getAttribute('data-nav-view')).toBe(nav);
         if (nav === 'projects') {
-          expect(window.location.pathname).toBe('/rd/ipd/projects');
+          expect(window.location.pathname).toBe('/plm/ipd/projects');
           expect(window.location.search + window.location.hash).toBe('');
           expect(host.querySelector('[data-workbox-mount]')).toBeNull();
           expect(host.querySelector('[aria-current="page"]')?.getAttribute('data-nav-id')).toBe('projects');
@@ -428,7 +428,7 @@ describe('研发工作台搜索与导航', () => {
       const entries = [...menus, ...menus.flatMap((menu) => ('children' in menu ? menu.children : [])), ...settings];
       for (const { key, path } of entries) {
         expect(key).toMatch(/^[a-z][a-z0-9-]{0,47}$/);
-        expect(path.startsWith('/rd/')).toBe(true);
+        expect(path.startsWith('/plm/')).toBe(true);
       }
       expect(new Set(entries.map(({ key }) => key)).size).toBe(entries.length);
       expect(new Set(entries.map(({ path }) => path)).size).toBe(entries.length);
@@ -479,8 +479,8 @@ describe('研发工作台搜索与导航', () => {
         const links = governanceItems({ canManageAccess, canViewBlueprint, roles: [role] });
         expect(links.map(({ path }) => path)).toEqual(
           canManageAccess || role === 'pmo'
-            ? ['/rd/settings/mcp', '/rd/overview', '/rd/admin']
-            : canViewBlueprint ? ['/rd/settings/mcp', '/rd/overview'] : [],
+            ? ['/plm/settings/mcp', '/plm/overview', '/plm/admin']
+            : canViewBlueprint ? ['/plm/settings/mcp', '/plm/overview'] : [],
         );
         expect([...host.querySelectorAll<HTMLElement>('.ops-sidebar-foot [data-nav-id]')].map((btn) => btn.dataset.navId))
           .toEqual(links.map(({ path }) => readInitialRoute(undefined, { pathname: path, hash: '' }).nav));
@@ -560,7 +560,7 @@ describe('研发工作台搜索与导航', () => {
       expect(backBtn).not.toBeNull();
       expect(backBtn.textContent?.trim()).toBe('← 返回产品工作台');
       await act(async () => backBtn.click());
-      expect(window.location.pathname).toBe('/rd/biz/overview');
+      expect(window.location.pathname).toBe('/plm/biz/overview');
     } finally {
       act(() => root.unmount());
       shell.remove();
@@ -655,7 +655,7 @@ describe('研发工作台搜索与导航', () => {
           .find((b) => b.textContent?.trim() === buttonLabel)!;
         await act(async () => cta.click());
         await vi.waitFor(() => {
-          expect(window.location.pathname).toBe('/rd/biz/products');
+          expect(window.location.pathname).toBe('/plm/biz/products');
           expect(host.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('biz-products');
         });
         await act(async () => root.render(<div />));
@@ -761,7 +761,7 @@ describe('研发工作台搜索与导航', () => {
           expect(host.querySelector('[data-gtm-hub-root="true"]')?.getAttribute('data-growth-active-tab')).toBe(step.key);
         });
         expect(host.querySelector('#csApp')?.getAttribute('data-nav-view')).toBe('biz-growth');
-        expect(window.location.pathname).toBe('/rd/biz/growth');
+        expect(window.location.pathname).toBe('/plm/biz/growth');
         expect(window.location.hash).toBe('');
         const sp = new URLSearchParams(window.location.search);
         expect(sp.get('tab')).toBe(step.key);

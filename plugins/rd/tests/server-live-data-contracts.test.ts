@@ -122,7 +122,7 @@ describe('SAP 合成料类与公司优选库', () => {
     });
     await expect(shell('带屏蔽层的夹具')).resolves.toEqual([{
       id: `rd:part:${engineering.sap_code}`, label: engineering.name, detail: engineering.sap_code,
-      path: `/rd/plm?q=${engineering.sap_code}`,
+      path: `/plm/plm?q=${engineering.sap_code}`,
     }]);
   });
 });

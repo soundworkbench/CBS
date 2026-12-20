@@ -70,8 +70,8 @@ const rdDomainMetadata = {
   displayTitle: '产品工作台',
   shortName: '产品',
   group: 'core-process',
-  basePath: '/rd',
-  legacyPaths: ['/rd-workbench'],
+  basePath: '/plm',
+  legacyPaths: ['/rd', '/rd-workbench'],
   requiredRoles: ['root', 'rd_builder', 'rd_pmo', 'plm_admin', 'doc_control', 'rd_member', 'rd_viewer', 'admin'],
 } as const;
 
@@ -93,63 +93,63 @@ export const RD_SHELL_DOMAIN = {
     {
       key: 'biz',
       label: '经营增长',
-      path: '/rd/biz',
+      path: '/plm/biz',
       icon: 'dashboard',
       children: [
-        { key: 'biz-overview', label: '经营总览', path: '/rd/biz/overview' },
-        { key: 'biz-products', label: '产品目录', path: '/rd/biz/products' },
-        { key: 'biz-growth', label: '上市增长', path: '/rd/biz/growth' },
+        { key: 'biz-overview', label: '经营总览', path: '/plm/biz/overview' },
+        { key: 'biz-products', label: '产品目录', path: '/plm/biz/products' },
+        { key: 'biz-growth', label: '上市增长', path: '/plm/biz/growth' },
       ],
     },
     {
       key: 'plan',
       label: '产品规划',
-      path: '/rd/plan',
+      path: '/plm/plan',
       icon: 'compass',
       children: [
-        { key: 'insights', label: '机会洞察', path: '/rd/plan/insights' },
-        { key: 'plan-portfolio', label: '投资组合', path: '/rd/plan/portfolio' },
-        { key: 'plan-roadmap', label: '产品路标', path: '/rd/plan/roadmap' },
-        { key: 'plan-business-case', label: '商业论证', path: '/rd/plan/business-case' },
+        { key: 'insights', label: '机会洞察', path: '/plm/plan/insights' },
+        { key: 'plan-portfolio', label: '投资组合', path: '/plm/plan/portfolio' },
+        { key: 'plan-roadmap', label: '产品路标', path: '/plm/plan/roadmap' },
+        { key: 'plan-business-case', label: '商业论证', path: '/plm/plan/business-case' },
       ],
     },
     {
       key: 'dev',
       label: '研发项目',
-      path: '/rd/dev',
+      path: '/plm/dev',
       icon: 'ipd',
       children: [
-        { key: 'projects', label: '项目清单', path: '/rd/ipd/projects' },
-        { key: 'tasks', label: '研发任务', path: '/rd/ipd/tasks' },
-        { key: 'risks', label: '项目风险', path: '/rd/ipd/risks' },
-        { key: 'issues', label: '问题缺陷', path: '/rd/ipd/issues' },
-        { key: 'tests', label: '测试验证', path: '/rd/ipd/tests' },
-        { key: 'reviews', label: '阶段评审', path: '/rd/ipd/reviews' },
-        { key: 'schedule', label: '人员排期', path: '/rd/ipd/schedule' },
-        { key: 'timesheet', label: '研发工时', path: '/rd/ipd/timesheet' },
+        { key: 'projects', label: '项目清单', path: '/plm/ipd/projects' },
+        { key: 'tasks', label: '研发任务', path: '/plm/ipd/tasks' },
+        { key: 'risks', label: '项目风险', path: '/plm/ipd/risks' },
+        { key: 'issues', label: '问题缺陷', path: '/plm/ipd/issues' },
+        { key: 'tests', label: '测试验证', path: '/plm/ipd/tests' },
+        { key: 'reviews', label: '阶段评审', path: '/plm/ipd/reviews' },
+        { key: 'schedule', label: '人员排期', path: '/plm/ipd/schedule' },
+        { key: 'timesheet', label: '研发工时', path: '/plm/ipd/timesheet' },
       ],
     },
     {
       key: 'eng',
       label: '工程数据',
-      path: '/rd/eng',
+      path: '/plm/eng',
       icon: 'plm',
       children: [
-        { key: 'plm-parts', label: '物料器件', path: '/rd/plm/parts' },
-        { key: 'plm-bom', label: '工程BOM', path: '/rd/plm/bom' },
-        { key: 'plm-cad', label: '受控图档', path: '/rd/plm/docs' },
-        { key: 'plm-ecn', label: '工程变更', path: '/rd/plm/changes' },
-        { key: 'eng-prototypes', label: '样机试制', path: '/rd/eng/prototypes' },
-        { key: 'eng-certs', label: '合规认证', path: '/rd/eng/certs' },
-        { key: 'eng-reuse', label: '平台复用', path: '/rd/eng/reuse' },
+        { key: 'plm-parts', label: '物料器件', path: '/plm/plm/parts' },
+        { key: 'plm-bom', label: '工程BOM', path: '/plm/plm/bom' },
+        { key: 'plm-cad', label: '受控图档', path: '/plm/plm/docs' },
+        { key: 'plm-ecn', label: '工程变更', path: '/plm/plm/changes' },
+        { key: 'eng-prototypes', label: '样机试制', path: '/plm/eng/prototypes' },
+        { key: 'eng-certs', label: '合规认证', path: '/plm/eng/certs' },
+        { key: 'eng-reuse', label: '平台复用', path: '/plm/eng/reuse' },
       ],
     },
   ] as readonly RdShellMenuGroup[],
   settings: [
-    { key: 'mcp', label: 'MCP 接入', path: '/rd/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-    { key: 'overview', label: '系统蓝图', path: '/rd/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+    { key: 'mcp', label: 'MCP 接入', path: '/plm/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
+    { key: 'overview', label: '系统蓝图', path: '/plm/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
     {
-      key: 'admin', label: '工作台管理', path: '/rd/admin', scope: 'workbench', section: 'admin', icon: 'shield',
+      key: 'admin', label: '工作台管理', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
       meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
     },
   ],
@@ -188,7 +188,7 @@ interface ShellPendingSummary {
 export interface RdViewer extends ViewerScope {
   readonly roles: readonly string[];
   readonly permissions: readonly string[];
-  readonly bootstrap: { viewerKey?: string; domains: readonly { id: string }[] };
+  readonly bootstrap: { viewerKey?: string; domains: readonly { id: string; basePath?: string }[] };
 }
 
 export interface ShellActorContext {
@@ -213,7 +213,7 @@ export interface RdShellRegistry {
     subscribe(listener: () => void): () => void;
   };
   register(registration: (typeof RD_SHELL_DOMAIN | typeof legacyDomain) & ShellAdapters): () => void;
-  getSnapshot(): readonly { id: string }[];
+  getSnapshot(): readonly { id: string; basePath?: string }[];
 }
 
 export function registerRdNavigation(registry?: RdShellRegistry, adapters: ShellAdapters = {}) {

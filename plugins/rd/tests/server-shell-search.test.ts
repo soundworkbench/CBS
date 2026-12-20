@@ -77,8 +77,8 @@ describe('Shared shell engineering search', () => {
     });
     const search = adapterFor(query);
     expect(await search(' 光学阵列 ')).toEqual([
-      { id: 'rd:part:SAP-0603+', label: '光学阵列陶瓷电容 100nF', detail: 'SAP-0603+', path: '/rd/plm?q=SAP-0603%2B' },
-      { id: 'rd:project:NAT-420', label: '光学阵列校准', detail: 'NAT-420', path: '/rd/ipd?project=NAT-420' },
+      { id: 'rd:part:SAP-0603+', label: '光学阵列陶瓷电容 100nF', detail: 'SAP-0603+', path: '/plm/plm?q=SAP-0603%2B' },
+      { id: 'rd:project:NAT-420', label: '光学阵列校准', detail: 'NAT-420', path: '/plm/ipd?project=NAT-420' },
     ]);
     for (const [sql, options] of query.mock.calls.filter(([sql]) => isSearchQuery(sql))) {
       expect(sql).toContain('clean.name COLLATE "C" !~* $sensitiveWords');
@@ -123,7 +123,7 @@ describe('Shared shell engineering search', () => {
       return [[row]];
     });
     await expect(search(input)).resolves.toEqual([
-      { id: 'rd:part:5010001735', label: row.name, detail: row.code, path: '/rd/plm?q=5010001735' },
+      { id: 'rd:part:5010001735', label: row.name, detail: row.code, path: '/plm/plm?q=5010001735' },
     ]);
   });
 
@@ -226,15 +226,15 @@ describe('Shared shell engineering search', () => {
 
       for (const query of ['ＳＴＭ３２', 'STM32', '  qA-MiXed-001 ', '贴片芯片']) {
         await expect(search(query)).resolves.toEqual([
-          { id: 'rd:part:Qa-Mixed-001', label: '贴片芯片(STM32,试制)', detail: 'Qa-Mixed-001', path: '/rd/plm?q=Qa-Mixed-001' },
+          { id: 'rd:part:Qa-Mixed-001', label: '贴片芯片(STM32,试制)', detail: 'Qa-Mixed-001', path: '/plm/plm?q=Qa-Mixed-001' },
         ]);
       }
       for (const [query, code] of [['ffi', 'QA-COMPAT'], ['é芯片', 'QA-COMPAT'], ['¬reset', 'QA-FORMAT'], ['部件 光学', 'QA-CONTROL']]) {
         await expect(search(query)).resolves.toEqual([expect.objectContaining({ id: `rd:part:${code}` })]);
       }
       await expect(search('核验夹具')).resolves.toEqual([
-        { id: 'rd:part:ZZ-SAFE', label: '核验夹具“工程件” 1260.00 Hz', detail: 'ZZ-SAFE', path: '/rd/plm?q=ZZ-SAFE' },
-        { id: 'rd:project:Qa-Project', label: '核验夹具项目', detail: 'Qa-Project', path: '/rd/ipd?project=Qa-Project' },
+        { id: 'rd:part:ZZ-SAFE', label: '核验夹具“工程件” 1260.00 Hz', detail: 'ZZ-SAFE', path: '/plm/plm?q=ZZ-SAFE' },
+        { id: 'rd:project:Qa-Project', label: '核验夹具项目', detail: 'Qa-Project', path: '/plm/ipd?project=Qa-Project' },
       ]);
       await expect(search('Qa-Deleted-Project')).resolves.toEqual([]);
       for (const code of ['QA-WIDE-PAD', 'QA-TAB-PAD', 'QA-CRLF-PAD']) {
@@ -243,8 +243,8 @@ describe('Shared shell engineering search', () => {
       await expect(search('核验截断夹具')).resolves.toEqual([expect.objectContaining({ id: 'rd:part:ZZ-CLIPPED-SAFE' })]);
       await expect(search('QA-SENSITIVE')).resolves.toEqual([]);
       await expect(search('去重复测物料')).resolves.toEqual([
-        { id: 'rd:part:QA-DEDUP', label: '去重复测物料 优先规格', detail: 'QA-DEDUP', path: '/rd/plm?q=QA-DEDUP' },
-        { id: 'rd:part:ZZ-DEDUP-SAFE', label: '去重复测物料 独立规格', detail: 'ZZ-DEDUP-SAFE', path: '/rd/plm?q=ZZ-DEDUP-SAFE' },
+        { id: 'rd:part:QA-DEDUP', label: '去重复测物料 优先规格', detail: 'QA-DEDUP', path: '/plm/plm?q=QA-DEDUP' },
+        { id: 'rd:part:ZZ-DEDUP-SAFE', label: '去重复测物料 独立规格', detail: 'ZZ-DEDUP-SAFE', path: '/plm/plm?q=ZZ-DEDUP-SAFE' },
       ]);
     } finally {
       await pg.close();
@@ -272,8 +272,8 @@ describe('Shared shell engineering search', () => {
     const search = adapterFor(async (sql) => isSearchQuery(sql) ? [rows] : []);
     const results = await search('夹具');
     expect(results).toHaveLength(10);
-    expect(results.filter(({ path }) => path.startsWith('/rd/plm'))).toHaveLength(5);
-    expect(results.filter(({ path }) => path.startsWith('/rd/ipd'))).toHaveLength(5);
+    expect(results.filter(({ path }) => path.startsWith('/plm/plm'))).toHaveLength(5);
+    expect(results.filter(({ path }) => path.startsWith('/plm/ipd'))).toHaveLength(5);
 
     vi.useFakeTimers();
     const degradedSearch = adapterFor(async (sql) => {
@@ -289,7 +289,7 @@ describe('Shared shell engineering search', () => {
     await vi.advanceTimersByTimeAsync(300);
     await expect(pending).resolves.toMatchObject([
       { id: 'rd:search-unavailable', label: '研发搜索暂不可用' },
-      { id: 'rd:dev', label: '研发项目', path: '/rd/dev' },
+      { id: 'rd:dev', label: '研发项目', path: '/plm/dev' },
     ]);
     await vi.advanceTimersByTimeAsync(50);
   });
