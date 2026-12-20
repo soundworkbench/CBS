@@ -27,6 +27,7 @@ export const TABLE = {
   snippets: 'ont_knowledge_snippets',
   feedback: 'ont_knowledge_feedback',
   metrics: 'ont_metric_views',
+  lockedNodes: 'ont_locked_nodes',
 } as const;
 export type TableName = typeof TABLE[keyof typeof TABLE];
 export const NATIVE_COLLECTIONS = new Set<string>(Object.values(TABLE));
@@ -142,4 +143,8 @@ export const ONTOLOGY_COLLECTIONS = [
     field('source_view_key'), field('visibility_roles_json', 'json'), field('status'), version(),
     field('created_at', 'date'), field('updated_at', 'date'),
   ], [index('ont_metric_domain', 'domain_id', 'status')]),
+  collection(TABLE.lockedNodes, [
+    id(), field('target_kind'), field('target_key'), { ...field('lock_reason'), length: 500 },
+    field('locked_by'), field('locked_at', 'date'), { ...field('active', 'boolean'), defaultValue: true }, version(),
+  ], [unique('ont_locked_target', 'target_kind', 'target_key')]),
 ];

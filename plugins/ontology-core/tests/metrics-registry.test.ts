@@ -246,7 +246,8 @@ it('validates ONTOLOGY_METRICS_REGISTRY_PATH and dynamically loads external metr
         metric_code: 'neutral_trial_metric',
         display_name: 'Neutral Trial Metric',
         dimensions: ['bucket'],
-        rows: [{ dimensions: { bucket: 'fixture-sequelize' }, value: 42 }],
+        evidence_grade: 'certified_rule',
+        rows: [{ dimensions: { bucket: 'fixture-sequelize' }, value: 42, evidence_grade: 'certified_rule' }],
       });
 
     // Runtime error inside adapter logs error and does not block core plugin startup

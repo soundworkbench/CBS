@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CONFLICT_STATES, ENTITY_TYPES, type Json, type JsonObject } from '../contracts';
+import { CONFLICT_STATES, ENTITY_TYPES, NODE_KINDS, type Json, type JsonObject } from '../contracts';
 import { ActionError, ROLE } from './authorization';
 
 export const key = z.string().trim().min(1).max(180);
@@ -272,3 +272,19 @@ export const ingestBatchInput = z.object({
 export type IngestBatchPayload = z.output<typeof ingestBatchInput>;
 
 export const visibilityRoles = z.array(key).max(100).default([]);
+
+function normalizeTarget<T extends { target_kind?: string; target_key?: string }>(target: T): T {
+  if (target.target_kind === 'entity' && target.target_key && id.safeParse(target.target_key).success) {
+    return { ...target, target_key: target.target_key.toLowerCase() };
+  }
+  return target;
+}
+
+const nodeTarget = z.object({
+  target_kind: z.enum(NODE_KINDS), target_key: z.string().trim().min(1).max(255),
+});
+export const setNodeLockInput = nodeTarget.extend({
+  active: z.boolean(), lock_reason: reasonText.optional(), lock_version: version.optional(),
+}).strict().refine(row => !row.active || !!row.lock_reason, { path: ['lock_reason'] }).transform(value => normalizeTarget(value));
+export const lockedNodesQuery = nodeTarget.partial().extend({ ...page, active: z.boolean().default(true) }).strict().transform(value => normalizeTarget(value));
+export const previewDraftImpactInput = z.object({ draft_id: id }).strict();

@@ -172,12 +172,15 @@ it('gates metrics by active role, source, allowed dimensions and optimistic vers
   await expect(metrics.queryMetric(reader, { metric_code: 'custom' })).rejects.toMatchObject({ status: 400 });
 });
 
-it('serves six MCP tools with nullable fields, JSON-RPC errors and constrained writes', async () => {
+it('serves seven MCP tools with nullable fields, JSON-RPC errors and constrained writes', async () => {
   const { rpc, call, store, metrics } = setup();
   const request = { id: 0, method: 'tools/list', jsonrpc: '2.0' };
   const result = await rpc(reader, request) as { result: { tools: { name: string }[] } };
   const tools = result.result.tools;
-  expect(tools).toHaveLength(6);
+  expect(tools).toHaveLength(7);
+  expect(tools.find(item => item.name === 'preview_draft_impact')).toMatchObject({
+    inputSchema: { required: ['draft_id'], properties: { draft_id: { format: 'uuid' } }, additionalProperties: false },
+  });
   for (const [name, field] of [['ontology_propose_draft', 'entity_ref'], ['ontology_submit_feedback', 'note']] as const) {
     expect(tools.find(item => item.name === name)).toMatchObject({
       inputSchema: { properties: { [field]: { type: ['string', 'null'] } } },

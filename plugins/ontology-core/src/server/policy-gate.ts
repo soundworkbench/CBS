@@ -61,8 +61,10 @@ export class PolicyGateRegistry {
         throw new ActionError(503, 'Policy evaluation unavailable');
       }
     }
-    if (results.length === 1) return results[0]!;
+    const evidence_grade = results.length ? 'constitution_proved' as const : 'certified_rule' as const;
+    if (results.length === 1) return { ...results[0]!, evidence_grade };
     return {
+      evidence_grade,
       passed: results.every(result => result.passed),
       violatedRules: [...new Set(results.flatMap(result => result.violatedRules))],
       proofHash: digest(results),

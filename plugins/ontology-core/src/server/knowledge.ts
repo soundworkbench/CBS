@@ -1,22 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { DirectoryEntity, Entity360 } from '../contracts';
+import type { DirectoryEntity, Entity360, KnowledgeSearchResult } from '../contracts';
 import { ActionError, READ_ROLES, requireRole, ROLE, visibleTo, type Actor } from './authorization';
 import { TABLE } from './collections';
+import { draftImpact, draftLocks } from './draft-impact';
 import { digest } from './integrity';
 import { MetricService } from './metrics';
+import { checkLocks } from './node-locks';
 import { appendAudit, listEntitiesPage } from './service';
 import { scanRows, type Store } from './store';
-import { jsonObject, key, page, parse, version, visibilityRoles } from './validation';
+import { jsonObject, key, page, parse, previewDraftImpactInput, version, visibilityRoles } from './validation';
 
 const reviewers = [ROLE.admin, ROLE.steward, ROLE.reviewer];
 const draft = z.object({
   snippet_key: key, domain_id: key, entity_ref: z.string().trim().min(1).max(255).nullable().default(null),
+  target_entity_id: z.string().uuid().optional(), scope: z.enum(['entity', 'domain']).optional(),
   title: key, content: z.string().trim().min(1).max(16000),
   visibility_roles_json: visibilityRoles, provenance_json: jsonObject.default({}),
-}).strict();
+}).strict().transform(({ target_entity_id, entity_ref, scope, ...values }, ctx) => {
+  const ref = target_entity_id ?? entity_ref;
+  if ((target_entity_id && entity_ref && entity_ref !== target_entity_id) ||
+      (scope && scope !== (ref ? 'entity' : 'domain'))) {
+    ctx.addIssue({ code: 'custom', message: 'Inconsistent draft scope', path: ['entity_ref'] });
+  }
+  return { ...values, entity_ref: ref };
+});
 const review = z.object({
   id: z.string().uuid(), action: z.enum(['approve', 'reject', 'archive']), lock_version: version,
+  override_lock: z.boolean().default(false),
   review_note: z.string().trim().max(2000).nullable().default(null),
 }).strict();
 const feedback = z.object({
@@ -59,7 +70,7 @@ export class KnowledgeService {
     return this.approved(actor, undefined, [detail.entity.entity_id, ...detail.crosswalks.map(row => row.urn)]);
   }
 
-  async searchKnowledge(actor: Actor, input: unknown) {
+  async searchKnowledge(actor: Actor, input: unknown): Promise<KnowledgeSearchResult> {
     requireRole(actor, ...READ_ROLES);
     const { query, domain_id, limit, offset } = parse(search, input);
     const term = query?.toLowerCase() ?? '';
@@ -72,7 +83,10 @@ export class KnowledgeService {
     });
     const more = entities.nextOffset !== null || Math.max(metrics.length, snippets.length) > offset + limit;
     return {
-      entities: entities.items, snippets: snippets.slice(offset, offset + limit),
+      entities: entities.items.map(row => ({ ...row, evidence_grade: 'certified_rule' })),
+      snippets: snippets.slice(offset, offset + limit).map(row => ({
+        ...row, evidence_grade: row.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate',
+      })),
       metrics: metrics.slice(offset, offset + limit), nextOffset: more ? offset + limit : null,
     };
   }
@@ -123,14 +137,23 @@ export class KnowledgeService {
     return { items: rows.slice(offset, offset + limit), nextOffset: rows.length > offset + limit ? offset + limit : null };
   }
 
+  async previewDraftImpact(actor: Actor, input: unknown) {
+    requireRole(actor, ...READ_ROLES);
+    const { draft_id } = parse(previewDraftImpactInput, input);
+    const row = await this.store.one<Snippet>(TABLE.snippets, { id: draft_id, status: 'draft' });
+    if (!row || !visibleTo(actor, row)) throw new ActionError(403, 'Draft unavailable');
+    return draftImpact(this.store, actor, row, await this.metrics.activeViews(actor));
+  }
+
   async reviewDraft(actor: Actor, input: unknown) {
     requireRole(actor, ...reviewers);
-    const { id, action, lock_version, review_note } = parse(review, input);
+    const { id, action, lock_version, review_note, override_lock } = parse(review, input);
     return this.store.write(async tx => {
       const before = await tx.one<Snippet>(TABLE.snippets, { id });
       if (!before || !visibleTo(actor, before)) throw new ActionError(403, 'Snippet unavailable');
       if (before.created_by === actor.id) throw new ActionError(403, 'A different reviewer is required');
       const allowed = before.status === 'draft' || (action === 'archive' && ['approved', 'rejected'].includes(before.status));
+      const trace = action === 'approve' ? checkLocks(actor, await draftLocks(tx, before), override_lock) : {};
       const changes = {
         status: ({ approve: 'approved', reject: 'rejected', archive: 'archived' } as const)[action],
         reviewed_by: actor.id, review_note, lock_version: lock_version + 1, updated_at: new Date().toISOString(),
@@ -142,7 +165,7 @@ export class KnowledgeService {
       const row = { ...before, ...changes };
       await appendAudit(tx, 'reviewDraft', actor, {
         target: id, entityType: 'knowledge_snippet', before: digest(before), after: digest(row),
-      }, { action, lock_version: row.lock_version });
+      }, { action, lock_version: row.lock_version, ...trace });
       return row;
     });
   }

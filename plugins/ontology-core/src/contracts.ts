@@ -147,6 +147,54 @@ export interface Page<T> {
   nextOffset: number | null;
 }
 
+export const EVIDENCE_GRADE = ['constitution_proved', 'certified_rule', 'empirical_estimate'] as const;
+export type EvidenceGrade = typeof EVIDENCE_GRADE[number];
+export type Graded<T> = T & { evidence_grade: EvidenceGrade };
+
+export const NODE_KINDS = ['entity', 'rule', 'metric'] as const;
+export interface NodeTarget {
+  target_kind: typeof NODE_KINDS[number];
+  target_key: string;
+}
+export interface LockedNode extends NodeTarget {
+  id: string;
+  lock_reason: string;
+  locked_by: string;
+  locked_at: string;
+  active: boolean;
+  lock_version: number;
+}
+export interface SetNodeLockInput extends NodeTarget {
+  lock_reason?: string;
+  active: boolean;
+  lock_version?: number;
+}
+export interface ListLockedNodesInput extends Partial<NodeTarget> {
+  active?: boolean;
+  limit?: number;
+  offset?: number;
+}
+export interface PreviewDraftImpactInput {
+  draft_id: string;
+}
+export interface DraftImpact {
+  draft_id: string;
+  risk_level: 'low' | 'medium' | 'high';
+  locked_targets: Pick<LockedNode, 'target_kind' | 'target_key' | 'lock_reason'>[];
+  affected_entities_count: number;
+  affected_relations_count: number;
+  affected_metrics: Pick<MetricView, 'metric_code' | 'display_name'>[];
+  modeled_override_count: number;
+  summary: {
+    domain_id: string;
+    snippet_key: string;
+    scope: 'entity' | 'domain';
+    layer: KnowledgeLayer;
+    affected_metrics_count: number;
+    locked_targets_count: number;
+  };
+}
+
 export type KnowledgeLayer = 'modeled' | 'learned';
 export type KnowledgeDraftStatus = 'draft' | 'approved' | 'rejected' | 'archived';
 export type KnowledgeFeedbackRefType = 'entity' | 'snippet' | 'metric';
@@ -212,21 +260,23 @@ export interface MetricView {
 }
 
 export interface MetricQueryRow {
+  source_state?: string;
   dimensions: Record<string, string | null>;
   value: number;
 }
 
 export interface MetricQueryResult {
+  evidence_grade: EvidenceGrade;
   metric_code: string;
   display_name: string;
   dimensions: string[];
-  rows: MetricQueryRow[];
+  rows: Graded<MetricQueryRow>[];
 }
 
 export interface KnowledgeSearchResult {
-  entities: DirectoryEntity[];
-  snippets: KnowledgeSnippet[];
-  metrics: MetricView[];
+  entities: Graded<DirectoryEntity>[];
+  snippets: Graded<KnowledgeSnippet>[];
+  metrics: Graded<MetricView>[];
   nextOffset: number | null;
 }
 
@@ -238,6 +288,8 @@ export interface SearchKnowledgeInput {
 }
 
 export interface ProposeDraftInput {
+  target_entity_id?: string;
+  scope?: 'entity' | 'domain';
   snippet_key: string;
   domain_id: string;
   entity_ref?: string | null;
@@ -254,6 +306,7 @@ export interface ListDraftsInput {
 }
 
 export interface ReviewDraftInput {
+  override_lock?: boolean;
   id: string;
   action: DraftReviewAction;
   lock_version: number;
@@ -280,6 +333,7 @@ export interface ListMetricsInput {
 }
 
 export interface UpsertMetricViewInput {
+  override_lock?: boolean;
   metric_code: string;
   display_name: string;
   domain_id: string;

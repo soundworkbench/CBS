@@ -118,10 +118,10 @@ it('requires a privileged token owner and binds the explicit reason to issuance 
   expect(store.tables.has(TABLE.entities)).toBe(false);
   expect(store.tables.get(TABLE.confirmations)?.[0]?.status).toBe('pending');
   store.failAudit = false;
-  await expect(service.execute(operation, owner, request)).resolves.toMatchObject(payload);
+  await expect(service.execute(operation, owner, request)).resolves.toMatchObject({ ...payload, evidence_grade: 'certified_rule' });
   const entries = await audit();
   expect(entries[1]).toMatchObject({
-    action_name: operation, actor_user_id: owner.id, decision_trace_json: { ownerOverride, policyGate: failed },
+    action_name: operation, actor_user_id: owner.id, decision_trace_json: { ownerOverride, policyGate: { ...failed, evidence_grade: 'constitution_proved' } },
   });
   expect(verifyAudit(entries)).toBe(true);
   await expect(service.execute(operation, owner, request)).rejects.toMatchObject({ status: 409 });
@@ -137,7 +137,7 @@ it('isolates evaluator inputs and retains all proofs even when confirmation is o
   gate.register(input => input.actor.id === maker.id && input.payload.display_name === 'Sample' ? failed : passed);
   await expect(service.execute(operation, maker, { payload })).rejects.toThrow('Policy gate blocked');
   expect((await audit())[0]!.decision_trace_json.policyGate).toEqual({
-    ...failed, proofHash: digest([passed, failed]), proofs: [passed, failed],
+    ...failed, evidence_grade: 'constitution_proved', proofHash: digest([passed, failed]), proofs: [passed, failed],
   });
   await expect(service.execute(operation, owner, { payload, ownerOverride })).rejects.toMatchObject({ status: 409 });
 });
@@ -165,6 +165,6 @@ it('rechecks concurrent approvals in the transaction and records the successful 
   expect(results.find(r => r.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
   const entries = await audit();
   expect(entries).toHaveLength(2);
-  expect(entries[1]!.decision_trace_json.policyGate).toEqual(passed);
+  expect(entries[1]!.decision_trace_json.policyGate).toEqual({ ...passed, evidence_grade: 'constitution_proved' });
   expect(verifyAudit(entries)).toBe(true);
 });
