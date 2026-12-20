@@ -13,6 +13,21 @@ export default defineCollection({
   ],
   fields: [
     {
+      name: 'source', type: 'string', allowNull: false, defaultValue: 'rd_test', interface: 'select',
+      uiSchema: { type: 'string', title: '问题来源', readOnly: true, enum: [
+        { value: 'rd_test', label: '研发测试' }, { value: 'production', label: '生产' },
+        { value: 'customer_rma', label: '客户退货' },
+      ] },
+    },
+    { name: 'linked_capa_no', type: 'string', interface: 'input',
+      uiSchema: { type: 'string', title: '关联 CAPA 编号', readOnly: true } },
+    { name: 'capa_closed_at', type: 'date', interface: 'datetime',
+      uiSchema: { type: 'string', title: 'CAPA 结案时间', readOnly: true } },
+    { name: 'capa_closure_summary', type: 'text', interface: 'textarea',
+      uiSchema: { type: 'string', title: 'CAPA 结案摘要', readOnly: true } },
+    { name: 'capa_idempotency_key', type: 'string', interface: 'input',
+      uiSchema: { type: 'string', title: 'CAPA 幂等键', readOnly: true } },
+    {
       type: 'string',
       name: 'issue_no',
       unique: true,

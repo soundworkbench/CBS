@@ -25,6 +25,7 @@ import { MCP_LOGGED_IN_ACTION_NAMES, MCP_TOKEN_ACTION_NAMES } from './mcp';
 import { TEST_MGMT_ACTION_NAMES } from './test-mgmt/actions';
 import { GIT_VAULT_ACTION_NAMES } from './git-vault/actions';
 import { GIT_VAULT_COLLECTION_NAMES } from './git-vault/collections';
+import { QMS_PRIVATE_TABLES } from './qms-bridge/schema';
 import { QMS_BRIDGE_ACTION_NAMES, QMS_BRIDGE_READ_ROLES } from './qms-bridge';
 import { queryCanonicalDbRoles } from './access-control/auth-resolver';
 
@@ -96,7 +97,7 @@ export const LOGGED_IN_ACTIONS = [
   ...MCP_LOGGED_IN_ACTION_NAMES,
   // Native Test Management (15 actions; ZERO public actions, ZERO hard-delete actions)
   ...TEST_MGMT_ACTION_NAMES,
-  // QMS Wave 1 Bridge actions (strict RBAC + policy gate + audit; ZERO public actions)
+  // QMS Bridge actions (strict RBAC + policy gate + audit; ZERO public actions)
   ...QMS_BRIDGE_ACTION_NAMES,
   // PLM Headless Bare Git+LFS Controlled Vault (11 actions; ZERO public actions)
   ...GIT_VAULT_ACTION_NAMES,
@@ -146,6 +147,9 @@ export function registerReadAccess(plugin: Plugin) {
   if (typeof resourcer.use === 'function') {
     resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
       const table = ctx.action?.resourceName;
+      if (QMS_PRIVATE_TABLES.includes(table)) {
+        return sendError(ctx, 403, 'FORBIDDEN', '请通过 QMS 桥接动作访问');
+      }
       if (MCP_READONLY_CONFIG_TABLES.includes(table)) {
         let actor;
         try {

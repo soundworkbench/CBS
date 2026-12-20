@@ -13,7 +13,8 @@ import {
   parseJsonStringList,
   prefetchExGuardBundle,
 } from '../bom-substitute/ex-guard-evaluator';
-import { PlmServiceError, toIso, toPlain } from '../plm/common';
+import { supplierRisks, type SupplierRisk } from './wave2';
+import { parseJsonArray, PlmServiceError, toIso, toPlain } from '../plm/common';
 import { mapEcrRow } from '../plm/ecr-mapper';
 import { createEcr } from '../plm/ecr-service';
 import { convertQualityIssueToEcr } from '../plm/quality-service';
@@ -24,6 +25,11 @@ export const QMS_BRIDGE_ACTION_NAMES = [
   'qmsCapaCreateEcr',
   'plmDocReleasesSince',
   'qmsPartSafetyProfile',
+  'qmsCapaBackfillIssue',
+  'rdIssueEscalateToQms',
+  'qmsEscalatedIssuesSince',
+  'qmsUpsertSupplierRisk',
+  'qmsSupplierRisks',
 ] as const;
 
 export const QMS_CAPA_ECR_ALLOWED_ROLES = [
@@ -137,6 +143,7 @@ export interface PlmDocReleasesSinceResponse {
 }
 
 export interface QmsPartSafetyProfile {
+  readonly supplierRisks: SupplierRisk[];
   readonly ok: true;
   readonly sapCode: string;
   readonly partFound: boolean;
@@ -639,6 +646,9 @@ export async function getQmsPartSafetyProfile(
   );
 
   const part = bundle.partsBySap.get(sapCode) ?? null;
+  const vendors = parseJsonArray<{ vendor?: unknown }>(part?.avl_json)
+    .map(entry => entry?.vendor).filter((value): value is string => typeof value === 'string' && !!value.trim());
+  const risks = await supplierRisks(db, { partSapCode: sapCode, activeOnly: true }, vendors);
   const partSignal = hasExComplianceSignal(part);
   const activeLocks = bundle.locksByPart.get(sapCode) ?? [];
   const rawActiveCerts = bundle.activeCertsByMaterial.get(sapCode) ?? [];
@@ -689,6 +699,7 @@ export async function getQmsPartSafetyProfile(
   return {
     ok: true,
     sapCode,
+    supplierRisks: risks.items,
     partFound: part !== null,
     partName: part && typeof part.name === 'string' ? part.name : null,
     isExProof,

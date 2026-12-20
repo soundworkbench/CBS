@@ -20,7 +20,9 @@ import {
   resolveCapaIdempotencyKey,
 } from './qms-bridge-service';
 
-async function requireQmsBridgeRole(
+import { wave2Actions, type BridgeHooks } from './wave2-actions';
+
+export async function requireQmsBridgeRole(
   ctx: ActionContext,
   db: Database,
   allowedRoles: readonly string[],
@@ -51,8 +53,10 @@ async function requireQmsBridgeRole(
 export function createQmsBridgeActions(
   db: Database,
   policyGate?: RdPolicyGateRegistry,
+  hooks: BridgeHooks = {},
 ): Record<string, ActionHandler> {
   return {
+    ...wave2Actions(db, requireQmsBridgeRole, policyGate, hooks),
     qmsCapaCreateEcr: async (ctx, next) => {
       try {
         const method = ctx.request?.method?.toUpperCase();
