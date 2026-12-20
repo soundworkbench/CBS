@@ -71,7 +71,7 @@ function isUserRecordDisabled(row: Record<string, any>): boolean {
  * Verifies user existence & active status when the host `users` table/collection is available.
  * If a user record is found and disabled, or if `users` exists and the user is missing, fails closed.
  */
-async function assertUserActiveIfUsersTableAvailable(
+export async function assertUserActiveIfUsersTableAvailable(
   db: Database,
   userId: string,
 ): Promise<void> {

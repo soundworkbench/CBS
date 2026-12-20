@@ -8,8 +8,12 @@ import {
 
 // The optional MCP endpoint calls domain services directly without an HTTP action actor.
 const mcp = new AsyncLocalStorage<boolean>();
+export function runInMcpChannel<T>(run: () => T): T {
+  return mcp.run(true, run);
+}
+
 export function tagMcpAction(handler: ActionHandler): ActionHandler {
-  return (ctx, next) => mcp.run(true, () => handler(ctx, () => mcp.run(false, next)));
+  return (ctx, next) => runInMcpChannel(() => handler(ctx, () => mcp.run(false, next)));
 }
 export const channelOf = (actor: Editor) => mcp.getStore() ? 'mcp' : actor.sourceChannel ?? 'workbench';
 

@@ -52,7 +52,7 @@ import {
   upsertProductVersion,
 } from '../../product-workbench/product-catalog-service';
 import { buildSnapshotFromDb } from '../../rd-service';
-import { WRITE_INVALIDATION_NAMESPACES, type RdCacheNamespace } from '../../read-cache';
+import { WRITE_INVALIDATION_NAMESPACES, type RdCacheNamespace, type RdReadCache } from '../../read-cache';
 import {
   McpServiceError,
   type McpActionKind,
@@ -1227,6 +1227,18 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => (
     return { ...result, data: sanitizeMcpRead(result.data) ?? null };
   },
 }));
+
+export async function executeMcpTool(
+  tool: McpToolDefinition, db: Database, args: Record<string, unknown>,
+  auth: McpAuthenticatedContext, signal: AbortSignal, readCache?: RdReadCache,
+) {
+  signal.throwIfAborted();
+  const result = await tool.execute(db, args, auth, signal);
+  if (tool.actionKind === 'write' && tool.invalidateNamespaces?.length) {
+    readCache?.invalidateNamespaces(tool.invalidateNamespaces);
+  }
+  return result;
+}
 
 const TOOL_BY_NAME = new Map<string, McpToolDefinition>(
   MCP_TOOLS.map((tool) => [tool.name, tool]),
