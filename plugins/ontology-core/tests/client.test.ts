@@ -60,8 +60,16 @@ it('registers platform in inset mode without duplicating shell pending counts', 
     '/platform/metrics',
   ]);
   expect(ontologyWorkbenchRegistration.settings).toEqual([
-    expect.objectContaining({ key: 'audit', path: '/platform/audit', scope: 'system' }),
+    expect.objectContaining({ key: 'audit', path: '/platform/audit', scope: 'workbench' }),
   ]);
+});
+
+it('scopes platform audit setting to workbench so it does not leak into other workbenches', () => {
+  for (const registration of [ontologyWorkbenchRegistration, platformRegistration('zh-CN'), platformRegistration('en')]) {
+    const audit = registration.settings?.find((item) => item.key === 'audit');
+    expect(audit).toMatchObject({ key: 'audit', path: '/platform/audit', scope: 'workbench' });
+    expect(registration.settings?.some((item) => item.scope === 'system')).toBe(false);
+  }
 });
 
 it('localizes conflict kinds, entity types and all audit summaries (known, missing, unknown, and en fallback)', () => {

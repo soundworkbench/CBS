@@ -24,7 +24,7 @@ export function platformRegistration(locale = organization.locale): WorkbenchReg
       { key: 'metrics', label: chinese ? '认证指标' : words.metrics, path: '/platform/metrics', icon: 'bar-chart-3' },
     ],
     settings: [
-      { key: 'audit', label: words.audit, path: '/platform/audit', scope: 'system' },
+      { key: 'audit', label: words.audit, path: '/platform/audit', scope: 'workbench' },
     ],
   };
 }
