@@ -245,9 +245,34 @@ it('shows a denial without a dead return action if there is no business workbenc
   expect(view.queryByRole('article')).toBeNull();
 });
 
-it.each(['/admin', '/signin', '/standalone', '/hub-other'])('does not claim %s as a denied workbench', location => {
+it.each(['/admin', '/signin', '/standalone', '/hub-other', '/plm-other'])('does not claim %s as a denied workbench', location => {
   mount(session, location);
   expect(document.querySelector('.sw-shell-root, [role="alert"]')).toBeNull();
+});
+
+it('renders access denied when a hub-only session visits /plm/planning/pre-research', () => {
+  const hubOnly: ShellBootstrap = {
+    ...session,
+    roles: ['hub_viewer'],
+    defaultLandingPath: '/hub',
+    domains: [{
+      id: 'hub', shortName: 'Hub', group: 'strategy', basePath: '/hub',
+      menus: [{ key: 'overview', label: 'Overview', path: '/hub' }],
+    }],
+  };
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+  const zhView = render(<WorkbenchShell session={hubOnly} api={api} location="/plm/planning/pre-research" locale="zh-CN">
+    <article>PLM content</article>
+  </WorkbenchShell>);
+  expect(el('main [role="alert"] h1').textContent).toBe('无权访问该工作台');
+  expect(zhView.queryByRole('article')).toBeNull();
+  zhView.unmount();
+
+  const enView = render(<WorkbenchShell session={hubOnly} api={api} location="/plm/planning/pre-research" locale="en-US">
+    <article>PLM content</article>
+  </WorkbenchShell>);
+  expect(enView.getByRole('alert').textContent).toContain('Access denied');
+  expect(enView.queryByRole('article')).toBeNull();
 });
 
 it('suspends both copies of the runtime palette in dark mode and restores the latest light values', async () => {
