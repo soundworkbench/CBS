@@ -34,7 +34,7 @@ for (const file of [...jsFiles, ...cssFiles]) {
   assert(HASHED_ASSET_PATTERN.test(file), `Asset filename lacks content hash: ${file}`);
 }
 
-for (const domainChunk of ['HubView', 'PlanningView', 'InsightsView', 'RdView', 'PlatformView']) {
+for (const domainChunk of ['HubView', 'PlanningView', 'InsightsView', 'RdView', 'PlatformView', 'BlueprintView']) {
   assert(
     jsFiles.some((file) => file.startsWith(`${domainChunk}-`)),
     `Missing dedicated lazy chunk for ${domainChunk}. Found: ${jsFiles.join(', ')}`,

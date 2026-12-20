@@ -17,6 +17,7 @@ vi.mock('../src/view-loaders', () => ({
   InsightsView: () => null,
   PlatformView: () => null,
   QmsView: () => null,
+  BlueprintView: () => null,
 }));
 
 const hub: WorkbenchDomain = {

@@ -13,6 +13,7 @@ vi.mock('../src/view-loaders', () => ({
   InsightsView: () => null,
   PlatformView: () => null,
   QmsView: () => null,
+  BlueprintView: () => null,
 }));
 
 import { WorkbenchAppShell } from '../src/App';

@@ -7,6 +7,7 @@ const loaders = {
   rd: () => import('./views/RdView'),
   platform: () => import('./views/PlatformView'),
   qms: () => import('./views/QmsView'),
+  blueprint: () => import('./views/BlueprintView'),
 };
 
 export function preloadView(domainId: string) {
@@ -19,3 +20,4 @@ export const InsightsView = lazy(loaders.insights);
 export const RdView = lazy(loaders.rd);
 export const PlatformView = lazy(loaders.platform);
 export const QmsView = lazy(loaders.qms);
+export const BlueprintView = lazy(loaders.blueprint);
