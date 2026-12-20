@@ -388,6 +388,10 @@ const settingIcons = new Map<string, LucideIcon>([
 ]);
 const themeIcons = { system: Monitor, light: Sun, dark: Moon } as const;
 
+function isLegacyMcpSetting(item: Setting): boolean {
+  return item.key === 'mcp' || item.key === 'mcp-access' || /(?:^|\/)mcp(?:[/?#]|$)/i.test(item.path);
+}
+
 function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain) {
   // Only bootstrap settings have passed the server's visibility checks.
   const local = current?.settings ?? [];
@@ -396,6 +400,7 @@ function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain) {
     item.scope === 'system' && !consolidated.has(item.key)) ?? []);
   const sections: Record<'tools' | 'admin', Setting[]> = { tools: [], admin: [] };
   for (const item of [...local.filter(item => item.scope !== 'system'), ...system]) {
+    if (isLegacyMcpSetting(item)) continue;
     const section = item.section ?? (item.scope === 'system' ? 'admin' : 'tools');
     sections[section].push(item);
   }

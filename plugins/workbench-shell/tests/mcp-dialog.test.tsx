@@ -268,6 +268,72 @@ describe('MCP access dialog in WorkbenchShell', () => {
     expect(auditPanel.textContent).not.toMatch(/\b(?:401|403|404|500|504)\b/);
   });
 
+  it('suppresses legacy domain MCP settings in the sidebar user menu while preserving other settings and opening the unified dialog', async () => {
+    const mcpListKeys = vi.fn(async (): Promise<ShellMcpKeysResponse> => ({
+      items: [makeKey()],
+      total: 1,
+      activeCount: 1,
+    }));
+    const session: ShellBootstrap = {
+      viewerKey: '1',
+      roles: ['member'],
+      domains: [
+        {
+          id: 'plm',
+          shortName: '研发 PLM',
+          group: 'core-process',
+          basePath: '/plm',
+          menus: [],
+          settings: [
+            { key: 'mcp', label: 'MCP 接入', path: '/plm/settings/mcp', scope: 'workbench', section: 'tools' },
+            { key: 'mcp-access', label: '旧版 MCP 接入', path: '/plm/settings/keys', scope: 'workbench', section: 'tools' },
+            { key: 'legacy-mcp-route', label: '研发 MCP', path: '/rd/mcp', scope: 'workbench', section: 'tools' },
+            { key: 'blueprint', label: '系统蓝图', path: '/plm/settings/blueprint', scope: 'workbench', section: 'tools', icon: 'map' },
+          ],
+        },
+      ],
+      defaultLandingPath: '/plm',
+      preferences: { defaultHome: null, favorites: [], theme: 'system' },
+      pending: { count: 0, items: [] },
+    };
+    const api: ShellApi = {
+      search: vi.fn(async () => []),
+      save: vi.fn(async (changes: Partial<ShellPreferences>) => ({ ...session.preferences, ...changes })),
+      signOut: vi.fn(async () => undefined),
+      mcpListKeys,
+    };
+
+    render(
+      <WorkbenchShell session={session} api={api} location="/plm" locale="zh-CN">
+        <article>PLM Content</article>
+      </WorkbenchShell>,
+    );
+
+    const user = userEvent.setup();
+    await user.click(el('.sw-nav-user'));
+
+    const menu = el('[role="dialog"].sw-user-menu');
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+    expect(menu.querySelector('.lucide-chevron-right')).toBeNull();
+
+    const menuItems = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'));
+    expect(menuItems.map(node => node.textContent)).toEqual(['偏好设置', 'MCP 接入', '系统蓝图']);
+
+    const mcpMatches = screen.getAllByText('MCP 接入');
+    expect(mcpMatches).toHaveLength(1);
+    expect(menu.querySelector('a[href="/plm/settings/mcp"]')).toBeNull();
+    expect(menu.querySelector('a[href="/plm/settings/keys"]')).toBeNull();
+    expect(menu.querySelector('a[href="/rd/mcp"]')).toBeNull();
+
+    const blueprintLink = menu.querySelector('a[href="/plm/settings/blueprint"]');
+    expect(blueprintLink?.textContent).toBe('系统蓝图');
+
+    await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.querySelector('[data-slot="mcp-endpoint"]')?.textContent).toBe(`${window.location.origin}/mcp`);
+    await waitFor(() => expect(mcpListKeys).toHaveBeenCalled());
+  });
+
   it('shows friendly empty notice when audit endpoint denies non-admin access', async () => {
     const { user, mcpListAudit } = setup({ roles: ['member'], audit: 'forbidden' });
     await user.click(el('.sw-nav-user'));
