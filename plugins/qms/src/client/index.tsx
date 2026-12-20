@@ -48,12 +48,15 @@ const DeferredInspectionsPage = deferPanel<QmsPageProps>(loadDefaultComponent('i
 const DeferredNcrPage = deferPanel<QmsPageProps>(loadDefaultComponent('ncr', 'NcrPage'));
 const DeferredCapaPage = deferPanel<QmsPageProps>(loadDefaultComponent('capa', 'CapaPage'));
 const DeferredScarPage = deferPanel<QmsPageProps>(loadDefaultComponent('scar', 'ScarPage'));
+const DeferredSupplierQualityPage = deferPanel<QmsPageProps>(
+  loadDefaultComponent('supplier-quality', 'SupplierQualityPage'),
+);
 const DeferredTrainingPage = deferPanel<QmsPageProps>(loadDefaultComponent('training', 'TrainingPage'));
 const DeferredBlueprintPage = deferPanel<SystemBlueprintPageProps>(
   loadDefaultComponent('blueprint', 'SystemBlueprintPage'),
 );
 
-type QmsRouteKey = 'dashboard' | 'rma' | 'inspections' | 'ncr' | 'capa' | 'scar' | 'training' | 'overview';
+type QmsRouteKey = Exclude<keyof typeof QMS_ROUTES, 'root'>;
 
 function resolveRouteKey(pathname: string): QmsRouteKey {
   const normalized = pathname.replace(/\/+$/, '') || QMS_ROUTES.root;
@@ -63,6 +66,7 @@ function resolveRouteKey(pathname: string): QmsRouteKey {
   if (normalized === QMS_ROUTES.ncr) return 'ncr';
   if (normalized === QMS_ROUTES.capa) return 'capa';
   if (normalized === QMS_ROUTES.scar) return 'scar';
+  if (normalized === QMS_ROUTES.supplierQuality) return 'supplierQuality';
   if (normalized === QMS_ROUTES.training) return 'training';
   return 'dashboard';
 }
@@ -75,6 +79,7 @@ const ROUTE_PRELOADERS: Readonly<Record<string, () => Promise<unknown>>> = {
   [QMS_ROUTES.ncr]: () => DeferredNcrPage.preload(),
   [QMS_ROUTES.capa]: () => DeferredCapaPage.preload(),
   [QMS_ROUTES.scar]: () => DeferredScarPage.preload(),
+  [QMS_ROUTES.supplierQuality]: () => DeferredSupplierQualityPage.preload(),
   [QMS_ROUTES.training]: () => DeferredTrainingPage.preload(),
   [QMS_ROUTES.overview]: () => DeferredBlueprintPage.preload(),
 };
@@ -121,6 +126,9 @@ export function QmsRouteContainer({ route }: { route?: QmsRouteKey }) {
     case 'scar':
       content = <DeferredScarPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
+    case 'supplierQuality':
+      content = <DeferredSupplierQualityPage roleLabel={roleLabel} capabilities={capabilities} />;
+      break;
     case 'training':
       content = <DeferredTrainingPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
@@ -153,6 +161,7 @@ function addQmsRoutes(router: ClientApplication['router']) {
     ['qms-ncr', QMS_ROUTES.ncr, 'ncr'],
     ['qms-capa', QMS_ROUTES.capa, 'capa'],
     ['qms-scar', QMS_ROUTES.scar, 'scar'],
+    ['qms-supplier-quality', QMS_ROUTES.supplierQuality, 'supplierQuality'],
     ['qms-training', QMS_ROUTES.training, 'training'],
     ['qms-overview', QMS_ROUTES.overview, 'overview'],
   ];

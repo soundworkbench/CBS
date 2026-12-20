@@ -24,6 +24,7 @@
     "proofs": "src/client/pages/DashboardProofsPanel.tsx",
     "rma": "src/client/pages/RmaPage.tsx",
     "scar": "src/client/pages/ScarPage.tsx",
+    "supplier-quality": "src/client/pages/SupplierQualityPage.tsx",
     "training": "src/client/pages/TrainingPage.tsx"
   },
   "scripts": {

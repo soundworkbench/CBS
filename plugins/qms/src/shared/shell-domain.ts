@@ -6,7 +6,7 @@ import {
   type ShellSearchResult,
   type WorkbenchRegistration,
 } from '../../../workbench-shell/src/shared/registration';
-import { QMS_ALL_ACCESS_ROLES } from './roles';
+import { QMS_ALL_ACCESS_ROLES, QMS_INSPECTION_READ_ROLES } from './roles';
 
 export const QMS_WORKBENCH_ICON = 'shield-check' as const;
 
@@ -18,6 +18,7 @@ export const QMS_ROUTES = {
   ncr: '/qms/ncr',
   capa: '/qms/capa',
   scar: '/qms/scar',
+  supplierQuality: '/qms/supplier-quality',
   training: '/qms/training',
   overview: '/qms/overview',
 } as const;
@@ -72,6 +73,13 @@ const QMS_SEARCH_CATALOG: readonly QmsSearchEntry[] = [
     path: QMS_ROUTES.scar,
     detail: '供应质量 · 供应商异常整改闭环',
     keywords: ['供应改善', '供应质量', '供应商', '整改', 'scar'],
+  },
+  {
+    id: 'qms:supplier-quality',
+    label: '供应绩效',
+    path: QMS_ROUTES.supplierQuality,
+    detail: '供应质量 · 绩效评分与冻结审批',
+    keywords: ['供应商', '评分', '风险预警', '优选冻结', '绩效'],
   },
   {
     id: 'qms:training',
@@ -238,7 +246,7 @@ export const QMS_SHELL_DOMAIN = {
   shortName: '质量',
   group: 'core-process',
   basePath: QMS_ROUTES.root,
-  requiredRoles: [...QMS_ALL_ACCESS_ROLES],
+  requiredRoles: [...new Set([...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES])],
   menus: [
     {
       key: 'summary',
@@ -268,6 +276,7 @@ export const QMS_SHELL_DOMAIN = {
       icon: 'package-check',
       children: [
         { key: 'scar', label: '供应改善', path: QMS_ROUTES.scar },
+        { key: 'supplier-quality', label: '供应绩效', path: QMS_ROUTES.supplierQuality },
       ],
     },
     {

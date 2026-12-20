@@ -1,22 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { canonicalizeJson } from '../../shared/canonicalizeJson';
-import type { QmsDecisionProof, QmsProofVerification } from '../../shared/inspection';
+import type { QmsDecisionProof } from '../../shared/inspection';
 import type { QmsRmaCase, QmsRmaExternalReport } from '../../shared/rma';
 import { fetchQmsDecisionProofDetail } from '../api';
-import { DecisionProofBlock, formatIsoDateTime } from '../components/DecisionProofBlock';
+import { DecisionProofBlock, formatIsoDateTime, verifyOffline } from '../components/DecisionProofBlock';
 import { blameLabels, errorMessage } from './rmaLabels';
-
-async function verifyOffline(proof: QmsDecisionProof): Promise<QmsProofVerification> {
-  if (!globalThis.crypto?.subtle) throw new Error('请在安全上下文中离线验签');
-  const { id, canonicalSha256: expectedSha256, ...payload } = proof;
-  const bytes = new TextEncoder().encode(canonicalizeJson(payload));
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const actualSha256 = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
-  return {
-    valid: actualSha256 === expectedSha256, expectedSha256, actualSha256,
-    ruleVersion: proof.ruleVersion, trustLevel: proof.trustLevel,
-  };
-}
 
 // Only a proof for this exact customer-facing snapshot can be verified or exported.
 function reportProof(proof: QmsDecisionProof, item: QmsRmaCase, report: QmsRmaExternalReport) {

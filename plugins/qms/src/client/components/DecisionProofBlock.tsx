@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { canonicalizeJson } from '../../shared/canonicalizeJson';
 import { CheckCircle2, Download, ShieldCheck, ShieldX } from 'lucide-react';
 import {
   Alert,
@@ -16,6 +17,18 @@ import {
   type QmsProofVerification,
   type QmsTrustLevel,
 } from '../../shared/inspection';
+
+export async function verifyOffline(proof: QmsDecisionProof): Promise<QmsProofVerification> {
+  if (!globalThis.crypto?.subtle) throw new Error('请在安全上下文中离线验签');
+  const { id, canonicalSha256: expectedSha256, ...payload } = proof;
+  const bytes = new TextEncoder().encode(canonicalizeJson(payload));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const actualSha256 = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+  return {
+    valid: actualSha256 === expectedSha256, expectedSha256, actualSha256,
+    ruleVersion: proof.ruleVersion, trustLevel: proof.trustLevel,
+  };
+}
 
 export function trustLevelTone(level: QmsTrustLevel): 'ok' | 'info' | 'warn' {
   if (level === 'constitutional_proven') return 'ok';
@@ -58,6 +71,7 @@ export interface DecisionProofBlockProps {
   readonly onVerify: (proof: QmsDecisionProof) => Promise<QmsProofVerification>;
   readonly onExport?: (proof: QmsDecisionProof) => void;
   readonly showSnapshots?: boolean;
+  readonly allowOffline?: boolean;
   readonly verifyLabel?: string;
   readonly exportLabel?: string;
 }
@@ -69,6 +83,7 @@ export function DecisionProofBlock({
   onVerify,
   onExport = downloadProofJson,
   showSnapshots = true,
+  allowOffline = false,
   verifyLabel = '复算验签',
   exportLabel = '导出凭证 (.json)',
 }: DecisionProofBlockProps) {
@@ -76,12 +91,13 @@ export function DecisionProofBlock({
   const [verification, setVerification] = useState<QmsProofVerification | null>(null);
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
-  const handleVerify = async () => {
+  const handleVerify = async (verify = onVerify) => {
     if (!proof) return;
     setVerifying(true);
     setVerifyError(null);
+    setVerification(null);
     try {
-      const res = await onVerify(proof);
+      const res = await verify(proof);
       setVerification(res);
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : '复算验签失败，请稍后重试');
@@ -171,6 +187,8 @@ export function DecisionProofBlock({
           <ShieldCheck size={14} aria-hidden />
           {verifying ? '正在复算验签…' : verifyLabel}
         </Button>
+        {allowOffline && <Button type="button" size="sm" variant="outline" disabled={verifying}
+          onClick={() => void handleVerify(verifyOffline)}>离线验签复算</Button>}
         <Button
           type="button"
           size="sm"

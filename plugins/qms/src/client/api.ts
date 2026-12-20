@@ -1,3 +1,4 @@
+import type { QmsSupplierFreeze, QmsSupplierScorecard } from '../shared/supplierQuality';
 import type { QmsRmaCase, QmsRmaExternalReport, QmsRmaSyncEvent } from '../shared/rma';
 import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
 import type { QmsCapabilities } from '../shared/roles';
@@ -831,5 +832,67 @@ export function syncPlmEscalatedIssues() {
 export function backfillPlmQualityIssue(capaId: number) {
   return requestJson<{ deferred: boolean; idempotent?: boolean }>(
     '/api/qmsWorkbench:backfillPlmQualityIssue', { method: 'POST', body: { capaId } },
+  );
+}
+
+type SupplierPage = { page?: number; pageSize?: number };
+
+export function listSupplierScorecards(
+  params: SupplierPage & Partial<Pick<QmsSupplierScorecard, 'periodKey' | 'grade' | 'supplierName' | 'supplierCode'>>,
+  signal?: AbortSignal,
+) {
+  return requestJson<QmsPaginatedResult<QmsSupplierScorecard>>(
+    `/api/qmsWorkbench:listSupplierScorecards${buildQuery(params)}`, { signal },
+  );
+}
+
+export function getSupplierScorecard(id: number, signal?: AbortSignal) {
+  return requestJson<{ item: QmsSupplierScorecard }>(
+    `/api/qmsWorkbench:getSupplierScorecard${buildQuery({ id })}`, { signal },
+  );
+}
+
+export function computeSupplierScorecards(body: { periodKey: string }) {
+  return requestJson<{ periodKey: string; items: QmsSupplierScorecard[]; total: number }>(
+    '/api/qmsWorkbench:computeSupplierScorecards', { method: 'POST', body },
+  );
+}
+
+export function listSupplierFreezes(
+  params: SupplierPage & Partial<Pick<QmsSupplierFreeze, 'status' | 'plmSyncStatus' | 'scorecardId' | 'supplierCode'>>,
+  signal?: AbortSignal,
+) {
+  return requestJson<QmsPaginatedResult<QmsSupplierFreeze>>(
+    `/api/qmsWorkbench:listSupplierFreezes${buildQuery(params)}`, { signal },
+  );
+}
+
+export type SupplierFreezeRequest = Pick<QmsSupplierFreeze,
+  'supplierCode' | 'supplierName' | 'reason' | 'targetRiskLevel' | 'freezePreferred'> &
+  Partial<Pick<QmsSupplierFreeze, 'scorecardId' | 'partSapCode'>>;
+
+export function createSupplierFreeze(body: SupplierFreezeRequest) {
+  return requestJson<{ item: QmsSupplierFreeze }>('/api/qmsWorkbench:createSupplierFreeze', { method: 'POST', body });
+}
+
+export function decideSupplierFreeze(
+  body: Pick<QmsSupplierFreeze, 'id' | 'rowVersion'> & { decision: 'approved' | 'rejected' },
+) {
+  return requestJson<{ item: QmsSupplierFreeze }>('/api/qmsWorkbench:decideSupplierFreeze', { method: 'POST', body });
+}
+
+export interface PlmSupplierRisk {
+  id: number;
+  supplierCode: string;
+  partSapCode?: string | null;
+  riskLevel: QmsSupplierScorecard['plmRiskLevel'];
+  freezePreferred?: boolean;
+  active?: boolean;
+  reason?: string;
+}
+
+export function listPlmSupplierRisks(params: { supplierCode: string; activeOnly?: boolean }, signal?: AbortSignal) {
+  return requestJson<{ items: PlmSupplierRisk[]; degraded: boolean }>(
+    `/api/qmsWorkbench:listPlmSupplierRisks${buildQuery(params)}`, { signal },
   );
 }

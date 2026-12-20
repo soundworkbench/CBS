@@ -137,6 +137,7 @@ export interface QmsCapabilities {
   readonly canManageScar: boolean;
   readonly canManageTraining: boolean;
   readonly canManageInspections: boolean;
+  readonly canApproveFreeze: boolean;
   readonly canReadAuditLogs: boolean;
 }
 
@@ -155,6 +156,7 @@ export const EMPTY_QMS_CAPABILITIES: QmsCapabilities = {
   canManageScar: false,
   canManageTraining: false,
   canManageInspections: false,
+  canApproveFreeze: false,
   canReadAuditLogs: false,
 };
 
@@ -191,6 +193,7 @@ export function computeQmsCapabilities(
     canManageScar: isAdmin || isQaMgr || isSqe,
     canManageTraining: isAdmin || isQaMgr || isDocCtrl,
     canManageInspections: QMS_INSPECTION_WRITE_ROLES.some(role => set.has(role)),
+    canApproveFreeze: isAdmin,
     canReadAuditLogs: isAdmin || isQaMgr,
   };
 }
