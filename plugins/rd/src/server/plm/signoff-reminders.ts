@@ -133,7 +133,7 @@ export async function runReminders(db: Database, trigger: Trigger,
           result.skipped++;
           continue;
         }
-        const path = '/rd/plm/ecn/signoff/' + encodeURIComponent(ecr.ecrNo);
+        const path = '/plm/plm/ecn/signoff/' + encodeURIComponent(ecr.ecrNo);
         const deepLink = new URL(path, env.RD_APP_BASE_URL || getOrgConfig().defaultHostUrl).href;
         const outcome = await dispatchFeishuCardSafely(db, {
           dedupeKey: JSON.stringify(['ecr', day, ecr.id, node.nodeId]),

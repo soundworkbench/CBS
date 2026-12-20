@@ -184,7 +184,7 @@ export function FeishuSunsetTab({ report, loading, error, onRefresh, children }:
             const item = report.checks.find(c => c.key === key);
             const [text, tone] = status[item?.status ?? 'unverified'];
             return <TableRow key={key} data-testid={'sunset-check-' + key}>
-              <TableCell><a className="underline" href={'/rd/ipd/' + target}>{label}</a></TableCell>
+              <TableCell><a className="underline" href={'/plm/ipd/' + target}>{label}</a></TableCell>
               <TableCell><StatusPill tone={tone}>{text}</StatusPill></TableCell>
               <TableCell>{item?.dataVerified ? item.attainmentRate + '%' : '—'}</TableCell>
               <TableCell>{item?.evidenceText ?? '暂无证据'}</TableCell>

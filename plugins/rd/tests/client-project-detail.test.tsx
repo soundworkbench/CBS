@@ -534,14 +534,14 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     fireEvent.click(screen.getByRole('button', { name: /示例声学模组项目 A/ }));
     expect(container.querySelector('[data-project-detail-page="PRJ-ALPHA-1"]')).toBeTruthy();
 
-    expect(window.location.pathname).toBe('/rd/ipd/projects/' + nativeProject.id);
+    expect(window.location.pathname).toBe('/plm/ipd/projects/' + nativeProject.id);
 
     // Return via topbar back button -> restores board view & search filter
     fireEvent.click(container.querySelector('[data-project-back="true"]')!);
     expect(container.querySelector('[data-ptab="board"][data-state="active"]')).toBeTruthy();
     const restoredSearch = screen.getByRole('searchbox', { name: '搜索项目' }) as HTMLInputElement;
     expect(restoredSearch.value).toBe('Alpha');
-    expect(window.location.pathname).toBe('/rd/ipd/projects');
+    expect(window.location.pathname).toBe('/plm/ipd/projects');
     fireEvent.keyDown(screen.getByRole('tab', { name: '甘特图' }), { key: 'Enter' });
     fireEvent.click(screen.getByText('L3 明细'));
     const row = await screen.findByText(/^样机联调与固件集成/);
@@ -553,7 +553,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     const refreshed = render(<NavigationHost />);
     expect(refreshed.container.querySelector('[data-project-detail-page]')?.getAttribute('data-project-detail-page')).toBe(nativeProject.id);
     fireEvent.click(refreshed.container.querySelector('[data-project-back]')!);
-    expect(window.location.pathname).toBe('/rd/ipd/projects');
+    expect(window.location.pathname).toBe('/plm/ipd/projects');
   });
 
   it('includes unified motion easing, GPU light-flow animations, high-z solid sheet, and prefers-reduced-motion disablement without legacy tokens or hex colors', () => {

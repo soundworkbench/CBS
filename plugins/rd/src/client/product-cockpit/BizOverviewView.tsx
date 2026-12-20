@@ -170,7 +170,7 @@ function DualTabTrendChart({
           </div>
         </div>
         {tab === 'hours' && (
-          <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/timesheet')}>
+          <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/plm/ipd/timesheet')}>
             工时台账
             <ArrowUpRight size={13} aria-hidden />
           </Button>
@@ -258,7 +258,7 @@ function IpdFiveStageFunnel({
           <h2 className="ck-t">IPD 5 阶段在研漏斗</h2>
           <span className="ck-m">共 {summary.deliveryHealth.activeProjectsTotal} 个在研项目 · 点击阶段筛选项目</span>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/projects')}>
+        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/plm/ipd/projects')}>
           全部项目
           <ArrowUpRight size={13} aria-hidden />
         </Button>
@@ -273,7 +273,7 @@ function IpdFiveStageFunnel({
               type="button"
               className="ck-funnel-row"
               data-testid={`ck-funnel-${item.stage}`}
-              onClick={() => onNavigatePath?.(`/rd/ipd/projects?stage=${encodeURIComponent(item.stage)}`)}
+              onClick={() => onNavigatePath?.(`/plm/ipd/projects?stage=${encodeURIComponent(item.stage)}`)}
             >
               <span className="ck-funnel-stage">{item.stage}</span>
               <div className="ck-funnel-track" aria-hidden="true">
@@ -323,7 +323,7 @@ function ProductLinesLifecycleChart({
           <h2 className="ck-t">5 大产品线生命周期分布</h2>
           <span className="ck-m">电声 / 声像 / 噪声 / 数采 / 传感 规范口径</span>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/biz/products')}>
+        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/plm/biz/products')}>
           全部产品
           <ArrowUpRight size={13} aria-hidden />
         </Button>
@@ -390,7 +390,7 @@ function HoursDonutAndRanking({
           <h2 className="ck-t">近 30 天研发工时分布</h2>
           <span className="ck-m">按 5 大产品线实记工时占比排序</span>
         </div>
-        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/timesheet')}>
+        <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/plm/ipd/timesheet')}>
           工时明细
           <ArrowUpRight size={13} aria-hidden />
         </Button>
@@ -771,7 +771,7 @@ function Cockpit({
             <section className="ck-card" data-testid="ck-action-reviews" aria-label="近期评审与延期预警">
               <div className="ck-h">
                 <h2 className="ck-t">近期评审与延期预警</h2>
-                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/reviews')}>
+                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/plm/ipd/reviews')}>
                   查看全部
                   <ArrowUpRight size={13} aria-hidden />
                 </Button>
@@ -789,7 +789,7 @@ function Cockpit({
                         style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
                         onClick={() =>
                           onNavigatePath?.(
-                            `/rd/ipd/reviews?q=${encodeURIComponent(item.projectName || item.title)}`,
+                            `/plm/ipd/reviews?q=${encodeURIComponent(item.projectName || item.title)}`,
                           )
                         }
                       >
@@ -812,7 +812,7 @@ function Cockpit({
             <section className="ck-card" data-testid="ck-action-insights" aria-label="待决策洞察建议">
               <div className="ck-h">
                 <h2 className="ck-t">待决策洞察建议</h2>
-                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/insights')}>
+                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/plm/insights')}>
                   查看全部
                   <ArrowUpRight size={13} aria-hidden />
                 </Button>
@@ -829,7 +829,7 @@ function Cockpit({
                         data-testid={`ck-insight-item-${item.id}`}
                         style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
                         onClick={() =>
-                          onNavigatePath?.(`/rd/insights?q=${encodeURIComponent(item.title)}`)
+                          onNavigatePath?.(`/plm/insights?q=${encodeURIComponent(item.title)}`)
                         }
                       >
                         <div className="ck-list-main">
@@ -851,7 +851,7 @@ function Cockpit({
             <section className="ck-card" data-testid="ck-action-risks" aria-label="工程与合规风险">
               <div className="ck-h">
                 <h2 className="ck-t">工程与合规风险</h2>
-                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/rd/ipd/risks')}>
+                <Button variant="ghost" size="sm" onClick={() => onNavigatePath?.('/plm/ipd/risks')}>
                   查看全部
                   <ArrowUpRight size={13} aria-hidden />
                 </Button>
@@ -870,8 +870,8 @@ function Cockpit({
                         onClick={() =>
                           onNavigatePath?.(
                             item.category === 'cert'
-                              ? '/rd/plm/quality?subTab=certs'
-                              : `/rd/ipd/risks?q=${encodeURIComponent(item.title)}`,
+                              ? '/plm/plm/quality?subTab=certs'
+                              : `/plm/ipd/risks?q=${encodeURIComponent(item.title)}`,
                           )
                         }
                       >

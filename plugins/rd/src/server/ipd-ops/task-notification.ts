@@ -44,7 +44,7 @@ async function send(db: Database, task: Row) {
   const current = toPlain(await db.getCollection('rd_ipd_tasks')!.model.findOne({ where: { id: task.id } }));
   if (current.deleted_at || current.source_system !== 'native' || identity(current) !== identity(task) ||
       current.lock_version !== task.lock_version) return 'superseded';
-  const deepLink = new URL('/rd/ipd/tasks', process.env.RD_APP_BASE_URL || getOrgConfig().defaultHostUrl).href;
+  const deepLink = new URL('/plm/ipd/tasks', process.env.RD_APP_BASE_URL || getOrgConfig().defaultHostUrl).href;
   const outcome = await dispatchFeishuCardSafely(db, {
     dedupeKey: JSON.stringify(['task_assignment', task.id, task.lock_version]),
     entityType: 'task', entityId: String(task.id), escalationLevel: 'L1_soon',

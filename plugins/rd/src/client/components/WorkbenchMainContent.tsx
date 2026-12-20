@@ -498,7 +498,7 @@ function renderPanel(props: WorkbenchMainContentProps) {
         onOpenProjectReview={props.onOpenProjectReview}
         onNavigateToIssues={(pid) =>
           props.onNavigatePath?.(
-            pid ? `/rd/ipd/issues?projectId=${encodeURIComponent(pid)}` : '/rd/ipd/issues',
+            pid ? `/plm/ipd/issues?projectId=${encodeURIComponent(pid)}` : '/plm/ipd/issues',
           )
         }
         onToast={props.onToast}

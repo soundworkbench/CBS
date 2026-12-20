@@ -264,7 +264,7 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
     if (shellEnabled) {
       expect(shell.register).toHaveBeenCalledOnce();
       const [registration] = shell.register.mock.calls[0]!;
-      expect(registration).toMatchObject({ id: 'rd', basePath: '/rd', legacyPaths: ['/rd-workbench'] });
+      expect(registration).toMatchObject({ id: 'rd', basePath: '/plm', legacyPaths: ['/rd', '/rd-workbench'] });
       expect(registration).toEqual(RD_SHELL_DOMAIN);
       expect(registration).not.toHaveProperty('searchAdapter');
       expect(registration).not.toHaveProperty('pendingCountAdapter');
@@ -272,10 +272,13 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
       expect(shell.register).not.toHaveBeenCalled();
     }
     expect(routes).toEqual([
+      { name: 'plm-shell', path: '/plm' },
+      { name: 'plm-shell-subpath', path: '/plm/*' },
       { name: 'rd-shell', path: '/rd' },
       { name: 'rd-shell-subpath', path: '/rd/*' },
       { name: 'rd-workbench', path: '/rd-workbench' },
       { name: 'rd-workbench-tab', path: '/rd-workbench/:tab' },
+      { name: 'rd-workbench-subpath', path: '/rd-workbench/*' },
     ]);
     expect(Object.keys(components).sort()).toEqual([
       'RdCreateProjectWizard', 'RdTrGatePanel', 'RdEditableNodeDrawer', 'RdIntelIntakePanel',
@@ -325,6 +328,7 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
     expect(legacy.mock.calls[1]![0].menus.every((item) => !('children' in item))).toBe(true);
     expect(legacy.mock.calls[1]![0].menus).toEqual(RD_SHELL_DOMAIN.menus.map(({ key, label, path }) => ({ key, label, path })));
     expect(allCode).not.toMatch(/cs-tabs?-line/);
+    expect(add).toHaveBeenCalledWith('plm-shell-subpath', expect.objectContaining({ path: '/plm/*' }));
     expect(add).toHaveBeenCalledWith('rd-shell-subpath', expect.objectContaining({ path: '/rd/*' }));
   });
 

@@ -231,8 +231,8 @@ describe('project roadmap and list', () => {
   });
 });
 
-it.each(['/rd/ipd/flow', '/rd-workbench/flow'])('redirects %s to the default list', pathname => {
-  expect(legacyRdTarget(pathname)).toBe('/rd/ipd/projects');
+it.each(['/rd/ipd/flow', '/plm/ipd/flow', '/rd-workbench/flow'])('redirects %s to the default list', pathname => {
+  expect(legacyRdTarget(pathname)).toBe('/plm/ipd/projects');
   expect(readInitialRoute(undefined, { pathname, hash: '' })).toMatchObject({ nav: 'projects', projTab: 'list' });
 });
 

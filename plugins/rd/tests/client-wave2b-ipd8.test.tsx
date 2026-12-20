@@ -97,40 +97,40 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect('defaultCollapsed' in engMenu!).toBe(false);
 
     expect(bizMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['biz-overview', '经营总览', '/rd/biz/overview'],
-      ['biz-products', '产品目录', '/rd/biz/products'],
-      ['biz-growth', '上市增长', '/rd/biz/growth'],
+      ['biz-overview', '经营总览', '/plm/biz/overview'],
+      ['biz-products', '产品目录', '/plm/biz/products'],
+      ['biz-growth', '上市增长', '/plm/biz/growth'],
     ]);
     expect(planMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['insights', '机会洞察', '/rd/plan/insights'],
-      ['plan-portfolio', '投资组合', '/rd/plan/portfolio'],
-      ['plan-roadmap', '产品路标', '/rd/plan/roadmap'],
-      ['plan-business-case', '商业论证', '/rd/plan/business-case'],
+      ['insights', '机会洞察', '/plm/plan/insights'],
+      ['plan-portfolio', '投资组合', '/plm/plan/portfolio'],
+      ['plan-roadmap', '产品路标', '/plm/plan/roadmap'],
+      ['plan-business-case', '商业论证', '/plm/plan/business-case'],
     ]);
     expect(devMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['projects', '项目清单', '/rd/ipd/projects'],
-      ['tasks', '研发任务', '/rd/ipd/tasks'],
-      ['risks', '项目风险', '/rd/ipd/risks'],
-      ['issues', '问题缺陷', '/rd/ipd/issues'],
-      ['tests', '测试验证', '/rd/ipd/tests'],
-      ['reviews', '阶段评审', '/rd/ipd/reviews'],
-      ['schedule', '人员排期', '/rd/ipd/schedule'],
-      ['timesheet', '研发工时', '/rd/ipd/timesheet'],
+      ['projects', '项目清单', '/plm/ipd/projects'],
+      ['tasks', '研发任务', '/plm/ipd/tasks'],
+      ['risks', '项目风险', '/plm/ipd/risks'],
+      ['issues', '问题缺陷', '/plm/ipd/issues'],
+      ['tests', '测试验证', '/plm/ipd/tests'],
+      ['reviews', '阶段评审', '/plm/ipd/reviews'],
+      ['schedule', '人员排期', '/plm/ipd/schedule'],
+      ['timesheet', '研发工时', '/plm/ipd/timesheet'],
     ]);
     expect(engMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
-      ['plm-parts', '物料器件', '/rd/plm/parts'],
-      ['plm-bom', '工程BOM', '/rd/plm/bom'],
-      ['plm-cad', '受控图档', '/rd/plm/docs'],
-      ['plm-ecn', '工程变更', '/rd/plm/changes'],
-      ['eng-prototypes', '样机试制', '/rd/eng/prototypes'],
-      ['eng-certs', '合规认证', '/rd/eng/certs'],
-      ['eng-reuse', '平台复用', '/rd/eng/reuse'],
+      ['plm-parts', '物料器件', '/plm/plm/parts'],
+      ['plm-bom', '工程BOM', '/plm/plm/bom'],
+      ['plm-cad', '受控图档', '/plm/plm/docs'],
+      ['plm-ecn', '工程变更', '/plm/plm/changes'],
+      ['eng-prototypes', '样机试制', '/plm/eng/prototypes'],
+      ['eng-certs', '合规认证', '/plm/eng/certs'],
+      ['eng-reuse', '平台复用', '/plm/eng/reuse'],
     ]);
 
     expect(RD_SHELL_DOMAIN.settings.map((s) => [s.key, s.label, s.path, s.section, s.icon])).toEqual([
-      ['mcp', 'MCP 接入', '/rd/settings/mcp', 'tools', 'key'],
-      ['overview', '系统蓝图', '/rd/overview', 'tools', 'map'],
-      ['admin', '工作台管理', '/rd/admin', 'admin', 'shield'],
+      ['mcp', 'MCP 接入', '/plm/settings/mcp', 'tools', 'key'],
+      ['overview', '系统蓝图', '/plm/overview', 'tools', 'map'],
+      ['admin', '工作台管理', '/plm/admin', 'admin', 'shield'],
     ]);
     expect(RD_SHELL_DOMAIN.settings[2]).toMatchObject({
       meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
@@ -139,14 +139,14 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       .toEqual(RD_SHELL_DOMAIN.settings.map(s => s.path));
 
     // Legacy zero-404 redirects & canonical v5.3 routes
-    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/rd/admin?tab=sunset');
-    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/rd/admin?tab=escalation');
-    expect(legacyRdTarget('/rd/insights/issues')).toBe('/rd/plan/insights?tab=issues');
-    expect(legacyRdTarget('/rd/insights/requirements')).toBe('/rd/plan/insights?tab=requirements');
-    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/rd/plan/insights');
-    expect(legacyRdTarget('/rd/insights/intel')).toBe('/rd/plan/insights');
-    expect(legacyRdTarget('/rd/gtm')).toBe('/rd/biz/growth');
-    expect(legacyRdTarget('/rd/gtm/gtm-launch')).toBe('/rd/biz/growth?tab=launch');
+    expect(legacyRdTarget('/rd/insights/sunset')).toBe('/plm/admin?tab=sunset');
+    expect(legacyRdTarget('/rd/insights/escalation')).toBe('/plm/admin?tab=escalation');
+    expect(legacyRdTarget('/rd/insights/issues')).toBe('/plm/plan/insights?tab=issues');
+    expect(legacyRdTarget('/rd/insights/requirements')).toBe('/plm/plan/insights?tab=requirements');
+    expect(legacyRdTarget('/rd/insights/recommendations')).toBe('/plm/plan/insights');
+    expect(legacyRdTarget('/rd/insights/intel')).toBe('/plm/plan/insights');
+    expect(legacyRdTarget('/rd/gtm')).toBe('/plm/biz/growth');
+    expect(legacyRdTarget('/rd/gtm/gtm-launch')).toBe('/plm/biz/growth?tab=launch');
     expect(readInitialRoute(undefined, { pathname: '/rd/insights/intel', hash: '' }).nav).toBe('insights');
     expect(readInitialRoute(undefined, { pathname: '/rd/plan/insights', hash: '' }).nav).toBe('insights');
     expect(readInitialRoute(undefined, { pathname: '/rd/plan/insights', hash: '', search: '?tab=requirements' })).toMatchObject({
@@ -340,7 +340,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     window.history.replaceState(null, '', `/rd/${tab}`);
     render(<RdWorkbenchApp />);
     expect(await screen.findByRole('tab', { name: label, selected: true })).toBeTruthy();
-    expect(window.location.pathname + window.location.search).toBe(`/rd/admin?tab=${tab}`);
+    expect(window.location.pathname + window.location.search).toBe(`/plm/admin?tab=${tab}`);
     expect(readInitialRoute(undefined, { pathname: '/rd-workbench', hash: '#' + tab }))
       .toMatchObject({ nav: 'admin', queryParams: { tab } });
   });
@@ -357,7 +357,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     for (const [key, label] of [...adminTabs.slice(1), adminTabs[0]]) {
       fireEvent.mouseDown(tabs.getByRole('tab', { name: label }), { button: 0 });
       expect(tabs.getByRole('tab', { name: label, selected: true })).toBeTruthy();
-      expect(window.location.pathname + window.location.search).toBe(`/rd/admin?tab=${key}`);
+      expect(window.location.pathname + window.location.search).toBe(`/plm/admin?tab=${key}`);
       if (key === 'config') await waitFor(() => expect(request).toHaveBeenCalledWith(
         expect.objectContaining({ url: 'rdWorkbench:adminConfigList' })));
       if (key === 'audit') expect(await screen.findByPlaceholderText(/搜索目标标识/)).toBeTruthy();
@@ -397,7 +397,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       await act(async () => {
         fireEvent.click(returnBtn);
       });
-      expect(window.location.pathname).toBe('/rd/biz/overview');
+      expect(window.location.pathname).toBe('/plm/biz/overview');
       expect(await screen.findByTestId('ck-layer-1')).toBeTruthy();
       unmount();
     }

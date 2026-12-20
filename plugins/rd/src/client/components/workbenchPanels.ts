@@ -17,12 +17,12 @@ export const ProjectDetailPage = deferPanel(() => import('./ProjectDetailPage').
 export const SignoffPage = deferPanel(() => import('../plm/SignoffPage').then(m => m.SignoffPage));
 
 export function signoffTarget(pathname: string, search: string) {
-  const match = /^\/rd\/plm\/ecn\/signoff\/([^/]+)\/?$/.exec(pathname);
+  const match = /^\/(?:plm|rd)\/plm\/ecn\/signoff\/([^/]+)\/?$/.exec(pathname);
   if (match) {
     try { return decodeURIComponent(match[1]); } catch { return ''; }
   }
   const params = new URLSearchParams(search);
-  if (/^\/rd(?:\/plm(?:\/(?:ecn|changes))?)?\/?$/.test(pathname) && params.get('mode') === 'signoff') {
+  if (/^\/(?:plm|rd)(?:\/plm(?:\/(?:ecn|changes))?)?\/?$/.test(pathname) && params.get('mode') === 'signoff') {
     return params.get('ecrId')?.trim() ?? '';
   }
 }
@@ -108,11 +108,11 @@ export function useWorkbenchPrefetch(apiClient: APIClientLike | null, preloadRou
   useEffect(() => {
     if (!apiClient || !accessLoaded) return;
     const priorityPaths = [
-      '/rd/biz/overview',
-      '/rd/biz/products',
-      '/rd/biz/growth',
-      '/rd/plan/roadmap',
-      ...(capabilities.canViewBusinessFinancials ? ['/rd/plan/portfolio'] : []),
+      '/plm/biz/overview',
+      '/plm/biz/products',
+      '/plm/biz/growth',
+      '/plm/plan/roadmap',
+      ...(capabilities.canViewBusinessFinancials ? ['/plm/plan/portfolio'] : []),
     ];
     let cancelled = false;
     const runWarm = () => {
