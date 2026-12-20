@@ -342,3 +342,88 @@ export function resolveEffectiveApprover(app: { resourceManager: object }, userI
   domain: string, atTime?: Date | string | number) {
   return serverNotifications(app).resolveEffectiveApprover(userId, domain, atTime);
 }
+
+// Keep the published types in this declaration entry for independently bundled plugins.
+export interface GuardActor {
+  userId: string;
+  roles: readonly string[];
+}
+export interface GuardResource {
+  domain: string;
+  resourceType: string;
+  resourceId: string | number;
+}
+export interface GuardRequest extends GuardResource {
+  actionType: 'download' | 'export' | 'preview' | 'batch_read';
+  /** Supply the policy and status from trusted domain records, never from request parameters. */
+  requireSignedOff?: boolean;
+  signOffStatus?: string | null;
+}
+export interface GuardOptions {
+  exemptRoles?: readonly string[];
+  exportLimit?: number;
+  windowMs?: number;
+}
+export interface WatermarkPayload {
+  text: string;
+  watermark_digest: string;
+}
+export type GuardPolicyHook = (actor: Readonly<GuardActor>, request: Readonly<GuardRequest>) => boolean | Promise<boolean>;
+export interface SecurityGuardService {
+  buildWatermarkPayload(actor: GuardActor, resource: GuardResource, now?: Date): WatermarkPayload;
+  /** Denials reject with status and reason_code after the audit entry commits. */
+  evaluateResourceAccess(ctx: ShellSessionContext, request: GuardRequest): Promise<{
+    decision: 'allow'; watermark: WatermarkPayload;
+  }>;
+}
+interface GuardBindings {
+  policies: Map<string, GuardPolicyHook>;
+  options: Map<string, GuardOptions>;
+  service?: SecurityGuardService;
+}
+const guardKey = Symbol.for('soundworkbench.shell.securityGuard');
+const guardRuntime = globalThis as typeof globalThis & { [guardKey]?: WeakMap<object, GuardBindings> };
+export function securityGuardBindings({ resourceManager }: { resourceManager: object }): GuardBindings {
+  const apps = guardRuntime[guardKey] ??= new WeakMap();
+  let bindings = apps.get(resourceManager);
+  if (!bindings) {
+    bindings = { policies: new Map(), options: new Map() };
+    apps.set(resourceManager, bindings);
+  }
+  return bindings;
+}
+
+export function serverSecurityGuard(app: { resourceManager: object }) {
+  const bindings = securityGuardBindings(app);
+  function service() {
+    if (!bindings.service) throw new Error('Security guard unavailable');
+    return bindings.service;
+  }
+  function checkDomain(domain: string) {
+    if (typeof domain !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(domain)) throw new Error('Invalid guard domain');
+  }
+  const calls: SecurityGuardService = {
+    buildWatermarkPayload: (...args) => service().buildWatermarkPayload(...args),
+    evaluateResourceAccess: (...args) => service().evaluateResourceAccess(...args),
+  };
+  return {
+    ...calls,
+    registerPolicyHook(domain: string, hook: GuardPolicyHook) {
+      checkDomain(domain);
+      if (typeof hook !== 'function') throw new Error('Invalid guard hook');
+      return addBinding(bindings.policies, domain, hook);
+    },
+    configureDomain(domain: string, options: GuardOptions) {
+      checkDomain(domain);
+      const { exportLimit = 10, windowMs = 60_000, exemptRoles = [] } = options;
+      if (!Number.isSafeInteger(exportLimit) || exportLimit < 1 ||
+          !Number.isSafeInteger(windowMs) || windowMs < 1 || windowMs > 86_400_000 ||
+          !Array.isArray(exemptRoles) || exemptRoles.some(role => typeof role !== 'string' || !role.trim())) {
+        throw new Error('Invalid guard options');
+      }
+      return addBinding(bindings.options, domain, Object.freeze({
+        exportLimit, windowMs, exemptRoles: Object.freeze([...exemptRoles]),
+      }));
+    },
+  };
+}

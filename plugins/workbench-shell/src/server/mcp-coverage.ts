@@ -3,7 +3,8 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     attachments: ['shell_attachments_list'],
     delegations: ['shell_delegations_list'],
     notifications: ['shell_notifications_list'],
+    securityGuard: ['shell_security_guard_summary'],
   },
   permanentlyForbidden: ['attachmentsRegister', 'attachmentsDelete', 'attachmentsGet', 'attachmentsThumbnail',
-    'delegationsCreate', 'delegationsRevoke', 'notificationsRemind', 'notificationsApproval'],
+    'delegationsCreate', 'delegationsRevoke', 'notificationsRemind', 'notificationsApproval', 'securityGuardEventsList'],
 } as const;
