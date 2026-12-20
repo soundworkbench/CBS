@@ -45,6 +45,49 @@ const WIDE_CANDIDATE_RE = /(?:(?<![\w-])(?:min-?)?width['"]?\s*:\s*['"`(\s]*(?:\
 const DRAWER_TAG_RE = /<\s*(?:[\w$]+\.)*DetailDrawer\b/g;
 const WIDE_CSS_RE = /(?:^|[;{}])\s*(?:min-)?width\s*:\s*\d{4,}(?:\.\d+)?px\b/gi;
 const WIDE_CLASS_RE = /(?<![\w-])(?:min-)?w-\[\d{4,}(?:\.\d+)?px\]/g;
+const ANTD_MODULE_RE = /^(?:antd(?:\/|$)|@ant-design\/)/;
+const EMOJI_RE = /\p{Extended_Pictographic}/gu;
+
+function importsAntd(ts, node) {
+  let specifier;
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) specifier = node.moduleSpecifier;
+  else if (ts.isExternalModuleReference(node)) specifier = node.expression;
+  else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+    (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) specifier = node.arguments[0];
+  return specifier && ts.isStringLiteralLike(specifier) && ANTD_MODULE_RE.test(specifier.text);
+}
+
+function tabBudgetExcess(ts, node, opening, tag) {
+  const labels = [];
+  if (tag === 'PageTabs' || tag === 'WorkbenchPageTabs') {
+    const items = opening.attributes.properties.find(p => p.name?.text === 'items')?.initializer;
+    if (!items || !ts.isJsxExpression(items) || !items.expression) return 0;
+    const array = ts.skipOuterExpressions(items.expression);
+    if (!ts.isArrayLiteralExpression(array)) return 0;
+    for (const element of array.elements) {
+      if (ts.isSpreadElement(element) || ts.isOmittedExpression(element)) continue;
+      const item = ts.skipOuterExpressions(element);
+      const label = ts.isObjectLiteralExpression(item)
+        ? item.properties.find(p => ts.isPropertyAssignment(p) && p.name.text === 'label')?.initializer
+        : item;
+      labels.push(label && ts.isStringLiteralLike(label) ? label.text : '');
+    }
+  } else if (tag === 'TabsList' && ts.isJsxElement(node)) {
+    for (const child of node.children) {
+      const trigger = ts.isJsxElement(child) ? child.openingElement : child;
+      if (!(ts.isJsxOpeningElement(trigger) || ts.isJsxSelfClosingElement(trigger)) ||
+        trigger.tagName.getText().split('.').at(-1) !== 'TabsTrigger') continue;
+      labels.push((child.children ?? []).map(part => {
+        if (ts.isJsxText(part)) return part.text;
+        if (ts.isJsxExpression(part) && part.expression && ts.isStringLiteralLike(part.expression)) {
+          return part.expression.text;
+        }
+        return '';
+      }).join(''));
+    }
+  }
+  return Math.max(0, labels.length - 4) + labels.filter(label => (label.match(/\p{Script=Han}/gu)?.length ?? 0) > 5).length;
+}
 
 function countWideStyles(text) {
   // Match declarations, excluding query conditions such as @media (min-width: ...).
@@ -61,13 +104,21 @@ function localBindings(ts, tree) {
 }
 
 function countClientPatterns(file, text) {
-  const counts = { bareSelect: 0, browserDialog: 0, rawHttpJargon: 0, fixedWideLayout: 0, nestedDrawer: 0 };
+  const counts = { bareSelect: 0, browserDialog: 0, rawHttpJargon: 0, fixedWideLayout: 0, nestedDrawer: 0,
+    noAntdImport: 0, noEmoji: 0, pageTabsBudget: 0 };
+  const business = !file.startsWith('plugins/workbench-shell/') && !/\/tests?\//.test(file);
   if (file.endsWith('.css')) {
     counts.fixedWideLayout = countWideStyles(text);
+    if (business) {
+      const css = text.replace(/\/\*[\s\S]*?\*\//g, '');
+      counts.noEmoji = css.match(EMOJI_RE)?.length ?? 0;
+      counts.noAntdImport = css.match(/@import\s*(?:url\(\s*)?['"]?(?:antd(?:\/|['")])|@ant-design\/)/gi)?.length ?? 0;
+    }
     return counts;
   }
   // Share a single syntax tree, and avoid parsing files without candidate tokens.
-  if (!/<\s*select(?:\s|>|\/)/.test(text) && !DIALOG_CALL_RE.test(text)
+  const newCandidate = business && /antd|@ant-design\/|PageTabs\b|TabsList\b|\p{Extended_Pictographic}/u.test(text);
+  if (!newCandidate && !/<\s*select(?:\s|>|\/)/.test(text) && !DIALOG_CALL_RE.test(text)
     && !text.match(HTTP_JARGON_RE) && !WIDE_CANDIDATE_RE.test(text.replace(/\/\*[\s\S]*?\*\//g, ''))
     && (text.match(DRAWER_TAG_RE)?.length ?? 0) < 2) return counts;
 
@@ -89,12 +140,17 @@ function countClientPatterns(file, text) {
   }
 
   function visit(node, drawerDepth) {
+    if (business && importsAntd(ts, node)) counts.noAntdImport++;
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       if (node.tagName.getText(tree) === 'select') counts.bareSelect++;
     }
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const opening = ts.isJsxElement(node) ? node.openingElement : node;
-      if (opening.tagName.getText(tree).split('.').at(-1) === 'DetailDrawer') {
+      const tag = opening.tagName.getText(tree).split('.').at(-1);
+      if (business && (tag.endsWith('PageTabs') || tag === 'TabsList')) {
+        counts.pageTabsBudget += tabBudgetExcess(ts, node, opening, tag);
+      }
+      if (tag === 'DetailDrawer') {
         if (drawerDepth > 0) counts.nestedDrawer++;
         drawerDepth++;
       }
@@ -108,6 +164,7 @@ function countClientPatterns(file, text) {
       }
     }
     if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) {
+      if (business) counts.noEmoji += node.text.match(EMOJI_RE)?.length ?? 0;
       counts.fixedWideLayout += countWideStyles(node.text);
       const parent = node.parent;
       if (!(ts.isCallExpression(parent) && parent.expression.getText(tree).startsWith('console.'))) {
@@ -187,6 +244,9 @@ export function checkUiDriftFile(file, text, baseline = uiDriftBaseline) {
     ['rawHttpJargon', 'raw-http-jargon', 'explain the problem and next step in plain language'],
     ['fixedWideLayout', 'fixed-wide-layout', 'use responsive sizing instead of a fixed width of 1000px or more'],
     ['nestedDrawer', 'nested-drawer', 'show a single DetailDrawer at a time'],
+    ['noAntdImport', 'no-antd-import', 'use components from @soundworkbench/workbench-kit'],
+    ['noEmoji', 'no-emoji', 'use plain text or a kit icon'],
+    ['pageTabsBudget', 'page-tabs-budget', 'use at most 4 top-level tabs and 5 Chinese characters per label'],
   ]) {
     if (counts[key] <= ratchetLimit(baseline?.[key], file)) continue;
     const rule = 'ui-drift/' + name;
@@ -214,7 +274,7 @@ export function checkUiDriftRepo(repoRoot = root, baseline = uiDriftBaseline) {
   return violations;
 }
 
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const start = performance.now();
   const violations = checkUiDriftRepo(root);
   const elapsed = Math.round(performance.now() - start);
