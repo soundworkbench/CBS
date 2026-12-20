@@ -570,8 +570,9 @@ export function PreResearchWorkspace({
 
       {/* 页签 2 · 资料总库 */}
       {activeTab === 'docs' && (
-        <div className="pr-docs-layout" data-pr-panel="docs">
-          <nav className="pr-tree-panel" aria-label="课题与分类目录树" data-pr-doc-tree="true">
+        <div className="pr-docs-shell" data-pr-panel="docs">
+          <div className="pr-docs-layout">
+            <nav className="pr-tree-panel" aria-label="课题与分类目录树" data-pr-doc-tree="true">
             <div className="pr-tree-title">课题与分类目录</div>
             <ul className="pr-tree-list">
               <li>
@@ -645,7 +646,7 @@ export function PreResearchWorkspace({
             </ul>
           </nav>
 
-          <div>
+          <div className="pr-docs-main">
             <div className="pr-toolbar">
               <div className="pr-filter-group" role="group" aria-label="按文档格式筛选">
                 {DOC_FORMAT_FILTERS.map((fmt) => (
@@ -743,6 +744,7 @@ export function PreResearchWorkspace({
                 ))}
               </div>
             )}
+          </div>
           </div>
         </div>
       )}

@@ -339,8 +339,15 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
       expect(screen.getByText('DEMO-CHIP-01 噪声谱交互仿真报告')).toBeTruthy();
     });
     expect(container.querySelector('[data-pr-doc-tree="true"]')).toBeTruthy();
+    expect(container.querySelector('.pr-docs-shell .pr-docs-layout .pr-docs-main')).toBeTruthy();
     expect(container.querySelectorAll('table').length).toBe(0);
     expect(container.textContent).not.toContain('大纲号');
+
+    // Guard against clipping the action column on narrow workspaces (>960px viewport, 960px workspace)
+    const injectedCss = document.getElementById('sw-rd-pre-research-styles')?.textContent ?? '';
+    expect(injectedCss).toContain('overflow-x: auto;');
+    expect(injectedCss).toContain('@container pr-docs-shell (max-width: 1040px)');
+    expect(injectedCss).not.toMatch(/\.pr-grid-table\s*\{[^}]*overflow:\s*hidden;/);
 
     // Open 720px Doc Quick Preview Drawer
     const quickDocBtn = container.querySelector('[data-pr-quick-preview-doc="DEMO-DOC-HTML-01"]') as HTMLButtonElement;
