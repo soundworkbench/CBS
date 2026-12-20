@@ -146,10 +146,9 @@ export const RD_SHELL_DOMAIN = {
     },
   ] as readonly RdShellMenuGroup[],
   settings: [
-    { key: 'mcp', label: 'MCP 接入', path: '/plm/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
     { key: 'overview', label: '系统蓝图', path: '/plm/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
     {
-      key: 'admin', label: '工作台管理', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
+      key: 'admin', label: '产品台配置', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
       meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
     },
   ],

@@ -106,8 +106,14 @@
   .sw-rd-root .sw-page-actions { flex-wrap: wrap; }
 }
 .sw-rd-root .rd-overview-loading { display: grid; gap: 1rem; }
-.sw-rd-root .rd-overview-loading > [data-slot], .sw-rd-root [data-rd-panel-loading] {
+.sw-rd-root .rd-overview-loading > [data-slot] {
   min-height: 3rem;
+  background: var(--muted);
+  border-radius: var(--radius);
+}
+.sw-rd-root [data-rd-panel-loading] {
+  min-height: 12rem;
+  margin: 20px 24px;
   background: var(--muted);
   border-radius: var(--radius);
 }
@@ -177,6 +183,8 @@
 .sw-rd-root .ops-main > .sw-page-shell {
   width: 100%;
   min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 0;
   gap: 0;
   background: var(--background);

@@ -214,13 +214,12 @@ describe('2.2.72 production wiring', () => {
     const [domain] = registrations;
     expect(domain).toMatchObject(RD_SHELL_DOMAIN);
     expect(domain).toHaveProperty('settings', [
-      { key: 'mcp', label: 'MCP 接入', path: '/plm/settings/mcp', scope: 'workbench', section: 'tools', icon: 'key', requiredRoles: [...RD_BLUEPRINT_ROLES] },
       { key: 'overview', label: '系统蓝图', path: '/plm/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
-      { key: 'admin', label: '工作台管理', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
+      { key: 'admin', label: '产品台配置', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
         meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES] },
     ]);
     expect(await domain!.searchAdapter!('权限与成员')).toEqual([]);
-    expect(await domain!.searchAdapter!('工作台管理')).toEqual([]);
+    expect(await domain!.searchAdapter!('产品台配置')).toEqual([]);
     expect(await domain!.searchAdapter!('  dev  ')).toEqual([{ id: 'rd:dev', label: '研发项目', path: '/plm/dev' }]);
     expect(await domain!.searchAdapter!('test@example.com')).toEqual([]);
     const allSearchResults = (await Promise.all(RD_SHELL_DOMAIN.menus.map(({ key }) => domain!.searchAdapter!(key)))).flat();
@@ -278,7 +277,7 @@ describe('2.2.72 production wiring', () => {
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),
       ...ACCESS_CONTROL_TABS.map(({ label }) => label),
       ...Object.values(INSIGHTS_SUB_TAB_LABELS), ...Object.values(PLM_TAB_LABELS),
-      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '工作台管理', '成员权限', '配置中心', '审计日志', '同步退场', '催办规则',
+      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '产品台配置', '成员权限', '配置中心', '审计日志', '同步退场', '催办规则',
     ];
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
     for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {

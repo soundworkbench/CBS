@@ -22,7 +22,10 @@ import {
   fetchPreResearchDocuments,
   fetchPreResearchOverview,
   formatBytesCompact,
+  getPreResearchCategoryPriority,
+  mapPreResearchCategoryLabel,
   PRE_RESEARCH_DOMAIN_LABELS,
+  sortPreResearchDocuments,
   type PreResearchDocumentItem,
   type PreResearchDomainKey,
   type PreResearchOverviewData,
@@ -278,7 +281,13 @@ function AuthorizedWorkspace({
 
   const documents = useMemo(() => {
     const titles = new Map(overview.topics.map(topic => [topic.topicKey, topic.title]));
-    return rawDocuments.map(doc => ({ ...doc, topicTitle: titles.get(doc.topicKey) ?? doc.topicTitle }));
+    return sortPreResearchDocuments(
+      rawDocuments.map(doc => ({
+        ...doc,
+        topicTitle: titles.get(doc.topicKey) ?? doc.topicTitle,
+        category: mapPreResearchCategoryLabel(doc.category),
+      })),
+    );
   }, [overview.topics, rawDocuments]);
 
   const docTree = useMemo(() => {
@@ -295,11 +304,18 @@ function AuthorizedWorkspace({
         categories: new Map<string, number>(),
       };
       entry.count += 1;
-      const cat = doc.category || '原始资料';
+      const cat = mapPreResearchCategoryLabel(doc.category);
       entry.categories.set(cat, (entry.categories.get(cat) ?? 0) + 1);
       map.set(key, entry);
     }
-    return Array.from(map.values());
+    return Array.from(map.values()).map((entry) => ({
+      ...entry,
+      categories: new Map(
+        Array.from(entry.categories.entries()).sort(
+          ([a], [b]) => getPreResearchCategoryPriority(a) - getPreResearchCategoryPriority(b),
+        ),
+      ),
+    }));
   }, [documents]);
 
   const filteredDocuments = useMemo(() => {

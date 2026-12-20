@@ -80,6 +80,7 @@ export interface PreResearchDocumentItem {
   topicKey: string;
   topicTitle: string;
   category: string;
+  rawCategory?: string;
   title: string;
   format: string;
   fileName?: string;
@@ -115,6 +116,7 @@ export interface PreResearchDocumentMeta {
   topicKey?: string;
   topicTitle?: string;
   category?: string;
+  rawCategory?: string;
   title: string;
   format: string;
   fileName?: string;
@@ -129,6 +131,36 @@ export interface PreResearchDocumentMeta {
   content?: string;
   summary?: string;
   archiveScope?: string;
+}
+
+export const PRE_RESEARCH_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  design_doc: '核心设计书',
+  html_explainer: '交互总书',
+  patent_fto: '专利FTO',
+  blind_review: '盲审裁决',
+  sim_signoff: '仿真签核',
+  engineering_pack: '工程包',
+  manifest: '归档清单',
+};
+
+export function mapPreResearchCategoryLabel(raw?: string): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '原始资料';
+  return PRE_RESEARCH_CATEGORY_LABELS[trimmed.toLowerCase()] ?? trimmed;
+}
+
+export function getPreResearchCategoryPriority(rawCategory?: string): number {
+  const label = mapPreResearchCategoryLabel(rawCategory);
+  if (label === '可行性研究报告') return 0;
+  if (label === '交互总书') return 1;
+  if (label === '单品构想书') return 2;
+  return 10;
+}
+
+export function sortPreResearchDocuments<T extends { category?: string }>(docs: readonly T[]): T[] {
+  return [...docs].sort(
+    (a, b) => getPreResearchCategoryPriority(a.category) - getPreResearchCategoryPriority(b.category),
+  );
 }
 
 export const PRE_RESEARCH_DOMAIN_LABELS: Record<PreResearchDomainKey, string> = {
@@ -223,24 +255,33 @@ function normalizeMetric(raw: unknown): PreResearchMetricItem {
   };
 }
 
-function normalizeRoadmapSteps(raw: unknown): PreResearchRoadmapStep[] {
+export function normalizeRoadmapSteps(raw: unknown): PreResearchRoadmapStep[] {
   const value = decodeJson(raw);
   const steps = Array.isArray(value) ? value : value && typeof value === 'object'
     ? Object.values(value).flat() : [];
   return steps.map((item, idx) => {
     const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
-    const rawStatus = asStr(obj.status).toLowerCase();
+    const rawStatus = asStr(obj.status).trim().toLowerCase();
     const status: 'done' | 'current' | 'pending' =
       rawStatus === 'done' || rawStatus === 'completed' || rawStatus === '已完成'
         ? 'done'
-        : rawStatus === 'current' || rawStatus === 'active' || rawStatus === '进行中'
+        : rawStatus === 'current' || rawStatus === 'active' || rawStatus === 'in_progress' || rawStatus === 'in-progress' || rawStatus === '进行中'
           ? 'current'
           : 'pending';
+    const numericStep = asNum(obj.step ?? obj.order);
+    const stepText = typeof obj.step === 'string' && !Number.isFinite(Number(obj.step.trim()))
+      ? obj.step.trim()
+      : '';
     return {
-      step: asNum(obj.step ?? obj.order) ?? idx + 1,
-      label: asStr(typeof item === 'string' ? item : obj.label ?? obj.title ?? obj.name ?? obj.stage, `阶段 ${idx + 1}`),
+      step: numericStep ?? idx + 1,
+      label: asStr(
+        typeof item === 'string'
+          ? item
+          : obj.label ?? obj.title ?? obj.name ?? obj.stage ?? (stepText || undefined),
+        `阶段 ${idx + 1}`,
+      ),
       status,
-      note: asStr(obj.note ?? obj.summary ?? obj.description) || undefined,
+      note: asStr(obj.note ?? obj.detail ?? obj.summary ?? obj.description) || undefined,
     };
   });
 }
@@ -330,11 +371,13 @@ function normalizeDocument(raw: unknown, idx: number): PreResearchDocumentItem {
   const isInlineHtml = Boolean(obj.is_inline_html ?? obj.isInlineHtml ?? format === 'html');
   const isBinary = Boolean(obj.is_binary ?? obj.isBinary ?? (!isInlineHtml && BINARY_FORMATS.has(format)));
   const sizeBytes = asNum(obj.sizeBytes ?? obj.size_bytes ?? obj.fileSizeBytes ?? obj.file_size_bytes ?? obj.fileSize ?? obj.file_size);
+  const rawCategory = asStr(obj.category ?? obj.categoryLabel ?? obj.category_label ?? obj.folder, '原始资料').trim() || '原始资料';
   return {
     docKey: asStr(obj.docKey ?? obj.doc_key ?? obj.key ?? obj.id, `doc-${idx + 1}`),
     topicKey: asStr(obj.topicKey ?? obj.topic_key),
     topicTitle: asStr(obj.topicTitle ?? obj.topic_title ?? obj.topicName, asStr(obj.topicKey ?? obj.topic_key, '未分组课题')),
-    category: asStr(obj.category ?? obj.categoryLabel ?? obj.category_label ?? obj.folder, '原始资料'),
+    category: mapPreResearchCategoryLabel(rawCategory),
+    rawCategory,
     title: asStr(obj.title ?? obj.name ?? obj.fileName ?? obj.file_name, '未命名资料'),
     format,
     fileName: asStr(obj.fileName ?? obj.file_name) || undefined,
@@ -435,7 +478,7 @@ export async function fetchPreResearchDocuments(
     : Array.isArray(data.items)
       ? data.items
       : [];
-  return rawDocs.map(normalizeDocument);
+  return sortPreResearchDocuments(rawDocs.map(normalizeDocument));
 }
 
 export async function fetchPreResearchTopicDetail(
@@ -462,7 +505,7 @@ export async function fetchPreResearchTopicDetail(
       { step: 5, label: '货架移交', status: 'pending' },
     ],
     metrics,
-    documents: Array.isArray(docsRaw) ? docsRaw.map(normalizeDocument) : [],
+    documents: Array.isArray(docsRaw) ? sortPreResearchDocuments(docsRaw.map(normalizeDocument)) : [],
     reviews: Array.isArray(reviewsRaw) ? reviewsRaw.map(normalizeReview) : [],
     patents: Array.isArray(patentsRaw) ? patentsRaw.map(normalizePatent) : [],
   };

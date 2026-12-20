@@ -421,28 +421,21 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         expect(publicRule?.actions).not.toContain(act);
       }
 
-      // 5. Shell navigation: zero new top-level sidebar groups (stays 4), mcp under settings for all workbench roles
+      // 5. Shell navigation: zero new top-level sidebar groups (stays 4), legacy mcp setting removed (replaced by unified gateway)
       expect(RD_SHELL_DOMAIN.menus).toHaveLength(4);
-      const mcpSetting = RD_SHELL_DOMAIN.settings.find((s) => s.key === 'mcp');
-      expect(mcpSetting).toEqual({
-        key: 'mcp',
-        label: 'MCP 接入',
-        path: '/plm/settings/mcp',
-        scope: 'workbench',
-        section: 'tools',
-        icon: 'key',
-        requiredRoles: [...RD_BLUEPRINT_ROLES],
-      });
+      const settingKeys = RD_SHELL_DOMAIN.settings.map((s) => s.key as string);
+      expect(settingKeys).not.toContain('mcp');
+      expect(settingKeys).toEqual(['overview', 'admin']);
       const viewerNav = rdSettingsNavigation({
         canManageAccess: false,
         canViewBlueprint: true,
       });
-      expect(viewerNav.settings.map((s) => s.key)).toContain('mcp');
+      expect(viewerNav.settings.map((s) => s.key)).toEqual(['overview']);
       const nonBlueprintNav = rdSettingsNavigation({
         canManageAccess: false,
         canViewBlueprint: false,
       });
-      expect(nonBlueprintNav.settings.map((s) => s.key)).not.toContain('mcp');
+      expect(nonBlueprintNav.settings.map((s) => s.key)).toEqual([]);
 
       // 6. Immutable PG16 audit trigger strictly forbids UPDATE and DELETE with SQLSTATE 42501
       await h.pg.query(
