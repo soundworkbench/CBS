@@ -1,14 +1,21 @@
+import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { serverNotifications, userId } from '../../../../workbench-shell/src/shared/notifications';
 import type { PlmEcr } from '../../shared/plm/change';
 import { sanitizeEngineeringText } from '../part-selector/projection';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { toPlain } from './common';
-import { isEcnAutoNotifyEnabled } from './ecr-review-helpers';
+import { ECR_DEFAULT_NOTIFY_DEPARTMENTS, isEcnAutoNotifyEnabled } from './ecr-review-helpers';
 import { activeDirectoryPeople } from './org-directory';
 import { deliveryAction, noticeAction, rule } from './signoff-reminders';
 
 export type NotificationApp = Parameters<typeof serverNotifications>[0];
+
+// Imports and API clients can supply free text outside the department picker.
+function departmentLabel(name: string) {
+  return ECR_DEFAULT_NOTIFY_DEPARTMENTS.includes(name) ? name
+    : '部门编号-' + createHash('sha256').update(name).digest('hex').slice(0, 12);
+}
 
 function subjectFor(ecr: PlmEcr) {
   const title = sanitizeEngineeringText(ecr.title);
@@ -47,37 +54,44 @@ export async function prepareDepartmentNotice(db: Database, transaction: unknown
     (Number.isSafeInteger(ecr.cycleDaysEst) && ecr.cycleDaysEst > 0 ? ecr.cycleDaysEst + ' 天' : '待确认') +
     '。生效安排请查看工作台变更单。';
   const actionUrl = '/plm/plm/ecn?subTab=ecr&ecrId=' + encodeURIComponent(ecrNo);
-  const payload = validNumber ? { ecrNo, subject, summary, actionUrl } : undefined;
+  const targets = { departmentCount: departments.size, departments: [...departments].map(departmentLabel) };
+  const payload = validNumber ? { ecrNo, subject, summary, actionUrl, ...targets } : undefined;
   const audit = db.getCollection('rd_workbox_audit_logs')!.model;
   const actor = { actor_user_id: actorId ?? 0, actor_name: '工程变更终审' };
-  const event = { ...payload, dry_run, departmentCount: departments.size, version };
+  const event = { ...(payload ?? targets), dry_run, version };
   await audit.create({
     ...actor, action: noticeAction, created_at: new Date(approvedAt),
     detail_json: { ...event, trigger: 'department' },
   }, { transaction });
-  if (dry_run) return { deliver: undefined };
+  if (!payload || !departments.size || !actorId) return { deliver: undefined };
 
+  // The shell marks inbox as sent. A fresh, unbound channel persists a suppressed
+  // receipt visible only to the signer, without queueing any adapter or retry.
+  const channel = dry_run ? 'rd_ecr_preview_' + randomUUID() : 'inbox';
   return { deliver: async () => {
-    const result = { sent: 0, failed: 0, skipped: 0 };
+    const result = { sent: 0, failed: 0, skipped: 0, suppressed: 0 };
     try {
       const row = toPlain(await db.getCollection('rd_plm_ecrs')!.model.findOne({ where: { ecr_no: ecrNo } }));
       if (!row || row.status !== 'approved_pending_notify' || row.is_historical_import ||
           row.notify_status === 'notified' || row.notified_at || row.notify_payload_json?.departmentNotice !== approvedAt ||
-          !live((await rule(db)).departmentNotice)) {
+          (!dry_run && !live((await rule(db)).departmentNotice))) {
         result.skipped++;
       } else {
         if (!app?.resourceManager) throw new Error('Notification service unavailable');
         const notifications = serverNotifications(app);
-        const targets = await recipients(db, departments);
-        if (!targets.size) result.skipped++;
-        for (const recipientUserId of targets) {
+        const users = dry_run ? new Set([actorId]) : await recipients(db, departments);
+        if (!users.size) result.skipped++;
+        for (const recipientUserId of users) {
           try {
             const receipt = await notifications.send({
-              domain: 'rd', objectId: ecrNo, eventType: 'status_change', channel: 'inbox', recipientUserId,
-              dedupeKey: 'rd:ecr:approved:' + ecrNo + ':' + recipientUserId,
-              title: '工程变更通告 ' + ecrNo + ' · ' + subject, summary, actionUrl, payload,
+              domain: 'rd', objectId: ecrNo, eventType: 'status_change', channel, recipientUserId,
+              dedupeKey: (dry_run ? 'rd:ecr:preview:' : 'rd:ecr:approved:') + ecrNo + ':' + recipientUserId,
+              title: (dry_run ? '预演 · ' : '') + '工程变更通告 ' + ecrNo + ' · ' + subject, summary, actionUrl,
+              payload: { ...payload, dryRun: dry_run },
             });
-            if (receipt.status === 'sent') result.sent++;
+            if (dry_run && receipt.status === 'suppressed') result.suppressed++;
+            else if (dry_run) result.failed++;
+            else if (receipt.status === 'sent') result.sent++;
             else if (receipt.status === 'failed') result.failed++;
             else result.skipped++;
           } catch {

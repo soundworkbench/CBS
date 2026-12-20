@@ -11,7 +11,7 @@ interface Rule {
 }
 interface Log extends Rule {
   id: string; time: string; operator: string; trigger?: keyof typeof triggers;
-  departmentCount?: number; subject?: string; summary?: string;
+  departmentCount?: number; departments?: string[]; subject?: string; summary?: string; suppressed?: number;
   pending: number; sent: number; skipped: number; failed: number; ecrNo?: string;
 }
 interface Settings { departmentEnabled?: boolean; taskEnabled?: boolean; enabled: boolean; rule: Rule; logs?: Log[] }
@@ -24,10 +24,12 @@ const heading: React.CSSProperties = { margin: 0, fontWeight: 600, fontSize: 14 
 
 function logSummary(log: Log) {
   if (log.trigger === 'department') {
-    return [log.ecrNo, log.subject, log.departmentCount + ' 个部门', log.summary].filter(Boolean).join(' · ');
+    return [log.ecrNo, log.subject, log.departmentCount + ' 个部门', log.departments?.join('、'), log.summary]
+      .filter(Boolean).join(' · ');
   }
   if (log.trigger) {
     return [log.ecrNo, log.trigger !== 'delivery' && '待签 ' + log.pending,
+      log.suppressed && '预演回执 ' + log.suppressed,
       '发送 ' + log.sent, '跳过 ' + log.skipped, '失败 ' + log.failed].filter(Boolean).join(' · ');
   }
   const notice = log.departmentNotice;
