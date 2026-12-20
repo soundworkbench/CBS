@@ -1,5 +1,6 @@
 import type { WorkbenchIdentityV1, WorkbenchViewer, WorkbenchViewerV1 } from '../shared/browser-registry';
-import { menuLinks, type ShellBootstrap } from '../shared/registration';
+import type { ShellBootstrap } from '../shared/registration';
+import { menuLinks } from '../shared/validation-lite';
 
 function freezeTree(value: object) {
   for (const child of Object.values(value)) {
