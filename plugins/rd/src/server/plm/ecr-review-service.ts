@@ -17,6 +17,7 @@ import { buildEcrNotifyPreview, isEcnAutoNotifyEnabled, isValidAssigneeName, nor
 import { EcrHistoricalImportSchema, EcrNodeSignoffSchema, EcrNotifyDispatchSchema, nextSequenceNumber } from './p2p3-common';
 
 import { mapEcrRow } from './ecr-mapper';
+import { prepareDepartmentNotice, type NotificationApp } from './ecr-department-notice';
 import { forbidden, ownsNode, signerDirectory, type PersonalActor } from './signoff-access';
 // ==================== JL-QA-005 V1.5 Electronic Signoff, Notify Preview & Historical Import ====================
 
@@ -24,7 +25,7 @@ export async function signoffEcrReviewNode(
   db: Database,
   input: unknown,
   actor: WorkbenchActor,
-  options: { nowMs?: number; isAdmin?: boolean; personal?: PersonalActor } = {},
+  options: { nowMs?: number; isAdmin?: boolean; personal?: PersonalActor; app?: NotificationApp } = {},
 ): Promise<PlmEcrNodeSignoffResponse> {
   const parsed = EcrNodeSignoffSchema.safeParse(input);
   if (!parsed.success) {
@@ -36,7 +37,7 @@ export async function signoffEcrReviewNode(
   const nowMs = options.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
-  return db.sequelize.transaction(async (transaction: any) => {
+  const { response, deliver } = await db.sequelize.transaction(async (transaction: any) => {
     const ecrModel = db.getCollection('rd_plm_ecrs')!.model;
     const row = await ecrModel.findOne({
       where: { ecr_no: ecrNo },
@@ -188,6 +189,12 @@ export async function signoffEcrReviewNode(
       updatePayload.eval_note = signedNode.comment;
     }
 
+    // Claim the single final approval under the existing ECR row lock, including previews.
+    const notice = nextStatus === 'approved_pending_notify' && nodes.every(n => n.status === 'approved') &&
+      ecr.notifyStatus !== 'notified' && !ecr.notifiedAt && !plain.notify_payload_json?.departmentNotice
+      ? await prepareDepartmentNotice(db, transaction, ecr, actor.userId, nowIso, options.app)
+      : undefined;
+    if (notice) updatePayload.notify_payload_json = { ...plain.notify_payload_json, departmentNotice: nowIso };
     await ecrModel.update(updatePayload, { where: { ecr_no: ecrNo }, transaction });
     await db.getCollection('rd_workbox_audit_logs')!.model.create({
       action: 'plmEcrNodeSignoff', actor_user_id: actor.userId, actor_name: actor.name,
@@ -204,13 +211,11 @@ export async function signoffEcrReviewNode(
       updatedAt: nowIso,
     };
 
-    return {
-      ok: true as const,
-      ecr: updatedEcr,
-      signedNode,
-      allRequiredApproved,
-    };
+    return { response: { ok: true as const, ecr: updatedEcr, signedNode, allRequiredApproved }, deliver: notice?.deliver };
   });
+  // The shell owns its own transaction. A rolled-back signature must never reach it.
+  await deliver?.();
+  return response;
 }
 
 export async function previewEcrNotification(

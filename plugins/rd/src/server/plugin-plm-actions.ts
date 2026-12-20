@@ -605,7 +605,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
             }
             const body = getRequestBody(ctx);
             const isAdmin = auth.roles.some((r) => r === 'root' || r === 'admin' || r === 'rd_admin');
-            sendJson(ctx, await signoffEcrReviewNode(db, body, auth.actor, { isAdmin }));
+            sendJson(ctx, await signoffEcrReviewNode(db, body, auth.actor, { isAdmin, app: ctx.app }));
           } catch (err) {
             handleActionError(ctx, err);
           }
