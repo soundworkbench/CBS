@@ -388,7 +388,18 @@ const settingIcons = new Map<string, LucideIcon>([
 ]);
 const themeIcons = { system: Monitor, light: Sun, dark: Moon } as const;
 
-function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain) {
+function isLegacyMcpSetting(item: Setting): boolean {
+  return item.key === 'mcp'
+    || item.key === 'mcp-access'
+    || item.key === 'mcp-credentials'
+    || /(?:^|\/)mcp(?:[-/]|[/?#]|$)/i.test(item.path);
+}
+
+function isSupersededByAdminCenter(item: Setting, isAdmin: boolean): boolean {
+  return isAdmin && item.scope === 'system' && item.key === 'audit';
+}
+
+function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain, isAdmin = false) {
   // Only bootstrap settings have passed the server's visibility checks.
   const local = current?.settings ?? [];
   const consolidated = new Set(local.flatMap(item => item.consolidatesSystemKeys ?? []));
@@ -396,6 +407,7 @@ function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain) {
     item.scope === 'system' && !consolidated.has(item.key)) ?? []);
   const sections: Record<'tools' | 'admin', Setting[]> = { tools: [], admin: [] };
   for (const item of [...local.filter(item => item.scope !== 'system'), ...system]) {
+    if (isLegacyMcpSetting(item) || isSupersededByAdminCenter(item, isAdmin)) continue;
     const section = item.section ?? (item.scope === 'system' ? 'admin' : 'tools');
     sections[section].push(item);
   }
@@ -457,7 +469,7 @@ function SidebarUserMenuBody({
     if (confirm) cancelButton.current?.focus();
   }, [confirm]);
   if (!useLiveFrame(api)) return null;
-  const { tools, admin } = menuSections(domains, current);
+  const { tools, admin } = menuSections(domains, current, isAdmin);
   const roleLabel = isAdmin || admin.length ? words.admin : words.member;
   const domainLabel = current?.displayTitle ?? current?.shortName;
   const subtitle = domainLabel ? `${domainLabel} · ${roleLabel}` : roleLabel;

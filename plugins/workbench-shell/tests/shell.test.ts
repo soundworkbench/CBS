@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseBootstrap } from '../src/client/recovery';
 import { workbenchRegistry } from '../src/shared/browser-registry';
 import { personalWorkbench } from './legacy';
-import { canonicalLocation, shellDestination, workbenchScope } from '../src/shared/catalog';
+import { KNOWN_DOMAIN_ROUTE_ALIASES, canonicalLocation, shellDestination, workbenchScope } from '../src/shared/catalog';
 import { shellSearchResultSchema, workbenchDomainSchema, workbenchRegistrationSchema, type ShellBootstrap, type WorkbenchRegistration } from '../src/shared/registration';
 import { createWorkbenchRegistry } from '../src/shared/registry';
 import { hasSensitivePriceData } from '../src/shared/search-privacy';
@@ -56,12 +56,45 @@ describe('default landing', () => {
     expect(workbenchScope('/qms', [])).toBe('qms');
   });
 
-  it('normalizes fallback plm and rd-workbench routes to rd without matching sibling prefixes', () => {
+  it('normalizes fallback domain route aliases via KNOWN_DOMAIN_ROUTE_ALIASES without matching sibling prefixes', () => {
+    expect(KNOWN_DOMAIN_ROUTE_ALIASES).toEqual({
+      my: 'my',
+      hub: 'hub',
+      'hub-workbench': 'hub',
+      overview: 'hub',
+      rd: 'rd',
+      plm: 'rd',
+      'rd-workbench': 'rd',
+      platform: 'platform',
+      'ontology-workbench': 'platform',
+      planning: 'planning',
+      annual: 'planning',
+      'planning-workbench': 'planning',
+      insights: 'insights',
+      qms: 'qms',
+    });
+    expect(workbenchScope('/my', [])).toBe('my');
+    expect(workbenchScope('/hub', [])).toBe('hub');
+    expect(workbenchScope('/hub-workbench', [])).toBe('hub');
+    expect(workbenchScope('/hub-workbench/kpi', [])).toBe('hub');
+    expect(workbenchScope('/overview?range=month', [])).toBe('hub');
     expect(workbenchScope('/plm/planning/pre-research', [])).toBe('rd');
     expect(workbenchScope('/plm', [])).toBe('rd');
     expect(workbenchScope('/rd', [])).toBe('rd');
     expect(workbenchScope('/rd-workbench/x', [])).toBe('rd');
+    expect(workbenchScope('/platform', [])).toBe('platform');
+    expect(workbenchScope('/ontology-workbench', [])).toBe('platform');
+    expect(workbenchScope('/ontology-workbench/entities', [])).toBe('platform');
+    expect(workbenchScope('/planning', [])).toBe('planning');
+    expect(workbenchScope('/annual/2026', [])).toBe('planning');
+    expect(workbenchScope('/planning-workbench', [])).toBe('planning');
+    expect(workbenchScope('/planning-workbench/okrs', [])).toBe('planning');
+    expect(workbenchScope('/insights', [])).toBe('insights');
+    expect(workbenchScope('/qms/ncr', [])).toBe('qms');
     expect(workbenchScope('/plm-other', [])).toBeUndefined();
+    expect(workbenchScope('/blueprint', [])).toBeUndefined();
+    expect(workbenchScope('/toString', [])).toBeUndefined();
+    expect(workbenchScope('/custom/path', [{ ...research, basePath: '/custom' }])).toBe('rd');
   });
 });
 
