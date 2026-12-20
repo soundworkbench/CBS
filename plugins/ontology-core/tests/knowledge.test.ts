@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
+import { serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
 import type { AuditEntry } from '../src/contracts';
 import { ROLE } from '../src/server/authorization';
 import { TABLE } from '../src/server/collections';
 import { verifyAudit } from '../src/server/integrity';
 import { KnowledgeService } from '../src/server/knowledge';
-import { createMcp } from '../src/server/mcp';
+import { createMcp, createOntologyMcpProvider } from '../src/server/mcp';
 import { MetricQueryRegistry, MetricService } from '../src/server/metrics';
 import { OntologyService } from '../src/server/service';
 import { conflict, decider, maker, MemoryStore, SELECTED_ID } from './fixtures';
@@ -31,15 +32,89 @@ function setup() {
   const registry = new MetricQueryRegistry();
   const metrics = new MetricService(store, registry);
   const knowledge = new KnowledgeService(store, metrics);
-  const rpc = createMcp(new OntologyService(store, true), knowledge, metrics);
+  const service = new OntologyService(store, true);
+  const rpc = createMcp(service, knowledge, metrics);
   const call = async (name: string, args: object = {}) => {
     const result = await rpc(reader, { jsonrpc: '2.0', id: 'sample', method: 'tools/call', params: { name, arguments: args } });
     expect(result).toMatchObject({ id: 'sample', jsonrpc: '2.0', result: { content: [{ type: 'text' }] } });
     return JSON.parse((result as { result: { content: { text: string }[] } }).result.content[0]!.text);
   };
   const audit = () => store.list<AuditEntry>(TABLE.audit, {}, [['seq_id', 'ASC']], 100, 0);
-  return { store, knowledge, metrics, registry, rpc, call, audit };
+  return { store, service, knowledge, metrics, registry, rpc, call, audit };
 }
+
+const gatewayReader: McpToolActor = {
+  userId: reader.id, numericUserId: null, roles: reader.roles, displayName: 'Reader',
+  keyId: 'fixture', keyPrefix: 'fixture', keyName: 'Test',
+};
+
+function gatewaySetup() {
+  const { store, service, knowledge, metrics, registry, audit } = setup();
+  const gateway = serverMcpRegistry({ resourceManager: {} });
+  gateway.register(createOntologyMcpProvider(service, knowledge, metrics));
+  const execute = (name: string, args: Record<string, unknown>, actor = gatewayReader) => {
+    const result = gateway.resolveTool(name, actor);
+    if (result.status !== 'ok') throw new Error(result.status);
+    return result.tool.execute(args, { actor, signal: new AbortController().signal });
+  };
+  return { gateway, execute, store, registry, audit };
+}
+
+it('exposes exactly seven platform tools only to ontology roles and gates the legacy alias', () => {
+  const { gateway } = gatewaySetup();
+  const tiers = {
+    ontology_search: 'read', ontology_get_entity_360: 'read', ontology_list_domains: 'read',
+    ontology_preview_draft_impact: 'read', ontology_query_metric: 'read',
+    ontology_propose_draft: 'controlled_write', ontology_submit_feedback: 'controlled_write',
+  };
+  for (const role of Object.values(ROLE)) {
+    const tools = gateway.listToolsForActor({ ...gatewayReader, roles: [role] });
+    expect(tools).toHaveLength(7);
+    expect(tools.every(tool => tool.domainId === 'platform')).toBe(true);
+    expect(Object.fromEntries(tools.map(tool => [tool.name, tool.tier]))).toEqual(tiers);
+  }
+  for (const roles of [[], ['member'], ['finance_reader']]) {
+    const actor = { ...gatewayReader, roles };
+    expect(gateway.listToolsForActor(actor)).toEqual([]);
+    for (const name of [...Object.keys(tiers), 'preview_draft_impact']) {
+      expect(gateway.resolveTool(name, actor).status).toBe('denied');
+    }
+  }
+});
+
+it('executes reads and controlled writes with the gateway identity and resolves both preview names', async () => {
+  const { execute, store, audit } = gatewaySetup();
+  await expect(execute('ontology_get_entity_360', { entity_id: SELECTED_ID }))
+    .resolves.toMatchObject({ entity, snippets: [] });
+  const proposal = await execute('ontology_propose_draft', draft) as { id: string };
+  expect(proposal).toMatchObject({ status: 'draft', created_by: gatewayReader.userId });
+  const input = { draft_id: proposal.id };
+  const preview = await execute('ontology_preview_draft_impact', input);
+  expect(preview).toMatchObject({ ...input, affected_entities_count: 1 });
+  await expect(execute('preview_draft_impact', input)).resolves.toEqual(preview);
+  await execute('ontology_submit_feedback', citation);
+  expect(store.tables.get(TABLE.feedback)).toMatchObject([{ ...citation, actor_user_id: gatewayReader.userId }]);
+  const entries = await audit();
+  expect(entries).toHaveLength(2);
+  expect(verifyAudit(entries)).toBe(true);
+});
+
+it('preserves service errors and restricts finance metrics across discovery and execution', async () => {
+  const { execute, registry } = gatewaySetup();
+  const finance = { ...gatewayReader, roles: [ROLE.reader, 'finance_reader'] };
+  const query = { metric_code: 'finance_count' };
+  registry.registerView({ ...metric, ...query, domain_id: 'finance', visibility_roles_json: ['finance_reader'] });
+  await expect(execute('ontology_list_domains', {})).resolves.toEqual({ domains: ['catalog'] });
+  await expect(execute('ontology_search', { domain_id: 'finance' })).resolves.toMatchObject({ metrics: [], entities: [] });
+  await expect(execute('ontology_query_metric', query)).rejects.toMatchObject({ status: 403 });
+  await expect(execute('ontology_search', { domain_id: 'finance' }, finance)).resolves.toMatchObject({ metrics: [query] });
+  await expect(execute('ontology_query_metric', query, finance)).resolves.toMatchObject({ rows: [{ value: 1 }] });
+  await expect(execute('ontology_query_metric', { ...query, dimensions: ['status'] }, finance))
+    .rejects.toMatchObject({ status: 400 });
+  await expect(execute('ontology_list_domains', {}, { ...gatewayReader, userId: '' })).rejects.toMatchObject({ status: 401 });
+  await expect(execute('ontology_get_entity_360', { entity_id: '550e8400-e29b-41d4-a716-446655440102' }))
+    .rejects.toMatchObject({ status: 404 });
+});
 
 it('authenticates before parsing and never accepts a client-selected draft state or author', async () => {
   const { knowledge, metrics, store, rpc } = setup();

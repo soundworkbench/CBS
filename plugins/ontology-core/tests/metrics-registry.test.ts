@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
+import { serverMcpRegistry, serverWorkbenchRegistry } from '../../workbench-shell/src/shared/server-registry';
 import { ROLE } from '../src/server/authorization';
 import { TABLE } from '../src/server/collections';
 import { readConfig } from '../src/server/config';
@@ -56,6 +57,45 @@ function createPluginHarness() {
   });
   return { plugin, sequelize, actionsByResource };
 }
+
+it('registers and removes the platform and its MCP tools together across reloads', async () => {
+  const { plugin } = createPluginHarness();
+  const gateway = serverMcpRegistry(plugin.app);
+  const workbenches = serverWorkbenchRegistry(plugin.app);
+  const actor = {
+    userId: reader.id, numericUserId: null, displayName: 'Reader', roles: reader.roles,
+    keyId: 'fixture', keyPrefix: 'fixture', keyName: 'Test',
+  };
+  await plugin.load();
+  for (const hook of ['disable', 'afterDisable', 'remove'] as const) {
+    await plugin.load();
+    expect(workbenches.getSnapshot()).toMatchObject([{ id: 'platform' }]);
+    expect(gateway.listToolsForActor(actor)).toHaveLength(7);
+    expect(gateway.resolveTool('preview_draft_impact', actor)).toMatchObject({
+      status: 'ok', tool: { name: 'ontology_preview_draft_impact' },
+    });
+    await plugin[hook]();
+    await plugin[hook]();
+    expect(workbenches.getSnapshot()).toEqual([]);
+    expect(gateway.listToolsForActor(actor)).toEqual([]);
+    expect(gateway.resolveTool('preview_draft_impact', actor).status).toBe('not_found');
+  }
+});
+
+it('rolls back platform registration on MCP name collisions without removing the existing tool', async () => {
+  const { plugin } = createPluginHarness();
+  const gateway = serverMcpRegistry(plugin.app);
+  const release = gateway.register({
+    domainId: 'fixture', namespacePrefixes: ['preview_'], canAccess: () => true,
+    tools: [{ name: 'preview_draft_impact', description: 'Fixture', tier: 'read', inputSchema: {}, execute: async () => ({}) }],
+  });
+  await expect(plugin.load()).rejects.toThrow('duplicate MCP tool name');
+  expect(serverWorkbenchRegistry(plugin.app).getSnapshot()).toEqual([]);
+  await expect(plugin.load()).rejects.toThrow('duplicate MCP tool name');
+  release();
+  await plugin.load();
+  await plugin.remove();
+});
 
 it('validates code-registered views, enforces deterministic ids, and isolates visibility by role', async () => {
   const { registry, metrics } = setup();

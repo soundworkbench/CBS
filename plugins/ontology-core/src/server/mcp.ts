@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { version } from '../../package.json';
+import type { McpToolProvider, McpToolTier } from '../../../workbench-shell/src/shared/server-registry';
 import { ActionError, READ_ROLES, requireRole, type Actor } from './authorization';
 import type { KnowledgeService } from './knowledge';
 import type { MetricService } from './metrics';
@@ -25,42 +26,63 @@ function failure(id: string | number | null, code: number, message: string) {
   return { jsonrpc: '2.0', id, error: { code, message } };
 }
 
-export function createMcp(service: OntologyService, knowledge: KnowledgeService, metrics: MetricService) {
-  function tool(name: string, description: string, properties: object, required: string[],
-    run: (actor: Actor, args: unknown) => Promise<unknown>) {
+function ontologyTools(service: OntologyService, knowledge: KnowledgeService, metrics: MetricService) {
+  function tool(name: string, tier: McpToolTier, description: string, properties: object, required: string[],
+    run: (actor: Actor, args: unknown) => Promise<unknown>, legacyAliases?: string[]) {
     return {
-      descriptor: { name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } },
-      run,
+      name, tier, description, legacyAliases, run,
+      inputSchema: { type: 'object', properties, required, additionalProperties: false },
     };
   }
-  const tools = [
-    tool('ontology_search', 'Search entities, approved snippets and active metrics.', {
+  return [
+    tool('ontology_search', 'read', 'Search entities, approved snippets and active metrics.', {
       query: string, domain_id: string, ...paging,
     }, [], (actor, args) => knowledge.searchKnowledge(actor, args)),
-    tool('ontology_get_entity_360', 'Read an entity by ID or URN with approved snippets.', {
+    tool('ontology_get_entity_360', 'read', 'Read an entity by ID or URN with approved snippets.', {
       entity_id: { type: 'string', format: 'uuid' }, urn: string,
     }, [], async (actor, args) => {
       const detail = await service.getEntity360(actor, args);
       return { ...detail, snippets: await knowledge.entitySnippets(actor, detail) };
     }),
-    tool('ontology_list_domains', 'List visible knowledge domains.', {}, [],
+    tool('ontology_list_domains', 'read', 'List visible knowledge domains.', {}, [],
       (actor, args) => knowledge.listDomains(actor, args)),
-    tool('preview_draft_impact', 'Preview the impact of a visible draft without changing it.', {
+    tool('ontology_preview_draft_impact', 'read', 'Preview the impact of a visible draft without changing it.', {
       draft_id: { type: 'string', format: 'uuid' },
-    }, ['draft_id'], (actor, args) => knowledge.previewDraftImpact(actor, args)),
-    tool('ontology_propose_draft', 'Submit a learned draft for independent review.', {
+    }, ['draft_id'], (actor, args) => knowledge.previewDraftImpact(actor, args), ['preview_draft_impact']),
+    tool('ontology_propose_draft', 'controlled_write', 'Submit a learned draft for independent review.', {
       snippet_key: string, domain_id: string, title: string, content: string, entity_ref: nullable,
       target_entity_id: { type: 'string', format: 'uuid' }, scope: { type: 'string', enum: ['entity', 'domain'] },
       visibility_roles_json: strings, provenance_json: { type: 'object' },
     }, ['snippet_key', 'domain_id', 'title', 'content'], (actor, args) => knowledge.proposeDraft(actor, args)),
-    tool('ontology_submit_feedback', 'Record usefulness against an entity ID, snippet ID or metric ID.', {
+    tool('ontology_submit_feedback', 'controlled_write', 'Record usefulness against an entity ID, snippet ID or metric ID.', {
       ref_type: { type: 'string', enum: ['entity', 'snippet', 'metric'] }, ref_id: { type: 'string', format: 'uuid' },
       tool_name: string, useful: { type: 'boolean' }, note: nullable,
     }, ['ref_type', 'ref_id', 'tool_name', 'useful'], (actor, args) => knowledge.submitFeedback(actor, args)),
-    tool('ontology_query_metric', 'Group a registered read-only metric by allowed dimensions.', {
+    tool('ontology_query_metric', 'read', 'Group a registered read-only metric by allowed dimensions.', {
       metric_code: string, dimensions: strings,
     }, ['metric_code'], (actor, args) => metrics.queryMetric(actor, args)),
   ];
+}
+
+export function createOntologyMcpProvider(
+  service: OntologyService, knowledge: KnowledgeService, metrics: MetricService,
+): McpToolProvider {
+  return {
+    domainId: 'platform',
+    namespacePrefixes: ['ontology_'],
+    canAccess: actor => READ_ROLES.some(role => actor.roles.includes(role)),
+    tools: ontologyTools(service, knowledge, metrics).map(({ run, ...definition }) => ({
+      ...definition,
+      execute: (args, { actor }) => run({ id: actor.userId, roles: [...actor.roles] }, args),
+    })),
+  };
+}
+
+export function createMcp(service: OntologyService, knowledge: KnowledgeService, metrics: MetricService) {
+  const tools = ontologyTools(service, knowledge, metrics).map(({ name, legacyAliases, description, inputSchema, run }) => ({
+    descriptor: { name: legacyAliases?.[0] ?? name, description, inputSchema },
+    run,
+  }));
 
   async function dispatch(actor: Actor, message: unknown) {
     const parsed = request.safeParse(message);
