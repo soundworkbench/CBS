@@ -43,7 +43,10 @@ const pagination = { limit: { type: 'integer', minimum: 1, maximum: 200 }, offse
 export function registerAdminCenter(app: HostApp, db: McpDatabase) {
   db.collection({
     name: GOVERNANCE, tableName: GOVERNANCE, timestamps: false, autoGenId: false, createdAt: false, updatedAt: false,
-    indexes: [{ fields: ['created_at'] }, { fields: ['status', 'created_at'] }],
+    indexes: [
+      { name: 'sw_governance_audit_logs_created_at', fields: ['created_at'] },
+      { name: 'sw_governance_audit_logs_status_created_at', fields: ['status', 'created_at'] },
+    ],
     fields: [
       { name: 'id', type: 'integer', primaryKey: true, autoIncrement: true, allowNull: false },
       { name: 'actor_user_id', type: 'bigInt', allowNull: false },

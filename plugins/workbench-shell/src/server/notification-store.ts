@@ -19,14 +19,20 @@ export function defineNotifications(db: McpDatabase) {
   const common = [{ ...field('id'), primaryKey: true }, field('status'), field('created_at', 'date')];
   db.collection({
     ...base('sw_approval_delegations'),
-    indexes: [{ fields: ['delegator_user_id', 'status', 'ends_at'] }, { fields: ['delegate_user_id', 'created_at'] }],
+    indexes: [
+      { name: 'idx_sw_delegations_delegator_status_ends', fields: ['delegator_user_id', 'status', 'ends_at'] },
+      { name: 'sw_approval_delegations_delegate_user_id_created_at', fields: ['delegate_user_id', 'created_at'] },
+    ],
     fields: [...common, field('delegator_user_id'), field('delegate_user_id'), field('domains', 'json'),
       field('starts_at', 'date'), field('ends_at', 'date'), field('reason', 'text'), field('revoked_at', 'date', true)],
   });
   db.collection({
     ...base('sw_notification_deliveries'),
-    indexes: [{ fields: ['effective_recipient_user_id', 'domain', 'object_id', 'created_at'] },
-      { fields: ['status', 'next_attempt_at'] }],
+    indexes: [
+      { name: 'idx_sw_notif_delivery_recipient_domain_object',
+        fields: ['effective_recipient_user_id', 'domain', 'object_id', 'created_at'] },
+      { name: 'sw_notification_deliveries_status_next_attempt_at', fields: ['status', 'next_attempt_at'] },
+    ],
     fields: [...common, { ...field('dedupe_key'), unique: true }, field('channel'), field('domain'), field('event_type'),
       field('object_id'), field('actor_user_id'), field('recipient_user_id'), field('effective_recipient_user_id'),
       field('title'), field('summary', 'text'), field('action_url', 'text', true), field('payload_json', 'json'),
