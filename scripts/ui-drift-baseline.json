@@ -61,5 +61,23 @@
     "plugins/rd/src/client/product-hub/ProductDetailPage.tsx",
     "plugins/rd/src/client/product-hub/ProductsDirectoryView.tsx",
     "plugins/rd/src/client/workbox/WorkboxView.tsx"
-  ]
+  ],
+  "noAntdImport": {
+    "plugins/auth-oidc/src/client/AdminSettingsForm.tsx": 1,
+    "plugins/auth-oidc/src/client/SignInButton.tsx": 1
+  },
+  "noEmoji": {
+    "plugins/ontology-core/src/client/Entities.tsx": 1,
+    "plugins/ontology-core/src/client/OntologyWorkbenchApp.tsx": 2,
+    "plugins/rd/src/client/components/CbbShelfView.tsx": 2,
+    "plugins/rd/src/client/components/FlowDomainContainer.tsx": 1,
+    "plugins/rd/src/client/components/InsightDrawers.tsx": 1,
+    "plugins/rd/src/client/components/PlanningDrawers.tsx": 1,
+    "plugins/rd/src/client/components/WorkbenchDrawers.tsx": 2,
+    "plugins/rd/src/client/firmware-bom/CompatUpsertForm.tsx": 1,
+    "plugins/rd/src/client/firmware-bom/FirmwareBomPanel.tsx": 1,
+    "plugins/rd/src/client/part-selector/DualSourceSelectorPanel.tsx": 1,
+    "plugins/rd/src/client/part-selector/ExternalPartViews.tsx": 4,
+    "plugins/rd/src/client/plm/PlmBomTables.tsx": 1
+  }
 }

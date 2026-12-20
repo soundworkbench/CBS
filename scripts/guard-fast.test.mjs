@@ -1,10 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSource, checkUiStandardsDoc, csTokenBaseline, uiGuardBaseline } from './guard-fast.mjs';
+import { checkBaselineGrowth, checkSource, checkUiStandardsDoc, csTokenBaseline, uiGuardBaseline } from './guard-fast.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
 const file = 'plugins/rd/src/Page.tsx';
+test('a pull request can reduce baseline counts but cannot move or add exceptions', () => {
+  const before = { noEmoji: { [file]: 2 }, noAntdImport: { [file]: 1 } };
+  const legacy = ['plugins/legacy'];
+  assert.deepEqual(checkBaselineGrowth(before, legacy, { noEmoji: { [file]: 1 } }, []), []);
+  assert.deepEqual(checkBaselineGrowth(before, legacy, before, legacy), []);
+  const errors = checkBaselineGrowth(before, legacy, {
+    noEmoji: { [file]: 3 }, noAntdImport: { 'other.ts': 1 }, pageTabsBudget: { [file]: 1 },
+  }, ['plugins/new']);
+  assert.equal(errors.length, 4);
+});
+
 for (const [rule, bad, good] of [
   ['hex-color', 'const c = "#a1b2c3"', 'const c = "var(--accent)"'],
   ['native-select', 'const x = <select multiple />', 'const x = <Select />'],

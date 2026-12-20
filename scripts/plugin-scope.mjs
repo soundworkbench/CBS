@@ -8,9 +8,12 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = file => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
 assert.deepEqual(read('package.json').workspaces, ['packages/*', 'plugins/*']);
 assert.deepEqual(read('package-lock.json').packages[''].workspaces, read('package.json').workspaces);
-export const allPlugins = readdirSync(path.join(root, 'plugins'), { withFileTypes: true })
-  .filter(entry => entry.isDirectory() && entry.name !== 'node_modules')
-  .map(entry => 'plugins/' + entry.name).sort();
+export function listPlugins(repoRoot) {
+  return readdirSync(path.join(repoRoot, 'plugins'), { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && entry.name !== 'node_modules')
+    .map(entry => 'plugins/' + entry.name).sort();
+}
+export const allPlugins = listPlugins(root);
 for (const required of ['workbench-shell', 'ontology-core', 'auth-oidc']) {
   assert(allPlugins.includes('plugins/' + required), 'Missing required plugin: ' + required);
 }

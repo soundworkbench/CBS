@@ -167,3 +167,87 @@ test('each new rule enforces the exact per-file limit and defaults to zero elsew
     assert.equal(checkUiDriftFile('plugins/hub/src/client/Other.tsx', source, baseline)[0]?.rule, 'ui-drift/' + rule);
   }
 });
+
+test('direct Ant Design imports fail across module syntaxes, ignoring comments and examples', () => {
+  for (const source of [
+    'import { Button } from "antd";',
+    'import type { Props } from "antd/es/button";',
+    'type Props = import("antd").ButtonProps;',
+    'import "@ant-design/icons";',
+    'import icons = require("@ant-design/icons");',
+    'const ui = require(/* library */ "antd");',
+    'const load = () => import("@ant-design/colors");',
+    'export { Tag } from "antd";',
+  ]) {
+    const [hit] = checkUiDriftFile('plugins/sample/src/client/ui.ts', source);
+    assert.equal(hit?.rule, 'ui-drift/no-antd-import', source);
+    assert.match(hit.message, /workbench-kit/);
+  }
+  assert.deepEqual(checkUiDriftFile(panel, `
+    // import "antd";
+    /* require("@ant-design/icons"); */
+    const example = 'require("antd")';
+    import { Button } from "@soundworkbench/workbench-kit";
+    import "antd-mobile";
+  `), []);
+});
+
+test('extended pictographs in text, templates, JSX and CSS fail outside comments', () => {
+  for (const source of [
+    'const x = <span>Ready 🚀</span>;',
+    'const x = <Button title="🎯" />;',
+    'const x = `Status ${n} ↗`;',
+    'const message = "\\u{1F680}";',
+  ]) assert.equal(checkUiDriftFile(panel, source)[0]?.rule, 'ui-drift/no-emoji', source);
+  assert.equal(checkUiDriftFile(stylesheet, '.x::after { content: "🎯"; }')[0]?.rule, 'ui-drift/no-emoji');
+  assert.deepEqual(checkUiDriftFile(stylesheet, '/* 🚀 */ .x { color: inherit; }'), []);
+  assert.deepEqual(checkUiDriftFile(panel, '// 🚀\nconst x = <span>{/* 🎯 */}Ready</span>;'), []);
+});
+
+test('static tab counts and Chinese labels have separate inclusive limits', () => {
+  const item = '{ key: "id", label: "项目总览表" }';
+  const trigger = '<TabsTrigger>项目总览表</TabsTrigger>';
+  for (const source of [
+    '<PageTabs items={[' + Array(5).fill(item).join(',') + ']} />',
+    '<PageTabs items={[{label: "项目进度总览"}] as const} />',
+    '<TabsList>' + trigger.repeat(5) + '</TabsList>',
+    '<TabsList><>' + trigger.repeat(5) + '</></TabsList>',
+    '<TabsList><TabsTrigger>项目<span>{"进度总览"}</span></TabsTrigger></TabsList>',
+    '<Kit.TabsList><Kit.TabsTrigger>{"项目进度总览"}</Kit.TabsTrigger></Kit.TabsList>',
+  ]) assert.equal(checkUiDriftFile(panel, source)[0]?.rule, 'ui-drift/page-tabs-budget', source);
+  for (const source of [
+    '<PageTabs items={[' + Array(4).fill(item).join(',') + ']} />',
+    '<PageTabs items={[{label: "Long English label"}, {label: words.title}, ...others]} />',
+    '<PageTabs items={tabs} />',
+    '<TabsList>' + trigger.repeat(4) + '{/* <TabsTrigger/> */}<div>' + trigger + '</div></TabsList>',
+    '<TabsList>{rows.map(row => <TabsTrigger>{row.name}</TabsTrigger>)}</TabsList>',
+  ]) assert.deepEqual(checkUiDriftFile(panel, source), [], source);
+});
+
+test('new rules ignore host shell, tests and non-client sources', () => {
+  const source = 'import "antd"; const x = <TabsList><TabsTrigger>项目进度总览 🚀</TabsTrigger></TabsList>;';
+  for (const file of [
+    'plugins/workbench-shell/src/client/Panel.tsx', 'plugins/sample/src/server/Panel.tsx',
+    'plugins/sample/src/client/Panel.spec.tsx', 'plugins/sample/src/client/Panel.test.tsx',
+    'plugins/sample/src/client/__tests__/Panel.tsx', 'packages/sample/src/client/Panel.tsx',
+  ]) assert.deepEqual(checkUiDriftFile(file, source), [], file);
+});
+
+test('new UI baseline ceilings cannot grow and exceptions stay local to a file and rule', () => {
+  assert.equal(uiDriftBaseline.pageTabsBudget, undefined);
+  for (const [key, limit] of [['noAntdImport', 2], ['noEmoji', 18]]) {
+    const values = Object.values(uiDriftBaseline[key] ?? {});
+    assert.ok(values.every(n => Number.isInteger(n) && n > 0));
+    assert.ok(values.reduce((a, b) => a + b, 0) <= limit);
+  }
+  for (const [key, rule, source] of [
+    ['noAntdImport', 'no-antd-import', 'require("antd");'],
+    ['noEmoji', 'no-emoji', 'render("🚀");'],
+    ['pageTabsBudget', 'page-tabs-budget', 'render(<PageTabs items={[{label:"项目进度总览"}]} />);'],
+  ]) {
+    const baseline = { [key]: { [panel]: 1 } };
+    assert.deepEqual(checkUiDriftFile(panel, source, baseline), []);
+    assert.equal(checkUiDriftFile(panel, source.repeat(2), baseline)[0]?.rule, 'ui-drift/' + rule);
+    assert.equal(checkUiDriftFile('plugins/sample/src/client/Panel.tsx', source, baseline)[0]?.rule, 'ui-drift/' + rule);
+  }
+});

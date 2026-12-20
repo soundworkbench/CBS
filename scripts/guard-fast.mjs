@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { auditBundle } from '../packages/workbench-kit/runtime.mjs';
 import { allPlugins } from './plugin-scope.mjs';
 import { inspect, SNAPSHOT_PNG_PATH } from './scan-hygiene.mjs';
-import { checkUiDriftRepo } from './check-ui-drift.mjs';
+import { checkUiDriftRepo, uiDriftBaseline } from './check-ui-drift.mjs';
+import { checkMcpCoverageRepo, mcpCoverageBaseline } from './check-mcp-coverage.mjs';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -230,6 +231,33 @@ export function checkBuiltClient(plugin, slug) {
   return problems;
 }
 
+export function checkBaselineGrowth(previousUi, previousMcp, ui = uiDriftBaseline, mcp = mcpCoverageBaseline) {
+  const errors = [];
+  for (const key of ['noAntdImport', 'noEmoji', 'pageTabsBudget']) {
+    for (const [file, count] of Object.entries(ui[key] ?? {})) {
+      if (!Number.isInteger(count) || count <= 0 || count > ratchetLimit(previousUi[key], file)) {
+        errors.push(file + ': invalid or increased UI baseline for ' + key);
+      }
+    }
+  }
+  for (const plugin of mcp) {
+    if (!previousMcp.includes(plugin)) errors.push(plugin + ': new MCP coverage exception');
+  }
+  return errors;
+}
+
+function checkPullRequestBaselines(base) {
+  if (!/^[0-9a-f]{40}$/.test(base) || /^0+$/.test(base)) return [];
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+  const mcp = 'scripts/mcp-coverage-baseline.json';
+  // The MCP baseline and the three UI rules were introduced together.
+  if (!git('ls-tree', '--name-only', base, '--', mcp).trim()) return [];
+  return checkBaselineGrowth(
+    JSON.parse(git('show', base + ':scripts/ui-drift-baseline.json')),
+    JSON.parse(git('show', base + ':' + mcp)),
+  );
+}
+
 export function guard() {
   const start = performance.now();
   const errors = [];
@@ -244,7 +272,9 @@ export function guard() {
     for (const rule of checkBuiltClient(resolve(root, dir), slug)) errors.push(dir + ': ' + rule);
   }
   for (const rule of checkUiStandardsDoc(root)) errors.push(rule);
+  errors.push(...checkPullRequestBaselines(process.env.CI_BASE_SHA));
   for (const violation of checkUiDriftRepo(root)) errors.push(violation.message);
+  for (const violation of checkMcpCoverageRepo(root)) errors.push(violation.message);
   console.log('Guard: ' + files.length + ' paths in ' + Math.round(performance.now() - start) + ' ms');
   if (errors.length) throw new Error(errors.join('\n'));
 }
