@@ -350,3 +350,125 @@ it('refreshes on navigation after 30 seconds and silently keeps the last good su
   expect(pending).toHaveBeenCalledTimes(2);
   expect(el('.sw-badge').textContent).toBe('3');
 });
+
+it('deduplicates legacy MCP entries across domains and keeps only one shell MCP access button', async () => {
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+  const domains: ShellBootstrap['domains'] = [
+    {
+      id: 'planning',
+      shortName: '规划',
+      displayTitle: '战略规划台',
+      group: 'strategy',
+      basePath: '/planning',
+      menus: [],
+      settings: [
+        { key: 'mcp', label: '产品台 MCP', path: '/plm/settings/mcp' },
+        { key: 'mcp-credentials', label: '规划台 MCP 凭证', path: '/planning/settings/mcp-credentials' },
+        { key: 'mcp-access', label: '旧版 MCP 接入', path: '/planning/settings/mcp-access' },
+        { key: 'custom-agent', label: '自定义 MCP 入口', path: '/rd/mcp' },
+        { key: 'planning-rules', label: '规划配置', path: '/planning/settings/rules' },
+      ],
+    },
+    {
+      id: 'platform',
+      shortName: '底座',
+      group: 'enabling',
+      basePath: '/platform',
+      menus: [],
+      settings: [
+        { key: 'blueprint', scope: 'system', label: '系统蓝图', path: '/platform/blueprint', icon: 'map' },
+        { key: 'mcp-system', scope: 'system', label: '全局 MCP', path: '/platform/settings/mcp' },
+      ],
+    },
+  ];
+  render(
+    <WorkbenchShell
+      session={{ ...session, domains, roles: ['member'] }}
+      api={api}
+      location="/planning"
+      locale="zh-CN"
+    >
+      <article>Planning</article>
+    </WorkbenchShell>,
+  );
+  const user = userEvent.setup();
+  await user.click(el('.sw-nav-user'));
+  const menu = el('[role="dialog"].sw-user-menu');
+  const mcpItems = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'))
+    .filter(node => node.textContent?.includes('MCP'));
+  expect(mcpItems).toHaveLength(1);
+  expect(mcpItems[0]?.tagName).toBe('BUTTON');
+  expect(mcpItems[0]?.textContent).toBe('MCP 接入');
+  expect(menu.querySelector('a[href="/plm/settings/mcp"]')).toBeNull();
+  expect(menu.querySelector('a[href="/planning/settings/mcp-credentials"]')).toBeNull();
+  expect(menu.querySelector('a[href="/planning/settings/mcp-access"]')).toBeNull();
+  expect(menu.querySelector('a[href="/rd/mcp"]')).toBeNull();
+  expect(menu.querySelector('a[href="/platform/settings/mcp"]')).toBeNull();
+  expect(menu.querySelector('a[href="/planning/settings/rules"]')?.textContent).toBe('规划配置');
+  expect(menu.querySelector('a[href="/platform/blueprint"]')?.textContent).toBe('系统蓝图');
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  expect(menu.querySelector('.lucide-chevron-right')).toBeNull();
+});
+
+it('suppresses cross-domain system audit entry when admin center is shown while keeping it for non-admins', async () => {
+  const api = { search: vi.fn(), signOut: vi.fn(), save: vi.fn() };
+  const domains: ShellBootstrap['domains'] = [
+    {
+      id: 'planning',
+      shortName: '规划',
+      displayTitle: '战略规划台',
+      group: 'strategy',
+      basePath: '/planning',
+      menus: [],
+      settings: [{ key: 'planning-rules', label: '规划配置', path: '/planning/settings/rules' }],
+    },
+    {
+      id: 'platform',
+      shortName: '底座',
+      group: 'enabling',
+      basePath: '/platform',
+      menus: [],
+      settings: [
+        { key: 'audit', scope: 'system', label: '防篡改审计', path: '/platform/audit', icon: 'shield' },
+        { key: 'blueprint', scope: 'system', label: '系统蓝图', path: '/platform/blueprint', icon: 'map' },
+      ],
+    },
+  ];
+  const user = userEvent.setup();
+
+  const adminView = render(
+    <WorkbenchShell
+      session={{ ...session, domains, roles: ['admin'] }}
+      api={api}
+      location="/planning"
+      locale="zh-CN"
+    >
+      <article>Planning</article>
+    </WorkbenchShell>,
+  );
+  await user.click(el('.sw-nav-user'));
+  const adminMenu = el('[role="dialog"].sw-user-menu');
+  expect(Array.from(adminMenu.querySelectorAll('button')).some(btn => btn.textContent === '工作台管理中心')).toBe(true);
+  expect(adminMenu.querySelector('a[href="/platform/audit"]')).toBeNull();
+  expect(adminMenu.querySelector('a[href="/platform/blueprint"]')?.textContent).toBe('系统蓝图');
+  expect(adminMenu.querySelector('a[href="/planning/settings/rules"]')?.textContent).toBe('规划配置');
+  expect(adminMenu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  expect(adminMenu.querySelector('.lucide-chevron-right')).toBeNull();
+  adminView.unmount();
+
+  render(
+    <WorkbenchShell
+      session={{ ...session, domains, roles: ['auditor'] }}
+      api={api}
+      location="/planning"
+      locale="zh-CN"
+    >
+      <article>Planning</article>
+    </WorkbenchShell>,
+  );
+  await user.click(el('.sw-nav-user'));
+  const auditorMenu = el('[role="dialog"].sw-user-menu');
+  expect(Array.from(auditorMenu.querySelectorAll('button')).some(btn => btn.textContent === '工作台管理中心')).toBe(false);
+  expect(auditorMenu.querySelector('a[href="/platform/audit"]')?.textContent).toBe('防篡改审计');
+  expect(auditorMenu.querySelector('a[href="/platform/blueprint"]')?.textContent).toBe('系统蓝图');
+});

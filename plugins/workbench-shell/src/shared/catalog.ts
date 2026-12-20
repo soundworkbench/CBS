@@ -31,11 +31,31 @@ export function isBusinessDomain(domain: WorkbenchDomain) {
 }
 
 // The standalone app can enter a lazy route before its plugin has registered.
+export const KNOWN_DOMAIN_ROUTE_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  my: 'my',
+  hub: 'hub',
+  'hub-workbench': 'hub',
+  overview: 'hub',
+  rd: 'rd',
+  plm: 'rd',
+  'rd-workbench': 'rd',
+  platform: 'platform',
+  'ontology-workbench': 'platform',
+  planning: 'planning',
+  annual: 'planning',
+  'planning-workbench': 'planning',
+  insights: 'insights',
+  qms: 'qms',
+});
+
 export function workbenchScope(location: string, registrations: readonly WorkbenchDomain[]) {
   const registered = registrations.find(domain => [domain.basePath, ...domain.legacyPaths ?? []]
     .some(base => pathWithin(location, base)));
-  const fallback = /^\/(my|hub|rd|plm|rd-workbench|platform|planning|insights|qms)(?:[/?#]|$)/.exec(location)?.[1];
-  return registered?.id ?? (fallback === 'plm' || fallback === 'rd-workbench' ? 'rd' : fallback);
+  if (registered) return registered.id;
+  const segment = /^\/([^/?#]+)(?:[/?#]|$)/.exec(location)?.[1];
+  return segment && Object.prototype.hasOwnProperty.call(KNOWN_DOMAIN_ROUTE_ALIASES, segment)
+    ? KNOWN_DOMAIN_ROUTE_ALIASES[segment]
+    : undefined;
 }
 
 export function shellDestination(location: string, session: ShellBootstrap): string {
