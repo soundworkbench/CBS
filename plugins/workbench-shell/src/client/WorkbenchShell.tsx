@@ -26,8 +26,13 @@ import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../share
 import { isPriceFreeSearchResult } from '../shared/search-privacy';
 import { McpAccessDialog, type ShellMcpApi } from './McpAccessDialog';
 import { AdminCenterDialog, type ShellAdminApi } from './AdminCenterDialog';
-import { menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema, type ShellAdapterActor, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences,
-  type ShellSearchResult, type WorkbenchDomain, type WorkbenchRegistration } from '../shared/registration';
+import type {
+  ShellAdapterActor, ShellBootstrap, ShellPendingSummary, ShellPreferences,
+  ShellSearchResult, WorkbenchDomain, WorkbenchRegistration,
+} from '../shared/registration';
+import {
+  menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema,
+} from '../shared/validation-lite';
 
 function isChineseLocale(locale?: string): boolean {
   return typeof locale === 'string' && locale.trim()

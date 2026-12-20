@@ -1,6 +1,7 @@
 import { normalizeDocumentTitle } from '../../../../packages/workbench-kit/src/document-title';
 import { inChinese, shellOrganization } from '../shared/catalog';
-import { pathWithin, type WorkbenchDomain } from '../shared/registration';
+import type { WorkbenchDomain } from '../shared/registration';
+import { pathWithin } from '../shared/validation-lite';
 
 const chineseTitles: Record<string, string> = {
   my: '我的', hub: '经营工作台', rd: '产品工作台', planning: '规划工作台',

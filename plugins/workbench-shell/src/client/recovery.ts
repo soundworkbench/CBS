@@ -1,31 +1,15 @@
-import { z } from 'zod';
-import { shellPath, shellPendingSummarySchema, workbenchDomainSchema, type ShellBootstrap } from '../shared/registration';
+import type { ShellBootstrap } from '../shared/registration';
+import { parseBootstrapPayload, pendingAggregateSchema } from '../shared/validation-lite';
 
 type Failure = 'unauthorized' | 'forbidden' | 'unavailable' | 'failed';
 export type BootstrapResult = { status: 'ready'; session: ShellBootstrap } | { status: Failure };
 export type BootstrapState = BootstrapResult | { status: 'loading' };
 
 // Several individually bounded adapters contribute to one aggregate.
-export const pendingAggregateSchema = shellPendingSummarySchema.extend({
-  items: z.array(shellPendingSummarySchema.shape.items.element),
-});
-
-const bootstrap = z.object({
-  viewerKey: z.string().trim().min(1),
-  roles: z.array(z.string().trim().min(1)).optional(),
-  domains: z.array(workbenchDomainSchema),
-  defaultLandingPath: shellPath,
-  roleLandingPath: shellPath.optional(),
-  preferences: z.object({
-    favorites: z.array(shellPath).max(32), defaultHome: shellPath.nullable(),
-    theme: z.enum(['system', 'light', 'dark']),
-  }),
-  pending: pendingAggregateSchema,
-}).refine(({ domains, defaultLandingPath }) =>
-  domains.length ? domains.some(domain => domain.basePath === defaultLandingPath) : defaultLandingPath === '/');
+export { pendingAggregateSchema };
 
 export function parseBootstrap(value: unknown): ShellBootstrap {
-  return bootstrap.parse(value);
+  return parseBootstrapPayload(value);
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -119,7 +103,7 @@ export function recoverBootstrap(
       read(controller.signal).then(value => {
         if (active !== controller || signal.aborted) return;
         let session: ShellBootstrap;
-        try { session = bootstrap.parse(value); } catch { return failed('failed'); }
+        try { session = parseBootstrap(value); } catch { return failed('failed'); }
         finish({ status: 'ready', session });
       }, error => {
         if (active === controller) failed(classify(error));

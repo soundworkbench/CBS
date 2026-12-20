@@ -11,7 +11,8 @@ import { identityPost, restoreCurrentLogin } from './identity-request';
 import { sessionStore } from './session';
 import { Plugin, useCurrentUserContext } from '@nocobase/client';
 import { inChinese, normalizeEntry, shellOrganization, isBusinessDomain, shellDestination, shellLandingEntry, workbenchScope } from '../shared/catalog';
-import { pathWithin, shellPath, type ShellBootstrap } from '../shared/registration';
+import type { ShellBootstrap } from '../shared/registration';
+import { isShellPath, pathWithin } from '../shared/validation-lite';
 import { createDisplayIdentity, installDisplayIdentity } from './display-identity';
 import { workbenchRegistry } from '../shared/browser-registry';
 import { WorkbenchHome, WorkbenchShell, type ShellApi } from './WorkbenchShell';
@@ -33,7 +34,7 @@ export type { WorkbenchIdentityV1, WorkbenchViewer, WorkbenchViewerV1 } from '..
 // Only the shell client owns the confirmation lifecycle.
 const displayIdentity = typeof window === 'undefined'
   ? createDisplayIdentity() : installDisplayIdentity(workbenchRegistry);
-export { resolveDomainBlueprintMeta, workbenchRegistrationSchema } from '../shared/registration';
+export { resolveDomainBlueprintMeta, workbenchRegistrationSchema } from '../shared/validation-lite';
 export type { WorkbenchRegistration, ShellSearchResult, ShellPendingSummary } from '../shared/registration';
 
 interface ApiClient {
@@ -411,7 +412,7 @@ function mountProvider(host: ClientHost) {
     }, [identity, scope, state.status, scopedApi]);
 
     const destination = session ? shellDestination(location, session) : location;
-    const redirecting = destination !== location && shellPath.safeParse(destination).success &&
+    const redirecting = destination !== location && isShellPath(destination) &&
       session?.domains.some(domain => isBusinessDomain(domain) && pathWithin(destination, domain.basePath));
     useEffect(() => {
       if (redirecting && identity === store.check()) navigate(destination, true);

@@ -1,4 +1,5 @@
-import { pathWithin, workbenchRegistrationSchema, type WorkbenchRegistration } from './registration';
+import type { WorkbenchRegistration } from './registration';
+import { pathWithin, workbenchRegistrationSchema } from './validation-lite';
 
 export interface WorkbenchRegistry {
   readonly supportsPrefetch?: boolean;

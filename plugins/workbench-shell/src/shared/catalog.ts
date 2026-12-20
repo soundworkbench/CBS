@@ -1,5 +1,6 @@
 import organization from '../../../../org/default/organization.json';
-import { pathWithin, shellPath, type ShellBootstrap, type WorkbenchDomain } from './registration';
+import type { ShellBootstrap, WorkbenchDomain } from './registration';
+import { isShellPath, pathWithin } from './validation-lite';
 
 const config = organization.shell as {
   groups: typeof organization.shell.groups;
@@ -50,12 +51,12 @@ export function shellDestination(location: string, session: ShellBootstrap): str
 }
 
 export function canonicalLocation(location: string, domains: readonly WorkbenchDomain[]): string {
-  if (!shellPath.safeParse(location).success) return location;
+  if (!isShellPath(location)) return location;
   for (const domain of domains) {
     const alias = domain.legacyPaths?.find((path) => pathWithin(location, path));
     if (alias) {
       const destination = domain.basePath + location.slice(alias.length);
-      if (shellPath.safeParse(destination).success) return destination;
+      if (isShellPath(destination)) return destination;
     }
   }
   return location;
