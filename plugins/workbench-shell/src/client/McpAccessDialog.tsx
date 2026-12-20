@@ -259,6 +259,16 @@ function errorStatus(error: unknown): number | undefined {
   return undefined;
 }
 
+function readLocalStorageValue(key: string): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const value = localStorage.getItem(key)?.trim();
+    return value ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fallbackFetch<T>(
   action: string,
   method: 'GET' | 'POST',
@@ -273,10 +283,22 @@ async function fallbackFetch<T>(
     ).toString()
     : '';
   const url = `/api/workbenchShell:${action}${query === '?' ? '' : query}`;
+  const headers: Record<string, string> = {};
+  if (method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+  }
+  const token = readLocalStorageValue('NOCOBASE_TOKEN');
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const role = readLocalStorageValue('NOCOBASE_ROLE');
+  if (role) {
+    headers['X-Role'] = role;
+  }
   const response = await fetch(url, {
     method,
     credentials: 'same-origin',
-    headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
     body: method === 'POST' ? JSON.stringify(payload ?? {}) : undefined,
     signal,
   });
