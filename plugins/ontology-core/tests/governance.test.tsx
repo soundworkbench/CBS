@@ -1,11 +1,24 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { KnowledgeHealth, KnowledgeSearchResult, KnowledgeSnippet, MetricQueryResult, MetricView } from '../src/contracts';
+import type {
+  DraftImpact,
+  Entity360,
+  KnowledgeHealth,
+  KnowledgeSearchResult,
+  KnowledgeSnippet,
+  LockedNode,
+  MetricQueryResult,
+  MetricView,
+} from '../src/contracts';
 import { OntologyRoute } from '../src/client/OntologyRoute';
 import { usingHost, type WorkbenchApi } from '../src/client/host-api';
+import { EvidenceGradePill } from '../src/client/TableControls';
+import { formatMetricUnit, formatRoleLabel } from '../src/client/i18n';
 
 afterEach(cleanup);
 
@@ -472,5 +485,339 @@ describe('Certified Metric Explorer UI', () => {
       domain_id: 'platform',
       source_view_key: 'ontology_entity_counts',
     });
+  });
+});
+
+describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual Polish', () => {
+  const highRiskImpact: DraftImpact = {
+    draft_id: sampleDraft.id,
+    risk_level: 'high',
+    locked_targets: [
+      { target_kind: 'rule', target_key: 'pricing.channel.rebate', lock_reason: 'Q4 pricing freeze' },
+    ],
+    affected_entities_count: 5,
+    affected_relations_count: 8,
+    affected_metrics: [
+      { metric_code: 'gross_margin_rate', display_name: 'Gross Margin Rate' },
+    ],
+    modeled_override_count: 2,
+    summary: {
+      domain_id: 'commercial',
+      snippet_key: 'pricing.channel.rebate',
+      scope: 'domain',
+      layer: 'learned',
+      affected_metrics_count: 1,
+      locked_targets_count: 1,
+    },
+  };
+
+  it('auto-loads impact report in draft drawer, blocks non-admin on locked target, and lets admin override via ConfirmDangerDialog', async () => {
+    const reviewCalls: unknown[] = [];
+    let currentRoles = ['ontology_steward'];
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'reviewer-u9', roles: currentRoles }, confirmationRequired: false } as T;
+        if (action === 'listDrafts') return { items: [sampleDraft], nextOffset: null } as T;
+        if (action === 'previewDraftImpact') return highRiskImpact as T;
+        if (action === 'reviewDraft') {
+          reviewCalls.push(input);
+          return { ...sampleDraft, status: 'approved', reviewed_by: 'reviewer-u9', lock_version: 1 } as T;
+        }
+        return { items: [], nextOffset: null } as T;
+      },
+    };
+
+    // 1) Non-admin reviewer sees high-risk impact card & locked warning, approve button is disabled
+    const firstRender = render(<MemoryRouter initialEntries={['/platform/drafts']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Channel Rebate Rule')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Channel Rebate Rule/ }));
+    const drawer = await screen.findByRole('dialog');
+    expect(await within(drawer).findByText('高风险')).toBeTruthy();
+    expect(within(drawer).getByText('命中已锁定核心节点')).toBeTruthy();
+    expect(within(drawer).getByText('Q4 pricing freeze')).toBeTruthy();
+    expect(within(drawer).getByText(/Gross Margin Rate/)).toBeTruthy();
+    expect(within(drawer).getByText(/非管理员不可审批发布/)).toBeTruthy();
+    expect((within(drawer).getByRole('button', { name: '通过发布' }) as HTMLButtonElement).disabled).toBe(true);
+    firstRender.unmount();
+
+    // 2) Admin (root) can approve via ConfirmDangerDialog with explicit override_lock: true
+    currentRoles = ['root'];
+    render(<MemoryRouter initialEntries={['/platform/drafts']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Channel Rebate Rule')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Channel Rebate Rule/ }));
+    const adminDrawer = await screen.findByRole('dialog');
+    expect(await within(adminDrawer).findByText('高风险')).toBeTruthy();
+    const approveBtn = within(adminDrawer).getByRole('button', { name: '通过发布' }) as HTMLButtonElement;
+    expect(approveBtn.disabled).toBe(false);
+    fireEvent.click(approveBtn);
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('确认覆写锁定并发布草稿')).toBeTruthy();
+    expect(within(dialog).getByText(/pricing\.channel\.rebate/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '覆写锁定并发布' }));
+
+    await waitFor(() => expect(reviewCalls).toHaveLength(1));
+    expect(reviewCalls[0]).toEqual({
+      id: sampleDraft.id,
+      action: 'approve',
+      lock_version: 0,
+      review_note: null,
+      override_lock: true,
+    });
+  });
+
+  it('ignores stale previewDraftImpact responses when switching drafts', async () => {
+    const secondDraft: KnowledgeSnippet = {
+      ...sampleDraft,
+      id: '99999999-9999-4999-8999-999999999999',
+      snippet_key: 'ops.safe.note',
+      title: 'Safe Ops Note',
+    };
+    let resolveFirst!: (value: DraftImpact) => void;
+    const firstPromise = new Promise<DraftImpact>(resolve => { resolveFirst = resolve; });
+    const lowRiskImpact: DraftImpact = {
+      ...highRiskImpact,
+      draft_id: secondDraft.id,
+      risk_level: 'low',
+      locked_targets: [],
+      affected_entities_count: 0,
+      affected_relations_count: 0,
+      affected_metrics: [],
+      modeled_override_count: 0,
+    };
+
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'admin-u1', roles: ['root'] }, confirmationRequired: false } as T;
+        if (action === 'listDrafts') return { items: [sampleDraft, secondDraft], nextOffset: null } as T;
+        if (action === 'previewDraftImpact') {
+          const payload = input as { draft_id: string };
+          if (payload.draft_id === sampleDraft.id) return firstPromise as Promise<T>;
+          return lowRiskImpact as T;
+        }
+        return { items: [], nextOffset: null } as T;
+      },
+    };
+
+    render(<MemoryRouter initialEntries={['/platform/drafts']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Channel Rebate Rule')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Channel Rebate Rule/ }));
+    const drawer = await screen.findByRole('dialog');
+
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(await within(drawer).findByText('低风险')).toBeTruthy();
+
+    resolveFirst(highRiskImpact);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(within(drawer).queryByText('高风险')).toBeNull();
+    expect(within(drawer).queryByText('Q4 pricing freeze')).toBeNull();
+  });
+
+  it('displays locked entity badge, allows admin lock/unlock via setNodeLock, and hides lock controls for members', async () => {
+    const entityId = '550e8400-e29b-41d4-a716-446655440102';
+    const entity360: Entity360 = {
+      entity: {
+        id: 'row-1',
+        entity_id: entityId,
+        entity_type: 'product_model',
+        canonical_code: 'MOD-88',
+        display_name: 'Core Platform Drive',
+        owner_line: 'Line A',
+        status: 'active',
+        attrs_json: {},
+        valid_at: '2026-01-01T00:00:00.000Z',
+        invalid_at: null,
+        created_at: '2026-01-01T00:00:00.000Z',
+        expired_at: null,
+        provenance_json: {},
+        lock_version: 1,
+      },
+      crosswalks: [],
+      incoming_relations: [],
+      outgoing_relations: [],
+      open_conflicts: [],
+      recent_audit: [],
+    };
+    const activeEntityLock: LockedNode = {
+      id: 'lock-1',
+      target_kind: 'entity',
+      target_key: entityId,
+      lock_reason: 'Baseline frozen',
+      locked_by: 'admin-u1',
+      locked_at: '2026-12-10T00:00:00.000Z',
+      active: true,
+      lock_version: 0,
+    };
+    const lockCalls: unknown[] = [];
+    let currentRoles = ['root'];
+    let lockedItems: LockedNode[] = [activeEntityLock];
+
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'u-1', roles: currentRoles }, confirmationRequired: false } as T;
+        if (action === 'listEntities') return { items: [entity360.entity], total: 1, nextOffset: null } as T;
+        if (action === 'listLockedNodes') return { items: lockedItems, nextOffset: null } as T;
+        if (action === 'getEntity360') return entity360 as T;
+        if (action === 'setNodeLock') {
+          lockCalls.push(input);
+          const payload = input as { active: boolean; lock_reason?: string; lock_version?: number };
+          const next: LockedNode = {
+            ...activeEntityLock,
+            active: payload.active,
+            lock_reason: payload.lock_reason ?? activeEntityLock.lock_reason,
+            lock_version: (payload.lock_version ?? 0) + 1,
+          };
+          lockedItems = next.active ? [next] : [];
+          return next as T;
+        }
+        return { items: [], total: 0, nextOffset: null } as T;
+      },
+    };
+
+    // Admin view: sees locked badge, unlocks, then re-locks with a reason
+    const adminView = render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Core Platform Drive')).toBeTruthy();
+    expect(await screen.findByText('已锁定')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('MOD-88'));
+    const drawer = await screen.findByRole('dialog');
+    expect(await within(drawer).findByText(/Baseline frozen/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole('button', { name: '解除锁定' }));
+    await waitFor(() => expect(lockCalls).toHaveLength(1));
+    expect(lockCalls[0]).toMatchObject({ target_kind: 'entity', target_key: entityId, active: false, lock_version: 0 });
+
+    // Re-lock with brief reason
+    fireEvent.click(await within(drawer).findByRole('button', { name: '锁定防误改' }));
+    fireEvent.change(within(drawer).getByLabelText('锁定原因'), { target: { value: 'Audit freeze' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '确认锁定' }));
+    await waitFor(() => expect(lockCalls).toHaveLength(2));
+    expect(lockCalls[1]).toMatchObject({ target_kind: 'entity', target_key: entityId, active: true, lock_reason: 'Audit freeze', lock_version: 1 });
+    adminView.unmount();
+
+    // Non-admin member: sees locked badge & reason, no lock/unlock buttons
+    currentRoles = ['ontology_reader'];
+    render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Core Platform Drive')).toBeTruthy();
+    expect(await screen.findByText('已锁定')).toBeTruthy();
+    fireEvent.click(screen.getByText('MOD-88'));
+    const readerDrawer = await screen.findByRole('dialog');
+    expect(await within(readerDrawer).findByText(/Audit freeze/)).toBeTruthy();
+    expect(within(readerDrawer).queryByRole('button', { name: '解除锁定' })).toBeNull();
+    expect(within(readerDrawer).queryByRole('button', { name: '锁定防误改' })).toBeNull();
+  });
+
+  it('renders three-tier evidence grade badges, pending_data degraded label, metric locks, and humanized unit/role labels', async () => {
+    const pendingMetric: MetricView & { evidence_grade: 'empirical_estimate' } = {
+      ...sampleMetric,
+      id: '88888888-8888-4888-8888-888888888888',
+      metric_code: 'per_head_revenue',
+      display_name: 'Per Head Revenue',
+      measure_spec_json: { unit: 'currency_per_head', source_state: 'pending_data' },
+      visibility_roles_json: ['ontology_steward', 'ontology_reader'],
+      evidence_grade: 'empirical_estimate',
+    };
+    const ratioMetric: MetricView & { evidence_grade: 'certified_rule' } = {
+      ...sampleMetric,
+      metric_code: 'conversion_ratio',
+      display_name: 'Conversion Ratio',
+      measure_spec_json: { unit: 'ratio' },
+      visibility_roles_json: ['root'],
+      evidence_grade: 'certified_rule',
+    };
+    const lockCalls: unknown[] = [];
+
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string, input?: object) => {
+        if (action === 'session') return { actor: { id: 'admin-u1', roles: ['root'] }, confirmationRequired: false } as T;
+        if (action === 'listMetrics') return { items: [ratioMetric, pendingMetric], nextOffset: null } as T;
+        if (action === 'listLockedNodes') return { items: [], nextOffset: null } as T;
+        if (action === 'setNodeLock') {
+          lockCalls.push(input);
+          const payload = input as { target_key: string; active: boolean; lock_reason?: string };
+          return {
+            id: 'mlock-1',
+            target_kind: 'metric',
+            target_key: payload.target_key,
+            lock_reason: payload.lock_reason ?? '',
+            locked_by: 'admin-u1',
+            locked_at: '2026-12-10T00:00:00.000Z',
+            active: payload.active,
+            lock_version: 0,
+          } as T;
+        }
+        if (action === 'queryMetric') {
+          return {
+            evidence_grade: 'empirical_estimate',
+            metric_code: pendingMetric.metric_code,
+            display_name: pendingMetric.display_name,
+            dimensions: ['entity_type'],
+            rows: [
+              { evidence_grade: 'empirical_estimate', source_state: 'pending_data', dimensions: { entity_type: 'product_model' }, value: 0 },
+            ],
+          } as T;
+        }
+        return { items: [], nextOffset: null } as T;
+      },
+    };
+
+    render(<MemoryRouter initialEntries={['/platform/metrics']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    expect(await screen.findByText('Conversion Ratio')).toBeTruthy();
+    expect(screen.getByText('比率(%)')).toBeTruthy();
+    expect(screen.getByText('人均产值')).toBeTruthy();
+    expect(screen.getByText('系统管理员')).toBeTruthy();
+    expect(screen.getByText('本体管理员')).toBeTruthy();
+    expect(screen.getByText('只读成员')).toBeTruthy();
+    expect(screen.getByText('已认证规则')).toBeTruthy();
+    expect(screen.getByText('经验参考 · 待接入/估算')).toBeTruthy();
+
+    // Open pending metric drawer, lock as admin, and dry-run to verify degraded evidence grade
+    fireEvent.click(screen.getByRole('button', { name: /Per Head Revenue/ }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: '锁定防误改' }));
+    fireEvent.change(within(drawer).getByLabelText('锁定原因'), { target: { value: 'Finance口径冻结' } });
+    fireEvent.click(within(drawer).getByRole('button', { name: '确认锁定' }));
+    await waitFor(() => expect(lockCalls).toHaveLength(1));
+    expect(lockCalls[0]).toMatchObject({ target_kind: 'metric', target_key: 'per_head_revenue', active: true, lock_reason: 'Finance口径冻结' });
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '执行试算' }));
+    const dryRunTable = await within(drawer).findByRole('table', { name: '只读试算' });
+    expect(within(dryRunTable).getByText('经验参考 · 待接入/估算')).toBeTruthy();
+
+    // Direct unit/role/grade bilingual checks
+    expect(formatMetricUnit('ratio', true)).toBe('比率(%)');
+    expect(formatMetricUnit('currency_per_head', true)).toBe('人均产值');
+    expect(formatMetricUnit('distribution', true)).toBe('分布');
+    expect(formatMetricUnit('count', true)).toBe('计数');
+    expect(formatMetricUnit('custom_unknown', true)).toBe('custom_unknown');
+    expect(formatRoleLabel('ontology_reviewer', true)).toBe('本体审核员');
+    expect(formatRoleLabel('custom_role', true)).toBe('custom_role');
+
+    cleanup();
+    render(
+      <div>
+        <EvidenceGradePill grade="constitution_proved" chinese={true} />
+        <EvidenceGradePill grade="certified_rule" chinese={true} />
+        <EvidenceGradePill grade="empirical_estimate" chinese={true} />
+        <EvidenceGradePill grade="constitution_proved" chinese={false} />
+        <EvidenceGradePill grade="certified_rule" chinese={false} />
+        <EvidenceGradePill grade="empirical_estimate" chinese={false} />
+      </div>,
+    );
+    expect(screen.getByText('宪法已证')).toBeTruthy();
+    expect(screen.getByText('已认证规则')).toBeTruthy();
+    expect(screen.getByText('经验参考')).toBeTruthy();
+    expect(screen.getByText('Constitution Proved')).toBeTruthy();
+    expect(screen.getByText('Certified Rule')).toBeTruthy();
+    expect(screen.getByText('Empirical Estimate')).toBeTruthy();
+  });
+
+  it('uses semantic CSS theme tokens with zero hardcoded hex colors or white backgrounds in styles.css', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/client/styles.css'), 'utf8');
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(css).not.toMatch(/background(?:-color)?\s*:\s*white\b/i);
+    for (const token of ['var(--card', 'var(--background', 'var(--popover', 'var(--muted', 'var(--foreground', 'var(--muted-foreground', 'var(--border']) {
+      expect(css).toContain(token);
+    }
+    expect(css).toMatch(/html\.dark\s+\.cry-ont-root|\.dark\s+\.cry-ont-root/);
   });
 });

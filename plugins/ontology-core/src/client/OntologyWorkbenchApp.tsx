@@ -178,8 +178,8 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
     api.invalidate?.();
     setRefresh(value => value + 1);
   };
-  const session = useResource<Session>(api, 'session', tab === 'entities' ? null : {}, sessionRefresh, inChinese);
-  const canAudit = session?.data?.actor.roles.some((role) => role !== 'ontology_integration');
+  const session = useResource<Session>(api, 'session', {}, sessionRefresh, inChinese);
+  const canAudit = session?.data?.actor?.roles?.some((role) => role !== 'ontology_integration');
   const conflictList = useResource<Page<Conflict>>(api, 'listConflicts', tab === 'conflicts'
     ? { offset, ...(facet && { state: facet }), ...(kind && { conflict_kind: kind }) } : null, refresh, inChinese);
   const crosswalk = useResource<Page<Crosswalk>>(api, 'listCrosswalk', tab === 'crosswalk'
@@ -360,9 +360,9 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
         ]} />
       </div>}
       {tab === 'entities' ? selectedEntity ?
-        <EntityPanorama api={api} id={selectedEntity} chinese={inChinese} refresh={refresh} retry={reload}
+        <EntityPanorama api={api} session={session?.data} id={selectedEntity} chinese={inChinese} refresh={refresh} retry={reload}
           open={openEntity} queue={() => openTab('conflicts')} /> :
-        <EntityDirectory api={api} chinese={inChinese} refresh={refresh} retry={reload} open={openEntity} queue={() => openTab('conflicts')} /> :
+        <EntityDirectory api={api} session={session?.data} chinese={inChinese} refresh={refresh} retry={reload} open={openEntity} queue={() => openTab('conflicts')} /> :
       tab === 'drafts' ?
         <DraftReviewQueue api={api} session={session?.data} chinese={inChinese} refresh={refresh} onRefresh={reload} openEntity={openEntity} /> :
       tab === 'knowledge' ?

@@ -51,6 +51,7 @@ function setup(initial = identity('first')) {
       case 'ontologyWorkbench:listSyncRuns': return response({ items: [{
         status: 'completed', source_system: 'feed', started_at: '2026-01-02T00:00:00Z',
       }] });
+      case 'ontologyWorkbench:listLockedNodes': return response({ items: [], nextOffset: null });
       case 'ontologyWorkbench:applyConflictAction': pending = 0; return response({});
       default: throw new Error(url);
     }
@@ -69,7 +70,7 @@ function setup(initial = identity('first')) {
 it('warms all three pages once and renders the directory, statistics, queue and mappings synchronously', async () => {
   const { entry, api, lists, switchViewer } = setup();
   await Promise.all([...paths, ...paths].map(path => entry().prefetch!(path)));
-  expect(lists()).toHaveLength(8);
+  expect(lists()).toHaveLength(9);
   const view = render(<MemoryRouter initialEntries={['/platform']}><OntologyRoute api={api} locale="en-US" /></MemoryRouter>);
   expect(screen.getByText('first model')).toBeTruthy();
   expect(Array.from(view.container.querySelectorAll('.sw-stat-value'), node => node.textContent))
@@ -82,10 +83,10 @@ it('warms all three pages once and renders the directory, statistics, queue and 
   tab('Master entity directory');
   expect(screen.getByText('first model')).toBeTruthy();
   await act(async () => {});
-  expect(lists()).toHaveLength(8);
+  expect(lists()).toHaveLength(9);
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   await screen.findByText('first model');
-  expect(lists()).toHaveLength(14);
+  expect(lists()).toHaveLength(16);
 
   act(() => switchViewer(identity('second')));
   expect(screen.queryByText('first model')).toBeNull();
