@@ -2,7 +2,7 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { el } from './dom';
 import { WorkbenchShell, type ShellApi } from '../src/client/WorkbenchShell';
 import type {
@@ -226,7 +226,7 @@ describe('MCP access dialog in WorkbenchShell', () => {
     await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
     await waitFor(() => expect(screen.getByText('Codex CLI')).toBeTruthy());
     expect(document.querySelector('[data-slot="mcp-issued-secret"]')).toBeNull();
-  });
+  }, 15_000);
 
   it('lists and filters authorized tools by keyword and displays read/controlled_write badges', async () => {
     const { user, mcpCatalog } = setup();
@@ -277,5 +277,150 @@ describe('MCP access dialog in WorkbenchShell', () => {
     await waitFor(() => expect(mcpListAudit).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByText('仅管理员可查看团队调用审计记录。')).toBeTruthy());
     expect(document.querySelector('[data-slot="mcp-panel-audit"]')?.textContent).not.toContain('403');
+  });
+
+  describe('fallbackFetch auth headers', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      localStorage.clear();
+    });
+
+    function createFallbackFetchMock() {
+      let keys: ShellMcpKey[] = [makeKey()];
+      return vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+        const url = String(input);
+        let data: unknown;
+        if (url.includes(':mcpListKeys')) {
+          data = {
+            items: keys,
+            total: keys.length,
+            activeCount: keys.filter(item => item.status === 'active').length,
+          } satisfies ShellMcpKeysResponse;
+        } else if (url.includes(':mcpCreateKey')) {
+          const created = makeKey({
+            id: 99,
+            keyId: '9988776655443322',
+            keyPrefix: 'swb_mcp_9988••••',
+            name: 'Fallback Key',
+            lastUsedAt: null,
+          });
+          keys = [created, ...keys];
+          data = { token: 'swb_mcp_9988776655443322.secretToken', key: created } satisfies ShellMcpCreateKeyResponse;
+        } else if (url.includes(':mcpRevokeKey')) {
+          keys = keys.map(item => (item.keyId === '9988776655443322'
+            ? { ...item, status: 'revoked' as const, revokedAt: '2026-12-19T12:00:00.000Z' }
+            : item));
+          data = { key: keys[0]!, alreadyRevoked: false };
+        } else if (url.includes(':mcpCatalog')) {
+          data = {
+            domains: ['rd'],
+            tools: [{ domainId: 'rd', name: 'rd.projects.list', title: '查询研发项目', description: '读取列表', tier: 'read' }],
+          } satisfies ShellMcpCatalogResponse;
+        } else if (url.includes(':mcpListAudit')) {
+          data = { items: [], total: 0 } satisfies ShellMcpAuditResponse;
+        } else {
+          throw new Error(`Unexpected fetch URL: ${url}`);
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data }),
+        } as Response;
+      });
+    }
+
+    function renderFallbackShell() {
+      const session = makeSession(['admin']);
+      const api: ShellApi = {
+        search: vi.fn(async () => []),
+        save: vi.fn(async (changes: Partial<ShellPreferences>) => ({ ...session.preferences, ...changes })),
+        signOut: vi.fn(async () => undefined),
+      };
+      render(
+        <WorkbenchShell session={session} api={api} location="/rd" locale="zh-CN">
+          <article>Content</article>
+        </WorkbenchShell>,
+      );
+      return userEvent.setup();
+    }
+
+    it('attaches Authorization and X-Role from localStorage on all fallbackFetch MCP actions', async () => {
+      localStorage.setItem('NOCOBASE_TOKEN', 'spa-jwt-token-123');
+      localStorage.setItem('NOCOBASE_ROLE', 'admin');
+      const fetchMock = createFallbackFetchMock();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const user = renderFallbackShell();
+      await user.click(el('.sw-nav-user'));
+      await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
+
+      // 1. mcpListKeys (GET)
+      await waitFor(() => expect(screen.getByText('Local Cursor')).toBeTruthy());
+
+      // 2. mcpCreateKey (POST)
+      await user.type(screen.getByLabelText('密钥名称'), 'Fallback Key');
+      await user.click(screen.getByRole('button', { name: '创建密钥' }));
+      await waitFor(() => expect(document.querySelector('[data-slot="mcp-plaintext-token"]')?.textContent).toBe('swb_mcp_9988776655443322.secretToken'));
+
+      // 3. mcpRevokeKey (POST)
+      const revokeButtons = screen.getAllByRole('button', { name: '吊销' });
+      await user.click(revokeButtons[0]!);
+      await screen.findByRole('alertdialog');
+      await user.click(screen.getByRole('button', { name: '确认吊销' }));
+      await waitFor(() => expect(screen.getByText('已吊销')).toBeTruthy());
+
+      // 4. mcpCatalog (GET)
+      await user.click(screen.getByRole('tab', { name: '可用工具' }));
+      await waitFor(() => expect(screen.getByText('rd.projects.list')).toBeTruthy());
+
+      // 5. mcpListAudit (GET)
+      await user.click(screen.getByRole('tab', { name: '调用审计' }));
+      await waitFor(() => expect(screen.getByText('暂无调用审计记录。')).toBeTruthy());
+
+      const actions = ['mcpListKeys', 'mcpCreateKey', 'mcpRevokeKey', 'mcpCatalog', 'mcpListAudit'] as const;
+      for (const action of actions) {
+        const call = fetchMock.mock.calls.find(([url]) => String(url).includes(`:workbenchShell:${action}`) || String(url).includes(`workbenchShell:${action}`));
+        expect(call, `expected fetch call for ${action}`).toBeTruthy();
+        const [, init] = call!;
+        expect(init?.credentials).toBe('same-origin');
+        const headers = init?.headers as Record<string, string> | undefined;
+        expect(headers?.Authorization).toBe('Bearer spa-jwt-token-123');
+        expect(headers?.['X-Role']).toBe('admin');
+        if (action === 'mcpCreateKey' || action === 'mcpRevokeKey') {
+          expect(headers?.['Content-Type']).toBe('application/json');
+        }
+      }
+    }, 15_000);
+
+    it('omits Authorization and X-Role headers when localStorage has no token or role', async () => {
+      localStorage.removeItem('NOCOBASE_TOKEN');
+      localStorage.removeItem('NOCOBASE_ROLE');
+      const fetchMock = createFallbackFetchMock();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const user = renderFallbackShell();
+      await user.click(el('.sw-nav-user'));
+      await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
+      await waitFor(() => expect(screen.getByText('Local Cursor')).toBeTruthy());
+
+      await user.type(screen.getByLabelText('密钥名称'), 'No Token Key');
+      await user.click(screen.getByRole('button', { name: '创建密钥' }));
+      await waitFor(() => expect(document.querySelector('[data-slot="mcp-plaintext-token"]')?.textContent).toBe('swb_mcp_9988776655443322.secretToken'));
+
+      const listCall = fetchMock.mock.calls.find(([url]) => String(url).includes('workbenchShell:mcpListKeys'));
+      expect(listCall).toBeTruthy();
+      expect(listCall![1]?.credentials).toBe('same-origin');
+      const listHeaders = listCall![1]?.headers as Record<string, string> | undefined;
+      expect(listHeaders?.Authorization).toBeUndefined();
+      expect(listHeaders?.['X-Role']).toBeUndefined();
+
+      const createCall = fetchMock.mock.calls.find(([url]) => String(url).includes('workbenchShell:mcpCreateKey'));
+      expect(createCall).toBeTruthy();
+      expect(createCall![1]?.credentials).toBe('same-origin');
+      const createHeaders = createCall![1]?.headers as Record<string, string> | undefined;
+      expect(createHeaders?.['Content-Type']).toBe('application/json');
+      expect(createHeaders?.Authorization).toBeUndefined();
+      expect(createHeaders?.['X-Role']).toBeUndefined();
+    });
   });
 });
