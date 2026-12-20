@@ -68,6 +68,19 @@ function OntologyLegacyRedirect() {
   return <Navigate to={`/platform${suffix}${location.search}${location.hash}`} replace />;
 }
 
+function PlmLegacyRedirect({ targetBasePath = '/plm' }: { targetBasePath?: string }) {
+  const location = useLocation();
+  const normalizedTarget = targetBasePath.replace(/\/+$/, '') || '/plm';
+  let rawSuffix = '';
+  if (location.pathname === '/rd-workbench' || location.pathname.startsWith('/rd-workbench/')) {
+    rawSuffix = location.pathname.slice('/rd-workbench'.length);
+  } else if (location.pathname === '/rd' || location.pathname.startsWith('/rd/')) {
+    rawSuffix = location.pathname.slice('/rd'.length);
+  }
+  const suffix = rawSuffix === '/' ? '' : rawSuffix;
+  return <Navigate to={`${normalizedTarget}${suffix}${location.search}${location.hash}`} replace />;
+}
+
 type BootstrapFailureStatus = Exclude<BootstrapResult['status'], 'ready'>;
 
 function isChineseLocale(locale?: string): boolean {
@@ -400,6 +413,18 @@ export function WorkbenchAppShell() {
     return <OntologyLegacyRedirect />;
   }
 
+  const rdDomain = effectiveSession.domains.find((d) => d.id === 'rd');
+  const rdBasePath = rdDomain?.basePath;
+  const rdUsesPlm = rdBasePath === '/plm';
+  const rdLegacyTarget = rdBasePath || '/plm';
+  const isRdPath = location.pathname === '/rd' || location.pathname.startsWith('/rd/');
+  const isRdWorkbenchPath =
+    location.pathname === '/rd-workbench' || location.pathname.startsWith('/rd-workbench/');
+
+  if (isRdWorkbenchPath || (rdUsesPlm && isRdPath)) {
+    return <PlmLegacyRedirect targetBasePath={rdLegacyTarget} />;
+  }
+
   const viewerBoundaryKey = `${effectiveSession.viewerKey ?? 'anon'}:${sessionIdentityKey ?? 'none'}`;
 
   return (
@@ -417,7 +442,13 @@ export function WorkbenchAppShell() {
         <Route path="/hub/*" element={<HubView />} />
         <Route path="/planning/*" element={<PlanningView />} />
         <Route path="/insights/*" element={<InsightsView />} />
-        <Route path="/rd/*" element={<RdView />} />
+        <Route path="/plm/*" element={<RdView />} />
+        <Route
+          path="/rd/*"
+          element={rdUsesPlm ? <PlmLegacyRedirect targetBasePath="/plm" /> : <RdView />}
+        />
+        <Route path="/rd-workbench" element={<PlmLegacyRedirect targetBasePath={rdLegacyTarget} />} />
+        <Route path="/rd-workbench/*" element={<PlmLegacyRedirect targetBasePath={rdLegacyTarget} />} />
         <Route path="/qms/*" element={<QmsView />} />
         <Route path="/platform/*" element={<PlatformView locale={runtimeConfig.locale} />} />
         <Route path="/ontology-workbench" element={<OntologyLegacyRedirect />} />
