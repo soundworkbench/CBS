@@ -38,10 +38,12 @@ function directory() {
   const service = new OntologyService(store, false);
   const request = vi.fn(async (action: string, input?: object) => {
     switch (action) {
+      case 'session': return { actor: maker, confirmationRequired: false };
       case 'listEntities': return service.listEntities(maker, input);
       case 'listSyncRuns': return service.listSyncRuns(maker, input);
       case 'listConflicts': return service.listConflicts(maker, input);
       case 'listCrosswalk': return service.listCrosswalk(maker, input);
+      case 'listLockedNodes': return service.listLockedNodes(maker, input);
       case 'getEntity360': return service.getEntity360(maker, input);
       default: throw new Error(action);
     }

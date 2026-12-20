@@ -21,11 +21,13 @@ import {
   WorkbenchPagination,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Pencil, Play, Plus } from 'lucide-react';
-import type { JsonObject, MetricQueryResult, MetricView, Page } from '../contracts';
+import type { EvidenceGrade, Graded, JsonObject, LockedNode, MetricQueryResult, MetricView, Page } from '../contracts';
 import type { Session } from './conflict-action';
 import { createOntologyApi, type WorkbenchApi } from './host-api';
-import { ontologyWords } from './i18n';
-import { ReadFailure, failureMessage, useResource } from './resources';
+import { formatMetricUnit, formatRoleLabel, ontologyWords } from './i18n';
+import { lockedMetricsQuery } from './queries';
+import { ReadFailure, failureMessage, listAllLockedNodes, useResource } from './resources';
+import { EvidenceGradePill } from './TableControls';
 
 const METRIC_WRITER_ROLES = new Set(['root', 'ontology_steward']);
 const ASSIGNABLE_ROLES = ['root', 'ontology_steward', 'ontology_reviewer', 'ontology_reader'] as const;
@@ -53,6 +55,20 @@ function formatTimestamp(value: string, chinese: boolean) {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString(chinese ? 'zh-CN' : 'en-US');
 }
 
+function isDegradedState(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === 'pending_data' || normalized === 'degraded' || normalized === 'placeholder';
+}
+
+function isPendingMetric(metric: MetricView): boolean {
+  return isDegradedState(readSpecString(metric.measure_spec_json, 'source_state'));
+}
+
+function resolveMetricGrade(metric: MetricView & { evidence_grade?: EvidenceGrade }): EvidenceGrade {
+  return metric.evidence_grade ?? (isPendingMetric(metric) ? 'empirical_estimate' : 'certified_rule');
+}
+
 export function MetricExplorer({
   api,
   session,
@@ -70,18 +86,23 @@ export function MetricExplorer({
   const ontology = useMemo(() => createOntologyApi(api), [api]);
   const roles = session?.actor.roles ?? [];
   const canEdit = roles.some(role => METRIC_WRITER_ROLES.has(role));
+  const isAdmin = roles.includes('root');
 
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
   const [domainFilter, setDomainFilter] = useState('');
   const [drawerMode, setDrawerMode] = useState<'closed' | 'inspect' | 'create' | 'edit'>('closed');
-  const [selectedMetric, setSelectedMetric] = useState<MetricView | null>(null);
+  const [selectedMetric, setSelectedMetric] = useState<(MetricView & { evidence_grade?: EvidenceGrade }) | null>(null);
   const [selectedDimensions, setSelectedDimensions] = useState<string[]>([]);
   const [querying, setQuerying] = useState(false);
   const [queryResult, setQueryResult] = useState<{ data: MetricQueryResult; queriedAt: string } | null>(null);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null);
+  const [localLocks, setLocalLocks] = useState<Record<string, LockedNode>>({});
+  const [lockFormOpen, setLockFormOpen] = useState(false);
+  const [lockReason, setLockReason] = useState('');
+  const [lockSaving, setLockSaving] = useState(false);
   const querySeqRef = useRef(0);
 
   useEffect(() => () => {
@@ -106,7 +127,25 @@ export function MetricExplorer({
     () => ({ offset, ...(domainFilter.trim() && { domain_id: domainFilter.trim() }) }),
     [offset, domainFilter],
   );
-  const metricPage = useResource<Page<MetricView>>(api, 'listMetrics', metricQuery, refresh, chinese);
+  const metricPage = useResource<Page<Graded<MetricView>>>(api, 'listMetrics', metricQuery, refresh, chinese);
+  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedMetricsQuery, refresh, chinese, listAllLockedNodes);
+
+  const serverLockMap = useMemo(() => {
+    const map = new Map<string, LockedNode>();
+    const items = Array.isArray(lockedPage?.data?.items) ? lockedPage.data.items : [];
+    for (const item of items) {
+      if (item.active) map.set(item.target_key, item);
+    }
+    return map;
+  }, [lockedPage?.data?.items]);
+
+  function activeLockFor(metricCode: string): LockedNode | null {
+    if (Object.hasOwn(localLocks, metricCode)) {
+      const local = localLocks[metricCode]!;
+      return local.active ? local : null;
+    }
+    return serverLockMap.get(metricCode) ?? null;
+  }
 
   const visibleMetrics = useMemo(() => {
     const items = Array.isArray(metricPage?.data?.items) ? metricPage.data.items : [];
@@ -126,9 +165,11 @@ export function MetricExplorer({
     setQueryError(null);
   }
 
-  function openInspect(metric: MetricView) {
+  function openInspect(metric: MetricView & { evidence_grade?: EvidenceGrade }) {
     setSelectedMetric(metric);
     setSelectedDimensions(metric.allowed_dimensions_json.slice(0, 1));
+    setLockFormOpen(false);
+    setLockReason('');
     resetDryRun();
     setDrawerMode('inspect');
   }
@@ -173,7 +214,60 @@ export function MetricExplorer({
 
   function closeDrawer() {
     resetDryRun();
+    setLockFormOpen(false);
+    setLockReason('');
     setDrawerMode('closed');
+  }
+
+  async function handleLockMetric(event: React.FormEvent) {
+    event.preventDefault();
+    if (!isAdmin || !selectedMetric || lockSaving || !lockReason.trim()) return;
+    setLockSaving(true);
+    setNotice(null);
+    try {
+      const prior = localLocks[selectedMetric.metric_code];
+      const saved = await ontology.setNodeLock({
+        target_kind: 'metric',
+        target_key: selectedMetric.metric_code,
+        active: true,
+        lock_reason: lockReason.trim(),
+        ...(prior && !prior.active ? { lock_version: prior.lock_version } : {}),
+      });
+      setLocalLocks(prev => ({ ...prev, [selectedMetric.metric_code]: saved }));
+      setLockFormOpen(false);
+      setLockReason('');
+      setNotice({ kind: 'status', text: words.nodeLockedNotice });
+      onRefresh();
+    } catch (error) {
+      const failure = failureMessage(error, chinese, words);
+      setNotice({ kind: 'alert', text: failure.message });
+    } finally {
+      setLockSaving(false);
+    }
+  }
+
+  async function handleUnlockMetric() {
+    if (!isAdmin || !selectedMetric || lockSaving) return;
+    const currentLock = activeLockFor(selectedMetric.metric_code);
+    if (!currentLock) return;
+    setLockSaving(true);
+    setNotice(null);
+    try {
+      const saved = await ontology.setNodeLock({
+        target_kind: 'metric',
+        target_key: currentLock.target_key,
+        active: false,
+        lock_version: currentLock.lock_version,
+      });
+      setLocalLocks(prev => ({ ...prev, [selectedMetric.metric_code]: saved }));
+      setNotice({ kind: 'status', text: words.nodeUnlockedNotice });
+      onRefresh();
+    } catch (error) {
+      const failure = failureMessage(error, chinese, words);
+      setNotice({ kind: 'alert', text: failure.message });
+    } finally {
+      setLockSaving(false);
+    }
   }
 
   function handleSourceViewChange(nextSource: string) {
@@ -338,12 +432,27 @@ export function MetricExplorer({
               {
                 key: 'unit',
                 header: words.metricUnit,
-                cell: row => readSpecString(row.measure_spec_json, 'unit') || '—',
+                cell: row => (
+                  <span className="ont-compact-cell">
+                    {formatMetricUnit(readSpecString(row.measure_spec_json, 'unit'), chinese)}
+                  </span>
+                ),
+              },
+              {
+                key: 'evidence_grade',
+                header: words.evidenceGrade,
+                cell: row => (
+                  <EvidenceGradePill
+                    grade={resolveMetricGrade(row)}
+                    degraded={isPendingMetric(row)}
+                    chinese={chinese}
+                  />
+                ),
               },
               {
                 key: 'version',
                 header: words.metricVersion,
-                cell: row => <span className="ont-num">v{row.lock_version + 1}</span>,
+                cell: row => <span className="ont-num ont-compact-cell">v{row.lock_version + 1}</span>,
               },
               {
                 key: 'certified_by',
@@ -354,17 +463,27 @@ export function MetricExplorer({
                 key: 'roles',
                 header: words.allowedRoles,
                 cell: row => row.visibility_roles_json.length
-                  ? <span className="ont-muted">{row.visibility_roles_json.join(', ')}</span>
-                  : <span className="ont-muted">{words.allRolesVisible}</span>,
+                  ? <span className="ont-role-tags">
+                      {row.visibility_roles_json.map(role => (
+                        <Badge key={role} variant="outline">{formatRoleLabel(role, chinese)}</Badge>
+                      ))}
+                    </span>
+                  : <span className="ont-muted ont-compact-cell">{words.allRolesVisible}</span>,
               },
               {
                 key: 'status',
                 header: words.state,
-                cell: row => (
-                  <StatusPill tone={row.status === 'active' ? 'ok' : 'neutral'}>
-                    {row.status === 'active' ? words.metricActive : words.metricDeprecated}
-                  </StatusPill>
-                ),
+                cell: row => {
+                  const locked = Boolean(activeLockFor(row.metric_code));
+                  return (
+                    <div className="ont-cell-summary">
+                      <StatusPill tone={row.status === 'active' ? 'ok' : 'neutral'}>
+                        {row.status === 'active' ? words.metricActive : words.metricDeprecated}
+                      </StatusPill>
+                      {locked && <StatusPill tone="warn">{words.nodeLocked}</StatusPill>}
+                    </div>
+                  );
+                },
               },
             ]}
           />
@@ -384,9 +503,14 @@ export function MetricExplorer({
         }
         code={drawerMode === 'inspect' ? selectedMetric?.metric_code : undefined}
         status={drawerMode === 'inspect' && selectedMetric
-          ? <StatusPill tone={selectedMetric.status === 'active' ? 'ok' : 'neutral'}>
-              {selectedMetric.status === 'active' ? words.metricActive : words.metricDeprecated}
-            </StatusPill>
+          ? <div className="ont-cell-summary">
+              <StatusPill tone={selectedMetric.status === 'active' ? 'ok' : 'neutral'}>
+                {selectedMetric.status === 'active' ? words.metricActive : words.metricDeprecated}
+              </StatusPill>
+              {activeLockFor(selectedMetric.metric_code) && (
+                <StatusPill tone="warn">{words.nodeLocked}</StatusPill>
+              )}
+            </div>
           : undefined}
         closeLabel={words.close}
         dirty={formDirty}
@@ -516,7 +640,7 @@ export function MetricExplorer({
                       onCheckedChange={checked => setVisibilityRoles(prev =>
                         checked === true ? [...prev, role] : prev.filter(item => item !== role))}
                     />
-                    <span>{role}</span>
+                    <span>{formatRoleLabel(role, chinese)}</span>
                   </label>
                 ))}
               </div>
@@ -537,19 +661,81 @@ export function MetricExplorer({
           </form>
         )}
 
-        {drawerMode === 'inspect' && selectedMetric && (
+        {drawerMode === 'inspect' && selectedMetric && (() => {
+          const selectedLock = activeLockFor(selectedMetric.metric_code);
+          const queryDegraded = Boolean(
+            isPendingMetric(selectedMetric)
+            || queryResult?.data.rows.some(row => isDegradedState(row.source_state) || isDegradedState(row.dimensions?.source_state)),
+          );
+          return (
           <div className="ont-drawer-sections">
+            {(selectedLock || isAdmin) && (
+              <div className="ont-lock-bar">
+                <div className="ont-lock-bar-row">
+                  {selectedLock ? (
+                    <span className="ont-muted">{words.lockReasonLabel}: {selectedLock.lock_reason}</span>
+                  ) : (
+                    <span className="ont-muted">{words.lockNode}</span>
+                  )}
+                  {isAdmin && (
+                    selectedLock ? (
+                      <Button size="sm" variant="outline" disabled={lockSaving} onClick={handleUnlockMetric}>
+                        {lockSaving ? words.saving : words.unlockNode}
+                      </Button>
+                    ) : !lockFormOpen ? (
+                      <Button size="sm" variant="outline" onClick={() => setLockFormOpen(true)}>
+                        {words.lockNode}
+                      </Button>
+                    ) : null
+                  )}
+                </div>
+                {isAdmin && !selectedLock && lockFormOpen && (
+                  <form className="ont-lock-form" onSubmit={handleLockMetric}>
+                    <div className="ont-field">
+                      <Label htmlFor="ont-metric-lock-reason">{words.lockReasonLabel}</Label>
+                      <Input
+                        id="ont-metric-lock-reason"
+                        required
+                        maxLength={500}
+                        placeholder={words.lockReasonPlaceholder}
+                        value={lockReason}
+                        onChange={event => setLockReason(event.target.value)}
+                      />
+                    </div>
+                    <div className="ont-actions">
+                      <Button size="sm" type="submit" disabled={lockSaving || !lockReason.trim()}>
+                        {lockSaving ? words.saving : words.confirmLock}
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={lockSaving} onClick={() => { setLockFormOpen(false); setLockReason(''); }}>
+                        {words.cancel}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
+
             <dl className="ont-properties">
+              <div>
+                <dt>{words.evidenceGrade}</dt>
+                <dd>
+                  <EvidenceGradePill
+                    grade={resolveMetricGrade(selectedMetric)}
+                    degraded={isPendingMetric(selectedMetric)}
+                    chinese={chinese}
+                  />
+                </dd>
+              </div>
               <div><dt>{words.scopeDomain}</dt><dd>{selectedMetric.domain_id}</dd></div>
               <div><dt>{words.sourceView}</dt><dd className="ont-mono">{selectedMetric.source_view_key}</dd></div>
-              <div><dt>{words.metricUnit}</dt><dd>{readSpecString(selectedMetric.measure_spec_json, 'unit') || '—'}</dd></div>
+              <div><dt>{words.metricUnit}</dt><dd>{formatMetricUnit(readSpecString(selectedMetric.measure_spec_json, 'unit'), chinese)}</dd></div>
               <div><dt>{words.metricVersion}</dt><dd className="ont-num">v{selectedMetric.lock_version + 1}</dd></div>
               <div><dt>{words.certifiedBy}</dt><dd>{readSpecString(selectedMetric.measure_spec_json, 'certified_by', 'certifiedBy') || '—'}</dd></div>
               <div>
                 <dt>{words.allowedRoles}</dt>
                 <dd>
                   {selectedMetric.visibility_roles_json.length
-                    ? selectedMetric.visibility_roles_json.join(', ')
+                    ? selectedMetric.visibility_roles_json.map(role => formatRoleLabel(role, chinese)).join(chinese ? '、' : ', ')
                     : words.allRolesVisible}
                 </dd>
               </div>
@@ -570,7 +756,16 @@ export function MetricExplorer({
 
             <section className="ont-section ont-review-box">
               <div className="ont-subheading">
-                <h3>{words.dryRunTitle}</h3>
+                <div className="ont-cell-summary">
+                  <h3>{words.dryRunTitle}</h3>
+                  {queryResult && (
+                    <EvidenceGradePill
+                      grade={queryResult.data.evidence_grade ?? resolveMetricGrade(selectedMetric)}
+                      degraded={queryDegraded}
+                      chinese={chinese}
+                    />
+                  )}
+                </div>
                 {queryResult && (
                   <span className="ont-muted">
                     {words.queriedAt}: {formatTimestamp(queryResult.queriedAt, chinese)}
@@ -609,18 +804,29 @@ export function MetricExplorer({
                       <TableHeader>
                         <TableRow>
                           {queryResult.data.dimensions.map(dim => <TableHead key={dim} scope="col">{dim}</TableHead>)}
+                          <TableHead scope="col">{words.evidenceGrade}</TableHead>
                           <TableHead scope="col" className="ont-num-col">{words.queryResultValue}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {queryResult.data.rows.map((row, idx) => (
-                          <TableRow key={idx}>
-                            {queryResult.data.dimensions.map(dim => (
-                              <TableCell key={dim}>{row.dimensions[dim] ?? '—'}</TableCell>
-                            ))}
-                            <TableCell className="ont-num ont-num-col">{formatNumber(row.value, chinese)}</TableCell>
-                          </TableRow>
-                        ))}
+                        {queryResult.data.rows.map((row, idx) => {
+                          const rowDegraded = isDegradedState(row.source_state) || isDegradedState(row.dimensions?.source_state) || isPendingMetric(selectedMetric);
+                          return (
+                            <TableRow key={idx}>
+                              {queryResult.data.dimensions.map(dim => (
+                                <TableCell key={dim}>{row.dimensions[dim] ?? '—'}</TableCell>
+                              ))}
+                              <TableCell>
+                                <EvidenceGradePill
+                                  grade={row.evidence_grade ?? queryResult.data.evidence_grade ?? resolveMetricGrade(selectedMetric)}
+                                  degraded={rowDegraded}
+                                  chinese={chinese}
+                                />
+                              </TableCell>
+                              <TableCell className="ont-num ont-num-col">{formatNumber(row.value, chinese)}</TableCell>
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   </WorkbenchDataCard>
@@ -630,7 +836,8 @@ export function MetricExplorer({
               )}
             </section>
           </div>
-        )}
+          );
+        })()}
       </DetailDrawer>
     </div>
   );

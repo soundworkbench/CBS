@@ -1,12 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import { WorkbenchDataTable, WorkbenchError, WorkbenchForbidden } from '@soundworkbench/workbench-kit/patterns';
 import organization from '../../../../org/default/organization.json';
-import type { AuditEntry } from '../contracts';
+import type { AuditEntry, ListLockedNodesInput, LockedNode, Page } from '../contracts';
 import { formatAuditSummary, ontologyWords } from './i18n';
-import { requestError, type WorkbenchApi } from './host-api';
+import { createOntologyApi, requestError, type WorkbenchApi } from './host-api';
 
 const defaultInChinese = organization.locale === 'zh-CN';
 type OntologyWords = ReturnType<typeof ontologyWords>;
+
+export const MAX_LOCKED_NODE_PAGES = 20;
+
+export async function listAllLockedNodes(api: WorkbenchApi, input: ListLockedNodesInput = {}): Promise<Page<LockedNode>> {
+  const ontology = createOntologyApi(api);
+  const items: LockedNode[] = [];
+  const seenOffsets = new Set<number>();
+  let currentOffset = typeof input.offset === 'number' && Number.isFinite(input.offset) ? input.offset : 0;
+  let nextOffset: number | null = typeof input.offset === 'number' && Number.isFinite(input.offset) ? input.offset : null;
+  for (let page = 0; page < MAX_LOCKED_NODE_PAGES; page += 1) {
+    const query: ListLockedNodesInput = page === 0 ? input : { ...input, offset: currentOffset };
+    const result = await ontology.listLockedNodes(query);
+    if (Array.isArray(result?.items)) items.push(...result.items);
+    const cursor = typeof result?.nextOffset === 'number' && Number.isFinite(result.nextOffset)
+      ? result.nextOffset
+      : null;
+    if (cursor === null || cursor <= currentOffset || seenOffsets.has(cursor)) {
+      return { items, nextOffset: null };
+    }
+    seenOffsets.add(cursor);
+    currentOffset = cursor;
+    nextOffset = cursor;
+  }
+  return { items, nextOffset };
+}
 
 export function failureMessage(error: unknown, chinese: boolean, words: OntologyWords) {
   const failure = requestError(error);

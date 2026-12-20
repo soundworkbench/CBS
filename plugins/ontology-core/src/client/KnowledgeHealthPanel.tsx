@@ -18,6 +18,8 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { AlertTriangle, BookOpen, Clock, ShieldCheck } from 'lucide-react';
 import type {
+  EvidenceGrade,
+  Graded,
   KnowledgeCitation,
   KnowledgeFeedbackRefType,
   KnowledgeHealth,
@@ -29,7 +31,7 @@ import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { formatEntityType, ontologyWords } from './i18n';
 import { ReadFailure, failureMessage, useResource } from './resources';
 import { entityPath } from './route';
-import { Facet } from './TableControls';
+import { EvidenceGradePill, Facet } from './TableControls';
 
 const UUID_PATTERN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 type KnowledgeSubTab = 'search' | 'health';
@@ -72,7 +74,7 @@ export function KnowledgeHealthPanel({
   const [domainFilter, setDomainFilter] = useState('');
   const [layerFilter, setLayerFilter] = useState<LayerFilter>('');
   const [offset, setOffset] = useState(0);
-  const [selectedSnippet, setSelectedSnippet] = useState<KnowledgeSnippet | null>(null);
+  const [selectedSnippet, setSelectedSnippet] = useState<Graded<KnowledgeSnippet> | null>(null);
   const [feedbackNote, setFeedbackNote] = useState('');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null);
@@ -101,6 +103,14 @@ export function KnowledgeHealthPanel({
 
   const entities = Array.isArray(searchRes?.data?.entities) ? searchRes.data.entities : [];
   const metrics = Array.isArray(searchRes?.data?.metrics) ? searchRes.data.metrics : [];
+
+  const snippetGradeMap = useMemo(() => {
+    const map = new Map<string, EvidenceGrade>();
+    for (const item of Array.isArray(searchRes?.data?.snippets) ? searchRes.data.snippets : []) {
+      map.set(item.id, item.evidence_grade ?? (item.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate'));
+    }
+    return map;
+  }, [searchRes?.data?.snippets]);
 
   const citationMap = useMemo(() => {
     const map = new Map<string, KnowledgeCitation>();
@@ -141,7 +151,7 @@ export function KnowledgeHealthPanel({
     }
   }
 
-  function selectSnippet(snippet: KnowledgeSnippet | null) {
+  function selectSnippet(snippet: Graded<KnowledgeSnippet> | null) {
     setSelectedSnippet(snippet);
     setFeedbackNote('');
   }
@@ -303,6 +313,16 @@ export function KnowledgeHealthPanel({
                       ),
                     },
                     {
+                      key: 'evidence_grade',
+                      header: words.evidenceGrade,
+                      cell: row => (
+                        <EvidenceGradePill
+                          grade={row.evidence_grade ?? (row.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate')}
+                          chinese={chinese}
+                        />
+                      ),
+                    },
+                    {
                       key: 'domain_id',
                       header: words.scopeDomain,
                       cell: row => <Badge variant="outline">{row.domain_id}</Badge>,
@@ -365,6 +385,7 @@ export function KnowledgeHealthPanel({
                             {entity.display_name} ({entity.canonical_code})
                           </EntityLink>
                           <Badge variant="outline">{formatEntityType(entity.entity_type, chinese)}</Badge>
+                          <EvidenceGradePill grade={entity.evidence_grade ?? 'certified_rule'} chinese={chinese} />
                         </li>
                       ))}
                     </ul>
@@ -378,6 +399,7 @@ export function KnowledgeHealthPanel({
                           <strong>{metric.display_name}</strong>
                           <span className="ont-mono">{metric.metric_code}</span>
                           <Badge variant="outline">{metric.domain_id}</Badge>
+                          <EvidenceGradePill grade={metric.evidence_grade ?? 'certified_rule'} chinese={chinese} />
                         </li>
                       ))}
                     </ul>
@@ -414,6 +436,16 @@ export function KnowledgeHealthPanel({
                               </EntityLink>
                             ) : <span className="ont-mono">{row.ref_id}</span>}
                           </div>
+                        ),
+                      },
+                      {
+                        key: 'grade',
+                        header: words.evidenceGrade,
+                        cell: row => (
+                          <EvidenceGradePill
+                            grade={row.ref_type === 'snippet' ? (snippetGradeMap.get(row.ref_id) ?? 'empirical_estimate') : 'certified_rule'}
+                            chinese={chinese}
+                          />
                         ),
                       },
                       {
@@ -471,6 +503,16 @@ export function KnowledgeHealthPanel({
                               </EntityLink>
                             ) : <span className="ont-mono">{row.ref_id}</span>}
                           </div>
+                        ),
+                      },
+                      {
+                        key: 'grade',
+                        header: words.evidenceGrade,
+                        cell: row => (
+                          <EvidenceGradePill
+                            grade={row.ref_type === 'snippet' ? (snippetGradeMap.get(row.ref_id) ?? 'empirical_estimate') : 'certified_rule'}
+                            chinese={chinese}
+                          />
                         ),
                       },
                       {
@@ -552,6 +594,15 @@ export function KnowledgeHealthPanel({
         {selectedSnippet && (
           <div className="ont-drawer-sections">
             <dl className="ont-properties">
+              <div>
+                <dt>{words.evidenceGrade}</dt>
+                <dd>
+                  <EvidenceGradePill
+                    grade={selectedSnippet.evidence_grade ?? (selectedSnippet.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate')}
+                    chinese={chinese}
+                  />
+                </dd>
+              </div>
               <div><dt>{words.scopeDomain}</dt><dd>{selectedSnippet.domain_id}</dd></div>
               <div><dt>{words.proposer}</dt><dd>{selectedSnippet.created_by}</dd></div>
               {selectedSnippet.entity_ref && (

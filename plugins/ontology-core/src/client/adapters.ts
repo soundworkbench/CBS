@@ -6,7 +6,7 @@ import type { WorkbenchApi } from './host-api';
 import { ontologyWords } from './i18n';
 import { searchEntities } from '../search';
 import { rootTabForViewer } from './route';
-import { countQuery, directoryQuery, latestSyncQuery, pendingQueries } from './queries';
+import { countQuery, directoryQuery, latestSyncQuery, lockedEntitiesQuery, pendingQueries } from './queries';
 
 function sumPending(pages: Page<unknown>[]) {
   return pages.reduce((sum, page) => sum + (page?.total ?? (Array.isArray(page?.items) ? page.items.length : 0)), 0);
@@ -50,6 +50,7 @@ export function browserRegistration(api: WorkbenchApi, locale: string): Workbenc
           await Promise.all([
             api.call('listEntities', directoryQuery), pendingCount(api),
             api.call('listCrosswalk', countQuery), api.call('listSyncRuns', latestSyncQuery),
+            api.call('listLockedNodes', lockedEntitiesQuery),
           ]);
         }
       },

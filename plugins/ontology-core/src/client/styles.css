@@ -2,16 +2,55 @@
 @reference "tailwindcss";
 
 .cry-ont-root {
-  --sw-text: var(--ont-ink); --sw-muted-text: var(--ont-muted); --sw-border: var(--ont-border);
-  --sw-surface: var(--ont-surface); --sw-accent: var(--ont-accent); --sw-danger: hsl(355 74% 46%);
-  --sw-hover: color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface));
-  background: var(--sw-surface); color: var(--sw-text);
+  --sw-text: var(--foreground, var(--ont-ink));
+  --sw-muted-text: var(--muted-foreground, var(--ont-muted));
+  --sw-border: var(--border, var(--ont-border));
+  --sw-surface: var(--card, var(--background, var(--ont-surface)));
+  --sw-accent: var(--primary, var(--ont-accent));
+  --sw-danger: var(--destructive, hsl(355 74% 46%));
+  --sw-hover: var(--muted, color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface)));
+  background: var(--background, var(--sw-surface));
+  color: var(--foreground, var(--sw-text));
   font: 400 14px/1.5 system-ui, sans-serif;
   container: ontology / inline-size;
 }
-html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
-  --ont-ink: hsl(220 28% 96%); --ont-muted: hsl(220 20% 72%); --ont-surface: hsl(222 20% 12%);
-  --ont-border: hsl(220 15% 25%); --sw-accent: hsl(255 94% 83%); --sw-danger: hsl(352 96% 74%); color-scheme: dark;
+html.dark .cry-ont-root, .dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
+  --sw-text: var(--foreground, hsl(220 28% 96%));
+  --sw-muted-text: var(--muted-foreground, hsl(220 20% 72%));
+  --sw-surface: var(--card, var(--background, hsl(222 20% 12%)));
+  --sw-border: var(--border, hsl(220 15% 25%));
+  --sw-accent: var(--primary, hsl(255 94% 83%));
+  --sw-danger: var(--destructive, hsl(352 96% 74%));
+  --sw-hover: var(--muted, color-mix(in srgb, var(--sw-text) 10%, var(--sw-surface)));
+  color-scheme: dark;
+}
+.cry-ont-root .sw-page-shell {
+  background: var(--background, var(--sw-surface));
+  color: var(--foreground, var(--sw-text));
+}
+.cry-ont-root .sw-card,
+.cry-ont-root .sw-data-card {
+  background: var(--card, var(--sw-surface));
+  color: var(--foreground, var(--sw-text));
+  border-color: var(--border, var(--sw-border));
+}
+.cry-ont-root .sw-table-frame table {
+  background: var(--card, var(--sw-surface));
+  color: var(--foreground, var(--sw-text));
+}
+.cry-ont-root .sw-table-frame th {
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+.cry-ont-root .sw-table-frame tbody tr {
+  border-top-color: var(--border, var(--sw-border));
+}
+.cry-ont-root .sw-table-frame tbody tr:is(:hover, [data-selected="true"]) {
+  background: var(--muted, var(--sw-hover));
+}
+.cry-ont-root .sw-detail-drawer,
+.cry-ont-root .ont-preview {
+  background: var(--popover, var(--card, var(--sw-surface)));
+  color: var(--foreground, var(--sw-text));
 }
 .cry-ont-root :where(h2, h3, p, dl, dd) { margin: 0; color: inherit; }
 .cry-ont-root h2 { font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.025em; }
@@ -51,7 +90,7 @@ html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
 .cry-ont-root .ont-weight-scale i { position: absolute; height: 8px; top: 1px; border-radius: 2px; }
 .cry-ont-root .ont-weight-positive { left: 50%; background: var(--sw-accent); }
 .cry-ont-root .ont-weight-negative { right: 50%; background: var(--sw-danger); }
-.cry-ont-root .ont-notice { padding: 12px; background: var(--sw-hover); border-radius: 6px; color: var(--sw-muted-text); }
+.cry-ont-root .ont-notice { padding: 12px; background: var(--muted, var(--sw-hover)); border-radius: 6px; color: var(--muted-foreground, var(--sw-muted-text)); }
 .cry-ont-root summary { cursor: pointer; }
 .cry-ont-root details[open] summary { margin-bottom: 12px; }
 .cry-ont-root pre { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--sw-muted-text); font-size: 12px; }
@@ -92,7 +131,7 @@ html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
   display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 16px;
 }
 .cry-ont-root .ont-preview-header {
-  position: sticky; top: 0; z-index: 1; background: var(--sw-surface); border-bottom: 1px solid var(--sw-border);
+  position: sticky; top: 0; z-index: 1; background: var(--popover, var(--card, var(--sw-surface))); border-bottom: 1px solid var(--border, var(--sw-border));
 }
 .cry-ont-root .ont-preview-header h2 { margin-inline-end: auto; }
 .cry-ont-root .ont-preview-tabs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
@@ -109,8 +148,8 @@ html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
 .cry-ont-root .ont-num-col { text-align: right; font-variant-numeric: tabular-nums; }
 .cry-ont-root .ont-readonly-banner {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
-  padding: 12px 16px; border: 1px solid var(--sw-border); border-radius: 8px; background: var(--sw-hover);
-  color: var(--sw-text); font-size: 13px;
+  padding: 12px 16px; border: 1px solid var(--border, var(--sw-border)); border-radius: 8px; background: var(--muted, var(--sw-hover));
+  color: var(--foreground, var(--sw-text)); font-size: 13px;
 }
 .cry-ont-root .ont-cell-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cry-ont-root .ont-drawer-sections,
@@ -121,7 +160,8 @@ html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
 .cry-ont-root .ont-role-checks { display: flex; flex-wrap: wrap; gap: 10px 16px; }
 .cry-ont-root .ont-check-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .cry-ont-root .ont-content-box {
-  padding: 12px; border-radius: 6px; background: var(--sw-hover);
+  padding: 12px; border-radius: 6px; background: var(--muted, var(--sw-hover));
+  color: var(--foreground, var(--sw-text));
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6;
 }
 .cry-ont-root .ont-search-related { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
@@ -133,3 +173,46 @@ html.dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
 .cry-ont-root .ont-metric-result-table { font-size: 13px; }
 .cry-ont-root .ont-metric-result-table th.ont-num-col,
 .cry-ont-root .ont-metric-result-table td.ont-num-col { text-align: right; }
+
+.cry-ont-root .ont-impact-card {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+  padding: 14px 16px; border: 1px solid var(--border, var(--sw-border));
+  border-radius: var(--radius, 0.625rem);
+  background: var(--card, var(--sw-surface)); color: var(--foreground, var(--sw-text));
+}
+.cry-ont-root .ont-impact-header {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+}
+.cry-ont-root .ont-impact-header h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.cry-ont-root .ont-impact-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+}
+.cry-ont-root .ont-impact-stat {
+  display: grid; gap: 2px; padding: 8px 10px; border-radius: 6px;
+  background: var(--muted, var(--sw-hover));
+}
+.cry-ont-root .ont-impact-stat dt { font-size: 12px; color: var(--muted-foreground, var(--sw-muted-text)); }
+.cry-ont-root .ont-impact-stat dd { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cry-ont-root .ont-lock-warning {
+  display: grid; gap: 8px; padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--sw-danger) 35%, var(--border, var(--sw-border)));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sw-danger) 8%, var(--card, var(--sw-surface)));
+  color: var(--foreground, var(--sw-text)); font-size: 13px;
+}
+.cry-ont-root .ont-lock-warning-title { font-weight: 600; color: var(--sw-danger); }
+.cry-ont-root .ont-lock-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cry-ont-root .ont-lock-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.cry-ont-root .ont-impact-metrics { display: grid; gap: 6px; font-size: 13px; }
+.cry-ont-root .ont-impact-metrics-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.cry-ont-root .ont-lock-bar {
+  display: grid; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--border, var(--sw-border)); border-radius: 8px;
+  background: var(--muted, var(--sw-hover));
+}
+.cry-ont-root .ont-lock-bar-row {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+}
+.cry-ont-root .ont-lock-form { display: grid; gap: 8px; }
+.cry-ont-root .ont-role-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cry-ont-root .ont-compact-cell { white-space: nowrap; }
