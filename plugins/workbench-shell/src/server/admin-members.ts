@@ -119,7 +119,7 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
     const removed = before.filter(r => !after.includes(r));
     const added = after.filter(r => !before.includes(r));
     if (actor.userId === userId && removed.some(privileged)) throw new McpError(403, 'Cannot remove own administrator role');
-    if (!actor.roles.includes('root') && [...removed, ...added, ...grant, ...revoke].includes('root')) {
+    if (!actor.roles.includes('root') && (before.includes('root') || [...removed, ...added, ...grant, ...revoke].includes('root'))) {
       throw new McpError(403, 'Root required');
     }
     const known = new Set((await listRoles(transaction)).items.map(item => item.name));

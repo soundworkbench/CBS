@@ -190,15 +190,25 @@ describe('admin center', () => {
   });
 
   it('rejects self-demotion, non-root root changes, missing targets and empty or unknown roles', async () => {
-    const { call, logs } = await fixture();
+    const { call, grants, logs } = await fixture();
     await expect(call(setRoles, { userId: 2, roles: ['member'] })).rejects.toThrow('403');
     await expect(call(setRoles, { userId: 1, roles: ['admin'] }, '1', 'root')).rejects.toThrow('403');
     await expect(call(setRoles, { userId: 1, roles: ['member'] })).rejects.toThrow('403');
+    await expect(call(setRoles, { userId: 1, grant: ['member'] })).rejects.toThrow('403');
+    await expect(call(setRoles, { userId: 1, roles: ['root', 'member'] })).rejects.toThrow('403');
+    expect(grants('1')).toMatchObject([{ roleName: 'root', default: 1 }]);
     await expect(call(setRoles, { userId: 3, grant: ['root'] })).rejects.toThrow('403');
     await expect(call(setRoles, { userId: 3, roles: [] })).rejects.toThrow('400');
     await expect(call(setRoles, { userId: 3, roles: ['missing'] })).rejects.toThrow('400');
     await expect(call(setRoles, { userId: 9, roles: ['member'] })).rejects.toThrow('404');
     expect(logs().every(row => row.status === 'denied')).toBe(true);
+  });
+
+  it('preserves the original business error when writing the failure audit log throws', async () => {
+    const { sql, call } = await fixture();
+    sql.exec("CREATE TRIGGER fail_all_audit BEFORE INSERT ON sw_governance_audit_logs BEGIN SELECT RAISE(ABORT,'audit offline'); END");
+    await expect(call(setRoles, { userId: 3, roles: [] })).rejects.toThrow('400');
+    await expect(call('adminListRoles', {}, '3', 'rd_viewer')).rejects.toThrow('403');
   });
 
   it('uses the OIDC table only and reports a missing table without creating one', async () => {

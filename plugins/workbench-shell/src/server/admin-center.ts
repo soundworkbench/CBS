@@ -152,7 +152,11 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
       ctx.body = { data: write ? await db.sequelize.transaction(run) : await run() };
     } catch (error) {
       const failure = safeError(error);
-      await db.sequelize.transaction(tx => audit(userId, name, failure.status >= 500 ? 'error' : 'denied', tx));
+      try {
+        await db.sequelize.transaction(tx => audit(userId, name, failure.status >= 500 ? 'error' : 'denied', tx));
+      } catch {
+        // Preserve the original failure when writing the audit log fails.
+      }
       return ctx.throw(failure.status, failure.message);
     }
     return next();

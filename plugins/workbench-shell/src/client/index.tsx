@@ -19,6 +19,10 @@ import type {
   ShellMcpAuditResponse, ShellMcpCatalogResponse, ShellMcpCreateKeyResponse,
   ShellMcpKeysResponse, ShellMcpRevokeKeyResponse,
 } from './McpAccessDialog';
+import type {
+  AdminAllowlistItem, AdminAllowlistResponse, AdminAuditOverviewResponse,
+  AdminMembersResponse, AdminRolesResponse, AdminSetRolesResponse,
+} from './AdminCenterDialog';
 
 export { WorkbenchShell, workbenchRegistry };
 export { createViewerCache, createViewerDraftStore } from '@soundworkbench/workbench-kit';
@@ -156,6 +160,22 @@ function shellRequests(client: ApiClient, current: () => boolean): Omit<ShellApi
     },
     mcpCatalog: (signal) => read<ShellMcpCatalogResponse>('mcpCatalog', undefined, signal),
     mcpListAudit: (params, signal) => read<ShellMcpAuditResponse>('mcpListAudit', params, signal),
+    adminListRoles: (signal) => read<AdminRolesResponse>('adminListRoles', undefined, signal),
+    adminListMembers: (params, signal) => read<AdminMembersResponse>('adminListMembers', params, signal),
+    async adminSetMemberRoles(data, signal) {
+      const response = await request({ url: 'workbenchShell:adminSetMemberRoles', method: 'post', data, signal });
+      return response.data.data as AdminSetRolesResponse;
+    },
+    adminListAllowlist: (params, signal) => read<AdminAllowlistResponse>('adminListAllowlist', params, signal),
+    async adminUpsertAllowlist(data, signal) {
+      const response = await request({ url: 'workbenchShell:adminUpsertAllowlist', method: 'post', data, signal });
+      return response.data.data as AdminAllowlistItem;
+    },
+    async adminToggleAllowlist(data, signal) {
+      const response = await request({ url: 'workbenchShell:adminToggleAllowlist', method: 'post', data, signal });
+      return response.data.data as AdminAllowlistItem;
+    },
+    adminAuditOverview: (params, signal) => read<AdminAuditOverviewResponse>('adminAuditOverview', params, signal),
     current,
   };
 }
