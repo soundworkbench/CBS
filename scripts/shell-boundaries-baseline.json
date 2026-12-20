@@ -1,0 +1,18 @@
+{
+  "mcpSettings": [
+    "plugins/planning/src/shared/workbench.ts",
+    "plugins/rd/src/shared/shell-domain.ts"
+  ],
+  "managementLabels": [
+    "plugins/rd/src/shared/shell-domain.ts"
+  ],
+  "routeGaps": {
+    "plugins/hub/src/shared/shell-registration.ts": ["hub-workbench", "overview"],
+    "plugins/insights/src/shared/workbench-registration.ts": ["insights-workbench"],
+    "plugins/ontology-core/src/shell-registration.ts": ["ontology-workbench"],
+    "plugins/planning/src/shared/workbench.ts": [
+      "legacy-1", "legacy-2", "legacy-3", "legacy-4", "legacy-5", "legacy-6",
+      "legacy-7", "legacy-8", "legacy-9", "legacy-10", "legacy-11", "legacy-12"
+    ]
+  }
+}
