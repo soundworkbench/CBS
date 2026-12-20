@@ -44,6 +44,7 @@ export {
   resolveTrustedQmsActor,
 } from './access-control';
 export { buildDefaultQmsBlueprintHtml, resolveQmsBlueprintHtml, setQmsBlueprintProvider } from './blueprint';
+export { canonicalizeJson, computeProofSha256, verifyProofRecord } from './services/decisionProof';
 export { createQmsActions, createQmsRestGuardMiddleware } from './actions';
 export {
   cancelScarRecord,

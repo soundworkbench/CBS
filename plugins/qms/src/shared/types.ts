@@ -367,3 +367,5 @@ export interface QmsDashboardSummary {
   readonly highPriorityAlerts: readonly QmsDashboardAlert[];
   readonly ecnGatePulses: readonly QmsEcnGatePulse[];
 }
+
+export * from './inspection';
