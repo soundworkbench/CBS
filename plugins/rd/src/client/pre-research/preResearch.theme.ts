@@ -759,6 +759,12 @@ const PRE_RESEARCH_CSS = `
   display: block;
   background: #ffffff;
 }
+.cry-rd-root .pr-drawer-body .pr-iframe-wrap,
+.cry-rd-root .pr-drawer-body .pr-iframe {
+  min-height: 320px;
+  height: 50vh;
+  flex: none;
+}
 .cry-rd-root .pr-md-layout {
   max-width: 1320px;
   width: 100%;

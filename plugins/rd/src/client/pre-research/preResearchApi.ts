@@ -31,6 +31,7 @@ export interface PreResearchReviewItem {
   topicTitle?: string;
   title: string;
   panelLabel?: string;
+  blockedP0Count?: number;
   verdict?: string;
   verdictTone?: 'ok' | 'warn' | 'info' | 'brand';
   summary: string;
@@ -45,6 +46,8 @@ export interface PreResearchPatentItem {
   code?: string;
   title: string;
   status?: string;
+  filingWindow?: string;
+  ftoSummary?: string;
   claimFocus?: string;
   avoidanceNote?: string;
   docKey?: string;
@@ -62,6 +65,8 @@ export interface PreResearchTopicSummary {
   positioning: string;
   coreMetrics: PreResearchMetricItem[];
   docCount: number;
+  coreTotalBytes?: number;
+  htmlCount?: number;
   docSummary?: string;
   patentCount: number;
   patentSummary?: string;
@@ -77,6 +82,7 @@ export interface PreResearchDocumentItem {
   category: string;
   title: string;
   format: string;
+  fileName?: string;
   version?: string;
   sizeBytes?: number;
   sizeLabel?: string;
@@ -111,6 +117,7 @@ export interface PreResearchDocumentMeta {
   category?: string;
   title: string;
   format: string;
+  fileName?: string;
   version?: string;
   sizeBytes?: number;
   sizeLabel?: string;
@@ -182,11 +189,33 @@ export function formatBytesCompact(bytes?: number, fallback?: string): string {
   return formatFileSize(bytes);
 }
 
+function decodeJson(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  try { return JSON.parse(raw); } catch { return undefined; }
+}
+
+function normalizeMetrics(raw: unknown): PreResearchMetricItem[] {
+  const value = decodeJson(raw);
+  if (Array.isArray(value)) return value.map(normalizeMetric);
+  if (!value || typeof value !== 'object') return [];
+  const obj = value as Record<string, unknown>;
+  if (Array.isArray(obj.metrics ?? obj.items)) return normalizeMetrics(obj.metrics ?? obj.items);
+  if (obj.label || obj.name || obj.metric) return [normalizeMetric(obj)];
+  return Object.entries(obj).flatMap(([label, item]) => {
+    if (Array.isArray(item)) return item.map(normalizeMetric);
+    return [normalizeMetric(item && typeof item === 'object' ? { label, ...item } : { label, value: item })];
+  });
+}
+
 function normalizeMetric(raw: unknown): PreResearchMetricItem {
+  if (typeof raw === 'string') {
+    const parts = raw.split(/[:：]/);
+    return { label: parts.shift()!.trim(), value: parts.join(':').trim() || '—' };
+  }
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
-    label: asStr(obj.label ?? obj.name ?? obj.metric, '关键指标'),
-    value: asStr(obj.value ?? obj.measured ?? obj.actual, '—'),
+    label: asStr(obj.label ?? obj.name ?? obj.metric ?? obj.key, '关键指标'),
+    value: asStr(obj.value ?? obj.measured ?? obj.actual ?? obj.current, '—'),
     target: asStr(obj.target ?? obj.spec ?? obj.boundary) || undefined,
     status: asStr(obj.status ?? obj.kind ?? obj.category) || undefined,
     statusLabel: asStr(obj.statusLabel ?? obj.status_label) || undefined,
@@ -195,8 +224,10 @@ function normalizeMetric(raw: unknown): PreResearchMetricItem {
 }
 
 function normalizeRoadmapSteps(raw: unknown): PreResearchRoadmapStep[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.map((item, idx) => {
+  const value = decodeJson(raw);
+  const steps = Array.isArray(value) ? value : value && typeof value === 'object'
+    ? Object.values(value).flat() : [];
+  return steps.map((item, idx) => {
     const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     const rawStatus = asStr(obj.status).toLowerCase();
     const status: 'done' | 'current' | 'pending' =
@@ -207,7 +238,7 @@ function normalizeRoadmapSteps(raw: unknown): PreResearchRoadmapStep[] {
           : 'pending';
     return {
       step: asNum(obj.step ?? obj.order) ?? idx + 1,
-      label: asStr(obj.label ?? obj.title ?? obj.name, `阶段 ${idx + 1}`),
+      label: asStr(typeof item === 'string' ? item : obj.label ?? obj.title ?? obj.name ?? obj.stage, `阶段 ${idx + 1}`),
       status,
       note: asStr(obj.note ?? obj.summary ?? obj.description) || undefined,
     };
@@ -216,7 +247,7 @@ function normalizeRoadmapSteps(raw: unknown): PreResearchRoadmapStep[] {
 
 function normalizeReview(raw: unknown, idx: number): PreResearchReviewItem {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  const verdict = asStr(obj.verdict ?? obj.conclusion ?? obj.status, '已收敛');
+  const verdict = asStr(obj.verdict ?? obj.clearedStatus ?? obj.cleared_status ?? obj.conclusion ?? obj.status, '已收敛');
   const verdictTone: PreResearchReviewItem['verdictTone'] =
     verdict.includes('通过') || verdict.includes('收敛') || verdict.includes('达标')
       ? 'ok'
@@ -224,15 +255,16 @@ function normalizeReview(raw: unknown, idx: number): PreResearchReviewItem {
         ? 'warn'
         : 'info';
   return {
-    id: asStr(obj.id ?? obj.reviewId ?? obj.review_id, `rev-${idx + 1}`),
+    id: asStr(obj.reviewKey ?? obj.review_key ?? obj.id ?? obj.reviewId ?? obj.review_id, `rev-${idx + 1}`),
     topicKey: asStr(obj.topicKey ?? obj.topic_key),
     topicTitle: asStr(obj.topicTitle ?? obj.topic_title ?? obj.topicName) || undefined,
-    title: asStr(obj.title ?? obj.name, '盲审收敛记录'),
-    panelLabel: asStr(obj.panelLabel ?? obj.panel_label ?? obj.seats ?? obj.reviewers) || undefined,
+    title: asStr(obj.reviewTitle ?? obj.review_title ?? obj.title ?? obj.name, '盲审收敛记录'),
+    panelLabel: asStr(obj.panelLabel ?? obj.panel_label ?? obj.seatSummary ?? obj.seat_summary ?? obj.seats ?? obj.reviewers) || undefined,
+    blockedP0Count: asNum(obj.blockedP0Count ?? obj.blocked_p0_count),
     verdict,
     verdictTone,
-    summary: asStr(obj.summary ?? obj.finding ?? obj.description),
-    docKey: asStr(obj.docKey ?? obj.doc_key ?? obj.sourceDocKey ?? obj.source_doc_key) || undefined,
+    summary: asStr(obj.keyConclusions ?? obj.key_conclusions ?? obj.summary ?? obj.finding ?? obj.description),
+    docKey: asStr(obj.linkedDocKey ?? obj.linked_doc_key ?? obj.docKey ?? obj.doc_key ?? obj.sourceDocKey ?? obj.source_doc_key) || undefined,
     reviewedAt: asStr(obj.reviewedAt ?? obj.reviewed_at ?? obj.date) || undefined,
   };
 }
@@ -240,26 +272,35 @@ function normalizeReview(raw: unknown, idx: number): PreResearchReviewItem {
 function normalizePatent(raw: unknown, idx: number): PreResearchPatentItem {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
-    id: asStr(obj.id ?? obj.patentId ?? obj.patent_id, `pat-${idx + 1}`),
+    id: asStr(obj.patentKey ?? obj.patent_key ?? obj.id ?? obj.patentId ?? obj.patent_id, `pat-${idx + 1}`),
     topicKey: asStr(obj.topicKey ?? obj.topic_key),
     topicTitle: asStr(obj.topicTitle ?? obj.topic_title ?? obj.topicName) || undefined,
     code: asStr(obj.code ?? obj.patentNo ?? obj.patent_no ?? obj.disclosureNo) || undefined,
     title: asStr(obj.title ?? obj.name, '核心专利卡位'),
     status: asStr(obj.status ?? obj.stage, '已卡位'),
+    filingWindow: asStr(obj.filingWindow ?? obj.filing_window) || undefined,
+    ftoSummary: asStr(obj.ftoSummary ?? obj.fto_summary) || undefined,
     claimFocus: asStr(obj.claimFocus ?? obj.claim_focus ?? obj.coreClaim ?? obj.summary) || undefined,
     avoidanceNote: asStr(obj.avoidanceNote ?? obj.avoidance_note ?? obj.defenseStrategy ?? obj.defense_strategy) || undefined,
-    docKey: asStr(obj.docKey ?? obj.doc_key ?? obj.disclosureDocKey ?? obj.disclosure_doc_key) || undefined,
+    docKey: asStr(obj.linkedDocKey ?? obj.linked_doc_key ?? obj.docKey ?? obj.doc_key ?? obj.disclosureDocKey ?? obj.disclosure_doc_key) || undefined,
   };
 }
 
 function normalizeTopic(raw: unknown, idx: number): PreResearchTopicSummary {
   const obj = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const { domain, domainLabel } = normalizeDomain(obj.domain ?? obj.domainLabel ?? obj.domain_label ?? obj.category);
-  const rawTrl = obj.trl ?? obj.trlLevel ?? obj.trl_level;
-  const trl = typeof rawTrl === 'number' ? `TRL ${rawTrl}` : asStr(rawTrl, 'TRL 3');
-  const statusLabel = asStr(obj.statusLabel ?? obj.status_label ?? obj.status, '推进中');
-  const metricsRaw = obj.coreMetrics ?? obj.core_metrics ?? obj.metrics;
-  const coreMetrics = Array.isArray(metricsRaw) ? metricsRaw.map(normalizeMetric) : [];
+  const rawTrl = asStr(obj.trl ?? obj.trlStage ?? obj.trl_stage ?? obj.trlLevel ?? obj.trl_level);
+  const trl = /^\d+$/.test(rawTrl) ? `TRL ${rawTrl}` : rawTrl || '—';
+  const statusLabel = asStr(obj.statusLabel ?? obj.status_label ?? obj.statusBadge ?? obj.status_badge ?? obj.status, '推进中');
+  const coreMetrics = normalizeMetrics(obj.metricsJson ?? obj.metrics_json ?? obj.coreMetrics ?? obj.core_metrics ?? obj.metrics);
+  const docCount = asNum(obj.coreFileCount ?? obj.core_file_count ?? obj.docCount ?? obj.doc_count ?? obj.documentCount ?? obj.documents_count) ?? 0;
+  const coreTotalBytes = asNum(obj.coreTotalBytes ?? obj.core_total_bytes);
+  const htmlCount = asNum(obj.htmlCount ?? obj.html_count);
+  const docSummary = [
+    `原始资料 ${docCount} 份`,
+    coreTotalBytes === undefined ? '' : formatFileSize(coreTotalBytes),
+    htmlCount === undefined ? '' : `HTML ${htmlCount} 份`,
+  ].filter(Boolean).join(' · ');
   return {
     topicKey: asStr(obj.topicKey ?? obj.topic_key ?? obj.key ?? obj.id, `topic-${idx + 1}`),
     title: asStr(obj.title ?? obj.name, '预研课题'),
@@ -271,12 +312,14 @@ function normalizeTopic(raw: unknown, idx: number): PreResearchTopicSummary {
     statusTone: normalizeStatusTone(statusLabel),
     positioning: asStr(obj.positioning ?? obj.oneLiner ?? obj.one_liner ?? obj.summary),
     coreMetrics,
-    docCount: asNum(obj.docCount ?? obj.doc_count ?? obj.documentCount ?? obj.documents_count) ?? 0,
-    docSummary: asStr(obj.docSummary ?? obj.doc_summary) || undefined,
+    docCount,
+    coreTotalBytes,
+    htmlCount,
+    docSummary: asStr(obj.docSummary ?? obj.doc_summary) || docSummary,
     patentCount: asNum(obj.patentCount ?? obj.patent_count) ?? 0,
     patentSummary: asStr(obj.patentSummary ?? obj.patent_summary) || undefined,
     reviewSummary: asStr(obj.reviewSummary ?? obj.review_summary ?? obj.blindReviewSummary ?? obj.blind_review_summary) || undefined,
-    roadmapSteps: normalizeRoadmapSteps(obj.roadmapSteps ?? obj.roadmap_steps ?? obj.maturitySteps ?? obj.maturity_steps),
+    roadmapSteps: normalizeRoadmapSteps(obj.stageStepsJson ?? obj.stage_steps_json ?? obj.roadmapSteps ?? obj.roadmap_steps ?? obj.maturitySteps ?? obj.maturity_steps),
     updatedAt: asStr(obj.updatedAt ?? obj.updated_at) || undefined,
   };
 }
@@ -286,15 +329,16 @@ function normalizeDocument(raw: unknown, idx: number): PreResearchDocumentItem {
   const format = asStr(obj.format ?? obj.fileFormat ?? obj.file_format ?? obj.ext, 'md').toLowerCase();
   const isInlineHtml = Boolean(obj.is_inline_html ?? obj.isInlineHtml ?? format === 'html');
   const isBinary = Boolean(obj.is_binary ?? obj.isBinary ?? (!isInlineHtml && BINARY_FORMATS.has(format)));
-  const sizeBytes = asNum(obj.sizeBytes ?? obj.size_bytes ?? obj.fileSize ?? obj.file_size);
+  const sizeBytes = asNum(obj.sizeBytes ?? obj.size_bytes ?? obj.fileSizeBytes ?? obj.file_size_bytes ?? obj.fileSize ?? obj.file_size);
   return {
     docKey: asStr(obj.docKey ?? obj.doc_key ?? obj.key ?? obj.id, `doc-${idx + 1}`),
     topicKey: asStr(obj.topicKey ?? obj.topic_key),
-    topicTitle: asStr(obj.topicTitle ?? obj.topic_title ?? obj.topicName, '未分组课题'),
+    topicTitle: asStr(obj.topicTitle ?? obj.topic_title ?? obj.topicName, asStr(obj.topicKey ?? obj.topic_key, '未分组课题')),
     category: asStr(obj.category ?? obj.categoryLabel ?? obj.category_label ?? obj.folder, '原始资料'),
     title: asStr(obj.title ?? obj.name ?? obj.fileName ?? obj.file_name, '未命名资料'),
     format,
-    version: asStr(obj.version ?? obj.rev) || undefined,
+    fileName: asStr(obj.fileName ?? obj.file_name) || undefined,
+    version: asStr(obj.version ?? obj.versionTag ?? obj.version_tag ?? obj.rev) || undefined,
     sizeBytes,
     sizeLabel: asStr(obj.sizeLabel ?? obj.size_label) || formatBytesCompact(sizeBytes),
     sha256: asStr(obj.sha256 ?? obj.checksum) || undefined,
@@ -303,7 +347,7 @@ function normalizeDocument(raw: unknown, idx: number): PreResearchDocumentItem {
       : obj.sha256_verified !== undefined
         ? Boolean(obj.sha256_verified)
         : Boolean(obj.sha256 ?? obj.checksum),
-    updatedAt: asStr(obj.updatedAt ?? obj.updated_at) || undefined,
+    updatedAt: asStr(obj.sourceUpdatedAt ?? obj.source_updated_at ?? obj.updatedAt ?? obj.updated_at) || undefined,
     isInlineHtml,
     isBinary,
     summary: asStr(obj.summary ?? obj.description) || undefined,
@@ -401,10 +445,10 @@ export async function fetchPreResearchTopicDetail(
   const data = await requestPreResearch<Record<string, unknown>>(apiClient, 'preResearchTopicDetail', { topicKey });
   const topicRaw = (data.topic && typeof data.topic === 'object' ? data.topic : data) as Record<string, unknown>;
   const topic = normalizeTopic(topicRaw, 0);
-  const roadmapRaw = data.roadmapSteps ?? data.roadmap_steps ?? data.maturitySteps ?? data.maturity_steps ?? topicRaw.roadmapSteps ?? topicRaw.roadmap_steps;
-  const roadmapSteps = normalizeRoadmapSteps(roadmapRaw);
-  const metricsRaw = data.metrics ?? data.metricMatrix ?? data.metric_matrix ?? topicRaw.metrics ?? topicRaw.coreMetrics;
-  const metrics = Array.isArray(metricsRaw) ? metricsRaw.map(normalizeMetric) : topic.coreMetrics;
+  const roadmapRaw = data.roadmapSteps ?? data.roadmap_steps ?? data.maturitySteps ?? data.maturity_steps ?? data.stageStepsJson ?? data.stage_steps_json;
+  const roadmapSteps = roadmapRaw == null ? topic.roadmapSteps ?? [] : normalizeRoadmapSteps(roadmapRaw);
+  const metricsRaw = data.metrics ?? data.metricMatrix ?? data.metric_matrix ?? data.metricsJson ?? data.metrics_json ?? topicRaw.metrics;
+  const metrics = metricsRaw == null ? topic.coreMetrics : normalizeMetrics(metricsRaw);
   const docsRaw = data.documents ?? data.docs ?? [];
   const reviewsRaw = data.reviews ?? data.blindReviews ?? data.blind_reviews ?? [];
   const patentsRaw = data.patents ?? data.patentCards ?? data.patent_cards ?? [];
@@ -432,32 +476,36 @@ export async function fetchPreResearchDocumentMeta(
     docKey,
     mode: 'meta',
   });
-  const doc = normalizeDocument(data, 0);
+  const document = (data.document && typeof data.document === 'object' ? data.document : data) as Record<string, unknown>;
+  const topic = data.topic as Record<string, unknown> | undefined;
+  const doc = normalizeDocument({
+    ...document,
+    docKey: document.docKey ?? document.doc_key ?? docKey,
+    topicKey: document.topicKey ?? document.topic_key ?? topic?.topic_key ?? topic?.topicKey,
+    topicTitle: document.topicTitle ?? document.topic_title ?? topic?.title,
+  }, 0);
   return {
-    docKey: doc.docKey || docKey,
-    topicKey: doc.topicKey || undefined,
-    topicTitle: doc.topicTitle || undefined,
-    category: doc.category || undefined,
-    title: doc.title,
-    format: doc.format,
-    version: doc.version,
-    sizeBytes: doc.sizeBytes,
-    sizeLabel: doc.sizeLabel,
-    sha256: doc.sha256,
-    sha256Verified: doc.sha256Verified,
-    updatedAt: doc.updatedAt,
-    isInlineHtml: doc.isInlineHtml,
-    isBinary: doc.isBinary,
-    content: asStr(data.content ?? data.markdown ?? data.body ?? data.text) || undefined,
-    summary: doc.summary,
-    archiveScope: doc.archiveScope,
+    ...doc,
+    content: asStr(data.preview_markdown ?? data.previewMarkdown ?? document.preview_markdown ?? document.previewMarkdown
+      ?? document.content ?? data.content ?? data.markdown ?? data.body ?? data.text) || undefined,
   };
 }
 
-export function buildPreResearchHtmlUrl(docKey: string): string {
-  return `/api/rdWorkbench:preResearchDocumentContent?docKey=${encodeURIComponent(docKey)}&mode=html`;
-}
-
-export function buildPreResearchDownloadUrl(docKey: string): string {
-  return `/api/rdWorkbench:preResearchDocumentContent?docKey=${encodeURIComponent(docKey)}&mode=download`;
+// The host client attaches the active session's Bearer header. Never navigate to the protected URL.
+export async function fetchDocumentBytes(
+  client: APIClientLike | null | undefined,
+  docKey: string,
+  mode: 'html' | 'download',
+  signal: AbortSignal,
+) {
+  if (!client?.request) throw new Error('当前登录状态不可用');
+  const response = await client.request<string | Blob>({
+    url: 'rdWorkbench:preResearchDocumentContent',
+    method: 'get',
+    params: { docKey, mode },
+    responseType: mode === 'html' ? 'text' : 'blob',
+    signal,
+  });
+  if (response.status && response.status !== 200) throw new Error('资料加载失败');
+  return response.data;
 }

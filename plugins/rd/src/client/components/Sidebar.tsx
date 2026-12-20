@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, ChevronRight, Compass, Link2, Lock, PanelLeftIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Boxes, ChevronRight, Compass, Link2, PanelLeftIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { resolveWorkbenchNavIcon } from '@soundworkbench/workbench-kit';
 import type { GtmSubTab } from '../../shared/gtm';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
@@ -230,7 +230,7 @@ export function LegacyNavigation({
                   }}>
                   {group.items.map((item) => renderItem(item))}
                   {group.key === 'plan' && preResearchAllowed &&
-                    renderItem({ id: 'plan-pre-research', navKey: 'plan-pre-research', label: '技术预研' }, Lock)}
+                    renderItem({ id: 'plan-pre-research', navKey: 'plan-pre-research', label: '技术预研' })}
                 </ul>
               </li>
             );

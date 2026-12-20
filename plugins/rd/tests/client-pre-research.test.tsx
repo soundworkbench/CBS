@@ -3,38 +3,44 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { APIClientLike } from '@nocobase/client';
+import { registerRdShell } from '../src/client';
+import { buildRdShellDomain, type RdShellRegistry, type RdViewer } from '../src/shared/shell-domain';
+import { fetchPreResearchTopicDetail } from '../src/client/pre-research/preResearchApi';
 import { PreResearchWorkspace } from '../src/client/pre-research/PreResearchWorkspace';
 import { parseMarkdownDocument } from '../src/client/pre-research/PreResearchMarkdown';
 import { LegacyNavigation } from '../src/client/components/Sidebar';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/workbenchRoutes';
 
+vi.mock('@nocobase/client', () => ({ Plugin: class {}, useAPIClient: () => null }));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const SYNTHETIC_OVERVIEW = {
   topics: [
     {
-      topicKey: 'DEMO-CHIP-01',
+      topic_key: 'DEMO-CHIP-01',
       title: 'DEMO-CHIP-01 低功耗模拟前端预研',
       domain: 'chip',
-      domainLabel: '自研芯片',
-      trl: 'TRL 4',
-      stage: '流片前签核',
-      statusLabel: '推进中',
-      positioning: '面向下一代工业便携传感终端的超低噪声集成模拟前端架构验证。',
-      coreMetrics: [
+      trl_stage: 'TRL 4',
+      status_badge: '签核中',
+      summary: '面向下一代工业便携传感终端的超低噪声集成模拟前端架构验证。',
+      metrics_json: JSON.stringify([
         { label: '等效输入噪声', value: '1.8 uVrms', status: 'measured' },
         { label: '静态功耗', value: '1.4 mW', status: 'signoff' },
         { label: '动态范围', value: '112 dB', status: 'measured' },
-      ],
-      docCount: 3,
-      docSummary: '原始资料 3 份',
-      patentCount: 2,
-      patentSummary: '核心卡位 2 项',
-      reviewSummary: '3 席盲审已收敛',
+        { label: '极限共模抑制', value: '98 dB', target: '>= 95 dB', status_label: '概念边界', note: '余量 3 dB' },
+      ]),
+      stage_steps_json: JSON.stringify(['链路建模', '仿真边界', '版图寄生复核', '实测签核', '移交归档']),
+      core_file_count: 3,
+      core_total_bytes: '18874368',
+      html_count: 1,
+      patent_summary: '核心卡位 2 项',
+      blind_review_summary: '3 席盲审已收敛',
     },
     {
       topicKey: 'DEMO-SENSOR-01',
@@ -57,62 +63,40 @@ const SYNTHETIC_OVERVIEW = {
       reviewSummary: '红队评审待补测',
     },
   ],
-  reviews: [
-    {
-      id: 'REV-01',
-      topicKey: 'DEMO-CHIP-01',
-      topicTitle: 'DEMO-CHIP-01 低功耗模拟前端预研',
-      title: '前端噪声与版图耦合多席盲审',
-      panelLabel: '3 席独立盲审 · 2026-11-10',
-      verdict: '已收敛通过',
-      summary: '三席独立复算噪声底与电源抑制比一致，同意进入流片签核。',
-      docKey: 'DEMO-DOC-MD-01',
-    },
-  ],
-  patents: [
-    {
-      id: 'PAT-01',
-      topicKey: 'DEMO-CHIP-01',
-      topicTitle: 'DEMO-CHIP-01 低功耗模拟前端预研',
-      code: 'DEMO-PAT-001',
-      title: '分段式低噪声斩波稳零偏置电路结构',
-      status: '交底已锁定',
-      claimFocus: '双环路动态失调消除与低寄生切换时序',
-      avoidanceNote: '已覆盖三种常见替代拓扑并建立防规避边界',
-      docKey: 'DEMO-DOC-MD-01',
-    },
-  ],
+  reviews: [{
+    review_key: 'review-one', topic_key: 'DEMO-CHIP-01', review_title: '前端噪声与版图耦合多席盲审',
+    seat_summary: '3 席独立盲审', cleared_status: '已收敛通过', blocked_p0_count: 0,
+    key_conclusions: '同意进入流片签核', linked_doc_key: 'DEMO-DOC-MD-01',
+  }],
+  patents: [{
+    patent_key: 'patent-one', topic_key: 'DEMO-CHIP-01', title: '分段式低噪声斩波稳零偏置电路结构',
+    status: '交底已锁定', filing_window: '下季度', fto_summary: '已覆盖三种替代拓扑', linked_doc_key: 'DEMO-DOC-MD-01',
+  }],
 };
 
 const SYNTHETIC_DOCUMENTS = [
   {
-    docKey: 'DEMO-DOC-HTML-01',
-    topicKey: 'DEMO-CHIP-01',
-    topicTitle: 'DEMO-CHIP-01 低功耗模拟前端预研',
+    doc_key: 'DEMO-DOC-HTML-01',
+    topic_key: 'DEMO-CHIP-01',
     category: '仿真看板',
     title: 'DEMO-CHIP-01 噪声谱交互仿真报告',
-    format: 'html',
-    version: 'v1.2',
-    sizeBytes: 245760,
+    file_name: 'report.html', file_format: 'html',
+    version_tag: 'v1.2',
+    file_size_bytes: 245760,
     sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-    sha256Verified: true,
     is_inline_html: true,
-    is_binary: false,
     summary: '交互式噪声功率谱与蒙特卡洛收敛曲线报告',
   },
   {
-    docKey: 'DEMO-DOC-MD-01',
-    topicKey: 'DEMO-CHIP-01',
-    topicTitle: 'DEMO-CHIP-01 低功耗模拟前端预研',
+    doc_key: 'DEMO-DOC-MD-01',
+    topic_key: 'DEMO-CHIP-01',
     category: '设计总书',
     title: 'DEMO-CHIP-01 架构设计总书与签核纪要',
-    format: 'md',
-    version: 'v2.0',
-    sizeBytes: 42100,
+    file_name: 'design.md', file_format: 'md',
+    version_tag: 'v2.0',
+    file_size_bytes: 42100,
     sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
-    sha256Verified: true,
     is_inline_html: false,
-    is_binary: false,
     summary: '包含系统链路预算、盲审意见收敛及签核指标表',
   },
   {
@@ -134,18 +118,6 @@ const SYNTHETIC_DOCUMENTS = [
 
 const SYNTHETIC_TOPIC_DETAIL = {
   topic: SYNTHETIC_OVERVIEW.topics[0],
-  roadmapSteps: [
-    { step: 1, label: '机理验证', status: 'done', note: '完成链路噪声模型' },
-    { step: 2, label: '仿真边界', status: 'done', note: '蒙特卡洛 3-sigma 收敛' },
-    { step: 3, label: '流片前签核', status: 'current', note: '版图寄生提取复核中' },
-    { step: 4, label: '实测签核', status: 'pending', note: '待工程样片回片' },
-    { step: 5, label: '货架移交', status: 'pending', note: '满足 TRL 6 后转货架' },
-  ],
-  metrics: [
-    { label: '等效输入噪声', value: '1.8 uVrms', target: '<= 2.0 uVrms', status: 'measured', note: '全温区实测均值' },
-    { label: '静态功耗', value: '1.4 mW', target: '<= 1.5 mW', status: 'signoff', note: '签核版图后仿确认' },
-    { label: '极限共模抑制', value: '98 dB', target: '>= 95 dB', status: 'concept', note: '概念边界余量 3 dB' },
-  ],
   documents: SYNTHETIC_DOCUMENTS,
   reviews: SYNTHETIC_OVERVIEW.reviews,
   patents: SYNTHETIC_OVERVIEW.patents,
@@ -169,9 +141,11 @@ Vn_total = sqrt(Vn_amp^2 + Vn_res^2)
 \`\`\`
 `;
 
+const htmlSource = '<!doctype html><style>p{display:block}</style><p>交互报告</p><script>document.title="demo"</script>';
+
 function createMockApi(allowed: boolean) {
   const calls: Array<{ url: string; params?: Record<string, string> }> = [];
-  const request = vi.fn(async (cfg: { url: string; params?: Record<string, string> }) => {
+  const request = vi.fn(async (cfg: { url: string; params?: Record<string, string> }): Promise<{ data: unknown }> => {
     calls.push({ url: cfg.url, params: cfg.params });
     if (cfg.url.includes('preResearchAccess')) {
       return { data: { data: { allowed } } };
@@ -180,19 +154,22 @@ function createMockApi(allowed: boolean) {
       return { data: { data: SYNTHETIC_OVERVIEW } };
     }
     if (cfg.url.includes('preResearchDocuments')) {
-      return { data: { data: { documents: SYNTHETIC_DOCUMENTS } } };
+      return { data: { data: { items: SYNTHETIC_DOCUMENTS } } };
     }
     if (cfg.url.includes('preResearchTopicDetail')) {
       return { data: { data: SYNTHETIC_TOPIC_DETAIL } };
     }
     if (cfg.url.includes('preResearchDocumentContent')) {
       const docKey = cfg.params?.docKey;
-      const found = SYNTHETIC_DOCUMENTS.find((d) => d.docKey === docKey) ?? SYNTHETIC_DOCUMENTS[0]!;
+      if (cfg.params?.mode === 'html') return { data: htmlSource };
+      if (cfg.params?.mode === 'download') return { data: new Blob([htmlSource]) };
+      const found = SYNTHETIC_DOCUMENTS.find((d) => (d.doc_key ?? d.docKey) === docKey) ?? SYNTHETIC_DOCUMENTS[0]!;
       return {
         data: {
           data: {
-            ...found,
-            ...(docKey === 'DEMO-DOC-MD-01' ? { content: SYNTHETIC_MD_CONTENT } : {}),
+            document: found,
+            topic: SYNTHETIC_OVERVIEW.topics[0],
+            preview_markdown: docKey === 'DEMO-DOC-MD-01' ? SYNTHETIC_MD_CONTENT : null,
           },
         },
       };
@@ -207,6 +184,62 @@ function createMockApi(allowed: boolean) {
 }
 
 describe('Pre-Research Routes & Navigation Admission', () => {
+  it('replaces the actual registration only for a confirmed owner and discards stale grants', async () => {
+    let viewer: RdViewer | null = null;
+    let refresh!: () => void;
+    let registration: ReturnType<typeof buildRdShellDomain> | undefined;
+    const shell: RdShellRegistry = {
+      viewerV1: {
+        getSnapshot: () => viewer,
+        subscribe(fn) { refresh = fn; return () => {}; },
+      },
+      getSnapshot: () => registration ? [registration] : [],
+      register(value) {
+        expect(registration).toBeUndefined();
+        registration = value as typeof registration;
+        return () => { registration = undefined; };
+      },
+    };
+    const plan = () => registration!.menus.find(menu => menu.key === 'plan')!.children;
+    function login(viewerKey: string) {
+      viewer = { viewerKey, roles: [], permissions: [], signal: new AbortController().signal,
+        isCurrent: () => viewer?.viewerKey === viewerKey, bootstrap: { viewerKey, domains: [{ id: 'rd' }] } };
+      refresh();
+    }
+    const { client, request } = createMockApi(true);
+    const stop = registerRdShell(shell, client);
+    try {
+      expect(plan()).toHaveLength(4);
+      expect(request).not.toHaveBeenCalled();
+      login('owner');
+      await waitFor(() => expect(plan()).toHaveLength(5));
+      expect(request).toHaveBeenCalledWith({ url: 'rdWorkbench:preResearchAccess', method: 'get' });
+      expect(plan()[4]).toEqual({ key: 'plan-pre-research', label: '技术预研', path: '/plm/planning/pre-research' });
+      expect(registration!.menus.flatMap(m => m.children).every(item => !('icon' in item))).toBe(true);
+      expect(JSON.stringify(buildRdShellDomain())).not.toContain('技术预研');
+
+      let finish!: () => void;
+      const pending = new Promise<void>(resolve => { finish = resolve; });
+      request.mockImplementationOnce(async () => { await pending; return { data: { data: { allowed: true } } }; });
+      login('pending');
+      expect(plan()).toHaveLength(4);
+      request.mockResolvedValueOnce({ data: { data: { allowed: false } } });
+      login('member');
+      finish();
+      await Promise.all(request.mock.results.map(result => result.value));
+      await Promise.resolve();
+      expect(plan()).toHaveLength(4);
+      expect(JSON.stringify(registration)).not.toContain('pre-research');
+      login('owner');
+      await waitFor(() => expect(plan()).toHaveLength(5));
+      viewer = null;
+      refresh();
+      expect(plan()).toHaveLength(4);
+    } finally {
+      stop?.();
+    }
+  });
+
   it('parses /plm/planning/pre-research, /rd/planning/pre-research, topic and doc routes without redirecting to /planning', () => {
     expect(legacyRdTarget('/plm/planning/pre-research')).toBeUndefined();
     expect(legacyRdTarget('/plm/planning/pre-research/topics/DEMO-CHIP-01')).toBeUndefined();
@@ -272,6 +305,18 @@ describe('Pre-Research Routes & Navigation Admission', () => {
 });
 
 describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
+  it('maps object metrics, mixed step arrays and camelCase records', async () => {
+    const request = vi.fn().mockResolvedValue({ data: { topic: {
+      topicKey: 'demo', coreFileCount: 2, trlStage: '5', coreTotalBytes: '1024', htmlCount: 0,
+      metricsJson: { 功耗: '1 mW', 噪声: { value: 0, target: '1' } },
+      stageStepsJson: [{ label: '测量', status: 'done' }, '复核'],
+    } } });
+    const detail = await fetchPreResearchTopicDetail('demo', { request });
+    expect(detail.topic).toMatchObject({ docCount: 2, trl: 'TRL 5', coreTotalBytes: 1024, htmlCount: 0 });
+    expect(detail.metrics).toMatchObject([{ label: '功耗', value: '1 mW' }, { label: '噪声', value: '0', target: '1' }]);
+    expect(detail.roadmapSteps).toMatchObject([{ label: '测量', status: 'done' }, { label: '复核' }]);
+  });
+
   it('renders locked empty state with zero confidential data requests when preResearchAccess returns { allowed: false }', async () => {
     const { client, calls } = createMockApi(false);
     render(<PreResearchWorkspace apiClient={client} />);
@@ -287,6 +332,22 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     expect(calls.some((c) => c.url.includes('preResearchDocumentContent'))).toBe(false);
   });
 
+  it('drops the previous preview and its pending response when access is retired', async () => {
+    let finish!: (value: { data: string }) => void;
+    const pending = new Promise<{ data: string }>(resolve => { finish = resolve; });
+    const { client, request } = createMockApi(true);
+    request.mockResolvedValueOnce({ data: { data: { document: SYNTHETIC_DOCUMENTS[0],
+      topic: SYNTHETIC_OVERVIEW.topics[0], preview_markdown: null } } }).mockImplementationOnce(() => pending);
+    const { container, rerender } = render(<PreResearchWorkspace apiClient={client} accessAllowed docKey="DEMO-DOC-HTML-01" />);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    rerender(<PreResearchWorkspace apiClient={client} accessAllowed={false} />);
+    finish({ data: htmlSource });
+    await pending;
+    expect(screen.getByText('仅授权负责人可访问')).toBeTruthy();
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(container.textContent).not.toContain('噪声谱');
+  });
+
   it('renders 3 top-level tabs (<= 4, no 大纲号, no native <table>), opens quick drawers, and navigates to fullscreen Topic Detail & Doc Reader pages', async () => {
     const { client, calls } = createMockApi(true);
     const { container } = render(<PreResearchWorkspace apiClient={client} />);
@@ -294,6 +355,12 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     await waitFor(() => {
       expect(screen.getByText('DEMO-CHIP-01 低功耗模拟前端预研')).toBeTruthy();
     });
+
+    const card = container.querySelector('[data-pr-topic-card="DEMO-CHIP-01"]');
+    expect(card?.textContent).toContain('原始资料 3 份 · 18.0 MB · HTML 1 份');
+    for (const text of ['TRL 4', '签核中', '1.8 uVrms', '核心卡位 2 项', '3 席盲审已收敛']) {
+      expect(card?.textContent).toContain(text);
+    }
 
     // Strictly 3 top-level segmented tabs (<= 4) and all <= 5 chars
     const tabs = container.querySelectorAll('[data-pr-main-tabs="true"] [role="tab"]');
@@ -322,7 +389,13 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     await waitFor(() => {
       expect(container.querySelector('[data-pr-topic-detail-page="true"]')).toBeTruthy();
     });
-    expect(screen.getByText('课题定位与成熟度路线')).toBeTruthy();
+    expect(await screen.findByText('课题定位与成熟度路线')).toBeTruthy();
+    expect(Array.from(container.querySelectorAll('.pr-step-label'), step => step.textContent))
+      .toEqual(['链路建模', '仿真边界', '版图寄生复核', '实测签核', '移交归档']);
+    expect(container.querySelectorAll('.pr-grid-row.pr-grid-metrics')).toHaveLength(4);
+    for (const text of ['极限共模抑制', '98 dB', '>= 95 dB', '余量 3 dB', '3 席独立盲审', '同意进入流片签核', '下季度', '已覆盖三种替代拓扑']) {
+      expect(container.textContent).toContain(text);
+    }
     expect(screen.getByText('全量关键指标矩阵')).toBeTruthy();
     expect(screen.getByText('课题专属原始资料')).toBeTruthy();
     expect(screen.getByText('多席盲审收敛结论')).toBeTruthy();
@@ -355,20 +428,48 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     fireEvent.click(quickDocBtn);
     expect(container.querySelector('[data-pr-doc-drawer="true"]')).toBeTruthy();
 
+    const htmlRequest = {
+      url: 'rdWorkbench:preResearchDocumentContent', method: 'get', responseType: 'text',
+      params: { docKey: 'DEMO-DOC-HTML-01', mode: 'html' },
+    };
+    await waitFor(() => expect(container.querySelector('[data-pr-doc-drawer] iframe')?.getAttribute('srcdoc')).toContain('<script>'));
+    expect(container.querySelector('iframe')?.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(client.request).toHaveBeenCalledWith(expect.objectContaining(htmlRequest));
+
     // Open Fullscreen HTML Doc Reader Page -> assert sandbox="allow-scripts" and NO allow-same-origin
     const drawerOpenDoc = container.querySelector('[data-pr-drawer-open-doc="true"]') as HTMLButtonElement;
     fireEvent.click(drawerOpenDoc);
     await waitFor(() => {
       expect(container.querySelector('[data-pr-doc-reader-page="true"]')).toBeTruthy();
     });
+    await waitFor(() => expect(container.querySelector('[data-pr-doc-reader-page] iframe')).toBeTruthy());
     const iframe = container.querySelector('iframe');
     expect(iframe).toBeTruthy();
     const sandboxAttr = iframe?.getAttribute('sandbox') ?? '';
     expect(sandboxAttr).toContain('allow-scripts');
     expect(sandboxAttr).not.toContain('allow-same-origin');
-    expect(iframe?.getAttribute('src')).toBe(
-      '/api/rdWorkbench:preResearchDocumentContent?docKey=DEMO-DOC-HTML-01&mode=html',
-    );
+    expect(iframe?.getAttribute('src')).toBeNull();
+    expect(iframe?.getAttribute('srcdoc')).toContain(htmlSource.slice('<!doctype html>'.length));
+    expect(iframe?.title).toBe('DEMO-CHIP-01 噪声谱交互仿真报告');
+    expect(calls.filter(c => c.params?.mode === 'html')).toHaveLength(2);
+    expect(client.request).toHaveBeenLastCalledWith(expect.objectContaining(htmlRequest));
+    const createObjectURL = vi.fn(() => 'blob:demo');
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = vi.fn();
+    });
+    let link!: HTMLAnchorElement;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      link = this;
+    });
+    fireEvent.click(screen.getByRole('button', { name: '下载原件' }));
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(client.request).toHaveBeenLastCalledWith(expect.objectContaining({
+      ...htmlRequest, responseType: 'blob', params: { docKey: 'DEMO-DOC-HTML-01', mode: 'download' },
+    }));
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    expect(link.download).toBe('report.html');
+    expect(link.href).toBe('blob:demo');
 
     // Return to docs and open Markdown Doc Reader Page -> assert TOC and CSS Grid table
     fireEvent.click(screen.getByRole('button', { name: /返回资料总库/ }));
@@ -380,6 +481,9 @@ describe('Pre-Research Confidential Workspace & Fullscreen Pages', () => {
     await waitFor(() => {
       expect(container.querySelector('[data-pr-markdown-toc="true"]')).toBeTruthy();
     });
+    expect(container.querySelector('.pr-crumb-current')?.textContent).toBe('DEMO-CHIP-01 架构设计总书与签核纪要');
+    expect(container.querySelector('[data-pr-markdown-article]')?.textContent).toContain('第一章 架构概述');
+    expect(container.querySelector('[data-pr-markdown-article]')?.textContent).toContain('核心链路预算与盲审收敛结论');
     expect(screen.getByText('章节目录')).toBeTruthy();
     expect(container.querySelectorAll('[data-toc-target]').length).toBe(3);
     expect(container.querySelector('[data-pr-markdown-article="true"]')?.textContent).toContain('Vn_total');

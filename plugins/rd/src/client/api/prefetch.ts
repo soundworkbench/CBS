@@ -20,6 +20,7 @@ export const PREFETCH_ROUTE_MANIFEST: Readonly<Record<string, RoutePrefetchSpec>
   '/plm/plan/portfolio': { preloadChunks: ['product-hub-bundle'], warmApis: ['productCatalogList', 'bizOverviewSummary', 'businessCasesList', 'dataGapRegistryList'] },
   '/plm/plan/roadmap': { preloadChunks: ['product-hub-bundle'], warmApis: ['productCatalogList', 'productVersionsList', 'roadmapDepsList'] },
   '/plm/plan/business-case': { preloadChunks: ['product-hub-bundle'], warmApis: ['businessCasesList', 'dataGapRegistryList'] },
+  '/plm/planning/pre-research': { preloadChunks: ['planning-domain-container'], warmApis: [] },
   '/plm/ipd/projects': { preloadChunks: ['projects-view', 'project-detail-page'], warmApis: ['snapshot'] },
   '/plm/ipd/tasks': { preloadChunks: ['ipd-ops'], warmApis: ['ipdTasksList'] },
   '/plm/ipd/risks': { preloadChunks: ['ipd-wave2b-bundle'], warmApis: ['ipdRisksList'] },
@@ -45,7 +46,7 @@ export const PREFETCH_ROUTE_MANIFEST: Readonly<Record<string, RoutePrefetchSpec>
 const NAV_SUFFIX: Record<string, string> = {
   'biz-overview': 'biz/overview', 'biz-products': 'biz/products', 'biz-growth': 'biz/growth',
   insights: 'plan/insights', 'plan-portfolio': 'plan/portfolio', 'plan-roadmap': 'plan/roadmap',
-  'plan-business-case': 'plan/business-case', requirements: 'ipd/requirements',
+  'plan-pre-research': 'planning/pre-research', 'plan-business-case': 'plan/business-case', requirements: 'ipd/requirements',
   projects: 'ipd/projects', tasks: 'ipd/tasks', risks: 'ipd/risks', issues: 'ipd/issues',
   tests: 'ipd/tests', reviews: 'ipd/reviews', schedule: 'ipd/schedule', timesheet: 'ipd/timesheet',
   'plm:parts': 'plm/parts', 'plm:bom': 'plm/bom', 'plm:cad': 'plm/docs', 'plm:ecn': 'plm/changes',
