@@ -3,6 +3,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccessControlPanel } from '../src/client/access-control/AccessControlPanel';
+import { VaultSecurityGovernancePanel } from '../src/client/access-control/VaultSecurityGovernancePanel';
 import { setAccessControlApiClient } from '../src/client/access-control/accessControlApi';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control/types';
 
@@ -81,5 +82,59 @@ describe('安全防泄密', () => {
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.queryByText('暂无存量图档')).toBeNull();
+  });
+
+  it('renders the 6-column product ledger horizontally without flex-collapsing table cells', async () => {
+    const request = vi.fn().mockResolvedValue({
+      data: {
+        data: {
+          inventorySummary: {
+            totalFiles: 10,
+            plaintextReadyCount: 8,
+            encryptedPendingCount: 2,
+            unverifiedCount: 0,
+            blockedUploads7d: 1,
+            byProduct: [
+              {
+                productKey: 'DEMO-LONG-PRODUCT-SPACE-01',
+                productName: 'DEMO-LONG-PRODUCT-SPACE-01',
+                totalCount: 10,
+                plaintextCount: 8,
+                pendingEncryptedCount: 2,
+                unverifiedCount: 0,
+              },
+            ],
+          },
+          recentSecurityEvents: [],
+        },
+      },
+    });
+    setAccessControlApiClient({ request });
+    render(<VaultSecurityGovernancePanel />);
+    const table = await screen.findByRole('table', { name: '按产品空间统计图档' });
+    const headerRows = table.querySelectorAll('thead tr');
+    expect(headerRows).toHaveLength(1);
+    const headers = Array.from(headerRows[0].querySelectorAll('th'));
+    expect(headers.map((th) => th.textContent?.trim())).toEqual([
+      '产品空间',
+      '存量',
+      '明文',
+      '待替换',
+      '待核验',
+      '明文占比',
+    ]);
+    for (const th of headers) {
+      expect(th.classList.contains('rd-align-right')).toBe(false);
+    }
+    const bodyRows = table.querySelectorAll('tbody tr');
+    expect(bodyRows).toHaveLength(1);
+    const cells = Array.from(bodyRows[0].querySelectorAll('td'));
+    expect(cells).toHaveLength(6);
+    for (const td of cells.slice(1)) {
+      expect(td.classList.contains('rd-align-right')).toBe(false);
+      expect(td.style.whiteSpace).toBe('nowrap');
+      expect(td.style.textAlign).toBe('right');
+      expect(td.querySelector('.rd-align-right.rd-col-nowrap')).toBeTruthy();
+    }
   });
 });

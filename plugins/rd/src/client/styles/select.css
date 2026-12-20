@@ -242,16 +242,25 @@
   gap: .375rem;
   flex-wrap: wrap;
 }
-.sw-rd-root .rd-align-center {
+.sw-rd-root .rd-align-center:not(th):not(td) {
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
 }
-.sw-rd-root .rd-align-right {
+.sw-rd-root .rd-align-right:not(th):not(td) {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sw-rd-root th.rd-align-center,
+.sw-rd-root td.rd-align-center {
+  text-align: center;
+}
+.sw-rd-root th.rd-align-right,
+.sw-rd-root td.rd-align-right {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }

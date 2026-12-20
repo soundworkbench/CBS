@@ -181,7 +181,7 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
           <GitVaultWorkbenchLazy mode="version_space" canWrite={library.canWrite} onToast={library.onToast}
             defaultPackageCode={library.packageCode} onLibraryChange={library.setBranch} />
           <RdSelect aria-label="大类筛选" value={library.domain}
-            options={domains.map(label => ({ value: label, label }))}
+            options={domains.map(value => ({ value, label: value === '全部' ? '全部大类' : value }))}
             onValueChange={v => { library.onDomainChange(v as Domain); onCatFilterChange('ALL'); }} />
           {library.domain === '文档' && canUpload && <button type="button" className="cs-btn cs-btn--secondary"
             onClick={library.onTemplates}>模板编号</button>}
