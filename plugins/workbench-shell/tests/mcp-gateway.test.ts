@@ -5,7 +5,7 @@ import {
   serverNotifications, resolveEffectiveApprover, createMcpRegistry, serverMcpRegistry, serverAttachments, WorkbenchShellPlugin, type AttachmentMetadata, type Handler, type HostApp, type HostDatabase,
   type McpToolActor, type McpToolDefinition, type McpToolProvider,
 } from '../src/server';
-import { serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
+import { serverSecurityGuard, serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
 import { createMcpGateway } from '../src/server/mcp-gateway';
 import type { McpDatabase } from '../src/server/mcp-keys';
 import { redactMcpResult } from '../src/server/mcp-privacy';
@@ -688,5 +688,143 @@ describe('delegations and notification deliveries', () => {
       expect((await rpc(token, call(name, { userId: 2 }))).body).toHaveProperty('error');
     }
     expect((await rpc(token, call('shell_notifications_remind'))).status).toBe(404);
+  });
+});
+
+describe('security guard', () => {
+  const download = { domain: 'demo', actionType: 'download', resourceType: 'report', resourceId: 'report-42',
+    requireSignedOff: true } as const;
+  const exporting = { ...download, signOffStatus: 'approved', actionType: 'export' } as const;
+  const list = 'securityGuardEventsList';
+  const summary = 'securityGuardSummary';
+  const tool = 'shell_security_guard_summary';
+
+  it('requires live session grants and commits denials before rejecting unsigned access', async () => {
+    const { app, context, sql, roles } = await fixture();
+    const { evaluateResourceAccess: evaluate, buildWatermarkPayload } = serverSecurityGuard(app);
+    const ctx = context('report', 'GET');
+    await expect(evaluate({}, download)).rejects.toMatchObject({ status: 401 });
+    await expect(evaluate(context('report', 'GET', {}, '1', 'admin'), download)).rejects.toMatchObject({ status: 403 });
+    await expect(evaluate(ctx, download)).rejects.toMatchObject({ status: 403, reason_code: 'SIGN_OFF_REQUIRED' });
+    expect(sql.prepare('SELECT decision,actor_user_id,actor_roles,watermark_digest,reason_code FROM sw_security_guard_events ORDER BY rowid').all())
+      .toMatchObject([
+        { decision: 'deny', actor_user_id: null, reason_code: 'AUTHENTICATION_REQUIRED' },
+        { decision: 'deny', reason_code: 'VERIFIED_ROLE_REQUIRED' },
+        { decision: 'deny', actor_user_id: '1', actor_roles: '["member"]', watermark_digest: null, reason_code: 'SIGN_OFF_REQUIRED' },
+      ]);
+    const result = await evaluate(ctx, { ...download, signOffStatus: 'approved' });
+    const row = sql.prepare("SELECT * FROM sw_security_guard_events WHERE decision='allow'").get()!;
+    const instant = new Date(String(row.created_at));
+    expect(result.watermark.watermark_digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(result.watermark.text).toContain(result.watermark.watermark_digest.slice(0, 24));
+    expect(result.watermark.text).not.toContain(download.resourceId);
+    expect(result.watermark).toEqual(buildWatermarkPayload(actor, download, instant));
+    expect(result.watermark.watermark_digest).toBe(row.watermark_digest);
+    expect(buildWatermarkPayload({ ...actor, userId: '2' }, download, instant)).not.toEqual(result.watermark);
+    roles.delete('1');
+    await expect(evaluate(ctx, exporting)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('keeps sign-off exemptions domain-local and treats policy exceptions as denials', async () => {
+    const { app, context, sql } = await fixture();
+    const api = serverSecurityGuard(app);
+    const ctx = context('report', 'GET');
+    const editor = context('report', 'GET', {}, '1', 'editor');
+    api.configureDomain('demo', { exemptRoles: ['editor'] });
+    const hook = vi.fn(async (verified, request) => verified.roles.includes('editor') && request.actionType === 'download');
+    const unregister = serverSecurityGuard({ resourceManager: app.resourceManager }).registerPolicyHook('demo', hook);
+    await expect(api.evaluateResourceAccess(ctx, download)).rejects.toMatchObject({ reason_code: 'SIGN_OFF_REQUIRED' });
+    expect(hook).not.toHaveBeenCalled();
+    expect(await api.evaluateResourceAccess(editor, download)).toMatchObject({ decision: 'allow' });
+    expect(hook).toHaveBeenCalledWith({ userId: '1', roles: ['editor'] }, download);
+    await expect(api.evaluateResourceAccess(editor, { ...download, domain: 'other' }))
+      .rejects.toMatchObject({ reason_code: 'SIGN_OFF_REQUIRED' });
+    await expect(api.evaluateResourceAccess(editor, exporting)).rejects.toMatchObject({ reason_code: 'POLICY_DENIED' });
+    unregister();
+    api.registerPolicyHook('demo', () => { throw new Error('internal'); });
+    await expect(api.evaluateResourceAccess(editor, download)).rejects.toMatchObject({ reason_code: 'POLICY_ERROR' });
+    expect(sql.prepare("SELECT reason_code FROM sw_security_guard_events WHERE reason_code LIKE 'POLICY_%' ORDER BY rowid").all())
+      .toEqual([{ reason_code: 'POLICY_DENIED' }, { reason_code: 'POLICY_ERROR' }]);
+    await expect(api.evaluateResourceAccess(editor, { ...download, exportLimit: 99 } as typeof download))
+      .rejects.toMatchObject({ status: 400 });
+  });
+
+  it('limits concurrent exports per user and domain and counts only current-window allows', async () => {
+    const { app, context, sql, session } = await fixture();
+    const api = serverSecurityGuard(app);
+    api.configureDomain('demo', { exportLimit: 1, windowMs: 1000 });
+    const ctx = context('report', 'GET');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
+    const attempts = await Promise.allSettled([1, 2, 3].map(resourceId =>
+      api.evaluateResourceAccess(ctx, { ...exporting, resourceId })));
+    expect(attempts.filter(a => a.status === 'fulfilled')).toHaveLength(1);
+    expect(attempts.filter(a => a.status === 'rejected')).toMatchObject(Array(2).fill({
+      reason: { status: 429, reason_code: 'EXPORT_RATE_LIMITED' },
+    }));
+    expect(sql.prepare("SELECT reason_code,watermark_digest FROM sw_security_guard_events WHERE decision='rate_limited'").all())
+      .toEqual(Array(2).fill({ reason_code: 'EXPORT_RATE_LIMITED', watermark_digest: null }));
+    expect(await api.evaluateResourceAccess(context('report', 'GET', {}, '2'), exporting)).toMatchObject({ decision: 'allow' });
+    expect(await api.evaluateResourceAccess(ctx, { ...exporting, domain: 'other' })).toMatchObject({ decision: 'allow' });
+    expect(await api.evaluateResourceAccess(ctx, { ...exporting, actionType: 'preview' })).toMatchObject({ decision: 'allow' });
+    vi.setSystemTime(start + 1000);
+    expect(await api.evaluateResourceAccess(ctx, exporting)).toMatchObject({ decision: 'allow' });
+    await expect(api.evaluateResourceAccess(ctx, download)).rejects.toMatchObject({ status: 403 });
+    expect(await session(summary, {}, '3', 'admin')).toMatchObject({
+      byDecision: { allow: 5, deny: 1, rate_limited: 2 }, blockedByDomain: { demo: 3 }, recentRateLimited: 2,
+    });
+    vi.setSystemTime(start + 86_400_001);
+    expect(await session(summary, {}, '3', 'admin')).toMatchObject({ recentRateLimited: 0 });
+  });
+
+  it('protects the ledger from raw access, edits, removal and replacement and fails closed on audit failure', async () => {
+    const { app, guard, context, sql } = await fixture();
+    const ctx = context('report', 'GET');
+    const api = serverSecurityGuard(app);
+    await api.evaluateResourceAccess(ctx, exporting);
+    for (const resourceName of ['sw_security_guard_events', 'users.sw_security_guard_events']) {
+      await expect(guard({ ...ctx, action: { resourceName } }, next)).rejects.toThrow('403');
+    }
+    for (const statement of [
+      "UPDATE sw_security_guard_events SET decision='deny'", 'DELETE FROM sw_security_guard_events',
+      'INSERT OR REPLACE INTO sw_security_guard_events SELECT * FROM sw_security_guard_events',
+    ]) expect(() => sql.exec(statement)).toThrow('append-only');
+    sql.exec("CREATE TRIGGER fail_event BEFORE INSERT ON sw_security_guard_events BEGIN SELECT RAISE(ABORT,'offline'); END");
+    await expect(api.evaluateResourceAccess(ctx, exporting)).rejects.toThrow('offline');
+  });
+
+  it('authorizes active admins only, validates filters and exposes only aggregates via MCP', async () => {
+    const { app, context, session, actions, rpc, issue } = await fixture();
+    for (const name of [list, summary]) {
+      await expect(session(name)).rejects.toThrow('403');
+      await expect(session(name, {}, '3', 'member')).rejects.toThrow('403');
+      await expect(actions[name]!({ ...context(name, 'GET'), state: undefined }, next)).rejects.toThrow('401');
+      await expect(actions[name]!(context(name, 'POST', {}, '3', 'admin'), next)).rejects.toThrow('405');
+    }
+    const api = serverSecurityGuard(app);
+    const ctx = context('report', 'GET');
+    await api.evaluateResourceAccess(ctx, { ...exporting, actionType: 'batch_read' });
+    await api.evaluateResourceAccess(ctx, exporting);
+    await api.evaluateResourceAccess(ctx, { ...exporting, resourceId: 'second' });
+    await api.evaluateResourceAccess(ctx, { ...exporting, domain: 'other' });
+    await expect(api.evaluateResourceAccess(ctx, { ...download, actionType: 'export' })).rejects.toMatchObject({ status: 403 });
+    const filters = { domain: 'demo', decision: 'allow', actionType: 'export', limit: 1 };
+    const page = (offset: number) => session<{ items: { resourceId: string }[] }>(list, { ...filters, offset }, '3', 'admin');
+    const first = await page(0);
+    const second = await page(1);
+    expect(first).toMatchObject({ hasMore: true, items: [{ actorRoles: ['member'], actorUserId: '1' }] });
+    expect(second).toMatchObject({ hasMore: false });
+    expect([...first.items, ...second.items].map(row => row.resourceId).sort()).toEqual(['report-42', 'second']);
+    await expect(session(list, { actionType: 'unknown' }, '3', 'admin')).rejects.toThrow('400');
+    await expect(session(list, { limit: 201 }, '3', 'admin')).rejects.toThrow('400');
+    expect(await rpc((await issue()).token, call(tool))).toMatchObject({ status: 403 });
+    const { token } = await session<Issued>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'admin');
+    const result = await rpc(token, call(tool));
+    expect(result.status).toBe(200);
+    const body = result.body as { result: { content: { text: string }[] } };
+    expect(JSON.parse(body.result.content[0]!.text)).toEqual({
+      byDecision: { allow: 4, deny: 1, rate_limited: 0 }, blockedByDomain: { demo: 1 },
+      recentRateLimited: 0, since: expect.any(String),
+    });
   });
 });

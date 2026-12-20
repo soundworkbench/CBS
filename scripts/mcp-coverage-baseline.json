@@ -1,5 +1,4 @@
 [
   "plugins/hub",
-  "plugins/insights",
-  "plugins/qms"
+  "plugins/insights"
 ]
