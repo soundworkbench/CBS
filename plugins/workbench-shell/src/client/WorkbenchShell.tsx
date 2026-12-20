@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Bell, Calculator, Check, ChevronRight, ChevronsUpDown, FileText,
+  Bell, Calculator, Check, ChevronsUpDown, FileText,
   KeyRound, Layers, Lock, LogOut, Map as MapIcon, Monitor, Moon, RefreshCw, Settings, Sun, SunMoon, X,
   ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
@@ -396,14 +396,12 @@ function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain) {
   return sections;
 }
 
-function SettingLabel({ label, meta, icon, scope, section }: Pick<Setting, 'label' | 'meta' | 'icon' | 'scope' | 'section'>) {
+function SettingLabel({ label, icon, scope, section }: Pick<Setting, 'label' | 'icon' | 'scope' | 'section'>) {
   const Glyph = settingIcons.get(icon ?? '') ??
     (section === 'admin' || scope === 'system' ? ShieldCheck : SlidersHorizontal);
   return <>
     <Glyph size={15} strokeWidth={1.75} className="sw-user-menu-link-icon" aria-hidden />
     <span className="flex-1 truncate">{label}</span>
-    {meta && <span className="sw-user-menu-meta truncate" title={meta}>{meta}</span>}
-    <ChevronRight size={14} strokeWidth={1.75} className="sw-user-menu-link-chevron" aria-hidden />
   </>;
 }
 
@@ -453,6 +451,9 @@ function SidebarUserMenuBody({
   }, [confirm]);
   if (!useLiveFrame(api)) return null;
   const { tools, admin } = menuSections(domains, current);
+  const roleLabel = admin.length ? words.admin : words.member;
+  const domainLabel = current?.displayTitle ?? current?.shortName;
+  const subtitle = domainLabel ? `${domainLabel} · ${roleLabel}` : roleLabel;
   const link = ({ key, path, ...item }: Setting) =>
     <a key={`${key}:${path}`} href={path} className="sw-user-menu-link" data-slot="settings-list-item" onClick={close}>
       <SettingLabel {...item} />
@@ -462,15 +463,14 @@ function SidebarUserMenuBody({
       {avatar}
       <div className="sw-user-menu-identity">
         <strong className="sw-user-menu-name truncate">{displayName}</strong>
-        <span className="truncate">{current?.displayTitle ?? current?.shortName}</span>
+        <span className="truncate">{subtitle}</span>
       </div>
-      <span className="sw-user-menu-role">{admin.length ? words.admin : words.member}</span>
     </div>
     <div role="separator" className="sw-user-menu-sep" />
     <div data-slot="settings-group" data-section="tools" role="group" aria-label={words.settings}>
       <button type="button" className="sw-user-menu-link" data-slot="settings-list-item"
         aria-haspopup="dialog" onClick={openPreferences}>
-        <SettingLabel icon="settings" label={words.preferences} meta={words.defaultHome} />
+        <SettingLabel icon="settings" label={words.preferences} />
       </button>
       <button type="button" className="sw-user-menu-link" data-slot="settings-list-item"
         aria-haspopup="dialog" onClick={openMcp}>
@@ -478,13 +478,9 @@ function SidebarUserMenuBody({
       </button>
       {tools.map(link)}
     </div>
-    {admin.length > 0 && <>
-      <div role="separator" className="sw-user-menu-sep" />
-      <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
-        {admin.map(link)}
-      </div>
-    </>}
-    <div role="separator" className="sw-user-menu-sep" />
+    {admin.length > 0 && <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
+      {admin.map(link)}
+    </div>}
     <div className="sw-user-menu-appearance">
       <SunMoon size={15} strokeWidth={1.75} aria-hidden />
       <span className="flex-1 truncate">{words.appearance}</span>

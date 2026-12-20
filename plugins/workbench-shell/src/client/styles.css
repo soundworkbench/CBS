@@ -248,10 +248,6 @@
   font-size: 13px; line-height: 18px; font-weight: 600;
   color: var(--popover-foreground, var(--sw-text));
 }
-.sw-shell-root .sw-user-menu-role {
-  flex-shrink: 0; padding: 1px 6px; border: 1px solid var(--border, var(--sw-border));
-  border-radius: 6px; font-size: 12px; line-height: 16px;
-}
 .sw-shell-root :is(.sw-user-menu-link, .sw-user-menu-appearance, .sw-signout) {
   box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0;
   min-height: 32px; height: 32px; padding: 6px 8px;
@@ -265,13 +261,10 @@
   background: var(--accent, var(--sw-hover));
   color: var(--accent-foreground, var(--sw-text));
 }
-.sw-shell-root .sw-user-menu-meta {
-  max-width: 42%; font-size: 12px; font-weight: 400; color: var(--muted-foreground, var(--sw-muted-text));
-}
-.sw-shell-root :is(.sw-user-menu-link-icon, .sw-user-menu-link-chevron, .sw-user-menu-appearance > svg) {
+.sw-shell-root :is(.sw-user-menu-link-icon, .sw-user-menu-appearance > svg, .sw-signout > svg) {
   flex-shrink: 0; color: var(--muted-foreground, var(--sw-muted-text));
+  transition: color 140ms ease;
 }
-.sw-shell-root .sw-user-menu-link-chevron { margin-inline-end: -3px; }
 .sw-shell-root .sw-user-menu-appearance [role="tablist"] {
   display: flex; flex-shrink: 0; margin-inline-start: auto; padding: 2px;
   background: var(--muted, var(--sw-muted-surface)); border-radius: 7px;
@@ -295,11 +288,15 @@
 .sw-shell-root .sw-preferences label:hover { background: var(--sw-hover); }
 .sw-shell-root .sw-preferences input { margin: 0; accent-color: var(--sw-accent); }
 .sw-shell-root .sw-preferences [role="alert"] { margin: 8px 0 0; color: var(--sw-danger); }
-.sw-shell-root .sw-signout { color: var(--destructive, var(--sw-danger)); }
+.sw-shell-root .sw-signout { color: var(--popover-foreground, var(--sw-text)); }
 .sw-shell-root .sw-signout:hover,
 .sw-shell-root .sw-signout:focus-visible {
   background: color-mix(in srgb, var(--destructive, var(--sw-danger)) 10%, transparent);
   color: var(--destructive, var(--sw-danger));
+}
+.sw-shell-root .sw-signout:hover > svg,
+.sw-shell-root .sw-signout:focus-visible > svg {
+  color: currentColor;
 }
 .sw-shell-root .sw-confirm { padding: 6px 8px; }
 .sw-shell-root .sw-confirm p { margin: 0 0 8px; font-size: 12px; color: var(--popover-foreground, var(--sw-text)); }

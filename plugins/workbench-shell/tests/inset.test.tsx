@@ -42,9 +42,10 @@ it('renders one deduplicated inset header and a single-row SidebarFooter user me
   const menu = el('[role="dialog"].sw-user-menu');
   expect(menu.dataset.side).toBe('top');
   expect(menu.querySelector('[data-slot="settings-group"][data-section="admin"]')).toBeNull();
-  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(3);
-  expect(menu.querySelector('.sw-user-menu-role')?.textContent).toBe('Member');
-  expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Research Workbench');
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  expect(menu.querySelector('.sw-user-menu-role')).toBeNull();
+  expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Research Workbench · Member');
+  expect(menu.querySelector('.lucide-chevron-right')).toBeNull();
   expect(menu.querySelectorAll('[data-section="tools"] [data-slot="settings-list-item"]')).toHaveLength(2);
   expect(menu.querySelector('.sw-signout')).toBeTruthy();
 });
@@ -183,12 +184,14 @@ it('renders full Chinese shell labels when runtime locale is zh-CN', async () =>
   expect(el('.sw-nav-user').getAttribute('aria-label')).toBe('个人信息');
 
   await user.click(el('.sw-nav-user'));
+  expect(el('.sw-user-menu .sw-user-menu-identity span').textContent).toBe('经营工作台 · 成员');
   expect(el('.sw-user-menu').textContent).toContain('外观主题');
   const themes = within(screen.getByRole('tablist', { name: '外观主题' }));
   for (const name of ['跟随系统', '浅色', '深色']) {
     expect(themes.getByRole('tab', { name, selected: name === '浅色' }).title).toBe(name);
   }
-  expect(el('.sw-user-menu').textContent).toContain('默认首页');
+  expect(el('.sw-user-menu').textContent).toContain('偏好设置');
+  expect(el('.sw-user-menu').textContent).not.toContain('默认首页');
   expect(el('.sw-user-menu .sw-signout').textContent).toBe('退出登录');
   await user.keyboard('{Escape}');
 

@@ -65,13 +65,14 @@ it('unifies governance links, theme, default home, and sign-out inside the Sideb
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
   const menu = el('[role="dialog"].sw-user-menu');
   expect(menu.querySelector('[data-section="admin"]')?.getAttribute('aria-label')).toBe('System & governance');
-  expect(menu.querySelector('.sw-user-menu-role')?.textContent).toBe('Admin');
-  expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Engineering');
-  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(4);
+  expect(menu.querySelector('.sw-user-menu-role')).toBeNull();
+  expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Engineering · Admin');
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
   const items = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'));
-  expect(items.map(node => node.textContent)).toEqual(['PreferencesDefault home', 'MCP access', 'Rules', 'System logs']);
+  expect(items.map(node => node.textContent)).toEqual(['Preferences', 'MCP access', 'Rules', 'System logs']);
   for (const item of items) {
-    expect(item.querySelectorAll('svg')).toHaveLength(2);
+    expect(item.querySelectorAll('svg')).toHaveLength(1);
+    expect(item.querySelector('.lucide-chevron-right')).toBeNull();
   }
   expect(menu.querySelector('[data-section="tools"] .lucide-settings')).toBeTruthy();
   expect(menu.querySelector('[data-section="tools"] a .lucide-sliders-horizontal')).toBeTruthy();
@@ -113,7 +114,7 @@ it('keeps the previous home on save failure, retries automatic selection and clo
   expect(document.querySelector('.sw-preferences')).toBeNull();
 });
 
-it('scopes consolidation to the current visible settings and renders semantic icons and metadata', async () => {
+it('scopes consolidation to the current visible settings and renders semantic icons without trailing chevron or inline meta', async () => {
   const icons = { settings: 'settings', key: 'key-round', map: 'map', shield: 'shield-check', users: 'users',
     bell: 'bell', refresh: 'refresh-cw', sliders: 'sliders-horizontal', 'file-text': 'file-text', lock: 'lock' };
   const settings = Object.keys(icons).map(icon => ({ key: icon, icon, label: icon, path: '/rd/' + icon, section: 'tools' as const }));
@@ -132,8 +133,8 @@ it('scopes consolidation to the current visible settings and renders semantic ic
   expect(document.querySelector('a[href="/hub/logs"]')).toBeNull();
   const link = el('[data-section="admin"] a[href="/rd/manage"]');
   expect(link.querySelector('.lucide-shield-check')).toBeTruthy();
-  expect(link.querySelector('.sw-user-menu-meta')?.textContent).toBe('4 items');
-  expect(link.lastElementChild?.classList.contains('lucide-chevron-right')).toBe(true);
+  expect(link.querySelector('.sw-user-menu-meta')).toBeNull();
+  expect(link.querySelector('.lucide-chevron-right')).toBeNull();
   rerender(shell('/hub', true));
   await user.click(el('.sw-nav-user'));
   expect(el('[data-section="admin"] a').getAttribute('href')).toBe('/hub/logs');
