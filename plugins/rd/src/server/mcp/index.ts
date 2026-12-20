@@ -1,4 +1,5 @@
 export * from './types';
+export * from './coverage';
 export * from './collections';
 export * from './key-service';
 export * from './auth-guard';

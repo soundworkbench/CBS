@@ -127,6 +127,10 @@ export interface McpAuditLogRecord {
 }
 
 export interface McpAuthenticatedContext {
+  username?: unknown;
+  email?: unknown;
+  feishu_open_id?: unknown;
+  openId?: unknown;
   keyId: string;
   keyPrefix: string;
   keyName: string;

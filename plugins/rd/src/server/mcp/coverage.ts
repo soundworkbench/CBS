@@ -1,0 +1,30 @@
+import { preResearchTools } from './tools/pre-research';
+
+export const MCP_DOMAIN_COVERAGE_MANIFEST = {
+  domains: {
+    'biz-overview': ['biz_overview_summary'],
+    'biz-products': ['product_catalog_list', 'product_detail_get', 'product_versions_list', 'product_update', 'product_version_upsert'],
+    'biz-growth': ['gtm_launches_list'],
+    insights: ['insight_actions_list', 'insight_idea_create'],
+    'plan-portfolio': ['portfolio_matrix_list'],
+    'plan-roadmap': ['roadmap_list'],
+    'plan-business-case': ['biz_cases_list', 'biz_case_get', 'biz_plr_list'],
+    projects: ['ipd_projects_list', 'ipd_project_detail', 'ipd_project_update', 'ipd_node_update'],
+    tasks: ['ipd_tasks_list', 'ipd_task_create', 'ipd_task_update', 'ipd_requirements_list', 'ipd_requirement_upsert'],
+    risks: ['ipd_risks_list', 'ipd_risk_upsert'],
+    issues: ['ipd_issues_list', 'ipd_issue_create', 'ipd_issue_transition'],
+    tests: ['test_plans_list', 'test_run_record'],
+    reviews: ['ipd_reviews_list'],
+    schedule: ['schedule_capacity_list'],
+    timesheet: ['ipd_timesheet_list', 'ipd_timesheet_log'],
+    'plm-parts': ['plm_parts_search'],
+    'plm-bom': ['plm_ebom_query'],
+    'plm-cad': ['plm_vault_files_list'],
+    'plm-ecn': ['plm_changes_list', 'plm_ecr_draft_create'],
+    'eng-prototypes': ['plm_prototypes_list', 'plm_pilot_rma_log'],
+    'eng-certs': ['plm_certs_avl_list'],
+    'eng-reuse': ['plm_reuse_list'],
+    'pre-research': preResearchTools.map(tool => tool.name),
+  },
+  permanentlyForbidden: ['硬删除', '权限配置', '原件下载', '密钥管理'],
+} as const;

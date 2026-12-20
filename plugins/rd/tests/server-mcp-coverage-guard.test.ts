@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RD_SHELL_DOMAIN } from '../src/shared/shell-domain';
 import * as guard from '../src/server/mcp/auth-guard';
 import {
-  MCP_READ_ALLOWED_ROLES, MCP_TOOLS, getMcpToolByName, handleMcpProtocolRequest,
+  MCP_DOMAIN_COVERAGE_MANIFEST, MCP_READ_ALLOWED_ROLES, MCP_TOOLS, getMcpToolByName, handleMcpProtocolRequest,
   type McpAuthenticatedContext, type McpProtocolHandlerOptions,
 } from '../src/server/mcp';
 import * as catalog from '../src/server/product-workbench/product-catalog-service';
@@ -120,8 +120,12 @@ describe('MCP coverage and access guard', () => {
     const keys = RD_SHELL_DOMAIN.menus.flatMap(group => group.children.map(child => child.key));
     expect(keys).toHaveLength(22);
     expect(keys.sort()).toEqual(Object.keys(modules).sort());
-    expect(MCP_TOOLS).toHaveLength(43);
-    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(43);
+    const { domains } = MCP_DOMAIN_COVERAGE_MANIFEST;
+    expect(Object.keys(domains)).toHaveLength(23);
+    expect(Object.keys(domains).sort()).toEqual([...keys, 'pre-research'].sort());
+    expect(Object.values(domains).flat().sort()).toEqual(MCP_TOOLS.map(tool => tool.name).sort());
+    expect(MCP_TOOLS).toHaveLength(47);
+    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(47);
     for (const name of Object.values(modules)) expect(getMcpToolByName(name)?.actionKind).toBe('read');
     for (const tool of MCP_TOOLS) {
       expect(tool.name).not.toMatch(/delete|drop|remove|purge|destroy|access|role|permission|allowlist|whitelist|acl|config|sunset|key|secret|baseline|freeze|download/i);
