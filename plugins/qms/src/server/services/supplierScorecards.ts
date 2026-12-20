@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { QMS_SUPPLIER_GRADES, type QmsSupplierScorecard } from '../../shared/supplierQuality';
 import type { TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { audit, code, listRecords, parse, positiveId, record, type Params } from './inspectionDb';
 
 const periodKey = z.string().regex(/^[1-9]\d{3}-(?:0[1-9]|1[0-2]|Q[1-4])$/);
@@ -24,7 +25,7 @@ export async function getSupplierScorecard(db: Database, query: Params, tx?: unk
 
 // Aggregate each source independently so multiple SCARs never multiply inspection quantities.
 // A SCAR belongs to its issue period (legacy rows use creation time). Only timely closure counts.
-const rollup = `WITH lots AS (
+const rollup = (timestamps: Awaited<ReturnType<typeof insertTimestamps>>) => `WITH lots AS (
   SELECT supplier_name, count(*) AS lots, count(*) FILTER (WHERE verdict='pass') AS passed,
     sum(sample_qty) AS samples, sum(defect_qty) AS defects
   FROM qms_inspections WHERE stage='iqc' AND inspected_at >= $1 AND inspected_at < $2
@@ -54,14 +55,14 @@ const rollup = `WITH lots AS (
 INSERT INTO qms_supplier_scorecards AS card
   (id,scorecard_code,period_key,supplier_code,supplier_name,lot_count,passed_lot_count,lot_pass_rate_pct,
    sample_qty,defect_qty,dppm,scar_total,scar_on_time_count,scar_on_time_rate_pct,composite_score,grade,
-   trust_level,plm_risk_level,snapshot_json,computed_by,computed_at)
+   trust_level,plm_risk_level,snapshot_json,computed_by,computed_at${timestamps.columns})
 SELECT seq,'SSC-' || replace($4::text,'-','') || '-' || lpad(seq::text,greatest(4,length(seq::text)),'0'),
   $4::text,supplier_code,supplier_name,lots,passed,pass_rate,samples,defects,dppm,total,timely,timely_rate,score,
   CASE WHEN lots<3 THEN 'insufficient_sample' WHEN overdue>0 THEN 'D'
        WHEN score>=95 THEN 'A' WHEN score>=88 THEN 'B' WHEN score>=75 THEN 'C' ELSE 'D' END,
   CASE WHEN lots<3 THEN 'empirical_estimate' ELSE 'certified_rule' END, 'normal',
   jsonb_build_object('start',$1::timestamptz,'end',$2::timestamptz,'overdueOpen',overdue,'supplierCodeConflict',conflict),
-  $5,now()
+  $5,now()${timestamps.values}
 FROM scores
 ON CONFLICT (period_key,supplier_name) DO UPDATE SET
   supplier_code=excluded.supplier_code, lot_count=excluded.lot_count, passed_lot_count=excluded.passed_lot_count,
@@ -80,7 +81,8 @@ export async function computeSupplierScorecards(db: Database, actor: TrustedQmsA
   const start = new Date(Date.UTC(Number(year), month)).toISOString();
   const end = new Date(Date.UTC(Number(year), month + (quarter ? 3 : 1))).toISOString();
   return withQmsTransaction(db, async tx => {
-    const rows = await execSql(db, rollup, [start, end, input.supplierName ?? null, input.periodKey, actor.displayName], tx);
+    const timestamps = await insertTimestamps(db, 'qms_supplier_scorecards', tx);
+    const rows = await execSql(db, rollup(timestamps), [start, end, input.supplierName ?? null, input.periodKey, actor.displayName], tx);
     const items = rows.map(row => record<QmsSupplierScorecard>(row));
     for (const item of items) {
       await audit(db, tx, actor, 'qms_supplier_scorecards', item.scorecardCode, '卷算供应商绩效', { ...item });

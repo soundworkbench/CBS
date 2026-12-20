@@ -1,4 +1,5 @@
 import type { CollectionOptions, Database } from '@nocobase/database';
+import { ensureTimestampDefaults } from '../timestamps';
 import { QMS_AUDIT_EVENT_TYPES } from '../../shared/roles';
 import {
   buildQmsCoreDdlStatements,
@@ -242,6 +243,7 @@ export async function ensureQmsTables(
   for (const sql of statements) {
     await db.sequelize.query(sql);
   }
+  statements.push(...await ensureTimestampDefaults(db));
   logger?.info?.(
     `[@soundworkbench/plugin-qms] QMS tables ensured (${statements.length} idempotent DDL statements)`,
   );

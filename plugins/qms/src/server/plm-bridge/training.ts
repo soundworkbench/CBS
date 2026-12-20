@@ -2,6 +2,7 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { appendQmsAuditLog, QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { publishTrainingDoc } from '../qms-service';
 import type { PlmBridge } from './index';
 
@@ -64,8 +65,9 @@ export async function syncPlmDocReleases(db: Database, actor: TrustedQmsActor, b
     hasMore = page.hasMore;
     await withQmsTransaction(db, async (tx) => {
       // Claim this page only if another pull has not already advanced its cursor.
+      const timestamps = await insertTimestamps(db, 'qms_plm_sync_cursors', tx);
       const claimed = await execSql(db, `INSERT INTO qms_plm_sync_cursors
-        (cursor_key, last_cursor, synced_at) VALUES ('doc_releases', $1, NOW())
+        (cursor_key, last_cursor, synced_at${timestamps.columns}) VALUES ('doc_releases', $1, NOW()${timestamps.values})
         ON CONFLICT (cursor_key) DO UPDATE SET last_cursor = EXCLUDED.last_cursor,
           synced_at = NOW(), row_version = qms_plm_sync_cursors.row_version + 1
         WHERE qms_plm_sync_cursors.row_version = $2 RETURNING row_version`,

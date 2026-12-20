@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { QMS_DOC_LEVELS, QMS_DOC_STATUSES, type QmsControlledDoc } from '../../shared/compliance';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, requireQmsTransaction } from '../db';
+import { insertTimestamps } from '../timestamps';
 import { publishTrainingDoc } from '../qms-service';
 import { audit, checkVersion, code, listRecords, parse, positiveId, record, text, type Params } from './inspectionDb';
 
@@ -21,10 +22,11 @@ const publication = z.object({
 export async function createControlledDoc(db: Database, actor: TrustedQmsActor, raw: Params) {
   const input = parse(draft, raw);
   return requireQmsTransaction(db, async tx => {
+    const timestamps = await insertTimestamps(db, 'qms_controlled_docs', tx);
     const [row] = await execSql(db, `INSERT INTO qms_controlled_docs
       (doc_code,revision,title,doc_level,status,review_cycle_days,plm_file_id,plm_doc_rev,
-       content_summary,training_triggered,owner_name)
-      VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,false,$9) RETURNING *`,
+       content_summary,training_triggered,owner_name${timestamps.columns})
+      VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,false,$9${timestamps.values}) RETURNING *`,
     [input.docCode, input.revision, input.title, input.docLevel, input.reviewCycleDays,
       input.plmFileId ?? null, input.plmDocRev ?? null, input.contentSummary, actor.displayName], tx);
     const item = record<QmsControlledDoc>(row);
