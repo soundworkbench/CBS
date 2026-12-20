@@ -14,3 +14,5 @@ export function serverWorkbenchRegistry(app: { resourceManager: object }): Workb
   }
   return registry;
 }
+
+export * from './mcp-registry';

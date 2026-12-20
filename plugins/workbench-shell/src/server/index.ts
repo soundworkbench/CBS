@@ -1,3 +1,5 @@
+import { registerMcp } from './plugin';
+import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './mcp-keys';
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
 import { isBusinessDomain, shellOrganization } from '../shared/catalog';
@@ -14,6 +16,8 @@ import {
   runtimeConfigInputSchema,
   type RuntimeConfig,
 } from './runtime-config';
+
+export * from '../shared/mcp-registry';
 
 export {
   serverWorkbenchRegistry,
@@ -42,13 +46,14 @@ const PREF_UPDATE = PREF_FIELDS.partial().strict().refine((value) => Object.keys
 interface Context extends RoleRequest {
   action?: { resourceName?: string; actionName?: string; params?: { values?: unknown } };
   query?: Record<string, unknown>;
-  request: { method: string };
+  request: { method: string; body?: unknown };
+  status?: number;
   body: unknown;
   withoutDataWrapping?: boolean;
   set(name: string, value: string): void;
   throw(status: number, message: string): never;
 }
-type Handler = (ctx: Context, next: () => Promise<unknown>) => Promise<unknown>;
+export type Handler = (ctx: Context, next: () => Promise<unknown>) => Promise<unknown>;
 type PreferencesRow = Partial<ShellPreferences> & { user_id: string };
 interface PreferencesCollection {
   model: {
@@ -67,7 +72,7 @@ export interface HostDatabase extends SearchDatabase {
 export interface HostApp {
   proxy?: boolean;
   resourceManager: {
-    use(handler: Handler, options: { tag: string; before: 'setCurrentRole'; after: 'auth' }): void;
+    use(handler: Handler, options: { tag: string; before: 'setCurrentRole'; after: 'auth' } | { tag: string; before: 'auth' }): void;
     define(definition: { name: string; actions: Record<string, Handler>; only: string[] }): void;
   };
   acl: { allow(resource: string, actions: string[], role: 'loggedIn' | 'public'): void };
@@ -173,8 +178,13 @@ function createPendingReader(db: SearchDatabase, registry: ReturnType<typeof ser
 }
 
 export class WorkbenchShellPlugin extends Plugin {
+  async upgrade() {
+    await syncMcpCollections(this.db as unknown as McpDatabase);
+  }
+
   async install() {
     await this.db.getCollection(PREFS).model.sync({ force: false, alter: false });
+    await this.upgrade();
   }
 
   async load() {
@@ -266,15 +276,18 @@ export class WorkbenchShellPlugin extends Plugin {
     };
     this.app.resourceManager.use(async (ctx, next) => {
       if (ctx.action?.resourceName?.split('.').includes(PREFS)) ctx.throw(403, 'Use the scoped shell preferences action');
-      if (ctx.action?.resourceName === RESOURCE && ctx.action?.actionName !== 'runtimeConfig') {
+      if (ctx.action?.resourceName?.split('.').some(name => privateMcpCollections.has(name))) {
+        ctx.throw(403, 'Use the scoped MCP actions');
+      }
+      if (ctx.action?.resourceName === RESOURCE && !['runtimeConfig', 'mcp'].includes(ctx.action.actionName ?? '')) {
         authenticatedUserId(ctx);
         await recoverStaleRoleHeader(ctx, readGrants);
       }
       return next();
     }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
-    const only = Object.keys(actions);
-    const loggedInActions = only.filter((name) => name !== 'runtimeConfig');
-    this.app.resourceManager.define({ name: RESOURCE, actions, only });
+    const loggedInActions = Object.keys(actions).filter((name) => name !== 'runtimeConfig');
+    const allActions = { ...actions, ...registerMcp(this.app, this.db as unknown as McpDatabase) };
+    this.app.resourceManager.define({ name: RESOURCE, actions: allActions, only: Object.keys(allActions) });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');
   }
