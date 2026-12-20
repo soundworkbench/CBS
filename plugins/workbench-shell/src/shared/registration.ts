@@ -159,7 +159,7 @@ export function menuLinks(menus: z.infer<typeof menu>[]) {
 }
 
 function validRoutes(domain: z.infer<typeof baseRegistration>) {
-  if (domain.systemBlueprint?.route && !pathWithin(domain.systemBlueprint.route, domain.basePath)) return false;
+  if (domain.systemBlueprint?.route && !pathWithin(domain.systemBlueprint.route, domain.basePath) && !pathWithin(domain.systemBlueprint.route, '/blueprint')) return false;
   const entries = [...menuLinks(domain.menus), ...domain.settings ?? []];
   return new Set([domain.basePath, ...(domain.legacyPaths ?? [])]).size === 1 + (domain.legacyPaths?.length ?? 0) &&
     new Set(entries.map(({ key }) => key)).size === entries.length &&
@@ -253,9 +253,9 @@ export const workbenchRegistrationSchema = baseRegistration.extend({
 export type WorkbenchRegistration = z.infer<typeof workbenchRegistrationSchema>;
 
 /** Safe to pass to navigation or bootstrap without invoking or exposing a local loader. */
-export function resolveDomainBlueprintMeta({ basePath, systemBlueprint }: WorkbenchDomain) {
+export function resolveDomainBlueprintMeta({ id, systemBlueprint }: WorkbenchDomain) {
   if (!systemBlueprint) return undefined;
-  return { route: systemBlueprint.route ?? basePath + '/blueprint', label: systemBlueprint.label ?? '系统蓝图' };
+  return { route: systemBlueprint.route ?? '/blueprint/' + encodeURIComponent(id), label: systemBlueprint.label ?? '系统蓝图' };
 }
 
 export type ShellSearchResult = z.infer<typeof shellSearchResultSchema>;

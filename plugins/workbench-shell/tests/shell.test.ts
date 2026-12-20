@@ -4,6 +4,8 @@ import { workbenchRegistry } from '../src/shared/browser-registry';
 import { personalWorkbench } from './legacy';
 import { KNOWN_DOMAIN_ROUTE_ALIASES, canonicalLocation, shellDestination, workbenchScope } from '../src/shared/catalog';
 import { shellSearchResultSchema, workbenchDomainSchema, workbenchRegistrationSchema, type ShellBootstrap, type WorkbenchRegistration } from '../src/shared/registration';
+import { workbenchDomainSchema as liteWorkbenchDomainSchema } from '../src/shared/validation-lite';
+import { serverBlueprintRegistry } from '../src/shared/server-registry';
 import { createWorkbenchRegistry } from '../src/shared/registry';
 import { hasSensitivePriceData } from '../src/shared/search-privacy';
 import { searchTables } from '../src/server/data';
@@ -336,7 +338,7 @@ describe('shell resource authorization', () => {
     await actions.bootstrap!(bootstrap, next);
     expect(bootstrap.body).toMatchObject({ data: { pending: { count: 0, items: [] } } });
     const domain = (bootstrap.body as { data: ShellBootstrap }).data.domains[0]!;
-    expect(domain.systemBlueprint).toEqual({ route: '/platform/blueprint', label: '系统蓝图' });
+    expect(domain.systemBlueprint).toEqual({ route: '/blueprint/platform', label: '系统蓝图' });
     expect(workbenchDomainSchema.parse(domain).systemBlueprint).toEqual(domain.systemBlueprint);
     expect(query).not.toHaveBeenCalled();
     expect(read).toHaveBeenCalledExactlyOnceWith('7', { raw: true });
@@ -602,4 +604,56 @@ it('resolves per-user dynamic menus in bootstrap, syncs preferences, strips reso
 
   const crossDomainRes = await callBootstrap('88');
   expect(crossDomainRes.domains.find(d => d.id === 'rd')?.menus.map(m => m.key)).toEqual(['parts']);
+});
+
+it('allows /blueprint routes in both zod and validation-lite schemas while rejecting external paths', () => {
+  const qms = { id: 'qms', shortName: '质量', group: 'core-process' as const, basePath: '/qms', menus: [], settings: [] };
+  for (const schema of [workbenchDomainSchema, liteWorkbenchDomainSchema]) {
+    expect(schema.safeParse({ ...qms, systemBlueprint: { route: '/blueprint/qms', label: '系统蓝图' } }).success).toBe(true);
+    expect(schema.safeParse({ ...qms, systemBlueprint: { route: '/qms/overview', label: '系统蓝图' } }).success).toBe(true);
+    for (const invalid of ['/other/blueprint', '/blueprint-other', '//evil.example/blueprint', '/qms/../other']) {
+      expect(schema.safeParse({ ...qms, systemBlueprint: { route: invalid } }).success).toBe(false);
+    }
+  }
+});
+
+it('auto-attaches systemBlueprint from serverBlueprintRegistry during bootstrap without exposing loadSpec', async () => {
+  const db = {
+    sequelize: { query: vi.fn(async () => []) },
+    getRepository: () => ({ find: async () => [{ roleName: 'qms_viewer' }, { roleName: 'rd_viewer' }] }),
+    collection: () => ({ model: { findByPk: vi.fn(async () => null), upsert: vi.fn(), sync: vi.fn() } }),
+    getCollection: vi.fn(),
+  } as unknown as HostDatabase;
+  const define = vi.fn<HostApp['resourceManager']['define']>();
+  const use = vi.fn<HostApp['resourceManager']['use']>();
+  const app: HostApp = { acl: { allow: vi.fn() }, resourceManager: { define, use } };
+
+  serverWorkbenchRegistry(app).register({
+    id: 'qms', shortName: '质量', group: 'core-process', basePath: '/qms', menus: [], settings: [], requiredRoles: ['qms_viewer'],
+  });
+  serverWorkbenchRegistry(app).register({
+    id: 'rd', shortName: '研发', group: 'core-process', basePath: '/plm', menus: [], settings: [], requiredRoles: ['rd_viewer'],
+  });
+  serverBlueprintRegistry(app).register({ id: 'qms', title: '质量台蓝图', updatedAt: '2026-12-16', nodes: [] });
+  serverBlueprintRegistry(app).register({ id: 'plm', title: '产品台蓝图', updatedAt: '2026-12-16', nodes: [] });
+
+  const Shell = WorkbenchShellPlugin as unknown as new (app: HostApp, db: HostDatabase) => WorkbenchShellPlugin;
+  await new Shell(app, db).load();
+  const bootstrap = define.mock.calls[0]![0].actions.bootstrap!;
+  const ctx = {
+    request: { method: 'GET' },
+    state: { currentUser: { id: '7' }, currentRole: '__union__', currentRoles: ['qms_viewer', 'rd_viewer'] },
+    query: {},
+    body: undefined as unknown,
+    set: vi.fn(),
+    throw(status: number): never { throw new Error(String(status)); },
+  };
+  await bootstrap(ctx, next);
+  const data = (ctx.body as { data: ShellBootstrap }).data;
+  const qmsDomain = data.domains.find(d => d.id === 'qms')!;
+  const rdDomain = data.domains.find(d => d.id === 'rd')!;
+  expect(qmsDomain.systemBlueprint).toEqual({ route: '/blueprint/qms', label: '系统蓝图' });
+  expect(rdDomain.systemBlueprint).toEqual({ route: '/blueprint/plm', label: '系统蓝图' });
+  expect('loadSpec' in (qmsDomain.systemBlueprint ?? {})).toBe(false);
+  expect(() => parseBootstrap(JSON.parse(JSON.stringify(data)))).not.toThrow();
 });

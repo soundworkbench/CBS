@@ -43,7 +43,7 @@ function isChineseLocale(locale?: string): boolean {
 export function shellWords(chinese: boolean) {
   return chinese ? {
     workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', systemGovernance: '系统与治理',
-    preferences: '偏好设置', mcpAccess: 'MCP 接入', adminCenter: '工作台管理中心', admin: '管理员', member: '成员', appearance: '外观主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
+    preferences: '偏好设置', mcpAccess: 'MCP 接入', systemBlueprint: '系统蓝图', adminCenter: '工作台管理中心', admin: '管理员', member: '成员', appearance: '外观主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
     start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
     pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
     description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
@@ -54,7 +54,7 @@ export function shellWords(chinese: boolean) {
     collapse: '折叠侧栏', expand: '展开侧栏',
   } : {
     workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', systemGovernance: 'System & governance',
-    preferences: 'Preferences', mcpAccess: 'MCP access', adminCenter: 'Admin center', admin: 'Admin', member: 'Member', appearance: 'Appearance', search: 'Global search',
+    preferences: 'Preferences', mcpAccess: 'MCP access', systemBlueprint: 'System blueprint', adminCenter: 'Admin center', admin: 'Admin', member: 'Member', appearance: 'Appearance', search: 'Global search',
     placeholder: 'Search menus, models, parts or entity IDs',
     start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
     result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
@@ -395,6 +395,14 @@ function isLegacyMcpSetting(item: Setting): boolean {
     || /(?:^|\/)mcp(?:[-/]|[/?#]|$)/i.test(item.path);
 }
 
+function isLegacyBlueprintSetting(item: Setting): boolean {
+  return item.key === 'overview'
+    || item.key === 'blueprint'
+    || item.key === 'system-blueprint'
+    || item.label === '系统蓝图'
+    || /^\/[^/]+\/(?:overview|blueprint)(?:[/?#]|$)/i.test(item.path);
+}
+
 function isSupersededByAdminCenter(item: Setting, isAdmin: boolean): boolean {
   return isAdmin && item.scope === 'system' && item.key === 'audit';
 }
@@ -405,9 +413,11 @@ function menuSections(domains: WorkbenchDomain[], current?: WorkbenchDomain, isA
   const consolidated = new Set(local.flatMap(item => item.consolidatesSystemKeys ?? []));
   const system = domains.flatMap(domain => domain.settings?.filter(item =>
     item.scope === 'system' && !consolidated.has(item.key)) ?? []);
+  const hasDomainBlueprint = Boolean(current?.systemBlueprint?.route);
   const sections: Record<'tools' | 'admin', Setting[]> = { tools: [], admin: [] };
   for (const item of [...local.filter(item => item.scope !== 'system'), ...system]) {
     if (isLegacyMcpSetting(item) || isSupersededByAdminCenter(item, isAdmin)) continue;
+    if (hasDomainBlueprint && isLegacyBlueprintSetting(item)) continue;
     const section = item.section ?? (item.scope === 'system' ? 'admin' : 'tools');
     sections[section].push(item);
   }
@@ -470,6 +480,8 @@ function SidebarUserMenuBody({
   }, [confirm]);
   if (!useLiveFrame(api)) return null;
   const { tools, admin } = menuSections(domains, current, isAdmin);
+  const hasLegacyBlueprint = tools.some(isLegacyBlueprintSetting) || admin.some(isLegacyBlueprintSetting);
+  const builtinBlueprintRoute = current?.systemBlueprint?.route ?? (hasLegacyBlueprint ? undefined : '/blueprint');
   const roleLabel = isAdmin || admin.length ? words.admin : words.member;
   const domainLabel = current?.displayTitle ?? current?.shortName;
   const subtitle = domainLabel ? `${domainLabel} · ${roleLabel}` : roleLabel;
@@ -495,6 +507,9 @@ function SidebarUserMenuBody({
         aria-haspopup="dialog" onClick={openMcp}>
         <SettingLabel icon="key" label={words.mcpAccess} />
       </button>
+      {builtinBlueprintRoute && <a href={builtinBlueprintRoute} className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item" onClick={close}>
+        <SettingLabel icon="map" label={words.systemBlueprint} />
+      </a>}
       {tools.map(link)}
     </div>
     {(isAdmin || admin.length > 0) && <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
@@ -724,7 +739,8 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     }
   }
   function allowed(path: string) {
-    return shellPath.safeParse(path).success && domains.some(domain => pathWithin(path, domain.basePath));
+    return shellPath.safeParse(path).success &&
+      (domains.some(domain => pathWithin(path, domain.basePath)) || pathWithin(path, '/blueprint'));
   }
   function go(path: string) {
     if (!allowed(path) || api.current?.() === false) return;
