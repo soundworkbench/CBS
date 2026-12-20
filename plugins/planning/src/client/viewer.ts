@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { workbenchRegistry, type PlanningViewer } from '../shared/shell/browser-registry';
-import { mcpSettingsPath, planningMenus, planningPath } from '../shared/workbench';
+import { planningMenus, planningPath } from '../shared/workbench';
 import { CATALOG_LINES } from '../shared/legacy/catalog-version';
 import { categories } from './budget-categories';
 import { planningApi, type HostApiClient } from './api';
@@ -14,12 +14,11 @@ export function useViewer() {
     store?.subscribe ?? noop, store?.getSnapshot ?? standalone, standalone);
 }
 
-export function planningAccess(viewer: PlanningViewer, settings = false) {
+export function planningAccess(viewer: PlanningViewer) {
   if (!viewer.viewerKey.trim() || viewer.viewerKey !== viewer.bootstrap.viewerKey ||
       viewer.signal.aborted || !viewer.isCurrent()) return false;
   const domain = viewer.bootstrap.domains.find(item => item.id === 'planning' && item.basePath === planningPath);
-  return Boolean(domain && viewer.permissions.includes(planningPath) && (!settings ||
-    (viewer.permissions.includes(mcpSettingsPath) && domain.settings?.some(item => item.path === mcpSettingsPath))));
+  return Boolean(domain && viewer.permissions.includes(planningPath));
 }
 
 export async function prefetchPlanning(client: HostApiClient, path: string, idle = false) {

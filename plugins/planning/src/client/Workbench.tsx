@@ -1,13 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { RouteTabs } from './ui/page';
 import { Card } from './ui/cards';
-import { annualLink, annualPath, annualSection, mcpSettingsPath, planningDestination, planningMenus, planningPath } from '../shared/workbench';
+import { annualLink, annualPath, annualSection, planningDestination, planningMenus, planningPath } from '../shared/workbench';
 import type { Unit } from '../shared/panels';
 import scopedCss from '@planning/scoped-css';
 import { ApiContext, DataState, planningApi, useData, type HostApiClient } from './api';
 import { GrowthPanel } from './panels/Growth';
 import { AnnualViews } from './panels/AnnualViews';
-import { McpCredentials } from './panels/McpCredentials';
 import { TechTreePanel } from './panels/TechTree';
 import { WorkbenchPageHeader, Select, EmptyState, Alert, WorkbenchDataTable, WorkbenchPageShell } from '@soundworkbench/workbench-kit';
 import { ArchitecturePanel, AnnualWorkspace, BudgetPanel, MarketsPanel, ProductsPanel, TargetsPanel } from './chunks';
@@ -100,7 +99,6 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
   const destination = planningDestination(location.pathname, location.search, location.hash);
   const path = destination.split(/[?#]/, 1)[0];
   const annual = path.startsWith(annualPath + '/');
-  const settings = path === mcpSettingsPath;
   const menuPath = annual || path === annualPath ? planningPath : path === planningPath + '/growth' ? planningPath + '/targets' : path;
   const menu = planningMenus.find(({ path: route }) =>
     menuPath === route || (route !== planningPath && menuPath.startsWith(route + '/')));
@@ -116,12 +114,11 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
     try { annualLine = decodeURIComponent(encodedLine); } catch { annualLine = ''; }
   }
   if (viewer === null || (viewer && (viewer.signal.aborted || !viewer.isCurrent()))) return null;
-  if (viewer && !planningAccess(viewer, settings)) {
+  if (viewer && !planningAccess(viewer)) {
     return <Alert data-state="forbidden" variant="destructive">当前账号没有此操作权限</Alert>;
   }
   const Main = shared ? 'div' : 'main';
   const content = <Main className="plan-main p-6 space-y-6" aria-label={shared ? undefined : menu?.label ?? '规划工作台'}>
-    {settings && boundary && <McpCredentials />}
     {menu?.key === 'overview' && !annual && boundary && <AnnualViews container={boundary} params={params} navigate={navigate} />}
     {annual && boundary && (annualLine ? <AnnualWorkspace key={annualLine} line={annualLine} container={boundary}
       requested={annualSection(path, params, location.hash)} navigate={navigate} /> : <Alert variant="destructive">规划单元不存在</Alert>)}
@@ -131,7 +128,7 @@ export function PlanningWorkbenchView({ client, location, navigate }: {
     {menu?.key === 'markets' && boundary && <MarketsPanel container={boundary} />}
     {boundary && (menu?.key === 'targets' || menu?.key === 'budget') &&
       <UnitPanel key={path + location.search} path={path} params={params} container={boundary} hash={location.hash} />}
-    {!menu && !settings && <WorkbenchPageHeader title="页面不存在" description="请检查规划链接。"
+    {!menu && <WorkbenchPageHeader title="页面不存在" description="请检查规划链接。"
       actions={<a href={planningPath}>返回规划工作台</a>} />}
   </Main>;
   return <ApiContext.Provider value={api}>

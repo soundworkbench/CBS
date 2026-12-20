@@ -6,11 +6,17 @@ import { createMcpHandler, planningMcpMiddleware } from './mcp/http';
 import { applyPlanningSchema, migrationOwnerColumn } from './migrations/schema';
 import { directPlanningReferences, type PlanningReferences } from './ontology';
 
+import {
+  serverBlueprintRegistry,
+  serverMcpRegistry,
+} from '../../../workbench-shell/src/shared/server-registry';
 import { serverWorkbenchRegistry } from '../shared/shell/server-registry';
 import { planningRegistration, registerPlanning } from '../shared/workbench';
+import { planningBlueprintSpec } from './blueprint';
+import { createPlanningMcpProvider } from './mcp/provider';
 import { pendingPlanning, searchPlanning } from './workbench/adapters';
 import { prepareWorkbenchRoles, type RoleReader } from './workbench/roles';
-import { credentialBindings, filterPlanningSettings } from './workbench/credentials';
+import { credentialBindings } from './workbench/credentials';
 import { createWorkbenchActions, resource } from './workbench/routes';
 
 const planningResourceNames = new Set(planningCollections.map(({ name }) => name as string));
@@ -19,9 +25,16 @@ const privateCollections = new Set(['plan_credentials', 'plan_call_logs']);
 export class PluginPlanningWorkbenchServer extends Plugin {
   references!: PlanningReferences;
   private unregisterWorkbench?: () => void;
+  private unregisterMcp?: () => void;
+  private unregisterBlueprint?: () => void;
 
   async afterDisable() {
+    this.unregisterMcp?.();
+    this.unregisterMcp = undefined;
+    this.unregisterBlueprint?.();
+    this.unregisterBlueprint = undefined;
     this.unregisterWorkbench?.();
+    this.unregisterWorkbench = undefined;
   }
 
   async beforeLoad() {
@@ -64,13 +77,6 @@ export class PluginPlanningWorkbenchServer extends Plugin {
       tag: 'planning-workbench-roles', after: 'auth', before: 'setCurrentRole',
     });
     const bindings = credentialBindings(process.env.PLANNING_MCP_IDENTITY_BINDINGS);
-    this.app.resourceManager.use(async (ctx, next) => {
-      const result = await next();
-      if (ctx.action?.resourceName === 'workbenchShell') {
-        filterPlanningSettings(ctx.state, ctx.body, id => bindings.get(id));
-      }
-      return result;
-    }, { tag: 'planning-settings-visibility', after: 'auth', before: 'setCurrentRole' });
     const actions = createWorkbenchActions(db, this.references, readRoles,
       (values, transaction) => audit.create({ values, transaction }), (id) => bindings.get(id));
     this.app.resourceManager.define({ name: resource, actions });
@@ -80,6 +86,10 @@ export class PluginPlanningWorkbenchServer extends Plugin {
       searchAdapter: (input) => searchPlanning(db.query, this.references, input),
       pendingCountAdapter: (actor) => pendingPlanning(db.query, actor),
     }));
+    this.unregisterMcp?.();
+    this.unregisterMcp = serverMcpRegistry(this.app).register(createPlanningMcpProvider(db.query, this.references));
+    this.unregisterBlueprint?.();
+    this.unregisterBlueprint = serverBlueprintRegistry(this.app).register(planningBlueprintSpec);
     this.app.use(planningMcpMiddleware(createMcpHandler(db, { references: this.references })), {
       tag: 'planning-mcp',
       before: ['logger', 'bodyParser', 'dataWrapping'],

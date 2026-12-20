@@ -16,6 +16,7 @@ import { createWorkbenchRegistry } from '../src/shared/shell/registry';
 import type { WorkbenchRegistry } from '../src/shared/shell/registry';
 import type { PlanningWorkbenchView } from '../src/client/Workbench';
 import { planningCollections } from '../src/server/collections';
+import { serverBlueprintRegistry, serverMcpRegistry } from '../../workbench-shell/src/shared/server-registry';
 import { serverWorkbenchRegistry } from '../src/shared/shell/server-registry';
 import { legacyPaths, planningDestination, planningDomain, registerPlanning } from '../src/shared/workbench';
 // @ts-expect-error Build script is plain Node ESM.
@@ -250,7 +251,7 @@ async function verifyServerLifecycle(code: string) {
   const required = createRequire(import.meta.url);
   const module = { exports: {} as { default?: new () => { install(): Promise<void>; load(): Promise<void>; afterDisable(): Promise<void> } } };
   runInNewContext(code, {
-    module, exports: module.exports, process, URL, URLSearchParams, globalThis,
+    module, exports: module.exports, process, URL, URLSearchParams, globalThis, structuredClone,
     require: (name: string) => {
       if (name === '@nocobase/server') return { Plugin: ServerHost };
       if (name === '@nocobase/utils') return { getAuthCookieName: () => 'nb_role_main' };
@@ -269,6 +270,21 @@ async function verifyServerLifecycle(code: string) {
   const registry = serverWorkbenchRegistry({ resourceManager });
   const [registered] = registry.getSnapshot();
   expect(registered).toMatchObject(planningDomain);
+  expect(registered.settings).toBeUndefined();
+  const mcpRegistry = serverMcpRegistry({ resourceManager });
+  expect(mcpRegistry.countTools()).toBe(10);
+  const reader = { userId: 'u1', numericUserId: 1, displayName: 'Reader', roles: ['planning_reader'], keyId: 'k1', keyPrefix: 'sw', keyName: 'test' };
+  const outsider = { ...reader, roles: ['member'] };
+  expect(mcpRegistry.resolveTool('plan_list_lines', reader).status).toBe('ok');
+  expect(mcpRegistry.resolveTool('planning_list_lines', reader).status).toBe('ok');
+  expect(mcpRegistry.resolveTool('plan_list_lines', outsider).status).toBe('denied');
+  const blueprintRegistry = serverBlueprintRegistry({ resourceManager });
+  expect(blueprintRegistry.listSummaries()).toEqual([expect.objectContaining({
+    id: 'planning',
+    moduleCount: 7,
+    architectureBlocksCount: 6,
+    verifiedCount: 0,
+  })]);
   await expect(registered.searchAdapter?.('甲线')).resolves.toEqual([{
     id: 'unit:P1', label: '甲线规划', path: '/planning/annual/P1', detail: '规划单元',
   }, {
@@ -277,4 +293,6 @@ async function verifyServerLifecycle(code: string) {
   await expect(registered.pendingCountAdapter?.()).resolves.toMatchObject({ count: 2 });
   await plugin.afterDisable();
   expect(registry.getSnapshot()).toEqual([]);
+  expect(mcpRegistry.countTools()).toBe(0);
+  expect(blueprintRegistry.listSummaries()).toEqual([]);
 }

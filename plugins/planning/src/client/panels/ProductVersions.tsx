@@ -31,6 +31,6 @@ export function Chevron({ open }: { open: boolean }) {
 
 export function ProductWorkbenchLink({ tech = false }: { tech?: boolean }) {
   return <p className="plan-version-notice">
-    <a href={tech ? '/rd/eng/reuse' : '/rd/biz/products'}>产品目录与技术树已统一归口至「产品工作台」维护 → 前往产品工作台编辑</a>
+    <a href={tech ? '/plm/eng/reuse' : '/plm/biz/products'}>产品目录与技术树已统一归口至「产品工作台」维护 → 前往产品工作台编辑</a>
   </p>;
 }

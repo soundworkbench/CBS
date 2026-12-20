@@ -6,10 +6,9 @@ import { errorMessage, planningApi, type HostApiClient } from '../src/client/api
 import { PlanningWorkbenchView } from '../src/client/Workbench';
 import { prefetchPlanning } from '../src/client/viewer';
 import { CATALOG_LINES } from '../src/shared/legacy/catalog-version';
-import { filterPlanningSettings } from '../src/server/workbench/credentials';
 import { workbenchRegistry, type PlanningViewer } from '../src/shared/shell/browser-registry';
 import { createWorkbenchRegistry } from '../src/shared/shell/registry';
-import { mcpSettingsPath, planningDomain, planningPath, planningRegistration, registerPlanning } from '../src/shared/workbench';
+import { planningDomain, planningPath, planningRegistration, registerPlanning } from '../src/shared/workbench';
 
 Object.defineProperty(window, 'matchMedia', {
   configurable: true, value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
@@ -22,12 +21,12 @@ afterEach(() => {
   Reflect.deleteProperty(workbenchRegistry, 'viewerV1');
 });
 
-function scope(viewerKey: string, settings = false) {
+function scope(viewerKey: string, permitted = true) {
   const controller = new AbortController();
   const viewer: PlanningViewer = {
     viewerKey, signal: controller.signal, isCurrent: () => !controller.signal.aborted,
-    permissions: [planningPath, ...(settings ? [mcpSettingsPath] : [])],
-    bootstrap: { viewerKey, domains: [{ ...planningDomain, settings: settings ? planningDomain.settings : [] }] },
+    permissions: permitted ? [planningPath] : [],
+    bootstrap: { viewerKey, domains: [planningDomain] },
   };
   return { viewer, end: () => controller.abort() };
 }
@@ -84,35 +83,18 @@ it('renders a prefetched overview synchronously, revalidates and discards a late
   expect(planningApi(client, scope('2').viewer).cached('overview', undefined)).toBeUndefined();
 });
 
-it('resets open input and blocks credential deep links without making a denied request', async () => {
+it('falls back retired mcp-credentials deep links to /planning and blocks unauthorized viewers without making a denied request', async () => {
   const first = scope('1', true);
   const change = publish(first.viewer);
-  const request = vi.fn(async () => response([]));
-  render(page({ request }, mcpSettingsPath));
-  fireEvent.change(await screen.findByLabelText('凭证名称'), { target: { value: '未提交数据' } });
-  first.end();
-  change(scope('2').viewer);
-  expect(screen.queryByDisplayValue('未提交数据')).toBeNull();
+  const request = vi.fn<HostApiClient['request']>(async () => overview('甲单元'));
+  render(page({ request }, '/planning/settings/mcp-credentials'));
+  expect(await screen.findByText('甲单元')).toBeTruthy();
   expect(screen.queryByText('MCP 凭证管理')).toBeNull();
+  first.end();
+  change(scope('2', false).viewer);
+  expect(screen.queryByText('甲单元')).toBeNull();
   expect(screen.getByRole('alert').dataset.state).toBe('forbidden');
   expect(request).toHaveBeenCalledTimes(1);
-});
-
-it('narrows only planning settings for unbound, scoped or unauthorized members', () => {
-  const original = { ...planningDomain, settings: [...planningDomain.settings, { path: '/planning/other' }] };
-  const project = (user: { id: string; union_id?: string }, roles = ['planning_reader'], scoped = false, binding?: string) => {
-    const body = { data: { viewerKey: user.id, roles, domains: [original] } };
-    filterPlanningSettings({ currentUser: user, isApiKey: scoped }, body, () => binding);
-    return body.data.domains[0].settings.map(entry => entry.path);
-  };
-  const linked = { id: '1', union_id: 'fixture' };
-  expect(project({ id: '1' })).toEqual(['/planning/other']);
-  expect(project({ id: '1', union_id: 'guest:1' })).not.toContain(mcpSettingsPath);
-  expect(project(linked, ['member'])).not.toContain(mcpSettingsPath);
-  expect(project(linked, ['root'], true)).not.toContain(mcpSettingsPath);
-  expect(project(linked)).toContain(mcpSettingsPath);
-  expect(project({ id: '1' }, ['root'], false, 'fixture')).toContain(mcpSettingsPath);
-  expect(original.settings).toHaveLength(2);
 });
 
 it('shows a Chinese network message and silently handles a canceled retry', async () => {
