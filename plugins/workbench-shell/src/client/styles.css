@@ -514,3 +514,18 @@
 .sw-shell-root .sw-admin-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
 .sw-shell-root .sw-admin-kpi { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border, var(--sw-border)); border-radius: 8px; background: var(--muted, var(--sw-muted-surface)); }
 .sw-shell-root .sw-admin-kpi strong { font-size: 20px; line-height: 1.2; font-weight: 600; }
+
+.sw-shell-root .sw-modal.sw-feedback-dialog { width: min(560px, calc(100vw - 24px)); }
+.sw-shell-root .sw-feedback-shot {
+  position: relative; width: 76px; height: 60px; overflow: hidden;
+  border: 1px solid var(--sw-border); border-radius: 8px; background: var(--sw-hover);
+}
+.sw-shell-root .sw-feedback-shot img { width: 100%; height: 100%; object-fit: contain; }
+.sw-shell-root .sw-feedback-shot button {
+  position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 24px; height: 24px;
+  border: 1px solid var(--sw-border); border-radius: 50%; background: var(--sw-surface); color: var(--sw-text);
+}
+.sw-shell-root .sw-feedback-item { border-bottom: 1px solid var(--sw-border); padding-bottom: 12px; }
+.sw-shell-root .sw-feedback-item time { margin-left: auto; }
+.sw-shell-root .sw-feedback-item p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sw-shell-root .sw-feedback-reply { padding: 10px; border-radius: 6px; background: var(--sw-hover); }
