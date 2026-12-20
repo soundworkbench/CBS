@@ -229,9 +229,11 @@ describe('shell resource authorization', () => {
     });
     const read = vi.fn(async (id: string) => preferences.get(id) ?? null);
     const sync = vi.fn();
-    const getCollection = vi.fn(() => ({ model: { sync } }));
+    const mcpSync = vi.fn();
+    const getCollection = vi.fn((name: string) => ({ model: { sync: name === 'wb_user_shell_prefs' ? sync : mcpSync } }));
     const db = {
-      sequelize: { query }, getRepository: () => ({
+      sequelize: { getDialect: () => 'sqlite', query: (sql: string, options: object) =>
+        /^(CREATE TRIGGER|INSERT INTO sw_mcp_audit_logs)/.test(sql) ? Promise.resolve([]) : query(sql, options) }, getRepository: () => ({
         find: async () => [{ roleName: 'ontology_reader' }],
       }),
       collection: () => ({ model: { findByPk: read, upsert } }),
@@ -251,11 +253,15 @@ describe('shell resource authorization', () => {
     const shell = new Shell(app, db);
     await shell.load();
     await shell.install();
-    expect(getCollection).toHaveBeenCalledExactlyOnceWith('wb_user_shell_prefs');
+    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_audit_logs']]);
+    expect(mcpSync.mock.calls).toEqual([[{ force: false, alter: false }], [{ force: false, alter: false }]]);
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
-    expect(define.mock.calls[0]![0].only).toEqual(['bootstrap', 'pending', 'search', 'preferences', 'runtimeConfig']);
+    expect(define.mock.calls[0]![0].only).toEqual([
+      'bootstrap', 'pending', 'search', 'preferences', 'runtimeConfig', 'mcp', 'mcpListKeys', 'mcpCreateKey',
+      'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog',
+    ]);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };
     const request = (method: string, values?: object, q?: string) => ({
@@ -264,7 +270,14 @@ describe('shell resource authorization', () => {
     });
     for (const [name, handler] of Object.entries(actions)) {
       if (name === 'runtimeConfig') continue;
-      await expect(handler({ ...request('GET'), state: undefined }, next)).rejects.toThrow('401');
+      if (name === 'mcp') {
+        expect(allow).toHaveBeenCalledWith('workbenchShell', ['mcp'], 'public');
+        const anonymous = { ...request('POST'), state: undefined };
+        await handler(anonymous, next);
+        expect(anonymous).toMatchObject({ status: 401, body: { error: { message: 'Invalid bearer' } } });
+      } else {
+        await expect(handler({ ...request('GET'), state: undefined }, next)).rejects.toThrow('401');
+      }
     }
     await expect(actions.pending!(request('POST'), next)).rejects.toThrow('405');
     const bootstrap = request('GET');
