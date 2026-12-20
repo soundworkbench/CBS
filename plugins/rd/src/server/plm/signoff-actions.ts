@@ -46,7 +46,7 @@ export function signoffActions(db: Database): Record<string, ResourcerActionHand
       readSignoff(db, await personalActor(ctx, db), getQueryString(ctx, 'ecrId')?.trim() ?? '')),
     plmEcrSignoffDecision: endpoint('POST', async ctx => {
       const actor = await personalActor(ctx, db);
-      await signoffEcrReviewNode(db, getRequestBody(ctx), actor, { personal: actor });
+      await signoffEcrReviewNode(db, getRequestBody(ctx), actor, { personal: actor, app: ctx.app });
       return { ok: true };
     }),
     plmEcrReminderSettings: manager('GET', () => reminderSettings(db)),

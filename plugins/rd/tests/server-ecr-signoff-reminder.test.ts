@@ -47,7 +47,9 @@ function fixture() {
   const state: any = { currentUser: { id: 8, nickname: '测试甲', roles: ['admin'] },
     feishuOidcSignoff: { userId: 8, memberKey: key } };
   async function call(name: string, body?: object, ecrId = 'ECR-1') {
-    const ctx: any = { db, state, action: { params: { ecrId } }, request: { method: body ? 'POST' : 'GET', body }, status: 200 };
+    // Each simulated request needs its own state for the host's request-local role cache.
+    const ctx: any = { db, state: { ...state }, action: { params: { ecrId } },
+      request: { method: body ? 'POST' : 'GET', body }, status: 200 };
     await actions[name](ctx, async () => {});
     return ctx;
   }
@@ -107,6 +109,33 @@ describe('personal ECR signoff', () => {
 });
 
 describe('ECR reminders', () => {
+  it('authorizes department notice settings from the database and appends versioned audit records', async () => {
+    const { state, models, call, audit } = fixture();
+    delete state.feishuOidcSignoff;
+    const user = state.currentUser;
+    delete state.currentUser;
+    const config = { version: 0, immediate: true, daily: true, dry_run: true,
+      departmentNotice: { enabled: true, dry_run: false } };
+    expect((await call('plmEcrReminderSettings')).status).toBe(401);
+    expect((await call('plmEcrReminderConfigure', config)).status).toBe(401);
+    state.currentUser = user;
+    models.rolesUsers.findAll = async () => [{ roleName: 'rd_member' }];
+    expect((await call('plmEcrReminderSettings')).status).toBe(403);
+    expect((await call('plmEcrReminderConfigure', config)).status).toBe(403);
+    expect(audit).toHaveLength(0);
+    models.rolesUsers.findAll = async () => [{ roleName: 'admin' }];
+    const settings = await call('plmEcrReminderSettings');
+    expect(settings.status).toBe(200);
+    expect(settings.body.data.rule.departmentNotice).toEqual({ enabled: false, dry_run: true });
+    expect((await call('plmEcrReminderConfigure', { ...config, departmentNotice: { enabled: true } })).status).toBe(400);
+    expect((await call('plmEcrReminderConfigure', config)).status).toBe(200);
+    expect((await call('plmEcrReminderConfigure', config)).status).toBe(409);
+    const preview = { enabled: true, dry_run: true };
+    expect((await call('plmEcrReminderConfigure', { ...config, version: 1, departmentNotice: preview })).status).toBe(200);
+    expect(audit).toHaveLength(2);
+    expect(audit[0]).toMatchObject({ action: 'ecr_signoff_rule', detail_json: { version: 2, departmentNotice: preview } });
+    expect(audit[1]).toMatchObject({ actor_user_id: '8', detail_json: { version: 1, departmentNotice: config.departmentNotice } });
+  });
   it('keeps signoff sessions out of management and records only safe operator labels', async () => {
     const { state, models, call, audit } = fixture();
     models.rolesUsers.findAll = async () => [{ roleName: 'admin' }];

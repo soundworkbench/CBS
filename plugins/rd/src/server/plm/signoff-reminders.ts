@@ -8,10 +8,12 @@ import { getOrgConfig } from '../org-config';
 import { safeDisplayName } from '../pii-guard';
 import { PlmServiceError, toPlain } from './common';
 import { mapEcrRow } from './ecr-mapper';
-import { isValidAssigneeName } from './ecr-review-helpers';
+import { isEcnAutoNotifyEnabled, isValidAssigneeName } from './ecr-review-helpers';
 
 const ruleAction = 'ecr_signoff_rule';
 const runAction = 'ecr_signoff_reminder';
+export const noticeAction = 'ecr_department_notice';
+export const deliveryAction = 'ecr_department_delivery';
 const audit = (db: Database) => db.getCollection('rd_workbox_audit_logs')!.model;
 const enabled = (env: NodeJS.ProcessEnv | FeishuDispatchOptions['env'] = process.env) =>
   env.RD_ECR_SIGNOFF_REMINDER_ENABLED === 'true';
@@ -19,6 +21,8 @@ const config = z.object({
   version: z.number().int().nonnegative(), immediate: z.boolean(), daily: z.boolean(), dry_run: z.boolean(),
   workdaysOnly: z.boolean().default(true),
   taskAssignment: z.boolean().default(false), taskDryRun: z.boolean().default(true),
+  departmentNotice: z.object({ enabled: z.boolean(), dry_run: z.boolean() }).strict()
+    .default({ enabled: false, dry_run: true }),
 }).strict();
 const reschedule = new WeakMap<Database, () => void>();
 export const manualRun = z.object({ dry_run: z.boolean().default(true) }).strict();
@@ -31,9 +35,10 @@ export async function rule(db: Database, transaction?: unknown) {
 
 export async function reminderSettings(db: Database) {
   const rows = await audit(db).findAll({
-    where: { action: [ruleAction, runAction] }, order: [['id', 'DESC']], limit: 40,
+    where: { action: [ruleAction, runAction, noticeAction, deliveryAction] }, order: [['id', 'DESC']], limit: 40,
   });
-  return { enabled: enabled(), taskEnabled: process.env.RD_TASK_ASSIGNMENT_ENABLED === 'true', rule: await rule(db), logs: rows.map(raw => {
+  return { enabled: enabled(), departmentEnabled: isEcnAutoNotifyEnabled(),
+    taskEnabled: process.env.RD_TASK_ASSIGNMENT_ENABLED === 'true', rule: await rule(db), logs: rows.map(raw => {
     const row = toPlain(raw);
     return { id: String(row.id), time: row.created_at, operator: row.actor_name, ...row.detail_json };
   }) };
