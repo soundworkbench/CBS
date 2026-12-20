@@ -7,7 +7,7 @@ vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import { createIpdIssue, listIpdIssues, updateIpdIssue } from '../src/server/ipd-ops/issues-service';
 import { createIpdTimesheet, updateIpdTimesheet, deleteIpdTimesheet } from '../src/server/ipd-ops/timesheet-service';
-import { createIpdRisk, updateIpdRisk, deleteIpdRisk } from '../src/server/ipd-ops/risks-service';
+import { createIpdRisk, updateIpdRisk, deleteIpdRisk, listIpdRisks } from '../src/server/ipd-ops/risks-service';
 import { createIpdRequirement, listIpdRequirements, updateIpdRequirement } from '../src/server/ipd-ops/requirements-service';
 import { RD_PROJECTS_ADDITIVE_FIELDS } from '../src/server/ipd/collections';
 import { updateIpdProject } from '../src/server/ipd/ipd-engine-service';
@@ -25,6 +25,9 @@ export function registerWorkItemCases(fixture: WritebackFixture) {
 
 describe('second batch of controlled work items', () => {
   const v3 = { contractVersion: '2026-12-path-a-v3' };
+  const entities = 'RD_MEEGLE_WRITEBACK_V3_ENTITY_TYPES';
+  const projects = 'RD_MEEGLE_WRITEBACK_V3_PROJECT_IDS';
+  const external = 'RD_MEEGLE_WRITEBACK_V3_EXTERNAL_ITEM_IDS';
   const verifyCreate = (kind: string) => vi.stubEnv('RD_MEEGLE_WRITEBACK_' + kind.toUpperCase() + '_CREATE_VERIFIED', 'true');
   const issueCases = [
     ['hardware_dvt', 'issue', '10'], ['software_bug', 'defect', '06'],
@@ -39,12 +42,116 @@ describe('second batch of controlled work items', () => {
       complaint: 'priority', risk: 'title,risk_level,mitigation_plan',
       timesheet: 'entry_date,hours,work_type,category,summary,project_id', requirement: 'title,priority,description',
     };
+    vi.stubEnv(entities, Object.keys(verified).join(','));
+    vi.stubEnv(projects, 'P1');
+    vi.stubEnv(external, undefined);
     for (const [kind, fields] of Object.entries(verified)) {
       vi.stubEnv('RD_MEEGLE_WRITEBACK_' + kind.toUpperCase() + '_FIELDS', fields);
       vi.stubEnv('RD_MEEGLE_WRITEBACK_' + kind.toUpperCase() + '_TYPE_KEY', 'demo_' + kind);
     }
     await ensureWritebackSchema(db);
     await enable();
+  });
+
+  it('keeps v3 dormant for missing or invalid scope without interrupting v2', async () => {
+    await syncMeegleWorkItemsToDb(db, { requirements: [req] });
+    for (const [types, ids, items] of [
+      [undefined, 'P1'], ['', 'P1'], ['requirement,task', 'P1'], ['requirement', undefined],
+      ['requirement', ''], ['requirement', 'P1,*'], ['requirement', 'P1', ''],
+      ['risk', 'P1'], ['requirement', 'P10'], ['requirement', 'P1', 'R10'],
+    ]) {
+      vi.stubEnv(entities, types);
+      vi.stubEnv(projects, ids);
+      vi.stubEnv(external, items);
+      expect((await listIpdRequirements(db)).items[0].writebackEnabled).toBeFalsy();
+      await expect(updateIpdRequirement(db, 1, { lockVersion: 1, priority: 'P0' }, actor))
+        .rejects.toMatchObject({ code: 'MEEGLE_RECORD_READONLY' });
+    }
+    expect(await jobs()).toEqual([]);
+    expect(await rows('SELECT lock_version,local_edited_fields FROM rd_ipd_requirements'))
+      .toEqual([{ lock_version: 1, local_edited_fields: [] }]);
+    vi.stubEnv(projects, undefined);
+    await edit();
+    expect(await claimWriteback(db, v3)).toEqual([]);
+    const [legacy] = await claimWriteback(db, {});
+    expect(await claimWriteback(db, receipt(legacy))).toMatchObject([{ entity_type: 'project', permit_ms: 500 }]);
+    await push(legacy);
+  });
+
+  it('rechecks scope before reservation, permit and expiry and retires only explicit priority echoes', async () => {
+    vi.stubEnv(entities, 'requirement');
+    vi.stubEnv(external, 'R1');
+    vi.stubEnv('RD_MEEGLE_WRITEBACK_REQUIREMENT_FIELDS', 'priority');
+    const sync = (patch: Row) => syncMeegleWorkItemsToDb(db, { requirements: [{ ...req, ...patch }] });
+    await sync({ priority: 'P0' });
+    await updateIpdRequirement(db, 1, { lockVersion: 1, priority: 'P1' }, actor);
+    const pending = await jobs();
+    for (const [key, deny, allow] of [[entities, 'risk', 'requirement'], [projects, 'P2', 'P1'], [external, 'R2', 'R1']]) {
+      vi.stubEnv(key, deny);
+      expect(await claimWriteback(db, v3)).toEqual([]);
+      expect(await jobs()).toEqual(pending);
+      vi.stubEnv(key, allow);
+    }
+    const [job] = await claimWriteback(db, v3);
+    expect(job.after_json).toEqual({ priority: 'P1' });
+    vi.stubEnv(external, 'R2');
+    expect(await claimWriteback(db, { ...v3, ...receipt(job) })).toEqual([]);
+    expect((await jobs())[0].permitted_at).toBeNull();
+    await pg.exec("UPDATE rd_meegle_writeback_outbox SET lease_until=now()-interval '1 second'");
+    const expired = await jobs();
+    expect(await claimWriteback(db, v3)).toEqual([]);
+    expect(await claimWriteback(db, {})).toEqual([]);
+    expect(await jobs()).toEqual(expired);
+    await pg.exec("UPDATE rd_meegle_writeback_outbox SET lease_until=now()+interval '1 minute'");
+    vi.stubEnv(external, 'R1');
+    expect(await claimWriteback(db, { ...v3, ...receipt(job) })).toMatchObject([{ permit_ms: 500 }]);
+    await push(job);
+    await sync({});
+    const saved = async () => (await rows('SELECT * FROM rd_ipd_requirements'))[0];
+    expect((await saved()).local_edited_fields).toEqual(['priority']);
+    await sync({ priority: 'P1' });
+    expect(await saved()).toMatchObject({ local_edited_fields: [], last_echo_fingerprint: null });
+    expect(await jobs()).toHaveLength(1);
+  });
+
+  it('isolates risk updates and preserves local fields and newer edits through partial echoes', async () => {
+    vi.stubEnv(entities, 'risk');
+    vi.stubEnv(external, 'K1');
+    verifyCreate('risk');
+    const wire = { ...risk, externalWorkItemId: 'K1' };
+    const sync = (patch: Row) => syncMeegleWorkItemsToDb(db, { risks: [{ ...wire, ...patch }] });
+    await sync({});
+    await createIpdRisk(db, risk, actor);
+    expect((await listIpdRisks(db)).items.find(r => r.id === 1)?.writebackEnabled).toBe(true);
+    const change = { title: 'Revised', riskLevel: 'medium', mitigationPlan: 'Review', description: 'Local',
+      status: 'mitigating', lockVersion: 1 };
+    await pg.exec("ALTER TABLE rd_meegle_writeback_outbox ADD CONSTRAINT reject_risk CHECK (entity_type <> 'risk')");
+    try {
+      await expect(updateIpdRisk(db, 1, change, actor)).rejects.toThrow('reject_risk');
+    } finally {
+      await pg.exec('ALTER TABLE rd_meegle_writeback_outbox DROP CONSTRAINT reject_risk');
+    }
+    const saved = async () => (await rows('SELECT * FROM rd_ipd_risks WHERE id=1'))[0];
+    expect(await saved()).toMatchObject({ lock_version: 1, local_edited_fields: [] });
+    expect(await jobs()).toEqual([]);
+    await updateIpdRisk(db, 1, change, actor);
+    expect(await claimWriteback(db, {})).toEqual([]);
+    const [job] = await claimWriteback(db, v3);
+    expect(job.after_json).toEqual({ name: 'Revised', risk_level: 'medium', mitigation_plan: 'Review' });
+    expect(job.before_json).toEqual({ name: 'Delivery', risk_level: 'high', mitigation_plan: 'Check' });
+    vi.stubEnv(projects, 'P2');
+    expect(await claimWriteback(db, { ...v3, ...receipt(job) })).toEqual([]);
+    vi.stubEnv(projects, 'P1');
+    expect(await claimWriteback(db, { ...v3, ...receipt(job) })).toMatchObject([{ permit_ms: 500 }]);
+    await push(job);
+    await updateIpdRisk(db, 1, { title: 'Newer', lockVersion: 2 }, actor);
+    await syncMeegleWorkItemsToDb(db, { risks: [{ title: 'Revised', externalWorkItemId: 'K1' }] });
+    expect(await saved()).toMatchObject({ title: 'Newer', last_pushed_fields_json: { risk_level: 'medium', mitigation_plan: 'Review' },
+      local_edited_fields: ['description', 'mitigation_plan', 'risk_level', 'status', 'title'] });
+    await sync({ title: 'Revised', riskLevel: 'medium', mitigationPlan: 'Review', description: 'Remote', status: 'closed' });
+    expect(await saved()).toMatchObject({ title: 'Newer', description: 'Local', status: 'mitigating',
+      local_edited_fields: ['description', 'status', 'title'], last_pushed_fields_json: {}, last_echo_fingerprint: null });
+    expect(await jobs()).toHaveLength(2);
   });
 
   it('protects risk edits across full and partial sync with writeback enabled', async () => {
@@ -402,15 +509,19 @@ describe('second batch of controlled work items', () => {
     await expect(updateIpdRisk(db, created.id, { status: 'closed', lockVersion: 2 }, actor))
       .resolves.toMatchObject({ status: 'closed', lockVersion: 3 });
     await expect(deleteIpdRisk(db, created.id)).rejects.toMatchObject({ code: 'MEEGLE_RECORD_READONLY' });
+    vi.stubEnv(external, 'K2');
     const updated = await updateIpdRisk(db, created.id, { mitigationPlan: 'Recheck', lockVersion: 3 }, actor);
     expect(updated.writebackEnabled).toBeFalsy();
     expect(updated.localEditedFields).toEqual(expect.arrayContaining(['status', 'mitigation_plan']));
     expect(await jobs()).toHaveLength(1);
-    // A queued update from a previous release must never be dispatched, even with a valid binding.
+    // A queued update from a previous scope must stay pending outside the current pilot.
     const [original] = await jobs();
+    vi.stubEnv(external, 'K1');
     await insertEvents(db, undefined, [{ ...original, external_id: 'K1', operation: 'update',
       idempotency_key: 'a'.repeat(64), local_version: 3 }]);
+    vi.stubEnv(external, 'K2');
     expect(await claimWriteback(db, v3)).toEqual([]);
+    expect((await jobs())[1]).toMatchObject({ status: 'pending', claim_token: null });
     await expect(updateIpdRisk(db, created.id, { title: 'Late', lockVersion: 2 }, actor))
       .rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
     const saved = (await jobs())[1];
@@ -420,6 +531,7 @@ describe('second batch of controlled work items', () => {
     }
     await expect(pg.exec("UPDATE rd_meegle_writeback_outbox SET operation='delete' WHERE id=2")).rejects.toThrow();
     await pg.exec("UPDATE rd_ipd_risks SET external_item_type='10'");
+    vi.stubEnv(external, 'K1');
     expect(await claimWriteback(db, v3)).toEqual([]);
     expect(await jobs()).toHaveLength(2);
   });

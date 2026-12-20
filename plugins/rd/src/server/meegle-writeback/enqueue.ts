@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ActionHandler } from '@nocobase/server';
 import type { Database } from '@nocobase/database';
+import { inItemScope, isWorkItem, itemScope } from './work-items';
 import {
   digest, fingerprint, identifier, localFields, typeKey, validateEnvelope, writebackRoute,
   type Editor, type Entity, type Fields, type Row, type WritebackRoute,
@@ -98,6 +99,12 @@ export async function enqueueEdits(db: Database, transaction: unknown, actor: Ed
 
 export async function insertEvents(db: Database, transaction: unknown, events: (Row | undefined)[]) {
   if (!events.length) return;
+  for (const event of events) {
+    if (event && isWorkItem(event.entity_type) &&
+        !inItemScope(itemScope(), event.entity_type, event.project_id, event.external_id)) {
+      throw new Error('WRITEBACK_OUT_OF_SCOPE');
+    }
+  }
   await db.sequelize.query(`
     INSERT INTO rd_meegle_writeback_outbox
       (space_key,entity_type,meegle_type_key,local_id,external_id,project_id,parent_external_id,

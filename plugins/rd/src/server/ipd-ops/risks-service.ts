@@ -1,6 +1,6 @@
 import { optionGuard } from '../admin-config/runtime';
 import { buildLocalEditTrackingPatch, parseLocalEditedFields } from '../../shared/local-edit-fields';
-import { guardNativeCreate, enqueueItem } from '../meegle-writeback/item-edits';
+import { guardNativeCreate, enqueueItem, enqueueRiskUpdate, markWritable } from '../meegle-writeback/item-edits';
 import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import {
@@ -123,6 +123,7 @@ export async function listIpdRisks(
 
   const openCount = items.filter((r) => r.status !== 'closed').length;
   const highRiskCount = items.filter((r) => r.status !== 'closed' && r.riskLevel === 'high').length;
+  await markWritable(db, items.filter(item => !item.localEditedFields?.includes('project_id')));
 
   return {
     total: items.length,
@@ -281,11 +282,14 @@ export async function updateIpdRisk(
       updated_at: now,
     };
 
+    let hint;
     if (existing.sourceSystem === 'meegle') {
-      Object.assign(updates, buildLocalEditTrackingPatch(toPlain(row), updates, [
+      const original = toPlain(row);
+      Object.assign(updates, buildLocalEditTrackingPatch(original, updates, [
         'project_id', 'title', 'description', 'risk_type', 'risk_level', 'mitigation_plan',
         'owner_name', 'owner_user_id', 'owner_department_name', 'due_date', 'status',
       ], actor.userId ?? '', nowMs));
+      hint = await enqueueRiskUpdate(db, transaction, actor, original, updates);
     } else {
       await guardNativeCreate(db, transaction, 'risk', String(id));
     }
@@ -305,7 +309,7 @@ export async function updateIpdRisk(
 
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
     const result = mapRiskRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
-    return result;
+    return { ...result, ...hint };
   });
 }
 

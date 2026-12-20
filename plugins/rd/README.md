@@ -178,6 +178,18 @@ SoundWorkbench 研发工作台（IPD + PLM）原生 NocoBase `2.2.57` 插件。
 
 在原有空间、三种类型和双开关基础上，部署端按需配置下列类型键。变量均以 `RD_MEEGLE_WRITEBACK_` 开头。未配置、无效或冲突的新类型不参与回写，第一批继续工作。变更后重新初始化插件。
 
+第二批还须同时配置以下隔离名单。各项以英文逗号分隔，区分大小写，精确匹配。空值、空项、通配符或无效项会关闭整批回写。名单不控制 v2 和独立客诉通道。
+
+| 变量后缀 | 作用 |
+| --- | --- |
+| `V3_ENTITY_TYPES` | 必填，可选 `requirement`、`risk`、`timesheet`、`issue`、`defect`、`complaint` |
+| `V3_PROJECT_IDS` | 必填，仅允许已绑定的 Meegle live 项目 ID |
+| `V3_EXTERNAL_ITEM_IDS` | 可选，设置后只允许指定外部工作项，禁止新建。省略时在上述项目和类型内放行 |
+
+单条灰度时只填一个项目 ID 和一个外部工作项 ID。02 使用 `V3_ENTITY_TYPES=requirement` 和 `REQUIREMENT_FIELDS=priority`，03 使用 `V3_ENTITY_TYPES=risk` 和 `RISK_FIELDS=title,risk_level,mitigation_plan`。其余类型保持关闭。入队、领取、租约过期处理和发送前复核均校验名单。收窄名单不会消费范围外的存量任务，重新放开前须核对积压记录。
+
+同步风险的本地编辑持续受保护。只有已验证且有非空变更的字段参与回写。本地改挂项目的风险暂停回写。明确回读到与已推送值相同的字段时，仅在本地值也相同时解除该字段保护，保留其他本地编辑。
+
 | 类型键后缀 | 来源 | 可核实的本地列范围 |
 | --- | --- | --- |
 | `TIMESHEET_TYPE_KEY` | 05 工时 | entry_date, hours, work_type, category, summary, project_id |

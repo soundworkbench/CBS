@@ -50,6 +50,25 @@ export function itemFields(kind: WorkItem) {
 }
 export const itemColumns = Object.fromEntries(itemKinds.map(kind => [kind, itemFields(kind)])) as Record<WorkItem, string[]>;
 
+// A malformed list closes the whole v3 scope. Only an omitted external list allows creates.
+export function itemScope() {
+  const list = (raw?: string) => raw?.split(',').map(value => value.trim()) ?? [];
+  const entities = list(process.env.RD_MEEGLE_WRITEBACK_V3_ENTITY_TYPES);
+  const projects = list(process.env.RD_MEEGLE_WRITEBACK_V3_PROJECT_IDS);
+  const external = process.env.RD_MEEGLE_WRITEBACK_V3_EXTERNAL_ITEM_IDS;
+  const externalIds = external === undefined ? undefined : list(external);
+  const valid = (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id);
+  if (!entities.length || !entities.every(isWorkItem) || !projects.length ||
+      !projects.every(id => valid(id) && !/^NAT-/i.test(id)) || (externalIds && !externalIds.every(valid))) return;
+  return { entities, projects, externalIds };
+}
+
+export function inItemScope(scope: ReturnType<typeof itemScope>, kind: WorkItem,
+  projectId: string | null, externalId?: string | null) {
+  return !!scope && scope.entities.includes(kind) && !!projectId && scope.projects.includes(projectId)
+    && (!scope.externalIds || (!!externalId && scope.externalIds.includes(externalId)));
+}
+
 const prefix = (kind: WorkItem) => 'RD_MEEGLE_WRITEBACK_' + kind.toUpperCase() + '_';
 
 export function configuredItem(kind: WorkItem) {
