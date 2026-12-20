@@ -1,3 +1,4 @@
+import { isTerminalEncryptedHeader } from '../../../shared/drawingPreview';
 import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { formatFileSize } from '../../ui/formatFileSize';
@@ -124,4 +125,17 @@ export function renderPkgStatusBadge(status: PlmReleasePackage['status']) {
       已过期
     </span>
   );
+}
+
+export function encryptedUpload(file: Blob): Promise<boolean> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(isTerminalEncryptedHeader(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(new Error('文件头读取失败'));
+    reader.readAsArrayBuffer(file.slice(0, 64));
+  });
+}
+
+export function templateNumber(note?: string) {
+  return /(?:模板编号|文档编号|template(?:_?code|_?no)|doc_no)\s*[:：=]\s*([\w.-]+)/i.exec(note ?? '')?.[1];
 }

@@ -315,18 +315,6 @@ export function PlmView({
       新料查重申请
     </button>
   );
-  const vaultUpload = canManageVault && ws.tab === 'cad' && ws.vaultSubTab === 'vault' && (
-    <button
-      type="button"
-      className="cs-btn cs-btn--primary"
-      data-plm-drawer-trigger="true"
-      data-plm-vault-upload-btn="true"
-      onClick={() => ws.setActiveDrawer({ kind: 'vault_upload' })}
-    >
-      + 上传受控文件
-    </button>
-  );
-
   const selectedSap = ws.activeDrawer?.kind === 'part' ? ws.activeDrawer.sap : null;
   const selectedEcnId = ws.activeDrawer?.kind === 'ecn' ? ws.activeDrawer.id : null;
   const selectedEcrNo = ws.activeDrawer?.kind === 'ecr' ? ws.activeDrawer.ecrNo : null;
@@ -368,28 +356,6 @@ export function PlmView({
               onClick={ws.openNewEcnDrawer}
             >
               + 发起工程变更
-            </button>
-          )}
-          {vaultUpload}
-          {canManageVault && ws.tab === 'cad' && ws.vaultSubTab === 'packages' && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
-              data-plm-drawer-trigger="true"
-              data-plm-pkg-create-btn="true"
-              onClick={() => ws.setActiveDrawer({ kind: 'pkg_create' })}
-            >
-              + 创建外发包
-            </button>
-          )}
-          {canWrite && ws.tab === 'cad' && ws.vaultSubTab === 'bridge' && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
-              data-plm-drawer-trigger="true"
-              onClick={() => ws.setActiveDrawer({ kind: 'cad_import' })}
-            >
-              导入 CAD BOM 校对
             </button>
           )}
           {canWrite && ws.tab === 'sap' && (
@@ -465,7 +431,6 @@ export function PlmView({
               onOpenDrawer(null, true);
               ws.setTab('cad');
               ws.setVaultSubTab('vault');
-              ws.setVaultView('files');
               ws.setSearchQuery(sap);
             } : undefined}
             refreshRevision={partDetailRevision}
@@ -557,8 +522,6 @@ export function PlmView({
             onVaultTotalChange={ws.setVaultTotal}
             releasePkgs={ws.releasePkgs}
             subTab={ws.vaultSubTab}
-            vaultView={ws.vaultView}
-            onVaultViewChange={ws.setVaultView}
             searchQuery={ws.searchQuery}
             onSearchChange={ws.setSearchQuery}
             busyFileKey={ws.busyFileKey}
