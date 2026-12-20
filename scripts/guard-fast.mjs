@@ -7,6 +7,7 @@ import { auditBundle } from '../packages/workbench-kit/runtime.mjs';
 import { allPlugins } from './plugin-scope.mjs';
 import { inspect, SNAPSHOT_PNG_PATH } from './scan-hygiene.mjs';
 import { checkUiDriftRepo } from './check-ui-drift.mjs';
+import { checkMcpCoverage } from './check-mcp-coverage.mjs';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -245,7 +246,8 @@ export function guard() {
   }
   for (const rule of checkUiStandardsDoc(root)) errors.push(rule);
   for (const violation of checkUiDriftRepo(root)) errors.push(violation.message);
+  errors.push(...checkMcpCoverage(root));
   console.log('Guard: ' + files.length + ' paths in ' + Math.round(performance.now() - start) + ' ms');
   if (errors.length) throw new Error(errors.join('\n'));
 }
-if (resolve(process.argv[1]) === fileURLToPath(import.meta.url)) guard();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) guard();
