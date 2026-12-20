@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --maxWorkers=2 --no-cache",
-    "build": "esbuild src/index.tsx src/runtime.ts src/patterns.tsx src/viewer.ts src/table.tsx src/grid.tsx src/charts.tsx --bundle --packages=external --outdir=dist --splitting --format=esm --platform=browser --target=es2020"
+    "build": "esbuild src/index.tsx src/runtime.ts src/patterns.tsx src/viewer.ts src/table.tsx src/grid.tsx src/charts.tsx src/blueprint/index.ts --bundle --packages=external --outdir=dist --splitting --format=esm --platform=browser --target=es2020"
   },
   "exports": {
     ".": "./src/index.tsx",
@@ -17,7 +17,9 @@
     "./table": "./src/table.tsx",
     "./grid": "./src/grid.tsx",
     "./charts": "./src/charts.tsx",
-    "./runtime": "./src/runtime.ts"
+    "./runtime": "./src/runtime.ts",
+    "./blueprint": "./src/blueprint/index.ts",
+    "./blueprint.css": "./src/blueprint/blueprint.css"
   },
   "peerDependencies": {
     "react": "^18.2.0 || ^19.0.0",
