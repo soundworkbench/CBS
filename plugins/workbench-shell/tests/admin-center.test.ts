@@ -258,7 +258,7 @@ describe('admin center', () => {
     const { token } = await call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'rd_viewer');
     expect(await rpc(token, 'shell_list_members')).toMatchObject({ status: 403 });
     sql.exec("INSERT INTO sw_governance_audit_logs VALUES(50,2,'test','shell','','null','null','error','2000-01-01')");
-    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 8 };
+    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 12 };
     expect(await call('adminAuditOverview', { limit: 1, offset: 1 })).toMatchObject({ total: 5, metrics, items: [expect.anything()] });
     expect(await call('adminAuditOverview', { category: 'mcp', status: 'denied' })).toMatchObject({
       total: 1, metrics, items: [{ category: 'mcp', action: 'shell_list_members' }],
@@ -275,10 +275,11 @@ describe('admin center', () => {
     const catalog = await call<{ tools: { name: string; tier: string }[] }>('mcpCatalog');
     const guard = 'shell_security_guard_summary';
     const blueprint = 'shell_blueprints_summary';
-    expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal, guard, blueprint]);
-    expect(catalog.tools.every(tool => tool.tier === 'read')).toBe(true);
-    expect(serverMcpRegistry(app).countTools()).toBe(8);
-    const memberTools = [...personal, blueprint].map(name => ({ name }));
+    const feedback = ['shell_feedback_list', 'shell_feedback_get', 'shell_feedback_create'];
+    expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal, guard, blueprint, ...feedback, 'shell_feedback_triage']);
+    expect(catalog.tools.map(tool => tool.tier)).toEqual([...Array(9).fill('read'), 'controlled_write', 'controlled_write']);
+    expect(serverMcpRegistry(app).countTools()).toBe(12);
+    const memberTools = [...personal, blueprint, ...feedback].map(name => ({ name }));
     expect(await rpc(ordinary.token)).toMatchObject({ body: { result: { tools: memberTools } } });
     for (const name of [...names, guard]) {
       expect(await rpc(ordinary.token, name)).toMatchObject({ status: 403 });

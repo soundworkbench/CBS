@@ -301,8 +301,8 @@ describe('shell resource authorization', () => {
     await shell.load();
     await shell.install();
     expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'],
-      ['sw_attachments'], ['sw_approval_delegations'], ['sw_notification_deliveries'], ['sw_security_guard_events']]);
-    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 7 }, () => [{ force: false, alter: false }]));
+      ['sw_attachments'], ['sw_approval_delegations'], ['sw_notification_deliveries'], ['sw_feedback_items'], ['sw_security_guard_events']]);
+    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 8 }, () => [{ force: false, alter: false }]));
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
@@ -315,6 +315,7 @@ describe('shell resource authorization', () => {
       'attachmentsList', 'attachmentsRegister', 'attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete',
       'delegationsList', 'delegationsCreate', 'delegationsRevoke', 'notificationsList', 'notificationsRemind',
       'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet',
+      'feedbackCreate', 'feedbackListMine', 'feedbackList', 'feedbackGet', 'feedbackTriage',
     ]);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };

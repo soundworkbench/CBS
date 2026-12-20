@@ -2,6 +2,7 @@ import { registerSecurityGuard } from './security-guard';
 import { registerBlueprints } from './blueprints';
 import { GUARD_EVENTS, syncSecurityGuard } from './security-guard-store';
 export { buildWatermarkPayload, SecurityGuardError } from './security-guard';
+import { FEEDBACK_COLLECTION, registerFeedback } from './feedback';
 import { registerNotifications } from './notifications';
 import { notificationTables } from './notification-store';
 import { ATTACHMENTS, registerAttachments } from './attachments';
@@ -261,7 +262,7 @@ export class WorkbenchShellPlugin extends Plugin {
     const db = this.db as unknown as McpDatabase;
     await syncMcpCollections(db);
     await syncGovernance(db);
-    for (const name of [ATTACHMENTS, ...notificationTables]) {
+    for (const name of [ATTACHMENTS, ...notificationTables, FEEDBACK_COLLECTION]) {
       await db.getCollection(name).model.sync({ force: false, alter: false });
     }
     await syncSecurityGuard(db);
@@ -366,6 +367,7 @@ export class WorkbenchShellPlugin extends Plugin {
       if (ctx.action?.resourceName?.split('.').some(name => notificationTables.includes(name))) {
         ctx.throw(403, 'Use scoped notification actions');
       }
+      if (ctx.action?.resourceName?.split('.').includes(FEEDBACK_COLLECTION)) ctx.throw(403, 'Use scoped feedback actions');
       if (ctx.action?.resourceName?.split('.').includes(ATTACHMENTS)) ctx.throw(403, 'Use scoped attachment actions');
       if (ctx.action?.resourceName?.split('.').includes(GOVERNANCE)) ctx.throw(403, 'Private governance collection');
       if (ctx.action?.resourceName?.split('.').includes(PREFS)) ctx.throw(403, 'Use the scoped shell preferences action');
@@ -382,7 +384,7 @@ export class WorkbenchShellPlugin extends Plugin {
     const db = this.db as unknown as McpDatabase;
     const allActions = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
       ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db),
-      ...registerBlueprints(this.app, db) };
+      ...registerBlueprints(this.app, db), ...registerFeedback(this.app, db) };
     this.app.resourceManager.define({ name: RESOURCE, actions: allActions, only: Object.keys(allActions) });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');
