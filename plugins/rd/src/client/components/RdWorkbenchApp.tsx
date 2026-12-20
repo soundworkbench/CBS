@@ -114,7 +114,9 @@ function RdWorkbenchView({
   const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null);
   const sharedShell = rootElement?.closest('.sw-shell-root');
   const { slot, shellCollapsed, shellTheme } = useInsetShell(sharedShell);
-  const shellNavigation = useShellNavigation(embedded ? null : slot, apiClient, currentUser?.id);
+  // The shell renders bootstrap menus, so use its inset slot for the owner-only link.
+  const shellNavigation = useShellNavigation(embedded ? null : slot, apiClient, currentUser?.id)
+    && !preResearchAccess.allowed;
   const inInset = slot !== null;
   const enableCommandPalette = rootElement !== null && !sharedShell;
   const openCommandPalette = enableCommandPalette ? () => setCommandPaletteOpen(true) : undefined;

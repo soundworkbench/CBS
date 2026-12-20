@@ -1,7 +1,8 @@
+import type { APIClientLike } from '@nocobase/client';
+import { DownloadOriginal, HtmlPreview } from './PreResearchFile';
 import React from 'react';
-import { Download, ExternalLink, FileText, Lock, ShieldCheck, X } from 'lucide-react';
+import { ExternalLink, FileText, Lock, ShieldCheck, X } from 'lucide-react';
 import {
-  buildPreResearchDownloadUrl,
   formatBytesCompact,
   type PreResearchDocumentItem,
   type PreResearchTopicSummary,
@@ -157,12 +158,14 @@ export function TopicQuickDrawer({
 }
 
 export interface DocQuickDrawerProps {
+  apiClient?: APIClientLike | null;
   doc: PreResearchDocumentItem | null;
   onClose: () => void;
   onOpenReaderPage: (docKey: string) => void;
 }
 
 export function DocQuickDrawer({
+  apiClient,
   doc,
   onClose,
   onOpenReaderPage,
@@ -200,14 +203,7 @@ export function DocQuickDrawer({
               <ExternalLink size={13} aria-hidden="true" />
               独立阅读页
             </button>
-            <a
-              className="pr-btn pr-btn--sm"
-              href={buildPreResearchDownloadUrl(doc.docKey)}
-              download
-            >
-              <Download size={13} aria-hidden="true" />
-              下载原件
-            </a>
+            <DownloadOriginal doc={doc} apiClient={apiClient} />
             <button
               type="button"
               className="pr-btn pr-btn--ghost pr-btn--sm"
@@ -220,6 +216,7 @@ export function DocQuickDrawer({
         </div>
 
         <div className="pr-drawer-body">
+          {doc.isInlineHtml && <HtmlPreview key={doc.docKey} doc={doc} apiClient={apiClient} />}
           <div className="pr-kv-grid">
             <div className="pr-kv-item">
               <div className="pr-kv-label">所属分类</div>

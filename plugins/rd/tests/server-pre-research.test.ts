@@ -64,7 +64,7 @@ describe('private pre-research', () => {
     for (const table of Object.values(PRE_RESEARCH_TABLES)) expect(READONLY_REST_COLLECTION_NAMES).not.toContain(table);
     const { rows } = await pg.query<{ indexname: string }>("SELECT indexname FROM pg_indexes WHERE tablename LIKE 'rd_pre_research_%'");
     expect(rows).toHaveLength(11);
-    for (const row of rows) expect(Buffer.byteLength(row.indexname)).toBeLessThanOrEqual(63);
+    for (const row of rows) expect(Buffer.byteLength(row.indexname)).toBeLessThanOrEqual(55);
   });
 
   it('rejects unauthenticated calls, denies elevated roles and only silences the GET probe', async () => {

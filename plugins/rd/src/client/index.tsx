@@ -1,7 +1,8 @@
 import { injectAllWorkbenchApiClients } from './api/injectAllApiClients';
 import { registerRdNavigation, type RdShellRegistry } from '../shared/shell-domain';
 import React from 'react';
-import { Plugin } from '@nocobase/client';
+import { observePreResearchAccess } from './pre-research/usePreResearchAccess';
+import { Plugin, type APIClientLike } from '@nocobase/client';
 import { Layers } from 'lucide-react';
 import { createPrefetch } from './api/prefetch';
 import { RdWorkbenchApp, preloadRoute } from './components/RdWorkbenchApp';
@@ -118,6 +119,23 @@ function createBlockSchema(componentName: string, title: string): Record<string,
   };
 }
 
+export function registerRdShell(shell: RdShellRegistry, client: APIClientLike | null) {
+  const adapters = shell.viewerV1 ? { prefetch: createPrefetch(shell.viewerV1, client, preloadRoute) } : {};
+  let unregister = registerRdNavigation(shell, adapters);
+  if (!unregister || !client) return unregister;
+  let visible = false;
+  const stop = observePreResearchAccess(client, shell.viewerV1, ({ allowed }) => {
+    if (visible === allowed || !unregister) return;
+    visible = allowed;
+    unregister();
+    unregister = registerRdNavigation(shell, adapters, allowed);
+  });
+  return () => {
+    stop();
+    unregister?.();
+  };
+}
+
 export class PluginRdWorkbenchClient extends Plugin {
   async afterAdd(): Promise<void> {}
 
@@ -133,9 +151,7 @@ export class PluginRdWorkbenchClient extends Plugin {
     const shell = typeof window === 'undefined'
       ? undefined
       : (window as Window & { __SW_WORKBENCH_SHELL__?: RdShellRegistry }).__SW_WORKBENCH_SHELL__;
-    registerRdNavigation(shell, shell?.viewerV1 ? {
-      prefetch: createPrefetch(shell.viewerV1, hostApiClient, preloadRoute),
-    } : {});
+    if (shell) registerRdShell(shell, hostApiClient);
 
     // 1. Register /plm primary routes and legacy /rd, /rd-workbench compatibility routes
     if (this.app?.router && typeof this.app.router.add === 'function') {

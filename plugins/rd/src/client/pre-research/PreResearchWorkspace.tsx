@@ -1,9 +1,9 @@
+import { DownloadOriginal } from './PreResearchFile';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   ChevronDown,
   ChevronRight,
-  Download,
   ExternalLink,
   Eye,
   FileText,
@@ -18,7 +18,6 @@ import {
 import { TabList } from '../ui/TabList';
 import { injectPreResearchStyles } from './preResearch.theme';
 import {
-  buildPreResearchDownloadUrl,
   fetchPreResearchAccess,
   fetchPreResearchDocuments,
   fetchPreResearchOverview,
@@ -73,10 +72,65 @@ export interface PreResearchWorkspaceProps {
   onNavigateHome?: (tab?: PreResearchMainTab) => void;
 }
 
-export function PreResearchWorkspace({
+export function PreResearchWorkspace(props: PreResearchWorkspaceProps) {
+  const { apiClient, accessAllowed, accessLoading } = props;
+  injectPreResearchStyles();
+
+  const shouldProbeLocally = accessAllowed === undefined;
+  const [localAccess, setLocalAccess] = useState({
+    apiClient,
+    loading: shouldProbeLocally,
+    allowed: false,
+  });
+  useEffect(() => {
+    if (!shouldProbeLocally) return;
+    let cancelled = false;
+    setLocalAccess({ apiClient, loading: true, allowed: false });
+    void fetchPreResearchAccess(apiClient).then((res) => {
+      if (!cancelled) setLocalAccess({ apiClient, loading: false, allowed: res.allowed === true });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, shouldProbeLocally]);
+  const resolvedLoading = shouldProbeLocally ? localAccess.apiClient !== apiClient || localAccess.loading : Boolean(accessLoading);
+  const resolvedAllowed = shouldProbeLocally ? localAccess.allowed : accessAllowed === true;
+
+  if (resolvedLoading) {
+    return (
+      <section className="pr-locked-shell" data-pr-access-state="checking">
+        <div className="pr-locked-card" role="status">
+          <div className="pr-locked-icon">
+            <Lock size={22} aria-hidden="true" />
+          </div>
+          <div className="pr-section-title">正在核验访问权限…</div>
+        </div>
+      </section>
+    );
+  }
+
+  if (!resolvedAllowed) {
+    return (
+      <section className="pr-locked-shell" data-pr-access-state="locked" data-pr-locked-page="true">
+        <div className="pr-locked-card">
+          <div className="pr-locked-icon">
+            <Lock size={22} aria-hidden="true" />
+          </div>
+          <h2 className="pr-section-title">仅授权负责人可访问</h2>
+          <p className="pr-positioning">
+            技术预研空间实行全链路独立隔离保护，当前账号未在授权负责人名单内，无法查看预研课题与受控资料。
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  // Unmount all private data and previews while access is unknown or denied.
+  return <AuthorizedWorkspace {...props} />;
+}
+
+function AuthorizedWorkspace({
   apiClient,
-  accessAllowed,
-  accessLoading,
   topicKey,
   docKey,
   initialTab = 'topics',
@@ -84,27 +138,6 @@ export function PreResearchWorkspace({
   onNavigateDoc,
   onNavigateHome,
 }: PreResearchWorkspaceProps) {
-  injectPreResearchStyles();
-
-  const shouldProbeLocally = accessAllowed === undefined;
-  const [localAccess, setLocalAccess] = useState<{ loading: boolean; allowed: boolean }>({
-    loading: shouldProbeLocally,
-    allowed: false,
-  });
-  useEffect(() => {
-    if (!shouldProbeLocally) return;
-    let cancelled = false;
-    setLocalAccess({ loading: true, allowed: false });
-    void fetchPreResearchAccess(apiClient).then((res) => {
-      if (!cancelled) setLocalAccess({ loading: false, allowed: res.allowed === true });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [apiClient, shouldProbeLocally]);
-  const resolvedLoading = shouldProbeLocally ? localAccess.loading : Boolean(accessLoading);
-  const resolvedAllowed = shouldProbeLocally ? localAccess.allowed : accessAllowed === true;
-
   // Support both controlled routing (via RdWorkbenchApp) and internal fallback (standalone / unit test)
   const [internalTopicKey, setInternalTopicKey] = useState<string | undefined>(undefined);
   const [internalDocKey, setInternalDocKey] = useState<string | undefined>(undefined);
@@ -125,7 +158,7 @@ export function PreResearchWorkspace({
 
   const [docsLoading, setDocsLoading] = useState(false);
   const [docsError, setDocsError] = useState<string | null>(null);
-  const [documents, setDocuments] = useState<PreResearchDocumentItem[]>([]);
+  const [rawDocuments, setDocuments] = useState<PreResearchDocumentItem[]>([]);
   const [docsLoadedOnce, setDocsLoadedOnce] = useState(false);
 
   // Tab 1 filters
@@ -187,7 +220,6 @@ export function PreResearchWorkspace({
   );
 
   const loadOverview = useCallback(async () => {
-    if (!resolvedAllowed) return;
     setOverviewLoading(true);
     setOverviewError(null);
     try {
@@ -198,10 +230,9 @@ export function PreResearchWorkspace({
     } finally {
       setOverviewLoading(false);
     }
-  }, [apiClient, resolvedAllowed]);
+  }, [apiClient]);
 
   const loadDocuments = useCallback(async () => {
-    if (!resolvedAllowed) return;
     setDocsLoading(true);
     setDocsError(null);
     try {
@@ -217,19 +248,19 @@ export function PreResearchWorkspace({
     } finally {
       setDocsLoading(false);
     }
-  }, [apiClient, resolvedAllowed]);
+  }, [apiClient]);
 
   useEffect(() => {
-    if (!resolvedAllowed || activeTopicKey || activeDocKey) return;
+    if (activeTopicKey || activeDocKey) return;
     void loadOverview();
-  }, [resolvedAllowed, activeTopicKey, activeDocKey, loadOverview]);
+  }, [activeTopicKey, activeDocKey, loadOverview]);
 
   useEffect(() => {
-    if (!resolvedAllowed || activeTopicKey || activeDocKey) return;
+    if (activeTopicKey || activeDocKey) return;
     if (activeTab === 'docs' && !docsLoadedOnce) {
       void loadDocuments();
     }
-  }, [resolvedAllowed, activeTopicKey, activeDocKey, activeTab, docsLoadedOnce, loadDocuments]);
+  }, [activeTopicKey, activeDocKey, activeTab, docsLoadedOnce, loadDocuments]);
 
   const filteredTopics = useMemo(() => {
     const q = topicQuery.trim().toLowerCase();
@@ -244,6 +275,11 @@ export function PreResearchWorkspace({
       );
     });
   }, [overview.topics, domainFilter, topicQuery]);
+
+  const documents = useMemo(() => {
+    const titles = new Map(overview.topics.map(topic => [topic.topicKey, topic.title]));
+    return rawDocuments.map(doc => ({ ...doc, topicTitle: titles.get(doc.topicKey) ?? doc.topicTitle }));
+  }, [overview.topics, rawDocuments]);
 
   const docTree = useMemo(() => {
     const map = new Map<
@@ -287,38 +323,10 @@ export function PreResearchWorkspace({
     return overview.patents.filter((p) => p.topicKey === patentTopicFilter);
   }, [overview.patents, patentTopicFilter]);
 
-  if (resolvedLoading) {
-    return (
-      <section className="pr-locked-shell" data-pr-access-state="checking">
-        <div className="pr-locked-card" role="status">
-          <div className="pr-locked-icon">
-            <Lock size={22} aria-hidden="true" />
-          </div>
-          <div className="pr-section-title">正在核验访问权限…</div>
-        </div>
-      </section>
-    );
-  }
-
-  if (!resolvedAllowed) {
-    return (
-      <section className="pr-locked-shell" data-pr-access-state="locked" data-pr-locked-page="true">
-        <div className="pr-locked-card">
-          <div className="pr-locked-icon">
-            <Lock size={22} aria-hidden="true" />
-          </div>
-          <h2 className="pr-section-title">仅授权负责人可访问</h2>
-          <p className="pr-positioning">
-            技术预研空间实行全链路独立隔离保护，当前账号未在授权负责人名单内，无法查看预研课题与受控资料。
-          </p>
-        </div>
-      </section>
-    );
-  }
-
   if (activeDocKey) {
     return (
       <PreResearchDocReaderPage
+        key={activeDocKey}
         docKey={activeDocKey}
         apiClient={apiClient}
         onBackToDocs={() => goHome('docs')}
@@ -330,6 +338,7 @@ export function PreResearchWorkspace({
   if (activeTopicKey) {
     return (
       <PreResearchTopicDetailPage
+        key={activeTopicKey}
         topicKey={activeTopicKey}
         apiClient={apiClient}
         onBack={() => goHome('topics')}
@@ -731,14 +740,7 @@ export function PreResearchWorkspace({
                       >
                         独立阅读页
                       </button>
-                      <a
-                        className="pr-btn pr-btn--sm"
-                        href={buildPreResearchDownloadUrl(doc.docKey)}
-                        download
-                      >
-                        <Download size={12} aria-hidden="true" />
-                        下载原件
-                      </a>
+                      <DownloadOriginal doc={doc} apiClient={apiClient} />
                     </div>
                   </div>
                 ))}
@@ -835,6 +837,8 @@ export function PreResearchWorkspace({
                     <div className="pr-crumb-text">
                       {pat.code ? `${pat.code} · ` : ''}{pat.topicTitle || pat.topicKey}
                     </div>
+                    {pat.filingWindow && <div className="pr-positioning">申请窗口：{pat.filingWindow}</div>}
+                    {pat.ftoSummary && <div className="pr-positioning">实施分析：{pat.ftoSummary}</div>}
                     {pat.claimFocus && <div className="pr-positioning">卡位焦点：{pat.claimFocus}</div>}
                     {pat.avoidanceNote && <div className="pr-positioning">防规避要点：{pat.avoidanceNote}</div>}
                     {pat.docKey && (
@@ -863,6 +867,7 @@ export function PreResearchWorkspace({
         onOpenDetailPage={openTopicPage}
       />
       <DocQuickDrawer
+        apiClient={apiClient}
         doc={previewDoc}
         onClose={() => setPreviewDoc(null)}
         onOpenReaderPage={openDocPage}

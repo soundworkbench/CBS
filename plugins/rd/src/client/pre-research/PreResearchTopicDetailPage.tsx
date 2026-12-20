@@ -1,9 +1,9 @@
+import { DownloadOriginal } from './PreResearchFile';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { WorkbenchPage } from '@soundworkbench/workbench-kit/patterns';
-import { ArrowLeft, Download, ExternalLink, FileText, Lock, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileText, Lock, RefreshCw } from 'lucide-react';
 import {
-  buildPreResearchDownloadUrl,
   fetchPreResearchTopicDetail,
   formatBytesCompact,
   type PreResearchTopicDetailData,
@@ -255,14 +255,7 @@ export function PreResearchTopicDetailPage({
                           <ExternalLink size={12} aria-hidden="true" />
                           独立阅读页
                         </button>
-                        <a
-                          className="pr-btn pr-btn--sm"
-                          href={buildPreResearchDownloadUrl(doc.docKey)}
-                          download
-                        >
-                          <Download size={12} aria-hidden="true" />
-                          下载原件
-                        </a>
+                        <DownloadOriginal doc={doc} apiClient={apiClient} />
                       </div>
                     </div>
                   ))}
@@ -328,6 +321,8 @@ export function PreResearchTopicDetailPage({
                         <span className="pr-tag pr-tag--brand">{pat.status || '已卡位'}</span>
                       </div>
                       {pat.code && <div className="pr-crumb-text">编号：{pat.code}</div>}
+                      {pat.filingWindow && <div className="pr-positioning">申请窗口：{pat.filingWindow}</div>}
+                      {pat.ftoSummary && <div className="pr-positioning">实施分析：{pat.ftoSummary}</div>}
                       {pat.claimFocus && <div className="pr-positioning">核心权项：{pat.claimFocus}</div>}
                       {pat.avoidanceNote && <div className="pr-positioning">防规避策略：{pat.avoidanceNote}</div>}
                       {pat.docKey && (

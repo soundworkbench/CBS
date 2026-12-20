@@ -155,6 +155,19 @@ export const RD_SHELL_DOMAIN = {
   ],
 } as const;
 
+export function buildRdShellDomain(includePreResearch = false): typeof RD_SHELL_DOMAIN {
+  if (!includePreResearch) return RD_SHELL_DOMAIN;
+  return {
+    ...RD_SHELL_DOMAIN,
+    menus: RD_SHELL_DOMAIN.menus.map(group => group.key !== 'plan' ? group : {
+      ...group,
+      children: [...group.children, {
+        key: 'plan-pre-research', label: '技术预研', path: '/plm/planning/pre-research',
+      }],
+    }),
+  };
+}
+
 // 个人权限仅用于当前页面的回退导航及接管核验。
 export function rdSettingsNavigation({
   canManageAccess,
@@ -216,13 +229,13 @@ export interface RdShellRegistry {
   getSnapshot(): readonly { id: string; basePath?: string }[];
 }
 
-export function registerRdNavigation(registry?: RdShellRegistry, adapters: ShellAdapters = {}) {
+export function registerRdNavigation(registry?: RdShellRegistry, adapters: ShellAdapters = {}, includePreResearch = false) {
   if (!registry) return;
   try {
     const registered = () => registry.getSnapshot().some(({ id }) => id === rdDomainMetadata.id);
     if (registered()) return;
     try {
-      return registry.register({ ...RD_SHELL_DOMAIN, ...adapters });
+      return registry.register({ ...buildRdShellDomain(includePreResearch), ...adapters });
     } catch {
       // 旧版严格校验不接受 settings 和 children，保留本地侧栏及原服务端适配器。
       if (!registered()) return registry.register({ ...legacyDomain, ...adapters });

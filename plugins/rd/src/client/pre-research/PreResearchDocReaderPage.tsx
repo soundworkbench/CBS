@@ -1,10 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { DownloadOriginal, HtmlPreview } from './PreResearchFile';
+import React, { useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { WorkbenchPage } from '@soundworkbench/workbench-kit/patterns';
-import { Archive, ArrowLeft, Download, Lock, ShieldCheck } from 'lucide-react';
+import { Archive, ArrowLeft, Lock, ShieldCheck } from 'lucide-react';
 import {
-  buildPreResearchDownloadUrl,
-  buildPreResearchHtmlUrl,
   fetchPreResearchDocumentMeta,
   formatBytesCompact,
   type PreResearchDocumentMeta,
@@ -27,29 +26,22 @@ export function PreResearchDocReaderPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<PreResearchDocumentMeta | null>(null);
-  const [iframeLoading, setIframeLoading] = useState(true);
-  const [iframeError, setIframeError] = useState(false);
-
-  const loadMeta = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    setIframeLoading(true);
-    setIframeError(false);
-    try {
-      const data = await fetchPreResearchDocumentMeta(docKey, apiClient);
-      setMeta(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '加载资料元信息失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [docKey, apiClient]);
+  const [attempt, retry] = useState(0);
 
   useEffect(() => {
-    void loadMeta();
-  }, [loadMeta]);
-
-  const downloadUrl = buildPreResearchDownloadUrl(docKey);
+    let active = true;
+    setLoading(true);
+    setMeta(null);
+    setError(null);
+    void fetchPreResearchDocumentMeta(docKey, apiClient).then(data => {
+      if (active) setMeta(data);
+    }).catch(err => {
+      if (active) setError(err instanceof Error ? err.message : '加载资料元信息失败');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [docKey, apiClient, attempt]);
 
   return (
     <WorkbenchPage as="section" className="pr-reader-shell" data-pr-doc-reader-page="true" data-doc-key={docKey}>
@@ -92,15 +84,7 @@ export function PreResearchDocReaderPage({
             <Lock size={12} aria-hidden="true" />
             隔离阅读
           </span>
-          <a
-            className="pr-btn pr-btn--primary pr-btn--sm"
-            href={downloadUrl}
-            download
-            data-pr-download-original="true"
-          >
-            <Download size={13} aria-hidden="true" />
-            下载原件
-          </a>
+          {meta && <DownloadOriginal doc={meta} apiClient={apiClient} primary />}
         </div>
       </div>
 
@@ -113,52 +97,14 @@ export function PreResearchDocReaderPage({
           <div className="pr-binary-wrap">
             <div className="pr-empty-box" role="alert">
               <div>资料加载失败：{error}</div>
-              <button type="button" className="pr-btn pr-btn--sm" style={{ marginTop: 12 }} onClick={() => void loadMeta()}>
+              <button type="button" className="pr-btn pr-btn--sm" style={{ marginTop: 12 }} onClick={() => retry(n => n + 1)}>
                 重试
               </button>
             </div>
           </div>
         ) : meta ? (
           meta.isInlineHtml ? (
-            <div className="pr-iframe-wrap" data-pr-html-viewport="true">
-              {iframeLoading && !iframeError && (
-                <div className="pr-empty-box" role="status" style={{ margin: 24 }}>
-                  正在受控沙箱中加载 HTML 资料…
-                </div>
-              )}
-              {iframeError ? (
-                <div className="pr-empty-box" role="alert" style={{ margin: 24 }}>
-                  <div>在线 HTML 视图加载失败，请重试或直接下载原件查看。</div>
-                  <div style={{ marginTop: 12, display: 'inline-flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="pr-btn pr-btn--sm"
-                      onClick={() => {
-                        setIframeError(false);
-                        setIframeLoading(true);
-                      }}
-                    >
-                      重试加载
-                    </button>
-                    <a className="pr-btn pr-btn--primary pr-btn--sm" href={downloadUrl} download>
-                      下载原件
-                    </a>
-                  </div>
-                </div>
-              ) : (
-                <iframe
-                  className="pr-iframe"
-                  title={meta.title}
-                  sandbox="allow-scripts"
-                  src={buildPreResearchHtmlUrl(meta.docKey)}
-                  onLoad={() => setIframeLoading(false)}
-                  onError={() => {
-                    setIframeLoading(false);
-                    setIframeError(true);
-                  }}
-                />
-              )}
-            </div>
+            <HtmlPreview key={meta.docKey} doc={meta} apiClient={apiClient} />
           ) : meta.isBinary ? (
             <div className="pr-binary-wrap" data-pr-binary-archive-card="true">
               <div className="pr-binary-card">
@@ -202,10 +148,7 @@ export function PreResearchDocReaderPage({
                 </div>
 
                 <div>
-                  <a className="pr-btn pr-btn--primary" href={downloadUrl} download>
-                    <Download size={14} aria-hidden="true" />
-                    一键下载原件
-                  </a>
+                  <DownloadOriginal doc={meta} apiClient={apiClient} primary label="一键下载原件" />
                 </div>
               </div>
             </div>
