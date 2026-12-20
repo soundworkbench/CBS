@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QMS_ROUTES } from '../../../plugins/qms/src/shared/shell-domain';
 import { workbenchRegistry } from '../../../plugins/workbench-shell/src/shared/browser-registry';
 import type { ShellBootstrap, WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
 import { APIClient, APIClientProvider, CurrentUserProvider } from '../src/nocobase-compat';
 import { applyRuntimeConfigToDocument, DEFAULT_RUNTIME_CONFIG } from '../src/runtime-config';
-import { resolveQmsRoute } from '../src/views/QmsView';
+import { resolveQmsRoute, type QmsRouteKey } from '../src/views/QmsView';
 
 const { mockQmsRouteContainer } = vi.hoisted(() => ({
   mockQmsRouteContainer: vi.fn(({ route }: { route?: string }) => (
@@ -136,20 +140,77 @@ function stubSessionFetch() {
 }
 
 describe('QMS route integration in workbench-web', () => {
-  it('resolves all QMS subpaths to expected route keys', () => {
+  it('resolves all 11 QMS routes (including Wave 2 routes, trailing slashes, and subpaths) to expected route keys', () => {
     expect(resolveQmsRoute('/qms')).toBe('dashboard');
     expect(resolveQmsRoute('/qms/')).toBe('dashboard');
-    expect(resolveQmsRoute('/qms/dashboard')).toBe('dashboard');
-    expect(resolveQmsRoute('/qms/ncr')).toBe('ncr');
-    expect(resolveQmsRoute('/qms/capa')).toBe('capa');
-    expect(resolveQmsRoute('/qms/scar')).toBe('scar');
-    expect(resolveQmsRoute('/qms/training')).toBe('training');
-    expect(resolveQmsRoute('/qms/overview')).toBe('overview');
+
+    const expectedRoutes: ReadonlyArray<readonly [string, QmsRouteKey]> = [
+      ['/qms/dashboard', 'dashboard'],
+      ['/qms/rma', 'rma'],
+      ['/qms/inspections', 'inspections'],
+      ['/qms/ncr', 'ncr'],
+      ['/qms/capa', 'capa'],
+      ['/qms/scar', 'scar'],
+      ['/qms/supplier-quality', 'supplierQuality'],
+      ['/qms/documents', 'documents'],
+      ['/qms/audits', 'audits'],
+      ['/qms/training', 'training'],
+      ['/qms/overview', 'overview'],
+    ];
+
+    for (const [routePath, expectedKey] of expectedRoutes) {
+      expect(resolveQmsRoute(routePath)).toBe(expectedKey);
+      expect(resolveQmsRoute(`${routePath}/`)).toBe(expectedKey);
+      expect(resolveQmsRoute(`${routePath}/item-1`)).toBe(expectedKey);
+    }
+
+    // Ensure every non-root route declared in plugins/qms QMS_ROUTES resolves to its matching key.
+    const declaredRoutes = Object.entries(QMS_ROUTES).filter(([key]) => key !== 'root') as Array<
+      [QmsRouteKey, string]
+    >;
+    expect(declaredRoutes).toHaveLength(11);
+    for (const [key, routePath] of declaredRoutes) {
+      expect(resolveQmsRoute(routePath)).toBe(key);
+      expect(resolveQmsRoute(`${routePath}/`)).toBe(key);
+      expect(resolveQmsRoute(`${routePath}/sub/123`)).toBe(key);
+    }
+  });
+
+  it('registers every clientChunk declared in plugins/qms/package.json in planning-chunk-loader.ts', () => {
+    const testDir = path.dirname(fileURLToPath(import.meta.url));
+    const repoRoot = path.resolve(testDir, '../../..');
+    const qmsPkg = JSON.parse(readFileSync(path.join(repoRoot, 'plugins/qms/package.json'), 'utf8')) as {
+      clientChunks?: Record<string, string>;
+    };
+    const loaderSource = readFileSync(
+      path.join(repoRoot, 'apps/workbench-web/src/planning-chunk-loader.ts'),
+      'utf8',
+    );
+
+    const chunkEntries = Object.entries(qmsPkg.clientChunks ?? {});
+    expect(chunkEntries.length).toBeGreaterThanOrEqual(13);
+
+    for (const [chunkId, relPath] of chunkEntries) {
+      const importPath = `../../../plugins/qms/${relPath.replace(/\.tsx?$/, '')}`;
+      const escapedChunkId = chunkId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedImportPath = importPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(
+        `case\\s+['"]${escapedChunkId}['"]\\s*:\\s*return\\s+import\\(['"]${escapedImportPath}['"]\\)`,
+      );
+      expect(loaderSource, `Missing or mismatched QMS chunk mapping for "${chunkId}" -> "${importPath}"`).toMatch(
+        pattern,
+      );
+    }
   });
 
   it.each([
     ['/qms', 'dashboard'],
+    ['/qms/rma', 'rma'],
+    ['/qms/inspections', 'inspections'],
     ['/qms/ncr', 'ncr'],
+    ['/qms/supplier-quality', 'supplierQuality'],
+    ['/qms/documents', 'documents'],
+    ['/qms/audits', 'audits'],
     ['/qms/overview', 'overview'],
   ])('routes %s to QmsView and renders QmsRouteContainer with route=%s', async (pathname, expectedRoute) => {
     stubSessionFetch();
