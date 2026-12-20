@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Boxes, ChevronRight, Compass, Link2, PanelLeftIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { Boxes, ChevronRight, Compass, Link2, Lock, PanelLeftIcon, ShieldCheck, type LucideIcon } from 'lucide-react';
 import { resolveWorkbenchNavIcon } from '@soundworkbench/workbench-kit';
 import type { GtmSubTab } from '../../shared/gtm';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
@@ -32,6 +32,7 @@ export interface SidebarProps {
   activeInsightsSubTab?: InsightsSubTab;
   collapsed: boolean;
   insightsBadgeCount?: number;
+  preResearchAllowed?: boolean;
   onSelectNav: (nav: NavKey) => void;
   onSelectGtmTab?: (tab: GtmSubTab) => void;
   onSelectInsightsTab?: (tab: InsightsSubTab) => void;
@@ -52,6 +53,7 @@ export function LegacyNavigation({
   activeInsightsSubTab = 'recommendations',
   collapsed: requestedCollapse,
   insightsBadgeCount = 0,
+  preResearchAllowed = false,
   onSelectNav,
   onSelectPlmTab,
   onSelectGtmTab,
@@ -83,7 +85,9 @@ export function LegacyNavigation({
     requirements: 'insights',
   };
   const activeNavId = activeTabs[activeNav] ?? activeNav;
-  const activeGroup = NAV_GROUPS.find((group) => group.items.some((item) => item.id === activeNavId))?.key;
+  const activeGroup = activeNavId === 'plan-pre-research'
+    ? 'plan'
+    : NAV_GROUPS.find((group) => group.items.some((item) => item.id === activeNavId))?.key;
   const [expanded, setExpanded] = useState<ReadonlySet<NavGroupKey>>(
     () => new Set(NAV_GROUPS.map((group) => group.key)),
   );
@@ -225,6 +229,8 @@ export function LegacyNavigation({
                     }
                   }}>
                   {group.items.map((item) => renderItem(item))}
+                  {group.key === 'plan' && preResearchAllowed &&
+                    renderItem({ id: 'plan-pre-research', navKey: 'plan-pre-research', label: '技术预研' }, Lock)}
                 </ul>
               </li>
             );

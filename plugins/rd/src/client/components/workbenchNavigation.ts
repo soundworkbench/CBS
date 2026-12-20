@@ -25,6 +25,7 @@ export type NavKey =
   | 'plan-roadmap'
   | 'plan-business-case'
   | 'plan-portfolio'
+  | 'plan-pre-research'
   | 'eng-prototypes'
   | 'eng-certs'
   | 'eng-reuse'
