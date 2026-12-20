@@ -1,25 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@soundworkbench/workbench-kit';
 import {
-  Badge, Button, Input, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchHoverCard, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchLoading,
+  Badge, Button, Input, Label, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger, WorkbenchHoverCard, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchLoading,
   WorkbenchPagination, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Database, GitBranch, Inbox, Maximize2, RefreshCw, X } from 'lucide-react';
-import { ENTITY_TYPES, type DirectoryEntity, type Entity360, type Entity360Relation, type OntologyEntity, type Page, type SyncRun } from '../contracts';
-import type { WorkbenchApi } from './host-api';
+import { ENTITY_TYPES, type DirectoryEntity, type Entity360, type Entity360Relation, type LockedNode, type OntologyEntity, type Page, type SyncRun } from '../contracts';
+import type { Session } from './conflict-action';
+import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { pendingCount, peekPending } from './adapters';
-import { countQuery, directoryQuery, latestSyncQuery } from './queries';
+import { countQuery, directoryQuery, latestSyncQuery, lockedEntitiesQuery } from './queries';
 import { attributeLabel, formatEntityType, formatRelation, formatSource, formatTerm, ontologyWords } from './i18n';
 import { ConflictStatus, EntityStatus, Facet, useVisibleColumns } from './TableControls';
-import { AuditRows, ReadFailure, useResource } from './resources';
+import { AuditRows, ReadFailure, failureMessage, useResource } from './resources';
 
 type EntityProps = {
-  api: WorkbenchApi; chinese: boolean; refresh: number; retry(): void; open(id: string): void;
+  api: WorkbenchApi; session?: Session; chinese: boolean; refresh: number; retry(): void; open(id: string): void;
 };
 
 type PanoramaProps = EntityProps & { queue(): void };
 
-export function EntityDirectory({ api, chinese, refresh, retry, open, queue }: PanoramaProps) {
+export function EntityDirectory({ api, session, chinese, refresh, retry, open, queue }: PanoramaProps) {
   const [preview, setPreview] = useState<string>();
   const opener = React.useRef<HTMLButtonElement | null>(null);
   const words = ontologyWords(chinese);
@@ -37,6 +38,11 @@ export function EntityDirectory({ api, chinese, refresh, retry, open, queue }: P
   const pending = useResource(api, 'pendingCount', {}, refresh, chinese, pendingCount);
   const mappings = useResource<Page<unknown>>(api, 'listCrosswalk', countQuery, refresh, chinese);
   const sync = useResource<Page<SyncRun>>(api, 'listSyncRuns', latestSyncQuery, refresh, chinese);
+  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedEntitiesQuery, refresh, chinese);
+  const lockedKeys = useMemo(() => {
+    const items = Array.isArray(lockedPage?.data?.items) ? lockedPage.data.items : [];
+    return new Set(items.filter(item => item.active).map(item => item.target_key.toLowerCase()));
+  }, [lockedPage?.data?.items]);
   const syncItems = Array.isArray(sync?.data?.items) ? sync.data.items : null;
   const latest = syncItems?.[0];
   const entityItems = Array.isArray(page?.data?.items) ? page.data.items : null;
@@ -56,7 +62,14 @@ export function EntityDirectory({ api, chinese, refresh, retry, open, queue }: P
     { key: 'code', header: words.code, cell: row => <code>{row.canonical_code}</code> },
     { key: 'type', header: words.entityType, cell: row => formatEntityType(row.entity_type, chinese) },
     { key: 'owner', header: words.owner, cell: row => row.owner_line || '—' },
-    { key: 'status', header: words.state, cell: row => <EntityStatus status={row.status} chinese={chinese} /> },
+    { key: 'status', header: words.state, cell: row => {
+      const isLocked = (row.entity_id ? lockedKeys.has(row.entity_id.toLowerCase()) : false)
+        || (row.canonical_code ? lockedKeys.has(row.canonical_code.toLowerCase()) : false);
+      return <div className="ont-cell-summary">
+        <EntityStatus status={row.status} chinese={chinese} />
+        {isLocked && <StatusPill tone="warn">{words.nodeLocked}</StatusPill>}
+      </div>;
+    } },
   ]);
   return <>
     <WorkbenchStatGrid>
@@ -110,7 +123,7 @@ export function EntityDirectory({ api, chinese, refresh, retry, open, queue }: P
           <Button size="sm" variant="outline" onClick={() => open(preview)}><Maximize2 size={14} aria-hidden />{words.fullscreen}</Button>
           <SheetClose asChild><Button size="icon-sm" variant="ghost" aria-label={words.close}><X size={16} aria-hidden /></Button></SheetClose>
         </header>
-        <EntityPanorama key={preview} id={preview} preview api={api} chinese={chinese} refresh={refresh}
+        <EntityPanorama key={preview} id={preview} preview api={api} session={session} chinese={chinese} refresh={refresh}
           retry={retry} open={setPreview} queue={queue} />
       </SheetContent>
     </Sheet>}
@@ -167,20 +180,155 @@ function Attributes({ fields, chinese }: { fields: OntologyEntity['attrs_json'];
   </>;
 }
 
-export function EntityPanorama({ api, id, chinese, open, queue, retry, refresh, preview }: PanoramaProps & { id: string; preview?: boolean }) {
+export function EntityPanorama({ api, session, id, chinese, open, queue, retry, refresh, preview }: PanoramaProps & { id: string; preview?: boolean }) {
   const words = ontologyWords(chinese);
+  const ontology = useMemo(() => createOntologyApi(api), [api]);
+  const isAdmin = Boolean(session?.actor?.roles?.includes('root'));
   const detail = useResource<Entity360>(api, 'getEntity360', { entity_id: id }, refresh, chinese);
+  const lockedPage = useResource<Page<LockedNode>>(api, 'listLockedNodes', lockedEntitiesQuery, refresh, chinese);
+  const [localLock, setLocalLock] = useState<LockedNode | null>(null);
+  const [lockFormOpen, setLockFormOpen] = useState(false);
+  const [lockReason, setLockReason] = useState('');
+  const [lockSaving, setLockSaving] = useState(false);
+  const [lockNotice, setLockNotice] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null);
+
+  useEffect(() => {
+    setLocalLock(null);
+    setLockFormOpen(false);
+    setLockReason('');
+    setLockNotice(null);
+  }, [id]);
+
   if (detail?.error) return <ReadFailure result={detail} retry={retry} chinese={chinese} />;
   if (!detail?.data) return <WorkbenchLoading message={words.loading} />;
   const { entity, crosswalks, incoming_relations, outgoing_relations, open_conflicts, recent_audit } = detail.data;
+  const candidateKeys = new Set([
+    ...(entity.entity_id ? [entity.entity_id.toLowerCase()] : []),
+    ...(entity.canonical_code ? [entity.canonical_code.toLowerCase()] : []),
+    ...crosswalks.flatMap(item => item.urn ? [item.urn.toLowerCase()] : []),
+  ]);
+  const serverLock = (Array.isArray(lockedPage?.data?.items) ? lockedPage.data.items : [])
+    .find(item => item.active && candidateKeys.has(item.target_key.toLowerCase())) ?? null;
+  const matchedLocalLock = localLock && candidateKeys.has(localLock.target_key.toLowerCase())
+    ? localLock
+    : null;
+  const activeLock = matchedLocalLock
+    ? (matchedLocalLock.active ? matchedLocalLock : null)
+    : serverLock;
+
+  async function handleLock(event: React.FormEvent) {
+    event.preventDefault();
+    if (!isAdmin || lockSaving || !lockReason.trim()) return;
+    setLockSaving(true);
+    setLockNotice(null);
+    try {
+      const targetKey = matchedLocalLock?.target_key ?? entity.entity_id;
+      const saved = await ontology.setNodeLock({
+        target_kind: 'entity',
+        target_key: targetKey,
+        active: true,
+        lock_reason: lockReason.trim(),
+        ...(matchedLocalLock && !matchedLocalLock.active ? { lock_version: matchedLocalLock.lock_version } : {}),
+      });
+      setLocalLock(saved);
+      setLockFormOpen(false);
+      setLockReason('');
+      setLockNotice({ kind: 'status', text: words.nodeLockedNotice });
+      retry();
+    } catch (error) {
+      const failure = failureMessage(error, chinese, words);
+      setLockNotice({ kind: 'alert', text: failure.message });
+    } finally {
+      setLockSaving(false);
+    }
+  }
+
+  async function handleUnlock() {
+    if (!isAdmin || lockSaving || !activeLock) return;
+    setLockSaving(true);
+    setLockNotice(null);
+    try {
+      const saved = await ontology.setNodeLock({
+        target_kind: 'entity',
+        target_key: activeLock.target_key,
+        active: false,
+        lock_version: activeLock.lock_version,
+      });
+      setLocalLock(saved);
+      setLockNotice({ kind: 'status', text: words.nodeUnlockedNotice });
+      retry();
+    } catch (error) {
+      const failure = failureMessage(error, chinese, words);
+      setLockNotice({ kind: 'alert', text: failure.message });
+    } finally {
+      setLockSaving(false);
+    }
+  }
+
   const time = (value: string) => {
     const date = new Date(value);
     return <time dateTime={value}>{Number.isNaN(date.getTime()) ? value : date.toLocaleString(chinese ? 'zh-CN' : 'en-US')}</time>;
   };
   const period = (from: string, to: string | null) => <>{time(from)} → {to ? time(to) : words.ongoing}</>;
   const basics = <section className="sw-card border-border ont-results">
-      <div className="ont-subheading"><h2>{entity.display_name}</h2><EntityStatus status={entity.status} chinese={chinese} /></div>
+      <div className="ont-subheading">
+        <h2>{entity.display_name}</h2>
+        <div className="ont-cell-summary">
+          <EntityStatus status={entity.status} chinese={chinese} />
+          {activeLock && <StatusPill tone="warn">{words.nodeLocked}</StatusPill>}
+        </div>
+      </div>
       <p><code>{entity.canonical_code}</code> · {formatEntityType(entity.entity_type, chinese)} · {entity.owner_line || words.noOwner}</p>
+      {(activeLock || isAdmin) && (
+        <div className="ont-lock-bar">
+          <div className="ont-lock-bar-row">
+            {activeLock ? (
+              <span className="ont-muted">{words.lockReasonLabel}: {activeLock.lock_reason}</span>
+            ) : (
+              <span className="ont-muted">{words.lockNode}</span>
+            )}
+            {isAdmin && (
+              activeLock ? (
+                <Button size="sm" variant="outline" disabled={lockSaving} onClick={handleUnlock}>
+                  {lockSaving ? words.saving : words.unlockNode}
+                </Button>
+              ) : !lockFormOpen ? (
+                <Button size="sm" variant="outline" onClick={() => { setLockFormOpen(true); setLockNotice(null); }}>
+                  {words.lockNode}
+                </Button>
+              ) : null
+            )}
+          </div>
+          {isAdmin && !activeLock && lockFormOpen && (
+            <form className="ont-lock-form" onSubmit={handleLock}>
+              <div className="ont-field">
+                <Label htmlFor="ont-entity-lock-reason">{words.lockReasonLabel}</Label>
+                <Input
+                  id="ont-entity-lock-reason"
+                  required
+                  maxLength={500}
+                  placeholder={words.lockReasonPlaceholder}
+                  value={lockReason}
+                  onChange={event => setLockReason(event.target.value)}
+                />
+              </div>
+              <div className="ont-actions">
+                <Button size="sm" type="submit" disabled={lockSaving || !lockReason.trim()}>
+                  {lockSaving ? words.saving : words.confirmLock}
+                </Button>
+                <Button size="sm" variant="outline" disabled={lockSaving} onClick={() => { setLockFormOpen(false); setLockReason(''); }}>
+                  {words.cancel}
+                </Button>
+              </div>
+            </form>
+          )}
+          {lockNotice && (
+            <p className="ont-notice" role={lockNotice.kind === 'status' ? 'status' : 'alert'}>
+              {lockNotice.text}
+            </p>
+          )}
+        </div>
+      )}
       <h3>{words.basics}</h3>
       <dl className="ont-properties">
         <div><dt>{words.entity} · {words.version} {entity.lock_version}</dt><dd>{entity.entity_id}</dd></div>

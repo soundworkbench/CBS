@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Badge,
   Button,
@@ -16,7 +16,7 @@ import {
   WorkbenchPagination,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Plus } from 'lucide-react';
-import type { KnowledgeDraftStatus, KnowledgeSnippet, Page } from '../contracts';
+import type { DraftImpact, KnowledgeDraftStatus, KnowledgeSnippet, NodeTarget, Page } from '../contracts';
 import type { Session } from './conflict-action';
 import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { ontologyWords } from './i18n';
@@ -42,6 +42,32 @@ function statusLabel(status: KnowledgeDraftStatus, words: ReturnType<typeof onto
   if (status === 'approved') return words.draftApproved;
   if (status === 'rejected') return words.draftRejected;
   return words.draftArchived;
+}
+
+function riskTone(level: DraftImpact['risk_level']): 'danger' | 'warn' | 'ok' {
+  if (level === 'high') return 'danger';
+  if (level === 'medium') return 'warn';
+  return 'ok';
+}
+
+function riskLabel(level: DraftImpact['risk_level'], words: ReturnType<typeof ontologyWords>) {
+  if (level === 'high') return words.riskHigh;
+  if (level === 'medium') return words.riskMedium;
+  return words.riskLow;
+}
+
+function lockKindLabel(kind: NodeTarget['target_kind'], words: ReturnType<typeof ontologyWords>) {
+  if (kind === 'entity') return words.lockKindEntity;
+  if (kind === 'metric') return words.lockKindMetric;
+  return words.lockKindRule;
+}
+
+function isDraftImpact(value: unknown): value is DraftImpact {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<DraftImpact>;
+  return (candidate.risk_level === 'low' || candidate.risk_level === 'medium' || candidate.risk_level === 'high')
+    && Array.isArray(candidate.locked_targets)
+    && Array.isArray(candidate.affected_metrics);
 }
 
 function summarize(text: string, max = 88) {
@@ -74,6 +100,7 @@ export function DraftReviewQueue({
   const ontology = useMemo(() => createOntologyApi(api), [api]);
   const roles = session?.actor.roles ?? [];
   const canReview = roles.some(role => REVIEWER_ROLES.has(role));
+  const isAdmin = roles.includes('root');
   const actorId = session?.actor.id ?? '';
 
   const [offset, setOffset] = useState(0);
@@ -87,6 +114,10 @@ export function DraftReviewQueue({
   const [rejectReason, setRejectReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'status' | 'alert'; text: string } | null>(null);
+  const [impact, setImpact] = useState<DraftImpact | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState<string | null>(null);
+  const impactSeqRef = useRef(0);
 
   // Create draft form state
   const [snippetKey, setSnippetKey] = useState('');
@@ -131,6 +162,38 @@ export function DraftReviewQueue({
   const selectedDraft = selectedId ? mergedRows.find(row => row.id === selectedId) ?? null : null;
   const selectedIndex = selectedDraft ? visibleRows.findIndex(row => row.id === selectedDraft.id) : -1;
 
+  useEffect(() => {
+    const seq = ++impactSeqRef.current;
+    if (drawerMode !== 'inspect' || !selectedDraft || selectedDraft.status !== 'draft') {
+      setImpact(null);
+      setImpactLoading(false);
+      setImpactError(null);
+      return;
+    }
+    setImpact(null);
+    setImpactError(null);
+    setImpactLoading(true);
+    ontology.previewDraftImpact({ draft_id: selectedDraft.id }).then(
+      data => {
+        if (impactSeqRef.current !== seq) return;
+        setImpact(isDraftImpact(data) ? data : null);
+        setImpactLoading(false);
+      },
+      () => {
+        if (impactSeqRef.current !== seq) return;
+        setImpactError(words.impactLoadFailed);
+        setImpactLoading(false);
+      },
+    );
+    return () => {
+      impactSeqRef.current += 1;
+    };
+  }, [drawerMode, selectedDraft?.id, selectedDraft?.status, ontology, words.impactLoadFailed]);
+
+  const lockedTargets = impact?.locked_targets ?? [];
+  const hasLockedTargets = lockedTargets.length > 0;
+  const blockedByLock = hasLockedTargets && !isAdmin;
+
   function openInspect(row: KnowledgeSnippet) {
     setSelectedId(row.id);
     setRejectReason('');
@@ -159,6 +222,7 @@ export function DraftReviewQueue({
 
   async function handleReview(action: 'approve' | 'reject') {
     if (!selectedDraft || submitting || !canReview) return;
+    if (action === 'approve' && blockedByLock) return;
     if (action === 'reject' && !rejectReason.trim()) return;
     setSubmitting(true);
     setNotice(null);
@@ -168,6 +232,7 @@ export function DraftReviewQueue({
         action,
         lock_version: selectedDraft.lock_version,
         review_note: action === 'reject' ? rejectReason.trim() : null,
+        ...(action === 'approve' && hasLockedTargets && isAdmin ? { override_lock: true } : {}),
       });
       setReviewedCache(prev => ({ ...prev, [updated.id]: updated }));
       setApproveConfirmOpen(false);
@@ -534,13 +599,79 @@ export function DraftReviewQueue({
               </section>
             )}
 
+            {selectedDraft.status === 'draft' && (
+              <section className="ont-impact-card" aria-label={words.impactReportTitle}>
+                <div className="ont-impact-header">
+                  <h3>{words.impactReportTitle}</h3>
+                  {impact && (
+                    <StatusPill tone={riskTone(impact.risk_level)}>
+                      {riskLabel(impact.risk_level, words)}
+                    </StatusPill>
+                  )}
+                </div>
+
+                {impactLoading && <p className="ont-muted">{words.impactLoading}</p>}
+                {impactError && <p className="ont-notice" role="alert">{impactError}</p>}
+
+                {impact && (
+                  <>
+                    {hasLockedTargets && (
+                      <div className="ont-lock-warning" role="alert">
+                        <span className="ont-lock-warning-title">{words.lockedTargetsWarning}</span>
+                        <ul className="ont-lock-list">
+                          {lockedTargets.map(target => (
+                            <li key={`${target.target_kind}:${target.target_key}`}>
+                              <Badge variant="outline">{lockKindLabel(target.target_kind, words)}</Badge>
+                              <span className="ont-mono">{target.target_key}</span>
+                              <span>{target.lock_reason}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <dl className="ont-impact-grid">
+                      <div className="ont-impact-stat">
+                        <dt>{words.affectedEntities}</dt>
+                        <dd>{impact.affected_entities_count}</dd>
+                      </div>
+                      <div className="ont-impact-stat">
+                        <dt>{words.affectedRelations}</dt>
+                        <dd>{impact.affected_relations_count}</dd>
+                      </div>
+                      <div className="ont-impact-stat">
+                        <dt>{words.modeledOverrides}</dt>
+                        <dd>{impact.modeled_override_count}</dd>
+                      </div>
+                    </dl>
+
+                    <div className="ont-impact-metrics">
+                      <span className="ont-muted">{words.affectedMetrics}</span>
+                      {impact.affected_metrics.length > 0 ? (
+                        <div className="ont-impact-metrics-list">
+                          {impact.affected_metrics.map(metric => (
+                            <Badge key={metric.metric_code} variant="outline">
+                              {metric.display_name} ({metric.metric_code})
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="ont-muted">{words.noAffectedMetrics}</span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+
             {canReview && selectedDraft.status === 'draft' && (
               <section className="ont-section ont-review-box">
                 {sameAuthor && <p className="ont-notice" role="status">{words.separationOfDutiesHint}</p>}
+                {blockedByLock && <p className="ont-notice" role="status">{words.lockedApproveBlocked}</p>}
                 <div className="ont-actions">
                   <Button
                     size="sm"
-                    disabled={!canDecideSelected || submitting}
+                    disabled={!canDecideSelected || submitting || blockedByLock}
                     onClick={() => setApproveConfirmOpen(true)}
                   >
                     {words.approvePublish}
@@ -578,10 +709,14 @@ export function DraftReviewQueue({
       <ConfirmDangerDialog
         open={approveConfirmOpen}
         onOpenChange={setApproveConfirmOpen}
-        title={words.approveDraftTitle}
+        title={hasLockedTargets && isAdmin ? words.overrideLockTitle : words.approveDraftTitle}
         description={selectedDraft?.title}
-        impactSummary={words.approveDraftImpact}
-        confirmLabel={words.approvePublish}
+        impactSummary={
+          hasLockedTargets && isAdmin
+            ? `${words.overrideLockImpact} ${lockedTargets.map(item => `${item.target_key} (${item.lock_reason})`).join('; ')}`
+            : words.approveDraftImpact
+        }
+        confirmLabel={hasLockedTargets && isAdmin ? words.overrideLockConfirm : words.approvePublish}
         cancelLabel={words.cancel}
         loading={submitting}
         onConfirm={() => handleReview('approve')}

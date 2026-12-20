@@ -3,7 +3,7 @@ import {
   StatusPill, WorkbenchColumnToggle, WorkbenchFacetedFilter,
   type WorkbenchColumn, type WorkbenchFacetedFilterProps,
 } from '@soundworkbench/workbench-kit/patterns';
-import type { ConflictState } from '../contracts';
+import type { ConflictState, EvidenceGrade } from '../contracts';
 import { formatTerm, ontologyWords, stateLabels } from './i18n';
 
 // Each server facet accepts one value. Combine facets before server pagination.
@@ -34,4 +34,28 @@ export function ConflictStatus({ state, chinese }: { state: ConflictState; chine
   return <StatusPill tone={state === 'assigned' ? 'warn' : state === 'new' ? 'info' : 'quiet'}>
     {stateLabels(chinese)[state]}
   </StatusPill>;
+}
+
+export function EvidenceGradePill({
+  grade,
+  degraded = false,
+  chinese,
+}: {
+  grade?: EvidenceGrade;
+  degraded?: boolean;
+  chinese: boolean;
+}) {
+  const words = ontologyWords(chinese);
+  const resolved: EvidenceGrade = grade ?? 'empirical_estimate';
+  if (resolved === 'constitution_proved') {
+    return <StatusPill tone="ok">{words.gradeConstitutionProved}</StatusPill>;
+  }
+  if (resolved === 'certified_rule') {
+    return <StatusPill tone="info">{words.gradeCertifiedRule}</StatusPill>;
+  }
+  return (
+    <StatusPill tone="warn">
+      {degraded ? words.gradePendingEstimate : words.gradeEmpiricalEstimate}
+    </StatusPill>
+  );
 }

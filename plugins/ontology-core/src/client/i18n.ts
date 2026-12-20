@@ -59,6 +59,21 @@ export function ontologyWords(inChinese: boolean) {
     sourceEntityCounts: '主实体统计视图', sourceConflictSummary: '冲突汇总视图',
     dirtyDiscardTitle: '放弃未保存的更改？', dirtyDiscardDesc: '当前表单存在未保存内容，关闭后将丢失。', dirtyDiscardConfirm: '放弃并关闭', dirtyDiscardCancel: '继续编辑',
     fullContent: '完整内容', reviewedBy: '审核人', updatedAt: '更新时间',
+    // Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade
+    impactReportTitle: '审批前影响面评估', impactLoading: '正在评估影响面…', impactLoadFailed: '暂时无法获取影响面报告，请稍后重试。',
+    riskHigh: '高风险', riskMedium: '中风险', riskLow: '低风险',
+    lockedTargetsWarning: '命中已锁定核心节点', affectedEntities: '受影响实体数', affectedRelations: '受影响关系数',
+    affectedMetrics: '受影响认证指标', modeledOverrides: '建模层覆盖数', noAffectedMetrics: '无受影响指标',
+    lockedApproveBlocked: '该草稿命中已锁定核心节点，非管理员不可审批发布，请联系管理员核验后覆写锁定。',
+    overrideLockTitle: '确认覆写锁定并发布草稿', overrideLockConfirm: '覆写锁定并发布',
+    overrideLockImpact: '该草稿命中已锁定核心节点。确认后将以管理员身份显式覆写锁定保护并立即发布，操作将写入防篡改审计。',
+    nodeLocked: '已锁定', lockNode: '锁定防误改', unlockNode: '解除锁定',
+    lockReasonLabel: '锁定原因', lockReasonPlaceholder: '请输入简短锁定原因（如核心口径冻结中）',
+    confirmLock: '确认锁定', nodeLockedNotice: '节点已锁定保护。', nodeUnlockedNotice: '节点已解除锁定。',
+    lockKindEntity: '实体', lockKindRule: '规则', lockKindMetric: '指标',
+    evidenceGrade: '可信度分级',
+    gradeConstitutionProved: '宪法已证', gradeCertifiedRule: '已认证规则', gradeEmpiricalEstimate: '经验参考',
+    gradePendingData: '待接入/估算', gradePendingEstimate: '经验参考 · 待接入/估算',
   } : {
     columns: 'Columns', fullscreen: 'View full screen', properties: 'Properties', relations: 'Relations', ledger: 'Mappings', history: 'Audit',
     selectPage: 'Select all eligible on this page', selectRow: 'Select', acceptBatch: 'Accept selected', rejectBatch: 'Reject selected', clearSelection: 'Clear selection',
@@ -113,6 +128,21 @@ export function ontologyWords(inChinese: boolean) {
     sourceEntityCounts: 'Entity counts view', sourceConflictSummary: 'Conflict summary view',
     dirtyDiscardTitle: 'Discard unsaved changes?', dirtyDiscardDesc: 'Closing this drawer will discard your unsaved form changes.', dirtyDiscardConfirm: 'Discard & close', dirtyDiscardCancel: 'Keep editing',
     fullContent: 'Full content', reviewedBy: 'Reviewed by', updatedAt: 'Updated at',
+    // Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade
+    impactReportTitle: 'Pre-approval impact assessment', impactLoading: 'Evaluating impact…', impactLoadFailed: 'Could not load impact report. Please try again later.',
+    riskHigh: 'High risk', riskMedium: 'Medium risk', riskLow: 'Low risk',
+    lockedTargetsWarning: 'Locked core nodes affected', affectedEntities: 'Affected entities', affectedRelations: 'Affected relations',
+    affectedMetrics: 'Affected certified metrics', modeledOverrides: 'Modeled overrides', noAffectedMetrics: 'None',
+    lockedApproveBlocked: 'This draft touches locked core nodes. Only administrators can override locks and approve publishing.',
+    overrideLockTitle: 'Override node lock and publish draft', overrideLockConfirm: 'Override lock & publish',
+    overrideLockImpact: 'This draft touches locked core nodes. Confirming will explicitly override lock protection as an administrator and record an audit entry.',
+    nodeLocked: 'Locked', lockNode: 'Lock node', unlockNode: 'Unlock',
+    lockReasonLabel: 'Lock reason', lockReasonPlaceholder: 'Brief reason for locking (e.g. core baseline frozen)',
+    confirmLock: 'Confirm lock', nodeLockedNotice: 'Node lock enabled.', nodeUnlockedNotice: 'Node unlocked.',
+    lockKindEntity: 'Entity', lockKindRule: 'Rule', lockKindMetric: 'Metric',
+    evidenceGrade: 'Evidence grade',
+    gradeConstitutionProved: 'Constitution Proved', gradeCertifiedRule: 'Certified Rule', gradeEmpiricalEstimate: 'Empirical Estimate',
+    gradePendingData: 'Pending / Estimate', gradePendingEstimate: 'Empirical Estimate · Pending Data',
   };
 }
 
@@ -192,6 +222,7 @@ const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
   reviewDraft: ['审核知识草稿', 'Review draft'],
   submitFeedback: ['提交知识反馈', 'Submit feedback'],
   upsertMetricView: ['保存认证指标', 'Save metric view'],
+  setNodeLock: ['变更节点锁定', 'Set node lock'],
 };
 
 function humanizeEnglishIdentifier(value: string): string {
@@ -273,4 +304,41 @@ const attributes: Record<string, [string, string]> = {
 
 export function attributeLabel(key: string, chinese: boolean) {
   return Object.hasOwn(attributes, key) ? attributes[key]![chinese ? 0 : 1] : undefined;
+}
+
+const METRIC_UNIT_LABELS: Record<string, [string, string]> = {
+  ratio: ['比率(%)', 'Ratio (%)'],
+  currency_per_head: ['人均产值', 'Per-head value'],
+  distribution: ['分布', 'Distribution'],
+  count: ['计数', 'Count'],
+  percent: ['百分比(%)', 'Percent (%)'],
+  percentage: ['百分比(%)', 'Percentage (%)'],
+  currency: ['金额', 'Currency'],
+  days: ['天', 'Days'],
+  hours: ['小时', 'Hours'],
+};
+
+export function formatMetricUnit(unit: string, inChinese: boolean): string {
+  const trimmed = unit.trim();
+  if (!trimmed) return '—';
+  const normalized = trimmed.toLowerCase();
+  const entry = Object.hasOwn(METRIC_UNIT_LABELS, normalized) ? METRIC_UNIT_LABELS[normalized] : undefined;
+  return entry ? entry[inChinese ? 0 : 1] : trimmed;
+}
+
+const ROLE_LABELS: Record<string, [string, string]> = {
+  root: ['系统管理员', 'Admin'],
+  admin: ['管理员', 'Admin'],
+  ontology_steward: ['本体管理员', 'Steward'],
+  ontology_reviewer: ['本体审核员', 'Reviewer'],
+  ontology_reader: ['只读成员', 'Reader'],
+  ontology_integration: ['系统集成', 'Integration'],
+  member: ['常规成员', 'Member'],
+};
+
+export function formatRoleLabel(role: string, inChinese: boolean): string {
+  const trimmed = role.trim();
+  if (!trimmed) return '';
+  const entry = Object.hasOwn(ROLE_LABELS, trimmed) ? ROLE_LABELS[trimmed] : undefined;
+  return entry ? entry[inChinese ? 0 : 1] : trimmed;
 }
