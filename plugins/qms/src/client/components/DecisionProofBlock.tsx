@@ -58,6 +58,8 @@ export interface DecisionProofBlockProps {
   readonly onVerify: (proof: QmsDecisionProof) => Promise<QmsProofVerification>;
   readonly onExport?: (proof: QmsDecisionProof) => void;
   readonly showSnapshots?: boolean;
+  readonly verifyLabel?: string;
+  readonly exportLabel?: string;
 }
 
 export function DecisionProofBlock({
@@ -67,6 +69,8 @@ export function DecisionProofBlock({
   onVerify,
   onExport = downloadProofJson,
   showSnapshots = true,
+  verifyLabel = '复算验签',
+  exportLabel = '导出凭证 (.json)',
 }: DecisionProofBlockProps) {
   const [verifying, setVerifying] = useState(false);
   const [verification, setVerification] = useState<QmsProofVerification | null>(null);
@@ -165,7 +169,7 @@ export function DecisionProofBlock({
           onClick={() => void handleVerify()}
         >
           <ShieldCheck size={14} aria-hidden />
-          {verifying ? '正在复算验签…' : '复算验签'}
+          {verifying ? '正在复算验签…' : verifyLabel}
         </Button>
         <Button
           type="button"
@@ -174,7 +178,7 @@ export function DecisionProofBlock({
           onClick={() => onExport(proof)}
         >
           <Download size={14} aria-hidden />
-          导出凭证 (.json)
+          {exportLabel}
         </Button>
       </div>
 

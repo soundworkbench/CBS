@@ -43,6 +43,7 @@ const DeferredDashboardAnalyticsPanel = deferPanel<DashboardAnalyticsPanelProps>
 const DeferredDashboardProofsPanel = deferPanel<DashboardProofsPanelProps>(
   loadDefaultComponent('proofs', 'DashboardProofsPanel'),
 );
+const DeferredRmaPage = deferPanel<QmsPageProps>(loadDefaultComponent('rma', 'RmaPage'));
 const DeferredInspectionsPage = deferPanel<QmsPageProps>(loadDefaultComponent('inspections', 'InspectionsPage'));
 const DeferredNcrPage = deferPanel<QmsPageProps>(loadDefaultComponent('ncr', 'NcrPage'));
 const DeferredCapaPage = deferPanel<QmsPageProps>(loadDefaultComponent('capa', 'CapaPage'));
@@ -52,11 +53,12 @@ const DeferredBlueprintPage = deferPanel<SystemBlueprintPageProps>(
   loadDefaultComponent('blueprint', 'SystemBlueprintPage'),
 );
 
-type QmsRouteKey = 'dashboard' | 'inspections' | 'ncr' | 'capa' | 'scar' | 'training' | 'overview';
+type QmsRouteKey = 'dashboard' | 'rma' | 'inspections' | 'ncr' | 'capa' | 'scar' | 'training' | 'overview';
 
 function resolveRouteKey(pathname: string): QmsRouteKey {
   const normalized = pathname.replace(/\/+$/, '') || QMS_ROUTES.root;
   if (normalized === QMS_ROUTES.overview) return 'overview';
+  if (normalized === QMS_ROUTES.rma) return 'rma';
   if (normalized === QMS_ROUTES.inspections) return 'inspections';
   if (normalized === QMS_ROUTES.ncr) return 'ncr';
   if (normalized === QMS_ROUTES.capa) return 'capa';
@@ -68,6 +70,7 @@ function resolveRouteKey(pathname: string): QmsRouteKey {
 const ROUTE_PRELOADERS: Readonly<Record<string, () => Promise<unknown>>> = {
   [QMS_ROUTES.root]: () => DeferredDashboardPage.preload(),
   [QMS_ROUTES.dashboard]: () => DeferredDashboardPage.preload(),
+  [QMS_ROUTES.rma]: () => DeferredRmaPage.preload(),
   [QMS_ROUTES.inspections]: () => DeferredInspectionsPage.preload(),
   [QMS_ROUTES.ncr]: () => DeferredNcrPage.preload(),
   [QMS_ROUTES.capa]: () => DeferredCapaPage.preload(),
@@ -102,6 +105,9 @@ export function QmsRouteContainer({ route }: { route?: QmsRouteKey }) {
   switch (activeRoute) {
     case 'overview':
       content = <DeferredBlueprintPage />;
+      break;
+    case 'rma':
+      content = <DeferredRmaPage roleLabel={roleLabel} capabilities={capabilities} />;
       break;
     case 'inspections':
       content = <DeferredInspectionsPage roleLabel={roleLabel} capabilities={capabilities} />;
@@ -142,6 +148,7 @@ function addQmsRoutes(router: ClientApplication['router']) {
   const routeEntries: Array<[string, string, QmsRouteKey]> = [
     ['qms-root', QMS_ROUTES.root, 'dashboard'],
     ['qms-dashboard', QMS_ROUTES.dashboard, 'dashboard'],
+    ['qms-rma', QMS_ROUTES.rma, 'rma'],
     ['qms-inspections', QMS_ROUTES.inspections, 'inspections'],
     ['qms-ncr', QMS_ROUTES.ncr, 'ncr'],
     ['qms-capa', QMS_ROUTES.capa, 'capa'],

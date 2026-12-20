@@ -351,3 +351,60 @@
   border-radius: var(--radius-sm, 6px);
   background: var(--muted);
 }
+
+.sw-qms-root .qms-rma-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.sw-qms-root .qms-rma-board section {
+  align-content: start;
+  background: var(--muted);
+}
+
+.sw-qms-root .qms-rma-ticket {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.sw-qms-root .qms-rma-ticket:hover {
+  border-color: var(--ring);
+}
+
+.sw-qms-root .qms-rma-preview {
+  cursor: pointer;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  border: none;
+}
+
+.sw-qms-root .qms-rma-thumb {
+  display: block;
+  width: 64px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+
+.sw-qms-root .qms-rma-canvas {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sw-qms-root .qms-rma-canvas img {
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  background: var(--muted);
+}

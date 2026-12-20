@@ -47,6 +47,7 @@ describe('QMS_WORKBENCH_REGISTRATION contract & privacy', () => {
     const leafPaths = QMS_SHELL_DOMAIN.menus.flatMap((m) => m.children.map((c) => c.path));
     expect(leafPaths).toEqual([
       QMS_ROUTES.dashboard,
+      QMS_ROUTES.rma,
       QMS_ROUTES.inspections,
       QMS_ROUTES.ncr,
       QMS_ROUTES.capa,

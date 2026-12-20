@@ -1,3 +1,4 @@
+import type { QmsRmaCase, QmsRmaExternalReport, QmsRmaSyncEvent } from '../shared/rma';
 import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
 import type { QmsCapabilities } from '../shared/roles';
 import type {
@@ -768,3 +769,67 @@ export async function verifyQmsDecisionProof(
 }
 
 export type { QmsMeasurement };
+
+export type RmaListParams = {
+  severity?: QmsRmaCase['severity'] | '';
+  status?: QmsRmaCase['status'] | '';
+  blameCategory?: QmsRmaCase['blameCategory'] | '';
+  keyword?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type RmaRegistration = Pick<QmsRmaCase,
+  'title' | 'sourceChannel' | 'severity' | 'partCode' | 'serialNo' | 'lotNo' | 'customerRef'> &
+  { partName?: string; linkedPlmIssueCode?: string };
+
+type RmaVersion = Pick<QmsRmaCase, 'id' | 'rowVersion'>;
+export type RmaAnalysis = Pick<QmsRmaCase, 'blameCategory' | 'status' | 'teardownNotes' | 'evidenceMediaJson'>;
+
+export function listRmaCases(params: RmaListParams, signal?: AbortSignal) {
+  return requestJson<QmsPaginatedResult<QmsRmaCase>>(
+    `/api/qmsWorkbench:listRmaCases${buildQuery(params)}`, { signal },
+  );
+}
+
+export function getRmaCase(id: number, signal?: AbortSignal) {
+  return requestJson<{ item: QmsRmaCase; syncEvents: QmsRmaSyncEvent[] }>(
+    `/api/qmsWorkbench:getRmaCase${buildQuery({ id })}`, { signal },
+  );
+}
+
+export function createRmaCase(body: RmaRegistration) {
+  return requestJson<{ item: QmsRmaCase }>('/api/qmsWorkbench:createRmaCase', { method: 'POST', body });
+}
+
+export function updateRmaTeardown(body: RmaVersion & RmaAnalysis) {
+  return requestJson<{ item: QmsRmaCase }>('/api/qmsWorkbench:updateRmaTeardown', { method: 'POST', body });
+}
+
+export function escalateRmaToCapa(body: RmaVersion) {
+  return requestJson<{ item: QmsRmaCase; capa: QmsCapaRecord }>(
+    '/api/qmsWorkbench:escalateRmaToCapa', { method: 'POST', body },
+  );
+}
+
+export function generateRmaExternalReport(body: RmaVersion & Pick<QmsRmaExternalReport, 'rootCauseSummary' | 'preventiveAction'>) {
+  return requestJson<{ report: QmsRmaExternalReport; proofCode: string; proofId: number }>(
+    '/api/qmsWorkbench:generateRmaExternalReport', { method: 'POST', body },
+  );
+}
+
+export function recordRmaStatusSync(body: { id: number; summary: string }) {
+  return requestJson<{ item: QmsRmaSyncEvent }>('/api/qmsWorkbench:recordRmaStatusSync', { method: 'POST', body });
+}
+
+export function syncPlmEscalatedIssues() {
+  return requestJson<{ createdCount: number; deferred: boolean }>(
+    '/api/qmsWorkbench:syncPlmEscalatedIssues', { method: 'POST', body: {} },
+  );
+}
+
+export function backfillPlmQualityIssue(capaId: number) {
+  return requestJson<{ deferred: boolean; idempotent?: boolean }>(
+    '/api/qmsWorkbench:backfillPlmQualityIssue', { method: 'POST', body: { capaId } },
+  );
+}

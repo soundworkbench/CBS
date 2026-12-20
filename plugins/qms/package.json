@@ -22,6 +22,7 @@
     "inspections": "src/client/pages/InspectionsPage.tsx",
     "ncr": "src/client/pages/NcrPage.tsx",
     "proofs": "src/client/pages/DashboardProofsPanel.tsx",
+    "rma": "src/client/pages/RmaPage.tsx",
     "scar": "src/client/pages/ScarPage.tsx",
     "training": "src/client/pages/TrainingPage.tsx"
   },

@@ -6,6 +6,7 @@ const CHUNK_MAP: Record<string, () => Promise<unknown>> = {
   inspections: () => import('../src/client/pages/InspectionsPage'),
   ncr: () => import('../src/client/pages/NcrPage'),
   proofs: () => import('../src/client/pages/DashboardProofsPanel'),
+  rma: () => import('../src/client/pages/RmaPage'),
   scar: () => import('../src/client/pages/ScarPage'),
   training: () => import('../src/client/pages/TrainingPage'),
 };

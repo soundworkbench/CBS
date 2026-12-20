@@ -13,6 +13,7 @@ export const QMS_WORKBENCH_ICON = 'shield-check' as const;
 export const QMS_ROUTES = {
   root: '/qms',
   dashboard: '/qms/dashboard',
+  rma: '/qms/rma',
   inspections: '/qms/inspections',
   ncr: '/qms/ncr',
   capa: '/qms/capa',
@@ -36,6 +37,13 @@ const QMS_SEARCH_CATALOG: readonly QmsSearchEntry[] = [
     path: QMS_ROUTES.dashboard,
     detail: '质量工作台 · 总览指标与待办概览',
     keywords: ['质量总览', '总览', '质量', 'dashboard', 'qms'],
+  },
+  {
+    id: 'qms:rma',
+    label: '客诉客退',
+    path: QMS_ROUTES.rma,
+    detail: '质量总览 · 客诉台账与拆检看板',
+    keywords: ['客诉', '客退', '拆检', '售后', 'rma'],
   },
   {
     id: 'qms:inspections',
@@ -239,6 +247,7 @@ export const QMS_SHELL_DOMAIN = {
       icon: QMS_WORKBENCH_ICON,
       children: [
         { key: 'dashboard', label: '质量总览', path: QMS_ROUTES.dashboard },
+        { key: 'rma', label: '客诉客退', path: QMS_ROUTES.rma },
       ],
     },
     {
