@@ -20,8 +20,11 @@ import {
 import { MembersRolesView } from './MembersRolesView';
 import { RoleMatrixView } from './RoleMatrixView';
 import { TrialAllowlistView } from './TrialAllowlistView';
+import { VaultSecurityGovernancePanel } from './VaultSecurityGovernancePanel';
 
-export type AccessControlTabKey = 'members' | 'allowlist' | 'matrix' | 'audit';
+export type AccessControlTabKey = 'members' | 'allowlist' | 'matrix' | 'audit' | 'security';
+
+const securityTab = { key: 'security', label: '安全防泄密' } as const;
 
 export interface AccessControlPanelProps {
   apiClient?: APIClientLike | null;
@@ -45,14 +48,18 @@ const AccessControlPanelInner: React.FC<{
   onToggleMobileNav?: () => void;
 }> = ({ apiClient, initialTab, section, onToggleMobileNav }) => {
   useAccessControlAuth(apiClient);
-  const { loading, userId, primaryRoleLabel, isAdmin, accessAdminEnabled, capabilities, error } =
+  const { loading, userId, roles, primaryRoleLabel, isAdmin, accessAdminEnabled, capabilities, error } =
     useWorkbenchCapabilities();
 
+  const canViewSecurity = Boolean(userId) && roles.some(role =>
+    ['rd_builder', 'doc_control', 'plm_admin'].includes(role.trim().toLowerCase()));
   const tabsId = useId();
-  const [activeTab, setActiveTab] = useState<AccessControlTabKey>(() => {
+  const [selectedTab, setActiveTab] = useState<AccessControlTabKey>(() => {
+    if (initialTab === 'security') return 'security';
     if (accessAdminEnabled === false) return 'matrix';
     return section ? 'members' : initialTab;
   });
+  const activeTab = selectedTab === 'security' && !canViewSecurity ? 'matrix' : selectedTab;
   const userSelectedTabRef = useRef(false);
   const [auditRefreshSignal, setAuditRefreshSignal] = useState(0);
 
@@ -82,7 +89,14 @@ const AccessControlPanelInner: React.FC<{
     return <AccessAuditLogsView canManageAccess={capabilities.canManageAccess} />;
   }
 
-  const tabs = section ? ACCESS_CONTROL_TABS.filter(tab => tab.key !== 'audit') : ACCESS_CONTROL_TABS;
+  const tabs = ACCESS_CONTROL_TABS.filter(tab => !section || tab.key !== 'audit');
+  if (section && canViewSecurity) tabs.push(securityTab);
+  const standaloneAudit = !section && canViewSecurity && (activeTab === 'audit' || activeTab === 'security');
+  const topTab = standaloneAudit ? 'audit' : activeTab;
+  const selectTab = (key: AccessControlTabKey) => {
+    userSelectedTabRef.current = true;
+    setActiveTab(key);
+  };
   return (
     <section style={section ? { display: 'grid', gap: 16, minWidth: 0 } : panelRootStyle} className={section ? 'grid gap-4' : undefined} data-testid="access-control-panel">
       {!section && <WorkbenchPageHeader title="权限与成员治理台"
@@ -108,7 +122,7 @@ const AccessControlPanelInner: React.FC<{
       <nav aria-label="权限治理子页签" style={{ display: 'flex', alignItems: 'center' }}>
         <TabList aria-label="权限治理视图" style={segmentedBarStyle}>
           {tabs.map((tab) => {
-            const active = activeTab === tab.key;
+            const active = topTab === tab.key;
             return (
               <button
                 key={tab.key}
@@ -119,10 +133,7 @@ const AccessControlPanelInner: React.FC<{
                 aria-controls={`${tabsId}-panel`}
                 data-testid={`access-tab-${tab.key}`}
                 style={segmentBtnStyle(active)}
-                onClick={() => {
-                  userSelectedTabRef.current = true;
-                  setActiveTab(tab.key);
-                }}
+                onClick={() => selectTab(tab.key)}
               >
                 {tab.label}
               </button>
@@ -131,7 +142,18 @@ const AccessControlPanelInner: React.FC<{
         </TabList>
       </nav>
 
-      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${activeTab}`}>
+      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${topTab}`}>
+        {standaloneAudit && (
+          <TabList aria-label="审计范围" style={{ ...segmentedBarStyle, marginBottom: 12 }}>
+            {([{ key: 'audit', label: '操作记录' }, securityTab] as const).map(tab => (
+              <button key={tab.key} type="button" role="tab" aria-selected={activeTab === tab.key}
+                style={segmentBtnStyle(activeTab === tab.key)} onClick={() => selectTab(tab.key)}>
+                {tab.label}
+              </button>
+            ))}
+          </TabList>
+        )}
+        {activeTab === 'security' && canViewSecurity && <VaultSecurityGovernancePanel key={userId} />}
         {activeTab === 'members' && (
           accessAdminEnabled === null ? (
             <div style={bannerStyle('info')} role="status">正在核验权限管理开关…</div>
