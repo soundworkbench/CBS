@@ -1,3 +1,4 @@
+import { supplierQualityDefinitions } from './supplierQuality';
 import { rmaDefinitions } from './rma';
 import type { CollectionOptions } from '@nocobase/database';
 import {
@@ -95,6 +96,7 @@ const definitions: Definition[] = [
     checks: { chk_qms_lot_pct: 'pass_rate_pct BETWEEN 0 AND 100' },
   },
   ...rmaDefinitions,
+  ...supplierQualityDefinitions,
 ];
 
 // Host metadata and PostgreSQL DDL come from the same static, server-owned definitions.

@@ -4,7 +4,7 @@ import type { QmsCapaRecord, QmsPartPlmContext } from '../../shared/types';
 import { QmsAccessError, redactPiiText } from '../access-control';
 
 type PlmAction = 'qmsPartSafetyProfile' | 'plmWhereUsed' | 'qmsCapaCreateEcr' | 'plmEcns' | 'plmDocReleasesSince'
-  | 'qmsEscalatedIssuesSince' | 'qmsCapaBackfillIssue';
+  | 'qmsSupplierRisks' | 'qmsUpsertSupplierRisk' | 'qmsEscalatedIssuesSince' | 'qmsCapaBackfillIssue';
 export type PlmBridge = (name: PlmAction, params: Record<string, unknown>) => Promise<unknown>;
 
 export function requireBridge(bridge?: PlmBridge): PlmBridge {
@@ -24,7 +24,7 @@ export function hostPlmBridge(app: ServerApplication, ctx: ActionContext): PlmBr
       throw new QmsAccessError('PLM_BRIDGE_UNAVAILABLE', 503, `PLM 跨台接口 ${name} 暂不可用`);
     }
     const action = baseAction.clone();
-    const write = name === 'qmsCapaCreateEcr' || name === 'qmsCapaBackfillIssue';
+    const write = name === 'qmsUpsertSupplierRisk' || name === 'qmsCapaCreateEcr' || name === 'qmsCapaBackfillIssue';
     const method = write ? 'POST' : 'GET';
     action.resourceName = 'rdWorkbench';
     action.actionName = name;

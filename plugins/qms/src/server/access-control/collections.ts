@@ -48,6 +48,8 @@ export const QMS_RESTRICTED_REST_COLLECTIONS = [
   'qms_decision_proofs',
   'qms_rma_cases',
   'qms_rma_sync_events',
+  'qms_supplier_scorecards',
+  'qms_supplier_freezes',
 ] as const;
 
 export const qmsAuditLogsCollection: CollectionOptions = {

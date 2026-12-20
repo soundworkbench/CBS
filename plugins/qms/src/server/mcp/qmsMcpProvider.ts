@@ -9,6 +9,8 @@ import { listDecisionProofs, verifyDecisionProof } from '../services/decisionPro
 import { inspectionAnalytics } from '../services/inspectionAnalytics';
 import { getRmaCase, listRmaCases } from '../services/rma';
 import { QMS_RMA_BLAME, QMS_RMA_SEVERITIES, QMS_RMA_STATUSES, type QmsRmaCase } from '../../shared/rma';
+import { listSupplierFreezes } from '../services/supplierFreezes';
+import { listSupplierScorecards } from '../services/supplierScorecards';
 import { listInspections } from '../services/inspections';
 
 export const QMS_MCP_DOMAIN_COVERAGE_MANIFEST = {
@@ -21,8 +23,9 @@ export const QMS_MCP_DOMAIN_COVERAGE_MANIFEST = {
     inspections: ['qms_list_inspections', 'qms_inspection_analytics'],
     rma: ['qms_list_rma', 'qms_get_rma'],
     decision_proofs: ['qms_list_decision_proofs', 'qms_verify_decision_proof'],
+    supplier_quality: ['qms_list_supplier_scorecards', 'qms_list_supplier_freezes'],
   },
-  permanentlyForbidden: ['硬删除', '防爆特采放行', '权限配置', '原件下载', '对外报告签发'],
+  permanentlyForbidden: ['硬删除', '防爆特采放行', '权限配置', '原件下载', '对外报告签发', '优选冻结审批裁决', 'PLM 供应风险写回'],
 } as const;
 
 type Domains = typeof QMS_MCP_DOMAIN_COVERAGE_MANIFEST.domains;
@@ -143,6 +146,18 @@ export function createQmsMcpProvider(db: Database): McpToolProvider {
           byStage: a.byStage, monthlyTrend: a.monthlyTrend, byProductLine: a.byProductLine,
         };
       }),
+      read('qms_list_supplier_scorecards', '分页查询供应商绩效指标与评级', pagination, async args =>
+        page(await listSupplierScorecards(db, args), r => ({
+          id: r.id, periodKey: r.periodKey, lotCount: r.lotCount, passedLotCount: r.passedLotCount,
+          lotPassRatePct: r.lotPassRatePct, sampleQty: r.sampleQty, defectQty: r.defectQty, dppm: r.dppm,
+          scarTotal: r.scarTotal, scarOnTimeCount: r.scarOnTimeCount, scarOnTimeRatePct: r.scarOnTimeRatePct,
+          compositeScore: r.compositeScore, grade: r.grade, trustLevel: r.trustLevel, plmRiskLevel: r.plmRiskLevel,
+        }))),
+      read('qms_list_supplier_freezes', '分页查询供应商预警及优选冻结审批状态', pagination, async args =>
+        page(await listSupplierFreezes(db, args), r => ({
+          id: r.id, scorecardId: r.scorecardId, targetRiskLevel: r.targetRiskLevel, freezePreferred: r.freezePreferred,
+          status: r.status, plmSyncStatus: r.plmSyncStatus, plmRiskId: r.plmRiskId, proofId: r.proofId,
+        }))),
       read('qms_list_rma', '分页查询客退状态与证据目录', rmaQuery, async args =>
         page(await listRmaCases(db, args), projectRma)),
       read('qms_get_rma', '按 ID 查询客退详情与证据目录', proofLookup, async args => {

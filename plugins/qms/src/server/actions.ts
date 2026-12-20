@@ -2,6 +2,7 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
   QMS_AUDIT_READ_ROLES,
+  QMS_HOST_ADMIN_ROLES,
   QMS_ALL_ACCESS_ROLES,
   QMS_INSPECTION_READ_ROLES,
   QMS_INSPECTION_WRITE_ROLES,
@@ -28,6 +29,9 @@ import {
   createRmaCase, escalateRmaToCapa, generateRmaExternalReport, getRmaCase,
   listRmaCases, recordRmaStatusSync, updateRmaTeardown,
 } from './services/rma';
+import { listPlmSupplierRisks } from './plm-bridge/supplierRisk';
+import { createSupplierFreeze, decideSupplierFreeze, listSupplierFreezes } from './services/supplierFreezes';
+import { computeSupplierScorecards, getSupplierScorecard, listSupplierScorecards } from './services/supplierScorecards';
 import { syncPlmDocReleases } from './plm-bridge/training';
 import { getDecisionProof, listDecisionProofs, verifyDecisionProof } from './services/decisionProof';
 import { createFirstLotTrack, listFirstLotTracks, verifyFirstLotTrack } from './services/firstLot';
@@ -144,6 +148,16 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
   }
 
   return {
+    computeSupplierScorecards: inspectionAction('POST', (p, actor) => computeSupplierScorecards(db, actor, p)),
+    listSupplierScorecards: inspectionAction('GET', q => listSupplierScorecards(db, q)),
+    getSupplierScorecard: inspectionAction('GET', async q => ({ item: await getSupplierScorecard(db, q) })),
+    listSupplierFreezes: inspectionAction('GET', q => listSupplierFreezes(db, q)),
+    createSupplierFreeze: inspectionAction('POST', async (p, actor) => ({ item: await createSupplierFreeze(db, actor, p) }), 201),
+    decideSupplierFreeze: inspectionAction('POST', async (p, actor, ctx) => ({
+      item: await decideSupplierFreeze(db, actor, p, bridgeFor(ctx)),
+    }), 200, [...QMS_HOST_ADMIN_ROLES, 'qms_admin']),
+    listPlmSupplierRisks: inspectionAction('GET', (q, actor, ctx) => listPlmSupplierRisks(q, bridgeFor(ctx))),
+
     listRmaCases: inspectionAction('GET', q => listRmaCases(db, q)),
     getRmaCase: inspectionAction('GET', q => getRmaCase(db, q)),
     createRmaCase: inspectionAction('POST', async (p, actor, ctx) => ({
