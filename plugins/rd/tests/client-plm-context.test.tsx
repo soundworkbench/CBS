@@ -233,10 +233,13 @@ describe('PLM subtab request ownership', () => {
     expect(api.fetchPlmRequirements).toHaveBeenCalledTimes(2);
   });
 
-  it('opens drawing diff directly and caches the vault, lock and package lists separately', async () => {
-    window.history.replaceState(null, '', '/rd/plm#plm/cad?subTab=drawing_diff');
+  it('opens merge review directly and caches the vault and release package lists separately', async () => {
+    window.history.replaceState(null, '', '/rd/plm#plm/cad?subTab=merge_review');
     const { container } = render(<RoutedPlm />);
-    await waitFor(() => expect(container.querySelector('[data-plm-drawing-diff-mount]')).toBeTruthy());
+    await waitFor(() => {
+      expect(container.querySelector('[data-plm-subtab="merge_review"][aria-selected="true"]')).toBeTruthy();
+      expect(container.querySelector('section[aria-label="图纸包会签"]')).toBeTruthy();
+    });
     for (const fetcher of [api.fetchPlmParts, api.fetchPlmVaultFiles, api.fetchPlmReleasePkgs]) {
       expect(fetcher).not.toHaveBeenCalled();
     }
@@ -245,15 +248,30 @@ describe('PLM subtab request ownership', () => {
     await waitFor(() => expect(api.fetchPlmVaultFiles).toHaveBeenCalledExactlyOnceWith({ page: 1, pageSize: 50 }));
     expect(api.fetchPlmParts).not.toHaveBeenCalled();
     expect(api.fetchPlmReleasePkgs).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '检入锁' }));
-    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenCalledExactlyOnceWith({ page: 1, pageSize: 100 }));
-    fireEvent.click(container.querySelector('[data-plm-subtab="packages"]')!);
+
+    fireEvent.click(container.querySelector('[data-plm-subtab="history_baseline"]')!);
     await waitFor(() => expect(api.fetchPlmReleasePkgs).toHaveBeenCalledTimes(1));
+    expect(api.fetchPlmParts).not.toHaveBeenCalled();
+
     await act(async () => fireEvent.click(container.querySelector('[data-plm-subtab="vault"]')!));
-    await act(async () => fireEvent.click(container.querySelector('[data-plm-subtab="packages"]')!));
+    await act(async () => fireEvent.click(container.querySelector('[data-plm-subtab="history_baseline"]')!));
     expect(api.fetchPlmVaultFiles).toHaveBeenCalledTimes(1);
-    expect(api.fetchPlmParts).toHaveBeenCalledTimes(1);
     expect(api.fetchPlmReleasePkgs).toHaveBeenCalledTimes(1);
+    expect(api.fetchPlmParts).not.toHaveBeenCalled();
+
+    cleanup();
+    clearSwrCache();
+    vi.mocked(api.fetchPlmVaultFiles).mockClear();
+    vi.mocked(api.fetchPlmReleasePkgs).mockClear();
+
+    window.history.replaceState(null, '', '/rd/plm#plm/cad?subTab=drawing_diff');
+    const legacy = render(<RoutedPlm />);
+    await waitFor(() => {
+      expect(legacy.container.querySelector('[data-plm-subtab="vault"][aria-selected="true"]')).toBeTruthy();
+      expect(api.fetchPlmVaultFiles).toHaveBeenCalledExactlyOnceWith({ page: 1, pageSize: 50 });
+    });
+    expect(api.fetchPlmParts).not.toHaveBeenCalled();
+    expect(api.fetchPlmReleasePkgs).not.toHaveBeenCalled();
   });
 });
 
