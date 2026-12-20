@@ -489,3 +489,28 @@
 .sw-shell-root .sw-mcp-tool-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .sw-shell-root .sw-mcp-tool-names { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .sw-shell-root .sw-mcp-tool-desc { margin: 0; font-size: 12px; color: var(--muted-foreground, var(--sw-muted-text)); }
+
+.sw-shell-root .sw-modal.sw-admin-dialog { width: min(880px, calc(100vw - 24px)); }
+.sw-shell-root .sw-admin-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sw-shell-root .sw-admin-grow { flex: 1 1 200px; min-width: 160px; }
+.sw-shell-root .sw-admin-pk { position: relative; flex-shrink: 0; }
+.sw-shell-root .sw-admin-pk-btn {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 6px;
+  height: 36px; min-width: 120px; max-width: 196px; padding: 0 10px; font-size: 13px;
+  border: 1px solid var(--border, var(--sw-border)); border-radius: 8px; background: var(--background, var(--sw-surface));
+}
+.sw-shell-root .sw-admin-pk-btn:hover, .sw-shell-root .sw-admin-opt:hover { background: var(--accent, var(--sw-hover)); }
+.sw-shell-root .sw-admin-lb {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; min-width: 100%; max-height: 220px;
+  overflow-y: auto; padding: 4px; border: 1px solid var(--border, var(--sw-border)); border-radius: 8px;
+  background: var(--popover, var(--sw-surface)); box-shadow: 0 6px 20px var(--sw-shadow); display: flex; flex-direction: column; gap: 2px;
+}
+.sw-shell-root .sw-admin-opt { display: flex; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; white-space: nowrap; }
+.sw-shell-root .sw-admin-opt[aria-selected="true"] { background: var(--sw-accent-soft, var(--accent)); color: var(--primary, var(--sw-accent)); font-weight: 600; }
+.sw-shell-root .sw-admin-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.sw-shell-root .sw-admin-col { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.sw-shell-root .sw-admin-sm { flex: 0 1 150px; }
+.sw-shell-root .sw-admin-err { padding: 8px 10px; border: 1px solid var(--destructive, var(--sw-danger)); border-radius: 8px; font-size: 12px; color: var(--destructive, var(--sw-danger)); }
+.sw-shell-root .sw-admin-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.sw-shell-root .sw-admin-kpi { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border, var(--sw-border)); border-radius: 8px; background: var(--muted, var(--sw-muted-surface)); }
+.sw-shell-root .sw-admin-kpi strong { font-size: 20px; line-height: 1.2; font-weight: 600; }
