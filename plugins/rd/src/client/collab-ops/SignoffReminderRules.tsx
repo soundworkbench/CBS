@@ -4,18 +4,39 @@ import { Button, Switch, Table, TableBody, TableCell, TableHead, TableHeader, Ta
 import { requestAction } from '../api/workbenchApi';
 import { cardContainerStyle, COLLAB_BORDER } from './collabStyles';
 
-interface Rule { taskAssignment?: boolean; taskDryRun?: boolean; immediate: boolean; daily: boolean; workdaysOnly: boolean; dry_run: boolean; version: number }
+interface Rule {
+  departmentNotice?: { enabled: boolean; dry_run: boolean };
+  taskAssignment?: boolean; taskDryRun?: boolean; immediate: boolean; daily: boolean;
+  workdaysOnly: boolean; dry_run: boolean; version: number;
+}
 interface Log extends Rule {
-  id: string; time: string; operator: string; trigger?: 'immediate' | 'daily' | 'manual';
+  id: string; time: string; operator: string; trigger?: keyof typeof triggers;
+  departmentCount?: number; departments?: string[]; subject?: string; summary?: string; suppressed?: number;
   pending: number; sent: number; skipped: number; failed: number; ecrNo?: string;
 }
-interface Settings { taskEnabled?: boolean; enabled: boolean; rule: Rule; logs?: Log[] }
+interface Settings { departmentEnabled?: boolean; taskEnabled?: boolean; enabled: boolean; rule: Rule; logs?: Log[] }
 const labels = { immediate: '发起会签时提醒', daily: '定时催办（北京时间 09:00）', dry_run: '仅预演' };
-const triggers = { immediate: '发起会签', daily: '定时催办', manual: '手动执行' };
+const triggers = { immediate: '发起会签', daily: '定时催办', manual: '手动执行', department: '部门通告', delivery: '通告回执' };
 const frequency = (workdaysOnly: boolean) => workdaysOnly ? '仅工作日' : '每日';
 const optionRow: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 16 };
 const optionLabel: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 8 };
 const heading: React.CSSProperties = { margin: 0, fontWeight: 600, fontSize: 14 };
+
+function logSummary(log: Log) {
+  if (log.trigger === 'department') {
+    return [log.ecrNo, log.subject, log.departmentCount + ' 个部门', log.departments?.join('、'), log.summary]
+      .filter(Boolean).join(' · ');
+  }
+  if (log.trigger) {
+    return [log.ecrNo, log.trigger !== 'delivery' && '待签 ' + log.pending,
+      log.suppressed && '预演回执 ' + log.suppressed,
+      '发送 ' + log.sent, '跳过 ' + log.skipped, '失败 ' + log.failed].filter(Boolean).join(' · ');
+  }
+  const notice = log.departmentNotice;
+  return '即时' + (log.immediate ? '开启' : '关闭') + ' · 定时' +
+    (log.daily ? '开启（' + frequency(log.workdaysOnly ?? false) + '）' : '关闭') +
+    (notice ? ' · 部门通告' + (notice.enabled ? '开启' : '关闭') + (notice.dry_run ? '（仅预演）' : '（允许发送）') : '');
+}
 
 export function SignoffReminderRules({ client }: { client: APIClientLike | null }) {
   const [state, setState] = useState<Settings>();
@@ -23,6 +44,7 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const logs = Array.isArray(state?.logs) ? state.logs : [];
+  const notice = draft?.departmentNotice ?? { enabled: false, dry_run: true };
   async function load(mode: 'read' | 'save' | 'preview', signal?: AbortSignal) {
     setBusy(true);
     setMessage('');
@@ -74,6 +96,20 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
           </label>)}
         </div>
       </fieldset>
+      <h3 style={heading}>工程变更签批后部门通告</h3>
+      <div style={optionRow}>
+        <label style={optionLabel}>
+          <Switch aria-label="启用部门通告" checked={notice.enabled} disabled={busy}
+            onCheckedChange={enabled => setDraft({ ...draft, departmentNotice: { ...notice, enabled } })} />启用
+        </label>
+        <label style={optionLabel}>
+          <Switch aria-label="部门通告仅预演" checked={notice.dry_run} disabled={busy}
+            onCheckedChange={dry_run => setDraft({ ...draft, departmentNotice: { ...notice, dry_run } })} />仅预演
+        </label>
+        <span>{!state.departmentEnabled ? '环境开关已关闭，仅记录预演'
+          : !notice.enabled || notice.dry_run ? '全部会签通过后仅记录预演'
+          : '全部会签通过后，向所选部门的在职绑定成员发送一次站内通告'}</span>
+      </div>
       <h3 style={heading}>研发任务</h3>
       <div style={optionRow}>
         <label style={optionLabel}>
@@ -104,10 +140,7 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
             <TableCell>{log.operator}</TableCell>
             <TableCell>{log.trigger ? triggers[log.trigger] : '配置更新'}</TableCell>
             <TableCell>{log.dry_run ? '预演' : '受控发送'}</TableCell>
-            <TableCell>{log.trigger
-              ? [log.ecrNo, '待签 ' + log.pending, '发送 ' + log.sent, '跳过 ' + log.skipped, '失败 ' + log.failed].filter(Boolean).join(' · ')
-              : '即时' + (log.immediate ? '开启' : '关闭') + ' · 定时' +
-                (log.daily ? '开启（' + frequency(log.workdaysOnly ?? false) + '）' : '关闭')}</TableCell>
+            <TableCell>{logSummary(log)}</TableCell>
           </TableRow>)}
         </TableBody></Table>
       </div>
