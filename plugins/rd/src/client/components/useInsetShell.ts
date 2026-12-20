@@ -101,7 +101,7 @@ function matchesLink(actual: Link, expected: Link) {
 
 function hasNavigation(
   payload: unknown,
-  capabilities: Pick<WorkbenchCapabilities, 'canManageAccess' | 'canViewBlueprint'> & {
+  capabilities: Pick<WorkbenchCapabilities, 'canManageAccess'> & {
     canManageGovernance?: boolean;
     roles?: readonly string[];
   },
@@ -122,6 +122,7 @@ function hasNavigation(
       if (!('children' in menu) || !menu.children?.length) {
         return !group.children?.length;
       }
+      // Bootstrap can add owner-only children alongside the required static links.
       return Array.isArray(group.children) && menu.children.every((child) =>
         group.children.some((entry: Link) => matchesLink(entry, child)));
     });
@@ -157,10 +158,8 @@ export function useShellNavigation(slot: HTMLElement | null, apiClient: APIClien
   // 插槽一旦有内容，外壳就会隐藏已展开的菜单。权限加载期间保留当前会话的完整菜单。
   if (viewer) {
     if (profile.loading) {
-      return hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: false, canManageGovernance: false })
-        || hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: true, canManageGovernance: false })
-        || hasNavigation(viewer.bootstrap, { canManageAccess: false, canViewBlueprint: true, canManageGovernance: true })
-        || hasNavigation(viewer.bootstrap, { canManageAccess: true, canViewBlueprint: true, canManageGovernance: true });
+      return hasNavigation(viewer.bootstrap, { canManageAccess: false })
+        || hasNavigation(viewer.bootstrap, { canManageAccess: true });
     }
     return profile.userId === viewer.viewerKey
       && hasNavigation(viewer.bootstrap, { ...profile.capabilities, roles: profile.roles });

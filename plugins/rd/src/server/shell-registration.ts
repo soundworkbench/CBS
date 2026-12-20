@@ -3,12 +3,14 @@ import { resolveSafeUserDisplayName } from './mcp/key-service';
 import type { Database } from '@nocobase/database';
 import { hasFinancialViewRole } from '../shared/access-control/types';
 import {
+  RD_PRE_RESEARCH_LINK,
   RD_SHELL_DOMAIN,
   registerRdNavigation,
   type RdShellRegistry,
   type ShellActorContext,
 } from '../shared/shell-domain';
 import { queryCanonicalDbRoles } from './access-control/auth-resolver';
+import { isPreResearchOwner, personalOwnerIdentity } from './pre-research/auth';
 import { selectRows, type Row } from './part-selector/db';
 import {
   catalogId, CATALOG_ID_MAX_LENGTH, CATALOG_ID_PATTERN, CATALOG_ID_TRIM_CHARS,
@@ -240,6 +242,20 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
   // A separate application proxy is passed to each plugin. The shell keys the registry by the shared resource manager.
   const registry = resourceManager && runtime[registryKey]?.get(resourceManager);
   return registerRdNavigation(registry, {
+    async resolveMenus(ctx, menus) {
+      try {
+        const uid = ctx.userId?.trim();
+        if (!uid) return menus;
+        const identity = await personalOwnerIdentity(db, uid);
+        if (!isPreResearchOwner({ userId: uid, ...identity })) return menus;
+        return menus.map(group => group.key !== 'plan' ? group : {
+          ...group,
+          children: [...(group.children ?? []), { ...RD_PRE_RESEARCH_LINK }],
+        });
+      } catch {
+        return menus;
+      }
+    },
     async searchAdapter(query, signal?: AbortSignal, context?: ShellActorContext) {
       if (signal?.aborted) return [];
       const term = sanitizeEngineeringText(query).toLowerCase();

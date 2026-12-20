@@ -130,6 +130,7 @@ declare module '@nocobase/server' {
 
   export interface Application {
     db: Database;
+    resourceManager: object;
     resourcer: {
       define(options: {
         name: string;

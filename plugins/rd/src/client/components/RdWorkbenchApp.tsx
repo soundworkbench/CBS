@@ -114,9 +114,7 @@ function RdWorkbenchView({
   const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null);
   const sharedShell = rootElement?.closest('.sw-shell-root');
   const { slot, shellCollapsed, shellTheme } = useInsetShell(sharedShell);
-  // The shell renders bootstrap menus, so use its inset slot for the owner-only link.
-  const shellNavigation = useShellNavigation(embedded ? null : slot, apiClient, currentUser?.id)
-    && !preResearchAccess.allowed;
+  const shellNavigation = useShellNavigation(embedded ? null : slot, apiClient, currentUser?.id);
   const inInset = slot !== null;
   const enableCommandPalette = rootElement !== null && !sharedShell;
   const openCommandPalette = enableCommandPalette ? () => setCommandPaletteOpen(true) : undefined;
@@ -216,6 +214,12 @@ function RdWorkbenchView({
     handleToggleMobileNav,
     handleNavigateToPlm,
   } = useWorkbenchRouter(initialNav, closeSheet);
+
+  useEffect(() => {
+    if (!sharedShell || nav !== 'overview' || window.location.pathname === '/blueprint/plm') return;
+    window.history.replaceState(window.history.state, '', '/blueprint/plm');
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  }, [sharedShell, nav]);
 
   const canAccessGovernance = hasRdGovernanceRole(roles) || capabilities.canManageAccess === true;
   const lastRdRouteRef = useRef<{ nav: NavKey; pathname: string; search: string; hash: string } | null>(null);
@@ -629,6 +633,7 @@ function RdWorkbenchView({
                 navigatePath={navigatePath}
               />
             ) : nav === 'overview' ? (
+              rootElement && !sharedShell &&
               <OverviewView onToggleMobileNav={inInset ? undefined : handleToggleMobileNav} onBack={handleBackFromOverview} />
             ) : nav === 'projects' && projectDetailId ? (
               loadError && !snapshot ? (

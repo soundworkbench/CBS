@@ -1,4 +1,5 @@
 import type { ViewerScope } from '@soundworkbench/workbench-kit/viewer';
+import type { ResolveWorkbenchMenus } from '../../../workbench-shell/src/shared/registration';
 import { RD_BLUEPRINT_ROLES, type WorkbenchCapabilities } from './access-control/types';
 import { GTM_SUB_TAB_LABELS } from './gtm/types';
 
@@ -146,12 +147,15 @@ export const RD_SHELL_DOMAIN = {
     },
   ] as readonly RdShellMenuGroup[],
   settings: [
-    { key: 'overview', label: '系统蓝图', path: '/plm/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
     {
       key: 'admin', label: '产品台配置', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
       meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
     },
   ],
+} as const;
+
+export const RD_PRE_RESEARCH_LINK = {
+  key: 'plan-pre-research', label: '技术预研', path: '/plm/planning/pre-research',
 } as const;
 
 export function buildRdShellDomain(includePreResearch = false): typeof RD_SHELL_DOMAIN {
@@ -160,9 +164,7 @@ export function buildRdShellDomain(includePreResearch = false): typeof RD_SHELL_
     ...RD_SHELL_DOMAIN,
     menus: RD_SHELL_DOMAIN.menus.map(group => group.key !== 'plan' ? group : {
       ...group,
-      children: [...group.children, {
-        key: 'plan-pre-research', label: '技术预研', path: '/plm/planning/pre-research',
-      }],
+      children: [...group.children, { ...RD_PRE_RESEARCH_LINK }],
     }),
   };
 }
@@ -170,7 +172,6 @@ export function buildRdShellDomain(includePreResearch = false): typeof RD_SHELL_
 // 个人权限仅用于当前页面的回退导航及接管核验。
 export function rdSettingsNavigation({
   canManageAccess,
-  canViewBlueprint = true,
   canManageGovernance = false,
   roles,
 }: Pick<WorkbenchCapabilities, 'canManageAccess'> &
@@ -181,7 +182,7 @@ export function rdSettingsNavigation({
   const allowGovernance = canManageGovernance === true || hasRdGovernanceRole(roles) || canManageAccess === true;
   return {
     menus: RD_SHELL_DOMAIN.menus,
-    settings: RD_SHELL_DOMAIN.settings.filter(({ key }) => key === 'admin' ? allowGovernance : canViewBlueprint === true),
+    settings: allowGovernance ? RD_SHELL_DOMAIN.settings : [],
   };
 }
 
@@ -209,6 +210,7 @@ export interface ShellActorContext {
 }
 
 interface ShellAdapters {
+  resolveMenus?: ResolveWorkbenchMenus;
   prefetch?: (path: string) => Promise<void>;
   searchAdapter?: (query: string, signal?: AbortSignal, context?: ShellActorContext) => Promise<ShellSearchResult[]>;
   pendingCountAdapter?: (context?: ShellActorContext) => Promise<ShellPendingSummary>;
@@ -237,7 +239,8 @@ export function registerRdNavigation(registry?: RdShellRegistry, adapters: Shell
       return registry.register({ ...buildRdShellDomain(includePreResearch), ...adapters });
     } catch {
       // 旧版严格校验不接受 settings 和 children，保留本地侧栏及原服务端适配器。
-      if (!registered()) return registry.register({ ...legacyDomain, ...adapters });
+      const { resolveMenus: _resolveMenus, ...legacyAdapters } = adapters;
+      if (!registered()) return registry.register({ ...legacyDomain, ...legacyAdapters });
     }
   } catch {
     // 可选外壳不可用时仍须加载研发路由。

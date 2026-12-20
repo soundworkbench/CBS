@@ -94,6 +94,8 @@ import { createTechTreeActions } from './tech-tree/actions';
 import { ensureTechTreeTables } from './tech-tree/ddl';
 import { createMcpActions, ensureMcpTables, MCP_ALL_ACTION_NAMES } from './mcp';
 import { serverMcpRegistry } from '../../../workbench-shell/src/shared/mcp-registry';
+import { serverBlueprintRegistry } from '../../../workbench-shell/src/shared/server-registry';
+import { buildRdBlueprintSpec } from './blueprint/rd-blueprint-spec';
 import { createRdMcpProvider } from './mcp/shell-mcp-provider';
 import { createTestMgmtActions } from './test-mgmt/actions';
 import {
@@ -149,6 +151,7 @@ export class PluginRdWorkbenchServer extends Plugin {
   });
   private bootstrapInFlight: Promise<void> | null = null;
   private unregisterShell?: () => void;
+  private unregisterBlueprint?: () => void;
   private unregisterMcp?: () => void;
   private stopReminders?: () => void;
   private lifecycleHooksRegistered = false;
@@ -157,6 +160,7 @@ export class PluginRdWorkbenchServer extends Plugin {
   private registerShell(): void {
     const { resourceManager } = this.app;
     if (this.disabled || !resourceManager) return;
+    this.unregisterBlueprint ??= serverBlueprintRegistry(this.app).register(buildRdBlueprintSpec());
     this.unregisterMcp ??= serverMcpRegistry({ resourceManager }).register(createRdMcpProvider(this.db, this.readCache));
     this.unregisterShell ??= registerRdShellDomain(resourceManager, this.db);
   }
@@ -822,6 +826,8 @@ export class PluginRdWorkbenchServer extends Plugin {
 
   async afterDisable(): Promise<void> {
     this.disabled = true;
+    this.unregisterBlueprint?.();
+    this.unregisterBlueprint = undefined;
     this.unregisterMcp?.();
     this.unregisterMcp = undefined;
     this.stopReminders?.();
