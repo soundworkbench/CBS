@@ -88,7 +88,7 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
   const [recordType, setRecordType] = useState<GtmFirstOrderRecordType>('lighthouse_order');
   const [orderSlot, setOrderSlot] = useState<GtmOrderSlot>('1');
   const [customerSegmentLabel, setCustomerSegmentLabel] = useState('');
-  const [productLine, setProductLine] = useState('示例光学设备');
+  const [productLine, setProductLine] = useState('');
   const [funnelStage, setFunnelStage] = useState<GtmFunnelStage>('first_three_lighthouse');
   const [isExistingCustomer, setIsExistingCustomer] = useState(true);
   const [outcome, setOutcome] = useState<GtmOrderOutcome>('won');
@@ -187,6 +187,7 @@ export const GtmFirstOrdersPanel: React.FC<GtmFirstOrdersPanelProps> = ({
         product_line: productLine.trim(),
       });
       setCustomerSegmentLabel('');
+      setProductLine('');
       setReasonDetail('');
       setCreateOpen(false);
       await loadOrders();

@@ -34,6 +34,10 @@ it.each([false, true])('offers entry and opens this month for an empty personal 
   const onFetchSummary = vi.fn().mockResolvedValue({ ...week, period: 'month' });
   render(<TimesheetView currentUserId="fixture" isAdmin={isAdmin} initialList={emptyList}
     initialSummary={week} onFetchSummary={onFetchSummary} />);
+  if (isAdmin) {
+    expect(await screen.findByText('本周总计工时')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '日常填报' }));
+  }
   expect(screen.queryByRole('table', { name: '近期工时填报明细' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '填报工时' }));
   expect(document.activeElement).toBe(screen.getByLabelText('工时发生日期'));
