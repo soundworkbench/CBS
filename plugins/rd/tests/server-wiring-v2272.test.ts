@@ -16,7 +16,9 @@ import { INSIGHTS_SUB_TAB_LABELS } from '../src/client/components/InsightsView';
 import { NAV_GROUPS } from '../src/client/components/Sidebar';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
 import { PLM_PARTS_TAB_LABELS, PLM_TAB_LABELS } from '../src/client/plm/PlmView';
-import { RD_BLUEPRINT_ROLES, RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
+import { RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
+import { serverBlueprintRegistry, serverWorkbenchRegistry } from '../../workbench-shell/src/shared/server-registry';
+import { workbenchDomainSchema } from '../../workbench-shell/src/shared/registration';
 import { ACCESS_CONTROL_ACTION_NAMES } from '../src/server/access-control/actions';
 import { ACCESS_CONTROL_DDL_STATEMENTS } from '../src/server/access-control/collections';
 import {
@@ -198,6 +200,38 @@ describe('2.2.72 production wiring', () => {
     expect(result.body).toMatchObject({ data: { baselineTag: 'PDCP-BL1', frozenByUserId: '7' } });
   });
 
+  it('resolves the planning menu per owner without mutating the registered domain', async () => {
+    vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '17,synthetic-owner');
+    const host = createHost();
+    const registry = serverWorkbenchRegistry(host);
+    const findOne = vi.fn().mockResolvedValueOnce({ username: 'synthetic-owner' })
+      .mockResolvedValueOnce({ username: 'synthetic-member' })
+      .mockRejectedValueOnce(new Error('directory unavailable'));
+    host.collections.set('users', { name: 'users', model: { findOne } });
+    await host.plugin.load();
+    const { resolveMenus, menus } = registry.getSnapshot()[0]!;
+    const original = structuredClone(menus);
+    const resolve = (userId: string, roles = ['admin']) => resolveMenus!({ userId, roles }, menus);
+    expect(await resolve(' ')).toBe(menus);
+    expect(findOne).not.toHaveBeenCalled();
+    const named = await resolve('18', ['rd_member']);
+    expect(findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { id: '18' } }));
+    expect(await resolve('19')).toBe(menus);
+    expect(await resolve('18')).toBe(menus);
+    const plan = original.find(group => group.key === 'plan')!;
+    const expected = original.map(group => group !== plan ? group : {
+      ...group, children: [...plan.children!, {
+        key: 'plan-pre-research', label: '技术预研', path: '/plm/planning/pre-research',
+      }],
+    });
+    expect(named).toEqual(expected);
+    expect(await resolve('17')).toEqual(expected);
+    expect(workbenchDomainSchema.safeParse({ ...RD_SHELL_DOMAIN, menus: named }).success).toBe(true);
+    expect(menus).toEqual(original);
+    expect(menus).toEqual(RD_SHELL_DOMAIN.menus);
+    await host.plugin.afterDisable();
+  });
+
   it('registers one shell domain with zero-PII outputs and unregisters on disable', async () => {
     type Registration = Parameters<RdShellRegistry['register']>[0];
     const host = createHost();
@@ -211,10 +245,14 @@ describe('2.2.72 production wiring', () => {
     await host.plugin.load();
     await host.plugin.load();
     expect(register).toHaveBeenCalledTimes(1);
+    const blueprints = serverBlueprintRegistry(host);
+    expect(blueprints.listSummaries()).toEqual([expect.objectContaining({
+      id: 'plm', name: '产品工作台系统蓝图', version: 'v6.0', moduleCount: 5, architectureBlocksCount: 6,
+    })]);
+    expect(blueprints.get('plm')?.updatedAt).toBe('2026-12-21');
     const [domain] = registrations;
     expect(domain).toMatchObject(RD_SHELL_DOMAIN);
     expect(domain).toHaveProperty('settings', [
-      { key: 'overview', label: '系统蓝图', path: '/plm/overview', scope: 'workbench', section: 'tools', icon: 'map', requiredRoles: [...RD_BLUEPRINT_ROLES] },
       { key: 'admin', label: '产品台配置', path: '/plm/admin', scope: 'workbench', section: 'admin', icon: 'shield',
         meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES] },
     ]);
@@ -243,6 +281,7 @@ describe('2.2.72 production wiring', () => {
     await host.plugin.afterDisable();
     expect(unregister).toHaveBeenCalledTimes(1);
     expect(registrations).toHaveLength(0);
+    expect(blueprints.get('plm')).toBeNull();
   });
 
   it('retains search and pending adapters when a strict earlier host rejects nested menus', async () => {

@@ -86,7 +86,10 @@ export function governanceItems({
     canManageGovernance?: boolean;
     roles?: readonly string[];
   }) {
-  return rdSettingsNavigation({ canManageAccess, canViewBlueprint, canManageGovernance, roles }).settings.map(({ key, label, path }) => ({
+  const settings = rdSettingsNavigation({ canManageAccess, canManageGovernance, roles }).settings;
+  // Only the standalone sidebar needs the local blueprint page.
+  const overview = { id: 'overview', navKey: 'overview', label: '系统蓝图', path: '/plm/overview' } as const;
+  return [...(canViewBlueprint ? [overview] : []), ...settings.map(({ key, label, path }) => ({
     id: key, navKey: key, label, path,
-  }));
+  }))];
 }

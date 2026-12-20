@@ -425,12 +425,12 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
       expect(RD_SHELL_DOMAIN.menus).toHaveLength(4);
       const settingKeys = RD_SHELL_DOMAIN.settings.map((s) => s.key as string);
       expect(settingKeys).not.toContain('mcp');
-      expect(settingKeys).toEqual(['overview', 'admin']);
+      expect(settingKeys).toEqual(['admin']);
       const viewerNav = rdSettingsNavigation({
         canManageAccess: false,
         canViewBlueprint: true,
       });
-      expect(viewerNav.settings.map((s) => s.key)).toEqual(['overview']);
+      expect(viewerNav.settings.map((s) => s.key)).toEqual([]);
       const nonBlueprintNav = rdSettingsNavigation({
         canManageAccess: false,
         canViewBlueprint: false,

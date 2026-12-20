@@ -128,10 +128,9 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     ]);
 
     expect(RD_SHELL_DOMAIN.settings.map((s) => [s.key, s.label, s.path, s.section, s.icon])).toEqual([
-      ['overview', '系统蓝图', '/plm/overview', 'tools', 'map'],
       ['admin', '产品台配置', '/plm/admin', 'admin', 'shield'],
     ]);
-    expect(RD_SHELL_DOMAIN.settings[1]).toMatchObject({
+    expect(RD_SHELL_DOMAIN.settings[0]).toMatchObject({
       meta: '5 项', consolidatesSystemKeys: ['audit'], requiredRoles: [...RD_GOVERNANCE_ROLES],
     });
     expect(RD_SHELL_DOMAIN.settings.map(s => resolveNavItemPath({ ...s, id: s.key, navKey: s.key })))

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSwrCache } from '../src/client/api/routeCache';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { Sidebar } from '../src/client/components/Sidebar';
-import { RD_SHELL_DOMAIN, rdSettingsNavigation } from '../src/shared/shell-domain';
+import { buildRdShellDomain, RD_SHELL_DOMAIN, rdSettingsNavigation } from '../src/shared/shell-domain';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import { setAccessControlApiClient } from '../src/client/access-control';
 import { governanceItems, NAV_GROUPS } from '../src/client/components/workbenchNavigation';
@@ -58,6 +58,8 @@ describe('研发工作台搜索与导航', () => {
         const shortcut = new KeyboardEvent('keydown', { key: 'k', ...modifier, cancelable: true });
         await act(async () => { window.dispatchEvent(shortcut); });
         expect(shortcut.defaultPrevented).toBe(!mounted);
+        // Flush the lazy palette import triggered by the shortcut before checking its dialog.
+        await act(async () => { await vi.dynamicImportSettled(); });
         await vi.waitFor(() => {
           expect(Boolean(host.querySelector('[aria-label="全局快捷命令面板"]'))).toBe(!mounted);
         });
@@ -157,7 +159,7 @@ describe('研发工作台搜索与导航', () => {
     }
   });
 
-  function mountInset() {
+  function mountInset(owner = false) {
     const shell = document.body.appendChild(document.createElement('div'));
     shell.className = 'sw-shell-root sw-shell-inset';
     const sidebar = shell.appendChild(document.createElement('aside'));
@@ -170,6 +172,7 @@ describe('研发工作台搜索与导航', () => {
     const request = vi.fn(async (config: { url: string }) => {
       const id = hostContext.userId;
       if (config.url === 'workbenchShell:bootstrap') return bootstrap(config);
+      if (config.url === 'rdWorkbench:preResearchAccess') return { data: { data: { allowed: owner } } };
       if (config.url === 'auth:check') return { data: { data: { id, roles } } };
       return { data: { data: { userId: id, roles, ...computeWorkbenchCapabilities(roles) } } };
     });
@@ -179,7 +182,7 @@ describe('研发工作台搜索与导航', () => {
       hostContext.userId = id;
       await act(async () => root.render(<RdWorkbenchApp initialNav="projects" />));
     };
-    return { slot, bootstrap, render, close() { act(() => root.unmount()); shell.remove(); } };
+    return { slot, bootstrap, request, render, close() { act(() => root.unmount()); shell.remove(); } };
   }
 
   function responseFor(role: string, viewerKey = 'opaque-viewer') {
@@ -230,6 +233,22 @@ describe('研发工作台搜索与导航', () => {
       }
     },
   );
+
+  it.each(['admin', 'rd_member'])('keeps native navigation for a confirmed owner with role %s', async role => {
+    const host = mountInset(true);
+    const response = responseFor(role);
+    response.data.data.domains[0]!.menus = buildRdShellDomain(true).menus;
+    host.bootstrap.mockResolvedValueOnce(response);
+    try {
+      await host.render('17', role);
+      expect(host.request).toHaveBeenCalledWith({ url: 'rdWorkbench:preResearchAccess', method: 'get' });
+      expect(host.bootstrap).toHaveBeenCalledOnce();
+      expect(host.slot.childNodes).toHaveLength(0);
+      expect(document.querySelector('#sideNav')).toBeNull();
+    } finally {
+      host.close();
+    }
+  });
 
   it('keeps authorized fallback on missing settings, missing children, rejected or stale bootstrap', async () => {
     const host = mountInset();
@@ -418,8 +437,8 @@ describe('研发工作台搜索与导航', () => {
     }
     for (const [canManageAccess, canViewBlueprint, expectedKeys] of [
       [false, false, []],
-      [false, true, ['overview']],
-      [true, true, ['overview', 'admin']],
+      [false, true, []],
+      [true, true, ['admin']],
     ] as const) {
       const { menus, settings } = rdSettingsNavigation({ canManageAccess, canViewBlueprint });
       expect(menus.map(({ key }) => key)).toEqual(['biz', 'plan', 'dev', 'eng']);
@@ -441,11 +460,8 @@ describe('研发工作台搜索与导航', () => {
       }
     }
     // Backward compatibility when canViewBlueprint is omitted
-    expect(rdSettingsNavigation({ canManageAccess: false }).settings.map(({ key, label }) => [key, label])).toEqual([
-      ['overview', '系统蓝图'],
-    ]);
+    expect(rdSettingsNavigation({ canManageAccess: false }).settings.map(({ key, label }) => [key, label])).toEqual([]);
     expect(rdSettingsNavigation({ canManageAccess: true }).settings.map(({ key, label }) => [key, label])).toEqual([
-      ['overview', '系统蓝图'],
       ['admin', '产品台配置'],
     ]);
   });
@@ -514,17 +530,36 @@ describe('研发工作台搜索与导航', () => {
     }
   });
 
-  it('renders full-viewport 系统蓝图 iframe with lazily injected styles and explicit return button in inset mode that navigates back to /rd/ipd/projects', async () => {
+  it('replaces the old overview URL in the shell without mounting the standalone iframe', async () => {
+    const previous = window.location.href;
+    window.history.replaceState({ idx: 7 }, '', '/plm/overview?old=1#projects');
+    const shell = document.body.appendChild(document.createElement('div'));
+    shell.className = 'sw-shell-root';
+    const root = createRoot(shell);
+    const changed = vi.fn();
+    window.addEventListener('popstate', changed);
+    const length = window.history.length;
+    try {
+      await act(async () => root.render(<RdWorkbenchApp />));
+      expect(window.location.pathname + window.location.search + window.location.hash).toBe('/blueprint/plm');
+      expect(window.history.state).toEqual({ idx: 7 });
+      expect(window.history.length).toBe(length);
+      expect(changed).toHaveBeenCalledOnce();
+      expect(shell.querySelector('iframe.rd-blueprint-frame')).toBeNull();
+    } finally {
+      window.removeEventListener('popstate', changed);
+      act(() => root.unmount());
+      shell.remove();
+      window.history.replaceState(null, '', previous);
+    }
+  });
+
+  it('keeps the full-viewport standalone blueprint iframe, lazy styles and return button', async () => {
     expect(SCOPED_PLUGIN_OVERRIDES_CSS).not.toContain('.rd-blueprint-frame');
 
     const prevPath = window.location.pathname + window.location.search + window.location.hash;
     window.history.replaceState(null, '', '/rd/overview');
     const shell = document.body.appendChild(document.createElement('div'));
-    shell.className = 'sw-shell-root sw-shell-inset';
-    const sidebar = shell.appendChild(document.createElement('aside'));
-    sidebar.className = 'sw-inset-sidebar';
-    const slot = sidebar.appendChild(document.createElement('div'));
-    slot.id = 'sw-inset-sidebar-slot';
     const root = createRoot(shell.appendChild(document.createElement('div')));
     hostContext.userId = '19';
     hostContext.client = {
