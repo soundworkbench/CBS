@@ -46,8 +46,12 @@ export function guardStore(db: McpDatabase) {
       field('resource_id'), field('actor_user_id', 'string', true), field('actor_roles', 'json'),
       field('decision'), field('reason_code'), field('watermark_digest', 'string', true), field('created_at', 'date'),
     ],
-    indexes: [{ fields: ['actor_user_id', 'domain', 'action_type', 'decision', 'created_at'] },
-      { fields: ['created_at', 'id'] }, { fields: ['decision', 'domain', 'created_at'] }],
+    indexes: [
+      { name: 'idx_sw_guard_actor_domain_action_decision_created',
+        fields: ['actor_user_id', 'domain', 'action_type', 'decision', 'created_at'] },
+      { name: 'sw_security_guard_events_created_at_id', fields: ['created_at', 'id'] },
+      { name: 'sw_security_guard_events_decision_domain_created_at', fields: ['decision', 'domain', 'created_at'] },
+    ],
   });
   const query = (sql: string, bind: unknown[], transaction?: object) =>
     db.sequelize.query(sql, { type: 'SELECT', bind, transaction });

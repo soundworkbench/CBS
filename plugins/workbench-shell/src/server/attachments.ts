@@ -20,7 +20,10 @@ function defineCollection(db: McpDatabase) {
   const field = (name: string, type = 'string', allowNull = false) => ({ name, type, allowNull });
   db.collection({
     name: ATTACHMENTS, tableName: ATTACHMENTS, autoGenId: false, timestamps: false, createdAt: false, updatedAt: false,
-    indexes: [{ fields: ['domain', 'entity_type', 'entity_id', 'deleted_at', 'created_at'] }],
+    indexes: [
+      { name: 'idx_sw_attach_domain_entity_deleted_created',
+        fields: ['domain', 'entity_type', 'entity_id', 'deleted_at', 'created_at'] },
+    ],
     fields: [
       { ...field('id'), primaryKey: true }, field('domain'), field('entity_type'), field('entity_id'),
       field('filename'), field('mime_type'), field('size_bytes', 'integer'), field('sha256'), field('storage_key'),

@@ -35,7 +35,9 @@ export function registerMcpCollections(db: McpDatabase) {
   const id = () => ({ ...field('id', 'integer'), primaryKey: true, autoIncrement: true });
   db.collection({
     ...base(KEYS),
-    indexes: [{ fields: ['user_id', 'revoked_at', 'expires_at'] }],
+    indexes: [
+      { name: 'sw_mcp_api_keys_user_id_revoked_at_expires_at', fields: ['user_id', 'revoked_at', 'expires_at'] },
+    ],
     fields: [
       id(), { ...field('key_id'), unique: true }, field('key_prefix'), field('secret_hash'),
       field('user_id', 'bigInt'), field('name'), field('expires_at', 'date'), field('revoked_at', 'date', true),
@@ -45,7 +47,11 @@ export function registerMcpCollections(db: McpDatabase) {
   });
   db.collection({
     ...base(AUDIT),
-    indexes: ['user_id', 'key_id', 'status'].map(name => ({ fields: [name, 'created_at'] })),
+    indexes: [
+      { name: 'sw_mcp_audit_logs_user_id_created_at', fields: ['user_id', 'created_at'] },
+      { name: 'sw_mcp_audit_logs_key_id_created_at', fields: ['key_id', 'created_at'] },
+      { name: 'sw_mcp_audit_logs_status_created_at', fields: ['status', 'created_at'] },
+    ],
     fields: [
       id(), field('key_id'), field('user_id', 'bigInt'), field('domain_id'), field('tool_name'),
       field('action_kind'), field('target_entity'), field('target_id'), field('status'), field('denied_reason'),
