@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  createMcpRegistry, serverMcpRegistry, WorkbenchShellPlugin, type Handler, type HostApp, type HostDatabase,
+  createMcpRegistry, serverMcpRegistry, serverAttachments, WorkbenchShellPlugin, type AttachmentMetadata, type Handler, type HostApp, type HostDatabase,
   type McpToolActor, type McpToolDefinition, type McpToolProvider,
 } from '../src/server';
 import { serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
@@ -165,7 +165,7 @@ async function fixture(tools = provider.tools) {
   }
   const logs = () => sql.prepare('SELECT * FROM sw_mcp_audit_logs ORDER BY id').all();
   const limited = () => createMcpGateway(db as unknown as McpDatabase, registry, { read: 1, controlled_write: 1 });
-  return { sql, roles, users, logs, guard, actions, allow, context, issue, session, rpc, limited };
+  return { app, sql, roles, users, logs, guard, actions, allow, context, issue, session, rpc, limited };
 }
 
 describe('shell MCP resource', () => {
@@ -372,5 +372,149 @@ describe('shell MCP resource', () => {
     } finally {
       process.off('unhandledRejection', onUnhandled);
     }
+  });
+});
+
+describe('scoped attachments', () => {
+  const scope = { domain: 'demo', entityType: 'note', entityId: '17' };
+  const input = { ...scope, filename: "sample (1).txt", mimeType: 'text/plain', contentBase64: 'YWJj' };
+  async function setup() {
+    const host = await fixture();
+    const files = new Map<string, Uint8Array>();
+    const api = serverAttachments(host.app);
+    api.useStorage({
+      read: async key => files.get(key),
+      async putIfAbsent(key, value) {
+        if (files.has(key)) return false;
+        files.set(key, value);
+        return true;
+      },
+      async remove(key) { files.delete(key); },
+    });
+    const unregister = api.registerDomain(scope.domain, {
+      canListViaMcp: actor => actor.roles.includes('editor'),
+      canAccess: async ({ roles }, record) => record.entityId === scope.entityId &&
+        (roles.includes('member') || roles.includes('admin')),
+    });
+    async function invoke(name: string, params: object, user = '1', role = 'member') {
+      const post = ['attachmentsRegister', 'attachmentsDelete'].includes(name);
+      const ctx = { ...host.context(name, post ? 'POST' : 'GET', post ? params : undefined, user, role),
+        query: post ? {} : { ...params } };
+      await host.actions[name]!(ctx, next);
+      expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+      return ctx;
+    }
+    const register = async (extra = {}) => {
+      const { body } = await invoke('attachmentsRegister', { ...input, ...extra });
+      return (body as { data: AttachmentMetadata }).data;
+    };
+    return { ...host, files, api, unregister, invoke, register };
+  }
+
+  it('requires live membership and an explicit policy, including on direct calls and nested resources', async () => {
+    const { guard, context, api, unregister, files, invoke, register, roles } = await setup();
+    const direct = context('list', 'GET');
+    direct.action.resourceName = 'users.sw_attachments';
+    await expect(guard(direct, next)).rejects.toThrow('403');
+    await expect(api.list({}, scope)).rejects.toMatchObject({ status: 401 });
+    await expect(invoke('attachmentsList', scope, '2', 'admin')).rejects.toThrow('403');
+    await expect(register({ entityId: '18' })).rejects.toThrow('403');
+    await expect(register({ domain: 'other' })).rejects.toThrow('403');
+    await expect(register({ filename: '../file' })).rejects.toThrow('400');
+    await expect(register({ filename: 'file\r\nHeader' })).rejects.toThrow('400');
+    await expect(register({ mimeType: 'text/html' })).rejects.toThrow('400');
+    await expect(register({ mimeType: 'image/png' })).rejects.toThrow('400');
+    await expect(register({ contentBase64: 'bad!' })).rejects.toThrow('400');
+    await expect(register({ storageKey: 'file-x' })).rejects.toThrow('400');
+    await expect(register({ sha256: '0'.repeat(64) })).rejects.toThrow('400');
+    unregister();
+    api.registerDomain('demo', { canAccess() { throw new Error('unavailable'); } });
+    await expect(register()).rejects.toThrow('403');
+    roles.delete('1');
+    await expect(invoke('attachmentsList', scope)).rejects.toThrow('403');
+    expect(files.size).toBe(0);
+  });
+
+  it('paginates only visible records, protects originals and soft deletes with immutable audit', async () => {
+    const { invoke, register, files, sql } = await setup();
+    const first = await register();
+    const shared = await register({ visibility: 'domain' });
+    expect(first).toMatchObject({ uploadedBy: '1', sha256: createHash('sha256').update('abc').digest('hex'),
+      sizeBytes: 3, thumbnailStatus: 'unsupported', encryptedFlag: false });
+    expect(first).not.toHaveProperty('storage_key');
+    expect((await invoke('attachmentsList', { ...scope, limit: '1' })).body).toMatchObject({ data: { hasMore: true } });
+    expect((await invoke('attachmentsList', { ...scope, offset: 1 })).body).toMatchObject({ data: { hasMore: false } });
+    expect((await invoke('attachmentsList', scope, '2')).body).toEqual({ data: { items: [shared], hasMore: false } });
+    for (const name of ['attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete']) {
+      await expect(invoke(name, { id: first.id }, '2')).rejects.toThrow('403');
+    }
+    const query = { id: shared.id };
+    await expect(invoke('attachmentsDelete', query, '2')).rejects.toThrow('403');
+    const ctx = await invoke('attachmentsGet', query, '2');
+    expect(ctx.body).toEqual(Buffer.from('abc'));
+    expect(ctx.set).toHaveBeenCalledWith('Content-Type', 'text/plain');
+    expect(ctx.set).toHaveBeenCalledWith('Content-Disposition', "attachment; filename*=UTF-8''sample%20%281%29.txt");
+    expect(ctx.set).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+    files.set('file-' + first.id, Buffer.from('xyz'));
+    await expect(invoke('attachmentsGet', { id: first.id })).rejects.toThrow('500');
+    await invoke('attachmentsDelete', query, '3', 'admin');
+    await invoke('attachmentsDelete', { id: first.id });
+    await expect(invoke('attachmentsGet', query)).rejects.toThrow('404');
+    expect((await invoke('attachmentsList', scope)).body).toMatchObject({ data: { items: [] } });
+    const audit = sql.prepare("SELECT * FROM sw_governance_audit_logs WHERE target_type='attachment' ORDER BY id").all();
+    expect(audit.map(a => a.action)).toEqual(['attachmentsRegister', 'attachmentsRegister', 'attachmentsDelete', 'attachmentsDelete']);
+    expect(JSON.stringify(audit)).not.toContain('sample');
+    expect(() => sql.exec('DELETE FROM sw_governance_audit_logs')).toThrow('append-only');
+  });
+
+  it('rolls back a failed audit with registration and deletion', async () => {
+    const { register, files, sql, invoke } = await setup();
+    const record = await register();
+    sql.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON sw_governance_audit_logs BEGIN SELECT RAISE(ABORT, 'failed'); END");
+    await expect(register()).rejects.toThrow('500');
+    await expect(invoke('attachmentsDelete', { id: record.id })).rejects.toThrow('500');
+    expect(files.size).toBe(1);
+    expect(sql.prepare('SELECT id,deleted_at FROM sw_attachments').all()).toEqual([{ id: record.id, deleted_at: null }]);
+  });
+
+  it('never renders encrypted files and caches previews only after authorization', async () => {
+    const { register, invoke, api, sql } = await setup();
+    const renderer = vi.fn(async () => Buffer.from('89504e470d0a1a0a', 'hex'));
+    api.registerRenderer('text/plain', renderer);
+    const record = await register();
+    expect(record.thumbnailStatus).toBe('pending');
+    const query = { id: record.id };
+    const preview = await invoke('attachmentsThumbnail', query);
+    expect(preview.set).toHaveBeenCalledWith('Content-Type', 'image/png');
+    expect(preview.set).toHaveBeenCalledWith('Content-Disposition', 'inline; filename="thumbnail.png"');
+    expect(preview.set).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+    expect((await invoke('attachmentsThumbnail', query)).body).toEqual(preview.body);
+    await expect(invoke('attachmentsThumbnail', query, '2')).rejects.toThrow('403');
+    expect(sql.prepare('SELECT thumbnail_status, thumbnail_key FROM sw_attachments').get())
+      .toMatchObject({ thumbnail_status: 'ready', thumbnail_key: 'thumb-' + record.sha256 + '-256-png' });
+    const encrypted = await register({ encryptedFlag: true });
+    expect(encrypted).toMatchObject({ encryptedFlag: true, thumbnailStatus: 'unsupported' });
+    expect((await invoke('attachmentsThumbnail', { id: encrypted.id })).body).toEqual({ data: { status: 'unsupported' } });
+    expect(renderer).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes only an opted-in read tool, with per-domain and per-record checks', async () => {
+    const { api, app, issue, rpc, roles, context, unregister } = await setup();
+    const record = await api.register(context('upload', 'POST'), input);
+    const name = 'shell_attachments_list';
+    const registry = serverMcpRegistry(app);
+    expect(registry.resolveTool(name, actor).status).toBe('denied');
+    const tools = registry.listToolsForActor({ ...actor, roles: ['editor'] }).filter(tool => tool.domainId === 'shell');
+    expect(tools.map(tool => [tool.name, tool.tier])).toEqual([[name, 'read']]);
+    const { token } = await issue();
+    const { body } = await rpc(token, call(name, scope));
+    expect(JSON.stringify(body)).toContain(record.id);
+    expect(JSON.stringify(body)).not.toContain('file-' + record.id);
+    api.registerDomain('other', { canAccess: () => true });
+    expect(await rpc(token, call(name, { ...scope, domain: 'other' }))).toMatchObject({ body: { error: {} } });
+    roles.set('1', ['member']);
+    expect(await rpc(token, call(name, scope))).toMatchObject({ status: 403 });
+    unregister();
+    expect(registry.resolveTool(name, { ...actor, roles: ['editor'] }).status).toBe('denied');
   });
 });

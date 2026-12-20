@@ -130,3 +130,126 @@ export function serverMcpRegistry({ resourceManager }: { resourceManager: object
   }
   return registry;
 }
+
+// Keep the public contract in the existing server-registry declaration entry.
+export interface AttachmentScope {
+  domain: string;
+  entityType: string;
+  entityId: string;
+}
+export type ThumbnailFormat = 'png' | 'jpeg' | 'webp';
+export type ThumbnailStatus = 'pending' | 'ready' | 'unsupported' | 'failed';
+export interface AttachmentMetadata extends AttachmentScope {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  thumbnailStatus: ThumbnailStatus;
+  encryptedFlag: boolean;
+  visibility: 'private' | 'domain';
+  uploadedBy: string;
+  createdAt: string;
+}
+export interface AttachmentUpload extends AttachmentScope {
+  filename: string;
+  mimeType: string;
+  contentBase64: string;
+  sha256?: string;
+  encryptedFlag?: boolean;
+  visibility?: AttachmentMetadata['visibility'];
+}
+export interface AttachmentActor {
+  userId: string;
+  roles: readonly string[];
+}
+export interface AttachmentPolicy {
+  canAccess(ctx: AttachmentActor & {
+    action: 'list' | 'register' | 'get' | 'thumbnail' | 'delete';
+    source: 'session' | 'mcp';
+    transaction?: object;
+  }, record: Readonly<AttachmentScope & Partial<AttachmentMetadata>>): boolean | Promise<boolean>;
+  // MCP discovery and calls require explicit domain opt-in in addition to record access.
+  canListViaMcp?(actor: AttachmentActor): boolean;
+}
+export type ThumbnailRenderer = (content: Uint8Array, options: {
+  width: number; format: ThumbnailFormat;
+}) => Promise<Uint8Array>;
+export interface AttachmentStorage {
+  read(key: string): Promise<Uint8Array | undefined>;
+  /** Atomically publish a complete object without replacing an existing one. */
+  putIfAbsent(key: string, content: Uint8Array): Promise<boolean>;
+  remove(key: string): Promise<void>;
+}
+export interface AttachmentContext {
+  state?: {
+    currentUser?: { id?: unknown };
+    currentRole?: unknown;
+    currentRoles?: unknown;
+    isApiKey?: boolean;
+    authTokenRole?: unknown;
+  };
+}
+export interface AttachmentService {
+  register(ctx: AttachmentContext, upload: AttachmentUpload): Promise<AttachmentMetadata>;
+  list(ctx: AttachmentContext, query: AttachmentScope & { limit?: number; offset?: number }):
+    Promise<{ items: AttachmentMetadata[]; hasMore: boolean }>;
+  get(ctx: AttachmentContext, query: { id: string }): Promise<{ record: AttachmentMetadata; content: Uint8Array }>;
+  thumbnail(ctx: AttachmentContext, query: { id: string; width?: number; format?: ThumbnailFormat }):
+    Promise<{ status: ThumbnailStatus; format: ThumbnailFormat; content?: Uint8Array }>;
+  delete(ctx: AttachmentContext, query: { id: string }): Promise<{ id: string }>;
+}
+interface AttachmentBindings {
+  domains: Map<string, AttachmentPolicy>;
+  renderers: Map<string, ThumbnailRenderer>;
+  storage?: AttachmentStorage;
+  service?: AttachmentService;
+}
+const attachmentKey = Symbol.for('soundworkbench.shell.attachments');
+const attachmentRuntime = globalThis as typeof globalThis & { [attachmentKey]?: WeakMap<object, AttachmentBindings> };
+export function attachmentBindings({ resourceManager }: { resourceManager: object }): AttachmentBindings {
+  const apps = attachmentRuntime[attachmentKey] ??= new WeakMap();
+  let bindings = apps.get(resourceManager);
+  if (!bindings) {
+    bindings = { domains: new Map(), renderers: new Map() };
+    apps.set(resourceManager, bindings);
+  }
+  return bindings;
+}
+
+function addBinding<T>(map: Map<string, T>, name: string, value: T) {
+  if (map.has(name)) throw new Error('Duplicate attachment registration');
+  map.set(name, value);
+  return () => { if (map.get(name) === value) map.delete(name); };
+}
+
+export function serverAttachments(app: { resourceManager: object }) {
+  const bindings = attachmentBindings(app);
+  function service() {
+    if (!bindings.service) throw new Error('Attachment service unavailable');
+    return bindings.service;
+  }
+  const calls: AttachmentService = {
+    register: (ctx, upload) => service().register(ctx, upload),
+    list: (ctx, input) => service().list(ctx, input),
+    get: (ctx, input) => service().get(ctx, input),
+    thumbnail: (ctx, input) => service().thumbnail(ctx, input),
+    delete: (ctx, input) => service().delete(ctx, input),
+  };
+  return {
+    ...calls,
+    registerDomain(domain: string, policy: AttachmentPolicy) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(domain) || typeof policy.canAccess !== 'function') {
+        throw new Error('Invalid attachment domain');
+      }
+      return addBinding(bindings.domains, domain, policy);
+    },
+    registerRenderer(mimeType: string, renderer: ThumbnailRenderer) {
+      return addBinding(bindings.renderers, mimeType, renderer);
+    },
+    useStorage(storage: AttachmentStorage) {
+      if (bindings.storage) throw new Error('Attachment storage already configured');
+      bindings.storage = storage;
+    },
+  };
+}
