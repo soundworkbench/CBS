@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { shellFixture, type Issued } from './shell-fixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  serverNotifications, resolveEffectiveApprover, createMcpRegistry, serverMcpRegistry, serverAttachments, WorkbenchShellPlugin, type AttachmentMetadata, type Handler, type HostApp, type HostDatabase,
+  serverNotifications, resolveEffectiveApprover, createMcpRegistry, serverMcpRegistry, serverAttachments, type AttachmentMetadata,
   type McpToolActor, type McpToolDefinition, type McpToolProvider,
 } from '../src/server';
 import { serverBlueprintRegistry, serverSecurityGuard, serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
-import { createMcpGateway } from '../src/server/mcp-gateway';
-import type { McpDatabase } from '../src/server/mcp-keys';
 import { redactMcpResult } from '../src/server/mcp-privacy';
 
 const actor: McpToolActor = {
@@ -23,11 +21,9 @@ const write: McpToolDefinition = {
 const provider: McpToolProvider = {
   domainId: 'demo', namespacePrefixes: ['demo.'], canAccess: a => a.roles.includes('member'), tools: [read, write],
 };
-const databases: DatabaseSync[] = [];
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
-  for (const db of databases.splice(0)) db.close();
 });
 
 describe('MCP registry', () => {
@@ -76,97 +72,7 @@ describe('MCP registry', () => {
 const next = async () => undefined;
 const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
 const call = (name: string, args: unknown = {}) => ({ ...ping, method: 'tools/call', params: { name, arguments: args } });
-type Field = { name: string; type: string; primaryKey?: boolean; allowNull: boolean; unique?: boolean };
-type Issued = { key: { keyId: string; userId: string }; token: string };
-
-async function fixture(tools = provider.tools) {
-  const sql = new DatabaseSync(':memory:');
-  databases.push(sql);
-  const roles = new Map([['1', ['member', 'editor']], ['2', ['member']], ['3', ['member', 'admin']]]);
-  const users = new Set(roles.keys());
-  const definitions = new Map<string, Field[]>();
-  const db = {
-    collection({ name, fields }: { name: string; fields: Field[] }) {
-      definitions.set(name, fields);
-      return { model: {} };
-    },
-    getCollection(name: string) {
-      return { model: { async sync() {
-        const columns = definitions.get(name)!.map(f => [
-          f.name, f.type === 'integer' || f.type === 'bigInt' ? 'INTEGER' : 'TEXT',
-          f.primaryKey ? 'PRIMARY KEY' : '', f.unique ? 'UNIQUE' : '', f.allowNull ? '' : 'NOT NULL',
-        ].join(' '));
-        sql.exec('CREATE TABLE IF NOT EXISTS ' + name + '(' + columns.join(',') + ')');
-      } } };
-    },
-    getRepository(name: string) {
-      if (name === 'users') return { findOne: async ({ filterByTk: id }: { filterByTk: string }) =>
-        users.has(id) ? { id, nickname: 'User ' + id } : null };
-      if (name !== 'rolesUsers') throw new Error('Unknown repository');
-      return { find: async ({ filter }: { filter: { userId: string } }) =>
-        (roles.get(filter.userId) ?? []).map(roleName => ({ roleName })) };
-    },
-    sequelize: {
-      getDialect: () => 'sqlite',
-      async query(statement: string, { bind = [] }: { bind?: SQLInputValue[] } = {}) {
-        const values = Object.fromEntries(bind.map((value, index) => ['$' + (index + 1), value]));
-        return sql.prepare(statement).all(values);
-      },
-      async transaction<T>(run: (tx: object) => Promise<T>) {
-        sql.exec('BEGIN IMMEDIATE');
-        try {
-          const result = await run({});
-          sql.exec('COMMIT');
-          return result;
-        } catch (error) {
-          sql.exec('ROLLBACK');
-          throw error;
-        }
-      },
-    },
-  };
-  const use = vi.fn<HostApp['resourceManager']['use']>();
-  const define = vi.fn<HostApp['resourceManager']['define']>();
-  const allow = vi.fn();
-  const app = { acl: { allow }, resourceManager: { use, define } };
-  const shell = Object.assign(new WorkbenchShellPlugin(), { app, db: db as unknown as HostDatabase });
-  await shell.load();
-  await shell.install();
-  await shell.upgrade();
-  const registry = serverMcpRegistry(app);
-  registry.register({ ...provider, tools });
-  const actions = define.mock.calls[0]![0].actions;
-  const guard = use.mock.calls.find(([, order]) => order.before === 'setCurrentRole')![0];
-  const beforeAuth = use.mock.calls.find(([, order]) => order.before === 'auth')![0];
-  function context(actionName: string, method: string, values?: unknown, userId = '1', currentRole = 'member') {
-    return {
-      request: { method, body: values }, state: { currentUser: { id: userId }, currentRole },
-      action: { resourceName: 'workbenchShell', actionName, params: { values } },
-      body: undefined as unknown, set: vi.fn(), throw(status: number): never { throw new Error(String(status)); },
-    };
-  }
-  async function session<T = unknown>(name: string, input: Record<string, unknown> = {}, id = '1', role = 'member') {
-    const post = ['mcpCreateKey', 'mcpRevokeKey', 'delegationsCreate', 'delegationsRevoke', 'notificationsRemind'].includes(name);
-    const ctx = { ...context(name, post ? 'POST' : 'GET', post ? input : undefined, id, role), query: post ? {} : input };
-    await actions[name]!(ctx, next);
-    expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
-    return (ctx.body as { data: T }).data;
-  }
-  const issue = (ttlDays = 30) => session<Issued>('mcpCreateKey', { name: 'Local', ttlDays });
-  async function rpc(token: string, body: unknown, method = 'POST') {
-    const ctx = { ...context('mcp', method, body), state: undefined, headers: { authorization: 'Bearer ' + token } };
-    await beforeAuth(ctx, async () => {
-      expect(ctx.headers.authorization).toBeUndefined();
-      return guard(ctx, () => actions.mcp!(ctx, next));
-    });
-    expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
-    expect(ctx).toMatchObject({ withoutDataWrapping: true });
-    return { status: (ctx as { status?: number }).status, body: ctx.body };
-  }
-  const logs = () => sql.prepare('SELECT * FROM sw_mcp_audit_logs ORDER BY id').all();
-  const limited = () => createMcpGateway(db as unknown as McpDatabase, registry, { read: 1, controlled_write: 1 });
-  return { app, sql, roles, users, logs, guard, actions, allow, context, issue, session, rpc, limited };
-}
+const fixture = (tools = provider.tools) => shellFixture({ ...provider, tools });
 
 describe('shell MCP resource', () => {
   it('shares only blueprint summaries over MCP and restricts full specs to member GET requests', async () => {
@@ -237,9 +143,11 @@ describe('shell MCP resource', () => {
   it('lists canonical names, honors active session roles and rechecks live DB grants on every bearer request', async () => {
     const { roles, users, issue, session, rpc, logs } = await fixture();
     const { token, key } = await issue();
-    const personal = [{ name: 'shell_delegations_list' }, { name: 'shell_notifications_list' }, { name: 'shell_blueprints_summary' }];
+    const personal = ['shell_delegations_list', 'shell_notifications_list', 'shell_blueprints_summary',
+      'shell_feedback_list', 'shell_feedback_get', 'shell_feedback_create'].map(name => ({ name }));
     expect(await session('mcpCatalog')).toMatchObject({ domains: ['shell', 'demo'],
-      tools: [...personal.map(tool => ({ ...tool, tier: 'read' })), { name: read.name, tier: 'read' }] });
+      tools: [...personal.map(tool => ({ ...tool, tier: tool.name === 'shell_feedback_create' ? 'controlled_write' : 'read' })),
+        { name: read.name, tier: 'read' }] });
     const list = { ...ping, method: 'tools/list' };
     expect(await rpc(token, list)).toMatchObject({ body: { result: { tools: [...personal, { name: read.name }, { name: write.name }] } } });
     roles.set('1', ['member']);
@@ -547,7 +455,8 @@ describe('scoped attachments', () => {
     const tools = registry.listToolsForActor({ ...actor, roles: ['editor'] }).filter(tool => tool.domainId === 'shell');
     expect(tools.map(tool => [tool.name, tool.tier])).toEqual([
       [name, 'read'], ['shell_delegations_list', 'read'], ['shell_notifications_list', 'read'],
-      ['shell_blueprints_summary', 'read'],
+      ['shell_blueprints_summary', 'read'], ['shell_feedback_list', 'read'], ['shell_feedback_get', 'read'],
+      ['shell_feedback_create', 'controlled_write'],
     ]);
     const { token } = await issue();
     const { body } = await rpc(token, call(name, scope));

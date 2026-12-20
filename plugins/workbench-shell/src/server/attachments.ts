@@ -76,7 +76,10 @@ export function registerAttachments(app: HostApp, db: McpDatabase) {
     const policy = domains.get(record.domain);
     if (!policy || (source === 'mcp' && !mcpAllowed(policy, actor))) return false;
     if (record.uploadedBy && record.uploadedBy !== actor.userId) {
-      if (action === 'delete' ? !actor.roles.some(privileged) : record.visibility !== 'domain') return false;
+      const admin = actor.roles.some(privileged);
+      if (action === 'delete' ? !admin : record.visibility !== 'domain' && !(record.domain === 'feedback' && admin)) {
+        return false;
+      }
     }
     try {
       return await policy.canAccess({ ...actor, action, transaction, source }, Object.freeze({ ...record })) === true;
