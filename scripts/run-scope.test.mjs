@@ -50,7 +50,7 @@ test('full shards cover every workspace once, including future plugins and packa
   assert.deepEqual(groups[0], [
     [node, '--test', 'scripts/plugin-scope.test.mjs', 'scripts/guard-fast.test.mjs',
       'scripts/check-ui-drift.test.mjs', 'scripts/check-mcp-coverage.test.mjs',
-      'scripts/plugin-archive.test.mjs', 'scripts/client-chunks.test.mjs',
+      'scripts/check-shell-boundaries.test.mjs', 'scripts/plugin-archive.test.mjs', 'scripts/client-chunks.test.mjs',
       'scripts/build-workbench-plugin.test.mjs', 'scripts/run-scope.test.mjs'],
     ...buildTest([kit]), guard,
   ]);
