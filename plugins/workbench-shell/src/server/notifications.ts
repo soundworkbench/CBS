@@ -1,0 +1,115 @@
+import { deliveryStatus, domain, eventType, userId } from '../shared/notifications';
+import { serverMcpRegistry, type McpToolActor } from '../shared/server-registry';
+import { page, privileged } from './admin-members';
+import type { Handler, HostApp } from './index';
+import { MCP_DOMAIN_COVERAGE_MANIFEST } from './mcp-coverage';
+import { safeError } from './mcp-gateway';
+import type { McpDatabase } from './mcp-keys';
+import { deliveryService } from './notification-delivery';
+import { defineNotifications, denied, iso, json, notificationStore } from './notification-store';
+
+export { resolveEffectiveApprover, serverNotifications } from '../shared/notifications';
+
+const delegationFilter = page.extend({ userId: userId.optional() }).strict();
+const deliveryFilter = delegationFilter.extend({
+  domain: domain.optional(), eventType: eventType.optional(), status: deliveryStatus.optional(),
+});
+const pagination = {
+  limit: { type: 'integer', minimum: 1, maximum: 200 },
+  offset: { type: 'integer', minimum: 0, maximum: 1000000 },
+};
+
+export function registerNotifications(app: HostApp, db: McpDatabase) {
+  defineNotifications(db);
+  const store = notificationStore(db);
+  const remind = deliveryService(app, db, store);
+
+  async function delegations(actor: McpToolActor, input: unknown, mcp = false) {
+    const { userId = actor.userId, limit, offset } = delegationFilter.parse(input);
+    if (userId !== actor.userId && (mcp || !actor.roles.some(privileged))) throw denied();
+    const rows = await store.query(`SELECT * FROM sw_approval_delegations
+      WHERE delegator_user_id=$1 OR delegate_user_id=$1 ORDER BY created_at DESC,id DESC LIMIT $2 OFFSET $3`,
+    [userId, limit + 1, offset]);
+    const now = new Date().toISOString();
+    const items = rows.slice(0, limit).map(row => ({
+      id: row.id, delegatorUserId: row.delegator_user_id, delegateUserId: row.delegate_user_id,
+      domains: json(row.domains), startsAt: iso(row.starts_at), endsAt: iso(row.ends_at),
+      status: row.status === 'active' && iso(row.ends_at) <= now ? 'expired' : row.status,
+      createdAt: iso(row.created_at), revokedAt: row.revoked_at && iso(row.revoked_at),
+      ...mcp ? {} : { reason: row.reason },
+    }));
+    return { items, hasMore: rows.length > limit };
+  }
+
+  async function deliveries(actor: McpToolActor, input: unknown, mcp = false) {
+    const { userId, limit, offset, domain, eventType, status } = deliveryFilter.parse(input);
+    if (userId && userId !== actor.userId) throw denied();
+    const bind: unknown[] = [actor.userId];
+    const filters = ['effective_recipient_user_id=$1'];
+    for (const [column, value] of Object.entries({ domain, event_type: eventType, status })) {
+      if (value) filters.push(column + '=$' + bind.push(value));
+    }
+    const rows = await store.query(`SELECT * FROM sw_notification_deliveries WHERE ${filters.join(' AND ')}
+      ORDER BY created_at DESC,id DESC LIMIT ${limit + 1} OFFSET ${offset}`, bind);
+    const items = rows.slice(0, limit).map(row => ({
+      id: row.id, channel: row.channel, domain: row.domain, eventType: row.event_type, objectId: row.object_id,
+      recipientUserId: row.recipient_user_id, effectiveRecipientUserId: row.effective_recipient_user_id,
+      title: row.title, summary: row.summary, status: row.status, decision: row.decision,
+      retryCount: row.retry_count, createdAt: iso(row.created_at), sentAt: row.sent_at && iso(row.sent_at),
+      ...mcp ? {} : { actionUrl: row.action_url, payload: json(row.payload_json), errorMessage: row.error_message },
+    }));
+    return { items, hasMore: rows.length > limit };
+  }
+
+  const { domains } = MCP_DOMAIN_COVERAGE_MANIFEST;
+  serverMcpRegistry(app).register({
+    domainId: 'shell', namespacePrefixes: ['shell_delegations_', 'shell_notifications_'],
+    canAccess: actor => actor.roles.length > 0,
+    tools: [{
+      name: domains.delegations[0], tier: 'read', description: 'List my incoming and outgoing approval delegations',
+      inputSchema: { type: 'object', additionalProperties: false, properties: pagination },
+      execute: (input, { actor }) => delegations(actor, input, true),
+    }, {
+      name: domains.notifications[0], tier: 'read', description: 'List notifications delivered to me',
+      inputSchema: { type: 'object', additionalProperties: false, properties: {
+        ...pagination, domain: { type: 'string' }, eventType: { enum: eventType.options }, status: { enum: deliveryStatus.options },
+      } },
+      execute: (input, { actor }) => deliveries(actor, input, true),
+    }],
+  });
+
+  const action = (name: string, write: boolean): Handler => async (ctx, next) => {
+    ctx.set('Cache-Control', 'no-store');
+    ctx.withoutDataWrapping = true;
+    const state = ctx.state;
+    const id = userId.safeParse(state?.currentUser?.id);
+    if (!state || !id.success) return ctx.throw(401, 'Sign in to continue');
+    if (ctx.request.method !== (write ? 'POST' : 'GET')) return ctx.throw(405, 'Method not allowed');
+    const run = async () => {
+      if (!write) {
+        const actor = await store.identity(id.data, state);
+        return name === 'delegationsList' ? delegations(actor, ctx.query ?? {}) : deliveries(actor, ctx.query ?? {});
+      }
+      const input = ctx.action?.params?.values ?? ctx.request.body;
+      if (name === 'notificationsRemind') return remind(ctx, input);
+      return db.sequelize.transaction(async tx => {
+        const actor = await store.identity(id.data, state, tx);
+        return name === 'delegationsCreate' ? store.create(actor, input, tx) : store.cancel(actor, input, tx);
+      });
+    };
+    try {
+      ctx.body = { data: await run() };
+    } catch (error) {
+      const failure = safeError(error);
+      return ctx.throw(failure.status, failure.message);
+    }
+    return next();
+  };
+  const actions = {
+    delegationsList: action('delegationsList', false), delegationsCreate: action('delegationsCreate', true),
+    delegationsRevoke: action('delegationsRevoke', true), notificationsList: action('notificationsList', false),
+    notificationsRemind: action('notificationsRemind', true),
+  };
+  app.acl.allow('workbenchShell', Object.keys(actions), 'loggedIn');
+  return actions;
+}

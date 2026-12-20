@@ -181,7 +181,7 @@ export interface AttachmentStorage {
   putIfAbsent(key: string, content: Uint8Array): Promise<boolean>;
   remove(key: string): Promise<void>;
 }
-export interface AttachmentContext {
+export interface ShellSessionContext {
   state?: {
     currentUser?: { id?: unknown };
     currentRole?: unknown;
@@ -190,6 +190,7 @@ export interface AttachmentContext {
     authTokenRole?: unknown;
   };
 }
+export type AttachmentContext = ShellSessionContext;
 export interface AttachmentService {
   register(ctx: AttachmentContext, upload: AttachmentUpload): Promise<AttachmentMetadata>;
   list(ctx: AttachmentContext, query: AttachmentScope & { limit?: number; offset?: number }):
@@ -218,7 +219,7 @@ export function attachmentBindings({ resourceManager }: { resourceManager: objec
 }
 
 function addBinding<T>(map: Map<string, T>, name: string, value: T) {
-  if (map.has(name)) throw new Error('Duplicate attachment registration');
+  if (map.has(name)) throw new Error('Duplicate service registration');
   map.set(name, value);
   return () => { if (map.get(name) === value) map.delete(name); };
 }
@@ -252,4 +253,92 @@ export function serverAttachments(app: { resourceManager: object }) {
       bindings.storage = storage;
     },
   };
+}
+
+// Shared by independently bundled host plugins through the existing declaration entry.
+export interface NotificationInput {
+  domain: string;
+  objectId: string;
+  eventType: 'approval_request' | 'reminder' | 'mention' | 'status_change';
+  channel?: string;
+  dedupeKey: string;
+  recipientUserId: string | number;
+  title: string;
+  summary?: string;
+  actionUrl?: string;
+  payload?: Record<string, unknown>;
+}
+export interface DeliveryReceipt {
+  id: string;
+  status: 'queued' | 'sent' | 'failed' | 'suppressed';
+  retryCount: number;
+}
+export type NotificationMessage = Omit<NotificationInput, 'recipientUserId'> & {
+  id: string;
+  recipientUserId: string;
+  effectiveRecipientUserId: string;
+  channel: string;
+};
+export type NotificationAdapter = (message: Readonly<NotificationMessage>) => Promise<void>;
+export type ApprovalDecision = 'approve' | 'reject';
+export interface NotificationPolicy {
+  canRemind?(actor: { userId: string; roles: readonly string[] }, request: Readonly<NotificationInput>,
+    effectiveRecipientUserId: string, transaction: object): boolean | Promise<boolean>;
+  // The domain must authorize the business object and update it in this transaction.
+  decide?(actor: { userId: string; roles: readonly string[] }, message: Readonly<NotificationMessage>,
+    decision: ApprovalDecision, transaction: object): Promise<boolean>;
+}
+interface NotificationService {
+  resolveEffectiveApprover(userId: string | number, domain: string, atTime?: Date | string | number): Promise<string>;
+  send(message: NotificationInput): Promise<DeliveryReceipt>;
+  dispatchDue(limit?: number): Promise<DeliveryReceipt[]>;
+  handleApproval(ctx: ShellSessionContext, input: { id: string; decision: ApprovalDecision }): Promise<void>;
+}
+interface NotificationBindings {
+  channels: Map<string, NotificationAdapter>;
+  policies: Map<string, NotificationPolicy>;
+  service?: NotificationService;
+}
+const notificationKey = Symbol.for('soundworkbench.shell.notifications');
+const notificationRuntime = globalThis as typeof globalThis & { [notificationKey]?: WeakMap<object, NotificationBindings> };
+export function notificationBindings({ resourceManager }: { resourceManager: object }): NotificationBindings {
+  const apps = notificationRuntime[notificationKey] ??= new WeakMap();
+  let bindings = apps.get(resourceManager);
+  if (!bindings) {
+    bindings = { channels: new Map(), policies: new Map() };
+    apps.set(resourceManager, bindings);
+  }
+  return bindings;
+}
+
+export function serverNotifications(app: { resourceManager: object }) {
+  const bindings = notificationBindings(app);
+  function service() {
+    if (!bindings.service) throw new Error('Notification service unavailable');
+    return bindings.service;
+  }
+  const calls: NotificationService = {
+    resolveEffectiveApprover: (...args) => service().resolveEffectiveApprover(...args),
+    send: message => service().send(message),
+    dispatchDue: limit => service().dispatchDue(limit),
+    handleApproval: (ctx, input) => service().handleApproval(ctx, input),
+  };
+  return {
+    ...calls,
+    registerChannelAdapter(channel: string, adapter: NotificationAdapter) {
+      if (!/^[a-z][a-z0-9_-]{0,63}$/.test(channel) || channel === 'inbox' || typeof adapter !== 'function') {
+        throw new Error('Invalid notification adapter');
+      }
+      return addBinding(bindings.channels, channel, adapter);
+    },
+    registerDomain(domain: string, policy: NotificationPolicy) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(domain)) throw new Error('Invalid notification domain');
+      return addBinding(bindings.policies, domain, policy);
+    },
+  };
+}
+
+export function resolveEffectiveApprover(app: { resourceManager: object }, userId: string | number,
+  domain: string, atTime?: Date | string | number) {
+  return serverNotifications(app).resolveEffectiveApprover(userId, domain, atTime);
 }

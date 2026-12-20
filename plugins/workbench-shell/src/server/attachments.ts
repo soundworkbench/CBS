@@ -1,3 +1,4 @@
+import { MCP_DOMAIN_COVERAGE_MANIFEST } from './mcp-coverage';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { attachmentId, mimeType, scope, thumbnailOptions, upload } from '../shared/attachments';
@@ -13,10 +14,7 @@ import { createMcpKeys, McpError, type McpDatabase } from './mcp-keys';
 
 export { LocalAttachmentStorage, ThumbnailCachePipeline } from './attachment-storage';
 export const ATTACHMENTS = 'sw_attachments';
-export const MCP_DOMAIN_COVERAGE_MANIFEST = {
-  domains: { attachments: ['shell_attachments_list'] },
-  permanentlyForbidden: ['attachmentsRegister', 'attachmentsDelete', 'attachmentsGet', 'attachmentsThumbnail'],
-} as const;
+export { MCP_DOMAIN_COVERAGE_MANIFEST };
 
 function defineCollection(db: McpDatabase) {
   const field = (name: string, type = 'string', allowNull = false) => ({ name, type, allowNull });
