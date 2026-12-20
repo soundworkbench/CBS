@@ -58,6 +58,7 @@ type Resolution =
 
 export interface McpRegistry {
   register(provider: McpToolProvider): () => void;
+  countTools(): number;
   listToolsForActor(actor: McpToolActor): RegisteredTool[];
   resolveTool(name: string, actor: McpToolActor): Resolution;
 }
@@ -109,6 +110,7 @@ export function createMcpRegistry(): McpRegistry {
         }
       };
     },
+    countTools: () => tools.size,
     listToolsForActor: actor => [...tools].filter(tool => allowed(tool, actor)),
     resolveTool(name, actor) {
       const tool = names.get(name);

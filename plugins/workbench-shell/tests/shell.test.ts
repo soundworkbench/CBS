@@ -253,14 +253,16 @@ describe('shell resource authorization', () => {
     const shell = new Shell(app, db);
     await shell.load();
     await shell.install();
-    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_audit_logs']]);
-    expect(mcpSync.mock.calls).toEqual([[{ force: false, alter: false }], [{ force: false, alter: false }]]);
+    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs']]);
+    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ force: false, alter: false }]));
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
     expect(define.mock.calls[0]![0].only).toEqual([
       'bootstrap', 'pending', 'search', 'preferences', 'runtimeConfig', 'mcp', 'mcpListKeys', 'mcpCreateKey',
       'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog',
+      'adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
+      'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview',
     ]);
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };
