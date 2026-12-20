@@ -15,6 +15,7 @@ import type { RdReadCache } from '../read-cache';
 import { authenticateMcpBearerRequest } from './auth-guard';
 import { appendMcpAuditLog } from './key-service';
 import {
+  executeMcpTool,
   getMcpToolByName,
   isToolAllowedForContext,
   listVisibleMcpToolsForContext,
@@ -460,18 +461,8 @@ export async function handleMcpProtocolRequest(
     const timeoutMs = options.toolTimeoutMs ?? MCP_DEFAULT_TOOL_TIMEOUT_MS;
     try {
       const execResult = await runWithTimeout(timeoutMs, (signal) =>
-        tool.execute(db, toolArgs, auth, signal),
+        executeMcpTool(tool, db, toolArgs, auth, signal, options.readCache),
       );
-
-      // Targeted read-cache invalidation for write tools so web workbench sees MCP edits immediately
-      if (
-        tool.actionKind === 'write' &&
-        tool.invalidateNamespaces &&
-        tool.invalidateNamespaces.length > 0 &&
-        options.readCache
-      ) {
-        options.readCache.invalidateNamespaces(tool.invalidateNamespaces);
-      }
 
       const durationMs = Math.max(0, nowFn() - callStartMs);
       if (!execResult.auditRecorded) await safeAppendAudit(

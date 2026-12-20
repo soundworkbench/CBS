@@ -91,6 +91,8 @@ import { ensureProductWorkbenchTables } from './product-workbench/ddl';
 import { createTechTreeActions } from './tech-tree/actions';
 import { ensureTechTreeTables } from './tech-tree/ddl';
 import { createMcpActions, ensureMcpTables, MCP_ALL_ACTION_NAMES } from './mcp';
+import { serverMcpRegistry } from '../../../workbench-shell/src/shared/mcp-registry';
+import { createRdMcpProvider } from './mcp/shell-mcp-provider';
 import { createTestMgmtActions } from './test-mgmt/actions';
 import {
   createQmsBridgeActions,
@@ -145,12 +147,16 @@ export class PluginRdWorkbenchServer extends Plugin {
   });
   private bootstrapInFlight: Promise<void> | null = null;
   private unregisterShell?: () => void;
+  private unregisterMcp?: () => void;
   private stopReminders?: () => void;
   private lifecycleHooksRegistered = false;
   private disabled = false;
 
   private registerShell(): void {
-    if (!this.disabled) this.unregisterShell ??= registerRdShellDomain(this.app.resourceManager, this.db);
+    const { resourceManager } = this.app;
+    if (this.disabled || !resourceManager) return;
+    this.unregisterMcp ??= serverMcpRegistry({ resourceManager }).register(createRdMcpProvider(this.db, this.readCache));
+    this.unregisterShell ??= registerRdShellDomain(resourceManager, this.db);
   }
 
   private async runIdempotentBootstrap(): Promise<void> {
@@ -811,6 +817,8 @@ export class PluginRdWorkbenchServer extends Plugin {
 
   async afterDisable(): Promise<void> {
     this.disabled = true;
+    this.unregisterMcp?.();
+    this.unregisterMcp = undefined;
     this.stopReminders?.();
     this.stopReminders = undefined;
     this.readCache.clear();
@@ -819,7 +827,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.unregisterShell = undefined;
   }
 
-  async remove(): Promise<void> { this.stopReminders?.(); }
+  async remove(): Promise<void> { await this.afterDisable(); }
 }
 
 export default PluginRdWorkbenchServer;

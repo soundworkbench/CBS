@@ -1,0 +1,43 @@
+import type { Database } from '@nocobase/database';
+import type {
+  McpToolActor, McpToolDefinition, McpToolProvider,
+} from '../../../../workbench-shell/src/shared/mcp-registry';
+import { RD_SHELL_DOMAIN } from '../../shared/shell-domain';
+import { runInMcpChannel } from '../meegle-writeback/enqueue';
+import type { RdReadCache } from '../read-cache';
+import { assertUserActiveIfUsersTableAvailable, computeMcpCapabilitiesFromRoles, hasMcpReadRole } from './auth-guard';
+import { executeMcpTool, isToolAllowedForContext, MCP_TOOLS } from './tools';
+import type { McpAuthenticatedContext } from './types';
+
+const namespacePrefixes = ['rd_', 'ipd_', 'plm_'];
+
+function fromShellActor(actor: McpToolActor): McpAuthenticatedContext {
+  // The gateway loads current grants for each request. Never reuse capabilities across calls.
+  const roles = [...actor.roles];
+  return { ...actor, roles, ...computeMcpCapabilitiesFromRoles(roles, true) };
+}
+
+export function createRdMcpProvider(db: Database, readCache: RdReadCache): McpToolProvider {
+  return {
+    domainId: RD_SHELL_DOMAIN.id,
+    namespacePrefixes,
+    canAccess: actor => hasMcpReadRole(actor.roles),
+    tools: MCP_TOOLS.map((tool): McpToolDefinition => {
+      const qualified = namespacePrefixes.some(prefix => tool.name.startsWith(prefix));
+      return {
+        name: qualified ? tool.name : 'rd_' + tool.name,
+        legacyAliases: qualified ? [] : [tool.name],
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        tier: tool.actionKind === 'read' ? 'read' : 'controlled_write',
+        canAccess: actor => isToolAllowedForContext(tool, fromShellActor(actor)).allowed,
+        async execute(args, { actor, signal }) {
+          const auth = fromShellActor(actor);
+          await assertUserActiveIfUsersTableAvailable(db, auth.userId);
+          const result = await runInMcpChannel(() => executeMcpTool(tool, db, args, auth, signal, readCache));
+          return result.data;
+        },
+      };
+    }),
+  };
+}
