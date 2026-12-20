@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronsUpDown, Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { Plus, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import {
   Badge, Button, Dialog, DialogClose, DialogContent, DialogDescription,
   DialogHeader, DialogTitle, Input, Label, Table, TableBody, TableCell, TableHead,
@@ -7,6 +7,8 @@ import {
   WorkbenchTabs, isRequestCancellation,
 } from '@soundworkbench/workbench-kit';
 import type { WorkbenchDomain } from '../shared/registration';
+import { FilterMenu, ToggleGroup, type Opt } from './AdminControls';
+import { AdminFeedbackTab } from './AdminFeedbackTab';
 import { errorStatus, formatDateTime, shellFallbackFetch } from './shell-fetch';
 
 export interface AdminRoleItem {
@@ -44,54 +46,10 @@ export interface ShellAdminApi {
   adminAuditOverview?(params?: { category?: 'governance' | 'mcp'; status?: 'ok' | 'denied' | 'error'; limit?: number; offset?: number }, signal?: AbortSignal): Promise<AdminAuditOverviewResponse>;
 }
 
-type AdminTab = 'members' | 'allowlist' | 'audit';
-type Opt = readonly [string, string];
+type AdminTab = 'members' | 'allowlist' | 'audit' | 'feedback';
 type Load<T> = { s: 'idle' | 'loading' | 'ready' | 'error'; d?: T };
 const DOMAINS = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'system'] as const;
 const SAFE_ROLES: readonly Opt[] = ['rd_member', 'rd_viewer', 'rd_builder', 'rd_pmo', 'plm_admin', 'doc_control'].map(r => [r, r]);
-
-function FilterMenu({ label, value, options, onChange }: {
-  label: string; value: string; options: readonly Opt[]; onChange: (v: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [open]);
-  const cur = options.find(([v]) => v === value)?.[1] ?? options[0]?.[1] ?? '';
-  return (
-    <div ref={ref} className="sw-admin-pk">
-      <button type="button" className="sw-admin-pk-btn" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(p => !p)}>
-        <span className="truncate">{cur}</span><ChevronsUpDown size={13} aria-hidden />
-      </button>
-      {open && (
-        <div role="listbox" aria-label={label} className="sw-admin-lb">
-          {options.map(([v, text]) => (
-            <button key={v || '_'} type="button" role="option" aria-selected={v === value} className="sw-admin-opt"
-              onClick={() => { onChange(v); setOpen(false); }}>{text}</button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ToggleGroup<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void;
-}) {
-  return (
-    <div className="sw-mcp-scope-group" role="group" aria-label={label}>
-      {options.map(([v, text]) => (
-        <Button key={v || '_'} type="button" size="sm" variant={value === v ? 'default' : 'outline'} aria-pressed={value === v} onClick={() => onChange(v)}>{text}</Button>
-      ))}
-    </div>
-  );
-}
 
 function DataView({ state, empty, loading, error, retryLabel, onRetry, heads, rows }: {
   state: Load<{ items: unknown[] }>; empty: string; loading: string; error: string; retryLabel: string;
@@ -219,7 +177,7 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
     const c = new AbortController();
     if (tab === 'members') void loadMembers(mf, c.signal);
     else if (tab === 'allowlist') void loadAllowlist(af, c.signal);
-    else void loadAudit(uf, c.signal);
+    else if (tab === 'audit') void loadAudit(uf, c.signal);
     return () => c.abort();
   }, [tab, mf, af, uf, loadMembers, loadAllowlist, loadAudit]);
 
@@ -284,15 +242,19 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
         onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus(); }}>
         <DialogHeader className="sw-mcp-header">
           <div className="sw-mcp-title-row"><ShieldCheck size={18} strokeWidth={1.8} aria-hidden /><DialogTitle>{t('工作台管理中心', 'Admin center')}</DialogTitle></div>
-          <DialogDescription>{t('统一管理跨工作台成员权限、OIDC 动态登录白名单与安全治理审计。', 'Manage roles, allowlist, and audit.')}</DialogDescription>
+          <DialogDescription>{t('管理跨工作台成员权限、OIDC 动态登录白名单、安全审计和问题反馈。', 'Manage roles, allowlist, audit and feedback.')}</DialogDescription>
         </DialogHeader>
         <DialogClose className="sw-modal-close" aria-label={t('关闭', 'Close')}><X size={16} aria-hidden /></DialogClose>
         <div className="sw-mcp-tabs">
           <WorkbenchTabs<AdminTab> value={tab} onChange={setTab} label={t('管理中心页签', 'Tabs')}
-            items={[{ key: 'members', label: t('成员权限', 'Members') }, { key: 'allowlist', label: t('登录白名单', 'Allowlist') }, { key: 'audit', label: t('安全审计', 'Audit') }]} />
+            items={[
+              { key: 'members', label: t('成员与权限', 'Members') }, { key: 'allowlist', label: t('登录白名单', 'Allowlist') },
+              { key: 'audit', label: t('安全审计', 'Audit') }, { key: 'feedback', label: t('问题反馈', 'Feedback') },
+            ]} />
         </div>
 
         <div className="sw-mcp-body">
+          {tab === 'feedback' && <AdminFeedbackTab domains={domains} chinese={chinese} />}
           {tab === 'members' && (
             <div className="sw-mcp-section" data-slot="admin-panel-members">
               <div className="sw-admin-bar">
