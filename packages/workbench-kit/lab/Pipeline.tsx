@@ -3,7 +3,8 @@ import { LabQuery, SampleHeader } from './Sample'
 import { Button, DetailDrawer, Input, StatusPill } from '../src/patterns'
 import {
   AttachmentList, FormField, FormSection, FormSummaryAlert, RelatedRecordsSection, SignoffChecklist, StageKanbanBoard,
-  StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type SignoffChecklistItem, type TimelineItem,
+  StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type RecordCardProps,
+  type SignoffChecklistItem, type TimelineItem,
 } from '../src/records'
 import { AttachmentEditor } from './AttachmentEditor'
 import {
@@ -12,13 +13,13 @@ import {
 } from '../src/ui/dialog'
 
 const stages = [
-  { id: 'lead', title: '需求确认', description: '核对范围', tone: 'neutral' },
-  { id: 'proposal', title: '方案报价', description: '确认预算', tone: 'info' },
-  { id: 'review', title: '商务评审', description: '审核条款', tone: 'warn' },
-  { id: 'won', title: '已签约', description: '归档合同', tone: 'ok' },
+  { id: 'lead', title: '需求确认', description: '核对范围', tone: 'neutral', progressPercent: 20 },
+  { id: 'proposal', title: '方案报价', description: '确认预算', tone: 'info', progressPercent: 40 },
+  { id: 'review', title: '商务评审', description: '审核条款', tone: 'warn', progressPercent: 70 },
+  { id: 'won', title: '已签约', description: '归档合同', tone: 'ok', progressPercent: 100 },
 ] as const
 
-interface Opportunity {
+interface Opportunity extends Pick<RecordCardProps, 'account' | 'accountBadge' | 'starred' | 'alerts' | 'metaStrip' | 'nextActivity'> {
   code: string
   title: string
   stage: string
@@ -28,18 +29,59 @@ interface Opportunity {
 }
 
 const initial: Opportunity[] = [
-  { code: 'OP-201', title: '光学检测线扩容', stage: 'lead', amount: 42, team: '光学组' },
-  { code: 'OP-202', title: '计量室温控改造', stage: 'lead', amount: 18, team: '热工组' },
-  { code: 'OP-203', title: '电机耐久测试平台', stage: 'proposal', amount: 86, team: '传感组' },
-  { code: 'OP-204', title: '多轴振动采集系统', stage: 'proposal', amount: 34, team: '信号组' },
-  { code: 'OP-205', title: '高温炉红外监测', stage: 'review', amount: 52, team: '热工组' },
-  { code: 'OP-206', title: '精密装配位移检测', stage: 'review', amount: 28, team: '传感组' },
-  { code: 'OP-207', title: '光谱仪批量交付', stage: 'won', amount: 76, team: '光学组' },
-  { code: 'OP-208', title: '信号源年度校准', stage: 'won', amount: 16, team: '信号组' },
+  {
+    code: 'OP-201', title: '光学检测线扩容', stage: 'lead', amount: 42, team: '光学组',
+    account: '棱镜甲号光学仪器厂', accountBadge: { label: '新客户', tone: 'info' }, starred: true,
+    metaStrip: { contact: '工艺甲', closeDate: '07-18', daysInStage: 3 },
+    nextActivity: { label: '周四核对产线节拍与检测精度' },
+  },
+  {
+    code: 'OP-202', title: '计量室温控改造', stage: 'lead', amount: 18, team: '热工组',
+    account: '恒温乙号计量仪器厂', alerts: [{ label: '滞留' }],
+    metaStrip: { contact: '计量乙', closeDate: '06-12', closeStatus: 'overdue', daysInStage: 14 },
+    nextActivity: { missing: true },
+  },
+  {
+    code: 'OP-203', title: '电机耐久测试平台', stage: 'proposal', amount: 86, team: '传感组',
+    account: '矩轴丙号试验设备厂', starred: true,
+    metaStrip: { contact: '试验丙', closeDate: '06-30', daysInStage: 6 },
+    nextActivity: { label: '明早发送双工位报价单' },
+  },
+  {
+    code: 'OP-204', title: '多轴振动采集系统', stage: 'proposal', amount: 34, team: '信号组',
+    account: '谐波丁号测控仪器厂', alerts: [{ label: '跨部门卡点', tone: 'danger' }],
+    metaStrip: { contact: '研发丁', closeDate: '06-16', closeStatus: 'dueSoon', daysInStage: 9 },
+    nextActivity: { label: '今天与采购组核实探头交期' },
+  },
+  {
+    code: 'OP-205', title: '高温炉红外监测', stage: 'review', amount: 52, team: '热工组',
+    account: '焰谱戊号热工仪器厂', starred: true, alerts: [{ label: '交付计划待改' }],
+    metaStrip: { contact: '项目戊', closeDate: '06-17', closeStatus: 'dueSoon', daysInStage: 7 },
+    nextActivity: { label: '下午确认供电日期并更新排期' },
+  },
+  {
+    code: 'OP-206', title: '精密装配位移检测', stage: 'review', amount: 28, team: '传感组',
+    account: '微距己号精密量具厂',
+    metaStrip: { contact: '质量己', closeDate: '06-26', daysInStage: 2 },
+    nextActivity: { label: '周五复核尾款验收条款' },
+  },
+  {
+    code: 'OP-207', title: '光谱仪批量交付', stage: 'won', amount: 76, team: '光学组',
+    account: '分光庚号分析仪器厂', accountBadge: { label: '复购', tone: 'ok' }, starred: true,
+    metaStrip: { contact: '采购庚', closeDate: '06-10', daysInStage: 5 },
+    nextActivity: { label: '明天交接首批设备清单' },
+  },
+  {
+    code: 'OP-208', title: '信号源年度校准', stage: 'won', amount: 16, team: '信号组',
+    account: '频标辛号电子仪器厂',
+    metaStrip: { contact: '校准辛', closeDate: '06-08', daysInStage: 7 },
+    nextActivity: { label: '周三回访校准报告使用情况' },
+  },
 ]
 
-function total(items: Opportunity[]) {
-  return items.reduce((sum, item) => sum + item.amount, 0).toLocaleString('zh-CN') + ' 万元'
+function total(items: Opportunity[], percent = 100) {
+  const amount = items.reduce((sum, item) => sum + item.amount, 0)
+  return (amount * percent / 100).toLocaleString('zh-CN') + ' 万元'
 }
 
 type CreateHandler = (title: string, amount: number, attachments: AttachmentItem[]) => void
@@ -178,7 +220,14 @@ export function Pipeline() {
   }
 
   function move(item: Opportunity, stage: string) {
-    setItems(items => items.map(entry => entry.code === item.code ? { ...entry, stage } : entry))
+    if (item.stage === stage) return
+    setItems(items => items.map(entry => entry.code === item.code ? {
+      ...entry, stage, alerts: undefined, nextActivity: { missing: true },
+      metaStrip: {
+        ...entry.metaStrip, daysInStage: 0,
+        closeStatus: stage === 'won' ? undefined : entry.metaStrip?.closeStatus,
+      },
+    } : entry))
   }
 
   return <>
@@ -186,15 +235,23 @@ export function Pipeline() {
       description={`共 ${items.length} 项商机，预计总额 ${total(items)}`}
       primaryAction={<CreateOpportunity onCreate={(title, amount, attachments) =>
         setItems(items => [
-          { code: `OP-${201 + items.length}`, title, amount, attachments, stage: 'lead', team: '待分配' },
+          { code: `OP-${201 + items.length}`, title, amount, attachments, stage: 'lead', team: '待分配',
+            metaStrip: { daysInStage: 0 }, nextActivity: { missing: true } },
           ...items,
         ])} />} />
     <StageKanbanBoard items={items} getItemId={item => item.code} getColumnId={item => item.stage}
-      columns={stages.map(stage => ({
-        ...stage, summaryText: total(items.filter(item => item.stage === stage.id)),
-      }))}
+      revealCardActionsOnHover
+      columns={stages.map(stage => {
+        const entries = items.filter(item => item.stage === stage.id)
+        return {
+          ...stage, summaryText: total(entries),
+          secondarySummaryText: `加权 ${total(entries, stage.progressPercent)}`,
+        }
+      })}
       getCardProps={item => ({
         title: item.title, code: item.code, owner: item.team,
+        account: item.account, accountBadge: item.accountBadge, starred: item.starred, alerts: item.alerts,
+        metaStrip: item.metaStrip, nextActivity: item.nextActivity,
         metric: `${item.amount} 万元`, metricLabel: '预计金额',
       })}
       selectedId={selectedId} onSelectItem={item => setSelectedId(item.code)}

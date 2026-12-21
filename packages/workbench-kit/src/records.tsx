@@ -1,11 +1,15 @@
 import * as React from 'react'
 import {
   ArrowRight,
+  Building2,
+  Calendar,
   Check,
   ChevronRight,
+  Clock,
   MoreHorizontal,
   Plus,
   Search,
+  Star,
   User,
   X,
 } from 'lucide-react'
@@ -73,10 +77,55 @@ export interface RecordField {
   mono?: boolean
 }
 
+export interface RecordMetaStrip {
+  contact?: string
+  closeDate?: string
+  closeStatus?: 'dueSoon' | 'overdue'
+  daysInStage?: number
+}
+
+export interface RecordNextActivity {
+  label?: React.ReactNode
+  missing?: boolean
+}
+
+function MetaStrip({ contact, closeDate, closeStatus, daysInStage }: RecordMetaStrip) {
+  const urgency = closeStatus === 'overdue' ? '逾期' : closeStatus === 'dueSoon' ? '临期' : ''
+  if (!contact && !closeDate && daysInStage == null) return null
+  return (
+    <div className="sw-rc-card-strip" data-slot="record-card-meta-strip">
+      {contact && (
+        <span title={contact}>
+          <User size={13} aria-hidden />
+          <span>{contact}</span>
+        </span>
+      )}
+      {closeDate && (
+        <span data-status={closeStatus} title={`预计结单日 ${closeDate}`}>
+          <Calendar size={13} aria-hidden />
+          <span>{closeDate}{urgency && ` ${urgency}`}</span>
+        </span>
+      )}
+      {daysInStage != null && (
+        <span title="本阶段停留天数">
+          <Clock size={13} aria-hidden />{daysInStage} 天
+        </span>
+      )}
+    </div>
+  )
+}
+
 export interface RecordCardProps extends Omit<React.HTMLAttributes<HTMLElement>, 'title' | 'onClick'> {
   code?: React.ReactNode
   title: React.ReactNode
   subtitle?: React.ReactNode
+  account?: React.ReactNode
+  accountBadge?: RecordStatusValue
+  starred?: boolean
+  alerts?: readonly RecordStatusSpec[]
+  metaStrip?: RecordMetaStrip
+  nextActivity?: RecordNextActivity
+  revealActionsOnHover?: boolean
   metric?: React.ReactNode
   metricLabel?: React.ReactNode
   status?: RecordStatusValue
@@ -95,6 +144,13 @@ export function RecordCard({
   code,
   title,
   subtitle,
+  account,
+  accountBadge,
+  starred,
+  alerts,
+  metaStrip,
+  nextActivity,
+  revealActionsOnHover = false,
   metric,
   metricLabel,
   status,
@@ -111,7 +167,7 @@ export function RecordCard({
 }: RecordCardProps) {
   const interactive = typeof onClick === 'function'
   const visibleFields = fields && fields.length > 0 ? fields.slice(0, Math.max(0, maxFields)) : []
-  const hasHead = code != null || status != null
+  const hasHead = code != null || status != null || starred || !!alerts?.length
   const hasFoot = owner != null || actions != null
 
   const handleClick = (event: React.MouseEvent<HTMLElement>) => {
@@ -135,6 +191,7 @@ export function RecordCard({
       {...rest}
       data-slot="record-card"
       data-selected={selected ? 'true' : undefined}
+      data-reveal-actions={revealActionsOnHover ? 'true' : undefined}
       data-interactive={interactive ? 'true' : undefined}
       role={interactive ? 'button' : rest.role}
       tabIndex={interactive ? (rest.tabIndex ?? 0) : rest.tabIndex}
@@ -146,11 +203,15 @@ export function RecordCard({
       {hasHead && (
         <div className="sw-rc-card-head" data-slot="record-card-head">
           <div className="sw-rc-card-meta-row">
+            {starred && <Star className="sw-rc-card-star" size={14} fill="currentColor" role="img" aria-label="重点商机" />}
             {code != null && (
               <span className="sw-rc-code" translate="no" data-slot="record-card-code">
                 {code}
               </span>
             )}
+            {alerts?.map(({ label, tone = 'warn' }, index) => (
+              <StatusPill key={index} tone={tone} className="sw-rc-card-alert">{label}</StatusPill>
+            ))}
           </div>
           {status != null && (
             <div data-slot="record-card-status">{renderRecordStatus(status)}</div>
@@ -179,6 +240,16 @@ export function RecordCard({
         )}
       </div>
 
+      {account != null && (
+        <div className="sw-rc-card-account" data-slot="record-card-account">
+          <Building2 size={13} aria-hidden />
+          <span title={typeof account === 'string' ? account : undefined}>{account}</span>
+          {renderRecordStatus(accountBadge)}
+        </div>
+      )}
+
+      {metaStrip && <MetaStrip {...metaStrip} />}
+
       {visibleFields.length > 0 && (
         <dl className="sw-rc-card-fields" data-slot="record-card-fields">
           {visibleFields.map((field, index) => (
@@ -202,6 +273,14 @@ export function RecordCard({
               {tag}
             </span>
           ))}
+        </div>
+      )}
+
+      {nextActivity && (nextActivity.missing || nextActivity.label != null) && (
+        <div className="sw-rc-card-next" data-slot="record-card-next-activity"
+          data-missing={nextActivity.missing ? 'true' : undefined}>
+          <ArrowRight size={14} aria-hidden />
+          <span>{nextActivity.missing ? '未安排跟进' : nextActivity.label}</span>
         </div>
       )}
 
@@ -549,11 +628,14 @@ export interface StageKanbanColumn {
   tone?: StatusPillProps['tone']
   count?: number
   summaryText?: React.ReactNode
+  secondarySummaryText?: React.ReactNode
+  progressPercent?: number
   emptyText?: React.ReactNode
 }
 
 export interface StageKanbanBoardProps<T> {
   columns: ReadonlyArray<StageKanbanColumn>
+  revealCardActionsOnHover?: boolean
   items: ReadonlyArray<T>
   getItemId: (item: T) => string
   getColumnId: (item: T) => string
@@ -580,6 +662,7 @@ export interface StageKanbanBoardProps<T> {
 
 export function StageKanbanBoard<T>({
   columns,
+  revealCardActionsOnHover = false,
   items,
   getItemId,
   getColumnId,
@@ -644,6 +727,8 @@ export function StageKanbanBoard<T>({
         const displayCount = column.count ?? columnItems.length
         const nextColumn = columns[colIndex + 1]
         const isDropTarget = canMove && dropTargetColId === column.id
+        const progress = column.progressPercent != null && Number.isFinite(column.progressPercent)
+          ? Math.min(100, Math.max(0, column.progressPercent)) : null
 
         return (
           <section
@@ -708,9 +793,20 @@ export function StageKanbanBoard<T>({
                   {displayCount}
                 </span>
               </div>
-              {column.summaryText != null && (
+              {(column.summaryText != null || column.secondarySummaryText != null) && (
                 <div className="sw-rc-kanban-summary" data-slot="stage-kanban-column-summary">
-                  {column.summaryText}
+                  {column.secondarySummaryText == null ? column.summaryText : (
+                    <div className="sw-rc-kanban-totals">
+                      {column.summaryText != null && <strong>{column.summaryText}</strong>}
+                      <span data-slot="stage-kanban-column-secondary-summary">{column.secondarySummaryText}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+              {progress != null && (
+                <div className="sw-rc-kanban-progress" role="progressbar" aria-label="阶段进度"
+                  aria-valuenow={progress} data-tone={column.tone}>
+                  <span style={{ width: `${progress}%` }} />
                 </div>
               )}
             </header>
@@ -788,6 +884,8 @@ export function StageKanbanBoard<T>({
                       key={id}
                       data-slot="stage-kanban-item"
                       data-item-id={id}
+                      data-reveal-actions={renderCard && revealCardActionsOnHover ? 'true' : undefined}
+                      data-selected={renderCard && selected ? 'true' : undefined}
                       data-dragging={draggingId === id ? 'true' : undefined}
                       draggable={canMove || undefined}
                       className="sw-rc-kanban-item"
@@ -821,6 +919,7 @@ export function StageKanbanBoard<T>({
                       ) : (
                         <RecordCard
                           {...card}
+                          revealActionsOnHover={card.revealActionsOnHover ?? revealCardActionsOnHover}
                           selected={selected}
                           onClick={onSelectItem ? handleSelect : undefined}
                           actions={controls ? <>{card.actions}{controls}</> : card.actions}
