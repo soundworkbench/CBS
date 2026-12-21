@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { appendAgentEvent } from './agent-events';
 import type { Database } from '@nocobase/database';
 import {
   ApproveTrGateInputSchema,
@@ -899,6 +900,10 @@ export async function approveTrGate(
       txOpts,
     );
 
+    await appendAgentEvent(db, transaction, projectId, nodeKey, {
+      event_type: 'gate_decided',
+      payload_json: { decision: input.decision, status: nextStatus, lock_version: nextLockVersion },
+    });
     const updatedNodeRow = await nodeCol.model.findOne({
       where: { project_work_item_id: projectId, node_key: nodeKey },
       ...txOpts,

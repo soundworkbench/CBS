@@ -1,6 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
 import { deliverableStatuses, skillKinds } from '../../ipd/agent-collections';
+import { agentEvents, appendAgentEvent } from '../../ipd/agent-events';
 import { buildLockTxOpts, isUniqueConstraintError, requireCollection, toPlainRow } from '../../ipd/ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from '../../ipd/ipd-mappers';
 import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
@@ -32,7 +33,7 @@ function nodeWhere(project_id: string, node_key?: string) {
   return { project_work_item_id: project_id, ...(node_key && { node_key }) };
 }
 
-async function projectRow(db: Database, project_id: string, transaction?: unknown) {
+export async function projectRow(db: Database, project_id: string, transaction?: unknown) {
   const project = toPlainRow(await requireCollection(db, 'rd_projects').model.findOne({
     where: { work_item_id: project_id }, ...buildLockTxOpts(transaction),
   }));
@@ -125,8 +126,11 @@ function result(data: Row) {
 async function reviewCriteria(db: Database, projectId: string, nodeKey: string, templateKey?: string) {
   const rows = await list(db, 'rd_prereview_checklists', nodeWhere(projectId, nodeKey), 'sort_order');
   if (rows.length || !templateKey) {
-    return rows.map(({ item_key, title, stage, is_veto, check_mode, auto_rule, criteria_prompt, related_docs_json,
+    return rows.map(({ id, item_key, title, stage, is_veto, check_mode, auto_rule, criteria_prompt, related_docs_json,
+      is_checked, verdict, checked_at,
       cross_stage_ref, sort_order }) => ({
+      criterion_id: id ?? item_key, criterion_type: is_veto ? 'veto' : 'review',
+      is_checked: Boolean(is_checked), verdict: verdict ?? 'pending', checked_at: checked_at ?? null,
       item_key, title, stage, is_veto, check_mode, auto_rule, criteria_prompt, related_docs_json, cross_stage_ref, sort_order,
     }));
   }
@@ -134,6 +138,8 @@ async function reviewCriteria(db: Database, projectId: string, nodeKey: string, 
   const node = template?.nodes.find(item => item.nodeKey === nodeKey);
   if (!template || !node) return [];
   return indexTemplateCriteria(template.criteria)(node).map(item => ({
+    criterion_id: item.itemKey, criterion_type: item.isVeto ? 'veto' : 'review',
+    is_checked: false, verdict: 'pending', checked_at: null,
     item_key: item.itemKey, title: item.title, stage: item.stage, is_veto: item.isVeto, check_mode: item.checkMode,
     auto_rule: item.autoRule, criteria_prompt: item.criteriaPrompt, related_docs_json: item.relatedDocs,
     cross_stage_ref: item.crossStageRef, sort_order: item.sortOrder,
@@ -158,6 +164,81 @@ async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
     skill_markdown: draft?.skill_markdown ?? null, template_markdown: draft?.template_markdown ?? null,
   };
 }
+
+const findingsTable = 'rd_ipd_review_findings';
+const cursor = z.union([z.int().nonnegative(), z.string().regex(/^(0|[1-9]\d{0,18})$/)
+  .refine(value => value.length < 19 || value <= '9223372036854775807')]);
+
+export const ipdReviewEventTools = [
+  readTool({
+    name: 'ipd_review_criteria_get', description: '查询节点评审要素、判定口径和人工核验状态。',
+    targetEntity: 'rd_prereview_checklists',
+  }, nodeSchema, async (db, { project_id, node_key }) => {
+    const project = await projectRow(db, project_id);
+    await nodeRows(db, project_id, node_key);
+    const items = await reviewCriteria(db, project_id, node_key, projectTemplateKey(project));
+    return { items, total: items.length };
+  }),
+
+  writeTool({
+    name: 'ipd_review_findings_submit', description: '按项目、节点和运行编号保存独立质询单，重放返回首次记录。',
+    targetEntity: findingsTable, invalidateNamespaces: ['ipd'],
+  }, z.strictObject({
+    ...nodeSchema.shape, run_id: text, verdict_suggestion: z.enum(['ready', 'conditional_pass', 'veto_blocked']),
+    summary_markdown: markdown.trim().min(1), findings: z.array(z.record(z.string(), z.json())).max(500),
+  }), async (db, { project_id, node_key, run_id, verdict_suggestion, summary_markdown, findings }, auth, transaction) => {
+    // Serialize the first insert on the existing project/node, even when the run has no record yet.
+    await projectRow(db, project_id, transaction);
+    await nodeRows(db, project_id, node_key, transaction);
+    const model = requireCollection(db, findingsTable).model;
+    const key = { project_id, node_key, run_id };
+    const prior = await model.findOne({ where: key, transaction });
+    const stored = prior ?? await model.create({
+      ...key, verdict_suggestion, summary_markdown, findings_json: findings,
+      created_by: auth.userId, created_at: new Date(),
+    }, { transaction });
+    const row = toPlainRow(stored);
+    return result({ ...key, id: row.id, verdict_suggestion: row.verdict_suggestion,
+      summary_markdown: row.summary_markdown, findings: row.findings_json, created_at: row.created_at });
+  }),
+
+  readTool({
+    name: 'ipd_events_poll', description: '按递增游标读取可见的未确认事件，下一次传入 next_cursor。',
+    targetEntity: agentEvents,
+  }, z.strictObject({
+    since_cursor: cursor.default(0), project_id: text.optional(), event_types: z.array(text).min(1).max(50).optional(),
+    limit: id.max(100).default(20),
+  }), async (db, { since_cursor, project_id, event_types, limit }) => {
+    const rows = await requireCollection(db, agentEvents).model.findAll({
+      where: { acked_at: null, id: { [Symbol.for('gt')]: since_cursor },
+        ...(project_id && { project_id }), ...(event_types && { event_type: event_types }) },
+      order: [['id', 'ASC']], limit,
+    });
+    const items = rows.map(toPlainRow).map(({ id, project_id, node_key, event_type, payload_json, created_at }) =>
+      ({ event_id: id, cursor: id, project_id, node_key, event_type, payload_json, created_at }));
+    return { items, next_cursor: items.at(-1)?.cursor ?? since_cursor };
+  }),
+
+  writeTool({
+    name: 'ipd_event_ack', description: '确认已消费事件，重复确认保留首次时间和摘要。',
+    targetEntity: agentEvents, invalidateNamespaces: ['ipd'],
+  }, z.strictObject({
+    event_id: cursor.refine(value => Number(value) > 0), ack_summary: z.string().trim().max(4000).optional(),
+  }), async (db, { event_id, ack_summary }, _auth, transaction) => {
+    const model = requireCollection(db, agentEvents).model;
+    const row = toPlainRow(await model.findOne({ where: { id: event_id }, ...buildLockTxOpts(transaction) }));
+    if (!row.id) throw new McpServiceError('EVENT_NOT_FOUND', 404, '事件不存在');
+    const data = { event_id: row.id, acked_at: row.acked_at ?? new Date(),
+      ack_summary: row.acked_at ? row.ack_summary : ack_summary ?? null };
+    if (!row.acked_at) {
+      const [count] = await model.update({ acked_at: data.acked_at, ack_summary: data.ack_summary }, {
+        where: { id: row.id, acked_at: null }, transaction,
+      });
+      if (count !== 1) conflict();
+    }
+    return { data, targetId: String(row.id) };
+  }),
+];
 
 export const ipdAgentTools = [
   readTool({
@@ -185,10 +266,10 @@ export const ipdAgentTools = [
       bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'pending',
     });
     if (patch.status === 'submitted') {
-      await requireCollection(db, 'rd_ipd_agent_events').model.create({
-        project_id, node_key, event_type: 'deliverable_submitted', created_at: new Date(),
+      await appendAgentEvent(db, transaction, project_id, node_key, {
+        event_type: 'deliverable_submitted',
         payload_json: { deliverable_id: row.id, deliverable_name: row.deliverable_name, lock_version: row.lock_version },
-      }, { transaction });
+      });
     }
     return { data: documentView(row), targetId: String(row.id) };
   }),

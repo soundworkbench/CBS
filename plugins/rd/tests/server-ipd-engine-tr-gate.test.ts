@@ -287,6 +287,15 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
     });
 
     expect(approved.node.status).toBe('done');
+    expect(mockDb._tables.get('rd_ipd_agent_events')).toMatchObject([{
+      project_id: pid, node_key: 'gate_tr5', event_type: 'gate_decided',
+      payload_json: { decision: 'approve', status: 'done' },
+    }]);
+    const replay = await approveTrGate(db, pid, 'gate_tr5', PMO_APPROVER_ACTOR, {
+      decision: 'approve', expectedLockVersion: lockVer, idempotencyKey: 'idem-tr5-approve-001',
+    });
+    expect(replay.idempotentReplay).toBe(true);
+    expect(mockDb._tables.get('rd_ipd_agent_events')).toHaveLength(1);
     expect(
       mockDb._locksAcquired.some(
         (l) => l.table === 'rd_workflow_nodes' && l.where.node_key === 'gate_tr5',

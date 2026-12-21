@@ -309,6 +309,9 @@ export class ProjectScope {
   }
 
   private async assertWrite(table: string, row: Row, isCreate = false) {
+    // ECNs can be submitted without a project. Only the internal hook may append
+    // this unassigned notice. Reads and acknowledgements remain project-scoped.
+    if (isCreate && table === 'rd_ipd_agent_events' && row.project_id === '' && row.event_type === 'ecn_submitted') return;
     if (table === 'rd_ipd_tasks' && isCreate) {
       if (!(await this.visible()).codes.has(str(row.project_id))) this.deny();
     } else if (!await this.allows(table, row)) this.deny();
