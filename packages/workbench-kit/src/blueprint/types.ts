@@ -4,6 +4,38 @@ export type BlueprintClaimedStatus = 'done' | 'verified' | 'in_progress' | 'plan
 
 export type BlueprintEffectiveGateStatus = 'closed' | 'needs_evidence' | 'in_progress' | 'planned' | 'blocked'
 
+export type BlueprintEvidenceTier = 'L0' | 'L1' | 'L2' | 'L3'
+
+export type BlueprintVerificationStatus =
+  | 'invariant_proven'
+  | 'closed'
+  | 'unit_only'
+  | 'stale'
+  | 'needs_evidence'
+  | 'in_progress'
+  | 'planned'
+  | 'blocked'
+
+export interface BlueprintEntryCoverage {
+  page?: string
+  drawer?: string
+  detail?: string
+  mcp?: string
+  sync?: string
+}
+
+export interface BlueprintPersonaCheck {
+  persona: 'admin' | 'member' | 'anonymous_or_denied' | string
+  label?: string
+  expected: string
+  actual?: string
+  passed?: boolean
+}
+
+export interface BlueprintGateEvaluationOptions {
+  strictPstackGate?: boolean
+}
+
 export type BlueprintBenchmarkEra = 'gen1' | 'gen2' | 'gen3'
 
 export interface BlueprintBenchmarkEvidence {
@@ -44,6 +76,12 @@ export interface BlueprintFeatureNode {
   viewForm?: string
   tabs?: string[]
   status?: BlueprintClaimedStatus
+  evidenceTier?: BlueprintEvidenceTier
+  verifiedCommit?: string
+  coveredPaths?: string[]
+  isStale?: boolean
+  entryCoverage?: BlueprintEntryCoverage
+  personaMatrix?: BlueprintPersonaCheck[]
   contract?: BlueprintAcceptanceContract
   evidences?: BlueprintVerificationEvidence[]
   benchmarks?: BlueprintBenchmarkEvidence[]
@@ -145,6 +183,7 @@ export interface BlueprintWorkbenchSpec {
   title: string
   subtitle?: string
   updatedAt?: string
+  gatePolicy?: 'legacy' | 'pstack-v2'
   domainNodes?: BlueprintDomainNode[]
   domainRelations?: BlueprintDomainRelation[]
   nodes: BlueprintFeatureNode[]
@@ -154,6 +193,9 @@ export interface BlueprintWorkbenchSpec {
 export interface BlueprintLeafGateEvaluation {
   claimedStatus: BlueprintClaimedStatus
   effectiveStatus: BlueprintEffectiveGateStatus
+  evidenceTier: BlueprintEvidenceTier
+  isStale: boolean
+  verificationStatus: BlueprintVerificationStatus
   downgraded: boolean
   hasCompleteContract: boolean
   hasEvidence: boolean
@@ -178,6 +220,11 @@ export interface BlueprintMetricsSummary {
   benchmarkCoveredCount: number
   benchmarkFullyMetCount: number
   viewAndTabsCompliantCount: number
+  l0Count: number
+  l1UnitOnlyCount: number
+  l2RealDriverCount: number
+  l3InvariantCount: number
+  staleCount: number
 }
 
 export interface FlattenedBlueprintNode {

@@ -2,9 +2,12 @@ import type {
   BlueprintAcceptanceContract,
   BlueprintClaimedStatus,
   BlueprintEffectiveGateStatus,
+  BlueprintEvidenceTier,
   BlueprintFeatureNode,
+  BlueprintGateEvaluationOptions,
   BlueprintLeafGateEvaluation,
   BlueprintMetricsSummary,
+  BlueprintVerificationStatus,
   FlattenedBlueprintNode,
 } from './types'
 
@@ -71,25 +74,76 @@ export function evaluateViewAndTabsCompliance(node: BlueprintFeatureNode): {
   }
 }
 
+function isL3EvidenceKind(kind?: string): boolean {
+  const normalized = (kind ?? '').trim().toLowerCase()
+  return (
+    normalized === 'invariant' ||
+    normalized === 'mutation' ||
+    normalized === 'formal' ||
+    normalized.includes('invariant') ||
+    normalized.includes('mutation') ||
+    normalized.includes('formal')
+  )
+}
+
+function isL2EvidenceKind(kind?: string): boolean {
+  const normalized = (kind ?? '').trim().toLowerCase()
+  return normalized !== 'unit'
+}
+
+/**
+ * 推导原子功能的实证级别（L0–L3）：
+ * 优先取显式 node.evidenceTier；否则按 evidences 自动归纳：
+ * 无证据 -> L0，含 invariant/mutation/formal -> L3，含 e2e/screenshot/browser/real_driver/audit 或非 unit 有效证据 -> L2，仅 unit -> L1。
+ */
+export function inferEvidenceTier(node: BlueprintFeatureNode): BlueprintEvidenceTier {
+  if (
+    node.evidenceTier === 'L0' ||
+    node.evidenceTier === 'L1' ||
+    node.evidenceTier === 'L2' ||
+    node.evidenceTier === 'L3'
+  ) {
+    return node.evidenceTier
+  }
+  const evidences = Array.isArray(node.evidences) ? node.evidences : []
+  if (evidences.length === 0) return 'L0'
+  if (evidences.some(ev => isL3EvidenceKind(ev.kind))) return 'L3'
+  if (evidences.some(ev => isL2EvidenceKind(ev.kind))) return 'L2'
+  return 'L1'
+}
+
 /**
  * 叶子功能验收核验纯函数：
- * 任何声明为 done / verified 的原子功能，必须同时具备完整四段验收契约与至少一条真实实证材料，
- * 否则强制降级为 needs_evidence（待补实证）。
+ * 任何声明为 done / verified 的原子功能，必须同时具备完整四段验收契约与真实实证材料，
+ * 且未发生源码漂移；L1 仅单测永不亮绿（verificationStatus 一律为 unit_only）。
  */
-export function evaluateLeafGateStatus(node: BlueprintFeatureNode): BlueprintLeafGateEvaluation {
+export function evaluateLeafGateStatus(
+  node: BlueprintFeatureNode,
+  options?: BlueprintGateEvaluationOptions,
+): BlueprintLeafGateEvaluation {
   const claimedStatus: BlueprintClaimedStatus = node.status ?? 'planned'
   const contractResult = evaluateContractCompleteness(node.contract)
   const hasEvidence = Array.isArray(node.evidences) && node.evidences.length > 0
+  const evidenceTier = inferEvidenceTier(node)
+  const isStale = node.isStale === true
+  const isClaimedDone = claimedStatus === 'done' || claimedStatus === 'verified'
+  const strictL1Downgrade = options?.strictPstackGate === true || node.evidenceTier === 'L1'
 
   let effectiveStatus: BlueprintEffectiveGateStatus
   let downgraded = false
 
-  if (claimedStatus === 'done' || claimedStatus === 'verified') {
-    if (contractResult.complete && hasEvidence) {
-      effectiveStatus = 'closed'
-    } else {
+  if (isClaimedDone) {
+    if (isStale) {
       effectiveStatus = 'needs_evidence'
       downgraded = true
+    } else if (!contractResult.complete || !hasEvidence || evidenceTier === 'L0') {
+      effectiveStatus = 'needs_evidence'
+      downgraded = true
+    } else if (evidenceTier === 'L1' && strictL1Downgrade) {
+      effectiveStatus = 'needs_evidence'
+      downgraded = true
+    } else {
+      effectiveStatus = 'closed'
     }
   } else if (claimedStatus === 'in_progress') {
     effectiveStatus = 'in_progress'
@@ -97,6 +151,21 @@ export function evaluateLeafGateStatus(node: BlueprintFeatureNode): BlueprintLea
     effectiveStatus = 'blocked'
   } else {
     effectiveStatus = 'planned'
+  }
+
+  let verificationStatus: BlueprintVerificationStatus
+  if (isStale) {
+    verificationStatus = 'stale'
+  } else if (!isClaimedDone) {
+    verificationStatus = effectiveStatus
+  } else if (!contractResult.complete || !hasEvidence || evidenceTier === 'L0') {
+    verificationStatus = 'needs_evidence'
+  } else if (evidenceTier === 'L1') {
+    verificationStatus = 'unit_only'
+  } else if (evidenceTier === 'L3') {
+    verificationStatus = 'invariant_proven'
+  } else {
+    verificationStatus = 'closed'
   }
 
   const benchmarks = node.benchmarks ?? []
@@ -109,6 +178,9 @@ export function evaluateLeafGateStatus(node: BlueprintFeatureNode): BlueprintLea
   return {
     claimedStatus,
     effectiveStatus,
+    evidenceTier,
+    isStale,
+    verificationStatus,
     downgraded,
     hasCompleteContract: contractResult.complete,
     hasEvidence,
@@ -156,7 +228,10 @@ export function flattenBlueprintTree(nodes: readonly BlueprintFeatureNode[]): Fl
   return result
 }
 
-export function summarizeBlueprintMetrics(nodes: readonly BlueprintFeatureNode[]): BlueprintMetricsSummary {
+export function summarizeBlueprintMetrics(
+  nodes: readonly BlueprintFeatureNode[],
+  options?: BlueprintGateEvaluationOptions,
+): BlueprintMetricsSummary {
   const flat = flattenBlueprintTree(nodes)
   const leaves = flat.filter(item => item.isLeaf)
 
@@ -172,16 +247,27 @@ export function summarizeBlueprintMetrics(nodes: readonly BlueprintFeatureNode[]
     benchmarkCoveredCount: 0,
     benchmarkFullyMetCount: 0,
     viewAndTabsCompliantCount: 0,
+    l0Count: 0,
+    l1UnitOnlyCount: 0,
+    l2RealDriverCount: 0,
+    l3InvariantCount: 0,
+    staleCount: 0,
   }
 
   for (const item of leaves) {
-    const gate = evaluateLeafGateStatus(item.node)
+    const gate = evaluateLeafGateStatus(item.node, options)
     if (gate.effectiveStatus === 'closed') summary.closedWithEvidence += 1
     else if (gate.effectiveStatus === 'needs_evidence') summary.needsEvidence += 1
     else if (gate.effectiveStatus === 'in_progress') summary.inProgress += 1
     else if (gate.effectiveStatus === 'blocked') summary.blocked += 1
     else summary.planned += 1
 
+    if (gate.evidenceTier === 'L0') summary.l0Count += 1
+    else if (gate.evidenceTier === 'L1') summary.l1UnitOnlyCount += 1
+    else if (gate.evidenceTier === 'L2') summary.l2RealDriverCount += 1
+    else if (gate.evidenceTier === 'L3') summary.l3InvariantCount += 1
+
+    if (gate.isStale) summary.staleCount += 1
     if (gate.downgraded) summary.downgradedCount += 1
     if (gate.hasCompleteContract) summary.completeContractCount += 1
     if (gate.benchmarkCount > 0) summary.benchmarkCoveredCount += 1
@@ -208,6 +294,42 @@ export function formatGateStatusLabel(status: BlueprintEffectiveGateStatus): str
   }
 }
 
+export function formatVerificationStatusLabel(status: BlueprintVerificationStatus): string {
+  switch (status) {
+    case 'invariant_proven':
+      return '不变式已证'
+    case 'closed':
+      return '已闭环'
+    case 'unit_only':
+      return '仅单测（待真机实证）'
+    case 'stale':
+      return '已漂移待复验'
+    case 'needs_evidence':
+      return '待补实证'
+    case 'in_progress':
+      return '进行中'
+    case 'blocked':
+      return '受阻'
+    case 'planned':
+    default:
+      return '规划中'
+  }
+}
+
+export function formatEvidenceTierLabel(tier: BlueprintEvidenceTier): string {
+  switch (tier) {
+    case 'L3':
+      return 'L3 形式化不变式'
+    case 'L2':
+      return 'L2 真机实驱'
+    case 'L1':
+      return 'L1 仅单测'
+    case 'L0':
+    default:
+      return 'L0 无实证'
+  }
+}
+
 export function formatBenchmarkBadge(evalResult: BlueprintLeafGateEvaluation): string {
   if (evalResult.benchmarkMet) {
     return `云原生 ${evalResult.gen3BenchmarkCount}/${BLUEPRINT_GEN3_BENCHMARK_TARGET} 达标`
@@ -221,8 +343,9 @@ export function formatBenchmarkBadge(evalResult: BlueprintLeafGateEvaluation): s
 export function formatLevelBadge(depth: number, isLeaf: boolean): string {
   if (depth === 0) return '一级业务域'
   if (depth === 1 && !isLeaf) return '二级模块'
-  if (isLeaf) return '原子功能'
-  return '子模块'
+  if (depth === 2 && !isLeaf) return '三级功能域'
+  if (isLeaf) return '四级原子行为'
+  return '子功能域'
 }
 
 function nodeMatchesQuery(node: BlueprintFeatureNode, normalizedQuery: string): boolean {
@@ -242,10 +365,22 @@ function nodeMatchesQuery(node: BlueprintFeatureNode, normalizedQuery: string): 
   return haystack.includes(normalizedQuery)
 }
 
+function matchesStatusFilter(
+  gate: BlueprintLeafGateEvaluation,
+  statusFilter: BlueprintVerificationStatus | 'all',
+): boolean {
+  if (statusFilter === 'all') return true
+  if (statusFilter === 'closed') {
+    return gate.verificationStatus === 'closed' || gate.verificationStatus === 'invariant_proven'
+  }
+  return gate.verificationStatus === statusFilter
+}
+
 export function filterBlueprintTree(
   nodes: readonly BlueprintFeatureNode[],
   query: string,
-  statusFilter: BlueprintEffectiveGateStatus | 'all',
+  statusFilter: BlueprintVerificationStatus | 'all',
+  options?: BlueprintGateEvaluationOptions,
 ): BlueprintFeatureNode[] {
   const normalizedQuery = query.trim().toLowerCase()
   const hasFilter = normalizedQuery.length > 0 || statusFilter !== 'all'
@@ -258,8 +393,7 @@ export function filterBlueprintTree(
       const isLeaf = children.length === 0
       if (isLeaf) {
         const matchesQuery = nodeMatchesQuery(node, normalizedQuery)
-        const matchesStatus =
-          statusFilter === 'all' || evaluateLeafGateStatus(node).effectiveStatus === statusFilter
+        const matchesStatus = matchesStatusFilter(evaluateLeafGateStatus(node, options), statusFilter)
         if (matchesQuery && matchesStatus) {
           kept.push(node)
         }
