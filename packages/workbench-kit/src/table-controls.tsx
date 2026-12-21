@@ -63,7 +63,7 @@ export function WorkbenchFacetedFilter({
               onSelect={() => onChange(checked ? value.filter(item => item !== key) : [...value, key])}>
               <span className="sw-facet-check" aria-hidden>{checked && <Check size={13} />}</span>
               {Icon && ('props' in Icon ? Icon : <Icon size={15} aria-hidden />)}
-              <span className="sw-menu-label">{label}</span>
+              {label}
               {count != null && <span className="sw-facet-count">{count}</span>}
             </CommandItem>
           })}

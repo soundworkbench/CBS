@@ -51,6 +51,8 @@ it('toggles multiple facets in place with 2-pill echo, 3+ collapse, and 清空�
   await user.click(trigger)
   expect(screen.queryByRole('combobox')).toBeNull()
   const first = screen.getByRole('option', { name: /未分组/ })
+  const textNodes = Array.from(first.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
+  expect(textNodes.map(node => node.textContent)).toEqual(['未分组'])
   expect(first.querySelector('svg')).toBeTruthy()
   expect(within(first).getByText('0')).toBeTruthy()
   await user.click(first)
