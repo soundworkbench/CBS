@@ -1,11 +1,16 @@
 import { existsSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   evaluateLeafGateStatus, evaluateViewAndTabsCompliance, flattenBlueprintTree, summarizeBlueprintMetrics,
 } from '../../../packages/workbench-kit/src/blueprint/gate';
 import { createBlueprintRegistry } from '../../workbench-shell/src/shared/blueprint';
 import { buildRdBlueprintSpec } from '../src/server/blueprint/rd-blueprint-spec';
+import { MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/coverage';
+import { MCP_TOOLS } from '../src/server/mcp/tools';
 import { buildRdShellDomain } from '../src/shared/shell-domain';
+
+vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => value }));
+vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 const planned = new Set([
   'plan-pre-research-handoff', 'risks-matrix', 'risks-convert', 'plm-parts-domestic', 'plm-cad-desktop',
@@ -16,11 +21,13 @@ const planned = new Set([
   'plm-parts-ai-hardware', 'plm-bom-ai-interfaces', 'plm-cad-ai-dfm', 'plm-cad-ai-manuals',
   'eng-prototypes-ai-sop', 'eng-certs-ai-compliance', 'eng-reuse-ai-allocation',
   'ai-orchestration-assistant', 'ai-orchestration-runner', 'ai-orchestration-templates', 'ai-orchestration-hooks',
+  'ai-orchestration-capture', 'ai-orchestration-decompose', 'ai-orchestration-prefill', 'ai-orchestration-drift',
+  'ai-orchestration-blind', 'ai-orchestration-feedback', 'ai-orchestration-approval', 'ai-orchestration-cancel',
 ]);
 
 it('aligns all 27 modules with the owner menu and platform and keeps every view compliant', () => {
   const spec = buildRdBlueprintSpec();
-  expect(spec).toMatchObject({ version: 'v6.2', updatedAt: '2026-12-21' });
+  expect(spec).toMatchObject({ version: 'v6.2', updatedAt: '2026-12-21', gatePolicy: 'pstack-v2' });
   expect(spec.nodes.map(node => node.title)).toEqual(['经营增长', '产品规划', '研发项目', '工程数据', '平台底座']);
   const groups = [...buildRdShellDomain(true).menus, {
     key: 'platform', children: [
@@ -48,7 +55,41 @@ it('aligns all 27 modules with the owner menu and platform and keeps every view 
     expect(node.title).not.toMatch(/^\s*(?:\d|[一二三四五六七八九十]+[、.])/);
     expect(evaluateViewAndTabsCompliance(node).issues, node.title).toEqual([]);
     expect(Array.isArray(node.tabs)).toBe(true);
-    if (isLeaf) expect(depth).toBe(2);
+    if (isLeaf) expect(depth, node.id).toBe(3);
+    else expect(depth, node.id).toBeLessThan(3);
+  }
+});
+
+it('maps every registered tool once under its business module with the correct write boundary', () => {
+  const leaves = flattenBlueprintTree(buildRdBlueprintSpec().nodes).filter(item => item.isLeaf);
+  const bound = leaves.filter(({ node }) => node.entryCoverage?.mcp !== '不适用');
+  expect(bound).toHaveLength(47);
+  expect(bound.map(({ node }) => node.entryCoverage!.mcp).sort()).toEqual(MCP_TOOLS.map(t => t.name).sort());
+  expect(bound.filter(({ node }) => node.entryCoverage!.mcp!.startsWith('rd_pre_research_'))).toHaveLength(4);
+  for (const [domain, names] of Object.entries(MCP_DOMAIN_COVERAGE_MANIFEST.domains)) {
+    const id = domain === 'pre-research' ? 'plan-pre-research' : domain;
+    const actions = bound.filter(item => item.ancestorIds[1] === id);
+    expect(actions.map(({ node }) => node.entryCoverage!.mcp).sort(), id).toEqual([...names].sort());
+    for (const { node } of actions) {
+      const name = node.entryCoverage!.mcp!;
+      expect(node.contract!.userEntrypoints).toContain(name);
+      if (!/^(ipd|plm|rd)_/.test(name)) expect(node.contract!.userEntrypoints).toContain('rd_' + name);
+      const tool = MCP_TOOLS.find(t => t.name === name)!;
+      const readonly = node.personaMatrix!.find(row => row.persona === 'readonly')!;
+      expect(readonly.expected.includes('拒绝调用'), name).toBe(tool.actionKind === 'write');
+      if (tool.ownerOnly) expect(node.personaMatrix![0].expected).toContain('仅限预研负责人');
+    }
+  }
+});
+
+it('keeps all four AI-IPD areas explicitly planned without claiming driver evidence', () => {
+  const areas = flattenBlueprintTree(buildRdBlueprintSpec().nodes).filter(item => item.parentId === 'ai-orchestration');
+  expect(areas.map(item => item.node.title)).toEqual([
+    '多模态智能输入与自动拆解', '活模板预起草与知识防漂移', '独立冷读红队审视与闭环飞轮', '受控AI编排与人机协同治理',
+  ]);
+  for (const { node } of areas) {
+    expect(node.children!.length).toBeGreaterThanOrEqual(2);
+    for (const action of node.children!) expect(action).toMatchObject({ status: 'planned', evidenceTier: 'L0' });
   }
 });
 
@@ -100,31 +141,61 @@ it('requires complete contracts and distinct traditional and cloud benchmarks ev
   expect(summarizeBlueprintMetrics(nodes).benchmarkFullyMetCount).toBe(leaves.length);
 });
 
-it('closes only implemented leaves with local unit evidence and reports full contract coverage', () => {
+it('keeps unit-only and unverified actions open in the strict gate and the shell registry', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBeGreaterThanOrEqual(110);
+  expect(count).toBeGreaterThanOrEqual(180);
   expect(new Set(leaves.filter(({ node }) => node.status === 'planned').map(({ node }) => node.id))).toEqual(planned);
   for (const { node } of leaves) {
-    const gate = evaluateLeafGateStatus(node);
+    const gate = evaluateLeafGateStatus(node, { strictPstackGate: true });
+    expect(node.verifiedCommit).toBeUndefined();
+    expect(node.coveredPaths!.length).toBeGreaterThan(0);
+    for (const path of node.coveredPaths!) {
+      expect(path).toMatch(/^plugins\/rd\/(src|tests)\//);
+      expect(existsSync(new URL('../../../' + path, import.meta.url)), path).toBe(true);
+    }
+    for (const key of ['page', 'drawer', 'detail', 'mcp', 'sync'] as const) {
+      expect(node.entryCoverage?.[key]?.trim(), node.id).toBeTruthy();
+    }
+    expect(node.personaMatrix!.map(row => row.persona)).toEqual(['admin', 'member', 'readonly']);
+    for (const row of node.personaMatrix!) {
+      expect(row.expected.trim()).toBeTruthy();
+      expect(row.passed).toBeUndefined();
+      expect(row.actual).toBeUndefined();
+    }
     if (planned.has(node.id)) {
+      expect(node.evidenceTier).toBe('L0');
       expect(gate, node.title).toMatchObject({ effectiveStatus: 'planned', hasEvidence: false });
       continue;
     }
+    if (node.evidenceTier === 'L0') {
+      expect(node.entryCoverage!.mcp).not.toBe('不适用');
+      expect(gate).toMatchObject({ claimedStatus: 'done', effectiveStatus: 'needs_evidence', hasEvidence: false });
+      continue;
+    }
+    expect(node.evidenceTier).toBe('L1');
     expect(gate, node.title).toMatchObject({
-      claimedStatus: 'done', completedContractSections: 4, hasEvidence: true, effectiveStatus: 'closed',
+      claimedStatus: 'done', completedContractSections: 4, hasEvidence: true, effectiveStatus: 'needs_evidence',
+      verificationStatus: 'unit_only', downgraded: true,
     });
     for (const evidence of node.evidences!) {
       expect(evidence.kind).toBe('unit');
+      expect(node.coveredPaths).toContain('plugins/rd/tests/' + evidence.artifactRef);
       expect(evidence.artifactRef).toMatch(/^[a-z0-9-]+\.test\.tsx?$/);
       expect(existsSync(new URL(evidence.artifactRef!, import.meta.url)), evidence.artifactRef).toBe(true);
     }
   }
+  const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
+  expect(metrics).toMatchObject({
+    totalLeaves: count, completeContractCount: count, planned: planned.size,
+    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: count - planned.size,
+  });
+  expect(metrics.l1UnitOnlyCount).toBeGreaterThanOrEqual(126);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: count - planned.size, needsEvidenceCount: 0, tabCompliantModules: count,
+    verifiedCount: 0, needsEvidenceCount: count - planned.size, tabCompliantModules: count,
   })]);
 });

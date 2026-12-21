@@ -5,6 +5,20 @@ const launch = compare('传统上市管理系统', '云端销售内容平台', '
 export function growth() {
   return [
     feature('biz-overview', '经营总览', '指标看板', ['经营指标', '数据缺口'],
+      'client/product-cockpit/BizOverviewView.tsx',
+      { 指标展示: ['check', 'trend', 'actuals'], 项目追踪: ['funnel'], 数据质量: ['gaps', 'retry'] },
+      leaf('trend', '保留趋势中的缺报周', 'client-product-cockpit.test.tsx',
+        '缺报周在趋势图中断开。', '移除中间一周的记录，核对两侧数据点。', '禁止借用其他指标历史补线。',
+        portfolio('周期报告列出缺报，本台在曲线上断开缺报周。', '时间线按周对齐，本台保持缺报周的位置。',
+          '趋势分析聚焦单一指标，本台隔离不同指标的历史序列。')),
+      leaf('actuals', '合并口径实绩只计一次', 'client-product-cockpit.test.tsx',
+        '合并实绩单列，单线真实零值保留。', '同时载入合并实绩和零收入单线，核对合计。', '禁止将合并值重复分配。',
+        portfolio('组合报表按线汇总，本台标明合并口径。', '跨线汇总保留来源，本台去掉已覆盖的占位项。',
+          '经营分析区分缺报和零值，本台保留真实零收入。')),
+      leaf('retry', '重试经营概况请求', 'client-product-cockpit.test.tsx',
+        '失败时可重试，成功后恢复指标。', '首次请求返回错误，恢复服务后点击重试。', '加载失败不得显示虚构指标。',
+        portfolio('传统报表支持重取数据，本台在故障位置提供重试。', '在线仪表板呈现异常，本台恢复成功后撤下提示。',
+          '数据分析平台标明可用性，本台区分读取失败和无数据。')),
       leaf('check', '切换角色后隐藏财务指标', 'client-product-cockpit.test.tsx',
         '切到工程角色时，交付率替换财务指标，页面移除原金额。', '以经营角色加载看板，切换到工程角色并检查页面文本。', '不能仅用样式遮盖金额。',
         portfolio(
@@ -29,6 +43,8 @@ export function growth() {
     ),
 
     feature('biz-products', '产品目录', '产品树与清单', ['产品树', '列表', '生命周期'],
+      'client/product-hub/ProductsDirectoryView.tsx',
+      { 目录结构: ['tree', 'image'], 产品准入: ['check'], 生命周期追踪: ['detail'] },
       leaf('tree', '展开无大纲号的四级产品树', 'client-ssot-tree-images.test.tsx',
         '按产品线逐层展开到产品，允许省略系列，节点标题不带大纲号。', '展开含系列和不含系列的两条分支，核对层级和名称。', '部门不得混入产品线。',
         portfolio(
@@ -60,6 +76,8 @@ export function growth() {
     ),
 
     feature('biz-growth', '上市增长', '上市计划看板', ['上市计划', '竞争卡', '销售工具包', '样板与复盘'],
+      'client/gtm/GtmHubView.tsx',
+      { 上市决策: ['check', 'review'], 销售资料: ['cards', 'kit'], 智能发行: ['ai-presales', 'ai-localization', 'ai-launch'] },
       leaf('check', '检查上市计划就绪条件', 'server-gtm-launch.test.ts',
         '六个维度计算就绪度，有阻断项时无法正式发布。', '给高分计划保留一项阻断，提交发布并复查状态。', '综合分不得抵消阻断项。',
         launch(

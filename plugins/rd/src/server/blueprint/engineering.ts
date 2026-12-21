@@ -7,6 +7,8 @@ const drawings = compare('传统工程文控系统', '云端设计评审平台',
 export function engineering() {
   return [
     feature('plm-parts', '物料器件', '筛选台账', ['物料清单', '器件选型'],
+      'client/plm/PlmView.tsx',
+      { 器件选型: ['check', 'domestic'], 主档质量: ['cleanse', 'dedup'], 硬件设计核验: ['ai-hardware'] },
       leaf('check', '组合检索物料与双源选型', ['client-plm-context.test.tsx', 'client-part-selector.test.tsx'],
         '类型和清洗状态共同过滤物料，选型支持同时比较内部物料和外部候选。', '翻页后组合筛选并检查页码，再搜索同一器件，选两种来源比较差异。', '外部来源不可用时不能清空内部结果。',
         parts(
@@ -46,6 +48,8 @@ export function engineering() {
     ),
 
     feature('plm-bom', '工程BOM', '层级树', ['结构', '差异', '研发草稿', '替代'],
+      'client/plm/PlmView.tsx',
+      { 结构分析: ['explode', 'check'], 版本控制: ['redline', 'substitute'], 接口核验: ['ai-interfaces'] },
       leaf('explode', '递归展开多级 BOM 并反查用途', 'server-sap-plm.test.ts',
         '从整机展开多层组件，从叶件可反查各级父件。', '沿三层结构正向展开，再从末级反查到整机。', '循环引用不得导致无限递归。',
         structure(
@@ -85,6 +89,8 @@ export function engineering() {
     ),
 
     feature('plm-cad', '受控图档', '文件台账', ['图档库', '合并评审', '基线外发'],
+      'client/plm/PlmView.tsx',
+      { 图档浏览: ['views', 'desktop'], 版本流转: ['revision', 'release'], 设计审查与文档: ['ai-dfm', 'ai-manuals'] },
       leaf('views', '在图档三页签切换列表与缩略图', ['client-git-vault-workbench.test.tsx', 'client-vault-preview-layout-regressions.test.tsx'],
         '普通成员使用三个业务页签，列表和缩略图网格共用同批文件。', '在图档库切换网格，核对文件和页码，再检查未签文件的缩略图请求。', '未签草稿不能通过缩略图绕过限制。',
         drawings(
@@ -132,6 +138,8 @@ export function engineering() {
     ),
 
     feature('plm-ecn', '工程变更', '变更单', ['影响分析', '变更评审', '签批通知'],
+      'client/plm/PlmView.tsx',
+      { 变更分析: ['impact'], 签批流转: ['check', 'notify'] },
       leaf('impact', '穿透变更影响范围', ['server-ecn-impact.test.ts', 'client-ecn-impact.test.tsx'],
         '沿多级父件定位受影响的产品、项目和证书，超深时标明截断。', '选择多级共用物料运行分析，检查影响清单和深度提示。', '截断的结果不能视为完整清单。',
         structure(
@@ -156,6 +164,8 @@ export function engineering() {
     ),
 
     feature('eng-prototypes', '样机试制', '批次趋势图', ['试制良率', '失效分析', '实验室验证'],
+      'client/engineering-ext/EngPrototypesView.tsx',
+      { 试制分析: ['check', 'failure'], 实验验证: ['metrics'], 试产准备: ['ai-sop'] },
       leaf('check', '核算试制批次良率', 'server-doc-rma-pilot.test.ts',
         '按批次计算首次通过率并拒绝通过数超过试制数。', '先录入有效数量，核对良率，再提交超量通过数。', '无效批次不得参与趋势统计。',
         structure(
@@ -188,6 +198,8 @@ export function engineering() {
     ),
 
     feature('eng-certs', '合规认证', '认证台账', ['认证二供', '防爆禁替', '系统边界'],
+      'client/engineering-ext/EngCertsView.tsx',
+      { 证书管理: ['check', 'expiry'], 二供资格: ['alternate'], 市场准入: ['ai-compliance'] },
       leaf('check', '预检认证导入', 'client-wave2-ops.test.tsx',
         '预检有错误时阻止正式导入。', '上传含错误行的样例，修正后重新预检并提交。', '不得跳过预检直接写入。',
         structure(
@@ -220,6 +232,8 @@ export function engineering() {
     ),
 
     feature('eng-reuse', '平台复用', '复用货架', ['平台货架', '复用评分', '技术成熟度'],
+      'client/engineering-ext/EngReuseView.tsx',
+      { 组件管理: ['shelf', 'ai-allocation'], 复用评估: ['score', 'check'] },
       leaf('shelf', '从复用货架追溯组件', ['client-behavior.test.tsx', 'server-insights-cbb.test.ts'],
         '货架合并重复组件，筛选后可从详情跳转工程清单。', '准备来自不同视图的相同组件，核对条数并打开工程结构。', '同一组件不能因来源不同重复展示。',
         structure(
