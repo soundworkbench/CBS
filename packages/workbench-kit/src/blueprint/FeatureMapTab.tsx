@@ -173,6 +173,13 @@ export function FeatureMapTab({
   }, [selectedEntry, fullById])
 
   const drawerOpen = Boolean(selectedEntry)
+  const drawerBodyRef = React.useRef<HTMLDivElement | null>(null)
+
+  React.useEffect(() => {
+    if (drawerBodyRef.current) {
+      drawerBodyRef.current.scrollTop = 0
+    }
+  }, [selectedNodeId, drawerTab])
 
   return (
     <div className="sw-bp-map-shell" data-bp-panel="map" data-drawer-open={drawerOpen ? 'true' : 'false'}>
@@ -270,16 +277,6 @@ export function FeatureMapTab({
                       role="gridcell"
                       style={{ '--bp-depth': depth } as React.CSSProperties}
                     >
-                      <span className="sw-bp-guides" aria-hidden="true">
-                        {Array.from({ length: depth }).map((_, levelIdx) => (
-                          <span
-                            key={levelIdx}
-                            className="sw-bp-guide-line"
-                            style={{ '--bp-guide-index': levelIdx } as React.CSSProperties}
-                          />
-                        ))}
-                      </span>
-
                       {!isLeaf ? (
                         <button
                           type="button"
@@ -293,7 +290,7 @@ export function FeatureMapTab({
                           {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                         </button>
                       ) : (
-                        <span className="sw-bp-leaf-spacer" aria-hidden="true" />
+                        <span className="sw-bp-leaf-dot" aria-hidden="true" />
                       )}
 
                       <span className="sw-bp-node-title-wrap">
@@ -421,7 +418,7 @@ export function FeatureMapTab({
             ))}
           </div>
 
-          <div className="sw-bp-drawer-body">
+          <div ref={drawerBodyRef} className="sw-bp-drawer-body">
             {drawerTab === 'contract' && (
               <div className="sw-bp-drawer-section-stack" data-bp-drawer-panel="contract">
                 <div
