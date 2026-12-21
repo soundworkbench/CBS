@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shellFixture } from './shell-fixture';
 import type { BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/blueprint';
 import { resolveDomainBlueprintMeta, workbenchDomainSchema, workbenchRegistrationSchema,
   type WorkbenchRegistration } from '../src/shared/registration';
@@ -98,5 +102,156 @@ describe('server blueprints', () => {
       layers: [], permissionMatrix: { rows: [], securityGuards: [] }, adrs: [], trimmed: ['Copy'],
     } });
     expect(registry.listSummaries()[0]?.architectureBlocksCount).toBe(1);
+  });
+});
+
+describe('private blueprint assets', () => {
+  const env = 'WORKBENCH_BLUEPRINT_ASSETS_DIR';
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const query = { workbench: sample.id, file: 'frame.png' };
+  const next = async () => undefined;
+  const spec: BlueprintWorkbenchSpec = {
+    ...sample,
+    nodes: [{ id: 'parent', title: 'Parent', children: [{
+      id: 'leaf', title: 'Leaf', benchmarks: [
+        { id: 'first', era: 'gen1', product: 'A', summary: 'One' },
+        { id: 'second', era: 'gen2', product: 'B', summary: 'Two' },
+      ],
+    }] }],
+  };
+  let root: string;
+  let directory: string;
+  let mapping: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'blueprint-'));
+    directory = join(root, sample.id);
+    mapping = join(directory, 'benchmarks-overlay.json');
+    await mkdir(directory);
+    vi.stubEnv(env, root);
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('requires a current member and GET even when the requested image exists', async () => {
+    const { actions, context, users } = await shellFixture();
+    const asset = actions.blueprintAsset!;
+    await writeFile(join(directory, query.file), png);
+    const ctx = { ...context('blueprintAsset', 'GET'), query };
+    await expect(asset({ ...ctx, state: undefined }, next)).rejects.toThrow('401');
+    await expect(asset({ ...ctx, request: { method: 'POST' } }, next)).rejects.toThrow('405');
+    await expect(asset({ ...ctx, state: { ...ctx.state, currentRole: 'admin' } }, next)).rejects.toThrow('403');
+    users.delete('1');
+    await expect(asset(ctx, next)).rejects.toThrow('401');
+  });
+
+  it('rejects invalid path segments, duplicate parameters and unrecognized fields', async () => {
+    const { actions, context } = await shellFixture();
+    for (const invalid of [
+      ...['../frame.png', 'a/b.png', 'a\\b.png', '.hidden.png', 'a..b.png', 'a.png\n', 'a.svg',
+        'a'.repeat(121) + '.png', ['a.png']].map(file => ({ ...query, file })),
+      { ...query, workbench: '../sample' }, { ...query, workbench: 'a/b' }, { ...query, extra: true },
+    ]) {
+      await expect(actions.blueprintAsset!({ ...context('blueprintAsset', 'GET'), query: invalid }, next))
+        .rejects.toThrow('400');
+    }
+  });
+
+  it('hides missing mounts, symlinks, oversized files and mismatched signatures', async () => {
+    const { actions, context } = await shellFixture();
+    const read = (file: string, workbench = sample.id) =>
+      actions.blueprintAsset!({ ...context('blueprintAsset', 'GET'), query: { workbench, file } }, next);
+    await writeFile(join(directory, query.file), png);
+    await symlink(join(directory, query.file), join(directory, 'link.png'));
+    await symlink(directory, join(root, 'alias'), 'dir');
+    await writeFile(join(directory, 'fake.webp'), png);
+    await writeFile(join(directory, 'large.png'), png);
+    await truncate(join(directory, 'large.png'), 8 * 1024 * 1024 + 1);
+    for (const file of ['absent.png', 'link.png', 'fake.webp', 'large.png']) {
+      await expect(read(file)).rejects.toThrow('404');
+    }
+    await expect(read(query.file, 'alias')).rejects.toThrow('404');
+    vi.stubEnv(env, join(root, 'absent'));
+    await expect(read(query.file)).rejects.toThrow('404');
+    vi.stubEnv(env, undefined);
+    await expect(read(query.file)).rejects.toThrow('404');
+  });
+
+  it.each([
+    { file: 'frame.png', mime: 'image/png', bytes: png },
+    { file: 'frame-2.WEBP', mime: 'image/webp', bytes: Buffer.from('RIFF0000WEBP') },
+    { file: 'frame_3.jpeg', mime: 'image/jpeg', bytes: Buffer.from('ffd8ff', 'hex') },
+  ])('serves $file directly with private cache and nosniff', async ({ file, mime, bytes }) => {
+    const { actions, context } = await shellFixture();
+    await writeFile(join(directory, file), bytes);
+    const headers = new Map<string, string>();
+    const ctx = {
+      ...context('blueprintAsset', 'GET'), query: { ...query, file },
+      set(name: string, value: string) { headers.set(name, value); },
+      set type(value: string) { headers.set('Content-Type', value); },
+      get type() { return headers.get('Content-Type') ?? ''; },
+    };
+    await actions.blueprintAsset!(ctx, next);
+    expect(ctx).toMatchObject({ status: 200, type: mime, withoutDataWrapping: true });
+    expect(ctx.body).toEqual(bytes);
+    expect(headers.get('Content-Type')).toBe(mime);
+    expect(headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(headers.get('Cache-Control')).toBe('private, max-age=3600');
+  });
+
+  it('overlays nested benchmarks by ID and index without modifying the registry or exposing selectors', async () => {
+    const { app, session } = await shellFixture();
+    const registry = serverBlueprintRegistry(app);
+    registry.register(spec);
+    const videoUrl = 'https://example.com/demo?t=222';
+    const referenceUrl = 'https://example.com/reference';
+    const unsafe = 'javascript:alert(1)';
+    await writeFile(mapping, JSON.stringify({ nodes: { leaf: [
+      { matchId: 'second', assetFile: query.file, imageUrl: 'https://example.com/unused.png',
+        sourceType: 'video_frame', timestamp: '03:42', videoUrl, referenceUrl: unsafe, capturedAt: '2026-01-01' },
+      { matchIndex: 0, era: 'gen3', product: 'C', summary: 'Three', caption: 'Detail',
+        sourceType: 'live_capture', referenceUrl, videoUrl: unsafe, imageUrl: unsafe },
+      { matchId: 'absent', caption: 'Ignored' },
+    ] } }));
+    const data = await session<BlueprintWorkbenchSpec>('blueprintGet', { id: spec.id });
+    expect(data.nodes[0]?.children?.[0]?.benchmarks).toEqual([
+      { id: 'first', era: 'gen3', product: 'C', summary: 'Three', caption: 'Detail',
+        sourceType: 'live_capture', referenceUrl },
+      { id: 'second', era: 'gen2', product: 'B', summary: 'Two',
+        imageUrl: '/api/workbenchShell:blueprintAsset?workbench=sample&file=frame.png',
+        sourceType: 'video_frame', timestamp: '03:42', videoUrl, capturedAt: '2026-01-01' },
+    ]);
+    expect(registry.get(spec.id)).toEqual(spec);
+    await writeFile(mapping, JSON.stringify({ nodes: { leaf: [
+      { imageUrl: 'https://example.com/frame.png', sourceType: 'official_doc' },
+    ] } }));
+    const refreshed = await session<BlueprintWorkbenchSpec>('blueprintGet', { id: spec.id });
+    expect(refreshed.nodes[0]?.children?.[0]?.benchmarks).toEqual([
+      { id: 'first', era: 'gen1', product: 'A', summary: 'One',
+        imageUrl: 'https://example.com/frame.png', sourceType: 'official_doc' },
+      { id: 'second', era: 'gen2', product: 'B', summary: 'Two' },
+    ]);
+  });
+
+  it('returns the original spec for missing, malformed, invalid or symlinked overlays', async () => {
+    const { app, session } = await shellFixture();
+    const registry = serverBlueprintRegistry(app);
+    registry.register(spec);
+    const get = () => session('blueprintGet', { id: spec.id });
+    await expect(get()).resolves.toEqual(spec);
+    const other = join(root, 'other.json');
+    await writeFile(other, JSON.stringify({ nodes: { leaf: [{ caption: 'Ignored' }] } }));
+    await symlink(other, mapping);
+    await expect(get()).resolves.toEqual(spec);
+    await rm(mapping);
+    for (const content of ['{', '{"nodes":[]}', ...[
+      { matchIndex: -1 }, { assetFile: '../frame.png' }, { sourceType: 'unknown' }, { extra: true },
+    ].map(invalid => JSON.stringify({ nodes: { leaf: [{ caption: 'Ignored' }, invalid] } }))]) {
+      await writeFile(mapping, content);
+      await expect(get()).resolves.toEqual(spec);
+    }
+    expect(registry.get(spec.id)).toEqual(spec);
   });
 });

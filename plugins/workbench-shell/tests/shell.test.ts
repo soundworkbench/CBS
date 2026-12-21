@@ -314,7 +314,7 @@ describe('shell resource authorization', () => {
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
-    expect(allow).toHaveBeenCalledWith('workbenchShell', ['blueprintsList', 'blueprintGet'], 'loggedIn');
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['blueprintsList', 'blueprintGet', 'blueprintAsset'], 'loggedIn');
     expect(define.mock.calls[0]![0].only).toEqual([
       'bootstrap', 'pending', 'search', 'preferences', 'runtimeConfig', 'mcp', 'mcpListKeys', 'mcpCreateKey',
       'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog',
@@ -322,7 +322,7 @@ describe('shell resource authorization', () => {
       'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview',
       'attachmentsList', 'attachmentsRegister', 'attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete',
       'delegationsList', 'delegationsCreate', 'delegationsRevoke', 'notificationsList', 'notificationsRemind',
-      'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet',
+      'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet', 'blueprintAsset',
       'feedbackCreate', 'feedbackListMine', 'feedbackList', 'feedbackGet', 'feedbackTriage',
     ]);
     const actions = define.mock.calls[0]![0].actions;
