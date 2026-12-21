@@ -160,6 +160,11 @@ describe('IPD 节点 MCP', () => {
       total: 1, items: [{ differences: [{ change: 'modified', draft_qty: 4, sap_qty: 2 }, { change: 'removed' }] }],
     });
     await expect(call(name, { project_id: 'B', bom_mode: 'sap' })).rejects.toMatchObject({ status: 403 });
+    await expect(call(name, { parent_material_code: 'MAT-MISSING-404', bom_mode: 'sap' })).rejects.toMatchObject({
+      name: 'McpServiceError',
+      status: 404,
+      code: 'BOM_NOT_FOUND',
+    });
     await expect(call(name, { product_code: 'MAT-1', bom_mode: 'draft' }, ['readonly']))
       .rejects.toMatchObject({ code: 'FORBIDDEN_DOMAIN_ROLE' });
   });

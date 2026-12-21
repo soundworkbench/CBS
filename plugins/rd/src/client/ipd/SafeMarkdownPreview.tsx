@@ -1,15 +1,25 @@
 /**
  * Pure React safe Markdown preview renderer for IPD deliverable documents and review summaries.
- * Strictly avoids `dangerouslySetInnerHTML`, raw HTML injection, unsafe URL schemes, and raw tables.
+ * Strictly avoids `dangerouslySetInnerHTML`, raw HTML injection, and unsafe URL schemes.
  */
 
 import React, { useMemo } from 'react';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@soundworkbench/workbench-kit';
 import { IPD_TOKENS } from './ipdStyles.js';
 
 export interface SafeMarkdownPreviewProps {
   content: string | null | undefined;
   emptyText?: string;
 }
+
+type CellAlign = 'left' | 'center' | 'right';
 
 type BlockNode =
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
@@ -18,9 +28,47 @@ type BlockNode =
   | { type: 'ol'; items: string[] }
   | { type: 'code'; text: string }
   | { type: 'quote'; text: string }
+  | { type: 'table'; headers: string[]; alignments: CellAlign[]; rows: string[][] }
   | { type: 'hr' };
 
 const SAFE_URL_RE = /^https?:\/\/[^\s)]+$/i;
+
+function parseTableCells(line: string): string[] {
+  let text = line.trim();
+  if (text.startsWith('|')) text = text.slice(1);
+  if (text.endsWith('|') && !text.endsWith('\\|')) text = text.slice(0, -1);
+  const cells: string[] = [];
+  let cur = '';
+  for (let idx = 0; idx < text.length; idx += 1) {
+    if (text[idx] === '\\' && text[idx + 1] === '|') {
+      cur += '|';
+      idx += 1;
+    } else if (text[idx] === '|') {
+      cells.push(cur.trim());
+      cur = '';
+    } else {
+      cur += text[idx];
+    }
+  }
+  cells.push(cur.trim());
+  return cells;
+}
+
+function isTableHeaderPair(headerLine: string, sepLine: string): boolean {
+  if (!headerLine.includes('|') || !sepLine.includes('|')) return false;
+  const headers = parseTableCells(headerLine);
+  const sepCells = parseTableCells(sepLine);
+  if (headers.length === 0 || sepCells.length === 0) return false;
+  return sepCells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+function parseAlignments(sepLine: string): CellAlign[] {
+  return parseTableCells(sepLine).map((cell) => {
+    if (cell.startsWith(':') && cell.endsWith(':')) return 'center';
+    if (cell.endsWith(':')) return 'right';
+    return 'left';
+  });
+}
 
 function parseBlocks(raw: string): BlockNode[] {
   const lines = raw.replace(/\r\n|\r|\u2028|\u2029/g, '\n').split('\n');
@@ -78,6 +126,18 @@ function parseBlocks(raw: string): BlockNode[] {
       if (items.length > 0) {
         blocks.push({ type: 'ol', items });
       }
+    } else if (i + 1 < lines.length && isTableHeaderPair(trimmed, lines[i + 1].trim())) {
+      const headers = parseTableCells(trimmed);
+      const alignments = parseAlignments(lines[i + 1].trim());
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length) {
+        const rowTrimmed = lines[i].trim();
+        if (!rowTrimmed || !rowTrimmed.includes('|')) break;
+        rows.push(parseTableCells(rowTrimmed));
+        i += 1;
+      }
+      blocks.push({ type: 'table', headers, alignments, rows });
     } else {
       const paraLines: string[] = [];
       while (
@@ -88,7 +148,8 @@ function parseBlocks(raw: string): BlockNode[] {
         !lines[i].trim().startsWith('>') &&
         !/^[-*+]\s+/.test(lines[i].trim()) &&
         !/^\d+\.\s+/.test(lines[i].trim()) &&
-        !/^[-*_]{3,}$/.test(lines[i].trim())
+        !/^[-*_]{3,}$/.test(lines[i].trim()) &&
+        !(i + 1 < lines.length && isTableHeaderPair(lines[i].trim(), lines[i + 1].trim()))
       ) {
         paraLines.push(lines[i].trim());
         i += 1;
@@ -270,6 +331,59 @@ export function SafeMarkdownPreview({
                 <li key={`${key}-li-${idx}`}>{renderInline(item, `${key}-li-${idx}`)}</li>
               ))}
             </ol>
+          );
+        }
+        if (block.type === 'table') {
+          const colCount = block.headers.length;
+          return (
+            <div key={key} style={{ overflowX: 'auto' }}>
+              <Table
+                style={{
+                  width: '100%',
+                  borderCollapse: 'collapse',
+                  fontSize: '12px',
+                  border: `1px solid ${IPD_TOKENS.border}`,
+                }}
+              >
+                <TableHeader>
+                  <TableRow style={{ backgroundColor: IPD_TOKENS.surfaceSubtle }}>
+                    {block.headers.map((header, colIdx) => (
+                      <TableHead
+                        key={`${key}-th-${colIdx}`}
+                        style={{
+                          padding: '5px 8px',
+                          textAlign: block.alignments[colIdx] ?? 'left',
+                          fontWeight: 600,
+                          color: IPD_TOKENS.textPrimary,
+                          border: `1px solid ${IPD_TOKENS.border}`,
+                        }}
+                      >
+                        {renderInline(header, `${key}-th-${colIdx}`)}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {block.rows.map((row, rowIdx) => (
+                    <TableRow key={`${key}-tr-${rowIdx}`}>
+                      {Array.from({ length: colCount }, (_, colIdx) => (
+                        <TableCell
+                          key={`${key}-td-${rowIdx}-${colIdx}`}
+                          style={{
+                            padding: '5px 8px',
+                            textAlign: block.alignments[colIdx] ?? 'left',
+                            color: IPD_TOKENS.textPrimary,
+                            border: `1px solid ${IPD_TOKENS.border}`,
+                          }}
+                        >
+                          {renderInline(row[colIdx] ?? '', `${key}-td-${rowIdx}-${colIdx}`)}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           );
         }
         return (

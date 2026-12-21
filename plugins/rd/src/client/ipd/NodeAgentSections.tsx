@@ -57,6 +57,7 @@ export interface NodeAgentSectionsProps {
   nodeName: string;
   isReadonly: boolean;
   api?: NodeAgentSectionsApi;
+  onDeliverableSaved?: () => Promise<void> | void;
   onConvertFindingToIssue?: (draft: IpdIssueCreateInput, finding: IpdReviewFindingItem) => Promise<void> | void;
 }
 
@@ -78,6 +79,7 @@ export function NodeAgentSections({
   nodeName,
   isReadonly,
   api,
+  onDeliverableSaved,
   onConvertFindingToIssue,
 }: NodeAgentSectionsProps) {
   const [drawerData, setDrawerData] = useState<IpdNodeAgentDrawerResponse | null>(null);
@@ -221,6 +223,7 @@ export function NodeAgentSections({
       });
       setEditingKey(null);
       setNoticeMsg(res.eventEmitted ? '交付件已保存并提交评审。' : '交付件正文已保存。');
+      void onDeliverableSaved?.();
     } catch (err) {
       if (activeScopeRef.current === scopeAtStart) {
         setErrorMsg(errorText(err, '保存交付件正文失败，请刷新后重试。'));

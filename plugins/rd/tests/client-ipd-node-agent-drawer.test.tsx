@@ -4,10 +4,16 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditableNodeDrawer } from '../src/client/ipd/EditableNodeDrawer.js';
 import { SafeMarkdownPreview } from '../src/client/ipd/SafeMarkdownPreview.js';
+import { ProjectDetailNodeSheet } from '../src/client/components/ProjectDetailNodeSheet.js';
+import { devNodes, nativeProject } from './fixtures/projectDetail.js';
 import type {
   IpdNodeAgentDrawerResponse,
   IpdWorkflowNodeDetail,
 } from '../src/client/ipd/ipdClientTypes.js';
+
+vi.mock('../src/client/collab-ops/index', () => ({
+  EntityCommentThread: () => null,
+}));
 
 afterEach(() => {
   cleanup();
@@ -157,6 +163,30 @@ describe('SafeMarkdownPreview', () => {
     expect(screen.getByText('正文')).toBeTruthy();
     expect(screen.getByText('次标题')).toBeTruthy();
     expect(screen.getByText('段落')).toBeTruthy();
+  });
+
+  it('renders Markdown pipe tables safely as native table elements and preserves Unicode separator handling', () => {
+    const md = [
+      '前置说明\u2028',
+      '| 指标项 | 目标值 | 链接 |',
+      '| :--- | ---: | :---: |',
+      '| **结温** | `105C` | [参考](https://example.com/spec) |',
+      '| 风险 | 未闭环 | [拦截](javascript:alert(1)) |',
+      '\u2029后置段落',
+    ].join('\n');
+
+    const { container } = render(<SafeMarkdownPreview content={md} />);
+    const table = container.querySelector('table');
+    expect(table).toBeTruthy();
+    expect(container.querySelectorAll('thead th')).toHaveLength(3);
+    expect(container.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(screen.getByText('指标项').tagName).toBe('TH');
+    expect(screen.getByText('结温').tagName).toBe('STRONG');
+    expect(screen.getByText('105C').tagName).toBe('CODE');
+    expect(screen.getByRole('link', { name: '参考' }).getAttribute('href')).toBe('https://example.com/spec');
+    expect(screen.queryByRole('link', { name: '拦截' })).toBeNull();
+    expect(screen.getByText('前置说明')).toBeTruthy();
+    expect(screen.getByText('后置段落')).toBeTruthy();
   });
 });
 
@@ -449,5 +479,84 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
     expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
     expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
     expect(onConvertFindingToIssue).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectDetailNodeSheet lazy NodeAgentSections mount', () => {
+  it('mounts NodeAgentSections asynchronously with AI buttons, markdown edit/save callback, and red-team findings', async () => {
+    const project = { ...nativeProject, id: 'PRJ-898', source: 'native' as const };
+    const node = { ...devNodes[0], k: 'tr1_review', n: 'TR1 技术方案评审' };
+    const nodeDetail = makeNode();
+    const loadAgentDrawer = vi.fn().mockResolvedValue(makeAgentDrawerResponse());
+    const saveDeliverableContent = vi.fn().mockImplementation(async (input) => ({
+      deliverable: {
+        ...makeAgentDrawerResponse().deliverables[0],
+        contentMarkdown: input.contentMarkdown,
+        status: input.status ?? 'draft',
+        lockVersion: 3,
+      },
+      eventEmitted: false,
+    }));
+    const triggerAgentEvent = vi.fn().mockResolvedValue({
+      ok: true as const,
+      projectId: 'PRJ-898',
+      nodeKey: 'tr1_review',
+      eventType: 'draft_requested' as const,
+      createdAt: '2026-12-16T00:00:00Z',
+    });
+    const onUpdated = vi.fn();
+
+    render(
+      <ProjectDetailNodeSheet
+        open
+        project={project}
+        node={node}
+        nodeDetail={nodeDetail}
+        isReadOnly={false}
+        canEditNode
+        onClose={vi.fn()}
+        onUpdated={onUpdated}
+        agentApi={{
+          loadAgentDrawer,
+          saveDeliverableContent,
+          triggerAgentEvent,
+        }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('node-agent-sections')).toBeTruthy();
+      expect(screen.getByTestId('btn-request-ai-draft')).toBeTruthy();
+      expect(screen.getByTestId('btn-request-ai-review')).toBeTruthy();
+      expect(screen.getByTestId('redteam-verdict-lamp').textContent).toBe('命中否决');
+      expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('功放芯片结温超标');
+    });
+
+    fireEvent.click(screen.getByTestId('btn-request-ai-draft'));
+    await waitFor(() => {
+      expect(triggerAgentEvent).toHaveBeenCalledWith({
+        projectId: 'PRJ-898',
+        nodeKey: 'tr1_review',
+        eventType: 'draft_requested',
+      });
+    });
+
+    fireEvent.click(screen.getByTestId('agent-deliverable-edit-101'));
+    fireEvent.change(screen.getByTestId('agent-deliverable-textarea-101'), {
+      target: { value: '# 新版交付件正文' },
+    });
+    fireEvent.click(screen.getByTestId('agent-deliverable-save-101'));
+
+    await waitFor(() => {
+      expect(saveDeliverableContent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'PRJ-898',
+          nodeKey: 'tr1_review',
+          deliverableId: 101,
+          contentMarkdown: '# 新版交付件正文',
+        }),
+      );
+      expect(onUpdated).toHaveBeenCalledTimes(1);
+    });
   });
 });

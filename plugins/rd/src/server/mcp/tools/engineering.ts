@@ -5,6 +5,7 @@ import { normalizeComplaintLine } from '../../../shared/ipd-ops/complaints';
 import { parseJsonArray, requireCollection, toPlainRow } from '../../ipd/ipd-error';
 import { catalogLeadTime } from '../../part-selector/projection';
 import { getBom } from '../../plm/bom-service';
+import { PlmServiceError } from '../../plm/common';
 import { listEcns } from '../../plm/ecn-service';
 import { projectScope } from '../../project-scope';
 import { runPgSelect } from '../../sap-plm-service';
@@ -97,7 +98,18 @@ async function engineeringBom(db: Database, input: z.infer<typeof bomQuery>) {
   let sap: Component[] = [];
   if (bom_mode !== 'draft') {
     if (!material || material === '__default__') throw new McpServiceError('BOM_NOT_FOUND', 404, '缺少关联的母件编码');
-    const response = await getBom(db, material, { maxDepth: 10 });
+    let response;
+    try {
+      response = await getBom(db, material, { maxDepth: 10 });
+    } catch (err) {
+      if (
+        (err instanceof PlmServiceError && (err.status === 404 || err.code === 'BOM_NOT_FOUND')) ||
+        (err && typeof err === 'object' && (err as { code?: unknown }).code === 'BOM_NOT_FOUND')
+      ) {
+        throw new McpServiceError('BOM_NOT_FOUND', 404, '未找到对应的 SAP BOM');
+      }
+      throw err;
+    }
     if (response.bom.dataSource !== 'sap_live' || response.bom.material !== material) {
       throw new McpServiceError('BOM_NOT_FOUND', 404, '未找到对应的 SAP BOM');
     }

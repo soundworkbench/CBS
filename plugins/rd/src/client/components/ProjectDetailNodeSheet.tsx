@@ -12,16 +12,21 @@ import { AtSign, Calendar, CheckCircle2, Clock, FileText, Lock } from 'lucide-re
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import {
   IPD_DELIVERABLE_STATUS_META,
-  updateIpdNode,
   type IpdNodeStatus,
   type IpdWorkflowNodeDetail,
-} from '../ipd/index';
+} from '../ipd/ipdClientTypes';
+import { updateIpdNode } from '../ipd/ipdEngineApi';
+import type { NodeAgentSectionsApi } from '../ipd/NodeAgentSections';
 import { errorText } from '../api/feedback';
 import { deferPanel } from '../deferPanel';
 import { RdSelect } from '../ui/RdSelect';
 
 const EntityCommentThread = deferPanel(() =>
   import('../collab-ops/index').then((m) => m.EntityCommentThread),
+);
+
+const NodeAgentSections = deferPanel(() =>
+  import('../ipd/index').then((m) => m.NodeAgentSections),
 );
 
 export interface ProjectDetailNodeSheetProps {
@@ -31,6 +36,7 @@ export interface ProjectDetailNodeSheetProps {
   nodeDetail?: IpdWorkflowNodeDetail | null;
   isReadOnly: boolean;
   canEditNode?: boolean;
+  agentApi?: NodeAgentSectionsApi;
   onClose: () => void;
   onUpdated?: () => void | Promise<void>;
   onToast?: (msg: string) => void;
@@ -111,6 +117,7 @@ export function ProjectDetailNodeSheet({
   nodeDetail,
   isReadOnly,
   canEditNode,
+  agentApi,
   onClose,
   onUpdated,
   onToast,
@@ -313,6 +320,17 @@ export function ProjectDetailNodeSheet({
               ))
             )}
           </div>
+
+          {open && (
+            <NodeAgentSections
+              projectId={project.id}
+              nodeKey={nodeDetail?.nodeKey ?? node.k}
+              nodeName={node.n}
+              isReadonly={!nodeEditable || synced}
+              api={agentApi}
+              onDeliverableSaved={onUpdated}
+            />
+          )}
 
           <div data-drawer-comments="review_node">
             <EntityCommentThread

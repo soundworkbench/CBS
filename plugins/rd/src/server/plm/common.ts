@@ -563,7 +563,9 @@ export async function loadSeedBomsMap(
     );
   } else {
     const txOpts = transaction ? { transaction } : {};
-    const allRows = await db.getCollection('rd_plm_bom_rows')!.model.findAll({
+    const rowCol = db.getCollection('rd_plm_bom_rows');
+    if (!rowCol) return {};
+    const allRows = await rowCol.model.findAll({
       order: [
         ['product_id', 'ASC'],
         ['seq', 'ASC'],
