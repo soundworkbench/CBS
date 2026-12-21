@@ -1486,3 +1486,128 @@ button.sw-rc-related-row:focus-visible {
   .sw-rc-gantt-group .sw-rc-gantt-fixed > span:not(:last-child) { display: none; }
   .sw-rc-gantt-fixed .sw-status-pill { padding-inline: 4px; }
 }
+
+/* PropertyGrid and FieldDiffList share the drawer's section rhythm. */
+.sw-rc-properties, .sw-rc-diffs {
+  container: sw-detail / inline-size;
+  min-width: 0;
+  color: var(--sw-text);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.sw-rc-detail-title {
+  margin: 0;
+  color: var(--sw-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.sw-rc-properties > h3, .sw-rc-diff-heading { margin-block-end: 8px; }
+.sw-rc-properties > dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+  margin: 0;
+  padding-block: 10px;
+  border-block: 1px solid var(--sw-border);
+}
+.sw-rc-properties[data-columns="1"] > dl { grid-template-columns: minmax(0, 1fr); }
+.sw-rc-properties[data-columns="3"] > dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sw-rc-properties > dl > [data-span="2"] { grid-column: span 2; }
+.sw-rc-properties > dl > [data-span="3"] { grid-column: 1 / -1; }
+.sw-rc-properties > dl > div > dt {
+  color: var(--sw-muted-text);
+  font-size: 12px;
+  line-height: 18px;
+}
+.sw-rc-properties > dl > div > dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-height: 24px;
+}
+.sw-rc-property-value { min-width: 0; font-weight: 500; }
+.sw-rc-property-value[data-empty] { color: var(--sw-muted-text); font-weight: 400; }
+.sw-rc-property-value[data-mono="true"] { font-family: ui-monospace, monospace; }
+.sw-rc-property-value[data-tabular="true"], .sw-rc-diffs { font-variant-numeric: tabular-nums; }
+.sw-rc-copy {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--sw-muted-text);
+  cursor: pointer;
+}
+.sw-rc-copy > span:not(:empty) {
+  position: absolute;
+  bottom: 100%;
+  inset-inline-end: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--sw-border);
+  border-radius: 4px;
+  background: var(--sw-raised, var(--sw-surface));
+  box-shadow: var(--sw-shadow-sm);
+  font: 12px/16px system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.sw-rc-copy:focus-visible { outline: 2px solid var(--sw-accent); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .sw-rc-copy:hover { background: var(--sw-accent-soft, var(--sw-hover)); color: var(--sw-accent); }
+}
+.sw-rc-copy:active { background: var(--sw-hover); }
+.sw-rc-copy[data-state="copied"] { color: var(--sw-success, var(--sw-accent)); }
+.sw-rc-copy[data-state="failed"] { color: var(--sw-danger); }
+.sw-rc-diff-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--sw-muted-text);
+  font-size: 12px;
+}
+.sw-rc-diff-heading > h3 { margin-inline-end: auto; }
+.sw-rc-diffs > p { margin: 0; color: var(--sw-muted-text); }
+.sw-rc-diffs > ul {
+  margin: 0;
+  padding: 0;
+  border-block: 1px solid var(--sw-border);
+  list-style: none;
+}
+.sw-rc-diffs [data-slot="field-diff-entry"] {
+  display: grid;
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+  padding-block: 7px;
+  color: var(--sw-muted-text);
+}
+.sw-rc-diffs li + li { border-top: 1px solid var(--sw-border); }
+.sw-rc-diff-field { color: var(--sw-text); font-weight: 500; }
+.sw-rc-diffs del { text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
+.sw-rc-diffs ins {
+  justify-self: start;
+  min-width: 0;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: color-mix(in srgb, var(--sw-success, var(--sw-accent)) 65%, var(--sw-text));
+  background: color-mix(in srgb, var(--sw-success, var(--sw-accent)) 10%, var(--sw-surface));
+  font-weight: 500;
+  text-decoration: none;
+}
+@container sw-detail (max-width: 540px) {
+  .sw-rc-properties[data-columns="3"] > dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container sw-detail (max-width: 360px) {
+  .sw-rc-properties[data-columns] > dl { grid-template-columns: minmax(0, 1fr); }
+  .sw-rc-properties > dl > [data-span="2"], .sw-rc-diff-field { grid-column: 1 / -1; }
+  .sw-rc-diffs [data-slot="field-diff-entry"] { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+}
