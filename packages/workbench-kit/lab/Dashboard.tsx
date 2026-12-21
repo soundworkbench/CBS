@@ -6,8 +6,8 @@ import {
 import { SystemBlueprintView, type BlueprintWorkbenchSpec } from '../src/blueprint'
 import { WorkbenchTrendChart } from '../src/charts'
 import {
-  GanttTimeline, HeatmapMatrix, StageStepper, TimelineList,
-  type GanttItem, type HeatmapCell, type HeatmapCellContext, type HeatmapRow,
+  GanttTimeline, HeatmapMatrix, InlineEditableTable, StageStepper, TimelineList,
+  type GanttItem, type HeatmapCell, type HeatmapCellContext, type HeatmapRow, type InlineEditableColumn, type InlineEditableRow,
 } from '../src/records'
 import { BarChart3, Boxes, Briefcase, ClipboardCheck } from '../src/shared-icons'
 
@@ -87,6 +87,32 @@ function DeliveryMatrix() {
       onCellClick={setSelection}
     />
   )
+}
+
+const goalColumns: InlineEditableColumn[] = [
+  { key: 'line', label: '产品线' },
+  ...['7月', '8月', '9月'].map(label => ({
+    key: label, label, inputType: 'number' as const, unit: '台', editable: true,
+    validate: (value: string) => value && Number.isInteger(Number(value)) && Number(value) >= 0
+      ? null : '请输入非负整数',
+  })),
+  { key: 'total', label: '季度合计', inputType: 'number', unit: '台' },
+]
+
+function QuarterlyGoals() {
+  const [goals, setGoals] = React.useState<InlineEditableRow[]>(() => lines.map(({ title, plan }) => ({
+    id: title, values: { line: title, '7月': plan, '8月': plan + 2, '9月': plan + 4 },
+  })))
+  return <DataCard data-lab-section="editable-table" title="季度目标行内微调表"
+    actions={<span className="lab-note">点击月度目标编辑，Enter 保存，Esc 撤销</span>}>
+    <InlineEditableTable aria-label="季度目标行内微调表" columns={goalColumns}
+      rows={goals.map(({ id, values }) => ({
+        id, values: { ...values, total: Number(values['7月']) + Number(values['8月']) + Number(values['9月']) },
+      }))}
+      onCommitCell={(id, key, value) => setGoals(rows => rows.map(row => row.id === id
+        ? { ...row, values: { ...row.values, [key]: value } }
+        : row))} />
+  </DataCard>
 }
 
 const phases = [
@@ -223,6 +249,7 @@ export function Dashboard() {
       </DataCard>
     </div>
     <DeliveryMatrix />
+    <QuarterlyGoals />
     <DeliveryRoadmap />
     <SystemBlueprintView spec={blueprint} defaultTab="map" />
   </>
