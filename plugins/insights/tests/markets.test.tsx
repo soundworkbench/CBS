@@ -57,13 +57,45 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
   const colorDocument = document.implementation.createHTMLDocument();
   const colors = new Map<string, CSSStyleDeclaration>();
   const computedStyle = window.getComputedStyle.bind(window);
-  vi.stubGlobal('getComputedStyle', (element: Element, pseudo?: string | null) => {
-    if (pseudo || !(element instanceof HTMLSpanElement) || !element.style.color ||
-        !element.parentElement?.matches('[data-slot="chart"] > div')) return computedStyle(element, pseudo);
-    const color = element.style.color;
-    if (!colors.has(color)) colors.set(color, computedStyle(colorDocument.importNode(element, false)));
-    return colors.get(color)!;
-  });
+  // jsdom scans the full plugin stylesheet once per ancestor for every canvas
+  // measurement. Index simple descendant selectors by their required class.
+  // Keep grouped, sibling and other complex selectors on the normal path.
+  const requiredClass = new WeakMap<CSSRule, string | undefined>();
+  function chartStyle(element: Element, pseudo?: string | null) {
+    if (!pseudo && element instanceof HTMLSpanElement && element.style.color &&
+        element.parentElement?.matches('[data-slot="chart"] > div')) {
+      const color = element.style.color;
+      if (!colors.has(color)) colors.set(color, computedStyle(colorDocument.importNode(element, false)));
+      return colors.get(color)!;
+    }
+    const sheet = element.closest('.cry-ins-chart')?.closest('.cry-ins-root')
+      ?.querySelector<HTMLStyleElement>(':scope > style')?.sheet;
+    if (!sheet) return computedStyle(element, pseudo);
+    const classes = new Set<string>();
+    for (let node: Element | null = element; node; node = node.parentElement) {
+      for (const name of node.classList) classes.add(name);
+    }
+    const rules = sheet.cssRules;
+    const candidates = Array.from(rules).filter(rule => {
+      if (!requiredClass.has(rule)) {
+        const selector = (rule as CSSStyleRule).selectorText ?? '';
+        requiredClass.set(rule, /[,+~\\]/.test(selector) ? undefined :
+          /^\.cry-ins-root\s+\.([\w-]+)(?=[\s.:>\[]|$)/.exec(selector)?.[1]);
+      }
+      const name = requiredClass.get(rule);
+      return !name || classes.has(name);
+    });
+    try {
+      Object.assign(sheet, { cssRules: candidates });
+      return computedStyle(element, pseudo);
+    } finally {
+      Object.assign(sheet, { cssRules: rules });
+    }
+  }
+  vi.stubGlobal('getComputedStyle', chartStyle);
+  if (document.defaultView!.getComputedStyle !== chartStyle) {
+    vi.spyOn(document.defaultView!, 'getComputedStyle').mockImplementation(chartStyle);
+  }
   const palette = document.head.appendChild(document.createElement('style'));
   palette.textContent = `
     [data-slot="chart"] > div { --sw-surface: #ffffff; --sw-text: #18181b; --sw-accent: #6d28d9; }
@@ -122,6 +154,14 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
     expect(load).toHaveBeenCalledExactlyOnceWith(['ag-charts-community'], expect.any(Function), expect.any(Function));
     expect(hosts.every(host => host.shadowRoot === null)).toBe(true);
     expect(hosts.every((host) => host.querySelector('canvas') && host.querySelector('style[data-ag-charts]'))).toBe(true);
+    for (const host of hosts) {
+      const surface = host.querySelector('[data-slot="chart"] > div')!;
+      const indexed = chartStyle(surface).cssText;
+      // Invalidate jsdom's declaration cache before checking the complete stylesheet.
+      surface.setAttribute('data-style-check', '');
+      surface.removeAttribute('data-style-check');
+      expect(computedStyle(surface).cssText).toBe(indexed);
+    }
     expect(headStyles()).toEqual(before);
     expect(element.textContent).toContain('暂无覆盖度分布数据');
     expect(element.querySelector('nav[aria-label="洞察工作区"]')).toBeNull();

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
@@ -25,9 +25,19 @@ const ROOT = new URL('../', import.meta.url);
 const read = (relative: string) => readFileSync(new URL(relative, ROOT), 'utf8');
 const manifest = JSON.parse(read('package.json'));
 const archive = `soundworkbench-plugin-insights-${manifest.version}.tgz`;
-const extract = (entry: string) => execFileSync('tar', [
-  '-xOzf', fileURLToPath(new URL(`dist-tar/${archive}`, ROOT)), `package/${entry}`,
-], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+// Source builds run the same runtime checks directly against dist. Release
+// builds also require every archived entry to match the local build.
+const packaged = existsSync(new URL('dist-tar', ROOT));
+function extract(entry: string) {
+  const local = read(entry);
+  expect(local.length).toBeGreaterThan(0);
+  if (!packaged) return local;
+  const content = execFileSync('tar', [
+    '-xOzf', fileURLToPath(new URL(`dist-tar/${archive}`, ROOT)), `package/${entry}`,
+  ], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  expect(content).toBe(local);
+  return content;
+}
 
 function loadClientArtifact(browser: EventTarget & { __SW_WORKBENCH_SHELL__?: WorkbenchRegistry }) {
   const module = { exports: {} };
@@ -51,8 +61,15 @@ function loadClientArtifact(browser: EventTarget & { __SW_WORKBENCH_SHELL__?: Wo
 }
 
 describe('plugin artifacts', () => {
-  it('ships the matching version of the CJS and UMD artifacts in the npm archive', () => {
-    expect(readdirSync(new URL('dist-tar', ROOT)).filter((entry) => entry.endsWith('.tgz'))).toEqual([archive]);
+  it('checks the matching CJS and UMD build and release manifest', () => {
+    const locked = JSON.parse(read('../../package-lock.json')).packages['plugins/insights'];
+    expect(manifest).toMatchObject({ name: locked.name, version: locked.version, main: './dist/server/index.js' });
+    expect(manifest.files).toEqual(expect.arrayContaining(['server.js', 'client.js', 'dist']));
+    if (packaged) {
+      expect(readdirSync(new URL('dist-tar', ROOT)).filter((entry) => entry.endsWith('.tgz'))).toEqual([archive]);
+    } else {
+      expect(readdirSync(new URL('dist', ROOT)).sort()).toEqual(['client', 'externalVersion.js', 'organization.json', 'server']);
+    }
     expect(JSON.parse(extract('package.json'))).toEqual(manifest);
     expect(extract('server.js')).toContain("require('./dist/server/index.js')");
     expect(extract('client.js')).toContain("require('./dist/client/index.js')");

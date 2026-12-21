@@ -17,7 +17,7 @@
     "build": "node scripts/build.mjs",
     "pack:tgz": "node scripts/pack.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --maxWorkers=2"
+    "test": "vitest run"
   },
   "peerDependencies": {
     "@nocobase/acl": "2.2.57",
