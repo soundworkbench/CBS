@@ -4,7 +4,7 @@ import {
   type AiPrereviewDimensionSummary,
   type AiPrereviewEvidenceStatus,
   type AiPrereviewFinding,
-  type AiPrereviewStageCode,
+  type LegacyStageCode,
   type AiPrereviewVetoItem,
 } from '../../shared/ai-prereview/index';
 import { PMO_PREREVIEW_CRITERIA } from '../ipd/pmo-prereview-data';
@@ -25,7 +25,7 @@ export interface StageMappingConfig {
 /**
  * Strict 1:1 gate-to-stage and gate-to-node mapping (no cross-stage aliasing).
  */
-export const STAGE_MAPPING: Record<AiPrereviewStageCode, StageMappingConfig> = {
+export const STAGE_MAPPING: Record<LegacyStageCode, StageMappingConfig> = {
   CDCP: { pmoStages: ['需求'], gateNodeKeys: ['gate_cdcp'], stageOrder: 2 },
   TR1: { pmoStages: ['需求'], gateNodeKeys: ['gate_tr1', 'gate_cdcp'], stageOrder: 2 },
   TR2: { pmoStages: ['总设计方案'], gateNodeKeys: ['gate_tr2'], stageOrder: 3 },
@@ -122,7 +122,7 @@ function rowMatchesCanonicalStageAndNode(
  */
 export function auditChecklistsAndVetos(
   project: AuditProjectContext,
-  stageCode: AiPrereviewStageCode,
+  stageCode: LegacyStageCode,
   stageCfg: StageMappingConfig,
   checklistTable: TableQueryOutcome,
 ): {

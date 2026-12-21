@@ -8,6 +8,22 @@ import { z } from 'zod';
 export const PG_BIGINT_MAX = 9223372036854775807n;
 
 export const AI_PREREVIEW_STAGE_CODES = [
+  'node_1_13', 'node_2_17', 'node_3_10', 'node_3_22',
+  'node_4_9', 'node_4_17', 'node_5_24', 'node_6_15',
+] as const;
+
+export type ReviewNodeKey = (typeof AI_PREREVIEW_STAGE_CODES)[number];
+
+export const REVIEW_THRESHOLDS: Record<ReviewNodeKey, number> = {
+  node_1_13: 4, node_2_17: 5, node_3_10: 2, node_3_22: 7,
+  node_4_9: 2, node_4_17: 3, node_5_24: 5, node_6_15: 3,
+};
+
+export function isReviewNodeKey(value: string): value is ReviewNodeKey {
+  return Object.hasOwn(REVIEW_THRESHOLDS, value);
+}
+
+const LEGACY_STAGES = [
   'CDCP',
   'PDCP',
   'TR1',
@@ -20,9 +36,28 @@ export const AI_PREREVIEW_STAGE_CODES = [
   'GA',
 ] as const;
 
-export type AiPrereviewStageCode = (typeof AI_PREREVIEW_STAGE_CODES)[number];
+export type LegacyStageCode = (typeof LEGACY_STAGES)[number];
+export type AiPrereviewStageCode = ReviewNodeKey | LegacyStageCode;
+
+const LEGACY_NODE: Record<LegacyStageCode, ReviewNodeKey> = {
+  CDCP: 'node_2_17', TR1: 'node_2_17', TR2: 'node_3_10', PDCP: 'node_3_22',
+  TR3: 'node_4_9', TR4: 'node_4_17', TR4A: 'node_4_17', TR5: 'node_5_24',
+  TR6: 'node_6_15', GA: 'node_6_15',
+};
+
+export function reviewNodeFor(stage: AiPrereviewStageCode): ReviewNodeKey {
+  return isReviewNodeKey(stage) ? stage : LEGACY_NODE[stage];
+}
 
 export const AI_PREREVIEW_STAGE_LABELS: Record<AiPrereviewStageCode, string> = {
+  node_1_13: '1.13 市场立项（任务书评审）',
+  node_2_17: '2.17 方案立项（市场评审）',
+  node_3_10: '3.10 产品总设计方案评审',
+  node_3_22: '3.22 研发立项（计划决策评审）',
+  node_4_9: '4.9 详设方案评审',
+  node_4_17: '4.17 验证立项（研发决策评审）',
+  node_5_24: '5.24 研发交付评审',
+  node_6_15: '6.15 推广立项（发布决策评审）',
   CDCP: 'CDCP 概念决策评审',
   TR1: 'TR1 需求与概念评审',
   TR2: 'TR2 总体设计方案评审',
@@ -35,6 +70,10 @@ export const AI_PREREVIEW_STAGE_LABELS: Record<AiPrereviewStageCode, string> = {
   GA: 'GA 量产发布评审',
 };
 
+export const REVIEW_NODE_OPTIONS = AI_PREREVIEW_STAGE_CODES.map(value => ({
+  value, label: AI_PREREVIEW_STAGE_LABELS[value],
+}));
+
 export const AI_PREREVIEW_RUN_MODES = ['deterministic_audit', 'ai_assisted'] as const;
 export type AiPrereviewRunMode = (typeof AI_PREREVIEW_RUN_MODES)[number];
 
@@ -43,13 +82,15 @@ export const AI_PREREVIEW_RUN_MODE_LABELS: Record<AiPrereviewRunMode, string> = 
   ai_assisted: 'AI 辅助预审（带全量溯源）',
 };
 
-export const AI_PREREVIEW_VERDICTS = ['ready', 'conditional_pass', 'veto_blocked'] as const;
+export const AI_PREREVIEW_VERDICTS = ['ready', 'conditional_pass', 'veto_blocked', 'failed', 'pending'] as const;
 export type AiPrereviewVerdict = (typeof AI_PREREVIEW_VERDICTS)[number];
 
 export const AI_PREREVIEW_VERDICT_LABELS: Record<AiPrereviewVerdict, string> = {
-  ready: '准予上会',
-  conditional_pass: '有条件推进',
-  veto_blocked: '一票否决阻断',
+  ready: '预审通过',
+  failed: '评审不通过',
+  pending: '待补核验',
+  conditional_pass: '有条件通过',
+  veto_blocked: '一票否决不通过',
 };
 
 export const AI_PREREVIEW_FINDING_SEVERITIES = ['veto', 'critical', 'warning', 'info'] as const;
@@ -57,6 +98,7 @@ export type AiPrereviewFindingSeverity = (typeof AI_PREREVIEW_FINDING_SEVERITIES
 
 export const AI_PREREVIEW_FINDING_STATUSES = [
   'pass',
+  'na',
   'fail',
   'warning',
   'pending',
@@ -181,7 +223,7 @@ export interface AiPrereviewVetoItem {
   itemKey: string;
   stage: string;
   title: string;
-  verdict: 'pass' | 'fail' | 'conditional_pass' | 'pending' | 'not_seeded' | 'not_retained';
+  verdict: 'pass' | 'na' | 'fail' | 'conditional_pass' | 'pending' | 'not_seeded' | 'not_retained';
   passed: boolean;
   applicableToStage: boolean;
   sourceTable: string;
@@ -311,10 +353,14 @@ export const AiPrereviewRunInputSchema = z
   .object({
     project_id: SafeProjectIdSchema.optional(),
     project_code: z.string().trim().min(1).max(120).optional(),
-    stage_code: z.enum(AI_PREREVIEW_STAGE_CODES),
+    stage_code: z.enum([...AI_PREREVIEW_STAGE_CODES, ...LEGACY_STAGES]).optional(),
+    nodeKey: z.enum(AI_PREREVIEW_STAGE_CODES).optional(),
     run_mode: z.enum(AI_PREREVIEW_RUN_MODES).optional().default('deterministic_audit'),
     idempotency_key: z.string().trim().min(1).max(120).optional(),
   })
+  .refine(data => !!(data.stage_code || data.nodeKey) &&
+    (!data.stage_code || !data.nodeKey || reviewNodeFor(data.stage_code) === data.nodeKey),
+    '请选择唯一的评审节点')
   .refine(
     (data) =>
       data.project_id !== undefined ||
@@ -323,7 +369,8 @@ export const AiPrereviewRunInputSchema = z
       message: '请指定有效的项目 ID（project_id）或项目编号（project_code）',
       path: ['project_id'],
     },
-  );
+  )
+  .transform(({ nodeKey, ...input }) => ({ ...input, stage_code: nodeKey ?? input.stage_code! }));
 
 export type AiPrereviewRunInput = z.input<typeof AiPrereviewRunInputSchema>;
 export type ParsedAiPrereviewRunInput = z.output<typeof AiPrereviewRunInputSchema>;

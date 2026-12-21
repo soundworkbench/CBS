@@ -485,7 +485,8 @@ export function buildStageChecklist(
     const live = c.nodeKey === gateNodeKey
       ? verdict?.checks.find(check => check.source === 'prereview_checklist' && check.key === `crit:${c.itemKey}`)
       : undefined;
-    const checked = live ? live.status === 'pass' : c.verdict === 'pass' || (!c.isVeto && c.verdict === 'conditional_pass');
+    const checked = ['na', 'not_applicable'].includes(c.verdict) ||
+      (live ? live.status === 'pass' : c.verdict === 'pass' || (!c.isVeto && c.verdict === 'conditional_pass'));
     items.push({
       id,
       itemKey: c.itemKey,

@@ -1,5 +1,5 @@
 import {
-  AI_PREREVIEW_DIAGNOSTIC_FLAGS,
+  AI_PREREVIEW_DIAGNOSTIC_FLAGS, isReviewNodeKey, AI_PREREVIEW_STAGE_LABELS,
   AI_PREREVIEW_DIMENSION_KEYS,
   AI_PREREVIEW_DIMENSION_LABELS,
   type AiPrereviewDiagnosticFlag,
@@ -13,6 +13,7 @@ import {
   type AiPrereviewVerdict,
   type AiPrereviewVetoItem,
 } from '../../shared/ai-prereview/index';
+import { nodeSummary } from './node-audit';
 import { CANONICAL_NINE_VETOS, PMO_STAGE_ORDER } from './audit-ipd-dimensions';
 import {
   LEGACY_FREETEXT_OMITTED_PLACEHOLDER,
@@ -34,8 +35,10 @@ const VALID_DIAGNOSTIC_FLAGS = new Set<string>(AI_PREREVIEW_DIAGNOSTIC_FLAGS);
 const VALID_SEVERITIES = new Set<string>(['veto', 'critical', 'warning', 'info']);
 const VALID_FINDING_STATUSES = new Set<string>([
   'pass',
+  'na',
   'fail',
   'warning',
+  'pending',
   'missing',
   'empty_table',
   'no_match',
@@ -58,6 +61,7 @@ const VALID_VETO_STAGES = new Set<string>([
 ]);
 const VALID_VETO_VERDICTS = new Set<string>([
   'pass',
+  'na',
   'fail',
   'conditional_pass',
   'pending',
@@ -157,7 +161,7 @@ function reconstructFindingFromControlledFields(f: AiPrereviewFinding): AiPrerev
     diagnosticFlag: safeDiagFlag,
     evidenceSummary: safeSummary,
     ownerRole: safeRole,
-    ...(safeStatus !== 'pass'
+    ...(safeStatus !== 'pass' && safeStatus !== 'na'
       ? { recommendedAction: `由 ${safeRole} 核查并闭环 ${prov} 对应事项` }
       : {}),
     ...(typeof f.deductionPoints === 'number' ? { deductionPoints: f.deductionPoints } : {}),
@@ -401,6 +405,25 @@ export function normalizeRunRecord(
   const readinessScore = Number(raw.readiness_score ?? 0);
   const vetoFailCount = Number(raw.veto_fail_count ?? 0);
   const mandatoryMissingCount = Number(raw.mandatory_missing_count ?? 0);
+
+  if (snapshot && isReviewNodeKey(stageCode)) {
+    const checklist = snapshot.dimensions.find(d => d.dimension === 'prereview_checklists');
+    if (checklist) checklist.summary = nodeSummary(stageCode, checklist, vetoFailCount);
+    // Persisted free text is untrusted. Rebuild historical labels from row IDs and structured statuses.
+    const statuses: Record<string, string> = { pass: '通过', na: '不适用（按通过计）', fail: '不通过', pending: '待核验' };
+    for (const item of findings) {
+      if (trustFresh) continue;
+      item.title = `${item.isVeto ? '否决项' : '审查项'} #${item.sourceId}`;
+      item.evidenceSummary = statuses[item.status] ?? '待核验';
+    }
+    snapshot.vetoItems = findings.filter(item => item.isVeto).map(item => ({
+      itemKey: item.findingId, title: item.title, stage: AI_PREREVIEW_STAGE_LABELS[stageCode],
+      verdict: item.status === 'pass' || item.status === 'na' || item.status === 'fail' ? item.status : 'pending',
+      passed: item.status === 'pass' || item.status === 'na', applicableToStage: true,
+      sourceTable: item.sourceTable, sourceId: item.sourceId, sourceRecordId: item.sourceRecordId,
+      evidenceSummary: item.evidenceSummary, checkedByRole: item.ownerRole,
+    }));
+  }
 
   const safeBriefMarkdown = snapshot
     ? generateExecutiveBrief({

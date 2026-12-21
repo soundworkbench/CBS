@@ -95,7 +95,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(container.querySelector<HTMLButtonElement>('[data-launch-feishu-review]')?.disabled).toBe(true);
   });
 
-  it('locks AI runs and history to the detail project and permits only history for synchronized projects', async () => {
+  it('locks AI runs and history to the detail project and supports synchronized projects', async () => {
     const { api, switchTo } = renderProject({}, nativeProject, true);
     const requests = (name: string) => api.request.mock.calls.map(([c]) => c).filter(c => c.url.includes(name));
     const own = await screen.findByTestId('ai-prereview-history-item-2');
@@ -116,9 +116,18 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     await screen.findByTestId('ai-prereview-history-item-1');
     expect(requests('aiPrereviewHistoryList').at(-1)?.params).toMatchObject({ project_code: meegleProject.id });
     expect(screen.queryByTestId('ai-prereview-history-item-2')).toBeNull();
-    expect(screen.getByTestId('ai-prereview-readonly')).toBeTruthy();
+    expect(screen.queryByTestId('ai-prereview-readonly')).toBeNull();
+    fireEvent.click(screen.getByTestId('ai-prereview-run-btn'));
+    await waitFor(() => expect(requests('aiPrereviewRun')).toHaveLength(2));
+    expect(requests('aiPrereviewRun')[1]?.data).toMatchObject({ project_code: meegleProject.id, project_id: 1 });
+  });
+
+  it('keeps synchronized projects read only for viewers', async () => {
+    const { container } = renderProject({}, meegleProject, true, false);
+    expect(await screen.findByTestId('ai-prereview-readonly')).toBeTruthy();
     expect(screen.queryByTestId('ai-prereview-run-btn')).toBeNull();
-    expect(requests('aiPrereviewRun')).toHaveLength(1);
+    expect(container.querySelector('[data-checklist-readonly]')).toBeTruthy();
+    expect((await screen.findByRole('checkbox', { name: /本地审查项/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('renders verified native records and posts a structured mention to only the current node thread', async () => {
@@ -127,6 +136,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(await screen.findByText('联调验证文档')).toBeTruthy();
     expect(await screen.findByText('DOC-1 · 已通过')).toBeTruthy();
     expect(await screen.findByText('DOC-2 · 存在阻断')).toBeTruthy();
+    // Wait for the real deferred module before checking the thread's initial response.
+    await import('../src/client/collab-ops/index');
     await screen.findByTestId('comment-empty');
     fireEvent.change(screen.getByTestId('comment-input'), { target: { value: '@' } });
     fireEvent.click(await screen.findByTestId('mention-option-202'));
@@ -323,7 +334,6 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(launchBtn.disabled).toBe(true);
     expect(launchBtn.getAttribute('data-unlocked')).toBe('false');
 
-    // Check veto item -> unlocks Feishu launch button
     fireEvent.click(vetoBtn);
     await waitFor(() => {
       expect(launchBtn.disabled).toBe(false);
@@ -406,38 +416,38 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(second.container.querySelector('[data-project-subview="reviews"]')).toBeTruthy();
   });
 
-  it('allows project metadata & WBS task editing on Feishu-synced projects (source === meegle) while keeping workflow/checklist/requirements/risks/issues/bom read-only', async () => {
+  it('allows project metadata & WBS task editing on Feishu-synced projects (source === meegle) while keeping workflow/requirements/risks/issues/bom read-only', async () => {
     const { container, click, api } = renderProject({}, meegleProject);
     expect(screen.getByText('飞书同步')).toBeTruthy();
     expect(container.querySelector('[data-project-edit="true"]')).toBeTruthy();
     expect(container.querySelector('[data-project-create-task="true"]')).toBeTruthy();
 
-    // Check reviews tab read-only protection
     click('[data-project-tab="reviews"]');
-    expect(container.querySelector('[data-checklist-readonly="true"]')?.textContent).toContain('飞书存量只读同步');
+    expect(container.querySelector('[data-checklist-readonly="true"]')).toBeNull();
     expect(container.querySelector('[data-launch-feishu-review="true"]')).toBeNull();
 
-    const checkboxes = container.querySelectorAll<HTMLButtonElement>('[role="checkbox"]');
-    expect(checkboxes.length).toBeGreaterThan(0);
-    for (const cb of checkboxes) expect(cb.disabled).toBe(true);
+    const local = await screen.findByRole('checkbox', { name: /本地审查项/ });
+    expect((local as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(local);
+    await waitFor(() => expect(local.getAttribute('aria-checked')).toBe('true'));
+    expect(api.request.mock.calls.find(([c]) => c.url.includes('ipdPreReviewToggle'))?.[0].data)
+      .toMatchObject({ projectId: meegleProject.id, nodeKey: 'node_4_9', itemKey: 'local_check', expectedLockVersion: 2 });
+    expect(api.request.mock.calls.some(([c]) => /ipdNodeUpdate|ipdFeishuCardSend/.test(c.url))).toBe(false);
     await screen.findByText('基线通过');
     expect(container.querySelector<HTMLButtonElement>('.plm-tr-row')?.disabled).toBe(true);
     const params = api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params;
     expect(params?.projectId).toBe(meegleProject.id);
     expect(params?.material).toBeFalsy();
 
-    // Check requirements & risks tabs mount scoped to projectId in read-only mode
     click('[data-project-tab="requirements"]');
     expect(container.querySelector('[data-project-subview="requirements"]')).toBeTruthy();
     click('[data-project-tab="risks"]');
     expect(container.querySelector('[data-project-subview="risks"]')).toBeTruthy();
 
-    // Check tasks tab is editable when canWrite=true on synced project
     click('[data-project-tab="tasks"]');
     await screen.findByLabelText('搜索任务', {}, { timeout: 5000 });
     expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
 
-    // Check issues tab stays read-only for meegle project
     click('[data-project-tab="issues"]');
     await screen.findByLabelText('搜索问题');
     await screen.findByText('项目缺陷样例');
@@ -450,12 +460,10 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(issueDrawer.querySelector<HTMLButtonElement>('[data-action="escalate-ecr"]')?.disabled).toBe(true);
     click('[data-ipd-ops-drawer="issue-detail"] [aria-label="关闭抽屉"]');
 
-    // Check bom tab (ProjectBomWorkspace read-only)
     click('[data-project-tab="bom"]');
     expect(await screen.findByText('未显式关联产品与目标版本', {}, { timeout: 5000 })).toBeTruthy();
     await waitFor(() => expect(container.querySelector('[data-bom-meegle-readonly="true"]')).toBeTruthy());
 
-    // Check timesheet tab
     click('[data-project-tab="timesheet"]');
     await screen.findByRole('tab', { name: '日常填报' });
     await waitFor(() => expect(container.querySelector('[data-timesheet-row]')).toBeTruthy());
@@ -533,7 +541,6 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     // Click project card in board view -> enters standalone ProjectDetailPage
     fireEvent.click(screen.getByRole('button', { name: /示例声学模组项目 A/ }));
     expect(container.querySelector('[data-project-detail-page="PRJ-ALPHA-1"]')).toBeTruthy();
-
     expect(window.location.pathname).toBe('/plm/ipd/projects/' + nativeProject.id);
 
     // Return via topbar back button -> restores board view & search filter

@@ -275,8 +275,8 @@ export function useProjectDetail({
   );
 
   const checklist = useMemo(
-    () => buildStageChecklist(activeStageMeta, workflowNodes, localNodes ? ipdDetail : null, trVerdict, gateKey, templateKey),
-    [activeStageMeta, workflowNodes, localNodes, ipdDetail, trVerdict, gateKey, templateKey],
+    () => buildStageChecklist(activeStageMeta, workflowNodes, ipdDetail?.project.workItemId === projectId ? ipdDetail : null, trVerdict, gateKey, templateKey),
+    [activeStageMeta, workflowNodes, projectId, ipdDetail, trVerdict, gateKey, templateKey],
   );
 
   useEffect(() => {
@@ -327,7 +327,7 @@ export function useProjectDetail({
   const handleToggleChecklistItem = useCallback(
     async (item: StageChecklistItem) => {
       const node = ipdDetail?.nodes.find(n => n.nodeKey === item.nodeKey);
-      if (isReadOnly || !project || !node || !item.backedByCriterion || togglingId || sendingFeishu) return;
+      if (!canWrite || !project || ipdDetail?.project.workItemId !== project.id || !node || !item.backedByCriterion || togglingId || sendingFeishu) return;
       const nextChecked = !item.checked;
       setTogglingId(item.id);
       setFeishuError(null);
@@ -350,7 +350,7 @@ export function useProjectDetail({
         setTogglingId(null);
       }
     },
-    [isReadOnly, project, ipdDetail, togglingId, sendingFeishu, loadProjectDetailData, onDataChanged, onToast],
+    [canWrite, project, ipdDetail, togglingId, sendingFeishu, loadProjectDetailData, onDataChanged, onToast],
   );
 
   const handleLaunchFeishuReview = useCallback(async () => {
