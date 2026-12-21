@@ -12,7 +12,7 @@ import { installDisplayIdentity } from '../../../plugins/workbench-shell/src/cli
 import { recoverBootstrap, type BootstrapResult } from '../../../plugins/workbench-shell/src/client/recovery';
 import { workbenchRegistry } from '../../../plugins/workbench-shell/src/shared/browser-registry';
 import { inChinese, shellDestination } from '../../../plugins/workbench-shell/src/shared/catalog';
-import type { ShellBootstrap, ShellPreferences, ShellSearchResult } from '../../../plugins/workbench-shell/src/shared/registration';
+import type { ShellBootstrap, ShellPreferences, ShellSearchResult, WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
 import { APIClient, APIClientProvider, CurrentUserProvider, observeAuthChanges, useAPIClient, useCurrentUserContext } from './nocobase-compat';
 import { applyRuntimeConfigToBootstrap, RuntimeConfigProvider, useRuntimeConfig } from './runtime-config';
 import { HubView, PlanningView, InsightsView, RdView, PlatformView, QmsView, BlueprintView } from './view-loaders';
@@ -79,6 +79,62 @@ function PlmLegacyRedirect({ targetBasePath = '/plm' }: { targetBasePath?: strin
   }
   const suffix = rawSuffix === '/' ? '' : rawSuffix;
   return <Navigate to={`${normalizedTarget}${suffix}${location.search}${location.hash}`} replace />;
+}
+
+function safeDecodeUriComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function firstPathSegment(path: string | undefined): string {
+  return path ? path.replace(/^\/+/, '').split('/')[0] ?? '' : '';
+}
+
+function normalizeRoutePath(route: string | undefined): string {
+  if (!route) return '';
+  const withoutQueryOrHash = route.split(/[?#]/, 1)[0] ?? '';
+  return withoutQueryOrHash.replace(/\/+$/, '');
+}
+
+export function resolveBlueprintShellDomain(
+  domains: readonly WorkbenchDomain[],
+  rawTargetId: string | null,
+  defaultLandingPath: string,
+): WorkbenchDomain | undefined {
+  if (domains.length === 0) return undefined;
+
+  if (rawTargetId) {
+    const targetId = safeDecodeUriComponent(rawTargetId);
+    const byId = domains.find((d) => d.id === targetId);
+    if (byId) return byId;
+
+    const byBasePath = domains.find((d) => firstPathSegment(d.basePath) === targetId);
+    if (byBasePath) return byBasePath;
+
+    const blueprintRawRoute = `/blueprint/${targetId}`;
+    const blueprintEncodedRoute = `/blueprint/${encodeURIComponent(targetId)}`;
+    const byBlueprintRoute = domains.find((d) => {
+      const normalized = normalizeRoutePath(d.systemBlueprint?.route);
+      return normalized === blueprintRawRoute || normalized === blueprintEncodedRoute;
+    });
+    if (byBlueprintRoute) return byBlueprintRoute;
+
+    const byLegacyPath = domains.find((d) =>
+      d.legacyPaths?.some((legacyPath) => firstPathSegment(legacyPath) === targetId),
+    );
+    if (byLegacyPath) return byLegacyPath;
+  }
+
+  return (
+    domains.find(
+      (d) =>
+        defaultLandingPath === d.basePath ||
+        defaultLandingPath.startsWith(`${d.basePath}/`),
+    ) ?? domains[0]
+  );
 }
 
 type BootstrapFailureStatus = Exclude<BootstrapResult['status'], 'ready'>;
@@ -432,18 +488,16 @@ export function WorkbenchAppShell() {
     ? location.pathname.slice('/blueprint'.length).replace(/^\/+/, '').split('/')[0] || null
     : null;
   const blueprintShellDomain = isBlueprintPath
-    ? (blueprintTargetId
-        ? effectiveSession.domains.find((d) => d.id === blueprintTargetId)
-        : undefined) ??
-      effectiveSession.domains.find(
-        (d) =>
-          effectiveSession.defaultLandingPath === d.basePath ||
-          effectiveSession.defaultLandingPath.startsWith(`${d.basePath}/`),
-      ) ??
-      effectiveSession.domains[0]
+    ? resolveBlueprintShellDomain(
+        effectiveSession.domains,
+        blueprintTargetId,
+        effectiveSession.defaultLandingPath,
+      )
     : undefined;
   const shellLocation =
-    isBlueprintPath && blueprintShellDomain ? blueprintShellDomain.basePath : fullLocation;
+    isBlueprintPath && blueprintShellDomain
+      ? `${blueprintShellDomain.basePath.replace(/\/+$/, '')}/__blueprint__`
+      : fullLocation;
 
   if (isBlueprintPath && effectiveSession.domains.length === 0) {
     return (

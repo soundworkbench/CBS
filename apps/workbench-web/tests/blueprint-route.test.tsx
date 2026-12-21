@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/blueprint';
 import type { BlueprintSummary } from '../../../plugins/workbench-shell/src/shared/server-registry';
 import type { ShellBootstrap, WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
-import { WorkbenchAppShell } from '../src/App';
+import { resolveBlueprintShellDomain, WorkbenchAppShell } from '../src/App';
 import { APIClient, APIClientProvider, CurrentUserProvider } from '../src/nocobase-compat';
 import { applyRuntimeConfigToDocument, DEFAULT_RUNTIME_CONFIG } from '../src/runtime-config';
 import { preloadView } from '../src/view-loaders';
@@ -123,11 +123,16 @@ function readHeader(headers: HeadersInit | undefined, name: string): string | nu
 
 function stubBlueprintFetch(options: {
   authenticated?: boolean;
+  session?: ShellBootstrap;
   summaries?: BlueprintSummary[];
   specs?: Record<string, BlueprintWorkbenchSpec | null>;
 }) {
-  const { authenticated = true, summaries = [hubSummary, qmsSummary], specs = { hub: hubSpec, qms: qmsSpec } } =
-    options;
+  const {
+    authenticated = true,
+    session = sampleSession,
+    summaries = [hubSummary, qmsSummary],
+    specs = { hub: hubSpec, qms: qmsSpec },
+  } = options;
   const recorded: RecordedRequest[] = [];
 
   vi.stubGlobal(
@@ -149,7 +154,7 @@ function stubBlueprintFetch(options: {
             });
       }
       if (url.includes('workbenchShell:bootstrap')) {
-        return Response.json({ data: sampleSession });
+        return Response.json({ data: session });
       }
       if (url.includes('workbenchShell:blueprintsList')) {
         return Response.json({ data: summaries });
@@ -337,5 +342,124 @@ describe('Blueprint lazy route integration in workbench-web', () => {
     const styleEl = document.getElementById('sw-runtime-theme');
     expect(styleEl?.textContent).toContain('.sw-bp-root');
     expect(styleEl?.textContent).toContain('--sw-accent: #0f62fe;');
+  });
+
+  it(
+    'keeps /blueprint/plm on rd workbench without highlighting sidebar menu items, and switches shell domain on /blueprint/qms',
+    async () => {
+      const rdDomain: WorkbenchDomain = {
+        id: 'rd',
+        shortName: '产品',
+        displayTitle: '产品工作台',
+        group: 'core-process',
+        basePath: '/plm',
+        legacyPaths: ['/rd', '/rd-workbench'],
+        systemBlueprint: { route: '/blueprint/plm', label: '系统蓝图' },
+        menus: [
+          { key: 'overview', label: '产品总览', path: '/plm' },
+          { key: 'projects', label: '研发项目', path: '/plm/projects' },
+        ],
+      };
+      const plmSession: ShellBootstrap = {
+        ...sampleSession,
+        domains: [
+          { ...hubDomain, displayTitle: '经营工作台', menus: [{ key: 'overview', label: '经营总览', path: '/hub' }] },
+          rdDomain,
+          qmsDomain,
+        ],
+        defaultLandingPath: '/hub',
+        roleLandingPath: '/hub',
+      };
+      const plmSummary: BlueprintSummary = {
+        id: 'plm',
+        name: '产品工作台',
+        version: '1.0.0',
+        moduleCount: 1,
+        leafCount: 1,
+        verifiedCount: 1,
+        needsEvidenceCount: 0,
+        contractsCount: 1,
+        tabCompliantModules: 1,
+        architectureBlocksCount: 1,
+      };
+      const plmSpec: BlueprintWorkbenchSpec = {
+        id: 'plm',
+        title: '产品工作台系统蓝图',
+        subtitle: '产品生命周期与研发协同',
+        updatedAt: '2026-12-20',
+        nodes: [{ id: 'plm-home', title: '产品总览', status: 'verified' }],
+      };
+
+      window.localStorage.setItem('NOCOBASE_TOKEN', 'plm-token');
+      window.localStorage.setItem('NOCOBASE_ROLE', 'member');
+      stubBlueprintFetch({
+        session: plmSession,
+        summaries: [plmSummary, qmsSummary],
+        specs: { plm: plmSpec, qms: qmsSpec },
+      });
+
+      const { getByTestId } = renderBlueprintRoute('/blueprint/plm');
+
+      await waitFor(() => {
+        expect(document.querySelector('[data-bp-spec-id="plm"]')).not.toBeNull();
+        expect(document.querySelector('.sw-shell-root')?.getAttribute('data-sw-domain')).toBe('rd');
+      });
+
+      expect(document.querySelector('.sw-team-title')?.textContent).toBe('产品工作台');
+
+      const sidebarNav = document.querySelector('nav.sw-sidebar-nav');
+      expect(sidebarNav).not.toBeNull();
+      expect(sidebarNav?.querySelectorAll('[data-active="true"]').length).toBe(0);
+      expect(sidebarNav?.querySelectorAll('[aria-current="page"]').length).toBe(0);
+
+      // Switch to /blueprint/qms via segmented button and verify shell switches to 质量工作台
+      const qmsSwitchBtn = document.querySelector<HTMLButtonElement>('[data-bp-switch-id="qms"]');
+      expect(qmsSwitchBtn).not.toBeNull();
+      fireEvent.click(qmsSwitchBtn!);
+
+      await waitFor(() => {
+        expect(getByTestId('location-probe').textContent).toBe('/blueprint/qms');
+        expect(document.querySelector('[data-bp-spec-id="qms"]')).not.toBeNull();
+        expect(document.querySelector('.sw-shell-root')?.getAttribute('data-sw-domain')).toBe('qms');
+      });
+
+      expect(document.querySelector('.sw-team-title')?.textContent).toBe('质量工作台');
+      const qmsSidebarNav = document.querySelector('nav.sw-sidebar-nav');
+      expect(qmsSidebarNav?.querySelectorAll('[data-active="true"]').length).toBe(0);
+      expect(qmsSidebarNav?.querySelectorAll('[aria-current="page"]').length).toBe(0);
+
+      // Clicking a sidebar business menu item still navigates to its route
+      const qmsMenuLink = qmsSidebarNav?.querySelector<HTMLAnchorElement>('a[href="/qms"]');
+      expect(qmsMenuLink).not.toBeNull();
+      fireEvent.click(qmsMenuLink!);
+
+      await waitFor(() => {
+        expect(getByTestId('location-probe').textContent).toBe('/qms');
+      });
+    },
+    15_000,
+  );
+
+  it('resolves blueprint shell domain by id, basePath segment, systemBlueprint.route, legacyPaths, and fallback', () => {
+    const rdDomain: WorkbenchDomain = {
+      id: 'rd',
+      shortName: '产品',
+      displayTitle: '产品工作台',
+      group: 'core-process',
+      basePath: '/plm',
+      legacyPaths: ['/rd-workbench'],
+      systemBlueprint: { route: '/blueprint/product-blueprint/', label: '系统蓝图' },
+      menus: [{ key: 'overview', label: '产品总览', path: '/plm' }],
+    };
+    const domains = [hubDomain, rdDomain, qmsDomain];
+
+    expect(resolveBlueprintShellDomain(domains, 'rd', '/hub')?.id).toBe('rd');
+    expect(resolveBlueprintShellDomain(domains, 'plm', '/hub')?.id).toBe('rd');
+    expect(resolveBlueprintShellDomain(domains, '%70lm', '/hub')?.id).toBe('rd');
+    expect(resolveBlueprintShellDomain(domains, 'product-blueprint', '/hub')?.id).toBe('rd');
+    expect(resolveBlueprintShellDomain(domains, 'rd-workbench', '/hub')?.id).toBe('rd');
+    expect(resolveBlueprintShellDomain(domains, '%E0%A4%A', '/qms')?.id).toBe('qms');
+    expect(resolveBlueprintShellDomain(domains, null, '/qms')?.id).toBe('qms');
+    expect(resolveBlueprintShellDomain(domains, 'unknown', '/unknown')?.id).toBe('hub');
   });
 });
