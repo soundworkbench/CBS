@@ -23,20 +23,18 @@ type BlockNode =
 const SAFE_URL_RE = /^https?:\/\/[^\s)]+$/i;
 
 function parseBlocks(raw: string): BlockNode[] {
-  const lines = raw.replace(/\r\n?|\u2028|\u2029/g, '\n').split('\n');
+  const lines = raw.replace(/\r\n|\r|\u2028|\u2029/g, '\n').split('\n');
   const blocks: BlockNode[] = [];
   let i = 0;
 
   while (i < lines.length) {
+    const prevI = i;
     const line = lines[i];
     const trimmed = line.trim();
 
     if (!trimmed) {
       i += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith('```')) {
+    } else if (trimmed.startsWith('```')) {
       const codeLines: string[] = [];
       i += 1;
       while (i < lines.length && !lines[i].trim().startsWith('```')) {
@@ -45,72 +43,66 @@ function parseBlocks(raw: string): BlockNode[] {
       }
       if (i < lines.length) i += 1;
       blocks.push({ type: 'code', text: codeLines.join('\n') });
-      continue;
-    }
-
-    if (/^[-*_]{3,}$/.test(trimmed)) {
+    } else if (/^[-*_]{3,}$/.test(trimmed)) {
       blocks.push({ type: 'hr' });
       i += 1;
-      continue;
-    }
-
-    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
-    if (headingMatch) {
+    } else if (/^(#{1,3})\s+(.+)$/.test(trimmed)) {
+      const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/)!;
       const level = Math.min(3, headingMatch[1].length) as 1 | 2 | 3;
       blocks.push({ type: 'heading', level, text: headingMatch[2].trim() });
       i += 1;
-      continue;
-    }
-
-    if (trimmed.startsWith('>')) {
+    } else if (trimmed.startsWith('>')) {
       const quoteLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('>')) {
         quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
         i += 1;
       }
-      blocks.push({ type: 'quote', text: quoteLines.join(' ') });
-      continue;
-    }
-
-    if (/^[-*+]\s+/.test(trimmed)) {
+      if (quoteLines.length > 0) {
+        blocks.push({ type: 'quote', text: quoteLines.join(' ') });
+      }
+    } else if (/^[-*+]\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
         items.push(lines[i].trim().replace(/^[-*+]\s+/, ''));
         i += 1;
       }
-      blocks.push({ type: 'ul', items });
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(trimmed)) {
+      if (items.length > 0) {
+        blocks.push({ type: 'ul', items });
+      }
+    } else if (/^\d+\.\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
         items.push(lines[i].trim().replace(/^\d+\.\s+/, ''));
         i += 1;
       }
-      blocks.push({ type: 'ol', items });
-      continue;
+      if (items.length > 0) {
+        blocks.push({ type: 'ol', items });
+      }
+    } else {
+      const paraLines: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !lines[i].trim().startsWith('```') &&
+        !/^#{1,3}\s+/.test(lines[i].trim()) &&
+        !lines[i].trim().startsWith('>') &&
+        !/^[-*+]\s+/.test(lines[i].trim()) &&
+        !/^\d+\.\s+/.test(lines[i].trim()) &&
+        !/^[-*_]{3,}$/.test(lines[i].trim())
+      ) {
+        paraLines.push(lines[i].trim());
+        i += 1;
+      }
+      if (paraLines.length > 0) {
+        blocks.push({ type: 'paragraph', text: paraLines.join(' ') });
+      }
     }
 
-    const paraLines: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !lines[i].trim().startsWith('```') &&
-      !/^#{1,3}\s+/.test(lines[i].trim()) &&
-      !lines[i].trim().startsWith('>') &&
-      !/^[-*+]\s+/.test(lines[i].trim()) &&
-      !/^\d+\.\s+/.test(lines[i].trim()) &&
-      !/^[-*_]{3,}$/.test(lines[i].trim())
-    ) {
-      paraLines.push(lines[i].trim());
-      i += 1;
-    }
-    if (paraLines.length > 0) {
-      blocks.push({ type: 'paragraph', text: paraLines.join(' ') });
-    } else {
-      blocks.push({ type: 'paragraph', text: trimmed });
-      i += 1;
+    if (i <= prevI) {
+      if (trimmed) {
+        blocks.push({ type: 'paragraph', text: trimmed });
+      }
+      i = prevI + 1;
     }
   }
 
