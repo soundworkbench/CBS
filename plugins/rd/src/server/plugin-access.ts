@@ -80,7 +80,7 @@ export const LOGGED_IN_ACTIONS = [
   'ipdTimesheetList', 'ipdTimesheetCreate', 'ipdTimesheetUpdate', 'ipdTimesheetDelete', 'ipdTimesheetSummary',
   'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport', 'ipdTimesheetRemind',
   'ipdRequirementsList', 'ipdRequirementsCreate', 'ipdRequirementsUpdate', 'ipdRequirementsDelete',
-  'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete',
+  'ipdRisksList', 'ipdRisksCreate', 'ipdRisksUpdate', 'ipdRisksDelete', 'ipdRiskConvertToTask',
   'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
   // PLM Structural Drawing Packages (vector red-stamping & sign-before-download)
   ...DRAWING_PKG_ACTION_NAMES,

@@ -10,6 +10,7 @@ import {
   IPD_TASK_TYPES,
   taskTextFields,
   isValidCalendarDate,
+  type IpdTaskRecord,
   type WritebackCapabilities,
 } from './types';
 
@@ -205,6 +206,10 @@ export interface IpdRiskRecord extends WritebackCapabilities {
   description: string;
   riskType?: string;
   riskLevel: IpdRiskLevel;
+  probability?: IpdRiskLevel | null;
+  impact?: IpdRiskLevel | null;
+  readonly linkedTaskId?: number | null;
+  readonly linkedTaskCode?: string | null;
   mitigationPlan: string;
   ownerName: string;
   ownerDepartmentName?: string;
@@ -218,6 +223,12 @@ export interface IpdRiskRecord extends WritebackCapabilities {
   syncedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface IpdRiskConversion {
+  risk: IpdRiskRecord;
+  task: IpdTaskRecord;
+  alreadyConverted: boolean;
 }
 
 export interface IpdRiskFacets {
@@ -251,6 +262,8 @@ export const IpdRiskCreateSchema = z
     description: z.string().trim().max(4000).default(''),
     riskType: z.string().min(1).max(32).optional(),
     riskLevel: z.enum(IPD_RISK_LEVELS).default('medium'),
+    probability: z.enum(IPD_RISK_LEVELS).nullish(),
+    impact: z.enum(IPD_RISK_LEVELS).nullish(),
     mitigationPlan: z.string().trim().max(4000).default(''),
     ownerUserId: PartialNullableString(64),
     ownerName: z.string().trim().max(80).optional(),
@@ -269,6 +282,8 @@ export const IpdRiskUpdateSchema = z
     description: z.string().trim().max(4000).optional(),
     riskType: z.string().min(1).max(32).optional(),
     riskLevel: z.enum(IPD_RISK_LEVELS).optional(),
+    probability: z.enum(IPD_RISK_LEVELS).nullish(),
+    impact: z.enum(IPD_RISK_LEVELS).nullish(),
     mitigationPlan: z.string().trim().max(4000).optional(),
     ownerUserId: PartialNullableString(64),
     ownerName: z.string().trim().max(80).optional(),

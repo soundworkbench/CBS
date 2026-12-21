@@ -392,6 +392,7 @@ export async function syncMeegleWorkItemsToDb(
 
         let savedRow: Record<string, any>;
         if (existingMeegle) {
+          if (existingMeegle.linked_task_id) values.project_id = existingMeegle.project_id;
           mergeIncoming(existingMeegle, values, (rawBody as { risks: Record<string, unknown>[] }).risks[index]);
           const nextLock = Number(existingMeegle.lock_version ?? 1) + 1;
           await riskModel.update(

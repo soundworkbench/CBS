@@ -13,7 +13,7 @@ vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => val
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 const planned = new Set([
-  'plan-pre-research-handoff', 'risks-matrix', 'risks-convert', 'plm-parts-domestic', 'plm-cad-desktop',
+  'plan-pre-research-handoff', 'plm-parts-domestic', 'plm-cad-desktop',
   'insights-ai-intelligence', 'plan-business-case-ai-charter', 'plan-business-case-ai-baff', 'plan-pre-research-ai-feasibility',
   'biz-growth-ai-presales', 'biz-growth-ai-localization', 'biz-growth-ai-launch',
   'projects-ai-flow', 'projects-ai-dossier', 'tasks-ai-ripple', 'issues-ai-root-cause', 'issues-ai-feedback',
@@ -146,6 +146,11 @@ it('keeps unit-only and unverified actions open in the strict gate and the shell
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
   expect(count).toBeGreaterThanOrEqual(180);
+  for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
+    expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
+      status: 'done', evidenceTier: 'L1', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
+    });
+  }
   expect(new Set(leaves.filter(({ node }) => node.status === 'planned').map(({ node }) => node.id))).toEqual(planned);
   for (const { node } of leaves) {
     const gate = evaluateLeafGateStatus(node, { strictPstackGate: true });

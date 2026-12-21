@@ -35,6 +35,8 @@ export async function splitClient() {
     entryPoints: ['src/client/index.tsx'], bundle: true, splitting: true, outdir: output,
     chunkNames: 'chunks/[name]-[hash]', platform: 'browser', format: 'esm', target: 'es2020',
     charset: 'utf8', jsx: 'transform', minify: true, write: false, metafile: true,
+    // The shell exposes records through the kit root in the shared AMD runtime.
+    alias: { '@soundworkbench/workbench-kit/records': '@soundworkbench/workbench-kit' },
     external: externals, define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{
       name: 'planning-endpoint',

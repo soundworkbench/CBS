@@ -76,6 +76,9 @@ async function remove(db: Database, kind: Kind, id: number, opts: Options) {
         throw new IpdOpsServiceError('FORBIDDEN', 403, '仅创建人、所属项目经理或系统管理员可删除');
       }
       if (row === target && opts.expectedLockVersion !== Number(row.lock_version)) conflict();
+      if ((kind === 'task' && row.source_risk_id) || (kind === 'risk' && row.linked_task_id)) {
+        fail('RISK_TASK_LINKED', 409, '已关联风险和处置任务，请改用关闭或取消');
+      }
       if (kind === 'task') {
         const children = await model.findAll({ ...query, where: { parent_task_id: row.id } });
         for (const child of children.map(toPlain)) {

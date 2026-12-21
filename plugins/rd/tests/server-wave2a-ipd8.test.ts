@@ -277,7 +277,13 @@ describe('Wave 2A IPD-8 Server: PGlite Schema Bootstrap Idempotency', () => {
       } as any;
 
       const run1 = await ensureIpdOpsWave2aSchema(pgDbAdapter);
+      await pg.exec(`INSERT INTO rd_ipd_risks (risk_code, title) VALUES ('RSK-OLD', '历史记录')`);
       const run2 = await ensureIpdOpsWave2aSchema(pgDbAdapter);
+      expect((await pg.query('SELECT probability, impact, linked_task_id, linked_task_code FROM rd_ipd_risks')).rows)
+        .toEqual([{ probability: null, impact: null, linked_task_id: null, linked_task_code: null }]);
+      await pg.exec('UPDATE rd_ipd_tasks SET source_risk_id = 1');
+      await expect(pg.exec(`INSERT INTO rd_ipd_tasks (task_code, project_id, title, source_risk_id)
+        VALUES ('TSK-DUP', 'PRJ-1', '重复处置', 1)`)).rejects.toMatchObject({ code: '23505' });
       expect(run1.executed).toBe(IPD_OPS_WAVE2A_DDL_STATEMENTS.length);
       expect(run2.executed).toBe(IPD_OPS_WAVE2A_DDL_STATEMENTS.length);
 

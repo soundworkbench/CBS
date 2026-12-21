@@ -490,8 +490,10 @@ function renderPanel(props: WorkbenchMainContentProps) {
   if (nav === 'risks') {
     return (
       <RisksView
+        key={props.routeQuery?.riskId ?? ipdOpsProjectId}
+        initialRiskId={props.routeQuery?.riskId}
         readOnly={props.canWrite === false}
-        projectId={ipdOpsProjectId || undefined}
+        projectId={props.routeQuery?.riskId ? undefined : ipdOpsProjectId || undefined}
         projectOptions={ipdOpsProjectOptions}
       />
     );

@@ -42,6 +42,8 @@ const secondaryEntries: Record<string, { drawer?: string; detail?: string; sync?
   'tasks-gantt': { drawer: '任务编辑' },
   'tasks-ai-ripple': { sync: '规划中 · 变更影响增量刷新' },
   'risks-check': { sync: '上游风险只读字段' },
+  'risks-matrix': { drawer: '风险评估', sync: '本地概率和影响程度保留' },
+  'risks-convert': { drawer: '风险详情与处置任务', sync: '同项目回链保护' },
   'risks-version': { sync: '同步风险版本核验' },
   'issues-complaint': { sync: '客诉优先级更新' },
   'issues-ai-feedback': { sync: '规划中 · 评审要素与模板自检项同步' },
