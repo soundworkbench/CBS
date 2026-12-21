@@ -23,7 +23,7 @@ type BlockNode =
 const SAFE_URL_RE = /^https?:\/\/[^\s)]+$/i;
 
 function parseBlocks(raw: string): BlockNode[] {
-  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const lines = raw.replace(/\r\n?|\u2028|\u2029/g, '\n').split('\n');
   const blocks: BlockNode[] = [];
   let i = 0;
 
@@ -108,6 +108,9 @@ function parseBlocks(raw: string): BlockNode[] {
     }
     if (paraLines.length > 0) {
       blocks.push({ type: 'paragraph', text: paraLines.join(' ') });
+    } else {
+      blocks.push({ type: 'paragraph', text: trimmed });
+      i += 1;
     }
   }
 

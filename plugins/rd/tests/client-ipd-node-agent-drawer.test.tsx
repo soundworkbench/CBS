@@ -145,6 +145,15 @@ describe('SafeMarkdownPreview', () => {
     expect(screen.queryByRole('link', { name: '点击' })).toBeNull();
     expect(screen.getByText(/危险链接 点击/)).toBeTruthy();
   });
+
+  it('handles Unicode line/paragraph separators and CR without infinite loop', () => {
+    render(<SafeMarkdownPreview content={'# 标题\u2028正文\u2029## 次标题\r段落'} />);
+
+    expect(screen.getByText('标题')).toBeTruthy();
+    expect(screen.getByText('正文')).toBeTruthy();
+    expect(screen.getByText('次标题')).toBeTruthy();
+    expect(screen.getByText('段落')).toBeTruthy();
+  });
 });
 
 describe('EditableNodeDrawer + NodeAgentSections', () => {
