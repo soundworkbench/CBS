@@ -1,5 +1,6 @@
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { recomputeSummaryParentProgress } from './workflow-node-service';
+import { templateDeliverables } from './node-deliverables';
 import { templateNodeRow } from './ipd-template-node';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -102,16 +103,10 @@ export async function createNativeProject(
       input.tailoredOutNodeKeys ?? [],
     );
 
-    const deliverablesByStage = new Map<string, number>();
-    for (const d of template.deliverables) {
-      if (d.isRequired) {
-        deliverablesByStage.set(d.stage, (deliverablesByStage.get(d.stage) ?? 0) + 1);
-      }
-    }
-
-    const activeDeliverablesTotal = tailoredNodes
-      .filter((n) => !n.isTailoredOut && n.preReviewStage)
-      .reduce((sum, n) => sum + (deliverablesByStage.get(n.preReviewStage!) ?? 0), 0);
+    const outputs = tailoredNodes.map(n => templateDeliverables(template, n));
+    const activeDeliverablesTotal = tailoredNodes.reduce(
+      (sum, n, i) => sum + (n.isTailoredOut ? 0 : outputs[i].length), 0,
+    );
 
     const nowDate = new Date();
     const isKeyProject = input.isKeyProject ?? (input.grade === 'S');
@@ -167,12 +162,11 @@ export async function createNativeProject(
     }
 
     let startedFirst = false;
-    const nodePayloads = tailoredNodes.map((n) => {
+    const nodePayloads = tailoredNodes.map((n, i) => {
       const isInitialActive = !n.isTailoredOut && !startedFirst;
       if (isInitialActive) startedFirst = true;
-      const reqTotal = n.preReviewStage ? (deliverablesByStage.get(n.preReviewStage) ?? 0) : 0;
       return templateNodeRow(workItemId, n, isInitialActive ? 'in_progress' : 'not_started',
-        nowDate.toISOString().slice(0, 10), { tailoredOut: n.isTailoredOut, required: reqTotal });
+        nowDate.toISOString().slice(0, 10), { tailoredOut: n.isTailoredOut, deliverables: outputs[i] });
     });
 
     const createdNodes = await nodeCol.model.bulkCreate(nodePayloads, txOpts);

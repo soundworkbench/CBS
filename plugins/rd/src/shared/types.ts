@@ -33,6 +33,8 @@ export interface DeliverableItem {
   n: string;
   r: number; // 1 = required, 0 = optional
   f: DeliverableFile[];
+  artifactRefId?: string;
+  lastVerifiedStatus?: 'pass' | 'block' | 'pending';
 }
 
 export type WorkflowNodeStatus = 'finished' | 'doing' | 'not_started' | 'skipped';

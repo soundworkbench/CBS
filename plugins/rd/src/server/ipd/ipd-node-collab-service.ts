@@ -1,3 +1,4 @@
+import { projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
 import type { Database } from '@nocobase/database';
 import {
   AddNodeCommentInputSchema,
@@ -267,26 +268,22 @@ export async function bindNodeDeliverable(
     const allNodeDeliverables = (
       await delivCol.model.findAll({
         where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
+        order: [['id', 'ASC']],
         ...txOpts,
       })
     ).map(toPlainRow);
 
-    const verifiedRequiredNames = new Set<string>();
-    for (const d of allNodeDeliverables) {
-      if (d.is_required !== false && String(d.last_verified_status ?? '') !== 'block') {
-        const dName = String(d.deliverable_name ?? '').trim();
-        if (dName) verifiedRequiredNames.add(dName);
-      }
-    }
-    const progressTotal = Number(node.progress_total ?? 0);
-    const progressDone =
-      progressTotal > 0
-        ? Math.min(progressTotal, verifiedRequiredNames.size)
-        : verifiedRequiredNames.size;
+    const progress = resolveNodeDeliverables(projectTemplateKey(project), node, allNodeDeliverables.map(mapDeliverableRow));
+    const progressDone = progress.progressDone ?? 0;
+    const progressTotal = progress.progressTotal ?? Number(node.progress_total ?? 0);
 
     const nextLockVersion = currentLockVersion + 1;
     const nodeUpd = await nodeCol.model.update(
-      { progress_done: progressDone, lock_version: nextLockVersion },
+      {
+        // Summary columns belong to the child-status rollup.
+        ...(!node.is_summary && { progress_done: progressDone, progress_total: progressTotal }),
+        lock_version: nextLockVersion,
+      },
       {
         where: {
           project_work_item_id: input.projectId,

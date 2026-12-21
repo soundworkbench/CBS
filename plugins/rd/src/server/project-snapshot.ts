@@ -4,8 +4,9 @@ import type { Database } from '@nocobase/database';
 import { manualReleaseDay, projectSchedules, type ReleaseSchedule } from './project-release';
 import type { RdProject, RdSnapshotResponse, RoadmapItem, WorkflowData, WorkflowNode } from '../shared/types';
 import { parseLocalEditedFields } from '../shared/local-edit-fields';
-import { CBB_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, PROJECT_STAGES, reviewEvidence, stageTemplateKey, summarizeStages, workflowStatus } from '../shared/projectStages';
-import { normalizeProjectCategory } from './ipd/ipd-mappers';
+import { PROJECT_STAGES, reviewEvidence, stageTemplateKey, summarizeStages, workflowStatus } from '../shared/projectStages';
+import { projectTemplateKey, resolveNodeDeliverables, snapshotDeliverables } from './ipd/node-deliverables';
+import { mapDeliverableRow, normalizeProjectCategory } from './ipd/ipd-mappers';
 
 // ==================== Helpers ====================
 
@@ -134,10 +135,7 @@ function nodeRowToWorkflowNode(rawRow: Record<string, any>): WorkflowNode {
     sp: 0,
     rc: Number(rawRow.progress_total ?? 0),
     rf: Number(rawRow.progress_done ?? 0),
-    dv: (String(rawRow.node_key).startsWith(SOFTWARE_FLOW_TEMPLATE_KEY + '_') ||
-      String(rawRow.node_key).startsWith(CBB_FLOW_TEMPLATE_KEY + '_')) && Array.isArray(meta.deliverables)
-      ? meta.deliverables.filter((item: unknown) => typeof item === 'string').map((n: string) => ({ n, r: 0, f: [] }))
-      : [],
+    dv: [],
     pr: Array.isArray(meta.predecessors) ? meta.predecessors.map(String) : [],
     nx: Array.isArray(meta.successors) ? meta.successors.map(String) : [],
     ...(parentKey !== null ? { parentKey } : {}),
@@ -321,17 +319,16 @@ async function reviewApprovals(db: Database) {
   return latest;
 }
 
-async function applyNativeReviews(db: Database, projects: Record<string, any>[], nodes: Map<string, WorkflowNode[]>) {
-  const nativeIds = projects.filter(p => (p.source === 'native' || p.data_source === 'native')
-    && nodes.has(String(p.work_item_id))).map(p => String(p.work_item_id));
-  if (!nativeIds.length) return;
-
-  // Only read verdicts. Keep names, comments, evidence and reviewer identities out of the snapshot.
-  async function byNode(collection: string, fields: string[]) {
-    const rows = await db.getCollection(collection)?.model.findAll({
+async function loadNodeEvidence(db: Database, projects: Record<string, any>[]) {
+  const nativeIds = projects.filter(p => p.source === 'native' || p.data_source === 'native')
+    .map(p => String(p.work_item_id));
+  const templateKeys = new Map(projects.map(p => [String(p.work_item_id), projectTemplateKey(p)]));
+  async function byNode(collection: string, fields: string[], ids: string[]) {
+    const rows = ids.length ? await db.getCollection(collection)?.model.findAll({
       attributes: ['project_work_item_id', 'node_key', ...fields],
-      where: { project_work_item_id: nativeIds }, raw: true,
-    });
+      where: { project_work_item_id: ids }, raw: true,
+      ...(collection === 'rd_node_deliverables' && { order: [['id', 'ASC']] }),
+    }) : [];
     const index = new Map<string, Record<string, any>[]>();
     for (const row of rows ?? []) {
       const r = toPlain(row);
@@ -344,21 +341,27 @@ async function applyNativeReviews(db: Database, projects: Record<string, any>[],
   }
 
   const [criteria, deliverables] = await Promise.all([
-    byNode('rd_prereview_checklists', ['verdict', 'is_veto']),
-    byNode('rd_node_deliverables', ['is_required', 'last_verified_status']),
+    byNode('rd_prereview_checklists', ['verdict', 'is_veto'], nativeIds),
+    byNode('rd_node_deliverables', ['deliverable_name', 'artifact_ref_id', 'is_required', 'last_verified_status'],
+      [...templateKeys.keys()]),
   ]);
-  for (const id of nativeIds) {
-    for (const node of nodes.get(id) ?? []) {
-      const key = JSON.stringify([id, node.k]);
+  const native = new Set(nativeIds);
+  return (id: string, node: WorkflowNode, row: Record<string, any>) => {
+    const key = JSON.stringify([id, node.k]);
+    const records = (deliverables.get(key) ?? []).map(mapDeliverableRow);
+    const merged = resolveNodeDeliverables(templateKeys.get(id), row, records);
+    if (merged.deliverables.length) {
+      node.dv = snapshotDeliverables(merged.deliverables, node.dv);
+      node.rc = merged.progressTotal ?? node.rc;
+      node.rf = merged.progressDone ?? node.rf;
+    }
+    if (native.has(id)) {
       const state = reviewEvidence(node,
-        (criteria.get(key) ?? []).map(c => ({ verdict: c.verdict, isVeto: c.is_veto })),
-        (deliverables.get(key) ?? []).map(d => ({
-          isRequired: d.is_required !== false, lastVerifiedStatus: d.last_verified_status,
-        })),
+        (criteria.get(key) ?? []).map(c => ({ verdict: c.verdict, isVeto: c.is_veto })), records,
       );
       if (state) node.reviewStatus = state;
     }
-  }
+  };
 }
 
 function projectAttributes(db: Database) {
@@ -372,7 +375,7 @@ function projectAttributes(db: Database) {
     return [...available, 'raw_json', 'rematch_rollback_json'];
   }
   // Preserve the distinction between an absent project and an explicit JSON null.
-  const snapshot = `jsonb_build_object('roadmap', raw_json->'roadmap', 'workflowMeta', raw_json->'workflowMeta',
+  const snapshot = `jsonb_build_object('templateKey', raw_json->'templateKey', 'roadmap', raw_json->'roadmap', 'workflowMeta', raw_json->'workflowMeta',
     'phases', raw_json->'phases', 'snapshotToday', raw_json->'snapshotToday', 'projectCategory', raw_json->'projectCategory')
     || CASE WHEN raw_json->'project' IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('project', raw_json->'project') END`;
   return [...available, [db.sequelize.literal(snapshot), 'raw_json'],
@@ -407,6 +410,9 @@ export async function buildSnapshotFromDb(
     view === 'full' ? reviewApprovals(db) : undefined,
   ]);
 
+  const projectRows = projRowsRaw.map(row => toPlain(row)).filter(row => !row.deleted_at);
+  const schedules = await projectSchedules(db, projectRows, view === 'projects' ? undefined : nodeRowsRaw, nowMs);
+  const applyEvidence = view === 'full' && nodeRowsRaw.length ? await loadNodeEvidence(db, projectRows) : undefined;
   const nodesByProj = new Map<string, WorkflowNode[]>();
   for (const r of nodeRowsRaw) {
     const plain = toPlain(r);
@@ -415,6 +421,7 @@ export async function buildSnapshotFromDb(
     const pid = String(plain.project_work_item_id);
     const list = nodesByProj.get(pid) ?? [];
     const node = nodeRowToWorkflowNode(plain);
+    applyEvidence?.(pid, node, plain);
     if (approvals?.size) {
       // Writeback uses project::node or the row ID. Older review flows used : and /.
       const targets = [`${pid}::${node.k}`, `${pid}:${node.k}`, `${pid}/${node.k}`];
@@ -429,10 +436,6 @@ export async function buildSnapshotFromDb(
     list.push(node);
     nodesByProj.set(pid, list);
   }
-
-  const projectRows = projRowsRaw.map(row => toPlain(row)).filter(row => !row.deleted_at);
-  const schedules = await projectSchedules(db, projectRows, view === 'projects' ? undefined : nodeRowsRaw, nowMs);
-  if (view === 'full') await applyNativeReviews(db, projectRows, nodesByProj);
 
   const projects: RdProject[] = [];
   const roadmap: RoadmapItem[] = [];
