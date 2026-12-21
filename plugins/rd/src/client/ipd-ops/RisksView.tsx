@@ -13,10 +13,12 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
+import { BulkActionBar, FilterBar } from '@soundworkbench/workbench-kit';
+import { useViewer } from '../viewer';
+import { matchesCell, RiskMatrix, type RiskCell } from './RiskMatrix';
 import { Plus } from 'lucide-react';
 import {
   IPD_RISK_LEVELS,
@@ -32,8 +34,8 @@ import {
   type IpdRiskUpdateInput,
 } from '../../shared/ipd-ops/index';
 import { errorText } from '../api/feedback';
-import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
-import { formatProjectDisplayName } from '../ui/formatFileSize';
+import { pages, getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
+import { formatProjectDisplayName, isUnlinkedProjectId } from '../ui/formatFileSize';
 import {
   GroupBySelect,
   groupItems,
@@ -43,7 +45,7 @@ import {
   type ListGroupBy,
 } from '../ui/listGrouping';
 import { useListPage } from '../ui/useListPage';
-import { createIpdRiskApi, deleteIpdRiskApi, fetchIpdRisks, updateIpdRiskApi } from './ipdOpsApi';
+import { convertIpdRiskToTaskApi, createIpdRiskApi, deleteIpdRiskApi, fetchIpdRisks, updateIpdRiskApi } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
 import { RiskDrawer } from './RiskDrawer';
@@ -66,6 +68,8 @@ function projectLabelFor(projectId: string | null | undefined, map: Map<string, 
 }
 
 export interface RisksViewProps {
+  initialRiskId?: string;
+  onConvertRisk?: typeof convertIpdRiskToTaskApi;
   projectId?: string;
   projectOptions?: IpdProjectOption[];
   readOnly?: boolean;
@@ -78,6 +82,8 @@ export interface RisksViewProps {
 }
 
 export function RisksView({
+  initialRiskId,
+  onConvertRisk = convertIpdRiskToTaskApi,
   projectId,
   projectOptions = [],
   readOnly = false,
@@ -89,6 +95,7 @@ export function RisksView({
   onDeleteRisk = deleteIpdRiskApi,
 }: RisksViewProps) {
   useIpdWave2bStyles();
+  const viewer = useViewer();
   const swrScopeKey = useSwrScopeKey();
   const useDefaultFetcher = onFetchRisks === fetchIpdRisks;
   const cacheKey = `ipd:risks:${projectId || 'all'}`;
@@ -115,6 +122,10 @@ export function RisksView({
   const [formProjectId, setFormProjectId] = useState(projectId ?? '');
   const types = useDictionary('risk_type');
   const [riskType, setRiskType] = useState('');
+  const [cell, setCell] = useState<RiskCell>(null);
+  const [probability, setProbability] = useState<IpdRiskLevel | null>(null);
+  const [impact, setImpact] = useState<IpdRiskLevel | null>(null);
+  const [converting, setConverting] = useState(false);
   const [formLevel, setFormLevel] = useState<IpdRiskLevel>('medium');
   const [formStatus, setFormStatus] = useState<IpdRiskStatus>('monitoring');
   const [formMitigation, setFormMitigation] = useState('');
@@ -158,7 +169,7 @@ export function RisksView({
 
   const allItems = data?.items ?? [];
 
-  const filteredItems = useMemo(() => {
+  const scopedItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return allItems.filter((item) => {
       if (levelFilter.length && !levelFilter.includes(item.riskLevel)) return false;
@@ -172,18 +183,19 @@ export function RisksView({
     });
   }, [allItems, levelFilter, statusFilter, projectFilter, query, projectMap]);
 
-  const filterKey = JSON.stringify({ query, levelFilter, statusFilter, projectFilter });
+  const filteredItems = useMemo(() => scopedItems.filter(item => matchesCell(item, cell)), [scopedItems, cell]);
+  const filterKey = JSON.stringify({ query, levelFilter, statusFilter, projectFilter, cell });
   const { rows, offset, pagination } = useListPage(filteredItems, '风险列表分页', filterKey, 20);
 
   useEffect(() => {
     setSelectedIds(new Set());
   }, [filterKey, offset]);
 
-  const hasActiveFilters = Boolean(
-    query.trim() || levelFilter.length || statusFilter.length || (!projectId && projectFilter.length),
-  );
+  const activeCount = Number(Boolean(query.trim())) + levelFilter.length + statusFilter.length
+    + (projectId ? 0 : projectFilter.length) + Number(Boolean(cell));
 
   const resetFilters = () => {
+    setCell(null);
     setQuery('');
     setLevelFilter([]);
     setStatusFilter([]);
@@ -216,6 +228,8 @@ export function RisksView({
     setFormDesc('');
     setFormProjectId(projectId ?? projectOptions[0]?.projectId ?? '');
     setRiskType('');
+    setProbability(null);
+    setImpact(null);
     setFormLevel('medium');
     setFormStatus('monitoring');
     setFormMitigation('');
@@ -231,6 +245,8 @@ export function RisksView({
     setFormDesc(item.description);
     setFormProjectId(item.projectId ?? '');
     setRiskType(item.riskType ?? '');
+    setProbability(item.probability ?? null);
+    setImpact(item.impact ?? null);
     setFormLevel(item.riskLevel);
     setFormStatus(item.status);
     setFormMitigation(item.mitigationPlan);
@@ -240,20 +256,32 @@ export function RisksView({
     setDrawerOpen(true);
   };
 
+  const openedRisk = useRef<string>();
+  useEffect(() => {
+    if (!initialRiskId || initialRiskId === openedRisk.current) return;
+    const item = data?.items.find(r => String(r.id) === initialRiskId);
+    if (item) {
+      openedRisk.current = initialRiskId;
+      openEdit(item);
+    }
+  }, [data, initialRiskId]);
+
   const synced = editing?.sourceSystem === 'meegle';
   const isDrawerReadOnly = readOnly;
-  const canMove = synced && allowSyncedMove;
+  const canMove = synced && allowSyncedMove && !editing.linkedTaskId;
   const moved = canMove && formProjectId && formProjectId !== editing.projectId;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if ((readOnly && !moved) || busy || !formTitle.trim()) return;
+    if ((readOnly && !moved) || busy || converting || !formTitle.trim()) return;
     setBusy(true);
     setDrawerError(null);
     try {
       if (editing) {
         const updated = await onUpdateRisk(editing.id, readOnly ? { projectId: formProjectId, lockVersion: editing.lockVersion } : {
           ...(formTitle !== editing.title && { title: formTitle.trim() }),
+          ...(probability !== (editing.probability ?? null) && { probability }),
+          ...(impact !== (editing.impact ?? null) && { impact }),
           ...(formLevel !== editing.riskLevel && { riskLevel: formLevel }),
           ...(formMitigation !== editing.mitigationPlan && { mitigationPlan: formMitigation.trim() }),
           ...(formOwner && ownerFields(formOwner)),
@@ -274,6 +302,7 @@ export function RisksView({
           projectId: formProjectId.trim() || null,
           ...(riskType && { riskType }),
           riskLevel: formLevel,
+          probability, impact,
           status: formStatus,
           mitigationPlan: formMitigation.trim(),
           ...(formOwner && ownerFields(formOwner)),
@@ -335,6 +364,49 @@ export function RisksView({
     return groupItems(rows, (item) => personName(item.ownerName), '待分配');
   }, [groupBy, projectLineMap, projectMap, rows]);
 
+  const eligible = (risk: IpdRiskRecord) => !readOnly && risk.status !== 'closed'
+    && !risk.linkedTaskId && !isUnlinkedProjectId(risk.projectId);
+  const selected = rows.filter(r => selectedIds.has(r.id));
+  const canConvertSelection = selected.length > 0 && selected.every(eligible)
+    && selected.every(r => r.projectId === selected[0].projectId);
+
+  const convert = async (items: IpdRiskRecord[]) => {
+    if (busy || converting || !items.every(eligible)) return;
+    setConverting(true);
+    setDrawerError(null);
+    setErrorMsg(null);
+    try {
+      for (const item of items) {
+        const { risk } = await onConvertRisk({ id: item.id, projectId: item.projectId!, lockVersion: item.lockVersion });
+        setData(prev => prev && { ...prev, items: prev.items.map(r => r.id === risk.id ? risk : r) });
+        setEditing(prev => prev?.id === risk.id ? risk : prev);
+        setSelectedIds(prev => {
+          const next = new Set(prev);
+          next.delete(risk.id);
+          return next;
+        });
+        invalidateSwr('ipd:risks');
+        pages.tasks.invalidate(viewer);
+      }
+    } catch (err) {
+      const message = errorText(err, '风险转项失败');
+      if (drawerOpen) setDrawerError(message);
+      else setErrorMsg(message);
+    } finally {
+      setConverting(false);
+    }
+  };
+
+  const taskAction = (risk: IpdRiskRecord, projectChanged = false) => {
+    if (risk.linkedTaskCode) {
+      return <a href={`/plm/ipd/tasks?taskCode=${encodeURIComponent(risk.linkedTaskCode)}`}>{risk.linkedTaskCode}</a>;
+    }
+    return eligible(risk) ? (
+      <Button type="button" size="sm" variant="ghost" disabled={busy || converting || projectChanged}
+        onClick={() => void convert([risk])}>转为处置任务</Button>
+    ) : '—';
+  };
+
   const renderRiskRow = (item: IpdRiskRecord) => (
     <TableRow
       key={item.id}
@@ -360,6 +432,7 @@ export function RisksView({
       <TableCell className="rd-col-nowrap">{personName(item.ownerName) || '待分配'}</TableCell>
       <TableCell className="rd-col-nowrap">{item.dueDate || '—'}</TableCell>
       <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill></TableCell>
+      <TableCell className="rd-col-nowrap" onClick={stopClick}>{taskAction(item)}</TableCell>
     </TableRow>
   );
 
@@ -377,51 +450,57 @@ export function RisksView({
 
       {errorMsg && <Alert variant="destructive" onRetry={loadList}>{errorMsg}</Alert>}
 
-      <div className="rd-ledger-card">
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索风险',
-            placeholder: '搜索风险编号、标题、缓解措施或责任人…',
-            value: query,
-            onChange: (e) => setQuery(e.target.value),
-          }}
-          filters={
-            <>
+      <FilterBar
+        search={query}
+        searchLabel="搜索风险"
+        placeholder="搜索风险编号、标题、缓解措施或责任人…"
+        onSearchChange={setQuery}
+        filters={
+          <>
+            <WorkbenchFacetedFilter
+              title="风险等级"
+              value={levelFilter}
+              onChange={setLevelFilter}
+              options={IPD_RISK_LEVELS.map((value) => ({
+                value,
+                label: IPD_RISK_LEVEL_LABELS[value],
+                count: allItems.filter((r) => r.riskLevel === value).length,
+              }))}
+            />
+            <WorkbenchFacetedFilter
+              title="状态"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={IPD_RISK_STATUSES.map((value) => ({
+                value,
+                label: IPD_RISK_STATUS_LABELS[value],
+                count: allItems.filter((r) => r.status === value).length,
+              }))}
+            />
+            {!projectId && projectFacetOptions.length > 0 && (
               <WorkbenchFacetedFilter
-                title="风险等级"
-                value={levelFilter}
-                onChange={setLevelFilter}
-                options={IPD_RISK_LEVELS.map((value) => ({
-                  value,
-                  label: IPD_RISK_LEVEL_LABELS[value],
-                  count: allItems.filter((r) => r.riskLevel === value).length,
-                }))}
+                title="项目"
+                value={projectFilter}
+                onChange={setProjectFilter}
+                options={projectFacetOptions}
               />
-              <WorkbenchFacetedFilter
-                title="状态"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={IPD_RISK_STATUSES.map((value) => ({
-                  value,
-                  label: IPD_RISK_STATUS_LABELS[value],
-                  count: allItems.filter((r) => r.status === value).length,
-                }))}
-              />
-              {!projectId && projectFacetOptions.length > 0 && (
-                <WorkbenchFacetedFilter
-                  title="项目"
-                  value={projectFilter}
-                  onChange={setProjectFilter}
-                  options={projectFacetOptions}
-                />
-              )}
-              <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
-            </>
-          }
-          hasActiveFilters={hasActiveFilters}
-          onReset={resetFilters}
-        />
+            )}
+            <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
+          </>
+        }
+        activeCount={activeCount}
+        onReset={resetFilters}
+      />
 
+      <RiskMatrix items={scopedItems} selected={cell} onChange={setCell} />
+      <BulkActionBar selectedCount={selected.length} onClear={() => setSelectedIds(new Set())} drawerOpen={drawerOpen}>
+        {!readOnly && <Button type="button" size="sm" disabled={!canConvertSelection || converting || busy}
+          title="请选择同一项目中未关闭且未转项的风险" onClick={() => void convert(selected)}>
+          批量转为处置任务
+        </Button>}
+      </BulkActionBar>
+
+      <div className="rd-ledger-card">
         <div className="rd-ledger-table-wrap">
           <Table className="rd-ledger-table" aria-label="风险列表">
             <TableHeader>
@@ -442,20 +521,21 @@ export function RisksView({
                 <TableHead>责任人</TableHead>
                 <TableHead>截止日期</TableHead>
                 <TableHead>状态</TableHead>
+                <TableHead>处置任务</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading && !data ? (
-                <TableRow><TableCell colSpan={9} className="rd-empty-cell">正在加载风险数据…</TableCell></TableRow>
+                <TableRow><TableCell colSpan={10} className="rd-empty-cell">正在加载风险数据…</TableCell></TableRow>
               ) : rows.length === 0 ? (
-                <TableRow><TableCell colSpan={9} className="rd-empty-cell">当前筛选条件下暂无风险记录</TableCell></TableRow>
+                <TableRow><TableCell colSpan={10} className="rd-empty-cell">当前筛选条件下暂无风险记录</TableCell></TableRow>
               ) : groupedRows ? (
                 groupedRows.map((group) => {
                   const isCollapsed = collapsedGroups.has(group.key);
                   return (
                     <React.Fragment key={group.key}>
                       <ListGroupHeaderRow
-                        colSpan={9}
+                        colSpan={10}
                         groupKey={group.key}
                         label={group.label}
                         count={group.items.length}
@@ -489,7 +569,12 @@ export function RisksView({
         synced={synced}
         canMove={canMove}
         moved={Boolean(moved)}
-        busy={busy}
+        busy={busy || converting}
+        taskAction={editing && taskAction(editing, formProjectId !== editing.projectId)}
+        probability={probability}
+        impact={impact}
+        onProbabilityChange={setProbability}
+        onImpactChange={setImpact}
         drawerError={drawerError}
         types={types}
         riskType={riskType}

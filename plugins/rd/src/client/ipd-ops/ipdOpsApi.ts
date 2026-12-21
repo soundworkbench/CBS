@@ -19,6 +19,7 @@ import type {
   IpdReviewCriteriaListResponse,
   IpdReviewFlowsListFilter,
   IpdReviewFlowsListResponse,
+  IpdRiskConversion,
   IpdRiskCreateInput,
   IpdRiskListFilter,
   IpdRiskListResponse,
@@ -420,6 +421,10 @@ export function updateIpdRiskApi(
     params: { id },
     data: { id, ...input },
   });
+}
+
+export function convertIpdRiskToTaskApi(input: { id: number; projectId: string; lockVersion: number }): Promise<IpdRiskConversion> {
+  return requestIpdOps<IpdRiskConversion>({ action: 'ipdRiskConvertToTask', method: 'POST', data: input });
 }
 
 export function deleteIpdRiskApi(

@@ -383,7 +383,7 @@ describe('primary ledgers destacked with zero internal codes & drawer meta (#272
         }}
       />,
     );
-    const riskTable = riskContainer.querySelector('table')!;
+    const riskTable = riskContainer.querySelector('table[aria-label="风险列表"]')!;
     expect(riskTable.textContent).toContain('主控芯片交期延长');
     expect(riskTable.textContent).toContain('未关联项目');
     expect(riskTable.textContent).not.toContain('RISK-MEEGLE-303');

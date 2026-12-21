@@ -227,6 +227,10 @@ export const rdIpdRisksCollection = defineCollection({
   fields: [
     ...softDeleteFields(),
     ...workItemTrackingFields(),
+    { name: 'probability', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '发生概率' } },
+    { name: 'impact', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '影响程度' } },
+    { name: 'linked_task_id', type: 'bigInt', allowNull: true, interface: 'integer', uiSchema: { title: '处置任务', readOnly: true } },
+    { name: 'linked_task_code', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '处置任务编号', readOnly: true } },
     {
       type: 'string',
       name: 'risk_code',
@@ -467,6 +471,14 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "probability" VARCHAR(16) CHECK (probability IN ('low','medium','high'))`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "impact" VARCHAR(16) CHECK (impact IN ('low','medium','high'))`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "linked_task_id" BIGINT`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "linked_task_code" VARCHAR(64)`,
+  `ALTER TABLE IF EXISTS "rd_ipd_tasks" ADD COLUMN IF NOT EXISTS "source_risk_id" BIGINT`,
+  `DO $$ BEGIN IF to_regclass('rd_ipd_tasks') IS NOT NULL THEN
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_task_source_risk ON rd_ipd_tasks (source_risk_id);
+  END IF; END $$`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "risk_type" VARCHAR(32)`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_user_id" VARCHAR(64)`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_department_name" VARCHAR(80)`,

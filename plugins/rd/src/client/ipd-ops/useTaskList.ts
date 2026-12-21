@@ -84,8 +84,8 @@ export function useTaskList({
     () => resolveDefaultTasksScope(effectiveRoles, readOnly),
     [effectiveRoles, readOnly],
   );
-  const [scopeTab, setScopeTab] = useState<'all' | 'mine'>(() => storedScope ?? roleDefaultScope);
-  const manualScopeRef = useRef(storedScope !== null);
+  const [scopeTab, setScopeTab] = useState<'all' | 'mine'>(() => initialTaskCode ? 'all' : storedScope ?? roleDefaultScope);
+  const manualScopeRef = useRef(Boolean(initialTaskCode) || storedScope !== null);
   const autoFallbackDoneRef = useRef(false);
   const [autoFallbackHint, setAutoFallbackHint] = useState(false);
 

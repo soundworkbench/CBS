@@ -392,7 +392,7 @@ const definitions: readonly McpToolDefinition[] = [
 
   {
     name: 'ipd_risks_list',
-    description: '查询 IPD 项目风险台账，支持按项目、风险等级、状态或关键词过滤。',
+    description: '查询 IPD 项目风险台账，支持按项目、风险等级、状态或关键词过滤。返回 probability、impact 及只读 linkedTaskId、linkedTaskCode。',
     actionKind: 'read',
     accessTier: 'read',
     targetEntity: 'rd_ipd_risks',
@@ -976,7 +976,7 @@ const definitions: readonly McpToolDefinition[] = [
 
   {
     name: 'ipd_risk_upsert',
-    description: '创建或更新 IPD 项目风险（传入 id 与 lockVersion 时为更新，否则为新建）。',
+    description: '创建或更新 IPD 项目风险（传入 id 与 lockVersion 时为更新，否则为新建）。概率或影响为 null 表示未评估，linkedTaskId、linkedTaskCode 仅供返回。',
     actionKind: 'write',
     accessTier: 'write',
     targetEntity: 'rd_ipd_risks',
@@ -990,6 +990,8 @@ const definitions: readonly McpToolDefinition[] = [
         title: { type: 'string' },
         description: { type: 'string' },
         riskLevel: { type: 'string' },
+        probability: { type: ['string', 'null'], enum: ['low', 'medium', 'high', null] },
+        impact: { type: ['string', 'null'], enum: ['low', 'medium', 'high', null] },
         mitigationPlan: { type: 'string' },
         dueDate: { type: ['string', 'null'] },
         status: { type: 'string' },

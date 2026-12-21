@@ -143,6 +143,7 @@ export function TaskEditDrawer({
     >
       {task ? (
         <>
+        {task.sourceRiskId && <a href={`/plm/ipd/risks?riskId=${task.sourceRiskId}`}>查看来源风险</a>}
         {readOnly ? (
           <div
             data-task-readonly-hint="true"
@@ -338,7 +339,7 @@ export function TaskEditDrawer({
             <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
               {readOnly ? '关闭' : '取消'}
             </button>
-            {!readOnly && onDelete && task.sourceSystem === 'native' && !task.externalWorkItemId &&
+            {!readOnly && onDelete && !task.sourceRiskId && task.sourceSystem === 'native' && !task.externalWorkItemId &&
               <DeleteRecordButton key={task.id} kind="任务" title={task.title} busy={submitting} onDelete={onDelete} />}
             {!readOnly && (
               <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>

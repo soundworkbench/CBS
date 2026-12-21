@@ -39,6 +39,7 @@ import {
   updateIpdRequirement,
 } from './requirements-service';
 import { listIpdReviewCriteria, listIpdReviewFlows } from './reviews-service';
+import { convertIpdRiskToTask } from './risk-conversion';
 import { createIpdRisk, listIpdRisks, updateIpdRisk } from './risks-service';
 import { getIpdScheduleWeeklyLoad } from './schedule-service';
 import { createIpdTask, listIpdTasks, updateIpdTask } from './tasks-service';
@@ -596,6 +597,17 @@ export function createIpdOpsActions(
         const actor = getActorFromContext(ctx);
         const created = await createIpdRisk(db, getRequestBody(ctx), actor);
         sendJson(ctx, created, 201);
+      } catch (err) {
+        handleIpdOpsActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdRiskConvertToTask: async (ctx, next) => {
+      try {
+        await requireIpdWave2aRole(ctx, db, IPD_WAVE2A_WRITE_ALLOWED_ROLES, '风险转为处置任务', 'FORBIDDEN_WRITE_ROLE');
+        const result = await convertIpdRiskToTask(db, getRequestBody(ctx), getActorFromContext(ctx));
+        sendJson(ctx, result);
       } catch (err) {
         handleIpdOpsActionError(ctx, err);
       }

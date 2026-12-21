@@ -39,6 +39,17 @@ export async function splitClient() {
     plugins: [{
       name: 'planning-endpoint',
       setup(builder) {
+        // Compile the kit stylesheet as a text asset. The shell owns the kit runtime.
+        const recordsFile = fileURLToPath(import.meta.resolve('@soundworkbench/workbench-kit/records.css'));
+        builder.onResolve({ filter: /\/records\.css\?raw$/ }, ({ path: spec, resolveDir }) => {
+          if (path.resolve(resolveDir, spec) === recordsFile + '?raw') {
+            return { path: '@soundworkbench/workbench-kit/records.css?raw', namespace: 'styles' };
+          }
+        });
+        builder.onLoad({ filter: /.*/, namespace: 'styles' }, () => ({
+          loader: 'text', contents: compactCss(readFileSync(recordsFile, 'utf8'), recordsFile),
+          watchFiles: [recordsFile],
+        }));
         builder.onLoad({ filter: /\.css$/ }, ({ path: file }) => ({
           loader: 'text', contents: compactCss(readFileSync(file, 'utf8'), file),
         }));
@@ -61,10 +72,11 @@ export async function splitClient() {
   });
 }
 
-// Each split point keeps its semantic name. Shared modules use their largest
-// contributing source. Neither name depends on the generated content hash.
+// Name shared modules after their largest source, excluding raw styles so
+// stylesheet size cannot change the declared AMD module ID.
 function chunkId(meta) {
   const source = meta.entryPoint ?? Object.entries(meta.inputs)
+    .filter(([file]) => !file.endsWith('.css?raw'))
     .sort((a,b) => b[1].bytesInOutput - a[1].bytesInOutput)[0]?.[0];
   if (!source) return 'shared-esm-helpers';
   if (source === 'src/client/index.tsx') return 'application';

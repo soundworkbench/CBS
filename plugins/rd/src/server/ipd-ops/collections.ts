@@ -29,6 +29,7 @@ export const rdIpdTasksCollection = defineCollection({
   ],
   fields: [
     ...softDeleteFields(),
+    { name: 'source_risk_id', type: 'bigInt', allowNull: true, interface: 'integer', uiSchema: { title: '来源风险', readOnly: true } },
     {
       type: 'string',
       name: 'task_code',

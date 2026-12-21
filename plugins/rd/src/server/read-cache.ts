@@ -336,6 +336,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   ipdRequirementsUpdate: ['ipd', 'projects', 'inbox', 'tests'],
   ipdRequirementsDelete: ['ipd', 'projects', 'inbox', 'tests'],
   ipdRisksCreate: ['ipd', 'projects'],
+  ipdRiskConvertToTask: ['ipd', 'projects', 'inbox', 'overview'],
   ipdRisksUpdate: ['ipd', 'projects'],
   ipdRisksDelete: ['ipd', 'projects'],
 
