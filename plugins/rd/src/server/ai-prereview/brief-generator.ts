@@ -1,6 +1,6 @@
 import {
   AI_PREREVIEW_RUN_MODE_LABELS,
-  AI_PREREVIEW_STAGE_LABELS,
+  AI_PREREVIEW_STAGE_LABELS, isReviewNodeKey,
   AI_PREREVIEW_VERDICT_LABELS,
   type AiPrereviewDiagnosticFlag,
   type AiPrereviewDimensionSummary,
@@ -22,12 +22,15 @@ const SEVERITY_RANK: Record<AiPrereviewFinding['severity'], number> = {
 };
 
 const VERDICT_BADGE: Record<AiPrereviewVerdict, string> = {
+  pending: '🟡 待补核验',
+  failed: '🔴 评审不通过',
   ready: '🟢 绿灯 · 准予上会 (READY)',
   conditional_pass: '🟡 黄灯 · 有条件推进 (CONDITIONAL_PASS)',
   veto_blocked: '🔴 红灯 · 一票否决阻断 (VETO_BLOCKED)',
 };
 
 const VETO_STATUS_TEXT: Record<AiPrereviewVetoItem['verdict'], string> = {
+  na: '不适用（按通过计）',
   pass: '✅ 通过',
   fail: '❌ 未通过（否决阻断）',
   conditional_pass: '⚠️ 有条件通过（否决未闭环）',
@@ -171,7 +174,7 @@ export function buildFormulaSafeBriefCsv(
     );
     rows.push(
       [
-        '风险发现',
+        f.dimension === 'prereview_checklists' ? '清单要素' : '风险发现',
         f.dimension,
         f.title,
         `${f.severity}/${f.status}`,
@@ -223,7 +226,7 @@ export function extractTopRisks(
   limit = 8,
 ): AiPrereviewFinding[] {
   return findings
-    .filter((f) => f.status !== 'pass')
+    .filter((f) => f.status !== 'pass' && f.status !== 'na')
     .slice()
     .sort((a, b) => {
       const rankDiff = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
@@ -298,6 +301,7 @@ export function generateExecutiveBrief(input: ExecutiveBriefInput): {
     input.dimensions,
   );
   const stageTitle = AI_PREREVIEW_STAGE_LABELS[input.stageCode] ?? input.stageCode;
+  const formal = isReviewNodeKey(input.stageCode);
   const verdictLabel = AI_PREREVIEW_VERDICT_LABELS[input.overallVerdict];
   const modeLabel = AI_PREREVIEW_RUN_MODE_LABELS[input.runMode];
 
@@ -307,7 +311,8 @@ export function generateExecutiveBrief(input: ExecutiveBriefInput): {
   );
   lines.push('');
   lines.push(
-    `> **评审判定**：${VERDICT_BADGE[input.overallVerdict]} ｜ **就绪评分**：**${input.readinessScore} / 100** ｜ **一票否决未通过**：${input.vetoFailCount} 项 ｜ **必交件缺失/阻断**：${input.mandatoryMissingCount} 项`,
+    `> **评审判定**：${formal ? verdictLabel : VERDICT_BADGE[input.overallVerdict]} ｜ **就绪评分**：**${input.readinessScore} / 100** ｜ **一票否决未通过**：${input.vetoFailCount} 项` +
+      (formal ? '' : ` ｜ **必交件缺失/阻断**：${input.mandatoryMissingCount} 项`),
   );
   lines.push('');
   lines.push(`- **目标关口**：${escapeMdCell(stageTitle)}（${input.stageCode}）`);
@@ -317,7 +322,7 @@ export function generateExecutiveBrief(input: ExecutiveBriefInput): {
   );
   lines.push('');
 
-  lines.push('## 一、6 大现网真实库表核验总览');
+  lines.push(formal ? '## 一、节点评审清单汇总' : '## 一、6 大现网真实库表核验总览');
   lines.push('');
   lines.push('| 核验维度 | 真实数据源表 | 证据状态 | 已检/通过/阻断/预警 | 实查摘要 |');
   lines.push('| --- | --- | --- | --- | --- |');
@@ -328,22 +333,30 @@ export function generateExecutiveBrief(input: ExecutiveBriefInput): {
   }
   lines.push('');
 
-  lines.push('## 二、PMO 9 条一票否决护栏核验清单');
-  lines.push('');
-  lines.push('| 要素键 | 所属阶段 | 一票否决条款 | 核验状态 | 本关口适用 | 真实溯源 |');
-  lines.push('| --- | --- | --- | --- | --- | --- |');
-  for (const veto of input.vetoItems) {
-    const prov = formatProvenanceLabel(
-      veto.sourceTable,
-      veto.sourceRecordId,
-      veto.diagnosticFlag,
-      veto.sourceId,
-    );
-    lines.push(
-      `| ${escapeMdCell(veto.itemKey)} | ${escapeMdCell(veto.stage)} | ${escapeMdCell(veto.title)} | ${VETO_STATUS_TEXT[veto.verdict]} | ${veto.applicableToStage ? '是' : '非本关口'} | ${escapeMdCell(prov)} |`,
-    );
+  if (formal) {
+    lines.push('## 二、节点评审要素', '', '| 类型 | 要素 | 核验结果 | 溯源 |', '| --- | --- | --- | --- |');
+    for (const item of input.findings) {
+      const prov = formatProvenanceLabel(item.sourceTable, item.sourceRecordId, item.diagnosticFlag, item.sourceId);
+      lines.push(`| ${item.isVeto ? '否决项' : '审查项'} | ${escapeMdCell(item.title)} | ${escapeMdCell(item.evidenceSummary)} | ${escapeMdCell(prov)} |`);
+    }
+  } else {
+    lines.push('## 二、PMO 一票否决护栏核验清单');
+    lines.push('');
+    lines.push('| 要素键 | 所属阶段 | 一票否决条款 | 核验状态 | 本关口适用 | 真实溯源 |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    for (const veto of input.vetoItems) {
+      const prov = formatProvenanceLabel(
+        veto.sourceTable,
+        veto.sourceRecordId,
+        veto.diagnosticFlag,
+        veto.sourceId,
+      );
+      lines.push(
+        `| ${escapeMdCell(veto.itemKey)} | ${escapeMdCell(veto.stage)} | ${escapeMdCell(veto.title)} | ${VETO_STATUS_TEXT[veto.verdict]} | ${veto.applicableToStage ? '是' : '非本关口'} | ${escapeMdCell(prov)} |`,
+      );
+    }
+    lines.push('');
   }
-  lines.push('');
 
   lines.push('## 三、Top 风险清单与责任角色（零幻觉溯源）');
   lines.push('');

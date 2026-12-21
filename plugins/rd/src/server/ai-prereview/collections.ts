@@ -1,3 +1,4 @@
+import { REVIEW_NODE_OPTIONS } from '../../shared/ai-prereview';
 import { defineCollection, type CollectionOptions, type Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
 
@@ -59,6 +60,7 @@ export const rdAiPrereviewRunsCollection = defineCollection({
         title: '评审阶段关口',
         'x-component': 'Select',
         enum: [
+          ...REVIEW_NODE_OPTIONS,
           { value: 'CDCP', label: 'CDCP', color: 'blue' },
           { value: 'PDCP', label: 'PDCP', color: 'geekblue' },
           { value: 'TR1', label: 'TR1', color: 'cyan' },
@@ -99,9 +101,11 @@ export const rdAiPrereviewRunsCollection = defineCollection({
         title: '总体预审结论',
         'x-component': 'Select',
         enum: [
-          { value: 'ready', label: '准予上会', color: 'success' },
-          { value: 'conditional_pass', label: '有条件推进', color: 'warning' },
-          { value: 'veto_blocked', label: '一票否决阻断', color: 'error' },
+          { value: 'pending', label: '待补核验', color: 'warning' },
+          { value: 'failed', label: '评审不通过', color: 'error' },
+          { value: 'ready', label: '预审通过', color: 'success' },
+          { value: 'conditional_pass', label: '有条件通过', color: 'warning' },
+          { value: 'veto_blocked', label: '一票否决不通过', color: 'error' },
         ],
       },
     },

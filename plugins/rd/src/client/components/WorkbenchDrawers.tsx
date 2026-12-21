@@ -274,7 +274,6 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
               return (
                 <>
                   <FlowNodeAiPrereviewBox
-                    readOnly={currentProject.source !== 'native'}
                     projectCode={sheet.projectId}
                     projectName={currentProject?.n}
                     nodeKey={targetNode?.k}

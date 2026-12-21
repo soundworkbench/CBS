@@ -1,6 +1,6 @@
 import type { Database } from '@nocobase/database';
 import {
-  AiPrereviewRunInputSchema,
+  AiPrereviewRunInputSchema, isReviewNodeKey, reviewNodeFor, type LegacyStageCode,
   type AiPrereviewDimensionSummary,
   type AiPrereviewFinding,
   type AiPrereviewProjectOption,
@@ -40,6 +40,7 @@ import {
   toPlain,
   type AiPrereviewActor,
 } from './errors';
+import { auditReviewNode } from './node-audit';
 import { normalizeRunRecord } from './run-normalizer';
 
 export { CANONICAL_NINE_VETOS, normalizeRunRecord };
@@ -185,12 +186,6 @@ export async function resolveTargetProject(
   return toProjectContext(chosen);
 }
 
-export function assertPrereviewWritable(project: AuditProjectContext): void {
-  if (project.source !== 'native') {
-    throw new AiPrereviewServiceError('PROJECT_READONLY_MEEGLE', 409, '外部同步项目只读，不能执行预审');
-  }
-}
-
 export async function loadProjectOptions(
   db: Database,
   limit = 100,
@@ -217,23 +212,98 @@ export async function loadProjectOptions(
     }));
 }
 
-/**
- * Core Zero-Hallucination Pre-Review Audit Engine.
- * Two-phase dependency-ordered pushed-down queries with column projections,
- * template per-item deliverable verification, stage/node-bound 9-veto enforcement,
- * lossless `snapshot_json` persistence, and strict zero-PII boundaries.
- */
 export async function runAiPrereviewAudit(
   db: Database,
   rawInput: AiPrereviewRunInput,
   actor: AiPrereviewActor,
   options: { preResolvedProject?: AuditProjectContext; nowMs?: number } = {},
 ): Promise<AiPrereviewRunResponse> {
-  const { project_id, project_code, stage_code, run_mode } = parseAndValidateRunInput(rawInput);
+  const { project_id, project_code, stage_code: stage, run_mode } = parseAndValidateRunInput(rawInput);
   const project =
     options.preResolvedProject ?? (await resolveTargetProject(db, project_id, project_code));
-  assertPrereviewWritable(project);
   const nowMs = options.nowMs ?? Date.now();
+  // Legacy stage requests still need the full evidence audit when the formal node is absent.
+  const nodeAudit = await auditReviewNode(db, project.projectCode, reviewNodeFor(stage),
+    isReviewNodeKey(stage) && project.source === 'native');
+  const audit = !isReviewNodeKey(stage) && project.source === 'native' && !nodeAudit.findings.length
+    ? await auditLegacyStage(db, project, stage, nowMs)
+    : nodeAudit;
+  const { stage_code, overallVerdict, readinessScore, vetoFailCount, mandatoryMissingCount,
+    dimensions, findings, vetoItems } = audit;
+
+  const createdAtIso = new Date(nowMs).toISOString();
+  const { briefMarkdown, briefSafeText, briefCsv, topRisks, recommendedActions } =
+    generateExecutiveBrief({
+      projectCode: project.projectCode,
+      projectName: project.projectName,
+      stageCode: stage_code,
+      runMode: run_mode,
+      overallVerdict,
+      readinessScore,
+      vetoFailCount,
+      mandatoryMissingCount,
+      actorName: actor.name,
+      createdAtIso,
+      dimensions,
+      vetoItems,
+      findings,
+    });
+
+  const snapshotPayload: AiPrereviewSnapshotPayload = {
+    schemaVersion: 1,
+    projectName: project.projectName,
+    projectSource: project.source,
+    dimensions,
+    vetoItems,
+    topRisks,
+    recommendedActions,
+  };
+
+  const runsCol = db.getCollection?.('rd_ai_prereview_runs');
+  if (!runsCol?.model || typeof runsCol.model.create !== 'function') {
+    throw new AiPrereviewServiceError(
+      'STORAGE_UNAVAILABLE',
+      503,
+      '预审留痕表 rd_ai_prereview_runs 尚未初始化注册，无法落库',
+    );
+  }
+
+  const createdRow = await runsCol.model.create({
+    project_id: project.numericId,
+    project_code: project.projectCode,
+    stage_code,
+    run_mode,
+    overall_verdict: overallVerdict,
+    readiness_score: readinessScore,
+    veto_fail_count: vetoFailCount,
+    mandatory_missing_count: mandatoryMissingCount,
+    findings_json: findings,
+    snapshot_json: snapshotPayload,
+    brief_markdown: briefMarkdown,
+    actor_user_id: actor.numericUserId,
+    actor_name: actor.name,
+    created_at: new Date(nowMs),
+  });
+
+  const run = normalizeRunRecord(toPlain(createdRow), project.projectName, {
+    trustFreshStructured: true,
+  });
+  return {
+    run,
+    briefMarkdown,
+    briefSafeText,
+    briefCsv,
+    dimensions,
+    vetoItems,
+    topRisks,
+    recommendedActions,
+    snapshotStatus: 'persisted',
+  };
+}
+
+async function auditLegacyStage(
+  db: Database, project: AuditProjectContext, stage_code: LegacyStageCode, nowMs: number,
+) {
   const stageCfg = STAGE_MAPPING[stage_code];
 
   // Phase 1: Project-scoped core & issue tables + project template catalog
@@ -461,72 +531,6 @@ export async function runAiPrereviewAudit(
     overallVerdict = 'ready';
   }
 
-  const createdAtIso = new Date(nowMs).toISOString();
-  const { briefMarkdown, briefSafeText, briefCsv, topRisks, recommendedActions } =
-    generateExecutiveBrief({
-      projectCode: project.projectCode,
-      projectName: project.projectName,
-      stageCode: stage_code,
-      runMode: run_mode,
-      overallVerdict,
-      readinessScore,
-      vetoFailCount,
-      mandatoryMissingCount,
-      actorName: actor.name,
-      createdAtIso,
-      dimensions,
-      vetoItems: d2.vetoItems,
-      findings,
-    });
-
-  const snapshotPayload: AiPrereviewSnapshotPayload = {
-    schemaVersion: 1,
-    projectName: project.projectName,
-    projectSource: project.source,
-    dimensions,
-    vetoItems: d2.vetoItems,
-    topRisks,
-    recommendedActions,
-  };
-
-  const runsCol = db.getCollection?.('rd_ai_prereview_runs');
-  if (!runsCol?.model || typeof runsCol.model.create !== 'function') {
-    throw new AiPrereviewServiceError(
-      'STORAGE_UNAVAILABLE',
-      503,
-      '预审留痕表 rd_ai_prereview_runs 尚未初始化注册，无法落库',
-    );
-  }
-
-  const createdRow = await runsCol.model.create({
-    project_id: project.numericId,
-    project_code: project.projectCode,
-    stage_code,
-    run_mode,
-    overall_verdict: overallVerdict,
-    readiness_score: readinessScore,
-    veto_fail_count: vetoFailCount,
-    mandatory_missing_count: mandatoryMissingCount,
-    findings_json: findings,
-    snapshot_json: snapshotPayload,
-    brief_markdown: briefMarkdown,
-    actor_user_id: actor.numericUserId,
-    actor_name: actor.name,
-    created_at: new Date(nowMs),
-  });
-
-  const run = normalizeRunRecord(toPlain(createdRow), project.projectName, {
-    trustFreshStructured: true,
-  });
-  return {
-    run,
-    briefMarkdown,
-    briefSafeText,
-    briefCsv,
-    dimensions,
-    vetoItems: d2.vetoItems,
-    topRisks,
-    recommendedActions,
-    snapshotStatus: 'persisted',
-  };
+  return { stage_code, findings, dimensions, vetoItems: d2.vetoItems, vetoFailCount,
+    mandatoryMissingCount, overallVerdict, readinessScore };
 }

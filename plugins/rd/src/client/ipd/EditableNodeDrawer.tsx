@@ -1,3 +1,4 @@
+import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
 import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlayStack';
@@ -145,6 +146,8 @@ export function EditableNodeDrawer({
   }, [node]);
 
 
+  const { capabilities } = useWorkbenchCapabilities();
+  const checklistReadonly = useHasAccessControlProvider() && !capabilities.canWriteWorkbench;
   const isReadonly = localNode?.source === 'meegle';
   useIpdDialogLayer(open && !embedded, drawerRef, onClose, undefined, !isReadonly);
   const isReviewGate = localNode?.nodeType === 'gate';
@@ -338,7 +341,7 @@ export function EditableNodeDrawer({
       const current = latestNodeRef.current;
       if (
         !current ||
-        current.source === 'meegle' ||
+        checklistReadonly ||
         item.checkMode === 'auto_plm' ||
         writeInFlightRef.current
       ) {
@@ -376,7 +379,7 @@ export function EditableNodeDrawer({
         if (isMountedRef.current) setIsWritingNode(false);
       }
     },
-    [api, applyForSameNode, handleMutationError],
+    [api, applyForSameNode, handleMutationError, checklistReadonly],
   );
 
   const handlePostComment = useCallback(async () => {
@@ -470,7 +473,7 @@ export function EditableNodeDrawer({
           {isReadonly && (
             <div data-testid="drawer-readonly-banner" style={{ ...subtleCardStyle, padding: '9px 12px', fontSize: '12px', color: IPD_TOKENS.textSecondary, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={statusDotStyle(IPD_TOKENS.neutralDot)} />
-              <span>飞书只读同步模式：历史在途项目由飞书定时同步镜像，当前仅支持查看，已禁用全部编辑与回写操作。</span>
+              <span>飞书只读同步。评审清单和预审记录仅保存在工作台。</span>
             </div>
           )}
 
@@ -548,7 +551,7 @@ export function EditableNodeDrawer({
           <NodeChecklistSection
             criteria={localNode.criteria}
             foolproofTip={localNode.foolproofTip}
-            isReadonly={isReadonly}
+            isReadonly={checklistReadonly}
             isMutatingNode={isWritingNode}
             onToggleItem={handleToggleChecklist}
           />
