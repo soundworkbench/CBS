@@ -75,6 +75,8 @@ describe('default landing', () => {
       insights: 'insights',
       'insights-workbench': 'insights',
       qms: 'qms',
+      crm: 'crm',
+      'crm-workbench': 'crm',
     });
     expect(workbenchScope('/my', [])).toBe('my');
     expect(workbenchScope('/hub', [])).toBe('hub');
@@ -96,6 +98,11 @@ describe('default landing', () => {
     expect(workbenchScope('/insights-workbench', [])).toBe('insights');
     expect(workbenchScope('/insights-workbench/reports', [])).toBe('insights');
     expect(workbenchScope('/qms/ncr', [])).toBe('qms');
+    expect(workbenchScope('/crm', [])).toBe('crm');
+    expect(workbenchScope('/crm/leads', [])).toBe('crm');
+    expect(workbenchScope('/crm-workbench', [])).toBe('crm');
+    expect(workbenchScope('/crm-workbench/deals', [])).toBe('crm');
+    expect(workbenchScope('/crm-other', [])).toBeUndefined();
     expect(workbenchScope('/plm-other', [])).toBeUndefined();
     expect(workbenchScope('/blueprint', [])).toBeUndefined();
     expect(workbenchScope('/toString', [])).toBeUndefined();

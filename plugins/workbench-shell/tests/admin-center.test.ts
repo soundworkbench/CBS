@@ -51,7 +51,7 @@ async function fixture(withList = true) {
         },
       } };
       if (name === 'roles') return { model: { findAll: async () =>
-        ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor']
+        ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales']
           .map(name => ({ name, title: name, config: 'hidden' })) } };
       if (name === 'rolesUsers') return { model: {
         findAll: async ({ where }: { where?: Grant }) => where ? grants(where.userId) : sql.prepare('SELECT * FROM rolesUsers').all(),
@@ -163,10 +163,15 @@ describe('admin center', () => {
     expect(roles).toMatchObject({ groups: {
       platform: [{ name: 'admin', securityLevel: 'privileged' }, { name: 'root', securityLevel: 'privileged' }],
       system: [{ name: 'member' }], qms: [{ name: 'qms_admin', securityLevel: 'standard' }],
+      crm: [{ name: 'crm_sales', securityLevel: 'standard' }],
     } });
     const members = await call('adminListMembers', { role: 'rd_viewer', keyword: 'THR', domain: 'planning', limit: '1' });
     expect(members).toMatchObject({ total: 1, items: [
       { id: '3', roles: ['planning_reader', 'rd_viewer'], domains: ['hub', 'planning', 'rd'] },
+    ] });
+    await call(setRoles, { userId: 3, grant: ['crm_sales'] });
+    expect(await call('adminListMembers', { domain: 'crm' })).toMatchObject({ total: 1, items: [
+      { id: '3', roles: ['crm_sales', 'planning_reader', 'rd_viewer'], domains: ['crm', 'hub', 'planning', 'rd'] },
     ] });
     expect(JSON.stringify([roles, members])).not.toMatch(/hidden|password|token|secret/i);
     expect(await call('adminListMembers', { limit: 1, offset: 3 })).toMatchObject({ total: 4, items: [{ active: false }] });

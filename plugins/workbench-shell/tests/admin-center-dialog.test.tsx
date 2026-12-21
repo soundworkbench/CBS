@@ -207,7 +207,16 @@ describe('AdminCenterDialog', () => {
     // Filter members by custom listbox (no native <select>)
     await user.click(within(dialog).getByRole('button', { name: '按工作台筛选' }));
     const listbox = within(dialog).getByRole('listbox', { name: '按工作台筛选' });
-    await user.click(within(listbox).getByRole('option', { name: '产品研发' }));
+    expect(within(listbox).getByRole('option', { name: '销售管理' })).toBeTruthy();
+    await user.click(within(listbox).getByRole('option', { name: '销售管理' }));
+    await waitFor(() => expect(adminListMembers).toHaveBeenLastCalledWith(
+      expect.objectContaining({ domain: 'crm' }),
+      expect.any(AbortSignal),
+    ));
+
+    await user.click(within(dialog).getByRole('button', { name: '按工作台筛选' }));
+    const listbox2 = within(dialog).getByRole('listbox', { name: '按工作台筛选' });
+    await user.click(within(listbox2).getByRole('option', { name: '产品研发' }));
     await waitFor(() => expect(adminListMembers).toHaveBeenLastCalledWith(
       expect.objectContaining({ domain: 'rd' }),
       expect.any(AbortSignal),

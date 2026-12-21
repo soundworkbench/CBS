@@ -48,7 +48,7 @@ export interface ShellAdminApi {
 
 type AdminTab = 'members' | 'allowlist' | 'audit' | 'feedback';
 type Load<T> = { s: 'idle' | 'loading' | 'ready' | 'error'; d?: T };
-const DOMAINS = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'system'] as const;
+const DOMAINS = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'crm', 'system'] as const;
 const SAFE_ROLES: readonly Opt[] = ['rd_member', 'rd_viewer', 'rd_builder', 'rd_pmo', 'plm_admin', 'doc_control'].map(r => [r, r]);
 
 function DataView({ state, empty, loading, error, retryLabel, onRetry, heads, rows }: {
@@ -89,7 +89,7 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
     const m = new Map<string, string>([
       ['platform', t('底座平台', 'Platform')], ['rd', t('产品研发', 'R&D')], ['qms', t('质量管理', 'QMS')],
       ['planning', t('规划管理', 'Planning')], ['insights', t('经营洞察', 'Insights')],
-      ['hub', t('经营总览', 'Hub')], ['system', t('系统基础', 'System')],
+      ['hub', t('经营总览', 'Hub')], ['crm', t('销售管理', 'CRM')], ['system', t('系统基础', 'System')],
     ]);
     for (const d of domains) m.set(d.id, d.shortName || d.displayTitle || d.id);
     return m;
