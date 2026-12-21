@@ -1,5 +1,6 @@
 import type {
   BlueprintAcceptanceContract,
+  BlueprintBenchmarkSourceType,
   BlueprintClaimedStatus,
   BlueprintEffectiveGateStatus,
   BlueprintEvidenceTier,
@@ -27,6 +28,42 @@ const CONTRACT_SECTION_LABELS: ReadonlyArray<{
 
 function hasNonEmptyItems(items?: readonly string[]): boolean {
   return Array.isArray(items) && items.some(item => item.trim().length > 0)
+}
+
+/**
+ * 校验标杆/实证截图 URL 安全性：
+ * 仅接受站内受控相对路径（单 `/` 开头且非协议相对 `//`）、`https://` 或 `data:image/`，
+ * 拒绝 `javascript:`、`http://`、空白字符串及非法协议。
+ */
+export function isSafeBlueprintImageUrl(url?: string): boolean {
+  if (typeof url !== 'string') return false
+  const trimmed = url.trim()
+  if (trimmed.length === 0) return false
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true
+  const lower = trimmed.toLowerCase()
+  if (lower.startsWith('data:image/')) return true
+  if (lower.startsWith('https://')) {
+    try {
+      return new URL(trimmed).protocol === 'https:'
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+/**
+ * 校验外部跳转链接安全性：仅允许合法的 `https://` 链接。
+ */
+export function isSafeExternalHttpsUrl(url?: string): boolean {
+  if (typeof url !== 'string') return false
+  const trimmed = url.trim()
+  if (!trimmed.toLowerCase().startsWith('https://')) return false
+  try {
+    return new URL(trimmed).protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 export function evaluateContractCompleteness(contract?: BlueprintAcceptanceContract): {
@@ -171,7 +208,15 @@ export function evaluateLeafGateStatus(
   const benchmarks = node.benchmarks ?? []
   const benchmarkCount = benchmarks.length
   const gen3BenchmarkCount = benchmarks.filter(item => item.era === 'gen3').length
-  const benchmarkMet = gen3BenchmarkCount >= BLUEPRINT_GEN3_BENCHMARK_TARGET
+  const benchmarkScreenshotCount = benchmarks.filter(item => isSafeBlueprintImageUrl(item.imageUrl)).length
+  const gen3BenchmarkWithScreenshotCount = benchmarks.filter(
+    item => item.era === 'gen3' && isSafeBlueprintImageUrl(item.imageUrl),
+  ).length
+  const benchmarkVisualMet = gen3BenchmarkWithScreenshotCount >= BLUEPRINT_GEN3_BENCHMARK_TARGET
+  const benchmarkMet =
+    options?.requireBenchmarkScreenshot === true
+      ? benchmarkVisualMet
+      : gen3BenchmarkCount >= BLUEPRINT_GEN3_BENCHMARK_TARGET
 
   const compliance = evaluateViewAndTabsCompliance(node)
 
@@ -188,6 +233,9 @@ export function evaluateLeafGateStatus(
     missingContractSections: contractResult.missingSections,
     benchmarkCount,
     gen3BenchmarkCount,
+    benchmarkScreenshotCount,
+    gen3BenchmarkWithScreenshotCount,
+    benchmarkVisualMet,
     benchmarkMet,
     viewAndTabsCompliant: compliance.compliant,
     complianceIssues: compliance.issues,
@@ -246,6 +294,8 @@ export function summarizeBlueprintMetrics(
     completeContractCount: 0,
     benchmarkCoveredCount: 0,
     benchmarkFullyMetCount: 0,
+    benchmarkScreenshotCoveredCount: 0,
+    benchmarkVisualMetCount: 0,
     viewAndTabsCompliantCount: 0,
     l0Count: 0,
     l1UnitOnlyCount: 0,
@@ -272,6 +322,8 @@ export function summarizeBlueprintMetrics(
     if (gate.hasCompleteContract) summary.completeContractCount += 1
     if (gate.benchmarkCount > 0) summary.benchmarkCoveredCount += 1
     if (gate.benchmarkMet) summary.benchmarkFullyMetCount += 1
+    if (gate.benchmarkScreenshotCount > 0) summary.benchmarkScreenshotCoveredCount += 1
+    if (gate.benchmarkVisualMet) summary.benchmarkVisualMetCount += 1
     if (gate.viewAndTabsCompliant) summary.viewAndTabsCompliantCount += 1
   }
 
@@ -327,6 +379,19 @@ export function formatEvidenceTierLabel(tier: BlueprintEvidenceTier): string {
     case 'L0':
     default:
       return 'L0 无实证'
+  }
+}
+
+export function formatBenchmarkSourceLabel(sourceType?: BlueprintBenchmarkSourceType): string {
+  switch (sourceType) {
+    case 'video_frame':
+      return '官方视频抽帧'
+    case 'live_capture':
+      return '真实界面截图'
+    case 'official_doc':
+      return '官方文档'
+    default:
+      return ''
   }
 }
 

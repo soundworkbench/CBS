@@ -34,9 +34,12 @@ export interface BlueprintPersonaCheck {
 
 export interface BlueprintGateEvaluationOptions {
   strictPstackGate?: boolean
+  requireBenchmarkScreenshot?: boolean
 }
 
 export type BlueprintBenchmarkEra = 'gen1' | 'gen2' | 'gen3'
+
+export type BlueprintBenchmarkSourceType = 'video_frame' | 'live_capture' | 'official_doc'
 
 export interface BlueprintBenchmarkEvidence {
   id: string
@@ -46,6 +49,10 @@ export interface BlueprintBenchmarkEvidence {
   imageUrl?: string
   caption?: string
   referenceUrl?: string
+  sourceType?: BlueprintBenchmarkSourceType
+  timestamp?: string
+  videoUrl?: string
+  capturedAt?: string
 }
 
 export interface BlueprintAcceptanceContract {
@@ -203,6 +210,9 @@ export interface BlueprintLeafGateEvaluation {
   missingContractSections: string[]
   benchmarkCount: number
   gen3BenchmarkCount: number
+  benchmarkScreenshotCount: number
+  gen3BenchmarkWithScreenshotCount: number
+  benchmarkVisualMet: boolean
   benchmarkMet: boolean
   viewAndTabsCompliant: boolean
   complianceIssues: string[]
@@ -219,6 +229,8 @@ export interface BlueprintMetricsSummary {
   completeContractCount: number
   benchmarkCoveredCount: number
   benchmarkFullyMetCount: number
+  benchmarkScreenshotCoveredCount: number
+  benchmarkVisualMetCount: number
   viewAndTabsCompliantCount: number
   l0Count: number
   l1UnitOnlyCount: number
@@ -242,6 +254,9 @@ export interface BlueprintLightboxItem {
   title: string
   caption?: string
   meta?: string
+  sourceLabel?: string
+  timestamp?: string
+  externalUrl?: string
 }
 
 export interface SystemBlueprintViewProps {
