@@ -4,7 +4,9 @@ import { NativeSyncStorage, type NativeDatabase } from './sync/native-storage';
 import { InsightsSyncEngine } from './sync/sync-engine';
 import { protectMirrorModel } from './sync/write-boundary';
 import { createWorkbenchActions, ownerId, WORKBENCH_RESOURCE, type ActionContext, type WorkbenchHandler } from './actions';
-import { InsightsData } from './workbench-data';
+import { InsightsData, mirrorItem } from './workbench-data';
+import { newsScore } from './reader';
+import { createInsightsMcpProvider, serverMcpRegistry } from './mcp';
 import { InsightsSyncScheduler } from './sync/scheduler';
 import { registerInsightsWorkbench } from './workbench-registration';
 
@@ -69,6 +71,7 @@ export async function enforceNativeWriteBoundary(ctx: NativeActionContext, next:
 
 export class PluginInsightsWorkbenchServer extends Plugin {
   private unregisterWorkbench?: () => void;
+  private unregisterMcp?: () => void;
   private readonly syncScheduler = new InsightsSyncScheduler(() => this.createSyncEngine());
 
   async load() {
@@ -86,11 +89,26 @@ export class PluginInsightsWorkbenchServer extends Plugin {
   }
 
   private registerWorkbench() {
-    this.unregisterWorkbench ??= registerInsightsWorkbench(this.app.resourceManager, new InsightsData(this.db));
+    if (this.unregisterWorkbench) return;
+    const data = new InsightsData(this.db);
+    const provider = createInsightsMcpProvider({ data, project: mirrorItem, score: newsScore }, {
+      legacyDataPrefix: process.env.INSIGHTS_MCP_LEGACY_PREFIX,
+      legacyPublicPrefix: process.env.INSIGHTS_MCP_PUBLIC_LEGACY_PREFIX,
+    });
+    const unregister = serverMcpRegistry(this.app).register(provider);
+    try {
+      this.unregisterWorkbench = registerInsightsWorkbench(this.app.resourceManager, data);
+      this.unregisterMcp = unregister;
+    } catch (error) {
+      unregister();
+      throw error;
+    }
   }
 
   async afterDisable() {
     this.syncScheduler.stop();
+    this.unregisterMcp?.();
+    this.unregisterMcp = undefined;
     const unregister = this.unregisterWorkbench;
     this.unregisterWorkbench = undefined;
     unregister?.();
