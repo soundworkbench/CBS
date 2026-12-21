@@ -174,31 +174,33 @@ describe('AdminCenterDialog', () => {
     const memberRun = setup({ roles: ['member'] });
     await memberRun.user.click(el('.sw-nav-user'));
     const memberMenu = el('[role="dialog"].sw-user-menu');
-    expect(within(memberMenu).queryByRole('button', { name: '工作台管理中心' })).toBeNull();
-    expect(memberMenu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+    expect(within(memberMenu).queryByRole('button', { name: '系统管理' })).toBeNull();
+    expect(memberMenu.querySelectorAll('[role="separator"]')).toHaveLength(4);
     expect(memberMenu.querySelector('.sw-user-menu-role')).toBeNull();
     expect(memberMenu.querySelector('.lucide-chevron-right')).toBeNull();
-    expect(memberMenu.textContent).not.toContain('默认首页');
+    expect(memberMenu.textContent).toContain('默认首页');
+    expect(memberMenu.textContent).not.toContain('偏好设置');
     await memberRun.user.keyboard('{Escape}');
 
     const adminRun = setup({ roles: ['admin'] });
     const triggers = document.querySelectorAll<HTMLButtonElement>('.sw-nav-user');
     await adminRun.user.click(triggers[triggers.length - 1]!);
     const adminMenu = el('[role="dialog"].sw-user-menu');
-    expect(adminMenu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+    expect(adminMenu.querySelectorAll('[role="separator"]')).toHaveLength(4);
     expect(adminMenu.querySelector('.sw-user-menu-role')).toBeNull();
     expect(adminMenu.querySelector('.lucide-chevron-right')).toBeNull();
-    expect(adminMenu.textContent).not.toContain('默认首页');
-    const entry = within(adminMenu).getByRole('button', { name: '工作台管理中心' });
-    expect(entry.closest('[data-section="admin"]')).not.toBeNull();
+    expect(adminMenu.textContent).toContain('默认首页');
+    expect(adminMenu.textContent).not.toContain('偏好设置');
+    const entry = within(adminMenu).getByRole('button', { name: '系统管理' });
+    expect(entry.closest('[data-section="governance"]')).not.toBeNull();
   });
 
   it('renders all three governance tabs without any native <select> elements', async () => {
     const { user, adminListMembers, adminUpsertAllowlist, adminToggleAllowlist, adminAuditOverview } = setup({ roles: ['admin'] });
     await user.click(el('.sw-nav-user'));
-    await user.click(screen.getByRole('button', { name: '工作台管理中心' }));
+    await user.click(screen.getByRole('button', { name: '系统管理' }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: '系统管理' });
     expect(dialog.querySelector('select')).toBeNull();
     await waitFor(() => expect(within(dialog).getByText('Alice')).toBeTruthy());
 
@@ -244,7 +246,7 @@ describe('AdminCenterDialog', () => {
   it('resets draftRoles and baselineRoles to latest server snapshot on 409 conflict and manual refresh', async () => {
     const { user, setServerMemberRoles, adminSetMemberRoles } = setup({ roles: ['admin'] });
     await user.click(el('.sw-nav-user'));
-    await user.click(screen.getByRole('button', { name: '工作台管理中心' }));
+    await user.click(screen.getByRole('button', { name: '系统管理' }));
 
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(within(dialog).getByText('Alice')).toBeTruthy());
@@ -308,7 +310,7 @@ describe('AdminCenterDialog', () => {
 
     const { user } = setup({ roles: ['admin'], useFallbackFetch: true });
     await user.click(el('.sw-nav-user'));
-    await user.click(screen.getByRole('button', { name: '工作台管理中心' }));
+    await user.click(screen.getByRole('button', { name: '系统管理' }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/workbenchShell:adminListMembers'),

@@ -52,8 +52,8 @@ async function openFeedback({ conflict = false, screenshots = false } = {}) {
     <article>工作台</article>
   </WorkbenchShell>);
   fireEvent.click(el('.sw-nav-user'));
-  click('工作台管理中心');
-  const dialog = screen.getByRole('dialog', { name: '工作台管理中心' });
+  click('系统管理');
+  const dialog = screen.getByRole('dialog', { name: '系统管理' });
   const tabs = within(dialog).getAllByRole('tab');
   expect(tabs.map(tab => tab.textContent)).toEqual(['成员与权限', '登录白名单', '安全审计', '问题反馈']);
   expect(dialog.querySelector('select')).toBeNull();

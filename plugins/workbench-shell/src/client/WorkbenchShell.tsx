@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Bell, Calculator, Check, ChevronsUpDown, FileText,
+  Bell, Calculator, Check, ChevronsUpDown, FileText, House,
   KeyRound, Layers, Lock, LogOut, Map as MapIcon, MessageSquarePlus, Monitor, Moon, RefreshCw, Settings, Sun, SunMoon, X,
   ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
@@ -45,7 +45,8 @@ function isChineseLocale(locale?: string): boolean {
 export function shellWords(chinese: boolean) {
   return chinese ? {
     workspace: '切换工作台', settings: '设置', systemSettings: '系统设置', systemGovernance: '系统与治理',
-    preferences: '偏好设置', mcpAccess: 'MCP 接入', systemBlueprint: '系统蓝图', feedback: '问题反馈', adminCenter: '工作台管理中心', admin: '管理员', member: '成员', appearance: '外观主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
+    personalTools: '我的工具', workbenchGovernance: '工作台与治理',
+    preferences: '默认首页', defaultHomeHint: '选择登录后默认进入的工作台', mcpAccess: 'MCP 接入', systemBlueprint: '系统蓝图', feedback: '问题反馈', adminCenter: '系统管理', admin: '管理员', member: '成员', appearance: '外观主题', search: '全局搜索', placeholder: '搜索菜单、产品型号、物料或实体编号',
     start: '快捷操作', noResults: '未找到匹配结果', searchFailed: '部分搜索结果暂不可用', loading: '正在搜索…', result: '搜索结果',
     pending: '待办', inbox: '待办收件箱', noPending: '暂无待办', all: '全部', filterByWorkbench: '按工作台筛选待办', close: '关闭', profile: '个人信息', defaultHome: '默认首页',
     description: '管理首页、主题和已授权的设置。', roleDefault: '按岗位自动选择', theme: '主题', system: '跟随系统', light: '浅色', dark: '深色',
@@ -56,7 +57,8 @@ export function shellWords(chinese: boolean) {
     collapse: '折叠侧栏', expand: '展开侧栏',
   } : {
     workspace: 'Switch workbench', settings: 'Settings', systemSettings: 'System settings', systemGovernance: 'System & governance',
-    preferences: 'Preferences', mcpAccess: 'MCP access', systemBlueprint: 'System blueprint', feedback: 'Feedback', adminCenter: 'Admin center', admin: 'Admin', member: 'Member', appearance: 'Appearance', search: 'Global search',
+    personalTools: 'My tools', workbenchGovernance: 'Workbench & governance',
+    preferences: 'Default home', defaultHomeHint: 'Choose the default workbench after sign-in', mcpAccess: 'MCP access', systemBlueprint: 'System blueprint', feedback: 'Feedback', adminCenter: 'System admin', admin: 'Admin', member: 'Member', appearance: 'Appearance', search: 'Global search',
     placeholder: 'Search menus, models, parts or entity IDs',
     start: 'Quick actions', noResults: 'No matching results', searchFailed: 'Some search results are unavailable', loading: 'Searching…',
     result: 'Search results', pending: 'Inbox', inbox: 'Pending inbox', noPending: 'No pending items', all: 'All', filterByWorkbench: 'Filter pending items by workbench', close: 'Close',
@@ -384,7 +386,7 @@ function useVerifiedDisplayName(viewerKey?: string): string {
 type Setting = NonNullable<WorkbenchDomain['settings']>[number];
 
 const settingIcons = new Map<string, LucideIcon>([
-  ['settings', Settings], ['key', KeyRound], ['map', MapIcon], ['feedback', MessageSquarePlus], ['shield', ShieldCheck],
+  ['home', House], ['settings', Settings], ['key', KeyRound], ['map', MapIcon], ['feedback', MessageSquarePlus], ['shield', ShieldCheck],
   ['users', Users], ['bell', Bell], ['refresh', RefreshCw], ['sliders', SlidersHorizontal],
   ['file-text', FileText], ['lock', Lock],
 ]);
@@ -451,7 +453,7 @@ function PreferencesDialog({ domains, defaultHome, busy, error, save, close, tri
       onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus(); }}>
       <DialogHeader><DialogTitle>{words.preferences}</DialogTitle></DialogHeader>
       <fieldset disabled={busy}>
-        <legend>{words.defaultHome}</legend>
+        <legend>{words.defaultHomeHint}</legend>
         {[{ basePath: '', shortName: words.roleDefault }, ...domains].map(({ basePath, shortName }) =>
           <label key={basePath}>
             <input type="radio" name={group} value={basePath} checked={selected === basePath}
@@ -484,6 +486,7 @@ function SidebarUserMenuBody({
   const { tools, admin } = menuSections(domains, current, isAdmin);
   const hasLegacyBlueprint = tools.some(isLegacyBlueprintSetting) || admin.some(isLegacyBlueprintSetting);
   const builtinBlueprintRoute = current?.systemBlueprint?.route ?? (hasLegacyBlueprint ? undefined : '/blueprint');
+  const hasGovernance = Boolean(builtinBlueprintRoute || tools.length > 0 || isAdmin || admin.length > 0);
   const roleLabel = isAdmin || admin.length ? words.admin : words.member;
   const domainLabel = current?.displayTitle ?? current?.shortName;
   const subtitle = domainLabel ? `${domainLabel} · ${roleLabel}` : roleLabel;
@@ -500,31 +503,35 @@ function SidebarUserMenuBody({
       </div>
     </div>
     <div role="separator" className="sw-user-menu-sep" />
-    <div data-slot="settings-group" data-section="tools" role="group" aria-label={words.settings}>
+    <div data-slot="settings-group" data-section="personal" role="group" aria-label={words.personalTools}>
       <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
         aria-haspopup="dialog" onClick={openPreferences}>
-        <SettingLabel icon="settings" label={words.preferences} />
+        <SettingLabel icon="home" label={words.preferences} />
       </button>
       <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
         aria-haspopup="dialog" onClick={openMcp}>
         <SettingLabel icon="key" label={words.mcpAccess} />
       </button>
-      {builtinBlueprintRoute && <a href={builtinBlueprintRoute} className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item" onClick={close}>
-        <SettingLabel icon="map" label={words.systemBlueprint} />
-      </a>}
       <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
         aria-haspopup="dialog" onClick={openFeedback}>
         <SettingLabel icon="feedback" label={words.feedback} />
       </button>
-      {tools.map(link)}
     </div>
-    {(isAdmin || admin.length > 0) && <div data-slot="settings-group" data-section="admin" role="group" aria-label={words.systemGovernance}>
-      {isAdmin && <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
-        aria-haspopup="dialog" onClick={openAdminCenter}>
-        <SettingLabel icon="shield" label={words.adminCenter} section="admin" />
-      </button>}
-      {admin.map(link)}
-    </div>}
+    {hasGovernance && <>
+      <div role="separator" className="sw-user-menu-sep" />
+      <div data-slot="settings-group" data-section="governance" role="group" aria-label={words.workbenchGovernance}>
+        {builtinBlueprintRoute && <a href={builtinBlueprintRoute} className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item" onClick={close}>
+          <SettingLabel icon="map" label={words.systemBlueprint} />
+        </a>}
+        {tools.map(link)}
+        {isAdmin && <button type="button" className="sw-user-menu-link" data-slot="settings-list-item" data-testid="sw-user-menu-item"
+          aria-haspopup="dialog" onClick={openAdminCenter}>
+          <SettingLabel icon="shield" label={words.adminCenter} section="admin" />
+        </button>}
+        {admin.map(link)}
+      </div>
+    </>}
+    <div role="separator" className="sw-user-menu-sep" />
     <div className="sw-user-menu-appearance">
       <SunMoon size={15} strokeWidth={1.75} aria-hidden />
       <span className="flex-1 truncate">{words.appearance}</span>
@@ -566,6 +573,8 @@ function SidebarUserMenu({
   trigger: React.RefObject<HTMLButtonElement>; openPreferences: () => void; openMcp: () => void; openFeedback: () => void; openAdminCenter: () => void;
 }) {
   const openingDialog = useRef(false);
+  const openViaPointer = useRef(false);
+  const popoverContent = useRef<HTMLDivElement>(null);
   const verifiedName = useVerifiedDisplayName(viewerKey);
   const displayName = verifiedName || words.profile;
   const initial = verifiedName ? Array.from(verifiedName)[0]?.toUpperCase() : '';
@@ -573,15 +582,24 @@ function SidebarUserMenu({
     {initial || <Icon name="user" size={14} />}
   </span>;
   return <div className="sw-user-anchor">
-    <Popover open={open} onOpenChange={onOpenChange}>
+    <Popover open={open} onOpenChange={next => { if (!next) openViaPointer.current = false; onOpenChange(next); }}>
       <PopoverTrigger asChild>
-        <button ref={trigger} type="button" className="sw-nav-user" data-testid="sw-user-menu-trigger" aria-label={displayName} aria-haspopup="dialog" title={displayName}>
+        <button ref={trigger} type="button" className="sw-nav-user" data-testid="sw-user-menu-trigger" aria-label={displayName} aria-haspopup="dialog" title={displayName}
+          onPointerDown={() => { openViaPointer.current = true; }}
+          onKeyDown={() => { openViaPointer.current = false; }}>
           {avatar}
           <span className="sw-nav-user-name">{displayName}</span>
           <ChevronsUpDown size={14} strokeWidth={1.75} className="sw-nav-user-chevron" aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu" data-testid="sw-user-menu-popover"
+      <PopoverContent ref={popoverContent} tabIndex={-1} side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu" data-testid="sw-user-menu-popover"
+        onOpenAutoFocus={event => {
+          if (openViaPointer.current) {
+            event.preventDefault();
+            openViaPointer.current = false;
+            popoverContent.current?.focus({ preventScroll: true });
+          }
+        }}
         onCloseAutoFocus={event => {
           if (openingDialog.current) event.preventDefault();
           openingDialog.current = false;

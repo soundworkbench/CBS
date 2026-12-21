@@ -64,24 +64,26 @@ it('unifies governance links, theme, default home, and sign-out inside the Sideb
   await user.click(trigger);
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
   const menu = el('[role="dialog"].sw-user-menu');
-  expect(menu.querySelector('[data-section="admin"]')?.getAttribute('aria-label')).toBe('System & governance');
+  expect(menu.querySelector('[data-section="personal"]')?.getAttribute('aria-label')).toBe('My tools');
+  expect(menu.querySelector('[data-section="governance"]')?.getAttribute('aria-label')).toBe('Workbench & governance');
   expect(menu.querySelector('.sw-user-menu-role')).toBeNull();
   expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Engineering · Admin');
-  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(4);
   const items = Array.from(menu.querySelectorAll('[data-slot="settings-list-item"]'));
-  expect(items.map(node => node.textContent)).toEqual(['Preferences', 'MCP access', 'System blueprint', 'Feedback', 'Rules', 'System logs']);
+  expect(items.map(node => node.textContent)).toEqual(['Default home', 'MCP access', 'Feedback', 'System blueprint', 'Rules', 'System logs']);
   for (const item of items) {
     expect(item.querySelectorAll('svg')).toHaveLength(1);
     expect(item.querySelector('.lucide-chevron-right')).toBeNull();
   }
-  expect(menu.querySelector('[data-section="tools"] .lucide-settings')).toBeTruthy();
-  expect(menu.querySelector('[data-section="tools"] a .lucide-sliders-horizontal')).toBeTruthy();
-  expect(menu.querySelector('[data-section="admin"] a .lucide-shield-check')).toBeTruthy();
+  expect(menu.querySelector('[data-section="personal"] .lucide-house')).toBeTruthy();
+  expect(menu.querySelector('[data-section="governance"] a .lucide-sliders-horizontal')).toBeTruthy();
+  expect(menu.querySelector('[data-section="governance"] a .lucide-shield-check')).toBeTruthy();
   expect(Array.from(menu.querySelectorAll('a'), node => node.textContent)).toEqual(['System blueprint', 'Rules', 'System logs']);
   expect(document.querySelector('.sw-user-menu select, .sw-user-menu [role="combobox"], .sw-sidebar-nav a[href="/rd/rules"]')).toBeNull();
   await user.click(el('.sw-user-menu button[aria-haspopup="dialog"]'));
   expect(document.querySelector('.sw-user-menu')).toBeNull();
-  expect(el('.sw-preferences[role="dialog"] h2').textContent).toBe('Preferences');
+  expect(el('.sw-preferences[role="dialog"] h2').textContent).toBe('Default home');
+  expect(el('.sw-preferences[role="dialog"] legend').textContent).toBe('Choose the default workbench after sign-in');
   expect(document.querySelector('.sw-preferences input[value="/my"]')).toBeNull();
   expect(document.activeElement).toBe(el('.sw-preferences input[value=""]'));
   await user.click(el('.sw-preferences input[value="/rd"]'));
@@ -128,43 +130,53 @@ it('scopes consolidation to the current visible settings and renders semantic ic
   const user = userEvent.setup();
   await user.click(el('.sw-nav-user'));
   for (const [icon, glyph] of Object.entries(icons)) {
-    expect(el('[data-section="tools"] a[href="/rd/' + icon + '"] .lucide-' + glyph)).toBeTruthy();
+    expect(el('[data-section="governance"] a[href="/rd/' + icon + '"] .lucide-' + glyph)).toBeTruthy();
   }
   expect(document.querySelector('a[href="/hub/logs"]')).toBeNull();
-  const link = el('[data-section="admin"] a[href="/rd/manage"]');
+  const link = el('[data-section="governance"] a[href="/rd/manage"]');
   expect(link.querySelector('.lucide-shield-check')).toBeTruthy();
   expect(link.querySelector('.sw-user-menu-meta')).toBeNull();
   expect(link.querySelector('.lucide-chevron-right')).toBeNull();
   rerender(shell('/hub', true));
   await user.click(el('.sw-nav-user'));
-  expect(el('[data-section="admin"] a').getAttribute('href')).toBe('/hub/logs');
+  expect(el('[data-section="governance"] a[href="/hub/logs"]').getAttribute('href')).toBe('/hub/logs');
   expect(document.querySelector('a[href="/rd/manage"]')).toBeNull();
   rerender(shell('/rd', false));
   await user.click(el('.sw-nav-user'));
-  expect(el('[data-section="admin"] a').getAttribute('href')).toBe('/hub/logs');
+  expect(el('[data-section="governance"] a[href="/hub/logs"]').getAttribute('href')).toBe('/hub/logs');
 });
 
-it('supports full keyboard Tab traversal across preferences, tools, governance, theme and sign-out confirm', async () => {
+it('supports full keyboard Tab traversal across personal, governance, theme and sign-out confirm while avoiding pointer auto-focus on first item', async () => {
   const { user, api } = renderShell('/rd');
   const trigger = el('.sw-nav-user');
   await user.click(trigger);
+  const pointerPopover = el('.sw-user-menu');
+  const firstPointerButton = pointerPopover.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]');
+  expect(firstPointerButton?.textContent).toBe('Default home');
+  expect(document.activeElement).not.toBe(firstPointerButton);
+  expect(document.activeElement).toBe(pointerPopover);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+  await user.keyboard('{Enter}');
   const blueprintLink = el('.sw-user-menu a[href="/blueprint"]');
   const firstLink = el('.sw-user-menu a[href="/rd/rules"]');
   const secondLink = el('.sw-user-menu a[href="/hub/logs"]');
   const dialogButtons = Array.from(document.querySelectorAll('.sw-user-menu button[aria-haspopup="dialog"]'));
-  const preferences = dialogButtons[0]!;
+  const defaultHome = dialogButtons[0]!;
   const mcpAccess = dialogButtons[1]!;
   const feedback = dialogButtons[2]!;
+  expect(defaultHome.textContent).toBe('Default home');
   expect(feedback.textContent).toBe('Feedback');
   const signOutBtn = el('.sw-user-menu .sw-signout');
 
-  expect(document.activeElement).toBe(preferences);
+  expect(document.activeElement).toBe(defaultHome);
   await user.tab();
   expect(document.activeElement).toBe(mcpAccess);
   await user.tab();
-  expect(document.activeElement).toBe(blueprintLink);
-  await user.tab();
   expect(document.activeElement).toBe(feedback);
+  await user.tab();
+  expect(document.activeElement).toBe(blueprintLink);
   await user.tab();
   expect(document.activeElement).toBe(firstLink);
   await user.tab();
@@ -172,17 +184,17 @@ it('supports full keyboard Tab traversal across preferences, tools, governance, 
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(firstLink);
   await user.tab({ shift: true });
-  expect(document.activeElement).toBe(feedback);
-  await user.tab({ shift: true });
   expect(document.activeElement).toBe(blueprintLink);
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(feedback);
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(mcpAccess);
   await user.tab({ shift: true });
-  expect(document.activeElement).toBe(preferences);
-  await user.tab();
+  expect(document.activeElement).toBe(defaultHome);
   await user.tab();
   await user.tab();
   expect(document.activeElement).toBe(feedback);
+  await user.tab();
   await user.tab();
   await user.tab();
   expect(document.activeElement).toBe(secondLink);
@@ -420,7 +432,7 @@ it('deduplicates legacy MCP entries across domains and keeps only one shell MCP 
   expect(menu.querySelector('a[href="/platform/settings/mcp"]')).toBeNull();
   expect(menu.querySelector('a[href="/planning/settings/rules"]')?.textContent).toBe('规划配置');
   expect(menu.querySelector('a[href="/platform/blueprint"]')?.textContent).toBe('系统蓝图');
-  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(4);
   expect(menu.querySelector('.lucide-chevron-right')).toBeNull();
 });
 
@@ -462,11 +474,15 @@ it('suppresses cross-domain system audit entry when admin center is shown while 
   );
   await user.click(el('.sw-nav-user'));
   const adminMenu = el('[role="dialog"].sw-user-menu');
-  expect(Array.from(adminMenu.querySelectorAll('button')).some(btn => btn.textContent === '工作台管理中心')).toBe(true);
+  expect(Array.from(adminMenu.querySelectorAll('[data-section="personal"] [data-slot="settings-list-item"]'), node => node.textContent))
+    .toEqual(['默认首页', 'MCP 接入', '问题反馈']);
+  expect(Array.from(adminMenu.querySelectorAll('[data-section="governance"] [data-slot="settings-list-item"]'), node => node.textContent))
+    .toEqual(['规划配置', '系统管理', '系统蓝图']);
+  expect(Array.from(adminMenu.querySelectorAll('button')).some(btn => btn.textContent === '系统管理')).toBe(true);
   expect(adminMenu.querySelector('a[href="/platform/audit"]')).toBeNull();
   expect(adminMenu.querySelector('a[href="/platform/blueprint"]')?.textContent).toBe('系统蓝图');
   expect(adminMenu.querySelector('a[href="/planning/settings/rules"]')?.textContent).toBe('规划配置');
-  expect(adminMenu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  expect(adminMenu.querySelectorAll('[role="separator"]')).toHaveLength(4);
   expect(adminMenu.querySelector('.lucide-chevron-right')).toBeNull();
   adminView.unmount();
 
@@ -482,7 +498,7 @@ it('suppresses cross-domain system audit entry when admin center is shown while 
   );
   await user.click(el('.sw-nav-user'));
   const auditorMenu = el('[role="dialog"].sw-user-menu');
-  expect(Array.from(auditorMenu.querySelectorAll('button')).some(btn => btn.textContent === '工作台管理中心')).toBe(false);
+  expect(Array.from(auditorMenu.querySelectorAll('button')).some(btn => btn.textContent === '系统管理')).toBe(false);
   expect(auditorMenu.querySelector('a[href="/platform/audit"]')?.textContent).toBe('防篡改审计');
   expect(auditorMenu.querySelector('a[href="/platform/blueprint"]')?.textContent).toBe('系统蓝图');
 });
@@ -501,10 +517,10 @@ it('exposes stable data-testid markers for user menu, sidebar nav/groups, and ma
   const popover = el('[data-testid="sw-user-menu-popover"]');
   const menuItems = Array.from(popover.querySelectorAll<HTMLElement>('[data-testid="sw-user-menu-item"]'));
   expect(menuItems.map(item => item.textContent)).toEqual([
-    'Preferences',
+    'Default home',
     'MCP access',
-    'System blueprint',
     'Feedback',
+    'System blueprint',
     'Rules',
     'System logs',
     'Sign out',

@@ -261,6 +261,9 @@
   background: var(--accent, var(--sw-hover));
   color: var(--accent-foreground, var(--sw-text));
 }
+.sw-shell-root .sw-user-menu-link:focus:not(:focus-visible) {
+  outline: none;
+}
 .sw-shell-root :is(.sw-user-menu-link-icon, .sw-user-menu-appearance > svg, .sw-signout > svg) {
   flex-shrink: 0; color: var(--muted-foreground, var(--sw-muted-text));
   transition: color 140ms ease;
