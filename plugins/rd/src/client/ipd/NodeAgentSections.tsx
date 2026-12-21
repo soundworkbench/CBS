@@ -6,7 +6,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, FileEdit, FileText, Send } from 'lucide-react';
+import { ExternalLink, FileText, Pencil, Send } from 'lucide-react';
 import { errorText } from '../api/feedback';
 import { createIpdIssueApi } from '../ipd-ops/ipdOpsApi.js';
 import type { IpdIssueCreateInput, IpdIssueRecord } from '../../shared/ipd-ops/types.js';
@@ -394,7 +394,7 @@ export function NodeAgentSections({
                           onClick={() => startEdit(item)}
                           style={{ ...compactButtonStyle, height: '24px', fontSize: '11.5px' }}
                         >
-                          <FileEdit size={11} />
+                          <Pencil size={11} />
                           编辑正文
                         </button>
                       )}

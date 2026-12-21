@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { PlusCircle } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type { IpdIssueCreateInput, IpdIssueSeverity } from '../../shared/ipd-ops/types.js';
 import {
   formatIpdTimestamp,
@@ -185,7 +185,7 @@ export function NodeRedTeamFindingsSection({
                           onClick={() => onConvertFinding(finding, idx)}
                           style={{ ...compactButtonStyle, height: '24px', fontSize: '11.5px' }}
                         >
-                          <PlusCircle size={11} />
+                          <Plus size={11} />
                           {convertingIdx === idx ? '转建中...' : '转建问题单'}
                         </button>
                       )}
