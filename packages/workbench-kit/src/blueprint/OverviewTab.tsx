@@ -1,15 +1,23 @@
 import * as React from 'react'
-import { BLUEPRINT_GEN3_BENCHMARK_TARGET } from './gate'
+import {
+  BLUEPRINT_GEN3_BENCHMARK_TARGET,
+  evaluateLeafGateStatus,
+  flattenBlueprintTree,
+  formatVerificationStatusLabel,
+} from './gate'
 import type {
   BlueprintDomainNode,
   BlueprintDomainRelation,
+  BlueprintGateEvaluationOptions,
   BlueprintMetricsSummary,
+  BlueprintVerificationStatus,
   BlueprintWorkbenchSpec,
 } from './types'
 
 export interface OverviewTabProps {
   spec: BlueprintWorkbenchSpec
   metrics: BlueprintMetricsSummary
+  gateOptions?: BlueprintGateEvaluationOptions
   selectedDomainId: string | null
   onSelectDomain: (domainId: string | null) => void
 }
@@ -22,6 +30,7 @@ function pct(part: number, total: number): number {
 export function OverviewTab({
   spec,
   metrics,
+  gateOptions,
   selectedDomainId,
   onSelectDomain,
 }: OverviewTabProps) {
@@ -60,38 +69,90 @@ export function OverviewTab({
     [downstreamRelations],
   )
 
-  const segments = [
-    {
-      key: 'closed',
-      label: '已闭环（含实证）',
-      count: metrics.closedWithEvidence,
-      tone: 'closed',
-    },
-    {
-      key: 'needs_evidence',
-      label: '待补实证',
-      count: metrics.needsEvidence,
-      tone: 'warning',
-    },
-    {
-      key: 'in_progress',
-      label: '进行中',
-      count: metrics.inProgress,
-      tone: 'progress',
-    },
-    {
-      key: 'planned',
-      label: '规划中',
-      count: metrics.planned,
-      tone: 'planned',
-    },
-    {
-      key: 'blocked',
-      label: '受阻',
-      count: metrics.blocked,
-      tone: 'blocked',
-    },
-  ]
+  const verificationCounts = React.useMemo(() => {
+    const counts: Record<BlueprintVerificationStatus, number> = {
+      invariant_proven: 0,
+      closed: 0,
+      unit_only: 0,
+      stale: 0,
+      needs_evidence: 0,
+      in_progress: 0,
+      planned: 0,
+      blocked: 0,
+    }
+    const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf)
+    for (const item of leaves) {
+      const gate = evaluateLeafGateStatus(item.node, gateOptions)
+      counts[gate.verificationStatus] += 1
+    }
+    return counts
+  }, [spec.nodes, gateOptions])
+
+  const segments = React.useMemo(() => {
+    const base: Array<{
+      key: BlueprintVerificationStatus
+      label: string
+      count: number
+      tone: string
+      alwaysShow?: boolean
+    }> = [
+      {
+        key: 'invariant_proven',
+        label: formatVerificationStatusLabel('invariant_proven'),
+        count: verificationCounts.invariant_proven,
+        tone: 'closed',
+      },
+      {
+        key: 'closed',
+        label: formatVerificationStatusLabel('closed'),
+        count: verificationCounts.closed,
+        tone: 'closed',
+        alwaysShow: true,
+      },
+      {
+        key: 'unit_only',
+        label: formatVerificationStatusLabel('unit_only'),
+        count: verificationCounts.unit_only,
+        tone: 'unit',
+        alwaysShow: true,
+      },
+      {
+        key: 'stale',
+        label: formatVerificationStatusLabel('stale'),
+        count: verificationCounts.stale,
+        tone: 'stale',
+      },
+      {
+        key: 'needs_evidence',
+        label: formatVerificationStatusLabel('needs_evidence'),
+        count: verificationCounts.needs_evidence,
+        tone: 'warning',
+        alwaysShow: true,
+      },
+      {
+        key: 'in_progress',
+        label: formatVerificationStatusLabel('in_progress'),
+        count: verificationCounts.in_progress,
+        tone: 'progress',
+        alwaysShow: true,
+      },
+      {
+        key: 'planned',
+        label: formatVerificationStatusLabel('planned'),
+        count: verificationCounts.planned,
+        tone: 'planned',
+        alwaysShow: true,
+      },
+      {
+        key: 'blocked',
+        label: formatVerificationStatusLabel('blocked'),
+        count: verificationCounts.blocked,
+        tone: 'blocked',
+        alwaysShow: true,
+      },
+    ]
+    return base.filter(seg => seg.alwaysShow || seg.count > 0)
+  }, [verificationCounts])
 
   return (
     <div className="sw-bp-overview" data-bp-panel="overview">
@@ -153,11 +214,18 @@ export function OverviewTab({
               按原子功能实时执行验收核验，缺实证或契约不完整时自动降级，不虚报完成率。
             </p>
           </div>
-          {metrics.downgradedCount > 0 && (
-            <span className="sw-bp-pill" data-tone="warning">
-              实证降级 {metrics.downgradedCount} 项
-            </span>
-          )}
+          <div className="sw-bp-card-head-badges">
+            {metrics.staleCount > 0 && (
+              <span className="sw-bp-pill" data-tone="stale">
+                已漂移 {metrics.staleCount} 项
+              </span>
+            )}
+            {metrics.downgradedCount > 0 && (
+              <span className="sw-bp-pill" data-tone="warning">
+                实证降级 {metrics.downgradedCount} 项
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="sw-bp-progress-track" role="img" aria-label="诚实验收分布进度条">

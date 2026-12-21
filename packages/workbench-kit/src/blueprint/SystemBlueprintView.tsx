@@ -6,9 +6,10 @@ import { FeatureMapTab, type BlueprintDrawerTabId } from './FeatureMapTab'
 import { summarizeBlueprintMetrics } from './gate'
 import { OverviewTab } from './OverviewTab'
 import type {
-  BlueprintEffectiveGateStatus,
+  BlueprintGateEvaluationOptions,
   BlueprintLightboxItem,
   BlueprintTabId,
+  BlueprintVerificationStatus,
   SystemBlueprintViewProps,
 } from './types'
 
@@ -31,7 +32,7 @@ export function SystemBlueprintView({
 
   const [selectedDomainId, setSelectedDomainId] = React.useState<string | null>(null)
   const [searchQuery, setSearchQuery] = React.useState('')
-  const [statusFilter, setStatusFilter] = React.useState<BlueprintEffectiveGateStatus | 'all'>('all')
+  const [statusFilter, setStatusFilter] = React.useState<BlueprintVerificationStatus | 'all'>('all')
   const [collapsedIds, setCollapsedIds] = React.useState<ReadonlySet<string>>(() => new Set())
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null)
   const [drawerTab, setDrawerTab] = React.useState<BlueprintDrawerTabId>('contract')
@@ -57,7 +58,15 @@ export function SystemBlueprintView({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [lightbox])
 
-  const metrics = React.useMemo(() => summarizeBlueprintMetrics(spec.nodes), [spec.nodes])
+  const gateOptions = React.useMemo<BlueprintGateEvaluationOptions>(
+    () => ({ strictPstackGate: spec.gatePolicy === 'pstack-v2' }),
+    [spec.gatePolicy],
+  )
+
+  const metrics = React.useMemo(
+    () => summarizeBlueprintMetrics(spec.nodes, gateOptions),
+    [spec.nodes, gateOptions],
+  )
 
   const handleSelectTab = (next: BlueprintTabId) => {
     if (controlledTab === undefined) setInternalTab(next)
@@ -74,6 +83,10 @@ export function SystemBlueprintView({
   }, [])
 
   const handleCollapseToLevel2 = React.useCallback((idsToCollapse: string[]) => {
+    setCollapsedIds(new Set(idsToCollapse))
+  }, [])
+
+  const handleCollapseToLevel3 = React.useCallback((idsToCollapse: string[]) => {
     setCollapsedIds(new Set(idsToCollapse))
   }, [])
 
@@ -134,6 +147,7 @@ export function SystemBlueprintView({
           <OverviewTab
             spec={spec}
             metrics={metrics}
+            gateOptions={gateOptions}
             selectedDomainId={selectedDomainId}
             onSelectDomain={setSelectedDomainId}
           />
@@ -142,6 +156,7 @@ export function SystemBlueprintView({
         {currentTab === 'map' && (
           <FeatureMapTab
             spec={spec}
+            gateOptions={gateOptions}
             searchQuery={searchQuery}
             onSearchQueryChange={setSearchQuery}
             statusFilter={statusFilter}
@@ -149,6 +164,7 @@ export function SystemBlueprintView({
             collapsedIds={collapsedIds}
             onToggleCollapse={handleToggleCollapse}
             onCollapseToLevel2={handleCollapseToLevel2}
+            onCollapseToLevel3={handleCollapseToLevel3}
             onExpandAll={handleExpandAll}
             selectedNodeId={selectedNodeId}
             onSelectNode={setSelectedNodeId}

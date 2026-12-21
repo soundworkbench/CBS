@@ -6,7 +6,13 @@ import userEvent from '@testing-library/user-event'
 import {
   SystemBlueprintView,
   evaluateLeafGateStatus,
+  filterBlueprintTree,
+  formatEvidenceTierLabel,
+  formatLevelBadge,
+  formatVerificationStatusLabel,
+  inferEvidenceTier,
   summarizeBlueprintMetrics,
+  type BlueprintFeatureNode,
   type BlueprintWorkbenchSpec,
 } from '../src/blueprint'
 
@@ -342,7 +348,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(compactHeaders).toEqual(['功能地图结构', '验收状态'])
 
     const drawer = screen.getByLabelText('功能详情抽屉')
-    expect(within(drawer).getByText('原子功能')).toBeTruthy()
+    expect(within(drawer).getByText('四级原子行为')).toBeTruthy()
     expect(within(drawer).getByText('需求受理域 / 需求分诊模块')).toBeTruthy()
     expect(drawer.querySelector('[data-bp-gate-status="needs_evidence"]')).not.toBeNull()
     expect(within(drawer).getByText('一、可观测行为子项')).toBeTruthy()
@@ -410,5 +416,326 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect((screen.getByRole('searchbox', { name: '搜索功能地图' }) as HTMLInputElement).value).toBe('')
     expect(screen.getByText('工作台 B 蓝图')).toBeTruthy()
+  })
+
+  it('formats 4-level hierarchy badges and supports collapse to level 2 / level 3 / expand all', async () => {
+    expect(formatLevelBadge(0, false)).toBe('一级业务域')
+    expect(formatLevelBadge(1, false)).toBe('二级模块')
+    expect(formatLevelBadge(2, false)).toBe('三级功能域')
+    expect(formatLevelBadge(2, true)).toBe('四级原子行为')
+    expect(formatLevelBadge(3, true)).toBe('四级原子行为')
+    expect(formatLevelBadge(3, false)).toBe('子功能域')
+
+    const user = userEvent.setup()
+    const fourLevelSpec: BlueprintWorkbenchSpec = {
+      id: 'spec-4level',
+      title: '四级蓝图测试',
+      gatePolicy: 'pstack-v2',
+      nodes: [
+        {
+          id: 'd1',
+          title: '研发交付域',
+          children: [
+            {
+              id: 'm1',
+              title: '需求管理模块',
+              children: [
+                {
+                  id: 'f1',
+                  title: '需求建档功能域',
+                  children: [
+                    {
+                      id: 'a1',
+                      title: '表单校验并写入审计',
+                      viewForm: '右侧抽屉',
+                      tabs: ['详情'],
+                      status: 'done',
+                      contract: {
+                        observableBehaviors: ['提交后列表更新'],
+                        userEntrypoints: ['新建按钮'],
+                        preconditionsAndSteps: ['填写标题提交'],
+                        knownPitfallsAndRedlines: ['不可跳过乐观锁'],
+                      },
+                      evidences: [{ id: 'e-1', title: '实机截图', kind: 'screenshot' }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    render(<SystemBlueprintView spec={fourLevelSpec} defaultTab="map" />)
+
+    // All 4 levels visible initially
+    expect(screen.getByText('研发交付域')).toBeTruthy()
+    expect(screen.getByText('需求管理模块')).toBeTruthy()
+    expect(screen.getByText('需求建档功能域')).toBeTruthy()
+    expect(screen.getByText('表单校验并写入审计')).toBeTruthy()
+    expect(screen.getByText('三级功能域')).toBeTruthy()
+
+    // Collapse to level 3: shows depth 0, 1, 2; hides depth 3 atomic leaf
+    await user.click(screen.getByRole('button', { name: '收至三级' }))
+    expect(screen.getByText('需求建档功能域')).toBeTruthy()
+    expect(screen.queryByText('表单校验并写入审计')).toBeNull()
+
+    // Collapse to level 2: shows depth 0, 1; hides depth 2 and 3
+    await user.click(screen.getByRole('button', { name: '收至二级' }))
+    expect(screen.getByText('需求管理模块')).toBeTruthy()
+    expect(screen.queryByText('需求建档功能域')).toBeNull()
+    expect(screen.queryByText('表单校验并写入审计')).toBeNull()
+
+    // Expand all restores depth 2 and 3
+    await user.click(screen.getByRole('button', { name: '展开全部' }))
+    expect(screen.getByText('需求建档功能域')).toBeTruthy()
+    expect(screen.getByText('表单校验并写入审计')).toBeTruthy()
+  })
+
+  it('evaluates L0-L3 evidence tiers, unit_only non-green rule, strictPstackGate and isStale downgrade', () => {
+    const completeContract = {
+      observableBehaviors: ['行为可观测'],
+      userEntrypoints: ['主入口'],
+      preconditionsAndSteps: ['执行步骤'],
+      knownPitfallsAndRedlines: ['防回归红线'],
+    }
+
+    const l0Node: BlueprintFeatureNode = {
+      id: 'n-l0',
+      title: '无实证节点',
+      status: 'done',
+      contract: completeContract,
+      evidences: [],
+    }
+    const l1ImplicitNode: BlueprintFeatureNode = {
+      id: 'n-l1-implicit',
+      title: '仅单测推导节点',
+      status: 'done',
+      contract: completeContract,
+      evidences: [{ id: 'u1', title: 'vitest 单测', kind: 'unit' }],
+    }
+    const l1ExplicitNode: BlueprintFeatureNode = {
+      id: 'n-l1-explicit',
+      title: '显式 L1 节点',
+      status: 'done',
+      evidenceTier: 'L1',
+      contract: completeContract,
+      evidences: [{ id: 'u2', title: 'vitest 单测', kind: 'unit' }],
+    }
+    const l2Node: BlueprintFeatureNode = {
+      id: 'n-l2',
+      title: '真机实驱节点',
+      status: 'done',
+      contract: completeContract,
+      evidences: [{ id: 'e2e-1', title: '真机 Playwright', kind: 'real_driver' }],
+    }
+    const l3Node: BlueprintFeatureNode = {
+      id: 'n-l3',
+      title: '形式化不变式节点',
+      status: 'verified',
+      contract: completeContract,
+      evidences: [{ id: 'inv-1', title: '不变量与变异测试', kind: 'invariant' }],
+    }
+    const staleNode: BlueprintFeatureNode = {
+      id: 'n-stale',
+      title: '源码漂移节点',
+      status: 'done',
+      verifiedCommit: 'ab956168',
+      coveredPaths: ['packages/workbench-kit/src/blueprint/gate.ts'],
+      isStale: true,
+      contract: completeContract,
+      evidences: [{ id: 's-1', title: '旧版真机截图', kind: 'screenshot' }],
+    }
+
+    expect(inferEvidenceTier(l0Node)).toBe('L0')
+    expect(inferEvidenceTier(l1ImplicitNode)).toBe('L1')
+    expect(inferEvidenceTier(l1ExplicitNode)).toBe('L1')
+    expect(inferEvidenceTier(l2Node)).toBe('L2')
+    expect(inferEvidenceTier(l3Node)).toBe('L3')
+
+    // L0 downgrades
+    const l0Gate = evaluateLeafGateStatus(l0Node)
+    expect(l0Gate.evidenceTier).toBe('L0')
+    expect(l0Gate.effectiveStatus).toBe('needs_evidence')
+    expect(l0Gate.verificationStatus).toBe('needs_evidence')
+    expect(l0Gate.downgraded).toBe(true)
+
+    // L1 implicit: legacy keeps effectiveStatus='closed' for RD compatibility, but verificationStatus is ALWAYS 'unit_only'
+    const l1LegacyGate = evaluateLeafGateStatus(l1ImplicitNode)
+    expect(l1LegacyGate.evidenceTier).toBe('L1')
+    expect(l1LegacyGate.verificationStatus).toBe('unit_only')
+    expect(l1LegacyGate.effectiveStatus).toBe('closed')
+    expect(l1LegacyGate.downgraded).toBe(false)
+
+    // L1 implicit under strictPstackGate=true downgrades effectiveStatus to needs_evidence
+    const l1StrictGate = evaluateLeafGateStatus(l1ImplicitNode, { strictPstackGate: true })
+    expect(l1StrictGate.verificationStatus).toBe('unit_only')
+    expect(l1StrictGate.effectiveStatus).toBe('needs_evidence')
+    expect(l1StrictGate.downgraded).toBe(true)
+
+    // L1 explicit always downgrades effectiveStatus even without strictPstackGate
+    const l1ExplicitGate = evaluateLeafGateStatus(l1ExplicitNode)
+    expect(l1ExplicitGate.verificationStatus).toBe('unit_only')
+    expect(l1ExplicitGate.effectiveStatus).toBe('needs_evidence')
+    expect(l1ExplicitGate.downgraded).toBe(true)
+
+    // L2 -> closed, L3 -> invariant_proven
+    const l2Gate = evaluateLeafGateStatus(l2Node)
+    expect(l2Gate.verificationStatus).toBe('closed')
+    expect(l2Gate.effectiveStatus).toBe('closed')
+
+    const l3Gate = evaluateLeafGateStatus(l3Node)
+    expect(l3Gate.verificationStatus).toBe('invariant_proven')
+    expect(l3Gate.effectiveStatus).toBe('closed')
+
+    // Stale -> verificationStatus='stale' and forcibly downgrades done/verified
+    const staleGate = evaluateLeafGateStatus(staleNode)
+    expect(staleGate.isStale).toBe(true)
+    expect(staleGate.verificationStatus).toBe('stale')
+    expect(staleGate.effectiveStatus).toBe('needs_evidence')
+    expect(staleGate.downgraded).toBe(true)
+
+    // Labels
+    expect(formatVerificationStatusLabel('invariant_proven')).toBe('不变式已证')
+    expect(formatVerificationStatusLabel('unit_only')).toBe('仅单测（待真机实证）')
+    expect(formatVerificationStatusLabel('stale')).toBe('已漂移待复验')
+    expect(formatEvidenceTierLabel('L0')).toContain('L0')
+    expect(formatEvidenceTierLabel('L3')).toContain('L3')
+
+    // Metrics summary with strictPstackGate
+    const nodes = [l0Node, l1ImplicitNode, l1ExplicitNode, l2Node, l3Node, staleNode]
+    const strictSummary = summarizeBlueprintMetrics(nodes, { strictPstackGate: true })
+    expect(strictSummary.totalLeaves).toBe(6)
+    expect(strictSummary.l0Count).toBe(1)
+    expect(strictSummary.l1UnitOnlyCount).toBe(2)
+    expect(strictSummary.l2RealDriverCount).toBe(2)
+    expect(strictSummary.l3InvariantCount).toBe(1)
+    expect(strictSummary.staleCount).toBe(1)
+    expect(strictSummary.closedWithEvidence).toBe(2)
+    expect(strictSummary.needsEvidence).toBe(4)
+
+    // Filter by unit_only and stale
+    expect(filterBlueprintTree(nodes, '', 'unit_only').map(n => n.id)).toEqual([
+      'n-l1-implicit',
+      'n-l1-explicit',
+    ])
+    expect(filterBlueprintTree(nodes, '', 'stale').map(n => n.id)).toEqual(['n-stale'])
+  })
+
+  it('renders pstack-v2 badges (non-green unit_only, stale) and drawer entryCoverage / personaMatrix / verifiedCommit', async () => {
+    const user = userEvent.setup()
+    const completeContract = {
+      observableBehaviors: ['创建后立即入库并回显'],
+      userEntrypoints: ['页面主按钮', '右侧抽屉'],
+      preconditionsAndSteps: ['以管理员登录后执行写入并二读校验'],
+      knownPitfallsAndRedlines: ['严禁未授权成员越权写入'],
+    }
+
+    const pstackSpec: BlueprintWorkbenchSpec = {
+      id: 'spec-pstack-v2',
+      title: 'pstack-v2 四级实证蓝图',
+      gatePolicy: 'pstack-v2',
+      nodes: [
+        {
+          id: 'dom-1',
+          title: '核心域',
+          children: [
+            {
+              id: 'mod-1',
+              title: '权限与写入模块',
+              children: [
+                {
+                  id: 'feat-unit-only',
+                  title: '单测覆盖未实拍功能',
+                  viewForm: '列表',
+                  tabs: ['全部'],
+                  status: 'done',
+                  contract: completeContract,
+                  evidences: [{ id: 'ev-u', title: '单测通过', kind: 'unit' }],
+                },
+                {
+                  id: 'feat-stale-rich',
+                  title: '权限变更与审计写入',
+                  viewForm: '列表 + 抽屉',
+                  tabs: ['权限'],
+                  status: 'done',
+                  evidenceTier: 'L2',
+                  verifiedCommit: 'ab956168',
+                  coveredPaths: [
+                    'packages/workbench-kit/src/blueprint/gate.ts',
+                    'packages/workbench-kit/src/blueprint/FeatureMapTab.tsx',
+                  ],
+                  isStale: true,
+                  entryCoverage: {
+                    page: '/blueprint 功能地图页',
+                    drawer: '右侧详情抽屉契约页签',
+                    detail: '权限策略详情视图',
+                    mcp: 'blueprint_query_node',
+                    sync: '离线增量同步校验',
+                  },
+                  personaMatrix: [
+                    {
+                      persona: 'admin',
+                      expected: '允许配置权限并写入审计',
+                      actual: '200 OK 且审计表新增一条记录',
+                      passed: true,
+                    },
+                    {
+                      persona: 'member',
+                      expected: '仅允许只读查看，写操作返回 403',
+                      actual: '返回 403 FORBIDDEN',
+                      passed: true,
+                    },
+                    {
+                      persona: 'anonymous_or_denied',
+                      expected: '重定向至登录或拒绝访问',
+                      actual: '返回 401 UNAUTHORIZED',
+                      passed: true,
+                    },
+                  ],
+                  contract: completeContract,
+                  evidences: [{ id: 'ev-s', title: '2× 实拍截图', kind: 'screenshot' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    render(<SystemBlueprintView spec={pstackSpec} defaultTab="map" />)
+
+    // Verify unit_only badge is amber (data-tone="unit"), NEVER green (data-tone="closed")
+    const unitBadge = screen.getByText('仅单测（待真机实证）')
+    expect(unitBadge.getAttribute('data-tone')).toBe('unit')
+    expect(unitBadge.getAttribute('data-tone')).not.toBe('closed')
+
+    // Verify stale badge is red-orange (data-tone="stale")
+    const staleBadge = screen.getByText('已漂移待复验')
+    expect(staleBadge.getAttribute('data-tone')).toBe('stale')
+
+    // Open drawer for stale rich feature -> verify verifiedCommit, coveredPaths, stale alert, entryCoverage, personaMatrix
+    await user.click(screen.getByText('权限变更与审计写入'))
+    const drawer = screen.getByLabelText('功能详情抽屉')
+
+    expect(drawer.querySelector('[data-bp-stale-alert="true"]')).not.toBeNull()
+    expect(within(drawer).getByText('源码漂移警示')).toBeTruthy()
+    expect(within(drawer).getByText('ab956168')).toBeTruthy()
+    expect(within(drawer).getByText('packages/workbench-kit/src/blueprint/gate.ts')).toBeTruthy()
+    expect(within(drawer).getByText('L2 真机实驱')).toBeTruthy()
+
+    const entrySection = drawer.querySelector('[data-bp-entry-coverage="true"]') as HTMLElement
+    expect(entrySection).not.toBeNull()
+    expect(within(entrySection).getByText('/blueprint 功能地图页')).toBeTruthy()
+    expect(within(entrySection).getByText('blueprint_query_node')).toBeTruthy()
+    expect(within(entrySection).getByText('离线增量同步校验')).toBeTruthy()
+
+    const personaSection = drawer.querySelector('[data-bp-persona-matrix="true"]') as HTMLElement
+    expect(personaSection).not.toBeNull()
+    expect(within(personaSection).getByText('管理员')).toBeTruthy()
+    expect(within(personaSection).getByText('常规成员')).toBeTruthy()
+    expect(within(personaSection).getByText('匿名 / 无权拒绝')).toBeTruthy()
+    expect(within(personaSection).getByText('200 OK 且审计表新增一条记录')).toBeTruthy()
   })
 })

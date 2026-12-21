@@ -7,13 +7,17 @@ import {
   filterBlueprintTree,
   flattenBlueprintTree,
   formatBenchmarkBadge,
-  formatGateStatusLabel,
+  formatEvidenceTierLabel,
   formatLevelBadge,
+  formatVerificationStatusLabel,
 } from './gate'
 import type {
   BlueprintBenchmarkEra,
-  BlueprintEffectiveGateStatus,
+  BlueprintEntryCoverage,
+  BlueprintGateEvaluationOptions,
   BlueprintLightboxItem,
+  BlueprintPersonaCheck,
+  BlueprintVerificationStatus,
   BlueprintWorkbenchSpec,
   FlattenedBlueprintNode,
 } from './types'
@@ -22,13 +26,15 @@ export type BlueprintDrawerTabId = 'contract' | 'benchmarks' | 'siblings'
 
 export interface FeatureMapTabProps {
   spec: BlueprintWorkbenchSpec
+  gateOptions?: BlueprintGateEvaluationOptions
   searchQuery: string
   onSearchQueryChange: (next: string) => void
-  statusFilter: BlueprintEffectiveGateStatus | 'all'
-  onStatusFilterChange: (next: BlueprintEffectiveGateStatus | 'all') => void
+  statusFilter: BlueprintVerificationStatus | 'all'
+  onStatusFilterChange: (next: BlueprintVerificationStatus | 'all') => void
   collapsedIds: ReadonlySet<string>
   onToggleCollapse: (nodeId: string) => void
   onCollapseToLevel2: (idsToCollapse: string[]) => void
+  onCollapseToLevel3: (idsToCollapse: string[]) => void
   onExpandAll: () => void
   selectedNodeId: string | null
   onSelectNode: (nodeId: string | null) => void
@@ -38,15 +44,29 @@ export interface FeatureMapTabProps {
 }
 
 const STATUS_FILTER_OPTIONS: ReadonlyArray<{
-  value: BlueprintEffectiveGateStatus | 'all'
+  value: BlueprintVerificationStatus | 'all'
   label: string
 }> = [
   { value: 'all', label: '全部状态' },
+  { value: 'invariant_proven', label: '不变式已证' },
   { value: 'closed', label: '已闭环' },
+  { value: 'unit_only', label: '仅单测' },
+  { value: 'stale', label: '已漂移' },
   { value: 'needs_evidence', label: '待补实证' },
   { value: 'in_progress', label: '进行中' },
   { value: 'planned', label: '规划中' },
   { value: 'blocked', label: '受阻' },
+]
+
+const ENTRY_COVERAGE_FIELDS: ReadonlyArray<{
+  key: keyof BlueprintEntryCoverage
+  label: string
+}> = [
+  { key: 'page', label: '页面' },
+  { key: 'drawer', label: '抽屉' },
+  { key: 'detail', label: '详情' },
+  { key: 'mcp', label: 'MCP' },
+  { key: 'sync', label: '同步' },
 ]
 
 const ERA_LABELS: Record<BlueprintBenchmarkEra, string> = {
@@ -55,10 +75,15 @@ const ERA_LABELS: Record<BlueprintBenchmarkEra, string> = {
   gen3: '第三代 · 云原生标杆',
 }
 
-function statusTone(status: BlueprintEffectiveGateStatus): string {
+function statusTone(status: BlueprintVerificationStatus): string {
   switch (status) {
+    case 'invariant_proven':
     case 'closed':
       return 'closed'
+    case 'unit_only':
+      return 'unit'
+    case 'stale':
+      return 'stale'
     case 'needs_evidence':
       return 'warning'
     case 'in_progress':
@@ -71,8 +96,25 @@ function statusTone(status: BlueprintEffectiveGateStatus): string {
   }
 }
 
+function formatPersonaLabel(row: BlueprintPersonaCheck): string {
+  if (row.label && row.label.trim().length > 0) return row.label
+  if (row.persona === 'admin') return '管理员'
+  if (row.persona === 'member') return '常规成员'
+  if (row.persona === 'anonymous_or_denied') return '匿名 / 无权拒绝'
+  return row.persona
+}
+
+function hasAnyEntryCoverage(coverage?: BlueprintEntryCoverage): boolean {
+  if (!coverage) return false
+  return ENTRY_COVERAGE_FIELDS.some(field => {
+    const value = coverage[field.key]
+    return typeof value === 'string' && value.trim().length > 0
+  })
+}
+
 export function FeatureMapTab({
   spec,
+  gateOptions,
   searchQuery,
   onSearchQueryChange,
   statusFilter,
@@ -80,6 +122,7 @@ export function FeatureMapTab({
   collapsedIds,
   onToggleCollapse,
   onCollapseToLevel2,
+  onCollapseToLevel3,
   onExpandAll,
   selectedNodeId,
   onSelectNode,
@@ -95,8 +138,8 @@ export function FeatureMapTab({
   }, [fullFlat])
 
   const filteredTree = React.useMemo(
-    () => filterBlueprintTree(spec.nodes, searchQuery, statusFilter),
-    [spec.nodes, searchQuery, statusFilter],
+    () => filterBlueprintTree(spec.nodes, searchQuery, statusFilter, gateOptions),
+    [spec.nodes, searchQuery, statusFilter, gateOptions],
   )
 
   const visibleRows = React.useMemo(() => {
@@ -111,10 +154,15 @@ export function FeatureMapTab({
     [fullFlat],
   )
 
+  const level3CollapsibleIds = React.useMemo(
+    () => fullFlat.filter(item => !item.isLeaf && item.depth >= 2).map(item => item.node.id),
+    [fullFlat],
+  )
+
   const selectedEntry = selectedNodeId ? (fullById.get(selectedNodeId) ?? null) : null
   const selectedGate = React.useMemo(
-    () => (selectedEntry ? evaluateLeafGateStatus(selectedEntry.node) : null),
-    [selectedEntry],
+    () => (selectedEntry ? evaluateLeafGateStatus(selectedEntry.node, gateOptions) : null),
+    [selectedEntry, gateOptions],
   )
 
   const siblingEntries = React.useMemo(() => {
@@ -162,6 +210,13 @@ export function FeatureMapTab({
             <button
               type="button"
               className="sw-bp-btn-subtle"
+              onClick={() => onCollapseToLevel3(level3CollapsibleIds)}
+            >
+              收至三级
+            </button>
+            <button
+              type="button"
+              className="sw-bp-btn-subtle"
               onClick={onExpandAll}
             >
               展开全部
@@ -189,7 +244,7 @@ export function FeatureMapTab({
             ) : (
               visibleRows.map(entry => {
                 const { node, depth, isLeaf } = entry
-                const gate = evaluateLeafGateStatus(node)
+                const gate = evaluateLeafGateStatus(node, gateOptions)
                 const isCollapsed = collapsedIds.has(node.id)
                 const isSelected = selectedNodeId === node.id
                 const tabs = node.tabs ?? []
@@ -279,8 +334,12 @@ export function FeatureMapTab({
 
                     <div className="sw-bp-td sw-bp-td-status" role="gridcell">
                       {isLeaf ? (
-                        <span className="sw-bp-pill" data-tone={statusTone(gate.effectiveStatus)}>
-                          {formatGateStatusLabel(gate.effectiveStatus)}
+                        <span
+                          className="sw-bp-pill"
+                          data-tone={statusTone(gate.verificationStatus)}
+                          data-bp-verification-status={gate.verificationStatus}
+                        >
+                          {formatVerificationStatusLabel(gate.verificationStatus)}
                         </span>
                       ) : (
                         <span className="sw-bp-muted">
@@ -367,20 +426,23 @@ export function FeatureMapTab({
               <div className="sw-bp-drawer-section-stack" data-bp-drawer-panel="contract">
                 <div
                   className="sw-bp-gate-banner"
-                  data-tone={statusTone(selectedGate.effectiveStatus)}
+                  data-tone={statusTone(selectedGate.verificationStatus)}
                   data-bp-gate-status={selectedGate.effectiveStatus}
+                  data-bp-verification-status={selectedGate.verificationStatus}
                 >
                   <div className="sw-bp-gate-banner-title">
-                    {selectedGate.effectiveStatus === 'closed'
-                      ? '已闭环'
-                      : selectedGate.effectiveStatus === 'needs_evidence'
-                        ? '待补实证'
-                        : formatGateStatusLabel(selectedGate.effectiveStatus)}
+                    {formatVerificationStatusLabel(selectedGate.verificationStatus)}
                   </div>
                   <div className="sw-bp-gate-banner-desc">
-                    {selectedGate.effectiveStatus === 'closed' &&
-                      '四段验收契约完整，且已附带可复核的真实实证材料。'}
-                    {selectedGate.effectiveStatus === 'needs_evidence' && (
+                    {selectedGate.verificationStatus === 'invariant_proven' &&
+                      '四段验收契约完整，已通过形式化不变式 / 变异验证且未发生源码漂移。'}
+                    {selectedGate.verificationStatus === 'closed' &&
+                      '四段验收契约完整，已附带真机实驱可复核实证材料且未发生源码漂移。'}
+                    {selectedGate.verificationStatus === 'unit_only' &&
+                      '当前仅具备单测实证（L1），尚缺真机实驱、三画像与 2× 实拍验证，徽章不予亮绿。'}
+                    {selectedGate.verificationStatus === 'stale' &&
+                      '覆盖路径源码相对上次实证基线已发生变更，当前实证已失效并强制降级，待复验。'}
+                    {selectedGate.verificationStatus === 'needs_evidence' && (
                       <>
                         {selectedGate.downgraded
                           ? '声明态为已完成，但未通过无实证降级核验：'
@@ -390,11 +452,73 @@ export function FeatureMapTab({
                           `缺少契约段落（${selectedGate.missingContractSections.join('、')}）`}
                       </>
                     )}
-                    {selectedGate.effectiveStatus !== 'closed' &&
-                      selectedGate.effectiveStatus !== 'needs_evidence' &&
-                      `当前状态为「${formatGateStatusLabel(selectedGate.effectiveStatus)}」，契约完成度 ${selectedGate.completedContractSections}/4。`}
+                    {selectedGate.verificationStatus !== 'invariant_proven' &&
+                      selectedGate.verificationStatus !== 'closed' &&
+                      selectedGate.verificationStatus !== 'unit_only' &&
+                      selectedGate.verificationStatus !== 'stale' &&
+                      selectedGate.verificationStatus !== 'needs_evidence' &&
+                      `当前状态为「${formatVerificationStatusLabel(selectedGate.verificationStatus)}」，契约完成度 ${selectedGate.completedContractSections}/4。`}
                   </div>
                 </div>
+
+                {selectedGate.isStale && (
+                  <div
+                    className="sw-bp-stale-alert"
+                    role="alert"
+                    data-bp-stale-alert="true"
+                  >
+                    <div className="sw-bp-stale-alert-title">源码漂移警示</div>
+                    <div className="sw-bp-stale-alert-desc">
+                      {selectedEntry.node.verifiedCommit
+                        ? `基线提交 ${selectedEntry.node.verifiedCommit} 之后覆盖路径发生改动，需重新完成真机实证复验。`
+                        : '覆盖路径源码已相对上次实证发生改动，需重新完成真机实证复验。'}
+                    </div>
+                  </div>
+                )}
+
+                {(selectedEntry.isLeaf ||
+                  selectedEntry.node.evidenceTier ||
+                  selectedEntry.node.verifiedCommit ||
+                  (selectedEntry.node.coveredPaths?.length ?? 0) > 0) && (
+                  <section className="sw-bp-meta-card" data-bp-evidence-meta="true">
+                    <div className="sw-bp-meta-row">
+                      <span className="sw-bp-meta-label">实证级别</span>
+                      <span
+                        className="sw-bp-pill"
+                        data-tone={
+                          selectedGate.evidenceTier === 'L3' || selectedGate.evidenceTier === 'L2'
+                            ? 'closed'
+                            : selectedGate.evidenceTier === 'L1'
+                              ? 'unit'
+                              : 'warning'
+                        }
+                        data-bp-evidence-tier={selectedGate.evidenceTier}
+                      >
+                        {formatEvidenceTierLabel(selectedGate.evidenceTier)}
+                      </span>
+                    </div>
+                    {selectedEntry.node.verifiedCommit && (
+                      <div className="sw-bp-meta-row">
+                        <span className="sw-bp-meta-label">基线提交</span>
+                        <code className="sw-bp-code" data-bp-verified-commit="true">
+                          {selectedEntry.node.verifiedCommit}
+                        </code>
+                      </div>
+                    )}
+                    {selectedEntry.node.coveredPaths && selectedEntry.node.coveredPaths.length > 0 && (
+                      <div className="sw-bp-meta-paths">
+                        <span className="sw-bp-meta-label">覆盖路径</span>
+                        <ul className="sw-bp-path-list" data-bp-covered-paths="true">
+                          {selectedEntry.node.coveredPaths.map(pathItem => (
+                            <li key={pathItem}>
+                              <code className="sw-bp-code">{pathItem}</code>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+                )}
 
                 <ContractSection
                   title="一、可观测行为子项"
@@ -412,6 +536,69 @@ export function FeatureMapTab({
                   title="四、已知陷阱与防回归红线"
                   items={selectedEntry.node.contract?.knownPitfallsAndRedlines}
                 />
+
+                {hasAnyEntryCoverage(selectedEntry.node.entryCoverage) && (
+                  <section className="sw-bp-contract-block" data-bp-entry-coverage="true">
+                    <h4 className="sw-bp-contract-heading">五入口覆盖矩阵</h4>
+                    <div className="sw-bp-grid-table sw-bp-grid-entry">
+                      <div className="sw-bp-grid-row sw-bp-grid-head">
+                        <div className="sw-bp-grid-cell">入口类型</div>
+                        <div className="sw-bp-grid-cell">覆盖说明</div>
+                      </div>
+                      {ENTRY_COVERAGE_FIELDS.map(field => {
+                        const val = selectedEntry.node.entryCoverage?.[field.key]?.trim()
+                        return (
+                          <div key={field.key} className="sw-bp-grid-row">
+                            <div className="sw-bp-grid-cell sw-bp-cell-strong">{field.label}</div>
+                            <div className="sw-bp-grid-cell">
+                              {val ? val : <span className="sw-bp-muted">—</span>}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {selectedEntry.node.personaMatrix && selectedEntry.node.personaMatrix.length > 0 && (
+                  <section className="sw-bp-contract-block" data-bp-persona-matrix="true">
+                    <h4 className="sw-bp-contract-heading">三画像预期与实测矩阵</h4>
+                    <div className="sw-bp-grid-table sw-bp-grid-persona">
+                      <div className="sw-bp-grid-row sw-bp-grid-head">
+                        <div className="sw-bp-grid-cell">画像</div>
+                        <div className="sw-bp-grid-cell">预期行为</div>
+                        <div className="sw-bp-grid-cell">实测结果</div>
+                        <div className="sw-bp-grid-cell">结论</div>
+                      </div>
+                      {selectedEntry.node.personaMatrix.map((row, idx) => {
+                        const resultTone =
+                          row.passed === true ? 'closed' : row.passed === false ? 'blocked' : 'planned'
+                        const resultLabel =
+                          row.passed === true ? '通过' : row.passed === false ? '未通过' : '待测'
+                        return (
+                          <div key={`${row.persona}-${idx}`} className="sw-bp-grid-row">
+                            <div className="sw-bp-grid-cell sw-bp-cell-strong">
+                              {formatPersonaLabel(row)}
+                            </div>
+                            <div className="sw-bp-grid-cell">{row.expected}</div>
+                            <div className="sw-bp-grid-cell">
+                              {row.actual && row.actual.trim().length > 0 ? (
+                                row.actual
+                              ) : (
+                                <span className="sw-bp-muted">—</span>
+                              )}
+                            </div>
+                            <div className="sw-bp-grid-cell">
+                              <span className="sw-bp-pill" data-tone={resultTone}>
+                                {resultLabel}
+                              </span>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )}
 
                 <div className="sw-bp-contract-block">
                   <h4 className="sw-bp-contract-heading">真实实证材料</h4>
@@ -509,7 +696,7 @@ export function FeatureMapTab({
                 ) : (
                   <ul className="sw-bp-sibling-list">
                     {siblingEntries.map(sibling => {
-                      const sibGate = evaluateLeafGateStatus(sibling.node)
+                      const sibGate = evaluateLeafGateStatus(sibling.node, gateOptions)
                       const isCurrent = sibling.node.id === selectedEntry.node.id
                       return (
                         <li key={sibling.node.id}>
@@ -526,9 +713,9 @@ export function FeatureMapTab({
                             {sibling.isLeaf && (
                               <span
                                 className="sw-bp-pill"
-                                data-tone={statusTone(sibGate.effectiveStatus)}
+                                data-tone={statusTone(sibGate.verificationStatus)}
                               >
-                                {formatGateStatusLabel(sibGate.effectiveStatus)}
+                                {formatVerificationStatusLabel(sibGate.verificationStatus)}
                               </span>
                             )}
                           </button>
