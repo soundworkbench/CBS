@@ -25,7 +25,7 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
   // ==================== 4. Meegle Read-Only 409, Optimistic Lock & Artifact Validation (P1-6) ====================
 
   describe('Meegle Read-Only, Artifact Eligibility Validation (P1-6) & Anti-Spoofing', () => {
-    it('allows only local checklist updates on a synchronized project', async () => {
+    it('allows local checklist and deliverable updates while retaining PLM checks on a synced project', async () => {
       await db.getCollection('rd_projects')!.model.create({
         work_item_id: '7000000001',
         name: 'Sample Kit（飞书只读）',
@@ -79,7 +79,7 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
           },
           PDT_ACTOR,
         ),
-      ).rejects.toMatchObject({ code: 'PROJECT_READONLY_MEEGLE', status: 409 });
+      ).rejects.toMatchObject({ code: 'ARTIFACT_NOT_ELIGIBLE', status: 409 });
 
       await expect(
         addNodeComment(
@@ -97,6 +97,14 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
         ),
       ).resolves.toMatchObject({ nodeLockVersion: 2, criterion: { verdict: 'pass', isChecked: true },
         auditLog: { action: 'checklist_toggled' } });
+
+      await expect(bindNodeDeliverable(db, {
+        projectId: '7000000001', nodeKey: 'gate_tr5', expectedLockVersion: 2,
+        deliverableName: '本地说明书', artifactKind: 'document', artifactRefId: 'DOC-1',
+      }, PDT_ACTOR)).resolves.toMatchObject({
+        nodeLockVersion: 3, auditLog: { action: 'deliverable_bound' },
+        deliverable: { artifactRefId: 'DOC-1' },
+      });
 
       await expect(
         approveTrGate(db, '7000000001', 'gate_tr5', PMO_APPROVER_ACTOR, {

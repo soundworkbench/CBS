@@ -56,6 +56,7 @@ export interface NodeAgentSectionsProps {
   nodeKey: string;
   nodeName: string;
   isReadonly: boolean;
+  deliverablesReadonly?: boolean;
   api?: NodeAgentSectionsApi;
   onDeliverableSaved?: () => Promise<void> | void;
   onConvertFindingToIssue?: (draft: IpdIssueCreateInput, finding: IpdReviewFindingItem) => Promise<void> | void;
@@ -78,6 +79,7 @@ export function NodeAgentSections({
   nodeKey,
   nodeName,
   isReadonly,
+  deliverablesReadonly = isReadonly,
   api,
   onDeliverableSaved,
   onConvertFindingToIssue,
@@ -158,6 +160,7 @@ export function NodeAgentSections({
       : null;
 
   const effectiveReadonly = isReadonly || Boolean(scopedDrawerData?.nodeReadonly);
+  const docsReadonly = deliverablesReadonly || !scopedDrawerData || scopedDrawerData.nodeReadonly;
   const deliverables = (scopedDrawerData?.deliverables ?? []).filter(
     (item) => item.projectId === projectId && item.nodeKey === nodeKey,
   );
@@ -183,7 +186,7 @@ export function NodeAgentSections({
     overrideStatus?: IpdAgentDeliverableStatus,
   ) => {
     if (
-      effectiveReadonly ||
+      docsReadonly ||
       savingKey ||
       !scopedDrawerData ||
       scopedDrawerData.projectId !== projectId ||
@@ -230,6 +233,42 @@ export function NodeAgentSections({
       }
     } finally {
       if (activeScopeRef.current === scopeAtStart) setSavingKey(null);
+    }
+  };
+
+  const uploadDocument = async (file: File) => {
+    if (docsReadonly || savingKey || !scopedDrawerData) return;
+    const name = file.name.trim();
+    if (!/\.(md|markdown|txt)$/i.test(name) || name.length > 240 || file.size > 800_000) {
+      setErrorMsg('请选择不超过 20 万字的 Markdown 或文本文件，文件名最多 240 字。');
+      return;
+    }
+    if (deliverables.some(item => item.deliverableName === name)) {
+      setErrorMsg('已有同名交付件，请编辑原件。');
+      return;
+    }
+    setSavingKey(name);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      const contentMarkdown = await file.text();
+      if (activeScopeRef.current !== activeScope) return;
+      if (contentMarkdown.length > 200_000 || contentMarkdown.includes('\0')) {
+        setErrorMsg('请上传不超过 20 万字的纯文本正文。');
+        return;
+      }
+      const { deliverable } = await (api?.saveDeliverableContent ?? saveIpdDeliverableContent)({
+        projectId, nodeKey, deliverableName: name, contentMarkdown, status: 'draft',
+      });
+      if (activeScopeRef.current !== activeScope) return;
+      setDrawerData(prev => prev && prev.projectId === projectId && prev.nodeKey === nodeKey
+        ? { ...prev, deliverables: [...prev.deliverables, deliverable] } : prev);
+      setNoticeMsg('交付件已保存到工作台。');
+      void onDeliverableSaved?.();
+    } catch (err) {
+      if (activeScopeRef.current === activeScope) setErrorMsg(errorText(err, '上传交付件失败。'));
+    } finally {
+      if (activeScopeRef.current === activeScope) setSavingKey(null);
     }
   };
 
@@ -343,6 +382,17 @@ export function NodeAgentSections({
           </div>
         </div>
 
+        {!docsReadonly && (
+          <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+            上传本地交付件（Markdown 或 TXT）
+            <input type="file" accept=".md,.markdown,.txt" disabled={!!savingKey}
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void uploadDocument(file);
+              }} />
+          </label>
+        )}
         {loading && !scopedDrawerData ? (
           <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>正在加载交付件内容...</div>
         ) : deliverables.length === 0 ? (
@@ -351,7 +401,7 @@ export function NodeAgentSections({
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {deliverables.map((item) => {
               const itemKey = String(item.id ?? item.deliverableName);
-              const isEditing = editingKey === itemKey;
+              const isEditing = !docsReadonly && editingKey === itemKey;
               const badge = getDeliverableStatusBadge(item);
               const safeArtifactUrl =
                 item.artifactUrl && SAFE_HTTP_URL_RE.test(item.artifactUrl) ? item.artifactUrl : null;
@@ -389,7 +439,7 @@ export function NodeAgentSections({
                           打开产物链接
                         </a>
                       )}
-                      {!effectiveReadonly && !isEditing && (
+                      {!docsReadonly && !isEditing && (
                         <button
                           type="button"
                           className="cry-ipd-btn-secondary"

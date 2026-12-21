@@ -6,6 +6,11 @@ import { BUILTIN_IPD_TEMPLATES } from './pmo-prereview-seed';
 
 type Row = Record<string, unknown>;
 
+export function supportsLocalDeliverables(project: Row) {
+  return ['native', 'meegle', 'external'].includes(String(project.source))
+    && !project.deleted_at && project.status !== 'archived';
+}
+
 export function projectTemplateKey(project: Row) {
   const key = String(project.template_key ?? '').trim();
   if (key) return key;
@@ -62,7 +67,7 @@ export function resolveNodeDeliverables(templateKey: string | undefined, row: Ro
       lastVerifiedAt: null, boundByUserId: null, boundByRole: '',
     });
   }
-  if ((byName.size || expected.length) && Array.isArray(raw?.dv)) {
+  if (Array.isArray(raw?.dv)) {
     for (const item of raw.dv) {
       if (typeof item?.n !== 'string') continue;
       const file = item.f?.[0]?.name;

@@ -1,4 +1,5 @@
-import { projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+import { projectTemplateKey, resolveNodeDeliverables, supportsLocalDeliverables } from './node-deliverables';
+import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import {
   AddNodeCommentInputSchema,
@@ -54,7 +55,7 @@ export interface BindNodeDeliverableResult {
 
 /**
  * Validates caller authorization and live PLM artifact eligibility before binding a controlled
- * artifact to a native IPD node; locks the node row, CAS-bumps lock_version, and recomputes
+ * artifact to a local IPD node record, locks the node row, CAS-bumps lock_version, and recomputes
  * distinct verified progress counters.
  */
 export async function bindNodeDeliverable(
@@ -72,6 +73,7 @@ export async function bindNodeDeliverable(
     );
   }
   const input = parsed.data;
+  await projectScope(db)?.requireProject(input.projectId);
   assertZeroPiiPayload(
     { deliverableName: input.deliverableName, note: input.note },
     '交付件绑定说明',
@@ -95,7 +97,9 @@ export async function bindNodeDeliverable(
       });
     }
     const project = toPlainRow(projRow);
-    assertNativeWritableProject(project, input.projectId);
+    if (!supportsLocalDeliverables(project)) {
+      throw new IpdServiceError('NODE_READONLY', 409, '当前项目不支持挂接交付件');
+    }
 
     const nodeRow = await nodeCol.model.findOne({
       where: { project_work_item_id: input.projectId, node_key: input.nodeKey },
@@ -117,7 +121,7 @@ export async function bindNodeDeliverable(
       '挂接受控交付件',
     );
 
-    if (Boolean(node.is_tailored_out)) {
+    if (node.archived || node.deleted_at || node.is_tailored_out || normalizeIpdNodeStatus(node.status) === 'skipped') {
       throw new IpdServiceError(
         'NODE_TAILORED_OUT',
         409,

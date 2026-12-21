@@ -346,6 +346,8 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         project={project}
         node={selectedNode}
         nodeDetail={selectedNodeDetail}
+        canEditDeliverables={canEditProject}
+        availableArtifacts={ipdDetail?.project.workItemId === project.id ? ipdDetail.availableArtifacts : undefined}
         isReadOnly={isReadOnly && !(canEditProject && selectedNodeDetail?.syncedEditable)}
         canEditNode={canEditNodes && selectedNodeDetail?.source !== 'meegle'}
         onClose={() => setSheetOpen(false)}

@@ -447,7 +447,10 @@ export async function updateIpdTask(
     const projectChanged = nextProjectId !== existing.projectId;
     const parentChanged = nextParentId !== existing.parentTaskId;
 
-    if (projectChanged) await projectScope(db)?.requireProject(nextProjectId);
+    if (projectChanged) {
+      await projectScope(db)?.requireProject(existing.projectId);
+      await projectScope(db)?.requireProject(nextProjectId);
+    }
     if (parentChanged) await projectScope(db)?.requireRecord('rd_ipd_tasks', nextParentId);
     if (projectChanged || parentChanged) {
       const allRows = (await model.findAll(txOpts)).map((r: any) => mapTaskRow(toPlain(r)));
@@ -557,7 +560,7 @@ export async function updateIpdTask(
       );
     }
 
-    if (existing.sourceSystem === 'meegle') {
+    if (existing.sourceSystem === 'meegle' && !projectChanged && !existing.localEditedFields?.includes('project_id')) {
       await enqueueEdits(db, transaction, actor, [{ kind: 'task', row: existingPlain, patch: updates }]);
     }
     const refreshed = await model.findOne({ where: { id }, ...txOpts });

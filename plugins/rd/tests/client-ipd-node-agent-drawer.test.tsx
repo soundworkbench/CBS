@@ -483,6 +483,30 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
 });
 
 describe('ProjectDetailNodeSheet lazy NodeAgentSections mount', () => {
+  it('uploads local text on a synced node without enabling external actions', async () => {
+    const loadAgentDrawer = vi.fn().mockResolvedValue(makeAgentDrawerResponse());
+    const saveDeliverableContent = vi.fn().mockResolvedValue({
+      eventEmitted: false, deliverable: { ...makeAgentDrawerResponse().deliverables[0], id: 104, deliverableName: '说明.md' },
+    });
+    const node = { ...makeNode(), source: 'meegle' as const };
+    const api = { loadAgentDrawer, saveDeliverableContent };
+    const view = (canEditDeliverables: boolean) => <EditableNodeDrawer open embedded node={node}
+      canEditDeliverables={canEditDeliverables} onClose={vi.fn()} api={api} />;
+    const { rerender } = render(view(true));
+    const input = await screen.findByLabelText(/上传本地交付件/);
+    expect(screen.queryByTestId('btn-request-ai-draft')).toBeNull();
+    expect(screen.getByTestId('agent-deliverable-edit-101')).toBeTruthy();
+    fireEvent.change(input, { target: { files: [{ name: '说明.md', size: 4, text: async () => 'test' }] } });
+    await screen.findByTestId('agent-deliverable-edit-104');
+    expect(saveDeliverableContent).toHaveBeenCalledWith({
+      projectId: node.projectWorkItemId, nodeKey: node.nodeKey, deliverableName: '说明.md',
+      contentMarkdown: 'test', status: 'draft',
+    });
+    rerender(view(false));
+    expect(screen.queryByLabelText(/上传本地交付件/)).toBeNull();
+    expect(screen.queryByTestId('agent-deliverable-edit-101')).toBeNull();
+  });
+
   it('mounts NodeAgentSections asynchronously with AI buttons, markdown edit/save callback, and red-team findings', async () => {
     const project = { ...nativeProject, id: 'PRJ-898', source: 'native' as const };
     const node = { ...devNodes[0], k: 'tr1_review', n: 'TR1 技术方案评审' };

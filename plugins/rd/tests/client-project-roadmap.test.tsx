@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { resolveCascadedProperty } from './roadmap-cascade';
 import type { ProjectTab } from '../src/client/components/projectModel';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -245,7 +246,7 @@ const task: WorkflowNode = { ...gate, k: 'task', n: '样件验证', bd: 'eng', g
 const workflows = { [project.id]: { stages:['验证'], hidden_dummy:0, nodes:[task,gate] } };
 
 const flowCases = [
-  ['客户定制', ['售前', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项']],
+  ['客户定制', ['需求确认', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项']],
   ['软研', ['立项', '设计', '开发', '验证', '发布']],
   ['CBB', ['立项', '详设', '成果1', '成果2', '成果3', '成果4', '交付', '发布']],
 ] as const;
@@ -426,56 +427,6 @@ it('collapses pending projects by default and keeps the board available', async 
   fireEvent.click(toggle);
   expect(container.querySelector('.rm-row')).toBeNull();
 });
-
-function selectorSpecificity(selector: string): [number, number, number] {
-  const withoutWhere = selector.replace(/:where\([^)]*\)/g, '');
-  const ids = (withoutWhere.match(/#[-\w]+/g) ?? []).length;
-  const attrs = (withoutWhere.match(/\[[^\]]+\]/g) ?? []).length;
-  const classes = (withoutWhere.match(/\.[-\w]+/g) ?? []).length;
-  const pseudoClasses = (withoutWhere.match(/:(?!:|has\(|is\(|not\()[-\w]+/g) ?? []).length;
-  const stripped = withoutWhere
-    .replace(/#[-\w]+|\[[^\]]+\]|\.[-\w]+|::?[-\w]+(\([^)]*\))?/g, ' ')
-    .replace(/[>+~]/g, ' ');
-  const elements = stripped.trim() ? stripped.trim().split(/\s+/).length : 0;
-  return [ids, attrs + classes + pseudoClasses, elements];
-}
-
-function compareSpecificity(a: [number, number, number], b: [number, number, number]): number {
-  return (a[0] - b[0]) || (a[1] - b[1]) || (a[2] - b[2]);
-}
-
-// Resolve winning CSS property across ordered <style> elements (<head> plugin styles followed by <body> shell styles)
-// using W3C specificity + source order, compensating for jsdom ignoring specificity in getComputedStyle.
-function resolveCascadedProperty(element: Element, prop: string, stylesInDomOrder: string[]): string | undefined {
-  let winner: { spec: [number, number, number]; order: number; value: string } | undefined;
-  let order = 0;
-  for (const css of stylesInDomOrder) {
-    for (const [, rawSelectors, rawBody] of css.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
-      let declValue: string | undefined;
-      for (const decl of rawBody!.split(';')) {
-        const idx = decl.indexOf(':');
-        if (idx === -1) continue;
-        if (decl.slice(0, idx).trim().toLowerCase() === prop.toLowerCase()) {
-          declValue = decl.slice(idx + 1).trim();
-        }
-      }
-      if (declValue === undefined) continue;
-      for (const rawSel of rawSelectors!.split(',')) {
-        const sel = rawSel.trim();
-        if (!sel || sel.includes(':has(')) continue;
-        let matches = false;
-        try { matches = element.matches(sel); } catch { matches = false; }
-        if (!matches) continue;
-        const spec = selectorSpecificity(sel);
-        order += 1;
-        if (!winner || compareSpecificity(spec, winner.spec) >= 0) {
-          winner = { spec, order, value: declValue };
-        }
-      }
-    }
-  }
-  return winner?.value;
-}
 
 const POST_MOUNT_SHELL_CSS = `
   :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"] { padding-inline: 16px; }

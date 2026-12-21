@@ -61,6 +61,9 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
   const singleProjectOption = [
     { projectId: project.id, projectName: project.n, ...(project.ln ? { productLine: project.ln } : {}) },
   ];
+  const moveTargets = React.useMemo(() => model.snapshot.projects
+    .filter(p => !p.tst || p.id === project.id)
+    .map(p => ({ projectId: p.id, projectName: p.n, productLine: p.ln })), [model.snapshot.projects, project.id]);
 
   const renderChecklistGroup = (title: string, items: StageChecklistItem[], isVetoGroup: boolean) => {
     if (items.length === 0) return null;
@@ -315,7 +318,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             createRequest={createRequest}
             projectId={project.id}
             currentUserId={currentUser?.id}
-            projectOptions={singleProjectOption}
+            projectOptions={moveTargets}
           />
         </div>
       )}
@@ -324,8 +327,9 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
         <div className="rd-pd-subview-pad" data-project-subview="risks">
           <RisksView
             readOnly={isReadOnly}
+            allowSyncedMove={canEditProject}
             projectId={project.id}
-            projectOptions={singleProjectOption}
+            projectOptions={moveTargets}
           />
         </div>
       )}
@@ -334,8 +338,9 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
         <div className="rd-pd-subview-pad" data-project-subview="issues">
           <UnifiedIssuesView
             readOnly={isReadOnly}
+            allowSyncedMove={canEditProject}
             projectId={project.id}
-            projectOptions={singleProjectOption}
+            projectOptions={moveTargets}
           />
         </div>
       )}

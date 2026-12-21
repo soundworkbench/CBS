@@ -251,6 +251,11 @@ export async function updateIpdRisk(
       throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
     }
     const existing = mapRiskRow(toPlain(row));
+    const moving = data.projectId !== undefined && data.projectId !== existing.projectId;
+    if (moving) {
+      await projectScope(db)?.requireProject(existing.projectId);
+      await projectScope(db)?.requireProject(data.projectId);
+    }
     checkType(existing.riskType);
 
     if (existing.lockVersion !== data.lockVersion) {
@@ -289,7 +294,7 @@ export async function updateIpdRisk(
         'project_id', 'title', 'description', 'risk_type', 'risk_level', 'mitigation_plan',
         'owner_name', 'owner_user_id', 'owner_department_name', 'due_date', 'status',
       ], actor.userId ?? '', nowMs));
-      hint = await enqueueRiskUpdate(db, transaction, actor, original, updates);
+      if (!moving) hint = await enqueueRiskUpdate(db, transaction, actor, original, updates);
     } else {
       await guardNativeCreate(db, transaction, 'risk', String(id));
     }

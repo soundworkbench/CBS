@@ -5,7 +5,7 @@ import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
-import { useListPage } from '../ui/useListPage';
+import { pageSize, useIssueList } from './useIssueList';
 import {
   Button,
   WorkbenchDataCard,
@@ -15,7 +15,7 @@ import {
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   IPD_ISSUE_SEVERITIES,
@@ -42,7 +42,6 @@ import {
   updateIpdIssueApi,
 } from './ipdOpsApi';
 import { ComplaintDrawer, ComplaintRuleDrawer } from './ComplaintDrawers';
-import { normalizeComplaintLine } from '../../shared/ipd-ops/complaints';
 import { complaintColumns, IpdIssuesTable } from './IpdIssuesTable';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import {
@@ -57,7 +56,6 @@ import {
   NEUTRAL_BORDER,
 } from './sharedStyles';
 
-const pageSize = 20;
 
 export type { IssueProjectOption };
 export type IssuesHubSubTab = 'ALL' | 'software_bug' | 'hardware_dvt' | 'customer_complaint';
@@ -65,6 +63,7 @@ export type IssuesHubSubTab = 'ALL' | 'software_bug' | 'hardware_dvt' | 'custome
 export interface UnifiedIssuesViewProps {
   projectId?: string;
   readOnly?: boolean;
+  allowSyncedMove?: boolean;
   projectOptions?: IssueProjectOption[];
   complaintAdmin?: boolean;
   complaintId?: string;
@@ -107,6 +106,7 @@ function rebuildIssueListResponse(items: IpdIssueRecord[], createOptions: IpdIss
 export function UnifiedIssuesView({
   projectId,
   readOnly = false,
+  allowSyncedMove = !readOnly,
   projectOptions,
   complaintAdmin = false,
   complaintId,
@@ -121,7 +121,12 @@ export function UnifiedIssuesView({
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
   const [complaint, setComplaint] = useState<number | 'new' | null>(null);
   const [rules, setRules] = useState(false);
-  const [lines, setLines] = useState<string[]>([]);
+  const {
+    data, setData, loadIssues, loading, errorMsg, availableProjects, tabItems, lines, setLines, query,
+    setQuery, severityFilter, setSeverityFilter, statusFilter, setStatusFilter, projectFilter,
+    setProjectFilter, hasActiveFilters, resetFilters, selectedIds, setSelectedIds, toggleSelect,
+    toggleSelectAll, facets, remote, currentPage, offset, rows, total, pagination,
+  } = useIssueList(sourceTab, { projectId, projectOptions, initialData, onFetchIssues });
   const complaints = sourceTab === 'customer_complaint';
   useEffect(() => {
     if (complaintId && /^[1-9]\d*$/.test(complaintId) && Number.isSafeInteger(Number(complaintId))) {
@@ -140,10 +145,6 @@ export function UnifiedIssuesView({
   }
   const viewer = useViewer();
   const showRule = complaintAdmin || viewer?.roles.includes('rd_builder');
-  const warmIssues = !projectId ? pages.issues.get(viewer) : undefined;
-  const [data, setData] = useState<IpdIssueListResponse | null>(() => initialData ?? warmIssues ?? null);
-  const [loading, setLoading] = useState(!initialData && !warmIssues);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
 
@@ -151,20 +152,6 @@ export function UnifiedIssuesView({
   const sources = useDictionary('issue_source');
   const complaintVisibility = useVisibleColumns(complaintColumns);
   const columns = complaints ? complaintVisibility : issueVisibility;
-  const [severityFilter, setSeverityFilter] = useState<string[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [projectFilter, setProjectFilter] = useState<string[]>([]);
-  const [query, setQuery] = useState('');
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
-
-  const filterKey = JSON.stringify({ sourceTab, lines, severityFilter, statusFilter, projectFilter, query, projectId });
-  const remote = complaints && !initialData;
-  const [complaintPage, setComplaintPage] = useState<{
-    key: string; offset: number; result: IpdIssueListResponse;
-  }>();
-  const currentPage = remote && complaintPage?.key === filterKey ? complaintPage : undefined;
-  const facets = remote ? complaintPage?.result.complaintFacets : undefined;
-
   const [createOpen, setCreateOpen] = useState(false);
   const [newProjectId, setNewProjectId] = useState(projectId ?? '');
   const [newTitle, setNewTitle] = useState('');
@@ -184,149 +171,12 @@ export function UnifiedIssuesView({
   const [detailSeverity, setDetailSeverity] = useState<IpdIssueSeverity>('S1');
   const [detailOwner, setDetailOwner] = useState<Person | null>(null);
   const [busy, setBusy] = useState(false);
-  const requestIdRef = useRef(0);
-
-  const nonRiskItems = useMemo(
-    () => ((remote ? currentPage?.result : data)?.items ?? []).filter((item) => item.sourceType !== 'risk'),
-    [remote, currentPage, data],
-  );
-
-  const availableProjects = useMemo<IssueProjectOption[]>(() => {
-    const map = new Map<string, IssueProjectOption>();
-    if (projectId) map.set(projectId, { projectId, projectName: projectId });
-    for (const opt of projectOptions ?? []) {
-      if (opt.projectId.trim()) map.set(opt.projectId.trim(), opt);
-    }
-    for (const id of Object.keys(facets?.projects ?? {})) {
-      if (id && !map.has(id)) map.set(id, { projectId: id, projectName: id });
-    }
-    for (const item of nonRiskItems) {
-      if (item.projectId && !map.has(item.projectId)) {
-        map.set(item.projectId, { projectId: item.projectId, projectName: item.projectId });
-      }
-    }
-    return Array.from(map.values());
-  }, [nonRiskItems, projectId, projectOptions, facets]);
-
   useEffect(() => {
     if (projectId) setNewProjectId(projectId);
     else if (!newProjectId && availableProjects.length === 1) {
       setNewProjectId(availableProjects[0]!.projectId);
     }
   }, [availableProjects, newProjectId, projectId]);
-
-  const tabItems = useMemo(
-    () => {
-      if (sourceTab === 'ALL') return nonRiskItems;
-      const items = nonRiskItems.filter(i => i.sourceType === sourceTab);
-      if (sourceTab !== 'customer_complaint') return items;
-      return items.filter(i => i.sourceSystem !== 'meegle')
-        .map(i => ({ ...i, productLine: normalizeComplaintLine(i.productLine) }));
-    },
-    [nonRiskItems, sourceTab],
-  );
-
-  const filteredItems = useMemo(() => {
-    if (remote) return tabItems;
-    const q = query.trim().toLowerCase();
-    return tabItems.filter((issue) => {
-      if (lines.length && !lines.includes(issue.productLine || '未分类')) return false;
-      if (severityFilter.length && !severityFilter.includes(issue.severity)) return false;
-      if (statusFilter.length && !statusFilter.includes(issue.status)) return false;
-      if (projectFilter.length && !projectFilter.includes(issue.projectId)) return false;
-      if (q) {
-        const hit =
-          issue.productLine?.toLowerCase().includes(q) ||
-          issue.productModel?.toLowerCase().includes(q) ||
-          issue.faultCategory?.toLowerCase().includes(q) ||
-          issue.maskedCustomer?.toLowerCase().includes(q) ||
-          issue.projectId.toLowerCase().includes(q) ||
-          issue.reproSteps.toLowerCase().includes(q) ||
-          issue.issueCode.toLowerCase().includes(q) ||
-          issue.title.toLowerCase().includes(q) ||
-          issue.productCode.toLowerCase().includes(q) ||
-          issue.rootCause.toLowerCase().includes(q) ||
-          issue.ownerName.toLowerCase().includes(q);
-        if (!hit) return false;
-      }
-      return true;
-    });
-  }, [remote, tabItems, lines, severityFilter, statusFilter, projectFilter, query]);
-
-  const hasActiveFilters = Boolean(lines.length || query.trim() || severityFilter.length || statusFilter.length || projectFilter.length);
-  const resetFilters = () => {
-    setLines([]);
-    setQuery('');
-    setSeverityFilter([]);
-    setStatusFilter([]);
-    setProjectFilter([]);
-  };
-
-  const toggleSelect = (id: number, checked?: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      const shouldAdd = typeof checked === 'boolean' ? checked : !next.has(id);
-      if (shouldAdd) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-
-  const total = remote ? currentPage?.result.total ?? 0 : filteredItems.length;
-  const { rows, offset, pagination } = useListPage(filteredItems, '问题分页', filterKey, pageSize,
-    undefined, remote ? total : undefined);
-  const complaintQuery = useMemo(() => remote ? {
-    key: filterKey, offset,
-    filter: {
-      sourceType: 'customer_complaint' as const, projectId, excludeRisk: true,
-      page: offset / pageSize + 1, pageSize, productLine: lines.join(','), q: query.trim(),
-      complaintSelection: JSON.stringify({ projects: projectFilter, statuses: statusFilter, severities: severityFilter }),
-    },
-  } : undefined, [remote, filterKey, offset, projectId, lines, query, projectFilter, statusFilter, severityFilter]);
-
-  const loadIssues = useCallback(async () => {
-    const reqId = ++requestIdRef.current;
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      if (complaintQuery) {
-        const { key, offset, filter } = complaintQuery;
-        const result = await onFetchIssues(filter);
-        if (reqId === requestIdRef.current) setComplaintPage({ key, offset, result });
-      } else {
-        const res = await pages.issues.refresh(projectId ? undefined : viewer, () =>
-          onFetchIssues({ projectId, excludeRisk: true }),
-        );
-        if (reqId === requestIdRef.current) setData(res);
-      }
-    } catch (err: any) {
-      if (reqId !== requestIdRef.current) return;
-      setErrorMsg(errorText(err, '加载问题列表失败'));
-    } finally {
-      if (reqId === requestIdRef.current) setLoading(false);
-    }
-  }, [complaintQuery, onFetchIssues, projectId, viewer]);
-
-  useEffect(() => {
-    if (!initialData) void loadIssues();
-    return () => { requestIdRef.current++; };
-  }, [initialData, loadIssues]);
-
-  useEffect(() => {
-    setSelectedIds(new Set());
-  }, [filterKey, offset]);
-
-  const toggleSelectAll = () => {
-    setSelectedIds(previous => {
-      const next = new Set(previous);
-      const clear = rows.every(row => previous.has(row.id));
-      for (const row of rows) {
-        if (clear) next.delete(row.id);
-        else next.add(row.id);
-      }
-      return next;
-    });
-  };
 
   const openDetail = (issue: IpdIssueRecord) => {
     const priorityWriteback = issue.sourceSystem === 'meegle' && issue.externalItemType === '11'
@@ -420,26 +270,30 @@ export function UnifiedIssuesView({
     }
   };
 
-  const handleSaveDetail = async (nextStatus?: IpdIssueStatus) => {
-    if (readOnly || !selectedIssue) return;
+  const handleSaveDetail = async (nextStatus?: IpdIssueStatus, target?: string) => {
+    if (!selectedIssue || (readOnly && !(allowSyncedMove && target && selectedIssue.sourceSystem === 'meegle'))) return;
     setBusy(true);
     setDrawerError(null);
     setDrawerConflict(false);
     try {
       const synced = selectedIssue.sourceSystem === 'meegle';
       const updated = await onUpdateIssue(selectedIssue.id, {
-        ...(!synced || (selectedIssue.writebackEnabled && selectedIssue.externalItemType !== '11') ? {
+        ...(target ? { projectId: target } : !synced || (selectedIssue.writebackEnabled && selectedIssue.externalItemType !== '11') ? {
           rootCause: detailRootCause,
           ...(canEdit(selectedIssue, 'repro_steps') && { reproSteps: detailReproSteps }),
           ...(canEdit(selectedIssue, 'title') && { title: detailTitle.trim() }),
           ...(canEdit(selectedIssue, 'severity') && { severity: detailSeverity }),
         } : {}),
-        ...(canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
+        ...(!target && canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
         ...(detailOwner && selectedIssue.sourceType !== 'customer_complaint' && ownerFields(detailOwner)),
         ...(!synced && nextStatus ? { status: nextStatus } : {}),
         lockVersion: selectedIssue.lockVersion,
       });
       applyLocalIssueUpdate(updated);
+      if (target && projectId && target !== projectId) {
+        setSelectedIssue(null);
+        setData(prev => prev && rebuildIssueListResponse(prev.items.filter(i => i.id !== updated.id), prev.createOptions));
+      }
     } catch (err: any) {
       setDrawerError(errorText(err, '保存问题变更失败'));
       setDrawerConflict(err?.code === 'VERSION_CONFLICT' || err?.status === 409);
@@ -675,6 +529,8 @@ export function UnifiedIssuesView({
 
       <IssueDetailDrawer
         readOnly={readOnly}
+        allowSyncedMove={allowSyncedMove}
+        projectOptions={availableProjects}
         issue={selectedIssue}
         projectName={selectedIssue ? availableProjects.find((p) => p.projectId === selectedIssue.projectId)?.projectName : undefined}
         rootCause={detailRootCause}
@@ -692,7 +548,7 @@ export function UnifiedIssuesView({
         onReproStepsChange={setDetailReproSteps}
         onSeverityChange={setDetailSeverity}
         onOwnerChange={setDetailOwner}
-        onSave={(nextStatus) => void handleSaveDetail(nextStatus)}
+        onSave={(nextStatus, target) => void handleSaveDetail(nextStatus, target)}
         onDelete={() => selectedIssue && void removeIssue(selectedIssue).catch(err =>
           setDrawerError(errorText(err, '删除问题失败')))}
         onEscalateEcr={() => void handleEscalateEcr()}

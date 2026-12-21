@@ -15,7 +15,7 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from './ipd-mappers';
-import { projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+import { projectTemplateKey, resolveNodeDeliverables, supportsLocalDeliverables } from './node-deliverables';
 
 export type AgentDeliverableStatus = (typeof deliverableStatuses)[number];
 export type ReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
@@ -262,7 +262,7 @@ export async function loadNodeAgentDrawer(
   }
 
   const nodeReadonly =
-    project.source !== 'native' ||
+    !supportsLocalDeliverables(project) ||
     ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status));
 
   return {
@@ -303,8 +303,8 @@ export async function saveNodeDeliverableContent(
 
   return db.sequelize.transaction(async (transaction: unknown) => {
     const { project, node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey, transaction);
-    if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
-      throw new IpdServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
+    if (!supportsLocalDeliverables(project) || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
+      throw new IpdServiceError('NODE_READONLY', 409, '仅可修改有效项目未完成节点的交付件');
     }
 
     const model = requireCollection(db, 'rd_node_deliverables').model;

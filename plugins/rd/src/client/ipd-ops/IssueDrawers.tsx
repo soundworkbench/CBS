@@ -258,6 +258,8 @@ export function IssueCreateDrawer({
 }
 
 export interface IssueDetailDrawerProps {
+  projectOptions?: IssueProjectOption[];
+  allowSyncedMove?: boolean;
   ownerChanged?: boolean;
   title: string;
   onTitleChange: (value: string) => void;
@@ -277,7 +279,7 @@ export interface IssueDetailDrawerProps {
   onReproStepsChange: (v: string) => void;
   onSeverityChange: (v: IpdIssueSeverity) => void;
   onOwnerChange: (v: Person) => void;
-  onSave: (nextStatus?: IpdIssueStatus) => void;
+  onSave: (nextStatus?: IpdIssueStatus, projectId?: string) => void;
   onDelete?: () => void;
   onEscalateEcr: () => void;
   onReload: () => void;
@@ -287,6 +289,8 @@ export interface IssueDetailDrawerProps {
 export function IssueDetailDrawer({
   title, onTitleChange,
   readOnly = false,
+  allowSyncedMove = !readOnly,
+  projectOptions = [],
   issue,
   projectName,
   rootCause,
@@ -311,7 +315,13 @@ export function IssueDetailDrawer({
   const isMeegle = issue?.sourceSystem === 'meegle';
   const complaint = isMeegle && issue.externalItemType === '11';
   const allowP3 = !isMeegle || issue.externalItemType === '06';
-  const locked = readOnly || (isMeegle && !issue.writebackEnabled);
+  const [target, setTarget] = React.useState('');
+  React.useEffect(() => setTarget(''), [issue]);
+  const canMove = allowSyncedMove && isMeegle && !complaint && issue.sourceType !== 'customer_complaint';
+  const moving = canMove && !!target && target !== issue.projectId;
+  const locked = readOnly || moving || (isMeegle && !issue.writebackEnabled);
+  const otherEdits = issue && (title !== issue.title || reproSteps !== issue.reproSteps ||
+    rootCause !== issue.rootCause || priority !== (issue.priority ?? 'P1') || severity !== issue.severity);
   return (
     <RightDrawer
       open={Boolean(issue)}
@@ -373,10 +383,21 @@ export function IssueDetailDrawer({
               }}
             >
               <Lock size={13} aria-hidden />
-              <span>{readOnly ? '该问题同步自飞书项目，仅支持只读查看。' : '责任人可在本地改派，其他飞书字段只读。'}</span>
+              <span>{canMove ? '所属项目仅保存在工作台。' : '该问题同步自飞书项目，仅支持只读查看。'}</span>
             </div>
           ) : null}
 
+          {isMeegle && !complaint && issue.sourceType !== 'customer_complaint' && (
+            <label style={{ display: 'grid', gap: 4 }}>
+              所属项目
+              <RdSelect aria-label="问题所属项目" disabled={!canMove || busy || !!otherEdits}
+                value={target || issue.projectId} onValueChange={setTarget}
+                options={projectOptions.map(p => ({
+                  value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
+                }))} />
+              {otherEdits && <span>请先保存其他字段，再更改所属项目。</span>}
+            </label>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <SemanticPill
               label={IPD_ISSUE_STATUS_LABELS[issue.status]}
@@ -509,15 +530,15 @@ export function IssueDetailDrawer({
             </button>
             {!locked && !isMeegle && !issue.externalWorkItemId && onDelete &&
               <DeleteRecordButton key={issue.id} kind="问题" title={issue.title} busy={busy} onDelete={onDelete} />}
-            {(!locked || (!readOnly && !complaint && ownerChanged)) && (
+            {(moving || !locked || (!readOnly && !complaint && ownerChanged)) && (
               <button
                 type="button"
                 disabled={busy}
                 data-action="save-issue-detail"
                 style={PRIMARY_BTN_STYLE}
-                onClick={() => onSave()}
+                onClick={() => onSave(undefined, moving ? target : undefined)}
               >
-                {busy ? '保存中…' : locked ? '保存责任人' : '保存根因与信息'}
+                {busy ? '保存中…' : moving ? '保存所属项目' : locked ? '保存责任人' : '保存根因与信息'}
               </button>
             )}
           </div>

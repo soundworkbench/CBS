@@ -356,7 +356,11 @@ export class ProjectScope {
         const row = toPlain(record);
         if (!await this.allows(table, row)) this.deny();
         if (method === 'update') {
-          if (table === 'rd_ipd_tasks' && patch.project_id !== undefined && str(patch.project_id) !== str(row.project_id)) {
+          if (['rd_ipd_tasks', 'rd_ipd_risks', 'rd_ipd_issues'].includes(table) &&
+              patch.project_id !== undefined && str(patch.project_id) !== str(row.project_id)) {
+            // Assignment can grant access to one record without membership of its project.
+            if (!str(row.project_id) || !str(patch.project_id)) this.deny();
+            await this.requireProject(row.project_id);
             await this.requireProject(patch.project_id);
           }
           await this.assertWrite(table, { ...row, ...patch });

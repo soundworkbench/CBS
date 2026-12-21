@@ -33,7 +33,8 @@ export function flowStages(flow: ProjectFlow): readonly ProjectStage[] {
 
 const extraLabels = new Set<string>(templates.map(t => t.stages).flat()
   .filter(stage => !PROJECT_STAGES.some(p => p.key === stage.key)).map(stage => stage.label));
-export const phase = (label: string) => extraLabels.has(label) ? label : normalizeProjectStage(label).label;
+export const phase = (label: string) => label === '售前' ? CUSTOMER_FLOW_STAGES[0].label
+  : extraLabels.has(label) ? label : normalizeProjectStage(label).label;
 
 export function listStages(rows: ProjectRow[]): readonly ProjectStage[] {
   const keys = new Set(rows.map(row => stageTemplateKey(row.project) ?? ''));
@@ -69,7 +70,8 @@ export function projectRows(projects: RdProject[], roadmap: RoadmapItem[], workf
     const expected = templates.find(t => t.key === templateKey)?.stages;
     const supplied = project.stageSummaries;
     const summaries = supplied?.length && (!expected || supplied.every(s => expected.some(stage => stage.key === s.key)))
-      ? supplied : summarizeStages(nodes, templateKey);
+      ? supplied.map(s => s.key === 'presales' ? { ...s, stage: CUSTOMER_FLOW_STAGES[0].label } : s)
+      : summarizeStages(nodes, templateKey);
     const category = project.category ?? (project.fin ? '已结项' : '进行中');
     const isClosed = Boolean(project.fin) || category === '已结项';
     const delay = project.rel && !isClosed ? project.od : 0;

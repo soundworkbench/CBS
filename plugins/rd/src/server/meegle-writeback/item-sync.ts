@@ -29,6 +29,10 @@ export function deferRead(counts: MeegleStreamSyncCounts, id: string) {
   if (!ids.includes(id)) ids.push(id);
 }
 
+function hasLocalProject(kind: string, dirty: Set<string>) {
+  return ['risk', 'issue', 'defect'].includes(kind) && dirty.has('project_id');
+}
+
 export function skipIncoming(existing: Row | undefined, item: Row, deferred: Set<string>, counts: MeegleStreamSyncCounts) {
   const kind = itemForCode(item.externalItemType);
   if (!kind) return true;
@@ -36,10 +40,10 @@ export function skipIncoming(existing: Row | undefined, item: Row, deferred: Set
   if ('source' in spec && item.sourceType && item.sourceType !== spec.source) return true;
   if (existing && (existing.source_system !== 'meegle' ||
       (existing.external_item_type && existing.external_item_type !== spec.code))) return true;
+  const dirty = parseLocalEditedFields(existing?.local_edited_fields);
   const wait = existing
     ? existing.project_id && item.projectId !== undefined && existing.project_id !== item.projectId &&
-      !(kind === 'risk' && parseLocalEditedFields(existing.local_edited_fields).has('project_id')) &&
-      parseLocalEditedFields(existing.local_edited_fields).size > 0
+      !hasLocalProject(kind, dirty) && dirty.size > 0
     : deferred.has(kind + ':' + item.projectId);
   if (wait) deferRead(counts, item.externalWorkItemId);
   return !!wait;
@@ -92,7 +96,8 @@ export function mergeIncoming(existing: Row, values: Row, wire: Row) {
     if (!Object.hasOwn(wire, input) || wire[input] === undefined) delete values[key];
   }
   if (kind !== 'timesheet' && wire.projectId === undefined) delete values.project_id;
-  if (kind !== 'risk' || !dirty.has('project_id')) Object.assign(values, consumeEcho(existing, observed));
+  if (hasLocalProject(kind, dirty)) delete values.project_id;
+  else Object.assign(values, consumeEcho(existing, observed));
 }
 
 // An inbound sheet can only update an ID already bound to a local submitter. The wire never sets ownership.

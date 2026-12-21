@@ -3,8 +3,7 @@ import { errorText } from '../api/feedback';
 import { useDraft } from '../hooks/useDraft';
 import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlayStack';
 /**
- * Right-hand Editable Node Drawer for Native IPD Workflow Nodes.
- * Aligned 100% with Track A DTOs (`projectId`, `in_progress`/`pre_review`/`done`, `VERSION_CONFLICT`).
+ * Workflow node drawer with local deliverables for synchronized projects.
  * Hardened against stale closures, concurrent lock-version races, mid-flight node switches,
  * review-node bypass via status select, per-keystroke date writes, and IME double-submit.
  */
@@ -69,6 +68,7 @@ export interface EditableNodeDrawerApi extends NodeAgentSectionsApi {
 }
 
 export interface EditableNodeDrawerProps {
+  canEditDeliverables?: boolean;
   embedded?: boolean;
   open: boolean;
   apiClient?: APIClientLike | null;
@@ -88,6 +88,7 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const EMPTY_ARTIFACTS: IpdPlmCandidateArtifact[] = [];
 
 export function EditableNodeDrawer({
+  canEditDeliverables,
   embedded,
   open,
   apiClient,
@@ -145,10 +146,11 @@ export function EditableNodeDrawer({
     setIsPostingComment(false);
   }, [node]);
 
-
   const { capabilities } = useWorkbenchCapabilities();
   const checklistReadonly = useHasAccessControlProvider() && !capabilities.canWriteWorkbench;
   const isReadonly = localNode?.source === 'meegle';
+  const docsReadonly = checklistReadonly || !(canEditDeliverables ?? !isReadonly) ||
+    localNode?.isTailoredOut || localNode?.status === 'done' || localNode?.status === 'skipped';
   useIpdDialogLayer(open && !embedded, drawerRef, onClose, undefined, !isReadonly);
   const isReviewGate = localNode?.nodeType === 'gate';
 
@@ -294,7 +296,7 @@ export function EditableNodeDrawer({
   const handleBindArtifact = useCallback(
     async (artifactRefId: string) => {
       const current = latestNodeRef.current;
-      if (!current || current.source === 'meegle' || !artifactRefId || writeInFlightRef.current) {
+      if (!current || docsReadonly || !artifactRefId || writeInFlightRef.current) {
         return;
       }
       const candidate = availableArtifacts.find((item) => item.artifactRefId === artifactRefId);
@@ -333,7 +335,7 @@ export function EditableNodeDrawer({
         if (isMountedRef.current) setIsWritingNode(false);
       }
     },
-    [availableArtifacts, api, applyForSameNode, handleMutationError],
+    [availableArtifacts, api, applyForSameNode, handleMutationError, docsReadonly],
   );
 
   const handleToggleChecklist = useCallback(
@@ -473,7 +475,7 @@ export function EditableNodeDrawer({
           {isReadonly && (
             <div data-testid="drawer-readonly-banner" style={{ ...subtleCardStyle, padding: '9px 12px', fontSize: '12px', color: IPD_TOKENS.textSecondary, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span style={statusDotStyle(IPD_TOKENS.neutralDot)} />
-              <span>飞书只读同步。评审清单和预审记录仅保存在工作台。</span>
+              <span>飞书只读同步。交付件、评审清单和预审记录仅保存在工作台。</span>
             </div>
           )}
 
@@ -542,11 +544,11 @@ export function EditableNodeDrawer({
           <NodeDeliverablesSection
             deliverables={localNode.deliverables}
             unboundArtifacts={unboundArtifacts}
-            isReadonly={isReadonly}
+            isReadonly={docsReadonly}
             isBinding={isWritingNode}
             onBindArtifact={handleBindArtifact}
           />
-          <NodeAgentSections projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name} isReadonly={isReadonly} api={api} onConvertFindingToIssue={onConvertFindingToIssue} />
+          <NodeAgentSections projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name} isReadonly={isReadonly || checklistReadonly} deliverablesReadonly={docsReadonly} api={api} onConvertFindingToIssue={onConvertFindingToIssue} />
 
           <NodeChecklistSection
             criteria={localNode.criteria}

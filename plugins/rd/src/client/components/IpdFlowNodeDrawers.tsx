@@ -126,8 +126,9 @@ export function IpdFlowNodeDrawers({
       try {
         const res = await fetchIpdProjectDetail(pid, signal);
         if (!signal?.aborted) {
-          setProjectDetail(res);
-          setFailed(false);
+          const valid = res?.project?.workItemId === pid && Array.isArray(res.nodes);
+          setProjectDetail(valid ? res : null);
+          setFailed(!valid);
         }
       } catch {
         if (!signal?.aborted) setFailed(true);
@@ -137,7 +138,7 @@ export function IpdFlowNodeDrawers({
   );
 
   useEffect(() => {
-    if (!open || !project || !isNative) {
+    if (!open || !project) {
       if (!open) {
         setTrGateNodeKey(null);
         setFeishuNodeKey(null);
@@ -147,13 +148,13 @@ export function IpdFlowNodeDrawers({
     const ctrl = new AbortController();
     void loadDetail(project.id, ctrl.signal);
     return () => ctrl.abort();
-  }, [open, project, isNative, loadDetail]);
+  }, [open, project, loadDetail]);
 
   const activeNodeDetail = useMemo<IpdWorkflowNodeDetail | null>(() => {
     if (!project || !selectedNodeKey) return null;
-    if (isNative && projectDetail && projectDetail.project.workItemId === project.id) {
+    if (projectDetail && projectDetail.project.workItemId === project.id) {
       const matched = projectDetail.nodes.find((n) => n.nodeKey === selectedNodeKey);
-      if (matched) return matched;
+      if (matched) return isNative ? matched : { ...matched, source: 'meegle' as const };
     }
     if (fallbackNode && !(embedded && isNative)) {
       return buildFallbackNodeDetail(project, fallbackNode);
@@ -162,11 +163,11 @@ export function IpdFlowNodeDrawers({
   }, [project, selectedNodeKey, isNative, projectDetail, fallbackNode, embedded]);
 
   const availableArtifacts = useMemo<IpdPlmCandidateArtifact[]>(() => {
-    if (isNative && projectDetail && projectDetail.project.workItemId === project?.id) {
+    if (projectDetail && projectDetail.project.workItemId === project?.id) {
       return projectDetail.availableArtifacts ?? [];
     }
     return [];
-  }, [isNative, projectDetail, project?.id]);
+  }, [projectDetail, project?.id]);
 
   const handleRefreshNode = useCallback(
     async (pid: string) => {
@@ -220,6 +221,8 @@ export function IpdFlowNodeDrawers({
         open={open}
         apiClient={apiClient}
         node={activeNodeDetail}
+        canEditDeliverables={projectDetail?.project.workItemId === project.id &&
+          projectDetail.nodes.some(n => n.nodeKey === activeNodeDetail.nodeKey)}
         availableArtifacts={availableArtifacts}
         onClose={onClose}
         onNodeUpdated={handleNodeUpdated}
