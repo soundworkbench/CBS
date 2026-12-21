@@ -531,7 +531,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
             }
             const body = getRequestBody(ctx);
             const ecr = await createEcr(db, body, auth.actor);
-            remindOnSubmit(db, ecr);
+            remindOnSubmit(db, ecr, ctx.app);
             sendJson(ctx, { ok: true, ecr }, 201);
           } catch (err) {
             handleActionError(ctx, err);
@@ -558,7 +558,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
                 r === 'pmo',
             );
             const ecr = await updateEcr(db, body, auth.actor, { isAdminOrPmo });
-            remindOnSubmit(db, ecr);
+            remindOnSubmit(db, ecr, ctx.app);
             sendJson(ctx, { ok: true, ecr });
           } catch (err) {
             handleActionError(ctx, err);
@@ -588,7 +588,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
               policyGate, ctx, db, 'rd.plm.ecr_transition', String(body.ecrNo ?? '').trim(), body,
             )) return next();
             const result = await transitionEcr(db, body, auth.actor, { isAdminOrPmo });
-            if (body.action === 'submit_review') remindOnSubmit(db, result.ecr);
+            if (body.action === 'submit_review') remindOnSubmit(db, result.ecr, ctx.app);
             sendJson(ctx, result);
           } catch (err) {
             handleActionError(ctx, err);

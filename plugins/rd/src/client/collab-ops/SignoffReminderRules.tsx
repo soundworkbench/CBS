@@ -12,6 +12,7 @@ interface Rule {
 interface Log extends Rule {
   id: string; time: string; operator: string; trigger?: keyof typeof triggers;
   departmentCount?: number; departments?: string[]; subject?: string; summary?: string; suppressed?: number;
+  queued?: number; missing_recipient_user_id?: number;
   pending: number; sent: number; skipped: number; failed: number; ecrNo?: string;
 }
 interface Settings { departmentEnabled?: boolean; taskEnabled?: boolean; enabled: boolean; rule: Rule; logs?: Log[] }
@@ -29,7 +30,9 @@ function logSummary(log: Log) {
   }
   if (log.trigger) {
     return [log.ecrNo, log.trigger !== 'delivery' && '待签 ' + log.pending,
-      log.suppressed && '预演回执 ' + log.suppressed,
+      log.suppressed && (log.dry_run ? '预演回执 ' : '已抑制 ') + log.suppressed,
+      log.queued && '排队中 ' + log.queued,
+      log.missing_recipient_user_id && '未匹配账号 ' + log.missing_recipient_user_id,
       '发送 ' + log.sent, '跳过 ' + log.skipped, '失败 ' + log.failed].filter(Boolean).join(' · ');
   }
   const notice = log.departmentNotice;
@@ -77,7 +80,7 @@ export function SignoffReminderRules({ client }: { client: APIClientLike | null 
   return <section style={{ ...cardContainerStyle, minWidth: 0, padding: 20, borderRadius: 8, gap: 16, marginBottom: 16 }}>
     <h2 style={heading}>工程变更会签催办</h2>
     {state && draft && <>
-      <p style={{ margin: 0 }}>{state.enabled ? '环境开关已开启，实际发送仍需通过飞书直达白名单与实时卡片策略。'
+      <p style={{ margin: 0 }}>{state.enabled ? '环境开关已开启，飞书发送受统一通知服务的预演和白名单设置控制。'
         : '环境开关已关闭，自动提醒暂停，仅可预演。'} 同一评审单的每个待签节点每天最多提醒一次。</p>
       <div style={optionRow}>
         {(['immediate', 'daily', 'dry_run'] as const).map(key => <label key={key} style={optionLabel}>

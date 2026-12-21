@@ -16,6 +16,8 @@ it('saves the department switches independently of reminders and shows previews 
       { ...log, id: '2', trigger: 'delivery', dry_run: false, sent: 3, skipped: 0, failed: 1 },
       { ...log, id: '3', trigger: 'delivery', dry_run: true, suppressed: 1, sent: 0, skipped: 0, failed: 0 },
       { ...log, id: '4', trigger: 'department', dry_run: false, departmentCount: 1, subject: '旧记录' },
+      { ...log, id: '5', trigger: 'daily', dry_run: false, pending: 3, suppressed: 1, queued: 1,
+        missing_recipient_user_id: 1, sent: 0, skipped: 1, failed: 0 },
     ],
   } } }));
   const ui = render(<SignoffReminderRules client={{ request } as any} />);
@@ -24,6 +26,7 @@ it('saves the department switches independently of reminders and shows previews 
   expect(ui.getByText(/2 个部门 · 研发部、测试部/)).toBeTruthy();
   expect(ui.getByText(/旧记录 · 1 个部门/)).toBeTruthy();
   expect(ui.getByText(/预演回执 1 · 发送 0/)).toBeTruthy();
+  expect(ui.getByText(/待签 3 · 已抑制 1 · 排队中 1 · 未匹配账号 1/)).toBeTruthy();
   expect(ui.getByText(/ECR-1 · 发送 3 · 跳过 0 · 失败 1/)).toBeTruthy();
   fireEvent.click(ui.getByRole('switch', { name: '启用部门通告', checked: false }));
   fireEvent.click(ui.getByRole('switch', { name: '部门通告仅预演', checked: true }));

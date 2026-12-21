@@ -795,7 +795,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.registerShell();
     await this.runIdempotentBootstrap();
     if (!this.disabled) this.stopReminders ??= scheduleReminders(this.db,
-      () => this.app.log?.warn('工程变更会签每日催办失败'));
+      () => this.app.log?.warn('工程变更会签每日催办失败'), this.app);
     // Join the same in-flight request and TTL cache as the planning action.
     if (!this.disabled) void getPlanningBundle().catch(() => {
       this.app.log?.warn?.('研发规划预热失败，首次访问时将重新加载');
