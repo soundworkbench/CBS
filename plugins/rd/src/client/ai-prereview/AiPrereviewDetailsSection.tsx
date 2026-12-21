@@ -24,6 +24,7 @@ const VETO_BADGE_MAP: Record<
   AiPrereviewVetoItem['verdict'],
   { label: string; bg: string; border: string; color: string }
 > = {
+  na: { label: '不适用', bg: SURFACE_MUTED, border: 'var(--border)', color: TEXT_SECONDARY },
   pass: { label: '通过', bg: 'var(--cs-success-bg)', border: 'var(--border)', color: 'var(--cs-success-fg)' },
   fail: { label: '否决阻断', bg: 'var(--cs-danger-bg)', border: 'var(--border)', color: 'var(--cs-danger-fg)' },
   conditional_pass: { label: '有条件未闭环', bg: 'var(--cs-warning-bg)', border: 'var(--border)', color: 'var(--cs-warning-fg)' },
@@ -52,11 +53,11 @@ export function AiPrereviewDetailsSection({
   return (
     <>
       {vetoItems.length > 0 ? (
-        <section style={CARD_STYLE} aria-label="9 条一票否决核验表">
+        <section style={CARD_STYLE} aria-label="一票否决核验表">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ShieldAlert size={16} color="var(--cs-danger-fg)" />
             <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: TEXT_PRIMARY }}>
-              PMO 9 条一票否决护栏核验表
+              PMO {vetoItems.length} 条一票否决护栏核验表
             </h3>
           </div>
           <Table

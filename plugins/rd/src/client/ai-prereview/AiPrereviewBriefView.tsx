@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Copy, Download, FileText, History, Printer } from 'lucide-react';
 import {
-  AI_PREREVIEW_VERDICT_LABELS,
+  AI_PREREVIEW_VERDICT_LABELS, AI_PREREVIEW_STAGE_LABELS,
   type AiPrereviewRunRecord,
 } from '../../shared/ai-prereview/index';
 import {
@@ -212,7 +212,7 @@ export function AiPrereviewBriefView({
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                     <span style={{ fontSize: 12, fontWeight: 600, color: TEXT_PRIMARY }}>
-                      {item.project_code} · {item.stage_code}
+                      {item.project_code} · {AI_PREREVIEW_STAGE_LABELS[item.stage_code] ?? item.stage_code}
                     </span>
                     <span
                       style={{

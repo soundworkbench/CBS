@@ -189,7 +189,12 @@ export function makeMockApiClient(feishuSpy: ReturnType<typeof vi.fn>, options: 
       }
       if (url.includes('ipdProjectDetail') && cfg.params?.projectId === meegleProject.id) {
         return { data: { data: { project: { workItemId: meegleProject.id, source: 'meegle' },
-          nodes: [syncedNode], availableArtifacts: [] } } };
+          nodes: [syncedNode, {
+            projectWorkItemId: meegleProject.id, nodeKey: 'node_4_9', name: '详设方案评审', stageKey: 'develop',
+            stageLabel: '开发', nodeType: 'gate', source: 'meegle', lockVersion: passed ? 3 : 2,
+            criteria: [{ nodeKey: 'node_4_9', itemKey: 'local_check', title: '本地审查项',
+              checkMode: 'manual', verdict: passed ? 'pass' : 'pending' }],
+          }], availableArtifacts: [] } } };
       }
       if (url.includes('ipdProjectDetail')) {
         return {

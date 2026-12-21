@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
 import {
-  AI_PREREVIEW_STAGE_CODES,
+  REVIEW_NODE_OPTIONS, AI_PREREVIEW_STAGE_LABELS, isReviewNodeKey, reviewNodeFor,
   type AiPrereviewProjectOption,
   type AiPrereviewStageCode,
 } from '../../shared/ai-prereview/index';
@@ -22,19 +22,6 @@ export interface AiPrereviewStageResolution {
   requiresManualSelection: boolean;
   reason?: string;
 }
-
-const STAGE_LABELS: Record<AiPrereviewStageCode, string> = {
-  CDCP: 'CDCP · 市场/概念决策评审',
-  TR1: 'TR1 · 需求技术评审',
-  TR2: 'TR2 · 总设计方案评审',
-  PDCP: 'PDCP · 研发决策评审',
-  TR3: 'TR3 · 详细设计方案评审',
-  TR4: 'TR4 · EVT 原型机评审',
-  TR4A: 'TR4A · EVT 样机验证评审',
-  TR5: 'TR5 · DVT 研发交付评审',
-  TR6: 'TR6 · PVT 小批试产评审',
-  GA: 'GA · MP 量产发布评审',
-};
 
 const NATIVE_NODE_KEY_STAGE_MAP: Readonly<Record<string, AiPrereviewStageCode>> = {
   gate_cdcp: 'CDCP',
@@ -62,6 +49,7 @@ export function resolveAiPrereviewStageCode(
   input: ResolveAiPrereviewStageInput,
 ): AiPrereviewStageResolution {
   const key = (input.nodeKey ?? '').trim().toLowerCase();
+  if (isReviewNodeKey(key)) return { stageCode: key, requiresManualSelection: false };
   const code = (input.nodeCode ?? '').trim().toUpperCase();
   const rawName = (input.rawNodeName ?? '').trim();
   const title = (input.nodeTitle ?? '').trim();
@@ -75,7 +63,7 @@ export function resolveAiPrereviewStageCode(
     return {
       stageCode: null,
       requiresManualSelection: true,
-      reason: '节点「TR5A / PVT 小批试产」不在预审固定枚举内，请手动选择目标预审阶段（如 TR6）后发起预审',
+      reason: '节点「TR5A / PVT 小批试产」不在预审固定枚举内，请手动选择目标预审阶段后发起预审',
     };
   }
   if (key === 'gate_charter' || hasExactToken(fullText, 'DCP0') || hasExactToken(fullText, 'CHARTER')) {
@@ -264,7 +252,7 @@ export function FlowNodeAiPrereviewBox({
           <Sparkles size={14} style={{ color: 'var(--cs-brand)' }} aria-hidden="true" />
           <span className="cs-node-name">
             {effectiveStageCode
-              ? `AI 评审预审（${effectiveStageCode} · 6 源零幻觉核验）`
+              ? `AI 评审预审（${AI_PREREVIEW_STAGE_LABELS[reviewNodeFor(effectiveStageCode)]}）`
               : 'AI 评审预审（需手动选择目标阶段）'}
           </span>
         </div>
@@ -291,7 +279,7 @@ export function FlowNodeAiPrereviewBox({
         <div className="cs-node-meta" style={{ marginTop: 4 }}>
           {resolution.requiresManualSelection
             ? resolution.reason
-            : `针对当前项目（${projectCode}）的 ${effectiveStageCode} 关口自动核验 9 项否决要素、交付件与同库 PLM 风险，并生成一页纸高管简报。`}
+            : `针对当前项目（${projectCode}）的评审清单核验否决项及常规审查项，并生成一页纸高管简报。`}
         </div>
       ) : (
         <div style={{ marginTop: 10 }} data-node-ai-prereview-panel="true">
@@ -327,7 +315,7 @@ export function FlowNodeAiPrereviewBox({
                   }}
                   options={[
                     { value: '', label: '-- 请选择目标预审阶段 --' },
-                    ...AI_PREREVIEW_STAGE_CODES.map((sc) => ({ value: sc, label: STAGE_LABELS[sc] })),
+                    ...REVIEW_NODE_OPTIONS,
                   ]}
                 />
               </label>
@@ -346,7 +334,7 @@ export function FlowNodeAiPrereviewBox({
             />
           ) : (
             <div className="cs-node-meta" data-ai-prereview-awaiting-stage="true">
-              请先在上方下拉框中明确选择目标预审阶段，再执行 6 源零幻觉核验（禁止静默误判阶段）。
+              请先在上方下拉框中明确选择目标预审阶段，再执行预审。
             </div>
           )}
         </div>

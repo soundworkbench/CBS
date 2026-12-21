@@ -1,3 +1,4 @@
+import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -6,7 +7,7 @@ import type { APIClientLike } from '@nocobase/client';
 import {
   AI_PREREVIEW_RUN_MODE_LABELS,
   AI_PREREVIEW_RUN_MODES,
-  AI_PREREVIEW_STAGE_CODES,
+  REVIEW_NODE_OPTIONS, reviewNodeFor, isReviewNodeKey, AI_PREREVIEW_VERDICT_LABELS,
   AI_PREREVIEW_STAGE_LABELS,
   type AiPrereviewDimensionSummary,
   type AiPrereviewEvidenceStatus,
@@ -57,6 +58,7 @@ export interface AiPrereviewPanelProps {
   initialProjectCode?: string;
   lockedProjectId?: string;
   readOnly?: boolean;
+  initialNodeKey?: string;
   initialStageCode?: AiPrereviewStageCode;
   projects?: AiPrereviewProjectOption[];
   onToast?: (msg: string) => void;
@@ -68,7 +70,8 @@ export function AiPrereviewPanel({
   initialProjectCode = '',
   lockedProjectId,
   readOnly = false,
-  initialStageCode = 'TR5',
+  initialNodeKey,
+  initialStageCode = 'node_1_13',
   projects: initialProjects,
   onToast,
 }: AiPrereviewPanelProps) {
@@ -79,8 +82,12 @@ export function AiPrereviewPanel({
   const [selectedProjectCode, setSelectedProjectCode] = useState(initialProjectCode);
   const targetCode = (lockedProjectId ?? selectedProjectCode).trim();
   const targetProject = projects.find(p => p.project_code === targetCode);
-  const isReadOnly = readOnly || targetProject?.source === 'meegle';
-  const [selectedStageCode, setSelectedStageCode] = useState<AiPrereviewStageCode>(initialStageCode);
+  const { capabilities } = useWorkbenchCapabilities();
+  const withProvider = useHasAccessControlProvider();
+  const isReadOnly = readOnly || (withProvider && !capabilities.canWriteWorkbench);
+  const [selectedStageCode, setSelectedStageCode] = useState<AiPrereviewStageCode>(
+    initialNodeKey && isReviewNodeKey(initialNodeKey) ? initialNodeKey : reviewNodeFor(initialStageCode),
+  );
   const [runMode, setRunMode] = useState<AiPrereviewRunMode>('deterministic_audit');
 
   const [history, setHistory] = useState<AiPrereviewRunRecord[]>([]);
@@ -130,6 +137,7 @@ export function AiPrereviewPanel({
       setErrorMsg('预审记录不属于当前项目');
       return false;
     }
+    setFindingFilter('ALL');
     setActiveRun(res.run);
     setBriefMarkdown(res.briefMarkdown);
     setBriefSafeText(res.briefSafeText);
@@ -157,7 +165,7 @@ export function AiPrereviewPanel({
       });
       if (!showBrief(res)) return;
       onToast?.(
-        `预审完成：${res.run.project_code} ${res.run.stage_code}（就绪分 ${res.run.readiness_score}/100）`,
+        `预审完成：${res.run.project_code} ${AI_PREREVIEW_STAGE_LABELS[res.run.stage_code]}（就绪分 ${res.run.readiness_score}/100）`,
       );
       await loadHistory();
     } catch (err) {
@@ -211,7 +219,7 @@ export function AiPrereviewPanel({
               基准产品 AI 评审预审与一页纸高管简报引擎
             </h2>
             <p style={{ margin: '4px 0 0', fontSize: 12, color: TEXT_MUTED }}>
-              100% 实查现网 6 大 IPD + PLM 库表证据，逐条核验 PMO 9 条一票否决护栏，每条结论附真实表与行溯源。
+              逐项核验所选节点的评审清单，按否决项和常规审查项阈值生成结论。预审仅在工作台留痕。
             </p>
           </div>
           {isReadOnly ? (
@@ -276,7 +284,7 @@ export function AiPrereviewPanel({
               style={INPUT_STYLE}
               value={selectedStageCode}
               onValueChange={(nextValue) => setSelectedStageCode(nextValue as AiPrereviewStageCode)}
-              options={AI_PREREVIEW_STAGE_CODES.map((code) => ({ value: code, label: AI_PREREVIEW_STAGE_LABELS[code] }))}
+              options={REVIEW_NODE_OPTIONS}
             />
           </label>
 
@@ -352,10 +360,10 @@ export function AiPrereviewPanel({
                 }}
               >
                 <TrafficLightDot color={verdictTheme.dot} />
-                {verdictTheme.shortLabel}
+                {isReviewNodeKey(activeRun.stage_code) ? AI_PREREVIEW_VERDICT_LABELS[activeRun.overall_verdict] : verdictTheme.shortLabel}
               </span>
               <span style={{ fontSize: 13, fontWeight: 600, color: TEXT_PRIMARY }}>
-                {activeRun.project_name || activeRun.project_code} · {activeRun.stage_code}
+                {activeRun.project_name || activeRun.project_code} · {AI_PREREVIEW_STAGE_LABELS[activeRun.stage_code] ?? activeRun.stage_code}
               </span>
             </div>
 
@@ -385,7 +393,7 @@ export function AiPrereviewPanel({
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: 11, color: TEXT_MUTED }}>必交件缺阻</div>
+                <div style={{ fontSize: 11, color: TEXT_MUTED }}>{isReviewNodeKey(activeRun.stage_code) ? '待核验' : '必交件缺阻'}</div>
                 <div
                   data-testid="ai-prereview-missing-count"
                   style={{
@@ -395,7 +403,7 @@ export function AiPrereviewPanel({
                     color: activeRun.mandatory_missing_count > 0 ? 'var(--cs-warning-fg)' : 'var(--cs-success-fg)',
                   }}
                 >
-                  {activeRun.mandatory_missing_count}
+                  {isReviewNodeKey(activeRun.stage_code) ? dimensions[0]?.warningCount : activeRun.mandatory_missing_count}
                 </div>
               </div>
             </div>

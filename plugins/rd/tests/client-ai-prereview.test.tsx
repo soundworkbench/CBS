@@ -235,7 +235,7 @@ describe('Wave 3C Lane H — AiPrereviewPanel Behavior & API Client', () => {
     expect(runSpy).toHaveBeenCalledWith({
       project_id: 101,
       project_code: 'PRJ-GRID8711',
-      stage_code: 'PDCP',
+      stage_code: 'node_3_22',
       run_mode: 'deterministic_audit',
     });
     expect(toastSpy).toHaveBeenCalled();

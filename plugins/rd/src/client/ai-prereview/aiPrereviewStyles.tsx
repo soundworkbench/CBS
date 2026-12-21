@@ -66,10 +66,19 @@ export const BTN_SECONDARY_STYLE: React.CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
+const warningTheme = {
+  dot: 'var(--cs-warning-fg)', bg: 'var(--cs-warning-bg)', border: 'var(--border)', text: 'var(--cs-warning-fg)',
+};
+const failureTheme = {
+  dot: 'var(--cs-danger-fg)', bg: 'var(--cs-danger-bg)', border: 'var(--border)', text: 'var(--cs-danger-fg)',
+};
+
 export const VERDICT_THEME: Record<
   AiPrereviewVerdict,
   { dot: string; bg: string; border: string; text: string; shortLabel: string }
 > = {
+  pending: { ...warningTheme, shortLabel: '待补核验' },
+  failed: { ...failureTheme, shortLabel: '评审不通过' },
   ready: {
     dot: 'var(--cs-success-fg)',
     bg: 'var(--cs-success-bg)',
@@ -77,20 +86,8 @@ export const VERDICT_THEME: Record<
     text: 'var(--cs-success-fg)',
     shortLabel: '绿灯 · 准予上会',
   },
-  conditional_pass: {
-    dot: 'var(--cs-warning-fg)',
-    bg: 'var(--cs-warning-bg)',
-    border: 'var(--border)',
-    text: 'var(--cs-warning-fg)',
-    shortLabel: '黄灯 · 有条件推进',
-  },
-  veto_blocked: {
-    dot: 'var(--cs-danger-fg)',
-    bg: 'var(--cs-danger-bg)',
-    border: 'var(--border)',
-    text: 'var(--cs-danger-fg)',
-    shortLabel: '红灯 · 一票否决阻断',
-  },
+  conditional_pass: { ...warningTheme, shortLabel: '黄灯 · 有条件推进' },
+  veto_blocked: { ...failureTheme, shortLabel: '红灯 · 一票否决阻断' },
 };
 
 export const SEVERITY_THEME: Record<

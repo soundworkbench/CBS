@@ -39,7 +39,6 @@ import {
 } from './errors';
 import {
   CANONICAL_NINE_VETOS,
-  assertPrereviewWritable,
   loadProjectOptions,
   normalizeRunRecord,
   parseAndValidateRunInput,
@@ -70,6 +69,11 @@ const DIMENSION_TABLES: Record<AiPrereviewDimensionKey, string[]> = {
   certs_compat: ['rd_plm_compliance_certs', 'rd_plm_hw_fw_compat'],
   workflow_nodes: ['rd_workflow_nodes'],
 };
+
+function normalizeStage(value: string) {
+  const code = value.trim();
+  return /^node_/i.test(code) ? code.toLowerCase() : code.toUpperCase();
+}
 
 function resolveDb(pluginOrDb: AiPrereviewPluginLike): Database {
   if (pluginOrDb && typeof pluginOrDb === 'object' && 'db' in pluginOrDb && pluginOrDb.db) {
@@ -222,6 +226,7 @@ export function createAiPrereviewActions(
         assertAiPrereviewRole(actor, AI_PREREVIEW_RUN_ROLES, '执行实时阶段预审');
 
         const body = getRequestBody(ctx);
+        const stage = body.stage_code ?? getQueryString(ctx, 'stage_code') ?? getQueryString(ctx, 'stageCode');
         const rawInput: AiPrereviewRunInput = {
           project_id:
             (body.project_id as number | string | undefined) ??
@@ -231,12 +236,8 @@ export function createAiPrereviewActions(
             (body.project_code as string | undefined) ??
             getQueryString(ctx, 'project_code') ??
             getQueryString(ctx, 'projectCode'),
-          stage_code: ((body.stage_code ??
-            getQueryString(ctx, 'stage_code') ??
-            getQueryString(ctx, 'stageCode') ??
-            '') as string)
-            .trim()
-            .toUpperCase() as AiPrereviewRunInput['stage_code'],
+          stage_code: (typeof stage === 'string' ? normalizeStage(stage) : stage) as AiPrereviewRunInput['stage_code'],
+          nodeKey: (body.nodeKey ?? getQueryString(ctx, 'nodeKey')) as AiPrereviewRunInput['nodeKey'],
           run_mode: (body.run_mode ??
             getQueryString(ctx, 'run_mode') ??
             'deterministic_audit') as AiPrereviewRunInput['run_mode'],
@@ -249,7 +250,7 @@ export function createAiPrereviewActions(
         // 1. Validate schema & resolve unique canonical project BEFORE single-flight/cache keying
         const parsed = parseAndValidateRunInput(rawInput);
         const project = await resolveTargetProject(db, parsed.project_id, parsed.project_code);
-        assertPrereviewWritable(project);
+
 
         const now = Date.now();
         pruneReplayCache(now);
@@ -269,7 +270,7 @@ export function createAiPrereviewActions(
         }
 
         // 3. Canonical single-flight key coalesces concurrent identical audits regardless of id/code spelling
-        const flightKey = `flight:${project.canonicalKey}:${parsed.stage_code}:${parsed.run_mode}`;
+        const flightKey = `flight:${actor.userId}:${project.canonicalKey}:${parsed.stage_code}:${parsed.run_mode}`;
         let sharedPromise = inFlightRuns.get(flightKey);
         const isLeader = !sharedPromise;
         if (!sharedPromise) {
@@ -330,7 +331,7 @@ export function createAiPrereviewActions(
           else where.project_code = filterProjectId.trim();
         }
         if (filterProjectCode) where.project_code = filterProjectCode.trim();
-        if (filterStage && filterStage !== 'ALL') where.stage_code = filterStage.trim().toUpperCase();
+        if (filterStage && filterStage !== 'ALL') where.stage_code = normalizeStage(filterStage);
         if (filterVerdict && filterVerdict !== 'ALL') where.overall_verdict = filterVerdict.trim();
 
         const [runsRes, countedTotal, projects] = await Promise.all([
@@ -392,7 +393,7 @@ export function createAiPrereviewActions(
             else where.project_code = projectId.trim();
           }
           if (projectCode) where.project_code = projectCode.trim();
-          if (stageCode) where.stage_code = stageCode.trim().toUpperCase();
+          if (stageCode) where.stage_code = normalizeStage(stageCode);
         } else {
           throw new AiPrereviewServiceError(
             'INVALID_INPUT',
