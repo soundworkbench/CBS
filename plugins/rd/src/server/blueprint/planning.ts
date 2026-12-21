@@ -5,6 +5,8 @@ const research = compare('传统创新管理系统', '云原生路标平台', '�
 export function planning() {
   return [
     feature('insights', '机会洞察', '建议清单', ['行动建议', '创意需求'],
+      'client/components/InsightsView.tsx',
+      { 信号归集: ['signals', 'ai-intelligence'], 建议转化: ['check'], 数据对账: ['reconcile'] },
       leaf('signals', '从外部情报生成行动建议', ['client-insight-actions.test.tsx', 'server-insight-actions.test.ts'],
         '建议可展开来源证据，外部未连接时明确仅使用本地信号。', '扫描已连接的情报源，打开证据，再断开来源重新扫描。', '不可把本地信号标成外部情报。',
         portfolio(
@@ -37,6 +39,8 @@ export function planning() {
     ),
 
     feature('plan-portfolio', '投资组合', '组合矩阵', ['组合分析'],
+      'client/product-hub/PlanRoadmapPortfolioViews.tsx',
+      { 组合权限: ['check'], 象限分析: ['score', 'drill'] },
       leaf('check', '隔离组合财务查询', ['client-product-hub.test.tsx', 'client-plan-span.test.tsx'],
         '工程角色不发起财务请求，气泡大小不再编码收入。', '以工程角色进入组合矩阵，核对请求和图例。', '不能从图形大小反推出金额。',
         portfolio(
@@ -61,6 +65,8 @@ export function planning() {
     ),
 
     feature('plan-roadmap', '产品路标', '版本时间线', ['版本', '依赖'],
+      'client/product-hub/PlanRoadmapPortfolioViews.tsx',
+      { 版本计划: ['check'], 依赖网络: ['milestones', 'cycles'] },
       leaf('check', '追踪产品线版本', 'client-product-hub.test.tsx',
         '路标按产品线展示版本时间线及依赖区域。', '加载含版本的产品线，在时间线上核对版本及依赖。', '版本须归属正确的产品线。',
         portfolio(
@@ -85,6 +91,8 @@ export function planning() {
     ),
 
     feature('plan-business-case', '商业论证', '论证台账', ['论证清单', '情景比较', '上市复盘'],
+      'client/product-hub/PlanningCases.tsx',
+      { 立项输入: ['ai-charter', 'ai-baff'], 财务基线: ['check', 'freeze'], 上市复盘: ['variance'] },
       leaf('check', '识别论证数据缺口', 'client-product-hub.test.tsx',
         '经营角色看到未接入提示，工程角色不能查询论证金额。', '用两种角色打开数据不全的论证，检查缺失字段和请求。', '缺失值不能当成零。',
         portfolio(
@@ -125,6 +133,20 @@ export function planning() {
     ),
 
     feature('plan-pre-research', '技术预研', '专题与文档', ['预研课题', '资料总库', '评审与专利'],
+      'client/pre-research/PreResearchWorkspace.tsx',
+      { 负责人身份: ['check', 'revoked'], 预研资料: ['report', 'original', 'reader', 'categories'], 成果转化: ['handoff', 'ai-feasibility'] },
+      leaf('revoked', '撤权后清除预研预览', 'client-pre-research.test.tsx',
+        '负责人资格失效时移除预览，并丢弃迟到的文档响应。', '挂起预览请求，撤权后返回原文，检查页面。', '不得恢复上一身份的文档。',
+        research('资料室收回借阅权，本台同时清空当前预览。', '在线协作撤销分享，本台丢弃旧授权下的请求结果。',
+          '智能资料库按身份检索，本台拒绝失效身份继续阅读。')),
+      leaf('reader', '在阅读页呈现报告表格', 'client-pre-research.test.tsx',
+        '报告表格和行内代码按结构展示。', '打开含表格、加粗和代码的报告，核对行列和格式。', '不能将原文作为可执行标记插入。',
+        research('传统报告保留表格版式，本台按行列显示。', '协作文档支持行内格式，本台分别渲染强调与代码。',
+          '知识片段支持结构化预览，本台避免暴露排版标记。')),
+      leaf('categories', '置顶关键报告分类', 'client-pre-research.test.tsx',
+        '可行性研究报告与交互总书优先展示。', '加载中英文分类混排的资料，核对显示顺序。', '不得覆盖原有中文分类。',
+        research('资料归档按分类排列，本台固定优先展示两类核心报告。', '在线目录支持多语分类，本台转换已知英文类别。',
+          '智能检索突出关键材料，本台保留未知类别的原名。')),
       leaf('check', '按唯一负责人动态挂载菜单', ['server-wiring-v2272.test.ts', 'server-pre-research.test.ts'],
         '服务端只为负责人追加预研入口，其他管理员也不能读取专题。', '分别以负责人和普通管理员加载菜单，再模拟目录查询失败。', '不得改写全局菜单或用角色标签替代本人核验。',
         research(

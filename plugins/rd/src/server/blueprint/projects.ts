@@ -7,6 +7,8 @@ const effort = compare('传统项目资源管理系统', '云端工时平台', '
 export function projects() {
   return [
     feature('projects', '项目清单', '项目看板', ['清单', '看板', '甘特图'],
+      'client/components/ProjectsView.tsx',
+      { 项目导航: ['check', 'views'], 项目快照: ['weekly', 'ai-dossier'], 流程裁剪: ['ai-flow'] },
       leaf('check', '限定成员可见项目', 'server-project-scope.test.ts',
         '明确的成员清单替代旧快照中的成员关系。', '以旧成员查询项目，再以不含该成员的新名单复查。', '不能沿用已被替换的成员资格。',
         delivery(
@@ -47,6 +49,20 @@ export function projects() {
     ),
 
     feature('tasks', '研发任务', '任务树与甘特图', ['任务清单', '项目排期'],
+      'client/ipd-ops/TasksWbsView.tsx',
+      { 任务分解: ['tree', 'check', 'cycle'], 排期管理: ['gantt', 'unscheduled', 'readonly'], 变更跟踪: ['ai-ripple'] },
+      leaf('cycle', '拒绝并发互设父任务', 'server-ipd-ops.test.ts',
+        '互为父项的两笔修改至多一笔生效。', '同项目并发互换两个独立任务的父项，重读任务树。', '祖先链不得形成环。',
+        delivery('传统计划按层级分解，本台检查完整祖先链。', '协作平台并发改派任务，本台串行核验父项变更。',
+          '智能计划维护依赖关系，本台阻止并发构成双向循环。')),
+      leaf('unscheduled', '标出未排期任务', 'client-tasks-schedule.test.tsx',
+        '缺日期的任务保留待排期标记。', '载入全部未排期的项目，检查时间轴和任务数。', '不得默认填入当天日期。',
+        delivery('计划表允许空日期，本台显式展示待排期。', '协作时间线区分已排与待排，本台保留未排项。',
+          '排程工具可预测工期，本台避免把估计日期写作计划日期。')),
+      leaf('readonly', '限制只读角色拖动排期条', 'client-tasks-schedule.test.tsx',
+        '只读成员可查看排期，不能通过排期条修改任务。', '以只读角色打开已排期项目，尝试编辑并检查请求。', '禁用写操作时不能隐藏计划日期。',
+        delivery('计划系统分开浏览和维护，本台限制排期条编辑。', '协作看板支持访阅，本台向只读角色展示完整日期。',
+          '自动排期可调整工期，本台要求写权限才能更改。')),
       leaf('tree', '展开 WBS 任务树', 'server-ipd-ops.test.ts',
         '任务树保留父子结构、层级和汇总提示。', '建立父项及两层子项，查询树并检查深度。', '不得形成祖先回环或超深分支。',
         delivery(
@@ -79,6 +95,8 @@ export function projects() {
     ),
 
     feature('risks', '项目风险', '风险台账', ['风险清单'],
+      'client/ipd-ops/RisksView.tsx',
+      { 风险评估: ['check', 'matrix'], 处置跟踪: ['version', 'convert'] },
       leaf('check', '查看风险缓解措施', 'client-wave2b-ipd8.test.tsx',
         '风险清单按级别和状态筛选并展示缓解措施。', '准备不同级别的风险，按级别和状态筛选并核对措施。', '同步只读字段不得被改写。',
         delivery(
@@ -110,6 +128,12 @@ export function projects() {
     ),
 
     feature('issues', '问题缺陷', '统一问题台账', ['软件缺陷', '硬件问题', '客诉'],
+      'client/ipd-ops/UnifiedIssuesView.tsx',
+      { 来源分流: ['unified', 'complaint'], 缺陷处置: ['check', 'ecr'], 复盘改进: ['ai-root-cause', 'ai-feedback'] },
+      leaf('ecr', '阻止重复创建变更申请', 'server-ipd-ops.test.ts',
+        '同一问题并发转变更时只关联一份申请。', '对同一缺陷同时发起两次转变更，核对关联单号。', '变更服务不可用时不得伪造单号。',
+        delivery('缺陷单回链变更申请，本台验证关联单号。', '协作系统支持跨单转化，本台对并发转换去重。',
+          '智能分派联动工程处置，本台在缺少变更服务时拒绝转换。')),
       leaf('unified', '分流三类问题并排除风险', 'client-wave2b-ipd8.test.tsx',
         '三合一视图区分软件缺陷、硬件问题和客诉，查询排除历史风险。', '加载混合来源，切换三类页签并核对请求及列表。', '风险不能混入问题统计。',
         delivery(
@@ -150,6 +174,20 @@ export function projects() {
     ),
 
     feature('tests', '测试验证', '执行与覆盖报表', ['测试计划', '用例库', '覆盖报告'],
+      'client/test-mgmt/TestMgmtView.tsx',
+      { 计划与用例: ['library', 'ai-rtm'], 测试执行: ['check', 'retest', 'requirement'], 覆盖分析: ['rtm', 'coverage', 'export'] },
+      leaf('requirement', '查看执行记录的需求编号', 'client-test-mgmt.test.tsx',
+        '执行抽屉显示当前用例关联的需求编号。', '打开关联两项需求的执行记录，核对返回编号。', '不能使用其他用例的需求。',
+        validation('测试记录关联需求，本台直接展示需求编号。', '云端执行器串联用例，本台在执行时保留需求线索。',
+          '智能追踪聚合测试上下文，本台以当前记录的关联为准。')),
+      leaf('coverage', '区分关联数与覆盖数', 'client-test-mgmt.test.tsx',
+        '仅有汇总时仍分别展示关联需求和已覆盖需求数量。', '输入关联数大于覆盖数的汇总，核对两项计数。', '有关联并不代表已覆盖。',
+        validation('传统报表统计关联量，本台拆分覆盖量。', '协作报表展示执行进度，本台保留未覆盖差额。',
+          '智能质量分析推算缺口，本台避免用关联数填补覆盖数。')),
+      leaf('export', '导出安全的覆盖报告', 'client-test-mgmt.test.tsx',
+        '导出时公式前缀按普通文本处理。', '准备含公式前缀的用例名，导出并核对 CSV 字段。', '不得执行用例名中的公式。',
+        validation('质量台账支持表格导出，本台处理公式前缀。', '在线报告支持离线分析，本台保留用例文本原意。',
+          '智能报表提取测试结论，本台在导出边界隔离公式。')),
       leaf('library', '从用例库批量加入计划', 'client-test-mgmt.test.tsx',
         '按目录筛选用例，可查看历史后批量加入计划。', '选择目录，打开用例历史，再多选加入目标计划。', '不能带入未选择的用例。',
         validation(
@@ -189,6 +227,8 @@ export function projects() {
     ),
 
     feature('reviews', '阶段评审', '评审节点', ['预审', '评审结论'],
+      'client/ipd-ops/ReviewsView.tsx',
+      { 评审准备: ['precheck', 'artifacts'], 签核资格: ['check'], 独立审视: ['ai-commercial', 'ai-technical', 'ai-final'] },
       leaf('precheck', '执行阶段预审', ['client-ai-prereview.test.tsx', 'client-prereview-stage.test.tsx'],
         '识别评审阶段后执行实时预审，歧义节点需人工选择。', '选择阶段冲突的旧节点，确认阶段后执行并查看报告。', '未知节点不得自动套用默认阶段。',
         delivery(
@@ -237,6 +277,12 @@ export function projects() {
     ),
 
     feature('schedule', '人员排期', '负荷矩阵', ['人员负荷', '基线偏差'],
+      'client/ipd-ops/ScheduleView.tsx',
+      { 负荷评估: ['capacity', 'check'], 计划基线: ['baseline', 'budget'] },
+      leaf('budget', '提交专业组产能预算', 'client-capacity-baseline.test.tsx',
+        '预算弹窗提交当前选中组和月份的产能。', '打开未配置单元格，填写预算并核对提交参数。', '不能将未配置视为零产能。',
+        effort('资源计划按月登记预算，本台定位到专业组。', '在线工时按团队汇总，本台区分预算和实际。',
+          '迭代看板提示产能缺口，本台从空白单元格直接配置。')),
       leaf('capacity', '查看专业组月度产能', 'client-capacity-baseline.test.tsx',
         '专业组按月显示人力负荷，未配置预算的格子有提示。', '打开热力图，选择未配置月份，录入人力预算。', '未配置不能解释为空闲。',
         effort(
@@ -261,6 +307,8 @@ export function projects() {
     ),
 
     feature('timesheet', '研发工时', '周填报表', ['日常填报', '月度汇总'],
+      'client/ipd-ops/TimesheetView.tsx',
+      { 工时填报: ['daily', 'check'], 个人可见范围: ['isolation'] },
       leaf('daily', '按日填报并保留工时草稿', 'client-ipd-ops.test.tsx',
         '轻量填报只开放许可字段，切到月度汇总再返回时保留草稿。', '选择项目和任务，输入当天工时后往返两个页签。', '切换汇总视图不能自动提交草稿。',
         effort(
