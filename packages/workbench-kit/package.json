@@ -6,7 +6,8 @@
   "files": ["src", "runtime.mjs", "THIRD_PARTY_NOTICES.md"],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --maxWorkers=2 --no-cache",
+    "test": "vitest run --no-cache",
+    "build:lab": "node scripts/build-lab.mjs",
     "build": "esbuild src/index.tsx src/runtime.ts src/patterns.tsx src/records.tsx src/viewer.ts src/table.tsx src/grid.tsx src/charts.tsx src/blueprint/index.ts --bundle --packages=external --outdir=dist --splitting --format=esm --platform=browser --target=es2020"
   },
   "exports": {

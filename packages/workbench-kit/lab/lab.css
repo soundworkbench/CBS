@@ -1,0 +1,95 @@
+@import "../src/theme.css";
+@import "../src/patterns.css";
+@import "../src/primitives.css";
+@import "../src/records.css";
+@import "../src/blueprint/blueprint.css";
+
+/* Standalone host values. The kit supplies component styles and semantic aliases. */
+:root {
+  color-scheme: light;
+  --sw-surface: white;
+  --sw-text: color-mix(in srgb, midnightblue 28%, black);
+  --sw-accent: slateblue;
+  --sw-success: seagreen;
+  --sw-danger: crimson;
+  --sw-warning: saddlebrown;
+  --sw-muted-text: color-mix(in srgb, var(--sw-text) 64%, var(--sw-surface));
+  --sw-muted-surface: color-mix(in srgb, var(--sw-text) 3%, var(--sw-surface));
+  --sw-hover: color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface));
+  --sw-border: color-mix(in srgb, var(--sw-text) 15%, var(--sw-surface));
+  --sw-backdrop: color-mix(in srgb, midnightblue 12%, color-mix(in srgb, black 32%, transparent));
+}
+
+:root:is([data-theme="dark"], .dark) {
+  color-scheme: dark;
+  --sw-surface: color-mix(in srgb, darkslategray 36%, black);
+  --sw-muted-surface: color-mix(in srgb, var(--sw-surface) 72%, black);
+  --sw-text: whitesmoke;
+  --sw-accent: color-mix(in srgb, mediumpurple 58%, white);
+  --sw-success: mediumaquamarine;
+  --sw-danger: lightpink;
+  --sw-warning: sandybrown;
+}
+
+:root[data-density="compact"] {
+  --sw-page-pad-y: 12px;
+  --sw-page-pad-x: 16px;
+  --sw-section-gap: 10px;
+  --sw-card-toolbar-pad-y: 10px;
+  --sw-card-toolbar-pad-x: 12px;
+}
+
+body {
+  margin: 0;
+  background: var(--sw-muted-surface);
+  color: var(--sw-text);
+  font: 14px/1.5 system-ui, sans-serif;
+}
+
+.lab-skip { position: absolute; top: -5rem; padding: 8px; color: var(--sw-accent); background: var(--sw-surface); }
+.lab-skip:focus { top: 0; }
+.lab-width { max-width: 1440px; margin-inline: auto; }
+.lab-bar { background: var(--sw-surface); border-bottom: 1px solid var(--sw-border); }
+.lab-tools, .lab-row, .lab-brand { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lab-tools { padding: 12px var(--sw-page-pad-x); box-sizing: border-box; gap: 12px 24px; }
+.lab-tools > *, .lab-preferences > * { min-width: 0; }
+.lab-brand { font-size: 16px; }
+.lab-brand svg { color: var(--sw-accent); }
+.lab-preferences { margin-inline-start: auto; }
+.lab-pad { padding: var(--sw-card-toolbar-pad); }
+.lab-stack, .lab-pair, .lab-states { display: grid; gap: var(--sw-section-gap); grid-template-columns: minmax(0, 1fr); }
+.lab-stack { align-content: start; }
+.lab-field { display: grid; gap: 8px; align-content: start; }
+.lab-form { margin-top: var(--sw-section-gap); }
+.lab-error { color: var(--sw-danger); }
+.lab-note { color: var(--sw-muted-text); }
+.lab-search { max-width: 272px; }
+.lab-ledger { white-space: nowrap; }
+.lab-ledger tbody { cursor: pointer; }
+
+/* Inline menu normally gets its utility styles from the host. */
+.lab-width [data-slot="dropdown-menu-content"] {
+  z-index: 10;
+  padding: 4px;
+  min-width: 8rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 8px;
+  background: var(--sw-surface);
+  box-shadow: var(--sw-shadow-sm);
+}
+.lab-width [data-slot="stage-kanban-move-option"] { padding: 6px 8px; cursor: pointer; }
+.lab-width [data-slot="stage-kanban-move-option"][data-highlighted] { background: var(--sw-hover); }
+
+@media (min-width: 640px) {
+  .lab-states { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 960px) {
+  .lab-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1120px) {
+  .lab-states { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  :root { --sw-page-pad-x: 12px; }
+  .lab-preferences { margin-inline-start: 0; }
+}
