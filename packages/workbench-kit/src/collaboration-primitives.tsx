@@ -3,7 +3,7 @@ import {
   Activity,
   ArrowRight,
   ArrowRightLeft,
-  AtSign,
+  Check,
   CheckCircle2,
   CornerDownLeft,
   FileText,
@@ -258,7 +258,7 @@ const MENTION_COMPOSER_COPY: Record<CollaborationLocale, MentionComposerLabels> 
   'zh-CN': {
     placeholder: '输入评论内容，输入 @ 可提及同事',
     submit: '发送评论',
-    submitting: '发送中...',
+    submitting: '发送中…',
     shortcutHint: 'Ctrl/Cmd + Enter 发送',
     emptyCandidates: '未找到匹配的同事',
     mentionListLabel: '提及同事候选列表',
@@ -268,7 +268,7 @@ const MENTION_COMPOSER_COPY: Record<CollaborationLocale, MentionComposerLabels> 
   'en-US': {
     placeholder: 'Write a comment, type @ to mention a teammate',
     submit: 'Post comment',
-    submitting: 'Posting...',
+    submitting: 'Posting…',
     shortcutHint: 'Ctrl/Cmd + Enter to post',
     emptyCandidates: 'No matching members',
     mentionListLabel: 'Mention candidates',
@@ -322,6 +322,7 @@ export function MentionComposer({
   }
 
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null)
+  const selectedOption = React.useRef<HTMLButtonElement | null>(null)
   const pendingSelectionRef = React.useRef<{ value: string; caret: number } | null>(null)
   const listboxId = React.useId()
   const mountedRef = React.useRef(true)
@@ -460,6 +461,7 @@ export function MentionComposer({
   }, [activeMentions, canSubmit, candidates, onSubmit, value])
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault()
       setTrigger(null)
@@ -515,6 +517,15 @@ export function MentionComposer({
     ? filteredCandidates[activeIndex]
     : undefined
 
+  useIsomorphicLayoutEffect(() => {
+    const option = selectedOption.current
+    const list = option?.parentElement
+    if (!option || !list) return
+    const bottom = option.offsetTop + option.offsetHeight
+    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight
+  }, [activeCandidate?.id, activeIndex])
+
   return (
     <div
       data-slot="mention-composer"
@@ -525,6 +536,8 @@ export function MentionComposer({
       <div className="sw-mention-input-wrap">
         <textarea
           ref={textareaRef}
+          autoComplete="off"
+          aria-autocomplete="list"
           data-slot="mention-textarea"
           className="sw-mention-textarea"
           value={value}
@@ -539,6 +552,7 @@ export function MentionComposer({
             activeCandidate ? `${listboxId}-opt-${activeCandidate.id}` : undefined
           }
           aria-invalid={isOverLimit ? 'true' : undefined}
+          aria-describedby={maxLength != null ? `${listboxId}-count` : undefined}
           onChange={handleTextChange}
           onKeyDown={handleKeyDown}
           onClick={handleCaretSync}
@@ -572,6 +586,8 @@ export function MentionComposer({
                 return (
                   <button
                     key={candidate.id}
+                    ref={isActive ? selectedOption : undefined}
+                    tabIndex={-1}
                     id={`${listboxId}-opt-${candidate.id}`}
                     type="button"
                     role="option"
@@ -596,6 +612,7 @@ export function MentionComposer({
                         </span>
                       )}
                     </span>
+                    {isActive && <Check className="sw-mention-check" size={15} aria-hidden />}
                   </button>
                 )
               })
@@ -607,12 +624,13 @@ export function MentionComposer({
       <div className="sw-mention-footer" data-slot="mention-footer">
         <div className="sw-mention-hints">
           <span className="sw-mention-hint">
-            <AtSign size={12} aria-hidden />
+            <CornerDownLeft size={13} aria-hidden />
             <span>{copy.shortcutHint}</span>
           </span>
           {maxLength != null && (
             <span
               data-slot="mention-char-count"
+              id={`${listboxId}-count`}
               data-exceeded={isOverLimit ? 'true' : undefined}
               className={cn('sw-mention-char-count', isOverLimit && 'sw-mention-char-count-over')}
             >
@@ -924,6 +942,7 @@ export function CommentThread({
                 key={comment.id}
                 data-slot="comment-item"
                 data-comment-id={comment.id}
+                data-reply={comment.replyTo ? 'true' : undefined}
                 data-mentioned-me={isMentionedMe ? 'true' : undefined}
                 className={cn('sw-comment-card', isMentionedMe && 'sw-comment-card-mentioned')}
               >

@@ -24,6 +24,8 @@ import { ViewModeToggle, type ViewMode } from './visual-primitives'
 
 export * from './heatmap-matrix'
 export * from './gantt-timeline'
+export * from './property-grid'
+export * from './field-diff'
 
 /* -------------------------------------------------------------------------- */
 /*  Shared helpers                                                            */
