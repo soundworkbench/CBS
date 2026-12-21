@@ -410,6 +410,7 @@ export interface ConfirmDangerDialogProps {
   /** Required quantified impact explanation displayed prominently before confirmation. */
   impactSummary: string
   confirmLabel?: string
+  impactCount?: number
   cancelLabel?: string
   onConfirm(): void | Promise<void>
   loading?: boolean
@@ -423,6 +424,7 @@ export function ConfirmDangerDialog({
   description,
   impactSummary,
   confirmLabel = '确认删除',
+  impactCount,
   cancelLabel = '取消',
   onConfirm,
   loading = false,
@@ -432,7 +434,6 @@ export function ConfirmDangerDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
         data-slot="confirm-danger-dialog"
-        {...(description == null ? { 'aria-describedby': undefined } : {})}
         className={cn('sw-confirm-danger-dialog', className)}
       >
         <AlertDialogHeader>
@@ -440,23 +441,26 @@ export function ConfirmDangerDialog({
             <AlertTriangle size={18} aria-hidden className="sw-confirm-danger-icon" />
             <span>{title}</span>
           </AlertDialogTitle>
-          {description != null && (
-            <AlertDialogDescription>{description}</AlertDialogDescription>
-          )}
         </AlertDialogHeader>
-        <div role="note" data-slot="confirm-danger-impact" className="sw-confirm-danger-impact">
-          {impactSummary}
-        </div>
+        <AlertDialogDescription asChild>
+          <div>
+            {description != null && <div className="sw-confirm-danger-description">{description}</div>}
+            <div role="note" data-slot="confirm-danger-impact" className="sw-confirm-danger-impact">
+              {impactSummary}
+            </div>
+          </div>
+        </AlertDialogDescription>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction asChild data-variant="destructive">
             <Button
               variant="destructive"
               data-slot="confirm-danger-action"
+              aria-busy={loading}
               disabled={loading}
               onClick={onConfirm}
             >
-              {confirmLabel}
+              {confirmLabel}{impactCount != null && ` ${impactCount} 项`}
             </Button>
           </AlertDialogAction>
         </AlertDialogFooter>

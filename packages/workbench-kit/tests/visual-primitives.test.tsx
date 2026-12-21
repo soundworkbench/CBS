@@ -357,3 +357,46 @@ it('renders EncryptedFallbackCard states and enforces semantic CSS tokens withou
   expect(css).toMatch(/\.sw-fallback-card\s*\{[^}]*border:\s*1px solid var\(--border/s)
   expect(css).not.toMatch(/\.sw-fallback-card\s*\{[^}]*dashed/s)
 })
+
+it('keeps inline status by default and suppresses only duplicate prefixes and nonpositive summaries', () => {
+  const item: VisualAssetItem = {
+    id: 'instrument', title: 'RD-101 激光测距模块', subtitle: 'RD-101', assetKind: 'image',
+    statusLabel: '在售', statusTone: 'ok',
+    summaryBadges: [{ label: '在售', count: 0 }, { label: '停产', count: -1 }],
+  }
+  const { container, rerender } = render(<VisualThumbnailCard {...item} />)
+  expect(screen.getByText('在售').closest('[data-slot="visual-thumbnail-content"]')).toBeTruthy()
+  expect(screen.getByText('RD-101')).toBeTruthy()
+  expect(container.querySelector('[data-slot="visual-thumbnail-summary"]')).toBeNull()
+
+  rerender(<VisualThumbnailCard {...item} hideDuplicateSubtitle statusPlacement="media-corner"
+    summaryBadges={[...item.summaryBadges!, { label: '试产', count: 2, tone: 'info' }]} />)
+  expect(container.querySelector('[data-slot="visual-thumbnail-subtitle"]')).toBeNull()
+  expect(screen.getByText('在售').closest('[data-slot="visual-thumbnail-media"]')).toBeTruthy()
+  expect(screen.getByText('试产 2').dataset.tone).toBe('info')
+  expect(container.textContent).not.toMatch(/停产|在售 0/)
+  rerender(<VisualThumbnailCard {...item} subtitle="激光测距模块" hideDuplicateSubtitle />)
+  expect(container.querySelector('[data-slot="visual-thumbnail-subtitle"]')?.textContent).toBe('激光测距模块')
+})
+
+it('keeps title and action buttons independent of keyboard and pointer selection', async () => {
+  const user = userEvent.setup()
+  const select = vi.fn()
+  const edit = vi.fn()
+  const title = vi.fn()
+  render(<VisualThumbnailCard id="module" title="测距仪" assetKind="image" onSelect={select}
+    onTitleClick={title} actions={<button type="button" onClick={edit}>编辑</button>} />)
+  const trigger = screen.getByRole('button', { name: '打开 测距仪' })
+  expect(trigger.querySelector('button')).toBeNull()
+  await user.click(screen.getByRole('button', { name: '测距仪' }))
+  expect(title).toHaveBeenCalledOnce()
+  await user.tab()
+  await user.keyboard('{Enter}')
+  expect(edit).toHaveBeenCalledOnce()
+  expect(select).not.toHaveBeenCalled()
+  trigger.focus()
+  await user.keyboard('{Enter} ')
+  await user.click(screen.getByRole('article'))
+  expect(select).toHaveBeenCalledTimes(3)
+  expect(select).toHaveBeenLastCalledWith('module')
+})

@@ -2,6 +2,7 @@
 @import "../src/patterns.css";
 @import "../src/primitives.css";
 @import "../src/records.css";
+@import "../src/cards.css";
 @import "../src/blueprint/blueprint.css";
 
 .sw-lab-root {
@@ -99,6 +100,18 @@ body {
   .lab-delivery .lab-pad { overflow-x: auto; }
   .lab-delivery .sw-trend-chart { min-width: 420px; }
 }
+
+.lab-pending .sw-pending-card { flex: 1 1 240px; }
+.lab-catalog.sw-visual-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 275px), 1fr)); }
+.lab-catalog .sw-visual-card-title [translate="no"] { color: var(--sw-accent); }
+.lab-catalog .sw-visual-card-actions [data-slot="button"] {
+  height: 26px;
+  padding-inline: 8px;
+  color: var(--sw-accent);
+}
+.lab-catalog .sw-visual-card-meta-label { padding-inline-end: 6px; border-inline-end: 1px solid var(--sw-border); }
+.lab-catalog .sw-visual-card-meta-value { padding-inline-start: 3px; }
+.lab-width:has(.lab-catalog) { gap: 14px; padding-block: 18px; }
 
 .lab-ledger { white-space: nowrap; }
 .lab-ledger :is(th, td):first-child { padding-inline-start: var(--sw-card-toolbar-pad-x); }
