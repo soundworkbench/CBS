@@ -129,6 +129,25 @@ it('renders the dashboard chart, table and a collapsible four-level blueprint', 
   expect(screen.queryByText('订单拆分')).toBeNull()
 })
 
+it('shows all six months for four lines and updates the selected delivery note in sample C', () => {
+  openLab('page=sample-c&theme=dark&density=compact')
+  const matrix = screen.getByRole('table', { name: '各产线月度交付与良率热力矩阵' })
+  const table = within(matrix)
+  expect(screen.getByRole('table', { name: '各产品线交付量' }).compareDocumentPosition(matrix)
+    & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(matrix.compareDocumentPosition(screen.getByRole('treegrid')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(table.getAllByRole('rowheader')).toHaveLength(4)
+  expect(table.getAllByRole('columnheader')).toHaveLength(6)
+  expect(table.getAllByRole('button')).toHaveLength(24)
+  const note = within(matrix.closest('section')!).getByRole('status')
+  fireEvent.click(table.getByRole('button', { name: /温度校准.*3月/ }))
+  expect(table.getByRole('button', { pressed: true }).textContent).toBe('20 台 · 95.5%')
+  expect(note.textContent).toBe('温度校准 3月交付 20 台，占当月交付量的 21.3%，良率 95.5%。')
+  fireEvent.click(table.getByRole('button', { name: /光学测量.*6月/ }))
+  expect(table.getByRole('button', { pressed: true }).textContent).toBe('40 台 · 99.2%')
+  expect(note.textContent).toBe('光学测量 6月交付 40 台，占当月交付量的 35.1%，良率 99.2%。')
+})
+
 it('announces ledger counts and keeps the project drawer reachable from the keyboard after filtering', async () => {
   const user = userEvent.setup()
   openLab('page=sample-a&theme=dark&density=compact')

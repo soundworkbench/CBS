@@ -5,6 +5,7 @@ import {
 } from '../src/patterns'
 import { SystemBlueprintView, type BlueprintWorkbenchSpec } from '../src/blueprint'
 import { WorkbenchTrendChart } from '../src/charts'
+import { HeatmapMatrix, type HeatmapCell, type HeatmapCellContext, type HeatmapRow } from '../src/records'
 import { BarChart3, Boxes, Briefcase, ClipboardCheck } from '../src/shared-icons'
 
 const blueprint: BlueprintWorkbenchSpec = {
@@ -36,18 +37,54 @@ const blueprint: BlueprintWorkbenchSpec = {
   },
 }
 
-const months = [
-  { label: '1月', plan: 80, delivered: 72 }, { label: '2月', plan: 68, delivered: 64 },
-  { label: '3月', plan: 90, delivered: 94 }, { label: '4月', plan: 100, delivered: 96 },
-  { label: '5月', plan: 110, delivered: 104 }, { label: '6月', plan: 120, delivered: 114 },
-]
+// Each monthly pair contains the number delivered and the production yield (%).
+const production = [
+  { title: '光学测量', plan: 40, monthly: [[24, 97.5], [22, 97.8], [32, 98.4], [34, 98.6], [36, 99.1], [40, 99.2]] },
+  { title: '信号分析', plan: 32, monthly: [[20, 96.8], [18, 97.2], [26, 97.8], [26, 98.1], [28, 97.6], [30, 98.5]] },
+  { title: '温度校准', plan: 28, monthly: [[16, 97.2], [14, 96.4], [20, 95.5], [20, 96.7], [22, 97.3], [24, 97.9]] },
+  { title: '精密传感', plan: 20, monthly: [[12, 98.4], [10, 98.9], [16, 99.2], [16, 98.7], [18, 99.4], [20, 99.5]] },
+] as const
 
-const lines = [
-  { title: '光学测量', plan: 40, delivered: 40 },
-  { title: '信号分析', plan: 32, delivered: 30 },
-  { title: '温度校准', plan: 28, delivered: 24 },
-  { title: '精密传感', plan: 20, delivered: 20 },
-]
+const lines = production.map(({ title, plan, monthly }) => ({ title, plan, delivered: monthly[5][0] }))
+const months = [80, 68, 90, 100, 110, 120].map((plan, index) => ({
+  id: String(index + 1), label: `${index + 1}月`, plan,
+  delivered: production.reduce((sum, line) => sum + line.monthly[index]![0], 0),
+}))
+
+const yieldLegend = [
+  { level: 0, label: '<96%' }, { level: 1, label: '96–96.9%' }, { level: 2, label: '97–97.9%' },
+  { level: 3, label: '98–98.9%' }, { level: 4, label: '≥99%' },
+] as const
+
+const matrixRows: HeatmapRow[] = production.map(({ title, monthly }) => ({
+  id: title,
+  label: title,
+  cells: Object.fromEntries(monthly.map(([delivered, rate], index) => {
+    const month = months[index]!
+    const cell: HeatmapCell = {
+      value: rate,
+      display: `${delivered} 台 · ${rate.toFixed(1)}%`,
+      level: rate >= 99 ? 4 : rate >= 98 ? 3 : rate >= 97 ? 2 : rate >= 96 ? 1 : 0,
+      note: `${title} ${month.label}交付 ${delivered} 台，占当月交付量的 ${(100 * delivered / month.delivered).toFixed(1)}%，良率 ${rate.toFixed(1)}%。`,
+    }
+    return [month.id, cell]
+  })),
+}))
+
+function DeliveryMatrix() {
+  const [selection, setSelection] = React.useState<HeatmapCellContext>()
+  return (
+    <HeatmapMatrix
+      title="各产线月度交付与良率热力矩阵"
+      description={<span role="status">{selection?.cell.note ?? '每格显示交付台数和良率。选择单元格查看当月交付占比。'}</span>}
+      columns={months}
+      rows={matrixRows}
+      legend={yieldLegend}
+      selectedCell={selection}
+      onCellClick={setSelection}
+    />
+  )
+}
 
 const totals = lines.reduce((sum, row) => ({
   plan: sum.plan + row.plan, delivered: sum.delivered + row.delivered,
@@ -105,6 +142,7 @@ export function Dashboard() {
         </Table>
       </DataCard>
     </div>
+    <DeliveryMatrix />
     <SystemBlueprintView spec={blueprint} defaultTab="map" />
   </>
 }
