@@ -1,11 +1,3 @@
-/* Wave 1 UI normalization primitives: Button sizes/variants, Badge, interactive StatCard, TrendChart.
- * Imported by workbench-shell and workbench-web after patterns.css to preserve
- * standalone plugin archive stability without mutating legacy controls.css/content.css. */
-
-:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"] {
-  border-radius: 6px;
-}
-
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="sm"] {
   height: 32px;
   padding-inline: 12px;
@@ -40,18 +32,10 @@
   box-shadow: none;
 }
 
-:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="secondary"]:hover:enabled {
-  background: color-mix(in srgb, var(--secondary, var(--sw-hover)) 82%, var(--foreground, var(--sw-text)));
-}
-
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="destructive"] {
   background: var(--destructive, var(--sw-danger));
   color: var(--destructive-foreground, var(--sw-primary-fg));
   border-color: transparent;
-}
-
-:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="destructive"]:hover:enabled {
-  background: color-mix(in srgb, var(--destructive, var(--sw-danger)) 90%, var(--background, var(--sw-surface)));
 }
 
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="link"] {
@@ -63,21 +47,9 @@
   text-underline-offset: 4px;
 }
 
-:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-variant="link"]:hover:enabled {
-  background: transparent;
-  text-decoration: underline;
-}
-
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="badge"] {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 500;
-  white-space: nowrap;
+  height: 22px;
+  font-variant-numeric: tabular-nums;
 }
 
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="badge"][data-variant="destructive"] {
@@ -93,7 +65,6 @@
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .sw-stat-card[data-interactive="true"]:hover:not(:disabled) {

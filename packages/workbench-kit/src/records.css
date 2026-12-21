@@ -40,6 +40,7 @@
 /* -------------------------------------------------------------------------- */
 
 .sw-rc-card {
+  font-variant-numeric: tabular-nums;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -49,7 +50,6 @@
   border-radius: 10px;
   background: var(--sw-surface);
   box-shadow: var(--sw-shadow-sm);
-  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
 .sw-rc-card[data-interactive="true"] {
@@ -268,6 +268,7 @@
 }
 
 .sw-rc-toolbar-right {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -277,7 +278,7 @@
 
 .sw-rc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 12px;
   width: 100%;
 }
@@ -285,6 +286,22 @@
 .sw-rc-list-wrap {
   width: 100%;
   min-width: 0;
+}
+
+.sw-rc-list-wrap .sw-table-frame {
+  border-radius: var(--radius, 10px);
+  box-shadow: var(--sw-shadow-sm);
+}
+
+.sw-rc-list-wrap tr[data-interactive] { cursor: pointer; }
+.sw-rc-list-wrap tr[data-interactive]:is(:focus-within, [data-selected="true"]) > :first-child {
+  box-shadow: inset 3px 0 var(--sw-info, var(--sw-accent));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sw-rc-list-wrap tr[data-interactive]:hover:not([data-selected="true"]) > :first-child {
+    box-shadow: inset 2px 0 color-mix(in srgb, var(--sw-info, var(--sw-accent)) 55%, transparent);
+  }
 }
 
 .sw-rc-state {
@@ -301,21 +318,8 @@
   text-align: center;
 }
 
-.sw-rc-state-loading {
-  align-items: stretch;
-  text-align: left;
-  padding: 20px;
-}
-
-.sw-rc-state-error {
-  flex-direction: row;
-  justify-content: space-between;
-  text-align: left;
-  padding: 14px 16px;
-  border-color: color-mix(in srgb, var(--sw-danger) 35%, var(--sw-border));
-  background: color-mix(in srgb, var(--sw-danger) 8%, var(--sw-surface));
-  color: var(--sw-danger);
-}
+.sw-rc-state > .sw-empty { min-height: 0; padding: 0; }
+.sw-rc-state-error > span { color: var(--sw-danger); }
 
 /* -------------------------------------------------------------------------- */
 /*  StageKanbanBoard                                                          */
@@ -708,6 +712,8 @@ button.sw-rc-stepper-node:focus-visible {
 }
 
 .sw-rc-related-list {
+  box-shadow: var(--sw-shadow-xs);
+  font-variant-numeric: tabular-nums;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--sw-border);
@@ -758,9 +764,10 @@ button.sw-rc-related-row:focus-visible {
 }
 
 .sw-rc-related-row-top {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   min-width: 0;
 }
 

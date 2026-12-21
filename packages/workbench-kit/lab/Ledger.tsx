@@ -1,8 +1,9 @@
 import * as React from 'react'
 import {
-  Button, Input, PageHeader, Select, StatusPill, Table, TableBody, TableCell,
+  Badge, Button, Input, PageHeader, Select, StatusPill, Table, TableBody, TableCell,
   TableHead, TableHeader, TableRow,
 } from '../src/patterns'
+import { ChevronRight, Search } from '../src/shared-icons'
 import { RecordCard, RecordCollectionView, RelatedRecordsSection } from '../src/records'
 
 const tones = { 进行中: 'info', 待评审: 'warn', 已完成: 'ok', 已暂停: 'danger' } as const
@@ -38,6 +39,7 @@ export function Ledger() {
   const [search, setSearch] = React.useState('')
   const [status, setStatus] = React.useState('')
   const query = search.trim().toLowerCase()
+  const hasFilters = Boolean(search || status)
   const visible = projects.filter(item => (!status || item.status === status) &&
     [item.code, item.title, item.team].some(field => field.toLowerCase().includes(query)))
   const reset = () => { setStatus(''); setSearch('') }
@@ -45,15 +47,18 @@ export function Ledger() {
   return <>
     <PageHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月"
       description="打开项目查看关联单据，按 ↑ / ↓ 在筛选结果中切换。"
-      badge={<StatusPill tone="info">{visible.length} / {projects.length} 项</StatusPill>} />
+      badge={<Badge role="status">{visible.length} / {projects.length} 项</Badge>} />
     <RecordCollectionView items={visible} getItemId={item => item.code}
       filters={<>
-        <Input type="search" className="lab-search" name="search" aria-label="搜索项目"
-          autoComplete="off" placeholder="搜索编号、项目或小组…" value={search}
-          onChange={event => setSearch(event.target.value)} />
+        <label className="lab-search">
+          <Search size={16} aria-hidden />
+          <Input type="search" name="search" aria-label="搜索项目" spellCheck={false}
+            autoComplete="off" placeholder="搜索编号、项目或小组…" value={search}
+            onChange={event => setSearch(event.target.value)} />
+        </label>
         <Select label="项目状态" value={status} onValueChange={setStatus}
           options={[{ value: '', label: '全部状态' }, ...Object.keys(tones).map(value => ({ value, label: value }))]} />
-        <Button variant="outline" onClick={reset} disabled={!search && !status}>重置</Button>
+        <Button variant={hasFilters ? 'outline' : 'ghost'} onClick={reset} disabled={!hasFilters}>重置</Button>
       </>}
       emptyTitle="没有匹配的项目" emptyAction={<Button variant="link" onClick={reset}>清除筛选</Button>}
       renderList={(items, { selectedId, onSelect }) =>
@@ -65,16 +70,17 @@ export function Ledger() {
           <TableBody>
             {items.map(item =>
               <TableRow key={item.code} data-selected={selectedId === item.code} onClick={() => onSelect(item)}>
-                <TableCell><code>{item.code}</code></TableCell>
+                <TableCell><code translate="no">{item.code}</code></TableCell>
                 <TableCell>
-                  <Button size="sm" variant="link" onClick={event => { event.stopPropagation(); onSelect(item) }}>
-                    {item.title}
-                  </Button>
+                  <button className="lab-project" type="button" aria-haspopup="dialog"
+                    onClick={event => { event.stopPropagation(); onSelect(item) }}>
+                    {item.title}<ChevronRight size={14} aria-hidden />
+                  </button>
                 </TableCell>
                 <TableCell>{item.team}</TableCell>
                 <TableCell>{item.milestone}</TableCell>
                 <TableCell>{item.target}</TableCell>
-                <TableCell>2026-{item.due}</TableCell>
+                <TableCell><time dateTime={`2026-${item.due}`}>2026-{item.due}</time></TableCell>
                 <TableCell>{statusPill(item)}</TableCell>
               </TableRow>)}
           </TableBody>
