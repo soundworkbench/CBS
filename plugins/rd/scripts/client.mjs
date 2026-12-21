@@ -35,12 +35,21 @@ export async function splitClient() {
     entryPoints: ['src/client/index.tsx'], bundle: true, splitting: true, outdir: output,
     chunkNames: 'chunks/[name]-[hash]', platform: 'browser', format: 'esm', target: 'es2020',
     charset: 'utf8', jsx: 'transform', minify: true, write: false, metafile: true,
-    // The shell exposes records through the kit root in the shared AMD runtime.
-    alias: { '@soundworkbench/workbench-kit/records': '@soundworkbench/workbench-kit' },
     external: externals, define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [{
       name: 'planning-endpoint',
       setup(builder) {
+        // Compile the kit stylesheet as a text asset. The shell owns the kit runtime.
+        const recordsFile = fileURLToPath(import.meta.resolve('@soundworkbench/workbench-kit/records.css'));
+        builder.onResolve({ filter: /\/records\.css\?raw$/ }, ({ path: spec, resolveDir }) => {
+          if (path.resolve(resolveDir, spec) === recordsFile + '?raw') {
+            return { path: '@soundworkbench/workbench-kit/records.css?raw', namespace: 'styles' };
+          }
+        });
+        builder.onLoad({ filter: /.*/, namespace: 'styles' }, () => ({
+          loader: 'text', contents: compactCss(readFileSync(recordsFile, 'utf8'), recordsFile),
+          watchFiles: [recordsFile],
+        }));
         builder.onLoad({ filter: /\.css$/ }, ({ path: file }) => ({
           loader: 'text', contents: compactCss(readFileSync(file, 'utf8'), file),
         }));
@@ -63,10 +72,11 @@ export async function splitClient() {
   });
 }
 
-// Each split point keeps its semantic name. Shared modules use their largest
-// contributing source. Neither name depends on the generated content hash.
+// Name shared modules after their largest source, excluding raw styles so
+// stylesheet size cannot change the declared AMD module ID.
 function chunkId(meta) {
   const source = meta.entryPoint ?? Object.entries(meta.inputs)
+    .filter(([file]) => !file.endsWith('.css?raw'))
     .sort((a,b) => b[1].bytesInOutput - a[1].bytesInOutput)[0]?.[0];
   if (!source) return 'shared-esm-helpers';
   if (source === 'src/client/index.tsx') return 'application';

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { HeatmapMatrix, type HeatmapCell } from '@soundworkbench/workbench-kit/records';
+import { HeatmapMatrix, type HeatmapCell } from '@soundworkbench/workbench-kit';
 import { IPD_RISK_LEVELS, type IpdRiskRecord } from '../../shared/ipd-ops';
 
 export const axisLabels = { high: '高', medium: '中', low: '低' };

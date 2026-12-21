@@ -16,7 +16,7 @@ import {
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
-import { BulkActionBar, FilterBar } from '@soundworkbench/workbench-kit/records';
+import { BulkActionBar, FilterBar } from '@soundworkbench/workbench-kit';
 import { useViewer } from '../viewer';
 import { matchesCell, RiskMatrix, type RiskCell } from './RiskMatrix';
 import { Plus } from 'lucide-react';

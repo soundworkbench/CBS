@@ -1,5 +1,7 @@
 import React, { useLayoutEffect } from 'react';
+import kitRecordsCss from '../../../../../packages/workbench-kit/src/records.css?raw';
 
+const KIT_RECORDS_STYLE_ID = 'swb-rd-kit-records-styles';
 const STYLE_ID = 'swb-rd-ipd-ops-wave2b-styles';
 
 const IPD_WAVE2B_CSS = `
@@ -559,6 +561,12 @@ const IPD_WAVE2B_CSS = `
 
 export function ensureIpdWave2bStyles(): void {
   if (typeof document === 'undefined' || !document.head) return;
+  if (!document.getElementById(KIT_RECORDS_STYLE_ID)) {
+    const records = document.createElement('style');
+    records.id = KIT_RECORDS_STYLE_ID;
+    records.textContent = kitRecordsCss;
+    document.head.appendChild(records);
+  }
   const existing = document.getElementById(STYLE_ID);
   if (existing) {
     if (existing.textContent !== IPD_WAVE2B_CSS) existing.textContent = IPD_WAVE2B_CSS;

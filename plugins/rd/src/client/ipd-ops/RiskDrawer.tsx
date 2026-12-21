@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, Textarea } from '@soundworkbench/workbench-kit/patterns';
-import { FormField, FormSection } from '@soundworkbench/workbench-kit/records';
+import { FormField, FormSection } from '@soundworkbench/workbench-kit';
 import { axisLabels } from './RiskMatrix';
 import { Lock } from 'lucide-react';
 import {
