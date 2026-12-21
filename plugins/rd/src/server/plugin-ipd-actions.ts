@@ -36,13 +36,16 @@ import {
   handleFeishuCardCallback,
   IpdServiceError,
   listIpdEmployeeDirectory,
+  loadNodeAgentDrawer,
   mapAuditRow,
   normalizeIpdDomainRoles,
   rematchLegacyProjectsToTemplate,
   resolveServerActorFromDb,
   rollbackProjectTemplateRematch,
+  saveNodeDeliverableContent,
   togglePreReviewItem,
   toPlainRow,
+  triggerNodeAgentEvent,
   updateIpdProject,
   updateWorkflowNode,
   verifyCardAction,
@@ -66,6 +69,9 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdWeeklyHistory',
   'ipdNodeUpdate',
   'ipdDeliverableBind',
+  'ipdNodeAgentDrawer',
+  'ipdDeliverableContentSave',
+  'ipdNodeAgentEventTrigger',
   'ipdPreReviewToggle',
   'ipdCommentCreate',
   'ipdTrEvaluate',
@@ -343,6 +349,45 @@ export function createIpdEngineActions(
         const body = getRequestBody(ctx);
         const actor = await resolveIpdActorFromContext(ctx, db);
         sendJson(ctx, await bindNodeDeliverable(db, body as any, actor));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdNodeAgentDrawer: async (ctx, next) => {
+      try {
+        const projectId = String(getQueryString(ctx, 'projectId') ?? '').trim();
+        const nodeKey = String(getQueryString(ctx, 'nodeKey') ?? '').trim();
+        sendJson(ctx, await loadNodeAgentDrawer(db, { projectId, nodeKey }));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdDeliverableContentSave: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        }
+        const body = getRequestBody(ctx);
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        sendJson(ctx, await saveNodeDeliverableContent(db, body, actor));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdNodeAgentEventTrigger: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        }
+        const body = getRequestBody(ctx);
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        sendJson(ctx, await triggerNodeAgentEvent(db, body, actor), 201);
       } catch (err) {
         handleActionError(ctx, err);
       }

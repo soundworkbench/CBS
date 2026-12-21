@@ -1,0 +1,477 @@
+import type { Database } from '@nocobase/database';
+import { z } from 'zod';
+import type { IpdActor } from '../../shared/ipd/index';
+import { projectScope } from '../project-scope';
+import { deliverableStatuses } from './agent-collections';
+import { appendAgentEvent } from './agent-events';
+import {
+  buildLockTxOpts,
+  IpdServiceError,
+  isUniqueConstraintError,
+  parseJsonArray,
+  parseJsonObject,
+  requireCollection,
+  toIsoString,
+  toPlainRow,
+} from './ipd-error';
+import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from './ipd-mappers';
+import { projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+
+export type AgentDeliverableStatus = (typeof deliverableStatuses)[number];
+export type ReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
+
+export interface NodeAgentDeliverableDto {
+  id: number | string | null;
+  projectId: string;
+  nodeKey: string;
+  deliverableName: string;
+  artifactKind: string;
+  artifactRefId: string;
+  isRequired: boolean;
+  status: AgentDeliverableStatus;
+  contentMarkdown: string | null;
+  artifactUrl: string | null;
+  aiDraftMeta: Record<string, unknown> | null;
+  lockVersion: number;
+  lastVerifiedStatus: string;
+  updatedAt: string | null;
+}
+
+export interface NodeReviewFindingDto {
+  id: number | string | null;
+  projectId: string;
+  nodeKey: string;
+  runId: string;
+  verdictSuggestion: ReviewVerdictSuggestion;
+  summaryMarkdown: string;
+  findings: Record<string, unknown>[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface NodeAgentDrawerDto {
+  projectId: string;
+  nodeKey: string;
+  nodeReadonly: boolean;
+  deliverables: NodeAgentDeliverableDto[];
+  latestReviewFinding: NodeReviewFindingDto | null;
+}
+
+export interface SaveDeliverableContentResultDto {
+  deliverable: NodeAgentDeliverableDto;
+  eventEmitted: boolean;
+}
+
+export interface TriggerNodeAgentEventResultDto {
+  ok: true;
+  projectId: string;
+  nodeKey: string;
+  eventType: 'draft_requested' | 'review_requested';
+  createdAt: string;
+}
+
+const VALID_DELIVERABLE_STATUSES = new Set<string>(deliverableStatuses);
+const SAFE_HTTP_URL_RE = /^https?:\/\/\S+$/i;
+
+const NodeQuerySchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(120),
+    nodeKey: z.string().trim().min(1).max(120),
+  })
+  .strict();
+
+const SaveDeliverableContentSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(120),
+    nodeKey: z.string().trim().min(1).max(120),
+    deliverableId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)]).optional(),
+    deliverableName: z.string().trim().min(1).max(240).optional(),
+    contentMarkdown: z.string().max(200_000).optional(),
+    artifactUrl: z.string().trim().max(2048).nullable().optional(),
+    status: z.enum(deliverableStatuses).optional(),
+    expectedLockVersion: z.number().int().min(0).max(2147483646).optional(),
+  })
+  .strict()
+  .refine((v) => v.deliverableId != null || Boolean(v.deliverableName), {
+    message: '必须提供 deliverableId 或 deliverableName',
+  });
+
+const TriggerNodeAgentEventSchema = z
+  .object({
+    projectId: z.string().trim().min(1).max(120),
+    nodeKey: z.string().trim().min(1).max(120),
+    eventType: z.enum(['draft_requested', 'review_requested']),
+    deliverableId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)]).optional(),
+    deliverableName: z.string().trim().max(240).optional(),
+    note: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
+function normalizeDeliverableStatus(raw: unknown): AgentDeliverableStatus {
+  const val = String(raw ?? 'pending').trim();
+  return VALID_DELIVERABLE_STATUSES.has(val) ? (val as AgentDeliverableStatus) : 'pending';
+}
+
+function normalizeVerdictSuggestion(raw: unknown): ReviewVerdictSuggestion {
+  if (raw === 'ready' || raw === 'conditional_pass' || raw === 'veto_blocked') {
+    return raw;
+  }
+  return 'conditional_pass';
+}
+
+function mapAgentDeliverableRow(row: Record<string, unknown>): NodeAgentDeliverableDto {
+  const meta = parseJsonObject<Record<string, unknown>>(row.ai_draft_meta);
+  const rawUrl = typeof row.artifact_url === 'string' && row.artifact_url.trim() ? row.artifact_url.trim() : null;
+  return {
+    id: (row.id as number | string | null | undefined) ?? null,
+    projectId: String(row.project_work_item_id ?? ''),
+    nodeKey: String(row.node_key ?? ''),
+    deliverableName: String(row.deliverable_name ?? ''),
+    artifactKind: String(row.artifact_kind ?? 'document'),
+    artifactRefId: String(row.artifact_ref_id ?? ''),
+    isRequired: row.is_required !== false,
+    status: normalizeDeliverableStatus(row.status),
+    contentMarkdown: typeof row.content_markdown === 'string' ? row.content_markdown : null,
+    artifactUrl: rawUrl && SAFE_HTTP_URL_RE.test(rawUrl) ? rawUrl : null,
+    aiDraftMeta: meta,
+    lockVersion: typeof row.lock_version === 'number' && Number.isFinite(row.lock_version) ? row.lock_version : 1,
+    lastVerifiedStatus: String(row.last_verified_status ?? 'pending'),
+    updatedAt: toIsoString(row.updatedAt ?? row.updated_at) || null,
+  };
+}
+
+function mapReviewFindingRow(row: Record<string, unknown>): NodeReviewFindingDto {
+  const rawFindings = parseJsonArray<Record<string, unknown>>(row.findings_json).filter(
+    (entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object' && !Array.isArray(entry)),
+  );
+  return {
+    id: (row.id as number | string | null | undefined) ?? null,
+    projectId: String(row.project_id ?? ''),
+    nodeKey: String(row.node_key ?? ''),
+    runId: String(row.run_id ?? ''),
+    verdictSuggestion: normalizeVerdictSuggestion(row.verdict_suggestion),
+    summaryMarkdown: String(row.summary_markdown ?? ''),
+    findings: rawFindings,
+    createdBy: String(row.created_by ?? ''),
+    createdAt: toIsoString(row.created_at),
+  };
+}
+
+async function loadProjectAndActiveNode(
+  db: Database,
+  projectId: string,
+  nodeKey: string,
+  transaction?: unknown,
+): Promise<{ project: Record<string, unknown>; node: Record<string, unknown> }> {
+  const project = toPlainRow(
+    await requireCollection(db, 'rd_projects').model.findOne({
+      where: { work_item_id: projectId },
+      ...buildLockTxOpts(transaction),
+    }),
+  );
+  if (!project.work_item_id || project.deleted_at) {
+    throw new IpdServiceError('PROJECT_NOT_FOUND', 404, '项目不存在');
+  }
+  if (transaction && project.status === 'archived') {
+    throw new IpdServiceError('PROJECT_ARCHIVED', 409, '项目已归档');
+  }
+
+  const rows = await requireCollection(db, 'rd_workflow_nodes').model.findAll({
+    where: { project_work_item_id: projectId, node_key: nodeKey },
+    order: [['id', 'ASC']],
+    ...buildLockTxOpts(transaction),
+  });
+  const active = rows.map(toPlainRow).filter((r) => !r.archived && !r.deleted_at && !r.is_tailored_out);
+  if (!active.length) {
+    throw new IpdServiceError('NODE_NOT_FOUND', 404, '项目中未找到有效节点');
+  }
+  return { project, node: active[0] };
+}
+
+function requireActorUserId(actor: IpdActor): string {
+  const userId = String(actor.userId ?? '').trim();
+  if (!userId) {
+    throw new IpdServiceError('UNAUTHENTICATED', 401, '请先登录后再执行操作');
+  }
+  return userId;
+}
+
+export async function loadNodeAgentDrawer(
+  db: Database,
+  rawInput: unknown,
+): Promise<NodeAgentDrawerDto> {
+  const parsed = NodeQuerySchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new IpdServiceError('INVALID_INPUT', 400, '缺少有效的 projectId 或 nodeKey');
+  }
+  const { projectId, nodeKey } = parsed.data;
+  await projectScope(db)?.requireProject(projectId);
+
+  const { project, node } = await loadProjectAndActiveNode(db, projectId, nodeKey);
+  const savedRows = (
+    await requireCollection(db, 'rd_node_deliverables').model.findAll({
+      where: { project_work_item_id: projectId, node_key: nodeKey },
+      order: [['id', 'ASC']],
+    })
+  ).map(toPlainRow);
+
+  const templateKey = projectTemplateKey(project);
+  const { deliverables: resolved } = resolveNodeDeliverables(
+    templateKey,
+    node,
+    savedRows.map(mapDeliverableRow),
+  );
+
+  const items: NodeAgentDeliverableDto[] = savedRows.map(mapAgentDeliverableRow);
+  const existingNames = new Set(items.map((item) => item.deliverableName.trim()));
+  for (const item of resolved) {
+    if (item.id == null && !existingNames.has(item.deliverableName.trim())) {
+      items.push({
+        id: null,
+        projectId,
+        nodeKey,
+        deliverableName: item.deliverableName,
+        artifactKind: item.artifactKind,
+        artifactRefId: item.artifactRefId,
+        isRequired: item.isRequired,
+        status: 'pending',
+        contentMarkdown: null,
+        artifactUrl: null,
+        aiDraftMeta: null,
+        lockVersion: 0,
+        lastVerifiedStatus: item.lastVerifiedStatus,
+        updatedAt: null,
+      });
+    }
+  }
+
+  let latestReviewFinding: NodeReviewFindingDto | null = null;
+  const findingsCol = db.getCollection('rd_ipd_review_findings');
+  if (findingsCol?.model) {
+    const findingRows = await findingsCol.model.findAll({
+      where: { project_id: projectId, node_key: nodeKey },
+      order: [
+        ['created_at', 'DESC'],
+        ['id', 'DESC'],
+      ],
+      limit: 1,
+    });
+    if (findingRows.length > 0) {
+      latestReviewFinding = mapReviewFindingRow(toPlainRow(findingRows[0]));
+    }
+  }
+
+  const nodeReadonly =
+    project.source !== 'native' ||
+    ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status));
+
+  return {
+    projectId,
+    nodeKey,
+    nodeReadonly,
+    deliverables: items,
+    latestReviewFinding,
+  };
+}
+
+export async function saveNodeDeliverableContent(
+  db: Database,
+  rawInput: unknown,
+  actor: IpdActor,
+): Promise<SaveDeliverableContentResultDto> {
+  const userId = requireActorUserId(actor);
+  const parsed = SaveDeliverableContentSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new IpdServiceError(
+      'INVALID_INPUT',
+      400,
+      `交付件保存参数无效：${parsed.error.issues[0]?.message ?? '格式错误'}`,
+    );
+  }
+  const input = parsed.data;
+  const normalizedUrl =
+    input.artifactUrl === undefined
+      ? undefined
+      : input.artifactUrl === null || input.artifactUrl === ''
+        ? null
+        : input.artifactUrl;
+  if (normalizedUrl && !SAFE_HTTP_URL_RE.test(normalizedUrl)) {
+    throw new IpdServiceError('INVALID_INPUT', 400, '产物链接仅支持 http:// 或 https:// 地址');
+  }
+
+  await projectScope(db)?.requireProject(input.projectId);
+
+  return db.sequelize.transaction(async (transaction: unknown) => {
+    const { project, node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey, transaction);
+    if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
+      throw new IpdServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
+    }
+
+    const model = requireCollection(db, 'rd_node_deliverables').model;
+    const key: Record<string, unknown> = {
+      project_work_item_id: input.projectId,
+      node_key: input.nodeKey,
+      ...(input.deliverableId != null ? { id: input.deliverableId } : { deliverable_name: input.deliverableName }),
+    };
+    const matches = await model.findAll({ where: key, limit: 2, ...buildLockTxOpts(transaction) });
+    if (matches.length > 1) {
+      throw new IpdServiceError('AMBIGUOUS_NAME', 409, '同名交付件请按编号修改');
+    }
+
+    const patch: Record<string, unknown> = {};
+    if (input.contentMarkdown !== undefined) patch.content_markdown = input.contentMarkdown;
+    if (normalizedUrl !== undefined) patch.artifact_url = normalizedUrl;
+    if (input.status !== undefined) patch.status = input.status;
+
+    let savedRow: Record<string, unknown>;
+    if (!matches.length) {
+      if (input.deliverableId != null) {
+        throw new IpdServiceError('DELIVERABLE_NOT_FOUND', 404, '节点下不存在该交付件');
+      }
+      if (input.expectedLockVersion && input.expectedLockVersion > 0) {
+        throw new IpdServiceError('VERSION_CONFLICT', 409, '记录版本不符，请刷新后再提交');
+      }
+      try {
+        savedRow = toPlainRow(
+          await model.create(
+            {
+              project_work_item_id: input.projectId,
+              node_key: input.nodeKey,
+              deliverable_name: input.deliverableName,
+              artifact_kind: 'document',
+              artifact_ref_id: DRAFT_REF_PREFIX + String(input.deliverableName ?? ''),
+              bound_by_user_id: userId,
+              bound_by_role: actor.role || '研发工程师',
+              status: input.status ?? 'draft',
+              content_markdown: input.contentMarkdown ?? '',
+              artifact_url: normalizedUrl ?? null,
+              lock_version: 1,
+            },
+            { transaction },
+          ),
+        );
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          throw new IpdServiceError('VERSION_CONFLICT', 409, '交付件已被并发创建，请刷新后重试');
+        }
+        throw err;
+      }
+    } else {
+      const current = toPlainRow(matches[0]);
+      const currentVersion = Number(current.lock_version ?? 1);
+      if (!input.expectedLockVersion || input.expectedLockVersion !== currentVersion) {
+        throw new IpdServiceError('VERSION_CONFLICT', 409, '交付件已被其他人修改，请刷新后再提交', {
+          actualLockVersion: currentVersion,
+          expectedLockVersion: input.expectedLockVersion,
+        });
+      }
+      const nextValues = { ...patch, lock_version: currentVersion + 1 };
+      const [updated] = await model.update(nextValues, {
+        where: {
+          project_work_item_id: input.projectId,
+          node_key: input.nodeKey,
+          id: current.id,
+          lock_version: currentVersion,
+        },
+        transaction,
+      });
+      if (updated !== 1) {
+        throw new IpdServiceError('VERSION_CONFLICT', 409, '交付件版本冲突，请刷新后重试');
+      }
+      savedRow = { ...current, ...nextValues };
+    }
+
+    const eventEmitted = input.status === 'submitted';
+    if (eventEmitted) {
+      await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
+        event_type: 'deliverable_submitted',
+        payload_json: {
+          deliverable_id: savedRow.id,
+          deliverable_name: savedRow.deliverable_name,
+          lock_version: savedRow.lock_version,
+        },
+      });
+    }
+
+    const auditCol = db.getCollection('rd_node_audit_logs');
+    if (auditCol?.model) {
+      await auditCol.model.create(
+        {
+          project_work_item_id: input.projectId,
+          node_key: input.nodeKey,
+          action: 'deliverable_bound',
+          actor_user_id: userId,
+          actor_role: actor.role || '研发工程师',
+          source_channel: 'workbench',
+          before_json: null,
+          after_json: {
+            deliverableId: savedRow.id,
+            deliverableName: savedRow.deliverable_name,
+            status: savedRow.status,
+            lockVersion: savedRow.lock_version,
+          },
+          idempotency_key: null,
+        },
+        { transaction },
+      );
+    }
+
+    return {
+      deliverable: mapAgentDeliverableRow(savedRow),
+      eventEmitted,
+    };
+  });
+}
+
+export async function triggerNodeAgentEvent(
+  db: Database,
+  rawInput: unknown,
+  actor: IpdActor,
+): Promise<TriggerNodeAgentEventResultDto> {
+  const userId = requireActorUserId(actor);
+  const parsed = TriggerNodeAgentEventSchema.safeParse(rawInput);
+  if (!parsed.success) {
+    throw new IpdServiceError(
+      'INVALID_INPUT',
+      400,
+      `事件触发参数无效：${parsed.error.issues[0]?.message ?? '格式错误'}`,
+    );
+  }
+  const input = parsed.data;
+  await projectScope(db)?.requireProject(input.projectId);
+
+  const createdAt = new Date().toISOString();
+  await db.sequelize.transaction(async (transaction: unknown) => {
+    const { project, node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey, transaction);
+    if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
+      throw new IpdServiceError('NODE_READONLY', 409, '仅可在原生项目未完成节点触发请求');
+    }
+    if (input.eventType === 'draft_requested') {
+      await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
+        event_type: 'draft_requested',
+        payload_json: {
+          requested_by: userId,
+          ...(input.deliverableId != null ? { deliverable_id: input.deliverableId } : {}),
+          ...(input.deliverableName ? { deliverable_name: input.deliverableName } : {}),
+          ...(input.note ? { note: input.note } : {}),
+        },
+      });
+    } else {
+      await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
+        event_type: 'review_requested',
+        payload_json: {
+          requested_by: userId,
+          ...(input.note ? { note: input.note } : {}),
+        },
+      });
+    }
+  });
+
+  return {
+    ok: true,
+    projectId: input.projectId,
+    nodeKey: input.nodeKey,
+    eventType: input.eventType,
+    createdAt,
+  };
+}
