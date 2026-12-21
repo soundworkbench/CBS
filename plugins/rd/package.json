@@ -205,6 +205,7 @@
     "shared-shell-domain": "src/client/compiled/shared-shell-domain.js",
     "shared-tab-list": "src/client/compiled/shared-tab-list.js",
     "shared-table-filters": "src/client/compiled/shared-table-filters.js",
+    "shared-task-wbs-table": "src/client/compiled/shared-task-wbs-table.js",
     "shared-top-bar": "src/client/compiled/shared-top-bar.js",
     "shared-trial-allowlist-view": "src/client/compiled/shared-trial-allowlist-view.js",
     "shared-use-draft": "src/client/compiled/shared-use-draft.js",

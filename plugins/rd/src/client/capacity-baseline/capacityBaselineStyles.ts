@@ -1,8 +1,13 @@
 import type React from 'react';
-import type {
-  ScheduleVarianceStatus,
-  UtilizationBand,
-} from '../../shared/capacity-baseline/index';
+import type { StatusPillProps } from '@soundworkbench/workbench-kit/patterns';
+import type { ScheduleVarianceStatus } from '../../shared/capacity-baseline/index';
+import { ensureIpdWave2bStyles } from '../ipd-ops/ipdWave2bStyles';
+
+export const KIT_RECORDS_STYLE_ID = 'swb-rd-kit-records-styles';
+
+export function ensureCapacityKitRecordsStyles(): void {
+  ensureIpdWave2bStyles();
+}
 
 export const CB_TOKENS = {
   brand: 'var(--cs-brand)',
@@ -29,87 +34,21 @@ export const CB_TOKENS = {
 
 export const CB_BORDER = `1px solid ${CB_TOKENS.border}`;
 
-export interface HeatmapBandPalette {
-  bg: string;
-  border: string;
-  text: string;
-  dot: string;
-  label: string;
-}
-
-export const HEATMAP_BAND_PALETTES: Readonly<Record<UtilizationBand, HeatmapBandPalette>> = {
-  under_70: {
-    bg: 'var(--muted)',
-    border: 'var(--border)',
-    text: 'var(--foreground)',
-    dot: 'var(--muted-foreground)',
-    label: '< 70% 充裕',
-  },
-  optimal_70_95: {
-    bg: 'var(--cs-success-bg)',
-    border: 'var(--border)',
-    text: 'var(--cs-success-fg)',
-    dot: 'var(--cs-success-fg)',
-    label: '70–95% 健康',
-  },
-  tight_95_105: {
-    bg: 'var(--cs-warning-bg)',
-    border: 'var(--border)',
-    text: 'var(--cs-warning-fg)',
-    dot: 'var(--cs-warning-fg)',
-    label: '95–105% 紧平衡',
-  },
-  overloaded_gt105: {
-    bg: 'var(--cs-danger-bg)',
-    border: 'var(--border)',
-    text: 'var(--cs-danger-fg)',
-    dot: 'var(--cs-danger-fg)',
-    label: '> 105% 超载',
-  },
-};
-
-export function varianceBadgePalette(status: ScheduleVarianceStatus): {
-  bg: string;
-  border: string;
-  text: string;
+export function varianceBadgeMeta(status: ScheduleVarianceStatus): {
+  tone: NonNullable<StatusPillProps['tone']>;
   label: string;
 } {
   switch (status) {
     case 'hidden_slip':
-      return {
-        bg: CB_TOKENS.dangerSoft,
-        border: CB_TOKENS.dangerBorder,
-        text: CB_TOKENS.danger,
-        label: '隐藏滑坡',
-      };
+      return { tone: 'danger', label: '隐藏滑坡' };
     case 'delayed':
-      return {
-        bg: CB_TOKENS.dangerSoft,
-        border: CB_TOKENS.dangerBorder,
-        text: CB_TOKENS.danger,
-        label: '相对基线延期',
-      };
+      return { tone: 'danger', label: '相对基线延期' };
     case 'ahead':
-      return {
-        bg: CB_TOKENS.successSoft,
-        border: CB_TOKENS.successBorder,
-        text: CB_TOKENS.success,
-        label: '提前达成',
-      };
+      return { tone: 'ok', label: '提前达成' };
     case 'on_time':
-      return {
-        bg: CB_TOKENS.infoSoft,
-        border: CB_TOKENS.infoBorder,
-        text: CB_TOKENS.info,
-        label: '按期受控',
-      };
+      return { tone: 'info', label: '按期受控' };
     default:
-      return {
-        bg: CB_TOKENS.surfaceMuted,
-        border: CB_TOKENS.border,
-        text: CB_TOKENS.textSecondary,
-        label: '待排期',
-      };
+      return { tone: 'neutral', label: '待排期' };
   }
 }
 
@@ -169,39 +108,7 @@ export const segmentBtnStyle = (active: boolean): React.CSSProperties => ({
   fontWeight: active ? 600 : 500,
   fontSize: 12.5,
   cursor: 'pointer',
-  boxShadow: active ? '0 1px 2px rgba(15, 23, 42, 0.06)' : 'none',
-});
-
-export const primaryBtnStyle = (disabled = false): React.CSSProperties => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 6,
-  height: 32,
-  padding: '0 13px',
-  borderRadius: 7,
-  border: disabled ? CB_BORDER : `1px solid ${CB_TOKENS.brand}`,
-  background: disabled ? CB_TOKENS.surfaceMuted : CB_TOKENS.brand,
-  color: disabled ? CB_TOKENS.textSecondary : 'var(--primary-foreground)',
-  fontSize: 12.5,
-  fontWeight: 500,
-  cursor: disabled ? 'not-allowed' : 'pointer',
-});
-
-export const secondaryBtnStyle = (disabled = false): React.CSSProperties => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 5,
-  height: 30,
-  padding: '0 10px',
-  borderRadius: 7,
-  border: CB_BORDER,
-  background: CB_TOKENS.surface,
-  color: disabled ? CB_TOKENS.textSecondary : CB_TOKENS.textPrimary,
-  fontSize: 12,
-  fontWeight: 500,
-  cursor: disabled ? 'not-allowed' : 'pointer',
+  boxShadow: active ? 'var(--shadow-card, 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent))' : 'none',
 });
 
 export const inputControlStyle: React.CSSProperties = {
@@ -224,16 +131,16 @@ export const kpiTileStyle: React.CSSProperties = {
   background: CB_TOKENS.surfaceMuted,
   minWidth: 130,
   flex: '1 1 140px',
+  fontVariantNumeric: 'tabular-nums',
 };
 
 export const modalBackdropStyle: React.CSSProperties = {
   position: 'fixed',
   inset: 0,
-
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  background: 'rgba(15, 23, 42, 0.38)',
+  background: 'color-mix(in srgb, var(--foreground) 38%, transparent)',
   padding: 16,
 };
 
@@ -247,5 +154,5 @@ export const modalCardStyle: React.CSSProperties = {
   borderRadius: 12,
   border: CB_BORDER,
   background: CB_TOKENS.surface,
-  boxShadow: '0 16px 40px rgba(15, 23, 42, 0.16)',
+  boxShadow: 'var(--shadow-card, 0 16px 40px color-mix(in srgb, var(--foreground) 16%, transparent))',
 };
