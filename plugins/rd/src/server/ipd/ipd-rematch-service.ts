@@ -18,6 +18,7 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { recomputeSummaryParentProgress } from './ipd-engine-service';
+import { templateDeliverables } from './node-deliverables';
 import { templateNodeRow } from './ipd-template-node';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 
@@ -267,7 +268,9 @@ export async function rematchLegacyProjectsToTemplate(
 
       const newNodePayloads = sortedTemplateNodes.map((n) => {
         const status = deriveRematchedNodeStatus(n, mapping, tracker);
-        return templateNodeRow(projectId, n, status, nowIso, { snapshotId: legacySnapshotId });
+        return templateNodeRow(projectId, n, status, nowIso, {
+          snapshotId: legacySnapshotId, deliverables: templateDeliverables(template, n),
+        });
       });
 
       const doneCount = newNodePayloads.filter((p) => p.status === 'done').length;

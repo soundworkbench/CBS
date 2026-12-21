@@ -1,3 +1,4 @@
+import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import { reviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
 import React, { useState } from 'react';
 import {
@@ -120,16 +121,18 @@ export function ProjectDetailNodeSheet({
   if (!node) return null;
 
   const synced = project.source === 'meegle' && nodeDetail?.source !== 'native';
-  const records = synced || !nodeDetail?.deliverables?.length ? undefined : nodeDetail.deliverables;
-  const required = records?.filter(d => d.isRequired);
+  const records = nodeDetail?.deliverables?.length ? nodeDetail.deliverables : undefined;
+  const progress = records && deliverableProgress(records);
   const deliverables = records?.map(d => ({
     name: d.deliverableName,
     status: [d.artifactRefId, IPD_DELIVERABLE_STATUS_META[d.lastVerifiedStatus]?.label ?? '待核验'].filter(Boolean).join(' · '),
     blocked: d.lastVerifiedStatus === 'block',
   })) ?? node.dv.map(d => ({
     name: d.n,
-    status: d.f[0]?.name || (d.r === 1 ? '待上传（必需）' : '选填'),
-    blocked: d.r === 1 && !d.f.length,
+    status: d.lastVerifiedStatus
+      ? [d.artifactRefId, IPD_DELIVERABLE_STATUS_META[d.lastVerifiedStatus].label].filter(Boolean).join(' · ')
+      : d.f[0]?.name || (d.r === 1 ? '待上传（必需）' : '选填'),
+    blocked: d.lastVerifiedStatus === 'block' || (d.r === 1 && !d.f.length),
   }));
 
   const current = synced && nodeDetail
@@ -224,7 +227,7 @@ export function ProjectDetailNodeSheet({
               <CheckCircle2 size={13} aria-hidden="true" />
               <span style={{ color: 'var(--muted-foreground)' }}>必交交付件：</span>
               <strong style={{ color: 'var(--foreground)' }}>
-                {required?.filter(d => d.lastVerifiedStatus === 'pass').length ?? node.rf}/{required?.length ?? node.rc}
+                {progress?.progressDone ?? node.rf}/{progress?.progressTotal ?? node.rc}
               </strong>
             </div>
           </div>
