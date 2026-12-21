@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { Button, DetailDrawer, Input, PageHeader, StatusPill } from '../src/patterns'
 import {
-  AttachmentList, FormField, FormSection, FormSummaryAlert, RelatedRecordsSection, StageKanbanBoard,
-  StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type TimelineItem,
+  AttachmentList, FormField, FormSection, FormSummaryAlert, RelatedRecordsSection, SignoffChecklist, StageKanbanBoard,
+  StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type SignoffChecklistItem, type TimelineItem,
 } from '../src/records'
 import { AttachmentEditor } from './AttachmentEditor'
 import {
@@ -139,6 +139,29 @@ function activity(item: Opportunity): TimelineItem[] {
   return events
 }
 
+const reviewItems: SignoffChecklistItem[] = [
+  { id: 'scope', code: 'TR-01', label: '测量范围', requirement: '覆盖高温区间与最高采样频率',
+    status: 'passed', owner: '技术组', signedAt: '06-05 09:20' },
+  { id: 'accuracy', code: 'TR-02', label: '验收精度', requirement: '核对校准报告与允许误差',
+    status: 'passed', owner: '质量组', signedAt: '06-05 10:15' },
+  { id: 'schedule', code: 'BR-01', label: '交付计划', requirement: '明确安装和试运行日期',
+    status: 'rejected', owner: '交付组', signedAt: '06-05 14:30', note: '安装日期早于现场供电日期，请调整进场时间。' },
+  { id: 'payment', code: 'BR-02', label: '付款条件', requirement: '确认尾款比例与验收节点',
+    status: 'pending', owner: '商务组' },
+]
+
+function ReviewSignoff() {
+  const [checks, setChecks] = React.useState(reviewItems)
+  return <div data-lab-section="signoff">
+    <SignoffChecklist title="商务与技术评审签核" description="OP-205 · 高温炉红外监测"
+      items={checks} onStatusChange={(id, status) => {
+        setChecks(items => items.map(item => item.id === id
+          ? { ...item, status, note: undefined, signedAt: undefined }
+          : item))
+      }} />
+  </div>
+}
+
 export function Pipeline() {
   const [items, setItems] = React.useState(initial)
   const [selectedId, setSelectedId] = React.useState<string | null>(() => {
@@ -180,6 +203,7 @@ export function Pipeline() {
       })}
       selectedId={selectedId} onSelectItem={item => setSelectedId(item.code)}
       onMoveItem={move} moveNextLabel="推进阶段" />
+    <ReviewSignoff />
     {selected && current &&
       <DetailDrawer open onOpenChange={open => { if (!open) closeDrawer() }}
         title={selected.title} code={selected.code} description={`${selected.team} · 预计 ${selected.amount} 万元`}

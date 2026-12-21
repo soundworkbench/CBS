@@ -1,5 +1,6 @@
 import * as React from 'react'
 import {
+  ArrowRightLeft,
   Box,
   Check,
   Columns2,
@@ -643,7 +644,7 @@ export function UnifiedPreviewDrawer({
       if (!src) return renderFallback('unavailable')
       return (
         <div className="sw-preview-image-wrap" data-slot="unified-preview-image">
-          <div className="sw-preview-toolbar" data-slot="unified-preview-toolbar">
+          <div className="sw-preview-toolbar" data-slot="unified-preview-toolbar" role="group" aria-label="图片缩放">
             <Button
               size="icon-sm"
               variant="ghost"
@@ -653,7 +654,7 @@ export function UnifiedPreviewDrawer({
             >
               <ZoomOut size={15} aria-hidden />
             </Button>
-            <span className="sw-preview-zoom-value" data-slot="unified-preview-zoom">
+            <span className="sw-preview-zoom-value" data-slot="unified-preview-zoom" aria-live="polite">
               {Math.round(zoom * 100)}%
             </span>
             <Button
@@ -665,6 +666,7 @@ export function UnifiedPreviewDrawer({
             >
               <ZoomIn size={15} aria-hidden />
             </Button>
+            <span className="sw-preview-separator" aria-hidden />
             <Button
               size="icon-sm"
               variant="ghost"
@@ -713,60 +715,17 @@ export function UnifiedPreviewDrawer({
       )
     }
 
-    if (assetKind === 'cad') {
-      if (renderCanvas) {
-        return (
-          <div className="sw-preview-slot-wrap" data-slot="unified-preview-canvas">
-            {renderCanvas()}
-          </div>
-        )
-      }
-      if (renderMedia) {
-        return (
-          <div className="sw-preview-slot-wrap" data-slot="unified-preview-media">
-            {renderMedia()}
-          </div>
-        )
-      }
-      return renderFallback('unavailable')
+    // Audio prefers the media slot. CAD and custom previews prefer the canvas.
+    if (renderMedia && (assetKind === 'audio' || !renderCanvas)) {
+      return <div className="sw-preview-slot-wrap" data-slot="unified-preview-media">{renderMedia()}</div>
     }
-
-    if (assetKind === 'audio') {
-      if (renderMedia) {
-        return (
-          <div className="sw-preview-slot-wrap" data-slot="unified-preview-media">
-            {renderMedia()}
-          </div>
-        )
-      }
-      if (renderCanvas) {
-        return (
-          <div className="sw-preview-slot-wrap" data-slot="unified-preview-canvas">
-            {renderCanvas()}
-          </div>
-        )
-      }
-      if (src) {
-        return (
-          <div className="sw-preview-audio-wrap" data-slot="unified-preview-audio">
-            <audio controls src={src} className="sw-preview-audio-player" />
-          </div>
-        )
-      }
-      return renderFallback('unavailable')
-    }
-
     if (renderCanvas) {
-      return (
-        <div className="sw-preview-slot-wrap" data-slot="unified-preview-canvas">
-          {renderCanvas()}
-        </div>
-      )
+      return <div className="sw-preview-slot-wrap" data-slot="unified-preview-canvas">{renderCanvas()}</div>
     }
-    if (renderMedia) {
+    if (assetKind === 'audio' && src) {
       return (
-        <div className="sw-preview-slot-wrap" data-slot="unified-preview-media">
-          {renderMedia()}
+        <div className="sw-preview-audio-wrap" data-slot="unified-preview-audio">
+          <audio controls src={src} className="sw-preview-audio-player" />
         </div>
       )
     }
@@ -876,6 +835,30 @@ export function VisualDiffViewer({
 
   const beforeLabel = before.label ?? '旧版'
   const afterLabel = after.label ?? '新版'
+  const modes = [
+    { id: 'side-by-side', label: sideBySideLabel, Icon: Columns2 },
+    { id: 'split', label: splitLabel, Icon: SlidersHorizontal },
+  ] as const
+
+  function renderImage(side: 'before' | 'after') {
+    const isBefore = side === 'before'
+    const image = isBefore ? before : after
+    const label = isBefore ? beforeLabel : afterLabel
+    const unavailable = isBefore ? beforeError : afterError
+    const content = unavailable
+      ? <EncryptedFallbackCard state="unavailable" compact title={isBefore ? '旧版图像无法加载' : '新版图像无法加载'} />
+      : <img src={image.src} alt={image.alt ?? label}
+          className={activeMode === 'split' ? `sw-visual-diff-split-img sw-visual-diff-split-${side}` : 'sw-visual-diff-img'}
+          onError={() => (isBefore ? setBeforeError : setAfterError)(true)} />
+
+    if (activeMode === 'split') return content
+    return (
+      <figure className="sw-visual-diff-pane">
+        <figcaption className="sw-visual-diff-pane-label" title={label}>{label}</figcaption>
+        <div className="sw-visual-diff-pane-frame">{content}</div>
+      </figure>
+    )
+  }
 
   return (
     <section
@@ -885,30 +868,14 @@ export function VisualDiffViewer({
     >
       <div className="sw-visual-diff-header" data-slot="visual-diff-header">
         <div role="group" aria-label="对比模式" className="sw-visual-diff-modes">
-          <button
-            type="button"
-            aria-pressed={activeMode === 'side-by-side'}
-            data-slot="visual-diff-mode-btn"
-            data-mode="side-by-side"
-            data-active={activeMode === 'side-by-side' ? 'true' : undefined}
-            className="sw-visual-diff-mode-btn"
-            onClick={() => setMode('side-by-side')}
-          >
-            <Columns2 size={14} aria-hidden />
-            <span>{sideBySideLabel}</span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={activeMode === 'split'}
-            data-slot="visual-diff-mode-btn"
-            data-mode="split"
-            data-active={activeMode === 'split' ? 'true' : undefined}
-            className="sw-visual-diff-mode-btn"
-            onClick={() => setMode('split')}
-          >
-            <SlidersHorizontal size={14} aria-hidden />
-            <span>{splitLabel}</span>
-          </button>
+          {modes.map(({ id, label, Icon }) => (
+            <button key={id} type="button" aria-pressed={activeMode === id}
+              data-slot="visual-diff-mode-btn" data-mode={id} data-active={activeMode === id || undefined}
+              className="sw-visual-diff-mode-btn" onClick={() => setMode(id)}>
+              <Icon size={14} aria-hidden />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
 
         {activeMode === 'split' && (
@@ -920,36 +887,8 @@ export function VisualDiffViewer({
 
       {activeMode === 'side-by-side' ? (
         <div className="sw-visual-diff-side-by-side" data-slot="visual-diff-side-by-side">
-          <figure className="sw-visual-diff-pane">
-            <figcaption className="sw-visual-diff-pane-label">{beforeLabel}</figcaption>
-            <div className="sw-visual-diff-pane-frame">
-              {beforeError ? (
-                <EncryptedFallbackCard state="unavailable" compact title="旧版图像无法加载" />
-              ) : (
-                <img
-                  src={before.src}
-                  alt={before.alt ?? beforeLabel}
-                  className="sw-visual-diff-img"
-                  onError={() => setBeforeError(true)}
-                />
-              )}
-            </div>
-          </figure>
-          <figure className="sw-visual-diff-pane">
-            <figcaption className="sw-visual-diff-pane-label">{afterLabel}</figcaption>
-            <div className="sw-visual-diff-pane-frame">
-              {afterError ? (
-                <EncryptedFallbackCard state="unavailable" compact title="新版图像无法加载" />
-              ) : (
-                <img
-                  src={after.src}
-                  alt={after.alt ?? afterLabel}
-                  className="sw-visual-diff-img"
-                  onError={() => setAfterError(true)}
-                />
-              )}
-            </div>
-          </figure>
+          {renderImage('before')}
+          {renderImage('after')}
         </div>
       ) : (
         <div
@@ -958,32 +897,13 @@ export function VisualDiffViewer({
           style={{ '--sw-diff-split': `${activeSplit}%` } as React.CSSProperties}
         >
           <div className="sw-visual-diff-split-stage">
-            {afterError ? (
-              <EncryptedFallbackCard state="unavailable" compact title="新版图像无法加载" />
-            ) : (
-              <img
-                src={after.src}
-                alt={after.alt ?? afterLabel}
-                className="sw-visual-diff-split-img sw-visual-diff-split-after"
-                onError={() => setAfterError(true)}
-              />
-            )}
-
+            {renderImage('after')}
             <div
               className="sw-visual-diff-split-overlay"
               data-slot="visual-diff-split-overlay"
               style={{ clipPath: `inset(0 ${100 - activeSplit}% 0 0)` }}
             >
-              {beforeError ? (
-                <EncryptedFallbackCard state="unavailable" compact title="旧版图像无法加载" />
-              ) : (
-                <img
-                  src={before.src}
-                  alt={before.alt ?? beforeLabel}
-                  className="sw-visual-diff-split-img sw-visual-diff-split-before"
-                  onError={() => setBeforeError(true)}
-                />
-              )}
+              {renderImage('before')}
             </div>
 
             <span className="sw-visual-diff-tag sw-visual-diff-tag-before">{beforeLabel}</span>
@@ -999,6 +919,7 @@ export function VisualDiffViewer({
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={activeSplit}
+              aria-valuetext={`${beforeLabel} ${activeSplit}%，${afterLabel} ${100 - activeSplit}%`}
               data-slot="visual-diff-range"
               className="sw-visual-diff-range"
               onChange={event => updateSplit(Number(event.target.value))}
@@ -1010,7 +931,7 @@ export function VisualDiffViewer({
               style={{ left: `${activeSplit}%` }}
               aria-hidden="true"
             >
-              <span className="sw-visual-diff-handle" />
+              <span className="sw-visual-diff-handle"><ArrowRightLeft size={15} /></span>
             </div>
           </div>
         </div>

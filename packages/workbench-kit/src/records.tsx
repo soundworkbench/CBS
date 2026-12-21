@@ -26,6 +26,8 @@ export * from './heatmap-matrix'
 export * from './gantt-timeline'
 export * from './property-grid'
 export * from './field-diff'
+export * from './signoff-checklist'
+export * from './inline-editable-table'
 
 /* -------------------------------------------------------------------------- */
 /*  Shared helpers                                                            */
