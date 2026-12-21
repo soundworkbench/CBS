@@ -42,6 +42,10 @@ export function mapRiskRow(raw: Record<string, any>): IpdRiskRecord {
     id: Number(raw.id ?? 0),
     localEditedFields: [...parseLocalEditedFields(raw.local_edited_fields)].sort(),
     riskCode: String(raw.risk_code ?? ''),
+    probability: IPD_RISK_LEVELS.includes(raw.probability) ? raw.probability : null,
+    impact: IPD_RISK_LEVELS.includes(raw.impact) ? raw.impact : null,
+    linkedTaskId: raw.linked_task_id ? Number(raw.linked_task_id) : null,
+    linkedTaskCode: raw.linked_task_code ?? null,
     projectId: raw.project_id ? String(raw.project_id) : null,
     title: String(raw.title ?? ''),
     description: String(raw.description ?? ''),
@@ -185,6 +189,8 @@ export async function createIpdRisk(
             description: data.description,
             ...(data.riskType && { risk_type: data.riskType }),
             risk_level: data.riskLevel,
+            probability: data.probability ?? null,
+            impact: data.impact ?? null,
             mitigation_plan: data.mitigationPlan,
             ...await itemAssignment(db, transaction, data, actor),
             due_date: data.dueDate ?? null,
@@ -255,6 +261,7 @@ export async function updateIpdRisk(
     if (moving) {
       await projectScope(db)?.requireProject(existing.projectId);
       await projectScope(db)?.requireProject(data.projectId);
+      if (existing.linkedTaskId) throw new IpdOpsServiceError('RISK_TASK_PROJECT_LOCKED', 409, '已关联处置任务，不能更换风险所属项目');
     }
     checkType(existing.riskType);
 
@@ -278,6 +285,8 @@ export async function updateIpdRisk(
       ...(data.title !== undefined && { title: data.title }),
       ...(data.description !== undefined && { description: data.description }),
       ...(data.riskType && { risk_type: data.riskType }),
+      ...(data.probability !== undefined && { probability: data.probability }),
+      ...(data.impact !== undefined && { impact: data.impact }),
       ...(data.riskLevel !== undefined && { risk_level: data.riskLevel }),
       ...(data.mitigationPlan !== undefined && { mitigation_plan: data.mitigationPlan }),
       ...await itemAssignment(db, transaction, data),
@@ -291,7 +300,7 @@ export async function updateIpdRisk(
     if (existing.sourceSystem === 'meegle') {
       const original = toPlain(row);
       Object.assign(updates, buildLocalEditTrackingPatch(original, updates, [
-        'project_id', 'title', 'description', 'risk_type', 'risk_level', 'mitigation_plan',
+        'project_id', 'title', 'description', 'risk_type', 'risk_level', 'probability', 'impact', 'mitigation_plan',
         'owner_name', 'owner_user_id', 'owner_department_name', 'due_date', 'status',
       ], actor.userId ?? '', nowMs));
       if (!moving) hint = await enqueueRiskUpdate(db, transaction, actor, original, updates);

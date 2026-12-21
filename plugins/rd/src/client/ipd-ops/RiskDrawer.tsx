@@ -1,5 +1,7 @@
 import React from 'react';
 import { Alert, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { FormField, FormSection } from '@soundworkbench/workbench-kit/records';
+import { axisLabels } from './RiskMatrix';
 import { Lock } from 'lucide-react';
 import {
   IPD_RISK_LEVELS,
@@ -27,6 +29,11 @@ import {
   TEXTAREA_STYLE,
 } from './sharedStyles';
 
+const axisOptions = [
+  { value: '', label: '未评估' },
+  ...IPD_RISK_LEVELS.map(value => ({ value, label: axisLabels[value] })),
+];
+
 export interface RiskDrawerProps {
   open: boolean;
   editing: IpdRiskRecord | null;
@@ -38,6 +45,11 @@ export interface RiskDrawerProps {
   canMove: boolean;
   moved: boolean;
   busy: boolean;
+  taskAction: React.ReactNode;
+  probability: IpdRiskLevel | null;
+  impact: IpdRiskLevel | null;
+  onProbabilityChange: (value: IpdRiskLevel | null) => void;
+  onImpactChange: (value: IpdRiskLevel | null) => void;
   drawerError: string | null;
   types: ReturnType<typeof useDictionary>;
   riskType: string;
@@ -74,6 +86,11 @@ export function RiskDrawer({
   canMove,
   moved,
   busy,
+  taskAction,
+  probability,
+  impact,
+  onProbabilityChange,
+  onImpactChange,
   drawerError,
   types,
   riskType,
@@ -114,61 +131,22 @@ export function RiskDrawer({
           </div>
         )}
         {drawerError && <Alert variant="destructive">{drawerError}</Alert>}
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span>风险类型</span>
-          <RdSelect
-            aria-label="风险类型"
-            disabled={isDrawerReadOnly}
-            value={riskType}
-            onValueChange={onRiskTypeChange}
-            options={[
-              ...(!editing?.riskType ? [{ value: '', label: '未指定' }] : []),
-              ...types.choices([], editing?.riskType),
-            ]}
-          />
-        </label>
-        <label className="grid gap-1">
-          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险标题</span>
-          <input
-            type="text"
-            aria-label="风险标题"
-            required
-            disabled={isDrawerReadOnly}
-            value={formTitle}
-            onChange={(e) => onTitleChange(e.target.value)}
-            style={{ ...INPUT_STYLE, width: '100%' }}
-          />
-        </label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险等级</span>
-            <RdSelect
-              aria-label="风险等级"
+        <FormSection title="风险信息" columns={2}>
+          <FormField label="风险标题" span={2} required>
+            <input
+              type="text"
+              aria-label="风险标题"
+              required
               disabled={isDrawerReadOnly}
-              value={formLevel}
-              onValueChange={(v) => onLevelChange(v as IpdRiskLevel)}
+              value={formTitle}
+              onChange={(e) => onTitleChange(e.target.value)}
               style={{ ...INPUT_STYLE, width: '100%' }}
-              options={IPD_RISK_LEVELS.map((value) => ({ value, label: IPD_RISK_LEVEL_LABELS[value] }))}
             />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>状态</span>
-            <RdSelect
-              aria-label="风险状态"
-              disabled={isDrawerReadOnly}
-              value={formStatus}
-              onValueChange={(v) => onStatusChange(v as IpdRiskStatus)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-              options={IPD_RISK_STATUSES.map((k) => ({ value: k, label: IPD_RISK_STATUS_LABELS[k] }))}
-            />
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>所属项目</span>
+          </FormField>
+          <FormField label="所属项目">
             <RdSelect
               aria-label="风险所属项目"
-              disabled={busy || (!canMove && (isDrawerReadOnly || Boolean(projectId)))}
+              disabled={busy || Boolean(editing?.linkedTaskId) || (!canMove && (isDrawerReadOnly || Boolean(projectId)))}
               value={formProjectId}
               onValueChange={onProjectIdChange}
               style={{ ...INPUT_STYLE, width: '100%' }}
@@ -177,9 +155,70 @@ export function RiskDrawer({
                 ...projectOptions.map((p) => ({ value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName) })),
               ]}
             />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>截止日期</span>
+          </FormField>
+          <FormField label="风险类型">
+            <RdSelect
+              aria-label="风险类型"
+              disabled={isDrawerReadOnly}
+              value={riskType}
+              onValueChange={onRiskTypeChange}
+              options={[
+                ...(!editing?.riskType ? [{ value: '', label: '未指定' }] : []),
+                ...types.choices([], editing?.riskType),
+              ]}
+            />
+          </FormField>
+          <FormField label="风险背景说明" span={2}>
+            <Textarea
+              rows={3}
+              aria-label="风险描述"
+              disabled={isDrawerReadOnly}
+              value={formDesc}
+              onChange={(e) => onDescChange(e.target.value)}
+              style={TEXTAREA_STYLE}
+            />
+          </FormField>
+        </FormSection>
+        <FormSection title="风险评估" columns={2}>
+          <FormField label="发生概率">
+            <RdSelect aria-label="发生概率" value={probability ?? ''} disabled={isDrawerReadOnly}
+              options={axisOptions} onValueChange={v => onProbabilityChange((v || null) as IpdRiskLevel | null)} />
+          </FormField>
+          <FormField label="影响程度">
+            <RdSelect aria-label="影响程度" value={impact ?? ''} disabled={isDrawerReadOnly}
+              options={axisOptions} onValueChange={v => onImpactChange((v || null) as IpdRiskLevel | null)} />
+          </FormField>
+          <FormField label="风险等级">
+            <RdSelect
+              aria-label="风险等级"
+              disabled={isDrawerReadOnly}
+              value={formLevel}
+              onValueChange={(v) => onLevelChange(v as IpdRiskLevel)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              options={IPD_RISK_LEVELS.map((value) => ({ value, label: IPD_RISK_LEVEL_LABELS[value] }))}
+            />
+          </FormField>
+          <FormField label="状态">
+            <RdSelect
+              aria-label="风险状态"
+              disabled={isDrawerReadOnly}
+              value={formStatus}
+              onValueChange={(v) => onStatusChange(v as IpdRiskStatus)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              options={IPD_RISK_STATUSES.map((k) => ({ value: k, label: IPD_RISK_STATUS_LABELS[k] }))}
+            />
+          </FormField>
+        </FormSection>
+        <FormSection title="处置跟踪" columns={2}>
+          <FormField label="责任人">
+            <ResponsiblePersonPicker
+              label="风险责任人"
+              disabled={readOnly || busy}
+              value={formOwner ?? { name: editing?.ownerName ?? '', userId: editing?.ownerUserId, departmentName: editing?.ownerDepartmentName }}
+              onChange={onOwnerChange}
+            />
+          </FormField>
+          <FormField label="截止日期">
             <input
               type="date"
               aria-label="风险截止日期"
@@ -188,42 +227,22 @@ export function RiskDrawer({
               onChange={(e) => onDueDateChange(e.target.value)}
               style={{ ...INPUT_STYLE, width: '100%' }}
             />
-          </label>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
-          <ResponsiblePersonPicker
-            label="风险责任人"
-            disabled={readOnly || busy}
-            value={formOwner ?? { name: editing?.ownerName ?? '', userId: editing?.ownerUserId, departmentName: editing?.ownerDepartmentName }}
-            onChange={onOwnerChange}
-          />
-        </div>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>缓解措施</span>
-          <Textarea
-            rows={3}
-            aria-label="缓解措施"
-            disabled={isDrawerReadOnly}
-            value={formMitigation}
-            onChange={(e) => onMitigationChange(e.target.value)}
-            style={TEXTAREA_STYLE}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险背景说明</span>
-          <Textarea
-            rows={3}
-            aria-label="风险描述"
-            disabled={isDrawerReadOnly}
-            value={formDesc}
-            onChange={(e) => onDescChange(e.target.value)}
-            style={TEXTAREA_STYLE}
-          />
-        </label>
+          </FormField>
+          <FormField label="缓解措施" span={2}>
+            <Textarea
+              rows={3}
+              aria-label="缓解措施"
+              disabled={isDrawerReadOnly}
+              value={formMitigation}
+              onChange={(e) => onMitigationChange(e.target.value)}
+              style={TEXTAREA_STYLE}
+            />
+          </FormField>
+          {editing && <div>处置任务 {taskAction}</div>}
+        </FormSection>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
           <div>
-            {editing && !synced && !isDrawerReadOnly && (
+            {editing && !editing.linkedTaskId && !synced && !isDrawerReadOnly && (
               <DeleteRecordButton key={editing.id} kind="风险" title={editing.title} busy={busy} onDelete={onDelete} />
             )}
           </div>

@@ -35,6 +35,7 @@ export const IPD_TASK_STATUS_LABELS: Record<IpdTaskStatus, string> = {
 export interface IpdTaskRecord {
   id: number;
   taskCode: string;
+  readonly sourceRiskId?: number | null;
   parentTaskId: number | null;
   projectId: string;
   phase: string;

@@ -54,6 +54,7 @@ export function mapTaskRow(raw: Record<string, any>): IpdTaskRecord {
   return {
     id: Number(raw.id ?? 0),
     taskCode: String(raw.task_code ?? ''),
+    sourceRiskId: raw.source_risk_id ? Number(raw.source_risk_id) : null,
     parentTaskId:
       raw.parent_task_id !== null && raw.parent_task_id !== undefined
         ? Number(raw.parent_task_id)
@@ -245,6 +246,7 @@ export async function createIpdTask(
   input: unknown,
   actor: WorkbenchActor,
   nowMs = Date.now(),
+  conversion?: { transaction: unknown; riskId: number },
 ): Promise<IpdTaskRecord> {
   assertZeroPiiWorkItemPayload(input, '研发任务');
   const parsed = IpdTaskCreateServerSchema.safeParse(input);
@@ -254,7 +256,7 @@ export async function createIpdTask(
     });
   }
   const data = parsed.data;
-  (await optionGuard(db, 'task_type', data.taskType))();
+  (await optionGuard(db, 'task_type', data.taskType, conversion?.transaction))();
   assertZeroPiiWorkItemPayload({ description: data.description, progress: data.progress }, '研发任务创建');
   validateTaskDates(data.plannedStart ?? null, data.plannedEnd ?? null);
   await projectScope(db)?.requireProject(data.projectId);
@@ -264,12 +266,17 @@ export async function createIpdTask(
   const actualEnd =
     data.actualEnd ?? (data.status === 'done' ? new Date(nowMs).toISOString().slice(0, 10) : null);
 
+  // Conversion owns the transaction and the source risk lock.
+  const insert = (fn: (transaction?: unknown) => Promise<IpdTaskRecord>) => conversion
+    ? fn(conversion.transaction)
+    : runInIpdOpsTransaction(db, `rd_ipd_tasks:${data.projectId}`, fn);
+
   // Retry task_code unique constraint conflicts OUTSIDE the Postgres transaction so a 23505
   // violation never leaves the transaction in an aborted (25P02) state on subsequent attempts.
   for (let attempt = 0; attempt < 3; attempt++) {
     let lastAttemptedCode = data.taskCode ?? '';
     try {
-      return await runInIpdOpsTransaction(db, `rd_ipd_tasks:${data.projectId}`, async (transaction) => {
+      return await insert(async (transaction) => {
         const txOpts = transaction ? { transaction } : {};
         const existingRows = (await model.findAll(txOpts)).map((r: any) => mapTaskRow(toPlain(r)));
         const byId = new Map<number, IpdTaskRecord>(
@@ -329,6 +336,7 @@ export async function createIpdTask(
         const created = await model.create(
           {
             task_code: taskCode,
+            ...(conversion && { source_risk_id: conversion.riskId }),
             parent_task_id: data.parentTaskId ?? null,
             project_id: data.projectId,
             phase: data.phase,
@@ -366,7 +374,7 @@ export async function createIpdTask(
       const isCodeConflict =
         isUniqueConstraintError(err) ||
         (err instanceof IpdOpsServiceError && err.code === 'DUPLICATE_TASK_CODE');
-      if (!data.taskCode && isCodeConflict && attempt < 2) {
+      if (!conversion && !data.taskCode && isCodeConflict && attempt < 2) {
         continue;
       }
       if (isUniqueConstraintError(err)) {
@@ -450,6 +458,7 @@ export async function updateIpdTask(
     if (projectChanged) {
       await projectScope(db)?.requireProject(existing.projectId);
       await projectScope(db)?.requireProject(nextProjectId);
+      if (existing.sourceRiskId) throw new IpdOpsServiceError('RISK_TASK_PROJECT_LOCKED', 409, '处置任务不能移出来源风险所在项目');
     }
     if (parentChanged) await projectScope(db)?.requireRecord('rd_ipd_tasks', nextParentId);
     if (projectChanged || parentChanged) {

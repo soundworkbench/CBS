@@ -14,6 +14,51 @@ const IPD_WAVE2B_CSS = `
 .sw-rd-root .rd-pd-subview-pad .rd-ipd-page {
   padding: 0;
 }
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-filter,
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-filter { flex-wrap: wrap; }
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-search { flex: 1 1 260px; }
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap { --sw-heatmap-axis: 8rem; }
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap h2 { font: inherit; margin: 0; }
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap th { text-align: center; }
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap td { padding: 2px; }
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap-value {
+  width: 100%;
+  padding: 8px;
+  cursor: pointer;
+  border: 0;
+  border-radius: var(--radius-sm, 4px);
+  color: var(--sw-text);
+  background: color-mix(in srgb, var(--sw-success) 12%, var(--sw-surface));
+}
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap-value[data-tone="warning"] {
+  background: color-mix(in srgb, var(--sw-warning) 20%, var(--sw-surface));
+}
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap-value[data-tone="danger"] {
+  background: color-mix(in srgb, var(--sw-danger) 28%, var(--sw-surface));
+}
+.sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap button:is(:hover, [aria-pressed="true"], :focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--sw-accent);
+}
+.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] .sw-rc-section > h3 { margin: 0 0 8px; font-size: 14px; }
+.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] .sw-rc-fields {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] [data-span="2"] { grid-column: 1 / -1; }
+.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] .sw-rc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--sw-muted-text);
+}
 .sw-rd-root .rd-seg-row {
   display: flex;
   align-items: center;

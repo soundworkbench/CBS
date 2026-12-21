@@ -16,6 +16,7 @@ export function assigneeFields(person: Person) {
 }
 
 interface Props {
+  id?: string;
   label: string;
   value: Person;
   onChange: (next: Person) => void;
@@ -25,7 +26,7 @@ interface Props {
   placeholder?: string;
 }
 
-export function ResponsiblePersonPicker({ label, value, onChange, disabled, testId, above, placeholder }: Props) {
+export function ResponsiblePersonPicker({ id, label, value, onChange, disabled, testId, above, placeholder }: Props) {
   const listId = useId();
   // Only selecting an option or using the clear button commits a change.
   const [query, setQuery] = useState<string | null>(null);
@@ -72,7 +73,7 @@ export function ResponsiblePersonPicker({ label, value, onChange, disabled, test
 
   return (
     <div style={{ position: 'relative', minWidth: 0 }}>
-      <input type="text" role="combobox" data-person-picker autoComplete="off" aria-label={label} data-testid={testId}
+      <input id={id} type="text" role="combobox" data-person-picker autoComplete="off" aria-label={label} data-testid={testId}
         aria-expanded={open} aria-controls={open ? listId : undefined} aria-autocomplete="list"
         aria-activedescendant={open && items[active] ? listId + '-' + active : undefined}
         disabled={disabled} value={open ? query ?? selected : selected}
