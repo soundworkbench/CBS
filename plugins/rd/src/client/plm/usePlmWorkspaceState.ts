@@ -61,7 +61,7 @@ type BomLoad =
 
 export type PlmTabKey = 'parts' | 'bom' | 'ecn' | 'cad' | 'quality' | 'sap';
 
-const CHANGE_SUBTABS = ['ecn', 'ecr', 'impact'] as const;
+const CHANGE_SUBTABS = ['ecr', 'ecn', 'impact'] as const;
 const QUALITY_SUBTABS = ['quality', 'rtm', 'certs', 'rma_pilot', 'dfmea_lab'] as const;
 const SAP_SUBTABS = ['boundary', 'readiness'] as const;
 
@@ -127,7 +127,7 @@ export function usePlmWorkspaceState({
     onTabChangeRef.current?.(nextTab);
   }, []);
   const [bomViewMode, setBomViewMode] = useState<PlmBomViewMode>('tree');
-  const [changeSubTab, setChangeSubTab] = useState<PlmChangeSubTab>(() => matchingSubTab(CHANGE_SUBTABS, initialSubTab) ?? 'ecn');
+  const [changeSubTab, setChangeSubTab] = useState<PlmChangeSubTab>(() => matchingSubTab(CHANGE_SUBTABS, initialSubTab) ?? 'ecr');
   const { capabilities: { canManageVault, canViewBom } } = useWorkbenchCapabilities();
   const [vaultSubTab, setVaultSubTab] = useState<PlmVaultSubTab>(() => vaultDestination(initialSubTab) ?? 'vault');
 

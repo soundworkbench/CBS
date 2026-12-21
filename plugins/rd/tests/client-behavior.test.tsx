@@ -974,13 +974,19 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       const tabGroups = {
         parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '规格清洗', '归一优选', '呆滞治理'] },
         bom: { selector: '[data-plm-ebom-mode]', labels: ['SAP正本', '研发草稿', '替代料管理', '固件清单', '成本与风险'] },
-        ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更执行', '变更申请', '影响与替料'] },
+        ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更申请', '变更执行', '影响与替料'] },
         cad: { selector: '[data-plm-vault-subtab] button', labels: ['图档库', '合并评审', '基线外发'] },
         quality: { selector: '[data-plm-quality-subtab] button', labels: ['质量整改', '需求追踪', '认证与二供', 'RMA试制', 'DFMEA'] },
         sap: { selector: '[data-plm-sap-subtab]', labels: ['抛转预检', '写回与退场'] },
       };
       const { selector, labels } = tabGroups[tabKey];
       await expectTabLabels(selector, labels);
+      if (tabKey === 'ecn') {
+        const firstChangeTab = container.querySelector<HTMLButtonElement>('[data-plm-change-subtab] button');
+        expect(firstChangeTab?.getAttribute('data-plm-subtab')).toBe('ecr');
+        expect(firstChangeTab?.getAttribute('aria-selected')).toBe('true');
+        expect(firstChangeTab?.dataset.state).toBe('active');
+      }
       if (tabKey === 'cad') {
         await expectTabLabels('[data-plm-panel="cad"] .plm-catalog .plm-seg-inline button', ['产品树', '图纸包']);
         expect(container.querySelectorAll('[data-plm-panel="cad"] button[aria-pressed][title="网格"], [data-plm-panel="cad"] button[aria-pressed][title="列表"]')).toHaveLength(2);
@@ -990,12 +996,15 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       expect(container.querySelectorAll('input[type="search"]').length).toBeLessThanOrEqual(1);
     }
 
-    // Open New ECN drawer from topbar on 变更 tab (sole primary CTA)
+    // Open New ECN drawer from topbar on 变更执行 subtab (sole primary CTA)
     const ecnSideBtn = container.querySelector<HTMLButtonElement>(
       'nav#sideNav button[data-nav-id="plm:ecn"]',
     )!;
     await act(async () => {
       ecnSideBtn.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-plm-subtab="ecn"]')!.click();
     });
     const newEcnBtn = container.querySelector<HTMLButtonElement>('#btnTopNewEcn')!;
     expect(newEcnBtn).toBeTruthy();
@@ -1714,12 +1723,16 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     expect(container.textContent).not.toContain(sample.dataRecorder);
     expect(container.textContent).not.toContain(sample.benchModel);
 
-    // ECN tab renders clean empty state
+    // ECN tab defaults to 变更申请 (ECR) clean empty state, and 变更执行 (ECN) renders clean empty state
     await act(async () => {
       container.querySelector<HTMLButtonElement>('button[data-test-switch="ecn"]')!.click();
     });
     await act(async () => {
       await Promise.resolve();
+    });
+    await waitFor(() => expect(container.textContent).toContain('暂无设计变更申请'));
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-plm-subtab="ecn"]')!.click();
     });
     await waitFor(() => expect(container.textContent).toContain('暂无工程变更单（ECN）'));
 
