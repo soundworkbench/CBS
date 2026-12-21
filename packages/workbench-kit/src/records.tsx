@@ -32,6 +32,8 @@ export * from './property-grid'
 export * from './field-diff'
 export * from './signoff-checklist'
 export * from './inline-editable-table'
+export * from './record-detail-layout'
+export * from './inline-quick-edit'
 
 /* -------------------------------------------------------------------------- */
 /*  Shared helpers                                                            */

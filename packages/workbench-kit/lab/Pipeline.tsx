@@ -1,11 +1,13 @@
 import * as React from 'react'
 import { LabQuery, SampleHeader } from './Sample'
-import { Button, DetailDrawer, Input, StatusPill } from '../src/patterns'
+import { Button, DetailDrawer, Input, StatusPill, Textarea } from '../src/patterns'
 import {
-  AttachmentList, FormField, FormSection, FormSummaryAlert, RelatedRecordsSection, SignoffChecklist, StageKanbanBoard,
+  AttachmentList, FormField, FormSection, FormSummaryAlert, PropertyGrid, RecordDetailLayout,
+  RelatedRecordsSection, RelativeAgeIndicator, SignoffChecklist, StageKanbanBoard,
   StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type RecordCardProps,
   type SignoffChecklistItem, type TimelineItem,
 } from '../src/records'
+import { AlertTriangle, MessageSquarePlus, Pencil } from '../src/shared-icons'
 import { AttachmentEditor } from './AttachmentEditor'
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader,
@@ -167,7 +169,7 @@ function CreateOpportunity({ onCreate }: { onCreate: CreateHandler }) {
 function activity(item: Opportunity): TimelineItem[] {
   const events: TimelineItem[] = [
     { id: 'brief', actor: item.team, role: '项目组', status: 'comment', time: '06-02 09:30',
-      detail: `已登记「${item.title}」需求，预计金额 ${item.amount} 万元。` },
+      detail: `已登记「${item.title}」需求，预计金额 ${item.code === 'OP-205' ? 48 : item.amount} 万元。` },
   ]
   if (item.stage !== 'lead') {
     events.unshift({ id: 'scope', actor: '方案组', role: '技术审核', status: 'approved', time: '06-03 14:20',
@@ -192,8 +194,10 @@ const reviewItems: SignoffChecklistItem[] = [
     status: 'pending', owner: '商务组' },
 ]
 
-function ReviewSignoff() {
-  const [checks, setChecks] = React.useState(reviewItems)
+function ReviewSignoff({ checks, setChecks }: {
+  checks: SignoffChecklistItem[]
+  setChecks: React.Dispatch<React.SetStateAction<SignoffChecklistItem[]>>
+}) {
   return <div data-lab-section="signoff">
     <SignoffChecklist title="商务与技术评审签核" description="OP-205 · 高温炉红外监测"
       items={checks} onStatusChange={(id, status) => {
@@ -204,10 +208,107 @@ function ReviewSignoff() {
   </div>
 }
 
+const quickActions = [
+  { label: '记跟进', kind: '跟进记录', icon: MessageSquarePlus },
+  { label: '记通话', kind: '通话纪要', icon: Pencil },
+  { label: '提卡点', kind: '跨部门卡点', icon: AlertTriangle },
+] as const
+type EntryKind = typeof quickActions[number]['kind']
+type Interaction = TimelineItem & { kind: EntryKind | '字段变更' }
+
+const furnaceHistory: Interaction[] = [
+  { id: 'call', kind: '通话纪要', actor: '热工组', role: '通话纪要', status: 'info', time: '06-15 10:40',
+    detail: '项目戊确认现场预计 6 月 24 日通电。双方约定下午复核安装窗口。' },
+  { id: 'follow', kind: '跟进记录', actor: '销售组', status: 'comment', time: '06-14 16:20',
+    detail: '已发送双通道红外测温方案，附炉壁开孔图和探头冷却要求。' },
+  { id: 'blocker', kind: '跨部门卡点', actor: '交付组', role: '跨部门卡点', status: 'rejected', time: '06-05 14:30',
+    detail: '原定进场日期早于供电日期。请热工组调整安装和试运行计划。' },
+  { id: 'amount', kind: '字段变更', actor: '商务组', role: '字段变更', status: 'info', time: '06-04 11:10',
+    detail: '报价新增水冷护套，预计金额从 48 万元调整为 52 万元。' },
+]
+
+function OpportunityDetail({ item, stage, entries, onAdd, onBack }: {
+  item: Opportunity
+  stage: typeof stages[number]
+  entries: Interaction[]
+  onAdd(entry: Interaction): void
+  onBack(): void
+}) {
+  const [filter, setFilter] = React.useState('全部')
+  const [kind, setKind] = React.useState<EntryKind>('跟进记录')
+  const [draft, setDraft] = React.useState('')
+  const editor = React.useRef<HTMLTextAreaElement>(null)
+  const furnace = item.code === 'OP-205'
+  const events: Interaction[] = activity(item).map(event => ({ ...event, kind: '跟进记录' }))
+  if (furnace) events.push(...furnaceHistory)
+  const history = [...entries, ...events.sort((a, b) => b.time.localeCompare(a.time))]
+  const { contact, closeDate, daysInStage } = item.metaStrip ?? {}
+  const tabs = ['全部', '跟进记录', '通话纪要', '字段变更', '跨部门卡点'].map(label => {
+    const filtered = history.filter(event => label === '全部' || event.kind === label)
+    return {
+      id: label, label, count: filtered.length,
+      content: filtered.length ? <TimelineList items={filtered} label={label + '活动'} />
+        : <p className="lab-note">暂无{label}</p>,
+    }
+  })
+
+  return <RecordDetailLayout code={item.code} title={item.title} subtitle={item.account}
+    onBack={onBack} backLabel="返回看板" metric={total([item])}
+    status={<StatusPill tone={stage.tone}>{stage.title}</StatusPill>}
+    actions={quickActions.map(({ label, kind: next, icon: Icon }) =>
+      <Button key={next} variant="outline" size="sm" aria-pressed={kind === next}
+        onClick={() => { setKind(next); editor.current?.focus() }}>
+        <Icon size={14} aria-hidden />{label}
+      </Button>)}
+    properties={[{ id: 'base', title: '基础属性', content: <PropertyGrid columns={1} items={[
+      { label: '负责小组', value: item.team },
+      { label: '联系人', value: contact },
+      { label: item.stage === 'won' ? '签约日期' : '预计签约', value: closeDate, tabular: true },
+      { label: '当前阶段', value: daysInStage != null && <RelativeAgeIndicator days={daysInStage}
+        tone={daysInStage >= 14 ? 'warn' : 'neutral'} /> },
+      { label: '下次跟进', value: item.nextActivity?.label, emptyText: '未安排跟进' },
+    ]} /> }]}
+    tabs={tabs} activeTab={filter} onTabChange={setFilter}
+    composer={<form className="lab-entry" onSubmit={event => {
+      event.preventDefault()
+      if (!draft.trim()) return
+      onAdd({ id: `entry-${entries.length}`, kind, role: kind, actor: item.team,
+        status: kind === '跟进记录' ? 'comment' : 'info', detail: draft.trim(),
+        time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) })
+      setDraft('')
+      setFilter('全部')
+    }}>
+      <Textarea ref={editor} name="activity" autoComplete="off" aria-label={kind} rows={2}
+        maxLength={500} value={draft} onChange={event => setDraft(event.target.value)}
+        placeholder={`为${item.code} 添加${kind}…`} />
+      <Button size="sm" type="submit" disabled={!draft.trim()}>保存{kind}</Button>
+    </form>}
+    alertCount={furnace ? 1 : 0}
+    related={<>
+      {furnace && <details open className="lab-payment">
+        <summary>逾期回款提醒 · 逾期 5 天</summary>
+        <p>上期测温探头订单尚有 <strong>6.8 万元</strong> 未到账。请在本次签约前核对收款记录。</p>
+      </details>}
+      <RelatedRecordsSection title="关联客户" items={item.account
+        ? [{ id: 'account', title: item.account, meta: item.team }] : []} />
+      <RelatedRecordsSection title="联系人" items={contact
+        ? [{ id: 'contact', title: contact, meta: furnace ? '现场安装协调' : item.account }] : []} />
+      <RelatedRecordsSection title="报价单" items={[{
+        id: 'offer', code: item.code + '-02', title: '项目报价单', meta: total([item]),
+        status: item.stage === 'won' ? '已归档' : item.stage === 'review' ? '评审中' : '草稿',
+      }]} />
+      {!!item.attachments?.length && <AttachmentList items={item.attachments} />}
+    </>} />
+}
+
 export function Pipeline() {
   const lab = React.useContext(LabQuery)
   const [items, setItems] = React.useState(initial)
+  const [checks, setChecks] = React.useState(reviewItems)
+  const [entries, setEntries] = React.useState<Record<string, Interaction[]>>({})
+  const [expanded, setExpanded] = React.useState(() => lab?.get('detail') === '3col')
   const [selectedId, setSelectedId] = React.useState<string | null>(() => {
+    if (expanded) return initial.find(item => item.code === lab?.get('record'))?.code ?? 'OP-205'
     if (lab?.get('modal') === 'open' || lab?.get('drawer') !== 'open') return null
     return initial.find(item => item.stage === 'review')?.code ?? null
   })
@@ -216,6 +317,11 @@ export function Pipeline() {
 
   function closeDrawer() {
     setSelectedId(null)
+    if (expanded) {
+      setExpanded(false)
+      lab?.set('detail', null)
+      lab?.set('record', null)
+    }
     if (lab?.get('drawer') === 'open') lab.set('drawer', null)
   }
 
@@ -228,6 +334,14 @@ export function Pipeline() {
         closeStatus: stage === 'won' ? undefined : entry.metaStrip?.closeStatus,
       },
     } : entry))
+  }
+
+  if (expanded && selected && current) {
+    return <OpportunityDetail key={selected.code} item={selected} stage={current}
+      entries={entries[selected.code] ?? []} onBack={closeDrawer}
+      onAdd={event => setEntries(prev => ({
+        ...prev, [selected.code]: [event, ...(prev[selected.code] ?? [])],
+      }))} />
   }
 
   return <>
@@ -256,9 +370,15 @@ export function Pipeline() {
       })}
       selectedId={selectedId} onSelectItem={item => setSelectedId(item.code)}
       onMoveItem={move} moveNextLabel="推进阶段" />
-    <ReviewSignoff />
+    <ReviewSignoff checks={checks} setChecks={setChecks} />
     {selected && current &&
       <DetailDrawer open onOpenChange={open => { if (!open) closeDrawer() }}
+        fullDetailLabel="展开三栏详情" onOpenFullDetail={() => {
+          setExpanded(true)
+          lab?.set('drawer', null)
+          lab?.set('detail', '3col')
+          lab?.set('record', selected.code)
+        }}
         title={selected.title} code={selected.code} description={`${selected.team} · 预计 ${selected.amount} 万元`}
         status={<StatusPill tone={current.tone}>{current.title}</StatusPill>}>
         <div className="lab-stack">
@@ -275,7 +395,7 @@ export function Pipeline() {
           </FormSection>}
           <section className="lab-activity">
             <h3>审批与跟进记录</h3>
-            <TimelineList label="审批与跟进记录" items={activity(selected)} />
+            <TimelineList label="审批与跟进记录" items={[...(entries[selected.code] ?? []), ...activity(selected)]} />
           </section>
         </div>
       </DetailDrawer>}

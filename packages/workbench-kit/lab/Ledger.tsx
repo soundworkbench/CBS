@@ -8,7 +8,8 @@ import { ChevronRight } from '../src/shared-icons'
 import { Star } from 'lucide-react'
 import { thumbnails } from './instruments'
 import {
-  BulkActionBar, FieldDiffList, FilterBar, PropertyGrid, RecordCollectionView, RelatedRecordsSection,
+  BulkActionBar, FieldDiffList, FilterBar, InlineStatusSelect, PropertyGrid, RecordCollectionView,
+  RelatedRecordsSection, RelativeAgeIndicator,
 } from '../src/records'
 import { CommentThread, MentionComposer, type CommentItem } from '../src/collaboration-primitives'
 
@@ -22,6 +23,7 @@ interface Project {
   target: string
   due: string
   previous: { target: string; due: string }
+  daysInStatus?: number
   status: keyof typeof tones
 }
 
@@ -34,7 +36,7 @@ const projects: Project[] = [
     previous: { target: '同步采集 8 路', due: '06-04' } },
   { code: 'RD-104', title: '便携式光功率计', team: '光学组', milestone: '试产验收', target: '波长 850 nm', due: '06-08', status: '已完成',
     previous: { target: '波长 808 nm', due: '06-05' } },
-  { code: 'RD-105', title: '恒温校准槽', team: '热工组', milestone: '温控标定', target: '波动度 ±0.02 °C', due: '06-12', status: '已暂停',
+  { code: 'RD-105', title: '恒温校准槽', team: '热工组', milestone: '温控标定', target: '波动度 ±0.02 °C', due: '06-12', status: '已暂停', daysInStatus: 9,
     previous: { target: '波动度 ±0.05 °C', due: '06-10' } },
   { code: 'RD-106', title: '扭矩测试台', team: '传感组', milestone: '样机验证', target: '额定扭矩 200 N·m', due: '06-15', status: '进行中',
     previous: { target: '额定扭矩 150 N·m', due: '06-12' } },
@@ -47,6 +49,20 @@ const projects: Project[] = [
   { code: 'RD-110', title: '光谱采集终端', team: '光学组', milestone: '方案评审', target: '采样率 2 kHz', due: '06-26', status: '待评审',
     previous: { target: '采样率 1 kHz', due: '06-25' } },
 ]
+
+const statusOptions = (Object.keys(tones) as Project['status'][]).map(value => ({
+  value, label: value, tone: tones[value],
+}))
+
+// All dates belong to the same fictional June snapshot.
+function Schedule({ item }: { item: Project }) {
+  const remaining = Number(item.due.slice(3)) - 4
+  return <div className="lab-schedule">
+    <time dateTime={`2026-${item.due}`}>2026-{item.due}</time>
+    {item.daysInStatus != null ? <RelativeAgeIndicator days={item.daysInStatus} tone="warn" />
+      : item.status !== '已完成' && <RelativeAgeIndicator mode="due" days={remaining} />}
+  </div>
+}
 
 function statusPill({ status }: Project) {
   return <StatusPill tone={tones[status]}>{status}</StatusPill>
@@ -165,7 +181,7 @@ export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
   }
 
   return <>
-    <SampleHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月"
+    <SampleHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月 4 日"
       description="打开项目查看关联单据，按 ↑ / ↓ 在筛选结果中切换。"
       badge={<Badge role="status">{visible.length} / {projects.length} 项</Badge>} />
     <RecordCollectionView items={page} viewMode={view} getItemId={item => item.code}
@@ -210,8 +226,15 @@ export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
                 <TableCell>{item.team}</TableCell>
                 <TableCell>{item.milestone}</TableCell>
                 <TableCell>{item.target}</TableCell>
-                <TableCell><time dateTime={`2026-${item.due}`}>2026-{item.due}</time></TableCell>
-                <TableCell>{statusPill(item)}</TableCell>
+                <TableCell><Schedule item={item} /></TableCell>
+                <TableCell>
+                  <InlineStatusSelect label={`修改${item.title}状态`} options={statusOptions} value={item.status}
+                    onValueChange={next => {
+                      setRecords(current => current.map(record => record.code === item.code
+                        ? { ...record, status: next, daysInStatus: undefined } : record))
+                      if (status) setChecked(codes => codes.filter(code => code !== item.code))
+                    }} />
+                </TableCell>
               </TableRow>)}
           </TableBody>
         </Table>}
