@@ -300,9 +300,9 @@ describe('shell resource authorization', () => {
     const shell = new Shell(app, db);
     await shell.load();
     await shell.install();
-    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'],
+    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_migrated_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'],
       ['sw_attachments'], ['sw_approval_delegations'], ['sw_notification_deliveries'], ['sw_feedback_items'], ['sw_security_guard_events']]);
-    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 8 }, () => [{ force: false, alter: false }]));
+    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 9 }, () => [{ force: false, alter: false }]));
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');

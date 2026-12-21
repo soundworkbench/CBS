@@ -106,22 +106,31 @@ export function createMcpGateway(db: McpDatabase, registry: McpRegistry, quotas 
   }
 
   return async (header: unknown, body: unknown, method = 'POST') => {
-    const parsed = request.safeParse(body);
-    const rpc = parsed.data;
+    const rpc = method === 'POST' ? request.safeParse(body).data : undefined;
     const envelope = { jsonrpc: '2.0', id: rpc?.id ?? null };
-    const audit = startAudit(rpc && methods.has(rpc.method) ? rpc.method : 'mcp', 'protocol');
+    const transport = method === 'GET' || method === 'DELETE';
+    const operation = transport ? method : rpc && methods.has(rpc.method) ? rpc.method : 'mcp';
+    const audit = startAudit(operation, 'protocol');
     let result: unknown;
     try {
-      if (method !== 'POST') throw new McpError(405, 'POST required');
+      if (!transport && method !== 'POST') throw new McpError(405, 'Method not allowed');
       const actor = await keys.authenticate(header, audit);
-      if (!rpc) throw new McpError(400, 'Invalid request', -32600);
-      result = await dispatch(rpc, actor, audit);
+      if (transport) {
+        if (method === 'GET' && request.safeParse(body).success) throw new McpError(405, 'RPC requires POST');
+        consume(actor.keyId, 'read');
+      } else {
+        if (!rpc) throw new McpError(400, 'Invalid request', -32600);
+        result = await dispatch(rpc, actor, audit);
+      }
     } catch (error) {
       const failure = safeError(error);
       await appendAudit(db, audit, failure);
       return { status: failure.status, body: { ...envelope, error: { code: failure.code, message: failure.message } } };
     }
     await appendAudit(db, audit);
+    if (method === 'DELETE') return { status: 204, body: null };
+    // Stateless transport has no queued server messages. End the SSE stream after a comment.
+    if (method === 'GET') return { status: 200, body: ': connected\n\n' };
     return result === undefined ? { status: 202, body: null } : { status: 200, body: { ...envelope, result } };
   };
 }

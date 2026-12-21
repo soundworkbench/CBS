@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { syncMcpCollections, type McpDatabase } from '../src/server/mcp-keys';
 import { WorkbenchShellPlugin, type HostApp, type HostDatabase } from '../src/server';
 
 type Collection = {
@@ -36,5 +37,23 @@ it('registers globally unique short PostgreSQL index names on declared fields', 
       for (const field of index.fields) expect(fields, label).toContain(field);
     }
   }
+  expect(collections.find(table => table.name === 'sw_mcp_migrated_keys')?.indexes).toEqual([
+    { name: 'sw_mcp_migrated_keys_key_id_uidx', fields: ['key_id'], unique: true },
+    { name: 'sw_mcp_migrated_keys_sha256_uidx', fields: ['token_sha256'], unique: true },
+    { name: 'sw_mcp_migrated_keys_user_created_idx', fields: ['user_id', 'created_at'] },
+  ]);
   expect(names.size).toBeGreaterThanOrEqual(14);
+});
+
+it('ensures migrated key uniqueness on PostgreSQL after non-destructive sync', async () => {
+  const query = vi.fn(async (_sql: string) => []);
+  const db: McpDatabase = {
+    collection: vi.fn(), getCollection: () => ({ model: { sync: vi.fn() } }), getRepository: vi.fn(),
+    sequelize: { getDialect: () => 'postgres', query, transaction: vi.fn() },
+  };
+  await syncMcpCollections(db);
+  expect(query).toHaveBeenCalledWith(
+    'CREATE UNIQUE INDEX IF NOT EXISTS sw_mcp_migrated_keys_key_id_uidx ON sw_mcp_migrated_keys (key_id)');
+  expect(query).toHaveBeenCalledWith(
+    'CREATE UNIQUE INDEX IF NOT EXISTS sw_mcp_migrated_keys_sha256_uidx ON sw_mcp_migrated_keys (token_sha256)');
 });

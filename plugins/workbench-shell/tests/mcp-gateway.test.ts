@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { shellFixture, type Issued } from './shell-fixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -74,6 +74,15 @@ const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
 const call = (name: string, args: unknown = {}) => ({ ...ping, method: 'tools/call', params: { name, arguments: args } });
 const fixture = (tools = provider.tools) => shellFixture({ ...provider, tools });
 
+function insertMigrated(sql: Awaited<ReturnType<typeof fixture>>['sql'], keyId = 'abcdef0123456789') {
+  const token = randomBytes(32).toString('base64url');
+  const digest = createHash('sha256').update(token).digest('hex');
+  sql.prepare(`INSERT INTO sw_mcp_migrated_keys
+    (key_id,key_prefix,token_sha256,user_id,source_system,name,call_count,created_at)
+    VALUES (?,?,?,1,'migrated','Imported',0,?)`).run(keyId, token.slice(0, 10), digest, new Date().toISOString());
+  return { keyId, token, digest };
+}
+
 describe('shell MCP resource', () => {
   it('shares only blueprint summaries over MCP and restricts full specs to member GET requests', async () => {
     const { app, issue, rpc, session, actions, context, logs, roles } = await fixture();
@@ -117,7 +126,7 @@ describe('shell MCP resource', () => {
     const { guard, context, actions, allow, issue, rpc } = await fixture();
     expect(allow).toHaveBeenCalledWith('workbenchShell',
       ['mcpListKeys', 'mcpCreateKey', 'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog'], 'loggedIn');
-    for (const table of ['sw_mcp_api_keys', 'sw_mcp_audit_logs']) {
+    for (const table of ['sw_mcp_api_keys', 'sw_mcp_migrated_keys', 'sw_mcp_audit_logs']) {
       for (const method of ['GET', 'POST']) {
         const ctx = context('list', method);
         ctx.action.resourceName = 'users.' + table;
@@ -190,6 +199,97 @@ describe('shell MCP resource', () => {
     expect(await session('mcpListKeys')).toMatchObject({ items: [{ keyId: key.keyId, callCount: 1 }] });
     await session('mcpRevokeKey', { keyId: key.keyId });
     expect(await rpc(token, ping)).toMatchObject({ status: 401 });
+  });
+
+  it('authenticates whole migrated tokens, rechecks roles and never discloses the digest', async () => {
+    const execute = vi.fn(read.execute);
+    const { sql, roles, session, rpc, logs, limited } = await fixture([{ ...read, execute }]);
+    const { token, keyId, digest } = insertMigrated(sql);
+    expect(await limited()('bEaReR\t' + token, call(read.name))).toMatchObject({ status: 200 });
+    const verified = execute.mock.calls[0]![1].actor;
+    expect(verified).toMatchObject({ userId: '1', keyId, keyPrefix: token.slice(0, 10), roles: ['member', 'editor'] });
+    expect(Object.isFrozen(verified)).toBe(true);
+    expect(Object.isFrozen(verified.roles)).toBe(true);
+    expect(logs().at(-1)).toMatchObject({ key_id: keyId, user_id: 1, status: 'ok', tool_name: read.name });
+    for (const invalid of [token + 'x', token + ' extra', digest, token.slice(0, 31)]) {
+      expect(await rpc(invalid, ping)).toMatchObject({ status: 401 });
+    }
+    const listed = await session('mcpListKeys');
+    expect(listed).toMatchObject({ total: 1, activeCount: 1, items: [{
+      keyId, source: 'migrated', expiresAt: null, status: 'active', callCount: 1, lastUsedAt: expect.any(String),
+      revokeReason: '', keyPrefix: token.slice(0, 10),
+    }] });
+    expect(await session('mcpListKeys', {}, '2')).toMatchObject({ items: [], total: 0 });
+    expect(await session('mcpListKeys', { scope: 'team' }, '3', 'admin')).toMatchObject(listed as object);
+    roles.set('1', ['guest', 'anonymous']);
+    expect(await rpc(token, ping)).toMatchObject({ status: 403 });
+    expect(logs().at(-1)).toMatchObject({ key_id: keyId, user_id: 1, status: 'denied' });
+    expect(sql.prepare('SELECT call_count FROM sw_mcp_migrated_keys').get()?.call_count).toBe(1);
+    const output = JSON.stringify([listed, logs(), verified]);
+    for (const value of [token, digest, 'token_sha256', 'scopes_json']) expect(output).not.toContain(value);
+  });
+
+  it.each([['1', 'member'], ['3', 'admin']])('allows %s to revoke a migrated key immediately', async (id, role) => {
+    const { sql, rpc, session, logs } = await fixture();
+    const { token, keyId } = insertMigrated(sql);
+    await expect(session('mcpRevokeKey', { keyId }, '2')).rejects.toThrow('404');
+    expect(await rpc(token, ping)).toMatchObject({ status: 200 });
+    expect(await session('mcpRevokeKey', { keyId }, id, role)).toMatchObject({
+      key: { keyId, source: 'migrated', status: 'revoked', revokedBy: id }, alreadyRevoked: false,
+    });
+    expect(logs().at(-1)).toMatchObject({ target_entity: 'sw_mcp_migrated_keys', target_id: keyId,
+      action_kind: id === '1' ? 'write' : 'admin_revoke' });
+    expect(await rpc(token, ping)).toMatchObject({ status: 401 });
+    expect(await session('mcpListKeys')).toMatchObject({ activeCount: 0 });
+  });
+
+  it('checks migration expiry, issuance quota and optional table availability', async () => {
+    const { sql, issue, rpc, session, limited } = await fixture();
+    const { token } = insertMigrated(sql);
+    for (const expiry of ['2000-01-01', 'invalid']) {
+      sql.prepare('UPDATE sw_mcp_migrated_keys SET expires_at=?').run(expiry);
+      expect(await rpc(token, ping)).toMatchObject({ status: 401 });
+    }
+    sql.exec("UPDATE sw_mcp_migrated_keys SET expires_at='2099-01-01'");
+    expect(await rpc(token, ping)).toMatchObject({ status: 200 });
+    sql.exec('UPDATE sw_mcp_migrated_keys SET expires_at=NULL');
+    for (let i = 0; i < 9; i++) await issue();
+    await expect(issue()).rejects.toThrow('409');
+    sql.exec('DROP TABLE sw_mcp_migrated_keys');
+    expect(await rpc(token, ping)).toMatchObject({ status: 401 });
+    const native = await issue();
+    expect(await limited()('bearer  ' + native.token, ping)).toMatchObject({ status: 200 });
+    expect(await session('mcpListKeys')).toMatchObject({ total: 10, activeCount: 10 });
+  });
+
+  it('does not let a duplicate migrated ID bypass primary key ownership or revocation', async () => {
+    const { sql, issue, rpc, session } = await fixture();
+    const { key } = await issue();
+    const { token } = insertMigrated(sql, key.keyId);
+    sql.exec('UPDATE sw_mcp_migrated_keys SET user_id=2');
+    expect(await rpc(token, ping)).toMatchObject({ status: 401 });
+    expect(await session('mcpListKeys', {}, '2')).toMatchObject({ total: 0 });
+    await session('mcpRevokeKey', { keyId: key.keyId });
+    expect(await rpc(token, ping)).toMatchObject({ status: 401 });
+  });
+
+  it('authenticates and audits GET and DELETE without dispatching RPC or revoking the token', async () => {
+    const { sql, rpc, actions, context, logs } = await fixture();
+    const { token, keyId } = insertMigrated(sql);
+    for (const method of ['GET', 'DELETE']) {
+      expect(await rpc(token + 'x', undefined, method)).toMatchObject({ status: 401 });
+      expect(logs().at(-1)).toMatchObject({ tool_name: method, status: 'denied' });
+    }
+    const ctx = { ...context('mcp', 'GET'), state: undefined, headers: { authorization: 'Bearer ' + token } };
+    await actions.mcp!(ctx, next);
+    expect(ctx).toMatchObject({ status: 200, body: expect.stringMatching(/^:.*\n\n$/) });
+    expect(ctx.set).toHaveBeenCalledWith('Content-Type', 'text/event-stream');
+    expect(logs().at(-1)).toMatchObject({ key_id: keyId, tool_name: 'GET', status: 'ok' });
+    expect(await rpc(token, undefined, 'DELETE')).toEqual({ status: 204, body: null });
+    expect(logs().at(-1)).toMatchObject({ key_id: keyId, tool_name: 'DELETE', status: 'ok' });
+    expect(await rpc(token, ping, 'PUT')).toMatchObject({ status: 405 });
+    expect(await rpc(token, ping)).toMatchObject({ status: 200 });
+    expect(sql.prepare('SELECT call_count FROM sw_mcp_migrated_keys').get()?.call_count).toBe(3);
   });
 
   it('enforces TTL, owner isolation, team privileges, single disclosure, quota and immutable audit', async () => {
