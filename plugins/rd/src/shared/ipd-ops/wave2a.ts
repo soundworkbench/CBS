@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { IpdReviewCriterionBinding } from '../ipd/types';
 import {
   IPD_ISSUE_SEVERITIES,
   IPD_ISSUE_PRIORITIES,
@@ -369,7 +370,7 @@ export interface IpdReviewDeliverableStandardItem {
   templateKey: string;
 }
 
-export interface IpdReviewCriterionStandardItem {
+export interface IpdReviewCriterionStandardItem extends IpdReviewCriterionBinding {
   itemKey: string;
   stage: IpdSixChineseStage;
   rawStage: string;

@@ -203,6 +203,7 @@ export function ReviewsView({
       id: string;
       stage: IpdSixChineseStage;
       kind: 'criterion' | 'deliverable';
+      nodeName?: string;
       title: string;
       detail: string;
       strict: boolean;
@@ -211,9 +212,10 @@ export function ReviewsView({
     }> = [];
     for (const c of criteria?.criteria ?? []) {
       out.push({
-        id: `c:${c.stage}:${c.itemKey}`,
+        id: `c:${c.templateKey}:${c.nodeKeys?.join(',') || c.nodeKey || c.stage}:${c.itemKey}`,
         stage: c.stage,
         kind: 'criterion',
+        nodeName: c.nodeName,
         title: c.title,
         detail: c.criteriaPrompt || c.autoRule || '人工评审核验',
         strict: c.isVeto,
@@ -223,7 +225,7 @@ export function ReviewsView({
     }
     for (const d of criteria?.deliverables ?? []) {
       out.push({
-        id: `d:${d.stage}:${d.key}`,
+        id: `d:${d.templateKey}:${d.stage}:${d.key}`,
         stage: d.stage,
         kind: 'deliverable',
         title: d.name,
@@ -246,7 +248,7 @@ export function ReviewsView({
         if (!criteriaGateFilter.includes(key)) return false;
       }
       if (q) {
-        const hay = `${row.stage} ${row.title} ${row.detail} ${row.strictLabel}`.toLowerCase();
+        const hay = `${row.stage} ${row.nodeName ?? ''} ${row.title} ${row.detail} ${row.strictLabel}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -477,7 +479,12 @@ export function ReviewsView({
                     <TableRow key={row.id} data-review-criterion-row={row.id}>
                       <TableCell className="rd-col-nowrap"><StatusPill tone="info">{row.stage}</StatusPill></TableCell>
                       <TableCell className="rd-col-nowrap">{row.kind === 'criterion' ? '评审要素' : '标准交付物'}</TableCell>
-                      <TableCell><span className="rd-cell-clamp-2" title={row.title} style={{ fontWeight: 500 }}>{row.title}</span></TableCell>
+                      <TableCell>
+                        <span className="rd-cell-clamp-2" title={row.nodeName ? `${row.nodeName} · ${row.title}` : row.title}>
+                          {row.nodeName && <><small>{row.nodeName}</small> · </>}
+                          <span style={{ fontWeight: 500 }}>{row.title}</span>
+                        </span>
+                      </TableCell>
                       <TableCell><span className="rd-cell-clamp-2" title={row.detail}>{row.detail}</span></TableCell>
                       <TableCell className="rd-col-nowrap"><StatusPill tone={row.strict ? 'danger' : 'quiet'}>{row.strictLabel}</StatusPill></TableCell>
                       <TableCell className="rd-col-nowrap">{row.mode}</TableCell>

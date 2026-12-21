@@ -213,6 +213,7 @@ export function projectWorkbenchCases() {
       criteria: [
         {
           itemKey: 'D-01',
+          nodeName: '硬件设计评审',
           stage: '开发',
           rawStage: '开发',
           sortOrder: 1,
@@ -252,6 +253,10 @@ export function projectWorkbenchCases() {
     fireEvent.click(screen.getByRole('tab', { name: '评审要素' }));
     expect(container.textContent).toContain('市场需求包');
     expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
+    expect(screen.getByText('硬件设计评审').closest('tr')?.textContent).toContain('原理图与 EBOM 基线冻结');
+    fireEvent.change(screen.getByLabelText('搜索评审要素'), { target: { value: '硬件设计' } });
+    expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
+    expect(container.textContent).not.toContain('市场需求包');
   });
 
   it('enforces 7 industry stages with Chinese short labels, 8 tabs, and semantic step merging in projectDetailModel', () => {

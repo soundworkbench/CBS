@@ -1,4 +1,5 @@
 import { nodeAttributes, unarchivedNodes } from '../workflow-node-query';
+import { criterionNodeKeys } from '../ipd/node-criteria';
 import { normalizeProjectStage } from '../../shared/projectStages';
 import type { Database } from '@nocobase/database';
 import type {
@@ -99,7 +100,7 @@ const reviewFields = {
   rd_test_plans: ['id', 'project_id', 'review_gate_key', 'plan_code', 'name', 'stage', 'test_type', 'status'],
   rd_test_plan_runs: ['plan_id', 'result', 'linked_issue_id'],
   rd_ipd_issues: ['id', 'status', 'severity'],
-  rd_ipd_templates: ['is_active', 'template_key', 'deliverables_schema_json', 'criteria_schema_json'],
+  rd_ipd_templates: ['is_active', 'template_key', 'name', 'deliverables_schema_json', 'criteria_schema_json'],
 };
 
 async function readRowsSafe(
@@ -426,9 +427,14 @@ export async function listIpdReviewCriteria(
   db: Database,
   filter: IpdReviewCriteriaListFilter = {},
 ): Promise<IpdReviewCriteriaListResponse> {
-  const tplRows = (await readRowsSafe(db, 'rd_ipd_templates')).filter(
+  const activeTemplates = (await readRowsSafe(db, 'rd_ipd_templates')).filter(
     (row) => row.is_active !== false,
   );
+  const standardTemplates = activeTemplates.filter(
+    row => !/demo/i.test(String(row.template_key ?? '')) && !String(row.name ?? '').includes('示例'),
+  );
+  const allowExamples = standardTemplates.length === 0;
+  const tplRows = allowExamples ? activeTemplates : standardTemplates;
 
   const rawDeliverables: IpdReviewDeliverableStandardItem[] = [];
   const rawCriteria: IpdReviewCriterionStandardItem[] = [];
@@ -459,8 +465,14 @@ export async function listIpdReviewCriteria(
         : [];
       for (const c of crits) {
         const rawStage = String(c.stage ?? '概念');
+        const keys = criterionNodeKeys(c);
         rawCriteria.push({
           itemKey: String(c.itemKey ?? ''),
+          nodeKey: keys.length === 1 ? keys[0] : (typeof c.nodeKey === 'string' && c.nodeKey.trim()) || undefined,
+          nodeKeys: Array.isArray(c.nodeKeys) ? keys : undefined,
+          nodeCode: typeof c.nodeCode === 'string' ? c.nodeCode : undefined,
+          nodeName: typeof c.nodeName === 'string' ? c.nodeName : undefined,
+          category: typeof c.category === 'string' ? c.category : undefined,
           stage: normalizeToSixChineseStage(rawStage, c.title),
           rawStage,
           sortOrder: Number(c.sortOrder ?? 0),
@@ -476,8 +488,8 @@ export async function listIpdReviewCriteria(
     }
   }
 
-  // Fallback to canonical PMO standard deliverables & criteria if DB templates have none
-  if (rawDeliverables.length === 0) {
+  // Empty lists on active standard templates must stay empty.
+  if (allowExamples && rawDeliverables.length === 0) {
     for (const d of PMO_PREREVIEW_DELIVERABLES) {
       const rawStage = String(d.stage);
       rawDeliverables.push({
@@ -493,7 +505,7 @@ export async function listIpdReviewCriteria(
       });
     }
   }
-  if (rawCriteria.length === 0) {
+  if (allowExamples && rawCriteria.length === 0) {
     for (const c of PMO_PREREVIEW_CRITERIA) {
       const rawStage = String(c.stage);
       rawCriteria.push({
@@ -536,6 +548,7 @@ export async function listIpdReviewCriteria(
     if (keyword) {
       const hit =
         c.title.toLowerCase().includes(keyword) ||
+        c.nodeName?.toLowerCase().includes(keyword) ||
         c.itemKey.toLowerCase().includes(keyword) ||
         c.criteriaPrompt.toLowerCase().includes(keyword) ||
         c.stage.includes(keyword);

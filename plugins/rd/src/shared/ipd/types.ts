@@ -278,7 +278,15 @@ export interface IpdNodeDeliverable {
   note?: string | null;
 }
 
-export interface IpdPreReviewCriterionTemplate {
+export interface IpdReviewCriterionBinding {
+  nodeKey?: string;
+  nodeKeys?: string[];
+  nodeCode?: string;
+  nodeName?: string;
+  category?: string;
+}
+
+export interface IpdPreReviewCriterionTemplate extends IpdReviewCriterionBinding {
   itemKey: string;
   stage: IpdPreReviewStage;
   sortOrder: number;

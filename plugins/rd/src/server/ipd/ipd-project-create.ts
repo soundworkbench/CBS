@@ -1,6 +1,7 @@
 import { optionCode, optionGuard } from '../admin-config/runtime';
 import { recomputeSummaryParentProgress } from './workflow-node-service';
 import { templateDeliverables } from './node-deliverables';
+import { indexTemplateCriteria } from './node-criteria';
 import { templateNodeRow } from './ipd-template-node';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
@@ -173,18 +174,11 @@ export async function createNativeProject(
     const summaryUpdates = await recomputeSummaryParentProgress(db, workItemId, txOpts);
     const summaryMap = new Map(summaryUpdates.map((u) => [u.nodeKey, u]));
 
-    const criteriaByStage = new Map<string, typeof template.criteria>();
-    for (const c of template.criteria) {
-      const list = criteriaByStage.get(c.stage) ?? [];
-      list.push(c);
-      criteriaByStage.set(c.stage, list);
-    }
-
+    const criteriaForNode = indexTemplateCriteria(template.criteria);
     const checklistPayloads: Array<Record<string, unknown>> = [];
     for (const n of tailoredNodes) {
-      if (n.isTailoredOut || !n.preReviewStage) continue;
-      const stageCriteria = criteriaByStage.get(n.preReviewStage) ?? [];
-      for (const crit of stageCriteria) {
+      if (n.isTailoredOut) continue;
+      for (const crit of criteriaForNode(n)) {
         checklistPayloads.push({
           project_work_item_id: workItemId,
           node_key: n.nodeKey,

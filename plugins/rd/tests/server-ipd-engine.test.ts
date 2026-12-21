@@ -32,6 +32,8 @@ import {
   updateWorkflowNode,
 } from '../src/server/ipd/index';
 import { scanZeroPiiStrict } from '../src/server/pii-guard';
+import { listIpdReviewCriteria } from '../src/server/ipd-ops/reviews-service';
+import type { IpdPreReviewCriterionTemplate, IpdTemplateNode } from '../src/shared/ipd';
 import {
   HW_ACTOR,
   PDT_ACTOR,
@@ -160,6 +162,89 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
       expect(second.insertedTemplates).toBe(0);
       expect(second.skippedTemplates).toBe(5);
       expect(await db.getCollection('rd_ipd_templates')!.model.count()).toBe(5);
+    });
+  });
+
+  describe('Review criteria bindings', () => {
+    const criterion = PMO_PREREVIEW_CRITERIA[0];
+    const gate = IPD_STANDARD_PDP_NODES.find(n => n.preReviewStage === criterion.stage)!;
+    const nodes: IpdTemplateNode[] = ['first', 'second', 'other', 'unstaged', 'excluded'].map((nodeKey, order) => ({
+      ...gate, nodeKey, order, predecessors: [], successors: [],
+      preReviewStage: nodeKey === 'unstaged' ? undefined : gate.preReviewStage,
+      mandatoryGrades: nodeKey === 'excluded' ? ['S'] : ['S', 'A'],
+    }));
+    const template = {
+      ...DEFAULT_IPD_PDP_TEMPLATE, templateKey: 'review_flow', name: '设计评审流程',
+      nodes, deliverables: [],
+    };
+
+    async function instantiate(criteria: IpdPreReviewCriterionTemplate[]) {
+      await seedIpdTemplatesAndPreReview(db, [{ ...template, criteria }]);
+      const created = await createNativeProject(db, {
+        name: '设计评审项目', lineName: '研发', grade: 'A', templateKey: template.templateKey,
+      }, PDT_ACTOR);
+      const rows = await db.getCollection('rd_prereview_checklists')!.model.findAll({
+        where: { project_work_item_id: created.project.workItemId },
+      });
+      expect(created.checklistItemCount).toBe(rows.length);
+      return rows.map(row => {
+        const { node_key, item_key } = row.toJSON();
+        return [node_key, item_key];
+      });
+    }
+
+    it('attaches each item once to its explicit nodes without broadcasting to same-stage peers', async () => {
+      expect(await instantiate([
+        { ...criterion, itemKey: 'single', nodeKey: 'first' },
+        { ...criterion, itemKey: 'shared', nodeKeys: [' first ', 'second', 'second', 'excluded'] },
+        { ...criterion, itemKey: 'both', nodeKey: 'second', nodeKeys: ['second', 'unstaged'] },
+        { ...criterion, itemKey: 'unbound' },
+      ])).toEqual([
+        ['first', 'single'], ['first', 'shared'], ['second', 'shared'], ['second', 'both'], ['unstaged', 'both'],
+      ]);
+    });
+
+    it('uses node mode even when only nodeKeys is present and no target is active', async () => {
+      expect(await instantiate([criterion, { ...criterion, itemKey: 'optional', nodeKeys: ['excluded'] }])).toEqual([]);
+    });
+
+    it('keeps stage matching for legacy criteria and ignores blank bindings', async () => {
+      expect(await instantiate([
+        { ...criterion, itemKey: 'legacy' },
+        { ...criterion, itemKey: 'blank', nodeKey: ' ', nodeKeys: ['', ' '] },
+      ])).toEqual([
+        ['first', 'legacy'], ['first', 'blank'], ['second', 'legacy'], ['second', 'blank'],
+        ['other', 'legacy'], ['other', 'blank'],
+      ]);
+    });
+
+    it('returns node metadata and excludes active examples by key and name from all lists', async () => {
+      const metadata = {
+        nodeKey: 'first', nodeCode: 'R1', nodeName: '方案评审', category: '设计',
+        isVeto: true, criteriaPrompt: '核对方案版本',
+      };
+      await seedIpdTemplatesAndPreReview(db, [
+        { ...DEFAULT_IPD_PDP_TEMPLATE, templateKey: 'PDP_DEMO_v2' },
+        { ...DEFAULT_IPD_PDP_TEMPLATE, templateKey: 'sample', name: '流程示例' },
+        { ...template, criteria: [{ ...criterion, ...metadata }] },
+      ]);
+      const list = await listIpdReviewCriteria(db);
+      expect(list.criteria).toEqual([expect.objectContaining({ ...metadata, templateKey: template.templateKey })]);
+      expect(list.byStage.flatMap(group => group.criteria)).toEqual(list.criteria);
+      expect(list.vetoCriteriaCount).toBe(1);
+      expect(list.deliverables).toEqual([]);
+    });
+
+    it('keeps examples when the only standard template is inactive', async () => {
+      await seedIpdTemplatesAndPreReview(db, [DEFAULT_IPD_PDP_TEMPLATE, { ...template, isActive: false }]);
+      const list = await listIpdReviewCriteria(db);
+      expect(list.totalCriteria).toBe(DEFAULT_IPD_PDP_TEMPLATE.criteria.length);
+      expect(list.criteria.every(item => item.templateKey === DEFAULT_IPD_TEMPLATE_KEY)).toBe(true);
+    });
+
+    it('does not refill an empty standard template from built-in examples', async () => {
+      await seedIpdTemplatesAndPreReview(db, [{ ...template, criteria: [] }, DEFAULT_IPD_PDP_TEMPLATE]);
+      expect(await listIpdReviewCriteria(db)).toMatchObject({ criteria: [], deliverables: [] });
     });
   });
 
