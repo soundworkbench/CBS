@@ -119,11 +119,12 @@ function workbenchWebVirtualStylesPlugin() {
     async transform(code, id) {
       if (id.split('?')[0] !== path.join(__dirname, 'src/styles.css')) return null;
       tokenDeclsPromise ??= buildOrganizationTokenDecls();
-      const [tokenDecls, controlsCss, contentCss, primitivesCss, shellRaw] = await Promise.all([
+      const [tokenDecls, controlsCss, contentCss, primitivesCss, recordsCss, shellRaw] = await Promise.all([
         tokenDeclsPromise,
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/controls.css'), 'utf8'),
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/content.css'), 'utf8'),
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/primitives.css'), 'utf8'),
+        readFile(path.join(repoRoot, 'packages/workbench-kit/src/records.css'), 'utf8'),
         readFile(path.join(repoRoot, 'plugins/workbench-shell/src/client/styles.css'), 'utf8'),
       ]);
       const shellCss = await compileScopedStyles({
@@ -144,6 +145,7 @@ function workbenchWebVirtualStylesPlugin() {
           controlsCss,
           contentCss,
           primitivesCss,
+          recordsCss,
         ].join('\n'),
         map: null,
       };
@@ -170,6 +172,10 @@ export default defineConfig({
       { find: '@soundworkbench/workbench-kit/runtime', replacement: path.join(repoRoot, 'packages/workbench-kit/src/runtime.ts') },
       { find: '@soundworkbench/workbench-kit/blueprint.css', replacement: path.join(repoRoot, 'packages/workbench-kit/src/blueprint/blueprint.css') },
       { find: '@soundworkbench/workbench-kit/blueprint', replacement: path.join(repoRoot, 'packages/workbench-kit/src/blueprint/index.ts') },
+      { find: '@soundworkbench/workbench-kit/records.css', replacement: path.join(repoRoot, 'packages/workbench-kit/src/records.css') },
+      { find: '@soundworkbench/workbench-kit/records', replacement: path.join(repoRoot, 'packages/workbench-kit/src/records.tsx') },
+      { find: '@soundworkbench/workbench-kit/showcase.css', replacement: path.join(repoRoot, 'packages/workbench-kit/src/showcase.css') },
+      { find: '@soundworkbench/workbench-kit/showcase', replacement: path.join(repoRoot, 'packages/workbench-kit/src/showcase.tsx') },
       { find: '@soundworkbench/workbench-kit', replacement: path.join(repoRoot, 'packages/workbench-kit/src/index.tsx') },
     ],
   },

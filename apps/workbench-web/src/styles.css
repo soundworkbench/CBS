@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "../../../packages/workbench-kit/src/controls.css";
 @import "../../../packages/workbench-kit/src/content.css";
+@import "../../../packages/workbench-kit/src/records.css";
 
 html,
 body,
