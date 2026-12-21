@@ -273,6 +273,33 @@ describe('PLM subtab request ownership', () => {
     expect(api.fetchPlmParts).not.toHaveBeenCalled();
     expect(api.fetchPlmReleasePkgs).not.toHaveBeenCalled();
   });
+
+  it('defaults engineering change page to 变更申请 as first active tab and honors explicit subTab URL param', async () => {
+    window.history.replaceState(null, '', '/rd/plm#plm/ecn');
+    const { container } = render(<RoutedPlm />);
+    await waitFor(() => {
+      const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-plm-change-subtab] button'));
+      expect(tabs.map((b) => b.textContent?.replace(/\d+$/, '').trim())).toEqual(['变更申请', '变更执行', '影响与替料']);
+      expect(tabs[0]?.getAttribute('data-plm-subtab')).toBe('ecr');
+      expect(tabs[0]?.getAttribute('aria-selected')).toBe('true');
+      expect(tabs[0]?.dataset.state).toBe('active');
+    });
+    expect(api.fetchPlmEcrs).toHaveBeenCalledTimes(1);
+    expect(api.fetchPlmEcns).not.toHaveBeenCalled();
+
+    cleanup();
+    clearSwrCache();
+    vi.mocked(api.fetchPlmEcrs).mockClear();
+    vi.mocked(api.fetchPlmEcns).mockClear();
+
+    window.history.replaceState(null, '', '/rd/plm#plm/ecn?subTab=ecn');
+    const explicit = render(<RoutedPlm />);
+    await waitFor(() => {
+      expect(explicit.container.querySelector('[data-plm-subtab="ecn"][aria-selected="true"]')).toBeTruthy();
+      expect(api.fetchPlmEcns).toHaveBeenCalledTimes(1);
+    });
+    expect(api.fetchPlmEcrs).not.toHaveBeenCalled();
+  });
 });
 
 describe('baseline drawer scope and response order', () => {

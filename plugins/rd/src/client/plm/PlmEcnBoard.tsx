@@ -10,7 +10,7 @@ export { PlmEcnDetailContent, PlmNewEcnFormContent } from './PlmEcnDetailDrawers
 const EcnImpactPanel = deferPanel(() => import('../ecn-impact/index.js').then(m => m.EcnImpactPanel));
 const PlmEcrBoard = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmEcrBoard));
 
-export type PlmChangeSubTab = 'ecn' | 'ecr' | 'impact';
+export type PlmChangeSubTab = 'ecr' | 'ecn' | 'impact';
 
 const ECN_STATUS_FILTERS: Array<{ value: 'ALL' | PlmEcnStatus; label: string }> = [
   { value: 'ALL', label: '全部' },
@@ -83,17 +83,6 @@ export function PlmEcnBoard({
           <button
             type="button"
             role="tab"
-            aria-selected={subTab === 'ecn'}
-            data-plm-subtab="ecn"
-            data-state={subTab === 'ecn' ? 'active' : 'inactive'}
-            onClick={() => onChangeSubTab('ecn')}
-          >
-            变更执行
-            {ecns.length > 0 && <span className="plm-facet-cnt">{ecns.length}</span>}
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={subTab === 'ecr'}
             data-plm-subtab="ecr"
             data-state={subTab === 'ecr' ? 'active' : 'inactive'}
@@ -101,6 +90,17 @@ export function PlmEcnBoard({
           >
             变更申请
             {openEcrCount > 0 && <span className="plm-facet-cnt">{openEcrCount}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'ecn'}
+            data-plm-subtab="ecn"
+            data-state={subTab === 'ecn' ? 'active' : 'inactive'}
+            onClick={() => onChangeSubTab('ecn')}
+          >
+            变更执行
+            {ecns.length > 0 && <span className="plm-facet-cnt">{ecns.length}</span>}
           </button>
           <button
             type="button"
