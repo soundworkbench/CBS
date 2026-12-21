@@ -58,8 +58,8 @@ function makeAgentDrawerResponse(): IpdNodeAgentDrawerResponse {
         artifactRefId: 'draft:总体设计说明书',
         isRequired: true,
         status: 'draft',
-        contentMarkdown: '# 架构目标\n\n- 支持 **低功耗** 模式\n- 参考 [设计文档](https://docs.example.test/arch)',
-        artifactUrl: 'https://docs.example.test/spec-101',
+        contentMarkdown: '# 架构目标\n\n- 支持 **低功耗** 模式\n- 参考 [设计文档](https://example.com/arch)',
+        artifactUrl: 'https://example.com/spec-101',
         aiDraftMeta: { model: 'assistant' },
         lockVersion: 2,
         lastVerifiedStatus: 'pending',
@@ -128,7 +128,7 @@ describe('SafeMarkdownPreview', () => {
         content={[
           '## 标题',
           '- 包含 **粗体** 与 `code`',
-          '- 合法链接 [查看](https://docs.example.test/ok)',
+          '- 合法链接 [查看](https://example.com/ok)',
           '- 危险链接 [点击](javascript:alert(1))',
         ].join('\n')}
       />,
@@ -139,7 +139,7 @@ describe('SafeMarkdownPreview', () => {
     expect(screen.getByText('code').tagName).toBe('CODE');
 
     const safeLink = screen.getByRole('link', { name: '查看' });
-    expect(safeLink.getAttribute('href')).toBe('https://docs.example.test/ok');
+    expect(safeLink.getAttribute('href')).toBe('https://example.com/ok');
     expect(safeLink.getAttribute('target')).toBe('_blank');
 
     expect(screen.queryByRole('link', { name: '点击' })).toBeNull();
@@ -195,7 +195,7 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
 
     // Artifact URL opens in new tab
     const artifactLink = screen.getByTestId('agent-deliverable-url-101');
-    expect(artifactLink.getAttribute('href')).toBe('https://docs.example.test/spec-101');
+    expect(artifactLink.getAttribute('href')).toBe('https://example.com/spec-101');
     expect(artifactLink.getAttribute('target')).toBe('_blank');
 
     // Red-team verdict lamp & challenge item
