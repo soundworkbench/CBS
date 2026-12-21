@@ -702,3 +702,92 @@ export function formatIpdTimestamp(raw: string | null | undefined): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
+// ==================== Node Agent Drawer (Deliverable Markdown & Red-Team Findings) ====================
+
+export type IpdAgentDeliverableStatus = 'pending' | 'draft' | 'submitted' | 'verified' | 'blocked';
+export type IpdReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
+
+export interface IpdAgentDeliverableRecord {
+  id: number | string | null;
+  projectId: string;
+  nodeKey: string;
+  deliverableName: string;
+  artifactKind: string;
+  artifactRefId: string;
+  isRequired: boolean;
+  status: IpdAgentDeliverableStatus;
+  contentMarkdown: string | null;
+  artifactUrl: string | null;
+  aiDraftMeta: Record<string, unknown> | null;
+  lockVersion: number;
+  lastVerifiedStatus: string;
+  updatedAt: string | null;
+}
+
+export interface IpdReviewFindingItem {
+  id?: string;
+  title?: string;
+  severity?: string;
+  domain?: string;
+  discipline?: string;
+  evidence?: string;
+  quantitative_evidence?: string;
+  remediation?: string;
+  suggestion?: string;
+  description?: string;
+  [key: string]: unknown;
+}
+
+export interface IpdReviewFindingRecord {
+  id: number | string | null;
+  projectId: string;
+  nodeKey: string;
+  runId: string;
+  verdictSuggestion: IpdReviewVerdictSuggestion;
+  summaryMarkdown: string;
+  findings: IpdReviewFindingItem[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface IpdNodeAgentDrawerResponse {
+  projectId: string;
+  nodeKey: string;
+  nodeReadonly: boolean;
+  deliverables: IpdAgentDeliverableRecord[];
+  latestReviewFinding: IpdReviewFindingRecord | null;
+}
+
+export interface SaveDeliverableContentInput {
+  projectId: string;
+  nodeKey: string;
+  deliverableId?: number | string;
+  deliverableName?: string;
+  contentMarkdown?: string;
+  artifactUrl?: string | null;
+  status?: IpdAgentDeliverableStatus;
+  expectedLockVersion?: number;
+}
+
+export interface SaveDeliverableContentResult {
+  deliverable: IpdAgentDeliverableRecord;
+  eventEmitted: boolean;
+}
+
+export interface TriggerNodeAgentEventInput {
+  projectId: string;
+  nodeKey: string;
+  eventType: 'draft_requested' | 'review_requested';
+  deliverableId?: number | string;
+  deliverableName?: string;
+  note?: string;
+}
+
+export interface TriggerNodeAgentEventResult {
+  ok: true;
+  projectId: string;
+  nodeKey: string;
+  eventType: 'draft_requested' | 'review_requested';
+  createdAt: string;
+}

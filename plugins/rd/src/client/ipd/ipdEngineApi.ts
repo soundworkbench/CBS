@@ -17,6 +17,7 @@ import type {
   CreateNativeProjectInput,
   CreateNativeProjectResult,
   IpdEmployeeDirectoryResponse,
+  IpdNodeAgentDrawerResponse,
   IpdPlmCandidateArtifact,
   IpdProjectRecord,
   IpdTemplatesResponse,
@@ -24,10 +25,14 @@ import type {
   IpdTrGateVerdict,
   IpdWorkflowNodeDetail,
   IpdWorkflowNodeRecord,
+  SaveDeliverableContentInput,
+  SaveDeliverableContentResult,
   SendFeishuCardInput,
   SendFeishuCardResult,
   TogglePreReviewItemInput,
   TogglePreReviewItemResult,
+  TriggerNodeAgentEventInput,
+  TriggerNodeAgentEventResult,
   UpdateIpdProjectInput,
   UpdateIpdProjectResult,
   UpdateWorkflowNodeInput,
@@ -437,6 +442,38 @@ export async function sendIpdFeishuCard(
 ): Promise<SendFeishuCardResult> {
   return requestIpdAction<SendFeishuCardResult>({
     action: 'ipdFeishuCardSend',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function fetchIpdNodeAgentDrawer(
+  params: { projectId: string; nodeKey: string },
+  signal?: AbortSignal,
+): Promise<IpdNodeAgentDrawerResponse> {
+  return requestIpdAction<IpdNodeAgentDrawerResponse>({
+    action: 'ipdNodeAgentDrawer',
+    method: 'GET',
+    params,
+    signal,
+  });
+}
+
+export async function saveIpdDeliverableContent(
+  input: SaveDeliverableContentInput,
+): Promise<SaveDeliverableContentResult> {
+  return requestIpdAction<SaveDeliverableContentResult>({
+    action: 'ipdDeliverableContentSave',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function triggerIpdNodeAgentEvent(
+  input: TriggerNodeAgentEventInput,
+): Promise<TriggerNodeAgentEventResult> {
+  return requestIpdAction<TriggerNodeAgentEventResult>({
+    action: 'ipdNodeAgentEventTrigger',
     method: 'POST',
     data: input,
   });

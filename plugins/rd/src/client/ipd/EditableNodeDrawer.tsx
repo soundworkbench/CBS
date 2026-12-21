@@ -37,6 +37,7 @@ import {
 } from './ipdEngineApi.js';
 import { useNocoBaseIpdAuth } from './useNocoBaseIpdAuth.js';
 import { FlowNodeAiPrereviewBox } from '../components/FlowNodeAiPrereviewBox.js';
+import { NodeAgentSections, type NodeAgentSectionsApi, type NodeAgentSectionsProps } from './NodeAgentSections.js';
 import {
   buildNodeTimeline,
   NodeChecklistSection,
@@ -59,7 +60,7 @@ import {
   useIpdDialogLayer,
 } from './ipdStyles.js';
 
-export interface EditableNodeDrawerApi {
+export interface EditableNodeDrawerApi extends NodeAgentSectionsApi {
   updateNode?: (input: UpdateWorkflowNodeInput) => Promise<UpdateWorkflowNodeResult>;
   bindDeliverable?: (input: BindNodeDeliverableInput) => Promise<BindNodeDeliverableResult>;
   togglePreReview?: (input: TogglePreReviewItemInput) => Promise<TogglePreReviewItemResult>;
@@ -78,6 +79,7 @@ export interface EditableNodeDrawerProps {
   onRefreshNode?: (projectId: string, nodeKey: string) => Promise<void> | void;
   onOpenTrGate?: (nodeKey: string) => void;
   onOpenFeishuCard?: (nodeKey: string) => void;
+  onConvertFindingToIssue?: NodeAgentSectionsProps['onConvertFindingToIssue'];
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -96,6 +98,7 @@ export function EditableNodeDrawer({
   onRefreshNode,
   onOpenTrGate,
   onOpenFeishuCard,
+  onConvertFindingToIssue,
 }: EditableNodeDrawerProps) {
   useNocoBaseIpdAuth(apiClient);
 
@@ -540,6 +543,7 @@ export function EditableNodeDrawer({
             isBinding={isWritingNode}
             onBindArtifact={handleBindArtifact}
           />
+          <NodeAgentSections projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name} isReadonly={isReadonly} api={api} onConvertFindingToIssue={onConvertFindingToIssue} />
 
           <NodeChecklistSection
             criteria={localNode.criteria}

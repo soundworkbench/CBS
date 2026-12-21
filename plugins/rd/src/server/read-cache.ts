@@ -314,6 +314,8 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   ipdProjectSchedule: ['projects', 'ipd', 'overview', 'growth'],
   ipdNodeUpdate: ['projects', 'ipd', 'overview', 'growth', 'inbox'],
   ipdDeliverableBind: ['projects', 'ipd', 'inbox'],
+  ipdDeliverableContentSave: ['projects', 'ipd', 'inbox'],
+  ipdNodeAgentEventTrigger: ['ipd'],
   ipdPreReviewToggle: ['projects', 'ipd', 'inbox'],
   ipdCommentCreate: ['projects', 'ipd'],
   ipdTrDecide: ['projects', 'ipd', 'overview', 'growth', 'inbox'],
