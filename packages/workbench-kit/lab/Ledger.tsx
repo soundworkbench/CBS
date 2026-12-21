@@ -1,12 +1,13 @@
 import * as React from 'react'
 import {
-  Badge, Button, Checkbox, PageHeader, Select, StatusPill, Table, TableBody, TableCell,
-  TableHead, TableHeader, TableRow,
+  Badge, Button, Checkbox, Input, PageHeader, Select, StatusPill, Table, TableBody, TableCell,
+  TableHead, TableHeader, TableRow, VisualThumbnailGrid, WorkbenchPagination, type ViewMode,
 } from '../src/patterns'
 import { ChevronRight } from '../src/shared-icons'
 import { Star } from 'lucide-react'
+import { thumbnails } from './instruments'
 import {
-  BulkActionBar, FieldDiffList, FilterBar, PropertyGrid, RecordCard, RecordCollectionView, RelatedRecordsSection,
+  BulkActionBar, FieldDiffList, FilterBar, PropertyGrid, RecordCollectionView, RelatedRecordsSection,
 } from '../src/records'
 import { CommentThread, MentionComposer, type CommentItem } from '../src/collaboration-primitives'
 
@@ -70,13 +71,25 @@ function initialDiscussion(item: Project): Discussion {
   ] }
 }
 
-function ProjectDetail({ item, discussion, onChange }: {
+function ProjectDetail({ item, discussion, onChange, onSave }: {
+  onSave?: (target: string) => void
   item: Project
   discussion: Discussion
   onChange: (next: Discussion) => void
 }) {
   const { draft, comments } = discussion
+  const [target, setTarget] = React.useState(item.target)
   return <div className="lab-stack">
+    {onSave && <form className="lab-row" onSubmit={event => {
+      event.preventDefault()
+      if (target.trim()) onSave(target.trim())
+    }}>
+      <label className="lab-field">关键指标
+        <Input name="target" autoComplete="off" required maxLength={60} value={target}
+          onChange={event => setTarget(event.target.value)} />
+      </label>
+      <Button type="submit" disabled={!target.trim()}>保存指标</Button>
+    </form>}
     <PropertyGrid title="项目属性" items={[
       { label: '项目编号', value: item.code, mono: true, copyText: item.code },
       { label: '研发小组', value: item.team },
@@ -103,12 +116,20 @@ function ProjectDetail({ item, discussion, onChange }: {
   </div>
 }
 
+const pageSize = 8
+
 export function Ledger() {
+  const [view, setView] = React.useState<ViewMode>(() =>
+    new URLSearchParams(location.search).get('view') === 'card' ? 'grid' : 'list')
+  const [offset, setOffset] = React.useState(0)
+  const [editing, setEditing] = React.useState(false)
+  const [records, setRecords] = React.useState(projects)
   const [selectedId, setSelectedId] = React.useState<string | null>(() =>
     new URLSearchParams(location.search).get('drawer') === 'open' ? projects[0]!.code : null)
   const [discussions, setDiscussions] = React.useState<Record<string, Discussion>>({})
 
   function selectProject(id: string | null) {
+    setEditing(false)
     setSelectedId(id)
     const url = new URL(location.href)
     if (id === null && url.searchParams.get('drawer') === 'open') {
@@ -123,10 +144,19 @@ export function Ledger() {
   const [checked, setChecked] = React.useState<string[]>([])
   const [following, setFollowing] = React.useState(new Set<string>())
   const query = search.trim().toLowerCase()
-  const matching = projects.filter(item => (!team || item.team === team) &&
+  const matching = records.filter(item => (!team || item.team === team) &&
     [item.code, item.title, item.team].some(field => field.toLowerCase().includes(query)))
   const visible = matching.filter(item => !status || item.status === status)
-  const clear = () => setChecked([])
+  const page = view === 'grid' ? visible.slice(offset, offset + pageSize) : visible
+  const clear = () => { setChecked([]); setOffset(0) }
+  function changeView(mode: ViewMode) {
+    clear()
+    setView(mode)
+    const url = new URL(location.href)
+    if (mode === 'grid') url.searchParams.set('view', 'card')
+    else url.searchParams.delete('view')
+    history.replaceState(history.state, '', url)
+  }
   const reset = () => { setStatus(''); setTeam(''); setSearch(''); clear() }
 
   function follow(enable: boolean) {
@@ -143,8 +173,8 @@ export function Ledger() {
     <PageHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月"
       description="打开项目查看关联单据，按 ↑ / ↓ 在筛选结果中切换。"
       badge={<Badge role="status">{visible.length} / {projects.length} 项</Badge>} />
-    <RecordCollectionView items={visible} getItemId={item => item.code}
-      selectedId={selectedId} onSelectedIdChange={selectProject} onViewModeChange={clear}
+    <RecordCollectionView items={page} viewMode={view} getItemId={item => item.code}
+      selectedId={selectedId} onSelectedIdChange={selectProject} onViewModeChange={changeView}
       filters={<FilterBar searchLabel="搜索项目" placeholder="搜索编号、项目或小组…" search={search}
         onSearchChange={value => { setSearch(value); clear() }}
         filters={<Select label="研发小组" value={team} onValueChange={value => { setTeam(value); clear() }}
@@ -190,16 +220,35 @@ export function Ledger() {
               </TableRow>)}
           </TableBody>
         </Table>}
-      renderCard={(item, { selected, onSelect }) =>
-        <RecordCard code={item.code} title={item.title} owner={item.team} subtitle={item.target}
-          tags={following.has(item.code) ? ['已关注'] : undefined}
-          status={statusPill(item)} selected={selected} onClick={onSelect}
-          fields={[{ label: '里程碑', value: item.milestone }, { label: '计划日期', value: item.due }]} />}
+      renderGrid={(items, { selectedId, onSelect }) =>
+        <VisualThumbnailGrid className="lab-catalog" aria-label="仪器目录" aspectRatio="16/10"
+          statusPlacement="media-corner" hideDuplicateSubtitle
+          onSelect={asset => selectProject(asset.id)}
+          items={items.map(item => {
+            const available = item.status === '已完成' || item.status === '进行中'
+            return {
+              id: item.code, title: `${item.code} ${item.title}`, subtitle: item.code,
+              assetKind: 'image', thumbnailUrl: thumbnails[item.code], selected: item.code === selectedId,
+              statusLabel: available ? '在售' : '试产', statusTone: available ? 'ok' : 'info',
+              metaFields: [{ label: item.team, value: item.target }],
+              summaryBadges: [{ label: '已关注', count: following.has(item.code) ? 1 : 0 }],
+              actions: <Button size="sm" variant="ghost" aria-label={`编辑${item.title}`}
+                onClick={() => { onSelect(item); setEditing(true) }}>编辑</Button>,
+            }
+          })} />}
       getDetailProps={item => ({ title: item.title, status: statusPill(item) })}
       renderDetail={item =>
         <ProjectDetail key={item.code} item={item} discussion={discussions[item.code] ?? initialDiscussion(item)}
+          onSave={editing ? target => {
+            setRecords(current => current.map(record => record.code === item.code
+              ? { ...record, previous: { ...record.previous, target: record.target }, target } : record))
+            setEditing(false)
+          } : undefined}
           onChange={next => setDiscussions(current => ({ ...current, [item.code]: next }))} />}
     />
+    {view === 'grid' && <WorkbenchPagination label="仪器目录分页" previous="上一页" next="下一页"
+      offset={offset} nextOffset={offset + pageSize < visible.length ? offset + pageSize : null}
+      total={visible.length} pageSize={pageSize} onChange={setOffset} />}
     <BulkActionBar selectedCount={checked.length} onClear={clear}>
       <Button variant="ghost" size="sm" onClick={() => follow(true)}>关注</Button>
       <Button variant="ghost" size="sm" onClick={() => follow(false)}>取消关注</Button>
