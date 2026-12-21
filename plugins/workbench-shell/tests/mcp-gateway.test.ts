@@ -1,12 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { shellFixture, type Issued } from './shell-fixture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   serverNotifications, resolveEffectiveApprover, createMcpRegistry, serverMcpRegistry, serverAttachments, type AttachmentMetadata,
   type McpToolActor, type McpToolDefinition, type McpToolProvider,
 } from '../src/server';
 import { serverBlueprintRegistry, serverSecurityGuard, serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
 import { redactMcpResult } from '../src/server/mcp-privacy';
+import { McpError } from '../src/server/mcp-keys';
 
 const actor: McpToolActor = {
   userId: '1', numericUserId: 1, displayName: 'One', roles: ['member'], keyId: '', keyName: '', keyPrefix: '',
@@ -357,6 +359,72 @@ describe('shell MCP resource', () => {
     expect(await result).toMatchObject({ status: 504, body: { error: { message: 'Tool timeout' } } });
     expect(abort).toHaveBeenCalledOnce();
     expect(logs().at(-1)).toMatchObject({ duration_ms: ms, status: 'error' });
+  });
+
+  it.each([
+    { status: 404, code: 'BOM_NOT_FOUND', reason: '未找到对应的 SAP BOM', message: 'BOM_NOT_FOUND: 未找到对应的 SAP BOM', rpcCode: -32000 },
+    { status: 409, code: 'BOM_TRUNCATED', reason: 'BOM_TRUNCATED\r\n内容不完整', message: 'BOM_TRUNCATED 内容不完整', rpcCode: -32000 },
+    { status: 400, code: 'INVALID_INPUT', reason: '\t\0 ', message: 'INVALID_INPUT', rpcCode: -32602 },
+    { status: 403, code: 'NO_ACCESS', reason: 'Denied', message: 'NO_ACCESS: Denied', rpcCode: -32000 },
+    { status: 422, code: 'BAD_VALUE', reason: 'Invalid', message: 'BAD_VALUE: Invalid', rpcCode: -32602 },
+  ])('returns only the public fields of a plugin $status error', async ({ status, code, reason, message, rpcCode }) => {
+    const failure = Object.assign(new Error(reason), { status, code, data: { detail: 'internal' }, sql: 'internal' });
+    const { issue, rpc, logs } = await fixture([{ ...read, execute: async () => { throw failure; } }]);
+    expect(await rpc((await issue()).token, call(read.name, { note: 'raw payload' }))).toStrictEqual({
+      status, body: { jsonrpc: '2.0', id: 1, error: { code: rpcCode, message, data: { code } } },
+    });
+    expect(logs().at(-1)).toMatchObject({ status: status === 403 ? 'denied' : 'error', denied_reason: message });
+    expect(JSON.stringify(logs())).not.toMatch(/raw payload|internal|Error:/);
+  });
+
+  it('redacts business messages before limiting the single-line response and audit reason', async () => {
+    const personal = ['sample@example.org', '138' + '0'.repeat(8), '/home' + '/sample/file', 'Bearer mock-example'];
+    const reason = personal.join('\n') + '\u2028\u0001' + '文'.repeat(200);
+    const code = 'INVALID_INPUT';
+    const failure = Object.assign(new Error(reason), { status: 400, code });
+    const { issue, rpc, logs } = await fixture([{ ...read, execute: async () => { throw failure; } }]);
+    const message = 'INVALID_INPUT: [redacted] [redacted] [redacted] [redacted] '.padEnd(160, '文');
+    expect(await rpc((await issue()).token, call(read.name))).toStrictEqual({
+      status: 400, body: { jsonrpc: '2.0', id: 1, error: { code: -32602, message, data: { code } } },
+    });
+    expect(logs().at(-1)).toMatchObject({ status: 'error', denied_reason: message });
+  });
+
+  it('sanitizes local MCP errors and hides Zod issue details', async () => {
+    const execute = vi.fn(read.execute)
+      .mockRejectedValueOnce(new McpError(409, 'Conflict\ncontact@example.org', -32010, { code: 'CONFLICT', extra: 'internal' }))
+      .mockRejectedValueOnce(new McpError(422, 'Invalid value'))
+      .mockImplementationOnce(async () => z.string().parse({ internal: true }));
+    const { issue, rpc, logs } = await fixture([{ ...read, execute }]);
+    const { token } = await issue();
+    for (const [status, error] of [
+      [409, { code: -32010, message: 'Conflict [redacted]', data: { code: 'CONFLICT' } }],
+      [422, { code: -32602, message: 'Invalid value' }],
+      [400, { code: -32602, message: 'Invalid parameters' }],
+    ] as const) {
+      expect(await rpc(token, call(read.name))).toStrictEqual({ status, body: { jsonrpc: '2.0', id: 1, error } });
+      expect(logs().at(-1)).toMatchObject({ status: 'error', denied_reason: error.message });
+    }
+  });
+
+  it('keeps unrecognized, database and server errors opaque in responses and audit logs', async () => {
+    const execute = vi.fn(read.execute);
+    const { issue, rpc, logs } = await fixture([{ ...read, execute }]);
+    const { token } = await issue();
+    for (const failure of [
+      new Error('hidden'), new McpError(500, 'hidden'), { status: 404, code: 'NOT_FOUND', message: 'hidden' },
+      ...[
+        { status: 500, code: 'INTERNAL' }, { status: 401, code: 'NO_ACCESS' }, { status: '404', code: 'NOT_FOUND' },
+        { status: 400 }, { status: 400, code: 'invalid' }, { status: 400, code: '42P10' }, { code: '23505' },
+        { status: 409, code: 'A' }, { status: 409, code: 'A'.repeat(65) },
+      ].map(fields => Object.assign(new Error('hidden SQL'), fields)),
+    ]) {
+      execute.mockRejectedValueOnce(failure);
+      expect(await rpc(token, call(read.name))).toStrictEqual({
+        status: 500, body: { jsonrpc: '2.0', id: 1, error: { code: -32603, message: 'Tool failed' } },
+      });
+      expect(logs().at(-1)).toMatchObject({ status: 'error', denied_reason: 'Tool failed' });
+    }
   });
 
   it('scrubs nested fields and text and never stores tool payloads or exceptions', async () => {

@@ -30,6 +30,35 @@ function limiter(quotas: Record<McpToolTier, number>) {
   };
 }
 
+const businessStatuses = new Set([400, 403, 404, 409, 422]);
+const businessCode = /^[A-Z][A-Z0-9_]{1,63}$/;
+
+function toolMessage(message: string) {
+  const safe = redactMcpResult(message);
+  return typeof safe === 'string' ? safe.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, 160) : '';
+}
+
+function mapToolBusinessError(error: unknown): McpError {
+  if (error instanceof z.ZodError) return new McpError(400, 'Invalid parameters', -32602);
+  if (error instanceof Error && 'status' in error && 'code' in error) {
+    const { status, code } = error;
+    if (typeof status === 'number' && businessStatuses.has(status)) {
+      if (error instanceof McpError && Number.isSafeInteger(code)) {
+        const machineCode = error.data?.code;
+        const data = typeof machineCode === 'string' && businessCode.test(machineCode) ? { code: machineCode } : undefined;
+        return new McpError(status, toolMessage(error.message) || 'Tool failed', error.code, data);
+      }
+      // Independently bundled tools have their own error classes. Copy only the validated code.
+      if (typeof code === 'string' && businessCode.test(code)) {
+        const message = toolMessage(error.message) || code;
+        const reason = message.includes(code) ? message : `${code}: ${message}`;
+        return new McpError(status, reason.slice(0, 160), undefined, { code });
+      }
+    }
+  }
+  return new McpError(500, 'Tool failed', -32603);
+}
+
 async function execute(tool: McpToolDefinition, args: Record<string, unknown>, actor: McpToolActor) {
   const controller = new AbortController();
   const ms = Math.min(50_000, Math.max(1_000, Number.isFinite(tool.timeoutMs) ? tool.timeoutMs! : 15_000));
@@ -48,7 +77,7 @@ async function execute(tool: McpToolDefinition, args: Record<string, unknown>, a
     return { content: [{ type: 'text', text: typeof safe === 'string' ? safe : JSON.stringify(safe) }] };
   } catch (error) {
     if (controller.signal.aborted && error instanceof McpError) throw error;
-    throw new McpError(500, 'Tool failed', -32603);
+    throw mapToolBusinessError(error);
   } finally {
     clearTimeout(timer);
   }
@@ -88,6 +117,7 @@ export function createMcpGateway(db: McpDatabase, registry: McpRegistry, quotas 
       audit.actionKind = info.tier === 'read' ? 'read' : 'write';
       consume(actor.keyId, info.tier);
       if (resolution.status === 'denied') throw new McpError(403, 'Access denied');
+      audit.toolExecuted = true;
       return execute(resolution.tool, input.arguments, actor);
     }
 
@@ -125,7 +155,9 @@ export function createMcpGateway(db: McpDatabase, registry: McpRegistry, quotas 
     } catch (error) {
       const failure = safeError(error);
       await appendAudit(db, audit, failure);
-      return { status: failure.status, body: { ...envelope, error: { code: failure.code, message: failure.message } } };
+      return { status: failure.status, body: { ...envelope, error: {
+        code: failure.code, message: failure.message, ...(failure.data ? { data: failure.data } : {}),
+      } } };
     }
     await appendAudit(db, audit);
     if (method === 'DELETE') return { status: 204, body: null };
