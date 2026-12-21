@@ -259,4 +259,99 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
       });
     });
   });
+
+  it('clears stale drawerData when switching project or node and the new load fails, preventing cross-project finding conversion', async () => {
+    const loadAgentDrawer = vi.fn().mockImplementation(async ({ projectId, nodeKey }) => {
+      if (projectId === 'PRJ-898' && nodeKey === 'tr1_review') {
+        return makeAgentDrawerResponse();
+      }
+      if (projectId === 'PRJ-999') {
+        throw new Error('项目 B 节点读取失败');
+      }
+      throw new Error('节点 TR2 读取失败');
+    });
+    const onConvertFindingToIssue = vi.fn();
+
+    const nodeA = makeNode();
+    const { rerender } = render(
+      <EditableNodeDrawer
+        open
+        embedded
+        node={nodeA}
+        onClose={() => {}}
+        onConvertFindingToIssue={onConvertFindingToIssue}
+        api={{ loadAgentDrawer }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('功放芯片结温超标');
+      expect(screen.getByTestId('agent-deliverable-card-101')).toBeTruthy();
+    });
+
+    // Switch to Project B whose load fails: Project A's deliverables & findings must be cleared
+    const nodeB: IpdWorkflowNodeDetail = {
+      ...nodeA,
+      projectWorkItemId: 'PRJ-999',
+      projectName: '声学传感器三代',
+    };
+    rerender(
+      <EditableNodeDrawer
+        open
+        embedded
+        node={nodeB}
+        onClose={() => {}}
+        onConvertFindingToIssue={onConvertFindingToIssue}
+        api={{ loadAgentDrawer }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('node-agent-error').textContent).toContain('项目 B 节点读取失败');
+    });
+    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
+    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
+    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
+    expect(onConvertFindingToIssue).not.toHaveBeenCalled();
+
+    // Switch back to Project A (loads cleanly), then switch to another node whose load fails
+    rerender(
+      <EditableNodeDrawer
+        open
+        embedded
+        node={nodeA}
+        onClose={() => {}}
+        onConvertFindingToIssue={onConvertFindingToIssue}
+        api={{ loadAgentDrawer }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('功放芯片结温超标');
+    });
+
+    const nodeA2: IpdWorkflowNodeDetail = {
+      ...nodeA,
+      nodeKey: 'tr2_review',
+      code: 'TR2',
+      name: 'TR2 详细设计评审',
+    };
+    rerender(
+      <EditableNodeDrawer
+        open
+        embedded
+        node={nodeA2}
+        onClose={() => {}}
+        onConvertFindingToIssue={onConvertFindingToIssue}
+        api={{ loadAgentDrawer }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('node-agent-error').textContent).toContain('节点 TR2 读取失败');
+    });
+    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
+    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
+    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
+  });
 });

@@ -5,7 +5,7 @@
  * - Lightweight agent event trigger buttons (draft_requested / review_requested)
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, FileEdit, FileText, Send } from 'lucide-react';
 import { errorText } from '../api/feedback';
 import { createIpdIssueApi } from '../ipd-ops/ipdOpsApi.js';
@@ -94,37 +94,63 @@ export function NodeAgentSections({
   const [convertingIdx, setConvertingIdx] = useState<number | null>(null);
   const [convertedMap, setConvertedMap] = useState<Record<number, string>>({});
 
+  const activeScope = `${projectId}::${nodeKey}`;
+  const activeScopeRef = useRef(activeScope);
+  activeScopeRef.current = activeScope;
+  const apiRef = useRef(api);
+  apiRef.current = api;
+
   const loadData = useCallback(
     async (signal?: AbortSignal) => {
       if (!projectId || !nodeKey) return;
       setLoading(true);
       setErrorMsg(null);
       try {
-        const res = api?.loadAgentDrawer
-          ? await api.loadAgentDrawer({ projectId, nodeKey })
+        const res = apiRef.current?.loadAgentDrawer
+          ? await apiRef.current.loadAgentDrawer({ projectId, nodeKey })
           : await fetchIpdNodeAgentDrawer({ projectId, nodeKey }, signal);
         if (!signal?.aborted) setDrawerData(res);
       } catch (err) {
-        if (!signal?.aborted) setErrorMsg(errorText(err, '读取交付件文档与评审发现失败。'));
+        if (!signal?.aborted) {
+          setDrawerData(null);
+          setErrorMsg(errorText(err, '读取交付件文档与评审发现失败。'));
+        }
       } finally {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [projectId, nodeKey, api],
+    [projectId, nodeKey],
   );
 
   useEffect(() => {
+    setDrawerData(null);
     setEditingKey(null);
+    setErrorMsg(null);
     setNoticeMsg(null);
+    setSavingKey(null);
+    setTriggeringEvent(null);
+    setConvertingIdx(null);
     setConvertedMap({});
+  }, [projectId, nodeKey]);
+
+  useEffect(() => {
+    if (!projectId || !nodeKey) {
+      setLoading(false);
+      return;
+    }
     const ctrl = new AbortController();
     void loadData(ctrl.signal);
     return () => ctrl.abort();
-  }, [loadData]);
+  }, [projectId, nodeKey, loadData]);
 
-  const effectiveReadonly = isReadonly || Boolean(drawerData?.nodeReadonly);
-  const deliverables = drawerData?.deliverables ?? [];
-  const latestFinding = drawerData?.latestReviewFinding ?? null;
+  const scopedDrawerData =
+    drawerData && drawerData.projectId === projectId && drawerData.nodeKey === nodeKey
+      ? drawerData
+      : null;
+
+  const effectiveReadonly = isReadonly || Boolean(scopedDrawerData?.nodeReadonly);
+  const deliverables = scopedDrawerData?.deliverables ?? [];
+  const latestFinding = scopedDrawerData?.latestReviewFinding ?? null;
 
   const startEdit = (item: IpdAgentDeliverableRecord) => {
     const key = String(item.id ?? item.deliverableName);
@@ -140,7 +166,8 @@ export function NodeAgentSections({
     item: IpdAgentDeliverableRecord,
     overrideStatus?: IpdAgentDeliverableStatus,
   ) => {
-    if (effectiveReadonly || savingKey) return;
+    if (effectiveReadonly || savingKey || !scopedDrawerData) return;
+    const scopeAtStart = activeScope;
     const key = String(item.id ?? item.deliverableName);
     const nextStatus = overrideStatus ?? statusDraft;
     setSavingKey(key);
@@ -148,8 +175,8 @@ export function NodeAgentSections({
     setNoticeMsg(null);
     try {
       const payload: SaveDeliverableContentInput = {
-        projectId,
-        nodeKey,
+        projectId: scopedDrawerData.projectId,
+        nodeKey: scopedDrawerData.nodeKey,
         ...(item.id != null ? { deliverableId: item.id } : { deliverableName: item.deliverableName }),
         contentMarkdown: markdownDraft,
         artifactUrl: artifactUrlDraft.trim() || null,
@@ -157,8 +184,11 @@ export function NodeAgentSections({
         ...(item.lockVersion > 0 ? { expectedLockVersion: item.lockVersion } : {}),
       };
       const res = await (api?.saveDeliverableContent ?? saveIpdDeliverableContent)(payload);
+      if (activeScopeRef.current !== scopeAtStart) return;
       setDrawerData((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.projectId !== scopedDrawerData.projectId || prev.nodeKey !== scopedDrawerData.nodeKey) {
+          return prev;
+        }
         return {
           ...prev,
           deliverables: prev.deliverables.map((entry) =>
@@ -169,44 +199,57 @@ export function NodeAgentSections({
       setEditingKey(null);
       setNoticeMsg(res.eventEmitted ? '交付件已保存并提交评审。' : '交付件正文已保存。');
     } catch (err) {
-      setErrorMsg(errorText(err, '保存交付件正文失败，请刷新后重试。'));
+      if (activeScopeRef.current === scopeAtStart) {
+        setErrorMsg(errorText(err, '保存交付件正文失败，请刷新后重试。'));
+      }
     } finally {
-      setSavingKey(null);
+      if (activeScopeRef.current === scopeAtStart) setSavingKey(null);
     }
   };
 
   const handleTriggerEvent = async (eventType: 'draft_requested' | 'review_requested') => {
     if (effectiveReadonly || triggeringEvent) return;
+    const scopeAtStart = activeScope;
     setTriggeringEvent(eventType);
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
       await (api?.triggerAgentEvent ?? triggerIpdNodeAgentEvent)({ projectId, nodeKey, eventType });
+      if (activeScopeRef.current !== scopeAtStart) return;
       setNoticeMsg(eventType === 'draft_requested' ? '已发送 AI 预填初稿请求。' : '已发送 AI 评审请求。');
     } catch (err) {
-      setErrorMsg(errorText(err, '发送请求失败，请稍后重试。'));
+      if (activeScopeRef.current === scopeAtStart) {
+        setErrorMsg(errorText(err, '发送请求失败，请稍后重试。'));
+      }
     } finally {
-      setTriggeringEvent(null);
+      if (activeScopeRef.current === scopeAtStart) setTriggeringEvent(null);
     }
   };
 
   const handleConvertFinding = async (finding: IpdReviewFindingItem, idx: number) => {
-    if (convertingIdx !== null) return;
-    const draft = buildIssueDraftFromFinding(projectId, nodeName, finding, idx);
+    if (convertingIdx !== null || !scopedDrawerData) return;
+    const scopeAtStart = activeScope;
+    const draft = buildIssueDraftFromFinding(scopedDrawerData.projectId, nodeName, finding, idx);
     setConvertingIdx(idx);
     setErrorMsg(null);
     try {
       if (onConvertFindingToIssue) {
         await onConvertFindingToIssue(draft, finding);
-        setConvertedMap((prev) => ({ ...prev, [idx]: '已转建' }));
+        if (activeScopeRef.current === scopeAtStart) {
+          setConvertedMap((prev) => ({ ...prev, [idx]: '已转建' }));
+        }
       } else {
         const created = await (api?.createIssue ?? createIpdIssueApi)(draft);
-        setConvertedMap((prev) => ({ ...prev, [idx]: created.issueCode || '已转建' }));
+        if (activeScopeRef.current === scopeAtStart) {
+          setConvertedMap((prev) => ({ ...prev, [idx]: created.issueCode || '已转建' }));
+        }
       }
     } catch (err) {
-      setErrorMsg(errorText(err, '转建问题单失败，请稍后重试。'));
+      if (activeScopeRef.current === scopeAtStart) {
+        setErrorMsg(errorText(err, '转建问题单失败，请稍后重试。'));
+      }
     } finally {
-      setConvertingIdx(null);
+      if (activeScopeRef.current === scopeAtStart) setConvertingIdx(null);
     }
   };
 
@@ -263,7 +306,7 @@ export function NodeAgentSections({
           </div>
         </div>
 
-        {loading && !drawerData ? (
+        {loading && !scopedDrawerData ? (
           <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>正在加载交付件内容...</div>
         ) : deliverables.length === 0 ? (
           <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>当前节点暂无可编辑交付件。</div>
