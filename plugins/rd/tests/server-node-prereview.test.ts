@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Database } from '@nocobase/database';
 import { createAiPrereviewActions, registerAiPrereviewCollections, runAiPrereviewAudit } from '../src/server/ai-prereview';
-import { togglePreReviewItem } from '../src/server/ipd';
+import { createNativeProject, DEFAULT_IPD_TEMPLATE_KEY, seedIpdTemplatesAndPreReview, togglePreReviewItem } from '../src/server/ipd';
 import { forProjectViewer } from '../src/server/project-scope';
 import { createMockDb, makeCtx } from './ai-prereview-fixtures';
-import { createSchemaEnforcingMockDb, TR_EXPERT_ACTOR } from './server-ipd-engine-test-helpers';
+import { createSchemaEnforcingMockDb, PDT_ACTOR, TR_EXPERT_ACTOR } from './server-ipd-engine-test-helpers';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
 
@@ -21,9 +21,9 @@ function row(node: string, id: number, verdict: string, veto = false) {
   };
 }
 
-function setup(rows: ReturnType<typeof row>[], roleName = 'PMO') {
+function setup(rows: ReturnType<typeof row>[], roleName = 'PMO', source = project.source) {
   const db = createMockDb({ userRoles: [{ userId: user.id, roleName }],
-    seedTables: { rd_projects: [project], rd_prereview_checklists: rows } });
+    seedTables: { rd_projects: [{ ...project, source }], rd_prereview_checklists: rows } });
   const actions = createAiPrereviewActions(db);
   async function run(input: Record<string, unknown>) {
     const ctx = makeCtx({ db, user, body: { project_code: project.work_item_id, ...input } });
@@ -34,6 +34,51 @@ function setup(rows: ReturnType<typeof row>[], roleName = 'PMO') {
 }
 
 describe('正式节点实时预审', () => {
+  it('旧模板原生项目按八个正式节点读取对应关口或阶段，沿用正式节点审查项阈值', async () => {
+    const mock = createSchemaEnforcingMockDb();
+    const db = mock as unknown as Database;
+    registerAiPrereviewCollections(db);
+    await seedIpdTemplatesAndPreReview(db);
+    const created = await createNativeProject(db, {
+      name: '旧流程样例', lineName: '研发', grade: 'A', templateKey: DEFAULT_IPD_TEMPLATE_KEY,
+    }, PDT_ACTOR);
+    const rows = mock._tables.get('rd_prereview_checklists')!;
+    const stages = ['立项', '需求', '总设计方案', '研发评审', '详细设计方案', 'EVT', 'DVT', 'MP'];
+    for (const [index, [nodeKey, threshold]] of gates.entries()) {
+      const legacy = rows.filter(r => r.stage === stages[index]);
+      expect(legacy).toHaveLength(13);
+      if (nodeKey === 'node_5_24') expect(legacy.every(r => r.node_key === 'gate_tr5')).toBe(true);
+      for (const item of legacy) item.verdict = 'na';
+      for (const item of legacy.filter(r => !r.is_veto).slice(0, threshold)) item.verdict = 'fail';
+      const audit = await runAiPrereviewAudit(db, { project_code: created.project.workItemId, nodeKey },
+        { userId: '20', numericUserId: 20, name: 'PMO评审员', roles: ['PMO'] });
+      expect(audit.run).toMatchObject({ stage_code: nodeKey, overall_verdict: 'failed', veto_fail_count: 0 });
+      expect(audit.dimensions[0]).toMatchObject({ totalChecked: 13, failedCount: threshold, passedCount: 13 - threshold });
+      expect(audit.run.findings_json.map(f => f.sourceId)).toEqual(legacy.map(r => String(r.id)));
+    }
+  });
+
+  it('正式节点无记录才回退，同项目旧键和仅有阶段的清单参与否决，其他项目和关口不混入', async () => {
+    const nodeKey = 'node_5_24';
+    const rows = [
+      row('gate_tr5', 1, 'fail', true),
+      { ...row('', 2, 'na'), stage: 'DVT' },
+      { ...row('gate_tr5a', 3, 'fail', true), stage: 'DVT' },
+      { ...row('node_6_15', 4, 'fail', true), stage: 'DVT' },
+      { ...row('gate_tr5', 5, 'fail', true), project_work_item_id: 'P-18' },
+    ];
+    const { db, run } = setup(rows, 'PMO', 'native');
+    const ctx = await run({ nodeKey });
+    expect(ctx.status).toBe(201);
+    expect(ctx.body.data.run).toMatchObject({ stage_code: nodeKey, overall_verdict: 'veto_blocked', veto_fail_count: 1 });
+    expect(ctx.body.data.dimensions[0]).toMatchObject({ totalChecked: 2, passedCount: 1 });
+    expect(ctx.body.data.run.findings_json.map((f: any) => f.sourceId)).toEqual(['1', '2']);
+    db._tables.get('rd_prereview_checklists').push(row(nodeKey, 6, 'pass'));
+    const exact = (await run({ nodeKey })).body.data;
+    expect(exact.run).toMatchObject({ stage_code: nodeKey, overall_verdict: 'ready', readiness_score: 100 });
+    expect(exact.dimensions[0].totalChecked).toBe(1);
+  });
+
   it('按项目和节点隔离 102 条合成要素，各节点只取自己的记录并执行阈值规则', async () => {
     const rows = gates.flatMap(([node, threshold], group) =>
       Array.from({ length: group < 6 ? 13 : 12 }, (_, i) =>

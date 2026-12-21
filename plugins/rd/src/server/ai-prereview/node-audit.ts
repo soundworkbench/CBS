@@ -11,6 +11,27 @@ const table = 'rd_prereview_checklists';
 const dimension = 'prereview_checklists';
 const labels = { pass: '通过', na: '不适用（按通过计）', fail: '不通过', pending: '待核验' };
 
+const legacyChecklists: Record<ReviewNodeKey, { keys: string[]; stages: string[] }> = {
+  node_1_13: { keys: ['gate_charter', 'gate_cdcp'], stages: ['立项', 'CDCP'] },
+  node_2_17: { keys: ['gate_tr1'], stages: ['需求', 'TR1'] },
+  node_3_10: { keys: ['gate_tr2'], stages: ['总设计方案', 'TR2'] },
+  node_3_22: { keys: ['gate_pdcp'], stages: ['研发评审', 'PDCP'] },
+  node_4_9: { keys: ['gate_tr3'], stages: ['详细设计方案', 'TR3'] },
+  node_4_17: { keys: ['gate_tr4', 'gate_tr4a'], stages: ['EVT', 'TR4', 'TR4A'] },
+  node_5_24: { keys: ['gate_tr5'], stages: ['DVT', 'TR5'] },
+  node_6_15: { keys: ['gate_tr6', 'gate_ga'], stages: ['MP', 'TR6', 'GA'] },
+};
+
+function matchesLegacyChecklist(row: Record<string, unknown>, node: ReviewNodeKey) {
+  const key = String(row.node_key ?? '').trim().toLowerCase();
+  const stage = String(row.stage ?? '').trim().toUpperCase();
+  // Some native templates stored requirements at gate_cdcp instead of gate_tr1.
+  if (key === 'gate_cdcp' && legacyChecklists.node_2_17.stages.includes(stage)) return node === 'node_2_17';
+  if (key.startsWith('node_')) return false;
+  if (key.startsWith('gate_')) return legacyChecklists[node].keys.includes(key);
+  return legacyChecklists[node].stages.includes(stage);
+}
+
 function criterionStatus(row: Record<string, unknown>, isVeto: boolean): keyof typeof labels {
   const verdict = String(row.verdict ?? '').trim().toLowerCase();
   if (['fail', 'failed', 'block', 'blocked', 'veto_blocked', 'reject', 'rejected', '不通过', '阻断'].includes(verdict)) return 'fail';
@@ -27,15 +48,23 @@ export function nodeSummary(node: ReviewNodeKey, counts: Pick<AiPrereviewDimensi
     `常规审查项不通过 ${counts.failedCount - vetoFails} 项（阈值 ${REVIEW_THRESHOLDS[node]} 项），待核验 ${counts.warningCount} 项。`;
 }
 
-export async function auditReviewNode(db: Database, projectCode: string, node: ReviewNodeKey) {
+async function readChecklist(db: Database, projectCode: string, node?: ReviewNodeKey) {
   const result = await queryTableRows(db, table, {
-    where: { project_work_item_id: projectCode, node_key: node },
+    where: { project_work_item_id: projectCode, ...(node && { node_key: node }) },
     order: [['sort_order', 'ASC'], ['id', 'ASC']],
-    attributes: ['id', 'project_work_item_id', 'node_key', 'item_key', 'title', 'is_veto',
+    attributes: ['id', 'project_work_item_id', 'node_key', 'stage', 'item_key', 'title', 'is_veto',
       'verdict', 'is_checked', 'checked_by_role', 'sort_order'],
   });
   if (result.state !== 'ok') {
     throw new AiPrereviewServiceError('STORAGE_UNAVAILABLE', 503, '节点预审清单读取失败');
+  }
+  return result.rows.filter(row => String(row.project_work_item_id) === projectCode && (!node || row.node_key === node));
+}
+
+export async function auditReviewNode(db: Database, projectCode: string, node: ReviewNodeKey, allowLegacyChecklist: boolean) {
+  let rows = await readChecklist(db, projectCode, node);
+  if (!rows.length && allowLegacyChecklist) {
+    rows = (await readChecklist(db, projectCode)).filter(row => matchesLegacyChecklist(row, node));
   }
   const findings: AiPrereviewFinding[] = [];
   const vetoItems: AiPrereviewVetoItem[] = [];
@@ -43,8 +72,7 @@ export async function auditReviewNode(db: Database, projectCode: string, node: R
   let regularFailures = 0;
   let pending = 0;
   let pendingVetos = 0;
-  for (const row of result.rows) {
-    if (String(row.project_work_item_id) !== projectCode || row.node_key !== node) continue;
+  for (const row of rows) {
     const isVeto = row.is_veto === true || row.is_veto === 1 || row.is_veto === 'true';
     const status = criterionStatus(row, isVeto);
     if (status === 'fail') {

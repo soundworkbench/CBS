@@ -222,8 +222,9 @@ export async function runAiPrereviewAudit(
   const project =
     options.preResolvedProject ?? (await resolveTargetProject(db, project_id, project_code));
   const nowMs = options.nowMs ?? Date.now();
-  const nodeAudit = await auditReviewNode(db, project.projectCode, reviewNodeFor(stage));
-  // Only older native templates without a matching node need the legacy evidence engine.
+  // Legacy stage requests still need the full evidence audit when the formal node is absent.
+  const nodeAudit = await auditReviewNode(db, project.projectCode, reviewNodeFor(stage),
+    isReviewNodeKey(stage) && project.source === 'native');
   const audit = !isReviewNodeKey(stage) && project.source === 'native' && !nodeAudit.findings.length
     ? await auditLegacyStage(db, project, stage, nowMs)
     : nodeAudit;
