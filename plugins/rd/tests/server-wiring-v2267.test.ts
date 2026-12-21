@@ -350,9 +350,9 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
     await plugin.load();
     await plugin.install();
 
-    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(108);
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(108);
-    expect(db._collections.size).toBe(108);
+    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(112);
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(112);
+    expect(db._collections.size).toBe(112);
 
     // 4 new Wave 2 collections registered
     const wave2NewTables = [...PART_MASTER_COLLECTION_NAMES, ...DRAFT_EBOM_COLLECTION_NAMES];
@@ -490,8 +490,12 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
         q.sql.includes('CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_prereview_proj_node_item'),
       ),
     ).toBe(true);
-    // Creates the 43 new missing tables non-destructively
-    expect(pgDb._syncedCollections.map((c) => c.name)).toEqual(wave2To4New);
+    // Core tables sync first. Wave 4 fallback runs after the dedicated DDL phase.
+    expect(pgDb._syncedCollections.map((c) => c.name)).toEqual([
+      ...RD_WORKBENCH_COLLECTION_NAMES.slice(30, 47),
+      'rd_ipd_project_contexts', 'rd_ipd_node_skills', 'rd_ipd_review_findings', 'rd_ipd_agent_events',
+      ...RD_WORKBENCH_COLLECTION_NAMES.slice(47, 73),
+    ]);
     // Runs Wave 2 idempotent additive ALTER TABLE statements
     expect(
       pgDb._executedSqls.some((q) =>

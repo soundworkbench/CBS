@@ -1,0 +1,238 @@
+import type { Database } from '@nocobase/database';
+import { z } from 'zod/v4';
+import { deliverableStatuses, skillKinds } from '../../ipd/agent-collections';
+import { buildLockTxOpts, isUniqueConstraintError, requireCollection, toPlainRow } from '../../ipd/ipd-error';
+import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from '../../ipd/ipd-mappers';
+import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
+import { indexTemplateCriteria } from '../../ipd/node-criteria';
+import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
+import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
+import { MCP_ADMIN_GOVERNANCE_ROLES, McpServiceError } from '../types';
+import { id, readTool, text, writeTool } from './domain-tool';
+
+const documents = 'rd_node_deliverables';
+const contexts = 'rd_ipd_project_contexts';
+const skills = 'rd_ipd_node_skills';
+const nodeSchema = z.strictObject({ project_id: text, node_key: text });
+const skillKey = { flow_template_code: text, node_key: text, skill_kind: z.enum(skillKinds) };
+const markdown = z.string().max(200_000);
+const version = z.int().min(0).max(2147483646).optional();
+const json = z.json().optional();
+const documentInput = z.strictObject({
+  ...nodeSchema.shape, deliverable_name: text.optional(),
+  deliverable_id: z.union([id, z.string().regex(/^[1-9]\d{0,18}$/)]).optional(),
+  content_markdown: markdown.optional(), artifact_url: z.url({ protocol: /^https?$/ }).max(2048).optional(),
+  status: z.enum(deliverableStatuses).optional(), ai_draft_meta: json, lock_version: version,
+}).refine(value => !!value.deliverable_name !== !!value.deliverable_id);
+
+type Row = Record<string, unknown>;
+type NodeKey = z.infer<typeof nodeSchema>;
+
+function nodeWhere(project_id: string, node_key?: string) {
+  return { project_work_item_id: project_id, ...(node_key && { node_key }) };
+}
+
+async function projectRow(db: Database, project_id: string, transaction?: unknown) {
+  const project = toPlainRow(await requireCollection(db, 'rd_projects').model.findOne({
+    where: { work_item_id: project_id }, ...buildLockTxOpts(transaction),
+  }));
+  if (!project.work_item_id || project.deleted_at) throw new McpServiceError('PROJECT_NOT_FOUND', 404, '项目不存在');
+  if (transaction && project.status === 'archived') throw new McpServiceError('PROJECT_ARCHIVED', 409, '项目已归档');
+  return project;
+}
+
+async function nodeRows(db: Database, project_id: string, node_key?: string, transaction?: unknown) {
+  const rows = await requireCollection(db, 'rd_workflow_nodes').model.findAll({
+    where: nodeWhere(project_id, node_key), order: [['id', 'ASC']], ...buildLockTxOpts(transaction),
+  });
+  const active = rows.map(toPlainRow).filter(row => !row.archived && !row.deleted_at && !row.is_tailored_out);
+  if (node_key && !active.length) throw new McpServiceError('NODE_NOT_FOUND', 404, '项目中未找到有效节点');
+  return active;
+}
+
+async function list(db: Database, table: string, where: Row, order = 'id') {
+  const rows = await requireCollection(db, table).model.findAll({ where, order: [[order, 'ASC']] });
+  return rows.map(toPlainRow);
+}
+
+function documentView(row: Row) {
+  return {
+    deliverable_id: row.id, project_id: row.project_work_item_id, node_key: row.node_key,
+    deliverable_name: row.deliverable_name, status: row.status, lock_version: row.lock_version,
+    content_markdown: row.content_markdown, artifact_url: row.artifact_url, ai_draft_meta: row.ai_draft_meta,
+    is_required: row.is_required, last_verified_status: row.last_verified_status,
+  };
+}
+
+async function listDocuments(db: Database, project: Row, nodes: Row[], project_id: string, node_key?: string) {
+  const rows = await list(db, documents, nodeWhere(project_id, node_key));
+  const byNode = new Map<unknown, Row[]>();
+  for (const row of rows) {
+    const group = byNode.get(row.node_key) ?? [];
+    group.push(row);
+    byNode.set(row.node_key, group);
+  }
+  const template = projectTemplateKey(project);
+  return nodes.flatMap(node => {
+    const saved = byNode.get(node.node_key) ?? [];
+    const { deliverables } = resolveNodeDeliverables(template, node, saved.map(mapDeliverableRow));
+    const items = saved.map(documentView);
+    for (const item of deliverables) {
+      if (item.id == null) items.push(documentView({
+        project_work_item_id: project_id, node_key: node.node_key, deliverable_name: item.deliverableName,
+        status: 'pending', lock_version: 0, is_required: item.isRequired, last_verified_status: item.lastVerifiedStatus,
+      }));
+    }
+    return items;
+  });
+}
+
+function conflict(): never {
+  throw new McpServiceError('VERSION_CONFLICT', 409, '记录版本不符，请重新读取后再提交');
+}
+
+// A missing version is create-only. Match the version in the UPDATE even after a locked read.
+async function save(db: Database, table: string, key: Row, patch: Row, expected: number | undefined,
+  transaction: unknown, onCreate: Row = {}): Promise<Row> {
+  const model = requireCollection(db, table).model;
+  const column = table === documents ? 'lock_version' : 'version';
+  const matches = await model.findAll({ where: key, limit: 2, ...buildLockTxOpts(transaction) });
+  if (matches.length > 1) throw new McpServiceError('AMBIGUOUS_NAME', 409, '同名交付件请按编号修改');
+  if (!matches.length) {
+    if (key.id != null) throw new McpServiceError('DELIVERABLE_NOT_FOUND', 404, '节点下不存在该交付件');
+    if (expected) conflict();
+    try {
+      return toPlainRow(await model.create({ ...key, ...onCreate, ...patch, [column]: 1 }, { transaction }));
+    } catch (error) {
+      if (isUniqueConstraintError(error)) conflict();
+      throw error;
+    }
+  }
+  const current = toPlainRow(matches[0]);
+  if (!expected || expected !== current[column]) conflict();
+  const values = { ...patch, [column]: expected + 1 };
+  const [updated] = await model.update(values, {
+    where: { ...key, id: current.id, [column]: expected }, transaction,
+  });
+  if (updated !== 1) conflict();
+  return { ...current, ...values };
+}
+
+function result(data: Row) {
+  return { targetId: String(data.id), data };
+}
+
+async function reviewCriteria(db: Database, projectId: string, nodeKey: string, templateKey?: string) {
+  const rows = await list(db, 'rd_prereview_checklists', nodeWhere(projectId, nodeKey), 'sort_order');
+  if (rows.length || !templateKey) {
+    return rows.map(({ item_key, title, stage, is_veto, check_mode, auto_rule, criteria_prompt, related_docs_json,
+      cross_stage_ref, sort_order }) => ({
+      item_key, title, stage, is_veto, check_mode, auto_rule, criteria_prompt, related_docs_json, cross_stage_ref, sort_order,
+    }));
+  }
+  const template = await loadIpdTemplate(db, templateKey);
+  const node = template?.nodes.find(item => item.nodeKey === nodeKey);
+  if (!template || !node) return [];
+  return indexTemplateCriteria(template.criteria)(node).map(item => ({
+    item_key: item.itemKey, title: item.title, stage: item.stage, is_veto: item.isVeto, check_mode: item.checkMode,
+    auto_rule: item.autoRule, criteria_prompt: item.criteriaPrompt, related_docs_json: item.relatedDocs,
+    cross_stage_ref: item.crossStageRef, sort_order: item.sortOrder,
+  }));
+}
+
+async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
+  const project = await projectRow(db, project_id);
+  const nodes = await nodeRows(db, project_id, node_key);
+  const flow_template_code = projectTemplateKey(project);
+  const [project_context, review_criteria, node_skills, deliverables] = await Promise.all([
+    list(db, contexts, { project_id }),
+    reviewCriteria(db, project_id, node_key, flow_template_code),
+    flow_template_code ? list(db, skills, { flow_template_code, node_key }) : [],
+    listDocuments(db, project, nodes, project_id, node_key),
+  ]);
+  const draft = node_skills.find(row => row.skill_kind === 'draft');
+  return {
+    project_summary: { project_id, name: project.name, stage: project.stage, status: project.status,
+      line_name: project.line_name, flow_template_code },
+    node_key, project_context, review_criteria, node_skills, deliverables,
+    skill_markdown: draft?.skill_markdown ?? null, template_markdown: draft?.template_markdown ?? null,
+  };
+}
+
+export const ipdAgentTools = [
+  readTool({
+    name: 'ipd_deliverables_list', description: '列出项目或节点的已存交付件和待起草项。', targetEntity: documents,
+  }, z.strictObject({ project_id: text, node_key: text.optional() }), async (db, { project_id, node_key }) => {
+    const project = await projectRow(db, project_id);
+    const nodes = await nodeRows(db, project_id, node_key);
+    const items = await listDocuments(db, project, nodes, project_id, node_key);
+    return { items, total: items.length };
+  }),
+
+  writeTool({
+    name: 'ipd_deliverable_upsert', description: '按名称新建，按名称或编号带 lock_version 更新交付件，提交时记录事件。',
+    targetEntity: documents, invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
+  }, documentInput, async (db, input, auth, transaction) => {
+    const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
+    const project = await projectRow(db, project_id, transaction);
+    const [node] = await nodeRows(db, project_id, node_key, transaction);
+    if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
+      throw new McpServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
+    }
+    const key = { ...nodeWhere(project_id, node_key), ...(deliverable_id ? { id: deliverable_id } : { deliverable_name }) };
+    const row = await save(db, documents, key, patch, lock_version, transaction, {
+      artifact_kind: 'document', artifact_ref_id: DRAFT_REF_PREFIX + deliverable_name,
+      bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'pending',
+    });
+    if (patch.status === 'submitted') {
+      await requireCollection(db, 'rd_ipd_agent_events').model.create({
+        project_id, node_key, event_type: 'deliverable_submitted', created_at: new Date(),
+        payload_json: { deliverable_id: row.id, deliverable_name: row.deliverable_name, lock_version: row.lock_version },
+      }, { transaction });
+    }
+    return { data: documentView(row), targetId: String(row.id) };
+  }),
+
+  readTool({
+    name: 'ipd_project_context_get', description: '读取项目全部定稿基线或指定槽位。', targetEntity: contexts,
+  }, z.strictObject({ project_id: text, slot_key: text.optional() }), async (db, args) => {
+    await projectRow(db, args.project_id);
+    const items = await list(db, contexts, args);
+    return { items, total: items.length };
+  }),
+
+  writeTool({
+    name: 'ipd_project_context_upsert', description: '保存项目定稿基线，更新时传入当前 version。',
+    targetEntity: contexts, invalidateNamespaces: ['ipd', 'projects'],
+  }, z.strictObject({
+    project_id: text, slot_key: text, content_markdown: markdown.optional(), payload_json: json, version,
+  }).refine(v => !!v.content_markdown?.trim() || v.payload_json != null),
+  async (db, { project_id, slot_key, version, ...patch }, auth, transaction) => {
+    await projectRow(db, project_id, transaction);
+    return result(await save(db, contexts, { project_id, slot_key },
+      { ...patch, updated_by: auth.userId, updated_at: new Date() }, version, transaction));
+  }),
+
+  readTool({
+    name: 'ipd_node_skills_list', description: '按模板、节点和类型查询共用技能。', targetEntity: skills,
+  }, z.strictObject(skillKey).partial(), async (db, args) => {
+    const items = await list(db, skills, args);
+    return { items, total: items.length };
+  }),
+
+  writeTool({
+    name: 'ipd_node_skill_upsert', description: '维护节点起草或评审技能，更新时传入当前 version。',
+    targetEntity: skills, invalidateNamespaces: ['ipd'],
+    allowedRoles: [...MCP_ADMIN_GOVERNANCE_ROLES, 'rd_pmo', 'pmo', 'rd_line_owner'],
+  }, z.strictObject({
+    ...skillKey, skill_markdown: markdown.trim().min(1), template_markdown: markdown.optional(), rules_json: json, version,
+  }), async (db, { flow_template_code, node_key, skill_kind, version, ...patch }, auth, transaction) => {
+    return result(await save(db, skills, { flow_template_code, node_key, skill_kind },
+      { ...patch, updated_by: auth.userId, updated_at: new Date() }, version, transaction));
+  }),
+
+  readTool({
+    name: 'ipd_node_task_pack_get', description: '汇总项目基线、节点评审要素、起草及评审技能与交付件。',
+    targetEntity: 'rd_workflow_nodes',
+  }, nodeSchema, taskPack),
+];

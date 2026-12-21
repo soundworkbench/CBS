@@ -2,6 +2,7 @@ import { isPreResearchOwner, type OwnerIdentity } from '../../pre-research/auth'
 import { preResearchTools } from './pre-research';
 import { plmTools } from './plm-tools';
 import { extendedDomainTools } from './extended-domain-tools';
+import { ipdAgentTools } from './ipd-agent';
 import { parseVaultFileNote } from '../../../shared/plm/vault';
 import { forProjectViewer, projectScope } from '../../project-scope';
 import { projectSchedules } from '../../project-release';
@@ -238,6 +239,7 @@ const definitions: readonly McpToolDefinition[] = [
   ...preResearchTools,
   ...plmTools,
   ...extendedDomainTools,
+  ...ipdAgentTools,
   // ==================== 1. IPD Projects & Nodes (Read) ====================
   {
     name: 'ipd_projects_list',

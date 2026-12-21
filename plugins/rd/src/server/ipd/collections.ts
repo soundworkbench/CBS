@@ -1,4 +1,5 @@
 import { weeklyFields } from '../../shared/weekly';
+import { deliverableFields } from './agent-collections';
 import { echoFields } from '../meegle-writeback/schema';
 import {
   defineCollection,
@@ -370,6 +371,7 @@ export const rdNodeDeliverablesCollection = defineCollection({
     { fields: ['artifact_kind'] },
   ],
   fields: [
+    ...deliverableFields,
     {
       type: 'string',
       name: 'project_work_item_id',
@@ -985,9 +987,14 @@ export const RD_WORKFLOW_NODE_STATUS_ENUM = [
 ] as const;
 
 /**
- * Idempotent PostgreSQL additive column DDL for existing rd_projects & rd_workflow_nodes tables.
+ * Idempotent PostgreSQL additive column DDL for existing IPD tables.
  */
 export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
+  `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS content_markdown TEXT`,
+  `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS artifact_url TEXT`,
+  `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS ai_draft_meta JSONB`,
+  `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS status VARCHAR(255) NOT NULL DEFAULT 'pending'`,
+  `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS lock_version INTEGER NOT NULL DEFAULT 1`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS source VARCHAR(32) NOT NULL DEFAULT 'meegle'`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS grade VARCHAR(16) NOT NULL DEFAULT 'A'`,
   `ALTER TABLE IF EXISTS rd_projects ADD COLUMN IF NOT EXISTS planning_product_code VARCHAR(120)`,

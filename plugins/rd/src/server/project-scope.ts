@@ -24,6 +24,7 @@ const projectKeys = new Map<string, string>([
     'rd_prereview_checklists', 'rd_prereview_runs', 'rd_product_project_links',
     'rd_plm_quality_issues'].map(name => [name, 'project_work_item_id'] as const),
   ...['rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_requirements', 'rd_ipd_risks', 'rd_ipd_timesheets',
+    'rd_ipd_project_contexts', 'rd_ipd_review_findings', 'rd_ipd_agent_events',
     'rd_tasks', 'rd_issues', 'rd_test_plans'].map(name => [name, 'project_id'] as const),
 ]);
 const internalKeys = new Set(['rd_project_schedule_baselines', 'rd_ai_prereview_runs',

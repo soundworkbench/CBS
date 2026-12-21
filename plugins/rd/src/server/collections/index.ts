@@ -21,6 +21,7 @@ import rdPlmRequirements from './rd_plm_requirements';
 import rdPlmFileMarkups from './rd_plm_file_markups';
 import rdInsightsIssues from './rd_insights_issues';
 import { IPD_COLLECTION_NAMES, IPD_COLLECTIONS } from '../ipd/collections';
+import { IPD_AGENT_COLLECTIONS } from '../ipd/agent-collections';
 import {
   IPD_OPS_COLLECTION_NAMES,
   IPD_OPS_COLLECTIONS,
@@ -209,6 +210,7 @@ export const RD_WORKBENCH_COLLECTIONS = [
   // 4 PLM Headless Bare Git+LFS Vault collections (strictly REST-restricted, mcp_readonly allowed)
   ...GIT_VAULT_COLLECTIONS,
   ...configCollections,
+  ...IPD_AGENT_COLLECTIONS,
 ] as const;
 
 export {
@@ -240,6 +242,7 @@ export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) =>
 export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
   new Set<string>([
     ...WRITEBACK_TABLES,
+    ...IPD_AGENT_COLLECTIONS.map(collection => collection.name),
     ...QMS_PRIVATE_TABLES,
     'rd_project_weekly_snapshots',
     ...IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,

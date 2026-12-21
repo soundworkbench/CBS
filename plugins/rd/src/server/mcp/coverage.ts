@@ -9,7 +9,11 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     'plan-portfolio': ['portfolio_matrix_list'],
     'plan-roadmap': ['roadmap_list'],
     'plan-business-case': ['biz_cases_list', 'biz_case_get', 'biz_plr_list'],
-    projects: ['ipd_projects_list', 'ipd_project_detail', 'ipd_project_update', 'ipd_node_update'],
+    projects: [
+      'ipd_projects_list', 'ipd_project_detail', 'ipd_project_update', 'ipd_node_update',
+      'ipd_deliverables_list', 'ipd_deliverable_upsert', 'ipd_project_context_get', 'ipd_project_context_upsert',
+      'ipd_node_skills_list', 'ipd_node_skill_upsert', 'ipd_node_task_pack_get',
+    ],
     tasks: ['ipd_tasks_list', 'ipd_task_create', 'ipd_task_update', 'ipd_requirements_list', 'ipd_requirement_upsert'],
     risks: ['ipd_risks_list', 'ipd_risk_upsert'],
     issues: ['ipd_issues_list', 'ipd_issue_create', 'ipd_issue_transition'],
