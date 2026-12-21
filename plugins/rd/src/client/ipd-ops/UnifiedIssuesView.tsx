@@ -10,11 +10,11 @@ import { pageSize, useIssueList } from './useIssueList';
 import {
   Button,
   WorkbenchDataCard,
-  WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
+import { FilterBar } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -126,7 +126,7 @@ export function UnifiedIssuesView({
   const {
     data, setData, loadIssues, loading, errorMsg, availableProjects, tabItems, lines, setLines, query,
     setQuery, severityFilter, setSeverityFilter, statusFilter, setStatusFilter, projectFilter,
-    setProjectFilter, hasActiveFilters, resetFilters, selectedIds, setSelectedIds, toggleSelect,
+    setProjectFilter, resetFilters, selectedIds, setSelectedIds, toggleSelect,
     toggleSelectAll, facets, remote, currentPage, offset, rows, total, pagination,
   } = useIssueList(sourceTab, { projectId, projectOptions, initialData, onFetchIssues });
   const complaints = sourceTab === 'customer_complaint';
@@ -329,6 +329,13 @@ export function UnifiedIssuesView({
     setSelectedIssue(null);
   };
 
+  const activeCount =
+    Number(Boolean(query.trim())) +
+    lines.length +
+    severityFilter.length +
+    statusFilter.length +
+    projectFilter.length;
+
   return (
     <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="unified-issues">
       {!projectId && (
@@ -386,60 +393,67 @@ export function UnifiedIssuesView({
         )}
       </div>
 
-      <WorkbenchDataCard className="rd-list-card border-border">
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索问题', placeholder: '搜索编号、标题、产品编码…',
-            value: query, onChange: event => setQuery(event.target.value),
-          }}
-          filters={(complaints || issueVisibility.filters) && <>
-            {complaints && <WorkbenchFacetedFilter title="产品线" value={lines} onChange={setLines}
-              options={facets ? Object.entries(facets.lines).map(([value, count]) => ({ value, label: value, count }))
-                : Array.from(new Set(tabItems.map(i => i.productLine || '未分类')), value => ({
-                value, label: value, count: tabItems.filter(i => (i.productLine || '未分类') === value).length,
-              }))} />}
-            <WorkbenchFacetedFilter
-              title="严重等级"
-              value={severityFilter}
-              onChange={setSeverityFilter}
-              options={IPD_ISSUE_SEVERITIES.map(value => ({
-                value,
-                label: IPD_ISSUE_SEVERITY_LABELS[value],
-                count: facets ? facets.severities[value] ?? 0 : tabItems.filter(i => i.severity === value).length,
-              }))}
+      <WorkbenchDataCard
+        className="rd-list-card border-border"
+        toolbar={
+          <div className="rd-filterbar-row">
+            <FilterBar
+              search={query}
+              searchLabel="搜索问题"
+              placeholder="搜索编号、标题、产品编码…"
+              onSearchChange={setQuery}
+              filters={(complaints || issueVisibility.filters) ? <>
+                {complaints && <WorkbenchFacetedFilter title="产品线" value={lines} onChange={setLines}
+                  options={facets ? Object.entries(facets.lines).map(([value, count]) => ({ value, label: value, count }))
+                    : Array.from(new Set(tabItems.map(i => i.productLine || '未分类')), value => ({
+                    value, label: value, count: tabItems.filter(i => (i.productLine || '未分类') === value).length,
+                  }))} />}
+                <WorkbenchFacetedFilter
+                  title="严重等级"
+                  value={severityFilter}
+                  onChange={setSeverityFilter}
+                  options={IPD_ISSUE_SEVERITIES.map(value => ({
+                    value,
+                    label: IPD_ISSUE_SEVERITY_LABELS[value],
+                    count: facets ? facets.severities[value] ?? 0 : tabItems.filter(i => i.severity === value).length,
+                  }))}
+                />
+                <WorkbenchFacetedFilter
+                  title="状态"
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={IPD_ISSUE_STATUSES.map(value => ({
+                    value,
+                    label: IPD_ISSUE_STATUS_LABELS[value],
+                    count: facets ? facets.statuses[value] ?? 0 : tabItems.filter(i => i.status === value).length,
+                  }))}
+                />
+                {!projectId && availableProjects.length > 0 && (
+                  <WorkbenchFacetedFilter
+                    title="项目"
+                    value={projectFilter}
+                    onChange={setProjectFilter}
+                    options={availableProjects.map(p => ({
+                      value: p.projectId,
+                      label: formatProjectDisplayName(p.projectId, p.projectName),
+                      count: facets ? facets.projects[p.projectId] ?? 0 : tabItems.filter(i => i.projectId === p.projectId).length,
+                    }))}
+                  />
+                )}
+                <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
+              </> : undefined}
+              activeCount={activeCount}
+              onReset={resetFilters}
             />
-            <WorkbenchFacetedFilter
-              title="状态"
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={IPD_ISSUE_STATUSES.map(value => ({
-                value,
-                label: IPD_ISSUE_STATUS_LABELS[value],
-                count: facets ? facets.statuses[value] ?? 0 : tabItems.filter(i => i.status === value).length,
-              }))}
-            />
-            {!projectId && availableProjects.length > 0 && (
-              <WorkbenchFacetedFilter
-                title="项目"
-                value={projectFilter}
-                onChange={setProjectFilter}
-                options={availableProjects.map(p => ({
-                  value: p.projectId,
-                  label: formatProjectDisplayName(p.projectId, p.projectName),
-                  count: facets ? facets.projects[p.projectId] ?? 0 : tabItems.filter(i => i.projectId === p.projectId).length,
-                }))}
-              />
-            )}
-            <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
-          </>}
-          hasActiveFilters={hasActiveFilters}
-          onReset={resetFilters}
-          actions={columns.toggle}
-        />
+            {columns.toggle}
+          </div>
+        }
+      >
 
         {!readOnly && !complaints && <BulkActionBar
           entityType="issues"
           selectedIds={Array.from(selectedIds)}
+          drawerOpen={Boolean(selectedIssue || createOpen || complaint || rules)}
           onClearSelection={() => setSelectedIds(new Set())}
           onCompleted={() => {
             setSelectedIds(new Set());

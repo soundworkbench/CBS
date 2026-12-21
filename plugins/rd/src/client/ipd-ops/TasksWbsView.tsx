@@ -8,11 +8,11 @@ import { useTaskList, computeSummary, buildClientTree } from './useTaskList';
 import {
   Button,
   WorkbenchDataCard,
-  WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
+import { FilterBar } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -250,6 +250,13 @@ export function TasksWbsView({
     setEditingTask(null);
   };
 
+  const activeCount =
+    Number(Boolean(query.trim())) +
+    statusFilter.length +
+    priorityFilter.length +
+    projectFilter.length +
+    lineFilter.length;
+
   return (
     <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="tasks-wbs">
       {createRequest === undefined && (
@@ -313,50 +320,53 @@ export function TasksWbsView({
       <WorkbenchDataCard
         className="rd-list-card"
         toolbar={
-          <WorkbenchDataTableToolbar
-            search={{
-              'aria-label': '搜索任务', placeholder: '搜索任务编号、标题、阶段或责任人…',
-              value: query, onChange: event => setQuery(event.target.value),
-            }}
-            filters={columns.filters && <>
-              <WorkbenchFacetedFilter title="状态" value={statusFilter} onChange={setStatusFilter}
-                options={IPD_TASK_STATUSES.map(value => ({
-                  value,
-                  label: IPD_TASK_STATUS_LABELS[value],
-                  count: scopeFlat.filter(t => t.status === value).length,
-                }))} />
-              <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
-                options={IPD_TASK_PRIORITIES.map(value => ({
-                  value,
-                  label: IPD_TASK_PRIORITY_LABELS[value],
-                  count: scopeFlat.filter(t => t.priority === value).length,
-                }))} />
-              {createRequest === undefined && (
-                <WorkbenchFacetedFilter title="产品线" value={lineFilter} onChange={changeLines}
-                  options={lineOptions} />
-              )}
-              {!projectId && availableProjects.length > 0 && (
-                <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
-                  options={availableProjects.map(p => ({
-                    value: p.projectId,
-                    label: formatProjectDisplayName(p.projectId, p.projectName),
-                    count: scopeFlat.filter(t => t.projectId === p.projectId).length,
+          <div className="rd-filterbar-row">
+            <FilterBar
+              search={query}
+              searchLabel="搜索任务"
+              placeholder="搜索任务编号、标题、阶段或责任人…"
+              onSearchChange={setQuery}
+              filters={columns.filters ? <>
+                <WorkbenchFacetedFilter title="状态" value={statusFilter} onChange={setStatusFilter}
+                  options={IPD_TASK_STATUSES.map(value => ({
+                    value,
+                    label: IPD_TASK_STATUS_LABELS[value],
+                    count: scopeFlat.filter(t => t.status === value).length,
                   }))} />
-              )}
-              {viewMode === 'list' && (
-                <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
-              )}
-            </>}
-            hasActiveFilters={hasActiveFilters}
-            onReset={resetFilters}
-            actions={viewMode === 'list' ? columns.toggle : undefined}
-          />
+                <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
+                  options={IPD_TASK_PRIORITIES.map(value => ({
+                    value,
+                    label: IPD_TASK_PRIORITY_LABELS[value],
+                    count: scopeFlat.filter(t => t.priority === value).length,
+                  }))} />
+                {createRequest === undefined && (
+                  <WorkbenchFacetedFilter title="产品线" value={lineFilter} onChange={changeLines}
+                    options={lineOptions} />
+                )}
+                {!projectId && availableProjects.length > 0 && (
+                  <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
+                    options={availableProjects.map(p => ({
+                      value: p.projectId,
+                      label: formatProjectDisplayName(p.projectId, p.projectName),
+                      count: scopeFlat.filter(t => t.projectId === p.projectId).length,
+                    }))} />
+                )}
+                {viewMode === 'list' && (
+                  <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
+                )}
+              </> : undefined}
+              activeCount={activeCount}
+              onReset={resetFilters}
+            />
+            {viewMode === 'list' ? columns.toggle : null}
+          </div>
         }
       >
 
         {!readOnly && <BulkActionBar
           entityType="tasks"
           selectedIds={Array.from(selectedIds)}
+          drawerOpen={Boolean(editingTask)}
           onClearSelection={() => setSelectedIds(new Set())}
           onCompleted={() => {
             setSelectedIds(new Set());

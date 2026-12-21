@@ -1,6 +1,7 @@
 import React from 'react';
+import { FormField } from '@soundworkbench/workbench-kit';
 import { TASK_TEXT_MAX_LENGTH, type IpdTaskRecord } from '../../shared/ipd-ops/index';
-import { IPD_OPS_TOKENS, TEXTAREA_STYLE } from './sharedStyles';
+import { TEXTAREA_STYLE } from './sharedStyles';
 
 const fields = [
   ['description', '任务描述'],
@@ -10,11 +11,10 @@ const fields = [
 export function TaskTextFields({ task }: { task?: IpdTaskRecord }) {
   return <>
     {fields.map(([name, label]) => (
-      <label key={name} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>{label}</span>
+      <FormField key={name} label={label} span={2}>
         <textarea aria-label={label} name={name} rows={3} maxLength={TASK_TEXT_MAX_LENGTH}
           defaultValue={task?.[name] ?? ''} style={TEXTAREA_STYLE} />
-      </label>
+      </FormField>
     ))}
   </>;
 }

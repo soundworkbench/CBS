@@ -46,14 +46,34 @@ const IPD_WAVE2B_CSS = `
 .sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap button:is(:hover, [aria-pressed="true"], :focus-visible) {
   box-shadow: inset 0 0 0 2px var(--sw-accent);
 }
-.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] .sw-rc-section > h3 { margin: 0 0 8px; font-size: 14px; }
-.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] .sw-rc-fields {
+.sw-rd-root .rd-filterbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.sw-rd-root .rd-filterbar-row .sw-rc-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sw-rd-root .rd-filterbar-row .sw-rc-search {
+  flex: 1 1 220px;
+  max-width: 300px;
+}
+.sw-rd-root [data-ipd-ops-drawer] .sw-rc-section > h3 { margin: 0 0 8px; font-size: 14px; }
+.sw-rd-root [data-ipd-ops-drawer] .sw-rc-fields {
   display: grid;
   gap: 10px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] [data-span="2"] { grid-column: 1 / -1; }
-.sw-rd-root [data-ipd-ops-drawer="risk-drawer"] .sw-rc-field {
+.sw-rd-root [data-ipd-ops-drawer] [data-span="2"] { grid-column: 1 / -1; }
+.sw-rd-root [data-ipd-ops-drawer] .sw-rc-field {
   display: flex;
   flex-direction: column;
   gap: 4px;

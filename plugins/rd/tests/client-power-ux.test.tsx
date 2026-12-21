@@ -272,13 +272,14 @@ describe('BulkActionBar component', () => {
         }),
       );
     });
-    expect(container.querySelector('[data-testid="bulk-action-bar"]')).toBeNull();
+    expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeNull();
 
     await act(async () => {
       root.render(
         React.createElement(BulkActionBar, {
           entityType: 'tasks',
           selectedIds: [11, 12],
+          drawerOpen: true,
           onClearSelection,
           onBulkEdit,
           onCompleted,
@@ -286,6 +287,9 @@ describe('BulkActionBar component', () => {
       );
     });
 
+    const bar = container.querySelector('[data-slot="batch-action-bar"]');
+    expect(bar).not.toBeNull();
+    expect(bar?.getAttribute('data-drawer-open')).toBe('true');
     expect(container.querySelector('[data-testid="bulk-selected-count"]')?.textContent).toContain('已选 2 项');
     const submitBtn = container.querySelector('[data-testid="bulk-submit-btn"]') as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(true);
@@ -320,11 +324,16 @@ describe('BulkActionBar component', () => {
     expect(onCompleted).toHaveBeenCalledWith(mockResult);
     expect(container.querySelector('[data-testid="bulk-feedback"]')?.textContent).toContain('已更新 2 项');
 
-    const clearBtn = container.querySelector('[data-testid="bulk-clear-btn"]') as HTMLButtonElement;
+    const clearBtn = container.querySelector('[data-slot="batch-action-clear"]') as HTMLButtonElement;
     await act(async () => {
       clearBtn.click();
     });
     expect(onClearSelection).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(onClearSelection).toHaveBeenCalledTimes(2);
   });
 
   it('disables submission and shows warning when more than 100 items are selected', async () => {
