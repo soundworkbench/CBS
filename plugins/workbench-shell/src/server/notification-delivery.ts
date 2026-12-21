@@ -5,6 +5,7 @@ import { notificationBindings, type ShellSessionContext, type DeliveryReceipt, t
   type NotificationMessage } from '../shared/server-registry';
 import { privileged } from './admin-members';
 import { McpError, type McpDatabase } from './mcp-keys';
+import { channelIdentities } from './notification-identities';
 import { conflict, denied, json, type notificationStore, type Row } from './notification-store';
 
 const cooldownMs = 5 * 60_000;
@@ -50,8 +51,8 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
         const effective = ['approval_request', 'reminder'].includes(data.eventType)
           ? await resolve(data.recipientUserId, data.domain, new Date().toISOString()) : data.recipientUserId;
         if (effective === data.effectiveRecipientUserId) {
-          await adapter(Object.freeze(data));
-          status = 'sent';
+          const result = await adapter(Object.freeze(data));
+          status = result === 'suppressed' ? 'suppressed' : 'sent';
         }
       } catch {
         status = 'failed';
@@ -59,12 +60,17 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
         if (failures < maxFailures) next = new Date(Date.now() + 30_000 * 2 ** (failures - 1)).toISOString();
       }
     }
-    const [updated] = await query(`UPDATE sw_notification_deliveries SET status=$1,retry_count=$2,sent_at=$3,
-      next_attempt_at=$4,error_message=$5,claim_id=NULL WHERE id=$6 AND claim_id=$7 RETURNING *`,
-    [status, failures, status === 'sent' ? new Date().toISOString() : null, next,
-      status === 'failed' ? 'Delivery failed' : null, row.id, claim]);
-    if (!updated) throw conflict();
-    return receipt(updated);
+    const entry = store.dispatchAudits.get(data);
+    async function finish(tx?: object) {
+      const [updated] = await query(`UPDATE sw_notification_deliveries SET status=$1,retry_count=$2,sent_at=$3,
+        next_attempt_at=$4,error_message=$5,claim_id=NULL WHERE id=$6 AND claim_id=$7 RETURNING *`,
+      [status, failures, status === 'sent' ? new Date().toISOString() : null, next,
+        status === 'failed' ? 'Delivery failed' : null, row.id, claim], tx);
+      if (!updated) throw conflict();
+      if (entry && tx) await audit('0', entry.action, data.id, entry.details, tx);
+      return receipt(updated);
+    }
+    return entry ? db.sequelize.transaction(finish) : finish();
   }
 
   async function enqueue(input: z.infer<typeof notification>, ctx?: ShellSessionContext) {
@@ -143,6 +149,7 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
   }
 
   bindings.service = {
+    ...channelIdentities(db, store),
     resolveEffectiveApprover: (owner, scope, at = Date.now()) =>
       resolve(userId.parse(owner), domain.parse(scope), new Date(at).toISOString()),
     send: input => enqueue(notification.parse(input)),

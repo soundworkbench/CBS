@@ -1,11 +1,42 @@
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { delegation, domains, revoke } from '../shared/notifications';
-import type { McpToolActor } from '../shared/server-registry';
+import type { McpToolActor, NotificationMessage } from '../shared/server-registry';
 import { privileged } from './admin-members';
 import { createMcpKeys, McpError, type McpDatabase } from './mcp-keys';
 
-export const notificationTables = ['sw_approval_delegations', 'sw_notification_deliveries'];
+const identities = 'sw_user_channel_identities';
+export const notificationTables = ['sw_approval_delegations', 'sw_notification_deliveries', identities];
+const identityIndexes = [
+  { name: 'idx_sw_user_chan_id_user_chan', fields: ['user_id', 'channel'], unique: true },
+  { name: 'idx_sw_user_chan_id_chan_ext', fields: ['channel', 'external_id_type', 'external_id'], unique: true },
+];
+
+const indexChecks = new WeakMap<McpDatabase, Promise<void>>();
+export async function ensureIdentityIndexes(db: McpDatabase) {
+  if (db.sequelize.getDialect() !== 'postgres') return;
+  let pending = indexChecks.get(db);
+  if (!pending) {
+    pending = (async () => {
+      for (const { name, fields } of identityIndexes) {
+        await db.sequelize.query(`CREATE UNIQUE INDEX IF NOT EXISTS ${name} ON ${identities} (${fields.join(', ')})`);
+      }
+    })().catch(error => {
+      indexChecks.delete(db);
+      throw error;
+    });
+    indexChecks.set(db, pending);
+  }
+  await pending;
+}
+
+export async function syncNotifications(db: McpDatabase) {
+  for (const table of notificationTables) {
+    await db.getCollection(table).model.sync({ force: false, alter: false });
+  }
+  indexChecks.delete(db);
+  await ensureIdentityIndexes(db);
+}
 export type Row = Record<string, unknown>;
 export const denied = () => new McpError(403, 'Notification access denied');
 export const conflict = () => new McpError(409, 'Notification state conflict');
@@ -38,6 +69,13 @@ export function defineNotifications(db: McpDatabase) {
       field('title'), field('summary', 'text'), field('action_url', 'text', true), field('payload_json', 'json'),
       field('retry_count', 'integer'), field('sent_at', 'date', true), field('error_message', 'string', true),
       field('next_attempt_at', 'date', true), field('claim_id', 'string', true), field('decision', 'string', true)],
+  });
+  db.collection({
+    ...base(identities),
+    indexes: identityIndexes,
+    fields: [{ ...field('id'), primaryKey: true }, field('user_id'), field('channel'),
+      { ...field('external_id_type'), validate: { isIn: [['open_id', 'union_id']] } },
+      field('external_id'), field('source'), field('updated_at', 'date')],
   });
 }
 
@@ -136,5 +174,7 @@ export function notificationStore(db: McpDatabase) {
     await audit(actor.userId, 'delegationsRevoke', id, { status: 'revoked', revokedAt: now }, tx);
     return { id, status: 'revoked', revokedAt: now };
   }
-  return { query, identity, audit, resolve, create, cancel, isPostgres };
+  // Keep per-attempt metadata until the lease update and its audit commit together.
+  const dispatchAudits = new WeakMap<Readonly<NotificationMessage>, { action: string; details: object }>();
+  return { query, identity, audit, resolve, create, cancel, isPostgres, dispatchAudits };
 }
