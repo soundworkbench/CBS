@@ -105,7 +105,11 @@ export async function syncMcpCollections(db: McpDatabase) {
 }
 
 export class McpError extends Error {
-  constructor(readonly status: number, reason: string, readonly code = -32000) {
+  constructor(
+    readonly status: number, reason: string,
+    readonly code = status === 400 || status === 422 ? -32602 : -32000,
+    readonly data?: Record<string, unknown>,
+  ) {
     super(reason);
   }
 }
@@ -118,6 +122,7 @@ export interface McpAudit {
   actionKind: 'read' | 'write' | 'protocol' | 'admin_revoke';
   started: number;
   target?: KeyTable;
+  toolExecuted?: boolean;
 }
 
 export function startAudit(toolName: string, actionKind: McpAudit['actionKind']): McpAudit {
@@ -126,7 +131,8 @@ export function startAudit(toolName: string, actionKind: McpAudit['actionKind'])
 
 export async function appendAudit(db: McpDatabase, entry: McpAudit, error?: McpError, transaction?: Transaction) {
   const { keyId, userId, domainId, toolName, actionKind, target, started } = entry;
-  const status = !error ? 'ok' : error.status >= 500 ? 'error' : 'denied';
+  const denied = error && error.status < 500 && (!entry.toolExecuted || error.status === 403);
+  const status = !error ? 'ok' : denied ? 'denied' : 'error';
   await db.sequelize.query(`INSERT INTO sw_mcp_audit_logs
     (key_id, user_id, domain_id, tool_name, action_kind, target_entity, target_id, status, denied_reason, duration_ms, created_at)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, {
