@@ -10,6 +10,7 @@ declare module '@nocobase/server' {
     collection(definition: object): unknown;
     sequelize: Sequelize;
     options: { schema?: string };
+    getRepository(name: 'users'): { find(options: object): Promise<{ username?: string }[]> } | undefined;
     getRepository(name: string): { find(options: object): Promise<{ roleName: string }[]>; create(options: object): Promise<unknown> } | undefined;
   }
 

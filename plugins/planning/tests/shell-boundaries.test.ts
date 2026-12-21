@@ -7,7 +7,7 @@ import {
 } from '../../workbench-shell/src/shared/server-registry';
 import type { Query } from '../src/server/database';
 import { planningBlueprintSpec } from '../src/server/blueprint';
-import { createPlanningMcpProvider } from '../src/server/mcp/provider';
+import { createPlanningMcpProvider, MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/provider';
 import { toolDefinitions } from '../src/server/mcp/tools';
 import { planningDomain, planningRoles } from '../src/shared/workbench';
 
@@ -46,6 +46,13 @@ describe('planning shell boundaries', () => {
 
     const unregister = registry.register(createPlanningMcpProvider(query));
     expect(registry.countTools()).toBe(toolDefinitions.length);
+    expect(toolDefinitions).toHaveLength(14);
+    for (const action of ['write_architecture', 'write_catalog'] as const) {
+      expect(MCP_DOMAIN_COVERAGE_MANIFEST.permanentlyForbidden[action]).toBe('MOVED_TO_PRODUCT_WORKBENCH_SSOT');
+      for (const prefix of ['', 'plan_', 'planning_']) {
+        expect(registry.resolveTool(prefix + action, makeActor(['root']))).toEqual({ status: 'not_found' });
+      }
+    }
 
     for (const role of planningRoles) {
       const actor = makeActor([role]);
@@ -62,6 +69,7 @@ describe('planning shell boundaries', () => {
           expect(byCanonical.tool.tier).toBe('read');
           expect(byCanonical.tool.legacyAliases).toEqual([def.name]);
           expect(byLegacy.tool.name).toBe(canonical);
+          expect(byLegacy.tool).toBe(byCanonical.tool);
         }
       }
     }
@@ -71,6 +79,10 @@ describe('planning shell boundaries', () => {
       expect(registry.listToolsForActor(actor)).toEqual([]);
       expect(registry.resolveTool('plan_list_lines', actor)).toMatchObject({ status: 'denied', domainId: 'planning' });
       expect(registry.resolveTool('planning_list_lines', actor)).toMatchObject({ status: 'denied', domainId: 'planning' });
+      for (const { name } of toolDefinitions) {
+        expect(registry.resolveTool(name, actor).status).toBe('denied');
+        expect(registry.resolveTool(name.replace(/^planning_/, 'plan_'), actor).status).toBe('denied');
+      }
     }
 
     const resolved = registry.resolveTool('plan_list_lines', makeActor(['planning_reader']));

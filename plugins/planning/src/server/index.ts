@@ -87,7 +87,10 @@ export class PluginPlanningWorkbenchServer extends Plugin {
       pendingCountAdapter: (actor) => pendingPlanning(db.query, actor),
     }));
     this.unregisterMcp?.();
-    this.unregisterMcp = serverMcpRegistry(this.app).register(createPlanningMcpProvider(db.query, this.references));
+    this.unregisterMcp = serverMcpRegistry(this.app).register(createPlanningMcpProvider(db.query, this.references, async (id) => {
+      const [user] = await this.db.getRepository('users')?.find({ filter: { id }, fields: ['username'], raw: true }) ?? [];
+      return { unionId: bindings.get(id), username: user?.username };
+    }));
     this.unregisterBlueprint?.();
     this.unregisterBlueprint = serverBlueprintRegistry(this.app).register(planningBlueprintSpec);
     this.app.use(planningMcpMiddleware(createMcpHandler(db, { references: this.references })), {
