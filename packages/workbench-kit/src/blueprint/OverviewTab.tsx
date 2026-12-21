@@ -189,7 +189,7 @@ export function OverviewTab({
             <span className="sw-bp-kpi-pct">{pct(metrics.benchmarkFullyMetCount, metrics.totalLeaves)}%</span>
           </div>
           <p className="sw-bp-kpi-note">
-            {`>=${BLUEPRINT_GEN3_BENCHMARK_TARGET}`} 个云原生标杆为完全达标（已覆盖 {metrics.benchmarkCoveredCount} / {metrics.totalLeaves}）
+            {`>=${BLUEPRINT_GEN3_BENCHMARK_TARGET}`} 个云原生标杆为完全达标（已覆盖 {metrics.benchmarkCoveredCount} / {metrics.totalLeaves}） · 含截图实证 {metrics.benchmarkScreenshotCoveredCount} / {metrics.totalLeaves}
           </p>
         </article>
 

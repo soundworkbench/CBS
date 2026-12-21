@@ -9,11 +9,14 @@ export {
   filterBlueprintTree,
   flattenBlueprintTree,
   formatBenchmarkBadge,
+  formatBenchmarkSourceLabel,
   formatEvidenceTierLabel,
   formatGateStatusLabel,
   formatLevelBadge,
   formatVerificationStatusLabel,
   inferEvidenceTier,
+  isSafeBlueprintImageUrl,
+  isSafeExternalHttpsUrl,
   summarizeBlueprintMetrics,
 } from './gate'
 export type {
@@ -23,6 +26,7 @@ export type {
   BlueprintArchitectureSpec,
   BlueprintBenchmarkEra,
   BlueprintBenchmarkEvidence,
+  BlueprintBenchmarkSourceType,
   BlueprintClaimedStatus,
   BlueprintDataBoundarySpec,
   BlueprintDomainNode,

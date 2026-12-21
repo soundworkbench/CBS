@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import { cn } from '../utils'
 import { ArchitectureTab } from './ArchitectureTab'
 import { FeatureMapTab, type BlueprintDrawerTabId } from './FeatureMapTab'
-import { summarizeBlueprintMetrics } from './gate'
+import { isSafeExternalHttpsUrl, summarizeBlueprintMetrics } from './gate'
 import { OverviewTab } from './OverviewTab'
 import type {
   BlueprintGateEvaluationOptions,
@@ -179,39 +179,74 @@ export function SystemBlueprintView({
         )}
       </div>
 
-      {lightbox && (
-        <div
-          className="sw-bp-lightbox-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`图片预览：${lightbox.title}`}
-          data-bp-lightbox="true"
-          onClick={() => setLightbox(null)}
-        >
-          <div className="sw-bp-lightbox-dialog" onClick={event => event.stopPropagation()}>
-            <div className="sw-bp-lightbox-head">
-              <div>
-                <div className="sw-bp-lightbox-title">{lightbox.title}</div>
-                {lightbox.meta && <div className="sw-bp-lightbox-meta">{lightbox.meta}</div>}
+      {lightbox && (() => {
+        const safeExternalUrl = isSafeExternalHttpsUrl(lightbox.externalUrl)
+          ? lightbox.externalUrl!.trim()
+          : undefined
+        const sourceTimeText = [lightbox.sourceLabel?.trim(), lightbox.timestamp?.trim()]
+          .filter(Boolean)
+          .join(' · ')
+
+        return (
+          <div
+            className="sw-bp-lightbox-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`图片预览：${lightbox.title}`}
+            data-bp-lightbox="true"
+            onClick={() => setLightbox(null)}
+          >
+            <div className="sw-bp-lightbox-dialog" onClick={event => event.stopPropagation()}>
+              <div className="sw-bp-lightbox-head">
+                <div className="sw-bp-lightbox-head-main">
+                  <div className="sw-bp-lightbox-title">{lightbox.title}</div>
+                  {(lightbox.meta || sourceTimeText) && (
+                    <div className="sw-bp-lightbox-meta-row">
+                      {lightbox.meta && <span className="sw-bp-lightbox-meta">{lightbox.meta}</span>}
+                      {sourceTimeText && (
+                        <span className="sw-bp-bench-source-badge" data-bp-lightbox-source="true">
+                          {sourceTimeText}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="sw-bp-icon-btn"
+                  aria-label="关闭预览"
+                  onClick={() => setLightbox(null)}
+                >
+                  <X size={16} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="sw-bp-icon-btn"
-                aria-label="关闭预览"
-                onClick={() => setLightbox(null)}
-              >
-                <X size={16} />
-              </button>
+              <div className="sw-bp-lightbox-body">
+                <img src={lightbox.imageUrl} alt={lightbox.title} className="sw-bp-lightbox-img" />
+              </div>
+              {(lightbox.caption || safeExternalUrl) && (
+                <div className="sw-bp-lightbox-footer" data-bp-lightbox-footer="true">
+                  {lightbox.caption ? (
+                    <div className="sw-bp-lightbox-caption">{lightbox.caption}</div>
+                  ) : (
+                    <span />
+                  )}
+                  {safeExternalUrl && (
+                    <a
+                      href={safeExternalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="sw-bp-bench-ext-link"
+                      data-bp-lightbox-external-link="true"
+                    >
+                      原视频 ↗
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
-            <div className="sw-bp-lightbox-body">
-              <img src={lightbox.imageUrl} alt={lightbox.title} className="sw-bp-lightbox-img" />
-            </div>
-            {lightbox.caption && (
-              <div className="sw-bp-lightbox-caption">{lightbox.caption}</div>
-            )}
           </div>
-        </div>
-      )}
+        )
+      })()}
     </div>
   )
 }
