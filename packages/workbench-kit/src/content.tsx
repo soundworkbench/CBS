@@ -174,11 +174,20 @@ export function WorkbenchPagination({
   if (!alwaysShow && computedTotalPages <= 1 && !hasNext) {
     return null
   }
+  // Cursor-style callers without a known total can only navigate sequentially.
+  const numbered = total != null || totalPages != null
+  const first = Math.max(1, Math.min(currentPage - 2, computedTotalPages - 4))
+  const pages = Array.from({ length: Math.min(5, computedTotalPages) }, (_, index) => first + index)
   return <nav className="sw-pagination" aria-label={label}>
-    <Button variant="outline" disabled={disabled || !offset}
+    <Button size="sm" variant="outline" disabled={disabled || !offset}
       onClick={() => onChange(Math.max(0, offset - safePageSize))}>{previous}</Button>
-    <span aria-current="page">{currentPage}</span>
-    <Button variant="outline" disabled={disabled || !hasNext}
+    {numbered ? pages.map(page =>
+      <Button key={page} size="sm" className="sw-page-number" variant={page === currentPage ? 'default' : 'ghost'}
+        aria-current={page === currentPage ? 'page' : undefined} disabled={disabled}
+        onClick={() => { if (page !== currentPage) onChange((page - 1) * safePageSize) }}>
+        {page}
+      </Button>) : <span aria-current="page">{currentPage}</span>}
+    <Button size="sm" variant="outline" disabled={disabled || !hasNext}
       onClick={() => { if (nextOffset !== null) onChange(nextOffset) }}>{next}</Button>
   </nav>
 }

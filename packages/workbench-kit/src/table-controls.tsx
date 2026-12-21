@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { Check, ChevronDown, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Lock, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { Button } from './controls'
 import { Popover, PopoverContent, PopoverTrigger } from './interaction'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from './ui/command'
@@ -63,7 +63,7 @@ export function WorkbenchFacetedFilter({
               onSelect={() => onChange(checked ? value.filter(item => item !== key) : [...value, key])}>
               <span className="sw-facet-check" aria-hidden>{checked && <Check size={13} />}</span>
               {Icon && ('props' in Icon ? Icon : <Icon size={15} aria-hidden />)}
-              {label}
+              <span className="sw-menu-label">{label}</span>
               {count != null && <span className="sw-facet-count">{count}</span>}
             </CommandItem>
           })}
@@ -113,7 +113,8 @@ export function WorkbenchColumnToggle({
         checked={locked || visibility[key] !== false} disabled={locked}
         onSelect={event => event.preventDefault()}
         onCheckedChange={checked => apply({ ...visibility, [key]: checked })}>
-        {label}
+        <span className="sw-menu-label">{label}</span>
+        {locked && <Lock size={13} aria-hidden />}
       </DropdownMenuCheckboxItem>)}
     </DropdownMenuContent>
   </DropdownMenu>

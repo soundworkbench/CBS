@@ -258,6 +258,8 @@ export interface RecordCollectionViewProps<T> {
       onSelect: (item: T) => void
     },
   ) => React.ReactNode
+  /** Supply a complete grid when the renderer already manages its own layout. */
+  renderGrid?: RecordCollectionViewProps<T>['renderList']
   /** Custom card renderer for grid view. Falls back to RecordCard via getCardProps. */
   renderCard?: (
     item: T,
@@ -300,6 +302,7 @@ export function RecordCollectionView<T>({
   listLabel = '列表视图',
   gridLabel = '卡片视图',
   renderList,
+  renderGrid,
   renderCard,
   getCardProps,
   selectedId: controlledSelectedId,
@@ -453,6 +456,8 @@ export function RecordCollectionView<T>({
         />
       </div>
     )
+  } else if (activeViewMode === 'grid' && renderGrid) {
+    body = renderGrid(items, { selectedId: activeSelectedId, onSelect: handleSelectItem })
   } else if (activeViewMode === 'list' && renderList) {
     body = (
       <div className="sw-rc-list-wrap" data-slot="record-collection-list">

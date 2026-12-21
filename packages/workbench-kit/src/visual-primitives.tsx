@@ -248,6 +248,11 @@ export interface VisualAssetItem {
   thumbnailUrl?: string | null
   statusLabel?: string
   statusTone?: StatusPillProps['tone']
+  statusPlacement?: 'media-corner' | 'inline'
+  summaryBadges?: readonly { label: string; count: number; tone?: StatusPillProps['tone'] }[]
+  hideDuplicateSubtitle?: boolean
+  actions?: React.ReactNode
+  onTitleClick?: () => void
   metaFields?: readonly VisualAssetMetaField[]
   isEncrypted?: boolean
   previewUnavailable?: boolean
@@ -258,6 +263,7 @@ export interface VisualAssetItem {
 export interface VisualThumbnailCardProps extends VisualAssetItem {
   viewMode?: ViewMode
   aspectRatio?: '4/3' | '16/10'
+  onSelect?: (id: string) => void
   onOpenPreview?: (id: string) => void
   onToggleSelect?: (id: string, nextSelected: boolean) => void
   selectLabel?: string
@@ -296,6 +302,12 @@ export function VisualThumbnailCard({
   thumbnailUrl,
   statusLabel,
   statusTone = 'neutral',
+  statusPlacement = 'inline',
+  summaryBadges,
+  hideDuplicateSubtitle,
+  actions,
+  onTitleClick,
+  onSelect,
   metaFields,
   isEncrypted = false,
   previewUnavailable = false,
@@ -324,9 +336,16 @@ export function VisualThumbnailCard({
 
   const showImage = Boolean(!fallbackState && thumbnailUrl && !imgFailed)
 
-  const handleOpen = () => {
-    onOpenPreview?.(id)
-  }
+  const open = onSelect ?? onOpenPreview
+  const prefix = hideDuplicateSubtitle && typeof subtitle === 'string' ? subtitle.trim() : ''
+  const duplicate = Boolean(prefix && title.trimStart().startsWith(prefix))
+  const titleContent = duplicate && title.trimStart() !== prefix
+    ? <><span translate="no">{prefix}</span>{title.trimStart().slice(prefix.length)}</>
+    : title
+  const badges = summaryBadges?.filter(({ count }) => count > 0)
+  const status = statusLabel != null && (
+    <StatusPill tone={statusTone} className="sw-visual-card-status">{statusLabel}</StatusPill>
+  )
 
   const handleSelectClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
@@ -337,6 +356,7 @@ export function VisualThumbnailCard({
     <article
       data-slot="visual-thumbnail-card"
       data-asset-id={id}
+      onClick={open ? () => open(id) : undefined}
       data-asset-kind={assetKind}
       data-view-mode={viewMode}
       data-selected={selected ? 'true' : undefined}
@@ -361,24 +381,11 @@ export function VisualThumbnailCard({
         </button>
       )}
 
-      <div
-        role={onOpenPreview ? 'button' : undefined}
-        tabIndex={onOpenPreview ? 0 : undefined}
-        aria-label={onOpenPreview ? `预览 ${title}` : undefined}
-        data-slot="visual-thumbnail-trigger"
-        className="sw-visual-card-trigger"
-        onClick={onOpenPreview ? handleOpen : undefined}
-        onKeyDown={
-          onOpenPreview
-            ? event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  handleOpen()
-                }
-              }
-            : undefined
-        }
-      >
+      <div className="sw-visual-card-body">
+        {open && (
+          <button type="button" data-slot="visual-thumbnail-trigger" className="sw-visual-card-trigger"
+            aria-label={`${onSelect ? '打开' : '预览'} ${title}`} />
+        )}
         <div
           data-slot="visual-thumbnail-media"
           data-aspect={aspectRatio}
@@ -393,6 +400,8 @@ export function VisualThumbnailCard({
             <img
               src={thumbnailUrl}
               alt={title}
+              width={aspectRatio === '16/10' ? 320 : 256}
+              height={aspectRatio === '16/10' ? 200 : 192}
               loading="lazy"
               className="sw-visual-card-img"
               data-slot="visual-thumbnail-img"
@@ -404,24 +413,31 @@ export function VisualThumbnailCard({
               <span className="sw-visual-card-kind-tag">{ASSET_KIND_BADGE[assetKind]}</span>
             </div>
           )}
+          {statusPlacement === 'media-corner' && status}
         </div>
 
         <div className="sw-visual-card-content" data-slot="visual-thumbnail-content">
           <div className="sw-visual-card-head">
             <div className="sw-visual-card-titles">
               <div className="sw-visual-card-title" data-slot="visual-thumbnail-title" title={title}>
-                {title}
+                {onTitleClick ? (
+                  <button type="button" onClick={event => { event.stopPropagation(); onTitleClick() }}>
+                    {titleContent}
+                  </button>
+                ) : titleContent}
               </div>
-              {subtitle != null && (
+              {subtitle != null && !duplicate && (
                 <div className="sw-visual-card-subtitle" data-slot="visual-thumbnail-subtitle">
                   {subtitle}
                 </div>
               )}
             </div>
-            {statusLabel != null && (
-              <StatusPill tone={statusTone} className="sw-visual-card-status">
-                {statusLabel}
-              </StatusPill>
+            {statusPlacement === 'inline' && status}
+            {actions != null && (
+              <div className="sw-visual-card-actions" data-slot="visual-thumbnail-actions"
+                onClick={event => event.stopPropagation()}>
+                {actions}
+              </div>
             )}
           </div>
 
@@ -435,6 +451,13 @@ export function VisualThumbnailCard({
               ))}
             </dl>
           )}
+          {badges && badges.length > 0 && (
+            <div className="sw-visual-card-summary" data-slot="visual-thumbnail-summary">
+              {badges.map(({ label, count, tone }) => (
+                <StatusPill key={label} tone={tone}>{label} {count}</StatusPill>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </article>
@@ -445,6 +468,9 @@ export interface VisualThumbnailCollectionProps {
   items: readonly VisualAssetItem[]
   selectedIds?: ReadonlySet<string> | readonly string[]
   aspectRatio?: '4/3' | '16/10'
+  statusPlacement?: VisualAssetItem['statusPlacement']
+  hideDuplicateSubtitle?: boolean
+  onSelect?: (item: VisualAssetItem) => void
   onOpenPreview?: (item: VisualAssetItem) => void
   onToggleSelect?: (id: string, nextSelected: boolean) => void
   emptyState?: React.ReactNode
@@ -462,16 +488,20 @@ function isIdSelected(
   return Boolean(itemSelected)
 }
 
-export function VisualThumbnailGrid({
+function ThumbnailCollection({
+  mode,
   items,
   selectedIds,
+  statusPlacement,
+  hideDuplicateSubtitle,
+  onSelect,
   aspectRatio = '4/3',
   onOpenPreview,
   onToggleSelect,
   emptyState,
   className,
-  'aria-label': ariaLabel = '视觉资产网格',
-}: VisualThumbnailCollectionProps) {
+  'aria-label': ariaLabel = mode === 'grid' ? '视觉资产网格' : '视觉资产列表',
+}: VisualThumbnailCollectionProps & { mode: ViewMode }) {
   if (items.length === 0) {
     return emptyState != null ? <>{emptyState}</> : null
   }
@@ -479,15 +509,18 @@ export function VisualThumbnailGrid({
     <div
       role="list"
       aria-label={ariaLabel}
-      data-slot="visual-thumbnail-grid"
-      className={cn('sw-visual-grid', className)}
+      data-slot={`visual-thumbnail-${mode}`}
+      className={cn(`sw-visual-${mode}`, className)}
     >
       {items.map(item => (
         <div key={item.id} role="listitem" className="sw-visual-collection-item">
           <VisualThumbnailCard
             {...item}
-            viewMode="grid"
+            viewMode={mode}
             aspectRatio={aspectRatio}
+            statusPlacement={item.statusPlacement ?? statusPlacement}
+            hideDuplicateSubtitle={item.hideDuplicateSubtitle ?? hideDuplicateSubtitle}
+            onSelect={onSelect ? () => onSelect(item) : undefined}
             selected={isIdSelected(selectedIds, item.id, item.selected)}
             onOpenPreview={onOpenPreview ? () => onOpenPreview(item) : undefined}
             onToggleSelect={onToggleSelect}
@@ -498,40 +531,12 @@ export function VisualThumbnailGrid({
   )
 }
 
-export function VisualThumbnailList({
-  items,
-  selectedIds,
-  aspectRatio = '4/3',
-  onOpenPreview,
-  onToggleSelect,
-  emptyState,
-  className,
-  'aria-label': ariaLabel = '视觉资产列表',
-}: VisualThumbnailCollectionProps) {
-  if (items.length === 0) {
-    return emptyState != null ? <>{emptyState}</> : null
-  }
-  return (
-    <div
-      role="list"
-      aria-label={ariaLabel}
-      data-slot="visual-thumbnail-list"
-      className={cn('sw-visual-list', className)}
-    >
-      {items.map(item => (
-        <div key={item.id} role="listitem" className="sw-visual-collection-item">
-          <VisualThumbnailCard
-            {...item}
-            viewMode="list"
-            aspectRatio={aspectRatio}
-            selected={isIdSelected(selectedIds, item.id, item.selected)}
-            onOpenPreview={onOpenPreview ? () => onOpenPreview(item) : undefined}
-            onToggleSelect={onToggleSelect}
-          />
-        </div>
-      ))}
-    </div>
-  )
+export function VisualThumbnailGrid(props: VisualThumbnailCollectionProps) {
+  return <ThumbnailCollection {...props} mode="grid" />
+}
+
+export function VisualThumbnailList(props: VisualThumbnailCollectionProps) {
+  return <ThumbnailCollection {...props} mode="list" />
 }
 
 /* -------------------------------------------------------------------------- */
