@@ -247,7 +247,7 @@ export function FeatureMapTab({
               {!drawerOpen && <div className="sw-bp-th" role="columnheader">视图形态 / 契约</div>}
               {!drawerOpen && <div className="sw-bp-th" role="columnheader">页签</div>}
               <div className="sw-bp-th" role="columnheader">验收状态</div>
-              {!drawerOpen && <div className="sw-bp-th" role="columnheader">三代标杆实证</div>}
+              {!drawerOpen && <div className="sw-bp-th" role="columnheader">标杆实证</div>}
             </div>
 
             {visibleRows.length === 0 ? (
@@ -405,7 +405,7 @@ export function FeatureMapTab({
             {(
               [
                 { id: 'contract', label: '验收契约与实证' },
-                { id: 'benchmarks', label: '三代标杆实证' },
+                { id: 'benchmarks', label: '标杆实证' },
                 { id: 'siblings', label: '同模块功能' },
               ] as const
             ).map(tab => (
@@ -674,7 +674,7 @@ export function FeatureMapTab({
                 </div>
 
                 {(selectedEntry.node.benchmarks?.length ?? 0) === 0 ? (
-                  <div className="sw-bp-empty-inline">暂未登记三代标杆实证。</div>
+                  <div className="sw-bp-empty-inline">暂未登记标杆实证。</div>
                 ) : (
                   <div className="sw-bp-bench-list">
                     {selectedEntry.node.benchmarks!.map(bench => (

@@ -182,7 +182,7 @@ export function OverviewTab({
         </article>
 
         <article className="sw-bp-kpi-card">
-          <div className="sw-bp-kpi-label">三代标杆覆盖</div>
+          <div className="sw-bp-kpi-label">标杆覆盖</div>
           <div className="sw-bp-kpi-value">
             <span>{metrics.benchmarkFullyMetCount}</span>
             <span className="sw-bp-kpi-total">/ {metrics.totalLeaves}</span>

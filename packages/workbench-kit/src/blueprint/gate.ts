@@ -387,7 +387,7 @@ export function formatBenchmarkSourceLabel(sourceType?: BlueprintBenchmarkSource
     case 'video_frame':
       return '官方视频抽帧'
     case 'live_capture':
-      return '真机实拍'
+      return '真实界面截图'
     case 'official_doc':
       return '官方文档'
     default:

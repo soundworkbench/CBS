@@ -305,7 +305,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     // KPI cards & consistent benchmark standard
     expect(screen.getByText('已闭环含实证')).toBeTruthy()
     expect(screen.getByText('已建四段契约')).toBeTruthy()
-    expect(screen.getByText('三代标杆覆盖')).toBeTruthy()
+    expect(screen.getByText('标杆覆盖')).toBeTruthy()
     expect(screen.getByText('视图与页签合规')).toBeTruthy()
     expect(screen.getByText(/云原生标杆为完全达标（已覆盖 2 \/ 3）/)).toBeTruthy()
     expect(screen.getByText('实证降级 2 项')).toBeTruthy()
@@ -335,7 +335,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
     // Verify 5 exact columns and NO 大纲号 column
     const headers = screen.getAllByRole('columnheader').map(h => h.textContent)
-    expect(headers).toEqual(['功能地图结构', '视图形态 / 契约', '页签', '验收状态', '三代标杆实证'])
+    expect(headers).toEqual(['功能地图结构', '视图形态 / 契约', '页签', '验收状态', '标杆实证'])
     expect(headers).not.toContain('大纲号')
 
     // Collapse to level 2 hides atomic leaves; Expand all restores them
@@ -364,8 +364,8 @@ describe('SystemBlueprintView & Gate Logic', () => {
     await user.click(within(drawer).getByRole('button', { name: /需求建档与分派/ }))
     expect(drawer.querySelector('[data-bp-gate-status="closed"]')).not.toBeNull()
 
-    // Switch to 三代标杆实证 tab & open Lightbox
-    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    // Switch to 标杆实证 tab & open Lightbox
+    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
     await user.click(within(drawer).getByRole('button', { name: /放大查看 Linear 标杆截图/ }))
     expect(screen.getByRole('dialog', { name: '图片预览：Linear' })).toBeTruthy()
   })
@@ -409,7 +409,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
     await user.click(screen.getByText('需求建档与分派'))
     const drawer = screen.getByLabelText('功能详情抽屉')
-    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
     await user.click(within(drawer).getByRole('button', { name: /放大查看 Linear 标杆截图/ }))
     expect(screen.getByRole('dialog')).toBeTruthy()
 
@@ -774,7 +774,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     drawerBody.scrollTop = 240
     expect(drawerBody.scrollTop).toBe(240)
 
-    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
     expect(drawerBody.scrollTop).toBe(0)
 
     // Scroll down again, then switch to another node -> scrollTop resets to 0
@@ -800,7 +800,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(isSafeExternalHttpsUrl('http://video.example.org/watch?v=demo')).toBe(false)
 
     expect(formatBenchmarkSourceLabel('video_frame')).toBe('官方视频抽帧')
-    expect(formatBenchmarkSourceLabel('live_capture')).toBe('真机实拍')
+    expect(formatBenchmarkSourceLabel('live_capture')).toBe('真实界面截图')
     expect(formatBenchmarkSourceLabel('official_doc')).toBe('官方文档')
 
     const partialVisualNode: BlueprintFeatureNode = {
@@ -844,7 +844,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
           id: 'bm-f2',
           era: 'gen3',
           product: 'CloudBench D',
-          summary: '真机实拍实证 2',
+          summary: '真实界面截图实证 2',
           sourceType: 'live_capture',
           imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
         },
@@ -967,7 +967,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     await user.click(screen.getByRole('tab', { name: '功能地图' }))
     await user.click(screen.getByText('分诊队列视图'))
     const drawer = screen.getByLabelText('功能详情抽屉')
-    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
 
     // Top summary bar honestly displays screenshot progress & missing screenshot badge
     const summaryBar = drawer.querySelector('[data-bp-bench-summary="true"]') as HTMLElement
@@ -1009,7 +1009,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
     // Switch to complete visual feature -> summary shows 完全达标 (no 缺截图待补)
     await user.click(screen.getByText('里程碑甘特视图'))
-    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
     const completeSummary = drawer.querySelector('[data-bp-bench-summary="true"]') as HTMLElement
     expect(completeSummary.textContent).toContain('云原生标杆 2/2 · 标杆截图 2/2')
     expect(within(completeSummary).getByText('完全达标')).toBeTruthy()
