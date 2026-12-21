@@ -1,4 +1,6 @@
 import * as React from 'react'
+import type { AttachmentItem } from '../src/records'
+import { AttachmentEditor } from './AttachmentEditor'
 import {
   Button, DataCard, DetailDrawer, Input, Label, PageHeader, Select, StatusPill,
   Tabs, TabsContent, TabsList, TabsTrigger, Textarea, WorkbenchEmpty, WorkbenchError,
@@ -92,6 +94,9 @@ function Overlays({ reset }: { reset(): void }) {
 }
 
 export function Foundation() {
+  const [attachments, setAttachments] = React.useState<AttachmentItem[]>([
+    { id: 'report', name: '精度验证报告.pdf', size: 286720 },
+  ])
   const [revision, setRevision] = React.useState(0)
   const [pressed, setPressed] = React.useState('')
   const [retried, setRetried] = React.useState(false)
@@ -115,18 +120,23 @@ export function Foundation() {
         </DataCard>
       </div>
       <DataCard title="表单字段"><Fields key={revision} /></DataCard>
-      <DataCard title="页签">
-        <Tabs className="lab-pad lab-stack" defaultValue="spec">
-          <TabsList aria-label="技术资料">
-            <TabsTrigger value="spec">规格</TabsTrigger>
-            <TabsTrigger value="history">修订记录</TabsTrigger>
-            <TabsTrigger value="archive" disabled>归档</TabsTrigger>
-          </TabsList>
-          <TabsContent value="spec">量程 0.2–50 m · 重复精度 ±1 mm</TabsContent>
-          <TabsContent value="history">V1.2 · 补充低温环境下的测距要求</TabsContent>
-        </Tabs>
+      <div className="lab-stack">
+        <DataCard title="页签">
+          <Tabs className="lab-pad lab-stack" defaultValue="spec">
+            <TabsList aria-label="技术资料">
+              <TabsTrigger value="spec">规格</TabsTrigger>
+              <TabsTrigger value="history">修订记录</TabsTrigger>
+              <TabsTrigger value="archive" disabled>归档</TabsTrigger>
+            </TabsList>
+            <TabsContent value="spec">量程 0.2–50 m · 重复精度 ±1 mm</TabsContent>
+            <TabsContent value="history">V1.2 · 补充低温环境下的测距要求</TabsContent>
+          </Tabs>
+        </DataCard>
+        <DataCard title="弹窗与抽屉"><Overlays reset={() => setRevision(value => value + 1)} /></DataCard>
+      </div>
+      <DataCard title="附件">
+        <div className="lab-pad"><AttachmentEditor items={attachments} onChange={setAttachments} /></div>
       </DataCard>
-      <DataCard title="弹窗与抽屉"><Overlays reset={() => setRevision(value => value + 1)} /></DataCard>
     </div>
     <div className="lab-states">
       <DataCard title="加载中"><WorkbenchLoading message="正在读取报告…" /></DataCard>
