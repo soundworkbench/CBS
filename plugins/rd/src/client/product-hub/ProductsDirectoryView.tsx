@@ -10,6 +10,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  VisualThumbnailGrid,
   WorkbenchDataCard,
   WorkbenchDataTableToolbar,
   WorkbenchEmpty,
@@ -17,6 +18,8 @@ import {
   WorkbenchFacetedFilter,
   WorkbenchLoading,
   WorkbenchPageHeader,
+  type VisualAssetItem,
+  type VisualAssetMetaField,
   type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
@@ -65,7 +68,11 @@ import {
   type RdProductItem,
   type RdProductSeriesRecord,
 } from './productHubApi';
-import { ProductThumbImage } from './ProductThumbImage';
+import {
+  ProductThumbImage,
+  useProductImageObjectUrls,
+  type ProductImageSource,
+} from './ProductThumbImage';
 import { ProductTreeSsotDrawer, type TreeSsotDrawerTarget } from './ProductTreeSsotDrawer';
 
 import { DetailSheet } from '../components/DetailSheet';
@@ -1191,6 +1198,220 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     [api, canWrite, onOpenProduct, versionTrackStats],
   );
 
+  const cardsContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const cardImageSources = useMemo<ProductImageSource[]>(
+    () =>
+      filteredProducts.map((product) => ({
+        id: resolveProductKey(product),
+        imageId: resolvePrimaryImageId(product),
+        imageUrl: resolvePrimaryImageUrl(product),
+        productCode: product.product_code,
+        hasImage: resolveHasImage(product),
+      })),
+    [filteredProducts],
+  );
+
+  const cardThumbnailUrls = useProductImageObjectUrls(
+    api,
+    cardImageSources,
+    cardsContainerRef,
+    viewMode === 'cards' && !loading && !error,
+  );
+
+  const cardProductById = useMemo(() => {
+    const map = new Map<string, RdProductItem>();
+    for (const product of filteredProducts) {
+      map.set(resolveProductKey(product), product);
+    }
+    return map;
+  }, [filteredProducts]);
+
+  const cardVisualItems = useMemo<VisualAssetItem[]>(() => {
+    const selectedKey = previewProduct ? resolveProductKey(previewProduct) : null;
+    return filteredProducts.map((product) => {
+      const key = resolveProductKey(product);
+      const stageMeta = LIFECYCLE_STAGE_LABELS[product.lifecycle_stage];
+      const lineText = resolveCleanLineLabel(product);
+      const taxonomyText = resolveTaxonomyLabel(product);
+      const specSummary = resolveProductSpecSummary(product);
+      const stats = product.id !== null ? versionTrackStats.get(product.id) : undefined;
+      const activeCount = stats?.onSale ?? 0;
+      const devCount = stats?.inDev ?? 0;
+
+      const metaFields: VisualAssetMetaField[] = [{ label: lineText, value: taxonomyText }];
+      if (specSummary) {
+        metaFields.push({ label: '规格', value: specSummary });
+      } else if (product.primary_sap_code) {
+        metaFields.push({ label: 'SAP', value: product.primary_sap_code });
+      }
+
+      return {
+        id: key,
+        title: product.display_name,
+        subtitle: !isInternalProductCode(product.product_code) ? product.product_code : undefined,
+        assetKind: 'image',
+        thumbnailUrl: cardThumbnailUrls[key] ?? null,
+        selected: selectedKey === key,
+        statusLabel: stageMeta.label,
+        statusTone: stageMeta.tone,
+        metaFields,
+        summaryBadges: [
+          { label: '在售', count: activeCount, tone: 'ok' },
+          { label: '在研', count: devCount, tone: 'info' },
+        ],
+        onTitleClick: () => onOpenProduct(key),
+        actions: canWrite ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`编辑 ${product.display_name}`}
+            data-edit-product={product.product_code}
+            onClick={(event) => {
+              event.stopPropagation();
+              setPreviewProduct(null);
+              setDrawerTarget({ kind: 'product', product });
+            }}
+          >
+            编辑
+          </Button>
+        ) : undefined,
+      };
+    });
+  }, [canWrite, cardThumbnailUrls, filteredProducts, onOpenProduct, previewProduct, versionTrackStats]);
+
+  const directoryToolbar = (
+    <WorkbenchDataTableToolbar
+      search={{
+        'aria-label': '搜索产品',
+        placeholder: '搜索产品名称、编码、产品类、系列、标签或 SAP 料号',
+        value: query,
+        onChange: (e) => setQuery(e.target.value),
+      }}
+      filters={
+        <>
+          <WorkbenchFacetedFilter
+            title="产品线"
+            options={lineOptions}
+            value={selectedLines}
+            onChange={setSelectedLines}
+          />
+          <WorkbenchFacetedFilter
+            title="主档类型"
+            options={kindOptions}
+            value={selectedKinds}
+            onChange={setSelectedKinds}
+          />
+          <WorkbenchFacetedFilter
+            title="生命周期"
+            options={stageOptions}
+            value={selectedStages}
+            onChange={setSelectedStages}
+          />
+          <WorkbenchFacetedFilter
+            title="成熟度"
+            options={maturityOptions}
+            value={selectedMaturities}
+            onChange={setSelectedMaturities}
+          />
+        </>
+      }
+      hasActiveFilters={hasActiveFilters}
+      onReset={resetFilters}
+      actions={
+        viewMode === 'list' ? (
+          <div className="rd-ph-list-controls">
+            {listDisplayMode === 'hierarchy' && (
+              <>
+                <div
+                  className="rd-ph-mode-seg"
+                  role="group"
+                  aria-label="目录展开层级"
+                  data-tree-depth-controls="true"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={treeExpandDepth === 'line'}
+                    data-tree-depth="line"
+                    onClick={() => applyTreeExpandDepth('line')}
+                  >
+                    产线
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={treeExpandDepth === 'family'}
+                    data-tree-depth="family"
+                    onClick={() => applyTreeExpandDepth('family')}
+                  >
+                    品类
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={treeExpandDepth === 'all'}
+                    data-tree-depth="all"
+                    onClick={() => applyTreeExpandDepth('all')}
+                  >
+                    全展
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={treeExpandDepth === 'none'}
+                    data-tree-depth="none"
+                    onClick={() => applyTreeExpandDepth('none')}
+                  >
+                    全收
+                  </button>
+                </div>
+                <label className="rd-ph-hide-empty-toggle">
+                  <Switch
+                    checked={hideEmptySeries}
+                    onCheckedChange={setHideEmptySeries}
+                    aria-label="隐藏空系列"
+                    data-hide-empty-series="true"
+                  />
+                  <span>隐藏空系列</span>
+                </label>
+              </>
+            )}
+            <div
+              className="rd-ph-mode-seg"
+              role="group"
+              aria-label="列表展示模式"
+              data-list-display-toggle="true"
+            >
+              <button
+                type="button"
+                aria-pressed={listDisplayMode === 'hierarchy'}
+                data-list-display-mode="hierarchy"
+                onClick={() => setListDisplayMode('hierarchy')}
+              >
+                层级
+              </button>
+              <button
+                type="button"
+                aria-pressed={listDisplayMode === 'flat'}
+                data-list-display-mode="flat"
+                onClick={() => setListDisplayMode('flat')}
+              >
+                平铺
+              </button>
+            </div>
+          </div>
+        ) : undefined
+      }
+    />
+  );
+
+  const directoryFooterSummary = !loading && !error ? (
+    <span>
+      共 {filteredProducts.length} / {allProducts.length} 款产品 · 5 条产品线
+    </span>
+  ) : undefined;
+
+  const directoryFooter = !loading && !error ? (
+    <span>财务实绩隔离：{catalog?.financialsRestricted ? '工程脱敏视图' : '经营完整视图'}</span>
+  ) : undefined;
+
   const createFamilyOptions = useMemo(() => {
     const scoped = allFamilies.filter(
       (f) => !createLineCode || f.canonical_line_code === createLineCode,
@@ -1269,141 +1490,44 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           <TabsContent value="issues">
             <ProductReconciliation onOpenDrawer={() => {}} onToast={onToast} {...reconciliation} />
           </TabsContent>
+        ) : viewMode === 'cards' ? (
+          <div className="rd-ph-cards-surface" data-products-cards-surface="true">
+            <div className="rd-ph-cards-toolbar">{directoryToolbar}</div>
+            {loading ? (
+              <WorkbenchLoading message="正在加载产品目录…" />
+            ) : error ? (
+              <WorkbenchError message={error} retryLabel="重试" onRetry={() => void loadData()} />
+            ) : (
+              <TabsContent value="cards">
+                <div ref={cardsContainerRef} data-products-view="cards">
+                  <VisualThumbnailGrid
+                    className="rd-ph-visual-grid"
+                    aria-label="产品目录卡片视图"
+                    aspectRatio="16/10"
+                    statusPlacement="media-corner"
+                    hideDuplicateSubtitle
+                    items={cardVisualItems}
+                    onSelect={(asset) => {
+                      const product = cardProductById.get(asset.id);
+                      if (product) setPreviewProduct(product);
+                    }}
+                    emptyState={<WorkbenchEmpty message="当前筛选条件下暂无产品记录" />}
+                  />
+                </div>
+              </TabsContent>
+            )}
+            {!loading && !error && (
+              <div className="rd-ph-cards-footer">
+                <div>{directoryFooterSummary}</div>
+                <div>{directoryFooter}</div>
+              </div>
+            )}
+          </div>
         ) : (
         <WorkbenchDataCard
-          toolbar={
-            <WorkbenchDataTableToolbar
-              search={{
-                'aria-label': '搜索产品',
-                placeholder: '搜索产品名称、编码、产品类、系列、标签或 SAP 料号',
-                value: query,
-                onChange: (e) => setQuery(e.target.value),
-              }}
-              filters={
-                <>
-                  <WorkbenchFacetedFilter
-                    title="产品线"
-                    options={lineOptions}
-                    value={selectedLines}
-                    onChange={setSelectedLines}
-                  />
-                  <WorkbenchFacetedFilter
-                    title="主档类型"
-                    options={kindOptions}
-                    value={selectedKinds}
-                    onChange={setSelectedKinds}
-                  />
-                  <WorkbenchFacetedFilter
-                    title="生命周期"
-                    options={stageOptions}
-                    value={selectedStages}
-                    onChange={setSelectedStages}
-                  />
-                  <WorkbenchFacetedFilter
-                    title="成熟度"
-                    options={maturityOptions}
-                    value={selectedMaturities}
-                    onChange={setSelectedMaturities}
-                  />
-                </>
-              }
-              hasActiveFilters={hasActiveFilters}
-              onReset={resetFilters}
-              actions={
-                viewMode === 'list' ? (
-                  <div className="rd-ph-list-controls">
-                    {listDisplayMode === 'hierarchy' && (
-                      <>
-                        <div
-                          className="rd-ph-mode-seg"
-                          role="group"
-                          aria-label="目录展开层级"
-                          data-tree-depth-controls="true"
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={treeExpandDepth === 'line'}
-                            data-tree-depth="line"
-                            onClick={() => applyTreeExpandDepth('line')}
-                          >
-                            产线
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={treeExpandDepth === 'family'}
-                            data-tree-depth="family"
-                            onClick={() => applyTreeExpandDepth('family')}
-                          >
-                            品类
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={treeExpandDepth === 'all'}
-                            data-tree-depth="all"
-                            onClick={() => applyTreeExpandDepth('all')}
-                          >
-                            全展
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={treeExpandDepth === 'none'}
-                            data-tree-depth="none"
-                            onClick={() => applyTreeExpandDepth('none')}
-                          >
-                            全收
-                          </button>
-                        </div>
-                        <label className="rd-ph-hide-empty-toggle">
-                          <Switch
-                            checked={hideEmptySeries}
-                            onCheckedChange={setHideEmptySeries}
-                            aria-label="隐藏空系列"
-                            data-hide-empty-series="true"
-                          />
-                          <span>隐藏空系列</span>
-                        </label>
-                      </>
-                    )}
-                    <div
-                      className="rd-ph-mode-seg"
-                      role="group"
-                      aria-label="列表展示模式"
-                      data-list-display-toggle="true"
-                    >
-                      <button
-                        type="button"
-                        aria-pressed={listDisplayMode === 'hierarchy'}
-                        data-list-display-mode="hierarchy"
-                        onClick={() => setListDisplayMode('hierarchy')}
-                      >
-                        层级
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={listDisplayMode === 'flat'}
-                        data-list-display-mode="flat"
-                        onClick={() => setListDisplayMode('flat')}
-                      >
-                        平铺
-                      </button>
-                    </div>
-                  </div>
-                ) : undefined
-              }
-            />
-          }
-          footerSummary={
-            !loading && !error ? (
-              <span>
-                共 {filteredProducts.length} / {allProducts.length} 款产品 · 5 条产品线
-              </span>
-            ) : undefined
-          }
-          footer={
-            !loading && !error ? (
-              <span>财务实绩隔离：{catalog?.financialsRestricted ? '工程脱敏视图' : '经营完整视图'}</span>
-            ) : undefined
-          }
+          toolbar={directoryToolbar}
+          footerSummary={directoryFooterSummary}
+          footer={directoryFooter}
         >
           {loading ? (
             <WorkbenchLoading message="正在加载产品目录…" />
@@ -1959,112 +2083,6 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                           </Button>
                         ))}
                       </div>
-                    </div>
-                  )}
-                </div>
-              </TabsContent>
-
-              {/* 3. Responsive 4:3 Controlled-Image Card View */}
-              <TabsContent value="cards">
-                <div data-products-view="cards">
-                  {filteredProducts.length === 0 ? (
-                    <WorkbenchEmpty message="当前筛选条件下暂无产品记录" />
-                  ) : (
-                    <div className="rd-ph-card-grid">
-                      {filteredProducts.map((product) => {
-                        const key = resolveProductKey(product);
-                        const stageMeta = LIFECYCLE_STAGE_LABELS[product.lifecycle_stage];
-                        const lineText = resolveCleanLineLabel(product);
-                        const pathText = [
-                          lineText,
-                          product.family_name || product.family_code,
-                          product.series_name || product.series_key,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ');
-                        const tags = resolveProductTags(product);
-                        const specSummary = resolveProductSpecSummary(product);
-
-                        return (
-                          <article
-                            key={key}
-                            className="rd-ph-product-tile"
-                            data-product-card-tile={product.product_code}
-                            style={{ cursor: 'pointer' }}
-                            tabIndex={0}
-                            aria-label={`预览 ${product.display_name}`}
-                            onClick={(event) => {
-                              if (!(event.target as Element).closest('button, a')) setPreviewProduct(product);
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-                                event.preventDefault();
-                                setPreviewProduct(product);
-                              }
-                            }}
-                          >
-                            <ProductThumbImage
-                              api={api}
-                              imageId={resolvePrimaryImageId(product)}
-                              imageUrl={resolvePrimaryImageUrl(product)}
-                              productCode={product.product_code}
-                              hasImage={resolveHasImage(product)}
-                              size="card"
-                              alt={product.display_name}
-                            />
-                            <div className="rd-ph-product-tile-body">
-                              <button
-                                type="button"
-                                className="rd-ph-row-link"
-                                data-open-product={key}
-                                onClick={() => onOpenProduct(key)}
-                              >
-                                <span>{product.display_name}</span>
-                                <ArrowUpRight size={13} aria-hidden="true" />
-                              </button>
-                              {(!isInternalProductCode(product.product_code) || product.primary_sap_code) && (
-                                <div className="rd-ph-code-mono">
-                                  {!isInternalProductCode(product.product_code) ? product.product_code : ''}
-                                  {product.primary_sap_code
-                                    ? `${!isInternalProductCode(product.product_code) ? ' · ' : ''}SAP ${product.primary_sap_code}`
-                                    : ''}
-                                </div>
-                              )}
-                              <div className="rd-ph-card-sub">{pathText}</div>
-                              <div className="rd-ph-meta-chips">
-                                <StatusPill tone={stageMeta.tone}>{stageMeta.label}</StatusPill>
-                                {renderMaturityPill(product)}
-                                {tags.slice(0, 2).map((tag) => (
-                                  <span key={tag} className="rd-ph-tag-chip">
-                                    {tag}
-                                  </span>
-                                ))}
-                              </div>
-                              {specSummary && (
-                                <div className="rd-ph-spec-line" title={specSummary}>
-                                  {specSummary}
-                                </div>
-                              )}
-                            </div>
-                            <div className="rd-ph-product-tile-foot">
-                              {renderVersionBadges(product)}
-                              {canWrite && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  data-edit-product={product.product_code}
-                                  onClick={() => {
-                                    setPreviewProduct(null);
-                                    setDrawerTarget({ kind: 'product', product });
-                                  }}
-                                >
-                                  编辑
-                                </Button>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
                     </div>
                   )}
                 </div>
