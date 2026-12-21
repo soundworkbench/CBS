@@ -60,6 +60,7 @@ function fixture(environment = true, enabled = true, dry_run = false) {
   });
   notificationBindings(app).service = {
     send, resolveEffectiveApprover: vi.fn(), dispatchDue: vi.fn(), handleApproval: vi.fn(),
+    upsertUserChannelIdentity: vi.fn(), resolveUserChannelIdentity: vi.fn(),
   };
   const approve = () => signoffEcrReviewNode(db, sign, actor, { app });
   return { db, app, gate, audit, row, models, committed, send, deliver, approve, transaction };

@@ -5,6 +5,7 @@ import { AccessControlError } from '../access-control/errors';
 import { SUNSET_MANAGER_ROLES } from '../wave4-readiness/sunset-controls';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
 import { PlmServiceError } from './common';
+import type { NotificationApp } from './ecr-department-notice';
 import { signoffEcrReviewNode } from './ecr-review-service';
 import { personalActor, readSignoff } from './signoff-access';
 import { manualRun, reminderSettings, runReminders, saveRule } from './signoff-reminders';
@@ -30,14 +31,14 @@ export function signoffActions(db: Database): Record<string, ResourcerActionHand
     };
   }
 
-  function manager(method: string, execute: (body: unknown, id: string, name: string) => Promise<unknown>) {
+  function manager(method: string, execute: (body: unknown, id: string, name: string, app: NotificationApp) => Promise<unknown>) {
     return endpoint(method, async ctx => {
       const actor = await resolveTrustedAccessActor(ctx, db);
       if (ctx.state.feishuOidcSignoff || !actor.rolesVerifiedFromDb ||
           !actor.effectiveRoles.some(role => SUNSET_MANAGER_ROLES.has(role))) {
         throw new PlmServiceError('FORBIDDEN', 403, '仅限管理员或 PMO');
       }
-      return execute(getRequestBody(ctx), actor.userId, getActorFromContext(ctx).name);
+      return execute(getRequestBody(ctx), actor.userId, getActorFromContext(ctx).name, ctx.app);
     });
   }
 
@@ -54,10 +55,10 @@ export function signoffActions(db: Database): Record<string, ResourcerActionHand
       await saveRule(db, body, id, name);
       return reminderSettings(db);
     }),
-    plmEcrReminderRun: manager('POST', async (body, id) => {
+    plmEcrReminderRun: manager('POST', async (body, id, _name, app) => {
       const parsed = manualRun.safeParse(body);
       if (!parsed.success) throw new PlmServiceError('INVALID_REMINDER', 400, '催办参数无效');
-      return runReminders(db, 'manual', { ...parsed.data, actorId: id });
+      return runReminders(db, 'manual', { ...parsed.data, actorId: id }, { app });
     }),
   };
 }

@@ -2,7 +2,7 @@ import type { Database } from '@nocobase/database';
 import { dispatchFeishuCardSafely } from '../collab-ops/feishu-dispatch-guard';
 import { hasFeishuAppDirectAuth } from '../collab-ops/feishu-open-client';
 import { getOrgConfig } from '../org-config';
-import { directRecipient, rule } from '../plm/signoff-reminders';
+import { rule } from '../plm/signoff-reminders';
 import { toPlain } from './errors';
 
 type Row = Record<string, any>;
@@ -33,6 +33,14 @@ export async function onTaskAssigned(db: Database, transaction: unknown, task: R
       detail_json: { ...event, result }, created_at: new Date(),
     })).catch(() => console.warn('任务指派通知结果记录失败'));
   });
+}
+
+async function directRecipient(db: Database, id: unknown) {
+  if (!id) return null;
+  const users = db.getCollection('users')!.model;
+  const attributes = ['id', 'feishuOpenId', 'feishu_open_id'].filter(k => !users.rawAttributes || users.rawAttributes[k]);
+  const user = toPlain(await users.findOne({ where: { id }, attributes }));
+  return user?.feishuOpenId ?? user?.feishu_open_id ?? null;
 }
 
 async function send(db: Database, task: Row) {

@@ -9,6 +9,7 @@ import { PlmServiceError } from './common';
 export const memberKey = z.string().regex(/^[a-f0-9]{64}$/).refine(key => /[a-f]/.test(key));
 const displayName = z.string().trim().regex(/^\p{Script=Han}{2,24}$/u)
   .refine(name => !/^(待指派|待分配|未分配)/.test(name));
+export { displayName as directoryDisplayName };
 const department = z.string().trim().min(1).max(80)
   .regex(/^[\p{Script=Han}a-zA-Z0-9 （）()·&/、-]+$/u)
   .refine(name => /[\p{Script=Han}A-Za-z]/u.test(name) && name.replace(/\D/g, '').length < 7);

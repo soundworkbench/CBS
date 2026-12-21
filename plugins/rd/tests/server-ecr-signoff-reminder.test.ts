@@ -1,5 +1,10 @@
+import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock("@nocobase/database", () => ({ defineCollection: (c: any) => c }));
+import { deliveryService } from '../../workbench-shell/src/server/notification-delivery';
+import { notificationStore } from '../../workbench-shell/src/server/notification-store';
+import { notification, serverNotifications, type DeliveryReceipt, type NotificationInput } from '../../workbench-shell/src/shared/notifications';
+import { notificationBindings } from '../../workbench-shell/src/shared/server-registry';
 import { signoffActions } from '../src/server/plm/signoff-actions';
 import { hasRdAccount, isSignoffSession } from '../src/server/plm/signoff-access';
 import { nextReminderDelay, reminderSettings, runReminders, saveRule, scheduleReminders } from '../src/server/plm/signoff-reminders';
@@ -12,7 +17,16 @@ function fixture() {
   const row = { id: 1, ecr_no: 'ECR-1', status: 'in_review', title: '样品换料', applicant_user_id: '2',
     submitted_by_user_id: '3', review_nodes_json: [node, other], external_record_id: 'private' };
   const audit: any[] = [];
-  const sent: any[] = [];
+  const app = { resourceManager: {} };
+  const send = vi.fn(async (message: NotificationInput): Promise<DeliveryReceipt> => {
+    notification.parse(message);
+    return { id: '1', status: message.channel === 'feishu' ? 'sent' : 'suppressed', retryCount: 0 };
+  });
+  notificationBindings(app).service = {
+    send, resolveEffectiveApprover: vi.fn(), dispatchDue: vi.fn(), handleApproval: vi.fn(),
+    upsertUserChannelIdentity: vi.fn(), resolveUserChannelIdentity: vi.fn(),
+  };
+  const options = { app, env: { RD_ECR_SIGNOFF_REMINDER_ENABLED: 'true' }, now: new Date('2026-12-18T01:00:00Z') };
   const models: Record<string, any> = {
     rd_plm_ecrs: {
       findOne: async ({ where }: any) => where.ecr_no === row.ecr_no || where.id === '1' ? row : null,
@@ -24,10 +38,6 @@ function fixture() {
       findOne: async ({ where }: any) => audit.find(r => r.action === where.action),
       findAll: async () => [{ action: 'sunset_control', created_at: new Date(), detail_json: { flags: { liveCards: true } } }],
     },
-    rd_escalation_logs: {
-      findOne: async ({ where }: any) => sent.find(r => r.dedupe_key === where.dedupe_key),
-      create: async (values: any) => { sent.push(values); return values; },
-    },
     rolesUsers: { findAll: async () => [] },
   };
   const transaction = { LOCK: { UPDATE: 'UPDATE' } };
@@ -37,23 +47,23 @@ function fixture() {
       getDialect: () => 'postgres', transaction: (fn: any) => fn(transaction),
       query: async (sql: string, options: any) => {
         if (!sql.includes('rd_org_directory_members')) return [[]];
-        return [options.bind.includes(key) || (directory.linked_user_id && options.bind[0] === directory.linked_user_id)
+        return [options.bind.includes(key) || (sql.includes('display_name=$1') && options.bind[0] === directory.display_name)
+          || (directory.linked_user_id && options.bind[0] === directory.linked_user_id)
           ? [directory] : []];
       },
     },
-    resolveFeishuRecipient: async (k: string) => k === key ? 'demo-target' : null,
   };
   const actions = signoffActions(db);
   const state: any = { currentUser: { id: 8, nickname: '测试甲', roles: ['admin'] },
     feishuOidcSignoff: { userId: 8, memberKey: key } };
   async function call(name: string, body?: object, ecrId = 'ECR-1') {
     // Each simulated request needs its own state for the host's request-local role cache.
-    const ctx: any = { db, state: { ...state }, action: { params: { ecrId } },
+    const ctx: any = { db, app, state: { ...state }, action: { params: { ecrId } },
       request: { method: body ? 'POST' : 'GET', body }, status: 200 };
     await actions[name](ctx, async () => {});
     return ctx;
   }
-  return { db, row, node, other, directory, state, call, sent, audit, models, transaction };
+  return { db, row, node, other, directory, state, call, send, options, audit, models, transaction };
 }
 
 const decision = { ecrNo: 'ECR-1', nodeId: 'n1', decision: 'approved', comment: '已核对' };
@@ -150,18 +160,18 @@ describe('ECR reminders', () => {
     expect(audit[0].actor_name).toBe('治理管理员');
   });
   it('matches numeric linked IDs to string assignments without redirecting mismatched reminders', async () => {
-    const { db, node, other, directory, models } = fixture();
+    const { db, node, other, directory, models, send, options } = fixture();
     other.status = 'approved';
     Object.assign(node, { assigneeUserId: '8' });
     directory.linked_user_id = 8;
-    models.users = { findOne: vi.fn(async () => ({ feishuOpenId: 'demo-target' })) };
+    models.users = { findOne: vi.fn() };
     await saveRule(db, { version: 0, immediate: true, daily: true, dry_run: false }, '3');
-    const options = { env: { RD_ECR_SIGNOFF_REMINDER_ENABLED: 'true' }, now: new Date('2026-12-18T01:00:00Z') };
-    await runReminders(db, 'daily', {}, options);
-    expect(models.users.findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { id: '8' } }));
+    expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ sent: 1, skipped: 0 });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ recipientUserId: '8', channel: 'feishu', eventType: 'reminder' }));
     directory.linked_user_id = 9;
-    await runReminders(db, 'daily', {}, options);
-    expect(models.users.findOne).toHaveBeenCalledTimes(1);
+    expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ skipped: 1, missing_recipient_user_id: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(models.users.findOne).not.toHaveBeenCalled();
   });
   it('uses 09:00 Asia/Shanghai across calendar boundaries', () => {
     expect(nextReminderDelay(Date.parse('2026-12-31T00:59:59Z'))).toBe(1000);
@@ -209,25 +219,116 @@ describe('ECR reminders', () => {
     }
   });
   it('previews safely, skips signed nodes and reserves one delivery per node per local day', async () => {
-    const { db, other, sent } = fixture();
+    const { db, other, directory, options } = fixture();
     other.status = 'approved';
-    const transport = vi.fn(async () => ({ status: 200 }));
-    const env = { RD_APP_BASE_URL: 'https://workbench.example.com', RD_ECR_SIGNOFF_REMINDER_ENABLED: 'true',
-      RD_FEISHU_NOTIFY_LIVE: 'true', RD_FEISHU_NOTIFY_ALLOWLIST: 'demo-target' };
-    const options = { env, transport, now: new Date('2026-12-19T15:59:00Z') };
+    directory.linked_user_id = '8';
+    options.now = new Date('2026-12-19T15:59:00Z');
+    const pg = new PGlite();
+    try {
+      await pg.exec(`CREATE TABLE sw_notification_deliveries (
+        id text PRIMARY KEY, dedupe_key text UNIQUE, channel text, domain text, event_type text, object_id text,
+        actor_user_id text, recipient_user_id text, effective_recipient_user_id text, title text, summary text,
+        action_url text, payload_json jsonb, status text, retry_count int, created_at timestamptz,
+        sent_at timestamptz, next_attempt_at timestamptz, claim_id text, error_message text);
+        CREATE TABLE sw_approval_delegations (delegator_user_id text, delegate_user_id text, status text,
+          starts_at timestamptz, ends_at timestamptz);
+        CREATE TABLE sw_governance_audit_logs (actor_user_id text, action text, target_type text, target_id text,
+          before_json jsonb, after_json jsonb, status text, created_at timestamptz)`);
+      const shellDb: any = {
+        getRepository: (name: string) => name === 'users' ? { findOne: async () => ({ id: '8' }) }
+          : { find: async () => [{ roleName: 'member' }] },
+        sequelize: {
+          transaction: pg.transaction.bind(pg), getDialect: () => 'postgres',
+          query: async (sql: string, { transaction = pg, bind }: any) => (await transaction.query(sql, bind)).rows,
+        },
+      };
+      deliveryService(options.app, shellDb, notificationStore(shellDb));
+      const shell = serverNotifications(options.app);
+      const transport = vi.fn(async (_message: NotificationInput) => {});
+      shell.registerChannelAdapter('feishu', transport);
+      const input = { ecrNo: 'ECR-1' };
+      expect(await runReminders(db, 'immediate', input, options)).toMatchObject({ dry_run: true, pending: 1, suppressed: 1 });
+      const rule = { version: 0, immediate: true, daily: true, dry_run: false, workdaysOnly: false };
+      await saveRule(db, rule, '3');
+      await expect(saveRule(db, rule, '3')).rejects.toMatchObject({ status: 409 });
+      expect(await runReminders(db, 'daily', {}, { ...options, env: {} })).toBeUndefined();
+      expect(await runReminders(db, 'manual', {}, options)).toMatchObject({ dry_run: true, suppressed: 1 });
+      expect(await shell.dispatchDue()).toEqual([]);
+      expect(transport).not.toHaveBeenCalled();
+      expect(await runReminders(db, 'immediate', input, options)).toMatchObject({ pending: 1, sent: 1 });
+      expect(transport.mock.calls[0][0]).toMatchObject({
+        channel: 'feishu', domain: 'rd', eventType: 'approval_request', recipientUserId: '8', objectId: 'ECR-1',
+        actionUrl: '/plm/plm/ecn/signoff/ECR-1', title: '工程变更待会签', summary: expect.stringContaining('会签意见'),
+      });
+      expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ sent: 0, skipped: 1 });
+      options.now = new Date('2026-12-19T16:00:00Z');
+      expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ sent: 1 });
+      expect(transport.mock.calls[1][0]).toMatchObject({ eventType: 'reminder', recipientUserId: '8' });
+      expect(transport).toHaveBeenCalledTimes(2);
+      const receipts = await pg.query('SELECT * FROM sw_notification_deliveries');
+      expect(receipts.rows).toHaveLength(4);
+      expect(JSON.stringify(receipts.rows)).not.toMatch(/recipient_open_id|open_id|union_id|测试[甲乙]|private/);
+    } finally {
+      await pg.close();
+    }
+  });
+  it('uses only unique active directory names and continues to the bound user on a missing link', async () => {
+    const { db, node, other, directory, options, send, audit } = fixture();
+    Object.assign(node, { assigneeMemberKey: null });
+    Object.assign(other, { assigneeMemberKey: null, assigneeUserId: '9' });
+    await saveRule(db, { version: 0, immediate: false, daily: false, dry_run: false }, '3');
     const input = { ecrNo: 'ECR-1' };
-    expect(await runReminders(db, 'immediate', input, options)).toMatchObject({ dry_run: true, pending: 1 });
-    const rule = { version: 0, immediate: true, daily: true, dry_run: false, workdaysOnly: false };
-    await saveRule(db, rule, '3');
-    await expect(saveRule(db, rule, '3')).rejects.toMatchObject({ status: 409 });
-    await runReminders(db, 'daily', {}, { ...options, env: {} });
-    await runReminders(db, 'manual', {}, options);
-    expect(transport).not.toHaveBeenCalled();
-    expect(await runReminders(db, 'immediate', input, options)).toMatchObject({ pending: 1, sent: 1 });
-    expect(sent[0]).toMatchObject({ recipient_open_id: null, deep_link: 'https://workbench.example.com/plm/plm/ecn/signoff/ECR-1' });
-    expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ sent: 0, skipped: 1 });
-    options.now = new Date('2026-12-19T16:00:00Z');
-    expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ sent: 1 });
-    expect(transport).toHaveBeenCalledTimes(2);
+    expect(await runReminders(db, 'immediate', input, options)).toBeUndefined();
+    expect(await runReminders(db, 'daily', {}, options)).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+    const resend = () => runReminders(db, 'manual', { dry_run: false, actorId: '3' }, options);
+    expect(await resend()).toMatchObject({ pending: 2, skipped: 1, sent: 1, failed: 0 });
+    expect(audit[0].detail_json.missing_recipient_user_id).toBe(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      channel: 'feishu', domain: 'rd', recipientUserId: '9', eventType: 'reminder', objectId: 'ECR-1',
+    }));
+    directory.linked_user_id = '8';
+    expect(await resend()).toMatchObject({ sent: 2 });
+    expect(send.mock.calls.map(([message]) => message.recipientUserId)).toEqual(['9', '8', '9']);
+    directory.active = false;
+    expect(await resend()).toMatchObject({ missing_recipient_user_id: 1 });
+    directory.active = true;
+    db.sequelize.query = vi.fn(async () => [[directory, { ...directory, linked_user_id: '10' }]]);
+    expect(await resend()).toMatchObject({ missing_recipient_user_id: 1, sent: 1 });
+    expect(db.sequelize.query).toHaveBeenCalledTimes(1);
+  });
+  it('keeps previews on the shell and private fields out of messages, responses and audits', async () => {
+    const { db, row, node, other, state, models, directory, call, audit, options, send } = fixture();
+    delete state.feishuOidcSignoff;
+    models.rolesUsers.findAll = async () => [{ roleName: 'admin' }];
+    const email = ['fixture', 'invalid.test'].join('@');
+    const phone = ['138', '0000', '0000'].join('');
+    const external = ['ou', 'on'].map(prefix => prefix + '_' + 'x'.repeat(20));
+    row.title = [email, phone, ...external].join(' ');
+    node.nodeId = email;
+    directory.linked_user_id = '8';
+    Object.assign(other, { assigneeMemberKey: null, assigneeUserId: phone });
+    const response = await call('plmEcrReminderRun', { dry_run: false });
+    expect(response.body.data).toMatchObject({ suppressed: 1, sent: 0, dry_run: true, missing_recipient_user_id: 1 });
+    expect(send.mock.calls[0][0].channel).toMatch(/^rd_ecr_preview_/);
+    await saveRule(db, { version: 0, immediate: true, daily: true, dry_run: false }, '3');
+    Object.assign(other, { assigneeUserId: '9' });
+    send.mockRejectedValueOnce(new Error(row.title)).mockResolvedValueOnce({ id: '2', status: 'suppressed', retryCount: 0 });
+    const result = await runReminders(db, 'daily', {}, options);
+    expect(result).toMatchObject({ dry_run: false, suppressed: 1, sent: 0, failed: 1 });
+    const output = JSON.stringify([response.body, result, audit, send.mock.calls]);
+    for (const value of [email, phone, ...external, node.assigneeMemberKey, '测试甲', '测试乙']) {
+      expect(output).not.toContain(value);
+    }
+    expect(output).not.toMatch(/open_id|union_id|assignee|linked_user_id|private/);
+  });
+  it('rechecks the pending name before dispatching a legacy assignment', async () => {
+    const { db, row, node, other, directory, models, options, send } = fixture();
+    Object.assign(node, { assigneeMemberKey: null });
+    directory.linked_user_id = '8';
+    other.status = 'approved';
+    models.rd_plm_ecrs.findOne = async () => ({ ...row, review_nodes_json: [{ ...node, assigneeName: '测试丙' }] });
+    expect(await runReminders(db, 'daily', {}, options)).toMatchObject({ skipped: 1 });
+    expect(send).not.toHaveBeenCalled();
   });
 });

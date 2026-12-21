@@ -95,7 +95,7 @@ export function createQmsBridgeActions(
         }
         const result = await qmsCapaCreateEcr(db, body, auth.actor);
         if (result.created) {
-          remindOnSubmit(db, result.ecr);
+          remindOnSubmit(db, result.ecr, ctx.app);
         }
         sendJson(ctx, result, result.created ? 201 : 200);
       } catch (err) {
