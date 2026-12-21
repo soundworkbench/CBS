@@ -11,7 +11,7 @@ export function compare(traditional: string, cloudA: string, cloudB: string) {
   ] as const;
 }
 
-export const portfolio = compare('Planisware Enterprise', 'Aha! Roadmaps', 'Productboard');
+export const portfolio = compare('传统投资组合管理系统', '云原生路标平台', '智能产品分析平台');
 
 export function leaf(
   key: string, title: string, evidence: Evidence,
