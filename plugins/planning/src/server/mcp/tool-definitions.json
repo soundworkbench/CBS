@@ -156,6 +156,56 @@
     "annotations": { "readOnlyHint": true, "openWorldHint": false }
   },
   {
+    "name": "planning_write_cells",
+    "title": "编辑年度规划表格",
+    "description": "先用 plan_get_cells 获取表序号或表名、修订号和行键。set_cells 需提供 cells，列从 0 开始。add_row 追加空行，delete_row 需提供 row。修订号冲突时请重新读取。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": { "type": "string", "minLength": 1, "maxLength": 144 },
+        "section": { "type": "string", "pattern": "^(?:〇|[0-9]{1,3})(?:[.][0-9]{1,3})?$" },
+        "table": { "oneOf": [
+          { "type": "integer", "minimum": 0, "maximum": 31 },
+          { "type": "string", "minLength": 1, "maxLength": 144 }
+        ] },
+        "expected_revision": { "type": "integer", "minimum": 0, "maximum": 9007199254740990 },
+        "operation": { "type": "string", "enum": ["set_cells", "add_row", "delete_row"] },
+        "cells": {
+          "type": "array", "minItems": 1, "maxItems": 50,
+          "items": {
+            "type": "object",
+            "properties": {
+              "row": { "type": "string", "pattern": "^(?:t[0-9]{1,4}|n[0-9]{1,12}|p:.{1,160})$" },
+              "col": { "type": "integer", "minimum": 0, "maximum": 255 },
+              "value": { "type": "string", "maxLength": 4000 }
+            },
+            "required": ["row", "col", "value"],
+            "additionalProperties": false
+          }
+        },
+        "row": { "type": "string", "pattern": "^(?:t[0-9]{1,4}|n[0-9]{1,12}|p:.{1,160})$" }
+      },
+      "required": ["line_id", "section", "table", "expected_revision", "operation"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "planning_submit_draft",
+    "title": "提交产品线规划草稿",
+    "description": "提交 plan_get_plan 读取的当前产品线规划。通过 plan_check 校验后保存草稿并返回 draft_id，不改变正本或评审状态。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": { "type": "string", "minLength": 1, "maxLength": 144 },
+        "draft": { "type": "object" }
+      },
+      "required": ["line_id", "draft"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": false, "openWorldHint": false }
+  },
+  {
     "name": "planning_get_architecture",
     "title": "只读查看细腰架构",
     "description": "按规划单元读取基线或负责人视图。产品和技术节点采用产品工作台的名称与关联产品数，保留行业、应用、关联和规划估算。可按 kind 筛选。",

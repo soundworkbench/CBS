@@ -7,6 +7,8 @@ import { tokenDigest } from '../src/server/mcp/access';
 import { postgresFixture } from './postgres-fixture';
 import { serverMcpRegistry } from '../../workbench-shell/src/shared/server-registry';
 import { createPlanningMcpProvider } from '../src/server/mcp/provider';
+import { annualDrafts } from '../src/server/workbench/annual-workspace';
+import { ownerUsername } from '../src/server/workbench/annual';
 
 const url = 'http://localhost/api/data/mcp';
 const bearer = () => 'pmcp_' + randomBytes(32).toString('base64url');
@@ -244,11 +246,20 @@ describe('legacy streamable HTTP MCP contract', () => {
   });
 });
 
-describe('shared planning MCP reads', () => {
+describe('shared planning MCP tools', () => {
   const registry = serverMcpRegistry({ resourceManager: {} });
-  beforeAll(() => registry.register(createPlanningMcpProvider(fixture.db.query, undefined, async id => ({
-    unionId: id === '11' ? 'test-owner' : 'other-editor',
-  }))));
+  beforeAll(async () => {
+    await fixture.pg.exec(`
+      INSERT INTO planning.plan_provider_editors(provider, union_id) VALUES ('协作组','section-provider');
+      INSERT INTO planning.plan_sections(scope,section_number,title,kind,stage,group_name,position,guidance_markdown,
+        status,source_type,source_path,source_hash,providers,tables)
+      VALUES ('product_line','4.1','费用','table','draft','费用',2,'','待填','库内填写','fixture','fixture','["协作组"]',
+        '[{"key":"cost","columns":["指标","金额"],"templateRows":[["毛利额",""],["费用",""]]}]');
+    `);
+    return registry.register(createPlanningMcpProvider(fixture.db, undefined, async id => id === '13'
+      ? { username: ownerUsername('section-provider') }
+      : { unionId: id === '11' ? 'test-owner' : 'other-editor' }));
+  });
 
   async function call(name: string, args: Record<string, unknown>, role = 'planning_reader', userId = '11') {
     const actor = {
@@ -333,5 +344,82 @@ describe('shared planning MCP reads', () => {
     ['plan_get_cells', { line_id: 'P1', section: '3.1', table: 2 }],
   ] as const)('reports missing data for %s %j', async (name, args) => {
     await expect(call(name, args)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  const address = { line_id: 'P1', section: '3.1', table: 0, expected_revision: 2 };
+  const write = { ...address, operation: 'set_cells', cells: [{ row: 't0', col: 2, value: '120' }] };
+  const submit = { line_id: 'P1', draft: { line_id: 'P1', scope: 'product_line' } };
+
+  it('refuses both writes outside the assigned unit and rejects caller-supplied identities', async () => {
+    for (const [name, args] of [['plan_write_cells', write], ['plan_submit_draft', submit]] as const) {
+      await expect(call(name, args, 'planning_editor', '12')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(call(name, args, 'planning_approver')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(call(name, { ...args, unionId: 'test-owner' }, 'planning_editor', '12'))
+        .rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+    }
+  });
+
+  it('limits a provider identified by host username to its assigned chapter and protects calculated cells', async () => {
+    const cost = { ...write, section: '4.1', expected_revision: 0, cells: [{ row: 't0', col: 1, value: '30' }] };
+    await expect(call('plan_write_cells', write, 'planning_editor', '13')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(call('plan_submit_draft', submit, 'planning_editor', '13')).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(call('plan_write_cells', cost, 'planning_editor', '13')).rejects.toThrow('计算格不能修改');
+    await expect(call('plan_write_cells', { ...cost, cells: [{ row: 't1', col: 1, value: '30' }] }, 'planning_editor', '13'))
+      .resolves.toMatchObject({ revision: 1 });
+  });
+
+  it('rejects malformed edits, stale revisions and locked cells before saving and auditing by table name', async () => {
+    for (const patch of [{ expected_revision: undefined }, { expected_revision: -1 }, { expected_revision: 1.5 },
+      { cells: [] }, { cells: [{ row: 't0', col: 2, value: '120', by: 'other' }] }, { operation: 'delete_row' },
+      { operation: 'add_row' }, { operation: 'replace' }, { table: -1 }, { table: '' }]) {
+      await expect(call('plan_write_cells', { ...write, ...patch }, 'planning_editor')).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+    }
+    await expect(call('plan_write_cells', { ...write, expected_revision: 1 }, 'planning_editor'))
+      .rejects.toMatchObject({ code: 'CONFLICT', status: 409 });
+    await expect(call('plan_write_cells', { ...write, cells: [...write.cells, { row: 't0', col: 0, value: '替换' }] }, 'planning_editor'))
+      .rejects.toThrow('计算格不能修改');
+    const audit = () => fixture.db.query(`SELECT union_id, actor_name, operation, revision::int, before_value, after_value
+      FROM planning.plan_table_content_audit WHERE line_id = 'P1' AND section_number = '3.1' AND table_index = 0`);
+    expect(await audit()).toEqual([]);
+    await expect(call('planning_write_cells', { ...write, table: '财务目标' }, 'planning_editor'))
+      .resolves.toMatchObject({ table: 0, revision: 3 });
+    await expect(call('plan_write_cells', write, 'planning_editor')).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await audit()).toMatchObject([{ union_id: 'test-owner', actor_name: '测试', operation: 'set_cells', revision: 3,
+      before_value: { t0: { cells: { 2: { v: '100' } } } }, after_value: { t0: { cells: { 2: { v: '120' } } } } }]);
+    expect(await call('plan_get_cells', { line_id: 'P1', section: '3.1', table: 0 }))
+      .toMatchObject({ tables: [{ revision: 3, rows: [{ cells: [{ value: '收入' }, { value: '' }, { value: '120' }] }] }] });
+  });
+
+  it('adds and deletes a free row using successive revisions', async () => {
+    const free = { ...address, table: 1, expected_revision: 0 };
+    await expect(call('plan_write_cells', { ...free, operation: 'add_row' }, 'planning_editor'))
+      .resolves.toMatchObject({ revision: 1 });
+    await expect(call('plan_write_cells', { ...free, expected_revision: 1, operation: 'delete_row', row: 'n1' }, 'planning_editor'))
+      .resolves.toMatchObject({ revision: 2 });
+  });
+
+  it('requires a passing check, records the authenticated submitter and leaves the official plan and review untouched', async () => {
+    const { query } = fixture.db;
+    const read = () => call('plan_get_plan', { line_id: 'P1' });
+    const draft = await read();
+    await expect(call('plan_submit_draft', { ...submit, draft: { ...submit.draft, actor: '假冒' } }, 'planning_editor'))
+      .rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+    const setCheck = (ok: boolean) => query(`UPDATE planning.plan_assets
+      SET projection = jsonb_set(projection, '{check,validation,ok}', to_jsonb($1::boolean)) WHERE legacy_key = 'line-extra-P1'`, [ok]);
+    await setCheck(false);
+    try {
+      await expect(call('plan_submit_draft', { line_id: 'P1', draft }, 'planning_editor'))
+        .rejects.toMatchObject({ code: 'DRAFT_CHECK_FAILED' });
+      expect(await query('SELECT kind FROM planning.plan_working_versions')).toEqual([]);
+    } finally { await setCheck(true); }
+    const result = await call('planning_submit_draft', { line_id: 'P1', draft }, 'planning_editor') as { draft_id: string };
+    expect(result.draft_id).toMatch(/^\d+$/);
+    expect(await annualDrafts(query, { name: '旁观者', roles: ['planning_reader'] }, 'P1', 1))
+      .toMatchObject({ total: 1, items: [{ id: result.draft_id, submitter: '测试' }] });
+    expect(await query('SELECT kind, stage, record_id, union_id, body FROM planning.plan_working_versions'))
+      .toEqual([{ kind: 'draft', stage: null, record_id: 'PLAN-P1', union_id: 'test-owner', body: Object.assign({}, draft, { actor: '测试' }) }]);
+    expect(await query("SELECT union_id, row_ids, after_value FROM planning.plan_line_owner_audit WHERE operation = 'submit_draft'"))
+      .toMatchObject([{ union_id: 'test-owner', row_ids: [result.draft_id], after_value: { actorId: '11' } }]);
+    expect(await read()).toEqual(draft);
   });
 });

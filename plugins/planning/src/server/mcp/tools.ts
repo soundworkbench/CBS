@@ -1,5 +1,8 @@
 import { marketCells, marketDetail } from '../workbench/landscape';
-import { readLine, type Actor } from '../workbench/annual';
+import { editor, readLine, saveTable, type Actor } from '../workbench/annual';
+import { annualLock } from '../workbench/annual-state';
+import { edits, line, revision, section, tableIndex } from '../workbench/table-input';
+import { z } from 'zod';
 import { readAnnualChapter } from '../workbench/review';
 import { WorkbenchError } from '../workbench/errors';
 import { isDeepStrictEqual } from 'node:util';
@@ -7,7 +10,7 @@ import { ARCHITECTURE_VIEWS, type ArchNode, type ArchOp, type ResolvedNode } fro
 import { CATALOG_LINES, lineOfAlias, type ResolvedProduct } from '../../shared/legacy/catalog-version';
 import { architectureProjection, catalog as readCatalog } from '../workbench/products';
 import { directPlanningReferences, type PlanningReferences } from '../ontology';
-import type { Query, Row } from '../database';
+import type { Database, Query, Row } from '../database';
 import type { Identity } from './access';
 import { McpFault } from './errors';
 import { method, template } from './guidance';
@@ -20,7 +23,7 @@ for (const { inputSchema } of definitions) {
   if (view) Object.assign(view, { enum: ARCHITECTURE_VIEWS.map(item => item.view) });
 }
 export const toolDefinitions = definitions;
-const schemas = new Map(definitions.map(({ name, inputSchema }) => [name, inputSchema]));
+const schemas = new Map(definitions.filter(def => def.annotations.readOnlyHint).map(({ name, inputSchema }) => [name, inputSchema]));
 type Rule = { type: string | string[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; enum?: (string | number)[]; pattern?: string };
 type Args = Record<string, string | number | boolean | Row | null | undefined>;
 type PlanLine = {
@@ -257,8 +260,7 @@ async function listLines(query: Query) {
 
 type Cell = { v: unknown; src: string; name?: string; at?: string };
 type StoredRow = { key: string; deleted?: boolean; cells: Record<string, Cell> };
-async function getPlan(query: Query, args: Args) {
-  const line = await lookupLine(query, args.line_id);
+async function getPlan(query: Query, line: Pick<PlanLine, 'line_id' | 'mcp_plan'>) {
   if (!line.mcp_plan) throw unseeded();
   const tables = await query<{ section_number: string; table_index: number; revision: string; rows: StoredRow[] }>(`SELECT section_number,
     table_index, revision, rows FROM planning.plan_table_contents
@@ -325,11 +327,9 @@ async function getFoundation(query: Query, args: Args) {
   return { scope: 'company', line_id: line.line_id, product_line_name: line.name, record };
 }
 
-async function checkCurrentPlan(query: Query, args: Args) {
-  const line = await lookupLine(query, args.line_id);
+async function checkCurrentPlan(query: Query, line: Pick<PlanLine, 'line_id' | 'product_line_id' | 'status' | 'mcp_plan'>, draft: Row) {
   if (line.status !== 'active') throw new McpFault('PRODUCT_LINE_REQUIRED', '只有产品线可以核验草稿');
   if (!line.mcp_plan) throw unseeded();
-  const draft = args.draft as Row;
   if ((draft.scope !== undefined && draft.scope !== 'product_line')
     || (draft.record_id !== undefined && draft.record_id !== line.mcp_plan.record_id)
     || (draft.product_line_id !== undefined && draft.product_line_id !== line.product_line_id)) {
@@ -338,6 +338,71 @@ async function checkCurrentPlan(query: Query, args: Args) {
   const comparable = ({ target_tiers: _tiers, table_contents: _tables, ...record }: Row) => record;
   if (!isDeepStrictEqual(comparable(draft), comparable(line.mcp_plan))) throw invalid('请提交从 planning_get_plan 读取的当前正本');
   return (await lineExtra(query, line.line_id)).check;
+}
+
+const draftInput = z.object({ line_id: line, draft: z.record(z.unknown()) }).strict();
+const passedCheck = z.object({
+  validation: z.object({ ok: z.literal(true) }),
+  checks: z.array(z.object({ result: z.enum(['通过', '提示', '不适用']) })),
+});
+
+async function submitDraft(db: Database, actor: Actor & { id: string }, args: z.infer<typeof draftInput>) {
+  return db.transaction(async query => {
+    await query("SELECT pg_advisory_xact_lock_shared(hashtextextended('planning-workbench-import', 0))");
+    await annualLock(query, 'shared');
+    const unit = await readLine(query, args.line_id);
+    if (!await editor(query, unit, actor)) throw new WorkbenchError(403, '当前规划单元无编辑权限');
+    const plan = { line_id: unit.id, product_line_id: unit.productLine, mcp_plan: unit.raw,
+      status: unit.scope === 'product_line' ? 'active' : unit.scope };
+    const check = await checkCurrentPlan(query, plan, args.draft);
+    if (!passedCheck.safeParse(check).success) throw new McpFault('DRAFT_CHECK_FAILED', '草稿校验未通过');
+
+    // check 不比较动态表格和目标档位，保存时从同一单元重新读取这些字段。
+    const body = { ...await getPlan(query, plan), actor: actor.name };
+    // 旧库 plan_drafts 在当前库映射到 annualDrafts 读取的非评审草稿。
+    const [draft] = await query<{ draft_id: string }>(`INSERT INTO planning.plan_working_versions
+      (kind, legacy_id, record_id, product_line_id, union_id, status, body)
+      VALUES ('draft', 1000000000000 + nextval(pg_get_serial_sequence('planning.plan_working_versions', '_row_id')),
+        $1, $2, $3, '待处理', $4::text::jsonb) RETURNING legacy_id::text AS draft_id`,
+    [unit.recordId, unit.productLine, actor.unionId ?? null, JSON.stringify(body)]);
+    await query(`INSERT INTO planning.plan_line_owner_audit
+      (product_line_id, union_id, actor_name, operation, section_number, row_ids, before_value, after_value, revision)
+      VALUES ($1, $2, $3, 'submit_draft', '', $4::text::jsonb, '{}', $5::text::jsonb, 1)`,
+    [unit.productLine ?? unit.id, actor.unionId ?? actor.id, actor.name, JSON.stringify([draft.draft_id]),
+      JSON.stringify({ ...draft, line_id: unit.id, actorId: actor.id })]);
+    return draft;
+  });
+}
+
+const writeAddress = z.object({
+  line_id: line, section, table: z.union([tableIndex, z.string().trim().min(1).max(144)]), expected_revision: revision,
+});
+
+export async function invokeWrite(db: Database, actor: Actor & { id: string }, name: string, args: Row) {
+  try {
+    if (name === 'planning_submit_draft') {
+      const parsed = draftInput.safeParse(args);
+      if (!parsed.success) throw invalid();
+      return await submitDraft(db, actor, parsed.data);
+    }
+    if (name !== 'planning_write_cells') throw new McpFault('TOOL_NOT_FOUND', '未知工具', 404);
+    const { line_id, section, table, expected_revision, ...operation } = args;
+    const address = writeAddress.safeParse({ line_id, section, table, expected_revision });
+    const edit = edits.safeParse(operation);
+    if (!address.success || !edit.success) throw invalid();
+    const input = address.data;
+    const updated = await saveTable(db, actor, {
+      line: input.line_id, section: input.section, table: input.table, revision: input.expected_revision, edit: edit.data,
+    });
+    return { line_id: input.line_id, section: input.section, table: updated.index, revision: updated.revision };
+  } catch (error) {
+    if (!(error instanceof WorkbenchError)) throw error;
+    if (error.status === 404) throw missing(error.message);
+    if (error.status === 409) throw new McpFault('CONFLICT', error.message, 409);
+    if (error.status === 403) throw new McpFault('FORBIDDEN', error.message, 403);
+    if (error.status === 400) throw invalid(error.message);
+    throw error;
+  }
 }
 
 async function workbenchRead(read: () => Promise<unknown>) {
@@ -353,10 +418,10 @@ export async function invokeTool(query: Query, identity: Identity | Actor, name:
   const args = input(name, values);
   switch (name) {
     case 'planning_list_lines': return listLines(query);
-    case 'planning_get_plan': return getPlan(query, args);
+    case 'planning_get_plan': return getPlan(query, await lookupLine(query, args.line_id));
     case 'planning_get_foundation': return getFoundation(query, args);
     case 'planning_list_markets': return listSelectedMarkets(query, args);
-    case 'planning_check': return checkCurrentPlan(query, args);
+    case 'planning_check': return checkCurrentPlan(query, await lookupLine(query, args.line_id), args.draft as Row);
     case 'planning_get_architecture': return architecture(query, references, args, false);
     case 'planning_diff_architecture': return architecture(query, references, args, true);
     case 'planning_get_catalog': return catalog(query, references, args, false);

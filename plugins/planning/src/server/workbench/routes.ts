@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { edits, line, revision, section, tableIndex } from './table-input';
 import { ARCHITECTURE_VIEWS } from '../../shared/legacy/architecture-version';
 import { CATALOG_LINES } from '../../shared/legacy/catalog-version';
 import { planningRoles } from '../../shared/workbench';
@@ -34,23 +35,11 @@ interface Context {
 }
 export type WorkbenchAction = (ctx: Context, next: () => Promise<unknown>) => Promise<unknown>;
 
-const line = z.string().trim().min(1).max(144);
-const section = z.string().regex(/^(?:〇|\d{1,3})(?:\.\d{1,3})?$/);
-const row = z.string().regex(/^(?:t\d{1,4}|n\d{1,12}|p:.{1,160})$/u);
 const sectionInput = z.object({ line, section });
 const page = z.union([z.number(), z.string().regex(/^\d{1,5}$/).transform(Number)]).pipe(z.number().int().min(1).max(10000)).default(1);
-const tableIndex = z.number().int().min(0).max(31);
 const exportTableIndex = z.union([tableIndex, z.string().regex(/^\d{1,2}$/).transform(Number).pipe(tableIndex)]);
-const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER - 1);
 const marketLevel = z.union([z.literal(1), z.literal(2), z.literal('1'), z.literal('2')])
   .transform((level) => level === 1 || level === '1' ? 1 : 2);
-const edits = z.discriminatedUnion('operation', [
-  z.object({ operation: z.literal('set_cells'), cells: z.array(z.object({
-    row, col: z.number().int().min(0).max(255), value: z.string().max(4000).transform((value) => value.replace(/\r\n?/g, '\n')),
-  }).strict()).min(1).max(50) }).strict(),
-  z.object({ operation: z.literal('add_row') }).strict(),
-  z.object({ operation: z.literal('delete_row'), row }).strict(),
-]);
 
 export function createWorkbenchActions(db: Database, references: PlanningReferences, readRoles: RoleReader, nativeAudit?: NativeAuditWriter,
   readUnionId: (id: string) => string | undefined = () => undefined) {
