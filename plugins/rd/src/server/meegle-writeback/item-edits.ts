@@ -18,8 +18,8 @@ function scopedItem(kind: WorkItem, row: Row, patch?: Row) {
   if (!inItemScope(scope, kind, row.project_id, row.external_work_item_id)) return;
   if (patch && patch.project_id !== undefined &&
       !inItemScope(scope, kind, patch.project_id, row.external_work_item_id)) return;
-  // A locally reassigned risk is no longer proof of the upstream project's identity.
-  if (kind === 'risk' && (parseLocalEditedFields(row.local_edited_fields).has('project_id') ||
+  // A local project assignment cannot establish the upstream project's identity.
+  if (['risk', 'issue', 'defect'].includes(kind) && (parseLocalEditedFields(row.local_edited_fields).has('project_id') ||
       (patch?.project_id !== undefined && patch.project_id !== row.project_id))) return;
   return enabledRoute()?.items[kind];
 }
@@ -32,20 +32,30 @@ function localAssignment(family: Family, row: Row, patch: Row) {
     && Object.hasOwn(patch, 'owner_name') && Object.hasOwn(patch, 'owner_user_id');
 }
 
-function ownerOnly(family: Family, row: Row, patch: Row) {
-  return localAssignment(family, row, patch) && Object.keys(patch).every(key => ownerColumns.includes(key)
+function localIssueProject(family: Family, row: Row, patch: Row) {
+  return family === 'issue' && row.source_type !== 'customer_complaint' &&
+    patch.project_id !== undefined && patch.project_id !== row.project_id;
+}
+
+function localOnly(family: Family, row: Row, patch: Row) {
+  const owner = localAssignment(family, row, patch);
+  const project = localIssueProject(family, row, patch);
+  return (owner || project) && Object.keys(patch).every(key => (owner && ownerColumns.includes(key))
+    || (project && key === 'project_id')
     || ['lock_version', 'updated_at', 'local_edited_fields', 'local_edited_by', 'local_edited_at'].includes(key));
 }
 
 export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
   if (row.source_system !== 'meegle') return;
   const local = localAssignment(family, row, patch);
-  if (local) {
+  const moving = localIssueProject(family, row, patch);
+  if (local || moving) {
+    const columns = [...(local ? ownerFields : []), ...(moving ? ['project_id'] : [])];
     Object.assign(patch, {
-      local_edited_fields: mergeLocalEditedFields(row.local_edited_fields, ownerFields),
+      local_edited_fields: mergeLocalEditedFields(row.local_edited_fields, columns),
       local_edited_at: new Date(), local_edited_by: actor.userId ?? 'workbench',
     });
-    if (ownerOnly(family, row, patch)) return;
+    if (localOnly(family, row, patch)) return;
   }
   const kind = kindFor(family, row);
   if (!kind || row.external_item_type !== workItems[kind].code || !row.external_work_item_id) readOnly();
@@ -156,7 +166,7 @@ export async function enqueueItem(db: Database, transaction: unknown, actor: Edi
   const create = !patch;
   const kind = kindFor(family, row);
   const synced = row.source_system === 'meegle';
-  if (synced && patch && ownerOnly(family, row, patch)) return;
+  if (synced && patch && localOnly(family, row, patch)) return;
   const localId = String(row.id);
   if (!create && !synced) {
     await guardNativeCreate(db, transaction, family, localId);

@@ -38,12 +38,7 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import { RdSelect } from '../ui/RdSelect';
 import { useListPage } from '../ui/useListPage';
-import {
-  createIpdRiskApi,
-  deleteIpdRiskApi,
-  fetchIpdRisks,
-  updateIpdRiskApi,
-} from './ipdOpsApi';
+import { createIpdRiskApi, deleteIpdRiskApi, fetchIpdRisks, updateIpdRiskApi } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
 import {
@@ -57,11 +52,7 @@ import {
   TEXTAREA_STYLE,
 } from './sharedStyles';
 
-const RISK_LEVEL_TONE: Record<IpdRiskLevel, 'danger' | 'warn' | 'quiet'> = {
-  high: 'danger',
-  medium: 'warn',
-  low: 'quiet',
-};
+const RISK_LEVEL_TONE = { high: 'danger', medium: 'warn', low: 'quiet' } as const;
 
 const RISK_STATUS_TONE: Record<IpdRiskStatus, 'danger' | 'warn' | 'info' | 'ok'> = {
   triggered: 'danger',
@@ -82,6 +73,7 @@ export interface RisksViewProps {
   projectId?: string;
   projectOptions?: IpdProjectOption[];
   readOnly?: boolean;
+  allowSyncedMove?: boolean;
   initialData?: IpdRiskListResponse;
   onFetchRisks?: (filter: IpdRiskListFilter) => Promise<IpdRiskListResponse>;
   onCreateRisk?: (input: IpdRiskCreateInput) => Promise<IpdRiskRecord>;
@@ -93,6 +85,7 @@ export function RisksView({
   projectId,
   projectOptions = [],
   readOnly = false,
+  allowSyncedMove = !readOnly,
   initialData,
   onFetchRisks = fetchIpdRisks,
   onCreateRisk = createIpdRiskApi,
@@ -247,15 +240,17 @@ export function RisksView({
 
   const synced = editing?.sourceSystem === 'meegle';
   const isDrawerReadOnly = readOnly;
+  const canMove = synced && allowSyncedMove;
+  const moved = canMove && formProjectId && formProjectId !== editing.projectId;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly || busy || !formTitle.trim()) return;
+    if ((readOnly && !moved) || busy || !formTitle.trim()) return;
     setBusy(true);
     setDrawerError(null);
     try {
       if (editing) {
-        const updated = await onUpdateRisk(editing.id, {
+        const updated = await onUpdateRisk(editing.id, readOnly ? { projectId: formProjectId, lockVersion: editing.lockVersion } : {
           ...(formTitle !== editing.title && { title: formTitle.trim() }),
           ...(formLevel !== editing.riskLevel && { riskLevel: formLevel }),
           ...(formMitigation !== editing.mitigationPlan && { mitigationPlan: formMitigation.trim() }),
@@ -267,7 +262,9 @@ export function RisksView({
           ...(formDueDate !== (editing.dueDate ?? '') && { dueDate: formDueDate || null }),
           lockVersion: editing.lockVersion,
         });
-        setData((prev) => prev ? { ...prev, items: prev.items.map((x) => (x.id === updated.id ? updated : x)) } : prev);
+        setData(prev => prev && projectId && updated.projectId !== projectId
+          ? { ...prev, total: prev.total - 1, items: prev.items.filter(x => x.id !== updated.id) }
+          : prev && { ...prev, items: prev.items.map(x => x.id === updated.id ? updated : x) });
       } else {
         const created = await onCreateRisk({
           title: formTitle.trim(),
@@ -459,7 +456,7 @@ export function RisksView({
         <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {synced && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
-              {readOnly && <><Lock size={13} aria-hidden />只读</>}
+              {readOnly && !canMove && <><Lock size={13} aria-hidden />只读</>}
               <span>{editing.localEditedFields?.length ? '本地已修改（防同步覆盖）' : '飞书同步 · 修改仅保存在本地'}</span>
             </div>
           )}
@@ -508,15 +505,15 @@ export function RisksView({
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>关联项目</span>
+              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>所属项目</span>
               <RdSelect
-                aria-label="风险关联项目"
-                disabled={isDrawerReadOnly || Boolean(projectId)}
+                aria-label="风险所属项目"
+                disabled={busy || (!canMove && (isDrawerReadOnly || Boolean(projectId)))}
                 value={formProjectId}
                 onValueChange={setFormProjectId}
                 style={{ ...INPUT_STYLE, width: '100%' }}
                 options={[
-                  { value: '', label: '未关联项目' },
+                  ...(!synced || !formProjectId ? [{ value: '', label: '未关联项目' }] : []),
                   ...projectOptions.map((p) => ({ value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName) })),
                 ]}
               />
@@ -569,7 +566,7 @@ export function RisksView({
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>关闭</button>
-              {!isDrawerReadOnly && (
+              {(!isDrawerReadOnly || moved) && (
                 <button type="submit" disabled={busy} style={PRIMARY_BTN_STYLE}>
                   {busy ? '保存中…' : editing ? '保存修改' : '确认登记'}
                 </button>

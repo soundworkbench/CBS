@@ -36,7 +36,7 @@ describe('project stage projection', () => {
   });
 
   it.each([
-    ['客户定制流程', 'ipd_customer_custom_v1', '售前', 'custom_develop', '开发阶段', 7],
+    ['客户定制流程', 'ipd_customer_custom_v1', '需求确认', 'custom_develop', '开发阶段', 7],
     ['软研项目流程', undefined, '立项', 'design', '设计', 5],
     ['旧名称', 'ipd_cbb_v1', '立项', 'detail_design', '详设', 8],
   ] as const)('summarizes %s by template and separates skipped from missing stages', async (
@@ -58,6 +58,11 @@ describe('project stage projection', () => {
     expect(summaries[0]).toMatchObject({ stage: first, label: '已通过', tone: 'ok', done: 1, total: 1 });
     expect(summaries[1]).toMatchObject({ stage: second, key, label: '不适用', done: 0, total: 0 });
     expect(summaries[2]).toMatchObject({ status: 'not_started', total: 0 });
+  });
+
+  it.each(['售前', 'presales', '需求确认'])('keeps the customer phase key for %s', raw => {
+    expect(normalizeProjectStage(raw, '2.1', '', 'ipd_customer_custom_v1'))
+      .toEqual({ key: 'presales', label: '需求确认', shortLabel: '需求确认' });
   });
 
   describe.each([

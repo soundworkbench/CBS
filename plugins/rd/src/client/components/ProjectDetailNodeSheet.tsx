@@ -13,9 +13,10 @@ import type { RdProject, WorkflowNode } from '../../shared/types';
 import {
   IPD_DELIVERABLE_STATUS_META,
   type IpdNodeStatus,
+  type IpdPlmCandidateArtifact,
   type IpdWorkflowNodeDetail,
 } from '../ipd/ipdClientTypes';
-import { updateIpdNode } from '../ipd/ipdEngineApi';
+import { bindIpdDeliverable, updateIpdNode } from '../ipd/ipdEngineApi';
 import type { NodeAgentSectionsApi } from '../ipd/NodeAgentSections';
 import { errorText } from '../api/feedback';
 import { deferPanel } from '../deferPanel';
@@ -36,6 +37,8 @@ export interface ProjectDetailNodeSheetProps {
   nodeDetail?: IpdWorkflowNodeDetail | null;
   isReadOnly: boolean;
   canEditNode?: boolean;
+  canEditDeliverables?: boolean;
+  availableArtifacts?: IpdPlmCandidateArtifact[];
   agentApi?: NodeAgentSectionsApi;
   onClose: () => void;
   onUpdated?: () => void | Promise<void>;
@@ -117,6 +120,8 @@ export function ProjectDetailNodeSheet({
   nodeDetail,
   isReadOnly,
   canEditNode,
+  canEditDeliverables = !isReadOnly,
+  availableArtifacts = [],
   agentApi,
   onClose,
   onUpdated,
@@ -129,6 +134,28 @@ export function ProjectDetailNodeSheet({
 
   const synced = project.source === 'meegle' && nodeDetail?.source !== 'native';
   const records = nodeDetail?.deliverables?.length ? nodeDetail.deliverables : undefined;
+  const docsEditable = canEditDeliverables && (nodeDetail
+    ? !nodeDetail.isTailoredOut && nodeDetail.status !== 'done' && nodeDetail.status !== 'skipped'
+    : node.s !== 'finished' && node.s !== 'skipped');
+  const candidates = availableArtifacts.filter(item => !records?.some(record =>
+    record.artifactKind === item.artifactKind && record.artifactRefId === item.artifactRefId));
+  const bindArtifact = async (value: string) => {
+    const item = candidates.find(candidate => candidate.artifactRefId === value);
+    if (!docsEditable || !nodeDetail || !item || saving) return;
+    setSaving(true);
+    try {
+      await bindIpdDeliverable({
+        projectId: project.id, nodeKey: nodeDetail.nodeKey, expectedLockVersion: nodeDetail.lockVersion,
+        artifactKind: item.artifactKind, artifactRefId: item.artifactRefId, deliverableName: item.deliverableName,
+        isRequired: true, autoCheckRule: item.autoCheckRule ?? null, note: item.note ?? null,
+      });
+      await onUpdated?.();
+    } catch (error) {
+      onToast?.(errorText(error, '挂接 PLM 交付件失败'));
+    } finally {
+      setSaving(false);
+    }
+  };
   const progress = records && deliverableProgress(records);
   const deliverables = records?.map(d => ({
     name: d.deliverableName,
@@ -196,7 +223,7 @@ export function ProjectDetailNodeSheet({
             </SheetDescription>
           </div>
 
-          {isReadOnly && !nodeEditable && (
+          {isReadOnly && !nodeEditable && !docsEditable && (
             <div className="rd-pd-readonly-box" data-node-sheet-readonly="true">
               <Lock size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
               <span>当前项目只读，仅可查看节点进度与讨论记录。</span>
@@ -321,12 +348,20 @@ export function ProjectDetailNodeSheet({
             )}
           </div>
 
+          {docsEditable && nodeDetail && candidates.length > 0 && (
+            <RdSelect aria-label="挂接 PLM 交付件" value="" disabled={saving}
+              onValueChange={value => void bindArtifact(value)}
+              options={[{ value: '', label: '挂接 PLM 交付件' }, ...candidates.map(item => ({
+                value: item.artifactRefId, label: item.deliverableName,
+              }))]} />
+          )}
           {open && (
             <NodeAgentSections
               projectId={project.id}
               nodeKey={nodeDetail?.nodeKey ?? node.k}
               nodeName={node.n}
-              isReadonly={!nodeEditable || synced}
+              isReadonly={!nodeEditable || synced || project.source !== 'native'}
+              deliverablesReadonly={!docsEditable}
               api={agentApi}
               onDeliverableSaved={onUpdated}
             />

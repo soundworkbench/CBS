@@ -35,6 +35,7 @@ export interface TaskEditDrawerProps {
   task: IpdTaskRecord | null;
   readOnly?: boolean;
   projectName?: string;
+  projectOptions?: { projectId: string; projectName?: string }[];
   allTasks: IpdTaskRecord[];
   submitting: boolean;
   errorMsg?: string | null;
@@ -68,6 +69,7 @@ export function TaskEditDrawer({
   task,
   readOnly = false,
   projectName,
+  projectOptions = [],
   allTasks,
   submitting,
   errorMsg,
@@ -78,6 +80,7 @@ export function TaskEditDrawer({
 }: TaskEditDrawerProps) {
   const types = useDictionary('task_type');
   const [title, setTitle] = useState('');
+  const [projectId, setProjectId] = useState('');
   const [parentId, setParentId] = useState('');
   const [phase, setPhase] = useState('开发');
   const [taskType, setTaskType] = useState<IpdTaskType>('dev');
@@ -91,6 +94,7 @@ export function TaskEditDrawer({
   useEffect(() => {
     if (!task) return;
     setTitle(task.title);
+    setProjectId(task.projectId);
     setParentId(task.parentTaskId ? String(task.parentTaskId) : '');
     setPhase(task.phase);
     setTaskType(task.taskType);
@@ -106,13 +110,14 @@ export function TaskEditDrawer({
   const eligibleParents = useMemo(() => {
     if (!task) return [];
     const excluded = collectDescendantIds(allTasks, task.id);
-    return allTasks.filter((t) => t.projectId === task.projectId && !excluded.has(t.id));
-  }, [allTasks, task]);
+    return allTasks.filter((t) => t.projectId === projectId && !excluded.has(t.id));
+  }, [allTasks, task, projectId]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!task || readOnly) return;
     await onSave(task.id, {
+      ...(projectId && projectId !== task.projectId && { projectId }),
       title: title.trim(),
       ...readTaskText(e.currentTarget, task),
       parentTaskId: parentId ? Number(parentId) : null,
@@ -208,6 +213,16 @@ export function TaskEditDrawer({
           ) : null}
 
           <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {task.sourceSystem === 'meegle' && (
+            <label style={{ display: 'grid', gap: 4 }}>
+              所属项目
+              <RdSelect aria-label="任务所属项目" value={projectId} disabled={readOnly || submitting}
+                onValueChange={next => { setProjectId(next); setParentId(''); }}
+                options={projectOptions.map(p => ({
+                  value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
+                }))} />
+            </label>
+          )}
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>任务标题</span>
             <input

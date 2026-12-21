@@ -257,14 +257,14 @@ describe('软研与 CBB 流程', () => {
 
 describe('客户定制流程', () => {
   const targetTemplateKey = CUSTOMER_FLOW_TEMPLATE_KEY;
-  const labels = ['售前', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项'];
+  const labels = ['需求确认', '开发阶段', '验证阶段', '商务', '发货', '验收', '已结项'];
 
   it('creates eight nodes with a seven-node WBS chain and an independent commercial activity', async () => {
     const { db } = setup();
     const created = await createNativeProject(db, {
       name: '合成流程样例', lineName: '数采传感', grade: 'B', templateKey: targetTemplateKey,
     }, actor);
-    expect(created.project).toMatchObject({ stage: '售前', templateName: '客户定制流程' });
+    expect(created.project).toMatchObject({ stage: '需求确认', templateName: '客户定制流程' });
     expect(created.activeNodeCount).toBe(8);
     expect(created.nodes.filter(n => n.wbsLinked)).toHaveLength(7);
     const snapshot = await buildSnapshotFromDb(db);

@@ -11,6 +11,7 @@ import { UnifiedIssuesView } from '../src/client/ipd-ops/UnifiedIssuesView';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
 import { clearSwrCache } from '../src/client/api/routeCache';
+import { chooseOption } from './rd-select';
 
 afterEach(() => {
   cleanup();
@@ -50,6 +51,29 @@ it.each(['风险', '问题'])('allows local %s changes with writeback off and ke
   rerender(view(true));
   if (risk) open();
   expect((screen.getByLabelText(risk ? '风险责任人' : '详情责任人') as HTMLInputElement).disabled).toBe(true);
+});
+
+it.each(['任务', '风险', '问题'])('moves a synced %s from the project drawer with its current version', async kind => {
+  const projectId = 'MG-PRJ-88';
+  const projectOptions = [{ projectId }, { projectId: 'DEST', projectName: '目标项目' }];
+  const row = { id: 8, projectId, sourceSystem: 'meegle', title: '同步记录', ownerName: '',
+    issueCode: 'I', riskCode: 'R', severity: 'S1', sourceType: 'hardware_dvt', riskLevel: 'medium',
+    mitigationPlan: '', description: '', rootCause: '', reproSteps: '', status: kind === '风险' ? 'monitoring' : 'open',
+    lockVersion: 3 };
+  const update = vi.fn(async (id, patch) => ({ ...row, id, ...patch }));
+  const props = { projectId, projectOptions, readOnly: true, allowSyncedMove: true,
+    initialData: { items: [row], total: 1 } as any };
+  const { container } = render(kind === '任务'
+    ? <TasksWbsView projectId={projectId} projectOptions={projectOptions}
+        initialData={syncedTasksResponse} onUpdateTask={update} />
+    : kind === '风险' ? <RisksView {...props} onUpdateRisk={update} />
+      : <UnifiedIssuesView {...props} onUpdateIssue={update} />);
+  fireEvent.click(container.querySelector(kind === '任务' ? '[data-edit-task]' :
+    kind === '风险' ? '[data-risk-row]' : '[data-issue-row]')!);
+  await chooseOption(await screen.findByRole('combobox', { name: kind + '所属项目' }), 'DEST');
+  fireEvent.click(screen.getByRole('button', { name: kind === '任务' ? '保存变更' : kind === '风险' ? '保存修改' : '保存所属项目' }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith(kind === '任务' ? 901 : 8,
+    expect.objectContaining({ projectId: 'DEST', lockVersion: kind === '任务' ? 2 : 3 })));
 });
 
 const syncedProject: RdProject = {

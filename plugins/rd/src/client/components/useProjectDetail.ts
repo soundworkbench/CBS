@@ -1,4 +1,4 @@
-import { isLocalFlowTemplate } from '../../shared/projectStages';
+import { isLocalFlowTemplate, stageTemplateKey } from '../../shared/projectStages';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RdProject } from '../../shared/types';
 import type { ProjectDetailPageProps } from './ProjectDetailPage';
@@ -113,10 +113,11 @@ export function useProjectDetail({
   const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(
     () => cachedDetailBundle?.ipdDetail ?? null,
   );
-  const templateKey = project?.templateKey ?? (ipdDetail?.project.workItemId === projectId
+  const storedTemplate = project?.templateKey ?? (ipdDetail?.project.workItemId === projectId
     ? ipdDetail.project.templateKey : undefined);
+  const templateKey = project ? stageTemplateKey({ ...project, templateKey: storedTemplate }) : storedTemplate;
   const isSixStage = isSixStageTemplate(templateKey);
-  const localNodes = isNative || isLocalFlowTemplate(templateKey);
+  const localNodes = isNative || isLocalFlowTemplate(storedTemplate);
   const canEditNodes = Boolean(canWrite && localNodes);
   const detailStages = useMemo(
     () => getDetailStages(templateKey),

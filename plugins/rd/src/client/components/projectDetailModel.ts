@@ -1,5 +1,5 @@
 import { currentProjectStage, getProjectStagesForTemplate, isLocalFlowTemplate, isSixStageTemplate, nodeStage, normalizeProjectStage, PROJECT_STAGES, summarizeStages,
-  reviewEvidence, workflowStatus, type ProjectStageKey } from '../../shared/projectStages';
+  reviewEvidence, stageTemplateKey, workflowStatus, type ProjectStageKey } from '../../shared/projectStages';
 import type { APIClientLike } from '@nocobase/client';
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import type {
@@ -217,8 +217,9 @@ export function mapNodeToDetailStageKey(
 }
 
 export function resolveCurrentStageIndex(project: RdProject, nodes: WorkflowNode[]): number {
-  const stages = getProjectStagesForTemplate(project.templateKey);
-  const current = currentProjectStage(project, nodes);
+  const templateKey = stageTemplateKey(project);
+  const stages = getProjectStagesForTemplate(templateKey);
+  const current = currentProjectStage(project, nodes, templateKey);
   const idx = stages.findIndex((s) => s.key === current.key);
   return idx >= 0 ? idx : 0;
 }
@@ -226,7 +227,8 @@ export function resolveCurrentStageIndex(project: RdProject, nodes: WorkflowNode
 // The native detail response may be newer than the snapshot. Merge by node
 // within the selected project only, retaining snapshot-only activities.
 export function detailStageSummaries(project: RdProject, nodes: WorkflowNode[], detail: IpdProjectDetailResponse | null) {
-  const templateKey = project.templateKey ?? detail?.project?.templateKey;
+  const templateKey = stageTemplateKey({ ...project, templateKey: project.templateKey ??
+    (detail?.project?.workItemId === project.id ? detail.project.templateKey : undefined) });
   if (!detail || !detail.project || detail.project.workItemId !== project.id || (project.source !== 'native' && !isLocalFlowTemplate(templateKey))) {
     const stages = getProjectStagesForTemplate(templateKey);
     if (project.stageSummaries && project.stageSummaries.length === stages.length) {

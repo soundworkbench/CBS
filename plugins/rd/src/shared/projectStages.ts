@@ -21,7 +21,7 @@ export const PRODUCT_DEV_FLOW_STAGES = [
 
 export const CUSTOMER_FLOW_TEMPLATE_KEY = 'ipd_customer_custom_v1';
 export const CUSTOMER_FLOW_STAGES = [
-  { key: 'presales', label: '售前', shortLabel: '售前' },
+  { key: 'presales', label: '需求确认', shortLabel: '需求确认' },
   { key: 'custom_develop', label: '开发阶段', shortLabel: '开发阶段' },
   { key: 'custom_verify', label: '验证阶段', shortLabel: '验证阶段' },
   { key: 'commercial', label: '商务', shortLabel: '商务' },
@@ -108,6 +108,7 @@ export function normalizeProjectStage(raw: string, code?: string, name?: string)
 export function normalizeProjectStage(raw: string, code: string, name: string, templateKey?: string | null): ProjectStage;
 export function normalizeProjectStage(raw: string, code = '', name = '', templateKey?: string | null): ProjectStage {
   if (templateKey === CUSTOMER_FLOW_TEMPLATE_KEY) {
+    if (raw === '售前') return CUSTOMER_FLOW_STAGES[0];
     return CUSTOMER_FLOW_STAGES.find(stage => stage.key === raw || stage.label === raw)
       ?? CUSTOMER_FLOW_STAGES[Number(code.split('.')[0]) - 1] ?? CUSTOMER_FLOW_STAGES[0];
   }
