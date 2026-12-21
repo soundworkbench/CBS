@@ -319,7 +319,7 @@ describe('shell resource authorization', () => {
       'bootstrap', 'pending', 'search', 'preferences', 'runtimeConfig', 'mcp', 'mcpListKeys', 'mcpCreateKey',
       'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog',
       'adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
-      'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview',
+      'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview',
       'attachmentsList', 'attachmentsRegister', 'attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete',
       'delegationsList', 'delegationsCreate', 'delegationsRevoke', 'notificationsList', 'notificationsRemind',
       'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet', 'blueprintAsset',

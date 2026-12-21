@@ -4,8 +4,9 @@ import {
   Badge, Button, Dialog, DialogClose, DialogContent, DialogDescription,
   DialogHeader, DialogTitle, Input, Label, Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow, WorkbenchEmpty, WorkbenchError, WorkbenchLoading,
-  WorkbenchTabs, isRequestCancellation,
+  WorkbenchTabs, buttonVariants, isRequestCancellation,
 } from '@soundworkbench/workbench-kit';
+import type { AdminPlatformOverview } from '../shared/admin-platform';
 import type { WorkbenchDomain } from '../shared/registration';
 import { FilterMenu, ToggleGroup, type Opt } from './AdminControls';
 import { AdminFeedbackTab } from './AdminFeedbackTab';
@@ -37,6 +38,7 @@ export interface AdminAuditItem {
 export interface AdminAuditOverviewResponse { metrics: AdminAuditMetrics; items: AdminAuditItem[]; total: number; }
 
 export interface ShellAdminApi {
+  adminPlatformOverview?(signal?: AbortSignal): Promise<AdminPlatformOverview>;
   adminListRoles?(signal?: AbortSignal): Promise<AdminRolesResponse>;
   adminListMembers?(params?: { keyword?: string; role?: string; domain?: string; limit?: number; offset?: number }, signal?: AbortSignal): Promise<AdminMembersResponse>;
   adminSetMemberRoles?(data: { userId: string; roles: string[]; expectedRoles?: string[] }, signal?: AbortSignal): Promise<{ userId: string; roles: string[] }>;
@@ -46,13 +48,21 @@ export interface ShellAdminApi {
   adminAuditOverview?(params?: { category?: 'governance' | 'mcp'; status?: 'ok' | 'denied' | 'error'; limit?: number; offset?: number }, signal?: AbortSignal): Promise<AdminAuditOverviewResponse>;
 }
 
-type AdminTab = 'members' | 'allowlist' | 'audit' | 'feedback';
+type AdminTab = 'members' | 'allowlist' | 'audit' | 'feedback' | 'platform';
 type Load<T> = { s: 'idle' | 'loading' | 'ready' | 'error'; d?: T };
 const DOMAINS = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'crm', 'system'] as const;
 const SAFE_ROLES: readonly Opt[] = ['rd_member', 'rd_viewer', 'rd_builder', 'rd_pmo', 'plm_admin', 'doc_control'].map(r => [r, r]);
 
+function Metrics({ slot, items }: { slot: string; items: [string, string | number][] }) {
+  return <div className="sw-admin-kpis" data-slot={slot}>
+    {items.map(([label, val]) => (
+      <div key={label} className="sw-admin-kpi"><span className="sw-mcp-label">{label}</span><strong>{val}</strong></div>
+    ))}
+  </div>;
+}
+
 function DataView({ state, empty, loading, error, retryLabel, onRetry, heads, rows }: {
-  state: Load<{ items: unknown[] }>; empty: string; loading: string; error: string; retryLabel: string;
+  state: Load<unknown>; empty: string; loading: string; error: string; retryLabel: string;
   onRetry: () => void; heads: readonly string[]; rows: readonly { key: string; mid?: string; cells: readonly React.ReactNode[] }[];
 }) {
   if (state.s === 'loading' && !state.d) return <WorkbenchLoading message={loading} />;
@@ -117,10 +127,11 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
 
   const [uf, setUf] = useState<{ cat: '' | 'governance' | 'mcp'; st: '' | 'ok' | 'denied' | 'error' }>({ cat: '', st: '' });
   const [uState, setUState] = useState<Load<AdminAuditOverviewResponse>>({ s: 'idle' });
+  const [platform, setPlatform] = useState<Load<AdminPlatformOverview>>({ s: 'loading' });
 
   const call = useCallback(<T,>(action: keyof ShellAdminApi, method: 'GET' | 'POST', payload?: Record<string, unknown>, signal?: AbortSignal): Promise<T> => {
     const fn = api[action] as ((...args: unknown[]) => Promise<T>) | undefined;
-    if (fn) return action === 'adminListRoles' ? fn(signal) : fn(payload, signal);
+    if (fn) return action === 'adminListRoles' || action === 'adminPlatformOverview' ? fn(signal) : fn(payload, signal);
     return shellFallbackFetch<T>(action, method, payload, signal);
   }, [api]);
 
@@ -178,8 +189,9 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
     if (tab === 'members') void loadMembers(mf, c.signal);
     else if (tab === 'allowlist') void loadAllowlist(af, c.signal);
     else if (tab === 'audit') void loadAudit(uf, c.signal);
+    else if (tab === 'platform') void read(setPlatform, 'adminPlatformOverview', {}, c.signal);
     return () => c.abort();
-  }, [tab, mf, af, uf, loadMembers, loadAllowlist, loadAudit]);
+  }, [tab, mf, af, uf, loadMembers, loadAllowlist, loadAudit, read]);
 
   const editingMember = edit ? mState.d?.items.find(m => m.id === edit.id) ?? null : null;
 
@@ -235,6 +247,10 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
   const typeOpts: Opt[] = useMemo(() => (Object.entries(typeLabels) as Opt[]), [typeLabels]);
   const retry = t('重试', 'Retry');
   const refresh = t('刷新', 'Refresh');
+  const statuses = {
+    active: t('运行中', 'Active'), installed_unused: t('已安装待复用', 'Installed, inactive'),
+    custom_supplement: t('托管增强', 'Managed extension'),
+  };
 
   return (
     <Dialog open onOpenChange={open => { if (!open) close(); }}>
@@ -242,7 +258,7 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
         onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus(); }}>
         <DialogHeader className="sw-mcp-header">
           <div className="sw-mcp-title-row"><ShieldCheck size={18} strokeWidth={1.8} aria-hidden /><DialogTitle>{t('系统管理', 'System admin')}</DialogTitle></div>
-          <DialogDescription>{t('管理跨工作台成员权限、OIDC 动态登录白名单、安全审计和问题反馈。', 'Manage roles, allowlist, audit and feedback.')}</DialogDescription>
+          <DialogDescription>{t('管理成员权限、登录白名单与问题反馈，查看安全审计和底座能力。', 'Manage roles, allowlist and feedback. Review audits and platform capabilities.')}</DialogDescription>
         </DialogHeader>
         <DialogClose className="sw-modal-close" aria-label={t('关闭', 'Close')}><X size={16} aria-hidden /></DialogClose>
         <div className="sw-mcp-tabs">
@@ -250,11 +266,40 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
             items={[
               { key: 'members', label: t('成员与权限', 'Members') }, { key: 'allowlist', label: t('登录白名单', 'Allowlist') },
               { key: 'audit', label: t('安全审计', 'Audit') }, { key: 'feedback', label: t('问题反馈', 'Feedback') },
+              { key: 'platform', label: t('底座能力', 'Platform') },
             ]} />
         </div>
 
         <div className="sw-mcp-body">
           {tab === 'feedback' && <AdminFeedbackTab domains={domains} chinese={chinese} />}
+          {tab === 'platform' && (
+            <div className="sw-mcp-section" data-slot="admin-panel-platform">
+              {platform.d && <Metrics slot="admin-platform-metrics" items={[
+                [t('原生插件运行中', 'Active native plugins'), platform.d.metrics.nativeActive ?? '—'],
+                [statuses.installed_unused, platform.d.metrics.nativeUnused ?? '—'],
+                [t('业务工作台数', 'Workbenches'), platform.d.metrics.workbenches],
+                [t('数据表总数', 'Collections'), platform.d.tables?.total ?? '—'],
+              ]} />}
+              <DataView state={platform} loading={t('正在加载底座能力…', 'Loading…')} error={t('底座能力加载失败。', 'Failed to load capabilities.')}
+                empty={t('暂无能力信息。', 'No capabilities.')} retryLabel={retry}
+                onRetry={() => void read(setPlatform, 'adminPlatformOverview', {})}
+                heads={[t('能力域', 'Capability'), t('底座对应模块', 'Module'), t('当前状态', 'Status'), t('复用说明', 'Usage')]}
+                rows={(platform.d?.capabilities ?? []).map(c => ({
+                  key: c.titleEn, cells: [
+                    t(c.title, c.titleEn), <code className="sw-mcp-code">{c.module}</code>,
+                    <Badge variant={c.status === 'active' ? 'default' : c.status === 'installed_unused' ? 'outline' : 'secondary'}>{statuses[c.status]}</Badge>,
+                    t(c.description, c.descriptionEn),
+                  ],
+                }))} />
+              {platform.d?.nativeAdminPath === '/admin' && <div className="sw-admin-bar">
+                <a className={buttonVariants({ size: 'sm' })} href="/admin?manage=1" target="_blank" rel="noopener noreferrer">
+                  {t('打开 NocoBase 原生后台 ↗', 'Open NocoBase admin ↗')}
+                </a>
+                <span className="sw-mcp-muted">{t('用于底层数据表结构、细粒度权限、工作流编排与系统备份恢复',
+                  'Manage schemas, permissions, workflows, backups and recovery.')}</span>
+              </div>}
+            </div>
+          )}
           {tab === 'members' && (
             <div className="sw-mcp-section" data-slot="admin-panel-members">
               <div className="sw-admin-bar">
@@ -362,18 +407,14 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
           {tab === 'audit' && (
             <div className="sw-mcp-section" data-slot="admin-panel-audit">
               {uState.d?.metrics && (
-                <div className="sw-admin-kpis" data-slot="admin-posture-metrics">
-                  {([
+                <Metrics slot="admin-posture-metrics" items={[
                     [t('活跃成员', 'Members'), uState.d.metrics.activeMembers],
                     [t('生效白名单', 'Allowlist'), uState.d.metrics.allowlistAvailable ? uState.d.metrics.activeAllowlist : '—'],
                     [t('有效 MCP 密钥', 'MCP keys'), uState.d.metrics.activeMcpKeys],
                     [t('24h 拦截/异常', 'Alerts'), uState.d.metrics.incidents24h],
                     [t('已注册工作台', 'Domains'), uState.d.metrics.registeredDomains],
                     [t('MCP 工具数', 'Tools'), uState.d.metrics.mcpTools],
-                  ] as const).map(([label, val]) => (
-                    <div key={label} className="sw-admin-kpi"><span className="sw-mcp-label">{label}</span><strong>{val}</strong></div>
-                  ))}
-                </div>
+                ]} />
               )}
               <div className="sw-admin-bar">
                 <ToggleGroup label={t('分类', 'Cat')} value={uf.cat} onChange={cat => setUf(p => ({ ...p, cat }))}

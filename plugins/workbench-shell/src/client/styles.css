@@ -494,6 +494,8 @@
 .sw-shell-root .sw-mcp-tool-desc { margin: 0; font-size: 12px; color: var(--muted-foreground, var(--sw-muted-text)); }
 
 .sw-shell-root .sw-modal.sw-admin-dialog { width: min(880px, calc(100vw - 24px)); }
+.sw-shell-root [data-slot="admin-panel-platform"] table { min-width: 660px; }
+.sw-shell-root [data-slot="admin-panel-platform"] th:nth-child(2) { width: 25%; }
 .sw-shell-root .sw-admin-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sw-shell-root .sw-admin-grow { flex: 1 1 200px; min-width: 160px; }
 .sw-shell-root .sw-admin-pk { position: relative; flex-shrink: 0; }

@@ -55,7 +55,7 @@ async function openFeedback({ conflict = false, screenshots = false } = {}) {
   click('系统管理');
   const dialog = screen.getByRole('dialog', { name: '系统管理' });
   const tabs = within(dialog).getAllByRole('tab');
-  expect(tabs.map(tab => tab.textContent)).toEqual(['成员与权限', '登录白名单', '安全审计', '问题反馈']);
+  expect(tabs.map(tab => tab.textContent)).toEqual(['成员与权限', '登录白名单', '安全审计', '问题反馈', '底座能力']);
   expect(dialog.querySelector('select')).toBeNull();
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(tabs[3]!);

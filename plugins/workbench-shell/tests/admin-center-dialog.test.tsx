@@ -8,6 +8,8 @@ import type {
   AdminAllowlistEntry, AdminAllowlistResponse, AdminAuditOverviewResponse,
   AdminMemberItem, AdminMembersResponse, AdminRolesResponse,
 } from '../src/client/AdminCenterDialog';
+import type { AdminPlatformOverview } from '../src/shared/admin-platform';
+import { shellLandingEntry } from '../src/shared/catalog';
 import type { ShellBootstrap, ShellPreferences } from '../src/shared/registration';
 import { el } from './dom';
 
@@ -131,6 +133,16 @@ function setup(options: {
     total: 2,
   }));
 
+  const adminPlatformOverview = vi.fn(async (_signal?: AbortSignal): Promise<AdminPlatformOverview> => ({
+    nativeAdminPath: '/admin',
+    plugins: [],
+    metrics: { nativeActive: 21, nativeUnused: 3, workbenches: 5 },
+    tables: { native: 100, business: 47, total: 147 },
+    capabilities: [
+      { title: '可视化工作流引擎', titleEn: 'Workflows', module: 'workflow', status: 'active',
+        description: '编排自动任务。', descriptionEn: 'Automate tasks.' },
+    ],
+  }));
   const session = makeSession(options.roles);
   const api: ShellApi = {
     search: vi.fn(async () => []),
@@ -144,6 +156,7 @@ function setup(options: {
       adminUpsertAllowlist,
       adminToggleAllowlist,
       adminAuditOverview,
+      adminPlatformOverview,
     }),
   };
 
@@ -166,6 +179,7 @@ function setup(options: {
     adminUpsertAllowlist,
     adminToggleAllowlist,
     adminAuditOverview,
+    adminPlatformOverview,
   };
 }
 
@@ -193,6 +207,26 @@ describe('AdminCenterDialog', () => {
     expect(adminMenu.textContent).not.toContain('偏好设置');
     const entry = within(adminMenu).getByRole('button', { name: '系统管理' });
     expect(entry.closest('[data-section="governance"]')).not.toBeNull();
+  });
+
+  it('loads platform metrics on demand and opens the native admin route outside shell landing', async () => {
+    const { user, adminPlatformOverview } = setup({ roles: ['admin'] });
+    await user.click(el('.sw-nav-user'));
+    await user.click(screen.getByRole('button', { name: '系统管理' }));
+    const view = within(await screen.findByRole('dialog', { name: '系统管理' }));
+    expect(adminPlatformOverview).not.toHaveBeenCalled();
+    await user.click(view.getByRole('tab', { name: '底座能力' }));
+    const link = await view.findByRole('link', { name: '打开 NocoBase 原生后台 ↗' });
+    expect(adminPlatformOverview).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.getAttribute('href')).toBe('/admin?manage=1');
+    expect(shellLandingEntry(link.getAttribute('href')!)).toBeUndefined();
+    expect(Array.from(el('[data-slot="admin-platform-metrics"]').querySelectorAll('strong'), node => node.textContent))
+      .toEqual(['21', '3', '5', '147']);
+    expect(view.getByRole('row', { name: /可视化工作流引擎 workflow 运行中 编排自动任务/ })).toBeTruthy();
+    await user.click(view.getByRole('tab', { name: '成员与权限' }));
+    expect(view.queryByRole('link', { name: /NocoBase/ })).toBeNull();
   });
 
   it('renders all three governance tabs without any native <select> elements', async () => {
