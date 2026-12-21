@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock("@nocobase/database", () => ({ defineCollection: (c: any) => c }));
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
+import type { Database } from '@nocobase/database';
+import { rdIpdTasksCollection } from '../src/server/ipd-ops/collections';
+import { forProjectViewer } from '../src/server/project-scope';
 import { normalizeProjectStage, summarizeStages, workflowStatus } from '../src/shared/projectStages';
 import { projectRows } from '../src/client/components/projectModel';
 import { detailStageSummaries } from '../src/client/components/projectDetailModel';
@@ -8,6 +11,30 @@ import { detailStageSummaries } from '../src/client/components/projectDetailMode
 const labels = ['立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP'];
 
 describe('project stage projection', () => {
+  it.each(['full', 'projects'] as const)('reads only declared task columns for a member snapshot (%s)', async view => {
+    const projects = [
+      { work_item_id: 'A', project_members: ['成员甲'] },
+      { work_item_id: 'B', project_members: ['成员乙'] },
+    ];
+    const rawAttributes = Object.fromEntries(rdIpdTasksCollection.fields.map(field => [field.name, field]));
+    const findAll = vi.fn(async ({ attributes }: { attributes: string[] }) => {
+      expect(attributes.filter(name => !Object.hasOwn(rawAttributes, name))).toEqual([]);
+      expect(attributes).toEqual(expect.arrayContaining(['project_id', 'assignee_user_id', 'assignee_name',
+        'assignee_department_name', 'deleted_at']));
+      const task: Record<string, unknown> = { project_id: 'A', title: '发布评审', planned_end: '2026-12-25' };
+      return [Object.fromEntries(attributes.map(name => [name, task[name]]))];
+    });
+    const db = {
+      getCollection: (table: string) => table === 'rd_ipd_tasks'
+        ? { model: { rawAttributes, findAll } }
+        : { model: { findAll: async () => table === 'rd_projects' ? projects : [] } },
+    } as unknown as Database;
+    const scoped = forProjectViewer(db, { userId: '17', roles: ['rd_member'], displayName: '成员甲' });
+    const snapshot = await buildSnapshotFromDb(scoped, Date.now(), view);
+    expect(findAll).toHaveBeenCalledOnce();
+    expect(snapshot.projects).toMatchObject([{ id: 'A', rel: '2026-12-25' }]);
+  });
+
   it.each([
     ['客户定制流程', 'ipd_customer_custom_v1', '售前', 'custom_develop', '开发阶段', 7],
     ['软研项目流程', undefined, '立项', 'design', '设计', 5],

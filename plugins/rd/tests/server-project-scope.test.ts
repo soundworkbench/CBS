@@ -48,6 +48,24 @@ function fixture() {
 }
 
 describe('Project row authorization', () => {
+  it('filters appended task fields by model metadata and keeps valid defaults without metadata', async () => {
+    const scope = projectScope(fixture())!;
+    const task = { id: 1, project_id: 'E', assignee_user_id: '17' };
+    const requests: string[][] = [];
+    const findAll = async ({ attributes }: { attributes: string[] }) => {
+      requests.push(attributes);
+      return [Object.fromEntries(attributes.map(key => [key, task[key as keyof typeof task]]))];
+    };
+    for (const rawAttributes of [{ id: {}, project_id: {}, assignee_user_id: {} }, undefined]) {
+      const model = scope.model('rd_ipd_tasks', { rawAttributes, findAll });
+      expect(await model.findAll({ attributes: ['id'] })).toMatchObject([task]);
+    }
+    expect(requests).toEqual([
+      ['id', 'project_id', 'assignee_user_id'],
+      ['id', 'project_id', 'deleted_at', 'assignee_user_id', 'assignee_name', 'assignee_department_name'],
+    ]);
+  });
+
   it('uses legacy snapshot members only until an explicit membership list replaces them', async () => {
     const raw_json = { project: { projectMembers: ['成员甲'] } };
     const projects = [
