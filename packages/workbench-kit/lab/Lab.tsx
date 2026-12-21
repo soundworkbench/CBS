@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { WorkbenchPage, WorkbenchTabs } from '../src/patterns'
 import { Blocks } from '../src/shared-icons'
+import { LabQuery } from './Sample'
 import { Foundation } from './Foundation'
 import { Ledger } from './Ledger'
 import { Pipeline } from './Pipeline'
@@ -14,6 +15,22 @@ const pages = [
 ] as const
 const themes = [{ key: 'light', label: '浅色' }, { key: 'dark', label: '深色' }] as const
 const densities = [{ key: 'comfortable', label: '常规' }, { key: 'compact', label: '紧凑' }] as const
+
+const labQuery = {
+  get: (key: string) => new URLSearchParams(location.search).get(key),
+  set(key: string, value: string | null) {
+    const url = new URL(location.href)
+    if (value === null) url.searchParams.delete(key)
+    else url.searchParams.set(key, value)
+    history.replaceState(history.state, '', url)
+  },
+  catalogPath() {
+    const catalog = new URLSearchParams(location.search)
+    catalog.set('page', 'sample-a')
+    catalog.set('view', 'card')
+    return `?${catalog}`
+  },
+}
 
 function initialSettings() {
   const params = new URLSearchParams(location.search)
@@ -57,7 +74,7 @@ export function Lab() {
       </div>
     </header>
     <WorkbenchPage as="main" className="lab-width" id="content" tabIndex={-1}>
-      <View />
+      <LabQuery.Provider value={labQuery}><View /></LabQuery.Provider>
     </WorkbenchPage>
   </>
 }

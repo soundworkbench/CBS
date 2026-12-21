@@ -1,0 +1,85 @@
+.lab-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lab-pad { padding: var(--sw-card-toolbar-pad); }
+.lab-stack, .lab-pair, .lab-states { display: grid; gap: var(--sw-section-gap); grid-template-columns: minmax(0, 1fr); }
+.lab-stack { align-content: start; }
+.lab-samples { align-content: stretch; }
+.lab-samples .sw-data-card-body { margin-block: auto; }
+.lab-field { display: grid; gap: 6px; align-content: start; }
+.lab-field > span:first-child { font-weight: 500; }
+.lab-field > [aria-live] { font-size: 12px; line-height: 16px; }
+.lab-field :is(input, textarea) { display: block; }
+.lab-form { margin-top: var(--sw-section-gap); }
+.lab-error { color: var(--sw-danger); }
+.lab-note { color: var(--sw-muted-text); }
+.lab-star { color: var(--sw-warning); fill: currentColor; vertical-align: middle; }
+.lab-ledger button { scroll-margin-bottom: 90px; }
+:is(.lab-width, .sw-showcase):has(.sw-rc-bulk) { padding-bottom: 100px; }
+.lab-activity h3 { margin: 0 0 14px; font-size: 13px; font-weight: 600; }
+
+:is(.lab-width, .sw-showcase) .sw-stat-grid { gap: var(--sw-section-gap); }
+:is(.lab-width, .sw-showcase) .sw-stat-card { padding: var(--sw-card-toolbar-pad); }
+:is(.lab-width, .sw-showcase) .sw-stat-card [data-slot="card-header"] { margin-bottom: 4px; }
+:is(.lab-width, .sw-showcase) .sw-stat-value { font-size: 28px; line-height: 36px; letter-spacing: -.02em; }
+.lab-delivery .sw-data-card-header { min-height: calc(37px + 2 * var(--sw-card-toolbar-pad-y)); }
+.lab-delivery table { white-space: nowrap; }
+.lab-delivery tfoot th { background: transparent; color: var(--sw-text); font-size: inherit; }
+.lab-delivery .sw-trend-chart-svg text { font-size: 13px; }
+.lab-delivery [data-slot="chart-grid"] line { stroke: var(--sw-border); vector-effect: non-scaling-stroke; }
+.lab-delivery [data-slot="chart-grid"] line[stroke-dasharray] { stroke-dasharray: 3 5; }
+@media (max-width: 639px) {
+  .lab-delivery .lab-pad { overflow-x: auto; }
+  .lab-delivery .sw-trend-chart { min-width: 420px; }
+}
+
+.lab-pending .sw-pending-card { flex: 1 1 240px; }
+.lab-catalog.sw-visual-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 275px), 1fr)); }
+.lab-catalog .sw-visual-card-title [translate="no"] { color: var(--sw-accent); }
+.lab-catalog .sw-visual-card-actions [data-slot="button"] {
+  height: 26px;
+  padding-inline: 8px;
+  color: var(--sw-accent);
+}
+.lab-catalog .sw-visual-card-meta-label { padding-inline-end: 6px; border-inline-end: 1px solid var(--sw-border); }
+.lab-catalog .sw-visual-card-meta-value { padding-inline-start: 3px; }
+.lab-width:has(.lab-catalog) { gap: 14px; padding-block: 18px; }
+
+.lab-ledger { white-space: nowrap; }
+.lab-ledger :is(th, td):first-child { padding-inline-start: var(--sw-card-toolbar-pad-x); }
+.lab-ledger code { font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--sw-muted-text); }
+.lab-project {
+  display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; min-height: 30px;
+  padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--sw-text);
+  font: inherit; font-weight: 500; cursor: pointer;
+}
+.lab-project svg { opacity: 0; color: var(--sw-info); }
+.lab-project:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.lab-project:focus-visible svg { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .lab-ledger tr:hover .lab-project svg { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .lab-project svg { opacity: 1; }
+}
+
+/* Inline menu normally gets its utility styles from the host. */
+.lab-width [data-slot="dropdown-menu-content"] {
+  z-index: 10;
+  padding: 4px;
+  min-width: 8rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 8px;
+  background: var(--sw-raised);
+  box-shadow: var(--sw-shadow-md);
+}
+.lab-width [data-slot="stage-kanban-move-option"] { padding: 6px 8px; cursor: pointer; }
+.lab-width [data-slot="stage-kanban-move-option"][data-highlighted] { background: var(--sw-hover); }
+
+@media (min-width: 640px) {
+  .lab-states { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 960px) {
+  .lab-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1120px) {
+  .lab-states { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
