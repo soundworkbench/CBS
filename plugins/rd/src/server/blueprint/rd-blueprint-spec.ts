@@ -97,7 +97,7 @@ export function buildRdBlueprintSpec(): RegisteredBlueprint {
     domain('platform', '平台底座', platform()),
   ];
   return {
-    id: 'plm', title: '产品工作台系统蓝图', version: 'v6.2', updatedAt: '2026-12-21',
+    id: 'plm', title: '产品工作台', version: 'v6.2', updatedAt: '2026-12-21',
     gatePolicy: 'pstack-v2',
     subtitle: '角色矩阵列出验收预期。单测仅计 L1，真实环境核验通过后方可闭环。',
     domainNodes: nodes.map(({ id, title }) => ({ id, title })),
