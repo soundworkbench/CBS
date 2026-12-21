@@ -24,7 +24,10 @@ export function registerMcp(app: HostApp, db: McpDatabase) {
     ctx.set('Cache-Control', 'no-store');
     const header = headers.get(ctx) ?? ctx.headers?.authorization;
     headers.delete(ctx);
-    const response = await gateway(header, ctx.request.body ?? ctx.action?.params?.values, ctx.request.method);
+    const { method, body } = ctx.request;
+    const response = await gateway(header, method === 'POST' ? body ?? ctx.action?.params?.values : body, method);
+    if (response.status === 405) ctx.set('Allow', 'POST, GET, DELETE');
+    if (method === 'GET' && response.status === 200) ctx.set('Content-Type', 'text/event-stream');
     ctx.body = response.body;
     ctx.status = response.status;
     return next();

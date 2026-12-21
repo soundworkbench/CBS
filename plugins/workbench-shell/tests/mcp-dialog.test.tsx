@@ -228,6 +228,19 @@ describe('MCP access dialog in WorkbenchShell', () => {
     expect(document.querySelector('[data-slot="mcp-issued-secret"]')).toBeNull();
   }, 15_000);
 
+  it('labels migrated keys without expiry and revokes by key ID', async () => {
+    const key = makeKey({ source: 'migrated', expiresAt: null, keyPrefix: 'example1', name: 'Imported' });
+    const { user, mcpRevokeKey } = setup({ keys: [key] });
+    await user.click(el('.sw-nav-user'));
+    await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
+    expect(await screen.findByText('迁移密钥')).toBeTruthy();
+    expect(screen.getByText('长期有效')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: '吊销' }));
+    await user.click(screen.getByRole('button', { name: '确认吊销' }));
+    expect(await screen.findByText('已吊销')).toBeTruthy();
+    expect(mcpRevokeKey).toHaveBeenCalledWith({ keyId: key.keyId });
+  });
+
   it('lists and filters authorized tools by keyword and displays read/controlled_write badges', async () => {
     const { user, mcpCatalog } = setup();
     await user.click(el('.sw-nav-user'));

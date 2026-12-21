@@ -19,14 +19,14 @@ export interface ShellMcpKey {
   userId: string;
   name: string;
   status: 'active' | 'expired' | 'revoked';
-  expiresAt: string;
+  expiresAt: string | null;
   revokedAt: string | null;
   revokedBy: string | null;
   revokeReason: string;
   lastUsedAt: string | null;
   callCount: number;
   createdAt: string;
-  source?: 'primary' | 'legacy';
+  source?: 'primary' | 'legacy' | 'migrated';
 }
 
 export interface ShellMcpKeysResponse {
@@ -130,6 +130,8 @@ function mcpWords(chinese: boolean) {
     colLastUsed: '最近使用',
     colActions: '操作',
     legacyBadge: '存量兼容密钥',
+    migratedBadge: '迁移密钥',
+    noExpiry: '长期有效',
     statusActive: '有效',
     statusExpired: '已过期',
     statusRevoked: '已吊销',
@@ -209,6 +211,8 @@ function mcpWords(chinese: boolean) {
     colLastUsed: 'Last used',
     colActions: 'Actions',
     legacyBadge: 'Legacy key',
+    migratedBadge: 'Migrated key',
+    noExpiry: 'No expiry',
     statusActive: 'Active',
     statusExpired: 'Expired',
     statusRevoked: 'Revoked',
@@ -669,6 +673,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
                       <TableHead>{words.colName}</TableHead>
                       <TableHead>{words.colPrefix}</TableHead>
                       <TableHead>{words.colStatus}</TableHead>
+                      <TableHead>{words.ttlLabel}</TableHead>
                       <TableHead>{words.colLastUsed}</TableHead>
                       <TableHead>{words.colActions}</TableHead>
                     </TableRow>
@@ -681,6 +686,9 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
                             <span>{item.name}</span>
                             {item.source === 'legacy' && (
                               <Badge variant="outline">{words.legacyBadge}</Badge>
+                            )}
+                            {item.source === 'migrated' && (
+                              <Badge variant="outline">{words.migratedBadge}</Badge>
                             )}
                           </div>
                         </TableCell>
@@ -702,6 +710,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
                                 : words.statusExpired}
                           </Badge>
                         </TableCell>
+                        <TableCell>{item.expiresAt === null ? words.noExpiry : formatDateTime(item.expiresAt, chinese, '—')}</TableCell>
                         <TableCell>{formatDateTime(item.lastUsedAt, chinese, words.neverUsed)}</TableCell>
                         <TableCell>
                           {item.status === 'active' ? (

@@ -6,9 +6,11 @@ import { activeRoleScope, resolveGrantedRoles, type RoleState } from './roles';
 
 const KEYS = 'sw_mcp_api_keys';
 const LEGACY = 'rd_mcp_api_keys';
+const MIGRATED = 'sw_mcp_migrated_keys';
 const AUDIT = 'sw_mcp_audit_logs';
-export const privateMcpCollections = new Set([KEYS, AUDIT, LEGACY]);
-type KeyTable = typeof KEYS | typeof LEGACY;
+export const privateMcpCollections = new Set([KEYS, AUDIT, LEGACY, MIGRATED]);
+type KeyTable = typeof KEYS | typeof LEGACY | typeof MIGRATED;
+const sources = { [KEYS]: 'primary', [LEGACY]: 'legacy', [MIGRATED]: 'migrated' } as const;
 type Row = Record<string, unknown>;
 type Transaction = object;
 
@@ -46,6 +48,23 @@ export function registerMcpCollections(db: McpDatabase) {
     ],
   });
   db.collection({
+    ...base(MIGRATED),
+    indexes: [
+      { name: 'sw_mcp_migrated_keys_key_id_uidx', fields: ['key_id'], unique: true },
+      { name: 'sw_mcp_migrated_keys_sha256_uidx', fields: ['token_sha256'], unique: true },
+      { name: 'sw_mcp_migrated_keys_user_created_idx', fields: ['user_id', 'created_at'] },
+    ],
+    fields: [
+      id(), { ...field('key_id'), unique: true, validate: { is: /^[a-f0-9]{16}$/ } },
+      { ...field('key_prefix'), validate: { len: [8, 12] } },
+      { ...field('token_sha256'), unique: true, validate: { is: /^[a-f0-9]{64}$/ } },
+      field('user_id', 'bigInt'), { ...field('source_system'), defaultValue: 'migrated' }, field('name'),
+      field('scopes_json', 'json', true), field('expires_at', 'date', true), field('revoked_at', 'date', true),
+      field('revoked_by', 'string', true), field('revoke_reason', 'string', true), field('last_used_at', 'date', true),
+      { ...field('call_count', 'integer'), defaultValue: 0 }, field('created_at', 'date'),
+    ],
+  });
+  db.collection({
     ...base(AUDIT),
     indexes: [
       { name: 'sw_mcp_audit_logs_user_id_created_at', fields: ['user_id', 'created_at'] },
@@ -61,11 +80,13 @@ export function registerMcpCollections(db: McpDatabase) {
 }
 
 export async function syncMcpCollections(db: McpDatabase) {
-  for (const table of [KEYS, AUDIT]) {
+  for (const table of [KEYS, MIGRATED, AUDIT]) {
     await db.getCollection(table).model.sync({ force: false, alter: false });
   }
   const sql = db.sequelize;
   if (sql.getDialect() === 'postgres') {
+    await sql.query('CREATE UNIQUE INDEX IF NOT EXISTS sw_mcp_migrated_keys_key_id_uidx ON sw_mcp_migrated_keys (key_id)');
+    await sql.query('CREATE UNIQUE INDEX IF NOT EXISTS sw_mcp_migrated_keys_sha256_uidx ON sw_mcp_migrated_keys (token_sha256)');
     await sql.query(`CREATE OR REPLACE FUNCTION sw_mcp_reject_mutation() RETURNS trigger
       LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'MCP audit is append-only'; END; $$`);
     await sql.query(`DO $$ BEGIN
@@ -116,7 +137,8 @@ export async function appendAudit(db: McpDatabase, entry: McpAudit, error?: McpE
   });
 }
 
-const bearer = /^Bearer +swb_mcp_([a-f0-9]{16})\.([A-Za-z0-9_-]{32,128})$/;
+const bearer = /^Bearer\s+([^\s]+)$/i;
+const nativeToken = /^swb_mcp_([a-f0-9]{16})\.([A-Za-z0-9_-]{32,128})$/;
 const keyIdSchema = z.string().regex(/^[a-f0-9]{16}$/);
 const cleanText = (length: number) => z.string().trim().max(length).refine(value => redactText(value) === value);
 const createInput = z.object({
@@ -135,47 +157,73 @@ const auditQuery = page.extend({
 }).strict();
 
 function hash(secret: string) {
-  return 'sha256:' + createHash('sha256').update(secret, 'utf8').digest('hex');
+  return createHash('sha256').update(secret, 'utf8').digest('hex');
 }
 
 function status(row: Row) {
   if (row.revoked_at != null) return 'revoked';
-  return new Date(String(row.expires_at)).getTime() > Date.now() ? 'active' : 'expired';
+  if (row.source === 'migrated' && row.expires_at === null) return 'active';
+  const expiry = row.expires_at instanceof Date ? row.expires_at : new Date(String(row.expires_at));
+  return expiry.getTime() > Date.now() ? 'active' : 'expired';
+}
+
+function prefix(row: Row) {
+  return row.source === 'migrated' ? String(row.key_prefix).slice(0, 12) : String(row.key_prefix);
 }
 
 function publicKey(row: Row) {
   return {
-    id: row.id, keyId: row.key_id, keyPrefix: row.key_prefix, userId: String(row.user_id),
+    id: row.id, keyId: row.key_id, keyPrefix: prefix(row), userId: String(row.user_id),
     name: redactText(String(row.name)), status: status(row), expiresAt: row.expires_at, revokedAt: row.revoked_at,
-    revokedBy: row.revoked_by == null ? null : String(row.revoked_by), revokeReason: redactText(String(row.revoke_reason)),
+    revokedBy: row.revoked_by == null ? null : String(row.revoked_by), revokeReason: redactText(String(row.revoke_reason ?? '')),
     lastUsedAt: row.last_used_at, callCount: Number(row.call_count), createdAt: row.created_at,
-    source: row.source === 'legacy' ? 'legacy' : 'primary',
+    source: row.source ?? 'primary',
   };
 }
 
-const columns = 'id,key_id,key_prefix,user_id,name,expires_at,revoked_at,revoked_by,revoke_reason,last_used_at,call_count,created_at';
+const columns = 'id,key_id,key_prefix,user_id,name,expires_at,revoked_at,CAST(revoked_by AS TEXT) AS revoked_by,revoke_reason,last_used_at,call_count,created_at';
 const admin = (actor: McpToolActor) => actor.roles.some(role => role === 'root' || role === 'admin');
 
 export function createMcpKeys(db: McpDatabase) {
   const sql = db.sequelize;
   const query = (statement: string, bind: unknown[] = [], transaction?: Transaction) =>
     sql.query(statement, { type: 'SELECT', bind, transaction });
-  // The legacy plugin may be disabled while its issued keys still exist.
   async function tables(transaction?: Transaction): Promise<KeyTable[]> {
+    const optional = [LEGACY, MIGRATED] as const;
     const check = sql.getDialect() === 'postgres'
-      ? "SELECT to_regclass('rd_mcp_api_keys') AS present"
-      : "SELECT name AS present FROM sqlite_master WHERE type='table' AND name='rd_mcp_api_keys'";
-    return (await query(check, [], transaction))[0]?.present ? [KEYS, LEGACY] : [KEYS];
+      ? "SELECT to_regclass($1) AS legacy, to_regclass($2) AS migrated"
+      : "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=$1) AS legacy, " +
+        "EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=$2) AS migrated";
+    const [found] = await query(check, [...optional], transaction);
+    return [KEYS, ...optional.filter(table => found?.[sources[table]])];
   }
 
-  async function lookup(keyId: string, transaction?: Transaction) {
+  // The same key ID must always resolve to the same owner for authentication and revocation.
+  function unshadowed(table: KeyTable, present: KeyTable[]) {
+    return present.slice(0, present.indexOf(table)).map(other =>
+      `NOT EXISTS (SELECT 1 FROM ${other} p WHERE p.key_id=${table}.key_id)`).join(' AND ');
+  }
+
+  function keyList(present: KeyTable[]) {
+    return present.map(table => {
+      const where = unshadowed(table, present);
+      return `SELECT ${columns},'${sources[table]}' AS source FROM ${table}${where ? ' WHERE ' + where : ''}`;
+    }).join(' UNION ALL ');
+  }
+
+  async function lookup(keyId: string, purpose: 'authenticate' | 'revoke', transaction?: Transaction) {
     async function find(table: KeyTable) {
-      const [row] = await query(`SELECT ${columns},secret_hash FROM ${table} WHERE key_id=$1`, [keyId], transaction);
+      const secret = purpose === 'authenticate' ? ',secret_hash' : '';
+      const [row] = await query(`SELECT ${columns}${secret} FROM ${table} WHERE key_id=$1`, [keyId], transaction);
       return row && { row, table };
     }
     const primary = await find(KEYS);
     if (primary) return primary;
-    if ((await tables(transaction)).includes(LEGACY)) return find(LEGACY);
+    for (const table of await tables(transaction)) {
+      if (table === KEYS || (table === MIGRATED && purpose === 'authenticate')) continue;
+      const found = await find(table);
+      if (found) return found;
+    }
   }
 
   async function identity(userId: string, session?: RoleState, transaction?: Transaction): Promise<McpToolActor> {
@@ -196,38 +244,61 @@ export function createMcpKeys(db: McpDatabase) {
     };
   }
 
+  async function verify(token: string, audit: McpAudit) {
+    const match = nativeToken.exec(token);
+    if (match) {
+      audit.keyId = match[1]!;
+      const found = await lookup(audit.keyId, 'authenticate');
+      const stored = String(found?.row.secret_hash ?? '');
+      if (found && /^sha256:[a-f0-9]{64}$/.test(stored) &&
+          timingSafeEqual(Buffer.from('sha256:' + hash(match[2]!)), Buffer.from(stored))) return found;
+    } else if (/^[A-Za-z0-9_-]{32,128}$/.test(token) && !token.startsWith('swb_mcp_')) {
+      const present = await tables();
+      if (present.includes(MIGRATED)) {
+        const digest = hash(token);
+        const [row] = await query(`SELECT ${columns},token_sha256,'migrated' AS source FROM ${MIGRATED}
+          WHERE token_sha256=$1 AND ${unshadowed(MIGRATED, present)}`, [digest]);
+        if (row && keyIdSchema.safeParse(row.key_id).success && /^[a-f0-9]{64}$/.test(String(row.token_sha256)) &&
+            timingSafeEqual(Buffer.from(digest), Buffer.from(String(row.token_sha256)))) {
+          audit.keyId = String(row.key_id);
+          return { row, table: MIGRATED };
+        }
+      }
+    }
+    throw new McpError(401, 'Invalid bearer');
+  }
+
   async function authenticate(header: unknown, audit: McpAudit) {
-    const match = typeof header === 'string' && bearer.exec(header.trim());
-    if (!match) throw new McpError(401, 'Invalid bearer');
-    const keyId = audit.keyId = match[1]!;
-    const found = await lookup(keyId);
-    const stored = String(found?.row.secret_hash ?? '');
-    if (!found || !/^sha256:[a-f0-9]{64}$/.test(stored) ||
-        !timingSafeEqual(Buffer.from(hash(match[2]!)), Buffer.from(stored))) throw new McpError(401, 'Invalid bearer');
-    const { row, table } = found;
+    const token = typeof header === 'string' && bearer.exec(header.trim())?.[1];
+    if (!token) throw new McpError(401, 'Invalid bearer');
+    const { row, table } = await verify(token, audit);
+    const keyId = audit.keyId;
     audit.userId = String(row.user_id);
     if (status(row) !== 'active') throw new McpError(401, 'Inactive key');
     const actor = await identity(audit.userId);
     const now = new Date().toISOString();
+    const migrated = table === MIGRATED;
+    const condition = migrated ? 'token_sha256=$4 AND (expires_at IS NULL OR expires_at>$1)' : 'expires_at>$1';
     const used = await query(`UPDATE ${table} SET last_used_at=$1,call_count=call_count+1
-      WHERE key_id=$2 AND revoked_at IS NULL AND expires_at>$1 RETURNING key_id`, [now, keyId]);
+      WHERE key_id=$2 AND user_id=$3 AND revoked_at IS NULL AND ${condition} RETURNING key_id`,
+    [now, keyId, audit.userId, ...(migrated ? [row.token_sha256] : [])]);
     if (!used.length) throw new McpError(401, 'Inactive key');
-    return Object.freeze({ ...actor, keyId, keyPrefix: String(row.key_prefix), keyName: redactText(String(row.name)) });
+    return Object.freeze({ ...actor, keyId, keyPrefix: prefix(row), keyName: redactText(String(row.name)) });
   }
+
+  const activeCondition = (now: string) =>
+    `revoked_at IS NULL AND (expires_at>${now} OR (source='migrated' AND expires_at IS NULL))`;
 
   async function list(actor: McpToolActor, input: unknown) {
     const { scope, limit, offset } = keysQuery.parse(input);
     if (scope === 'team' && !admin(actor)) throw new McpError(403, 'Administrator required');
-    const present = await tables();
-    const source = present.includes(LEGACY)
-      ? `SELECT ${columns},'primary' AS source FROM ${KEYS} UNION ALL SELECT ${columns},'legacy' AS source FROM ${LEGACY} WHERE NOT EXISTS (SELECT 1 FROM ${KEYS} p WHERE p.key_id=${LEGACY}.key_id)`
-      : `SELECT ${columns},'primary' AS source FROM ${KEYS}`;
+    const source = keyList(await tables());
     const personal = scope === 'personal';
     const from = `FROM (${source}) AS keys_list${personal ? ' WHERE user_id=$1' : ''}`;
     const bind = personal ? [actor.userId] : [];
     const rows = await query(`SELECT * ${from} ORDER BY created_at DESC,key_id LIMIT ${limit} OFFSET ${offset}`, bind);
-    const [counts] = await query(`SELECT COUNT(*) AS total,COUNT(CASE WHEN revoked_at IS NULL AND
-      expires_at>$${bind.length + 1} THEN 1 END) AS active ${from}`, [...bind, new Date().toISOString()]);
+    const [counts] = await query(`SELECT COUNT(*) AS total,COUNT(CASE WHEN
+      ${activeCondition('$' + (bind.length + 1))} THEN 1 END) AS active ${from}`, [...bind, new Date().toISOString()]);
     return { items: rows.map(publicKey), total: Number(counts!.total), activeCount: Number(counts!.active) };
   }
 
@@ -238,20 +309,16 @@ export function createMcpKeys(db: McpDatabase) {
       await query('SELECT pg_advisory_xact_lock($1::bigint)', [actor.userId], tx);
     }
     const now = Date.now();
-    let active = 0;
-    for (const table of await tables(tx)) {
-      const [count] = await query(`SELECT COUNT(*) AS n FROM ${table}
-        WHERE user_id=$1 AND revoked_at IS NULL AND expires_at>$2`, [actor.userId, new Date(now).toISOString()], tx);
-      active += Number(count!.n);
-    }
-    if (active >= 10) throw new McpError(409, 'Active key limit reached');
+    const [count] = await query(`SELECT COUNT(*) AS n FROM (${keyList(await tables(tx))}) AS keys_list
+      WHERE user_id=$1 AND ${activeCondition('$2')}`, [actor.userId, new Date(now).toISOString()], tx);
+    if (Number(count!.n) >= 10) throw new McpError(409, 'Active key limit reached');
     const keyId = audit.keyId = randomBytes(8).toString('hex');
     const secret = randomBytes(32).toString('base64url');
     audit.target = KEYS;
     const [row] = await query(`INSERT INTO sw_mcp_api_keys
       (key_id,key_prefix,secret_hash,user_id,name,expires_at,revoke_reason,call_count,created_at)
       VALUES ($1,$2,$3,$4,$5,$6,'',0,$7) RETURNING ${columns}`, [
-      keyId, 'swb_mcp_' + keyId.slice(0, 4) + '••••', hash(secret), actor.userId, name,
+      keyId, 'swb_mcp_' + keyId.slice(0, 4) + '••••', 'sha256:' + hash(secret), actor.userId, name,
       new Date(now + ttlDays * 86_400_000).toISOString(), new Date(now).toISOString(),
     ], tx);
     return { token: 'swb_mcp_' + keyId + '.' + secret, key: publicKey(row!) };
@@ -260,15 +327,15 @@ export function createMcpKeys(db: McpDatabase) {
   async function revoke(actor: McpToolActor, input: unknown, audit: McpAudit, tx: Transaction) {
     const { keyId, reason } = revokeInput.parse(input);
     audit.keyId = keyId;
-    const found = await lookup(keyId, tx);
+    const found = await lookup(keyId, 'revoke', tx);
     if (!found || (String(found.row.user_id) !== actor.userId && !admin(actor))) throw new McpError(404, 'Key not found');
     if (String(found.row.user_id) !== actor.userId) audit.actionKind = 'admin_revoke';
     audit.target = found.table;
     const [updated] = await query(`UPDATE ${found.table} SET revoked_at=$1,revoked_by=$2,revoke_reason=$3
       WHERE key_id=$4 AND user_id=$5 AND revoked_at IS NULL RETURNING ${columns}`,
     [new Date().toISOString(), actor.userId, reason ?? '', keyId, found.row.user_id], tx);
-    const row = updated ?? (await lookup(keyId, tx))!.row;
-    return { key: publicKey({ ...row, source: found.table === LEGACY ? 'legacy' : 'primary' }), alreadyRevoked: !updated };
+    const row = updated ?? (await lookup(keyId, 'revoke', tx))!.row;
+    return { key: publicKey({ ...row, source: sources[found.table] }), alreadyRevoked: !updated };
   }
 
   async function listAudit(actor: McpToolActor, input: unknown) {
