@@ -3,7 +3,8 @@ import { LabQuery, SampleHeader } from './Sample'
 import { Button, DetailDrawer, Input, StatusPill } from '../src/patterns'
 import {
   AttachmentList, FormField, FormSection, FormSummaryAlert, RelatedRecordsSection, SignoffChecklist, StageKanbanBoard,
-  StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type SignoffChecklistItem, type TimelineItem,
+  StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type RecordCardProps,
+  type SignoffChecklistItem, type TimelineItem,
 } from '../src/records'
 import { AttachmentEditor } from './AttachmentEditor'
 import {
@@ -12,10 +13,10 @@ import {
 } from '../src/ui/dialog'
 
 const stages = [
-  { id: 'lead', title: '需求确认', description: '核对范围', tone: 'neutral' },
-  { id: 'proposal', title: '方案报价', description: '确认预算', tone: 'info' },
-  { id: 'review', title: '商务评审', description: '审核条款', tone: 'warn' },
-  { id: 'won', title: '已签约', description: '归档合同', tone: 'ok' },
+  { id: 'lead', title: '需求确认', description: '核对范围', tone: 'neutral', progressPercent: 20 },
+  { id: 'proposal', title: '方案报价', description: '确认预算', tone: 'info', progressPercent: 40 },
+  { id: 'review', title: '商务评审', description: '审核条款', tone: 'warn', progressPercent: 70 },
+  { id: 'won', title: '已签约', description: '归档合同', tone: 'ok', progressPercent: 100 },
 ] as const
 
 interface Opportunity {
@@ -24,22 +25,69 @@ interface Opportunity {
   stage: string
   amount: number
   team: string
+  owner?: string
+  account?: string
+  badge?: string
+  starred?: boolean
+  contact?: string
+  closeDate?: string
+  closeTone?: 'warn' | 'danger'
+  stageDays: number
+  blocked?: boolean
+  followUp?: string
   attachments?: AttachmentItem[]
 }
 
+// Fixed June 23 snapshot, shared by the lab and embedded showcase.
 const initial: Opportunity[] = [
-  { code: 'OP-201', title: '光学检测线扩容', stage: 'lead', amount: 42, team: '光学组' },
-  { code: 'OP-202', title: '计量室温控改造', stage: 'lead', amount: 18, team: '热工组' },
-  { code: 'OP-203', title: '电机耐久测试平台', stage: 'proposal', amount: 86, team: '传感组' },
-  { code: 'OP-204', title: '多轴振动采集系统', stage: 'proposal', amount: 34, team: '信号组' },
-  { code: 'OP-205', title: '高温炉红外监测', stage: 'review', amount: 52, team: '热工组' },
-  { code: 'OP-206', title: '精密装配位移检测', stage: 'review', amount: 28, team: '传感组' },
-  { code: 'OP-207', title: '光谱仪批量交付', stage: 'won', amount: 76, team: '光学组' },
-  { code: 'OP-208', title: '信号源年度校准', stage: 'won', amount: 16, team: '信号组' },
+  { code: 'OP-201', title: '光学检测线扩容', stage: 'lead', amount: 42, team: '光学组', owner: '林顾问',
+    account: '星河精密制造', badge: '集团', starred: true, contact: '周工', closeDate: '07/18',
+    stageDays: 3, followUp: '今天 14:00 核对镜头参数' },
+  { code: 'OP-202', title: '计量室温控改造', stage: 'lead', amount: 18, team: '热工组', owner: '许顾问',
+    account: '海川计量科技', contact: '陆主任', closeDate: '07/25', stageDays: 6 },
+  { code: 'OP-203', title: '电机耐久测试平台', stage: 'proposal', amount: 86, team: '传感组', owner: '唐顾问',
+    account: '云岫动力试验', badge: 'KA', starred: true, contact: '顾工', closeDate: '07/10',
+    stageDays: 8, followUp: '明天 10:30 复核工装报价' },
+  { code: 'OP-204', title: '多轴振动采集系统', stage: 'proposal', amount: 34, team: '信号组', owner: '沈顾问',
+    account: '澄峰振动技术', contact: '乔工', closeDate: '07/02',
+    stageDays: 4, followUp: '06/25 送测采集模块' },
+  { code: 'OP-205', title: '高温炉红外监测', stage: 'review', amount: 52, team: '热工组', owner: '许顾问',
+    account: '霁原热工装备', starred: true, contact: '叶经理', closeDate: '06/20', closeTone: 'danger',
+    stageDays: 18, blocked: true, followUp: '今天 10:00 协调交付排期' },
+  { code: 'OP-206', title: '精密装配位移检测', stage: 'review', amount: 28, team: '传感组', owner: '唐顾问',
+    account: '栖岳精密装配', contact: '贺工', closeDate: '06/24', closeTone: 'warn',
+    stageDays: 5, followUp: '今天 16:30 确认尾款条款' },
+  { code: 'OP-207', title: '光谱仪批量交付', stage: 'won', amount: 76, team: '光学组', owner: '林顾问',
+    account: '映浦光谱检测', badge: 'KA', contact: '穆主任', closeDate: '06/17',
+    stageDays: 6, followUp: '06/26 确认首批到货' },
+  { code: 'OP-208', title: '信号源年度校准', stage: 'won', amount: 16, team: '信号组', owner: '沈顾问',
+    account: '青屿测控仪器', contact: '罗工', closeDate: '06/21',
+    stageDays: 2, followUp: '06/28 发送校准证书' },
 ]
 
-function total(items: Opportunity[]) {
-  return items.reduce((sum, item) => sum + item.amount, 0).toLocaleString('zh-CN') + ' 万元'
+function money(amount: number) {
+  return amount.toLocaleString('zh-CN') + ' 万元'
+}
+
+function opportunityCard(item: Opportunity): RecordCardProps {
+  const tone = item.stage === 'won' ? undefined : item.closeTone
+  const deadline = tone === 'danger' ? '逾期 ' : tone === 'warn' ? '临期 ' : ''
+  const stalled = item.stage !== 'won' && item.stageDays >= 14
+  return {
+    title: item.title, metric: money(item.amount),
+    account: item.account ?? '待关联客户', accountBadge: item.badge, starred: item.starred,
+    alerts: [
+      ...(stalled ? [{ label: `滞留 ${item.stageDays} 天`, tone: 'warn' as const }] : []),
+      ...(item.blocked ? [{ label: '跨部门卡点', tone: 'danger' as const }] : []),
+    ],
+    metaStrip: [
+      { icon: 'contact', label: item.contact ?? '待补充' },
+      { icon: 'calendar', label: deadline + (item.closeDate ?? '待定'), tone },
+      { icon: 'clock', label: `${item.stageDays} 天`, tone: stalled ? 'warn' : 'neutral' },
+    ],
+    owner: item.owner ? `${item.owner} · ${item.team}` : item.team,
+    nextActivity: { label: item.followUp, missing: !item.followUp },
+  }
 }
 
 type CreateHandler = (title: string, amount: number, attachments: AttachmentItem[]) => void
@@ -171,6 +219,16 @@ export function Pipeline() {
   })
   const selected = items.find(item => item.code === selectedId)
   const current = stages.find(stage => stage.id === selected?.stage)
+  const columns = stages.map(stage => {
+    const amount = items.filter(item => item.stage === stage.id).reduce((sum, item) => sum + item.amount, 0)
+    const weighted = amount * stage.progressPercent / 100
+    return {
+      ...stage, amount, weighted, summaryText: money(amount),
+      secondarySummaryText: `${stage.progressPercent}% · 加权 ${money(weighted)}`,
+    }
+  })
+  const total = columns.reduce((sum, column) => sum + column.amount, 0)
+  const forecast = columns.reduce((sum, column) => sum + column.weighted, 0)
 
   function closeDrawer() {
     setSelectedId(null)
@@ -178,31 +236,29 @@ export function Pipeline() {
   }
 
   function move(item: Opportunity, stage: string) {
-    setItems(items => items.map(entry => entry.code === item.code ? { ...entry, stage } : entry))
+    if (stage === item.stage) return
+    setItems(items => items.map(entry => entry.code === item.code
+      ? { ...entry, stage, stageDays: 0, blocked: false }
+      : entry))
   }
 
   return <>
-    <SampleHeader title="销售商机看板" eyebrow="样例 B · 工业仪器"
-      description={`共 ${items.length} 项商机，预计总额 ${total(items)}`}
+    <SampleHeader title="销售商机看板" eyebrow="样例 B · 工业仪器 · 6 月 23 日"
+      description={`共 ${items.length} 项商机 · 预计总额 ${money(total)} · 加权预测 ${money(forecast)}`}
       primaryAction={<CreateOpportunity onCreate={(title, amount, attachments) =>
         setItems(items => [
-          { code: `OP-${201 + items.length}`, title, amount, attachments, stage: 'lead', team: '待分配' },
+          { code: `OP-${201 + items.length}`, title, amount, attachments, stage: 'lead', stageDays: 0, team: '待分配' },
           ...items,
         ])} />} />
     <StageKanbanBoard items={items} getItemId={item => item.code} getColumnId={item => item.stage}
-      columns={stages.map(stage => ({
-        ...stage, summaryText: total(items.filter(item => item.stage === stage.id)),
-      }))}
-      getCardProps={item => ({
-        title: item.title, code: item.code, owner: item.team,
-        metric: `${item.amount} 万元`, metricLabel: '预计金额',
-      })}
+      columns={columns} getCardProps={opportunityCard} revealCardActionsOnHover
       selectedId={selectedId} onSelectItem={item => setSelectedId(item.code)}
       onMoveItem={move} moveNextLabel="推进阶段" />
     <ReviewSignoff />
     {selected && current &&
       <DetailDrawer open onOpenChange={open => { if (!open) closeDrawer() }}
-        title={selected.title} code={selected.code} description={`${selected.team} · 预计 ${selected.amount} 万元`}
+        title={selected.title} code={selected.code}
+        description={[selected.account, selected.contact, selected.team, `预计 ${money(selected.amount)}`].filter(Boolean).join(' · ')}
         status={<StatusPill tone={current.tone}>{current.title}</StatusPill>}>
         <div className="lab-stack">
           <StageStepper steps={stages.map(({ id, title, description }) => ({ id, label: title, description }))}

@@ -249,6 +249,122 @@
   flex-shrink: 0;
 }
 
+.sw-rc-card[data-detailed] {
+  gap: 8px;
+  padding: 12px 12px 8px;
+}
+
+[data-density="compact"] .sw-rc-card[data-detailed] {
+  gap: 5px;
+  padding: 9px 10px 6px;
+}
+
+.sw-rc-card-anchor,
+.sw-rc-card-signals,
+.sw-rc-card-account,
+.sw-rc-card-strip,
+.sw-rc-card-detail,
+.sw-rc-card-activity {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sw-muted-text);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-rc-card-anchor {
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.sw-rc-card-signals {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  overflow-wrap: anywhere;
+}
+
+.sw-rc-card-account {
+  font-size: 13px;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--sw-text) 65%, var(--sw-muted-text));
+}
+
+.sw-rc-card-account > svg {
+  flex: none;
+  color: var(--sw-muted-text);
+}
+
+.sw-rc-card-star {
+  flex: none;
+  margin-top: 2px;
+  color: var(--sw-warning);
+}
+
+.sw-rc-card-badge {
+  padding-inline: 5px;
+  border-radius: 4px;
+  font-weight: 500;
+  background: color-mix(in srgb, currentColor 9%, var(--sw-surface));
+}
+
+.sw-rc-card-badge[data-tone="info"] { color: var(--sw-accent); }
+:is(.sw-rc-card-badge, .sw-rc-card-detail, .sw-rc-card-activity)[data-tone="warn"] { color: var(--sw-warning); }
+:is(.sw-rc-card-badge, .sw-rc-card-detail, .sw-rc-card-activity)[data-tone="danger"] { color: var(--sw-danger); }
+
+.sw-rc-card-detail { gap: 4px; }
+.sw-rc-card-detail + .sw-rc-card-detail::before {
+  content: "";
+  flex: none;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--sw-muted-text);
+}
+
+.sw-rc-card-detail > svg,
+.sw-rc-card-activity > svg { flex: none; }
+
+.sw-rc-card-detail > span,
+.sw-rc-card[data-detailed] .sw-rc-card-owner > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sw-rc-card-foot:has(> .sw-rc-card-activity) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.sw-rc-card-activity {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  color: var(--sw-text);
+}
+
+/* Reserve the controls' footprint so hovering never moves the next card.
+   Touch defaults to visible and tab focus stays available even at zero opacity. */
+@media (hover: hover) and (pointer: fine) {
+  :is(.sw-rc-card, .sw-rc-kanban-item)[data-reveal-actions="true"] {
+    &:not(:hover, :focus-within, [data-selected="true"], :has([aria-expanded="true"])) {
+      & > .sw-rc-card-foot > .sw-rc-card-actions,
+      & > .sw-rc-kanban-item-controls {
+        opacity: 0;
+        pointer-events: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      &:not(:focus-within) > .sw-rc-card-foot > .sw-rc-card-actions,
+      &:not(:focus-within) > .sw-rc-kanban-item-controls {
+        transition: opacity 120ms var(--sw-ease-out, ease);
+      }
+    }
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /*  RecordCollectionView                                                      */
 /* -------------------------------------------------------------------------- */
@@ -436,6 +552,38 @@
   line-height: 16px;
   font-variant-numeric: tabular-nums;
   color: var(--sw-muted-text);
+}
+
+.sw-rc-kanban-totals {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--sw-muted-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sw-rc-kanban-totals strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+.sw-rc-kanban-progress {
+  height: 2px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: var(--sw-border);
+}
+
+.sw-rc-kanban-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--sw-accent);
 }
 
 .sw-rc-kanban-list {

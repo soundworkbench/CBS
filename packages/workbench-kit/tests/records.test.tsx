@@ -159,6 +159,67 @@ it('renders RecordCard fields, status, selection, keyboard activation and stops 
   expect(onCardClick).toHaveBeenCalledTimes(2)
 })
 
+it('keeps account, alerts, metadata and follow-up distinct from the legacy card fields', () => {
+  const { container, rerender } = render(
+    <RecordCard title="光学检测" code="OP-10" status="评审" owner="光学组" metric="16 万元"
+      account={<strong>示例仪器厂</strong>} accountBadge={<b>KA</b>} starred
+      alerts={[
+        { label: '滞留', tone: 'warn' }, { label: '卡点', tone: 'danger' },
+        { label: <b>已回复</b>, tone: 'info' }, { label: '待核对' },
+      ]}
+      metaStrip={[
+        { icon: 'contact', label: '联系人甲' }, { icon: 'calendar', label: '06/21', tone: 'danger' },
+        { icon: 'clock', label: '18 天', tone: 'warn' }, { icon: 'tag', label: '仪器' }, { label: <b>加急</b> },
+      ]}
+      nextActivity={{ label: <strong>回访</strong>, tone: 'danger' }} />
+  )
+  const card = screen.getByRole('article')
+  const slots = (name: string) => Array.from(card.querySelectorAll<HTMLElement>(`[data-slot="record-card-${name}"]`))
+  expect(slots('account')[0]?.textContent).toBe('示例仪器厂')
+  expect(slots('account')[0]?.querySelector('svg')?.getAttribute('width')).toBe('13')
+  expect(slots('account-badge')[0]?.textContent).toBe('KA')
+  expect(screen.getByRole('img', { name: '重点' })).toBeTruthy()
+  expect(slots('alert').map(el => [el.textContent, el.dataset.tone])).toEqual([
+    ['滞留', 'warn'], ['卡点', 'danger'], ['已回复', 'info'], ['待核对', 'neutral'],
+  ])
+  expect(slots('meta').map(el => [el.textContent, el.dataset.tone, !!el.querySelector('svg')])).toEqual([
+    ['联系人甲', 'neutral', true], ['06/21', 'danger', true], ['18 天', 'warn', true],
+    ['仪器', 'neutral', true], ['加急', 'neutral', false],
+  ])
+  expect(slots('next-activity')[0]?.dataset.tone).toBe('danger')
+  expect(slots('next-activity')[0]?.textContent).toBe('回访')
+  for (const label of ['OP-10', '评审', '光学组', '16 万元']) expect(screen.getByText(label)).toBeTruthy()
+
+  rerender(<RecordCard title="光学检测" nextActivity={{ label: '过期事项', missing: true }} />)
+  expect(screen.queryByText('过期事项')).toBeNull()
+  expect(screen.getByText('未安排跟进').dataset.tone).toBe('warn')
+  rerender(<RecordCard title="光学检测" alerts={[]} metaStrip={[]} starred={false} />)
+  expect(container.querySelector('[data-detailed]')).toBeNull()
+  expect(card.children).toHaveLength(1)
+  expect(card.textContent).toBe('光学检测')
+})
+
+it('keeps actions visible by default and keyboard accessible when reveal is enabled', async () => {
+  const user = userEvent.setup()
+  const open = vi.fn()
+  const follow = vi.fn()
+  const props = { title: '检测', onClick: open, actions: <button onClick={follow}>跟进</button> }
+  const { rerender } = render(<RecordCard {...props} />)
+  const card = screen.getByRole('button', { name: /检测/ })
+  expect(card.hasAttribute('data-reveal-actions')).toBe(false)
+  rerender(<RecordCard {...props} revealActionsOnHover />)
+  expect(card.dataset.revealActions).toBe('true')
+  await user.tab()
+  expect(document.activeElement).toBe(card)
+  await user.tab()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '跟进' }))
+  await user.keyboard('{Enter}')
+  expect(follow).toHaveBeenCalledOnce()
+  expect(open).not.toHaveBeenCalled()
+  rerender(<RecordCard {...props} revealActionsOnHover selected />)
+  expect(card.dataset.selected).toBe('true')
+})
+
 it('supports list/card toggle, DetailDrawer open, ArrowDown/ArrowUp navigation and close in RecordCollectionView', async () => {
   const user = userEvent.setup()
 
@@ -340,6 +401,53 @@ it('renders StageKanbanBoard column counts, summaries, empty placeholder, and co
   expect(screen.queryByRole('button', { name: '移至下一阶段' })).toBeNull()
   const readonlyItem = board.querySelector('[data-slot="stage-kanban-item"]') as HTMLElement
   expect(readonlyItem.getAttribute('draggable')).toBeNull()
+})
+
+it('renders independent column summaries and bounded progress, including zero and omitted values', () => {
+  const columns = [
+    { id: 'a', title: '初步接触', summaryText: '60 万', secondarySummaryText: <b>加权 12 万</b>, progressPercent: 20 },
+    { id: 'b', title: '方案', secondarySummaryText: '待报价', progressPercent: 0 },
+    { id: 'c', title: '评审', progressPercent: -1 },
+    { id: 'd', title: '签约', progressPercent: 110 },
+    { id: 'e', title: '未知', progressPercent: NaN },
+    { id: 'f', title: '归档', summaryText: '原汇总' },
+  ]
+  render(<StageKanbanBoard columns={columns} items={[]} getItemId={String} getColumnId={String} />)
+  const lead = within(screen.getByRole('region', { name: '初步接触' }))
+  expect(lead.getByText('60 万')).toBeTruthy()
+  expect(lead.getByText('加权 12 万')).toBeTruthy()
+  expect(screen.getByText('待报价')).toBeTruthy()
+  expect(screen.getAllByRole('progressbar').map(el => el.getAttribute('aria-valuenow'))).toEqual(['20', '0', '0', '100'])
+  expect(lead.getByRole('progressbar', { name: '初步接触' }).querySelector('span')?.style.width).toBe('20%')
+  const legacy = screen.getByRole('region', { name: '归档' })
+  expect(within(legacy).getByText('原汇总')).toBeTruthy()
+  expect(legacy.querySelector('[data-slot="stage-kanban-column-secondary-summary"]')).toBeNull()
+  expect(within(legacy).queryByRole('progressbar')).toBeNull()
+})
+
+it('applies the board reveal default to cards and custom move controls without changing selection', () => {
+  const props = {
+    columns: KANBAN_COLUMNS, items: SAMPLE_ITEMS.slice(0, 1),
+    getItemId: (item: SampleOpportunity) => item.id, getColumnId: (item: SampleOpportunity) => item.stage,
+    onMoveItem: vi.fn(), onSelectItem: vi.fn(), selectedId: 'opp-1',
+  }
+  const { rerender } = render(<StageKanbanBoard {...props} />)
+  const card = screen.getByRole('button', { name: /opp-1/ })
+  expect(card.hasAttribute('data-reveal-actions')).toBe(false)
+  rerender(<StageKanbanBoard {...props} revealCardActionsOnHover />)
+  expect(card.dataset.revealActions).toBe('true')
+  expect(card.dataset.selected).toBe('true')
+  fireEvent.click(within(card).getByText('移至下一阶段'))
+  expect(props.onMoveItem).toHaveBeenCalledWith(SAMPLE_ITEMS[0], 'proposal')
+  expect(props.onSelectItem).not.toHaveBeenCalled()
+  rerender(<StageKanbanBoard {...props} revealCardActionsOnHover
+    getCardProps={item => ({ title: item.title, revealActionsOnHover: false })} />)
+  expect(card.hasAttribute('data-reveal-actions')).toBe(false)
+  rerender(<StageKanbanBoard {...props} revealCardActionsOnHover renderCard={item => <b>{item.title}</b>} />)
+  const wrapper = screen.getByText('移至下一阶段').closest('[data-slot="stage-kanban-item"]')
+  expect(wrapper?.getAttribute('data-reveal-actions')).toBe('true')
+  expect(wrapper?.getAttribute('data-selected')).toBe('true')
+  expect(wrapper?.textContent).toContain(SAMPLE_ITEMS[0]!.title)
 })
 
 it('renders StageStepper completed/current/upcoming/failed states and respects readonly vs interactive', async () => {

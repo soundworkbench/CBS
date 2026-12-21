@@ -93,6 +93,24 @@ it('navigates the filtered ledger in the drawer and keeps results in card mode',
   expect(within(screen.getByRole('dialog')).getByText('RD-110')).toBeTruthy()
 })
 
+it('shows eight opportunities, stage forecasts and only the applicable warnings', () => {
+  openLab('page=sample-b&theme=dark&density=compact')
+  const board = screen.getByRole('region', { name: '分阶段看板' })
+  expect(screen.getByText(/预计总额 352 万元 · 加权预测 208 万元/)).toBeTruthy()
+  expect(board.querySelectorAll('[data-slot="record-card"][data-reveal-actions="true"]')).toHaveLength(8)
+  expect(board.querySelectorAll('[data-slot="record-card-account"]')).toHaveLength(8)
+  expect(board.querySelectorAll('[data-slot="record-card-meta"]')).toHaveLength(24)
+  expect(board.querySelectorAll('[data-slot="record-card-next-activity"]')).toHaveLength(8)
+  expect(within(board).getAllByRole('img', { name: '重点' })).toHaveLength(3)
+  for (const label of ['未安排跟进', '跨部门卡点', '滞留 18 天', '逾期 06/20', '临期 06/24']) {
+    expect(within(board).getByText(label)).toBeTruthy()
+  }
+  expect(within(board).getAllByRole('progressbar').map(el => el.getAttribute('aria-valuenow')))
+    .toEqual(['20', '40', '70', '100'])
+  expect(within(board).getAllByText(/% · 加权/).map(el => el.textContent))
+    .toEqual(['20% · 加权 12 万元', '40% · 加权 48 万元', '70% · 加权 56 万元', '100% · 加权 92 万元'])
+})
+
 it('moves opportunities through both board and drawer callbacks and recalculates totals', () => {
   openLab('page=sample-b')
   const column = (name: string) => within(screen.getByRole('region', { name }))
@@ -100,6 +118,8 @@ it('moves opportunities through both board and drawer callbacks and recalculates
   fireEvent.click(column('需求确认').getAllByText('推进阶段')[0]!)
   expect(column('需求确认').queryByText(title)).toBeNull()
   expect(column('方案报价').getByText('162 万元')).toBeTruthy()
+  expect(column('方案报价').getByText('40% · 加权 64.8 万元')).toBeTruthy()
+  expect(screen.getByText(/加权预测 216.4 万元/)).toBeTruthy()
   fireEvent.click(column('方案报价').getByText(title))
   const steps = screen.getByRole('navigation', { name: '阶段进度' })
   expect(steps.querySelector('[aria-current="step"]')?.textContent).toContain('方案报价')
@@ -108,6 +128,8 @@ it('moves opportunities through both board and drawer callbacks and recalculates
   fireEvent.click(screen.getByRole('button', { name: '关闭' }))
   expect(column('商务评审').getByText(title)).toBeTruthy()
   expect(column('商务评审').getByText('122 万元')).toBeTruthy()
+  expect(column('商务评审').getByText('0 天')).toBeTruthy()
+  expect(screen.getByText(/加权预测 229 万元/)).toBeTruthy()
 })
 
 it('creates a local opportunity in the first column', () => {
@@ -118,6 +140,7 @@ it('creates a local opportunity in the first column', () => {
   fireEvent.click(screen.getByRole('button', { name: '创建商机' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(within(screen.getByRole('region', { name: '需求确认' })).getByText('压力检测台')).toBeTruthy()
+  expect(screen.getByText(/预计总额 388 万元 · 加权预测 215.2 万元/)).toBeTruthy()
 })
 
 it('renders the dashboard chart, table and a collapsible four-level blueprint', () => {
@@ -223,6 +246,9 @@ it('opens a review opportunity from a deep link and keeps stage, history and doc
   expect(location.search).not.toContain('drawer=')
   expect(location.search).toContain('theme=dark')
   expect(within(screen.getByRole('region', { name: '已签约' })).getByText('高温炉红外监测')).toBeTruthy()
+  expect(screen.queryByText('滞留 18 天')).toBeNull()
+  expect(screen.queryByText('跨部门卡点')).toBeNull()
+  expect(screen.queryByText('逾期 06/20')).toBeNull()
 })
 
 it('uses the same delivery scale in both charts and aligns the totals with all numeric columns', () => {
