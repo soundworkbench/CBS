@@ -132,6 +132,7 @@ it('registers localized search and counts the three open states across pages', a
     ['待审草稿', 'file-check', undefined],
     ['知识检索', 'book-open', undefined],
     ['认证指标', 'bar-chart-3', undefined],
+    ['设计组件', 'layers', undefined],
   ]);
   expect(await entry.searchAdapter!('  ')).toEqual([]);
   expect(request).not.toHaveBeenCalled();

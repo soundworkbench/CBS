@@ -51,6 +51,7 @@ it('registers platform in inset mode without duplicating shell pending counts', 
   expect(ontologyWorkbenchRegistration.layoutMode).toBe('inset');
   expect(ontologyWorkbenchRegistration.pendingCountAdapter).toBeUndefined();
   expect(ontologyWorkbenchRegistration.menus.length).toBeLessThanOrEqual(7);
+  expect(ontologyWorkbenchRegistration.menus).toHaveLength(7);
   expect(ontologyWorkbenchRegistration.menus.map((menu) => menu.path)).toEqual([
     '/platform',
     '/platform/conflicts',
@@ -58,7 +59,24 @@ it('registers platform in inset mode without duplicating shell pending counts', 
     '/platform/drafts',
     '/platform/knowledge',
     '/platform/metrics',
+    '/platform/components',
   ]);
+  const zhRegistration = platformRegistration('zh-CN');
+  expect(zhRegistration.menus).toHaveLength(7);
+  expect(zhRegistration.menus[6]).toMatchObject({
+    key: 'components',
+    label: '设计组件',
+    path: '/platform/components',
+    icon: 'layers',
+  });
+  const enRegistration = platformRegistration('en');
+  expect(enRegistration.menus).toHaveLength(7);
+  expect(enRegistration.menus[6]).toMatchObject({
+    key: 'components',
+    label: 'Design components',
+    path: '/platform/components',
+    icon: 'layers',
+  });
   expect(ontologyWorkbenchRegistration.settings).toEqual([
     expect.objectContaining({ key: 'audit', path: '/platform/audit', scope: 'workbench' }),
   ]);

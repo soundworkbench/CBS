@@ -22,6 +22,7 @@ export function platformRegistration(locale = organization.locale): WorkbenchReg
       { key: 'drafts', label: chinese ? '待审草稿' : words.drafts, path: '/platform/drafts', icon: 'file-check' },
       { key: 'knowledge', label: chinese ? '知识检索' : words.knowledge, path: '/platform/knowledge', icon: 'book-open' },
       { key: 'metrics', label: chinese ? '认证指标' : words.metrics, path: '/platform/metrics', icon: 'bar-chart-3' },
+      { key: 'components', label: chinese ? '设计组件' : words.components, path: '/platform/components', icon: 'layers' },
     ],
     settings: [
       { key: 'audit', label: words.audit, path: '/platform/audit', scope: 'workbench' },
