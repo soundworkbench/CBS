@@ -22,6 +22,8 @@ import {
 import { cn } from './utils'
 import { ViewModeToggle, type ViewMode } from './visual-primitives'
 
+export * from './heatmap-matrix'
+
 /* -------------------------------------------------------------------------- */
 /*  Shared helpers                                                            */
 /* -------------------------------------------------------------------------- */

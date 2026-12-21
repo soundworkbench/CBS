@@ -1138,3 +1138,118 @@ button.sw-rc-related-row:focus-visible {
   .sw-rc-files .sw-status-pill { grid-row: 2; grid-column: 2; justify-self: start; }
   .sw-rc-file-size { grid-row: 2; grid-column: 3; }
 }
+
+/* HeatmapMatrix */
+.sw-rc-heatmap {
+  --sw-heatmap-axis: 8rem;
+  font-variant-numeric: tabular-nums;
+}
+.sw-rc-heatmap h2 { margin: 0; font: inherit; text-wrap: balance; }
+.sw-rc-heatmap-description {
+  color: var(--sw-muted-text);
+  font-size: 13px;
+  font-weight: 400;
+}
+.sw-rc-heatmap h2 + .sw-rc-heatmap-description { margin-top: 4px; }
+.sw-rc-heatmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--sw-muted-text);
+}
+.sw-rc-heatmap-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.sw-rc-heatmap-legend span {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--sw-border);
+}
+
+.sw-rc-heatmap .sw-table-frame {
+  padding: 4px calc(var(--sw-card-toolbar-pad-x, 16px) - 4px) 10px;
+  scroll-padding-inline: calc(var(--sw-heatmap-axis) + 8px) 8px;
+}
+.sw-rc-heatmap .sw-table-frame table {
+  border-collapse: separate;
+  border-spacing: 4px;
+  table-layout: fixed;
+}
+.sw-rc-heatmap .sw-table-frame th {
+  white-space: normal;
+  background: var(--sw-surface);
+  text-align: center;
+  padding: 4px;
+}
+.sw-rc-heatmap .sw-table-frame th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  width: var(--sw-heatmap-axis);
+  text-align: start;
+  padding-inline-start: 0;
+  color: var(--sw-text);
+  font-size: 13px;
+}
+.sw-rc-heatmap small {
+  display: block;
+  color: var(--sw-muted-text);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 17px;
+}
+.sw-rc-heatmap .sw-table-frame tbody tr { background: var(--sw-surface); }
+.sw-rc-heatmap .sw-table-frame td { padding: 0; text-align: center; color: var(--sw-muted-text); }
+
+/* Use the same scale for swatches and cells. Keep text at full contrast. */
+.sw-rc-heatmap-color {
+  --sw-heatmap-ink: var(--sw-accent);
+  --sw-heatmap-weight: 4%;
+  background: color-mix(in srgb, var(--sw-heatmap-ink) var(--sw-heatmap-weight), var(--sw-surface));
+}
+.sw-rc-heatmap-color[data-tone="neutral"] { --sw-heatmap-ink: var(--sw-muted-text); }
+.sw-rc-heatmap-color[data-tone="info"] { --sw-heatmap-ink: var(--sw-info, var(--sw-accent)); }
+.sw-rc-heatmap-color[data-tone="success"] { --sw-heatmap-ink: var(--sw-success); }
+.sw-rc-heatmap-color[data-tone="warning"] { --sw-heatmap-ink: var(--sw-warning); }
+.sw-rc-heatmap-color[data-tone="danger"] { --sw-heatmap-ink: var(--sw-danger); }
+.sw-rc-heatmap-color[data-level="1"] { --sw-heatmap-weight: 12%; }
+.sw-rc-heatmap-color[data-level="2"] { --sw-heatmap-weight: 20%; }
+.sw-rc-heatmap-color[data-level="3"] { --sw-heatmap-weight: 29%; }
+.sw-rc-heatmap-color[data-level="4"] { --sw-heatmap-weight: 38%; }
+
+.sw-rc-heatmap-value {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--sw-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sw-rc-heatmap button { cursor: pointer; touch-action: manipulation; }
+.sw-rc-heatmap-value[data-selected] {
+  box-shadow: inset 0 0 0 2px var(--sw-accent);
+  font-weight: 700;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sw-rc-heatmap button:hover {
+    background: color-mix(in srgb, var(--sw-heatmap-ink) calc(var(--sw-heatmap-weight) - 3%), var(--sw-raised, var(--sw-surface)));
+    outline: 1px solid var(--sw-accent);
+    outline-offset: -1px;
+  }
+}
+.sw-rc-heatmap button:active { box-shadow: inset 0 0 0 2px var(--sw-text); }
+.sw-rc-heatmap button:focus-visible { outline: 2px solid var(--sw-text); outline-offset: 1px; }
