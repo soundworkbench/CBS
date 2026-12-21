@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { flattenBlueprintTree, evaluateLeafGateStatus } from '@soundworkbench/workbench-kit/blueprint';
+import { withBenchmarkOverlay } from '../../workbench-shell/src/server/blueprint-assets';
 import {
   serverBlueprintRegistry,
   serverMcpRegistry,
@@ -109,6 +113,69 @@ describe('planning shell boundaries', () => {
     unregister();
     expect(registry.countTools()).toBe(0);
     expect(registry.resolveTool('plan_list_lines', makeActor(['root']))).toEqual({ status: 'not_found' });
+  });
+
+  it('provides three text-only benchmarks with stable overlay IDs for every planning leaf', () => {
+    const prefixes: Record<string, string> = {
+      'annual-overview-matrix': 'annual-overview',
+      'annual-chapter-review': 'annual-review',
+      'targets-tier-board': 'targets-tier',
+      'targets-growth-board': 'targets-growth',
+      'architecture-waist-view': 'arch-waist',
+      'catalog-product-tree': 'catalog-tree',
+      'catalog-cbb-list': 'catalog-cbb',
+      'tech-tree-explorer': 'tech-tree',
+      'markets-landscape-matrix': 'markets-matrix',
+      'budget-sheet-workspace': 'budget-sheet',
+    };
+    const leaves = flattenBlueprintTree(planningBlueprintSpec.nodes).filter(item => item.isLeaf);
+    expect(leaves).toHaveLength(10);
+    expect(leaves.map(({ node }) => node.id).sort()).toEqual(Object.keys(prefixes).sort());
+    const ids = new Set<string>();
+    for (const { node } of leaves) {
+      const benchmarks = node.benchmarks ?? [];
+      expect(benchmarks.map(item => item.era)).toEqual(['gen1', 'gen2', 'gen3']);
+      for (const item of benchmarks) {
+        expect(Object.keys(item).sort()).toEqual(['era', 'id', 'product', 'summary']);
+        expect(item.id).toBe(`bm-${prefixes[node.id]}-${item.era}`);
+        expect(item.product.trim()).not.toBe('');
+        expect(item.summary.trim()).not.toBe('');
+        expect(JSON.stringify(item)).not.toMatch(/https?:\/\//i);
+        ids.add(item.id);
+      }
+    }
+    expect(ids.size).toBe(30);
+  });
+
+  it('merges a synthetic shell asset by matchId without changing the public blueprint', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'planning-blueprint-'));
+    try {
+      const directory = join(root, 'planning');
+      await mkdir(directory);
+      const leafId = 'annual-overview-matrix';
+      const matchId = 'bm-annual-overview-gen2';
+      await writeFile(join(directory, 'benchmarks-overlay.json'), JSON.stringify({
+        nodes: { [leafId]: [{ matchId, assetFile: 'sample.webp' }] },
+      }));
+      vi.stubEnv('WORKBENCH_BLUEPRINT_ASSETS_DIR', root);
+      const merged = await withBenchmarkOverlay(planningBlueprintSpec);
+      const benchmarks = (spec: typeof planningBlueprintSpec) =>
+        flattenBlueprintTree(spec.nodes).find(({ node }) => node.id === leafId)!.node.benchmarks!;
+      const original = benchmarks(planningBlueprintSpec);
+      expect(original[1]).not.toHaveProperty('imageUrl');
+      expect(benchmarks(merged)).toEqual([
+        original[0],
+        {
+          ...original[1],
+          id: matchId,
+          imageUrl: '/api/workbenchShell:blueprintAsset?workbench=planning&file=sample.webp',
+        },
+        original[2],
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('registers planning system blueprint with 7 L1 modules, atomic L4 leaves, 6 architecture blocks and clean unload', () => {

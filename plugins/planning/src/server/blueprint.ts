@@ -1,5 +1,6 @@
 import type {
   BlueprintAcceptanceContract,
+  BlueprintBenchmarkEvidence,
   BlueprintFeatureNode,
   BlueprintWorkbenchSpec,
 } from '@soundworkbench/workbench-kit/blueprint';
@@ -13,6 +14,7 @@ function leaf(
   summary: string,
   viewForm: string,
   tabs: string[],
+  benchmarks: Pick<BlueprintBenchmarkEvidence, 'id' | 'era' | 'product' | 'summary'>[],
   contract: BlueprintAcceptanceContract,
 ): BlueprintFeatureNode {
   return {
@@ -21,6 +23,7 @@ function leaf(
     summary,
     viewForm,
     tabs,
+    benchmarks,
     status: 'done',
     contract,
   };
@@ -67,6 +70,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '聚合展示公司与各产品线、销售、公研及职能单元的年度编制进度、达标/挑战目标及评审状态。',
                   '多页签总览台 + 数据表',
                   ['年度总览', '我的任务', '目标对照', '参考资料'],
+                  [
+                    {
+                      id: 'bm-annual-overview-gen1', era: 'gen1', product: 'Planisware Enterprise',
+                      summary: '企业级战略组合概览仪表盘，集中展示预算利用率、目标达成率与跨单元健康度清单。',
+                    },
+                    {
+                      id: 'bm-annual-overview-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '年度战略目标分解与价值矩阵视图，直观对齐组织目标、里程碑进度与责任单元。',
+                    },
+                    {
+                      id: 'bm-annual-overview-gen3', era: 'gen3', product: 'Linear',
+                      summary: '高密度战略倡议与跨团队项目健康度列表，快速定位延期与待确认项。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '正常态展示各规划单元进度、目标分层与快捷进入链接；支持在总览、我的任务、目标对照与参考资料页签间无闪烁切换。',
@@ -106,6 +123,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '按规划单元进入分章节工作区，支持表格行编辑、乐观锁保存、多角色章节确认与草稿提交评审。',
                   '分章节工作台 + 侧边目录',
                   ['章节目录', '草稿评审'],
+                  [
+                    {
+                      id: 'bm-annual-review-gen1', era: 'gen1', product: 'Sopheon Accolade',
+                      summary: '门控阶段交付件三栏协同控制台，支撑按章节提交、核验清单与评审状态流转。',
+                    },
+                    {
+                      id: 'bm-annual-review-gen2', era: 'gen2', product: '飞书项目 (Meegle)',
+                      summary: '可视化审批流泳道与右侧节点详情抽屉，清晰呈现多角色协同确认与驳回路径。',
+                    },
+                    {
+                      id: 'bm-annual-review-gen3', era: 'gen3', product: 'Linear',
+                      summary: '极简工作区文档与进展通报面板，融合结构化章节编辑与版本变更记录。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '支持按章节锚点定位、编辑受权表格单元格并在保存时校验修订号；只读角色仅可查阅完整长文与字段，隐藏写操作控件。',
@@ -152,6 +183,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '按规划单元查看与编辑三年滚动目标，区分用于对账预算的达标目标与用于激励的挑战目标，并联动趋势图。',
                   '双页签视图 + 网格图表',
                   ['三年目标', '增量路径'],
+                  [
+                    {
+                      id: 'bm-targets-tier-gen1', era: 'gen1', product: 'Sopheon Accolade',
+                      summary: '多方案投资组合情景对比与资源需求看板，支持达标与挑战多档目标并列推演。',
+                    },
+                    {
+                      id: 'bm-targets-tier-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '战略愿景与多年度核心指标体系画布，直观串联中长期目标与各业务线拆分。',
+                    },
+                    {
+                      id: 'bm-targets-tier-gen3', era: 'gen3', product: 'Linear',
+                      summary: '周期目标容量与燃起走势图，以等宽数字与清晰折线呈现滚动达成节奏。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '切换规划单元时同步刷新目标网格与趋势图，达标目标与挑战目标口径分离展示。',
@@ -191,6 +236,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '对比客户预测与各产品线三年目标差异，支持按关键字即时筛选并展示增量路径章节说明。',
                   '页签视图 + 对账表格',
                   ['三年目标', '增量路径'],
+                  [
+                    {
+                      id: 'bm-targets-growth-gen1', era: 'gen1', product: 'Planisware Enterprise',
+                      summary: '多代际战略路标与能力里程碑依赖视图，将增量举措与产品线目标紧密挂钩。',
+                    },
+                    {
+                      id: 'bm-targets-growth-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '跨产品组合战略举措时间轴与层级依赖链，直观追踪新增业务贡献与缺口。',
+                    },
+                    {
+                      id: 'bm-targets-growth-gen3', era: 'gen3', product: 'Linear',
+                      summary: '跨季度路线图时间轴视图，轻量展示各增量项目落地窗口与责任状态。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '支持按产品线或关键词筛选对账表，同年度汇总正确跳过缺失值。',
@@ -236,6 +295,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '展示公司级及产品线细腰架构，支持切换基线、负责人版本与差异对照，高亮新增、修改、移除与失效项。',
                   '拓扑图 + 版本切换栏',
                   ['公司架构', '产品线视图'],
+                  [
+                    {
+                      id: 'bm-arch-waist-gen1', era: 'gen1', product: 'Planisware Enterprise',
+                      summary: '跨层发布看板与显式依赖连线视图，支持复杂上下游映射关系联动高亮。',
+                    },
+                    {
+                      id: 'bm-arch-waist-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '自定义多维架构路标与依赖冲突标记，支持公司总览与单产线视图切换对照。',
+                    },
+                    {
+                      id: 'bm-arch-waist-gen3', era: 'gen3', product: 'Linear',
+                      summary: '多条件分面过滤与轻量聚焦视图，快速按状态、产品线与层级收敛拓扑节点。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '正确渲染行业、应用、产品族、产品平台、共享组件与技术层节点及连线，点击节点可查看关联产品数与估算信息。',
@@ -281,6 +354,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '按产品线展开产品类、系列和型号，点击型号弹出抽屉展示规格、本体关联与竞品对标，并直链 /plm 编辑入口。',
                   '树形台账 + 抽屉详情',
                   ['产品目录', 'CBB 货架'],
+                  [
+                    {
+                      id: 'bm-catalog-tree-gen1', era: 'gen1', product: 'Siemens Teamcenter Active Workspace',
+                      summary: '多级产品结构树浏览器与右侧配置详情抽屉，确保上下游只读引用同一产品正本。',
+                    },
+                    {
+                      id: 'bm-catalog-tree-gen2', era: 'gen2', product: '飞书项目 (Meegle)',
+                      summary: '多层级树形拆解视图与顶部筛选分组栏，清晰表达产品线、产品族与型号层级。',
+                    },
+                    {
+                      id: 'bm-catalog-tree-gen3', era: 'gen3', product: 'Linear',
+                      summary: '键盘优先全局快查与跨区瞬时跳转面板，支持从只读目录一键直达编辑正本。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '支持按产品线切换与关键字过滤产品树，点击型号展开抽屉并异步加载本体与研发关联数据。',
@@ -320,6 +407,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '只读展示产品工作台同步的公共构建模块清单，支持按编码、名称与关联料号快速检索。',
                   '筛选工具栏 + 数据表',
                   ['产品目录', 'CBB 货架'],
+                  [
+                    {
+                      id: 'bm-catalog-cbb-gen1', era: 'gen1', product: 'PTC Windchill PDMLink 13',
+                      summary: '标准件与公共积木分类选型浏览器，支持按规格属性与复用范围快速检索货架资产。',
+                    },
+                    {
+                      id: 'bm-catalog-cbb-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '多维透视清单报表视图，集中展示模块复用次数、支撑产品族与状态标签。',
+                    },
+                    {
+                      id: 'bm-catalog-cbb-gen3', era: 'gen3', product: 'Linear',
+                      summary: '高密度分组清单与快速条件过滤，兼顾清晰状态分层与零噪音空态恢复。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '支持通过 URL 查询参数 ?q=... 预填检索条件并高亮匹配项。',
@@ -364,6 +465,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '按技术领域与平台层级展示成熟度状态标签与关联 CBB，顶部提供直达 /plm/eng/reuse 的维护入口。',
                   '层级列表 + 状态标签',
                   ['技术树'],
+                  [
+                    {
+                      id: 'bm-tech-tree-gen1', era: 'gen1', product: 'Siemens Teamcenter Active Workspace',
+                      summary: '技术分类导航树与内嵌过滤详情面板，系统化呈现技术域、核心技术与共享平台。',
+                    },
+                    {
+                      id: 'bm-tech-tree-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '战略能力与技术平台多维画布，串联底层核心技术栈与上层产品规划路线。',
+                    },
+                    {
+                      id: 'bm-tech-tree-gen3', era: 'gen3', product: 'Linear',
+                      summary: '模块化工作区导航与跨系统归口直达，清晰区分规划只读消费与产品主数据维护。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '完整展示技术领域、技术平台与核心技术节点及对应状态胶囊，支持展开收起。',
@@ -408,6 +523,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '以固定首列与末列汇总的横向滚动矩阵展示一级/二级市场格，支持按产品线与覆盖缺口筛选并查看竞品明细。',
                   '二维矩阵表 + 详情抽屉',
                   ['一级矩阵', '二级细分'],
+                  [
+                    {
+                      id: 'bm-markets-matrix-gen1', era: 'gen1', product: 'Sopheon Accolade',
+                      summary: '新产品商业概况与市场竞品单页工作台，综合呈现目标细分市场规模、竞品与营收预测。',
+                    },
+                    {
+                      id: 'bm-markets-matrix-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '战略竞品档案与细分市场画像分析面板，支持单格竞品在位家数与覆盖缺口识别。',
+                    },
+                    {
+                      id: 'bm-markets-matrix-gen3', era: 'gen3', product: 'Linear',
+                      summary: '客户细分市场与合同营收追踪看板，快速过滤高价值空白缺口格并导出分析。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '准确展示全球规模、可服务规模、我方营收及覆盖缺口标记，与 MCP 只读工具口径完全一致。',
@@ -452,6 +581,20 @@ export const planningBlueprintSpec: BlueprintWorkbenchSpec = {
                   '按规划单元加载预算章节与科目明细，支持预算与费用包核对、保存阶段版本及查看年度评审队列。',
                   '分章节表格 + 评审队列',
                   ['预算填报', '评审队列'],
+                  [
+                    {
+                      id: 'bm-budget-sheet-gen1', era: 'gen1', product: 'Sopheon Accolade',
+                      summary: '战略组合财务全景与分单元预算/投入产出明细表，支撑多科目汇总与版本对比。',
+                    },
+                    {
+                      id: 'bm-budget-sheet-gen2', era: 'gen2', product: 'Aha! Roadmaps',
+                      summary: '投入产出价值评分卡与预算资源分配视图，辅助评审阶段量化资源倾斜依据。',
+                    },
+                    {
+                      id: 'bm-budget-sheet-gen3', era: 'gen3', product: 'Linear',
+                      summary: '集中式待审队列处理收件箱，清晰呈现待确认预算提交、驳回理由与审批闭环。',
+                    },
+                  ],
                   {
                     observableBehaviors: [
                       '按单元加载预算科目并支持受权编辑与保存阶段快照；保存写入后自动失效相关读缓存确保总览同步。',
