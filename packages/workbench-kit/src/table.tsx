@@ -28,7 +28,7 @@ export function TableFooter(props: React.ComponentPropsWithoutRef<'tfoot'>) {
   return <tfoot data-slot="table-footer" {...props} />
 }
 export function TableRow(props: React.ComponentPropsWithoutRef<'tr'>) {
-  return <tr data-slot="table-row" {...props} />
+  return <tr data-slot="table-row" data-interactive={props.onClick ? true : undefined} {...props} />
 }
 export function TableHead(props: React.ComponentPropsWithoutRef<'th'>) {
   return <th data-slot="table-head" {...props} />

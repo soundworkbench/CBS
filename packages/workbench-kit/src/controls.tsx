@@ -42,7 +42,7 @@ export function Label(props: React.ComponentPropsWithoutRef<'label'>) {
 }
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium disabled:pointer-events-none',
   {
     variants: {
       variant: {
@@ -156,7 +156,7 @@ export const SelectItem = React.forwardRef<HTMLDivElement, Choice.SelectItemProp
 )
 
 export type ChoiceOption<Value extends string> = { value: Value; label: string; disabled?: boolean }
-export interface SelectProps<Value extends string> {
+export interface SelectProps<Value extends string> extends Pick<Choice.SelectTriggerProps, 'aria-invalid' | 'aria-describedby'> {
   label: string
   value: Value
   options: readonly ChoiceOption<Value>[]
@@ -189,7 +189,9 @@ export function Select(props: SelectProps<string> | Choice.SelectProps) {
     {name && <input type="hidden" name={name} value={value} disabled={disabled} />}
     <Choice.unstable_Provider disabled={disabled} value={':' + value}
       onValueChange={next => onValueChange(next.slice(1))}>
-      <SelectTrigger id={id} aria-label={label}><SelectValue>{current?.label ?? label}</SelectValue></SelectTrigger>
+      <SelectTrigger id={id} aria-label={label} aria-invalid={props['aria-invalid']} aria-describedby={props['aria-describedby']}>
+        <SelectValue>{current?.label ?? label}</SelectValue>
+      </SelectTrigger>
       <SelectContent aria-labelledby={id}>
         {options.map(option => <SelectItem key={option.value} value={':' + option.value}
           data-value={option.value} disabled={option.disabled} textValue={option.label}>{option.label}</SelectItem>)}

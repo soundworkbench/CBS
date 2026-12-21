@@ -30,7 +30,7 @@ await build({
 })
 
 await writeFile(resolve(outdir, 'index.html'), `<!doctype html>
-<html lang="zh-CN" class="sw-shell-root" data-theme="light" data-density="comfortable">
+<html lang="zh-CN" class="sw-shell-root sw-lab-root" data-theme="light" data-density="comfortable">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">

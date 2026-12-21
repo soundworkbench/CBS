@@ -29,12 +29,12 @@ function Fields() {
   const invalid = !/^RD-\d{3}$/.test(code)
   return <div className="lab-pad lab-stack">
     <div className="lab-pair">
-      <label className="lab-field">项目名称
+      <label className="lab-field"><span>项目名称</span>
         <Input name="project" autoComplete="off" defaultValue="激光测距模块" />
       </label>
       <div className="lab-field">
         <Label htmlFor="kind">仪器类别</Label>
-        <Select id="kind" label="仪器类别" value={kind} onValueChange={setKind} options={[
+        <Select id="kind" name="kind" label="仪器类别" value={kind} onValueChange={setKind} options={[
           { value: 'optics', label: '光学测量' }, { value: 'signal', label: '信号分析' },
           { value: 'thermal', label: '温度校准' },
         ]} />
@@ -47,11 +47,11 @@ function Fields() {
           {invalid ? '请输入 RD- 和三位数字，如 RD-101' : '编号格式正确'}
         </span>
       </div>
-      <label className="lab-field">版本
+      <label className="lab-field"><span>版本</span>
         <Input disabled value="V1.2" name="revision" />
       </label>
     </div>
-    <label className="lab-field">验证说明
+    <label className="lab-field"><span>验证说明</span>
       <Textarea name="notes" rows={3} placeholder="记录量程、精度和环境温度…" />
     </label>
   </div>
@@ -98,7 +98,7 @@ export function Foundation() {
   return <>
     <PageHeader title="基础组件矩阵" description="对照同一组控件在不同主题、密度和交互状态下的表现。" />
     <div className="lab-pair">
-      <div className="lab-stack">
+      <div className="lab-stack lab-samples">
         <DataCard title="按钮" actions={<span className="lab-note" role="status">{pressed}</span>}>
           <div className="lab-pad lab-stack">
             {[false, true].map(disabled => <div className="lab-row" key={String(disabled)}>
@@ -133,7 +133,7 @@ export function Foundation() {
       <DataCard title="空数据"><WorkbenchEmpty message="暂无验证报告" /></DataCard>
       <DataCard title="加载失败">
         {retried
-          ? <div className="lab-row lab-pad" role="status">已恢复<Button variant="link" onClick={() => setRetried(false)}>再次模拟</Button></div>
+          ? <div className="sw-state" role="status">已恢复<Button variant="link" onClick={() => setRetried(false)}>再次模拟</Button></div>
           : <WorkbenchError message="报告读取失败" retryLabel="重试" onRetry={() => setRetried(true)} />}
       </DataCard>
       <DataCard title="无权限"><WorkbenchForbidden message="仅评审组可查看" /></DataCard>
