@@ -116,6 +116,31 @@ function fixture() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('MCP coverage and access guard', () => {
+  it('returns HTTP 200 for valid agent updates and preserves missing record and version errors', async () => {
+    const { call, tables } = fixture();
+    tables.rd_projects[0].source = 'native';
+    tables.rd_workflow_nodes = [{ id: 1, project_work_item_id: 'A', node_key: 'node_1_13' }];
+    const node = { project_id: 'A', node_key: '1.13' };
+    const write = 'ipd_deliverable_upsert';
+    const saved = await call(write, { ...node, deliverable_name: '说明书' });
+    expect(saved).toMatchObject({ status: 200, data: { node_key: 'node_1_13', lock_version: 1 } });
+    const update = { ...node, deliverable_id: String(saved.data.deliverable_id), lock_version: 1, content_markdown: '修订' };
+    expect(await call(write, update)).toMatchObject({ status: 200, data: { lock_version: 2, content_markdown: '修订' } });
+    expect(await call(write, { ...update, deliverable_id: 99 })).toMatchObject({
+      status: 404, body: { error: { data: { code: 'DELIVERABLE_NOT_FOUND' } } },
+    });
+    expect(await call('ipd_deliverables_list', { ...node, node_key: '4.10.2' })).toMatchObject({
+      status: 404, body: { error: { data: { code: 'NODE_NOT_FOUND' } } },
+    });
+    const upsert = 'ipd_project_context_upsert';
+    const slot = { project_id: 'A', slot_key: 'scope', content_markdown: '范围' };
+    expect(await call(upsert, slot)).toMatchObject({ status: 200, data: { version: 1 } });
+    expect(await call(upsert, slot)).toMatchObject({ status: 200, data: { version: 2 } });
+    expect(await call(upsert, { ...slot, version: 1 })).toMatchObject({
+      status: 409, body: { error: { data: { code: 'VERSION_CONFLICT' } } },
+    });
+  });
+
   it('covers every L2 entry and keeps the tool catalog unique and restricted', () => {
     const keys = RD_SHELL_DOMAIN.menus.flatMap(group => group.children.map(child => child.key));
     expect(keys).toHaveLength(22);

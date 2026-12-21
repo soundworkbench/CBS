@@ -155,27 +155,32 @@ export const engineeringTools = [
   }, bomQuery, engineeringBom),
 
   readTool({
-    name: 'eng_ecn_list', targetEntity: 'rd_plm_ecns', description: '按项目或产品查询变更原因、前后版本及会签进度。',
-  }, z.strictObject({ ...selectors, status: text.optional() }).refine(v => !!v.project_id !== !!v.product_code),
+    name: 'eng_ecn_list', targetEntity: 'rd_plm_ecns', description: '分页查询可见变更单，可按项目或产品及状态筛选。',
+  }, z.strictObject({
+    ...selectors, status: text.optional(), page: id.max(100000).default(1), limit: id.max(100).default(20),
+  }).refine(v => !(v.project_id && v.product_code)),
   async (db, input) => {
-    const { material, code } = await resolveProduct(db, input);
+    const { page, limit } = input;
+    const product = input.project_id || input.product_code ? await resolveProduct(db, input) : undefined;
     const visible = await projectScope(db)?.visible();
     const { items: all } = await listEcns(db);
-    const items = all.filter(e => {
+    const matches = all.filter(e => {
       if (input.status && input.status !== e.status) return false;
       if (e.feishuProjId) {
         if (visible && !visible.codes.has(e.feishuProjId)) return false;
         if (input.project_id) return e.feishuProjId === input.project_id;
       }
-      return !!code && e.changes.some(c => c.sap === code || c.sap === material);
-    }).map(e => ({
+      if (!product) return !visible || !!e.feishuProjId;
+      return !!product.code && e.changes.some(c => c.sap === product.code || c.sap === product.material);
+    });
+    const items = matches.slice((page - 1) * limit, page * limit).map(e => ({
       ecn_no: e.id, reason: e.title, status: e.status,
       changes: e.changes.map(c => ({ material_code: c.sap, operation: c.op, description: c.desc,
         before: c.fromRev ?? null, after: c.toRev ?? null })),
       signoffs: e.ccbSignoffs?.map(({ dept, decision }) => ({ dept, decision })),
       steps: e.steps.map(({ name, state }) => ({ name, state })),
     }));
-    return { items, total: items.length };
+    return { items, total: matches.length, page, limit };
   }),
 
   readTool({

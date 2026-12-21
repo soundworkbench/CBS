@@ -14,14 +14,23 @@ import { id, readTool, text, writeTool } from './domain-tool';
 const documents = 'rd_node_deliverables';
 const contexts = 'rd_ipd_project_contexts';
 const skills = 'rd_ipd_node_skills';
-const nodeSchema = z.strictObject({ project_id: text, node_key: text });
-const skillKey = { flow_template_code: text, node_key: text, skill_kind: z.enum(skillKinds) };
+
+export function normalizeNodeKey(raw: string) {
+  return /^\d+(?:\.\d+)+$/.test(raw) ? 'node_' + raw.replaceAll('.', '_') : raw;
+}
+
+const nodeKey = text.transform(normalizeNodeKey).pipe(text);
+const nodeSchema = z.strictObject({ project_id: text, node_key: nodeKey });
+const skillKey = { flow_template_code: text, node_key: nodeKey, skill_kind: z.enum(skillKinds) };
 const markdown = z.string().max(200_000);
 const version = z.int().min(0).max(2147483646).optional();
 const json = z.json().optional();
+const deliverableId = z.union([id, z.string().trim().regex(/^[1-9]\d{0,18}$/)
+  .refine(value => value.length < 19 || value <= '9223372036854775807')])
+  .transform(value => Number.isSafeInteger(Number(value)) ? Number(value) : value);
 const documentInput = z.strictObject({
   ...nodeSchema.shape, deliverable_name: text.optional(),
-  deliverable_id: z.union([id, z.string().regex(/^[1-9]\d{0,18}$/)]).optional(),
+  deliverable_id: deliverableId.optional(),
   content_markdown: markdown.optional(), artifact_url: z.url({ protocol: /^https?$/ }).max(2048).optional(),
   status: z.enum(deliverableStatuses).optional(), ai_draft_meta: json, lock_version: version,
 }).refine(value => !!value.deliverable_name !== !!value.deliverable_id);
@@ -92,7 +101,7 @@ function conflict(): never {
   throw new McpServiceError('VERSION_CONFLICT', 409, '记录版本不符，请重新读取后再提交');
 }
 
-// A missing version is create-only. Match the version in the UPDATE even after a locked read.
+// Only context slots may use the locked row's version when the caller omits it.
 async function save(db: Database, table: string, key: Row, patch: Row, expected: number | undefined,
   transaction: unknown, onCreate: Row = {}): Promise<Row> {
   const model = requireCollection(db, table).model;
@@ -110,10 +119,12 @@ async function save(db: Database, table: string, key: Row, patch: Row, expected:
     }
   }
   const current = toPlainRow(matches[0]);
-  if (!expected || expected !== current[column]) conflict();
-  const values = { ...patch, [column]: expected + 1 };
+  const revision = Number(current[column]);
+  if (!Number.isInteger(revision) || revision < 1 || revision >= 2147483647) conflict();
+  if (expected === undefined ? table !== contexts : expected !== revision) conflict();
+  const values = { ...patch, [column]: revision + 1 };
   const [updated] = await model.update(values, {
-    where: { ...key, id: current.id, [column]: expected }, transaction,
+    where: { ...key, id: current.id, [column]: revision }, transaction,
   });
   if (updated !== 1) conflict();
   return { ...current, ...values };
@@ -207,11 +218,12 @@ export const ipdReviewEventTools = [
     targetEntity: agentEvents,
   }, z.strictObject({
     since_cursor: cursor.default(0), project_id: text.optional(), event_types: z.array(text).min(1).max(50).optional(),
-    limit: id.max(100).default(20),
-  }), async (db, { since_cursor, project_id, event_types, limit }) => {
+    node_key: nodeKey.optional(), limit: id.max(100).default(20),
+  }), async (db, { since_cursor, project_id, node_key, event_types, limit }) => {
+    if (project_id && node_key) await nodeRows(db, project_id, node_key);
     const rows = await requireCollection(db, agentEvents).model.findAll({
       where: { acked_at: null, id: { [Symbol.for('gt')]: since_cursor },
-        ...(project_id && { project_id }), ...(event_types && { event_type: event_types }) },
+        ...(project_id && { project_id }), ...(node_key && { node_key }), ...(event_types && { event_type: event_types }) },
       order: [['id', 'ASC']], limit,
     });
     const items = rows.map(toPlainRow).map(({ id, project_id, node_key, event_type, payload_json, created_at }) =>
@@ -243,7 +255,7 @@ export const ipdReviewEventTools = [
 export const ipdAgentTools = [
   readTool({
     name: 'ipd_deliverables_list', description: '列出项目或节点的已存交付件和待起草项。', targetEntity: documents,
-  }, z.strictObject({ project_id: text, node_key: text.optional() }), async (db, { project_id, node_key }) => {
+  }, nodeSchema.partial({ node_key: true }), async (db, { project_id, node_key }) => {
     const project = await projectRow(db, project_id);
     const nodes = await nodeRows(db, project_id, node_key);
     const items = await listDocuments(db, project, nodes, project_id, node_key);
@@ -283,7 +295,7 @@ export const ipdAgentTools = [
   }),
 
   writeTool({
-    name: 'ipd_project_context_upsert', description: '保存项目定稿基线，更新时传入当前 version。',
+    name: 'ipd_project_context_upsert', description: '保存项目定稿基线，省略 version 时递增当前版本，传入时校验版本。',
     targetEntity: contexts, invalidateNamespaces: ['ipd', 'projects'],
   }, z.strictObject({
     project_id: text, slot_key: text, content_markdown: markdown.optional(), payload_json: json, version,

@@ -54,6 +54,19 @@ async function mount() {
 }
 
 describe('RD tools in the shared MCP gateway', () => {
+  it('accepts empty ECN filters through the qualified name and alias without leaking foreign projects', async () => {
+    const { db, call } = await mount();
+    db._tables.set('rd_projects', [{ id: 1, work_item_id: 'A', owner_user_id: '7' }]);
+    db._tables.set('rd_plm_ecns', [
+      { id: 1, ecn_no: 'E1', feishu_proj_id: 'A' }, { id: 2, ecn_no: 'E2', feishu_proj_id: 'B' },
+    ]);
+    for (const name of ['rd_eng_ecn_list', 'eng_ecn_list']) {
+      expect(await call(actor('rd_member'), name, {})).toMatchObject({
+        total: 1, page: 1, limit: 20, items: [{ ecn_no: 'E1' }],
+      });
+    }
+  });
+
   it('mounts once, resolves every original name and unregisters on disable and removal', async () => {
     const { app, plugin, registry } = await mount();
     expect(app._resources.get('rdWorkbench')?.mcp).toBeTypeOf('function');

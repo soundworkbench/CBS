@@ -64,6 +64,84 @@ async function setup() {
 }
 
 describe('IPD 节点 MCP', () => {
+  it.each(['1.13', '4.10.2'])('uses the same node for %s and its canonical key across the agent tools', async number => {
+    const { call, model } = await setup();
+    const node_key = 'node_' + number.replaceAll('.', '_');
+    const ref = { project_work_item_id: 'A', node_key };
+    await model('rd_workflow_nodes').create(ref);
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'check', title: '核验', sort_order: 1 });
+    const input = { project_id: 'A', node_key: number };
+    await call('ipd_node_skill_upsert', { ...skill, node_key: number }, ['rd_pmo']);
+    expect(await call('ipd_node_skills_list', { node_key: number })).toMatchObject({ items: [{ node_key }] });
+    const doc = await call('ipd_deliverable_upsert', { ...draft, ...input, status: 'submitted' });
+    expect(doc.node_key).toBe(node_key);
+    expect(await call('ipd_deliverables_list', input)).toMatchObject({ items: [doc] });
+    expect(await call('ipd_review_criteria_get', input)).toMatchObject({ items: [{ title: '核验' }] });
+    expect(await call('ipd_node_task_pack_get', input)).toMatchObject({
+      node_key, deliverables: [doc], node_skills: [{ node_key }], review_criteria: [{ title: '核验' }],
+    });
+    const review = { ...input, run_id: 'run', verdict_suggestion: 'ready', summary_markdown: '完成', findings: [] };
+    const saved = await call('ipd_review_findings_submit', review);
+    expect(saved.node_key).toBe(node_key);
+    expect(await call('ipd_review_findings_submit', { ...review, node_key })).toEqual(saved);
+    await call('ipd_deliverable_upsert', { ...draft, status: 'submitted' });
+    expect(await call('ipd_events_poll', input)).toMatchObject({ items: [{ node_key }] });
+    await expect(call('ipd_node_task_pack_get', { ...input, node_key: '1.13x' }))
+      .rejects.toMatchObject({ status: 404, code: 'NODE_NOT_FOUND' });
+  });
+
+  it('updates numeric and bigint document ids without changing their project, node or name', async () => {
+    const { call, rows } = await setup();
+    const name = 'ipd_deliverable_upsert';
+    const saved = await call(name, draft);
+    const update = { ...node, deliverable_id: String(saved.deliverable_id), lock_version: 1, content_markdown: '修订' };
+    expect(await call(name, update)).toMatchObject({ ...saved, content_markdown: '修订', lock_version: 2 });
+    await expect(call(name, update)).rejects.toMatchObject({ status: 409 });
+    const large = '9007199254740993';
+    rows('rd_node_deliverables')[0].id = large;
+    await expect(call(name, { ...update, deliverable_id: '9007199254740992', lock_version: 2 }))
+      .rejects.toMatchObject({ status: 404, code: 'DELIVERABLE_NOT_FOUND' });
+    expect(await call(name, { ...update, deliverable_id: large, lock_version: 2 }))
+      .toMatchObject({ deliverable_id: large, lock_version: 3, deliverable_name: draft.deliverable_name });
+    await expect(call(name, { ...update, deliverable_id: '9223372036854775808' }))
+      .rejects.toMatchObject({ status: 400, code: 'INVALID_INPUT' });
+    expect(rows('rd_node_deliverables')).toHaveLength(1);
+  });
+
+  it('increments an omitted context version under lock and detects stale writes', async () => {
+    const { call, rows, model } = await setup();
+    const name = 'ipd_project_context_upsert';
+    const first = await call(name, context);
+    expect(first.version).toBe(1);
+    const patch = { ...context, content_markdown: '新范围' };
+    expect(await call(name, patch)).toMatchObject({ ...patch, id: first.id, version: 2 });
+    for (const version of [0, 1]) {
+      await expect(call(name, { ...context, version })).rejects.toMatchObject({ status: 409 });
+    }
+    const update = vi.spyOn(model('rd_ipd_project_contexts'), 'update').mockResolvedValueOnce([0]);
+    await expect(call(name, context)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    expect(update.mock.calls[0][1]).toMatchObject({
+      where: { id: first.id, project_id: 'A', slot_key: 'scope', version: 2 }, transaction: expect.anything(),
+    });
+    expect(rows('rd_ipd_project_contexts')).toMatchObject([{ ...patch, version: 2 }]);
+  });
+
+  it('paginates ECNs after membership filtering for both names with no selectors', async () => {
+    const { call, model } = await setup();
+    for (let i = 1; i <= 21; i++) {
+      await model('rd_plm_ecns').create({ ecn_no: 'E' + i, feishu_proj_id: 'A', title: '修订' });
+    }
+    await model('rd_plm_ecns').create({ ecn_no: 'hidden', feishu_proj_id: 'B', title: '其他项目' });
+    await model('rd_plm_ecns').create({ ecn_no: 'unassigned', title: '未分配' });
+    const page = await call('eng_ecn_list', {});
+    expect(page).toMatchObject({ page: 1, limit: 20, total: 21 });
+    expect(page.items.map((e: { ecn_no: string }) => e.ecn_no)).toEqual(Array.from({ length: 20 }, (_, i) => 'E' + (21 - i)));
+    expect(await call('rd_eng_ecn_list', {})).toEqual(page);
+    expect(await call('eng_ecn_list', { page: 2 })).toMatchObject({ total: 21, items: [{ ecn_no: 'E1' }] });
+    expect(await call('eng_ecn_list', { limit: 1 }, ['admin'])).toMatchObject({ total: 23, items: [{ ecn_no: 'unassigned' }] });
+    await expect(call('eng_ecn_list', { project_id: 'A', product_code: 'MAT-1' })).rejects.toMatchObject({ status: 400 });
+  });
+
   it('records one independent review per run without changing the document, human decision or checklist', async () => {
     const { call, rows, model } = await setup();
     await call('ipd_deliverable_upsert', draft);
