@@ -241,7 +241,7 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
       <DialogContent className="sw-modal sw-mcp-dialog sw-admin-dialog" showCloseButton={false}
         onCloseAutoFocus={e => { e.preventDefault(); trigger.current?.focus(); }}>
         <DialogHeader className="sw-mcp-header">
-          <div className="sw-mcp-title-row"><ShieldCheck size={18} strokeWidth={1.8} aria-hidden /><DialogTitle>{t('工作台管理中心', 'Admin center')}</DialogTitle></div>
+          <div className="sw-mcp-title-row"><ShieldCheck size={18} strokeWidth={1.8} aria-hidden /><DialogTitle>{t('系统管理', 'System admin')}</DialogTitle></div>
           <DialogDescription>{t('管理跨工作台成员权限、OIDC 动态登录白名单、安全审计和问题反馈。', 'Manage roles, allowlist, audit and feedback.')}</DialogDescription>
         </DialogHeader>
         <DialogClose className="sw-modal-close" aria-label={t('关闭', 'Close')}><X size={16} aria-hidden /></DialogClose>

@@ -30,7 +30,7 @@ function openFeedback() {
   const trigger = el('.sw-nav-user');
   fireEvent.click(trigger);
   const entry = button('问题反馈');
-  expect(entry.previousElementSibling?.textContent).toBe('系统蓝图');
+  expect(entry.previousElementSibling?.textContent).toBe('MCP 接入');
   expect(entry.querySelector('.lucide-message-square-plus')).toBeTruthy();
   fireEvent.click(entry);
   expect(screen.getByRole('dialog', { name: '问题反馈' })).toBeTruthy();

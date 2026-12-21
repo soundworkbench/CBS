@@ -41,12 +41,14 @@ it('renders one deduplicated inset header and a single-row SidebarFooter user me
   await user.click(el('.sw-nav-user'));
   const menu = el('[role="dialog"].sw-user-menu');
   expect(menu.dataset.side).toBe('top');
-  expect(menu.querySelector('[data-slot="settings-group"][data-section="admin"]')).toBeNull();
-  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  expect(menu.querySelector('[data-slot="settings-group"][data-section="personal"]')).not.toBeNull();
+  expect(menu.querySelector('[data-slot="settings-group"][data-section="governance"]')).not.toBeNull();
+  expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(4);
   expect(menu.querySelector('.sw-user-menu-role')).toBeNull();
   expect(menu.querySelector('.sw-user-menu-identity span')?.textContent).toBe('Research Workbench · Member');
   expect(menu.querySelector('.lucide-chevron-right')).toBeNull();
-  expect(menu.querySelectorAll('[data-section="tools"] [data-slot="settings-list-item"]')).toHaveLength(4);
+  expect(menu.querySelectorAll('[data-section="personal"] [data-slot="settings-list-item"]')).toHaveLength(3);
+  expect(menu.querySelectorAll('[data-section="governance"] [data-slot="settings-list-item"]')).toHaveLength(1);
   expect(menu.querySelector('.sw-signout')).toBeTruthy();
 });
 
@@ -190,8 +192,10 @@ it('renders full Chinese shell labels when runtime locale is zh-CN', async () =>
   for (const name of ['跟随系统', '浅色', '深色']) {
     expect(themes.getByRole('tab', { name, selected: name === '浅色' }).title).toBe(name);
   }
-  expect(el('.sw-user-menu').textContent).toContain('偏好设置');
-  expect(el('.sw-user-menu').textContent).not.toContain('默认首页');
+  expect(el('.sw-user-menu [data-section="personal"]').getAttribute('aria-label')).toBe('我的工具');
+  expect(el('.sw-user-menu [data-section="governance"]').getAttribute('aria-label')).toBe('工作台与治理');
+  expect(el('.sw-user-menu').textContent).toContain('默认首页');
+  expect(el('.sw-user-menu').textContent).not.toContain('偏好设置');
   expect(el('.sw-user-menu .sw-signout').textContent).toBe('退出登录');
   await user.keyboard('{Escape}');
 

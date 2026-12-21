@@ -57,4 +57,9 @@ describe('user menu styles', () => {
     const signoutHoverRule = ruleBody('.sw-shell-root .sw-signout:hover,\n.sw-shell-root .sw-signout:focus-visible');
     expect(signoutHoverRule).toMatch(/color:\s*var\(--destructive,\s*var\(--sw-danger\)\)/);
   });
+
+  it('suppresses non-keyboard focus outline on user menu items while keeping focus-visible styling', () => {
+    const focusRule = ruleBody('.sw-shell-root .sw-user-menu-link:focus:not(:focus-visible)');
+    expect(focusRule).toMatch(/outline:\s*none/);
+  });
 });
