@@ -5,12 +5,13 @@ import {
   ChevronRight,
   MoreHorizontal,
   Plus,
+  Search,
   User,
   X,
 } from 'lucide-react'
-import { Button } from './controls'
+import { Button, Input } from './controls'
 import { EmptyState } from './feedback'
-import { DetailDrawer, type DetailDrawerProps } from './interaction-patterns'
+import { BatchActionBar, type BatchActionBarProps, DetailDrawer, type DetailDrawerProps } from './interaction-patterns'
 import { StatusPill, type StatusPillProps } from './status-pill'
 import {
   DropdownMenu,
@@ -50,7 +51,7 @@ function renderRecordStatus(status: RecordStatusValue): React.ReactNode {
 }
 
 function isInteractiveDescendant(target: EventTarget | null, container: HTMLElement): boolean {
-  if (!(target instanceof HTMLElement)) return false
+  if (!(target instanceof Element)) return false
   const interactive = target.closest('button, a, input, select, textarea, [role="menuitem"], [data-slot="record-card-actions"]')
   return interactive !== null && interactive !== container
 }
@@ -139,7 +140,7 @@ export function RecordCard({
         <div className="sw-rc-card-head" data-slot="record-card-head">
           <div className="sw-rc-card-meta-row">
             {code != null && (
-              <span className="sw-rc-code" data-slot="record-card-code">
+              <span className="sw-rc-code" translate="no" data-slot="record-card-code">
                 {code}
               </span>
             )}
@@ -508,27 +509,12 @@ export function RecordCollectionView<T>({
 
       {hasDetailDrawer && (
         <DetailDrawer
+          {...drawerProps}
           open={Boolean(selectedItem)}
           onOpenChange={nextOpen => {
             if (!nextOpen) handleCloseDrawer()
           }}
           title={drawerProps?.title ?? ''}
-          description={drawerProps?.description}
-          code={drawerProps?.code}
-          status={drawerProps?.status}
-          fullDetailHref={drawerProps?.fullDetailHref}
-          onOpenFullDetail={drawerProps?.onOpenFullDetail}
-          fullDetailLabel={drawerProps?.fullDetailLabel}
-          closeLabel={drawerProps?.closeLabel}
-          size={drawerProps?.size}
-          dirty={drawerProps?.dirty}
-          dirtyConfirmTitle={drawerProps?.dirtyConfirmTitle}
-          dirtyConfirmDescription={drawerProps?.dirtyConfirmDescription}
-          dirtyConfirmActionLabel={drawerProps?.dirtyConfirmActionLabel}
-          dirtyConfirmCancelLabel={drawerProps?.dirtyConfirmCancelLabel}
-          headerExtra={drawerProps?.headerExtra}
-          footer={drawerProps?.footer}
-          className={drawerProps?.className}
           onPrev={handlePrev}
           onNext={handleNext}
         >
@@ -739,21 +725,51 @@ export function StageKanbanBoard<T>({
                     && nextColumn != null
                     && (!canMoveItem || canMoveItem(item, nextColumn.id))
 
-                  const cardElement = renderCard ? (
-                    renderCard(item, { selected, column, onSelect: handleSelect })
-                  ) : getCardProps ? (
-                    <RecordCard
-                      {...getCardProps(item)}
-                      selected={selected}
-                      onClick={onSelectItem ? handleSelect : undefined}
-                    />
-                  ) : (
-                    <RecordCard
-                      title={id}
-                      selected={selected}
-                      onClick={onSelectItem ? handleSelect : undefined}
-                    />
-                  )
+                  const controls = canMove && moveTargets.length > 0 ? (
+                    <div
+                      className="sw-rc-kanban-item-controls"
+                      data-slot="stage-kanban-move-controls"
+                      onClick={event => event.stopPropagation()}
+                    >
+                      {canMoveNext && nextColumn && (
+                        <button
+                          type="button"
+                          className="sw-rc-kanban-move-btn"
+                          data-slot="stage-kanban-move-next"
+                          onClick={() => triggerMove(item, nextColumn.id)}
+                        >
+                          <span>{moveNextLabel}</span>
+                          <ArrowRight size={14} aria-hidden />
+                        </button>
+                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={moveToLabel}
+                            title={moveToLabel}
+                            className="sw-rc-kanban-move-btn"
+                            data-slot="stage-kanban-move-menu-trigger"
+                          >
+                            <MoreHorizontal size={16} aria-hidden />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {moveTargets.map(target => (
+                            <DropdownMenuItem
+                              key={target.id}
+                              data-slot="stage-kanban-move-option"
+                              data-target-column={target.id}
+                              onSelect={() => triggerMove(item, target.id)}
+                            >
+                              {target.title}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  ) : null
+                  const card: RecordCardProps = !renderCard && getCardProps ? getCardProps(item) : { title: id }
 
                   return (
                     <div
@@ -785,50 +801,18 @@ export function StageKanbanBoard<T>({
                           : undefined
                       }
                     >
-                      {cardElement}
-                      {canMove && moveTargets.length > 0 && (
-                        <div
-                          className="sw-rc-kanban-item-controls"
-                          data-slot="stage-kanban-move-controls"
-                          onClick={event => event.stopPropagation()}
-                        >
-                          {canMoveNext && nextColumn && (
-                            <button
-                              type="button"
-                              className="sw-rc-kanban-move-btn"
-                              data-slot="stage-kanban-move-next"
-                              onClick={() => triggerMove(item, nextColumn.id)}
-                            >
-                              <span>{moveNextLabel}</span>
-                              <ArrowRight size={12} aria-hidden />
-                            </button>
-                          )}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button
-                                type="button"
-                                aria-label={moveToLabel}
-                                title={moveToLabel}
-                                className="sw-rc-kanban-move-btn"
-                                data-slot="stage-kanban-move-menu-trigger"
-                              >
-                                <MoreHorizontal size={13} aria-hidden />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              {moveTargets.map(target => (
-                                <DropdownMenuItem
-                                  key={target.id}
-                                  data-slot="stage-kanban-move-option"
-                                  data-target-column={target.id}
-                                  onSelect={() => triggerMove(item, target.id)}
-                                >
-                                  {target.title}
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
+                      {renderCard ? (
+                        <>
+                          {renderCard(item, { selected, column, onSelect: handleSelect })}
+                          {controls}
+                        </>
+                      ) : (
+                        <RecordCard
+                          {...card}
+                          selected={selected}
+                          onClick={onSelectItem ? handleSelect : undefined}
+                          actions={controls ? <>{card.actions}{controls}</> : card.actions}
+                        />
                       )}
                     </div>
                   )
@@ -1082,4 +1066,101 @@ export function RelatedRecordsSection({
       )}
     </section>
   )
+}
+
+export interface FilterBarProps {
+  search: string
+  onSearchChange(value: string): void
+  searchLabel?: string
+  placeholder?: string
+  filters?: React.ReactNode
+  quickFilters?: readonly {
+    id: string
+    label: React.ReactNode
+    count?: number
+    selected: boolean
+    onClick(): void
+  }[]
+  /** Total active conditions, including the search and quick filters. */
+  activeCount: number
+  onReset(): void
+  className?: string
+}
+
+export function FilterBar({
+  search, onSearchChange, searchLabel = '搜索记录', placeholder = '搜索记录…',
+  filters, quickFilters, activeCount, onReset, className,
+}: FilterBarProps) {
+  return <div role="search" aria-label={searchLabel} data-slot="filter-bar" className={cn('sw-rc-filter', className)}>
+    <label className="sw-rc-search">
+      <Search size={16} aria-hidden />
+      <Input type="search" name="search" aria-label={searchLabel} autoComplete="off" spellCheck={false}
+        placeholder={placeholder} value={search} onChange={event => onSearchChange(event.target.value)} />
+    </label>
+    {filters}
+    {quickFilters?.map(({ id, label, count, selected, onClick }) =>
+      <button key={id} type="button" className="sw-rc-chip" aria-pressed={selected} onClick={onClick}>
+        {label}{count != null && <span>{count}</span>}
+      </button>)}
+    <Button variant="ghost" size="sm" onClick={onReset} disabled={!activeCount} aria-label="重置"
+      aria-description={activeCount ? `已激活 ${activeCount} 个条件` : undefined}>
+      重置{activeCount > 0 && <span>({activeCount})</span>}
+    </Button>
+  </div>
+}
+
+export type BulkActionBarProps = BatchActionBarProps
+
+export function BulkActionBar({ selectedCount, onClear, className, ...props }: BulkActionBarProps) {
+  const visible = selectedCount > 0
+  React.useEffect(() => {
+    if (!visible) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      event.preventDefault()
+      onClear()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, onClear])
+
+  return <BatchActionBar selectedCount={selectedCount} onClear={onClear} clearLabel="清除选择"
+    selectedLabel={count => <span aria-live="polite" aria-atomic="true">已选 {count} 项</span>}
+    className={cn('sw-rc-bulk', className)} {...props} />
+}
+
+const timelineLabels = {
+  approved: '已通过', pending: '待审批', rejected: '已驳回', comment: '跟进', info: '动态',
+}
+
+export interface TimelineItem {
+  id: string
+  status: keyof typeof timelineLabels
+  actor: React.ReactNode
+  role?: React.ReactNode
+  time: string
+  dateTime?: string
+  detail: React.ReactNode
+}
+
+export interface TimelineListProps {
+  items: readonly TimelineItem[]
+  label?: string
+  className?: string
+}
+
+export function TimelineList({ items, label = '活动记录', className }: TimelineListProps) {
+  return <ol aria-label={label} data-slot="timeline-list" className={cn('sw-rc-timeline', className)}>
+    {items.map(({ id, status, actor, role, time, dateTime, detail }) =>
+      <li key={id} data-status={status}>
+        <div className="sw-rc-event">
+          <strong>{actor}</strong>
+          {role != null && <span className="sw-rc-tag">{role}</span>}
+          <span className="sw-rc-event-status">{timelineLabels[status]}</span>
+          <time dateTime={dateTime}>{time}</time>
+        </div>
+        <div className="sw-rc-event-detail">{detail}</div>
+      </li>)}
+  </ol>
 }

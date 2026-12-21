@@ -1,6 +1,6 @@
 import * as React from 'react'
 import {
-  DataCard, PageHeader, StatusPill, Table, TableBody, TableCell, TableHead, TableHeader,
+  DataCard, PageHeader, StatusPill, Table, TableBody, TableCell, TableFooter, TableHead, TableHeader,
   TableRow, WorkbenchStatCard, WorkbenchStatGrid, WorkbenchTabs,
 } from '../src/patterns'
 import { SystemBlueprintView, type BlueprintWorkbenchSpec } from '../src/blueprint'
@@ -49,38 +49,59 @@ const lines = [
   { title: '精密传感', plan: 20, delivered: 20 },
 ]
 
+const totals = lines.reduce((sum, row) => ({
+  plan: sum.plan + row.plan, delivered: sum.delivered + row.delivered,
+}), { plan: 0, delivered: 0 })
+
+function DeliveryCells({ plan, delivered }: { plan: number; delivered: number }) {
+  return <>
+    <TableCell align="right">{plan}</TableCell>
+    <TableCell align="right">{delivered}</TableCell>
+    <TableCell align="right">{(100 * delivered / plan).toFixed(1)}%</TableCell>
+    <TableCell>{delivered === plan ? <StatusPill tone="ok">达标</StatusPill>
+      : <StatusPill tone="warn">差 {plan - delivered} 台</StatusPill>}</TableCell>
+  </>
+}
+
 export function Dashboard() {
   const [chart, setChart] = React.useState<'bar' | 'line'>('bar')
   return <>
     <PageHeader title="经营驾驶舱" eyebrow="样例 C · 2026 年 6 月" description="工业仪器交付月报" />
     <WorkbenchStatGrid>
-      <WorkbenchStatCard icon={Briefcase} label="签约金额" value="328 万元" description="本月新增 12 单" />
-      <WorkbenchStatCard icon={Boxes} label="实际交付" value="114 台" description="较上月增加 10 台" />
-      <WorkbenchStatCard icon={BarChart3} label="计划达成率" value="95.0%" description="月度目标 120 台" />
-      <WorkbenchStatCard icon={ClipboardCheck} label="待交付" value="6 台" description="涉及 2 条产品线" />
+      <WorkbenchStatCard icon={Briefcase} label="签约金额" value="328 万元"
+        description={<><StatusPill tone="neutral">新增 12 单</StatusPill>本月签约</>} />
+      <WorkbenchStatCard icon={Boxes} label="实际交付" value="114 台"
+        description={<><StatusPill tone="ok">+10 台</StatusPill>上月交付 104 台</>} />
+      <WorkbenchStatCard icon={BarChart3} label="计划达成率" value="95.0%"
+        description={<><StatusPill tone="warn">差 5.0%</StatusPill>计划 120 台</>} />
+      <WorkbenchStatCard icon={ClipboardCheck} label="待交付" value="6 台"
+        description={<><StatusPill tone="warn">2 条产品线</StatusPill>尚未达标</>} />
     </WorkbenchStatGrid>
-    <div className="lab-pair">
+    <div className="lab-pair lab-delivery">
       <DataCard title="上半年交付趋势（台）" actions={
         <WorkbenchTabs<'bar' | 'line'> label="图表类型" value={chart} onChange={setChart}
           items={[{ key: 'bar', label: '柱状' }, { key: 'line', label: '折线' }]} />}>
         <div className="lab-pad">
-          <WorkbenchTrendChart type={chart} label="月度交付量" data={months} height={184}
-            series={[{ key: 'plan', label: '计划' }, { key: 'delivered', label: '实际' }]} />
+          <WorkbenchTrendChart type={chart} label="月度交付量" data={months} height={184} yTicks={[0, 40, 80, 120]}
+            series={[{ key: 'plan', label: '计划', colorVar: '--sw-accent' }, { key: 'delivered', label: '实际' }]} />
         </div>
       </DataCard>
-      <DataCard title="本月产品线明细" footerSummary="合计交付 114 / 120 台">
+      <DataCard title="本月产品线明细">
         <Table aria-label="各产品线交付量">
           <TableHeader><TableRow>
-            {['产品线', '计划', '实际', '达成率', '进度'].map(title => <TableHead key={title} scope="col">{title}</TableHead>)}
+            <TableHead scope="col">产品线</TableHead>
+            {['计划', '实际', '达成率'].map(title => <TableHead key={title} scope="col" align="right">{title}</TableHead>)}
+            <TableHead scope="col">进度</TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {lines.map(({ title, plan, delivered }) => <TableRow key={title}>
-              <TableCell>{title}</TableCell><TableCell>{plan}</TableCell><TableCell>{delivered}</TableCell>
-              <TableCell>{(100 * delivered / plan).toFixed(1)}%</TableCell>
-              <TableCell>{delivered === plan ? <StatusPill tone="ok">达标</StatusPill>
-                : <StatusPill tone="warn">差 {plan - delivered} 台</StatusPill>}</TableCell>
+            {lines.map(row => <TableRow key={row.title}>
+              <TableCell>{row.title}</TableCell>
+              <DeliveryCells {...row} />
             </TableRow>)}
           </TableBody>
+          <TableFooter>
+            <TableRow><TableHead scope="row">合计</TableHead><DeliveryCells {...totals} /></TableRow>
+          </TableFooter>
         </Table>
       </DataCard>
     </div>

@@ -6,6 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
+  BulkActionBar,
+  FilterBar,
+  TimelineList,
   RecordCard,
   RecordCollectionView,
   RelatedRecordsSection,
@@ -80,6 +83,9 @@ afterEach(() => {
 })
 
 it('exports record components identically from root and ./records entrypoints and keeps records.css isolated', () => {
+  expect(recordsEntry.BulkActionBar).toBe(BulkActionBar)
+  expect(recordsEntry.FilterBar).toBe(FilterBar)
+  expect(recordsEntry.TimelineList).toBe(TimelineList)
   expect(recordsEntry.RecordCard).toBe(RecordCard)
   expect(recordsEntry.RecordCollectionView).toBe(RecordCollectionView)
   expect(recordsEntry.StageKanbanBoard).toBe(StageKanbanBoard)
@@ -419,4 +425,65 @@ it('renders RelatedRecordsSection items, shortcut action, item click and empty s
   )
   expect(screen.getByText('0')).toBeTruthy()
   expect(screen.getByText('当前客户暂无关联生效合同')).toBeTruthy()
+})
+
+it('keeps search, quick filters and reset controlled, including a zero count', () => {
+  const onSearchChange = vi.fn()
+  const onClick = vi.fn()
+  const onReset = vi.fn()
+  const props = { search: '', activeCount: 0, onSearchChange, onReset }
+  const view = render(<FilterBar {...props} />)
+  const reset = screen.getByRole<HTMLButtonElement>('button', { name: '重置' })
+  expect(reset.disabled).toBe(true)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '模块' } })
+  expect(onSearchChange).toHaveBeenCalledWith('模块')
+  view.rerender(<FilterBar {...props} search="模块" activeCount={2} filters={<button>负责人</button>}
+    quickFilters={[{ id: 'pending', label: '待审批', count: 0, selected: true, onClick }]} />)
+  expect(screen.getByRole('button', { name: '负责人' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /待审批.*0/, pressed: true }))
+  expect(onClick).toHaveBeenCalledOnce()
+  expect(reset.textContent).toContain('(2)')
+  fireEvent.click(reset)
+  expect(onReset).toHaveBeenCalledOnce()
+})
+
+it('shows bulk actions only with selection and releases Escape when hidden', () => {
+  const onClear = vi.fn()
+  const onAction = vi.fn()
+  const bar = (count: number) => <BulkActionBar selectedCount={count} onClear={onClear}>
+    <button onClick={onAction}>批量关注</button>
+  </BulkActionBar>
+  const view = render(bar(0))
+  expect(screen.queryByRole('region')).toBeNull()
+  view.rerender(bar(2))
+  const actions = within(screen.getByRole('region', { name: '批量操作' }))
+  expect(actions.getByText('已选 2 项')).toBeTruthy()
+  fireEvent.click(actions.getByRole('button', { name: '批量关注' }))
+  expect(onAction).toHaveBeenCalledOnce()
+  fireEvent.keyDown(window, { key: 'Escape', isComposing: true })
+  expect(onClear).not.toHaveBeenCalled()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(onClear).toHaveBeenCalledOnce()
+  fireEvent.click(actions.getByRole('button', { name: '清除选择' }))
+  view.rerender(bar(0))
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(onClear).toHaveBeenCalledTimes(2)
+})
+
+it('exposes timeline status, actor, role, timestamp and detail in source order', () => {
+  const statuses = ['approved', 'pending', 'rejected', 'comment', 'info'] as const
+  render(<TimelineList items={statuses.map(status => ({
+    id: status, actor: '项目组', role: '审核', status, time: '06-02 09:00',
+    dateTime: '2026-06-02T09:00', detail: '核对项目范围',
+  }))} />)
+  const rows = within(screen.getByRole('list', { name: '活动记录' })).getAllByRole('listitem')
+  expect(rows.map(row => row.dataset.status)).toEqual(statuses)
+  for (const [index, label] of ['已通过', '待审批', '已驳回', '跟进', '动态'].entries()) {
+    const row = within(rows[index]!)
+    expect(row.getByText(label)).toBeTruthy()
+    expect(row.getByText('项目组')).toBeTruthy()
+    expect(row.getByText('审核')).toBeTruthy()
+    expect(row.getByText('06-02 09:00').getAttribute('datetime')).toBe('2026-06-02T09:00')
+    expect(row.getByText('核对项目范围')).toBeTruthy()
+  }
 })
