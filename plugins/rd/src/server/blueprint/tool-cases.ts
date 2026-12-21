@@ -1,4 +1,4 @@
-type Source = 'index' | 'pre-research' | 'extended-domain-tools' | 'plm-tools' | 'ipd-agent';
+type Source = 'index' | 'pre-research' | 'extended-domain-tools' | 'plm-tools' | 'ipd-agent' | 'engineering';
 type Unit = `server-${string}.test.ts`;
 
 function operation(source: Source, write: boolean, suite?: Unit) {
@@ -17,6 +17,7 @@ const engineering = operation('plm-tools', false, coverage);
 const register = operation('plm-tools', true, coverage);
 const readNode = operation('ipd-agent', false, 'server-mcp-ipd-agent.test.ts');
 const saveNode = operation('ipd-agent', true, 'server-mcp-ipd-agent.test.ts');
+const verify = operation('engineering', false, 'server-mcp-ipd-agent.test.ts');
 const research = operation('pre-research', false, 'server-pre-research.test.ts');
 const saveResearch = operation('pre-research', true, 'server-pre-research.test.ts');
 
@@ -99,6 +100,10 @@ export const toolCases: Record<string, ToolCase[]> = {
       '用治理角色写入，再以普通成员更新。', '项目成员资格不能授予共用技能写权限。'),
     readNode('ipd_node_task_pack_get', '汇总节点任务包', '合并项目基线、正式评审要素、技能和交付件。',
       '切换项目和节点，逐项核对返回内容。', '不得带出其他节点的评审要素。'),
+    readNode('ipd_events_poll', '拉取未确认事件', '按游标顺序返回可见事件。',
+      '限制条数并按类型续读。', '不得返回已确认事件。'),
+    saveNode('ipd_event_ack', '确认事件消费', '保存首次确认时间和摘要。',
+      '重复确认并重新拉取。', '禁止确认其他项目成员的受限事件。'),
   ],
   tasks: [
     read('ipd_tasks_list', '查询阶段任务树', '按项目与阶段返回任务及子任务清单。',
@@ -127,12 +132,18 @@ export const toolCases: Record<string, ToolCase[]> = {
       '对严重缺陷先留空根因尝试关闭，再补齐并复查版本。', '禁止跳过根因检查。'),
   ],
   tests: [
+    verify('ipd_rtm_and_complaints_get', '核对测试覆盖与客诉', '列出缺少用例的需求及同产线客诉。',
+      '对照关联用例、根因与纠正措施。', '不得带出不可见客诉。'),
     query('test_plans_list', '读取测试计划执行记录', '指定计划编号后列出执行记录与当前版本。',
       '先列出本项目计划，再指定计划及外部项目编号分别查询。', '不得通过计划编号越权读取。'),
     record('test_run_record', '提交单次实测结果', '带当前版本提交结果，记录执行人并递增版本。',
       '提交通过结论后以旧版本改写为失败，复查记录。', '冲突时不能失效其他计划的缓存。'),
   ],
   reviews: [
+    readNode('ipd_review_criteria_get', '核对正式评审要素', '列出审查项与否决项的核验状态。',
+      '按节点核对判定口径。', '不得混入其他项目的核验结果。'),
+    saveNode('ipd_review_findings_submit', '登记独立质询单', '同一节点同一运行只保存一次。',
+      '重复提交后核对交付件正文与终审状态。', '禁止改动交付件或代替人工放行。'),
     read('ipd_reviews_list', '附带阶段评审要素', '按需在评审进度中附加交付物与否决项。',
       '对同阶段切换 includeCriteria，比较响应结构。', '要素清单不代表签核已完成。'),
   ],
@@ -147,10 +158,14 @@ export const toolCases: Record<string, ToolCase[]> = {
       '新增工时后尝试修订另一成员记录，再核对双方合计。', '不得代其他成员填报。', selfService),
   ],
   'plm-parts': [
+    verify('eng_materials_search', '检索库存与交期', '按物料编码核对工厂库存和呆滞状态。',
+      '用不同财务权限查询同一物料。', '普通角色不得获取采购价格。'),
     engineering('plm_parts_search', '按分组检索器件规格', '按分组和清单关联条件返回料号及规格。',
       '切换 hasBom 条件，对照结果中的关联标识。', '不能借检索改写上游主档。'),
   ],
   'plm-bom': [
+    verify('eng_bom_get', '比对工程草稿与正式用量', '按母件及单位返回组件差异。',
+      '核对多级用量与草稿数量。', '不得包含不可见项目的草稿。'),
     engineering('plm_ebom_query', '按工厂展开工程清单', '指定清单键后按限定深度返回结构。',
       '指定工厂查询清单，分别展开一层和两层。', '不得串用另一工厂的物料结构。'),
   ],
@@ -159,6 +174,8 @@ export const toolCases: Record<string, ToolCase[]> = {
       '混合普通和保密文件，按最新版本查询并核对字段。', '禁止返回保密记录、原件位置与受限数量。'),
   ],
   'plm-ecn': [
+    verify('eng_ecn_list', '核验工程变更进度', '返回变更前后摘要与会签状态。',
+      '按项目、产品与状态分别查询。', '不得返回签署人身份。'),
     engineering('plm_changes_list', '分查变更申请与通知', '申请和通知按状态分别分页。',
       '准备同关键词的申请和通知，按状态查询并比较分区。', '不得混用申请与通知的总数。'),
     register('plm_ecr_draft_create', '登记工程变更草稿', '生成申请编号，状态保持草稿。',

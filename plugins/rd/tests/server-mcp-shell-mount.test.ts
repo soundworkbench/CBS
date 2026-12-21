@@ -62,16 +62,16 @@ describe('RD tools in the shared MCP gateway', () => {
     const admin = actor('admin');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '8');
     const tools = registry.listToolsForActor(admin);
-    expect(tools).toHaveLength(50);
-    expect(tools.filter(t => t.tier === 'read')).toHaveLength(32);
-    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(18);
+    expect(tools).toHaveLength(58);
+    expect(tools.filter(t => t.tier === 'read')).toHaveLength(38);
+    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(20);
     expect(tools.some(t => t.name.startsWith('rd_pre_research_'))).toBe(false);
     expect(registry.resolveTool('rd_pre_research_get_document', admin).status).toBe('denied');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '7');
     const all = registry.listToolsForActor(admin);
-    expect(all).toHaveLength(54);
-    expect(all.filter(t => t.tier === 'read')).toHaveLength(35);
-    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(19);
+    expect(all).toHaveLength(62);
+    expect(all.filter(t => t.tier === 'read')).toHaveLength(41);
+    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(21);
     for (const original of MCP_TOOLS) {
       const resolved = registry.resolveTool(original.name, admin);
       if (resolved.status !== 'ok') throw new Error(original.name);
@@ -89,9 +89,9 @@ describe('RD tools in the shared MCP gateway', () => {
     const replacement = new PluginRdWorkbenchServer(app);
     await replacement.load();
     await plugin.remove();
-    expect(registry.listToolsForActor(admin)).toHaveLength(54);
+    expect(registry.listToolsForActor(admin)).toHaveLength(62);
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '');
-    expect(registry.listToolsForActor(admin)).toHaveLength(50);
+    expect(registry.listToolsForActor(admin)).toHaveLength(58);
     await replacement.remove();
     replacement.afterLoad();
     expect(registry.listToolsForActor(admin)).toEqual([]);

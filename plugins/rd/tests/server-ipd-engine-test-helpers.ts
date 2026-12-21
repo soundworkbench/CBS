@@ -8,6 +8,7 @@ import rdPlmQualityIssues from '../src/server/collections/rd_plm_quality_issues'
 import rdPlmReleasePackages from '../src/server/collections/rd_plm_release_packages';
 import rdProjects from '../src/server/collections/rd_projects';
 import rdWorkflowNodes from '../src/server/collections/rd_workflow_nodes';
+import { IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
 import {
   PMO_PREREVIEW_DELIVERABLES,
   bindNodeDeliverable,
@@ -29,6 +30,14 @@ const SYSTEM_COLUMNS = new Set(['id', 'createdAt', 'updatedAt']);
 function matchesWhere(row: Record<string, unknown>, where?: Record<string, unknown>): boolean {
   if (!where) return true;
   for (const [k, v] of Object.entries(where)) {
+    if (Array.isArray(v)) {
+      if (!v.includes(row[k])) return false;
+      continue;
+    }
+    if (v && typeof v === 'object' && Symbol.for('gt') in v) {
+      if (BigInt(String(row[k])) <= BigInt(String(Reflect.get(v, Symbol.for('gt'))))) return false;
+      continue;
+    }
     if (row[k] !== v) return false;
   }
   return true;
@@ -258,6 +267,7 @@ export function createSchemaEnforcingMockDb(options?: {
   // Register real existing workbench & PLM collections + rolesUsers
   const skip = new Set(options?.skipPlmCollections ?? []);
   const baseCollections: CollectionOptions[] = [
+    ...IPD_AGENT_COLLECTIONS,
     rdProjects,
     rdWorkflowNodes,
     rdPlmBomBaselines,

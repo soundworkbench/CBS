@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { appendAgentEvent } from '../ipd/agent-events';
 import type { Database } from '@nocobase/database';
 import type {
   PlmBom,
@@ -314,13 +315,21 @@ export async function createEcn(
       }
     }
 
-    return mapEcnRow(toPlain(created));
+    const ecn = mapEcnRow(toPlain(created));
+    if (submitImmediately) await recordEcnSubmission(db, transaction, ecn);
+    return ecn;
   };
 
   if (outerTransaction) {
     return run(outerTransaction);
   }
   return db.sequelize.transaction(run);
+}
+
+function recordEcnSubmission(db: Database, transaction: unknown, ecn: PlmEcn) {
+  return appendAgentEvent(db, transaction, ecn.feishuProjId ?? '', 'ecn', {
+    event_type: 'ecn_submitted', payload_json: { ecn_no: ecn.id },
+  });
 }
 
 export async function transitionEcn(
@@ -583,6 +592,7 @@ export async function transitionEcn(
       { where: { ecn_no: ecn.id }, ...txOpts },
     );
 
+    if (action === 'submit') await recordEcnSubmission(db, transaction, ecn);
     return { ok: true as const, ecn, updatedParts, sapJob };
   });
 }

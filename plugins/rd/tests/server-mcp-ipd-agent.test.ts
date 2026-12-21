@@ -2,6 +2,16 @@ import type { Database } from '@nocobase/database';
 import { describe, expect, it, vi } from 'vitest';
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import { IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
+import bomHeaders from '../src/server/collections/rd_plm_bom_headers';
+import bomRows from '../src/server/collections/rd_plm_bom_rows';
+import cadFiles from '../src/server/collections/rd_plm_cad_files';
+import ecns from '../src/server/collections/rd_plm_ecns';
+import parts from '../src/server/collections/rd_plm_parts';
+import sapJobs from '../src/server/collections/rd_plm_sap_jobs';
+import { DRAFT_EBOM_COLLECTIONS } from '../src/server/draft-ebom/collections';
+import { rdIpdIssuesCollection, rdIpdRequirementsCollection } from '../src/server/ipd-ops/collections';
+import { createEcn, transitionEcn } from '../src/server/plm/ecn-service';
+import { TEST_MGMT_COLLECTIONS } from '../src/server/test-mgmt/collections';
 import { IPD_ADDITIVE_MIGRATION_SQL } from '../src/server/ipd/collections';
 import { mapDeliverableRow } from '../src/server/ipd/ipd-mappers';
 import { buildCreateTableIfNotExistsStatements } from '../src/server/plugin-schema-bootstrap';
@@ -30,11 +40,13 @@ function actor(roles: string[]) {
 
 async function setup() {
   const db = createSchemaEnforcingMockDb();
-  for (const def of [...IPD_AGENT_COLLECTIONS, rdMcpAuditLogsCollection]) db.collection(def);
+  for (const def of [rdMcpAuditLogsCollection, bomHeaders, bomRows, cadFiles, ecns, parts, sapJobs,
+    ...DRAFT_EBOM_COLLECTIONS, rdIpdIssuesCollection, rdIpdRequirementsCollection, ...TEST_MGMT_COLLECTIONS]) db.collection(def);
   const model = (name: string) => db.getCollection(name).model;
   for (const project of ['A', 'B']) {
     await model('rd_projects').create({
       work_item_id: project, name: '项目' + project, template_key: 'flow-a', source: 'native',
+      planning_product_code: 'MAT-1', line_name: '甲线',
       project_members: [{ userId: project === 'A' ? '7' : '8' }], raw_json: { internal: true },
     });
     for (const key of ['start', 'next']) {
@@ -48,10 +60,159 @@ async function setup() {
     const result = await tool.execute(db as unknown as Database, args, actor(roles), new AbortController().signal);
     return result.data as Record<string, any>;
   }
-  return { model, call, rows: (table: string) => db._tables.get(table)! };
+  return { db, model, call, rows: (table: string) => db._tables.get(table)! };
 }
 
 describe('IPD 节点 MCP', () => {
+  it('records one independent review per run without changing the document, human decision or checklist', async () => {
+    const { call, rows, model } = await setup();
+    await call('ipd_deliverable_upsert', draft);
+    const where = { project_work_item_id: 'A', node_key: 'start' };
+    await model('rd_workflow_nodes').update({ status: 'done', lock_version: 9 }, { where });
+    await model('rd_prereview_checklists').update({
+      is_veto: true, is_checked: true, verdict: 'pass', criteria_prompt: '复核用例',
+    }, { where });
+    const criteria = await call('ipd_review_criteria_get', node);
+    expect(criteria.items).toMatchObject([{ criterion_id: expect.any(Number), title: 'Astart',
+      criterion_type: 'veto', criteria_prompt: '复核用例', is_checked: true, verdict: 'pass' }]);
+    const before = structuredClone([rows('rd_node_deliverables'), rows('rd_workflow_nodes'), rows('rd_prereview_checklists')]);
+    const input = { ...node, run_id: 'run-1', verdict_suggestion: 'veto_blocked', summary_markdown: '需复核',
+      findings: [{ criterion_id: criteria.items[0].criterion_id, reason: '缺少记录' }] };
+    const name = 'ipd_review_findings_submit';
+    const saved = await call(name, input);
+    expect(saved).toMatchObject(input);
+    expect(await call(name, { ...input, summary_markdown: '重放' })).toEqual(saved);
+    expect(rows('rd_ipd_review_findings')).toHaveLength(1);
+    await expect(call(name, { ...input, content_markdown: '改写' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(name, { ...input, status: 'blocked' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(name, { ...input, project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    await expect(call(name, input, ['readonly'])).rejects.toMatchObject({ code: 'FORBIDDEN_WRITE_ROLE' });
+    expect(rows('rd_node_deliverables')[0].content_markdown).toBe(before[0][0].content_markdown);
+    expect(rows('rd_workflow_nodes')[0].status).toBe(before[1][0].status);
+    expect([rows('rd_node_deliverables'), rows('rd_workflow_nodes'), rows('rd_prereview_checklists')]).toEqual(before);
+  });
+
+  it('polls pending events in order, scopes both operations and preserves the first acknowledgement', async () => {
+    const { call, model, rows } = await setup();
+    const poll = 'ipd_events_poll';
+    const ack = 'ipd_event_ack';
+    await call('ipd_deliverable_upsert', { ...draft, status: 'submitted' });
+    for (const project_id of ['B', 'A', 'A']) {
+      await model('rd_ipd_agent_events').create({ ...node, project_id, event_type: 'gate_decided',
+        payload_json: { decision: 'approve' }, created_at: new Date(), acked_at: null });
+    }
+    const [first, foreign, second, third] = rows('rd_ipd_agent_events');
+    const page = await call(poll, { limit: 1 });
+    expect(page).toMatchObject({ items: [{ event_id: first.id }], next_cursor: first.id });
+    expect(await call(poll, { since_cursor: page.next_cursor })).toMatchObject({
+      items: [{ event_id: second.id }, { event_id: third.id }], next_cursor: third.id,
+    });
+    expect(await call(poll, { event_types: ['gate_decided'], project_id: 'A' }, ['admin']))
+      .toMatchObject({ items: [{ event_id: second.id }, { event_id: third.id }] });
+    await expect(call(poll, { project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    await expect(call(ack, { event_id: foreign.id })).rejects.toMatchObject({ status: 403 });
+    const saved = await call(ack, { event_id: second.id, ack_summary: '已处理' });
+    expect(saved).toMatchObject({ ack_summary: '已处理', acked_at: expect.any(Date) });
+    expect(await call(ack, { event_id: second.id, ack_summary: '重放' })).toEqual(saved);
+    expect((await call(poll, { event_types: ['gate_decided'] })).items).toMatchObject([{ event_id: third.id }]);
+    expect(await call(poll, { since_cursor: third.id })).toEqual({ next_cursor: third.id, items: [] });
+  });
+
+  it('selects only authorized material fields, even if the storage driver returns extra prices', async () => {
+    const { db, call } = await setup();
+    const query = vi.spyOn(db.sequelize, 'query').mockResolvedValue([[{
+      sap_code: 'MAT-1', name: '组件', spec: '标准', lifecycle: '已发布', stagnant: true, lead_time: '3 周',
+      unit_cost: 99, purchase_price: 88, floor_price: 77, plant_summary_json: [{ plant: 'P1', total_stock_qty: 2, unit_cost: 99 }],
+    }], {}]);
+    const args = { query: '组件', material_codes: ['MAT-1'], only_stagnant: true, limit: 1 };
+    const result = await call('eng_materials_search', args);
+    expect(query).toHaveBeenCalledWith(expect.not.stringContaining('i.unit_cost'),
+      { bind: [['MAT-1'], '组件', true, 1] });
+    expect(result.items).toMatchObject([{ material_code: 'MAT-1', is_stagnant: true, lead_time: '3 周',
+      plants: [{ plant: 'P1', total_stock_qty: 2 }] }]);
+    expect(JSON.stringify(result)).not.toMatch(/price|cost|99|88|77/);
+    expect((await call('eng_materials_search', args, ['admin'])).items[0].unit_cost).toBe(99);
+  });
+
+  it('expands SAP levels and compares only accessible drafts with the same product', async () => {
+    const { model, call } = await setup();
+    for (const project_id of ['A', 'B']) {
+      const header = await model('rd_plm_draft_boms').create({
+        project_id, planning_model_code: 'MAT-1', draft_code: 'D-' + project_id,
+      });
+      await model('rd_plm_draft_bom_rows').create({
+        draft_bom_id: header.toJSON().id, sap_code: 'MAT-2', qty: 4, unit: 'EA',
+      });
+    }
+    for (const [material, child] of [['MAT-1', 'MAT-2'], ['MAT-2', 'MAT-3']]) {
+      await model('rd_plm_bom_headers').create({ bom_key: material, material, plant: 'P1' });
+      await model('rd_plm_bom_rows').create({ data_source: 'sap_live', bom_key: material,
+        parent_material: material, child_material: child, qty: 2, unit: 'EA' });
+    }
+    const name = 'eng_bom_get';
+    expect(await call(name, { project_id: 'A', bom_mode: 'draft' })).toMatchObject({
+      items: [{ draft_code: 'D-A', rows: [{ material_code: 'MAT-2', qty: 4 }] }],
+    });
+    expect(await call(name, { parent_material_code: 'MAT-1', bom_mode: 'sap' })).toMatchObject({
+      rows: [{ level: 0 }, { level: 1 }, { level: 2, material_code: 'MAT-3' }],
+    });
+    expect(await call(name, { product_code: 'MAT-1', bom_mode: 'diff' })).toMatchObject({
+      total: 1, items: [{ differences: [{ change: 'modified', draft_qty: 4, sap_qty: 2 }, { change: 'removed' }] }],
+    });
+    await expect(call(name, { project_id: 'B', bom_mode: 'sap' })).rejects.toMatchObject({ status: 403 });
+    await expect(call(name, { product_code: 'MAT-1', bom_mode: 'draft' }, ['readonly']))
+      .rejects.toMatchObject({ code: 'FORBIDDEN_DOMAIN_ROLE' });
+  });
+
+  it('records both ECN submit paths transactionally and filters by project, product and status', async () => {
+    const { db, call, rows, model } = await setup();
+    const database = db as unknown as Database;
+    const author = { name: '测试成员', userId: '7' };
+    const input = { title: '修正规格', tool: '工程', switchMode: '同步', feishuProjId: 'A',
+      changes: [{ sap: 'MAT-1', op: '升版', desc: '修正', fromRev: 'A', toRev: 'B' }] };
+    const saved = await createEcn(database, { ...input, submitImmediately: false }, author);
+    expect(rows('rd_ipd_agent_events')).toHaveLength(0);
+    await transitionEcn(database, saved.id, 'submit', author);
+    await createEcn(database, { ...input, feishuProjId: 'B' }, author);
+    expect(rows('rd_ipd_agent_events')).toMatchObject([
+      { project_id: 'A', event_type: 'ecn_submitted', payload_json: { ecn_no: saved.id } },
+      { project_id: 'B', event_type: 'ecn_submitted' },
+    ]);
+    const name = 'eng_ecn_list';
+    const result = await call(name, { project_id: 'A' });
+    expect(result.items).toMatchObject([{ ecn_no: saved.id, reason: input.title, status: '评审中',
+      changes: [{ before: 'A', after: 'B' }], signoffs: expect.any(Array) }]);
+    expect(await call(name, { product_code: 'MAT-1', status: '评审中' })).toEqual(result);
+    expect((await call(name, { project_id: 'A', status: '草稿' })).items).toEqual([]);
+    await expect(call(name, { project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    vi.spyOn(model('rd_ipd_agent_events'), 'create').mockRejectedValueOnce(new Error('event failure'));
+    await expect(createEcn(database, input, author)).rejects.toThrow('event failure');
+    expect(rows('rd_plm_ecns')).toHaveLength(2);
+  });
+
+  it('reports zero-case requirements and same-line corrective actions within the viewer scope', async () => {
+    const { call, model } = await setup();
+    for (const req_code of ['R1', 'R2']) {
+      await model('rd_ipd_requirements').create({
+        project_id: 'A', req_code, title: req_code, external_work_item_id: req_code,
+      });
+    }
+    await model('rd_test_cases').create({ case_code: 'T1', linked_req_ids: ['R1'] });
+    for (const [project_id, product_line] of [['A', '甲线'], ['B', '甲线'], ['A', '乙线']]) {
+      await model('rd_ipd_issues').create({ project_id, product_line, source_type: 'customer_complaint',
+        external_work_item_id: project_id + product_line,
+        issue_code: project_id + product_line, root_cause: '尺寸偏差', corrective_action: '校准', customer_alias: '内部' });
+    }
+    const name = 'ipd_rtm_and_complaints_get';
+    const result = await call(name, { project_id: 'A', keyword: '尺寸' });
+    expect(result).toMatchObject({ coverage_rate: 50, uncovered: [{ code: 'R2' }],
+      complaints: [{ issue_code: 'A甲线', root_cause: '尺寸偏差', corrective_action: '校准' }] });
+    expect(result.complaints[0]).not.toHaveProperty('customer_alias');
+    expect((await call(name, { project_id: 'A', keyword: '其他' })).complaints).toEqual([]);
+    await expect(call(name, { project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    await expect(call(name, { project_id: 'A', product_line: '乙线' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
   it('declares private native tables with short named indexes and upgrades existing documents', () => {
     const indexes = [
       'uq_rd_ipd_proj_ctx_slot', 'uq_rd_ipd_node_skill_key', 'uq_rd_ipd_rev_find_run', 'idx_rd_ipd_evt_proj_id',
