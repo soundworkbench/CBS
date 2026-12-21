@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
 import { Select } from '../controls'
+import { BlueprintImage } from './BlueprintImage'
 import {
   BLUEPRINT_GEN3_BENCHMARK_TARGET,
   evaluateLeafGateStatus,
@@ -621,20 +622,13 @@ export function FeatureMapTab({
                             </div>
                           )}
                           {ev.imageUrl && (
-                            <button
-                              type="button"
-                              className="sw-bp-thumb-btn"
-                              onClick={() =>
-                                onOpenLightbox({
-                                  imageUrl: ev.imageUrl!,
-                                  title: ev.title,
-                                  caption: ev.summary,
-                                  meta: ev.verifiedAt,
-                                })
-                              }
-                            >
-                              <img src={ev.imageUrl} alt={ev.title} className="sw-bp-thumb-img" />
-                            </button>
+                            <EvidenceThumbnail
+                              imageUrl={ev.imageUrl}
+                              title={ev.title}
+                              summary={ev.summary}
+                              verifiedAt={ev.verifiedAt}
+                              onOpenLightbox={onOpenLightbox}
+                            />
                           )}
                         </li>
                       ))}
@@ -810,7 +804,7 @@ function BenchmarkCard({
               })
             }
           >
-            <img
+            <BlueprintImage
               src={safeImageUrl}
               alt={bench.product}
               className="sw-bp-thumb-img sw-bp-bench-thumb-img"
@@ -824,6 +818,58 @@ function BenchmarkCard({
         </div>
       )}
     </article>
+  )
+}
+
+function EvidenceThumbnail({
+  imageUrl,
+  title,
+  summary,
+  verifiedAt,
+  onOpenLightbox,
+}: {
+  imageUrl: string
+  title: string
+  summary?: string
+  verifiedAt?: string
+  onOpenLightbox: (item: BlueprintLightboxItem) => void
+}) {
+  const safeImageUrl = isSafeBlueprintImageUrl(imageUrl) ? imageUrl.trim() : undefined
+  const [imgFailed, setImgFailed] = React.useState(false)
+
+  React.useEffect(() => {
+    setImgFailed(false)
+  }, [safeImageUrl])
+
+  if (!safeImageUrl) return null
+  if (imgFailed) {
+    return (
+      <div className="sw-bp-bench-thumb-fallback" data-bp-evidence-img-error="true">
+        截图加载失败（请检查图片资源路径或稍后重试）
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      className="sw-bp-thumb-btn"
+      onClick={() =>
+        onOpenLightbox({
+          imageUrl: safeImageUrl,
+          title,
+          caption: summary,
+          meta: verifiedAt,
+        })
+      }
+    >
+      <BlueprintImage
+        src={safeImageUrl}
+        alt={title}
+        className="sw-bp-thumb-img"
+        onError={() => setImgFailed(true)}
+      />
+    </button>
   )
 }
 

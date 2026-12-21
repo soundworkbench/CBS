@@ -2,6 +2,7 @@ import * as React from 'react'
 import { X } from 'lucide-react'
 import { cn } from '../utils'
 import { ArchitectureTab } from './ArchitectureTab'
+import { BlueprintImage } from './BlueprintImage'
 import { FeatureMapTab, type BlueprintDrawerTabId } from './FeatureMapTab'
 import { isSafeExternalHttpsUrl, summarizeBlueprintMetrics } from './gate'
 import { OverviewTab } from './OverviewTab'
@@ -221,7 +222,7 @@ export function SystemBlueprintView({
                 </button>
               </div>
               <div className="sw-bp-lightbox-body">
-                <img src={lightbox.imageUrl} alt={lightbox.title} className="sw-bp-lightbox-img" />
+                <BlueprintImage src={lightbox.imageUrl} alt={lightbox.title} className="sw-bp-lightbox-img" />
               </div>
               {(lightbox.caption || safeExternalUrl) && (
                 <div className="sw-bp-lightbox-footer" data-bp-lightbox-footer="true">
