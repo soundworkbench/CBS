@@ -1,0 +1,84 @@
+import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
+import type { IpdNodeDeliverable, IpdTemplate, IpdTemplateNode } from '../../shared/ipd/types';
+import type { DeliverableItem } from '../../shared/types';
+import { parseJsonObject } from './ipd-error';
+import { BUILTIN_IPD_TEMPLATES } from './pmo-prereview-seed';
+
+type Row = Record<string, unknown>;
+
+export function projectTemplateKey(project: Row) {
+  const key = String(project.template_key ?? '').trim();
+  if (key) return key;
+  const raw = parseJsonObject(project.raw_json);
+  const base = parseJsonObject(raw?.project);
+  return String(raw?.templateKey ?? base?.templateKey ?? '').trim() ||
+    BUILTIN_IPD_TEMPLATES.find(t => t.name === (project.template_name || base?.tpl))?.templateKey;
+}
+
+function names(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map(s => typeof s === 'string' ? s.trim() : '').filter(Boolean))];
+}
+
+function requiredNames(template: IpdTemplate, node: IpdTemplateNode) {
+  // Older stage-based templates have no node-level lists. An explicit empty list
+  // must not pull in every other task's outputs from the same stage.
+  if (node.deliverables || !node.preReviewStage) return names(node.deliverables);
+  return names(template.deliverables.filter(d => d.stage === node.preReviewStage && d.isRequired).map(d => d.name));
+}
+
+function standardNames(templateKey: string | undefined, key: string, code: unknown, name: unknown) {
+  const template = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey);
+  if (!template) return [];
+  const node = template.nodes.find(n => n.nodeKey === key) ??
+    template.nodes.find(n => n.code === code) ?? template.nodes.find(n => n.name === name);
+  return node ? requiredNames(template, node) : [];
+}
+
+export function templateDeliverables(template: IpdTemplate, node: IpdTemplateNode) {
+  const configured = names(node.deliverables);
+  if (configured.length) return configured;
+  const standard = standardNames(template.templateKey, node.nodeKey, node.code, node.name);
+  return standard.length ? standard : requiredNames(template, node);
+}
+
+export function resolveNodeDeliverables(templateKey: string | undefined, row: Row, records: IpdNodeDeliverable[]) {
+  const raw = parseJsonObject(row.raw_json);
+  const nodeKey = String(row.node_key ?? raw?.k ?? '');
+  const configured = names(raw?.deliverables);
+  const expected = configured.length ? configured :
+    standardNames(templateKey, nodeKey, row.code || raw?.t, row.name || raw?.n);
+  const byName = new Map<string, IpdNodeDeliverable>();
+  // Both queries order bindings by id, so the most recent real binding wins.
+  for (const item of records) {
+    const name = item.deliverableName.trim();
+    if (name && (item.artifactRefId || !byName.get(name)?.artifactRefId)) byName.set(name, item);
+  }
+  function addDocument(name: string, isRequired: boolean, ref = '') {
+    if (!name || byName.has(name)) return;
+    byName.set(name, {
+      projectWorkItemId: String(row.project_work_item_id), nodeKey, deliverableName: name,
+      artifactKind: 'document', artifactRefId: ref, isRequired, lastVerifiedStatus: 'pending',
+      lastVerifiedAt: null, boundByUserId: null, boundByRole: '',
+    });
+  }
+  if ((byName.size || expected.length) && Array.isArray(raw?.dv)) {
+    for (const item of raw.dv) {
+      if (typeof item?.n !== 'string') continue;
+      const file = item.f?.[0]?.name;
+      addDocument(item.n.trim(), item.r === 1, typeof file === 'string' ? file : '');
+    }
+  }
+  for (const name of expected) addDocument(name, true);
+  const deliverables = [...byName.values()];
+  return { deliverables, ...(deliverables.length ? deliverableProgress(deliverables) : {}) };
+}
+
+export function snapshotDeliverables(items: IpdNodeDeliverable[], legacy: DeliverableItem[]): DeliverableItem[] {
+  const files = new Map(legacy.filter(d => typeof d?.n === 'string' && d.f?.length).map(d => [d.n.trim(), d.f]));
+  return items.map(d => ({
+    n: d.deliverableName, r: d.isRequired ? 1 : 0,
+    f: files.get(d.deliverableName) ?? (d.artifactRefId ? [{ name: d.artifactRefId }] : []),
+    ...(d.artifactRefId && { artifactRefId: d.artifactRefId, lastVerifiedStatus: d.lastVerifiedStatus }),
+  }));
+}
