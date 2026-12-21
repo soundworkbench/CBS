@@ -1254,7 +1254,7 @@ const TOOL_BY_NAME = new Map<string, McpToolDefinition>(
 );
 
 export function getMcpToolByName(name: string): McpToolDefinition | undefined {
-  return TOOL_BY_NAME.get(name);
+  return TOOL_BY_NAME.get(name === 'rd_eng_ecn_list' ? 'eng_ecn_list' : name);
 }
 
 export function isToolAllowedForContext(
