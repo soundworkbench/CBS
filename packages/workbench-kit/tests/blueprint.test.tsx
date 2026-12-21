@@ -738,4 +738,47 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(within(personaSection).getByText('匿名 / 无权拒绝')).toBeTruthy()
     expect(within(personaSection).getByText('200 OK 且审计表新增一条记录')).toBeTruthy()
   })
+
+  it('omits grid-like vertical guide lines, renders compact leaf dots, and resets drawer body scroll on node or tab change', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<SystemBlueprintView spec={buildSampleSpec()} defaultTab="map" />)
+
+    // No vertical guide lines or legacy wide leaf spacers
+    expect(container.querySelectorAll('.sw-bp-guide-line').length).toBe(0)
+    expect(container.querySelectorAll('.sw-bp-guides').length).toBe(0)
+    expect(container.querySelectorAll('.sw-bp-leaf-spacer').length).toBe(0)
+
+    // Leaf rows render compact .sw-bp-leaf-dot; branch rows render .sw-bp-tree-toggle
+    const leafRows = container.querySelectorAll('.sw-bp-tree-row[data-leaf="true"]')
+    expect(leafRows.length).toBe(3)
+    for (const row of Array.from(leafRows)) {
+      expect(row.querySelector('.sw-bp-leaf-dot')).not.toBeNull()
+      expect(row.querySelector('.sw-bp-tree-toggle')).toBeNull()
+    }
+    const branchRows = container.querySelectorAll('.sw-bp-tree-row[data-leaf="false"]')
+    expect(branchRows.length).toBeGreaterThan(0)
+    for (const row of Array.from(branchRows)) {
+      expect(row.querySelector('.sw-bp-tree-toggle')).not.toBeNull()
+      expect(row.querySelector('.sw-bp-leaf-dot')).toBeNull()
+    }
+
+    // Open drawer, simulate scroll down, then switch drawer tab -> scrollTop resets to 0
+    await user.click(screen.getByText('需求建档与分派'))
+    const drawer = screen.getByLabelText('功能详情抽屉')
+    const drawerBody = drawer.querySelector('.sw-bp-drawer-body') as HTMLDivElement
+    expect(drawerBody).not.toBeNull()
+
+    drawerBody.scrollTop = 240
+    expect(drawerBody.scrollTop).toBe(240)
+
+    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    expect(drawerBody.scrollTop).toBe(0)
+
+    // Scroll down again, then switch to another node -> scrollTop resets to 0
+    drawerBody.scrollTop = 180
+    expect(drawerBody.scrollTop).toBe(180)
+
+    await user.click(screen.getByText('重复需求智能合并'))
+    expect(drawerBody.scrollTop).toBe(0)
+  })
 })
