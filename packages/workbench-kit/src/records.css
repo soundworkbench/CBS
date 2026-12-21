@@ -580,7 +580,7 @@ button.sw-rc-stepper-node:focus-visible {
 .sw-rc-stepper-item[data-status="current"] .sw-rc-stepper-indicator {
   border-color: var(--sw-accent);
   background: var(--sw-accent);
-  color: var(--sw-primary-fg, #fff);
+  color: var(--sw-primary-fg, white);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--sw-accent) 20%, transparent);
 }
 

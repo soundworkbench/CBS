@@ -302,7 +302,9 @@ it('renders StageKanbanBoard column counts, summaries, empty placeholder, and co
   await user.click(wonOption)
   expect(onMoveItem).toHaveBeenCalledWith(SAMPLE_ITEMS[0], 'won')
 
-  // Move via HTML5 drag-and-drop
+  // Move via HTML5 drag-and-drop (decoupled from prior menu move)
+  onMoveItem.mockClear()
+  const negotiationCol = screen.getByRole('region', { name: '商务谈判' })
   const draggedItem = leadCol.querySelector('[data-slot="stage-kanban-item"]') as HTMLElement
   const dataTransfer = {
     data: {} as Record<string, string>,
@@ -311,10 +313,11 @@ it('renders StageKanbanBoard column counts, summaries, empty placeholder, and co
     effectAllowed: 'move',
   }
   fireEvent.dragStart(draggedItem, { dataTransfer })
-  fireEvent.dragOver(wonCol, { dataTransfer })
-  expect(wonCol.getAttribute('data-drop-target')).toBe('true')
-  fireEvent.drop(wonCol, { dataTransfer })
-  expect(onMoveItem).toHaveBeenCalledWith(SAMPLE_ITEMS[0], 'won')
+  fireEvent.dragOver(negotiationCol, { dataTransfer })
+  expect(negotiationCol.getAttribute('data-drop-target')).toBe('true')
+  fireEvent.drop(negotiationCol, { dataTransfer })
+  expect(onMoveItem).toHaveBeenCalledTimes(1)
+  expect(onMoveItem).toHaveBeenCalledWith(SAMPLE_ITEMS[0], 'negotiation')
 
   // Read-only mode when onMoveItem is omitted
   rerender(
