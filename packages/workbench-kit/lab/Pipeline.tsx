@@ -1,6 +1,10 @@
 import * as React from 'react'
 import { Button, DetailDrawer, Input, PageHeader, StatusPill } from '../src/patterns'
-import { RelatedRecordsSection, StageKanbanBoard, StageStepper, TimelineList, type TimelineItem } from '../src/records'
+import {
+  AttachmentList, FormField, FormSection, FormSummaryAlert, RelatedRecordsSection, StageKanbanBoard,
+  StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type TimelineItem,
+} from '../src/records'
+import { AttachmentEditor } from './AttachmentEditor'
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader,
   DialogTitle, DialogTrigger,
@@ -19,6 +23,7 @@ interface Opportunity {
   stage: string
   amount: number
   team: string
+  attachments?: AttachmentItem[]
 }
 
 const initial: Opportunity[] = [
@@ -36,34 +41,83 @@ function total(items: Opportunity[]) {
   return items.reduce((sum, item) => sum + item.amount, 0).toLocaleString('zh-CN') + ' 万元'
 }
 
-function CreateOpportunity({ onCreate }: { onCreate(title: string, amount: number): void }) {
-  const [open, setOpen] = React.useState(false)
-  return <Dialog open={open} onOpenChange={setOpen}>
+type CreateHandler = (title: string, amount: number, attachments: AttachmentItem[]) => void
+
+function OpportunityForm({ sample, onCreate }: { sample: boolean; onCreate: CreateHandler }) {
+  const titleId = React.useId()
+  const amountId = React.useId()
+  const [title, setTitle] = React.useState(sample ? '光学测量系统升级' : '')
+  const [amount, setAmount] = React.useState('')
+  const [submitted, setSubmitted] = React.useState(sample)
+  const [attachments, setAttachments] = React.useState<AttachmentItem[]>(sample ? [
+    { id: 'brief', name: '测量系统需求书.pdf', size: 1258291 },
+    { id: 'quote', name: '设备报价明细.xlsx', size: 98304 },
+  ] : [])
+  const value = Number(amount)
+  const errors: Array<FormSummaryError & { id: string }> = []
+  if (!title.trim()) errors.push({ id: titleId, label: '商机名称', message: '请输入商机名称' })
+  if (!Number.isInteger(value) || value < 1 || value > 99999) {
+    errors.push({ id: amountId, label: '预计金额', message: '请输入 1 至 99999 之间的整数' })
+  }
+  const visible = submitted ? errors : []
+
+  return <form noValidate onSubmit={event => {
+    event.preventDefault()
+    setSubmitted(true)
+    if (errors[0]) {
+      document.getElementById(errors[0].id)?.focus()
+      return
+    }
+    onCreate(title.trim(), value, attachments)
+  }}>
+    <div className="lab-stack lab-form">
+      <FormSummaryAlert errors={visible} />
+      <FormSection title="基本信息" columns={2}>
+        <FormField label="商机名称" htmlFor={titleId} required error={visible.find(e => e.id === titleId)?.message}>
+          <Input name="title" maxLength={40} autoComplete="off" placeholder="如传感器校准台…"
+            value={title} onChange={event => setTitle(event.target.value)} />
+        </FormField>
+        <FormField label="预计金额（万元）" htmlFor={amountId} required error={visible.find(e => e.id === amountId)?.message}>
+          <Input name="amount" type="number" inputMode="numeric" autoComplete="off" min={1} max={99999} step={1}
+            placeholder="如 36…" value={amount} onChange={event => setAmount(event.target.value)} />
+        </FormField>
+      </FormSection>
+      <FormSection title="商机附件" description="附件仅在当前页面预览，不会上传。">
+        <AttachmentEditor items={attachments} onChange={setAttachments} />
+      </FormSection>
+    </div>
+    <DialogFooter>
+      <DialogClose asChild><Button variant="outline">取消</Button></DialogClose>
+      <Button type="submit">创建商机</Button>
+    </DialogFooter>
+  </form>
+}
+
+function CreateOpportunity({ onCreate }: { onCreate: CreateHandler }) {
+  const [sample, setSample] = React.useState(() => new URLSearchParams(location.search).get('modal') === 'open')
+  const [open, setOpen] = React.useState(sample)
+
+  function changeOpen(next: boolean) {
+    setOpen(next)
+    if (!next && sample) {
+      setSample(false)
+      const url = new URL(location.href)
+      url.searchParams.delete('modal')
+      history.replaceState(history.state, '', url)
+    }
+  }
+
+  return <Dialog open={open} onOpenChange={changeOpen}>
     <DialogTrigger asChild><Button>新建商机</Button></DialogTrigger>
     <DialogContent>
       <DialogHeader>
         <DialogTitle>新建商机</DialogTitle>
         <DialogDescription>新商机进入需求确认阶段，仅保留在当前看板。</DialogDescription>
       </DialogHeader>
-      <form onSubmit={event => {
-        event.preventDefault()
-        const data = new FormData(event.currentTarget)
-        onCreate(String(data.get('title')).trim(), Number(data.get('amount')))
-        setOpen(false)
-      }}>
-        <div className="lab-stack lab-form">
-          <label className="lab-field">商机名称
-            <Input required name="title" maxLength={40} pattern=".*\S.*" autoComplete="off" placeholder="如传感器校准台…" />
-          </label>
-          <label className="lab-field">预计金额（万元）
-            <Input required name="amount" type="number" min={1} max={99999} step={1} placeholder="如 36…" />
-          </label>
-        </div>
-        <DialogFooter>
-          <DialogClose asChild><Button variant="outline">取消</Button></DialogClose>
-          <Button type="submit">创建商机</Button>
-        </DialogFooter>
-      </form>
+      <OpportunityForm sample={sample} onCreate={(...args) => {
+        onCreate(...args)
+        changeOpen(false)
+      }} />
     </DialogContent>
   </Dialog>
 }
@@ -87,9 +141,11 @@ function activity(item: Opportunity): TimelineItem[] {
 
 export function Pipeline() {
   const [items, setItems] = React.useState(initial)
-  const [selectedId, setSelectedId] = React.useState<string | null>(() =>
-    new URLSearchParams(location.search).get('drawer') === 'open'
-      ? initial.find(item => item.stage === 'review')?.code ?? null : null)
+  const [selectedId, setSelectedId] = React.useState<string | null>(() => {
+    const params = new URLSearchParams(location.search)
+    if (params.get('modal') === 'open' || params.get('drawer') !== 'open') return null
+    return initial.find(item => item.stage === 'review')?.code ?? null
+  })
   const selected = items.find(item => item.code === selectedId)
   const current = stages.find(stage => stage.id === selected?.stage)
 
@@ -109,9 +165,9 @@ export function Pipeline() {
   return <>
     <PageHeader title="销售商机看板" eyebrow="样例 B · 工业仪器"
       description={`共 ${items.length} 项商机，预计总额 ${total(items)}`}
-      primaryAction={<CreateOpportunity onCreate={(title, amount) =>
+      primaryAction={<CreateOpportunity onCreate={(title, amount, attachments) =>
         setItems(items => [
-          { code: `OP-${201 + items.length}`, title, amount, stage: 'lead', team: '待分配' },
+          { code: `OP-${201 + items.length}`, title, amount, attachments, stage: 'lead', team: '待分配' },
           ...items,
         ])} />} />
     <StageKanbanBoard items={items} getItemId={item => item.code} getColumnId={item => item.stage}
@@ -137,6 +193,9 @@ export function Pipeline() {
             { id: 'offer', code: selected.code + '-02', title: '项目报价单', meta: `${selected.amount} 万元`,
               status: selected.stage === 'won' ? '已归档' : selected.stage === 'review' ? '评审中' : '草稿' },
           ]} />
+          {!!selected.attachments?.length && <FormSection title="商机附件">
+            <AttachmentList items={selected.attachments} />
+          </FormSection>}
           <section className="lab-activity">
             <h3>审批与跟进记录</h3>
             <TimelineList label="审批与跟进记录" items={activity(selected)} />
