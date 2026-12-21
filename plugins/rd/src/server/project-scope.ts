@@ -31,6 +31,18 @@ const internalKeys = new Set(['rd_project_schedule_baselines', 'rd_ai_prereview_
 const related = new Set(['rd_test_plan_runs', 'rd_defect_bridge_links', 'rd_comments',
   'rd_escalation_logs', 'rd_feishu_approval_cards', 'rd_roadmap_dependencies']);
 
+const scopeFields = new Map<string, string[]>([
+  ['rd_test_plan_runs', ['plan_id']],
+  ['rd_feishu_approval_cards', ['target_id', 'target_type']],
+  ['rd_ipd_issues', ['source_type', 'owner_user_id', 'owner_name', 'owner_department_name', 'collaborators']],
+  ['rd_ipd_tasks', ['deleted_at', 'assignee_user_id', 'assignee_name', 'assignee_department_name']],
+  ['rd_workflow_nodes', ['archived']],
+]);
+
+function modelFields(attributes: object | undefined, fields: string[]) {
+  return attributes ? fields.filter(key => Object.hasOwn(attributes, key)) : fields;
+}
+
 export function projectCollection(name: string) {
   return projectKeys.has(name) || internalKeys.has(name) || related.has(name);
 }
@@ -80,9 +92,8 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   async function rows(table: string, fields: string[]) {
     const model = db.getCollection?.(table)?.model;
     if (!model?.findAll) return [];
-    const attributes = (model as any).rawAttributes;
-    const projection: (string | [unknown, string])[] = attributes
-      ? fields.filter(key => Object.hasOwn(attributes, key)) : fields;
+    const attributes = model.rawAttributes;
+    const projection: (string | [unknown, string])[] = modelFields(attributes, fields);
     const query: Row = { raw: true, attributes: projection };
     if (table === 'rd_projects' && attributes?.raw_json && db.sequelize?.literal
         && db.sequelize.getDialect?.() === 'postgres') {
@@ -311,16 +322,10 @@ export class ProjectScope {
       const key = projectKeys.get(table);
       const value = key && query.where?.[key];
       if (typeof value === 'string' && table !== 'rd_projects') await this.requireProject(value);
-      if (Array.isArray(attributes) && table === 'rd_test_plan_runs') {
-        query.attributes = [...new Set([...attributes, 'plan_id'])];
-      }
-      if (Array.isArray(attributes) && table === 'rd_feishu_approval_cards') {
-        query.attributes = [...new Set([...attributes, 'target_id', 'target_type'])];
-      }
-      if (Array.isArray(attributes) && key) {
-        query.attributes = [...new Set([...attributes, key, ...(table === 'rd_ipd_issues' ? ['source_type', 'owner_user_id', 'owner_name', 'owner_department_name', 'collaborators'] : []),
-          ...(table === 'rd_ipd_tasks' ? ['deleted_at', 'assignee_user_id', 'assignee_name', 'assignee_department_name', 'owner_user_id', 'owner_name'] : []),
-          ...(table === 'rd_workflow_nodes' ? ['archived'] : [])])];
+      if (Array.isArray(attributes) && (key || scopeFields.has(table))) {
+        const extra = scopeFields.get(table) ?? [];
+        const fields = modelFields(model.rawAttributes, key ? [key, ...extra] : extra);
+        query.attributes = [...new Set([...attributes, ...fields])];
       }
       const targeted = single || (query.where?.id != null && typeof query.where.id !== 'object');
       // Push the allow-list down for ordinary Sequelize lists. Keep direct lookups
