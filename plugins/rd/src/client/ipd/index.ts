@@ -23,6 +23,15 @@ export {
   type EditableNodeDrawerProps,
 } from './EditableNodeDrawer.js';
 export {
+  NodeAgentSections,
+  type NodeAgentSectionsApi,
+  type NodeAgentSectionsProps,
+} from './NodeAgentSections.js';
+export {
+  SafeMarkdownPreview,
+  type SafeMarkdownPreviewProps,
+} from './SafeMarkdownPreview.js';
+export {
   isCriterionPassed,
   NodeChecklistSection,
   NodeCommentsSection,
