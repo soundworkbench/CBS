@@ -15,6 +15,7 @@ import {
   RisksView,
 } from '../src/client/ipd-ops/ipdWave2bBundle';
 import {
+  TasksWbsView,
   UnifiedIssuesView,
 } from '../src/client/ipd-ops/index';
 import { injectAllWorkbenchApiClients } from '../src/client/api/injectAllApiClients';
@@ -687,6 +688,80 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     const drawer = container.querySelector('[data-ipd-ops-drawer="issue-detail"]')!;
     expect(drawer.querySelector('[data-action="save-issue-detail"]')).toBeNull();
     expect(drawer.querySelector<HTMLButtonElement>('[data-action="escalate-ecr"]')?.disabled).toBe(true);
+    expect(drawer.querySelectorAll('[data-slot="form-section"]').length).toBeGreaterThanOrEqual(2);
+    expect(drawer.querySelectorAll('[data-slot="form-field"]').length).toBeGreaterThanOrEqual(4);
+    expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBe('true');
+
+    // FilterBar search & reset
+    const filterBar = container.querySelector('[data-slot="filter-bar"]')!;
+    expect(filterBar).toBeTruthy();
+    const searchInput = within(filterBar as HTMLElement).getByRole('searchbox');
+    fireEvent.change(searchInput, { target: { value: '固件' } });
+    const resetBtn = within(filterBar as HTMLElement).getByRole('button', { name: '重置' }) as HTMLButtonElement;
+    expect(resetBtn.disabled).toBe(false);
+    fireEvent.click(resetBtn);
+    expect((searchInput as HTMLInputElement).value).toBe('');
+    expect(resetBtn.disabled).toBe(true);
+  });
+
+  it('TasksWbsView uses shared FilterBar, BulkActionBar (Esc clear + drawer avoidance), and FormSection/FormField in TaskEditDrawer', async () => {
+    const task = {
+      id: 31,
+      taskCode: 'TSK-031',
+      parentTaskId: null,
+      projectId: 'PRJ-A',
+      phase: '开发',
+      title: '完成公共组件收编自检',
+      taskType: 'dev' as const,
+      priority: 'P1' as const,
+      status: 'in_progress' as const,
+      ownerRole: '研发工程师',
+      assigneeName: '张工',
+      plannedStart: '2031-04-01',
+      plannedEnd: '2031-04-10',
+      actualEnd: null,
+      lockVersion: 1,
+      createdAt: '2031-04-01T00:00:00Z',
+      updatedAt: '2031-04-02T00:00:00Z',
+    };
+    const { container } = render(
+      <TasksWbsView
+        projectOptions={[{ projectId: 'PRJ-A', projectName: '示例项目 A' }]}
+        initialData={{
+          total: 1,
+          summary: { total: 1, todo: 0, inProgress: 1, blocked: 0, done: 0, cancelled: 0 },
+          flat: [task],
+          tree: [{ ...task, depth: 0, children: [], rollupHint: null }],
+        }}
+      />,
+    );
+
+    const filterBar = container.querySelector('[data-slot="filter-bar"]')!;
+    expect(filterBar).toBeTruthy();
+    const searchInput = within(filterBar as HTMLElement).getByRole('searchbox');
+    fireEvent.change(searchInput, { target: { value: '收编' } });
+    const resetBtn = within(filterBar as HTMLElement).getByRole('button', { name: '重置' }) as HTMLButtonElement;
+    expect(resetBtn.disabled).toBe(false);
+    fireEvent.click(resetBtn);
+    expect((searchInput as HTMLInputElement).value).toBe('');
+
+    const taskCb = screen.getByRole('checkbox', { name: '选择任务 TSK-031' });
+    fireEvent.click(taskCb);
+    expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-edit-task="TSK-031"]')!);
+    const taskDrawer = document.querySelector('[data-ipd-ops-drawer="task"]')!;
+    expect(taskDrawer.querySelectorAll('[data-slot="form-section"]').length).toBeGreaterThanOrEqual(3);
+    expect(taskDrawer.querySelectorAll('[data-slot="form-field"]').length).toBeGreaterThanOrEqual(8);
+    expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBe('true');
+
+    // First Esc closes the open drawer; second Esc clears bulk selection
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.querySelector('[data-ipd-ops-drawer="task"]')).toBeNull();
+    expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBeNull();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeNull();
   });
 
   projectWorkbenchCases();

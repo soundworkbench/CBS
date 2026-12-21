@@ -42,7 +42,7 @@ it('resolves a single complaint by URL and submits collaborator changes with its
 it('searches the table and registers a complaint with line-specific extensions', async () => {
   api.mockResolvedValue(detail);
   render(<UnifiedIssuesView initialSubTab="customer_complaint" initialData={initial} />);
-  fireEvent.change(screen.getByLabelText('搜索问题'), { target: { value: '声像噪声' } });
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: '声像噪声' } });
   expect(screen.queryByText(issue.title)).toBeNull();
   expect(screen.getByText('样例延迟')).toBeTruthy();
   fireEvent.click(screen.getByText('登记客户投诉'));
@@ -137,7 +137,7 @@ it('uses the server total only in the footer, numbers consecutive pages and keep
   for (const title of ['延迟', '重启后信号中断', '按键失效']) expect(screen.getByText(title)).toBeTruthy();
   expect(footer?.textContent).toContain('共 24 条客诉');
   expect(footer?.textContent).toContain('共 2 页');
-  fireEvent.change(screen.getByLabelText('搜索问题'), { target: { value: '模拟' } });
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: '模拟' } });
   await screen.findByText('共 1 条客诉');
   expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, q: '模拟' }));
   expect(screen.getByText('共 1 页')).toBeTruthy();

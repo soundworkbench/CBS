@@ -3,6 +3,7 @@ import { readTaskText, TaskTextFields } from './TaskTextFields';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { TaskRole } from './TaskRole';
 import { assigneeFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import { FormField, FormSection } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -213,126 +214,119 @@ export function TaskEditDrawer({
             </div>
           ) : null}
 
-          <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {task.sourceSystem === 'meegle' && (
-            <label style={{ display: 'grid', gap: 4 }}>
-              所属项目
-              <RdSelect aria-label="任务所属项目" value={projectId} disabled={readOnly || submitting}
-                onValueChange={next => { setProjectId(next); setParentId(''); }}
-                options={projectOptions.map(p => ({
-                  value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
-                }))} />
-            </label>
-          )}
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>任务标题</span>
-            <input
-              type="text"
-              aria-label="编辑任务标题"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-              required
-            />
-          </label>
+          <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <FormSection title="基本信息" columns={2}>
+              {task.sourceSystem === 'meegle' && (
+                <FormField label="所属项目" span={2}>
+                  <RdSelect
+                    aria-label="任务所属项目"
+                    value={projectId}
+                    disabled={readOnly || submitting}
+                    onValueChange={next => { setProjectId(next); setParentId(''); }}
+                    style={{ ...INPUT_STYLE, width: '100%' }}
+                    options={projectOptions.map(p => ({
+                      value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
+                    }))}
+                  />
+                </FormField>
+              )}
+              <FormField label="任务标题" span={2} required>
+                <input
+                  type="text"
+                  aria-label="编辑任务标题"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  required
+                />
+              </FormField>
+              <FormField label="任务状态">
+                <RdSelect
+                  aria-label="编辑任务状态"
+                  disabled={readOnly || submitting}
+                  value={status}
+                  onValueChange={(nextValue) => setStatus(nextValue as IpdTaskStatus)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  options={IPD_TASK_STATUSES.map((st) => ({ value: st, label: IPD_TASK_STATUS_LABELS[st] }))}
+                />
+              </FormField>
+              <FormField label="优先级">
+                <RdSelect
+                  aria-label="编辑优先级"
+                  disabled={readOnly || submitting}
+                  value={priority}
+                  onValueChange={(nextValue) => setPriority(nextValue as IpdTaskPriority)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  options={IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] }))}
+                />
+              </FormField>
+              <FormField label="任务类型">
+                <RdSelect
+                  aria-label="编辑任务类型"
+                  disabled={readOnly || submitting}
+                  value={taskType}
+                  onValueChange={(nextValue) => setTaskType(nextValue as IpdTaskType)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  options={types.choices(IPD_TASK_TYPES.map(value => ({ value, label: IPD_TASK_TYPE_LABELS[value] })), task?.taskType)}
+                />
+              </FormField>
+              <FormField label="所属阶段">
+                <input
+                  type="text"
+                  aria-label="编辑所属阶段"
+                  value={phase}
+                  onChange={(e) => setPhase(e.target.value)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                />
+              </FormField>
+              <FormField label="上级父任务" hint="仅限同项目且非子孙任务" span={2}>
+                <RdSelect
+                  aria-label="编辑父任务"
+                  disabled={readOnly || submitting}
+                  value={parentId}
+                  onValueChange={(nextValue) => setParentId(nextValue)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  options={[
+                    { value: '', label: '无（顶级 WBS 任务）' },
+                    ...eligibleParents.map((t) => ({ value: String(t.id), label: `${t.taskCode} · ${t.title}` })),
+                  ]}
+                />
+              </FormField>
+            </FormSection>
 
-          <TaskTextFields key={task.id} task={task} />
+            <FormSection title="执行与排期" columns={2}>
+              <TaskRole value={role} onChange={setRole} disabled={readOnly || submitting} />
+              <FormField label="执行人（责任人）">
+                <ResponsiblePersonPicker
+                  label="任务责任人"
+                  disabled={readOnly || submitting}
+                  onChange={setAssignee}
+                  value={assignee ?? { name: task.assigneeName, userId: task.assigneeUserId, departmentName: task.assigneeDepartmentName }}
+                />
+              </FormField>
+              <FormField label="计划开始">
+                <input
+                  type="date"
+                  aria-label="计划开始"
+                  value={plannedStart}
+                  onChange={(e) => setPlannedStart(e.target.value)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                />
+              </FormField>
+              <FormField label="计划完成">
+                <input
+                  type="date"
+                  aria-label="计划完成"
+                  value={plannedEnd}
+                  onChange={(e) => setPlannedEnd(e.target.value)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                />
+              </FormField>
+            </FormSection>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>任务状态</span>
-              <RdSelect
-                aria-label="编辑任务状态"
-                disabled={readOnly || submitting}
-                value={status}
-                onValueChange={(nextValue) => setStatus(nextValue as IpdTaskStatus)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_TASK_STATUSES.map((st) => ({ value: st, label: IPD_TASK_STATUS_LABELS[st] }))}
-              />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>优先级</span>
-              <RdSelect
-                aria-label="编辑优先级"
-                disabled={readOnly || submitting}
-                value={priority}
-                onValueChange={(nextValue) => setPriority(nextValue as IpdTaskPriority)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] }))}
-              />
-            </label>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>任务类型</span>
-              <RdSelect
-                aria-label="编辑任务类型"
-                disabled={readOnly || submitting}
-                value={taskType}
-                onValueChange={(nextValue) => setTaskType(nextValue as IpdTaskType)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                options={types.choices(IPD_TASK_TYPES.map(value => ({ value, label: IPD_TASK_TYPE_LABELS[value] })), task?.taskType)}
-              />
-            </label>
-
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>所属阶段</span>
-              <input
-                type="text"
-                aria-label="编辑所属阶段"
-                value={phase}
-                onChange={(e) => setPhase(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
-          </div>
-
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
-              上级父任务（仅限同项目且非子孙任务）
-            </span>
-            <RdSelect
-              aria-label="编辑父任务"
-              disabled={readOnly || submitting}
-              value={parentId}
-              onValueChange={(nextValue) => setParentId(nextValue)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-              options={[
-                { value: '', label: '无（顶级 WBS 任务）' },
-                ...eligibleParents.map((t) => ({ value: String(t.id), label: `${t.taskCode} · ${t.title}` })),
-              ]}
-            />
-          </label>
-
-          <TaskRole value={role} onChange={setRole} disabled={readOnly || submitting} />
-          <div>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>执行人（责任人）</span>
-            <ResponsiblePersonPicker label="任务责任人" disabled={readOnly || submitting} onChange={setAssignee}
-              value={assignee ?? { name: task.assigneeName, userId: task.assigneeUserId, departmentName: task.assigneeDepartmentName }} />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>计划开始</span>
-              <input
-                type="date"
-                value={plannedStart}
-                onChange={(e) => setPlannedStart(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>计划完成</span>
-              <input
-                type="date"
-                value={plannedEnd}
-                onChange={(e) => setPlannedEnd(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
-          </div>
+            <FormSection title="描述与进展" columns={2}>
+              <TaskTextFields key={task.id} task={task} />
+            </FormSection>
           </fieldset>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
