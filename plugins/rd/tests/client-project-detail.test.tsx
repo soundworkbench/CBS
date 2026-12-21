@@ -445,11 +445,11 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(container.querySelector('[data-project-subview="risks"]')).toBeTruthy();
 
     click('[data-project-tab="tasks"]');
-    await screen.findByLabelText('搜索任务', {}, { timeout: 5000 });
+    await screen.findByRole('searchbox', { name: '搜索任务' }, { timeout: 5000 });
     expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
 
     click('[data-project-tab="issues"]');
-    await screen.findByLabelText('搜索问题');
+    await screen.findByRole('searchbox', { name: '搜索问题' });
     await screen.findByText('项目缺陷样例');
     expect(container.querySelector('[data-issue-select]')).toBeNull();
     expect(container.querySelector('[data-action="open-new-issue"], [data-issues-subtab="feishu_approvals"]')).toBeNull();

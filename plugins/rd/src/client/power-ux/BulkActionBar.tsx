@@ -27,6 +27,8 @@ const BRAND = 'var(--cs-brand)';
 const BORDER = '1px solid var(--border)';
 const SURFACE = 'var(--card)';
 const TEXT_PRIMARY = 'var(--foreground)';
+const DANGER_BG = 'color-mix(in srgb, var(--destructive) 12%, var(--card))';
+const DANGER_FG = 'var(--destructive)';
 
 export interface BulkActionBarProps {
   entityType: BulkEditEntityType;
@@ -232,8 +234,8 @@ export function BulkActionBar({
             fontSize: 11,
             padding: '2px 8px',
             borderRadius: 6,
-            background: 'var(--cs-danger-bg)',
-            color: 'var(--cs-danger-fg)',
+            background: DANGER_BG,
+            color: DANGER_FG,
             whiteSpace: 'nowrap',
           }}
         >
@@ -248,8 +250,8 @@ export function BulkActionBar({
             fontSize: 11,
             padding: '2px 8px',
             borderRadius: 6,
-            background: feedback.tone === 'danger' ? 'var(--cs-danger-bg)' : SURFACE,
-            color: feedback.tone === 'danger' ? 'var(--cs-danger-fg)' : TEXT_PRIMARY,
+            background: feedback.tone === 'danger' ? DANGER_BG : SURFACE,
+            color: feedback.tone === 'danger' ? DANGER_FG : TEXT_PRIMARY,
             whiteSpace: 'nowrap',
           }}
         >
