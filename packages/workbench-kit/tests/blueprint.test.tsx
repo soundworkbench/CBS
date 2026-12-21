@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
+  BlueprintImage,
   SystemBlueprintView,
   evaluateLeafGateStatus,
   filterBlueprintTree,
@@ -12,6 +13,7 @@ import {
   formatLevelBadge,
   formatVerificationStatusLabel,
   inferEvidenceTier,
+  isAuthenticatedBlueprintApiUrl,
   isSafeBlueprintImageUrl,
   isSafeExternalHttpsUrl,
   summarizeBlueprintMetrics,
@@ -1014,5 +1016,270 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(completeSummary.textContent).toContain('云原生标杆 2/2 · 标杆截图 2/2')
     expect(within(completeSummary).getByText('完全达标')).toBeTruthy()
     expect(within(completeSummary).queryByText('缺截图待补')).toBeNull()
+  })
+
+  it('fetches same-origin /api/ blueprint assets with auth headers, renders thumbnail & lightbox via blob URL, revokes on close/unmount, and keeps external https:// native', async () => {
+    const user = userEvent.setup()
+    const apiAssetUrl = '/api/workbenchShell:blueprintAsset?workbench=sample&file=demo.webp'
+    const externalUrl = 'https://example.com/bench/external-demo.webp'
+
+    expect(isAuthenticatedBlueprintApiUrl(apiAssetUrl)).toBe(true)
+    expect(isAuthenticatedBlueprintApiUrl('/api/../secret.png')).toBe(false)
+    expect(isAuthenticatedBlueprintApiUrl('/api//evil.example.com/x.png')).toBe(false)
+    expect(isAuthenticatedBlueprintApiUrl('/api/workbenchShell:blueprintAsset\nX-Inject: 1')).toBe(false)
+    expect(isAuthenticatedBlueprintApiUrl(externalUrl)).toBe(false)
+
+    localStorage.setItem('NOCOBASE_TOKEN', 'synthetic-bearer-token')
+    localStorage.setItem('NOCOBASE_ROLE', 'workbench_member')
+
+    let blobSeq = 0
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    const createObjectURLSpy = vi.fn(() => {
+      blobSeq += 1
+      return `blob:https://example.com/bp-asset-${blobSeq}`
+    })
+    const revokeObjectURLSpy = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: createObjectURLSpy,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: revokeObjectURLSpy,
+    })
+
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'image/webp' }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const authSpec: BlueprintWorkbenchSpec = {
+      id: 'spec-auth-img',
+      title: '受控鉴权截图蓝图',
+      nodes: [
+        {
+          id: 'dom-auth',
+          title: '核心业务域',
+          children: [
+            {
+              id: 'feat-auth-img',
+              title: '受控标杆截图查看',
+              viewForm: '列表 + 抽屉',
+              tabs: ['概览'],
+              status: 'done',
+              contract: {
+                observableBehaviors: ['鉴权拉取同源标杆截图并支持灯箱放大'],
+                userEntrypoints: ['功能地图右侧抽屉'],
+                preconditionsAndSteps: ['登录态打开标杆实证页签并点击缩略图'],
+                knownPitfallsAndRedlines: ['严禁在 URL 查询串中拼接 token'],
+              },
+              evidences: [
+                {
+                  id: 'ev-auth-1',
+                  title: '同源受控实证图',
+                  kind: 'screenshot',
+                  imageUrl: apiAssetUrl,
+                },
+              ],
+              benchmarks: [
+                {
+                  id: 'bm-auth-api',
+                  era: 'gen3',
+                  product: 'CloudBench Auth',
+                  summary: '同源受控 API 标杆截图',
+                  imageUrl: apiAssetUrl,
+                },
+                {
+                  id: 'bm-external-https',
+                  era: 'gen3',
+                  product: 'CloudBench External',
+                  summary: '外部 HTTPS 公开截图',
+                  imageUrl: externalUrl,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    try {
+      const { unmount } = render(<SystemBlueprintView spec={authSpec} defaultTab="map" />)
+
+      await user.click(screen.getByText('受控标杆截图查看'))
+      const drawer = screen.getByLabelText('功能详情抽屉')
+
+      // Evidence thumbnail under contract tab fetches /api/ with auth headers
+      await waitFor(() => {
+        const evImg = drawer.querySelector('img[alt="同源受控实证图"]') as HTMLImageElement | null
+        expect(evImg).not.toBeNull()
+        expect(evImg?.getAttribute('src')).toBe('blob:https://example.com/bp-asset-1')
+      })
+
+      // Switch to benchmarks tab -> unmounts contract tab (revoking blob-1), fetches benchmark /api/ (blob-2), external https stays native
+      await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+
+      await waitFor(() => {
+        expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:https://example.com/bp-asset-1')
+      })
+
+      const authCard = drawer.querySelector('[data-bp-bench-card="bm-auth-api"]') as HTMLElement
+      await waitFor(() => {
+        const thumbImg = authCard.querySelector('img[alt="CloudBench Auth"]') as HTMLImageElement | null
+        expect(thumbImg).not.toBeNull()
+        expect(thumbImg?.getAttribute('src')).toBe('blob:https://example.com/bp-asset-2')
+      })
+
+      // External https://example.com/... renders native <img src> without triggering fetch
+      const externalCard = drawer.querySelector('[data-bp-bench-card="bm-external-https"]') as HTMLElement
+      const externalImg = externalCard.querySelector('img[alt="CloudBench External"]') as HTMLImageElement | null
+      expect(externalImg).not.toBeNull()
+      expect(externalImg?.getAttribute('src')).toBe(externalUrl)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+
+      // Verify fetch arguments: same-origin, Bearer token, X-Role, and URL never contains token
+      for (const [reqUrl, reqInit] of fetchMock.mock.calls) {
+        expect(reqUrl).toBe(apiAssetUrl)
+        expect(String(reqUrl)).not.toContain('synthetic-bearer-token')
+        expect(reqInit?.method).toBe('GET')
+        expect(reqInit?.credentials).toBe('same-origin')
+        expect(reqInit?.signal).toBeInstanceOf(AbortSignal)
+        const headers = reqInit?.headers as Record<string, string>
+        expect(headers.Authorization).toBe('Bearer synthetic-bearer-token')
+        expect(headers['X-Role']).toBe('workbench_member')
+      }
+
+      // Open Lightbox -> fetches /api/ for full-size image (blob-3)
+      await user.click(within(authCard).getByRole('button', { name: /放大查看 CloudBench Auth 标杆截图/ }))
+      const dialog = screen.getByRole('dialog', { name: '图片预览：CloudBench Auth' })
+      await waitFor(() => {
+        const fullImg = dialog.querySelector('img[alt="CloudBench Auth"]') as HTMLImageElement | null
+        expect(fullImg).not.toBeNull()
+        expect(fullImg?.getAttribute('src')).toBe('blob:https://example.com/bp-asset-3')
+      })
+      expect(createObjectURLSpy).toHaveBeenCalledTimes(3)
+
+      // Close Lightbox -> revokes lightbox blob URL immediately
+      await user.click(within(dialog).getByRole('button', { name: '关闭预览' }))
+      await waitFor(() => {
+        expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:https://example.com/bp-asset-3')
+      })
+
+      // Unmount view -> revokes remaining thumbnail blob URL
+      unmount()
+      expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:https://example.com/bp-asset-2')
+    } finally {
+      localStorage.removeItem('NOCOBASE_TOKEN')
+      localStorage.removeItem('NOCOBASE_ROLE')
+      Object.defineProperty(URL, 'createObjectURL', {
+        configurable: true,
+        writable: true,
+        value: origCreateObjectURL,
+      })
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        configurable: true,
+        writable: true,
+        value: origRevokeObjectURL,
+      })
+    }
+  })
+
+  it('falls back gracefully to error notice when authenticated /api/ image returns 401 or 404', async () => {
+    const user = userEvent.setup()
+    const api401Url = '/api/workbenchShell:blueprintAsset?workbench=sample&file=unauthorized.webp'
+    const api404Url = '/api/workbenchShell:blueprintAsset?workbench=sample&file=missing.webp'
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const status = url.includes('unauthorized') ? 401 : 404
+      return {
+        ok: false,
+        status,
+        blob: async () => new Blob([], { type: 'application/json' }),
+      }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const errorSpec: BlueprintWorkbenchSpec = {
+      id: 'spec-auth-errors',
+      title: '受控截图异常降级蓝图',
+      nodes: [
+        {
+          id: 'dom-err',
+          title: '异常降级域',
+          children: [
+            {
+              id: 'feat-err-img',
+              title: '鉴权失败与资源缺失',
+              viewForm: '列表 + 抽屉',
+              tabs: ['概览'],
+              status: 'in_progress',
+              evidences: [
+                {
+                  id: 'ev-404',
+                  title: '缺失实证图',
+                  kind: 'screenshot',
+                  imageUrl: api404Url,
+                },
+              ],
+              benchmarks: [
+                {
+                  id: 'bm-401',
+                  era: 'gen3',
+                  product: 'CloudBench 401',
+                  summary: '401 未鉴权降级测试',
+                  imageUrl: api401Url,
+                },
+                {
+                  id: 'bm-404',
+                  era: 'gen3',
+                  product: 'CloudBench 404',
+                  summary: '404 资源不存在降级测试',
+                  imageUrl: api404Url,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    render(<SystemBlueprintView spec={errorSpec} defaultTab="map" />)
+
+    await user.click(screen.getByText('鉴权失败与资源缺失'))
+    const drawer = screen.getByLabelText('功能详情抽屉')
+
+    // Evidence 404 falls back cleanly
+    await waitFor(() => {
+      expect(within(drawer).getByText(/截图加载失败/)).toBeTruthy()
+    })
+
+    // Benchmark 401 and 404 both fall back cleanly
+    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+    const card401 = drawer.querySelector('[data-bp-bench-card="bm-401"]') as HTMLElement
+    const card404 = drawer.querySelector('[data-bp-bench-card="bm-404"]') as HTMLElement
+
+    await waitFor(() => {
+      expect(within(card401).getByText(/截图加载失败/)).toBeTruthy()
+      expect(within(card404).getByText(/截图加载失败/)).toBeTruthy()
+    })
+
+    // Direct BlueprintImage component with external https:// does not invoke fetch
+    const callsBeforeExternal = fetchMock.mock.calls.length
+    render(
+      <BlueprintImage
+        src="https://example.com/bench/direct.png"
+        alt="Direct External"
+        className="sw-bp-thumb-img"
+      />,
+    )
+    const directImg = screen.getByAltText('Direct External') as HTMLImageElement
+    expect(directImg.getAttribute('src')).toBe('https://example.com/bench/direct.png')
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeExternal)
   })
 })

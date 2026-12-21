@@ -1,4 +1,5 @@
 export { SystemBlueprintView } from './SystemBlueprintView'
+export { BlueprintImage, isAuthenticatedBlueprintApiUrl, type BlueprintImageProps } from './BlueprintImage'
 export {
   BLUEPRINT_GEN3_BENCHMARK_TARGET,
   BLUEPRINT_MAX_TABS,
