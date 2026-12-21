@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   SystemBlueprintView,
   evaluateLeafGateStatus,
   filterBlueprintTree,
+  formatBenchmarkSourceLabel,
   formatEvidenceTierLabel,
   formatLevelBadge,
   formatVerificationStatusLabel,
   inferEvidenceTier,
+  isSafeBlueprintImageUrl,
+  isSafeExternalHttpsUrl,
   summarizeBlueprintMetrics,
   type BlueprintFeatureNode,
   type BlueprintWorkbenchSpec,
@@ -780,5 +783,236 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
     await user.click(screen.getByText('重复需求智能合并'))
     expect(drawerBody.scrollTop).toBe(0)
+  })
+
+  it('evaluates benchmark screenshot metrics, URL safety, requireBenchmarkScreenshot option, and backward compatibility', () => {
+    expect(isSafeBlueprintImageUrl('/assets/bench/frame-01.png')).toBe(true)
+    expect(isSafeBlueprintImageUrl('https://cdn.example.org/frames/01.webp')).toBe(true)
+    expect(isSafeBlueprintImageUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(true)
+    expect(isSafeBlueprintImageUrl('javascript:alert(1)')).toBe(false)
+    expect(isSafeBlueprintImageUrl('   ')).toBe(false)
+    expect(isSafeBlueprintImageUrl('')).toBe(false)
+    expect(isSafeBlueprintImageUrl('//evil.example.org/x.png')).toBe(false)
+    expect(isSafeBlueprintImageUrl('http://insecure.example.org/x.png')).toBe(false)
+
+    expect(isSafeExternalHttpsUrl('https://video.example.org/watch?v=demo&t=222')).toBe(true)
+    expect(isSafeExternalHttpsUrl('javascript:alert(1)')).toBe(false)
+    expect(isSafeExternalHttpsUrl('http://video.example.org/watch?v=demo')).toBe(false)
+
+    expect(formatBenchmarkSourceLabel('video_frame')).toBe('官方视频抽帧')
+    expect(formatBenchmarkSourceLabel('live_capture')).toBe('真机实拍')
+    expect(formatBenchmarkSourceLabel('official_doc')).toBe('官方文档')
+
+    const partialVisualNode: BlueprintFeatureNode = {
+      id: 'feat-bench-partial',
+      title: '部分截图标杆节点',
+      benchmarks: [
+        {
+          id: 'bm-v1',
+          era: 'gen3',
+          product: 'CloudBench A',
+          summary: '支持快捷命令分诊',
+          sourceType: 'video_frame',
+          timestamp: '03:42',
+          imageUrl: '/assets/benchmarks/cloud-a-0342.png',
+          videoUrl: 'https://video.example.org/watch?v=a&t=222',
+        },
+        {
+          id: 'bm-v2',
+          era: 'gen3',
+          product: 'CloudBench B',
+          summary: '仅文字描述或非法截图链接',
+          imageUrl: 'javascript:alert(1)',
+        },
+      ],
+    }
+
+    const fullVisualNode: BlueprintFeatureNode = {
+      id: 'feat-bench-full',
+      title: '完整截图标杆节点',
+      benchmarks: [
+        {
+          id: 'bm-f1',
+          era: 'gen3',
+          product: 'CloudBench C',
+          summary: '视频抽帧实证 1',
+          sourceType: 'video_frame',
+          timestamp: '01:15',
+          imageUrl: 'https://cdn.example.org/bench/c-0115.png',
+        },
+        {
+          id: 'bm-f2',
+          era: 'gen3',
+          product: 'CloudBench D',
+          summary: '真机实拍实证 2',
+          sourceType: 'live_capture',
+          imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        },
+      ],
+    }
+
+    // Default behavior remains 100% backward compatible (gen3BenchmarkCount >= 2 => benchmarkMet=true)
+    const defaultPartial = evaluateLeafGateStatus(partialVisualNode)
+    expect(defaultPartial.benchmarkCount).toBe(2)
+    expect(defaultPartial.gen3BenchmarkCount).toBe(2)
+    expect(defaultPartial.benchmarkScreenshotCount).toBe(1)
+    expect(defaultPartial.gen3BenchmarkWithScreenshotCount).toBe(1)
+    expect(defaultPartial.benchmarkVisualMet).toBe(false)
+    expect(defaultPartial.benchmarkMet).toBe(true)
+
+    // Strict requireBenchmarkScreenshot=true downgrades benchmarkMet when screenshots < target
+    const strictPartial = evaluateLeafGateStatus(partialVisualNode, { requireBenchmarkScreenshot: true })
+    expect(strictPartial.benchmarkVisualMet).toBe(false)
+    expect(strictPartial.benchmarkMet).toBe(false)
+
+    // Full visual node passes both default and strict modes
+    const strictFull = evaluateLeafGateStatus(fullVisualNode, { requireBenchmarkScreenshot: true })
+    expect(strictFull.benchmarkScreenshotCount).toBe(2)
+    expect(strictFull.gen3BenchmarkWithScreenshotCount).toBe(2)
+    expect(strictFull.benchmarkVisualMet).toBe(true)
+    expect(strictFull.benchmarkMet).toBe(true)
+
+    const summary = summarizeBlueprintMetrics([partialVisualNode, fullVisualNode])
+    expect(summary.benchmarkCoveredCount).toBe(2)
+    expect(summary.benchmarkFullyMetCount).toBe(2)
+    expect(summary.benchmarkScreenshotCoveredCount).toBe(2)
+    expect(summary.benchmarkVisualMetCount).toBe(1)
+
+    const strictSummary = summarizeBlueprintMetrics([partialVisualNode, fullVisualNode], {
+      requireBenchmarkScreenshot: true,
+    })
+    expect(strictSummary.benchmarkFullyMetCount).toBe(1)
+    expect(strictSummary.benchmarkVisualMetCount).toBe(1)
+  })
+
+  it('renders benchmark video frame thumbnails, timestamps, safe external links, lightbox footer, missing-screenshot notice, and overview screenshot KPI', async () => {
+    const user = userEvent.setup()
+    const visualSpec: BlueprintWorkbenchSpec = {
+      id: 'spec-bench-visual',
+      title: '标杆视觉实证蓝图',
+      nodes: [
+        {
+          id: 'dom-v',
+          title: '标杆业务域',
+          children: [
+            {
+              id: 'feat-visual-partial',
+              title: '分诊队列视图',
+              viewForm: '列表 + 抽屉',
+              tabs: ['待分诊'],
+              status: 'in_progress',
+              benchmarks: [
+                {
+                  id: 'bm-safe-video',
+                  era: 'gen3',
+                  product: 'CloudBench Video',
+                  summary: '官方演示视频抽帧展示快捷键分诊流',
+                  caption: '分诊队列批量接收状态',
+                  sourceType: 'video_frame',
+                  timestamp: '03:42',
+                  capturedAt: '2026-12-20',
+                  imageUrl: 'data:image/png;base64,iVBORw0KGgo=',
+                  videoUrl: 'https://video.example.org/watch?v=bench01&t=222',
+                },
+                {
+                  id: 'bm-unsafe-and-missing',
+                  era: 'gen3',
+                  product: 'CloudBench NoShot',
+                  summary: '缺少有效截图且包含不安全外链',
+                  imageUrl: 'javascript:alert(1)',
+                  videoUrl: 'javascript:alert(2)',
+                  referenceUrl: 'http://insecure.example.org/doc',
+                },
+              ],
+            },
+            {
+              id: 'feat-visual-complete',
+              title: '里程碑甘特视图',
+              viewForm: '甘特图',
+              tabs: ['排程'],
+              status: 'in_progress',
+              benchmarks: [
+                {
+                  id: 'bm-ok-1',
+                  era: 'gen3',
+                  product: 'CloudBench Gantt A',
+                  summary: '官方视频抽帧 1',
+                  sourceType: 'video_frame',
+                  timestamp: '01:08',
+                  imageUrl: '/assets/bench/gantt-a.png',
+                  videoUrl: 'https://video.example.org/watch?v=ganttA&t=68',
+                },
+                {
+                  id: 'bm-ok-2',
+                  era: 'gen3',
+                  product: 'CloudBench Gantt B',
+                  summary: '官方文档截图 2',
+                  sourceType: 'official_doc',
+                  imageUrl: 'https://cdn.example.org/bench/gantt-b.png',
+                  referenceUrl: 'https://docs.example.org/gantt',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+
+    render(<SystemBlueprintView spec={visualSpec} defaultTab="overview" />)
+
+    // Overview KPI subtitle includes screenshot coverage count
+    expect(screen.getByText(/含截图实证 2 \/ 2/)).toBeTruthy()
+
+    // Switch to Feature Map and inspect partial screenshot feature
+    await user.click(screen.getByRole('tab', { name: '功能地图' }))
+    await user.click(screen.getByText('分诊队列视图'))
+    const drawer = screen.getByLabelText('功能详情抽屉')
+    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+
+    // Top summary bar honestly displays screenshot progress & missing screenshot badge
+    const summaryBar = drawer.querySelector('[data-bp-bench-summary="true"]') as HTMLElement
+    expect(summaryBar).not.toBeNull()
+    expect(summaryBar.textContent).toContain('云原生标杆 2/2 · 标杆截图 1/2')
+    expect(within(summaryBar).getByText('缺截图待补')).toBeTruthy()
+
+    // Safe video card shows source+timestamp badge, safe external link, and thumbnail
+    const safeCard = drawer.querySelector('[data-bp-bench-card="bm-safe-video"]') as HTMLElement
+    expect(safeCard).not.toBeNull()
+    expect(within(safeCard).getByText('官方视频抽帧 · 03:42')).toBeTruthy()
+    const cardLink = within(safeCard).getByRole('link', { name: '原视频 ↗' }) as HTMLAnchorElement
+    expect(cardLink.href).toBe('https://video.example.org/watch?v=bench01&t=222')
+    expect(cardLink.target).toBe('_blank')
+    expect(cardLink.rel).toContain('noopener')
+    expect(cardLink.rel).toContain('noreferrer')
+
+    // Unsafe card blocks javascript: imageUrl & videoUrl and displays honest missing-screenshot notice
+    const unsafeCard = drawer.querySelector('[data-bp-bench-card="bm-unsafe-and-missing"]') as HTMLElement
+    expect(unsafeCard).not.toBeNull()
+    expect(unsafeCard.querySelector('img')).toBeNull()
+    expect(unsafeCard.querySelector('a')).toBeNull()
+    expect(within(unsafeCard).getByText('未附标杆截图（待补视频抽帧或官方界面截图）')).toBeTruthy()
+
+    // Clicking thumbnail opens lightbox with source/timestamp and safe 原视频 ↗ link
+    await user.click(within(safeCard).getByRole('button', { name: /放大查看 CloudBench Video 标杆截图/ }))
+    const dialog = screen.getByRole('dialog', { name: '图片预览：CloudBench Video' })
+    expect(within(dialog).getByText('官方视频抽帧 · 03:42')).toBeTruthy()
+    const lightboxLink = within(dialog).getByRole('link', { name: '原视频 ↗' }) as HTMLAnchorElement
+    expect(lightboxLink.href).toBe('https://video.example.org/watch?v=bench01&t=222')
+    expect(lightboxLink.target).toBe('_blank')
+    expect(lightboxLink.rel).toContain('noopener')
+    await user.click(within(dialog).getByRole('button', { name: '关闭预览' }))
+
+    // Image load error falls back gracefully in card
+    const thumbImg = safeCard.querySelector('img') as HTMLImageElement
+    fireEvent.error(thumbImg)
+    expect(within(safeCard).getByText(/截图加载失败/)).toBeTruthy()
+
+    // Switch to complete visual feature -> summary shows 完全达标 (no 缺截图待补)
+    await user.click(screen.getByText('里程碑甘特视图'))
+    await user.click(within(drawer).getByRole('tab', { name: '三代标杆实证' }))
+    const completeSummary = drawer.querySelector('[data-bp-bench-summary="true"]') as HTMLElement
+    expect(completeSummary.textContent).toContain('云原生标杆 2/2 · 标杆截图 2/2')
+    expect(within(completeSummary).getByText('完全达标')).toBeTruthy()
+    expect(within(completeSummary).queryByText('缺截图待补')).toBeNull()
   })
 })

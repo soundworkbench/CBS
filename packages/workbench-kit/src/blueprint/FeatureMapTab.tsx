@@ -7,12 +7,16 @@ import {
   filterBlueprintTree,
   flattenBlueprintTree,
   formatBenchmarkBadge,
+  formatBenchmarkSourceLabel,
   formatEvidenceTierLabel,
   formatLevelBadge,
   formatVerificationStatusLabel,
+  isSafeBlueprintImageUrl,
+  isSafeExternalHttpsUrl,
 } from './gate'
 import type {
   BlueprintBenchmarkEra,
+  BlueprintBenchmarkEvidence,
   BlueprintEntryCoverage,
   BlueprintGateEvaluationOptions,
   BlueprintLightboxItem,
@@ -642,11 +646,30 @@ export function FeatureMapTab({
 
             {drawerTab === 'benchmarks' && (
               <div className="sw-bp-drawer-section-stack" data-bp-drawer-panel="benchmarks">
-                <div className="sw-bp-bench-summary">
-                  <span>
-                    云原生标杆 {selectedGate.gen3BenchmarkCount}/{BLUEPRINT_GEN3_BENCHMARK_TARGET}
-                    {selectedGate.benchmarkMet ? '（完全达标）' : '（待补齐）'}
-                  </span>
+                <div className="sw-bp-bench-summary" data-bp-bench-summary="true">
+                  <div className="sw-bp-bench-summary-main">
+                    <span>
+                      云原生标杆 {selectedGate.gen3BenchmarkCount}/{BLUEPRINT_GEN3_BENCHMARK_TARGET} · 标杆截图{' '}
+                      {selectedGate.benchmarkScreenshotCount}/{selectedGate.benchmarkCount}
+                    </span>
+                    {selectedGate.benchmarkVisualMet ? (
+                      <span
+                        className="sw-bp-pill"
+                        data-tone="closed"
+                        data-bp-bench-visual-status="met"
+                      >
+                        完全达标
+                      </span>
+                    ) : (
+                      <span
+                        className="sw-bp-pill"
+                        data-tone="warning"
+                        data-bp-bench-visual-status="missing_screenshot"
+                      >
+                        缺截图待补
+                      </span>
+                    )}
+                  </div>
                   <span className="sw-bp-muted">共 {selectedGate.benchmarkCount} 条实证</span>
                 </div>
 
@@ -655,31 +678,11 @@ export function FeatureMapTab({
                 ) : (
                   <div className="sw-bp-bench-list">
                     {selectedEntry.node.benchmarks!.map(bench => (
-                      <article key={bench.id} className="sw-bp-bench-card">
-                        <div className="sw-bp-evidence-head">
-                          <strong>{bench.product}</strong>
-                          <span className="sw-bp-chip">{ERA_LABELS[bench.era]}</span>
-                        </div>
-                        <p className="sw-bp-evidence-desc">{bench.summary}</p>
-                        {bench.caption && <div className="sw-bp-evidence-meta">{bench.caption}</div>}
-                        {bench.imageUrl && (
-                          <button
-                            type="button"
-                            className="sw-bp-thumb-btn"
-                            aria-label={`放大查看 ${bench.product} 标杆截图`}
-                            onClick={() =>
-                              onOpenLightbox({
-                                imageUrl: bench.imageUrl!,
-                                title: bench.product,
-                                caption: bench.caption ?? bench.summary,
-                                meta: ERA_LABELS[bench.era],
-                              })
-                            }
-                          >
-                            <img src={bench.imageUrl} alt={bench.product} className="sw-bp-thumb-img" />
-                          </button>
-                        )}
-                      </article>
+                      <BenchmarkCard
+                        key={bench.id}
+                        bench={bench}
+                        onOpenLightbox={onOpenLightbox}
+                      />
                     ))}
                   </div>
                 )}
@@ -727,6 +730,100 @@ export function FeatureMapTab({
         </aside>
       )}
     </div>
+  )
+}
+
+function BenchmarkCard({
+  bench,
+  onOpenLightbox,
+}: {
+  bench: BlueprintBenchmarkEvidence
+  onOpenLightbox: (item: BlueprintLightboxItem) => void
+}) {
+  const safeImageUrl = isSafeBlueprintImageUrl(bench.imageUrl) ? bench.imageUrl!.trim() : undefined
+  const safeExternalUrl = isSafeExternalHttpsUrl(bench.videoUrl)
+    ? bench.videoUrl!.trim()
+    : isSafeExternalHttpsUrl(bench.referenceUrl)
+      ? bench.referenceUrl!.trim()
+      : undefined
+  const sourceLabel = formatBenchmarkSourceLabel(bench.sourceType)
+  const timestamp = bench.timestamp?.trim() || undefined
+  const sourceTimeText = [sourceLabel, timestamp].filter(Boolean).join(' · ')
+  const capturedAt = bench.capturedAt?.trim() || undefined
+
+  const [imgFailed, setImgFailed] = React.useState(false)
+
+  React.useEffect(() => {
+    setImgFailed(false)
+  }, [safeImageUrl])
+
+  return (
+    <article className="sw-bp-bench-card" data-bp-bench-card={bench.id}>
+      <div className="sw-bp-evidence-head">
+        <strong>{bench.product}</strong>
+        <span className="sw-bp-chip">{ERA_LABELS[bench.era]}</span>
+      </div>
+      <p className="sw-bp-evidence-desc">{bench.summary}</p>
+      {bench.caption && <div className="sw-bp-evidence-meta">{bench.caption}</div>}
+      {(sourceTimeText || capturedAt || safeExternalUrl) && (
+        <div className="sw-bp-bench-meta-row">
+          <div className="sw-bp-bench-meta-left">
+            {sourceTimeText && (
+              <span className="sw-bp-bench-source-badge" data-bp-bench-source="true">
+                {sourceTimeText}
+              </span>
+            )}
+            {capturedAt && <span className="sw-bp-muted">{capturedAt}</span>}
+          </div>
+          {safeExternalUrl && (
+            <a
+              href={safeExternalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sw-bp-bench-ext-link"
+              data-bp-bench-external-link="true"
+            >
+              原视频 ↗
+            </a>
+          )}
+        </div>
+      )}
+      {safeImageUrl ? (
+        imgFailed ? (
+          <div className="sw-bp-bench-thumb-fallback" data-bp-bench-img-error="true">
+            截图加载失败（请检查图片资源路径或稍后重试）
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="sw-bp-thumb-btn sw-bp-bench-thumb-btn"
+            aria-label={`放大查看 ${bench.product} 标杆截图`}
+            onClick={() =>
+              onOpenLightbox({
+                imageUrl: safeImageUrl,
+                title: bench.product,
+                caption: bench.caption ?? bench.summary,
+                meta: ERA_LABELS[bench.era],
+                sourceLabel: sourceLabel || undefined,
+                timestamp,
+                externalUrl: safeExternalUrl,
+              })
+            }
+          >
+            <img
+              src={safeImageUrl}
+              alt={bench.product}
+              className="sw-bp-thumb-img sw-bp-bench-thumb-img"
+              onError={() => setImgFailed(true)}
+            />
+          </button>
+        )
+      ) : (
+        <div className="sw-bp-bench-missing-shot" data-bp-bench-missing-screenshot="true">
+          未附标杆截图（待补视频抽帧或官方界面截图）
+        </div>
+      )}
+    </article>
   )
 }
 
