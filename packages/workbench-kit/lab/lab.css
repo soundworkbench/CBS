@@ -4,32 +4,15 @@
 @import "../src/records.css";
 @import "../src/blueprint/blueprint.css";
 
-/* Standalone host values. The kit supplies component styles and semantic aliases. */
 :root {
   color-scheme: light;
-  --sw-surface: white;
-  --sw-text: color-mix(in srgb, midnightblue 28%, black);
-  --sw-accent: slateblue;
-  --sw-success: seagreen;
-  --sw-danger: crimson;
-  --sw-warning: saddlebrown;
-  --sw-muted-text: color-mix(in srgb, var(--sw-text) 64%, var(--sw-surface));
-  --sw-muted-surface: color-mix(in srgb, var(--sw-text) 3%, var(--sw-surface));
-  --sw-hover: color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface));
-  --sw-border: color-mix(in srgb, var(--sw-text) 15%, var(--sw-surface));
-  --sw-backdrop: color-mix(in srgb, midnightblue 12%, color-mix(in srgb, black 32%, transparent));
+  --sw-page-pad-y: 28px;
+  --sw-page-pad-x: 32px;
+  --sw-section-gap: 20px;
+  --sw-card-toolbar-pad-x: 20px;
+  --sw-card-toolbar-pad-y: 16px;
 }
-
-:root:is([data-theme="dark"], .dark) {
-  color-scheme: dark;
-  --sw-surface: color-mix(in srgb, darkslategray 36%, black);
-  --sw-muted-surface: color-mix(in srgb, var(--sw-surface) 72%, black);
-  --sw-text: whitesmoke;
-  --sw-accent: color-mix(in srgb, mediumpurple 58%, white);
-  --sw-success: mediumaquamarine;
-  --sw-danger: lightpink;
-  --sw-warning: sandybrown;
-}
+:root:is([data-theme="dark"], .dark) { color-scheme: dark; }
 
 :root[data-density="compact"] {
   --sw-page-pad-y: 12px;
@@ -51,21 +34,43 @@ body {
 .lab-width { max-width: 1440px; margin-inline: auto; }
 .lab-bar { background: var(--sw-surface); border-bottom: 1px solid var(--sw-border); }
 .lab-tools, .lab-row, .lab-brand { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.lab-tools { padding: 12px var(--sw-page-pad-x); box-sizing: border-box; gap: 12px 24px; }
+.lab-tools { padding: 14px var(--sw-page-pad-x); box-sizing: border-box; gap: 12px 24px; }
 .lab-tools > *, .lab-preferences > * { min-width: 0; }
-.lab-brand { font-size: 16px; }
+.lab-brand { font-size: 16px; font-weight: 600; letter-spacing: -.015em; }
 .lab-brand svg { color: var(--sw-accent); }
 .lab-preferences { margin-inline-start: auto; }
 .lab-pad { padding: var(--sw-card-toolbar-pad); }
 .lab-stack, .lab-pair, .lab-states { display: grid; gap: var(--sw-section-gap); grid-template-columns: minmax(0, 1fr); }
 .lab-stack { align-content: start; }
-.lab-field { display: grid; gap: 8px; align-content: start; }
+.lab-samples { align-content: stretch; }
+.lab-samples .sw-data-card-body { margin-block: auto; }
+.lab-field { display: grid; gap: 6px; align-content: start; }
+.lab-field > span:first-child { font-weight: 500; }
+.lab-field > [aria-live] { font-size: 12px; line-height: 16px; }
+.lab-field :is(input, textarea) { display: block; }
 .lab-form { margin-top: var(--sw-section-gap); }
 .lab-error { color: var(--sw-danger); }
 .lab-note { color: var(--sw-muted-text); }
-.lab-search { max-width: 272px; }
+.lab-search { position: relative; display: flex; align-items: center; flex: 1 1 240px; max-width: 300px; }
+.lab-search svg { position: absolute; inset-inline-start: 11px; color: var(--sw-muted-text); pointer-events: none; }
+.lab-search [data-slot="input"] { padding-inline-start: 34px; }
 .lab-ledger { white-space: nowrap; }
-.lab-ledger tbody { cursor: pointer; }
+.lab-ledger :is(th, td):first-child { padding-inline-start: var(--sw-card-toolbar-pad-x); }
+.lab-ledger code { font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--sw-muted-text); }
+.lab-project {
+  display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; min-height: 30px;
+  padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--sw-text);
+  font: inherit; font-weight: 500; cursor: pointer;
+}
+.lab-project svg { opacity: 0; color: var(--sw-info); }
+.lab-project:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.lab-project:focus-visible svg { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .lab-ledger tr:hover .lab-project svg { opacity: 1; }
+}
+@media (pointer: coarse) {
+  .lab-project svg { opacity: 1; }
+}
 
 /* Inline menu normally gets its utility styles from the host. */
 .lab-width [data-slot="dropdown-menu-content"] {
@@ -74,8 +79,8 @@ body {
   min-width: 8rem;
   border: 1px solid var(--sw-border);
   border-radius: 8px;
-  background: var(--sw-surface);
-  box-shadow: var(--sw-shadow-sm);
+  background: var(--sw-raised);
+  box-shadow: var(--sw-shadow-md);
 }
 .lab-width [data-slot="stage-kanban-move-option"] { padding: 6px 8px; cursor: pointer; }
 .lab-width [data-slot="stage-kanban-move-option"][data-highlighted] { background: var(--sw-hover); }

@@ -10,7 +10,7 @@
   & [data-slot="scroll-area-thumb"] { flex: 1; border-radius: 8px; background: var(--sw-border); }
   & [data-slot="popover-content"] {
     z-index: 40; padding: 12px; border-radius: 8px; border: 1px solid var(--sw-border);
-    background: var(--sw-surface); color: var(--sw-text); box-shadow: var(--sw-shadow-sm);
+    background: var(--sw-raised, var(--sw-surface)); color: var(--sw-text); box-shadow: var(--sw-shadow-md, var(--sw-shadow-sm));
     max-width: var(--radix-popover-content-available-width);
     max-height: min(340px, var(--radix-popover-content-available-height)); overflow: auto;
   }
@@ -34,9 +34,14 @@
   & .sw-modal {
     position: fixed; inset: 0; z-index: 31; overflow: auto; box-sizing: border-box; padding: 24px;
     border-radius: 12px; border: 1px solid var(--sw-border); color: var(--sw-text);
-    background: var(--sw-surface); box-shadow: var(--sw-shadow-sm);
+    overscroll-behavior: contain;
   }
-  & .sw-modal.sw-dialog { height: fit-content; max-height: 90dvh; width: min(512px, 94vw); margin: auto; padding: 24px; }
+  & .sw-modal, & .sw-modal.sw-dialog[data-slot] {
+    background: var(--sw-raised, var(--sw-surface)); box-shadow: var(--sw-shadow-popover, var(--sw-shadow-sm));
+  }
+  & .sw-modal.sw-dialog[data-slot] {
+    height: fit-content; max-height: 90dvh; width: min(512px, 94vw); margin: auto; padding: 24px;
+  }
   & .sw-modal:is(.sw-sheet-top, .sw-sheet-bottom) { height: fit-content; padding: 24px; }
   & .sw-sheet-top { bottom: auto; }
   & .sw-sheet-bottom { top: auto; }
@@ -48,8 +53,10 @@
     color: var(--sw-muted-text); background: transparent; cursor: pointer;
   }
   & .sw-modal-close:hover { background: var(--sw-hover); }
+  & .sw-modal-close:focus-visible { outline: 2px solid var(--ring, var(--sw-accent)); }
   & .sw-dialog-header { display: grid; gap: 8px; padding-inline-end: 28px; }
   & .sw-dialog-header :is(h2,p) { margin: 0; }
+  & .sw-dialog-header h2 { font-size: 18px; line-height: 26px; font-weight: 600; }
   & .sw-dialog-header p { color: var(--sw-muted-text); }
   & .sw-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
   & [data-sonner-toast].sw-notification {

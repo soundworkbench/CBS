@@ -351,3 +351,14 @@ it('supports interactive and active states on WorkbenchStatCard with click and k
   expect(screen.getByRole('button', { name: /可筛选指标/ }).getAttribute('aria-pressed')).toBe('false')
   expect(screen.getByRole('button', { name: /可筛选指标/ }).getAttribute('data-active')).toBeNull()
 })
+
+it('associates select validation feedback with the visible trigger', () => {
+  render(<>
+    <Select label="类别" name="kind" value="" onValueChange={vi.fn()} options={[]}
+      aria-invalid aria-describedby="kind-help" />
+    <span id="kind-help">请选择类别</span>
+  </>)
+  const trigger = screen.getByRole('combobox', { name: '类别' })
+  expect(trigger.getAttribute('aria-invalid')).toBe('true')
+  expect(trigger.getAttribute('aria-describedby')).toBe('kind-help')
+})
