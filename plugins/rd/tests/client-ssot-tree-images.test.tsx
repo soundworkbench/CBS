@@ -548,35 +548,36 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     fireEvent.click(seriesToggle!);
     expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeTruthy();
 
-    // Switch to Card View (`卡片`)
+    // Switch to Card View (`卡片`) — uses shared VisualThumbnailGrid / VisualThumbnailCard on frameless surface
     const cardsTab = screen.getByRole('tab', { name: '卡片' });
     fireEvent.mouseDown(cardsTab, { button: 0 });
     fireEvent.click(cardsTab);
     await waitFor(() => {
       expect(container.querySelector('[data-products-view="cards"]')).toBeTruthy();
     });
-    expect(container.textContent).toContain('1/2英寸');
+    expect(container.querySelector('[data-slot="data-card"]')).toBeNull();
+    expect(container.querySelector('[data-products-cards-surface="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="visual-thumbnail-grid"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-slot="visual-thumbnail-card"]').length).toBe(5);
+    expect(container.textContent).not.toContain('在售 0');
+    expect(container.textContent).not.toContain('在研 0');
 
-    // Missing and failed images keep the same 4:3 frame as a loaded image.
-    const imgCardBox = container.querySelector(
-      '[data-product-card-tile="EL-MIC-01"] [data-product-image-box="card"]',
-    );
-    const emptyCardBox = container.querySelector(
-      '[data-product-card-tile="IM-CAM-02"] [data-product-image-box="card"]',
-    );
-    expect(imgCardBox?.getAttribute('data-enabled')).toBe('true');
-    expect(emptyCardBox?.getAttribute('data-enabled')).toBe('false');
-    expect(emptyCardBox?.querySelector('img')).toBeNull();
-    expect(emptyCardBox?.querySelector('.rd-ph-img-placeholder')).toBeTruthy();
-    await waitFor(() => expect(imgCardBox?.querySelector('img')).toBeTruthy());
-    fireEvent.error(imgCardBox!.querySelector('img')!);
-    expect(imgCardBox?.getAttribute('data-enabled')).toBe('false');
-    expect(imgCardBox?.getAttribute('data-loaded')).toBe('false');
-    expect(imgCardBox?.querySelector('img')).toBeNull();
-    for (const frame of [imgCardBox, emptyCardBox]) {
-      expect(frame?.matches('.rd-ph-img[data-size="card"]')).toBe(true);
-      expect(frame?.querySelector('[aria-label="暂无产品图片"] svg')?.getAttribute('width')).toBe('24');
-    }
+    // Authenticated blob loads into VisualThumbnailCard media; missing & failed images show unified placeholder in 16/10 frame.
+    const imgCard = container.querySelector('[data-slot="visual-thumbnail-card"][data-asset-id="101"]');
+    const emptyCard = container.querySelector('[data-slot="visual-thumbnail-card"][data-asset-id="102"]');
+    expect(imgCard?.querySelector('[data-slot="visual-thumbnail-media"]')?.getAttribute('data-aspect')).toBe('16/10');
+    expect(emptyCard?.querySelector('[data-slot="visual-thumbnail-media"]')?.getAttribute('data-aspect')).toBe('16/10');
+    expect(imgCard?.querySelector('[data-slot="visual-thumbnail-media"] .sw-visual-card-status')?.textContent).toBe('在售');
+    expect(emptyCard?.querySelector('[data-slot="visual-thumbnail-media"] .sw-visual-card-status')?.textContent).toBe('在研');
+    expect(emptyCard?.querySelector('[data-slot="visual-thumbnail-img"]')).toBeNull();
+    expect(emptyCard?.querySelector('[data-slot="visual-thumbnail-placeholder"]')).toBeTruthy();
+    await waitFor(() => {
+      const cardImg = imgCard?.querySelector('[data-slot="visual-thumbnail-img"]');
+      expect(cardImg?.getAttribute('src')).toBe('blob:mock-product-image');
+    });
+    fireEvent.error(imgCard!.querySelector('[data-slot="visual-thumbnail-img"]')!);
+    expect(imgCard?.querySelector('[data-slot="visual-thumbnail-img"]')).toBeNull();
+    expect(imgCard?.querySelector('[data-slot="visual-thumbnail-placeholder"]')).toBeTruthy();
 
     // Authorized SSOT drawer allows creating a Family under L1
     fireEvent.click(container.querySelector<HTMLButtonElement>('[data-open-tree-ssot-drawer="true"]')!);
@@ -599,6 +600,114 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
           }),
         }),
       );
+    });
+  });
+
+  it('renders VisualThumbnailGrid card view with hideDuplicateSubtitle, non-zero summaryBadges, media-corner status, authenticated blob revocation, and card/title/edit interactions', async () => {
+    const pngBlob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+    const catalogFixture: ProductCatalogListResponse = {
+      ...CATALOG_WITH_4_LEVELS_AND_POLLUTION,
+      items: [
+        {
+          ...CATALOG_WITH_4_LEVELS_AND_POLLUTION.items[0]!,
+          // display_name begins with product_code -> hideDuplicateSubtitle suppresses duplicate subtitle
+          display_name: 'EL-MIC-01 自由场标准传声器 A1',
+        },
+        {
+          ...CATALOG_WITH_4_LEVELS_AND_POLLUTION.items[1]!,
+          // Raw unauthenticated serve URL must NEVER be passed directly to <img>
+          primary_image_id: null,
+          has_image: false,
+          ...({ image_url: '/api/rdWorkbench:productImageServe?id=999' } as Record<string, unknown>),
+        },
+      ],
+      total: 2,
+    };
+    const versionsFixture = {
+      items: [
+        { id: 1, product_id: 101, version_code: 'V1.0', version_track: 'on_sale', status: 'active' },
+        { id: 2, product_id: 101, version_code: 'V2.0', version_track: 'in_dev', status: 'active' },
+        { id: 3, product_id: 101, version_code: 'V2.1', version_track: 'pilot', status: 'active' },
+      ],
+      total: 3,
+    };
+    const request = vi.fn(async (req: { url: string; params?: any }) => {
+      const action = req.url.replace(/^rdWorkbench:/, '');
+      if (action === 'productCatalogList') return { data: catalogFixture };
+      if (action === 'productVersionsList') return { data: versionsFixture };
+      if (action === 'productImageServe') {
+        return req.params?.id === 501 ? { data: pngBlob } : { data: null };
+      }
+      return { data: {} };
+    });
+    mockHost.client = { request };
+    const onOpenProduct = vi.fn();
+
+    const { container } = renderWithRole(
+      'rd_pmo',
+      <ProductsDirectoryView
+        apiClient={mockHost.client as any}
+        initialViewMode="cards"
+        onOpenProduct={onOpenProduct}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-slot="visual-thumbnail-card"]').length).toBe(2);
+    });
+
+    const card101 = container.querySelector('[data-slot="visual-thumbnail-card"][data-asset-id="101"]')!;
+    const card102 = container.querySelector('[data-slot="visual-thumbnail-card"][data-asset-id="102"]')!;
+
+    // 1. hideDuplicateSubtitle hides subtitle on card101 (title starts with EL-MIC-01) and keeps subtitle on card102
+    expect(card101.querySelector('[data-slot="visual-thumbnail-subtitle"]')).toBeNull();
+    expect(card101.querySelector('[data-slot="visual-thumbnail-title"] [translate="no"]')?.textContent).toBe('EL-MIC-01');
+    expect(card102.querySelector('[data-slot="visual-thumbnail-subtitle"]')?.textContent).toBe('IM-CAM-02');
+
+    // 2. summaryBadges renders non-zero counts on card101 and omits zero-value badges on card102
+    expect(card101.querySelector('[data-slot="visual-thumbnail-summary"]')?.textContent).toContain('在售 1');
+    expect(card101.querySelector('[data-slot="visual-thumbnail-summary"]')?.textContent).toContain('在研 2');
+    expect(card102.querySelector('[data-slot="visual-thumbnail-summary"]')).toBeNull();
+    expect(container.textContent).not.toContain('在售 0');
+    expect(container.textContent).not.toContain('在研 0');
+
+    // 3. Authenticated blob loads for card101; raw productImageServe URL on card102 is blocked -> placeholder
+    await waitFor(() => {
+      expect(card101.querySelector('[data-slot="visual-thumbnail-img"]')?.getAttribute('src')).toBe(
+        'blob:mock-product-image',
+      );
+    });
+    expect(card102.querySelector('[data-slot="visual-thumbnail-img"]')).toBeNull();
+    expect(card102.querySelector('[data-slot="visual-thumbnail-placeholder"]')).toBeTruthy();
+
+    // 4. Whole card click opens right-side preview drawer
+    fireEvent.click(card101);
+    await waitFor(() => {
+      expect(document.querySelector('[data-product-preview-drawer="true"]')).toBeTruthy();
+    });
+
+    // 5. Title click triggers onOpenProduct(key)
+    const titleBtn = card102.querySelector<HTMLButtonElement>('[data-slot="visual-thumbnail-title"] button')!;
+    fireEvent.click(titleBtn);
+    expect(onOpenProduct).toHaveBeenCalledWith('102');
+
+    // 6. Edit button in actions slot closes preview drawer and opens edit drawer
+    const editBtn = card101.querySelector<HTMLButtonElement>(
+      '[data-slot="visual-thumbnail-actions"] [data-edit-product="EL-MIC-01"]',
+    )!;
+    expect(editBtn).toBeTruthy();
+    fireEvent.click(editBtn);
+    await waitFor(() => {
+      expect(document.querySelector('[data-product-ssot-drawer="product"]')).toBeTruthy();
+    });
+    expect(document.querySelector('[data-product-preview-drawer="true"]')).toBeNull();
+
+    // 7. Switching away from cards view revokes created ObjectURLs
+    const listTab = screen.getByRole('tab', { name: '列表' });
+    fireEvent.mouseDown(listTab, { button: 0 });
+    fireEvent.click(listTab);
+    await waitFor(() => {
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-product-image');
     });
   });
 
@@ -1013,6 +1122,10 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="card"\] img\s*\{[^}]*object-fit:\s*contain/);
     expect(productHubCss).toMatch(/\.rd-ph-img\[data-size="detail"\]\s*\{[\s\S]*?height:\s*210px/);
     expect(productHubCss).toMatch(/object-fit:\s*contain/);
+
+    // Old private product card CSS selectors must be removed (migrated to VisualThumbnailGrid)
+    expect(productHubCss).not.toMatch(/\.rd-ph-card-grid\b/);
+    expect(productHubCss).not.toMatch(/\.rd-ph-product-tile\b/);
 
     // Zero dashed borders, zero --cs-* tokens, zero hardcoded hex colors
     for (const css of [productHubCss, engExtCss]) {
