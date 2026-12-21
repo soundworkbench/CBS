@@ -124,8 +124,8 @@ describe('MCP coverage and access guard', () => {
     expect(Object.keys(domains)).toHaveLength(23);
     expect(Object.keys(domains).sort()).toEqual([...keys, 'pre-research'].sort());
     expect(Object.values(domains).flat().sort()).toEqual(MCP_TOOLS.map(tool => tool.name).sort());
-    expect(MCP_TOOLS).toHaveLength(47);
-    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(47);
+    expect(MCP_TOOLS).toHaveLength(54);
+    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(54);
     for (const name of Object.values(modules)) expect(getMcpToolByName(name)?.actionKind).toBe('read');
     for (const tool of MCP_TOOLS) {
       expect(tool.name).not.toMatch(/delete|drop|remove|purge|destroy|access|role|permission|allowlist|whitelist|acl|config|sunset|key|secret|baseline|freeze|download/i);

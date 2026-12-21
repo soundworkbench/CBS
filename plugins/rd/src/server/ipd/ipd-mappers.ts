@@ -183,14 +183,18 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
   };
 }
 
+// A draft needs a stable storage key, but it is not evidence of a PLM binding.
+export const DRAFT_REF_PREFIX = 'mcp-draft:';
+
 export function mapDeliverableRow(row: Record<string, unknown>): IpdNodeDeliverable {
+  const ref = String(row.artifact_ref_id ?? '');
   return {
     id: row.id as number | string | undefined,
     projectWorkItemId: String(row.project_work_item_id ?? ''),
     nodeKey: String(row.node_key ?? ''),
     deliverableName: String(row.deliverable_name ?? ''),
     artifactKind: row.artifact_kind as IpdNodeDeliverable['artifactKind'],
-    artifactRefId: String(row.artifact_ref_id ?? ''),
+    artifactRefId: row.artifact_kind === 'document' && ref.startsWith(DRAFT_REF_PREFIX) ? '' : ref,
     isRequired: row.is_required !== false,
     autoCheckRule: (row.auto_check_rule as IpdAutoCheckRule | null) ?? null,
     lastVerifiedStatus:

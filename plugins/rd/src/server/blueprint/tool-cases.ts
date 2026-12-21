@@ -1,4 +1,4 @@
-type Source = 'index' | 'pre-research' | 'extended-domain-tools' | 'plm-tools';
+type Source = 'index' | 'pre-research' | 'extended-domain-tools' | 'plm-tools' | 'ipd-agent';
 type Unit = `server-${string}.test.ts`;
 
 function operation(source: Source, write: boolean, suite?: Unit) {
@@ -15,6 +15,8 @@ const query = operation('extended-domain-tools', false, coverage);
 const record = operation('extended-domain-tools', true, coverage);
 const engineering = operation('plm-tools', false, coverage);
 const register = operation('plm-tools', true, coverage);
+const readNode = operation('ipd-agent', false, 'server-mcp-ipd-agent.test.ts');
+const saveNode = operation('ipd-agent', true, 'server-mcp-ipd-agent.test.ts');
 const research = operation('pre-research', false, 'server-pre-research.test.ts');
 const saveResearch = operation('pre-research', true, 'server-pre-research.test.ts');
 
@@ -83,6 +85,20 @@ export const toolCases: Record<string, ToolCase[]> = {
       '修改同步项目名称，重放旧上游快照后核对名称与审计。', '同步不得覆盖本地编辑值。', selfService, '项目增量同步'),
     write('ipd_node_update', '修订原生节点排期', '按项目和节点键更新排期，校验预期版本。',
       '带幂等键调整计划开始日，重放请求核对审计数。', '同一请求不能重复推进节点。'),
+    readNode('ipd_deliverables_list', '列出节点交付件', '返回待起草项及已有交付件版本。',
+      '分别按项目和节点读取，核对项目归属。', '不得列出不可见项目的文档。'),
+    saveNode('ipd_deliverable_upsert', '提交节点交付件', '提交时同步记录交付事件。',
+      '先起草再提交，重放旧版本后核对事件。', '写入冲突不得产生新事件。'),
+    readNode('ipd_project_context_get', '读取项目定稿基线', '按项目和槽位读取定稿内容。',
+      '分别查询全部和单个槽位。', '同名槽位不得跨项目混用。'),
+    saveNode('ipd_project_context_upsert', '修订项目定稿基线', '定稿按槽位递增版本。',
+      '写入正文后更新结构化内容。', '过期版本不得覆盖定稿。'),
+    readNode('ipd_node_skills_list', '查询共用节点技能', '区分流程模板以及起草和评审技能。',
+      '按模板和类型筛选同名节点。', '评审技能不得冒充起草技能。'),
+    saveNode('ipd_node_skill_upsert', '维护共用节点技能', '按授权更新共用技能及输出模板。',
+      '用治理角色写入，再以普通成员更新。', '项目成员资格不能授予共用技能写权限。'),
+    readNode('ipd_node_task_pack_get', '汇总节点任务包', '合并项目基线、正式评审要素、技能和交付件。',
+      '切换项目和节点，逐项核对返回内容。', '不得带出其他节点的评审要素。'),
   ],
   tasks: [
     read('ipd_tasks_list', '查询阶段任务树', '按项目与阶段返回任务及子任务清单。',

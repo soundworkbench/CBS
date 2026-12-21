@@ -63,7 +63,7 @@ it('aligns all 27 modules with the owner menu and platform and keeps every view 
 it('maps every registered tool once under its business module with the correct write boundary', () => {
   const leaves = flattenBlueprintTree(buildRdBlueprintSpec().nodes).filter(item => item.isLeaf);
   const bound = leaves.filter(({ node }) => node.entryCoverage?.mcp !== '不适用');
-  expect(bound).toHaveLength(47);
+  expect(bound).toHaveLength(54);
   expect(bound.map(({ node }) => node.entryCoverage!.mcp).sort()).toEqual(MCP_TOOLS.map(t => t.name).sort());
   expect(bound.filter(({ node }) => node.entryCoverage!.mcp!.startsWith('rd_pre_research_'))).toHaveLength(4);
   for (const [domain, names] of Object.entries(MCP_DOMAIN_COVERAGE_MANIFEST.domains)) {
