@@ -308,12 +308,20 @@ describe('CapacityBaselinePanel JSDOM behavior', () => {
 
     expect(onFetchHeatmap).toHaveBeenCalledWith({ startMonth: '2026-06', months: 6 });
     expect(container.querySelector('[data-testid="capacity-heatmap-table"]')).not.toBeNull();
-    // Overload red dot (>105%) & Top project visible
-    expect(container.querySelector('[data-testid="overload-dot-software-2026-06"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="heatmap-matrix"]')).not.toBeNull();
+    // Overload cell (>105%, tone=danger level=4) & Top project visible
+    const overloadCell = container.querySelector<HTMLButtonElement>(
+      'button.sw-rc-heatmap-value[data-tone="danger"][aria-label*="软件与算法组"][aria-label*="2026-06"]',
+    );
+    expect(overloadCell).not.toBeNull();
+    expect(overloadCell?.getAttribute('data-level')).toBe('4');
+    expect(overloadCell?.textContent).toContain('115.1%');
     expect(container.textContent).toContain('超载单元格 (>105%)');
     expect(container.textContent).toContain('DEMO5106 测试设备');
     // Unconfigured cell shows graceful prompt without NaN/Infinity
-    const pmoCell = container.querySelector('[data-testid="heatmap-cell-pm_pmo-2026-06"]');
+    const pmoCell = container.querySelector<HTMLButtonElement>(
+      'button.sw-rc-heatmap-value[aria-label*="项目管理(PMO)"][aria-label*="2026-06"]',
+    );
     expect(pmoCell?.textContent).toContain('待配置');
     expect(container.textContent).not.toContain('NaN');
     expect(container.textContent).not.toContain('Infinity');

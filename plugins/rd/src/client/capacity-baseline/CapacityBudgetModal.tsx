@@ -1,4 +1,4 @@
-import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Button } from '@soundworkbench/workbench-kit/patterns';
 import { X } from 'lucide-react';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
@@ -17,8 +17,6 @@ import {
   inputControlStyle,
   modalBackdropStyle,
   modalCardStyle,
-  primaryBtnStyle,
-  secondaryBtnStyle,
 } from './capacityBaselineStyles';
 
 export interface CapacityBudgetModalProps {
@@ -193,38 +191,29 @@ export const CapacityBudgetModal: React.FC<CapacityBudgetModalProps> = ({
         </div>
 
         {displayError && (
-          <div
-            role="alert"
-            style={{
-              padding: '8px 10px',
-              borderRadius: 7,
-              border: `1px solid ${CB_TOKENS.dangerBorder}`,
-              background: CB_TOKENS.dangerSoft,
-              color: CB_TOKENS.danger,
-              fontSize: 12,
-            }}
-          >
+          <Alert variant="destructive">
             {displayError}
-          </div>
+          </Alert>
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="sm"
             onClick={onClose}
-            style={secondaryBtnStyle(submitting)}
             disabled={submitting}
           >
             取消
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
+            size="sm"
             data-testid="budget-save-btn"
-            style={primaryBtnStyle(submitting)}
             disabled={submitting}
           >
             {submitting ? '保存中…' : '保存产能预算'}
-          </button>
+          </Button>
         </div>
       </form>
     </Overlay>

@@ -1,19 +1,31 @@
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import {
+  HeatmapMatrix,
+  type HeatmapCell,
+  type HeatmapColumn,
+  type HeatmapRow,
+} from '@soundworkbench/workbench-kit';
+import {
+  Alert,
+  Button,
+  StatusPill,
+  WorkbenchLoading,
+  type StatusPillProps,
+} from '@soundworkbench/workbench-kit/patterns';
+import {
+  formatYearMonth,
   shiftYearMonth,
-  UTILIZATION_BANDS,
   type CapacityDeptCode,
   type CapacityHeatmapCell,
   type CapacityHeatmapResponse,
+  type UtilizationBand,
 } from '../../shared/capacity-baseline/index';
 import {
   cardStyle,
   CB_BORDER,
   CB_TOKENS,
-  HEATMAP_BAND_PALETTES,
+  ensureCapacityKitRecordsStyles,
   kpiTileStyle,
-  primaryBtnStyle,
-  secondaryBtnStyle,
 } from './capacityBaselineStyles';
 
 export interface CapacityHeatmapViewProps {
@@ -30,6 +42,70 @@ export interface CapacityHeatmapViewProps {
   }) => void;
 }
 
+const HEATMAP_LEGEND: readonly (Pick<HeatmapCell, 'level' | 'tone'> & { label: string })[] = [
+  { level: 0, tone: 'neutral', label: '待配置' },
+  { level: 1, tone: 'info', label: '<70% 富余' },
+  { level: 2, tone: 'success', label: '70–95% 健康' },
+  { level: 3, tone: 'warning', label: '95–105% 满载' },
+  { level: 4, tone: 'danger', label: '>105% 过载' },
+];
+
+function bandToHeatmapStyle(band: UtilizationBand): Pick<HeatmapCell, 'level' | 'tone'> {
+  switch (band) {
+    case 'overloaded_gt105':
+      return { level: 4, tone: 'danger' };
+    case 'tight_95_105':
+      return { level: 3, tone: 'warning' };
+    case 'optimal_70_95':
+      return { level: 2, tone: 'success' };
+    default:
+      return { level: 1, tone: 'info' };
+  }
+}
+
+function bandToStatusPill(cell: CapacityHeatmapCell): {
+  tone: NonNullable<StatusPillProps['tone']>;
+  label: string;
+} {
+  if (!cell.budgetConfigured || cell.utilizationPct === null) {
+    return { tone: 'neutral', label: '待配置 FTE' };
+  }
+  if (cell.isOverloaded || cell.band === 'overloaded_gt105') {
+    return { tone: 'danger', label: `超载告警 (${cell.utilizationPct}%)` };
+  }
+  if (cell.band === 'tight_95_105') {
+    return { tone: 'warn', label: `满载紧平衡 (${cell.utilizationPct}%)` };
+  }
+  if (cell.band === 'optimal_70_95') {
+    return { tone: 'ok', label: `健康区间 (${cell.utilizationPct}%)` };
+  }
+  return { tone: 'info', label: `产能富余 (${cell.utilizationPct}%)` };
+}
+
+function toMatrixCell(cell: CapacityHeatmapCell): HeatmapCell {
+  if (!cell.budgetConfigured || cell.utilizationPct === null) {
+    return {
+      value: '待配置',
+      display: '待配置',
+      level: 0,
+      tone: 'neutral',
+      note:
+        cell.configHint ??
+        (cell.totalDemandHours > 0
+          ? `${cell.deptName} · ${cell.yearMonth}：需求 ${cell.totalDemandHours}h（待配置 FTE）`
+          : `${cell.deptName} · ${cell.yearMonth}：点击配置月度 FTE 产能池`),
+    };
+  }
+  const style = bandToHeatmapStyle(cell.band);
+  return {
+    value: cell.utilizationPct,
+    display: `${cell.utilizationPct}%`,
+    level: style.level,
+    tone: style.tone,
+    note: `${cell.deptName} · ${cell.yearMonth}：${cell.totalDemandHours}/${cell.availableHours}h (${cell.utilizationPct}%)`,
+  };
+}
+
 export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
   heatmap,
   loading,
@@ -39,6 +115,10 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
 }) => {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
+  useLayoutEffect(() => {
+    ensureCapacityKitRecordsStyles();
+  }, []);
+
   const selectedCell: CapacityHeatmapCell | null = useMemo(() => {
     if (!heatmap) return null;
     if (selectedKey) {
@@ -47,7 +127,6 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
         if (hit) return hit;
       }
     }
-    // Auto-select peak overloaded cell if present, else first configured cell
     for (const row of heatmap.departments) {
       const overloaded = row.cells.find((c) => c.isOverloaded);
       if (overloaded) return overloaded;
@@ -55,9 +134,41 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
     return heatmap.departments[0]?.cells[0] ?? null;
   }, [heatmap, selectedKey]);
 
+  const columns: HeatmapColumn[] = useMemo(
+    () => (heatmap?.months ?? []).map((ym) => ({ id: ym, label: ym })),
+    [heatmap],
+  );
+
+  const rows: HeatmapRow[] = useMemo(
+    () =>
+      (heatmap?.departments ?? []).map((row) => {
+        const cells: Record<string, HeatmapCell> = {};
+        for (const cell of row.cells) {
+          cells[cell.yearMonth] = toMatrixCell(cell);
+        }
+        const avgLabel = row.avgUtilizationPct !== null ? `均值 ${row.avgUtilizationPct}%` : '待配置';
+        const subtitle =
+          row.overloadedMonthCount > 0
+            ? `${avgLabel} · ${row.overloadedMonthCount}月超载`
+            : avgLabel;
+        return {
+          id: row.deptCode,
+          label: row.deptName,
+          subtitle,
+          cells,
+        };
+      }),
+    [heatmap],
+  );
+
+  const monthRangeLabel = `${heatmap?.months[0] ?? startMonth} ~ ${
+    heatmap?.months[heatmap.months.length - 1] ?? shiftYearMonth(startMonth, 5)
+  }`;
+  const selectedStatus = selectedCell ? bandToStatusPill(selectedCell) : null;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }} data-testid="capacity-heatmap-view">
-      {/* Toolbar + Legend */}
+      {/* Toolbar */}
       <div
         style={{
           display: 'flex',
@@ -68,15 +179,18 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <button
+          <Button
             type="button"
-            style={secondaryBtnStyle(loading)}
+            variant="outline"
+            size="sm"
+            data-testid="heatmap-prev-month-btn"
             disabled={loading}
-            onClick={() => onChangeStartMonth(shiftYearMonth(startMonth, -3))}
+            onClick={() => onChangeStartMonth(shiftYearMonth(startMonth, -1))}
           >
-            ← 前移 3 月
-          </button>
+            ← 上一月
+          </Button>
           <span
+            data-testid="heatmap-month-range"
             style={{
               padding: '4px 10px',
               borderRadius: 7,
@@ -84,52 +198,39 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
               background: CB_TOKENS.surfaceMuted,
               fontSize: 12,
               fontWeight: 600,
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
-            {heatmap?.months[0] ?? startMonth} ~{' '}
-            {heatmap?.months[heatmap.months.length - 1] ?? shiftYearMonth(startMonth, 5)}
+            {monthRangeLabel}
           </span>
-          <button
+          <Button
             type="button"
-            style={secondaryBtnStyle(loading)}
+            variant="outline"
+            size="sm"
+            data-testid="heatmap-next-month-btn"
             disabled={loading}
-            onClick={() => onChangeStartMonth(shiftYearMonth(startMonth, 3))}
+            onClick={() => onChangeStartMonth(shiftYearMonth(startMonth, 1))}
           >
-            后移 3 月 →
-          </button>
+            下一月 →
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            data-testid="heatmap-current-month-btn"
+            disabled={loading}
+            onClick={() => onChangeStartMonth(formatYearMonth(new Date()))}
+          >
+            回本月
+          </Button>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {UTILIZATION_BANDS.map((band) => {
-            const p = HEATMAP_BAND_PALETTES[band];
-            return (
-              <span
-                key={band}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: 11.5,
-                  color: CB_TOKENS.textSecondary,
-                }}
-              >
-                <span
-                  style={{
-                    width: 9,
-                    height: 9,
-                    borderRadius: 3,
-                    background: p.bg,
-                    border: `1px solid ${p.border}`,
-                  }}
-                />
-                {p.label}
-              </span>
-            );
-          })}
-          <button
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {loading && heatmap && <StatusPill tone="info">刷新中…</StatusPill>}
+          <Button
             type="button"
+            size="sm"
             data-testid="open-budget-config-btn"
-            style={primaryBtnStyle(loading)}
             disabled={loading}
             onClick={() =>
               onOpenBudgetModal(
@@ -146,7 +247,7 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
             }
           >
             配置专业组产能池
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -168,9 +269,7 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
           <div style={kpiTileStyle}>
             <span style={{ fontSize: 11.5, color: CB_TOKENS.textSecondary }}>峰值负荷</span>
             <span style={{ fontSize: 18, fontWeight: 700, color: CB_TOKENS.textPrimary }}>
-              {heatmap.summary.peakCell
-                ? `${heatmap.summary.peakCell.utilizationPct}%`
-                : '—'}
+              {heatmap.summary.peakCell ? `${heatmap.summary.peakCell.utilizationPct}%` : '—'}
             </span>
             {heatmap.summary.peakCell && (
               <span style={{ fontSize: 11, color: CB_TOKENS.textSecondary }}>
@@ -187,110 +286,29 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
         </div>
       )}
 
-      {/* Heatmap Matrix Table */}
-      <div style={{ ...cardStyle, padding: 0, overflowX: 'auto' }}>
-        <table
-          data-testid="capacity-heatmap-table"
-          style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720, fontSize: 12.5 }}
-        >
-          <thead>
-            <tr style={{ background: CB_TOKENS.surfaceMuted, borderBottom: CB_BORDER }}>
-              <th style={{ textAlign: 'left', padding: '10px 12px', fontWeight: 600, width: 150 }}>
-                研发专业组
-              </th>
-              {(heatmap?.months ?? []).map((ym) => (
-                <th key={ym} style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 600 }}>
-                  {ym}
-                </th>
-              ))}
-              <th style={{ textAlign: 'right', padding: '10px 12px', fontWeight: 600, width: 92 }}>
-                6 月均值
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {(heatmap?.departments ?? []).map((row) => (
-              <tr key={row.deptCode} style={{ borderBottom: CB_BORDER }}>
-                <td style={{ padding: '10px 12px', fontWeight: 600, color: CB_TOKENS.textPrimary }}>
-                  <div>{row.deptName}</div>
-                  {row.overloadedMonthCount > 0 && (
-                    <div style={{ fontSize: 11, color: CB_TOKENS.danger, fontWeight: 500, marginTop: 2 }}>
-                      {row.overloadedMonthCount} 个月超载
-                    </div>
-                  )}
-                </td>
-                {row.cells.map((cell) => {
-                  const key = `${cell.deptCode}::${cell.yearMonth}`;
-                  const isSelected =
-                    selectedCell?.deptCode === cell.deptCode &&
-                    selectedCell?.yearMonth === cell.yearMonth;
-                  const palette = HEATMAP_BAND_PALETTES[cell.band];
-
-                  return (
-                    <td key={key} style={{ padding: 6, textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        data-testid={`heatmap-cell-${cell.deptCode}-${cell.yearMonth}`}
-                        onClick={() => setSelectedKey(key)}
-                        style={{
-                          width: '100%',
-                          padding: '8px 6px',
-                          borderRadius: 8,
-                          border: cell.budgetConfigured
-                            ? `1px solid ${isSelected ? CB_TOKENS.brand : palette.border}`
-                            : `1px solid ${isSelected ? CB_TOKENS.brand : CB_TOKENS.borderStrong}`,
-                          background: cell.budgetConfigured ? palette.bg : CB_TOKENS.surfaceMuted,
-                          color: cell.budgetConfigured ? palette.text : CB_TOKENS.textSecondary,
-                          cursor: 'pointer',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: 3,
-                          boxShadow: isSelected ? `0 0 0 1px ${CB_TOKENS.brand}` : 'none',
-                        }}
-                      >
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                          {cell.isOverloaded && (
-                            <span
-                              title="负荷超过 105%"
-                              data-testid={`overload-dot-${cell.deptCode}-${cell.yearMonth}`}
-                              style={{
-                                width: 7,
-                                height: 7,
-                                borderRadius: 999,
-                                background: CB_TOKENS.danger,
-                                display: 'inline-block',
-                              }}
-                            />
-                          )}
-                          <span style={{ fontWeight: 700, fontSize: 13 }}>
-                            {cell.budgetConfigured && cell.utilizationPct !== null
-                              ? `${cell.utilizationPct}%`
-                              : '待配置'}
-                          </span>
-                        </div>
-                        <span style={{ fontSize: 11, opacity: 0.88 }}>
-                          {cell.budgetConfigured
-                            ? `${cell.totalDemandHours}/${cell.availableHours}h`
-                            : cell.totalDemandHours > 0
-                              ? `需求 ${cell.totalDemandHours}h`
-                              : '点击配 FTE'}
-                        </span>
-                      </button>
-                    </td>
-                  );
-                })}
-                <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 600 }}>
-                  {row.avgUtilizationPct !== null ? `${row.avgUtilizationPct}%` : '—'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {/* Heatmap Matrix */}
+      <div data-testid="capacity-heatmap-table">
+        {loading && !heatmap ? (
+          <WorkbenchLoading message="正在加载部门 FTE 产能热力图…" />
+        ) : (
+          <HeatmapMatrix
+            title="部门 FTE 产能热力矩阵"
+            description={`窗口 ${monthRangeLabel} · 点击任意单元格查看工时明细与调整月度 FTE 预算`}
+            columns={columns}
+            rows={rows}
+            legend={HEATMAP_LEGEND}
+            selectedCell={
+              selectedCell
+                ? { rowId: selectedCell.deptCode, columnId: selectedCell.yearMonth }
+                : undefined
+            }
+            onCellClick={({ rowId, columnId }) => setSelectedKey(`${rowId}::${columnId}`)}
+          />
+        )}
       </div>
 
       {/* Selected Cell Drilldown + Top Projects */}
-      {selectedCell && (
+      {selectedCell && selectedStatus && (
         <div style={cardStyle} data-testid="heatmap-cell-detail">
           <div
             style={{
@@ -302,34 +320,17 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontWeight: 600, fontSize: 13.5 }}>
+              <span style={{ fontWeight: 600, fontSize: 13.5, fontVariantNumeric: 'tabular-nums' }}>
                 {selectedCell.deptName} · {selectedCell.yearMonth}
               </span>
-              {selectedCell.isOverloaded && (
-                <span
-                  style={{
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    background: CB_TOKENS.dangerSoft,
-                    border: `1px solid ${CB_TOKENS.dangerBorder}`,
-                    color: CB_TOKENS.danger,
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                  }}
-                >
-                  超载告警 ({selectedCell.utilizationPct}%)
-                </span>
-              )}
-              {!selectedCell.budgetConfigured && selectedCell.configHint && (
-                <span style={{ fontSize: 12, color: CB_TOKENS.warning }}>
-                  {selectedCell.configHint}
-                </span>
-              )}
+              <StatusPill tone={selectedStatus.tone}>{selectedStatus.label}</StatusPill>
             </div>
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               data-testid="edit-selected-cell-budget-btn"
-              style={secondaryBtnStyle(loading)}
+              disabled={loading}
               onClick={() =>
                 onOpenBudgetModal({
                   deptCode: selectedCell.deptCode,
@@ -341,12 +342,26 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
               }
             >
               {selectedCell.budgetConfigured ? '调整当月 FTE 预算' : '立即配置当月 FTE'}
-            </button>
+            </Button>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, color: CB_TOKENS.textSecondary }}>
+          {!selectedCell.budgetConfigured && selectedCell.configHint && (
+            <Alert>{selectedCell.configHint}</Alert>
+          )}
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 16,
+              fontSize: 12,
+              color: CB_TOKENS.textSecondary,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
             <span>可用人力：{selectedCell.headcountFte > 0 ? `${selectedCell.headcountFte} FTE` : '未配置'}</span>
             <span>可用工时：{selectedCell.availableHours}h</span>
+            <span>需求工时：{selectedCell.totalDemandHours}h</span>
             <span>已填报工时：{selectedCell.loggedHours}h</span>
             <span>排期预估工时：{selectedCell.plannedHours}h</span>
           </div>
@@ -373,6 +388,7 @@ export const CapacityHeatmapView: React.FC<CapacityHeatmapViewProps> = ({
                       border: CB_BORDER,
                       background: CB_TOKENS.surfaceMuted,
                       fontSize: 12,
+                      fontVariantNumeric: 'tabular-nums',
                     }}
                   >
                     <span style={{ fontWeight: 500, color: CB_TOKENS.textPrimary }}>

@@ -1,3 +1,4 @@
+import { Alert, Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import {
@@ -17,9 +18,7 @@ import {
   formatTimestampShort,
   inputControlStyle,
   kpiTileStyle,
-  primaryBtnStyle,
-  secondaryBtnStyle,
-  varianceBadgePalette,
+  varianceBadgeMeta,
 } from './capacityBaselineStyles';
 
 export interface ScheduleBaselineViewProps {
@@ -127,15 +126,15 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
           )}
         </div>
 
-        <button
+        <Button
           type="button"
+          size="sm"
           data-testid="toggle-freeze-baseline-btn"
-          style={primaryBtnStyle(!selectedProjectId || freezing || loading)}
           disabled={!selectedProjectId || freezing || loading}
           onClick={() => setShowFreezeForm((prev) => !prev)}
         >
           {showFreezeForm ? '收起冻结表单' : '冻结当前计划基线'}
-        </button>
+        </Button>
       </div>
 
       {/* Inline Freeze Form */}
@@ -189,41 +188,33 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button
+            <Button
               type="button"
-              style={secondaryBtnStyle(freezing)}
+              variant="outline"
+              size="sm"
               disabled={freezing}
               onClick={() => setShowFreezeForm(false)}
             >
               取消
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              size="sm"
               data-testid="confirm-freeze-baseline-btn"
-              style={primaryBtnStyle(freezing)}
               disabled={freezing}
             >
               {freezing ? '冻结写入中…' : '确认冻结基线快照'}
-            </button>
+            </Button>
           </div>
         </form>
       )}
 
-      {/* Hidden Slip Alert Banner (thin full border, zero thick left color bar) */}
+      {/* Hidden Slip Alert Banner */}
       {summary?.hasHiddenSlipAlert && (
-        <div
-          role="alert"
+        <Alert
+          variant="destructive"
           data-testid="hidden-slip-alert-banner"
-          style={{
-            padding: '10px 12px',
-            borderRadius: 9,
-            border: `1px solid ${CB_TOKENS.dangerBorder}`,
-            background: CB_TOKENS.dangerSoft,
-            color: CB_TOKENS.danger,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-          }}
+          style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
         >
           <div style={{ fontWeight: 600, fontSize: 12.5 }}>
             隐藏滑坡告警：检测到 {summary.hiddenSlipCount} 个节点静默推迟计划日（当前节点延期显示为 0）
@@ -234,7 +225,7 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
               → 当前计划 {alert.currentPlannedEnd}（<strong>+{alert.slipDays}d</strong>）
             </div>
           ))}
-        </div>
+        </Alert>
       )}
 
       {/* Summary KPI Strip */}
@@ -322,7 +313,7 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
               </tr>
             ) : (
               comparison.nodes.map((node) => {
-                const badge = varianceBadgePalette(node.varianceStatus);
+                const badge = varianceBadgeMeta(node.varianceStatus);
                 const slipColor =
                   node.slipDays === null
                     ? CB_TOKENS.textSecondary
@@ -369,21 +360,7 @@ export const ScheduleBaselineView: React.FC<ScheduleBaselineViewProps> = ({
                       {formatSlipDaysLabel(node.slipDays)}
                     </td>
                     <td style={{ padding: '9px 12px', textAlign: 'center' }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          padding: '2px 8px',
-                          borderRadius: 999,
-                          border: `1px solid ${badge.border}`,
-                          background: badge.bg,
-                          color: badge.text,
-                          fontSize: 11.5,
-                          fontWeight: 600,
-                        }}
-                      >
-                        {badge.label}
-                      </span>
+                      <StatusPill tone={badge.tone}>{badge.label}</StatusPill>
                     </td>
                   </tr>
                 );
