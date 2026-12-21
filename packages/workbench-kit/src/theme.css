@@ -40,37 +40,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* Low-specificity light defaults allow the host to inject its organization palette. */
-:where(.sw-shell-root) {
-  --sw-muted-surface: hsl(220 23% 97%);
-  --sw-surface: white;
-  --sw-text: hsl(228 26% 13%);
-  --sw-muted-text: hsl(221 12% 40%);
-  --sw-border: hsl(224 25% 24% / .12);
-  --sw-accent: hsl(234 52% 24%);
-  --sw-success: hsl(157 76% 28%);
-  --sw-warning: hsl(30 90% 32%);
-  --sw-danger: hsl(354 71% 43%);
-  --sw-backdrop: hsl(228 30% 10% / .32);
-  --sw-hover: color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface));
-  --sw-accent-soft: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface));
-}
-
-/* Apply the charcoal palette to dark shells and their nested workbenches. */
-:is(.sw-shell-root, .sw-workbench-root):not([data-theme="light"]):is([data-theme="dark"], .dark),
-:is([data-theme="dark"], .dark) :is(.sw-shell-root, .sw-workbench-root):not([data-theme="light"]) {
-  --sw-muted-surface: hsl(240 7% 7%);
-  --sw-surface: hsl(240 6% 11%);
-  --sw-text: hsl(240 5% 96%);
-  --sw-muted-text: hsl(235 7% 72%);
-  --sw-border: hsl(0 0% 100% / .08);
-  --sw-accent: hsl(219 85% 78%);
-  --sw-success: hsl(154 54% 66%);
-  --sw-warning: hsl(37 88% 68%);
-  --sw-danger: hsl(354 90% 75%);
-  --sw-backdrop: hsl(0 0% 0% / .54);
-}
-
+/* The host supplies the palette. Keep semantic aliases on each workbench root. */
 :is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap) {
   --radius: 0.625rem;
   --sw-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -89,8 +59,7 @@
   --card-foreground: var(--foreground);
   --popover: var(--sw-raised);
   --popover-foreground: var(--foreground);
-  /* Keep filled actions dark enough for white text even with a bright host accent. */
-  --primary: color-mix(in srgb, hsl(234 52% 24%) 85%, var(--sw-accent, hsl(234 52% 24%)));
+  --primary: var(--sw-accent);
   --primary-foreground: white;
   --secondary: hsl(222 19% 91%);
   --secondary-foreground: var(--foreground);
@@ -102,7 +71,7 @@
   --destructive-foreground: var(--primary-foreground);
   --border: var(--sw-border, hsl(240 6% 90%));
   --input: hsl(225 24% 24% / .2);
-  --ring: var(--sw-info);
+  --ring: var(--sw-accent);
   --chart-1: hsl(219 66% 48%);
   --chart-2: hsl(173 58% 39%);
   --chart-3: hsl(197 37% 24%);
@@ -110,7 +79,7 @@
   --chart-5: hsl(27 87% 67%);
   --sidebar: var(--sw-muted-surface, hsl(0 0% 98%));
   --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
+  --sidebar-primary: var(--sw-accent);
   --sidebar-primary-foreground: var(--primary-foreground);
   --sidebar-accent: var(--muted);
   --sidebar-accent-foreground: var(--foreground);
@@ -126,9 +95,7 @@
   --sw-shadow-popover: var(--sw-shadow-md), 0 20px 52px -10px hsl(0 0% 0% / .5);
   --sw-info: hsl(213 92% 75%);
   --sw-track: hsl(240 5% 9%);
-  --sw-raised: hsl(240 5% 16%);
-  --primary: var(--sw-accent, hsl(219 85% 78%));
-  --primary-foreground: hsl(240 7% 7%);
+  --primary-foreground: var(--sw-muted-surface, hsl(225 18% 8%));
   --secondary: hsl(240 5% 21%);
   --input: hsl(0 0% 100% / .12);
   --chart-1: var(--sw-info);

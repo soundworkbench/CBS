@@ -4,6 +4,35 @@
 @import "../src/records.css";
 @import "../src/blueprint/blueprint.css";
 
+.sw-lab-root {
+  --sw-muted-surface: hsl(220 23% 97%);
+  --sw-surface: white;
+  --sw-text: hsl(228 26% 13%);
+  --sw-muted-text: hsl(221 12% 40%);
+  --sw-border: hsl(224 25% 24% / .12);
+  --sw-accent: hsl(234 52% 24%);
+  --sw-success: hsl(157 76% 28%);
+  --sw-warning: hsl(30 90% 32%);
+  --sw-danger: hsl(354 71% 43%);
+  --sw-backdrop: hsl(228 30% 10% / .32);
+  --sw-hover: color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface));
+  --sw-accent-soft: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface));
+}
+
+.sw-lab-root[data-theme="dark"] {
+  --sw-muted-surface: hsl(240 7% 7%);
+  --sw-surface: hsl(240 6% 11%);
+  --sw-text: hsl(240 5% 96%);
+  --sw-muted-text: hsl(235 7% 72%);
+  --sw-border: hsl(0 0% 100% / 0.08);
+  --sw-accent: hsl(219 85% 78%);
+  --sw-success: hsl(154 54% 66%);
+  --sw-warning: hsl(37 88% 68%);
+  --sw-danger: hsl(354 90% 75%);
+  --sw-backdrop: hsl(0 0% 0% / .54);
+  --sw-raised: hsl(240 5% 16%);
+}
+
 :root {
   color-scheme: light;
   --sw-page-pad-y: 28px;
