@@ -103,20 +103,28 @@ export function NodeAgentSections({
   const loadData = useCallback(
     async (signal?: AbortSignal) => {
       if (!projectId || !nodeKey) return;
+      const scopeAtStart = `${projectId}::${nodeKey}`;
+      setDrawerData(null);
       setLoading(true);
       setErrorMsg(null);
       try {
         const res = apiRef.current?.loadAgentDrawer
           ? await apiRef.current.loadAgentDrawer({ projectId, nodeKey })
           : await fetchIpdNodeAgentDrawer({ projectId, nodeKey }, signal);
-        if (!signal?.aborted) setDrawerData(res);
-      } catch (err) {
-        if (!signal?.aborted) {
+        if (signal?.aborted || activeScopeRef.current !== scopeAtStart) return;
+        if (res && res.projectId === projectId && res.nodeKey === nodeKey) {
+          setDrawerData(res);
+        } else {
           setDrawerData(null);
-          setErrorMsg(errorText(err, '读取交付件文档与评审发现失败。'));
         }
+      } catch (err) {
+        if (signal?.aborted || activeScopeRef.current !== scopeAtStart) return;
+        setDrawerData(null);
+        setErrorMsg(errorText(err, '读取交付件文档与评审发现失败。'));
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (!signal?.aborted && activeScopeRef.current === scopeAtStart) {
+          setLoading(false);
+        }
       }
     },
     [projectId, nodeKey],
@@ -131,13 +139,12 @@ export function NodeAgentSections({
     setTriggeringEvent(null);
     setConvertingIdx(null);
     setConvertedMap({});
-  }, [projectId, nodeKey]);
 
-  useEffect(() => {
     if (!projectId || !nodeKey) {
       setLoading(false);
       return;
     }
+
     const ctrl = new AbortController();
     void loadData(ctrl.signal);
     return () => ctrl.abort();
@@ -149,8 +156,15 @@ export function NodeAgentSections({
       : null;
 
   const effectiveReadonly = isReadonly || Boolean(scopedDrawerData?.nodeReadonly);
-  const deliverables = scopedDrawerData?.deliverables ?? [];
-  const latestFinding = scopedDrawerData?.latestReviewFinding ?? null;
+  const deliverables = (scopedDrawerData?.deliverables ?? []).filter(
+    (item) => item.projectId === projectId && item.nodeKey === nodeKey,
+  );
+  const latestFinding =
+    scopedDrawerData?.latestReviewFinding &&
+    scopedDrawerData.latestReviewFinding.projectId === projectId &&
+    scopedDrawerData.latestReviewFinding.nodeKey === nodeKey
+      ? scopedDrawerData.latestReviewFinding
+      : null;
 
   const startEdit = (item: IpdAgentDeliverableRecord) => {
     const key = String(item.id ?? item.deliverableName);
@@ -166,7 +180,16 @@ export function NodeAgentSections({
     item: IpdAgentDeliverableRecord,
     overrideStatus?: IpdAgentDeliverableStatus,
   ) => {
-    if (effectiveReadonly || savingKey || !scopedDrawerData) return;
+    if (
+      effectiveReadonly ||
+      savingKey ||
+      !scopedDrawerData ||
+      scopedDrawerData.projectId !== projectId ||
+      scopedDrawerData.nodeKey !== nodeKey ||
+      activeScopeRef.current !== activeScope
+    ) {
+      return;
+    }
     const scopeAtStart = activeScope;
     const key = String(item.id ?? item.deliverableName);
     const nextStatus = overrideStatus ?? statusDraft;
@@ -227,7 +250,18 @@ export function NodeAgentSections({
   };
 
   const handleConvertFinding = async (finding: IpdReviewFindingItem, idx: number) => {
-    if (convertingIdx !== null || !scopedDrawerData) return;
+    if (
+      convertingIdx !== null ||
+      !scopedDrawerData ||
+      scopedDrawerData.projectId !== projectId ||
+      scopedDrawerData.nodeKey !== nodeKey ||
+      !latestFinding ||
+      latestFinding.projectId !== projectId ||
+      latestFinding.nodeKey !== nodeKey ||
+      activeScopeRef.current !== activeScope
+    ) {
+      return;
+    }
     const scopeAtStart = activeScope;
     const draft = buildIssueDraftFromFinding(scopedDrawerData.projectId, nodeName, finding, idx);
     setConvertingIdx(idx);

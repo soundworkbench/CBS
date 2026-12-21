@@ -354,4 +354,87 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
     expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
     expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
   });
+
+  it('ignores stale out-of-order responses and mismatched project/node payloads when switching projects', async () => {
+    const deferred: { resolveProjectA?: (value: IpdNodeAgentDrawerResponse) => void } = {};
+    const loadAgentDrawer = vi.fn().mockImplementation(({ projectId }) => {
+      if (projectId === 'PRJ-898') {
+        return new Promise<IpdNodeAgentDrawerResponse>((resolve) => {
+          deferred.resolveProjectA = resolve;
+        });
+      }
+      if (projectId === 'PRJ-999') {
+        return Promise.reject(new Error('项目 B 网络异常'));
+      }
+      // Simulate a mismatched response returning PRJ-898 data for PRJ-777
+      return Promise.resolve(makeAgentDrawerResponse());
+    });
+    const onConvertFindingToIssue = vi.fn();
+
+    const nodeA = makeNode();
+    const { rerender } = render(
+      <EditableNodeDrawer
+        open
+        embedded
+        node={nodeA}
+        onClose={() => {}}
+        onConvertFindingToIssue={onConvertFindingToIssue}
+        api={{ loadAgentDrawer }}
+      />,
+    );
+
+    const nodeB: IpdWorkflowNodeDetail = {
+      ...nodeA,
+      projectWorkItemId: 'PRJ-999',
+      projectName: '声学传感器三代',
+    };
+    rerender(
+      <EditableNodeDrawer
+        open
+        embedded
+        node={nodeB}
+        onClose={() => {}}
+        onConvertFindingToIssue={onConvertFindingToIssue}
+        api={{ loadAgentDrawer }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('node-agent-error').textContent).toContain('项目 B 网络异常');
+    });
+
+    // Late resolution from Project A must be discarded and never pollute Project B
+    deferred.resolveProjectA?.(makeAgentDrawerResponse());
+    await waitFor(() => {
+      expect(screen.getByTestId('node-agent-error').textContent).toContain('项目 B 网络异常');
+    });
+    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
+    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
+    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
+
+    // Mismatched payload (response projectId !== active projectId) must also be rejected
+    const nodeC: IpdWorkflowNodeDetail = {
+      ...nodeA,
+      projectWorkItemId: 'PRJ-777',
+      projectName: '声学传感器四代',
+    };
+    rerender(
+      <EditableNodeDrawer
+        open
+        embedded
+        node={nodeC}
+        onClose={() => {}}
+        onConvertFindingToIssue={onConvertFindingToIssue}
+        api={{ loadAgentDrawer }}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(loadAgentDrawer).toHaveBeenCalledWith({ projectId: 'PRJ-777', nodeKey: 'tr1_review' });
+    });
+    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
+    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
+    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
+    expect(onConvertFindingToIssue).not.toHaveBeenCalled();
+  });
 });
