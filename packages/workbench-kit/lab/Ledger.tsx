@@ -1,10 +1,11 @@
 import * as React from 'react'
 import {
-  Badge, Button, Input, PageHeader, Select, StatusPill, Table, TableBody, TableCell,
+  Badge, Button, Checkbox, PageHeader, Select, StatusPill, Table, TableBody, TableCell,
   TableHead, TableHeader, TableRow,
 } from '../src/patterns'
-import { ChevronRight, Search } from '../src/shared-icons'
-import { RecordCard, RecordCollectionView, RelatedRecordsSection } from '../src/records'
+import { ChevronRight } from '../src/shared-icons'
+import { Star } from 'lucide-react'
+import { BulkActionBar, FilterBar, RecordCard, RecordCollectionView, RelatedRecordsSection } from '../src/records'
 
 const tones = { 进行中: 'info', 待评审: 'warn', 已完成: 'ok', 已暂停: 'danger' } as const
 
@@ -38,44 +39,68 @@ function statusPill({ status }: Project) {
 export function Ledger() {
   const [search, setSearch] = React.useState('')
   const [status, setStatus] = React.useState('')
+  const [team, setTeam] = React.useState('')
+  const [checked, setChecked] = React.useState<string[]>([])
+  const [following, setFollowing] = React.useState(new Set<string>())
   const query = search.trim().toLowerCase()
-  const hasFilters = Boolean(search || status)
-  const visible = projects.filter(item => (!status || item.status === status) &&
+  const matching = projects.filter(item => (!team || item.team === team) &&
     [item.code, item.title, item.team].some(field => field.toLowerCase().includes(query)))
-  const reset = () => { setStatus(''); setSearch('') }
+  const visible = matching.filter(item => !status || item.status === status)
+  const clear = () => setChecked([])
+  const reset = () => { setStatus(''); setTeam(''); setSearch(''); clear() }
+
+  function follow(enable: boolean) {
+    const next = new Set(following)
+    for (const code of checked) {
+      if (enable) next.add(code)
+      else next.delete(code)
+    }
+    setFollowing(next)
+    clear()
+  }
 
   return <>
     <PageHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月"
       description="打开项目查看关联单据，按 ↑ / ↓ 在筛选结果中切换。"
       badge={<Badge role="status">{visible.length} / {projects.length} 项</Badge>} />
     <RecordCollectionView items={visible} getItemId={item => item.code}
-      filters={<>
-        <label className="lab-search">
-          <Search size={16} aria-hidden />
-          <Input type="search" name="search" aria-label="搜索项目" spellCheck={false}
-            autoComplete="off" placeholder="搜索编号、项目或小组…" value={search}
-            onChange={event => setSearch(event.target.value)} />
-        </label>
-        <Select label="项目状态" value={status} onValueChange={setStatus}
-          options={[{ value: '', label: '全部状态' }, ...Object.keys(tones).map(value => ({ value, label: value }))]} />
-        <Button variant={hasFilters ? 'outline' : 'ghost'} onClick={reset} disabled={!hasFilters}>重置</Button>
-      </>}
+      onViewModeChange={clear}
+      filters={<FilterBar searchLabel="搜索项目" placeholder="搜索编号、项目或小组…" search={search}
+        onSearchChange={value => { setSearch(value); clear() }}
+        filters={<Select label="研发小组" value={team} onValueChange={value => { setTeam(value); clear() }}
+          options={[{ value: '', label: '全部小组' },
+            ...Array.from(new Set(projects.map(item => item.team)), value => ({ value, label: value }))]} />}
+        quickFilters={Object.keys(tones).map(id => ({
+          id, label: id, count: matching.filter(item => item.status === id).length, selected: status === id,
+          onClick: () => { setStatus(status === id ? '' : id); clear() },
+        }))}
+        activeCount={[search, status, team].filter(Boolean).length} onReset={reset} />}
       emptyTitle="没有匹配的项目" emptyAction={<Button variant="link" onClick={reset}>清除筛选</Button>}
       renderList={(items, { selectedId, onSelect }) =>
         <Table aria-label="研发项目" className="lab-ledger">
           <TableHeader><TableRow>
+            <TableHead scope="col">
+              <Checkbox aria-label="全选当前项目" checked={checked.length === items.length || (checked.length ? 'indeterminate' : false)}
+                onCheckedChange={all => setChecked(all ? items.map(item => item.code) : [])} />
+            </TableHead>
             {['项目编号', '项目名称', '研发小组', '里程碑', '关键指标', '计划日期', '状态'].map(label =>
               <TableHead key={label} scope="col">{label}</TableHead>)}
           </TableRow></TableHeader>
           <TableBody>
             {items.map(item =>
-              <TableRow key={item.code} data-selected={selectedId === item.code} onClick={() => onSelect(item)}>
+              <TableRow key={item.code} data-selected={selectedId === item.code || checked.includes(item.code)} onClick={() => onSelect(item)}>
+                <TableCell onClick={event => event.stopPropagation()}>
+                  <Checkbox aria-label={`选择${item.title}`} checked={checked.includes(item.code)}
+                    onCheckedChange={next => setChecked(codes => next
+                      ? [...codes, item.code] : codes.filter(code => code !== item.code))} />
+                </TableCell>
                 <TableCell><code translate="no">{item.code}</code></TableCell>
                 <TableCell>
                   <button className="lab-project" type="button" aria-haspopup="dialog"
                     onClick={event => { event.stopPropagation(); onSelect(item) }}>
                     {item.title}<ChevronRight size={14} aria-hidden />
                   </button>
+                  {following.has(item.code) && <Star className="lab-star" size={14} role="img" aria-label="已关注" />}
                 </TableCell>
                 <TableCell>{item.team}</TableCell>
                 <TableCell>{item.milestone}</TableCell>
@@ -87,6 +112,7 @@ export function Ledger() {
         </Table>}
       renderCard={(item, { selected, onSelect }) =>
         <RecordCard code={item.code} title={item.title} owner={item.team} subtitle={item.target}
+          tags={following.has(item.code) ? ['已关注'] : undefined}
           status={statusPill(item)} selected={selected} onClick={onSelect}
           fields={[{ label: '里程碑', value: item.milestone }, { label: '计划日期', value: item.due }]} />}
       getDetailProps={item => ({
@@ -99,5 +125,9 @@ export function Ledger() {
           { id: 'review', code: `${item.code}-02`, title: item.milestone + '记录', meta: item.target, status: statusPill(item) },
         ]} />}
     />
+    <BulkActionBar selectedCount={checked.length} onClear={clear}>
+      <Button variant="ghost" size="sm" onClick={() => follow(true)}>关注</Button>
+      <Button variant="ghost" size="sm" onClick={() => follow(false)}>取消关注</Button>
+    </BulkActionBar>
   </>
 }

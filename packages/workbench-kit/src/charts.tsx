@@ -124,6 +124,8 @@ export interface WorkbenchTrendChartProps {
   label: string
   data: readonly WorkbenchTrendDatum[]
   series?: readonly WorkbenchTrendSeries[]
+  /** Ascending grid values covering the data and zero. Invalid scales fall back to auto. */
+  yTicks?: readonly number[]
   height?: number
   emptyMessage?: React.ReactNode
   formatValue?: (value: number) => string
@@ -151,6 +153,7 @@ export function WorkbenchTrendChart({
   data,
   series,
   height = 220,
+  yTicks,
   emptyMessage = '暂无数据',
   formatValue = defaultFormatValue,
   className,
@@ -197,14 +200,16 @@ export function WorkbenchTrendChart({
       if (v < minVal) minVal = v
     }
   }
-  const upperBound = maxVal <= 0 && minVal >= 0 ? 1 : maxVal * 1.1
-  const lowerBound = minVal < 0 ? minVal * 1.1 : 0
+  const scale = yTicks && yTicks.length >= 2 && yTicks[0]! <= minVal && yTicks[yTicks.length - 1]! >= maxVal
+    && yTicks.every((tick, i) => Number.isFinite(tick) && (!i || tick > yTicks[i - 1]!)) ? yTicks : undefined
+  const upperBound = scale ? scale[scale.length - 1]! : maxVal <= 0 && minVal >= 0 ? 1 : maxVal * 1.1
+  const lowerBound = scale ? scale[0]! : minVal < 0 ? minVal * 1.1 : 0
   const range = Math.max(1e-6, upperBound - lowerBound)
 
   const yFor = (val: number) => margin.top + plotHeight - ((val - lowerBound) / range) * plotHeight
   const baselineY = yFor(0)
   const tickCount = 4
-  const ticks = Array.from({ length: tickCount + 1 }, (_, i) => lowerBound + (range * i) / tickCount)
+  const ticks = scale ?? Array.from({ length: tickCount + 1 }, (_, i) => lowerBound + (range * i) / tickCount)
   const slotWidth = plotWidth / Math.max(1, data.length)
   const xCenterFor = (index: number) =>
     type === 'line' && data.length > 1
