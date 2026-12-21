@@ -91,9 +91,18 @@ export const assistantCellsPending = (line: '$1' | 'l.line_id') => `EXISTS (
       AND coalesce(r->>'deleted', 'false') <> 'true' AND c.value->>'src' = 'assistant'
   )`;
 
-export async function readSections(query: Query, line: LineRow, numbers: string[] | null = null) {
-  return query<SectionRow>(`SELECT s.section_number AS number, s.title, s.group_name AS "group", s.deadline::text,
-    s.guidance_markdown AS guidance, s.providers, s.tables AS templates, jsonb_array_length(s.tables) AS "tableCount",
+const sectionFields = `s.scope, s.section_number AS number, s.title, s.group_name AS "group", s.deadline::text,
+  s.guidance_markdown AS guidance, s.providers, s.tables AS templates, jsonb_array_length(s.tables) AS "tableCount"`;
+
+export async function readSections(query: Query, line: LineRow | { scope: Unit['scope'] | null }, numbers: string[] | null = null) {
+  // Template reads have no unit and must not inherit a particular owner's progress.
+  if (!('id' in line)) {
+    return query<SectionRow & { scope: Unit['scope'] }>(`SELECT ${sectionFields}, s.status AS effective_status
+      FROM planning.plan_sections s
+      WHERE ($1::text IS NULL OR s.scope = $1) AND ($2::text[] IS NULL OR s.section_number = ANY($2))
+      ORDER BY s.scope, s.position, s.section_number`, [line.scope, numbers]);
+  }
+  return query<SectionRow & { scope: Unit['scope'] }>(`SELECT ${sectionFields},
     CASE WHEN ${sectionConfirmed}
       THEN '已确认' WHEN ${assistantCellsPending('$1')} THEN '已预填'
       ELSE coalesce(status.status, s.status) END AS effective_status

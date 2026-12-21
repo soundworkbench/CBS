@@ -111,8 +111,8 @@ export function annualChapterChecks(line: LineRow, state: AnnualState, number: s
   return state.status === 'draft' ? checksOf(line) : state.summary?.checks ?? [];
 }
 
-export async function readAnnualChapter(query: Query, actor: Actor, lineId: string, number: string) {
-  const line = await readLine(query, lineId);
+export async function readAnnualChapter(query: Query, actor: Actor, unit: string | LineRow, number: string) {
+  const line = typeof unit === 'string' ? await readLine(query, unit) : unit;
   const [frozen, { state }] = await Promise.all([frozenAnnualChapters(query, line.recordId), annualState(query, line.recordId)]);
   const chapter = frozen ? frozen.find((item) => item.number === number) : (await chapters(query, line, actor, [number]))[0];
   if (!chapter) throw new WorkbenchError(404, '填报板块不存在');

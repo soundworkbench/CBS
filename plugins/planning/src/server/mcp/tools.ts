@@ -1,4 +1,7 @@
-import { marketCells } from '../workbench/landscape';
+import { marketCells, marketDetail } from '../workbench/landscape';
+import { readLine, type Actor } from '../workbench/annual';
+import { readAnnualChapter } from '../workbench/review';
+import { WorkbenchError } from '../workbench/errors';
 import { isDeepStrictEqual } from 'node:util';
 import { ARCHITECTURE_VIEWS, type ArchNode, type ArchOp, type ResolvedNode } from '../../shared/legacy/architecture-version';
 import { CATALOG_LINES, lineOfAlias, type ResolvedProduct } from '../../shared/legacy/catalog-version';
@@ -7,6 +10,7 @@ import { directPlanningReferences, type PlanningReferences } from '../ontology';
 import type { Query, Row } from '../database';
 import type { Identity } from './access';
 import { McpFault } from './errors';
+import { method, template } from './guidance';
 import definitions from './tool-definitions.json';
 import { currentTargetTiers, planningYears, targetTierList } from './target-tiers';
 
@@ -17,7 +21,7 @@ for (const { inputSchema } of definitions) {
 }
 export const toolDefinitions = definitions;
 const schemas = new Map(definitions.map(({ name, inputSchema }) => [name, inputSchema]));
-type Rule = { type: string | string[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; enum?: (string | number)[] };
+type Rule = { type: string | string[]; minLength?: number; maxLength?: number; minimum?: number; maximum?: number; enum?: (string | number)[]; pattern?: string };
 type Args = Record<string, string | number | boolean | Row | null | undefined>;
 type PlanLine = {
   line_id: string; product_line_id: string | null; covered_product_line_ids: string[];
@@ -45,11 +49,12 @@ function input(name: string, args: unknown): Args {
     const valid = kind === 'integer'
       ? Number.isSafeInteger(value) && value >= (rule.minimum ?? -Infinity) && value <= (rule.maximum ?? Infinity)
       : kind === 'string'
-        ? typeof value === 'string' && value.length >= (rule.minLength ?? 0) && value.length <= (rule.maxLength ?? Infinity)
+        ? typeof value === 'string' && value.trim().length >= (rule.minLength ?? 0) && value.length <= (rule.maxLength ?? Infinity)
+          && (!rule.pattern || new RegExp(rule.pattern).test(value))
         : kind === 'object' ? !!value && typeof value === 'object' && !Array.isArray(value) : typeof value === 'boolean';
     if (!valid) throw invalid();
   }
-  return args as Args;
+  return { ...args } as Args;
 }
 
 async function lookupLine(query: Query, alias: Args[string]): Promise<PlanLine> {
@@ -202,6 +207,40 @@ async function market(query: Query, args: Args) {
   };
 }
 
+async function getMarketCell(query: Query, args: Args) {
+  const level = args.level === 2 ? 2 : 1;
+  if (typeof args.cell_key === 'string') {
+    if (args.application !== undefined || args.industry !== undefined || args.cell_key.split('|').some(part => !part.trim())) {
+      throw invalid('请单独指定有效的 cell_key');
+    }
+    return marketDetail(query, level, args.cell_key.trim());
+  }
+  if (!args.application || !args.industry) throw invalid('请指定 cell_key 或同时指定应用和行业');
+  const { rows, total } = await market(query, { ...args, limit: 1 });
+  if (!total) throw missing('市场格不存在');
+  if (total > 1) throw invalid('匹配多个市场格，请指定 cell_key');
+  return marketDetail(query, level, rows[0].cell_key);
+}
+
+async function getCells(query: Query, actor: Actor, args: Args) {
+  const line = await readLine(query, String(args.line_id).trim());
+  const chapter = await readAnnualChapter(query, actor, line, String(args.section));
+  const tables = chapter.tables.filter(table => args.table === undefined || table.index === args.table);
+  if (args.table !== undefined && !tables.length) throw missing('表格不存在');
+  return {
+    line_id: line.id, scope: line.scope, section: chapter.number, title: chapter.title, status: chapter.status,
+    tables: tables.map(({ index, name, columns, revision, editable, free, rows }) => ({
+      table: index, name, columns, revision, editable, can_add_row: editable && free,
+      rows: rows.map(row => ({
+        key: row.key,
+        cells: row.cells.map((value, col) => ({
+          value, source: row.marks[col]?.source ?? (row.calculated ? 'calculated' : 'base'), locked: row.locked[col],
+        })),
+      })),
+    })),
+  };
+}
+
 async function listLines(query: Query) {
   const rows = await query<{ line_id: string; record_id: string; planning_years: unknown; mcp_index: Row | null; owner_ids: string[] }>(`SELECT
     line_id, record_id, mcp_plan->'planning_years' AS planning_years, mcp_index,
@@ -301,7 +340,16 @@ async function checkCurrentPlan(query: Query, args: Args) {
   return (await lineExtra(query, line.line_id)).check;
 }
 
-export async function invokeTool(query: Query, _identity: Identity, name: string, values: unknown, references = directPlanningReferences(query)) {
+async function workbenchRead(read: () => Promise<unknown>) {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof WorkbenchError && error.status === 404) throw missing(error.message);
+    throw error;
+  }
+}
+
+export async function invokeTool(query: Query, identity: Identity | Actor, name: string, values: unknown, references = directPlanningReferences(query)) {
   const args = input(name, values);
   switch (name) {
     case 'planning_list_lines': return listLines(query);
@@ -314,6 +362,14 @@ export async function invokeTool(query: Query, _identity: Identity, name: string
     case 'planning_get_catalog': return catalog(query, references, args, false);
     case 'planning_diff_catalog': return catalog(query, references, args, true);
     case 'planning_list_market_cells': return market(query, args);
+    case 'planning_get_market_cell': return workbenchRead(() => getMarketCell(query, args));
+    case 'planning_get_template': return template(query, args);
+    case 'planning_get_method': return method(query, args);
+    case 'planning_get_cells': {
+      // Legacy membership alone does not establish any host editing role.
+      const actor = 'roles' in identity ? identity : { name: '', roles: [], unionId: identity.unionId };
+      return workbenchRead(() => getCells(query, actor, args));
+    }
     default: throw new McpFault('TOOL_NOT_FOUND', '未知工具', 404);
   }
 }

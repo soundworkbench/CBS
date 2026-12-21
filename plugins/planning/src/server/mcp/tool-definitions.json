@@ -94,6 +94,68 @@
     }
   },
   {
+    "name": "planning_get_market_cell",
+    "title": "查看单个市场格",
+    "description": "用市场清单中的 cell_key 或同时指定应用和行业的编号或名称，读取一级或二级格详情。匹配多个格时请指定 cell_key。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "level": { "type": "integer", "enum": [1, 2], "default": 1 },
+        "cell_key": { "type": "string", "minLength": 3, "maxLength": 144, "pattern": "^[^|]+[|][^|]+$" },
+        "application": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "industry": { "type": "string", "minLength": 1, "maxLength": 64 }
+      },
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "planning_get_template",
+    "title": "读取规划模板",
+    "description": "列出当前库内的板块、填写指引、表头、模板行与选项。可按范围 scope、板块编号 section_id 或模板标识 template_id（范围名或表格 key）筛选。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["company", "product_line", "sales", "research", "function"] },
+        "template_id": { "type": "string", "minLength": 1, "maxLength": 144 },
+        "section_id": { "type": "string", "pattern": "^(?:〇|[0-9]{1,3})(?:[.][0-9]{1,3})?$" }
+      },
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "planning_get_method",
+    "title": "查阅规划方法和主题",
+    "description": "列出板块的关键问题、分析步骤、验收标准和常见误区，以及关联主题的说明。可按范围 scope、板块编号 section 和主题编号 topic 筛选。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["company", "product_line", "sales", "research", "function"] },
+        "section": { "type": "string", "pattern": "^(?:〇|[0-9]{1,3})(?:[.][0-9]{1,3})?$" },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 144 }
+      },
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "planning_get_cells",
+    "title": "读取年度规划表格单元格",
+    "description": "按规划单元和板块编号读取每格值、来源和锁定状态，以及各表修订号、本人编辑和加行权限。table 为从 0 开始的表序号，省略时读取整个板块。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "line_id": { "type": "string", "minLength": 1, "maxLength": 144 },
+        "section": { "type": "string", "pattern": "^(?:〇|[0-9]{1,3})(?:[.][0-9]{1,3})?$" },
+        "table": { "type": "integer", "minimum": 0, "maximum": 31 }
+      },
+      "required": ["line_id", "section"],
+      "additionalProperties": false
+    },
+    "annotations": { "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
     "name": "planning_get_architecture",
     "title": "只读查看细腰架构",
     "description": "按规划单元读取基线或负责人视图。产品和技术节点采用产品工作台的名称与关联产品数，保留行业、应用、关联和规划估算。可按 kind 筛选。",

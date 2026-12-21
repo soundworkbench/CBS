@@ -5,6 +5,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createMcpHandler } from '../src/server/mcp/http';
 import { tokenDigest } from '../src/server/mcp/access';
 import { postgresFixture } from './postgres-fixture';
+import { serverMcpRegistry } from '../../workbench-shell/src/shared/server-registry';
+import { createPlanningMcpProvider } from '../src/server/mcp/provider';
 
 const url = 'http://localhost/api/data/mcp';
 const bearer = () => 'pmcp_' + randomBytes(32).toString('base64url');
@@ -55,6 +57,15 @@ beforeAll(async () => {
     INSERT INTO planning.plan_line_owners(product_line_id, union_id) VALUES ('L1','test-owner');
     INSERT INTO planning.plan_sections(scope,section_number,title,kind,stage,group_name,position,guidance_markdown,status,source_type,source_path,source_hash)
       VALUES ('product_line','3.1','三年目标','table','draft','目标',1,'','待填','库内填写','fixture','fixture');
+    UPDATE planning.plan_sections SET tables = '[
+      {"key":"3.1-table-1","columns":["指标","基准年","目标"],"templateRows":[["收入","",""]]},
+      {"key":"3.1-table-2","columns":["类型","说明"],"templateRows":[["<挑战/机遇>",""]]}
+    ]' WHERE scope = 'product_line' AND section_number = '3.1';
+    INSERT INTO planning.plan_section_methods(scope,section_number,title,topic_ids,questions_markdown,position)
+      VALUES ('product_line','3.1','三年目标','["growth"]','增长来自哪里？',1);
+    INSERT INTO planning.plan_method_topics(topic_id,name,scopes,body_markdown,position)
+      VALUES ('growth','增长','["product_line"]','按基期逐年分解。',1),
+             ('resources','资源','["research"]','确定投入。',2);
     INSERT INTO planning.plan_table_contents (line_id,scope,section_number,table_index,revision,rows)
       VALUES ('P1','product_line','3.1',0,2,'[{"key":"t0","cells":{"2":{"v":"100","src":"owner","name":"产品线负责人","union_id":"never-return"}}}]');
     INSERT INTO planning.plan_architecture_versions(line_id,view,revision,ops,baseline,updated_by)
@@ -69,9 +80,10 @@ beforeAll(async () => {
       ('compatibility','market-cells-1','市场总览','{"rows":[
         {"cell_key":"A1|CI-qa","application_id":"A1","application_name":"测试应用","industry_id":"CI-qa","industry_name":"测试行业","product_line_ids":["L1"],"coverage_gap":true},
         {"cell_key":"A1|CI-2","application_id":"A1","application_name":"测试应用","industry_id":"CI-2","industry_name":"其他行业","product_line_ids":["L1"],"coverage_gap":false}],
+        "details":{"A1|CI-qa":{"competitors":[{"name":"样例对手"}]}},
         "aliases":{"application":{"A1":["A0","旧应用名"]}},"units":{"money":"亿元人民币"},"notice":"工作估算","meta":{}}'),
       ('compatibility','market-cells-2','二级市场','{"rows":[{"cell_key":"A1.1@A1|CI-qa",
-        "application_id":"A1.1","application_name":"子应用","application_group_id":"A1","industry_id":"CI-qa",
+        "parent_cell_key":"A1|CI-qa","application_id":"A1.1","application_name":"子应用","application_group_id":"A1","industry_id":"CI-qa",
         "industry_name":"测试行业","product_line_ids":["L1"]}],"units":{},"notice":"工作估算","meta":{}}');
   `);
   handler = createMcpHandler(db, {
@@ -148,7 +160,7 @@ describe('legacy streamable HTTP MCP contract', () => {
     expect(await latestAudit()).toEqual({ credential_id: 'owner', tool: 'rpc:unknown', status: 'error', error_code: 'JSON_RPC_-32601' });
   });
 
-  it('serves all ten read tools to the official client and retains both result encodings', async () => {
+  it('serves all fourteen read tools to the official client and retains both result encodings', async () => {
     const client = new Client({ name: 'planning-fixture', version: '1.0.0' });
     const transport = new StreamableHTTPClientTransport(new URL(url), {
       requestInit: { headers: { Authorization: `Bearer ${owner}` } },
@@ -157,7 +169,7 @@ describe('legacy streamable HTTP MCP contract', () => {
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(10);
+      expect(tools).toHaveLength(14);
       expect(tools.every(({ annotations }) => annotations?.readOnlyHint === true)).toBe(true);
       const call = async (name: string, args: Record<string, unknown> = {}) => {
         const response = await client.callTool({ name, arguments: args });
@@ -190,6 +202,16 @@ describe('legacy streamable HTTP MCP contract', () => {
       expect(await call('planning_list_market_cells', { level: 2, application: 'A1.1@A1' })).toMatchObject({
         level: 2, total: 1, nextOffset: null, rows: [{ cell_key: 'A1.1@A1|CI-qa' }],
       });
+      expect(await call('planning_get_market_cell', { cell_key: 'A1|CI-qa' })).toMatchObject({
+        cell_key: 'A1|CI-qa', competitors: [{ name: '样例对手' }],
+      });
+      expect(await call('planning_get_template', { template_id: 'product_line' })).toMatchObject({
+        sections: [{ section_id: '3.1', title: '三年目标' }],
+      });
+      expect(await call('planning_get_method')).toMatchObject({ topics: [{ topic_id: 'growth' }, { topic_id: 'resources' }] });
+      expect(await call('planning_get_cells', { line_id: 'P1', section: '3.1', table: 0 })).toMatchObject({
+        tables: [{ revision: 2, editable: false, can_add_row: false }],
+      });
       const denied = await client.callTool({ name: 'planning_write_catalog', arguments: {} });
       expect(denied).toMatchObject({ isError: true, structuredContent: { error: { code: 'TOOL_NOT_FOUND' } } });
       const invalid = await client.callTool({ name: 'planning_list_market_cells', arguments: { level: 2, gaps_only: true } });
@@ -219,5 +241,97 @@ describe('legacy streamable HTTP MCP contract', () => {
     expect((await rpc('ping', undefined, limited, 'https://other.example.org')).status).toBe(403);
     expect(await count()).toEqual(before);
     expect((await handler(new Request(url, { headers: { Authorization: `Bearer ${owner}` } }))).status).toBe(405);
+  });
+});
+
+describe('shared planning MCP reads', () => {
+  const registry = serverMcpRegistry({ resourceManager: {} });
+  beforeAll(() => registry.register(createPlanningMcpProvider(fixture.db.query, undefined, async id => ({
+    unionId: id === '11' ? 'test-owner' : 'other-editor',
+  }))));
+
+  async function call(name: string, args: Record<string, unknown>, role = 'planning_reader', userId = '11') {
+    const actor = {
+      userId, numericUserId: Number(userId), displayName: '测试', roles: [role],
+      keyId: 'fixture', keyPrefix: 'unit', keyName: 'unit',
+    };
+    const resolved = registry.resolveTool(name, actor);
+    if (resolved.status !== 'ok') throw new Error(resolved.status);
+    return resolved.tool.execute(args, { actor, signal: new AbortController().signal });
+  }
+
+  it('resolves both market axes and reads second-level detail including parent competitors', async () => {
+    const detail = await call('plan_get_market_cell', { application: '旧应用名', industry: '测试行业' });
+    expect(detail).toEqual(await call('planning_get_market_cell', { cell_key: 'A1|CI-qa' }));
+    expect(await call('plan_get_market_cell', { level: 2, application: 'A1.1@A1', industry: 'CI-qa' }))
+      .toMatchObject({ cell_key: 'A1.1@A1|CI-qa', parentCompetitors: [{ name: '样例对手' }] });
+  });
+
+  it('uses dynamic template keys, layout options and scoped method topics', async () => {
+    expect(await call('plan_get_template', { scope: 'product_line', section_id: '3.1', template_id: '3.1-table-2' }))
+      .toEqual({ sections: [expect.objectContaining({
+        scope: 'product_line', section_id: '3.1', tables: [expect.objectContaining({
+          index: 1, key: '3.1-table-2', columns: ['类型', '说明'], options: { 0: ['挑战', '机遇'] },
+        })],
+      })] });
+    expect(await call('plan_get_method', { scope: 'product_line', section: '3.1', topic: 'growth' }))
+      .toMatchObject({
+        sections: [{ title: '三年目标', questions: '增长来自哪里？', topic_ids: ['growth'] }],
+        topics: [{ topic_id: 'growth', description: '按基期逐年分解。' }],
+      });
+    expect(await call('plan_get_method', { scope: 'sales' })).toMatchObject({
+      topics: expect.arrayContaining([expect.objectContaining({ topic_id: 'baseline', description: expect.any(String) })]),
+    });
+  });
+
+  it('projects only public cell fields and derives edit and add permissions for each caller', async () => {
+    const args = { line_id: 'L1', section: '3.1' };
+    const data = await call('plan_get_cells', args, 'planning_editor');
+    expect(data).toMatchObject({
+      line_id: 'P1', tables: [
+        { table: 0, revision: 2, editable: true, can_add_row: false, rows: [{ key: 't0', cells: [
+          { value: '收入', source: 'base', locked: true },
+          { value: '', source: 'base', locked: false },
+          { value: '100', source: 'owner', locked: false },
+        ] }] },
+        { table: 1, revision: 0, editable: true, can_add_row: true },
+      ],
+    });
+    expect(JSON.stringify(data)).not.toContain('never-return');
+    for (const [role, id] of [['planning_reader', '11'], ['planning_editor', '12']]) {
+      expect(await call('planning_get_cells', { ...args, table: 1 }, role, id))
+        .toMatchObject({ tables: [{ table: 1, editable: false, can_add_row: false }] });
+    }
+    expect(await call('plan_get_cells', { ...args, table: 1 }, 'planning_admin'))
+      .toMatchObject({ tables: [{ editable: true, can_add_row: true }] });
+  });
+
+  it.each([
+    ['plan_get_market_cell', {}],
+    ['plan_get_market_cell', { application: 'A1' }],
+    ['plan_get_market_cell', { level: 3, cell_key: 'A1|CI-qa' }],
+    ['plan_get_market_cell', { cell_key: 'bad' }],
+    ['plan_get_market_cell', { cell_key: 'A1|CI-qa', industry: 'CI-qa' }],
+    ['plan_get_template', { template_id: ' ' }],
+    ['plan_get_template', { scope: 'other' }],
+    ['plan_get_template', { section_id: 3 }],
+    ['plan_get_method', { topic: [] }],
+    ['plan_get_method', { section: 'invalid' }],
+    ['plan_get_cells', { line_id: 'P1' }],
+    ['plan_get_cells', { section: '3.1' }],
+    ['plan_get_cells', { line_id: 'P1', section: '3.1', table: -1 }],
+    ['plan_get_cells', { line_id: 'P1', section: '3.1', roles: ['root'] }],
+  ] as const)('rejects invalid arguments for %s %j', async (name, args) => {
+    await expect(call(name, args)).rejects.toMatchObject({ code: 'INVALID_ARGUMENTS' });
+  });
+
+  it.each([
+    ['plan_get_market_cell', { cell_key: 'A1|absent' }],
+    ['plan_get_template', { section_id: '9.9' }],
+    ['plan_get_method', { scope: 'product_line', topic: 'resources' }],
+    ['plan_get_cells', { line_id: 'absent', section: '3.1' }],
+    ['plan_get_cells', { line_id: 'P1', section: '3.1', table: 2 }],
+  ] as const)('reports missing data for %s %j', async (name, args) => {
+    await expect(call(name, args)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 });
