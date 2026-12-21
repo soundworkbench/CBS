@@ -11,7 +11,8 @@ import { invokeTool, toolDefinitions } from './tools';
 
 export const mcpPath = '/api/data/mcp';
 const MAX_BODY = 1024 * 1024;
-const tools = new Set(toolDefinitions.map(({ name }) => name));
+const readTools = toolDefinitions.filter(tool => tool.annotations.readOnlyHint);
+const tools = new Set(readTools.map(({ name }) => name));
 const methods = new Set(['initialize', 'notifications/initialized', 'tools/list', 'ping']);
 const cache = 'private, no-store';
 
@@ -149,7 +150,7 @@ export function createMcpHandler(db: Database, {
       { name: 'planning-center', title: '规划工作台', version: '1.0.0' },
       { capabilities: { tools: {} }, instructions: '规划工作台只读接口。用 planning_list_lines 查看规划单元。' },
     );
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolDefinitions }));
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: readTools }));
     server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
       try {
         const result = await invokeTool(db.query, identity, params.name, params.arguments ?? {}, references);

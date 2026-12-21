@@ -272,7 +272,7 @@ async function verifyServerLifecycle(code: string) {
   expect(registered).toMatchObject(planningDomain);
   expect(registered.settings).toBeUndefined();
   const mcpRegistry = serverMcpRegistry({ resourceManager });
-  expect(mcpRegistry.countTools()).toBe(14);
+  expect(mcpRegistry.countTools()).toBe(16);
   const reader = { userId: 'u1', numericUserId: 1, displayName: 'Reader', roles: ['planning_reader'], keyId: 'k1', keyPrefix: 'sw', keyName: 'test' };
   const outsider = { ...reader, roles: ['member'] };
   expect(mcpRegistry.resolveTool('plan_list_lines', reader).status).toBe('ok');
@@ -280,6 +280,10 @@ async function verifyServerLifecycle(code: string) {
   expect(mcpRegistry.resolveTool('plan_list_lines', outsider).status).toBe('denied');
   const registeredNames = mcpRegistry.listToolsForActor(reader).flatMap(tool => [tool.name, ...tool.legacyAliases ?? []]);
   expect(new Set(registeredNames).size).toBe(28);
+  const editor = { ...reader, roles: ['planning_editor'] };
+  const allNames = mcpRegistry.listToolsForActor(editor).flatMap(tool => [tool.name, ...tool.legacyAliases ?? []]);
+  expect(new Set(allNames).size).toBe(32);
+  for (const name of allNames) expect(mcpRegistry.resolveTool(name, editor).status).toBe('ok');
   const blueprintRegistry = serverBlueprintRegistry({ resourceManager });
   expect(blueprintRegistry.listSummaries()).toEqual([expect.objectContaining({
     id: 'planning',
@@ -297,5 +301,6 @@ async function verifyServerLifecycle(code: string) {
   expect(registry.getSnapshot()).toEqual([]);
   expect(mcpRegistry.countTools()).toBe(0);
   for (const name of registeredNames) expect(mcpRegistry.resolveTool(name, reader).status).toBe('not_found');
+  for (const name of allNames) expect(mcpRegistry.resolveTool(name, editor).status).toBe('not_found');
   expect(blueprintRegistry.listSummaries()).toEqual([]);
 }

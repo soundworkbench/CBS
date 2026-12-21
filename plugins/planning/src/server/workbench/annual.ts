@@ -75,12 +75,21 @@ export function recordOf(line: LineRow): PlanningRecordLike & RecordRow {
 
 export const ownerUsername = (id: string) => 'oidc_' + createHash('sha256').update(id.trim()).digest('hex').slice(0, 16);
 
-export async function editor(query: Query, line: LineRow, actor: Actor) {
+async function assignedProviders(query: Query, actor: Actor, providers: string[]) {
+  if (!actor.roles.includes('planning_editor') || !providers.length) return new Set<string>();
+  const assignments = await query<{ provider: string; union_id: string }>(
+    'SELECT provider, union_id FROM planning.plan_provider_editors WHERE provider = ANY($1::text[])', [providers]);
+  return new Set(assignments.filter(({ union_id }) => actor.unionId ? actor.unionId === union_id
+    : actor.username === ownerUsername(union_id)).map(({ provider }) => provider));
+}
+
+export async function editor(query: Query, line: LineRow, actor: Actor, providers: string[] = []) {
   if (actor.roles.some((role) => role === 'root' || role === 'planning_admin')) return true;
   if (!actor.roles.includes('planning_editor')) return false;
   const owners = await query<{ union_id: string }>(`SELECT union_id FROM planning.plan_line_owners
     WHERE product_line_id IN ($1, $2)`, [line.id, line.productLine]);
-  return owners.some(({ union_id }) => actor.unionId === union_id || actor.username === ownerUsername(union_id));
+  if (owners.some(({ union_id }) => actor.unionId === union_id || actor.username === ownerUsername(union_id))) return true;
+  return (await assignedProviders(query, actor, providers)).size > 0;
 }
 
 export const assistantCellsPending = (line: '$1' | 'l.line_id') => `EXISTS (
@@ -237,6 +246,9 @@ export function projection(line: LineRow, record: PlanningRecordLike & RecordRow
   };
 }
 
+const tableName = (line: LineRow, section: string, index: number) =>
+  planningTableName(line.scope, section, index) || `表 ${index + 1}`;
+
 async function chapterContext(query: Query, line: LineRow, actor: Actor, numbers: string[], knownFigures?: Figures | null) {
   const companyLines = line.scope === 'company' ? query<{ lineId: string; name: string; aliases: string[]; status: string }>(
     `SELECT line_id AS "lineId", name, aliases, status FROM planning.planning_lines
@@ -251,6 +263,7 @@ async function chapterContext(query: Query, line: LineRow, actor: Actor, numbers
     companyLines, editor(query, line, actor),
     knownFigures === undefined && ['company', 'product_line'].includes(line.scope) ? loadFigures(query, baseYear(record)) : knownFigures ?? null,
   ]);
+  const assigned = editable ? new Set<string>() : await assignedProviders(query, actor, sections.flatMap(s => s.providers));
   const contents = new Map(stored.map((table) => [tableKey(table.number, table.index), { revision: Number(table.revision), rows: table.rows }]));
   const projected = projection(line, record);
   const finance = line.scope === 'product_line' && numbers.some((number) => number === '3.3' || number === '5.7')
@@ -266,9 +279,9 @@ async function chapterContext(query: Query, line: LineRow, actor: Actor, numbers
     });
     const grid = overlayBasePrefill(base, cells?.cells.filter((cell) => cell.table === index));
     const table: Table = {
-      index, name: planningTableName(line.scope, section.number, index) || `表 ${index + 1}`,
+      index, name: tableName(line, section.number, index),
       columns: grid.columns.map(planningHeader), rows: publicRows(grid, content, confirmed),
-      revision: content.revision, editable: editable && !confirmed && grid.ready,
+      revision: content.revision, editable: (editable || section.providers.some(p => assigned.has(p))) && !confirmed && grid.ready,
       free: grid.free, options: planningTemplateLayout(line.scope, section.number, template).options,
     };
     return { table, grid, content, confirmed };
@@ -337,13 +350,18 @@ function patchRows(content: TableContent, input: WriteTable, actor: Actor) {
   return { rows, before, after };
 }
 
-export async function saveTable(db: Database, actor: Actor, input: WriteTable): Promise<Table> {
+export async function saveTable(db: Database, actor: Actor, request: Omit<WriteTable, 'table'> & { table: number | string }): Promise<Table> {
   return db.transaction(async (query) => {
     await query("SELECT pg_advisory_xact_lock_shared(hashtextextended('planning-workbench-import', 0))");
     await annualLock(query, 'shared');
-    const line = await readLine(query, input.line);
-    if (!await editor(query, line, actor)) throw new WorkbenchError(403, '当前规划单元无编辑权限');
+    const line = await readLine(query, request.line);
+    const [section] = await readSections(query, line, [request.section]);
+    if (!await editor(query, line, actor, section?.providers)) throw new WorkbenchError(403, '当前规划单元无编辑权限');
     await requireAnnualDraft(query, line.recordId);
+    const table = typeof request.table === 'number' ? request.table
+      : section?.templates.findIndex((_, index) => tableName(line, request.section, index) === request.table);
+    if (table === undefined || table < 0 || table > 31) throw new WorkbenchError(404, '表格不存在');
+    const input = { ...request, table };
     await query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [JSON.stringify(['planning-table', line.id, input.section, input.table])]);
     const [loaded] = await chapterContext(query, line, actor, [input.section]);
     const target = loaded?.inputs[input.table];

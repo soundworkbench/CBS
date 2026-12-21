@@ -28,7 +28,7 @@ describe('planning shell boundaries', () => {
     expect('settings' in planningDomain).toBe(false);
   });
 
-  it('registers all planning read-only MCP tools with plan_* names, planning_* legacyAliases, role checks and clean unload', async () => {
+  it('registers planning reads and controlled writes with canonical names, aliases, role checks and clean unload', async () => {
     const app = { resourceManager: {} };
     const registry = serverMcpRegistry(app);
     const query = (async (sql: string) => {
@@ -44,9 +44,12 @@ describe('planning shell boundaries', () => {
       return [];
     }) as Query;
 
-    const unregister = registry.register(createPlanningMcpProvider(query));
+    const unregister = registry.register(createPlanningMcpProvider({ query, transaction: run => run(query) }));
     expect(registry.countTools()).toBe(toolDefinitions.length);
-    expect(toolDefinitions).toHaveLength(14);
+    expect(toolDefinitions).toHaveLength(16);
+    expect(toolDefinitions.filter(def => def.annotations.readOnlyHint)).toHaveLength(14);
+    const writes = ['plan_write_cells', 'plan_submit_draft'];
+    expect(MCP_DOMAIN_COVERAGE_MANIFEST.domains.annual).toEqual(writes);
     for (const action of ['write_architecture', 'write_catalog'] as const) {
       expect(MCP_DOMAIN_COVERAGE_MANIFEST.permanentlyForbidden[action]).toBe('MOVED_TO_PRODUCT_WORKBENCH_SSOT');
       for (const prefix of ['', 'plan_', 'planning_']) {
@@ -57,16 +60,24 @@ describe('planning shell boundaries', () => {
     for (const role of planningRoles) {
       const actor = makeActor([role]);
       const tools = registry.listToolsForActor(actor);
-      expect(tools).toHaveLength(toolDefinitions.length);
+      expect(tools).toHaveLength(role === 'planning_reader' ? 14 : toolDefinitions.length);
+      expect(tools.filter(tool => tool.tier === 'controlled_write').map(tool => tool.name))
+        .toEqual(role === 'planning_reader' ? [] : writes);
       for (const def of toolDefinitions) {
         const canonical = def.name.replace(/^planning_/, 'plan_');
         const byCanonical = registry.resolveTool(canonical, actor);
         const byLegacy = registry.resolveTool(def.name, actor);
+        const write = writes.includes(canonical);
+        if (write && role === 'planning_reader') {
+          expect(byCanonical).toMatchObject({ status: 'denied', name: canonical, tier: 'controlled_write' });
+          expect(byLegacy).toEqual(byCanonical);
+          continue;
+        }
         expect(byCanonical.status).toBe('ok');
         expect(byLegacy.status).toBe('ok');
         if (byCanonical.status === 'ok' && byLegacy.status === 'ok') {
           expect(byCanonical.tool.name).toBe(canonical);
-          expect(byCanonical.tool.tier).toBe('read');
+          expect(byCanonical.tool.tier).toBe(write ? 'controlled_write' : 'read');
           expect(byCanonical.tool.legacyAliases).toEqual([def.name]);
           expect(byLegacy.tool.name).toBe(canonical);
           expect(byLegacy.tool).toBe(byCanonical.tool);
