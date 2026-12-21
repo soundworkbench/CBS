@@ -1,0 +1,424 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProjectsView } from '../src/client/components/ProjectsView';
+import {
+  WEEKLY_COL_WIDTHS_KEY,
+  WEEKLY_MIN_COL_WIDTHS,
+  WEEKLY_ROW_HEIGHT_KEY,
+} from '../src/client/components/WeeklyBoardTable';
+import { TasksWbsView, UnifiedIssuesView } from '../src/client/ipd-ops/index';
+import { RisksView } from '../src/client/ipd-ops/RisksView';
+import type {
+  IpdIssueListResponse,
+  IpdIssueRecord,
+  IpdRiskListResponse,
+  IpdRiskRecord,
+  IpdTaskListResponse,
+  IpdTaskRecord,
+} from '../src/shared/ipd-ops/index';
+import type { RdProject } from '../src/shared/types';
+import { chooseOption } from './rd-select';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+const PROJECT_OPTIONS = [
+  { projectId: 'PRJ-A1', projectName: 'Alpha 一代', productLine: '声学产品线' },
+  { projectId: 'PRJ-B2', projectName: 'Beta 二代', productLine: '视觉产品线' },
+];
+
+function makeTaskData(): IpdTaskListResponse {
+  const t1: IpdTaskRecord = {
+    id: 101,
+    taskCode: 'TSK-101',
+    parentTaskId: null,
+    projectId: 'PRJ-A1',
+    phase: '开发',
+    title: '声学腔体仿真',
+    taskType: 'dev',
+    priority: 'P1',
+    status: 'in_progress',
+    ownerRole: '结构工程师',
+    assigneeName: '张工',
+    plannedStart: '2026-12-01',
+    plannedEnd: '2026-12-20',
+    actualEnd: null,
+    lockVersion: 1,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+  const t2: IpdTaskRecord = {
+    id: 102,
+    taskCode: 'TSK-102',
+    parentTaskId: null,
+    projectId: 'PRJ-B2',
+    phase: '测试',
+    title: '镜头标定验证',
+    taskType: 'test_submit',
+    priority: 'P0',
+    status: 'todo',
+    ownerRole: '测试工程师',
+    assigneeName: '李工',
+    plannedStart: '2026-12-03',
+    plannedEnd: '2026-12-22',
+    actualEnd: null,
+    lockVersion: 1,
+    createdAt: '2026-12-03T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+  return {
+    total: 2,
+    summary: { total: 2, todo: 1, inProgress: 1, blocked: 0, done: 0, cancelled: 0 },
+    flat: [t1, t2],
+    tree: [
+      { ...t1, depth: 0, children: [], rollupHint: null },
+      { ...t2, depth: 0, children: [], rollupHint: null },
+    ],
+  };
+}
+
+function makeRiskData(): IpdRiskListResponse {
+  const r1: IpdRiskRecord = {
+    id: 201,
+    riskCode: 'RSK-201',
+    projectId: 'PRJ-A1',
+    title: '关键芯片交期波动',
+    description: '供应链交期延长两周',
+    riskLevel: 'high',
+    mitigationPlan: '切换二供方案',
+    ownerName: '张工',
+    dueDate: '2026-12-25',
+    status: 'mitigating',
+    sourceSystem: 'native',
+    externalWorkItemId: null,
+    externalItemType: null,
+    lockVersion: 1,
+    syncedAt: null,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+  const r2: IpdRiskRecord = {
+    id: 202,
+    riskCode: 'RSK-202',
+    projectId: 'PRJ-B2',
+    title: '光学模组良率偏低',
+    description: '试产良率未达标',
+    riskLevel: 'medium',
+    mitigationPlan: '优化装配夹具',
+    ownerName: '李工',
+    dueDate: '2026-12-28',
+    status: 'monitoring',
+    sourceSystem: 'meegle',
+    externalWorkItemId: 'ext-202',
+    externalItemType: 'risk',
+    lockVersion: 2,
+    syncedAt: '2026-12-10T00:00:00.000Z',
+    createdAt: '2026-12-02T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+  return {
+    total: 2,
+    openCount: 2,
+    highRiskCount: 1,
+    facets: {
+      byLevel: { high: 1, medium: 1, low: 0 },
+      byStatus: { monitoring: 1, mitigating: 1, triggered: 0, closed: 0 },
+      bySourceSystem: { native: 1, meegle: 1 },
+    },
+    items: [r1, r2],
+  };
+}
+
+function makeIssueData(): IpdIssueListResponse {
+  const i1: IpdIssueRecord = {
+    id: 301,
+    issueCode: 'ISS-301',
+    projectId: 'PRJ-A1',
+    productLine: '声学产品线',
+    sourceType: 'hardware_dvt',
+    severity: 'S1',
+    status: 'open',
+    productCode: 'PRD-A1',
+    title: '低频底噪偏高',
+    reproSteps: '静音环境录音复现',
+    rootCause: '接地回路干扰',
+    ownerName: '张工',
+    linkedEcrNo: null,
+    lockVersion: 1,
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+  const i2: IpdIssueRecord = {
+    id: 302,
+    issueCode: 'ISS-302',
+    projectId: 'PRJ-B2',
+    productLine: '视觉产品线',
+    sourceType: 'software_bug',
+    severity: 'S2',
+    status: 'fixing',
+    productCode: 'PRD-B2',
+    title: '弱光对焦漂移',
+    reproSteps: '暗室自动对焦',
+    rootCause: '固件参数待调优',
+    ownerName: '李工',
+    linkedEcrNo: null,
+    lockVersion: 1,
+    createdAt: '2026-12-02T00:00:00.000Z',
+    updatedAt: '2026-12-10T00:00:00.000Z',
+  };
+  return {
+    total: 2,
+    openCount: 2,
+    criticalOpenCount: 1,
+    countsBySource: { hardware_dvt: 1, software_bug: 1, customer_complaint: 0, risk: 0 },
+    countsBySeverity: { S0: 0, S1: 1, S2: 1, S3: 0 },
+    items: [i1, i2],
+  };
+}
+
+const WEEKLY_PROJECTS: RdProject[] = [
+  {
+    id: 'PRJ-A1',
+    n: 'Alpha 一代',
+    tpl: '产品开发流程',
+    st: '开发',
+    fin: 0,
+    ln: '声学产品线',
+    lv: '公司级',
+    rt: 30,
+    up: '2026-12-18',
+    tst: 0,
+    hasWf: 0,
+    ws: null,
+    rel: null,
+    od: 0,
+    source: 'meegle',
+    lpdtRoleCode: '张工',
+    weekly: {
+      completed: '第一行完成情况\n第二行补充说明',
+      nextPlan: '下周联调',
+      risks: '无阻塞',
+      required: true,
+    },
+    lockVersion: 2,
+  },
+  {
+    id: 'PRJ-B2',
+    n: 'Beta 二代',
+    tpl: '产品开发流程',
+    st: '验证',
+    fin: 0,
+    ln: '视觉产品线',
+    lv: '公司级',
+    rt: 60,
+    up: '2026-12-18',
+    tst: 0,
+    hasWf: 0,
+    ws: null,
+    rel: null,
+    od: 0,
+    source: 'meegle',
+    lpdtRoleCode: '李工',
+    weekly: {
+      completed: '完成光学标定',
+      nextPlan: '准备试产评审',
+      risks: '物料待齐套',
+      required: false,
+    },
+    lockVersion: 2,
+  },
+];
+
+describe('研发任务 / 项目风险 / 问题缺陷列表分组', () => {
+  it('研发任务支持按产品线、项目、负责人分组并折叠展开，保留抽屉交互', async () => {
+    render(
+      <TasksWbsView
+        initialData={makeTaskData()}
+        projectOptions={PROJECT_OPTIONS}
+        userRoles={['rd_manager']}
+      />,
+    );
+    const groupSelect = screen.getByRole('combobox', { name: '分组' });
+
+    await chooseOption(groupSelect, 'productLine');
+    expect(document.querySelector('[data-list-group-header="声学产品线"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="视觉产品线"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-group-toggle="声学产品线"]')!);
+    expect(screen.queryByText('声学腔体仿真')).toBeNull();
+    expect(screen.getByText('镜头标定验证')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-group-toggle="声学产品线"]')!);
+    expect(screen.getByText('声学腔体仿真')).toBeTruthy();
+
+    await chooseOption(groupSelect, 'project');
+    expect(document.querySelector('[data-list-group-header="Alpha 一代"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="Beta 二代"]')).toBeTruthy();
+
+    await chooseOption(groupSelect, 'owner');
+    expect(document.querySelector('[data-list-group-header="张工"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="李工"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('声学腔体仿真'));
+    expect(screen.getAllByText(/TSK-101/).length).toBeGreaterThan(0);
+  });
+
+  it('项目风险支持按产品线、项目、负责人分组并折叠展开，保留抽屉交互', async () => {
+    render(
+      <RisksView
+        initialData={makeRiskData()}
+        projectOptions={PROJECT_OPTIONS}
+      />,
+    );
+    const groupSelect = screen.getByRole('combobox', { name: '分组' });
+
+    await chooseOption(groupSelect, 'productLine');
+    expect(document.querySelector('[data-list-group-header="声学产品线"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="视觉产品线"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-group-toggle="视觉产品线"]')!);
+    expect(screen.queryByText('光学模组良率偏低')).toBeNull();
+    expect(screen.getByText('关键芯片交期波动')).toBeTruthy();
+
+    await chooseOption(groupSelect, 'project');
+    expect(document.querySelector('[data-list-group-header="Alpha 一代"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="Beta 二代"]')).toBeTruthy();
+
+    await chooseOption(groupSelect, 'owner');
+    expect(document.querySelector('[data-list-group-header="张工"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="李工"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('关键芯片交期波动'));
+    expect(screen.getAllByText('RSK-201 · 风险详情').length).toBeGreaterThan(0);
+  });
+
+  it('问题缺陷支持按产品线、项目、负责人分组并折叠展开，保留抽屉交互', async () => {
+    render(
+      <UnifiedIssuesView
+        initialData={makeIssueData()}
+        projectOptions={PROJECT_OPTIONS}
+      />,
+    );
+    const groupSelect = screen.getByRole('combobox', { name: '分组' });
+
+    await chooseOption(groupSelect, 'productLine');
+    expect(document.querySelector('[data-list-group-header="声学产品线"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="视觉产品线"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-group-toggle="声学产品线"]')!);
+    expect(screen.queryByText('低频底噪偏高')).toBeNull();
+    expect(screen.getByText('弱光对焦漂移')).toBeTruthy();
+
+    await chooseOption(groupSelect, 'project');
+    expect(document.querySelector('[data-list-group-header="Alpha 一代"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="Beta 二代"]')).toBeTruthy();
+
+    await chooseOption(groupSelect, 'owner');
+    expect(document.querySelector('[data-list-group-header="张工"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="李工"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByText('弱光对焦漂移'));
+    expect(screen.getAllByText(/ISS-302/).length).toBeGreaterThan(0);
+  });
+});
+
+describe('周会看板分组、行高切换与列宽调整', () => {
+  function renderWeekly() {
+    return render(
+      <ProjectsView
+        projects={WEEKLY_PROJECTS}
+        roadmap={[]}
+        projTab="weekly"
+        rmLevel="ALL"
+        ovTpl="ALL"
+        ovShowTest={false}
+        canWrite={false}
+        onClickProjectRow={vi.fn()}
+        onChangeProjTab={vi.fn()}
+        onChangeOvTpl={vi.fn()}
+        onChangeRmLevel={vi.fn()}
+        onChangeOvShowTest={vi.fn()}
+      />,
+    );
+  }
+
+  it('支持按产品线与负责人分组并折叠展开', async () => {
+    renderWeekly();
+    const groupSelect = screen.getByRole('combobox', { name: '分组' });
+
+    await chooseOption(groupSelect, 'productLine');
+    expect(document.querySelector('[data-list-group-header="声学产品线"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="视觉产品线"]')).toBeTruthy();
+
+    fireEvent.click(document.querySelector('[data-group-toggle="声学产品线"]')!);
+    expect(screen.queryByRole('button', { name: 'Alpha 一代' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Beta 二代' })).toBeTruthy();
+
+    await chooseOption(groupSelect, 'owner');
+    expect(document.querySelector('[data-list-group-header="张工"]')).toBeTruthy();
+    expect(document.querySelector('[data-list-group-header="李工"]')).toBeTruthy();
+  });
+
+  it('默认自适应换行行高不截断，支持切换紧凑/舒适并持久化至 localStorage', async () => {
+    renderWeekly();
+    const tableWrap = document.querySelector('[data-weekly-table="true"]');
+    expect(tableWrap?.getAttribute('data-weekly-row-height')).toBe('auto');
+    const textCell = document.querySelector('[data-weekly-text-cell="completed"]');
+    expect(textCell?.className).not.toContain('rd-cell-clamp-2');
+
+    const rowHeightSelect = screen.getByRole('combobox', { name: '行高' });
+    await chooseOption(rowHeightSelect, 'compact');
+    expect(document.querySelector('[data-weekly-table="true"]')?.getAttribute('data-weekly-row-height')).toBe('compact');
+    expect(document.querySelector('[data-weekly-text-cell="completed"]')?.className).toContain('rd-cell-clamp-2');
+    expect(localStorage.getItem(WEEKLY_ROW_HEIGHT_KEY)).toBe('compact');
+
+    await chooseOption(rowHeightSelect, 'comfortable');
+    expect(localStorage.getItem(WEEKLY_ROW_HEIGHT_KEY)).toBe('comfortable');
+
+    cleanup();
+    renderWeekly();
+    expect(document.querySelector('[data-weekly-table="true"]')?.getAttribute('data-weekly-row-height')).toBe('comfortable');
+  });
+
+  it('支持列头拖拽调整列宽（含最小列宽限制）、持久化至 localStorage 与重置列宽', () => {
+    renderWeekly();
+    const resetBtn = screen.getByRole('button', { name: '重置列宽' }) as HTMLButtonElement;
+    expect(resetBtn.disabled).toBe(true);
+
+    const handle = document.querySelector('[data-col-resize-handle="completed"]') as HTMLElement;
+    expect(handle).toBeTruthy();
+
+    // Drag wider: default 240 + 80 = 320
+    fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, clientX: 200 }));
+    fireEvent(window, new MouseEvent('pointermove', { bubbles: true, clientX: 280 }));
+    fireEvent(window, new MouseEvent('pointerup', { bubbles: true }));
+
+    expect(resetBtn.disabled).toBe(false);
+    const saved = JSON.parse(localStorage.getItem(WEEKLY_COL_WIDTHS_KEY) || '{}');
+    expect(saved.completed).toBe(320);
+
+    // Drag way narrower: clamped to minWidth (140)
+    fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, clientX: 300 }));
+    fireEvent(window, new MouseEvent('pointermove', { bubbles: true, clientX: 0 }));
+    fireEvent(window, new MouseEvent('pointerup', { bubbles: true }));
+
+    const clamped = JSON.parse(localStorage.getItem(WEEKLY_COL_WIDTHS_KEY) || '{}');
+    expect(clamped.completed).toBe(WEEKLY_MIN_COL_WIDTHS.completed);
+
+    // Survives remount
+    cleanup();
+    renderWeekly();
+    const colHeader = document.querySelector('[data-weekly-col="completed"]') as HTMLElement;
+    expect(colHeader.style.width).toBe(`${WEEKLY_MIN_COL_WIDTHS.completed}px`);
+
+    // Reset clears widths & localStorage
+    fireEvent.click(screen.getByRole('button', { name: '重置列宽' }));
+    expect(localStorage.getItem(WEEKLY_COL_WIDTHS_KEY)).toBeNull();
+    expect((screen.getByRole('button', { name: '重置列宽' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});

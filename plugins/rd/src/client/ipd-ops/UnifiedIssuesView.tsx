@@ -5,6 +5,7 @@ import { useVisibleColumns } from '../ui/tableFilters';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
+import { GroupBySelect, LIST_GROUP_OPTIONS, type ListGroupBy } from '../ui/listGrouping';
 import { pageSize, useIssueList } from './useIssueList';
 import {
   Button,
@@ -119,6 +120,7 @@ export function UnifiedIssuesView({
 }: UnifiedIssuesViewProps) {
   useIpdWave2bStyles();
   const [sourceTab, setSourceTab] = useState<IssuesHubSubTab>(initialSubTab);
+  const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const [complaint, setComplaint] = useState<number | 'new' | null>(null);
   const [rules, setRules] = useState(false);
   const {
@@ -428,6 +430,7 @@ export function UnifiedIssuesView({
                 }))}
               />
             )}
+            <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
           </>}
           hasActiveFilters={hasActiveFilters}
           onReset={resetFilters}
@@ -463,6 +466,7 @@ export function UnifiedIssuesView({
         <IpdIssuesTable
           complaints={complaints}
           readOnly={readOnly || complaints}
+          groupBy={groupBy}
           visible={columns.visible} ledger={issueVisibility}
           loading={loading}
           offset={offset}

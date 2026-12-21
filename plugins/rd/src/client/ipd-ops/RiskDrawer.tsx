@@ -1,0 +1,260 @@
+import React from 'react';
+import { Alert, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { Lock } from 'lucide-react';
+import {
+  IPD_RISK_LEVELS,
+  IPD_RISK_LEVEL_LABELS,
+  IPD_RISK_STATUSES,
+  IPD_RISK_STATUS_LABELS,
+  type IpdRiskLevel,
+  type IpdRiskRecord,
+  type IpdRiskStatus,
+} from '../../shared/ipd-ops/index';
+import type { useDictionary } from '../admin-config/runtime';
+import { formatProjectDisplayName } from '../ui/formatFileSize';
+import { dismissOverlayFromButton } from '../ui/overlayStack';
+import { RdSelect } from '../ui/RdSelect';
+import type { IpdProjectOption } from './RequirementsView';
+import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import {
+  DeleteRecordButton,
+  INPUT_STYLE,
+  IPD_OPS_TOKENS,
+  NEUTRAL_BORDER,
+  PRIMARY_BTN_STYLE,
+  RightDrawer,
+  SECONDARY_BTN_STYLE,
+  TEXTAREA_STYLE,
+} from './sharedStyles';
+
+export interface RiskDrawerProps {
+  open: boolean;
+  editing: IpdRiskRecord | null;
+  projectId?: string;
+  projectOptions: IpdProjectOption[];
+  readOnly: boolean;
+  isDrawerReadOnly: boolean;
+  synced: boolean;
+  canMove: boolean;
+  moved: boolean;
+  busy: boolean;
+  drawerError: string | null;
+  types: ReturnType<typeof useDictionary>;
+  riskType: string;
+  formTitle: string;
+  formLevel: IpdRiskLevel;
+  formStatus: IpdRiskStatus;
+  formProjectId: string;
+  formDueDate: string;
+  formOwner: Person | null;
+  formMitigation: string;
+  formDesc: string;
+  onRiskTypeChange: (v: string) => void;
+  onTitleChange: (v: string) => void;
+  onLevelChange: (v: IpdRiskLevel) => void;
+  onStatusChange: (v: IpdRiskStatus) => void;
+  onProjectIdChange: (v: string) => void;
+  onDueDateChange: (v: string) => void;
+  onOwnerChange: (v: Person | null) => void;
+  onMitigationChange: (v: string) => void;
+  onDescChange: (v: string) => void;
+  onSave: (e: React.FormEvent) => void;
+  onDelete: () => void;
+  onClose: () => void;
+}
+
+export function RiskDrawer({
+  open,
+  editing,
+  projectId,
+  projectOptions,
+  readOnly,
+  isDrawerReadOnly,
+  synced,
+  canMove,
+  moved,
+  busy,
+  drawerError,
+  types,
+  riskType,
+  formTitle,
+  formLevel,
+  formStatus,
+  formProjectId,
+  formDueDate,
+  formOwner,
+  formMitigation,
+  formDesc,
+  onRiskTypeChange,
+  onTitleChange,
+  onLevelChange,
+  onStatusChange,
+  onProjectIdChange,
+  onDueDateChange,
+  onOwnerChange,
+  onMitigationChange,
+  onDescChange,
+  onSave,
+  onDelete,
+  onClose,
+}: RiskDrawerProps) {
+  return (
+    <RightDrawer
+      open={open}
+      title={editing ? `${editing.riskCode} · 风险详情` : '登记风险'}
+      subtitle={editing ? `${IPD_RISK_LEVEL_LABELS[editing.riskLevel]} · v${editing.lockVersion}` : '登记项目技术、供应链或交付风险及缓解计划'}
+      drawerKey="risk-drawer"
+      onClose={onClose}
+    >
+      <form onSubmit={onSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {synced && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
+            {readOnly && !canMove && <><Lock size={13} aria-hidden />只读</>}
+            <span>{editing?.localEditedFields?.length ? '本地已修改（防同步覆盖）' : '飞书同步 · 修改仅保存在本地'}</span>
+          </div>
+        )}
+        {drawerError && <Alert variant="destructive">{drawerError}</Alert>}
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span>风险类型</span>
+          <RdSelect
+            aria-label="风险类型"
+            disabled={isDrawerReadOnly}
+            value={riskType}
+            onValueChange={onRiskTypeChange}
+            options={[
+              ...(!editing?.riskType ? [{ value: '', label: '未指定' }] : []),
+              ...types.choices([], editing?.riskType),
+            ]}
+          />
+        </label>
+        <label className="grid gap-1">
+          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险标题</span>
+          <input
+            type="text"
+            aria-label="风险标题"
+            required
+            disabled={isDrawerReadOnly}
+            value={formTitle}
+            onChange={(e) => onTitleChange(e.target.value)}
+            style={{ ...INPUT_STYLE, width: '100%' }}
+          />
+        </label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险等级</span>
+            <RdSelect
+              aria-label="风险等级"
+              disabled={isDrawerReadOnly}
+              value={formLevel}
+              onValueChange={(v) => onLevelChange(v as IpdRiskLevel)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              options={IPD_RISK_LEVELS.map((value) => ({ value, label: IPD_RISK_LEVEL_LABELS[value] }))}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>状态</span>
+            <RdSelect
+              aria-label="风险状态"
+              disabled={isDrawerReadOnly}
+              value={formStatus}
+              onValueChange={(v) => onStatusChange(v as IpdRiskStatus)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              options={IPD_RISK_STATUSES.map((k) => ({ value: k, label: IPD_RISK_STATUS_LABELS[k] }))}
+            />
+          </label>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>所属项目</span>
+            <RdSelect
+              aria-label="风险所属项目"
+              disabled={busy || (!canMove && (isDrawerReadOnly || Boolean(projectId)))}
+              value={formProjectId}
+              onValueChange={onProjectIdChange}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              options={[
+                ...(!synced || !formProjectId ? [{ value: '', label: '未关联项目' }] : []),
+                ...projectOptions.map((p) => ({ value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName) })),
+              ]}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>截止日期</span>
+            <input
+              type="date"
+              aria-label="风险截止日期"
+              disabled={isDrawerReadOnly}
+              value={formDueDate}
+              onChange={(e) => onDueDateChange(e.target.value)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+            />
+          </label>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
+          <ResponsiblePersonPicker
+            label="风险责任人"
+            disabled={readOnly || busy}
+            value={formOwner ?? { name: editing?.ownerName ?? '', userId: editing?.ownerUserId, departmentName: editing?.ownerDepartmentName }}
+            onChange={onOwnerChange}
+          />
+        </div>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>缓解措施</span>
+          <Textarea
+            rows={3}
+            aria-label="缓解措施"
+            disabled={isDrawerReadOnly}
+            value={formMitigation}
+            onChange={(e) => onMitigationChange(e.target.value)}
+            style={TEXTAREA_STYLE}
+          />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险背景说明</span>
+          <Textarea
+            rows={3}
+            aria-label="风险描述"
+            disabled={isDrawerReadOnly}
+            value={formDesc}
+            onChange={(e) => onDescChange(e.target.value)}
+            style={TEXTAREA_STYLE}
+          />
+        </label>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
+          <div>
+            {editing && !synced && !isDrawerReadOnly && (
+              <DeleteRecordButton key={editing.id} kind="风险" title={editing.title} busy={busy} onDelete={onDelete} />
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>关闭</button>
+            {(!isDrawerReadOnly || moved) && (
+              <button type="submit" disabled={busy} style={PRIMARY_BTN_STYLE}>
+                {busy ? '保存中…' : editing ? '保存修改' : '确认登记'}
+              </button>
+            )}
+          </div>
+        </div>
+        {editing ? (
+          <div
+            data-drawer-sync-meta="risk"
+            style={{
+              marginTop: 8,
+              padding: '8px 10px',
+              borderTop: NEUTRAL_BORDER,
+              fontSize: 11.5,
+              color: IPD_OPS_TOKENS.textSecondary,
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '4px 12px',
+            }}
+          >
+            <span>风险编号：{editing.riskCode}</span>
+            <span>同步来源：{synced ? '飞书同步' : '本地登记'}</span>
+          </div>
+        ) : null}
+      </form>
+    </RightDrawer>
+  );
+}
