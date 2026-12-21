@@ -111,6 +111,6 @@ export async function shellFixture(provider?: McpToolProvider) {
   }
   const logs = () => sql.prepare('SELECT * FROM sw_mcp_audit_logs ORDER BY id').all();
   const limited = () => createMcpGateway(db as unknown as McpDatabase, registry, { read: 1, controlled_write: 1 });
-  return { app, sql, roles, users, logs, guard, actions, allow, context, issue, session, rpc, limited,
+  return { app, db, sql, roles, users, logs, guard, actions, allow, context, issue, session, rpc, limited,
     definitions, indexes, events, sequelize: db.sequelize };
 }

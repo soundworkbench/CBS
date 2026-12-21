@@ -301,8 +301,9 @@ describe('shell resource authorization', () => {
     await shell.load();
     await shell.install();
     expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_migrated_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'],
-      ['sw_attachments'], ['sw_approval_delegations'], ['sw_notification_deliveries'], ['sw_feedback_items'], ['sw_security_guard_events']]);
-    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 9 }, () => [{ force: false, alter: false }]));
+      ['sw_attachments'], ['sw_approval_delegations'], ['sw_notification_deliveries'],
+      ['sw_user_channel_identities'], ['sw_feedback_items'], ['sw_security_guard_events']]);
+    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 10 }, () => [{ force: false, alter: false }]));
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
@@ -381,6 +382,11 @@ describe('shell resource authorization', () => {
     await expect(guard({
       ...request('POST'), action: { resourceName: 'wb_user_shell_prefs' },
     }, next)).rejects.toThrow('403');
+    for (const resourceName of ['sw_user_channel_identities', 'users.sw_user_channel_identities']) {
+      for (const method of ['GET', 'POST']) {
+        await expect(guard({ ...request(method), action: { resourceName } }, next)).rejects.toThrow('403');
+      }
+    }
     expect(read.mock.calls.every(([id]) => id === '7')).toBe(true);
     expect(upsert.mock.calls.every(([row]) => row.user_id === '7')).toBe(true);
     expect(serverWorkbenchRegistry(app).getSnapshot().map(({ id }) => id)).toEqual(['rd', 'platform']);

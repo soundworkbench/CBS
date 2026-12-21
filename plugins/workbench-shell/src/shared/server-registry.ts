@@ -313,7 +313,14 @@ export type NotificationMessage = Omit<NotificationInput, 'recipientUserId'> & {
   effectiveRecipientUserId: string;
   channel: string;
 };
-export type NotificationAdapter = (message: Readonly<NotificationMessage>) => Promise<void>;
+export type NotificationAdapter = (message: Readonly<NotificationMessage>) => Promise<void | 'sent' | 'suppressed'>;
+export interface UserChannelIdentity {
+  userId: string;
+  channel: 'feishu';
+  externalIdType: 'open_id' | 'union_id';
+  externalId: string;
+  source: string;
+}
 export type ApprovalDecision = 'approve' | 'reject';
 export interface NotificationPolicy {
   canRemind?(actor: { userId: string; roles: readonly string[] }, request: Readonly<NotificationInput>,
@@ -323,6 +330,8 @@ export interface NotificationPolicy {
     decision: ApprovalDecision, transaction: object): Promise<boolean>;
 }
 interface NotificationService {
+  upsertUserChannelIdentity(input: Omit<UserChannelIdentity, 'userId'> & { userId: string | number }): Promise<void>;
+  resolveUserChannelIdentity(userId: string | number, channel?: 'feishu'): Promise<UserChannelIdentity | null>;
   resolveEffectiveApprover(userId: string | number, domain: string, atTime?: Date | string | number): Promise<string>;
   send(message: NotificationInput): Promise<DeliveryReceipt>;
   dispatchDue(limit?: number): Promise<DeliveryReceipt[]>;
@@ -352,6 +361,8 @@ export function serverNotifications(app: { resourceManager: object }) {
     return bindings.service;
   }
   const calls: NotificationService = {
+    upsertUserChannelIdentity: input => service().upsertUserChannelIdentity(input),
+    resolveUserChannelIdentity: (...args) => service().resolveUserChannelIdentity(...args),
     resolveEffectiveApprover: (...args) => service().resolveEffectiveApprover(...args),
     send: message => service().send(message),
     dispatchDue: limit => service().dispatchDue(limit),
