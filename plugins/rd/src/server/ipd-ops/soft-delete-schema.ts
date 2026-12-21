@@ -11,26 +11,31 @@ export function softDeleteFields(): CollectionFieldOptions[] {
   ];
 }
 
-export const softDeleteDdl = [...tables.map(table => `ALTER TABLE IF EXISTS "${table}"
-  ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(255),
-  ADD COLUMN IF NOT EXISTS deleted_by_user_id VARCHAR(255),
-  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`),
-  `CREATE OR REPLACE FUNCTION rd_guard_deletion_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+// Workbox can be created after the IPD migration on a fresh database.
+export const auditGuardDdl = `DO $install$ BEGIN
+   CREATE OR REPLACE FUNCTION rd_guard_deletion_audit() RETURNS trigger LANGUAGE plpgsql AS $$
    BEGIN
      IF OLD.action = 'ecr_department_notice' THEN RAISE EXCEPTION 'immutable ECR department notice'; END IF;
      IF OLD.action IN ('project_deleted','ipd_task_deleted','ipd_issue_deleted','ipd_risk_deleted',
        'ipd_task_assignment','ipd_task_delivery') THEN RAISE EXCEPTION 'immutable deletion or assignment event'; END IF;
+     IF OLD.action IN ('plmEcrNodeSignoff','ecr_department_delivery') THEN RAISE EXCEPTION 'immutable ECR audit'; END IF;
      IF TG_OP='DELETE' THEN RETURN OLD; END IF;
      RETURN NEW;
-   END $$`,
-  ...['rd_node_audit_logs', 'rd_workbox_audit_logs'].map(table => `DO $$ BEGIN
-    IF to_regclass('${table}') IS NOT NULL AND NOT EXISTS (
+   END $$;
+  ${['rd_node_audit_logs', 'rd_workbox_audit_logs'].map(table => `
+    IF NOT EXISTS (
       SELECT 1 FROM pg_trigger WHERE tgname='rd_guard_deletion_audit' AND tgrelid=to_regclass('${table}')
-    ) THEN
+    ) AND to_regclass('${table}') IS NOT NULL THEN
       CREATE TRIGGER rd_guard_deletion_audit BEFORE UPDATE OR DELETE ON "${table}"
         FOR EACH ROW EXECUTE FUNCTION rd_guard_deletion_audit();
-    END IF;
-  END $$`),
+    END IF;`).join('\n')}
+  END $install$`;
+
+export const softDeleteDdl = [...tables.map(table => `ALTER TABLE IF EXISTS "${table}"
+  ADD COLUMN IF NOT EXISTS created_by_user_id VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS deleted_by_user_id VARCHAR(255),
+  ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ`),
+  auditGuardDdl,
 ];
 
 // Apply before pagination, aggregates and membership projections, including native host reads.

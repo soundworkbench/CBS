@@ -1,5 +1,6 @@
 import { defineCollection, type CollectionOptions, type Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service.js';
+import { auditGuardDdl } from '../ipd-ops/soft-delete-schema';
 
 export const rdApprovalDelegationsCollection = defineCollection({
   name: 'rd_approval_delegations',
@@ -219,6 +220,7 @@ export const WORKBOX_PG_DDL_STATEMENTS: readonly string[] = [
 )`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_wb_audit_deleg" ON "rd_workbox_audit_logs" ("delegation_id")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_wb_audit_actor_time" ON "rd_workbox_audit_logs" ("actor_user_id", "created_at")`,
+  auditGuardDdl,
 ];
 
 export const WORKBOX_SQLITE_DDL_STATEMENTS: readonly string[] = [
