@@ -6,6 +6,7 @@ function operation(source: Source, write: boolean, suite?: Unit) {
     ({ source, write, name, title, behavior, steps, redline, test, sync });
 }
 
+const blueprintEvidence = 'server-mcp-blueprint-evidence.test.ts';
 const coverage = 'server-mcp-coverage-guard.test.ts';
 const selfService = 'server-mcp-selfservice.test.ts';
 const shell = 'server-mcp-shell-mount.test.ts';
@@ -31,15 +32,15 @@ export const toolCases: Record<string, ToolCase[]> = {
   ],
   'biz-products': [
     read('product_catalog_list', '筛选目录主档', '清单仅列出匹配产品线和生命周期的产品。',
-      '准备两条线的同名产品，按线和阶段筛选。', '同名记录不得合并。'),
+      '准备两条线的同名产品，按线和阶段筛选。', '同名记录不得合并。', blueprintEvidence),
     read('product_detail_get', '按编码读取产品关联', '产品详情包含对应版本与关联项目，过滤受限附件。',
       '分别按编号和编码查询同一产品，比较关联项与文件字段。', '不得返回存储位置或下载地址。', shell),
     read('product_versions_list', '按轨道查询版本', '返回指定产品在所选轨道上的版本。',
-      '给两个产品设置同名轨道，限定产品和状态查询。', '不能混入其他产品版本。'),
+      '给两个产品设置同名轨道，限定产品和状态查询。', '不能混入其他产品版本。', blueprintEvidence),
     write('product_update', '按版本更新产品主档', '具备主档写权限时按预期版本更新属性。',
       '提交当前版本，再以旧版本改名，核对保存值和响应字段。', '普通项目写权限不能代替主档授权。', shell),
     write('product_version_upsert', '维护产品版本记录', '新增版本关联指定产品，修订时核对已有版本号。',
-      '为产品新建版本，带记录编号和预期锁版本修改发布日期。', '不得通过修订重复新增版本。'),
+      '为产品新建版本，带记录编号和预期锁版本修改发布日期。', '不得通过修订重复新增版本。', blueprintEvidence),
   ],
   'biz-growth': [
     query('gtm_launches_list', '检索上市就绪度', '按产品线和状态返回可见计划及就绪度。',
@@ -63,9 +64,9 @@ export const toolCases: Record<string, ToolCase[]> = {
     read('biz_cases_list', '筛选财务论证台账', '财务角色按情景查到对应论证，普通成员无法调用。',
       '按产品线与情景查询，再撤销财务权限重查。', '撤权后原名与别名都须拒绝。', selfService),
     read('biz_case_get', '读取单份财务测算', '获财务授权后按编号返回该论证的测算。',
-      '用不同财务授权的两种身份读取同一编号。', '已知编号不能代替财务授权。'),
+      '用不同财务授权的两种身份读取同一编号。', '已知编号不能代替财务授权。', blueprintEvidence),
     read('biz_plr_list', '筛选商业复盘结论', '按论证和复盘窗口返回对应结论。',
-      '为同一论证准备两个周期，指定其中一段查询。', '不得跨窗口汇总实际值。'),
+      '为同一论证准备两个周期，指定其中一段查询。', '不得跨窗口汇总实际值。', blueprintEvidence),
   ],
   'plan-pre-research': [
     research('rd_pre_research_list_topics', '读取课题概况', '负责人可查课题及关联评审、专利概况。',
@@ -79,13 +80,13 @@ export const toolCases: Record<string, ToolCase[]> = {
   ],
   projects: [
     read('ipd_projects_list', '按阶段过滤可见项目', '项目列表同时满足阶段条件与成员范围。',
-      '以两个成员检索同一阶段，核对各自项目集合。', '失去成员资格后不得继续列出项目。'),
+      '以两个成员检索同一阶段，核对各自项目集合。', '失去成员资格后不得继续列出项目。', blueprintEvidence),
     read('ipd_project_detail', '读取项目流程快照', '按项目标识返回节点、交付物及锁版本。',
-      '打开两个项目，逐项核对交付物归属及审计轨迹。', '不得沿用前一项目的快照。'),
+      '打开两个项目，逐项核对交付物归属及审计轨迹。', '不得沿用前一项目的快照。', blueprintEvidence),
     write('ipd_project_update', '更新项目并保护本地修改', '项目更新递增版本并登记本地编辑字段。',
       '修改同步项目名称，重放旧上游快照后核对名称与审计。', '同步不得覆盖本地编辑值。', selfService, '项目增量同步'),
     write('ipd_node_update', '修订原生节点排期', '按项目和节点键更新排期，校验预期版本。',
-      '带幂等键调整计划开始日，重放请求核对审计数。', '同一请求不能重复推进节点。'),
+      '带幂等键调整计划开始日，重放请求核对审计数。', '同一请求不能重复推进节点。', blueprintEvidence),
     readNode('ipd_deliverables_list', '列出节点交付件', '返回待起草项及已有交付件版本。',
       '分别按项目和节点读取，核对项目归属。', '不得列出不可见项目的文档。'),
     saveNode('ipd_deliverable_upsert', '提交节点交付件', '提交时同步记录交付事件。',
@@ -107,29 +108,29 @@ export const toolCases: Record<string, ToolCase[]> = {
   ],
   tasks: [
     read('ipd_tasks_list', '查询阶段任务树', '按项目与阶段返回任务及子任务清单。',
-      '在同阶段放入多种优先级任务，指定优先级复查。', '子任务不能泄露其他项目内容。'),
+      '在同阶段放入多种优先级任务，指定优先级复查。', '子任务不能泄露其他项目内容。', blueprintEvidence),
     write('ipd_task_create', '在项目下创建子任务', '新任务关联指定父任务及项目。',
-      '提供同项目父任务编号创建，再用异项目父项重试。', '拒绝跨项目挂接。'),
+      '提供同项目父任务编号创建，再用异项目父项重试。', '拒绝跨项目挂接。', blueprintEvidence),
     write('ipd_task_update', '保护同步任务的本地编辑', '按锁版本更新任务并记录变更字段。',
       '修改任务标题后同步上游旧值，复查标题和缓存。', '迟到的同步不能抹去本地修改。', selfService, '任务增量同步'),
     read('ipd_requirements_list', '按层级追踪研发需求', '按项目、来源及层级筛选需求。',
-      '准备不同层级的需求，限定来源和层级查询。', '不得把其他来源的同名需求混入。'),
+      '准备不同层级的需求，限定来源和层级查询。', '不得把其他来源的同名需求混入。', blueprintEvidence),
     write('ipd_requirement_upsert', '保存研发需求修订', '创建需求后可带编号及锁版本修订描述。',
-      '新增需求，修改描述并用旧版本再提交。', '更新冲突不能转为新建。'),
+      '新增需求，修改描述并用旧版本再提交。', '更新冲突不能转为新建。', blueprintEvidence),
   ],
   risks: [
     read('ipd_risks_list', '筛选风险等级', '按项目及等级返回匹配的处置状态。',
-      '查询高风险未关闭项，再对照已关闭清单。', '状态过滤不能改变风险等级。'),
+      '查询高风险未关闭项，再对照已关闭清单。', '状态过滤不能改变风险等级。', blueprintEvidence),
     write('ipd_risk_upsert', '更新风险缓解计划', '按记录编号和锁版本修订缓解方案与期限。',
-      '新增风险后并发提交两份缓解方案，核对最终版本。', '过期修订不得覆盖新方案。'),
+      '新增风险后并发提交两份缓解方案，核对最终版本。', '过期修订不得覆盖新方案。', blueprintEvidence),
   ],
   issues: [
     read('ipd_issues_list', '按产品筛选问题来源', '返回命中产品、来源和严重度的缺陷。',
-      '按同一产品的不同来源查询并比较编号集合。', '不得泄露客诉人身份。'),
+      '按同一产品的不同来源查询并比较编号集合。', '不得泄露客诉人身份。', blueprintEvidence),
     write('ipd_issue_create', '登记可复现缺陷', '按来源与严重度创建问题，保存复现步骤。',
-      '提交合成缺陷后按返回编号核对复现文本。', '问题不能落入风险台账。'),
+      '提交合成缺陷后按返回编号核对复现文本。', '问题不能落入风险台账。', blueprintEvidence),
     write('ipd_issue_transition', '按版本流转缺陷', '目标状态受流转规则与根因要求约束。',
-      '对严重缺陷先留空根因尝试关闭，再补齐并复查版本。', '禁止跳过根因检查。'),
+      '对严重缺陷先留空根因尝试关闭，再补齐并复查版本。', '禁止跳过根因检查。', blueprintEvidence),
   ],
   tests: [
     verify('ipd_rtm_and_complaints_get', '核对测试覆盖与客诉', '列出缺少用例的需求及同产线客诉。',
@@ -145,7 +146,7 @@ export const toolCases: Record<string, ToolCase[]> = {
     saveNode('ipd_review_findings_submit', '登记独立质询单', '同一节点同一运行只保存一次。',
       '重复提交后核对交付件正文与终审状态。', '禁止改动交付件或代替人工放行。'),
     read('ipd_reviews_list', '附带阶段评审要素', '按需在评审进度中附加交付物与否决项。',
-      '对同阶段切换 includeCriteria，比较响应结构。', '要素清单不代表签核已完成。'),
+      '对同阶段切换 includeCriteria，比较响应结构。', '要素清单不代表签核已完成。', blueprintEvidence),
   ],
   schedule: [
     query('schedule_capacity_list', '读取六周可用工时', '按人员或团队返回指定起始日的六周负荷。',
