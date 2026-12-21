@@ -6,6 +6,7 @@ const loaders = {
   insights: () => import('./views/InsightsView'),
   rd: () => import('./views/RdView'),
   platform: () => import('./views/PlatformView'),
+  components: () => import('./views/DesignShowcaseRoute'),
   qms: () => import('./views/QmsView'),
   blueprint: () => import('./views/BlueprintView'),
 };
@@ -19,5 +20,6 @@ export const PlanningView = lazy(loaders.planning);
 export const InsightsView = lazy(loaders.insights);
 export const RdView = lazy(loaders.rd);
 export const PlatformView = lazy(loaders.platform);
+export const DesignShowcaseRoute = lazy(loaders.components);
 export const QmsView = lazy(loaders.qms);
 export const BlueprintView = lazy(loaders.blueprint);
