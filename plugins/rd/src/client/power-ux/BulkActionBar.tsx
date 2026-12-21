@@ -1,9 +1,9 @@
 import { ResponsiblePersonPicker, type Person } from '../ipd-ops/ResponsiblePersonPicker';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
-import { FLOATING_ACTION_LAYER } from '../ui/overlayStack';
-import React, { useMemo, useState } from 'react';
-import { Check, Loader2, X } from 'lucide-react';
+import { BulkActionBar as KitBulkActionBar } from '@soundworkbench/workbench-kit';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Check, Loader2 } from 'lucide-react';
 import {
   IPD_ISSUE_SEVERITIES,
   IPD_ISSUE_SEVERITY_LABELS,
@@ -26,13 +26,12 @@ import { bulkEditWorkItemsApi } from './powerUxApi';
 const BRAND = 'var(--cs-brand)';
 const BORDER = '1px solid var(--border)';
 const SURFACE = 'var(--card)';
-const SURFACE_MUTED = 'var(--muted)';
 const TEXT_PRIMARY = 'var(--foreground)';
-const TEXT_SECONDARY = 'var(--muted-foreground)';
 
 export interface BulkActionBarProps {
   entityType: BulkEditEntityType;
   selectedIds: number[];
+  drawerOpen?: boolean;
   onClearSelection: () => void;
   onBulkEdit?: (input: BulkEditWorkItemsInput) => Promise<BulkEditWorkItemsResult>;
   onCompleted?: (result: BulkEditWorkItemsResult) => void;
@@ -52,6 +51,7 @@ const CONTROL_STYLE: React.CSSProperties = {
 export function BulkActionBar({
   entityType,
   selectedIds,
+  drawerOpen = false,
   onClearSelection,
   onBulkEdit,
   onCompleted,
@@ -70,14 +70,18 @@ export function BulkActionBar({
     status || priorityOrSeverity || assignee.name || (entityType === 'tasks' && dueDate),
   );
 
-  if (uniqueCount === 0) return null;
-
-  const resetForm = () => {
+  const resetForm = useCallback(() => {
     setStatus('');
     setPriorityOrSeverity('');
     setAssignee({ name: '' });
     setDueDate('');
-  };
+  }, []);
+
+  const handleClear = useCallback(() => {
+    resetForm();
+    setFeedback(null);
+    onClearSelection();
+  }, [onClearSelection, resetForm]);
 
   const handleApply = async () => {
     if (!hasPatch || exceedsLimit || submitting) return;
@@ -137,178 +141,121 @@ export function BulkActionBar({
       : IPD_ISSUE_SEVERITIES.map((s) => ({ value: s, label: IPD_ISSUE_SEVERITY_LABELS[s] }));
 
   return (
-    <div
-      role="region"
+    <KitBulkActionBar
+      selectedCount={uniqueCount}
+      onClear={handleClear}
+      drawerOpen={drawerOpen}
       aria-label="批量操作栏"
-      data-testid="bulk-action-bar"
-      style={{
-        position: 'fixed',
-        left: '50%',
-        bottom: 20,
-        transform: 'translateX(-50%)',
-        zIndex: FLOATING_ACTION_LAYER,
-        maxWidth: 'calc(100vw - 32px)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 6,
-        padding: '10px 14px',
-        border: BORDER,
-        borderRadius: 12,
-        background: SURFACE,
-        boxShadow: '0 12px 32px rgba(15, 23, 42, 0.14)',
-        color: TEXT_PRIMARY,
-        fontSize: 12,
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 8,
-        }}
-      >
-        <span
-          data-testid="bulk-selected-count"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '4px 10px',
-            borderRadius: 999,
-            border: BORDER,
-            background: SURFACE_MUTED,
-            fontWeight: 600,
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <span
-            aria-hidden="true"
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: 999,
-              background: exceedsLimit ? 'var(--cs-danger-fg)' : BRAND,
-            }}
-          />
-          已选 {uniqueCount} 项
+      selectedLabel={(count) => (
+        <span data-testid="bulk-selected-count" aria-live="polite" aria-atomic="true">
+          已选 {count} 项
         </span>
+      )}
+    >
+      <RdSelect
+        aria-label="批量修改状态"
+        data-testid="bulk-select-status"
+        value={status}
+        onValueChange={(nextValue) => setStatus(nextValue)}
+        style={CONTROL_STYLE}
+        options={[
+          { value: '', label: '改状态…' },
+          ...statusOptions.map((opt) => ({ value: opt.value, label: opt.label })),
+        ]}
+      />
 
-        <RdSelect
-          aria-label="批量修改状态"
-          data-testid="bulk-select-status"
-          value={status}
-          onValueChange={(nextValue) => setStatus(nextValue)}
-          style={CONTROL_STYLE}
-          options={[
-            { value: '', label: '改状态…' },
-            ...statusOptions.map((opt) => ({ value: opt.value, label: opt.label })),
-          ]}
+      <RdSelect
+        aria-label={entityType === 'tasks' ? '批量修改优先级' : '批量修改严重等级'}
+        data-testid="bulk-select-level"
+        value={priorityOrSeverity}
+        onValueChange={(nextValue) => setPriorityOrSeverity(nextValue)}
+        style={CONTROL_STYLE}
+        options={[
+          { value: '', label: entityType === 'tasks' ? '改优先级…' : '改严重等级…' },
+          ...levelOptions.map((opt) => ({ value: opt.value, label: opt.label })),
+        ]}
+      />
+
+      <div style={{ width: 156 }}>
+        <ResponsiblePersonPicker
+          above
+          label="批量修改责任人"
+          testId="bulk-input-assignee"
+          placeholder="改责任人…"
+          value={assignee}
+          onChange={setAssignee}
+          disabled={submitting}
         />
-
-        <RdSelect
-          aria-label={entityType === 'tasks' ? '批量修改优先级' : '批量修改严重等级'}
-          data-testid="bulk-select-level"
-          value={priorityOrSeverity}
-          onValueChange={(nextValue) => setPriorityOrSeverity(nextValue)}
-          style={CONTROL_STYLE}
-          options={[
-            { value: '', label: entityType === 'tasks' ? '改优先级…' : '改严重等级…' },
-            ...levelOptions.map((opt) => ({ value: opt.value, label: opt.label })),
-          ]}
-        />
-
-        <div style={{ width: 156 }}>
-          <ResponsiblePersonPicker above label="批量修改责任人" testId="bulk-input-assignee" placeholder="改责任人…"
-            value={assignee} onChange={setAssignee} disabled={submitting} />
-        </div>
-
-        {entityType === 'tasks' ? (
-          <input
-            type="date"
-            aria-label="批量修改计划截止日"
-            data-testid="bulk-input-due-date"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            style={CONTROL_STYLE}
-          />
-        ) : null}
-
-        <button
-          type="button"
-          data-testid="bulk-submit-btn"
-          disabled={!hasPatch || exceedsLimit || submitting}
-          onClick={() => void handleApply()}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            height: 30,
-            padding: '0 12px',
-            border: `1px solid ${BRAND}`,
-            borderRadius: 6,
-            background: BRAND,
-            color: 'var(--primary-foreground)',
-            fontSize: 12,
-            fontWeight: 500,
-            cursor: !hasPatch || exceedsLimit || submitting ? 'not-allowed' : 'pointer',
-            opacity: !hasPatch || exceedsLimit || submitting ? 0.5 : 1,
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {submitting ? <Loader2 size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
-          <span>应用修改</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="bulk-clear-btn"
-          onClick={() => {
-            resetForm();
-            setFeedback(null);
-            onClearSelection();
-          }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            height: 30,
-            padding: '0 10px',
-            border: BORDER,
-            borderRadius: 6,
-            background: SURFACE,
-            color: TEXT_SECONDARY,
-            fontSize: 12,
-            cursor: 'pointer',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <X size={13} aria-hidden="true" />
-          <span>取消选择</span>
-        </button>
       </div>
 
+      {entityType === 'tasks' ? (
+        <input
+          type="date"
+          aria-label="批量修改计划截止日"
+          data-testid="bulk-input-due-date"
+          value={dueDate}
+          onChange={(e) => setDueDate(e.target.value)}
+          style={CONTROL_STYLE}
+        />
+      ) : null}
+
+      <button
+        type="button"
+        data-testid="bulk-submit-btn"
+        disabled={!hasPatch || exceedsLimit || submitting}
+        onClick={() => void handleApply()}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 5,
+          height: 30,
+          padding: '0 12px',
+          border: `1px solid ${BRAND}`,
+          borderRadius: 6,
+          background: BRAND,
+          color: 'var(--primary-foreground)',
+          fontSize: 12,
+          fontWeight: 500,
+          cursor: !hasPatch || exceedsLimit || submitting ? 'not-allowed' : 'pointer',
+          opacity: !hasPatch || exceedsLimit || submitting ? 0.5 : 1,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {submitting ? <Loader2 size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
+        <span>应用修改</span>
+      </button>
+
       {exceedsLimit ? (
-        <div
+        <span
           data-testid="bulk-limit-warning"
-          style={{ fontSize: 11, color: 'var(--cs-danger-fg)' }}
+          style={{
+            fontSize: 11,
+            padding: '2px 8px',
+            borderRadius: 6,
+            background: 'var(--cs-danger-bg)',
+            color: 'var(--cs-danger-fg)',
+            whiteSpace: 'nowrap',
+          }}
         >
           单次批量修改上限为 {MAX_BULK_EDIT_IDS} 项，请缩小勾选范围后再提交
-        </div>
+        </span>
       ) : null}
 
       {feedback ? (
-        <div
+        <span
           data-testid="bulk-feedback"
           style={{
             fontSize: 11,
-            color: feedback.tone === 'danger' ? 'var(--cs-danger-fg)' : TEXT_SECONDARY,
+            padding: '2px 8px',
+            borderRadius: 6,
+            background: feedback.tone === 'danger' ? 'var(--cs-danger-bg)' : SURFACE,
+            color: feedback.tone === 'danger' ? 'var(--cs-danger-fg)' : TEXT_PRIMARY,
+            whiteSpace: 'nowrap',
           }}
         >
           {feedback.text}
-        </div>
+        </span>
       ) : null}
-    </div>
+    </KitBulkActionBar>
   );
 }

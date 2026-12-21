@@ -2,6 +2,7 @@ import { useDictionary } from '../admin-config/runtime';
 import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { canEdit, fieldOptions } from './writeback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { FormField, FormSection } from '@soundworkbench/workbench-kit';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
@@ -144,58 +145,49 @@ export function IssueCreateDrawer({
           </div>
         ) : null}
 
-        {!fixedProjectId ? (
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>所属研发项目</span>
-            {availableProjects.length > 0 ? (
-              <RdSelect
-                aria-label="问题所属项目"
-                value={projectId}
-                onValueChange={(nextValue) => onProjectIdChange(nextValue)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                required
-                options={[
-                  { value: '', label: '请选择所属项目' },
-                  ...availableProjects.map((p) => ({
-                    value: p.projectId,
-                    label: formatProjectDisplayName(p.projectId, p.projectName),
-                  })),
-                ]}
-              />
-            ) : (
-              <input
-                type="text"
-                aria-label="问题所属项目"
-                placeholder="输入所属研发项目 ID…"
-                value={projectId}
-                onChange={(e) => onProjectIdChange(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                required
-              />
-            )}
-          </label>
-        ) : null}
+        <FormSection title="问题信息" columns={2}>
+          {!fixedProjectId ? (
+            <FormField label="所属研发项目" span={2} required>
+              {availableProjects.length > 0 ? (
+                <RdSelect
+                  aria-label="问题所属项目"
+                  value={projectId}
+                  onValueChange={(nextValue) => onProjectIdChange(nextValue)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  required
+                  options={[
+                    { value: '', label: '请选择所属项目' },
+                    ...availableProjects.map((p) => ({
+                      value: p.projectId,
+                      label: formatProjectDisplayName(p.projectId, p.projectName),
+                    })),
+                  ]}
+                />
+              ) : (
+                <input
+                  type="text"
+                  aria-label="问题所属项目"
+                  placeholder="输入所属研发项目 ID…"
+                  value={projectId}
+                  onChange={(e) => onProjectIdChange(e.target.value)}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  required
+                />
+              )}
+            </FormField>
+          ) : null}
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>问题标题</span>
-          <input
-            type="text"
-            aria-label="问题标题"
-            value={title}
-            onChange={(e) => onTitleChange(e.target.value)}
-            style={{ ...INPUT_STYLE, width: '100%' }}
-            required
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          优先级
-          <RdSelect aria-label="问题优先级" value={priority}
-            options={choices.priorities.map(value => ({ value, label: value }))}
-            onValueChange={v => onPriorityChange(v as IpdIssuePriority)} style={INPUT_STYLE} />
-        </label>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>来源分类</span>
+          <FormField label="问题标题" span={2} required>
+            <input
+              type="text"
+              aria-label="问题标题"
+              value={title}
+              onChange={(e) => onTitleChange(e.target.value)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+              required
+            />
+          </FormField>
+          <FormField label="来源分类">
             <RdSelect
               aria-label="问题来源"
               value={sourceType}
@@ -206,9 +198,17 @@ export function IssueCreateDrawer({
                 label: s === 'hardware_dvt' ? '研发问题' : IPD_ISSUE_SOURCE_LABELS[s],
               }))).filter(item => item.value !== 'risk')}
             />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
+          </FormField>
+          <FormField label="优先级">
+            <RdSelect
+              aria-label="问题优先级"
+              value={priority}
+              options={choices.priorities.map(value => ({ value, label: value }))}
+              onValueChange={v => onPriorityChange(v as IpdIssuePriority)}
+              style={{ ...INPUT_STYLE, width: '100%' }}
+            />
+          </FormField>
+          <FormField label="严重等级">
             <RdSelect
               aria-label="严重等级"
               value={severity}
@@ -216,11 +216,8 @@ export function IssueCreateDrawer({
               style={{ ...INPUT_STYLE, width: '100%' }}
               options={choices.severities.map((sev) => ({ value: sev, label: IPD_ISSUE_SEVERITY_LABELS[sev] }))}
             />
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>产品编码</span>
+          </FormField>
+          <FormField label="产品编码">
             <input
               type="text"
               value={productCode}
@@ -228,22 +225,27 @@ export function IssueCreateDrawer({
               placeholder="如 7001001369"
               style={{ ...INPUT_STYLE, width: '100%' }}
             />
-          </label>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
-            <ResponsiblePersonPicker label="问题责任人" value={owner} onChange={onOwnerChange}
-              disabled={busy || sourceType === 'customer_complaint'} />
-          </div>
-        </div>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤 / 现象</span>
-          <Textarea
-            rows={3}
-            value={reproSteps}
-            onChange={(e) => onReproStepsChange(e.target.value)}
-            style={TEXTAREA_STYLE}
-          />
-        </label>
+          </FormField>
+        </FormSection>
+
+        <FormSection title="跟进与现象" columns={2}>
+          <FormField label="责任人" span={2}>
+            <ResponsiblePersonPicker
+              label="问题责任人"
+              value={owner}
+              onChange={onOwnerChange}
+              disabled={busy || sourceType === 'customer_complaint'}
+            />
+          </FormField>
+          <FormField label="复现步骤 / 现象" span={2}>
+            <Textarea
+              rows={3}
+              value={reproSteps}
+              onChange={(e) => onReproStepsChange(e.target.value)}
+              style={TEXTAREA_STYLE}
+            />
+          </FormField>
+        </FormSection>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
             取消
@@ -387,17 +389,6 @@ export function IssueDetailDrawer({
             </div>
           ) : null}
 
-          {isMeegle && !complaint && issue.sourceType !== 'customer_complaint' && (
-            <label style={{ display: 'grid', gap: 4 }}>
-              所属项目
-              <RdSelect aria-label="问题所属项目" disabled={!canMove || busy || !!otherEdits}
-                value={target || issue.projectId} onValueChange={setTarget}
-                options={projectOptions.map(p => ({
-                  value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
-                }))} />
-              {otherEdits && <span>请先保存其他字段，再更改所属项目。</span>}
-            </label>
-          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <SemanticPill
               label={IPD_ISSUE_STATUS_LABELS[issue.status]}
@@ -447,20 +438,46 @@ export function IssueDetailDrawer({
             </button>
           </div>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            问题标题
-            <input aria-label="详情标题" style={INPUT_STYLE} disabled={locked || complaint || !canEdit(issue, 'title')} value={title}
-              maxLength={240} onChange={e => onTitleChange(e.target.value)} />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            优先级
-            <RdSelect aria-label="问题优先级" value={priority} disabled={locked || !canEdit(issue, 'priority')}
-              options={fieldOptions(issue, 'priority', allowP3 ? IPD_ISSUE_PRIORITIES : IPD_TASK_PRIORITIES, priority)}
-              onValueChange={v => onPriorityChange(v as IpdIssuePriority)} style={INPUT_STYLE} />
-          </label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>严重等级</span>
+          <FormSection title="基本信息" columns={2}>
+            {isMeegle && !complaint && issue.sourceType !== 'customer_complaint' && (
+              <FormField
+                label="所属项目"
+                span={2}
+                hint={otherEdits ? '请先保存其他字段，再更改所属项目。' : undefined}
+              >
+                <RdSelect
+                  aria-label="问题所属项目"
+                  disabled={!canMove || busy || !!otherEdits}
+                  value={target || issue.projectId}
+                  onValueChange={setTarget}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  options={projectOptions.map(p => ({
+                    value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
+                  }))}
+                />
+              </FormField>
+            )}
+            <FormField label="问题标题" span={2}>
+              <input
+                aria-label="详情标题"
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                disabled={locked || complaint || !canEdit(issue, 'title')}
+                value={title}
+                maxLength={240}
+                onChange={e => onTitleChange(e.target.value)}
+              />
+            </FormField>
+            <FormField label="优先级">
+              <RdSelect
+                aria-label="问题优先级"
+                value={priority}
+                disabled={locked || !canEdit(issue, 'priority')}
+                options={fieldOptions(issue, 'priority', allowP3 ? IPD_ISSUE_PRIORITIES : IPD_TASK_PRIORITIES, priority)}
+                onValueChange={v => onPriorityChange(v as IpdIssuePriority)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+              />
+            </FormField>
+            <FormField label="严重等级">
               <RdSelect
                 aria-label="详情严重等级"
                 disabled={locked || complaint || !canEdit(issue, 'severity')}
@@ -469,40 +486,40 @@ export function IssueDetailDrawer({
                 style={{ ...INPUT_STYLE, width: '100%' }}
                 options={fieldOptions(issue, 'severity', IPD_ISSUE_SEVERITIES, severity, IPD_ISSUE_SEVERITY_LABELS)}
               />
-            </label>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
-              <ResponsiblePersonPicker label="详情责任人" disabled={readOnly || complaint || busy}
-                value={owner} onChange={onOwnerChange} />
-            </div>
-          </div>
+            </FormField>
+            <FormField label="责任人" span={2}>
+              <ResponsiblePersonPicker
+                label="详情责任人"
+                disabled={readOnly || complaint || busy}
+                value={owner}
+                onChange={onOwnerChange}
+              />
+            </FormField>
+          </FormSection>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>复现步骤</span>
-            <Textarea
-              aria-label="详情复现步骤"
-              disabled={locked || complaint || !canEdit(issue, 'repro_steps')}
-              rows={3}
-              value={reproSteps}
-              onChange={(e) => onReproStepsChange(e.target.value)}
-              style={TEXTAREA_STYLE}
-            />
-          </label>
-
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
-              根因分析（Root Cause，关闭 S0/S1 问题必填）
-            </span>
-            <Textarea
-              aria-label="详情根因分析"
-              disabled={locked || complaint}
-              rows={4}
-              placeholder="填写 8D 根因分析与定位结论…"
-              value={rootCause}
-              onChange={(e) => onRootCauseChange(e.target.value)}
-              style={TEXTAREA_STYLE}
-            />
-          </label>
+          <FormSection title="定位与根因" columns={2}>
+            <FormField label="复现步骤" span={2}>
+              <Textarea
+                aria-label="详情复现步骤"
+                disabled={locked || complaint || !canEdit(issue, 'repro_steps')}
+                rows={3}
+                value={reproSteps}
+                onChange={(e) => onReproStepsChange(e.target.value)}
+                style={TEXTAREA_STYLE}
+              />
+            </FormField>
+            <FormField label="根因分析" hint="Root Cause，关闭 S0/S1 问题必填" span={2}>
+              <Textarea
+                aria-label="详情根因分析"
+                disabled={locked || complaint}
+                rows={4}
+                placeholder="填写 8D 根因分析与定位结论…"
+                value={rootCause}
+                onChange={(e) => onRootCauseChange(e.target.value)}
+                style={TEXTAREA_STYLE}
+              />
+            </FormField>
+          </FormSection>
 
           {!locked && !isMeegle && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
