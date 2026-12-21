@@ -4,5 +4,5 @@
     "jsx": "react", "strict": true, "noUncheckedIndexedAccess": true,
     "skipLibCheck": true, "noEmit": true, "types": ["node"]
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "lab"]
 }
