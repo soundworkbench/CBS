@@ -58,6 +58,7 @@ interface Context extends RoleRequest {
   query?: Record<string, unknown>;
   request: { method: string; body?: unknown };
   status?: number;
+  type?: string;
   body: unknown;
   withoutDataWrapping?: boolean;
   set(name: string, value: string): void;
