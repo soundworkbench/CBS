@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { delegation, domains, revoke } from '../shared/notifications';
 import type { McpToolActor } from '../shared/server-registry';
+import { channelIdentities, identityIndexes, identityTable } from './notification-identities';
 import { privileged } from './admin-members';
 import { createMcpKeys, McpError, type McpDatabase } from './mcp-keys';
 
-export const notificationTables = ['sw_approval_delegations', 'sw_notification_deliveries'];
+export const notificationTables = ['sw_approval_delegations', 'sw_notification_deliveries', identityTable];
 export type Row = Record<string, unknown>;
 export const denied = () => new McpError(403, 'Notification access denied');
 export const conflict = () => new McpError(409, 'Notification state conflict');
@@ -39,6 +40,38 @@ export function defineNotifications(db: McpDatabase) {
       field('retry_count', 'integer'), field('sent_at', 'date', true), field('error_message', 'string', true),
       field('next_attempt_at', 'date', true), field('claim_id', 'string', true), field('decision', 'string', true)],
   });
+  db.collection({
+    ...base(identityTable),
+    indexes: identityIndexes,
+    fields: [{ ...field('id'), primaryKey: true }, field('user_id'), field('channel'), field('external_id_type'),
+      field('external_id'), field('source'), field('updated_at', 'date')],
+  });
+}
+
+const indexChecks = new WeakMap<McpDatabase, Promise<void>>();
+
+function ensureIndexes(db: McpDatabase) {
+  if (db.sequelize.getDialect() !== 'postgres') return;
+  const pending = indexChecks.get(db);
+  if (pending) return pending;
+  const check = (async () => {
+    for (const { name, fields } of identityIndexes) {
+      await db.sequelize.query(`CREATE UNIQUE INDEX IF NOT EXISTS ${name} ON ${identityTable} (${fields.join(', ')})`);
+    }
+  })().catch(error => {
+    indexChecks.delete(db);
+    throw error;
+  });
+  indexChecks.set(db, check);
+  return check;
+}
+
+export async function syncNotifications(db: McpDatabase) {
+  for (const table of notificationTables) {
+    await db.getCollection(table).model.sync({ force: false, alter: false });
+  }
+  indexChecks.delete(db);
+  await ensureIndexes(db);
 }
 
 function edge(row: Row) {
@@ -83,7 +116,7 @@ export function notificationStore(db: McpDatabase) {
   const query = (sql: string, bind: unknown[], transaction?: object) =>
     db.sequelize.query(sql, { type: 'SELECT', bind, transaction });
 
-  async function audit(actor: string, action: string, id: string, after: object, tx: object) {
+  async function audit(actor: string, action: string, id: string, after: object, tx?: object) {
     await query(`INSERT INTO sw_governance_audit_logs
       (actor_user_id,action,target_type,target_id,before_json,after_json,status,created_at)
       VALUES ($1,$2,$3,$4,NULL,$5,'ok',$6)`, [actor, action, action.startsWith('delegations') ? 'delegation' : 'notification',
@@ -136,5 +169,6 @@ export function notificationStore(db: McpDatabase) {
     await audit(actor.userId, 'delegationsRevoke', id, { status: 'revoked', revokedAt: now }, tx);
     return { id, status: 'revoked', revokedAt: now };
   }
-  return { query, identity, audit, resolve, create, cancel, isPostgres };
+  const identities = channelIdentities(db, { query, identity, audit, ensureIndexes });
+  return { query, identity, audit, resolve, create, cancel, isPostgres, ...identities };
 }

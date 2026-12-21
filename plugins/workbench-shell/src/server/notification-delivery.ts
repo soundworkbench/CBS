@@ -50,8 +50,8 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
         const effective = ['approval_request', 'reminder'].includes(data.eventType)
           ? await resolve(data.recipientUserId, data.domain, new Date().toISOString()) : data.recipientUserId;
         if (effective === data.effectiveRecipientUserId) {
-          await adapter(Object.freeze(data));
-          status = 'sent';
+          const result = await adapter(Object.freeze(data));
+          status = result === 'suppressed' ? 'suppressed' : 'sent';
         }
       } catch {
         status = 'failed';
@@ -143,6 +143,8 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
   }
 
   bindings.service = {
+    upsertUserChannelIdentity: store.upsertUserChannelIdentity,
+    resolveUserChannelIdentity: store.resolveUserChannelIdentity,
     resolveEffectiveApprover: (owner, scope, at = Date.now()) =>
       resolve(userId.parse(owner), domain.parse(scope), new Date(at).toISOString()),
     send: input => enqueue(notification.parse(input)),

@@ -4,7 +4,7 @@ import { GUARD_EVENTS, syncSecurityGuard } from './security-guard-store';
 export { buildWatermarkPayload, SecurityGuardError } from './security-guard';
 import { FEEDBACK_COLLECTION, registerFeedback } from './feedback';
 import { registerNotifications } from './notifications';
-import { notificationTables } from './notification-store';
+import { notificationTables, syncNotifications } from './notification-store';
 import { ATTACHMENTS, registerAttachments } from './attachments';
 export { LocalAttachmentStorage, ThumbnailCachePipeline, MCP_DOMAIN_COVERAGE_MANIFEST } from './attachments';
 import { GOVERNANCE, registerAdminCenter, syncGovernance } from './admin-center';
@@ -262,9 +262,9 @@ export class WorkbenchShellPlugin extends Plugin {
     const db = this.db as unknown as McpDatabase;
     await syncMcpCollections(db);
     await syncGovernance(db);
-    for (const name of [ATTACHMENTS, ...notificationTables, FEEDBACK_COLLECTION]) {
-      await db.getCollection(name).model.sync({ force: false, alter: false });
-    }
+    await db.getCollection(ATTACHMENTS).model.sync({ force: false, alter: false });
+    await syncNotifications(db);
+    await db.getCollection(FEEDBACK_COLLECTION).model.sync({ force: false, alter: false });
     await syncSecurityGuard(db);
   }
 

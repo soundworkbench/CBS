@@ -1,10 +1,11 @@
 import { deliveryStatus, domain, eventType, userId } from '../shared/notifications';
-import { serverMcpRegistry, type McpToolActor } from '../shared/server-registry';
+import { notificationBindings, serverMcpRegistry, type McpToolActor } from '../shared/server-registry';
 import { page, privileged } from './admin-members';
 import type { Handler, HostApp } from './index';
 import { MCP_DOMAIN_COVERAGE_MANIFEST } from './mcp-coverage';
 import { safeError } from './mcp-gateway';
 import type { McpDatabase } from './mcp-keys';
+import { feishuAdapter } from './notification-feishu';
 import { deliveryService } from './notification-delivery';
 import { defineNotifications, denied, iso, json, notificationStore } from './notification-store';
 
@@ -22,6 +23,8 @@ const pagination = {
 export function registerNotifications(app: HostApp, db: McpDatabase) {
   defineNotifications(db);
   const store = notificationStore(db);
+  const { channels } = notificationBindings(app);
+  if (!channels.has('feishu')) channels.set('feishu', feishuAdapter(store));
   const remind = deliveryService(app, db, store);
 
   async function delegations(actor: McpToolActor, input: unknown, mcp = false) {
