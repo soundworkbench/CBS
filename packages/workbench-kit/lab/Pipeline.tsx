@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { Button, DetailDrawer, Input, PageHeader, StatusPill } from '../src/patterns'
+import { LabQuery, SampleHeader } from './Sample'
+import { Button, DetailDrawer, Input, StatusPill } from '../src/patterns'
 import {
   AttachmentList, FormField, FormSection, FormSummaryAlert, RelatedRecordsSection, SignoffChecklist, StageKanbanBoard,
   StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type SignoffChecklistItem, type TimelineItem,
@@ -94,16 +95,15 @@ function OpportunityForm({ sample, onCreate }: { sample: boolean; onCreate: Crea
 }
 
 function CreateOpportunity({ onCreate }: { onCreate: CreateHandler }) {
-  const [sample, setSample] = React.useState(() => new URLSearchParams(location.search).get('modal') === 'open')
+  const lab = React.useContext(LabQuery)
+  const [sample, setSample] = React.useState(() => lab?.get('modal') === 'open')
   const [open, setOpen] = React.useState(sample)
 
   function changeOpen(next: boolean) {
     setOpen(next)
     if (!next && sample) {
       setSample(false)
-      const url = new URL(location.href)
-      url.searchParams.delete('modal')
-      history.replaceState(history.state, '', url)
+      lab?.set('modal', null)
     }
   }
 
@@ -163,10 +163,10 @@ function ReviewSignoff() {
 }
 
 export function Pipeline() {
+  const lab = React.useContext(LabQuery)
   const [items, setItems] = React.useState(initial)
   const [selectedId, setSelectedId] = React.useState<string | null>(() => {
-    const params = new URLSearchParams(location.search)
-    if (params.get('modal') === 'open' || params.get('drawer') !== 'open') return null
+    if (lab?.get('modal') === 'open' || lab?.get('drawer') !== 'open') return null
     return initial.find(item => item.stage === 'review')?.code ?? null
   })
   const selected = items.find(item => item.code === selectedId)
@@ -174,11 +174,7 @@ export function Pipeline() {
 
   function closeDrawer() {
     setSelectedId(null)
-    const url = new URL(location.href)
-    if (url.searchParams.get('drawer') === 'open') {
-      url.searchParams.delete('drawer')
-      history.replaceState(history.state, '', url)
-    }
+    if (lab?.get('drawer') === 'open') lab.set('drawer', null)
   }
 
   function move(item: Opportunity, stage: string) {
@@ -186,7 +182,7 @@ export function Pipeline() {
   }
 
   return <>
-    <PageHeader title="销售商机看板" eyebrow="样例 B · 工业仪器"
+    <SampleHeader title="销售商机看板" eyebrow="样例 B · 工业仪器"
       description={`共 ${items.length} 项商机，预计总额 ${total(items)}`}
       primaryAction={<CreateOpportunity onCreate={(title, amount, attachments) =>
         setItems(items => [

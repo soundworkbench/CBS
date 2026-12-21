@@ -1,6 +1,7 @@
 import * as React from 'react'
+import { LabQuery, SampleHeader } from './Sample'
 import {
-  DataCard, DetailDrawer, PageHeader, StatusPill, Table, TableBody, TableCell, TableFooter, TableHead, TableHeader,
+  DataCard, DetailDrawer, StatusPill, Table, TableBody, TableCell, TableFooter, TableHead, TableHeader,
   TableRow, WorkbenchStatCard, WorkbenchStatGrid, WorkbenchTabs,
 } from '../src/patterns'
 import { SystemBlueprintView, type BlueprintWorkbenchSpec } from '../src/blueprint'
@@ -155,13 +156,14 @@ const roadmap: GanttItem[] = [
 ]
 
 function DeliveryRoadmap() {
+  const lab = React.useContext(LabQuery)
   const [selected, setSelected] = React.useState<GanttItem | null>(null)
   const anchor = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
-    if (new URLSearchParams(location.search).get('focus') === 'gantt') {
+    if (lab?.get('focus') === 'gantt') {
       anchor.current?.scrollIntoView?.({ block: 'start' })
     }
-  }, [])
+  }, [lab])
 
   return <div data-lab-section="gantt" ref={anchor}>
     <GanttTimeline title="2026 上半年产品研发与交付路线图"
@@ -209,7 +211,7 @@ function DeliveryCells({ plan, delivered }: { plan: number; delivered: number })
 export function Dashboard() {
   const [chart, setChart] = React.useState<'bar' | 'line'>('bar')
   return <>
-    <PageHeader title="经营驾驶舱" eyebrow="样例 C · 2026 年 6 月" description="工业仪器交付月报" />
+    <SampleHeader title="经营驾驶舱" eyebrow="样例 C · 2026 年 6 月" description="工业仪器交付月报" />
     <WorkbenchStatGrid>
       <WorkbenchStatCard icon={Briefcase} label="签约金额" value="328 万元"
         description={<><StatusPill tone="neutral">新增 12 单</StatusPill>本月签约</>} />

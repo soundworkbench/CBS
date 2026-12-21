@@ -1,6 +1,7 @@
 import * as React from 'react'
+import { LabQuery, SampleHeader } from './Sample'
 import {
-  Badge, Button, Checkbox, Input, PageHeader, Select, StatusPill, Table, TableBody, TableCell,
+  Badge, Button, Checkbox, Input, Select, StatusPill, Table, TableBody, TableCell,
   TableHead, TableHeader, TableRow, VisualThumbnailGrid, WorkbenchPagination, type ViewMode,
 } from '../src/patterns'
 import { ChevronRight } from '../src/shared-icons'
@@ -118,24 +119,21 @@ function ProjectDetail({ item, discussion, onChange, onSave }: {
 
 const pageSize = 8
 
-export function Ledger() {
+export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
+  const lab = React.useContext(LabQuery)
   const [view, setView] = React.useState<ViewMode>(() =>
-    new URLSearchParams(location.search).get('view') === 'card' ? 'grid' : 'list')
+    lab?.get('view') === 'card' ? 'grid' : initialView)
   const [offset, setOffset] = React.useState(0)
   const [editing, setEditing] = React.useState(false)
   const [records, setRecords] = React.useState(projects)
   const [selectedId, setSelectedId] = React.useState<string | null>(() =>
-    new URLSearchParams(location.search).get('drawer') === 'open' ? projects[0]!.code : null)
+    lab?.get('drawer') === 'open' ? projects[0]!.code : null)
   const [discussions, setDiscussions] = React.useState<Record<string, Discussion>>({})
 
   function selectProject(id: string | null) {
     setEditing(false)
     setSelectedId(id)
-    const url = new URL(location.href)
-    if (id === null && url.searchParams.get('drawer') === 'open') {
-      url.searchParams.delete('drawer')
-      history.replaceState(history.state, '', url)
-    }
+    if (id === null && lab?.get('drawer') === 'open') lab.set('drawer', null)
   }
 
   const [search, setSearch] = React.useState('')
@@ -152,10 +150,7 @@ export function Ledger() {
   function changeView(mode: ViewMode) {
     clear()
     setView(mode)
-    const url = new URL(location.href)
-    if (mode === 'grid') url.searchParams.set('view', 'card')
-    else url.searchParams.delete('view')
-    history.replaceState(history.state, '', url)
+    lab?.set('view', mode === 'grid' ? 'card' : null)
   }
   const reset = () => { setStatus(''); setTeam(''); setSearch(''); clear() }
 
@@ -170,7 +165,7 @@ export function Ledger() {
   }
 
   return <>
-    <PageHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月"
+    <SampleHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月"
       description="打开项目查看关联单据，按 ↑ / ↓ 在筛选结果中切换。"
       badge={<Badge role="status">{visible.length} / {projects.length} 项</Badge>} />
     <RecordCollectionView items={page} viewMode={view} getItemId={item => item.code}
