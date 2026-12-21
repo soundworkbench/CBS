@@ -47,6 +47,8 @@ export const KNOWN_DOMAIN_ROUTE_ALIASES: Readonly<Record<string, string>> = Obje
   insights: 'insights',
   'insights-workbench': 'insights',
   qms: 'qms',
+  crm: 'crm',
+  'crm-workbench': 'crm',
 });
 
 export function workbenchScope(location: string, registrations: readonly WorkbenchDomain[]) {

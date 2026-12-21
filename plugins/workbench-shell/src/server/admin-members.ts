@@ -11,7 +11,7 @@ export const page = z.object({
   offset: integer(0, 1_000_000).default(0),
 });
 export const search = page.extend({ keyword: z.string().trim().max(100).optional() });
-const domains = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'system'] as const;
+const domains = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'crm', 'system'] as const;
 const roleName = z.string().trim().min(1).max(128);
 const memberQuery = search.extend({ role: roleName.optional(), domain: z.enum(domains).optional() }).strict();
 const roles = z.array(roleName).max(200).refine(names => new Set(names).size === names.length);

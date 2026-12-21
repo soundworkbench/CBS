@@ -25,6 +25,7 @@ const expectedShapeCounts: Record<DomainIconId, { rect: number; circle: number; 
   m2c: { rect: 4, circle: 0, path: 0 },
   itr: { rect: 2, circle: 0, path: 1 },
   qms: { rect: 0, circle: 0, path: 2 },
+  crm: { rect: 4, circle: 0, path: 0 },
 };
 
 describe('Route C domain icons', () => {
@@ -58,6 +59,8 @@ describe('Route C domain icons', () => {
     expect(hasDomainIcon('itr')).toBe(true);
     expect(hasDomainIcon('qms')).toBe(true);
     expect(resolveDomainIconId('qms')).toBe('qms');
+    expect(hasDomainIcon('crm')).toBe(true);
+    expect(resolveDomainIconId('crm')).toBe('crm');
     expect(hasDomainIcon('ifs')).toBe(false);
     expect(hasDomainIcon(undefined)).toBe(false);
     expect(resolveDomainIconId(undefined)).toBe('master');
@@ -66,6 +69,10 @@ describe('Route C domain icons', () => {
     const { container: qms } = render(<DomainIcon domain="qms" />);
     expect(qms.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('qms');
     expect(qms.querySelectorAll('path')).toHaveLength(2);
+
+    const { container: crm } = render(<DomainIcon domain="crm" />);
+    expect(crm.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('crm');
+    expect(crm.querySelectorAll('rect')).toHaveLength(4);
 
     const { container: missing } = render(<DomainIcon />);
     expect(missing.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('master');
