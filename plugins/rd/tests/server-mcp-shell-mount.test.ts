@@ -44,9 +44,7 @@ async function mount() {
     const response = await gateway(undefined, {
       jsonrpc: '2.0', method: 'tools/call', id: 1, params: { name, arguments: args },
     });
-    if (!response.body || typeof response.body !== 'object' || !('result' in response.body)) {
-      throw new Error(JSON.stringify(response.body));
-    }
+    if (!response.body || typeof response.body !== 'object' || !('result' in response.body)) throw new Error(JSON.stringify(response.body));
     const result = response.body.result as { content: { text: string }[] };
     return JSON.parse(result.content[0].text);
   }
