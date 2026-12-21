@@ -97,9 +97,23 @@ it('moves opportunities through both board and drawer callbacks and recalculates
   openLab('page=sample-b')
   const column = (name: string) => within(screen.getByRole('region', { name }))
   const title = '光学检测线扩容'
+  const board = screen.getByRole('region', { name: '分阶段看板' })
+  expect(board.querySelectorAll('[data-slot="record-card"][data-reveal-actions]')).toHaveLength(8)
+  for (const slot of ['account', 'meta-strip', 'next-activity']) {
+    expect(board.querySelectorAll(`[data-slot="record-card-${slot}"]`)).toHaveLength(8)
+  }
+  expect(within(board).getAllByRole('progressbar').map(bar => bar.getAttribute('aria-valuenow')))
+    .toEqual(['20', '40', '70', '100'])
+  expect(within(board).getAllByText(/^加权 /).map(node => node.textContent))
+    .toEqual(['加权 12 万元', '加权 48 万元', '加权 56 万元', '加权 92 万元'])
+  expect(column('需求确认').getByText('未安排跟进')).toBeTruthy()
+  expect(column('方案报价').getByText('跨部门卡点')).toBeTruthy()
   fireEvent.click(column('需求确认').getAllByText('推进阶段')[0]!)
   expect(column('需求确认').queryByText(title)).toBeNull()
   expect(column('方案报价').getByText('162 万元')).toBeTruthy()
+  expect(column('需求确认').getByText('加权 3.6 万元')).toBeTruthy()
+  expect(column('方案报价').getByText('加权 64.8 万元')).toBeTruthy()
+  expect(column('方案报价').getByText('0 天')).toBeTruthy()
   fireEvent.click(column('方案报价').getByText(title))
   const steps = screen.getByRole('navigation', { name: '阶段进度' })
   expect(steps.querySelector('[aria-current="step"]')?.textContent).toContain('方案报价')
@@ -108,6 +122,7 @@ it('moves opportunities through both board and drawer callbacks and recalculates
   fireEvent.click(screen.getByRole('button', { name: '关闭' }))
   expect(column('商务评审').getByText(title)).toBeTruthy()
   expect(column('商务评审').getByText('122 万元')).toBeTruthy()
+  expect(column('商务评审').getByText('加权 85.4 万元')).toBeTruthy()
 })
 
 it('creates a local opportunity in the first column', () => {

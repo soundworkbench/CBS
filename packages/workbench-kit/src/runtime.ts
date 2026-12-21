@@ -1,4 +1,6 @@
-import * as m0 from "./index";
+// Every namespace member here is retained by the shell's AMD provider.
+// Keep the standalone records entry available through the source barrel only.
+import * as m0 from "./shared-kit";
 import * as m1 from "./patterns";
 import * as m2 from "./viewer";
 import * as m3 from "./shared-icons";

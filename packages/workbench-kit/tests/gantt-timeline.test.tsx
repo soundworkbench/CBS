@@ -3,7 +3,9 @@ import * as React from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import { GanttTimeline, type GanttItem } from '../src/index'
+import {
+  GanttTimeline, type GanttGroup, type GanttItem, type GanttScale, type GanttTimelineProps,
+} from '@soundworkbench/workbench-kit'
 import { GanttTimeline as RecordsTimeline } from '../src/records'
 
 afterEach(cleanup)
@@ -16,18 +18,20 @@ const milestone: GanttItem = {
   id: 'gate', groupId: 'review', title: '图纸评审', kind: 'milestone',
   start: '2026-02-01', end: '2026-02-01',
 }
+const groups: GanttGroup[] = [
+  { id: 'design', title: '设计', subtitle: '工程图' }, { id: 'review', title: '审核' },
+]
 const props = {
   rangeStart: '2026-01-01', rangeEnd: '2026-06-30', today: '2026-03-01',
-  items: [task, milestone],
-  groups: [{ id: 'design', title: '设计', subtitle: '工程图' }, { id: 'review', title: '审核' }],
-}
+  items: [task, milestone], groups,
+} satisfies GanttTimelineProps
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="gantt-${name}"]`)!
 const periods = () => Array.from(document.querySelectorAll('[data-slot="gantt-period"]'), node => node.textContent)
 
 it('exports both entry points and changes calendar density without moving the data', async () => {
   expect(RecordsTimeline).toBe(GanttTimeline)
   const user = userEvent.setup()
-  const onScaleChange = vi.fn()
+  const onScaleChange = vi.fn<(scale: GanttScale) => void>()
   render(<GanttTimeline {...props} onScaleChange={onScaleChange} />)
   expect(periods()).toEqual(['1月', '2月', '3月', '4月', '5月', '6月'])
   expect(slot('today').getAttribute('datetime')).toBe(props.today)

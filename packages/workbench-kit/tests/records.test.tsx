@@ -159,6 +159,59 @@ it('renders RecordCard fields, status, selection, keyboard activation and stops 
   expect(onCardClick).toHaveBeenCalledTimes(2)
 })
 
+it('shows account context, urgency, stage age and follow-up without stealing nested actions', async () => {
+  const user = userEvent.setup()
+  const select = vi.fn()
+  const follow = vi.fn()
+  render(<RecordCard title="量具校准" starred selected onClick={select} revealActionsOnHover
+    account="微距己号精密量具厂" accountBadge={{ label: '复购', tone: 'info' }}
+    alerts={[{ label: '滞留' }, { label: '跨部门卡点', tone: 'danger' }]}
+    metaStrip={{ contact: '质量己', closeDate: '06-16', closeStatus: 'dueSoon', daysInStage: 0 }}
+    nextActivity={{ label: '核实探头交期' }} actions={<button onClick={follow}>跟进</button>} />)
+
+  const card = screen.getByRole('button', { name: /量具校准/ })
+  expect(card.dataset.revealActions).toBe('true')
+  expect(card.dataset.selected).toBe('true')
+  expect(screen.getByRole('img', { name: '重点商机' })).toBeTruthy()
+  const account = screen.getByText('微距己号精密量具厂').parentElement!
+  expect(account.querySelector('svg[aria-hidden="true"]')?.getAttribute('width')).toBe('13')
+  expect(within(account).getByText('复购').dataset.tone).toBe('info')
+  expect(screen.getByText('滞留').dataset.tone).toBe('warn')
+  expect(screen.getByText('跨部门卡点').dataset.tone).toBe('danger')
+  expect(screen.getByText('质量己')).toBeTruthy()
+  expect(screen.getByText('06-16 临期').parentElement?.dataset.status).toBe('dueSoon')
+  expect(screen.getByText('0 天')).toBeTruthy()
+  expect(screen.getByText('核实探头交期')).toBeTruthy()
+  expect(screen.queryByText('未安排跟进')).toBeNull()
+
+  await user.tab()
+  expect(document.activeElement).toBe(card)
+  await user.tab()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '跟进' }))
+  await user.keyboard('{Enter}')
+  expect(follow).toHaveBeenCalledOnce()
+  expect(select).not.toHaveBeenCalled()
+})
+
+it('distinguishes missing follow-up from omitted metadata and preserves the legacy card', () => {
+  const { rerender } = render(<RecordCard title="校准" metaStrip={{ closeDate: '06-12', closeStatus: 'overdue' }}
+    nextActivity={{ missing: true, label: '旧计划' }} />)
+  expect(screen.getByText('06-12 逾期').parentElement?.dataset.status).toBe('overdue')
+  expect(screen.getByText('未安排跟进').parentElement?.dataset.missing).toBe('true')
+  expect(screen.queryByText('旧计划')).toBeNull()
+
+  rerender(<RecordCard title="校准" starred={false} alerts={[]} metaStrip={{}} />)
+  expect(screen.getByRole('article').textContent).toBe('校准')
+  rerender(<RecordCard title="旧卡片" subtitle="原副标题" owner="计量组" actions={<button>详情</button>} />)
+  const legacy = screen.getByRole('article')
+  expect(legacy.dataset.revealActions).toBeUndefined()
+  for (const slot of ['head', 'account', 'meta-strip', 'next-activity']) {
+    expect(legacy.querySelector(`[data-slot="record-card-${slot}"]`)).toBeNull()
+  }
+  expect(screen.getByText('原副标题')).toBeTruthy()
+  expect(screen.getByRole('button', { name: '详情' })).toBeTruthy()
+})
+
 it('supports list/card toggle, DetailDrawer open, ArrowDown/ArrowUp navigation and close in RecordCollectionView', async () => {
   const user = userEvent.setup()
 
@@ -266,6 +319,33 @@ it('renders loading, error with retry, and empty fallback states in RecordCollec
   )
   expect(screen.getByText('暂无匹配商机')).toBeTruthy()
   expect(screen.getByText('请调整筛选条件后重试')).toBeTruthy()
+})
+
+it('bounds optional stage progress and applies hover disclosure only when requested', () => {
+  const props = {
+    items: SAMPLE_ITEMS, getItemId: (item: SampleOpportunity) => item.id,
+    getColumnId: (item: SampleOpportunity) => item.stage, onMoveItem: vi.fn(),
+  }
+  const { rerender } = render(<StageKanbanBoard {...props} columns={KANBAN_COLUMNS} />)
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  expect(document.querySelector('[data-reveal-actions]')).toBeNull()
+
+  const columns = KANBAN_COLUMNS.map((column, i) => ({
+    ...column, progressPercent: [-1, 40.5, 101, Number.NaN][i], secondarySummaryText: i === 0 ? '加权 12 万元' : undefined,
+  }))
+  rerender(<StageKanbanBoard {...props} columns={columns} selectedId="opp-1" revealCardActionsOnHover
+    getCardProps={item => ({ title: item.title, revealActionsOnHover: item.id === 'opp-2' ? false : undefined })} />)
+  expect(screen.getAllByRole('progressbar', { name: '阶段进度' }).map(bar => bar.getAttribute('aria-valuenow')))
+    .toEqual(['0', '40.5', '100'])
+  const column = within(screen.getByRole('region', { name: '初步接触' }))
+  expect(column.getByText('¥420,000')).toBeTruthy()
+  expect(column.getByText('加权 12 万元')).toBeTruthy()
+  expect(column.getByRole('article').dataset.selected).toBe('true')
+  expect(column.getByRole('article').dataset.revealActions).toBe('true')
+  expect(within(screen.getByRole('region', { name: '方案报价' })).getByRole('article').dataset.revealActions)
+    .toBeUndefined()
+  fireEvent.click(column.getByRole('button', { name: '移至下一阶段' }))
+  expect(props.onMoveItem).toHaveBeenCalledWith(SAMPLE_ITEMS[0], 'proposal')
 })
 
 it('renders StageKanbanBoard column counts, summaries, empty placeholder, and controlled move callbacks', async () => {
