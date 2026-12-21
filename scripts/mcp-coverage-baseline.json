@@ -1,4 +1,3 @@
 [
-  "plugins/hub",
-  "plugins/insights"
+  "plugins/hub"
 ]
