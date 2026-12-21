@@ -1,12 +1,12 @@
 import type React from 'react';
 import type { StatusPillProps } from '@soundworkbench/workbench-kit/patterns';
 import type { ScheduleVarianceStatus } from '../../shared/capacity-baseline/index';
-import { ensureIpdWave2bStyles } from '../ipd-ops/ipdWave2bStyles';
+import { KIT_RECORDS_STYLE_ID, ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 
-export const KIT_RECORDS_STYLE_ID = 'swb-rd-kit-records-styles';
+export { KIT_RECORDS_STYLE_ID };
 
 export function ensureCapacityKitRecordsStyles(): void {
-  ensureIpdWave2bStyles();
+  ensureKitRecordsStyles();
 }
 
 export const CB_TOKENS = {
