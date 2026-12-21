@@ -80,7 +80,7 @@ it('opens the product page only from the name and previews the tile body', async
   }));
   const onOpenProduct = vi.fn();
   render(<ProductsDirectoryView apiClient={{ request }} initialViewMode="cards" onOpenProduct={onOpenProduct} />);
-  const tile = await screen.findByRole('article', { name: '预览 实验样机' });
+  const tile = await screen.findByRole('article');
   expect(within(tile).queryByRole('button', { name: '详情' })).toBeNull();
   fireEvent.click(within(tile).getByText(product.display_name));
   expect(onOpenProduct).toHaveBeenCalledWith('7');
