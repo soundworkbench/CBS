@@ -62,6 +62,7 @@ import {
 export interface IpdProjectOption {
   projectId: string;
   projectName?: string;
+  productLine?: string;
 }
 
 const REQ_PRIORITY_TONE: Record<IpdReqPriority, 'danger' | 'warn' | 'quiet'> = {

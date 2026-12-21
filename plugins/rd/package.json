@@ -172,6 +172,7 @@
     "shared-ipd-ops-api": "src/client/compiled/shared-ipd-ops-api.js",
     "shared-ipd-wave2b-styles": "src/client/compiled/shared-ipd-wave2b-styles.js",
     "shared-irr-solver": "src/client/compiled/shared-irr-solver.js",
+    "shared-list-grouping": "src/client/compiled/shared-list-grouping.js",
     "shared-motion-preferences": "src/client/compiled/shared-motion-preferences.js",
     "shared-overlay-main": "src/client/compiled/shared-overlay-main.js",
     "shared-overlay-stack": "src/client/compiled/shared-overlay-stack.js",

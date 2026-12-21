@@ -1,5 +1,5 @@
 import { useDictionary } from '../admin-config/runtime';
-import { ownerFields, ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
+import { ownerFields, type Person } from './ResponsiblePersonPicker';
 import { personName } from '../../shared/ipd-ops/person';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -13,12 +13,11 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Textarea,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
-import { Lock, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import {
   IPD_RISK_LEVELS,
   IPD_RISK_LEVEL_LABELS,
@@ -35,22 +34,19 @@ import {
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
-import { dismissOverlayFromButton } from '../ui/overlayStack';
-import { RdSelect } from '../ui/RdSelect';
+import {
+  GroupBySelect,
+  groupItems,
+  LIST_GROUP_OPTIONS,
+  ListGroupHeaderRow,
+  useCollapsedGroups,
+  type ListGroupBy,
+} from '../ui/listGrouping';
 import { useListPage } from '../ui/useListPage';
 import { createIpdRiskApi, deleteIpdRiskApi, fetchIpdRisks, updateIpdRiskApi } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
-import {
-  DeleteRecordButton,
-  INPUT_STYLE,
-  IPD_OPS_TOKENS,
-  NEUTRAL_BORDER,
-  PRIMARY_BTN_STYLE,
-  RightDrawer,
-  SECONDARY_BTN_STYLE,
-  TEXTAREA_STYLE,
-} from './sharedStyles';
+import { RiskDrawer } from './RiskDrawer';
 
 const RISK_LEVEL_TONE = { high: 'danger', medium: 'warn', low: 'quiet' } as const;
 
@@ -108,6 +104,8 @@ export function RisksView({
   const [levelFilter, setLevelFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>(projectId ? [projectId] : []);
+  const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
+  const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -127,6 +125,10 @@ export function RisksView({
 
   const projectMap = useMemo(
     () => new Map(projectOptions.map((p) => [p.projectId, p.projectName || p.projectId])),
+    [projectOptions],
+  );
+  const projectLineMap = useMemo(
+    () => new Map(projectOptions.map((p) => [p.projectId, p.productLine?.trim() ?? ''])),
     [projectOptions],
   );
 
@@ -322,6 +324,45 @@ export function RisksView({
     }));
   }, [allItems, projectMap, projectOptions]);
 
+  const groupedRows = useMemo(() => {
+    if (groupBy === 'none') return null;
+    if (groupBy === 'productLine') {
+      return groupItems(rows, (item) => (item.projectId ? projectLineMap.get(item.projectId) : ''), '未分类产品线');
+    }
+    if (groupBy === 'project') {
+      return groupItems(rows, (item) => (item.projectId ? projectLabelFor(item.projectId, projectMap) : ''), '未关联项目');
+    }
+    return groupItems(rows, (item) => personName(item.ownerName), '待分配');
+  }, [groupBy, projectLineMap, projectMap, rows]);
+
+  const renderRiskRow = (item: IpdRiskRecord) => (
+    <TableRow
+      key={item.id}
+      data-risk-row={item.riskCode}
+      data-clickable="true"
+      onClick={() => openEdit(item)}
+    >
+      <TableCell className="rd-col-check" onClick={stopClick}>
+        <Checkbox
+          aria-label={`选择风险 ${item.riskCode}`}
+          data-risk-select={item.id}
+          checked={selectedIds.has(item.id)}
+          onCheckedChange={(v) => toggleSelectRow(item.id, v === true)}
+        />
+      </TableCell>
+      <TableCell>
+        <div className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</div>
+      </TableCell>
+      <TableCell className="rd-col-nowrap">{projectLabelFor(item.projectId, projectMap)}</TableCell>
+      <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill></TableCell>
+      <TableCell className="rd-col-nowrap">{item.riskType ? types.label(item.riskType) : '—'}</TableCell>
+      <TableCell style={{ maxWidth: 280 }}><div className="rd-cell-clamp-2" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
+      <TableCell className="rd-col-nowrap">{personName(item.ownerName) || '待分配'}</TableCell>
+      <TableCell className="rd-col-nowrap">{item.dueDate || '—'}</TableCell>
+      <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill></TableCell>
+    </TableRow>
+  );
+
   return (
     <section className="rd-ipd-page" data-ipd-view="risks">
       <WorkbenchPageHeader
@@ -374,6 +415,7 @@ export function RisksView({
                   options={projectFacetOptions}
                 />
               )}
+              <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
             </>
           }
           hasActiveFilters={hasActiveFilters}
@@ -407,34 +449,25 @@ export function RisksView({
                 <TableRow><TableCell colSpan={9} className="rd-empty-cell">正在加载风险数据…</TableCell></TableRow>
               ) : rows.length === 0 ? (
                 <TableRow><TableCell colSpan={9} className="rd-empty-cell">当前筛选条件下暂无风险记录</TableCell></TableRow>
-              ) : (
-                rows.map((item) => (
-                  <TableRow
-                    key={item.id}
-                    data-risk-row={item.riskCode}
-                    data-clickable="true"
-                    onClick={() => openEdit(item)}
-                  >
-                    <TableCell className="rd-col-check" onClick={stopClick}>
-                      <Checkbox
-                        aria-label={`选择风险 ${item.riskCode}`}
-                        data-risk-select={item.id}
-                        checked={selectedIds.has(item.id)}
-                        onCheckedChange={(v) => toggleSelectRow(item.id, v === true)}
+              ) : groupedRows ? (
+                groupedRows.map((group) => {
+                  const isCollapsed = collapsedGroups.has(group.key);
+                  return (
+                    <React.Fragment key={group.key}>
+                      <ListGroupHeaderRow
+                        colSpan={9}
+                        groupKey={group.key}
+                        label={group.label}
+                        count={group.items.length}
+                        collapsed={isCollapsed}
+                        onToggle={toggleGroup}
                       />
-                    </TableCell>
-                    <TableCell>
-                      <div className="rd-cell-clamp-2" title={item.title} style={{ fontWeight: 500 }}>{item.title}</div>
-                    </TableCell>
-                    <TableCell className="rd-col-nowrap">{projectLabelFor(item.projectId, projectMap)}</TableCell>
-                    <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_LEVEL_TONE[item.riskLevel]}>{IPD_RISK_LEVEL_LABELS[item.riskLevel]}</StatusPill></TableCell>
-                    <TableCell className="rd-col-nowrap">{item.riskType ? types.label(item.riskType) : '—'}</TableCell>
-                    <TableCell style={{ maxWidth: 280 }}><div className="rd-cell-clamp-2" title={item.mitigationPlan || '—'}>{item.mitigationPlan || '—'}</div></TableCell>
-                    <TableCell className="rd-col-nowrap">{personName(item.ownerName) || '待分配'}</TableCell>
-                    <TableCell className="rd-col-nowrap">{item.dueDate || '—'}</TableCell>
-                    <TableCell className="rd-col-nowrap"><StatusPill tone={RISK_STATUS_TONE[item.status]}>{IPD_RISK_STATUS_LABELS[item.status]}</StatusPill></TableCell>
-                  </TableRow>
-                ))
+                      {!isCollapsed && group.items.map(renderRiskRow)}
+                    </React.Fragment>
+                  );
+                })
+              ) : (
+                rows.map(renderRiskRow)
               )}
             </TableBody>
           </Table>
@@ -446,153 +479,41 @@ export function RisksView({
         />
       </div>
 
-      <RightDrawer
+      <RiskDrawer
         open={drawerOpen}
-        title={editing ? `${editing.riskCode} · 风险详情` : '登记风险'}
-        subtitle={editing ? `${IPD_RISK_LEVEL_LABELS[editing.riskLevel]} · v${editing.lockVersion}` : '登记项目技术、供应链或交付风险及缓解计划'}
-        drawerKey="risk-drawer"
+        editing={editing}
+        projectId={projectId}
+        projectOptions={projectOptions}
+        readOnly={readOnly}
+        isDrawerReadOnly={isDrawerReadOnly}
+        synced={synced}
+        canMove={canMove}
+        moved={Boolean(moved)}
+        busy={busy}
+        drawerError={drawerError}
+        types={types}
+        riskType={riskType}
+        formTitle={formTitle}
+        formLevel={formLevel}
+        formStatus={formStatus}
+        formProjectId={formProjectId}
+        formDueDate={formDueDate}
+        formOwner={formOwner}
+        formMitigation={formMitigation}
+        formDesc={formDesc}
+        onRiskTypeChange={setRiskType}
+        onTitleChange={setFormTitle}
+        onLevelChange={setFormLevel}
+        onStatusChange={setFormStatus}
+        onProjectIdChange={setFormProjectId}
+        onDueDateChange={setFormDueDate}
+        onOwnerChange={setFormOwner}
+        onMitigationChange={setFormMitigation}
+        onDescChange={setFormDesc}
+        onSave={handleSave}
+        onDelete={handleDelete}
         onClose={() => setDrawerOpen(false)}
-      >
-        <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {synced && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', borderRadius: 6, border: NEUTRAL_BORDER, background: IPD_OPS_TOKENS.surfaceMuted, fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>
-              {readOnly && !canMove && <><Lock size={13} aria-hidden />只读</>}
-              <span>{editing.localEditedFields?.length ? '本地已修改（防同步覆盖）' : '飞书同步 · 修改仅保存在本地'}</span>
-            </div>
-          )}
-          {drawerError && <Alert variant="destructive">{drawerError}</Alert>}
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span>风险类型</span>
-            <RdSelect aria-label="风险类型" disabled={isDrawerReadOnly} value={riskType} onValueChange={setRiskType}
-              options={[...(!editing?.riskType ? [{ value: '', label: '未指定' }] : []),
-                ...types.choices([], editing?.riskType)]} />
-          </label>
-          <label className="grid gap-1">
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险标题</span>
-            <input
-              type="text"
-              aria-label="风险标题"
-              required
-              disabled={isDrawerReadOnly}
-              value={formTitle}
-              onChange={(e) => setFormTitle(e.target.value)}
-              style={{ ...INPUT_STYLE, width: '100%' }}
-            />
-          </label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险等级</span>
-              <RdSelect
-                aria-label="风险等级"
-                disabled={isDrawerReadOnly}
-                value={formLevel}
-                onValueChange={(v) => setFormLevel(v as IpdRiskLevel)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_RISK_LEVELS.map(value => ({ value, label: IPD_RISK_LEVEL_LABELS[value] }))}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>状态</span>
-              <RdSelect
-                aria-label="风险状态"
-                disabled={isDrawerReadOnly}
-                value={formStatus}
-                onValueChange={(v) => setFormStatus(v as IpdRiskStatus)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                options={IPD_RISK_STATUSES.map((k) => ({ value: k, label: IPD_RISK_STATUS_LABELS[k] }))}
-              />
-            </label>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>所属项目</span>
-              <RdSelect
-                aria-label="风险所属项目"
-                disabled={busy || (!canMove && (isDrawerReadOnly || Boolean(projectId)))}
-                value={formProjectId}
-                onValueChange={setFormProjectId}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-                options={[
-                  ...(!synced || !formProjectId ? [{ value: '', label: '未关联项目' }] : []),
-                  ...projectOptions.map((p) => ({ value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName) })),
-                ]}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>截止日期</span>
-              <input
-                type="date"
-                aria-label="风险截止日期"
-                disabled={isDrawerReadOnly}
-                value={formDueDate}
-                onChange={(e) => setFormDueDate(e.target.value)}
-                style={{ ...INPUT_STYLE, width: '100%' }}
-              />
-            </label>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>责任人</span>
-            <ResponsiblePersonPicker label="风险责任人" disabled={readOnly || busy}
-              value={formOwner ?? { name: editing?.ownerName ?? '', userId: editing?.ownerUserId, departmentName: editing?.ownerDepartmentName }}
-              onChange={setFormOwner} />
-          </div>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>缓解措施</span>
-            <Textarea
-              rows={3}
-              aria-label="缓解措施"
-              disabled={isDrawerReadOnly}
-              value={formMitigation}
-              onChange={(e) => setFormMitigation(e.target.value)}
-              style={TEXTAREA_STYLE}
-            />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>风险背景说明</span>
-            <Textarea
-              rows={3}
-              aria-label="风险描述"
-              disabled={isDrawerReadOnly}
-              value={formDesc}
-              onChange={(e) => setFormDesc(e.target.value)}
-              style={TEXTAREA_STYLE}
-            />
-          </label>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 4 }}>
-            <div>
-              {editing && !synced && !isDrawerReadOnly && (
-                <DeleteRecordButton key={editing.id} kind="风险" title={editing.title} busy={busy} onDelete={handleDelete} />
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>关闭</button>
-              {(!isDrawerReadOnly || moved) && (
-                <button type="submit" disabled={busy} style={PRIMARY_BTN_STYLE}>
-                  {busy ? '保存中…' : editing ? '保存修改' : '确认登记'}
-                </button>
-              )}
-            </div>
-          </div>
-          {editing ? (
-            <div
-              data-drawer-sync-meta="risk"
-              style={{
-                marginTop: 8,
-                padding: '8px 10px',
-                borderTop: NEUTRAL_BORDER,
-                fontSize: 11.5,
-                color: IPD_OPS_TOKENS.textSecondary,
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '4px 12px',
-              }}
-            >
-              <span>风险编号：{editing.riskCode}</span>
-              <span>同步来源：{synced ? '飞书同步' : '本地登记'}</span>
-            </div>
-          ) : null}
-        </form>
-      </RightDrawer>
+      />
     </section>
   );
 }

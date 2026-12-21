@@ -22,6 +22,12 @@ import {
 } from '../../shared/ipd-ops/index';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import {
+  groupItems,
+  ListGroupHeaderRow,
+  useCollapsedGroups,
+  type ListGroupBy,
+} from '../ui/listGrouping';
+import {
   IPD_OPS_TOKENS,
   SemanticPill,
   type SemanticTone,
@@ -179,10 +185,11 @@ export interface TaskWbsTableProps {
   readOnly?: boolean;
   ledger: LedgerView;
   loading: boolean;
+  groupBy?: ListGroupBy;
   visibleRows: IpdTaskTreeNode[];
   collapsedIds: Set<number>;
   selectedIds: Set<number>;
-  projectOptions?: ReadonlyArray<{ projectId: string; projectName?: string }>;
+  projectOptions?: ReadonlyArray<{ projectId: string; projectName?: string; productLine?: string }>;
   onToggleExpand: (taskId: number) => void;
   onToggleSelect: (taskId: number) => void;
   onToggleSelectAll: () => void;
@@ -405,6 +412,7 @@ export function TaskWbsTable({
   readOnly,
   ledger,
   loading,
+  groupBy = 'none',
   visibleRows,
   collapsedIds,
   selectedIds,
@@ -417,10 +425,15 @@ export function TaskWbsTable({
 }: TaskWbsTableProps) {
   const types = useDictionary('task_type');
   const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
+  const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
   const ordered = ledger.order(taskColumns, true);
   const visibleColumns = readOnly ? ordered.filter((c) => c.id !== 'actions') : ordered;
   const projectNames = useMemo(
     () => new Map(projectOptions.map(({ projectId, projectName }) => [projectId, projectName])),
+    [projectOptions],
+  );
+  const projectLines = useMemo(
+    () => new Map(projectOptions.map(({ projectId, productLine }) => [projectId, productLine?.trim() ?? ''])),
     [projectOptions],
   );
   const allVisibleSelected =
@@ -453,6 +466,45 @@ export function TaskWbsTable({
 
   const colSpan = (readOnly ? 0 : 1) + visibleColumns.length;
 
+  const groupedData = useMemo(() => {
+    if (groupBy === 'none') return null;
+    if (groupBy === 'productLine') {
+      return groupItems(data, (row) => projectLines.get(row.node.projectId), '未分类产品线');
+    }
+    if (groupBy === 'project') {
+      return groupItems(data, (row) => (row.node.projectId ? row.projectName : ''), '未关联项目');
+    }
+    return groupItems(data, (row) => personName(row.node.assigneeName), '待分配');
+  }, [data, groupBy, projectLines]);
+
+  const renderTaskRow = (row: TaskRow) => (
+    <TableRow
+      key={row.node.id}
+      data-selected={row.checked}
+      data-clickable="true"
+      data-wbs-outline={row.outlineNo}
+      onMouseEnter={() => setHoveredRowKey(row.rowKey)}
+      onMouseLeave={() => setHoveredRowKey(null)}
+      onClick={() => onEditTask(row.node)}
+    >
+      {!readOnly && (
+        <TableCell className="rd-col-check" onClick={(e) => e.stopPropagation()}>
+          <TaskSelection node={row.node} checked={row.checked} onToggleSelect={onToggleSelect} />
+        </TableCell>
+      )}
+      {visibleColumns.map((col) => (
+        <TableCell
+          key={col.id}
+          className={col.cellClassName}
+          style={col.cellStyle}
+          onClick={col.stopRowClick ? (e) => e.stopPropagation() : undefined}
+        >
+          {col.render(row)}
+        </TableCell>
+      ))}
+    </TableRow>
+  );
+
   return (
     <div data-ipd-ops-table="tasks" className="rd-ledger-table-wrap">
       <Table className="rd-ledger-table" aria-label="研发任务表" aria-busy={loading && !data.length}>
@@ -481,34 +533,25 @@ export function TaskWbsTable({
             <TableRow>
               <TableCell colSpan={colSpan} className="rd-empty-cell">暂无匹配的研发任务记录</TableCell>
             </TableRow>
+          ) : groupedData ? (
+            groupedData.map((group) => {
+              const isCollapsed = collapsedGroups.has(group.key);
+              return (
+                <React.Fragment key={group.key}>
+                  <ListGroupHeaderRow
+                    colSpan={colSpan}
+                    groupKey={group.key}
+                    label={group.label}
+                    count={group.items.length}
+                    collapsed={isCollapsed}
+                    onToggle={toggleGroup}
+                  />
+                  {!isCollapsed && group.items.map(renderTaskRow)}
+                </React.Fragment>
+              );
+            })
           ) : (
-            data.map((row) => (
-              <TableRow
-                key={row.node.id}
-                data-selected={row.checked}
-                data-clickable="true"
-                data-wbs-outline={row.outlineNo}
-                onMouseEnter={() => setHoveredRowKey(row.rowKey)}
-                onMouseLeave={() => setHoveredRowKey(null)}
-                onClick={() => onEditTask(row.node)}
-              >
-                {!readOnly && (
-                  <TableCell className="rd-col-check" onClick={(e) => e.stopPropagation()}>
-                    <TaskSelection node={row.node} checked={row.checked} onToggleSelect={onToggleSelect} />
-                  </TableCell>
-                )}
-                {visibleColumns.map((col) => (
-                  <TableCell
-                    key={col.id}
-                    className={col.cellClassName}
-                    style={col.cellStyle}
-                    onClick={col.stopRowClick ? (e) => e.stopPropagation() : undefined}
-                  >
-                    {col.render(row)}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
+            data.map(renderTaskRow)
           )}
         </TableBody>
       </Table>

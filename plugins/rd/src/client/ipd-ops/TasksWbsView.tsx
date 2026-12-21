@@ -3,6 +3,7 @@ import { assigneeFields, type Person } from './ResponsiblePersonPicker';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
+import { GroupBySelect, LIST_GROUP_OPTIONS, type ListGroupBy } from '../ui/listGrouping';
 import { useTaskList, computeSummary, buildClientTree } from './useTaskList';
 import {
   Button,
@@ -106,6 +107,7 @@ export function TasksWbsView({
   } = useTaskList({ readOnly, projectId, currentUserId, userRoles, projectOptions, initialData,
     initialTaskCode, onFetchTasks });
   const [viewMode, setViewMode] = useState<TasksWbsDisplayMode>(initialViewMode);
+  const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
   const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
@@ -341,6 +343,9 @@ export function TasksWbsView({
                     count: scopeFlat.filter(t => t.projectId === p.projectId).length,
                   }))} />
               )}
+              {viewMode === 'list' && (
+                <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
+              )}
             </>}
             hasActiveFilters={hasActiveFilters}
             onReset={resetFilters}
@@ -439,6 +444,7 @@ export function TasksWbsView({
                 readOnly={readOnly}
                 ledger={columns}
                 loading={loading}
+                groupBy={groupBy}
                 visibleRows={visibleRows}
                 collapsedIds={collapsedIds}
                 selectedIds={selectedIds}
