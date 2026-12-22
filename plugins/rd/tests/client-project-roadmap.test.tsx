@@ -82,7 +82,7 @@ describe('project roadmap and list', () => {
     const table = container.querySelector<HTMLTableElement>('.rd-project-list .sw-table-frame table')!;
     const headers = Array.from(table.tHead!.rows[0]!.cells);
     const row = table.tBodies[0]!.rows[0]!;
-    for (const label of ['产品线', '项目类别', '阶段', '负责人', '计划发布与延期']) {
+    for (const label of ['产品线', '项目状态', '阶段', '负责人', '计划发布与延期']) {
       const header = headers.find(cell => cell.textContent === label)!;
       const cell = row.cells[header.cellIndex]!;
       expect(getComputedStyle(header).whiteSpace).toBe('nowrap');
@@ -136,23 +136,31 @@ describe('project roadmap and list', () => {
         listFilters={filters} onListFiltersChange={setFilters} />;
     }
     const { container, rerender } = render(<List tab="list" />);
-    const group = screen.getByRole('group', { name: '项目流程' });
-    expect(group.previousElementSibling?.getAttribute('aria-label')).toBe('项目视图');
-    const buttons = [...group.querySelectorAll('button')];
-    expect(buttons.map(b => b.textContent)).toEqual(['全部', '产品开发', '客户定制', '软研', 'CBB']);
-    expect(buttons[0].getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('group', { name: '项目流程' })).toBeNull();
     const ids = () => [...container.querySelectorAll('[data-open-proj]')].map(el => el.getAttribute('data-open-proj'));
+    const selectFlow = (label: string) => {
+      fireEvent.click(container.querySelector<HTMLButtonElement>('[data-filter="flow"]')!);
+      const opt = screen.getByRole('option', { name: new RegExp(`^${label}`) });
+      fireEvent.click(opt);
+      fireEvent.keyDown(opt, { key: 'Escape' });
+    };
+    const clearFlow = () => {
+      fireEvent.click(container.querySelector<HTMLButtonElement>('[data-filter="flow"]')!);
+      fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
+      fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
+    };
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
     expect(ids()).toEqual(['sw-20', 'code', 'custom', 'product']);
     fireEvent.click(screen.getByRole('checkbox', { name: '选择 样例 20' }));
     expect(container.querySelector('.rd-project-tools')).toBeTruthy();
-    fireEvent.click(buttons[3]);
+    selectFlow('软研');
     expect(ids()).toEqual(software.slice(0, 20).map(p => p.id));
     expect(container.querySelector('.rd-project-tools')).toBeNull();
-    for (const [i, id] of [[4, 'code'], [2, 'custom'], [1, 'product']] as const) {
-      fireEvent.click(buttons[i]);
+    for (const [label, id] of [['CBB', 'code'], ['客户定制', 'custom'], ['产品开发', 'product']] as const) {
+      selectFlow(label);
       expect(ids()).toEqual([id]);
     }
+    clearFlow();
     rerender(<List tab="board" />);
     expect(screen.queryByRole('group', { name: '项目流程' })).toBeNull();
     expect(container.querySelectorAll('.rm-card')).toHaveLength(24);
@@ -256,27 +264,32 @@ it.each(flowCases)('keeps %s headers, filter and column options in sync even wit
   const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
   const standard = headers();
   const core = standard.slice(0, 6);
-  fireEvent.click(screen.getByRole('button', { name: flow }));
+  const selectFlow = (label: string) => {
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-filter="flow"]')!);
+    const opt = screen.getByRole('option', { name: new RegExp(`^${label}`) });
+    fireEvent.click(opt);
+    fireEvent.keyDown(opt, { key: 'Escape' });
+  };
+  selectFlow(flow);
   expect(container.querySelector('[data-slot="record-collection-empty"]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '阶段' }));
   const options = await screen.findAllByRole('option');
   expect(options.map(option => option.textContent)).toEqual(labels.map(label => label + '0'));
   fireEvent.keyDown(options[0], { key: 'Escape' });
-  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
   const checks = await screen.findAllByRole('menuitemcheckbox');
   expect(checks.map(item => item.textContent)).toEqual([...core, ...labels]);
   fireEvent.click(checks[core.length]);
   expect(checks[core.length].getAttribute('aria-checked')).toBe('false');
   fireEvent.keyDown(checks[0], { key: 'Escape' });
-  fireEvent.click(screen.getByRole('button', { name: '产品开发' }));
+  selectFlow('产品开发');
   expect(headers()).toEqual(standard);
-  fireEvent.click(screen.getByRole('button', { name: flow }));
-  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  selectFlow(flow);
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
   const checksAgain = await screen.findAllByRole('menuitemcheckbox');
   expect(checksAgain[core.length].getAttribute('aria-checked')).toBe('false');
-  fireEvent.keyDown(checksAgain[0], { key: 'Escape' });
-  fireEvent.click(screen.getByRole('button', { name: '重置视图' }));
-  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  fireEvent.click(screen.getByRole('menuitem', { name: '恢复默认列' }));
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
   const checksReset = await screen.findAllByRole('menuitemcheckbox');
   expect(checksReset.every(item => item.getAttribute('aria-checked') === 'true')).toBe(true);
 });
@@ -296,10 +309,21 @@ it('uses template keys and labels, keeps shared filters and drops incompatible o
   ];
   const { container } = render(<ProjectsView {...viewProps()} ovTpl="ALL" projects={projects}
     workflows={{ sw: { stages: [], hidden_dummy: 0, nodes } }} />);
+  const selectFlow = (label: string) => {
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-filter="flow"]')!);
+    const opt = screen.getByRole('option', { name: new RegExp(`^${label}`) });
+    fireEvent.click(opt);
+    fireEvent.keyDown(opt, { key: 'Escape' });
+  };
+  const clearFlow = () => {
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-filter="flow"]')!);
+    fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
+    fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
+  };
   const button = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   const ids = () => Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'));
   expect(container.querySelectorAll('[data-stage-header]')).toHaveLength(7);
-  button('软研');
+  selectFlow('软研');
   for (const row of container.querySelectorAll<HTMLTableRowElement>('tbody tr')) {
     expect(Array.from(row.cells, cell => cell.textContent).slice(7)).toEqual(['已通过', '进行中', '不适用', '未开始', '—']);
     expect(row.querySelector('.rd-review')?.getAttribute('data-tone')).toBe('ok');
@@ -310,19 +334,19 @@ it('uses template keys and labels, keeps shared filters and drops incompatible o
   fireEvent.click(design);
   fireEvent.keyDown(design, { key: 'Escape' });
   expect(ids()).toEqual(['sw']);
-  button('CBB');
+  selectFlow('CBB');
   expect(ids()).toEqual(['cb']);
-  button('软研');
+  selectFlow('软研');
   expect(ids()).toEqual(['sw', 'sw2']);
   button('阶段');
   const charter = screen.getByRole('option', { name: /立项/ });
   fireEvent.click(charter);
   fireEvent.keyDown(charter, { key: 'Escape' });
   expect(ids()).toEqual(['sw2']);
-  button('CBB');
+  selectFlow('CBB');
   expect(ids()).toEqual([]);
-  button('客户定制');
-  button('全部');
+  selectFlow('客户定制');
+  clearFlow();
   expect(ids()).toEqual(['sw', 'sw2', 'cb']);
 });
 
@@ -567,7 +591,7 @@ it('keeps seven stage summaries across presets and folds old PVT gates into pilo
     projects={[project, { ...project, id: 'other', ln: '', source: 'meegle' }]}
     workflows={{ [project.id]: { ...workflows[project.id], nodes: gates } }} />);
   const headers = () => Array.from(container.querySelectorAll('thead th'), th => th.textContent).slice(1);
-  const core = ['项目', '产品线', '项目类别', '阶段', '负责人', '计划发布与延期'];
+  const core = ['项目', '产品线', '项目状态', '阶段', '负责人', '计划发布与延期'];
   expect(headers()).toEqual([...core, '立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP', '预审']);
   const [first, second] = container.querySelectorAll('tbody tr');
   expect(first!.children[1]!.textContent).toBe(project.n);
@@ -576,16 +600,14 @@ it('keeps seven stage summaries across presets and folds old PVT gates into pilo
   expect(container.querySelector('tbody small, tbody [data-project-source]')).toBeNull();
   fireEvent.click(first!.children[2]!);
   expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(project);
-  const openMenu = () => fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  const openMenu = () => fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
   openMenu();
   expect((await screen.findByRole('menuitemcheckbox', { name: '项目' })).getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '产品线' }));
   expect(headers()).not.toContain('产品线');
   expect(headers()[0]).toBe('项目');
-  fireEvent.click(screen.getByRole('menuitem', { name: '核心台账' }));
-  expect(headers()).toEqual([...core, '预审']);
-  openMenu();
-  fireEvent.click(await screen.findByRole('menuitem', { name: '全部列' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: '恢复默认列' }));
+  expect(headers()).toContain('产品线');
   expect(headers()).toContain('试产PVT');
   expect(first!.querySelector('[title^="试产PVT"]')?.getAttribute('title')).toContain('已完成 0/1');
   expect(first!.querySelector('[title^="验证DVT"]')?.getAttribute('title')).toContain('已完成 0/2');

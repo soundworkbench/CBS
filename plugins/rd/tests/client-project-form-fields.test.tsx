@@ -288,9 +288,9 @@ describe('Issue #171 Client UI: Product Line, Project Manager Combobox, Project 
     expect(screen.getByText('延期 12 天')).toBeTruthy();
     expect(screen.queryByText('延期 30 天')).toBeNull();
 
-    // Toggle 仅看公司级重点 -> only PRJ-KEY-1 remains
-    const toggle = screen.getByRole('switch');
-    fireEvent.click(toggle);
+    // No standalone 仅看公司级重点 switch; use 公司级重点 preset view -> only PRJ-KEY-1 remains
+    expect(screen.queryByRole('switch')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^公司级重点/ }));
     expect(screen.getByText('数采公司级重点项目')).toBeTruthy();
     expect(screen.queryByText('声像已结项项目')).toBeNull();
     expect(screen.queryByText('存量旧产品线项目')).toBeNull();

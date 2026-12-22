@@ -86,12 +86,11 @@ it('keeps the shell menu visible and the roadmap full width throughout a cold /r
   expect(title.querySelector('h1')?.textContent).toBe('项目清单');
   const tabs = title.nextElementSibling!;
   expect(tabs.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('项目视图');
-  expect(tabs.querySelector('[data-slot="data-card"] [role="tabpanel"][data-state="active"] [data-slot="collection-view"][data-mode="list"] [data-slot="record-collection-empty"]')).toBeTruthy();
+  expect(tabs.querySelector('[data-slot="data-card"]')).toBeNull();
+  expect(tabs.querySelector('[role="tabpanel"][data-state="active"] [data-slot="collection-view"][data-mode="list"] [data-slot="record-collection-empty"]')).toBeTruthy();
   fireEvent.mouseDown(tabs.querySelector('[data-ptab="gantt"]')!, {button:0});
-  await screen.findByRole('region', {name:'项目甘特图'});
-  const scroll = app.querySelector('.ops-main .ops-content .rm-scroll')!;
-  expect(getComputedStyle(scroll).overflowX).toBe('auto');
-  expect(getComputedStyle(scroll.querySelector('.rm-canvas')!).minWidth).toBe('100%');
+  expect(await screen.findByRole('button', { name: '今天' })).toBeTruthy();
+  expect(tabs.querySelector('[role="tabpanel"][data-state="active"] [data-slot="collection-view"] [data-slot="record-collection-empty"]')).toBeTruthy();
   await act(async () => {
     container.querySelector('aside')!.dataset.collapsed = 'true';
     slot.setAttribute('data-collapsed', 'true');

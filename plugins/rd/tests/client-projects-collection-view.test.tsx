@@ -229,14 +229,15 @@ describe('ProjectsView CollectionView pilot', () => {
     // Test project excluded by default
     expect(ids()).toEqual(['R-OPEN', 'R-DELAY', 'R-WARN', 'R-DONE']);
 
-    // Include test projects via 范围 facet
-    fireEvent.click(screen.getByRole('button', { name: '范围' }));
+    // Include test projects via + 筛选 -> 包含范围
+    fireEvent.click(screen.getByRole('button', { name: '添加筛选' }));
+    fireEvent.click(screen.getByRole('option', { name: /包含范围/ }));
     fireEvent.click(screen.getByRole('option', { name: /含测试项目/ }));
     expect(ids()).toContain('R-TEST');
     fireEvent.keyDown(screen.getByRole('option', { name: /含测试项目/ }), { key: 'Escape' });
 
-    // Filter by 延期阻塞 risk
-    fireEvent.click(screen.getByRole('button', { name: '状态/风险' }));
+    // Filter by 延期阻塞 risk via 进展/风险
+    fireEvent.click(screen.getByRole('button', { name: '进展/风险' }));
     fireEvent.click(screen.getByRole('option', { name: /延期阻塞/ }));
     expect(ids()).toEqual(['R-DELAY']);
 
@@ -244,6 +245,111 @@ describe('ProjectsView CollectionView pilot', () => {
     fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
     fireEvent.click(screen.getByRole('option', { name: /已完结/ }));
     expect(ids()).toEqual(['R-DONE']);
+  });
+
+  it('enforces the 6 CollectionView standardization rules across list, gantt, board and weekly tabs', async () => {
+    const projects = [
+      makeProject({ id: 'N-PDP', n: '产品开发重点项目', lv: '公司级', tpl: '产品开发流程' }),
+      makeProject({ id: 'N-SW', n: '软研项目', lv: '产品线级', tpl: '软研流程', st: '设计' }),
+      makeProject({ id: 'N-TEST', n: '测试项目', tst: 1 }),
+    ];
+
+    function TabHarness() {
+      const [tab, setTab] = useState<'list' | 'gantt' | 'board' | 'weekly'>('list');
+      const [filters, setFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
+      const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
+      const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
+      const [ovShowTest, setOvShowTest] = useState(false);
+      return (
+        <ProjectsView
+          projects={projects}
+          roadmap={[]}
+          workflows={{}}
+          projTab={tab}
+          rmLevel={rmLevel}
+          ovTpl={ovTpl}
+          ovShowTest={ovShowTest}
+          listFilters={filters}
+          onListFiltersChange={setFilters}
+          onChangeProjTab={setTab}
+          onChangeRmLevel={setRmLevel}
+          onChangeOvTpl={setOvTpl}
+          onChangeOvShowTest={setOvShowTest}
+          onClickProjectRow={vi.fn()}
+        />
+      );
+    }
+
+    const { container } = render(<TabHarness />);
+
+    // 1. No standalone flow pill bar; 项目类型 is the 1st pinned facet filter; 包含范围 is unpinned with only 含测试项目.
+    expect(container.querySelector('.rd-project-flows')).toBeNull();
+    expect(screen.queryByRole('group', { name: '项目流程' })).toBeNull();
+    const pinnedTriggers = Array.from(container.querySelectorAll<HTMLButtonElement>('.sw-cv-toolbar .sw-facet-trigger'));
+    expect(pinnedTriggers.map(el => el.dataset.filter)).toEqual(['flow', 'lines', 'categories', 'stage', 'status']);
+    expect(pinnedTriggers.map(el => el.textContent?.trim())).toEqual(['项目类型', '产研线', '项目状态', '阶段', '进展/风险']);
+
+    fireEvent.click(screen.getByRole('button', { name: '项目类型' }));
+    const flowOpts = screen.getAllByRole('option').map(o => o.textContent);
+    expect(flowOpts).toEqual(['产品开发1', '客户定制0', '软研1', 'CBB0']);
+    fireEvent.click(screen.getByRole('option', { name: /软研/ }));
+    expect(Array.from(container.querySelectorAll('[data-open-proj]'), el => el.getAttribute('data-open-proj'))).toEqual(['N-SW']);
+    fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
+    fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
+
+    fireEvent.click(screen.getByRole('button', { name: '添加筛选' }));
+    expect(screen.getByRole('option', { name: /项目级别/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: /包含范围/ }));
+    const scopeOpts = screen.getAllByRole('option').map(o => o.textContent);
+    expect(scopeOpts).toEqual(['含测试项目1']);
+    expect(scopeOpts.join('')).not.toContain('仅产品开发');
+    fireEvent.keyDown(screen.getAllByRole('option')[0]!, { key: 'Escape' });
+
+    // 2. Field naming alignment: 项目状态 in header and DisplayMenu sort options (no 项目类别 / 状态/风险).
+    const thTexts = Array.from(container.querySelectorAll('thead th'), th => th.textContent);
+    expect(thTexts).toContain('项目状态');
+    expect(thTexts).not.toContain('项目类别');
+
+    // 3. No 仅看公司级重点 switch anywhere.
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(container.textContent).not.toContain('仅看公司级重点');
+
+    // 4. No legacy buttons; native DisplayMenu handles sort + columns with locked 项目 column.
+    expect(screen.queryByRole('button', { name: '显示列' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '收起筛选' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '展开筛选' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '重置视图' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('button', { name: '显示' }), { key: 'Enter' });
+    expect(await screen.findByRole('menuitemradio', { name: '项目状态' })).toBeTruthy();
+    expect(screen.queryByRole('menuitemradio', { name: '项目类别' })).toBeNull();
+    const projectCol = screen.getByRole('menuitemcheckbox', { name: '项目' });
+    expect(projectCol.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: '产品线' }));
+    expect(Array.from(container.querySelectorAll('thead th'), th => th.textContent)).not.toContain('产品线');
+    fireEvent.click(screen.getByRole('menuitem', { name: '恢复默认列' }));
+    expect(Array.from(container.querySelectorAll('thead th'), th => th.textContent)).toContain('产品线');
+
+    // 5. No outer WorkbenchDataCard wrapper.
+    expect(container.querySelector('[data-slot="data-card"]')).toBeNull();
+
+    // 6. Unified CollectionView toolbar across gantt and board tabs (zero legacy WorkbenchDataTableToolbar).
+    expect(container.querySelector('[data-slot="table-toolbar"]')).toBeNull();
+    fireEvent.keyDown(screen.getByRole('tab', { name: '甘特图' }), { key: 'Enter' });
+    await screen.findByRole('region', { name: '项目甘特图' });
+    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="table-toolbar"]')).toBeNull();
+    expect(container.querySelector('[data-slot="data-card"]')).toBeNull();
+    expect(container.querySelector('[data-ledger-footer="true"]')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByRole('group', { name: '展开层级' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: '时间轴缩放' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '今天' })).toBeTruthy();
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: '看板' }), { key: 'Enter' });
+    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="table-toolbar"]')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByRole('button', { name: '今天' })).toBeNull();
   });
 
   it('isolates detail drawer draft state across project switches and guards loading/error states', () => {
