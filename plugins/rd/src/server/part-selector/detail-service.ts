@@ -2,7 +2,7 @@ import { productModels, modelDocument } from '../plm/product-model';
 import { vaultVisibility } from '../plm/vault-access';
 import type { Database } from '@nocobase/database';
 import { PROVIDER_LABELS, type PartDetail, type PartDocument, type PartProvider } from '../../shared/part-selector';
-import { companyParameters, companyPart, PART_FIELDS } from './company-search';
+import { companyCleansedSpecs, companyParameters, companyPart, PART_FIELDS } from './company-search';
 import { PartSelectorError, selectRows, type Row } from './db';
 import { AVL_STATUSES, catalogEnum, catalogId, catalogManufacturer, normalizeMpn, objects } from './projection';
 import { DELETE_EXPIRED_PART_CACHE, storedPublicPrices } from './external-cache';
@@ -41,8 +41,9 @@ export async function getPartDetail(
   if (!base) throw new PartSelectorError(404, 'PART_NOT_FOUND', '未找到物料');
 
   const visibility = vaultVisibility(roles);
-  const [parameters, genealogy, documents, candidates, changes, pricing] = await Promise.all([
+  const [parameters, cleansed, genealogy, documents, candidates, changes, pricing] = await Promise.all([
     companyParameters(db, [sapCode]),
+    companyCleansedSpecs(db, [sapCode]),
     loadWhereUsed(db, sapCode),
     selectRows(db, `
       SELECT file_id, file_name, file_category, version, mime_type, note
@@ -67,7 +68,7 @@ export async function getPartDetail(
     FROM rd_rma_feedbacks WHERE product_sap_code = ANY($codes::varchar[])
     ORDER BY rma_code DESC LIMIT 80`, { codes: [sapCode, ...genealogy.whereUsed.map((parent) => parent.sapCode)] });
   const files = documents.filter(visibility.accepts).map(fileProjection).filter((doc) => doc.id);
-  const part = companyPart({ ...base, reuse_count: genealogy.whereUsed.length }, parameters.get(sapCode));
+  const part = companyPart({ ...base, reuse_count: genealogy.whereUsed.length }, parameters.get(sapCode), cleansed.get(sapCode));
   part.publicTierPrices = pricing;
   const avl = [
     ...objects(base.avl_json).map((supplier) => ({

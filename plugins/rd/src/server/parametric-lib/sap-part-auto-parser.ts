@@ -7,8 +7,11 @@ import type {
 import { PARAM_CATEGORY_NAME_MAP } from './catalog-seed';
 import {
   decodeStructuredMpn,
+  MACHINING_TOOL,
   parseFastenerParams,
   parseNonElectronicParams,
+  stainlessMaterial,
+  THREAD_LENGTH,
   type DecodedMpnResult,
 } from './mpn-decoders';
 import { parseSiValue } from './si-unit-parser';
@@ -61,7 +64,7 @@ function detectMpn(text: string, decoded: DecodedMpnResult | null, explicitMpn?:
   for (const token of text.match(/[a-z0-9]+(?:[._+/-][a-z0-9]+)*/gi) ?? []) {
     const model = token.replace(/^(?:MCU|IC|LDO|ADC|DAC|DSP|FPGA)-/i, '')
       .replace(/-(?:ST|TI|ADI|NXP|YAGEO|MURATA)$/i, '');
-    if (/^[A-Z]{1,8}\d[A-Z0-9._+/-]{2,55}$/i.test(model) && !/^(?:SUS304|SUS316|UL94V0|IP6[78]|X[567]R|[A-Z]\dR-)/i.test(model)) {
+    if (/^[A-Z]{1,8}\d[A-Z0-9._+/-]{2,55}$/i.test(model) && !stainlessMaterial(model) && !/^(?:UL94V0|IP6[78]|X[567]R|[A-Z]\dR-)/i.test(model)) {
       return model.toUpperCase();
     }
   }
@@ -71,7 +74,7 @@ function detectMpn(text: string, decoded: DecodedMpnResult | null, explicitMpn?:
     const subParts = seg.split('-').filter(Boolean);
     for (const part of subParts) {
       if (part.length >= 6 && part.length <= 32 && /[A-Z]/i.test(part) && /\d/.test(part)) {
-        if (!/^(?:SUS304|SUS316|100MHZ|600R|X7R|X5R|C0G|NP0|IP67|IP68|UL94|FR4)$/i.test(part)) {
+        if (!stainlessMaterial(part) && !/^(?:100MHZ|600R|X7R|X5R|C0G|NP0|IP67|IP68|UL94|FR4)$/i.test(part)) {
           if (!/^\d+(?:\.\d+)?(?:PF|NF|UF|MF|UH|NH|MH|OHM|KOHM|MOHM|MHZ|KHZ|GHZ|MV|KV|MA|MW|MM|V|W|A|R|K|M)$/i.test(part)) {
             return part;
           }
@@ -83,6 +86,7 @@ function detectMpn(text: string, decoded: DecodedMpnResult | null, explicitMpn?:
 }
 
 function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: string): ParamCategoryCode | null {
+  if (MACHINING_TOOL.test(text) && (!hint || hint === 'fastener_mech')) return null;
   if (hint && PARAM_CATEGORY_NAME_MAP[hint]) {
     return hint as ParamCategoryCode;
   }
@@ -99,7 +103,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
   }
   if (/磁珠|电感|inductor|ferrite|\d+(?:\.\d+)?[unm]h\b|\d+r@100mhz/i.test(lower)) return 'inductor';
   if (/晶振|晶体振荡器|tcxo|vcxo|oscillator|crystal/i.test(text)) return 'crystal_osc';
-  if (/螺钉|螺丝|螺母|螺柱|铜柱|垫片|垫圈|平垫|弹垫|螺栓|紧固件|fastener|(?<![A-Za-z0-9])m(?:1\.4|1\.6|2\.5|10|12|[234568])\s*[*×x]\s*\d+/i.test(text)) {
+  if (/螺钉|螺丝|螺母|螺柱|铜柱|垫片|垫圈|平垫|弹垫|螺栓|紧固件|fastener/i.test(text) || THREAD_LENGTH.test(text)) {
     return 'fastener_mech';
   }
   if (/连接器|排针|排母|接插件|线束|插座|座子|type-?c|fpc|ffc|rj45|航空插头|connector|\b\d+\s*[*×x]\s*\d+p\b/i.test(text)) {
@@ -114,9 +118,9 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
   if (/运放|放大器|adc|dac|ldo|dc-?dc|基准源|电源ic|稳压芯片/i.test(text)) return 'analog_ic';
   if (/二极管|三极管|mos管|nmos|pmos|tvs|esd|肖特基|稳压管/i.test(text)) return 'diode_mos';
   if (/pcba|pcb|裸板|印制板|电路板/i.test(text)) return 'pcb_board';
-  if (/包装|安全箱|仪器箱|eva|纸箱|彩盒|防静电袋|标签|铭牌|贴纸|条码|标贴|导热垫|泡棉|珍珠棉/i.test(text)) return 'packaging_aux';
+  if (/包装|安全箱|仪器箱|\b(?:EVA|EPE)\b|纸箱|彩盒|防静电袋|标签|铭牌|贴纸|条码|标贴|导热垫|泡棉|珍珠棉/i.test(text)) return 'packaging_aux';
   if (/注塑|塑胶|硅胶|密封圈|o型圈|护套|pc\+abs|tpu|pom/i.test(text)) return 'molded_plastic';
-  if (/机加|cnc|铝合金|外壳|腔体|支架|6061|7075|不锈钢|SUS304|SUS316|钣金|压铸|法兰|黄铜|阳极氧化|喷砂|电泳/i.test(text)) {
+  if (/机加|cnc|铝合金|外壳|腔体|支架|6061|7075|不锈钢|钣金|压铸|法兰|黄铜|阳极氧化|喷砂|电泳/i.test(text) || stainlessMaterial(text)) {
     return 'enclosure_machined';
   }
 

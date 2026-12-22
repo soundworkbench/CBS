@@ -43,6 +43,20 @@ interface CategorySpec {
   params: RawParamDef[];
 }
 
+const machinedMaterials = ['6061 铝合金', '7075 铝合金', 'SUS304 不锈钢', 'SUS316 不锈钢', '黄铜 H59', '钛合金 TC4'];
+const fastenerMaterials = ['SUS304 不锈钢', 'SUS316 不锈钢', '碳钢镀锌', '碳钢发黑', '碳钢', '黄铜', '尼龙', '铝合金'];
+const packagingTypes = ['仪器安全箱', 'EVA 内衬', '彩盒/纸箱', '防静电袋', '导热垫片/硅脂', '标签/铭牌'];
+const additionalGrades = ['201', '303', '316L', '430'].map(grade => `SUS${grade} 不锈钢`);
+
+// Existing installations seed missing keys only. Extend unchanged defaults without rewriting custom templates.
+export function effectiveEnumOptions(category: string, key: string, options: string[]): string[] {
+  const previous = key === 'material' && category === 'enclosure_machined' ? machinedMaterials
+    : key === 'material' && category === 'fastener_mech' ? fastenerMaterials
+    : key === 'aux_type' && category === 'packaging_aux' ? packagingTypes : undefined;
+  if (!previous || previous.length !== options.length || !previous.every((v, i) => options[i] === v)) return options;
+  return [...previous, ...(key === 'material' ? additionalGrades : ['珍珠棉/EPE'])];
+}
+
 const CATEGORY_SPECS: readonly CategorySpec[] = [
   // ==================== 1. Passive (5) ====================
   {
@@ -67,6 +81,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
       { key: 'voltage_v', label: '额定电压', type: 'number_si', unit: 'V', units: ['V'], required: true },
       { key: 'dielectric', label: '介质材质', type: 'enum', options: ['C0G/NP0', 'X7R', 'X5R', 'X7S', 'X6S', 'Y5V'] },
       { key: 'tolerance_pct', label: '容值精度', type: 'number_si', unit: '%', units: ['%'] },
+      { key: 'tolerance_f', label: '容值绝对容差', type: 'number_si', unit: 'F', units: ['pF'] },
       { key: 'package_case', label: '封装尺寸', type: 'enum', options: ['0201', '0402', '0603', '0805', '1206', '1210', '1812'], required: true },
     ],
   },
@@ -236,7 +251,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
     name: '机加结构件',
     group: 'mechanical',
     params: [
-      { key: 'material', label: '基材牌号', type: 'enum', options: ['6061 铝合金', '7075 铝合金', 'SUS304 不锈钢', 'SUS316 不锈钢', '黄铜 H59', '钛合金 TC4'], required: true },
+      { key: 'material', label: '基材牌号', type: 'enum', options: machinedMaterials, required: true },
       { key: 'surface_finish', label: '表面处理', type: 'enum', options: ['本色阳极氧化', '黑色阳极氧化', '喷砂硬质氧化', '喷砂', '电泳', '化学镀镍', '钝化/本色'] },
       { key: 'tolerance_mm', label: '关键加工公差', type: 'number_si', unit: 'mm', units: ['mm'] },
       { key: 'length_mm', label: '外形主尺寸', type: 'number_si', unit: 'mm', units: ['mm'] },
@@ -260,7 +275,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
     params: [
       { key: 'thread_spec', label: '螺纹规格', type: 'enum', options: ['M1.4', 'M1.6', 'M2', 'M2.5', 'M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12'], required: true },
       { key: 'length_mm', label: '公称长度', type: 'number_si', unit: 'mm', units: ['mm'], required: true },
-      { key: 'material', label: '材质/表面', type: 'enum', options: ['SUS304 不锈钢', 'SUS316 不锈钢', '碳钢镀锌', '碳钢发黑', '碳钢', '黄铜', '尼龙', '铝合金'] },
+      { key: 'material', label: '材质/表面', type: 'enum', options: fastenerMaterials },
       { key: 'head_type', label: '头型/形式', type: 'enum', options: ['盘头十字', '沉头十字', '内六角圆柱头', '滚花手拧', '铜柱/螺母', '垫圈'] },
     ],
   },
@@ -280,7 +295,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
     name: '包装/辅材',
     group: 'mechanical',
     params: [
-      { key: 'aux_type', label: '辅材类型', type: 'enum', options: ['仪器安全箱', 'EVA 内衬', '彩盒/纸箱', '防静电袋', '导热垫片/硅脂', '标签/铭牌'], required: true },
+      { key: 'aux_type', label: '辅材类型', type: 'enum', options: packagingTypes, required: true },
       { key: 'length_mm', label: '主尺寸', type: 'number_si', unit: 'mm', units: ['mm'] },
       { key: 'is_esd_safe', label: '防静电 ESD 合规', type: 'boolean' },
     ],
@@ -308,7 +323,7 @@ export const PARAM_TEMPLATE_SEEDS: readonly ParamTemplateSeedItem[] = CATEGORY_S
       data_type: p.type,
       base_unit: p.unit ?? '',
       display_units_json: p.units ? [...p.units] : p.unit ? [p.unit] : [],
-      enum_options_json: p.options ? [...p.options] : [],
+      enum_options_json: p.options ? effectiveEnumOptions(cat.code, p.key, [...p.options]) : [],
       is_required: Boolean(p.required),
       sort_order: (idx + 1) * 10,
     })),

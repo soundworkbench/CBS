@@ -5,6 +5,7 @@ import { runPgSelect } from '../sap-plm-service';
 import { audit, cleanText, code, fail, positive, readPart, type Actor } from '../plm-media/common';
 import { parseSapPartText } from '../parametric-lib/sap-part-auto-parser';
 import { parseSiValue } from '../parametric-lib/si-unit-parser';
+import { effectiveEnumOptions } from '../parametric-lib/catalog-seed';
 import { evaluate, extractLookupCandidate, searchKey } from './candidates';
 import { parameter, type CatalogItem, type Parameter } from './providers/mapping';
 import { publicItem, type Catalog } from './lookup';
@@ -81,23 +82,38 @@ export async function insertDraft(db: Database, tx: unknown, actor: Actor, part:
   return { ...publicItem(row), id: Number(row.id) };
 }
 
+function widthPackage(value: string) {
+  const match = /^([1-9]\d{0,2})-(SOIC|SOP|SSOP|TSSOP|MSOP)\s*\((\d\.\d{2,4})"\s*,\s*(\d{1,2}(?:\.\d{1,3})?)\s*mm\s+Width\)$/i.exec(value);
+  if (!match) return;
+  const [, pins, family, inches, mm] = match;
+  if (+pins < 2 || +pins % 2 || +mm <= 0 || +inches <= 0 || Math.abs(+inches * 25.4 - +mm) > 0.05) return;
+  return `${family.toUpperCase()}-${pins}`;
+}
+
 async function publishParameters(db: Database, tx: unknown, sap: string, spec: CatalogItem, name: string, confidence: number) {
   const category = parseSapPartText({ name: spec.category_path + ' ' + name, spec: spec.spec_normalized }).category_code
     ?? spec.taxonomy_standard;
   const templates = await runPgSelect(db, 'SELECT * FROM rd_plm_param_templates WHERE category_code=$1', [category], tx);
   const keys = new Set<string>();
   for (const p of spec.parameters_json as Parameter[]) {
-    const key = searchKey(p) ?? standardKey(p, spec);
+    const mapped = searchKey(p) ?? standardKey(p, spec);
+    // Store absolute tolerances in farads so percentage filters cannot match them.
+    const absolute = mapped === 'tolerance_pct' && (category === 'capacitor_mlcc' || category === 'capacitor_elec')
+      && /^±\s*\d+(?:\.\d+)?\s*pF$/.test(p.valueText);
+    const key = absolute ? 'tolerance_f' : mapped;
     if (keys.has(key)) fail(409, 'DUPLICATE_PARAMETER', '参数重复，请核对规格');
     keys.add(key);
     const template = templates.find(t => t.param_key === key);
     let value = p.valueText;
-    if (key === 'package_case') value = value.replace(/\s*\(\d{4} Metric\)$/i, '');
-    if (template?.data_type === 'enum' && template.enum_options_json.length && !template.enum_options_json.includes(value)) {
+    const widthCase = key === 'package_case' && spec.cleansing_source === 'digikey_v4' ? widthPackage(value) : undefined;
+    if (key === 'package_case') value = widthCase ?? value.replace(/\s*\(\d{4} Metric\)$/i, '');
+    const options = template?.data_type === 'enum' ? effectiveEnumOptions(category, key, template.enum_options_json) : [];
+    if (options.length && !options.includes(value) && !widthCase) {
       fail(409, 'INVALID_ENUM', '参数与分类模板不符');
     }
-    const si = template?.data_type === 'number_si' ? parseSiValue(value, template.base_unit) : null;
-    if (template?.data_type === 'number_si' && !si) fail(409, 'INVALID_UNIT', '参数单位不符');
+    const numeric = absolute || template?.data_type === 'number_si';
+    const si = numeric ? parseSiValue(value, absolute ? 'F' : template!.base_unit) : null;
+    if (numeric && !si) fail(409, 'INVALID_UNIT', '参数单位不符');
     // A confirmed key is protected from subsequent bulk auto-parsing, just like manual engineering data.
     const rows = await runPgSelect(db, `INSERT INTO rd_plm_part_params
       (sap_code,category_code,param_key,raw_display_value,numeric_base_value,unit,source,confidence,updated_by_name,
