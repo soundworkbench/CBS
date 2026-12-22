@@ -55,12 +55,14 @@ import {
   DATA_GAP_STATUS_LABELS,
   formatMoneyKOrGap,
   formatPctOrGap,
+  isForbiddenProductHubError,
   LIFECYCLE_KIND_LABELS,
   LIFECYCLE_STAGE_LABELS,
   PRODUCT_MATURITY_LABELS,
   useProductHubApi,
   VERSION_TRACK_LABELS,
   type DataGapRegistryListResponse,
+  type DataSourceState,
   type GrowthSummaryResponse,
   type ProductCatalogListResponse,
   type ProductDetailResponse,
@@ -77,6 +79,15 @@ import {
   ProductProjectLinksSection,
   ProductVersionsLedger,
 } from './ProductVersionsAndLinks';
+
+const INITIAL_SOURCE_STATE: DataSourceState = { status: 'idle', error: null };
+
+function classifySourceError(err: unknown, fallback: string): DataSourceState {
+  if (isForbiddenProductHubError(err)) {
+    return { status: 'forbidden', error: errorText(err, '当前角色无权查看该数据源') };
+  }
+  return { status: 'error', error: errorText(err, fallback) };
+}
 
 export const PRODUCT_DETAIL_TABS = [
   { key: 'overview', label: '概览' },
@@ -338,7 +349,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [plrReviews, setPlrReviews] = useState<PostLaunchReviewRecord[]>([]);
 
   // Requirements
-  const [reqLoading, setReqLoading] = useState(false);
+  const [reqState, setReqState] = useState<DataSourceState>(INITIAL_SOURCE_STATE);
+  const [reqRetryNonce, setReqRetryNonce] = useState(0);
   const [requirements, setRequirements] = useState<IpdRequirementRecord[]>([]);
 
   // BOM + Linked Docs
@@ -346,15 +358,25 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [bomLoading, setBomLoading] = useState(false);
   const [bomData, setBomData] = useState<PlmBomResponse | null>(null);
   const [bomLinkedDocs, setBomLinkedDocs] = useState<Record<string, BomLinkedDocsEntry>>({});
+  const [bomLinkedDocsState, setBomLinkedDocsState] = useState<DataSourceState>(INITIAL_SOURCE_STATE);
+  const [bomLinkedDocsRetryNonce, setBomLinkedDocsRetryNonce] = useState(0);
   const [bomError, setBomError] = useState<string | null>(null);
 
   // Changes (ECR / ECN)
-  const [changesLoading, setChangesLoading] = useState(false);
+  const [ecrState, setEcrState] = useState<DataSourceState>(INITIAL_SOURCE_STATE);
+  const [ecrRetryNonce, setEcrRetryNonce] = useState(0);
+  const [ecnState, setEcnState] = useState<DataSourceState>(INITIAL_SOURCE_STATE);
+  const [ecnRetryNonce, setEcnRetryNonce] = useState(0);
   const [ecrs, setEcrs] = useState<PlmEcr[]>([]);
   const [ecns, setEcns] = useState<PlmEcn[]>([]);
 
   // Quality & Compliance & EOL
-  const [qualityLoading, setQualityLoading] = useState(false);
+  const [qualityIssuesState, setQualityIssuesState] = useState<DataSourceState>(INITIAL_SOURCE_STATE);
+  const [qualityIssuesRetryNonce, setQualityIssuesRetryNonce] = useState(0);
+  const [projectIssuesState, setProjectIssuesState] = useState<DataSourceState>(INITIAL_SOURCE_STATE);
+  const [projectIssuesRetryNonce, setProjectIssuesRetryNonce] = useState(0);
+  const [certsState, setCertsState] = useState<DataSourceState>(INITIAL_SOURCE_STATE);
+  const [certsRetryNonce, setCertsRetryNonce] = useState(0);
   const [qualityIssues, setQualityIssues] = useState<PlmQualityIssue[]>([]);
   const [projectIssues, setProjectIssues] = useState<IpdIssueRecord[]>([]);
   const [certs, setCerts] = useState<PlmComplianceCert[]>([]);
@@ -652,36 +674,47 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   useEffect(() => {
     if (activeTab !== 'requirements' || !product) return;
     let cancelled = false;
-    setReqLoading(true);
+    setReqState({ status: 'loading', error: null });
     const linkedIds = Array.from(new Set(projectLinks.map((l) => l.project_work_item_id)));
     const calls = [
-      ...linkedIds.map((wid) =>
-        api.listIpdRequirements({ projectId: wid }).catch(() => ({ items: [], total: 0 })),
-      ),
-      api
-        .listIpdRequirements({ q: product.product_code })
-        .catch(() => ({ items: [], total: 0 })),
+      ...linkedIds.map((wid) => api.listIpdRequirements({ projectId: wid })),
+      api.listIpdRequirements({ q: product.product_code }),
     ];
-    Promise.all(calls)
-      .then((results) => {
-        if (cancelled) return;
-        const dedup = new Map<string, IpdRequirementRecord>();
-        for (const res of results) {
-          for (const item of res.items ?? []) {
+    Promise.allSettled(calls).then((settled) => {
+      if (cancelled) return;
+      const dedup = new Map<string, IpdRequirementRecord>();
+      let fulfilledCount = 0;
+      let forbiddenErr: unknown = null;
+      let otherErr: unknown = null;
+      for (const res of settled) {
+        if (res.status === 'fulfilled') {
+          fulfilledCount += 1;
+          for (const item of res.value.items ?? []) {
             dedup.set(String(item.id), item);
           }
+        } else if (isForbiddenProductHubError(res.reason)) {
+          forbiddenErr ??= res.reason;
+        } else {
+          otherErr ??= res.reason;
         }
-        setRequirements(Array.from(dedup.values()));
-      })
-      .finally(() => {
-        if (!cancelled) setReqLoading(false);
-      });
+      }
+      setRequirements(Array.from(dedup.values()));
+      if (otherErr) {
+        setReqState(classifySourceError(otherErr, '产品关联需求加载失败'));
+      } else if (forbiddenErr) {
+        setReqState(classifySourceError(forbiddenErr, '当前角色无权查看产品关联需求'));
+      } else if (fulfilledCount > 0) {
+        setReqState({ status: 'ready', error: null });
+      } else {
+        setReqState({ status: 'ready', error: null });
+      }
+    });
     return () => {
       cancelled = true;
     };
-  }, [activeTab, product, projectLinks, api]);
+  }, [activeTab, product, projectLinks, reqRetryNonce, api]);
 
-  // Tab 6: BOM + Single-batch Linked Docs (plmBom + plmBomLinkedDocs)
+  // Tab 6a: BOM structure (plmBom)
   useEffect(() => {
     if (activeTab !== 'bom' || !product) return;
     const bomKey = selectedVersion?.bom_key ?? undefined;
@@ -690,11 +723,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     if (!bomKey && !targetMaterial) {
       setBomData(null);
       setBomLinkedDocs({});
+      setBomLinkedDocsState(INITIAL_SOURCE_STATE);
       return;
     }
     let cancelled = false;
     setBomLoading(true);
     setBomError(null);
+    setBomLinkedDocs({});
+    setBomLinkedDocsState(INITIAL_SOURCE_STATE);
     api
       .getPlmBom({
         bomKey,
@@ -702,33 +738,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         productId: targetMaterial,
         maxDepth: 4,
       })
-      .then(async (res) => {
+      .then((res) => {
         if (cancelled) return;
         setBomData(res);
-        const sapCodes = Array.from(
-          new Set(
-            [
-              product.primary_sap_code,
-              res?.bom?.material,
-              ...(res?.rows ?? []).map((r) => r.sap),
-            ].filter((s): s is string => Boolean(s && s.trim())),
-          ),
-        );
-        if (sapCodes.length > 0) {
-          const linkedRes = await api
-            .getBomLinkedDocs(sapCodes)
-            .catch(() => ({ items: [], bySapCode: {}, requestedCount: 0 }));
-          if (!cancelled) {
-            setBomLinkedDocs(linkedRes.bySapCode ?? {});
-          }
-        } else {
-          setBomLinkedDocs({});
-        }
       })
       .catch((err) => {
         if (cancelled) return;
         setBomData(null);
         setBomLinkedDocs({});
+        setBomLinkedDocsState(INITIAL_SOURCE_STATE);
         setBomError(errorText(err, '当前版本尚未关联有效 BOM 结构'));
       })
       .finally(() => {
@@ -739,16 +757,51 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     };
   }, [activeTab, product, selectedVersion, api]);
 
-  // Tab 7: Changes (ECR + ECN)
+  // Tab 6b: Single-batch Linked Docs (plmBomLinkedDocs) — independent state & retry
+  useEffect(() => {
+    if (activeTab !== 'bom' || !product || !bomData) return;
+    const sapCodes = Array.from(
+      new Set(
+        [
+          product.primary_sap_code,
+          bomData?.bom?.material,
+          ...(bomData?.rows ?? []).map((r) => r.sap),
+        ].filter((s): s is string => Boolean(s && s.trim())),
+      ),
+    );
+    if (sapCodes.length === 0) {
+      setBomLinkedDocs({});
+      setBomLinkedDocsState({ status: 'ready', error: null });
+      return;
+    }
+    let cancelled = false;
+    setBomLinkedDocs({});
+    setBomLinkedDocsState({ status: 'loading', error: null });
+    api
+      .getBomLinkedDocs(sapCodes)
+      .then((linkedRes) => {
+        if (cancelled) return;
+        setBomLinkedDocs(linkedRes.bySapCode ?? {});
+        setBomLinkedDocsState({ status: 'ready', error: null });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setBomLinkedDocs({});
+        setBomLinkedDocsState(classifySourceError(err, '关联受控图档与防爆锁状态加载失败'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, product, bomData, bomLinkedDocsRetryNonce, api]);
+
+  // Tab 7a: Changes (ECR) — independent state & retry
   useEffect(() => {
     if (activeTab !== 'changes' || !product) return;
     let cancelled = false;
-    setChangesLoading(true);
-    Promise.all([
-      api.listPlmEcrs().catch(() => ({ items: [], total: 0 })),
-      api.listPlmEcns().catch(() => ({ items: [], total: 0 })),
-    ])
-      .then(([ecrRes, ecnRes]) => {
+    setEcrState({ status: 'loading', error: null });
+    api
+      .listPlmEcrs()
+      .then((ecrRes) => {
         if (cancelled) return;
         const matchedEcrs = (ecrRes.items ?? []).filter((e) =>
           matchesProductScope(
@@ -760,6 +813,28 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             scopeTokens,
           ),
         );
+        setEcrs(matchedEcrs);
+        setEcrState({ status: 'ready', error: null });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setEcrs([]);
+        setEcrState(classifySourceError(err, '工程变更申请（ECR）加载失败'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, product, scopeTokens, ecrRetryNonce, api]);
+
+  // Tab 7b: Changes (ECN) — independent state & retry
+  useEffect(() => {
+    if (activeTab !== 'changes' || !product) return;
+    let cancelled = false;
+    setEcnState({ status: 'loading', error: null });
+    api
+      .listPlmEcns()
+      .then((ecnRes) => {
+        if (cancelled) return;
         const matchedEcns = (ecnRes.items ?? []).filter((e) =>
           matchesProductScope(
             [
@@ -771,61 +846,113 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             scopeTokens,
           ),
         );
-        setEcrs(matchedEcrs);
         setEcns(matchedEcns);
+        setEcnState({ status: 'ready', error: null });
       })
-      .finally(() => {
-        if (!cancelled) setChangesLoading(false);
+      .catch((err) => {
+        if (cancelled) return;
+        setEcns([]);
+        setEcnState(classifySourceError(err, '工程变更单（ECN）加载失败'));
       });
     return () => {
       cancelled = true;
     };
-  }, [activeTab, product, scopeTokens, api]);
+  }, [activeTab, product, scopeTokens, ecnRetryNonce, api]);
 
-  // Tab 8: Quality + Compliance Certs + Linked Project Defects + EOL Readiness
+  // Tab 8a: PLM Quality Issues — independent state & retry
   useEffect(() => {
     if (activeTab !== 'quality' || !product) return;
     let cancelled = false;
-    setQualityLoading(true);
-    const linkedIds = Array.from(new Set(projectLinks.map((l) => l.project_work_item_id)));
-    Promise.all([
-      api
-        .listPlmQualityIssues(
-          product.primary_sap_code ? { material: product.primary_sap_code } : {},
-        )
-        .catch(() => ({ items: [], total: 0, openCount: 0, criticalOpenCount: 0 })),
-      api
-        .listPlmCerts(product.primary_sap_code ? { material: product.primary_sap_code } : {})
-        .catch(() => ({ items: [], total: 0, validCount: 0, expiringSoonCount: 0, expiredCount: 0 })),
-      ...linkedIds.map((wid) =>
-        api.listIpdIssues({ projectId: wid }).catch(() => ({ items: [], total: 0 })),
-      ),
-    ])
-      .then(([qRes, cRes, ...issueResults]) => {
+    setQualityIssuesState({ status: 'loading', error: null });
+    api
+      .listPlmQualityIssues(
+        product.primary_sap_code ? { material: product.primary_sap_code } : {},
+      )
+      .then((qRes) => {
         if (cancelled) return;
         const scopedQuality = (qRes.items ?? []).filter((q) =>
           matchesProductScope([q.material, q.projectWorkItemId, q.title], scopeTokens),
         );
-        const scopedCerts = (cRes.items ?? []).filter((c) =>
-          matchesProductScope([c.material, c.productName], scopeTokens),
-        );
-        const dedupIssues = new Map<string, IpdIssueRecord>();
-        for (const res of issueResults) {
-          for (const item of res.items ?? []) {
-            dedupIssues.set(String(item.id), item);
-          }
-        }
         setQualityIssues(scopedQuality);
-        setCerts(scopedCerts);
-        setProjectIssues(Array.from(dedupIssues.values()));
+        setQualityIssuesState({ status: 'ready', error: null });
       })
-      .finally(() => {
-        if (!cancelled) setQualityLoading(false);
+      .catch((err) => {
+        if (cancelled) return;
+        setQualityIssues([]);
+        setQualityIssuesState(classifySourceError(err, 'PLM 质量问题加载失败'));
       });
     return () => {
       cancelled = true;
     };
-  }, [activeTab, product, projectLinks, scopeTokens, api]);
+  }, [activeTab, product, scopeTokens, qualityIssuesRetryNonce, api]);
+
+  // Tab 8b: Compliance Certs — independent state & retry
+  useEffect(() => {
+    if (activeTab !== 'quality' || !product) return;
+    let cancelled = false;
+    setCertsState({ status: 'loading', error: null });
+    api
+      .listPlmCerts(product.primary_sap_code ? { material: product.primary_sap_code } : {})
+      .then((cRes) => {
+        if (cancelled) return;
+        const scopedCerts = (cRes.items ?? []).filter((c) =>
+          matchesProductScope([c.material, c.productName], scopeTokens),
+        );
+        setCerts(scopedCerts);
+        setCertsState({ status: 'ready', error: null });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setCerts([]);
+        setCertsState(classifySourceError(err, '合规认证与防爆证书加载失败'));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, product, scopeTokens, certsRetryNonce, api]);
+
+  // Tab 8c: Linked Project Defects — independent state & retry
+  useEffect(() => {
+    if (activeTab !== 'quality' || !product) return;
+    const linkedIds = Array.from(new Set(projectLinks.map((l) => l.project_work_item_id)));
+    if (linkedIds.length === 0) {
+      setProjectIssues([]);
+      setProjectIssuesState({ status: 'ready', error: null });
+      return;
+    }
+    let cancelled = false;
+    setProjectIssuesState({ status: 'loading', error: null });
+    Promise.allSettled(linkedIds.map((wid) => api.listIpdIssues({ projectId: wid }))).then(
+      (settled) => {
+        if (cancelled) return;
+        const dedupIssues = new Map<string, IpdIssueRecord>();
+        let forbiddenErr: unknown = null;
+        let otherErr: unknown = null;
+        for (const res of settled) {
+          if (res.status === 'fulfilled') {
+            for (const item of res.value.items ?? []) {
+              dedupIssues.set(String(item.id), item);
+            }
+          } else if (isForbiddenProductHubError(res.reason)) {
+            forbiddenErr ??= res.reason;
+          } else {
+            otherErr ??= res.reason;
+          }
+        }
+        setProjectIssues(Array.from(dedupIssues.values()));
+        if (otherErr) {
+          setProjectIssuesState(classifySourceError(otherErr, '关联项目缺陷/客诉加载失败'));
+        } else if (forbiddenErr) {
+          setProjectIssuesState(classifySourceError(forbiddenErr, '当前角色无权查看关联项目缺陷/客诉'));
+        } else {
+          setProjectIssuesState({ status: 'ready', error: null });
+        }
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, product, projectLinks, projectIssuesRetryNonce, api]);
 
   // Tab 9: Growth summary (includeFinancials strictly follows canViewBusinessFinancials)
   useEffect(() => {
@@ -1461,70 +1588,114 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   汇总自显式绑定研发项目（{projectLinks.length} 个）及产品改进需求
                 </div>
               </div>
-              <StatusPill tone="info">共 {requirements.length} 条需求</StatusPill>
+              {reqState.status === 'loading' || reqState.status === 'idle' ? (
+                <StatusPill tone="neutral">加载中…</StatusPill>
+              ) : reqState.status === 'forbidden' ? (
+                <StatusPill tone="warn">
+                  {requirements.length > 0
+                    ? `部分无权查看（已加载 ${requirements.length} 条）`
+                    : '无权查看'}
+                </StatusPill>
+              ) : reqState.status === 'error' ? (
+                <StatusPill tone="danger">
+                  {requirements.length > 0
+                    ? `未核实 · 加载失败（已加载 ${requirements.length} 条）`
+                    : '未核实 · 加载失败'}
+                </StatusPill>
+              ) : (
+                <StatusPill tone="info">共 {requirements.length} 条需求</StatusPill>
+              )}
             </div>
-            {reqLoading ? (
+            {reqState.status === 'loading' ? (
               <WorkbenchLoading message="正在汇总产品及关联项目需求…" />
-            ) : requirements.length === 0 ? (
-              <WorkbenchEmpty message="当前产品及显式绑定项目下暂无需求记录" />
             ) : (
-              <Table aria-label="产品需求列表">
-                <thead>
-                  <tr>
-                    <th>需求标题</th>
-                    <th>来源项目</th>
-                    <th>优先级</th>
-                    <th>状态</th>
-                    <th>负责人</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {requirements.map((req) => {
-                    const reqProjectId = req.projectId;
-                    const linkedProj = reqProjectId
-                      ? linkedProjects.find((p) => p.work_item_id === reqProjectId)
-                      : undefined;
-                    const projLabel = reqProjectId
-                      ? formatProjectDisplayName(reqProjectId, linkedProj?.name)
-                      : '产品直接需求';
-                    return (
-                      <tr key={req.id}>
-                        <td>
-                          <strong>{req.title}</strong>
-                          {req.reqCode && !isInternalSyncCode(req.reqCode) && (
-                            <div className="rd-ph-code-mono">{req.reqCode}</div>
-                          )}
-                        </td>
-                        <td>
-                          {reqProjectId && onOpenProject ? (
-                            <button
-                              type="button"
-                              className="rd-ph-row-link"
-                              onClick={() => onOpenProject(reqProjectId)}
-                            >
-                              {projLabel}
-                            </button>
-                          ) : (
-                            <span>{projLabel}</span>
-                          )}
-                        </td>
-                        <td>
-                          <StatusPill tone={req.priority === 'P0' ? 'danger' : 'info'}>
-                            {req.priority}
-                          </StatusPill>
-                        </td>
-                        <td>
-                          {(() => {
-                            const reqSt = resolveStatusMeta(REQ_STATUS_ZH, req.status);
-                            return <StatusPill tone={reqSt.tone}>{reqSt.label}</StatusPill>;
-                          })()}
-                        </td>
-                        <td>{req.ownerName || '待分配'}</td>
+              <>
+                {reqState.status === 'forbidden' && (
+                  <div className="rd-ph-callout" role="status" data-source-state="requirements:forbidden">
+                    <StatusPill tone="warn">无权查看</StatusPill>
+                    <span className="rd-ph-card-sub">
+                      {reqState.error || '当前角色无权查看产品关联需求'}
+                    </span>
+                  </div>
+                )}
+                {reqState.status === 'error' && (
+                  <div className="rd-ph-callout" role="alert" data-source-state="requirements:error">
+                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                    <span className="rd-ph-card-sub">
+                      {reqState.error || '产品关联需求加载失败'}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-retry-source="requirements"
+                      onClick={() => setReqRetryNonce((n) => n + 1)}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                )}
+                {requirements.length > 0 ? (
+                  <Table aria-label="产品需求列表">
+                    <thead>
+                      <tr>
+                        <th>需求标题</th>
+                        <th>来源项目</th>
+                        <th>优先级</th>
+                        <th>状态</th>
+                        <th>负责人</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </Table>
+                    </thead>
+                    <tbody>
+                      {requirements.map((req) => {
+                        const reqProjectId = req.projectId;
+                        const linkedProj = reqProjectId
+                          ? linkedProjects.find((p) => p.work_item_id === reqProjectId)
+                          : undefined;
+                        const projLabel = reqProjectId
+                          ? formatProjectDisplayName(reqProjectId, linkedProj?.name)
+                          : '产品直接需求';
+                        return (
+                          <tr key={req.id}>
+                            <td>
+                              <strong>{req.title}</strong>
+                              {req.reqCode && !isInternalSyncCode(req.reqCode) && (
+                                <div className="rd-ph-code-mono">{req.reqCode}</div>
+                              )}
+                            </td>
+                            <td>
+                              {reqProjectId && onOpenProject ? (
+                                <button
+                                  type="button"
+                                  className="rd-ph-row-link"
+                                  onClick={() => onOpenProject(reqProjectId)}
+                                >
+                                  {projLabel}
+                                </button>
+                              ) : (
+                                <span>{projLabel}</span>
+                              )}
+                            </td>
+                            <td>
+                              <StatusPill tone={req.priority === 'P0' ? 'danger' : 'info'}>
+                                {req.priority}
+                              </StatusPill>
+                            </td>
+                            <td>
+                              {(() => {
+                                const reqSt = resolveStatusMeta(REQ_STATUS_ZH, req.status);
+                                return <StatusPill tone={reqSt.tone}>{reqSt.label}</StatusPill>;
+                              })()}
+                            </td>
+                            <td>{req.ownerName || '待分配'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </Table>
+                ) : reqState.status === 'ready' ? (
+                  <WorkbenchEmpty message="当前产品及显式绑定项目下暂无需求记录" />
+                ) : null}
+              </>
             )}
           </div>
         )}
@@ -1642,131 +1813,180 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             ) : !bomData || bomData.rows.length === 0 ? (
               <WorkbenchEmpty message="该版本暂无已同步 BOM 明细行" />
             ) : (
-              <div className="rd-ph-fusion-wrap">
-                <Table className="rd-ph-fusion-table" aria-label="产品版本 BOM 结构与图档">
-                  <thead>
-                    <tr>
-                      <th>物料号</th>
-                      <th>物料名称</th>
-                      <th>用量</th>
-                      <th>关联受控图档</th>
-                      <th>防爆锁状态</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(() => {
-                      const bomGuides = computeBomTreeGuides(bomData.rows);
-                      return bomData.rows.map((row, idx) => {
-                        const guide = bomGuides[idx]!;
-                        const docInfo = bomLinkedDocs[row.sap];
-                        const filesCount = docInfo?.files.length ?? 0;
-                        const releasedCount = docInfo?.signoffSummary.releasedCount ?? 0;
-                        const inSignoffCount = docInfo?.signoffSummary.inSignoffCount ?? 0;
-                        const hasExLock = Boolean(docInfo?.hasActiveExLock);
-                        const firstLock = docInfo?.exGuardLocks[0];
-                        const handleJumpBom = () => {
-                          if (onNavigatePlmBom) {
-                            onNavigatePlmBom({
-                              bomKey: selectedVersion?.bom_key ?? bomData?.bom?.bomKey ?? null,
-                              material: row.sap,
-                              plant: selectedVersion?.bom_plant ?? bomData?.bom?.plant ?? null,
-                            });
-                          } else {
-                            navigateToPath(`/plm/plm/bom?productId=${encodeURIComponent(row.sap)}`);
-                          }
-                        };
-                        return (
-                          <tr
-                            key={`${row.sap}-${idx}`}
-                            data-bom-sap={row.sap}
-                            data-clickable="true"
-                            onClick={handleJumpBom}
-                          >
-                            <td className="tree-cell">
-                              <div className="tree-guides" aria-hidden="true">
-                                {guide.passThroughs.map((pass) => (
-                                  <span
-                                    key={pass.depth}
-                                    className="tree-guide-pass"
-                                    style={{ left: `${pass.left}px` }}
-                                  />
-                                ))}
-                                {guide.elbow && (
-                                  <span
-                                    className="tree-guide-elbow"
-                                    style={{
-                                      left: `${guide.elbow.left}px`,
-                                      width: `${guide.elbow.width}px`,
-                                    }}
-                                  />
-                                )}
-                                {guide.stemLeft !== null && (
-                                  <span
-                                    className="tree-guide-stem"
-                                    style={{ left: `${guide.stemLeft}px` }}
-                                  />
-                                )}
-                              </div>
-                              <div
-                                className="tree-content"
-                                style={{ paddingLeft: `${guide.contentPadLeft}px` }}
-                              >
-                                <button
-                                  type="button"
-                                  className="rd-ph-row-link rd-ph-code-mono"
-                                  data-jump-bom-sap={row.sap}
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    handleJumpBom();
-                                  }}
-                                >
-                                  <span>{row.sap}</span>
-                                  <ExternalLink size={11} aria-hidden="true" />
-                                </button>
-                              </div>
-                            </td>
-                            <td>{row.part?.name ?? row.note ?? '—'}</td>
-                            <td>
-                              {row.qty} {row.unit}
-                            </td>
-                            <td>
-                              <div className="rd-ph-meta-chips">
-                                {filesCount > 0 ? (
-                                  <StatusPill tone="info">
-                                    <FileText size={11} aria-hidden="true" /> {filesCount} 份图档
-                                  </StatusPill>
-                                ) : (
-                                  <StatusPill tone="neutral">无图档</StatusPill>
-                                )}
-                                {releasedCount > 0 && (
-                                  <StatusPill tone="ok">已签发 {releasedCount}</StatusPill>
-                                )}
-                                {inSignoffCount > 0 && (
-                                  <StatusPill tone="warn">签审中 {inSignoffCount}</StatusPill>
-                                )}
-                              </div>
-                            </td>
-                            <td>
-                              {hasExLock ? (
-                                <div className="rd-ph-meta-chips">
-                                  <StatusPill tone="danger">
-                                    <ShieldAlert size={11} aria-hidden="true" /> 防爆禁替锁
-                                  </StatusPill>
-                                  {firstLock?.certNo && (
-                                    <span className="rd-ph-code-mono">{firstLock.certNo}</span>
+              <>
+                {bomLinkedDocsState.status === 'forbidden' && (
+                  <div className="rd-ph-callout" role="status" data-source-state="bom-linked-docs:forbidden">
+                    <StatusPill tone="warn">无权查看</StatusPill>
+                    <span className="rd-ph-card-sub">
+                      {bomLinkedDocsState.error || '当前角色无权查看关联受控图档与防爆锁状态'}
+                    </span>
+                  </div>
+                )}
+                {bomLinkedDocsState.status === 'error' && (
+                  <div className="rd-ph-callout" role="alert" data-source-state="bom-linked-docs:error">
+                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                    <span className="rd-ph-card-sub">
+                      {bomLinkedDocsState.error || '关联受控图档与防爆锁状态加载失败'}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-retry-source="bom-linked-docs"
+                      onClick={() => setBomLinkedDocsRetryNonce((n) => n + 1)}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                )}
+                <div className="rd-ph-fusion-wrap">
+                  <Table className="rd-ph-fusion-table" aria-label="产品版本 BOM 结构与图档">
+                    <thead>
+                      <tr>
+                        <th>物料号</th>
+                        <th>物料名称</th>
+                        <th>用量</th>
+                        <th>关联受控图档</th>
+                        <th>防爆锁状态</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(() => {
+                        const bomGuides = computeBomTreeGuides(bomData.rows);
+                        return bomData.rows.map((row, idx) => {
+                          const guide = bomGuides[idx]!;
+                          const hasConfirmedDocEntry =
+                            bomLinkedDocsState.status === 'ready' &&
+                            Object.prototype.hasOwnProperty.call(bomLinkedDocs, row.sap);
+                          const docInfo = hasConfirmedDocEntry ? bomLinkedDocs[row.sap] : undefined;
+                          const filesCount = docInfo?.files.length ?? 0;
+                          const releasedCount = docInfo?.signoffSummary.releasedCount ?? 0;
+                          const inSignoffCount = docInfo?.signoffSummary.inSignoffCount ?? 0;
+                          const hasExLock = Boolean(docInfo?.hasActiveExLock);
+                          const firstLock = docInfo?.exGuardLocks[0];
+                          const handleJumpBom = () => {
+                            if (onNavigatePlmBom) {
+                              onNavigatePlmBom({
+                                bomKey: selectedVersion?.bom_key ?? bomData?.bom?.bomKey ?? null,
+                                material: row.sap,
+                                plant: selectedVersion?.bom_plant ?? bomData?.bom?.plant ?? null,
+                              });
+                            } else {
+                              navigateToPath(`/plm/plm/bom?productId=${encodeURIComponent(row.sap)}`);
+                            }
+                          };
+                          return (
+                            <tr
+                              key={`${row.sap}-${idx}`}
+                              data-bom-sap={row.sap}
+                              data-clickable="true"
+                              onClick={handleJumpBom}
+                            >
+                              <td className="tree-cell">
+                                <div className="tree-guides" aria-hidden="true">
+                                  {guide.passThroughs.map((pass) => (
+                                    <span
+                                      key={pass.depth}
+                                      className="tree-guide-pass"
+                                      style={{ left: `${pass.left}px` }}
+                                    />
+                                  ))}
+                                  {guide.elbow && (
+                                    <span
+                                      className="tree-guide-elbow"
+                                      style={{
+                                        left: `${guide.elbow.left}px`,
+                                        width: `${guide.elbow.width}px`,
+                                      }}
+                                    />
+                                  )}
+                                  {guide.stemLeft !== null && (
+                                    <span
+                                      className="tree-guide-stem"
+                                      style={{ left: `${guide.stemLeft}px` }}
+                                    />
                                   )}
                                 </div>
-                              ) : (
-                                <StatusPill tone="neutral">无锁</StatusPill>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      });
-                    })()}
-                  </tbody>
-                </Table>
-              </div>
+                                <div
+                                  className="tree-content"
+                                  style={{ paddingLeft: `${guide.contentPadLeft}px` }}
+                                >
+                                  <button
+                                    type="button"
+                                    className="rd-ph-row-link rd-ph-code-mono"
+                                    data-jump-bom-sap={row.sap}
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      handleJumpBom();
+                                    }}
+                                  >
+                                    <span>{row.sap}</span>
+                                    <ExternalLink size={11} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </td>
+                              <td>{row.part?.name ?? row.note ?? '—'}</td>
+                              <td>
+                                {row.qty} {row.unit}
+                              </td>
+                              <td>
+                                <div className="rd-ph-meta-chips">
+                                  {bomLinkedDocsState.status === 'loading' ||
+                                  bomLinkedDocsState.status === 'idle' ? (
+                                    <StatusPill tone="neutral">核实中…</StatusPill>
+                                  ) : bomLinkedDocsState.status === 'forbidden' ? (
+                                    <StatusPill tone="warn">无权查看</StatusPill>
+                                  ) : bomLinkedDocsState.status === 'error' ? (
+                                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                                  ) : !hasConfirmedDocEntry ? (
+                                    <StatusPill tone="warn">未核实</StatusPill>
+                                  ) : filesCount > 0 ? (
+                                    <>
+                                      <StatusPill tone="info">
+                                        <FileText size={11} aria-hidden="true" /> {filesCount} 份图档
+                                      </StatusPill>
+                                      {releasedCount > 0 && (
+                                        <StatusPill tone="ok">已签发 {releasedCount}</StatusPill>
+                                      )}
+                                      {inSignoffCount > 0 && (
+                                        <StatusPill tone="warn">签审中 {inSignoffCount}</StatusPill>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <StatusPill tone="neutral">无图档</StatusPill>
+                                  )}
+                                </div>
+                              </td>
+                              <td>
+                                {bomLinkedDocsState.status === 'loading' ||
+                                bomLinkedDocsState.status === 'idle' ? (
+                                  <StatusPill tone="neutral">核实中…</StatusPill>
+                                ) : bomLinkedDocsState.status === 'forbidden' ? (
+                                  <StatusPill tone="warn">无权查看</StatusPill>
+                                ) : bomLinkedDocsState.status === 'error' ? (
+                                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                                ) : !hasConfirmedDocEntry ? (
+                                  <StatusPill tone="warn">未核实</StatusPill>
+                                ) : hasExLock ? (
+                                  <div className="rd-ph-meta-chips">
+                                    <StatusPill tone="danger">
+                                      <ShieldAlert size={11} aria-hidden="true" /> 防爆禁替锁
+                                    </StatusPill>
+                                    {firstLock?.certNo && (
+                                      <span className="rd-ph-code-mono">{firstLock.certNo}</span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <StatusPill tone="neutral">无锁</StatusPill>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
+                    </tbody>
+                  </Table>
+                </div>
+              </>
             )}
           </div>
         )}
@@ -1777,10 +1997,40 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <div className="rd-ph-card">
               <div className="rd-ph-card-head">
                 <h3 className="rd-ph-card-title">工程变更申请（ECR）</h3>
-                <StatusPill tone="info">{ecrs.length} 条</StatusPill>
+                {ecrState.status === 'loading' || ecrState.status === 'idle' ? (
+                  <StatusPill tone="neutral">加载中…</StatusPill>
+                ) : ecrState.status === 'forbidden' ? (
+                  <StatusPill tone="warn">无权查看</StatusPill>
+                ) : ecrState.status === 'error' ? (
+                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                ) : (
+                  <StatusPill tone="info">{ecrs.length} 条</StatusPill>
+                )}
               </div>
-              {changesLoading ? (
+              {ecrState.status === 'loading' ? (
                 <WorkbenchLoading message="正在加载产品相关 ECR…" />
+              ) : ecrState.status === 'forbidden' ? (
+                <div className="rd-ph-callout" role="status" data-source-state="plm-ecrs:forbidden">
+                  <StatusPill tone="warn">无权查看</StatusPill>
+                  <span className="rd-ph-card-sub">
+                    {ecrState.error || '当前角色无权查看工程变更申请（ECR）'}
+                  </span>
+                </div>
+              ) : ecrState.status === 'error' ? (
+                <div className="rd-ph-callout" role="alert" data-source-state="plm-ecrs:error">
+                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                  <span className="rd-ph-card-sub">
+                    {ecrState.error || '工程变更申请（ECR）加载失败'}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-retry-source="plm-ecrs"
+                    onClick={() => setEcrRetryNonce((n) => n + 1)}
+                  >
+                    重试
+                  </Button>
+                </div>
               ) : ecrs.length === 0 ? (
                 <WorkbenchEmpty message="当前产品暂无关联 ECR 记录" />
               ) : (
@@ -1844,10 +2094,40 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <div className="rd-ph-card">
               <div className="rd-ph-card-head">
                 <h3 className="rd-ph-card-title">工程变更单（ECN）</h3>
-                <StatusPill tone="info">{ecns.length} 条</StatusPill>
+                {ecnState.status === 'loading' || ecnState.status === 'idle' ? (
+                  <StatusPill tone="neutral">加载中…</StatusPill>
+                ) : ecnState.status === 'forbidden' ? (
+                  <StatusPill tone="warn">无权查看</StatusPill>
+                ) : ecnState.status === 'error' ? (
+                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                ) : (
+                  <StatusPill tone="info">{ecns.length} 条</StatusPill>
+                )}
               </div>
-              {changesLoading ? (
+              {ecnState.status === 'loading' ? (
                 <WorkbenchLoading message="正在加载产品相关 ECN…" />
+              ) : ecnState.status === 'forbidden' ? (
+                <div className="rd-ph-callout" role="status" data-source-state="plm-ecns:forbidden">
+                  <StatusPill tone="warn">无权查看</StatusPill>
+                  <span className="rd-ph-card-sub">
+                    {ecnState.error || '当前角色无权查看工程变更单（ECN）'}
+                  </span>
+                </div>
+              ) : ecnState.status === 'error' ? (
+                <div className="rd-ph-callout" role="alert" data-source-state="plm-ecns:error">
+                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                  <span className="rd-ph-card-sub">
+                    {ecnState.error || '工程变更单（ECN）加载失败'}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-retry-source="plm-ecns"
+                    onClick={() => setEcnRetryNonce((n) => n + 1)}
+                  >
+                    重试
+                  </Button>
+                </div>
               ) : ecns.length === 0 ? (
                 <WorkbenchEmpty message="当前产品暂无关联 ECN 记录" />
               ) : (
@@ -1928,191 +2208,331 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <div className="rd-ph-kv-item">
                   <span className="rd-ph-kv-label">未闭环质量问题</span>
                   <span className="rd-ph-kv-val">
-                    {qualityIssues.filter((i) => i.status !== 'closed').length} 项
+                    {qualityIssuesState.status === 'loading' ||
+                    qualityIssuesState.status === 'idle' ? (
+                      '加载中…'
+                    ) : qualityIssuesState.status === 'forbidden' ? (
+                      <StatusPill tone="warn">无权查看</StatusPill>
+                    ) : qualityIssuesState.status === 'error' ? (
+                      <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                    ) : (
+                      `${qualityIssues.filter((i) => i.status !== 'closed').length} 项`
+                    )}
                   </span>
                 </div>
                 <div className="rd-ph-kv-item">
                   <span className="rd-ph-kv-label">关联项目缺陷/客诉</span>
-                  <span className="rd-ph-kv-val">{projectIssues.length} 项</span>
+                  <span className="rd-ph-kv-val">
+                    {projectIssuesState.status === 'loading' ||
+                    projectIssuesState.status === 'idle' ? (
+                      '加载中…'
+                    ) : projectIssuesState.status === 'forbidden' ? (
+                      <StatusPill tone="warn">无权查看</StatusPill>
+                    ) : projectIssuesState.status === 'error' ? (
+                      <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                    ) : (
+                      `${projectIssues.length} 项`
+                    )}
+                  </span>
                 </div>
               </div>
             </div>
 
-            {qualityLoading ? (
-              <WorkbenchLoading message="正在加载质量问题、关联缺陷与合规认证…" />
-            ) : (
-              <div className="rd-ph-grid-2">
-                <div className="rd-ph-card">
-                  <div className="rd-ph-card-head">
-                    <h3 className="rd-ph-card-title">产品质量问题与项目缺陷</h3>
+            <div className="rd-ph-grid-2">
+              <div className="rd-ph-card">
+                <div className="rd-ph-card-head">
+                  <h3 className="rd-ph-card-title">产品质量问题与项目缺陷</h3>
+                  {qualityIssuesState.status === 'loading' ||
+                  qualityIssuesState.status === 'idle' ||
+                  projectIssuesState.status === 'loading' ||
+                  projectIssuesState.status === 'idle' ? (
+                    <StatusPill tone="neutral">加载中…</StatusPill>
+                  ) : qualityIssuesState.status === 'ready' &&
+                    projectIssuesState.status === 'ready' ? (
                     <StatusPill tone="warn">
                       {qualityIssues.length + projectIssues.length} 项
                     </StatusPill>
-                  </div>
-                  {qualityIssues.length === 0 && projectIssues.length === 0 ? (
-                    <WorkbenchEmpty message="当前产品暂无质量问题或关联缺陷" />
+                  ) : qualityIssuesState.status === 'forbidden' &&
+                    projectIssuesState.status === 'forbidden' ? (
+                    <StatusPill tone="warn">无权查看</StatusPill>
+                  ) : qualityIssues.length + projectIssues.length > 0 ? (
+                    <StatusPill tone="warn">
+                      部分未核实（已加载 {qualityIssues.length + projectIssues.length} 项）
+                    </StatusPill>
+                  ) : qualityIssuesState.status === 'error' ||
+                    projectIssuesState.status === 'error' ? (
+                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
                   ) : (
-                    <Table aria-label="产品质量与缺陷列表">
-                      <thead>
-                        <tr>
-                          <th>问题标题</th>
-                          <th>来源</th>
-                          <th>严重度</th>
-                          <th>状态</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {qualityIssues.map((q) => {
-                          const qSt = resolveStatusMeta(ISSUE_STATUS_ZH, q.status);
-                          const jumpQuality = () => {
-                            if (q.projectWorkItemId && onOpenProject) {
-                              onOpenProject(q.projectWorkItemId);
-                            } else {
-                              navigateToPath(
-                                `/plm/plm/quality?q=${encodeURIComponent(q.issueNo || q.title)}`,
-                              );
-                            }
-                          };
-                          return (
-                            <tr
-                              key={`q-${q.issueNo}`}
-                              style={{ cursor: 'pointer' }}
-                              onClick={jumpQuality}
-                            >
-                              <td>
-                                <button
-                                  type="button"
-                                  className="rd-ph-row-link"
-                                  data-jump-quality-issue={q.issueNo}
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    jumpQuality();
-                                  }}
-                                >
-                                  <span>{q.title}</span>
-                                  <ExternalLink size={11} aria-hidden="true" />
-                                </button>
-                                {q.issueNo && !isInternalSyncCode(q.issueNo) && (
-                                  <div className="rd-ph-code-mono">{q.issueNo}</div>
-                                )}
-                              </td>
-                              <td>PLM 质量 ({q.stage})</td>
-                              <td>
-                                <StatusPill tone={q.severity === 'S0致命' ? 'danger' : 'warn'}>
-                                  {q.severity}
-                                </StatusPill>
-                              </td>
-                              <td>
-                                <StatusPill tone={qSt.tone}>{qSt.label}</StatusPill>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                        {projectIssues.map((iss) => {
-                          const issSt = resolveStatusMeta(ISSUE_STATUS_ZH, iss.status);
-                          const jumpIssue = () => {
-                            if (iss.projectId && onOpenProject) {
-                              onOpenProject(iss.projectId);
-                            } else {
-                              navigateToPath(
-                                `/plm/ipd/issues?q=${encodeURIComponent(iss.issueCode || iss.title)}`,
-                              );
-                            }
-                          };
-                          return (
-                            <tr
-                              key={`i-${iss.id}`}
-                              style={{ cursor: 'pointer' }}
-                              onClick={jumpIssue}
-                            >
-                              <td>
-                                <button
-                                  type="button"
-                                  className="rd-ph-row-link"
-                                  data-jump-project-issue={iss.issueCode || String(iss.id)}
-                                  onClick={(ev) => {
-                                    ev.stopPropagation();
-                                    jumpIssue();
-                                  }}
-                                >
-                                  <span>{iss.title}</span>
-                                  <ExternalLink size={11} aria-hidden="true" />
-                                </button>
-                                {iss.issueCode && !isInternalSyncCode(iss.issueCode) && (
-                                  <div className="rd-ph-code-mono">{iss.issueCode}</div>
-                                )}
-                              </td>
-                              <td>项目缺陷/客诉</td>
-                              <td>
-                                <StatusPill tone={iss.severity === 'S0' ? 'danger' : 'warn'}>
-                                  {iss.severity}
-                                </StatusPill>
-                              </td>
-                              <td>
-                                <StatusPill tone={issSt.tone}>{issSt.label}</StatusPill>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </Table>
+                    <StatusPill tone="warn">无权查看</StatusPill>
                   )}
                 </div>
-
-                <div className="rd-ph-card">
-                  <div className="rd-ph-card-head">
-                    <h3 className="rd-ph-card-title">合规认证与防爆证书</h3>
-                    <StatusPill tone="info">{certs.length} 张</StatusPill>
-                  </div>
-                  {certs.length === 0 ? (
-                    <WorkbenchEmpty message="当前产品暂无登记合规证书" />
-                  ) : (
-                    <Table aria-label="产品合规认证列表">
-                      <thead>
-                        <tr>
-                          <th>证书类型</th>
-                          <th>证书编号</th>
-                          <th>发证机构</th>
-                          <th>有效期</th>
-                          <th>状态</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {certs.map((c) => (
-                          <tr key={c.certNo}>
-                            <td className="rd-col-nowrap">
-                              <strong>{c.certType}</strong>
-                            </td>
-                            <td className="rd-col-nowrap">
-                              <span className="rd-ph-code-mono">{c.certNo}</span>
-                            </td>
-                            <td>{c.authority}</td>
-                            <td>{c.expiresAt}</td>
-                            <td>
-                              <StatusPill
-                                tone={
-                                  c.status === 'expired'
-                                    ? 'danger'
-                                    : c.status === 'expiring_soon'
-                                      ? 'warn'
-                                      : 'ok'
-                                }
-                              >
-                                {c.status === 'expired'
-                                  ? '已过期'
-                                  : c.status === 'expiring_soon'
-                                    ? `即将到期 (${c.daysRemaining}天)`
-                                    : '有效'}
-                              </StatusPill>
-                            </td>
+                {qualityIssuesState.status === 'loading' &&
+                projectIssuesState.status === 'loading' ? (
+                  <WorkbenchLoading message="正在加载质量问题与关联缺陷…" />
+                ) : (
+                  <>
+                    {qualityIssuesState.status === 'forbidden' && (
+                      <div
+                        className="rd-ph-callout"
+                        role="status"
+                        data-source-state="plm-quality-issues:forbidden"
+                      >
+                        <StatusPill tone="warn">无权查看</StatusPill>
+                        <span className="rd-ph-card-sub">
+                          PLM 质量问题：{qualityIssuesState.error || '当前角色无权查看'}
+                        </span>
+                      </div>
+                    )}
+                    {qualityIssuesState.status === 'error' && (
+                      <div
+                        className="rd-ph-callout"
+                        role="alert"
+                        data-source-state="plm-quality-issues:error"
+                      >
+                        <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                        <span className="rd-ph-card-sub">
+                          PLM 质量问题：{qualityIssuesState.error || '加载失败'}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-retry-source="plm-quality-issues"
+                          onClick={() => setQualityIssuesRetryNonce((n) => n + 1)}
+                        >
+                          重试
+                        </Button>
+                      </div>
+                    )}
+                    {projectIssuesState.status === 'forbidden' && (
+                      <div
+                        className="rd-ph-callout"
+                        role="status"
+                        data-source-state="project-issues:forbidden"
+                      >
+                        <StatusPill tone="warn">无权查看</StatusPill>
+                        <span className="rd-ph-card-sub">
+                          关联项目缺陷/客诉：{projectIssuesState.error || '当前角色无权查看'}
+                        </span>
+                      </div>
+                    )}
+                    {projectIssuesState.status === 'error' && (
+                      <div
+                        className="rd-ph-callout"
+                        role="alert"
+                        data-source-state="project-issues:error"
+                      >
+                        <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                        <span className="rd-ph-card-sub">
+                          关联项目缺陷/客诉：{projectIssuesState.error || '加载失败'}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          data-retry-source="project-issues"
+                          onClick={() => setProjectIssuesRetryNonce((n) => n + 1)}
+                        >
+                          重试
+                        </Button>
+                      </div>
+                    )}
+                    {qualityIssues.length > 0 || projectIssues.length > 0 ? (
+                      <Table aria-label="产品质量与缺陷列表">
+                        <thead>
+                          <tr>
+                            <th>问题标题</th>
+                            <th>来源</th>
+                            <th>严重度</th>
+                            <th>状态</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </Table>
+                        </thead>
+                        <tbody>
+                          {qualityIssues.map((q) => {
+                            const qSt = resolveStatusMeta(ISSUE_STATUS_ZH, q.status);
+                            const jumpQuality = () => {
+                              if (q.projectWorkItemId && onOpenProject) {
+                                onOpenProject(q.projectWorkItemId);
+                              } else {
+                                navigateToPath(
+                                  `/plm/plm/quality?q=${encodeURIComponent(q.issueNo || q.title)}`,
+                                );
+                              }
+                            };
+                            return (
+                              <tr
+                                key={`q-${q.issueNo}`}
+                                style={{ cursor: 'pointer' }}
+                                onClick={jumpQuality}
+                              >
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="rd-ph-row-link"
+                                    data-jump-quality-issue={q.issueNo}
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      jumpQuality();
+                                    }}
+                                  >
+                                    <span>{q.title}</span>
+                                    <ExternalLink size={11} aria-hidden="true" />
+                                  </button>
+                                  {q.issueNo && !isInternalSyncCode(q.issueNo) && (
+                                    <div className="rd-ph-code-mono">{q.issueNo}</div>
+                                  )}
+                                </td>
+                                <td>PLM 质量 ({q.stage})</td>
+                                <td>
+                                  <StatusPill tone={q.severity === 'S0致命' ? 'danger' : 'warn'}>
+                                    {q.severity}
+                                  </StatusPill>
+                                </td>
+                                <td>
+                                  <StatusPill tone={qSt.tone}>{qSt.label}</StatusPill>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {projectIssues.map((iss) => {
+                            const issSt = resolveStatusMeta(ISSUE_STATUS_ZH, iss.status);
+                            const jumpIssue = () => {
+                              if (iss.projectId && onOpenProject) {
+                                onOpenProject(iss.projectId);
+                              } else {
+                                navigateToPath(
+                                  `/plm/ipd/issues?q=${encodeURIComponent(iss.issueCode || iss.title)}`,
+                                );
+                              }
+                            };
+                            return (
+                              <tr
+                                key={`i-${iss.id}`}
+                                style={{ cursor: 'pointer' }}
+                                onClick={jumpIssue}
+                              >
+                                <td>
+                                  <button
+                                    type="button"
+                                    className="rd-ph-row-link"
+                                    data-jump-project-issue={iss.issueCode || String(iss.id)}
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      jumpIssue();
+                                    }}
+                                  >
+                                    <span>{iss.title}</span>
+                                    <ExternalLink size={11} aria-hidden="true" />
+                                  </button>
+                                  {iss.issueCode && !isInternalSyncCode(iss.issueCode) && (
+                                    <div className="rd-ph-code-mono">{iss.issueCode}</div>
+                                  )}
+                                </td>
+                                <td>项目缺陷/客诉</td>
+                                <td>
+                                  <StatusPill tone={iss.severity === 'S0' ? 'danger' : 'warn'}>
+                                    {iss.severity}
+                                  </StatusPill>
+                                </td>
+                                <td>
+                                  <StatusPill tone={issSt.tone}>{issSt.label}</StatusPill>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </Table>
+                    ) : qualityIssuesState.status === 'ready' &&
+                      projectIssuesState.status === 'ready' ? (
+                      <WorkbenchEmpty message="当前产品暂无质量问题或关联缺陷" />
+                    ) : null}
+                  </>
+                )}
+              </div>
+
+              <div className="rd-ph-card">
+                <div className="rd-ph-card-head">
+                  <h3 className="rd-ph-card-title">合规认证与防爆证书</h3>
+                  {certsState.status === 'loading' || certsState.status === 'idle' ? (
+                    <StatusPill tone="neutral">加载中…</StatusPill>
+                  ) : certsState.status === 'forbidden' ? (
+                    <StatusPill tone="warn">无权查看</StatusPill>
+                  ) : certsState.status === 'error' ? (
+                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                  ) : (
+                    <StatusPill tone="info">{certs.length} 张</StatusPill>
                   )}
                 </div>
+                {certsState.status === 'loading' ? (
+                  <WorkbenchLoading message="正在加载合规认证与防爆证书…" />
+                ) : certsState.status === 'forbidden' ? (
+                  <div className="rd-ph-callout" role="status" data-source-state="plm-certs:forbidden">
+                    <StatusPill tone="warn">无权查看</StatusPill>
+                    <span className="rd-ph-card-sub">
+                      {certsState.error || '当前角色无权查看合规认证与防爆证书'}
+                    </span>
+                  </div>
+                ) : certsState.status === 'error' ? (
+                  <div className="rd-ph-callout" role="alert" data-source-state="plm-certs:error">
+                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+                    <span className="rd-ph-card-sub">
+                      {certsState.error || '合规认证与防爆证书加载失败'}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-retry-source="plm-certs"
+                      onClick={() => setCertsRetryNonce((n) => n + 1)}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                ) : certs.length === 0 ? (
+                  <WorkbenchEmpty message="当前产品暂无登记合规证书" />
+                ) : (
+                  <Table aria-label="产品合规认证列表">
+                    <thead>
+                      <tr>
+                        <th>证书类型</th>
+                        <th>证书编号</th>
+                        <th>发证机构</th>
+                        <th>有效期</th>
+                        <th>状态</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {certs.map((c) => (
+                        <tr key={c.certNo}>
+                          <td className="rd-col-nowrap">
+                            <strong>{c.certType}</strong>
+                          </td>
+                          <td className="rd-col-nowrap">
+                            <span className="rd-ph-code-mono">{c.certNo}</span>
+                          </td>
+                          <td>{c.authority}</td>
+                          <td>{c.expiresAt}</td>
+                          <td>
+                            <StatusPill
+                              tone={
+                                c.status === 'expired'
+                                  ? 'danger'
+                                  : c.status === 'expiring_soon'
+                                    ? 'warn'
+                                    : 'ok'
+                              }
+                            >
+                              {c.status === 'expired'
+                                ? '已过期'
+                                : c.status === 'expiring_soon'
+                                  ? `即将到期 (${c.daysRemaining}天)`
+                                  : '有效'}
+                            </StatusPill>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </Table>
+                )}
               </div>
-            )}
+            </div>
           </div>
         )}
 

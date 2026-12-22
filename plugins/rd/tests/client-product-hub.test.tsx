@@ -1148,3 +1148,257 @@ describe('Track 2C Product Hub: Planning Roadmap, Portfolio & Business Case View
     });
   });
 });
+
+describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无图档/0条 on errors or gaps)', () => {
+  beforeEach(() => {
+    clearSwrCache();
+    setProductHubApiClient(null);
+  });
+
+  afterEach(() => {
+    cleanup();
+    setProductHubApiClient(null);
+    mockHost.client = null;
+  });
+
+  it('distinguishes 403, timeout/error + retry, partial missing SAP code, and confirmed unlocked/empty for BOM linked docs', async () => {
+    const bomRows = [
+      {
+        level: 1,
+        sap: '20010088',
+        qty: 1,
+        unit: 'PCS',
+        diff: 'same',
+        part: { name: '防爆隔爆声学传感模组' },
+        hasChildren: false,
+        parentSap: '10010010',
+      },
+      {
+        level: 1,
+        sap: '20010099',
+        qty: 2,
+        unit: 'PCS',
+        diff: 'same',
+        part: { name: '标准金属外壳' },
+        hasChildren: false,
+        parentSap: '10010010',
+      },
+    ];
+
+    const makeBomPayload = () => ({
+      bom: {
+        bomKey: 'BOM-10010010-V1',
+        material: '10010010',
+        plant: '1000',
+        usage: '1',
+      },
+      rows: bomRows,
+      diffSummary: {
+        productId: '10010010',
+        productName: '工业声学监测仪 Pro',
+        baseRev: 'A.1',
+        draftRev: 'A.2',
+        feishuProjId: 'PROJ-2026-01',
+        sapStatus: 'synced',
+        counts: { total: 2, same: 2, added: 0, modified: 0, removed: 0 },
+        rows: [],
+      },
+    });
+
+    // 1. 403 Forbidden -> must render "无权查看" and NEVER "无锁" or "无图档"
+    const req403 = createMockRequest({
+      plmBom: () => makeBomPayload(),
+      plmBomLinkedDocs: () => {
+        throw Object.assign(new Error('Forbidden'), { response: { status: 403, data: { message: '无权访问电子仓' } } });
+      },
+    });
+    mockHost.client = { request: req403 };
+    const { unmount: unmount403 } = renderWithRole(
+      'rd_member',
+      <ProductDetailPage productId="10" initialTab="bom" onBack={vi.fn()} apiClient={mockHost.client as any} />,
+    );
+    await waitFor(() => {
+      expect(document.querySelector('[data-source-state="bom-linked-docs:forbidden"]')).toBeTruthy();
+      expect(screen.getAllByText('无权查看').length).toBeGreaterThanOrEqual(2);
+    });
+    expect(screen.queryByText('无锁')).toBeNull();
+    expect(screen.queryByText('无图档')).toBeNull();
+    unmount403();
+
+    // 2. Timeout/error -> must render "未核实 · 加载失败" with retry button, NEVER "无锁" or "无图档"; retry recovers
+    clearSwrCache();
+    let shouldFailLinkedDocs = true;
+    const reqErrThenPartial = createMockRequest({
+      plmBom: () => makeBomPayload(),
+      plmBomLinkedDocs: () => {
+        if (shouldFailLinkedDocs) {
+          throw new Error('Request timeout');
+        }
+        // 3. Partial response: only 20010099 is confirmed unlocked/empty; 20010088 is missing!
+        return {
+          requestedCount: 2,
+          items: [],
+          bySapCode: {
+            '20010099': {
+              sapCode: '20010099',
+              files: [],
+              drawingPackages: [],
+              exGuardLocks: [],
+              hasActiveExLock: false,
+              signoffSummary: { totalPackages: 0, releasedCount: 0, inSignoffCount: 0, draftCount: 0 },
+            },
+          },
+        };
+      },
+    });
+    mockHost.client = { request: reqErrThenPartial };
+    renderWithRole(
+      'rd_member',
+      <ProductDetailPage productId="10" initialTab="bom" onBack={vi.fn()} apiClient={mockHost.client as any} />,
+    );
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-source-state="bom-linked-docs:error"]')).toBeTruthy();
+      expect(screen.getAllByText('未核实 · 加载失败').length).toBeGreaterThanOrEqual(2);
+    });
+    expect(screen.queryByText('无锁')).toBeNull();
+    expect(screen.queryByText('无图档')).toBeNull();
+
+    // Retry triggers partial response: 20010088 (missing) -> "未核实", 20010099 (confirmed empty/unlocked) -> "无图档" & "无锁"
+    shouldFailLinkedDocs = false;
+    fireEvent.click(document.querySelector('[data-retry-source="bom-linked-docs"]')!);
+    await waitFor(() => {
+      const missingRow = document.querySelector('tr[data-bom-sap="20010088"]')!;
+      const confirmedRow = document.querySelector('tr[data-bom-sap="20010099"]')!;
+      expect(missingRow.textContent).toContain('未核实');
+      expect(missingRow.textContent).not.toContain('无锁');
+      expect(missingRow.textContent).not.toContain('无图档');
+      expect(confirmedRow.textContent).toContain('无锁');
+      expect(confirmedRow.textContent).toContain('无图档');
+    });
+  });
+
+  it('preserves succeeded sources on partial failures and never renders false 0条/0项/0张 for failed or forbidden sources', async () => {
+    let qualityAttempts = 0;
+    const reqPartial = createMockRequest({
+      // Requirements: linked project fails with timeout, product_code query succeeds with 1 item
+      ipdRequirementsList: (req) => {
+        if (req.params?.projectId) {
+          throw new Error('Requirements timeout');
+        }
+        return {
+          items: [
+            {
+              id: 'REQ-OK-1',
+              reqCode: 'REQ-001',
+              title: '低噪声声学采集需求',
+              projectId: null,
+              priority: 'P1',
+              status: 'open',
+              ownerName: '产品经理',
+            },
+          ],
+          total: 1,
+        };
+      },
+      // Changes: ECR returns 403, ECN succeeds with 1 item
+      plmEcrs: () => {
+        throw Object.assign(new Error('Forbidden'), { response: { status: 403 } });
+      },
+      plmEcns: () => ({
+        items: [
+          {
+            id: 'ECN-2026-099',
+            title: 'PRD-FORMAL-01 固件切换',
+            feishuProjId: 'PROJ-2026-01',
+            impact: ['10010010'],
+            changes: [{ sap: '10010010' }],
+            switchMode: '自然切换',
+            status: 'released',
+            date: '2026-06-01',
+          },
+        ],
+        total: 1,
+      }),
+      // Quality: PLM quality issues fails on 1st call then succeeds on retry; certs returns 403; project issues succeeds
+      plmQualityIssues: () => {
+        qualityAttempts += 1;
+        if (qualityAttempts === 1) {
+          throw new Error('PLM quality timeout');
+        }
+        return {
+          items: [
+            {
+              issueNo: 'QI-2026-1',
+              title: 'PRD-FORMAL-01 壳体公差偏大',
+              material: '10010010',
+              projectWorkItemId: 'PROJ-2026-01',
+              stage: '试产',
+              severity: 'S1严重',
+              status: 'open',
+            },
+          ],
+          total: 1,
+          openCount: 1,
+          criticalOpenCount: 0,
+        };
+      },
+      plmCerts: () => {
+        throw Object.assign(new Error('Forbidden'), { response: { status: 403 } });
+      },
+      ipdIssuesList: () => ({
+        items: [
+          {
+            id: 'ISS-1',
+            issueCode: 'BUG-001',
+            title: '校准漂移问题',
+            projectId: 'PROJ-2026-01',
+            severity: 'S1',
+            status: 'open',
+          },
+        ],
+        total: 1,
+      }),
+    });
+    mockHost.client = { request: reqPartial };
+
+    // 1. Requirements partial failure: keeps succeeded item + shows retryable failure banner
+    renderWithRole(
+      'rd_member',
+      <ProductDetailPage productId="10" initialTab="requirements" onBack={vi.fn()} apiClient={mockHost.client as any} />,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('低噪声声学采集需求')).toBeTruthy();
+      expect(document.querySelector('[data-source-state="requirements:error"]')).toBeTruthy();
+      expect(document.querySelector('[data-retry-source="requirements"]')).toBeTruthy();
+    });
+    expect(screen.queryByText('共 0 条需求')).toBeNull();
+
+    // 2. Changes tab: ECR 403 -> "无权查看" (no "0 条"), while ECN stays intact with "1 条"
+    fireEvent.click(screen.getByRole('tab', { name: '变更' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-source-state="plm-ecrs:forbidden"]')).toBeTruthy();
+      expect(screen.getByText('PRD-FORMAL-01 固件切换')).toBeTruthy();
+      expect(screen.getByText('1 条')).toBeTruthy();
+    });
+    expect(screen.queryByText('0 条')).toBeNull();
+
+    // 3. Quality tab: quality issues fails (retryable), certs 403 ("无权查看"), project issues succeeds ("校准漂移问题")
+    fireEvent.click(screen.getByRole('tab', { name: '质量' }));
+    await waitFor(() => {
+      expect(document.querySelector('[data-source-state="plm-quality-issues:error"]')).toBeTruthy();
+      expect(document.querySelector('[data-source-state="plm-certs:forbidden"]')).toBeTruthy();
+      expect(screen.getByText('校准漂移问题')).toBeTruthy();
+    });
+    expect(screen.queryByText('0 张')).toBeNull();
+    expect(screen.queryByText('0 项')).toBeNull();
+
+    // Retry PLM quality issues -> succeeds and shows both quality issue + project issue
+    fireEvent.click(document.querySelector('[data-retry-source="plm-quality-issues"]')!);
+    await waitFor(() => {
+      expect(screen.getByText('PRD-FORMAL-01 壳体公差偏大')).toBeTruthy();
+      expect(screen.getByText('校准漂移问题')).toBeTruthy();
+      expect(screen.getByText('2 项')).toBeTruthy();
+    });
+  });
+});

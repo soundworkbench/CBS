@@ -16,7 +16,7 @@ import {
 export interface DraftEbomAddRowBarProps {
   parentRowId: number | null;
   busy: boolean;
-  onSubmit: (input: DraftBomRowCreateInput) => Promise<void>;
+  onSubmit: (input: DraftBomRowCreateInput) => Promise<boolean | void>;
   onCancel: () => void;
 }
 
@@ -38,25 +38,30 @@ export function DraftEbomAddRowBar({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const qtyNum = Number(qty);
-    if (!partName.trim() || !Number.isFinite(qtyNum) || qtyNum === 0) return;
-    await onSubmit({
-      parentRowId,
-      partName: partName.trim(),
-      sapCode: sapCode.trim() || null,
-      tempPartCode: tempPartCode.trim() || null,
-      spec: spec.trim(),
-      qty: qtyNum,
-      unit: unit.trim() || 'PCS',
-      refDes: refDes.trim(),
-      category,
-    });
-    setPartName('');
-    setSapCode('');
-    setTempPartCode('');
-    setSpec('');
-    setQty('1');
-    setUnit('PCS');
-    setRefDes('');
+    if (busy || !partName.trim() || !Number.isFinite(qtyNum) || qtyNum === 0) return;
+    try {
+      const ok = await onSubmit({
+        parentRowId,
+        partName: partName.trim(),
+        sapCode: sapCode.trim() || null,
+        tempPartCode: tempPartCode.trim() || null,
+        spec: spec.trim(),
+        qty: qtyNum,
+        unit: unit.trim() || 'PCS',
+        refDes: refDes.trim(),
+        category,
+      });
+      if (ok === false) return;
+      setPartName('');
+      setSapCode('');
+      setTempPartCode('');
+      setSpec('');
+      setQty('1');
+      setUnit('PCS');
+      setRefDes('');
+    } catch {
+      // Keep user inputs intact when row creation fails
+    }
   };
 
   return (

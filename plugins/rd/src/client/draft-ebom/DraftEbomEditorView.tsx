@@ -39,6 +39,7 @@ export function DraftEbomEditorView({
   const [detail, setDetail] = useState<DraftBomDetailResponse | null>(initialDetail ?? null);
   const [loadingList, setLoadingList] = useState(!initialList);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [showAddRow, setShowAddRow] = useState(false);
@@ -53,6 +54,19 @@ export function DraftEbomEditorView({
   const [showCsvModal, setShowCsvModal] = useState(false);
   const [busy, setBusy] = useState(false);
   const detailReqSeqRef = useRef(0);
+  const initialDetailBomIdRef = useRef<number | null>(initialDetail?.bom.id ?? null);
+
+  const resetDraftEditorInteractions = useCallback(() => {
+    setShowAddRow(false);
+    setAddParentRowId(null);
+    setEditingRowId(null);
+    setEditQty('');
+    setEditRefDes('');
+    setShowFreezeBar(false);
+    setFreezeNote('');
+    setPendingDeleteRow(null);
+    setShowCsvModal(false);
+  }, []);
 
   const loadList = useCallback(async () => {
     setLoadingList(true);
@@ -72,14 +86,19 @@ export function DraftEbomEditorView({
     async (id: number) => {
       const reqSeq = ++detailReqSeqRef.current;
       setLoadingDetail(true);
+      setDetailError(null);
       setErrorMsg(null);
       try {
         const res = await api.getDraftBomDetail(id);
         if (reqSeq !== detailReqSeqRef.current) return;
         setDetail(res);
+        setDetailError(null);
       } catch (err: any) {
         if (reqSeq !== detailReqSeqRef.current) return;
-        setErrorMsg(errorText(err, '加载草稿 BOM 明细失败'));
+        setDetail(null);
+        const msg = errorText(err, '加载草稿 BOM 明细失败');
+        setDetailError(msg);
+        setErrorMsg(msg);
       } finally {
         if (reqSeq === detailReqSeqRef.current) {
           setLoadingDetail(false);
@@ -94,52 +113,88 @@ export function DraftEbomEditorView({
   }, [initialList, loadList]);
 
   useEffect(() => {
-    if (selectedId !== null && detail?.bom.id !== selectedId) {
-      void loadDetail(selectedId);
+    if (selectedId === null) {
+      setDetail(null);
+      setDetailError(null);
+      return;
     }
-  }, [selectedId, detail?.bom.id, loadDetail]);
+    if (initialDetailBomIdRef.current === selectedId) {
+      initialDetailBomIdRef.current = null;
+      return;
+    }
+    setDetail((prev) => (prev?.bom.id === selectedId ? prev : null));
+    void loadDetail(selectedId);
+  }, [selectedId, loadDetail]);
 
-  const isFrozen = detail ? detail.bom.status !== 'draft' : true;
+  const isSynced = Boolean(
+    detail && selectedId !== null && detail.bom.id === selectedId && !loadingDetail && !detailError,
+  );
+  const activeDetail = isSynced ? detail : null;
+  const isFrozen = activeDetail ? activeDetail.bom.status !== 'draft' : true;
+
+  const getVerifiedWriteTarget = () => {
+    if (!isSynced || !detail || selectedId === null || detail.bom.id !== selectedId) {
+      return null;
+    }
+    if (detail.bom.status !== 'draft') {
+      return null;
+    }
+    return {
+      bomId: detail.bom.id,
+      lockVersion: detail.bom.lockVersion,
+      version: detail.bom.version,
+      rows: detail.rows,
+    };
+  };
 
   const refreshActive = async (bomId: number) => {
     await Promise.all([loadList(), loadDetail(bomId)]);
   };
 
-  const handleCreateBom = async (input: DraftBomCreateInput) => {
+  const handleCreateBom = async (input: DraftBomCreateInput): Promise<boolean> => {
     setBusy(true);
     setErrorMsg(null);
     try {
       const created = await api.createDraftBom(input);
+      resetDraftEditorInteractions();
+      setDetail(null);
+      setDetailError(null);
       setSelectedId(created.id);
       await refreshActive(created.id);
+      return true;
     } catch (err: any) {
       setErrorMsg(errorText(err, '新建草稿 BOM 失败'));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const handleAddRow = async (input: DraftBomRowCreateInput) => {
-    if (!detail || isFrozen) return;
+  const handleAddRow = async (input: DraftBomRowCreateInput): Promise<boolean> => {
+    const target = getVerifiedWriteTarget();
+    if (!target) return false;
     setBusy(true);
     setErrorMsg(null);
     try {
-      await api.createDraftBomRow(detail.bom.id, {
+      await api.createDraftBomRow(target.bomId, {
         ...input,
-        expectedLockVersion: detail.bom.lockVersion,
+        expectedLockVersion: target.lockVersion,
       });
       setShowAddRow(false);
       setAddParentRowId(null);
-      await refreshActive(detail.bom.id);
+      await refreshActive(target.bomId);
+      return true;
     } catch (err: any) {
       setErrorMsg(errorText(err, '新增 BOM 行失败'));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
   const handleCommitEdit = async (node: DraftBomTreeNode) => {
-    if (!detail || isFrozen) return;
+    const target = getVerifiedWriteTarget();
+    if (!target) return;
     const qtyNum = Number(editQty);
     if (!Number.isFinite(qtyNum) || qtyNum === 0) {
       setErrorMsg('用量必须为非零数值（支持正数或负用量副产品）');
@@ -148,14 +203,14 @@ export function DraftEbomEditorView({
     setBusy(true);
     setErrorMsg(null);
     try {
-      await api.updateDraftBomRow(detail.bom.id, node.id, {
+      await api.updateDraftBomRow(target.bomId, node.id, {
         qty: qtyNum,
         refDes: editRefDes.trim(),
-        expectedLockVersion: detail.bom.lockVersion,
+        expectedLockVersion: target.lockVersion,
         expectedRowLockVersion: node.lockVersion,
       });
       setEditingRowId(null);
-      await refreshActive(detail.bom.id);
+      await refreshActive(target.bomId);
     } catch (err: any) {
       setErrorMsg(errorText(err, '保存行内编辑失败'));
     } finally {
@@ -164,13 +219,14 @@ export function DraftEbomEditorView({
   };
 
   const executeDeleteRow = async (node: DraftBomTreeNode, cascade: boolean) => {
-    if (!detail || isFrozen) return;
+    const target = getVerifiedWriteTarget();
+    if (!target) return;
     setBusy(true);
     setErrorMsg(null);
     try {
-      await api.deleteDraftBomRow(detail.bom.id, node.id, cascade, detail.bom.lockVersion);
+      await api.deleteDraftBomRow(target.bomId, node.id, cascade, target.lockVersion);
       setPendingDeleteRow(null);
-      await refreshActive(detail.bom.id);
+      await refreshActive(target.bomId);
     } catch (err: any) {
       setErrorMsg(errorText(err, '删除草稿行失败'));
     } finally {
@@ -179,7 +235,8 @@ export function DraftEbomEditorView({
   };
 
   const handleDeleteRow = async (node: DraftBomTreeNode) => {
-    if (!detail || isFrozen) return;
+    const target = getVerifiedWriteTarget();
+    if (!target) return;
     if (node.children.length > 0) {
       setPendingDeleteRow(node);
       return;
@@ -188,8 +245,9 @@ export function DraftEbomEditorView({
   };
 
   const handleMoveSibling = async (node: DraftBomTreeNode, direction: -1 | 1) => {
-    if (!detail || isFrozen) return;
-    const siblings = detail.rows
+    const target = getVerifiedWriteTarget();
+    if (!target) return;
+    const siblings = target.rows
       .filter((r) => r.parentRowId === node.parentRowId)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
     const idx = siblings.findIndex((s) => s.id === node.id);
@@ -202,15 +260,15 @@ export function DraftEbomEditorView({
     setBusy(true);
     setErrorMsg(null);
     try {
-      await api.reorderDraftBomRows(detail.bom.id, {
-        expectedLockVersion: detail.bom.lockVersion,
+      await api.reorderDraftBomRows(target.bomId, {
+        expectedLockVersion: target.lockVersion,
         items: nextOrder.map((r, i) => ({
           rowId: r.id,
           parentRowId: r.parentRowId,
           sortOrder: (i + 1) * 10,
         })),
       });
-      await refreshActive(detail.bom.id);
+      await refreshActive(target.bomId);
     } catch (err: any) {
       setErrorMsg(errorText(err, '调整排序失败'));
     } finally {
@@ -219,18 +277,19 @@ export function DraftEbomEditorView({
   };
 
   const handleFreeze = async () => {
-    if (!detail || isFrozen) return;
+    const target = getVerifiedWriteTarget();
+    if (!target) return;
     setBusy(true);
     setErrorMsg(null);
     try {
-      await api.freezeDraftBom(detail.bom.id, {
-        note: freezeNote.trim() || `${detail.bom.version} 阶段基线冻结`,
-        expectedLockVersion: detail.bom.lockVersion,
+      await api.freezeDraftBom(target.bomId, {
+        note: freezeNote.trim() || `${target.version} 阶段基线冻结`,
+        expectedLockVersion: target.lockVersion,
       });
       setShowFreezeBar(false);
       setFreezeNote('');
       setEditingRowId(null);
-      await refreshActive(detail.bom.id);
+      await refreshActive(target.bomId);
     } catch (err: any) {
       setErrorMsg(errorText(err, '冻结阶段基线失败'));
     } finally {
@@ -256,10 +315,15 @@ export function DraftEbomEditorView({
         busy={busy}
         defaultProjectId={defaultProjectId}
         onSelect={(id) => {
+          if (id === selectedId) {
+            if (detailError) void loadDetail(id);
+            return;
+          }
           setSelectedId(id);
-          setEditingRowId(null);
-          setShowFreezeBar(false);
-          setPendingDeleteRow(null);
+          setDetail(null);
+          setDetailError(null);
+          setErrorMsg(null);
+          resetDraftEditorInteractions();
         }}
         onCreateBom={handleCreateBom}
       />
@@ -290,25 +354,61 @@ export function DraftEbomEditorView({
           </div>
         ) : null}
 
-        {!detail ? (
-          <div style={{ padding: 36, textAlign: 'center', color: DRAFT_EBOM_TOKENS.textSecondary }}>
-            {loadingDetail ? '正在加载草稿 BOM 明细...' : '请选择左侧草稿 BOM 或新建 NPI 研发草稿'}
+        {!activeDetail ? (
+          <div
+            data-draft-ebom-sync-state={
+              selectedId === null ? 'empty' : detailError ? 'error' : 'loading'
+            }
+            style={{ padding: 36, textAlign: 'center', color: DRAFT_EBOM_TOKENS.textSecondary }}
+          >
+            {selectedId === null ? (
+              '请选择左侧草稿 BOM 或新建 NPI 研发草稿'
+            ) : detailError ? (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                <span>草稿 BOM 明细加载失败：{detailError}</span>
+                <button
+                  type="button"
+                  data-action="retry-draft-detail"
+                  onClick={() => void loadDetail(selectedId)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: 6,
+                    border: NEUTRAL_BORDER,
+                    background: DRAFT_EBOM_TOKENS.surface,
+                    color: DRAFT_EBOM_TOKENS.textPrimary,
+                    cursor: 'pointer',
+                    fontSize: 12,
+                  }}
+                >
+                  重试加载
+                </button>
+              </div>
+            ) : (
+              '正在加载草稿 BOM 明细...'
+            )}
           </div>
         ) : (
           <>
             <DraftEbomHeaderBar
-              detail={detail}
+              detail={activeDetail}
               isFrozen={isFrozen}
-              busy={busy}
+              busy={busy || !isSynced}
               showFreezeBar={showFreezeBar}
               freezeNote={freezeNote}
               pendingDeleteRow={pendingDeleteRow}
               onToggleAddRow={() => {
+                if (!isSynced || isFrozen) return;
                 setAddParentRowId(null);
                 setShowAddRow((v) => !v);
               }}
-              onOpenCsvModal={() => setShowCsvModal(true)}
-              onToggleFreezeBar={() => setShowFreezeBar((v) => !v)}
+              onOpenCsvModal={() => {
+                if (!isSynced || isFrozen) return;
+                setShowCsvModal(true);
+              }}
+              onToggleFreezeBar={() => {
+                if (!isSynced || isFrozen) return;
+                setShowFreezeBar((v) => !v);
+              }}
               onChangeFreezeNote={setFreezeNote}
               onConfirmFreeze={() => void handleFreeze()}
               onCancelPendingDelete={() => setPendingDeleteRow(null)}
@@ -317,25 +417,29 @@ export function DraftEbomEditorView({
 
             {showAddRow && !isFrozen ? (
               <DraftEbomAddRowBar
+                key={`add-row-${activeDetail.bom.id}-${addParentRowId ?? 'root'}`}
                 parentRowId={addParentRowId}
-                busy={busy}
+                busy={busy || !isSynced}
                 onSubmit={handleAddRow}
-                onCancel={() => setShowAddRow(false)}
+                onCancel={() => {
+                  setShowAddRow(false);
+                  setAddParentRowId(null);
+                }}
               />
             ) : null}
 
             <DraftEbomTreeTable
-              key={detail.bom.id}
-              nodes={detail.tree}
-              version={detail.bom.version}
-              status={detail.bom.status}
+              key={`tree-${activeDetail.bom.id}`}
+              nodes={activeDetail.tree}
+              version={activeDetail.bom.version}
+              status={activeDetail.bom.status}
               isFrozen={isFrozen}
-              busy={busy}
+              busy={busy || !isSynced}
               editingRowId={editingRowId}
               editQty={editQty}
               editRefDes={editRefDes}
               onStartEdit={(node) => {
-                if (isFrozen) return;
+                if (!isSynced || isFrozen) return;
                 setEditingRowId(node.id);
                 setEditQty(String(node.qty));
                 setEditRefDes(node.refDes);
@@ -345,6 +449,7 @@ export function DraftEbomEditorView({
               onCommitEdit={(node) => void handleCommitEdit(node)}
               onCancelEdit={() => setEditingRowId(null)}
               onAddChild={(parentId) => {
+                if (!isSynced || isFrozen) return;
                 setAddParentRowId(parentId);
                 setShowAddRow(true);
               }}
@@ -353,13 +458,14 @@ export function DraftEbomEditorView({
             />
 
             <DraftEbomCsvModal
+              key={`csv-${activeDetail.bom.id}`}
               open={showCsvModal}
-              draftBomId={detail.bom.id}
-              draftCode={detail.bom.draftCode}
-              expectedLockVersion={detail.bom.lockVersion}
+              draftBomId={activeDetail.bom.id}
+              draftCode={activeDetail.bom.draftCode}
+              expectedLockVersion={activeDetail.bom.lockVersion}
               onClose={() => setShowCsvModal(false)}
               onImportCsv={(input) => api.importCsvToDraftBom(input)}
-              onApplied={() => void refreshActive(detail.bom.id)}
+              onApplied={() => void refreshActive(activeDetail.bom.id)}
             />
           </>
         )}

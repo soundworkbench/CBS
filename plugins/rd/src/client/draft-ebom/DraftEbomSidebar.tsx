@@ -28,7 +28,7 @@ export interface DraftListProps {
   busy: boolean;
   defaultProjectId?: string;
   onSelect: (id: number) => void;
-  onCreateBom: (input: DraftBomCreateInput) => Promise<void>;
+  onCreateBom: (input: DraftBomCreateInput) => Promise<boolean | void>;
 }
 
 export function DraftList({
@@ -60,16 +60,21 @@ export function DraftList({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!productName.trim()) return;
-    await onCreateBom({
-      productName: productName.trim(),
-      version: version.trim() || 'EVT-0.1',
-      projectId: projectId.trim() || null,
-      planningModelCode: planningModelCode.trim() || null,
-    });
-    setShowCreate(false);
-    setProductName('');
-    setPlanningModelCode('');
+    if (!productName.trim() || busy) return;
+    try {
+      const ok = await onCreateBom({
+        productName: productName.trim(),
+        version: version.trim() || 'EVT-0.1',
+        projectId: projectId.trim() || null,
+        planningModelCode: planningModelCode.trim() || null,
+      });
+      if (ok === false) return;
+      setShowCreate(false);
+      setProductName('');
+      setPlanningModelCode('');
+    } catch {
+      // Keep user inputs and form open when creation fails
+    }
   };
 
   return (
@@ -184,6 +189,8 @@ export function DraftList({
                 key={item.id}
                 type="button"
                 data-draft-bom-item={item.draftCode}
+                data-selected={active ? 'true' : 'false'}
+                aria-current={active ? 'true' : undefined}
                 onClick={() => onSelect(item.id)}
                 style={{
                   textAlign: 'left',
