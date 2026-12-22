@@ -282,7 +282,12 @@ function route(source: Lane, target: Lane, type: GanttDependencyType, lanes: rea
   for (const y of gaps) consider([a, y], [b, y])
   if (!best || best.blocked) {
     const [near, far] = [gaps[0]!, gaps[gaps.length - 1]!]
-    for (const x of columns) consider([a, near], [x, near], [x, far], [b, far])
+    for (const x of columns) {
+      // Stay level with one end where its row is clear. That saves a jog into the gap.
+      if (out === 'right' ? x >= a : x <= a) consider([x, source.y], [x, far], [b, far])
+      if (into === 'left' ? x <= b : x >= b) consider([a, near], [x, near], [x, target.y])
+      consider([a, near], [x, near], [x, far], [b, far])
+    }
   }
   return {
     line: roundedPath([[x1, source.y], ...best!.points, [x2 - heading * arrow.length, target.y]]),

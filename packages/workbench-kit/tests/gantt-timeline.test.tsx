@@ -449,6 +449,32 @@ describe('link geometry', () => {
     }
   })
 
+  it('stays level with the source until it has passed the bar in the way', () => {
+    draw([bar('assembly', 1, 5), bar('test', 4, 12), node('verify', 13)],
+      ['assembly', 'test'].map(fromId => ({ fromId, toId: 'verify' })))
+    // One bend past the blocking bar, without first dropping into the gap at x = 92.
+    expect(trace()).toEqual([[80, 130], [204, 130], [204, 200], [180, 200], [180, 262], [192, 262]])
+    expect(links()[0]!.getAttribute('d')).toMatch(/^M 80 130 H 199 Q 204 130 204 135 V /)
+  })
+
+  it('stays level with the target when only its row is clear on the way', () => {
+    draw([bar('a', 10, 12), bar('wall', 5, 20), bar('b', 9, 25)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[192, 130], [204, 130], [204, 156], [52, 156], [52, 262], [128, 262]])
+  })
+
+  it('mirrors the direct detour for links that leave on the left', () => {
+    draw([bar('a', 21, 25), bar('wall', 11, 22), bar('b', 9, 11)], [{ fromId: 'a', toId: 'b', type: 'SF' }])
+    expect(trace()).toEqual([[320, 130], [148, 130], [148, 200], [188, 200], [188, 262], [176, 262]])
+  })
+
+  it('still uses both gaps when a label occupies the source row', () => {
+    draw([bar('a', 5, 5, { progress: 50 }), bar('wall', 4, 12), node('b', 13)],
+      ['a', 'wall'].map(fromId => ({ fromId, toId: 'b' })))
+    expect(trace()).toEqual([
+      [80, 130], [92, 130], [92, 156], [204, 156], [204, 200], [180, 200], [180, 262], [192, 262],
+    ])
+  })
+
   const label = (id: string) => document.querySelector<HTMLElement>(`[data-gantt-id="${id}"] .sw-rc-gantt-label`)!
 
   it('keeps labels off the outgoing link and restores them when links are hidden', () => {
