@@ -17,4 +17,7 @@ export { HeatmapMatrix } from './heatmap-matrix'
 export { FormField, FormSection } from './record-forms'
 export { StageStepper, FilterBar, BulkActionBar } from './record-controls'
 export * from './collection-view'
+export {
+  CategoryTreeSidebar, type CategoryTreeNode, type CategoryTreeShortcut, type CategoryTreeSidebarProps,
+} from './category-tree-sidebar'
 export * from './saved-views-bar'

@@ -2,6 +2,7 @@ import * as React from 'react'
 import { ChevronDown } from '../src/shared-icons'
 import { BlueprintSample } from './Blueprint'
 import { BoardSample } from './Board'
+import { CatalogSample } from './Catalog'
 import { CollectionSample } from './Collection'
 import { ComparisonSample } from './Comparison'
 import { Foundation } from './Foundation'
@@ -17,7 +18,7 @@ import { TriageSample } from './Triage'
 
 const content: Record<PageKey, React.ComponentType> = {
   foundation: Foundation, guidelines: Guidelines, capabilities: Capabilities,
-  collection: CollectionSample, tree: HierarchySample, board: BoardSample,
+  collection: CollectionSample, catalog: CatalogSample, tree: HierarchySample, board: BoardSample,
   gantt: TimelineSample, metrics: MetricsSample, compare: ComparisonSample,
   triage: TriageSample, lines: LineItemsSample,
   graph: RelationSample, blueprint: BlueprintSample,

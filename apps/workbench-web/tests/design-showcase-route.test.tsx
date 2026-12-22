@@ -105,7 +105,7 @@ function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
   expect(navigation.getAllByRole('list')).toHaveLength(5);
   expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
     '基础控件', '交互规范', '共享能力',
-    '数据集合', '层级树表', '状态看板',
+    '数据集合', '目录集合', '层级树表', '状态看板',
     '甘特时间轴', '指标与图表', '对比矩阵',
     '分栏分诊', '明细录入',
     '关系图谱', '系统蓝图', '记录详情',

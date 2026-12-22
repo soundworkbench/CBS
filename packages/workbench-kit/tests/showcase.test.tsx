@@ -36,6 +36,8 @@ it('renders the lazy entry and every component without errors', async () => {
     .toEqual(['全部10', '我负责的3', '逾期与风险2'])
   expect(screen.queryByRole('img', { name: '锁定' })).toBeNull()
   expect(screen.queryByRole('button', { name: /BOM|产品目录/ })).toBeNull()
+  go('目录集合')
+  expect(screen.getByRole('tree', { name: '分类目录' })).toBeTruthy()
   go('层级树表')
   expect(screen.getByRole('treegrid', { name: '层级物料' })).toBeTruthy()
   expect(screen.getByRole('searchbox', { name: '搜索物料' })).toBeTruthy()

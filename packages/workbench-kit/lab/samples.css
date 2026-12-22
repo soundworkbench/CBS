@@ -46,6 +46,11 @@ form.lab-row { align-items: end; }
 
 .lab-ledger table { white-space: nowrap; }
 .lab-ledger code { font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--sw-muted-text); }
+.lab-params { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 32px; }
+.lab-param { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lab-param > span:first-child { margin-inline-end: 2px; color: var(--sw-muted-text); }
+.lab-param [data-slot="input"] { width: 76px; height: 30px; padding-inline: 8px; font-size: 13px; box-shadow: none; }
+.lab-param .sw-rc-chip { min-height: 28px; padding-block: 2px; font-weight: 400; }
 /* Inline menu normally gets its utility styles from the host. */
 .lab-width [data-slot="dropdown-menu-content"] {
   z-index: 10;

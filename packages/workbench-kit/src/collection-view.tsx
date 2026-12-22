@@ -1,8 +1,9 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, LayoutGrid, List, ListTree, Lock, Plus, Search,
+  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, LayoutGrid, List, ListTree, Lock, PanelLeft, Plus, Search,
   SlidersHorizontal, SquareKanban, X, type LucideIcon,
 } from 'lucide-react'
+import { defaultSidebarWidth, SidebarHead, SidebarSlot } from './category-tree-sidebar'
 import { WorkbenchPagination } from './content'
 import { Button, Checkbox, Input } from './controls'
 import { HierarchyTreeTable, type HierarchyTreeNode, type HierarchyTreeTableProps } from './hierarchy-tree-table'
@@ -20,6 +21,8 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from './ui/dropdown-menu'
+import { Sheet, SheetContent, SheetTitle } from './ui/sheet'
+import { useControlled } from './use-controlled'
 import { cn } from './utils'
 
 /* -------------------------------------------------------------------------- */
@@ -184,6 +187,23 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   defaultActiveId?: string | null
   onActiveIdChange?(id: string | null): void
 
+  /**
+   * Categories beside the records, usually a `CategoryTreeSidebar`. Both share one frame. Where there
+   * is no room for two columns, the toolbar opens the sidebar in a drawer, which closes on a choice.
+   */
+  sidebar?: React.ReactNode
+  /** Offers buttons to fold the sidebar away and to bring it back. On by default. */
+  sidebarCollapsible?: boolean
+  /** Applies to the column only, so a narrow screen leaves this preference alone. */
+  sidebarCollapsed?: boolean
+  onSidebarCollapsedChange?(collapsed: boolean): void
+  /** Defaults to the `title` of the sidebar element. */
+  sidebarTitle?: string
+  /** The category in effect, named in the toolbar while the sidebar is out of sight. */
+  sidebarActiveLabel?: string
+  /** Conditions that only make sense in the current context, placed above the records. Takes no space when empty. */
+  contextBar?: React.ReactNode
+
   /** Extra buttons at the end of the toolbar. */
   actions?: React.ReactNode
   density?: 'comfortable' | 'compact'
@@ -274,16 +294,6 @@ function pruneTree<T>(nodes: readonly HierarchyTreeNode<T>[], rank: Map<string, 
 
 function flatten<T>(nodes: readonly HierarchyTreeNode<T>[]): T[] {
   return nodes.flatMap(node => [node.data, ...flatten(node.children ?? [])])
-}
-
-function useControlled<V>(value: V | undefined, initial: V, onChange?: (value: V) => void) {
-  const [local, setLocal] = React.useState<V>(initial)
-  const current = value === undefined ? local : value
-  return [current, (next: V) => {
-    if (Object.is(next, current)) return
-    setLocal(next)
-    onChange?.(next)
-  }] as const
 }
 
 /* -------------------------------------------------------------------------- */
@@ -460,6 +470,30 @@ function useSingleLine(toolbar: React.RefObject<HTMLDivElement | null>) {
     return () => observer.disconnect()
   }, [toolbar, measure])
   return line
+}
+
+const narrowViewport = 960
+/** Below this width a sidebar leaves too little room for the records, whatever the viewport. */
+const narrowHost = 720
+
+function useNarrow(root: React.RefObject<HTMLElement | null>, enabled: boolean) {
+  const [narrow, setNarrow] = React.useState(false)
+  React.useLayoutEffect(() => {
+    if (!enabled) return
+    const measure = () => {
+      const width = root.current?.clientWidth
+      setNarrow(window.innerWidth <= narrowViewport || (!!width && width < narrowHost))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    if (root.current) observer?.observe(root.current)
+    return () => {
+      window.removeEventListener('resize', measure)
+      observer?.disconnect()
+    }
+  }, [root, enabled])
+  return enabled && narrow
 }
 
 /** Sorting and columns in one place. Headers in the list offer the same sorting. */
@@ -641,7 +675,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
     columns, modes = ['list'], tree, board, renderers, pageSize, footer, bulkActions, actions, density, className,
     renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
-    emptyTitle, emptyDescription, emptyAction,
+    emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel, contextBar,
   } = props
   const failed = hasCollectionError(error)
 
@@ -683,14 +717,47 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const searchInput = React.useRef<HTMLInputElement>(null)
   const moreFilters = React.useRef<HTMLButtonElement>(null)
 
+  /* Sidebar ---------------------------------------------------------------- */
+
+  const hasSidebar = !!sidebar
+  const { title: ownTitle, width: ownWidth } = React.isValidElement<{ title?: unknown; width?: unknown }>(sidebar)
+    ? sidebar.props : {} as { title?: unknown; width?: unknown }
+  const sidebarTitle = props.sidebarTitle ?? (typeof ownTitle === 'string' ? ownTitle : '分类目录')
+  const sidebarWidth = typeof ownWidth === 'number' ? ownWidth : defaultSidebarWidth
+  const [collapsed, setCollapsed] = useControlled(props.sidebarCollapsed, false, props.onSidebarCollapsedChange)
+  const [sheetOpen, setSheetOpen] = React.useState(false)
+  const root = React.useRef<HTMLDivElement>(null)
+  const narrow = useNarrow(root, hasSidebar)
+  const sidebarEntry = React.useRef<HTMLButtonElement>(null)
+  const sidebarAction = React.useRef<HTMLButtonElement>(null)
+  const toggledBranches = React.useRef<ReadonlySet<string>>(new Set())
+  const slot = React.useMemo(() => ({ toggled: toggledBranches, onChoose: () => setSheetOpen(false) }), [])
+  // A sidebar of another kind cannot report a choice, but its label changes with it.
+  React.useEffect(() => setSheetOpen(false), [narrow, sidebarActiveLabel])
+
+  // The button that was pressed goes away. Its counterpart takes over the focus.
+  const handover = React.useRef(false)
+  React.useLayoutEffect(() => {
+    if (!handover.current) return
+    handover.current = false
+    const target = collapsed ? sidebarEntry : sidebarAction
+    target.current?.focus({ preventScroll: true })
+  }, [collapsed])
+  function fold(next: boolean) {
+    handover.current = true
+    setCollapsed(next)
+  }
+
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0]
 
   /* Query ------------------------------------------------------------------ */
 
   function passes(item: T, state: CollectionViewState, except?: string) {
-    const query = state.search?.trim().toLowerCase()
+    // Every word has to occur, in any order.
+    const words = state.search?.trim().toLowerCase().split(/\s+/) ?? []
+    const text = words[0] ? getSearchText(item).toLowerCase() : ''
     return (views.find(preset => preset.id === state.scope)?.matches?.(item) ?? true)
-      && (!query || getSearchText(item).toLowerCase().includes(query))
+      && words.every(word => text.includes(word))
       && defs.every(def => def.key === except || accepts(def, item, state.filters?.[def.key]))
   }
 
@@ -729,7 +796,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     changeSearch(next.search)
     changeFilters(next.filters)
     // The button that was pressed disappears.
-    const target = searchInput.current ?? toolbar.current?.querySelector<HTMLElement>('button')
+    const target = searchInput.current ?? toolbar.current?.querySelector<HTMLElement>('button:not(.sw-cv-entry)')
     target?.focus()
   }
   const resetQuery = () => applyQuery(baseline)
@@ -879,7 +946,8 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const firstPreset = presets[0]
   const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
-  return <div className={cn('sw-cv', className)} data-slot="collection-view" data-mode={mode} data-density={density}>
+  const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>
+  const main = <div className="sw-cv-main">
     {firstPreset && <SavedViewsBar<CollectionViewState> label={`${label}视图`} saveLabel="保存视图" density={density}
       presets={[firstPreset, ...presets.slice(1)]} activeId={view?.id} onChange={selectView}
       currentValue={{ ...query, sort, columns: visibleKeys, mode }} modified={viewChanged} onDiscard={discardViewChanges}
@@ -889,6 +957,12 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
 
     <div ref={toolbar} className="sw-cv-toolbar" role="search" aria-label={`查询${label}`} data-narrow={line.narrow || undefined}>
       <div className="sw-cv-query">
+        {hasSidebar && (narrow || (collapsed && sidebarCollapsible)) && <Button ref={sidebarEntry} size="sm" variant="outline"
+          className="sw-cv-entry" title={`展开${sidebarTitle}`} aria-haspopup={narrow ? 'dialog' : undefined}
+          aria-expanded={narrow && sheetOpen} onClick={() => narrow ? setSheetOpen(true) : fold(false)}>
+          <PanelLeft size={15} aria-hidden />
+          <span>{sidebarTitle}{sidebarActiveLabel && <> · <strong>{sidebarActiveLabel}</strong></>}</span>
+        </Button>}
         {searchable && <div className="sw-rc-search">
           <Search size={16} aria-hidden />
           <Input ref={searchInput} type="search" name="search" aria-label={`搜索${label}`} placeholder={searchPlaceholder}
@@ -935,6 +1009,8 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       </div>
     </div>
 
+    {contextBar && <div className="sw-cv-context" data-slot="collection-context">{contextBar}</div>}
+
     <RecordCollectionView<T> showViewToggle={false} items={ordered} detailItems={steps} getItemId={getItemId}
       loading={loading} loadingMessage={loadingMessage} error={error} onRetry={onRetry}
       viewMode={mode === 'cards' || mode === 'board' ? 'grid' : 'list'} renderList={renderBody} renderGrid={renderBody}
@@ -952,5 +1028,32 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       onClear={clearSelection} drawerOpen={drawerOpen} blockedReason={blocked}>
       {!blocked && bulkActions(selected, clearSelection)}
     </BulkActionBar>}
+  </div>
+
+  return <div ref={root} className={cn('sw-cv', className)} data-slot="collection-view" data-mode={mode} data-density={density}
+    data-sidebar={hasSidebar ? narrow ? 'drawer' : collapsed ? 'collapsed' : 'open' : undefined}
+    style={hasSidebar ? { '--sw-ct-width': `${sidebarWidth}px` } as React.CSSProperties : undefined}>
+    {hasSidebar && !narrow && <div className="sw-cv-sidebar" aria-hidden={collapsed || undefined}>
+      <div className="sw-cv-sidebar-frame">
+        <SidebarHead ref={sidebarAction} title={sidebarTitle} expanded
+          action={sidebarCollapsible ? `收起${sidebarTitle}` : undefined} onAction={() => fold(true)} />
+        {sidebarContent}
+      </div>
+    </div>}
+    {main}
+    {hasSidebar && narrow && <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+      <SheetContent side="left" className="sw-cv-sheet" showCloseButton={false} aria-describedby={undefined}
+        onOpenAutoFocus={event => {
+          // Not the search field, which would bring up the keyboard of a touch screen.
+          const row = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')
+          if (!row) return
+          event.preventDefault()
+          row.focus()
+        }}>
+        <SidebarHead title={<SheetTitle>{sidebarTitle}</SheetTitle>} action={`关闭${sidebarTitle}`}
+          icon={<X size={16} aria-hidden />} onAction={() => setSheetOpen(false)} />
+        {sidebarContent}
+      </SheetContent>
+    </Sheet>}
   </div>
 }

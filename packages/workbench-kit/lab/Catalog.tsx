@@ -1,0 +1,243 @@
+import * as React from 'react'
+import { SampleHeader, useShowcase } from './Sample'
+import { Button, Input, StatusPill } from '../src/patterns'
+import { CategoryTreeSidebar, type CategoryTreeNode, type CategoryTreeShortcut } from '../src/shared-kit'
+import { Boxes, Cpu, Layers, Settings, Star, Wrench } from '../src/shared-icons'
+import {
+  CollectionView, PropertyGrid, type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
+  type CollectionSortOption,
+} from '../src/records'
+
+interface Param {
+  label: string
+  /** Numbers are narrowed down by a range, texts by picking some. */
+  values: readonly (string | number)[]
+  unit?: string
+}
+interface Kind {
+  id: string
+  label: string
+  badge?: string
+  params: readonly Param[]
+}
+
+const threads = (...values: string[]): Param => ({ label: '螺纹', values })
+const lengths = (...values: number[]): Param => ({ label: '长度', values, unit: 'mm' })
+const bores = (...values: number[]): Param => ({ label: '内径', values, unit: 'mm' })
+const metals: Param = { label: '材质', values: ['不锈钢', '镀锌碳钢'] }
+
+const catalog: { id: string; label: string; icon: React.ReactNode; groups: { id: string; label: string; kinds: Kind[] }[] }[] = [
+  { id: 'electronic', label: '电子元件', icon: <Cpu />, groups: [
+    { id: 'resistor', label: '电阻', kinds: [
+      { id: 'chip-resistor', label: '贴片电阻', params: [
+        { label: '阻值', values: [1, 4.7, 10, 100], unit: 'kΩ' }, { label: '封装', values: ['0402', '0603', '0805'] },
+        { label: '精度', values: ['1%', '5%'] },
+      ] },
+      { id: 'power-resistor', label: '功率电阻', params: [
+        { label: '阻值', values: [10, 47, 100], unit: 'Ω' }, { label: '功率', values: [5, 10, 25], unit: 'W' },
+      ] },
+    ] },
+    { id: 'capacitor', label: '电容', kinds: [
+      { id: 'ceramic-capacitor', label: '陶瓷电容', params: [
+        { label: '容量', values: [10, 100, 1000], unit: 'nF' }, { label: '封装', values: ['0402', '0603'] },
+        { label: '耐压', values: [16, 50], unit: 'V' },
+      ] },
+      { id: 'film-capacitor', label: '薄膜电容', params: [
+        { label: '容量', values: [47, 220], unit: 'nF' }, { label: '耐压', values: [250, 630], unit: 'V' },
+      ] },
+    ] },
+  ] },
+  { id: 'fastener', label: '紧固件', icon: <Wrench />, groups: [
+    { id: 'screw', label: '螺钉', kinds: [
+      { id: 'socket-screw', label: '内六角螺钉', params: [threads('M3', 'M4', 'M5', 'M6'), lengths(8, 12, 20, 30)] },
+      { id: 'pan-screw', label: '盘头螺钉', params: [threads('M2', 'M3', 'M4'), lengths(6, 10)] },
+    ] },
+    { id: 'nut', label: '螺母与垫圈', kinds: [
+      { id: 'hex-nut', label: '六角螺母', params: [threads('M3', 'M4', 'M5', 'M6'), metals] },
+      { id: 'flat-washer', label: '平垫圈', params: [bores(3.2, 4.3, 5.3, 6.4), metals] },
+    ] },
+  ] },
+  { id: 'motion', label: '传动件', icon: <Settings />, groups: [
+    { id: 'bearing', label: '轴承', kinds: [
+      { id: 'ball-bearing', label: '深沟球轴承', params: [bores(6, 8, 10, 12), { label: '密封', values: ['防尘盖', '橡胶圈'] }] },
+      { id: 'linear-bearing', label: '直线轴承', badge: '新', params: [bores(8, 12, 16)] },
+    ] },
+  ] },
+]
+
+const grades = { 优选: 'ok', 可用: 'quiet', 待整理: 'warn' } as const
+
+interface Component {
+  code: string
+  name: string
+  spec: string
+  /** Ids of its category and everything above. */
+  path: readonly string[]
+  pathLabel: string
+  values: Record<string, string | number>
+  brand: string
+  grade: keyof typeof grades
+  stock: number
+}
+
+/** One fictional component for every combination of the parameters. */
+const components: Component[] = catalog.flatMap(root => root.groups.flatMap(group => group.kinds.flatMap(kind => {
+  const variants = kind.params.reduce<Record<string, string | number>[]>((list, { label, values }) =>
+    list.flatMap(entry => values.map(value => ({ ...entry, [label]: value }))), [{}])
+  return variants.map(values => ({
+    name: kind.label, values, path: [root.id, group.id, kind.id], pathLabel: [root.label, group.label, kind.label].join(' / '),
+    spec: kind.params.map(({ label, unit = '' }) => values[label] + unit).join(' · '),
+  }))
+}))).map((entry, index) => ({
+  ...entry, code: `P-${1001 + index}`, stock: (index * 37) % 11 ? (index * 137) % 2400 : 0,
+  brand: ['北辰电子', '衡岳精工', '青禾元件'][(index * 5) % 7 % 3]!,
+  grade: (['可用', '优选', '可用', '优选', '待整理', '可用', '可用'] as const)[index % 7]!,
+}))
+
+const kinds = catalog.flatMap(root => root.groups.flatMap(group => group.kinds))
+const labels = new Map<string, string>([['all', '全部零件'], ['preferred', '优选'], ['unsorted', '待整理'],
+  ...catalog.flatMap(root => [root, ...root.groups, ...kinds]).map(({ id, label }) => [id, label] as const)])
+
+const belongs = (item: Component, category: string) => category === 'all'
+  || (category === 'preferred' ? item.grade === '优选' : category === 'unsorted' ? item.grade === '待整理' : item.path.includes(category))
+const searchText = (item: Component) => [item.code, item.pathLabel, item.spec, item.brand].join(' ')
+
+const filters: CollectionFilterDef<Component>[] = [
+  { key: 'brand', label: '品牌' },
+  { key: 'grade', label: '等级' },
+  { key: 'stocked', label: '有库存', type: 'boolean', getValue: item => item.stock > 0 },
+]
+const sortOptions: CollectionSortOption<Component>[] = [{ key: 'code', label: '编号' }, { key: 'stock', label: '库存' }]
+const columns: CollectionColumnOption<Component>[] = [
+  { key: 'name', label: '名称', primary: true },
+  { key: 'code', label: '编号', render: item => <code translate="no">{item.code}</code> },
+  { key: 'spec', label: '规格' },
+  { key: 'brand', label: '品牌' },
+  { key: 'grade', label: '等级', render: item => <StatusPill tone={grades[item.grade]}>{item.grade}</StatusPill> },
+  { key: 'stock', label: '库存', align: 'right', render: item => item.stock.toLocaleString('zh-CN') },
+]
+
+/** Search and filters decide the hits, whichever category is open. */
+function matches(item: Component, search: string, values: CollectionFilterValues) {
+  const text = searchText(item).toLowerCase()
+  return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word))
+    && filters.every(({ key, getValue }) => !values[key]?.length
+      || values[key]!.includes(String(getValue ? getValue(item) : item[key as keyof Component])))
+}
+
+/** `[from, to]` for a range, else the values picked. */
+type ParamValues = Record<string, readonly string[]>
+const isRange = ({ values }: Param) => typeof values[0] === 'number'
+
+function fits(item: Component, params: readonly Param[], chosen: ParamValues) {
+  return params.every(param => {
+    const value = item.values[param.label]!
+    const picked = chosen[param.label] ?? []
+    if (!isRange(param)) return !picked.length || picked.includes(String(value))
+    const [from, to] = picked
+    return (!from || Number(value) >= Number(from)) && (!to || Number(value) <= Number(to))
+  })
+}
+
+function ParamFilters({ kind, value, onChange }: { kind: Kind; value: ParamValues; onChange(value: ParamValues): void }) {
+  return <div className="lab-params" role="group" aria-label={`${kind.label}参数`}>
+    {kind.params.map(param => {
+      const { label, unit, values } = param
+      const current = value[label] ?? []
+      const set = (next: readonly string[]) => onChange({ ...value, [label]: next })
+      return <div key={label} className="lab-param" role="group" aria-label={label}>
+        <span>{label}</span>
+        {isRange(param) ? <>
+          {(['最小', '最大'] as const).map((bound, index) => <React.Fragment key={bound}>
+            {index > 0 && <span aria-hidden>–</span>}
+            <Input type="number" step="any" min={0} autoComplete="off" placeholder={bound} aria-label={`${label}${bound}值`}
+              value={current[index] ?? ''} onChange={event => set(index
+                ? [current[0] ?? '', event.target.value] : [event.target.value, current[1] ?? ''])} />
+          </React.Fragment>)}
+          <span>{unit}</span>
+        </> : values.map(String).map(option => {
+          const picked = current.includes(option)
+          return <button key={option} type="button" className="sw-rc-chip" aria-pressed={picked}
+            onClick={() => set(picked ? current.filter(entry => entry !== option) : [...current, option])}>{option}</button>
+        })}
+      </div>
+    })}
+    {Object.values(value).some(entry => entry.some(Boolean)) &&
+      <Button size="sm" variant="ghost" onClick={() => onChange({})}>清空参数</Button>}
+  </div>
+}
+
+export function CatalogSample() {
+  const { scene, retry, getParam, setParam } = useShowcase()
+  const records = scene === 'normal' ? components : []
+  const [category, setCategory] = React.useState(() => {
+    const id = getParam('category')
+    return id && labels.has(id) ? id : 'all'
+  })
+  const [search, setSearch] = React.useState('')
+  const [filterValues, setFilterValues] = React.useState<CollectionFilterValues>({})
+  const [params, setParams] = React.useState<ParamValues>({})
+  const [activeId, setActiveId] = React.useState(() => getParam('record'))
+  const kind = kinds.find(entry => entry.id === category)
+
+  const matching = records.filter(item => matches(item, search, filterValues))
+  const querying = !!search.trim() || Object.values(filterValues).some(values => values.length)
+  // Nothing is known about the numbers yet, which is not the same as zero.
+  const counts = (id: string) => scene === 'loading' || scene === 'error' ? {} : ({
+    count: records.filter(item => belongs(item, id)).length,
+    hitCount: matching.filter(item => belongs(item, id)).length,
+  })
+  const nodes: CategoryTreeNode[] = scene === 'loading' ? [] : catalog.map(({ id, label, icon, groups }) => ({
+    id, label, icon, ...counts(id), children: groups.map(group => ({
+      id: group.id, label: group.label, ...counts(group.id),
+      children: group.kinds.map(entry => ({ id: entry.id, label: entry.label, badge: entry.badge, ...counts(entry.id) })),
+    })),
+  }))
+  const shortcuts: CategoryTreeShortcut[] = [
+    { id: 'all', label: '全部零件', icon: <Boxes />, ...counts('all') },
+    { id: 'preferred', label: '优选', icon: <Star />, tone: 'ok', ...counts('preferred') },
+    { id: 'unsorted', label: '待整理', icon: <Layers />, tone: 'warn', ...counts('unsorted') },
+  ]
+
+  function select(id: string | null) {
+    const next = id ?? 'all'
+    if (next !== category) setParams({})
+    setCategory(next)
+    setParam('category', next === 'all' ? null : next)
+  }
+
+  function openRecord(id: string | null) {
+    setActiveId(id)
+    setParam('record', id)
+  }
+
+  return <>
+    <SampleHeader title="目录集合"
+      description="左侧分类目录与右侧数据共用一个版面。搜索时目录显示各分类的命中数，选中细类后出现该类专属的参数筛选。示例为虚构的零件。" />
+    <CollectionView<Component> className="lab-ledger" label="零件" getItemId={item => item.code}
+      items={records.filter(item => belongs(item, category) && (!kind || fits(item, kind.params, params)))}
+      loading={scene === 'loading'} loadingMessage="正在读取零件…"
+      error={scene === 'error' && '零件读取失败，请重试。'} onRetry={retry}
+      sidebar={<CategoryTreeSidebar title="分类目录" shortcuts={shortcuts} nodes={nodes} selectedId={category}
+        onSelect={select} showHitCounts={querying} loading={scene === 'loading'} />}
+      sidebarActiveLabel={labels.get(category)}
+      contextBar={kind && scene === 'normal' && <ParamFilters kind={kind} value={params} onChange={setParams} />}
+      searchPlaceholder="搜索编号或规格，如 0402 10k" getSearchText={searchText}
+      search={search} onSearchChange={setSearch} filters={filters} filterValues={filterValues} onFilterValuesChange={setFilterValues}
+      sortOptions={sortOptions} columns={columns} pageSize={12} activeId={activeId} onActiveIdChange={openRecord}
+      emptyTitle="暂无零件" emptyDescription={kind && records.length ? '放宽参数范围，或换一个分类。' : undefined}
+      getDetailProps={item => ({
+        title: item.name, code: item.code, status: <StatusPill tone={grades[item.grade]}>{item.grade}</StatusPill>,
+      })}
+      renderDetail={item => <div className="lab-stack">
+        <PropertyGrid title="基本信息" items={[
+          { label: '编号', value: item.code, mono: true, copyText: item.code },
+          { label: '分类', value: item.pathLabel },
+          { label: '品牌', value: item.brand },
+          { label: '库存', value: item.stock.toLocaleString('zh-CN'), tabular: true },
+        ]} />
+        <PropertyGrid title="参数" items={kinds.find(entry => entry.id === item.path[2])!.params
+          .map(({ label, unit = '' }) => ({ label, value: item.values[label] + unit, tabular: true }))} />
+      </div>} />
+  </>
+}
