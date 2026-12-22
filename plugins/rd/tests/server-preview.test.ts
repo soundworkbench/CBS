@@ -15,6 +15,16 @@ import { MiB } from '../src/shared/drawingPreview';
 // Synthetic RAR5, stored page.pdf, eight bytes.
 const rar = Buffer.from('UmFyIRoHAQDFGjMyAwEAAPzmOJcVAgIIBAggorpZ6QAACHBhZ2UucGRmJVBERi0xLjQZsjo1AwUAAA==', 'base64');
 
+function previewDb(pkg: object, file: object, userId: number) {
+  const rolesUsers = [{ userId, roleName: 'member' }];
+  return { getCollection: (name: string) => ({ model: {
+    findOne: async () => name === 'rd_plm_files' ? file : pkg,
+    findAll: async ({ where }: { where: { userId: string | number } }) => name === 'rolesUsers'
+      ? rolesUsers.filter(row => row.userId === Number(where.userId))
+      : [],
+  } }) };
+}
+
 function builtActions() {
   const loader = Module as any;
   const original = loader._load;
@@ -34,10 +44,7 @@ it('uses the packaged WASM reader after role, package lock and digest checks on 
   const pkg = { package_code: 'PKG', sign_before_download: true, status: 'draft' };
   const file = { file_id: 'DOC', drawing_package_id: 'PKG', file_name: 'docs.rar',
     storage_key: 'files/docs.rar', sha256: '' };
-  const db = { getCollection: (name: string) => ({ model: {
-    findOne: async () => name === 'rd_plm_files' ? file : pkg,
-    findAll: async () => [],
-  } }) };
+  const db = previewDb(pkg, file, 7);
   const storageAdapter = { getObject: vi.fn(async () => rar) };
   const action = builtActions()(db, { storageAdapter }).drawingPkgDownload;
   async function invoke(role: string, preview: string, member?: string) {
@@ -68,10 +75,7 @@ it('returns a fixed 400 for invalid requested or stored archive paths and keeps 
   const pkg = { package_code: 'PKG', sign_before_download: false, status: 'released' };
   const file = { file_id: 'DOC', drawing_package_id: 'PKG', file_name: 'docs.zip',
     storage_key: 'files/docs.zip', sha256: '' };
-  const db = { getCollection: (name: string) => ({ model: {
-    findOne: async () => name === 'rd_plm_files' ? file : pkg,
-    findAll: async () => [],
-  } }) };
+  const db = previewDb(pkg, file, 7);
   const actions = builtActions();
   async function invoke(bytes: Buffer, member?: string) {
     file.sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -170,10 +174,7 @@ it('handles OrCAD DSN CFB with empty directory/zero-byte streams without throwin
     file_id: 'DSN1', drawing_package_id: 'PKG2', file_name: 'main_board.DSN',
     storage_key: 'files/main_board.DSN', sha256: createHash('sha256').update(raw).digest('hex'),
   };
-  const db = { getCollection: (name: string) => ({ model: {
-    findOne: async () => name === 'rd_plm_files' ? file : pkg,
-    findAll: async () => [],
-  } }) };
+  const db = previewDb(pkg, file, 8);
   const action = builtActions()(db, { storageAdapter: { getObject: vi.fn(async () => raw) } }).drawingPkgDownload;
   const ctx: any = {
     state: { currentUser: { id: 8, roles: ['member'] }, currentRole: 'member' },
@@ -264,14 +265,7 @@ it('fast-probes first 64 bytes of encrypted STEP on preview=file and returns lig
       storage_key: 'files/housing.step',
       sha256: createHash('sha256').update(payload).digest('hex'),
     };
-    const db = {
-      getCollection: (name: string) => ({
-        model: {
-          findOne: async () => (name === 'rd_plm_files' ? file : pkg),
-          findAll: async () => [],
-        },
-      }),
-    };
+    const db = previewDb(pkg, file, 9);
     const getObject = vi.fn(async () => payload);
     const action = builtActions()(db, {
       storageAdapter: {

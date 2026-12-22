@@ -649,6 +649,10 @@ describe('Active-Role Narrowing & Anti-Spoofing (X-Role: mcp_readonly)', () => {
           storage_key: 'seed/existing.pdf',
         },
       ]);
+      db._rows('rolesUsers').push(
+        { userId: 1, roleName: 'root' }, { userId: 1, roleName: 'mcp_readonly' },
+        { userId: 10, roleName: 'doc_control' }, { userId: 10, roleName: 'rd_engineer' },
+      );
       const vaultActions = createPlmVaultAndP3Actions(db);
       const drawingActions = createDrawingPkgActions(db);
 
@@ -843,6 +847,7 @@ describe('Active-Role Narrowing & Anti-Spoofing (X-Role: mcp_readonly)', () => {
 
   it('guards core PLM write handlers (plmCreatePart, plmUpdatePart, plmCadLock, plmCreateEcn, plmSapSync POST, etc.) via host loggedIn + setCurrentRole middleware contract (P0)', async () => {
     const db = makeInMemoryVaultDb([]);
+    db._rows('rolesUsers').push({ userId: 1, roleName: 'rd_engineer' }, { userId: 1, roleName: 'mcp_readonly' });
     db._rows('rd_plm_parts').push({
       id: 1,
       sap_code: sample.coreProduct,

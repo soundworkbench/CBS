@@ -16,6 +16,12 @@ import { strictPartAudit } from './fixtures/part-audit';
 vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
 const pg = new PGlite();
 const admins = ['root','admin','rd_admin','rd_builder','plm_admin','doc_control'];
+const rolesUsers = [...admins, 'rd_member', 'rd_viewer', 'rd_engineer']
+  .map((roleName, index) => ({ userId: index + 1, roleName }));
+function currentUser(assigned: string) {
+  const { userId } = rolesUsers.find(row => row.roleName === assigned)!;
+  return { id: userId, roles: [assigned] };
+}
 const db = {
   sequelize: {
     getDialect: () => 'postgres',
@@ -23,8 +29,11 @@ const db = {
       [(await (opts?.transaction ?? pg).query(sql,opts?.bind)).rows,{}],
     transaction: (callback: (tx: Transaction) => Promise<unknown>) => pg.transaction(callback),
   },
-  getCollection: () => ({ model: { findAll: async () => [] } }),
-  getRepository: () => ({ find: async () => [...admins,'rd_member','rd_viewer','rd_engineer'].map(roleName => ({roleName})) }),
+  getCollection: (name: string) => ({ model: {
+    findAll: async ({ where }: { where: { userId: string | number } }) => name === 'rolesUsers'
+      ? rolesUsers.filter(row => row.userId === Number(where.userId))
+      : [],
+  } }),
 } as unknown as Database;
 const jpeg = Buffer.from('ffd8ff123456','hex');
 const product = {
@@ -41,13 +50,13 @@ const http = vi.fn<Http>(async url => {
   return json({ Products:[{ ...product, PhotoUrl: new URL('/part.jpg', url).href }] });
 });
 const images = new PartImages(db);
-const actor = { userId:'2',name:'工程师',roles:['plm_admin'] };
+const actor = { userId:String(currentUser('plm_admin').id),name:'工程师',roles:['plm_admin'] };
 function actions() {
   const catalog = new Catalog(db,images,{ DIGIKEY_CLIENT_ID:'sample',DIGIKEY_CLIENT_SECRET:'sample' },http);
   return createBatchSpecActions(db,catalog);
 }
 async function call(body: Record<string,unknown>, enrich = false, role = 'plm_admin', method = 'POST', assigned = role) {
-  const ctx: any = { db, state:{currentUser:{id:1,roles:[assigned]},currentRole:role},
+  const ctx: any = { db, state:{currentUser:currentUser(assigned),currentRole:role},
     action:{params:{}},request:{method,body,headers:{}} };
   const handlers = actions();
   const action = enrich ? handlers.partSpecsBatchEnrichExternal : handlers.partSpecsBatchParse;
@@ -188,7 +197,7 @@ it('moves past cached ambiguous matches and keeps EOL metadata without losing ru
   await call({scope:'all_electronic',mode:'apply'});
   const api = actions();
   const run = async () => {
-    const ctx: any = {db,state:{currentUser:{id:1,roles:['root']},currentRole:'root'},
+    const ctx: any = {db,state:{currentUser:currentUser('root'),currentRole:'root'},
       action:{params:{}},request:{method:'POST',headers:{},body:{limit:1}}};
     await api.partSpecsBatchEnrichExternal(ctx,async () => {});
     return ctx.body.data;

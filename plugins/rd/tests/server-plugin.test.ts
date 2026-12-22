@@ -146,8 +146,8 @@ function createMockNocoBaseDatabase() {
     getRepository(name: string) {
       if (name === 'rolesUsers') {
         return {
-          async find(options: { filter?: { userId?: string | number } } = {}) {
-            const uid = options.filter?.userId;
+          async find(options: { filter?: { userId?: string | number; user_id?: string | number } } = {}) {
+            const uid = options.filter?.userId ?? options.filter?.user_id;
             return rolesUsersRows
               .filter((r) => uid === undefined || String(r.userId) === String(uid))
               .map((r) => ({ ...r, toJSON: () => ({ ...r }) }));
@@ -1291,6 +1291,9 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
   });
 
   it('enforces atomic FOR UPDATE CAD lock with 409 conflict on same-name different-userId', async () => {
+    for (const userId of ['u_100', 'u_101', 'u_102', 'u_202']) {
+      db._rolesUsers.push({ userId, roleName: 'rd_engineer' });
+    }
     const sap = '100-FERT-001';
     const fileName = 'ASSY_TOP.SLDASM';
     await app.invokeAction('plmCreatePart', {
@@ -1355,6 +1358,9 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
 
   it('transitions ECN lifecycle & executes SAP dry-run / queue validations', async () => {
     // Create a clean controlled released part first (since legacy fake demo parts are no longer seeded)
+    for (const userId of ['u_100', 'u_101', 'u_102', 'u_202']) {
+      db._rolesUsers.push({ userId, roleName: 'rd_engineer' });
+    }
     const sap = '100-FERT-001';
     await app.invokeAction('plmCreatePart', {
       method: 'POST',
@@ -1439,9 +1445,27 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
+  it('checks live hubSummary assignments for every session request', async () => {
+    const invoke = (id: number, role: string, isGuest = false) =>
+      app.invokeAction('hubSummary', { user: { id, roles: [role], isGuest } });
+    db._rolesUsers.push({ userId: 51, roleName: 'admin' }, { userId: 52, roleName: 'other_dept' });
+    expect((await invoke(51, 'admin', true)).status).toBe(403);
+    expect((await invoke(52, 'other_dept')).status).toBe(403);
+    expect((await invoke(53, 'rd_admin')).status).toBe(403);
+    expect((await invoke(51, 'admin')).status).toBe(200);
+    db._rolesUsers.splice(0, 1);
+    expect((await invoke(51, 'admin')).status).toBe(403);
+    for (const roleName of ['rd_member', 'rd_viewer', 'biz_exec', 'root']) {
+      db._rolesUsers.push({ userId: 54, roleName });
+      expect((await invoke(54, roleName)).status, roleName).toBe(200);
+      db._rolesUsers.pop();
+    }
+  });
+
   it('serves strictly zero-PII hubSummary with Bearer token or logged-in user', async () => {
     const unauth = await app.invokeAction('hubSummary');
-    expect(unauth.status).toBe(401);
+    expect(unauth.status).toBe(403);
+    expect(unauth.body.code).toBe('FORBIDDEN');
 
     const res = await app.invokeAction('hubSummary', {
       headers: { Authorization: 'Bearer test-hub-secret-67890' },
@@ -1550,6 +1574,9 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     expect(apiKeySync.status).toBe(200);
     expect(apiKeySync.body.ok).toBe(true);
 
+    for (const userId of ['u_100', 'u_101', 'u_102', '1']) {
+      db._rolesUsers.push({ userId, roleName: 'rd_engineer' });
+    }
     // P2-8: transitionEcn acquires FOR UPDATE lock on rd_plm_ecns
     db._lockCalls.length = 0;
     await app.invokeAction('plmCreatePart', {
@@ -1697,6 +1724,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       },
     });
 
+    db._rolesUsers.push({ userId: 1, roleName: 'rd_member' });
     // Omitting productId resolves default real sap_live FERT BOM automatically!
     const bomRes = await app.invokeAction('plmBom', {
       query: {},

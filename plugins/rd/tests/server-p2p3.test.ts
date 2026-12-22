@@ -729,6 +729,10 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
   });
 
   it('P2-E: runs ECR auto Where-Used + safety cert flag -> converts to ECN -> 4-dept CCB signoff -> strict SoD -> switch-over verify close', async () => {
+    const assignments = db.collection({ name: 'rolesUsers' }).model;
+    for (const userId of ['u_default', 'u_init', 'u_eval', 'u_qa', 'u_ccb', 'u_研发', 'u_结构', 'u_硬件', 'u_品质采购']) {
+      await assignments.create({ userId, roleName: 'rd_engineer' });
+    }
     // Prepare real SAP BOM parent + child, safety-critical Ex cert on parent, and checked-out CAD file on child
     await app.invokeAction('syncSapPlm', {
       method: 'POST',

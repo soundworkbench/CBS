@@ -265,6 +265,7 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
     process.env.RD_HUB_SUMMARY_TOKEN = 'hub-secret-88888';
 
     db = createMockDb();
+    db._rolesUsers.push({ userId: 1, roleName: 'rd_engineer' });
     app = createMockApp(db);
     plugin = new PluginRdWorkbenchServer(app as any);
     await plugin.load();
