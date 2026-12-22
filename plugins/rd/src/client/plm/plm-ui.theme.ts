@@ -689,99 +689,12 @@ export const PLM_UI_CSS = `
   }
 }
 
-/* Plan 1: Modern Cloud PLM Fusion Tree */
-.cry-rd-root .rd-ebom .rd-ebom-outline-head,
-.cry-rd-root .rd-ebom .rd-ebom-outline-cell {
-  width: 64px;
-  min-width: 64px;
-  max-width: 64px;
-  white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--muted-foreground);
+/* SAP EBOM HierarchyTreeTable Extensions */
+.cry-rd-root .rd-ebom-tree .sw-rc-tree-tools {
+  padding: 8px 12px 0;
+  margin-block-end: 6px;
 }
-.cry-rd-root .rd-ebom .rd-ebom-outline-cell.is-parent {
-  font-weight: 600;
-  color: var(--foreground);
-}
-.cry-rd-root .rd-ebom td.rd-ebom-tree-cell {
-  position: relative;
-  padding-left: 0 !important;
-  padding-top: 0;
-  padding-bottom: 0;
-  vertical-align: middle;
-}
-.cry-rd-root .rd-ebom .tree-guides {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.cry-rd-root .rd-ebom .tree-guide-stem {
-  position: absolute;
-  width: 1px;
-  top: calc(50% + 10px);
-  bottom: -1px;
-  background: var(--border);
-  transition: background-color 140ms ease;
-}
-.cry-rd-root .rd-ebom .tree-guide-pass {
-  position: absolute;
-  width: 1px;
-  top: -1px;
-  bottom: -1px;
-  background: var(--border);
-  transition: background-color 140ms ease;
-}
-.cry-rd-root .rd-ebom .tree-guide-elbow {
-  position: absolute;
-  top: -1px;
-  height: calc(50% + 1px);
-  border-left: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  border-bottom-left-radius: 4px;
-  box-sizing: border-box;
-  transition: border-color 140ms ease;
-}
-.cry-rd-root .rd-ebom .tree-guide-stem.is-highlighted,
-.cry-rd-root .rd-ebom .tree-guide-pass.is-highlighted {
-  background: color-mix(in srgb, var(--primary) 54%, var(--border));
-  z-index: 1;
-}
-.cry-rd-root .rd-ebom .tree-guide-elbow.is-highlighted {
-  border-color: color-mix(in srgb, var(--primary) 54%, var(--border));
-  z-index: 1;
-}
-.cry-rd-root .rd-ebom .tree-content {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 38px;
-  padding-block: 6px;
-  padding-right: 10px;
-}
-.cry-rd-root .rd-ebom .rd-ebom-toggle {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted-foreground);
-  padding: 0;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-.cry-rd-root .rd-ebom .rd-ebom-toggle:hover {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.cry-rd-root .rd-ebom .rd-ebom-kind-icon {
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon {
   width: 15px;
   height: 15px;
   flex-shrink: 0;
@@ -790,37 +703,17 @@ export const PLM_UI_CSS = `
   justify-content: center;
   color: var(--muted-foreground);
 }
-.cry-rd-root .rd-ebom .rd-ebom-kind-icon--assembly { color: var(--primary); }
-.cry-rd-root .rd-ebom .rd-ebom-kind-icon--subassembly { color: #6366f1; }
-.cry-rd-root .rd-ebom .rd-ebom-kind-icon--pcba { color: #0f766e; }
-.cry-rd-root .rd-ebom .rd-ebom-kind-icon--electronic { color: #b45309; }
-.cry-rd-root .rd-ebom .rd-ebom-kind-icon--mechanical { color: #64748b; }
-.cry-rd-root .rd-ebom .rd-ebom-sap {
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--assembly { color: var(--primary); }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--subassembly { color: #6366f1; }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--pcba { color: #0f766e; }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--electronic { color: #b45309; }
+.cry-rd-root .rd-ebom-tree .rd-ebom-kind-icon--mechanical { color: #64748b; }
+.cry-rd-root .rd-ebom-tree .rd-ebom-sap {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   flex-shrink: 0;
   color: var(--muted-foreground);
-}
-.cry-rd-root .rd-ebom .rd-ebom-node-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--foreground);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cry-rd-root .rd-ebom .rd-ebom-count-pill {
-  flex-shrink: 0;
-  font-size: 11px;
-  line-height: 1.2;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .cry-rd-root .rd-part-link {
   background: transparent;
@@ -836,17 +729,15 @@ export const PLM_UI_CSS = `
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.cry-rd-root .rd-ebom .rd-ebom-qty-head,
-.cry-rd-root .rd-ebom .rd-ebom-qty-cell {
-  text-align: right;
+.cry-rd-root .rd-ebom-tree .rd-ebom-qty-cell {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.cry-rd-root .rd-ebom .rd-ebom-qty-num {
+.cry-rd-root .rd-ebom-tree .rd-ebom-qty-num {
   font-weight: 500;
   color: var(--foreground);
 }
-.cry-rd-root .rd-ebom .rd-ebom-qty-unit {
+.cry-rd-root .rd-ebom-tree .rd-ebom-qty-unit {
   margin-left: 4px;
   font-size: 11.5px;
   color: var(--muted-foreground);
