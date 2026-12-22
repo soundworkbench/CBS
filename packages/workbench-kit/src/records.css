@@ -2401,6 +2401,8 @@ button.sw-rc-related-row:focus-visible {
 }
 .sw-rc-compare label { cursor: pointer; min-height: 32px; font-size: 13px; }
 .sw-rc-compare-label { flex-wrap: wrap; gap: 4px 8px; }
+.sw-rc-compare th[align="right"] .sw-rc-compare-label { justify-content: flex-end; }
+.sw-rc-compare th[align="center"] .sw-rc-compare-label { justify-content: center; }
 .sw-rc-compare-count {
   color: var(--sw-muted-text);
   font-size: 13px;
@@ -2635,9 +2637,10 @@ button.sw-rc-related-row:focus-visible {
 .sw-rc-quote .sw-table-frame th:nth-child(3) { width: 10%; }
 .sw-rc-quote .sw-table-frame th:nth-child(5) { width: 12%; }
 .sw-rc-quote .sw-table-frame th:nth-child(7) { width: 112px; }
-.sw-rc-quote .sw-table-frame td { padding-inline: 6px; }
-.sw-rc-quote .sw-table-frame td:first-child { padding-inline-start: 10px; }
-.sw-rc-quote .sw-table-frame td:nth-child(6) { padding-inline: 12px; font-weight: 600; }
+/* 5px + 1px input border + 6px input padding = the 12px header padding. */
+.sw-rc-quote .sw-table-frame td:has(> [data-slot="input"]) { padding-inline: 5px; }
+.sw-rc-quote .sw-table-frame td:nth-child(6) { font-weight: 600; }
+.sw-rc-quote .sw-table-frame :is(th, td):nth-child(7) { padding-inline: 6px; }
 .sw-rc-quote .sw-table-frame [data-slot="input"] {
   height: 32px;
   padding-inline: 6px;

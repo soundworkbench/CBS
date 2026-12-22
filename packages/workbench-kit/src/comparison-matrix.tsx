@@ -77,6 +77,12 @@ export function ComparisonMatrix({
     )
   }
 
+  // Mixed columns keep the heading at the start. A shared alignment also applies to the heading.
+  const headingAlign = (id: string) => {
+    const [first, ...others] = new Set(rows.map(row => readCell(row, id).align ?? row.align))
+    return others.length ? undefined : first
+  }
+
   const showTable = columns.length > 0 && groups.length > 0
   React.useEffect(() => {
     const element = table.current
@@ -113,8 +119,8 @@ export function ComparisonMatrix({
         <TableHeader>
           <TableRow>
             <TableHead scope="col">指标</TableHead>
-            {columns.map(column => <TableHead scope="col" key={column.id}>
-              <div className="sw-rc-compare-label">{column.label}{column.badge}</div>
+            {columns.map(column => <TableHead scope="col" key={column.id} align={headingAlign(column.id)}>
+              {column.badge ? <div className="sw-rc-compare-label">{column.label}{column.badge}</div> : column.label}
             </TableHead>)}
           </TableRow>
         </TableHeader>
