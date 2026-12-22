@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { LabQuery, SampleHeader } from './Sample'
+import { pageHref } from './navigation'
+import { isPlainClick, SampleHeader, useShowcase } from './Sample'
 import { WorkbenchPendingCard } from '../src/cards'
 import type { AttachmentItem } from '../src/records'
 import { AttachmentEditor } from './AttachmentEditor'
@@ -101,27 +102,25 @@ const pending = [
   { label: '待补充的试产记录', count: 4, time: '08:50' },
 ]
 
-interface FoundationProps {
-  onOpenCatalog?: () => void
-}
+const catalog = { params: { view: 'card' } }
 
-function PendingExample({ onOpenCatalog }: FoundationProps) {
-  const lab = React.useContext(LabQuery)
+function PendingExample() {
+  const { open } = useShowcase()
   const [items, setItems] = React.useState(pending)
   const [offset, setOffset] = React.useState(0)
   const [confirm, setConfirm] = React.useState(false)
   const item = items[offset]
-  return <DataCard title="待办提醒" pagination={items.length > 1 ? <WorkbenchPagination label="待办分页" previous="上一页" next="下一页"
+  return <DataCard id="lab-pending" tabIndex={-1} title="待办提醒" pagination={items.length > 1 ? <WorkbenchPagination label="待办分页" previous="上一页" next="下一页"
     offset={offset} pageSize={1} total={items.length} nextOffset={offset + 1 < items.length ? offset + 1 : null}
     onChange={setOffset} /> : null}>
     <div className="lab-pad lab-row lab-pending" onClick={event => {
-      if (onOpenCatalog && (event.target as Element).closest('a.sw-pending-card')) {
+      if (isPlainClick(event) && (event.target as Element).closest('a.sw-pending-card')) {
         event.preventDefault()
-        onOpenCatalog()
+        open('collection', catalog)
       }
     }}>
       {item ? <>
-        <WorkbenchPendingCard {...item} path={lab?.catalogPath() ?? '#catalog'} />
+        <WorkbenchPendingCard {...item} path={pageHref('collection', catalog)} />
         <Button size="sm" variant="outline" onClick={() => setConfirm(true)}>清除提醒</Button>
         <ConfirmDangerDialog open={confirm} onOpenChange={setConfirm} title="清除这组提醒？"
           description="仅清除本次演示中的提醒，项目记录会保留。"
@@ -137,7 +136,7 @@ function PendingExample({ onOpenCatalog }: FoundationProps) {
   </DataCard>
 }
 
-export function Foundation(props: FoundationProps) {
+export function Foundation() {
   const [attachments, setAttachments] = React.useState<AttachmentItem[]>([
     { id: 'report', name: '精度验证报告.pdf', size: 286720 },
   ])
@@ -163,7 +162,7 @@ export function Foundation(props: FoundationProps) {
           </div>
         </DataCard>
       </div>
-      <DataCard title="表单字段"><Fields key={revision} /></DataCard>
+      <DataCard id="lab-fields" tabIndex={-1} title="表单字段"><Fields key={revision} /></DataCard>
       <div className="lab-stack">
         <DataCard title="页签">
           <Tabs className="lab-pad lab-stack" defaultValue="spec">
@@ -182,8 +181,8 @@ export function Foundation(props: FoundationProps) {
         <div className="lab-pad"><AttachmentEditor items={attachments} onChange={setAttachments} /></div>
       </DataCard>
     </div>
-    <PendingExample {...props} />
-    <div className="lab-states">
+    <PendingExample />
+    <div className="lab-states" id="lab-states" tabIndex={-1}>
       <DataCard title="加载中"><WorkbenchLoading message="正在读取报告…" /></DataCard>
       <DataCard title="空数据"><WorkbenchEmpty message="暂无验证报告" /></DataCard>
       <DataCard title="加载失败">

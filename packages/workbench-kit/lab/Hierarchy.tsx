@@ -4,7 +4,7 @@ import { StatusPill } from '../src/patterns'
 import {
   CollectionView, PropertyGrid, type CollectionFilterDef, type HierarchyTreeColumn, type HierarchyTreeNode,
 } from '../src/records'
-import { SampleHeader } from './Sample'
+import { SampleHeader, useShowcase } from './Sample'
 
 const tones = { 量产: 'ok', 试产: 'info', 规划中: 'quiet', 验证中: 'warn' } as const
 interface Part {
@@ -78,15 +78,19 @@ const filters: CollectionFilterDef<Part>[] = [
   { key: 'quantity', label: '数量', type: 'number', pinned: false },
 ]
 
-export function CatalogTree() {
+export function HierarchySample() {
+  const { scene, retry } = useShowcase()
+  const ready = scene === 'normal'
   return <>
     <SampleHeader title="层级树表"
       description="按层级收展并逐级汇总，搜索和筛选时保留上级路径。示例为虚构的多级物料，与上一版相比新增 1 项、变更 1 项。" />
-    <CollectionView<Part> label="物料" items={parts} getItemId={part => part.id}
+    <CollectionView<Part> label="物料" items={ready ? parts : []} getItemId={part => part.id}
       searchPlaceholder="搜索编号、名称或上级…" getSearchText={part => [part.id, part.title, part.path].join(' ')}
       filters={filters} modes={['tree']}
+      loading={scene === 'loading'} loadingMessage="正在读取物料…"
+      error={scene === 'error' && '物料读取失败，请重试。'} onRetry={retry}
       sortOptions={[{ key: 'price', label: '单价' }, { key: 'quantity', label: '数量' }]}
-      tree={{ nodes: catalog, columns, 'aria-label': '层级物料', firstColumnLabel: '层级与名称',
+      tree={{ nodes: ready ? catalog : [], columns, 'aria-label': '层级物料', firstColumnLabel: '层级与名称',
         showModeToggle: true, showEmptyFilter: true, showCounts: true }}
       getDetailProps={part => ({ title: part.title, code: part.id, description: part.revision })}
       renderDetail={part => <PropertyGrid items={[

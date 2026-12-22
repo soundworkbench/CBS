@@ -8,7 +8,7 @@ import {
   Button, CollectionView, ComparisonMatrix, HierarchyTreeTable, InlineEditableTable, Table, TableHead, TableHeader,
   TableRow, WorkbenchDataTable,
 } from '../src'
-import { CatalogTree } from '../lab/CatalogTree'
+import { HierarchySample } from '../lab/Hierarchy'
 
 beforeEach(() => vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }))
 afterEach(() => {
@@ -48,7 +48,7 @@ it('aligns the numeric headings of the tree table with their numbers and hangs t
 })
 
 it('aligns all three amount columns of the tree sample', () => {
-  render(<CatalogTree />)
+  render(<HierarchySample />)
   const rows = screen.getAllByRole('row').length - 1
   for (const name of ['单价（元）', '数量（件）', '成本小计（元）']) expectNumeric(name, rows)
 })

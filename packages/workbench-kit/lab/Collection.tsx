@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { LabQuery, SampleHeader } from './Sample'
+import { SampleHeader, useShowcase } from './Sample'
 import { Button, Input, StatusPill, VisualThumbnailGrid } from '../src/patterns'
 import { Star } from 'lucide-react'
 import { thumbnails } from './instruments'
@@ -88,22 +88,24 @@ function initialDiscussion(item: Project): Discussion {
   ] }
 }
 
-function ProjectDetail({ item, discussion, onChange, onSave }: {
-  onSave?: (target: string) => void
+function ProjectDetail({ item, discussion, onChange, target, onTargetChange, onSave }: {
+  /** The unsaved metric, or null when it is not being edited. */
+  target: string | null
+  onTargetChange: (target: string) => void
+  onSave: (target: string) => void
   item: Project
   discussion: Discussion
   onChange: (next: Discussion) => void
 }) {
   const { draft, comments } = discussion
-  const [target, setTarget] = React.useState(item.target)
   return <div className="lab-stack">
-    {onSave && <form className="lab-row" onSubmit={event => {
+    {target !== null && <form className="lab-row" onSubmit={event => {
       event.preventDefault()
       if (target.trim()) onSave(target.trim())
     }}>
       <label className="lab-field">关键指标
         <Input name="target" autoComplete="off" required maxLength={60} value={target}
-          onChange={event => setTarget(event.target.value)} />
+          onChange={event => onTargetChange(event.target.value)} />
       </label>
       <Button type="submit" disabled={!target.trim()}>保存指标</Button>
     </form>}
@@ -157,19 +159,20 @@ const sortOptions: CollectionSortOption<Project>[] = [
   { key: 'owner', label: '负责人' },
 ]
 
-export function Ledger({ initialView = 'list' }: { initialView?: 'list' | 'cards' }) {
-  const lab = React.useContext(LabQuery)
-  const [records, setRecords] = React.useState(projects)
+export function CollectionSample() {
+  const { scene, retry, getParam, setParam } = useShowcase()
+  const [records, setRecords] = React.useState(scene === 'normal' || scene === 'draft' ? projects : [])
   const [following, setFollowing] = React.useState(new Set<string>())
-  const [editing, setEditing] = React.useState(false)
   const [activeId, setActiveId] = React.useState<string | null>(() =>
-    lab?.get('drawer') === 'open' ? projects[0]!.code : null)
+    scene === 'draft' || getParam('drawer') === 'open' ? projects[0]!.code : null)
+  const [draft, setDraft] = React.useState<string | null>(() => scene === 'draft' ? '量程 80 m' : null)
   const [discussions, setDiscussions] = React.useState<Record<string, Discussion>>({})
 
-  function openProject(id: string | null) {
-    setEditing(false)
+  // The drawer has already asked about an unsaved draft by now.
+  function openProject(id: string | null, edit = scene === 'draft') {
+    setDraft(edit ? records.find(record => record.code === id)?.target ?? null : null)
     setActiveId(id)
-    if (id === null && lab?.get('drawer') === 'open') lab.set('drawer', null)
+    if (id === null && getParam('drawer') === 'open') setParam('drawer', null)
   }
 
   function follow(items: Project[], enable: boolean) {
@@ -202,17 +205,19 @@ export function Ledger({ initialView = 'list' }: { initialView?: 'list' | 'cards
     <SampleHeader title="数据集合"
       description="一份配置接入场景视图、筛选、排序、列显隐、批量操作和详情抽屉。示例为虚构的研发项目，日期截至 2026 年 6 月 4 日。" />
     <CollectionView<Project> className="lab-ledger" label="项目" items={records} getItemId={item => item.code}
+      loading={scene === 'loading'} loadingMessage="正在读取项目…"
+      error={scene === 'error' && '项目读取失败，请重试。'} onRetry={retry}
       views={views} filters={filters} sortOptions={sortOptions} columns={columns}
       searchPlaceholder="搜索编号、名称或负责人…"
       getSearchText={item => [item.code, item.title, item.owner, item.team].join(' ')}
-      modes={['list', 'cards']} defaultDisplayMode={lab?.get('view') === 'card' ? 'cards' : initialView}
-      onDisplayModeChange={mode => lab?.set('view', mode === 'cards' ? 'card' : null)}
-      pageSize={8} activeId={activeId} onActiveIdChange={openProject}
+      modes={['list', 'cards']} defaultDisplayMode={getParam('view') === 'card' ? 'cards' : 'list'}
+      onDisplayModeChange={mode => setParam('view', mode === 'cards' ? 'card' : null)}
+      pageSize={8} activeId={activeId} onActiveIdChange={id => openProject(id)}
       bulkActions={(items, clear) => <>
         <Button variant="ghost" size="sm" onClick={() => { follow(items, true); clear() }}>关注</Button>
         <Button variant="ghost" size="sm" onClick={() => { follow(items, false); clear() }}>取消关注</Button>
       </>}
-      renderers={{ cards: (items, { onOpen }) =>
+      renderers={{ cards: items =>
         <VisualThumbnailGrid className="lab-catalog" aria-label="项目卡片" aspectRatio="16/10"
           statusPlacement="media-corner" hideDuplicateSubtitle onSelect={asset => openProject(asset.id)}
           items={items.map(item => ({
@@ -222,16 +227,19 @@ export function Ledger({ initialView = 'list' }: { initialView?: 'list' | 'cards
             metaFields: [{ label: item.owner, value: item.target }],
             summaryBadges: [{ label: '已关注', count: following.has(item.code) ? 1 : 0 }],
             actions: <Button size="sm" variant="ghost" aria-label={`编辑${item.title}`}
-              onClick={() => { onOpen(item); setEditing(true) }}>编辑</Button>,
+              onClick={() => openProject(item.code, true)}>编辑</Button>,
           }))} /> }}
-      getDetailProps={item => ({ title: item.title, status: statusPill(item) })}
+      getDetailProps={item => ({
+        title: item.title, status: statusPill(item), dirty: draft !== null && draft.trim() !== item.target,
+      })}
       renderDetail={item =>
         <ProjectDetail key={item.code} item={item} discussion={discussions[item.code] ?? initialDiscussion(item)}
-          onSave={editing ? target => {
+          target={draft} onTargetChange={setDraft}
+          onSave={target => {
             setRecords(current => current.map(record => record.code === item.code
               ? { ...record, previous: { ...record.previous, target: record.target }, target } : record))
-            setEditing(false)
-          } : undefined}
+            setDraft(null)
+          }}
           onChange={next => setDiscussions(current => ({ ...current, [item.code]: next }))} />}
     />
   </>

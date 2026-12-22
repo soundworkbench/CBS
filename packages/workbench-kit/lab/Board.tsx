@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { LabQuery, SampleHeader } from './Sample'
+import { SampleHeader, SceneBar, SceneState, useSave, useShowcase } from './Sample'
 import { Button, DetailDrawer, Input, StatusPill } from '../src/patterns'
 import {
   ActivityComposer, AudioSummaryCard, type ActivityEntry, AttachmentList, FormField, FormSection,
@@ -21,7 +21,7 @@ const stages = [
   { id: 'won', title: '已签约', description: '归档合同', tone: 'ok', progressPercent: 100 },
 ] as const
 
-interface Opportunity extends Pick<RecordCardProps, 'account' | 'accountBadge' | 'starred' | 'alerts' | 'metaStrip' | 'nextActivity'> {
+interface BoardRecord extends Pick<RecordCardProps, 'account' | 'accountBadge' | 'starred' | 'alerts' | 'metaStrip' | 'nextActivity'> {
   code: string
   title: string
   stage: string
@@ -30,7 +30,7 @@ interface Opportunity extends Pick<RecordCardProps, 'account' | 'accountBadge' |
   attachments?: AttachmentItem[]
 }
 
-const initial: Opportunity[] = [
+const initial: BoardRecord[] = [
   {
     code: 'OP-201', title: '光学检测线扩容', stage: 'lead', amount: 42, team: '光学组',
     account: '棱镜甲号光学仪器厂', accountBadge: { label: '新客户', tone: 'info' }, starred: true,
@@ -81,14 +81,17 @@ const initial: Opportunity[] = [
   },
 ]
 
-function total(items: Opportunity[], percent = 100) {
+// A record that has just been created, for the empty state of the detail.
+const blank: BoardRecord = { code: 'OP-209', title: '新建记录', stage: 'lead', amount: 0, team: '待分配' }
+
+function total(items: BoardRecord[], percent = 100) {
   const amount = items.reduce((sum, item) => sum + item.amount, 0)
   return (amount * percent / 100).toLocaleString('zh-CN') + ' 万元'
 }
 
 type CreateHandler = (title: string, amount: number, attachments: AttachmentItem[]) => void
 
-function OpportunityForm({ sample, onCreate }: { sample: boolean; onCreate: CreateHandler }) {
+function RecordForm({ sample, onCreate }: { sample: boolean; onCreate: CreateHandler }) {
   const titleId = React.useId()
   const amountId = React.useId()
   const [title, setTitle] = React.useState(sample ? '光学测量系统升级' : '')
@@ -138,16 +141,16 @@ function OpportunityForm({ sample, onCreate }: { sample: boolean; onCreate: Crea
   </form>
 }
 
-function CreateOpportunity({ onCreate }: { onCreate: CreateHandler }) {
-  const lab = React.useContext(LabQuery)
-  const [sample, setSample] = React.useState(() => lab?.get('modal') === 'open')
+function CreateRecord({ onCreate }: { onCreate: CreateHandler }) {
+  const { getParam, setParam } = useShowcase()
+  const [sample, setSample] = React.useState(() => getParam('modal') === 'open')
   const [open, setOpen] = React.useState(sample)
 
   function changeOpen(next: boolean) {
     setOpen(next)
     if (!next && sample) {
       setSample(false)
-      lab?.set('modal', null)
+      setParam('modal', null)
     }
   }
 
@@ -158,7 +161,7 @@ function CreateOpportunity({ onCreate }: { onCreate: CreateHandler }) {
         <DialogTitle>新建记录</DialogTitle>
         <DialogDescription>新记录进入需求确认阶段，仅保留在当前看板。</DialogDescription>
       </DialogHeader>
-      <OpportunityForm sample={sample} onCreate={(...args) => {
+      <RecordForm sample={sample} onCreate={(...args) => {
         onCreate(...args)
         changeOpen(false)
       }} />
@@ -166,7 +169,7 @@ function CreateOpportunity({ onCreate }: { onCreate: CreateHandler }) {
   </Dialog>
 }
 
-function activity(item: Opportunity): TimelineItem[] {
+function activity(item: BoardRecord): TimelineItem[] {
   const events: TimelineItem[] = [
     { id: 'brief', actor: item.team, role: '项目组', status: 'comment', time: '06-02 09:30',
       detail: `已登记「${item.title}」需求，预计金额 ${item.code === 'OP-205' ? 48 : item.amount} 万元。` },
@@ -198,7 +201,7 @@ function ReviewSignoff({ checks, setChecks }: {
   checks: SignoffChecklistItem[]
   setChecks: React.Dispatch<React.SetStateAction<SignoffChecklistItem[]>>
 }) {
-  return <div data-lab-section="signoff">
+  return <div id="lab-signoff" tabIndex={-1}>
     <SignoffChecklist title="评审签核" description="OP-205 · 高温炉红外监测"
       items={checks} onStatusChange={(id, status) => {
         setChecks(items => items.map(item => item.id === id
@@ -219,17 +222,17 @@ const furnaceHistory: Interaction[] = [
     detail: '报价新增水冷护套，预计金额从 48 万元调整为 52 万元。' },
 ]
 
-function OpportunityDetail({ item, stage, entries, onAdd, onBack }: {
-  item: Opportunity
+function RecordDetail({ item, stage, entries, onAdd, onBack }: {
+  item: BoardRecord
   stage: typeof stages[number]
   entries: Interaction[]
-  onAdd(entry: Interaction): void
+  onAdd(entry: Interaction): Promise<void>
   onBack(): void
 }) {
   const [filter, setFilter] = React.useState('全部')
   const [completed, setCompleted] = React.useState<Record<string, boolean>>({})
   const furnace = item.code === 'OP-205'
-  const events: Interaction[] = activity(item).map(event => ({ ...event, kind: '跟进记录' }))
+  const events: Interaction[] = item.code === blank.code ? [] : activity(item).map(event => ({ ...event, kind: '跟进记录' }))
   if (furnace) events.push({
     id: 'call', kind: '通话纪要', actor: '热工组', role: '客户通话', status: 'info', time: '06-15 10:40',
     detail: <AudioSummaryCard durationSeconds={258}
@@ -263,8 +266,8 @@ function OpportunityDetail({ item, stage, entries, onAdd, onBack }: {
       { label: '下次跟进', value: item.nextActivity?.label, emptyText: '未安排跟进' },
     ]} /> }]}
     tabs={tabs} activeTab={filter} onTabChange={setFilter}
-    composer={<ActivityComposer actor={item.team} onSubmit={entry => {
-      onAdd(entry)
+    composer={<ActivityComposer actor={item.team} onSubmit={async entry => {
+      await onAdd(entry)
       setFilter('全部')
     }} />}
     alertCount={furnace ? 1 : 0}
@@ -285,31 +288,24 @@ function OpportunityDetail({ item, stage, entries, onAdd, onBack }: {
     </>} />
 }
 
-export function Pipeline() {
-  const lab = React.useContext(LabQuery)
-  const [items, setItems] = React.useState(initial)
+export function BoardSample() {
+  const { page, scene, open, getParam, setParam } = useShowcase()
+  const save = useSave()
+  const [items, setItems] = React.useState(scene === 'empty' ? [] : initial)
   const [checks, setChecks] = React.useState(reviewItems)
   const [entries, setEntries] = React.useState<Record<string, Interaction[]>>({})
-  const [expanded, setExpanded] = React.useState(() => lab?.get('detail') === '3col')
-  const [selectedId, setSelectedId] = React.useState<string | null>(() => {
-    if (expanded) return initial.find(item => item.code === lab?.get('record'))?.code ?? 'OP-205'
-    if (lab?.get('modal') === 'open' || lab?.get('drawer') !== 'open') return null
-    return initial.find(item => item.stage === 'review')?.code ?? null
-  })
+  const [selectedId, setSelectedId] = React.useState<string | null>(() =>
+    page !== 'record' && getParam('drawer') === 'open' && getParam('modal') !== 'open'
+      ? initial.find(item => item.stage === 'review')!.code : null)
   const selected = items.find(item => item.code === selectedId)
   const current = stages.find(stage => stage.id === selected?.stage)
 
   function closeDrawer() {
     setSelectedId(null)
-    if (expanded) {
-      setExpanded(false)
-      lab?.set('detail', null)
-      lab?.set('record', null)
-    }
-    if (lab?.get('drawer') === 'open') lab.set('drawer', null)
+    if (getParam('drawer') === 'open') setParam('drawer', null)
   }
 
-  function move(item: Opportunity, stage: string) {
+  function move(item: BoardRecord, stage: string) {
     if (item.stage === stage) return
     setItems(items => items.map(entry => entry.code === item.code ? {
       ...entry, stage, alerts: undefined, nextActivity: { missing: true },
@@ -320,48 +316,56 @@ export function Pipeline() {
     } : entry))
   }
 
-  if (expanded && selected && current) {
-    return <OpportunityDetail key={selected.code} item={selected} stage={current}
-      entries={entries[selected.code] ?? []} onBack={closeDrawer}
-      onAdd={event => setEntries(prev => ({
-        ...prev, [selected.code]: [event, ...(prev[selected.code] ?? [])],
-      }))} />
+  if (page === 'record') {
+    const item = scene === 'empty' ? blank
+      : items.find(entry => entry.code === getParam('record')) ?? items.find(entry => entry.code === 'OP-205')!
+    return <>
+      <SceneBar />
+      <SceneState name="记录">
+        <RecordDetail key={item.code} item={item} stage={stages.find(stage => stage.id === item.stage)!}
+          entries={entries[item.code] ?? []} onBack={() => open('board')}
+          onAdd={async event => {
+            await save()
+            setEntries(prev => ({ ...prev, [item.code]: [event, ...(prev[item.code] ?? [])] }))
+          }} />
+      </SceneState>
+    </>
   }
 
   return <>
     <SampleHeader title="状态看板"
       description={`按阶段流转记录，打开卡片可推进阶段并查看时间轴。共 ${items.length} 项，预计总额 ${total(items)}。`}
-      primaryAction={<CreateOpportunity onCreate={(title, amount, attachments) =>
+      primaryAction={<CreateRecord onCreate={(title, amount, attachments) =>
         setItems(items => [
           { code: `OP-${201 + items.length}`, title, amount, attachments, stage: 'lead', team: '待分配',
             metaStrip: { daysInStage: 0 }, nextActivity: { missing: true } },
           ...items,
         ])} />} />
-    <StageKanbanBoard items={items} getItemId={item => item.code} getColumnId={item => item.stage}
-      revealCardActionsOnHover
-      columns={stages.map(stage => {
-        const entries = items.filter(item => item.stage === stage.id)
-        return {
-          ...stage, summaryText: total(entries),
-          secondarySummaryText: `加权 ${total(entries, stage.progressPercent)}`,
-        }
-      })}
-      getCardProps={item => ({
-        title: item.title, code: item.code, owner: item.team,
-        account: item.account, accountBadge: item.accountBadge, starred: item.starred, alerts: item.alerts,
-        metaStrip: item.metaStrip, nextActivity: item.nextActivity,
-        metric: `${item.amount} 万元`, metricLabel: '预计金额',
-      })}
-      selectedId={selectedId} onSelectItem={item => setSelectedId(item.code)}
-      onMoveItem={move} moveNextLabel="推进阶段" />
-    <ReviewSignoff checks={checks} setChecks={setChecks} />
+    <SceneState name="看板">
+      <StageKanbanBoard items={items} getItemId={item => item.code} getColumnId={item => item.stage}
+        revealCardActionsOnHover
+        columns={stages.map(stage => {
+          const entries = items.filter(item => item.stage === stage.id)
+          return {
+            ...stage, summaryText: total(entries),
+            secondarySummaryText: `加权 ${total(entries, stage.progressPercent)}`,
+          }
+        })}
+        getCardProps={item => ({
+          title: item.title, code: item.code, owner: item.team,
+          account: item.account, accountBadge: item.accountBadge, starred: item.starred, alerts: item.alerts,
+          metaStrip: item.metaStrip, nextActivity: item.nextActivity,
+          metric: `${item.amount} 万元`, metricLabel: '预计金额',
+        })}
+        selectedId={selectedId} onSelectItem={item => setSelectedId(item.code)}
+        onMoveItem={move} moveNextLabel="推进阶段" />
+      {scene !== 'empty' && <ReviewSignoff checks={checks} setChecks={setChecks} />}
+    </SceneState>
     {selected && current &&
       <DetailDrawer open onOpenChange={open => { if (!open) closeDrawer() }}
         fullDetailLabel="展开三栏详情" onOpenFullDetail={() => {
-          setExpanded(true)
-          lab?.set('drawer', null)
-          lab?.set('detail', '3col')
-          lab?.set('record', selected.code)
+          setSelectedId(null)
+          open('record', { params: { record: selected.code } })
         }}
         title={selected.title} code={selected.code} description={`${selected.team} · 预计 ${selected.amount} 万元`}
         status={<StatusPill tone={current.tone}>{current.title}</StatusPill>}>
