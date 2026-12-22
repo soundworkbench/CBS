@@ -102,6 +102,7 @@ function extractLinkedDocsMap(
   return null;
 }
 const emptyFacets = { types: [] as string[], bom: [] as string[], sources: [] as string[], cleansing: [] as string[] };
+const EMPTY_BOM_ROWS: readonly PlmBomEnrichedRow[] = [];
 
 const CAD_FILTER_OPTIONS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
 
@@ -157,7 +158,7 @@ export function bomTreeGuideX(level: number): number {
   return BOM_TREE_BASE_LEFT + Math.max(0, level) * BOM_TREE_INDENT_STEP + 9.5;
 }
 
-export function computeBomOutlineNumbers(rows: PlmBomEnrichedRow[]): string[] {
+export function computeBomOutlineNumbers(rows: readonly PlmBomEnrichedRow[]): string[] {
   const counters: number[] = [];
   let rootCount = 0;
   return rows.map((row) => {
@@ -351,7 +352,7 @@ function bomRowKey(row: PlmBomEnrichedRow, index: number) {
 }
 
 export function selectBomRows(
-  rows: PlmBomEnrichedRow[],
+  rows: readonly PlmBomEnrichedRow[],
   { redlineFilter, cadTool, query, lifecycle = [] }: { redlineFilter: PlmRedlineFilter; cadTool: string; query: string; lifecycle?: string[] },
   collapsedMap: Record<string, boolean>,
 ) {
@@ -535,7 +536,7 @@ export function PlmBomTree({
   }, [viewMode, partsSubMode, loadPartsPage]);
 
   const query = bomTreeQuery.trim().toLowerCase();
-  const rawBomRows = bomDiff?.rows ?? bomResponse?.rows ?? [];
+  const rawBomRows = bomDiff?.rows ?? bomResponse?.rows ?? EMPTY_BOM_ROWS;
 
   const uniqueBomSapCodes = useMemo(
     () =>
@@ -554,15 +555,16 @@ export function PlmBomTree({
   useEffect(() => {
     const scopeChanged = linkedDocsScopeKeyRef.current !== bomLinkedDocsScopeKey;
     linkedDocsScopeKeyRef.current = bomLinkedDocsScopeKey;
+    const sapCodes = bomSapCodesKey ? bomSapCodesKey.split('|') : [];
 
     const resetLinkedDocsCache = () => {
       fetchedLinkedDocsRef.current = {};
       verifiedLinkedDocSapsRef.current = new Set();
-      setFetchedLinkedDocs({});
-      setVerifiedLinkedDocSaps(new Set());
-      setForbiddenLinkedDocSaps(new Set());
-      setFailedLinkedDocSaps(new Set());
-      setLinkedDocsError(null);
+      setFetchedLinkedDocs((prev) => (Object.keys(prev).length > 0 ? {} : prev));
+      setVerifiedLinkedDocSaps((prev) => (prev.size > 0 ? new Set() : prev));
+      setForbiddenLinkedDocSaps((prev) => (prev.size > 0 ? new Set() : prev));
+      setFailedLinkedDocSaps((prev) => (prev.size > 0 ? new Set() : prev));
+      setLinkedDocsError((prev) => (prev !== null ? null : prev));
     };
 
     if (
@@ -570,17 +572,17 @@ export function PlmBomTree({
       ebomSourceMode !== 'sap' ||
       !enableLinkedDocs ||
       linkedDocsBySap !== undefined ||
-      uniqueBomSapCodes.length === 0
+      sapCodes.length === 0
     ) {
       linkedDocsReqSeqRef.current += 1;
       resetLinkedDocsCache();
-      setLinkedDocsStatus('idle');
+      setLinkedDocsStatus((prev) => (prev !== 'idle' ? 'idle' : prev));
       return;
     }
 
     const unverifiedSaps = scopeChanged
-      ? uniqueBomSapCodes
-      : uniqueBomSapCodes.filter((sap) => !verifiedLinkedDocSapsRef.current.has(sap));
+      ? sapCodes
+      : sapCodes.filter((sap) => !verifiedLinkedDocSapsRef.current.has(sap));
     const isPartialRetry =
       !scopeChanged && unverifiedSaps.length > 0 && verifiedLinkedDocSapsRef.current.size > 0;
 
@@ -597,7 +599,7 @@ export function PlmBomTree({
     const accForbidden = new Set<string>();
     const accFailed = new Set<string>();
 
-    const sapCodesToFetch = isPartialRetry ? unverifiedSaps : uniqueBomSapCodes;
+    const sapCodesToFetch = isPartialRetry ? unverifiedSaps : sapCodes;
     const chunks = chunkSapCodes(sapCodesToFetch, LINKED_DOCS_CHUNK_SIZE);
 
     setLinkedDocsStatus('loading');
@@ -662,7 +664,7 @@ export function PlmBomTree({
             }
             accVerified.clear();
             accFailed.clear();
-            for (const sap of uniqueBomSapCodes) {
+            for (const sap of sapCodes) {
               accForbidden.add(sap);
             }
             fetchedLinkedDocsRef.current = {};
@@ -685,7 +687,7 @@ export function PlmBomTree({
     void Promise.all(Array.from({ length: workerCount }, () => runWorker())).then(() => {
       if (isStale()) return;
       if (forbiddenTriggered) {
-        const allForbidden = new Set(uniqueBomSapCodes);
+        const allForbidden = new Set(sapCodes);
         fetchedLinkedDocsRef.current = {};
         verifiedLinkedDocSapsRef.current = new Set();
         setFetchedLinkedDocs({});
@@ -700,7 +702,7 @@ export function PlmBomTree({
       let verifiedCount = 0;
       let forbiddenCount = 0;
       let failedCount = 0;
-      for (const sap of uniqueBomSapCodes) {
+      for (const sap of sapCodes) {
         if (accVerified.has(sap)) {
           verifiedCount += 1;
         } else if (accForbidden.has(sap)) {
@@ -718,7 +720,7 @@ export function PlmBomTree({
       setForbiddenLinkedDocSaps(new Set(accForbidden));
       setFailedLinkedDocSaps(new Set(accFailed));
 
-      if (verifiedCount === uniqueBomSapCodes.length) {
+      if (verifiedCount === sapCodes.length) {
         setLinkedDocsStatus('ready');
         setLinkedDocsError(null);
       } else if (verifiedCount > 0) {
@@ -737,11 +739,11 @@ export function PlmBomTree({
   }, [
     apiClient,
     bomLinkedDocsScopeKey,
+    bomSapCodesKey,
     ebomSourceMode,
     enableLinkedDocs,
     linkedDocsBySap,
     linkedDocsRetryNonce,
-    uniqueBomSapCodes,
     viewMode,
   ]);
 

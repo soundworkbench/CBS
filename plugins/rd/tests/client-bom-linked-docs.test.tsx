@@ -558,4 +558,48 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     expect(cell0001?.querySelector('[data-plm-ex-lock="true"]')).toBeNull();
     expect(cell0001?.querySelector('[data-plm-docs-status="forbidden"]')?.textContent).toContain('无权查看');
   });
+
+  it('does not trigger an infinite render loop when bomResponse is null in parts view and unmounts cleanly', async () => {
+    let renderCount = 0;
+    const apiClient = {
+      request: vi.fn(async () => ({
+        status: 200,
+        data: { data: { items: [], total: 0, page: 1, pageSize: 50 } },
+      })),
+    };
+
+    const { container, unmount } = render(
+      <React.Profiler
+        id="plm-bom-tree-null-parts"
+        onRender={() => {
+          renderCount += 1;
+        }}
+      >
+        <PlmBomTree
+          bomSummaries={[]}
+          bomSelection={{ productId: 'SAP-NONE', bomKey: '', plant: '1000' }}
+          bomResponse={null}
+          viewMode="parts"
+          searchQuery=""
+          selectedSap={null}
+          onChangeViewMode={vi.fn()}
+          onSelectBom={vi.fn()}
+          onSelectPart={vi.fn()}
+          apiClient={apiClient as any}
+          enableLinkedDocs
+        />
+      </React.Profiler>,
+    );
+
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(container.querySelector('[data-plm-panel="parts"]')).toBeTruthy();
+    expect(renderCount).toBeGreaterThan(0);
+    expect(renderCount).toBeLessThan(10);
+    expect(apiClient.request).not.toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'rdWorkbench:plmBomLinkedDocs' }),
+    );
+
+    expect(() => unmount()).not.toThrow();
+  });
 });
