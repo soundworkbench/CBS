@@ -50,7 +50,9 @@ type Table = 'qms_controlled_docs' | 'qms_audits' | 'qms_audit_findings'
   | 'qms_rma_cases' | 'qms_decision_proofs' | 'qms_inspections' | 'qms_ecn_first_lot_tracks' | 'qms_sip_templates';
 
 interface KeywordSearch {
-  columns: readonly ('doc_code' | 'title' | 'proof_code' | 'subject_code' | 'issued_by')[];
+  columns: readonly ('doc_code' | 'title' | 'proof_code' | 'subject_code' | 'issued_by'
+    | 'inspection_code' | 'part_code' | 'part_name' | 'lot_no' | 'supplier_name'
+    | 'sip_code' | 'part_category' | 'track_code' | 'ecn_code' | 'capa_code')[];
   labels?: { column: 'decision_type'; values: Readonly<Record<string, string>> };
 }
 
@@ -71,7 +73,7 @@ export async function listRecords<T>(
   if (search) {
     const keyword = parse(z.string().trim().max(200), query.keyword ?? '');
     if (keyword) {
-      values.push(keyword);
+      if (search.columns.length) values.push(keyword);
       const needle = 'LOWER($' + values.length + '::text)';
       const matches = search.columns.map(column => `strpos(LOWER(COALESCE(${column}, '')), ${needle}) > 0`);
       if (search.labels) {
@@ -82,7 +84,7 @@ export async function listRecords<T>(
           matches.push(`${search.labels.column} = $${values.length}`);
         }
       }
-      conditions.push('(' + matches.join(' OR ') + ')');
+      if (matches.length > 0) conditions.push('(' + matches.join(' OR ') + ')');
     }
   }
   if (table === 'qms_controlled_docs') {

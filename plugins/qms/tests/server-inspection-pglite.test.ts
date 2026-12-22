@@ -7,6 +7,7 @@ import { serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/
 import { createQmsMcpProvider } from '../src/server/mcp/qmsMcpProvider';
 import { buildAllQmsDdlStatements } from '../src/server/access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from '../src/server/actions';
+import { listRecords } from '../src/server/services/inspectionDb';
 import { canonicalizeJson, computeProofSha256, verifyProofRecord } from '../src/server/services/decisionProof';
 import type { QmsDecisionProof, QmsInspectionAnalytics, QmsInspectionRecord } from '../src/shared/types';
 
@@ -62,6 +63,67 @@ beforeEach(async () => {
 afterAll(async () => { await pg.close(); }, 20_000);
 
 describe('QMS inspections and decisions', { timeout: 20_000 }, () => {
+  it('finds last-page inspections, templates and first lots before counting and paging', async () => {
+    await pg.exec(`INSERT INTO qms_inspections
+      (inspection_code, stage, part_code, part_name, lot_no, supplier_name, product_line,
+       sample_qty, defect_qty, defect_category, measurements_json, verdict, rule_mode, ex_proof, inspector_name, inspected_at)
+      SELECT 'INS-' || n, 'iqc', 'PART-' || n, '名称-' || n, 'LOT-' || n,
+        CASE WHEN n = 1 THEN 'Target_A%' ELSE 'Other' END, 'other',
+        10, 0, '', '[]', 'pass', 'normal', n = 1, '测试员', now()
+      FROM generate_series(1, 25) AS n ORDER BY n;
+      INSERT INTO qms_sip_templates
+      (sip_code, part_code, part_category, stage, aql_level, inspection_mode, ex_proof_required, items_json, status, created_by)
+      SELECT 'SIP-' || n, 'PART-' || n, CASE WHEN n = 1 THEN 'Target_A%' ELSE 'Other' END,
+        'iqc', '', 'normal', false, '[]', 'active', '测试员'
+      FROM generate_series(1, 25) AS n ORDER BY n;
+      INSERT INTO qms_ecn_first_lot_tracks (track_code, ecn_code, part_code, lot_no, capa_code, verdict, notes)
+      SELECT 'TRACK-' || n, 'ECN-' || n, 'PART-' || n, 'LOT-' || n,
+        CASE WHEN n = 1 THEN 'Target_A%' END, 'pending', ''
+      FROM generate_series(1, 25) AS n ORDER BY n`);
+
+    const page = { page: 1, pageSize: 10 };
+    for (const [action, filters] of [
+      ['listInspections', { stage: 'iqc', verdict: 'pass', exProof: 'true' }],
+      ['listSipTemplates', { stage: 'iqc', status: 'active' }],
+      ['listFirstLotTracks', { verdict: 'pending' }],
+    ] as const) {
+      const list = (query: Values) => call<{ items: Values[]; total: number }>(action, { ...page, ...query });
+      const last = await list({ page: 3 });
+      expect(last.total).toBe(25);
+      expect(last.items.at(-1)?.partCode).toBe('PART-1');
+      for (const params of [{}, filters]) {
+        const result = await list({ ...params, keyword: '  tArGeT_a%  ' });
+        expect(result.total).toBe(1);
+        expect(result.items).toHaveLength(1);
+        expect(result.items[0].partCode).toBe('PART-1');
+        expect(await list({ ...params, keyword: 'missing' })).toMatchObject({ items: [], total: 0 });
+      }
+      expect(await list({ partCode: 'PART-2', keyword: 'target' })).toMatchObject({ items: [], total: 0 });
+    }
+
+    for (const exProof of [true, 'true']) {
+      expect(await call('listInspections', { ...page, exProof, keyword: '名称' }))
+        .toMatchObject({ total: 1, items: [{ inspectionCode: 'INS-1', exProof: true }] });
+    }
+    for (const exProof of [false, 'false']) {
+      expect(await call('listInspections', { ...page, exProof })).toMatchObject({ total: 24 });
+      expect(await call('listInspections', { ...page, exProof, keyword: 'target' }))
+        .toMatchObject({ items: [], total: 0 });
+    }
+    await call('listInspections', { exProof: 'yes' }, 400);
+  });
+
+  it('omits an empty keyword condition and its unused bind when no search columns or labels match', async () => {
+    const item = await inspect();
+    const result = await listRecords(db, 'qms_inspections', { keyword: 'unused' }, {}, { columns: [] });
+    expect(result).toMatchObject({ total: 1, items: [{ id: item.id }] });
+    const labels = { column: 'decision_type', values: { inspection_release: '放行' } } as const;
+    for (const keyword of ['unused', '放行']) {
+      expect(await listRecords(db, 'qms_decision_proofs', { keyword }, {}, { columns: [], labels }))
+        .toMatchObject({ total: 1, items: [{ id: item.proofId }] });
+    }
+  });
+
   it('filters proofs before counting and paging, including literal keywords and decision labels', async () => {
     await pg.exec(`INSERT INTO qms_decision_proofs
       (proof_code, decision_type, subject_type, subject_id, subject_code, rule_version, trust_level,

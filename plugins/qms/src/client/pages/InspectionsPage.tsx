@@ -9,6 +9,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
+import {
   Alert,
   AlertDescription,
   AlertTitle,
@@ -21,19 +27,14 @@ import {
   StatusPill,
   Switch,
   Textarea,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
-  WorkbenchError,
-  WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
-  WorkbenchPagination,
   WorkbenchTabs,
   type ChoiceOption,
-  type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   QMS_FIRST_LOT_VERDICT_LABELS,
+  QMS_FIRST_LOT_VERDICTS,
   QMS_INSPECTION_MODE_LABELS,
   QMS_INSPECTION_MODES,
   QMS_INSPECTION_STAGE_LABELS,
@@ -172,14 +173,6 @@ const INSPECTION_TABS: readonly { key: InspectionTabKey; label: string }[] = [
   { key: 'first-lot', label: '首批追踪' },
 ];
 
-const STAGE_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部阶段' },
-  ...QMS_INSPECTION_STAGES.map((stage) => ({
-    value: stage,
-    label: QMS_INSPECTION_STAGE_LABELS[stage],
-  })),
-];
-
 const STAGE_FORM_OPTIONS: readonly ChoiceOption<QmsInspectionStage>[] = QMS_INSPECTION_STAGES.map(
   (stage) => ({
     value: stage,
@@ -187,12 +180,26 @@ const STAGE_FORM_OPTIONS: readonly ChoiceOption<QmsInspectionStage>[] = QMS_INSP
   }),
 );
 
-const VERDICT_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部判定' },
-  ...QMS_INSPECTION_VERDICTS.map((verdict) => ({
-    value: verdict,
-    label: QMS_INSPECTION_VERDICT_LABELS[verdict],
-  })),
+const stageFilter = {
+  key: 'stage', label: '检验阶段', pinned: true,
+  options: QMS_INSPECTION_STAGES.map(value => ({ value, label: QMS_INSPECTION_STAGE_LABELS[value] })),
+};
+const inspectionFilters: CollectionFilterDef<QmsInspectionRecord>[] = [
+  stageFilter,
+  {
+    key: 'verdict', label: '判定结论', pinned: true,
+    options: QMS_INSPECTION_VERDICTS.map(value => ({ value, label: QMS_INSPECTION_VERDICT_LABELS[value] })),
+  },
+  {
+    key: 'exProof', label: '防爆要求', pinned: true,
+    options: [{ value: 'true', label: '防爆件' }, { value: 'false', label: '非防爆件' }],
+  },
+];
+const trackFilters: CollectionFilterDef<QmsFirstLotTrack>[] = [
+  {
+    key: 'verdict', label: '核验结论', pinned: true,
+    options: QMS_FIRST_LOT_VERDICTS.map(value => ({ value, label: QMS_FIRST_LOT_VERDICT_LABELS[value] })),
+  },
 ];
 
 const PRODUCT_LINE_OPTIONS: readonly ChoiceOption<QmsProductLine>[] = QMS_PRODUCT_LINES.map(
@@ -327,6 +334,71 @@ function buildModeOptions(exProofLocked: boolean): readonly ChoiceOption<QmsInsp
   }));
 }
 
+const pageSize = 20;
+type ListQuery = { page: number; pageSize: number; keyword?: string };
+
+function useInspectionList<T>(
+  enabled: boolean,
+  load: (query: ListQuery, filters: CollectionFilterValues, signal: AbortSignal) => Promise<QmsPaginatedResult<T>>,
+  fallback: string,
+) {
+  const [items, setItems] = useState<T[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [search, setSearch] = useState('');
+  const [filterValues, setFilterValues] = useState<CollectionFilterValues>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const reload = () => setRevision(value => value + 1);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function request() {
+      setLoading(true);
+      setError('');
+      try {
+        const page = Math.floor(offset / pageSize) + 1;
+        const result = await load({ page, pageSize, keyword: search.trim() || undefined }, filterValues, signal);
+        if (signal.aborted) return;
+        setItems(result.items);
+        setTotalCount(result.total);
+      } catch (err) {
+        if (!signal.aborted) setError(err instanceof Error && err.message || fallback);
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void request();
+    return () => controller.abort();
+  }, [enabled, load, fallback, offset, search, filterValues, revision]);
+
+  return {
+    manual: true, items, totalCount, pageSize, offset, onPageChange: setOffset,
+    searchable: true, search, filterValues, loading, error: error || undefined, onRetry: reload,
+    onSearchChange(value: string) {
+      setSearch(value);
+      setOffset(0);
+    },
+    onFilterValuesChange(next: CollectionFilterValues) {
+      // CollectionView appends selections. Each API parameter accepts one value.
+      setFilterValues(Object.fromEntries(Object.entries(next).map(([key, values]) => [key, values.slice(-1)])));
+      setOffset(0);
+    },
+  };
+}
+
+function RefreshButton({ loading, onRetry }: { loading: boolean; onRetry: () => void }) {
+  return (
+    <Button type="button" size="sm" variant="outline" disabled={loading} onClick={onRetry}>
+      <RefreshCw size={14} aria-hidden />
+      刷新
+    </Button>
+  );
+}
+
 export function InspectionsPage({
   roleLabel = DEFAULT_QMS_ROLE_LABEL,
   capabilities = EMPTY_QMS_CAPABILITIES,
@@ -343,16 +415,16 @@ export function InspectionsPage({
   const [feedback, setFeedback] = useState<{ variant: 'default' | 'destructive'; text: string } | null>(null);
 
   // ── Tab 1: Executions state ────────────────────────────────────────────────
-  const [inspections, setInspections] = useState<QmsInspectionRecord[]>([]);
-  const [inspTotal, setInspTotal] = useState(0);
-  const [inspPage, setInspPage] = useState(1);
-  const inspPageSize = 20;
-  const [stageFilter, setStageFilter] = useState('');
-  const [verdictFilter, setVerdictFilter] = useState('');
-  const [exProofOnly, setExProofOnly] = useState(false);
-  const [inspSearch, setInspSearch] = useState('');
-  const [inspLoading, setInspLoading] = useState(true);
-  const [inspError, setInspError] = useState<string | null>(null);
+  const inspections = useInspectionList(
+    activeTab === 'executions',
+    useCallback((query, filters, signal) => api.listInspections({
+      ...query,
+      stage: QMS_INSPECTION_STAGES.find(value => value === filters.stage?.[0]),
+      verdict: QMS_INSPECTION_VERDICTS.find(value => value === filters.verdict?.[0]),
+      exProof: filters.exProof?.length ? filters.exProof[0] === 'true' : undefined,
+    }, signal), [api]),
+    '检验记录加载失败，请稍后重试',
+  );
 
   // Create inspection drawer
   const [createInspOpen, setCreateInspOpen] = useState(false);
@@ -382,14 +454,16 @@ export function InspectionsPage({
   const detailPlmControllerRef = useRef<AbortController | null>(null);
 
   // ── Tab 2: SIP Templates state ─────────────────────────────────────────────
-  const [sips, setSips] = useState<QmsSipTemplate[]>([]);
-  const [sipTotal, setSipTotal] = useState(0);
-  const [sipPage, setSipPage] = useState(1);
-  const sipPageSize = 20;
-  const [sipStageFilter, setSipStageFilter] = useState('');
-  const [sipSearch, setSipSearch] = useState('');
-  const [sipLoading, setSipLoading] = useState(false);
-  const [sipError, setSipError] = useState<string | null>(null);
+  const sips = useInspectionList(
+    activeTab === 'sip',
+    useCallback((query, filters, signal) => api.listSipTemplates({
+      ...query,
+      stage: QMS_INSPECTION_STAGES.find(value => value === filters.stage?.[0]),
+    }, signal), [api]),
+    'SIP 模板加载失败，请稍后重试',
+  );
+  const [activeSips, setActiveSips] = useState<QmsSipTemplate[]>([]);
+  const [activeSipError, setActiveSipError] = useState('');
 
   // SIP create/edit drawer
   const [sipDrawerOpen, setSipDrawerOpen] = useState(false);
@@ -413,13 +487,14 @@ export function InspectionsPage({
   }>({ partCode: '', stage: 'iqc', exProofRequired: false });
 
   // ── Tab 3: First-Lot Tracks state ──────────────────────────────────────────
-  const [tracks, setTracks] = useState<QmsFirstLotTrack[]>([]);
-  const [trackTotal, setTrackTotal] = useState(0);
-  const [trackPage, setTrackPage] = useState(1);
-  const trackPageSize = 20;
-  const [trackSearch, setTrackSearch] = useState('');
-  const [trackLoading, setTrackLoading] = useState(false);
-  const [trackError, setTrackError] = useState<string | null>(null);
+  const tracks = useInspectionList(
+    activeTab === 'first-lot',
+    useCallback((query, filters, signal) => api.listFirstLotTracks({
+      ...query,
+      verdict: QMS_FIRST_LOT_VERDICTS.find(value => value === filters.verdict?.[0]),
+    }, signal), [api]),
+    '首批追踪台账加载失败，请稍后重试',
+  );
 
   const [createTrackOpen, setCreateTrackOpen] = useState(false);
   const [trackForm, setTrackForm] = useState<FirstLotFormState>(EMPTY_FIRST_LOT_FORM);
@@ -430,107 +505,30 @@ export function InspectionsPage({
   const [verifyNotes, setVerifyNotes] = useState('');
   const [verifyingTrack, setVerifyingTrack] = useState(false);
 
-  // ── Data loaders ───────────────────────────────────────────────────────────
-  const loadInspections = useCallback(
-    async (signal?: AbortSignal) => {
-      setInspLoading(true);
-      setInspError(null);
-      try {
-        const res = await api.listInspections(
-          {
-            stage: (stageFilter || undefined) as QmsInspectionStage | undefined,
-            verdict: (verdictFilter || undefined) as QmsInspectionVerdict | undefined,
-            page: inspPage,
-            pageSize: inspPageSize,
-          },
-          signal,
-        );
-        if (!signal?.aborted) {
-          setInspections(res.items ?? []);
-          setInspTotal(Number(res.total ?? 0));
-        }
-      } catch (err) {
-        if (!signal?.aborted) {
-          setInspError(err instanceof Error ? err.message : '检验记录加载失败，请稍后重试');
-        }
-      } finally {
-        if (!signal?.aborted) setInspLoading(false);
-      }
-    },
-    [api, stageFilter, verdictFilter, inspPage],
-  );
-
-  const loadSips = useCallback(
-    async (signal?: AbortSignal) => {
-      setSipLoading(true);
-      setSipError(null);
-      try {
-        const res = await api.listSipTemplates(
-          {
-            stage: (sipStageFilter || undefined) as QmsInspectionStage | undefined,
-            page: sipPage,
-            pageSize: sipPageSize,
-          },
-          signal,
-        );
-        if (!signal?.aborted) {
-          setSips(res.items ?? []);
-          setSipTotal(Number(res.total ?? 0));
-        }
-      } catch (err) {
-        if (!signal?.aborted) {
-          setSipError(err instanceof Error ? err.message : 'SIP 模板加载失败，请稍后重试');
-        }
-      } finally {
-        if (!signal?.aborted) setSipLoading(false);
-      }
-    },
-    [api, sipStageFilter, sipPage],
-  );
-
-  const loadTracks = useCallback(
-    async (signal?: AbortSignal) => {
-      setTrackLoading(true);
-      setTrackError(null);
-      try {
-        const res = await api.listFirstLotTracks(
-          { page: trackPage, pageSize: trackPageSize },
-          signal,
-        );
-        if (!signal?.aborted) {
-          setTracks(res.items ?? []);
-          setTrackTotal(Number(res.total ?? 0));
-        }
-      } catch (err) {
-        if (!signal?.aborted) {
-          setTrackError(err instanceof Error ? err.message : '首批追踪台账加载失败，请稍后重试');
-        }
-      } finally {
-        if (!signal?.aborted) setTrackLoading(false);
-      }
-    },
-    [api, trackPage],
-  );
-
+  // Registration must not inherit the SIP tab's search, stage or page.
   useEffect(() => {
+    if (!createInspOpen) return;
     const controller = new AbortController();
-    void loadInspections(controller.signal);
+    const { signal } = controller;
+    async function loadActiveSips() {
+      setActiveSips([]);
+      setActiveSipError('');
+      try {
+        const templates: QmsSipTemplate[] = [];
+        for (let page = 1; ; page++) {
+          const result = await api.listSipTemplates({ status: 'active', page, pageSize: 100 }, signal);
+          if (signal.aborted) return;
+          templates.push(...result.items);
+          if (!result.items.length || templates.length >= result.total) break;
+        }
+        setActiveSips(templates.filter(item => item.status === 'active'));
+      } catch (err) {
+        if (!signal.aborted) setActiveSipError(err instanceof Error && err.message || '生效模板加载失败');
+      }
+    }
+    void loadActiveSips();
     return () => controller.abort();
-  }, [loadInspections]);
-
-  useEffect(() => {
-    if (activeTab !== 'sip' && !createInspOpen) return;
-    const controller = new AbortController();
-    void loadSips(controller.signal);
-    return () => controller.abort();
-  }, [activeTab, createInspOpen, loadSips]);
-
-  useEffect(() => {
-    if (activeTab !== 'first-lot') return;
-    const controller = new AbortController();
-    void loadTracks(controller.signal);
-    return () => controller.abort();
-  }, [activeTab, loadTracks]);
+  }, [api, createInspOpen]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -599,57 +597,16 @@ export function InspectionsPage({
     return () => controller.abort();
   }, [activeInsp, api]);
 
-  // ── Filtered rows ──────────────────────────────────────────────────────────
-  const filteredInspections = useMemo(() => {
-    const kw = inspSearch.trim().toLowerCase();
-    return inspections.filter((row) => {
-      if (exProofOnly && !row.exProof) return false;
-      if (!kw) return true;
-      return (
-        row.inspectionCode.toLowerCase().includes(kw) ||
-        row.partCode.toLowerCase().includes(kw) ||
-        row.partName.toLowerCase().includes(kw) ||
-        row.lotNo.toLowerCase().includes(kw) ||
-        row.supplierName.toLowerCase().includes(kw)
-      );
-    });
-  }, [inspections, exProofOnly, inspSearch]);
-
-  const filteredSips = useMemo(() => {
-    const kw = sipSearch.trim().toLowerCase();
-    if (!kw) return sips;
-    return sips.filter(
-      (row) =>
-        row.sipCode.toLowerCase().includes(kw) ||
-        row.partCode.toLowerCase().includes(kw) ||
-        row.partCategory.toLowerCase().includes(kw),
-    );
-  }, [sips, sipSearch]);
-
-  const filteredTracks = useMemo(() => {
-    const kw = trackSearch.trim().toLowerCase();
-    if (!kw) return tracks;
-    return tracks.filter(
-      (row) =>
-        row.trackCode.toLowerCase().includes(kw) ||
-        row.ecnCode.toLowerCase().includes(kw) ||
-        row.partCode.toLowerCase().includes(kw) ||
-        row.lotNo.toLowerCase().includes(kw) ||
-        (row.capaCode ?? '').toLowerCase().includes(kw),
-    );
-  }, [tracks, trackSearch]);
-
   // ── Handlers: Inspection Create & Detail ───────────────────────────────────
   const activeSipOptions = useMemo<ChoiceOption<string>[]>(() => {
-    const active = sips.filter((s) => s.status === 'active');
     return [
       { value: '', label: '不绑定 SIP（自由登记）' },
-      ...active.map((s) => ({
+      ...activeSips.map((s) => ({
         value: String(s.id),
         label: `${s.sipCode} · ${s.partCode}（${QMS_INSPECTION_STAGE_LABELS[s.stage]}）`,
       })),
     ];
-  }, [sips]);
+  }, [activeSips]);
 
   const effectiveExProof = inspForm.manualExProof || inspForm.exLockedBySip || inspForm.exLockedByPlm;
   const exLocked = inspForm.exLockedBySip || inspForm.exLockedByPlm;
@@ -722,7 +679,7 @@ export function InspectionsPage({
       setInspForm((prev) => ({ ...prev, sipId: '', exLockedBySip: false }));
       return;
     }
-    const found = sips.find((s) => String(s.id) === sipIdStr);
+    const found = activeSips.find((s) => String(s.id) === sipIdStr);
     if (!found) return;
     const prevTrimmed = createPartCodeRef.current;
     const nextTrimmed = found.partCode.trim();
@@ -860,7 +817,7 @@ export function InspectionsPage({
         variant: 'default',
         text: `已登记检验单 ${res.item.inspectionCode}，判定结果：${QMS_INSPECTION_VERDICT_LABELS[res.item.verdict]}`,
       });
-      await loadInspections();
+      inspections.onRetry();
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -885,7 +842,7 @@ export function InspectionsPage({
         variant: 'default',
         text: `已由检验单 ${res.item.inspectionCode} 一键生成不合格品单 ${res.ncr.ncrCode}`,
       });
-      await loadInspections();
+      inspections.onRetry();
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -1004,7 +961,7 @@ export function InspectionsPage({
         variant: 'default',
         text: `已保存检验规范 ${res.item.sipCode}（${res.item.partCode}）`,
       });
-      await loadSips();
+      sips.onRetry();
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -1084,7 +1041,7 @@ export function InspectionsPage({
         variant: 'default',
         text: `已登记 ECN 首批追踪 ${res.item.trackCode}（${res.item.ecnCode}）`,
       });
-      await loadTracks();
+      tracks.onRetry();
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -1112,7 +1069,7 @@ export function InspectionsPage({
         variant: 'default',
         text: `首批追踪 ${res.item.trackCode} 核验完成，首批良率 ${res.item.passRatePct !== null ? `${res.item.passRatePct}%` : '—'}`,
       });
-      await loadTracks();
+      tracks.onRetry();
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -1124,13 +1081,14 @@ export function InspectionsPage({
   };
 
   // ── Table Columns ──────────────────────────────────────────────────────────
-  const inspColumns = useMemo<WorkbenchColumn<QmsInspectionRecord>[]>(
+  const inspColumns = useMemo<CollectionColumnOption<QmsInspectionRecord>[]>(
     () => [
       {
         key: 'inspectionCode',
-        header: '检验单号',
-        cell: (row) => (
-          <span className="qms-code-cell" data-insp-id={row.id}>
+        primary: true,
+        label: '检验单号',
+        render: (row) => (
+          <span className="qms-code-cell">
             <span className="qms-code-mono">{row.inspectionCode}</span>
             {row.exProof ? <StatusPill tone="danger">防爆件</StatusPill> : null}
           </span>
@@ -1138,33 +1096,35 @@ export function InspectionsPage({
       },
       {
         key: 'stage',
-        header: '检验阶段',
-        cell: (row) => QMS_INSPECTION_STAGE_LABELS[row.stage],
+        label: '检验阶段',
+        render: (row) => QMS_INSPECTION_STAGE_LABELS[row.stage],
       },
       {
         key: 'partCode',
-        header: '物料编码',
-        cell: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
+        label: '物料编码',
+        render: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
       },
       {
         key: 'lotNo',
-        header: '批次号',
-        cell: (row) => <span className="qms-code-mono">{row.lotNo}</span>,
+        label: '批次号',
+        render: (row) => <span className="qms-code-mono">{row.lotNo}</span>,
       },
       {
         key: 'sampleQty',
-        header: '抽检数',
-        cell: (row) => <span className="qms-col-numeric">{row.sampleQty}</span>,
+        align: 'right',
+        label: '抽检数',
+        render: (row) => <span className="qms-col-numeric">{row.sampleQty}</span>,
       },
       {
         key: 'defectQty',
-        header: '不良数',
-        cell: (row) => <span className="qms-col-numeric">{row.defectQty}</span>,
+        align: 'right',
+        label: '不良数',
+        render: (row) => <span className="qms-col-numeric">{row.defectQty}</span>,
       },
       {
         key: 'verdict',
-        header: '判定结论',
-        cell: (row) => (
+        label: '判定结论',
+        render: (row) => (
           <StatusPill tone={verdictTone(row.verdict)}>
             {QMS_INSPECTION_VERDICT_LABELS[row.verdict]}
           </StatusPill>
@@ -1172,49 +1132,50 @@ export function InspectionsPage({
       },
       {
         key: 'linkedNcrCode',
-        header: '关联 NCR',
-        cell: (row) =>
+        label: '关联 NCR',
+        render: (row) =>
           row.linkedNcrCode ? <span className="qms-code-mono">{row.linkedNcrCode}</span> : '—',
       },
     ],
     [],
   );
 
-  const sipColumns = useMemo<WorkbenchColumn<QmsSipTemplate>[]>(
+  const sipColumns = useMemo<CollectionColumnOption<QmsSipTemplate>[]>(
     () => [
       {
         key: 'sipCode',
-        header: '规范编号',
-        cell: (row) => (
-          <span className="qms-code-cell" data-sip-id={row.id}>
+        primary: true,
+        label: '规范编号',
+        render: (row) => (
+          <span className="qms-code-cell">
             <span className="qms-code-mono">{row.sipCode}</span>
           </span>
         ),
       },
       {
         key: 'partCode',
-        header: '物料编码',
-        cell: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
+        label: '物料编码',
+        render: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
       },
       {
         key: 'stage',
-        header: '检验阶段',
-        cell: (row) => QMS_INSPECTION_STAGE_LABELS[row.stage],
+        label: '检验阶段',
+        render: (row) => QMS_INSPECTION_STAGE_LABELS[row.stage],
       },
       {
         key: 'inspectionMode',
-        header: '抽检模式',
-        cell: (row) => QMS_INSPECTION_MODE_LABELS[row.inspectionMode],
+        label: '抽检模式',
+        render: (row) => QMS_INSPECTION_MODE_LABELS[row.inspectionMode],
       },
       {
         key: 'aqlLevel',
-        header: 'AQL 水平',
-        cell: (row) => <span className="qms-code-mono">{row.aqlLevel || '—'}</span>,
+        label: 'AQL 水平',
+        render: (row) => <span className="qms-code-mono">{row.aqlLevel || '—'}</span>,
       },
       {
         key: 'exProofRequired',
-        header: '防爆要求',
-        cell: (row) =>
+        label: '防爆要求',
+        render: (row) =>
           row.exProofRequired ? (
             <StatusPill tone="danger">防爆关键件</StatusPill>
           ) : (
@@ -1223,8 +1184,8 @@ export function InspectionsPage({
       },
       {
         key: 'status',
-        header: '状态',
-        cell: (row) => (
+        label: '状态',
+        render: (row) => (
           <StatusPill tone={row.status === 'active' ? 'ok' : 'quiet'}>
             {QMS_SIP_STATUS_LABELS[row.status]}
           </StatusPill>
@@ -1234,47 +1195,49 @@ export function InspectionsPage({
     [],
   );
 
-  const trackColumns = useMemo<WorkbenchColumn<QmsFirstLotTrack>[]>(
+  const trackColumns = useMemo<CollectionColumnOption<QmsFirstLotTrack>[]>(
     () => [
       {
         key: 'trackCode',
-        header: '追踪编号',
-        cell: (row) => (
-          <span className="qms-code-cell" data-track-id={row.id}>
+        primary: true,
+        label: '追踪编号',
+        render: (row) => (
+          <span className="qms-code-cell">
             <span className="qms-code-mono">{row.trackCode}</span>
           </span>
         ),
       },
       {
         key: 'ecnCode',
-        header: 'ECN 编号',
-        cell: (row) => <span className="qms-code-mono">{row.ecnCode}</span>,
+        label: 'ECN 编号',
+        render: (row) => <span className="qms-code-mono">{row.ecnCode}</span>,
       },
       {
         key: 'capaCode',
-        header: '关联 CAPA',
-        cell: (row) => (row.capaCode ? <span className="qms-code-mono">{row.capaCode}</span> : '—'),
+        label: '关联 CAPA',
+        render: (row) => (row.capaCode ? <span className="qms-code-mono">{row.capaCode}</span> : '—'),
       },
       {
         key: 'partCode',
-        header: '物料编码',
-        cell: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
+        label: '物料编码',
+        render: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
       },
       {
         key: 'lotNo',
-        header: '批次号',
-        cell: (row) => <span className="qms-code-mono">{row.lotNo}</span>,
+        label: '批次号',
+        render: (row) => <span className="qms-code-mono">{row.lotNo}</span>,
       },
       {
         key: 'inspectionCode',
-        header: '绑定检验单',
-        cell: (row) =>
+        label: '绑定检验单',
+        render: (row) =>
           row.inspectionCode ? <span className="qms-code-mono">{row.inspectionCode}</span> : '未绑定',
       },
       {
         key: 'passRatePct',
-        header: '首批良率',
-        cell: (row) => (
+        align: 'right',
+        label: '首批良率',
+        render: (row) => (
           <span className="qms-col-numeric">
             {row.passRatePct !== null ? `${row.passRatePct.toFixed(1)}%` : '—'}
           </span>
@@ -1282,8 +1245,8 @@ export function InspectionsPage({
       },
       {
         key: 'verdict',
-        header: '核验结论',
-        cell: (row) => (
+        label: '核验结论',
+        render: (row) => (
           <StatusPill tone={firstLotTone(row.verdict)}>
             {QMS_FIRST_LOT_VERDICT_LABELS[row.verdict]}
           </StatusPill>
@@ -1292,31 +1255,6 @@ export function InspectionsPage({
     ],
     [],
   );
-
-  const handleInspTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const marker = (event.target as HTMLElement | null)?.closest('tr')?.querySelector<HTMLElement>('[data-insp-id]');
-    if (!marker) return;
-    const found = filteredInspections.find((item) => item.id === Number(marker.getAttribute('data-insp-id')));
-    if (found) selectActiveInsp(found);
-  };
-
-  const handleSipTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const marker = (event.target as HTMLElement | null)?.closest('tr')?.querySelector<HTMLElement>('[data-sip-id]');
-    if (!marker) return;
-    const found = filteredSips.find((item) => item.id === Number(marker.getAttribute('data-sip-id')));
-    if (found && canWrite) openEditSipDrawer(found);
-  };
-
-  const handleTrackTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const marker = (event.target as HTMLElement | null)?.closest('tr')?.querySelector<HTMLElement>('[data-track-id]');
-    if (!marker) return;
-    const found = filteredTracks.find((item) => item.id === Number(marker.getAttribute('data-track-id')));
-    if (found) {
-      setActiveTrack(found);
-      setVerifyInspCode(found.inspectionCode ?? '');
-      setVerifyNotes(found.notes ?? '');
-    }
-  };
 
   const navigateTo = (path: string, event?: React.MouseEvent) => {
     if (onNavigate) {
@@ -1328,10 +1266,6 @@ export function InspectionsPage({
       window.location.assign(path);
     }
   };
-
-  const inspTotalPages = Math.max(1, Math.ceil(inspTotal / inspPageSize));
-  const sipTotalPages = Math.max(1, Math.ceil(sipTotal / sipPageSize));
-  const trackTotalPages = Math.max(1, Math.ceil(trackTotal / trackPageSize));
 
   return (
     <WorkbenchPage as="main">
@@ -1368,96 +1302,19 @@ export function InspectionsPage({
 
       {/* ── Tab 1: 检验执行 ─────────────────────────────────────────────────── */}
       {activeTab === 'executions' ? (
-        inspLoading && inspections.length === 0 ? (
-          <WorkbenchLoading message="正在加载检验执行台账…" />
-        ) : inspError && inspections.length === 0 ? (
-          <WorkbenchError
-            message={inspError}
-            retryLabel="重新加载"
-            onRetry={() => void loadInspections()}
-          />
-        ) : (
-          <div className="qms-form-stack" data-testid="qms-inspections-exec-tab">
-            <div className="qms-table-shell" onClick={handleInspTableClick}>
-              <WorkbenchDataTable
-                label="检验执行台账"
-                columns={inspColumns}
-                rows={filteredInspections}
-                rowKey={(row) => row.id}
-                loading={inspLoading}
-                error={inspError}
-                onRetry={() => void loadInspections()}
-                empty="当前筛选条件下暂无检验批次记录"
-                toolbar={
-                  <WorkbenchDataTableToolbar
-                    search={{
-                      'aria-label': '按检验单号、物料编码、批次号或供应商搜索',
-                      value: inspSearch,
-                      onChange: (event) => setInspSearch(event.target.value),
-                      placeholder: '按检验单号、物料编码、批次号或供应商搜索…',
-                    }}
-                    filters={
-                      <div className="qms-inline-row">
-                        <Select
-                          label="检验阶段筛选"
-                          value={stageFilter}
-                          options={STAGE_FILTER_OPTIONS}
-                          onValueChange={(val) => {
-                            setStageFilter(val);
-                            setInspPage(1);
-                          }}
-                        />
-                        <Select
-                          label="判定结论筛选"
-                          value={verdictFilter}
-                          options={VERDICT_FILTER_OPTIONS}
-                          onValueChange={(val) => {
-                            setVerdictFilter(val);
-                            setInspPage(1);
-                          }}
-                        />
-                        <label className="qms-inline-row">
-                          <Switch
-                            aria-label="仅看防爆件"
-                            checked={exProofOnly}
-                            onCheckedChange={setExProofOnly}
-                          />
-                          <span className="qms-muted-text">仅看防爆件</span>
-                        </label>
-                      </div>
-                    }
-                    actions={
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={inspLoading}
-                        onClick={() => void loadInspections()}
-                      >
-                        <RefreshCw size={14} aria-hidden />
-                        刷新
-                      </Button>
-                    }
-                  />
-                }
-              />
-            </div>
-
-            {inspTotal > inspPageSize ? (
-              <WorkbenchPagination
-                label="检验执行分页"
-                previous="上一页"
-                next="下一页"
-                offset={(inspPage - 1) * inspPageSize}
-                nextOffset={inspPage * inspPageSize < inspTotal ? inspPage * inspPageSize : null}
-                pageSize={inspPageSize}
-                total={inspTotal}
-                totalPages={inspTotalPages}
-                onChange={(nextOffset) => setInspPage(Math.floor(nextOffset / inspPageSize) + 1)}
-              />
-            ) : null}
-          </div>
-        )
+        <CollectionView<QmsInspectionRecord>
+          {...inspections}
+          label="检验执行台账"
+          getItemId={row => String(row.id)}
+          columns={inspColumns}
+          filters={inspectionFilters}
+          searchPlaceholder="按检验单号、物料编码或名称、批次号或供应商搜索…"
+          loadingMessage="正在加载检验执行台账…"
+          emptyTitle="当前筛选条件下暂无检验批次记录"
+          actions={<RefreshButton loading={inspections.loading} onRetry={inspections.onRetry} />}
+          activeId={activeInsp ? String(activeInsp.id) : null}
+          onActiveIdChange={id => selectActiveInsp(inspections.items.find(row => String(row.id) === id) ?? null)}
+        />
       ) : null}
 
       {/* ── Tab 2: SIP 模板 ─────────────────────────────────────────────────── */}
@@ -1558,153 +1415,66 @@ export function InspectionsPage({
             ) : null}
           </form>
 
-          {sipLoading && sips.length === 0 ? (
-            <WorkbenchLoading message="正在加载 SIP 检验规范模板…" />
-          ) : sipError && sips.length === 0 ? (
-            <WorkbenchError message={sipError} retryLabel="重新加载" onRetry={() => void loadSips()} />
-          ) : (
-            <div className="qms-table-shell" onClick={handleSipTableClick}>
-              <WorkbenchDataTable
-                label="SIP 检验规范模板台账"
-                columns={sipColumns}
-                rows={filteredSips}
-                rowKey={(row) => row.id}
-                loading={sipLoading}
-                error={sipError}
-                onRetry={() => void loadSips()}
-                empty="当前暂无 SIP 检验规范模板"
-                toolbar={
-                  <WorkbenchDataTableToolbar
-                    search={{
-                      'aria-label': '按规范编号、物料编码或物料分类搜索',
-                      value: sipSearch,
-                      onChange: (event) => setSipSearch(event.target.value),
-                      placeholder: '按规范编号、物料编码或分类搜索…',
-                    }}
-                    filters={
-                      <Select
-                        label="SIP 阶段筛选"
-                        value={sipStageFilter}
-                        options={STAGE_FILTER_OPTIONS}
-                        onValueChange={(val) => {
-                          setSipStageFilter(val);
-                          setSipPage(1);
-                        }}
-                      />
-                    }
-                    actions={
-                      <div className="qms-inline-row">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={sipLoading}
-                          onClick={() => void loadSips()}
-                        >
-                          <RefreshCw size={14} aria-hidden />
-                          刷新
-                        </Button>
-                        {canWrite ? (
-                          <Button type="button" size="sm" variant="outline" onClick={openCreateSipDrawer}>
-                            <Plus size={14} aria-hidden />
-                            新建 SIP 模板
-                          </Button>
-                        ) : null}
-                      </div>
-                    }
-                  />
-                }
-              />
-            </div>
-          )}
-
-          {sipTotal > sipPageSize ? (
-            <WorkbenchPagination
-              label="SIP 模板分页"
-              previous="上一页"
-              next="下一页"
-              offset={(sipPage - 1) * sipPageSize}
-              nextOffset={sipPage * sipPageSize < sipTotal ? sipPage * sipPageSize : null}
-              pageSize={sipPageSize}
-              total={sipTotal}
-              totalPages={sipTotalPages}
-              onChange={(nextOffset) => setSipPage(Math.floor(nextOffset / sipPageSize) + 1)}
-            />
-          ) : null}
+          <CollectionView<QmsSipTemplate>
+            {...sips}
+            label="SIP 检验规范模板台账"
+            getItemId={row => String(row.id)}
+            columns={sipColumns}
+            filters={[stageFilter]}
+            searchPlaceholder="按规范编号、物料编码或分类搜索…"
+            loadingMessage="正在加载 SIP 检验规范模板…"
+            emptyTitle="当前暂无 SIP 检验规范模板"
+            actions={
+              <>
+                <RefreshButton loading={sips.loading} onRetry={sips.onRetry} />
+                {canWrite && (
+                  <Button type="button" size="sm" variant="outline" onClick={openCreateSipDrawer}>
+                    <Plus size={14} aria-hidden />
+                    新建 SIP 模板
+                  </Button>
+                )}
+              </>
+            }
+            activeId={sipDrawerOpen && sipForm.id ? String(sipForm.id) : null}
+            onActiveIdChange={canWrite ? id => {
+              const row = sips.items.find(item => String(item.id) === id);
+              if (row) openEditSipDrawer(row);
+            } : undefined}
+          />
         </div>
       ) : null}
 
       {/* ── Tab 3: 首批追踪 ─────────────────────────────────────────────────── */}
       {activeTab === 'first-lot' ? (
-        trackLoading && tracks.length === 0 ? (
-          <WorkbenchLoading message="正在加载 ECN 首批质量验证台账…" />
-        ) : trackError && tracks.length === 0 ? (
-          <WorkbenchError message={trackError} retryLabel="重新加载" onRetry={() => void loadTracks()} />
-        ) : (
-          <div className="qms-form-stack" data-testid="qms-inspections-first-lot-tab">
-            <div className="qms-table-shell" onClick={handleTrackTableClick}>
-              <WorkbenchDataTable
-                label="ECN 首批质量验证台账"
-                columns={trackColumns}
-                rows={filteredTracks}
-                rowKey={(row) => row.id}
-                loading={trackLoading}
-                error={trackError}
-                onRetry={() => void loadTracks()}
-                empty="当前暂无 ECN 首批质量验证追踪记录"
-                toolbar={
-                  <WorkbenchDataTableToolbar
-                    search={{
-                      'aria-label': '按追踪编号、ECN、CAPA、物料或批次搜索',
-                      value: trackSearch,
-                      onChange: (event) => setTrackSearch(event.target.value),
-                      placeholder: '按追踪编号、ECN、CAPA、物料或批次搜索…',
-                    }}
-                    actions={
-                      <div className="qms-inline-row">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={trackLoading}
-                          onClick={() => void loadTracks()}
-                        >
-                          <RefreshCw size={14} aria-hidden />
-                          刷新
-                        </Button>
-                        {canWrite ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setCreateTrackOpen(true)}
-                          >
-                            <Plus size={14} aria-hidden />
-                            新建首批追踪
-                          </Button>
-                        ) : null}
-                      </div>
-                    }
-                  />
-                }
-              />
-            </div>
-
-            {trackTotal > trackPageSize ? (
-              <WorkbenchPagination
-                label="首批追踪分页"
-                previous="上一页"
-                next="下一页"
-                offset={(trackPage - 1) * trackPageSize}
-                nextOffset={trackPage * trackPageSize < trackTotal ? trackPage * trackPageSize : null}
-                pageSize={trackPageSize}
-                total={trackTotal}
-                totalPages={trackTotalPages}
-                onChange={(nextOffset) => setTrackPage(Math.floor(nextOffset / trackPageSize) + 1)}
-              />
-            ) : null}
-          </div>
-        )
+        <CollectionView<QmsFirstLotTrack>
+          {...tracks}
+          label="ECN 首批质量验证台账"
+          getItemId={row => String(row.id)}
+          columns={trackColumns}
+          filters={trackFilters}
+          searchPlaceholder="按追踪编号、ECN、CAPA、物料或批次搜索…"
+          loadingMessage="正在加载 ECN 首批质量验证台账…"
+          emptyTitle="当前暂无 ECN 首批质量验证追踪记录"
+          actions={
+            <>
+              <RefreshButton loading={tracks.loading} onRetry={tracks.onRetry} />
+              {canWrite && (
+                <Button type="button" size="sm" variant="outline" onClick={() => setCreateTrackOpen(true)}>
+                  <Plus size={14} aria-hidden />
+                  新建首批追踪
+                </Button>
+              )}
+            </>
+          }
+          activeId={activeTrack ? String(activeTrack.id) : null}
+          onActiveIdChange={id => {
+            const row = tracks.items.find(item => String(item.id) === id);
+            if (!row) return;
+            setActiveTrack(row);
+            setVerifyInspCode(row.inspectionCode ?? '');
+            setVerifyNotes(row.notes ?? '');
+          }}
+        />
       ) : null}
 
       {/* ── Drawer: 登记检验批次 ────────────────────────────────────────────── */}
@@ -1723,6 +1493,7 @@ export function InspectionsPage({
               options={activeSipOptions}
               onValueChange={handleSelectSipForInspection}
             />
+            {activeSipError && <span role="alert">{activeSipError}</span>}
           </div>
 
           <div className="qms-form-row-2">
