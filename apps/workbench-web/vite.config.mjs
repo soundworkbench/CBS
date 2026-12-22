@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import { shellPrefetch } from './scripts/shell-prefetch.mjs';
 import { compileScopedStyles } from '../../scripts/build-workbench-plugin.mjs';
 
@@ -87,7 +87,13 @@ async function buildOrganizationTokenDecls() {
 function workbenchWebVirtualStylesPlugin() {
   let tokenDeclsPromise;
   const compiledCache = new Map();
-  const kitProviderFile = path.join(repoRoot, 'packages/workbench-kit/src/provider.ts');
+  const kitSource = path.join(repoRoot, 'packages/workbench-kit/src');
+  const kitProviderFile = path.join(kitSource, 'provider.ts');
+  const recordsRaw = normalizePath(path.join(kitSource, 'records.css')) + '?raw';
+  // Both the global stylesheet and RD's text injection need a self-contained sheet.
+  const recordsStyles = () => compileScopedStyles({
+    raw: '@import "./records.css";', base: kitSource, scope: '.sw-workbench-root',
+  });
   const kitProviderCompat = path.join(__dirname, 'src/kit-provider-compat.ts');
 
   return {
@@ -106,6 +112,7 @@ function workbenchWebVirtualStylesPlugin() {
       return null;
     },
     async load(id) {
+      if (id === recordsRaw) return `export default ${JSON.stringify(await recordsStyles())};`;
       if (!id.startsWith('\0virtual:')) return null;
       const spec = id.slice('\0virtual:'.length);
       const entry = VIRTUAL_STYLE_MODULES[spec];
@@ -132,11 +139,12 @@ function workbenchWebVirtualStylesPlugin() {
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/controls.css'), 'utf8'),
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/content.css'), 'utf8'),
         readFile(path.join(repoRoot, 'packages/workbench-kit/src/primitives.css'), 'utf8'),
-        readFile(path.join(repoRoot, 'packages/workbench-kit/src/records.css'), 'utf8'),
+        recordsStyles(),
         readFile(path.join(repoRoot, 'plugins/workbench-shell/src/client/styles.css'), 'utf8'),
       ]);
       const shellCss = await compileScopedStyles({
-        raw: shellRaw,
+        // The full records sheet below already includes the shell's collection styles.
+        raw: shellRaw.replace(/^@import "[^"]*\/collection-view\.css";$/m, ''),
         base: path.join(repoRoot, 'plugins/workbench-shell/src/client'),
         scope: '.sw-shell-root',
         sourceDirs: [

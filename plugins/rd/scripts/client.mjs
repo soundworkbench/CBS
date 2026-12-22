@@ -46,10 +46,18 @@ export async function splitClient() {
             return { path: '@soundworkbench/workbench-kit/records.css?raw', namespace: 'styles' };
           }
         });
-        builder.onLoad({ filter: /.*/, namespace: 'styles' }, () => ({
-          loader: 'text', contents: compactCss(readFileSync(recordsFile, 'utf8'), recordsFile),
-          watchFiles: [recordsFile],
-        }));
+        builder.onLoad({ filter: /.*/, namespace: 'styles' }, async () => {
+          // Inline local imports before injecting CSS text into the host document.
+          const styles = await build({
+            entryPoints: [recordsFile], bundle: true, write: false, metafile: true,
+            minifyWhitespace: true, charset: 'utf8',
+          });
+          if (styles.warnings.length) throw Error(`Invalid kit CSS: ${styles.warnings[0].text}`);
+          return {
+            loader: 'text', contents: styles.outputFiles[0].text,
+            watchFiles: Object.keys(styles.metafile.inputs).map(file => path.resolve(file)),
+          };
+        });
         builder.onLoad({ filter: /\.css$/ }, ({ path: file }) => ({
           loader: 'text', contents: compactCss(readFileSync(file, 'utf8'), file),
         }));
