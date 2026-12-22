@@ -18,7 +18,7 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { FilterBar, StageStepper, type StageStep } from '@soundworkbench/workbench-kit';
 import { ArrowLeft, ArrowUpRight } from 'lucide-react';
-import { FormalReviewSignoffPanel } from '../ipd/FormalReviewSignoffPanel';
+import { deferPanel } from '../deferPanel';
 import {
   fetchIpdFormalReview,
   submitIpdFormalReview,
@@ -47,6 +47,10 @@ import { useListPage } from '../ui/useListPage';
 import { fetchIpdReviewCriteria, fetchIpdReviewFlows } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
+
+const FormalReviewSignoffPanel = deferPanel(() =>
+  import('../ipd/index').then((m) => m.FormalReviewSignoffPanel),
+);
 
 const REVIEW_GATE_STATUS_LABELS: Record<IpdReviewGateStatus, string> = {
   not_started: '未开始',
@@ -213,6 +217,7 @@ export function ReviewsView({
       return;
     }
     setDirectReviewOpen(true);
+    void FormalReviewSignoffPanel.preload().catch(() => undefined);
     void loadDirectReview(
       { roundId: resolvedRoundId },
       { resetCurrent: true, expectedRoundId: resolvedRoundId },

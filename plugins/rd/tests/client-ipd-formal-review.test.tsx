@@ -588,7 +588,7 @@ describe('Feishu direct route /plm/ipd/reviews?roundId=...&nodeKey=...', () => {
 
     expect(await screen.findByTestId('direct-formal-review-panel')).toBeTruthy();
     // mine===true has editable verdict controls
-    expect(screen.getByTestId('formal-review-editor-c_veto_arch')).toBeTruthy();
+    expect(await screen.findByTestId('formal-review-editor-c_veto_arch')).toBeTruthy();
     // mine===false is strictly read-only
     expect(screen.getByTestId('formal-review-vote-c_reg_bom-u-201').getAttribute('data-readonly-reviewer')).toBe('true');
     expect(screen.queryByTestId('formal-review-editor-c_reg_bom')).toBeNull();
