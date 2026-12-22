@@ -272,7 +272,8 @@ describe('Insights in the shared shell', () => {
 
   it('keeps overview metrics and old exhibition links, including history and tab keyboard navigation', async () => {
     const { setLocation } = await openRoute('/insights');
-    expect(element.querySelectorAll('.sw-stat-grid .sw-stat-card .sw-stat-value')).toHaveLength(8);
+    expect(element.querySelectorAll('.sw-stat-grid .sw-stat-card .sw-stat-value')).toHaveLength(4);
+    expect(element.querySelectorAll('.sw-stat-grid button.sw-stat-card[data-interactive="true"]')).toHaveLength(4);
     await act(async () => setLocation('/insights/companies', '?tab=exhibitions'));
     expect(element.querySelector('h1')?.textContent).toBe('公司');
     const tabs = element.querySelector('[role=tablist][data-slot=tabs-list]')!;
