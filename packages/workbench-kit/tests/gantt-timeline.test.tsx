@@ -89,6 +89,32 @@ it('keeps task names sticky over the horizontally scrollable calendar', () => {
   expect(css).toContain('.sw-rc-gantt-scroll::-webkit-scrollbar-thumb')
 })
 
+it('starts rows with names by default and keeps codes in tooltips, accessible names and selection', () => {
+  const items = [task, { ...milestone, code: 'M-01', summary: '确认图纸' }]
+  const onSelectItem = vi.fn()
+  render(<GanttTimeline {...props} items={items} onSelectItem={onSelectItem} />)
+  for (const item of items) {
+    const row = screen.getByRole('button', { name: new RegExp(item.title) })
+    expect(row.querySelector('code')).toBeNull()
+    expect(row.textContent?.startsWith(item.title)).toBe(true)
+    expect(row.textContent).not.toContain(item.code)
+    expect(row.title).toContain(item.code)
+    expect(row.getAttribute('aria-label')).toContain(item.code)
+    fireEvent.click(row)
+    expect(onSelectItem).toHaveBeenLastCalledWith(item)
+  }
+})
+
+it('prefixes task and milestone names with available codes when showCode is enabled', () => {
+  const items = [task, { ...milestone, code: 'M-01' }, { ...task, id: 'extra', title: '核对', code: undefined }]
+  render(<GanttTimeline {...props} items={items} showCode={true} />)
+  for (const item of items) {
+    const row = screen.getByRole('button', { name: new RegExp(item.title) })
+    expect(row.querySelector('code')?.textContent).toBe(item.code)
+    expect(row.textContent?.startsWith((item.code ?? '') + item.title)).toBe(true)
+  }
+})
+
 it('centers today within the visible lane and respects reduced motion', () => {
   render(<GanttTimeline {...props} scale="week" />)
   const view = viewport()
@@ -158,7 +184,7 @@ it('collapses only the chosen group and keeps items without matching groups reac
 it('uses one keyboard stop per item and selects from either side of a row', async () => {
   const user = userEvent.setup()
   const onSelectItem = vi.fn()
-  render(<GanttTimeline {...props} onSelectItem={onSelectItem} />)
+  render(<GanttTimeline {...props} showCode={true} onSelectItem={onSelectItem} />)
   const selected = () => screen.getByRole('button', { pressed: true })
   await user.click(slot('bar'))
   expect(onSelectItem).toHaveBeenLastCalledWith(task)

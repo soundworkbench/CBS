@@ -37,6 +37,8 @@ export interface GanttTimelineProps {
   onScaleChange?: (scale: GanttScale) => void
   groups?: readonly GanttGroup[]
   items: readonly GanttItem[]
+  /** Prefix row titles with item codes. Codes remain in tooltips and accessible names. */
+  showCode?: boolean
   selectedItemId?: string | null
   onSelectItem?: (item: GanttItem) => void
 }
@@ -113,8 +115,9 @@ function placeItem(item: GanttItem, from: number, until: number, axis: ReturnTyp
 type Entry = NonNullable<ReturnType<typeof placeItem>>
 const percent = (value: number) => `${value * 100}%`
 
-function GanttRow({ entry, selected, select }: {
+function GanttRow({ entry, showCode, selected, select }: {
   entry: Entry
+  showCode: boolean
   selected: boolean
   select: () => void
 }) {
@@ -130,7 +133,7 @@ function GanttRow({ entry, selected, select }: {
     <button type="button" className="sw-rc-gantt-row" aria-pressed={selected} onClick={select}
       data-tone={tone} aria-label={name} title={item.summary ? `${name} · ${item.summary}` : name}>
       <span className="sw-rc-gantt-fixed">
-        {item.code && <code translate="no">{item.code}</code>}
+        {showCode && item.code && <code translate="no">{item.code}</code>}
         <span className="sw-rc-gantt-name">{item.title}</span>
         {item.owner && <span className="sw-rc-gantt-owner">{item.owner}</span>}
         {item.statusLabel && <StatusPill tone={pillTones[tone]}>{item.statusLabel}</StatusPill>}
@@ -201,7 +204,7 @@ function useTimelinePan() {
 
 export function GanttTimeline({
   title, description, items, groups = [], rangeStart, rangeEnd, today,
-  scale, onScaleChange, selectedItemId, onSelectItem,
+  scale, onScaleChange, showCode = false, selectedItemId, onSelectItem,
 }: GanttTimelineProps) {
   const [localScale, setLocalScale] = React.useState<GanttScale>('month')
   const [selection, setSelection] = React.useState<string>()
@@ -250,7 +253,7 @@ export function GanttTimeline({
   }
 
   function row(entry: Entry) {
-    return <GanttRow key={entry.item.id} entry={entry} selected={entry.item.id === selected}
+    return <GanttRow key={entry.item.id} entry={entry} showCode={showCode} selected={entry.item.id === selected}
       select={() => {
         if (selectedItemId === undefined) setSelection(entry.item.id)
         onSelectItem?.(entry.item)
