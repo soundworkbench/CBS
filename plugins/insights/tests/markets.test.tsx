@@ -388,7 +388,7 @@ it('keeps a single tender status control and displays the localized source and a
     await act(async () => root.render(<InsightsRuntime.Provider value={{
       api: { request }, location: () => '/insights/tenders', subscribe: () => () => {}, navigate: () => {},
     }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
-    expect(element.querySelectorAll('[aria-label="招投标状态分栏"]')).toHaveLength(1);
+    expect(element.querySelectorAll('[data-slot="collection-view"] [data-filter="status"]')).toHaveLength(1);
     expect(element.querySelector('aside [aria-label="状态"]')).toBeNull();
     expect(element.textContent).toContain('英国政府招标平台');
     expect(element.querySelectorAll('svg.cry-ins-action-icon')).toHaveLength(4);

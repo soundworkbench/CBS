@@ -118,7 +118,9 @@ describe('Insights in the shared shell', () => {
       const Page = components.get(path)!;
       const frames: boolean[] = [];
       const record = () => {
-        const content = path === '/insights' ? element.querySelector('.sw-stat-grid') : element.textContent?.includes('暂无匹配记录');
+        const content = path === '/insights'
+          ? element.querySelector('.sw-stat-grid')
+          : /暂无匹配记录|没有匹配的记录/.test(element.textContent ?? '');
         frames.push(Boolean(content) && !element.querySelector('[aria-busy="true"], [role=alert]'));
       };
       await act(async () => root.render(<React.Profiler key={path} id={path} onRender={record}><Page /></React.Profiler>));
@@ -185,9 +187,9 @@ describe('Insights in the shared shell', () => {
       expect(element.querySelector('.sw-page-shell > .sw-page-header h1')?.textContent).toBe(label);
       expect(element.querySelector('.cry-ins-preview, .cry-ins-sidebar, .sw-topbar, .sw-search-trigger, .sw-breadcrumb, [role=banner], dialog')).toBeNull();
       if (path !== '/insights' && !path.includes('/settings/')) {
-        const toolbar = element.querySelector('[data-slot="table-toolbar"]');
+        const toolbar = element.querySelector('[data-slot="table-toolbar"], .sw-cv-toolbar');
         expect(toolbar?.querySelector('input[type="search"]')).toBeTruthy();
-        expect(toolbar?.querySelector('.sw-table-actions button')).toBeTruthy();
+        expect(toolbar?.querySelector('.sw-table-actions button, .sw-cv-controls button')).toBeTruthy();
       }
       if (!path.includes('/settings/')) {
         expect(element.querySelector('a[href*="/settings/"], a[href*="manage=1"]')).toBeNull();

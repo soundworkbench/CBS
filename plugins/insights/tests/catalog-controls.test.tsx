@@ -44,7 +44,7 @@ async function mount(view: React.ReactNode, items: object[]) {
     await act(async () => item.click());
     if (closingFacet) await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 0)); });
   };
-  const facet = (name: string) => [...element.querySelectorAll<HTMLButtonElement>('[data-slot="table-toolbar"] .sw-facet-trigger')]
+  const facet = (name: string) => [...element.querySelectorAll<HTMLButtonElement>('[data-slot="table-toolbar"] .sw-facet-trigger, .sw-cv-toolbar .sw-facet-trigger')]
     .find(item => item.textContent?.startsWith(name))!;
   const option = (name: string) => [...element.querySelectorAll<HTMLElement>('[role="option"]')]
     .find(item => item.textContent?.startsWith(name))!;
@@ -87,11 +87,13 @@ it('keeps tender status, relevance and actions when switching views', async () =
   await click(facet('状态'));
   await click(option('已截止'));
   await click(facet('状态'));
-  await click(button('表格'));
+  await click(element.querySelector<HTMLButtonElement>('[role="radio"][aria-label="列表视图"]')!);
   expect(last()).toMatchObject({ facets: JSON.stringify({ status: ['active', 'closed'] }), relevant: '1' });
   expect(element.querySelector('tbody [data-slot="status-pill"]')?.textContent).toBe('招标中');
   expect(button('转商机')).toBeTruthy();
-  await click(button('清除筛选 ×'));
+  await click(button('清除全部筛选'));
+  expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15, relevant: '1' });
+  await click(element.querySelector<HTMLElement>('.cry-ins-relevance [role="switch"]')!);
   expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15 });
 });
 
@@ -124,7 +126,6 @@ it('filters the full calendar by date, region and participant without a rail', a
 it.each([
   { view: companies, row: company, field: '国家' },
   { view: products, row: product, field: '厂商' },
-  { view: tenders, row: tender, field: '采购机构' },
   { view: <Markets params={params} />, row: market, field: '细分方向' },
 ])('hides and restores the $field column without losing the primary link', async ({ view, row, field }) => {
   const { element, button, click } = await mount(view, [row]);
@@ -143,6 +144,27 @@ it.each([
   expect(headers()).toEqual(original.filter(name => name !== field));
   expect(element.querySelectorAll('tbody tr:first-child td')).toHaveLength(original.length - 1);
   expect(element.querySelector('tbody td:first-child button')).toBeTruthy();
+  await click(toggle);
+  expect(headers()).toEqual(original);
+});
+
+it('hides and restores tender columns via CollectionView display menu without losing the primary link', async () => {
+  const { element, click } = await mount(tenders, [tender]);
+  await click(element.querySelector<HTMLButtonElement>('[role="radio"][aria-label="列表视图"]')!);
+  const headers = () => [...element.querySelectorAll('th')].map(cell => cell.textContent?.trim());
+  const original = headers();
+  expect(original).toContain('采购机构');
+  const displayBtn = [...element.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.includes('显示'))!;
+  await act(async () => {
+    displayBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  const choices = [...element.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
+  expect(choices[0].getAttribute('aria-disabled')).toBe('true');
+  const toggle = choices.find(item => item.textContent === '采购机构')!;
+  await click(toggle);
+  expect(headers()).toEqual(original.filter(name => name !== '采购机构'));
+  expect(element.querySelectorAll('tbody tr:first-child td')).toHaveLength(original.length - 1);
+  expect(element.querySelector('tbody td:first-child button.sw-cv-open')).toBeTruthy();
   await click(toggle);
   expect(headers()).toEqual(original);
 });

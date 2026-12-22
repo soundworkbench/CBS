@@ -39,12 +39,12 @@ export function CatalogToolbar({ placeholder, query, onSearch, onClear, active, 
   </form>;
 }
 
-export function catalogParams(filters: Record<string, string[]>) {
+export function catalogParams(filters: Readonly<Record<string, readonly string[]>>) {
   const params: Record<string, string> = {};
   const multiple: Record<string, string[]> = {};
   for (const [key, values] of Object.entries(filters)) {
     if (values.length === 1) params[key] = values[0];
-    if (values.length > 1) multiple[key] = values;
+    if (values.length > 1) multiple[key] = [...values];
   }
   if (Object.keys(multiple).length) params.facets = JSON.stringify(multiple);
   return params;
