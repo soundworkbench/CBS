@@ -7,6 +7,12 @@ import {
   serverMcpRegistry,
   type McpToolActor,
 } from '../../workbench-shell/src/shared/server-registry';
+import {
+  evaluateLeafGateStatus,
+  evaluateViewAndTabsCompliance,
+  flattenBlueprintTree,
+  summarizeBlueprintMetrics,
+} from '@soundworkbench/workbench-kit/blueprint';
 import { QMS_MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/qmsMcpProvider';
 
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
@@ -114,7 +120,7 @@ describe('QMS MCP coverage and lifecycle', () => {
 });
 
 describe('QMS shared system blueprint registration and lifecycle', () => {
-  it('registers declarative QMS blueprint with 6 architecture blocks, zero needsEvidence, and unregisters on disable', async () => {
+  it('registers declarative 4-level QMS blueprint with 66 compliant leaves, 6 architecture blocks, zero needsEvidence, and unregisters on disable', async () => {
     const { plugin } = await loadHost();
     const registry = serverBlueprintRegistry(plugin.app);
     const summaries = registry.listSummaries();
@@ -125,44 +131,127 @@ describe('QMS shared system blueprint registration and lifecycle', () => {
       id: 'qms',
       name: '质量工作台',
       version: 'v2.0',
-      architectureBlocksCount: 6,
+      moduleCount: 4,
+      leafCount: 66,
+      verifiedCount: 54,
       needsEvidenceCount: 0,
+      contractsCount: 66,
+      tabCompliantModules: 66,
+      architectureBlocksCount: 6,
     });
-    expect(qmsSummary!.tabCompliantModules).toBeGreaterThan(0);
-    expect(qmsSummary!.tabCompliantModules).toBe(qmsSummary!.leafCount);
-    expect(qmsSummary!.verifiedCount).toBeGreaterThan(0);
 
     const spec = registry.get('qms');
     expect(spec).not.toBeNull();
     expect(spec!.domainNodes).toHaveLength(4);
     expect(spec!.domainRelations!.length).toBeGreaterThanOrEqual(4);
 
-    // Ensure no outline numbering prefixes (e.g. 3.1 / 3.1.1.1) and every L2 has valid viewForm and <= 4 tabs (<= 5 Han chars).
+    const flat = flattenBlueprintTree(spec!.nodes);
+    const allIds = flat.map((item) => item.node.id);
+    expect(new Set(allIds).size).toBe(allIds.length);
+
+    const l1Nodes = flat.filter((item) => item.depth === 0);
+    const l2Nodes = flat.filter((item) => item.depth === 1);
+    const l3Nodes = flat.filter((item) => item.depth === 2);
+    const l4Nodes = flat.filter((item) => item.depth === 3);
+    const leaves = flat.filter((item) => item.isLeaf);
+
+    expect(l1Nodes.map((item) => item.node.id)).toEqual([
+      'qms-domain-overview',
+      'qms-domain-issues',
+      'qms-domain-supplier',
+      'qms-domain-compliance',
+    ]);
+    expect(l2Nodes.map((item) => item.node.id)).toEqual([
+      'qms-mod-dashboard',
+      'qms-mod-rma',
+      'qms-mod-coq',
+      'qms-mod-inspections',
+      'qms-mod-ncr',
+      'qms-mod-capa',
+      'qms-mod-calibration',
+      'qms-mod-scar',
+      'qms-mod-supplier-quality',
+      'qms-mod-supplier-audit',
+      'qms-mod-documents',
+      'qms-mod-training',
+      'qms-mod-audits',
+      'qms-mod-mcp',
+      'qms-mod-mgmt-review',
+    ]);
+    expect(l3Nodes).toHaveLength(22);
+    expect(l4Nodes).toHaveLength(66);
+    expect(leaves).toHaveLength(66);
+    expect(leaves.every((item) => item.depth === 3 && item.pathTitles.length === 4)).toBe(true);
+    expect(flat.every((item) => !/^\d+\.\d+/.test(item.node.title))).toBe(true);
+
+    for (const item of [...l2Nodes, ...l3Nodes]) {
+      expect(item.isLeaf).toBe(false);
+      expect(item.node.summary?.trim().length).toBeGreaterThan(0);
+      expect(evaluateViewAndTabsCompliance(item.node).compliant).toBe(true);
+      expect((item.node.tabs ?? []).length).toBeGreaterThan(0);
+    }
+
+    for (const item of l3Nodes) {
+      expect(item.node.id).toMatch(/^qms-scene-[a-z0-9-]+$/);
+      expect(item.node.children).toHaveLength(3);
+    }
+
     const plannedIds: string[] = [];
-    for (const l1 of spec!.nodes) {
-      expect(l1.title).not.toMatch(/^\d+\.\d+/);
-      for (const l2 of l1.children ?? []) {
-        expect(l2.title).not.toMatch(/^\d+\.\d+/);
-        expect(l2.viewForm?.trim().length).toBeGreaterThan(0);
-        expect((l2.tabs ?? []).length).toBeGreaterThan(0);
-        expect((l2.tabs ?? []).length).toBeLessThanOrEqual(4);
-        for (const tab of l2.tabs ?? []) {
-          expect((tab.match(/\p{Script=Han}/gu) ?? []).length).toBeLessThanOrEqual(5);
-        }
-        for (const leaf of l2.children ?? []) {
-          expect(leaf.title).not.toMatch(/^\d+\.\d+/);
-          if (leaf.status === 'planned') plannedIds.push(leaf.id);
-        }
+    for (const item of leaves) {
+      const leaf = item.node;
+      expect(leaf.id).toMatch(/^qms-leaf-[a-z0-9-]+$/);
+      const prefix = leaf.id.slice('qms-leaf-'.length);
+      expect((leaf.tabs ?? []).length).toBeGreaterThan(0);
+
+      const gate = evaluateLeafGateStatus(leaf);
+      expect(gate.hasCompleteContract).toBe(true);
+      expect(gate.viewAndTabsCompliant).toBe(true);
+      expect(gate.benchmarkCount).toBe(4);
+      expect(gate.gen3BenchmarkCount).toBe(2);
+      expect(gate.benchmarkMet).toBe(true);
+      expect((leaf.benchmarks ?? []).every((b) => b.id.startsWith(`${prefix}-bench-`))).toBe(true);
+
+      if (leaf.status === 'planned') {
+        plannedIds.push(leaf.id);
+        expect(leaf.evidences ?? []).toHaveLength(0);
+        expect(gate.effectiveStatus).toBe('planned');
+      } else {
+        expect(leaf.status).toBe('verified');
+        expect(gate.effectiveStatus).toBe('closed');
+        expect(gate.evidenceTier).toBe('L2');
+        expect((leaf.evidences ?? []).every((ev) => ev.id.startsWith(`${prefix}-ev-`))).toBe(true);
       }
     }
-    expect(plannedIds).toEqual(
-      expect.arrayContaining([
-        'qms-leaf-coq-planned',
-        'qms-leaf-calibration-planned',
-        'qms-leaf-supplier-audit-planned',
-        'qms-leaf-mgmt-review-planned',
-      ]),
-    );
+
+    expect(plannedIds).toEqual([
+      'qms-leaf-coq-prevention-appraisal',
+      'qms-leaf-coq-failure-cost',
+      'qms-leaf-coq-line-trend',
+      'qms-leaf-cal-gauge-registry',
+      'qms-leaf-cal-schedule-alert',
+      'qms-leaf-cal-overdue-lock',
+      'qms-leaf-sup-audit-onboarding',
+      'qms-leaf-sup-audit-onsite',
+      'qms-leaf-sup-audit-avl-sync',
+      'qms-leaf-mgmt-review-minutes',
+      'qms-leaf-mgmt-review-actions',
+      'qms-leaf-mgmt-review-cases',
+    ]);
+
+    const metrics = summarizeBlueprintMetrics(spec!.nodes);
+    expect(metrics).toMatchObject({
+      totalLeaves: 66,
+      closedWithEvidence: 54,
+      planned: 12,
+      needsEvidence: 0,
+      downgradedCount: 0,
+      completeContractCount: 66,
+      benchmarkCoveredCount: 66,
+      benchmarkFullyMetCount: 66,
+      viewAndTabsCompliantCount: 66,
+      l2RealDriverCount: 54,
+      l0Count: 12,
+    });
 
     await plugin.afterDisable();
     expect(registry.get('qms')).toBeNull();
