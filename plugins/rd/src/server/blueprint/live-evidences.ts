@@ -10,6 +10,7 @@ const PLM_BATCH4A_ARTIFACT_REF = 'live-verify-plm-4a-20261222';
 const PLM_BATCH4B_ARTIFACT_REF = 'live-verify-plm-4b-20261222';
 const PLATFORM_BATCH5_ARTIFACT_REF = 'live-verify-platform-5-20261222';
 const B1_ARTIFACT_REF = 'live-verify-b1-20261223';
+const B2_ARTIFACT_REF = 'live-verify-b2-20261223';
 const LIVE_EVIDENCE_TITLE = '三画像真机实驱与 2× 实拍验收';
 
 const GROWTH_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
@@ -170,6 +171,35 @@ const B1_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'blueprint-mount': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：共享外壳自动挂载唯一产品台系统蓝图并正确展示版本与节点。',
 };
 
+const B2_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
+  // 项目清单（2 项）
+  'projects-check': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：明确名单取代旧快照，M 仅见 α/β 详情 403，N 见 αβ，P/A 见全量。',
+  'projects-mcp-ipd_project_update': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：V 403、P 改名 200、旧锁 409，单项目旧快照回放不覆写受保护字段。',
+
+  // 研发任务（2 项）
+  'tasks-readonly': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：V 点击排期条不开编辑且 ipdTasksUpdate 返回 403，M 可正常编辑。',
+  'tasks-mcp-ipd_task_update': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：V 403、M 改标题 200、旧锁 409，增量重放不覆写受保护标题。',
+
+  // 测试验证（4 项）
+  'tests-library': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：用例库四选三批量加入计划，3 条执行记录精确关联。',
+  'tests-retest': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：失败转问题建单 201、关单 200 后原执行转为 retest_needed 并复测通过。',
+  'tests-requirement': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：执行详情准确回显多需求业务编号 B2QA-R1/R2。',
+  'tests-mcp-test_run_record': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：双名授权生效，V 403、P 实测 200、旧锁 409，复测后通过率由 33.3% 升至 66.7%。',
+
+  // 阶段评审（3 项）
+  'reviews-artifacts': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：缺材料、空清单及普通文档冒充发布 BOM 均阻断，立项材料齐备后放行。',
+  'reviews-check': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：未指派管理员与发起人拒签 403、职责冲突 SOD_VIOLATION 403、独立或指定签核人 200 放行。',
+  'reviews-mcp-ipd_review_criteria_get': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：返回 13 项含 2 条否决、核验数 0 至 13，未授权 M 返回 403。',
+
+  // 人员排期（1 项）
+  'schedule-budget': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：真机配置测量组 2027-01 2.5 FTE / 420 h 回显 1/42，负值返回 400、V 返回 403。',
+
+  // 研发工时（3 项）
+  'timesheet-isolation': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：M/N 双向读改 403 且隔离浏览器迟到响应无串数据。',
+  'timesheet-mcp-ipd_timesheet_list': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：严限本人查询，传入他人编号仍仅返回本人记录。',
+  'timesheet-mcp-ipd_timesheet_log': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：增改 200、跨人 403、旧锁 409、非法值及日累计超 24h 返回 400。',
+};
+
 function buildLiveEvidences(
   summaries: Readonly<Record<string, string>>,
   artifactRef: string,
@@ -198,6 +228,7 @@ export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvi
   ...buildLiveEvidences(PLM_BATCH4B_LIVE_SUMMARIES, PLM_BATCH4B_ARTIFACT_REF, '工程变更、试制、合规与复用三画像验收'),
   ...buildLiveEvidences(PLATFORM_BATCH5_LIVE_SUMMARIES, PLATFORM_BATCH5_ARTIFACT_REF, '产品台配置回滚三画像验收'),
   ...buildLiveEvidences(B1_LIVE_SUMMARIES, B1_ARTIFACT_REF, LIVE_EVIDENCE_TITLE, VERIFIED_AT_B1),
+  ...buildLiveEvidences(B2_LIVE_SUMMARIES, B2_ARTIFACT_REF, LIVE_EVIDENCE_TITLE, VERIFIED_AT_B1),
 ]);
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {
