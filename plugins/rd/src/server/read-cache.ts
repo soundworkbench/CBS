@@ -1,3 +1,4 @@
+import { bomCatalogParams, requireBomCatalogRead } from './plm-access';
 import { invalidatePartFacets } from './plm/parts-facet-cache';
 import { invalidateMembership, membershipCacheKey, projectScope } from './project-scope';
 import { shanghaiDay } from './project-release';
@@ -133,6 +134,7 @@ export const CACHED_READ_ACTION_SPECS: Readonly<Record<string, CachedReadActionS
   plmPartMasterDetail: { namespaces: ['plm'] },
   plmPartAuditLogs: { namespaces: ['plm'] },
   plmWhereUsed: { namespaces: ['plm'] },
+  plmBomCatalogTree: { namespaces: ['plm'] },
   plmBomSearch: { namespaces: ['plm'] },
   plmBom: { namespaces: ['plm'] },
   plmBomDiff: { namespaces: ['plm'] },
@@ -907,7 +909,12 @@ export class RdReadCache {
       const now = this.nowFn();
       let cacheKey: string;
       try {
-        const paramsKey = canonicalizeActionParams(ctx, spec.includeBodyKeys);
+        // A cache hit skips the handler. BOM access requires an explicit active role
+        // even when the generic scope would fall back to all assigned roles.
+        if (actionName === 'plmBomCatalogTree') await requireBomCatalogRead(ctx, db);
+        const paramsKey = actionName === 'plmBomCatalogTree'
+          ? JSON.stringify(bomCatalogParams(ctx))
+          : canonicalizeActionParams(ctx, spec.includeBodyKeys);
         cacheKey = `${actionName}|${scope.keyPrefix}|${paramsKey}`;
         if (actionName === 'ipdProjectDetail') cacheKey += `|${shanghaiDay(now)}`;
       } catch {

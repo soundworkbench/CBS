@@ -1,3 +1,4 @@
+import { anonymousBomReader } from './plm-access';
 import { PRE_RESEARCH_ACTION_NAMES } from './pre-research/actions';
 import { PRE_RESEARCH_TABLES } from './db/ddl';
 import { configActions } from './admin-config/actions';
@@ -59,7 +60,7 @@ export const LOGGED_IN_ACTIONS = [
   'systemOverview', 'requestRefresh', 'refreshStatus',
   'plmPartsCatalogTree', 'plmPartsUnifiedQuery',
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
-  'plmBomSearch', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
+  'plmBomSearch', 'plmBomCatalogTree', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
   ...PART_GOVERNANCE_ACTIONS,
   ...BATCH_SPEC_ACTIONS,
   ...OPTIMIZATION_ACTIONS,
@@ -182,6 +183,9 @@ export function registerReadAccess(plugin: Plugin) {
       }
       // The blueprint handler authenticates guests and verifies its own DB role allowlist.
       const action = ctx.action?.actionName;
+      if (table === 'rdWorkbench' && action === 'plmBomCatalogTree' && anonymousBomReader(ctx)) {
+        return sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+      }
       const isQmsBridgeAction = table === 'rdWorkbench' && typeof action === 'string' && qmsBridgeActionSet.has(action);
       const needsAccount = table?.startsWith('rd_') || (table === 'rdWorkbench' &&
         action !== 'systemOverview' && action !== 'preResearchAccess' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
