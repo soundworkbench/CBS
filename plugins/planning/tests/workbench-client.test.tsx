@@ -90,9 +90,9 @@ it('switches architecture versions, filters nodes and links a catalog model to i
     architecture: { baseline: [node], owner: { counts: { added: 0, changed: 1, removed: 0 }, nodes: [{ ...node, name: '负责人部件', change: 'changed', was: { name: node.name } }] }, revision: 1 },
   });
   await screen.findByRole('button', { name: '基线部件' });
-  fireEvent.mouseDown(screen.getByRole('tab', { name: '负责人版本' }), { button: 0 });
+  await chooseOption('版本', '负责人版本');
   expect(screen.getByRole('button', { name: '负责人部件' })).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole('tab', { name: '变更对照' }), { button: 0 });
+  await chooseOption('版本', '变更对照');
   expect(screen.getByRole('button', { name: /负责人部件\s*修改/ })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /负责人部件/ }));
   const detail = screen.getByRole('dialog', { name: '负责人部件' });
@@ -594,7 +594,8 @@ it('traces both directions without crossing sibling branches, filters and ranks 
   fireEvent.click(button('独用部件'));
   fireEvent.click(screen.getByRole('button', { name: '关闭详情' }));
   expect(button('整机一').dataset.related).toBe('false');
-  fireEvent.click(screen.getByRole('button', { name: '清除高亮' }));
+  expect(screen.queryByRole('button', { name: '清除高亮' })).toBeNull();
+  fireEvent.click(browser);
   expect(button('整机一').dataset.related).toBeUndefined();
   fireEvent.change(screen.getByLabelText('筛选节点'), { target: { value: 'c1' } });
   expect(within(browser).getAllByRole('button')).toEqual([button('通用部件')]);

@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { DataTableToolbar, RouteTabs, type ToolbarProps } from '../ui/page';
+import { DataTableToolbar, type ToolbarProps } from '../ui/page';
 import {
-  WorkbenchPageHeader, Badge, EmptyState, Button, WorkbenchFacetedFilter, WorkbenchHoverCard,
-  DetailDrawer, Tabs, TabsList, TabsTrigger, TabsContent,
+  WorkbenchPageHeader, Badge, EmptyState, Button, Select, WorkbenchFacetedFilter, WorkbenchHoverCard,
+  DetailDrawer,
 } from '@soundworkbench/workbench-kit';
 import { PlanningStatus } from '../ui/status';
 import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeField, type NodeKind } from '../../shared/legacy/architecture-version';
@@ -16,6 +16,7 @@ import { DataState, useData } from '../api';
 import { ProductWorkbenchLink, VersionSummary, versionOptions, changeLabels, type ProductVersion } from './ProductVersions';
 
 const route = planningPath + '/products/architecture';
+const COMPANY_SCOPE = '__company__';
 const LINE_SELECTION_PREFIX = '__line__:';
 const viewLabel = (view: string) => ARCHITECTURE_VIEWS.find(item => item.view === view)?.label ?? view;
 const lineLabels = (node: Node) => (node.views.length ? node.views : [node.view]).map(viewLabel).join('、');
@@ -104,11 +105,36 @@ function ArchitectureContent({ data, company, container }: {
   );
   const { nodes } = graph;
   const productLines = useMemo(() => orderedData.map(({ view }) => ({ view, label: viewLabel(view) })), [orderedData]);
-  const selectedLine = company && selection.startsWith(LINE_SELECTION_PREFIX)
+  const reuse = useMemo(() => new Map(nodes.filter(isPlatform).map(node => [node, graph.products(node)])), [graph, nodes]);
+  const allowedKinds = useMemo(
+    () => NODE_KINDS.filter(item => ranking ? REUSE_KINDS.includes(item) : (!company || companyDiagramKinds.has(item))),
+    [company, ranking],
+  );
+  const activeKinds = useMemo(
+    () => kinds.filter(kind => allowedKinds.includes(kind as NodeKind)),
+    [kinds, allowedKinds],
+  );
+  const candidates = useMemo(
+    () => (ranking
+      ? [...reuse.keys()]
+      : company
+        ? nodes.filter(node => companyDiagramKinds.has(node.kind))
+        : nodes),
+    [ranking, reuse, company, nodes],
+  );
+  const selectedLine = !ranking && company && selection.startsWith(LINE_SELECTION_PREFIX)
     ? selection.slice(LINE_SELECTION_PREFIX.length)
     : '';
   const selectedLineInfo = selectedLine ? productLines.find(item => item.view === selectedLine) : undefined;
-  const selected = selectedLine ? undefined : nodes.find(({ key }) => key === selection);
+  const selected = selectedLine ? undefined : candidates.find(({ key }) => key === selection);
+
+  React.useEffect(() => {
+    if (selection && !selected && !selectedLineInfo) {
+      select('');
+      setDetailsOpen(false);
+    }
+  }, [selection, selected, selectedLineInfo]);
+
   const related = useMemo(() => {
     if (selected) return graph.trace(selected);
     if (!selectedLine) return undefined;
@@ -131,19 +157,13 @@ function ArchitectureContent({ data, company, container }: {
     ) || (!!selected && isBottomSharedKind(selected.kind) && selected.views.includes(view));
   };
   const direct = selected ? (graph.direct.get(selected.key) ?? []) : [];
-  const reuse = useMemo(() => new Map(nodes.filter(isPlatform).map(node => [node, graph.products(node)])), [graph, nodes]);
   const needle = query.trim().toLocaleLowerCase();
-  const matches = (node: Node) => (!kinds.length || kinds.includes(node.kind)) &&
+  const matches = (node: Node) => (!activeKinds.length || activeKinds.includes(node.kind)) &&
     (node.name.toLocaleLowerCase().includes(needle) || node.id.toLocaleLowerCase().includes(needle));
-  const candidates = ranking
-    ? [...reuse.keys()]
-    : company
-      ? nodes.filter(node => companyDiagramKinds.has(node.kind))
-      : nodes;
   const shown = candidates.filter(matches);
   const visible = !ranking && related ? candidates.filter(node => related.has(node) || matches(node)) : shown;
   const matchedLines = company && !ranking
-    ? productLines.filter(line => !kinds.length && (!needle ||
+    ? productLines.filter(line => !activeKinds.length && (!needle ||
       line.label.toLocaleLowerCase().includes(needle) || line.view.toLocaleLowerCase().includes(needle)))
     : [];
   const visibleLines = company && !ranking
@@ -421,18 +441,23 @@ function ArchitectureContent({ data, company, container }: {
   const controls: ToolbarProps = {
     label: '筛选节点', value: query, onChange: value => { setQuery(value); select(''); }, placeholder: '名称或编号',
     filters: <>
-      <TabsList aria-label="版本">
-        {versions.map(({ value, label }) => <TabsTrigger value={value} key={value}>{label}</TabsTrigger>)}
-      </TabsList>
-      <WorkbenchFacetedFilter title="节点类型" value={kinds} onChange={next => { setKinds(next); select(''); }}
-        options={NODE_KINDS.filter(item => ranking ? REUSE_KINDS.includes(item) : (!company || companyDiagramKinds.has(item))).map(value =>
+      <Select
+        label="版本"
+        value={version}
+        options={versions.map(({ value, label }) => ({ value, label }))}
+        onValueChange={value => {
+          const option = versions.find(item => item.value === value);
+          if (option) setVersion(option.value);
+        }}
+      />
+      <WorkbenchFacetedFilter title="节点类型" value={activeKinds} onChange={next => { setKinds(next); select(''); }}
+        options={allowedKinds.map(value =>
           ({ value, label: NODE_KIND_LABELS[value], count: candidates.filter(node => node.kind === value).length }))} />
-      {(selected || selectedLine) && <Button size="sm" variant="ghost" onClick={() => select('')}>清除高亮</Button>}
       {selectedLineInfo && <a className="plan-waist-line-link" href={route + '/' + selectedLineInfo.view}>
         进入{selectedLineInfo.label}视图
       </a>}
     </>,
-    onReset: kinds.length ? () => setKinds([]) : undefined,
+    onReset: activeKinds.length ? () => setKinds([]) : undefined,
     summary: <>匹配 {shown.length} / {candidates.length} 个节点
       <VersionSummary version={version} counts={counts} comparison="变更对照" /></>,
   };
@@ -511,65 +536,71 @@ function ArchitectureContent({ data, company, container }: {
             </>}
   </DetailDrawer>;
 
-  return <Tabs className="plan-tab-view plan-architecture" value={version} onValueChange={value => {
-    const option = versions.find(item => item.value === value);
-    if (option) { select(''); setVersion(option.value); }
-  }}>
+  return <div className="plan-architecture">
     <DataTableToolbar {...controls}>
       <div className="plan-waist-toggle" role="group" aria-label="架构展示方式">
         {['细腰图', '复用排行'].map((label, index) => <Button type="button" key={label} size="sm" variant="ghost"
           aria-pressed={ranking === Boolean(index)} onClick={() => {
-            setRanking(Boolean(index)); setKinds([]); select('');
+            setRanking(Boolean(index));
           }}>{label}</Button>)}
       </div>
     </DataTableToolbar>
-    <TabsContent value={version}>
-      {!hasMatches ? <EmptyState title="没有符合条件的节点。" /> : ranking ?
-        <ol className="plan-reuse" aria-label="复用排行">{ranked.map(node => {
-          const products = reuse.get(node)!;
-          const count = supportCountOf(node, products);
-          return <li key={node.key}>
-            {nodeButton(node, 'reuse')}
-            <progress value={count} max={maximum} aria-label={node.name + '支撑产品数'} />
-            <span>{products.map(item => item.name).join('、') || '暂无关联整机'}</span>
-          </li>;
-        })}</ol> :
-        <div ref={board} className="plan-waist plan-waist-diagram" role="region" aria-label="细腰架构" tabIndex={0}
-          onClick={event => {
-            if ((selected || selectedLine) && !(event.target as HTMLElement).closest('button')) select('');
-          }}>
-          <div className="plan-waist-stage">
-            {layers.map((layer, index) => <React.Fragment key={layer.id}>
-              <section className="plan-waist-layer" data-layer={layer.id}
-                data-waist={layer.waist ? 'true' : undefined} aria-label={layer.label}>
-                <h2 className="plan-waist-label" title={layer.title}>{layer.label}</h2>
-                <div className="plan-waist-track">
-                  <div className="plan-waist-box" style={{ width: `${layer.width}%` }} data-width={layer.width}>
-                    {renderLayerBody(layer)}
-                  </div>
+    {!hasMatches ? <EmptyState title="没有符合条件的节点。" /> : ranking ?
+      <ol className="plan-reuse" aria-label="复用排行">{ranked.map(node => {
+        const products = reuse.get(node)!;
+        const count = supportCountOf(node, products);
+        return <li key={node.key}>
+          {nodeButton(node, 'reuse')}
+          <progress value={count} max={maximum} aria-label={node.name + '支撑产品数'} />
+          <span>{products.map(item => item.name).join('、') || '暂无关联整机'}</span>
+        </li>;
+      })}</ol> :
+      <div ref={board} className="plan-waist plan-waist-diagram" role="region" aria-label="细腰架构" tabIndex={0}
+        onClick={event => {
+          if ((selected || selectedLine) && !(event.target as HTMLElement).closest('button')) select('');
+        }}>
+        <div className="plan-waist-stage">
+          {layers.map((layer, index) => <React.Fragment key={layer.id}>
+            <section className="plan-waist-layer" data-layer={layer.id}
+              data-waist={layer.waist ? 'true' : undefined} aria-label={layer.label}>
+              <h2 className="plan-waist-label" title={layer.title}>{layer.label}</h2>
+              <div className="plan-waist-track">
+                <div className="plan-waist-box" style={{ width: `${layer.width}%` }} data-width={layer.width}>
+                  {renderLayerBody(layer)}
                 </div>
-              </section>
-              {index < layers.length - 1 && <TrapezoidConnector from={layer.width} to={layers[index + 1].width} />}
-            </React.Fragment>)}
-          </div>
-        </div>}
-      {details}
-    </TabsContent>
-  </Tabs>;
+              </div>
+            </section>
+            {index < layers.length - 1 && <TrapezoidConnector from={layer.width} to={layers[index + 1].width} />}
+          </React.Fragment>)}
+        </div>
+      </div>}
+    {details}
+  </div>;
 }
 
-export function ArchitecturePanel({ path, container }: { path: string; container?: HTMLElement }) {
+export function ArchitecturePanel({ path, container, navigate }: {
+  path: string; container?: HTMLElement; navigate?(path: string): void;
+}) {
   const selected = ARCHITECTURE_VIEWS.find(({ view }) => path === route + '/' + view)?.view;
   const line = useData('architecture', { view: selected ?? '' }, !!selected);
   const company = useData('companyArchitecture', undefined, !selected);
+  const scopeOptions = useMemo(() => [
+    { value: COMPANY_SCOPE, label: '公司' },
+    ...ARCHITECTURE_VIEWS.map(({ view, label }) => ({ value: view, label })),
+  ], []);
   return <>
     <WorkbenchPageHeader title="细腰架构" description="查看公司与各产品线的架构层级、节点关联和版本变更。"
       actions={<>
-        <RouteTabs label="细腰架构视图">
-          <a href={route} aria-current={!selected ? 'page' : undefined}>公司</a>
-          {ARCHITECTURE_VIEWS.map(({ view, label }) => <a key={view} aria-current={view === selected ? 'page' : undefined}
-            href={route + '/' + view}>{label}</a>)}
-        </RouteTabs>
+        <Select
+          label="架构范围"
+          value={selected ?? COMPANY_SCOPE}
+          options={scopeOptions}
+          onValueChange={next => {
+            const href = next === COMPANY_SCOPE ? route : route + '/' + next;
+            if (navigate) navigate(href);
+            else window.location.assign(href);
+          }}
+        />
         <a href="/planning/products/catalog">查看产品树</a>
       </>} />
     <ProductWorkbenchLink />
