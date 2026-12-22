@@ -648,6 +648,7 @@ describe('delegations and notification deliveries', () => {
   const revoke = 'delegationsRevoke';
   const list = 'notificationsList';
   const remind = 'notificationsRemind';
+  const dispatchDue = 'notificationsDispatchDue';
   type Page = { items: { id: string; status: string }[]; hasMore: boolean };
 
   it('resolves only one hop within the domain and half-open window, and handles revoked and corrupted links', async () => {
@@ -676,7 +677,7 @@ describe('delegations and notification deliveries', () => {
 
   it('protects native resources and checks session, live membership and delegated administration', async () => {
     const { session, guard, context, actions, roles, allow } = await fixture();
-    expect(allow).toHaveBeenCalledWith('workbenchShell', ['delegationsList', create, revoke, list, remind], 'loggedIn');
+    expect(allow).toHaveBeenCalledWith('workbenchShell', ['delegationsList', create, revoke, list, remind, dispatchDue], 'loggedIn');
     for (const table of ['sw_approval_delegations', 'sw_notification_deliveries']) {
       const ctx = context('list', 'GET');
       ctx.action.resourceName = 'users.' + table;
@@ -761,6 +762,64 @@ describe('delegations and notification deliveries', () => {
     expect(adapter).toHaveBeenCalledTimes(3);
     expect(adapter).toHaveBeenCalledWith(expect.objectContaining({ ...card, id: failed.id }));
     expect(await session(list, { status: 'sent' })).toMatchObject({ items: [{ id: failed.id, errorMessage: null }] });
+  });
+
+  it('restricts retry batches to POST with live privileged membership and strict limits', async () => {
+    const { actions, context, session, roles } = await fixture();
+    await expect(session(dispatchDue, {}, '')).rejects.toThrow('401');
+    await expect(session(dispatchDue, {}, '2')).rejects.toThrow('403');
+    await expect(session(dispatchDue, {}, '3', 'member')).rejects.toThrow('403');
+    await expect(actions[dispatchDue]!(context(dispatchDue, 'GET', {}, '3', 'admin'), next)).rejects.toThrow('405');
+    for (const input of [{ limit: 101 }, { limit: 0 }, { limit: 1.5 }, { limit: '1' }, { offset: 1 }]) {
+      await expect(session(dispatchDue, input, '3', 'admin')).rejects.toThrow('400');
+    }
+    roles.set('3', ['root']);
+    await expect(session(dispatchDue, {}, '3', 'admin')).rejects.toThrow('403');
+    expect(await session(dispatchDue, { limit: 100 }, '3', 'root')).toMatchObject({ processed: 0 });
+  });
+
+  it('retries a transient failure once when due and skips overlapping admin calls', async () => {
+    const { app, session } = await fixture();
+    const api = serverNotifications(app);
+    const run = () => session(dispatchDue, {}, '3', 'admin');
+    const card = { ...request, channel: 'im_card' };
+    let overlap: unknown;
+    const adapter = vi.fn(async () => {
+      overlap = await run();
+    }).mockRejectedValueOnce(new Error('temporary'));
+    api.registerChannelAdapter('im_card', adapter);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const failed = await api.send(card);
+    expect(failed).toMatchObject({ status: 'failed', retryCount: 1 });
+    const empty = { processed: 0, sent: 0, failed: 0, suppressed: 0, oldestDueAgeSeconds: 0 };
+    vi.advanceTimersByTime(29_999);
+    expect(await run()).toEqual(empty);
+    vi.advanceTimersByTime(7_501);
+    expect(await run()).toEqual({ ...empty, processed: 1, sent: 1, oldestDueAgeSeconds: 7 });
+    expect(overlap).toEqual({ skipped: true, reason: 'already_running', processed: 0 });
+    expect(await api.send(card)).toEqual({ ...failed, status: 'sent' });
+    expect(await run()).toEqual(empty);
+    expect(adapter).toHaveBeenCalledTimes(2);
+    expect(adapter).toHaveBeenNthCalledWith(2, expect.objectContaining({ id: failed.id, dedupeKey: card.dedupeKey }));
+  });
+
+  it('bounds the default batch, reports failures without adapter details and releases the lock on errors', async () => {
+    const { app, session, sequelize } = await fixture();
+    const api = serverNotifications(app);
+    api.registerChannelAdapter('im_card', async () => { throw new Error('temporary'); });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    for (let i = 0; i < 22; i++) {
+      await api.send({ ...request, channel: 'im_card', dedupeKey: 'retry-' + i });
+    }
+    vi.advanceTimersByTime(30_000);
+    const run = (input = {}) => session(dispatchDue, input, '3', 'admin');
+    vi.spyOn(sequelize, 'query').mockRejectedValueOnce(new Error('scan failed'));
+    await expect(run()).rejects.toThrow('500');
+    const summary = { processed: 20, sent: 0, failed: 20, suppressed: 0, oldestDueAgeSeconds: 0 };
+    expect(await run({ limit: 1 })).toEqual({ ...summary, processed: 1, failed: 1 });
+    expect(await run()).toEqual(summary);
+    expect(await run()).toEqual({ ...summary, processed: 1, failed: 1 });
+    expect(await run()).toMatchObject({ processed: 0 });
   });
 
   it('requires an authorized, still-effective approver and consumes a card only once', async () => {

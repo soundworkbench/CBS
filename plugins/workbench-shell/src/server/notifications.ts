@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { deliveryStatus, domain, eventType, userId } from '../shared/notifications';
 import { notificationBindings, serverNotifications, serverMcpRegistry, type McpToolActor } from '../shared/server-registry';
 import { page, privileged } from './admin-members';
@@ -12,6 +13,7 @@ import { defineNotifications, denied, iso, json, notificationStore } from './not
 export { resolveEffectiveApprover, serverNotifications } from '../shared/notifications';
 
 const delegationFilter = page.extend({ userId: userId.optional() }).strict();
+const dispatchInput = z.object({ limit: z.number().int().min(1).max(100).default(20) }).strict().default({});
 const deliveryFilter = delegationFilter.extend({
   domain: domain.optional(), eventType: eventType.optional(), status: deliveryStatus.optional(),
 });
@@ -23,7 +25,7 @@ const pagination = {
 export function registerNotifications(app: HostApp, db: McpDatabase) {
   defineNotifications(db);
   const store = notificationStore(db);
-  const remind = deliveryService(app, db, store);
+  const { remind, dispatchDue } = deliveryService(app, db, store);
   const { channels } = notificationBindings(app);
   if (!channels.has('feishu')) channels.set('feishu', feishuAdapter(serverNotifications(app), store.dispatchAudits));
 
@@ -95,6 +97,13 @@ export function registerNotifications(app: HostApp, db: McpDatabase) {
       }
       const input = ctx.action?.params?.values ?? ctx.request.body;
       if (name === 'notificationsRemind') return remind(ctx, input);
+      if (name === 'notificationsDispatchDue') {
+        const actor = await store.identity(id.data, state);
+        if (!actor.roles.some(privileged)) throw denied();
+        const { limit } = dispatchInput.parse(input);
+        const batch = await dispatchDue(limit);
+        return batch?.summary ?? { skipped: true, reason: 'already_running', processed: 0 };
+      }
       return db.sequelize.transaction(async tx => {
         const actor = await store.identity(id.data, state, tx);
         return name === 'delegationsCreate' ? store.create(actor, input, tx) : store.cancel(actor, input, tx);
@@ -112,6 +121,7 @@ export function registerNotifications(app: HostApp, db: McpDatabase) {
     delegationsList: action('delegationsList', false), delegationsCreate: action('delegationsCreate', true),
     delegationsRevoke: action('delegationsRevoke', true), notificationsList: action('notificationsList', false),
     notificationsRemind: action('notificationsRemind', true),
+    notificationsDispatchDue: action('notificationsDispatchDue', true),
   };
   app.acl.allow('workbenchShell', Object.keys(actions), 'loggedIn');
   return actions;

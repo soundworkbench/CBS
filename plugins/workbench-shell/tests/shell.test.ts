@@ -323,6 +323,7 @@ describe('shell resource authorization', () => {
       'adminDriftAudit', 'adminUpsertRoleException', 'adminRevokeRoleException',
       'attachmentsList', 'attachmentsRegister', 'attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete',
       'delegationsList', 'delegationsCreate', 'delegationsRevoke', 'notificationsList', 'notificationsRemind',
+      'notificationsDispatchDue',
       'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet', 'blueprintAsset',
       'feedbackCreate', 'feedbackListMine', 'feedbackList', 'feedbackGet', 'feedbackTriage',
     ]);

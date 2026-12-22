@@ -8,5 +8,6 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     feedback: ['shell_feedback_list', 'shell_feedback_get', 'shell_feedback_create', 'shell_feedback_triage'],
   },
   permanentlyForbidden: ['attachmentsRegister', 'attachmentsDelete', 'attachmentsGet', 'attachmentsThumbnail',
-    'delegationsCreate', 'delegationsRevoke', 'notificationsRemind', 'notificationsApproval', 'securityGuardEventsList'],
+    'delegationsCreate', 'delegationsRevoke', 'notificationsRemind', 'notificationsDispatchDue', 'notificationsApproval',
+    'securityGuardEventsList'],
 } as const;
