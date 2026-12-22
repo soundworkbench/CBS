@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { Check, Minus } from 'lucide-react'
-import { Switch } from './controls'
+import { Badge, Switch } from './controls'
 import { EmptyState } from './feedback'
 import { DataCard } from './layout'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
@@ -32,6 +32,8 @@ export interface ComparisonMatrixProps {
   title?: string
   columns: readonly ComparisonMatrixColumn[]
   rows: readonly ComparisonMatrixRow[]
+  /** Compares every column with this one and marks just the cells that differ from it. */
+  baselineId?: string
   onDifferencesOnlyChange?: (checked: boolean) => void
 }
 
@@ -48,15 +50,21 @@ function displayCell(content: React.ReactNode) {
 }
 
 export function ComparisonMatrix({
-  title = '参数对比', columns, rows, onDifferencesOnlyChange,
+  title = '参数对比', columns, rows, baselineId, onDifferencesOnlyChange,
 }: ComparisonMatrixProps) {
-  const [onlyDiff, setOnlyDiff] = React.useState(false)
+  const [wantsDiff, setOnlyDiff] = React.useState(false)
+  const hint = React.useId()
+  // One column has nothing to differ from.
+  const comparable = columns.length > 1
+  const onlyDiff = wantsDiff && comparable
+  const baseline = comparable ? columns.find(column => column.id === baselineId) : undefined
   const table = React.useRef<HTMLTableElement>(null)
   const groups: { id: string; name?: string; entries: React.ReactElement[] }[] = []
   let differences = 0
   for (const row of rows) {
     const cells = columns.map(({ id }) => ({ id, ...readCell(row, id) }))
-    const different = cells.some(cell => cell.value !== cells[0]?.value)
+    const reference = cells.find(cell => cell.id === baseline?.id) ?? cells[0]
+    const different = cells.some(cell => cell.value !== reference?.value)
     if (different) differences++
     if (onlyDiff && !different) continue
 
@@ -69,7 +77,10 @@ export function ComparisonMatrix({
       <TableRow key={row.id} data-different={different || undefined}>
         <TableHead scope="row">{row.label}</TableHead>
         {cells.map(cell => (
-          <TableCell key={cell.id} align={cell.align ?? row.align}>
+          <TableCell key={cell.id} align={cell.align ?? row.align}
+            {...(baseline && cell.value !== reference?.value && {
+              'data-different': true, 'aria-description': `与${baseline.label}不同`,
+            })}>
             {displayCell(cell.display)}
           </TableCell>
         ))}
@@ -107,20 +118,23 @@ export function ComparisonMatrix({
   return <DataCard className="sw-rc-compare" data-slot="comparison-matrix"
     title={<h2>{title}</h2>}
     actions={columns.length && rows.length ? <>
-      <span className="sw-rc-compare-count">{rows.length} 项中有 {differences} 项差异</span>
-      <label>仅看差异项<Switch checked={onlyDiff} onCheckedChange={checked => {
+      <span id={hint} className="sw-rc-compare-count">{comparable
+        ? `${rows.length} 项中有 ${differences} 项差异` : '再加入一个方案即可对比差异'}</span>
+      <label><Switch checked={onlyDiff} disabled={!comparable} aria-describedby={hint} onCheckedChange={checked => {
         setOnlyDiff(checked)
         onDifferencesOnlyChange?.(checked)
-      }} /></label>
+      }} />仅看差异项</label>
     </> : null}>
     {!showTable ? <EmptyState title={columns.length && rows.length ? '各项参数均相同' : '暂无对比数据'} /> :
-      <Table ref={table} aria-label={title}
+      <Table ref={table} aria-label={title} data-baseline={baseline ? true : undefined}
         style={{ minWidth: `calc(var(--sw-compare-axis) + ${columns.length * 9}rem)` }}>
         <TableHeader>
           <TableRow>
             <TableHead scope="col">指标</TableHead>
             {columns.map(column => <TableHead scope="col" key={column.id} align={headingAlign(column.id)}>
-              {column.badge ? <div className="sw-rc-compare-label">{column.label}{column.badge}</div> : column.label}
+              {column.badge || column === baseline
+                ? <div className="sw-rc-compare-label">{column.label}{column.badge ?? <Badge variant="secondary">基准</Badge>}</div>
+                : column.label}
             </TableHead>)}
           </TableRow>
         </TableHeader>

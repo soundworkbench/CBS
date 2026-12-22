@@ -3,14 +3,20 @@ import * as React from 'react'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   BatchActionBar,
+  BulkActionBar,
   Button,
   ConfirmDangerDialog,
   DetailDrawer,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EntityLink,
+  RecordCollectionView,
   StatusPill,
   Table,
   TableBody,
@@ -333,4 +339,274 @@ it('renders ancestor guides and stops the last branch only when explicitly enabl
   expect(guideLines[1]?.getAttribute('data-level')).toBe('1')
   expect(guideLines[1]?.getAttribute('data-last')).toBe('true')
   expect(leafCell.querySelector('[data-slot="tree-leaf-spacer"]')).toBeTruthy()
+})
+
+const discard = () => screen.queryByRole('alertdialog')
+const press = (name: string) => userEvent.click(screen.getByRole('button', { name }))
+
+function Records({ onSave = () => {}, busy = false, initial = null }: {
+  onSave?: (id: string, text: string) => void; busy?: boolean; initial?: string | null
+}) {
+  const [active, setActive] = React.useState<string | null>(initial)
+  const [draft, setDraft] = React.useState('')
+  const open = (id: string | null) => { setActive(id); setDraft('') }
+  return <RecordCollectionView items={['A', 'B', 'C']} getItemId={id => id} selectedId={active} onSelectedIdChange={open}
+    getCardProps={id => ({ title: `记录 ${id}` })}
+    getDetailProps={id => ({ title: `记录 ${id}`, dirty: draft !== '', busy, onOpenFullDetail: () => onSave(id, '完整详情') })}
+    renderDetail={(id, { close }) => <>
+      {/* Uncontrolled on purpose: it carries over unless the drawer keeps records apart. */}
+      <input aria-label="备注" defaultValue="" onChange={event => setDraft(event.target.value)} />
+      <button onClick={() => onSave(id, screen.getByLabelText<HTMLInputElement>('备注').value)}>保存</button>
+      <button onClick={close}>返回</button>
+    </>} />
+}
+const note = () => screen.getByLabelText<HTMLInputElement>('备注')
+const title = () => screen.getByRole('dialog', { hidden: true }).querySelector('[data-slot="detail-drawer-title"]')!.textContent
+
+it('asks before leaving an unsaved record by key, button, link or helper, and keeps the draft on cancel', async () => {
+  const user = userEvent.setup()
+  const save = vi.fn()
+  render(<Records onSave={save} initial="A" />)
+  await user.type(note(), '草稿 A')
+  const leave: [string, () => Promise<unknown> | void, string][] = [
+    ['arrow key', () => { screen.getByRole('button', { name: '关闭' }).focus(); return user.keyboard('{ArrowDown}') }, '放弃并切换'],
+    ['next button', () => press('下一条'), '放弃并切换'],
+    ['full detail', () => press('完整详情'), '放弃并离开'],
+    ['close button', () => press('关闭'), '放弃并关闭'],
+    ['close helper', () => press('返回'), '放弃并关闭'],
+    ['Escape', () => { note().focus(); return user.keyboard('{Escape}') }, '放弃并关闭'],
+    ['outside', () => {
+      note().focus()
+      return user.pointer({ keys: '[MouseLeft]', target: document.querySelector('[data-slot="sheet-overlay"]')! })
+    }, '放弃并关闭'],
+  ]
+  for (const [way, go, action] of leave) {
+    await go()
+    expect(screen.queryByRole('button', { name: action }), way).toBeTruthy()
+    expect(title(), way).toBe('记录 A')
+    await press('继续编辑')
+    expect(discard(), way).toBeNull()
+    expect(note().value, way).toBe('草稿 A')
+  }
+  // Typing goes on where it stopped.
+  await waitFor(() => expect(document.activeElement).toBe(note()))
+  expect(save).not.toHaveBeenCalled()
+})
+
+it('switches only once confirmed and never hands the draft of one record to the next', async () => {
+  const user = userEvent.setup()
+  const save = vi.fn()
+  render(<Records onSave={save} initial="A" />)
+  await user.type(note(), '草稿 A')
+  await press('下一条')
+  await press('放弃并切换')
+  expect(title()).toBe('记录 B')
+  expect(note().value).toBe('')
+  await press('保存')
+  expect(save.mock.calls).toEqual([['B', '']])
+  await user.type(note(), '草稿 B')
+  await press('完整详情')
+  await press('放弃并离开')
+  expect(save).toHaveBeenLastCalledWith('B', '完整详情')
+})
+
+it('keeps the record in place while it is being submitted', async () => {
+  const user = userEvent.setup()
+  render(<Records busy initial="B" />)
+  for (const name of ['上一条', '下一条', '关闭']) await press(name)
+  await user.keyboard('{ArrowDown}{Escape}')
+  expect(title()).toBe('记录 B')
+  expect(discard()).toBeNull()
+})
+
+it('ignores the helpers of a record that is no longer open', async () => {
+  const late: Record<string, () => void> = {}
+  render(<RecordCollectionView items={['A', 'B']} getItemId={id => id} renderCard={(id, { onSelect }) => <button onClick={onSelect}>打开 {id}</button>}
+    renderDetail={(id, { forceClose }) => { late[id] ??= forceClose; return <p>详情 {id}</p> }} />)
+  await press('打开 A')
+  await press('下一条')
+  act(() => late.A!())
+  expect(screen.getByText('详情 B')).toBeTruthy()
+  act(() => late.B!())
+  expect(screen.queryByText('详情 B')).toBeNull()
+})
+
+it('steps with counted header buttons that stop at either end', async () => {
+  render(<Records initial="A" />)
+  const drawer = screen.getByRole('dialog')
+  expect(drawer.textContent).toContain('1 / 3')
+  const previous = screen.getByRole('button', { name: '上一条' })
+  expect(previous.getAttribute('aria-disabled')).toBe('true')
+  await userEvent.click(previous)
+  expect(title()).toBe('记录 A')
+  for (const id of ['B', 'C', 'C']) {
+    await press('下一条')
+    expect(title()).toBe(`记录 ${id}`)
+  }
+  expect(drawer.textContent).toContain('3 / 3')
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '下一条' }))
+})
+
+it('returns to the element that opened it each time, including the trigger of a menu', async () => {
+  const user = userEvent.setup()
+  function Host() {
+    const [open, setOpen] = React.useState(false)
+    return <>
+      {['第一', '第二'].map(name => <button key={name} onClick={() => setOpen(true)}>{name}</button>)}
+      <DropdownMenu><DropdownMenuTrigger>更多</DropdownMenuTrigger><DropdownMenuContent>
+        <DropdownMenuItem onSelect={() => setOpen(true)}>查看</DropdownMenuItem>
+      </DropdownMenuContent></DropdownMenu>
+      <DetailDrawer open={open} onOpenChange={setOpen} title="详情"><input aria-label="首字段" autoFocus /></DetailDrawer>
+    </>
+  }
+  render(<Host />)
+  for (const name of ['第一', '第二']) {
+    await user.click(screen.getByRole('button', { name }))
+    expect(document.activeElement).toBe(screen.getByLabelText('首字段'))
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name })))
+  }
+  await user.click(screen.getByRole('button', { name: '更多' }))
+  await user.click(screen.getByRole('menuitem', { name: '查看' }))
+  await waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy())
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '更多' })))
+})
+
+/** Gives the drawer a closing animation, which Radix waits for before it unmounts. */
+function animateDrawer() {
+  vi.stubGlobal('CSS', { escape: (value: string) => value })
+  const original = window.getComputedStyle
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const style = original(element, pseudo)
+    const slot = (element as HTMLElement).dataset?.slot
+    if (slot !== 'detail-drawer') return style
+    // The style object is live, as in a browser.
+    return new Proxy(style, { get: (target, key) => key !== 'animationName' ? Reflect.get(target, key)
+      : element.getAttribute('data-state') === 'closed' ? 'leave' : 'enter' })
+  })
+}
+
+it('goes on showing the last record while a closing animation runs', async () => {
+  animateDrawer()
+  render(<Records initial="B" />)
+  await press('关闭')
+  const drawer = document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')!
+  expect(drawer.dataset.state).toBe('closed')
+  expect(drawer.querySelector('[data-slot="detail-drawer-title"]')!.textContent).toBe('记录 B')
+  expect(drawer.querySelector('input')).toBeTruthy()
+  fireEvent(drawer, Object.assign(new Event('animationend', { bubbles: true }), { animationName: 'leave' }))
+  expect(document.querySelector('[data-slot="detail-drawer"]')).toBeNull()
+})
+
+it('leaves the arrow keys to scrolled content and to layers above it', () => {
+  const next = vi.fn()
+  const { rerender } = render(<DetailDrawer open onOpenChange={() => {}} title="详情" onNext={next}><p>正文</p></DetailDrawer>)
+  const body = document.querySelector<HTMLElement>('[data-slot="detail-drawer-body"]')!
+  body.style.overflowY = 'auto'
+  body.focus()
+  fireEvent.keyDown(body, { key: 'ArrowDown' })
+  expect(next).toHaveBeenCalledTimes(1)
+  Object.defineProperty(body, 'scrollHeight', { value: 900 })
+  fireEvent.keyDown(body, { key: 'ArrowDown' })
+  expect(next).toHaveBeenCalledTimes(1)
+  screen.getByRole('button', { name: '关闭' }).focus()
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+  expect(next).toHaveBeenCalledTimes(2)
+  rerender(<DetailDrawer open onOpenChange={() => {}} title="详情" onNext={next}>
+    <ConfirmDangerDialog open onOpenChange={() => {}} title="删除？" impactSummary="1 项" onConfirm={() => {}} />
+  </DetailDrawer>)
+  fireEvent.keyDown(within(screen.getByRole('alertdialog')).getByRole('button', { name: '取消' }), { key: 'ArrowDown' })
+  expect(next).toHaveBeenCalledTimes(2)
+})
+
+it('keeps an unsaved record open when a refresh drops it', () => {
+  const view = (items: string[], dirty: boolean) => <RecordCollectionView items={items} getItemId={id => id} selectedId="A"
+    getDetailProps={id => ({ title: `记录 ${id}`, dirty })} renderDetail={() => <input aria-label="备注" defaultValue="草稿" />} />
+  const { rerender } = render(view(['A', 'B'], true))
+  rerender(view(['B'], true))
+  expect(title()).toBe('记录 A')
+  expect(note().value).toBe('草稿')
+  rerender(view(['B'], false))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('lets the batch bar leave for 120 ms without offering its actions', () => {
+  vi.useFakeTimers()
+  const original = window.getComputedStyle
+  let animation = 'sw-batch-out'
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => new Proxy(original(element, pseudo), {
+    get: (target, key) => key === 'animationName' ? animation : Reflect.get(target, key),
+  }))
+  try {
+    const archive = vi.fn()
+    const bar = (count: number) => <BatchActionBar selectedCount={count} onClear={() => {}}
+      actions={count > 0 && <button onClick={archive}>归档</button>} />
+    const element = () => document.querySelector<HTMLElement>('[data-slot="batch-action-bar"]')
+    const { rerender } = render(bar(0))
+    expect(element()).toBeNull()
+    rerender(bar(2))
+    expect(element()!.dataset.state).toBe('open')
+    rerender(bar(0))
+    expect(element()!.dataset.state).toBe('closed')
+    expect(element()!.textContent).toContain('已选 2 项')
+    expect(element()!.hasAttribute('inert')).toBe(true)
+    expect(element()!.style.pointerEvents).toBe('none')
+    expect(screen.queryByRole('button', { name: '归档' })).toBeNull()
+    act(() => { vi.advanceTimersByTime(119) })
+    // Selecting again turns it around, and the old timer must not remove it.
+    rerender(bar(1))
+    expect(element()!.dataset.state).toBe('open')
+    expect(element()!.hasAttribute('inert')).toBe(false)
+    act(() => { vi.advanceTimersByTime(500) })
+    expect(screen.getByRole('button', { name: '归档' })).toBeTruthy()
+    rerender(bar(0))
+    act(() => { vi.advanceTimersByTime(120) })
+    expect(element()).toBeNull()
+    // Nothing to wait for where no animation applies.
+    rerender(bar(1))
+    animation = 'none'
+    rerender(bar(0))
+    expect(element()).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('clears with Escape whatever the bar says about the selection', () => {
+  const clear = vi.fn()
+  render(<BulkActionBar selectedCount={2} onClear={clear} selectedLabel={count => <b>{count} 条</b>} />)
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  expect(clear).toHaveBeenCalledOnce()
+})
+
+it('stays open when the press that reopens it falls into the closing animation', async () => {
+  animateDrawer()
+  const user = userEvent.setup()
+  function Host() {
+    const [open, setOpen] = React.useState(false)
+    return <>
+      {['第一', '第二'].map(name => <button key={name} onClick={() => setOpen(true)}>{name}</button>)}
+      <DetailDrawer open={open} onOpenChange={setOpen} title="详情"><p>正文</p></DetailDrawer>
+    </>
+  }
+  render(<Host />)
+  const [first, second] = screen.getAllByRole('button')
+  const drawer = () => document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 30)) })
+  const finish = () => fireEvent(drawer()!, Object.assign(new Event('animationend', { bubbles: true }), { animationName: 'leave' }))
+  await user.click(first!)
+  await settle()
+  await user.keyboard('{Escape}')
+  expect(drawer()!.dataset.state).toBe('closed')
+  await user.click(second!)
+  await settle()
+  expect(drawer()!.dataset.state).toBe('open')
+  expect(drawer()!.contains(document.activeElement)).toBe(true)
+  // A press from after the opening still closes it, and the focus goes to the latest opener.
+  await user.click(document.querySelector('[data-slot="sheet-overlay"]')!)
+  await settle()
+  expect(drawer()!.dataset.state).toBe('closed')
+  finish()
+  await waitFor(() => expect(document.activeElement).toBe(second))
 })

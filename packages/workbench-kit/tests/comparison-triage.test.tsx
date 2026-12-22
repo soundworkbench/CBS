@@ -9,6 +9,7 @@ import {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -81,6 +82,11 @@ const props = {
   renderDetail: (item: SplitTriageItem) => <p>详情 {item.id}</p>,
 }
 
+/** Lays the inbox out at this width, whatever the viewport. */
+function hostWidth(width: number) {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width)
+}
+
 it('moves focus and actions together in the filtered list and restores results after an empty search', async () => {
   const user = userEvent.setup()
   const onSelect = vi.fn()
@@ -120,9 +126,7 @@ it('leaves no stale actions on an empty queue', () => {
 
 it('navigates the narrow list before opening detail, then restores focus and search on return', async () => {
   const user = userEvent.setup()
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === '(width < 900px)', addEventListener: vi.fn(), removeEventListener: vi.fn(),
-  }))
+  hostWidth(420)
   const onSelect = vi.fn()
   const onBack = vi.fn()
   render(<SplitTriageInbox {...props} onSelect={onSelect} onBack={onBack} />)
@@ -145,4 +149,97 @@ it('navigates the narrow list before opening detail, then restores focus and sea
   await user.click(current)
   await user.keyboard('{Escape}')
   expect(onBack).toHaveBeenCalledTimes(2)
+})
+
+function Queue({ onSelect, ...rest }: { onSelect?: (item: SplitTriageItem) => void; undo?: boolean }) {
+  const [queue, setQueue] = React.useState(items)
+  return <SplitTriageInbox {...props} items={queue} onSelect={onSelect}
+    onUndo={rest.undo === false ? undefined : item => setQueue(items.filter(entry => entry === item || queue.includes(entry)))}
+    renderActions={item => <button onClick={() => setQueue(queue.filter(entry => entry !== item))}>通过</button>} />
+}
+const reading = () => screen.getByRole('article').textContent
+const pass = () => screen.getByRole('button', { name: '通过' })
+
+it('goes on to the next item once one is handled, then back from the end, and reports each', async () => {
+  const user = userEvent.setup()
+  const onSelect = vi.fn()
+  render(<Queue onSelect={onSelect} />)
+  await user.click(screen.getByRole('button', { name: '规格冲突' }))
+  onSelect.mockClear()
+  await user.click(pass())
+  expect(reading()).toContain('详情 CC')
+  expect(onSelect.mock.calls).toEqual([[items[2]]])
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /输出异常/ }))
+  await user.click(pass())
+  expect(reading()).toContain('详情 AA')
+  expect(onSelect).toHaveBeenLastCalledWith(items[0])
+  await user.click(pass())
+  expect(screen.queryByRole('article')).toBeNull()
+  expect(screen.getByText('暂无待处理事项')).toBeTruthy()
+})
+
+it('names the handled item and brings it back with one click', async () => {
+  const user = userEvent.setup()
+  const { rerender } = render(<Queue />)
+  await user.click(screen.getByRole('button', { name: '规格冲突' }))
+  await user.click(pass())
+  expect(screen.getByRole('status').textContent).toBe('「规格冲突」已移出列表')
+  await user.click(screen.getByRole('button', { name: '撤销' }))
+  expect(reading()).toContain('详情 BB')
+  expect(screen.queryByRole('status')).toBeNull()
+  // Filtering is no handling.
+  await user.type(screen.getByRole('searchbox'), '异常')
+  expect(reading()).toContain('详情 CC')
+  expect(screen.queryByRole('status')).toBeNull()
+  rerender(<Queue undo={false} />)
+  await user.click(pass())
+  expect(screen.queryByRole('button', { name: '撤销' })).toBeNull()
+})
+
+it('steps with J and K outside of text fields', async () => {
+  const user = userEvent.setup()
+  const onSelect = vi.fn()
+  render(<SplitTriageInbox {...props} onSelect={onSelect} renderActions={() => <button>备注</button>} />)
+  screen.getByRole('button', { name: '备注' }).focus()
+  await user.keyboard('jj')
+  expect(reading()).toContain('详情 CC')
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: /输出异常/ }))
+  await user.keyboard('jk')
+  expect(reading()).toContain('详情 BB')
+  onSelect.mockClear()
+  await user.type(screen.getByRole('searchbox'), 'k')
+  expect(onSelect).not.toHaveBeenCalledWith(items[0])
+})
+
+it('carries on in the detail when the host is narrow', async () => {
+  hostWidth(420)
+  const user = userEvent.setup()
+  render(<Queue />)
+  expect(screen.queryByRole('article')).toBeNull()
+  await user.click(screen.getByRole('button', { name: /输入异常/ }))
+  await user.click(pass())
+  expect(reading()).toContain('详情 BB')
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '返回列表' }))
+})
+
+it('needs two columns to look for differences and explains why', () => {
+  const change = vi.fn()
+  const { rerender } = render(<ComparisonMatrix columns={columns} rows={rows} onDifferencesOnlyChange={change} />)
+  fireEvent.click(screen.getByRole('switch'))
+  rerender(<ComparisonMatrix columns={columns.slice(0, 1)} rows={rows} onDifferencesOnlyChange={change} />)
+  const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: '仅看差异项' })
+  expect(toggle.disabled).toBe(true)
+  expect(document.getElementById(toggle.getAttribute('aria-describedby')!)?.textContent).toBe('再加入一个方案即可对比差异')
+  expect(screen.getAllByRole('rowheader', { name: /校准|增益|监听/ })).toHaveLength(3)
+  expect(toggle.closest('label')!.firstElementChild).toBe(toggle)
+})
+
+it('marks only the cells that differ from the baseline', () => {
+  const three = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }]
+  render(<ComparisonMatrix columns={three} baselineId="b" rows={[
+    { id: 'gain', label: '增益', cells: { a: 1, b: 2, c: 2 } }, { id: 'same', label: '接口', cells: { a: 3, b: 3, c: 3 } },
+  ]} />)
+  expect(screen.getAllByRole('cell').map(cell => cell.hasAttribute('data-different')))
+    .toEqual([true, false, false, false, false, false])
+  expect(screen.getByRole('columnheader', { name: /^B\s*基准$/ })).toBeTruthy()
 })

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { Button } from './controls'
 import { EmptyState } from './feedback'
-import { DetailDrawer, type DetailDrawerProps } from './interaction-patterns'
+import { DetailDrawer, useDetailDrawer, type DetailDrawerControls, type DetailDrawerProps } from './interaction-patterns'
 import { StatusPill, type StatusPillProps } from './status-pill'
 import {
   DropdownMenu,
@@ -317,8 +317,13 @@ export function RecordCard({
 
 export type RecordDrawerConfig = Omit<
   DetailDrawerProps,
-  'open' | 'onOpenChange' | 'onPrev' | 'onNext' | 'children'
+  'open' | 'onOpenChange' | 'onPrev' | 'onNext' | 'position' | 'recordKey' | 'returnFocus' | 'children'
 >
+
+/** Callers often keep the last message in a string, where a blank one means that nothing went wrong. */
+export function hasCollectionError(error: React.ReactNode): boolean {
+  return Boolean(typeof error === 'string' ? error.trim() : error)
+}
 
 export interface RecordCollectionViewProps<T> {
   items: ReadonlyArray<T>
@@ -358,8 +363,10 @@ export interface RecordCollectionViewProps<T> {
   /** Controlled selected record ID (opens DetailDrawer when detail renderer is provided). */
   selectedId?: string | null
   onSelectedIdChange?: (id: string | null, item: T | null) => void
-  /** Body renderer for the integrated DetailDrawer. */
-  renderDetail?: (item: T, helpers: { close: () => void }) => React.ReactNode
+  /** The records the drawer steps through, in the order they appear. Defaults to `items`. */
+  detailItems?: ReadonlyArray<T>
+  /** Body renderer for the integrated DetailDrawer. `close` asks about unsaved changes, `forceClose` does not. */
+  renderDetail?: (item: T, helpers: DetailDrawerControls) => React.ReactNode
   /** Header/chrome props for the integrated DetailDrawer. */
   getDetailProps?: (item: T) => RecordDrawerConfig
   loading?: boolean
@@ -373,6 +380,23 @@ export interface RecordCollectionViewProps<T> {
   className?: string
   toolbarClassName?: string
   gridClassName?: string
+}
+
+/** Remounts with each record. Its helpers do nothing once another record has taken its place. */
+function RecordDetail<T>({ item, render }: {
+  item: T
+  render: NonNullable<RecordCollectionViewProps<T>['renderDetail']>
+}) {
+  const drawer = useDetailDrawer()
+  const mounted = React.useRef(true)
+  React.useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  return <>{render(item, {
+    close: () => { if (mounted.current) drawer?.close() },
+    forceClose: () => { if (mounted.current) drawer?.forceClose() },
+  })}</>
 }
 
 export function RecordCollectionView<T>({
@@ -392,6 +416,7 @@ export function RecordCollectionView<T>({
   getCardProps,
   selectedId: controlledSelectedId,
   onSelectedIdChange,
+  detailItems = items,
   renderDetail,
   getDetailProps,
   loading = false,
@@ -443,26 +468,30 @@ export function RecordCollectionView<T>({
     selectById(null, null)
   }, [selectById])
 
-  const selectedIndex = React.useMemo(() => {
-    if (activeSelectedId == null) return -1
-    return items.findIndex(item => getItemId(item) === activeSelectedId)
-  }, [activeSelectedId, items, getItemId])
+  const root = React.useRef<HTMLDivElement>(null)
+  const failed = hasCollectionError(error)
+  const describeDetail = (item: T): RecordDrawerConfig => {
+    if (getDetailProps) return getDetailProps(item)
+    const card = getCardProps?.(item)
+    return { title: card?.title ?? getItemId(item), code: card?.code }
+  }
 
-  const selectedItem = selectedIndex >= 0 ? items[selectedIndex] ?? null : null
+  const selectedIndex = activeSelectedId == null ? -1
+    : detailItems.findIndex(item => getItemId(item) === activeSelectedId)
+  let selectedItem = activeSelectedId == null ? undefined
+    : detailItems[selectedIndex] ?? items.find(item => getItemId(item) === activeSelectedId)
+  // A refresh can drop the open record. Keep it as long as there is a draft to lose or a result to wait for.
+  const lastItem = React.useRef<{ id: string; item: T } | null>(null)
+  if (activeSelectedId != null && selectedItem === undefined && lastItem.current?.id === activeSelectedId) {
+    const { item } = lastItem.current
+    if (loading || failed || describeDetail(item).dirty) selectedItem = item
+  }
+  if (activeSelectedId != null && selectedItem !== undefined) lastItem.current = { id: activeSelectedId, item: selectedItem }
 
-  const handlePrev = React.useMemo(() => {
-    if (selectedIndex <= 0) return undefined
-    const prevItem = items[selectedIndex - 1]
-    if (!prevItem) return undefined
-    return () => handleSelectItem(prevItem)
-  }, [items, selectedIndex, handleSelectItem])
-
-  const handleNext = React.useMemo(() => {
-    if (selectedIndex < 0 || selectedIndex >= items.length - 1) return undefined
-    const nextItem = items[selectedIndex + 1]
-    if (!nextItem) return undefined
-    return () => handleSelectItem(nextItem)
-  }, [items, selectedIndex, handleSelectItem])
+  const step = (offset: number) => {
+    const target = selectedIndex < 0 ? undefined : detailItems[selectedIndex + offset]
+    return target === undefined ? undefined : () => handleSelectItem(target)
+  }
 
   const hasDetailDrawer = Boolean(renderDetail || getDetailProps)
   const showToolbar = Boolean(filters || actions || showViewToggle)
@@ -516,7 +545,7 @@ export function RecordCollectionView<T>({
         </div>
       </div>
     )
-  } else if (error != null && error !== false) {
+  } else if (failed) {
     body = (
       <div
         className="sw-rc-state sw-rc-state-error"
@@ -563,17 +592,13 @@ export function RecordCollectionView<T>({
     )
   }
 
-  const drawerProps: RecordDrawerConfig | null = selectedItem
-    ? getDetailProps
-      ? getDetailProps(selectedItem)
-      : {
-          title: getCardProps ? getCardProps(selectedItem).title : getItemId(selectedItem),
-          code: getCardProps ? getCardProps(selectedItem).code : undefined,
-        }
-    : null
+  const drawerProps = hasDetailDrawer && selectedItem !== undefined ? describeDetail(selectedItem) : null
 
   return (
     <div
+      ref={root}
+      // Takes the focus when the row that opened the drawer has gone.
+      tabIndex={-1}
       data-slot="record-collection-view"
       data-view-mode={activeViewMode}
       className={cn('sw-rc-collection', className)}
@@ -605,17 +630,22 @@ export function RecordCollectionView<T>({
       {hasDetailDrawer && (
         <DetailDrawer
           {...drawerProps}
-          open={Boolean(selectedItem)}
+          open={drawerProps !== null}
           onOpenChange={nextOpen => {
             if (!nextOpen) handleCloseDrawer()
           }}
           title={drawerProps?.title ?? ''}
-          onPrev={handlePrev}
-          onNext={handleNext}
+          recordKey={activeSelectedId ?? undefined}
+          onPrev={step(-1)}
+          onNext={step(1)}
+          position={{ current: selectedIndex + 1, total: detailItems.length }}
+          returnFocus={() => {
+            const row = Array.from(root.current?.querySelectorAll<HTMLElement>('[data-record-id]') ?? [])
+              .find(element => element.dataset.recordId === lastItem.current?.id)
+            return row ?? root.current
+          }}
         >
-          {selectedItem && renderDetail
-            ? renderDetail(selectedItem, { close: handleCloseDrawer })
-            : null}
+          {selectedItem !== undefined && renderDetail && <RecordDetail item={selectedItem} render={renderDetail} />}
         </DetailDrawer>
       )}
     </div>

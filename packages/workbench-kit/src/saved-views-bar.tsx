@@ -26,6 +26,11 @@ export interface SavedViewsBarProps<T> {
   /** Control the user's own views to persist them. Omit to keep them for this session only. */
   customViews?: readonly SavedView<T>[]
   onCustomViewsChange?(views: SavedView<T>[]): void
+  /** Whether `currentValue` has moved away from the active view. Marks it and offers what to do next. */
+  modified?: boolean
+  onDiscard?(): void
+  /** Views can be opened, but not saved, changed or removed. */
+  readOnly?: boolean
 }
 
 function ViewEditor({ view, saveLabel, taken, onSave, onDelete }: {
@@ -84,7 +89,7 @@ function ViewEditor({ view, saveLabel, taken, onSave, onDelete }: {
 
 export function SavedViewsBar<T>({
   presets, currentValue, activeId, onChange, getCount, actions, density, label = '保存的视图',
-  saveLabel = '保存当前视图', customViews, onCustomViewsChange,
+  saveLabel = '保存当前视图', customViews, onCustomViewsChange, modified = false, onDiscard, readOnly = false,
 }: SavedViewsBarProps<T>) {
   const [localViews, setLocalViews] = React.useState<readonly SavedView<T>[]>([])
   const custom = customViews ?? localViews
@@ -95,7 +100,7 @@ export function SavedViewsBar<T>({
   const views = [...presets, ...custom]
   const fallback = presets.find(view => view.isDefault) ?? presets[0]
   const active = views.find(view => view.id === (activeId ?? localId)) ?? fallback
-  const editable = custom.includes(active) ? active : undefined
+  const editable = !readOnly && !active.locked && custom.includes(active) ? active : undefined
 
   React.useEffect(() => {
     strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -139,11 +144,20 @@ export function SavedViewsBar<T>({
           {view.isDefault && <Star size={13} role="img" aria-label="默认" />}
           {view.locked && <Lock size={13} role="img" aria-label="锁定" />}
           <span title={view.label}>{view.label}</span>
+          {modified && active === view && <span className="sw-rc-view-modified" role="img" aria-label="已修改" title="已修改" />}
           {count != null && <span className="sw-rc-view-count">{count}</span>}
         </button>
       })}
     </div>
     <div className="sw-rc-view-tools">
+      {modified && onDiscard && <Button size="sm" variant="ghost" onClick={() => {
+        onDiscard()
+        strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus()
+      }}>放弃更改</Button>}
+      {modified && editable && <Button size="sm" variant="ghost" onClick={() => {
+        setCustom(custom.map(view => view === editable ? { ...view, value: currentValue } : view))
+        strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus()
+      }}>更新视图</Button>}
       {editable && <ViewEditor key={editable.id} view={editable}
         taken={name => views.some(view => view !== editable && view.label === name)}
         onSave={name => setCustom(custom.map(view => view === editable ? { ...view, label: name } : view))}
@@ -152,11 +166,11 @@ export function SavedViewsBar<T>({
           select(fallback)
           strip.current?.querySelectorAll('button')[views.indexOf(fallback)]?.focus()
         }} />}
-      <ViewEditor saveLabel={saveLabel} taken={name => views.some(view => view.label === name)} onSave={name => {
+      {!readOnly && <ViewEditor saveLabel={modified ? '另存' : saveLabel} taken={name => views.some(view => view.label === name)} onSave={name => {
         const view = { id: nextId(), label: name, value: currentValue }
         setCustom([...custom, view])
         select(view)
-      }} />
+      }} />}
     </div>
     {actions && <div className="sw-rc-view-actions">{actions}</div>}
   </div>
