@@ -5,6 +5,7 @@
 @import "../../../../packages/workbench-kit/src/primitives.css";
 @import "../../../../packages/workbench-kit/src/navigation.css";
 @import "../../../../packages/workbench-kit/src/cards.css";
+@import "../../../../packages/workbench-kit/src/collection-view.css";
 
 .sw-bootstrap, .sw-shell-root {
   --sw-hover: color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface));

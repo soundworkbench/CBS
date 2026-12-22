@@ -164,7 +164,13 @@ test('verifies 131 members, 115 AMD chunks, 2,099,655 client bytes and 2,545,361
 test('keeps archive declarations restricted and base plugins fixed', () => {
   assert.equal(declaredArchive({ name: '@soundworkbench/plugin-auth-oidc' }).names.size, 9);
   assert.equal(declaredArchive({ name: '@soundworkbench/plugin-ontology-core' }).names.size, 9);
-  assert.equal(declaredArchive({ name: '@soundworkbench/plugin-workbench-shell' }).names.size, 16);
+  const shell = { name: '@soundworkbench/plugin-workbench-shell' };
+  assert.equal(declaredArchive(shell).names.size, 16);
+  const dialogs = { ...shell, clientChunks: { admin: 'src/client/AdminCenterDialog.tsx' } };
+  assert.ok(declaredArchive(dialogs).names.has('dist/client/chunks/admin.js'));
+  assert.throws(() => declaredArchive({ ...dialogs, archiveFiles: ['dist/server/data/item.json'] }), /Shell cannot/);
+  assert.throws(() => declaredArchive({ ...dialogs, serverMigrations: ['202612010000-example'] }), /Shell cannot/);
+  assert.throws(() => declaredArchive({ ...shell, clientChunks: { admin: '../admin.tsx' } }), /Invalid client chunk/);
   assert.throws(() => declaredArchive({ ...manifest, wasmRuntimes: ['occt-import-js@0.0.23'] }), /cannot declare native/);
   assert.throws(() => declaredArchive({ ...manifest, archiveFiles: [
     'dist/server/data/Detail/Example.json', 'dist/server/data/detail/example.json',

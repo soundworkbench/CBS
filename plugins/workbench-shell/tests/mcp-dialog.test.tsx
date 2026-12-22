@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { el } from './dom';
+import * as dialogs from '../src/client/dialog-loader';
 import { WorkbenchShell, type ShellApi } from '../src/client/WorkbenchShell';
 import type {
   ShellMcpAuditResponse, ShellMcpCatalogResponse, ShellMcpCreateKeyResponse,
@@ -161,6 +162,20 @@ function setup(options: {
 }
 
 describe('MCP access dialog in WorkbenchShell', () => {
+  it('keeps the shell usable after a failed chunk request and retries on demand', async () => {
+    const load = vi.spyOn(dialogs, 'loadPluginChunk').mockRejectedValueOnce(new Error('offline'));
+    const { user, mcpListKeys } = setup();
+    await user.click(el('.sw-nav-user'));
+    expect(load).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
+    await screen.findByRole('dialog', { name: '加载失败' });
+    expect(mcpListKeys).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    await screen.findByRole('dialog', { name: 'MCP 接入' });
+    expect(load.mock.calls).toEqual([['mcp'], ['mcp']]);
+    expect(mcpListKeys).toHaveBeenCalledOnce();
+  });
+
   it('opens from the sidebar user menu, creates a key with one-time secret display, and revokes via ConfirmDangerDialog', async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -172,7 +187,7 @@ describe('MCP access dialog in WorkbenchShell', () => {
     expect(mcpButton.className).toContain('sw-user-menu-link');
     await user.click(mcpButton);
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: 'MCP 接入' });
     const tabs = Array.from(dialog.querySelectorAll('[role="tab"]'));
     expect(tabs.map(tab => tab.textContent)).toEqual(['我的密钥', '可用工具', '调用审计']);
     for (const tab of tabs) {

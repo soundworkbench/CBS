@@ -7,9 +7,26 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { buildWorkbenchPlugin } from '../../../scripts/build-workbench-plugin.mjs';
 
+// Keep repeated CSS declarations as shared string literals. Joining them once
+// preserves the original cascade, including nested rules and media queries.
+function shellStyleModule(css) {
+  const parts = css.split(/(:is\(\.sw-shell-root,\.sw-workbench-root\)|\.sw-shell-root |[^{};]+[;{}])/);
+  const counts = new Map();
+  for (const part of parts) counts.set(part, (counts.get(part) ?? 0) + 1);
+  const names = new Map();
+  for (const [part, count] of counts) {
+    if (count >= 3 && part.length >= 12) names.set(part, 'style' + names.size);
+  }
+  const declarations = Array.from(names, ([part, name]) => 'const ' + name + '=' + JSON.stringify(part) + ';');
+  const values = parts.filter(Boolean).map(part => names.get(part) ?? JSON.stringify(part));
+  return declarations.join('\n') + 'export default [' + values.join(',') + '].join("");';
+}
+
 const metadata = await buildWorkbenchPlugin(import.meta.url, {
   scope: '.sw-shell-root',
   useRouter: true,
+  styleModule: shellStyleModule,
+  clientChunkLoader: './dialog-loader',
   cssModule: '@workbench-shell/style',
   variables: {
     accent: '--sw-accent', accentSoft: '--sw-accent-soft', surface: '--sw-surface',

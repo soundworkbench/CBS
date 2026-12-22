@@ -12,6 +12,11 @@
     "LICENSE",
     "README.md"
   ],
+  "clientChunks": {
+    "admin": "src/client/AdminCenterDialog.tsx",
+    "mcp": "src/client/McpAccessDialog.tsx",
+    "feedback": "src/client/FeedbackDialog.tsx"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
