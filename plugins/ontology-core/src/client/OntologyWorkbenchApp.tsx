@@ -2,7 +2,7 @@ import React, { useEffect, useReducer, useRef, useState } from 'react';
 import {
   WorkbenchPageShell, WorkbenchPageHeader, WorkbenchTabs, WorkbenchLoading,
   WorkbenchStatGrid, WorkbenchStatCard, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPagination,
-  WorkbenchFormCard, Label, Select, Button, Badge, Checkbox,
+  WorkbenchFormCard, WorkbenchDataCard, Label, Select, Button, buttonVariants, Badge, Checkbox,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Inbox, ClipboardCheck, UserRoundCheck, CircleCheck, RefreshCw, X } from 'lucide-react';
 import organization from '../../../../org/default/organization.json';
@@ -20,7 +20,7 @@ import { available, conflictWriter, type Session } from './conflict-action';
 import { DirectDecision, type Decision } from './DirectDecision';
 import { propertyViews, type PropertyView } from './property-views';
 import { initialWalk, walkReducer } from './walk-reducer';
-import type { OntologyTab as Tab } from './route';
+import { componentsPath, type OntologyTab as Tab } from './route';
 import { isRequestCancellation } from '@soundworkbench/workbench-kit/viewer';
 import {
   actionLabels,
@@ -132,6 +132,25 @@ export function OntologyWorkbenchApp(props: WorkbenchProps) {
   const signedOut = React.useSyncExternalStore(props.api.subscribeSignOut ?? noSubscription,
     props.api.signedOut ?? notSignedOut, notSignedOut);
   if (signedOut) return null;
+  if (props.initialTab === 'components') {
+    const chinese = resolveChinese(props.locale);
+    const words = ontologyWords(chinese);
+    return <section className="cry-ont-root" aria-label={words.title}>
+      <style>{styles}</style>
+      <WorkbenchPageShell>
+        <WorkbenchPageHeader title={words.components} />
+        <WorkbenchDataCard footer={
+          <a href={componentsPath} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
+            {chinese ? '打开设计组件' : 'Open design components'}
+          </a>
+        }>
+          <p className="p-4">{chinese
+            ? '组件示例和使用说明由网页版工作台提供。请在新标签页中打开查看。'
+            : 'Open the web workbench in a new tab to view component examples and usage notes.'}</p>
+        </WorkbenchDataCard>
+      </WorkbenchPageShell>
+    </section>;
+  }
   // Reset selections, drafts and resource state even when the same account signs back in.
   if (viewer && !scopes.has(viewer)) scopes.set(viewer, ++nextScope);
   return <WorkbenchContent key={viewer ? scopes.get(viewer) : 0} {...props} />;

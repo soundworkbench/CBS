@@ -223,6 +223,9 @@ export interface KnowledgeSnippet {
 export interface KnowledgeCitation {
   ref_type: KnowledgeFeedbackRefType;
   ref_id: string;
+  displayName?: string;
+  trustTier?: EvidenceGrade | null;
+  authorityLevel?: EvidenceGrade | null;
   citations: number;
   usefulCount: number;
   usefulRate: number;
@@ -273,10 +276,12 @@ export interface MetricQueryResult {
   rows: Graded<MetricQueryRow>[];
 }
 
+type KnowledgeHit<T> = Graded<T> & { citationCount?: number | null; referenceCount?: number | null };
+
 export interface KnowledgeSearchResult {
-  entities: Graded<DirectoryEntity>[];
-  snippets: Graded<KnowledgeSnippet>[];
-  metrics: Graded<MetricView>[];
+  entities: KnowledgeHit<DirectoryEntity>[];
+  snippets: KnowledgeHit<KnowledgeSnippet>[];
+  metrics: KnowledgeHit<MetricView>[];
   nextOffset: number | null;
 }
 
