@@ -144,7 +144,7 @@ export function Digests({ params }: { params: URLSearchParams }) {
           </section>)}
         </>}
         <ResultState {...detailResult} empty={Boolean(detailResult.value && !detailResult.value.items.length)} />
-        {detailResult.value?.items[0] && <Detail key={detailResult.value.items[0].id}
+        {detailResult.value?.items[0] && <Detail
           row={detailResult.value.items[0]} close={() => setDetail(undefined)} />}
       </article>}
     </div>

@@ -5,7 +5,7 @@ import { productPageSizes, productViews, type ProductView } from './grid-theme';
 import { catalogParams, CatalogToolbar, Facet, labeledOptions, Segments, useCatalogColumns } from './catalog-ui';
 import { verifiedSpecCount } from '../shared/product-specs';
 import { display, useRead, type InsightsRow, type Page } from './api';
-import { BrandMark, Detail, pageControls, ProductImage, RecordPreview, ResultState, rowTitle } from './components';
+import { BrandMark, Detail, detailNavigation, pageControls, ProductImage, RecordPreview, ResultState, rowTitle } from './components';
 
 function verification(row: InsightsRow) {
   const specs = row.payload.specs;
@@ -191,8 +191,8 @@ export function Products({ params }: { params: URLSearchParams }) {
           })),
         ]} />}
     </section>
-    {detail && <Detail key={detail.id} row={detail} startAtAction={open?.benchmark} close={() => {
+    {detail && <Detail row={detail} startAtAction={open?.benchmark} close={() => {
       setOpen(undefined); setDismissed(true);
-    }}>{compareButton(detail)}</Detail>}
+    }} {...detailNavigation(result.value?.items, (item) => item.sourceId === detail.sourceId, (item) => setOpen({ row: item }))}>{compareButton(detail)}</Detail>}
   </div>;
 }

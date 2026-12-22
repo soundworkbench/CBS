@@ -10,7 +10,7 @@ import { formatCompanyMetric, regionLabels, relationLabels, tenderDaysLeft, tend
 import { stringValue } from '../shared/reader';
 import { beijingTime, compactDate, display, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
 import { catalogParams, CatalogToolbar, Facet, Initial, labeledOptions, useCatalogColumns, ViewTabs } from './catalog-ui';
-import { ActionIcon, BrandMark, Detail, detailLink, formatBudget, pageControls, Pager, RecordPreview, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
+import { ActionIcon, BrandMark, Detail, detailLink, detailNavigation, formatBudget, pageControls, Pager, RecordPreview, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
 
 import { companyRevenue, countryLabel, tenderSource } from '../shared/localized-values';
 
@@ -169,7 +169,8 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
         <WorkbenchDataTable label="对标企业" rows={result.value.items} rowKey={row => row.id} pagination={null} columns={columns.visible} />
         : result.value.items.map(row => <CompanyCard key={row.id} row={row} disabled={!!sourceId} open={() => setSource(row.sourceId)} />))}
     </section>
-    {detail && <Detail key={detail.id} row={detail} close={() => setSource('')}>
+    {detail && <Detail row={detail} close={() => setSource('')}
+      {...detailNavigation(result.value?.items, (item) => item.sourceId === detail.sourceId, (item) => setSource(item.sourceId))}>
       <CompanyMetrics row={detail} details /><CompanyModels row={detail} /><CompanyNews row={detail} />
     </Detail>}
   </div>;
@@ -405,8 +406,9 @@ export function Tenders({ params }: { params: URLSearchParams }) {
         </div>,
       }}
     />
-    {detailRow && <Detail key={detailRow.id} row={detailRow} startAtAction={open.conversion}
+    {detailRow && <Detail row={detailRow} startAtAction={open.conversion}
       writeDisabled={detailWriteDisabled}
-      close={() => setOpen({ sourceId: '', conversion: false })} onChange={() => setRefresh((value) => value + 1)} />}
+      close={() => setOpen({ sourceId: '', conversion: false })} onChange={() => setRefresh((value) => value + 1)}
+      {...detailNavigation(result.value?.items, (item) => item.sourceId === detailRow.sourceId, (item) => setOpen({ sourceId: item.sourceId, conversion: false }))} />}
   </div>;
 }

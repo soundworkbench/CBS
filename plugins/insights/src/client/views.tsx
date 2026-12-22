@@ -1,7 +1,7 @@
 import { StatusPill, Button, Checkbox, Label, Select, WorkbenchDataTable, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { beijingTime, display, errorMessage, InsightsRuntime, request, useRead, type InsightsRow, type Overview, type Page } from './api';
-import { ActionLink, Detail, Pager, ResultState, RowList, sectionLabel } from './components';
+import { ActionLink, Detail, detailNavigation, Pager, ResultState, RowList, sectionLabel } from './components';
 import { DigestPreview } from './news';
 import type { JsonObject } from '../server/sync/contracts';
 
@@ -132,7 +132,8 @@ export function Dashboard({ ledger }: { ledger: string | null }) {
       </div>
     </>}
     {ledger && ['follows', 'triage', 'conversions'].includes(ledger) && <StaffLedger key={ledger} ledger={ledger} />}
-    {open && <Detail key={open.section + open.id} row={open} close={() => setOpen(undefined)}
-      onChange={() => setRefresh((generation) => generation + 1)} />}
+    {open && <Detail row={open} close={() => setOpen(undefined)}
+      onChange={() => setRefresh((generation) => generation + 1)}
+      {...detailNavigation(open.section === 'news' ? data?.news : open.section === 'tenders' ? data?.tenders : undefined, (item) => item.sourceId === open.sourceId, setOpen)} />}
   </>;
 }

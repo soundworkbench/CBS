@@ -130,9 +130,7 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root .cry-ins-list strong { overflow-wrap: anywhere; font-weight: 600; }
 .cry-ins-root .cry-ins-list span, .cry-ins-root .cry-ins-pager span { color: var(--muted-foreground); }
 .cry-ins-root .cry-ins-pager { justify-content: end; align-items: center; font-size: 13px; }
-.cry-ins-root .cry-ins-drawer { padding: 0; }
-.cry-ins-root .sw-drawer-title { position: sticky; top: 0; z-index: 1; background: var(--card); }
-.cry-ins-root .cry-ins-drawer-body { display: grid; gap: 16px; padding: 16px; }
+.cry-ins-root .cry-ins-drawer-body { display: grid; gap: 16px; }
 .cry-ins-root .cry-ins-drawer dl { display: grid; grid-template-columns: 95px 1fr; gap: 8px; margin: 0; }
 .cry-ins-root .cry-ins-drawer dt { color: var(--muted-foreground); }
 .cry-ins-root .cry-ins-drawer dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -516,8 +514,6 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root .cry-ins-record-meta [data-tone="green"] { color: var(--primary); font-weight: 650; }
 .cry-ins-root .cry-ins-record-badges, .cry-ins-root .cry-ins-record-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .cry-ins-root .cry-ins-record-actions { margin-top: 4px; }
-.cry-ins-root .cry-ins-drawer[data-section="products"], .cry-ins-root .cry-ins-drawer[data-section="companies"],
-.cry-ins-root .cry-ins-drawer[data-section="tenders"] { width: min(100vw, 740px); max-width: 100vw; }
 .cry-ins-root .cry-ins-evidence { display: grid; gap: 7px; min-width: 0; }
 .cry-ins-root .cry-ins-evidence ul { margin: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
 .cry-ins-root .cry-ins-evidence li + li { margin-top: 4px; }

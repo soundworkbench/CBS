@@ -178,11 +178,11 @@ it('opens Tenders sourceId deep link directly with a single detail drawer', asyn
       };
     },
   );
-  const sheets = element.querySelectorAll('[data-slot="sheet-content"]');
+  const sheets = element.querySelectorAll('[data-slot="detail-drawer"]');
   expect(sheets).toHaveLength(1);
   expect(sheets[0].textContent).toContain('深链专案招标');
-  await click(button('关闭'));
-  expect(element.querySelectorAll('[data-slot="sheet-content"]')).toHaveLength(0);
+  await click(element.querySelector<HTMLButtonElement>('[data-slot="detail-drawer-close"]')!);
+  expect(element.querySelectorAll('[data-slot="detail-drawer"]')).toHaveLength(0);
 });
 
 it('disables write actions in loading and error states and supports retry recovery in Tenders', async () => {
@@ -324,7 +324,7 @@ it('previews existing data without a request and opens the sheet in place', asyn
   expect(request).toHaveBeenCalledTimes(1);
   await click(trigger);
   expect(element.querySelector('.sw-hover-card')).toBeNull();
-  expect(element.querySelector('[data-slot="sheet-content"]')?.textContent).toContain('测试条目');
-  await click(button('关闭'));
+  expect(element.querySelector('[data-slot="detail-drawer"]')?.textContent).toContain('测试条目');
+  await click(element.querySelector<HTMLButtonElement>('[data-slot="detail-drawer-close"]')!);
   expect(button('测试条目')).toBe(trigger);
 });

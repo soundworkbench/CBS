@@ -6,7 +6,7 @@ import {
   type Channel, type FollowTarget, type ReaderTab,
 } from '../shared/reader';
 import { beijingTime, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
-import { ActionIcon, ActionLink, BrandMark, Detail, ExternalLink, pageControls, ResultState, rowTitle, ShareButton, StoryCover } from './components';
+import { ActionIcon, ActionLink, BrandMark, Detail, detailNavigation, ExternalLink, pageControls, ResultState, rowTitle, ShareButton, StoryCover } from './components';
 import { Segments } from './catalog-ui';
 
 type StoryReference = { sourceId: string; title: string; source: string; publishedAt: string };
@@ -245,7 +245,9 @@ export function News({ params }: { params: URLSearchParams }) {
         <ReaderFilters filter={filters} change={changeFilters} />
       </aside>
     </div>
-    {detail && <Detail key={detail.id} row={rows?.find((item) => item.sourceId === detail.sourceId) ?? (reading?.sourceId === detail.sourceId ? reading : detail)} close={() => setDetail(undefined)} onChange={changed}>
+    {detail && <Detail row={rows?.find((item) => item.sourceId === detail.sourceId) ?? (reading?.sourceId === detail.sourceId ? reading : detail)}
+      close={() => setDetail(undefined)} onChange={changed}
+      {...detailNavigation(rows, (item) => item.sourceId === detail.sourceId, setDetail)}>
       <EventTimeline entries={reading?.sourceId === detail.sourceId ? read.value?.timeline ?? [] : []}
         open={(id) => { setDetail(undefined); openStory(id); }} />
     </Detail>}
