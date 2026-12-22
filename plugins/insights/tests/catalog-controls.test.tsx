@@ -22,15 +22,15 @@ const companies = <Companies exhibitions={false} params={params} />;
 const tenders = <Tenders params={params} />;
 const products = <Products params={params} />;
 
-async function mount(view: React.ReactNode, items: object[]) {
+async function mount(view: React.ReactNode, items: object[], customRequest?: ApiClient['request']) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const element = document.body.appendChild(document.createElement('div'));
   const root = createRoot(element);
-  const request = vi.fn<ApiClient['request']>(async () => ({ data: { data: {
+  const request = vi.fn<ApiClient['request']>(customRequest ?? (async () => ({ data: { data: {
     items, page: 1, total: items.length, pageSize: 10,
     companyFacets: { regions }, tenderFacets: { regions, stages: { active: 1, closed: 2 } },
     productFacets: { lines: [], vendors: [], specs: [] },
-  } } }));
+  } } })));
   afterUnmount.push(async () => {
     await act(async () => root.unmount());
     element.remove();
@@ -44,7 +44,7 @@ async function mount(view: React.ReactNode, items: object[]) {
     await act(async () => item.click());
     if (closingFacet) await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 0)); });
   };
-  const facet = (name: string) => [...element.querySelectorAll<HTMLButtonElement>('[data-slot="table-toolbar"] .sw-facet-trigger')]
+  const facet = (name: string) => [...element.querySelectorAll<HTMLButtonElement>('[data-slot="table-toolbar"] .sw-facet-trigger, [data-slot="collection-view"] .sw-facet-trigger')]
     .find(item => item.textContent?.startsWith(name))!;
   const option = (name: string) => [...element.querySelectorAll<HTMLElement>('[role="option"]')]
     .find(item => item.textContent?.startsWith(name))!;
@@ -80,19 +80,164 @@ it('keeps multiple company facets across view changes and clears the entire sele
   expect(facet('区域').dataset.active).toBe('false');
 });
 
-it('keeps tender status, relevance and actions when switching views', async () => {
+it('keeps tender status, remote facet counts, relevance and actions when switching CollectionView modes', async () => {
   const { element, button, click, facet, option, last } = await mount(tenders, [tender]);
   expect(element.querySelector('aside')).toBeNull();
-  expect(last()).toMatchObject({ status: 'active', relevant: '1' });
+  expect(element.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+  expect(last()).toMatchObject({ status: 'active', relevant: '1', page: 1, pageSize: 15 });
   await click(facet('状态'));
+  expect(option('招标中').querySelector('.sw-facet-count')?.textContent).toBe('1');
+  expect(option('已截止').querySelector('.sw-facet-count')?.textContent).toBe('2');
   await click(option('已截止'));
   await click(facet('状态'));
-  await click(button('表格'));
+  const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
+  const cardsToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="卡片视图"]')!;
+  expect(cardsToggle.getAttribute('aria-checked')).toBe('true');
+  await click(listToggle);
+  expect(listToggle.getAttribute('aria-checked')).toBe('true');
   expect(last()).toMatchObject({ facets: JSON.stringify({ status: ['active', 'closed'] }), relevant: '1' });
   expect(element.querySelector('tbody [data-slot="status-pill"]')?.textContent).toBe('招标中');
   expect(button('转商机')).toBeTruthy();
-  await click(button('清除筛选 ×'));
+  await click(button('清除全部筛选'));
+  expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15, relevant: '1' });
+  const relevanceSwitch = element.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  await click(relevanceSwitch);
   expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15 });
+});
+
+it('supports manual server pagination and column display menu in Tenders CollectionView', async () => {
+  const page1 = Array.from({ length: 15 }, (_, index) => ({
+    section: 'tenders', id: `t-${index + 1}`, sourceId: `tender-${index + 1}`,
+    payload: { title: `设备采购 ${index + 1}`, buyer: `采购中心 ${index + 1}` },
+  }));
+  const page2 = [{
+    section: 'tenders', id: 't-16', sourceId: 'tender-16',
+    payload: { title: '设备采购 16', buyer: '采购中心 16' },
+  }];
+  const { element, button, click, last } = await mount(tenders, page1, async ({ params: req }) => {
+    const currentPage = Number((req as Record<string, unknown>)?.page ?? 1);
+    return {
+      data: {
+        data: {
+          items: currentPage === 2 ? page2 : page1,
+          page: currentPage,
+          total: 16,
+          pageSize: 15,
+          tenderFacets: { regions, stages: { active: 16, closed: 2 } },
+        },
+      },
+    };
+  });
+  expect(last()).toMatchObject({ page: 1, pageSize: 15, status: 'active', relevant: '1' });
+  expect(element.querySelector('.sw-cv-count')?.textContent).toBe('16 项');
+  await click(button('下一页'));
+  expect(last()).toMatchObject({ page: 2, pageSize: 15 });
+  expect(element.textContent).toContain('设备采购 16');
+  await click(button('上一页'));
+  expect(last()).toMatchObject({ page: 1, pageSize: 15 });
+
+  // Column display menu only appears in list mode and preserves locked primary column
+  expect(button('显示')).toBeUndefined();
+  await click(element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!);
+  const headers = () => [...element.querySelectorAll('th')].map(cell => cell.textContent);
+  const original = headers();
+  expect(original).toContain('采购机构');
+  await act(async () => {
+    button('显示').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  const choices = [...element.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
+  expect(choices[0].getAttribute('aria-disabled')).toBe('true');
+  const toggle = choices.find(item => item.textContent === '采购机构')!;
+  await click(toggle);
+  expect(headers()).toEqual(original.filter(name => name !== '采购机构'));
+  expect(element.querySelector('tbody td:first-child button.sw-cv-open')).toBeTruthy();
+  await click(toggle);
+  expect(headers()).toEqual(original);
+});
+
+it('opens Tenders sourceId deep link directly with a single detail drawer', async () => {
+  const deepTender = {
+    section: 'tenders', id: 'deep-1', sourceId: 'deep-src-1',
+    payload: { title: '深链专案招标', buyer: '深链采购办', status: 'closed' },
+  };
+  const { element, click, button } = await mount(
+    <Tenders params={new URLSearchParams('sourceId=deep-src-1')} />,
+    [tender],
+    async ({ params: req }) => {
+      const sourceId = (req as Record<string, unknown>)?.sourceId;
+      return {
+        data: {
+          data: {
+            items: sourceId === 'deep-src-1' ? [deepTender] : [tender],
+            page: 1,
+            total: 1,
+            pageSize: 15,
+            tenderFacets: { regions, stages: { active: 1, closed: 1 } },
+          },
+        },
+      };
+    },
+  );
+  const sheets = element.querySelectorAll('[data-slot="sheet-content"]');
+  expect(sheets).toHaveLength(1);
+  expect(sheets[0].textContent).toContain('深链专案招标');
+  await click(button('关闭'));
+  expect(element.querySelectorAll('[data-slot="sheet-content"]')).toHaveLength(0);
+});
+
+it('disables write actions in loading and error states and supports retry recovery in Tenders', async () => {
+  const pendingList: { resolve(value: { data: unknown }): void; reject(err: Error): void }[] = [];
+  const deepTender = {
+    section: 'tenders', id: 'deep-2', sourceId: 'deep-src-2',
+    payload: { title: '加载中深链项目', buyer: '测试采购方' },
+  };
+  const { element, click, button } = await mount(
+    <Tenders params={new URLSearchParams('sourceId=deep-src-2')} />,
+    [],
+    ({ params: req }) => {
+      const p = req as Record<string, unknown>;
+      if (p?.collection === 'ins_user_follows') {
+        return Promise.resolve({ data: { data: { items: [], total: 0, page: 1, pageSize: 1 } } });
+      }
+      if (p?.sourceId === 'deep-src-2') {
+        return Promise.resolve({ data: { data: { items: [deepTender], total: 1, page: 1, pageSize: 15 } } });
+      }
+      return new Promise((resolve, reject) => pendingList.push({ resolve, reject }));
+    },
+  );
+
+  // Loading state: collection shows loading, drawer write controls are disabled
+  expect(element.querySelector('[data-slot="record-collection-loading"]')).toBeTruthy();
+  expect(button('有用').disabled).toBe(true);
+  expect(button('噪音').disabled).toBe(true);
+  expect(button('待观察').disabled).toBe(true);
+  expect(button('转商机本体').disabled).toBe(true);
+
+  // Error state: reject list request -> error alert shown, write controls stay disabled
+  await act(async () => pendingList[0].reject(new Error('Network Error')));
+  expect(element.querySelector('[data-slot="record-collection-error"]')).toBeTruthy();
+  expect(button('有用').disabled).toBe(true);
+  expect(button('转商机本体').disabled).toBe(true);
+
+  // Retry recovery -> resolves list, write controls re-enable
+  await click(button('重试'));
+  expect(pendingList).toHaveLength(2);
+  await act(async () => pendingList[1].resolve({
+    data: {
+      data: {
+        items: [tender],
+        total: 1,
+        page: 1,
+        pageSize: 15,
+        tenderFacets: { regions, stages: { active: 1, closed: 0 } },
+      },
+    },
+  }));
+  expect(element.querySelector('[data-slot="record-collection-error"]')).toBeNull();
+  expect(button('有用').disabled).toBe(false);
+  expect(button('转商机本体').disabled).toBe(false);
+  expect(button('收藏').disabled).toBe(false);
+  expect(button('转商机').disabled).toBe(false);
 });
 
 it('filters the full calendar by date, region and participant without a rail', async () => {
@@ -124,7 +269,6 @@ it('filters the full calendar by date, region and participant without a rail', a
 it.each([
   { view: companies, row: company, field: '国家' },
   { view: products, row: product, field: '厂商' },
-  { view: tenders, row: tender, field: '采购机构' },
   { view: <Markets params={params} />, row: market, field: '细分方向' },
 ])('hides and restores the $field column without losing the primary link', async ({ view, row, field }) => {
   const { element, button, click } = await mount(view, [row]);

@@ -310,8 +310,8 @@ function followTarget(row: InsightsRow): FollowTarget | undefined {
   return { target_type: 'keyword', target_key: rowTitle(row).slice(0, 180), label: rowTitle(row).slice(0, 100) };
 }
 
-export function Detail({ row, close, onChange, children, startAtAction = false, marketSegments }: {
-  row: InsightsRow; close(): void; onChange?(): void; children?: React.ReactNode; startAtAction?: boolean; marketSegments?: { id: string; name: string }[];
+export function Detail({ row, close, onChange, children, startAtAction = false, marketSegments, writeDisabled = false }: {
+  row: InsightsRow; close(): void; onChange?(): void; children?: React.ReactNode; startAtAction?: boolean; marketSegments?: { id: string; name: string }[]; writeDisabled?: boolean;
 }) {
   const api = React.useContext(InsightsRuntime)?.api;
   const conversion = React.useRef<HTMLButtonElement>(null);
@@ -337,7 +337,7 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
   }, [startAtAction]);
 
   async function submit<T>(action: string, values: object, success: (value: T) => string) {
-    if (!api || busy) return;
+    if (!api || busy || writeDisabled) return;
     setBusy(true);
     setMessage(undefined);
     try {
@@ -351,7 +351,7 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
   }
 
   function doTriage(status: string) {
-    if (!api) return;
+    if (!api || writeDisabled) return;
     triage.change((current) => current === status ? (status === 'watchlist' && ['news', 'tenders'].includes(row.section) ? null : 'unreviewed') : status,
       async (next) => {
         const saved = await request<{ status: string | null; currentStatus?: string | null }>(api, 'triage', 'post', {
@@ -413,12 +413,12 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
           <Label>标签<Input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="用逗号分隔" /></Label>
           <div className="sw-form-actions">
             {(['useful', 'noise', 'watchlist'] as const).map((status) => <Button variant="outline" key={status}
-              aria-pressed={triage.value === status} onClick={() => doTriage(status)}>
+              disabled={writeDisabled} aria-pressed={triage.value === status} onClick={() => doTriage(status)}>
               {{ useful: '有用', noise: '噪音', watchlist: '待观察' }[status]}
             </Button>)}
-            {target && <Button variant="outline" aria-pressed={follow.value} disabled={follows.loading || Boolean(follows.error)}
+            {target && <Button variant="outline" aria-pressed={follow.value} disabled={writeDisabled || follows.loading || Boolean(follows.error)}
               onClick={() => {
-                if (api) follow.change((current) => !current, async (following) => {
+                if (api && !writeDisabled) follow.change((current) => !current, async (following) => {
                   const result = await request<{ following: boolean }>(api, 'toggleFollow', 'post', { ...target, following });
                   return result.following;
                 }, onChange);
@@ -439,7 +439,7 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
               setDecision(undefined);
             }} /></Label>
             <Button type="submit"
-              ref={conversion} disabled={busy || Boolean(candidateA.trim()) !== Boolean(candidateB.trim())}>转商机本体</Button>
+              ref={conversion} disabled={writeDisabled || busy || Boolean(candidateA.trim()) !== Boolean(candidateB.trim())}>转商机本体</Button>
           </form>}
           {row.section === 'products' && <form className="sw-form-grid" onSubmit={(event) => {
             event.preventDefault();
