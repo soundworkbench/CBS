@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGitVaultActions } from '../src/server/git-vault/actions';
 import { buildGitVaultDdlStatements } from '../src/server/git-vault/ddl';
 import type { getVaultPosture } from '../src/server/git-vault/posture';
+import { getVaultSecurityPosture } from '../src/server/git-vault/service';
 import { createMockAccessDb, makeAccessCtx } from './fixtures/access-control-db';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
@@ -100,5 +101,80 @@ describe('plmVaultPosture', () => {
     expect(await invoke(role)).toEqual({ status: role ? 403 : 401, data: undefined });
     expect(query).not.toHaveBeenCalled();
     if (role) expect(state.auditLogs.at(-1)?.after_json).toMatchObject({ action: 'plmVaultPosture', allowed: false });
+  });
+});
+
+describe('getVaultSecurityPosture dual-space audit isolation', () => {
+  it('isolates blockedEncryptedUploads and blockedCrossPackageOids per spaceKey (A=1, B=0)', async () => {
+    const tables: Record<string, Record<string, unknown>[]> = {
+      rd_plm_vault_oid_index: [
+        { space_key: 'SPACE-A', is_encrypted_legacy: false },
+        { space_key: 'SPACE-B', is_encrypted_legacy: false },
+      ],
+      rd_plm_vault_locks: [],
+      rd_plm_vault_merge_requests: [],
+      rd_access_audit_logs: [
+        {
+          id: 1,
+          event_type: 'sensitive_action',
+          target_identifier: 'SPACE-A:cad/motor.step',
+          after_json: {
+            action: 'plmVaultCommitFile',
+            spaceKey: 'SPACE-A',
+            allowed: false,
+            reason: 'encrypted_header_blocked',
+          },
+        },
+        {
+          id: 2,
+          event_type: 'sensitive_action',
+          target_identifier: 'SPACE-A:PKG-1:deadbeef1234',
+          after_json: {
+            action: 'plmVaultOidAccess',
+            allowed: false,
+            reason: 'cross_package_oid_denied',
+          },
+        },
+      ],
+    };
+
+    const mockDb = {
+      getCollection: (name: string) => ({
+        model: {
+          findAll: async (opts?: { where?: Record<string, unknown> }) => {
+            const rows = tables[name] ?? [];
+            const where = opts?.where;
+            if (!where || Object.keys(where).length === 0) return rows;
+            return rows.filter((row) =>
+              Object.entries(where).every(([k, v]) => row[k] === v),
+            );
+          },
+          create: async (row: Record<string, unknown>) => {
+            tables[name] = tables[name] ?? [];
+            tables[name].push(row);
+            return row;
+          },
+        },
+      }),
+    } as any;
+
+    const adminActor = {
+      userId: '1',
+      numericUserId: 1,
+      roleLabel: 'admin',
+      effectiveRoles: ['rd_builder'],
+      rolesVerifiedFromDb: true,
+    };
+
+    const postureA = await getVaultSecurityPosture(mockDb, { spaceKey: 'SPACE-A' }, adminActor, { env: {} });
+    const postureB = await getVaultSecurityPosture(mockDb, { spaceKey: 'SPACE-B' }, adminActor, { env: {} });
+    const postureAll = await getVaultSecurityPosture(mockDb, {}, adminActor, { env: {} });
+
+    expect(postureA.metrics.blockedEncryptedUploads).toBe(1);
+    expect(postureA.metrics.blockedCrossPackageOids).toBe(1);
+    expect(postureB.metrics.blockedEncryptedUploads).toBe(0);
+    expect(postureB.metrics.blockedCrossPackageOids).toBe(0);
+    expect(postureAll.metrics.blockedEncryptedUploads).toBe(1);
+    expect(postureAll.metrics.blockedCrossPackageOids).toBe(1);
   });
 });

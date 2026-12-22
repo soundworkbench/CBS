@@ -16,6 +16,7 @@ import {
   getCached,
   pages,
   prefetchPage,
+  prefetchSwrRoute,
   setCached,
   swrFetch,
   WARM_MAP,
@@ -523,5 +524,34 @@ describe('Wave 1A Client Perf, Prefetch Parity & SWR Cache', () => {
     expect(container.textContent).not.toContain('secret-a.internal');
     expect(container.querySelector('[data-testid="insight-actions-error"]')?.textContent).toContain('没有权限执行此操作');
     expect(container.textContent).toContain('同步状态暂不可用');
+  });
+
+  it('skips bizOverviewSummary in WARM_MAP and prefetchSwrRoute for roles without financial permission (zero financial queries)', async () => {
+    for (const route of ['/plm', '/plm/biz/overview', '/plm/plan/portfolio']) {
+      const bizSpec = WARM_MAP[route].find((spec) => spec[1] === 'bizOverviewSummary');
+      expect(bizSpec, `${route} should define bizOverviewSummary`).toBeDefined();
+      expect(bizSpec?.[3], `${route} bizOverviewSummary must require canViewFinancials`).toBe(true);
+    }
+
+    const request = vi.fn(async (_arg: { url: string }) => ({ status: 200, data: { data: {} } }));
+    const client = { request } as unknown as APIClientLike;
+
+    // Member / Viewer without financial permission -> zero bizOverviewSummary requests
+    await prefetchSwrRoute('/plm/biz/overview', { userId: 'u-member', roles: ['rd_member'] }, client, {
+      canViewFinancials: false,
+    });
+    await prefetchSwrRoute('/plm', { userId: 'u-viewer', roles: ['rd_viewer'] }, client, {
+      canViewFinancials: false,
+    });
+    await prefetchSwrRoute('/plm/plan/portfolio', { userId: 'u-viewer', roles: ['rd_viewer'] }, client, {
+      canViewFinancials: false,
+    });
+    expect(request.mock.calls.filter(([arg]) => arg.url === 'rdWorkbench:bizOverviewSummary')).toHaveLength(0);
+
+    // Financial-authorized role -> warms bizOverviewSummary normally
+    await prefetchSwrRoute('/plm/biz/overview', { userId: 'u-admin', roles: ['rd_builder'] }, client, {
+      canViewFinancials: true,
+    });
+    expect(request.mock.calls.filter(([arg]) => arg.url === 'rdWorkbench:bizOverviewSummary')).toHaveLength(1);
   });
 });

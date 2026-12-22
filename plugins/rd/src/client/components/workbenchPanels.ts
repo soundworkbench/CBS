@@ -108,7 +108,7 @@ export function useWorkbenchPrefetch(apiClient: APIClientLike | null, preloadRou
   useEffect(() => {
     if (!apiClient || !accessLoaded) return;
     const priorityPaths = [
-      '/plm/biz/overview',
+      ...(capabilities.canViewBusinessFinancials ? ['/plm/biz/overview'] : []),
       '/plm/biz/products',
       '/plm/biz/growth',
       '/plm/plan/roadmap',

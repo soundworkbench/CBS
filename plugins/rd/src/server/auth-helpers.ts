@@ -99,7 +99,10 @@ type RoleState = ActionContext['state'] & { [REQUEST_ROLE]?: string };
 function requestedRole(ctx: ActionContext): string {
   const saved = (ctx.state as RoleState)?.[REQUEST_ROLE];
   if (saved) return saved;
-  const header = getHeaderValue(ctx, 'x-role') || readHeader(ctx.request?.headers ?? {}, 'x-role');
+  const header =
+    getHeaderValue(ctx, 'x-role') ||
+    readHeader(ctx.request?.headers ?? {}, 'x-role') ||
+    readHeader((ctx as { req?: { headers?: ActionContext['headers'] } }).req?.headers ?? {}, 'x-role');
   if (header) return header.trim();
   const value = typeof ctx.get === 'function' ? ctx.get('X-Role') : '';
   return typeof value === 'string' ? value.trim() : '';
@@ -175,6 +178,19 @@ export function extractRoleNames(
     if (headerRole === '__union__') {
       return stateRole === '__union__' ? activePool : [];
     }
+    if (stateRole === '__union__') {
+      if (headerRole.toLowerCase() === 'root') {
+        return [];
+      }
+      const isTokenPinned = Boolean(ctx.state?.authTokenRole) || ctx.state?.isApiKey === true;
+      if (activePool.includes(headerRole)) {
+        return [headerRole];
+      }
+      if (!hasVerifiedCurrentRoles && !isTokenPinned && assignedRoles.has(headerRole)) {
+        return [headerRole];
+      }
+      return [];
+    }
     if (activePool.includes(headerRole)) {
       return [headerRole];
     }
@@ -198,6 +214,19 @@ export function extractRoleNames(
     }
     if (headerRole === '__union__') {
       return stateRole === '__union__' ? activePool : [];
+    }
+    if (stateRole === '__union__') {
+      if (headerRole.toLowerCase() === 'root') {
+        return [];
+      }
+      const isTokenPinned = Boolean(ctx.state?.authTokenRole) || ctx.state?.isApiKey === true;
+      if (activePool.includes(headerRole)) {
+        return [headerRole];
+      }
+      if (!hasVerifiedCurrentRoles && !isTokenPinned && assignedRoles.has(headerRole)) {
+        return [headerRole];
+      }
+      return [];
     }
     if (activePool.includes(headerRole)) {
       return [headerRole];

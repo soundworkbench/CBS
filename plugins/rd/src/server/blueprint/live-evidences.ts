@@ -1,6 +1,7 @@
 import type { BlueprintVerificationEvidence } from '@soundworkbench/workbench-kit/blueprint';
 
 const VERIFIED_AT = '2026-12-22';
+const VERIFIED_AT_B1 = '2026-12-23';
 const GROWTH_ARTIFACT_REF = 'live-verify-growth-20261222';
 const PLANNING_ARTIFACT_REF = 'live-verify-planning-20261222';
 const PROJECTS_BATCH3A_ARTIFACT_REF = 'live-verify-projects-3a-20261222';
@@ -8,6 +9,7 @@ const PROJECTS_BATCH3B_ARTIFACT_REF = 'live-verify-projects-3b-20261222';
 const PLM_BATCH4A_ARTIFACT_REF = 'live-verify-plm-4a-20261222';
 const PLM_BATCH4B_ARTIFACT_REF = 'live-verify-plm-4b-20261222';
 const PLATFORM_BATCH5_ARTIFACT_REF = 'live-verify-platform-5-20261222';
+const B1_ARTIFACT_REF = 'live-verify-b1-20261223';
 const LIVE_EVIDENCE_TITLE = '三画像真机实驱与 2× 实拍验收';
 
 const GROWTH_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
@@ -144,10 +146,35 @@ const PLATFORM_BATCH5_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'admin-check': '2026-12-22 正式站与预演站三画像验收通过。projects 表配置从 v0 保存为 v1，回滚快照后生成 v2，逐字段核对与原配置一致，历史快照 57 和 58 均完整保留。',
 };
 
+const B1_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
+  // 经营增长（1 项）
+  'biz-products-mcp-product_version_upsert': '2026-12-23 波士顿 13400 真机三合成画像实驱及统一 /mcp 验收通过：product_version_upsert 按产品与轨道新增/修订版本及写权限校验生效。',
+
+  // 产品规划（10 项：产品路标 2 项 + 技术预研受控容器真机实驱 8 项）
+  'plan-roadmap-check': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：产品路标时间线与只读边界校验正常。',
+  'plan-roadmap-milestones': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：路标里程碑联动、排期展示与状态核验通过。',
+  'plan-pre-research-check': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研权限隔离与主列表校验通过。',
+  'plan-pre-research-original': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研原件受控访问与归档记录校验通过。',
+  'plan-pre-research-reader': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：真实原件读取器分页渲染与路径防穿越校验通过。',
+  'plan-pre-research-categories': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研分类筛选与主题归组校验通过。',
+  'plan-pre-research-mcp-rd_pre_research_list_topics': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_list_topics 负责人调用返回主题列表且非负责人拒绝。',
+  'plan-pre-research-mcp-rd_pre_research_list_documents': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_list_documents 负责人调用返回文档清单且非负责人拒绝。',
+  'plan-pre-research-mcp-rd_pre_research_get_document': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_get_document 负责人读取原件内容准确且非负责人拒绝。',
+  'plan-pre-research-mcp-rd_pre_research_upsert_record': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_upsert_record 负责人写入校验生效且非负责人拒绝。',
+
+  // 平台底座（5 项）
+  'access-check': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：成员角色撤销后下一请求即时失效，不跨请求复用旧授权。',
+  'access-limits': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：个人 MCP 读写限流窗口按密钥与动作类型隔离计数生效。',
+  'admin-cache': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：写入后关联读缓存失效且跨角色严格隔离不串数。',
+  'admin-paging': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：受控图档大表条件过滤与分页快照一致性校验通过。',
+  'blueprint-mount': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：共享外壳自动挂载唯一产品台系统蓝图并正确展示版本与节点。',
+};
+
 function buildLiveEvidences(
   summaries: Readonly<Record<string, string>>,
   artifactRef: string,
   title = LIVE_EVIDENCE_TITLE,
+  verifiedAt = VERIFIED_AT,
 ): [string, BlueprintVerificationEvidence][] {
   return Object.entries(summaries).map(([leafId, summary]) => [
     leafId,
@@ -156,7 +183,7 @@ function buildLiveEvidences(
       kind: 'e2e',
       title,
       summary,
-      verifiedAt: VERIFIED_AT,
+      verifiedAt,
       artifactRef,
     },
   ]);
@@ -170,6 +197,7 @@ export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvi
   ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
   ...buildLiveEvidences(PLM_BATCH4B_LIVE_SUMMARIES, PLM_BATCH4B_ARTIFACT_REF, '工程变更、试制、合规与复用三画像验收'),
   ...buildLiveEvidences(PLATFORM_BATCH5_LIVE_SUMMARIES, PLATFORM_BATCH5_ARTIFACT_REF, '产品台配置回滚三画像验收'),
+  ...buildLiveEvidences(B1_LIVE_SUMMARIES, B1_ARTIFACT_REF, LIVE_EVIDENCE_TITLE, VERIFIED_AT_B1),
 ]);
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {

@@ -152,6 +152,67 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
     }
   });
 
+  it('narrows active role via X-Role for dual-role user under only-use-union mode and blocks forged or root X-Role', async () => {
+    const { db } = createMockAccessDb({
+      rolesUsers: [
+        { userId: 25, roleName: 'rd_member' },
+        { userId: 25, roleName: 'rd_viewer' },
+      ],
+    });
+    const actions = createAccessControlActions(db);
+    const profile = new RdReadCache().wrap('accessProfileMe', actions.accessProfileMe, db);
+    const user = { id: 25, roles: ['rd_member', 'rd_viewer'] };
+
+    // 1. Union mode with currentRoles + X-Role: rd_viewer -> narrows to rd_viewer, canWriteWorkbench=false
+    const unionViewer = makeCtx(db, {
+      user,
+      currentRole: '__union__',
+      headers: { 'X-Role': 'rd_viewer' },
+    });
+    unionViewer.state.currentRoles = ['rd_member', 'rd_viewer'];
+    await profile(unionViewer, async () => {});
+    expect(unionViewer.body).toMatchObject({
+      data: { roles: ['rd_viewer'], capabilities: { canWriteWorkbench: false } },
+    });
+
+    // 2. Union mode with currentRoles + X-Role: rd_member -> narrows to rd_member, canWriteWorkbench=true
+    const unionMember = makeCtx(db, {
+      user,
+      currentRole: '__union__',
+      headers: { 'X-Role': 'rd_member' },
+    });
+    unionMember.state.currentRoles = ['rd_member', 'rd_viewer'];
+    await profile(unionMember, async () => {});
+    expect(unionMember.body).toMatchObject({
+      data: { roles: ['rd_member'], capabilities: { canWriteWorkbench: true } },
+    });
+
+    // 3. Union mode WITHOUT currentRoles + explicit X-Role: rd_viewer -> still narrows to rd_viewer
+    const unionNoListViewer = makeCtx(db, {
+      user,
+      currentRole: '__union__',
+      headers: { 'X-Role': 'rd_viewer' },
+    });
+    await profile(unionNoListViewer, async () => {});
+    expect(unionNoListViewer.body).toMatchObject({
+      data: { roles: ['rd_viewer'], capabilities: { canWriteWorkbench: false } },
+    });
+
+    // 4. Forged X-Role (rd_builder) or excluded X-Role (root) -> blocked fail-closed []
+    for (const forged of ['rd_builder', 'admin', 'root']) {
+      const ctx = makeCtx(db, {
+        user,
+        currentRole: '__union__',
+        headers: { 'X-Role': forged },
+      });
+      ctx.state.currentRoles = ['rd_member', 'rd_viewer'];
+      await profile(ctx, async () => {});
+      expect(ctx.body, forged).toMatchObject({
+        data: { roles: [], isAdmin: false, capabilities: { canWriteWorkbench: false, canManageAccess: false } },
+      });
+    }
+  });
+
   it('rejects an unassigned X-Role from request headers even when ctx.headers is empty', async () => {
     const { db } = createMockAccessDb({ rolesUsers: [{ userId: 21, roleName: 'rd_viewer' }] });
     const ctx = makeCtx(db, { user: { id: 21, roles: ['rd_admin'] } });
