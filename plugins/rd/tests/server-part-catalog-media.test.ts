@@ -13,6 +13,8 @@ import { PARAMETRIC_LIB_DDL_STATEMENTS } from '../src/server/parametric-lib/sche
 import { PARAM_TEMPLATE_SEEDS } from '../src/server/parametric-lib/catalog-seed';
 import { listParts } from '../src/server/plm/parts-service';
 import { Catalog } from '../src/server/part-catalog/lookup';
+import { mapProduct } from '../src/server/part-catalog/providers/mapping';
+import { getPartDetail } from '../src/server/part-selector/detail-service';
 import { DigiKeyV4Provider, MouserProvider, LcscProvider } from '../src/server/part-catalog/providers';
 import { extractLookupCandidate, evaluate, ruleProposal } from '../src/server/part-catalog/candidates';
 import { isPublicProviderAddress } from '../src/server/part-selector/provider-transport';
@@ -260,6 +262,79 @@ it.each([
   expect((await pg.query("SELECT * FROM rd_plm_part_audit_logs WHERE reason='spec.approve'")).rows).toEqual([]);
   expect((await pg.query('SELECT lock_version, approved_at FROM rd_plm_part_specs')).rows)
     .toEqual([{ lock_version: 1, approved_at: null }]);
+});
+
+async function saveDigiKeyDraft(tolerance: string, packageCase: string) {
+  const item = mapProduct('digikey_v4', {
+    ...product, Manufacturer: { Name: '国巨 (YAGEO)' },
+    Parameters: [
+      { ParameterId: 1, ParameterText: 'Capacitance', ValueText: '2pF' },
+      { ParameterId: 2, ParameterText: 'Tolerance', ValueText: tolerance },
+      { ParameterId: 3, ParameterText: 'Package / Case', ValueText: packageCase },
+    ],
+  });
+  const cached = vi.spyOn(catalog, 'cached').mockResolvedValueOnce([item]);
+  try {
+    const saved = await call('plmPartSpecSaveDraft', {
+      sap_code: 'A', source: 'digikey_v4', expected_revision: 0, provider_part_id: item.provider_part_id,
+    });
+    expect(saved.status).toBe(200);
+    return { sap_code: 'A', id: saved.data.id, expected_lock_version: 1 };
+  } finally {
+    cached.mockRestore();
+  }
+}
+
+it.each([
+  ['±0.05pF', 5e-14], ['±0.1pF', 1e-13], ['±0.25pF', 2.5e-13], ['±0.5pF', 5e-13], ['±5%', 5],
+] as const)('batch approves %s without mixing absolute and percentage values', async (tolerance, expected) => {
+  const ref = await saveDigiKeyDraft(tolerance, '20-SOIC (0.295", 7.50mm Width)');
+  expect(await call('plmPartSpecBatchApprove', { items: [ref] }, 2)).toMatchObject({ status: 200 });
+  const { rows } = await pg.query('SELECT param_key,raw_display_value,numeric_base_value,unit FROM rd_plm_part_params');
+  const percent = tolerance.endsWith('%');
+  expect(rows).toContainEqual({
+    param_key: percent ? 'tolerance_pct' : 'tolerance_f', raw_display_value: tolerance,
+    numeric_base_value: expected, unit: percent ? '%' : 'F',
+  });
+  expect(rows).toContainEqual(expect.objectContaining({ param_key: 'package_case', raw_display_value: 'SOIC-20' }));
+});
+
+it.each([
+  ['±0.25V', '0402', 'INVALID_UNIT'], ['±0.25nF', '0402', 'INVALID_UNIT'],
+  ['±5%', '20-SOIC (0.295", 7.50mm Width) junk', 'INVALID_ENUM'],
+  ['±5%', '20-UNKNOWN (0.295", 7.50mm Width)', 'INVALID_ENUM'],
+  ['±5%', '20-SOIC (0.295", 55mm Width)', 'INVALID_ENUM'],
+])('rejects invalid tolerance or package %s / %s', async (tolerance, packageCase, code) => {
+  const ref = await saveDigiKeyDraft(tolerance, packageCase);
+  expect(await call('plmPartSpecBatchApprove', { items: [ref] }, 2)).toMatchObject({ status: 409, data: { code } });
+  expect((await pg.query('SELECT * FROM rd_plm_part_params')).rows).toEqual([]);
+});
+
+it('projects only current approved identity into detail, preferring each populated SAP field', async () => {
+  const ref = await saveDigiKeyDraft('±5%', '0402 (1005 Metric)');
+  const base = { sap_code: 'A', mfr_brand: ' ', mpn: '' };
+  // Exercise the actual approval filter against PGlite. Unrelated detail sections are empty.
+  const detailDb = { sequelize: {
+    query: async (sql: string, { bind }: { bind: { sapCodes: string[] } }) => {
+      if (sql.includes('p.avl_json')) return [[base]];
+      if (sql.includes('to_regclass')) return [(await pg.query(sql)).rows];
+      if (sql.includes('FROM rd_plm_part_specs')) {
+        return [(await pg.query(sql.replace('$sapCodes', '$1'), [bind.sapCodes])).rows];
+      }
+      return [[]];
+    },
+  } } as unknown as Database;
+  const part = async () => (await getPartDetail(detailDb, 'A')).part;
+  expect(await part()).toMatchObject({ manufacturer: '', mpn: '' });
+  expect((await call('plmPartSpecApprove', ref, 2)).status).toBe(200);
+  expect(await part()).toMatchObject({ manufacturer: '国巨', mpn: 'ABC123' });
+  base.mfr_brand = 'Murata';
+  expect(await part()).toMatchObject({ manufacturer: 'Murata', mpn: 'ABC123' });
+  base.mfr_brand = '';
+  base.mpn = 'SAP-123';
+  expect(await part()).toMatchObject({ manufacturer: '国巨', mpn: 'SAP-123' });
+  await pg.exec('UPDATE rd_plm_part_specs SET superseded_at=now()');
+  expect(await part()).toMatchObject({ manufacturer: '', mpn: 'SAP-123' });
 });
 
 async function expectPublishedParameters(parts: string[]) {

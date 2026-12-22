@@ -129,6 +129,40 @@ describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () =
   });
 });
 
+describe('mechanical SAP descriptions', () => {
+  it.each(['201', '303', '304', '316', '316L', '430'])('retains the precise stainless grade %s', grade => {
+    for (const name of [`不锈钢圆棒${grade}-φ35mm`, `${grade}不锈钢螺钉 M3*8`, `SUS${grade} 支架`]) {
+      const material = parseSapPartText({ name }).params.find(p => p.param_key === 'material');
+      expect(material?.raw_display_value).toBe(`SUS${grade} 不锈钢`);
+    }
+  });
+
+  it.each(['不锈钢圆棒', '不锈钢板 1303', 'SUS316LX 不锈钢', '不锈钢 Φ303mm'])('does not guess a grade for %s', name => {
+    expect(parseSapPartText({ name }).params.some(p => p.param_key === 'material')).toBe(false);
+  });
+
+  it.each(['M3直柄阶梯钻 6.5*3.4-M3*90°', '钻头 M3*90度', '铣刀 M3*8', '丝锥 M3*10', '铰刀 M3*90°', '刀头 M3*90度'])(
+    'excludes %s from fasteners', name => {
+      const parsed = parseSapPartText({ name });
+      expect(parsed.category_code).not.toBe('fastener_mech');
+      expect(parsed.params.some(p => p.param_key === 'length_mm')).toBe(false);
+    });
+
+  it.each(['90°', '90 度', '90.5°'])('does not read %s as screw length', angle => {
+    const parsed = parseSapPartText({ name: `沉头螺钉 M3*${angle}` });
+    expect(parsed.category_code).toBe('fastener_mech');
+    expect(parsed.params.some(p => p.param_key === 'length_mm')).toBe(false);
+  });
+
+  it.each([
+    ['珍珠棉 1m*20m*15mm', '珍珠棉/EPE'], ['EPE 泡棉', '珍珠棉/EPE'], ['EVA 泡棉', 'EVA 内衬'],
+  ])('distinguishes the packaging material in %s', (name, expected) => {
+    const parsed = parseSapPartText({ name });
+    expect(parsed.category_code).toBe('packaging_aux');
+    expect(parsed.params.find(p => p.param_key === 'aux_type')?.raw_display_value).toBe(expected);
+  });
+});
+
 describe('Parametric Lib — SI Unit Parser Precision & Safety', () => {
   it('parses standard engineering SI values accurately', () => {
     expect(parseSiValue('6.8MΩ', 'Ω')?.numeric_base_value).toBe(6800000);

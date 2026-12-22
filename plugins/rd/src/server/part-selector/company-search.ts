@@ -43,6 +43,8 @@ export function companyPartName(row: Row): string {
 }
 
 interface CleansedPartHint {
+  manufacturer?: string;
+  mpn?: string;
   packageCase?: string;
   operatingTemp?: string;
 }
@@ -69,8 +71,9 @@ export function companyPart(row: Row, parameters: PartParameter[] = [], cleansed
     source: 'company',
     sapCode: catalogId(row.sap_code),
     name,
-    manufacturer: catalogManufacturer(row.mfr_brand),
-    mpn: normalizeMpn(row.mpn),
+    manufacturer: catalogManufacturer(row.mfr_brand) || catalogManufacturer(cleansed?.manufacturer)
+      || catalogManufacturer(cleansed?.manufacturer?.replace(/\s+\([^()]+\)$/, '')),
+    mpn: normalizeMpn(row.mpn) || normalizeMpn(cleansed?.mpn),
     packageCode,
     lifecycle: catalogEnum(row.lifecycle, LIFECYCLES),
     description,
@@ -138,7 +141,7 @@ const RANKED_MATCHES = `
     reuse_count DESC, sap_code
   LIMIT ${COMPANY_LIMIT}`;
 
-async function companyCleansedSpecs(
+export async function companyCleansedSpecs(
   db: Database, sapCodes: string[], transaction?: PartSelectorTransaction,
 ): Promise<Map<string, CleansedPartHint>> {
   const result = new Map<string, CleansedPartHint>();
@@ -147,7 +150,7 @@ async function companyCleansedSpecs(
     const [exists] = await selectRows(db, `SELECT to_regclass('rd_plm_part_specs') AS name`, {}, transaction);
     if (!exists?.name) return result;
     const rows = await selectRows(db, `
-      SELECT sap_code, package_case, operating_temp
+      SELECT sap_code, package_case, operating_temp, manufacturer, mpn
       FROM rd_plm_part_specs
       WHERE sap_code = ANY($sapCodes::varchar[])
         AND superseded_at IS NULL
@@ -156,6 +159,8 @@ async function companyCleansedSpecs(
       const sap = catalogId(row.sap_code);
       if (!sap) continue;
       result.set(sap, {
+        manufacturer: typeof row.manufacturer === 'string' ? row.manufacturer : undefined,
+        mpn: typeof row.mpn === 'string' ? row.mpn : undefined,
         packageCase: typeof row.package_case === 'string' ? row.package_case : undefined,
         operatingTemp: typeof row.operating_temp === 'string' ? row.operating_temp : undefined,
       });

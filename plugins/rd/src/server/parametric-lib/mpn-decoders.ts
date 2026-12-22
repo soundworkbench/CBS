@@ -305,10 +305,21 @@ export function decodeStructuredMpn(text: string): DecodedMpnResult | null {
   return null;
 }
 
+export const MACHINING_TOOL = /钻|铣刀|丝锥|铰刀|刀头/;
+export const THREAD_LENGTH = /(?<![A-Za-z0-9])(M(?:1\.4|1\.6|2\.5|10|12|[234568]))\s*[*×x]\s*(\d+(?:\.\d+)?)(?:mm)?(?![A-Za-z0-9.]|\s*[°度])/i;
+
+export function stainlessMaterial(text: string): string | undefined {
+  const explicit = /(?<![A-Za-z0-9])SUS\s*(201|303|304|316L?|430)(?![A-Za-z0-9])/i.exec(text);
+  const grade = explicit ?? (text.includes('不锈钢')
+    ? /(?<![A-Za-z0-9.φΦØ*×])(201|303|304|316L?|430)(?![A-Za-z0-9.]|\s*(?:mm|[*×x°度]))/i.exec(text)
+    : null);
+  return grade ? `SUS${grade[1].toUpperCase()} 不锈钢` : undefined;
+}
+
 export function parseFastenerParams(text: string, params: ParsedPartParam[]): void {
   // Standoff notation: e.g. `M3*10+6`, `M2.5×8+4`
   const standoff =
-    /(?<![A-Za-z0-9])(M(?:1\.4|1\.6|2\.5|10|12|[234568]))\s*[*×x]\s*(\d+(?:\.\d+)?)\s*\+\s*(\d+(?:\.\d+)?)(?![A-Za-z0-9])/i.exec(text);
+    /(?<![A-Za-z0-9])(M(?:1\.4|1\.6|2\.5|10|12|[234568]))\s*[*×x]\s*(\d+(?:\.\d+)?)\s*\+\s*(\d+(?:\.\d+)?)(?![A-Za-z0-9.]|\s*[°度])/i.exec(text);
   if (standoff) {
     const thread = standoff[1]!.toUpperCase();
     const bodyLen = Number(standoff[2]);
@@ -317,8 +328,7 @@ export function parseFastenerParams(text: string, params: ParsedPartParam[]): vo
     if (Number.isFinite(bodyLen)) pushParam(params, 'length_mm', `${bodyLen}mm`, bodyLen, 'mm', 0.98);
     if (Number.isFinite(studLen)) pushParam(params, 'standoff_stud_mm', `${studLen}mm`, studLen, 'mm', 0.96);
   } else {
-    const threadLen =
-      /(?<![A-Za-z0-9])(M(?:1\.4|1\.6|2\.5|10|12|[234568]))\s*[*×x]\s*(\d+(?:\.\d+)?)(?![A-Za-z0-9])/i.exec(text);
+    const threadLen = THREAD_LENGTH.exec(text);
     if (threadLen) {
       const thread = threadLen[1]!.toUpperCase();
       const len = Number(threadLen[2]);
@@ -332,8 +342,8 @@ export function parseFastenerParams(text: string, params: ParsedPartParam[]): vo
     }
   }
 
-  if (/SUS316|316不锈钢/i.test(text)) pushParam(params, 'material', 'SUS316 不锈钢', null, '', 0.96);
-  else if (/SUS304|304不锈钢|不锈钢/i.test(text)) pushParam(params, 'material', 'SUS304 不锈钢', null, '', 0.95);
+  const stainless = stainlessMaterial(text);
+  if (stainless) pushParam(params, 'material', stainless, null, '', 0.96);
   else if (/黄铜|铜柱/i.test(text)) pushParam(params, 'material', '黄铜', null, '', 0.95);
   else if (/尼龙|PA66/i.test(text)) pushParam(params, 'material', '尼龙', null, '', 0.95);
   else if (/铝合金|6061|7075/i.test(text)) pushParam(params, 'material', '铝合金', null, '', 0.94);
@@ -355,8 +365,8 @@ export function parseNonElectronicParams(
 ): void {
   // Material extraction
   if (category === 'enclosure_machined') {
-    if (/SUS316|316不锈钢/i.test(text)) pushParam(params, 'material', 'SUS316 不锈钢', null, '', 0.96);
-    else if (/SUS304|304不锈钢|不锈钢/i.test(text)) pushParam(params, 'material', 'SUS304 不锈钢', null, '', 0.96);
+    const stainless = stainlessMaterial(text);
+    if (stainless) pushParam(params, 'material', stainless, null, '', 0.96);
     else if (/7075/i.test(text)) pushParam(params, 'material', '7075 铝合金', null, '', 0.96);
     else if (/6061|铝合金/i.test(text)) pushParam(params, 'material', '6061 铝合金', null, '', 0.95);
     else if (/黄铜/i.test(text)) pushParam(params, 'material', '黄铜 H59', null, '', 0.95);
@@ -369,7 +379,8 @@ export function parseNonElectronicParams(
     else if (/泡棉/i.test(text)) pushParam(params, 'material', '泡棉', null, '', 0.94);
   } else if (category === 'packaging_aux') {
     if (/标签|铭牌|贴纸|条码|标贴/i.test(text)) pushParam(params, 'aux_type', '标签/铭牌', null, '', 0.96);
-    else if (/泡棉|EVA|珍珠棉|海绵/i.test(text)) pushParam(params, 'aux_type', 'EVA 内衬', null, '', 0.96);
+    else if (/珍珠棉|\bEPE\b/i.test(text)) pushParam(params, 'aux_type', '珍珠棉/EPE', null, '', 0.96);
+    else if (/\bEVA\b/i.test(text)) pushParam(params, 'aux_type', 'EVA 内衬', null, '', 0.96);
     else if (/安全箱|仪器箱/i.test(text)) pushParam(params, 'aux_type', '仪器安全箱', null, '', 0.96);
     else if (/纸箱|彩盒/i.test(text)) pushParam(params, 'aux_type', '彩盒/纸箱', null, '', 0.96);
     else if (/防静电袋/i.test(text)) pushParam(params, 'aux_type', '防静电袋', null, '', 0.96);

@@ -183,6 +183,16 @@ describe('dual-source panel', () => {
 });
 
 describe('part detail and external import', () => {
+  it('displays the approved brand and MPN returned by detail in the overview', async () => {
+    const api = client();
+    const part = { ...SAP_PART, name: '贴片电容', manufacturer: '国巨', mpn: 'ABC123' };
+    vi.mocked(api.detail).mockResolvedValueOnce({ ...DETAIL, part });
+    render(<PartDetailPage api={api} sapCode={part.sapCode} />);
+    const overview = within(await screen.findByRole('region', { name: '物料信息' }));
+    expect(overview.getByText('品牌').nextElementSibling?.textContent).toBe(part.manufacturer);
+    expect(overview.getByText('MPN').nextElementSibling?.textContent).toBe(part.mpn);
+  });
+
   it('shows the projected SAP material title and engineering specification', async () => {
     const api = client();
     vi.mocked(api.detail).mockResolvedValueOnce({ ...DETAIL, part: SAP_PART });

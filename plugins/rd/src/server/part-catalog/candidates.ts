@@ -1,4 +1,5 @@
 import { parseSapPartText } from '../parametric-lib/sap-part-auto-parser';
+import { MACHINING_TOOL } from '../parametric-lib/mpn-decoders';
 import { catalogText, normalizeMpn, externalParameters } from '../part-selector/projection';
 import { PARAM_TEMPLATE_SEEDS } from '../parametric-lib/catalog-seed';
 import { NON_CLEANSABLE_PRODUCT_TYPES } from '../../shared/plm/parts';
@@ -17,7 +18,7 @@ const FINISHED_OR_SERVICE_TYPES = new Set(['FERT', 'SERV']);
 export function extractLookupCandidate(partName: string, spec = '') {
   const name = catalogText(partName, 300);
   const parsed = parseSapPartText({ name, spec: catalogText(spec, 212) });
-  const mechanical = parsed.category_code != null && MECH_CATEGORIES.has(parsed.category_code);
+  const mechanical = parsed.category_code != null ? MECH_CATEGORIES.has(parsed.category_code) : MACHINING_TOOL.test(name + ' ' + spec);
   const tokens = name.match(/[A-Za-z0-9]+(?:[-._/+][A-Za-z0-9]+)*/g) ?? [];
   const model = parsed.mpn ?? tokens.find(t => t.length >= 4 && /[A-Za-z]/.test(t) && /\d/.test(t)
     && !(parsed.category_code === 'capacitor_mlcc' && /^(?:\d{3}[JKM]|\d{4}-.+|\d+(?:\.\d+)?[pnum]F-.+)$/i.test(t))
@@ -53,6 +54,9 @@ export function ruleProposal(candidate: Candidate, productType: string): Catalog
 export function searchKey(p: Parameter) {
   // Digi-Key distinguishes the supplier designation from the standard case.
   if (p.parameterId != null && /^supplier device package$/i.test(p.parameterText)) return;
+  // Recognized labels must still reach template validation when the value is malformed.
+  if (/^(package\s*\/\s*case|package|封装)$/i.test(p.parameterText)) return 'package_case';
+  if (/^(tolerance|容差|精度)$/i.test(p.parameterText)) return 'tolerance_pct';
   if (PARAM_TEMPLATE_SEEDS.some(t => t.param_key === p.parameterText)) return p.parameterText;
   return externalParameters([[p.parameterText, p.valueText]])[0]?.key;
 }

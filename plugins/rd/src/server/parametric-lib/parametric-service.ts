@@ -21,6 +21,7 @@ import {
 import {
   PARAM_CATEGORY_CATALOG,
   PARAM_CATEGORY_NAME_MAP,
+  effectiveEnumOptions,
   seedParametricTemplates,
 } from './catalog-seed';
 import {
@@ -112,7 +113,7 @@ export function mapParamTemplateRow(raw: unknown): ParamTemplateRecord {
     data_type: dataType,
     base_unit: String(p.base_unit ?? ''),
     display_units_json: parseJsonStringArray(p.display_units_json),
-    enum_options_json: parseJsonStringArray(p.enum_options_json),
+    enum_options_json: effectiveEnumOptions(String(p.category_code), String(p.param_key), parseJsonStringArray(p.enum_options_json)),
     is_required: Boolean(p.is_required),
     sort_order: Number(p.sort_order ?? 10),
     lock_version: Number(p.lock_version ?? 1),
