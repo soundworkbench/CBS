@@ -7,7 +7,6 @@ import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import { useWorkbenchCapabilities, useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { createPartSelectorApi } from '../part-selector/partSelectorApi';
-import { Button } from '@soundworkbench/workbench-kit/patterns';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PartDetailOrigin, PartListScroll } from '../components/useWorkbenchRouter.js';
 import { CommandPaletteTrigger } from '../components/TopBar.js';
@@ -123,7 +122,7 @@ export function PlmView({
   const refreshPartDetail = useCallback((sap: string) => {
     if (sap === partSapCode) setPartDetailRevision((revision) => revision + 1);
   }, [partSapCode]);
-  const [partsMode, setPartsMode] = useState<keyof typeof PLM_PARTS_TAB_LABELS | 'parametric'>('master');
+  const [partsMode, setPartsMode] = useState<keyof typeof PLM_PARTS_TAB_LABELS>('master');
   const optimization = partsMode === 'normalization' || partsMode === 'deadstock';
   const [comparedParts, setComparedParts] = useState<SelectablePart[]>([]);
   const [facetTypeLabels, setFacetTypeLabels] = useState<Record<string, string | undefined>>({});
@@ -171,7 +170,7 @@ export function PlmView({
     onOpenPartDetail?.(sapCode, {
       window: window.scrollY,
       content: contentRef.current?.scrollTop ?? 0,
-      table: ledgerRef.current?.querySelector('.cs-table-wrap')?.scrollTop ?? 0,
+      table: ledgerRef.current?.querySelector('.cs-table-wrap, .sw-table-frame')?.scrollTop ?? 0,
     });
   }, [onOpenPartDetail, ws.setActiveDrawer]);
 
@@ -183,7 +182,7 @@ export function PlmView({
       const frame = requestAnimationFrame(() => {
         window.scrollTo(0, partListScroll.window);
         if (contentRef.current) contentRef.current.scrollTop = partListScroll.content;
-        const table = ledgerRef.current?.querySelector('.cs-table-wrap');
+        const table = ledgerRef.current?.querySelector('.cs-table-wrap, .sw-table-frame');
         if (table) table.scrollTop = partListScroll.table;
       });
       return () => cancelAnimationFrame(frame);
@@ -294,9 +293,6 @@ export function PlmView({
         contentRef={contentRef}
         actions={<>
           <CommandPaletteTrigger onOpen={onOpenCommandPalette} />
-          {ws.tab === 'parts' && !partSapCode && !selectorOpen && partsMode === 'master' && (
-            <Button variant="outline" onClick={() => setPartsMode('parametric')}>参数化选型</Button>
-          )}
           {partRequest}
           {canWrite && ws.tab === 'bom' && ws.ebomSourceMode === 'sap' && (
             <button
@@ -446,7 +442,7 @@ export function PlmView({
               onSelectBom={ws.handleSelectBom}
               onSelectPart={ws.openPartDrawer}
               key={ws.tab === 'parts' ? partsMode : 'bom'}
-              partsMode={partsMode === 'parametric' ? 'parametric' : 'master'}
+              apiClient={apiClient}
               cleansingMode={partsMode === 'cleansing'}
               onOpenPartDetail={onOpenPartDetail ? openPartDetail : undefined}
               onSelectPartSap={ws.openPartSapDrawer}

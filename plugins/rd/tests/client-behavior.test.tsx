@@ -788,6 +788,44 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
           bomSummaries: [summary],
           counters: { totalBomHeaders: 1, totalParts: parts.length },
         };
+      } else if (url.includes('plmPartsCatalogTree')) {
+        payload = {
+          shortcuts: [
+            { key: 'all', label: '全部', count: parts.length },
+            { key: 'preferred_cbb', label: '优选/CBB', count: 1 },
+            { key: 'unclassified', label: '待清洗/未归类', count: 0 },
+          ],
+          groups: [],
+          treeCounts: { all: parts.length, preferred_cbb: 1, unclassified: 0 },
+        };
+      } else if (url.includes('plmPartsUnifiedQuery')) {
+        payload = {
+          rows: parts.map((p) => ({
+            sap_code: p.sap,
+            leaf: 'electronics_other',
+            name: p.name,
+            rev: p.rev,
+            product_type: p.productType ?? '9005',
+            product_group: p.productGroup ?? null,
+            category: p.category,
+            mpn: null,
+            spec: p.spec,
+            spec_normalized: null,
+            reuse_grade: p.reuse,
+            preferred_grade: null,
+            lifecycle: p.lifecycle,
+            has_bom: Boolean(p.hasBom),
+            data_source: p.dataSource ?? 'sap_live',
+            updated_at: p.updatedAt,
+            reuse_count: 1,
+            params: {},
+          })),
+          total: parts.length,
+          page: 1,
+          pageSize: 50,
+          treeCounts: { all: parts.length, preferred_cbb: 1, unclassified: 0 },
+          paramTemplates: [],
+        };
       } else if (url.includes('plmParts')) {
         payload = { items: parts, total: parts.length, page: 1, pageSize: 50, totalPages: 1 };
       } else if (url.includes('plmWhereUsed')) {
@@ -935,10 +973,10 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(workspace.dataset.plmActiveTab).toBe('parts');
     expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe('物料器件');
     expect(topBar.textContent).not.toContain('器件选型');
-    expect(topBar.textContent).toContain('参数化选型');
+    expect(topBar.textContent).not.toContain('参数化选型');
     expect(container.querySelectorAll('[aria-label="物料视图"] [role="tab"] svg')).toHaveLength(0);
     expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
-    expect(container.querySelector('#plmPartsSearch')).toBeTruthy();
+    expect(container.querySelector('[data-plm-parts-catalog="true"]')).toBeTruthy();
     expect(container.textContent).not.toContain('发起工程变更');
     const partsPrimaryBtns = container.querySelectorAll('button.cs-btn--primary');
     expect(partsPrimaryBtns).toHaveLength(1);
@@ -1035,7 +1073,9 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     await act(async () => {
       await Promise.resolve();
     });
-    expect(container.querySelectorAll('tr[data-plm-part-row]')).toHaveLength(3);
+    await waitFor(() =>
+      expect(container.querySelectorAll('table[aria-label="物料主数据"] tbody tr')).toHaveLength(3),
+    );
 
     // Switch back to 变更 and open New ECN drawer from topbar
     await act(async () => {
@@ -1111,14 +1151,52 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     const parts = bomRes.rows.map((r) => r.part!);
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            data: { items: parts, total: parts.length, page: 1, pageSize: 50, totalPages: 1 },
-          }),
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        const data = url.includes('plmPartsCatalogTree')
+          ? {
+              shortcuts: [
+                { key: 'all', label: '全部', count: parts.length },
+                { key: 'preferred_cbb', label: '优选/CBB', count: 1 },
+                { key: 'unclassified', label: '待清洗/未归类', count: 0 },
+              ],
+              groups: [],
+              treeCounts: { all: parts.length, preferred_cbb: 1, unclassified: 0 },
+            }
+          : url.includes('plmPartsUnifiedQuery')
+            ? {
+                rows: parts.map((p) => ({
+                  sap_code: p.sap,
+                  leaf: 'electronics_other',
+                  name: p.name,
+                  rev: p.rev,
+                  product_type: p.productType ?? '9005',
+                  product_group: p.productGroup ?? null,
+                  category: p.category,
+                  mpn: null,
+                  spec: p.spec,
+                  spec_normalized: null,
+                  reuse_grade: p.reuse,
+                  preferred_grade: null,
+                  lifecycle: p.lifecycle,
+                  has_bom: Boolean(p.hasBom),
+                  data_source: p.dataSource ?? 'sap_live',
+                  updated_at: p.updatedAt,
+                  reuse_count: 1,
+                  params: {},
+                })),
+                total: parts.length,
+                page: 1,
+                pageSize: 50,
+                treeCounts: { all: parts.length, preferred_cbb: 1, unclassified: 0 },
+                paramTemplates: [],
+              }
+            : { items: parts, total: parts.length, page: 1, pageSize: 50, totalPages: 1 };
+        return new Response(
+          JSON.stringify({ data }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
-      ),
+        );
+      }),
     );
 
     const onSelectPart = vi.fn();
@@ -1208,9 +1286,11 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(container.querySelector('[data-plm-table="parts"]')).toBeTruthy();
-    expect(container.querySelector('[data-plm-part-type-filter="true"]')).toBeTruthy();
-    expect(container.querySelectorAll('tr[data-plm-part-row]')).toHaveLength(3);
+    expect(container.querySelector('[data-plm-parts-catalog="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-plm-catalog-sidebar="true"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelectorAll('table[aria-label="物料主数据"] tbody tr')).toHaveLength(3),
+    );
   });
 });
 
