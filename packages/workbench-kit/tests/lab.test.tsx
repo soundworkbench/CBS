@@ -7,6 +7,7 @@ import { Lab } from '../lab/Lab'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  HTMLElement.prototype.scrollIntoView = vi.fn()
 })
 
 afterEach(() => {
@@ -25,10 +26,13 @@ function openLab(query: string) {
 }
 
 it.each([
-  ['foundation', '基础组件矩阵'],
-  ['sample-a', '仪器研发台账'],
-  ['sample-b', '销售商机看板'],
-  ['sample-c', '经营驾驶舱'],
+  ['foundation', '基础控件'],
+  ['collection', '数据集合'],
+  ['tree', '层级树表'],
+  ['board', '状态看板'],
+  ['metrics', '甘特与指标'],
+  ['compare', '对比与分诊'],
+  ['quote', '报价与图谱'],
 ])('renders %s from a dark compact deep link', (page, title) => {
   openLab(`page=${page}&theme=dark&density=compact`)
   expect(screen.getByRole('heading', { name: title })).toBeTruthy()
@@ -37,24 +41,54 @@ it.each([
   expect(document.documentElement.dataset.density).toBe('compact')
 })
 
+it('keeps the standards pages and links shared under the former page names working', () => {
+  openLab('page=guidelines')
+  expect(screen.getByRole('heading', { name: '体验红线' })).toBeTruthy()
+  cleanup()
+  for (const [query, title, page] of [
+    ['page=sample-a', '数据集合', 'collection'], ['page=sample-b', '状态看板', 'board'],
+    ['page=sample-c', '甘特与指标', 'metrics'], ['page=sample-a&view=tree', '层级树表', 'tree'],
+  ] as const) {
+    openLab(query)
+    expect(screen.getByRole('heading', { name: title })).toBeTruthy()
+    expect(new URLSearchParams(location.search).get('page')).toBe(page)
+    expect(location.search).not.toContain('view=')
+    cleanup()
+  }
+})
+
+it('lists six peer views under four sections and keeps the tree out of the collection header', () => {
+  openLab('page=collection')
+  const names = (label: string) => within(screen.getByRole('tablist', { name: label })).getAllByRole('tab').map(tab => tab.textContent)
+  expect(names('设计组件')).toEqual(['基础控件', '通用视图', '交互规范', '共享能力'])
+  expect(names('通用视图')).toEqual(['数据集合', '层级树表', '状态看板', '甘特与指标', '对比与分诊', '报价与图谱'])
+  expect(screen.queryByRole('button', { name: /BOM|产品目录/ })).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: '层级树表' }))
+  expect(screen.getByRole('treegrid')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /返回/ })).toBeNull()
+  fireEvent.click(screen.getByRole('tab', { name: '交互规范' }))
+  fireEvent.click(screen.getByRole('tab', { name: '通用视图' }))
+  expect(screen.getByRole('treegrid')).toBeTruthy()
+})
+
 it('normalizes unknown values and replaces settings without changing the mount point or other parameters', async () => {
   const user = userEvent.setup()
   openLab('page=unknown&theme=other&density=wide&run=1')
   const root = document.documentElement
-  expect(screen.getByText('基础组件矩阵')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '基础控件' })).toBeTruthy()
   expect(root.dataset.theme).toBe('light')
   expect(root.dataset.density).toBe('comfortable')
   const length = history.length
-  for (const name of ['深色', '紧凑', 'A · 项目台账']) {
+  for (const name of ['深色', '紧凑', '通用视图']) {
     await user.click(screen.getByRole('tab', { name }))
   }
   expect(history.length).toBe(length)
   expect(location.pathname).toBe('/kit-lab/')
   expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual({
-    page: 'sample-a', theme: 'dark', density: 'compact', run: '1',
+    page: 'collection', theme: 'dark', density: 'compact', run: '1',
   })
   expect(root.classList.contains('dark')).toBe(true)
-  expect(screen.getByText('仪器研发台账')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: '数据集合' })).toBeTruthy()
   await user.click(screen.getByRole('tab', { name: '浅色' }))
   expect(root.dataset.theme).toBe('light')
   expect(root.classList.contains('dark')).toBe(false)
@@ -75,7 +109,7 @@ it('opens and dismisses the foundation overlays at the root path', () => {
 
 it('navigates the filtered ledger in the drawer and keeps results in card mode', () => {
   openLab('page=sample-a')
-  expect(screen.getAllByRole('row')).toHaveLength(11)
+  expect(screen.getAllByRole('row')).toHaveLength(9)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '光学组' } })
   expect(screen.getAllByRole('row')).toHaveLength(4)
   fireEvent.click(screen.getByText('激光测距模块'))
@@ -127,10 +161,10 @@ it('moves opportunities through both board and drawer callbacks and recalculates
 
 it('creates a local opportunity in the first column', () => {
   openLab('page=sample-b')
-  fireEvent.click(screen.getByRole('button', { name: '新建商机' }))
-  fireEvent.change(screen.getByLabelText('商机名称'), { target: { value: '压力检测台' } })
+  fireEvent.click(screen.getByRole('button', { name: '新建记录' }))
+  fireEvent.change(screen.getByLabelText('记录名称'), { target: { value: '压力检测台' } })
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '36' } })
-  fireEvent.click(screen.getByRole('button', { name: '创建商机' }))
+  fireEvent.click(screen.getByRole('button', { name: '创建记录' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(within(screen.getByRole('region', { name: '需求确认' })).getByText('压力检测台')).toBeTruthy()
 })
@@ -146,7 +180,7 @@ it('renders the dashboard chart, table and a collapsible four-level blueprint', 
 
 it('shows all six months for four lines and updates the selected delivery note in sample C', () => {
   openLab('page=sample-c&theme=dark&density=compact')
-  const matrix = screen.getByRole('table', { name: '各产线月度交付与良率热力矩阵' })
+  const matrix = screen.getByRole('table', { name: '热力矩阵' })
   const table = within(matrix)
   expect(screen.getByRole('table', { name: '各产品线交付量' }).compareDocumentPosition(matrix)
     & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -167,12 +201,10 @@ it('announces ledger counts and keeps the project drawer reachable from the keyb
   const user = userEvent.setup()
   openLab('page=sample-a&theme=dark&density=compact')
   const count = screen.getByRole('status')
-  const reset = screen.getByRole<HTMLButtonElement>('button', { name: '重置' })
-  expect(count.textContent).toBe('10 / 10 项')
-  expect(reset.disabled).toBe(true)
+  expect(count.textContent).toBe('10 项')
+  expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索项目' }), { target: { value: 'rd-101' } })
   expect(count.textContent).toBe('1 / 10 项')
-  expect(reset.disabled).toBe(false)
   const project = screen.getByRole('button', { name: '激光测距模块' })
   expect(project.getAttribute('aria-haspopup')).toBe('dialog')
   project.focus()
@@ -180,8 +212,8 @@ it('announces ledger counts and keeps the project drawer reachable from the keyb
   expect(screen.getByRole('dialog', { name: '激光测距模块' })).toBeTruthy()
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('dialog')).toBeNull()
-  await user.click(reset)
-  expect(count.textContent).toBe('10 / 10 项')
+  await user.click(screen.getByRole('button', { name: '重置' }))
+  expect(count.textContent).toBe('10 项')
   fireEvent.click(screen.getByText('RD-102'))
   expect(screen.getByRole('dialog', { name: '微压差变送器' })).toBeTruthy()
 })
@@ -199,7 +231,7 @@ it('keeps the live field description connected when the project code becomes val
 
 it('limits ledger bulk actions to matching rows and clears selection on Escape or filter changes', () => {
   openLab('page=sample-a')
-  const all = screen.getByRole('checkbox', { name: '全选当前项目' })
+  const all = screen.getByRole('checkbox', { name: '全选本页' })
   fireEvent.click(screen.getByRole('checkbox', { name: '选择激光测距模块' }))
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(all.getAttribute('aria-checked')).toBe('mixed')
@@ -208,16 +240,18 @@ it('limits ledger bulk actions to matching rows and clears selection on Escape o
   fireEvent.keyDown(window, { key: 'Escape' })
   expect(all.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(all)
-  expect(screen.getByText('已选 10 项')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: /进行中/ }))
+  expect(screen.getByText('已选 8 项')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '状态' }))
+  fireEvent.click(screen.getByRole('option', { name: /进行中/ }))
   expect(screen.queryByRole('region', { name: '批量操作' })).toBeNull()
   expect(screen.getAllByRole('row')).toHaveLength(5)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '传感组' } })
-  expect(screen.getByRole('button', { name: /进行中.*2/, pressed: true })).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toBe('2 / 10 项')
   fireEvent.click(all)
   fireEvent.click(screen.getByRole('button', { name: '关注' }))
   fireEvent.click(screen.getByRole('button', { name: '重置' }))
-  expect(screen.getAllByRole('img', { name: '已关注' })).toHaveLength(2)
+  // The second one is on the next page.
+  expect(screen.getAllByRole('img', { name: '已关注' })).toHaveLength(1)
   fireEvent.click(all)
   fireEvent.click(screen.getByRole('button', { name: '取消关注' }))
   expect(screen.queryByRole('img', { name: '已关注' })).toBeNull()
@@ -258,7 +292,7 @@ it('uses the same delivery scale in both charts and aligns the totals with all n
 
 it('opens the sample modal with one actionable error and two editable attachments', () => {
   openLab('page=sample-b&modal=open&theme=dark&density=compact')
-  const dialog = within(screen.getByRole('dialog', { name: '新建商机' }))
+  const dialog = within(screen.getByRole('dialog', { name: '新建记录' }))
   const summary = within(dialog.getByRole('alert'))
   expect(summary.getAllByRole('listitem')).toHaveLength(1)
   const amount = dialog.getByRole('spinbutton', { name: '预计金额（万元）' })
@@ -271,7 +305,7 @@ it('opens the sample modal with one actionable error and two editable attachment
   expect(files.getAllByRole('listitem')).toHaveLength(1)
   fireEvent.change(amount, { target: { value: '28' } })
   expect(dialog.queryByRole('alert')).toBeNull()
-  fireEvent.click(dialog.getByRole('button', { name: '创建商机' }))
+  fireEvent.click(dialog.getByRole('button', { name: '创建记录' }))
   expect(location.search).not.toContain('modal=')
   expect(location.search).toContain('theme=dark')
   expect(location.search).toContain('density=compact')
@@ -286,14 +320,14 @@ it('discards the sample on cancel, then blocks blank titles and fractional amoun
   openLab('page=sample-b&modal=open')
   fireEvent.click(screen.getByRole('button', { name: '取消' }))
   expect(location.search).not.toContain('modal=')
-  fireEvent.click(screen.getByRole('button', { name: '新建商机' }))
+  fireEvent.click(screen.getByRole('button', { name: '新建记录' }))
   expect(screen.queryByRole('list', { name: '附件列表' })).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
-  const title = screen.getByLabelText<HTMLInputElement>('商机名称')
+  const title = screen.getByLabelText<HTMLInputElement>('记录名称')
   expect(title.value).toBe('')
   fireEvent.change(title, { target: { value: '   ' } })
   fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '1.5' } })
-  fireEvent.click(screen.getByRole('button', { name: '创建商机' }))
+  fireEvent.click(screen.getByRole('button', { name: '创建记录' }))
   expect(document.activeElement).toBe(title)
   expect(within(screen.getByRole('alert')).getAllByRole('listitem')).toHaveLength(2)
 })
@@ -310,7 +344,7 @@ it('adds and removes local files in the foundation example', () => {
 
 it('opens schedule details from task bars and milestones in the sample C roadmap', () => {
   openLab('page=sample-c&focus=gantt&theme=dark')
-  const region = screen.getByRole('region', { name: '2026 全年产品研发与交付路线图' })
+  const region = screen.getByRole('region', { name: '甘特时间轴' })
   expect(region.closest('[data-lab-section="gantt"]')).toBeTruthy()
   const chart = within(region)
   expect(region.querySelectorAll('[data-slot="gantt-bar"]')).toHaveLength(9)
@@ -385,12 +419,12 @@ it('opens the ledger detail link and keeps changes, mentions and drafts scoped t
 it('opens eight illustrated instruments from the card link and preserves the full filtered ledger', () => {
   openLab('page=sample-a&view=card&theme=dark&density=compact')
   expect(screen.getByRole('radio', { name: '卡片视图', checked: true })).toBeTruthy()
-  const catalog = screen.getByRole('list', { name: '仪器目录' })
+  const catalog = screen.getByRole('list', { name: '项目卡片' })
   const cards = within(catalog).getAllByRole('article')
   expect(cards).toHaveLength(8)
   const images = cards.map(card => {
     expect(card.querySelector('[data-slot="visual-thumbnail-media"] [data-slot="status-pill"]')?.textContent)
-      .toMatch(/^(在售|试产)$/)
+      .toMatch(/^(进行中|待评审|已完成|已暂停)$/)
     expect(card.querySelector('[data-slot="visual-thumbnail-subtitle"]')).toBeNull()
     expect(card.querySelector('[data-slot="visual-thumbnail-summary"]')).toBeNull()
     expect(card.textContent?.match(/RD-\d+/g)).toHaveLength(1)
@@ -413,7 +447,7 @@ it('opens eight illustrated instruments from the card link and preserves the ful
   expect(screen.getByText('光谱采集终端')).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '光学组' } })
   expect(within(catalog).getAllByRole('article')).toHaveLength(3)
-  expect(screen.queryByRole('navigation', { name: '仪器目录分页' })).toBeNull()
+  expect(screen.queryByRole('navigation', { name: '项目分页' })).toBeNull()
   fireEvent.click(screen.getByRole('radio', { name: '列表视图' }))
   expect(location.search).not.toContain('view=')
   expect(screen.getAllByRole('row')).toHaveLength(4)
@@ -452,7 +486,7 @@ it('pages through pending groups and confirms only the quantified group', () => 
 
 it('shows the four review checks and the expanded rejection reason below the pipeline', () => {
   openLab('page=sample-b&theme=dark&density=compact')
-  const panel = screen.getByRole('region', { name: '商务与技术评审签核' })
+  const panel = screen.getByRole('region', { name: '评审签核' })
   expect(panel.closest('[data-lab-section="signoff"]')).toBeTruthy()
   const check = within(panel)
   expect(check.getAllByRole('combobox')).toHaveLength(4)
@@ -463,7 +497,7 @@ it('shows the four review checks and the expanded rejection reason below the pip
 
 it('validates monthly targets and recalculates the quarter in sample C', () => {
   openLab('page=sample-c')
-  const table = screen.getByRole('table', { name: '季度目标行内微调表' })
+  const table = screen.getByRole('table', { name: '行内编辑表' })
   expect(table.closest('[data-lab-section="editable-table"]')).toBeTruthy()
   const row = within(within(table).getByText('光学测量').closest('tr')!)
   expect(row.getByText('126')).toBeTruthy()
@@ -483,7 +517,9 @@ it('validates monthly targets and recalculates the quarter in sample C', () => {
 it('edits the project in place and removes it from the filtered selection when its status changes', async () => {
   const user = userEvent.setup()
   openLab('page=sample-a')
-  await user.click(screen.getByRole('button', { name: /进行中/ }))
+  await user.click(screen.getByRole('button', { name: '状态' }))
+  await user.click(screen.getByRole('option', { name: /进行中/ }))
+  await user.keyboard('{Escape}')
   await user.click(screen.getByRole('checkbox', { name: '选择激光测距模块' }))
   expect(screen.getByText('逾期 1 天')).toBeTruthy()
   await user.click(screen.getByRole('button', { name: '修改激光测距模块状态' }))
@@ -545,9 +581,9 @@ it('keeps checked call actions across filters and prepends new follow-ups in the
   expect(within(timeline).getByRole('region', { name: '通话 AI 纪要' })).toBeTruthy()
 })
 
-it('opens the BOM tree directly, drills into a change and returns to the ledger', () => {
+it('opens the BOM tree directly, drills into a change and filters without losing the ancestors', () => {
   openLab('view=tree&density=compact')
-  const tree = screen.getByRole('treegrid', { name: '产品目录与 BOM 结构' })
+  const tree = screen.getByRole('treegrid', { name: '层级物料' })
   expect(tree.querySelectorAll('[data-diff]')).toHaveLength(2)
   const line = within(tree).getByText('过程测量仪器').closest('tr')!
   expect(within(line).getByText('8,100.00')).toBeTruthy()
@@ -557,19 +593,21 @@ it('opens the BOM tree directly, drills into a change and returns to the ledger'
   fireEvent.click(screen.getByText('隔离采集板'))
   expect(within(screen.getByRole('dialog')).getByText('DP-24')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '关闭' }))
-  fireEvent.click(screen.getByRole('button', { name: '返回项目台账' }))
-  expect(location.search).not.toContain('view=tree')
-  fireEvent.click(screen.getByRole('button', { name: '产品目录与 BOM' }))
-  expect(location.search).toContain('view=tree')
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索物料' }), { target: { value: 'RT-42' } })
+  expect(within(tree).getAllByRole('row').slice(1).map(row => row.getAttribute('aria-level'))).toEqual(['1', '2', '3', '4'])
+  expect(within(tree).getByText('温度检测')).toBeTruthy()
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '微差压' } })
+  expect(screen.getByRole('status').textContent).toBe('3 / 5 项')
+  expect(location.search).toContain('page=tree')
 })
 
 it('compares microphone models and scopes each simulated action to the selected review', () => {
-  openLab('page=foundation&theme=dark&density=compact')
-  const matrix = within(screen.getByRole('table', { name: '麦克风声学参数对比' }))
+  openLab('page=compare&theme=dark&density=compact')
+  const matrix = within(screen.getByRole('table', { name: '横向对比矩阵' }))
   expect(matrix.getByText('连接方式')).toBeTruthy()
   fireEvent.click(screen.getByRole('switch', { name: '仅看差异项' }))
   expect(matrix.queryByText('连接方式')).toBeNull()
-  const inbox = within(screen.getByRole('region', { name: '样机异常与冲突' }))
+  const inbox = within(screen.getByRole('region', { name: '分栏收件箱' }))
   fireEvent.click(inbox.getByRole('button', { name: '转交' }))
   expect(inbox.getByRole('status').textContent).toContain('QA-041 已转交')
   fireEvent.click(inbox.getByRole('button', { name: /A30 指向性标注冲突/ }))
@@ -579,12 +617,12 @@ it('compares microphone models and scopes each simulated action to the selected 
 })
 
 it('recalculates the acoustic quote and highlights the selected module in the lab', () => {
-  openLab('page=foundation&theme=dark&density=compact')
-  const quote = within(screen.getByRole('region', { name: '多通道声学测试系统报价明细' }))
+  openLab('page=quote&theme=dark&density=compact')
+  const quote = within(screen.getByRole('region', { name: '行内报价明细' }))
   expect(quote.getByText('¥ 33,900.00')).toBeTruthy()
   fireEvent.change(quote.getByLabelText('第 2 行数量'), { target: { value: '4' } })
   expect(quote.getByText('¥ 28,815.00')).toBeTruthy()
-  const graph = within(screen.getByRole('region', { name: '产品型号与传感器 CBB 关系图谱' }))
+  const graph = within(screen.getByRole('region', { name: '关系图谱' }))
   fireEvent.click(graph.getByRole('button', { name: /同步采集模组/ }))
   expect(graph.getByRole('button', { name: /多通道声学测试系统/ }).dataset.highlighted).toBe('true')
   expect(graph.getByRole('button', { name: /电容式拾音单元/ }).dataset.highlighted).toBe('true')

@@ -30,17 +30,42 @@ export interface WorkbenchFacetedFilterProps {
   className?: string
 }
 
-export function WorkbenchFacetedFilter({
+/** Option list shared by every facet popover. */
+export function FacetOptions({
   title, options, value, onChange, searchable = options.length > 6,
-  searchPlaceholder = '搜索…', emptyLabel = '没有匹配项', clearLabel = '清空已选', disabled, className,
-}: WorkbenchFacetedFilterProps) {
+  searchPlaceholder = '搜索…', emptyLabel = '没有匹配项', clearLabel = '清空已选',
+}: Omit<WorkbenchFacetedFilterProps, 'disabled' | 'className'>) {
+  return <>
+    <Command label={title} loop tabIndex={searchable ? -1 : 0}>
+      {searchable && <CommandInput data-slot="input" placeholder={searchPlaceholder} aria-label={searchPlaceholder} />}
+      <CommandList label={title}>
+        <CommandEmpty>{emptyLabel}</CommandEmpty>
+        {options.map(({ value: key, label, count, icon: Icon }) => {
+          const checked = value.includes(key)
+          return <CommandItem key={key} value={':' + key} keywords={[label]} aria-checked={checked}
+            onSelect={() => onChange(checked ? value.filter(item => item !== key) : [...value, key])}>
+            <span className="sw-facet-check" aria-hidden>{checked && <Check size={13} />}</span>
+            {Icon && ('props' in Icon ? Icon : <Icon size={15} aria-hidden />)}
+            {label}
+            {count != null && <span className="sw-facet-count">{count}</span>}
+          </CommandItem>
+        })}
+      </CommandList>
+    </Command>
+    {value.length > 0 && <div className="sw-facet-clear">
+      <Button size="sm" variant="ghost" onClick={() => onChange([])}>{clearLabel}</Button>
+    </div>}
+  </>
+}
+
+export function WorkbenchFacetedFilter({ disabled, className, ...facet }: WorkbenchFacetedFilterProps) {
+  const { title, options, value } = facet
   const menu = useMenuState(disabled)
-  const selected = new Set(value)
-  const selectedItems = [...selected]
+  const selectedItems = [...new Set(value)]
   const labelFor = (key: string) => options.find(item => item.value === key)?.label ?? key
   return <Popover {...menu}>
     <PopoverTrigger asChild>
-      <Button size="sm" variant="outline" disabled={disabled} data-active={selected.size > 0}
+      <Button size="sm" variant="outline" disabled={disabled} data-active={selectedItems.length > 0}
         className={cn('sw-facet-trigger', className)}>
         {title}
         {selectedItems.length > 0 && <>
@@ -53,25 +78,7 @@ export function WorkbenchFacetedFilter({
       </Button>
     </PopoverTrigger>
     <PopoverContent align="start" aria-label={title} className="sw-combobox sw-facet-menu">
-      <Command label={title} loop tabIndex={searchable ? -1 : 0}>
-        {searchable && <CommandInput data-slot="input" placeholder={searchPlaceholder} aria-label={searchPlaceholder} />}
-        <CommandList label={title}>
-          <CommandEmpty>{emptyLabel}</CommandEmpty>
-          {options.map(({ value: key, label, count, icon: Icon }) => {
-            const checked = selected.has(key)
-            return <CommandItem key={key} value={':' + key} keywords={[label]} aria-checked={checked}
-              onSelect={() => onChange(checked ? value.filter(item => item !== key) : [...value, key])}>
-              <span className="sw-facet-check" aria-hidden>{checked && <Check size={13} />}</span>
-              {Icon && ('props' in Icon ? Icon : <Icon size={15} aria-hidden />)}
-              {label}
-              {count != null && <span className="sw-facet-count">{count}</span>}
-            </CommandItem>
-          })}
-        </CommandList>
-      </Command>
-      {selected.size > 0 && <div className="sw-facet-clear">
-        <Button size="sm" variant="ghost" onClick={() => onChange([])}>{clearLabel}</Button>
-      </div>}
+      <FacetOptions {...facet} />
     </PopoverContent>
   </Popover>
 }
@@ -99,7 +106,8 @@ export function WorkbenchColumnToggle({
     onChange(result)
   }
   return <DropdownMenu {...menu}>
-    <DropdownMenuTrigger asChild>
+    {/* Keep the button slot, which carries the shared control styles. */}
+    <DropdownMenuTrigger asChild data-slot="button">
       <Button variant="outline" size="sm" disabled={disabled} className={className}>
         <SlidersHorizontal size={15} aria-hidden />{label}
       </Button>

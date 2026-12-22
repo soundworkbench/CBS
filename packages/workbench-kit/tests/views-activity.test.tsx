@@ -8,6 +8,7 @@ import { Ledger } from '../lab/Ledger'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  HTMLElement.prototype.scrollIntoView = vi.fn()
 })
 
 afterEach(() => {
@@ -84,9 +85,10 @@ it('restores a saved query and carries the filters across ledger presentation mo
   render(<Ledger />)
   const search = screen.getByRole<HTMLInputElement>('searchbox')
   fireEvent.change(search, { target: { value: '传感组' } })
-  fireEvent.click(screen.getByRole('button', { name: /进行中/ }))
-  fireEvent.click(screen.getByRole('button', { name: '保存当前视图' }))
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: '传感器研发' } })
+  fireEvent.click(screen.getByRole('button', { name: '状态' }))
+  fireEvent.click(screen.getByRole('option', { name: /进行中/ }))
+  fireEvent.click(screen.getByRole('button', { name: '保存视图' }))
+  fireEvent.change(screen.getByRole('textbox', { name: '视图名称' }), { target: { value: '传感器研发' } })
   fireEvent.click(screen.getByRole('button', { name: '保存' }))
   fireEvent.click(screen.getByRole('button', { name: '重置' }))
   expect(search.value).toBe('')
@@ -96,9 +98,9 @@ it('restores a saved query and carries the filters across ledger presentation mo
   expect(screen.getByRole('status').textContent).toBe('2 / 10 项')
   fireEvent.click(screen.getByRole('radio', { name: '列表视图' }))
   expect(screen.getAllByRole('row')).toHaveLength(3)
-  fireEvent.click(screen.getByRole('button', { name: /风险预警/ }))
-  expect(search.value).toBe('传感组')
-  expect(screen.getByText('没有匹配的项目')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /逾期与风险/ }))
+  expect(search.value).toBe('')
+  expect(screen.getAllByRole('row')).toHaveLength(3)
 })
 
 it('keeps the draft through type changes, rejects whitespace and emits a timeline item with follow-up tags', async () => {
