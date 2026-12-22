@@ -1011,7 +1011,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(container.querySelectorAll('button.cs-btn--primary')).toHaveLength(1);
 
     // P1-2 regression: typing a search term on 变更 MUST NOT silently filter EBOM or 物料 after tab switch
-    const changeSearch = container.querySelector<HTMLInputElement>('#plmChangeSearch')!;
+    const changeSearch = container.querySelector<HTMLInputElement>('[data-plm-ecn-filter] input[type="search"]')!;
     expect(changeSearch).toBeTruthy();
     const nativeInputSetter = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
