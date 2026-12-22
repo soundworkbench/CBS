@@ -4,19 +4,21 @@ import { vaultVisibility } from './vault-access';
 import { readPartFacets, invalidatePartFacets } from './parts-facet-cache';
 import { approvedSearch, projectPage, statusClause } from '../part-catalog/projection';
 import type { Database } from '@nocobase/database';
-import type {
-  PlmAvlSupplier,
-  PlmCadFile,
-  PlmCreatePartInput,
-  PlmPart,
-  PlmPartDetailResponse,
-  PlmPartShape,
-  PlmPartsFacets,
-  PlmPartsFilter,
-  PlmPartsListResponse,
-  PlmProductTypeFacet,
-  PlmRevisionEntry,
-  PlmUpdatePartPatch,
+import {
+  NON_CLEANSABLE_PRODUCT_TYPES,
+  type PlmAvlSupplier,
+  type PlmCadFile,
+  type PlmCleansingSummary,
+  type PlmCreatePartInput,
+  type PlmPart,
+  type PlmPartDetailResponse,
+  type PlmPartShape,
+  type PlmPartsFacets,
+  type PlmPartsFilter,
+  type PlmPartsListResponse,
+  type PlmProductTypeFacet,
+  type PlmRevisionEntry,
+  type PlmUpdatePartPatch,
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
 import { isPostgresDb, runPgSelect } from '../sap-plm-service';
@@ -36,8 +38,10 @@ import { getWhereUsed, type GetWhereUsedOptions } from './bom-where-used-service
 
 // ==================== Scalable Paginated Parts Search ====================
 
+const NON_CLEANSABLE_SET = new Set<string>(NON_CLEANSABLE_PRODUCT_TYPES);
+
 async function loadGlobalFacets(db: Database): Promise<PlmPartsFacets> {
-  const [types, headers] = await Promise.all([
+  const [types, headers, specStats] = await Promise.all([
     runPgSelect<{ code: string; count: number; sap_live_parts: number; seed_parts: number }>(
       db,
       `SELECT COALESCE(NULLIF(UPPER(TRIM(product_type)), ''), 'OTHER') AS code,
@@ -47,12 +51,61 @@ async function loadGlobalFacets(db: Database): Promise<PlmPartsFacets> {
        FROM rd_plm_parts GROUP BY 1`,
     ),
     runPgSelect<{ total: number }>(db, 'SELECT COUNT(*)::int AS total FROM rd_plm_bom_headers'),
+    runPgSelect<{
+      approved: number;
+      external_draft: number;
+      pending_review: number;
+      conflict: number;
+    }>(
+      db,
+      `SELECT
+         COUNT(DISTINCT p.sap_code) FILTER (
+           WHERE s.cleansing_status = 'approved'
+             AND NOT EXISTS (
+               SELECT 1 FROM rd_plm_part_specs d
+               WHERE d.sap_code = p.sap_code
+                 AND d.superseded_at IS NULL
+                 AND d.cleansing_status IN ('pending_review', 'external_draft', 'conflict')
+             )
+         )::int AS approved,
+         COUNT(DISTINCT p.sap_code) FILTER (WHERE s.cleansing_status = 'external_draft')::int AS external_draft,
+         COUNT(DISTINCT p.sap_code) FILTER (WHERE s.cleansing_status = 'pending_review')::int AS pending_review,
+         COUNT(DISTINCT p.sap_code) FILTER (WHERE s.cleansing_status = 'conflict')::int AS conflict
+       FROM rd_plm_parts p
+       JOIN rd_plm_part_specs s ON s.sap_code = p.sap_code AND s.superseded_at IS NULL
+       WHERE UPPER(COALESCE(p.product_type, '')) <> ALL($1::text[])`,
+      [[...NON_CLEANSABLE_PRODUCT_TYPES]],
+    ).catch(() => []),
   ]);
+
+  let cleansableTotal = 0;
+  let excludedTotal = 0;
+  for (const row of types) {
+    const cnt = Number(row.count);
+    if (NON_CLEANSABLE_SET.has(row.code)) excludedTotal += cnt;
+    else cleansableTotal += cnt;
+  }
+  const st = specStats[0];
+  const approved = Number(st?.approved ?? 0);
+  const externalDraft = Number(st?.external_draft ?? 0);
+  const pendingReview = Number(st?.pending_review ?? 0);
+  const conflict = Number(st?.conflict ?? 0);
+  const cleansingSummary: PlmCleansingSummary = {
+    cleansableTotal,
+    excludedTotal,
+    approved,
+    externalDraft,
+    pendingReview,
+    conflict,
+    pending: Math.max(0, cleansableTotal - approved - externalDraft - pendingReview - conflict),
+  };
+
   return {
     productTypes: formatProductTypeFacets(types),
     sapLiveParts: types.reduce((sum, row) => sum + Number(row.sap_live_parts), 0),
     seedParts: types.reduce((sum, row) => sum + Number(row.seed_parts), 0),
     totalBomHeaders: Number(headers[0]?.total ?? 0),
+    cleansingSummary,
   };
 }
 
@@ -67,8 +120,18 @@ export async function listParts(
   const q = (filter.q ?? '').trim();
   const productType = (filter.productType ?? '').trim().toUpperCase();
   const types = productType && productType !== 'ALL' ? productType.split(',') : [];
+  const excludeProductType = (filter.excludeProductTypes ?? '').trim().toUpperCase();
+  const excludeTypes = excludeProductType
+    ? excludeProductType.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
   const statuses = filter.cleansingStatus ? filter.cleansingStatus.split(',') : [];
-  if (types.length > 100 || types.some(type => !type || type.length > 80) || statuses.length > 3) {
+  if (
+    types.length > 100 ||
+    types.some(type => !type || type.length > 80) ||
+    excludeTypes.length > 100 ||
+    excludeTypes.some(type => !type || type.length > 80) ||
+    statuses.length > 6
+  ) {
     throw new PlmServiceError('INVALID_INPUT', 400, '物料筛选条件无效');
   }
   const statusClauses = statuses.map(statusClause);
@@ -96,6 +159,10 @@ export async function listParts(
     if (types.length) {
       params.push(types);
       clauses.push(`UPPER(COALESCE(product_type, '')) = ANY($${params.length}::text[])`);
+    }
+    if (excludeTypes.length) {
+      params.push(excludeTypes);
+      clauses.push(`UPPER(COALESCE(product_type, '')) <> ALL($${params.length}::text[])`);
     }
     if (productGroup) {
       params.push(productGroup);
@@ -141,6 +208,9 @@ export async function listParts(
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const orderBySql = statuses.length > 0
+      ? `ORDER BY EXISTS (SELECT 1 FROM rd_plm_part_specs s WHERE s.sap_code = rd_plm_parts.sap_code AND s.superseded_at IS NULL AND s.cleansing_status <> 'pending') DESC, COALESCE(has_bom, false) DESC, sap_code ASC`
+      : `ORDER BY COALESCE(has_bom, false) DESC, sap_code ASC`;
     const pageParams = [...params, pageSize, offset];
 
     const [countRows, pageRows, facets] = await Promise.all([
@@ -154,7 +224,7 @@ export async function listParts(
            base_unit, plants_json, sap_changed_at, data_source, has_bom, avl_json,
            used_in_json, history_json, "updatedAt"
          FROM rd_plm_parts ${whereSql}
-         ORDER BY COALESCE(has_bom, false) DESC, sap_code ASC
+         ${orderBySql}
          LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
         pageParams,
       ),
@@ -231,6 +301,7 @@ export async function listParts(
   const qLower = q.toLowerCase();
   const filtered = allParts.filter((part) => {
     if (types.length && !types.includes((part.productType ?? '').toUpperCase())) return false;
+    if (excludeTypes.length && excludeTypes.includes((part.productType ?? '').toUpperCase())) return false;
     if (productGroup && (part.productGroup ?? '') !== productGroup) return false;
     if (dataSource && part.dataSource !== dataSource) return false;
     if (tool && tool !== 'ALL') {

@@ -25,13 +25,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type {
-  PlmBomEnrichedRow,
-  PlmBomResponse,
-  PlmBomSummaryCard,
-  PlmPart,
-  PlmPartsFilter,
-  PlmPartsListResponse,
+import {
+  NON_CLEANSABLE_PRODUCT_TYPES,
+  type PlmBomEnrichedRow,
+  type PlmBomResponse,
+  type PlmBomSummaryCard,
+  type PlmPart,
+  type PlmPartsFilter,
+  type PlmPartsListResponse,
 } from '../../shared/plm/index.js';
 import type { BomLinkedDocsEntry } from '../../shared/product-workbench/types';
 import { fetchPlmParts } from './plmApi.js';
@@ -406,7 +407,7 @@ export function PlmBomTree({
   const [partsInputQuery, setPartsInputQuery] = useState<string>('');
   const [debouncedPartsQuery, setDebouncedPartsQuery] = useState<string>('');
   const [partFacets, setPartFacets] = useState(() =>
-    cleansingMode ? { ...emptyFacets, cleansing: ['pending'] } : emptyFacets);
+    cleansingMode ? { ...emptyFacets, cleansing: ['review', 'pending'] } : emptyFacets);
   const hasPartFacets = Object.values(partFacets).some(values => values.length > 0);
   const changeFacet = (key: keyof typeof partFacets) => (values: string[]) => {
     setPartFacets(prev => ({ ...prev, [key]: values }));
@@ -456,10 +457,11 @@ export function PlmBomTree({
     if (cleansing.length) filter.cleansingStatus = cleansing.join(',');
     if (debouncedPartsQuery) filter.q = debouncedPartsQuery;
     if (types.length) filter.productType = types.join(',');
+    else if (cleansingMode) filter.excludeProductTypes = NON_CLEANSABLE_PRODUCT_TYPES.join(',');
     if (bom.length === 1) filter.hasBom = bom[0] === 'yes';
     if (sources.length === 1) filter.dataSource = sources[0] === 'seed' ? 'seed' : 'sap_live';
     try {
-      const first = !hasPartFacets && !debouncedPartsQuery && partsPage === 1;
+      const first = !cleansingMode && !hasPartFacets && !debouncedPartsQuery && partsPage === 1;
       const res = await pages.parts.refresh(first ? viewer : undefined, () => fetchPlmParts(filter));
       if (seq !== partsReqSeqRef.current) return;
       setPartsData(res);
@@ -471,7 +473,7 @@ export function PlmBomTree({
         setPartsLoading(false);
       }
     }
-  }, [debouncedPartsQuery, partFacets, hasPartFacets, partsPage, viewer]);
+  }, [cleansingMode, debouncedPartsQuery, partFacets, hasPartFacets, partsPage, viewer]);
 
   useEffect(() => {
     if (viewMode !== 'parts' || partsSubMode === 'parametric') return;
@@ -1044,6 +1046,7 @@ export function PlmBomTree({
           <PlmPartsMasterTable
             cleansingMode={cleansingMode}
             cleansing={partFacets.cleansing}
+            cleansingSummary={partsData?.facets?.cleansingSummary}
             onCleansing={changeFacet('cleansing')}
             hasActiveFilters={hasPartFacets || !!partsInputQuery}
             onReset={() => {

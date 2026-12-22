@@ -12,6 +12,9 @@ export function statusClause(status: string) {
   if (status === 'review') return review;
   if (status === 'approved') return `NOT ${review} AND EXISTS (${active} AND s.cleansing_status='approved')`;
   if (status === 'pending') return `NOT EXISTS (${active} AND s.cleansing_status<>'pending')`;
+  if (status === 'external_draft') return `EXISTS (${active} AND s.cleansing_status='external_draft')`;
+  if (status === 'pending_review') return `EXISTS (${active} AND s.cleansing_status='pending_review')`;
+  if (status === 'conflict') return `EXISTS (${active} AND s.cleansing_status='conflict')`;
   return fail(400,'INVALID_STATUS','清洗状态无效');
 }
 
@@ -20,6 +23,8 @@ export async function projectPage(db: Database, parts: PlmPart[]) {
   if (!parts.length) return;
   const rows = await runPgSelect(db, `SELECT p.sap_code,a.spec_normalized,d.cleansing_status,
     d.id AS draft_id,d.lock_version,d.cleansing_confidence,
+    d.spec_normalized AS draft_spec_normalized,d.cleansing_source AS draft_source,
+    COALESCE(jsonb_array_length(d.conflicts_json), 0)::int AS draft_conflicts_count,
     (SELECT i.id || '-' || i.lock_version FROM rd_plm_part_images i
       WHERE i.sap_code=p.sap_code AND i.deleted_at IS NULL ORDER BY i.is_primary DESC,i.sort_order,i.id LIMIT 1) AS image_revision
     FROM rd_plm_parts p LEFT JOIN rd_plm_part_specs a ON a.sap_code=p.sap_code
@@ -36,7 +41,12 @@ export async function projectPage(db: Database, parts: PlmPart[]) {
     part.specNormalized = row.spec_normalized ?? undefined;
     part.cleansingStatus = row.cleansing_status ?? (row.spec_normalized ? 'approved' : 'pending');
     if (row.draft_id) part.specDraft = {
-      id: Number(row.draft_id), expected_lock_version: row.lock_version, confidence: row.cleansing_confidence,
+      id: Number(row.draft_id),
+      expected_lock_version: row.lock_version,
+      confidence: row.cleansing_confidence,
+      specNormalized: row.draft_spec_normalized ?? undefined,
+      source: row.draft_source ?? undefined,
+      conflictsCount: Number(row.draft_conflicts_count ?? 0),
     };
   }
 }

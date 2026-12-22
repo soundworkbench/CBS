@@ -68,7 +68,14 @@ export interface PlmPart {
   hasImage?: boolean;
   imageRevision?: string;
   cleansingStatus?: 'pending' | 'pending_review' | 'external_draft' | 'conflict' | 'approved';
-  specDraft?: { id: number; expected_lock_version: number; confidence: number };
+  specDraft?: {
+    id: number;
+    expected_lock_version: number;
+    confidence: number;
+    specNormalized?: string;
+    source?: string;
+    conflictsCount?: number;
+  };
   unit: string;
   productType?: string;
   productGroup?: string;
@@ -87,8 +94,21 @@ export interface PlmPart {
 
 // ==================== Parts Query, Facets & Mutations ====================
 
+export const NON_CLEANSABLE_PRODUCT_TYPES = [
+  '9001',
+  '9002',
+  '9003',
+  '9004',
+  '9006',
+  '9011',
+  '9012',
+  'FERT',
+  'SERV',
+] as const;
+
 export interface PlmPartsFilter {
   cleansingStatus?: string;
+  excludeProductTypes?: string;
   q?: string;
   productType?: string;
   productGroup?: string;
@@ -120,11 +140,22 @@ export interface PlmProductTypeFacet {
   count: number;
 }
 
+export interface PlmCleansingSummary {
+  cleansableTotal: number;
+  excludedTotal: number;
+  approved: number;
+  externalDraft: number;
+  pendingReview: number;
+  conflict: number;
+  pending: number;
+}
+
 export interface PlmPartsFacets {
   productTypes: PlmProductTypeFacet[];
   sapLiveParts: number;
   seedParts: number;
   totalBomHeaders: number;
+  cleansingSummary?: PlmCleansingSummary;
 }
 
 export interface PlmPartsListResponse {

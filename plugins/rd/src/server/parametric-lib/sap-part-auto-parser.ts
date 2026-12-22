@@ -5,7 +5,13 @@ import type {
   SapPartParseResult,
 } from '../../shared/parametric-lib/index';
 import { PARAM_CATEGORY_NAME_MAP } from './catalog-seed';
-import { formatSiValue, parseSiValue } from './si-unit-parser';
+import {
+  decodeStructuredMpn,
+  parseFastenerParams,
+  parseNonElectronicParams,
+  type DecodedMpnResult,
+} from './mpn-decoders';
+import { parseSiValue } from './si-unit-parser';
 
 /**
  * Deterministic, ReDoS-safe SAP Part Name & MPN Auto-Parser.
@@ -38,70 +44,18 @@ const MFR_DICTIONARY: ReadonlyArray<{ pattern: RegExp; canonical: string }> = [
   { pattern: /TE CONNECTIVITY|泰科/i, canonical: 'TE Connectivity' },
 ];
 
-// UNI-ROYAL RoyalOhm standard SMD resistor code:
-// e.g. `0805W8F6804T5E` -> pkg=0805, watt=W8 (1/8W), tol=F (±1%), res=6804 (680*10^4 = 6.8MΩ)
-const UNIROYAL_RESISTOR_MPN_RE =
-  /\b(0201|0402|0603|0805|1206|1210|2010|2512)(W[8423AG]|S[234]|1W|07|WM|WJ)([BDFGJK])([0-9R]{3,4})([A-Z0-9]{1,4})?\b/i;
+const SMD_PACKAGE_RE = /(?<![A-Za-z0-9])(0201|0402|0603|0805|1206|1210|1812|2010|2512)(?![A-Za-z0-9])/;
 
-const UNIROYAL_WATTAGE_MAP: Readonly<Record<string, { w: number; display: string }>> = {
-  WM: { w: 0.05, display: '1/20W' },
-  WG: { w: 0.0625, display: '1/16W' },
-  WA: { w: 0.1, display: '1/10W' },
-  W8: { w: 0.125, display: '1/8W' },
-  W4: { w: 0.25, display: '1/4W' },
-  W3: { w: 0.333, display: '1/3W' },
-  W2: { w: 0.5, display: '1/2W' },
-  '07': { w: 0.75, display: '3/4W' },
-  '1W': { w: 1, display: '1W' },
-  S4: { w: 0.25, display: '1/4W' },
-  S3: { w: 0.333, display: '1/3W' },
-  S2: { w: 0.5, display: '1/2W' },
-};
-
-const TOLERANCE_CODE_MAP: Readonly<Record<string, { pct: number; display: string }>> = {
-  B: { pct: 0.1, display: '±0.1%' },
-  D: { pct: 0.5, display: '±0.5%' },
-  F: { pct: 1, display: '±1%' },
-  G: { pct: 2, display: '±2%' },
-  J: { pct: 5, display: '±5%' },
-  K: { pct: 10, display: '±10%' },
-};
-
-const SMD_PACKAGE_RE = /\b(0201|0402|0603|0805|1206|1210|1812|2010|2512)\b/;
-
-function decodeEiaResistanceCode(codeRaw: string): number | null {
-  const code = codeRaw.toUpperCase();
-  if (/^0+$/.test(code)) return 0;
-  if (code.includes('R')) {
-    const num = Number(code.replace('R', '.'));
-    return Number.isFinite(num) ? num : null;
-  }
-  if (/^\d{4}$/.test(code)) {
-    const sig = Number(code.slice(0, 3));
-    const exp = Number(code[3]);
-    const val = sig * 10 ** exp;
-    return Number.isFinite(val) ? Number(val.toPrecision(12)) : null;
-  }
-  if (/^\d{3}$/.test(code)) {
-    const sig = Number(code.slice(0, 2));
-    const exp = Number(code[2]);
-    const val = sig * 10 ** exp;
-    return Number.isFinite(val) ? Number(val.toPrecision(12)) : null;
-  }
-  return null;
-}
-
-function detectManufacturer(text: string): string | null {
+function detectManufacturer(text: string, decoded: DecodedMpnResult | null): string | null {
   for (const item of MFR_DICTIONARY) {
     if (item.pattern.test(text)) return item.canonical;
   }
-  return null;
+  return decoded?.mfr ?? null;
 }
 
-function detectMpn(text: string, explicitMpn?: string): string | null {
+function detectMpn(text: string, decoded: DecodedMpnResult | null, explicitMpn?: string): string | null {
   if (explicitMpn && explicitMpn.trim()) return explicitMpn.trim();
-  const uniMatch = UNIROYAL_RESISTOR_MPN_RE.exec(text);
-  if (uniMatch) return uniMatch[0].toUpperCase();
+  if (decoded) return decoded.mpn;
 
   // Preserve punctuation inside ordering codes, stripping only known SAP labels.
   for (const token of text.match(/[a-z0-9]+(?:[._+/-][a-z0-9]+)*/gi) ?? []) {
@@ -128,7 +82,7 @@ function detectMpn(text: string, explicitMpn?: string): string | null {
   return null;
 }
 
-function detectCategory(text: string, hint?: string): ParamCategoryCode | null {
+function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: string): ParamCategoryCode | null {
   if (hint && PARAM_CATEGORY_NAME_MAP[hint]) {
     return hint as ParamCategoryCode;
   }
@@ -136,14 +90,16 @@ function detectCategory(text: string, hint?: string): ParamCategoryCode | null {
 
   if (/mems\s*拾音器|硅麦|拾音器|microphone|\bmic\b/i.test(text)) return 'mems_mic';
   if (/换能器|超声探头|超声波传感器|压电陶瓷|transducer/i.test(text)) return 'acoustic_transducer';
-  if (/贴片电阻|厚膜电阻|薄膜电阻|电阻|resistor/i.test(text) || UNIROYAL_RESISTOR_MPN_RE.test(text)) {
+  if (/贴片电阻|厚膜电阻|薄膜电阻|电阻|resistor/i.test(text) || decoded?.category === 'resistor_smd') {
     return 'resistor_smd';
   }
   if (/电解电容|铝电解|固态电容|钽电容|超级电容/i.test(text)) return 'capacitor_elec';
-  if (/贴片电容|mlcc|陶瓷电容|独石电容|电容|capacitor/i.test(text)) return 'capacitor_mlcc';
+  if (/贴片电容|mlcc|陶瓷电容|独石电容|电容|capacitor/i.test(text) || decoded?.category === 'capacitor_mlcc') {
+    return 'capacitor_mlcc';
+  }
   if (/磁珠|电感|inductor|ferrite|\d+(?:\.\d+)?[unm]h\b|\d+r@100mhz/i.test(lower)) return 'inductor';
   if (/晶振|晶体振荡器|tcxo|vcxo|oscillator|crystal/i.test(text)) return 'crystal_osc';
-  if (/螺钉|螺丝|螺母|铜柱|垫片|螺栓|紧固件|fastener|\bm(?:1\.4|1\.6|2\.5|[234568])\s*[*×x]\s*\d+/i.test(text)) {
+  if (/螺钉|螺丝|螺母|螺柱|铜柱|垫片|垫圈|平垫|弹垫|螺栓|紧固件|fastener|(?<![A-Za-z0-9])m(?:1\.4|1\.6|2\.5|10|12|[234568])\s*[*×x]\s*\d+/i.test(text)) {
     return 'fastener_mech';
   }
   if (/连接器|排针|排母|接插件|线束|插座|座子|type-?c|fpc|ffc|rj45|航空插头|connector|\b\d+\s*[*×x]\s*\d+p\b/i.test(text)) {
@@ -158,9 +114,11 @@ function detectCategory(text: string, hint?: string): ParamCategoryCode | null {
   if (/运放|放大器|adc|dac|ldo|dc-?dc|基准源|电源ic|稳压芯片/i.test(text)) return 'analog_ic';
   if (/二极管|三极管|mos管|nmos|pmos|tvs|esd|肖特基|稳压管/i.test(text)) return 'diode_mos';
   if (/pcba|pcb|裸板|印制板|电路板/i.test(text)) return 'pcb_board';
-  if (/机加|cnc|铝合金|外壳|腔体|支架|6061|7075/i.test(text)) return 'enclosure_machined';
-  if (/注塑|塑胶|硅胶|密封圈|护套|pc\+abs|tpu/i.test(text)) return 'molded_plastic';
-  if (/包装|安全箱|仪器箱|eva|纸箱|彩盒|防静电袋|标签|铭牌|导热垫/i.test(text)) return 'packaging_aux';
+  if (/包装|安全箱|仪器箱|eva|纸箱|彩盒|防静电袋|标签|铭牌|贴纸|条码|标贴|导热垫|泡棉|珍珠棉/i.test(text)) return 'packaging_aux';
+  if (/注塑|塑胶|硅胶|密封圈|o型圈|护套|pc\+abs|tpu|pom/i.test(text)) return 'molded_plastic';
+  if (/机加|cnc|铝合金|外壳|腔体|支架|6061|7075|不锈钢|SUS304|SUS316|钣金|压铸|法兰|黄铜|阳极氧化|喷砂|电泳/i.test(text)) {
+    return 'enclosure_machined';
+  }
 
   // Fallback inference from unit patterns when no Chinese keyword exists
   if (/\b\d+(?:\.\d+)?\s*(?:pF|nF|uF|μF)\b/i.test(text) && /\b(?:X7R|X5R|C0G|NP0|Y5V)\b/i.test(text)) {
@@ -195,43 +153,25 @@ function addParam(
   });
 }
 
-function parseResistor(text: string, params: ParsedPartParam[]): void {
-  // 1. UNI-ROYAL RoyalOhm ordering code (e.g. 0805W8F6804T5E)
-  const uni = UNIROYAL_RESISTOR_MPN_RE.exec(text);
-  if (uni) {
-    const pkg = uni[1]!.toUpperCase();
-    const wattCode = uni[2]!.toUpperCase();
-    const tolCode = uni[3]!.toUpperCase();
-    const resCode = uni[4]!.toUpperCase();
-
-    addParam(params, 'package_case', pkg, null, '', 0.99);
-
-    const watt = UNIROYAL_WATTAGE_MAP[wattCode];
-    if (watt) {
-      addParam(params, 'power_w', watt.display, watt.w, 'W', 0.98);
-    }
-
-    const tol = TOLERANCE_CODE_MAP[tolCode];
-    if (tol) {
-      addParam(params, 'tolerance_pct', tol.display, tol.pct, '%', 0.98);
-    }
-
-    const ohms = decodeEiaResistanceCode(resCode);
-    if (ohms !== null) {
-      addParam(params, 'resistance_ohm', formatSiValue(ohms, 'Ω'), ohms, 'Ω', 0.99);
+function parseResistor(text: string, decoded: DecodedMpnResult | null, params: ParsedPartParam[]): void {
+  // 1. Structured MPN params (UNI-ROYAL / Yageo RC)
+  if (decoded?.category === 'resistor_smd') {
+    for (const p of decoded.params) {
+      addParam(params, p.param_key, p.raw_display_value, p.numeric_base_value, p.unit, p.confidence);
     }
   }
 
-  // 2. General package
+  // 2. General package (supports Chinese/hyphen/paren boundaries)
   const pkgMatch = SMD_PACKAGE_RE.exec(text);
   if (pkgMatch) {
     addParam(params, 'package_case', pkgMatch[1]!, null, '', 0.95);
   }
 
-  // 3. Explicit resistance value (e.g. 10kΩ, 6.8MΩ, 4.7R, 4R7, 100Ω, 0R)
-  const resExplicit = /(?:^|[\s\-_,/])(\d+(?:\.\d+)?\s*(?:[kKmM]?[ΩΩω]|[kKmM]?ohm|[kKmM]R|R)|(?:\d{1,3}[RrKkMm]\d{1,3}))(?=$|[\s\-_,/])/i.exec(
-    text,
-  );
+  // 3. Explicit resistance value (Chinese/hyphen/paren-bounded: 10K, 4.7K, 100K, 1M, 100R, 0R, 4K7, 4R7, 10kΩ, etc.)
+  const resExplicit =
+    /(?<![A-Za-z0-9.])(\d+(?:\.\d+)?\s*(?:[kKmM]?[ΩΩω]|[kKmM]?ohm|[kKmM]R|R|[kKM])|(?:\d{1,3}[RrKkMm]\d{1,3}))(?![A-Za-z0-9ΩΩω%])/.exec(
+      text,
+    );
   if (resExplicit) {
     const parsed = parseSiValue(resExplicit[1]!, 'Ω');
     if (parsed) {
@@ -239,8 +179,8 @@ function parseResistor(text: string, params: ParsedPartParam[]): void {
     }
   }
 
-  // 4. Explicit wattage (e.g. 1/8W, 1/10W, 0.25W, 125mW)
-  const wattExplicit = /(?:^|[\s\-_,/])(\d+\/\d+\s*W|\d+(?:\.\d+)?\s*[m]?W)(?=$|[\s\-_,/])/i.exec(text);
+  // 4. Explicit wattage (e.g. 1/16W, 1/10W, 1/8W, 1/4W, 1/2W, 1W, 0.25W, 125mW)
+  const wattExplicit = /(?<![A-Za-z0-9.])(\d+\/\d+\s*W|\d+(?:\.\d+)?\s*m?W)(?![A-Za-z0-9])/i.exec(text);
   if (wattExplicit) {
     const parsed = parseSiValue(wattExplicit[1]!, 'W');
     if (parsed) {
@@ -248,8 +188,8 @@ function parseResistor(text: string, params: ParsedPartParam[]): void {
     }
   }
 
-  // 5. Explicit tolerance (e.g. ±1%, 5%, ±0.5%)
-  const tolExplicit = /(±?\s*\d+(?:\.\d+)?\s*%)/.exec(text);
+  // 5. Explicit tolerance (e.g. ±1%, 1%, 5%, ±0.5%)
+  const tolExplicit = /(?<![A-Za-z0-9.])(±?\s*\d+(?:\.\d+)?\s*%)/.exec(text);
   if (tolExplicit) {
     const parsed = parseSiValue(tolExplicit[1]!, '%');
     if (parsed) {
@@ -269,7 +209,18 @@ function parseResistor(text: string, params: ParsedPartParam[]): void {
   }
 }
 
-function parseCapacitor(text: string, category: ParamCategoryCode, params: ParsedPartParam[]): void {
+function parseCapacitor(
+  text: string,
+  category: ParamCategoryCode,
+  decoded: DecodedMpnResult | null,
+  params: ParsedPartParam[],
+): void {
+  if (category === 'capacitor_mlcc' && decoded?.category === 'capacitor_mlcc') {
+    for (const p of decoded.params) {
+      addParam(params, p.param_key, p.raw_display_value, p.numeric_base_value, p.unit, p.confidence);
+    }
+  }
+
   const capMatch = /(\d+(?:\.\d+)?\s*(?:pF|nF|uF|μF|µF|mF))/i.exec(text);
   if (capMatch) {
     const parsed = parseSiValue(capMatch[1]!, 'F');
@@ -419,26 +370,7 @@ function parseConnector(text: string, params: ParsedPartParam[]): void {
 }
 
 function parseFastener(text: string, params: ParsedPartParam[]): void {
-  const threadLen = /\b(M(?:1\.4|1\.6|2\.5|[234568]))\s*[*×x]\s*(\d+(?:\.\d+)?)\b/i.exec(text);
-  if (threadLen) {
-    const thread = threadLen[1]!.toUpperCase();
-    const len = Number(threadLen[2]);
-    addParam(params, 'thread_spec', thread, null, '', 0.98);
-    if (Number.isFinite(len)) {
-      addParam(params, 'length_mm', `${len}mm`, len, 'mm', 0.98);
-    }
-  }
-
-  if (/SUS316|316不锈钢/i.test(text)) addParam(params, 'material', 'SUS316 不锈钢', null, '', 0.96);
-  else if (/SUS304|304不锈钢|不锈钢/i.test(text)) addParam(params, 'material', 'SUS304 不锈钢', null, '', 0.95);
-  else if (/黄铜|铜柱/i.test(text)) addParam(params, 'material', '黄铜', null, '', 0.94);
-  else if (/发黑/i.test(text)) addParam(params, 'material', '碳钢发黑', null, '', 0.92);
-  else if (/镀锌/i.test(text)) addParam(params, 'material', '碳钢镀锌', null, '', 0.92);
-
-  if (/沉头/i.test(text)) addParam(params, 'head_type', '沉头十字', null, '', 0.94);
-  else if (/内六角/i.test(text)) addParam(params, 'head_type', '内六角圆柱头', null, '', 0.94);
-  else if (/盘头/i.test(text)) addParam(params, 'head_type', '盘头十字', null, '', 0.94);
-  else if (/铜柱|螺母/i.test(text)) addParam(params, 'head_type', '铜柱/螺母', null, '', 0.94);
+  parseFastenerParams(text, params);
 }
 
 function parseAcoustic(text: string, category: ParamCategoryCode, params: ParsedPartParam[]): void {
@@ -520,16 +452,17 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
     .join(' ')
     .slice(0, MAX_PARSE_TEXT_LEN);
 
-  const mpn = detectMpn(combined, input.mpn);
-  const mfr = detectManufacturer(combined) ?? (/^LP5907/i.test(mpn ?? '') ? '德州仪器 (TI)'
+  const decoded = decodeStructuredMpn(combined);
+  const mpn = detectMpn(combined, decoded, input.mpn);
+  const mfr = detectManufacturer(combined, decoded) ?? (/^LP5907/i.test(mpn ?? '') ? '德州仪器 (TI)'
     : /^STM32/i.test(mpn ?? '') ? '意法半导体 (ST)' : null);
-  const categoryCode = detectCategory(combined, input.category_hint);
+  const categoryCode = detectCategory(combined, decoded, input.category_hint);
   const params: ParsedPartParam[] = [];
 
   if (categoryCode === 'resistor_smd') {
-    parseResistor(combined, params);
+    parseResistor(combined, decoded, params);
   } else if (categoryCode === 'capacitor_mlcc' || categoryCode === 'capacitor_elec') {
-    parseCapacitor(combined, categoryCode, params);
+    parseCapacitor(combined, categoryCode, decoded, params);
   } else if (categoryCode === 'inductor') {
     parseInductor(combined, params);
   } else if (categoryCode === 'crystal_osc') {
@@ -538,6 +471,8 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
     parseConnector(combined, params);
   } else if (categoryCode === 'fastener_mech') {
     parseFastener(combined, params);
+  } else if (categoryCode === 'enclosure_machined' || categoryCode === 'molded_plastic' || categoryCode === 'packaging_aux') {
+    parseNonElectronicParams(combined, categoryCode, params);
   } else if (categoryCode === 'mems_mic' || categoryCode === 'acoustic_transducer') {
     parseAcoustic(combined, categoryCode, params);
   } else if (categoryCode) {

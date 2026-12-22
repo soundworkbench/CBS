@@ -9,7 +9,8 @@ import { PART_MASTER_ADDITIVE_MIGRATION_SQL } from '../src/server/part-master/sc
 import { Catalog } from '../src/server/part-catalog/lookup';
 import type { Http } from '../src/server/plm-media/https';
 import { productModels } from '../src/server/plm/product-model';
-import { getPartDetail } from '../src/server/plm/parts-service';
+import { getPartDetail, listParts } from '../src/server/plm/parts-service';
+import { NON_CLEANSABLE_PRODUCT_TYPES } from '../src/server/part-catalog/batch';
 import { strictPartAudit } from './fixtures/part-audit';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
@@ -56,8 +57,11 @@ async function call(body: Record<string,unknown>, enrich = false, role = 'plm_ad
 const snapshot = async () => (await pg.query('SELECT * FROM rd_plm_parts ORDER BY sap_code')).rows;
 const apply = { scope:'t1_cbb_electronic', mode:'apply' };
 beforeAll(async () => {
-  await pg.exec(`CREATE TABLE rd_plm_parts(sap_code text PRIMARY KEY,name text,spec text,product_type text,lifecycle text);
-    INSERT INTO rd_plm_parts VALUES
+  await pg.exec(`CREATE TABLE rd_plm_parts(sap_code text PRIMARY KEY,name text,spec text,product_type text,lifecycle text,
+    rev text, tool text, reuse_grade text, lock_status text, sap_sync_status text, shape text, owner_name text,
+    unit text, base_unit text, plants_json jsonb, sap_changed_at text, avl_json jsonb, used_in_json jsonb,
+    history_json jsonb, "updatedAt" timestamptz, product_group text, category text, has_bom boolean DEFAULT false, data_source text DEFAULT 'sap_live');
+    INSERT INTO rd_plm_parts(sap_code,name,spec,product_type,lifecycle) VALUES
       ('A','贴片单片机芯片-STM32F103CZT0QA-ST','','9005','已发布'),
       ('B','MCU-STM32F103CZT0QA-ST','','9005','已发布'),
       ('C','芯片 LP5907MFX-9.9/NOPB','','9005','已发布'),
@@ -199,4 +203,57 @@ it('moves past cached ambiguous matches and keeps EOL metadata without losing ru
     sap_code:'C',cleansing_status:'pending_review',cleansing_source:'rule',lifecycle_status:'Obsolete',
     parameters_json:expect.arrayContaining([expect.objectContaining({siBaseValue:9.9})]),
   }]);
+});
+
+it('supports all_cleansable scope, non-electronic gb_iso_mech proposals, excludeProductTypes, 6 statuses, draft-first sort and cleansingSummary', async () => {
+  await pg.exec(`INSERT INTO rd_plm_parts(sap_code,name,spec,product_type,lifecycle) VALUES
+    ('M1','黄铜六角螺柱 M3*10+6','','9009','已发布'),
+    ('M2','不锈钢支架 SUS316 阳极氧化 120*80*30mm','','9007','已发布'),
+    ('M3','设备铭牌标签 50*30mm','','9008','已发布'),
+    ('M4','成品自制壳体 SUS304 100*50mm','','9001','已发布'),
+    ('M5','未解析采购件','','9010','已发布')
+    ON CONFLICT (sap_code) DO NOTHING`);
+  try {
+    expect(NON_CLEANSABLE_PRODUCT_TYPES).toEqual(['9001','9002','9003','9004','9006','9011','9012','FERT','SERV']);
+    const preview = await call({ scope: 'all_cleansable', mode: 'dry_run' });
+    expect(preview.status).toBe(200);
+    // Excludes E (FERT) and M4 (9001); scans A,B,C,D (9005) + M1(9009),M2(9007),M3(9008),M5(9010) = 8
+    expect(preview.data.scanned).toBe(8);
+    expect(preview.data.matched).toBe(7);
+
+    const onlyMech = await call({ scope: 'all_cleansable', product_types: ['9007', '9008', '9009'], mode: 'apply' });
+    expect(onlyMech.status).toBe(200);
+    expect(onlyMech.data).toMatchObject({ scanned: 3, matched: 3, written: 3 });
+    const mechSpecs = await pg.query("SELECT sap_code,taxonomy_standard,cleansing_status FROM rd_plm_part_specs WHERE sap_code IN ('M1','M2','M3') ORDER BY sap_code");
+    expect(mechSpecs.rows).toEqual([
+      { sap_code: 'M1', taxonomy_standard: 'gb_iso_mech', cleansing_status: 'pending_review' },
+      { sap_code: 'M2', taxonomy_standard: 'gb_iso_mech', cleansing_status: 'pending_review' },
+      { sap_code: 'M3', taxonomy_standard: 'gb_iso_mech', cleansing_status: 'pending_review' },
+    ]);
+
+    // Verify listParts excludeProductTypes, 6-status filter, draft-first sort, specDraft projection, and cleansingSummary
+    const listed = await listParts(db, {
+      excludeProductTypes: NON_CLEANSABLE_PRODUCT_TYPES.join(','),
+      cleansingStatus: 'pending_review,pending',
+    });
+    expect(listed.items.map(i => i.sap)).not.toContain('E');
+    expect(listed.items.map(i => i.sap)).not.toContain('M4');
+    // Drafts (M1, M2, M3) must sort BEFORE unparsed rows (A, B, C, D, M5)
+    expect(listed.items.slice(0, 3).map(i => i.sap)).toEqual(['M1', 'M2', 'M3']);
+    expect(listed.items[0]?.specDraft).toMatchObject({
+      source: 'rule',
+      conflictsCount: 0,
+      specNormalized: expect.stringContaining('M3'),
+    });
+    expect(listed.facets.cleansingSummary).toMatchObject({
+      cleansableTotal: 8,
+      excludedTotal: 2,
+      pendingReview: 3,
+      approved: 0,
+      pending: 5,
+    });
+  } finally {
+    await pg.exec("DELETE FROM rd_plm_part_specs WHERE sap_code IN ('M1','M2','M3','M4','M5')");
+    await pg.exec("DELETE FROM rd_plm_parts WHERE sap_code IN ('M1','M2','M3','M4','M5')");
+  }
 });

@@ -8,6 +8,7 @@ import { parseSiValue } from '../parametric-lib/si-unit-parser';
 import { evaluate, extractLookupCandidate, searchKey } from './candidates';
 import { parameter, type CatalogItem, type Parameter } from './providers/mapping';
 import { publicItem, type Catalog } from './lookup';
+import { invalidatePartFacets } from '../plm/parts-facet-cache';
 
 const ref = z.object({ sap_code: code, id: positive, expected_lock_version: positive }).strict();
 const draftInput = z.object({
@@ -46,7 +47,7 @@ export async function saveDraft(db: Database, actor: Actor, body: unknown, catal
   const proposal = input.manual ? manualProposal(origin, input.manual)
     : await catalog.proposal(origin, input.source, input.provider_part_id);
   const status = proposal.conflicts_json.length ? 'conflict' : 'external_draft';
-  return db.sequelize.transaction(async (tx: unknown) => {
+  const saved = await db.sequelize.transaction(async (tx: unknown) => {
     const part = await readPart(db, sap, tx);
     const [previous] = await runPgSelect(db, `SELECT * FROM rd_plm_part_specs WHERE sap_code=$1
       ORDER BY revision DESC LIMIT 1 FOR UPDATE`, [sap], tx);
@@ -55,6 +56,8 @@ export async function saveDraft(db: Database, actor: Actor, body: unknown, catal
     }
     return insertDraft(db, tx, actor, part, input.expected_revision, proposal, status);
   });
+  invalidatePartFacets(db);
+  return saved;
 }
 
 export async function insertDraft(db: Database, tx: unknown, actor: Actor, part: Record<string, any>,
@@ -125,7 +128,7 @@ function standardKey(p: Parameter, spec: CatalogItem) {
 export async function approve(db: Database, actor: Actor, body: unknown, batch: boolean) {
   const refs = batch ? z.object({ items: z.array(ref).min(1).max(50) }).strict().parse(body).items : [ref.parse(body)];
   if (new Set(refs.map(i => i.sap_code)).size !== refs.length) fail(400,'DUPLICATE_PART','批次内料号重复');
-  return db.sequelize.transaction(async (tx: unknown) => {
+  const res = await db.sequelize.transaction(async (tx: unknown) => {
     const approved = [];
     for (const item of refs.sort((a,b) => a.sap_code.localeCompare(b.sap_code))) {
       const sap = item.sap_code;
@@ -152,4 +155,6 @@ export async function approve(db: Database, actor: Actor, body: unknown, batch: 
     }
     return { approved };
   });
+  invalidatePartFacets(db);
+  return res;
 }
