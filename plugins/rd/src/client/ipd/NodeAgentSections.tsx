@@ -7,10 +7,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, FileText, Pencil, Send } from 'lucide-react';
+import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import { errorText } from '../api/feedback';
 import { createIpdIssueApi } from '../ipd-ops/ipdOpsApi.js';
 import type { IpdIssueCreateInput, IpdIssueRecord } from '../../shared/ipd-ops/types.js';
-import { DeliverableActions, readDeliverable } from './DeliverableActions';
+import { DeliverableActions, DeliverableAttachmentList, readDeliverable } from './DeliverableActions';
 import { RdSelect } from '../ui/RdSelect';
 import type {
   IpdAgentDeliverableRecord,
@@ -185,28 +186,29 @@ export function NodeAgentSections({
 
   const handleSaveDeliverable = async (
     item: IpdAgentDeliverableRecord,
-    action?: 'submitted' | 'verified' | 'blocked' | File,
+    action?: 'submitted' | 'verified' | 'blocked' | File | { deleteAttachmentId: string },
   ) => {
     if (
-      docsReadonly ||
-      savingKey ||
-      !scopedDrawerData ||
-      scopedDrawerData.projectId !== projectId ||
-      scopedDrawerData.nodeKey !== nodeKey ||
+      docsReadonly || savingKey || !scopedDrawerData ||
+      scopedDrawerData.projectId !== projectId || scopedDrawerData.nodeKey !== nodeKey ||
       activeScopeRef.current !== activeScope
-    ) {
-      return;
-    }
+    ) return;
     const scopeAtStart = activeScope;
     const key = String(item.id ?? item.deliverableName);
+    const deleting = Boolean(action && typeof action === 'object' && 'deleteAttachmentId' in action);
+    if (deleting && !isReviewNodeKey(nodeKey)) return;
     const verifying = action === 'verified' || action === 'blocked';
     setSavingKey(key);
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
-      const changes = typeof action === 'object' ? await readDeliverable(action) : verifying
-        ? { status: action }
-        : { contentMarkdown: markdownDraft, artifactUrl: artifactUrlDraft.trim() || null, status: action ?? statusDraft };
+      const changes = deleting
+        ? (action as { deleteAttachmentId: string })
+        : typeof action === 'object'
+          ? await readDeliverable(action as File)
+          : verifying
+            ? { status: action }
+            : { contentMarkdown: markdownDraft, artifactUrl: artifactUrlDraft.trim() || null, status: action ?? statusDraft };
       if (activeScopeRef.current !== scopeAtStart) return;
       const payload: SaveDeliverableContentInput = {
         projectId: scopedDrawerData.projectId,
@@ -217,25 +219,17 @@ export function NodeAgentSections({
       };
       const res = await (api?.saveDeliverableContent ?? saveIpdDeliverableContent)(payload);
       if (activeScopeRef.current !== scopeAtStart) return;
-      setDrawerData((prev) => {
-        if (!prev || prev.projectId !== scopedDrawerData.projectId || prev.nodeKey !== scopedDrawerData.nodeKey) {
-          return prev;
-        }
-        return {
-          ...prev,
-          deliverables: prev.deliverables.map((entry) =>
-            String(entry.id ?? entry.deliverableName) === key ? res.deliverable : entry,
-          ),
-        };
-      });
+      setDrawerData((prev) => prev && prev.projectId === scopedDrawerData.projectId && prev.nodeKey === scopedDrawerData.nodeKey
+        ? { ...prev, deliverables: prev.deliverables.map((entry) => String(entry.id ?? entry.deliverableName) === key ? res.deliverable : entry) }
+        : prev);
       if (editingKey === key) setEditingKey(null);
-      setNoticeMsg(res.eventEmitted ? '交付件已保存并提交评审。' : verifying
+      setNoticeMsg(deleting ? '附件已删除。' : res.eventEmitted ? '交付件已保存并提交评审。' : verifying
         ? action === 'verified' ? '交付件已核验通过。' : '交付件已退回。'
         : action ? '文件已上传。' : '交付件正文已保存。');
       await onDeliverableSaved?.();
     } catch (err) {
       if (activeScopeRef.current === scopeAtStart) {
-        setErrorMsg(errorText(err, '更新交付件失败，请刷新后重试。'));
+        setErrorMsg(errorText(err, deleting ? '删除附件失败，请刷新后重试。' : '更新交付件失败，请刷新后重试。'));
       }
     } finally {
       if (activeScopeRef.current === scopeAtStart) setSavingKey(null);
@@ -465,14 +459,15 @@ export function NodeAgentSections({
                     </div>
                   </div>
 
-                  {item.attachments?.map(file => (
-                    <button key={file.id} type="button" style={{ ...compactButtonStyle, maxWidth: '100%', alignSelf: 'flex-start' }}
-                      onClick={() => void downloadDeliverable(file.id, file.filename).catch(() => {
-                        if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
-                      })}>
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>下载 {file.filename}</span>
-                    </button>
-                  ))}
+                  <DeliverableAttachmentList
+                    attachments={item.attachments}
+                    canDelete={!docsReadonly && isReviewNodeKey(nodeKey)}
+                    disabled={savingKey !== null || editingKey !== null}
+                    onDownload={(id, filename) => void downloadDeliverable(id, filename).catch(() => {
+                      if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
+                    })}
+                    onDelete={(id) => void handleSaveDeliverable(item, { deleteAttachmentId: id })}
+                  />
                   {isEditing ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                       <textarea
