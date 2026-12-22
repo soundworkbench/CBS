@@ -17,7 +17,7 @@ import type {
 import { DashboardPage } from '../src/client/pages/DashboardPage';
 import { DashboardAnalyticsPanel } from '../src/client/pages/DashboardAnalyticsPanel';
 import { DashboardProofsPanel } from '../src/client/pages/DashboardProofsPanel';
-import { InspectionsPage } from '../src/client/pages/InspectionsPage';
+import { InspectionsPage, type InspectionsPageApi } from '../src/client/pages/InspectionsPage';
 
 beforeAll(() => {
   if (typeof globalThis.ResizeObserver === 'undefined') {
@@ -183,6 +183,109 @@ const REAL_ANALYTICS: QmsInspectionAnalytics = {
 describe('QMS Phase 2A-2 InspectionsPage & DashboardPage extensions', () => {
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    {
+      tab: '检验执行', action: 'listInspections', code: 'inspectionCode', row: SAMPLE_INSPECTION_FAIL,
+      headers: ['抽检数', '不良数'],
+      facets: [
+        ['检验阶段', '来料检验 (IQC)', 'stage', 'iqc'],
+        ['判定结论', '不合格', 'verdict', 'fail'],
+        ['防爆要求', '防爆件', 'exProof', 'true'],
+      ],
+    },
+    {
+      tab: 'SIP 模板', action: 'listSipTemplates', code: 'sipCode', row: SAMPLE_SIP,
+      headers: [], facets: [['检验阶段', '过程检验 (IPQC)', 'stage', 'ipqc']],
+    },
+    {
+      tab: '首批追踪', action: 'listFirstLotTracks', code: 'trackCode', row: { ...SAMPLE_TRACK, passRatePct: 90 },
+      headers: ['首批良率'], facets: [['核验结论', '待验证', 'verdict', 'pending']],
+    },
+  ])('queries, retries and pages $tab on the server with single-value filters', async ({
+    tab, action, code, row, headers, facets,
+  }) => {
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const [path, query] = url.split('?');
+      if (path !== '/api/qmsWorkbench:' + action) {
+        return Response.json({ items: [], total: 0, page: 1, pageSize: 20 });
+      }
+      requests.push(url);
+      if (requests.length === 1) throw new Error('台账请求失败');
+      const page = Number(new URLSearchParams(query).get('page'));
+      return Response.json({
+        items: [{ ...row, [code]: 'ROW-' + requests.length }], total: 25, page, pageSize: 20,
+      });
+    });
+    render(<InspectionsPage capabilities={computeQmsCapabilities(['qms_engineer'])} />);
+    const button = (name: string | RegExp) => screen.getByRole('button', { name });
+    if (tab !== '检验执行') fireEvent.click(screen.getByRole('tab', { name: tab }));
+    expect((await screen.findByRole('alert')).textContent).toContain('台账请求失败');
+    let count = 1;
+    const check = async (page: number, filters: Record<string, string>) => {
+      await screen.findByText('ROW-' + ++count);
+      expect(requests).toHaveLength(count);
+      expect(Object.fromEntries(new URLSearchParams(requests.at(-1)!.split('?')[1]))).toEqual({
+        ...filters, page: String(page), pageSize: '20',
+      });
+      expect(screen.getByText('25 项')).toBeTruthy();
+      expect(document.querySelector('button button')).toBeNull();
+    };
+    fireEvent.click(button('重试'));
+    await check(1, {});
+    expect(screen.queryByRole('alert')).toBeNull();
+    for (const name of headers) {
+      expect(screen.getByRole('columnheader', { name }).getAttribute('align')).toBe('right');
+    }
+    if (tab === '首批追踪') expect(screen.getByText('90.0%')).toBeTruthy();
+    fireEvent.click(button('下一页'));
+    await check(2, {});
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '  关键字  ' } });
+    const filters: Record<string, string> = { keyword: '关键字' };
+    await check(1, filters);
+    for (const [label, option, key, value] of facets) {
+      fireEvent.click(button('下一页'));
+      await check(2, filters);
+      fireEvent.click(button(new RegExp('^' + label)));
+      fireEvent.click(await screen.findByRole('option', { name: option }));
+      filters[key] = value;
+      await check(1, filters);
+    }
+    if (tab === '检验执行') {
+      fireEvent.click(screen.getByRole('option', { name: '非防爆件' }));
+      filters.exProof = 'false';
+      await check(1, filters);
+    }
+    fireEvent.click(button('刷新'));
+    await check(1, filters);
+    fireEvent.click(button('下一页'));
+    await check(2, filters);
+    fireEvent.click(button('重置'));
+    await check(1, {});
+  });
+
+  it('loads active SIP choices independently of the template tab search and stage', async () => {
+    const listSipTemplates = vi.fn<InspectionsPageApi['listSipTemplates']>(
+      async (params) => ({
+        items: params?.status === 'active' ? [SAMPLE_SIP] : [],
+        total: params?.status === 'active' ? 1 : 0, page: 1, pageSize: 20,
+      }),
+    );
+    render(<InspectionsPage capabilities={computeQmsCapabilities(['qms_engineer'])} api={{
+      listInspections: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }), listSipTemplates,
+    }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'SIP 模板' }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } });
+    fireEvent.click(screen.getByRole('button', { name: /^检验阶段/ }));
+    fireEvent.click(await screen.findByRole('option', { name: '出货检验 (OQC)' }));
+    await screen.findByText('没有匹配的记录');
+    fireEvent.click(screen.getByRole('button', { name: '登记检验批次' }));
+    await selectDropdownOption('选择 SIP 模板', /SIP-2026-0001/);
+    expect(listSipTemplates).toHaveBeenLastCalledWith({ status: 'active', page: 1, pageSize: 100 }, expect.any(AbortSignal));
+    expect((within(screen.getByRole('dialog')).getByLabelText('物料编码') as HTMLInputElement).value).toBe(SAMPLE_SIP.partCode);
   });
 
   it('switches 3 tabs on InspectionsPage, verifies decision proof and escalates failed inspection to NCR', async () => {

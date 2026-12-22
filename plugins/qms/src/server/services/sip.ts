@@ -34,7 +34,9 @@ export function enforceExMode(exProof: boolean, ruleMode: string) {
 }
 
 export function listSipTemplates(db: Database, query: Params) {
-  return listRecords<QmsSipTemplate>(db, 'qms_sip_templates', query, { partCode, stage, status, sipCode: code() });
+  return listRecords<QmsSipTemplate>(db, 'qms_sip_templates', query, {
+    partCode, stage, status, sipCode: code(),
+  }, { columns: ['sip_code', 'part_code', 'part_category'] });
 }
 
 export async function saveSipTemplate(db: Database, actor: TrustedQmsActor, raw: Params, update: boolean) {

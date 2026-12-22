@@ -17,7 +17,7 @@ const createTrack = z.object({
 export function listFirstLotTracks(db: Database, query: Params) {
   return listRecords<QmsFirstLotTrack>(db, 'qms_ecn_first_lot_tracks', query, {
     partCode, lotNo: code(100), ecnCode: code(80), capaId: positiveId, verdict: z.enum(QMS_FIRST_LOT_VERDICTS),
-  });
+  }, { columns: ['track_code', 'ecn_code', 'part_code', 'lot_no', 'capa_code'] });
 }
 
 async function matchedInspection(db: Database, tx: unknown, lot: { partCode: string; lotNo: string }, params: Params) {

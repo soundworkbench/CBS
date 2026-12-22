@@ -60,7 +60,8 @@ function judge(input: z.output<typeof inspection>, sip?: QmsSipTemplate) {
 export function listInspections(db: Database, query: Params) {
   return listRecords<QmsInspectionRecord>(db, 'qms_inspections', query, {
     partCode, stage, lotNo: code(100), sipId: positiveId, verdict: verdictSchema, productLine, inspectionCode: code(),
-  });
+    exProof: z.union([z.boolean(), z.enum(['true', 'false']).transform(v => v === 'true')]),
+  }, { columns: ['inspection_code', 'part_code', 'part_name', 'lot_no', 'supplier_name'] });
 }
 
 export async function getInspection(db: Database, query: Params, tx?: unknown, lock = false) {

@@ -554,6 +554,8 @@ export function syncPlmDocReleases() {
 // ── Phase 2A-2: Inspection, SIP, First-Lot, Analytics & Decision Proofs ──────
 
 export interface QmsInspectionListParams {
+  keyword?: string;
+  exProof?: boolean;
   partCode?: string;
   stage?: QmsInspectionStage | '';
   lotNo?: string;
@@ -623,6 +625,7 @@ export async function escalateQmsInspectionToNcr(payload: {
 }
 
 export interface QmsSipListParams {
+  keyword?: string;
   partCode?: string;
   stage?: QmsInspectionStage | '';
   status?: QmsSipStatus | '';
@@ -677,6 +680,7 @@ export async function fetchQmsInspectionSuggestion(
 }
 
 export interface QmsFirstLotListParams {
+  keyword?: string;
   partCode?: string;
   lotNo?: string;
   ecnCode?: string;
