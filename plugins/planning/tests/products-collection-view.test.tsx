@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -288,5 +291,28 @@ describe('ProductsPanel CollectionView tree mode', () => {
     // Switch back to tree mode
     fireEvent.click(screen.getByRole('radio', { name: '树表视图' }));
     expect(await screen.findByRole('treegrid', { name: '产品树' })).toBeTruthy();
+  });
+
+  it('keeps .plan-catalog free of outer card chrome and .sw-table-frame border overrides while retaining min-width: 0', () => {
+    const cssPath = resolve(dirname(fileURLToPath(import.meta.url)), '../src/client/styles.css');
+    const css = readFileSync(cssPath, 'utf8');
+    const rules = Array.from(css.matchAll(/([^{}]+)\{([^{}]*)\}/g), ([, selector, body]) => ({
+      selector: selector.trim(),
+      body: body.trim(),
+    }));
+    const catalogRules = rules.filter(({ selector }) => /\.plan-catalog(?![\w-])/.test(selector));
+
+    expect(catalogRules).toHaveLength(1);
+    expect(catalogRules[0].selector).toBe('.plan-catalog');
+    expect(catalogRules[0].body).toMatch(/\bmin-width:\s*0\b/);
+    expect(catalogRules[0].body).not.toMatch(/\b(?:border|background|box-shadow|padding)\b/);
+    expect(
+      rules.some(
+        ({ selector, body }) =>
+          /\.plan-catalog(?![\w-])/.test(selector) &&
+          selector.includes('.sw-table-frame') &&
+          /border:\s*0\b/.test(body),
+      ),
+    ).toBe(false);
   });
 });

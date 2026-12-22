@@ -79,7 +79,7 @@
 
 .plan-main .sw-card, .plan-overview-card, .plan-tech-tree, .plan-tech-foundations,
 .plan-market-main, .plan-market-panel, .plan-unit-summary, .plan-annual-directory,
-.plan-annual-chapter, .plan-catalog {
+.plan-annual-chapter {
   min-width: 0;
   border: 1px solid var(--border);
   background: var(--card);
@@ -88,6 +88,7 @@
   border-radius: var(--radius);
   padding: 24px;
 }
+.plan-catalog { min-width: 0; }
 .plan-main .sw-card > .plan-card-header { padding: 0; margin-bottom: 16px; flex-wrap: wrap; }
 .plan-main .plan-card-header h3 { margin: 0; font-weight: 600; }
 .plan-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
@@ -685,7 +686,7 @@
 .plan-waist-node[data-change="changed"] { background: color-mix(in srgb, var(--chart-4) 12%, var(--card)); color: color-mix(in srgb, var(--chart-4) 45%, var(--foreground)); }
 .plan-waist-node[data-change="removed"] { background: color-mix(in srgb, var(--destructive) 12%, var(--card)); color: var(--destructive); }
 
-.plan-main :is(.plan-catalog, .plan-tech-tree, .sw-card, .plan-annual-chapter) .sw-table-frame,
+.plan-main :is(.plan-tech-tree, .sw-card, .plan-annual-chapter) .sw-table-frame,
 .plan-main :is(.sw-card, .plan-annual-chapter) .plan-grid .ag-root-wrapper { border: 0; }
 .plan-catalog-summary {
   display: flex;
