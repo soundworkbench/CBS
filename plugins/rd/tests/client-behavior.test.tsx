@@ -975,7 +975,8 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(topBar.textContent).not.toContain('器件选型');
     expect(topBar.textContent).not.toContain('参数化选型');
     expect(container.querySelectorAll('[aria-label="物料视图"] [role="tab"] svg')).toHaveLength(0);
-    expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
+    expect(container.querySelectorAll('.sw-cv-toolbar input[type="search"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-slot="category-tree-sidebar"] input[type="search"]')).toHaveLength(1);
     expect(container.querySelector('[data-plm-parts-catalog="true"]')).toBeTruthy();
     expect(container.textContent).not.toContain('发起工程变更');
     const partsPrimaryBtns = container.querySelectorAll('button.cs-btn--primary');
@@ -1028,8 +1029,11 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
         expect(container.querySelectorAll('[data-plm-panel="cad"] button[aria-pressed][title="网格"], [data-plm-panel="cad"] button[aria-pressed][title="列表"]')).toHaveLength(2);
         expect(container.querySelectorAll('[data-plm-vault-subtab] [role="tab"]')).toHaveLength(3);
       }
-      // Every PLM view has AT MOST 1 search input
-      expect(container.querySelectorAll('input[type="search"]').length).toBeLessThanOrEqual(1);
+      // Every PLM view has AT MOST 1 main search input (excluding shared CategoryTreeSidebar's own tree filter)
+      const mainSearchInputs = Array.from(container.querySelectorAll('input[type="search"]')).filter(
+        (el) => !el.closest('[data-slot="category-tree-sidebar"]'),
+      );
+      expect(mainSearchInputs.length).toBeLessThanOrEqual(1);
     }
 
     // Open New ECN drawer from topbar on 变更执行 subtab (sole primary CTA)
@@ -1287,7 +1291,7 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
       await Promise.resolve();
     });
     expect(container.querySelector('[data-plm-parts-catalog="true"]')).toBeTruthy();
-    expect(container.querySelector('[data-plm-catalog-sidebar="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="category-tree-sidebar"]')).toBeTruthy();
     await waitFor(() =>
       expect(container.querySelectorAll('table[aria-label="物料主数据"] tbody tr')).toHaveLength(3),
     );

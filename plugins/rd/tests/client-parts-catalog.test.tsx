@@ -66,6 +66,15 @@ const MOCK_TREE: PlmPartsCatalogTree = {
         { key: 'mechanical_other', label: '待归类机械件', count: 4 },
       ],
     },
+    {
+      key: 'packaging',
+      label: '包材与辅料',
+      count: 15,
+      productTypes: ['9008'],
+      children: [
+        { key: 'carton_box', label: '瓦楞纸箱', count: 15, categoryCode: 'carton_box' },
+      ],
+    },
   ],
   treeCounts: {
     all: 120,
@@ -78,6 +87,8 @@ const MOCK_TREE: PlmPartsCatalogTree = {
     mechanical: 40,
     enclosure_machined: 36,
     mechanical_other: 4,
+    packaging: 15,
+    carton_box: 15,
   },
 };
 
@@ -209,53 +220,68 @@ afterEach(() => {
 });
 
 describe('PlmPartsCatalogView — unified tree + CollectionView parametric catalog', () => {
-  it('renders left collapsible tree with 3 shortcuts, SAP groups, IEC children, and collapses/expands cleanly', async () => {
-    render(<PlmPartsCatalogView />);
+  it('renders shared CategoryTreeSidebar inside CollectionView with defaultExpandedIds=["electronics","mechanical"] and native collapse/expand', async () => {
+    const { container } = render(<PlmPartsCatalogView />);
 
     expect(await screen.findByText('全部物料')).toBeTruthy();
     expect(screen.getByText('优选 CBB')).toBeTruthy();
     expect(screen.getByText('待清洗未归类')).toBeTruthy();
     expect(screen.getByText('电子元器件')).toBeTruthy();
     expect(screen.getByText('贴片电阻')).toBeTruthy();
-    expect(screen.getByText('待归类电子件')).toBeTruthy();
+    expect(screen.getByText('五金结构与机械')).toBeTruthy();
+    expect(screen.getByText('CNC 机加壳体')).toBeTruthy();
+    expect(screen.getByText('包材与辅料')).toBeTruthy();
+    // Only electronics and mechanical are expanded by default; packaging stays collapsed
+    expect(screen.queryByText('瓦楞纸箱')).toBeNull();
     expect(screen.getByText('SAP-R0402-10K')).toBeTruthy();
+    expect(container.querySelector('[data-slot="category-tree-sidebar"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-view"]')?.getAttribute('data-sidebar')).toBe('open');
 
-    // Collapse sidebar
+    // Collapse sidebar via CollectionView native button
     fireEvent.click(screen.getByRole('button', { name: '收起分类目录' }));
-    expect(screen.queryByRole('navigation', { name: '物料分类目录' })).toBeNull();
-    const expandBtn = screen.getByRole('button', { name: '展开分类目录' });
+    expect(container.querySelector('[data-slot="collection-view"]')?.getAttribute('data-sidebar')).toBe('collapsed');
+    const expandBtn = screen.getByTitle('展开分类目录');
     expect(expandBtn).toBeTruthy();
 
     // Re-expand sidebar
     fireEvent.click(expandBtn);
-    expect(screen.getByRole('navigation', { name: '物料分类目录' })).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-view"]')?.getAttribute('data-sidebar')).toBe('open');
   });
 
-  it('auto-collapses the sidebar on narrow viewports (< 960px)', async () => {
+  it('switches CollectionView sidebar to drawer mode on narrow viewports (<= 960px)', async () => {
     Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 800 });
-    render(<PlmPartsCatalogView />);
+    const { container } = render(<PlmPartsCatalogView />);
 
     expect(await screen.findByText('SAP-R0402-10K')).toBeTruthy();
-    expect(screen.queryByRole('navigation', { name: '物料分类目录' })).toBeNull();
-    expect(screen.getByRole('button', { name: '展开分类目录' })).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-view"]')?.getAttribute('data-sidebar')).toBe('drawer');
+    expect(screen.getByTitle('展开分类目录')).toBeTruthy();
   });
 
-  it('filters tree nodes with the quick filter box without adding a second searchbox', async () => {
-    const { container } = render(<PlmPartsCatalogView />);
+  it('filters tree nodes by label and SAP/IEC keywords without concatenating business codes into display labels', async () => {
+    render(<PlmPartsCatalogView />);
     await screen.findByText('贴片电阻');
 
-    // Sole input[type="search"] belongs to CollectionView
-    expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
+    // Display labels must stay clean without raw business codes appended
+    const resistorRow = document.querySelector<HTMLElement>('[role="treeitem"][data-id="resistor_smd"]')!;
+    expect(resistorRow.querySelector('.sw-ct-label')?.textContent).toBe('贴片电阻');
+    const electronicsRow = document.querySelector<HTMLElement>('[role="treeitem"][data-id="electronics"]')!;
+    expect(electronicsRow.querySelector('.sw-ct-label')?.textContent).toBe('电子元器件');
 
-    const treeFilter = screen.getByRole('textbox', { name: '筛选分类目录' });
-    fireEvent.change(treeFilter, { target: { value: 'MLCC' } });
+    const treeSearch = screen.getByRole('searchbox', { name: '查找分类目录' });
 
+    // Search by SAP productType code (keyword only)
+    fireEvent.change(treeSearch, { target: { value: '9008' } });
+    expect(screen.getByText('包材与辅料')).toBeTruthy();
+    expect(screen.queryByText('电子元器件')).toBeNull();
+
+    // Search by IEC categoryCode (keyword only)
+    fireEvent.change(treeSearch, { target: { value: 'capacitor_mlcc' } });
     expect(screen.getByText('贴片电容 MLCC')).toBeTruthy();
     expect(screen.queryByText('贴片电阻')).toBeNull();
     expect(screen.queryByText('CNC 机加壳体')).toBeNull();
   });
 
-  it('supports multi-word search and updates treeCounts in real time', async () => {
+  it('supports multi-word search, enables showHitCounts only after submitted query, and never falls back to count when hitCount is 0', async () => {
     vi.mocked(plmApi.queryPlmPartsUnified).mockImplementation(async (input) => ({
       rows: [makeRow()],
       total: input.q ? 3 : 120,
@@ -270,6 +296,12 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     render(<PlmPartsCatalogView />);
     await screen.findByText('SAP-R0402-10K');
 
+    // Before search: shows total counts (no data-hits attribute)
+    const getRow = (id: string) => document.querySelector<HTMLElement>(`[role="treeitem"][data-id="${id}"]`)!;
+    expect(getRow('resistor_smd').querySelector('.sw-ct-count')?.textContent).toBe('42');
+    expect(getRow('capacitor_mlcc').querySelector('.sw-ct-count')?.textContent).toBe('28');
+    expect(getRow('capacitor_mlcc').getAttribute('data-hits')).toBeNull();
+
     const searchBox = screen.getByRole('searchbox', { name: '搜索物料主数据' });
     fireEvent.change(searchBox, { target: { value: '0402 10k 1%' } });
 
@@ -280,15 +312,28 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
       ),
     );
 
-    const resistorCount = document.querySelector('[data-plm-node-count="resistor_smd"]');
-    expect(resistorCount?.textContent).toBe('3');
+    await waitFor(() => {
+      expect(getRow('resistor_smd').querySelector('.sw-ct-count')?.textContent).toBe('3');
+      expect(getRow('resistor_smd').getAttribute('data-hits')).toBe('some');
+      // hitCount === 0 MUST display 0, never fall back to total count 28
+      expect(getRow('capacitor_mlcc').querySelector('.sw-ct-count')?.textContent).toBe('0');
+      expect(getRow('capacitor_mlcc').getAttribute('data-hits')).toBe('none');
+    });
+
+    // Clearing search restores total counts and exits hitCount mode
+    fireEvent.change(searchBox, { target: { value: '' } });
+    await waitFor(() => {
+      expect(getRow('capacitor_mlcc').querySelector('.sw-ct-count')?.textContent).toBe('28');
+      expect(getRow('capacitor_mlcc').getAttribute('data-hits')).toBeNull();
+    });
   });
 
-  it('exposes only common facets in all node, then expands dynamic SI & enum param filters on IEC child selection', async () => {
-    render(<PlmPartsCatalogView />);
+  it('exposes only common facets in all node, then renders category hint & dynamic SI/enum filters inside CollectionView contextBar on IEC child selection', async () => {
+    const { container } = render(<PlmPartsCatalogView />);
     await screen.findByText('SAP-R0402-10K');
 
-    // In 'all' node, dynamic param filters are not shown
+    // In 'all' node, contextBar and dynamic param filters are absent
+    expect(container.querySelector('[data-slot="collection-context"]')).toBeNull();
     expect(screen.queryByRole('region', { name: '动态物理参数筛选' })).toBeNull();
 
     // Common facets are present
@@ -306,7 +351,11 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
       ),
     );
 
-    // Dynamic param filter region appears with SI range & enum chips
+    // Context bar appears inside CollectionView with active category trail and dynamic param filters
+    const contextSlot = container.querySelector('[data-slot="collection-context"]');
+    expect(contextSlot).toBeTruthy();
+    expect(contextSlot?.querySelector('[data-plm-active-category-label="true"]')?.textContent).toBe('电子元器件 / 贴片电阻');
+    expect(contextSlot?.querySelector('[data-plm-param-filters="true"]')).toBeTruthy();
     expect(await screen.findByRole('region', { name: '动态物理参数筛选' })).toBeTruthy();
 
     // Click enum chip '0402'
@@ -338,6 +387,35 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
         expect.any(Object),
       ),
     );
+  });
+
+  it('resets pagination to page 1 and clears row selection via contextKey when switching category or shortcut', async () => {
+    render(<PlmPartsCatalogView />);
+    await screen.findByText('SAP-R0402-10K');
+
+    // Go to page 2
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await waitFor(() =>
+      expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+        expect.objectContaining({ nodeKey: 'all', page: 2 }),
+        expect.any(Object),
+      ),
+    );
+
+    // Select a row -> bulk action bar appears
+    const rowCheckbox = screen.getAllByRole('checkbox', { name: /选择/ })[0]!;
+    fireEvent.click(rowCheckbox);
+    expect(screen.getByRole('button', { name: /导出已选 \(1\)/ })).toBeTruthy();
+
+    // Switch category to '贴片电阻' -> page resets to 1 and selection clears
+    fireEvent.click(screen.getByText('贴片电阻'));
+    await waitFor(() =>
+      expect(plmApi.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+        expect.objectContaining({ nodeKey: 'resistor_smd', page: 1 }),
+        expect.any(Object),
+      ),
+    );
+    expect(screen.queryByRole('button', { name: /导出已选/ })).toBeNull();
   });
 
   it('never disables tree nodes or dynamic param chips while loading, drops stale responses, and blocks bulk writes while loading', async () => {
@@ -382,8 +460,8 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     fireEvent.click(chip0402);
 
     // While loading: tree nodes and param chips MUST NOT be disabled
-    const treeNodeBtn = document.querySelector<HTMLButtonElement>('[data-plm-catalog-node="capacitor_mlcc"]')!;
-    expect(treeNodeBtn.disabled).toBe(false);
+    const treeNodeRow = document.querySelector<HTMLElement>('[role="treeitem"][data-id="capacitor_mlcc"]')!;
+    expect(treeNodeRow.getAttribute('aria-disabled')).toBeNull();
     expect(chip0402.disabled).toBe(false);
 
     // While loading: bulk write action IS blocked by CollectionView

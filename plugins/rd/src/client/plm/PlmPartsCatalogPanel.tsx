@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { ArrowUpRight, ChevronRight, Download } from 'lucide-react';
+import { ArrowUpRight, Download, Layers, Sparkles, Wrench } from 'lucide-react';
 import {
+  CategoryTreeSidebar as PartsCategoryTree,
   CollectionView,
+  type CategoryTreeNode,
+  type CategoryTreeShortcut,
   type CollectionColumnOption,
   type CollectionFilterDef,
   type CollectionFilterValues,
@@ -13,6 +16,7 @@ import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import type { ParamTemplateRecord } from '../../shared/parametric-lib';
 import { PART_PREFERRED_GRADES, RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import type {
+  CatalogNode,
   PlmPartsCatalogTree,
   PlmPartsUnifiedInput,
   PlmPartsUnifiedResponse,
@@ -25,7 +29,6 @@ import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { csvCell } from './csvCell';
 import { fetchPlmPartsCatalogTree, queryPlmPartsUnified } from './plmApi';
 import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes';
-import { PlmPartsCatalogTreePanel } from './PlmPartsCatalogTree';
 import {
   buildParamFilterCriteria,
   PlmPartsParamFilters,
@@ -38,7 +41,45 @@ const PartBulkImportModal = deferPanel(() =>
 );
 
 const CATALOG_PAGE_SIZE = 50;
-const NARROW_BREAKPOINT = 960;
+const DEFAULT_EXPANDED_IDS = ['electronics', 'mechanical'] as const;
+
+const SHORTCUT_DISPLAY_LABELS: Record<string, string> = {
+  all: '全部物料',
+  preferred_cbb: '优选 CBB',
+  unclassified: '待清洗未归类',
+};
+
+const DEFAULT_SHORTCUTS: readonly CatalogNode[] = [
+  { key: 'all', label: '全部物料', count: 0 },
+  { key: 'preferred_cbb', label: '优选 CBB', count: 0 },
+  { key: 'unclassified', label: '待清洗未归类', count: 0 },
+];
+
+function shortcutIcon(key: string): React.ReactNode {
+  if (key === 'preferred_cbb') return <Sparkles size={14} aria-hidden="true" />;
+  if (key === 'unclassified') return <Wrench size={14} aria-hidden="true" />;
+  return <Layers size={14} aria-hidden="true" />;
+}
+
+function shortcutTone(key: string): CategoryTreeShortcut['tone'] {
+  if (key === 'preferred_cbb') return 'ok';
+  if (key === 'unclassified') return 'warn';
+  return 'neutral';
+}
+
+function dedupeKeywords(entries: readonly (string | undefined | null)[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of entries) {
+    const trimmed = raw?.trim();
+    if (!trimmed) continue;
+    const lowered = trimmed.toLowerCase();
+    if (seen.has(lowered)) continue;
+    seen.add(lowered);
+    result.push(trimmed);
+  }
+  return result;
+}
 
 const LIFECYCLE_OPTIONS = [
   { value: 'WIP', label: 'WIP' },
@@ -86,10 +127,6 @@ function normalizeFilterValues(next: CollectionFilterValues): CollectionFilterVa
   return normalized;
 }
 
-function isNarrowViewport(): boolean {
-  return typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth < NARROW_BREAKPOINT;
-}
-
 export interface PlmPartsCatalogViewProps {
   apiClient?: APIClientLike | null;
   selectedSap?: string | null;
@@ -117,8 +154,7 @@ export function PlmPartsCatalogView({
 
   const canEditPartMaster = useWorkbenchRoleAccess(RD_PART_MASTER_EDIT_ROLES);
 
-  // Left collapsible tree state
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(isNarrowViewport);
+  // Left category tree state
   const [tree, setTree] = useState<PlmPartsCatalogTree | null>(null);
   const [treeLoading, setTreeLoading] = useState<boolean>(false);
   const [treeError, setTreeError] = useState<string | null>(null);
@@ -147,16 +183,6 @@ export function PlmPartsCatalogView({
 
   // User column visibility overrides
   const [hiddenCols, setHiddenCols] = useState<ReadonlySet<string>>(() => new Set(['updated_at']));
-
-  // Auto-collapse on narrow viewport resize
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handleResize = () => {
-      if (isNarrowViewport()) setSidebarCollapsed(true);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   // Debounce multi-word search
   useEffect(() => {
@@ -259,11 +285,75 @@ export function PlmPartsCatalogView({
     queryRetryNonce,
   ]);
 
-  const effectiveTreeCounts = useMemo<Record<string, number>>(() => {
-    if (queryRes?.treeCounts) return queryRes.treeCounts;
-    if (tree?.treeCounts) return tree.treeCounts;
-    return {};
-  }, [queryRes, tree]);
+  const hasSubmittedFilters = useMemo(
+    () =>
+      debouncedSearch.length > 0 ||
+      Object.values(filterValues).some((values) => values.length > 0) ||
+      activeParamFilters.length > 0,
+    [debouncedSearch, filterValues, activeParamFilters],
+  );
+  const showHitCounts = hasSubmittedFilters && queryRes?.treeCounts != null;
+
+  const { sidebarShortcuts, sidebarNodes } = useMemo(() => {
+    if (!tree) {
+      return {
+        sidebarShortcuts: [] as CategoryTreeShortcut[],
+        sidebarNodes: [] as CategoryTreeNode[],
+      };
+    }
+    const baseTreeCounts = tree.treeCounts ?? {};
+    const hitTreeCounts = queryRes?.treeCounts;
+    const baseCountFor = (node: CatalogNode): number =>
+      Object.prototype.hasOwnProperty.call(baseTreeCounts, node.key)
+        ? (baseTreeCounts[node.key] ?? 0)
+        : (node.count ?? 0);
+    const hitCountFor = (key: string): number | undefined => {
+      if (!hitTreeCounts) return undefined;
+      return Object.prototype.hasOwnProperty.call(hitTreeCounts, key)
+        ? (hitTreeCounts[key] ?? 0)
+        : 0;
+    };
+
+    const rawShortcuts = tree.shortcuts?.length ? tree.shortcuts : DEFAULT_SHORTCUTS;
+    const shortcuts: CategoryTreeShortcut[] = rawShortcuts.map((node) => {
+      const displayLabel = SHORTCUT_DISPLAY_LABELS[node.key] ?? node.label;
+      return {
+        id: node.key,
+        label: displayLabel,
+        icon: shortcutIcon(node.key),
+        tone: shortcutTone(node.key),
+        count: baseCountFor(node),
+        hitCount: hitCountFor(node.key),
+        keywords: dedupeKeywords([
+          node.key,
+          node.categoryCode,
+          node.label !== displayLabel ? node.label : undefined,
+        ]),
+      };
+    });
+
+    const nodes: CategoryTreeNode[] = (tree.groups ?? []).map((group) => ({
+      id: group.key,
+      label: group.label,
+      count: baseCountFor(group),
+      hitCount: hitCountFor(group.key),
+      keywords: dedupeKeywords([
+        group.key,
+        group.categoryCode,
+        ...(group.productTypes ?? []),
+        ...(group.productTypes ?? []).map((code) => typeLabels?.[code.toUpperCase()]),
+      ]),
+      children: (group.children ?? []).map((child) => ({
+        id: child.key,
+        label: child.label,
+        count: baseCountFor(child),
+        hitCount: hitCountFor(child.key),
+        keywords: dedupeKeywords([child.key, child.categoryCode]),
+      })),
+    }));
+
+    return { sidebarShortcuts: shortcuts, sidebarNodes: nodes };
+  }, [tree, queryRes?.treeCounts, typeLabels]);
 
   const sapTypeOptions = useMemo(() => {
     const codes = new Set<string>();
@@ -320,14 +410,22 @@ export function PlmPartsCatalogView({
     [sapTypeOptions],
   );
 
-  const handleSelectNode = useCallback((nextNodeKey: string) => {
-    setNodeKey((prev) => {
-      if (prev !== nextNodeKey) {
+  const handleSelectNode = useCallback(
+    (nextNodeKey: string) => {
+      const resolved = nextNodeKey || 'all';
+      if (resolved !== nodeKey) {
+        setNodeKey(resolved);
         setParamDrafts({});
         setPage(1);
       }
-      return nextNodeKey;
-    });
+    },
+    [nodeKey],
+  );
+
+  const handleClearAllHostConditions = useCallback(() => {
+    setNodeKey('all');
+    setParamDrafts({});
+    setPage(1);
   }, []);
 
   const handleChangeParamDraft = useCallback((paramKey: string, next: ParamFilterDraft) => {
@@ -551,38 +649,78 @@ export function PlmPartsCatalogView({
     [columns],
   );
 
-  const activeNodeLabel = useMemo(() => {
+  const { activeNodeLabel, activeNodeTrail } = useMemo(() => {
     const sc = tree?.shortcuts?.find((s) => s.key === nodeKey);
-    if (sc) return sc.key === 'all' ? '全部物料' : sc.label;
-    for (const g of tree?.groups ?? []) {
-      if (g.key === nodeKey) return g.label;
-      const child = g.children.find((c) => c.key === nodeKey);
-      if (child) return child.label;
+    if (sc) {
+      const label = SHORTCUT_DISPLAY_LABELS[sc.key] ?? sc.label;
+      return { activeNodeLabel: label, activeNodeTrail: label };
     }
-    return nodeKey === 'all' ? '全部物料' : nodeKey;
+    for (const g of tree?.groups ?? []) {
+      if (g.key === nodeKey) {
+        return { activeNodeLabel: g.label, activeNodeTrail: g.label };
+      }
+      const child = g.children.find((c) => c.key === nodeKey);
+      if (child) {
+        return { activeNodeLabel: child.label, activeNodeTrail: `${g.label} / ${child.label}` };
+      }
+    }
+    const fallback = SHORTCUT_DISPLAY_LABELS[nodeKey] ?? nodeKey;
+    return { activeNodeLabel: fallback, activeNodeTrail: fallback };
   }, [tree, nodeKey]);
 
-  return (
-    <div
-      className={`plm-catalog-layout${sidebarCollapsed ? ' is-collapsed' : ''}`}
-      data-plm-parts-catalog="true"
-      data-plm-active-node={nodeKey}
-    >
-      {!sidebarCollapsed && (
-        <PlmPartsCatalogTreePanel
-          tree={tree}
-          treeCounts={effectiveTreeCounts}
-          selectedNodeKey={nodeKey}
-          loading={treeLoading}
-          error={treeError}
-          onSelectNode={handleSelectNode}
-          onCollapse={() => setSidebarCollapsed(true)}
-          onRetry={() => setTreeRetryNonce((n) => n + 1)}
-        />
-      )}
+  const contextKey = useMemo(() => `${nodeKey}:${paramFiltersKey}`, [nodeKey, paramFiltersKey]);
 
-      <div className="plm-catalog-main">
-        {paramTemplates.length > 0 && (
+  const sidebar = useMemo(
+    () => (
+      <PartsCategoryTree
+        title="分类目录"
+        shortcuts={sidebarShortcuts}
+        nodes={sidebarNodes}
+        selectedId={nodeKey}
+        onSelect={(nextId) => handleSelectNode(nextId ?? 'all')}
+        searchable
+        searchPlaceholder="快搜分类或 SAP/IEC 编码…"
+        showHitCounts={showHitCounts}
+        defaultExpandedIds={DEFAULT_EXPANDED_IDS}
+        loading={treeLoading}
+        error={treeError}
+        onRetry={() => setTreeRetryNonce((n) => n + 1)}
+      />
+    ),
+    [
+      sidebarShortcuts,
+      sidebarNodes,
+      nodeKey,
+      handleSelectNode,
+      showHitCounts,
+      treeLoading,
+      treeError,
+    ],
+  );
+
+  const contextBar = useMemo(() => {
+    const showCategoryHint = nodeKey !== 'all';
+    const showParamFilters = paramTemplates.length > 0;
+    if (!showCategoryHint && !showParamFilters) return undefined;
+    return (
+      <div className="plm-catalog-context-bar" data-plm-catalog-context="true">
+        {showCategoryHint && (
+          <div className="plm-catalog-context-head">
+            <span className="plm-catalog-context-label">
+              <span className="plm-muted">当前分类：</span>
+              <strong data-plm-active-category-label="true">{activeNodeTrail}</strong>
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              data-plm-reset-category="true"
+              onClick={() => handleSelectNode('all')}
+            >
+              返回全部物料
+            </Button>
+          </div>
+        )}
+        {showParamFilters && (
           <PlmPartsParamFilters
             templates={paramTemplates}
             drafts={paramDrafts}
@@ -590,119 +728,126 @@ export function PlmPartsCatalogView({
             onClearAll={handleClearParams}
           />
         )}
+      </div>
+    );
+  }, [
+    nodeKey,
+    activeNodeTrail,
+    handleSelectNode,
+    paramTemplates,
+    paramDrafts,
+    handleChangeParamDraft,
+    handleClearParams,
+  ]);
 
-        <CollectionView<PlmPartsUnifiedRow>
-          label="物料主数据"
-          manual
-          items={rows}
-          getItemId={(row) => row.sap_code}
-          totalCount={total}
-          pageSize={CATALOG_PAGE_SIZE}
-          offset={(page - 1) * CATALOG_PAGE_SIZE}
-          onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / CATALOG_PAGE_SIZE) + 1)}
-          searchable
-          searchPlaceholder="搜索 SAP 料号 / 名称 / 规格，支持多词组合（如 0402 10k 1%）…"
-          search={searchInput}
-          onSearchChange={handleSearchChange}
-          filters={commonFilters}
-          filterValues={filterValues}
-          onFilterValuesChange={handleFilterValuesChange}
-          sortOptions={SORT_OPTIONS}
-          sort={sort}
-          onSortChange={handleSortChange}
-          columns={columns}
-          visibleColumns={visibleColumns}
-          onVisibleColumnsChange={handleVisibleColumnsChange}
-          activeId={selectedSap}
-          onActiveIdChange={(id) => {
-            if (id) handleOpenRow(id);
-          }}
-          loading={queryLoading}
-          loadingMessage={`正在检索「${activeNodeLabel}」…`}
-          error={queryError}
-          onRetry={() => setQueryRetryNonce((n) => n + 1)}
-          emptyTitle="暂无匹配物料"
-          emptyDescription="可切换左侧分类节点、调整搜索关键词或清空筛选条件"
-          density="compact"
-          bulkActions={
-            canEditPartMaster
-              ? (selectedRows, clear) => (
-                  <>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      data-plm-bulk-export="true"
-                      onClick={() => {
-                        exportRowsCsv(selectedRows);
-                        clear();
-                      }}
-                    >
-                      导出已选 ({selectedRows.length})
-                    </Button>
-                    <Button
-                      size="sm"
-                      data-plm-bulk-enrich-selected="true"
-                      onClick={() => {
-                        setBulkImportOpen(true);
-                        clear();
-                      }}
-                    >
-                      批量富化 ({selectedRows.length})
-                    </Button>
-                  </>
-                )
-              : undefined
-          }
-          actions={
-            <>
-              {sidebarCollapsed && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label="展开分类目录"
-                  aria-expanded={false}
-                  data-plm-catalog-expand="true"
-                  onClick={() => setSidebarCollapsed(false)}
-                >
-                  <ChevronRight size={14} aria-hidden="true" />
-                  <span>分类目录</span>
-                </Button>
-              )}
-              {canEditPartMaster && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-plm-open-bulk-enrich="true"
-                  onClick={() => setBulkImportOpen(true)}
-                >
-                  批量富化导入
-                </Button>
-              )}
+  return (
+    <div data-plm-parts-catalog="true" data-plm-active-node={nodeKey}>
+      <CollectionView<PlmPartsUnifiedRow>
+        label="物料主数据"
+        manual
+        items={rows}
+        getItemId={(row) => row.sap_code}
+        totalCount={total}
+        pageSize={CATALOG_PAGE_SIZE}
+        offset={(page - 1) * CATALOG_PAGE_SIZE}
+        contextKey={contextKey}
+        onClearAllFilters={handleClearAllHostConditions}
+        onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / CATALOG_PAGE_SIZE) + 1)}
+        sidebar={sidebar}
+        sidebarCollapsible
+        sidebarTitle="分类目录"
+        sidebarActiveLabel={activeNodeLabel}
+        sidebarActive={nodeKey !== 'all'}
+        contextBar={contextBar}
+        searchable
+        searchPlaceholder="搜索 SAP 料号 / 名称 / 规格，支持多词组合（如 0402 10k 1%）…"
+        search={searchInput}
+        onSearchChange={handleSearchChange}
+        filters={commonFilters}
+        filterValues={filterValues}
+        onFilterValuesChange={handleFilterValuesChange}
+        sortOptions={SORT_OPTIONS}
+        sort={sort}
+        onSortChange={handleSortChange}
+        columns={columns}
+        visibleColumns={visibleColumns}
+        onVisibleColumnsChange={handleVisibleColumnsChange}
+        activeId={selectedSap}
+        onActiveIdChange={(id) => {
+          if (id) handleOpenRow(id);
+        }}
+        loading={queryLoading}
+        loadingMessage={`正在检索「${activeNodeLabel}」…`}
+        error={queryError}
+        onRetry={() => setQueryRetryNonce((n) => n + 1)}
+        emptyTitle="暂无匹配物料"
+        emptyDescription="可切换左侧分类节点、调整搜索关键词或清空筛选条件"
+        density="compact"
+        bulkActions={
+          canEditPartMaster
+            ? (selectedRows, clear) => (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-plm-bulk-export="true"
+                    onClick={() => {
+                      exportRowsCsv(selectedRows);
+                      clear();
+                    }}
+                  >
+                    导出已选 ({selectedRows.length})
+                  </Button>
+                  <Button
+                    size="sm"
+                    data-plm-bulk-enrich-selected="true"
+                    onClick={() => {
+                      setBulkImportOpen(true);
+                      clear();
+                    }}
+                  >
+                    批量富化 ({selectedRows.length})
+                  </Button>
+                </>
+              )
+            : undefined
+        }
+        actions={
+          <>
+            {canEditPartMaster && (
               <Button
                 size="sm"
                 variant="outline"
-                id="btnPlmExportCsv"
-                onClick={() => exportRowsCsv(rows)}
+                data-plm-open-bulk-enrich="true"
+                onClick={() => setBulkImportOpen(true)}
               >
-                <Download size={14} aria-hidden="true" />
-                <span>导出 CSV</span>
+                批量富化导入
               </Button>
-              {partRequest}
-            </>
-          }
-        />
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              id="btnPlmExportCsv"
+              onClick={() => exportRowsCsv(rows)}
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>导出 CSV</span>
+            </Button>
+            {partRequest}
+          </>
+        }
+      />
 
-        {canEditPartMaster && bulkImportOpen && (
-          <PartBulkImportModal
-            open={bulkImportOpen}
-            onClose={() => setBulkImportOpen(false)}
-            onImported={() => {
-              setTreeRetryNonce((n) => n + 1);
-              setQueryRetryNonce((n) => n + 1);
-            }}
-          />
-        )}
-      </div>
+      {canEditPartMaster && bulkImportOpen && (
+        <PartBulkImportModal
+          open={bulkImportOpen}
+          onClose={() => setBulkImportOpen(false)}
+          onImported={() => {
+            setTreeRetryNonce((n) => n + 1);
+            setQueryRetryNonce((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 }
