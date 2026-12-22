@@ -37,6 +37,8 @@ import {
   toPlain,
   type ParametricLibActor,
 } from './errors';
+import { isPostgresDb, runPgSelect } from '../sap-plm-service';
+import { parseSapPartText } from './sap-part-auto-parser';
 import { parseSiValue } from './si-unit-parser';
 
 export { searchPartsByParams } from './parametric-search-service';
@@ -226,6 +228,27 @@ export async function getCategoryTemplates(
   return rows.map(mapParamTemplateRow);
 }
 
+async function getDraftHint(db: Database, sapCode: string) {
+  if (!isPostgresDb(db)) return {};
+  const [draft] = await runPgSelect(db, `SELECT category_path, cleansing_status, spec_normalized
+    FROM rd_plm_part_specs
+    WHERE sap_code = $1 AND superseded_at IS NULL
+      AND cleansing_status IN ('external_draft', 'pending_review', 'conflict')
+    LIMIT 1`, [sapCode]);
+  if (!draft) return {};
+
+  const path = String(draft.category_path ?? '').trim();
+  const summary = String(draft.spec_normalized ?? '').trim().slice(0, 300);
+  const suggested = PARAM_CATEGORY_CATALOG.find(cat => cat.category_name === path)?.category_code
+    ?? parseSapPartText({ name: path }).category_code
+    ?? parseSapPartText({ name: summary }).category_code;
+  return {
+    draft_spec_status: draft.cleansing_status,
+    draft_spec_summary: summary,
+    suggested_category_code: suggested ?? undefined,
+  };
+}
+
 export async function getPartParametricValues(
   db: Database,
   sapCodeRaw: string,
@@ -234,8 +257,6 @@ export async function getPartParametricValues(
   if (!sapCode || sapCode.length > 80) {
     throw new ParametricLibError('INVALID_SAP_CODE', 400, '请提供有效的 SAP 料号');
   }
-  await ensureTemplatesSeededIfEmpty(db);
-
   const paramModel = getPartParamsModel(db);
   const stored = (await paramModel.findAll({ where: { sap_code: sapCode } })).map(mapPartParamRow);
 
@@ -265,6 +286,7 @@ export async function getPartParametricValues(
     reuse_grade: reuseGrade,
     lifecycle,
     category_code: categoryCode,
+    ...(stored.length === 0 ? await getDraftHint(db, sapCode) : {}),
     templates,
     params: stored,
   };
