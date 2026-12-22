@@ -739,4 +739,107 @@ describe('Feishu direct route /plm/ipd/reviews?roundId=...&nodeKey=...', () => {
       expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-C');
     });
   });
+
+  it('ignores late submit completion from round A after switching to round B so round B is never overwritten by round A', async () => {
+    const emptyFlows = {
+      items: [],
+      total: 0,
+      facets: {
+        byStage: { 概念: 0, 计划: 0, 开发: 0, 验证: 0, 试产: 0, 发布: 0 },
+        byStatus: { not_started: 0, in_progress: 0, pre_review: 0, done: 0, blocked: 0 },
+        byApprovalStatus: { none: 0, pending: 0, approved: 0, rejected: 0, expired: 0, cancelled: 0 },
+        byVetoStatus: { pass: 0, veto_blocked: 0, pending: 0 },
+      },
+    };
+
+    const roundA: FormalReviewDetailResponse = {
+      ...makePendingRound(1),
+      roundId: 'round-A',
+      projectId: 'PRJ-A',
+      nodeKey: 'node_3_10',
+      roundNo: 1,
+    };
+    const roundB: FormalReviewDetailResponse = {
+      ...makePendingRound(2),
+      roundId: 'round-B',
+      projectId: 'PRJ-B',
+      nodeKey: 'node_4_9',
+      roundNo: 2,
+    };
+
+    let resolveSubmitA!: (val: { roundNo: number; report: null; nodeLockVersion: number }) => void;
+    const submitAPromise = new Promise<{ roundNo: number; report: null; nodeLockVersion: number }>((r) => {
+      resolveSubmitA = r;
+    });
+
+    const onFetchFormalReview = vi.fn().mockImplementation(async (params: { roundId?: string }) => {
+      if (params.roundId === 'round-A') return roundA;
+      if (params.roundId === 'round-B') return roundB;
+      return roundB;
+    });
+    const onSubmitFormalReview = vi.fn().mockImplementation((input: { projectId: string }) => {
+      if (input.projectId === 'PRJ-A') return submitAPromise;
+      return Promise.resolve({ roundNo: 2, report: null, nodeLockVersion: 10 });
+    });
+
+    const { rerender } = render(
+      <ReviewsView
+        roundId="round-A"
+        nodeKey="node_3_10"
+        initialFlows={emptyFlows}
+        onFetchFormalReview={onFetchFormalReview}
+        onSubmitFormalReview={onSubmitFormalReview}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-A');
+    });
+
+    // Submit vote on project A while response stays in flight
+    fireEvent.click(screen.getByTestId('formal-review-submit-c_veto_arch'));
+    await waitFor(() => {
+      expect(onSubmitFormalReview).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: 'PRJ-A', nodeKey: 'node_3_10', roundNo: 1 }),
+      );
+    });
+
+    // Switch to project B before A's submit resolves
+    rerender(
+      <ReviewsView
+        roundId="round-B"
+        nodeKey="node_4_9"
+        initialFlows={emptyFlows}
+        onFetchFormalReview={onFetchFormalReview}
+        onSubmitFormalReview={onSubmitFormalReview}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B');
+    });
+
+    // Now A's submit resolves late; must NOT re-fetch round-A or overwrite round-B
+    resolveSubmitA({ roundNo: 1, report: null, nodeLockVersion: 6 });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(
+      onFetchFormalReview.mock.calls.filter(([params]) => params?.roundId === 'round-A'),
+    ).toHaveLength(1);
+    expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B');
+
+    // Submitting on project B must write to PRJ-B, never PRJ-A
+    fireEvent.click(screen.getByTestId('formal-review-submit-c_veto_arch'));
+    await waitFor(() => {
+      expect(onSubmitFormalReview).toHaveBeenLastCalledWith({
+        projectId: 'PRJ-B',
+        nodeKey: 'node_4_9',
+        roundNo: 2,
+        itemKey: 'c_veto_arch',
+        verdict: 'pass',
+        opinion: '',
+      });
+    });
+  });
 });

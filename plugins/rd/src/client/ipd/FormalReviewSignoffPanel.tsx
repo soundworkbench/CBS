@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { CheckCircle2, RotateCcw, ShieldAlert } from 'lucide-react';
 import {
@@ -93,6 +93,14 @@ export function FormalReviewSignoffPanel({
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const effectiveMaxRound = Math.max(maxRoundNo ?? review.roundNo, review.roundNo);
   const roundNumbers = useMemo(
@@ -138,6 +146,9 @@ export function FormalReviewSignoffPanel({
         verdict,
         opinion,
       });
+      if (!mountedRef.current) {
+        return;
+      }
       setNoticeMsg(
         result.report
           ? result.report.passed
@@ -147,9 +158,13 @@ export function FormalReviewSignoffPanel({
       );
       await onSubmitted?.(result);
     } catch (err) {
-      setErrorMsg(errorText(err, '提交会签失败，请刷新后重试。'));
+      if (mountedRef.current) {
+        setErrorMsg(errorText(err, '提交会签失败，请刷新后重试。'));
+      }
     } finally {
-      setSubmittingKey(null);
+      if (mountedRef.current) {
+        setSubmittingKey(null);
+      }
     }
   };
 

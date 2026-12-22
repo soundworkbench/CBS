@@ -164,8 +164,11 @@ export function ReviewsView({
       params: GetFormalReviewParams,
       options?: { resetCurrent?: boolean; expectedRoundId?: string },
     ) => {
-      const reqSeq = ++directReviewReqSeqRef.current;
       const expectedRoundId = options?.expectedRoundId ?? activeDirectRoundIdRef.current;
+      if (expectedRoundId !== activeDirectRoundIdRef.current) {
+        return;
+      }
+      const reqSeq = ++directReviewReqSeqRef.current;
       setDirectReviewLoading(true);
       setDirectReviewError(null);
       if (options?.resetCurrent) {
@@ -489,14 +492,26 @@ export function ReviewsView({
                 loadingRound={directReviewLoading}
                 onSubmitVote={onSubmitFormalReview}
                 onSubmitted={async () => {
-                  await loadDirectReview({ roundId: directReview.roundId });
+                  if (activeDirectRoundIdRef.current !== resolvedRoundId) {
+                    return;
+                  }
+                  await loadDirectReview(
+                    { roundId: directReview.roundId },
+                    { expectedRoundId: resolvedRoundId },
+                  );
                 }}
                 onSelectRoundNo={async (nextRoundNo) => {
-                  await loadDirectReview({
-                    projectId: directReview.projectId,
-                    nodeKey: directReview.nodeKey,
-                    roundNo: nextRoundNo,
-                  });
+                  if (activeDirectRoundIdRef.current !== resolvedRoundId) {
+                    return;
+                  }
+                  await loadDirectReview(
+                    {
+                      projectId: directReview.projectId,
+                      nodeKey: directReview.nodeKey,
+                      roundNo: nextRoundNo,
+                    },
+                    { expectedRoundId: resolvedRoundId },
+                  );
                 }}
               />
             ) : null}
