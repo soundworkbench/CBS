@@ -38,7 +38,10 @@ function detail() {
 it('renders the summary, activity and linked records and allows independent disclosure', async () => {
   const user = userEvent.setup()
   const { back, action } = detail()
-  const left = within(screen.getByRole('region', { name: '对象摘要' }))
+  const summary = screen.getByRole('region', { name: '对象摘要' })
+  expect(summary.classList).toContain('sw-rc-detail-summary')
+  expect(summary.classList).not.toContain('sw-rc-summary')
+  const left = within(summary)
   for (const text of ['OP-205', '红外监测', '热工仪器厂', '评审', '52 万元', '热工组']) {
     expect(left.getByText(text)).toBeTruthy()
   }

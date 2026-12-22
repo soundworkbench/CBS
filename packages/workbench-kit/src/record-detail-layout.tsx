@@ -40,7 +40,7 @@ export function RecordDetailLayout({
 
   return <article data-slot="record-detail-layout" className="sw-rc-detail" aria-labelledby={titleId}>
     <div className="sw-rc-columns" data-expanded={expanded}>
-      <section className="sw-rc-summary" aria-label="对象摘要">
+      <section className="sw-rc-detail-summary" aria-label="对象摘要">
         <div className="sw-rc-identity">
           <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft size={15} aria-hidden />{backLabel}</Button>
           <code translate="no">{code}</code>
