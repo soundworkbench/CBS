@@ -223,15 +223,138 @@ export interface SaveDeliverableContentInput {
   deliverableName?: string;
   contentMarkdown?: string;
   file?: { filename: string; contentBase64: string };
+  deleteAttachmentId?: string;
   artifactUrl?: string | null;
   status?: IpdAgentDeliverableStatus;
   expectedLockVersion?: number;
 }
 
 export interface SaveDeliverableContentResult {
+  cleanupPending?: boolean;
   deliverable: IpdAgentDeliverableRecord;
   eventEmitted: boolean;
 }
+
+// ==================== Formal Review 5-Step Loop ====================
+
+export type FormalReviewVerdict = 'pass' | 'conditional' | 'fail' | 'na';
+export type FormalReviewItemVerdict = 'pending' | FormalReviewVerdict;
+export type FormalReviewRoundStatus = 'pending' | 'passed' | 'returned';
+
+export interface FormalReviewAssignmentInput {
+  itemKey: string;
+  reviewerUserIds: string[];
+}
+
+export interface StartFormalReviewInput {
+  projectId: string;
+  nodeKey: string;
+  expectedLockVersion: number;
+  assignments: FormalReviewAssignmentInput[];
+}
+
+export interface FormalReviewNotificationsReceipt {
+  sent: number;
+  failed: number;
+  queued: number;
+  suppressed: number;
+}
+
+export interface FormalReviewSnapshotPrereview {
+  runId: string;
+  verdict: string;
+  score: number;
+  vetoFailures: number;
+  createdAt: string;
+  risk: boolean;
+  report?: unknown;
+  findings?: unknown;
+}
+
+export interface FormalReviewSnapshotDeliverable {
+  name: string;
+  version: number;
+  id: number | string | null;
+  fileIds: string[];
+}
+
+export interface FormalReviewSnapshotCriterion {
+  itemKey: string;
+  title: string;
+  isVeto: boolean;
+}
+
+export interface FormalReviewSnapshot {
+  prereview: FormalReviewSnapshotPrereview;
+  deliverables: FormalReviewSnapshotDeliverable[];
+  criteria: FormalReviewSnapshotCriterion[];
+  threshold: number;
+}
+
+export interface StartFormalReviewResult {
+  roundNo: number;
+  roundId: string;
+  nodeLockVersion: number;
+  snapshot: FormalReviewSnapshot;
+  notifications: FormalReviewNotificationsReceipt;
+}
+
+export interface FormalReviewReportElement {
+  itemKey: string;
+  title: string;
+  isVeto: boolean;
+  verdict: FormalReviewVerdict;
+  opinions: string[];
+}
+
+export interface FormalReviewReport {
+  passed: boolean;
+  threshold: number;
+  vetoFailures: number;
+  regularFailures: number;
+  elements: FormalReviewReportElement[];
+}
+
+export interface SubmitFormalReviewInput {
+  projectId: string;
+  nodeKey: string;
+  roundNo: number;
+  itemKey: string;
+  verdict: FormalReviewVerdict;
+  opinion: string;
+}
+
+export interface SubmitFormalReviewResult {
+  roundNo: number;
+  report: FormalReviewReport | null;
+  nodeLockVersion: number;
+}
+
+export interface FormalReviewItemRecord {
+  itemKey: string;
+  mine: boolean;
+  reviewerUserId: string;
+  verdict: FormalReviewItemVerdict;
+  opinion: string | null;
+  submittedAt: string | null;
+}
+
+export interface FormalReviewDetailResponse {
+  roundId: string;
+  projectId: string;
+  nodeKey: string;
+  roundNo: number;
+  status: FormalReviewRoundStatus;
+  startedAt: string | null;
+  closedAt: string | null;
+  snapshot: FormalReviewSnapshot;
+  report: FormalReviewReport | null;
+  items: FormalReviewItemRecord[];
+}
+
+export type GetFormalReviewParams =
+  | { roundId: string }
+  | { projectId: string; nodeKey: string; roundNo?: number };
 
 export interface TriggerNodeAgentEventInput {
   projectId: string;
