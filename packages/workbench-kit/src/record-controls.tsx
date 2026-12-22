@@ -165,21 +165,47 @@ export function FilterBar({
 
 export type BulkActionBarProps = BatchActionBarProps
 
+/** Visible bars, the most recently used one last. */
+const bars: HTMLElement[] = []
+const listOf = (bar: HTMLElement) => bar.closest('[data-slot="collection-view"]') ?? bar.parentElement
+
+/** Escape clears the list that holds the focus, or else the one selected from last. */
+function answersEscape(bar: HTMLElement, target: Element | null) {
+  let owner: HTMLElement | undefined
+  for (const candidate of bars) {
+    const list = listOf(candidate)
+    if (target && list?.contains(target) && (!owner || listOf(owner)?.contains(list))) owner = candidate
+  }
+  return (owner ?? bars[bars.length - 1]) === bar
+}
+
 export function BulkActionBar({ selectedCount, onClear, className, ...props }: BulkActionBarProps) {
   const visible = selectedCount > 0
+  const root = React.useRef<HTMLDivElement>(null)
+  const clear = React.useRef(onClear)
+  React.useEffect(() => { clear.current = onClear })
+
   React.useEffect(() => {
-    if (!visible) return
+    const bar = root.current
+    if (!visible || !bar) return
+    bars.push(bar)
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
-      if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      const target = event.target instanceof Element ? event.target : document.activeElement
+      if (target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      if (!answersEscape(bar!, target)) return
       event.preventDefault()
-      onClear()
+      clear.current()
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, onClear])
+    return () => {
+      bars.splice(bars.indexOf(bar), 1)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  // Selecting more records makes this the most recent bar again.
+  }, [visible, selectedCount])
 
-  return <BatchActionBar selectedCount={selectedCount} onClear={onClear} clearLabel="清除选择"
+  return <BatchActionBar ref={root} selectedCount={selectedCount} onClear={onClear} clearLabel="清除选择"
     selectedLabel={count => <span aria-live="polite" aria-atomic="true">已选 {count} 项</span>}
     className={cn('sw-rc-bulk', className)} {...props} />
 }

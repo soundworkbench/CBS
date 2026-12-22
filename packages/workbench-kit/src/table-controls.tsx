@@ -1,8 +1,7 @@
 import * as React from 'react'
 import { Check, ChevronDown, Lock, SlidersHorizontal, type LucideIcon } from 'lucide-react'
-import { Button } from './controls'
+import { Button, Input } from './controls'
 import { Popover, PopoverContent, PopoverTrigger } from './interaction'
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from './ui/command'
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuTrigger,
@@ -30,28 +29,65 @@ export interface WorkbenchFacetedFilterProps {
   className?: string
 }
 
-/** Option list shared by every facet popover. */
+/**
+ * Option list shared by every facet popover. `aria-checked` reports the choice, while the
+ * highlight only follows `aria-activedescendant`, so that moving it never sounds like choosing.
+ */
 export function FacetOptions({
   title, options, value, onChange, searchable = options.length > 6,
   searchPlaceholder = '搜索…', emptyLabel = '没有匹配项', clearLabel = '清空已选',
 }: Omit<WorkbenchFacetedFilterProps, 'disabled' | 'className'>) {
+  const id = React.useId()
+  const list = React.useRef<HTMLDivElement>(null)
+  const [query, setQuery] = React.useState('')
+  const [active, setActive] = React.useState<string>()
+  const term = query.trim().toLowerCase()
+  const shown = term ? options.filter(option => option.label.toLowerCase().includes(term)) : options
+  const index = Math.max(0, shown.findIndex(option => option.value === active))
+  const current = shown[index]
+
+  function toggle(key: string) {
+    setActive(key)
+    onChange(value.includes(key) ? value.filter(item => item !== key) : [...value, key])
+  }
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || !current) return
+    const last = shown.length - 1
+    // Home, End and Space keep their meaning inside the search field.
+    const target = { ArrowDown: index === last ? 0 : index + 1, ArrowUp: index ? index - 1 : last,
+      ...(!searchable && { Home: 0, End: last }) }[event.key]
+    if (target != null) {
+      setActive(shown[target]!.value)
+      list.current?.children[target]?.scrollIntoView?.({ block: 'nearest' })
+    } else if (event.key === 'Enter' || (event.key === ' ' && !searchable)) toggle(current.value)
+    else return
+    event.preventDefault()
+  }
+
+  const focusTarget = {
+    onKeyDown, 'aria-controls': id, 'aria-activedescendant': current && `${id}-${options.indexOf(current)}`,
+  }
   return <>
-    <Command label={title} loop tabIndex={searchable ? -1 : 0}>
-      {searchable && <CommandInput data-slot="input" placeholder={searchPlaceholder} aria-label={searchPlaceholder} />}
-      <CommandList label={title}>
-        <CommandEmpty>{emptyLabel}</CommandEmpty>
-        {options.map(({ value: key, label, count, icon: Icon }) => {
-          const checked = value.includes(key)
-          return <CommandItem key={key} value={':' + key} keywords={[label]} aria-checked={checked}
-            onSelect={() => onChange(checked ? value.filter(item => item !== key) : [...value, key])}>
-            <span className="sw-facet-check" aria-hidden>{checked && <Check size={13} />}</span>
-            {Icon && ('props' in Icon ? Icon : <Icon size={15} aria-hidden />)}
-            {label}
-            {count != null && <span className="sw-facet-count">{count}</span>}
-          </CommandItem>
-        })}
-      </CommandList>
-    </Command>
+    {searchable && <Input {...focusTarget} type="text" role="combobox" aria-expanded aria-autocomplete="list" autoComplete="off"
+      spellCheck={false} placeholder={searchPlaceholder} aria-label={searchPlaceholder} value={query}
+      onChange={event => { setQuery(event.target.value); setActive(undefined) }} />}
+    <div ref={list} id={id} role="listbox" aria-multiselectable aria-label={title} className="sw-facet-options"
+      {...(!searchable && { ...focusTarget, 'aria-controls': undefined, tabIndex: 0 })}>
+      {shown.map(option => {
+        const { value: key, label, count, icon: Icon } = option
+        const checked = value.includes(key)
+        return <div key={key} id={`${id}-${options.indexOf(option)}`} role="option" aria-checked={checked}
+          data-active={option === current || undefined} className="sw-facet-option"
+          onPointerMove={() => { if (active !== key) setActive(key) }} onClick={() => toggle(key)}>
+          <span className="sw-facet-check" aria-hidden>{checked && <Check size={13} />}</span>
+          {Icon && ('props' in Icon ? Icon : <Icon size={15} aria-hidden />)}
+          {label}
+          {count != null && <span className="sw-facet-count">{count}</span>}
+        </div>
+      })}
+    </div>
+    {!shown.length && <div className="sw-facet-empty" role="status">{emptyLabel}</div>}
     {value.length > 0 && <div className="sw-facet-clear">
       <Button size="sm" variant="ghost" onClick={() => onChange([])}>{clearLabel}</Button>
     </div>}

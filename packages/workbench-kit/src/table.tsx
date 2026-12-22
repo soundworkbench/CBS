@@ -13,8 +13,13 @@ import { cn } from './utils'
 
 export { WorkbenchColumnToggle, type WorkbenchColumnToggleProps } from './table-controls'
 
-export const Table = React.forwardRef<HTMLTableElement, React.ComponentPropsWithoutRef<'table'>>(
-  (props, ref) => <div className="sw-table-frame" data-slot="table-container">
+export interface TableProps extends React.ComponentPropsWithoutRef<'table'> {
+  /** Scrolls long tables in their own frame, both ways, with the header in view. `--sw-table-max-height` sets the limit. */
+  stickyHeader?: boolean
+}
+export const Table = React.forwardRef<HTMLTableElement, TableProps>(
+  ({ stickyHeader, ...props }, ref) => <div className="sw-table-frame" data-slot="table-container"
+    data-sticky-header={stickyHeader || undefined}>
     <table ref={ref} data-slot="table" {...props} />
   </div>
 )
@@ -49,6 +54,23 @@ export function TableHead(props: React.ComponentPropsWithoutRef<'th'>) {
   const hangs = props.align === 'right' && /[）］｝】〕〉》」』]/.test(trailingCharacter(props.children))
   return <th data-slot="table-head" data-hang-end={hangs || undefined} {...props} />
 }
+export type SortDirection = 'asc' | 'desc'
+const nextSort = { none: '点击升序排列', asc: '点击降序排列', desc: '点击取消排序' }
+
+/** Column label that cycles through ascending, descending and the default order. Place it directly in a TableHead. */
+export function TableSortButton({ direction, onSort, children }: React.PropsWithChildren<{
+  direction?: SortDirection | false | null
+  onSort(next: SortDirection | null, event: React.MouseEvent): void
+}>) {
+  const Icon = direction === 'asc' ? ArrowUp : direction === 'desc' ? ArrowDown : ArrowUpDown
+  return <Button variant="ghost" title={nextSort[direction || 'none']}
+    onClick={event => onSort(!direction ? 'asc' : direction === 'asc' ? 'desc' : null, event)}>
+    {children}<Icon size={14} aria-hidden />
+  </Button>
+}
+export const ariaSort = (direction?: SortDirection | false | null) =>
+  direction ? direction === 'asc' ? 'ascending' as const : 'descending' as const : undefined
+
 export function TableCell(props: React.ComponentPropsWithoutRef<'td'>) {
   return <td data-slot="table-cell" {...props} />
 }
@@ -177,6 +199,7 @@ type TableOptions<Row> = {
   loading?: boolean
   error?: React.ReactNode
   onRetry?(): void
+  stickyHeader?: boolean
 }
 
 export type WorkbenchDataTableProps<Row> = TableOptions<Row> & (WorkbenchRows<Row> | TanStackRows<Row>)
@@ -225,7 +248,7 @@ export function WorkbenchDataTable<Row>(props: TableOptions<Row> & WorkbenchRows
 export function WorkbenchDataTable<Row>(props: TableOptions<Row> & TanStackRows<Row>): React.ReactElement
 export function WorkbenchDataTable<Row>(props: WorkbenchDataTableProps<Row>) {
   const { label, rowKey, selected, toolbar, pagination, empty, pageSize = 10,
-    searchPlaceholder = '搜索…', facets, loading, error, onRetry } = props
+    searchPlaceholder = '搜索…', facets, loading, error, onRetry, stickyHeader } = props
   const external = 'pagination' in props
   const rows: readonly Row[] = 'rows' in props ? props.rows : props.data
   const data = React.useMemo<Row[]>(() => Array.from(rows), [rows])
@@ -258,18 +281,18 @@ export function WorkbenchDataTable<Row>(props: WorkbenchDataTableProps<Row>) {
   const span = Math.max(1, table.getVisibleLeafColumns().length)
   return <div className="sw-data-table">
     {toolbar ?? (!external && <TableFilters table={table} facets={facets} placeholder={searchPlaceholder} />)}
-    <Table aria-label={label} aria-busy={loading}>
+    <Table aria-label={label} aria-busy={loading} stickyHeader={stickyHeader}>
       <TableHeader>{table.getHeaderGroups().map(group => <TableRow key={group.id}>
         {group.headers.map(header => {
           const column = header.column
           const order = column.getIsSorted()
-          const Icon = order === 'asc' ? ArrowUp : order === 'desc' ? ArrowDown : ArrowUpDown
           const title = flexRender(column.columnDef.header, header.getContext())
           return <TableHead key={header.id} colSpan={header.colSpan} scope={header.colSpan > 1 ? 'colgroup' : 'col'}
             align={align(column.id)}
-            aria-sort={order === 'asc' ? 'ascending' : order === 'desc' ? 'descending' : undefined}>
+            aria-sort={ariaSort(order)}>
             {!header.isPlaceholder && (column.getCanSort()
-              ? <Button variant="ghost" onClick={column.getToggleSortingHandler()}>{title}<Icon size={14} aria-hidden /></Button>
+              ? <TableSortButton direction={order}
+                onSort={(next, { shiftKey }) => { if (next) column.toggleSorting(next === 'desc', shiftKey); else column.clearSorting() }}>{title}</TableSortButton>
               : title)}
           </TableHead>
         })}

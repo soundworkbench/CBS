@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, ChevronDown, LayoutGrid, List, ListTree, Plus, Search,
-  SquareKanban, X, type LucideIcon,
+  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, LayoutGrid, List, ListTree, Lock, Plus, Search,
+  SlidersHorizontal, SquareKanban, X, type LucideIcon,
 } from 'lucide-react'
 import { WorkbenchPagination } from './content'
 import { Button, Checkbox, Input } from './controls'
@@ -9,16 +9,16 @@ import { HierarchyTreeTable, type HierarchyTreeNode, type HierarchyTreeTableProp
 import { Popover, PopoverContent, PopoverTrigger } from './interaction'
 import { BulkActionBar } from './record-controls'
 import {
-  RecordCard, RecordCollectionView, StageKanbanBoard,
+  RecordCard, RecordCollectionView, StageKanbanBoard, hasCollectionError,
   type RecordCardProps, type RecordCollectionViewProps, type StageKanbanBoardProps,
 } from './records'
 import { SavedViewsBar, type SavedView } from './saved-views-bar'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
-import { FacetOptions, WorkbenchColumnToggle, type WorkbenchFacetedFilterProps } from './table-controls'
+import { ariaSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton } from './table'
+import { FacetOptions, type WorkbenchFacetedFilterProps } from './table-controls'
 import { Command, CommandItem, CommandList } from './ui/command'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
+  DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from './ui/dropdown-menu'
 import { cn } from './utils'
 
@@ -71,6 +71,8 @@ export interface CollectionColumnOption<T = any> {
   primary?: boolean
   locked?: boolean
   defaultHidden?: boolean
+  /** The sort option its header applies. Defaults to the option with the same key. */
+  sortKey?: string
 }
 
 /** A serializable snapshot, safe to persist or put in a link. */
@@ -112,7 +114,10 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   label: string
   items: readonly T[]
   getItemId(item: T): string
-  /** Leave searching, filtering, sorting and counting to the server. */
+  /**
+   * Leave searching, filtering, sorting, counting and paging to the server. `items` is then the
+   * current page as it stands. Selection covers that page and is cleared with it.
+   */
   manual?: boolean
   /** Total matching records in manual mode. */
   totalCount?: number
@@ -121,6 +126,7 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   views?: readonly CollectionViewPreset<T>[]
   defaultViewId?: string
   onViewChange?(view: CollectionSavedView): void
+  /** Without `onSavedViewsChange` these are read-only. Omit both to keep views for this session. */
   savedViews?: readonly CollectionSavedView[]
   onSavedViewsChange?(views: CollectionSavedView[]): void
 
@@ -161,9 +167,12 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   /** Replaces the built-in presentation of a mode. */
   renderers?: Partial<Record<CollectionDisplayMode,
     (items: readonly T[], context: CollectionRenderContext<T>) => React.ReactNode>>
-  /** Pages the list and cards on the client. */
+  /** Pages the list and cards. In manual mode, also supply `onPageChange`. */
   pageSize?: number
-  /** Placed under the records, e.g. for server pagination. */
+  /** Position of the first record on the page. A changed query asks for 0 in the same event. */
+  offset?: number
+  onPageChange?(offset: number): void
+  /** Placed under the records. */
   footer?: React.ReactNode
 
   /** Turns on row selection and supplies the buttons in the floating bar. */
@@ -178,6 +187,8 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   /** Extra buttons at the end of the toolbar. */
   actions?: React.ReactNode
   density?: 'comfortable' | 'compact'
+  /** Keeps the header of the list and tree in view while the records scroll in their own frame. */
+  stickyHeader?: boolean
   className?: string
 }
 
@@ -227,13 +238,26 @@ function optionsOf<T>(def: CollectionFilterDef<T>, items: readonly T[]): readonl
   return [...new Set(items.flatMap(item => valuesOf(def, item).map(String)))].map(value => ({ value, label: value }))
 }
 
+function isReversed(def: CollectionFilterDef, [from = '', to = '']: readonly string[]) {
+  return !!from && !!to && (def.type === 'date' ? from > to : Number(from) > Number(to))
+}
+
 function describe(def: CollectionFilterDef, value: readonly string[], options: readonly CollectionFilterOption[]) {
   if (isRange(def)) {
     const [from, to] = value
-    return from && to ? `${from} 至 ${to}` : from ? `${from} 起` : `至 ${to}`
+    const text = from && to ? `${from} 至 ${to}` : from ? `${from} 起` : `至 ${to}`
+    return { short: text, full: text }
   }
-  if (value.length > 2) return `${value.length} 项`
-  return value.map(key => options.find(option => option.value === key)?.label ?? key).join('、')
+  const labels = value.map(key => options.find(option => option.value === key)?.label ?? key)
+  return { short: labels[0] + (labels.length > 1 ? ` +${labels.length - 1}` : ''), full: labels.join('、') }
+}
+
+/** Equal for filters with the same effect, whatever the order they were chosen in. */
+function filterKey(defs: readonly CollectionFilterDef[], values: CollectionFilterValues) {
+  return JSON.stringify(Object.keys(values).sort().filter(key => values[key]!.length).map(key => {
+    const def = defs.find(entry => entry.key === key)
+    return [key, def && isRange(def) ? values[key] : [...values[key]!].sort()]
+  }))
 }
 
 function pruneTree<T>(nodes: readonly HierarchyTreeNode<T>[], rank: Map<string, number>, keepEmpty: boolean, sorted: boolean) {
@@ -276,20 +300,37 @@ interface FilterControl {
 }
 
 function RangeFields({ def, value, onChange }: FilterControl) {
-  const [from = '', to = ''] = value
+  const id = React.useId()
+  const applied = JSON.stringify(value)
+  // A reversed or half-typed range stays here. Only complete ranges reach the query.
+  const [draft, setDraft] = React.useState({ applied, bounds: value })
+  const bounds = draft.applied === applied ? draft.bounds : value
+  const [from = '', to = ''] = bounds
   const type = def.type === 'date' ? 'date' : 'number'
-  const invalid = !!from && !!to && (type === 'date' ? from > to : Number(from) > Number(to))
+  const invalid = isReversed(def, bounds)
   const labels = type === 'date' ? ['开始日期', '结束日期'] : ['最小值', '最大值']
-  return <div className="sw-cv-range">
-    {[from, to].map((bound, index) => <label key={index}>{labels[index]}
-      <Input type={type} name={`${def.key}-${index ? 'to' : 'from'}`} autoComplete="off" value={bound} aria-invalid={invalid}
-        onChange={event => {
-          const next = index ? [from, event.target.value] : [event.target.value, to]
-          onChange(next.some(Boolean) ? next : [])
-        }} />
-    </label>)}
-    {invalid && <span role="alert">{labels[0]}不能大于{labels[1]}</span>}
-  </div>
+
+  function change(index: number, input: HTMLInputElement) {
+    const next = index ? [from, input.value] : [input.value, to]
+    if (input.validity.badInput || isReversed(def, next)) return setDraft({ applied, bounds: next })
+    const range = next.some(Boolean) ? next : []
+    setDraft({ applied: JSON.stringify(range), bounds: next })
+    onChange(range)
+  }
+
+  return <>
+    <div className="sw-cv-range">
+      {[from, to].map((bound, index) => <label key={index}>{labels[index]}
+        <Input type={type} step={type === 'number' ? 'any' : undefined} name={`${def.key}-${index ? 'to' : 'from'}`}
+          autoComplete="off" value={bound} aria-invalid={invalid} aria-describedby={invalid ? id : undefined}
+          onChange={event => change(index, event.currentTarget)} />
+      </label>)}
+      {invalid && <span id={id} role="alert">{labels[0]}不能大于{labels[1]}</span>}
+    </div>
+    {value.length > 0 && <div className="sw-facet-clear">
+      <Button size="sm" variant="ghost" onClick={() => { setDraft({ applied: '[]', bounds: [] }); onChange([]) }}>清空范围</Button>
+    </div>}
+  </>
 }
 
 function FilterEditor(control: FilterControl) {
@@ -299,14 +340,15 @@ function FilterEditor(control: FilterControl) {
     searchable={def.searchable} searchPlaceholder={`搜索${def.label}…`} />
 }
 
-function PinnedFilter(control: FilterControl) {
+function PinnedFilter({ overflow, ...control }: FilterControl & { overflow: boolean }) {
   const { def, value, options } = control
   const active = value.length > 0
+  const text = active ? describe(def, value, options) : undefined
   return <Popover>
     <PopoverTrigger asChild>
       <Button size="sm" variant="outline" className="sw-facet-trigger" data-active={active}
-        title={active ? describe(def, value, options) : undefined}>
-        {def.label}{active && ` · ${isRange(def) ? 1 : value.length}`}
+        data-filter={def.key} data-overflow={overflow || undefined} title={text && `${def.label}：${text.full}`}>
+        <span>{def.label}{text && <>：<strong>{text.short}</strong></>}</span>
         <ChevronDown size={14} className="sw-facet-chevron" aria-hidden />
       </Button>
     </PopoverTrigger>
@@ -316,7 +358,11 @@ function PinnedFilter(control: FilterControl) {
   </Popover>
 }
 
-const MoreFilters = React.forwardRef<HTMLButtonElement, { controls: readonly FilterControl[] }>(({ controls }, ref) => {
+/** Picks a field first, then edits its condition in place. */
+const FilterMenu = React.forwardRef<HTMLButtonElement, React.PropsWithChildren<{
+  label: string
+  controls: readonly FilterControl[]
+}>>(({ label, controls, children }, ref) => {
   const [open, setOpen] = React.useState(false)
   const [key, setKey] = React.useState<string>()
   const content = React.useRef<HTMLDivElement>(null)
@@ -324,16 +370,14 @@ const MoreFilters = React.forwardRef<HTMLButtonElement, { controls: readonly Fil
 
   // Each step replaces the focused element.
   React.useEffect(() => {
-    if (open) content.current?.querySelector<HTMLElement>('input, [cmdk-root]')?.focus()
+    if (open) content.current?.querySelector<HTMLElement>('input, [role="listbox"][tabindex="0"], [cmdk-root]')?.focus()
   }, [open, key])
 
   return <Popover open={open} onOpenChange={next => { setKey(undefined); setOpen(next) }}>
     <PopoverTrigger asChild>
-      <Button ref={ref} size="sm" variant="ghost" className="sw-cv-more" aria-label="添加筛选">
-        <Plus size={15} aria-hidden />筛选
-      </Button>
+      <Button ref={ref} size="sm" variant="ghost" className="sw-cv-more" aria-label={label}>{children}</Button>
     </PopoverTrigger>
-    <PopoverContent ref={content} align="start" aria-label={control ? control.def.label : '添加筛选'}
+    <PopoverContent ref={content} align="start" aria-label={control ? control.def.label : label}
       className="sw-combobox sw-facet-menu">
       {control ? <>
         <button type="button" className="sw-cv-back" aria-label="返回筛选字段" onClick={() => setKey(undefined)}>
@@ -342,27 +386,30 @@ const MoreFilters = React.forwardRef<HTMLButtonElement, { controls: readonly Fil
         <FilterEditor {...control} />
       </> : <Command label="筛选字段" loop tabIndex={0}>
         <CommandList label="筛选字段">
-          {controls.map(({ def, value }) => <CommandItem key={def.key} value={':' + def.key} onSelect={() => setKey(def.key)}>
-            {def.label}{value.length > 0 && <span className="sw-facet-count">已启用</span>}
+          {controls.map(({ def, value, options }) => <CommandItem key={def.key} value={':' + def.key} onSelect={() => setKey(def.key)}>
+            {def.label}{value.length > 0 && <span className="sw-facet-count">{describe(def, value, options).short}</span>}
           </CommandItem>)}
         </CommandList>
       </Command>}
     </PopoverContent>
   </Popover>
 })
-MoreFilters.displayName = 'MoreFilters'
+FilterMenu.displayName = 'FilterMenu'
 
-function FilterPill({ control, open, onOpenChange, onRemove }: {
+function FilterPill({ control, open, overflow, onOpenChange, onRemove }: {
   control: FilterControl
   open: boolean
+  /** Hidden, but still measured. */
+  overflow: boolean
   onOpenChange(open: boolean): void
   onRemove(): void
 }) {
   const { def, value, options } = control
-  return <span className="sw-cv-pill" data-slot="collection-filter-pill">
+  const text = value.length ? describe(def, value, options) : undefined
+  return <span className="sw-cv-pill" data-slot="collection-filter-pill" data-filter={def.key} data-active="true" data-overflow={overflow || undefined}>
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <button type="button">{def.label}{value.length > 0 && <>：<strong>{describe(def, value, options)}</strong></>}</button>
+        <button type="button" title={text && `${def.label}：${text.full}`}>{def.label}{text && <>：<strong>{text.short}</strong></>}</button>
       </PopoverTrigger>
       <PopoverContent align="start" aria-label={def.label} className="sw-combobox sw-facet-menu">
         <FilterEditor {...control} />
@@ -372,33 +419,101 @@ function FilterPill({ control, open, onOpenChange, onRemove }: {
   </span>
 }
 
-function SortMenu({ options, sort, onChange }: {
-  options: readonly CollectionSortOption[]
+const overflowButton = 48
+const floating = '[data-radix-popper-content-wrapper], [data-overflow-menu]'
+/** Width of a row of elements, except for those the predicate leaves out. */
+function rowWidth(row: Element, counts: (child: HTMLElement) => boolean = () => true) {
+  const gap = parseFloat(getComputedStyle(row).columnGap) || 0
+  return (Array.from(row.children) as HTMLElement[]).filter(child => !child.matches(floating) && counts(child))
+    // The search field gives way down to its minimum width.
+    .reduce((sum, child) => sum + (parseFloat(getComputedStyle(child).minWidth) || child.offsetWidth) + gap, 0)
+}
+
+/** Keeps the filters on one line and names the ones without room. Hosts too narrow for that wrap instead. */
+function useSingleLine(toolbar: React.RefObject<HTMLDivElement | null>) {
+  const [line, setLine] = React.useState({ narrow: false, hidden: '[]' })
+  const measure = React.useCallback(() => {
+    const [query, controls] = Array.from(toolbar.current?.children ?? [])
+    const width = toolbar.current?.clientWidth
+    if (!width || !query || !controls) return
+    const filters = Array.from(query.querySelectorAll<HTMLElement>('[data-filter]'), element => ({
+      key: element.dataset.filter!, width: element.offsetWidth + 8,
+      // Conditions in effect stay longest, and an open editor keeps its anchor.
+      rank: element.getAttribute('aria-expanded') === 'true' ? 0 : element.dataset.active === 'true' ? 1 : 2,
+    })).sort((a, b) => a.rank - b.rank)
+    let room = width - rowWidth(controls) - rowWidth(query, child => !child.matches('[data-filter], .sw-cv-pills')) - 8
+    let hidden: string[] = []
+    if (filters.reduce((sum, filter) => sum + filter.width, 0) > room) {
+      room -= overflowButton
+      const first = filters.findIndex(filter => (room -= filter.width) < 0)
+      hidden = filters.slice(first < 0 ? filters.length : first).map(filter => filter.key)
+    }
+    const narrow = width < 640 || hidden.length > 0 && hidden.length === filters.length
+    const next = { narrow, hidden: JSON.stringify(narrow ? [] : hidden) }
+    setLine(previous => previous.narrow === next.narrow && previous.hidden === next.hidden ? previous : next)
+  }, [toolbar])
+  React.useLayoutEffect(measure)
+  React.useEffect(() => {
+    if (!toolbar.current || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(toolbar.current)
+    return () => observer.disconnect()
+  }, [toolbar, measure])
+  return line
+}
+
+/** Sorting and columns in one place. Headers in the list offer the same sorting. */
+function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defaultColumns, onColumnsChange }: {
+  sortOptions: readonly CollectionSortOption[]
   sort: CollectionSort | null
-  onChange(sort: CollectionSort | null): void
+  /** Name the sorting on the button when no header shows it. */
+  showSort: boolean
+  onSortChange(sort: CollectionSort | null): void
+  columns: readonly { key: string; label: string; locked: boolean; visible: boolean }[]
+  defaultColumns: readonly string[]
+  onColumnsChange(keys: readonly string[]): void
 }) {
-  const current = options.find(option => option.key === sort?.key)
-  const Icon = !current ? ArrowUpDown : sort?.direction === 'desc' ? ArrowDown : ArrowUp
-  // Stay open so the field and the direction can be chosen in one go.
+  const current = sortOptions.find(option => option.key === sort?.key)
+  const Direction = sort?.direction === 'desc' ? ArrowDown : ArrowUp
+  // Stay open so that several settings can be changed in one go.
   const keepOpen = (event: Event) => event.preventDefault()
+  const shown = columns.filter(column => column.visible).map(column => column.key)
+  const isDefault = columns.every(({ key, locked, visible }) => locked || visible === defaultColumns.includes(key))
   return <DropdownMenu>
     {/* Keep the button slot, which carries the shared control styles. */}
     <DropdownMenuTrigger asChild data-slot="button">
-      <Button size="sm" variant="outline"><Icon size={15} aria-hidden />排序{current && ` · ${current.label}`}</Button>
+      <Button size="sm" variant="outline"><SlidersHorizontal size={15} aria-hidden />显示
+        {showSort && current && <> · {current.label}<Direction size={13} role="img"
+          aria-label={sort?.direction === 'desc' ? '降序' : '升序'} /></>}
+      </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" aria-label="排序" className="sw-column-menu sw-cv-sort">
-      <DropdownMenuRadioGroup aria-label="排序字段" value={current?.key ?? ''}
-        onValueChange={key => onChange(key ? { key, direction: sort?.direction ?? 'asc' } : null)}>
-        <DropdownMenuRadioItem value="" onSelect={keepOpen}>默认顺序</DropdownMenuRadioItem>
-        {options.map(({ key, label }) =>
-          <DropdownMenuRadioItem key={key} value={key} onSelect={keepOpen}>{label}</DropdownMenuRadioItem>)}
-      </DropdownMenuRadioGroup>
-      <DropdownMenuSeparator />
-      <DropdownMenuRadioGroup aria-label="排序方向" value={current ? sort?.direction : ''}
-        onValueChange={direction => current && onChange({ key: current.key, direction: direction as CollectionSort['direction'] })}>
-        <DropdownMenuRadioItem value="asc" disabled={!current} onSelect={keepOpen}>升序</DropdownMenuRadioItem>
-        <DropdownMenuRadioItem value="desc" disabled={!current} onSelect={keepOpen}>降序</DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup>
+    <DropdownMenuContent align="end" aria-label="显示" className="sw-column-menu sw-cv-sort">
+      {sortOptions.length > 0 && <>
+        <DropdownMenuLabel>排序</DropdownMenuLabel>
+        <DropdownMenuRadioGroup aria-label="排序字段" value={current?.key ?? ''}
+          onValueChange={key => onSortChange(key ? { key, direction: sort?.direction ?? 'asc' } : null)}>
+          <DropdownMenuRadioItem value="" onSelect={keepOpen}>默认顺序</DropdownMenuRadioItem>
+          {sortOptions.map(({ key, label }) =>
+            <DropdownMenuRadioItem key={key} value={key} onSelect={keepOpen}>{label}</DropdownMenuRadioItem>)}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuRadioGroup aria-label="排序方向" value={current ? sort?.direction : ''}
+          onValueChange={direction => current && onSortChange({ key: current.key, direction: direction as CollectionSort['direction'] })}>
+          <DropdownMenuRadioItem value="asc" disabled={!current} onSelect={keepOpen}>升序</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="desc" disabled={!current} onSelect={keepOpen}>降序</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </>}
+      {columns.length > 0 && <>
+        {sortOptions.length > 0 && <DropdownMenuSeparator />}
+        <DropdownMenuLabel>显示列</DropdownMenuLabel>
+        {columns.map(({ key, label, locked, visible }) => <DropdownMenuCheckboxItem key={key} checked={visible} disabled={locked}
+          onSelect={keepOpen}
+          onCheckedChange={checked => onColumnsChange(checked ? [...shown, key] : shown.filter(entry => entry !== key))}>
+          <span className="sw-menu-label">{label}</span>
+          {locked && <Lock size={13} aria-hidden />}
+        </DropdownMenuCheckboxItem>)}
+        {!isDefault && <DropdownMenuItem onSelect={() => onColumnsChange(defaultColumns)}>恢复默认列</DropdownMenuItem>}
+      </>}
     </DropdownMenuContent>
   </DropdownMenu>
 }
@@ -447,30 +562,45 @@ function cell<T>(column: CollectionColumnOption<T>, item: T): React.ReactNode {
   return column.render ? column.render(item) : valuesOf({ key: column.key }, item).join('、') || '—'
 }
 
-function CollectionTable<T>({ label, items, getItemId, primaryKey, sort, selectable, canOpen, context }: {
+function CollectionTable<T>({ label, items, getItemId, primaryKey, sort, sortKeys, onSortChange, selectable, canOpen, page,
+  stickyHeader, context }: {
   label: string
   items: readonly T[]
   getItemId(item: T): string
   primaryKey?: string
   sort: CollectionSort | null
+  sortKeys: readonly string[]
+  onSortChange(sort: CollectionSort | null): void
   selectable: boolean
   canOpen: boolean
+  /** Changing it scrolls back to the first row. */
+  page: number
+  stickyHeader?: boolean
   context: CollectionRenderContext<T>
 }) {
   const { columns, activeId, onOpen, selectedIds, onSelectedIdsChange } = context
   const ids = items.map(getItemId)
   const checked = ids.filter(id => selectedIds.includes(id))
-  return <Table aria-label={label} className="sw-cv-table">
+  const table = React.useRef<HTMLTableElement>(null)
+  React.useEffect(() => { table.current?.parentElement?.scrollTo?.({ top: 0 }) }, [page])
+  return <Table ref={table} aria-label={label} className="sw-cv-table" stickyHeader={stickyHeader}>
     <TableHeader><TableRow>
       {selectable && <TableHead scope="col" className="sw-cv-check">
         <Checkbox aria-label="全选本页" checked={checked.length === ids.length || (checked.length ? 'indeterminate' : false)}
           onCheckedChange={all => onSelectedIdsChange(all === true
             ? [...new Set([...selectedIds, ...ids])] : selectedIds.filter(id => !ids.includes(id)))} />
       </TableHead>}
-      {columns.map(column => <TableHead key={column.key} scope="col" align={column.align}
-        aria-sort={sort?.key !== column.key ? undefined : sort.direction === 'asc' ? 'ascending' : 'descending'}>
-        {column.label}
-      </TableHead>)}
+      {columns.map(column => {
+        const key = column.sortKey ?? column.key
+        const direction = sort?.key === key ? sort.direction : undefined
+        return <TableHead key={column.key} scope="col" align={column.align} aria-sort={ariaSort(direction)}>
+          {sortKeys.includes(key)
+            ? <TableSortButton direction={direction} onSort={next => onSortChange(next && { key, direction: next })}>
+              {column.label}
+            </TableSortButton>
+            : column.label}
+        </TableHead>
+      })}
     </TableRow></TableHeader>
     <TableBody>
       {items.map((item, index) => {
@@ -479,6 +609,8 @@ function CollectionTable<T>({ label, items, getItemId, primaryKey, sort, selecta
         const [name = id] = primaryKey ? valuesOf({ key: primaryKey }, item) : []
         return <TableRow key={id} data-selected={selected || activeId === id} onClick={canOpen ? event => {
           if (event.defaultPrevented || (event.target as Element).closest(interactive)) return
+          // Rows cannot hold the focus. Leave it on the button, where closing the drawer returns.
+          event.currentTarget.querySelector<HTMLElement>('.sw-cv-open')?.focus({ preventScroll: true })
           onOpen(item)
         } : undefined}>
           {selectable && <TableCell className="sw-cv-check">
@@ -487,7 +619,7 @@ function CollectionTable<T>({ label, items, getItemId, primaryKey, sort, selecta
           </TableCell>}
           {columns.map(column => <TableCell key={column.key} align={column.align}>
             {canOpen && column.key === primaryKey
-              ? <button type="button" className="sw-cv-open" aria-haspopup="dialog" onClick={() => onOpen(item)}>
+              ? <button type="button" className="sw-cv-open" data-record-id={id} aria-haspopup="dialog" onClick={() => onOpen(item)}>
                 {cell(column, item)}
               </button>
               : cell(column, item)}
@@ -508,9 +640,10 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     label, items, getItemId, manual = false, totalCount, views = [], searchable = true,
     searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
     columns, modes = ['list'], tree, board, renderers, pageSize, footer, bulkActions, actions, density, className,
-    renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry,
-    emptyTitle = '没有匹配的记录', emptyDescription, emptyAction,
+    renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
+    emptyTitle, emptyDescription, emptyAction,
   } = props
+  const failed = hasCollectionError(error)
 
   const columnOptions: readonly CollectionColumnOption<T>[] = columns ?? tree?.columns ?? []
   const primaryKey = columns && (columns.find(column => column.primary) ?? columns[0])?.key
@@ -520,11 +653,13 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     mode: props.defaultDisplayMode ?? modes[0],
   }
 
-  const presets = views.map(({ id, label, count, state }): CollectionSavedView =>
+  // Saved views need a way back to all records.
+  const presetViews = views.length || !props.savedViews?.length ? views : [{ id: 'all', label: '全部' }]
+  const presets = presetViews.map(({ id, label, count, state }): CollectionSavedView =>
     ({ id, label, count, value: { ...state, scope: id } }))
   const [savedViews, setSavedViews] = useControlled<readonly CollectionSavedView[]>(props.savedViews, [],
     next => props.onSavedViewsChange?.([...next]))
-  const [viewId, setViewId] = React.useState(props.defaultViewId ?? views[0]?.id)
+  const [viewId, setViewId] = React.useState(props.defaultViewId ?? presets[0]?.id)
   const view = [...presets, ...savedViews].find(entry => entry.id === viewId) ?? presets[0]
   const scope = view?.value.scope
 
@@ -539,8 +674,12 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     props.defaultDisplayMode ?? view?.value.mode ?? defaults.mode, props.onDisplayModeChange)
   const [selection, setSelection] = useControlled<readonly string[]>(props.selectedIds, [], props.onSelectedIdsChange)
   const [activeId, setActiveId] = useControlled<string | null>(props.activeId, props.defaultActiveId ?? null, onActiveIdChange)
-  const [offset, setOffset] = React.useState(0)
+  const [offset, setOffset] = useControlled(props.offset, 0, props.onPageChange)
   const [editing, setEditing] = React.useState<string>()
+  const [treeOrder, setTreeOrder] = React.useState<readonly string[]>()
+  // The order in force when a view without its own sorting was opened.
+  const [carriedSort, setCarriedSort] = React.useState(sort)
+  const toolbar = React.useRef<HTMLDivElement>(null)
   const searchInput = React.useRef<HTMLInputElement>(null)
   const moreFilters = React.useRef<HTMLButtonElement>(null)
 
@@ -563,22 +702,45 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     if (sort && sorting) matched = [...matched].sort(compareItems(sorting, sort.direction))
   }
 
-  /** A changed query returns to the first page and drops the selection, so no hidden record is edited. */
-  function restart() {
-    setOffset(0)
-    if (selection.length) setSelection([])
-  }
-  function changeSearch(next: string) { setSearch(next); restart() }
+  function changeSearch(next: string) { setSearch(next); setOffset(0) }
+  function changeFilters(next: CollectionFilterValues) { setFilterValues(next); setOffset(0) }
+  function changeSort(next: CollectionSort | null) { setSort(next); setOffset(0) }
   function changeFilter(key: string, value: readonly string[]) {
     const { [key]: _, ...next } = filterValues
-    setFilterValues(value.length ? { ...next, [key]: value } : next)
-    restart()
+    changeFilters(value.length ? { ...next, [key]: value } : next)
   }
-  function reset() {
-    setSearch('')
-    setFilterValues({})
-    restart()
-    searchInput.current?.focus()
+
+  /* Views ------------------------------------------------------------------ */
+
+  const baseline = {
+    search: view?.value.search ?? '',
+    filters: view?.value.filters ?? {},
+    sort: view?.value.sort !== undefined ? view.value.sort : carriedSort,
+  }
+  const queryChanged = search.trim() !== baseline.search.trim()
+    || filterKey(defs, filterValues) !== filterKey(defs, baseline.filters)
+  const viewColumns = view?.value.columns
+  const viewChanged = queryChanged || sort?.key !== baseline.sort?.key || sort?.direction !== baseline.sort?.direction
+    // Columns and display mode count once a view sets them. Otherwise they are a personal preference.
+    || (!!viewColumns && columnOptions.some(({ key }) => viewColumns.includes(key) !== visibleKeys.includes(key)))
+    || (!!view?.value.mode && view.value.mode !== mode)
+
+  function applyQuery(next: { search: string; filters: CollectionFilterValues }) {
+    changeSearch(next.search)
+    changeFilters(next.filters)
+    // The button that was pressed disappears.
+    const target = searchInput.current ?? toolbar.current?.querySelector<HTMLElement>('button')
+    target?.focus()
+  }
+  const resetQuery = () => applyQuery(baseline)
+  const clearQuery = () => applyQuery({ search: '', filters: {} })
+
+  function discardViewChanges() {
+    changeSearch(baseline.search)
+    changeFilters(baseline.filters)
+    changeSort(baseline.sort)
+    if (viewColumns) setVisibleKeys(viewColumns)
+    if (view?.value.mode) setMode(view.value.mode)
   }
 
   function selectView(next: CollectionSavedView) {
@@ -587,13 +749,14 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     function layout<K extends 'sort' | 'columns' | 'mode'>(key: K, current: CollectionViewState[K]) {
       return value[key] !== undefined ? value[key]! : view?.value[key] !== undefined ? defaults[key] : current!
     }
+    const nextSort = layout('sort', sort) as CollectionSort | null
     setViewId(next.id)
-    setSearch(value.search ?? '')
-    setFilterValues(value.filters ?? {})
-    setSort(layout('sort', sort) as CollectionSort | null)
+    changeSearch(value.search ?? '')
+    changeFilters(value.filters ?? {})
+    changeSort(nextSort)
+    setCarriedSort(nextSort)
     setVisibleKeys(layout('columns', visibleKeys) as readonly string[])
     setMode(layout('mode', mode) as CollectionDisplayMode)
-    restart()
     props.onViewChange?.(next)
   }
 
@@ -616,26 +779,46 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   // Clearing the last option keeps the pill until its editor closes.
   const pills = more.filter(({ def, value }) => value.length || def.key === editing)
   const conditions = Number(!!search.trim()) + controls.filter(control => control.value.length).length
+  const line = useSingleLine(toolbar)
+  const hiddenKeys: string[] = JSON.parse(line.hidden)
+  const isOverflow = ({ def }: FilterControl) => hiddenKeys.includes(def.key) && def.key !== editing
+  const pinned = controls.filter(control => control.pinned)
+  const overflow = [...pinned, ...pills].filter(isOverflow)
 
   /* Presentation ----------------------------------------------------------- */
 
   const locked = (column: CollectionColumnOption<T>) => !!column.locked || column.key === primaryKey
   const visible = columnOptions.filter(column => locked(column) || visibleKeys.includes(column.key))
   const hidden = new Set(columnOptions.filter(column => !visible.includes(column)).map(column => column.key))
-  const toVisibility = (keys: readonly string[]) =>
-    Object.fromEntries(columnOptions.map(({ key }) => [key, keys.includes(key)]))
 
   const constrained = conditions > 0 || !!views.find(preset => preset.id === scope)?.matches
   const nodes = mode !== 'tree' || !tree ? [] : manual ? tree.nodes : pruneTree(tree.nodes,
     new Map(matched.map((item, index) => [getItemId(item), index])), !constrained, !!sorting)
-  // The drawer steps through records in the order they appear.
+  // The drawer steps through records in the order they appear. Folded rows of the tree are not on display.
   const ordered = mode === 'tree' && tree ? flatten(nodes)
     : mode === 'board' && board ? board.columns.flatMap(column => matched.filter(item => board.getColumnId(item) === column.id))
       : matched
 
-  const paged = !!pageSize && (mode === 'list' || mode === 'cards') && ordered.length > pageSize
-  const start = paged ? Math.min(offset, Math.floor((ordered.length - 1) / pageSize) * pageSize) : 0
+  const usesTreeTable = mode === 'tree' && !!tree && !renderers?.tree
+  const byId = usesTreeTable && treeOrder ? new Map(ordered.map(item => [getItemId(item), item])) : undefined
+  const steps = byId ? treeOrder!.flatMap(id => byId.has(id) ? [byId.get(id)!] : []) : ordered
+
+  const serverPaged = manual && !!pageSize && (props.offset !== undefined || !!props.onPageChange)
+  const paged = !manual && !!pageSize && (mode === 'list' || mode === 'cards') && ordered.length > pageSize
+  const start = serverPaged ? offset : paged ? Math.min(offset, Math.floor((ordered.length - 1) / pageSize) * pageSize) : 0
   const page = paged ? ordered.slice(start, start + pageSize) : ordered
+
+  // Hidden records must not be edited, whichever side the query was changed from.
+  const queryKey = JSON.stringify([scope, search.trim(), filterKey(defs, filterValues)])
+  const listKey = queryKey + JSON.stringify(sort)
+  const selectionKey = manual ? listKey + ':' + start : queryKey
+  const previous = React.useRef({ listKey, selectionKey })
+  React.useLayoutEffect(() => {
+    const last = previous.current
+    previous.current = { listKey, selectionKey }
+    if (last.selectionKey !== selectionKey && selection.length) setSelection([])
+    if (last.listKey !== listKey && props.offset === undefined) setOffset(0)
+  }, [listKey, selectionKey])
 
   function open(id: string | null) {
     setActiveId(id)
@@ -648,6 +831,8 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
   const selected = matched.filter(item => selection.includes(getItemId(item)))
   const selectedIds = selected.map(getItemId)
   const clearSelection = () => setSelection([])
+  // Records on display may be outdated until the request succeeds.
+  const blocked = failed ? '加载失败，暂不能批量操作' : loading ? '正在更新，暂不能批量操作' : undefined
   const canOpen = !!(renderDetail || getDetailProps || onActiveIdChange)
   const drawerOpen = !!(renderDetail || getDetailProps) && ordered.some(item => getItemId(item) === activeId)
   const context: CollectionRenderContext<T> = {
@@ -667,7 +852,9 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     if (custom) return custom(page, context)
     if (mode === 'tree' && tree) {
       return <HierarchyTreeTable aria-label={label} density={density} {...tree} nodes={nodes}
-        columns={tree.columns.filter(column => !hidden.has(column.key))}
+        columns={tree.columns.filter(column => !hidden.has(column.key))} stickyHeader={stickyHeader ?? tree.stickyHeader}
+        revealIds={constrained ? matched.map(getItemId) : tree.revealIds}
+        onVisibleIdsChange={ids => { setTreeOrder(ids); tree.onVisibleIdsChange?.(ids) }}
         selectedId={canOpen ? activeId : undefined} onSelect={node => context.onOpen(node.data)} />
     }
     if (mode === 'board' && board) {
@@ -684,19 +871,23 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       </div>
     }
     return <CollectionTable label={label} items={page} getItemId={getItemId} primaryKey={primaryKey} sort={sort}
+      sortKeys={sortOptions.map(option => option.key)} onSortChange={changeSort} page={start} stickyHeader={stickyHeader}
       selectable={!!bulkActions} canOpen={canOpen} context={context} />
   }
 
   const total = manual ? totalCount ?? items.length : items.length
   const firstPreset = presets[0]
+  const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
+  const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   return <div className={cn('sw-cv', className)} data-slot="collection-view" data-mode={mode} data-density={density}>
     {firstPreset && <SavedViewsBar<CollectionViewState> label={`${label}视图`} saveLabel="保存视图" density={density}
       presets={[firstPreset, ...presets.slice(1)]} activeId={view?.id} onChange={selectView}
-      currentValue={{ ...query, sort, columns: visibleKeys, mode }}
+      currentValue={{ ...query, sort, columns: visibleKeys, mode }} modified={viewChanged} onDiscard={discardViewChanges}
       getCount={manual ? undefined : value => items.filter(item => passes(item, value)).length}
+      readOnly={!!props.savedViews && !props.onSavedViewsChange}
       customViews={savedViews} onCustomViewsChange={setSavedViews} />}
 
-    <div className="sw-cv-toolbar" role="search" aria-label={`查询${label}`}>
+    <div ref={toolbar} className="sw-cv-toolbar" role="search" aria-label={`查询${label}`} data-narrow={line.narrow || undefined}>
       <div className="sw-cv-query">
         {searchable && <div className="sw-rc-search">
           <Search size={16} aria-hidden />
@@ -707,47 +898,59 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             searchInput.current?.focus()
           }}><X size={14} aria-hidden /></button>}
         </div>}
-        {controls.filter(control => control.pinned).map(control => <PinnedFilter key={control.def.key} {...control} />)}
-        {more.length > 0 && <MoreFilters ref={moreFilters} controls={more} />}
-        {conditions > 0 && <Button size="sm" variant="ghost" onClick={reset}>重置</Button>}
+        {pinned.map(control => <PinnedFilter key={control.def.key} {...control} overflow={isOverflow(control)} />)}
+        {more.length > 0 && <FilterMenu ref={moreFilters} label="添加筛选" controls={more}>
+          <Plus size={15} aria-hidden />筛选
+        </FilterMenu>}
+        {/* After the button, so that it stays put under an open menu. */}
+        {pills.length > 0 && <div className="sw-cv-pills" role="group" aria-label="已启用的筛选条件">
+          {pills.map(control => <FilterPill key={control.def.key} control={control} overflow={isOverflow(control)}
+            open={editing === control.def.key} onOpenChange={next => setEditing(next ? control.def.key : undefined)}
+            onRemove={() => {
+              setEditing(undefined)
+              changeFilter(control.def.key, [])
+              moreFilters.current?.focus()
+            }} />)}
+        </div>}
+        {overflow.length > 0 && <span data-overflow-menu="">
+          <FilterMenu label={`另外 ${overflow.length} 个筛选条件`} controls={overflow}>+{overflow.length}</FilterMenu>
+        </span>}
+        {queryChanged && <Button size="sm" variant="ghost" onClick={resetQuery}>重置</Button>}
+        {/* A view can bring its own conditions, which resetting restores. */}
+        {conditions > 0 && (!!baseline.search || filterKey(defs, baseline.filters) !== '[]')
+          && <Button size="sm" variant="ghost" onClick={clearQuery}>清除全部筛选</Button>}
       </div>
       <div className="sw-cv-controls">
         <span className="sw-cv-count" role="status">
-          {manual || matched.length === total ? `${total} 项` : `${matched.length} / ${total} 项`}
+          {failed || (loading && !items.length) ? '' : manual || matched.length === total ? `${total} 项` : `${matched.length} / ${total} 项`}
         </span>
-        {sortOptions.length > 0 && <SortMenu options={sortOptions} sort={sort} onChange={next => { setSort(next); setOffset(0) }} />}
-        {(mode === 'list' || mode === 'tree') && columnOptions.length > 1 && <WorkbenchColumnToggle label="列显隐"
-          columns={columnOptions.map(column => ({ key: column.key, label: column.label, locked: locked(column) }))}
-          visibility={toVisibility(visibleKeys)}
-          onChange={next => setVisibleKeys(columnOptions.filter(({ key }) => next[key]).map(({ key }) => key))}
-          presets={[{ id: 'default', label: '恢复默认', visibility: toVisibility(defaults.columns) }]} />}
-        {modes.length > 1 && <ModeSwitch modes={modes} value={mode} onChange={next => { setMode(next); restart() }} />}
+        {(sortOptions.length > 0 || menuColumns.length > 0) && <DisplayMenu sortOptions={sortOptions} sort={sort}
+          showSort={!sortedInHeader} onSortChange={changeSort} defaultColumns={defaults.columns}
+          columns={menuColumns.map(column => ({
+            key: column.key, label: column.label, locked: locked(column), visible: visible.includes(column),
+          }))}
+          onColumnsChange={keys => setVisibleKeys(columnOptions.filter(({ key }) => keys.includes(key)).map(({ key }) => key))} />}
+        {modes.length > 1 && <ModeSwitch modes={modes} value={mode} onChange={setMode} />}
         {actions}
       </div>
-      {pills.length > 0 && <div className="sw-cv-pills" role="group" aria-label="已启用的筛选条件">
-        {pills.map(control => <FilterPill key={control.def.key} control={control}
-          open={editing === control.def.key} onOpenChange={next => setEditing(next ? control.def.key : undefined)}
-          onRemove={() => {
-          setEditing(undefined)
-          changeFilter(control.def.key, [])
-          moreFilters.current?.focus()
-        }} />)}
-      </div>}
     </div>
 
-    <RecordCollectionView<T> showViewToggle={false} items={ordered} getItemId={getItemId}
+    <RecordCollectionView<T> showViewToggle={false} items={ordered} detailItems={steps} getItemId={getItemId}
       loading={loading} loadingMessage={loadingMessage} error={error} onRetry={onRetry}
       viewMode={mode === 'cards' || mode === 'board' ? 'grid' : 'list'} renderList={renderBody} renderGrid={renderBody}
       getCardProps={cardProps} selectedId={activeId} onSelectedIdChange={open}
       renderDetail={renderDetail} getDetailProps={getDetailProps}
-      emptyTitle={emptyTitle} emptyDescription={emptyDescription}
-      emptyAction={emptyAction ?? (conditions > 0 && <Button variant="link" onClick={reset}>清除筛选</Button>)} />
-    {paged && <WorkbenchPagination label={`${label}分页`} previous="上一页" next="下一页" offset={start}
-      nextOffset={start + pageSize < ordered.length ? start + pageSize : null} total={ordered.length} pageSize={pageSize}
-      onChange={setOffset} />}
+      {...(conditions > 0 ? {
+        emptyTitle: '没有匹配的记录', emptyAction: <Button variant="link" onClick={clearQuery}>清除全部筛选</Button>,
+      } : { emptyTitle, emptyDescription, emptyAction })} />
+    {(paged || serverPaged) && !failed && <WorkbenchPagination label={`${label}分页`} previous="上一页" next="下一页"
+      offset={start} pageSize={pageSize!} total={paged ? ordered.length : totalCount} alwaysShow={start > 0} onChange={setOffset}
+      nextOffset={(paged || totalCount !== undefined ? start + pageSize! < (paged ? ordered.length : totalCount!) : items.length >= pageSize!)
+        ? start + pageSize! : null} />}
     {footer}
-    {bulkActions && <BulkActionBar selectedCount={selected.length} onClear={clearSelection} drawerOpen={drawerOpen}>
-      {bulkActions(selected, clearSelection)}
+    {bulkActions && (mode === 'list' || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
+      onClear={clearSelection} drawerOpen={drawerOpen} blockedReason={blocked}>
+      {!blocked && bulkActions(selected, clearSelection)}
     </BulkActionBar>}
   </div>
 }

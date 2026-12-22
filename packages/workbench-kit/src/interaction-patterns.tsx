@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertTriangle, ArrowUpRight, Maximize2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, ChevronDown, ChevronUp, Maximize2, X } from 'lucide-react'
 import { Button } from './controls'
 import {
   AlertDialog,
@@ -11,7 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from './ui/alert-dialog'
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from './ui/sheet'
+import { Sheet, SheetContent, SheetDescription, SheetTitle, useReturnFocus } from './ui/sheet'
 import { cn } from './utils'
 
 export interface EntityLinkProps extends React.AnchorHTMLAttributes<HTMLAnchorElement> {
@@ -44,9 +44,21 @@ EntityLink.displayName = 'EntityLink'
 
 export type DetailDrawerSize = 'sm' | 'md' | 'lg'
 
-const DetailDrawerContext = React.createContext(false)
+export interface DetailDrawerControls {
+  /** Closes the drawer, asking first when there are unsaved changes. */
+  close(): void
+  /** Closes without asking, e.g. once a save has succeeded. */
+  forceClose(): void
+}
+
+const DetailDrawerContext = React.createContext<DetailDrawerControls | null>(null)
 
 export function useIsInsideDetailDrawer(): boolean {
+  return React.useContext(DetailDrawerContext) !== null
+}
+
+/** Controls of the surrounding drawer, or null outside of one. */
+export function useDetailDrawer(): DetailDrawerControls | null {
   return React.useContext(DetailDrawerContext)
 }
 
@@ -56,6 +68,30 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
   if (target.isContentEditable) return true
   return target.closest('[contenteditable="true"], [role="textbox"], [role="combobox"], [role="listbox"], [role="menu"]') !== null
+}
+
+const layers = '[role="dialog"], [role="alertdialog"]'
+
+/** Whether a key press belongs to this drawer rather than to a layer above it or another part of the page. */
+function ownsKeyPress(drawer: HTMLElement, target: Element | null) {
+  if (target && target !== document.body) return target.closest(layers) === drawer
+  const open = Array.from(document.querySelectorAll(layers)).filter(layer => layer.getAttribute('data-state') !== 'closed')
+  return open[open.length - 1] === drawer
+}
+
+function isInScroller(drawer: HTMLElement, target: Element | null) {
+  for (let node = target; node && node !== drawer; node = node.parentElement) {
+    if (node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY)) return true
+  }
+  return false
+}
+
+type Departure = 'close' | 'switch' | 'navigate'
+
+const departures: Record<Departure, { description: string; action: string }> = {
+  close: { description: '当前有未保存的修改，关闭抽屉将丢失这些更改。', action: '放弃并关闭' },
+  switch: { description: '当前有未保存的修改，切换到其他记录将丢失这些更改。', action: '放弃并切换' },
+  navigate: { description: '当前有未保存的修改，打开完整详情将丢失这些更改。', action: '放弃并离开' },
 }
 
 export interface DetailDrawerProps {
@@ -75,16 +111,26 @@ export interface DetailDrawerProps {
   closeLabel?: string
   /** Drawer width tier mapped to CSS width tokens (default: 'md'). */
   size?: DetailDrawerSize
-  /** Keyboard ArrowUp navigation callback (skipped when focus is in an input). */
+  /** Stable id of the record. Its content remounts with it, so no draft carries over to the next record. */
+  recordKey?: React.Key
+  /** Opens the previous record, from the header or with ArrowUp outside of inputs and scrolled content. */
   onPrev?: () => void
-  /** Keyboard ArrowDown navigation callback (skipped when focus is in an input). */
+  /** Opens the next record, from the header or with ArrowDown outside of inputs and scrolled content. */
   onNext?: () => void
-  /** Guard against accidental dismissal via Esc, overlay click, or close button. */
+  /** One-based place of the record in its list, shown as "3 / 10". */
+  position?: { current: number; total: number }
+  /** Asks before unsaved changes are lost by closing, switching records or opening the full detail. */
   dirty?: boolean
+  /** Keeps the record in place while it is being submitted. */
+  busy?: boolean
   dirtyConfirmTitle?: string
+  /** Applies to closing. Switching records and opening the full detail have their own wording. */
   dirtyConfirmDescription?: string
+  /** Applies to closing. */
   dirtyConfirmActionLabel?: string
   dirtyConfirmCancelLabel?: string
+  /** Receives focus on closing when the opener has gone. */
+  returnFocus?: () => HTMLElement | null | undefined
   headerExtra?: React.ReactNode
   footer?: React.ReactNode
   className?: string
@@ -94,30 +140,31 @@ export interface DetailDrawerProps {
 export function DetailDrawer({
   open,
   onOpenChange,
-  title,
-  description,
-  code,
-  status,
-  fullDetailHref,
-  onOpenFullDetail,
-  fullDetailLabel = '完整详情',
-  closeLabel = '关闭',
-  size = 'md',
   onPrev,
   onNext,
   dirty = false,
+  busy = false,
   dirtyConfirmTitle = '放弃未保存的更改？',
-  dirtyConfirmDescription = '当前有未保存的修改，关闭抽屉将丢失这些更改。',
-  dirtyConfirmActionLabel = '放弃并关闭',
+  dirtyConfirmDescription = departures.close.description,
+  dirtyConfirmActionLabel = departures.close.action,
   dirtyConfirmCancelLabel = '继续编辑',
-  headerExtra,
-  footer,
-  className,
-  children,
+  returnFocus,
+  ...content
 }: DetailDrawerProps) {
-  const isNested = React.useContext(DetailDrawerContext)
-  const [confirmDiscardOpen, setConfirmDiscardOpen] = React.useState(false)
+  const isNested = React.useContext(DetailDrawerContext) !== null
+  const drawer = React.useRef<HTMLDivElement>(null)
+  const fullDetail = React.useRef<HTMLElement>(null)
+  const interrupted = React.useRef<Element | null>(null)
   const warnedNestedRef = React.useRef(false)
+  const [leaving, setLeaving] = React.useState<{ kind: Departure; key?: React.Key; run(): void } | null>(null)
+
+  // Callers usually clear the record as they close. Keep showing it until the closing animation ends.
+  const latest = React.useRef(content)
+  if (open) latest.current = content
+  const {
+    title, description, code, status, fullDetailHref, onOpenFullDetail, fullDetailLabel = '完整详情',
+    closeLabel = '关闭', size = 'md', recordKey, position, headerExtra, footer, className, children,
+  } = latest.current
 
   React.useEffect(() => {
     if (isNested && open && !warnedNestedRef.current) {
@@ -129,94 +176,92 @@ export function DetailDrawer({
     }
   }, [isNested, open])
 
+  // The question lapses once the draft is saved, or the record changes under it.
   React.useEffect(() => {
-    if (!open || !dirty) {
-      setConfirmDiscardOpen(false)
-    }
-  }, [open, dirty])
+    if (!open || !dirty || busy) setLeaving(null)
+  }, [open, dirty, busy])
+  const pending = leaving && leaving.key === recordKey ? leaving : null
+
+  /** Every way out of the record passes through here. */
+  function requestLeave(kind: Departure, run: () => void) {
+    if (busy || pending) return
+    if (!dirty) return run()
+    interrupted.current = document.activeElement
+    setLeaving({ kind, key: recordKey, run })
+  }
+  const close = () => requestLeave('close', () => onOpenChange(false))
+
+  const actions = React.useRef({ close, forceClose: () => onOpenChange(false) })
+  actions.current = { close, forceClose: () => onOpenChange(false) }
+  const controls = React.useMemo<DetailDrawerControls>(() => ({
+    close: () => actions.current.close(),
+    forceClose: () => actions.current.forceClose(),
+  }), [])
 
   React.useEffect(() => {
-    if (isNested || !open || confirmDiscardOpen || (!onPrev && !onNext)) return
+    if (isNested || !open || (!onPrev && !onNext)) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-      if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return
-      if (event.key === 'ArrowUp' && onPrev) {
-        event.preventDefault()
-        onPrev()
-      } else if (event.key === 'ArrowDown' && onNext) {
-        event.preventDefault()
-        onNext()
-      }
+      const move = event.key === 'ArrowUp' ? onPrev : event.key === 'ArrowDown' ? onNext : undefined
+      if (!move || !drawer.current) return
+      const target = event.target instanceof Element ? event.target : document.activeElement
+      if (isEditableTarget(target) || isEditableTarget(document.activeElement)) return
+      if (!ownsKeyPress(drawer.current, target) || isInScroller(drawer.current, target)) return
+      event.preventDefault()
+      requestLeave('switch', move)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isNested, open, confirmDiscardOpen, onPrev, onNext])
-
-  const requestClose = React.useCallback(() => {
-    if (dirty) {
-      setConfirmDiscardOpen(true)
-      return
-    }
-    onOpenChange(false)
-  }, [dirty, onOpenChange])
-
-  const handleSheetOpenChange = React.useCallback(
-    (nextOpen: boolean) => {
-      if (!nextOpen) {
-        requestClose()
-        return
-      }
-      onOpenChange(true)
-    },
-    [onOpenChange, requestClose],
-  )
+  })
 
   if (isNested) {
     return null
   }
 
-  const hasFullDetail = Boolean(fullDetailHref || onOpenFullDetail)
+  const FullDetail = fullDetailHref ? 'a' : 'button'
+  function openFullDetail(event: React.MouseEvent<HTMLElement>) {
+    // A new tab leaves the draft where it is.
+    const staysHere = !!fullDetailHref && (event.metaKey || event.ctrlKey || event.shiftKey)
+    if (!staysHere && (busy || (dirty && !pending))) {
+      event.preventDefault()
+      // Clicking again keeps the native navigation of the link.
+      requestLeave('navigate', () => fullDetail.current?.click())
+      return
+    }
+    onOpenFullDetail?.(event)
+  }
+
+  const step = (label: string, key: string, Icon: typeof ChevronUp, move?: () => void) => (
+    // Stays focusable at either end of the list, so that repeated presses do not lose their place.
+    <button type="button" aria-label={label} title={`${label}（${key}）`} aria-disabled={!move || busy || undefined}
+      onClick={() => { if (move) requestLeave('switch', move) }}>
+      <Icon size={15} aria-hidden />
+    </button>
+  )
+  const divider = <span className="sw-detail-drawer-divider" data-slot="detail-drawer-divider" aria-hidden="true" />
+  const stepping = Boolean(onPrev || onNext)
 
   return (
     <>
-      <Sheet open={open} onOpenChange={handleSheetOpenChange}>
+      <Sheet open={open} onOpenChange={next => { if (next) onOpenChange(true); else close() }}>
         <SheetContent
+          ref={drawer}
           side="right"
           showCloseButton={false}
           data-slot="detail-drawer"
           data-size={size}
           {...(description == null ? { 'aria-describedby': undefined } : {})}
           className={cn('sw-detail-drawer', className)}
+          returnFocus={returnFocus}
+          onOpenAutoFocus={event => {
+            // Start on the record itself instead of the button for the previous one.
+            if (!stepping) return
+            event.preventDefault()
+            drawer.current?.focus()
+          }}
           onEscapeKeyDown={event => {
-            if (confirmDiscardOpen) {
-              event.preventDefault()
-              return
-            }
-            if (dirty) {
-              event.preventDefault()
-              setConfirmDiscardOpen(true)
-            }
-          }}
-          onPointerDownOutside={event => {
-            if (confirmDiscardOpen) {
-              event.preventDefault()
-              return
-            }
-            if (dirty) {
-              event.preventDefault()
-              setConfirmDiscardOpen(true)
-            }
-          }}
-          onInteractOutside={event => {
-            if (confirmDiscardOpen) {
-              event.preventDefault()
-              return
-            }
-            if (dirty) {
-              event.preventDefault()
-              setConfirmDiscardOpen(true)
-            }
+            // Escape first dismisses the candidates of an input method.
+            if (event.isComposing) event.preventDefault()
           }}
         >
           <div className="sw-detail-drawer-chrome" data-slot="detail-drawer-chrome">
@@ -233,30 +278,29 @@ export function DetailDrawer({
               )}
             </div>
             <div className="sw-detail-drawer-controls" data-slot="detail-drawer-controls">
-              {hasFullDetail && (
+              {stepping && (
                 <>
-                  {fullDetailHref ? (
-                    <a
-                      href={fullDetailHref}
-                      className="sw-detail-drawer-full-link"
-                      data-slot="detail-drawer-full-link"
-                      onClick={onOpenFullDetail}
-                    >
-                      <Maximize2 size={14} aria-hidden />
-                      <span>{fullDetailLabel}</span>
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      className="sw-detail-drawer-full-link"
-                      data-slot="detail-drawer-full-link"
-                      onClick={onOpenFullDetail}
-                    >
-                      <Maximize2 size={14} aria-hidden />
-                      <span>{fullDetailLabel}</span>
-                    </button>
-                  )}
-                  <span className="sw-detail-drawer-divider" data-slot="detail-drawer-divider" aria-hidden="true" />
+                  <div role="group" aria-label="切换记录" className="sw-detail-drawer-steps" data-slot="detail-drawer-steps">
+                    {step('上一条', '↑', ChevronUp, onPrev)}
+                    {position && <span aria-live="polite">{position.current} / {position.total}</span>}
+                    {step('下一条', '↓', ChevronDown, onNext)}
+                  </div>
+                  {divider}
+                </>
+              )}
+              {(fullDetailHref || onOpenFullDetail) && (
+                <>
+                  <FullDetail
+                    ref={fullDetail as React.Ref<any>}
+                    {...(fullDetailHref ? { href: fullDetailHref } : { type: 'button' as const })}
+                    className="sw-detail-drawer-full-link"
+                    data-slot="detail-drawer-full-link"
+                    onClick={openFullDetail}
+                  >
+                    <Maximize2 size={14} aria-hidden />
+                    <span>{fullDetailLabel}</span>
+                  </FullDetail>
+                  {divider}
                 </>
               )}
               <button
@@ -264,44 +308,54 @@ export function DetailDrawer({
                 aria-label={closeLabel}
                 className="sw-detail-drawer-close"
                 data-slot="detail-drawer-close"
-                onClick={requestClose}
+                onClick={close}
               >
                 <X size={15} aria-hidden />
               </button>
             </div>
           </div>
 
-          <div className="sw-detail-drawer-header" data-slot="detail-drawer-header">
-            <SheetTitle className="sw-detail-drawer-title" data-slot="detail-drawer-title">
-              {title}
-            </SheetTitle>
-            {description != null && (
-              <SheetDescription className="sw-detail-drawer-description" data-slot="detail-drawer-description">
-                {description}
-              </SheetDescription>
-            )}
-            {headerExtra}
-          </div>
-
-          <div className="sw-detail-drawer-body" data-slot="detail-drawer-body">
-            <DetailDrawerContext.Provider value={true}>
-              {children}
-            </DetailDrawerContext.Provider>
-          </div>
-
-          {footer != null && (
-            <div className="sw-detail-drawer-footer" data-slot="detail-drawer-footer">
-              {footer}
+          <React.Fragment key={recordKey}>
+            <div className="sw-detail-drawer-header" data-slot="detail-drawer-header">
+              <SheetTitle className="sw-detail-drawer-title" data-slot="detail-drawer-title">
+                {title}
+              </SheetTitle>
+              {description != null && (
+                <SheetDescription className="sw-detail-drawer-description" data-slot="detail-drawer-description">
+                  {description}
+                </SheetDescription>
+              )}
+              {headerExtra}
             </div>
-          )}
+
+            {/* Focusable, so that a click or Tab hands the arrow keys over to scrolling. */}
+            <div className="sw-detail-drawer-body" data-slot="detail-drawer-body" tabIndex={0}>
+              <DetailDrawerContext.Provider value={controls}>
+                {children}
+              </DetailDrawerContext.Provider>
+            </div>
+
+            {footer != null && (
+              <div className="sw-detail-drawer-footer" data-slot="detail-drawer-footer">
+                {footer}
+              </div>
+            )}
+          </React.Fragment>
         </SheetContent>
       </Sheet>
 
-      <AlertDialog open={confirmDiscardOpen} onOpenChange={setConfirmDiscardOpen}>
-        <AlertDialogContent data-slot="detail-drawer-dirty-dialog">
+      <AlertDialog open={pending !== null} onOpenChange={next => { if (!next) setLeaving(null) }}>
+        <AlertDialogContent data-slot="detail-drawer-dirty-dialog" onCloseAutoFocus={event => {
+          const target = interrupted.current
+          event.preventDefault()
+          if (target instanceof HTMLElement && target.isConnected && target !== document.body) target.focus()
+          else drawer.current?.focus()
+        }}>
           <AlertDialogHeader>
             <AlertDialogTitle>{dirtyConfirmTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{dirtyConfirmDescription}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {!pending || pending.kind === 'close' ? dirtyConfirmDescription : departures[pending.kind].description}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{dirtyConfirmCancelLabel}</AlertDialogCancel>
@@ -309,11 +363,11 @@ export function DetailDrawer({
               <Button
                 variant="destructive"
                 onClick={() => {
-                  setConfirmDiscardOpen(false)
-                  onOpenChange(false)
+                  pending?.run()
+                  setLeaving(null)
                 }}
               >
-                {dirtyConfirmActionLabel}
+                {!pending || pending.kind === 'close' ? dirtyConfirmActionLabel : departures[pending.kind].action}
               </Button>
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -330,6 +384,8 @@ export interface BatchActionBarProps {
   children?: React.ReactNode
   selectedLabel?: (count: number) => React.ReactNode
   clearLabel?: string
+  /** Withholds the actions and says why, e.g. while the selected records are out of date. */
+  blockedReason?: React.ReactNode
   /** Set true when a right-side DetailDrawer is open so the bar shifts clear of it. */
   drawerOpen?: boolean
   drawerWidth?: DetailDrawerSize | number | string
@@ -346,27 +402,61 @@ function resolveDrawerOffset(drawerWidth?: DetailDrawerSize | number | string): 
   return drawerWidth
 }
 
-export function BatchActionBar({
+/** Length of the leaving animation of the bar in composites.css. */
+const BATCH_EXIT_MS = 120
+
+export const BatchActionBar = React.forwardRef<HTMLDivElement, BatchActionBarProps>((props, ref) => {
+  const open = props.selectedCount > 0
+  const [mounted, setMounted] = React.useState(open)
+  if (open && !mounted) setMounted(true)
+  // The leaving bar goes on showing what it last offered.
+  const latest = React.useRef(props)
+  React.useLayoutEffect(() => { if (open) latest.current = props })
+  const root = React.useRef<HTMLDivElement>(null)
+  React.useImperativeHandle(ref, () => root.current!)
+  React.useLayoutEffect(() => {
+    if (open || !mounted) return
+    // Without an animation to wait for, it goes at once.
+    const animation = root.current && getComputedStyle(root.current).animationName
+    if (!animation || animation === 'none') return setMounted(false)
+    const timer = window.setTimeout(() => setMounted(false), BATCH_EXIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [open, mounted])
+  if (!open && !mounted) return null
+  return <BatchActionBarContent {...(open ? props : latest.current)} root={root} leaving={!open} />
+})
+BatchActionBar.displayName = 'BatchActionBar'
+
+function BatchActionBarContent({
+  root,
+  leaving,
   selectedCount,
   onClear,
   actions,
   children,
   selectedLabel,
   clearLabel = '清空选择',
+  blockedReason,
   drawerOpen = false,
   drawerWidth,
   className,
   'aria-label': ariaLabel = '批量操作',
-}: BatchActionBarProps) {
-  if (selectedCount <= 0) return null
+}: BatchActionBarProps & { root: React.RefObject<HTMLDivElement>; leaving: boolean }) {
   const offset = resolveDrawerOffset(drawerWidth)
-  const style = offset
-    ? ({ '--sw-batch-drawer-offset': offset } as React.CSSProperties)
-    : undefined
+  const style = {
+    ...(offset && { '--sw-batch-drawer-offset': offset }),
+    ...(leaving && { pointerEvents: 'none' }),
+  } as React.CSSProperties
+  // Its rows are no longer selected, so neither pointer, keyboard nor screen reader may reach it.
+  // React 18 does not know the attribute.
+  React.useLayoutEffect(() => { root.current?.toggleAttribute('inert', leaving) }, [root, leaving])
 
   return (
     <div
+      ref={root}
       role="region"
+      data-state={leaving ? 'closed' : 'open'}
+      aria-hidden={leaving || undefined}
       aria-label={ariaLabel}
       data-slot="batch-action-bar"
       data-drawer-open={drawerOpen ? 'true' : undefined}
@@ -382,7 +472,8 @@ export function BatchActionBar({
           </>
         )}
       </div>
-      {(actions != null || children != null) && (
+      {blockedReason ? <span data-slot="batch-action-blocked">{blockedReason}</span>
+        : (actions != null || children != null) && (
         <div className="sw-batch-action-actions" data-slot="batch-action-actions">
           {actions}
           {children}
@@ -394,7 +485,7 @@ export function BatchActionBar({
         variant="ghost"
         className="sw-batch-action-clear"
         data-slot="batch-action-clear"
-        onClick={onClear}
+        onClick={leaving ? undefined : onClear}
       >
         {clearLabel}
       </Button>
@@ -430,12 +521,15 @@ export function ConfirmDangerDialog({
   loading = false,
   className,
 }: ConfirmDangerDialogProps) {
+  const { probe, restore } = useReturnFocus()
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
         data-slot="confirm-danger-dialog"
         className={cn('sw-confirm-danger-dialog', className)}
+        onCloseAutoFocus={restore}
       >
+        {probe}
         <AlertDialogHeader>
           <AlertDialogTitle className="sw-confirm-danger-title">
             <AlertTriangle size={18} aria-hidden className="sw-confirm-danger-icon" />

@@ -178,3 +178,24 @@ it('can reverse a filter that removes all groups', () => {
   fireEvent.click(screen.getByRole('switch'))
   expect(row('空系列')).toBeTruthy()
 })
+
+it('reveals hits without touching the disclosure, and reports the rows on display', () => {
+  const visible = vi.fn<(ids: readonly string[]) => void>()
+  const tree = (revealIds?: string[]) => <HierarchyTreeTable nodes={nodes} columns={[]} showModeToggle
+    defaultExpandedLevel={1} revealIds={revealIds} onVisibleIdsChange={visible} />
+  const { rerender } = render(tree())
+  click('展开主线')
+  expect(visible).toHaveBeenLastCalledWith(['a', 'b', 'g'])
+  rerender(tree(['d']))
+  expect(visible).toHaveBeenLastCalledWith(['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+  expect(row('备用').getAttribute('aria-expanded')).toBe('false')
+  click('收起系列')
+  expect(visible).toHaveBeenLastCalledWith(['a', 'b', 'c', 'f', 'g'])
+  // A new hit opens the branch again.
+  rerender(tree(['e']))
+  expect(screen.getByText('电缆')).toBeTruthy()
+  rerender(tree())
+  expect(visible).toHaveBeenLastCalledWith(['a', 'b', 'g'])
+  click('平铺')
+  expect(visible).toHaveBeenLastCalledWith(['d', 'e', 'f'])
+})

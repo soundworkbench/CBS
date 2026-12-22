@@ -60,6 +60,16 @@
   background: color-mix(in srgb, var(--sw-text) 3%, var(--sw-surface));
 }
 .sw-table-frame td { height: 44px; }
+/* A frame that scrolls sideways also catches vertical sticking, so it has to scroll both ways.
+   It also holds the hidden inputs of its checkboxes, which would stretch the page otherwise. */
+.sw-table-frame[data-sticky-header] {
+  position: relative;
+  max-height: var(--sw-table-max-height, min(70vh, 720px)); overflow: auto;
+  scroll-padding-top: 40px; overscroll-behavior-x: contain;
+}
+.sw-table-frame[data-sticky-header] thead th {
+  position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px var(--sw-border);
+}
 [data-density="compact"] .sw-table-frame td { height: 36px; padding-block: 1px; }
 .sw-table-frame [data-slot="alert"] { justify-items: center; border: 0; text-align: center; }
 .sw-table-frame tbody tr { border-top: 1px solid var(--sw-border); }
@@ -72,3 +82,29 @@
 .sw-data-table .sw-table-empty { height: 96px; text-align: center; color: var(--sw-muted-text); }
 .sw-pagination { font-size: 14px; font-variant-numeric: tabular-nums; }
 .sw-pagination span { min-width: 24px; text-align: center; }
+
+.sw-facet-options { max-height: 240px; overflow: auto; border-radius: 4px; outline: none; }
+.sw-combobox [data-slot="input"] + .sw-facet-options { margin-top: 4px; }
+.sw-facet-option {
+  display: flex; align-items: center; gap: 8px; min-height: 32px; box-sizing: border-box; padding: 6px 8px;
+  border-radius: 5px; font-size: 13px; line-height: 20px; cursor: pointer;
+}
+.sw-facet-option[data-active] { background: var(--sw-accent-soft, var(--sw-hover)); color: var(--sw-accent); }
+.sw-facet-options:focus-visible .sw-facet-option[data-active] { box-shadow: inset 0 0 0 1px var(--ring, var(--sw-accent)); }
+.sw-facet-empty { padding: 8px; font-size: 13px; color: var(--sw-muted-text); }
+
+.sw-detail-drawer-steps { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--sw-muted-text); }
+.sw-detail-drawer-steps > span { min-width: 3em; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sw-detail-drawer-steps > button {
+  display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.sw-detail-drawer-steps > button[aria-disabled] { opacity: .4; cursor: default; }
+.sw-detail-drawer-steps > button:focus-visible { outline: 2px solid var(--ring, var(--sw-accent)); }
+/* Above its own overlay, which every alert dialog raises. */
+.sw-modal[data-slot="detail-drawer-dirty-dialog"] { z-index: 50; }
+.sw-detail-drawer:focus-visible { outline: none; }
+.sw-detail-drawer-body:focus-visible { outline: 2px solid var(--ring, var(--sw-accent)); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) {
+  .sw-detail-drawer-steps > button:not([aria-disabled]):hover { background: var(--sw-hover); color: var(--sw-text); }
+}

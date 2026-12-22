@@ -39,6 +39,14 @@ export interface HierarchyTreeTableProps<T> {
   defaultExpandedLevel?: number
   selectedId?: string | null
   onSelect?: (node: HierarchyTreeNode<T>) => void
+  /**
+   * Search hits. Their ancestors open for as long as this is set. Branches folded meanwhile
+   * stay so until the hits change, and the previous disclosure returns afterwards.
+   */
+  revealIds?: readonly string[]
+  /** Reports the rows on display, in order, whenever they change. */
+  onVisibleIdsChange?: (ids: readonly string[]) => void
+  stickyHeader?: boolean
 }
 
 interface Branch<T> {
@@ -83,7 +91,26 @@ interface VisibleRow<T> extends Branch<T> {
   path: string
 }
 
-function visibleRows<T>(roots: Branch<T>[], flat: boolean, level: number, exceptions: Set<string>) {
+interface Disclosure {
+  /** Undefined opens just the ancestors of the search hits. */
+  level?: number
+  /** Branches set by hand, against the level. */
+  exceptions: ReadonlySet<string>
+}
+
+/** Every branch with a hit somewhere below it. */
+function ancestorsOf<T>(roots: Branch<T>[], ids: ReadonlySet<string>) {
+  const result = new Set<string>()
+  const visit = (branches: Branch<T>[]): boolean => branches.reduce((found, { node, children }) => {
+    const below = visit(children)
+    if (below) result.add(node.id)
+    return found || below || ids.has(node.id)
+  }, false)
+  visit(roots)
+  return result
+}
+
+function visibleRows<T>(roots: Branch<T>[], flat: boolean, { level, exceptions }: Disclosure, revealed: ReadonlySet<string>) {
   const rows: VisibleRow<T>[] = []
   function visit(branches: Branch<T>[], depth: number, path: string, parent?: number) {
     branches.forEach(branch => {
@@ -92,7 +119,8 @@ function visibleRows<T>(roots: Branch<T>[], flat: boolean, level: number, except
         visit(children, 0, path ? path + ' / ' + node.title : node.title)
         return
       }
-      const expanded = children.length ? (depth + 1 < level) !== exceptions.has(node.id) : undefined
+      const open = level === undefined ? revealed.has(node.id) : depth + 1 < level
+      const expanded = children.length ? open !== exceptions.has(node.id) : undefined
       const index = rows.length
       rows.push({ ...branch, expanded, parent, depth, path })
       if (expanded) visit(children, depth + 1, '', index)
@@ -108,30 +136,40 @@ const differences = { added: '新增', removed: '移除', changed: '变更' }
 export function HierarchyTreeTable<T>({
   nodes, columns, 'aria-label': label = '层级树表', firstColumnLabel = '名称', density,
   showCounts, showModeToggle, showEmptyFilter, defaultExpandedLevel = Infinity, selectedId, onSelect,
+  revealIds, onVisibleIdsChange, stickyHeader,
 }: HierarchyTreeTableProps<T>) {
   const [flatMode, setFlat] = React.useState(false)
   const [hideEmpty, setHideEmpty] = React.useState(false)
-  const [level, setLevel] = React.useState(defaultExpandedLevel)
-  const [exceptions, setExceptions] = React.useState(new Set<string>())
+  const [own, setOwn] = React.useState<Disclosure>({ level: defaultExpandedLevel, exceptions: new Set() })
+  // Folding during a search belongs to that search.
+  const search = revealIds && JSON.stringify(revealIds)
+  const [searched, setSearched] = React.useState<Disclosure & { search?: string }>({ exceptions: new Set() })
   const [selection, setSelection] = React.useState<string | null>(null)
   const [active, setActive] = React.useState<string>()
   const table = React.useRef<HTMLTableElement>(null)
   const flat = !!showModeToggle && flatMode
   const filtered = !!showEmptyFilter && hideEmpty
   const { roots, depth } = React.useMemo(() => prepareTree(nodes, columns, filtered), [nodes, columns, filtered])
-  const rows = React.useMemo(() => visibleRows(roots, flat, level, exceptions), [roots, flat, level, exceptions])
+  const revealed = React.useMemo(() => ancestorsOf(roots, new Set(search ? JSON.parse(search) as string[] : [])), [roots, search])
+  const disclosure = React.useMemo<Disclosure>(() => search === undefined ? own
+    : searched.search === search ? searched : { exceptions: new Set() }, [own, search, searched])
+  const setDisclosure = (next: Disclosure) => search === undefined ? setOwn(next) : setSearched({ ...next, search })
+  const rows = React.useMemo(() => visibleRows(roots, flat, disclosure, revealed), [roots, flat, disclosure, revealed])
   const tabStop = rows.some(row => row.node.id === active) ? active : rows[0]?.node.id
+
+  const visibleIds = JSON.stringify(rows.map(row => row.node.id))
+  const report = React.useRef(onVisibleIdsChange)
+  React.useLayoutEffect(() => { report.current = onVisibleIdsChange })
+  React.useLayoutEffect(() => { report.current?.(JSON.parse(visibleIds)) }, [visibleIds])
 
   function focusRow(index: number) {
     table.current?.tBodies[0]?.rows[index]?.focus()
   }
 
   function toggle(id: string) {
-    setExceptions(previous => {
-      const next = new Set(previous)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
+    const exceptions = new Set(disclosure.exceptions)
+    if (!exceptions.delete(id)) exceptions.add(id)
+    setDisclosure({ ...disclosure, exceptions })
   }
 
   function select(node: HierarchyTreeNode<T>) {
@@ -175,8 +213,9 @@ export function HierarchyTreeTable<T>({
           const target = index + 1
           const all = target === depth
           return <Button key={target} size="sm" variant="ghost"
-            aria-pressed={!exceptions.size && Math.min(level, depth) === target}
-            onClick={() => { setLevel(all ? Infinity : target); setExceptions(new Set()) }}>
+            aria-pressed={disclosure.level === undefined ? all && rows.every(row => row.expanded !== false)
+              : !disclosure.exceptions.size && Math.min(disclosure.level, depth) === target}
+            onClick={() => setDisclosure({ level: all ? Infinity : target, exceptions: new Set() })}>
             {all ? '展开全部' : `收至${levels[index] ?? target}级`}
           </Button>
         })}
@@ -186,7 +225,7 @@ export function HierarchyTreeTable<T>({
       </label>}
     </div>}
     {!rows.length ? <EmptyState title={flat ? '暂无明细' : filtered && nodes.length ? '已隐藏全部空分组' : '暂无数据'} /> :
-      <Table ref={table} role={flat ? 'grid' : 'treegrid'} aria-label={label}>
+      <Table ref={table} role={flat ? 'grid' : 'treegrid'} aria-label={label} stickyHeader={stickyHeader}>
         <TableHeader><TableRow>
           <TableHead scope="col">{firstColumnLabel}</TableHead>
           {columns.map(column => <TableHead key={column.key} scope="col"

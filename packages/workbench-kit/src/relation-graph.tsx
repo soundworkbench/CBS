@@ -27,6 +27,8 @@ export interface RelationGraphProps {
   nodes: readonly RelationGraphNode[]
   edges: readonly RelationGraphEdge[]
   onSelectNode?: (node: RelationGraphNode) => void
+  /** The selection was cleared, by choosing the same node again, with Escape or by resetting the view. */
+  onClearSelection?: () => void
 }
 
 const width = 232
@@ -108,12 +110,25 @@ function connections(nodes: readonly RelationGraphNode[], edges: readonly Relati
   }
 }
 
-export function RelationGraph({ title = '关系图谱', nodes, edges, onSelectNode }: RelationGraphProps) {
+/** Names the direct neighbours, which otherwise show only as lines. */
+function describeNeighbours(nodes: readonly RelationGraphNode[], edges: readonly RelationGraphEdge[]) {
+  const titles = new Map(nodes.map(node => [node.id, node.title]))
+  const names = (ids: string[]) => [...new Set(ids)].flatMap(id => titles.get(id) ?? []).join('、')
+  return new Map(nodes.map(({ id }, index) => {
+    const upstream = names(edges.filter(edge => edge.target === id).map(edge => edge.source))
+    const downstream = names(edges.filter(edge => edge.source === id).map(edge => edge.target))
+    const text = [upstream && `直接上游：${upstream}`, downstream && `直接下游：${downstream}`].filter(Boolean).join('；')
+    return [id, { index, text: text || '没有直接上下游' }]
+  }))
+}
+
+export function RelationGraph({ title = '关系图谱', nodes, edges, onSelectNode, onClearSelection }: RelationGraphProps) {
   const marker = React.useId()
   const viewport = React.useRef<HTMLDivElement>(null)
   const [selected, setSelected] = React.useState<string>()
   const [hovered, setHovered] = React.useState<string>()
   const [onlyRelated, setOnlyRelated] = React.useState(false)
+  const neighbours = React.useMemo(() => describeNeighbours(nodes, edges), [nodes, edges])
   const trace = React.useMemo(() => connections(nodes, edges), [nodes, edges])
   const selection = React.useMemo(() => trace(selected), [trace, selected])
   const highlight = trace(hovered) ?? selection
@@ -121,21 +136,34 @@ export function RelationGraph({ title = '关系图谱', nodes, edges, onSelectNo
   const view = React.useMemo(() => layout(filtered ? nodes.filter(node => filtered.related.has(node.id)) : nodes),
     [nodes, filtered])
 
-  function reset() {
+  function clear() {
     setSelected(undefined)
     setHovered(undefined)
     setOnlyRelated(false)
+    if (selected !== undefined) onClearSelection?.()
+  }
+
+  function reset() {
+    // The button disappears with the selection.
+    viewport.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true })
+    clear()
     if (viewport.current) viewport.current.scrollLeft = 0
   }
 
-  return <section className="sw-rc-graph" data-slot="relation-graph" aria-label={title}>
+  return <section className="sw-rc-graph" data-slot="relation-graph" aria-label={title}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || !selection || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      clear()
+    }}>
     <header>
       <h3>{title}</h3>
       <span aria-live="polite">{view.positions.size} 个节点</span>
       <Label>
         <Switch disabled={!selection} checked={!!filtered} onCheckedChange={setOnlyRelated} />仅看关联
       </Label>
-      <Button variant="ghost" size="sm" onClick={reset}><RotateCcw size={14} aria-hidden />重置视图</Button>
+      {selection && <Button variant="ghost" size="sm" onClick={reset}><RotateCcw size={14} aria-hidden />重置视图</Button>}
     </header>
     {!nodes.length ? <EmptyState title="暂无关联节点" /> : <div className="sw-rc-graph-scroll" ref={viewport}>
       <div className="sw-rc-graph-canvas" style={{ width: view.width, height: view.height }}>
@@ -160,12 +188,15 @@ export function RelationGraph({ title = '关系图谱', nodes, edges, onSelectNo
           <strong style={{ left: column * columnStep, width }} title={group}>{group}</strong>
           {items.map(node => {
             const { x, y } = view.positions.get(node.id)!
+            const { index, text } = neighbours.get(node.id)!
             return <button key={node.id} type="button" className="sw-rc-graph-node"
               style={{ left: x, top: y, width, height }} aria-pressed={selected === node.id}
+              aria-describedby={`${marker}-${index}`}
               data-highlighted={highlight?.related.has(node.id)}
               onMouseEnter={() => setHovered(node.id)} onMouseLeave={() => setHovered(undefined)}
               onClick={() => {
                 setHovered(undefined)
+                if (selected === node.id) return clear()
                 setSelected(node.id)
                 onSelectNode?.(node)
               }}>
@@ -176,6 +207,7 @@ export function RelationGraph({ title = '关系图谱', nodes, edges, onSelectNo
                 <span title={node.subtitle ?? node.id}>{node.subtitle ?? node.id}</span>
                 {node.status && <StatusPill tone={node.status.tone}>{node.status.label}</StatusPill>}
               </span>
+              <span id={`${marker}-${index}`} hidden>{text}</span>
             </button>
           })}
         </div>)}
