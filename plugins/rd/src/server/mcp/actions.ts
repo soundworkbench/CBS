@@ -11,8 +11,6 @@ import {
 import { hasMcpReadRole, requireMcpAdminActor, resolveMcpSessionActor } from './auth-guard';
 import {
   adminRevokeMcpKey,
-  appendMcpAuditLog,
-  createPersonalMcpKey,
   listAdminMcpAuditLogs,
   listAdminMcpKeys,
   listPersonalMcpAuditLogs,
@@ -138,49 +136,14 @@ export function createMcpActions(
       await next();
     },
 
-    // ---- Personal Self-Service: Create key (returns plaintext token ONCE) ----
     mcpKeyCreate: async (ctx, next) => {
       try {
-        if (resolveHttpMethod(ctx) !== 'POST') {
-          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '创建 MCP 密钥仅支持 POST 请求');
-          await next();
-          return;
-        }
-        const actor = await resolveMcpSessionActor(ctx, db);
-        if (!actor.rolesVerifiedFromDb || !computeWorkbenchCapabilities(actor.roles).capabilities.canManageMcpKeys) {
-          throw new McpServiceError('MCP_KEY_CREATE_FORBIDDEN', 403, '仅管理员可创建个人密钥');
-        }
-        const body = getRequestBody(ctx);
-        const nowMs = nowFn();
-        const created = await createPersonalMcpKey(db, actor.userId, body, nowMs);
-        try {
-          await appendMcpAuditLog(
-            db,
-            {
-              keyId: created.key.keyId,
-              userId: actor.userId,
-              toolName: 'mcp_key_create',
-              actionKind: 'write',
-              targetEntity: 'rd_mcp_api_keys',
-              targetId: created.key.keyId,
-              status: 'ok',
-              deniedReason: '',
-              durationMs: 0,
-            },
-            nowMs,
-          );
-        } catch {
-          // Best-effort audit in minimal mock harnesses
-        }
-        sendJson(
+        await resolveMcpSessionActor(ctx, db);
+        sendError(
           ctx,
-          {
-            ok: true,
-            token: created.token,
-            key: created.key,
-            endpointPath: MCP_ENDPOINT_PATH,
-          },
-          201,
+          410,
+          'MCP_LEGACY_KEY_CREATE_RETIRED',
+          '旧版独立工作台密钥签发已下线，请通过全司统一顶栏「MCP 接入」(/mcp) 创建与管理个人密钥',
         );
       } catch (err) {
         handleMcpActionError(ctx, err);
