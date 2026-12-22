@@ -991,6 +991,7 @@ export const RD_WORKFLOW_NODE_STATUS_ENUM = [
  */
 export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS content_markdown TEXT`,
+  `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS active_attachment_ids JSONB`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS artifact_url TEXT`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS ai_draft_meta JSONB`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS status VARCHAR(255) NOT NULL DEFAULT 'pending'`,

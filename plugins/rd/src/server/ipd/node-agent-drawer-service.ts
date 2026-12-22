@@ -1,7 +1,9 @@
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { deliverableMime } from '../../shared/ipd/deliverableFiles';
 import { verificationFields } from '../../shared/ipd/deliverableProgress';
-import { attachFile, fileInput, filesByDeliverable, type DeliverableAttachment } from './deliverable-attachments';
+import { attachFile, fileInput, filesByDeliverable, removeFile, type DeliverableAttachment } from './deliverable-attachments';
+import { isReviewNodeKey } from '../../shared/ai-prereview';
+import { assertReviewEditable, latestRound } from './formal-review-state';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import type { IpdActor } from '../../shared/ipd/index';
@@ -63,6 +65,7 @@ export interface NodeAgentDrawerDto {
 }
 
 export interface SaveDeliverableContentResultDto {
+  cleanupPending?: boolean;
   deliverable: NodeAgentDeliverableDto;
   eventEmitted: boolean;
 }
@@ -92,6 +95,7 @@ const SaveDeliverableContentSchema = z
     deliverableId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)]).optional(),
     deliverableName: z.string().trim().min(1).max(240).optional(),
     file: fileInput.optional(),
+    deleteAttachmentId: z.string().uuid().optional(),
     contentMarkdown: z.string().max(200_000).optional(),
     artifactUrl: z.string().trim().max(2048).nullable().optional(),
     status: z.enum(deliverableStatuses).optional(),
@@ -100,6 +104,10 @@ const SaveDeliverableContentSchema = z
   .strict()
   .refine((v) => v.deliverableId != null || Boolean(v.deliverableName), {
     message: '必须提供 deliverableId 或 deliverableName',
+  })
+  .refine(v => !v.deleteAttachmentId || (isReviewNodeKey(v.nodeKey) && !v.file && !v.status &&
+    v.contentMarkdown === undefined && v.artifactUrl === undefined), {
+    message: '请单独删除评审节点附件',
   });
 
 const TriggerNodeAgentEventSchema = z
@@ -163,7 +171,7 @@ function mapReviewFindingRow(row: Record<string, unknown>): NodeReviewFindingDto
   };
 }
 
-async function loadProjectAndActiveNode(
+export async function loadProjectAndActiveNode(
   db: Database,
   projectId: string,
   nodeKey: string,
@@ -229,7 +237,7 @@ export async function loadNodeAgentDrawer(
   );
 
   const items: NodeAgentDeliverableDto[] = savedRows.map(mapAgentDeliverableRow);
-  const files = await filesByDeliverable(db, items.map(item => String(item.id)));
+  const files = await filesByDeliverable(db, savedRows);
   for (const item of items) item.attachments = files.get(String(item.id)) ?? [];
   const existingNames = new Set(items.map((item) => item.deliverableName.trim()));
   for (const item of resolved) {
@@ -272,7 +280,8 @@ export async function loadNodeAgentDrawer(
   const nodeReadonly =
     projectScope(db)?.canWriteDeliverables() === false ||
     !supportsLocalDeliverables(project) ||
-    ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status));
+    ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status)) ||
+    (isReviewNodeKey(nodeKey) && (await latestRound(db, projectId, nodeKey))?.status === 'pending');
 
   return {
     projectId,
@@ -316,12 +325,14 @@ export async function saveNodeDeliverableContent(
   }
 
   let uploaded: Awaited<ReturnType<typeof attachFile>> | undefined;
-  return db.sequelize.transaction(async (transaction: unknown) => {
+  const retired = new Set<string>();
+  const result = await db.sequelize.transaction(async (transaction: unknown) => {
     const { project, node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey, transaction);
     if (!supportsLocalDeliverables(project) || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
       throw new IpdServiceError('NODE_READONLY', 409, '仅可修改有效项目未完成节点的交付件');
     }
 
+    await assertReviewEditable(db, input.projectId, input.nodeKey, transaction);
     const model = requireCollection(db, 'rd_node_deliverables').model;
     const key: Record<string, unknown> = {
       project_work_item_id: input.projectId,
@@ -334,8 +345,25 @@ export async function saveNodeDeliverableContent(
     }
 
     const current = toPlainRow(matches[0]);
-    const status = input.file ? 'draft' : input.status ?? normalizeDeliverableStatus(current.status ?? 'draft');
+    if (input.deliverableName && matches.length && current.deliverable_name !== input.deliverableName) {
+      throw new IpdServiceError('INVALID_INPUT', 400, '交付件名称与编号不匹配');
+    }
+    const manageFiles = isReviewNodeKey(input.nodeKey) && !!(input.file || input.deleteAttachmentId);
+    const previous = manageFiles && matches.length
+      ? (await filesByDeliverable(db, [current], transaction)).get(String(current.id)) ?? [] : [];
+    for (const file of previous) {
+      if (input.deleteAttachmentId === file.id || input.file?.filename === file.filename) retired.add(file.id);
+    }
+    if (input.deleteAttachmentId && !retired.size) {
+      throw new IpdServiceError('ATTACHMENT_NOT_FOUND', 404, '该交付件下未找到附件');
+    }
+    const status = input.file || input.deleteAttachmentId ? 'draft' : input.status ?? normalizeDeliverableStatus(current.status ?? 'draft');
     const patch: Record<string, unknown> = verificationFields(status);
+    if (manageFiles) {
+      patch.bound_by_user_id = userId;
+      patch.bound_by_role = actor.role;
+      if (previous.some(f => retired.has(f.id) && deliverableMime(f.filename) === 'text/plain')) patch.content_markdown = '';
+    }
     if (input.file && deliverableMime(input.file.filename) === 'text/plain') {
       const text = Buffer.from(input.file.contentBase64, 'base64').toString('utf8');
       if (text.length <= 200_000) patch.content_markdown = text;
@@ -404,6 +432,15 @@ export async function saveNodeDeliverableContent(
     }
 
     if (input.file) uploaded = await attachFile(db, ctx, userId, String(savedRow.id), input.file);
+    if (manageFiles) {
+      const active = previous.filter(f => !retired.has(f.id)).map(f => f.id);
+      if (uploaded) active.push(uploaded.file.id);
+      const [changed] = await model.update({ active_attachment_ids: active }, {
+        where: { id: savedRow.id, lock_version: savedRow.lock_version }, transaction,
+      });
+      if (changed !== 1) throw new IpdServiceError('VERSION_CONFLICT', 409, '附件版本冲突');
+      savedRow.active_attachment_ids = active;
+    }
     const eventEmitted = !input.file && input.status === 'submitted';
     if (eventEmitted) {
       await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
@@ -416,7 +453,7 @@ export async function saveNodeDeliverableContent(
       });
     }
 
-    const auditCol = db.getCollection('rd_node_audit_logs');
+    const auditCol = requireCollection(db, 'rd_node_audit_logs');
     if (auditCol?.model) {
       await auditCol.model.create(
         {
@@ -426,7 +463,7 @@ export async function saveNodeDeliverableContent(
           actor_user_id: userId,
           actor_role: actor.role || '研发工程师',
           source_channel: 'workbench',
-          before_json: null,
+          before_json: { retiredAttachmentIds: [...retired], lockVersion: current.lock_version ?? 0 },
           after_json: {
             deliverableId: savedRow.id,
             deliverableName: savedRow.deliverable_name,
@@ -442,7 +479,7 @@ export async function saveNodeDeliverableContent(
     }
 
     const deliverable = mapAgentDeliverableRow(savedRow);
-    const files = await filesByDeliverable(db, [String(savedRow.id)], transaction);
+    const files = await filesByDeliverable(db, [savedRow], transaction);
     deliverable.attachments = files.get(String(savedRow.id)) ?? [];
     if (uploaded && !deliverable.attachments.some(item => item.id === uploaded?.file.id)) {
       deliverable.attachments.unshift(uploaded.file);
@@ -453,6 +490,10 @@ export async function saveNodeDeliverableContent(
     await uploaded?.rollback();
     throw error;
   });
+  // Never remove an old file before the new version and its audit have committed.
+  const cleanup = await Promise.allSettled([...retired].map(async id =>
+    removeFile(db, ctx, userId, String(result.deliverable.id), id)));
+  return cleanup.some(r => r.status === 'rejected') ? { ...result, cleanupPending: true } : result;
 }
 
 export async function triggerNodeAgentEvent(

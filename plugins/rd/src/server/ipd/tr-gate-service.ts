@@ -1,3 +1,4 @@
+import { assertReviewEditable } from './formal-review-state';
 import { randomUUID } from 'node:crypto';
 import { appendAgentEvent } from './agent-events';
 import type { Database } from '@nocobase/database';
@@ -194,6 +195,7 @@ export async function approveTrGate(
       transaction,
     );
     const nodeKey = String(node.node_key ?? '');
+    await assertReviewEditable(db, projectId, nodeKey, transaction, true);
 
     if (String(project.source ?? 'meegle') !== 'native') {
       throw new IpdServiceError(

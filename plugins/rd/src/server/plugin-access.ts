@@ -157,6 +157,9 @@ export function registerReadAccess(plugin: Plugin) {
   if (typeof resourcer.use === 'function') {
     resourcer.use(async (ctx: ActionContext, next: () => Promise<void>) => {
       const table = ctx.action?.resourceName;
+      if (table === 'rd_ipd_formal_review_rounds' || table === 'rd_ipd_formal_review_items') {
+        return sendError(ctx, 403, 'FORBIDDEN', '请通过正式评审动作访问');
+      }
       if (Object.values(PRE_RESEARCH_TABLES).includes(table)) {
         return sendError(ctx, 403, 'FORBIDDEN', '无权访问');
       }

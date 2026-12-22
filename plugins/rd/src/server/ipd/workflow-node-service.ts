@@ -1,4 +1,6 @@
 import { projectScope } from '../project-scope';
+import { isReviewNodeKey } from '../../shared/ai-prereview';
+import { assertReviewEditable } from './formal-review-state';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import { identifier, localFields, nodeFields } from '../meegle-writeback/contract';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
@@ -107,6 +109,7 @@ function nodeWriteMode(
   if (project.source === 'native') return 'native';
   const templateKey = String(project.template_key ?? '').trim();
   if (project.source === 'meegle' && project.status !== 'archived') {
+    if (isReviewNodeKey(String(node.node_key))) return 'native';
     // Rematching keeps the project source but creates native workflow nodes.
     if (isLocalFlowTemplate(templateKey) && node.source === 'native') return 'native';
     if (project.data_source === 'live' && !/^NAT-/i.test(projectId)) return 'synced';
@@ -299,6 +302,12 @@ export async function updateWorkflowNode(
     }
 
     const synced = nodeWriteMode(project, node, input.projectId) === 'synced';
+    const localReview = project.source === 'meegle' && isReviewNodeKey(input.nodeKey);
+    if (localReview && node.source !== 'native' &&
+        Object.keys(input).some(k => !['projectId', 'nodeKey', 'expectedLockVersion', 'status', 'note',
+          'plannedStart', 'plannedEnd', 'idempotencyKey'].includes(k))) {
+      throw new IpdServiceError('INVALID_INPUT', 400, '同步评审节点仅允许本地更新排期、状态和进展备注');
+    }
     // Only the named HTTP action passes the active role intersected with host membership.
     // MCP and callback callers retain their native-only permissions.
     if (synced) {
@@ -362,8 +371,14 @@ export async function updateWorkflowNode(
       );
     }
 
-    const nodeType: 'gate' | 'activity' = node.node_type === 'gate' ? 'gate' : 'activity';
+    const nodeType: 'gate' | 'activity' = node.node_type === 'gate' || isReviewNodeKey(input.nodeKey) ? 'gate' : 'activity';
     const currentStatus = normalizeIpdNodeStatus(node.status);
+    if (isReviewNodeKey(input.nodeKey) && (input.status !== undefined || input.isTailoredOut !== undefined)) {
+      if (currentStatus === 'done' && (input.status !== 'done' || input.isTailoredOut)) {
+        throw new IpdServiceError('NODE_ALREADY_DONE', 409, '历史已完成评审节点不可回退');
+      }
+      await assertReviewEditable(db, input.projectId, input.nodeKey, transaction, input.status === 'done');
+    }
 
     if (Boolean(node.is_tailored_out) && input.isTailoredOut !== false && input.status !== undefined) {
       throw new IpdServiceError(
@@ -425,6 +440,14 @@ export async function updateWorkflowNode(
     if (input.actualEnd !== undefined) patch.actual_end = input.actualEnd;
     if (input.isTailoredOut !== undefined) patch.is_tailored_out = input.isTailoredOut;
 
+    if (localReview) {
+      if (input.note !== undefined) patch.note = input.note;
+      patch.local_edited_fields = mergeLocalEditedFields(node.local_edited_fields, localFields.node.filter(k => k in patch));
+      patch.raw_json = { ...parseJsonObject(node.raw_json), s: patch.status ?? node.status,
+        ...(input.note !== undefined && { note: input.note }),
+        ...(input.plannedStart !== undefined && { es: input.plannedStart }),
+        ...(input.plannedEnd !== undefined && { ef: input.plannedEnd }) };
+    }
     if (synced) {
       const raw = parseJsonObject<Record<string, unknown>>(node.raw_json) ?? {};
       node.planned_start ??= raw.es ?? null;

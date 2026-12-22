@@ -114,9 +114,10 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     expect(pgDb._syncedCollections.map((c: any) => c.name)).toEqual(
       expect.arrayContaining(wave1And2Fifteen),
     );
-    expect(pgDb._syncedCollections).toHaveLength(19);
-    expect(pgDb._syncedCollections.slice(-4).map((c: any) => c.name)).toEqual([
+    expect(pgDb._syncedCollections).toHaveLength(21);
+    expect(pgDb._syncedCollections.slice(-6).map((c: any) => c.name)).toEqual([
       'rd_ipd_project_contexts', 'rd_ipd_node_skills', 'rd_ipd_review_findings', 'rd_ipd_agent_events',
+      'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items',
     ]);
     // All 13 Wave 3 tables created via idempotent CREATE TABLE IF NOT EXISTS DDL
     for (const w3Table of wave3Thirteen) {

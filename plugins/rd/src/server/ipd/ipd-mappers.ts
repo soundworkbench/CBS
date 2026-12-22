@@ -102,7 +102,7 @@ export function mapProjectRow(row: Record<string, unknown>): IpdProjectRecord {
 export function normalizeIpdNodeStatus(raw: unknown): IpdNodeStatus {
   const value = String(raw ?? 'not_started').trim();
   if (value === 'doing') return 'in_progress';
-  if (value === 'finished') return 'done';
+  if (value === 'finished' || value === 'completed') return 'done';
   if (value === 'not_applicable') return 'skipped';
   if (
     value === 'not_started' ||

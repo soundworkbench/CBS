@@ -1,6 +1,7 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
+import { getFormalReview, signFormalReview, startFormalReview } from './ipd/formal-review';
 import type { IpdActor } from '../shared/ipd/index';
 import { listIpdTemplates, loadIpdProjectDetail } from './ipd/ipd-project-queries';
 import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
@@ -24,7 +25,7 @@ function rematchActor(ctx: ActionContext): IpdActor {
 
 export function createIpdProjectActions(
   db: Database,
-  options: { policyGate?: RdPolicyGateRegistry },
+  options: { policyGate?: RdPolicyGateRegistry; app?: { resourceManager: object } },
   resolveIpdActorFromContext: (ctx: ActionContext, db: Database) => Promise<IpdActor>,
 ): Record<string, ResourcerActionHandler> {
   return {
@@ -281,6 +282,54 @@ export function createIpdProjectActions(
           options.policyGate, ctx, db, 'rd.ipd.tr_evaluate', projectId.trim(), { projectId, nodeKey }, null,
         )) return next();
         sendJson(ctx, await evaluateTrGateReadiness(db, projectId, nodeKey));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdFormalReviewStart: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        const app = options.app ?? ctx.app;
+        if (!app?.resourceManager) throw new IpdServiceError('NOTICE_UNAVAILABLE', 503, '共享通知服务不可用');
+        const body = getRequestBody(ctx);
+        if (options.policyGate?.enabled && !await checkPolicyGate(options.policyGate, ctx, db,
+          'rd.ipd.tr_evaluate', String(body.projectId ?? '').trim(), { nodeKey: body.nodeKey })) return next();
+        sendJson(ctx, await startFormalReview(db, body, actor, app), 201);
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdFormalReviewSubmit: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        const body = getRequestBody(ctx);
+        const gate = options.policyGate;
+        sendJson(ctx, await signFormalReview(db, body, actor, gate?.enabled
+          ? decision => checkPolicyGate(gate, ctx, db, 'rd.ipd.tr_evaluate',
+            String(body.projectId).trim(), { nodeKey: body.nodeKey, decision })
+          : undefined));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdFormalReviewGet: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        const roundId = getQueryString(ctx, 'roundId');
+        const roundNo = getQueryString(ctx, 'roundNo');
+        sendJson(ctx, await getFormalReview(db, roundId ? { roundId } : {
+          projectId: getProjectQuery(ctx), nodeKey: getQueryString(ctx, 'nodeKey'),
+          roundNo: roundNo === undefined ? undefined : Number(roundNo),
+        }, actor));
       } catch (err) {
         handleActionError(ctx, err);
       }
