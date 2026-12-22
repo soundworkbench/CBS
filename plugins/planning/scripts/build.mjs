@@ -91,14 +91,17 @@ async function standaloneTheme() {
 
 export async function planningStyles() {
   const files = ['tokens.css', 'organization-tokens.css', 'styles.css'];
-  const sheets = await Promise.all(files.map(async (file) => {
-    try { return await readFile(path.join(plugin, 'src/client', file), 'utf8'); }
-    catch (error) {
-      if (file === 'organization-tokens.css' && error.code === 'ENOENT') return '';
-      throw error;
-    }
-  }));
-  const scoped = scopeCss([await standaloneTheme(), ...sheets].join('\n'));
+  const [recordsCss, ...sheets] = await Promise.all([
+    readFile(new URL('../../../packages/workbench-kit/src/records.css', import.meta.url), 'utf8'),
+    ...files.map(async (file) => {
+      try { return await readFile(path.join(plugin, 'src/client', file), 'utf8'); }
+      catch (error) {
+        if (file === 'organization-tokens.css' && error.code === 'ENOENT') return '';
+        throw error;
+      }
+    }),
+  ]);
+  const scoped = scopeCss([await standaloneTheme(), recordsCss, ...sheets].join('\n'));
   verifyStyles(scoped);
   return scoped;
 }

@@ -2,12 +2,11 @@ import { PlanningStatus } from '../ui/status';
 import { Ledger } from '../ui/ledger';
 import React, { useState } from 'react';
 import { RouteTabs } from '../ui/page';
-import { WorkbenchPageHeader, EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, EmptyState, Button, DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import type { AnnualMaterial, TargetComparison } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
 import { DataState, useData } from '../api';
-import { Dialog, DialogClose } from '../ui/dialog';
 import { amount } from '../ui/grid';
 import { OverviewControls, OverviewPanel } from './Overview';
 
@@ -69,10 +68,12 @@ function Comparison() {
   </Card>}</DataState>;
 }
 
-function MaterialDrawer({ material, container, close }: { material: AnnualMaterial; container: HTMLElement; close(): void }) {
+function MaterialDrawer({ material, close }: { material: AnnualMaterial; close(): void }) {
   const load = useData('annualMaterial', { kind: material.kind, id: material.id });
-  return <Dialog drawer container={container} title={material.title} onClose={close}>
-    <DialogClose>关闭资料</DialogClose>
+  return <DetailDrawer open onOpenChange={(open) => { if (!open) close(); }}
+    title={material.title}
+    closeLabel="关闭资料"
+    size="lg">
     <DataState load={load}>{(data) => 'markdown' in data
       ? <MaterialMarkdown markdown={data.markdown} />
       : <div className="plan-material-document">
@@ -92,12 +93,12 @@ function MaterialDrawer({ material, container, close }: { material: AnnualMateri
               .filter((value) => typeof value === 'string' || typeof value === 'number').join(' · ') || '—'}
           </li>)}</ul></> : null}
       </div>}</DataState>
-  </Dialog>;
+  </DetailDrawer>;
 }
 
 const materialKind = (row: AnnualMaterial) => row.kind === 'foundation' ? '家底' : '文档';
 
-function Materials({ container }: { container: HTMLElement }) {
+function Materials() {
   const load = useData('annualMaterials', undefined);
   const [selected, select] = useState<AnnualMaterial>();
   return <DataState load={load}>{(materials) => <>
@@ -109,7 +110,7 @@ function Materials({ container }: { container: HTMLElement }) {
           { key: 'kind', header: '类型', accessor: materialKind, cell: materialKind },
         ]} /> : <EmptyState title="暂无已迁入的支撑资料。" />}
     </Card>
-    {selected && <MaterialDrawer material={selected} container={container} close={() => select(undefined)} />}
+    {selected && <MaterialDrawer material={selected} close={() => select(undefined)} />}
   </>}</DataState>;
 }
 
@@ -133,6 +134,6 @@ export function AnnualViews({ container, params, navigate }: { container: HTMLEl
     {tab === 'overview' && <OverviewPanel load={overview} />}
     {tab === 'my' && <MyPlanning />}
     {tab === 'comparison' && <Comparison />}
-    {tab === 'materials' && <Materials container={container} />}
+    {tab === 'materials' && <Materials />}
   </>;
 }

@@ -2,14 +2,17 @@ import { PlanningStatus } from '../ui/status';
 import { Ledger } from '../ui/ledger';
 import React, { useState } from 'react';
 import { ViewTabs } from '../ui/page';
-import { Select, Alert, EmptyState, Button, WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit';
+import {
+  Select, Alert, EmptyState, Button, WorkbenchDataTableToolbar,
+  Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
+} from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import { budgetPhases, type Budget, type BudgetPhase, type Chapter, type Unit } from '../../shared/panels';
 import { annualLink } from '../../shared/workbench';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { ChapterLedger } from '../ui/grid';
 import { EditableTable } from '../ui/editable-table';
-import { Dialog, DialogClose } from '../ui/dialog';
+import { useDialogReturnFocus } from '../ui/use-dialog-return-focus';
 import { categories, type Category } from '../budget-categories';
 
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
@@ -66,6 +69,7 @@ function Versions({ unit, data, reload }: { unit: Unit; data: Budget; reload(): 
 }
 
 function AiDownload({ unit, container, close }: { unit: Unit; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const api = usePlanningApi();
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState('');
@@ -84,13 +88,21 @@ function AiDownload({ unit, container, close }: { unit: Unit; container: HTMLEle
       setFailure(errorMessage(error));
     } finally { setWorking(false); }
   };
-  return <Dialog container={container} title="AI 编制资料包" description={unit.name + '的填报指引、表格和规划自查项。'} onClose={close}>
-    <p>下载 JSON 后可提供给有访问权限的助手生成草案，再回到填报表格确认和保存。</p>
-    {failure && <Alert variant="destructive">{failure}</Alert>}
-    <div className="plan-controls">
-      <DialogClose>关闭</DialogClose>
-      <Button variant="default" disabled={working} onClick={() => void download()}>{working ? '正在生成…' : '下载资料包'}</Button>
-    </div>
+  return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+    <DialogPortal container={container}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>AI 编制资料包</DialogTitle>
+          <DialogDescription>{unit.name + '的填报指引、表格和规划自查项。'}</DialogDescription>
+        </DialogHeader>
+        <p>下载 JSON 后可提供给有访问权限的助手生成草案，再回到填报表格确认和保存。</p>
+        {failure && <Alert variant="destructive">{failure}</Alert>}
+        <DialogFooter className="plan-controls">
+          <DialogClose asChild><Button variant="outline">关闭</Button></DialogClose>
+          <Button variant="default" disabled={working} onClick={() => void download()}>{working ? '正在生成…' : '下载资料包'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </DialogPortal>
   </Dialog>;
 }
 

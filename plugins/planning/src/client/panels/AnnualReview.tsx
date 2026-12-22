@@ -1,13 +1,16 @@
 import { PlanningStatus } from '../ui/status';
 import { Ledger } from '../ui/ledger';
 import React, { useId, useState } from 'react';
-import { Select, Alert, EmptyState, Textarea, Button } from '@soundworkbench/workbench-kit';
+import {
+  Select, Alert, EmptyState, Textarea, Button, FormSection,
+  Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose,
+} from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import type { AnnualOperation, AnnualView, ReviewSummary } from '../../shared/annual-review';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
-import { Dialog, DialogClose } from '../ui/dialog';
 import { ChapterLedger } from '../ui/grid';
 import { Label } from '../ui/label';
+import { useDialogReturnFocus } from '../ui/use-dialog-return-focus';
 
 export const annualStatusLabels = { draft: '草稿', in_review: '评审中', locked: '已锁定发布' };
 const actions = { submit: '提交评审', return: '退回草稿', approve: '批准发布', reopen: '受控重开' };
@@ -47,6 +50,7 @@ function ReviewDetails({ summary }: { summary: ReviewSummary }) {
 function TransitionDialog({ line, state, operation, container, close, onApplied }: {
   line: string; state: AnnualView; operation: AnnualOperation; container: HTMLElement; close(): void; onApplied(): void;
 }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const api = usePlanningApi();
   const preflight = useData('annualPreflight', { line }, operation === 'submit');
   const reasonLabel = useId();
@@ -72,23 +76,30 @@ function TransitionDialog({ line, state, operation, container, close, onApplied 
       setWorking(false);
     }
   };
-  return <Dialog container={container} title={actions[operation]} onClose={close} dismissible={!working}>
-    <form onSubmit={(event) => { event.preventDefault(); void run(); }}>
-      {operation === 'submit' && <DataState load={preflight}>{() => summary && <ReviewDetails summary={summary} />}</DataState>}
-      {operation === 'approve' && <p>批准后将生成版本 {state.version + 1}，锁定本次提交的规划正文。</p>}
-      {needsReason && <div className="plan-dialog-fields">
-        <Label htmlFor={reasonLabel}>{operation === 'return' ? '退回理由' : '变更原因'}</Label>
-        <Textarea id={reasonLabel} required maxLength={2000} rows={4} value={reason} disabled={working}
-          onChange={(event) => setReason(event.target.value)} />
-      </div>}
-      {error && <Alert variant="destructive">{error}</Alert>}
-      <div className="plan-controls">
-        <DialogClose disabled={working}>关闭</DialogClose>
-        <Button size="sm" variant="default" type="submit" disabled={working || cannotSubmit || (needsReason && !reason.trim())}>
-          {working ? '正在处理…' : actions[operation]}
-        </Button>
-      </div>
-    </form>
+  return <Dialog open onOpenChange={(open) => { if (!open && !working) close(); }}>
+    <DialogPortal container={container}>
+      <DialogContent showCloseButton={!working} aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>{actions[operation]}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={(event) => { event.preventDefault(); void run(); }}>
+          {operation === 'submit' && <DataState load={preflight}>{() => summary && <ReviewDetails summary={summary} />}</DataState>}
+          {operation === 'approve' && <p>批准后将生成版本 {state.version + 1}，锁定本次提交的规划正文。</p>}
+          {needsReason && <FormSection title={operation === 'return' ? '退回说明' : '变更说明'}>
+            <Label htmlFor={reasonLabel}>{operation === 'return' ? '退回理由' : '变更原因'}</Label>
+            <Textarea id={reasonLabel} required maxLength={2000} rows={4} value={reason} disabled={working}
+              onChange={(event) => setReason(event.target.value)} />
+          </FormSection>}
+          {error && <Alert variant="destructive">{error}</Alert>}
+          <DialogFooter className="plan-controls">
+            <DialogClose asChild><Button variant="outline" disabled={working}>关闭</Button></DialogClose>
+            <Button size="sm" variant="default" type="submit" disabled={working || cannotSubmit || (needsReason && !reason.trim())}>
+              {working ? '正在处理…' : actions[operation]}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </DialogPortal>
   </Dialog>;
 }
 
@@ -111,18 +122,26 @@ function ReleaseDetail({ line, release }: { line: string; release: string }) {
 }
 
 function ReleaseDialog({ line, container, close }: { line: string; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const load = useData('annualReleases', { line });
   const [release, setRelease] = useState('');
-  return <Dialog container={container} title="年度发布历史" onClose={close}>
-    <DataState load={load}>{(releases) => {
-      const id = release || releases[0]?.id;
-      return id ? <>
-        <div>发布版本 <Select label="发布版本" value={id} onValueChange={(next) => setRelease(next)}
-        options={releases.map(item => ({ value: item.id, label: '版本 ' + item.version + ' · ' + date(item.at) }))} /></div>
-        <ReleaseDetail line={line} release={id} key={id} />
-      </> : <EmptyState title="暂无发布版本。" />;
-    }}</DataState>
-    <div className="plan-controls"><DialogClose>关闭</DialogClose></div>
+  return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+    <DialogPortal container={container}>
+      <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>年度发布历史</DialogTitle>
+        </DialogHeader>
+        <DataState load={load}>{(releases) => {
+          const id = release || releases[0]?.id;
+          return id ? <>
+            <div>发布版本 <Select label="发布版本" value={id} onValueChange={(next) => setRelease(next)}
+              options={releases.map(item => ({ value: item.id, label: '版本 ' + item.version + ' · ' + date(item.at) }))} /></div>
+            <ReleaseDetail line={line} release={id} key={id} />
+          </> : <EmptyState title="暂无发布版本。" />;
+        }}</DataState>
+        <DialogFooter className="plan-controls"><DialogClose asChild><Button variant="outline">关闭</Button></DialogClose></DialogFooter>
+      </DialogContent>
+    </DialogPortal>
   </Dialog>;
 }
 

@@ -1,14 +1,18 @@
 import { PlanningStatus } from '../ui/status';
 import React, { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { WorkbenchPageHeader, Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent, WorkbenchDataTableToolbar, WorkbenchPagination } from '@soundworkbench/workbench-kit';
+import {
+  WorkbenchPageHeader, Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent,
+  WorkbenchDataTableToolbar, WorkbenchPagination,
+  Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle,
+} from '@soundworkbench/workbench-kit';
 import { displaySectionNumber, planningProvider } from '../../shared/legacy/planning-copy';
 import type { Chapter, Unit } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { AnnualProgress, sectionGroups, sectionTone } from '../ui/annual-progress';
 import { AnnualDownload, AnnualUpload } from '../ui/annual-transfer';
-import { Dialog } from '../ui/dialog';
 import { EditableTable } from '../ui/editable-table';
+import { useDialogReturnFocus } from '../ui/use-dialog-return-focus';
 import { AnnualReview } from './AnnualReview';
 
 const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
@@ -25,40 +29,56 @@ function TransferMenu({ label, children }: React.PropsWithChildren<{ label: stri
 }
 
 function Drafts({ line, container, close }: { line: string; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const [page, select] = useState(1);
   const load = useData('annualDrafts', { line, page });
-  return <Dialog container={container} title="草稿" onClose={close}>
-    <DataState load={load}>{({ items, total, pageSize }) => <>
-      <WorkbenchDataTableToolbar summary={`共 ${total} 份草稿`}
-        pagination={<WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
-          offset={(page - 1) * pageSize} nextOffset={page * pageSize < total ? page * pageSize : null}
-          onChange={offset => select(1 + offset / pageSize)} />} />
-      {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
-        <strong>{time(item.at)}</strong><span>{item.submitter} <PlanningStatus value={item.status} /></span>
-        <span>{item.sections.length ? '涉及章节 ' + item.sections.map(displaySectionNumber).join('、') : '暂无已识别的章节变更'}</span>
-      </li>)}</ul> : <EmptyState title="暂无已提交草稿。" />}
-    </>}</DataState>
+  return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+    <DialogPortal container={container}>
+      <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>草稿</DialogTitle>
+        </DialogHeader>
+        <DataState load={load}>{({ items, total, pageSize }) => <>
+          <WorkbenchDataTableToolbar summary={`共 ${total} 份草稿`}
+            pagination={<WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
+              offset={(page - 1) * pageSize} nextOffset={page * pageSize < total ? page * pageSize : null}
+              onChange={offset => select(1 + offset / pageSize)} />} />
+          {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
+            <strong>{time(item.at)}</strong><span>{item.submitter} <PlanningStatus value={item.status} /></span>
+            <span>{item.sections.length ? '涉及章节 ' + item.sections.map(displaySectionNumber).join('、') : '暂无已识别的章节变更'}</span>
+          </li>)}</ul> : <EmptyState title="暂无已提交草稿。" />}
+        </>}</DataState>
+      </DialogContent>
+    </DialogPortal>
   </Dialog>;
 }
 
 function History({ line, chapter, container, close }: { line: string; chapter: Chapter; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const [page, select] = useState(1);
   const load = useData('annualHistory', { line, section: chapter.number, page });
-  return <Dialog container={container} title={'记录 · ' + chapter.title} onClose={close}>
-    <DataState load={load}>{({ items, more, pageSize }) => <>
-      {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
-        <strong>{auditLabels[item.operation] ?? item.operation}{item.table !== null && ' · ' + (chapter.tables.find(({ index }) => index === item.table)?.name ?? '表 ' + (item.table + 1))}</strong>
-        <span>{time(item.at)}{item.actor && ' · ' + item.actor}{item.revision && ' · 修订 ' + item.revision}</span>
-        <details><summary>查看变更内容</summary>
-          <div className="plan-change-values"><div><b>变更前</b><pre>{JSON.stringify(item.before, null, 2)}</pre></div>
-            <div><b>变更后</b><pre>{JSON.stringify(item.after, null, 2)}</pre></div></div>
-        </details>
-      </li>)}</ul> : <EmptyState title="本章暂无变更记录。" />}
-      <WorkbenchDataTableToolbar summary={`本页 ${items.length} 条变更`}
-        pagination={<WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
-          offset={(page - 1) * pageSize} nextOffset={more ? page * pageSize : null}
-          onChange={offset => select(1 + offset / pageSize)} />} />
-    </>}</DataState>
+  return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+    <DialogPortal container={container}>
+      <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
+        <DialogHeader>
+          <DialogTitle>{'记录 · ' + chapter.title}</DialogTitle>
+        </DialogHeader>
+        <DataState load={load}>{({ items, more, pageSize }) => <>
+          {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
+            <strong>{auditLabels[item.operation] ?? item.operation}{item.table !== null && ' · ' + (chapter.tables.find(({ index }) => index === item.table)?.name ?? '表 ' + (item.table + 1))}</strong>
+            <span>{time(item.at)}{item.actor && ' · ' + item.actor}{item.revision && ' · 修订 ' + item.revision}</span>
+            <details><summary>查看变更内容</summary>
+              <div className="plan-change-values"><div><b>变更前</b><pre>{JSON.stringify(item.before, null, 2)}</pre></div>
+                <div><b>变更后</b><pre>{JSON.stringify(item.after, null, 2)}</pre></div></div>
+            </details>
+          </li>)}</ul> : <EmptyState title="本章暂无变更记录。" />}
+          <WorkbenchDataTableToolbar summary={`本页 ${items.length} 条变更`}
+            pagination={<WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
+              offset={(page - 1) * pageSize} nextOffset={more ? page * pageSize : null}
+              onChange={offset => select(1 + offset / pageSize)} />} />
+        </>}</DataState>
+      </DialogContent>
+    </DialogPortal>
   </Dialog>;
 }
 
