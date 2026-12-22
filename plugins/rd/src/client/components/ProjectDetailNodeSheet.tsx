@@ -9,7 +9,7 @@ import {
   SheetTitle,
 } from '@soundworkbench/workbench-kit';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { AtSign, Calendar, CheckCircle2, Clock, FileText, Lock } from 'lucide-react';
+import { AtSign, Calendar, CheckCircle2, Clock, Lock } from 'lucide-react';
 import type { RdProject, WorkflowNode } from '../../shared/types';
 import {
   IPD_DELIVERABLE_STATUS_META,
@@ -18,6 +18,7 @@ import {
   type IpdWorkflowNodeDetail,
 } from '../ipd/ipdClientTypes';
 import { bindIpdDeliverable, updateIpdNode } from '../ipd/ipdEngineApi';
+import { NativeNodeDeliverablesCard } from '../ipd/NativeNodeDeliverablesCard';
 import type { NodeAgentSectionsApi } from '../ipd/NodeAgentSections';
 import type { FormalReviewFlowApi } from '../ipd/FormalReviewFlowPanel';
 import { errorText } from '../api/feedback';
@@ -26,10 +27,6 @@ import { RdSelect } from '../ui/RdSelect';
 
 const EntityCommentThread = deferPanel(() =>
   import('../collab-ops/index').then((m) => m.EntityCommentThread),
-);
-
-const NodeAgentSections = deferPanel(() =>
-  import('../ipd/index').then((m) => m.NodeAgentSections),
 );
 
 const FormalReviewFlowPanel = deferPanel(() =>
@@ -314,47 +311,15 @@ export function ProjectDetailNodeSheet({
             </div>
           )}
 
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              padding: 12,
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border)',
-              background: 'var(--background)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
-              <FileText size={14} aria-hidden="true" />
-              <span>节点交付件（{deliverables.length}）</span>
-            </div>
-            {deliverables.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                当前节点暂无配置交付件清单。
-              </div>
-            ) : (
-              deliverables.map((d, idx) => (
-                <div
-                  key={`${node.k}-dv-${idx}`}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '6px 0',
-                    borderTop: idx > 0 ? '1px solid var(--border)' : undefined,
-                    fontSize: 12,
-                  }}
-                >
-                  <span>{d.name}</span>
-                  <span style={{ color: d.blocked ? 'var(--destructive)' : 'var(--foreground)' }}>
-                    {d.status}
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
+          <NativeNodeDeliverablesCard
+            open={open}
+            projectId={project.id}
+            nodeKey={effectiveNodeKey}
+            initialItems={deliverables}
+            docsEditable={docsEditable}
+            api={agentApi}
+            onDeliverableSaved={onUpdated}
+          />
 
           {docsEditable && nodeDetail && candidates.length > 0 && (
             <RdSelect aria-label="挂接 PLM 交付件" value="" disabled={saving}
@@ -383,18 +348,6 @@ export function ProjectDetailNodeSheet({
               isReadonly={!docsEditable && (nodeDetail?.status === 'done' || nodeDetail?.status === 'skipped' || isReadOnly)}
               api={agentApi}
               onNodeChanged={onUpdated}
-            />
-          )}
-
-          {open && (
-            <NodeAgentSections
-              projectId={project.id}
-              nodeKey={effectiveNodeKey}
-              nodeName={node.n}
-              isReadonly={!nodeEditable || synced || project.source !== 'native'}
-              deliverablesReadonly={!docsEditable}
-              api={agentApi}
-              onDeliverableSaved={onUpdated}
             />
           )}
 

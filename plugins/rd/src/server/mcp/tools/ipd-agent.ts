@@ -9,6 +9,7 @@ import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from '../
 import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
 import { indexTemplateCriteria } from '../../ipd/node-criteria';
 import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
+import { syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
 import { MCP_ADMIN_GOVERNANCE_ROLES, McpServiceError } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
@@ -201,16 +202,32 @@ export const ipdReviewEventTools = [
     summary_markdown: markdown.trim().min(1), findings: z.array(z.record(z.string(), z.json())).max(500),
   }), async (db, { project_id, node_key, run_id, verdict_suggestion, summary_markdown, findings }, auth, transaction) => {
     // Serialize the first insert on the existing project/node, even when the run has no record yet.
-    await projectRow(db, project_id, transaction);
+    const project = await projectRow(db, project_id, transaction);
     await nodeRows(db, project_id, node_key, transaction);
     const model = requireCollection(db, findingsTable).model;
     const key = { project_id, node_key, run_id };
     const prior = await model.findOne({ where: key, transaction });
+    const createdAt = new Date();
     const stored = prior ?? await model.create({
       ...key, verdict_suggestion, summary_markdown, findings_json: findings,
-      created_by: auth.userId, created_at: new Date(),
+      created_by: auth.userId, created_at: createdAt,
     }, { transaction });
     const row = toPlainRow(stored);
+    if (!prior) {
+      await syncReviewFindingToAiPrereview(db, transaction, {
+        project,
+        projectId: project_id,
+        nodeKey: node_key,
+        runId: run_id,
+        verdictSuggestion: verdict_suggestion,
+        summaryMarkdown: summary_markdown,
+        findings,
+        findingRowId: row.id,
+        actorUserId: auth.userId,
+        actorRoles: auth.roles,
+        createdAt,
+      });
+    }
     return result({ ...key, id: row.id, verdict_suggestion: row.verdict_suggestion,
       summary_markdown: row.summary_markdown, findings: row.findings_json, created_at: row.created_at });
   }),

@@ -28,6 +28,7 @@ import {
   generateExecutiveBrief,
 } from './brief-generator';
 import { LEGACY_FREETEXT_OMITTED_PLACEHOLDER } from './run-normalizer';
+import { appendReviewSummarySection, sanitizeSingleTilde } from './review-finding-sync';
 import { AI_PREREVIEW_RESTRICTED_REST_COLLECTION_NAMES } from './collections';
 import { countTableRows, queryTableRows } from './db-query';
 import {
@@ -114,10 +115,17 @@ function buildBriefResponseFromRun(run: AiPrereviewRunRecord): AiPrereviewBriefR
       vetoItems,
       findings: run.findings_json,
     });
+    const briefMarkdown =
+      run.snapshot_json.sourceKind === 'ipd_review_findings'
+        ? appendReviewSummarySection(
+            sanitizeSingleTilde(regenerated.briefMarkdown),
+            run.snapshot_json.reviewSummaryMarkdown,
+          )
+        : regenerated.briefMarkdown;
     return {
-      run: { ...run, brief_markdown: regenerated.briefMarkdown },
-      briefMarkdown: regenerated.briefMarkdown,
-      briefSafeText: regenerated.briefSafeText,
+      run: { ...run, brief_markdown: briefMarkdown },
+      briefMarkdown,
+      briefSafeText: buildFormulaSafeBriefText(briefMarkdown),
       briefCsv: regenerated.briefCsv,
       dimensions,
       vetoItems,

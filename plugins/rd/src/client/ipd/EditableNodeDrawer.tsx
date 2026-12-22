@@ -39,12 +39,12 @@ import {
 } from './ipdEngineApi.js';
 import { useNocoBaseIpdAuth } from './useNocoBaseIpdAuth.js';
 import { FlowNodeAiPrereviewBox } from '../components/FlowNodeAiPrereviewBox.js';
-import { NodeAgentSections, type NodeAgentSectionsApi, type NodeAgentSectionsProps } from './NodeAgentSections.js';
+import { mapNodeDeliverablesToDisplayItems, NativeNodeDeliverablesCard } from './NativeNodeDeliverablesCard.js';
+import type { NodeAgentSectionsApi, NodeAgentSectionsProps } from './NodeAgentSections.js';
 import {
   buildNodeTimeline,
   NodeChecklistSection,
   NodeCommentsSection,
-  NodeDeliverablesSection,
   NodePropertiesSection,
 } from './EditableNodeSections.js';
 import {
@@ -102,7 +102,6 @@ export function EditableNodeDrawer({
   onRefreshNode,
   onOpenTrGate,
   onOpenFeishuCard,
-  onConvertFindingToIssue,
 }: EditableNodeDrawerProps) {
   useNocoBaseIpdAuth(apiClient);
 
@@ -543,9 +542,21 @@ export function EditableNodeDrawer({
               nodeTitle={localNode.name} nodeStage={localNode.stageLabel} apiClient={apiClient} />
           )}
 
-          <NodeDeliverablesSection deliverables={localNode.deliverables} unboundArtifacts={unboundArtifacts}
-            isReadonly={docsReadonly} isBinding={isWritingNode} onBindArtifact={handleBindArtifact} />
-          <NodeAgentSections projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name} isReadonly={isReadonly || checklistReadonly} deliverablesReadonly={docsReadonly} onDeliverableSaved={handleRefresh} api={api} onConvertFindingToIssue={onConvertFindingToIssue} />
+          <NativeNodeDeliverablesCard
+            open={open}
+            projectId={localNode.projectWorkItemId}
+            nodeKey={localNode.nodeKey}
+            initialItems={mapNodeDeliverablesToDisplayItems(localNode.deliverables)}
+            docsEditable={!docsReadonly}
+            api={api}
+            onDeliverableSaved={handleRefresh}
+            plmBind={{
+              unboundArtifacts,
+              disabled: isWritingNode,
+              onBindArtifact: handleBindArtifact,
+              testId: 'drawer-bind-plm-select',
+            }}
+          />
 
           <NodeChecklistSection criteria={localNode.criteria} foolproofTip={localNode.foolproofTip}
             isReadonly={checklistReadonly} isMutatingNode={isWritingNode} onToggleItem={handleToggleChecklist} />

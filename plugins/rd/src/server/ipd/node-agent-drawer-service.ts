@@ -357,7 +357,11 @@ export async function saveNodeDeliverableContent(
     if (input.deleteAttachmentId && !retired.size) {
       throw new IpdServiceError('ATTACHMENT_NOT_FOUND', 404, '该交付件下未找到附件');
     }
-    const status = input.file || input.deleteAttachmentId ? 'draft' : input.status ?? normalizeDeliverableStatus(current.status ?? 'draft');
+    const status = input.deleteAttachmentId
+      ? 'draft'
+      : input.file
+        ? (input.status ?? 'draft')
+        : (input.status ?? normalizeDeliverableStatus(current.status ?? 'draft'));
     const patch: Record<string, unknown> = verificationFields(status);
     if (manageFiles) {
       patch.bound_by_user_id = userId;
@@ -441,7 +445,7 @@ export async function saveNodeDeliverableContent(
       if (changed !== 1) throw new IpdServiceError('VERSION_CONFLICT', 409, '附件版本冲突');
       savedRow.active_attachment_ids = active;
     }
-    const eventEmitted = !input.file && input.status === 'submitted';
+    const eventEmitted = !input.deleteAttachmentId && status === 'submitted' && input.status === 'submitted';
     if (eventEmitted) {
       await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
         event_type: 'deliverable_submitted',
