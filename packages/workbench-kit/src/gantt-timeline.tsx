@@ -124,7 +124,9 @@ const percent = (value: number) => `${value * 100}%`
 
 /** Space beside the calendar for links to and from its first and last day. Matches --sw-gantt-edge. */
 const edge = 20
-/** Straight run between a task edge and the first or last bend of a link. */
+/** Straight run from a task edge to the first bend of a link. */
+const exit = 8
+/** Straight run from the last bend into a side of a task. It has to hold the arrow. */
 const stub = 12
 const radius = 5
 /** Bars are 16px tall. The rounded tips of a milestone also sit 8px from its center. */
@@ -143,16 +145,38 @@ type Side = 'left' | 'right'
 const sides = (type: GanttDependencyType): [from: Side, to: Side] =>
   [type[0] === 'F' ? 'right' : 'left', type[1] === 'F' ? 'right' : 'left']
 
+interface Shape {
+  bar: Span
+  milestone: boolean
+}
+
+/**
+ * Column where an FS link would drop into its successor: the tip of a
+ * milestone, or just inside the left edge of a task that starts within 20px.
+ * Undefined when the two overlap in time or a task starts later than that.
+ */
+function dropColumn(source: Shape, target: Shape) {
+  const x1 = source.bar[1]
+  const [left, right] = target.bar
+  const center = (left + right) / 2
+  if (target.milestone) return center >= x1 + 1 ? center : undefined
+  // A milestone is drawn wider than its date, so measure the schedule from its center.
+  const finish = source.milestone ? x1 - half : x1
+  if (left < finish - 2 || left - x1 >= exit + stub) return undefined
+  const x = Math.max(Math.min(left + 8, center), Math.min(Math.max(right - 8, center), x1 + exit))
+  return x >= x1 + 1 ? x : undefined
+}
+
 /**
  * Links own the space next to the edges they use. A label on such a side moves
  * into the bar when it fits on one solid color, and otherwise past the bend.
  */
-function placeLabel(entry: Entry, track: number, busy?: ReadonlySet<Side>) {
+function placeLabel(entry: Entry, track: number, busy?: ReadonlySet<Side>, reach = 0) {
   const [x1, x2] = extent(entry, track)
   const text = Array.from(entry.label).reduce((sum, char) => sum + (char > '\u2e7f' ? 12 : 7.5), 0)
   const box = text + 16
   // The extra 2px keeps the label background off the critical outline and the link.
-  const after = x2 + 2 + (busy?.has('right') ? stub : 0)
+  const after = x2 + 2 + (busy?.has('right') ? Math.max(stub, reach) : 0)
   const before = x1 - 2 - (busy?.has('left') ? stub : 0)
   const filled = x1 + (x2 - x1) * entry.fill
   const surface = entry.milestone ? undefined
@@ -213,12 +237,11 @@ function GanttRow({ entry, track, placement, showCode, selected, select, critica
   )
 }
 
-interface Lane {
+interface Lane extends Shape {
   id: string
   top: number
   bottom: number
   y: number
-  bar: Span
   /** Omitted when the label sits inside the bar. */
   label?: Span
 }
@@ -241,31 +264,58 @@ function collisions(points: readonly Point[], lanes: readonly Lane[]) {
   return { bars, labels }
 }
 
+/** Column for a clear drop from source to target, set beside the arrows already there. */
+function findDrop(source: Lane, target: Lane, between: readonly Lane[], taken: readonly number[]) {
+  const base = dropColumn(source, target)
+  if (base == null) return undefined
+  const clear = (x: number) => !(source.label && x > source.label[0] && source.bar[1] < source.label[1]) &&
+    !between.some(({ bar, label }) => x > bar[0] - 1 && x < bar[1] + 1 || label && x > label[0] && x < label[1])
+  // Every arrow meets a milestone at its tip. On a task, step aside while there is room.
+  for (let x = base, step = 0; !target.milestone && step <= taken.length && x <= target.bar[1] - 8; step++, x += 7) {
+    if (clear(x) && taken.every(other => Math.abs(other - x) >= 6)) return x
+  }
+  return clear(base) ? base : undefined
+}
+
 /**
- * Leave and enter horizontally at the outer edge of each task. One vertical
+ * FS links take a single bend where findDrop allows it. Every other link
+ * leaves and enters horizontally at the outer edge of each task. One vertical
  * column gives three segments. When the stubs face away from each other the
- * link crosses over in the gap between two rows, giving five. Either way, a
+ * link crosses over in the gap between two rows, giving five. In all cases, a
  * route around an unrelated bar beats a shorter one through it.
  */
-function route(source: Lane, target: Lane, type: GanttDependencyType, lanes: readonly Lane[], track: number) {
+function route(source: Lane, target: Lane, type: GanttDependencyType, lanes: readonly Lane[], track: number,
+  taken: readonly number[], trunk?: number) {
   const [out, into] = sides(type)
   const x1 = source.bar[out === 'right' ? 1 : 0]
   const x2 = target.bar[into === 'right' ? 1 : 0]
   const heading = into === 'left' ? 1 : -1
-  const a = x1 + (out === 'right' ? stub : -stub)
   const b = x2 - heading * stub
+  let a = x1 + (out === 'right' ? exit : -exit)
+  // Follow a sibling that drops just beside the source, unless that costs the three-segment route.
+  if (trunk != null && out === 'right' && trunk - x1 < stub + 2 && (a > b || trunk <= b)) a = trunk
   const down = target.y >= source.y
   const [first, last] = [lanes.indexOf(source), lanes.indexOf(target)]
   const crossed = lanes.slice(Math.min(first, last), Math.max(first, last) + 1)
   if (!down) crossed.reverse()
+  const drop = type === 'FS' ? findDrop(source, target, crossed.slice(1, -1), taken) : undefined
+  if (drop != null) {
+    const step = down ? 1 : -1
+    const tip = target.y - step * half
+    return {
+      drop,
+      line: roundedPath([[x1, source.y], [drop, source.y], [drop, tip - step * arrow.length]]),
+      head: `M ${tidy(drop)} ${tidy(tip)} l ${-arrow.half} ${-step * arrow.length} h ${2 * arrow.half} Z`,
+    }
+  }
   // Stay just off the row border so the link does not merge with it.
   const gaps = crossed.slice(0, -1).map(lane => down ? lane.bottom - 4 : lane.top + 4)
 
   const low = Math.max(out === 'right' ? a : -Infinity, into === 'right' ? b : -Infinity)
   const high = Math.min(out === 'left' ? a : Infinity, into === 'left' ? b : Infinity)
-  // Passing a bar at stub distance lines up with that bar's own links.
+  // These distances line up with the links of the bar being passed.
   const columns = [a, b, ...crossed.slice(1, -1).flatMap(({ bar, label }) =>
-    [bar[0] - stub, bar[1] + stub, ...label ? [label[0] - 4, label[1] + 4] : []])]
+    [bar[0] - stub, bar[1] + exit, ...label ? [label[0] - 4, label[1] + 4] : []])]
     .filter(x => x >= 6 - edge && x <= track + edge - 6)
 
   let best: { points: Point[], cost: number, blocked: boolean } | undefined
@@ -290,6 +340,7 @@ function route(source: Lane, target: Lane, type: GanttDependencyType, lanes: rea
     }
   }
   return {
+    drop: undefined,
     line: roundedPath([[x1, source.y], ...best!.points, [x2 - heading * arrow.length, target.y]]),
     head: `M ${tidy(x2)} ${tidy(target.y)} l ${-heading * arrow.length} ${-arrow.half} v ${2 * arrow.half} Z`,
   }
@@ -367,15 +418,31 @@ function DependencyLayer({ edges, visible, labels, track, hovered, selected, cri
       const entry = visible.get(id)
       const label = labels.get(id)
       if (!entry || !label) continue
-      lanes.push({ id, top, bottom, y: (top + bottom) / 2, bar: extent(entry, track),
+      lanes.push({ id, top, bottom, y: (top + bottom) / 2, bar: extent(entry, track), milestone: entry.milestone,
         label: label.position === 'inside' ? undefined : label.span })
     }
     const byId = new Map(lanes.map(lane => [lane.id, lane]))
-    return edges.flatMap(({ fromId, toId, key, type }) => {
+    const pairs = edges.flatMap(({ fromId, toId, key, type }) => {
       const from = byId.get(fromId)
       const to = byId.get(toId)
-      return from && to && from !== to ? [{ fromId, toId, key, ...route(from, to, type, lanes, track) }] : []
+      return from && to && from !== to ? [{ fromId, toId, key, type, from, to }] : []
     })
+    // Short links pick their columns first. Longer ones then pass outside them or share them.
+    const drops = new Map<string, number[]>()
+    const trunks = new Map<string, number>()
+    const drawn = new Map<string, ReturnType<typeof route>>()
+    const distance = ({ from, to }: typeof pairs[number]) => Math.abs(to.y - from.y)
+    for (const { key, type, from, to } of [...pairs].sort((one, other) => distance(one) - distance(other))) {
+      const down = to.y >= from.y
+      const taken = drops.get(`${down} ${to.id}`) ?? []
+      const result = route(from, to, type, lanes, track, taken, trunks.get(`${down} ${from.id}`))
+      if (result.drop != null) {
+        drops.set(`${down} ${to.id}`, [...taken, result.drop])
+        if (!trunks.has(`${down} ${from.id}`)) trunks.set(`${down} ${from.id}`, result.drop)
+      }
+      drawn.set(key, result)
+    }
+    return pairs.map(({ fromId, toId, key }) => ({ fromId, toId, key, ...drawn.get(key)! }))
   }, [edges, visible, labels, track, rows])
 
   const links = routes.map(link => {
@@ -497,14 +564,24 @@ export function GanttTimeline({
   const linksOn = showDependencies ?? localLinks
   const labels = React.useMemo(() => {
     const busy = new Map<string, Set<Side>>()
+    const reach = new Map<string, number>()
+    const shape = (entry: Entry): Shape => ({ bar: extent(entry, track), milestone: entry.milestone })
     for (const { fromId, toId, type } of linksOn && path?.edges || []) {
-      if (fromId === toId || !visible.has(fromId) || !visible.has(toId)) continue
+      const from = visible.get(fromId)
+      const to = visible.get(toId)
+      if (from === to || !from || !to) continue
       const [out, into] = sides(type)
       for (const [id, side] of [[fromId, out], [toId, into]] as const) {
         busy.set(id, (busy.get(id) ?? new Set<Side>()).add(side))
       }
+      // Make room for a drop close to the bar. Longer links go around the label instead.
+      const source = shape(from)
+      const drop = type === 'FS' ? dropColumn(source, shape(to)) : undefined
+      const offset = drop == null ? 0 : drop - source.bar[1]
+      if (offset <= exit + stub + half) reach.set(fromId, Math.max(reach.get(fromId) ?? 0, offset))
     }
-    return new Map(Array.from(visible, ([id, entry]) => [id, placeLabel(entry, track, busy.get(id))] as const))
+    return new Map(Array.from(visible, ([id, entry]) =>
+      [id, placeLabel(entry, track, busy.get(id), reach.get(id))] as const))
   }, [visible, track, path, linksOn])
   const override = React.useMemo(() => criticalPathIds && new Set(criticalPathIds), [criticalPathIds])
   const cyclic = path?.hasCycle && !override
