@@ -1,5 +1,17 @@
 import { Skeleton as KitSkeleton } from '@soundworkbench/workbench-kit/patterns';
 import React, { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from 'react';
+import kitRecordsCss from '../../../../../packages/workbench-kit/src/records.css?raw';
+
+export const KIT_RECORDS_STYLE_ID = 'swb-rd-kit-records-styles';
+
+export function ensureKitRecordsStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return;
+  if (document.getElementById(KIT_RECORDS_STYLE_ID)) return;
+  const records = document.createElement('style');
+  records.id = KIT_RECORDS_STYLE_ID;
+  records.textContent = kitRecordsCss;
+  document.head.appendChild(records);
+}
 
 export const controlMetrics = {
   boxSizing: 'border-box',

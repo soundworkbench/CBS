@@ -1,3 +1,4 @@
+import { Alert, Button } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,7 +28,6 @@ import { CapacityBudgetModal } from './CapacityBudgetModal';
 import {
   CB_TOKENS,
   panelRootStyle,
-  secondaryBtnStyle,
   segmentedBarStyle,
   segmentBtnStyle,
 } from './capacityBaselineStyles';
@@ -261,9 +261,10 @@ export const CapacityBaselinePanel: React.FC<CapacityBaselinePanelProps> = ({
             </button>
           </TabList>
 
-          <button
+          <Button
             type="button"
-            style={secondaryBtnStyle(heatmapLoading || baselineLoading)}
+            variant="outline"
+            size="sm"
             disabled={heatmapLoading || baselineLoading}
             onClick={() =>
               segment === 'heatmap'
@@ -272,42 +273,20 @@ export const CapacityBaselinePanel: React.FC<CapacityBaselinePanelProps> = ({
             }
           >
             刷新
-          </button>
+          </Button>
         </div>
       </div>
 
       {bannerError && (
-        <div
-          role="alert"
-          data-testid="capacity-baseline-error"
-          style={{
-            padding: '8px 12px',
-            borderRadius: 8,
-            border: `1px solid ${CB_TOKENS.dangerBorder}`,
-            background: CB_TOKENS.dangerSoft,
-            color: CB_TOKENS.danger,
-            fontSize: 12.5,
-          }}
-        >
+        <Alert variant="destructive" data-testid="capacity-baseline-error">
           {bannerError}
-        </div>
+        </Alert>
       )}
 
       {bannerNotice && (
-        <div
-          role="status"
-          data-testid="capacity-baseline-notice"
-          style={{
-            padding: '8px 12px',
-            borderRadius: 8,
-            border: `1px solid ${CB_TOKENS.successBorder}`,
-            background: CB_TOKENS.successSoft,
-            color: CB_TOKENS.success,
-            fontSize: 12.5,
-          }}
-        >
+        <Alert role="status" data-testid="capacity-baseline-notice">
           {bannerNotice}
-        </div>
+        </Alert>
       )}
 
       {segment === 'heatmap' ? (
