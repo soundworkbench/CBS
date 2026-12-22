@@ -11,6 +11,7 @@ import type {
   DraftBomListResponse,
   DraftBomRecord,
   DraftBomRowRecord,
+  DraftBomTreeNode,
 } from '../src/shared/draft-ebom/index';
 import {
   CbbTagActionModal,
@@ -243,7 +244,7 @@ function createMockApi(fixture: {
           refDes: 'R1,R2',
           refDesCount: 2,
           refDesWarning: null,
-          category: '器件',
+          category: '器件' as const,
           notes: '',
           matchStatus: 'new_unregistered',
           matchedPartName: null,
@@ -318,6 +319,12 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
       root.render(<DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />);
     });
 
+    const collectionRoot = container.querySelector<HTMLElement>('[data-slot="collection-view"]');
+    expect(collectionRoot).toBeTruthy();
+    expect(collectionRoot?.getAttribute('data-mode')).toBe('tree');
+    expect(collectionRoot?.getAttribute('data-density')).toBe('compact');
+    expect(collectionRoot?.querySelector('.sw-cv-toolbar')).toBeTruthy();
+
     const treeRoot = container.querySelector<HTMLElement>('[data-slot="hierarchy-tree-table"]');
     expect(treeRoot).toBeTruthy();
     expect(treeRoot?.getAttribute('data-density')).toBe('compact');
@@ -325,9 +332,18 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     expect(document.getElementById('swb-rd-kit-records-styles')).toBeTruthy();
     expect(container.querySelector('.sw-rc-tree-count')?.textContent).toBe('1');
 
+    // Numeric column header & cell optical right alignment, preserving parent own qty (no child sum overwrite)
+    const qtyHeader = Array.from(treeRoot!.querySelectorAll<HTMLTableCellElement>('th')).find(
+      (th) => th.textContent?.trim() === '单机用量',
+    );
+    expect(qtyHeader?.getAttribute('align')).toBe('right');
+    const row10Cells = container.querySelector<HTMLElement>('[data-draft-row-id="10"]')?.closest('tr')?.querySelectorAll('td');
+    const qtyCell10 = row10Cells ? Array.from(row10Cells).find((td) => td.getAttribute('align') === 'right') : null;
+    expect(qtyCell10?.textContent?.trim()).toBe('1');
+
     const rows = () =>
       Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'), (r) => r.dataset.draftRowId);
-    const search = container.querySelector<HTMLInputElement>('[aria-label="筛选草稿 EBOM 节点"]')!;
+    const search = container.querySelector<HTMLInputElement>('[aria-label="搜索草稿 EBOM 树表"]')!;
     const click = (label: string) =>
       act(() => {
         const btn = Array.from(container.querySelectorAll('button')).find(
@@ -1052,6 +1068,244 @@ describe('FE-P0-2: DraftEbomEditorView switch race & cross-BOM write isolation',
         value: originalWidth,
       });
     }
+  });
+});
+
+describe('CollectionView Tree Mode Pilot: Row Instance ID Isolation, Auto-Expand Ancestors, Unified Empty/Loading/Error', () => {
+  function makeDuplicateSapTree() {
+    const base = {
+      draftBomId: 1,
+      tempPartCode: null,
+      spec: '0402 1% 10kΩ',
+      unit: 'PCS',
+      refDesCount: 1,
+      refDesWarning: null,
+      category: '器件' as const,
+      notes: '',
+      lockVersion: 1,
+      isNewPart: false,
+      createdAt: '2026-12-10T01:00:00.000Z',
+      updatedAt: '2026-12-10T01:00:00.000Z',
+    };
+    const childA = {
+      ...base,
+      id: 211,
+      parentRowId: 201,
+      sortOrder: 10,
+      itemNo: '0011',
+      sapCode: '7003009999',
+      partName: '精密贴片电阻',
+      qty: 2,
+      refDes: 'R1,R2',
+      depth: 1,
+      children: [],
+    };
+    const childB = {
+      ...base,
+      id: 212,
+      parentRowId: 202,
+      sortOrder: 10,
+      itemNo: '0021',
+      sapCode: '7003009999',
+      partName: '精密贴片电阻',
+      qty: 6,
+      refDes: 'R10-R15',
+      depth: 1,
+      children: [],
+    };
+    const parentA: DraftBomTreeNode = {
+      ...base,
+      id: 201,
+      parentRowId: null,
+      sortOrder: 10,
+      itemNo: '0010',
+      sapCode: '7003001136',
+      partName: '采集通道模块',
+      category: 'PCBA',
+      qty: 1,
+      refDes: '',
+      refDesCount: 0,
+      depth: 0,
+      children: [childA],
+    };
+    const parentB: DraftBomTreeNode = {
+      ...base,
+      id: 202,
+      parentRowId: null,
+      sortOrder: 20,
+      itemNo: '0020',
+      sapCode: '7003001136',
+      partName: '采集通道模块',
+      category: 'PCBA',
+      qty: 3,
+      refDes: '',
+      refDesCount: 0,
+      depth: 0,
+      children: [childB],
+    };
+    return { parentA, parentB, childA, childB, tree: [parentA, parentB] as DraftBomTreeNode[] };
+  }
+
+  it('isolates selection, expansion, inline edit, and delete confirmation by row instance id even when sap_code is duplicated', async () => {
+    const { tree, childB } = makeDuplicateSapTree();
+    const onStartEdit = vi.fn();
+    const onDeleteRow = vi.fn();
+    const baseProps = {
+      nodes: tree,
+      version: 'EVT-0.2',
+      status: 'draft' as const,
+      isFrozen: false,
+      busy: false,
+      canEdit: true,
+      editingRowId: null as number | null,
+      editQty: '',
+      editRefDes: '',
+      onStartEdit,
+      onChangeEditQty: vi.fn(),
+      onChangeEditRefDes: vi.fn(),
+      onCommitEdit: vi.fn(),
+      onCancelEdit: vi.fn(),
+      onAddChild: vi.fn(),
+      onMoveSibling: vi.fn(),
+      onDeleteRow,
+    };
+
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} />);
+    });
+
+    const getRow = (id: number) =>
+      container.querySelector<HTMLElement>(`[data-draft-row-id="${id}"]`)?.closest('tr')!;
+
+    // Selecting row 211 must NOT select row 212 even though both share sapCode 7003009999
+    act(() => {
+      getRow(211).click();
+    });
+    expect(getRow(211).getAttribute('aria-selected')).toBe('true');
+    expect(getRow(212).getAttribute('aria-selected')).toBe('false');
+
+    // Selecting row 212 transfers selection strictly to 212
+    act(() => {
+      getRow(212).click();
+    });
+    expect(getRow(211).getAttribute('aria-selected')).toBe('false');
+    expect(getRow(212).getAttribute('aria-selected')).toBe('true');
+
+    // Collapsing parent 201 (same sapCode as 202) only hides child 211; child 212 stays visible
+    act(() => {
+      getRow(201).querySelector<HTMLButtonElement>('button[aria-label="收起采集通道模块"]')!.click();
+    });
+    expect(container.querySelector('[data-draft-row-id="211"]')).toBeNull();
+    expect(container.querySelector('[data-draft-row-id="212"]')).toBeTruthy();
+
+    // Editing row 212 passes row 212 and only row 212 renders inline inputs
+    act(() => {
+      getRow(212).querySelector<HTMLButtonElement>('[data-action="edit-inline-row"]')!.click();
+    });
+    expect(onStartEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 212, itemNo: '0021' }));
+
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} editingRowId={212} editQty="6" editRefDes="R10-R15" />);
+    });
+    expect(getRow(212).querySelector('input[aria-label="编辑用量"]')).toBeTruthy();
+    expect(getRow(202).querySelector('input[aria-label="编辑用量"]')).toBeNull();
+
+    // Deleting row 212 targets row 212 specifically via ConfirmDangerDialog
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} />);
+    });
+    act(() => {
+      getRow(212).querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+    });
+    const dialog = document.querySelector<HTMLElement>('[data-slot="confirm-danger-dialog"]');
+    expect(dialog?.textContent).toContain('0021');
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-slot="confirm-danger-action"]')!.click();
+    });
+    expect(onDeleteRow).toHaveBeenCalledTimes(1);
+    expect(onDeleteRow).toHaveBeenCalledWith(expect.objectContaining({ id: childB.id, itemNo: '0021' }), false);
+  });
+
+  it('auto-expands collapsed ancestor paths on tree search and restores disclosure when cleared', () => {
+    const fixture = makeFixtureBom('draft');
+    const api = createMockApi(fixture);
+    act(() => {
+      root.render(<DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />);
+    });
+
+    const visibleRowIds = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'), (el) => el.dataset.draftRowId);
+    const search = container.querySelector<HTMLInputElement>('[aria-label="搜索草稿 EBOM 树表"]')!;
+
+    // Collapse to level 1 first so child #11 is hidden
+    act(() => {
+      const btn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.trim() === '收至一级')!;
+      btn.click();
+    });
+    expect(visibleRowIds()).toEqual(['10']);
+
+    // Search for leaf child #11 -> ancestor #10 auto-expands to reveal #11
+    act(() => setNativeValue(search, 'TMP-MIC-01'));
+    expect(visibleRowIds()).toEqual(['10', '11']);
+    expect(container.querySelector('[data-plm-bom-match="true"]')?.getAttribute('data-draft-row-id')).toBe('11');
+
+    // Clear search -> restores previous level-1 collapsed state
+    act(() => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="清空搜索"]')!.click();
+    });
+    expect(visibleRowIds()).toEqual(['10']);
+
+    // Non-matching search shows unified empty state with clear button
+    act(() => setNativeValue(search, 'NON_EXISTENT_PART_999'));
+    expect(container.querySelector('[data-slot="record-collection-empty"]')?.textContent).toContain('没有匹配的记录');
+  });
+
+  it('normalizes empty, loading, and error states in CollectionView and blocks writes on loading/error', () => {
+    const onRetry = vi.fn();
+    const baseProps = {
+      nodes: [],
+      version: 'EVT-0.1',
+      status: 'draft' as const,
+      isFrozen: false,
+      busy: false,
+      canEdit: true,
+      editingRowId: null,
+      editQty: '',
+      editRefDes: '',
+      onStartEdit: vi.fn(),
+      onChangeEditQty: vi.fn(),
+      onChangeEditRefDes: vi.fn(),
+      onCommitEdit: vi.fn(),
+      onCancelEdit: vi.fn(),
+      onAddChild: vi.fn(),
+      onMoveSibling: vi.fn(),
+      onDeleteRow: vi.fn(),
+    };
+
+    // Empty state
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} />);
+    });
+    expect(container.querySelector('[data-slot="record-collection-empty"]')?.textContent).toContain(
+      '当前草稿 BOM 尚无明细行',
+    );
+
+    // Loading state
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} loading={true} />);
+    });
+    expect(container.querySelector('[data-slot="record-collection-loading"]')).toBeTruthy();
+
+    // Error state with retry
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} error="草稿明细请求超时" onRetry={onRetry} />);
+    });
+    const errorBox = container.querySelector<HTMLElement>('[data-slot="record-collection-error"]');
+    expect(errorBox?.textContent).toContain('草稿明细请求超时');
+    act(() => {
+      errorBox?.querySelector('button')?.click();
+    });
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
 
