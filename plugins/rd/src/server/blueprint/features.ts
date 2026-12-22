@@ -1,5 +1,8 @@
-import type { BlueprintBenchmarkEvidence, BlueprintFeatureNode } from '@soundworkbench/workbench-kit/blueprint';
+import type {
+  BlueprintBenchmarkEvidence, BlueprintFeatureNode, BlueprintVerificationEvidence,
+} from '@soundworkbench/workbench-kit/blueprint';
 import { buildRdShellDomain } from '../../shared/shell-domain';
+import { getLiveL2Evidence } from './live-evidences';
 import { toolCases, type ToolCase } from './tool-cases';
 
 type TestFile = `${string}.test.ts` | `${string}.test.tsx`;
@@ -101,9 +104,13 @@ export function feature(
     const userEntrypoints = tool ? [tool.name] : [planned ? page! : `${title} · ${page}`, ...Object.values(secondary ?? {})];
     if (tool && !/^(rd|ipd|plm)_/.test(tool.name)) userEntrypoints.push('rd_' + tool.name);
     if (tool?.sync) userEntrypoints.push(tool.sync);
+    const liveEvidence = planned ? undefined : getLiveL2Evidence(leafId);
+    const unitEvidences: BlueprintVerificationEvidence[] = tests.map((artifactRef, index) => ({
+      id: `${leafId}-unit-${index}`, kind: 'unit', title: action + '单测', summary: tool ? artifactRef : behavior, artifactRef,
+    }));
     return {
       id: leafId, title: action, viewForm: tool ? '个人 MCP' : viewForm, tabs: tool ? [] : [...tabs],
-      status: planned ? 'planned' : 'done', evidenceTier: tests.length ? 'L1' : 'L0',
+      status: planned ? 'planned' : 'done', evidenceTier: liveEvidence ? 'L2' : (tests.length ? 'L1' : 'L0'),
       coveredPaths: [
         'plugins/rd/src/' + (tool ? `server/mcp/tools/${tool.source}.ts` : source),
         ...tests.map(test => 'plugins/rd/tests/' + test),
@@ -113,9 +120,7 @@ export function feature(
         observableBehaviors: [behavior], userEntrypoints,
         preconditionsAndSteps: [steps], knownPitfallsAndRedlines: [redline],
       },
-      evidences: tests.map((artifactRef, index) => ({
-        id: `${leafId}-unit-${index}`, kind: 'unit', title: action + '单测', summary: tool ? artifactRef : behavior, artifactRef,
-      })),
+      evidences: liveEvidence ? [...unitEvidences, liveEvidence] : unitEvidences,
       benchmarks: comparisons.map((value, index): BlueprintBenchmarkEvidence => ({
         ...value, id: `${leafId}-benchmark-${index}`, caption: `${value.product} · ${action}`,
       })),
