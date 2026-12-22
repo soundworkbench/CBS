@@ -32,6 +32,25 @@ export function selectPlugins(files, plugins = allPlugins) {
   return [...new Set(plugins)].filter(dir => files.some(file => file.startsWith(dir + '/')));
 }
 
+// These workspaces import shell sources directly, outside their manifest dependencies.
+const shellConsumers = new Set([
+  'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/qms', 'plugins/rd',
+]);
+
+function affectsShellConsumers(file) {
+  const prefix = 'plugins/workbench-shell/';
+  if (!file.startsWith(prefix)) return false;
+  const path = file.slice(prefix.length);
+  return path.startsWith('src/server/') || path.startsWith('src/shared/') ||
+    (path !== 'client.js' && /^[^/]+\.(?:json|ya?ml|[cm]?[jt]s)$/.test(path));
+}
+
+export function selectBuildPlugins(files, plugins = allPlugins) {
+  const selected = selectPlugins(files, plugins);
+  if (!files.some(affectsShellConsumers)) return selected;
+  return plugins.filter(dir => selected.includes(dir) || shellConsumers.has(dir));
+}
+
 export function buildScope(base = process.env.CI_BASE_SHA) {
   let files = [];
   if (/^[0-9a-f]{40}$/.test(base) && !/^0+$/.test(base)) {
@@ -42,7 +61,7 @@ export function buildScope(base = process.env.CI_BASE_SHA) {
       console.warn('Base unavailable. Checking all plugins.');
     }
   }
-  const selected = selectPlugins(files);
+  const selected = selectBuildPlugins(files);
   console.log('Build scope:', selected.join(', '));
   return selected;
 }
