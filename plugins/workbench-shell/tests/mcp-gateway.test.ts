@@ -825,6 +825,22 @@ describe('delegations and notification deliveries', () => {
     await expect(actions[dispatchDue]!(post(), next)).rejects.toThrow(/^403$/);
   });
 
+  it('restricts an authTokenRole-only key to dispatch while its dispatcher grant is live', async () => {
+    const { roles, actions, context } = await fixture();
+    roles.set('2', ['admin', dispatcher]);
+    const state = { currentUser: { id: 2 }, authTokenRole: dispatcher };
+    const post = () => ({ ...context(dispatchDue, 'POST', {}), state });
+    const ctx = post();
+    await actions[dispatchDue]!(ctx, next);
+    expect(ctx).toMatchObject({ status: 200, body: { data: { processed: 0 } } });
+
+    const overview = { ...context('adminPlatformOverview', 'GET'), state };
+    await expect(actions.adminPlatformOverview!(overview, next)).rejects.toThrow(/^403$/);
+
+    roles.set('2', ['admin']);
+    await expect(actions[dispatchDue]!(post(), next)).rejects.toThrow(/^403$/);
+  });
+
   it.each([
     { token: 'rd_member', grants: ['rd_member'] },
     { token: 'rd_member', grants: ['rd_member', dispatcher] },

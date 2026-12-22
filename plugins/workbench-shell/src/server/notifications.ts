@@ -36,8 +36,8 @@ export function registerNotifications(app: HostApp, db: McpDatabase) {
   if (!channels.has('feishu')) channels.set('feishu', feishuAdapter(serverNotifications(app), store.dispatchAudits));
 
   async function authorizeDispatch(id: string, state: RoleState) {
-    if (state.isApiKey === true) {
-      const { activeRole } = activeRoleScope(state);
+    const { activeRole, isApiKey } = activeRoleScope(state);
+    if (isApiKey) {
       if (activeRole !== dispatcherRole) throw denied();
       // Recheck the user and live grants without inheriting any other owner privileges.
       const { roles } = await store.identity(id);
