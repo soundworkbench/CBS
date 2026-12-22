@@ -687,6 +687,17 @@
 
 .plan-main :is(.plan-catalog, .plan-tech-tree, .sw-card, .plan-annual-chapter) .sw-table-frame,
 .plan-main :is(.sw-card, .plan-annual-chapter) .plan-grid .ag-root-wrapper { border: 0; }
+.plan-catalog-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .plan-tech-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .plan-tech-status .sw-status-pill { display: inline-flex; width: fit-content; flex: none; }
 .plan-tech-foundations small { color: var(--muted-foreground); display: block; font-size: 12px; }

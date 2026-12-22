@@ -668,8 +668,8 @@ async function chooseFacet(title: string, ...options: RegExp[]) {
   await waitFor(() => expect(menu.isConnected).toBe(false));
 }
 
-async function toggleColumn(name: string) {
-  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+async function toggleColumn(name: string, trigger = '显示列') {
+  fireEvent.keyDown(screen.getByRole('button', { name: trigger }), { key: 'Enter' });
   const item = await screen.findByRole('menuitemcheckbox', { name });
   const before = item.getAttribute('aria-checked');
   fireEvent.click(item);
@@ -697,12 +697,12 @@ it('limits the product tree by level and hides model attributes without losing t
   expect(screen.queryByText('样例型号')).toBeNull();
   click('展开全部');
   expect(screen.getByText('X-1')).toBeTruthy();
-  await toggleColumn('型号编码');
+  await toggleColumn('型号编码', '显示');
   expect(screen.queryByText('X-1')).toBeNull();
   expect(screen.getByText('样例型号')).toBeTruthy();
   click('收至一级');
   expect(screen.queryByText('测试类')).toBeNull();
-  fireEvent.change(screen.getByLabelText('筛选型号'), { target: { value: 'X-1' } });
+  fireEvent.change(screen.getByLabelText('搜索产品树'), { target: { value: 'X-1' } });
   expect(screen.getByText('样例型号')).toBeTruthy();
   expect(screen.queryByText('X-1')).toBeNull();
 });
