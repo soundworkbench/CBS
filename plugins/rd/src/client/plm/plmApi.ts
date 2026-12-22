@@ -1,5 +1,11 @@
+import type { APIClientLike } from '@nocobase/client';
 import { requestAction } from '../api/workbenchApi';
 import type { PlmTrReadinessResponse } from '../../shared/plm';
+import type {
+  PlmPartsCatalogTree,
+  PlmPartsUnifiedInput,
+  PlmPartsUnifiedResponse,
+} from '../../shared/plm/parts-catalog';
 import { injectPlmUiStyles } from './plm-ui.theme';
 
 injectPlmUiStyles();
@@ -90,5 +96,33 @@ export async function fetchTrReadiness(params: {
   projectId: string; material?: string; nodeKey?: string; stage: string;
 }) {
   const { data } = await requestAction<PlmTrReadinessResponse>({ action: 'trReadiness', params });
+  return data;
+}
+
+export async function fetchPlmPartsCatalogTree(
+  params?: Record<string, unknown>,
+  options?: { client?: APIClientLike | null; signal?: AbortSignal },
+): Promise<PlmPartsCatalogTree> {
+  const { data } = await requestAction<PlmPartsCatalogTree>({
+    action: 'plmPartsCatalogTree',
+    method: 'GET',
+    params,
+    client: options?.client,
+    signal: options?.signal,
+  });
+  return data;
+}
+
+export async function queryPlmPartsUnified(
+  input: PlmPartsUnifiedInput,
+  options?: { client?: APIClientLike | null; signal?: AbortSignal },
+): Promise<PlmPartsUnifiedResponse> {
+  const { data } = await requestAction<PlmPartsUnifiedResponse>({
+    action: 'plmPartsUnifiedQuery',
+    method: 'POST',
+    data: input,
+    client: options?.client,
+    signal: options?.signal,
+  });
   return data;
 }

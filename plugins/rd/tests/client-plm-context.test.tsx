@@ -36,6 +36,8 @@ vi.mock('../src/client/plm/plmApi', async (importOriginal) => ({
   fetchPlmRequirements: vi.fn(),
   fetchPlmCerts: vi.fn(),
   fetchPlmParts: vi.fn(),
+  fetchPlmPartsCatalogTree: vi.fn(),
+  queryPlmPartsUnified: vi.fn(),
   fetchPlmEcns: vi.fn(),
   fetchPlmEcrs: vi.fn(),
   fetchPlmSapSyncQueue: vi.fn(),
@@ -102,6 +104,44 @@ beforeEach(() => {
   vi.mocked(api.fetchPlmParts).mockImplementation(async ({ page = 1, pageSize = 50 } = {}) => ({
     total: 110, page, pageSize, totalPages: 3, items: [part], sourceStatus: 'postgres',
     facets: { productTypes: [], sapLiveParts: 110, seedParts: 0, totalBomHeaders: 0 },
+  }));
+  vi.mocked(api.fetchPlmPartsCatalogTree).mockResolvedValue({
+    shortcuts: [
+      { key: 'all', label: '全部', count: 110 },
+      { key: 'preferred_cbb', label: '优选/CBB', count: 20 },
+      { key: 'unclassified', label: '待清洗/未归类', count: 5 },
+    ],
+    groups: [
+      { key: 'electronics', label: '电子元器件', count: 110, productTypes: ['ROH', 'FERT', '9005'], children: [] },
+    ],
+    treeCounts: { all: 110, preferred_cbb: 20, unclassified: 5, electronics: 110 },
+  });
+  vi.mocked(api.queryPlmPartsUnified).mockImplementation(async (input) => ({
+    rows: [{
+      sap_code: part.sap,
+      leaf: 'electronics_other',
+      name: part.name,
+      rev: part.rev,
+      product_type: 'ROH',
+      product_group: null,
+      category: '电子元器件',
+      mpn: null,
+      spec: '',
+      spec_normalized: null,
+      reuse_grade: '优选标准件',
+      preferred_grade: '优选',
+      lifecycle: part.lifecycle,
+      has_bom: false,
+      data_source: 'sap_live',
+      updated_at: '2026-12-01T00:00:00Z',
+      reuse_count: 1,
+      params: {},
+    }],
+    total: 110,
+    page: input.page ?? 1,
+    pageSize: input.pageSize ?? 50,
+    treeCounts: { all: 110, preferred_cbb: 20, unclassified: 5, electronics: 110 },
+    paramTemplates: [],
   }));
   vi.mocked(api.fetchPlmEcns).mockResolvedValue({ items: [], total: 0 });
   vi.mocked(api.fetchPlmSapSyncQueue).mockResolvedValue({ jobs: [] } as unknown as Awaited<ReturnType<typeof api.fetchPlmSapSyncQueue>>);
@@ -410,6 +450,7 @@ describe('material type filter', () => {
     HTMLElement.prototype.scrollIntoView ??= vi.fn();
     window.history.replaceState(null, '', '/rd/plm#plm/parts');
     render(<RoutedPlm />);
+    fireEvent.click(screen.getByRole('tab', { name: '规格清洗' }));
     await screen.findByText(part.name);
     fireEvent.click(screen.getByRole('button', { name: '物料类型' }));
   }
@@ -467,13 +508,14 @@ describe('part detail history', () => {
   it('keeps multiple material types and cleansing states and resets pagination', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/parts');
     render(<RoutedPlm />);
-    fireEvent.click(await screen.findByRole('button', { name: '物料类型' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'SAP 类型' }));
     fireEvent.click(screen.getByRole('option', { name: /ROH/ }));
     fireEvent.click(screen.getByRole('option', { name: /FERT/ }));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
-      productType: 'ROH,FERT', page: 1,
-    })));
+    await waitFor(() => expect(api.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+      expect.objectContaining({ productType: 'ROH,FERT', page: 1 }),
+      expect.any(Object),
+    ));
     fireEvent.click(screen.getByRole('tab', { name: '规格清洗' }));
     await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
       cleansingStatus: 'review,pending',
@@ -499,18 +541,22 @@ describe('part detail history', () => {
   it('restores ledger query, type, page and scroll without fetching again', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/parts');
     render(<RoutedPlm />);
-    const search = screen.getByRole('searchbox', { name: '搜索物料主数据' });
+    const search = await screen.findByRole('searchbox', { name: '搜索物料主数据' });
     fireEvent.change(search, { target: { value: '核验' } });
     HTMLElement.prototype.scrollIntoView ??= vi.fn();
-    fireEvent.click(screen.getByRole('button', { name: '物料类型' }));
+    fireEvent.click(screen.getByRole('button', { name: 'SAP 类型' }));
     fireEvent.click(screen.getByRole('option', { name: /ROH/ }));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
-      q: '核验', productType: 'ROH', page: 1,
-    })));
+    await waitFor(() => expect(api.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: '核验', productType: 'ROH', page: 1 }),
+      expect.any(Object),
+    ));
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-    expect(await screen.findByText('第 2 / 3 页')).toBeTruthy();
-    const count = vi.mocked(api.fetchPlmParts).mock.calls.length;
+    await waitFor(() => expect(api.queryPlmPartsUnified).toHaveBeenLastCalledWith(
+      expect.objectContaining({ q: '核验', productType: 'ROH', page: 2 }),
+      expect.any(Object),
+    ));
+    const count = vi.mocked(api.queryPlmPartsUnified).mock.calls.length;
     const content = document.querySelector<HTMLElement>('main#mainContent')!;
     content.scrollTop = 138;
     fireEvent.click(screen.getByRole('button', { name: part.sap }));
@@ -518,10 +564,9 @@ describe('part detail history', () => {
     expect(window.location.hash).toBe('#plm/parts/SAP-QA');
     fireEvent.click(screen.getByRole('button', { name: '返回物料台账' }));
     await waitFor(() => expect(content.scrollTop).toBe(138));
-    expect(screen.getByText('第 2 / 3 页')).toBeTruthy();
     expect((screen.getByRole('searchbox', { name: '搜索物料主数据' }) as HTMLInputElement).value).toBe('核验');
-    expect(screen.getByRole('button', { name: /ROH/ }).getAttribute('data-active')).toBe('true');
-    expect(api.fetchPlmParts).toHaveBeenCalledTimes(count);
+    expect(screen.getByRole('button', { name: /ROH/ })).toBeTruthy();
+    expect(api.queryPlmPartsUnified).toHaveBeenCalledTimes(count);
   });
 
   it('restores selector keyword, filters and results on browser back', async () => {

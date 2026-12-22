@@ -45,11 +45,8 @@ import {
   PlmEbomModeBar,
   type PlmEbomSourceMode,
 } from './PlmEbomModeSection.js';
-import {
-  PlmParametricSearchMount,
-  PlmPartsSubBar,
-  type PlmPartsSubMode,
-} from './PlmPartsSubBar.js';
+import { PlmPartsCatalogView } from './PlmPartsCatalogPanel.js';
+import type { PlmPartsSubMode } from './PlmPartsSubBar.js';
 
 export { csvCell } from './csvCell';
 export type { PlmEbomSourceMode };
@@ -384,7 +381,6 @@ export function PlmBomTree({
   onSelectBom,
   onSelectPart,
   onSelectPartSap,
-  partsMode,
   cleansingMode,
   onOpenPartDetail,
   partRequest,
@@ -404,8 +400,6 @@ export function PlmBomTree({
 
   // Tree state
   const [internalEbomSourceMode, setInternalEbomSourceMode] = useState<PlmEbomSourceMode>('sap');
-  const [localPartsMode, setPartsSubMode] = useState<PlmPartsSubMode>('master');
-  const partsSubMode = partsMode ?? localPartsMode;
   const ebomSourceMode = controlledEbomSourceMode ?? internalEbomSourceMode;
   const setEbomSourceMode = useCallback(
     (next: PlmEbomSourceMode) => {
@@ -502,9 +496,9 @@ export function PlmBomTree({
   }, [cleansingMode, debouncedPartsQuery, partFacets, hasPartFacets, partsPage, viewer]);
 
   useEffect(() => {
-    if (viewMode !== 'parts' || partsSubMode === 'parametric') return;
+    if (viewMode !== 'parts' || !cleansingMode) return;
     void loadPartsPage();
-  }, [viewMode, partsSubMode, loadPartsPage]);
+  }, [viewMode, cleansingMode, loadPartsPage]);
 
   const query = bomTreeQuery.trim().toLowerCase();
   const rawBomRows = bomDiff?.rows ?? bomResponse?.rows ?? EMPTY_BOM_ROWS;
@@ -1135,12 +1129,6 @@ export function PlmBomTree({
           onChangeMode={setEbomSourceMode}
         />
       )}
-      {viewMode === 'parts' && !partsMode && (
-        <PlmPartsSubBar
-          partsSubMode={partsSubMode}
-          onChangeMode={setPartsSubMode}
-        />
-      )}
       <section
         className="cs-sheet-panel cs-enter border-border"
         data-plm-panel={viewMode === 'parts' ? 'parts' : 'bom'}
@@ -1152,11 +1140,20 @@ export function PlmBomTree({
           activeProductSap={bom?.material || bomSelection.productId || ''}
           onToast={onToast}
         />
-      ) : viewMode === 'parts' && partsSubMode === 'parametric' ? (
-        <>
-          {partRequest && <div className="rd-project-tools rd-project-toolbar">{partRequest}</div>}
-          <PlmParametricSearchMount onSelectPartSap={onSelectPartSap} />
-        </>
+      ) : viewMode === 'parts' && !cleansingMode ? (
+        <PlmPartsCatalogView
+          apiClient={apiClient}
+          selectedSap={selectedSap}
+          typeLabels={typeLabels}
+          partRequest={partRequest}
+          onOpenPartDetail={onOpenPartDetail}
+          onSelectPartSap={onSelectPartSap}
+          onJumpToBom={(sel) => {
+            onSelectBom(sel);
+            onChangeViewMode('tree');
+          }}
+          onToast={onToast}
+        />
       ) : viewMode === 'tree' ? (
           <>
             <div className="rd-ebom-bar">
