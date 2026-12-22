@@ -9,7 +9,7 @@ export async function readDeliverable(file: File): Promise<Partial<SaveDeliverab
   const filename = file.name.trim();
   const mime = deliverableMime(filename);
   if (!mime || !file.size || file.size > maxDeliverableBytes || filename.length > 180) {
-    throw new Error('请选择不超过 5 MB 的 PDF、Office 文档、Markdown、TXT、PNG、JPEG 或 ZIP 文件。');
+    throw new Error('请选择不超过 30 MB 的 PDF、Office 文档、Markdown、CSV、TXT、PNG、JPEG 或 ZIP 文件。');
   }
   const contentBase64 = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -17,13 +17,25 @@ export async function readDeliverable(file: File): Promise<Partial<SaveDeliverab
     reader.onerror = () => reject(new Error('读取文件失败'));
     reader.readAsDataURL(file);
   });
-  return { file: { filename, contentBase64 }, status: 'draft' };
+  return { file: { filename, contentBase64 }, status: 'submitted' };
 }
 
-export function DeliverableActions({ name, disabled, onUpload, onVerify }: {
+export function downloadMarkdownDeliverable(deliverableName: string, contentMarkdown: string) {
+  const base = deliverableName.trim().replace(/[\\/:*?"<>|]/g, '_') || 'deliverable';
+  const filename = /\.(md|markdown)$/i.test(base) ? base : `${base}.md`;
+  const blob = new Blob([contentMarkdown], { type: 'text/markdown;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+export function DeliverableActions({ name, disabled, onUpload, onSubmit, onVerify }: {
   name: string;
   disabled: boolean;
   onUpload: (file: File) => void;
+  onSubmit?: () => void;
   onVerify: (status: 'verified' | 'blocked') => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -37,6 +49,9 @@ export function DeliverableActions({ name, disabled, onUpload, onVerify }: {
           if (file) onUpload(file);
         }} />
       <button type="button" disabled={disabled} style={button} onClick={() => input.current?.click()}>上传文件</button>
+      {onSubmit && (
+        <button type="button" disabled={disabled} style={button} onClick={onSubmit}>提审</button>
+      )}
       <button type="button" disabled={disabled} style={button} onClick={() => onVerify('verified')}>核验通过</button>
       <button type="button" disabled={disabled} style={button} onClick={() => onVerify('blocked')}>退回</button>
     </>

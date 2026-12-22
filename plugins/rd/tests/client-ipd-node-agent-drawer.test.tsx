@@ -42,7 +42,21 @@ function makeNode(): IpdWorkflowNodeDetail {
     progressDone: 1,
     progressTotal: 2,
     lockVersion: 3,
-    deliverables: [],
+    deliverables: [
+      {
+        id: 101,
+        projectWorkItemId: 'PRJ-898',
+        nodeKey: 'tr1_review',
+        deliverableName: '总体设计说明书',
+        artifactKind: 'document',
+        artifactRefId: 'draft:总体设计说明书',
+        isRequired: true,
+        lastVerifiedStatus: 'pending',
+        lastVerifiedAt: null,
+        boundByUserId: null,
+        boundByRole: '研发工程师',
+      },
+    ],
     criteria: [],
     comments: [],
     auditLogs: [],
@@ -64,11 +78,12 @@ function makeAgentDrawerResponse(): IpdNodeAgentDrawerResponse {
         artifactRefId: 'draft:总体设计说明书',
         isRequired: true,
         status: 'draft',
-        contentMarkdown: '# 架构目标\n\n- 支持 **低功耗** 模式\n- 参考 [设计文档](https://example.com/arch)',
-        artifactUrl: 'https://example.com/spec-101',
+        contentMarkdown: '# 架构目标\n\n- 支持低功耗模式',
+        artifactUrl: null,
         aiDraftMeta: { model: 'assistant' },
         lockVersion: 2,
         lastVerifiedStatus: 'pending',
+        attachments: [],
         updatedAt: '2026-12-10T08:00:00Z',
       },
       {
@@ -80,28 +95,13 @@ function makeAgentDrawerResponse(): IpdNodeAgentDrawerResponse {
         artifactRefId: 'draft:EMC 预评估报告',
         isRequired: true,
         status: 'submitted',
-        contentMarkdown: '已提交预评估结论',
+        contentMarkdown: null,
         artifactUrl: null,
         aiDraftMeta: null,
         lockVersion: 1,
         lastVerifiedStatus: 'pending',
+        attachments: [{ id: 'att-102', filename: 'emc-report.pdf' }],
         updatedAt: '2026-12-11T08:00:00Z',
-      },
-      {
-        id: 103,
-        projectId: 'PRJ-898',
-        nodeKey: 'tr1_review',
-        deliverableName: '器件选型表',
-        artifactKind: 'document',
-        artifactRefId: 'draft:器件选型表',
-        isRequired: true,
-        status: 'verified',
-        contentMarkdown: '已确认主备料',
-        artifactUrl: null,
-        aiDraftMeta: null,
-        lockVersion: 4,
-        lastVerifiedStatus: 'pass',
-        updatedAt: '2026-12-12T08:00:00Z',
       },
     ],
     latestReviewFinding: {
@@ -190,27 +190,21 @@ describe('SafeMarkdownPreview', () => {
   });
 });
 
-describe('EditableNodeDrawer + NodeAgentSections', () => {
-  it('renders deliverable status capsules, safe markdown, artifact links, red-team findings, edit/save, convert-to-issue, and event triggers', async () => {
+describe('EditableNodeDrawer native deliverables (A/B/C removed)', () => {
+  it('omits AI draft/review buttons, duplicate markdown editor and red-team card while preserving native upload/submit/verify/download', async () => {
     const loadAgentDrawer = vi.fn().mockResolvedValue(makeAgentDrawerResponse());
     const saveDeliverableContent = vi.fn().mockImplementation(async (input) => ({
       deliverable: {
         ...makeAgentDrawerResponse().deliverables[0],
-        contentMarkdown: input.contentMarkdown,
-        status: input.status ?? 'draft',
+        status: input.status ?? 'submitted',
         lockVersion: 3,
       },
       eventEmitted: input.status === 'submitted',
     }));
-    const triggerAgentEvent = vi.fn().mockImplementation(async (input) => ({
-      ok: true as const,
-      projectId: input.projectId,
-      nodeKey: input.nodeKey,
-      eventType: input.eventType,
-      createdAt: '2026-12-16T00:00:00Z',
-    }));
-    const onConvertFindingToIssue = vi.fn();
-    const onNodeUpdated = vi.fn();
+
+    const createObjectUrl = vi.fn(() => 'blob:legacy-md');
+    const revokeObjectUrl = vi.fn();
+    vi.stubGlobal('URL', { ...URL, createObjectURL: createObjectUrl, revokeObjectURL: revokeObjectUrl });
 
     render(
       <EditableNodeDrawer
@@ -218,102 +212,57 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
         embedded
         node={makeNode()}
         onClose={() => {}}
-        onNodeUpdated={onNodeUpdated}
-        onConvertFindingToIssue={onConvertFindingToIssue}
-        api={{
-          loadAgentDrawer,
-          saveDeliverableContent,
-          triggerAgentEvent,
-        }}
+        api={{ loadAgentDrawer, saveDeliverableContent }}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('agent-deliverable-status-101').textContent).toBe('AI 预填草稿');
+      expect(screen.getByText('节点交付件（2）')).toBeTruthy();
+      expect(screen.getByText('下载 emc-report.pdf')).toBeTruthy();
     });
 
-    // Status capsules: AI 预填草稿 / 已提审 / 已确认
-    expect(screen.getByTestId('agent-deliverable-status-102').textContent).toBe('已提审');
-    expect(screen.getByTestId('agent-deliverable-status-103').textContent).toBe('已确认');
+    // A / B / C redundant sections are completely absent
+    expect(screen.queryByTestId('node-agent-sections')).toBeNull();
+    expect(screen.queryByTestId('node-deliverable-docs-section')).toBeNull();
+    expect(screen.queryByTestId('btn-request-ai-draft')).toBeNull();
+    expect(screen.queryByTestId('btn-request-ai-review')).toBeNull();
+    expect(screen.queryByText('请求 AI 预填初稿')).toBeNull();
+    expect(screen.queryByText('请求 AI 评审')).toBeNull();
+    expect(screen.queryByTestId('node-redteam-findings-section')).toBeNull();
+    expect(screen.queryByText('AI 红队质询单')).toBeNull();
+    expect(screen.queryByText('转建问题单')).toBeNull();
+    expect(screen.queryByText('交付件正文与提审')).toBeNull();
+    expect(screen.queryByText('编辑正文')).toBeNull();
 
-    // Artifact URL opens in new tab
-    const artifactLink = screen.getByTestId('agent-deliverable-url-101');
-    expect(artifactLink.getAttribute('href')).toBe('https://example.com/spec-101');
-    expect(artifactLink.getAttribute('target')).toBe('_blank');
+    // Legacy content_markdown record offers local .md export
+    const exportBtn = screen.getByTestId('native-deliverable-export-md-101');
+    expect(exportBtn.textContent).toContain('下载 总体设计说明书.md');
+    fireEvent.click(exportBtn);
+    expect(createObjectUrl).toHaveBeenCalledTimes(1);
 
-    // Red-team verdict lamp & challenge item
-    expect(screen.getByTestId('redteam-verdict-lamp').textContent).toBe('命中否决');
-    expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('功放芯片结温超标');
-    expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('满载 60min 实测 118C');
-    expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('增加铜箔面积并补测热成像');
-
-    // Synchronous callback assertion for 转建问题单 (no lazy-drawer timeout)
-    fireEvent.click(screen.getByTestId('redteam-convert-issue-0'));
-    await waitFor(() => {
-      expect(onConvertFindingToIssue).toHaveBeenCalledTimes(1);
-    });
-    expect(onConvertFindingToIssue.mock.calls[0][0]).toMatchObject({
-      projectId: 'PRJ-898',
-      severity: 'S0',
-      priority: 'P0',
-    });
-    expect(screen.getByTestId('redteam-finding-converted-0').textContent).toContain('已转建');
-
-    // Red-team actions must never mutate node status or trigger onNodeUpdated
-    expect(onNodeUpdated).not.toHaveBeenCalled();
-
-    // Edit & submit deliverable markdown
-    fireEvent.click(screen.getByTestId('agent-deliverable-edit-101'));
-    fireEvent.change(screen.getByTestId('agent-deliverable-textarea-101'), {
-      target: { value: '# 更新后的架构方案' },
-    });
-    fireEvent.click(screen.getByTestId('agent-deliverable-submit-101'));
-
+    // Native submit button triggers status='submitted'
+    const submitBtns = screen.getAllByRole('button', { name: '提审' });
+    fireEvent.click(submitBtns[0]);
     await waitFor(() => {
       expect(saveDeliverableContent).toHaveBeenCalledWith(
         expect.objectContaining({
           projectId: 'PRJ-898',
           nodeKey: 'tr1_review',
           deliverableId: 101,
-          contentMarkdown: '# 更新后的架构方案',
           status: 'submitted',
           expectedLockVersion: 2,
         }),
       );
     });
-    expect(screen.getByTestId('agent-deliverable-status-101').textContent).toBe('已提审');
 
-    // Trigger AI draft & AI review events
-    fireEvent.click(screen.getByTestId('btn-request-ai-draft'));
-    await waitFor(() => {
-      expect(triggerAgentEvent).toHaveBeenCalledWith({
-        projectId: 'PRJ-898',
-        nodeKey: 'tr1_review',
-        eventType: 'draft_requested',
-      });
-    });
-
-    fireEvent.click(screen.getByTestId('btn-request-ai-review'));
-    await waitFor(() => {
-      expect(triggerAgentEvent).toHaveBeenCalledWith({
-        projectId: 'PRJ-898',
-        nodeKey: 'tr1_review',
-        eventType: 'review_requested',
-      });
-    });
+    vi.unstubAllGlobals();
   });
 
-  it('clears stale drawerData when switching project or node and the new load fails, preventing cross-project finding conversion', async () => {
-    const loadAgentDrawer = vi.fn().mockImplementation(async ({ projectId, nodeKey }) => {
-      if (projectId === 'PRJ-898' && nodeKey === 'tr1_review') {
-        return makeAgentDrawerResponse();
-      }
-      if (projectId === 'PRJ-999') {
-        throw new Error('项目 B 节点读取失败');
-      }
-      throw new Error('节点 TR2 读取失败');
+  it('clears stale deliverable state when switching project or node and the new load fails', async () => {
+    const loadAgentDrawer = vi.fn().mockImplementation(async ({ projectId }) => {
+      if (projectId === 'PRJ-898') return makeAgentDrawerResponse();
+      throw new Error('项目 B 节点读取失败');
     });
-    const onConvertFindingToIssue = vi.fn();
 
     const nodeA = makeNode();
     const { rerender } = render(
@@ -322,21 +271,19 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
         embedded
         node={nodeA}
         onClose={() => {}}
-        onConvertFindingToIssue={onConvertFindingToIssue}
         api={{ loadAgentDrawer }}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('功放芯片结温超标');
-      expect(screen.getByTestId('agent-deliverable-card-101')).toBeTruthy();
+      expect(screen.getByText('下载 emc-report.pdf')).toBeTruthy();
     });
 
-    // Switch to Project B whose load fails: Project A's deliverables & findings must be cleared
     const nodeB: IpdWorkflowNodeDetail = {
       ...nodeA,
       projectWorkItemId: 'PRJ-999',
       projectName: '声学传感器三代',
+      deliverables: [],
     };
     rerender(
       <EditableNodeDrawer
@@ -344,170 +291,19 @@ describe('EditableNodeDrawer + NodeAgentSections', () => {
         embedded
         node={nodeB}
         onClose={() => {}}
-        onConvertFindingToIssue={onConvertFindingToIssue}
         api={{ loadAgentDrawer }}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('node-agent-error').textContent).toContain('项目 B 节点读取失败');
+      expect(screen.getByTestId('native-deliverable-error').textContent).toContain('项目 B 节点读取失败');
     });
-    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
-    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
-    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
-    expect(onConvertFindingToIssue).not.toHaveBeenCalled();
-
-    // Switch back to Project A (loads cleanly), then switch to another node whose load fails
-    rerender(
-      <EditableNodeDrawer
-        open
-        embedded
-        node={nodeA}
-        onClose={() => {}}
-        onConvertFindingToIssue={onConvertFindingToIssue}
-        api={{ loadAgentDrawer }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('功放芯片结温超标');
-    });
-
-    const nodeA2: IpdWorkflowNodeDetail = {
-      ...nodeA,
-      nodeKey: 'tr2_review',
-      code: 'TR2',
-      name: 'TR2 详细设计评审',
-    };
-    rerender(
-      <EditableNodeDrawer
-        open
-        embedded
-        node={nodeA2}
-        onClose={() => {}}
-        onConvertFindingToIssue={onConvertFindingToIssue}
-        api={{ loadAgentDrawer }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId('node-agent-error').textContent).toContain('节点 TR2 读取失败');
-    });
-    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
-    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
-    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
-  });
-
-  it('ignores stale out-of-order responses and mismatched project/node payloads when switching projects', async () => {
-    const deferred: { resolveProjectA?: (value: IpdNodeAgentDrawerResponse) => void } = {};
-    const loadAgentDrawer = vi.fn().mockImplementation(({ projectId }) => {
-      if (projectId === 'PRJ-898') {
-        return new Promise<IpdNodeAgentDrawerResponse>((resolve) => {
-          deferred.resolveProjectA = resolve;
-        });
-      }
-      if (projectId === 'PRJ-999') {
-        return Promise.reject(new Error('项目 B 网络异常'));
-      }
-      // Simulate a mismatched response returning PRJ-898 data for PRJ-777
-      return Promise.resolve(makeAgentDrawerResponse());
-    });
-    const onConvertFindingToIssue = vi.fn();
-
-    const nodeA = makeNode();
-    const { rerender } = render(
-      <EditableNodeDrawer
-        open
-        embedded
-        node={nodeA}
-        onClose={() => {}}
-        onConvertFindingToIssue={onConvertFindingToIssue}
-        api={{ loadAgentDrawer }}
-      />,
-    );
-
-    const nodeB: IpdWorkflowNodeDetail = {
-      ...nodeA,
-      projectWorkItemId: 'PRJ-999',
-      projectName: '声学传感器三代',
-    };
-    rerender(
-      <EditableNodeDrawer
-        open
-        embedded
-        node={nodeB}
-        onClose={() => {}}
-        onConvertFindingToIssue={onConvertFindingToIssue}
-        api={{ loadAgentDrawer }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId('node-agent-error').textContent).toContain('项目 B 网络异常');
-    });
-
-    // Late resolution from Project A must be discarded and never pollute Project B
-    deferred.resolveProjectA?.(makeAgentDrawerResponse());
-    await waitFor(() => {
-      expect(screen.getByTestId('node-agent-error').textContent).toContain('项目 B 网络异常');
-    });
-    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
-    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
-    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
-
-    // Mismatched payload (response projectId !== active projectId) must also be rejected
-    const nodeC: IpdWorkflowNodeDetail = {
-      ...nodeA,
-      projectWorkItemId: 'PRJ-777',
-      projectName: '声学传感器四代',
-    };
-    rerender(
-      <EditableNodeDrawer
-        open
-        embedded
-        node={nodeC}
-        onClose={() => {}}
-        onConvertFindingToIssue={onConvertFindingToIssue}
-        api={{ loadAgentDrawer }}
-      />,
-    );
-
-    await waitFor(() => {
-      expect(loadAgentDrawer).toHaveBeenCalledWith({ projectId: 'PRJ-777', nodeKey: 'tr1_review' });
-    });
-    expect(screen.queryByTestId('agent-deliverable-card-101')).toBeNull();
-    expect(screen.queryByTestId('redteam-finding-item-0')).toBeNull();
-    expect(screen.queryByTestId('redteam-convert-issue-0')).toBeNull();
-    expect(onConvertFindingToIssue).not.toHaveBeenCalled();
+    expect(screen.queryByText('下载 emc-report.pdf')).toBeNull();
   });
 });
 
-describe('ProjectDetailNodeSheet lazy NodeAgentSections mount', () => {
-  it('uploads local text on a synced node without enabling external actions', async () => {
-    const loadAgentDrawer = vi.fn().mockResolvedValue(makeAgentDrawerResponse());
-    const saveDeliverableContent = vi.fn().mockResolvedValue({
-      eventEmitted: false, deliverable: { ...makeAgentDrawerResponse().deliverables[0], id: 104, deliverableName: '说明.md' },
-    });
-    const node = { ...makeNode(), source: 'meegle' as const };
-    const api = { loadAgentDrawer, saveDeliverableContent };
-    const view = (canEditDeliverables: boolean) => <EditableNodeDrawer open embedded node={node}
-      canEditDeliverables={canEditDeliverables} onClose={vi.fn()} api={api} />;
-    const { rerender } = render(view(true));
-    const input = await screen.findByLabelText(/上传本地交付件/);
-    expect(screen.queryByTestId('btn-request-ai-draft')).toBeNull();
-    expect(screen.getByTestId('agent-deliverable-edit-101')).toBeTruthy();
-    fireEvent.change(input, { target: { files: [{ name: '说明.md', size: 4, text: async () => 'test' }] } });
-    await screen.findByTestId('agent-deliverable-edit-104');
-    expect(saveDeliverableContent).toHaveBeenCalledWith({
-      projectId: node.projectWorkItemId, nodeKey: node.nodeKey, deliverableName: '说明.md',
-      contentMarkdown: 'test', status: 'draft',
-    });
-    rerender(view(false));
-    expect(screen.queryByLabelText(/上传本地交付件/)).toBeNull();
-    expect(screen.queryByTestId('agent-deliverable-edit-101')).toBeNull();
-  });
-
-  it('mounts NodeAgentSections asynchronously with AI buttons, markdown edit/save callback, and red-team findings', async () => {
+describe('ProjectDetailNodeSheet single native deliverable block (A/B/C removed)', () => {
+  it('renders single native deliverables block without AI buttons, markdown editor or red-team card', async () => {
     const project = { ...nativeProject, id: 'PRJ-898', source: 'native' as const };
     const node = { ...devNodes[0], k: 'tr1_review', n: 'TR1 技术方案评审' };
     const nodeDetail = makeNode();
@@ -515,19 +311,11 @@ describe('ProjectDetailNodeSheet lazy NodeAgentSections mount', () => {
     const saveDeliverableContent = vi.fn().mockImplementation(async (input) => ({
       deliverable: {
         ...makeAgentDrawerResponse().deliverables[0],
-        contentMarkdown: input.contentMarkdown,
-        status: input.status ?? 'draft',
+        status: input.status ?? 'submitted',
         lockVersion: 3,
       },
-      eventEmitted: false,
+      eventEmitted: input.status === 'submitted',
     }));
-    const triggerAgentEvent = vi.fn().mockResolvedValue({
-      ok: true as const,
-      projectId: 'PRJ-898',
-      nodeKey: 'tr1_review',
-      eventType: 'draft_requested' as const,
-      createdAt: '2026-12-16T00:00:00Z',
-    });
     const onUpdated = vi.fn();
 
     render(
@@ -540,36 +328,27 @@ describe('ProjectDetailNodeSheet lazy NodeAgentSections mount', () => {
         canEditNode
         onClose={vi.fn()}
         onUpdated={onUpdated}
-        agentApi={{
-          loadAgentDrawer,
-          saveDeliverableContent,
-          triggerAgentEvent,
-        }}
+        agentApi={{ loadAgentDrawer, saveDeliverableContent }}
       />,
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('node-agent-sections')).toBeTruthy();
-      expect(screen.getByTestId('btn-request-ai-draft')).toBeTruthy();
-      expect(screen.getByTestId('btn-request-ai-review')).toBeTruthy();
-      expect(screen.getByTestId('redteam-verdict-lamp').textContent).toBe('命中否决');
-      expect(screen.getByTestId('redteam-finding-item-0').textContent).toContain('功放芯片结温超标');
+      expect(screen.getByTestId('native-node-deliverables-section')).toBeTruthy();
+      expect(screen.getByText('节点交付件（2）')).toBeTruthy();
+      expect(screen.getByText('下载 emc-report.pdf')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByTestId('btn-request-ai-draft'));
-    await waitFor(() => {
-      expect(triggerAgentEvent).toHaveBeenCalledWith({
-        projectId: 'PRJ-898',
-        nodeKey: 'tr1_review',
-        eventType: 'draft_requested',
-      });
-    });
+    // Zero redundant A/B/C UI
+    expect(screen.queryByTestId('node-agent-sections')).toBeNull();
+    expect(screen.queryByTestId('btn-request-ai-draft')).toBeNull();
+    expect(screen.queryByTestId('btn-request-ai-review')).toBeNull();
+    expect(screen.queryByTestId('node-redteam-findings-section')).toBeNull();
+    expect(screen.queryByText('交付件正文与提审')).toBeNull();
+    expect(screen.queryByText('AI 红队质询单')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('agent-deliverable-edit-101'));
-    fireEvent.change(screen.getByTestId('agent-deliverable-textarea-101'), {
-      target: { value: '# 新版交付件正文' },
-    });
-    fireEvent.click(screen.getByTestId('agent-deliverable-save-101'));
+    // Multi-format upload sends status='submitted' and calls onUpdated
+    const uploadInput = screen.getByLabelText('总体设计说明书 上传文件');
+    fireEvent.change(uploadInput, { target: { files: [new File(['col1,col2'], 'metrics.csv')] } });
 
     await waitFor(() => {
       expect(saveDeliverableContent).toHaveBeenCalledWith(
@@ -577,7 +356,9 @@ describe('ProjectDetailNodeSheet lazy NodeAgentSections mount', () => {
           projectId: 'PRJ-898',
           nodeKey: 'tr1_review',
           deliverableId: 101,
-          contentMarkdown: '# 新版交付件正文',
+          status: 'submitted',
+          expectedLockVersion: 2,
+          file: { filename: 'metrics.csv', contentBase64: 'Y29sMSxjb2wy' },
         }),
       );
       expect(onUpdated).toHaveBeenCalledTimes(1);

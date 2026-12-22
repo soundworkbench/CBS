@@ -18,6 +18,8 @@ import { buildCreateTableIfNotExistsStatements } from '../src/server/plugin-sche
 import {
   computeMcpCapabilitiesFromRoles, getMcpToolByName, listVisibleMcpToolsForContext, rdMcpAuditLogsCollection,
 } from '../src/server/mcp';
+import { createAiPrereviewActions } from '../src/server/ai-prereview/index';
+import { rdAiPrereviewRunsCollection } from '../src/server/ai-prereview/collections';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => value }));
@@ -402,5 +404,80 @@ describe('IPD 节点 MCP', () => {
     await expect(call('ipd_deliverable_upsert', { ...draft, lock_version: 1, status: 'submitted' }))
       .rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
     expect(rows('rd_ipd_agent_events')).toHaveLength(0);
+  });
+
+  it('syncs ipd_review_findings_submit into aiPrereviewHistoryList and aiPrereviewBriefGet without single-tilde strikethrough', async () => {
+    const { db, call, model, rows } = await setup();
+    db.collection(rdAiPrereviewRunsCollection);
+    db.collection({ name: 'rolesUsers', fields: [{ name: 'userId', type: 'bigInt' }, { name: 'roleName', type: 'string' }] });
+    const ref = { project_work_item_id: 'A', node_key: 'node_3_10' };
+    await model('rd_workflow_nodes').create(ref);
+    await model('rolesUsers').create({ userId: 7, roleName: 'rd_member' });
+
+    const input = {
+      project_id: 'A',
+      node_key: '3.10',
+      run_id: 'run-sync-01',
+      verdict_suggestion: 'veto_blocked',
+      summary_markdown: '实测温升 85~105C，超出 ~95C 限值，建议先闭环热设计风险。',
+      findings: [
+        {
+          severity: 'S0',
+          domain: '热设计',
+          title: '功放芯片结温 85~105C 偏高',
+          quantitative_evidence: '满载 60min 温升 ~105C',
+          remediation: '增加铜箔面积并补测热成像',
+        },
+      ],
+    };
+
+    const saved = await call('ipd_review_findings_submit', input);
+    expect(saved.node_key).toBe('node_3_10');
+    expect(rows('rd_ai_prereview_runs')).toHaveLength(1);
+
+    // Idempotent replay must not duplicate rd_ai_prereview_runs
+    await call('ipd_review_findings_submit', input);
+    expect(rows('rd_ai_prereview_runs')).toHaveLength(1);
+
+    const actions = createAiPrereviewActions(db as unknown as Database);
+    const historyCtx: any = {
+      db,
+      state: { currentUser: { id: 7 } },
+      action: { params: { project_code: 'A', limit: '20' } },
+      request: { query: { project_code: 'A', limit: '20' }, body: {} },
+      query: { project_code: 'A', limit: '20' },
+      status: 200,
+      body: null,
+    };
+    await actions.aiPrereviewHistoryList(historyCtx, async () => {});
+    expect(historyCtx.status).toBe(200);
+    const historyRows = historyCtx.body.data.rows;
+    expect(historyRows).toHaveLength(1);
+    expect(historyRows[0]).toMatchObject({
+      project_code: 'A',
+      stage_code: 'node_3_10',
+      run_mode: 'ai_assisted',
+      overall_verdict: 'veto_blocked',
+      veto_fail_count: 1,
+    });
+    expect(historyRows[0].findings_json[0].title).toContain('功放芯片结温 85～105C 偏高');
+    expect(historyRows[0].brief_markdown).toContain('实测温升 85～105C');
+    expect(historyRows[0].brief_markdown).not.toMatch(/(?<!~)~(?!~)/);
+
+    const briefCtx: any = {
+      db,
+      state: { currentUser: { id: 7 } },
+      action: { params: { run_id: String(historyRows[0].id), project_code: 'A' } },
+      request: { query: { run_id: String(historyRows[0].id), project_code: 'A' }, body: {} },
+      query: { run_id: String(historyRows[0].id), project_code: 'A' },
+      status: 200,
+      body: null,
+    };
+    await actions.aiPrereviewBriefGet(briefCtx, async () => {});
+    expect(briefCtx.status).toBe(200);
+    expect(briefCtx.body.data.briefMarkdown).toContain('AI 预审结论摘要');
+    expect(briefCtx.body.data.briefMarkdown).toContain('85～105C');
+    expect(briefCtx.body.data.briefMarkdown).not.toMatch(/(?<!~)~(?!~)/);
+    expect(briefCtx.body.data.snapshotStatus).toBe('persisted');
   });
 });

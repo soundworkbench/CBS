@@ -337,4 +337,55 @@ describe('preset deliverable verification', () => {
     expect(drawer.deliverables[0].attachments?.map(item => item.filename).sort()).toEqual(['不同名称.pdf', '新版本.md']);
     unregister();
   });
+
+  it('sets status=submitted and emits deliverable_submitted event on file upload submit (including .csv)', async () => {
+    const { db, rows } = await setupDb();
+    const scoped = forProjectViewer(db, { userId: '7', roles: ['rd_member'] });
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db);
+    const bindings = attachmentBindings(app);
+    const ctx = { state: { currentUser: { id: '7' } } };
+    const files = db.collection({
+      name: 'sw_attachments',
+      fields: ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'deleted_at', 'created_at']
+        .map(name => ({ name, type: 'string' })),
+    });
+    bindings.service = {
+      register: vi.fn(async (_ctx, input) => {
+        const id = 'file-' + input.filename;
+        await files.model.create({
+          id, filename: input.filename, entity_type: input.entityType, entity_id: input.entityId,
+          domain: input.domain, visibility: input.visibility, deleted_at: null,
+        });
+        return { ...input, id };
+      }),
+      delete: vi.fn(), list: vi.fn(), thumbnail: vi.fn(), get: vi.fn(),
+    };
+
+    const uploaded = await saveNodeDeliverableContent(
+      scoped,
+      {
+        ...query,
+        deliverableName,
+        status: 'submitted',
+        file: { filename: '参数表.csv', contentBase64: Buffer.from('a,b\n1,2').toString('base64') },
+      },
+      actor,
+      ctx,
+    );
+
+    expect(uploaded.deliverable.status).toBe('submitted');
+    expect(uploaded.eventEmitted).toBe(true);
+    expect(rows('rd_ipd_agent_events')).toHaveLength(1);
+    expect(rows('rd_ipd_agent_events')[0]).toMatchObject({
+      project_id: 'PRJ-A',
+      node_key: 'node_tr1',
+      event_type: 'deliverable_submitted',
+      payload_json: expect.objectContaining({
+        deliverable_id: uploaded.deliverable.id,
+        deliverable_name: deliverableName,
+      }),
+    });
+    unregister();
+  });
 });

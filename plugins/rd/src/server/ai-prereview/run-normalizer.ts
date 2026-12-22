@@ -26,6 +26,7 @@ import {
   redactFreeTextPii,
   sanitizeOwnerRole,
 } from './errors';
+import { appendReviewSummarySection, sanitizeSingleTilde } from './review-finding-sync';
 
 export { LEGACY_FREETEXT_OMITTED_PLACEHOLDER };
 
@@ -171,10 +172,10 @@ function reconstructFindingFromControlledFields(f: AiPrereviewFinding): AiPrerev
 function sanitizeFreshFinding(f: AiPrereviewFinding): AiPrereviewFinding {
   return {
     ...f,
-    title: redactFreeTextPii(f.title),
-    evidenceSummary: redactFreeTextPii(f.evidenceSummary),
+    title: sanitizeSingleTilde(redactFreeTextPii(f.title)),
+    evidenceSummary: sanitizeSingleTilde(redactFreeTextPii(f.evidenceSummary)),
     ...(f.ownerRole ? { ownerRole: sanitizeOwnerRole(f.ownerRole, '研发工程师') } : {}),
-    ...(f.recommendedAction ? { recommendedAction: redactFreeTextPii(f.recommendedAction) } : {}),
+    ...(f.recommendedAction ? { recommendedAction: sanitizeSingleTilde(redactFreeTextPii(f.recommendedAction)) } : {}),
   };
 }
 
@@ -261,18 +262,27 @@ function sanitizeSnapshotForOutput(
 
   const safeActions = trustFreshStructured
     ? (Array.isArray(s.recommendedActions)
-        ? s.recommendedActions.map((a) => redactFreeTextPii(a))
+        ? s.recommendedActions.map((a) => sanitizeSingleTilde(redactFreeTextPii(a)))
         : [])
     : deriveRecommendedActions(overallVerdict, safeTopRisks, safeDimensions);
 
   return {
     schemaVersion: 1,
-    projectName: redactFreeTextPii(s.projectName),
+    projectName: sanitizeSingleTilde(redactFreeTextPii(s.projectName)),
     projectSource: s.projectSource === 'native' ? 'native' : 'meegle',
     dimensions: safeDimensions,
     vetoItems: safeVetos,
     topRisks: safeTopRisks,
     recommendedActions: safeActions,
+    ...(s.sourceKind === 'ipd_review_findings'
+      ? {
+          sourceKind: 'ipd_review_findings' as const,
+          ...(s.reviewRunId ? { reviewRunId: String(s.reviewRunId) } : {}),
+          ...(s.reviewSummaryMarkdown
+            ? { reviewSummaryMarkdown: sanitizeSingleTilde(redactFreeTextPii(s.reviewSummaryMarkdown)) }
+            : {}),
+        }
+      : {}),
   };
 }
 
@@ -354,6 +364,24 @@ export function normalizeRunRecord(
   const trustFresh = options.trustFreshStructured === true;
   const overallVerdict = String(raw.overall_verdict ?? 'conditional_pass') as AiPrereviewVerdict;
 
+  let parsedRawSnapshot: AiPrereviewSnapshotPayload | null = null;
+  if (raw.snapshot_json && typeof raw.snapshot_json === 'object' && !Array.isArray(raw.snapshot_json)) {
+    parsedRawSnapshot = raw.snapshot_json as AiPrereviewSnapshotPayload;
+  } else if (typeof raw.snapshot_json === 'string' && raw.snapshot_json.trim()) {
+    try {
+      const parsed = JSON.parse(raw.snapshot_json);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        parsedRawSnapshot = parsed as AiPrereviewSnapshotPayload;
+      }
+    } catch {
+      parsedRawSnapshot = null;
+    }
+  }
+  const isReviewFindingSync =
+    String(raw.run_mode ?? '') === 'ai_assisted' &&
+    parsedRawSnapshot?.sourceKind === 'ipd_review_findings';
+  const trustStructured = trustFresh || isReviewFindingSync;
+
   let rawFindings: AiPrereviewFinding[] = [];
   if (Array.isArray(raw.findings_json)) {
     rawFindings = raw.findings_json as AiPrereviewFinding[];
@@ -366,30 +394,12 @@ export function normalizeRunRecord(
     }
   }
   const findings = rawFindings.map((f) =>
-    trustFresh ? sanitizeFreshFinding(f) : reconstructFindingFromControlledFields(f),
+    trustStructured ? sanitizeFreshFinding(f) : reconstructFindingFromControlledFields(f),
   );
 
-  let snapshot: AiPrereviewSnapshotPayload | null = null;
-  if (raw.snapshot_json && typeof raw.snapshot_json === 'object' && !Array.isArray(raw.snapshot_json)) {
-    snapshot = sanitizeSnapshotForOutput(
-      raw.snapshot_json as AiPrereviewSnapshotPayload,
-      overallVerdict,
-      trustFresh,
-    );
-  } else if (typeof raw.snapshot_json === 'string' && raw.snapshot_json.trim()) {
-    try {
-      const parsed = JSON.parse(raw.snapshot_json);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        snapshot = sanitizeSnapshotForOutput(
-          parsed as AiPrereviewSnapshotPayload,
-          overallVerdict,
-          trustFresh,
-        );
-      }
-    } catch {
-      snapshot = null;
-    }
-  }
+  const snapshot = parsedRawSnapshot
+    ? sanitizeSnapshotForOutput(parsedRawSnapshot, overallVerdict, trustStructured)
+    : null;
 
   const createdRaw = raw.created_at ?? raw.createdAt ?? new Date().toISOString();
   const createdAt = createdRaw instanceof Date ? createdRaw.toISOString() : String(createdRaw);
@@ -406,7 +416,7 @@ export function normalizeRunRecord(
   const vetoFailCount = Number(raw.veto_fail_count ?? 0);
   const mandatoryMissingCount = Number(raw.mandatory_missing_count ?? 0);
 
-  if (snapshot && isReviewNodeKey(stageCode)) {
+  if (snapshot && isReviewNodeKey(stageCode) && !isReviewFindingSync) {
     const checklist = snapshot.dimensions.find(d => d.dimension === 'prereview_checklists');
     if (checklist) checklist.summary = nodeSummary(stageCode, checklist, vetoFailCount);
     // Persisted free text is untrusted. Rebuild historical labels from row IDs and structured statuses.
@@ -425,7 +435,7 @@ export function normalizeRunRecord(
     }));
   }
 
-  const safeBriefMarkdown = snapshot
+  const generatedBrief = snapshot
     ? generateExecutiveBrief({
         projectCode,
         projectName: snapshot.projectName || resolvedName || projectCode,
@@ -454,6 +464,9 @@ export function normalizeRunRecord(
         createdAt,
         findings,
       });
+  const safeBriefMarkdown = isReviewFindingSync
+    ? appendReviewSummarySection(sanitizeSingleTilde(generatedBrief), snapshot?.reviewSummaryMarkdown)
+    : generatedBrief;
 
   return {
     id: parseSafeBigIntId(raw.id) ?? 0,

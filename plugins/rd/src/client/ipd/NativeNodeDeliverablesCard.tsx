@@ -1,0 +1,424 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FileText } from 'lucide-react';
+import { isReviewNodeKey } from '../../shared/ai-prereview/index';
+import { errorText } from '../api/feedback';
+import { RdSelect } from '../ui/RdSelect';
+import {
+  DeliverableActions,
+  DeliverableAttachmentList,
+  downloadMarkdownDeliverable,
+  readDeliverable,
+} from './DeliverableActions';
+import {
+  IPD_ARTIFACT_KIND_LABELS,
+  IPD_DELIVERABLE_STATUS_META,
+  type IpdAgentDeliverableRecord,
+  type IpdDeliverableStatus,
+  type IpdNodeAgentDrawerResponse,
+  type IpdNodeDeliverable,
+  type IpdPlmCandidateArtifact,
+  type SaveDeliverableContentInput,
+} from './ipdClientTypes.js';
+
+export function mapNodeDeliverablesToDisplayItems(
+  deliverables: readonly IpdNodeDeliverable[],
+): NativeDeliverableDisplayItem[] {
+  return deliverables.map((item) => {
+    const stMeta =
+      IPD_DELIVERABLE_STATUS_META[item.lastVerifiedStatus] ??
+      IPD_DELIVERABLE_STATUS_META.pending;
+    return {
+      name: item.deliverableName,
+      status: stMeta.label,
+      blocked: item.lastVerifiedStatus === 'block' || item.lastVerifiedStatus === 'fail',
+      artifactRefId: item.artifactRefId,
+      subtitle: [
+        IPD_ARTIFACT_KIND_LABELS[item.artifactKind] ?? item.artifactKind,
+        item.note,
+      ].filter(Boolean).join(' · '),
+    };
+  });
+}
+import {
+  downloadDeliverable,
+  fetchIpdNodeAgentDrawer,
+  saveIpdDeliverableContent,
+} from './ipdEngineApi.js';
+import type { NodeAgentSectionsApi } from './NodeAgentSections.js';
+import { compactButtonStyle, fieldControlStyle, IPD_TOKENS } from './ipdStyles.js';
+
+export interface NativeDeliverableDisplayItem {
+  name: string;
+  status: string;
+  blocked: boolean;
+  artifactRefId?: string;
+  subtitle?: string | null;
+}
+
+export interface NativeNodeDeliverablesCardProps {
+  open?: boolean;
+  projectId: string;
+  nodeKey: string;
+  initialItems: readonly NativeDeliverableDisplayItem[];
+  docsEditable: boolean;
+  api?: Pick<NodeAgentSectionsApi, 'loadAgentDrawer' | 'saveDeliverableContent'>;
+  onDeliverableSaved?: () => Promise<void> | void;
+  plmBind?: {
+    unboundArtifacts: readonly IpdPlmCandidateArtifact[];
+    disabled: boolean;
+    onBindArtifact: (artifactRefId: string) => void;
+    testId?: string;
+  };
+}
+
+function formatMergedStatus(
+  baseStatus: string | undefined,
+  agentItem: IpdAgentDeliverableRecord | undefined,
+): { status: string; blocked: boolean } {
+  if (!agentItem) {
+    return { status: baseStatus || '待核验', blocked: false };
+  }
+  const verifiedStatus = agentItem.lastVerifiedStatus as IpdDeliverableStatus;
+  if (verifiedStatus === 'pass' || verifiedStatus === 'fail' || verifiedStatus === 'block') {
+    const label = IPD_DELIVERABLE_STATUS_META[verifiedStatus]?.label ?? '待核验';
+    return {
+      status: baseStatus && baseStatus.includes('·') ? baseStatus : label,
+      blocked: verifiedStatus === 'fail' || verifiedStatus === 'block',
+    };
+  }
+  if (agentItem.status === 'submitted') {
+    return { status: '已提审', blocked: false };
+  }
+  return {
+    status: baseStatus || IPD_DELIVERABLE_STATUS_META[verifiedStatus]?.label || '待核验',
+    blocked: false,
+  };
+}
+
+export function NativeNodeDeliverablesCard({
+  open = true,
+  projectId,
+  nodeKey,
+  initialItems,
+  docsEditable,
+  api,
+  onDeliverableSaved,
+  plmBind,
+}: NativeNodeDeliverablesCardProps) {
+  const [drawerData, setDrawerData] = useState<IpdNodeAgentDrawerResponse | null>(null);
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+
+  const activeScope = `${projectId}::${nodeKey}`;
+  const activeScopeRef = useRef(activeScope);
+  activeScopeRef.current = activeScope;
+  const apiRef = useRef(api);
+  apiRef.current = api;
+
+  const loadData = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!open || !projectId || !nodeKey) return;
+      const scopeAtStart = `${projectId}::${nodeKey}`;
+      setDrawerData(null);
+      setErrorMsg(null);
+      try {
+        const res = apiRef.current?.loadAgentDrawer
+          ? await apiRef.current.loadAgentDrawer({ projectId, nodeKey })
+          : await fetchIpdNodeAgentDrawer({ projectId, nodeKey }, signal);
+        if (signal?.aborted || activeScopeRef.current !== scopeAtStart) return;
+        if (res && res.projectId === projectId && res.nodeKey === nodeKey) {
+          setDrawerData(res);
+        } else {
+          setDrawerData(null);
+        }
+      } catch (err) {
+        if (signal?.aborted || activeScopeRef.current !== scopeAtStart) return;
+        setDrawerData(null);
+        if (apiRef.current?.loadAgentDrawer) {
+          setErrorMsg(errorText(err, '读取交付件状态失败。'));
+        }
+      }
+    },
+    [open, projectId, nodeKey],
+  );
+
+  useEffect(() => {
+    setDrawerData(null);
+    setSavingKey(null);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    if (!open || !projectId || !nodeKey) return;
+    const ctrl = new AbortController();
+    void loadData(ctrl.signal);
+    return () => ctrl.abort();
+  }, [open, projectId, nodeKey, loadData]);
+
+  const scopedDrawerData =
+    drawerData && drawerData.projectId === projectId && drawerData.nodeKey === nodeKey
+      ? drawerData
+      : null;
+
+  const agentDeliverables = useMemo(
+    () =>
+      (scopedDrawerData?.deliverables ?? []).filter(
+        (item) => item.projectId === projectId && item.nodeKey === nodeKey,
+      ),
+    [scopedDrawerData, projectId, nodeKey],
+  );
+
+  const rows = useMemo(() => {
+    const byName = new Map<string, IpdAgentDeliverableRecord>();
+    for (const item of agentDeliverables) {
+      byName.set(item.deliverableName.trim(), item);
+    }
+    const merged: Array<{
+      key: string;
+      name: string;
+      status: string;
+      blocked: boolean;
+      artifactRefId?: string;
+      subtitle?: string | null;
+      agentItem?: IpdAgentDeliverableRecord;
+    }> = [];
+    const seen = new Set<string>();
+
+    for (let idx = 0; idx < initialItems.length; idx += 1) {
+      const base = initialItems[idx];
+      const normName = base.name.trim();
+      const agentItem = byName.get(normName);
+      seen.add(normName);
+      const statusInfo = agentItem
+        ? formatMergedStatus(base.status, agentItem)
+        : { status: base.status, blocked: base.blocked };
+      merged.push({
+        key: String(agentItem?.id ?? `${nodeKey}-dv-${idx}`),
+        name: base.name,
+        status: statusInfo.status,
+        blocked: base.blocked || statusInfo.blocked,
+        artifactRefId: base.artifactRefId || agentItem?.artifactRefId,
+        subtitle: base.subtitle,
+        agentItem,
+      });
+    }
+
+    for (const item of agentDeliverables) {
+      const normName = item.deliverableName.trim();
+      if (seen.has(normName)) continue;
+      const statusInfo = formatMergedStatus(undefined, item);
+      merged.push({
+        key: String(item.id ?? item.deliverableName),
+        name: item.deliverableName,
+        status: statusInfo.status,
+        blocked: statusInfo.blocked,
+        artifactRefId: item.artifactRefId,
+        agentItem: item,
+      });
+    }
+    return merged;
+  }, [initialItems, agentDeliverables, nodeKey]);
+
+  const effectiveReadonly = !docsEditable || !scopedDrawerData || scopedDrawerData.nodeReadonly;
+
+  const handleAction = async (
+    item: IpdAgentDeliverableRecord,
+    action: 'submitted' | 'verified' | 'blocked' | File | { deleteAttachmentId: string },
+  ) => {
+    if (
+      effectiveReadonly ||
+      savingKey ||
+      !scopedDrawerData ||
+      scopedDrawerData.projectId !== projectId ||
+      scopedDrawerData.nodeKey !== nodeKey ||
+      activeScopeRef.current !== activeScope
+    ) {
+      return;
+    }
+    const scopeAtStart = activeScope;
+    const key = String(item.id ?? item.deliverableName);
+    const deleting = Boolean(typeof action === 'object' && 'deleteAttachmentId' in action);
+    if (deleting && !isReviewNodeKey(nodeKey)) return;
+    setSavingKey(key);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      let changes: Partial<SaveDeliverableContentInput>;
+      if (typeof action === 'string') {
+        changes = { status: action };
+      } else if ('deleteAttachmentId' in action) {
+        changes = action;
+      } else {
+        changes = await readDeliverable(action);
+      }
+      if (activeScopeRef.current !== scopeAtStart) return;
+      const payload: SaveDeliverableContentInput = {
+        projectId: scopedDrawerData.projectId,
+        nodeKey: scopedDrawerData.nodeKey,
+        ...(item.id != null ? { deliverableId: item.id } : { deliverableName: item.deliverableName }),
+        ...changes,
+        ...(item.lockVersion > 0 ? { expectedLockVersion: item.lockVersion } : {}),
+      };
+      const res = await (apiRef.current?.saveDeliverableContent ?? saveIpdDeliverableContent)(payload);
+      if (activeScopeRef.current !== scopeAtStart) return;
+      setDrawerData((prev) =>
+        prev && prev.projectId === scopedDrawerData.projectId && prev.nodeKey === scopedDrawerData.nodeKey
+          ? {
+              ...prev,
+              deliverables: prev.deliverables.map((entry) =>
+                String(entry.id ?? entry.deliverableName) === key ? res.deliverable : entry,
+              ),
+            }
+          : prev,
+      );
+      setNoticeMsg(
+        deleting
+          ? '附件已删除。'
+          : res.eventEmitted
+            ? '交付件已提审。'
+            : action === 'verified'
+              ? '交付件已核验通过。'
+              : action === 'blocked'
+                ? '交付件已退回。'
+                : '交付件已更新。',
+      );
+      await onDeliverableSaved?.();
+    } catch (err) {
+      if (activeScopeRef.current === scopeAtStart) {
+        setErrorMsg(errorText(err, deleting ? '删除附件失败，请刷新后重试。' : '更新交付件失败，请刷新后重试。'));
+      }
+    } finally {
+      if (activeScopeRef.current === scopeAtStart) setSavingKey(null);
+    }
+  };
+
+  return (
+    <div
+      data-testid="native-node-deliverables-section"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        padding: 12,
+        borderRadius: 'var(--radius-md)',
+        border: '1px solid var(--border)',
+        background: 'var(--background)',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
+          <FileText size={14} aria-hidden="true" />
+          <span>节点交付件（{rows.length}）</span>
+        </div>
+        {plmBind && docsEditable && plmBind.unboundArtifacts.length > 0 && (
+          <RdSelect
+            data-testid={plmBind.testId ?? 'drawer-bind-plm-select'}
+            aria-label="挂接 PLM 交付件"
+            value=""
+            disabled={plmBind.disabled}
+            onValueChange={(nextValue) => plmBind.onBindArtifact(nextValue)}
+            style={{ ...fieldControlStyle, width: 'auto', maxWidth: '220px', height: '26px', fontSize: '11.5px' }}
+            options={[
+              { value: '', label: '+ 一键挂接 PLM 交付件...' },
+              ...plmBind.unboundArtifacts.map((item) => ({
+                value: item.artifactRefId,
+                label: `${IPD_ARTIFACT_KIND_LABELS[item.artifactKind] ?? item.artifactKind} · ${item.deliverableName}`,
+              })),
+            ]}
+          />
+        )}
+      </div>
+
+      {errorMsg && (
+        <div role="alert" data-testid="native-deliverable-error" style={{ fontSize: 12, color: IPD_TOKENS.errText }}>
+          {errorMsg}
+        </div>
+      )}
+      {noticeMsg && (
+        <div role="status" data-testid="native-deliverable-notice" style={{ fontSize: 12, color: IPD_TOKENS.okText }}>
+          {noticeMsg}
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+          当前节点暂无配置交付件清单。
+        </div>
+      ) : (
+        rows.map((row, idx) => {
+          const agentItem = row.agentItem;
+          const hasAttachments = Boolean(agentItem?.attachments?.length);
+          const hasLegacyMarkdown = !hasAttachments && Boolean(agentItem?.contentMarkdown?.trim());
+          return (
+            <div
+              key={row.key}
+              data-testid={
+                plmBind && row.artifactRefId
+                  ? `drawer-deliverable-${row.artifactRefId}`
+                  : `native-deliverable-row-${row.key}`
+              }
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                padding: '6px 0',
+                borderTop: idx > 0 ? '1px solid var(--border)' : undefined,
+                fontSize: 12,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontWeight: 500 }}>{row.name}</span>
+                  {row.subtitle && (
+                    <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>{row.subtitle}</div>
+                  )}
+                </div>
+                <span style={{ color: row.blocked ? 'var(--destructive)' : 'var(--foreground)' }}>
+                  {row.status}
+                </span>
+              </div>
+
+              {!effectiveReadonly && agentItem && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <DeliverableActions
+                    name={agentItem.deliverableName}
+                    disabled={savingKey !== null}
+                    onUpload={(file) => void handleAction(agentItem, file)}
+                    onSubmit={() => void handleAction(agentItem, 'submitted')}
+                    onVerify={(status) => void handleAction(agentItem, status)}
+                  />
+                </div>
+              )}
+
+              {agentItem && (
+                <DeliverableAttachmentList
+                  attachments={agentItem.attachments}
+                  canDelete={!effectiveReadonly && isReviewNodeKey(nodeKey)}
+                  disabled={savingKey !== null}
+                  onDownload={(id, filename) =>
+                    void downloadDeliverable(id, filename).catch(() => {
+                      if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
+                    })
+                  }
+                  onDelete={(id) => void handleAction(agentItem, { deleteAttachmentId: id })}
+                />
+              )}
+
+              {hasLegacyMarkdown && agentItem && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    data-testid={`native-deliverable-export-md-${row.key}`}
+                    style={{ ...compactButtonStyle, maxWidth: '100%' }}
+                    onClick={() => downloadMarkdownDeliverable(agentItem.deliverableName, agentItem.contentMarkdown!)}
+                  >
+                    下载 {agentItem.deliverableName}.md
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}

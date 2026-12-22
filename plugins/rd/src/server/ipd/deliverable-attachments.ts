@@ -6,7 +6,7 @@ import {
 } from '../../../../workbench-shell/src/shared/server-registry';
 import { upload } from '../../../../workbench-shell/src/shared/attachments';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
-import { deliverableMime } from '../../shared/ipd/deliverableFiles';
+import { deliverableMime, maxDeliverableBytes } from '../../shared/ipd/deliverableFiles';
 import { forProjectViewer, projectScope } from '../project-scope';
 import { resolveSafeUserDisplayName } from '../mcp/key-service';
 import { IpdServiceError, parseJsonArray, toPlainRow } from './ipd-error';
@@ -15,7 +15,10 @@ const domain = 'rd_deliverables';
 const entityType = 'node_deliverable';
 const services = new WeakMap<Database, ReturnType<typeof serverAttachments>>();
 const mutation = new AsyncLocalStorage<{ userId: string; entityId: string; deleteId?: string }>();
-export const fileInput = upload.pick({ filename: true, contentBase64: true }).strict()
+export const fileInput = z.object({
+  filename: upload.shape.filename,
+  contentBase64: z.string().min(4).max(4 * Math.ceil(maxDeliverableBytes / 3)),
+}).strict()
   .refine(file => !!deliverableMime(file.filename), '不支持该附件类型');
 export type DeliverableAttachment = { id: string; filename: string };
 

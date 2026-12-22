@@ -23,6 +23,11 @@ export {
   type EditableNodeDrawerProps,
 } from './EditableNodeDrawer.js';
 export {
+  NativeNodeDeliverablesCard,
+  type NativeDeliverableDisplayItem,
+  type NativeNodeDeliverablesCardProps,
+} from './NativeNodeDeliverablesCard.js';
+export {
   NodeAgentSections,
   type NodeAgentSectionsApi,
   type NodeAgentSectionsProps,

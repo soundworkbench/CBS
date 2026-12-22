@@ -254,6 +254,9 @@ export interface AiPrereviewSnapshotPayload {
   vetoItems: AiPrereviewVetoItem[];
   topRisks: AiPrereviewFinding[];
   recommendedActions: string[];
+  sourceKind?: 'ipd_review_findings';
+  reviewRunId?: string;
+  reviewSummaryMarkdown?: string;
 }
 
 export interface AiPrereviewProjectOption {
