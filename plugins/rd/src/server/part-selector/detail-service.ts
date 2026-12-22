@@ -1,10 +1,12 @@
 import { productModels, modelDocument } from '../plm/product-model';
 import { vaultVisibility } from '../plm/vault-access';
 import type { Database } from '@nocobase/database';
-import { PROVIDER_LABELS, type PartDetail, type PartDocument, type PartProvider } from '../../shared/part-selector';
+import { PROVIDER_LABELS, type PartDetail, type PartDocument, type PartParameter, type PartProvider } from '../../shared/part-selector';
+import { searchKey } from '../part-catalog/candidates';
+import { scanZeroPiiStrict } from '../pii-guard';
 import { companyCleansedSpecs, companyParameters, companyPart, PART_FIELDS } from './company-search';
 import { PartSelectorError, selectRows, type Row } from './db';
-import { AVL_STATUSES, catalogEnum, catalogId, catalogManufacturer, normalizeMpn, objects } from './projection';
+import { AVL_STATUSES, catalogEnum, catalogId, catalogManufacturer, catalogText, normalizeMpn, objects, sanitizeEngineeringText } from './projection';
 import { DELETE_EXPIRED_PART_CACHE, storedPublicPrices } from './external-cache';
 import { certSummary, loadWhereUsed } from './where-used';
 
@@ -32,6 +34,26 @@ function companySupplier(value: unknown): string {
     || catalogManufacturer(value) || '供应商';
 }
 
+function detailParameters(parameters: PartParameter[], approved: unknown): PartParameter[] {
+  const result = [...parameters];
+  const keys = new Set(parameters.map(p => p.key === 'operating_temp_range' ? 'operating_temperature' : p.key));
+  const labels = new Set(parameters.map(p => p.label.toLowerCase()));
+  const placeholder = /^(?:not\s+verified|[-–—]+)$/i;
+  for (const entry of objects(approved)) {
+    const label = catalogText(sanitizeEngineeringText(entry.parameterText, 255), 255);
+    const value = catalogText(sanitizeEngineeringText(entry.valueText, 255), 255);
+    if (!label || !value || placeholder.test(label) || placeholder.test(value)
+      || scanZeroPiiStrict({ [label]: value }).length || !sanitizeEngineeringText(`${label}: ${value}`)) continue;
+    const parameterId = typeof entry.parameterId === 'number' || typeof entry.parameterId === 'string' ? entry.parameterId : null;
+    const key = searchKey({ parameterId, parameterText: label, valueText: value }) ?? `spec:${label.toLowerCase()}`;
+    if (keys.has(key) || labels.has(label.toLowerCase())) continue;
+    keys.add(key);
+    labels.add(label.toLowerCase());
+    result.push({ key, label, value, displayOnly: true });
+  }
+  return result;
+}
+
 export async function getPartDetail(
   db: Database, sapCode: string, allowCache: readonly PartProvider[] = [], roles: readonly string[] = [],
 ): Promise<PartDetail> {
@@ -43,7 +65,7 @@ export async function getPartDetail(
   const visibility = vaultVisibility(roles);
   const [parameters, cleansed, genealogy, documents, candidates, changes, pricing] = await Promise.all([
     companyParameters(db, [sapCode]),
-    companyCleansedSpecs(db, [sapCode]),
+    companyCleansedSpecs(db, [sapCode], undefined, true),
     loadWhereUsed(db, sapCode),
     selectRows(db, `
       SELECT file_id, file_name, file_category, version, mime_type, note
@@ -69,6 +91,7 @@ export async function getPartDetail(
     ORDER BY rma_code DESC LIMIT 80`, { codes: [sapCode, ...genealogy.whereUsed.map((parent) => parent.sapCode)] });
   const files = documents.filter(visibility.accepts).map(fileProjection).filter((doc) => doc.id);
   const part = companyPart({ ...base, reuse_count: genealogy.whereUsed.length }, parameters.get(sapCode), cleansed.get(sapCode));
+  part.parameters = detailParameters(part.parameters, cleansed.get(sapCode)?.approvedParameters);
   part.publicTierPrices = pricing;
   const avl = [
     ...objects(base.avl_json).map((supplier) => ({

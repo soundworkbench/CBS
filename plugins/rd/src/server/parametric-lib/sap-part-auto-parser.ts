@@ -98,7 +98,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
     return 'resistor_smd';
   }
   if (/电解电容|铝电解|固态电容|钽电容|超级电容/i.test(text)) return 'capacitor_elec';
-  if (/贴片电容|mlcc|陶瓷电容|独石电容|电容|capacitor/i.test(text) || decoded?.category === 'capacitor_mlcc') {
+  if (/贴片电容|mlcc|陶瓷电容|电容|capacitor/i.test(text) || decoded?.category === 'capacitor_mlcc') {
     return 'capacitor_mlcc';
   }
   if (/磁珠|电感|inductor|ferrite|\d+(?:\.\d+)?[unm]h\b|\d+r@100mhz/i.test(lower)) return 'inductor';
@@ -460,7 +460,10 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
   const mpn = detectMpn(combined, decoded, input.mpn);
   const mfr = detectManufacturer(combined, decoded) ?? (/^LP5907/i.test(mpn ?? '') ? '德州仪器 (TI)'
     : /^STM32/i.test(mpn ?? '') ? '意法半导体 (ST)' : null);
-  const categoryCode = detectCategory(combined, decoded, input.category_hint);
+  // Mounting and construction exclusions also apply to hints, decoded MPNs and unit fallbacks.
+  let categoryCode = detectCategory(combined, decoded, input.category_hint);
+  if (categoryCode === 'resistor_smd' && /直插|插件|轴向|色环|绕线/.test(combined)) categoryCode = null;
+  if (categoryCode === 'capacitor_mlcc' && /插件|直插|CBB|薄膜|安规|涤纶|独石/i.test(combined)) categoryCode = null;
   const params: ParsedPartParam[] = [];
 
   if (categoryCode === 'resistor_smd') {

@@ -201,6 +201,20 @@ describe('part detail and external import', () => {
     expect(screen.getByText(SAP_PART.description)).toBeTruthy();
   });
 
+  it('shows approved detail-only parameters without adding them to the replacement filter', async () => {
+    const api = client();
+    const parameters = [...PARAMETERS, { key: 'spec:speed', label: 'Speed', value: '72MHz', displayOnly: true }];
+    vi.mocked(api.detail).mockResolvedValueOnce({ ...DETAIL, part: { ...COMPANY, parameters } });
+    render(<PartDetailPage api={api} sapCode={COMPANY.sapCode} />);
+    expect(await screen.findByText('72MHz')).toBeTruthy();
+    expect(screen.getByText('Speed')).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Speed' })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: '工作温区' }));
+    fireEvent.click(screen.getByRole('button', { name: '找库内同参数替代料' }));
+    expect(await screen.findByRole('link', { name: 'SAP-B1' })).toBeTruthy();
+    expect(api.similar).toHaveBeenCalledWith(COMPANY.sapCode, ['operating_temperature']);
+  });
+
   it('renders the five approved tabs, finds only the selected parameters and copies the share hash', async () => {
     const api = client();
     const writeText = vi.fn(async () => undefined);

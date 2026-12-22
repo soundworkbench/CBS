@@ -351,7 +351,8 @@ export function parseFastenerParams(text: string, params: ParsedPartParam[]): vo
   else if (/镀锌/i.test(text)) pushParam(params, 'material', '碳钢镀锌', null, '', 0.93);
   else if (/碳钢/i.test(text)) pushParam(params, 'material', '碳钢', null, '', 0.93);
 
-  if (/沉头/i.test(text)) pushParam(params, 'head_type', '沉头十字', null, '', 0.95);
+  if (/梅花|torx/i.test(text)) pushParam(params, 'head_type', /沉头/.test(text) ? '沉头梅花' : '盘头梅花', null, '', 0.95);
+  else if (/沉头/i.test(text)) pushParam(params, 'head_type', '沉头十字', null, '', 0.95);
   else if (/内六角/i.test(text)) pushParam(params, 'head_type', '内六角圆柱头', null, '', 0.95);
   else if (/盘头/i.test(text)) pushParam(params, 'head_type', '盘头十字', null, '', 0.95);
   else if (/垫圈|平垫|弹垫|垫片/i.test(text)) pushParam(params, 'head_type', '垫圈', null, '', 0.95);

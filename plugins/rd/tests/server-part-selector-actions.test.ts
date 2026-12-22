@@ -3,7 +3,7 @@ import type { ActionContext } from '@nocobase/server';
 import { describe, expect, it, vi } from 'vitest';
 import * as selector from '../src/server/part-selector/actions';
 import { createV2272Actions } from '../src/server/plugin-wave4-actions';
-import type { ExternalPart } from '../src/shared/part-selector';
+import type { ExternalPart, PartDetail } from '../src/shared/part-selector';
 import { createPartSelectorActions, PART_SELECTOR_ACTION_NAMES } from '../src/server/part-selector/actions';
 import { PART_SELECTOR_DDL, ensurePartSelectorSchema } from '../src/server/part-selector/ddl';
 import type { ExternalPartCache } from '../src/server/part-selector/external-cache';
@@ -357,6 +357,53 @@ describe('new part and AVL workflow handoff', () => {
 });
 
 describe('detail projections and guarded lookup', () => {
+  it('shows all 17 approved STM32F103RCT6 parameters without exposing placeholders or private fields', async () => {
+    const f = fixture(['rd_viewer']);
+    const sapCode = 'QA-MCU';
+    const base = { ...PART, sap_code: sapCode, name: 'MCU', mpn: 'STM32F103RCT6', package_spec: '64-LQFP' };
+    const extra = [
+      ['Core Processor', 'ARM Cortex-M3'], ['Core Size', '32-Bit'], ['Speed', '72MHz'],
+      ['Connectivity', 'CAN, SPI, USB'], ['Peripherals', 'DMA, PWM, WDT'], ['Number of I/O', '51'],
+      ['Program Memory Size', '256KB (256K x 8)'], ['Program Memory Type', 'FLASH'], ['RAM Size', '48K x 8'],
+      ['Voltage - Supply (Vcc/Vdd)', '2V ~ 3.6V'], ['Data Converters', 'A/D 16x12b'],
+      ['Oscillator Type', 'Internal'], ['Mounting Type', 'Surface Mount'], ['Supplier Device Package', '64-LQFP (10x10)'],
+      ['Series', 'STM32F1'],
+    ];
+    const marker = ['fixture', 'example.invalid'].join('@');
+    const parameters_json = [
+      ['Package / Case', '64-LQFP'], ['Operating Temperature', '-40°C ~ 85°C (TA)'], ...extra,
+      ['Speed', '72MHz'], ['Status', ' Not Verified '], ['EEPROM Size', '-'], ['Other', '  '], ['', 'empty'],
+      ['owner_name', 'fixture'], [marker, 'test'], ['Note', marker], ['采购底价', '1'], ['Contact', 'fixture'],
+    ].map(([parameterText, valueText], parameterId) => ({ parameterText, valueText, parameterId }));
+    f.query.mockImplementation(async sql => {
+      if (sql.includes('p.avl_json') || sql.includes('SELECT sap_code FROM rd_plm_parts WHERE')) return [[base]];
+      if (sql.includes('to_regclass')) return [[{ name: 'rd_plm_part_specs' }]];
+      if (sql.includes('FROM rd_plm_part_specs')) return [[{
+        sap_code: sapCode, cleansing_source: 'digikey_v4', parameters_json: [...parameters_json, null, { valueText: {} }],
+      }]];
+      if (sql.includes('FROM rd_plm_part_params WHERE sap_code = ANY')) return [[
+        { sap_code: sapCode, category_code: 'mcu_soc', param_key: 'package_case', raw_display_value: '64-LQFP' },
+        { sap_code: sapCode, category_code: 'mcu_soc', param_key: 'operating_temperature', raw_display_value: '-40°C ~ 85°C (TA)' },
+        { sap_code: sapCode, category_code: 'mcu_soc', param_key: 'digikey_v4_4', raw_display_value: '72MHz' },
+      ]];
+      return [[]];
+    });
+    const detail = await f.invoke('partSelectorDetail', { sapCode });
+    expect(detail.status).toBe(200);
+    const { part } = detail.body as PartDetail;
+    expect(part.mpn).toBe('STM32F103RCT6');
+    expect(part.parameters).toHaveLength(17);
+    expect(part.parameters.slice(0, 2).map(p => p.key)).toEqual(['package_case', 'operating_temperature']);
+    expect(part.parameters.slice(2)).toMatchObject(extra.map(([label, value]) => ({ label, value, displayOnly: true })));
+    const specs = f.query.mock.calls.find(([sql]) => sql.includes('FROM rd_plm_part_specs'))!;
+    expect(specs[0]).toContain('parameters_json');
+    expect(specs[0]).toContain("cleansing_status = 'approved'");
+    expect(specs[0]).toContain('superseded_at IS NULL');
+    expect(specs[1]).toMatchObject({ bind: { sapCodes: [sapCode] } });
+    expect((await f.invoke('partFindSimilarByParams', { sapCode, parameterKeys: ['package_case'] })).status).toBe(200);
+    expect((await f.invoke('partFindSimilarByParams', { sapCode, parameterKeys: ['digikey_v4_4'] })).status).toBe(400);
+  });
+
   it.each([
     { role: 'rd_viewer', ids: ['PUBLIC'] },
     { role: 'admin', ids: ['PUBLIC', 'RESTRICTED'] },

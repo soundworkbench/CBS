@@ -136,6 +136,50 @@ it('pages distinct active usage, preserves ordering codes, and never mutates SAP
   expect(await snapshot()).toEqual(before);
 });
 
+it('refreshes only changed rule drafts on explicit apply and audits a single new revision', async () => {
+  const input = { scope: 'sap_codes', sap_codes: ['R1'], mode: 'apply' };
+  const refresh = { ...input, refresh_rule_drafts: true };
+  await pg.exec(`INSERT INTO rd_plm_parts(sap_code,name,spec,product_type,lifecycle)
+    VALUES ('R1','贴片电阻-0402WGF169JTCE','','9005','已发布')`);
+  try {
+    expect((await call(input)).data.written).toBe(1);
+    await pg.exec(`UPDATE rd_plm_part_specs SET spec_normalized='16GΩ',
+      parameters_json='[{"parameterText":"resistance_ohm","valueText":"16GΩ"}]' WHERE sap_code='R1'`);
+    expect((await call({ ...input, refresh_rule_drafts: 'true' })).status).toBe(400);
+    expect((await call(input)).data.written).toBe(0);
+    expect((await call({ ...refresh, mode: 'dry_run' })).data.written).toBe(0);
+    expect((await call(refresh)).data.written).toBe(1);
+    expect((await call(refresh)).data.written).toBe(0);
+    const { rows } = await pg.query('SELECT * FROM rd_plm_part_specs ORDER BY revision');
+    expect(rows).toMatchObject([
+      { revision: 1, lock_version: 2, superseded_at: expect.any(Date), spec_normalized: '16GΩ' },
+      { revision: 2, superseded_at: null, cleansing_source: 'rule', cleansing_status: 'pending_review',
+        parameters_json: expect.arrayContaining([expect.objectContaining({ parameterText: 'resistance_ohm', siBaseValue: 16.9 })]) },
+    ]);
+    expect((await pg.query('SELECT * FROM rd_plm_part_audit_logs')).rows).toHaveLength(2);
+  } finally {
+    await pg.exec("DELETE FROM rd_plm_part_specs WHERE sap_code='R1'; DELETE FROM rd_plm_parts WHERE sap_code='R1'");
+  }
+});
+
+it('preserves approvals, non-rule sources, conflicts and external drafts during a refresh', async () => {
+  await call(apply);
+  await pg.exec(`UPDATE rd_plm_part_specs SET spec_normalized='legacy';
+    UPDATE rd_plm_part_specs SET cleansing_status='approved', approved_by='2', approved_at=now(),
+      cleansing_confidence=1 WHERE sap_code='A'`);
+  for (const [source,status] of [
+    ['digikey_v4','pending_review'], ['mouser','pending_review'], ['lcsc','pending_review'],
+    ['manual','pending_review'], ['rule','external_draft'], ['rule','conflict'],
+  ]) {
+    await pg.query("UPDATE rd_plm_part_specs SET cleansing_source=$1, cleansing_status=$2 WHERE sap_code='B'", [source,status]);
+    const specs = () => pg.query('SELECT * FROM rd_plm_part_specs ORDER BY sap_code');
+    const before = await specs();
+    expect((await call({ ...apply, refresh_rule_drafts: true })).data).toMatchObject({ written: 0, skippedApproved: 1 });
+    expect((await specs()).rows).toEqual(before.rows);
+  }
+  expect((await pg.query('SELECT * FROM rd_plm_part_audit_logs')).rows).toHaveLength(2);
+});
+
 it('rolls back all rows when the audit fails',async () => {
   await pg.exec("ALTER TABLE rd_plm_part_audit_logs ADD CONSTRAINT block_b CHECK (sap_code <> 'B')");
   try {
@@ -212,6 +256,7 @@ it('moves past cached ambiguous matches and keeps EOL metadata without losing ru
     sap_code:'C',cleansing_status:'pending_review',cleansing_source:'rule',lifecycle_status:'Obsolete',
     parameters_json:expect.arrayContaining([expect.objectContaining({siBaseValue:9.9})]),
   }]);
+  expect((await call({ scope:'all_electronic',mode:'apply',refresh_rule_drafts:true })).data.written).toBe(0);
 });
 
 it('supports all_cleansable scope, non-electronic gb_iso_mech proposals, excludeProductTypes, 6 statuses, draft-first sort and cleansingSummary', async () => {

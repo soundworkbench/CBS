@@ -75,12 +75,12 @@ export const SENSITIVE_ENGINEERING_TEXT = new RegExp([
   SENSITIVE_PERSONAL_TOOL_ID.source, SENSITIVE_ENGINEERING_WORD_TEXT.source,
 ].join('|'), 'iu');
 
-export function sanitizeEngineeringText(raw: unknown): string {
+export function sanitizeEngineeringText(raw: unknown, max = ENGINEERING_TEXT_MAX_LENGTH): string {
   if (typeof raw !== 'string') return '';
   const text = raw.normalize('NFKC').replaceAll('\0', ' ')
     .replace(ENGINEERING_TEXT_CONTROLS, ' ').replace(ENGINEERING_TEXT_FORMATTING, '').trim();
   if (SENSITIVE_ENGINEERING_TEXT.test(text)) return '';
-  return Array.from(text).slice(0, ENGINEERING_TEXT_MAX_LENGTH).join('');
+  return Array.from(text).slice(0, max).join('');
 }
 
 export function catalogText(value: unknown, max = 160): string {

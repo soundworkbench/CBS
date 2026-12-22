@@ -103,8 +103,8 @@ function LoadedPartDetail({
         onClick={() => void findSimilar()}>{similarBusy ? '正在查找…' : '找库内同参数替代料'}</button>
     </div>
     <DetailTable columns={['选择', '参数', '规格值']} empty="暂无结构化规格"
-      rows={part.parameters.map(({ key, label, value }) => [
-        <Checkbox style={s.checkbox} aria-label={label} checked={picked.includes(key)}
+      rows={part.parameters.map(({ key, label, value, displayOnly }) => [
+        displayOnly ? null : <Checkbox style={s.checkbox} aria-label={label} checked={picked.includes(key)}
           disabled={picked.length === 6 && !picked.includes(key)} onCheckedChange={() => toggleParam(key)} />,
         label, value,
       ])} />

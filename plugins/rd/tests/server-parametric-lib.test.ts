@@ -24,6 +24,7 @@ import {
   seedParametricTemplates,
 } from '../src/server/parametric-lib/index';
 import { RESTRICTED_REST_COLLECTION_NAMES as ACTIONS_RESTRICTED_REST } from '../src/server/parametric-lib/actions';
+import { effectiveEnumOptions, PARAM_TEMPLATE_SEEDS } from '../src/server/parametric-lib/catalog-seed';
 
 function createSchemaMockDb(dialect: 'postgres' | 'sqlite' = 'postgres') {
   const collections = new Map<string, any>();
@@ -129,7 +130,40 @@ describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () =
   });
 });
 
+describe('passive component construction exclusions', () => {
+  it.each(['直插电阻-RJ13-1/6-100K-1%', '插件电阻 0402WGF169JTCE', '轴向 10kohm', '色环电阻', '绕线电阻'])(
+    'does not infer a chip resistor for %s', name => {
+      expect(parseSapPartText({ name }).category_code).not.toBe('resistor_smd');
+    });
+  it.each(['插件电容-CBB-1nF-5%-100V', '直插电容', 'cbb 1nF X7R', '薄膜电容', '安规电容', '涤纶电容', '独石电容'])(
+    'does not infer an MLCC for %s', name => {
+      expect(parseSapPartText({ name }).category_code).not.toBe('capacitor_mlcc');
+    });
+  it('checks specifications even with category hints and preserves unrelated categories', () => {
+    expect(parseSapPartText({ name: '电阻', spec: '插件', category_hint: 'resistor_smd' }).category_code).toBeNull();
+    expect(parseSapPartText({ name: '电容', spec: '薄膜', category_hint: 'capacitor_mlcc' }).category_code).toBeNull();
+    expect(parseSapPartText({ name: '直插电解电容' }).category_code).toBe('capacitor_elec');
+    expect(parseSapPartText({ name: '贴片薄膜电阻' }).category_code).toBe('resistor_smd');
+  });
+});
+
 describe('mechanical SAP descriptions', () => {
+  it.each([
+    ['沉头梅花螺丝-M2*5mm-304', '沉头梅花'], ['梅花沉头螺钉 M3*8', '沉头梅花'],
+    ['盘头梅花螺丝 M2*5', '盘头梅花'], ['Torx 螺丝 M3*8', '盘头梅花'], ['沉头十字螺丝 M3*8', '沉头十字'],
+  ])('publishes the correct fastener head for %s', (name, expected) => {
+    const parsed = parseSapPartText({ name });
+    expect(parsed.category_code).toBe('fastener_mech');
+    expect(parsed.params.filter(p => p.param_key === 'head_type')).toMatchObject([{ raw_display_value: expected }]);
+    expect(PARAM_TEMPLATE_SEEDS.find(t => t.category_code === 'fastener_mech' && t.param_key === 'head_type')
+      ?.enum_options_json).toContain(expected);
+  });
+
+  it('extends only the original fastener head defaults', () => {
+    const old = ['盘头十字', '沉头十字', '内六角圆柱头', '滚花手拧', '铜柱/螺母', '垫圈'];
+    expect(effectiveEnumOptions('fastener_mech', 'head_type', old)).toEqual([...old, '沉头梅花', '盘头梅花']);
+    expect(effectiveEnumOptions('fastener_mech', 'head_type', ['沉头十字'])).toEqual(['沉头十字']);
+  });
   it.each(['201', '303', '304', '316', '316L', '430'])('retains the precise stainless grade %s', grade => {
     for (const name of [`不锈钢圆棒${grade}-φ35mm`, `${grade}不锈钢螺钉 M3*8`, `SUS${grade} 支架`]) {
       const material = parseSapPartText({ name }).params.find(p => p.param_key === 'material');

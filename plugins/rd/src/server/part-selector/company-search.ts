@@ -47,6 +47,7 @@ interface CleansedPartHint {
   mpn?: string;
   packageCase?: string;
   operatingTemp?: string;
+  approvedParameters?: unknown;
 }
 
 export function companyPart(row: Row, parameters: PartParameter[] = [], cleansed?: CleansedPartHint): CompanyPart {
@@ -142,7 +143,7 @@ const RANKED_MATCHES = `
   LIMIT ${COMPANY_LIMIT}`;
 
 export async function companyCleansedSpecs(
-  db: Database, sapCodes: string[], transaction?: PartSelectorTransaction,
+  db: Database, sapCodes: string[], transaction?: PartSelectorTransaction, includeParameters = false,
 ): Promise<Map<string, CleansedPartHint>> {
   const result = new Map<string, CleansedPartHint>();
   if (!sapCodes.length) return result;
@@ -150,7 +151,7 @@ export async function companyCleansedSpecs(
     const [exists] = await selectRows(db, `SELECT to_regclass('rd_plm_part_specs') AS name`, {}, transaction);
     if (!exists?.name) return result;
     const rows = await selectRows(db, `
-      SELECT sap_code, package_case, operating_temp, manufacturer, mpn
+      SELECT sap_code, package_case, operating_temp, manufacturer, mpn${includeParameters ? ', parameters_json' : ''}
       FROM rd_plm_part_specs
       WHERE sap_code = ANY($sapCodes::varchar[])
         AND superseded_at IS NULL
@@ -163,6 +164,7 @@ export async function companyCleansedSpecs(
         mpn: typeof row.mpn === 'string' ? row.mpn : undefined,
         packageCase: typeof row.package_case === 'string' ? row.package_case : undefined,
         operatingTemp: typeof row.operating_temp === 'string' ? row.operating_temp : undefined,
+        approvedParameters: includeParameters ? row.parameters_json : undefined,
       });
     }
   } catch {
