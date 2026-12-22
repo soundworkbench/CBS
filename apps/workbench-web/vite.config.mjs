@@ -58,6 +58,14 @@ const VIRTUAL_STYLE_MODULES = {
       path.join(repoRoot, 'packages/workbench-kit/src'),
     ],
   },
+  '@crm/style': {
+    file: path.join(repoRoot, 'plugins/crm/src/client/styles.css'),
+    scope: '.sw-crm-root',
+    sourceDirs: [
+      path.join(repoRoot, 'plugins/crm/src/client'),
+      path.join(repoRoot, 'packages/workbench-kit/src'),
+    ],
+  },
 };
 
 async function buildOrganizationTokenDecls() {
