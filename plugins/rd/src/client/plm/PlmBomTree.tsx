@@ -15,7 +15,7 @@ import { ChevronDown, ChevronRight, Download, FileText, Lock } from 'lucide-reac
 import { EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
-import { errorText } from '../api/feedback';
+import { canceled, errorText } from '../api/feedback';
 import { requestAction } from '../api/workbenchApi';
 import React, {
   useCallback,
@@ -56,7 +56,53 @@ export type { PlmEbomSourceMode };
 
 export type PlmBomViewMode = 'tree' | 'parts';
 export type PlmRedlineFilter = 'all' | 'changed';
+export type BomLinkedDocsLoadStatus = 'idle' | 'loading' | 'ready' | 'partial' | 'forbidden' | 'error';
+
+export const LINKED_DOCS_CHUNK_SIZE = 500;
+const LINKED_DOCS_CONCURRENCY = 2;
+
+function chunkSapCodes(sapCodes: readonly string[], chunkSize = LINKED_DOCS_CHUNK_SIZE): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < sapCodes.length; i += chunkSize) {
+    chunks.push(sapCodes.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
+function isForbiddenError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: unknown; code?: unknown; response?: { status?: unknown } };
+  const status = Number(e.status ?? e.response?.status ?? 0);
+  if (status === 403) return true;
+  if (typeof e.code === 'string' && /403|FORBIDDEN/i.test(e.code)) return true;
+  return false;
+}
+
+function extractLinkedDocsMap(
+  data: { bySapCode?: Record<string, BomLinkedDocsEntry>; items?: BomLinkedDocsEntry[] } | null | undefined,
+): Record<string, BomLinkedDocsEntry> | null {
+  if (!data || typeof data !== 'object') return null;
+  const hasBySapCode =
+    Boolean(data.bySapCode) && typeof data.bySapCode === 'object' && !Array.isArray(data.bySapCode);
+  if (hasBySapCode && Object.keys(data.bySapCode!).length > 0) {
+    return data.bySapCode!;
+  }
+  if (Array.isArray(data.items) && data.items.length > 0) {
+    const map: Record<string, BomLinkedDocsEntry> = {};
+    for (const entry of data.items) {
+      if (entry && typeof entry.sapCode === 'string' && entry.sapCode.trim()) {
+        map[entry.sapCode.trim()] = entry;
+      }
+    }
+    return map;
+  }
+  if (hasBySapCode || Array.isArray(data.items)) {
+    return {};
+  }
+  return null;
+}
 const emptyFacets = { types: [] as string[], bom: [] as string[], sources: [] as string[], cleansing: [] as string[] };
+const EMPTY_BOM_ROWS: readonly PlmBomEnrichedRow[] = [];
 
 const CAD_FILTER_OPTIONS = ['ALL', 'SolidWorks', 'UG', 'Cadence', 'Altium'] as const;
 
@@ -112,7 +158,7 @@ export function bomTreeGuideX(level: number): number {
   return BOM_TREE_BASE_LEFT + Math.max(0, level) * BOM_TREE_INDENT_STEP + 9.5;
 }
 
-export function computeBomOutlineNumbers(rows: PlmBomEnrichedRow[]): string[] {
+export function computeBomOutlineNumbers(rows: readonly PlmBomEnrichedRow[]): string[] {
   const counters: number[] = [];
   let rootCount = 0;
   return rows.map((row) => {
@@ -306,7 +352,7 @@ function bomRowKey(row: PlmBomEnrichedRow, index: number) {
 }
 
 export function selectBomRows(
-  rows: PlmBomEnrichedRow[],
+  rows: readonly PlmBomEnrichedRow[],
   { redlineFilter, cadTool, query, lifecycle = [] }: { redlineFilter: PlmRedlineFilter; cadTool: string; query: string; lifecycle?: string[] },
   collapsedMap: Record<string, boolean>,
 ) {
@@ -401,7 +447,16 @@ export function PlmBomTree({
   const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
   const [activeExpandLevel, setActiveExpandLevel] = useState<'all' | 'collapsed' | 1 | 2 | null>('all');
   const [fetchedLinkedDocs, setFetchedLinkedDocs] = useState<Record<string, BomLinkedDocsEntry>>({});
-  const [linkedDocsLoading, setLinkedDocsLoading] = useState<boolean>(false);
+  const [verifiedLinkedDocSaps, setVerifiedLinkedDocSaps] = useState<ReadonlySet<string>>(() => new Set());
+  const [forbiddenLinkedDocSaps, setForbiddenLinkedDocSaps] = useState<ReadonlySet<string>>(() => new Set());
+  const [failedLinkedDocSaps, setFailedLinkedDocSaps] = useState<ReadonlySet<string>>(() => new Set());
+  const [linkedDocsStatus, setLinkedDocsStatus] = useState<BomLinkedDocsLoadStatus>('idle');
+  const [linkedDocsError, setLinkedDocsError] = useState<string | null>(null);
+  const [linkedDocsRetryNonce, setLinkedDocsRetryNonce] = useState<number>(0);
+  const linkedDocsReqSeqRef = useRef(0);
+  const linkedDocsScopeKeyRef = useRef('');
+  const fetchedLinkedDocsRef = useRef<Record<string, BomLinkedDocsEntry>>({});
+  const verifiedLinkedDocSapsRef = useRef<ReadonlySet<string>>(new Set());
 
   // Scalable Material Master server-paginated state
   const [partsInputQuery, setPartsInputQuery] = useState<string>('');
@@ -481,57 +536,216 @@ export function PlmBomTree({
   }, [viewMode, partsSubMode, loadPartsPage]);
 
   const query = bomTreeQuery.trim().toLowerCase();
-  const rawBomRows = bomDiff?.rows ?? bomResponse?.rows ?? [];
+  const rawBomRows = bomDiff?.rows ?? bomResponse?.rows ?? EMPTY_BOM_ROWS;
 
   const uniqueBomSapCodes = useMemo(
     () =>
       Array.from(
         new Set(rawBomRows.map((row) => String(row.sap ?? '').trim()).filter(Boolean)),
-      ).slice(0, 500),
+      ),
     [rawBomRows],
   );
   const bomSapCodesKey = uniqueBomSapCodes.join('|');
+  const bomLinkedDocsScopeKey = `${bomResetKey}||${bomSapCodesKey}`;
+
+  const retryLinkedDocs = useCallback(() => {
+    setLinkedDocsRetryNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
+    const scopeChanged = linkedDocsScopeKeyRef.current !== bomLinkedDocsScopeKey;
+    linkedDocsScopeKeyRef.current = bomLinkedDocsScopeKey;
+    const sapCodes = bomSapCodesKey ? bomSapCodesKey.split('|') : [];
+
+    const resetLinkedDocsCache = () => {
+      fetchedLinkedDocsRef.current = {};
+      verifiedLinkedDocSapsRef.current = new Set();
+      setFetchedLinkedDocs((prev) => (Object.keys(prev).length > 0 ? {} : prev));
+      setVerifiedLinkedDocSaps((prev) => (prev.size > 0 ? new Set() : prev));
+      setForbiddenLinkedDocSaps((prev) => (prev.size > 0 ? new Set() : prev));
+      setFailedLinkedDocSaps((prev) => (prev.size > 0 ? new Set() : prev));
+      setLinkedDocsError((prev) => (prev !== null ? null : prev));
+    };
+
     if (
       viewMode !== 'tree' ||
       ebomSourceMode !== 'sap' ||
       !enableLinkedDocs ||
       linkedDocsBySap !== undefined ||
-      uniqueBomSapCodes.length === 0
+      sapCodes.length === 0
     ) {
-      setLinkedDocsLoading(false);
+      linkedDocsReqSeqRef.current += 1;
+      resetLinkedDocsCache();
+      setLinkedDocsStatus((prev) => (prev !== 'idle' ? 'idle' : prev));
       return;
     }
+
+    const unverifiedSaps = scopeChanged
+      ? sapCodes
+      : sapCodes.filter((sap) => !verifiedLinkedDocSapsRef.current.has(sap));
+    const isPartialRetry =
+      !scopeChanged && unverifiedSaps.length > 0 && verifiedLinkedDocSapsRef.current.size > 0;
+
+    if (!isPartialRetry) {
+      resetLinkedDocsCache();
+    }
+
     const ctrl = new AbortController();
-    setLinkedDocsLoading(true);
-    requestAction<{ bySapCode?: Record<string, BomLinkedDocsEntry>; items?: BomLinkedDocsEntry[] }>({
-      action: 'plmBomLinkedDocs',
-      method: 'POST',
-      data: { sapCodes: uniqueBomSapCodes },
-      client: apiClient,
-      signal: ctrl.signal,
-    })
-      .then(({ data }) => {
-        if (ctrl.signal.aborted) return;
-        if (data?.bySapCode && typeof data.bySapCode === 'object') {
-          setFetchedLinkedDocs(data.bySapCode);
-        } else if (Array.isArray(data?.items)) {
-          setFetchedLinkedDocs(
-            Object.fromEntries(data.items.map((entry) => [entry.sapCode, entry])),
-          );
-        } else {
-          setFetchedLinkedDocs({});
+    const seq = ++linkedDocsReqSeqRef.current;
+    const scopeKey = bomLinkedDocsScopeKey;
+
+    const accDocs: Record<string, BomLinkedDocsEntry> = isPartialRetry ? { ...fetchedLinkedDocsRef.current } : {};
+    const accVerified = new Set<string>(isPartialRetry ? verifiedLinkedDocSapsRef.current : []);
+    const accForbidden = new Set<string>();
+    const accFailed = new Set<string>();
+
+    const sapCodesToFetch = isPartialRetry ? unverifiedSaps : sapCodes;
+    const chunks = chunkSapCodes(sapCodesToFetch, LINKED_DOCS_CHUNK_SIZE);
+
+    setLinkedDocsStatus('loading');
+    setLinkedDocsError(null);
+
+    const isStale = () =>
+      ctrl.signal.aborted || seq !== linkedDocsReqSeqRef.current || scopeKey !== linkedDocsScopeKeyRef.current;
+
+    let nextChunkIdx = 0;
+    let lastError: string | null = null;
+    let forbiddenTriggered = false;
+    const workerCount = Math.min(LINKED_DOCS_CONCURRENCY, chunks.length);
+
+    const runWorker = async () => {
+      while (nextChunkIdx < chunks.length) {
+        if (isStale() || forbiddenTriggered) return;
+        const chunk = chunks[nextChunkIdx++]!;
+        try {
+          const { data } = await requestAction<{
+            bySapCode?: Record<string, BomLinkedDocsEntry>;
+            items?: BomLinkedDocsEntry[];
+          }>({
+            action: 'plmBomLinkedDocs',
+            method: 'POST',
+            data: { sapCodes: chunk },
+            client: apiClient,
+            signal: ctrl.signal,
+          });
+          if (isStale() || forbiddenTriggered) return;
+          const parsed = extractLinkedDocsMap(data);
+          if (!parsed) {
+            for (const sap of chunk) {
+              if (!accVerified.has(sap)) accFailed.add(sap);
+            }
+            lastError = lastError ?? '受控图档与合规锁返回格式异常';
+            continue;
+          }
+          for (const [rawCode, entry] of Object.entries(parsed)) {
+            const code = rawCode.trim();
+            if (!code) continue;
+            accDocs[code] = entry;
+            accVerified.add(code);
+            accFailed.delete(code);
+            accForbidden.delete(code);
+          }
+          for (const sap of chunk) {
+            if (!accVerified.has(sap)) {
+              accFailed.add(sap);
+            }
+          }
+          fetchedLinkedDocsRef.current = { ...accDocs };
+          verifiedLinkedDocSapsRef.current = new Set(accVerified);
+          setFetchedLinkedDocs(fetchedLinkedDocsRef.current);
+          setVerifiedLinkedDocSaps(verifiedLinkedDocSapsRef.current);
+        } catch (err) {
+          if (isStale() || canceled(err)) return;
+          if (isForbiddenError(err)) {
+            forbiddenTriggered = true;
+            nextChunkIdx = chunks.length;
+            for (const key of Object.keys(accDocs)) {
+              delete accDocs[key];
+            }
+            accVerified.clear();
+            accFailed.clear();
+            for (const sap of sapCodes) {
+              accForbidden.add(sap);
+            }
+            fetchedLinkedDocsRef.current = {};
+            verifiedLinkedDocSapsRef.current = new Set();
+            setFetchedLinkedDocs({});
+            setVerifiedLinkedDocSaps(new Set());
+            setForbiddenLinkedDocSaps(new Set(accForbidden));
+            setFailedLinkedDocSaps(new Set());
+            lastError = errorText(err, '当前角色无权查看受控图档与合规锁');
+          } else if (!forbiddenTriggered) {
+            for (const sap of chunk) {
+              if (!accVerified.has(sap)) accFailed.add(sap);
+            }
+            lastError = lastError ?? errorText(err, '受控图档与合规锁加载失败');
+          }
         }
-      })
-      .catch(() => {
-        if (!ctrl.signal.aborted) setFetchedLinkedDocs({});
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setLinkedDocsLoading(false);
-      });
+      }
+    };
+
+    void Promise.all(Array.from({ length: workerCount }, () => runWorker())).then(() => {
+      if (isStale()) return;
+      if (forbiddenTriggered) {
+        const allForbidden = new Set(sapCodes);
+        fetchedLinkedDocsRef.current = {};
+        verifiedLinkedDocSapsRef.current = new Set();
+        setFetchedLinkedDocs({});
+        setVerifiedLinkedDocSaps(new Set());
+        setForbiddenLinkedDocSaps(allForbidden);
+        setFailedLinkedDocSaps(new Set());
+        setLinkedDocsStatus('forbidden');
+        setLinkedDocsError(lastError ?? '当前角色无权查看受控图档与合规锁');
+        return;
+      }
+
+      let verifiedCount = 0;
+      let forbiddenCount = 0;
+      let failedCount = 0;
+      for (const sap of sapCodes) {
+        if (accVerified.has(sap)) {
+          verifiedCount += 1;
+        } else if (accForbidden.has(sap)) {
+          forbiddenCount += 1;
+        } else {
+          accFailed.add(sap);
+          failedCount += 1;
+        }
+      }
+
+      fetchedLinkedDocsRef.current = { ...accDocs };
+      verifiedLinkedDocSapsRef.current = new Set(accVerified);
+      setFetchedLinkedDocs(fetchedLinkedDocsRef.current);
+      setVerifiedLinkedDocSaps(verifiedLinkedDocSapsRef.current);
+      setForbiddenLinkedDocSaps(new Set(accForbidden));
+      setFailedLinkedDocSaps(new Set(accFailed));
+
+      if (verifiedCount === sapCodes.length) {
+        setLinkedDocsStatus('ready');
+        setLinkedDocsError(null);
+      } else if (verifiedCount > 0) {
+        setLinkedDocsStatus('partial');
+        setLinkedDocsError(lastError ?? '部分物料受控图档与合规锁未核实');
+      } else if (forbiddenCount > 0 && failedCount === 0) {
+        setLinkedDocsStatus('forbidden');
+        setLinkedDocsError(lastError ?? '当前角色无权查看受控图档与合规锁');
+      } else {
+        setLinkedDocsStatus('error');
+        setLinkedDocsError(lastError ?? '受控图档与合规锁加载失败');
+      }
+    });
+
     return () => ctrl.abort();
-  }, [apiClient, bomSapCodesKey, ebomSourceMode, enableLinkedDocs, linkedDocsBySap, uniqueBomSapCodes, viewMode]);
+  }, [
+    apiClient,
+    bomLinkedDocsScopeKey,
+    bomSapCodesKey,
+    ebomSourceMode,
+    enableLinkedDocs,
+    linkedDocsBySap,
+    linkedDocsRetryNonce,
+    viewMode,
+  ]);
 
   const effectiveLinkedDocs = linkedDocsBySap ?? fetchedLinkedDocs;
 
@@ -789,7 +1003,12 @@ export function PlmBomTree({
               const hasActiveBom = Boolean(bom || bomSelection.productId || bomSelection.bomKey);
 
               return (
-                <Table className="rd-ebom" data-plm-table="ebom" aria-label="SAP EBOM 树表">
+                <Table
+                  className="rd-ebom"
+                  data-plm-table="ebom"
+                  data-plm-linked-docs-status={linkedDocsBySap !== undefined ? 'ready' : linkedDocsStatus}
+                  aria-label="SAP EBOM 树表"
+                >
                   <TableHeader>
                     <TableRow>
                       {ebomHeadings.map(([key, label]) => (
@@ -836,7 +1055,8 @@ export function PlmBomTree({
                           : 0;
                         const partKind = classifyBomPartKind(row);
                         const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
-                        const docEntry = effectiveLinkedDocs[row.sap];
+                        const rowSap = String(row.sap ?? '').trim();
+                        const docEntry = rowSap ? effectiveLinkedDocs[rowSap] : undefined;
                         const stepCount = docEntry ? docEntry.files.filter(isStepModelFile).length : 0;
                         const drawingCount = docEntry ? docEntry.files.length - stepCount : 0;
                         const signoff = docEntry ? summarizeSignoffStatus(docEntry) : null;
@@ -969,55 +1189,138 @@ export function PlmBomTree({
                             )}
                             {display.visible('docs') && (
                               <TableCell data-plm-bom-docs-cell={row.sap}>
-                                {docEntry && (docEntry.hasActiveExLock || docEntry.files.length > 0 || signoff) ? (
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    {docEntry.hasActiveExLock && (
-                                      <span data-plm-ex-lock="true">
+                                {(() => {
+                                  if (!enableLinkedDocs || !rowSap) {
+                                    return <span className="text-xs text-muted-foreground">—</span>;
+                                  }
+                                  const isControlled = linkedDocsBySap !== undefined;
+                                  const isVerified = isControlled
+                                    ? Object.prototype.hasOwnProperty.call(linkedDocsBySap, rowSap)
+                                    : verifiedLinkedDocSaps.has(rowSap);
+
+                                  if (isVerified) {
+                                    if (docEntry && (docEntry.hasActiveExLock || docEntry.files.length > 0 || signoff)) {
+                                      return (
+                                        <div className="flex flex-wrap items-center gap-1" data-plm-docs-status="verified">
+                                          {docEntry.hasActiveExLock && (
+                                            <span data-plm-ex-lock="true">
+                                              <StatusPill
+                                                tone="danger"
+                                                title={exLockTooltip || '存在生效中的防爆/禁替锁定'}
+                                              >
+                                                <Lock size={11} aria-hidden="true" />
+                                                <span>防爆禁替锁定</span>
+                                              </StatusPill>
+                                            </span>
+                                          )}
+                                          {docEntry.files.length > 0 && (
+                                            <button
+                                              type="button"
+                                              className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                                              data-plm-linked-docs={row.sap}
+                                              title={filesTooltip || undefined}
+                                              onClick={(event) => {
+                                                event.stopPropagation();
+                                                if (onOpenLinkedDoc) onOpenLinkedDoc(row.sap, docEntry);
+                                                else openPart();
+                                              }}
+                                            >
+                                              <FileText size={11} aria-hidden="true" />
+                                              <span>
+                                                {[
+                                                  stepCount > 0 ? `STEP ${stepCount}` : null,
+                                                  drawingCount > 0 ? `图纸 ${drawingCount}` : null,
+                                                ]
+                                                  .filter(Boolean)
+                                                  .join(' / ')}
+                                              </span>
+                                            </button>
+                                          )}
+                                          {signoff && (
+                                            <span data-plm-signoff-status={signoff.key}>
+                                              <StatusPill tone={signoff.tone}>
+                                                {signoff.label}
+                                              </StatusPill>
+                                            </span>
+                                          )}
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <span className="text-xs text-muted-foreground" data-plm-docs-status="verified">
+                                        —
+                                      </span>
+                                    );
+                                  }
+
+                                  if (isControlled) {
+                                    return <span className="text-xs text-muted-foreground">—</span>;
+                                  }
+
+                                  if (linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle') {
+                                    return (
+                                      <span className="text-xs text-muted-foreground" data-plm-docs-status="loading">
+                                        加载中…
+                                      </span>
+                                    );
+                                  }
+
+                                  if (forbiddenLinkedDocSaps.has(rowSap) || linkedDocsStatus === 'forbidden') {
+                                    return (
+                                      <span data-plm-docs-status="forbidden">
                                         <StatusPill
-                                          tone="danger"
-                                          title={exLockTooltip || '存在生效中的防爆/禁替锁定'}
+                                          tone="warn"
+                                          title={linkedDocsError || '当前角色无权查看受控图档与合规锁'}
                                         >
-                                          <Lock size={11} aria-hidden="true" />
-                                          <span>防爆禁替锁定</span>
+                                          无权查看
                                         </StatusPill>
                                       </span>
-                                    )}
-                                    {docEntry.files.length > 0 && (
+                                    );
+                                  }
+
+                                  if (failedLinkedDocSaps.has(rowSap) || linkedDocsStatus === 'error' || linkedDocsStatus === 'partial') {
+                                    return (
+                                      <div className="inline-flex flex-wrap items-center gap-1" data-plm-docs-status="unverified">
+                                        <StatusPill
+                                          tone="warn"
+                                          title={linkedDocsError || '受控图档与合规锁核实未完成，请重试'}
+                                        >
+                                          未核实
+                                        </StatusPill>
+                                        <button
+                                          type="button"
+                                          className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                                          data-plm-docs-retry={row.sap}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            retryLinkedDocs();
+                                          }}
+                                        >
+                                          重试
+                                        </button>
+                                      </div>
+                                    );
+                                  }
+
+                                  return (
+                                    <div className="inline-flex flex-wrap items-center gap-1" data-plm-docs-status="unverified">
+                                      <StatusPill tone="warn" title="受控图档与合规锁未核实">
+                                        未核实
+                                      </StatusPill>
                                       <button
                                         type="button"
-                                        className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
-                                        data-plm-linked-docs={row.sap}
-                                        title={filesTooltip || undefined}
+                                        className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                                        data-plm-docs-retry={row.sap}
                                         onClick={(event) => {
                                           event.stopPropagation();
-                                          if (onOpenLinkedDoc) onOpenLinkedDoc(row.sap, docEntry);
-                                          else openPart();
+                                          retryLinkedDocs();
                                         }}
                                       >
-                                        <FileText size={11} aria-hidden="true" />
-                                        <span>
-                                          {[
-                                            stepCount > 0 ? `STEP ${stepCount}` : null,
-                                            drawingCount > 0 ? `图纸 ${drawingCount}` : null,
-                                          ]
-                                            .filter(Boolean)
-                                            .join(' / ')}
-                                        </span>
+                                        重试
                                       </button>
-                                    )}
-                                    {signoff && (
-                                      <span data-plm-signoff-status={signoff.key}>
-                                        <StatusPill tone={signoff.tone}>
-                                          {signoff.label}
-                                        </StatusPill>
-                                      </span>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <span className="text-xs text-muted-foreground">
-                                    {linkedDocsLoading ? '加载中…' : '—'}
-                                  </span>
-                                )}
+                                    </div>
+                                  );
+                                })()}
                               </TableCell>
                             )}
                             {display.visible('plant') && <TableCell>{plantOrTool}</TableCell>}
