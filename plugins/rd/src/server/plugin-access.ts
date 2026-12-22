@@ -41,6 +41,13 @@ async function hasQmsBridgeAccount(ctx: ActionContext, db: Database): Promise<bo
   return result.verifiedFromDb && !result.dbQueryFailed && result.roles.some(role => qmsBridgeRoleSet.has(role));
 }
 
+async function hasMeegleSyncAccount(ctx: ActionContext, db: Database): Promise<boolean> {
+  const id = String(ctx.state?.currentUser?.id ?? '').trim();
+  if (!id || ctx.state.currentUser?.isGuest || ctx.state.feishuOidcSignoff) return false;
+  const result = await queryCanonicalDbRoles(db, id, ctx);
+  return result.verifiedFromDb && !result.dbQueryFailed && result.roles.includes('rd_meegle_sync');
+}
+
 export const LOGGED_IN_ACTIONS = [
   ...personalActions, ...reminderActions,
   ...configActions,
@@ -174,9 +181,14 @@ export function registerReadAccess(plugin: Plugin) {
       const isQmsBridgeAction = table === 'rdWorkbench' && typeof action === 'string' && qmsBridgeActionSet.has(action);
       const needsAccount = table?.startsWith('rd_') || (table === 'rdWorkbench' &&
         action !== 'systemOverview' && action !== 'preResearchAccess' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
-      if (ctx.state?.currentUser?.id && (
-          (needsAccount && !(isQmsBridgeAction ? await hasQmsBridgeAccount(ctx, plugin.db) : await hasRdAccount(ctx, plugin.db))) ||
-          (table === 'workbenchShell' && action === 'search' && await isSignoffSession(ctx, plugin.db)))) {
+      if (ctx.state?.currentUser?.id && needsAccount) {
+        const allowed = isQmsBridgeAction
+          ? await hasQmsBridgeAccount(ctx, plugin.db)
+          : await hasRdAccount(ctx, plugin.db) ||
+            (table === 'rdWorkbench' && action === 'meegleWritebackStatus' && await hasMeegleSyncAccount(ctx, plugin.db));
+        if (!allowed) return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
+      }
+      if (ctx.state?.currentUser?.id && table === 'workbenchShell' && action === 'search' && await isSignoffSession(ctx, plugin.db)) {
         return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
       }
       if (!projectCollection(table) || !['list', 'get'].includes(ctx.action.actionName)) return next();

@@ -18,6 +18,8 @@ import { validateEnvelope, fingerprint, type Row } from '../src/server/meegle-wr
 import { enqueueEdits, tagMcpAction } from '../src/server/meegle-writeback/enqueue';
 import { writebackActions } from '../src/server/meegle-writeback/actions';
 import { ackWriteback, claimWriteback, toggleWriteback, writebackStatus } from '../src/server/meegle-writeback/worker';
+import { registerReadAccess } from '../src/server/plugin-access';
+import { createMockAccessDb, makeAccessCtx } from './fixtures/access-control-db';
 import { registerWorkItemCases } from './registerWorkItemCases';
 
 const pg = new PGlite();
@@ -397,6 +399,57 @@ describe('controlled synced workflow nodes', () => {
       pin.mockRestore();
       await ensureWritebackSchema(db);
     }
+  });
+});
+
+describe('writeback read middleware', () => {
+  const role = 'rd_meegle_sync';
+  const statusAction = 'meegleWritebackStatus';
+
+  function request(resourceName: string, actionName: string, database = db) {
+    const use = vi.fn();
+    registerReadAccess({ db: database, app: { acl: { allow: vi.fn() }, resourcer: { use } } } as any);
+    const ctx = makeAccessCtx(database, { user: { id: 3, roles: [role] }, currentRole: role,
+      body: actionName === 'meegleWritebackToggle' ? {} : undefined });
+    Object.assign(ctx.action, { resourceName, actionName });
+    return { ctx, middleware: use.mock.calls[0][0] };
+  }
+
+  it('lets the sync-only account reach the GET status handler', async () => {
+    const { ctx, middleware } = request('rdWorkbench', statusAction);
+    const next = vi.fn(() => writebackActions(db).meegleWritebackStatus(ctx, async () => {}));
+    await middleware(ctx, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(ctx.status).toBe(200);
+    expect(ctx.body).toMatchObject({ data: { enabled: false } });
+  });
+
+  it.each([
+    ['rdWorkbench', 'meegleWritebackToggle'],
+    ['rdWorkbench', 'plmParts'],
+    ['rd_projects', 'list'],
+    ['rd_projects', statusAction],
+  ])('blocks the sync-only account before %s:%s', async (resourceName, actionName) => {
+    const { ctx, middleware } = request(resourceName, actionName);
+    const next = vi.fn();
+    await middleware(ctx, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.status).toBe(403);
+    expect(ctx.body).toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it.each(['guest', 'signoff', 'revoked'])('denies status for a %s session claiming the sync role', async kind => {
+    const { db: accessDb } = createMockAccessDb({
+      rolesUsers: kind === 'revoked' ? [] : [{ userId: 3, roleName: role }],
+    });
+    const { ctx, middleware } = request('rdWorkbench', statusAction, accessDb);
+    if (kind === 'guest') ctx.state.currentUser!.isGuest = true;
+    if (kind === 'signoff') ctx.state.feishuOidcSignoff = { userId: 3 };
+    const next = vi.fn();
+    await middleware(ctx, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(ctx.status).toBe(403);
+    expect(ctx.body).toMatchObject({ code: 'FORBIDDEN' });
   });
 });
 
