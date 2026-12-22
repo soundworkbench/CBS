@@ -909,9 +909,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     expect(topBar.querySelector('button.cs-btn--primary')?.textContent?.trim()).toBe('导入 CAD BOM');
 
     // Click BOM row -> switches drawer to part detail
-    const partRow = container.querySelector<HTMLTableRowElement>(
-      'tr[data-plm-bom-row="201-4142-011"]',
-    )!;
+    const partRow = container.querySelector('[data-plm-bom-row="201-4142-011"]')?.closest('tr')!;
     expect(partRow).toBeTruthy();
     await act(async () => {
       partRow.click();
@@ -1028,8 +1026,8 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     await act(async () => {
       bomSideBtnAfterSearch.click();
     });
-    expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(3);
-    expect(container.querySelector('button[data-plm-tree-toggle="FERT-2730"]')).toBeTruthy();
+    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
+    expect(container.querySelector('.sw-tree-toggle')).toBeTruthy();
     // Switch to 物料 -> all 3 parts stay visible (not silently filtered to 0)
     await act(async () => {
       partsSideBtn.click();
@@ -1148,30 +1146,29 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     });
 
     // Initially all 3 rows visible
-    expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
 
     // Collapse root L0 node -> only L0 stays visible
-    const toggleBtn = container.querySelector<HTMLButtonElement>(
-      'button[data-plm-tree-toggle="FERT-2730"]',
-    )!;
+    const rootRow = container.querySelector('[data-plm-bom-row="FERT-2730"]')!.closest('tr')!;
+    const toggleBtn = rootRow.querySelector<HTMLButtonElement>('.sw-tree-toggle')!;
     act(() => {
       toggleBtn.click();
     });
-    expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(1);
 
     // Re-expand root L0 node -> 3 rows back
     act(() => {
       toggleBtn.click();
     });
-    expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
 
     // Redline filter: changed rows and the unchanged root assembly
     const changedBtn = container.querySelector<HTMLButtonElement>('button[data-plm-redline="changed"]')!;
     act(() => {
       changedBtn.click();
     });
-    expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(3);
-    expect(container.querySelectorAll('tr[data-plm-bom-match="true"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-plm-bom-match="true"]')).toHaveLength(2);
 
     // CAD tool filter via solid-1px SingleFacet ("设计工具" -> "OrCAD")
     const cadTrigger = container.querySelector<HTMLButtonElement>('[data-plm-cad-filter="true"] button')!;
@@ -1186,7 +1183,7 @@ describe('3. PlmBomTree view-mode, tree collapse & filter state', () => {
     await act(async () => {
       cadenceOpt.click();
     });
-    const filteredRows = container.querySelectorAll<HTMLTableRowElement>('tr[data-plm-bom-row]');
+    const filteredRows = container.querySelectorAll<HTMLElement>('[data-plm-bom-row]');
     expect(Array.from(filteredRows, (row) => row.dataset.plmBomRow)).toEqual([sample.monitorCode, '301-2730-001']);
     expect(filteredRows[0]!.dataset.plmBomMatch).toBe('false');
     expect(filteredRows[1]!.dataset.plmBomMatch).toBe('true');
@@ -1718,8 +1715,8 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     // Must auto-request the real SAP BOM key and NEVER request legacy UNIT-867
     expect(requestedUrls.some((u) => u.includes('plmBom') && u.includes(sample.bomHead))).toBe(true);
     expect(requestedUrls.some((u) => u.includes(sample.model))).toBe(false);
-    expect(container.querySelector('tr[data-plm-bom-row="5011001001"]')).toBeTruthy();
-    expect(container.querySelector('tr[data-plm-bom-row="5016002001"]')).toBeTruthy();
+    expect(container.querySelector('[data-plm-bom-row="5011001001"]')).toBeTruthy();
+    expect(container.querySelector('[data-plm-bom-row="5016002001"]')).toBeTruthy();
     expect(container.textContent).not.toContain(sample.dataRecorder);
     expect(container.textContent).not.toContain(sample.benchModel);
 
@@ -1947,7 +1944,7 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     expect(counts.overview).toBe(1);
     expect(counts.parts).toBe(0);
     expect(counts.bomDefault).toBe(1);
-    expect(container.querySelector('tr[data-plm-bom-row="5011000001"]')).toBeTruthy();
+    expect(container.querySelector('[data-plm-bom-row="5011000001"]')).toBeTruthy();
 
     // Part B: User picks a different BOM while initial plmOverview is still in flight -> user choice MUST survive
     act(() => {
@@ -2043,8 +2040,8 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
     });
 
     expect(counts.bomUser).toBe(1);
-    expect(container.querySelector('tr[data-plm-bom-row="5011000099"]')).toBeTruthy();
-    expect(container.querySelector('tr[data-plm-bom-row="5011000001"]')).toBeNull();
+    expect(container.querySelector('[data-plm-bom-row="5011000099"]')).toBeTruthy();
+    expect(container.querySelector('[data-plm-bom-row="5011000001"]')).toBeNull();
   });
 
   it('PR #21 P2-5: QualityIssuesTab and RtmTab distinguish truly empty lists from zero-match filter results', () => {

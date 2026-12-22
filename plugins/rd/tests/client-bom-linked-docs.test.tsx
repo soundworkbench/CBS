@@ -170,7 +170,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     );
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
     });
 
     // 1050 unique SAPs -> 3 chunks: 500 + 500 + 50
@@ -230,7 +230,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     );
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
     });
 
     // Chunk 1 succeeded entries MUST be preserved (never wiped to {})
@@ -250,7 +250,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     fireEvent.click(retryBtn!);
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
     });
 
     // 3rd call should only request the 50 unverified SAPs
@@ -289,7 +289,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     );
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
     });
 
     for (const sap of ['FERT-403', 'ROH-403']) {
@@ -333,7 +333,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     );
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
     });
 
     const cleanCell = container.querySelector('[data-plm-bom-docs-cell="SAP-CLEAN"]');
@@ -402,7 +402,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     );
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
     });
 
     // Late stale response from BOM-A arrives with an Ex-lock — MUST be ignored
@@ -474,7 +474,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     const { container, rerender } = render(<PlmBomTree {...commonProps} viewMode="tree" />);
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
     });
     expect(container.querySelector('[data-plm-bom-docs-cell="SAP-LOCKED"] [data-plm-ex-lock="true"]')).toBeTruthy();
     expect(container.querySelector('[data-plm-bom-docs-cell="SAP-STEP"] [data-plm-linked-docs="SAP-STEP"]')).toBeTruthy();
@@ -485,7 +485,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     rerender(<PlmBomTree {...commonProps} viewMode="tree" />);
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
     });
 
     for (const sap of ['SAP-LOCKED', 'SAP-STEP']) {
@@ -541,7 +541,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     );
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
     });
     expect(container.querySelector('[data-plm-bom-docs-cell="REV-0001"] [data-plm-ex-lock="true"]')).toBeTruthy();
 
@@ -551,7 +551,7 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     fireEvent.click(retryBtn!);
 
     await waitFor(() => {
-      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+      expect(container.querySelector('[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
     });
 
     const cell0001 = container.querySelector('[data-plm-bom-docs-cell="REV-0001"]');
