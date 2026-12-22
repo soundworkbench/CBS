@@ -47,3 +47,16 @@ export {
   type FeishuCardDrawerApi,
   type FeishuCardDrawerProps,
 } from './FeishuCardDrawer.js';
+export {
+  FormalReviewFlowPanel,
+  type FormalReviewFlowApi,
+  type FormalReviewFlowPanelProps,
+  type FormalReviewStepId,
+} from './FormalReviewFlowPanel.js';
+export {
+  FormalReviewSignoffPanel,
+  aggregateCriterionVerdict,
+  FORMAL_REVIEW_VERDICT_META,
+  FORMAL_REVIEW_VERDICT_OPTIONS,
+  type FormalReviewSignoffPanelProps,
+} from './FormalReviewSignoffPanel.js';

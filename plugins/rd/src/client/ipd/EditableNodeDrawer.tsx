@@ -11,6 +11,8 @@ import { dismissOverlayFromButton, requestOverlayDismiss } from '../ui/overlaySt
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { RefreshCw, X } from 'lucide-react';
+import { isReviewNodeKey } from '../../shared/ai-prereview/index';
+import { FormalReviewFlowPanel, type FormalReviewFlowApi } from './FormalReviewFlowPanel.js';
 import {
   IPD_MENTION_CHIPS,
   IPD_SWIMLANE_LABELS,
@@ -60,7 +62,7 @@ import {
   useIpdDialogLayer,
 } from './ipdStyles.js';
 
-export interface EditableNodeDrawerApi extends NodeAgentSectionsApi {
+export interface EditableNodeDrawerApi extends NodeAgentSectionsApi, FormalReviewFlowApi {
   updateNode?: (input: UpdateWorkflowNodeInput) => Promise<UpdateWorkflowNodeResult>;
   bindDeliverable?: (input: BindNodeDeliverableInput) => Promise<BindNodeDeliverableResult>;
   togglePreReview?: (input: TogglePreReviewItemInput) => Promise<TogglePreReviewItemResult>;
@@ -149,7 +151,8 @@ export function EditableNodeDrawer({
   const { capabilities } = useWorkbenchCapabilities();
   const checklistReadonly = useHasAccessControlProvider() && !capabilities.canWriteWorkbench;
   const isReadonly = localNode?.source === 'meegle';
-  const docsReadonly = checklistReadonly || !(canEditDeliverables ?? !isReadonly) ||
+  const isCoreReview = Boolean(localNode && isReviewNodeKey(localNode.nodeKey));
+  const docsReadonly = checklistReadonly || !(canEditDeliverables ?? (!isReadonly || isCoreReview)) ||
     localNode?.isTailoredOut || localNode?.status === 'done' || localNode?.status === 'skipped';
   useIpdDialogLayer(open && !embedded, drawerRef, onClose, undefined, !isReadonly);
   const isReviewGate = localNode?.nodeType === 'gate';
@@ -528,47 +531,29 @@ export function EditableNodeDrawer({
             onOpenFeishuCard={onOpenFeishuCard}
           />
 
-          {(isReviewGate || /TR|DCP|评审|试产|发布|CDCP|PDCP|GA/i.test(localNode.name)) && (
-            <FlowNodeAiPrereviewBox
-              projectCode={localNode.projectWorkItemId}
-              projectName={localNode.projectName}
-              nodeKey={localNode.nodeKey}
-              nodeCode={localNode.code}
-              rawNodeName={localNode.name}
-              nodeTitle={localNode.name}
-              nodeStage={localNode.stageLabel}
-              apiClient={apiClient}
-            />
+          {isCoreReview && isReviewNodeKey(localNode.nodeKey) && (
+            <FormalReviewFlowPanel projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name}
+              nodeStatus={localNode.status} lockVersion={localNode.lockVersion} criteria={localNode.criteria}
+              isReadonly={checklistReadonly || localNode.isTailoredOut} apiClient={apiClient} api={api} onNodeChanged={handleRefresh} />
           )}
 
-          <NodeDeliverablesSection
-            deliverables={localNode.deliverables}
-            unboundArtifacts={unboundArtifacts}
-            isReadonly={docsReadonly}
-            isBinding={isWritingNode}
-            onBindArtifact={handleBindArtifact}
-          />
+          {(isReviewGate || /TR|DCP|评审|试产|发布|CDCP|PDCP|GA/i.test(localNode.name)) && (
+            <FlowNodeAiPrereviewBox projectCode={localNode.projectWorkItemId} projectName={localNode.projectName}
+              nodeKey={localNode.nodeKey} nodeCode={localNode.code} rawNodeName={localNode.name}
+              nodeTitle={localNode.name} nodeStage={localNode.stageLabel} apiClient={apiClient} />
+          )}
+
+          <NodeDeliverablesSection deliverables={localNode.deliverables} unboundArtifacts={unboundArtifacts}
+            isReadonly={docsReadonly} isBinding={isWritingNode} onBindArtifact={handleBindArtifact} />
           <NodeAgentSections projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name} isReadonly={isReadonly || checklistReadonly} deliverablesReadonly={docsReadonly} onDeliverableSaved={handleRefresh} api={api} onConvertFindingToIssue={onConvertFindingToIssue} />
 
-          <NodeChecklistSection
-            criteria={localNode.criteria}
-            foolproofTip={localNode.foolproofTip}
-            isReadonly={checklistReadonly}
-            isMutatingNode={isWritingNode}
-            onToggleItem={handleToggleChecklist}
-          />
+          <NodeChecklistSection criteria={localNode.criteria} foolproofTip={localNode.foolproofTip}
+            isReadonly={checklistReadonly} isMutatingNode={isWritingNode} onToggleItem={handleToggleChecklist} />
 
-          <NodeCommentsSection
-            timeline={timeline}
-            commentText={commentText}
-            isReadonly={isReadonly}
-            isPosting={isPostingComment}
-            onChangeComment={commentText => comment.update({ commentText })}
-            onInsertMention={(chipLabel) =>
-              comment.update({ commentText: `${chipLabel} ${commentText}`.trimStart() })
-            }
-            onPostComment={handlePostComment}
-          />
+          <NodeCommentsSection timeline={timeline} commentText={commentText} isReadonly={isReadonly}
+            isPosting={isPostingComment} onChangeComment={commentText => comment.update({ commentText })}
+            onInsertMention={(chipLabel) => comment.update({ commentText: `${chipLabel} ${commentText}`.trimStart() })}
+            onPostComment={handlePostComment} />
         </div>
   </>;
   if (embedded) return <section className="cry-ipd-root">{content}</section>;

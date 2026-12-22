@@ -1,5 +1,6 @@
 import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import { reviewNodeCommentId } from '../../shared/collab-ops/reviewNode';
+import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import React, { useState } from 'react';
 import {
   Sheet,
@@ -18,6 +19,7 @@ import {
 } from '../ipd/ipdClientTypes';
 import { bindIpdDeliverable, updateIpdNode } from '../ipd/ipdEngineApi';
 import type { NodeAgentSectionsApi } from '../ipd/NodeAgentSections';
+import type { FormalReviewFlowApi } from '../ipd/FormalReviewFlowPanel';
 import { errorText } from '../api/feedback';
 import { deferPanel } from '../deferPanel';
 import { RdSelect } from '../ui/RdSelect';
@@ -30,6 +32,10 @@ const NodeAgentSections = deferPanel(() =>
   import('../ipd/index').then((m) => m.NodeAgentSections),
 );
 
+const FormalReviewFlowPanel = deferPanel(() =>
+  import('../ipd/index').then((m) => m.FormalReviewFlowPanel),
+);
+
 export interface ProjectDetailNodeSheetProps {
   open: boolean;
   project: RdProject;
@@ -39,7 +45,7 @@ export interface ProjectDetailNodeSheetProps {
   canEditNode?: boolean;
   canEditDeliverables?: boolean;
   availableArtifacts?: IpdPlmCandidateArtifact[];
-  agentApi?: NodeAgentSectionsApi;
+  agentApi?: NodeAgentSectionsApi & FormalReviewFlowApi;
   onClose: () => void;
   onUpdated?: () => void | Promise<void>;
   onToast?: (msg: string) => void;
@@ -133,8 +139,10 @@ export function ProjectDetailNodeSheet({
   if (!node) return null;
 
   const synced = project.source === 'meegle' && nodeDetail?.source !== 'native';
+  const effectiveNodeKey = nodeDetail?.nodeKey ?? node.k;
+  const isCoreReview = isReviewNodeKey(effectiveNodeKey);
   const records = nodeDetail?.deliverables?.length ? nodeDetail.deliverables : undefined;
-  const docsEditable = canEditDeliverables && (nodeDetail
+  const docsEditable = (canEditDeliverables || (isCoreReview && !isReadOnly)) && (nodeDetail
     ? !nodeDetail.isTailoredOut && nodeDetail.status !== 'done' && nodeDetail.status !== 'skipped'
     : node.s !== 'finished' && node.s !== 'skipped');
   const candidates = availableArtifacts.filter(item => !records?.some(record =>
@@ -355,10 +363,33 @@ export function ProjectDetailNodeSheet({
                 value: item.artifactRefId, label: item.deliverableName,
               }))]} />
           )}
+          {open && isCoreReview && isReviewNodeKey(effectiveNodeKey) && (
+            <FormalReviewFlowPanel
+              projectId={project.id}
+              nodeKey={effectiveNodeKey}
+              nodeName={node.n}
+              nodeStatus={
+                nodeDetail?.status ??
+                (node.s === 'finished'
+                  ? 'done'
+                  : node.s === 'skipped'
+                    ? 'skipped'
+                    : node.s === 'doing'
+                      ? 'in_progress'
+                      : 'not_started')
+              }
+              lockVersion={nodeDetail?.lockVersion ?? 1}
+              criteria={nodeDetail?.criteria ?? []}
+              isReadonly={!docsEditable && (nodeDetail?.status === 'done' || nodeDetail?.status === 'skipped' || isReadOnly)}
+              api={agentApi}
+              onNodeChanged={onUpdated}
+            />
+          )}
+
           {open && (
             <NodeAgentSections
               projectId={project.id}
-              nodeKey={nodeDetail?.nodeKey ?? node.k}
+              nodeKey={effectiveNodeKey}
               nodeName={node.n}
               isReadonly={!nodeEditable || synced || project.source !== 'native'}
               deliverablesReadonly={!docsEditable}

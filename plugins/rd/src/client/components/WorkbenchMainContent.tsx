@@ -559,6 +559,8 @@ function renderPanel(props: WorkbenchMainContentProps) {
     return (
       <ReviewsView
         projectOptions={ipdOpsProjectOptions}
+        roundId={props.routeQuery?.roundId}
+        nodeKey={props.routeQuery?.nodeKey}
         onOpenProjectReview={props.onOpenProjectReview}
       />
     );
