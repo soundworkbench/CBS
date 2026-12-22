@@ -2437,6 +2437,32 @@ export async function publishVaultMergeRequest(
   };
 }
 
+function auditMatchesSpace(
+  audit: Record<string, unknown>,
+  after: Record<string, unknown>,
+  spaceKey: string | null,
+): boolean {
+  if (!spaceKey) return true;
+  const rawAfterSpace =
+    typeof after.spaceKey === 'string' && after.spaceKey.trim()
+      ? after.spaceKey.trim()
+      : typeof after.space_key === 'string' && after.space_key.trim()
+        ? after.space_key.trim()
+        : typeof after.repoKey === 'string' && after.repoKey.trim()
+          ? after.repoKey.trim()
+          : typeof after.repo_key === 'string' && after.repo_key.trim()
+            ? after.repo_key.trim()
+            : '';
+  if (rawAfterSpace) {
+    return rawAfterSpace === spaceKey;
+  }
+  const target = typeof audit.target_identifier === 'string' ? audit.target_identifier.trim() : '';
+  if (!target) return false;
+  const colonIdx = target.indexOf(':');
+  const targetSpace = colonIdx >= 0 ? target.slice(0, colonIdx).trim() : target;
+  return targetSpace === spaceKey;
+}
+
 // 11. plmVaultSecurityPosture (STRICTLY ADMIN ONLY)
 export async function getVaultSecurityPosture(
   db: Database,
@@ -2484,11 +2510,19 @@ export async function getVaultSecurityPosture(
   const legacyEncryptedCount = oids.filter((o) => Boolean(o.is_encrypted_legacy)).length;
   const blockedEncryptedUploads = audits.filter((a) => {
     const after = parseJsonMap<Record<string, unknown>>(a.after_json, {});
-    return after.action === 'plmVaultCommitFile' && after.reason === 'encrypted_header_blocked';
+    return (
+      after.action === 'plmVaultCommitFile' &&
+      after.reason === 'encrypted_header_blocked' &&
+      auditMatchesSpace(a, after, spaceKey)
+    );
   }).length;
   const blockedCrossPackageOids = audits.filter((a) => {
     const after = parseJsonMap<Record<string, unknown>>(a.after_json, {});
-    return after.action === 'plmVaultOidAccess' && after.reason === 'cross_package_oid_denied';
+    return (
+      after.action === 'plmVaultOidAccess' &&
+      after.reason === 'cross_package_oid_denied' &&
+      auditMatchesSpace(a, after, spaceKey)
+    );
   }).length;
 
   await appendGitVaultAudit(

@@ -209,8 +209,8 @@ export function swrWarmAction<T>(
 
 type WarmSpec = [key: string, action: string, params?: Record<string, unknown>, fin?: boolean];
 export const WARM_MAP: Record<string, WarmSpec[]> = {
-  '/plm': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
-  '/plm/biz/overview': [['biz:overview', 'bizOverviewSummary'], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
+  '/plm': [['biz:overview', 'bizOverviewSummary', undefined, true], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
+  '/plm/biz/overview': [['biz:overview', 'bizOverviewSummary', undefined, true], ['biz:gaps:all', 'dataGapRegistryList'], ['product:catalog', 'productCatalogList']],
   '/plm/biz/products': [['product:catalog', 'productCatalogList'], ['product:versions', 'productVersionsList']],
   '/plm/plan/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
   '/plm/insights': [['insights:recs:ALL:open:', 'insightRecsList', { status: 'open' }], ['insights:sync-status', 'insightSyncStatus']],
