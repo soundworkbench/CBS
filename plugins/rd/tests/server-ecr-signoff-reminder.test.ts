@@ -7,6 +7,7 @@ import { notification, serverNotifications, type DeliveryReceipt, type Notificat
 import { notificationBindings } from '../../workbench-shell/src/shared/server-registry';
 import { signoffActions } from '../src/server/plm/signoff-actions';
 import { hasRdAccount, isSignoffSession } from '../src/server/plm/signoff-access';
+import { ensureOrgDirectory } from '../src/server/plm/org-directory';
 import { nextReminderDelay, reminderSettings, runReminders, saveRule, scheduleReminders } from '../src/server/plm/signoff-reminders';
 
 function fixture() {
@@ -68,6 +69,68 @@ function fixture() {
 
 const decision = { ecrNo: 'ECR-1', nodeId: 'n1', decision: 'approved', comment: '已核对' };
 describe('personal ECR signoff', () => {
+  it('opens and signs by the exact assigned account before directory linking, rechecking employment on write', async () => {
+    const { state, db, node, directory, call, models, audit } = fixture();
+    delete state.feishuOidcSignoff;
+    Object.assign(node, { assigneeUserId: 8 });
+    const pg = new PGlite();
+    try {
+      db.sequelize.query = async (sql: string, { bind, transaction = pg }: any = {}) =>
+        [(await transaction.query(sql, bind)).rows];
+      db.sequelize.transaction = pg.transaction.bind(pg);
+      await ensureOrgDirectory(db);
+      const view = async () => (await call('plmEcrSignoffSummary')).body.data.reviewNodes;
+      expect(await view()).toMatchObject([{ mine: true }, { mine: false }]);
+      await pg.query(`INSERT INTO rd_org_directory_members (member_key, display_name, department_name, active)
+        VALUES ($1, $2, '质量', true)`, [directory.member_key, directory.display_name]);
+      expect(await view()).toMatchObject([{ mine: true }, { mine: false }]);
+      await pg.exec('UPDATE rd_org_directory_members SET active=false');
+      expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
+      expect((await call('plmEcrSignoffSummary')).status).toBe(403);
+      await pg.exec("UPDATE rd_org_directory_members SET active=true, linked_user_id='9'");
+      expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
+      expect((await call('plmEcrSignoffSummary')).status).toBe(403);
+      expect(models.rd_plm_ecrs.update).not.toHaveBeenCalled();
+      expect(audit).toHaveLength(0);
+      await pg.exec('UPDATE rd_org_directory_members SET linked_user_id=NULL');
+      expect((await call('plmEcrSignoffDecision', decision)).body.data).toEqual({ ok: true });
+      expect(await view()).toMatchObject([{ mine: true, status: 'approved' }, { mine: false }]);
+      expect(audit).toMatchObject([{ actor_user_id: '8' }]);
+    } finally {
+      await pg.close();
+    }
+  });
+  it('resolves a member-only assignment by the unique verified digest and rejects ambiguous results', async () => {
+    const { db, directory, call, audit, transaction } = fixture();
+    const matches = [directory, { ...directory }];
+    db.sequelize.query = vi.fn(async (_sql: string, { bind }: any) =>
+      [bind[0] === directory.member_key ? matches : []]);
+    expect((await call('plmEcrSignoffSummary')).status).toBe(403);
+    expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
+    expect(audit).toHaveLength(0);
+    matches.pop();
+    expect((await call('plmEcrSignoffSummary')).body.data.reviewNodes[0].mine).toBe(true);
+    expect((await call('plmEcrSignoffDecision', decision)).body.data).toEqual({ ok: true });
+    expect(db.sequelize.query).toHaveBeenCalledWith(expect.stringContaining('FOR SHARE'),
+      { bind: [directory.member_key], transaction });
+  });
+  it.each([{ disabled: true }, { status: 'locked' }, { isActive: false }, { id: '08' }])(
+    'rejects disabled or unrelated accounts even for a direct assignment (%j)', async fields => {
+      const { state, node, call, audit } = fixture();
+      delete state.feishuOidcSignoff;
+      Object.assign(state.currentUser, fields);
+      Object.assign(node, { assigneeUserId: '8' });
+      expect((await call('plmEcrSignoffSummary')).status).toBe(403);
+      expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
+      expect(audit).toHaveLength(0);
+    });
+  it('rejects a conflicting explicit account even with the correct verified member key', async () => {
+    const { node, call, audit } = fixture();
+    Object.assign(node, { assigneeUserId: '9' });
+    expect((await call('plmEcrSignoffSummary')).status).toBe(403);
+    expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
+    expect(audit).toHaveLength(0);
+  });
   it('limits the host OIDC identity to its own pending and signed node and strips identifiers', async () => {
     const { db, state, call, models, transaction } = fixture();
     expect(await isSignoffSession({ state } as any, db)).toBe(true);
@@ -111,9 +174,13 @@ describe('personal ECR signoff', () => {
     expect((await call('plmEcrSignoffDecision', decision)).status).toBe(403);
   });
   it.each(['applicant_user_id', 'submitted_by_user_id'] as const)('enforces SoD for %s', async field => {
-    const { call, row, audit } = fixture();
+    const { call, row, audit, state, node, models } = fixture();
     row[field] = '8';
     expect((await call('plmEcrSignoffDecision', decision)).body.code).toBe('SOD_VIOLATION');
+    delete state.feishuOidcSignoff;
+    Object.assign(node, { assigneeUserId: '8' });
+    expect(await call('plmEcrSignoffDecision', decision)).toMatchObject({ status: 403, body: { code: 'SOD_VIOLATION' } });
+    expect(models.rd_plm_ecrs.update).not.toHaveBeenCalled();
     expect(audit).toHaveLength(0);
   });
 });

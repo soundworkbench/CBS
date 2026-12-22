@@ -18,7 +18,7 @@ import { EcrHistoricalImportSchema, EcrNodeSignoffSchema, EcrNotifyDispatchSchem
 
 import { mapEcrRow } from './ecr-mapper';
 import { prepareDepartmentNotice, type NotificationApp } from './ecr-department-notice';
-import { forbidden, ownsNode, signerDirectory, type PersonalActor } from './signoff-access';
+import { forbidden, ownedSignoffNodes, type PersonalActor } from './signoff-access';
 // ==================== JL-QA-005 V1.5 Electronic Signoff, Notify Preview & Historical Import ====================
 
 export async function signoffEcrReviewNode(
@@ -52,10 +52,11 @@ export async function signoffEcrReviewNode(
     const ecr = mapEcrRow(plain);
     const personal = options.personal;
     if (personal) {
-      const directory = await signerDirectory(db, personal, transaction);
       const node = ecr.reviewNodes?.find(n => n.nodeId === nodeId);
       if (personal.userId !== actor.userId || ecr.isHistoricalImport || !node ||
-          !ownsNode(node, personal, directory) || (node.status === 'pending' && ecr.status !== 'in_review')) forbidden();
+          (node.status === 'pending' && ecr.status !== 'in_review')) forbidden();
+      const { directory, mine } = await ownedSignoffNodes(db, personal, [node], transaction);
+      if (!mine.length) forbidden();
       if (directory) actor = { ...actor, name: directory.name };
     }
 
