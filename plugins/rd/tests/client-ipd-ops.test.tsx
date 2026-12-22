@@ -483,7 +483,8 @@ describe('TasksWbsView', () => {
     });
     const drawer = container.querySelector('[data-ipd-ops-drawer="task"]')!;
     expect(drawer).toBeTruthy();
-    expect(drawer.querySelector('[data-sheet-header-variant="ghost-b"]')).toBeTruthy();
+    expect(drawer.getAttribute('data-slot')).toBe('detail-drawer');
+    expect(drawer.querySelector('[data-slot="detail-drawer-chrome"]')).toBeTruthy();
     expect(drawer.querySelector('[data-task-readonly-hint="true"]')).toBeTruthy();
     expect(drawer.textContent).toContain('任务详情 TSK-2026-001');
     expect(drawer.querySelector('button[type="submit"]')).toBeNull();
