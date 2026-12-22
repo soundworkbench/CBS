@@ -1,0 +1,5 @@
+.sw-crm-root {
+  min-height: 100%;
+  color: var(--foreground, var(--sw-text));
+  background: var(--background, var(--sw-surface));
+}
