@@ -461,10 +461,20 @@ describe('TasksWbsView', () => {
     const treeCells = Array.from(container.querySelectorAll<HTMLTableCellElement>('td.tree-cell'));
     expect(treeCells.length).toBeGreaterThanOrEqual(2);
     expect(treeCells[0]!.style.paddingLeft).toBe('0px');
-    expect(container.querySelector('.tree-guides')).toBeTruthy();
+    expect(container.querySelectorAll('.tree-guides, .tree-guide-pass, .tree-guide-elbow, .tree-guide-stem')).toHaveLength(0);
     const parentPad = parseFloat(treeCells[0]!.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
     const childPad = parseFloat(treeCells[1]!.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
     expect(childPad).toBeGreaterThan(parentPad);
+    const toggleBtn = container.querySelector<HTMLButtonElement>('[data-task-toggle="TSK-2026-001"]')!;
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
+    act(() => {
+      fireEvent.click(toggleBtn);
+    });
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    act(() => {
+      fireEvent.click(toggleBtn);
+    });
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('true');
 
     // Whole-row click in readOnly mode opens read-only Scheme B drawer
     const parentRow = container.querySelector('[data-task-row="TSK-2026-001"]')!.closest('tr')!;
