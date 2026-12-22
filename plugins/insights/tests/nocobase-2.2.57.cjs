@@ -20,7 +20,7 @@ async function main() {
     }
     const module = { exports: {} };
     runInNewContext(readFileSync(0, 'utf8'), {
-      module, exports: module.exports, process: { env: {} },
+      module, exports: module.exports, structuredClone, process: { env: {} },
       require(name) {
         if (name === '@nocobase/server') return { Plugin };
         assert.ok(['node:crypto', 'node:async_hooks', 'node:stream'].includes(name));

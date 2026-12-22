@@ -1,4 +1,5 @@
 export { PluginInsightsWorkbenchServer, default } from './plugin';
+export { INSIGHTS_BLUEPRINT_SPEC } from './blueprint';
 export * from './collections';
 export * from './sync/contracts';
 export * from './sync/pii-sanitizer';

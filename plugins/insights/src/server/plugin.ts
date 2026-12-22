@@ -1,4 +1,6 @@
 import { Plugin } from '@nocobase/server';
+import { serverBlueprintRegistry } from '../../../workbench-shell/src/shared/server-registry';
+import { INSIGHTS_BLUEPRINT_SPEC } from './blueprint';
 import { EMPLOYEE_TABLES, INSIGHTS_COLLECTIONS, READONLY_COLLECTION_NAMES } from './collections';
 import { NativeSyncStorage, type NativeDatabase } from './sync/native-storage';
 import { InsightsSyncEngine } from './sync/sync-engine';
@@ -71,6 +73,7 @@ export async function enforceNativeWriteBoundary(ctx: NativeActionContext, next:
 
 export class PluginInsightsWorkbenchServer extends Plugin {
   private unregisterWorkbench?: () => void;
+  private unregisterBlueprint?: () => void;
   private unregisterMcp?: () => void;
   private readonly syncScheduler = new InsightsSyncScheduler(() => this.createSyncEngine());
 
@@ -105,15 +108,20 @@ export class PluginInsightsWorkbenchServer extends Plugin {
     const unregister = serverMcpRegistry(this.app).register(provider);
     try {
       this.unregisterWorkbench = registerInsightsWorkbench(this.app.resourceManager, data);
+      this.unregisterBlueprint = serverBlueprintRegistry(this.app).register(INSIGHTS_BLUEPRINT_SPEC);
       this.unregisterMcp = unregister;
     } catch (error) {
       unregister();
+      this.unregisterWorkbench?.();
+      this.unregisterWorkbench = undefined;
       throw error;
     }
   }
 
   async afterDisable() {
     this.syncScheduler.stop();
+    this.unregisterBlueprint?.();
+    this.unregisterBlueprint = undefined;
     this.unregisterMcp?.();
     this.unregisterMcp = undefined;
     const unregister = this.unregisterWorkbench;
