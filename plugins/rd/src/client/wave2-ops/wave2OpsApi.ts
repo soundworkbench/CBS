@@ -1,5 +1,6 @@
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders } from '../part-selector/partSelectorApi';
 import { useEffect } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
@@ -93,49 +94,11 @@ export function useWave2OpsAuth(
 }
 
 function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const authApi = (
-    activeWave2Client as unknown as {
-      auth?: {
-        getToken?: () => string;
-        authenticator?: string;
-        getAuthenticator?: () => string;
-      };
-    } | null
-  )?.auth;
-
-  try {
-    const token = authApi?.getToken?.();
-    if (typeof token === 'string' && token.trim()) {
-      headers.Authorization = `Bearer ${token.trim()}`;
-    }
-    const authenticator = authApi?.getAuthenticator?.() ?? authApi?.authenticator;
-    if (typeof authenticator === 'string' && authenticator.trim()) {
-      headers['X-Authenticator'] = authenticator.trim();
-    }
-  } catch {
-    // ignore
-  }
-
-  if (typeof window !== 'undefined' && window.localStorage) {
-    if (!headers.Authorization) {
-      const storedToken = window.localStorage.getItem('NOCOBASE_TOKEN');
-      if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
-    }
-    if (!headers['X-Authenticator']) {
-      const storedAuth = window.localStorage.getItem('NOCOBASE_AUTH');
-      if (storedAuth) headers['X-Authenticator'] = storedAuth;
-    }
-    const role = window.localStorage.getItem('NOCOBASE_ROLE');
-    if (role) headers['X-Role'] = role;
-
-    const locale =
-      window.localStorage.getItem('NOCOBASE_LOCALE') ||
-      (typeof navigator !== 'undefined' ? navigator.language : '');
-    if (locale) headers['X-Locale'] = locale;
-  }
-
-  return headers;
+  return buildAuthHeaders(activeWave2Client, {
+    authenticator: true,
+    role: 'storage',
+    locale: true,
+  });
 }
 
 function unwrapResponseData<T>(payload: unknown): T {

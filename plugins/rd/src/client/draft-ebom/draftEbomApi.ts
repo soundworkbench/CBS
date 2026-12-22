@@ -1,5 +1,6 @@
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders } from '../part-selector/partSelectorApi';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
@@ -75,31 +76,7 @@ export function setDraftEbomApiClient(client: APIClientLike | null): void {
 }
 
 function getAuthHeaders(client?: APIClientLike | null): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const source = client ?? activeClient;
-  try {
-    const token = source?.auth?.getToken?.();
-    if (typeof token === 'string' && token.trim()) {
-      headers.Authorization = `Bearer ${token.trim()}`;
-    }
-    const role = source?.auth?.getRole?.();
-    if (typeof role === 'string' && role.trim()) {
-      headers['X-Role'] = role.trim();
-    }
-  } catch {
-    // ignore auth accessor errors in standalone mode
-  }
-  if (typeof window !== 'undefined' && window.localStorage) {
-    if (!headers.Authorization) {
-      const storedToken = window.localStorage.getItem('NOCOBASE_TOKEN');
-      if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
-    }
-    if (!headers['X-Role']) {
-      const storedRole = window.localStorage.getItem('NOCOBASE_ROLE');
-      if (storedRole) headers['X-Role'] = storedRole;
-    }
-  }
-  return headers;
+  return buildAuthHeaders(client ?? activeClient, { role: 'client-and-storage' });
 }
 
 function unwrapResponseData<T>(payload: unknown): T {

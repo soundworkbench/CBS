@@ -1,5 +1,6 @@
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders } from '../part-selector/partSelectorApi';
 import type { APIClientLike } from '@nocobase/client';
 import type {
   IpdIssueCreateInput,
@@ -61,24 +62,7 @@ export function setIpdOpsApiClient(client: APIClientLike | null): void {
 }
 
 function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  try {
-    const token = (activeIpdOpsClient as any)?.auth?.getToken?.();
-    if (typeof token === 'string' && token.trim()) {
-      headers.Authorization = `Bearer ${token.trim()}`;
-    }
-  } catch {
-    // ignore
-  }
-  if (typeof window !== 'undefined' && window.localStorage) {
-    if (!headers.Authorization) {
-      const storedToken = window.localStorage.getItem('NOCOBASE_TOKEN');
-      if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
-    }
-    const role = window.localStorage.getItem('NOCOBASE_ROLE');
-    if (role) headers['X-Role'] = role;
-  }
-  return headers;
+  return buildAuthHeaders(activeIpdOpsClient, { role: 'storage' });
 }
 
 function unwrapResponseData<T>(payload: unknown): T {

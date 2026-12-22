@@ -1,5 +1,6 @@
 import { canceled } from '../api/feedback';
 import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders } from '../part-selector/partSelectorApi';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
@@ -56,21 +57,7 @@ export function setWave4ReadinessApiClient(client: APIClientLike | null): void {
 }
 
 function getAuthHeaders(client?: APIClientLike | null): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const source = client ?? activeClient;
-  try {
-    const token = source?.auth?.getToken?.();
-    if (typeof token === 'string' && token.trim()) {
-      headers.Authorization = `Bearer ${token.trim()}`;
-    }
-  } catch {
-    // ignore auth accessor errors in standalone mode
-  }
-  if (typeof window !== 'undefined' && window.localStorage && !headers.Authorization) {
-    const storedToken = window.localStorage.getItem('NOCOBASE_TOKEN');
-    if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
-  }
-  return headers;
+  return buildAuthHeaders(client ?? activeClient);
 }
 
 function unwrapResponseData<T>(payload: unknown): T {
