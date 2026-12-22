@@ -17,9 +17,15 @@ import {
   isSafeBlueprintImageUrl,
   isSafeExternalHttpsUrl,
   summarizeBlueprintMetrics,
+  type BlueprintArchitectureSpec,
   type BlueprintFeatureNode,
+  type BlueprintStateMachineSpec,
   type BlueprintWorkbenchSpec,
 } from '../src/blueprint'
+import { layoutArchitecture } from '../src/blueprint/architecture-layout'
+import { fitHeadline, fitNames, fitText, textWidth } from '../src/blueprint/diagram-geometry'
+import { toHexColor } from '../src/blueprint/export-svg'
+import { layoutStateFlow } from '../src/blueprint/state-layout'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -1714,5 +1720,311 @@ describe('SystemBlueprintView & Gate Logic', () => {
       await user.keyboard('{Escape}')
       expect(cells()).toEqual(before)
     })
+  })
+})
+
+type Box = { x: number; y: number; w: number; h: number }
+const inside = (inner: Box, outer: Box) =>
+  inner.x >= outer.x - 0.01 && inner.y >= outer.y - 0.01 &&
+  inner.x + inner.w <= outer.x + outer.w + 0.01 && inner.y + inner.h <= outer.y + outer.h + 0.01
+const apart = (a: Box, b: Box) =>
+  a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01
+
+const MODULE_NAMES = [
+  '看板', 'createRestGuardMiddleware', '内网源码构建 Runner 容器', 'viewerV1 cache isolation',
+  '审计', '联合索引（<= 55 字节）', 'DOC_RELEASED 监听与补拉', '一个长到需要折行才能完整显示的模块名称',
+]
+
+function buildArchitecture(layers: number, modules: number, boundaries: number, guards: number): BlueprintArchitectureSpec {
+  return {
+    layers: Array.from({ length: layers }, (_, index) => ({
+      id: `layer-${index}`,
+      name: index === layers - 1 ? '数据存储' : ['统一入口', 'Fail-Closed 服务与权限守卫层', '领域服务'][index % 3]!,
+      responsibility: `职责说明 ${index}`,
+      components: MODULE_NAMES.slice(0, modules),
+    })),
+    dataBoundaries: Array.from({ length: boundaries }, (_, index) => ({
+      id: `record-${index}`, objectName: `记录 ${index}`, singleSourceOfTruth: '主数据集合（含历史版本与归档）',
+      readonlyConsumers: ['检索', '分析平台', '共享外壳的统一搜索与待办聚合'], contract: `约定 ${index}`,
+    })),
+    permissionMatrix: { rows: [], securityGuards: Array.from({ length: guards }, (_, index) => `护栏 ${index}：每次读写都核验当前成员的有效授权，拒绝时清空响应`) },
+  }
+}
+
+describe('architecture diagram layout', () => {
+  const shapes = [[1, 0, 0, 0], [2, 2, 0, 0], [2, 8, 8, 8], [4, 3, 2, 4], [5, 4, 2, 4], [6, 8, 8, 8], [4, 5, 0, 4], [3, 3, 4, 0]] as const
+
+  it.each([285, 520, 700, 860, 1138, 1520])('keeps every block apart and inside the drawing at %i pixels', width => {
+    for (const [layers, modules, boundaries, guards] of shapes) {
+      const layout = layoutArchitecture(buildArchitecture(layers, modules, boundaries, guards), width)!
+      const page = { x: 0, y: 0, w: layout.width, h: layout.height }
+      const panels = [layout.guards?.box, layout.data?.box].filter(box => box !== undefined)
+      const blocks = [...layout.layers.map(layer => layer.box), ...panels]
+      blocks.forEach((box, index) => {
+        expect(inside(box, page)).toBe(true)
+        for (const other of blocks.slice(index + 1)) expect(apart(box, other)).toBe(true)
+      })
+      const groups = [
+        ...layout.layers.map(layer => ({ box: layer.box, items: layer.modules.map(module => module.box) })),
+        ...[layout.guards, layout.data].filter(panel => panel !== null).map(panel => ({ box: panel.box, items: panel.items.map(item => item.box) })),
+      ]
+      for (const { box, items } of groups) {
+        items.forEach((item, index) => {
+          expect(inside(item, box)).toBe(true)
+          for (const other of items.slice(index + 1)) expect(apart(item, other)).toBe(true)
+        })
+      }
+      expect(layout.layers.flatMap(layer => layer.modules)).toHaveLength(layers * modules)
+      expect(layout.data?.items ?? []).toHaveLength(boundaries)
+      expect(layout.guards?.items ?? []).toHaveLength(guards)
+      expect(layout.flows).toHaveLength(layers - 1)
+    }
+  })
+
+  it('fits each module name into its own block, and shows names in full where they can be', () => {
+    for (const width of [860, 1138, 1520]) {
+      const layout = layoutArchitecture(buildArchitecture(4, 8, 2, 4), width)!
+      for (const module of layout.layers.flatMap(layer => layer.modules)) {
+        expect(module.label.shortened).toBe(false)
+        expect(module.label.lines.join('').replace(/\s/g, '')).toBe(module.name.replace(/\s/g, ''))
+        for (const line of module.label.lines) expect(textWidth(line, 13)).toBeLessThanOrEqual(module.box.w - 20)
+      }
+    }
+  })
+
+  it('gives the stack about seven tenths of the width and moves the panels below it on a narrow screen', () => {
+    const wide = layoutArchitecture(buildArchitecture(4, 3, 2, 4), 1138)!
+    expect(wide.rail).toBe('right')
+    expect(wide.layers[0]!.box.w / wide.width).toBeGreaterThan(0.66)
+    expect(wide.layers[0]!.box.w / wide.width).toBeLessThan(0.74)
+    expect(wide.height).toBe(Math.max(...wide.layers.map(layer => layer.box.y + layer.box.h)))
+
+    const narrow = layoutArchitecture(buildArchitecture(4, 3, 2, 4), 390)!
+    expect(narrow.rail).toBe('below')
+    expect(narrow.guards!.box.y).toBeGreaterThan(narrow.layers[3]!.box.y)
+
+    const alone = layoutArchitecture(buildArchitecture(4, 3, 0, 0), 1138)!
+    expect(alone.rail).toBe('none')
+    expect(alone.layers[0]!.box.w).toBe(alone.width)
+  })
+
+  it('has nothing to draw without layers', () => {
+    expect(layoutArchitecture(undefined, 1000)).toBeNull()
+    expect(layoutArchitecture({ layers: [] }, 1000)).toBeNull()
+  })
+})
+
+describe('text fitting', () => {
+  it('breaks code names at their humps and keeps closing punctuation with its word', () => {
+    expect(fitText('createWorkbenchActions', 120, 13, 2).lines).toEqual(['createWorkbench', 'Actions'])
+    for (const line of fitText('校验、职责分离检查与单事务审计落库。', 90, 13, 4).lines) expect(line).not.toMatch(/^[，。、）]/)
+  })
+
+  it('marks what it had to cut', () => {
+    const cut = fitText('这是一段在两行之内无论如何也放不下的说明文字', 60, 13, 2)
+    expect(cut.shortened).toBe(true)
+    expect(cut.lines).toHaveLength(2)
+    expect(cut.lines[1]).toMatch(/…$/)
+    expect(fitHeadline('实时查库守卫：每次敏感读写均实时核验数据库授权，角色撤销立即失效。', 120, 13, 2).lines.join('')).toBe('实时查库守卫')
+    expect(fitNames(['检索', '分析平台', '共享外壳的统一搜索'], 120, 12).lines).toEqual(['检索 等 3 处'])
+  })
+})
+
+describe('state flow layout', () => {
+  const states = (count: number) => Array.from({ length: count }, (_, index) => `状态${index}`)
+  const machine = (count: number, pairs: [number, number][]): BlueprintStateMachineSpec => ({
+    id: 'machine', objectName: '单据', states: states(count), invariants: [],
+    transitions: pairs.map(([from, to]) => ({ from: `状态${from}`, to: `状态${to}`, trigger: '触发', guard: '条件' })),
+  })
+  const samples = [
+    machine(4, [[0, 1], [1, 2], [2, 3]]),
+    machine(7, [[0, 1], [0, 2], [2, 0], [0, 3], [0, 4], [0, 5], [0, 6], [3, 0], [4, 0], [1, 0]]),
+    machine(7, [0, 1, 2, 3, 4, 5].flatMap((stage): [number, number][] => [[stage, 6], [6, stage]])),
+    machine(12, [[0, 1], [2, 0], [3, 9], [9, 3], [7, 8], [8, 1], [11, 0], [4, 11]]),
+    machine(3, []),
+  ]
+
+  it.each([240, 480, 760, 1106])('routes every transition around the states at %i pixels', width => {
+    for (const sample of samples) {
+      const layout = layoutStateFlow(sample, width)!
+      layout.states.forEach((state, index) => {
+        expect(inside(state.box, { x: 0, y: 0, w: layout.width, h: layout.height })).toBe(true)
+        for (const other of layout.states.slice(index + 1)) expect(apart(state.box, other.box)).toBe(true)
+      })
+      expect(layout.edges.filter(edge => edge.transition !== null)).toHaveLength(sample.transitions.length)
+      for (const edge of layout.edges) {
+        edge.points.slice(1).forEach((point, index) => {
+          const previous = edge.points[index]!
+          expect(previous.x === point.x || previous.y === point.y).toBe(true)
+          const line = { x: Math.min(previous.x, point.x), y: Math.min(previous.y, point.y), w: Math.abs(previous.x - point.x), h: Math.abs(previous.y - point.y) }
+          expect(inside(line, { x: 0, y: 0, w: layout.width, h: layout.height })).toBe(true)
+          for (const { box } of layout.states) expect(apart(line, box)).toBe(true)
+        })
+      }
+    }
+  })
+
+  it('draws the listed order only where no transition is declared, and never out of a final state', () => {
+    const listed = (sample: BlueprintStateMachineSpec) =>
+      layoutStateFlow(sample, 1106)!.edges.filter(edge => edge.transition === null).map(edge => [edge.from, edge.to])
+    expect(listed(machine(3, []))).toEqual([[0, 1], [1, 2]])
+    // 0 → 2 and 2 → 3 are declared, and 1 is only listed between them.
+    expect(listed(machine(5, [[0, 2], [2, 3], [0, 4]]))).toEqual([[0, 1], [1, 2]])
+    // Two outcomes with an undeclared third between them: the first outcome does not lead on.
+    expect(listed(machine(4, [[0, 1], [0, 3]]))).toEqual([])
+  })
+})
+
+describe('architecture diagram on the page', () => {
+  const open = (spec: BlueprintWorkbenchSpec = buildSampleSpec()) => {
+    const view = render(<SystemBlueprintView spec={spec} defaultTab="architecture" />)
+    const diagram = document.querySelector<HTMLElement>('[data-bp-arch-diagram="true"]')!
+    return { ...view, diagram, detail: () => diagram.querySelector('[data-bp-arch-detail]')! }
+  }
+
+  it('leads the tab with a vector drawing of every layer, module, record and guard', () => {
+    const { diagram } = open()
+    expect(document.querySelector('[data-bp-panel="architecture"]')!.firstElementChild).toBe(diagram)
+    const svg = within(diagram).getByRole('group', { name: '核心业务台系统蓝图架构图' })
+    expect(svg.tagName).toBe('svg')
+    expect(svg.getAttribute('viewBox')).toMatch(/^-1 -1 \d+ [\d.]+$/)
+    expect(svg.querySelector('foreignObject')).toBeNull()
+    expect(within(diagram).getByRole('img', { name: '从上到下依次为壳层、视觉原语层、业务台层、数据与安全底座' })).toBeTruthy()
+    expect(svg.querySelectorAll('[data-bp-arch-layer]')).toHaveLength(4)
+    expect(svg.querySelectorAll('[data-bp-arch-module]')).toHaveLength(8)
+    expect(svg.querySelectorAll('[data-bp-arch-flow]')).toHaveLength(3)
+    expect(svg.querySelectorAll('[data-bp-arch-data]')).toHaveLength(1)
+    expect(svg.querySelectorAll('[data-bp-arch-guard]')).toHaveLength(2)
+  })
+
+  it('explains a layer, a module and a record on click, and goes back on a second click', async () => {
+    const user = userEvent.setup()
+    const { diagram, detail } = open()
+    expect(detail().getAttribute('data-bp-arch-detail')).toBe('idle')
+
+    const layer = within(diagram).getByRole('button', { name: 'L1 壳层' })
+    await user.click(layer)
+    expect(layer.getAttribute('aria-pressed')).toBe('true')
+    expect(detail().textContent).toContain('宿主导航、会话与权限路由编排')
+    expect(detail().textContent).toContain('边界：不承载业务写模型')
+    expect(diagram.querySelector('[data-bp-arch-flow="1-2"]')!.getAttribute('data-state')).toBe('active')
+    expect(diagram.querySelector('[data-bp-arch-flow="3-4"]')!.getAttribute('data-state')).toBe('dimmed')
+
+    await user.click(within(diagram).getByRole('button', { name: 'ACL 策略引擎' }))
+    expect(detail().textContent).toContain('所属分层：数据与安全底座')
+    expect(layer.getAttribute('aria-pressed')).toBe('false')
+
+    const record = within(diagram).getByRole('button', { name: '立项主档' })
+    await user.click(record)
+    expect(detail().textContent).toContain('只读使用：质量复核台、总览分析台')
+    expect(detail().textContent).toContain('下游仅通过只读聚合视图消费')
+    expect(diagram.querySelector('[data-bp-arch-data-link]')!.getAttribute('data-state')).toBe('active')
+    await user.click(record)
+    expect(detail().getAttribute('data-bp-arch-detail')).toBe('idle')
+    expect(diagram.querySelector('[data-state]')).toBeNull()
+  })
+
+  it('works from the keyboard', async () => {
+    const user = userEvent.setup()
+    const { diagram, detail } = open()
+    within(diagram).getByRole('button', { name: '导出 SVG' }).focus()
+    await user.tab()
+    expect(document.activeElement).toBe(within(diagram).getByRole('button', { name: 'L1 壳层' }))
+    await user.keyboard('{Enter}')
+    expect(detail().getAttribute('data-bp-arch-detail')).toBe('selected')
+    await user.keyboard('{Escape}')
+    expect(detail().getAttribute('data-bp-arch-detail')).toBe('idle')
+    await user.tab()
+    await user.keyboard(' ')
+    expect(detail().textContent).toContain('workbench-shell')
+  })
+
+  it('opens the shared lightbox, where Escape first clears the choice and then closes', async () => {
+    const user = userEvent.setup()
+    const { diagram } = open()
+    const expand = within(diagram).getByRole('button', { name: '放大全屏' })
+    await user.click(expand)
+    const dialog = screen.getByRole('dialog', { name: '架构图预览：核心业务台系统蓝图' })
+    expect(dialog.getAttribute('data-bp-lightbox')).toBe('true')
+    await user.click(within(dialog).getByRole('button', { name: 'L2 视觉原语层' }))
+    expect(dialog.querySelector('[data-bp-arch-detail="selected"]')).not.toBeNull()
+    await user.keyboard('{Escape}')
+    expect(dialog.querySelector('[data-bp-arch-detail="idle"]')).not.toBeNull()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(expand)
+  })
+
+  it('closes the enlarged diagram when another blueprint arrives', async () => {
+    const user = userEvent.setup()
+    const { diagram, rerender } = open()
+    await user.click(within(diagram).getByRole('button', { name: '放大全屏' }))
+    rerender(<SystemBlueprintView spec={buildSampleSpec('spec-beta')} defaultTab="architecture" />)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('downloads a self-contained drawing without the current selection', async () => {
+    const user = userEvent.setup()
+    const { diagram } = open()
+    let file: Blob | undefined
+    let name = ''
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (blob: Blob) => { file = blob; return 'blob:diagram' }, revokeObjectURL: () => {} }))
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { name = this.download })
+    await user.click(within(diagram).getByRole('button', { name: 'L1 壳层' }))
+    await user.click(within(diagram).getByRole('button', { name: '导出 SVG' }))
+
+    expect(name).toBe('核心业务台系统蓝图-架构图.svg')
+    const text = await new Promise<string>(resolve => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.readAsText(file!)
+    })
+    const svg = new DOMParser().parseFromString(text, 'image/svg+xml')
+    expect(svg.querySelector('parsererror')).toBeNull()
+    expect(svg.documentElement.getAttribute('role')).toBe('img')
+    expect(svg.querySelector('title')!.textContent).toBe('核心业务台系统蓝图 架构图')
+    expect(text).toContain('workbench-kit')
+    expect(text).not.toMatch(/var\(|color-mix|class=|tabindex|data-|aria-pressed/)
+    // The page keeps its selection and gets no leftovers.
+    expect(diagram.querySelector('[data-bp-arch-detail="selected"]')).not.toBeNull()
+    expect(document.querySelectorAll('svg.sw-bp-dg[data-bp-arch-diagram-svg]')).toHaveLength(1)
+  })
+
+  it('turns every computed colour notation into hex', () => {
+    expect(toHexColor('rgb(15, 98, 254)')).toEqual({ hex: '#0f62fe', alpha: 1 })
+    expect(toHexColor('rgba(255, 255, 255, 0.08)')).toEqual({ hex: '#ffffff', alpha: 0.08 })
+    expect(toHexColor('color(srgb 1 0.5 0 / 0.5)')).toEqual({ hex: '#ff8000', alpha: 0.5 })
+    expect(toHexColor('none')).toBeNull()
+  })
+
+  it('shows a calm empty state without layers and keeps all six blocks', () => {
+    const spec = buildSampleSpec()
+    const { diagram, container } = open({ ...spec, architecture: { ...spec.architecture, layers: [] } })
+    expect(diagram.querySelector('[data-bp-arch-diagram-empty]')).not.toBeNull()
+    expect(diagram.querySelector('svg.sw-bp-dg')).toBeNull()
+    expect(within(diagram).queryByRole('button')).toBeNull()
+    expect(container.querySelectorAll('[data-bp-arch-block]')).toHaveLength(6)
+    cleanup()
+    expect(open({ ...spec, architecture: undefined }).container.querySelectorAll('[data-bp-arch-block]')).toHaveLength(6)
+  })
+
+  it('draws states with their transitions and narrows the rules to the chosen state', async () => {
+    const user = userEvent.setup()
+    const { container } = open()
+    const card = container.querySelector<HTMLElement>('.sw-bp-sm-card')!
+    const rules = () => [...card.querySelectorAll('.sw-bp-transition-path')].map(item => item.textContent)
+    expect(within(card).getByRole('group', { name: '业务单据 状态流转图' }).tagName).toBe('svg')
+    expect([...card.querySelectorAll('[data-bp-state-edge]')].map(edge => edge.getAttribute('data-bp-state-edge')))
+      .toEqual(['草稿>待审', '待审>已批准', '已批准>已归档'])
+    expect(card.querySelector('[data-bp-state-edge="已批准>已归档"]')!.hasAttribute('data-listed')).toBe(true)
+    expect(card.querySelector('[data-bp-state-edge="草稿>待审"] title')!.textContent).toContain('触发：提交审核，条件：必填契约校验通过')
+    expect(rules()).toEqual(['草稿 → 待审', '待审 → 已批准'])
+
+    await user.click(within(card).getByRole('button', { name: '草稿' }))
+    expect(rules()).toEqual(['草稿 → 待审'])
+    await user.click(within(card).getByRole('button', { name: '已归档' }))
+    expect(within(card).getByText('这个状态还没有登记变化条件。')).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(rules()).toHaveLength(2)
   })
 })
