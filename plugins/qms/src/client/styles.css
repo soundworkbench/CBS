@@ -406,9 +406,13 @@
   gap: 12px;
 }
 
-.sw-qms-root .qms-rma-board section {
+.sw-qms-root .qms-rma-lane {
+  display: grid;
   align-content: start;
-  background: var(--muted);
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--muted, var(--sw-hover));
 }
 
 .sw-qms-root .qms-rma-ticket {
