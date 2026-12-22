@@ -3,16 +3,18 @@ import type { BlueprintVerificationEvidence } from '@soundworkbench/workbench-ki
 const VERIFIED_AT = '2026-12-22';
 const GROWTH_ARTIFACT_REF = 'live-verify-growth-20261222';
 const PLANNING_ARTIFACT_REF = 'live-verify-planning-20261222';
+const PROJECTS_BATCH3A_ARTIFACT_REF = 'live-verify-projects-3a-20261222';
 const LIVE_EVIDENCE_TITLE = '三画像真机实驱与 2× 实拍验收';
 
 const GROWTH_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 经营总览（6 项 PASS；biz-overview-mcp-biz_overview_summary 保持 L1）
+  // 经营总览（7 项 PASS；biz-overview-mcp-biz_overview_summary 经统一 /mcp 复验补齐 L2）
   'biz-overview-trend': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：经营趋势图缺报周断点与轴向展示符合预期。',
   'biz-overview-actuals': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：合并口径实绩单列且不重复累计。',
   'biz-overview-retry': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：经营概况请求重试与状态恢复正常。',
   'biz-overview-check': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：三类合成角色切换后财务指标按权限隔离隐藏。',
   'biz-overview-funnel': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：交付漏斗阶段计数与下钻项目清单联动准确。',
   'biz-overview-gaps': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：数据缺口筛选与缺口详情抽屉展示完整。',
+  'biz-overview-mcp-biz_overview_summary': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 复验通过：biz_overview_summary 按角色财务权限裁剪净收入并返回受限标记。',
 
   // 产品目录（8 项 PASS；biz-products-mcp-product_version_upsert 保持 L1）
   'biz-products-tree': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：四级产品树展开与无大纲号命名展示正常。',
@@ -57,6 +59,51 @@ const PLANNING_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'plan-business-case-mcp-biz_plr_list': '2026-12-22 正式站三合成画像实驱验收通过：biz_plr_list 返回对应论证的上市后复盘清单。',
 };
 
+const PROJECTS_BATCH3A_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
+  // 项目清单（2 项 UI + 12 项 MCP PASS；projects-check 与 projects-mcp-ipd_project_update 保持 L1）
+  'projects-views': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：清单、看板与甘特图切换进出项目详情保留原视图与筛选条件。',
+  'projects-weekly': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：跨年周与历史周报快照按项目只读回看展示准确。',
+  'projects-mcp-ipd_projects_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_projects_list 按阶段与当前成员范围准确返回可见项目。',
+  'projects-mcp-ipd_project_detail': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_detail 返回完整节点、交付物及锁版本且隔离无权项目。',
+  'projects-mcp-ipd_node_update': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_update 乐观锁、幂等重放与写权限校验生效。',
+  'projects-mcp-ipd_deliverables_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_deliverables_list 按项目和节点返回交付件并隔离不可见文档。',
+  'projects-mcp-ipd_deliverable_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_deliverable_upsert 交付件写入、事件同步及冲突拦截生效。',
+  'projects-mcp-ipd_project_context_get': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_context_get 按项目与槽位读取定稿基线且跨项目隔离。',
+  'projects-mcp-ipd_project_context_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_context_upsert 按槽位递增版本并拦截过期覆盖。',
+  'projects-mcp-ipd_node_skills_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_skills_list 按流程模板与技能类型准确筛选共用节点技能。',
+  'projects-mcp-ipd_node_skill_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_skill_upsert 治理写权限校验生效并拒绝普通成员越权写入。',
+  'projects-mcp-ipd_node_task_pack_get': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_task_pack_get 汇总当前节点基线、评审要素、技能与交付件无串扰。',
+  'projects-mcp-ipd_events_poll': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_events_poll 按游标顺序返回可见未确认事件。',
+  'projects-mcp-ipd_event_ack': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_event_ack 确认事件消费记录幂等且阻断越权确认。',
+
+  // 研发任务（5 项 UI + 4 项 MCP PASS；tasks-readonly 与 tasks-mcp-ipd_task_update 保持 L1）
+  'tasks-cycle': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：并发互设父任务防环校验生效且祖先链无循环。',
+  'tasks-unscheduled': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：缺日期任务保留待排期标记且不自动补填当天日期。',
+  'tasks-tree': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：WBS 任务树层级展开、深度与子项汇总展示正常。',
+  'tasks-check': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：父任务范围校验拦截跨项目父子挂接。',
+  'tasks-gantt': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：项目排期甘特图按阶段分组折叠与无日期标识展示正常。',
+  'tasks-mcp-ipd_tasks_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_tasks_list 按项目、阶段与优先级返回任务树且隔离跨项目子项。',
+  'tasks-mcp-ipd_task_create': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_task_create 同项目子任务创建正常并拒绝跨项目父任务挂接。',
+  'tasks-mcp-ipd_requirements_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_requirements_list 按项目、来源与层级准确过滤研发需求。',
+  'tasks-mcp-ipd_requirement_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_requirement_upsert 锁版本修订生效且冲突不转为新建。',
+
+  // 项目风险（4 项 UI + 2 项 MCP PASS）
+  'risks-check': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险清单按级别与状态筛选并完整展示缓解措施与只读保护。',
+  'risks-version': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险记录并发编辑乐观锁冲突提示与防覆盖生效。',
+  'risks-matrix': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险矩阵按概率和影响分格定位高风险项且未评估项单列。',
+  'risks-convert': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：同项目风险转处置任务回链去重保护生效。',
+  'risks-mcp-ipd_risks_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_risks_list 按项目、等级与状态准确返回风险清单。',
+  'risks-mcp-ipd_risk_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_risk_upsert 缓解计划与期限修订按锁版本保护并发写入。',
+
+  // 问题缺陷（3 项 UI + 3 项 MCP PASS；issues-complaint 保持 L1）
+  'issues-ecr': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：同一问题并发转变更申请去重保护生效。',
+  'issues-unified': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：软件缺陷、硬件问题与客诉三类分流准确且排除风险记录。',
+  'issues-check': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：严重缺陷关闭前强校验根因且缺项阻断流转。',
+  'issues-mcp-ipd_issues_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issues_list 按产品、来源与严重度筛选缺陷且脱敏客诉身份。',
+  'issues-mcp-ipd_issue_create': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issue_create 登记缺陷保存复现步骤且隔离于风险台账。',
+  'issues-mcp-ipd_issue_transition': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issue_transition 按版本流转缺陷并强制校验严重缺陷根因。',
+};
+
 function buildLiveEvidences(
   summaries: Readonly<Record<string, string>>,
   artifactRef: string,
@@ -77,6 +124,7 @@ function buildLiveEvidences(
 export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvidence>> = Object.fromEntries([
   ...buildLiveEvidences(GROWTH_LIVE_SUMMARIES, GROWTH_ARTIFACT_REF),
   ...buildLiveEvidences(PLANNING_LIVE_SUMMARIES, PLANNING_ARTIFACT_REF),
+  ...buildLiveEvidences(PROJECTS_BATCH3A_LIVE_SUMMARIES, PROJECTS_BATCH3A_ARTIFACT_REF),
 ]);
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {
