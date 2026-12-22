@@ -2,9 +2,9 @@ import { locked } from '../../shared/adminConfig';
 import { useDictionary, useLedger } from '../admin-config/runtime';
 import React, { useState } from 'react';
 import { Star } from 'lucide-react';
-import type { CollectionSort } from '@soundworkbench/workbench-kit';
+import type { CollectionColumnOption, CollectionSort } from '@soundworkbench/workbench-kit';
 import {
-  Button, Checkbox, EmptyState, StatusPill, WorkbenchColumnToggle, type WorkbenchColumn,
+  Button, Checkbox, EmptyState, StatusPill, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   ariaSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton,
@@ -89,7 +89,7 @@ export function useProjectColumns(
       </button> },
     { key: 'productLine', header: '产品线', accessor: productLine, cell: row =>
       <span className="rd-product-line rd-col-nowrap">{productLine(row)}</span> },
-    { key: 'category', header: '项目类别', accessor: row => row.category, cell: row =>
+    { key: 'category', header: '项目状态', accessor: row => row.category, cell: row =>
       <StatusPill tone={categoryConfig.tone(row.category) ?? categoryTone(row.category)}>{categoryConfig.label(row.category)}</StatusPill> },
     { key: 'stage', header: '阶段', accessor: row => row.stage, cell: row => <StatusPill tone="info">{row.stage}</StatusPill> },
     { key: 'owner', header: '负责人', cell: row => <span className="rd-col-nowrap">{row.owner}</span> },
@@ -104,14 +104,12 @@ export function useProjectColumns(
       <Button size="sm" variant="ghost" className={row.risk === '延期阻塞' ? 'rd-ai-alert' : undefined}
         onClick={() => open(row.project, 'ai')}>AI 预审</Button>,
   });
-  const toggle = <WorkbenchColumnToggle columns={columns.map(c => ({
-    key: c.key, label: String(c.header), locked: locked.projects.includes(c.key),
-  }))} visibility={visibility} onChange={onChange} presets={[
-    { id: 'all', label: '全部列', visibility: {} },
-    { id: 'compact', label: '精简评审', visibility: Object.fromEntries(reviews.map(c =>
-      [c.key, all.some(row => (row.groupsByKey.get(c.stageKey)?.gates.length ?? 0) > 0)])) },
-    { id: 'core', label: '核心台账', visibility: Object.fromEntries(reviews.map(c => [c.key, false])) },
-  ]} />;
+  const allColumns: CollectionColumnOption<ProjectRow>[] = columns.map(c => ({
+    key: c.key,
+    label: String(c.header),
+    primary: c.key === 'project',
+    locked: c.key === 'project' || locked.projects.includes(c.key),
+  }));
   const visible = columns.filter(c => visibility[c.key] !== false).map(column => {
     if (column.key === 'productLine') {
       return { ...column, header: <span className="rd-product-line">{column.header}</span> };
@@ -121,7 +119,7 @@ export function useProjectColumns(
     }
     return column;
   });
-  return { toggle, columns: visible };
+  return { columns: visible, allColumns };
 }
 
 export function ProjectsListPanel({ rows, filtered, columns, selected, setSelected, sort, sortKeys, onSortChange }: {
