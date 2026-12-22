@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from '@soundworkbench/workbench-kit/patterns';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   IPD_TASK_PRIORITY_LABELS,
@@ -362,6 +362,45 @@ function TaskSelection({ node, checked, onToggleSelect }: Pick<TaskRow, 'node' |
   );
 }
 
+const TaskWbsRow = React.memo(function TaskWbsRow({
+  row,
+  readOnly,
+  visibleColumns,
+}: {
+  row: TaskRow;
+  readOnly?: boolean;
+  visibleColumns: readonly TaskColumnSpec[];
+}) {
+  const [hovered, setHovered] = useState(false);
+  return (
+    <TableRow
+      data-selected={row.checked}
+      data-hovered={hovered || undefined}
+      data-clickable="true"
+      data-wbs-outline={row.outlineNo}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={() => row.onEditTask(row.node)}
+    >
+      {!readOnly && (
+        <TableCell className="rd-col-check" onClick={(e) => e.stopPropagation()}>
+          <TaskSelection node={row.node} checked={row.checked} onToggleSelect={row.onToggleSelect} />
+        </TableCell>
+      )}
+      {visibleColumns.map((col) => (
+        <TableCell
+          key={col.id}
+          className={col.cellClassName}
+          style={col.cellStyle}
+          onClick={col.stopRowClick ? (e) => e.stopPropagation() : undefined}
+        >
+          {col.render(row)}
+        </TableCell>
+      ))}
+    </TableRow>
+  );
+});
+
 export function TaskWbsTable({
   readOnly,
   ledger,
@@ -379,8 +418,14 @@ export function TaskWbsTable({
 }: TaskWbsTableProps) {
   const types = useDictionary('task_type');
   const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
-  const ordered = ledger.order(taskColumns, true);
-  const visibleColumns = readOnly ? ordered.filter((c) => c.id !== 'actions') : ordered;
+  const visibleColumns = useMemo(() => {
+    const ordered = ledger.order(taskColumns, true);
+    return readOnly ? ordered.filter((c) => c.id !== 'actions') : ordered;
+  }, [ledger, readOnly]);
+  const typeLabelMap = useMemo(
+    () => new Map((types.items ?? []).map((item) => [item.option_code, item.label])),
+    [types.items],
+  );
   const projectNames = useMemo(
     () => new Map(projectOptions.map(({ projectId, projectName }) => [projectId, projectName])),
     [projectOptions],
@@ -397,18 +442,33 @@ export function TaskWbsTable({
     [visibleRows],
   );
 
-  const data: TaskRow[] = visibleRows.map((node, idx) => ({
-    node,
-    typeLabel: types.label(node.taskType, IPD_TASK_TYPE_LABELS[node.taskType]),
-    projectName: formatProjectDisplayName(node.projectId, projectNames.get(node.projectId)),
-    checked: selectedIds.has(node.id),
-    isCollapsed: collapsedIds.has(node.id),
-    outlineNo: outlineNos[idx] ?? String(idx + 1),
-    onToggleExpand,
-    onToggleSelect,
-    onAddSubtask,
-    onEditTask,
-  }));
+  const data: TaskRow[] = useMemo(
+    () =>
+      visibleRows.map((node, idx) => ({
+        node,
+        typeLabel: typeLabelMap.get(node.taskType) ?? IPD_TASK_TYPE_LABELS[node.taskType] ?? node.taskType,
+        projectName: formatProjectDisplayName(node.projectId, projectNames.get(node.projectId)),
+        checked: selectedIds.has(node.id),
+        isCollapsed: collapsedIds.has(node.id),
+        outlineNo: outlineNos[idx] ?? String(idx + 1),
+        onToggleExpand,
+        onToggleSelect,
+        onAddSubtask,
+        onEditTask,
+      })),
+    [
+      visibleRows,
+      typeLabelMap,
+      projectNames,
+      selectedIds,
+      collapsedIds,
+      outlineNos,
+      onToggleExpand,
+      onToggleSelect,
+      onAddSubtask,
+      onEditTask,
+    ],
+  );
 
   const colSpan = (readOnly ? 0 : 1) + visibleColumns.length;
 
@@ -424,29 +484,7 @@ export function TaskWbsTable({
   }, [data, groupBy, projectLines]);
 
   const renderTaskRow = (row: TaskRow) => (
-    <TableRow
-      key={row.node.id}
-      data-selected={row.checked}
-      data-clickable="true"
-      data-wbs-outline={row.outlineNo}
-      onClick={() => onEditTask(row.node)}
-    >
-      {!readOnly && (
-        <TableCell className="rd-col-check" onClick={(e) => e.stopPropagation()}>
-          <TaskSelection node={row.node} checked={row.checked} onToggleSelect={onToggleSelect} />
-        </TableCell>
-      )}
-      {visibleColumns.map((col) => (
-        <TableCell
-          key={col.id}
-          className={col.cellClassName}
-          style={col.cellStyle}
-          onClick={col.stopRowClick ? (e) => e.stopPropagation() : undefined}
-        >
-          {col.render(row)}
-        </TableCell>
-      ))}
-    </TableRow>
+    <TaskWbsRow key={row.node.id} row={row} readOnly={readOnly} visibleColumns={visibleColumns} />
   );
 
   return (

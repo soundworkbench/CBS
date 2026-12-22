@@ -40,6 +40,10 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
 
   const [drawingKind, setDrawingKind] = useState<DrawingDiffKind>(initialDrawingKind);
   const [candidates, setCandidates] = useState<DrawingCandidateFile[]>(initialCandidates ?? []);
+  const [candidatesKind, setCandidatesKind] = useState<DrawingDiffKind | null>(
+    initialCandidates ? initialDrawingKind : null,
+  );
+  const [candidatesLoading, setCandidatesLoading] = useState<boolean>(false);
   const [candidateQuery, setCandidateQuery] = useState<string>('');
   const [candidatePage, setCandidatePage] = useState<number>(1);
   const [candidateCursorStack, setCandidateCursorStack] = useState<Array<number | undefined>>([
@@ -72,32 +76,70 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const pairEpochRef = useRef<number>(0);
+  const candidatesReqSeqRef = useRef<number>(0);
+  const candidatesFilterRef = useRef<{
+    kind: DrawingDiffKind;
+    q: string;
+    page: number;
+    cursor: number | undefined;
+  }>({ kind: initialDrawingKind, q: '', page: 1, cursor: undefined });
+  const didInitCandidatesRef = useRef<boolean>(false);
   const skipInitialMarkupsFetchRef = useRef<boolean>(Boolean(initialMarkups));
 
   const loadCandidates = useCallback(
     async (kind: DrawingDiffKind, qStr: string, pageNum: number, cursorVal?: number) => {
+      const normalizedQ = qStr.trim();
+      const reqSeq = ++candidatesReqSeqRef.current;
+      candidatesFilterRef.current = { kind, q: normalizedQ, page: pageNum, cursor: cursorVal };
+      setCandidatesLoading(true);
+      const isStale = () => {
+        const cur = candidatesFilterRef.current;
+        return (
+          candidatesReqSeqRef.current !== reqSeq ||
+          cur.kind !== kind ||
+          cur.q !== normalizedQ ||
+          cur.page !== pageNum ||
+          cur.cursor !== cursorVal
+        );
+      };
       try {
         setErrorMsg(null);
         const res = await api.listCandidates({
           drawing_kind: kind,
-          q: qStr.trim() || undefined,
+          q: normalizedQ || undefined,
           page: pageNum,
           pageSize: CANDIDATE_PAGE_SIZE,
           ...(cursorVal !== undefined ? { cursor: cursorVal } : {}),
         });
+        if (isStale()) return;
         setCandidates(res.rows);
+        setCandidatesKind(kind);
         setCandidateTotal(res.total);
         setCandidateHasMore(Boolean(res.hasMore));
         setCandidateNextCursor(res.nextCursor ?? null);
         const accessible = res.rows.filter((c) => c.accessible);
-        if (accessible.length >= 2) {
-          setBaseFileId((prev) => prev || accessible[1]!.id);
-          setCompareFileId((prev) => prev || accessible[0]!.id);
-        } else if (accessible.length === 1) {
-          setBaseFileId((prev) => prev || accessible[0]!.id);
-        }
+        const accessibleIds = new Set(accessible.map((c) => c.id));
+        setBaseFileId((prev) =>
+          typeof prev === 'number' && accessibleIds.has(prev)
+            ? prev
+            : accessible.length >= 2
+              ? accessible[1]!.id
+              : accessible.length === 1
+                ? accessible[0]!.id
+                : '',
+        );
+        setCompareFileId((prev) =>
+          typeof prev === 'number' && accessibleIds.has(prev)
+            ? prev
+            : accessible.length >= 2
+              ? accessible[0]!.id
+              : '',
+        );
       } catch (err: any) {
+        if (isStale()) return;
         setErrorMsg(errorText(err, '加载图档候选列表失败'));
+      } finally {
+        if (!isStale()) setCandidatesLoading(false);
       }
     },
     [api],
@@ -137,10 +179,12 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
   );
 
   useEffect(() => {
+    if (didInitCandidatesRef.current) return;
+    didInitCandidatesRef.current = true;
     if (!initialCandidates) {
       void loadCandidates(drawingKind, candidateQuery, 1, undefined);
     }
-  }, [initialCandidates, drawingKind, loadCandidates]);
+  }, [initialCandidates, drawingKind, candidateQuery, loadCandidates]);
 
   useEffect(() => {
     if (skipInitialMarkupsFetchRef.current) {
@@ -225,9 +269,18 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       : null);
   const effectiveNoticeMsg = actionNotice ?? (effectiveErrorMsg ? null : derivedCompareNotice);
 
+  const canRunCompare =
+    !busy &&
+    !candidatesLoading &&
+    candidatesKind === drawingKind &&
+    typeof baseFileId === 'number' &&
+    typeof compareFileId === 'number' &&
+    Boolean(baseCandidate?.accessible) &&
+    Boolean(compareCandidate?.accessible);
+
   const handleRunCompare = async () => {
-    if (typeof baseFileId !== 'number' || typeof compareFileId !== 'number') {
-      setErrorMsg('请先选择基准版与新版两份受控图档后再启动比对');
+    if (!canRunCompare || typeof baseFileId !== 'number' || typeof compareFileId !== 'number') {
+      setErrorMsg('请先选择当前图纸类型下已确认可用的基准版与新版图档后再启动比对');
       return;
     }
     const reqBase = baseFileId;
@@ -256,6 +309,26 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
     }
   };
 
+  const runPairMutation = async <T,>(
+    task: () => Promise<T>,
+    onSuccess: (res: T) => void,
+    fallbackErr: string,
+  ) => {
+    const reqEpoch = pairEpochRef.current;
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const res = await task();
+      if (pairEpochRef.current !== reqEpoch) return;
+      onSuccess(res);
+    } catch (err: any) {
+      if (pairEpochRef.current !== reqEpoch) return;
+      setErrorMsg(errorText(err, fallbackErr));
+    } finally {
+      if (pairEpochRef.current === reqEpoch) setBusy(false);
+    }
+  };
+
   const handleCreateMarkup = async (form: {
     title: string;
     comment_text: string;
@@ -267,115 +340,69 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       setErrorMsg('请先选择基准版图档后再保存锚点批注');
       return;
     }
-    const reqEpoch = pairEpochRef.current;
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const created = await api.createMarkup({
-        base_file_id: baseFileId,
-        compare_file_id: typeof compareFileId === 'number' ? compareFileId : null,
-        drawing_kind: drawingKind,
-        page_number: draftAnchor.page_number,
-        x_ratio: draftAnchor.x_ratio,
-        y_ratio: draftAnchor.y_ratio,
-        diff_layer: form.diff_layer,
-        severity: form.severity,
-        title: form.title,
-        comment_text: form.comment_text,
-      });
-      if (pairEpochRef.current !== reqEpoch) return;
-      setMarkups((prev) => [created, ...prev]);
-      setSelectedMarkupId(created.id);
-      setDraftAnchor(null);
-      setActionNotice(`已保存审图批注 #${created.id}`);
-    } catch (err: any) {
-      if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(errorText(err, '保存审图批注失败'));
-    } finally {
-      if (pairEpochRef.current === reqEpoch) setBusy(false);
-    }
+    await runPairMutation(
+      () =>
+        api.createMarkup({
+          base_file_id: baseFileId,
+          compare_file_id: typeof compareFileId === 'number' ? compareFileId : null,
+          drawing_kind: drawingKind,
+          page_number: draftAnchor.page_number,
+          x_ratio: draftAnchor.x_ratio,
+          y_ratio: draftAnchor.y_ratio,
+          diff_layer: form.diff_layer,
+          severity: form.severity,
+          title: form.title,
+          comment_text: form.comment_text,
+        }),
+      (created) => {
+        setMarkups((prev) => [created, ...prev]);
+        setSelectedMarkupId(created.id);
+        setDraftAnchor(null);
+        setActionNotice(`已保存审图批注 #${created.id}`);
+      },
+      '保存审图批注失败',
+    );
   };
 
-  const handleToggleStatus = async (
-    markup: Drawing2dMarkupRecord,
-    nextStatus: 'open' | 'resolved',
-  ) => {
-    const reqEpoch = pairEpochRef.current;
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const updated = await api.updateMarkupStatus({
-        id: markup.id,
-        status: nextStatus,
-        expected_lock_version: markup.lock_version,
-      });
-      if (pairEpochRef.current !== reqEpoch) return;
-      setMarkups((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-      setActionNotice(
-        nextStatus === 'resolved' ? `批注 #${updated.id} 已标记解决` : `批注 #${updated.id} 已重新打开`,
-      );
-    } catch (err: any) {
-      if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(errorText(err, '更新批注状态失败'));
-    } finally {
-      if (pairEpochRef.current === reqEpoch) setBusy(false);
-    }
-  };
+  const handleToggleStatus = (markup: Drawing2dMarkupRecord, nextStatus: 'open' | 'resolved') =>
+    runPairMutation(
+      () => api.updateMarkupStatus({ id: markup.id, status: nextStatus, expected_lock_version: markup.lock_version }),
+      (updated) => {
+        setMarkups((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        setActionNotice(nextStatus === 'resolved' ? `批注 #${updated.id} 已标记解决` : `批注 #${updated.id} 已重新打开`);
+      },
+      '更新批注状态失败',
+    );
 
-  const handleConvertDefect = async (markup: Drawing2dMarkupRecord) => {
-    const reqEpoch = pairEpochRef.current;
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await api.convertMarkupToDefect({
-        id: markup.id,
-        expected_lock_version: markup.lock_version,
-        project_id: projectId,
-      });
-      if (pairEpochRef.current !== reqEpoch) return;
-      setMarkups((prev) => prev.map((m) => (m.id === res.markup.id ? res.markup : m)));
-      setActionNotice(`已一键转入缺陷单 ${res.defect_code}`);
-    } catch (err: any) {
-      if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(errorText(err, '批注转缺陷失败'));
-    } finally {
-      if (pairEpochRef.current === reqEpoch) setBusy(false);
-    }
-  };
+  const handleConvertDefect = (markup: Drawing2dMarkupRecord) =>
+    runPairMutation(
+      () => api.convertMarkupToDefect({ id: markup.id, expected_lock_version: markup.lock_version, project_id: projectId }),
+      (res) => {
+        setMarkups((prev) => prev.map((m) => (m.id === res.markup.id ? res.markup : m)));
+        setActionNotice(`已一键转入缺陷单 ${res.defect_code}`);
+      },
+      '批注转缺陷失败',
+    );
 
-  const handleConvertEcr = async (markup: Drawing2dMarkupRecord) => {
-    const reqEpoch = pairEpochRef.current;
-    setBusy(true);
-    setErrorMsg(null);
-    try {
-      const res = await api.convertMarkupToEcr({
-        id: markup.id,
-        expected_lock_version: markup.lock_version,
-      });
-      if (pairEpochRef.current !== reqEpoch) return;
-      setMarkups((prev) => prev.map((m) => (m.id === res.markup.id ? res.markup : m)));
-      const safetyTag = res.safety_impact_flag
-        ? `（涉及安规关键件，自动波及 ${res.affected_products_count} 个成品，须执行安规复测核验）`
-        : '';
-      setActionNotice(`已生成工程变更申请 ${res.ecr_no}${safetyTag}`);
-    } catch (err: any) {
-      if (pairEpochRef.current !== reqEpoch) return;
-      setErrorMsg(errorText(err, '批注转 ECR 失败'));
-    } finally {
-      if (pairEpochRef.current === reqEpoch) setBusy(false);
-    }
-  };
+  const handleConvertEcr = (markup: Drawing2dMarkupRecord) =>
+    runPairMutation(
+      () => api.convertMarkupToEcr({ id: markup.id, expected_lock_version: markup.lock_version }),
+      (res) => {
+        setMarkups((prev) => prev.map((m) => (m.id === res.markup.id ? res.markup : m)));
+        const safetyTag = res.safety_impact_flag
+          ? `（涉及安规关键件，自动波及 ${res.affected_products_count} 个成品，须执行安规复测核验）`
+          : '';
+        setActionNotice(`已生成工程变更申请 ${res.ecr_no}${safetyTag}`);
+      },
+      '批注转 ECR 失败',
+    );
 
   const baseLabel = baseCandidate
     ? `${baseCandidate.file_name} (${baseCandidate.version})`
-    : activeSummary
-      ? `${activeSummary.base_file.file_name} (${activeSummary.base_file.version})`
-      : '未选择基准版';
+    : activeSummary ? `${activeSummary.base_file.file_name} (${activeSummary.base_file.version})` : '未选择基准版';
   const compareLabel = compareCandidate
     ? `${compareCandidate.file_name} (${compareCandidate.version})`
-    : activeSummary
-      ? `${activeSummary.compare_file.file_name} (${activeSummary.compare_file.version})`
-      : '未选择新版';
+    : activeSummary ? `${activeSummary.compare_file.file_name} (${activeSummary.compare_file.version})` : '未选择新版';
 
   return (
     <div
@@ -395,14 +422,22 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
         summary={activeSummary}
         markupCount={markups.length}
         busy={busy}
+        canRunCompare={canRunCompare}
         errorMsg={effectiveErrorMsg}
         noticeMsg={effectiveNoticeMsg}
         onChangeKind={(k) => {
           setDrawingKind(k);
+          setCandidates([]);
+          setCandidatesKind(null);
+          setCandidateTotal(0);
+          setCandidateHasMore(false);
           setCandidatePage(1);
           setCandidateCursorStack([undefined]);
           setCandidateNextCursor(null);
+          setBaseFileId('');
+          setCompareFileId('');
           resetCurrentPairState();
+          void loadCandidates(k, candidateQuery, 1, undefined);
         }}
         onChangeBaseFile={(id) => {
           setBaseFileId(id);
@@ -439,13 +474,10 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
       />
 
       <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1.7fr) minmax(300px, 1fr)',
-          gap: 14,
-          alignItems: 'start',
-        }}
+        data-testid="drawing-diff-main-layout"
+        style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-start' }}
       >
+        <div style={{ flex: '1.7 1 480px', minWidth: 0, maxWidth: '100%' }}>
         <DrawingOverlayCanvas
           baseLabel={baseLabel}
           compareLabel={compareLabel}
@@ -470,7 +502,9 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
             setErrorMsg(null);
           }}
         />
+        </div>
 
+        <div style={{ flex: '1 1 300px', minWidth: 0, maxWidth: '100%' }}>
         <DrawingAnnotations
           markups={markups}
           selectedMarkupId={selectedMarkupId}
@@ -480,15 +514,11 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
           loadingMoreMarkups={loadingMoreMarkups}
           onLoadMoreMarkups={() => {
             if (typeof baseFileId === 'number') {
-              void loadMarkups(
-                baseFileId,
-                typeof compareFileId === 'number' ? compareFileId : null,
-                {
-                  append: true,
-                  page: markupPage + 1,
-                  cursor: markupNextCursor ?? undefined,
-                },
-              );
+              void loadMarkups(baseFileId, typeof compareFileId === 'number' ? compareFileId : null, {
+                append: true,
+                page: markupPage + 1,
+                cursor: markupNextCursor ?? undefined,
+              });
             }
           }}
           onSelectMarkup={(m) => {
@@ -501,6 +531,7 @@ export const DrawingDiffWorkbench: React.FC<DrawingDiffWorkbenchProps> = ({
           onConvertDefect={handleConvertDefect}
           onConvertEcr={handleConvertEcr}
         />
+        </div>
       </div>
     </div>
   );

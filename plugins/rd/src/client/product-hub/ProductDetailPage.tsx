@@ -227,6 +227,114 @@ function computeBomContentPadLeft(lvl: number | null | undefined): number {
   return BOM_TREE_BASE_LEFT + depth * BOM_TREE_INDENT_STEP;
 }
 
+interface PrecomputedBomRow {
+  row: PlmBomResponse['rows'][number];
+  rowKey: string;
+  contentPadLeft: number;
+}
+
+const ProductBomRow = React.memo(function ProductBomRow({
+  item,
+  linkedDocsStatus,
+  hasConfirmedDocEntry,
+  docInfo,
+  onJumpBom,
+}: {
+  item: PrecomputedBomRow;
+  linkedDocsStatus: DataSourceState['status'];
+  hasConfirmedDocEntry: boolean;
+  docInfo: BomLinkedDocsEntry | undefined;
+  onJumpBom: (sap: string) => void;
+}) {
+  const { row, contentPadLeft } = item;
+  const filesCount = docInfo?.files.length ?? 0;
+  const releasedCount = docInfo?.signoffSummary.releasedCount ?? 0;
+  const inSignoffCount = docInfo?.signoffSummary.inSignoffCount ?? 0;
+  const hasExLock = Boolean(docInfo?.hasActiveExLock);
+  const firstLock = docInfo?.exGuardLocks[0];
+
+  return (
+    <tr
+      data-bom-sap={row.sap}
+      data-clickable="true"
+      onClick={() => onJumpBom(row.sap)}
+    >
+      <td className="tree-cell">
+        <div
+          className="tree-content"
+          style={{ paddingLeft: `${contentPadLeft}px` }}
+        >
+          <button
+            type="button"
+            className="rd-ph-row-link rd-ph-code-mono"
+            data-jump-bom-sap={row.sap}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              onJumpBom(row.sap);
+            }}
+          >
+            <span>{row.sap}</span>
+            <ExternalLink size={11} aria-hidden="true" />
+          </button>
+        </div>
+      </td>
+      <td>{row.part?.name ?? row.note ?? '—'}</td>
+      <td>
+        {row.qty} {row.unit}
+      </td>
+      <td>
+        <div className="rd-ph-meta-chips">
+          {linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle' ? (
+            <StatusPill tone="neutral">核实中…</StatusPill>
+          ) : linkedDocsStatus === 'forbidden' ? (
+            <StatusPill tone="warn">无权查看</StatusPill>
+          ) : linkedDocsStatus === 'error' ? (
+            <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+          ) : !hasConfirmedDocEntry ? (
+            <StatusPill tone="warn">未核实</StatusPill>
+          ) : filesCount > 0 ? (
+            <>
+              <StatusPill tone="info">
+                <FileText size={11} aria-hidden="true" /> {filesCount} 份图档
+              </StatusPill>
+              {releasedCount > 0 && (
+                <StatusPill tone="ok">已签发 {releasedCount}</StatusPill>
+              )}
+              {inSignoffCount > 0 && (
+                <StatusPill tone="warn">签审中 {inSignoffCount}</StatusPill>
+              )}
+            </>
+          ) : (
+            <StatusPill tone="neutral">无图档</StatusPill>
+          )}
+        </div>
+      </td>
+      <td>
+        {linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle' ? (
+          <StatusPill tone="neutral">核实中…</StatusPill>
+        ) : linkedDocsStatus === 'forbidden' ? (
+          <StatusPill tone="warn">无权查看</StatusPill>
+        ) : linkedDocsStatus === 'error' ? (
+          <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
+        ) : !hasConfirmedDocEntry ? (
+          <StatusPill tone="warn">未核实</StatusPill>
+        ) : hasExLock ? (
+          <div className="rd-ph-meta-chips">
+            <StatusPill tone="danger">
+              <ShieldAlert size={11} aria-hidden="true" /> 防爆禁替锁
+            </StatusPill>
+            {firstLock?.certNo && (
+              <span className="rd-ph-code-mono">{firstLock.certNo}</span>
+            )}
+          </div>
+        ) : (
+          <StatusPill tone="neutral">无锁</StatusPill>
+        )}
+      </td>
+    </tr>
+  );
+});
+
 function matchesProductScope(
   haystack: readonly (string | null | undefined)[],
   tokens: readonly string[],
@@ -594,6 +702,30 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const selectedVersion: RdProductVersionRecord | null = useMemo(
     () => versions.find((v) => String(v.id) === selectedVersionId) ?? null,
     [versions, selectedVersionId],
+  );
+
+  const precomputedBomRows = useMemo<PrecomputedBomRow[]>(() => {
+    const rows = bomData?.rows ?? [];
+    return rows.map((row, idx) => ({
+      row,
+      rowKey: `${row.sap}-${idx}`,
+      contentPadLeft: computeBomContentPadLeft(row.lvl),
+    }));
+  }, [bomData]);
+
+  const handleJumpBomRow = useCallback(
+    (sap: string) => {
+      if (onNavigatePlmBom) {
+        onNavigatePlmBom({
+          bomKey: selectedVersion?.bom_key ?? bomData?.bom?.bomKey ?? null,
+          material: sap,
+          plant: selectedVersion?.bom_plant ?? bomData?.bom?.plant ?? null,
+        });
+      } else {
+        navigateToPath(`/plm/plm/bom?productId=${encodeURIComponent(sap)}`);
+      }
+    },
+    [onNavigatePlmBom, selectedVersion, bomData, navigateToPath],
   );
 
   // Tab 2: Business Case + 90d PLR (STRICTLY zero requests when !canViewBusinessFinancials)
@@ -1811,111 +1943,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {bomData.rows.map((row, idx) => {
-                          const contentPadLeft = computeBomContentPadLeft(row.lvl);
-                          const hasConfirmedDocEntry =
-                            bomLinkedDocsState.status === 'ready' &&
-                            Object.prototype.hasOwnProperty.call(bomLinkedDocs, row.sap);
-                          const docInfo = hasConfirmedDocEntry ? bomLinkedDocs[row.sap] : undefined;
-                          const filesCount = docInfo?.files.length ?? 0;
-                          const releasedCount = docInfo?.signoffSummary.releasedCount ?? 0;
-                          const inSignoffCount = docInfo?.signoffSummary.inSignoffCount ?? 0;
-                          const hasExLock = Boolean(docInfo?.hasActiveExLock);
-                          const firstLock = docInfo?.exGuardLocks[0];
-                          const handleJumpBom = () => {
-                            if (onNavigatePlmBom) {
-                              onNavigatePlmBom({
-                                bomKey: selectedVersion?.bom_key ?? bomData?.bom?.bomKey ?? null,
-                                material: row.sap,
-                                plant: selectedVersion?.bom_plant ?? bomData?.bom?.plant ?? null,
-                              });
-                            } else {
-                              navigateToPath(`/plm/plm/bom?productId=${encodeURIComponent(row.sap)}`);
-                            }
-                          };
-                          return (
-                            <tr
-                              key={`${row.sap}-${idx}`}
-                              data-bom-sap={row.sap}
-                              data-clickable="true"
-                              onClick={handleJumpBom}
-                            >
-                              <td className="tree-cell">
-                                <div
-                                  className="tree-content"
-                                  style={{ paddingLeft: `${contentPadLeft}px` }}
-                                >
-                                  <button
-                                    type="button"
-                                    className="rd-ph-row-link rd-ph-code-mono"
-                                    data-jump-bom-sap={row.sap}
-                                    onClick={(ev) => {
-                                      ev.stopPropagation();
-                                      handleJumpBom();
-                                    }}
-                                  >
-                                    <span>{row.sap}</span>
-                                    <ExternalLink size={11} aria-hidden="true" />
-                                  </button>
-                                </div>
-                              </td>
-                              <td>{row.part?.name ?? row.note ?? '—'}</td>
-                              <td>
-                                {row.qty} {row.unit}
-                              </td>
-                              <td>
-                                <div className="rd-ph-meta-chips">
-                                  {bomLinkedDocsState.status === 'loading' ||
-                                  bomLinkedDocsState.status === 'idle' ? (
-                                    <StatusPill tone="neutral">核实中…</StatusPill>
-                                  ) : bomLinkedDocsState.status === 'forbidden' ? (
-                                    <StatusPill tone="warn">无权查看</StatusPill>
-                                  ) : bomLinkedDocsState.status === 'error' ? (
-                                    <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-                                  ) : !hasConfirmedDocEntry ? (
-                                    <StatusPill tone="warn">未核实</StatusPill>
-                                  ) : filesCount > 0 ? (
-                                    <>
-                                      <StatusPill tone="info">
-                                        <FileText size={11} aria-hidden="true" /> {filesCount} 份图档
-                                      </StatusPill>
-                                      {releasedCount > 0 && (
-                                        <StatusPill tone="ok">已签发 {releasedCount}</StatusPill>
-                                      )}
-                                      {inSignoffCount > 0 && (
-                                        <StatusPill tone="warn">签审中 {inSignoffCount}</StatusPill>
-                                      )}
-                                    </>
-                                  ) : (
-                                    <StatusPill tone="neutral">无图档</StatusPill>
-                                  )}
-                                </div>
-                              </td>
-                              <td>
-                                {bomLinkedDocsState.status === 'loading' ||
-                                bomLinkedDocsState.status === 'idle' ? (
-                                  <StatusPill tone="neutral">核实中…</StatusPill>
-                                ) : bomLinkedDocsState.status === 'forbidden' ? (
-                                  <StatusPill tone="warn">无权查看</StatusPill>
-                                ) : bomLinkedDocsState.status === 'error' ? (
-                                  <StatusPill tone="danger">未核实 · 加载失败</StatusPill>
-                                ) : !hasConfirmedDocEntry ? (
-                                  <StatusPill tone="warn">未核实</StatusPill>
-                                ) : hasExLock ? (
-                                  <div className="rd-ph-meta-chips">
-                                    <StatusPill tone="danger">
-                                      <ShieldAlert size={11} aria-hidden="true" /> 防爆禁替锁
-                                    </StatusPill>
-                                    {firstLock?.certNo && (
-                                      <span className="rd-ph-code-mono">{firstLock.certNo}</span>
-                                    )}
-                                  </div>
-                                ) : (
-                                  <StatusPill tone="neutral">无锁</StatusPill>
-                                )}
-                              </td>
-                            </tr>
-                          );
+                      {precomputedBomRows.map((item) => {
+                        const hasConfirmedDocEntry =
+                          bomLinkedDocsState.status === 'ready' &&
+                          Object.prototype.hasOwnProperty.call(bomLinkedDocs, item.row.sap);
+                        return (
+                          <ProductBomRow
+                            key={item.rowKey}
+                            item={item}
+                            linkedDocsStatus={bomLinkedDocsState.status}
+                            hasConfirmedDocEntry={hasConfirmedDocEntry}
+                            docInfo={hasConfirmedDocEntry ? bomLinkedDocs[item.row.sap] : undefined}
+                            onJumpBom={handleJumpBomRow}
+                          />
+                        );
                       })}
                     </tbody>
                   </Table>
