@@ -562,3 +562,18 @@ it('opens the BOM tree directly, drills into a change and returns to the ledger'
   fireEvent.click(screen.getByRole('button', { name: '产品目录与 BOM' }))
   expect(location.search).toContain('view=tree')
 })
+
+it('compares microphone models and scopes each simulated action to the selected review', () => {
+  openLab('page=foundation&theme=dark&density=compact')
+  const matrix = within(screen.getByRole('table', { name: '麦克风声学参数对比' }))
+  expect(matrix.getByText('连接方式')).toBeTruthy()
+  fireEvent.click(screen.getByRole('switch', { name: '仅看差异项' }))
+  expect(matrix.queryByText('连接方式')).toBeNull()
+  const inbox = within(screen.getByRole('region', { name: '样机异常与冲突' }))
+  fireEvent.click(inbox.getByRole('button', { name: '转交' }))
+  expect(inbox.getByRole('status').textContent).toContain('QA-041 已转交')
+  fireEvent.click(inbox.getByRole('button', { name: /A30 指向性标注冲突/ }))
+  expect(inbox.getByRole('status').textContent).not.toContain('已转交')
+  fireEvent.click(inbox.getByRole('button', { name: '退回' }))
+  expect(inbox.getByRole('status').textContent).toContain('QA-040 已退回')
+})

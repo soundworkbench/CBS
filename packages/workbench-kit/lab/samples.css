@@ -93,3 +93,12 @@
 }
 .lab-payment summary { cursor: pointer; font-weight: 600; color: var(--sw-danger); }
 .lab-payment p { margin: 6px 0 0; line-height: 1.6; }
+
+.lab-review { max-width: 65ch; }
+.lab-review p { margin: 10px 0 18px; }
+.lab-review [role="status"] {
+  padding-top: 12px;
+  border-top: 1px solid var(--sw-border);
+  font-size: 13px;
+  color: var(--sw-muted-text);
+}

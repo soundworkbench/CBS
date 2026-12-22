@@ -3,6 +3,7 @@ import { WorkbenchPage, WorkbenchTabs } from '../src/patterns'
 import { Blocks } from '../src/shared-icons'
 import { LabQuery } from './Sample'
 import { Foundation } from './Foundation'
+import { AcousticReview } from './AcousticReview'
 import { Ledger } from './Ledger'
 import { Pipeline } from './Pipeline'
 import { Dashboard } from './Dashboard'
@@ -75,7 +76,10 @@ export function Lab() {
       </div>
     </header>
     <WorkbenchPage as="main" className="lab-width" id="content" tabIndex={-1}>
-      <LabQuery.Provider value={labQuery}><View /></LabQuery.Provider>
+      <LabQuery.Provider value={labQuery}>
+        <View />
+        {page === 'foundation' && <AcousticReview />}
+      </LabQuery.Provider>
     </WorkbenchPage>
   </>
 }

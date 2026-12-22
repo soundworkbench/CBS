@@ -34,6 +34,8 @@ it('renders the lazy entry and all four pages without errors', async () => {
   expect(tabs('设计组件').getAllByRole('tab').map(tab => tab.textContent))
     .toEqual(['基础组件', '业务样板', '交互规范', '共享能力'])
   expect(screen.getByRole('heading', { name: '基础组件矩阵' })).toBeTruthy()
+  expect(screen.getByRole('table', { name: '麦克风声学参数对比' })).toBeTruthy()
+  expect(screen.getByRole('region', { name: '样机异常与冲突' })).toBeTruthy()
 
   choose('设计组件', '业务样板')
   expect(tabs('业务样板').getAllByRole('tab')).toHaveLength(3)
