@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   BlueprintImage,
@@ -1417,6 +1417,40 @@ describe('SystemBlueprintView & Gate Logic', () => {
       // Enter on the restored row reopens it.
       await user.keyboard('{Enter}')
       expect(getDrawer()).not.toBeNull()
+    })
+
+    it('opens the next record from a narrow drawer that is still closing', async () => {
+      stubNarrow()
+      vi.stubGlobal('CSS', { escape: (name: string) => name })
+      // jsdom stamps events with the wall clock. Browsers use performance.now() for both.
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + 1)
+      // Radix keeps a closing layer mounted when its animation name changes.
+      const read = window.getComputedStyle.bind(window)
+      const styles = vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => new Proxy(read(node, pseudo), {
+        get(computed, key) {
+          if (key === 'animationName') return `drawer-${(node as HTMLElement).dataset.state}`
+          const value = Reflect.get(computed, key, computed)
+          return typeof value === 'function' ? value.bind(computed) : value
+        },
+      }))
+      try {
+        const user = userEvent.setup()
+        render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+        // The closing modal still hides the table from role queries.
+        const next = getRow('草稿保存')
+        await user.click(getRow('必填校验'))
+        const drawer = getDrawer()!
+        await user.keyboard('{Escape}')
+        expect(drawer.isConnected).toBe(true)
+        expect(drawer.dataset.state).toBe('closed')
+        await user.click(next)
+        await act(() => new Promise(done => setTimeout(done, 20)))
+        expect(drawer.dataset.state).toBe('open')
+        expect(drawer.querySelector('h3')!.textContent).toBe('草稿保存')
+      } finally {
+        styles.mockRestore()
+        clock.mockRestore()
+      }
     })
 
     it('is a labelled modal with a focus loop only on narrow screens', async () => {

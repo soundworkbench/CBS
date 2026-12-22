@@ -97,7 +97,11 @@
   & .sw-modal.sw-mobile-sheet[data-state] { --sw-layer-shift: -100% 0; }
   & .sw-modal.sw-sheet-top[data-state] { --sw-layer-shift: 0 -100%; }
   & .sw-modal.sw-sheet-bottom[data-state] { --sw-layer-shift: 0 100%; }
-  & :is([data-slot="popover-content"], [data-slot="select-content"], [data-radix-menu-content], .sw-modal)[data-state="closed"] {
+  /* Menus and selects leave at once. While a closing menu is still mounted, Radix takes a press on its
+     trigger for a press outside and closes the menu it has just opened. A closing select blocks
+     every click on the page. */
+  & :is([data-slot="select-content"], [data-radix-menu-content])[data-state="closed"] { animation: none; }
+  & :is([data-slot="popover-content"], .sw-modal)[data-state="closed"] {
     opacity: var(--sw-layer-fade);
     scale: var(--sw-layer-scale);
     translate: var(--sw-layer-shift);

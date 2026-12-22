@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import * as React from 'react'
+import { optimize } from '@tailwindcss/node'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { InlineStatusSelect } from '../src/inline-quick-edit'
+import { Popover, PopoverContent, PopoverTrigger } from '../src/interaction'
+import { Select } from '../src/patterns'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../src/ui/dropdown-menu'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '../src/ui/sheet'
 
@@ -57,30 +61,39 @@ describe('layer motion contract', () => {
 })
 
 describe('layers during their exit', () => {
-  // jsdom runs no animations, but Radix only reads the computed name and waits for the event. It
-  // keeps the style object, which is live in browsers and a snapshot in jsdom.
-  function animate() {
-    vi.stubGlobal('CSS', { escape: (name: string) => name })
+  // The real stylesheet decides here. jsdom runs no animations, but Radix only reads the computed
+  // name and waits for the event. It keeps the style object, which is live in browsers and a
+  // snapshot in jsdom.
+  beforeEach(() => {
+    const style = document.createElement('style')
+    // The shipping build flattens nesting the same way.
+    style.textContent = optimize(interaction).code
+    document.head.append(style)
     const read = window.getComputedStyle.bind(window)
+    Element.prototype.scrollIntoView ??= () => {}
+    vi.stubGlobal('CSS', { escape: (name: string) => name })
     vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => new Proxy(read(node, pseudo), {
-      get(style, key) {
-        const state = (node as HTMLElement).dataset.state
-        if (key === 'animationName') return state === 'open' ? 'sw-layer-in' : state === 'closed' ? 'sw-layer-out' : 'none'
-        const value = Reflect.get(style, key, style)
-        return typeof value === 'function' ? value.bind(style) : value
+      get(computed, key) {
+        if (key === 'animationName') return animationName(node)
+        const value = Reflect.get(computed, key, computed)
+        return typeof value === 'function' ? value.bind(computed) : value
       },
     }))
-  }
+    function animationName(node: Element) {
+      return read(node).getPropertyValue('animation').match(/sw-layer-(in|out)/)?.[0] ?? 'none'
+    }
+    return () => style.remove()
+  })
   function finish(node: Element) {
     const event = new Event('animationend', { bubbles: true })
     Object.assign(event, { animationName: 'sw-layer-out' })
     act(() => { node.dispatchEvent(event) })
   }
+  const shell = ({ children }: React.PropsWithChildren) => <div className="sw-shell-root">{children}</div>
 
   it('keeps a closing sheet mounted and unmounts it when the exit ends', async () => {
-    animate()
     const user = userEvent.setup()
-    render(<Sheet><SheetTrigger>打开</SheetTrigger><SheetContent aria-describedby={undefined}><SheetTitle>详情</SheetTitle></SheetContent></Sheet>)
+    render(<Sheet><SheetTrigger>打开</SheetTrigger><SheetContent aria-describedby={undefined}><SheetTitle>详情</SheetTitle></SheetContent></Sheet>, { wrapper: shell })
     await user.click(screen.getByRole('button', { name: '打开' }))
     const sheet = screen.getByRole('dialog')
     await user.keyboard('{Escape}')
@@ -90,28 +103,43 @@ describe('layers during their exit', () => {
     expect(sheet.isConnected).toBe(false)
   })
 
-  it('keeps a closing menu mounted and reuses it when it is reopened halfway', async () => {
-    animate()
+  it('reuses a popover that is reopened halfway through its exit', async () => {
     const user = userEvent.setup()
-    function Demo() {
-      const [open, setOpen] = React.useState(false)
-      return <>
-        <button onClick={() => setOpen(value => !value)}>切换</button>
-        <DropdownMenu open={open} modal={false}><DropdownMenuTrigger>菜单</DropdownMenuTrigger>
-          <DropdownMenuContent><DropdownMenuItem>复制</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
-      </>
+    render(<Popover><PopoverTrigger>筛选</PopoverTrigger><PopoverContent aria-label="筛选条件">内容</PopoverContent></Popover>, { wrapper: shell })
+    const trigger = screen.getByRole('button', { name: '筛选' })
+    await user.click(trigger)
+    const popover = screen.getByRole('dialog')
+    await user.click(trigger)
+    expect(popover.dataset.state).toBe('closed')
+    await user.click(trigger)
+    expect(popover.isConnected).toBe(true)
+    expect(popover.dataset.state).toBe('open')
+  })
+
+  // While either is still mounted, Radix swallows the next click: the one that reopens a menu, and
+  // after a select every click on the page. Clicks in jsdom cannot show this, because React
+  // renders between two listeners only for real events.
+  it('unmounts menus and selects as soon as they close', async () => {
+    const user = userEvent.setup()
+    render(<>
+      <DropdownMenu><DropdownMenuTrigger>切换工作台</DropdownMenuTrigger>
+        <DropdownMenuContent><DropdownMenuItem>研发</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+      <InlineStatusSelect label="修改状态" value="a" onValueChange={() => {}}
+        options={[{ value: 'a', label: '进行中' }, { value: 'b', label: '已完成' }]} />
+      <Select label="类别" value="a" onValueChange={() => {}} options={[{ value: 'a', label: '甲类' }, { value: 'b', label: '乙类' }]} />
+    </>, { wrapper: shell })
+    for (const [trigger, role] of [
+      [screen.getByRole('button', { name: '切换工作台' }), 'menu'],
+      [screen.getByRole('button', { name: '修改状态' }), 'menu'],
+      [screen.getByRole('combobox', { name: '类别' }), 'listbox'],
+    ] as const) {
+      act(() => trigger.focus())
+      await user.keyboard('{Enter}')
+      const layer = screen.getByRole(role)
+      expect(window.getComputedStyle(layer).animationName).toBe('sw-layer-in')
+      await user.keyboard('{Escape}')
+      expect(layer.isConnected).toBe(false)
+      expect(document.body.style.pointerEvents).not.toBe('none')
     }
-    render(<Demo />)
-    const button = screen.getByRole('button', { name: '切换' })
-    await user.click(button)
-    const menu = screen.getByRole('menu')
-    await user.click(button)
-    expect(menu.dataset.state).toBe('closed')
-    await user.click(button)
-    expect(menu.isConnected).toBe(true)
-    expect(menu.dataset.state).toBe('open')
-    await user.click(button)
-    finish(menu)
-    expect(menu.isConnected).toBe(false)
   })
 })

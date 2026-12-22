@@ -338,10 +338,12 @@ export function FeatureMapTab({
 
   // 打开时焦点进入抽屉，关闭时回到原行。宽屏下用户在表格或搜索框中操作时不抢焦点。
   const wasOpen = React.useRef(false)
+  const openedAt = React.useRef(0)
   React.useEffect(() => {
     const opened = drawerOpen && !wasOpen.current
     const closed = !drawerOpen && wasOpen.current
     wasOpen.current = drawerOpen
+    if (opened) openedAt.current = performance.now()
     const drawer = drawerRef.current
     const active = document.activeElement
     const lost = !active || active === document.body
@@ -567,7 +569,11 @@ export function FeatureMapTab({
               drawerRef.current?.focus({ preventScroll: true })
             }}
             onCloseAutoFocus={event => event.preventDefault()}
-            onInteractOutside={event => { if (!narrow) event.preventDefault() }}
+            // A drawer still on its way out reports a press on a row only after the click has opened
+            // it again. A press from before the opening is not a reason to close.
+            onInteractOutside={event => {
+              if (!narrow || event.detail.originalEvent.timeStamp < openedAt.current) event.preventDefault()
+            }}
           >
             {/* Radix loops Tab inside every dialog. A side panel has to let it out. */}
             <div className="sw-bp-drawer-frame" onKeyDown={event => {
