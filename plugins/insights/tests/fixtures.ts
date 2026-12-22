@@ -69,10 +69,12 @@ export class MemoryStorage implements SyncStorage {
     const rows = new Map(this.rows);
     const watermarks = new Map(this.watermarks);
     const result = await callback({
-      readRows: async (section) => [...rows.values()].filter((row) => row.section === section),
-      writeRow: async (row) => {
+      async *readRows(section, sourceIds) {
+        yield [...rows.values()].filter(row => row.section === section && (sourceIds === null || sourceIds.includes(row.sourceId)));
+      },
+      writeRows: async (batch) => {
         if (this.failWrites) throw new Error(TOKEN);
-        rows.set(key(row), row);
+        for (const row of batch) rows.set(key(row), row);
       },
       writeWatermark: async (section, previousRevision, watermark) => {
         if ((this.watermarks.get(section)?.revision ?? null) !== previousRevision) throw new SyncError('sync_stale_round');

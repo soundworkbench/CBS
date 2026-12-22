@@ -30,9 +30,12 @@ export interface MirrorRow {
   changedAt: string | null;
   deleted: boolean;
 }
+export const SYNC_BATCH_SIZE = 100;
+export type MirrorState = Pick<MirrorRow, 'sourceId' | 'nodeType' | 'snapshotPosition' | 'deleted' | 'contentHash'>;
 export interface SyncTransaction {
-  readRows(section: SyncSection): Promise<readonly MirrorRow[]>;
-  writeRow(row: MirrorRow): Promise<void>;
+  // Only a full rebuild or taxonomy snapshot requests a partition scan (null).
+  readRows(section: SyncSection, sourceIds: readonly string[] | null): AsyncIterable<readonly MirrorState[]>;
+  writeRows(rows: readonly MirrorRow[]): Promise<void>;
   writeWatermark(section: SyncSection, previousRevision: number | null, watermark: Watermark): Promise<void>;
 }
 export interface SyncStorage {
@@ -139,7 +142,7 @@ function liveRow(
   };
 }
 
-function rowKey(row: MirrorRow): string {
+function rowKey(row: MirrorState): string {
   return JSON.stringify([row.nodeType, row.sourceId]);
 }
 
@@ -263,32 +266,52 @@ export class InsightsSyncEngine {
         await transaction.writeWatermark(section, previous?.revision ?? null, {
           asOf, lastSuccessfulAt: this.now().toISOString(), revision: (previous?.revision ?? 0) + 1, policyMode,
         });
-        const existing = new Map((await transaction.readRows(section)).map((row) => [rowKey(row), row]));
+        const sourceIds = mode === 'incremental' ? Array.from(rows.values(), row => row.sourceId) : null;
         let created = 0;
         let updated = 0;
         let deleted = 0;
         let skipped = 0;
-        for (const [key, row] of rows) {
+        let pending: MirrorRow[] = [];
+        const flush = async () => {
           signal?.throwIfAborted();
-          const current = existing.get(key);
-          if (current && current.deleted === row.deleted && current.contentHash === row.contentHash &&
-              current.snapshotPosition === row.snapshotPosition) {
-            skipped++;
-            continue;
+          if (pending.length) await transaction.writeRows(pending);
+          pending = [];
+        };
+
+        // Consume matched keys page by page. Insert new keys only after the scan
+        // so they cannot appear again beyond the current primary key cursor.
+        const pages = sourceIds?.length === 0 ? [] : transaction.readRows(section, sourceIds);
+        for await (const page of pages) {
+          signal?.throwIfAborted();
+          for (const current of page) {
+            const key = rowKey(current);
+            let row = rows.get(key);
+            if (row) {
+              rows.delete(key);
+              if (current.deleted === row.deleted && current.contentHash === row.contentHash &&
+                  current.snapshotPosition === row.snapshotPosition) {
+                skipped++;
+                continue;
+              }
+            } else {
+              if (mode === 'incremental' || current.deleted) continue;
+              row = { section, nodeType: current.nodeType, sourceId: current.sourceId, payload: null,
+                contentHash: null, changedAt: asOf, snapshotPosition: null, deleted: true };
+            }
+            if (row.deleted) deleted++;
+            else if (current.deleted) created++;
+            else updated++;
+            pending.push(row);
+            if (pending.length === SYNC_BATCH_SIZE) await flush();
           }
-          await transaction.writeRow(row);
+        }
+        for (const row of rows.values()) {
           if (row.deleted) deleted++;
-          else if (!current || current.deleted) created++;
-          else updated++;
+          else created++;
+          pending.push(row);
+          if (pending.length === SYNC_BATCH_SIZE) await flush();
         }
-        if (mode !== 'incremental') {
-          for (const [key, row] of existing) {
-            signal?.throwIfAborted();
-            if (row.deleted || rows.has(key)) continue;
-            await transaction.writeRow({ ...row, payload: null, contentHash: null, changedAt: asOf, snapshotPosition: null, deleted: true });
-            deleted++;
-          }
-        }
+        await flush();
         signal?.throwIfAborted();
         return { section, mode, asOf, writes: created + updated + deleted, skipped, created, updated, deleted };
       });

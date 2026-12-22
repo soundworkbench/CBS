@@ -2,7 +2,7 @@ import { newsCatalogFields, newsReaderFields, productCatalogFields } from '../co
 import { MIRROR_TABLE_BY_SECTION, WATERMARK_TABLE } from '../collections';
 import { digestIndexFields } from '../digest-index';
 import { ProductPolicyModeSchema, type SyncSection } from './contracts';
-import { SyncError, type MirrorRow, type SyncStorage, type SyncTransaction, type Watermark } from './sync-engine';
+import { SYNC_BATCH_SIZE, SyncError, type MirrorRow, type MirrorState, type SyncStorage, type SyncTransaction, type Watermark } from './sync-engine';
 import { managedMirrorWrite } from './write-boundary';
 
 export interface DbTransaction {
@@ -18,9 +18,13 @@ export interface NativeModel<T> {
   findOne(options: { where: Record<string, unknown>; transaction?: DbTransaction; lock?: string }): Promise<ModelInstance<T> | null>;
   findAll(options: {
     where: Record<string | symbol, unknown>; transaction: DbTransaction; raw: true;
-    limit?: number; order?: string[][]; lock?: string;
+    attributes?: string[]; limit?: number; order?: string[][]; lock?: string;
   }): Promise<T[]>;
   update(values: Partial<T>, options: { where: Record<string, unknown>; transaction: DbTransaction }): Promise<unknown>;
+  bulkCreate(values: T[], options: {
+    transaction: DbTransaction; conflictAttributes: string[]; updateOnDuplicate: string[];
+    hooks: true; validate: true; returning: false;
+  }): Promise<unknown>;
   create(values: T, options: { transaction: DbTransaction }): Promise<unknown>;
 }
 interface StoredMirrorRow {
@@ -132,37 +136,70 @@ export class NativeSyncStorage implements SyncStorage {
           await managedMirrorWrite(model, transaction, () => model.create(values, { transaction }));
         }
       },
-      readRows: async (section) => {
+      readRows: (section, sourceIds) => this.readRows(transaction, section, sourceIds),
+      writeRows: async (rows) => {
+        if (!rows.length) return;
+        const { section } = rows[0];
+        if (rows.some(row => row.section !== section)) throw new SyncError('sync_storage_error');
         const model = this.model<StoredMirrorRow>(MIRROR_TABLE_BY_SECTION[section]);
-        const rows = await model.findAll({ where: { section }, transaction, raw: true });
-        return rows.map((row) => ({
-          section, sourceId: row.source_id, nodeType: row.node_type ?? '',
-          snapshotPosition: row.snapshot_position ?? null, contentHash: row.content_hash,
-          changedAt: row.changed_at, deleted: row.deleted, payload: row.payload_json,
+        const conflictAttributes = section === 'taxonomy' ? ['section', 'node_type', 'source_id'] : ['section', 'source_id'];
+        const values = rows.map(storedValues);
+        // Every row in a section projects the same columns, including nulls for tombstones.
+        const updateOnDuplicate = Object.keys(values[0]).filter(field => !conflictAttributes.includes(field));
+        await managedMirrorWrite(model, transaction, () => model.bulkCreate(values, {
+          transaction, conflictAttributes, updateOnDuplicate, hooks: true, validate: true, returning: false,
         }));
-      },
-      writeRow: async (row) => {
-        const { section } = row;
-        const model = this.model<StoredMirrorRow>(MIRROR_TABLE_BY_SECTION[section]);
-        const keys = {
-          section, source_id: row.sourceId, ...(section === 'taxonomy' ? { node_type: row.nodeType } : {}),
-        };
-        const values = {
-          ...keys, content_hash: row.contentHash, changed_at: row.changedAt, deleted: row.deleted,
-          payload_json: row.payload,
-          ...(section === 'news' && { ...newsCatalogFields(row.payload), ...newsReaderFields(row.payload, row.sourceId) }),
-          ...((section === 'news' || section === 'tenders') && digestIndexFields(section, row.payload, row.sourceId)),
-          ...(section === 'products' && productCatalogFields(row.payload)),
-          ...(section === 'products' ? { image_proxy_url: typeof row.payload?.imageUrl === 'string' ? row.payload.imageUrl : null } : {}),
-          ...(section === 'taxonomy' ? { snapshot_position: row.snapshotPosition } : {}),
-        };
-        const existing = await model.findOne({ where: keys, transaction });
-        if (existing) {
-          await managedMirrorWrite(model, transaction, () => existing.update(values, { transaction }));
-        } else {
-          await managedMirrorWrite(model, transaction, () => model.create(values, { transaction }));
-        }
       },
     }));
   }
+
+  private async *readRows(
+    transaction: DbTransaction, section: SyncSection, sourceIds: readonly string[] | null,
+  ): AsyncGenerator<MirrorState[]> {
+    const model = this.model<StoredMirrorRow>(MIRROR_TABLE_BY_SECTION[section]);
+    const attributes = ['source_id', 'content_hash', 'deleted'];
+    if (section === 'taxonomy') attributes.push('node_type', 'snapshot_position');
+    const options = { attributes, transaction, raw: true as const };
+    if (sourceIds !== null) {
+      for (let i = 0; i < sourceIds.length; i += SYNC_BATCH_SIZE) {
+        const ids = sourceIds.slice(i, i + SYNC_BATCH_SIZE);
+        const batch = await model.findAll({ ...options, where: { section, source_id: { [Symbol.for('in')]: ids } } });
+        yield batch.map(mirrorState);
+      }
+      return;
+    }
+
+    let last: StoredMirrorRow['id'];
+    for (;;) {
+      const batch = await model.findAll({
+        ...options, attributes: ['id', ...attributes], limit: SYNC_BATCH_SIZE, order: [['id', 'ASC']],
+        where: { section, ...(last === undefined ? {} : { id: { [Symbol.for('gt')]: last } }) },
+      });
+      yield batch.map(mirrorState);
+      if (batch.length < SYNC_BATCH_SIZE) return;
+      last = batch.at(-1)?.id;
+      if (last == null) throw new SyncError('sync_storage_error');
+    }
+  }
+}
+
+function mirrorState(row: StoredMirrorRow): MirrorState {
+  return {
+    sourceId: row.source_id, nodeType: row.node_type ?? '', snapshotPosition: row.snapshot_position ?? null,
+    contentHash: row.content_hash, deleted: row.deleted,
+  };
+}
+
+function storedValues(row: MirrorRow): StoredMirrorRow {
+  const { section, payload, sourceId } = row;
+  return {
+    section, source_id: sourceId, content_hash: row.contentHash, changed_at: row.changedAt,
+    deleted: row.deleted, payload_json: payload,
+    ...(section === 'news' && { ...newsCatalogFields(payload), ...newsReaderFields(payload, sourceId) }),
+    ...((section === 'news' || section === 'tenders') && digestIndexFields(section, payload, sourceId)),
+    ...(section === 'products' && {
+      ...productCatalogFields(payload), image_proxy_url: typeof payload?.imageUrl === 'string' ? payload.imageUrl : null,
+    }),
+    ...(section === 'taxonomy' && { node_type: row.nodeType, snapshot_position: row.snapshotPosition }),
+  };
 }

@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 
 type Values = Record<string | symbol, unknown>;
 type Options = { where?: Values; transaction?: object; hooks?: boolean; raw?: boolean; limit?: number; offset?: number;
+  conflictAttributes?: string[]; updateOnDuplicate?: string[];
   order?: string[][]; attributes?: Array<string | [{ sql: string }, string]> };
 
 function matches(row: Values, where: Values = {}) {
@@ -101,6 +102,17 @@ function fakeModel(name: string, autoGenId: boolean) {
     }
     static async bulkCreate(rows: Values[], options: Options) {
       if (options.hooks !== false) this.hooks.get('beforeBulkCreate')?.(rows, options);
+      const { conflictAttributes, updateOnDuplicate } = options;
+      for (const values of rows) {
+        const existing = conflictAttributes && this.rows.find(row =>
+          conflictAttributes.every(field => row.values[field] === values[field]));
+        if (existing) {
+          if (!updateOnDuplicate) throw new Error('duplicate key');
+          for (const field of updateOnDuplicate) existing.values[field] = values[field];
+        } else {
+          this.rows.push(new this({ ...(autoGenId ? { id: this.nextId++ } : {}), ...values }));
+        }
+      }
       return rows;
     }
     static async update(values: Values, options: Options) {
