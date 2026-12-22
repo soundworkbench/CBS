@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const plugin = fileURLToPath(new URL('..', import.meta.url));
 const read = file => readFileSync(join(plugin, file), 'utf8');
 const shell = '@soundworkbench/plugin-workbench-shell';
-const host = 'https://app.example.test/static/plugins/' + shell + '/dist/client/';
+const host = 'https://example.com/static/plugins/' + shell + '/dist/client/';
 
 it('provides collection styles at startup and loads only the requested AMD dialog with host React', async () => {
   // jsdom does not parse all the nested Tailwind rules. Compare the actual text to the compiler output.
