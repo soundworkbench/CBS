@@ -194,7 +194,8 @@ export const engineeringTools = [
     if (line && line !== requested) throw new McpServiceError('INVALID_INPUT', 400, '产线与项目不匹配');
     const report = await getTestCoverageReport(db, { projectId: project_id });
     const rtm = report.rows.map(r => ({
-      requirement_id: r.reqId, code: r.reqCode, title: r.reqTitle, case_count: r.linkedCasesCount, status: r.coverageStatus,
+      requirement_id: r.reqId, code: r.reqCode, title: r.reqTitle, case_count: r.linkedCasesCount,
+      latest_result: r.latestResult, status: r.coverageStatus,
     }));
     const issues = requested ? await requireCollection(db, 'rd_ipd_issues').model.findAll({
       where: { source_type: 'customer_complaint' }, order: [['id', 'DESC']],
@@ -205,6 +206,7 @@ export const engineeringTools = [
         String(v ?? '').toLowerCase().includes(keyword.toLowerCase()))))
       .map(r => ({ issue_code: r.issue_code, title: r.title, root_cause: r.root_cause, corrective_action: r.corrective_action }));
     return { project_id, product_line: requested, coverage_rate: report.kpis.reqCoverageRate,
-      total_requirements: report.totalRequirements, rtm, uncovered: rtm.filter(r => !r.case_count), complaints };
+      total_requirements: report.totalRequirements, linked_count: report.linkedCount, linked_rate: report.kpis.linkedRate,
+      covered_count: report.coveredCount, rtm, uncovered: rtm.filter(r => r.status === 'uncovered'), complaints };
   }),
 ];

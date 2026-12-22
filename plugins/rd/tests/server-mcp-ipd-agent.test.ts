@@ -406,6 +406,29 @@ describe('IPD 节点 MCP', () => {
     expect(rows('rd_plm_ecns')).toHaveLength(2);
   });
 
+  it('keeps failed and pending runs out of MCP coverage while preserving links', async () => {
+    const { model, call } = await setup();
+    const project_id = 'A';
+    const report = () => call('ipd_rtm_and_complaints_get', { project_id });
+    const plan = await model('rd_test_plans').create({ project_id, plan_code: 'TP' });
+    for (const code of ['R1', 'R2', 'R3']) {
+      await model('rd_ipd_requirements').create({ project_id, req_code: code, external_work_item_id: code });
+      if (code === 'R3') continue;
+      const tc = await model('rd_test_cases').create({ case_code: code, linked_req_ids: [code] });
+      await model('rd_test_plan_runs').create({ case_id: tc.id, plan_id: plan.id, result: 'fail' });
+    }
+    expect(await report()).toMatchObject({
+      coverage_rate: 0, linked_rate: 66.7, total_requirements: 3, linked_count: 2, covered_count: 0,
+      rtm: [{ status: 'failed' }, { status: 'failed' }, { status: 'uncovered' }], uncovered: [{ code: 'R3' }],
+    });
+    const extra = await model('rd_test_cases').create({ case_code: 'T3', linked_req_ids: ['R3'] });
+    expect((await report()).rtm[2].status).toBe('untested');
+    await model('rd_test_plan_runs').create({ case_id: extra.id, plan_id: plan.id, result: 'retest_needed' });
+    const pending = await report();
+    expect(pending.rtm[2]).toMatchObject({ latest_result: 'retest_needed', status: 'pending_retest' });
+    expect(pending).toMatchObject({ linked_count: 3, covered_count: 0, coverage_rate: 0, uncovered: [] });
+  });
+
   it('reports zero-case requirements and same-line corrective actions within the viewer scope', async () => {
     const { call, model } = await setup();
     for (const req_code of ['R1', 'R2']) {
@@ -421,7 +444,8 @@ describe('IPD 节点 MCP', () => {
     }
     const name = 'ipd_rtm_and_complaints_get';
     const result = await call(name, { project_id: 'A', keyword: '尺寸' });
-    expect(result).toMatchObject({ coverage_rate: 50, uncovered: [{ code: 'R2' }],
+    expect(result).toMatchObject({ coverage_rate: 0, linked_rate: 50, linked_count: 1, covered_count: 0,
+      rtm: [{ code: 'R1', status: 'untested' }, { code: 'R2', status: 'uncovered' }], uncovered: [{ code: 'R2' }],
       complaints: [{ issue_code: 'A甲线', root_cause: '尺寸偏差', corrective_action: '校准' }] });
     expect(result.complaints[0]).not.toHaveProperty('customer_alias');
     expect((await call(name, { project_id: 'A', keyword: '其他' })).complaints).toEqual([]);

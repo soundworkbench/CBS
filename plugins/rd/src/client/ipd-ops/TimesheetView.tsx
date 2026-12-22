@@ -173,7 +173,7 @@ function UserTimesheet({
     transitHours: '0',
     onsiteAllowanceEligible: false,
     summaryText: '',
-  });
+  }, currentUserId ?? session?.viewerKey);
   const {
     entryDate,
     projectId: draftProjectId,

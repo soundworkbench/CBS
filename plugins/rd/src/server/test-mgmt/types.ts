@@ -1,3 +1,5 @@
+import { COVERAGE_LABELS, type TestCoverageStatus } from '../../shared/testCoverage';
+export { TEST_COVERAGE_STATUSES, CLOSED_ISSUE_RETEST_STATUSES, type TestCoverageStatus } from '../../shared/testCoverage';
 import { z } from 'zod';
 import { IPD_ISSUE_SEVERITIES, isValidCalendarDate } from '../../shared/ipd-ops/types';
 
@@ -33,16 +35,6 @@ export const TEST_RUN_RESULTS = [
   'retest_needed',
 ] as const;
 export type TestRunResult = (typeof TEST_RUN_RESULTS)[number];
-
-export const TEST_COVERAGE_STATUSES = ['covered', 'uncovered', 'failing'] as const;
-export type TestCoverageStatus = (typeof TEST_COVERAGE_STATUSES)[number];
-
-export const CLOSED_ISSUE_RETEST_STATUSES: ReadonlySet<string> = new Set([
-  'closed',
-  'resolved',
-  'done',
-  'verified',
-]);
 
 // ==================== Shared Field Schemas ====================
 
@@ -464,10 +456,12 @@ export interface TestCoverageReportResponse {
     totalRuns: number;
     overallPassRate: number;
     linkedRequirementsCount: number;
+    linkedRate: number;
     reqCoverageRate: number;
     openTestDefects: number;
   };
   totalRequirements: number;
+  linkedCount: number;
   coveredCount: number;
   uncoveredCount: number;
   failingCount: number;
@@ -494,6 +488,9 @@ export function escapeTestCsvCell(value: unknown): string {
  * Builds a formula-injection-safe UTF-8 CSV report for the Requirement Traceability Matrix (RTM).
  */
 export function buildTestCoverageCsv(rows: readonly TestRtmRow[]): string {
+  const resultLabels: Record<TestRunResult, string> = {
+    pass: '通过', fail: '失败', blocked: '阻塞', untested: '未测', retest_needed: '待复测',
+  };
   const headers = [
     '需求编号',
     '需求标题',
@@ -517,9 +514,9 @@ export function buildTestCoverageCsv(rows: readonly TestRtmRow[]): string {
         row.reqStatus,
         row.linkedCasesCount,
         row.linkedCaseCodes.join('; '),
-        row.latestResult ?? '未覆盖',
+        row.latestResult ? resultLabels[row.latestResult] : '未关联',
         row.linkedIssues.map((i) => `${i.issueCode}(${i.status})`).join('; '),
-        row.coverageStatus,
+        COVERAGE_LABELS[row.coverageStatus],
       ]
         .map(escapeTestCsvCell)
         .join(','),

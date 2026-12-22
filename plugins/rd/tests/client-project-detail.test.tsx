@@ -96,6 +96,24 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(container.querySelector<HTMLButtonElement>('[data-launch-feishu-review]')?.disabled).toBe(true);
   });
 
+  it('requires an explicit selection for an unknown gate and resets it on a gate switch', async () => {
+    const { api, click } = renderProject({ multiGate: true }, nativeProject, true);
+    await screen.findByText('第二关口核验');
+    const run = () => screen.getByTestId('ai-prereview-run-btn') as HTMLButtonElement;
+    const requests = () => api.request.mock.calls.filter(([c]) => c.url.includes('aiPrereviewRun'));
+    expect(await screen.findByText(/gate_extra.*手动选择/)).toBeTruthy();
+    expect(run().disabled).toBe(true);
+    fireEvent.click(run());
+    expect(requests()).toHaveLength(0);
+    await chooseOption(screen.getByTestId('ai-prereview-stage-select'), 'node_2_17');
+    fireEvent.click(run());
+    await waitFor(() => expect(requests()[0]?.[0].data.stage_code).toBe('node_2_17'));
+    click('[data-review-gate="n_tr4_gate"]');
+    await waitFor(() => expect(screen.getByTestId('ai-prereview-stage-select').textContent).toContain('4.17'));
+    fireEvent.click(run());
+    await waitFor(() => expect(requests()[1]?.[0].data.stage_code).toBe('node_4_17'));
+  });
+
   it('locks AI runs and history to the detail project and supports synchronized projects', async () => {
     const { api, switchTo } = renderProject({}, nativeProject, true);
     const requests = (name: string) => api.request.mock.calls.map(([c]) => c).filter(c => c.url.includes(name));
@@ -111,7 +129,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(requests('aiPrereviewBriefGet')[0]?.params).toMatchObject({ project_code: nativeProject.id, run_id: 2 });
     fireEvent.click(screen.getByTestId('ai-prereview-run-btn'));
     await waitFor(() => expect(requests('aiPrereviewRun')[0]?.data).toMatchObject({
-      project_code: nativeProject.id, project_id: 2,
+      project_code: nativeProject.id, project_id: 2, stage_code: 'node_4_17',
     }));
     switchTo(meegleProject.id);
     await screen.findByTestId('ai-prereview-history-item-1');
@@ -120,7 +138,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(screen.queryByTestId('ai-prereview-readonly')).toBeNull();
     fireEvent.click(screen.getByTestId('ai-prereview-run-btn'));
     await waitFor(() => expect(requests('aiPrereviewRun')).toHaveLength(2));
-    expect(requests('aiPrereviewRun')[1]?.data).toMatchObject({ project_code: meegleProject.id, project_id: 1 });
+    expect(requests('aiPrereviewRun')[1]?.data).toMatchObject({ project_code: meegleProject.id, project_id: 1, stage_code: 'node_4_9' });
   });
 
   it('keeps synchronized projects read only for viewers', async () => {
