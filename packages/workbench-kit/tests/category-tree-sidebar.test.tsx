@@ -104,7 +104,10 @@ it('covers the keys of the tree pattern', async () => {
   expect(await press('{ArrowDown}')).toBe('inbox')
   expect(await press('a')).toBe('archive')
   onSelect.mockClear()
+  await press('{Enter}')
+  expect(item('archive').getAttribute('aria-expanded')).toBe('false')
   await press('{Enter} ')
+  expect(item('archive').getAttribute('aria-expanded')).toBe('true')
   expect(onSelect).not.toHaveBeenCalled()
   expect(await press('{Home}')).toBe('all')
   // Shortcuts of the browser stay with the browser.
@@ -219,6 +222,12 @@ it('swaps counts for hits in the same space and can leave out empty categories',
   expect(ids()).toEqual(['all', 'due', 'docs', 'manual', 'record', 'inbox'])
   update({ selectedId: 'manual', hideEmpty: true })
   expect(ids()).toHaveLength(8)
+  update({ selectedId: 'manual', showHitCounts: true })
+  // The numbers are told apart when read out as well, down to zero.
+  expect(['docs', 'record', 'due', 'inbox'].map(id => item(id).getAttribute('aria-label')))
+    .toEqual(['体系文件，3 项匹配，共 1,240 项', '记录表单，新，3 项匹配，共 1,200 项', '待复审，0 项匹配，共 4 项', 'Inbox'])
+  update({ selectedId: 'manual' })
+  expect(screen.getByRole('treeitem', { name: '体系文件，共 1,240 项' })).toBe(item('docs'))
   // Hits still on their way show the regular count.
   update({ showHitCounts: true, shortcuts: [], nodes: [{ id: 'a', label: 'A', count: 12 }] })
   expect(count('a')).toBe('12')
@@ -245,6 +254,184 @@ it('shows loading, errors and an empty tree, but keeps categories through a refr
   expect(ids()).toContain('docs')
   expect(screen.getByRole('tree').getAttribute('aria-busy')).toBe('true')
   expect(screen.queryByRole('alert')).toBeNull()
+  // A failed refresh is noted above the previous categories.
+  update({ nodes, loading: false, error: '目录读取失败', onRetry })
+  expect(ids()).toContain('docs')
+  const notice = screen.getByRole('alert')
+  expect(notice.textContent).toContain('目录读取失败')
+  expect(notice.compareDocumentPosition(screen.getByRole('tree'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  await user.click(within(notice).getByRole('button', { name: '重试' }))
+  expect(onRetry).toHaveBeenCalledTimes(2)
+})
+
+it('reports loading and errors of an empty tree during a search too', async () => {
+  const { user, update } = setup({ shortcuts: undefined, nodes: [] })
+  await user.type(field(), 'x')
+  expect(screen.getByText('没有匹配的分类')).toBeTruthy()
+  update({ loading: true })
+  expect(screen.getByRole('status', { name: '正在加载文件目录' })).toBeTruthy()
+  update({ error: '目录读取失败' })
+  expect(screen.getByRole('alert').textContent).toContain('目录读取失败')
+  update({ nodes })
+  expect(screen.getByText('找到 1 个分类')).toBeTruthy()
+  await user.type(field(), 'yz')
+  expect(screen.getByText('找到 0 个分类')).toBeTruthy()
+})
+
+it('owns the groups below the branches', () => {
+  render(<><CategoryTreeSidebar title="甲" nodes={nodes} selectedId={null} onSelect={() => {}} />
+    <CategoryTreeSidebar title="乙" nodes={nodes} selectedId={null} onSelect={() => {}} /></>)
+  const groups = screen.getAllByRole('group')
+  expect(new Set(groups.map(group => group.id)).size).toBe(4)
+  for (const tree of screen.getAllByRole('tree')) {
+    const docs = within(tree).getByRole('treeitem', { name: /^体系文件/ })
+    const group = document.getElementById(docs.getAttribute('aria-owns')!)!
+    expect(tree.contains(group)).toBe(true)
+    expect(within(group).getAllByRole('treeitem').map(entry => entry.dataset.id)).toEqual(['manual', 'record'])
+    expect(within(group).getByRole('treeitem', { name: /^手册/ }).hasAttribute('aria-owns')).toBe(false)
+  }
+})
+
+it('does the same for Enter as for a press on the label, while Space only selects', async () => {
+  const { user, onSelect } = setup()
+  act(() => item('manual').focus())
+  await user.keyboard(' ')
+  expect(onSelect).toHaveBeenLastCalledWith('manual', expect.anything())
+  expect(item('manual').getAttribute('aria-expanded')).toBe('false')
+  await user.keyboard('{Enter}')
+  expect(onSelect).toHaveBeenCalledTimes(2)
+  expect(item('manual').getAttribute('aria-expanded')).toBe('true')
+  await user.keyboard('{Enter}')
+  expect(item('manual').getAttribute('aria-expanded')).toBe('true')
+})
+
+it('treats a category that cannot be selected as a folder, not as a disabled one', async () => {
+  const { user, onSelect } = setup({ nodes: [{ id: 'folder', label: '文件夹', selectable: false, children: [{ id: 'leaf', label: '叶' }] }] })
+  expect(['aria-selected', 'aria-disabled'].map(name => item('folder').getAttribute(name))).toEqual([null, null])
+  await user.click(label('folder'))
+  expect(ids()).not.toContain('leaf')
+  await user.keyboard('{Enter}')
+  expect(ids()).toContain('leaf')
+  expect(onSelect).not.toHaveBeenCalled()
+})
+
+it('enters the tree at the selection, or at the branch it is folded into', async () => {
+  const { user, update } = setup({ selectedId: 'record' })
+  const enter = async () => {
+    act(() => field().focus())
+    await user.tab()
+    return focused()
+  }
+  expect(await enter()).toBe('record')
+  await user.keyboard('{Home}')
+  expect(focused()).toBe('all')
+  update({ selectedId: 'safety' })
+  // Moving about in the tree is not interrupted.
+  expect(focused()).toBe('all')
+  expect(item('all').tabIndex).toBe(0)
+  expect(await enter()).toBe('safety')
+  await user.click(chevron('docs'))
+  expect(await enter()).toBe('docs')
+})
+
+it('starts every search anew', async () => {
+  const { user, update } = setup()
+  const find = (value: string) => fireEvent.change(field(), { target: { value } })
+  const all = ['docs', 'manual', 'quality', 'safety', 'archive', 'old']
+  for (const between of ['', '   ', '质量']) {
+    find('手册')
+    expect(ids()).toEqual(all)
+    await user.click(chevron('docs'))
+    expect(ids()).toEqual(['docs', 'archive', 'old'])
+    // The same words, so still the same search.
+    find(' 手册 ')
+    expect(ids()).toEqual(['docs', 'archive', 'old'])
+    find(between)
+  }
+  find('手册')
+  expect(ids()).toEqual(all)
+  // A field that is gone does not go on narrowing the tree down.
+  update({ searchable: false })
+  expect(ids()).toContain('inbox')
+})
+
+it('finds categories by words that do not show', async () => {
+  const { user, onSelect } = setup({ nodes: [{ id: 'a', label: '电阻', keywords: ['RES-01'], children: [{ id: 'b', label: '贴片' }] }] })
+  await user.type(field(), 'res-01')
+  expect(ids()).toEqual(['a'])
+  expect(item('a').textContent).toBe('电阻')
+  expect(item('a').querySelector('mark')).toBeNull()
+  await user.keyboard('{Enter}')
+  expect(onSelect).toHaveBeenLastCalledWith('a', expect.anything())
+})
+
+it('takes the open branches from the host', async () => {
+  const onExpandedIdsChange = vi.fn()
+  const { user, update } = setup({ defaultExpandedIds: ['docs', 'manual'], onExpandedIdsChange })
+  expect(ids()).toEqual(['all', 'due', 'docs', 'manual', 'quality', 'safety', 'record', 'archive', 'inbox'])
+  await user.click(chevron('archive'))
+  expect(onExpandedIdsChange).toHaveBeenLastCalledWith(['docs', 'manual', 'archive'])
+  // Folding during a search is temporary.
+  fireEvent.change(field(), { target: { value: '手册' } })
+  await user.click(chevron('manual'))
+  expect(onExpandedIdsChange).toHaveBeenCalledTimes(1)
+  fireEvent.change(field(), { target: { value: '' } })
+
+  update({ expandedIds: ['archive'] })
+  expect(ids()).toEqual(['all', 'due', 'docs', 'archive', 'old', 'inbox'])
+  await user.click(chevron('docs'))
+  expect(onExpandedIdsChange).toHaveBeenLastCalledWith(['archive', 'docs'])
+  expect(ids()).not.toContain('manual')
+  update({ expandedIds: ['archive'], selectedId: 'safety' })
+  expect(onExpandedIdsChange).toHaveBeenLastCalledWith(['archive', 'docs', 'manual'])
+})
+
+it('leaves taking back a choice to the host', async () => {
+  const { user, onSelect, update } = setup({ allowDeselect: true })
+  await user.click(label('inbox'))
+  await user.click(label('inbox'))
+  expect(onSelect).toHaveBeenLastCalledWith(null, undefined)
+  update({ allowDeselect: false, shortcuts: undefined, selectedId: 'inbox' })
+  await user.click(label('inbox'))
+  expect(onSelect).toHaveBeenLastCalledWith('inbox', expect.anything())
+})
+
+it('puts a branch out of reach the moment it starts to close', async () => {
+  const moves: { finish(): void; cancel(): void }[] = []
+  HTMLElement.prototype.getAnimations = () => [{
+    finished: new Promise<void>((resolve, reject) => moves.push({ finish: resolve, cancel: () => reject(new Error('cancelled')) })),
+  } as unknown as Animation]
+  try {
+    const { update } = setup({ expandedIds: ['docs', 'manual'] })
+    act(() => item('safety').focus())
+    // Closed by the host. The focus goes to the nearest row that stays.
+    update({ expandedIds: ['docs'] })
+    expect(focused()).toBe('manual')
+    act(() => item('record').focus())
+    update({ expandedIds: [] })
+    expect(focused()).toBe('docs')
+
+    cleanup()
+    moves.length = 0
+    const own = setup()
+    const ownFold = () => own.container.querySelector<HTMLElement>('.sw-ct-row[data-id="docs"] + .sw-ct-fold')
+    fireEvent.click(chevron('docs'))
+    expect(ownFold()!.hasAttribute('inert')).toBe(true)
+    expect(ownFold()!.querySelector('[data-id="record"]')).toBeTruthy()
+    // Opened again on the way. The first move is interrupted, which must not end the second.
+    fireEvent.click(chevron('docs'))
+    expect(ownFold()!.hasAttribute('inert')).toBe(false)
+    await act(async () => moves[0]!.cancel())
+    expect(ownFold()!.hasAttribute('data-moving')).toBe(true)
+    await act(async () => moves[1]!.finish())
+    expect(ownFold()!.hasAttribute('data-moving')).toBe(false)
+    fireEvent.click(chevron('docs'))
+    await act(async () => moves[2]!.finish())
+    expect(ownFold()).toBeNull()
+    expect(own.onSelect).not.toHaveBeenCalled()
+  } finally {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations
+  }
 })
 
 it('folds into a rail on its own', async () => {
@@ -254,6 +441,13 @@ it('folds into a rail on its own', async () => {
   expect(onCollapsedChange).toHaveBeenLastCalledWith(true)
   expect(screen.queryByRole('tree')).toBeNull()
   expect(screen.getByRole('button', { name: '展开文件目录' }).getAttribute('aria-expanded')).toBe('false')
+  const body = document.querySelector('.sw-ct-body')!
+  expect(body.hasAttribute('inert')).toBe(true)
+  update({ collapsed: false })
+  expect(body.hasAttribute('inert')).toBe(false)
+  act(() => item('docs').focus())
+  update({ collapsed: true })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '展开文件目录' }))
   update({ collapsed: false })
   expect(screen.getByRole('tree')).toBeTruthy()
   update({ collapsible: false })
@@ -269,12 +463,13 @@ const files: File[] = [
   { id: 'F1', name: '采购 控制程序 2026', category: 'record' }, { id: 'F2', name: '质量方针', category: 'quality' },
 ]
 
-function setupView(props: Partial<CollectionViewProps<File>> = {}, initial: string | null = 'record') {
+function setupView(props: Partial<CollectionViewProps<File>> = {}, initial: string | null = 'record',
+  tree: Partial<CategoryTreeSidebarProps> = {}) {
   function Host(extra: Partial<CollectionViewProps<File>>) {
     const [selectedId, setSelectedId] = React.useState(initial)
     return <CollectionView<File> label="文件" items={files} getItemId={file => file.id}
       columns={[{ key: 'name', label: '名称' }]}
-      sidebar={<CategoryTreeSidebar title="文件目录" nodes={nodes} selectedId={selectedId} onSelect={setSelectedId} />}
+      sidebar={<CategoryTreeSidebar title="文件目录" nodes={nodes} selectedId={selectedId} onSelect={setSelectedId} {...tree} />}
       sidebarActiveLabel={selectedId === 'record' ? '记录表单' : selectedId ?? undefined} {...props} {...extra} />
   }
   const result = render(<Host />)
@@ -306,15 +501,21 @@ it('folds the column, names the category in the toolbar and hands the focus over
   expect(view.dataset.sidebar).toBe('collapsed')
   expect(screen.queryByRole('tree')).toBeNull()
   expect(entry()?.textContent).toBe('文件目录 · 记录表单')
+  expect(entry()?.dataset.active).toBe('true')
+  expect(view.querySelector('.sw-cv-sidebar')?.hasAttribute('inert')).toBe(true)
   expect(screen.getByRole('search', { name: '查询文件' }).querySelector('button')).toBe(entry())
   expect(document.activeElement).toBe(entry())
   await user.click(entry()!)
   expect(onSidebarCollapsedChange).toHaveBeenLastCalledWith(false)
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '收起文件目录' }))
+  expect(view.querySelector('.sw-cv-sidebar')?.hasAttribute('inert')).toBe(false)
   expect(ids()).toContain('safety')
 
-  update({ sidebarCollapsed: true, sidebarTitle: '知识库' })
-  expect(screen.getByRole('button', { name: '知识库 · 记录表单' })).toBeTruthy()
+  // Folded by the host while the focus is inside.
+  act(() => item('safety').focus())
+  update({ sidebarCollapsed: true, sidebarTitle: '知识库', sidebarActive: false })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '知识库 · 记录表单' }))
+  expect((document.activeElement as HTMLElement).dataset.active).toBe('false')
   // Without built-in buttons, folding is up to the host.
   update({ sidebarCollapsed: true, sidebarCollapsible: false })
   expect(entry()).toBeNull()
@@ -326,7 +527,7 @@ it('folds the column, names the category in the toolbar and hands the focus over
 it('opens a drawer on a narrow screen, which closes on a choice and returns the focus', async () => {
   window.innerWidth = 900
   const onSidebarCollapsedChange = vi.fn()
-  const { user, view } = setupView({ onSidebarCollapsedChange })
+  const { user, view } = setupView({ onSidebarCollapsedChange }, 'record', { shortcuts })
   expect(view.dataset.sidebar).toBe('drawer')
   expect(screen.queryByRole('tree')).toBeNull()
   const button = entry()!
@@ -344,8 +545,13 @@ it('opens a drawer on a narrow screen, which closes on a choice and returns the 
   await user.click(button)
   expect(ids()).toContain('quality')
   // Choosing the same category again closes the drawer too.
-  await user.keyboard('{ArrowUp}{Enter}')
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(focused()).toBe('safety')
+  await user.keyboard('{Enter}')
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+  expect(button.textContent).toBe('文件目录 · safety')
   await user.click(button)
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭文件目录' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -355,15 +561,139 @@ it('opens a drawer on a narrow screen, which closes on a choice and returns the 
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(view.dataset.sidebar).toBe('open')
   expect(ids()).toContain('quality')
+  // The entry went away with the drawer.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '收起文件目录' })))
   resize(960)
   expect(view.dataset.sidebar).toBe('drawer')
+  expect(document.activeElement).toBe(entry())
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(onSidebarCollapsedChange).not.toHaveBeenCalled()
 })
 
-it('finds records by several words in any order', async () => {
+it('leaves a drawer for the tree where the column has no button', async () => {
+  window.innerWidth = 900
+  const { user } = setupView({ sidebarCollapsible: false })
+  await user.click(entry()!)
+  resize(1200)
+  await waitFor(() => expect(focused()).toBe('record'))
+})
+
+it('empties the search of a drawer before Escape closes it', async () => {
+  window.innerWidth = 900
   const { user } = setupView()
-  await user.type(screen.getByRole('searchbox', { name: '搜索文件' }), '2026  采购')
-  expect(screen.getByRole('cell', { name: '采购 控制程序 2026' })).toBeTruthy()
-  expect(screen.queryByRole('cell', { name: '质量方针' })).toBeNull()
+  await user.click(entry()!)
+  await user.click(field())
+  await user.keyboard('手册')
+  fireEvent.keyDown(field(), { key: 'Escape', isComposing: true })
+  expect(field().value).toBe('手册')
+  await user.keyboard('{Escape}')
+  expect(field().value).toBe('')
+  expect(document.activeElement).toBe(field())
+  await user.keyboard('{Escape}')
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(entry())
+  })
+})
+
+it('goes by its own width too', () => {
+  const observers: (() => void)[] = []
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { observers.push(callback) }
+    observe() {} unobserve() {} disconnect() {}
+  })
+  window.innerWidth = 1400
+  const { view } = setupView()
+  const grow = (width: number) => {
+    Object.defineProperty(view, 'clientWidth', { configurable: true, value: width })
+    act(() => observers.forEach(callback => callback()))
+  }
+  act(() => item('record').focus())
+  grow(719)
+  expect(view.dataset.sidebar).toBe('drawer')
+  expect(document.activeElement).toBe(entry())
+  grow(720)
+  expect(view.dataset.sidebar).toBe('open')
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '收起文件目录' }))
+})
+
+/* -------------------------------------------------------------------------- */
+/*  Search and context                                                        */
+/* -------------------------------------------------------------------------- */
+
+const cells = () => screen.queryAllByRole('cell').map(cell => cell.textContent)
+const search = (value: string) => fireEvent.change(screen.getByRole('searchbox', { name: '搜索文件' }), { target: { value } })
+
+it('finds the text as typed, or every word of it once asked to', () => {
+  const [first] = files
+  const found = (mode: CollectionViewProps<File>['searchMode'], value: string) => {
+    update({ searchMode: mode })
+    search(value)
+    return cells().includes(first!.name)
+  }
+  const { update } = setupView()
+  const typed = ['采购 控制', '  采购 控制 ', '2026 采购', '采购  控制', '采购 质量', 'F1']
+  expect(typed.map(value => found(undefined, value))).toEqual([true, true, false, false, false, true])
+  expect(typed.map(value => found('phrase', value))).toEqual([true, true, false, false, false, true])
+  expect(typed.map(value => found('allWords', value))).toEqual([true, true, true, true, false, true])
+  expect(found('allWords', '   ')).toBe(true)
+})
+
+it('counts saved views and options by the same words, and reads only records in the view', () => {
+  const getSearchText = vi.fn((file: File) => file.name)
+  const views = [{ id: 'all', label: '全部' }, { id: 'quality', label: '质量', matches: (file: File) => file.category === 'quality' }]
+  const savedViews = [{ id: 'mine', label: '我的', value: { search: '2026 采购' } }]
+  const { update } = setupView({ views, savedViews, getSearchText, sidebar: undefined })
+  const tab = () => screen.getByRole('button', { name: /^我的/ }).textContent
+  expect(tab()).toContain('0')
+  update({ searchMode: 'allWords' })
+  expect(tab()).toContain('1')
+  update({ savedViews: [] })
+  fireEvent.click(screen.getByRole('button', { name: /^质量/ }))
+  getSearchText.mockClear()
+  expect(cells()).toEqual(['质量方针'])
+  search('质量')
+  expect(getSearchText.mock.calls.every(([file]) => file.category === 'quality')).toBe(true)
+})
+
+it('hands the search to the server as typed', () => {
+  const onSearchChange = vi.fn()
+  setupView({ manual: true, searchMode: 'allWords', onSearchChange })
+  search(' 2026  采购 ')
+  expect(onSearchChange).toHaveBeenLastCalledWith(' 2026  采购 ')
+  expect(cells()).toEqual(files.map(file => file.name))
+})
+
+it('starts over with a new context', async () => {
+  const many = Array.from({ length: 5 }, (_, index) => ({ id: `N${index}`, name: `文件 ${index}`, category: 'record' }))
+  const onPageChange = vi.fn()
+  const base = { items: many, pageSize: 2, bulkActions: () => null, contextKey: 'a' }
+  const { user, update } = setupView(base)
+  const names = () => cells().filter(Boolean)
+  await user.click(screen.getByRole('button', { name: '下一页' }))
+  await user.click(screen.getAllByRole('checkbox')[1]!)
+  expect(names()).toEqual(['文件 2', '文件 3'])
+  expect(screen.getAllByRole('checkbox', { checked: true })).toHaveLength(1)
+  update({ contextKey: 'a', items: [...many] })
+  expect(names()).toEqual(['文件 2', '文件 3'])
+  update({ contextKey: 'b' })
+  expect(names()).toEqual(['文件 0', '文件 1'])
+  update({ contextKey: 'a' })
+  await user.click(screen.getByRole('button', { name: '下一页' }))
+  expect(screen.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
+
+  // A host in charge of the page moves it along with the context.
+  update({ offset: 2, onPageChange, contextKey: 'c' })
+  expect(onPageChange).not.toHaveBeenCalled()
+})
+
+it('clears the conditions of the host along with its own, or says what it leaves', () => {
+  const onClearAllFilters = vi.fn()
+  const { update } = setupView({ contextBar: <p>参数</p> })
+  search('没有这个')
+  expect(screen.getByRole('button', { name: '清除搜索与通用筛选' })).toBeTruthy()
+  update({ onClearAllFilters })
+  fireEvent.click(screen.getByRole('button', { name: '清除全部筛选' }))
+  expect(onClearAllFilters).toHaveBeenCalledOnce()
+  expect(cells()).toHaveLength(2)
 })

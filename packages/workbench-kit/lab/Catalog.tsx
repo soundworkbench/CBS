@@ -1,7 +1,9 @@
 import * as React from 'react'
 import { SampleHeader, useShowcase } from './Sample'
 import { Button, Input, StatusPill } from '../src/patterns'
-import { CategoryTreeSidebar, type CategoryTreeNode, type CategoryTreeShortcut } from '../src/shared-kit'
+import {
+  CategoryTreeSidebar, matchesTerms, searchTerms, type CategoryTreeNode, type CategoryTreeShortcut,
+} from '../src/shared-kit'
 import { Boxes, Cpu, Layers, Settings, Star, Wrench } from '../src/shared-icons'
 import {
   CollectionView, PropertyGrid, type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
@@ -98,8 +100,9 @@ const kinds = catalog.flatMap(root => root.groups.flatMap(group => group.kinds))
 const labels = new Map<string, string>([['all', '全部零件'], ['preferred', '优选'], ['unsorted', '待整理'],
   ...catalog.flatMap(root => [root, ...root.groups, ...kinds]).map(({ id, label }) => [id, label] as const)])
 
-const belongs = (item: Component, category: string) => category === 'all'
-  || (category === 'preferred' ? item.grade === '优选' : category === 'unsorted' ? item.grade === '待整理' : item.path.includes(category))
+/** Everything in the sidebar a component counts towards. */
+const categoriesOf = ({ grade, path }: Component) =>
+  ['all', ...path, ...(grade === '优选' ? ['preferred'] : grade === '待整理' ? ['unsorted'] : [])]
 const searchText = (item: Component) => [item.code, item.pathLabel, item.spec, item.brand].join(' ')
 
 const filters: CollectionFilterDef<Component>[] = [
@@ -117,10 +120,9 @@ const columns: CollectionColumnOption<Component>[] = [
   { key: 'stock', label: '库存', align: 'right', render: item => item.stock.toLocaleString('zh-CN') },
 ]
 
-/** Search and filters decide the hits, whichever category is open. */
-function matches(item: Component, search: string, values: CollectionFilterValues) {
-  const text = searchText(item).toLowerCase()
-  return search.trim().toLowerCase().split(/\s+/).every(word => text.includes(word))
+/** Search and filters decide the hits, whichever category is open. Its parameters mean nothing to the others. */
+function matches(item: Component, terms: readonly string[], values: CollectionFilterValues) {
+  return matchesTerms(searchText(item), terms)
     && filters.every(({ key, getValue }) => !values[key]?.length
       || values[key]!.includes(String(getValue ? getValue(item) : item[key as keyof Component])))
 }
@@ -180,17 +182,24 @@ export function CatalogSample() {
   const [activeId, setActiveId] = React.useState(() => getParam('record'))
   const kind = kinds.find(entry => entry.id === category)
 
-  const matching = records.filter(item => matches(item, search, filterValues))
-  const querying = !!search.trim() || Object.values(filterValues).some(values => values.length)
+  const narrowed = Object.values(params).some(entry => entry.some(Boolean))
+
+  const terms = searchTerms(search, 'allWords')
+  const querying = terms.length > 0 || Object.values(filterValues).some(values => values.length)
+  const totals = new Map<string, { count: number; hitCount: number }>()
+  for (const item of records) {
+    const hit = Number(matches(item, terms, filterValues))
+    for (const id of categoriesOf(item)) {
+      const { count, hitCount } = totals.get(id) ?? { count: 0, hitCount: 0 }
+      totals.set(id, { count: count + 1, hitCount: hitCount + hit })
+    }
+  }
   // Nothing is known about the numbers yet, which is not the same as zero.
-  const counts = (id: string) => scene === 'loading' || scene === 'error' ? {} : ({
-    count: records.filter(item => belongs(item, id)).length,
-    hitCount: matching.filter(item => belongs(item, id)).length,
-  })
+  const counts = (id: string) => scene === 'loading' || scene === 'error' ? {} : totals.get(id) ?? { count: 0, hitCount: 0 }
   const nodes: CategoryTreeNode[] = scene === 'loading' ? [] : catalog.map(({ id, label, icon, groups }) => ({
     id, label, icon, ...counts(id), children: groups.map(group => ({
       id: group.id, label: group.label, ...counts(group.id),
-      children: group.kinds.map(entry => ({ id: entry.id, label: entry.label, badge: entry.badge, ...counts(entry.id) })),
+      children: group.kinds.map(entry => ({ id: entry.id, label: entry.label, badge: entry.badge, keywords: [entry.id], ...counts(entry.id) })),
     })),
   }))
   const shortcuts: CategoryTreeShortcut[] = [
@@ -206,6 +215,13 @@ export function CatalogSample() {
     setParam('category', next === 'all' ? null : next)
   }
 
+  function clearAll() {
+    setSearch('')
+    setFilterValues({})
+    setParams({})
+    select('all')
+  }
+
   function openRecord(id: string | null) {
     setActiveId(id)
     setParam('record', id)
@@ -215,17 +231,22 @@ export function CatalogSample() {
     <SampleHeader title="目录集合"
       description="左侧分类目录与右侧数据共用一个版面。搜索时目录显示各分类的命中数，选中细类后出现该类专属的参数筛选。示例为虚构的零件。" />
     <CollectionView<Component> className="lab-ledger" label="零件" getItemId={item => item.code}
-      items={records.filter(item => belongs(item, category) && (!kind || fits(item, kind.params, params)))}
+      items={records.filter(item => categoriesOf(item).includes(category) && (!kind || fits(item, kind.params, params)))}
       loading={scene === 'loading'} loadingMessage="正在读取零件…"
       error={scene === 'error' && '零件读取失败，请重试。'} onRetry={retry}
       sidebar={<CategoryTreeSidebar title="分类目录" shortcuts={shortcuts} nodes={nodes} selectedId={category}
-        onSelect={select} showHitCounts={querying} loading={scene === 'loading'} />}
-      sidebarActiveLabel={labels.get(category)}
+        onSelect={select} showHitCounts={querying} loading={scene === 'loading'}
+        error={scene === 'error' && '计数读取失败'} />}
+      sidebarActiveLabel={labels.get(category)} sidebarActive={category !== 'all'}
+      contextKey={JSON.stringify([category, params])} onClearAllFilters={clearAll}
       contextBar={kind && scene === 'normal' && <ParamFilters kind={kind} value={params} onChange={setParams} />}
-      searchPlaceholder="搜索编号或规格，如 0402 10k" getSearchText={searchText}
+      searchPlaceholder="搜索编号或规格，如 0402 10k" getSearchText={searchText} searchMode="allWords"
       search={search} onSearchChange={setSearch} filters={filters} filterValues={filterValues} onFilterValuesChange={setFilterValues}
       sortOptions={sortOptions} columns={columns} pageSize={12} activeId={activeId} onActiveIdChange={openRecord}
-      emptyTitle="暂无零件" emptyDescription={kind && records.length ? '放宽参数范围，或换一个分类。' : undefined}
+      {...(narrowed ? {
+        emptyTitle: '没有匹配的记录', emptyDescription: '放宽参数范围，或换一个分类。',
+        emptyAction: <Button variant="link" onClick={clearAll}>清除全部筛选</Button>,
+      } : { emptyTitle: '暂无零件' })}
       getDetailProps={item => ({
         title: item.name, code: item.code, status: <StatusPill tone={grades[item.grade]}>{item.grade}</StatusPill>,
       })}

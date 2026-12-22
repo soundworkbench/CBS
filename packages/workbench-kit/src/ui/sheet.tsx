@@ -103,6 +103,7 @@ export const SheetContent = React.forwardRef<
   title,
   side = 'right',
   showCloseButton = !title,
+  onOpenAutoFocus,
   onCloseAutoFocus,
   onInteractOutside,
   returnFocus,
@@ -124,6 +125,7 @@ export const SheetContent = React.forwardRef<
         data-slot={side === 'center' ? 'dialog-content' : 'sheet-content'}
         {...(title ? { 'aria-describedby': undefined } : {})}
         className={cn(sheetVariants({ side }), className)}
+        onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event)
           restore(event)
@@ -140,9 +142,14 @@ export const SheetContent = React.forwardRef<
           // By the clock that stamps the presses.
           openedAt.current = new Event('open').timeStamp
           if (!reopened) return
-          // Radix moves the focus only into content it mounts.
-          capture()
-          content.current?.focus({ preventScroll: true })
+          // Radix moves the focus only into content it mounts. What is in here goes away on closing.
+          const node = content.current
+          if (!node) return
+          if (!node.contains(document.activeElement)) capture()
+          const event = new Event('reopen', { cancelable: true })
+          if (onOpenAutoFocus) node.addEventListener('reopen', onOpenAutoFocus, { once: true })
+          node.dispatchEvent(event)
+          if (!event.defaultPrevented) node.focus({ preventScroll: true })
         }} />
         {probe}
         {title && <SheetPrimitive.Title className="sw-sr-only">{title}</SheetPrimitive.Title>}

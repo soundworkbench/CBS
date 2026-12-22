@@ -591,6 +591,18 @@ it('spreads the hits of a search over the catalogue and narrows a category by it
   expect(rows().map(entry => entry.textContent)).toEqual([
     expect.stringContaining('10kΩ · 0402 · 1%'), expect.stringContaining('10kΩ · 0402 · 5%'),
   ])
+  // Clearing everything takes the parameters and the category along.
+  fireEvent.change(params.getByRole('spinbutton', { name: '阻值最小值' }), { target: { value: '49' } })
+  fireEvent.click(screen.getByRole('button', { name: '清除全部筛选' }))
+  expect(row('all').getAttribute('aria-selected')).toBe('true')
+  expect(new URLSearchParams(location.search).has('category')).toBe(false)
+  // Another category starts on its first page.
+  fireEvent.click(screen.getByRole('button', { name: '下一页' }))
+  expect(rows()[0]!.textContent).toContain('P-1013')
+  fireEvent.click(row('electronic'))
+  expect(rows()[0]!.textContent).toContain('P-1001')
+
+  fireEvent.click(row('chip-resistor'))
   fireEvent.click(rows()[0]!)
   expect(screen.getByRole('dialog', { name: /贴片电阻/ })).toBeTruthy()
   cleanup()
