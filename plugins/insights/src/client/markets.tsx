@@ -5,7 +5,7 @@ import { CatalogToolbar, Initial, Segments, useCatalogColumns, ViewTabs } from '
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { Chart } from './chart';
 import { beijingTime, display, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
-import { BrandMark, Detail, detailLink, pageControls, ResultState, rowTitle } from './components';
+import { BrandMark, Detail, detailLink, detailNavigation, pageControls, ResultState, rowTitle } from './components';
 
 function Distribution({ title, data, empty }: { title: string; data: Facet[]; empty: string }) {
   const options = React.useMemo<AgCartesianChartOptions<Facet>>(() => {
@@ -178,7 +178,8 @@ export function Markets({ params }: { params: URLSearchParams }) {
       {rows.length > 0 && (table ? <WorkbenchDataTable label="行业与应用" rows={rows} rowKey={row => row.sourceId} pagination={null} columns={columns.visible} />
         : rows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />))}
     </section>
-    {selected && <Detail key={selected.id} row={selected} marketSegments={selected.segments} close={() => setOpen('')}>
+    {selected && <Detail row={selected} marketSegments={selected.segments} close={() => setOpen('')}
+      {...detailNavigation(rows, (item) => item.sourceId === selected.sourceId, (item) => setOpen(item.sourceId))}>
       <MarketDetails row={selected} />
     </Detail>}
   </div>;

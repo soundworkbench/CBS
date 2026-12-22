@@ -1,8 +1,8 @@
 import {
   Alert, AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogTitle, StatusPill, Button, Dialog, DialogContent,
+  AlertDialogFooter, AlertDialogTitle, StatusPill, Button, DetailDrawer, Dialog, DialogContent,
   DialogDescription, DialogTitle, EmptyState, Input, Label, Select,
-  Sheet, SheetClose, SheetContent, SheetTitle, Skeleton, Textarea,
+  Skeleton, Textarea,
   WorkbenchDataTable, WorkbenchHoverCard, WorkbenchPagination,
 } from '@soundworkbench/workbench-kit';
 import React from 'react';
@@ -310,8 +310,58 @@ function followTarget(row: InsightsRow): FollowTarget | undefined {
   return { target_type: 'keyword', target_key: rowTitle(row).slice(0, 180), label: rowTitle(row).slice(0, 100) };
 }
 
-export function Detail({ row, close, onChange, children, startAtAction = false, marketSegments, writeDisabled = false }: {
-  row: InsightsRow; close(): void; onChange?(): void; children?: React.ReactNode; startAtAction?: boolean; marketSegments?: { id: string; name: string }[]; writeDisabled?: boolean;
+export function detailNavigation<T>(
+  items: readonly T[] | undefined,
+  isCurrent: (item: T) => boolean,
+  select: (item: T) => void,
+): { onPrev?: () => void; onNext?: () => void; position?: { current: number; total: number } } {
+  if (!items || items.length < 2) return {};
+  const index = items.findIndex(isCurrent);
+  if (index < 0) return {};
+  return {
+    onPrev: index > 0 ? () => select(items[index - 1]) : undefined,
+    onNext: index < items.length - 1 ? () => select(items[index + 1]) : undefined,
+    position: { current: index + 1, total: items.length },
+  };
+}
+
+export interface DetailProps {
+  row: InsightsRow;
+  close(): void;
+  onChange?(): void;
+  children?: React.ReactNode;
+  startAtAction?: boolean;
+  marketSegments?: { id: string; name: string }[];
+  writeDisabled?: boolean;
+  onPrev?: () => void;
+  onNext?: () => void;
+  position?: { current: number; total: number };
+  returnFocus?: () => HTMLElement | null | undefined;
+}
+
+type PendingDecision = {
+  key: string;
+  title: string;
+  values: object;
+  confirmation: string;
+  expiresAt: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+};
+
+function DetailBody({
+  row, recordKey, onChange, children, startAtAction = false, marketSegments, writeDisabled = false,
+  onStateChange, onDecisionChange,
+}: {
+  row: InsightsRow;
+  recordKey: string;
+  onChange?(): void;
+  children?: React.ReactNode;
+  startAtAction?: boolean;
+  marketSegments?: { id: string; name: string }[];
+  writeDisabled?: boolean;
+  onStateChange(state: { key: string; dirty: boolean; busy: boolean }): void;
+  onDecisionChange(decision: PendingDecision | undefined): void;
 }) {
   const api = React.useContext(InsightsRuntime)?.api;
   const conversion = React.useRef<HTMLButtonElement>(null);
@@ -320,7 +370,6 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
   const [modelCode, setModelCode] = React.useState('');
   const [candidateA, setCandidateA] = React.useState('');
   const [candidateB, setCandidateB] = React.useState('');
-  const [decision, setDecision] = React.useState<{ values: object; confirmation: string; expiresAt: string }>();
   const [summary, setSummary] = React.useState('');
   const [segment, setSegment] = React.useState('');
   const segmentId = row.section === 'taxonomy' && row.nodeType === 'segments' ? row.sourceId : segment || marketSegments?.[0]?.id;
@@ -332,16 +381,26 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
   } : null);
   const follow = useOptimisticAction(row.followed ?? Boolean(follows.value?.total));
   const triage = useOptimisticAction<string | null>(row.triage ?? (row.bookmarked ? 'watchlist' : null));
+  const dirty = Boolean(
+    note.trim() || tags.trim() || modelCode.trim() || candidateA.trim() || candidateB.trim() || summary.trim()
+  );
+
+  React.useEffect(() => {
+    onStateChange({ key: recordKey, dirty, busy });
+  }, [onStateChange, recordKey, dirty, busy]);
+
   React.useEffect(() => {
     if (startAtAction) conversion.current?.scrollIntoView({ block: 'center' });
   }, [startAtAction]);
 
-  async function submit<T>(action: string, values: object, success: (value: T) => string) {
+  async function submit<T>(action: string, values: object, success: (value: T) => string, onDone?: (value: T) => void) {
     if (!api || busy || writeDisabled) return;
     setBusy(true);
     setMessage(undefined);
     try {
-      setMessage({ text: success(await request<T>(api, action, 'post', values)) });
+      const value = await request<T>(api, action, 'post', values);
+      setMessage({ text: success(value) });
+      onDone?.(value);
       onChange?.();
     } catch (error) {
       setMessage({ error: errorMessage(error) });
@@ -359,6 +418,8 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
           status: next, ...(note.trim() && { note: note.trim() }),
           ...(tags.trim() && { tags: tags.split(/[，,]/).map((item) => item.trim()).filter(Boolean) }),
         });
+        setNote('');
+        setTags('');
         return saved.currentStatus ?? saved.status;
       }, onChange);
   }
@@ -367,123 +428,200 @@ export function Detail({ row, close, onChange, children, startAtAction = false, 
     if (status === 'failed') return '转化待重试';
     return '转化已进入待办';
   }
+  function clearConversionInputs() {
+    setCandidateA('');
+    setCandidateB('');
+    setModelCode('');
+    setSummary('');
+  }
   function doConversion(action: string, extra: object = {}) {
-    setDecision(undefined);
+    onDecisionChange(undefined);
     const values = { action, sourceId: row.sourceId, retry: true, ...extra };
     return submit<{ status: string; confirmation?: string; expiresAt?: string }>(
       'convertToOntology', { ...values, prepareConfirmation: true }, (result) => {
         if (result.status === 'confirmation_required' && result.confirmation && result.expiresAt) {
-          setDecision({ values, confirmation: result.confirmation, expiresAt: result.expiresAt });
+          const { confirmation, expiresAt } = result;
+          onDecisionChange({
+            key: recordKey,
+            title: rowTitle(row),
+            values,
+            confirmation,
+            expiresAt,
+            onCancel: () => setMessage(undefined),
+            onConfirm: () => {
+              if (Date.parse(expiresAt) <= Date.now()) {
+                setMessage({ error: '确认已过期，请重新发起转化' });
+                return;
+              }
+              void submit<{ status: string }>(
+                'convertToOntology',
+                { ...values, confirmation },
+                ({ status }) => conversionStatus(status),
+                clearConversionInputs,
+              );
+            },
+          });
           return '请确认提交本体动作';
         }
         return conversionStatus(result.status);
+      },
+      (result) => {
+        if (result.status !== 'confirmation_required') clearConversionInputs();
       },
     );
   }
 
   const source = row.payload.url ?? row.payload.officialUrl ?? row.payload.website;
-  return <Sheet open onOpenChange={open => { if (!open) close(); }}>
-    <SheetContent className="cry-ins-drawer" data-section={row.section} showCloseButton={false} aria-describedby={undefined}>
-      <header className="sw-drawer-title">
-        <SheetTitle>{rowTitle(row)}</SheetTitle>
-        <SheetClose asChild><Button variant="outline" aria-label="关闭详情">关闭</Button></SheetClose>
-      </header>
-      <div className="cry-ins-drawer-body">
-        {row.section === 'products' && <ProductImage row={row} size="detail" />}
-        <dl>{fields[row.section]?.map(([key, name]) => <React.Fragment key={key}>
-          <dt>{name}</dt><dd>{key === 'budget' ? <TenderBudget row={row} details /> : rowField(row, key)}</dd>
-        </React.Fragment>)}</dl>
-        {row.section === 'news' && newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
-        <div className="cry-ins-toolbar cry-ins-light-actions">
-          {row.section !== 'exhibitions' && <ShareButton row={row} />}
-          {row.section === 'products' && <Button variant="outline" onClick={() => {
-            conversion.current?.scrollIntoView({ block: 'center' });
-            conversion.current?.form?.querySelector('input')?.focus({ preventScroll: true });
-          }}>研发对标</Button>}
-          {children && row.section === 'products' && children}
-        </div>
-        <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' || row.section === 'companies' ? '访问官网' : '查看公开原文'} <ActionIcon kind="open" /></ExternalLink>
-        {row.section === 'products' && <ProductEvidence row={row} />}
-        {row.section === 'companies' && <CompanyFacts row={row} />}
-        {row.section === 'tenders' && <TenderEvidence row={row} />}
-        {row.section !== 'products' && children}
-        <section className="sw-form-card cry-ins-actions" aria-label="研判与转化">
-          <h3>研判与转化</h3>
-          <Label>研判备注<Textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></Label>
-          <Label>标签<Input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="用逗号分隔" /></Label>
-          <div className="sw-form-actions">
-            {(['useful', 'noise', 'watchlist'] as const).map((status) => <Button variant="outline" key={status}
-              disabled={writeDisabled} aria-pressed={triage.value === status} onClick={() => doTriage(status)}>
-              {{ useful: '有用', noise: '噪音', watchlist: '待观察' }[status]}
-            </Button>)}
-            {target && <Button variant="outline" aria-pressed={follow.value} disabled={writeDisabled || follows.loading || Boolean(follows.error)}
-              onClick={() => {
-                if (api && !writeDisabled) follow.change((current) => !current, async (following) => {
-                  const result = await request<{ following: boolean }>(api, 'toggleFollow', 'post', { ...target, following });
-                  return result.following;
-                }, onChange);
-              }}>{follow.value ? '取消关注' : '关注'}</Button>}
-            {row.section === 'companies' && <a href={'/insights/products?' + new URLSearchParams({ companyId: row.sourceId })}>查找研发对标机型</a>}
-          </div>
-          {row.section === 'tenders' && <form className="sw-form-grid" onSubmit={(event) => {
-            event.preventDefault();
-            void doConversion('tender_to_opportunity', candidateA.trim() && candidateB.trim()
-              ? { candidateAUrn: candidateA.trim(), candidateBUrn: candidateB.trim() } : {});
-          }}>
-            <Label>候选客商 URN A<Input value={candidateA} maxLength={255} onChange={(event) => {
-              setCandidateA(event.target.value);
-              setDecision(undefined);
-            }} /></Label>
-            <Label>候选客商 URN B<Input value={candidateB} maxLength={255} onChange={(event) => {
-              setCandidateB(event.target.value);
-              setDecision(undefined);
-            }} /></Label>
-            <Button type="submit"
-              ref={conversion} disabled={writeDisabled || busy || Boolean(candidateA.trim()) !== Boolean(candidateB.trim())}>转商机本体</Button>
-          </form>}
-          {row.section === 'products' && <form className="sw-form-grid" onSubmit={(event) => {
-            event.preventDefault();
-            void doConversion('product_to_benchmark', { targetModelCode: modelCode.trim() });
-          }}>
-            <Label>自有 ProductModel 型号<Input required value={modelCode} maxLength={180}
-              onChange={(event) => { setModelCode(event.target.value); setDecision(undefined); }} /></Label>
-            <Button type="submit" ref={conversion} disabled={busy || !modelCode.trim()}>提交研发对标</Button>
-          </form>}
-          {segmentId && <form className="sw-form-grid" onSubmit={(event) => {
-            event.preventDefault();
-            void doConversion('market_to_planning_gap', { sourceId: segmentId, summary: summary.trim() });
-          }}>
-            {marketSegments && <Label>细分方向<Select label="细分方向" value={segmentId}
-              onValueChange={(value) => { setSegment(value); setDecision(undefined); }}
-              options={marketSegments.map(({ id, name }) => ({ value: id, label: name }))} /></Label>}
-            <Label>市场空白说明<Textarea required value={summary} maxLength={2000} onChange={(event) => setSummary(event.target.value)} /></Label>
-            <Button type="submit" disabled={busy || !summary.trim()}>推送市场空白线索至规划工作台</Button>
-          </form>}
-          {message?.text && <p role="status">{message.text}</p>}
-          <ResultState error={message?.error || triage.error || follow.error || follows.error} />
-        </section>
+  return <div className="cry-ins-drawer-body" data-section={row.section}>
+    {row.section === 'products' && <ProductImage row={row} size="detail" />}
+    <dl>{fields[row.section]?.map(([key, name]) => <React.Fragment key={key}>
+      <dt>{name}</dt><dd>{key === 'budget' ? <TenderBudget row={row} details /> : rowField(row, key)}</dd>
+    </React.Fragment>)}</dl>
+    {row.section === 'news' && newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
+    <div className="cry-ins-toolbar cry-ins-light-actions">
+      {row.section !== 'exhibitions' && <ShareButton row={row} />}
+      {row.section === 'products' && <Button variant="outline" onClick={() => {
+        conversion.current?.scrollIntoView({ block: 'center' });
+        conversion.current?.form?.querySelector('input')?.focus({ preventScroll: true });
+      }}>研发对标</Button>}
+      {children && row.section === 'products' && children}
+    </div>
+    <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' || row.section === 'companies' ? '访问官网' : '查看公开原文'} <ActionIcon kind="open" /></ExternalLink>
+    {row.section === 'products' && <ProductEvidence row={row} />}
+    {row.section === 'companies' && <CompanyFacts row={row} />}
+    {row.section === 'tenders' && <TenderEvidence row={row} />}
+    {row.section !== 'products' && children}
+    <section className="sw-form-card cry-ins-actions" aria-label="研判与转化">
+      <h3>研判与转化</h3>
+      <Label>研判备注<Textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></Label>
+      <Label>标签<Input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="用逗号分隔" /></Label>
+      <div className="sw-form-actions">
+        {(['useful', 'noise', 'watchlist'] as const).map((status) => <Button variant="outline" key={status}
+          disabled={writeDisabled} aria-pressed={triage.value === status} onClick={() => doTriage(status)}>
+          {{ useful: '有用', noise: '噪音', watchlist: '待观察' }[status]}
+        </Button>)}
+        {target && <Button variant="outline" aria-pressed={follow.value} disabled={writeDisabled || follows.loading || Boolean(follows.error)}
+          onClick={() => {
+            if (api && !writeDisabled) follow.change((current) => !current, async (following) => {
+              const result = await request<{ following: boolean }>(api, 'toggleFollow', 'post', { ...target, following });
+              return result.following;
+            }, onChange);
+          }}>{follow.value ? '取消关注' : '关注'}</Button>}
+        {row.section === 'companies' && <a href={'/insights/products?' + new URLSearchParams({ companyId: row.sourceId })}>查找研发对标机型</a>}
       </div>
-    </SheetContent>
-    {decision && <AlertDialog open onOpenChange={open => { if (!open) setDecision(undefined); }}>
+      {row.section === 'tenders' && <form className="sw-form-grid" onSubmit={(event) => {
+        event.preventDefault();
+        void doConversion('tender_to_opportunity', candidateA.trim() && candidateB.trim()
+          ? { candidateAUrn: candidateA.trim(), candidateBUrn: candidateB.trim() } : {});
+      }}>
+        <Label>候选客商 URN A<Input value={candidateA} maxLength={255} onChange={(event) => {
+          setCandidateA(event.target.value);
+          onDecisionChange(undefined);
+        }} /></Label>
+        <Label>候选客商 URN B<Input value={candidateB} maxLength={255} onChange={(event) => {
+          setCandidateB(event.target.value);
+          onDecisionChange(undefined);
+        }} /></Label>
+        <Button type="submit"
+          ref={conversion} disabled={writeDisabled || busy || Boolean(candidateA.trim()) !== Boolean(candidateB.trim())}>转商机本体</Button>
+      </form>}
+      {row.section === 'products' && <form className="sw-form-grid" onSubmit={(event) => {
+        event.preventDefault();
+        void doConversion('product_to_benchmark', { targetModelCode: modelCode.trim() });
+      }}>
+        <Label>自有 ProductModel 型号<Input required value={modelCode} maxLength={180}
+          onChange={(event) => { setModelCode(event.target.value); onDecisionChange(undefined); }} /></Label>
+        <Button type="submit" ref={conversion} disabled={busy || !modelCode.trim()}>提交研发对标</Button>
+      </form>}
+      {segmentId && <form className="sw-form-grid" onSubmit={(event) => {
+        event.preventDefault();
+        void doConversion('market_to_planning_gap', { sourceId: segmentId, summary: summary.trim() });
+      }}>
+        {marketSegments && <Label>细分方向<Select label="细分方向" value={segmentId}
+          onValueChange={(value) => { setSegment(value); onDecisionChange(undefined); }}
+          options={marketSegments.map(({ id, name }) => ({ value: id, label: name }))} /></Label>}
+        <Label>市场空白说明<Textarea required value={summary} maxLength={2000} onChange={(event) => setSummary(event.target.value)} /></Label>
+        <Button type="submit" disabled={busy || !summary.trim()}>推送市场空白线索至规划工作台</Button>
+      </form>}
+      {message?.text && <p role="status">{message.text}</p>}
+      <ResultState error={message?.error || triage.error || follow.error || follows.error} />
+    </section>
+  </div>;
+}
+
+export function Detail({
+  row, close, onChange, children, startAtAction = false, marketSegments, writeDisabled = false,
+  onPrev, onNext, position, returnFocus,
+}: DetailProps) {
+  const recordKey = `${row.section}:${row.id}`;
+  const opener = React.useRef<HTMLElement | null>(null);
+  React.useState(() => {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== document.body) opener.current = active;
+  });
+  const returnFocusRef = React.useRef(returnFocus);
+  returnFocusRef.current = returnFocus;
+  React.useEffect(() => () => {
+    if (typeof document === 'undefined') return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const connected = opener.current?.isConnected;
+    const target = connected ? opener.current : returnFocusRef.current?.();
+    if (target) target.focus({ preventScroll: !connected });
+  }, []);
+  const [drawerState, setDrawerState] = React.useState<{ key: string; dirty: boolean; busy: boolean }>({
+    key: recordKey, dirty: false, busy: false,
+  });
+  const [decision, setDecision] = React.useState<PendingDecision>();
+  const activeDecision = decision?.key === recordKey ? decision : undefined;
+  const dirty = (drawerState.key === recordKey && drawerState.dirty) || Boolean(activeDecision);
+  const busy = drawerState.key === recordKey && drawerState.busy;
+  const wide = row.section === 'products' || row.section === 'companies' || row.section === 'tenders';
+
+  return <>
+    <DetailDrawer
+      open
+      onOpenChange={(open) => { if (!open) close(); }}
+      title={rowTitle(row)}
+      code={sectionLabel(row.section)}
+      closeLabel="关闭详情"
+      size={wide ? 'lg' : 'md'}
+      recordKey={recordKey}
+      onPrev={onPrev}
+      onNext={onNext}
+      position={position}
+      dirty={dirty}
+      busy={busy}
+      returnFocus={returnFocus}
+      className="cry-ins-drawer"
+    >
+      <DetailBody
+        row={row}
+        recordKey={recordKey}
+        onChange={onChange}
+        startAtAction={startAtAction}
+        marketSegments={marketSegments}
+        writeDisabled={writeDisabled}
+        onStateChange={setDrawerState}
+        onDecisionChange={setDecision}
+      >
+        {children}
+      </DetailBody>
+    </DetailDrawer>
+    {activeDecision && <AlertDialog open onOpenChange={(open) => { if (!open) setDecision(undefined); }}>
       <AlertDialogContent>
         <AlertDialogTitle>确认提交本体动作？</AlertDialogTitle>
-        <AlertDialogDescription>将使用「{rowTitle(row)}」的研判信息提交转化。</AlertDialogDescription>
+        <AlertDialogDescription>将使用「{activeDecision.title}」的研判信息提交转化。</AlertDialogDescription>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy} onClick={() => setMessage(undefined)}>取消确认</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy} onClick={activeDecision.onCancel}>取消确认</AlertDialogCancel>
           <AlertDialogAction disabled={busy} onClick={() => {
             setDecision(undefined);
-            if (Date.parse(decision.expiresAt) <= Date.now()) {
-              setMessage({ error: '确认已过期，请重新发起转化' });
-              return;
-            }
-            void submit<{ status: string }>('convertToOntology', {
-              ...decision.values, confirmation: decision.confirmation,
-            }, ({ status }) => conversionStatus(status));
+            activeDecision.onConfirm();
           }}>确认提交</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>}
-  </Sheet>;
+  </>;
 }
 
 export function formatBudget(row: InsightsRow) {

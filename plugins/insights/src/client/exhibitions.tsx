@@ -8,7 +8,7 @@ import { stringValue } from '../shared/reader';
 import { useRead, type InsightsRow } from './api';
 import { Chart } from './chart';
 import { CatalogToolbar, Facet, labeledOptions } from './catalog-ui';
-import { ActionIcon, Detail, detailLink, ExternalLink, ResultState, rowTitle, ShareButton } from './components';
+import { ActionIcon, Detail, detailLink, detailNavigation, ExternalLink, ResultState, rowTitle, ShareButton } from './components';
 
 type Exhibition = InsightsRow & {
   participants: { id: string; filterKey: string; name: string; followed: boolean }[];
@@ -213,7 +213,8 @@ export function Exhibitions({ sourceId }: { sourceId: string | null }) {
         {rows.map(row => <ExhibitionCard key={row.id} row={row} open={() => setOpen(row.sourceId)} filter={participants} />)}
       </section>)}
     </section>
-    {selected && <Detail key={selected.id} row={selected} close={() => setOpen('')}>
+    {selected && <Detail row={selected} close={() => setOpen('')}
+      {...detailNavigation([...groups.values()].flat(), (item) => item.sourceId === selected.sourceId, (item) => setOpen(item.sourceId))}>
       <Participants row={selected} /><CalendarActions row={selected} />
     </Detail>}
   </div>;
