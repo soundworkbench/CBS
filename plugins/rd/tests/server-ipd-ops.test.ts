@@ -469,7 +469,8 @@ describe('NocoBase Resourcer Actions (createIpdOpsActions)', () => {
   }
 
   it('enforces timesheet read isolation and sanitizes 500 errors in actions', async () => {
-    const db = createMockDb();
+    const db = createMockDb(['rolesUsers']);
+    await db.getCollection('rolesUsers').model.create({ userId: SW_ACTOR.userId, roleName: 'rd_member' });
     const actions = createIpdOpsActions(db);
     const noop = async () => {};
 
@@ -522,7 +523,8 @@ describe('NocoBase Resourcer Actions (createIpdOpsActions)', () => {
     const synthPhoneA = ['138', '0013', '8000'].join('');
     const synthPhoneB = ['138', '1234', '5678'].join('');
     const synthPhoneC = ['139', '1234', '5678'].join('');
-    const db = createMockDb();
+    const db = createMockDb(['rolesUsers']);
+    await db.getCollection('rolesUsers').model.create({ userId: HW_ACTOR.userId, roleName: 'rd_member' });
     const extraCols = new Map<string, Array<Record<string, any>>>();
     extraCols.set('ont_entities', [
       {

@@ -1,7 +1,6 @@
 import { createDeleteActions } from './delete-actions';
 import { parseTaskProductLines } from './task-filters';
 import { complaintActor, createComplaintActions } from './complaint-actions';
-import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError } from '../access-control/errors';
 import { resolveTrustedWave4Actor } from '../wave4-readiness/actions';
 import { Wave4ReadinessError } from '../wave4-readiness/errors';
@@ -9,7 +8,8 @@ import { exportAccounting, monthlyAccounting, remindMissing } from './monthly-ac
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
-  extractRoleNames,
+  resolveLiveRoleNames,
+  WORKBENCH_WRITE_ALLOWED_ROLES,
   getActorFromContext,
   getProjectQuery,
   getQueryString,
@@ -87,11 +87,11 @@ async function requireIpdWave2aRole(
   actionLabel: string,
   errorCode: 'FORBIDDEN_READ_ROLE' | 'FORBIDDEN_WRITE_ROLE',
 ) {
-  const trusted = await resolveTrustedAccessActor(ctx, db);
-  if (
-    !trusted.rolesVerifiedFromDb ||
-    !trusted.effectiveRoles.some((role) => allowedRoles.includes(role))
-  ) {
+  const roles = await resolveLiveRoleNames(ctx, db);
+  if (!ctx.state?.currentUser?.id) {
+    throw new AccessControlError('UNAUTHORIZED', 401, '请先登录研发工作台');
+  }
+  if (!roles.some(role => allowedRoles.includes(role))) {
     throw new IpdOpsServiceError(
       errorCode,
       403,
@@ -99,7 +99,7 @@ async function requireIpdWave2aRole(
       { requiredRoles: [...allowedRoles] },
     );
   }
-  return trusted.effectiveRoles;
+  return roles;
 }
 
 function handleIpdOpsActionError(ctx: ActionContext, error: unknown): void {
@@ -326,8 +326,10 @@ export function createIpdOpsActions(
     // ---- Lightweight Daily Timesheet (P1-6: read & write isolated by actor/roles) ----
     ipdTimesheetList: async (ctx, next) => {
       try {
+        const roles = await requireIpdWave2aRole(
+          ctx, db, IPD_WAVE2A_READ_ALLOWED_ROLES, '查询工时', 'FORBIDDEN_READ_ROLE',
+        );
         const actor = getActorFromContext(ctx);
-        const roles = extractRoleNames(ctx);
         sendJson(
           ctx,
           await listIpdTimesheets(
@@ -355,6 +357,9 @@ export function createIpdOpsActions(
 
     ipdTimesheetCreate: async (ctx, next) => {
       try {
+        await requireIpdWave2aRole(
+          ctx, db, IPD_WAVE2A_WRITE_ALLOWED_ROLES, '新增工时', 'FORBIDDEN_WRITE_ROLE',
+        );
         const actor = getActorFromContext(ctx);
         const created = await createIpdTimesheet(db, getRequestBody(ctx), actor);
         sendJson(ctx, created, 201);
@@ -366,8 +371,10 @@ export function createIpdOpsActions(
 
     ipdTimesheetUpdate: async (ctx, next) => {
       try {
+        const roles = await requireIpdWave2aRole(
+          ctx, db, WORKBENCH_WRITE_ALLOWED_ROLES, '修改工时', 'FORBIDDEN_WRITE_ROLE',
+        );
         const actor = getActorFromContext(ctx);
-        const roles = extractRoleNames(ctx);
         const body = getRequestBody(ctx);
         const id = resolveEntityId(ctx, body);
         const updated = await updateIpdTimesheet(db, id, omitIdField(body), actor, roles);
@@ -380,8 +387,10 @@ export function createIpdOpsActions(
 
     ipdTimesheetDelete: async (ctx, next) => {
       try {
+        const roles = await requireIpdWave2aRole(
+          ctx, db, WORKBENCH_WRITE_ALLOWED_ROLES, '删除工时', 'FORBIDDEN_WRITE_ROLE',
+        );
         const actor = getActorFromContext(ctx);
-        const roles = extractRoleNames(ctx);
         const body = getRequestBody(ctx);
         const id = resolveEntityId(ctx, body);
         sendJson(ctx, await deleteIpdTimesheet(db, id, actor, roles));
@@ -404,7 +413,11 @@ export function createIpdOpsActions(
     ipdTimesheetExport: async (ctx, next) => {
       try {
         const actor = await resolveTrustedWave4Actor(ctx, db);
-        const { csv, month } = await exportAccounting(db, actor, getQueryString(ctx, 'month'));
+        const month = ctx.action?.params?.month ?? ctx.request?.query?.month;
+        if (typeof month !== 'string' || !/^\d{4}-\d{2}$/.test(month)) {
+          throw new IpdOpsServiceError('INVALID_MONTH', 400, '月份格式应为 YYYY-MM');
+        }
+        const { csv } = await exportAccounting(db, actor, month);
         ctx.withoutDataWrapping = true;
         ctx.set?.('Content-Type', 'text/csv; charset=utf-8');
         ctx.set?.('Content-Disposition', 'attachment; filename="timesheet-' + month + '.csv"');
@@ -431,8 +444,10 @@ export function createIpdOpsActions(
 
     ipdTimesheetSummary: async (ctx, next) => {
       try {
+        const roles = await requireIpdWave2aRole(
+          ctx, db, IPD_WAVE2A_READ_ALLOWED_ROLES, '汇总工时', 'FORBIDDEN_READ_ROLE',
+        );
         const actor = getActorFromContext(ctx);
-        const roles = extractRoleNames(ctx);
         sendJson(
           ctx,
           await summarizeIpdTimesheets(

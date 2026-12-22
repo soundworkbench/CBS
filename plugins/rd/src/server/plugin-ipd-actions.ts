@@ -7,7 +7,7 @@ import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
 import type { IpdActor, IpdFeishuCardKind } from '../shared/ipd/index';
 import {
-  extractRoleNames,
+  resolveLiveRoleNames,
   getActorFromContext,
   getHeaderValue,
   getProjectQuery,
@@ -112,43 +112,15 @@ function normalizeDomainRoles(rawRoles: readonly string[]): string[] {
 }
 
 async function resolveIpdActorFromContext(ctx: ActionContext, db: Database): Promise<IpdActor> {
-  const baseActor = getActorFromContext(ctx);
-  let rawRoles = extractRoleNames(ctx);
-
-  if (rawRoles.length === 0 && baseActor.userId) {
-    try {
-      const rolesUsersCol = db.getCollection('rolesUsers');
-      if (rolesUsersCol?.model) {
-        const rows = await rolesUsersCol.model.findAll({
-          where: { userId: baseActor.userId },
-        });
-        rawRoles = rows
-          .map((r) => {
-            const p = toPlainRow(r);
-            return String(p.roleName ?? p.role_name ?? '').trim();
-          })
-          .filter(Boolean);
-      } else if (typeof db.getRepository === 'function') {
-        const repo = db.getRepository('rolesUsers');
-        const rows = (await repo?.find?.({ filter: { userId: baseActor.userId } })) ?? [];
-        rawRoles = rows
-          .map((r: unknown) => {
-            const p = toPlainRow(r);
-            return String(p.roleName ?? p.role_name ?? '').trim();
-          })
-          .filter(Boolean);
-      }
-    } catch {
-      // Fail closed with empty extra role set
-    }
+  const authorizedRoles = normalizeDomainRoles(await resolveLiveRoleNames(ctx, db));
+  if (!authorizedRoles.length) {
+    throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '无法核验当前 IPD 角色');
   }
-
-  const authorizedRoles = normalizeDomainRoles(rawRoles);
+  const baseActor = getActorFromContext(ctx);
   const preferredOrder = ['PMO', 'PDT经理', 'LPDT', 'TR评审专家'];
   const primaryRole =
     preferredOrder.find((r) => authorizedRoles.includes(r)) ??
-    authorizedRoles[0] ??
-    '研发工程师';
+    authorizedRoles[0];
 
   return {
     userId: baseActor.userId,

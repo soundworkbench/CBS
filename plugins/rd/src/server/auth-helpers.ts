@@ -1,6 +1,8 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../shared/access-control/roles';
+import { queryCanonicalDbRoles } from './access-control/auth-resolver';
+import { RdServiceError } from './rd-service';
 import { constantTimeTokenEqual } from './pii-guard';
 
 export { WORKBENCH_WRITE_ALLOWED_ROLES };
@@ -277,18 +279,41 @@ export async function loadUserRolesFromDb(
   return Array.from(roles);
 }
 
-/**
- * Resolves effective active roles for an authenticated request strictly from
- * middleware-verified context (`currentRole` / `currentRoles` / `currentUser.roles`).
- * - Never falls back to loading all assigned DB roles when the host context lacks
- *   an effective active role (fail-closed `[]`), preventing accidental widening.
- */
-export async function resolveEffectiveRoleNames(
+// Only live assignments can grant access. Host role selection and token pinning
+// can narrow those assignments, never restore a role revoked since login.
+export async function resolveLiveRoleNames(
   ctx: ActionContext,
-  _db?: Database,
+  db: Database,
+  { requireActiveRole = false } = {},
 ): Promise<string[]> {
   await hydrateNocoBaseAuthIfNeeded(ctx);
-  return extractRoleNames(ctx, { requireActiveRole: true });
+  const user = ctx.state?.currentUser;
+  const id = String(user?.id ?? '').trim();
+  if (!user || !id || user.isGuest || ctx.state.feishuOidcSignoff ||
+      [id, user.username].some(value => /^(guest|anonymous)$/i.test(String(value).trim()))) return [];
+
+  const result = await queryCanonicalDbRoles(ctx.db ?? db, id, ctx);
+  if (result.dbQueryFailed || result.hasOnlyGuestRole) return [];
+  if (!result.verifiedFromDb) {
+    // Only isolated PLM unit fixtures without a role store use middleware roles alone.
+    return requireActiveRole && process.env.NODE_ENV === 'test'
+      ? extractRoleNames(ctx, { requireActiveRole }) : [];
+  }
+  if (requireActiveRole) {
+    return extractRoleNames(ctx, { requireActiveRole }).filter(role => result.roles.includes(role));
+  }
+  return extractRoleNames({
+    ...ctx,
+    headers: ctx.headers ?? ctx.request?.headers,
+    state: { ...ctx.state, currentUser: { ...user, roles: result.roles } },
+  });
+}
+
+export async function resolveEffectiveRoleNames(
+  ctx: ActionContext,
+  db: Database = ctx.db,
+): Promise<string[]> {
+  return resolveLiveRoleNames(ctx, db, { requireActiveRole: true });
 }
 
 /**
@@ -367,6 +392,11 @@ export async function isAuthorizedForSync(
   return hasAnyRole(ctx, ['rd_meegle_sync', 'root']);
 }
 
+const HUB_SUMMARY_ROLES = new Set<string>([
+  ...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_viewer', 'pmo',
+  'hub_admin', 'hub_viewer', 'biz_exec', 'executive', 'planning_admin', 'planning_approver',
+]);
+
 export async function isAuthorizedForHubSummary(
   ctx: ActionContext,
   env: Record<string, string | undefined> = process.env,
@@ -376,8 +406,11 @@ export async function isAuthorizedForHubSummary(
   if (expectedToken && bearer && constantTimeTokenEqual(expectedToken, bearer)) {
     return true;
   }
-  await hydrateNocoBaseAuthIfNeeded(ctx);
-  return Boolean(ctx.state?.currentUser?.id);
+  const roles = await resolveLiveRoleNames(ctx, ctx.db);
+  if (!roles.some(role => HUB_SUMMARY_ROLES.has(role))) {
+    throw new RdServiceError('FORBIDDEN', 403, '无权访问研发工作台摘要');
+  }
+  return true;
 }
 
 export function getActorFromContext(ctx: ActionContext): WorkbenchActor {
