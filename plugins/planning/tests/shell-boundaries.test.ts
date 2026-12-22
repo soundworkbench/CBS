@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { flattenBlueprintTree, evaluateLeafGateStatus } from '@soundworkbench/workbench-kit/blueprint';
+import { flattenBlueprintTree, evaluateLeafGateStatus, summarizeBlueprintMetrics } from '@soundworkbench/workbench-kit/blueprint';
 import { withBenchmarkOverlay } from '../../workbench-shell/src/server/blueprint-assets';
 import { workbenchRegistry as shellRegistry } from '../../workbench-shell/src/shared/browser-registry';
 import { WORKBENCH_GROUPS, workbenchDomainSchema, workbenchRegistrationSchema } from '../../workbench-shell/src/shared/registration';
@@ -156,7 +156,7 @@ describe('planning shell boundaries', () => {
     expect(registry.resolveTool('plan_list_lines', makeActor(['root']))).toEqual({ status: 'not_found' });
   });
 
-  it('provides three text-only benchmarks with stable overlay IDs for every planning leaf', () => {
+  it('preserves the original 30 overlay IDs and supplies two text-only gen3 benchmarks per leaf', () => {
     const prefixes: Record<string, string> = {
       'annual-overview-matrix': 'annual-overview',
       'annual-chapter-review': 'annual-review',
@@ -170,22 +170,30 @@ describe('planning shell boundaries', () => {
       'budget-sheet-workspace': 'budget-sheet',
     };
     const leaves = flattenBlueprintTree(planningBlueprintSpec.nodes).filter(item => item.isLeaf);
-    expect(leaves).toHaveLength(10);
-    expect(leaves.map(({ node }) => node.id).sort()).toEqual(Object.keys(prefixes).sort());
+    expect(leaves).toHaveLength(37);
+    const legacy = leaves.filter(({ node }) => Object.hasOwn(prefixes, node.id));
+    expect(legacy).toHaveLength(10);
+    expect(legacy.map(({ node }) => node.id).sort()).toEqual(Object.keys(prefixes).sort());
     const ids = new Set<string>();
     for (const { node } of leaves) {
       const benchmarks = node.benchmarks ?? [];
-      expect(benchmarks.map(item => item.era)).toEqual(['gen1', 'gen2', 'gen3']);
+      const prefix = prefixes[node.id];
+      const suffixes = prefix ? ['gen1', 'gen2', 'gen3', 'gen3b'] : ['gen2', 'gen3a', 'gen3b'];
+      expect(benchmarks.map(item => item.era)).toEqual(prefix
+        ? ['gen1', 'gen2', 'gen3', 'gen3'] : ['gen2', 'gen3', 'gen3']);
+      expect(benchmarks.map(item => item.id)).toEqual(suffixes.map(suffix => `bm-${prefix ?? node.id}-${suffix}`));
       for (const item of benchmarks) {
         expect(Object.keys(item).sort()).toEqual(['era', 'id', 'product', 'summary']);
-        expect(item.id).toBe(`bm-${prefixes[node.id]}-${item.era}`);
+        expect(['Planisware Enterprise', 'Aha! Roadmaps', 'Linear', 'Notion', 'Productboard', 'Coda',
+          'Jira Product Discovery', 'Sopheon Accolade', 'Teamcenter', 'Windchill']).toContain(item.product);
         expect(item.product.trim()).not.toBe('');
         expect(item.summary.trim()).not.toBe('');
         expect(JSON.stringify(item)).not.toMatch(/https?:\/\//i);
         ids.add(item.id);
       }
     }
-    expect(ids.size).toBe(30);
+    expect(legacy.flatMap(({ node }) => node.benchmarks!.slice(0, 3))).toHaveLength(30);
+    expect(ids.size).toBe(121);
   });
 
   it('merges a synthetic shell asset by matchId without changing the public blueprint', async () => {
@@ -212,6 +220,7 @@ describe('planning shell boundaries', () => {
           imageUrl: '/api/workbenchShell:blueprintAsset?workbench=planning&file=sample.webp',
         },
         original[2],
+        original[3],
       ]);
     } finally {
       vi.unstubAllEnvs();
@@ -219,7 +228,46 @@ describe('planning shell boundaries', () => {
     }
   });
 
-  it('registers planning system blueprint with 7 L1 modules, atomic L4 leaves, 6 architecture blocks and clean unload', () => {
+  it('ties each atomic behavior to its dated evidence and keeps unit-only work in progress', () => {
+    const evidenceGroups: Record<string, string[]> = {
+      'planning-unit-vitest-20261222': [
+        'annual-excel-transfer', 'annual-history-revisions', 'targets-confirmation-flow', 'architecture-baseline-diff',
+        'markets-level-switch', 'budget-phase-snapshots', 'governance-legacy-credential-sunset',
+      ],
+      'planning-tree-dialog-verify-20261222': [
+        'annual-reference-materials', 'annual-chapter-workspace', 'catalog-product-tree', 'catalog-model-drawer',
+        'catalog-cbb-list', 'catalog-plm-ssot-guard', 'tech-tree-explorer', 'tech-platform-mapping',
+        'tech-plm-ssot-guard', 'markets-cell-detail-drawer', 'budget-ai-package-export',
+      ],
+      'planning-danger-guard-verify-20261222': ['annual-table-danger-guard', 'budget-delete-and-switch-guard'],
+      'planning-waist-live-20261219': [
+        'architecture-waist-view', 'architecture-node-highlight', 'architecture-detail-drawer', 'architecture-line-view',
+      ],
+      'planning-blueprint-stage-20261220': [
+        'annual-overview-matrix', 'annual-my-tasks', 'annual-chapter-review', 'targets-tier-board',
+        'targets-growth-board', 'targets-comparison-view', 'markets-landscape-matrix', 'budget-sheet-workspace',
+        'governance-rbac-isolation', 'governance-shell-registration',
+      ],
+      'planning-mcp-gateway-20261221': ['governance-unified-mcp-read', 'governance-unified-mcp-write'],
+      'planning-policy-check-20261219': ['governance-policy-gate-hook'],
+    };
+    const leaves = flattenBlueprintTree(planningBlueprintSpec.nodes).filter(item => item.isLeaf);
+    expect(leaves.map(({ node }) => node.id).sort()).toEqual(Object.values(evidenceGroups).flat().sort());
+    for (const [artifactRef, ids] of Object.entries(evidenceGroups)) {
+      const unit = artifactRef === 'planning-unit-vitest-20261222';
+      for (const id of ids) {
+        const { node, ancestorIds } = leaves.find(item => item.node.id === id)!;
+        expect(ancestorIds[0]).toBe(id.split('-')[0]);
+        expect(node.status).toBe(unit ? 'in_progress' : 'done');
+        expect(node.evidenceTier).toBe(unit ? 'L1' : 'L2');
+        expect(node.evidences).toEqual([expect.objectContaining({
+          artifactRef, kind: unit ? 'unit' : 'e2e', verifiedAt: '2026-12-' + artifactRef.slice(-2),
+        })]);
+      }
+    }
+  });
+
+  it('registers eight domains with strict pstack-v2 metrics, six architecture blocks and clean unload', () => {
     const app = { resourceManager: {} };
     const registry = serverBlueprintRegistry(app);
     const unregister = registry.register(planningBlueprintSpec);
@@ -230,31 +278,52 @@ describe('planning shell boundaries', () => {
     expect(summary).toMatchObject({
       id: 'planning',
       name: '规划工作台',
-      moduleCount: 7,
+      moduleCount: 8,
       architectureBlocksCount: 6,
-      verifiedCount: 0,
+      verifiedCount: 30,
     });
-    expect(summary.leafCount).toBeGreaterThanOrEqual(7);
+    expect(summary.leafCount).toBe(37);
     expect(summary.contractsCount).toBe(summary.leafCount);
     expect(summary.tabCompliantModules).toBe(summary.leafCount);
-    expect(summary.needsEvidenceCount).toBe(summary.leafCount);
+    expect(summary.needsEvidenceCount).toBe(0);
 
     const spec = registry.get('planning');
     expect(spec).not.toBeNull();
+    expect(spec).toMatchObject({ gatePolicy: 'pstack-v2', updatedAt: '2026-12-22' });
+    expect(JSON.stringify(spec)).not.toMatch(/https?:\/\//i);
+    expect(spec!.domainNodes?.map(({ id }) => id)).toEqual(spec!.nodes.map(({ id }) => id));
+    expect(spec!.domainRelations).toContainEqual(expect.objectContaining({ from: 'governance', to: 'annual' }));
     expect(spec!.nodes.map((node) => node.title)).toEqual([
-      '年度计划', '三年规划', '细腰架构', '产品树', '技术树', '市场总览', '预算编制',
+      '年度计划', '三年规划', '细腰架构', '产品树', '技术树', '市场总览', '预算编制', '治理与统一接入',
     ]);
 
+    const options = { strictPstackGate: true };
+    expect(summarizeBlueprintMetrics(spec!.nodes, options)).toMatchObject({
+      totalLeaves: 37, closedWithEvidence: 30, l2RealDriverCount: 30,
+      inProgress: 7, l1UnitOnlyCount: 7, needsEvidence: 0, downgradedCount: 0,
+      completeContractCount: 37, benchmarkFullyMetCount: 37, viewAndTabsCompliantCount: 37,
+    });
     const flattened = flattenBlueprintTree(spec!.nodes);
+    expect(new Set(flattened.map(({ node }) => node.id)).size).toBe(flattened.length);
+    expect(flattened.find(({ node }) => node.id === 'governance-policy-gate-hook')?.node)
+      .toMatchObject({ title: '策略校验与规则协同', summary: '策略校验与规则协同' });
     for (const item of flattened) {
       expect(item.node.title).not.toMatch(/^(?:\d+\.|[一二三四五六七八九十]+、|L[1-4]\b)/);
       if (item.isLeaf) {
         expect(item.depth).toBe(3);
-        const gate = evaluateLeafGateStatus(item.node);
+        const gate = evaluateLeafGateStatus(item.node, options);
+        expect(Object.values(item.node.entryCoverage ?? {}).some(value => value.trim())).toBe(true);
+        expect(item.node.coveredPaths?.length).toBeGreaterThan(0);
+        for (const path of item.node.coveredPaths!) expect(path).toMatch(/^plugins\/planning\/src\//);
+        expect(item.node.tabs?.length).toBeGreaterThan(0);
+        expect(item.node.tabs!.length).toBeLessThanOrEqual(5);
+        for (const tab of item.node.tabs!) expect((tab.match(/\p{Script=Han}/gu) ?? []).length).toBeLessThanOrEqual(4);
+        expect(gate.gen3BenchmarkCount).toBeGreaterThanOrEqual(2);
+        expect(gate.benchmarkMet).toBe(true);
         expect(gate.hasCompleteContract).toBe(true);
         expect(gate.viewAndTabsCompliant).toBe(true);
-        expect(gate.hasEvidence).toBe(false);
-        expect(gate.effectiveStatus).toBe('needs_evidence');
+        expect(gate.hasEvidence).toBe(true);
+        expect(gate.effectiveStatus).toBe(item.node.evidenceTier === 'L1' ? 'in_progress' : 'closed');
       }
     }
 
