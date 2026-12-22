@@ -5,10 +5,12 @@ import { notificationStore } from '../../workbench-shell/src/server/notification
 import { serverNotifications } from '../../workbench-shell/src/shared/notifications';
 import { prepareDepartmentNotice } from '../src/server/plm/ecr-department-notice';
 import { mapEcrRow } from '../src/server/plm/ecr-mapper';
+import { transitionEcn } from '../src/server/plm/ecn-service';
+import { signoffEcnCcb } from '../src/server/plm/ecr-service';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
 
-it('persists one suppressed shell receipt on replay without dispatching or scheduling an adapter', async () => {
+it('persists one suppressed ECR receipt on replay and separate ECN signoff and approval receipts without dispatch', async () => {
   const pg = new PGlite();
   try {
     await pg.exec(`CREATE TABLE sw_notification_deliveries (
@@ -23,7 +25,8 @@ it('persists one suppressed shell receipt on replay without dispatching or sched
     const audit = { findOne: async () => null, create: vi.fn(async () => ({})) };
     const db: any = {
       getCollection: (name: string) => ({ model: name === 'rd_plm_ecrs' ? { findOne: async () => row } : audit }),
-      getRepository: (name: string) => name === 'users' ? { findOne: async () => ({ id: '8' }) }
+      getRepository: (name: string) => name === 'users' ? { findOne: async ({ filterByTk }: { filterByTk: string }) =>
+        ['8', '9'].includes(filterByTk) ? { id: filterByTk } : null }
         : { find: async () => [{ roleName: 'member' }] },
       sequelize: {
         transaction: pg.transaction.bind(pg),
@@ -34,7 +37,7 @@ it('persists one suppressed shell receipt on replay without dispatching or sched
     deliveryService(app, db, notificationStore(db));
     const shell = serverNotifications(app);
     const external = vi.fn(async () => {});
-    for (const channel of ['feishu', 'im_card', 'rd_ecr_preview']) shell.registerChannelAdapter(channel, external);
+    for (const channel of ['feishu', 'im_card', 'rd_ecr_preview', 'rd_ecn_preview']) shell.registerChannelAdapter(channel, external);
     const { deliver } = await prepareDepartmentNotice(db, {}, mapEcrRow(row), '8', approvedAt, app);
     await deliver!();
     await deliver!();
@@ -47,6 +50,38 @@ it('persists one suppressed shell receipt on replay without dispatching or sched
     expect(audit.create).toHaveBeenLastCalledWith(expect.objectContaining({
       detail_json: expect.objectContaining({ suppressed: 1, failed: 0, sent: 0 }),
     }));
+
+    const ecnId = 'ECN-2030-001';
+    const ecn = {
+      ecn_no: ecnId, status: '评审中', title: '自由文本', initiator_user_id: '1',
+      ccb_signoffs_json: ['研发', '结构', '硬件', '品质采购'].map((dept, i) =>
+        ({ dept, signerUserId: String(i + 5), decision: 'pending' })),
+    };
+    const model = { findOne: async () => ecn, update: async (patch: object) => Object.assign(ecn, patch) };
+    db.app = app;
+    db.getCollection = (name: string) => ({ model: name === 'rd_plm_ecns' ? model : audit });
+    const sign = (dept: string, userId: string) => signoffEcnCcb(db,
+      { ecnId, dept, decision: 'approved', comment: '内部意见' }, { userId, name: '测试签署人' });
+    await expect(sign('研发', '8')).rejects.toMatchObject({ status: 403, code: 'SIGNOFF_FORBIDDEN' });
+    const receipts = async () => (await pg.query(
+      'SELECT * FROM sw_notification_deliveries WHERE object_id=$1 ORDER BY payload_json->>\'stage\' DESC', [ecnId],
+    )).rows;
+    for (const dept of ['研发', '结构', '硬件']) {
+      await sign(dept, ecn.ccb_signoffs_json.find(s => s.dept === dept)!.signerUserId);
+    }
+    expect(await receipts()).toHaveLength(0);
+    await sign('品质采购', '8');
+    expect(await receipts()).toHaveLength(1);
+    await transitionEcn(db, ecnId, 'approve', { userId: '9', name: '测试终审人' });
+    await expect(sign('研发', '5')).rejects.toMatchObject({ status: 409 });
+    const notices = await receipts();
+    expect(notices).toMatchObject(['ccb', 'approved'].map(stage => ({
+      status: 'suppressed', sent_at: null, next_attempt_at: null, retry_count: 0,
+      payload_json: { ecnNo: ecnId, dryRun: true, stage, departments: ['研发', '结构', '硬件', '品质采购'] },
+    })));
+    expect(JSON.stringify(notices)).not.toMatch(/自由文本|内部意见|测试签署人|测试终审人/);
+    expect(await shell.dispatchDue()).toEqual([]);
+    expect(external).not.toHaveBeenCalled();
   } finally {
     await pg.close();
   }

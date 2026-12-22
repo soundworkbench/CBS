@@ -934,6 +934,19 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     expect(doubleConv.status).toBe(409);
     expect(doubleConv.body.code).toBe('ECR_ALREADY_CONVERTED');
 
+    const roles = db.collection({ name: 'rolesUsers' }).model;
+    for (const userId of ['u_init', 'u_qa', 'u_ccb', 'u_研发', 'u_结构', 'u_硬件', 'u_品质采购']) {
+      await roles.create({ userId, roleName: 'rd_engineer' });
+    }
+    for (const [userId, roleName] of [['u_结构', 'ccb_me'], ['u_硬件', 'ccb_ee'], ['u_品质采购', 'ccb_qa']]) {
+      await roles.create({ userId, roleName });
+    }
+    const signAs = (id: string, dept: string) => app.invokeAction('plmEcnSignoff', {
+      method: 'POST', user: { id, nickname: '会签代表' }, body: { ecnId, dept, decision: 'approved' },
+    });
+    expect(await signAs('u_init', '研发')).toMatchObject({ status: 403, body: { code: 'SOD_VIOLATION' } });
+    expect(await signAs('u_研发', '结构')).toMatchObject({ status: 403, body: { code: 'SIGNOFF_FORBIDDEN' } });
+
     // 4-department CCB signoffs
     for (const dept of ['研发', '结构', '硬件', '品质采购']) {
       const sign = await app.invokeAction('plmEcnSignoff', {
@@ -942,6 +955,10 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
         body: { ecnId, dept, decision: 'approved', comment: `${dept}同意` },
       });
       expect(sign.status).toBe(200);
+      if (dept === '研发') {
+        expect(await signAs('u_研发', '硬件')).toMatchObject({ status: 403, body: { code: 'SOD_VIOLATION' } });
+        expect(await signAs('u_ccb', '研发')).toMatchObject({ status: 409, body: { code: 'NODE_ALREADY_SIGNED' } });
+      }
       if (dept === '品质采购') {
         expect(sign.body.allApproved).toBe(true);
       }
@@ -978,6 +995,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     expect(pilotOverrideOk.status).toBe(200);
     expect(pilotOverrideOk.body.ecn.status).toBe('待推 SAP');
     expect(pilotOverrideOk.body.ecn.steps[2].comment).toContain('SoD 试点自审特批');
+    expect(await signAs('u_init', '研发')).toMatchObject({ status: 409, body: { code: 'INVALID_ECN_STATE' } });
 
     // Verify close blocked BEFORE 已生效 -> 409
     const closeEarly = await app.invokeAction('plmEcnVerifyClose', {
@@ -1001,6 +1019,7 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     });
     expect(pushed.status).toBe(200);
     expect(pushed.body.ecn.status).toBe('已生效');
+    expect(await signAs('u_ccb', '结构')).toMatchObject({ status: 409, body: { code: 'INVALID_ECN_STATE' } });
 
     // Formally close switch-over loop with batch/WO
     const closed = await app.invokeAction('plmEcnVerifyClose', {
