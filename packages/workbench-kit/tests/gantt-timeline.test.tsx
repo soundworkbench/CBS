@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   GanttTimeline, type GanttGroup, type GanttItem, type GanttScale, type GanttTimelineProps,
 } from '@soundworkbench/workbench-kit'
@@ -122,7 +122,7 @@ it('centers today within the visible lane and respects reduced motion', () => {
   Object.defineProperty(view.querySelector('.sw-rc-gantt-fixed'), 'offsetWidth', { value: 300 })
   view.scrollTo = vi.fn()
   const button = screen.getByRole('button', { name: '回到今日' })
-  const left = 59.5 * 16 - 300
+  const left = 20 + 59.5 * 16 - 300
   fireEvent.click(button, { detail: 1 })
   expect(view.scrollTo).toHaveBeenLastCalledWith({ left, behavior: 'smooth' })
   vi.stubGlobal('matchMedia', () => ({ matches: true }))
@@ -249,6 +249,7 @@ const linked = {
   dependencies: [{ fromId: task.id, toId: milestone.id }],
 }
 const links = () => Array.from(document.querySelectorAll<SVGPathElement>('[data-slot="gantt-dependency"]'))
+const link = (from: string) => links().find(path => path.dataset.from === from)!
 const toggleLinks = () => screen.getByRole('switch', { name: '依赖线' })
 const togglePath = () => screen.getByRole('switch', { name: '关键路径' })
 
@@ -274,7 +275,8 @@ it('toggles links independently of critical bars, milestones and legend', async 
   expect(slot('bar').dataset.critical).toBe('true')
   expect(slot('milestone').dataset.critical).toBe('true')
   expect(screen.getByRole('button', { name: /核对清单/ }).querySelector('[data-critical="false"]')).toBeTruthy()
-  expect(links().map(link => link.dataset.critical)).toEqual(['true', 'false'])
+  expect(link(task.id).dataset.critical).toBe('true')
+  expect(link(parallel.id).dataset.critical).toBe('false')
   const legend = screen.getByRole('list', { name: '排期图例' })
   expect(legend.textContent).toContain('关键路径')
   await user.click(toggleLinks())
@@ -297,7 +299,8 @@ it('leaves controlled switches to the caller and honors an external path', () =>
   expect(links()).toHaveLength(0)
   expect(slot('bar').dataset.critical).toBeUndefined()
   rerender(<GanttTimeline {...linked} showDependencies showCriticalPath criticalPathIds={[parallel.id, milestone.id]} />)
-  expect(links().map(link => link.dataset.critical)).toEqual(['false', 'true'])
+  expect(link(task.id).dataset.critical).toBe('false')
+  expect(link(parallel.id).dataset.critical).toBe('true')
   expect(slot('bar').dataset.critical).toBe('false')
   expect(slot('milestone').dataset.critical).toBe('true')
 })
@@ -342,21 +345,153 @@ it('keeps cyclic links inspectable and explains why automatic highlighting is un
   expect(slot('bar').dataset.critical).toBeUndefined()
 })
 
-it('aligns arrow tips to measured row centers including responsive row heights', () => {
-  const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this.dataset.ganttId === task.id) return new DOMRect(0, 70, 1000, 60)
-    if (this.dataset.ganttId === milestone.id) return new DOMRect(0, 160, 1000, 44)
-    return new DOMRect()
+describe('link geometry', () => {
+  type Point = [x: number, y: number]
+  // 16px per day from 2026-01-01, so day 11 starts at x = 160.
+  const bar = (id: string, from: number, to: number, extra: Partial<GanttItem> = {}): GanttItem => ({
+    id, title: id, start: `2026-01-${String(from).padStart(2, '0')}`, end: `2026-01-${String(to).padStart(2, '0')}`, ...extra,
   })
-  try {
-    render(<GanttTimeline {...props} scale="week" dependencies={[
-      { fromId: task.id, toId: milestone.id },
-      { fromId: milestone.id, toId: task.id, type: 'SS' },
-    ]} />)
-    const [down, up] = links().map(link => link.getAttribute('d'))
-    expect(down).toMatch(/^M 475 109 .*Q .* V 171 m /)
-    expect(up).toMatch(/^M 504 173 .*Q .* V 111 m /)
-  } finally {
-    measure.mockRestore()
+  const node = (id: string, at: number) => bar(id, at, at, { kind: 'milestone' })
+  // Uneven heights stand in for wrapped titles and group headings.
+  const rows = [[100, 160], [160, 204], [240, 284], [284, 328]] as const
+  const center = (row: number) => (rows[row]![0] + rows[row]![1]) / 2
+
+  function draw(items: GanttItem[], dependencies: GanttTimelineProps['dependencies'], extra: Partial<GanttTimelineProps> = {}) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const row = rows[items.findIndex(item => item.id === this.dataset.ganttId)]
+      return row ? new DOMRect(0, row[0], 1000, row[1] - row[0]) : new DOMRect()
+    })
+    return render(<GanttTimeline {...props} groups={[]} today={undefined} scale="week"
+      items={items} dependencies={dependencies} {...extra} />)
   }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  /** Bend points of a rounded path, with the arrow tip in place of the line end. */
+  function trace(index = 0): Point[] {
+    const path = links()[index]!.getAttribute('d')!
+    const head = document.querySelectorAll('[data-slot="gantt-dependency-arrow"]')[index]!.getAttribute('d')!
+    expect(path).toMatch(/^M [\d.-]+ [\d.-]+ H .* H [\d.-]+$/)
+    const number = '(-?[\\d.]+)'
+    const start = path.match(new RegExp(`^M ${number} ${number}`))!
+    const tip = head.match(new RegExp(`^M ${number} ${number}`))!
+    const bends = Array.from(path.matchAll(new RegExp(`Q ${number} ${number}`, 'g')))
+    return [start, ...bends, tip].map(match => [Number(match[1]), Number(match[2])])
+  }
+  const enters = () => document.querySelector('[data-slot="gantt-dependency-arrow"]')!.getAttribute('d')!.includes('l -6 ')
+    ? 'rightward' : 'leftward'
+
+  it('runs FS in three segments from the right edge to the left edge', () => {
+    draw([bar('a', 1, 5), bar('b', 11, 15)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[80, center(0)], [92, center(0)], [92, center(1)], [160, center(1)]])
+    expect(links()[0]!.getAttribute('d')).toBe('M 80 130 H 87 Q 92 130 92 135 V 177 Q 92 182 97 182 H 154')
+    expect(enters()).toBe('rightward')
+  })
+
+  it.each([
+    ['adjacent', 6, 80], ['overlapping', 3, 32],
+  ])('runs FS to an %s successor through the gap between the rows', (_, day, x) => {
+    draw([bar('a', 1, 5), bar('b', day, 15)], [{ fromId: 'a', toId: 'b' }])
+    const gap = rows[0][1] - 4
+    expect(trace()).toEqual([
+      [80, center(0)], [92, center(0)], [92, gap], [x - 12, gap], [x - 12, center(1)], [x, center(1)],
+    ])
+    expect(gap).toBeGreaterThan(center(0) + 8)
+    expect(gap).toBeLessThan(center(1) - 8)
+  })
+
+  it('switches from five segments to three once both stubs fit', () => {
+    // Milestones sit mid-day: day 7 leaves 16px between the edges, day 8 leaves 32px.
+    draw([bar('a', 1, 5), node('b', 7)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[80, 130], [92, 130], [92, 156], [84, 156], [84, 182], [96, 182]])
+    cleanup()
+    draw([bar('a', 1, 5), node('b', 8)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[80, 130], [92, 130], [92, 182], [112, 182]])
+  })
+
+  it('attaches to the side tips of milestones and routes upward', () => {
+    draw([bar('b', 11, 15), node('a', 3)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[48, center(1)], [60, center(1)], [60, center(0)], [160, center(0)]])
+    cleanup()
+    draw([bar('b', 2, 15), node('a', 3)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()[2]).toEqual([60, rows[1][0] + 4])
+  })
+
+  it.each([
+    ['SS', [[48, 130], [36, 130], [36, 182], [160, 182]], 'rightward'],
+    ['FF', [[128, 130], [252, 130], [252, 182], [240, 182]], 'leftward'],
+    ['SF', [[48, 130], [36, 130], [36, 156], [252, 156], [252, 182], [240, 182]], 'leftward'],
+  ] as const)('leaves and enters %s on the matching sides', (type, points, direction) => {
+    draw([bar('a', 4, 8), bar('b', 11, 15)], [{ fromId: 'a', toId: 'b', type }])
+    expect(trace()).toEqual(points)
+    expect(enters()).toBe(direction)
+  })
+
+  it('runs SF in three segments when the successor finishes well before', () => {
+    draw([bar('a', 11, 15), bar('b', 1, 5)], [{ fromId: 'a', toId: 'b', type: 'SF' }])
+    expect(trace()).toEqual([[160, 130], [148, 130], [148, 182], [80, 182]])
+  })
+
+  it.each([
+    ['partly', 4, 8], ['entirely', 1, 25],
+  ])('detours around an unrelated bar that %s fills the way', (_, from, to) => {
+    draw([bar('a', 1, 5), bar('wall', from, to), bar('b', 21, 28)], [{ fromId: 'a', toId: 'b' }])
+    const points = trace()
+    expect(points[0]).toEqual([80, center(0)])
+    expect(points[points.length - 1]).toEqual([320, center(2)])
+    const wall = [(from - 1) * 16, to * 16] as const
+    for (let index = 1; index < points.length; index++) {
+      const [ax, ay] = points[index - 1]!
+      const [bx, by] = points[index]!
+      expect(ax === bx || ay === by).toBe(true)
+      const meets = Math.max(ax, bx) > wall[0] && Math.min(ax, bx) < wall[1] &&
+        Math.max(ay, by) > center(1) - 8 && Math.min(ay, by) < center(1) + 8
+      expect(meets).toBe(false)
+    }
+  })
+
+  const label = (id: string) => document.querySelector<HTMLElement>(`[data-gantt-id="${id}"] .sw-rc-gantt-label`)!
+
+  it('keeps labels off the outgoing link and restores them when links are hidden', () => {
+    draw([bar('wide', 1, 10, { progress: 50 }), bar('full', 1, 10, { progress: 100 }), bar('tiny', 1, 1, { progress: 50 }),
+      node('gate', 20)], ['wide', 'full', 'tiny'].map(fromId => ({ fromId, toId: 'gate' })))
+    // Inside, against whichever part of the bar has one solid color.
+    expect(label('wide').dataset).toMatchObject({ position: 'inside', surface: 'track' })
+    expect(label('full').dataset).toMatchObject({ position: 'inside', surface: 'fill' })
+    // Too narrow: clear the 12px stub and its bend.
+    expect(label('tiny').dataset.position).toBe('after')
+    expect(parseFloat(label('tiny').style.left)).toBeGreaterThan(16 + 12)
+    // An incoming link leaves the right side free.
+    expect(label('gate').dataset.position).toBe('after')
+    expect(parseFloat(label('gate').style.left)).toBe(19.5 * 16 + 8 + 2)
+    fireEvent.click(toggleLinks())
+    expect(label('wide').dataset.position).toBe('after')
+    expect(label('wide').style.left).toBe('162px')
+    expect(label('tiny').style.left).toBe('18px')
+  })
+
+  it('paints ordinary, active and critical links in order, with halos under the last two', () => {
+    draw([bar('a', 1, 5), bar('b', 11, 15), bar('c', 11, 12), node('d', 25)], [
+      { fromId: 'b', toId: 'd' }, { fromId: 'a', toId: 'c' }, { fromId: 'c', toId: 'd' }, { fromId: 'a', toId: 'b' },
+    ], { showCriticalPath: true, criticalPathIds: ['b', 'd'] })
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /^a，/ }))
+    const layers = Array.from(document.querySelectorAll('[data-layer]'))
+    expect(layers.map(layer => layer.getAttribute('data-layer'))).toEqual(['base', 'active', 'critical'])
+    const count = (name: string) => layers.map(layer => layer.querySelectorAll(`[data-slot="gantt-dependency${name}"]`).length)
+    expect(count('')).toEqual([1, 2, 1])
+    expect(count('-arrow')).toEqual([1, 2, 1])
+    expect(count('-halo')).toEqual([0, 2, 1])
+    expect(links().map(path => path.dataset.from)).toEqual(['c', 'a', 'a', 'b'])
+    const css = readFileSync(resolve(__dirname, '../src/records.css'), 'utf8')
+    expect(css).toMatch(/dependency-halo"\] \{ stroke: var\(--sw-surface\)/)
+    expect(css).toMatch(/dependency-arrow"\] \{ fill: currentColor/)
+  })
+
+  it('drops links and frees the label when the other end is collapsed', () => {
+    draw([bar('a', 1, 10, { progress: 50 }), bar('b', 15, 20, { groupId: 'review' })], [{ fromId: 'a', toId: 'b' }], { groups })
+    expect(links()).toHaveLength(1)
+    expect(label('a').dataset.position).toBe('inside')
+    fireEvent.click(screen.getByRole('button', { name: /审核/ }))
+    expect(links()).toHaveLength(0)
+    expect(label('a').dataset.position).toBe('after')
+  })
 })

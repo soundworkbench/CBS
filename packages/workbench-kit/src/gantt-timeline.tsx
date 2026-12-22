@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button, DataCard, EmptyState, StatusPill, Switch, WorkbenchTabs } from './patterns'
-import { computeCriticalPath, day, dayMs, type GanttDependency } from './gantt-cpm'
+import { computeCriticalPath, day, dayMs, type GanttDependency, type GanttDependencyType } from './gantt-cpm'
 
 export { computeCriticalPath, type GanttDependency, type GanttDependencyType } from './gantt-cpm'
 
@@ -119,9 +119,59 @@ function placeItem(item: GanttItem, from: number, until: number, axis: ReturnTyp
 }
 
 type Entry = NonNullable<ReturnType<typeof placeItem>>
+type Span = readonly [from: number, to: number]
 const percent = (value: number) => `${value * 100}%`
 
-function GanttRow({ entry, showCode, selected, select, critical, onHover }: {
+/** Space beside the calendar for links to and from its first and last day. Matches --sw-gantt-edge. */
+const edge = 20
+/** Straight run between a task edge and the first or last bend of a link. */
+const stub = 12
+const radius = 5
+/** Bars are 16px tall. The rounded tips of a milestone also sit 8px from its center. */
+const half = 8
+const arrow = { length: 6, half: 3.5 }
+
+/** Outer edges of a bar or milestone, in track pixels. Links attach here. */
+function extent({ left, width, milestone }: Entry, track: number): Span {
+  const x = left * track
+  if (!milestone) return [x, x + Math.max(2, width * track)]
+  const center = Math.max(10, Math.min(track - 10, x))
+  return [center - half, center + half]
+}
+
+type Side = 'left' | 'right'
+const sides = (type: GanttDependencyType): [from: Side, to: Side] =>
+  [type[0] === 'F' ? 'right' : 'left', type[1] === 'F' ? 'right' : 'left']
+
+/**
+ * Links own the space next to the edges they use. A label on such a side moves
+ * into the bar when it fits on one solid color, and otherwise past the bend.
+ */
+function placeLabel(entry: Entry, track: number, busy?: ReadonlySet<Side>) {
+  const [x1, x2] = extent(entry, track)
+  const text = Array.from(entry.label).reduce((sum, char) => sum + (char > '\u2e7f' ? 12 : 7.5), 0)
+  const box = text + 16
+  // The extra 2px keeps the label background off the critical outline and the link.
+  const after = x2 + 2 + (busy?.has('right') ? stub : 0)
+  const before = x1 - 2 - (busy?.has('left') ? stub : 0)
+  const filled = x1 + (x2 - x1) * entry.fill
+  const surface = entry.milestone ? undefined
+    : x2 - filled >= text + 12 ? 'track' as const : filled - x1 >= text + 12 ? 'fill' as const : undefined
+  const fits = after + box <= track
+  if (surface && (busy?.has('right') || !fits)) {
+    const to = surface === 'track' ? x2 : filled
+    return { position: 'inside' as const, surface, span: [to - text - 12, to] as Span }
+  }
+  return fits || track - after >= before
+    ? { position: 'after' as const, span: [after, Math.min(track, after + box)] as Span }
+    : { position: 'before' as const, span: [Math.max(0, before - box), before] as Span }
+}
+
+type Label = ReturnType<typeof placeLabel> & { surface?: 'track' | 'fill' }
+
+function GanttRow({ entry, track, placement, showCode, selected, select, critical, onHover }: {
+  track: number
+  placement: Label
   critical?: boolean
   onHover?: (id?: string) => void
   entry: Entry
@@ -133,9 +183,7 @@ function GanttRow({ entry, showCode, selected, select, critical, onHover }: {
   const tone = item.tone ?? 'info'
   const name = [item.code, milestone && '里程碑', item.title, item.owner, item.statusLabel, dates,
     !milestone && item.progress != null && label, critical && '关键路径'].filter(Boolean).join('，')
-  const before = milestone ? left > 0.5 : left + width > 0.8 && left > 0.25
-  const inside = !before && left + width > 0.8
-  const anchor = before ? left : left + width
+  const { position, surface, span: [from, to] } = placement
 
   return (
     <button type="button" className="sw-rc-gantt-row" aria-pressed={selected} onClick={select}
@@ -155,9 +203,9 @@ function GanttRow({ entry, showCode, selected, select, critical, onHover }: {
             <span data-slot="gantt-progress" style={{ width: percent(fill) }} />
           </span>
         )}
-        <span className="sw-rc-gantt-label" data-position={inside ? 'inside' : before ? 'before' : 'after'}
-          style={{ maxWidth: percent(inside ? width : before ? anchor : 1 - anchor),
-            ...(before || inside ? { right: percent(1 - anchor) } : { left: percent(anchor) }) }}>
+        <span className="sw-rc-gantt-label" data-position={position} data-surface={surface}
+          style={position === 'after' ? { left: from, maxWidth: track - from }
+            : { right: track - to, maxWidth: position === 'before' ? to : undefined }}>
           {label}
         </span>
       </span>
@@ -165,42 +213,128 @@ function GanttRow({ entry, showCode, selected, select, critical, onHover }: {
   )
 }
 
-// Enter from above or below so that the date and progress labels stay clear.
-function port(entry: Entry, finish: boolean, width: number) {
-  const left = entry.left * width
-  if (entry.milestone) return Math.max(10, Math.min(width - 10, left))
-  const span = entry.width * width
-  const inset = Math.min(span / 2, 5)
-  return left + (finish ? span - inset : inset)
+interface Lane {
+  id: string
+  top: number
+  bottom: number
+  y: number
+  bar: Span
+  /** Omitted when the label sits inside the bar. */
+  label?: Span
+}
+type Point = readonly [x: number, y: number]
+
+/** Count the lanes whose bar or label touches a polyline of horizontal and vertical segments. */
+function collisions(points: readonly Point[], lanes: readonly Lane[]) {
+  let bars = 0
+  let labels = 0
+  for (let index = 1; index < points.length; index++) {
+    const [ax, ay] = points[index - 1]!
+    const [bx, by] = points[index]!
+    const [left, right, top, bottom] = [Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by)]
+    for (const { y, bar, label } of lanes) {
+      if (bottom <= y - half - 2 || top >= y + half + 2) continue
+      if (right > bar[0] - 3 && left < bar[1] + 3) bars++
+      if (label && right > label[0] && left < label[1]) labels++
+    }
+  }
+  return { bars, labels }
 }
 
-function connector(x1: number, y1: number, x2: number, y2: number) {
-  const dy = y2 >= y1 ? 1 : -1
-  const dx = Math.sign(x2 - x1)
-  const start = y1 + dy * 9
-  const end = y2 - dy * 11
-  const turn = y1 + dy * Math.min(22, Math.abs(y2 - y1) / 2)
-  const r = Math.min(5, Math.abs(x2 - x1) / 2)
-  return [
-    `M ${x1} ${start} V ${turn - dy * r} Q ${x1} ${turn} ${x1 + dx * r} ${turn}`,
-    `H ${x2 - dx * r} Q ${x2} ${turn} ${x2} ${turn + dy * r} V ${end}`,
-    `m -3 ${-4 * dy} l 3 ${4 * dy} 3 ${-4 * dy}`,
-  ].join(' ')
+/**
+ * Leave and enter horizontally at the outer edge of each task. One vertical
+ * column gives three segments. When the stubs face away from each other the
+ * link crosses over in the gap between two rows, giving five. Either way, a
+ * route around an unrelated bar beats a shorter one through it.
+ */
+function route(source: Lane, target: Lane, type: GanttDependencyType, lanes: readonly Lane[], track: number) {
+  const [out, into] = sides(type)
+  const x1 = source.bar[out === 'right' ? 1 : 0]
+  const x2 = target.bar[into === 'right' ? 1 : 0]
+  const heading = into === 'left' ? 1 : -1
+  const a = x1 + (out === 'right' ? stub : -stub)
+  const b = x2 - heading * stub
+  const down = target.y >= source.y
+  const [first, last] = [lanes.indexOf(source), lanes.indexOf(target)]
+  const crossed = lanes.slice(Math.min(first, last), Math.max(first, last) + 1)
+  if (!down) crossed.reverse()
+  // Stay just off the row border so the link does not merge with it.
+  const gaps = crossed.slice(0, -1).map(lane => down ? lane.bottom - 4 : lane.top + 4)
+
+  const low = Math.max(out === 'right' ? a : -Infinity, into === 'right' ? b : -Infinity)
+  const high = Math.min(out === 'left' ? a : Infinity, into === 'left' ? b : Infinity)
+  // Passing a bar at stub distance lines up with that bar's own links.
+  const columns = [a, b, ...crossed.slice(1, -1).flatMap(({ bar, label }) =>
+    [bar[0] - stub, bar[1] + stub, ...label ? [label[0] - 4, label[1] + 4] : []])]
+    .filter(x => x >= 6 - edge && x <= track + edge - 6)
+
+  let best: { points: Point[], cost: number, blocked: boolean } | undefined
+  function consider(...middle: Point[]) {
+    const points: Point[] = [[a, source.y], ...middle, [b, target.y]]
+    const { bars, labels } = collisions(points, crossed)
+    let cost = bars * 1e6 + labels * 400 + middle.length * 30
+    for (let index = 1; index < points.length; index++) {
+      cost += Math.abs(points[index]![0] - points[index - 1]![0]) + Math.abs(points[index]![1] - points[index - 1]![1])
+    }
+    if (!best || cost < best.cost) best = { points, cost, blocked: bars > 0 }
+  }
+  for (const x of columns) if (x >= low && x <= high) consider([x, source.y], [x, target.y])
+  for (const y of gaps) consider([a, y], [b, y])
+  if (!best || best.blocked) {
+    const [near, far] = [gaps[0]!, gaps[gaps.length - 1]!]
+    for (const x of columns) consider([a, near], [x, near], [x, far], [b, far])
+  }
+  return {
+    line: roundedPath([[x1, source.y], ...best!.points, [x2 - heading * arrow.length, target.y]]),
+    head: `M ${tidy(x2)} ${tidy(target.y)} l ${-heading * arrow.length} ${-arrow.half} v ${2 * arrow.half} Z`,
+  }
+}
+
+const tidy = (value: number) => Math.round(value * 100) / 100
+
+function roundedPath(points: readonly Point[]) {
+  const distinct = points.filter(([x, y], index) => !index || x !== points[index - 1]![0] || y !== points[index - 1]![1])
+  const corners = distinct.filter(([x, y], index) => {
+    const previous = distinct[index - 1]
+    const next = distinct[index + 1]
+    if (!previous || !next) return true
+    return !(previous[0] === x && x === next[0]) && !(previous[1] === y && y === next[1])
+  })
+  const path = [`M ${tidy(corners[0]![0])} ${tidy(corners[0]![1])}`]
+  for (let index = 1; index < corners.length; index++) {
+    const [x, y] = corners[index]!
+    const [px, py] = corners[index - 1]!
+    const command = (toX: number, toY: number) => py === y ? `H ${tidy(toX)}` : `V ${tidy(toY)}`
+    const next = corners[index + 1]
+    if (!next) {
+      path.push(command(x, y))
+      break
+    }
+    // Inner segments share their length between two bends. End segments have one.
+    const before = (Math.abs(x - px) + Math.abs(y - py)) / (index === 1 ? 1 : 2)
+    const after = (Math.abs(next[0] - x) + Math.abs(next[1] - y)) / (index === corners.length - 2 ? 1 : 2)
+    const r = Math.min(radius, before, after)
+    path.push(command(x - Math.sign(x - px) * r, y - Math.sign(y - py) * r),
+      `Q ${tidy(x)} ${tidy(y)} ${tidy(x + Math.sign(next[0] - x) * r)} ${tidy(y + Math.sign(next[1] - y) * r)}`)
+  }
+  return path.join(' ')
 }
 
 type Schedule = ReturnType<typeof computeCriticalPath>
 const useBoardLayout = typeof window === 'undefined' ? React.useEffect : React.useLayoutEffect
+const layers = ['base', 'active', 'critical'] as const
 
-function DependencyLayer({ edges, visible, width, hovered, selected, criticalEdges }: {
+function DependencyLayer({ edges, visible, labels, track, hovered, selected, criticalEdges }: {
   edges: Schedule['edges']
   visible: ReadonlyMap<string, Entry>
-  width: number
+  labels: ReadonlyMap<string, Label>
+  track: number
   hovered?: string
   selected?: string | null
   criticalEdges?: ReadonlySet<string>
 }) {
   const layer = React.useRef<SVGSVGElement>(null)
-  const [centers, setCenters] = React.useState(new Map<string, number>())
+  const [rows, setRows] = React.useState<{ id: string, top: number, bottom: number }[]>([])
 
   // Responsive titles, owners and group headings can all change row heights.
   // Measure in the board's coordinates so horizontal panning needs no updates.
@@ -210,12 +344,10 @@ function DependencyLayer({ edges, visible, width, hovered, selected, criticalEdg
     const lanes = board.querySelectorAll<HTMLElement>('.sw-rc-gantt-lane')
     function measure() {
       const top = svg.getBoundingClientRect().top
-      const next = new Map<string, number>()
-      for (const lane of lanes) {
+      setRows(Array.from(lanes, lane => {
         const rect = lane.getBoundingClientRect()
-        next.set(lane.dataset.ganttId!, rect.top - top + rect.height / 2)
-      }
-      setCenters(next)
+        return { id: lane.dataset.ganttId!, top: rect.top - top, bottom: rect.bottom - top }
+      }))
     }
     measure()
     if (typeof ResizeObserver === 'undefined') return
@@ -224,19 +356,40 @@ function DependencyLayer({ edges, visible, width, hovered, selected, criticalEdg
     return () => observer.disconnect()
   }, [visible])
 
-  return <svg ref={layer} className="sw-rc-gantt-links" data-slot="gantt-dependencies" width={width}
-    height="100%" aria-hidden="true" pointerEvents="none" fill="none" stroke="currentColor"
-    strokeLinecap="round" strokeLinejoin="round">
-    {edges.map(({ fromId, toId, key, type }) => {
-      const from = visible.get(fromId)
-      const to = visible.get(toId)
-      const y1 = centers.get(fromId)
-      const y2 = centers.get(toId)
-      if (!from || !to || y1 == null || y2 == null || fromId === toId) return null
-      const active = fromId === hovered || toId === hovered || fromId === selected || toId === selected
-      return <path key={key} data-slot="gantt-dependency" data-from={fromId} data-to={toId}
-        data-critical={criticalEdges?.has(key)} data-active={active || undefined}
-        d={connector(port(from, type[0] === 'F', width), y1, port(to, type[1] === 'F', width), y2)} />
+  const routes = React.useMemo(() => {
+    const lanes: Lane[] = []
+    for (const { id, top, bottom } of rows) {
+      const entry = visible.get(id)
+      const label = labels.get(id)
+      if (!entry || !label) continue
+      lanes.push({ id, top, bottom, y: (top + bottom) / 2, bar: extent(entry, track),
+        label: label.position === 'inside' ? undefined : label.span })
+    }
+    const byId = new Map(lanes.map(lane => [lane.id, lane]))
+    return edges.flatMap(({ fromId, toId, key, type }) => {
+      const from = byId.get(fromId)
+      const to = byId.get(toId)
+      return from && to && from !== to ? [{ fromId, toId, key, ...route(from, to, type, lanes, track) }] : []
+    })
+  }, [edges, visible, labels, track, rows])
+
+  const links = routes.map(link => {
+    const active = [link.fromId, link.toId].some(id => id === hovered || id === selected)
+    const critical = criticalEdges?.has(link.key)
+    return { ...link, active, critical, layer: critical ? 'critical' : active ? 'active' : 'base' }
+  })
+
+  return <svg ref={layer} className="sw-rc-gantt-links" data-slot="gantt-dependencies" width={track}
+    height="100%" aria-hidden="true" pointerEvents="none" fill="none" stroke="currentColor" strokeLinejoin="round">
+    {layers.map(name => {
+      const members = links.filter(link => link.layer === name)
+      // Finish every halo first so that links in one layer can share a trunk.
+      return <g key={name} data-layer={name} data-muted={(name === 'base' && criticalEdges != null) || undefined}>
+        {name !== 'base' && members.map(link => <path key={link.key} data-slot="gantt-dependency-halo" d={link.line} />)}
+        {members.map(link => <path key={link.key} data-slot="gantt-dependency" data-from={link.fromId} data-to={link.toId}
+          data-critical={link.critical} data-active={link.active || undefined} d={link.line} />)}
+        {members.map(link => <path key={link.key} data-slot="gantt-dependency-arrow" d={link.head} />)}
+      </g>
     })}
   </svg>
 }
@@ -327,6 +480,7 @@ export function GanttTimeline({
   const axis = React.useMemo(() => calendar(start, until, activeScale), [start, until, activeScale])
   const days = axis.until - axis.start
   const density = pixelsPerDay[activeScale]
+  const track = days * density
   const current = today ? day(today) : NaN
   const showToday = current >= start && current < until
   const todayOffset = current - axis.start + 0.5
@@ -336,6 +490,17 @@ export function GanttTimeline({
     ? computeCriticalPath(items, dependencies) : undefined, [items, dependencies])
   const hasLinks = Boolean(path?.edges.length)
   const linksOn = showDependencies ?? localLinks
+  const labels = React.useMemo(() => {
+    const busy = new Map<string, Set<Side>>()
+    for (const { fromId, toId, type } of linksOn && path?.edges || []) {
+      if (fromId === toId || !visible.has(fromId) || !visible.has(toId)) continue
+      const [out, into] = sides(type)
+      for (const [id, side] of [[fromId, out], [toId, into]] as const) {
+        busy.set(id, (busy.get(id) ?? new Set<Side>()).add(side))
+      }
+    }
+    return new Map(Array.from(visible, ([id, entry]) => [id, placeLabel(entry, track, busy.get(id))] as const))
+  }, [visible, track, path, linksOn])
   const override = React.useMemo(() => criticalPathIds && new Set(criticalPathIds), [criticalPathIds])
   const cyclic = path?.hasCycle && !override
   const critical = (showCriticalPath ?? localCritical) && !cyclic
@@ -353,7 +518,7 @@ export function GanttTimeline({
     if (!view || !column.current) return
     const visible = view.clientWidth - column.current.offsetWidth
     const instant = event.detail === 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    view.scrollTo({ left: Math.max(0, todayOffset * density - visible / 2), behavior: instant ? 'auto' : 'smooth' })
+    view.scrollTo({ left: Math.max(0, edge + todayOffset * density - visible / 2), behavior: instant ? 'auto' : 'smooth' })
   }
 
   function toggle(id: string) {
@@ -366,7 +531,7 @@ export function GanttTimeline({
   }
 
   function row(entry: Entry) {
-    return <GanttRow key={entry.item.id} entry={entry} showCode={showCode} selected={entry.item.id === selected}
+    return <GanttRow key={entry.item.id} entry={entry} track={track} placement={labels.get(entry.item.id)!} showCode={showCode} selected={entry.item.id === selected}
       critical={critical?.has(entry.item.id)} onHover={hasLinks && linksOn ? setHovered : undefined}
       select={() => {
         if (selectedItemId === undefined) setSelection(entry.item.id)
@@ -406,7 +571,7 @@ export function GanttTimeline({
       {empty ? <EmptyState title="暂无排期数据" /> : (
         <div ref={scroll} {...pan} className="sw-rc-gantt-scroll" tabIndex={0} role="group" aria-label="排期时间轴">
           <div className="sw-rc-gantt-board" data-today={showToday || undefined} style={{
-            width: `calc(var(--sw-gantt-column) + ${days * density}px)`,
+            width: `calc(var(--sw-gantt-column) + ${track}px + 2 * var(--sw-gantt-edge))`,
             '--sw-gantt-today': showToday ? percent(todayOffset / days) : undefined,
           } as React.CSSProperties}>
             <div className="sw-rc-gantt-header">
@@ -438,8 +603,8 @@ export function GanttTimeline({
             <div className="sw-rc-gantt-guides">
               {ticks.slice(1).map(tick => <i key={tick.start} style={{ left: percent((tick.start - axis.start) / days) }} />)}
             </div>
-            {path && hasLinks && linksOn && <DependencyLayer edges={path.edges} visible={visible}
-              width={days * density} hovered={hovered} selected={selected} criticalEdges={criticalEdges} />}
+            {path && hasLinks && linksOn && <DependencyLayer edges={path.edges} visible={visible} labels={labels}
+              track={track} hovered={hovered} selected={selected} criticalEdges={criticalEdges} />}
           </div>
         </div>
       )}
