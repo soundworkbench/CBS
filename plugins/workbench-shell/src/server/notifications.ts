@@ -9,8 +9,14 @@ import type { McpDatabase } from './mcp-keys';
 import { feishuAdapter } from './notification-feishu';
 import { deliveryService } from './notification-delivery';
 import { defineNotifications, denied, iso, json, notificationStore } from './notification-store';
+import { activeRoleScope, type RoleState } from './roles';
 
 export { resolveEffectiveApprover, serverNotifications } from '../shared/notifications';
+
+// Host provisioning: create this non-default role only if absent, with no
+// configuration or menu grants. Bind it to the dispatch account and issue a
+// native key scoped to this role. Install/upgrade never change host memberships.
+export const dispatcherRole = 'shell_notifications_dispatcher';
 
 const delegationFilter = page.extend({ userId: userId.optional() }).strict();
 const dispatchInput = z.object({ limit: z.number().int().min(1).max(100).default(20) }).strict().default({});
@@ -28,6 +34,19 @@ export function registerNotifications(app: HostApp, db: McpDatabase) {
   const { remind, dispatchDue } = deliveryService(app, db, store);
   const { channels } = notificationBindings(app);
   if (!channels.has('feishu')) channels.set('feishu', feishuAdapter(serverNotifications(app), store.dispatchAudits));
+
+  async function authorizeDispatch(id: string, state: RoleState) {
+    if (state.isApiKey === true) {
+      const { activeRole } = activeRoleScope(state);
+      if (activeRole !== dispatcherRole) throw denied();
+      // Recheck the user and live grants without inheriting any other owner privileges.
+      const { roles } = await store.identity(id);
+      if (!roles.includes(activeRole)) throw denied();
+      return;
+    }
+    const { roles } = await store.identity(id, state);
+    if (!roles.some(privileged) && !roles.includes(dispatcherRole)) throw denied();
+  }
 
   async function delegations(actor: McpToolActor, input: unknown, mcp = false) {
     const { userId = actor.userId, limit, offset } = delegationFilter.parse(input);
@@ -98,8 +117,7 @@ export function registerNotifications(app: HostApp, db: McpDatabase) {
       const input = ctx.action?.params?.values ?? ctx.request.body;
       if (name === 'notificationsRemind') return remind(ctx, input);
       if (name === 'notificationsDispatchDue') {
-        const actor = await store.identity(id.data, state);
-        if (!actor.roles.some(privileged) && !actor.roles.includes('shell_notifications_dispatcher')) throw denied();
+        await authorizeDispatch(id.data, state);
         const { limit } = dispatchInput.parse(input);
         const batch = await dispatchDue(limit);
         ctx.status = 200;

@@ -800,6 +800,71 @@ describe('delegations and notification deliveries', () => {
     await expect(session(dispatchDue, {}, '2', dispatcher)).rejects.toThrow(/^403$/);
   });
 
+  it('dispatches a due delivery with a native dispatcher key and immediately honors revocation', async () => {
+    const { app, roles, actions, context, sql } = await fixture();
+    roles.set('2', [dispatcher]);
+    const api = serverNotifications(app);
+    const adapter = vi.fn(async () => {}).mockRejectedValueOnce(new Error('temporary'));
+    api.registerChannelAdapter('im_card', adapter);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const failed = await api.send({ ...request, channel: 'im_card' });
+    expect(failed).toMatchObject({ status: 'failed', retryCount: 1 });
+    vi.advanceTimersByTime(30_000);
+
+    const state = { currentUser: { id: 2 }, isApiKey: true, authTokenRole: dispatcher };
+    const post = () => ({ ...context(dispatchDue, 'POST', { limit: 1 }), state });
+    const ctx = post();
+    await actions[dispatchDue]!(ctx, next);
+    expect(ctx).toMatchObject({ status: 200, body: { data: { processed: 1, sent: 1, failed: 0 } } });
+    expect(adapter).toHaveBeenCalledTimes(2);
+    expect(adapter).toHaveBeenLastCalledWith(expect.objectContaining({ id: failed.id }));
+    expect(sql.prepare('SELECT status FROM sw_notification_deliveries WHERE id=?').get(failed.id))
+      .toEqual({ status: 'sent' });
+
+    roles.set('2', ['admin']);
+    await expect(actions[dispatchDue]!(post(), next)).rejects.toThrow(/^403$/);
+  });
+
+  it.each([
+    { token: 'rd_member', grants: ['rd_member'] },
+    { token: 'rd_member', grants: ['rd_member', dispatcher] },
+    { token: dispatcher, grants: [] },
+    { token: dispatcher, grants: ['rd_member'] },
+    { token: 'admin', grants: ['admin', dispatcher] },
+    { token: 'root', grants: ['root'] },
+    { token: '__union__', grants: [dispatcher] },
+    { token: undefined, grants: [dispatcher] },
+  ])('rejects native token scope $token with grants $grants despite a dispatcher header', async ({ token, grants }) => {
+    const { roles, actions, context } = await fixture();
+    roles.set('2', grants);
+    const ctx = context(dispatchDue, 'POST', {}, '2', dispatcher);
+    await expect(actions[dispatchDue]!({
+      ...ctx, headers: { 'x-role': dispatcher },
+      state: { ...ctx.state, isApiKey: true, authTokenRole: token, currentRoles: [dispatcher] },
+    }, next)).rejects.toThrow(/^403$/);
+  });
+
+  it('denies a native dispatcher key on every other shell action', async () => {
+    const { roles, actions, context } = await fixture();
+    roles.set('2', [dispatcher]);
+    for (const [name, handler] of Object.entries(actions)) {
+      if (name === dispatchDue) continue;
+      for (const method of ['GET', 'POST']) {
+        const ctx = context(name, method, {}, '2', dispatcher);
+        const state = { ...ctx.state, isApiKey: true, authTokenRole: dispatcher };
+        await expect(handler({ ...ctx, state }, next), method + ' ' + name).rejects.toThrow(/^403$/);
+      }
+    }
+  });
+
+  it.each(['root', 'admin'])('keeps dispatch available to a verified %s session', async role => {
+    const { roles, actions, context } = await fixture();
+    roles.set('3', [role]);
+    const ctx = context(dispatchDue, 'POST', {}, '3', role);
+    await actions[dispatchDue]!(ctx, next);
+    expect(ctx).toMatchObject({ status: 200, body: { data: { processed: 0 } } });
+  });
+
   it('does not grant the dispatcher administrative access or cross-user delegation reads', async () => {
     const { roles, session } = await fixture();
     roles.set('2', [dispatcher]);
