@@ -4,6 +4,10 @@ import { workbenchDomainSchema, type WorkbenchRegistration } from '../../../work
 export const HUB_BASE_PATH = '/hub';
 export const HUB_BUILD_PATH = '/hub/build';
 export const HUB_LEGACY_PATHS = ['/hub-workbench', '/overview'];
+export const HUB_READ_ROLES = [
+  'root', 'admin', 'hub_viewer', 'planning_admin', 'planning_reader', 'planning_approver',
+  'planning_editor', 'ontology_steward', 'rd_line_owner', 'rd_pmo', 'rd_builder',
+] as const;
 
 // The shell merges its built-in Hub search and browser adapter results by URL.
 export function hubModuleSearchPath(id: string) {
@@ -38,7 +42,7 @@ function sidebarMenu({ group, children, ...item }: HubMenu): HubMenu {
 
 export const hubWorkbenchRegistration = workbenchDomainSchema.parse({
   id: 'hub', layoutMode: 'inset', displayTitle: '经营工作台', shortName: '经营',
-  group: 'strategy', basePath: HUB_BASE_PATH, legacyPaths: HUB_LEGACY_PATHS, requiredRoles: [],
+  group: 'strategy', basePath: HUB_BASE_PATH, legacyPaths: HUB_LEGACY_PATHS, requiredRoles: [...HUB_READ_ROLES],
   menus: [
     { key: 'overview', label: '经营总览', path: HUB_BASE_PATH },
     { key: 'build', label: '建设总览', path: HUB_BUILD_PATH },
