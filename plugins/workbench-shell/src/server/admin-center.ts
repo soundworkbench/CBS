@@ -129,7 +129,7 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
         return posture(actor);
       }),
       tool('shell_list_members', 'Read member roles and domains',
-        { ...pagination, role: { type: 'string' }, domain: { type: 'string' } }, members.listMembers),
+        { ...pagination, role: { type: 'string' }, domain: { type: 'string' }, withoutRoles: { type: 'boolean' } }, members.listMembers),
       tool('shell_list_allowlist', 'Read OIDC allowlist entries',
         { ...pagination, identifierType: { type: 'string' }, status: { enum: ['active', 'disabled'] } }, allowlist.list),
       tool('shell_platform_overview', 'Read NocoBase plugins, tables and platform capabilities', {}, platform),

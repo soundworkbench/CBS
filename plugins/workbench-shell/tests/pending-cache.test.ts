@@ -6,10 +6,12 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 async function fixture() {
   const roles = ['root', 'ontology_reader'];
+  const metadata = vi.fn(async () => [{ column_name: 'assignee_user_id' }]);
   const query = vi.fn(async () => [{ count: '2' }]);
   const findByPk = vi.fn(async () => null);
   const db = {
-    sequelize: { query }, getRepository: () => ({ find: async () => roles.map(roleName => ({ roleName })) }),
+    sequelize: { query: sql => sql.includes('information_schema.columns') ? metadata() : query() },
+    getRepository: () => ({ find: async () => roles.map(roleName => ({ roleName })) }),
     collection: () => ({ model: { findByPk, upsert: vi.fn(), sync: vi.fn() } }),
     getCollection: vi.fn(),
   } satisfies HostDatabase;
@@ -39,20 +41,22 @@ async function fixture() {
     const { data } = ctx.body as { data: ShellBootstrap | ShellPendingSummary };
     return 'pending' in data ? data.pending : data;
   }
-  return { read, adapter, query, findByPk, roles, remove };
+  return { read, adapter, query, metadata, findByPk, roles, remove };
 }
 
 const empty = { count: 0, items: [] };
 
 it('does not start or join aggregation on the bootstrap fast path and coalesces explicit reads', async () => {
-  const { read, adapter, query, findByPk } = await fixture();
+  const { read, adapter, query, metadata, findByPk } = await fixture();
   expect(await read('bootstrap')).toEqual(empty);
+  expect(metadata).not.toHaveBeenCalled();
   expect(query).not.toHaveBeenCalled();
   expect(adapter).not.toHaveBeenCalled();
   let release!: () => void;
   query.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve([{ count: '2' }]); }));
   const first = read('pending');
   const second = read('bootstrap', '1', 'root', { includePending: '1' });
+  await vi.waitFor(() => expect(query).toHaveBeenCalledOnce());
   expect(await read('bootstrap', '1', 'root', { includePending: '0' })).toEqual(empty);
   expect(query).toHaveBeenCalledOnce();
   release();
@@ -61,6 +65,7 @@ it('does not start or join aggregation on the bootstrap fast path and coalesces 
   expect(await second).toEqual(summary);
   expect(await read('bootstrap')).toEqual(summary);
   expect(findByPk).toHaveBeenCalledTimes(4);
+  expect(metadata).toHaveBeenCalledOnce();
   expect(query).toHaveBeenCalledOnce();
   expect(adapter).toHaveBeenCalledOnce();
 });
@@ -104,9 +109,10 @@ it('does not cache rejected queries or partial adapter results', async () => {
 });
 
 it('bounds retained summaries to 500 viewers', async () => {
-  const { read, query } = await fixture();
+  const { read, query, metadata } = await fixture();
   for (let id = 1; id <= 501; id++) await read('pending', String(id));
   expect(await read('bootstrap', '1')).toEqual(empty);
   expect((await read('bootstrap', '2')).count).toBe(3);
   expect(query).toHaveBeenCalledTimes(501);
+  expect(metadata).toHaveBeenCalledOnce();
 });
