@@ -30,8 +30,24 @@ export function TableFooter(props: React.ComponentPropsWithoutRef<'tfoot'>) {
 export function TableRow(props: React.ComponentPropsWithoutRef<'tr'>) {
   return <tr data-slot="table-row" data-interactive={props.onClick ? true : undefined} {...props} />
 }
+/** Last visible character of a label, skipping decorative icons. Block content is left alone. */
+function trailingCharacter(content: React.ReactNode): string {
+  for (const child of React.Children.toArray(content).reverse()) {
+    if (typeof child === 'string' || typeof child === 'number') {
+      const text = String(child).trimEnd()
+      if (text) return text.slice(-1)
+    } else if (React.isValidElement<React.HTMLAttributes<HTMLElement>>(child) && !child.props['aria-hidden']) {
+      return typeof child.type === 'string' && child.type !== 'span' ? '' : trailingCharacter(child.props.children)
+    }
+  }
+  return ''
+}
+
 export function TableHead(props: React.ComponentPropsWithoutRef<'th'>) {
-  return <th data-slot="table-head" {...props} />
+  // Most of a full-width closing bracket is blank on the right. Hang it past the
+  // edge, so that "单价（元）" ends exactly where the numbers below it end.
+  const hangs = props.align === 'right' && /[）］｝】〕〉》」』]/.test(trailingCharacter(props.children))
+  return <th data-slot="table-head" data-hang-end={hangs || undefined} {...props} />
 }
 export function TableCell(props: React.ComponentPropsWithoutRef<'td'>) {
   return <td data-slot="table-cell" {...props} />
@@ -134,6 +150,8 @@ export interface WorkbenchColumn<Row> {
   accessor?(row: Row): string | number | boolean | null | undefined
   sortable?: boolean
   hideable?: boolean
+  /** Applies to the header and the cells alike. Use `right` for numbers. */
+  align?: 'left' | 'center' | 'right'
 }
 type WorkbenchRows<Row> = {
   rows: readonly Row[]
@@ -225,6 +243,7 @@ export function WorkbenchDataTable<Row>(props: WorkbenchDataTableProps<Row>) {
       return { ...column, filterFn: matchesFacet as FilterFn<Row> }
     })
   }, [props.columns, facets])
+  const align = (id: string) => 'rows' in props ? props.columns.find(column => column.key === id)?.align : undefined
   const table = useReactTable<Row>({
     columns, data, getRowId: rowKey && (row => String(rowKey(row))),
     initialState: { pagination: { pageIndex: 0, pageSize: Math.max(1, pageSize) } },
@@ -247,6 +266,7 @@ export function WorkbenchDataTable<Row>(props: WorkbenchDataTableProps<Row>) {
           const Icon = order === 'asc' ? ArrowUp : order === 'desc' ? ArrowDown : ArrowUpDown
           const title = flexRender(column.columnDef.header, header.getContext())
           return <TableHead key={header.id} colSpan={header.colSpan} scope={header.colSpan > 1 ? 'colgroup' : 'col'}
+            align={align(column.id)}
             aria-sort={order === 'asc' ? 'ascending' : order === 'desc' ? 'descending' : undefined}>
             {!header.isPlaceholder && (column.getCanSort()
               ? <Button variant="ghost" onClick={column.getToggleSortingHandler()}>{title}<Icon size={14} aria-hidden /></Button>
@@ -262,7 +282,7 @@ export function WorkbenchDataTable<Row>(props: WorkbenchDataTableProps<Row>) {
         </TableCell></TableRow> : visible.length ? visible.map(row =>
           <TableRow key={row.id} data-selected={selected?.(row.original)}>
             {row.getVisibleCells().map(cell =>
-              <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>)}
+              <TableCell key={cell.id} align={align(cell.column.id)}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>)}
           </TableRow>) : <TableRow><TableCell colSpan={span} className="sw-table-empty">
           <EmptyState title={empty} />
         </TableCell></TableRow>}
