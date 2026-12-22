@@ -267,10 +267,22 @@ function RightDrawerBridge({
       else changedInputs.add(source);
       onDirtyChange(changedUnknown || changedInputs.size > 0);
     };
+    const handleEscapeCapture = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const target = event.target instanceof Element ? event.target : drawerEl.ownerDocument.activeElement;
+      if (!(target instanceof Element) || target.closest('[role="dialog"]') !== drawerEl) return;
+      const expandedCombobox = target.closest('[role="combobox"][aria-expanded="true"]:not([data-state="open"])');
+      if (expandedCombobox && drawerEl.contains(expandedCombobox)) {
+        event.preventDefault();
+      }
+    };
+    const win = drawerEl.ownerDocument.defaultView;
+    win?.addEventListener('keydown', handleEscapeCapture, true);
     drawerEl.addEventListener('focusin', rememberControl, true);
     drawerEl.addEventListener('input', markChanged, true);
     drawerEl.addEventListener('change', markChanged, true);
     return () => {
+      win?.removeEventListener('keydown', handleEscapeCapture, true);
       drawerEl.removeEventListener('focusin', rememberControl, true);
       drawerEl.removeEventListener('input', markChanged, true);
       drawerEl.removeEventListener('change', markChanged, true);

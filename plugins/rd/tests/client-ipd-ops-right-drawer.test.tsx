@@ -156,6 +156,54 @@ describe('RightDrawer -> DetailDrawer adaptation (R16)', () => {
       expect(document.activeElement).toBe(opener);
     });
   });
+
+  it('keeps RightDrawer open when Escape closes an expanded combobox, then handles Escape normally once collapsed', async () => {
+    function Host() {
+      const [open, setOpen] = useState(true);
+      const [expanded, setExpanded] = useState(false);
+      const [val, setVal] = useState('初始人');
+      return (
+        <RightDrawer open={open} title="责任人抽屉" drawerKey="combobox-esc" onClose={() => setOpen(false)}>
+          <input
+            role="combobox"
+            aria-label="责任人选择"
+            aria-expanded={expanded}
+            value={val}
+            onFocus={() => setExpanded(true)}
+            onChange={(e) => {
+              setExpanded(true);
+              setVal(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (expanded && e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setExpanded(false);
+              }
+            }}
+          />
+        </RightDrawer>
+      );
+    }
+
+    const { container } = render(<Host />);
+    const combo = screen.getByRole('combobox', { name: '责任人选择' }) as HTMLInputElement;
+    fireEvent.focus(combo);
+    fireEvent.change(combo, { target: { value: '搜索中' } });
+    expect(combo.getAttribute('aria-expanded')).toBe('true');
+
+    // First Escape collapses the combobox without closing the drawer or opening dirty confirm
+    fireEvent.keyDown(combo, { key: 'Escape' });
+    expect(combo.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[data-ipd-ops-drawer="combobox-esc"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="detail-drawer-dirty-dialog"]')).toBeNull();
+
+    // Second Escape (now collapsed & dirty) triggers the dirty confirmation dialog
+    fireEvent.keyDown(combo, { key: 'Escape' });
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="detail-drawer-dirty-dialog"]')).toBeTruthy();
+    });
+  });
 });
 
 describe('IPD Ops 6-entry DetailDrawer regression suite', () => {
