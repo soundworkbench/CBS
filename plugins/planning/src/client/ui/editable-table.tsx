@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  Select, Alert, Textarea, Button, DetailDrawer, FormSection,
+  Select, Alert, Textarea, Button, DetailDrawer, FormSection, ConfirmDangerDialog,
   Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
 } from '@soundworkbench/workbench-kit';
 import type { GridEdit, GridRow } from '../../shared/legacy/planning-cell-grid';
@@ -19,21 +19,84 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
   const [values, setValues] = useState<Record<number, string>>({});
   const [editing, setEditing] = useState(!drawer);
   const [working, setWorking] = useState(false);
+  const workingRef = useRef(false);
   const [problem, setProblem] = useState('');
-  const row = table.rows.find((item) => item.key === key);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [pendingRowKey, setPendingRowKey] = useState<string | null>(null);
+  const rowIndex = table.rows.findIndex((item) => item.key === key);
+  const row = rowIndex >= 0 ? table.rows[rowIndex] : undefined;
+  const rowSummary = row
+    ? (row.cells[0]?.trim() || row.cells.find(Boolean)?.trim() || '空白').slice(0, 40)
+    : '';
+  const confirming = confirmDeleteOpen || pendingRowKey !== null;
   const edit = async (operation: GridEdit) => {
+    if (workingRef.current) return;
+    workingRef.current = true;
     setWorking(true);
     setProblem('');
     try {
       await onCommit(operation);
+      setConfirmDeleteOpen(false);
       onClose();
     } catch (error) {
+      setConfirmDeleteOpen(false);
       setProblem(errorMessage(error));
     } finally {
+      workingRef.current = false;
       setWorking(false);
     }
   };
   const cells = Object.entries(values).filter(([col, value]) => row?.cells[Number(col)] !== value);
+  const handleSelectRow = (next: string) => {
+    if (next === key) return;
+    if (cells.length === 0) {
+      setKey(next);
+      setValues({});
+      setProblem('');
+      return;
+    }
+    setPendingRowKey(next);
+  };
+  const handleConfirmDelete = () => {
+    if (!row || !row.deletable || workingRef.current) return;
+    void edit({ operation: 'delete_row', row: row.key });
+  };
+  const handleConfirmDiscardSwitch = () => {
+    if (pendingRowKey === null) return;
+    setKey(pendingRowKey);
+    setValues({});
+    setPendingRowKey(null);
+    setProblem('');
+  };
+  const deleteConfirmDialog = (
+    <ConfirmDangerDialog
+      open={confirmDeleteOpen && Boolean(row?.deletable)}
+      onOpenChange={(open) => { if (!open && !workingRef.current) setConfirmDeleteOpen(false); }}
+      title="确认删除该行？"
+      description={row ? `将从「${table.name}」删除第 ${rowIndex + 1} 行（${rowSummary}）。` : undefined}
+      impactSummary={`删除后将立即提交保存并更新修订号（当前修订 ${table.revision}），该操作无法撤销。`}
+      impactCount={1}
+      confirmLabel="确认删除"
+      cancelLabel="取消"
+      loading={working}
+      onConfirm={handleConfirmDelete}
+    />
+  );
+  const discardSwitchDialog = (
+    <ConfirmDangerDialog
+      open={pendingRowKey !== null}
+      onOpenChange={(open) => { if (!open) setPendingRowKey(null); }}
+      title="放弃未保存修改并切换行？"
+      description={row
+        ? `当前正在编辑「${table.name}」第 ${rowIndex + 1} 行（${rowSummary}），切换行后未保存的修改将不会提交。`
+        : '当前有未保存的修改，切换行后将不会提交。'}
+      impactSummary={`当前有 ${cells.length} 处未保存修改，切换行后这些修改将丢失且无法恢复。`}
+      impactCount={cells.length}
+      confirmLabel="放弃并切换"
+      cancelLabel="继续编辑"
+      onConfirm={handleConfirmDiscardSwitch}
+    />
+  );
   if (drawer && !editing && row) {
     return <DetailDrawer open onOpenChange={(open) => { if (!open) onClose(); }}
       title={table.name + ' · 行详情'}
@@ -54,7 +117,7 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
     if (row && cells.length) void edit({ operation: 'set_cells', cells: cells.map(([col, value]) => ({ row: row.key, col: Number(col), value })) });
   }}>
     {!drawer && <><Label htmlFor={rowLabel}>选择行</Label>
-    <Select label="选择行" id={rowLabel} value={key} disabled={working} onValueChange={(next) => { setKey(next); setValues({}); }}
+    <Select label="选择行" id={rowLabel} value={key} disabled={working} onValueChange={handleSelectRow}
       options={[{ value: '', label: '请选择' }, ...table.rows.map((item, index) => ({
         value: item.key, label: '第 ' + (index + 1) + ' 行 · ' + (item.cells.find(Boolean)?.slice(0, 40) || '空白')
       }))]} /></>}
@@ -71,7 +134,7 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
     {problem && <Alert variant="destructive">{problem}</Alert>}
     <DialogFooter className="plan-controls">
       {row?.deletable && <Button variant="outline" type="button" disabled={working}
-        onClick={() => void edit({ operation: 'delete_row', row: row.key })}>删除该行</Button>}
+        onClick={() => { if (!working) setConfirmDeleteOpen(true); }}>删除该行</Button>}
       {drawer
         ? <Button variant="outline" type="button" disabled={working} onClick={onClose}>取消</Button>
         : <DialogClose asChild><Button variant="outline" type="button" disabled={working}>取消</Button></DialogClose>}
@@ -80,14 +143,17 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
   </form>;
 
   if (drawer) {
-    return <DetailDrawer open onOpenChange={(open) => { if (!open && !working) onClose(); }}
-      title={table.name + ' · 编辑本行'}
-      closeLabel="取消"
-      size="md">
-      {editorForm}
-    </DetailDrawer>;
+    return <>
+      <DetailDrawer open onOpenChange={(open) => { if (!open && !working && !confirming) onClose(); }}
+        title={table.name + ' · 编辑本行'}
+        closeLabel="取消"
+        size="md">
+        {editorForm}
+      </DetailDrawer>
+      {deleteConfirmDialog}
+    </>;
   }
-  return <Dialog open onOpenChange={(open) => { if (!open && !working) onClose(); }}>
+  return <Dialog open onOpenChange={(open) => { if (!open && !working && !confirming) onClose(); }}>
     <DialogPortal container={container}>
       <DialogContent showCloseButton={!working} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
@@ -95,6 +161,8 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
           <DialogDescription>选择要填报的行。锁定单元格来自模板或计算。</DialogDescription>
         </DialogHeader>
         {editorForm}
+        {deleteConfirmDialog}
+        {discardSwitchDialog}
       </DialogContent>
     </DialogPortal>
   </Dialog>;
