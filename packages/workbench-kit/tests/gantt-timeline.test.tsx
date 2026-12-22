@@ -370,56 +370,129 @@ describe('link geometry', () => {
   function trace(index = 0): Point[] {
     const path = links()[index]!.getAttribute('d')!
     const head = document.querySelectorAll('[data-slot="gantt-dependency-arrow"]')[index]!.getAttribute('d')!
-    expect(path).toMatch(/^M [\d.-]+ [\d.-]+ H .* H [\d.-]+$/)
+    expect(path).toMatch(/^M [\d.-]+ [\d.-]+ H .* [HV] [\d.-]+$/)
     const number = '(-?[\\d.]+)'
     const start = path.match(new RegExp(`^M ${number} ${number}`))!
     const tip = head.match(new RegExp(`^M ${number} ${number}`))!
     const bends = Array.from(path.matchAll(new RegExp(`Q ${number} ${number}`, 'g')))
     return [start, ...bends, tip].map(match => [Number(match[1]), Number(match[2])])
   }
-  const enters = () => document.querySelector('[data-slot="gantt-dependency-arrow"]')!.getAttribute('d')!.includes('l -6 ')
-    ? 'rightward' : 'leftward'
+  const enters = (index = 0) => {
+    const [, x, y] = document.querySelectorAll('[data-slot="gantt-dependency-arrow"]')[index]!.getAttribute('d')!
+      .match(/ l (-?[\d.]+) (-?[\d.]+) /)!.map(Number)
+    return Math.abs(y!) === 6 ? y! < 0 ? 'downward' : 'upward' : x! < 0 ? 'rightward' : 'leftward'
+  }
 
   it('runs FS in three segments from the right edge to the left edge', () => {
     draw([bar('a', 1, 5), bar('b', 11, 15)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()).toEqual([[80, center(0)], [92, center(0)], [92, center(1)], [160, center(1)]])
-    expect(links()[0]!.getAttribute('d')).toBe('M 80 130 H 87 Q 92 130 92 135 V 177 Q 92 182 97 182 H 154')
+    expect(trace()).toEqual([[80, center(0)], [88, center(0)], [88, center(1)], [160, center(1)]])
+    expect(links()[0]!.getAttribute('d')).toBe('M 80 130 H 83 Q 88 130 88 135 V 177 Q 88 182 93 182 H 154')
     expect(enters()).toBe('rightward')
   })
 
-  it.each([
-    ['adjacent', 6, 80], ['overlapping', 3, 32],
-  ])('runs FS to an %s successor through the gap between the rows', (_, day, x) => {
-    draw([bar('a', 1, 5), bar('b', day, 15)], [{ fromId: 'a', toId: 'b' }])
-    const gap = rows[0][1] - 4
-    expect(trace()).toEqual([
-      [80, center(0)], [92, center(0)], [92, gap], [x - 12, gap], [x - 12, center(1)], [x, center(1)],
-    ])
-    expect(gap).toBeGreaterThan(center(0) + 8)
-    expect(gap).toBeLessThan(center(1) - 8)
+  it('drops into the top of an adjacent task with one bend', () => {
+    draw([bar('a', 1, 5), bar('b', 6, 15)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[80, 130], [88, 130], [88, center(1) - 8]])
+    expect(enters()).toBe('downward')
+    // The line stops where the arrow begins, and the tip touches the bar.
+    expect(links()[0]!.getAttribute('d')).toBe('M 80 130 H 83 Q 88 130 88 135 V 168')
+    expect(document.querySelector('[data-slot="gantt-dependency-arrow"]')!.getAttribute('d')).toBe('M 88 174 l -3.5 -6 h 7 Z')
   })
 
-  it('switches from five segments to three once both stubs fit', () => {
-    // Milestones sit mid-day: day 7 leaves 16px between the edges, day 8 leaves 32px.
-    draw([bar('a', 1, 5), node('b', 7)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()).toEqual([[80, 130], [92, 130], [92, 156], [84, 156], [84, 182], [96, 182]])
+  it('drops into the bottom of an adjacent task above', () => {
+    draw([bar('b', 6, 15), bar('a', 1, 5)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[80, center(1)], [88, center(1)], [88, center(0) + 8]])
+    expect(enters()).toBe('upward')
+  })
+
+  it('keeps the drop 8px inside the task and centers it on narrow ones', () => {
+    // A one-day gap puts the left edge of the successor at x = 96.
+    draw([bar('a', 1, 5), bar('b', 7, 15)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[80, 130], [104, 130], [104, 174]])
     cleanup()
-    draw([bar('a', 1, 5), node('b', 8)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()).toEqual([[80, 130], [92, 130], [92, 182], [112, 182]])
+    draw([bar('a', 1, 5), bar('b', 6, 6)], [{ fromId: 'a', toId: 'b' }], { scale: 'month' })
+    const [x, width] = [5 * 5.2, 5.2]
+    expect(trace()[2]![0]).toBeCloseTo(x + width / 2)
+  })
+
+  it.each(['week', 'month', 'quarter'] as const)('treats back-to-back tasks and milestones as sequential in the %s scale', scale => {
+    // Milestones are drawn wider than one day, so they overlap their neighbors on screen.
+    draw([bar('test', 1, 15), node('gate', 16), bar('ship', 17, 31)],
+      [{ fromId: 'test', toId: 'gate' }, { fromId: 'gate', toId: 'ship' }], { scale })
+    const day = { week: 16, month: 5.2, quarter: 2.2 }[scale]
+    const [into, onward] = [trace(0), trace(1)]
+    expect([into.length, onward.length]).toEqual([3, 3])
+    expect(into[2]![0]).toBeCloseTo(15.5 * day)
+    expect(into[2]![1]).toBe(center(1) - 8)
+    expect(onward[2]![0]).toBeCloseTo(15.5 * day + 16)
+    expect(onward[2]![1]).toBe(center(2) - 8)
+    expect([enters(0), enters(1)]).toEqual(['downward', 'downward'])
+  })
+
+  it('drops onto a milestone at any distance, past a bar that ends just before it', () => {
+    draw([bar('assembly', 1, 5), bar('test', 4, 12), node('verify', 13)],
+      ['assembly', 'test'].map(fromId => ({ fromId, toId: 'verify' })))
+    expect(trace(0)).toEqual([[80, 130], [200, 130], [200, 254]])
+    expect(trace(1)).toEqual([[192, 182], [200, 182], [200, 254]])
+  })
+
+  it('enters from the left once the gap reaches 20px', () => {
+    // At 5.2px per day, three idle days leave 15.6px and four leave 20.8px.
+    draw([bar('a', 1, 12), bar('b', 16, 28)], [{ fromId: 'a', toId: 'b' }], { scale: 'month' })
+    expect(enters()).toBe('downward')
+    expect(trace()).toHaveLength(3)
+    cleanup()
+    draw([bar('a', 1, 12), bar('b', 17, 28)], [{ fromId: 'a', toId: 'b' }], { scale: 'month' })
+    expect(enters()).toBe('rightward')
+    expect(trace()).toHaveLength(4)
+  })
+
+  it('runs around to the left of a task that overlaps in time', () => {
+    draw([bar('a', 1, 5), bar('b', 3, 15)], [{ fromId: 'a', toId: 'b' }])
+    const gap = rows[0][1] - 4
+    expect(trace()).toEqual([[80, 130], [88, 130], [88, gap], [20, gap], [20, 182], [32, 182]])
+    expect(enters()).toBe('rightward')
+    cleanup()
+    draw([bar('a', 1, 5), node('b', 4)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toHaveLength(6)
+  })
+
+  it('falls back to the side when a bar or a label blocks the drop', () => {
+    draw([bar('a', 1, 5), bar('wall', 4, 10), bar('b', 6, 15)], [{ fromId: 'a', toId: 'b' }])
+    expect(enters()).toBe('rightward')
+    cleanup()
+    // The label of a one-day bar sits outside it, across the way to the milestone.
+    draw([bar('a', 5, 5, { progress: 50 }), node('b', 13)], [{ fromId: 'a', toId: 'b' }])
+    expect(trace()).toEqual([[80, 130], [88, 130], [88, 182], [192, 182]])
+  })
+
+  it('sets the arrows of several predecessors apart, nearest first', () => {
+    draw([bar('far', 1, 5, { progress: 50 }), bar('near', 1, 5, { progress: 50 }), bar('next', 6, 15)],
+      ['far', 'near'].map(fromId => ({ fromId, toId: 'next' })))
+    expect(trace(1)).toEqual([[80, 182], [88, 182], [88, 254]])
+    expect(trace(0)).toEqual([[80, 130], [95, 130], [95, 254]])
+  })
+
+  it('shares one column between a drop and a detour from the same source', () => {
+    // 5px separate the milestone from the next task, which puts the drop 13px out.
+    draw([node('gate', 6), bar('next', 9, 25), bar('later', 16, 28)],
+      ['next', 'later'].map(toId => ({ fromId: 'gate', toId })), { scale: 'month' })
+    expect(trace(0)).toHaveLength(3)
+    expect(trace(1)[1]![0]).toBe(trace(0)[1]![0])
   })
 
   it('attaches to the side tips of milestones and routes upward', () => {
     draw([bar('b', 11, 15), node('a', 3)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()).toEqual([[48, center(1)], [60, center(1)], [60, center(0)], [160, center(0)]])
+    expect(trace()).toEqual([[48, center(1)], [56, center(1)], [56, center(0)], [160, center(0)]])
     cleanup()
     draw([bar('b', 2, 15), node('a', 3)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()[2]).toEqual([60, rows[1][0] + 4])
+    expect(trace()[2]).toEqual([56, rows[1][0] + 4])
   })
 
   it.each([
-    ['SS', [[48, 130], [36, 130], [36, 182], [160, 182]], 'rightward'],
+    ['SS', [[48, 130], [40, 130], [40, 182], [160, 182]], 'rightward'],
     ['FF', [[128, 130], [252, 130], [252, 182], [240, 182]], 'leftward'],
-    ['SF', [[48, 130], [36, 130], [36, 156], [252, 156], [252, 182], [240, 182]], 'leftward'],
+    ['SF', [[48, 130], [40, 130], [40, 156], [252, 156], [252, 182], [240, 182]], 'leftward'],
   ] as const)('leaves and enters %s on the matching sides', (type, points, direction) => {
     draw([bar('a', 4, 8), bar('b', 11, 15)], [{ fromId: 'a', toId: 'b', type }])
     expect(trace()).toEqual(points)
@@ -428,7 +501,7 @@ describe('link geometry', () => {
 
   it('runs SF in three segments when the successor finishes well before', () => {
     draw([bar('a', 11, 15), bar('b', 1, 5)], [{ fromId: 'a', toId: 'b', type: 'SF' }])
-    expect(trace()).toEqual([[160, 130], [148, 130], [148, 182], [80, 182]])
+    expect(trace()).toEqual([[160, 130], [152, 130], [152, 182], [80, 182]])
   })
 
   it.each([
@@ -450,16 +523,23 @@ describe('link geometry', () => {
   })
 
   it('stays level with the source until it has passed the bar in the way', () => {
-    draw([bar('assembly', 1, 5), bar('test', 4, 12), node('verify', 13)],
-      ['assembly', 'test'].map(fromId => ({ fromId, toId: 'verify' })))
-    // One bend past the blocking bar, without first dropping into the gap at x = 92.
-    expect(trace()).toEqual([[80, 130], [204, 130], [204, 200], [180, 200], [180, 262], [192, 262]])
-    expect(links()[0]!.getAttribute('d')).toMatch(/^M 80 130 H 199 Q 204 130 204 135 V /)
+    draw([bar('a', 17, 20), bar('wall', 1, 21), bar('b', 19, 28)],
+      ['a', 'wall'].map(fromId => ({ fromId, toId: 'b' })))
+    // One bend past the blocking bar, without first dropping into the gap at x = 328.
+    expect(trace()).toEqual([[320, 130], [344, 130], [344, 200], [276, 200], [276, 262], [288, 262]])
+  })
+
+  it('still uses both gaps when a label occupies the source row', () => {
+    draw([bar('a', 20, 20, { progress: 50 }), bar('wall', 1, 21), bar('b', 19, 28)],
+      ['a', 'wall'].map(fromId => ({ fromId, toId: 'b' })))
+    expect(trace()).toEqual([
+      [320, 130], [328, 130], [328, 156], [344, 156], [344, 200], [276, 200], [276, 262], [288, 262],
+    ])
   })
 
   it('stays level with the target when only its row is clear on the way', () => {
     draw([bar('a', 10, 12), bar('wall', 5, 20), bar('b', 9, 25)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()).toEqual([[192, 130], [204, 130], [204, 156], [52, 156], [52, 262], [128, 262]])
+    expect(trace()).toEqual([[192, 130], [200, 130], [200, 156], [52, 156], [52, 262], [128, 262]])
   })
 
   it('mirrors the direct detour for links that leave on the left', () => {
@@ -467,12 +547,12 @@ describe('link geometry', () => {
     expect(trace()).toEqual([[320, 130], [148, 130], [148, 200], [188, 200], [188, 262], [176, 262]])
   })
 
-  it('still uses both gaps when a label occupies the source row', () => {
-    draw([bar('a', 5, 5, { progress: 50 }), bar('wall', 4, 12), node('b', 13)],
-      ['a', 'wall'].map(fromId => ({ fromId, toId: 'b' })))
-    expect(trace()).toEqual([
-      [80, 130], [92, 130], [92, 156], [204, 156], [204, 200], [180, 200], [180, 262], [192, 262],
-    ])
+  it('moves an outside label past the drop of a short task followed by a weekend', () => {
+    draw([bar('a', 5, 9, { progress: 50 }), bar('b', 12, 25)], [{ fromId: 'a', toId: 'b' }], { scale: 'month' })
+    const points = trace()
+    expect(points).toHaveLength(3)
+    expect(label('a').dataset.position).toBe('after')
+    expect(parseFloat(label('a').style.left)).toBeGreaterThan(points[2]![0])
   })
 
   const label = (id: string) => document.querySelector<HTMLElement>(`[data-gantt-id="${id}"] .sw-rc-gantt-label`)!
