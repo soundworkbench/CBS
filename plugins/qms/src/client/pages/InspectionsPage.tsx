@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -219,6 +219,10 @@ function firstLotTone(verdict: QmsFirstLotVerdict): 'ok' | 'danger' | 'warn' {
   return 'warn';
 }
 
+function isAbortError(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { name?: unknown }).name === 'AbortError');
+}
+
 interface MeasurementDraft {
   name: string;
   spec: string;
@@ -241,8 +245,9 @@ interface InspectionFormState {
   defectQty: string;
   defectCategory: string;
   ruleMode: QmsInspectionMode;
-  exProof: boolean;
-  exLockedByPlmOrSip: boolean;
+  manualExProof: boolean;
+  exLockedBySip: boolean;
+  exLockedByPlm: boolean;
   measurements: MeasurementDraft[];
 }
 
@@ -258,8 +263,9 @@ const EMPTY_INSPECTION_FORM: InspectionFormState = {
   defectQty: '0',
   defectCategory: '',
   ruleMode: 'normal',
-  exProof: false,
-  exLockedByPlmOrSip: false,
+  manualExProof: false,
+  exLockedBySip: false,
+  exLockedByPlm: false,
   measurements: [],
 };
 
@@ -355,6 +361,13 @@ export function InspectionsPage({
   const [plmSyncLoading, setPlmSyncLoading] = useState(false);
   const [plmSyncResult, setPlmSyncResult] = useState<QmsPartPlmContext | null>(null);
 
+  const mountedRef = useRef(true);
+  const createInspOpenRef = useRef(false);
+  const createPartCodeRef = useRef('');
+  const createDrawerSessionRef = useRef(0);
+  const createPlmSeqRef = useRef(0);
+  const createPlmControllerRef = useRef<AbortController | null>(null);
+
   // Inspection detail drawer
   const [activeInsp, setActiveInsp] = useState<QmsInspectionRecord | null>(null);
   const [activeProof, setActiveProof] = useState<QmsDecisionProof | null>(null);
@@ -363,6 +376,10 @@ export function InspectionsPage({
   const [detailPlm, setDetailPlm] = useState<QmsPartPlmContext | null>(null);
   const [detailPlmLoading, setDetailPlmLoading] = useState(false);
   const [escalating, setEscalating] = useState(false);
+
+  const activeInspRef = useRef<{ id: number; partCode: string } | null>(null);
+  const detailPlmSeqRef = useRef(0);
+  const detailPlmControllerRef = useRef<AbortController | null>(null);
 
   // ── Tab 2: SIP Templates state ─────────────────────────────────────────────
   const [sips, setSips] = useState<QmsSipTemplate[]>([]);
@@ -386,6 +403,14 @@ export function InspectionsPage({
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [suggestion, setSuggestion] = useState<QmsInspectionSuggestion | null>(null);
   const [suggestError, setSuggestError] = useState<string | null>(null);
+
+  const suggestSeqRef = useRef(0);
+  const suggestControllerRef = useRef<AbortController | null>(null);
+  const suggestQueryRef = useRef<{
+    partCode: string;
+    stage: QmsInspectionStage;
+    exProofRequired: boolean;
+  }>({ partCode: '', stage: 'iqc', exProofRequired: false });
 
   // ── Tab 3: First-Lot Tracks state ──────────────────────────────────────────
   const [tracks, setTracks] = useState<QmsFirstLotTrack[]>([]);
@@ -507,6 +532,43 @@ export function InspectionsPage({
     return () => controller.abort();
   }, [activeTab, loadTracks]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      createInspOpenRef.current = false;
+      createPlmControllerRef.current?.abort();
+      createPlmControllerRef.current = null;
+      createPlmSeqRef.current += 1;
+      createDrawerSessionRef.current += 1;
+
+      detailPlmControllerRef.current?.abort();
+      detailPlmControllerRef.current = null;
+      detailPlmSeqRef.current += 1;
+
+      suggestControllerRef.current?.abort();
+      suggestControllerRef.current = null;
+      suggestSeqRef.current += 1;
+    };
+  }, []);
+
+  const activeInspId = activeInsp?.id ?? null;
+  const activeInspPartCode = activeInsp?.partCode ?? null;
+
+  useEffect(() => {
+    activeInspRef.current =
+      activeInspId !== null && activeInspPartCode !== null
+        ? { id: activeInspId, partCode: activeInspPartCode }
+        : null;
+    return () => {
+      detailPlmControllerRef.current?.abort();
+      detailPlmControllerRef.current = null;
+      detailPlmSeqRef.current += 1;
+      setDetailPlmLoading(false);
+      setDetailPlm(null);
+    };
+  }, [activeInspId, activeInspPartCode]);
+
   // Load decision proof when opening an inspection detail drawer
   useEffect(() => {
     if (!activeInsp) {
@@ -589,56 +651,160 @@ export function InspectionsPage({
     ];
   }, [sips]);
 
+  const effectiveExProof = inspForm.manualExProof || inspForm.exLockedBySip || inspForm.exLockedByPlm;
+  const exLocked = inspForm.exLockedBySip || inspForm.exLockedByPlm;
+  const effectiveRuleMode: QmsInspectionMode =
+    effectiveExProof && inspForm.ruleMode === 'reduced' ? 'normal' : inspForm.ruleMode;
+
+  const resetCreatePlmSync = useCallback((bumpSession: boolean) => {
+    createPlmControllerRef.current?.abort();
+    createPlmControllerRef.current = null;
+    createPlmSeqRef.current += 1;
+    if (bumpSession) {
+      createDrawerSessionRef.current += 1;
+    }
+    setPlmSyncLoading(false);
+    setPlmSyncResult(null);
+  }, []);
+
+  const handleCreateInspOpenChange = useCallback(
+    (open: boolean) => {
+      createInspOpenRef.current = open;
+      resetCreatePlmSync(true);
+      createPartCodeRef.current = '';
+      setInspForm(EMPTY_INSPECTION_FORM);
+      setCreateInspOpen(open);
+    },
+    [resetCreatePlmSync],
+  );
+
+  const selectActiveInsp = useCallback((next: QmsInspectionRecord | null) => {
+    const prev = activeInspRef.current;
+    const changed = !next || !prev || prev.id !== next.id || prev.partCode !== next.partCode;
+    if (changed) {
+      detailPlmControllerRef.current?.abort();
+      detailPlmControllerRef.current = null;
+      detailPlmSeqRef.current += 1;
+      setDetailPlmLoading(false);
+      setDetailPlm(null);
+    }
+    activeInspRef.current = next ? { id: next.id, partCode: next.partCode } : null;
+    setActiveInsp(next);
+  }, []);
+
+  const invalidateSuggestion = useCallback(() => {
+    suggestControllerRef.current?.abort();
+    suggestControllerRef.current = null;
+    suggestSeqRef.current += 1;
+    setSuggestLoading(false);
+    setSuggestion(null);
+    setSuggestError(null);
+  }, []);
+
+  const handleCreatePartCodeChange = (nextPartCode: string) => {
+    const prevTrimmed = createPartCodeRef.current;
+    const nextTrimmed = nextPartCode.trim();
+    createPartCodeRef.current = nextTrimmed;
+    if (nextTrimmed !== prevTrimmed) {
+      resetCreatePlmSync(false);
+      setInspForm((prev) => ({
+        ...prev,
+        partCode: nextPartCode,
+        exLockedByPlm: false,
+      }));
+      return;
+    }
+    setInspForm((prev) => ({ ...prev, partCode: nextPartCode }));
+  };
+
   const handleSelectSipForInspection = (sipIdStr: string) => {
     if (!sipIdStr) {
-      setInspForm((prev) => ({ ...prev, sipId: '', exLockedByPlmOrSip: false }));
+      setInspForm((prev) => ({ ...prev, sipId: '', exLockedBySip: false }));
       return;
     }
     const found = sips.find((s) => String(s.id) === sipIdStr);
     if (!found) return;
-    setInspForm((prev) => ({
-      ...prev,
-      sipId: sipIdStr,
-      partCode: found.partCode,
-      stage: found.stage,
-      ruleMode: found.exProofRequired && found.inspectionMode === 'reduced' ? 'normal' : found.inspectionMode,
-      exProof: found.exProofRequired || prev.exProof,
-      exLockedByPlmOrSip: found.exProofRequired,
-      measurements: found.itemsJson.map((item) => ({
-        name: item.name,
-        spec: item.spec,
-        minVal: item.minVal,
-        maxVal: item.maxVal,
-        unit: item.unit,
-        actual: '',
-        pass: true,
-      })),
-    }));
+    const prevTrimmed = createPartCodeRef.current;
+    const nextTrimmed = found.partCode.trim();
+    const partChanged = prevTrimmed !== nextTrimmed;
+    if (partChanged) {
+      resetCreatePlmSync(false);
+      createPartCodeRef.current = nextTrimmed;
+    }
+    setInspForm((prev) => {
+      const nextExLockedByPlm = partChanged ? false : prev.exLockedByPlm;
+      const nextExLockedBySip = found.exProofRequired;
+      const nextEffectiveEx = prev.manualExProof || nextExLockedBySip || nextExLockedByPlm;
+      return {
+        ...prev,
+        sipId: sipIdStr,
+        partCode: found.partCode,
+        stage: found.stage,
+        ruleMode:
+          nextEffectiveEx && found.inspectionMode === 'reduced' ? 'normal' : found.inspectionMode,
+        exLockedBySip: nextExLockedBySip,
+        exLockedByPlm: nextExLockedByPlm,
+        measurements: found.itemsJson.map((item) => ({
+          name: item.name,
+          spec: item.spec,
+          minVal: item.minVal,
+          maxVal: item.maxVal,
+          unit: item.unit,
+          actual: '',
+          pass: true,
+        })),
+      };
+    });
   };
 
   const handleSyncPlmInCreate = async () => {
-    const code = inspForm.partCode.trim();
-    if (!code) return;
+    const requestedPartCode = inspForm.partCode.trim();
+    if (!requestedPartCode || !createInspOpenRef.current) return;
+
+    createPlmControllerRef.current?.abort();
+    const controller = new AbortController();
+    createPlmControllerRef.current = controller;
+    const seq = ++createPlmSeqRef.current;
+    const sessionId = createDrawerSessionRef.current;
+
     setPlmSyncLoading(true);
     setPlmSyncResult(null);
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      !controller.signal.aborted &&
+      createInspOpenRef.current &&
+      createDrawerSessionRef.current === sessionId &&
+      createPlmSeqRef.current === seq &&
+      createPartCodeRef.current === requestedPartCode;
+
     try {
-      const ctx = await api.lookupPartPlmContext(code);
+      const ctx = await api.lookupPartPlmContext(requestedPartCode, controller.signal);
+      if (!isCurrent()) return;
       setPlmSyncResult(ctx);
-      if (ctx.exProof) {
-        setInspForm((prev) => ({
+      setInspForm((prev) => {
+        if (prev.partCode.trim() !== requestedPartCode) return prev;
+        const nextExLockedByPlm = Boolean(ctx.exProof);
+        const nextEffectiveEx = prev.manualExProof || prev.exLockedBySip || nextExLockedByPlm;
+        return {
           ...prev,
-          exProof: true,
-          exLockedByPlmOrSip: true,
-          ruleMode: prev.ruleMode === 'reduced' ? 'normal' : prev.ruleMode,
-        }));
-      }
+          exLockedByPlm: nextExLockedByPlm,
+          ruleMode: nextEffectiveEx && prev.ruleMode === 'reduced' ? 'normal' : prev.ruleMode,
+        };
+      });
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       setFeedback({
         variant: 'destructive',
         text: err instanceof Error ? err.message : '同步 PLM 防爆画像失败',
       });
     } finally {
-      setPlmSyncLoading(false);
+      if (createPlmControllerRef.current === controller) {
+        createPlmControllerRef.current = null;
+      }
+      if (isCurrent()) {
+        setPlmSyncLoading(false);
+      }
     }
   };
 
@@ -660,7 +826,7 @@ export function InspectionsPage({
 
   const handleCreateInspection = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (measurementErrors) return;
+    if (measurementErrors || plmSyncLoading || createPlmControllerRef.current !== null) return;
     setInspSaving(true);
     setFeedback(null);
     try {
@@ -685,13 +851,11 @@ export function InspectionsPage({
         sampleQty: Math.max(1, Math.trunc(Number(inspForm.sampleQty) || 1)),
         defectQty,
         defectCategory: inspForm.defectCategory.trim(),
-        exProof: inspForm.exProof,
-        ruleMode: inspForm.ruleMode,
+        exProof: effectiveExProof,
+        ruleMode: effectiveRuleMode,
         measurementsJson,
       });
-      setCreateInspOpen(false);
-      setInspForm(EMPTY_INSPECTION_FORM);
-      setPlmSyncResult(null);
+      handleCreateInspOpenChange(false);
       setFeedback({
         variant: 'default',
         text: `已登记检验单 ${res.item.inspectionCode}，判定结果：${QMS_INSPECTION_VERDICT_LABELS[res.item.verdict]}`,
@@ -734,17 +898,41 @@ export function InspectionsPage({
 
   const handleLookupDetailPlm = async () => {
     if (!activeInsp) return;
+    const targetId = activeInsp.id;
+    const targetPartCode = activeInsp.partCode;
+
+    detailPlmControllerRef.current?.abort();
+    const controller = new AbortController();
+    detailPlmControllerRef.current = controller;
+    const seq = ++detailPlmSeqRef.current;
+
     setDetailPlmLoading(true);
+    setDetailPlm(null);
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      !controller.signal.aborted &&
+      detailPlmSeqRef.current === seq &&
+      activeInspRef.current?.id === targetId &&
+      activeInspRef.current?.partCode === targetPartCode;
+
     try {
-      const ctx = await api.lookupPartPlmContext(activeInsp.partCode);
+      const ctx = await api.lookupPartPlmContext(targetPartCode, controller.signal);
+      if (!isCurrent()) return;
       setDetailPlm(ctx);
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       setFeedback({
         variant: 'destructive',
         text: err instanceof Error ? err.message : '查询 PLM 防爆画像失败',
       });
     } finally {
-      setDetailPlmLoading(false);
+      if (detailPlmControllerRef.current === controller) {
+        detailPlmControllerRef.current = null;
+      }
+      if (isCurrent()) {
+        setDetailPlmLoading(false);
+      }
     }
   };
 
@@ -831,20 +1019,48 @@ export function InspectionsPage({
     event.preventDefault();
     const part = suggestPartCode.trim();
     if (!part) return;
+    const stage = suggestStage;
+    const exProofRequired = suggestEx;
+
+    suggestControllerRef.current?.abort();
+    const controller = new AbortController();
+    suggestControllerRef.current = controller;
+    const seq = ++suggestSeqRef.current;
+    suggestQueryRef.current = { partCode: part, stage, exProofRequired };
+
     setSuggestLoading(true);
     setSuggestError(null);
     setSuggestion(null);
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      !controller.signal.aborted &&
+      suggestSeqRef.current === seq &&
+      suggestQueryRef.current.partCode === part &&
+      suggestQueryRef.current.stage === stage &&
+      suggestQueryRef.current.exProofRequired === exProofRequired;
+
     try {
-      const res = await api.suggestInspectionMode({
-        partCode: part,
-        stage: suggestStage,
-        exProofRequired: suggestEx,
-      });
+      const res = await api.suggestInspectionMode(
+        {
+          partCode: part,
+          stage,
+          exProofRequired,
+        },
+        controller.signal,
+      );
+      if (!isCurrent()) return;
       setSuggestion(res);
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       setSuggestError(err instanceof Error ? err.message : '查询动态加严建议失败');
     } finally {
-      setSuggestLoading(false);
+      if (suggestControllerRef.current === controller) {
+        suggestControllerRef.current = null;
+      }
+      if (isCurrent()) {
+        setSuggestLoading(false);
+      }
     }
   };
 
@@ -1081,7 +1297,7 @@ export function InspectionsPage({
     const marker = (event.target as HTMLElement | null)?.closest('tr')?.querySelector<HTMLElement>('[data-insp-id]');
     if (!marker) return;
     const found = filteredInspections.find((item) => item.id === Number(marker.getAttribute('data-insp-id')));
-    if (found) setActiveInsp(found);
+    if (found) selectActiveInsp(found);
   };
 
   const handleSipTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
@@ -1125,7 +1341,7 @@ export function InspectionsPage({
         badge={<StatusPill tone="info">{roleLabel}</StatusPill>}
         primaryAction={
           canWrite ? (
-            <Button size="sm" onClick={() => setCreateInspOpen(true)}>
+            <Button size="sm" onClick={() => handleCreateInspOpenChange(true)}>
               <Plus size={14} aria-hidden />
               登记检验批次
             </Button>
@@ -1255,7 +1471,16 @@ export function InspectionsPage({
                 <Input
                   id="qms-suggest-part"
                   value={suggestPartCode}
-                  onChange={(event) => setSuggestPartCode(event.target.value)}
+                  onChange={(event) => {
+                    const nextVal = event.target.value;
+                    const prevTrimmed = suggestQueryRef.current.partCode;
+                    const nextTrimmed = nextVal.trim();
+                    suggestQueryRef.current = { ...suggestQueryRef.current, partCode: nextTrimmed };
+                    setSuggestPartCode(nextVal);
+                    if (nextTrimmed !== prevTrimmed) {
+                      invalidateSuggestion();
+                    }
+                  }}
                   placeholder="输入物料编码，如 MAT-EX-101"
                 />
               </div>
@@ -1265,7 +1490,12 @@ export function InspectionsPage({
                   label="建议查询检验阶段"
                   value={suggestStage}
                   options={STAGE_FORM_OPTIONS}
-                  onValueChange={(val) => setSuggestStage(val as QmsInspectionStage)}
+                  onValueChange={(val) => {
+                    const nextStage = val as QmsInspectionStage;
+                    suggestQueryRef.current = { ...suggestQueryRef.current, stage: nextStage };
+                    setSuggestStage(nextStage);
+                    invalidateSuggestion();
+                  }}
                 />
               </div>
               <div className="qms-field" style={{ alignSelf: 'end' }}>
@@ -1274,7 +1504,11 @@ export function InspectionsPage({
                     <Switch
                       aria-label="建议查询防爆件"
                       checked={suggestEx}
-                      onCheckedChange={setSuggestEx}
+                      onCheckedChange={(checked) => {
+                        suggestQueryRef.current = { ...suggestQueryRef.current, exProofRequired: checked };
+                        setSuggestEx(checked);
+                        invalidateSuggestion();
+                      }}
                     />
                     <span className="qms-muted-text">防爆件</span>
                   </label>
@@ -1476,10 +1710,7 @@ export function InspectionsPage({
       {/* ── Drawer: 登记检验批次 ────────────────────────────────────────────── */}
       <DetailDrawer
         open={createInspOpen}
-        onOpenChange={(open) => {
-          setCreateInspOpen(open);
-          if (!open) setPlmSyncResult(null);
-        }}
+        onOpenChange={handleCreateInspOpenChange}
         title="登记检验批次"
         description="选择 SIP 模板自动带出检验项，录入实测值后自动触发服务端公差机判、防爆锁定与不可变裁决凭证签发"
       >
@@ -1501,7 +1732,7 @@ export function InspectionsPage({
                 id="qms-insp-part-code"
                 required
                 value={inspForm.partCode}
-                onChange={(event) => setInspForm((p) => ({ ...p, partCode: event.target.value }))}
+                onChange={(event) => handleCreatePartCodeChange(event.target.value)}
                 placeholder="如 MAT-EX-101"
               />
             </div>
@@ -1615,8 +1846,8 @@ export function InspectionsPage({
               <Label>抽检模式</Label>
               <Select
                 label="登记抽检模式"
-                value={inspForm.ruleMode}
-                options={buildModeOptions(inspForm.exProof)}
+                value={effectiveRuleMode}
+                options={buildModeOptions(effectiveExProof)}
                 onValueChange={(val) => setInspForm((p) => ({ ...p, ruleMode: val as QmsInspectionMode }))}
               />
             </div>
@@ -1624,13 +1855,16 @@ export function InspectionsPage({
               <label className="qms-inline-row">
                 <Switch
                   aria-label="防爆安全关键件"
-                  checked={inspForm.exProof}
-                  disabled={inspForm.exLockedByPlmOrSip}
+                  checked={effectiveExProof}
+                  disabled={exLocked}
                   onCheckedChange={(checked) =>
                     setInspForm((p) => ({
                       ...p,
-                      exProof: checked,
-                      ruleMode: checked && p.ruleMode === 'reduced' ? 'normal' : p.ruleMode,
+                      manualExProof: checked,
+                      ruleMode:
+                        (checked || p.exLockedBySip || p.exLockedByPlm) && p.ruleMode === 'reduced'
+                          ? 'normal'
+                          : p.ruleMode,
                     }))
                   }
                 />
@@ -1737,10 +1971,10 @@ export function InspectionsPage({
             </Alert>
           )}
           <div className="qms-inline-row" style={{ justifyContent: 'flex-end' }}>
-            <Button type="button" variant="outline" onClick={() => setCreateInspOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => handleCreateInspOpenChange(false)}>
               取消
             </Button>
-            <Button type="submit" disabled={inspSaving || Boolean(measurementErrors)}>
+            <Button type="submit" disabled={inspSaving || plmSyncLoading || Boolean(measurementErrors)}>
               {inspSaving ? '正在提交…' : '提交检验记录'}
             </Button>
           </div>
@@ -1751,7 +1985,7 @@ export function InspectionsPage({
       <DetailDrawer
         open={Boolean(activeInsp)}
         onOpenChange={(open) => {
-          if (!open) setActiveInsp(null);
+          if (!open) selectActiveInsp(null);
         }}
         title={activeInsp ? `检验详情 · ${activeInsp.inspectionCode}` : '检验详情'}
         description={

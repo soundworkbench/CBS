@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { computeQmsCapabilities } from '../src/shared/roles';
 import type {
   QmsDashboardSummary,
@@ -9,7 +9,9 @@ import type {
   QmsFirstLotTrack,
   QmsInspectionAnalytics,
   QmsInspectionRecord,
+  QmsInspectionSuggestion,
   QmsNcrRecord,
+  QmsPartPlmContext,
   QmsSipTemplate,
 } from '../src/shared/types';
 import { DashboardPage } from '../src/client/pages/DashboardPage';
@@ -265,11 +267,14 @@ describe('QMS Phase 2A-2 InspectionsPage & DashboardPage extensions', () => {
     const suggestionBox = await screen.findByTestId('qms-sip-suggestion-result');
     expect(within(suggestionBox).getByText('加严检验')).toBeTruthy();
     expect(within(suggestionBox).getByText('已认证规则')).toBeTruthy();
-    expect(suggestInspectionMode).toHaveBeenCalledWith({
-      partCode: 'MAT-EX-101',
-      stage: 'iqc',
-      exProofRequired: false,
-    });
+    expect(suggestInspectionMode).toHaveBeenCalledWith(
+      {
+        partCode: 'MAT-EX-101',
+        stage: 'iqc',
+        exProofRequired: false,
+      },
+      expect.any(AbortSignal),
+    );
 
     // Switch to First-Lot tab & verify passRatePct
     fireEvent.click(screen.getByRole('tab', { name: '首批追踪' }));
@@ -443,5 +448,536 @@ describe('QMS Phase 2A-2 InspectionsPage & DashboardPage extensions', () => {
     expect(within(analytics).getByText('传感')).toBeTruthy();
     expect(analytics.textContent).not.toContain('electroacoustic');
     expect(analytics.textContent).not.toContain('certified_rule');
+  });
+});
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function selectDropdownOption(label: string, optionName: string | RegExp) {
+  const trigger = screen.getByRole('combobox', { name: label });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  const option = await waitFor(() => screen.getByRole('option', { name: optionName }));
+  fireEvent.click(option);
+}
+
+const SIP_PART_A_EX: QmsSipTemplate = {
+  ...SAMPLE_SIP,
+  id: 11,
+  sipCode: 'SIP-A-EX',
+  partCode: 'PART-A',
+  exProofRequired: true,
+  itemsJson: [],
+};
+
+const SIP_PART_A_NORMAL: QmsSipTemplate = {
+  ...SAMPLE_SIP,
+  id: 12,
+  sipCode: 'SIP-A-NORMAL',
+  partCode: 'PART-A',
+  exProofRequired: false,
+  itemsJson: [],
+};
+
+const SIP_PART_B_NORMAL: QmsSipTemplate = {
+  ...SAMPLE_SIP,
+  id: 13,
+  sipCode: 'SIP-B-NORMAL',
+  partCode: 'PART-B',
+  exProofRequired: false,
+  itemsJson: [],
+};
+
+const INSPECTION_ROW_A: QmsInspectionRecord = {
+  ...SAMPLE_INSPECTION_FAIL,
+  id: 201,
+  inspectionCode: 'INS-2026-0201',
+  partCode: 'PART-A',
+  exProof: true,
+  proofId: 601,
+  proofCode: 'PRF-2026-0601',
+};
+
+const INSPECTION_ROW_B: QmsInspectionRecord = {
+  ...SAMPLE_INSPECTION_FAIL,
+  id: 202,
+  inspectionCode: 'INS-2026-0202',
+  partCode: 'PART-B',
+  exProof: false,
+  verdict: 'pass',
+  defectQty: 0,
+  proofId: 602,
+  proofCode: 'PRF-2026-0602',
+};
+
+describe('InspectionsPage PLM & suggestion race-condition and ex-proof lock isolation', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('1. aborts stale PLM lookup when partCode changes A->B and prevents late exProof response from polluting B or payload', async () => {
+    const reqA = createDeferred<QmsPartPlmContext>();
+    const signals: AbortSignal[] = [];
+    const lookupPartPlmContext = vi.fn((partCode: string, signal?: AbortSignal) => {
+      if (signal) signals.push(signal);
+      if (partCode === 'PART-A') return reqA.promise;
+      return Promise.resolve({ exProof: false, evidence: [], affectedProducts: [] });
+    });
+    const createInspection = vi.fn(async () => ({ item: INSPECTION_ROW_B }));
+
+    render(
+      <InspectionsPage
+        capabilities={computeQmsCapabilities(['qms_engineer'])}
+        api={{
+          listInspections: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          listSipTemplates: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          lookupPartPlmContext,
+          createInspection,
+        }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '登记检验批次' }));
+    const partInput = await screen.findByLabelText('物料编码');
+    fireEvent.change(partInput, { target: { value: 'PART-A' } });
+    fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-B-01' } });
+
+    // Start PLM lookup for PART-A
+    fireEvent.click(screen.getByRole('button', { name: '同步 PLM 防爆画像' }));
+    expect(lookupPartPlmContext).toHaveBeenCalledWith('PART-A', expect.any(AbortSignal));
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+
+    // Change partCode to PART-B while PART-A is still in-flight
+    fireEvent.change(partInput, { target: { value: 'PART-B' } });
+    expect(signals[0].aborted).toBe(true);
+
+    // Late resolve of PART-A as exProof=true must NOT pollute PART-B
+    await act(async () => {
+      reqA.resolve({ exProof: true, evidence: ['防爆隔爆外壳'], affectedProducts: [] });
+      await Promise.resolve();
+    });
+
+    const exSwitch = screen.getByRole('switch', { name: '防爆安全关键件' }) as HTMLButtonElement;
+    expect(exSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(exSwitch.disabled).toBe(false);
+    expect(screen.queryByText('命中防爆锁')).toBeNull();
+
+    // Submit PART-B and verify payload
+    fireEvent.click(screen.getByRole('button', { name: '提交检验记录' }));
+    await waitFor(() => expect(createInspection).toHaveBeenCalledOnce());
+    expect(createInspection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partCode: 'PART-B',
+        exProof: false,
+      }),
+    );
+  });
+
+  it('2a. keeps PLM ex-proof lock when unbinding or switching to a same-part non-ex SIP', async () => {
+    const lookupPartPlmContext = vi.fn(async () => ({
+      exProof: true,
+      evidence: ['PLM 防爆属性'],
+      affectedProducts: [],
+    }));
+    const createInspection = vi.fn(async () => ({ item: INSPECTION_ROW_A }));
+
+    render(
+      <InspectionsPage
+        capabilities={computeQmsCapabilities(['qms_engineer'])}
+        api={{
+          listInspections: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          listSipTemplates: async () => ({
+            items: [SIP_PART_A_EX, SIP_PART_A_NORMAL],
+            total: 2,
+            page: 1,
+            pageSize: 20,
+          }),
+          lookupPartPlmContext,
+          createInspection,
+        }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '登记检验批次' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择 SIP 模板' })).toBeTruthy());
+
+    // Bind ex-proof SIP for PART-A, then sync PLM (exProof=true)
+    await selectDropdownOption('选择 SIP 模板', /SIP-A-EX/);
+    fireEvent.click(screen.getByRole('button', { name: '同步 PLM 防爆画像' }));
+    expect(await screen.findByText('命中防爆锁')).toBeTruthy();
+
+    // Switch to same-part non-ex SIP -> PLM lock must remain intact
+    await selectDropdownOption('选择 SIP 模板', /SIP-A-NORMAL/);
+    const exSwitch = screen.getByRole('switch', { name: '防爆安全关键件' }) as HTMLButtonElement;
+    expect(exSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(exSwitch.disabled).toBe(true);
+
+    // Unbind SIP -> PLM lock must still remain intact for PART-A
+    await selectDropdownOption('选择 SIP 模板', '不绑定 SIP（自由登记）');
+    expect(exSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(exSwitch.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-A-01' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交检验记录' }));
+    await waitFor(() => expect(createInspection).toHaveBeenCalledOnce());
+    expect(createInspection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partCode: 'PART-A',
+        exProof: true,
+      }),
+    );
+  });
+
+  it('2b. preserves manual ex-proof toggle when changing partCode to B or unbinding SIP', async () => {
+    const createInspection = vi.fn(async () => ({ item: INSPECTION_ROW_B }));
+
+    render(
+      <InspectionsPage
+        capabilities={computeQmsCapabilities(['qms_engineer'])}
+        api={{
+          listInspections: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          listSipTemplates: async () => ({
+            items: [SIP_PART_A_NORMAL],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          }),
+          createInspection,
+        }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '登记检验批次' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择 SIP 模板' })).toBeTruthy());
+
+    await selectDropdownOption('选择 SIP 模板', /SIP-A-NORMAL/);
+    const exSwitch = screen.getByRole('switch', { name: '防爆安全关键件' }) as HTMLButtonElement;
+    expect(exSwitch.disabled).toBe(false);
+    fireEvent.click(exSwitch);
+    expect(exSwitch.getAttribute('aria-checked')).toBe('true');
+
+    // Unbind SIP -> manual ex-proof must remain checked
+    await selectDropdownOption('选择 SIP 模板', '不绑定 SIP（自由登记）');
+    expect(exSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(exSwitch.disabled).toBe(false);
+
+    // Change partCode to PART-B -> manual ex-proof must still remain checked
+    fireEvent.change(screen.getByLabelText('物料编码'), { target: { value: 'PART-B' } });
+    expect(exSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(exSwitch.disabled).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-B-MANUAL' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交检验记录' }));
+    await waitFor(() => expect(createInspection).toHaveBeenCalledOnce());
+    expect(createInspection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partCode: 'PART-B',
+        exProof: true,
+      }),
+    );
+  });
+
+  it('2c. aborts in-flight PART-A PLM lookup when switching to PART-B SIP so late A does not pollute B', async () => {
+    const reqA = createDeferred<QmsPartPlmContext>();
+    const signals: AbortSignal[] = [];
+    const lookupPartPlmContext = vi.fn((_partCode: string, signal?: AbortSignal) => {
+      if (signal) signals.push(signal);
+      return reqA.promise;
+    });
+    const createInspection = vi.fn(async () => ({ item: INSPECTION_ROW_B }));
+
+    render(
+      <InspectionsPage
+        capabilities={computeQmsCapabilities(['qms_engineer'])}
+        api={{
+          listInspections: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          listSipTemplates: async () => ({
+            items: [SIP_PART_B_NORMAL],
+            total: 1,
+            page: 1,
+            pageSize: 20,
+          }),
+          lookupPartPlmContext,
+          createInspection,
+        }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '登记检验批次' }));
+    fireEvent.change(await screen.findByLabelText('物料编码'), { target: { value: 'PART-A' } });
+    fireEvent.click(screen.getByRole('button', { name: '同步 PLM 防爆画像' }));
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+
+    // Switch to PART-B SIP while PART-A lookup is still pending
+    await selectDropdownOption('选择 SIP 模板', /SIP-B-NORMAL/);
+    expect(signals[0].aborted).toBe(true);
+
+    // Late resolve of PART-A must not pollute PART-B
+    await act(async () => {
+      reqA.resolve({ exProof: true, evidence: ['防爆'], affectedProducts: [] });
+      await Promise.resolve();
+    });
+
+    const exSwitch = screen.getByRole('switch', { name: '防爆安全关键件' }) as HTMLButtonElement;
+    expect(exSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(exSwitch.disabled).toBe(false);
+    expect(screen.queryByText('命中防爆锁')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-B-SIP' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交检验记录' }));
+    await waitFor(() => expect(createInspection).toHaveBeenCalledOnce());
+    expect(createInspection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partCode: 'PART-B',
+        sipId: 13,
+        exProof: false,
+      }),
+    );
+  });
+
+  it('3. aborts in-flight PLM lookup on drawer close/reopen (A -> close -> reopen C) without polluting C', async () => {
+    const reqA = createDeferred<QmsPartPlmContext>();
+    const signals: AbortSignal[] = [];
+    const lookupPartPlmContext = vi.fn((_partCode: string, signal?: AbortSignal) => {
+      if (signal) signals.push(signal);
+      return reqA.promise;
+    });
+    const createInspection = vi.fn(async () => ({ item: INSPECTION_ROW_B }));
+
+    render(
+      <InspectionsPage
+        capabilities={computeQmsCapabilities(['qms_engineer'])}
+        api={{
+          listInspections: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          listSipTemplates: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          lookupPartPlmContext,
+          createInspection,
+        }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '登记检验批次' }));
+    fireEvent.change(await screen.findByLabelText('物料编码'), { target: { value: 'PART-A' } });
+    fireEvent.click(screen.getByRole('button', { name: '同步 PLM 防爆画像' }));
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(false);
+
+    // Close drawer -> must abort PART-A
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(signals[0].aborted).toBe(true);
+
+    // Reopen drawer and enter PART-C
+    fireEvent.click(screen.getByRole('button', { name: '登记检验批次' }));
+    fireEvent.change(await screen.findByLabelText('物料编码'), { target: { value: 'PART-C' } });
+    fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-C-01' } });
+
+    // Late resolve of PART-A must not pollute PART-C
+    await act(async () => {
+      reqA.resolve({ exProof: true, evidence: ['防爆'], affectedProducts: [] });
+      await Promise.resolve();
+    });
+
+    const exSwitch = screen.getByRole('switch', { name: '防爆安全关键件' }) as HTMLButtonElement;
+    expect(exSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(exSwitch.disabled).toBe(false);
+    expect(screen.queryByText('命中防爆锁')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '提交检验记录' }));
+    await waitFor(() => expect(createInspection).toHaveBeenCalledOnce());
+    expect(createInspection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partCode: 'PART-C',
+        exProof: false,
+      }),
+    );
+  });
+
+  it('4. disables and blocks submission while PLM sync is in-flight, and re-enables after completion or cancellation', async () => {
+    const req1 = createDeferred<QmsPartPlmContext>();
+    const req2 = createDeferred<QmsPartPlmContext>();
+    let callCount = 0;
+    const signals: AbortSignal[] = [];
+    const lookupPartPlmContext = vi.fn((_partCode: string, signal?: AbortSignal) => {
+      if (signal) signals.push(signal);
+      callCount += 1;
+      return callCount === 1 ? req1.promise : req2.promise;
+    });
+    const createInspection = vi.fn(async () => ({ item: INSPECTION_ROW_B }));
+
+    render(
+      <InspectionsPage
+        capabilities={computeQmsCapabilities(['qms_engineer'])}
+        api={{
+          listInspections: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          listSipTemplates: async () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+          lookupPartPlmContext,
+          createInspection,
+        }}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: '登记检验批次' }));
+    const partInput = await screen.findByLabelText('物料编码');
+    fireEvent.change(partInput, { target: { value: 'PART-A' } });
+    fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-SYNC-01' } });
+
+    // Start sync #1 -> submit button disabled AND direct form submit blocked
+    fireEvent.click(screen.getByRole('button', { name: '同步 PLM 防爆画像' }));
+    const submitBtn = screen.getByRole('button', { name: '提交检验记录' }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+    fireEvent.submit(submitBtn.form!);
+    expect(createInspection).not.toHaveBeenCalled();
+
+    // Complete sync #1 -> submit button re-enabled
+    await act(async () => {
+      req1.resolve({ exProof: false, evidence: [], affectedProducts: [] });
+      await Promise.resolve();
+    });
+    expect(submitBtn.disabled).toBe(false);
+
+    // Start sync #2, then cancel by editing partCode -> aborted & submit re-enabled
+    fireEvent.click(screen.getByRole('button', { name: '同步 PLM 防爆画像' }));
+    expect(submitBtn.disabled).toBe(true);
+    fireEvent.submit(submitBtn.form!);
+    expect(createInspection).not.toHaveBeenCalled();
+
+    fireEvent.change(partInput, { target: { value: 'PART-B' } });
+    expect(signals[1].aborted).toBe(true);
+    expect(submitBtn.disabled).toBe(false);
+
+    fireEvent.click(submitBtn);
+    await waitFor(() => expect(createInspection).toHaveBeenCalledOnce());
+    expect(createInspection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        partCode: 'PART-B',
+        exProof: false,
+      }),
+    );
+  });
+
+  it('5. aborts stale detail PLM lookup on row switch (A->B) and stale suggestion query on consecutive A->B queries', async () => {
+    const detailReqA = createDeferred<QmsPartPlmContext>();
+    const detailReqB = createDeferred<QmsPartPlmContext>();
+    const detailSignals: AbortSignal[] = [];
+    const lookupPartPlmContext = vi.fn((partCode: string, signal?: AbortSignal) => {
+      if (signal) detailSignals.push(signal);
+      return partCode === 'PART-A' ? detailReqA.promise : detailReqB.promise;
+    });
+
+    const suggestReqA = createDeferred<QmsInspectionSuggestion>();
+    const suggestReqB = createDeferred<QmsInspectionSuggestion>();
+    const suggestSignals: AbortSignal[] = [];
+    const suggestInspectionMode = vi.fn(
+      (params: { partCode?: string }, signal?: AbortSignal) => {
+        if (signal) suggestSignals.push(signal);
+        return params.partCode === 'PART-A' ? suggestReqA.promise : suggestReqB.promise;
+      },
+    );
+
+    render(
+      <InspectionsPage
+        capabilities={computeQmsCapabilities(['qms_engineer'])}
+        api={{
+          listInspections: async () => ({
+            items: [INSPECTION_ROW_A, INSPECTION_ROW_B],
+            total: 2,
+            page: 1,
+            pageSize: 20,
+          }),
+          getDecisionProof: async () => ({ item: SAMPLE_PROOF }),
+          lookupPartPlmContext,
+          listSipTemplates: async () => ({ items: [SIP_PART_A_EX], total: 1, page: 1, pageSize: 20 }),
+          suggestInspectionMode,
+        }}
+      />,
+    );
+
+    // Detail PLM race: open row A, start PLM lookup, switch to row B
+    fireEvent.click(await screen.findByText('INS-2026-0201'));
+    const drawerA = await screen.findByTestId('qms-inspection-detail-drawer');
+    fireEvent.click(within(drawerA).getByRole('button', { name: '核验 PLM 画像' }));
+    expect(detailSignals).toHaveLength(1);
+    expect(detailSignals[0].aborted).toBe(false);
+
+    // Close A and open B (or switch row)
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(detailSignals[0].aborted).toBe(true);
+
+    fireEvent.click(screen.getByText('INS-2026-0202'));
+    const drawerB = await screen.findByTestId('qms-inspection-detail-drawer');
+    fireEvent.click(within(drawerB).getByRole('button', { name: '核验 PLM 画像' }));
+    expect(detailSignals).toHaveLength(2);
+
+    // Resolve B first, then resolve stale A -> B's result must stay intact
+    await act(async () => {
+      detailReqB.resolve({ exProof: false, evidence: ['常规件证据B'], affectedProducts: [] });
+      await Promise.resolve();
+    });
+    expect(await within(drawerB).findByText('常规件证据B')).toBeTruthy();
+
+    await act(async () => {
+      detailReqA.resolve({ exProof: true, evidence: ['防爆件证据A'], affectedProducts: [] });
+      await Promise.resolve();
+    });
+    expect(within(drawerB).getByText('常规件证据B')).toBeTruthy();
+    expect(within(drawerB).queryByText('防爆件证据A')).toBeNull();
+
+    // Close detail drawer and switch to SIP tab for suggestion race
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('tab', { name: 'SIP 模板' }));
+    const suggestInput = await screen.findByLabelText('物料编码');
+
+    // Query A
+    fireEvent.change(suggestInput, { target: { value: 'PART-A' } });
+    fireEvent.click(screen.getByRole('button', { name: '查询加严建议' }));
+    expect(suggestSignals).toHaveLength(1);
+    expect(suggestSignals[0].aborted).toBe(false);
+
+    // Change to B -> A is immediately aborted, then query B
+    fireEvent.change(suggestInput, { target: { value: 'PART-B' } });
+    expect(suggestSignals[0].aborted).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '查询加严建议' }));
+    expect(suggestSignals).toHaveLength(2);
+    expect(suggestSignals[1].aborted).toBe(false);
+
+    // Resolve B, then late-resolve A -> B must not be overwritten by A
+    await act(async () => {
+      suggestReqB.resolve({
+        suggestedMode: 'reduced',
+        sampleSize: 10,
+        recentFailCount: 0,
+        trustLevel: 'certified_rule',
+      });
+      await Promise.resolve();
+    });
+    const suggestionBox = await screen.findByTestId('qms-sip-suggestion-result');
+    expect(within(suggestionBox).getByText('放宽检验')).toBeTruthy();
+
+    await act(async () => {
+      suggestReqA.resolve({
+        suggestedMode: 'tightened',
+        sampleSize: 3,
+        recentFailCount: 2,
+        trustLevel: 'empirical_estimate',
+      });
+      await Promise.resolve();
+    });
+    expect(within(suggestionBox).getByText('放宽检验')).toBeTruthy();
+    expect(within(suggestionBox).queryByText('加严检验')).toBeNull();
   });
 });
