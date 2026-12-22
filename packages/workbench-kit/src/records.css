@@ -1863,19 +1863,31 @@ button.sw-rc-related-row:focus-visible {
 }
 .sw-rc-editable td button:focus-visible { outline: 2px solid var(--sw-accent); }
 .sw-rc-editable td button:active { background: var(--sw-hover); }
+.sw-rc-cell-editor { display: flex; align-items: center; gap: 2px; }
+.sw-rc-cell-editor input { min-width: 0; }
+.sw-rc-editable .sw-rc-cell-editor button {
+  flex: 0 0 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.sw-rc-editable .sw-rc-cell-editor button:disabled { opacity: .5; cursor: default; }
 .sw-rc-editable input[type="number"] { appearance: textfield; }
 .sw-rc-editable input::-webkit-inner-spin-button,
 .sw-rc-editable input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .sw-rc-editable td:has([aria-invalid="true"]) {
   background: color-mix(in srgb, var(--sw-danger) 7%, var(--sw-surface));
 }
-.sw-rc-editable td [role="alert"] {
+.sw-rc-editable td :is([role="alert"], [role="status"]) {
   display: block;
   padding: 3px 7px;
   font-size: 12px;
   line-height: 16px;
-  color: var(--sw-danger);
+  white-space: normal;
+  color: var(--sw-muted-text);
 }
+.sw-rc-editable td [role="alert"], .sw-rc-composer [role="alert"] { color: var(--sw-danger); }
 @media (hover: hover) and (pointer: fine) {
   .sw-rc-signoff summary:hover { text-decoration: underline; }
   .sw-rc-signoff-status [data-slot="select-trigger"]:hover { border-color: var(--sw-signoff-ink); }

@@ -1,7 +1,9 @@
 import * as React from 'react'
+import { Check } from 'lucide-react'
 import { Input } from './controls'
 import { EmptyState } from './feedback'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
+import { useDraftSubmission, type DraftSubmission } from './use-draft-submission'
 
 export interface InlineEditableColumn {
   key: string
@@ -21,8 +23,8 @@ export interface InlineEditableRow {
 export interface InlineEditableTableProps {
   columns: readonly InlineEditableColumn[]
   rows: readonly InlineEditableRow[]
-  /** Update rows with the committed value. Number inputs commit finite numbers. */
-  onCommitCell?: (rowId: string, colKey: string, nextValue: string | number) => void
+  /** Number inputs commit finite numbers. Reject or resolve false to retain the draft. */
+  onCommitCell?: (rowId: string, colKey: string, nextValue: string | number) => DraftSubmission
   readOnly?: boolean
   'aria-label'?: string
 }
@@ -38,7 +40,10 @@ function EditableCell({ rowId, column, value, onCommit }: {
   onCommit: NonNullable<InlineEditableTableProps['onCommitCell']>
 }) {
   const [draft, setDraft] = React.useState<string | null>(null)
-  const [error, setError] = React.useState<string | null>(null)
+  const [validation, setValidation] = React.useState<string | null>(null)
+  const editor = React.useRef<HTMLInputElement>(null)
+  const submission = useDraftSubmission(editor)
+  const error = validation || (submission.failed ? '保存失败，请重试' : null)
   const [change, setChange] = React.useState<{ original: string; submitted: string }>()
   const returnFocus = React.useRef(false)
   const errorId = React.useId()
@@ -47,9 +52,10 @@ function EditableCell({ rowId, column, value, onCommit }: {
   const modified = change && change.submitted === value && change.original !== value
 
   function close(restoreFocus: boolean) {
+    submission.reset()
     returnFocus.current = restoreFocus
     setDraft(null)
-    setError(null)
+    setValidation(null)
   }
 
   function handleKey(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -57,20 +63,24 @@ function EditableCell({ rowId, column, value, onCommit }: {
     event.preventDefault()
     event.stopPropagation()
     if (event.key === 'Escape') return close(true)
+    save()
+  }
 
-    const raw = event.currentTarget.value
+  function save() {
+    if (submission.pending || draft === null) return
+    const raw = draft
     const next = numeric ? Number(raw) : raw
     const message = column.validate?.(raw) ||
       (numeric && (!raw.trim() || !Number.isFinite(next)) ? '请输入有效数字' : null)
     if (message) {
-      setError(message)
+      setValidation(message)
       return
     }
-    if (String(next) !== value) {
+    if (String(next) === value) return close(true)
+    submission.submit(() => onCommit(rowId, column.key, next), () => {
       setChange({ original: modified ? change.original : value, submitted: String(next) })
-      onCommit(rowId, column.key, next)
-    }
-    close(true)
+      close(true)
+    })
   }
 
   return (
@@ -88,13 +98,20 @@ function EditableCell({ rowId, column, value, onCommit }: {
         </button>
       ) : (
         <>
-          <Input autoFocus name={column.key} autoComplete="off" aria-label={label}
-            type={column.inputType ?? 'text'} inputMode={numeric ? 'decimal' : undefined}
-            step={numeric ? 'any' : undefined} value={draft} aria-invalid={!!error}
-            aria-describedby={error ? errorId : undefined}
-            onFocus={event => event.currentTarget.select()}
-            onChange={event => { setDraft(event.currentTarget.value); setError(null) }}
-            onKeyDown={handleKey} onBlur={() => close(false)} />
+          <div className="sw-rc-cell-editor" aria-busy={submission.pending}>
+            <Input autoFocus ref={editor} name={column.key} autoComplete="off" aria-label={label}
+              type={column.inputType ?? 'text'} inputMode={numeric ? 'decimal' : undefined}
+              step={numeric ? 'any' : undefined} value={draft} aria-invalid={!!error}
+              aria-describedby={error ? errorId : undefined} readOnly={submission.pending}
+              onFocus={event => { if (!submission.failed && !submission.pending) event.currentTarget.select() }}
+              onChange={event => { setDraft(event.currentTarget.value); setValidation(null) }}
+              onKeyDown={handleKey} onBlur={() => { if (!submission.pending && !error) close(false) }} />
+            <button type="button" tabIndex={-1} aria-label={`保存${label}`} disabled={submission.pending}
+              onMouseDown={event => event.preventDefault()} onClick={save}>
+              <Check size={16} aria-hidden />
+            </button>
+          </div>
+          {submission.pending && <span role="status">保存中…</span>}
           {error && <span id={errorId} role="alert" aria-live="polite">{error}</span>}
         </>
       )}

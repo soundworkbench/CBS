@@ -2,6 +2,7 @@ import * as React from 'react'
 import { AlertTriangle, ClipboardList, MessageSquarePlus, Pause, Phone, Play } from 'lucide-react'
 import { Button, Checkbox, Input, Textarea } from './controls'
 import type { TimelineItem } from './records'
+import { useDraftSubmission, type DraftSubmission } from './use-draft-submission'
 
 const types = [
   { kind: '跟进记录', label: '记跟进', icon: MessageSquarePlus, hint: '记录沟通结果和下一步…' },
@@ -19,7 +20,8 @@ export interface ActivityEntry extends TimelineItem {
 
 export interface ActivityComposerProps {
   actor: string
-  onSubmit(entry: ActivityEntry): void
+  /** Reject or resolve false to keep the activity open for retry. */
+  onSubmit(entry: ActivityEntry): DraftSubmission
 }
 
 export function ActivityComposer({ actor, onSubmit }: ActivityComposerProps) {
@@ -28,24 +30,28 @@ export function ActivityComposer({ actor, onSubmit }: ActivityComposerProps) {
   const [owner, setOwner] = React.useState('')
   const [followUpAt, setFollowUpAt] = React.useState('')
   const editor = React.useRef<HTMLTextAreaElement>(null)
+  const submission = useDraftSubmission(editor)
   const trigger = React.useRef<HTMLButtonElement | null>(null)
   const prefix = React.useId()
   const serial = React.useRef(0)
 
-  React.useEffect(() => { if (type) editor.current?.focus() }, [type])
+  React.useEffect(() => {
+    if (type) editor.current?.focus()
+    else trigger.current?.focus()
+  }, [type])
 
   function collapse() {
+    submission.reset()
     setType(undefined)
-    trigger.current?.focus()
   }
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
     const text = content.trim()
-    if (!type || !text) return
+    if (!type || !text || submission.pending) return
     const now = new Date()
     const assignee = owner.trim()
-    onSubmit({
+    const entry: ActivityEntry = {
       id: prefix + '-' + now.getTime() + '-' + ++serial.current, actor, kind: type.kind, role: type.kind,
       status: type.kind === '跟进记录' ? 'comment' : 'info',
       dateTime: now.toISOString(),
@@ -56,17 +62,20 @@ export function ActivityComposer({ actor, onSubmit }: ActivityComposerProps) {
         {assignee && <span className="sw-rc-tag">负责人 {assignee}</span>}
         {followUpAt && <time className="sw-rc-tag" dateTime={followUpAt}>下次跟进 {followUpAt.replace('T', ' ')}</time>}
       </>,
+    }
+    submission.submit(() => onSubmit(entry), () => {
+      setContent('')
+      setOwner('')
+      setFollowUpAt('')
+      collapse()
     })
-    setContent('')
-    setOwner('')
-    setFollowUpAt('')
-    collapse()
   }
 
-  return <form className="sw-rc-composer" data-slot="activity-composer" aria-label="新增活动" onSubmit={submit}>
+  return <form className="sw-rc-composer" data-slot="activity-composer" aria-label="新增活动"
+    aria-busy={submission.pending} onSubmit={submit}>
     <div role="group" aria-label="记录类型" className="sw-rc-kinds">
       {types.map(option => <Button key={option.kind} variant="ghost" size="sm"
-        aria-pressed={type === option} onClick={event => {
+        disabled={submission.pending} aria-pressed={type === option} onClick={event => {
           trigger.current = event.currentTarget
           setType(option)
           if (type === option) editor.current?.focus()
@@ -76,15 +85,19 @@ export function ActivityComposer({ actor, onSubmit }: ActivityComposerProps) {
     </div>
     {type && <>
       <Textarea ref={editor} name="activity" rows={2} maxLength={500} autoComplete="off"
+        readOnly={submission.pending} aria-describedby={submission.failed ? prefix : undefined}
         aria-label={type.kind} placeholder={type.hint} value={content} onChange={event => setContent(event.target.value)} />
+      {submission.failed && <span id={prefix} role="alert" aria-live="polite">保存失败，草稿已保留，请重试</span>}
       <div className="sw-rc-followup">
-        <label>下次跟进<Input name="followUpAt" type="datetime-local" value={followUpAt}
+        <label>下次跟进<Input name="followUpAt" type="datetime-local" value={followUpAt} readOnly={submission.pending}
           onChange={event => setFollowUpAt(event.target.value)} /></label>
-        <label>负责人<Input name="owner" autoComplete="off" value={owner} maxLength={40}
+        <label>负责人<Input name="owner" autoComplete="off" value={owner} maxLength={40} readOnly={submission.pending}
           placeholder="如交付组…" onChange={event => setOwner(event.target.value)} /></label>
         <div>
-          <Button size="sm" variant="ghost" onClick={collapse}>收起</Button>
-          <Button size="sm" type="submit" disabled={!content.trim()}>保存{type.kind}</Button>
+          <Button size="sm" variant="ghost" disabled={submission.pending} onClick={collapse}>收起</Button>
+          <Button size="sm" type="submit" disabled={submission.pending || !content.trim()}>
+            {submission.pending ? '保存中…' : '保存' + type.kind}
+          </Button>
         </div>
       </div>
     </>}
