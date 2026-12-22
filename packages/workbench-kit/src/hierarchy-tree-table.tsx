@@ -79,33 +79,26 @@ function prepareTree<T>(nodes: readonly HierarchyTreeNode<T>[], columns: readonl
 interface VisibleRow<T> extends Branch<T> {
   expanded?: boolean
   parent?: number
-  guides: boolean[]
-  last: boolean
+  depth: number
   path: string
 }
 
 function visibleRows<T>(roots: Branch<T>[], flat: boolean, level: number, exceptions: Set<string>) {
   const rows: VisibleRow<T>[] = []
-  function visit(branches: Branch<T>[], guides: boolean[], path: string, parent?: number) {
-    branches.forEach((branch, i) => {
+  function visit(branches: Branch<T>[], depth: number, path: string, parent?: number) {
+    branches.forEach(branch => {
       const { node, children } = branch
       if (flat && node.children) {
-        visit(children, [], path ? path + ' / ' + node.title : node.title)
+        visit(children, 0, path ? path + ' / ' + node.title : node.title)
         return
       }
-      const expanded = children.length ? (guides.length + 1 < level) !== exceptions.has(node.id) : undefined
-      const last = i === branches.length - 1
+      const expanded = children.length ? (depth + 1 < level) !== exceptions.has(node.id) : undefined
       const index = rows.length
-      rows.push({ ...branch, expanded, parent, guides, last, path })
-      if (expanded) {
-        // End the current parent's guide here if this is its last child.
-        const ancestors = guides.slice()
-        if (last && ancestors.length) ancestors[ancestors.length - 1] = false
-        visit(children, [...ancestors, true], '', index)
-      }
+      rows.push({ ...branch, expanded, parent, depth, path })
+      if (expanded) visit(children, depth + 1, '', index)
     })
   }
-  visit(roots, [], '')
+  visit(roots, 0, '')
   return rows
 }
 
@@ -201,9 +194,9 @@ export function HierarchyTreeTable<T>({
         </TableRow></TableHeader>
         <TableBody>
           {rows.map((row, index) => {
-            const { node, guides, expanded } = row
+            const { node, depth, expanded } = row
             const selected = (selectedId === undefined ? selection : selectedId) === node.id
-            return <TableRow key={node.id} aria-level={flat ? undefined : guides.length + 1}
+            return <TableRow key={node.id} aria-level={flat ? undefined : depth + 1}
               aria-expanded={expanded} aria-selected={selected} data-diff={node.diffStatus}
               tabIndex={tabStop === node.id ? 0 : -1} onFocus={() => setActive(node.id)}
               onKeyDown={event => navigate(event, row, index)}
@@ -213,7 +206,7 @@ export function HierarchyTreeTable<T>({
                 select(node)
               }}>
               <TableCell role="gridcell" className="sw-tree-td">
-                <WorkbenchTreeCell depth={guides.length} ancestorGuides={guides} isLast={row.last}
+                <WorkbenchTreeCell depth={depth}
                   hasChildren={expanded != null} expanded={expanded} toggleTabIndex={-1}
                   toggleLabel={(expanded ? '收起' : '展开') + node.title}
                   onToggle={() => { focusRow(index); toggle(node.id) }}>

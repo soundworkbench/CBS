@@ -36,6 +36,23 @@ function click(name: string) {
 function key(title: string, key: string) {
   fireEvent.keyDown(row(title), { key })
 }
+function depth(title: string) {
+  return row(title).querySelector<HTMLElement>('[data-slot="tree-cell"]')!.style.getPropertyValue('--sw-tree-depth')
+}
+
+it('keeps indentation and disclosure arrows without connectors across level changes', () => {
+  const { container } = render(<HierarchyTreeTable nodes={nodes} columns={columns} />)
+  const guides = () => container.querySelector('.sw-tree-guides, .sw-tree-guide-line, [data-slot="tree-guide-line"]')
+  expect(guides()).toBeNull()
+  expect(['主线', '采集', '系列', '探头'].map(depth)).toEqual(['0', '1', '2', '3'])
+  click('收至三级')
+  expect(screen.queryByText('探头')).toBeNull()
+  expect(screen.getByRole('button', { name: '展开系列' }).querySelector('.lucide-chevron-right')).toBeTruthy()
+  click('展开系列')
+  expect(screen.getByRole('button', { name: '收起系列' }).querySelector('.lucide-chevron-down')).toBeTruthy()
+  expect(depth('探头')).toBe('3')
+  expect(guides()).toBeNull()
+})
 
 it('preserves per-branch disclosure until a level command resets it', () => {
   const onSelect = vi.fn()
@@ -84,6 +101,7 @@ it('lists only records in flat mode and restores tree depth, selection and filte
   expect(within(screen.getByRole('grid')).getAllByRole('row')).toHaveLength(4)
   expect(within(row('探头')).getByText('主线 / 采集 / 系列')).toBeTruthy()
   expect(row('探头').hasAttribute('aria-level')).toBe(false)
+  expect(depth('探头')).toBe('0')
   expect(screen.queryByRole('group', { name: '按级收展' })).toBeNull()
   fireEvent.click(screen.getByText('探头'))
   click('层级')
@@ -91,6 +109,7 @@ it('lists only records in flat mode and restores tree depth, selection and filte
   expect(filter().getAttribute('aria-checked')).toBe('true')
   click('展开全部')
   expect(row('探头').getAttribute('aria-selected')).toBe('true')
+  expect(depth('探头')).toBe('3')
   fireEvent.click(filter())
   expect(row('空组').hasAttribute('aria-expanded')).toBe(false)
 })
