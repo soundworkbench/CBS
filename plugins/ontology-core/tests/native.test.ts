@@ -203,6 +203,7 @@ it('loads the built server in CJS and registers the custom resource and native p
     module: { exports: {} },
     process: { env: {} },
     Buffer,
+    structuredClone,
     URL,
     require: (name: string) => name === '@nocobase/server' ? { Plugin: ServerPlugin } : {},
   };
