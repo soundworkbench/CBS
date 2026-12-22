@@ -3,7 +3,7 @@ import { registerBlueprints } from './blueprints';
 import { GUARD_EVENTS, syncSecurityGuard } from './security-guard-store';
 export { buildWatermarkPayload, SecurityGuardError } from './security-guard';
 import { FEEDBACK_COLLECTION, registerFeedback } from './feedback';
-import { registerNotifications } from './notifications';
+import { dispatcherRole, registerNotifications } from './notifications';
 import { notificationTables, syncNotifications } from './notification-store';
 import { ATTACHMENTS, registerAttachments } from './attachments';
 export { LocalAttachmentStorage, ThumbnailCachePipeline, MCP_DOMAIN_COVERAGE_MANIFEST } from './attachments';
@@ -386,9 +386,18 @@ export class WorkbenchShellPlugin extends Plugin {
     }, { tag: 'workbench-shell-access', before: 'setCurrentRole', after: 'auth' });
     const loggedInActions = Object.keys(actions).filter((name) => name !== 'runtimeConfig');
     const db = this.db as unknown as McpDatabase;
-    const allActions = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
+    const allActions: Record<string, Handler> = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
       ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db),
       ...registerBlueprints(this.app, db), ...registerFeedback(this.app, db) };
+    // Restrict the dedicated key even on actions that don't require a session identity.
+    for (const [name, handler] of Object.entries(allActions)) {
+      if (name === 'notificationsDispatchDue') continue;
+      allActions[name] = async (ctx, next) => {
+        const { activeRole, isApiKey } = activeRoleScope(ctx.state);
+        if (isApiKey && activeRole === dispatcherRole) return ctx.throw(403, 'Dispatch key is restricted');
+        return handler(ctx, next);
+      };
+    }
     this.app.resourceManager.define({ name: RESOURCE, actions: allActions, only: Object.keys(allActions) });
     this.app.acl.allow(RESOURCE, ['runtimeConfig'], 'public');
     this.app.acl.allow(RESOURCE, loggedInActions, 'loggedIn');
