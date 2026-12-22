@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { ArrowUpRight, Download, PanelLeftOpen } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Download } from 'lucide-react';
 import {
   CollectionView,
   type CollectionColumnOption,
@@ -664,7 +664,7 @@ export function PlmPartsCatalogView({
                   data-plm-catalog-expand="true"
                   onClick={() => setSidebarCollapsed(false)}
                 >
-                  <PanelLeftOpen size={14} aria-hidden="true" />
+                  <ChevronRight size={14} aria-hidden="true" />
                   <span>分类目录</span>
                 </Button>
               )}

@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   FolderTree,
   Layers,
-  PanelLeftClose,
   Sparkles,
   Wrench,
 } from 'lucide-react';
@@ -122,7 +122,7 @@ export function PlmPartsCatalogTreePanel({
           data-plm-catalog-collapse="true"
           onClick={onCollapse}
         >
-          <PanelLeftClose size={15} aria-hidden="true" />
+          <ChevronLeft size={15} aria-hidden="true" />
         </button>
       </div>
 
