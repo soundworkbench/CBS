@@ -1,4 +1,5 @@
 import { WorkbenchPageHeader } from '@soundworkbench/workbench-kit/patterns';
+import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { Skeleton } from '../ui/WorkbenchDensity';
@@ -54,6 +55,7 @@ export function WorkboxView({
   onNavigate,
 }: WorkboxViewProps) {
   useNocoBaseWorkboxAuth(apiClient);
+  const { canWriteWorkbench } = useWorkbenchCapabilities().capabilities;
   const swrScopeKey = useSwrScopeKey(apiClient);
   const useSwr = !apiConfig?.fetcher;
   const initialSummary = useSwr ? getCached<WorkboxSummaryResponse>(swrScopeKey, 'workbox:summary') : undefined;
@@ -251,16 +253,18 @@ export function WorkboxView({
             <RefreshCw size={14} />
             <span>刷新</span>
           </button>
-          <button
-            type="button"
-            data-testid="workbox-new-delegation-btn"
-            data-primary-cta="true"
-            onClick={handleOpenCreateDrawer}
-            style={WB_PRIMARY_BTN_STYLE}
-          >
-            <Plus size={14} />
-            <span>配置出差代理</span>
-          </button>
+          {canWriteWorkbench && (
+            <button
+              type="button"
+              data-testid="workbox-new-delegation-btn"
+              data-primary-cta="true"
+              onClick={handleOpenCreateDrawer}
+              style={WB_PRIMARY_BTN_STYLE}
+            >
+              <Plus size={14} />
+              <span>配置出差代理</span>
+            </button>
+          )}
         </div>
         }
       />
@@ -432,6 +436,7 @@ export function WorkboxView({
           <WorkboxDeliverablesPanel items={summary?.dueDeliverables ?? []} onNavigate={onNavigate} />
         ) : (
           <WorkboxDelegationsPanel
+            canWrite={canWriteWorkbench}
             delegationsOut={delegationsOut}
             delegationsIn={delegationsIn}
             revokingId={revokingId}
@@ -442,7 +447,7 @@ export function WorkboxView({
       </div>
 
       <DelegationDrawer
-        open={drawerOpen}
+        open={canWriteWorkbench && drawerOpen}
         currentUserId={summary?.actor.userId}
         initialRecord={editingDelegation}
         submitting={submitting}

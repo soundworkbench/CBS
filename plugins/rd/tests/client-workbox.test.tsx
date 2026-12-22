@@ -6,6 +6,8 @@ import React from 'react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
+import { computeWorkbenchCapabilities } from '../src/shared/access-control/types';
 import type {
   WorkboxDelegationRecord,
   WorkboxDelegationsListResponse,
@@ -229,13 +231,39 @@ function createMockApiClient(handlers?: {
   return { apiClient, calls };
 }
 
+function withRole(role: string, view: React.ReactNode) {
+  const profile = { userId: '1001', roles: [role], ...computeWorkbenchCapabilities([role], { rolesVerifiedFromDb: true }) };
+  return <AccessControlProvider initialProfile={profile}>{view}</AccessControlProvider>;
+}
+
 describe('WorkboxView & DelegationDrawer — JSDOM Interaction Tests', () => {
+  it.each([
+    { role: 'rd_viewer', writable: false },
+    { role: 'rd_member', writable: true },
+    { role: 'rd_builder', writable: true },
+  ])('shows delegation controls according to the active $role profile', async ({ role, writable }) => {
+    const { apiClient } = createMockApiClient();
+    await act(async () => {
+      root.render(withRole(role, <WorkboxView apiClient={apiClient} initialTab="delegations" />));
+    });
+    expect(container.querySelector('[data-testid="wb-panel-delegations"]')).toBeTruthy();
+    const create = container.querySelector<HTMLButtonElement>('[data-testid="workbox-new-delegation-btn"]');
+    if (writable) {
+      expect(create?.textContent).toContain('配置出差代理');
+      expect(create?.disabled).toBe(false);
+    } else {
+      expect(create).toBeNull();
+      expect(container.textContent).not.toContain('配置出差代理');
+      expect(container.querySelector('[data-testid^="wb-deleg-edit-"], [data-testid^="wb-deleg-revoke-"]')).toBeNull();
+    }
+  });
+
   it('renders 4 KPI cards, switches all 4 tabs, shows delegated badge, and triggers onNavigate', async () => {
     const { apiClient } = createMockApiClient();
     const navigated: WorkboxNavigateTarget[] = [];
 
     await act(async () => {
-      root.render(<WorkboxView apiClient={apiClient} onNavigate={(t) => navigated.push(t)} />);
+      root.render(withRole('rd_member', <WorkboxView apiClient={apiClient} onNavigate={(t) => navigated.push(t)} />));
     });
 
     // 4 KPI cards
@@ -325,7 +353,7 @@ describe('WorkboxView & DelegationDrawer — JSDOM Interaction Tests', () => {
     });
 
     await act(async () => {
-      root.render(<WorkboxView apiClient={apiClient} initialTab="delegations" />);
+      root.render(withRole('rd_member', <WorkboxView apiClient={apiClient} initialTab="delegations" />));
     });
 
     // Open create drawer

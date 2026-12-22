@@ -22,6 +22,7 @@ import {
 } from '../src/server/access-control/index';
 
 import { createMockAccessDb, makeAccessCtx as makeCtx } from './fixtures/access-control-db';
+import { RdReadCache } from '../src/server/read-cache';
 
 describe('Access Control collections, DDL & immutability triggers', () => {
   it('exports required collections, REST ACL literal alias, and <= 60 byte PG identifiers', () => {
@@ -122,6 +123,43 @@ describe('Access Control auth, RBAC fail-closed & capabilities', () => {
         expect(ctx.status, `${role} -> ${actionName}`).toBe(403);
       }
     }
+  });
+
+  it('keeps full and viewer-only accessProfileMe responses separate for the same member', async () => {
+    const { db } = createMockAccessDb({
+      rolesUsers: [
+        { userId: 20, roleName: 'rd_member' },
+        { userId: 20, roleName: 'rd_viewer' },
+      ],
+    });
+    const profile = new RdReadCache().wrap('accessProfileMe', createAccessControlActions(db).accessProfileMe, db);
+    const user = { id: 20, roles: ['rd_builder'] };
+    const full = makeCtx(db, { user });
+    await profile(full, async () => {});
+    expect(full.body).toMatchObject({
+      data: { roles: ['rd_member', 'rd_viewer'], capabilities: { canWriteWorkbench: true } },
+    });
+
+    const viewer = makeCtx(db, { user });
+    // Host accessors need not be enumerable when the cache builds its role context.
+    Object.defineProperty(viewer, 'headers', { enumerable: false, get: () => ({ 'X-Role': 'rd_viewer' }) });
+    const stateOnly = makeCtx(db, { user, currentRole: 'rd_viewer' });
+    for (const ctx of [viewer, stateOnly]) {
+      await profile(ctx, async () => {});
+      expect(ctx.body).toMatchObject({
+        data: { roles: ['rd_viewer'], capabilities: { canWriteWorkbench: false } },
+      });
+    }
+  });
+
+  it('rejects an unassigned X-Role from request headers even when ctx.headers is empty', async () => {
+    const { db } = createMockAccessDb({ rolesUsers: [{ userId: 21, roleName: 'rd_viewer' }] });
+    const ctx = makeCtx(db, { user: { id: 21, roles: ['rd_admin'] } });
+    ctx.request.headers = { 'X-Role': 'rd_admin' };
+    await createAccessControlActions(db).accessProfileMe(ctx, async () => {});
+    expect(ctx.body).toMatchObject({
+      data: { roles: [], isAdmin: false, capabilities: { canWriteWorkbench: false, canManageAccess: false } },
+    });
   });
 
   it('blocks forged X-Role header & tampered session roles (403 on admin, fail-closed readonly on profileMe)', async () => {

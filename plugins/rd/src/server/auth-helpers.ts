@@ -22,8 +22,10 @@ export interface WorkbenchActor {
 }
 
 export function getHeaderValue(ctx: ActionContext, headerName: string): string {
-  const lower = headerName.toLowerCase();
-  const headers = ctx.headers ?? ctx.request?.headers ?? {};
+  return readHeader(ctx.headers ?? ctx.request?.headers ?? {}, headerName.toLowerCase());
+}
+
+function readHeader(headers: ActionContext['headers'], lower: string): string {
   for (const [k, v] of Object.entries(headers)) {
     if (k.toLowerCase() === lower) {
       if (Array.isArray(v)) return v[0] ?? '';
@@ -89,7 +91,23 @@ function normalizeRoleArray(raw: unknown): string[] {
   return Array.from(out);
 }
 
+// The read cache copies state into a DB-backed context. Koa's header getters
+// can disappear in that copy, so carry only the requested restriction with it.
+const REQUEST_ROLE = Symbol('rd.requestRole');
+type RoleState = ActionContext['state'] & { [REQUEST_ROLE]?: string };
+
+function requestedRole(ctx: ActionContext): string {
+  const saved = (ctx.state as RoleState)?.[REQUEST_ROLE];
+  if (saved) return saved;
+  const header = getHeaderValue(ctx, 'x-role') || readHeader(ctx.request?.headers ?? {}, 'x-role');
+  if (header) return header.trim();
+  const value = typeof ctx.get === 'function' ? ctx.get('X-Role') : '';
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 export interface ExtractRoleOptions {
+  /** Live DB assignments replace session claims when available. */
+  dbRoles?: readonly string[];
   /**
    * When true, requires an explicit active-role signal (`ctx.state.currentRole`,
    * `ctx.state.currentRoles`, or `X-Role` header). Contexts that only carry
@@ -111,16 +129,15 @@ export function extractRoleNames(
   options: ExtractRoleOptions = {},
 ): string[] {
   const requireActiveRole = options.requireActiveRole === true;
-  const user = ctx.state?.currentUser;
-  const hasExplicitUserRoles = Array.isArray(user?.roles);
-  const assignedRoles = new Set<string>(normalizeRoleArray(user?.roles));
+  const roles = options.dbRoles ?? ctx.state?.currentUser?.roles;
+  const hasExplicitUserRoles = Array.isArray(roles);
+  const assignedRoles = new Set<string>(normalizeRoleArray(roles));
 
   const hasVerifiedCurrentRoles = Array.isArray(ctx.state?.currentRoles);
   const verifiedCurrentRoles = normalizeRoleArray(ctx.state?.currentRoles);
 
-  const stateRole =
-    typeof ctx.state?.currentRole === 'string' ? ctx.state.currentRole.trim() : '';
-  const headerRole = getHeaderValue(ctx, 'x-role').trim();
+  const stateRole = normalizeRoleEntry(ctx.state?.currentRole);
+  const headerRole = requestedRole(ctx);
 
   if (hasExplicitUserRoles) {
     if (assignedRoles.size === 0) {
@@ -302,11 +319,7 @@ export async function resolveLiveRoleNames(
   if (requireActiveRole) {
     return extractRoleNames(ctx, { requireActiveRole }).filter(role => result.roles.includes(role));
   }
-  return extractRoleNames({
-    ...ctx,
-    headers: ctx.headers ?? ctx.request?.headers,
-    state: { ...ctx.state, currentUser: { ...user, roles: result.roles } },
-  });
+  return extractRoleNames(ctx, { dbRoles: result.roles });
 }
 
 export async function resolveEffectiveRoleNames(
@@ -350,6 +363,8 @@ export async function requireWorkbenchWriteAccess(
 }
 
 export async function hydrateNocoBaseAuthIfNeeded(ctx: ActionContext): Promise<void> {
+  const headerRole = requestedRole(ctx);
+  if (headerRole && ctx.state) (ctx.state as RoleState)[REQUEST_ROLE] = headerRole;
   if (ctx.state?.currentUser?.id) return;
   const bearer = getBearerToken(ctx);
   if (!bearer) return;
@@ -368,11 +383,8 @@ export async function hydrateNocoBaseAuthIfNeeded(ctx: ActionContext): Promise<v
       roles: dbRoles,
     };
 
-    const headerRole = getHeaderValue(ctx, 'x-role').trim();
-    if (headerRole && dbRoles.includes(headerRole)) {
+    if (!ctx.state.currentRole && headerRole && dbRoles.includes(headerRole)) {
       ctx.state.currentRole = headerRole;
-    } else {
-      ctx.state.currentRole = undefined;
     }
   } catch {
     // Graceful fail-closed no-op: token may be an external Bearer secret or invalid JWT

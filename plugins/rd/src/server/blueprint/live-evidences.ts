@@ -7,6 +7,7 @@ const PROJECTS_BATCH3A_ARTIFACT_REF = 'live-verify-projects-3a-20261222';
 const PROJECTS_BATCH3B_ARTIFACT_REF = 'live-verify-projects-3b-20261222';
 const PLM_BATCH4A_ARTIFACT_REF = 'live-verify-plm-4a-20261222';
 const PLM_BATCH4B_ARTIFACT_REF = 'live-verify-plm-4b-20261222';
+const PLATFORM_BATCH5_ARTIFACT_REF = 'live-verify-platform-5-20261222';
 const LIVE_EVIDENCE_TITLE = '三画像真机实驱与 2× 实拍验收';
 
 const GROWTH_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
@@ -139,6 +140,10 @@ const PLM_BATCH4B_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'eng-certs-mcp-plm_certs_avl_list': '2026-12-22 三画像经统一 /mcp 调用 plm_certs_avl_list 联查认证与二供记录，验收通过。',
 };
 
+const PLATFORM_BATCH5_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
+  'admin-check': '2026-12-22 正式站与预演站三画像验收通过。projects 表配置从 v0 保存为 v1，回滚快照后生成 v2，逐字段核对与原配置一致，历史快照 57 和 58 均完整保留。',
+};
+
 function buildLiveEvidences(
   summaries: Readonly<Record<string, string>>,
   artifactRef: string,
@@ -164,6 +169,7 @@ export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvi
   ...buildLiveEvidences(PROJECTS_BATCH3B_LIVE_SUMMARIES, PROJECTS_BATCH3B_ARTIFACT_REF),
   ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
   ...buildLiveEvidences(PLM_BATCH4B_LIVE_SUMMARIES, PLM_BATCH4B_ARTIFACT_REF, '工程变更、试制、合规与复用三画像验收'),
+  ...buildLiveEvidences(PLATFORM_BATCH5_LIVE_SUMMARIES, PLATFORM_BATCH5_ARTIFACT_REF, '产品台配置回滚三画像验收'),
 ]);
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {

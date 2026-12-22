@@ -201,25 +201,6 @@ export async function queryCanonicalDbRoles(
 }
 
 /**
- * Applies `extractRoleNames` narrow-only rules using ONLY the DB-verified assigned role pool.
- * Forged `X-Role` headers or tampered `ctx.state.currentUser.roles` can NEVER escalate roles.
- */
-function narrowDbRolesWithContext(ctx: ActionContext, dbRoles: string[]): string[] {
-  if (dbRoles.length === 0) return [];
-  const syntheticCtx: ActionContext = {
-    ...ctx,
-    state: {
-      ...(ctx.state ?? {}),
-      currentUser: {
-        ...(ctx.state?.currentUser ?? { id: '' }),
-        roles: dbRoles,
-      },
-    },
-  };
-  return extractRoleNames(syntheticCtx, { requireActiveRole: false });
-}
-
-/**
  * Resolves the authenticated non-guest internal actor and effective roles for `accessProfileMe`
  * and governance endpoints.
  * - Anonymous or guest/guest-only sessions => 401 UNAUTHORIZED
@@ -270,7 +251,7 @@ export async function resolveTrustedAccessActor(
     );
   }
 
-  const effectiveRoles = verifiedFromDb ? narrowDbRolesWithContext(ctx, dbRoles) : [];
+  const effectiveRoles = verifiedFromDb ? extractRoleNames(ctx, { dbRoles }) : [];
 
   return {
     userId: rawId,
