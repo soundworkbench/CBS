@@ -64,8 +64,12 @@ function UnitPanel({ path, params, container, hash }: {
     </RouteTabs>}
     <DataState load={load}>{() => current ? <>
       {isQueue && <DataState load={queue}>{(items) => <Card title="年度评审队列">
-        {items.length > 0 ? <WorkbenchDataTable searchPlaceholder="搜索年度评审队列" label="年度评审队列" rows={items} rowKey={row => row.line}
-          columns={[{ key: 'name', header: '规划单元', cell: row => <a href={annualLink(row.line)}>{row.name}</a> }]} /> : <EmptyState title="暂无年度规划待评审。" />}
+        {items.length > 0 ? <WorkbenchDataTable label="年度评审队列" rows={items} rowKey={row => row.line}
+          toolbar={null} pagination={null}
+          columns={[
+            { key: 'name', header: '规划单元', cell: row => <a href={annualLink(row.line)}>{row.name}</a> },
+            { key: 'line', header: '单元编号', cell: row => row.line },
+          ]} /> : <EmptyState title="暂无年度规划待评审。" />}
       </Card>}</DataState>}
       {target && <TargetsPanel key={current.id} unit={current} />}
       {growth && <GrowthPanel key={current.id} unit={current} />}
