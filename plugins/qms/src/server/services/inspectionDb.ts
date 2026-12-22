@@ -49,8 +49,14 @@ type Table = 'qms_controlled_docs' | 'qms_audits' | 'qms_audit_findings'
   | 'qms_supplier_scorecards' | 'qms_supplier_freezes'
   | 'qms_rma_cases' | 'qms_decision_proofs' | 'qms_inspections' | 'qms_ecn_first_lot_tracks' | 'qms_sip_templates';
 
+interface KeywordSearch {
+  columns: readonly ('doc_code' | 'title' | 'proof_code' | 'subject_code' | 'issued_by')[];
+  labels?: { column: 'decision_type'; values: Readonly<Record<string, string>> };
+}
+
 export async function listRecords<T>(
   db: Database, table: Table, query: Params, filters: Record<string, z.ZodTypeAny>,
+  search: KeywordSearch | undefined = table === 'qms_controlled_docs' ? { columns: ['doc_code', 'title'] } : undefined,
 ): Promise<QmsPaginatedResult<T>> {
   const page = parse(positiveId, query.page ?? 1);
   const pageSize = Math.min(100, parse(positiveId, query.pageSize ?? query.limit ?? 50));
@@ -62,13 +68,24 @@ export async function listRecords<T>(
     values.push(parse(schema, query[key]));
     conditions.push(`${field} = $${values.length}`);
   }
-  if (table === 'qms_controlled_docs') {
+  if (search) {
     const keyword = parse(z.string().trim().max(200), query.keyword ?? '');
     if (keyword) {
       values.push(keyword);
       const needle = 'LOWER($' + values.length + '::text)';
-      conditions.push(`(strpos(LOWER(doc_code), ${needle}) > 0 OR strpos(LOWER(title), ${needle}) > 0)`);
+      const matches = search.columns.map(column => `strpos(LOWER(COALESCE(${column}, '')), ${needle}) > 0`);
+      if (search.labels) {
+        const term = keyword.toLowerCase();
+        for (const [value, label] of Object.entries(search.labels.values)) {
+          if (!label.toLowerCase().includes(term)) continue;
+          values.push(value);
+          matches.push(`${search.labels.column} = $${values.length}`);
+        }
+      }
+      conditions.push('(' + matches.join(' OR ') + ')');
     }
+  }
+  if (table === 'qms_controlled_docs') {
     const due = parse(z.union([z.boolean(), z.enum(['true', 'false'])]), query.dueReviewOnly ?? false);
     if (due === true || due === 'true') conditions.push("status='effective' AND next_review_at <= NOW() + INTERVAL '30 days'");
   }
