@@ -611,4 +611,132 @@ describe('Feishu direct route /plm/ipd/reviews?roundId=...&nodeKey=...', () => {
       });
     });
   });
+
+  it('ignores stale direct-review response when switching from round A to round B so sign-off never writes to project A', async () => {
+    const emptyFlows = {
+      items: [],
+      total: 0,
+      facets: {
+        byStage: { 概念: 0, 计划: 0, 开发: 0, 验证: 0, 试产: 0, 发布: 0 },
+        byStatus: { not_started: 0, in_progress: 0, pre_review: 0, done: 0, blocked: 0 },
+        byApprovalStatus: { none: 0, pending: 0, approved: 0, rejected: 0, expired: 0, cancelled: 0 },
+        byVetoStatus: { pass: 0, veto_blocked: 0, pending: 0 },
+      },
+    };
+
+    const roundA: FormalReviewDetailResponse = {
+      ...makePendingRound(1),
+      roundId: 'round-A',
+      projectId: 'PRJ-A',
+      nodeKey: 'node_3_10',
+      roundNo: 1,
+    };
+    const roundB: FormalReviewDetailResponse = {
+      ...makePendingRound(2),
+      roundId: 'round-B',
+      projectId: 'PRJ-B',
+      nodeKey: 'node_4_9',
+      roundNo: 2,
+    };
+
+    let resolveA!: (val: FormalReviewDetailResponse) => void;
+    let resolveB!: (val: FormalReviewDetailResponse) => void;
+    let resolveC!: (val: FormalReviewDetailResponse) => void;
+    const promiseA = new Promise<FormalReviewDetailResponse>((r) => {
+      resolveA = r;
+    });
+    const promiseB = new Promise<FormalReviewDetailResponse>((r) => {
+      resolveB = r;
+    });
+    const promiseC = new Promise<FormalReviewDetailResponse>((r) => {
+      resolveC = r;
+    });
+
+    const onFetchFormalReview = vi.fn().mockImplementation((params: { roundId?: string }) => {
+      if (params.roundId === 'round-A') return promiseA;
+      if (params.roundId === 'round-B') return promiseB;
+      if (params.roundId === 'round-C') return promiseC;
+      return Promise.resolve(roundB);
+    });
+    const onSubmitFormalReview = vi.fn().mockResolvedValue({
+      roundNo: 2,
+      report: null,
+      nodeLockVersion: 9,
+    });
+
+    const { rerender } = render(
+      <ReviewsView
+        roundId="round-A"
+        nodeKey="node_3_10"
+        initialFlows={emptyFlows}
+        onFetchFormalReview={onFetchFormalReview}
+        onSubmitFormalReview={onSubmitFormalReview}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(onFetchFormalReview).toHaveBeenCalledWith({ roundId: 'round-A' });
+    });
+
+    // Switch to round B before round A resolves
+    rerender(
+      <ReviewsView
+        roundId="round-B"
+        nodeKey="node_4_9"
+        initialFlows={emptyFlows}
+        onFetchFormalReview={onFetchFormalReview}
+        onSubmitFormalReview={onSubmitFormalReview}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(onFetchFormalReview).toHaveBeenCalledWith({ roundId: 'round-B' });
+    });
+
+    // Round B resolves first
+    resolveB(roundB);
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B');
+    });
+
+    // Round A resolves late; must NOT overwrite round B
+    resolveA(roundA);
+    await Promise.resolve();
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B');
+    });
+
+    // Submitting must write to PRJ-B / node_4_9 / round 2, never PRJ-A
+    fireEvent.click(screen.getByTestId('formal-review-submit-c_veto_arch'));
+    await waitFor(() => {
+      expect(onSubmitFormalReview).toHaveBeenCalledWith({
+        projectId: 'PRJ-B',
+        nodeKey: 'node_4_9',
+        roundNo: 2,
+        itemKey: 'c_veto_arch',
+        verdict: 'pass',
+        opinion: '',
+      });
+    });
+
+    // Switching to round C while C is still pending must clear round B immediately
+    rerender(
+      <ReviewsView
+        roundId="round-C"
+        nodeKey="node_5_24"
+        initialFlows={emptyFlows}
+        onFetchFormalReview={onFetchFormalReview}
+        onSubmitFormalReview={onSubmitFormalReview}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('formal-review-signoff-panel')).toBeNull();
+    });
+    // Resolve C cleanly to avoid dangling promise
+    resolveC({ ...roundB, roundId: 'round-C', projectId: 'PRJ-C', nodeKey: 'node_5_24', roundNo: 1 });
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-C');
+    });
+  });
 });

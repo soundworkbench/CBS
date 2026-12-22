@@ -151,20 +151,52 @@ export function ReviewsView({
   const [directReviewMaxRound, setDirectReviewMaxRound] = useState(0);
   const [directReviewLoading, setDirectReviewLoading] = useState(false);
   const [directReviewError, setDirectReviewError] = useState<string | null>(null);
+  const directReviewReqSeqRef = useRef(0);
+  const activeDirectRoundIdRef = useRef<string | undefined>(resolvedRoundId);
+  activeDirectRoundIdRef.current = resolvedRoundId;
 
   const loadDirectReview = useCallback(
-    async (params: GetFormalReviewParams) => {
+    async (
+      params: GetFormalReviewParams,
+      options?: { resetCurrent?: boolean; expectedRoundId?: string },
+    ) => {
+      const reqSeq = ++directReviewReqSeqRef.current;
+      const expectedRoundId = options?.expectedRoundId ?? activeDirectRoundIdRef.current;
       setDirectReviewLoading(true);
       setDirectReviewError(null);
+      if (options?.resetCurrent) {
+        setDirectReview(null);
+        setDirectReviewMaxRound(0);
+      }
       try {
         const res = await onFetchFormalReview(params);
+        if (
+          reqSeq !== directReviewReqSeqRef.current ||
+          activeDirectRoundIdRef.current !== expectedRoundId
+        ) {
+          return;
+        }
+        if ('roundId' in params && params.roundId && res.roundId && res.roundId !== params.roundId) {
+          return;
+        }
         setDirectReview(res);
         setDirectReviewMaxRound((prev) => Math.max(prev, res.roundNo));
       } catch (err) {
+        if (
+          reqSeq !== directReviewReqSeqRef.current ||
+          activeDirectRoundIdRef.current !== expectedRoundId
+        ) {
+          return;
+        }
         setDirectReview(null);
         setDirectReviewError(errorText(err, '加载正式评审会签详情失败'));
       } finally {
-        setDirectReviewLoading(false);
+        if (
+          reqSeq === directReviewReqSeqRef.current &&
+          activeDirectRoundIdRef.current === expectedRoundId
+        ) {
+          setDirectReviewLoading(false);
+        }
       }
     },
     [onFetchFormalReview],
@@ -172,13 +204,22 @@ export function ReviewsView({
 
   useEffect(() => {
     if (!resolvedRoundId) {
+      directReviewReqSeqRef.current += 1;
       setDirectReviewOpen(false);
       setDirectReview(null);
+      setDirectReviewMaxRound(0);
       setDirectReviewError(null);
+      setDirectReviewLoading(false);
       return;
     }
     setDirectReviewOpen(true);
-    void loadDirectReview({ roundId: resolvedRoundId });
+    void loadDirectReview(
+      { roundId: resolvedRoundId },
+      { resetCurrent: true, expectedRoundId: resolvedRoundId },
+    );
+    return () => {
+      directReviewReqSeqRef.current += 1;
+    };
   }, [resolvedRoundId, loadDirectReview]);
 
   const loadFlows = useCallback(async () => {
@@ -420,7 +461,12 @@ export function ReviewsView({
             {directReviewError && (
               <Alert
                 variant="destructive"
-                onRetry={() => void loadDirectReview({ roundId: resolvedRoundId })}
+                onRetry={() =>
+                  void loadDirectReview(
+                    { roundId: resolvedRoundId },
+                    { resetCurrent: true, expectedRoundId: resolvedRoundId },
+                  )
+                }
               >
                 {directReviewError}
               </Alert>
@@ -431,6 +477,7 @@ export function ReviewsView({
               </div>
             ) : directReview ? (
               <FormalReviewSignoffPanel
+                key={directReview.roundId}
                 review={directReview}
                 mode="full"
                 maxRoundNo={directReviewMaxRound}

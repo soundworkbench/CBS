@@ -115,7 +115,13 @@ export function FormalReviewSignoffPanel({
     '待核验';
 
   const handleSubmit = async (item: FormalReviewItemRecord) => {
-    if (!item.mine || review.status !== 'pending' || item.verdict !== 'pending' || submittingKey) {
+    if (
+      !item.mine ||
+      review.status !== 'pending' ||
+      item.verdict !== 'pending' ||
+      submittingKey ||
+      loadingRound
+    ) {
       return;
     }
     const verdict = verdictDrafts[item.itemKey] ?? 'pass';
@@ -412,7 +418,7 @@ export function FormalReviewSignoffPanel({
                                 size="sm"
                                 variant="default"
                                 data-testid={`formal-review-submit-${vote.itemKey}`}
-                                disabled={submittingKey !== null}
+                                disabled={submittingKey !== null || loadingRound}
                                 onClick={() => void handleSubmit(vote)}
                               >
                                 {submittingKey === vote.itemKey ? '提交中…' : '提交会签'}
