@@ -17,18 +17,18 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
 
   return (
     <div className="sw-bp-arch" data-bp-panel="architecture">
-      {/* 1. 四层单一底座分层 */}
-      <section className="sw-bp-card" data-bp-arch-block="layers" aria-label="四层单一底座分层">
+      {/* 1. 系统分层 */}
+      <section className="sw-bp-card" data-bp-arch-block="layers" aria-label="系统分层">
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">四层单一底座分层</h2>
+            <h2 className="sw-bp-card-title">系统分层</h2>
             <p className="sw-bp-card-desc">
-              声明式定义壳层、视觉原语、业务台与数据安全底座的职责边界，严禁跨层耦合。
+              每一层负责什么，以及层与层之间的边界。
             </p>
           </div>
         </div>
         {layers.length === 0 ? (
-          <div className="sw-bp-empty-note">暂未配置四层底座分层声明。</div>
+          <div className="sw-bp-empty-note">暂无分层说明。</div>
         ) : (
           <div className="sw-bp-layer-stack">
             {layers.map((layer, idx) => (
@@ -54,22 +54,22 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
         )}
       </section>
 
-      {/* 2. 核心领域对象与关键状态机（含不变式） */}
+      {/* 2. 核心对象与状态流转 */}
       <section
         className="sw-bp-card"
         data-bp-arch-block="stateMachines"
-        aria-label="核心领域对象与关键状态机"
+        aria-label="核心对象与状态流转"
       >
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">核心领域对象与关键状态机（含不变式）</h2>
+            <h2 className="sw-bp-card-title">核心对象与状态流转</h2>
             <p className="sw-bp-card-desc">
-              聚焦核心业务对象的生命周期流转、关键跃迁硬门控及不可违背不变式。
+              核心业务对象有哪些状态，怎样变化，哪些规则始终成立。
             </p>
           </div>
         </div>
         {stateMachines.length === 0 ? (
-          <div className="sw-bp-empty-note">暂未配置核心领域对象与状态机声明。</div>
+          <div className="sw-bp-empty-note">暂无状态流转说明。</div>
         ) : (
           <div className="sw-bp-sm-grid">
             {stateMachines.map(machine => (
@@ -96,7 +96,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
 
                 {machine.transitions.length > 0 && (
                   <div className="sw-bp-sub-block">
-                    <div className="sw-bp-sub-heading">关键跃迁与硬门控规则</div>
+                    <div className="sw-bp-sub-heading">状态变化条件</div>
                     <ul className="sw-bp-transition-list">
                       {machine.transitions.map((tr, idx) => (
                         <li key={`${tr.from}-${tr.to}-${idx}`} className="sw-bp-transition-item">
@@ -104,7 +104,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
                             {tr.from} -&gt; {tr.to}
                           </span>
                           <span className="sw-bp-transition-trigger">触发：{tr.trigger}</span>
-                          <span className="sw-bp-transition-guard">门控：{tr.guard}</span>
+                          <span className="sw-bp-transition-guard">条件：{tr.guard}</span>
                         </li>
                       ))}
                     </ul>
@@ -113,7 +113,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
 
                 {machine.invariants.length > 0 && (
                   <div className="sw-bp-sub-block">
-                    <div className="sw-bp-sub-heading">不可违背不变式</div>
+                    <div className="sw-bp-sub-heading">始终成立的规则</div>
                     <ul className="sw-bp-bullet-list">
                       {machine.invariants.map((inv, idx) => (
                         <li key={idx}>{inv}</li>
@@ -127,29 +127,29 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
         )}
       </section>
 
-      {/* 3. 跨工作台单源正本与数据流边界 */}
+      {/* 3. 数据归属与流向 */}
       <section
         className="sw-bp-card"
         data-bp-arch-block="dataBoundaries"
-        aria-label="跨工作台单源正本与数据流边界"
+        aria-label="数据归属与流向"
       >
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">跨工作台单源正本与数据流边界</h2>
+            <h2 className="sw-bp-card-title">数据归属与流向</h2>
             <p className="sw-bp-card-desc">
-              明确每类核心对象的唯一写入正本与下游只读消费契约，杜绝多源回写覆盖。
+              每类数据在哪里维护，哪些地方只能读取。
             </p>
           </div>
         </div>
         {dataBoundaries.length === 0 ? (
-          <div className="sw-bp-empty-note">暂未配置单源正本与数据流边界。</div>
+          <div className="sw-bp-empty-note">暂无数据归属说明。</div>
         ) : (
-          <div className="sw-bp-grid-table sw-bp-grid-4" role="table" aria-label="单源正本边界表">
+          <div className="sw-bp-grid-table sw-bp-grid-4" role="table" aria-label="数据归属表">
             <div className="sw-bp-grid-row sw-bp-grid-head" role="row">
               <div className="sw-bp-grid-cell" role="columnheader">核心对象</div>
-              <div className="sw-bp-grid-cell" role="columnheader">唯一写入正本</div>
-              <div className="sw-bp-grid-cell" role="columnheader">下游只读 / 消费方</div>
-              <div className="sw-bp-grid-cell" role="columnheader">协作与隔离契约</div>
+              <div className="sw-bp-grid-cell" role="columnheader">维护位置</div>
+              <div className="sw-bp-grid-cell" role="columnheader">只读使用方</div>
+              <div className="sw-bp-grid-cell" role="columnheader">协作约定</div>
             </div>
             {dataBoundaries.map(item => (
               <div key={item.id} className="sw-bp-grid-row" role="row">
@@ -175,26 +175,26 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
         )}
       </section>
 
-      {/* 4. 角色权限矩阵与公私隔离护栏 */}
+      {/* 4. 角色权限与数据隔离 */}
       <section
         className="sw-bp-card"
         data-bp-arch-block="permissionMatrix"
-        aria-label="角色权限矩阵与公私隔离护栏"
+        aria-label="角色权限与数据隔离"
       >
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">角色权限矩阵与公私隔离护栏</h2>
+            <h2 className="sw-bp-card-title">角色权限与数据隔离</h2>
             <p className="sw-bp-card-desc">
-              按角色与核心对象声明读、写、审、导出与个人接口边界，落实职责分离与公私隔离。
+              每个角色对核心对象可以做什么，以及个人数据如何隔离。
             </p>
           </div>
         </div>
         {permissionRows.length === 0 && securityGuards.length === 0 ? (
-          <div className="sw-bp-empty-note">暂未配置角色权限矩阵与公私隔离护栏。</div>
+          <div className="sw-bp-empty-note">暂无权限说明。</div>
         ) : (
           <div className="sw-bp-arch-stack">
             {permissionRows.length > 0 && (
-              <div className="sw-bp-grid-table sw-bp-grid-7" role="table" aria-label="角色权限矩阵">
+              <div className="sw-bp-grid-table sw-bp-grid-7" role="table" aria-label="角色权限表">
                 <div className="sw-bp-grid-row sw-bp-grid-head" role="row">
                   <div className="sw-bp-grid-cell" role="columnheader">角色</div>
                   <div className="sw-bp-grid-cell" role="columnheader">核心对象</div>
@@ -220,7 +220,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
 
             {securityGuards.length > 0 && (
               <div className="sw-bp-guard-box">
-                <div className="sw-bp-sub-heading">安全与公私隔离护栏</div>
+                <div className="sw-bp-sub-heading">安全与隔离要求</div>
                 <ul className="sw-bp-bullet-list">
                   {securityGuards.map((guard, idx) => (
                     <li key={idx}>{guard}</li>
@@ -232,28 +232,28 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
         )}
       </section>
 
-      {/* 5. 质量底线、失败降级与回退基线 */}
+      {/* 5. 质量要求与应急方案 */}
       <section
         className="sw-bp-card"
         data-bp-arch-block="qualityBaselines"
-        aria-label="质量底线、失败降级与回退基线"
+        aria-label="质量要求与应急方案"
       >
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">质量底线、失败降级与回退基线</h2>
+            <h2 className="sw-bp-card-title">质量要求与应急方案</h2>
             <p className="sw-bp-card-desc">
-              约定性能、包体、可用性与一致性硬指标，以及异常发生时的降级与可逆回退路径。
+              性能、可用性和一致性的要求，以及出问题时如何恢复。
             </p>
           </div>
         </div>
         {qualityBaselines.length === 0 ? (
-          <div className="sw-bp-empty-note">暂未配置质量底线与降级回退基线。</div>
+          <div className="sw-bp-empty-note">暂无质量要求。</div>
         ) : (
-          <div className="sw-bp-grid-table sw-bp-grid-3" role="table" aria-label="质量底线与降级策略表">
+          <div className="sw-bp-grid-table sw-bp-grid-3" role="table" aria-label="质量要求表">
             <div className="sw-bp-grid-row sw-bp-grid-head" role="row">
               <div className="sw-bp-grid-cell" role="columnheader">维度</div>
-              <div className="sw-bp-grid-cell" role="columnheader">硬指标 / 规则</div>
-              <div className="sw-bp-grid-cell" role="columnheader">降级或回退策略</div>
+              <div className="sw-bp-grid-cell" role="columnheader">要求</div>
+              <div className="sw-bp-grid-cell" role="columnheader">应急方案</div>
             </div>
             {qualityBaselines.map(item => (
               <div key={item.id} className="sw-bp-grid-row" role="row">
@@ -266,22 +266,22 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
         )}
       </section>
 
-      {/* 6. 关键架构决策记录（ADR）与明确裁剪红线 */}
+      {/* 6. 关键决策与不做的事 */}
       <section
         className="sw-bp-card"
         data-bp-arch-block="adrs"
-        aria-label="关键架构决策记录与明确裁剪红线"
+        aria-label="关键决策与不做的事"
       >
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">关键架构决策记录（ADR）与明确裁剪红线</h2>
+            <h2 className="sw-bp-card-title">关键决策与不做的事</h2>
             <p className="sw-bp-card-desc">
-              固化已拍板的关键架构取舍与否决理由，并列出永久不做的范围边界。
+              已经定下的方案、没有采用的方案和理由，以及明确不做的范围。
             </p>
           </div>
         </div>
         {adrs.length === 0 && trimmed.length === 0 ? (
-          <div className="sw-bp-empty-note">暂未配置关键架构决策记录与裁剪红线。</div>
+          <div className="sw-bp-empty-note">暂无决策记录。</div>
         ) : (
           <div className="sw-bp-arch-stack">
             {adrs.length > 0 && (
@@ -294,7 +294,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
                       <span>{adr.decision}</span>
                     </div>
                     <div className="sw-bp-adr-row">
-                      <span className="sw-bp-adr-key">否决方案与理由</span>
+                      <span className="sw-bp-adr-key">未采用的方案与理由</span>
                       <span className="sw-bp-muted">{adr.rejectedAlternatives}</span>
                     </div>
                   </article>
@@ -304,7 +304,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
 
             {trimmed.length > 0 && (
               <div className="sw-bp-trimmed-box">
-                <div className="sw-bp-sub-heading">明确裁剪红线（永久不做）</div>
+                <div className="sw-bp-sub-heading">明确不做</div>
                 <ul className="sw-bp-bullet-list">
                   {trimmed.map((item, idx) => (
                     <li key={idx}>{item}</li>

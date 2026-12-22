@@ -158,77 +158,77 @@ export function OverviewTab({
     <div className="sw-bp-overview" data-bp-panel="overview">
       <section className="sw-bp-kpi-grid" aria-label="核心验收指标">
         <article className="sw-bp-kpi-card">
-          <div className="sw-bp-kpi-label">已闭环含实证</div>
+          <div className="sw-bp-kpi-label">已完成并有验证材料</div>
           <div className="sw-bp-kpi-value">
             <span>{metrics.closedWithEvidence}</span>
             <span className="sw-bp-kpi-total">/ {metrics.totalLeaves}</span>
             <span className="sw-bp-kpi-pct">{pct(metrics.closedWithEvidence, metrics.totalLeaves)}%</span>
           </div>
           <p className="sw-bp-kpi-note">
-            同时满足四段验收契约与真实实证材料；未达标自动降级为待补实证
+            验收说明完整，且附有验证材料
           </p>
         </article>
 
         <article className="sw-bp-kpi-card">
-          <div className="sw-bp-kpi-label">已建四段契约</div>
+          <div className="sw-bp-kpi-label">验收说明完整</div>
           <div className="sw-bp-kpi-value">
             <span>{metrics.completeContractCount}</span>
             <span className="sw-bp-kpi-total">/ {metrics.totalLeaves}</span>
             <span className="sw-bp-kpi-pct">{pct(metrics.completeContractCount, metrics.totalLeaves)}%</span>
           </div>
           <p className="sw-bp-kpi-note">
-            覆盖行为子项、全部入口、可执行步骤与防回归红线
+            四项内容都已填写：结果、入口、步骤和注意事项
           </p>
         </article>
 
         <article className="sw-bp-kpi-card">
-          <div className="sw-bp-kpi-label">标杆覆盖</div>
+          <div className="sw-bp-kpi-label">参考标杆达标</div>
           <div className="sw-bp-kpi-value">
             <span>{metrics.benchmarkFullyMetCount}</span>
             <span className="sw-bp-kpi-total">/ {metrics.totalLeaves}</span>
             <span className="sw-bp-kpi-pct">{pct(metrics.benchmarkFullyMetCount, metrics.totalLeaves)}%</span>
           </div>
           <p className="sw-bp-kpi-note">
-            {`>=${BLUEPRINT_GEN3_BENCHMARK_TARGET}`} 个云原生标杆为完全达标（已覆盖 {metrics.benchmarkCoveredCount} / {metrics.totalLeaves}） · 含截图实证 {metrics.benchmarkScreenshotCoveredCount} / {metrics.totalLeaves}
+            至少参考 {BLUEPRINT_GEN3_BENCHMARK_TARGET} 个云原生产品（已有标杆 {metrics.benchmarkCoveredCount} / {metrics.totalLeaves}） · 有截图 {metrics.benchmarkScreenshotCoveredCount} / {metrics.totalLeaves}
           </p>
         </article>
 
         <article className="sw-bp-kpi-card">
-          <div className="sw-bp-kpi-label">视图与页签合规</div>
+          <div className="sw-bp-kpi-label">界面形式符合规范</div>
           <div className="sw-bp-kpi-value">
             <span>{metrics.viewAndTabsCompliantCount}</span>
             <span className="sw-bp-kpi-total">/ {metrics.totalLeaves}</span>
             <span className="sw-bp-kpi-pct">{pct(metrics.viewAndTabsCompliantCount, metrics.totalLeaves)}%</span>
           </div>
           <p className="sw-bp-kpi-note">
-            已声明视图形态，且页签数量不超过 4 枚、单枚不超过 5 汉字
+            已说明界面形式，页签不超过 4 个，每个不超过 5 个汉字
           </p>
         </article>
       </section>
 
-      <section className="sw-bp-card" aria-label="诚实验收分布">
+      <section className="sw-bp-card" aria-label="验收进度">
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">诚实验收分布</h2>
+            <h2 className="sw-bp-card-title">验收进度</h2>
             <p className="sw-bp-card-desc">
-              按原子功能实时执行验收核验，缺实证或契约不完整时自动降级，不虚报完成率。
+              按每项功能统计。缺少验证材料或验收说明不完整的，不算完成。
             </p>
           </div>
           <div className="sw-bp-card-head-badges">
             {metrics.staleCount > 0 && (
               <span className="sw-bp-pill" data-tone="stale">
-                已漂移 {metrics.staleCount} 项
+                需重新验证 {metrics.staleCount} 项
               </span>
             )}
             {metrics.downgradedCount > 0 && (
               <span className="sw-bp-pill" data-tone="warning">
-                实证降级 {metrics.downgradedCount} 项
+                标记完成但未达标 {metrics.downgradedCount} 项
               </span>
             )}
           </div>
         </div>
 
-        <div className="sw-bp-progress-track" role="img" aria-label="诚实验收分布进度条">
+        <div className="sw-bp-progress-track" role="img" aria-label="验收进度条">
           {metrics.totalLeaves > 0 ? (
             segments.map(seg => {
               if (seg.count <= 0) return null
@@ -261,12 +261,12 @@ export function OverviewTab({
         </div>
       </section>
 
-      <section className="sw-bp-card" aria-label="业务域关联拓扑">
+      <section className="sw-bp-card" aria-label="业务域关系">
         <div className="sw-bp-card-head">
           <div>
-            <h2 className="sw-bp-card-title">业务域关联拓扑</h2>
+            <h2 className="sw-bp-card-title">业务域关系</h2>
             <p className="sw-bp-card-desc">
-              默认保持零背景连线；点击任意业务域高亮其直接上下游，再次点击还原。
+              点击业务域查看它的直接上下游，再点一次取消。
             </p>
           </div>
           {selectedDomainId && (
@@ -275,13 +275,13 @@ export function OverviewTab({
               className="sw-bp-btn-subtle"
               onClick={() => onSelectDomain(null)}
             >
-              还原默认视图
+              取消选中
             </button>
           )}
         </div>
 
         {domainNodes.length === 0 ? (
-          <div className="sw-bp-empty-note">当前蓝图暂未配置业务域节点。</div>
+          <div className="sw-bp-empty-note">暂无业务域。</div>
         ) : (
           <div className="sw-bp-topology-grid" data-has-selection={selectedDomainId ? 'true' : 'false'}>
             {domainNodes.map(domain => {
@@ -312,7 +312,7 @@ export function OverviewTab({
                   <div className="sw-bp-domain-top">
                     <span className="sw-bp-domain-title">{domain.title}</span>
                     {relationState === 'selected' && (
-                      <span className="sw-bp-rel-tag" data-rel="selected">当前焦点</span>
+                      <span className="sw-bp-rel-tag" data-rel="selected">当前选中</span>
                     )}
                     {relationState === 'upstream' && (
                       <span className="sw-bp-rel-tag" data-rel="upstream">直接上游</span>
@@ -334,9 +334,9 @@ export function OverviewTab({
         {selectedDomainId && (
           <div className="sw-bp-topology-detail" data-bp-topology-detail="true">
             <div className="sw-bp-topology-col">
-              <div className="sw-bp-topology-col-title">直接上游输入</div>
+              <div className="sw-bp-topology-col-title">直接上游</div>
               {upstreamRelations.length === 0 ? (
-                <div className="sw-bp-empty-inline">无直接上游依赖</div>
+                <div className="sw-bp-empty-inline">无直接上游</div>
               ) : (
                 <ul className="sw-bp-rel-list">
                   {upstreamRelations.map((rel, idx) => (
@@ -349,9 +349,9 @@ export function OverviewTab({
               )}
             </div>
             <div className="sw-bp-topology-col">
-              <div className="sw-bp-topology-col-title">直接下游输出</div>
+              <div className="sw-bp-topology-col-title">直接下游</div>
               {downstreamRelations.length === 0 ? (
-                <div className="sw-bp-empty-inline">无直接下游输出</div>
+                <div className="sw-bp-empty-inline">无直接下游</div>
               ) : (
                 <ul className="sw-bp-rel-list">
                   {downstreamRelations.map((rel, idx) => (

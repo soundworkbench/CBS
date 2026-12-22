@@ -1,10 +1,12 @@
 import * as React from 'react'
 import { X } from 'lucide-react'
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog'
 import { cn } from '../utils'
 import { ArchitectureTab } from './ArchitectureTab'
 import { BlueprintImage } from './BlueprintImage'
+import { BlueprintTabs } from './BlueprintTabs'
 import { FeatureMapTab, type BlueprintDrawerTabId } from './FeatureMapTab'
-import { isSafeExternalHttpsUrl, summarizeBlueprintMetrics } from './gate'
+import { flattenBlueprintTree, isSafeExternalHttpsUrl, summarizeBlueprintMetrics } from './gate'
 import { OverviewTab } from './OverviewTab'
 import type {
   BlueprintGateEvaluationOptions,
@@ -20,6 +22,8 @@ const TOP_TABS: ReadonlyArray<{ id: BlueprintTabId; label: string }> = [
   { id: 'architecture', label: '系统架构' },
 ]
 
+const NONE: ReadonlySet<string> = new Set()
+
 export function SystemBlueprintView({
   spec,
   defaultTab = 'overview',
@@ -34,33 +38,42 @@ export function SystemBlueprintView({
   const [selectedDomainId, setSelectedDomainId] = React.useState<string | null>(null)
   const [searchQuery, setSearchQuery] = React.useState('')
   const [statusFilter, setStatusFilter] = React.useState<BlueprintVerificationStatus | 'all'>('all')
-  const [collapsedIds, setCollapsedIds] = React.useState<ReadonlySet<string>>(() => new Set())
+  const [collapsedIds, setCollapsedIds] = React.useState<ReadonlySet<string>>(NONE)
   const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null)
   const [drawerTab, setDrawerTab] = React.useState<BlueprintDrawerTabId>('contract')
   const [lightbox, setLightbox] = React.useState<BlueprintLightboxItem | null>(null)
 
-  // Reset interactive drawer, filter, topology selection and lightbox whenever spec switches.
+  // Rows collapsed while a filter is on belong to that filter alone. A new filter starts fully
+  // expanded so that every match shows, and clearing it brings back the user's own layout.
+  const filterKey = searchQuery.trim() || statusFilter !== 'all' ? JSON.stringify([searchQuery.trim(), statusFilter]) : ''
+  const [filterCollapse, setFilterCollapse] = React.useState({ key: '', ids: NONE })
+  const activeCollapsedIds = !filterKey ? collapsedIds : filterCollapse.key === filterKey ? filterCollapse.ids : NONE
+
+  const handleCollapse = (ids: ReadonlySet<string>) => {
+    if (filterKey) setFilterCollapse({ key: filterKey, ids })
+    else setCollapsedIds(ids)
+  }
+
+  // Another blueprint starts clean. A refresh of the same one keeps the user's place.
   React.useEffect(() => {
     setSelectedDomainId(null)
     setSearchQuery('')
     setStatusFilter('all')
-    setCollapsedIds(new Set())
+    setCollapsedIds(NONE)
+    setFilterCollapse({ key: '', ids: NONE })
     setSelectedNodeId(null)
     setDrawerTab('contract')
     setLightbox(null)
-  }, [spec])
+  }, [spec.id])
 
+  // A refresh may drop nodes. Forget those ids, or the drawer would reopen if they came back.
   React.useEffect(() => {
-    if (!lightbox) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      // 标记已处理，避免同一次 Esc 继续关闭下层抽屉。
-      event.preventDefault()
-      setLightbox(null)
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [lightbox])
+    const nodeIds = new Set(flattenBlueprintTree(spec.nodes).map(item => item.node.id))
+    const domainIds = spec.domainNodes?.length ? new Set(spec.domainNodes.map(domain => domain.id)) : nodeIds
+    setSelectedNodeId(id => (id && nodeIds.has(id) ? id : null))
+    setSelectedDomainId(id => (id && domainIds.has(id) ? id : null))
+    setCollapsedIds(ids => ([...ids].every(id => nodeIds.has(id)) ? ids : new Set([...ids].filter(id => nodeIds.has(id)))))
+  }, [spec.nodes, spec.domainNodes])
 
   const gateOptions = React.useMemo<BlueprintGateEvaluationOptions>(
     () => ({ strictPstackGate: spec.gatePolicy === 'pstack-v2' }),
@@ -77,36 +90,6 @@ export function SystemBlueprintView({
     onTabChange?.(next)
   }
 
-  const handleToggleCollapse = React.useCallback((nodeId: string) => {
-    setCollapsedIds(prev => {
-      const next = new Set(prev)
-      if (next.has(nodeId)) next.delete(nodeId)
-      else next.add(nodeId)
-      return next
-    })
-  }, [])
-
-  const handleCollapseToLevel2 = React.useCallback((idsToCollapse: string[]) => {
-    setCollapsedIds(new Set(idsToCollapse))
-  }, [])
-
-  const handleCollapseToLevel3 = React.useCallback((idsToCollapse: string[]) => {
-    setCollapsedIds(new Set(idsToCollapse))
-  }, [])
-
-  const handleExpandAll = React.useCallback(() => {
-    setCollapsedIds(new Set())
-  }, [])
-
-  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
-    event.preventDefault()
-    const delta = event.key === 'ArrowRight' ? 1 : -1
-    const nextIdx = (idx + delta + TOP_TABS.length) % TOP_TABS.length
-    const nextTab = TOP_TABS[nextIdx]
-    if (nextTab) handleSelectTab(nextTab.id)
-  }
-
   return (
     <div className={cn('sw-bp-root', className)} data-bp-spec-id={spec.id}>
       <header className="sw-bp-header">
@@ -119,27 +102,15 @@ export function SystemBlueprintView({
         )}
       </header>
 
-      <div className="sw-bp-tabs" role="tablist" aria-label="系统蓝图视图">
-        {TOP_TABS.map((tab, idx) => {
-          const active = currentTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              id={`${baseId}-tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              aria-controls={`${baseId}-panel-${tab.id}`}
-              tabIndex={active ? 0 : -1}
-              className="sw-bp-tab"
-              onClick={() => handleSelectTab(tab.id)}
-              onKeyDown={event => handleTabKeyDown(event, idx)}
-            >
-              {tab.label}
-            </button>
-          )
-        })}
-      </div>
+      <BlueprintTabs
+        idBase={baseId}
+        label="系统蓝图视图"
+        items={TOP_TABS}
+        value={currentTab}
+        onChange={handleSelectTab}
+        className="sw-bp-tabs"
+        tabClassName="sw-bp-tab"
+      />
 
       <div
         id={`${baseId}-panel-${currentTab}`}
@@ -165,17 +136,13 @@ export function SystemBlueprintView({
             onSearchQueryChange={setSearchQuery}
             statusFilter={statusFilter}
             onStatusFilterChange={setStatusFilter}
-            collapsedIds={collapsedIds}
-            onToggleCollapse={handleToggleCollapse}
-            onCollapseToLevel2={handleCollapseToLevel2}
-            onCollapseToLevel3={handleCollapseToLevel3}
-            onExpandAll={handleExpandAll}
+            collapsedIds={activeCollapsedIds}
+            onCollapsedIdsChange={handleCollapse}
             selectedNodeId={selectedNodeId}
             onSelectNode={setSelectedNodeId}
             drawerTab={drawerTab}
             onDrawerTabChange={setDrawerTab}
             onOpenLightbox={setLightbox}
-            lightboxOpen={lightbox !== null}
           />
         )}
 
@@ -184,74 +151,83 @@ export function SystemBlueprintView({
         )}
       </div>
 
-      {lightbox && (() => {
-        const safeExternalUrl = isSafeExternalHttpsUrl(lightbox.externalUrl)
-          ? lightbox.externalUrl!.trim()
-          : undefined
-        const sourceTimeText = [lightbox.sourceLabel?.trim(), lightbox.timestamp?.trim()]
-          .filter(Boolean)
-          .join(' · ')
-
-        return (
-          <div
-            className="sw-bp-lightbox-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`图片预览：${lightbox.title}`}
-            data-bp-lightbox="true"
-            onClick={() => setLightbox(null)}
-          >
-            <div className="sw-bp-lightbox-dialog" onClick={event => event.stopPropagation()}>
-              <div className="sw-bp-lightbox-head">
-                <div className="sw-bp-lightbox-head-main">
-                  <div className="sw-bp-lightbox-title">{lightbox.title}</div>
-                  {(lightbox.meta || sourceTimeText) && (
-                    <div className="sw-bp-lightbox-meta-row">
-                      {lightbox.meta && <span className="sw-bp-lightbox-meta">{lightbox.meta}</span>}
-                      {sourceTimeText && (
-                        <span className="sw-bp-bench-source-badge" data-bp-lightbox-source="true">
-                          {sourceTimeText}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="sw-bp-icon-btn"
-                  aria-label="关闭预览"
-                  onClick={() => setLightbox(null)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              <div className="sw-bp-lightbox-body">
-                <BlueprintImage src={lightbox.imageUrl} alt={lightbox.title} className="sw-bp-lightbox-img" />
-              </div>
-              {(lightbox.caption || safeExternalUrl) && (
-                <div className="sw-bp-lightbox-footer" data-bp-lightbox-footer="true">
-                  {lightbox.caption ? (
-                    <div className="sw-bp-lightbox-caption">{lightbox.caption}</div>
-                  ) : (
-                    <span />
-                  )}
-                  {safeExternalUrl && (
-                    <a
-                      href={safeExternalUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="sw-bp-bench-ext-link"
-                      data-bp-lightbox-external-link="true"
-                    >
-                      原视频 ↗
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )
-      })()}
+      <BlueprintLightbox item={lightbox} onClose={() => setLightbox(null)} />
     </div>
+  )
+}
+
+/** Image preview above the drawer. Escape closes only the preview and returns to its thumbnail. */
+function BlueprintLightbox({ item, onClose }: { item: BlueprintLightboxItem | null; onClose: () => void }) {
+  const opener = React.useRef<Element | null>(null)
+  // Keep the last picture on screen while the dialog fades out.
+  const [shown, setShown] = React.useState(item)
+  if (item && item !== shown) setShown(item)
+  if (!shown) return null
+
+  const safeExternalUrl = isSafeExternalHttpsUrl(shown.externalUrl) ? shown.externalUrl!.trim() : undefined
+  const sourceTimeText = [shown.sourceLabel?.trim(), shown.timestamp?.trim()].filter(Boolean).join(' · ')
+
+  return (
+    <Dialog open={item !== null} onOpenChange={open => { if (!open) onClose() }}>
+      <DialogContent
+        className="sw-bp-lightbox-dialog"
+        aria-modal="true"
+        aria-describedby={undefined}
+        data-bp-lightbox="true"
+        showCloseButton={false}
+        // The close button is the first control, so Radix moves focus there on its own.
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement
+        }}
+        onCloseAutoFocus={event => {
+          event.preventDefault()
+          if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus()
+        }}
+      >
+        <div className="sw-bp-lightbox-head">
+          <div className="sw-bp-lightbox-head-main">
+            <DialogTitle className="sw-bp-lightbox-title" aria-label={`图片预览：${shown.title}`}>
+              {shown.title}
+            </DialogTitle>
+            {(shown.meta || sourceTimeText) && (
+              <div className="sw-bp-lightbox-meta-row">
+                {shown.meta && <span className="sw-bp-lightbox-meta">{shown.meta}</span>}
+                {sourceTimeText && (
+                  <span className="sw-bp-bench-source-badge" data-bp-lightbox-source="true">
+                    {sourceTimeText}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          <button type="button" className="sw-bp-icon-btn" aria-label="关闭预览" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <div className="sw-bp-lightbox-body">
+          <BlueprintImage src={shown.imageUrl} alt={shown.title} className="sw-bp-lightbox-img" />
+        </div>
+        {(shown.caption || safeExternalUrl) && (
+          <div className="sw-bp-lightbox-footer" data-bp-lightbox-footer="true">
+            {shown.caption ? (
+              <div className="sw-bp-lightbox-caption">{shown.caption}</div>
+            ) : (
+              <span />
+            )}
+            {safeExternalUrl && (
+              <a
+                href={safeExternalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sw-bp-bench-ext-link"
+                data-bp-lightbox-external-link="true"
+              >
+                原视频 ↗
+              </a>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

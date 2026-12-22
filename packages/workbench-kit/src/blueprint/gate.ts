@@ -16,14 +16,15 @@ export const BLUEPRINT_GEN3_BENCHMARK_TARGET = 2
 export const BLUEPRINT_MAX_TABS = 4
 export const BLUEPRINT_MAX_TAB_HAN_CHARS = 5
 
-const CONTRACT_SECTION_LABELS: ReadonlyArray<{
+/** 验收说明的四个段落。核验结果与详情抽屉共用这份标题。 */
+export const BLUEPRINT_CONTRACT_SECTIONS: ReadonlyArray<{
   key: keyof BlueprintAcceptanceContract
   label: string
 }> = [
-  { key: 'observableBehaviors', label: '可观测行为子项' },
-  { key: 'userEntrypoints', label: '全部用户入口' },
-  { key: 'preconditionsAndSteps', label: '前置条件与可执行验收步骤' },
-  { key: 'knownPitfallsAndRedlines', label: '已知陷阱与防回归红线' },
+  { key: 'observableBehaviors', label: '可见的结果' },
+  { key: 'userEntrypoints', label: '使用入口' },
+  { key: 'preconditionsAndSteps', label: '前置条件与验收步骤' },
+  { key: 'knownPitfallsAndRedlines', label: '已知问题与注意事项' },
 ]
 
 function hasNonEmptyItems(items?: readonly string[]): boolean {
@@ -73,7 +74,7 @@ export function evaluateContractCompleteness(contract?: BlueprintAcceptanceContr
 } {
   const missingSections: string[] = []
   let completedSections = 0
-  for (const section of CONTRACT_SECTION_LABELS) {
+  for (const section of BLUEPRINT_CONTRACT_SECTIONS) {
     if (hasNonEmptyItems(contract?.[section.key])) {
       completedSections += 1
     } else {
@@ -93,7 +94,7 @@ export function evaluateViewAndTabsCompliance(node: BlueprintFeatureNode): {
 } {
   const issues: string[] = []
   if (!node.viewForm || node.viewForm.trim().length === 0) {
-    issues.push('缺少视图形态声明')
+    issues.push('缺少界面形式说明')
   }
   const tabs = node.tabs ?? []
   if (tabs.length > BLUEPRINT_MAX_TABS) {
@@ -333,9 +334,9 @@ export function summarizeBlueprintMetrics(
 export function formatGateStatusLabel(status: BlueprintEffectiveGateStatus): string {
   switch (status) {
     case 'closed':
-      return '已闭环'
+      return '已完成'
     case 'needs_evidence':
-      return '待补实证'
+      return '待补材料'
     case 'in_progress':
       return '进行中'
     case 'blocked':
@@ -349,15 +350,15 @@ export function formatGateStatusLabel(status: BlueprintEffectiveGateStatus): str
 export function formatVerificationStatusLabel(status: BlueprintVerificationStatus): string {
   switch (status) {
     case 'invariant_proven':
-      return '不变式已证'
+      return '已验证'
     case 'closed':
-      return '已闭环'
+      return '已完成'
     case 'unit_only':
-      return '仅单测（待真机实证）'
+      return '待实际验证'
     case 'stale':
-      return '已漂移待复验'
+      return '需重新验证'
     case 'needs_evidence':
-      return '待补实证'
+      return '待补材料'
     case 'in_progress':
       return '进行中'
     case 'blocked':
@@ -371,14 +372,14 @@ export function formatVerificationStatusLabel(status: BlueprintVerificationStatu
 export function formatEvidenceTierLabel(tier: BlueprintEvidenceTier): string {
   switch (tier) {
     case 'L3':
-      return 'L3 形式化不变式'
+      return '关键规则严格验证'
     case 'L2':
-      return 'L2 真机实驱'
+      return '实际操作验证'
     case 'L1':
-      return 'L1 仅单测'
+      return '仅单元测试'
     case 'L0':
     default:
-      return 'L0 无实证'
+      return '暂无验证材料'
   }
 }
 
@@ -397,20 +398,20 @@ export function formatBenchmarkSourceLabel(sourceType?: BlueprintBenchmarkSource
 
 export function formatBenchmarkBadge(evalResult: BlueprintLeafGateEvaluation): string {
   if (evalResult.benchmarkMet) {
-    return `云原生 ${evalResult.gen3BenchmarkCount}/${BLUEPRINT_GEN3_BENCHMARK_TARGET} 达标`
+    return `已达标 ${evalResult.gen3BenchmarkCount}/${BLUEPRINT_GEN3_BENCHMARK_TARGET}`
   }
   if (evalResult.benchmarkCount > 0) {
-    return `云原生 ${evalResult.gen3BenchmarkCount}/${BLUEPRINT_GEN3_BENCHMARK_TARGET}（共 ${evalResult.benchmarkCount}）`
+    return `未达标 ${evalResult.gen3BenchmarkCount}/${BLUEPRINT_GEN3_BENCHMARK_TARGET}`
   }
-  return '未补齐'
+  return '暂无标杆'
 }
 
 export function formatLevelBadge(depth: number, isLeaf: boolean): string {
-  if (depth === 0) return '一级业务域'
-  if (depth === 1 && !isLeaf) return '二级模块'
-  if (depth === 2 && !isLeaf) return '三级功能域'
-  if (isLeaf) return '四级原子行为'
-  return '子功能域'
+  if (depth === 0) return '业务域'
+  if (depth === 1 && !isLeaf) return '模块'
+  if (depth === 2 && !isLeaf) return '功能组'
+  if (isLeaf) return '功能'
+  return '子功能组'
 }
 
 function nodeMatchesQuery(node: BlueprintFeatureNode, normalizedQuery: string): boolean {
