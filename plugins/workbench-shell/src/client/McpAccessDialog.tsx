@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, KeyRound, Plus, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import {
   Badge, Button, ConfirmDangerDialog, Dialog, DialogClose, DialogContent, DialogDescription,
@@ -303,7 +303,11 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
 
   // Keys tab state
   const [scope, setScope] = useState<McpKeyScope>('personal');
-  const [keysState, setKeysState] = useState<{ status: 'loading' | 'ready' | 'error'; data?: ShellMcpKeysResponse }>({ status: 'loading' });
+  const [keysState, setKeysState] = useState<{
+    status: 'loading' | 'ready' | 'error';
+    scope: McpKeyScope;
+    data?: ShellMcpKeysResponse;
+  }>({ status: 'loading', scope: 'personal' });
   const [keyName, setKeyName] = useState('');
   const [ttlDays, setTtlDays] = useState<McpTtlDays>(90);
   const [creating, setCreating] = useState(false);
@@ -320,11 +324,51 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
   // Audit tab state
   const [auditState, setAuditState] = useState<{ status: 'idle' | 'loading' | 'ready' | 'forbidden' | 'error'; data?: ShellMcpAuditResponse }>({ status: 'idle' });
 
+  const requestControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const tabRef = useRef<McpTab>(tab);
+  const scopeRef = useRef<McpKeyScope>(scope);
+  tabRef.current = tab;
+  scopeRef.current = scope;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+      requestControllerRef.current?.abort();
+      requestControllerRef.current = null;
+    };
+  }, []);
+
+  const startReadRequest = useCallback(() => {
+    requestControllerRef.current?.abort();
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
+    const seq = ++requestSeqRef.current;
+    return { seq, signal: controller.signal };
+  }, []);
+
+  const isCurrentRequest = useCallback(
+    (seq: number, signal: AbortSignal) => mountedRef.current && !signal.aborted && requestSeqRef.current === seq,
+    [],
+  );
+
   const handleClose = useCallback(() => {
+    requestControllerRef.current?.abort();
     setIssuedSecret(null);
     setRevokeTarget(null);
     close();
   }, [close]);
+
+  const handleScopeChange = useCallback((nextScope: McpKeyScope) => {
+    if (nextScope === scope) return;
+    requestControllerRef.current?.abort();
+    setRevokeError(null);
+    setKeysState({ status: 'loading', scope: nextScope });
+    setScope(nextScope);
+  }, [scope]);
 
   const copyText = useCallback(async (id: string, text: string) => {
     setCopyError(false);
@@ -341,59 +385,70 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
     }
   }, []);
 
-  const loadKeys = useCallback(async (targetScope: McpKeyScope, signal?: AbortSignal) => {
-    setKeysState(prev => ({ status: 'loading', data: prev.data }));
+  const loadKeys = useCallback(async (targetScope: McpKeyScope) => {
+    const { seq, signal } = startReadRequest();
+    setKeysState(prev => (
+      prev.scope === targetScope && prev.data
+        ? { status: 'loading', scope: targetScope, data: prev.data }
+        : { status: 'loading', scope: targetScope }
+    ));
     try {
       const data = api.mcpListKeys
         ? await api.mcpListKeys({ scope: targetScope }, signal)
         : await fallbackFetch<ShellMcpKeysResponse>('mcpListKeys', 'GET', { scope: targetScope }, signal);
-      if (!signal?.aborted) setKeysState({ status: 'ready', data });
+      if (!isCurrentRequest(seq, signal)) return;
+      setKeysState({ status: 'ready', scope: targetScope, data });
     } catch (error) {
-      if (isRequestCancellation(error) || signal?.aborted) return;
-      setKeysState({ status: 'error' });
+      if (isRequestCancellation(error) || !isCurrentRequest(seq, signal)) return;
+      setKeysState({ status: 'error', scope: targetScope });
     }
-  }, [api]);
+  }, [api, isCurrentRequest, startReadRequest]);
 
-  const loadTools = useCallback(async (signal?: AbortSignal) => {
+  const loadTools = useCallback(async () => {
+    const { seq, signal } = startReadRequest();
     setToolsState(prev => ({ status: 'loading', data: prev.data }));
     try {
       const data = api.mcpCatalog
         ? await api.mcpCatalog(signal)
         : await fallbackFetch<ShellMcpCatalogResponse>('mcpCatalog', 'GET', undefined, signal);
-      if (!signal?.aborted) setToolsState({ status: 'ready', data });
+      if (!isCurrentRequest(seq, signal)) return;
+      setToolsState({ status: 'ready', data });
     } catch (error) {
-      if (isRequestCancellation(error) || signal?.aborted) return;
+      if (isRequestCancellation(error) || !isCurrentRequest(seq, signal)) return;
       setToolsState({ status: 'error' });
     }
-  }, [api]);
+  }, [api, isCurrentRequest, startReadRequest]);
 
-  const loadAudit = useCallback(async (signal?: AbortSignal) => {
+  const loadAudit = useCallback(async () => {
+    const { seq, signal } = startReadRequest();
     setAuditState(prev => ({ status: 'loading', data: prev.data }));
     try {
       const data = api.mcpListAudit
         ? await api.mcpListAudit({ limit: 50, offset: 0 }, signal)
         : await fallbackFetch<ShellMcpAuditResponse>('mcpListAudit', 'GET', { limit: 50, offset: 0 }, signal);
-      if (!signal?.aborted) setAuditState({ status: 'ready', data });
+      if (!isCurrentRequest(seq, signal)) return;
+      setAuditState({ status: 'ready', data });
     } catch (error) {
-      if (isRequestCancellation(error) || signal?.aborted) return;
+      if (isRequestCancellation(error) || !isCurrentRequest(seq, signal)) return;
       if (errorStatus(error) === 403) {
         setAuditState({ status: 'forbidden' });
       } else {
         setAuditState({ status: 'error' });
       }
     }
-  }, [api]);
+  }, [api, isCurrentRequest, startReadRequest]);
 
   useEffect(() => {
-    const controller = new AbortController();
     if (tab === 'keys') {
-      void loadKeys(scope, controller.signal);
+      void loadKeys(scope);
     } else if (tab === 'tools') {
-      void loadTools(controller.signal);
+      void loadTools();
     } else if (tab === 'audit') {
-      void loadAudit(controller.signal);
+      void loadAudit();
     }
-    return () => controller.abort();
+    return () => {
+      requestControllerRef.current?.abort();
+    };
   }, [tab, scope, loadKeys, loadTools, loadAudit]);
 
   async function handleCreateKey(event: React.FormEvent) {
@@ -413,16 +468,20 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
       const result = api.mcpCreateKey
         ? await api.mcpCreateKey({ name: trimmed, ttlDays })
         : await fallbackFetch<ShellMcpCreateKeyResponse>('mcpCreateKey', 'POST', { name: trimmed, ttlDays });
+      if (!mountedRef.current) return;
       setIssuedSecret({ name: result.key.name, token: result.token });
       setKeyName('');
-      await loadKeys(scope);
+      if (tabRef.current === 'keys') {
+        await loadKeys(scopeRef.current);
+      }
     } catch (error) {
+      if (!mountedRef.current) return;
       const code = errorStatus(error);
       if (code === 409) setCreateError(words.limitReached);
       else if (code === 400) setCreateError(words.invalidCreate);
       else setCreateError(words.createFailed);
     } finally {
-      setCreating(false);
+      if (mountedRef.current) setCreating(false);
     }
   }
 
@@ -436,13 +495,17 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
       } else {
         await fallbackFetch<ShellMcpRevokeKeyResponse>('mcpRevokeKey', 'POST', { keyId: revokeTarget.keyId });
       }
+      if (!mountedRef.current) return;
       setRevokeTarget(null);
-      await loadKeys(scope);
+      if (tabRef.current === 'keys') {
+        await loadKeys(scopeRef.current);
+      }
     } catch {
+      if (!mountedRef.current) return;
       setRevokeError(words.revokeFailed);
       setRevokeTarget(null);
     } finally {
-      setRevoking(false);
+      if (mountedRef.current) setRevoking(false);
     }
   }
 
@@ -468,6 +531,8 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
       tools,
     }));
   }, [toolsState.data, toolSearch, domainLabels]);
+
+  const visibleKeysData = keysState.scope === scope ? keysState.data : undefined;
 
   const tabItems = useMemo(() => [
     { key: 'keys' as const, label: words.tabKeys },
@@ -617,8 +682,8 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
               <div className="sw-mcp-list-bar">
                 <div className="sw-mcp-list-heading">
                   <span>{words.listHeading}</span>
-                  {keysState.data && (
-                    <Badge variant="secondary">{keysState.data.activeCount} / 10</Badge>
+                  {visibleKeysData && (
+                    <Badge variant="secondary">{visibleKeysData.activeCount} / 10</Badge>
                   )}
                 </div>
                 <div className="sw-mcp-list-controls">
@@ -628,7 +693,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
                         size="sm"
                         variant={scope === 'personal' ? 'default' : 'outline'}
                         aria-pressed={scope === 'personal'}
-                        onClick={() => setScope('personal')}
+                        onClick={() => handleScopeChange('personal')}
                       >
                         {words.scopePersonal}
                       </Button>
@@ -636,7 +701,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
                         size="sm"
                         variant={scope === 'team' ? 'default' : 'outline'}
                         aria-pressed={scope === 'team'}
-                        onClick={() => setScope('team')}
+                        onClick={() => handleScopeChange('team')}
                       >
                         {words.scopeTeam}
                       </Button>
@@ -656,7 +721,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
 
               {revokeError && <p className="sw-mcp-inline-error" role="alert">{revokeError}</p>}
 
-              {keysState.status === 'loading' && !keysState.data ? (
+              {keysState.scope !== scope || (keysState.status === 'loading' && !visibleKeysData) ? (
                 <WorkbenchLoading message={words.loadingKeys} />
               ) : keysState.status === 'error' ? (
                 <WorkbenchError
@@ -664,7 +729,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
                   retryLabel={words.retry}
                   onRetry={() => void loadKeys(scope)}
                 />
-              ) : !keysState.data?.items.length ? (
+              ) : !visibleKeysData?.items.length ? (
                 <WorkbenchEmpty message={words.noKeys} />
               ) : (
                 <Table>
@@ -679,7 +744,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {keysState.data.items.map(item => (
+                    {visibleKeysData.items.map(item => (
                       <TableRow key={item.keyId}>
                         <TableCell>
                           <div className="sw-mcp-key-name-cell">
