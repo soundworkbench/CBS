@@ -35,6 +35,50 @@ export const uiGuardBaseline = JSON.parse(
   readFileSync(fileURLToPath(new URL('./ui-guard-baseline.json', import.meta.url)), 'utf8'),
 );
 
+export const wheelBaseline = JSON.parse(
+  readFileSync(new URL('./wheel-reinvention-baseline.json', import.meta.url), 'utf8'),
+);
+
+const PRIVATE_TABLE = /_(?:audit_logs|allowlist|mcp_api_keys)$/i;
+const CREATE_TABLE = /\bCREATE\s+(?:(?:TEMP(?:ORARY)?|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:["`\[]?[\w$]+["`\]]?\s*\.\s*)*["'`\[]?([\w$]+)/gi;
+
+function checkWheelReinvention(file, text, hits) {
+  if (!/^plugins\/[^/]+\/src\//.test(file) || /\/(?:__tests__|tests?)\/|\.(?:test|spec)\./.test(file)) return;
+  if (/\/[^/]*select[^/]*\.css$/i.test(file) && !wheelBaseline.selectCss.includes(file)) {
+    hits.add('wheel-reinvention/select.css: use the shared @soundworkbench/workbench-kit Select component');
+  }
+  if (/^plugins\/(?:workbench-shell|ontology-core)\//.test(file) ||
+      !/\.(?:[cm]?[jt]sx?|json|sql)$/i.test(file) || !/_(?:audit_logs|allowlist|mcp_api_keys)\b/i.test(text)) return;
+
+  // Count both collection properties and DDL. A legacy file can declare the same table several times.
+  const counts = new Map();
+  function record(name) {
+    if (!PRIVATE_TABLE.test(name)) return;
+    const count = (counts.get(name) ?? 0) + 1;
+    counts.set(name, count);
+    if (count > ratchetLimit(wheelBaseline.tables[file], name)) {
+      hits.add('wheel-reinvention/table: ' + name + ' — use workbench-shell shared services ' +
+        '(sw_governance_audit_logs / sw_mcp_api_keys / NocoBase 原生角色权限)');
+    }
+  }
+  function scanSql(sql) {
+    const statements = sql.replace(/\/\*[\s\S]*?\*\/|--[^\n\r]*/g, ' ');
+    for (const match of statements.matchAll(CREATE_TABLE)) record(match[1]);
+  }
+  if (/\.sql$/i.test(file) || /^\s*CREATE\s+TABLE\b/i.test(text)) return scanSql(text);
+
+  // Ignore comments, type annotations and ordinary references to a collection.
+  const ts = require('typescript');
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  function visit(node) {
+    if (ts.isPropertyAssignment(node) && ['name', 'tableName'].includes(node.name.text) &&
+        ts.isStringLiteralLike(node.initializer)) record(node.initializer.text);
+    if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) scanSql(node.text);
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+}
+
 const declaredSwChartTokens = new Set(
   existsSync(resolve(root, THEME_CSS_PATH))
     ? (readFileSync(resolve(root, THEME_CSS_PATH), 'utf8').match(SW_CHART_TOKEN_RE) ?? [])
@@ -75,6 +119,7 @@ export function checkUiStandardsDoc(repoRoot = root) {
 export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines = uiGuardBaseline) {
   if (scratch.test(file)) return [];
   const hits = new Set(inspect(text).map(rule => 'privacy/' + rule));
+  checkWheelReinvention(file, text, hits);
   if (!/^(?:plugins|packages|apps)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(file) ||
       /(?:\/__tests__\/|\.(?:test|spec)\.)/.test(file)) return [...hits];
   const business = /^plugins\/(?!workbench-shell\/)/.test(file);
