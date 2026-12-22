@@ -62,6 +62,41 @@ beforeEach(async () => {
 afterAll(async () => { await pg.close(); }, 20_000);
 
 describe('QMS inspections and decisions', { timeout: 20_000 }, () => {
+  it('filters proofs before counting and paging, including literal keywords and decision labels', async () => {
+    await pg.exec(`INSERT INTO qms_decision_proofs
+      (proof_code, decision_type, subject_type, subject_id, subject_code, rule_version, trust_level,
+       verdict, input_snapshot_json, checks_json, canonical_sha256, issued_by, issued_at)
+      SELECT 'PRF-' || n, CASE WHEN n = 3 THEN 'mrb_ex_release' ELSE 'inspection_release' END,
+        'inspection', n, CASE WHEN n <= 3 THEN 'LOT-Match-' ELSE 'LOT-' END || n, 'v1',
+        CASE WHEN n = 2 THEN 'empirical_estimate' ELSE 'certified_rule' END,
+        'pass', '{}', '{}', repeat('a', 64), CASE WHEN n = 1 THEN 'Team_A%' ELSE 'Team' END, now()
+      FROM generate_series(1, 25) AS n ORDER BY n`);
+    const list = (params: Values) => call<{ items: QmsDecisionProof[]; total: number }>(
+      'listDecisionProofs', { page: 1, pageSize: 10, ...params },
+    );
+    const last = await list({ page: 3 });
+    expect(last.total).toBe(25);
+    expect(last.items.at(-1)?.proofCode).toBe('PRF-1');
+    const filters = { decisionType: 'inspection_release', trustLevel: 'certified_rule' };
+    const result = await list({ ...filters, keyword: '  mATch  ' });
+    expect(result.total).toBe(1);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].proofCode).toBe('PRF-1');
+    expect(await list({ ...filters, keyword: 'missing' })).toMatchObject({ items: [], total: 0 });
+    expect(await list({ keyword: '检验批次' })).toMatchObject({ total: 24 });
+    expect(await list({ keyword: '放行' })).toMatchObject({ total: 25 });
+    expect(await list({ ...filters, keyword: 'mrb' })).toMatchObject({ items: [], total: 0 });
+    expect(await list({ keyword: 'prf-25' })).toMatchObject({ total: 1, items: [{ proofCode: 'PRF-25' }] });
+    expect(await list({ keyword: '_a%' })).toMatchObject({ total: 1, items: [{ proofCode: 'PRF-1' }] });
+    expect(await list({ keyword: '%' })).toMatchObject({ total: 1 });
+    expect(await list({
+      ...filters, subjectType: 'inspection', subjectId: '1', subjectCode: 'LOT-Match-1',
+      proofCode: 'PRF-1', keyword: '检验',
+    })).toMatchObject({ total: 1, items: [{ proofCode: 'PRF-1' }] });
+    await call('listDecisionProofs', { trustLevel: 'unknown' }, 400);
+    await call('listDecisionProofs', { keyword: 'a'.repeat(201) }, 400);
+  });
+
   it('writes host timestamps without changing the proof payload or requiring camelCase on NCR and audit logs', async () => {
     await pg.exec(`ALTER TABLE qms_inspections ADD COLUMN "createdAt" TIMESTAMPTZ NOT NULL;
       ALTER TABLE qms_decision_proofs ADD COLUMN created_at TIMESTAMPTZ NOT NULL,

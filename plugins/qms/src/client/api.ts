@@ -40,6 +40,7 @@ import type {
   QmsTrainingMatrixRow,
   QmsTrainingSubscriptionRecord,
   QmsTrainingTaskRecord,
+  QmsTrustLevel,
 } from '../shared/types';
 
 export interface QmsAccessProfile {
@@ -734,6 +735,8 @@ export async function fetchQmsInspectionAnalytics(
 
 export interface QmsDecisionProofListParams {
   decisionType?: QmsDecisionType | '';
+  trustLevel?: QmsTrustLevel | '';
+  keyword?: string;
   subjectType?: string;
   subjectCode?: string;
   subjectId?: number;

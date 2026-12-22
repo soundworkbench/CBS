@@ -3,7 +3,8 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import { canonicalizeJson } from '../../shared/canonicalizeJson';
 import {
-  QMS_DECISION_TYPES, QMS_RULE_VERSION, type QmsDecisionProof, type QmsProofVerification,
+  QMS_DECISION_TYPE_LABELS, QMS_DECISION_TYPES, QMS_RULE_VERSION, QMS_TRUST_LEVELS,
+  type QmsDecisionProof, type QmsProofVerification,
 } from '../../shared/inspection';
 import type { TrustedQmsActor } from '../access-control';
 import { execSql } from '../db';
@@ -52,7 +53,11 @@ export async function issueDecisionProof(
 
 export function listDecisionProofs(db: Database, query: Params) {
   return listRecords<QmsDecisionProof>(db, 'qms_decision_proofs', query, {
-    decisionType: z.enum(QMS_DECISION_TYPES), subjectType: code(), subjectCode: code(), subjectId: positiveId, proofCode: code(),
+    decisionType: z.enum(QMS_DECISION_TYPES), trustLevel: z.enum(QMS_TRUST_LEVELS),
+    subjectType: code(), subjectCode: code(), subjectId: positiveId, proofCode: code(),
+  }, {
+    columns: ['proof_code', 'subject_code', 'issued_by'],
+    labels: { column: 'decision_type', values: QMS_DECISION_TYPE_LABELS },
   });
 }
 
