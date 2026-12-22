@@ -3,8 +3,8 @@ import {
   type HierarchyTreeColumn,
   type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
-import { Badge, Button, Input } from '@soundworkbench/workbench-kit/patterns';
-import React, { useLayoutEffect, useMemo, useState } from 'react';
+import { Badge, Button, ConfirmDangerDialog, Input } from '@soundworkbench/workbench-kit/patterns';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   DRAFT_BOM_STATUS_LABELS,
@@ -32,7 +32,13 @@ export interface DraftEbomTreeTableProps {
   onCancelEdit: () => void;
   onAddChild: (parentRowId: number) => void;
   onMoveSibling: (node: DraftBomTreeNode, direction: -1 | 1) => void;
-  onDeleteRow: (node: DraftBomTreeNode) => void;
+  onDeleteRow: (node: DraftBomTreeNode, cascade?: boolean) => void | Promise<void>;
+}
+
+function countSubtreeRows(node: DraftBomTreeNode): number {
+  let total = 1;
+  for (const child of node.children) total += countSubtreeRows(child);
+  return total;
 }
 
 interface DraftEbomTreeRowData {
@@ -107,6 +113,8 @@ export function DraftEbomTreeTable({
 
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingDeleteRow, setPendingDeleteRow] = useState<DraftBomTreeNode | null>(null);
+  const deleteInFlightRef = useRef(false);
   const term = query.trim().toLowerCase();
 
   const levelCount = useMemo(() => {
@@ -280,7 +288,7 @@ export function DraftEbomTreeTable({
                     variant="ghost"
                     aria-label="删除行"
                     disabled={readOnly}
-                    onClick={() => onDeleteRow(node)}
+                    onClick={() => setPendingDeleteRow(node)}
                   >
                     <Trash2 size={12} />
                   </Button>
@@ -301,7 +309,6 @@ export function DraftEbomTreeTable({
       onChangeEditQty,
       onChangeEditRefDes,
       onCommitEdit,
-      onDeleteRow,
       onMoveSibling,
       onStartEdit,
       readOnly,
@@ -309,6 +316,22 @@ export function DraftEbomTreeTable({
       version,
     ],
   );
+
+  const pendingDeleteCount = pendingDeleteRow ? countSubtreeRows(pendingDeleteRow) : 0;
+  const pendingDeleteIsCascade = Boolean(pendingDeleteRow && pendingDeleteRow.children.length > 0);
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDeleteRow || readOnly || deleteInFlightRef.current) return;
+    deleteInFlightRef.current = true;
+    const targetNode = pendingDeleteRow;
+    const cascade = targetNode.children.length > 0;
+    try {
+      await onDeleteRow(targetNode, cascade);
+    } finally {
+      deleteInFlightRef.current = false;
+      setPendingDeleteRow(null);
+    }
+  };
 
   return (
     <div data-draft-ebom-tree-container="true">
@@ -361,6 +384,31 @@ export function DraftEbomTreeTable({
           onSelect={(node) => setSelectedId(node.id)}
         />
       )}
+
+      <ConfirmDangerDialog
+        open={Boolean(pendingDeleteRow && !isFrozen && canEdit)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setPendingDeleteRow(null);
+        }}
+        loading={busy}
+        title={
+          pendingDeleteRow
+            ? pendingDeleteIsCascade
+              ? `确认级联删除物料行「${pendingDeleteRow.itemNo} ${pendingDeleteRow.partName}」？`
+              : `确认删除物料行「${pendingDeleteRow.itemNo} ${pendingDeleteRow.partName}」？`
+            : '确认删除物料行？'
+        }
+        impactSummary={
+          pendingDeleteRow
+            ? pendingDeleteIsCascade
+              ? `行 ${pendingDeleteRow.itemNo}（${pendingDeleteRow.partName}）包含 ${pendingDeleteRow.children.length} 条直接子项，将级联删除整棵子树共 ${pendingDeleteCount} 条草稿 BOM 物料行。`
+              : `将删除 1 条草稿 BOM 物料行（${pendingDeleteRow.itemNo} · ${pendingDeleteRow.partName}），删除后无法直接恢复。`
+            : ''
+        }
+        impactCount={pendingDeleteCount}
+        confirmLabel={pendingDeleteIsCascade ? '确认级联删除' : '确认删除'}
+        onConfirm={() => void handleConfirmDelete()}
+      />
     </div>
   );
 }

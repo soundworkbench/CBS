@@ -29,6 +29,12 @@ import {
 
 export type CommercialLoopTabKey = 'business_cases' | 'roadmap_deps' | 'post_launch_reviews';
 
+export interface CommercialSaveOutcome {
+  ok: boolean;
+  saved: boolean;
+  refreshed: boolean;
+}
+
 export interface CommercialLoopPanelProps {
   initialTab?: CommercialLoopTabKey;
   initialProjectCode?: string;
@@ -84,7 +90,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
     [api],
   );
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     const seq = ++reqSeqRef.current;
     setLoading(true);
     setErrorBanner(null);
@@ -94,7 +100,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
         api.listRoadmapDeps(),
         api.listPostLaunchReviews(),
       ]);
-      if (seq !== reqSeqRef.current) return;
+      if (seq !== reqSeqRef.current) return { ok: true };
 
       setBusinessCases(bcRes.items);
       setRoadmapDeps(depRes.items);
@@ -109,11 +115,12 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
       } else {
         await loadComparison('');
       }
+      return { ok: true };
     } catch (err) {
-      if (seq !== reqSeqRef.current) return;
-      setErrorBanner(
-        errorText(err, '加载规划×研发商业闭环数据失败'),
-      );
+      if (seq !== reqSeqRef.current) return { ok: true };
+      const msg = errorText(err, '加载规划×研发商业闭环数据失败');
+      setErrorBanner(msg);
+      return { ok: false, error: msg };
     } finally {
       if (seq === reqSeqRef.current) setLoading(false);
     }
@@ -133,19 +140,24 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
   );
 
   const handleCreateBusinessCase = useCallback(
-    async (input: BusinessCaseCreateInput) => {
+    async (input: BusinessCaseCreateInput): Promise<CommercialSaveOutcome> => {
       setBusy(true);
       setErrorBanner(null);
       try {
         await api.createBusinessCase(input);
-        selectedProjectCodeRef.current = input.project_code;
-        setSelectedProjectCode(input.project_code);
-        await loadAll();
       } catch (err) {
         setErrorBanner(errorText(err, '创建商业论证失败'));
-      } finally {
         setBusy(false);
+        return { ok: false, saved: false, refreshed: false };
       }
+      selectedProjectCodeRef.current = input.project_code;
+      setSelectedProjectCode(input.project_code);
+      const refreshRes = await loadAll();
+      if (!refreshRes.ok) {
+        setErrorBanner(`商业论证已写入，但刷新列表失败：${refreshRes.error ?? '请手动刷新'}`);
+      }
+      setBusy(false);
+      return { ok: true, saved: true, refreshed: refreshRes.ok };
     },
     [api, loadAll],
   );
@@ -156,60 +168,79 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
       setErrorBanner(null);
       try {
         await api.freezeBusinessCase(record.id, { lock_version: record.lock_version });
-        await loadAll();
       } catch (err) {
         setErrorBanner(errorText(err, '冻结商业论证基线失败'));
-      } finally {
         setBusy(false);
+        return;
       }
+      const refreshRes = await loadAll();
+      if (!refreshRes.ok) {
+        setErrorBanner(`商业论证基线已冻结，但刷新列表失败：${refreshRes.error ?? '请手动刷新'}`);
+      }
+      setBusy(false);
     },
     [api, loadAll],
   );
 
   const handleCreateRoadmapDep = useCallback(
-    async (input: RoadmapDependencyCreateInput) => {
+    async (input: RoadmapDependencyCreateInput): Promise<CommercialSaveOutcome> => {
       setBusy(true);
       setErrorBanner(null);
       try {
         await api.createRoadmapDep(input);
-        await loadAll();
       } catch (err) {
         setErrorBanner(errorText(err, '新增跨项目依赖失败'));
-      } finally {
         setBusy(false);
+        return { ok: false, saved: false, refreshed: false };
       }
+      const refreshRes = await loadAll();
+      if (!refreshRes.ok) {
+        setErrorBanner(`跨项目依赖已写入，但刷新列表失败：${refreshRes.error ?? '请手动刷新'}`);
+      }
+      setBusy(false);
+      return { ok: true, saved: true, refreshed: refreshRes.ok };
     },
     [api, loadAll],
   );
 
   const handleDeleteRoadmapDep = useCallback(
-    async (id: number) => {
+    async (id: number): Promise<CommercialSaveOutcome> => {
       setBusy(true);
       setErrorBanner(null);
       try {
         await api.deleteRoadmapDep(id);
-        await loadAll();
       } catch (err) {
         setErrorBanner(errorText(err, '移除跨项目依赖失败'));
-      } finally {
         setBusy(false);
+        return { ok: false, saved: false, refreshed: false };
       }
+      const refreshRes = await loadAll();
+      if (!refreshRes.ok) {
+        setErrorBanner(`跨项目依赖已移除，但刷新列表失败：${refreshRes.error ?? '请手动刷新'}`);
+      }
+      setBusy(false);
+      return { ok: true, saved: true, refreshed: refreshRes.ok };
     },
     [api, loadAll],
   );
 
   const handleCreatePlr = useCallback(
-    async (input: PostLaunchReviewCreateInput) => {
+    async (input: PostLaunchReviewCreateInput): Promise<CommercialSaveOutcome> => {
       setBusy(true);
       setErrorBanner(null);
       try {
         await api.createPostLaunchReview(input);
-        await loadAll();
       } catch (err) {
         setErrorBanner(errorText(err, '保存上市后复盘失败'));
-      } finally {
         setBusy(false);
+        return { ok: false, saved: false, refreshed: false };
       }
+      const refreshRes = await loadAll();
+      if (!refreshRes.ok) {
+        setErrorBanner(`上市后复盘已写入，但刷新列表失败：${refreshRes.error ?? '请手动刷新'}`);
+      }
+      setBusy(false);
+      return { ok: true, saved: true, refreshed: refreshRes.ok };
     },
     [api, loadAll],
   );

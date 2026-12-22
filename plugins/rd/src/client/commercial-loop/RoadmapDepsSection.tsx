@@ -1,6 +1,6 @@
-import { Button, StatusPill, Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
+import { Button, ConfirmDangerDialog, StatusPill, Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, GitBranch, Plus, Trash2 } from 'lucide-react';
 import {
   ROADMAP_DEPENDENCY_TYPES,
@@ -22,12 +22,23 @@ import {
   thStyle,
 } from './styles';
 
+export type RoadmapDepSubmitResult =
+  | boolean
+  | void
+  | { ok: boolean; saved?: boolean; refreshed?: boolean };
+
+function isRoadmapDepSaveSucceeded(res: RoadmapDepSubmitResult): boolean {
+  if (typeof res === 'boolean') return res;
+  if (res && typeof res === 'object') return res.ok || Boolean(res.saved);
+  return true;
+}
+
 export interface RoadmapDepsSectionProps {
   items: RoadmapDependencyRecord[];
   alerts: RoadmapDelayPropagationAlert[];
   busy: boolean;
-  onCreate: (input: RoadmapDependencyCreateInput) => Promise<void>;
-  onDelete: (id: number) => Promise<void>;
+  onCreate: (input: RoadmapDependencyCreateInput) => Promise<RoadmapDepSubmitResult>;
+  onDelete: (id: number) => Promise<RoadmapDepSubmitResult>;
 }
 
 export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
@@ -46,6 +57,22 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
   const [lagDays, setLagDays] = useState(0);
   const [riskLevel, setRiskLevel] = useState<RoadmapRiskLevel>('high');
   const [notes, setNotes] = useState('');
+  const [pendingDeleteDep, setPendingDeleteDep] = useState<RoadmapDependencyRecord | null>(null);
+  const upstreamIdInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFocusRef = useRef<HTMLElement | null>(null);
+  const deleteInFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (!busy && pendingFocusRef.current) {
+      const target = pendingFocusRef.current;
+      pendingFocusRef.current = null;
+      if (target.isConnected && !target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        upstreamIdInputRef.current?.focus();
+      }
+    }
+  }, [busy]);
 
   const alertByDepId = useMemo(
     () => new Map(alerts.map((a) => [a.dependency_id, a])),
@@ -80,20 +107,57 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
     return { nodes, nodeMap, width };
   }, [alerts]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    await onCreate({
-      upstream_project_id: upstreamId,
-      upstream_milestone: upstreamMs.trim(),
-      downstream_project_id: downstreamId,
-      downstream_milestone: downstreamMs.trim(),
-      dependency_type: depType,
-      lag_days: lagDays,
-      risk_level: riskLevel,
-      notes: notes.trim() || null,
-    });
-    setFormOpen(false);
-    setNotes('');
+    const formEl = e.currentTarget;
+    const activeBefore =
+      document.activeElement instanceof HTMLElement && formEl.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+    const restoreFocus = () => {
+      const target =
+        activeBefore && activeBefore.isConnected && formEl.contains(activeBefore)
+          ? activeBefore
+          : upstreamIdInputRef.current;
+      if (!target) return;
+      if (!target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        pendingFocusRef.current = target;
+      }
+    };
+    try {
+      const res = await onCreate({
+        upstream_project_id: upstreamId,
+        upstream_milestone: upstreamMs.trim(),
+        downstream_project_id: downstreamId,
+        downstream_milestone: downstreamMs.trim(),
+        dependency_type: depType,
+        lag_days: lagDays,
+        risk_level: riskLevel,
+        notes: notes.trim() || null,
+      });
+      if (!isRoadmapDepSaveSucceeded(res)) {
+        restoreFocus();
+        return;
+      }
+      setFormOpen(false);
+      setNotes('');
+    } catch {
+      restoreFocus();
+    }
+  };
+
+  const handleConfirmDeleteDep = async () => {
+    if (!pendingDeleteDep || busy || deleteInFlightRef.current) return;
+    deleteInFlightRef.current = true;
+    const targetId = pendingDeleteDep.id;
+    try {
+      await onDelete(targetId);
+    } finally {
+      deleteInFlightRef.current = false;
+      setPendingDeleteDep(null);
+    }
   };
 
   const redlineAlerts = alerts.filter((a) => a.redline_alert);
@@ -133,7 +197,7 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 上游项目 ID
-                <input aria-label="上游项目 ID" type="number" min={1} style={inputStyle} value={upstreamId} onChange={(e) => setUpstreamId(Number(e.target.value))} required />
+                <input ref={upstreamIdInputRef} aria-label="上游项目 ID" type="number" min={1} style={inputStyle} value={upstreamId} onChange={(e) => setUpstreamId(Number(e.target.value))} required />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 上游里程碑
@@ -314,7 +378,7 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
                         variant="outline"
                         size="sm"
                         disabled={busy}
-                        onClick={() => void onDelete(dep.id)}
+                        onClick={() => setPendingDeleteDep(dep)}
                         aria-label={`移除依赖 ${dep.id}`}
                       >
                         <Trash2 size={12} /> 移除
@@ -328,6 +392,27 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
         </Table>
         </div>
       </WorkbenchDataCard>
+
+      <ConfirmDangerDialog
+        open={Boolean(pendingDeleteDep)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setPendingDeleteDep(null);
+        }}
+        loading={busy}
+        title={
+          pendingDeleteDep
+            ? `确认移除跨项目依赖「${alertByDepId.get(pendingDeleteDep.id)?.upstream_project_name ?? `项目#${pendingDeleteDep.upstream_project_id}`} → ${alertByDepId.get(pendingDeleteDep.id)?.downstream_project_name ?? `项目#${pendingDeleteDep.downstream_project_id}`}」？`
+            : '确认移除跨项目依赖？'
+        }
+        impactSummary={
+          pendingDeleteDep
+            ? `将移除 1 条跨项目路标依赖（${pendingDeleteDep.upstream_milestone} → ${pendingDeleteDep.downstream_milestone}），移除后不再追踪该依赖的延期传导红线。`
+            : ''
+        }
+        impactCount={1}
+        confirmLabel="确认移除"
+        onConfirm={() => void handleConfirmDeleteDep()}
+      />
     </div>
   );
 };
