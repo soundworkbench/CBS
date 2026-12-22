@@ -106,6 +106,18 @@ describe('Product catalog and commercial decisions', () => {
     expect(await model('rd_product_versions').findAll()).toMatchObject([revised]);
   });
 
+  it('product_version_upsert maps release_date alias to launch_date and persists it', async () => {
+    const { call } = await fixture({ rd_products: [{ id: 11, product_code: 'A' }] }, actor(7, 'rd_pmo'));
+    const created = await call('product_version_upsert', {
+      product_id: 11, version_code: 'V2', release_date: '2027-02-01',
+    });
+    expect(created).toMatchObject({ product_id: 11, version_code: 'V2', launch_date: '2027-02-01', lock_version: 1 });
+    expect(await call('product_versions_list', { product_id: 11 })).toMatchObject({
+      total: 1,
+      items: [{ id: created.id, version_code: 'V2', launch_date: '2027-02-01' }],
+    });
+  });
+
   it('biz_case_get requires financial access even with a known case ID', async () => {
     const target = { id: 42, npv_k: 185, irr_pct: 13.5 };
     const { call, rpc, auth } = await fixture({ rd_business_cases: [{ id: 41, npv_k: 90 }, target] },

@@ -141,17 +141,41 @@ it('requires complete contracts and distinct traditional and cloud benchmarks ev
   expect(summarizeBlueprintMetrics(nodes).benchmarkFullyMetCount).toBe(leaves.length);
 });
 
-it('keeps unit-only and unverified actions open in the strict gate and the shell registry', () => {
+const growthL2Passed = new Set([
+  'biz-overview-trend', 'biz-overview-actuals', 'biz-overview-retry',
+  'biz-overview-check', 'biz-overview-funnel', 'biz-overview-gaps',
+  'biz-products-tree', 'biz-products-image', 'biz-products-check', 'biz-products-detail',
+  'biz-products-mcp-product_catalog_list', 'biz-products-mcp-product_detail_get',
+  'biz-products-mcp-product_versions_list', 'biz-products-mcp-product_update',
+  'biz-growth-check', 'biz-growth-cards', 'biz-growth-kit', 'biz-growth-review',
+  'biz-growth-mcp-gtm_launches_list',
+]);
+
+const growthLiveFailed = [
+  'biz-overview-mcp-biz_overview_summary',
+  'biz-products-mcp-product_version_upsert',
+];
+
+it('closes the 19 live-verified growth actions at L2 while keeping failed and unit-only actions open', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
   expect(count).toBeGreaterThanOrEqual(180);
+  expect(growthL2Passed.size).toBe(19);
   for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
       status: 'done', evidenceTier: 'L1', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
     });
   }
   expect(new Set(leaves.filter(({ node }) => node.status === 'planned').map(({ node }) => node.id))).toEqual(planned);
+  for (const failedId of growthLiveFailed) {
+    const failedNode = leaves.find(({ node }) => node.id === failedId)?.node;
+    expect(failedNode, failedId).toBeDefined();
+    expect(failedNode!.evidenceTier, failedId).toBe('L1');
+    expect(evaluateLeafGateStatus(failedNode!, { strictPstackGate: true }), failedId).toMatchObject({
+      effectiveStatus: 'needs_evidence', verificationStatus: 'unit_only', downgraded: true,
+    });
+  }
   for (const { node } of leaves) {
     const gate = evaluateLeafGateStatus(node, { strictPstackGate: true });
     expect(node.verifiedCommit).toBeUndefined();
@@ -179,6 +203,30 @@ it('keeps unit-only and unverified actions open in the strict gate and the shell
       expect(gate).toMatchObject({ claimedStatus: 'done', effectiveStatus: 'needs_evidence', hasEvidence: false });
       continue;
     }
+    if (growthL2Passed.has(node.id)) {
+      expect(node.evidenceTier).toBe('L2');
+      expect(gate, node.title).toMatchObject({
+        claimedStatus: 'done', completedContractSections: 4, hasEvidence: true, effectiveStatus: 'closed',
+        verificationStatus: 'closed', downgraded: false,
+      });
+      const unitEvidences = node.evidences!.filter(ev => ev.kind === 'unit');
+      const e2eEvidences = node.evidences!.filter(ev => ev.kind === 'e2e');
+      expect(unitEvidences.length, node.id).toBeGreaterThan(0);
+      expect(e2eEvidences, node.id).toEqual([expect.objectContaining({
+        id: `${node.id}-live-l2`,
+        kind: 'e2e',
+        title: '三画像真机实驱与 2× 实拍验收',
+        verifiedAt: '2026-12-22',
+        artifactRef: 'live-verify-growth-20261222',
+      })]);
+      expect(e2eEvidences[0].summary?.trim(), node.id).toBeTruthy();
+      for (const evidence of unitEvidences) {
+        expect(node.coveredPaths).toContain('plugins/rd/tests/' + evidence.artifactRef);
+        expect(evidence.artifactRef).toMatch(/^[a-z0-9-]+\.test\.tsx?$/);
+        expect(existsSync(new URL(evidence.artifactRef!, import.meta.url)), evidence.artifactRef).toBe(true);
+      }
+      continue;
+    }
     expect(node.evidenceTier).toBe('L1');
     expect(gate, node.title).toMatchObject({
       claimedStatus: 'done', completedContractSections: 4, hasEvidence: true, effectiveStatus: 'needs_evidence',
@@ -194,13 +242,13 @@ it('keeps unit-only and unverified actions open in the strict gate and the shell
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: count - planned.size,
+    closedWithEvidence: 19, l2RealDriverCount: 19, l3InvariantCount: 0, needsEvidence: count - planned.size - 19,
   });
-  expect(metrics.l1UnitOnlyCount).toBeGreaterThanOrEqual(126);
+  expect(metrics.l1UnitOnlyCount).toBeGreaterThanOrEqual(107);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 0, needsEvidenceCount: count - planned.size, tabCompliantModules: count,
+    verifiedCount: 19, needsEvidenceCount: count - planned.size - 19, tabCompliantModules: count,
   })]);
 });

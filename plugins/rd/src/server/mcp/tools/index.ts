@@ -1183,17 +1183,22 @@ const definitions: readonly McpToolDefinition[] = [
         version_name: { type: 'string' },
         version_track: { type: 'string' },
         status: { type: 'string' },
+        launch_date: { type: ['string', 'null'] },
+        target_ga_date: { type: ['string', 'null'] },
         release_date: { type: ['string', 'null'] },
         summary: { type: 'string' },
       },
       additionalProperties: false,
     },
     async execute(db, args, auth) {
-      const { lockVersion, ...rest } = args;
-      const payload = {
+      const { lockVersion, release_date, ...rest } = args;
+      const payload: Record<string, unknown> = {
         ...rest,
         ...(rest.expected_lock_version !== undefined || lockVersion !== undefined
           ? { expected_lock_version: rest.expected_lock_version ?? lockVersion }
+          : {}),
+        ...(rest.launch_date === undefined && release_date !== undefined
+          ? { launch_date: release_date }
           : {}),
       };
       const upserted = await upsertProductVersion(db, payload, buildProductActor(auth));
