@@ -92,7 +92,7 @@ export async function shellFixture(provider?: McpToolProvider) {
   }
   async function session<T = unknown>(name: string, input: Record<string, unknown> = {}, id = '1', role = 'member') {
     const post = ['mcpCreateKey', 'mcpRevokeKey', 'delegationsCreate', 'delegationsRevoke', 'notificationsRemind',
-      'feedbackCreate', 'feedbackTriage'].includes(name);
+      'notificationsDispatchDue', 'feedbackCreate', 'feedbackTriage'].includes(name);
     const ctx = { ...context(name, post ? 'POST' : 'GET', post ? input : undefined, id, role), query: post ? {} : input };
     await actions[name]!(ctx, next);
     expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'no-store');

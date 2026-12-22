@@ -6,7 +6,7 @@ import { notificationBindings, type ShellSessionContext, type DeliveryReceipt, t
 import { privileged } from './admin-members';
 import { McpError, type McpDatabase } from './mcp-keys';
 import { channelIdentities } from './notification-identities';
-import { conflict, denied, json, type notificationStore, type Row } from './notification-store';
+import { conflict, denied, iso, json, type notificationStore, type Row } from './notification-store';
 
 const cooldownMs = 5 * 60_000;
 const maxFailures = 6;
@@ -31,14 +31,14 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
   const due = `status IN ('queued','failed') AND next_attempt_at<=$1`;
 
   // Lease a row before calling an external adapter. Adapters use the stable dedupe key on crash recovery.
-  async function dispatch(row: Row): Promise<DeliveryReceipt> {
+  async function dispatch(row: Row) {
     const claim = randomUUID();
     const now = Date.now();
     const [claimed] = await query(`UPDATE sw_notification_deliveries SET claim_id=$2,next_attempt_at=$3,status='queued'
       WHERE id=$4 AND ${due} RETURNING *`, [new Date(now).toISOString(), claim, new Date(now + 60_000).toISOString(), row.id]);
     if (!claimed) {
       const [current] = await query('SELECT * FROM sw_notification_deliveries WHERE id=$1', [row.id]);
-      return receipt(current!);
+      return { claimed: false, result: receipt(current!) };
     }
     const data = message(claimed);
     const adapter = bindings.channels.get(data.channel);
@@ -70,7 +70,35 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
       if (entry && tx) await audit('0', entry.action, data.id, entry.details, tx);
       return receipt(updated);
     }
-    return entry ? db.sequelize.transaction(finish) : finish();
+    const result = entry ? await db.sequelize.transaction(finish) : await finish();
+    return { claimed: true, result };
+  }
+
+  // Both entry points share this app's lock. Row leases still arbitrate across processes.
+  let running = false;
+  async function dispatchDue(limit: number) {
+    const size = z.number().int().min(1).max(200).parse(limit);
+    if (running) return;
+    running = true;
+    try {
+      const now = Date.now();
+      const rows = await query(`SELECT * FROM sw_notification_deliveries WHERE ${due} ORDER BY next_attempt_at,id LIMIT $2`,
+        [new Date(now).toISOString(), size]);
+      const oldestDue = rows[0] ? Date.parse(iso(rows[0].next_attempt_at)) : now;
+      const oldestDueAgeSeconds = Math.max(0, Math.floor((now - oldestDue) / 1000));
+      const summary = { processed: 0, sent: 0, failed: 0, suppressed: 0, oldestDueAgeSeconds };
+      const receipts: DeliveryReceipt[] = [];
+      for (const row of rows) {
+        const { claimed, result } = await dispatch(row);
+        receipts.push(result);
+        if (!claimed) continue;
+        summary.processed++;
+        if (result.status !== 'queued') summary[result.status]++;
+      }
+      return { receipts, summary };
+    } finally {
+      running = false;
+    }
   }
 
   async function enqueue(input: z.infer<typeof notification>, ctx?: ShellSessionContext) {
@@ -125,7 +153,7 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
         { domain, objectId, recipientUserId, effectiveRecipientUserId: effective, channel, status }, tx);
       return inserted;
     });
-    return row.status === 'queued' ? dispatch(row) : receipt(row);
+    return row.status === 'queued' ? (await dispatch(row)).result : receipt(row);
   }
 
   async function handleApproval(ctx: ShellSessionContext, input: unknown) {
@@ -154,13 +182,12 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
       resolve(userId.parse(owner), domain.parse(scope), new Date(at).toISOString()),
     send: input => enqueue(notification.parse(input)),
     async dispatchDue(limit = 50) {
-      const rows = await query(`SELECT * FROM sw_notification_deliveries WHERE ${due} ORDER BY next_attempt_at,id LIMIT $2`,
-        [new Date().toISOString(), z.number().int().min(1).max(200).parse(limit)]);
-      const results = [];
-      for (const row of rows) results.push(await dispatch(row));
-      return results;
+      return (await dispatchDue(limit))?.receipts ?? [];
     },
     handleApproval,
   };
-  return (ctx: ShellSessionContext, input: unknown) => enqueue({ ...reminder.parse(input), eventType: 'reminder' }, ctx);
+  return {
+    dispatchDue,
+    remind: (ctx: ShellSessionContext, input: unknown) => enqueue({ ...reminder.parse(input), eventType: 'reminder' }, ctx),
+  };
 }
