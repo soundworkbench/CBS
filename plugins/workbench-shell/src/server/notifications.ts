@@ -99,9 +99,10 @@ export function registerNotifications(app: HostApp, db: McpDatabase) {
       if (name === 'notificationsRemind') return remind(ctx, input);
       if (name === 'notificationsDispatchDue') {
         const actor = await store.identity(id.data, state);
-        if (!actor.roles.some(privileged)) throw denied();
+        if (!actor.roles.some(privileged) && !actor.roles.includes('shell_notifications_dispatcher')) throw denied();
         const { limit } = dispatchInput.parse(input);
         const batch = await dispatchDue(limit);
+        ctx.status = 200;
         return batch?.summary ?? { skipped: true, reason: 'already_running', processed: 0 };
       }
       return db.sequelize.transaction(async tx => {

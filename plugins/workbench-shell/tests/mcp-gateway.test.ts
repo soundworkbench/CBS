@@ -649,6 +649,7 @@ describe('delegations and notification deliveries', () => {
   const list = 'notificationsList';
   const remind = 'notificationsRemind';
   const dispatchDue = 'notificationsDispatchDue';
+  const dispatcher = 'shell_notifications_dispatcher';
   type Page = { items: { id: string; status: string }[]; hasMore: boolean };
 
   it('resolves only one hop within the domain and half-open window, and handles revoked and corrupted links', async () => {
@@ -764,7 +765,7 @@ describe('delegations and notification deliveries', () => {
     expect(await session(list, { status: 'sent' })).toMatchObject({ items: [{ id: failed.id, errorMessage: null }] });
   });
 
-  it('restricts retry batches to POST with live privileged membership and strict limits', async () => {
+  it('restricts retry batches to POST with live authorized membership and strict limits', async () => {
     const { actions, context, session, roles } = await fixture();
     await expect(session(dispatchDue, {}, '')).rejects.toThrow('401');
     await expect(session(dispatchDue, {}, '2')).rejects.toThrow('403');
@@ -776,6 +777,38 @@ describe('delegations and notification deliveries', () => {
     roles.set('3', ['root']);
     await expect(session(dispatchDue, {}, '3', 'admin')).rejects.toThrow('403');
     expect(await session(dispatchDue, { limit: 100 }, '3', 'root')).toMatchObject({ processed: 0 });
+  });
+
+  it('allows a dispatcher-only session to retry a due delivery and rechecks the grant on each POST', async () => {
+    const { app, roles, actions, context, session } = await fixture();
+    roles.set('2', [dispatcher]);
+    const api = serverNotifications(app);
+    const adapter = vi.fn(async () => {}).mockRejectedValueOnce(new Error('temporary'));
+    api.registerChannelAdapter('im_card', adapter);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const failed = await api.send({ ...request, channel: 'im_card' });
+    expect(failed).toMatchObject({ status: 'failed', retryCount: 1 });
+    vi.advanceTimersByTime(30_000);
+
+    const ctx = context(dispatchDue, 'POST', {}, '2', dispatcher);
+    await actions[dispatchDue]!(ctx, next);
+    expect(ctx).toMatchObject({ status: 200, body: { data: { processed: 1, sent: 1, failed: 0 } } });
+    expect(adapter).toHaveBeenCalledTimes(2);
+    expect(adapter).toHaveBeenLastCalledWith(expect.objectContaining({ id: failed.id }));
+
+    roles.set('2', ['member']);
+    await expect(session(dispatchDue, {}, '2', dispatcher)).rejects.toThrow(/^403$/);
+  });
+
+  it('does not grant the dispatcher administrative access or cross-user delegation reads', async () => {
+    const { roles, session } = await fixture();
+    roles.set('2', [dispatcher]);
+    const call = (name: string, input = {}) => session(name, input, '2', dispatcher);
+    await expect(call('adminListMembers')).rejects.toThrow(/^403$/);
+    await expect(call('delegationsList', { userId: 1 })).rejects.toThrow(/^403$/);
+    await expect(call('feedbackTriage', { id: '00000000-0000-4000-8000-000000000001', status: 'closed' }))
+      .rejects.toThrow(/^403$/);
+    await expect(call('securityGuardSummary')).rejects.toThrow(/^403$/);
   });
 
   it('retries a transient failure once when due and skips overlapping admin calls', async () => {
