@@ -1,4 +1,5 @@
-import { computeWorkbenchCapabilities } from '../shared/access-control';
+import { requireBomRead, requireBomCatalogRead, bomCatalogParams } from './plm-access';
+import { plmBomCatalogTree } from './plm/bom-catalog-service';
 import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
 import { PlmServiceError } from './plm/common';
 import { hasRdAccount } from './plm/signoff-access';
@@ -89,13 +90,6 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
     };
   }
 
-  async function requireBomRead(ctx: Parameters<ResourcerActionHandler>[0]) {
-    const roles = await resolveEffectiveRoleNames(ctx, db);
-    if (!computeWorkbenchCapabilities(roles).capabilities.canViewBom) {
-      throw new PlmServiceError('BOM_READ_DENIED', 403, '无权查看工程 BOM');
-    }
-    return roles;
-  }
   return {
         ...createPartGovernanceActions(db),
         ...signoffActions(db),
@@ -193,7 +187,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
 
         plmWhereUsed: async (ctx, next) => {
           try {
-            await requireBomRead(ctx);
+            await requireBomRead(ctx, db);
             const sap = String(
               getQueryString(ctx, 'sap') ?? ctx.action?.params?.filterByTk ?? '',
             );
@@ -205,9 +199,20 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
           await next();
         },
 
+        plmBomCatalogTree: async (ctx, next) => {
+          try {
+            await requireBomCatalogRead(ctx, db);
+            sendJson(ctx, await plmBomCatalogTree(db, bomCatalogParams(ctx)), 200);
+          } catch (error) {
+            if (error instanceof PlmServiceError) handleActionError(ctx, error);
+            else sendError(ctx, 500, 'BOM_CATALOG_ERROR', '工程 BOM 目录查询失败');
+          }
+          await next();
+        },
+
         plmBomSearch: async (ctx, next) => {
           try {
-            await requireBomRead(ctx);
+            await requireBomRead(ctx, db);
             sendJson(
               ctx,
               await searchBoms(db, {
@@ -227,7 +232,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
 
         plmBom: async (ctx, next) => {
           try {
-            await requireBomRead(ctx);
+            await requireBomRead(ctx, db);
             const bomKey = getQueryString(ctx, 'bomKey');
             const productId = String(
               getQueryString(ctx, 'productId') ??
@@ -245,7 +250,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
 
         plmBomDiff: async (ctx, next) => {
           try {
-            await requireBomRead(ctx);
+            await requireBomRead(ctx, db);
             const bomKey = getQueryString(ctx, 'bomKey');
             const productId = String(
               getQueryString(ctx, 'productId') ??
@@ -263,7 +268,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
 
         plmBomLinkedDocs: async (ctx, next) => {
           try {
-            const roles = await requireBomRead(ctx);
+            const roles = await requireBomRead(ctx, db);
             const lookupDb = (ctx.db as Database | undefined) ?? db;
             const actor = await resolveProductWorkbenchActor(ctx, lookupDb);
             assertProductReadAccess(actor, '批量查询 BOM 关联受控图档与合规锁');
@@ -471,7 +476,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
         // ---- P2-D: BOM Baseline Freeze & Two-Version Redline Diff ----
         plmBaselines: async (ctx, next) => {
           try {
-            await requireBomRead(ctx);
+            await requireBomRead(ctx, db);
             sendJson(
               ctx,
               await listBomBaselines(db, {
@@ -506,7 +511,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
 
         plmBaselineDiff: async (ctx, next) => {
           try {
-            await requireBomRead(ctx);
+            await requireBomRead(ctx, db);
             const fromBaseline = getQueryString(ctx, 'fromBaseline') ?? '';
             const toBaseline = getQueryString(ctx, 'toBaseline') ?? 'current';
             sendJson(ctx, await diffBomBaselines(db, fromBaseline, toBaseline));
