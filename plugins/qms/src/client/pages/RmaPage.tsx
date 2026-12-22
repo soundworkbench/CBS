@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
-  Button, EncryptedFallbackCard, Select, StatusPill, ViewModeToggle, VisualThumbnailGrid,
-  WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchEmpty, WorkbenchError, WorkbenchLoading,
-  WorkbenchPage, WorkbenchPageHeader, WorkbenchPagination, WorkbenchTabs,
-  type ViewMode, type WorkbenchColumn,
+  Button, CollectionView, EncryptedFallbackCard, StatusPill, VisualThumbnailGrid,
+  WorkbenchEmpty, WorkbenchError, WorkbenchLoading, WorkbenchPage, WorkbenchPageHeader, WorkbenchTabs,
+  type CollectionColumnOption, type CollectionDisplayMode, type CollectionFilterDef, type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES } from '../../shared/roles';
 import type { QmsRmaCase } from '../../shared/rma';
@@ -22,6 +21,21 @@ const lanes = [
 const pageSize = 20;
 const numeric = 'qms-code-mono qms-col-numeric tabular-nums';
 type OpenCase = (row: QmsRmaCase) => void;
+
+const ledgerFilters: readonly CollectionFilterDef<QmsRmaCase>[] = [
+  { key: 'severity', label: '严重级别', pinned: true, options: choices(severityLabels) },
+  { key: 'blameCategory', label: '归责定性', pinned: true, options: choices(blameLabels) },
+  { key: 'status', label: '状态', pinned: true, options: choices(statusLabels) },
+];
+
+function pickSingle<K extends string>(
+  values: readonly string[] | undefined,
+  allowed: Record<K, string>,
+): K | undefined {
+  if (!values?.length) return undefined;
+  const latest = values[values.length - 1];
+  return latest && Object.prototype.hasOwnProperty.call(allowed, latest) ? (latest as K) : undefined;
+}
 
 function useCases({ page, keyword, severity, blameCategory, status }: RmaListParams, revision: number) {
   const [rows, setRows] = useState<QmsRmaCase[]>([]);
@@ -49,85 +63,130 @@ function useCases({ page, keyword, severity, blameCategory, status }: RmaListPar
 }
 
 function Thumbnail({ row }: { row: QmsRmaCase }) {
-  const [failed, setFailed] = useState(false);
   const asset = visualAsset(row.evidenceMediaJson[0]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [asset.thumbnailUrl]);
   return asset.thumbnailUrl && !failed
     ? <img className="qms-rma-thumb" alt={asset.title} src={asset.thumbnailUrl} onError={() => setFailed(true)} />
     : <EncryptedFallbackCard compact state={asset.isEncrypted ? 'encrypted' : 'unavailable'}
         title={asset.isEncrypted ? '已锁定' : '无预览'} />;
 }
 
-function ledgerColumns(open: OpenCase): WorkbenchColumn<QmsRmaCase>[] {
+function ledgerColumns(open: OpenCase): CollectionColumnOption<QmsRmaCase>[] {
   return [
-    { key: 'evidence', header: '证据', cell: row =>
-      <button type="button" className="qms-rma-preview" aria-label={'查看证据 ' + row.rmaCode}
-        onClick={() => open(row)}><Thumbnail row={row} /></button> },
-    { key: 'rmaCode', header: <span className={numeric}>客诉编号</span>, cell: row =>
-      <span className={numeric}><Button className="qms-code-mono" variant="link" size="sm" onClick={() => open(row)}>{row.rmaCode}</Button></span> },
-    { key: 'title', header: '客诉标题', cell: row => row.title },
-    { key: 'severity', header: '严重级别', cell: row =>
-      <StatusPill tone={row.severity === 'ex_safety' ? 'danger' : row.severity === 'batch_failure' ? 'warn' : 'neutral'}>
-        {severityLabels[row.severity]}
-      </StatusPill> },
-    { key: 'serialNo', header: <span className={numeric}>序列号</span>, cell: row =>
-      <span className={numeric}>{row.serialNo || '—'}</span> },
-    { key: 'slaHours', header: <span className={numeric}>SLA</span>, cell: row =>
-      <span className={numeric}>{row.slaHours}h</span> },
-    { key: 'blameCategory', header: '归责定性', cell: row => blameLabels[row.blameCategory] },
-    { key: 'status', header: '状态', cell: row =>
-      <StatusPill tone={row.status === 'closed' ? 'ok' : 'info'}>{statusLabels[row.status]}</StatusPill> },
+    {
+      key: 'evidence',
+      label: '证据',
+      render: row => (
+        <button type="button" className="qms-rma-preview" aria-label={'查看证据 ' + row.rmaCode}
+          onClick={() => open(row)}>
+          <Thumbnail row={row} />
+        </button>
+      ),
+    },
+    {
+      key: 'rmaCode',
+      label: '客诉编号',
+      primary: true,
+      render: row => <span className={numeric}>{row.rmaCode}</span>,
+    },
+    { key: 'title', label: '客诉标题', render: row => row.title },
+    {
+      key: 'severity',
+      label: '严重级别',
+      render: row => (
+        <StatusPill tone={row.severity === 'ex_safety' ? 'danger' : row.severity === 'batch_failure' ? 'warn' : 'neutral'}>
+          {severityLabels[row.severity]}
+        </StatusPill>
+      ),
+    },
+    { key: 'serialNo', label: '序列号', render: row => <span className={numeric}>{row.serialNo || '—'}</span> },
+    { key: 'slaHours', label: 'SLA', align: 'right', render: row => <span className={numeric}>{row.slaHours}h</span> },
+    { key: 'blameCategory', label: '归责定性', render: row => blameLabels[row.blameCategory] },
+    {
+      key: 'status',
+      label: '状态',
+      render: row => <StatusPill tone={row.status === 'closed' ? 'ok' : 'info'}>{statusLabels[row.status]}</StatusPill>,
+    },
   ];
 }
 
-function Ledger({ open, revision }: { open: OpenCase; revision: number }) {
-  const [mode, setMode] = useState<ViewMode>('list');
+function Ledger({ open, revision, activeId }: { open: OpenCase; revision: number; activeId: string | null }) {
+  const [mode, setMode] = useState<'list' | 'cards'>('list');
   const [query, setQuery] = useState<RmaListParams>({ page: 1 });
   const { rows, total, loading, error, reload } = useCases(query, revision);
   const page = query.page ?? 1;
-  const filter = (patch: RmaListParams) => setQuery({ ...query, ...patch, page: 1 });
-  const toolbar = <WorkbenchDataTableToolbar
-    search={{ 'aria-label': '搜索客诉', placeholder: '搜索编号、标题、料号或序列号', maxLength: 100,
-      value: query.keyword ?? '', onChange: e => filter({ keyword: e.target.value }) }}
-    filters={<>
-      <Select<QmsRmaCase['severity'] | ''> label="严重级别筛选" value={query.severity ?? ''}
-        options={[{ label: '全部级别', value: '' }, ...choices(severityLabels)]}
-        onValueChange={severity => filter({ severity })} />
-      <Select<QmsRmaCase['blameCategory'] | ''> label="归责定性筛选" value={query.blameCategory ?? ''}
-        options={[{ label: '全部归责', value: '' }, ...choices(blameLabels)]}
-        onValueChange={blameCategory => filter({ blameCategory })} />
-      <Select<QmsRmaCase['status'] | ''> label="状态筛选" value={query.status ?? ''}
-        options={[{ label: '全部状态', value: '' }, ...choices(statusLabels)]}
-        onValueChange={status => filter({ status })} />
-    </>}
-    hasActiveFilters={!!(query.keyword || query.status || query.blameCategory || query.severity)}
-    onReset={() => setQuery({ page: 1 })} actions={<ViewModeToggle value={mode} onChange={setMode} />} />;
-  const pagination = <WorkbenchPagination label="客诉分页" previous="上一页" next="下一页"
-    offset={(page - 1) * pageSize} nextOffset={page * pageSize < total ? page * pageSize : null}
-    pageSize={pageSize} total={total} totalPages={Math.max(1, Math.ceil(total / pageSize))}
-    onChange={offset => setQuery({ ...query, page: offset / pageSize + 1 })} />;
-  if (mode === 'list') return <WorkbenchDataTable label="客诉台账" rows={rows} columns={ledgerColumns(open)}
-    rowKey={row => row.id} toolbar={toolbar} pagination={pagination} loading={loading} error={error}
-    onRetry={reload} empty="暂无匹配客诉" />;
+  const filterValues: CollectionFilterValues = {
+    ...(query.severity ? { severity: [query.severity] } : {}),
+    ...(query.blameCategory ? { blameCategory: [query.blameCategory] } : {}),
+    ...(query.status ? { status: [query.status] } : {}),
+  };
 
-  return <>
-    {toolbar}
-    {loading ? <WorkbenchLoading message="正在加载客诉…" />
-      : error ? <WorkbenchError message={error} onRetry={reload} retryLabel="重新加载" />
-      : <VisualThumbnailGrid aria-label="客诉证据网格" emptyState={<WorkbenchEmpty message="暂无匹配客诉" />}
-          items={rows.map(row => ({
-            ...visualAsset(row.evidenceMediaJson[0]), id: String(row.id), title: row.title,
-            subtitle: row.rmaCode, statusLabel: statusLabels[row.status],
+  return <CollectionView<QmsRmaCase>
+    label="客诉台账"
+    items={rows}
+    getItemId={row => String(row.id)}
+    manual
+    totalCount={total}
+    pageSize={pageSize}
+    offset={(page - 1) * pageSize}
+    onPageChange={nextOffset => setQuery(prev => ({ ...prev, page: Math.floor(nextOffset / pageSize) + 1 }))}
+    searchable
+    searchPlaceholder="搜索编号、标题、料号或序列号"
+    search={query.keyword ?? ''}
+    onSearchChange={keyword => setQuery(prev => ({ ...prev, keyword: keyword || undefined, page: 1 }))}
+    filters={ledgerFilters}
+    filterValues={filterValues}
+    onFilterValuesChange={next => setQuery(prev => ({
+      ...prev,
+      severity: pickSingle(next.severity, severityLabels),
+      blameCategory: pickSingle(next.blameCategory, blameLabels),
+      status: pickSingle(next.status, statusLabels),
+      page: 1,
+    }))}
+    modes={['list', 'cards']}
+    displayMode={mode}
+    onDisplayModeChange={(nextMode: CollectionDisplayMode) => {
+      if (nextMode === 'list' || nextMode === 'cards') setMode(nextMode);
+    }}
+    columns={ledgerColumns(open)}
+    renderers={{
+      cards: (items, ctx) => (
+        <VisualThumbnailGrid
+          aria-label="客诉证据网格"
+          emptyState={<WorkbenchEmpty message="暂无匹配客诉" />}
+          items={items.map(row => ({
+            ...visualAsset(row.evidenceMediaJson[0]),
+            id: String(row.id),
+            title: row.title,
+            subtitle: row.rmaCode,
+            statusLabel: statusLabels[row.status],
             metaFields: [
               { label: '严重级别', value: severityLabels[row.severity] + ' · ' + row.slaHours + 'h' },
               { label: '归责定性', value: blameLabels[row.blameCategory] },
             ],
           }))}
           onOpenPreview={asset => {
-            const row = rows.find(candidate => String(candidate.id) === asset.id);
-            if (row) open(row);
-          }} />}
-    {pagination}
-  </>;
+            const row = items.find(candidate => String(candidate.id) === asset.id);
+            if (row) ctx.onOpen(row);
+          }}
+        />
+      ),
+    }}
+    activeId={activeId}
+    onActiveIdChange={id => {
+      if (!id) return;
+      const row = rows.find(candidate => String(candidate.id) === id);
+      if (row) open(row);
+    }}
+    loading={loading}
+    loadingMessage="正在加载客诉…"
+    error={error || undefined}
+    onRetry={reload}
+    emptyTitle="暂无匹配客诉"
+  />;
 }
 
 function BoardGroup({ status, open, revision }: { status: QmsRmaCase['status']; open: OpenCase; revision: number }) {
@@ -178,7 +237,7 @@ export function RmaPage({ roleLabel = DEFAULT_QMS_ROLE_LABEL, capabilities = EMP
       </>} />
     {feedback && <div role="status">{feedback}</div>}
     <WorkbenchTabs<typeof tabs[number]['key']> label="客诉客退视图" items={tabs} value={tab} onChange={setTab} />
-    {tab === 'ledger' ? <Ledger open={setTarget} revision={revision} />
+    {tab === 'ledger' ? <Ledger open={setTarget} revision={revision} activeId={target && target !== 'create' ? String(target.id) : null} />
       : <div className="qms-rma-board">{lanes.map(([title, states]) =>
           <section className="qms-section-box" key={title}>
             <h2 className="qms-section-title">{title}</h2>

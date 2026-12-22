@@ -104,9 +104,9 @@ describe('客诉客退', () => {
     const { requests } = mount();
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['客诉台账', '拆检看板']);
     await screen.findByText(sample.title);
-    change('搜索客诉', '外壳');
+    change('搜索客诉台账', '外壳');
     await waitFor(() => expect(requests.mock.calls.some(([url]) => url.includes('keyword=' + encodeURIComponent('外壳')))).toBe(true));
-    fireEvent.click(screen.getByRole('radio', { name: '网格视图' }));
+    fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }));
     const grid = await screen.findByRole('list', { name: '客诉证据网格' });
     expect(grid.querySelector('[data-slot="encrypted-fallback-card"][data-state="encrypted"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: '列表视图' }));
@@ -199,5 +199,177 @@ describe('客诉客退', () => {
       expect(dialog.queryByRole('button', { name })).toBeNull();
     }
     expect((dialog.getByLabelText('拆检记录') as HTMLTextAreaElement).readOnly).toBe(true);
+  });
+
+  it('服务端分页保留记录 ID 与总数，翻页 page=1 -> page=2 不二次切片', async () => {
+    const allItems: QmsRmaCase[] = Array.from({ length: 25 }, (_, index) => ({
+      ...sample,
+      id: 101 + index,
+      rmaCode: `RMA-${101 + index}`,
+      title: `客诉项-${101 + index}`,
+    }));
+    const listUrls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      listUrls.push(url);
+      const query = url.split('?')[1] ?? '';
+      const params = new URLSearchParams(query);
+      const page = Number(params.get('page') ?? '1');
+      const pageSize = Number(params.get('pageSize') ?? '20');
+      const slice = allItems.slice((page - 1) * pageSize, page * pageSize);
+      return Response.json({ data: { items: slice, total: allItems.length, page, pageSize } });
+    }));
+    render(<RmaPage capabilities={computeQmsCapabilities(['qms_admin'])} />);
+    await screen.findByText('客诉项-101');
+    expect(screen.getByText('25 项')).toBeTruthy();
+    const table1 = screen.getByRole('table', { name: '客诉台账' });
+    const idsPage1 = Array.from(table1.querySelectorAll<HTMLElement>('[data-record-id]')).map(el => el.dataset.recordId);
+    expect(idsPage1).toEqual(allItems.slice(0, 20).map(item => String(item.id)));
+    expect(screen.queryByText('客诉项-121')).toBeNull();
+
+    fireEvent.click(button('下一页'));
+    await screen.findByText('客诉项-121');
+    const page2Call = listUrls.find(url => url.includes('page=2') && url.includes('pageSize=20'));
+    expect(page2Call).toBeTruthy();
+    const table2 = screen.getByRole('table', { name: '客诉台账' });
+    const idsPage2 = Array.from(table2.querySelectorAll<HTMLElement>('[data-record-id]')).map(el => el.dataset.recordId);
+    expect(idsPage2).toEqual(allItems.slice(20, 25).map(item => String(item.id)));
+    expect(screen.getByText('25 项')).toBeTruthy();
+  });
+
+  it('服务端单值分面筛选（severity/blameCategory/status）与重置', async () => {
+    const seenParams: URLSearchParams[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const params = new URLSearchParams(url.split('?')[1] ?? '');
+      seenParams.push(params);
+      return Response.json({ data: { items: [sample], total: 1, page: 1, pageSize: 20 } });
+    }));
+    render(<RmaPage capabilities={computeQmsCapabilities(['qms_admin'])} />);
+    await screen.findByText(sample.title);
+
+    // Select severity = ex_safety, then select a second severity = batch_failure -> must normalize to single latest value
+    fireEvent.click(screen.getByRole('button', { name: /^严重级别/ }));
+    fireEvent.click(await screen.findByRole('option', { name: '防爆安全' }));
+    await waitFor(() => {
+      const last = seenParams.at(-1);
+      expect(last?.get('severity')).toBe('ex_safety');
+      expect(last?.get('page')).toBe('1');
+    });
+    fireEvent.click(screen.getByRole('option', { name: '批量失效' }));
+    await waitFor(() => {
+      const last = seenParams.at(-1);
+      expect(last?.get('severity')).toBe('batch_failure');
+      expect(last?.get('severity')).not.toContain(',');
+      expect(last?.get('page')).toBe('1');
+    });
+
+    // Select blameCategory = design_defect
+    fireEvent.click(screen.getByRole('button', { name: /^归责定性/ }));
+    fireEvent.click(await screen.findByRole('option', { name: '设计缺陷' }));
+    await waitFor(() => {
+      const last = seenParams.at(-1);
+      expect(last?.get('severity')).toBe('batch_failure');
+      expect(last?.get('blameCategory')).toBe('design_defect');
+      expect(last?.get('page')).toBe('1');
+    });
+
+    // Select status = teardown
+    fireEvent.click(screen.getByRole('button', { name: /^状态/ }));
+    fireEvent.click(await screen.findByRole('option', { name: '拆检分析' }));
+    await waitFor(() => {
+      const last = seenParams.at(-1);
+      expect(last?.get('severity')).toBe('batch_failure');
+      expect(last?.get('blameCategory')).toBe('design_defect');
+      expect(last?.get('status')).toBe('teardown');
+      expect(last?.get('page')).toBe('1');
+    });
+
+    // Reset all filters
+    fireEvent.click(button('重置'));
+    await waitFor(() => {
+      const last = seenParams.at(-1);
+      expect(last?.get('severity')).toBeNull();
+      expect(last?.get('blameCategory')).toBeNull();
+      expect(last?.get('status')).toBeNull();
+      expect(last?.get('page')).toBe('1');
+    });
+  });
+
+  it('快速连续搜索 A -> B 时中止旧请求且迟到响应不覆盖新结果', async () => {
+    let signalA: AbortSignal | undefined;
+    let resolveA!: (res: Response) => void;
+    const caseA: QmsRmaCase = { ...sample, id: 901, rmaCode: 'RMA-901', title: '迟到的A结果' };
+    const caseB: QmsRmaCase = { ...sample, id: 902, rmaCode: 'RMA-902', title: '搜索B命中' };
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      const params = new URLSearchParams(url.split('?')[1] ?? '');
+      const keyword = params.get('keyword');
+      if (keyword === 'A') {
+        signalA = init?.signal ?? undefined;
+        return new Promise<Response>(resolve => { resolveA = resolve; });
+      }
+      if (keyword === 'B') {
+        return Promise.resolve(Response.json({ data: { items: [caseB], total: 1, page: 1, pageSize: 20 } }));
+      }
+      return Promise.resolve(Response.json({ data: { items: [sample], total: 1, page: 1, pageSize: 20 } }));
+    }));
+    render(<RmaPage capabilities={computeQmsCapabilities(['qms_admin'])} />);
+    await screen.findByText(sample.title);
+
+    change('搜索客诉台账', 'A');
+    await waitFor(() => expect(signalA).toBeDefined());
+    expect(signalA?.aborted).toBe(false);
+
+    change('搜索客诉台账', 'B');
+    await waitFor(() => expect(signalA?.aborted).toBe(true));
+    await screen.findByText('搜索B命中');
+
+    resolveA(Response.json({ data: { items: [caseA], total: 1, page: 1, pageSize: 20 } }));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(screen.getByText('搜索B命中')).toBeTruthy();
+    expect(screen.queryByText('迟到的A结果')).toBeNull();
+  });
+
+  it('请求失败展示错误提示并支持点击重试恢复', async () => {
+    let attempts = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return Response.json({ error: { code: 'SERVER_ERROR', message: '客诉服务暂时异常' } }, { status: 500 });
+      }
+      return Response.json({ data: { items: [sample], total: 1, page: 1, pageSize: 20 } });
+    }));
+    render(<RmaPage capabilities={computeQmsCapabilities(['qms_admin'])} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('客诉服务暂时异常');
+
+    fireEvent.click(button('重试'));
+    await screen.findByText(sample.title);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(attempts).toBe(2);
+  });
+
+  it('表格无嵌套 button，缩略图 onError 正常降级为 EncryptedFallbackCard', async () => {
+    const unlocked: QmsRmaCase = {
+      ...sample,
+      id: 42,
+      rmaCode: 'RMA-42',
+      title: '外观划痕',
+      evidenceMediaJson: [{ id: 'img-1', kind: 'image', title: '外观照片', locked: false, previewDataUrl: image, capturedAt: now }],
+    };
+    vi.stubGlobal('fetch', vi.fn(async () =>
+      Response.json({ data: { items: [unlocked], total: 1, page: 1, pageSize: 20 } }),
+    ));
+    render(<RmaPage capabilities={computeQmsCapabilities(['qms_admin'])} />);
+    await screen.findByText('外观划痕');
+    const table = screen.getByRole('table', { name: '客诉台账' });
+    expect(table.querySelector('button button')).toBeNull();
+    expect(screen.getByRole('button', { name: 'RMA-42' })).toBeTruthy();
+
+    const previewBtn = screen.getByRole('button', { name: '查看证据 RMA-42' });
+    const img = within(previewBtn).getByRole('img', { name: '外观照片' });
+    fireEvent.error(img);
+    expect(within(previewBtn).queryByRole('img')).toBeNull();
+    const fallback = previewBtn.querySelector('[data-slot="encrypted-fallback-card"][data-state="unavailable"]');
+    expect(fallback).toBeTruthy();
+    expect(previewBtn.textContent).toContain('无预览');
   });
 });
