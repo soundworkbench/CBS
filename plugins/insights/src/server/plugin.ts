@@ -24,7 +24,7 @@ interface NativeActionContext {
 export interface ServerHost {
   resourceManager: {
     define(resource: { name: string; only: string[]; actions: Record<string, WorkbenchHandler> }): void;
-    use(middleware: typeof enforceNativeWriteBoundary, options: { tag: string }): void;
+    use(middleware: typeof enforceNativeWriteBoundary, options: { tag: string; after?: string; before?: string }): void;
   };
   acl: { allow(resource: string, actions: string[], strategy: 'loggedIn'): void };
 }
@@ -80,6 +80,13 @@ export class PluginInsightsWorkbenchServer extends Plugin {
     });
     for (const definition of INSIGHTS_COLLECTIONS) this.db.collection(definition);
     this.app.resourceManager.use(enforceNativeWriteBoundary, { tag: 'insights-native-write-boundary' });
+    // Return 401 before the host ACL turns anonymous requests into a generic 403.
+    this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName === WORKBENCH_RESOURCE && !ownerId(ctx.state)) {
+        return ctx.throw(401, 'authentication_required');
+      }
+      return next();
+    }, { tag: 'insights-authentication', after: 'auth', before: 'setCurrentRole' });
     const actions = createWorkbenchActions(new InsightsData(this.db), this.syncScheduler, this.app.resourceManager, process.env);
     const only = Object.keys(actions);
     this.app.resourceManager.define({ name: WORKBENCH_RESOURCE, only, actions });

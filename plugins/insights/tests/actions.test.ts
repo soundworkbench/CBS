@@ -23,13 +23,16 @@ import { shellProtocol } from './shell-protocol-fixture';
 type Values = Record<string, unknown>;
 type Name = keyof ReturnType<typeof createWorkbenchActions>;
 const root = { currentUser: { id: 11 }, currentRole: 'root' };
-const employee = { currentUser: { id: 42 }, currentRole: 'member' };
+const employee = { currentUser: { id: 42 }, currentRole: 'insights_reader' };
 const readActions = new Set<Name>(['overview', 'list', 'productImage', 'listNews', 'listFollows', 'listDigests']);
 const now = Date.now();
 const digestIssues = (response: unknown) => (response as { body: { data: { issues: DigestIssue[] } } }).body.data.issues;
 
 function fixture(manager: object = {}) {
   const db = new FakeDatabase();
+  db.roleGrants.set('11', ['root']);
+  db.roleGrants.set('42', ['insights_reader']);
+  db.roleGrants.set('43', ['insights_reader']);
   for (const collection of INSIGHTS_COLLECTIONS) db.collection(collection);
   const data = new InsightsData(db as unknown as NativeDatabase);
   const engineSync = vi.fn(async (section: string, _options?: { forceFullResync?: boolean; signal?: AbortSignal }) => ({
@@ -61,6 +64,7 @@ function fixture(manager: object = {}) {
     };
     let response: { status: number; error: string; headers: Headers } | undefined;
     await actions[name](ctx, async () => {}).catch((error: Error & { status: number }) => {
+      if (error.status === 401 || error.status === 403) expect(ctx.body).toBeNull();
       response = { status: error.status, error: error.message, headers: header };
     });
     return response ?? { status: 200, body: ctx.body, headers: header };
@@ -68,6 +72,94 @@ function fixture(manager: object = {}) {
   const rows = (name: string) => db.getCollection(name)?.model.rows.map(({ values }) => values);
   return { db, data, engineSync, scheduler, manager, fetcher, actions, seed, mirror, call, rows };
 }
+
+describe('live Insights role checks', () => {
+  const digest = { kind: 'daily', period: '2026-12-02' };
+  const sync = { sections: 'news' };
+
+  it.each([[], ['rd_viewer'], ['qms_viewer']].map(roles => ({ roles })))(
+    'denies all actions before validation or business reads for grants $roles', async ({ roles }) => {
+      const { actions, call, db, data, engineSync, fetcher } = fixture();
+      db.roleGrants.set('42', roles);
+      const overview = vi.spyOn(data, 'overview');
+      const state = { ...employee, currentRole: '__union__', currentRoles: [...roles, 'root', 'insights_reader'] };
+      for (const name of Object.keys(actions) as Name[]) {
+        await expect(call(name, {}, state)).resolves.toMatchObject({ status: 403, error: 'access_denied' });
+      }
+      expect(overview).not.toHaveBeenCalled();
+      expect(engineSync).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['insights_reader', 'insights_viewer'])('allows personal actions but denies management for %s', async role => {
+    const { call, db, engineSync, rows } = fixture();
+    db.roleGrants.set('42', ['member', role]);
+    const state = { ...employee, currentRole: role };
+    await expect(call('overview', {}, state)).resolves.toMatchObject({ status: 200, body: { data: { canSync: false } } });
+    await expect(call('toggleFollow', { target_type: 'keyword', target_key: '声学', label: '声学' }, state))
+      .resolves.toMatchObject({ status: 200, body: { data: { following: true } } });
+    expect(rows(FOLLOW_TABLE)).toMatchObject([{ user_id: '42' }]);
+    await expect(call('generateDigest', digest, state)).resolves.toMatchObject({ status: 403 });
+    await expect(call('syncNow', sync, state)).resolves.toMatchObject({ status: 403 });
+    expect(engineSync).not.toHaveBeenCalled();
+    expect(rows(DIGEST_TABLE)).toEqual([]);
+  });
+
+  it.each(['root', 'admin', 'insights_admin'])('allows %s without a base role to generate and sync', async role => {
+    const { call, db, mirror } = fixture();
+    db.roleGrants.set('42', [role]);
+    const state = { ...employee, currentRole: role };
+    mirror('ins_news_items', 'news', { ...NEWS, publishedAt: '2026-12-02T09:00:00Z' });
+    await expect(call('generateDigest', digest, state)).resolves.toMatchObject({ status: 200, body: { data: { created: true } } });
+    await expect(call('syncNow', sync, state)).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('rechecks a stale union session before using cached pages, capabilities or management actions', async () => {
+    const { call, db } = fixture();
+    const state = { ...employee, currentRole: '__union__', currentRoles: ['member', 'admin', 'insights_reader'] };
+    db.roleGrants.set('42', ['member', 'admin', 'insights_reader']);
+    await expect(call('listDigests', {}, state)).resolves.toMatchObject({ body: { data: { canGenerate: true } } });
+    await expect(call('overview', {}, state)).resolves.toMatchObject({ body: { data: { canSync: true } } });
+    db.roleGrants.set('42', ['insights_reader']);
+    await expect(call('listDigests', {}, state)).resolves.toMatchObject({ body: { data: { canGenerate: false } } });
+    await expect(call('overview', {}, state)).resolves.toMatchObject({ body: { data: { canSync: false } } });
+    await expect(call('generateDigest', digest, state)).resolves.toMatchObject({ status: 403 });
+    await expect(call('syncNow', sync, state)).resolves.toMatchObject({ status: 403 });
+    db.roleGrants.delete('42');
+    await expect(call('listDigests', {}, state)).resolves.toMatchObject({ status: 403 });
+    await expect(call('overview', {}, state)).resolves.toMatchObject({ status: 403 });
+  });
+
+  it('narrows DB roles by explicit, union and API key scopes', async () => {
+    const { call, db } = fixture();
+    db.roleGrants.set('42', ['admin', 'insights_reader', 'rd_viewer']);
+    const admin = { ...employee, currentRole: 'admin', currentRoles: ['admin'] };
+    for (const state of [
+      { ...admin, currentRole: 'rd_viewer' },
+      { ...admin, currentRole: '__union__', currentRoles: ['rd_viewer'] },
+      { ...admin, authTokenRole: 'rd_viewer' },
+      { ...admin, authTokenRole: '__union__' },
+      { ...admin, isApiKey: true },
+      { currentUser: employee.currentUser },
+    ]) {
+      await expect(call('overview', {}, state)).resolves.toMatchObject({ status: 403 });
+    }
+    const reader = { ...admin, authTokenRole: 'insights_reader' };
+    await expect(call('overview', {}, reader)).resolves.toMatchObject({ status: 200, body: { data: { canSync: false } } });
+    await expect(call('syncNow', sync, reader)).resolves.toMatchObject({ status: 403 });
+    await expect(call('generateDigest', digest, reader)).resolves.toMatchObject({ status: 403 });
+  });
+
+  it('fails closed when membership is unavailable without exposing lookup errors', async () => {
+    const { call, db } = fixture();
+    vi.spyOn(db, 'getRepository').mockReturnValueOnce(undefined).mockReturnValueOnce({
+      find: async () => { throw new Error('internal lookup detail'); },
+    });
+    await expect(call('overview', {}, root)).resolves.toMatchObject({ status: 403, error: 'access_denied' });
+    await expect(call('syncNow', sync, root)).resolves.toMatchObject({ status: 403, error: 'access_denied' });
+  });
+});
 
 describe('landing list cache', () => {
   afterEach(() => vi.useRealTimers());
@@ -125,6 +217,7 @@ describe('landing list cache', () => {
     await scheduler.run(['news']);
     await call('listNews');
     expect(reads).toHaveBeenCalledTimes(4);
+    db.roleGrants.set('42', ['insights_reader', 'admin']);
     await expect(call('listDigests', {}, { ...employee, currentRole: 'admin' }))
       .resolves.toMatchObject({ body: { data: { canGenerate: true } } });
     await expect(call('listDigests')).resolves.toMatchObject({ body: { data: { canGenerate: false } } });
@@ -599,7 +692,7 @@ describe('registered business actions', () => {
   });
 
   it('requires a host login, scopes sync to active administrator roles and enforces HTTP methods', async () => {
-    const { call, actions } = fixture();
+    const { call, actions, db } = fixture();
     expect(Object.keys(actions)).toHaveLength(12);
     for (const name of Object.keys(actions) as Name[]) {
       const response = await call(name, {}, {});
@@ -609,6 +702,7 @@ describe('registered business actions', () => {
     await expect(call('overview', {}, employee, 'POST')).resolves.toMatchObject({ status: 405 });
     await expect(call('syncNow', { sections: 'news' }, employee)).resolves.toMatchObject({ status: 403 });
     await expect(call('syncNow', { sections: ['people'] }, root)).resolves.toMatchObject({ status: 400 });
+    db.roleGrants.set('42', ['insights_reader', 'admin']);
     await expect(call('syncNow', { sections: 'news' }, { ...employee, currentRole: 'admin' })).resolves.toMatchObject({ status: 200 });
   });
 
@@ -1237,13 +1331,17 @@ describe('registered business actions', () => {
 
   it('shares a manual and scheduled lock and returns only sanitized per-section statistics', async () => {
     const { call, engineSync, scheduler } = fixture();
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => { signalStarted = resolve; });
     let release!: () => void;
     const paused = new Promise<void>((resolve) => { release = resolve; });
     engineSync.mockImplementationOnce(async (section) => {
+      signalStarted();
       await paused;
       return { section, mode: 'incremental', asOf: PROJECTION, created: 1, deleted: 1, updated: 1, skipped: 0, writes: 3 };
     }).mockRejectedValueOnce(new Error(TOKEN));
     const work = call('syncNow', { sections: ['news', 'tenders', 'news'], forceFullResync: true }, root);
+    await started;
     await expect(scheduler.run(['products'])).resolves.toBeNull();
     await expect(call('syncNow', { section: 'news' }, root)).resolves.toMatchObject({ status: 409 });
     release();
@@ -2043,7 +2141,7 @@ it.skipIf(!upstreamOntology)('uses the real NocoBase resource and ontology-core 
   manager.use(acl.middleware(), { tag: 'acl' });
   const { db, mirror, seed, call, rows } = fixture(manager);
   db.roleGrants.set('11', ['root']);
-  db.roleGrants.set('42', ['member']);
+  db.roleGrants.set('42', ['member', 'insights_reader']);
 
   const tender = {
     action: 'tender_to_opportunity', sourceId: TENDER.id,

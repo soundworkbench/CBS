@@ -1,4 +1,6 @@
 import { urnPrefix } from './organization';
+import type { RoleState } from '../../../workbench-shell/src/server/roles';
+import { insightsAccess } from './roles';
 import { exhibitionCalendar } from './exhibitions';
 import { marketCatalog, marketTrends } from './markets';
 import { z } from 'zod';
@@ -18,7 +20,7 @@ import {
 } from './workbench-data';
 
 export const WORKBENCH_RESOURCE = 'insightsWorkbench';
-type State = { currentUser?: { id?: unknown }; currentRole?: unknown; currentRoles?: unknown };
+type State = RoleState & { currentUser?: { id?: unknown } };
 export interface ActionContext {
   state?: State;
   action?: { params?: { values?: unknown } };
@@ -34,12 +36,6 @@ export function ownerId(state?: State) {
   const id = state?.currentUser?.id;
   if (typeof id !== 'string' && typeof id !== 'number') return null;
   return /^[1-9]\d{0,18}$/.test(String(id)) ? String(id) : null;
-}
-
-function canSync(state?: State) {
-  const roles = state?.currentRole === '__union__' && Array.isArray(state.currentRoles)
-    ? state.currentRoles : [state?.currentRole];
-  return roles.some((role) => role === 'root' || role === 'admin');
 }
 
 const syncInput = z.object({
@@ -60,22 +56,23 @@ export function createWorkbenchActions(
 ) {
   const pages = createLandingCache(data, sync);
   function action<Input extends object>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>,
-    run: (input: Input, user: string, ctx: ActionContext) => Promise<unknown>,
+    run: (input: Input, user: string, ctx: ActionContext, admin: boolean) => Promise<unknown>,
     options: { admin?: boolean; binary?: boolean; landing?: LandingAction } = {},
   ): WorkbenchHandler {
     return async (ctx, next) => {
       ctx.set('Cache-Control', 'private, no-store');
       const user = ownerId(ctx.state);
       if (!user) return ctx.throw(401, 'authentication_required');
-      if (options.admin && !canSync(ctx.state)) ctx.throw(403, 'sync_role_required');
+      const access = await insightsAccess(data.db, user, ctx.state);
+      if (!access || (options.admin && !access.admin)) return ctx.throw(403, 'access_denied');
       if (ctx.request.method !== method) ctx.throw(405, 'method_not_allowed');
       const raw = method === 'POST' ? ctx.action?.params?.values ?? {} : ctx.request.query ?? {};
       const parsed = schema.safeParse(raw);
       if (!parsed.success) return ctx.throw(400, 'invalid_parameters');
       try {
-        const load = () => run(parsed.data, user, ctx);
+        const load = () => run(parsed.data, user, ctx, access.admin);
         const result = await (method === 'GET' && options.landing
-          ? pages.read(options.landing, parsed.data, user, canSync(ctx.state), load) : load());
+          ? pages.read(options.landing, parsed.data, user, access.admin, load) : load());
         if (method === 'POST') {
           pages.clear();
           data.invalidateOverview(user);
@@ -93,8 +90,8 @@ export function createWorkbenchActions(
   }
 
   return {
-    overview: action('GET', z.object({}).strict(), async (_, user, ctx) => ({
-      ...await data.overview(user, sync), canSync: canSync(ctx.state),
+    overview: action('GET', z.object({}).strict(), async (_, user, _ctx, admin) => ({
+      ...await data.overview(user, sync), canSync: admin,
     })),
     list: action('GET', z.preprocess((value) => {
       if (value && typeof value === 'object' && 'compare' in value && typeof value.compare === 'string') {
@@ -118,7 +115,7 @@ export function createWorkbenchActions(
     listNews: action('GET', newsInput, (input, user) => listNews(data, user, input), { landing: 'listNews' }),
     listFollows: action('GET', z.object({}).strict(), (_, user) => listFollows(data, user)),
     batchFollow: action('POST', batchFollowInput, (input, user) => batchFollow(data, user, input)),
-    listDigests: action('GET', listDigestsInput, (input, _, ctx) => listDigests(data, input, canSync(ctx.state)),
+    listDigests: action('GET', listDigestsInput, (input, _, _ctx, admin) => listDigests(data, input, admin),
       { landing: 'listDigests' }),
     generateDigest: action('POST', generateDigestInput, (input, user) => generateDigest(data, user, input), { admin: true }),
     syncNow: action('POST', syncInput, async ({ sections, section, forceFullResync }) => {
