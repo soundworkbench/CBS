@@ -38,6 +38,7 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
     id INTEGER PRIMARY KEY, identifier_type TEXT NOT NULL, identifier_value TEXT UNIQUE NOT NULL, default_role TEXT NOT NULL,
     status TEXT NOT NULL,lock_version INTEGER NOT NULL, updated_by_user_id INTEGER,updated_at TEXT,created_at TEXT)`);
   const grants = (id: string) => sql.prepare('SELECT * FROM rolesUsers WHERE userId=? ORDER BY roleName').all(id);
+  const grantPages: SQLInputValue[][] = [];
   const definitions = new Map<string, Field[]>();
   const db = {
     collection({ name, fields }: { name: string; fields: Field[] }) {
@@ -58,7 +59,13 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
         ['admin', 'root', 'member', 'rd_viewer', 'planning_reader', 'qms_admin', 'insights_reader', 'hub_editor', 'crm_sales']
           .map(name => ({ name, title: name, config: 'hidden' })) } };
       if (name === 'rolesUsers') return { model: {
-        findAll: async ({ where }: { where?: Grant }) => where ? grants(where.userId) : sql.prepare('SELECT * FROM rolesUsers').all(),
+        async findAll({ where }: { where?: { userId: string | SQLInputValue[] } }) {
+          if (!where) return sql.prepare('SELECT * FROM rolesUsers').all();
+          if (!Array.isArray(where.userId)) return grants(where.userId);
+          grantPages.push(where.userId);
+          const placeholders = where.userId.map(() => '?').join(',');
+          return sql.prepare(`SELECT userId, roleName FROM rolesUsers WHERE userId IN (${placeholders})`).all(...where.userId);
+        },
         async create(row: Grant, opts: object) {
           expect(opts).toHaveProperty('transaction');
           sql.prepare('INSERT INTO rolesUsers VALUES(?,?,?)').run(row.userId, row.roleName, Number(row.default));
@@ -136,7 +143,7 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
     return ctx;
   }
   const logs = () => sql.prepare('SELECT * FROM sw_governance_audit_logs ORDER BY id').all();
-  return { sql, app, db, allow, handlers, guard, context, call, rpc, grants, logs, definitions };
+  return { sql, app, db, allow, handlers, guard, context, call, rpc, grants, grantPages, logs, definitions };
 }
 
 describe('admin center', () => {
@@ -236,6 +243,90 @@ describe('admin center', () => {
     expect(JSON.stringify([roles, members])).not.toMatch(/hidden|password|token|secret/i);
     expect(await call('adminListMembers', { limit: 1, offset: 3 })).toMatchObject({ total: 4, items: [{ active: false }] });
     await expect(call('adminListMembers', { limit: -1 })).rejects.toThrow('400');
+  });
+
+  it('counts users once and loads only grants for the requested stable page', async () => {
+    const { call, sql, db, grantPages } = await fixture();
+    sql.exec("INSERT INTO users VALUES (10,'last',NULL,'active'); INSERT INTO rolesUsers VALUES (10,'member',1)");
+    const query = vi.spyOn(db.sequelize, 'query');
+    const listPage = (offset: number) => call<{ total: number; items: { id: string }[] }>('adminListMembers', { limit: 3, offset });
+    const first = await listPage(0);
+    const last = await listPage(3);
+    expect(first.total).toBe(5);
+    expect(last.total).toBe(5);
+    expect([...first.items, ...last.items].map(item => item.id)).toEqual(['1', '2', '3', '4', '10']);
+    expect(first.items[1]).toMatchObject({ roles: ['admin', 'member'] });
+    expect(last.items[1]).toMatchObject({ nickname: '', roles: ['member'] });
+    expect(await listPage(5)).toEqual({ total: 5, items: [] });
+    expect(grantPages).toEqual([[1, 2, 3], [4, 10]]);
+    const statements = query.mock.calls.map(([sql]) => sql);
+    expect(statements.some(sql => sql.includes('COUNT(*) AS total'))).toBe(true);
+    expect(statements.some(sql => sql.includes('ORDER BY u."id" ASC LIMIT 3 OFFSET 3'))).toBe(true);
+  });
+
+  it('matches literal keywords in ids, usernames and nicknames and can select only roleless accounts', async () => {
+    const { call, sql, grantPages } = await fixture();
+    const members = (input: object) => call('adminListMembers', input);
+    sql.exec("UPDATE users SET nickname='Tag!%_A' WHERE id=2");
+    for (const keyword of ['  SeCoNd ', 'tag!%_', '2']) {
+      expect(await members({ keyword })).toMatchObject({ total: 1, items: [{ id: '2' }] });
+    }
+    expect(await members({ keyword: 'tag!%_b' })).toEqual({ total: 0, items: [] });
+    expect(await members({ keyword: '%_' })).toMatchObject({ total: 1, items: [{ id: '2' }] });
+    expect(await members({ withoutRoles: 'true' })).toEqual({ total: 1, items: [
+      { id: '4', username: 'fourth', nickname: 'Four', active: false, roles: [], domains: [] },
+    ] });
+    expect(await members({ withoutRoles: true, domain: 'hub' })).toEqual({ total: 0, items: [] });
+    expect(grantPages).toEqual([[2], [2], [2], [2], [4]]);
+    expect(await members({ withoutRoles: 'false' })).toMatchObject({ total: 4 });
+  });
+
+  it('filters by registered and inferred domains independently of the exact role', async () => {
+    const { app, call, sql } = await fixture();
+    serverWorkbenchRegistry(app).register({
+      id: 'crm', shortName: 'CRM', group: 'strategy', basePath: '/crm', menus: [], requiredRoles: ['member'],
+    });
+    sql.exec("INSERT INTO rolesUsers VALUES (1,'doc_control',0),(2,'plm_admin',0),(3,'crm_reader',0),(3,'ontology_reader',0)");
+    const members = async (domain: string, role?: string) => {
+      const page = await call<{ total: number; items: { id: string }[] }>('adminListMembers', { domain, role });
+      expect(page.total).toBe(page.items.length);
+      return page.items.map(item => item.id);
+    };
+    expect(await members('crm')).toEqual(['2', '3']);
+    expect(await members('crm', 'admin')).toEqual(['2']);
+    expect(await members('rd')).toEqual(['1', '2', '3']);
+    expect(await members('platform')).toEqual(['1', '2', '3']);
+    expect(await members('system')).toEqual(['2']);
+    expect(await members('hub')).toEqual(['1', '2', '3']);
+    expect(await members('planning', 'member')).toEqual([]);
+  });
+
+  it('uses host table and column mappings and excludes soft-deleted users and grants before counting', async () => {
+    const { db, sql, call } = await fixture();
+    sql.exec(`
+      CREATE VIEW directory AS SELECT id, username AS login, nickname, status,
+        CASE WHEN id=1 THEN 1 END AS deleted_at FROM users;
+      CREATE VIEW assignments AS SELECT userId AS uid, roleName AS role,
+        CASE WHEN userId=2 THEN 1 END AS deleted_at FROM rolesUsers;
+    `);
+    const collection = db.getCollection.bind(db);
+    vi.spyOn(db, 'getCollection').mockImplementation(name => {
+      const result = collection(name);
+      if (name === 'users' || name === 'rolesUsers') {
+        Object.assign(result.model, {
+          getTableName: () => ({ schema: 'main', tableName: name === 'users' ? 'directory' : 'assignments' }),
+          options: { paranoid: true }, rawAttributes: {
+            status: {}, username: { field: 'login' }, deletedAt: { field: 'deleted_at' },
+            userId: { field: 'uid' }, roleName: { field: 'role' },
+          },
+        });
+      }
+      return result;
+    });
+    expect(await call('adminListMembers', { domain: 'hub', keyword: 'ir' })).toMatchObject({
+      total: 1, items: [{ id: '3', username: 'third' }],
+    });
+    expect(await call('adminListMembers', { domain: 'platform' })).toEqual({ total: 0, items: [] });
   });
 
   it('applies only grant deltas, preserves a default and checks optimistic conflicts', async () => {

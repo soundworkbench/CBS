@@ -147,6 +147,28 @@ export async function searchTables(
   return batches.flat();
 }
 
+const conflictAssignee = new WeakMap<object, boolean>();
+
+async function hasConflictAssignee(db: SearchDatabase) {
+  const cached = conflictAssignee.get(db);
+  if (cached !== undefined) return cached;
+  try {
+    const rows = await db.sequelize.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'ont_entity_conflict_queue'
+          AND column_name = 'assignee_user_id' LIMIT 1`,
+      { type: 'SELECT' },
+    );
+    if (Array.isArray(rows) && (rows.length === 0 || (rows.length === 1 && rows[0]?.column_name === 'assignee_user_id'))) {
+      conflictAssignee.set(db, rows.length === 1);
+      return rows.length === 1;
+    }
+  } catch {
+    // Hosts without catalog access still need the scoped query and its 42703 fallback.
+  }
+  return true;
+}
+
 export async function pendingTables(
   db: SearchDatabase, domains: readonly WorkbenchDomain[], roles: string[], userId?: string,
 ): Promise<ShellPendingItem[]> {
@@ -156,7 +178,7 @@ export async function pendingTables(
     WHERE state IN ('new', 'ack', 'assigned')`;
   const scopedUserId = userId?.trim();
   let rows: Record<string, unknown>[];
-  if (scopedUserId) {
+  if (scopedUserId && await hasConflictAssignee(db)) {
     try {
       rows = await db.sequelize.query(
         `SELECT COUNT(*)::text AS count FROM ont_entity_conflict_queue
@@ -167,6 +189,7 @@ export async function pendingTables(
     } catch (error) {
       if (missingTable(error)) return [];
       if (!missingColumn(error)) throw error;
+      conflictAssignee.set(db, false);
       rows = await select(db, unscopedSql);
     }
   } else {

@@ -13,20 +13,27 @@ export const page = z.object({
 export const search = page.extend({ keyword: z.string().trim().max(100).optional() });
 const domains = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'crm', 'system'] as const;
 const roleName = z.string().trim().min(1).max(128);
-const memberQuery = search.extend({ role: roleName.optional(), domain: z.enum(domains).optional() }).strict();
+const memberQuery = search.extend({
+  role: roleName.optional(), domain: z.enum(domains).optional(),
+  withoutRoles: z.union([z.boolean(), z.enum(['true', 'false']).transform(value => value === 'true')]).optional(),
+}).strict();
 const roles = z.array(roleName).max(200).refine(names => new Set(names).size === names.length);
 const change = z.object({
   userId: id, roles: roles.optional(), grant: roles.optional(), revoke: roles.optional(), expectedRoles: roles.optional(),
 }).strict().refine(input => input.roles ? !input.grant && !input.revoke : !!(input.grant?.length || input.revoke?.length));
 
-export function privileged(name: string) {
-  return name === 'root' || name === 'admin';
-}
+const privilegedRoles = ['root', 'admin'];
+export const privileged = (name: string) => privilegedRoles.includes(name);
+
+// Both the SQL filter and the displayed domains use these same case-sensitive rules.
+const domainRules = domains.filter(domain => domain !== 'system').map(domain => ({
+  domain,
+  names: [domain, ...(domain === 'platform' ? privilegedRoles : domain === 'rd' ? ['plm_admin', 'doc_control'] : [])],
+  prefixes: domain === 'platform' ? ['platform_', 'ontology_'] : [domain + '_'],
+}));
 
 function domainFor(name: string) {
-  if (privileged(name) || name.startsWith('ontology_')) return 'platform';
-  if (name === 'plm_admin' || name === 'doc_control') return 'rd';
-  return domains.find(domain => name === domain || name.startsWith(domain + '_')) ?? 'system';
+  return domainRules.find(rule => rule.names.includes(name) || rule.prefixes.some(prefix => name.startsWith(prefix)))?.domain ?? 'system';
 }
 
 interface User {
@@ -41,7 +48,9 @@ interface User {
 }
 interface Grant { userId: string | number; roleName: string; default: boolean }
 interface Model<Row> {
-  rawAttributes?: Record<string, unknown>;
+  rawAttributes?: Record<string, { field?: string }>;
+  getTableName?(): string | { schema?: string; tableName: string };
+  options?: { paranoid?: boolean; deletedAt?: string };
   findAll(options: object): Promise<Row[]>;
   create(values: Row, options: object): Promise<unknown>;
   destroy(options: object): Promise<number>;
@@ -51,6 +60,29 @@ interface Models {
   users: User;
   roles: { name: string; title?: string };
   rolesUsers: Grant;
+}
+
+const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+
+function source<Row>(table: Model<Row>, fallback: string, alias: string) {
+  const name = table.getTableName?.() ?? fallback;
+  const path = typeof name === 'string' ? quote(name) : (name.schema ? quote(name.schema) + '.' : '') + quote(name.tableName);
+  const column = (key: string) => alias + '.' + quote(table.rawAttributes?.[key]?.field ?? key);
+  const live = table.options?.paranoid ? [column(table.options.deletedAt || 'deletedAt') + ' IS NULL'] : [];
+  return { from: path + ' ' + alias, column, live };
+}
+
+function domainFilter(domain: typeof domains[number], column: string, required: readonly string[] | undefined,
+  param: (value: string) => string) {
+  // An open registration covers every user with at least one grant.
+  if (required && !required.length) return 'TRUE';
+  const rules = domainRules.filter(rule => domain === 'system' || rule.domain === domain);
+  const conditions = rules.flatMap(rule => [
+    `${column} IN (${rule.names.map(param).join(', ')})`,
+    ...rule.prefixes.map(prefix => `substr(${column}, 1, ${prefix.length}) = ${param(prefix)}`),
+  ]);
+  const inferred = (domain === 'system' ? 'NOT ' : '') + '(' + conditions.join(' OR ') + ')';
+  return required ? `(${inferred} OR ${column} IN (${required.map(param).join(', ')}))` : inferred;
 }
 
 export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
@@ -68,21 +100,29 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
     return { items, groups: Object.fromEntries(domains.map(d => [d, items.filter(item => item.domain === d)])) };
   }
 
-  async function users(forDrift = false) {
-    const table = model('users');
+  function userFields(table: Model<User>, forDrift = false) {
     const optional = ['status', 'disabled', 'isActive', 'is_active'].filter(key => table.rawAttributes?.[key]);
     if (forDrift && table.rawAttributes?.email) optional.push('email');
-    const rows = await table.findAll({
-      attributes: ['id', 'username', 'nickname', ...optional], raw: true, order: [['id', 'ASC']],
-    });
-    return rows.map(row => ({
+    return ['id', 'username', 'nickname', ...optional];
+  }
+
+  function member(row: User, forDrift = false) {
+    return {
       ...(forDrift ? { email: row.email } : {}),
       id: String(row.id), username: row.username ?? '', nickname: row.nickname ?? '',
       active: !row.disabled && row.isActive !== false && row.is_active !== false &&
         !['disabled', 'locked', 'inactive'].includes(String(row.status).toLowerCase()) &&
         (!forDrift || (row.isActive !== 0 && row.is_active !== 0 &&
           !['departed', 'terminated', 'resigned', 'left'].includes(String(row.status).toLowerCase()))),
-    }));
+    };
+  }
+
+  async function users(forDrift = false) {
+    const table = model('users');
+    const rows = await table.findAll({
+      attributes: userFields(table, forDrift), raw: true, order: [['id', 'ASC']],
+    });
+    return rows.map(row => member(row, forDrift));
   }
 
   const bindings = (transaction?: object, userId?: string) => model('rolesUsers').findAll({
@@ -91,26 +131,61 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
   });
 
   async function listMembers(input: unknown) {
-    const { keyword, role, domain, limit, offset } = memberQuery.parse(input);
+    const { keyword, role, domain, withoutRoles, limit, offset } = memberQuery.parse(input);
+    const registered = registry.getSnapshot().filter(isBusinessDomain);
+    const table = model('users');
+    const grants = model('rolesUsers');
+    const user = source(table, 'users', 'u');
+    const grant = source(grants, 'rolesUsers', 'g');
+    const bind: string[] = [];
+    const param = (value: string) => '$' + bind.push(value);
+    const filters = [...user.live];
+    if (keyword) {
+      const pattern = param('%' + keyword.toLowerCase().replace(/[!%_]/g, '!$&') + '%');
+      const fields = ['id', 'username', 'nickname'].map(key =>
+        `LOWER(CAST(${user.column(key)} AS TEXT)) LIKE ${pattern} ESCAPE '!'`);
+      filters.push('(' + fields.join(' OR ') + ')');
+    }
+    // Different grants may satisfy the role and domain. EXISTS keeps each user in the count once.
+    const exists = (condition: string) => {
+      const match = [`${grant.column('userId')} = ${user.column('id')}`, ...grant.live, condition];
+      return `EXISTS (SELECT 1 FROM ${grant.from} WHERE ${match.join(' AND ')})`;
+    };
+    if (withoutRoles) filters.push('NOT ' + exists('TRUE'));
+    if (role) filters.push(exists(`${grant.column('roleName')} = ${param(role)}`));
+    if (domain) {
+      const entry = registered.find(item => item.id === domain);
+      filters.push(exists(domainFilter(domain, grant.column('roleName'), entry ? entry.requiredRoles ?? [] : undefined, param)));
+    }
+    const from = 'FROM ' + user.from + (filters.length ? ' WHERE ' + filters.join(' AND ') : '');
+    const [count] = await db.sequelize.query('SELECT COUNT(*) AS total ' + from, { type: 'SELECT', bind });
+    const total = Number(count!.total);
+    if (offset >= total) return { items: [], total };
+    const fields = userFields(table).map(key => `${user.column(key)} AS ${quote(key)}`).join(', ');
+    const rows = await db.sequelize.query(
+      `SELECT ${fields} ${from} ORDER BY ${user.column('id')} ASC LIMIT ${limit} OFFSET ${offset}`,
+      { type: 'SELECT', bind },
+    );
+    if (!rows.length) return { items: [], total };
+    const pageGrants = await grants.findAll({
+      attributes: ['userId', 'roleName'], raw: true, where: { userId: rows.map(row => row.id) },
+    });
     const byUser = new Map<string, Set<string>>();
-    for (const row of await bindings()) {
+    for (const row of pageGrants) {
       const key = String(row.userId);
       if (!byUser.has(key)) byUser.set(key, new Set());
       byUser.get(key)!.add(row.roleName);
     }
-    const registered = registry.getSnapshot().filter(isBusinessDomain);
-    const items = (await users()).flatMap(user => {
+    const items = rows.map(row => {
+      const user = member(row as unknown as User);
       const assigned = [...byUser.get(user.id) ?? []].sort();
-      if (role && !assigned.includes(role)) return [];
-      if (keyword && ![user.id, user.nickname, user.username].some(s => s.toLowerCase().includes(keyword.toLowerCase()))) return [];
       const covered = new Set<string>(assigned.map(domainFor));
       for (const entry of registered) {
         if (assigned.length && (!entry.requiredRoles?.length || entry.requiredRoles.some(r => assigned.includes(r)))) covered.add(entry.id);
       }
-      if (domain && !covered.has(domain)) return [];
-      return [{ ...user, roles: assigned, domains: [...covered].sort() }];
+      return { ...user, roles: assigned, domains: [...covered].sort() };
     });
-    return { items: items.slice(offset, offset + limit), total: items.length };
+    return { items, total };
   }
 
   async function setRoles(actor: McpToolActor, input: unknown, transaction: object) {

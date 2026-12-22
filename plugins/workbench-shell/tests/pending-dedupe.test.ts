@@ -334,6 +334,7 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
   });
 
   it('passes { userId, roles } in server bootstrap and search and deduplicates cross-adapter rounds', async () => {
+    const metadata = vi.fn(async () => [{ column_name: 'assignee_user_id' }]);
     const query = vi.fn(async (sql: string, options: { bind?: readonly string[] }) => {
       if (sql.includes('ont_entity_conflict_queue')) {
         expect(sql).toContain('assignee_user_id');
@@ -343,7 +344,8 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
       return [];
     });
     const db = {
-      sequelize: { query },
+      sequelize: { query: (sql: string, options: { bind?: readonly string[] }) =>
+        sql.includes('information_schema.columns') ? metadata() : query(sql, options) },
       getRepository: () => ({ find: async () => [{ roleName: 'ontology_reviewer' }, { roleName: 'rd_member' }] }),
       collection: () => ({ model: { findByPk: vi.fn(async () => null), upsert: vi.fn(), sync: vi.fn() } }),
       getCollection: vi.fn(),
@@ -405,6 +407,7 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
     await actions.bootstrap!(cold, async () => undefined);
     expect(cold.body).toMatchObject({ data: { pending: { count: 0, items: [] } } });
     expect(rdPending).not.toHaveBeenCalled();
+    expect(metadata).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
     await actions.bootstrap!(ctx, async () => undefined);
     expect(rdPending).toHaveBeenCalledWith({ userId: '42', roles: ['ontology_reviewer', 'rd_member'] });
@@ -418,6 +421,7 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
     await actions.pending!(ctx, async () => undefined);
     expect(ctx.body).toEqual({ data: boot.pending });
     expect(rdPending).toHaveBeenCalledOnce();
+    expect(metadata).toHaveBeenCalledOnce();
     expect(query).toHaveBeenCalledOnce();
 
     await actions.search!(ctx, async () => undefined);
@@ -427,19 +431,54 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
     ]);
   });
 
-  it('pendingTables gracefully falls back when assignee_user_id column is absent (PG 42703)', async () => {
+  const platform = [{
+    id: 'platform',
+    shortName: '数智底座',
+    group: 'enabling' as const,
+    basePath: '/platform',
+    menus: [],
+  }];
+
+  it('probes the current PG schema once per database and never issues a missing-column SELECT', async () => {
+    function database(present: boolean) {
+      const query = vi.fn(async (sql: string, options: { bind?: readonly string[] }) => {
+        if (sql.includes('information_schema.columns')) return present ? [{ column_name: 'assignee_user_id' }] : [];
+        if (sql.includes('assignee_user_id')) {
+          if (!present) throw { code: '42703' };
+          return [{ count: options.bind?.[0] }];
+        }
+        return [{ count: '4' }];
+      });
+      return { sequelize: { query } };
+    }
+    const legacy = database(false);
+    const current = database(true);
+    for (const userId of ['1', '2']) {
+      expect(await pendingTables(legacy, platform, ['root'], userId)).toMatchObject([{ count: 4 }]);
+      expect(await pendingTables(current, platform, ['root'], userId)).toMatchObject([{ count: Number(userId) }]);
+    }
+    for (const db of [legacy, current]) {
+      const calls = db.sequelize.query.mock.calls.map(([sql]) => sql);
+      expect(calls).toHaveLength(3);
+      expect(calls[0]).toContain('information_schema.columns');
+      expect(calls[0]).toContain('table_schema = current_schema()');
+      expect(calls[0]).toContain("table_name = 'ont_entity_conflict_queue'");
+      expect(calls[0]).toContain("column_name = 'assignee_user_id' LIMIT 1");
+      expect(calls.slice(1).every(sql => sql.includes('assignee_user_id') === (db === current))).toBe(true);
+    }
+  });
+
+  it.each(['error', 'unexpected'])('pendingTables falls back on PG 42703 after a catalog %s', async mode => {
+    const metadata = vi.fn(async () => {
+      if (mode === 'error') throw new Error('Unsupported metadata');
+      return [{ count: '4' }];
+    });
     const query = vi.fn(async (sql: string) => {
       if (sql.includes('assignee_user_id')) throw { code: '42703' };
       return [{ count: '4' }];
     });
-    const domains = [{
-      id: 'platform',
-      shortName: '数智底座',
-      group: 'enabling' as const,
-      basePath: '/platform',
-      menus: [],
-    }];
-    const items = await pendingTables({ sequelize: { query } }, domains, ['ontology_steward'], 'u-7');
+    const db = { sequelize: { query: (sql: string) => sql.includes('information_schema.columns') ? metadata() : query(sql) } };
+    const items = await pendingTables(db, platform, ['ontology_steward'], 'u-7');
     expect(query).toHaveBeenCalledTimes(2);
     expect(items).toEqual([
       expect.objectContaining({
@@ -448,6 +487,10 @@ describe('actor-scoped adapters and platform conflict scoping', () => {
         dedupeKey: 'platform:ontology-conflicts',
       }),
     ]);
+    expect(await pendingTables(db, platform, ['ontology_steward'], 'u-8')).toEqual(items);
+    expect(metadata).toHaveBeenCalledOnce();
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(query.mock.calls[2]![0]).not.toContain('assignee_user_id');
   });
 
   it('adapterPending and adapterResults preserve AbortSignal in arg 2 and pass actor context in arg 3', async () => {
