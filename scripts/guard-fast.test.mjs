@@ -1,10 +1,73 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSource, checkUiStandardsDoc, csTokenBaseline, uiGuardBaseline } from './guard-fast.mjs';
+import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
 const file = 'plugins/rd/src/Page.tsx';
+const crmSchema = 'plugins/crm/src/server/collections.ts';
+
+test('current repository passes the guard with at most eight legacy tables and one Select stylesheet', () => {
+  const tables = Object.values(wheelBaseline.tables).flatMap(entries => Object.keys(entries));
+  assert.ok(tables.length <= 8);
+  assert.equal(new Set(tables).size, tables.length);
+  assert.ok(wheelBaseline.selectCss.length <= 1);
+  for (const path of wheelBaseline.selectCss) assert.equal(path, 'plugins/rd/src/client/styles/select.css');
+  assert.doesNotThrow(() => guard());
+});
+
+for (const name of ['crm_audit_logs', 'crm_allowlist', 'crm_mcp_api_keys']) {
+  test('new plugin cannot declare ' + name + ' via SQL or collection metadata', () => {
+    for (const [path, source] of [
+      [crmSchema, 'db.query(`CREATE TABLE IF NOT EXISTS "' + name + '" (id int)`)'],
+      [crmSchema, "defineCollection({ name: '" + name + "', fields: [] })"],
+      [crmSchema, 'export default { "tableName": `' + name + '` }'],
+      ['plugins/crm/src/server/schema.sql', 'create table\n public.`' + name + '` (id int)'],
+      ['plugins/crm/src/server/schema.json', JSON.stringify({ name })],
+    ]) {
+      const hits = checkSource(path, source);
+      assert.equal(hits.length, 1, source);
+      assert.ok(hits[0].includes(name));
+      assert.match(hits[0], /workbench-shell.*sw_governance_audit_logs.*sw_mcp_api_keys.*NocoBase 原生角色权限/);
+    }
+  });
+}
+
+test('legacy table allowances apply only to their original file, name and declaration count', () => {
+  const owner = 'plugins/rd/src/server/access-control/collections.ts';
+  const existing = "defineCollection({ name: 'rd_access_audit_logs' });";
+  assert.deepEqual(checkSource(owner, existing), []);
+  assert.deepEqual(checkSource(owner, ''), []);
+  assert.match(checkSource(owner, existing.repeat(3))[0], /rd_access_audit_logs/);
+  assert.match(checkSource(owner, "db.query('CREATE TABLE rd_extra_audit_logs (id int)')")[0], /rd_extra_audit_logs/);
+  for (const path of [crmSchema, 'plugins/rd/src/server/other.ts']) {
+    assert.match(checkSource(path, existing)[0], /rd_access_audit_logs/);
+  }
+});
+
+test('shared infrastructure, tests and references are outside the private table rule', () => {
+  for (const path of ['plugins/workbench-shell/src/schema.ts', 'plugins/ontology-core/src/schema.ts',
+    'plugins/crm/src/__tests__/schema.ts', 'plugins/crm/src/schema.test.ts', 'plugins/crm/src/schema.spec.ts',
+    'packages/kit/src/schema.ts']) {
+    assert.deepEqual(checkSource(path, "defineCollection({ name: 'crm_allowlist' })"), []);
+  }
+  assert.deepEqual(checkSource(crmSchema, `
+    // CREATE TABLE crm_audit_logs (id int)
+    function lookup(name: 'crm_mcp_api_keys') { return db.getCollection('crm_allowlist'); }
+    db.query('SELECT * FROM crm_audit_logs');
+    defineCollection({ name: 'crm_audit_logs_archive' });
+  `), []);
+});
+
+test('private Select styles are restricted by filename and exact legacy path', () => {
+  for (const path of ['plugins/crm/src/client/styles/select.css', 'plugins/crm/src/MultiSelect.module.css',
+    'plugins/rd/src/client/styles/custom-select.css', 'plugins/rd/src/other/select.css']) {
+    assert.match(checkSource(path, '')[0], /@soundworkbench\/workbench-kit Select/);
+  }
+  assert.deepEqual(checkSource('plugins/rd/src/client/styles/select.css', ''), []);
+  assert.deepEqual(checkSource('plugins/crm/src/client/select/base.css', ''), []);
+});
+
 for (const [rule, bad, good] of [
   ['hex-color', 'const c = "#a1b2c3"', 'const c = "var(--accent)"'],
   ['native-select', 'const x = <select multiple />', 'const x = <Select />'],

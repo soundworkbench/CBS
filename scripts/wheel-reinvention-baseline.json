@@ -1,0 +1,27 @@
+{
+  "tables": {
+    "plugins/qms/src/server/access-control/collections.ts": {
+      "qms_audit_logs": 2
+    },
+    "plugins/rd/src/server/access-control/collections.ts": {
+      "rd_access_allowlist": 2,
+      "rd_access_audit_logs": 2
+    },
+    "plugins/rd/src/server/ipd/collections.ts": {
+      "rd_node_audit_logs": 1
+    },
+    "plugins/rd/src/server/mcp/collections.ts": {
+      "rd_mcp_api_keys": 2,
+      "rd_mcp_audit_logs": 2
+    },
+    "plugins/rd/src/server/part-master/schema.ts": {
+      "rd_plm_part_audit_logs": 2
+    },
+    "plugins/rd/src/server/workbox/collections.ts": {
+      "rd_workbox_audit_logs": 3
+    }
+  },
+  "selectCss": [
+    "plugins/rd/src/client/styles/select.css"
+  ]
+}
