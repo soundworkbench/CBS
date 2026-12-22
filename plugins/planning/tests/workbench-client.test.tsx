@@ -454,22 +454,21 @@ it('ranks market gaps, switches measure, and expands both axes without inflating
   expect(container.querySelector('tfoot td:last-child')?.textContent).toBe('5');
 });
 
-it('shows historical technology statuses together with live SAP counts', async () => {
-  workbench('/planning/tech-tree', {
+it('shows historical technology statuses and links to the CBB shelf from the page header', async () => {
+  const { client } = workbench('/planning/tech-tree', {
     techTree: { domains: [{ id: 'A', name: '示例', technologies: [{ id: 't', name: '示例仿真', statuses: ['需迭代'], subtechnologies: [] }] }],
       platforms: [{ id: 'P', name: '测试平台', technologies: ['示例仿真'] }] },
-    cbb: { available: true, items: [{ id: 'C', sap: '9000', name: '测试 CBB', finished: 4, boms: 2 }] },
   });
   expect(await screen.findByText('需迭代')).toBeTruthy();
   expect(screen.getByText('需迭代').getAttribute('data-slot')).toBe('status-pill');
   expect(screen.getByText('需迭代').dataset.tone).toBe('warn');
   expect(screen.getByText('需迭代').closest('[data-slot="badge"]')).toBeNull();
-  fireEvent.change(screen.getByRole('searchbox', { name: '筛选技术' }), { target: { value: '没有结果' } });
-  expect(screen.getByText('没有符合条件的技术。')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox', { name: '搜索技术体系' }), { target: { value: '没有结果' } });
+  expect(screen.getByText('没有匹配的记录')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重置' }));
   expect(screen.getByText('1 个领域 · 1 项技术')).toBeTruthy();
-  expect(await screen.findByText('关联成品 4 · BOM 2')).toBeTruthy();
-  expect(screen.getByRole('link', { name: '测试 CBB' }).getAttribute('href')).toBe('/planning/products/catalog/cbb?q=9000');
+  expect(screen.getByRole('link', { name: '查看 CBB 货架' }).getAttribute('href')).toBe('/planning/products/catalog/cbb');
+  expect(client.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:cbb' }));
 });
 
 it('links personal todos and opens migrated support documents under the annual tabs', async () => {
@@ -540,7 +539,7 @@ it('keeps a single catalog tab row and one active sidebar link on line changes a
   const shelf = tabs.getByRole('link', { name: 'CBB 货架' });
   expect(shelf.getAttribute('href')).toBe('/planning/products/catalog/cbb');
   fireEvent.click(shelf);
-  await screen.findByRole('table', { name: '核心 CBB' });
+  await screen.findByRole('search', { name: '查询核心 CBB' });
   expect(screen.queryByRole('combobox', { name: '目录产品线' })).toBeNull();
   const tree = checkActive('产品树', 'CBB 货架').getByRole('link', { name: '产品树' });
   expect(tree.getAttribute('href')).toBe('/planning/products/catalog');
@@ -638,10 +637,10 @@ it('expands technology rows, filters descendants with ancestors and shows linked
   expect(table.getByText('待评价').dataset.tone).toBe('quiet');
   const statusContainer = table.getByText('已成熟').closest('.plan-tech-status');
   expect(statusContainer?.querySelectorAll('.sw-status-pill')).toHaveLength(2);
-  await toggleColumn('成熟度');
-  expect(table.queryByText('成熟度')).toBeNull();
+  await toggleColumn('掌握状态', '显示');
+  expect(table.queryByText('掌握状态')).toBeNull();
   expect(table.queryByText('已成熟')).toBeNull();
-  await toggleColumn('成熟度');
+  await toggleColumn('掌握状态', '显示');
   expect(table.getByText('已成熟')).toBeTruthy();
   click('收起控制技术');
   expect(table.queryByText('信号校准')).toBeNull();
@@ -652,7 +651,7 @@ it('expands technology rows, filters descendants with ancestors and shows linked
   click('展开全部');
   expect(table.getByText('信号采样')).toBeTruthy();
   click('收至一级');
-  fireEvent.change(screen.getByLabelText('筛选技术'), { target: { value: '校准' } });
+  fireEvent.change(screen.getByLabelText('搜索技术体系'), { target: { value: '校准' } });
   const filteredTable = within(screen.getByRole('treegrid', { name: '技术体系' }));
   expect(filteredTable.getByText('信号校准')).toBeTruthy();
   expect(filteredTable.getByText('控制领域')).toBeTruthy();

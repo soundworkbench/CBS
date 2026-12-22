@@ -23,7 +23,7 @@ it('shows CBBs found by shared search on the fallback shelf with the shared tabl
   const { rerender } = render(view('CBB-1'));
   expect(await screen.findByText('旧部件')).toBeTruthy();
   expect(screen.getByRole('table', { name: '核心 CBB' })).toBeTruthy();
-  expect(screen.getByText('匹配 1 / 11 条').closest('[data-slot="table-toolbar-footer"]')).toBeTruthy();
+  expect(screen.getByText('1 / 11 项').closest('[data-slot="collection-view"]')).toBeTruthy();
   expect(screen.queryByText('另一个部件')).toBeNull();
 
   rerender(view('CBB-2'));
