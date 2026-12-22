@@ -1,4 +1,6 @@
 import React, { useRef } from 'react';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
+import { Trash2 } from 'lucide-react';
 import { deliverableAccept, deliverableMime, maxDeliverableBytes } from '../../shared/ipd/deliverableFiles';
 import type { SaveDeliverableContentInput } from './ipdClientTypes';
 import { compactButtonStyle } from './ipdStyles';
@@ -37,6 +39,39 @@ export function DeliverableActions({ name, disabled, onUpload, onVerify }: {
       <button type="button" disabled={disabled} style={button} onClick={() => input.current?.click()}>上传文件</button>
       <button type="button" disabled={disabled} style={button} onClick={() => onVerify('verified')}>核验通过</button>
       <button type="button" disabled={disabled} style={button} onClick={() => onVerify('blocked')}>退回</button>
+    </>
+  );
+}
+
+export function DeliverableAttachmentList({
+  attachments,
+  canDelete,
+  disabled,
+  onDownload,
+  onDelete,
+}: {
+  attachments?: ReadonlyArray<{ id: string; filename: string }>;
+  canDelete: boolean;
+  disabled: boolean;
+  onDownload: (id: string, filename: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  if (!attachments?.length) return null;
+  return (
+    <>
+      {attachments.map((file) => (
+        <div key={file.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          <button type="button" style={{ ...compactButtonStyle, maxWidth: '100%' }} onClick={() => onDownload(file.id, file.filename)}>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>下载 {file.filename}</span>
+          </button>
+          {canDelete && (
+            <Button size="sm" variant="ghost" disabled={disabled} data-testid={`agent-delete-attachment-${file.id}`} onClick={() => onDelete(file.id)}>
+              <Trash2 size={11} aria-hidden="true" />
+              删除附件
+            </Button>
+          )}
+        </div>
+      ))}
     </>
   );
 }

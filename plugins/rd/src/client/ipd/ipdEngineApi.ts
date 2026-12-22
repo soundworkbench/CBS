@@ -16,6 +16,8 @@ import type {
   BindNodeDeliverableResult,
   CreateNativeProjectInput,
   CreateNativeProjectResult,
+  FormalReviewDetailResponse,
+  GetFormalReviewParams,
   IpdEmployeeDirectoryResponse,
   IpdNodeAgentDrawerResponse,
   IpdPlmCandidateArtifact,
@@ -29,6 +31,10 @@ import type {
   SaveDeliverableContentResult,
   SendFeishuCardInput,
   SendFeishuCardResult,
+  StartFormalReviewInput,
+  StartFormalReviewResult,
+  SubmitFormalReviewInput,
+  SubmitFormalReviewResult,
   TogglePreReviewItemInput,
   TogglePreReviewItemResult,
   TriggerNodeAgentEventInput,
@@ -496,6 +502,38 @@ export async function triggerIpdNodeAgentEvent(
     action: 'ipdNodeAgentEventTrigger',
     method: 'POST',
     data: input,
+  });
+}
+
+export async function startIpdFormalReview(
+  input: StartFormalReviewInput,
+): Promise<StartFormalReviewResult> {
+  return requestIpdAction<StartFormalReviewResult>({
+    action: 'ipdFormalReviewStart',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function submitIpdFormalReview(
+  input: SubmitFormalReviewInput,
+): Promise<SubmitFormalReviewResult> {
+  return requestIpdAction<SubmitFormalReviewResult>({
+    action: 'ipdFormalReviewSubmit',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function fetchIpdFormalReview(
+  params: GetFormalReviewParams,
+  signal?: AbortSignal,
+): Promise<FormalReviewDetailResponse> {
+  return requestIpdAction<FormalReviewDetailResponse>({
+    action: 'ipdFormalReviewGet',
+    method: 'GET',
+    params: params as Record<string, unknown>,
+    signal,
   });
 }
 

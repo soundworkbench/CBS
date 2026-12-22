@@ -17,7 +17,18 @@ import {
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
 import { FilterBar, StageStepper, type StageStep } from '@soundworkbench/workbench-kit';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight } from 'lucide-react';
+import { deferPanel } from '../deferPanel';
+import {
+  fetchIpdFormalReview,
+  submitIpdFormalReview,
+} from '../ipd/ipdEngineApi';
+import type {
+  FormalReviewDetailResponse,
+  GetFormalReviewParams,
+  SubmitFormalReviewInput,
+  SubmitFormalReviewResult,
+} from '../ipd/ipdClientTypes';
 import {
   IPD_SIX_CHINESE_STAGES,
   type IpdReviewApprovalStatus,
@@ -36,6 +47,10 @@ import { useListPage } from '../ui/useListPage';
 import { fetchIpdReviewCriteria, fetchIpdReviewFlows } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
+
+const FormalReviewSignoffPanel = deferPanel(() =>
+  import('../ipd/index').then((m) => m.FormalReviewSignoffPanel),
+);
 
 const REVIEW_GATE_STATUS_LABELS: Record<IpdReviewGateStatus, string> = {
   not_started: '未开始',
@@ -72,8 +87,12 @@ export interface ReviewsViewProps {
   projectOptions?: IpdProjectOption[];
   initialFlows?: IpdReviewFlowsListResponse;
   initialCriteria?: IpdReviewCriteriaListResponse;
+  roundId?: string;
+  nodeKey?: string;
   onFetchFlows?: (filter: IpdReviewFlowsListFilter) => Promise<IpdReviewFlowsListResponse>;
   onFetchCriteria?: (filter: IpdReviewCriteriaListFilter) => Promise<IpdReviewCriteriaListResponse>;
+  onFetchFormalReview?: (params: GetFormalReviewParams) => Promise<FormalReviewDetailResponse>;
+  onSubmitFormalReview?: (input: SubmitFormalReviewInput) => Promise<SubmitFormalReviewResult>;
   onOpenProjectReview?: (projectId: string, nodeKey?: string) => void;
 }
 
@@ -81,8 +100,12 @@ export function ReviewsView({
   projectOptions = [],
   initialFlows,
   initialCriteria,
+  roundId,
+  nodeKey,
   onFetchFlows = fetchIpdReviewFlows,
   onFetchCriteria = fetchIpdReviewCriteria,
+  onFetchFormalReview = fetchIpdFormalReview,
+  onSubmitFormalReview = submitIpdFormalReview,
   onOpenProjectReview,
 }: ReviewsViewProps) {
   useIpdWave2bStyles();
@@ -117,6 +140,95 @@ export function ReviewsView({
   const [criteriaStageFilter, setCriteriaStageFilter] = useState<string[]>([]);
   const [criteriaKindFilter, setCriteriaKindFilter] = useState<string[]>([]);
   const [criteriaGateFilter, setCriteriaGateFilter] = useState<string[]>([]);
+
+  const resolvedRoundId = useMemo(() => {
+    if (roundId?.trim()) return roundId.trim();
+    if (typeof window !== 'undefined' && window.location.search) {
+      const sp = new URLSearchParams(window.location.search);
+      return sp.get('roundId')?.trim() || undefined;
+    }
+    return undefined;
+  }, [roundId]);
+
+  const [directReviewOpen, setDirectReviewOpen] = useState(Boolean(resolvedRoundId));
+  const [directReview, setDirectReview] = useState<FormalReviewDetailResponse | null>(null);
+  const [directReviewMaxRound, setDirectReviewMaxRound] = useState(0);
+  const [directReviewLoading, setDirectReviewLoading] = useState(false);
+  const [directReviewError, setDirectReviewError] = useState<string | null>(null);
+  const directReviewReqSeqRef = useRef(0);
+  const activeDirectRoundIdRef = useRef<string | undefined>(resolvedRoundId);
+  activeDirectRoundIdRef.current = resolvedRoundId;
+
+  const loadDirectReview = useCallback(
+    async (
+      params: GetFormalReviewParams,
+      options?: { resetCurrent?: boolean; expectedRoundId?: string },
+    ) => {
+      const expectedRoundId = options?.expectedRoundId ?? activeDirectRoundIdRef.current;
+      if (expectedRoundId !== activeDirectRoundIdRef.current) {
+        return;
+      }
+      const reqSeq = ++directReviewReqSeqRef.current;
+      setDirectReviewLoading(true);
+      setDirectReviewError(null);
+      if (options?.resetCurrent) {
+        setDirectReview(null);
+        setDirectReviewMaxRound(0);
+      }
+      try {
+        const res = await onFetchFormalReview(params);
+        if (
+          reqSeq !== directReviewReqSeqRef.current ||
+          activeDirectRoundIdRef.current !== expectedRoundId
+        ) {
+          return;
+        }
+        if ('roundId' in params && params.roundId && res.roundId && res.roundId !== params.roundId) {
+          return;
+        }
+        setDirectReview(res);
+        setDirectReviewMaxRound((prev) => Math.max(prev, res.roundNo));
+      } catch (err) {
+        if (
+          reqSeq !== directReviewReqSeqRef.current ||
+          activeDirectRoundIdRef.current !== expectedRoundId
+        ) {
+          return;
+        }
+        setDirectReview(null);
+        setDirectReviewError(errorText(err, '加载正式评审会签详情失败'));
+      } finally {
+        if (
+          reqSeq === directReviewReqSeqRef.current &&
+          activeDirectRoundIdRef.current === expectedRoundId
+        ) {
+          setDirectReviewLoading(false);
+        }
+      }
+    },
+    [onFetchFormalReview],
+  );
+
+  useEffect(() => {
+    if (!resolvedRoundId) {
+      directReviewReqSeqRef.current += 1;
+      setDirectReviewOpen(false);
+      setDirectReview(null);
+      setDirectReviewMaxRound(0);
+      setDirectReviewError(null);
+      setDirectReviewLoading(false);
+      return;
+    }
+    setDirectReviewOpen(true);
+    void FormalReviewSignoffPanel.preload().catch(() => undefined);
+    void loadDirectReview(
+      { roundId: resolvedRoundId },
+      { resetCurrent: true, expectedRoundId: resolvedRoundId },
+    );
+    return () => {
+      directReviewReqSeqRef.current += 1;
+    };
+  }, [resolvedRoundId, loadDirectReview]);
 
   const loadFlows = useCallback(async () => {
     if (!hasFlowsRef.current) setLoading(true);
@@ -320,6 +432,92 @@ export function ReviewsView({
   return (
     <section className="rd-ipd-page" data-ipd-view="reviews">
       <WorkbenchPageHeader title="阶段评审" />
+
+      {directReviewOpen && resolvedRoundId && (
+        <WorkbenchDataCard
+          className="rd-ledger-card"
+          data-testid="direct-formal-review-panel"
+          data-direct-round-id={resolvedRoundId}
+          data-direct-node-key={nodeKey ?? directReview?.nodeKey ?? ''}
+          toolbar={
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                width: '100%',
+                flexWrap: 'wrap',
+              }}
+            >
+              <strong style={{ fontSize: '13.5px' }}>
+                飞书直达正式评审会签（轮次 #{resolvedRoundId}）
+              </strong>
+              <Button
+                size="sm"
+                variant="outline"
+                data-testid="direct-formal-review-close"
+                onClick={() => setDirectReviewOpen(false)}
+              >
+                <ArrowLeft size={13} aria-hidden="true" />
+                返回评审列表
+              </Button>
+            </div>
+          }
+        >
+          <div style={{ padding: '12px' }}>
+            {directReviewError && (
+              <Alert
+                variant="destructive"
+                onRetry={() =>
+                  void loadDirectReview(
+                    { roundId: resolvedRoundId },
+                    { resetCurrent: true, expectedRoundId: resolvedRoundId },
+                  )
+                }
+              >
+                {directReviewError}
+              </Alert>
+            )}
+            {directReviewLoading && !directReview ? (
+              <div style={{ fontSize: '12.5px', color: 'var(--muted-foreground)' }}>
+                正在加载正式评审会签详情…
+              </div>
+            ) : directReview ? (
+              <FormalReviewSignoffPanel
+                key={directReview.roundId}
+                review={directReview}
+                mode="full"
+                maxRoundNo={directReviewMaxRound}
+                loadingRound={directReviewLoading}
+                onSubmitVote={onSubmitFormalReview}
+                onSubmitted={async () => {
+                  if (activeDirectRoundIdRef.current !== resolvedRoundId) {
+                    return;
+                  }
+                  await loadDirectReview(
+                    { roundId: directReview.roundId },
+                    { expectedRoundId: resolvedRoundId },
+                  );
+                }}
+                onSelectRoundNo={async (nextRoundNo) => {
+                  if (activeDirectRoundIdRef.current !== resolvedRoundId) {
+                    return;
+                  }
+                  await loadDirectReview(
+                    {
+                      projectId: directReview.projectId,
+                      nodeKey: directReview.nodeKey,
+                      roundNo: nextRoundNo,
+                    },
+                    { expectedRoundId: resolvedRoundId },
+                  );
+                }}
+              />
+            ) : null}
+          </div>
+        </WorkbenchDataCard>
+      )}
 
       <div className="rd-seg-row">
         <WorkbenchTabs<'flows' | 'criteria'>
