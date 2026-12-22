@@ -99,7 +99,8 @@ beforeAll(async () => {
   }, true);
   await pg.exec(`UPDATE planning.plan_architecture_versions
     SET ops = '[{"op":"rename","kind":"cbb","id":"CBB","name":"负责人 CBB"}]' WHERE view = 'line1'`);
-  actions = createWorkbenchActions(db, unavailableReferences, async () => ['planning_reader'], undefined, (id) => people.get(id));
+  actions = createWorkbenchActions(db, unavailableReferences, async (id) => String(id) === '9' ? [] : ['planning_reader'],
+    undefined, (id) => people.get(id));
 });
 
 afterAll(async () => { await fixture?.close(); });
@@ -317,35 +318,57 @@ it('links the same direct and one-intermediate SAP CBBs in the model drawer and 
   expect(details.cbb).toEqual([{ sap: 'IND', name: '穿透部件' }, { sap: 'DIR', name: '直连部件' }]);
 });
 
-it('issues at most three active credentials, returns a token once and audits owner-only revocation', async () => {
-  const issue = (label: string) => request('issueMcpCredential', { label }, { method: 'POST' });
-  const created = await issue('编辑器');
-  expect(created.token).toMatch(/^pmcp_[A-Za-z0-9_-]{43}$/);
-  expect(created.credential.last_used_at).toBeNull();
-  const attempt = await Promise.allSettled([issue('文档助手'), issue('自动同步'), issue('超额')]);
-  expect(attempt.filter(({ status }) => status === 'fulfilled')).toHaveLength(2);
-  expect(attempt.find(({ status }) => status === 'rejected')).toMatchObject({ reason: { status: 409 } });
+it('rejects legacy issuance after authorization and validation without writing credentials or logs', async () => {
+  const counts = () => fixture.db.query(`SELECT
+    (SELECT count(*)::int FROM planning.plan_credentials) AS credentials,
+    (SELECT count(*)::int FROM planning.plan_call_logs) AS logs`);
+  const before = await counts();
+  const issue = (user: number, label = '编辑器') => request('issueMcpCredential', { label }, { method: 'POST', user });
+  await expect(issue(1)).rejects.toMatchObject({
+    status: 410, message: '规划工作台旧版 MCP 凭证签发已停用，请前往「个人设置 → MCP 接入」通过共享外壳统一签发。',
+  });
+  await expect(issue(9)).rejects.toMatchObject({ status: 403, message: '无规划工作台访问权限' });
+  await expect(issue(3)).rejects.toMatchObject({ status: 403 });
+  await expect(issue(1, ' ')).rejects.toMatchObject({ status: 400 });
+  expect(await counts()).toEqual(before);
+});
+
+it('lists only public history for the owner and audits owner-only revocation', async () => {
+  const { db } = fixture;
+  const token = 'pmcp_' + 'a'.repeat(43);
+  await db.query(`INSERT INTO planning.plan_credentials (id, union_id, label, token_hash, created_at, revoked_at) VALUES
+    ('legacy', 'on_fixture_one', '编辑器', $1, '2026-01-03 UTC', NULL),
+    ('unused', 'on_fixture_one', '文档助手', repeat('2', 64), '2026-01-02 UTC', NULL),
+    ('revoked', 'on_fixture_one', '自动同步', repeat('3', 64), '2026-01-01 UTC', '2026-01-02 UTC')`, [tokenDigest(token)]);
+  await db.query(`INSERT INTO planning.plan_call_logs (credential_id, union_id, tool, status, created_at) VALUES
+    ('legacy', 'on_fixture_one', 'tools:list', 'success', '2026-01-04 UTC'),
+    ('legacy', 'on_fixture_one', 'tools:list', 'success', '2026-01-05 UTC'),
+    ('legacy', 'on_fixture_one', 'tools:list', 'error', '2026-01-06 UTC'),
+    ('revoked', 'on_fixture_one', 'credentials:revoke', 'success', '2026-01-02 UTC')`);
   const list = await request('mcpCredentials');
-  expect(list).toHaveLength(3);
+  expect(list.map(({ id }) => id)).toEqual(['legacy', 'unused', 'revoked']);
   const publicFields: (keyof McpCredential)[] = ['created_at', 'id', 'label', 'last_used_at', 'revoked_at'];
   for (const item of list) expect(Object.keys(item).sort()).toEqual(publicFields);
-  expect(JSON.stringify(list)).not.toContain(created.token);
-  expect(JSON.stringify(created)).not.toContain('token_hash');
-  expect(await fixture.db.query('SELECT token_hash FROM planning.plan_credentials WHERE id = $1', [created.credential.id]))
-    .toEqual([{ token_hash: tokenDigest(created.token) }]);
-  await expect(authenticate(fixture.db, 'Bearer ' + created.token)).resolves.toMatchObject({ unionId: 'on_fixture_one' });
-  await fixture.db.query(`INSERT INTO planning.plan_call_logs (credential_id, union_id, tool, status)
-    VALUES ($1, $2, 'tools:list', 'success')`, [created.credential.id, 'on_fixture_one']);
-  expect((await request('mcpCredentials')).find(({ id }) => id === created.credential.id)?.last_used_at).toBeTruthy();
+  expect(JSON.stringify(list)).not.toContain(token);
+  expect(JSON.stringify(list)).not.toContain(tokenDigest(token));
+  expect(list[0]).toMatchObject({ label: '编辑器', revoked_at: null });
+  expect(new Date(list[0].last_used_at!)).toEqual(new Date('2026-01-05T00:00:00Z'));
+  expect(list[1]).toMatchObject({ last_used_at: null, revoked_at: null });
+  expect(list[2].last_used_at).toBeNull();
+  expect(new Date(list[2].revoked_at!)).toEqual(new Date('2026-01-02T00:00:00Z'));
   await expect(request('mcpCredentials', {}, { user: 2 })).resolves.toEqual([]);
   await expect(request('mcpCredentials', {}, { user: 9 })).rejects.toMatchObject({ status: 403 });
+  await expect(request('mcpCredentials', {}, { user: 3 })).rejects.toMatchObject({ status: 403 });
   await expect(request('mcpCredentials', {}, { apiKey: true })).rejects.toMatchObject({ status: 403 });
-  const revoke = (user: number) => request('revokeMcpCredential', { id: created.credential.id }, { method: 'POST', user });
+  const revoke = (user: number) => request('revokeMcpCredential', { id: 'legacy' }, { method: 'POST', user });
   await expect(revoke(2)).rejects.toMatchObject({ status: 404 });
-  await expect(revoke(1)).resolves.toEqual({ id: created.credential.id });
-  await expect(authenticate(fixture.db, 'Bearer ' + created.token)).rejects.toMatchObject({ status: 401 });
-  await expect(issue('替换凭证')).resolves.toHaveProperty('token');
-  expect(await fixture.db.query(`SELECT tool FROM planning.plan_call_logs
-    WHERE credential_id = $1 AND tool LIKE 'credentials:%' ORDER BY id`, [created.credential.id]))
-    .toEqual([{ tool: 'credentials:issue' }, { tool: 'credentials:revoke' }]);
+  await expect(authenticate(db, 'Bearer ' + token)).resolves.toEqual({ credentialId: 'legacy', unionId: 'on_fixture_one' });
+  await expect(revoke(1)).resolves.toEqual({ id: 'legacy' });
+  await expect(authenticate(db, 'Bearer ' + token)).rejects.toMatchObject({ status: 401 });
+  const [revoked] = await request('mcpCredentials');
+  expect(revoked.revoked_at).toBeTruthy();
+  expect(revoked.last_used_at).toEqual(list[0].last_used_at);
+  expect(await db.query(`SELECT tool, union_id, status FROM planning.plan_call_logs
+    WHERE credential_id = 'legacy' AND tool LIKE 'credentials:%'`))
+    .toEqual([{ tool: 'credentials:revoke', union_id: 'on_fixture_one', status: 'success' }]);
 });

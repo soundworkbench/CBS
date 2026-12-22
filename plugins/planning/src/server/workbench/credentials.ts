@@ -1,8 +1,6 @@
 import { z } from 'zod';
-import { randomBytes, randomUUID } from 'node:crypto';
 import type { McpCredential } from '../../shared/panels';
 import type { Database, Query } from '../database';
-import { tokenDigest } from '../mcp/access';
 import type { Actor } from './annual';
 import { isRoleScoped, validUserId, type RoleState } from './roles';
 import { WorkbenchError } from './errors';
@@ -40,27 +38,9 @@ export function listCredentials(query: Query, actor: Actor) {
     FROM planning.plan_credentials c WHERE c.union_id = $1 ORDER BY c.created_at DESC, c.id`, [credentialOwner(actor)]);
 }
 
-function audit(query: Query, id: string, unionId: string, operation: 'issue' | 'revoke') {
-  return query(`INSERT INTO planning.plan_call_logs (credential_id, union_id, tool, status, created_at)
-    VALUES ($1, $2, $3, 'success', clock_timestamp())`, [id, unionId, 'credentials:' + operation]);
-}
-
-export function issueCredential(db: Database, actor: Actor, label: string) {
-  const unionId = credentialOwner(actor);
-  return db.transaction(async (query) => {
-    await query("SELECT pg_advisory_xact_lock(hashtextextended('planning-credentials:' || $1, 0))", [unionId]);
-    const [active] = await query<{ count: number }>(
-      'SELECT count(*)::int AS count FROM planning.plan_credentials WHERE union_id = $1 AND revoked_at IS NULL', [unionId],
-    );
-    if (active.count >= 3) throw new WorkbenchError(409, '每人最多可保留 3 把有效凭证');
-    const token = 'pmcp_' + randomBytes(32).toString('base64url');
-    const [credential] = await query<McpCredential>(`INSERT INTO planning.plan_credentials
-      (id, union_id, label, token_hash, created_at) VALUES ($1, $2, $3, $4, clock_timestamp())
-      RETURNING id, label, created_at, revoked_at, NULL::timestamptz AS last_used_at`,
-    [randomUUID(), unionId, label, tokenDigest(token)]);
-    await audit(query, credential.id, unionId, 'issue');
-    return { credential, token };
-  });
+export function issueCredential(actor: Actor): never {
+  credentialOwner(actor);
+  throw new WorkbenchError(410, '规划工作台旧版 MCP 凭证签发已停用，请前往「个人设置 → MCP 接入」通过共享外壳统一签发。');
 }
 
 export function revokeCredential(db: Database, actor: Actor, id: string) {
@@ -69,7 +49,8 @@ export function revokeCredential(db: Database, actor: Actor, id: string) {
     const [revoked] = await query<{ id: string }>(`UPDATE planning.plan_credentials SET revoked_at = clock_timestamp(),
       _migration_owned = false WHERE id = $1 AND union_id = $2 AND revoked_at IS NULL RETURNING id`, [id, unionId]);
     if (!revoked) throw new WorkbenchError(404, '有效凭证不存在');
-    await audit(query, id, unionId, 'revoke');
+    await query(`INSERT INTO planning.plan_call_logs (credential_id, union_id, tool, status, created_at)
+      VALUES ($1, $2, 'credentials:revoke', 'success', clock_timestamp())`, [id, unionId]);
     return revoked;
   });
 }
