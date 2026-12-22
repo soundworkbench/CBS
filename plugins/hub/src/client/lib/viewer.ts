@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { createViewerCache, createViewerDraftStore } from '@soundworkbench/workbench-kit';
+import { createViewerCache, createViewerDraftStore, type CollectionFilterValues } from '@soundworkbench/workbench-kit';
 import type { WorkbenchViewer } from '../../../../workbench-shell/src/shared/browser-registry.js';
 import { HUB_BASE_PATH, HUB_BUILD_PATH } from '../../shared/shell-registration.js';
 import { fetchBuildOverview, fetchHubSummary, HubReadError } from './api.js';
@@ -33,14 +33,13 @@ export function hasHub(viewer: HubViewer) {
 
 export type HubDraft = {
   query: string;
-  group: string;
+  filters: CollectionFilterValues;
+  columnVisibility: Record<string, boolean>;
   notes: Record<string, string>;
-  onlyDrafts: boolean;
-  showGroup: boolean;
 };
 
 export const drafts = createViewerDraftStore<HubDraft>();
-const emptyDraft: HubDraft = { query: '', group: '', onlyDrafts: false, showGroup: true, notes: {} };
+const emptyDraft: HubDraft = { query: '', filters: {}, columnVisibility: {}, notes: {} };
 const draftListeners = new Set<() => void>();
 
 function subscribeDraft(notify: () => void) {

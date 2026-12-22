@@ -38,10 +38,9 @@ function Workspace({ hostRoute, hostUserId, hostLocation, embeddedMode, navigate
   const failed = state.summaryPhase === 'failed' ? 'summary' :
     mode === 'build' && state.buildPhase === 'failed' ? 'build' : null;
   const tabs = views.filter(view => !viewer || viewer.permissions.includes(view.path));
-  const selectedEntry = selected ? entries.find(item => item.id === selected) : undefined;
   return <WorkbenchPageShell>
-    <WorkbenchPageHeader title={selected ? selectedEntry?.name ?? '模块明细' : page.title}
-      description={selectedEntry ? `${page.parent} · ${selectedEntry.group}` : page.description}
+    <WorkbenchPageHeader title={page.title}
+      description={page.description}
       actions={<>
         {state.justUpdatedAt && <span className="hub-updated" role="status">已更新于 {state.justUpdatedAt}</span>}
         <Button variant="outline" onClick={state.refresh}><RefreshCw size={16} aria-hidden />刷新</Button>
@@ -49,14 +48,12 @@ function Workspace({ hostRoute, hostUserId, hostLocation, embeddedMode, navigate
     {navigateHost && !inInsetShell && !page.layer && tabs.length > 1 &&
       <WorkbenchTabs label="视图" items={tabs} value={mode}
         onChange={key => navigateHost(views.find(view => view.key === key)!.path)} />}
-    <div className="sw-card hub-catalog border-border" data-slot="card">
-      {missing ? <ReadStatus phase={missing === 'summary' ? state.summaryPhase : state.buildPhase}
-        retry={() => retry(missing)} /> : <>
-        {failed && <Alert variant="destructive" onRetry={() => retry(failed)}>更新失败，当前显示上次加载的数据。</Alert>}
-        <Catalog viewer={viewer} entries={entries} selected={selected} listPath={page.listPath} label={page.table}
-          stages={mode === 'build' ? buildData?.stages : undefined} navigateHost={navigateHost} />
-      </>}
-    </div>
+    {missing ? <ReadStatus phase={missing === 'summary' ? state.summaryPhase : state.buildPhase}
+      retry={() => retry(missing)} /> : <>
+      {failed && <Alert variant="destructive" onRetry={() => retry(failed)}>更新失败，当前显示上次加载的数据。</Alert>}
+      <Catalog viewer={viewer} entries={entries} selected={selected} listPath={page.listPath} label={page.table}
+        stages={mode === 'build' ? buildData?.stages : undefined} navigateHost={navigateHost} />
+    </>}
     <Toaster />
   </WorkbenchPageShell>;
 }

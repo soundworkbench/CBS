@@ -40,9 +40,9 @@ function fixture(load: (request: Request) => Promise<unknown>) {
   return { login, logout: () => shell.withdraw(root, owner), request, prefetch: registry.getSnapshot()[0].prefetch! };
 }
 
-function Route({ path = '/hub' }: { path?: string }) {
+function Route({ path = '/hub', navigateHost = vi.fn() }: { path?: string; navigateHost?: (path: string) => void }) {
   const stamp = useSyncExternalStore(subscribeIdentity, pageIdentity);
-  return stamp == null ? null : <App identityStamp={stamp} hostRoute hostLocation={path} navigateHost={vi.fn()} />;
+  return stamp == null ? null : <App identityStamp={stamp} hostRoute hostLocation={path} navigateHost={navigateHost} />;
 }
 
 function Block({ mode }: { mode: 'run' | 'build' }) {
@@ -104,17 +104,30 @@ it('keeps one header and a scoped, filterable table across layer and module link
   expect(await screen.findByText('交付进度')).toBeTruthy();
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('核心护城河');
   expect(screen.queryByText('订单跟进')).toBeNull();
+  // H03: single-group layer hides group facet and group column.
+  expect(screen.queryByRole('button', { name: '分组' })).toBeNull();
+  expect(screen.queryByRole('columnheader', { name: '分组' })).toBeNull();
+  // H04: no outer sw-card hub-catalog wrapper.
+  expect(view.container.querySelector('.hub-catalog')).toBeNull();
+
   view.rerender(<Route path="/hub/ledger" />);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('治理台账');
-  expect(screen.getByText('共 1 个模块')).toBeTruthy();
-  expect(screen.queryByRole('navigation', { name: '分页' })).toBeNull();
+  expect(screen.getByText('1 项')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '分组' })).toBeNull();
+  expect(screen.queryByRole('navigation', { name: /分页/ })).toBeNull();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '交付' } });
-  expect(screen.getByText('匹配 0 / 1 个模块')).toBeTruthy();
-  expect(screen.getByText('没有匹配的模块')).toBeTruthy();
+  expect(screen.getByText('0 / 1 项')).toBeTruthy();
+  expect(screen.getByText('没有匹配的记录')).toBeTruthy();
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+
+  // H10: ?module= deep link opens DetailDrawer over the list without collapsing to 1-row page.
   view.rerender(<Route path={modulePath} />);
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('订单跟进');
-  expect(screen.getByRole('table', { name: '模块明细' }).textContent).toContain('订单跟进');
-  expect(screen.getByRole('button', { name: '视图选项' })).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1, hidden: true }).textContent).toBe('治理台账');
+  expect(screen.getByRole('table', { name: '治理台账', hidden: true }).textContent).toContain('订单跟进');
+  const drawer = screen.getByRole('dialog');
+  expect(within(drawer).getByText('订单跟进')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '显示', hidden: true })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '视图选项', hidden: true })).toBeNull();
 });
 
 it.each(['account', 'role', 'logout'])('keeps edits across views and clears the first render on %s change', async change => {
@@ -125,7 +138,7 @@ it.each(['account', 'role', 'logout'])('keeps edits across views and clears the 
   const initial = login('one');
   const first = render(<Route />);
   fireEvent.change(await screen.findByRole('searchbox'), { target: { value: '订单' } });
-  fireEvent.click(screen.getByRole('button', { name: '订单跟进备注' }));
+  fireEvent.click(screen.getByRole('button', { name: '订单跟进' }));
   fireEvent.change(screen.getByRole('textbox', { name: '备注草稿' }), { target: { value: '需要复核' } });
   fireEvent.click(screen.getByRole('button', { name: '完成' }));
   first.rerender(<Route path="/hub/build" />);
@@ -135,7 +148,7 @@ it.each(['account', 'role', 'logout'])('keeps edits across views and clears the 
   hold = true;
   render(<Route />);
   expect(screen.getByDisplayValue('订单')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '订单跟进备注' }));
+  fireEvent.click(screen.getByRole('button', { name: '订单跟进' }));
   expect(screen.getByDisplayValue('需要复核')).toBeTruthy();
   expect(localStorage.length + sessionStorage.length).toBe(0);
   await act(async () => { await Promise.resolve(); });
@@ -154,7 +167,8 @@ it.each(['account', 'role', 'logout'])('keeps edits across views and clears the 
   await act(async () => { late.resolve(summary('新目录')); });
   expect(await screen.findByText('新目录')).toBeTruthy();
   expect(screen.getByDisplayValue('')).toBeTruthy();
-  expect(screen.getByText('写备注')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '新目录' }));
+  expect((screen.getByRole('textbox', { name: '备注草稿' }) as HTMLTextAreaElement).value).toBe('');
 });
 
 it('preserves notes when another mounted overview filters the catalog and the first remounts', async () => {
@@ -162,9 +176,11 @@ it('preserves notes when another mounted overview filters the catalog and the fi
   login('one');
   const run = render(<Block mode="run" />);
   const progressView = within(render(<Block mode="build" />).container);
-  const note = { name: '订单跟进备注' };
+  const openBtn = { name: '订单跟进' };
   const search = await progressView.findByRole('searchbox');
-  fireEvent.click(await within(run.container).findByRole('button', note));
+  fireEvent.click(await within(run.container).findByRole('button', openBtn));
+  // H05: embedded block also uses shared DetailDrawer.
+  expect(screen.getByRole('dialog').className).toContain('sw-detail-drawer');
   fireEvent.change(screen.getByRole('textbox', { name: '备注草稿' }), { target: { value: '需要复核' } });
   fireEvent.click(screen.getByRole('button', { name: '完成' }));
   fireEvent.change(search, { target: { value: '订单' } });
@@ -172,7 +188,7 @@ it('preserves notes when another mounted overview filters the catalog and the fi
 
   const restored = within(render(<Block mode="run" />).container);
   expect(restored.getByDisplayValue('订单')).toBeTruthy();
-  fireEvent.click(restored.getByRole('button', note));
+  fireEvent.click(restored.getByRole('button', openBtn));
   expect(screen.getByDisplayValue('需要复核')).toBeTruthy();
 });
 
@@ -189,14 +205,113 @@ it('shares individual note edits and never restores deleted text from another bl
     fireEvent.change(screen.getByRole('textbox', { name: '备注草稿' }), { target: { value } });
     fireEvent.click(screen.getByRole('button', { name: '完成' }));
   }
-  edit(run, '订单跟进备注', '待复核');
-  expect(progressView.getByRole('button', { name: '订单跟进备注' }).textContent).toBe('继续编辑');
-  edit(progressView, '配送备注', '待跟进');
+  edit(run, '订单跟进', '待复核');
+  edit(progressView, '配送', '待跟进');
   expect(drafts.get(viewer, 'catalog')?.notes).toEqual({ orders: '待复核', delivery: '待跟进' });
-  edit(run, '订单跟进备注', '');
-  edit(progressView, '配送备注', '已跟进');
+  edit(run, '订单跟进', '');
+  edit(progressView, '配送', '已跟进');
   expect(drafts.get(viewer, 'catalog')?.notes).toEqual({ delivery: '已跟进' });
-  expect(progressView.getByRole('button', { name: '订单跟进备注' }).textContent).toBe('写备注');
+});
+
+it('uses CollectionView native facets, hides note column by default, and pins stage facet with counts on build overview', async () => {
+  const entries = [
+    { id: 'orders', name: '订单跟进', group: '服务' },
+    { id: 'delivery', name: '交付进度', group: '服务' },
+    { id: 'training', name: '学习计划', group: '团队' },
+  ];
+  const stages = { orders: '已启用', delivery: '试运行', training: '筹备中' };
+  const { login } = fixture(async ({ url }) => url === 'hubWorkbench:build' ? { stages } : { entries });
+  login('one');
+
+  const view = render(<Route path="/hub" />);
+  expect(await screen.findByText('订单跟进')).toBeTruthy();
+  // H01+H02: native CollectionView facets + Display menu, no legacy view-options or select.
+  const toolbar = within(screen.getByRole('search'));
+  expect(toolbar.getByRole('button', { name: '分组' })).toBeTruthy();
+  expect(toolbar.getByRole('button', { name: '仅看有草稿的模块' })).toBeTruthy();
+  expect(toolbar.getByRole('button', { name: '显示' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '视图选项' })).toBeNull();
+  expect(view.container.querySelector('select')).toBeNull();
+  // H08: note column is hidden by default.
+  expect(screen.queryByRole('columnheader', { name: '备注草稿' })).toBeNull();
+
+  // H06: build overview pins stage facet with counts.
+  view.rerender(<Route path="/hub/build" />);
+  const buildToolbar = within(await screen.findByRole('search', { name: '查询建设进度' }));
+  const stageTrigger = await buildToolbar.findByRole('button', { name: '建设阶段' });
+  expect(stageTrigger.dataset.filter).toBe('stage');
+  fireEvent.click(stageTrigger);
+  const stageMenu = await screen.findByRole('dialog', { name: '建设阶段' });
+  expect(stageMenu.textContent).toContain('已启用');
+  expect(stageMenu.textContent).toContain('试运行');
+  expect(stageMenu.textContent).toContain('筹备中');
+  expect(stageMenu.textContent).toContain('1');
+});
+
+it('renders routed modules as clickable links and opens ?module= deep links in DetailDrawer over full list', async () => {
+  const entries = [
+    { id: 'planning', name: '产品规划', group: '策略' },
+    { id: 'orders', name: '订单跟进', group: '服务' },
+    { id: 'training', name: '学习计划', group: '团队' },
+  ];
+  const shell = createDisplayIdentity();
+  const root = {};
+  shell.claim(root);
+  const registry = Object.assign(createWorkbenchRegistry(), { identityV1: shell.api, viewerV1: shell.viewerV1 });
+  window.__SW_WORKBENCH_SHELL__ = registry;
+  const request = vi.fn(async () => ({ data: { entries } }));
+  const client = { request: request as NonNullable<Parameters<typeof setHubApiClient>[0]>['request'] };
+  setHubApiClient(client);
+  registerHub(registry, clientHubRegistration(client));
+  shell.publish(root, {}, () => true, vi.fn(), {
+    viewerKey: 'one',
+    roles: [],
+    domains: [
+      {
+        ...hubWorkbenchRegistration,
+        menus: [
+          ...hubWorkbenchRegistration.menus,
+          { key: 'ledger', label: '治理台账', path: '/hub/ledger',
+            children: [{ key: 'orders', label: '订单跟进', path: '/hub?module=orders' }] },
+        ],
+      },
+      {
+        id: 'planning', layoutMode: 'inset', displayTitle: '规划工作台', shortName: '规划',
+        group: 'strategy', basePath: '/planning', legacyPaths: [], requiredRoles: ['admin'],
+        menus: [{ key: 'roadmap', label: '路线图', path: '/planning' }],
+      },
+    ],
+    defaultLandingPath: '/hub',
+    preferences: { favorites: [], theme: 'system', defaultHome: null },
+    pending: { count: 0, items: [] },
+  });
+
+  const navigateHost = vi.fn();
+  const view = render(<Route path="/hub?module=training" navigateHost={navigateHost} />);
+  expect(await screen.findByText('产品规划')).toBeTruthy();
+  // H10: full list remains visible when ?module= opens DetailDrawer.
+  const table = screen.getByRole('table', { name: '经营模块', hidden: true });
+  expect(table.textContent).toContain('产品规划');
+  expect(table.textContent).toContain('订单跟进');
+  expect(table.textContent).toContain('学习计划');
+  expect(within(screen.getByRole('dialog')).getByText('学习计划')).toBeTruthy();
+
+  // Close drawer navigates back to listPath.
+  fireEvent.click(screen.getByRole('button', { name: '完成' }));
+  expect(navigateHost).toHaveBeenCalledWith('/hub');
+
+  // H09: routed modules render as clickable links.
+  const planningLink = screen.getByRole('link', { name: '产品规划' });
+  expect(planningLink.getAttribute('href')).toBe('/planning');
+  fireEvent.click(planningLink);
+  expect(navigateHost).toHaveBeenCalledWith('/planning');
+
+  const ordersLink = screen.getByRole('link', { name: '订单跟进' });
+  expect(ordersLink.getAttribute('href')).toBe('/hub?module=orders');
+  fireEvent.click(ordersLink);
+  expect(navigateHost).toHaveBeenCalledWith('/hub?module=orders');
+  expect(within(screen.getByRole('dialog')).getByText('订单跟进')).toBeTruthy();
+  view.unmount();
 });
 
 it('drops a late response from a previous viewer even when the transport ignores abort', async () => {
