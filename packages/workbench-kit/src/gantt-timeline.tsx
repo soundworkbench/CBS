@@ -58,9 +58,12 @@ export interface GanttTimelineProps {
 const scales = [
   { key: 'week', label: '周' }, { key: 'month', label: '月' }, { key: 'quarter', label: '季' },
 ] as const
-const legend = [
-  ['info', '正常推进'], ['warning', '风险预警'], ['success', '已完成'], ['milestone', '里程碑'],
-] as const
+type Tone = NonNullable<GanttItem['tone']>
+/** Legend order and wording. A tone whose tasks all share one status label shows that label instead. */
+const toneLabels = [
+  ['info', '正常推进'], ['warning', '风险预警'], ['danger', '需要处理'], ['success', '已完成'], ['neutral', '其他状态'],
+] as const satisfies readonly (readonly [Tone, string])[]
+const estimateNote = '按自然日与依赖估算'
 const pillTones = { neutral: 'neutral', info: 'info', success: 'ok', warning: 'warn', danger: 'danger' } as const
 
 // Use UTC day indices throughout. Both the axis and the bars use half-open intervals.
@@ -119,6 +122,66 @@ function placeItem(item: GanttItem, from: number, until: number, axis: ReturnTyp
 }
 
 type Entry = NonNullable<ReturnType<typeof placeItem>>
+
+/** Only the statuses on the chart, including those inside collapsed groups. */
+function describeLegend(entries: readonly Entry[]) {
+  const labels = new Map<Tone, Set<string | undefined>>()
+  for (const { item, milestone } of entries) {
+    if (milestone) continue
+    const tone = item.tone ?? 'info'
+    labels.set(tone, (labels.get(tone) ?? new Set()).add(item.statusLabel))
+  }
+  const legend = toneLabels.flatMap(([tone, fallback]) => {
+    const own = labels.get(tone)
+    if (!own) return []
+    const [only] = own
+    return [{ tone, text: own.size === 1 && only ? only : fallback }]
+  })
+  return { legend, milestones: entries.some(entry => entry.milestone) }
+}
+
+/** First start to last finish of a collapsed group. */
+function summarizeGroup(entries: readonly Entry[], track: number) {
+  const left = Math.min(...entries.map(entry => entry.left))
+  const right = Math.max(...entries.map(entry => entry.left + entry.width))
+  const start = entries.reduce((first, { item }) => item.start < first ? item.start : first, entries[0]!.item.start)
+  const end = entries.reduce((last, { item }) => item.end > last ? item.end : last, entries[0]!.item.end)
+  const tones = new Set(entries.map(entry => entry.item.tone))
+  const tone = tones.has('danger') ? 'danger' : tones.has('warning') ? 'warning' : undefined
+  const short = (date: string) => date.slice(5).replace('-', '/')
+  const after = Math.max(left * track + 6, right * track) + 2
+  // Room for "MM/DD – MM/DD" and its padding.
+  const position = after + 104 <= track ? 'after' as const : left * track >= 106 ? 'before' as const : undefined
+  return { left, width: right - left, tone, position, after, before: track - left * track + 2,
+    label: `${short(start)} – ${short(end)}`,
+    description: `最早开始 ${start}，最晚结束 ${end}${tone ? '，其中有任务存在风险' : ''}` }
+}
+
+const dependencyLabels: Record<GanttDependencyType, readonly [predecessor: string, successor: string]> = {
+  FS: ['完成后，本任务开始', '在本任务完成后开始'],
+  SS: ['开始后，本任务开始', '在本任务开始后开始'],
+  FF: ['完成后，本任务完成', '在本任务完成后完成'],
+  SF: ['开始后，本任务完成', '在本任务开始后完成'],
+}
+
+/** One sentence per direction for each linked task, with names, relation and lag. */
+function describeRelations(items: readonly GanttItem[], edges: Schedule['edges']) {
+  const titles = new Map(items.map(item => [item.id, item.title]))
+  const before = new Map<string, string[]>()
+  const after = new Map<string, string[]>()
+  const push = (map: Map<string, string[]>, id: string, text: string) => map.set(id, [...map.get(id) ?? [], text])
+  for (const { fromId, toId, type, lagDays } of edges) {
+    const lag = lagDays > 0 ? `，间隔 ${lagDays} 天` : lagDays < 0 ? `，提前 ${-lagDays} 天` : ''
+    const [predecessor, successor] = dependencyLabels[type]
+    push(before, toId, `${titles.get(fromId)}（${predecessor}${lag}）`)
+    push(after, fromId, `${titles.get(toId)}（${successor}${lag}）`)
+  }
+  return new Map(items.flatMap(({ id }) => {
+    const text = [before.has(id) && `前置任务：${before.get(id)!.join('、')}`,
+      after.has(id) && `后续任务：${after.get(id)!.join('、')}`].filter(Boolean).join('。')
+    return text ? [[id, text] as const] : []
+  }))
+}
 type Span = readonly [from: number, to: number]
 const percent = (value: number) => `${value * 100}%`
 
@@ -193,11 +256,13 @@ function placeLabel(entry: Entry, track: number, busy?: ReadonlySet<Side>, reach
 
 type Label = ReturnType<typeof placeLabel> & { surface?: 'track' | 'fill' }
 
-function GanttRow({ entry, track, placement, showCode, selected, select, critical, onHover }: {
+function GanttRow({ entry, track, placement, showCode, selected, select, critical, relations, onHover, onFocused }: {
   track: number
   placement: Label
   critical?: boolean
+  relations?: string
   onHover?: (id?: string) => void
+  onFocused?: (id?: string) => void
   entry: Entry
   showCode: boolean
   selected: boolean
@@ -208,11 +273,14 @@ function GanttRow({ entry, track, placement, showCode, selected, select, critica
   const name = [item.code, milestone && '里程碑', item.title, item.owner, item.statusLabel, dates,
     !milestone && item.progress != null && label, critical && '关键路径'].filter(Boolean).join('，')
   const { position, surface, span: [from, to] } = placement
+  const relationsId = React.useId()
 
   return (
     <button type="button" className="sw-rc-gantt-row" aria-pressed={selected} onClick={select}
       onMouseEnter={onHover && (() => onHover(item.id))} onMouseLeave={onHover && (() => onHover())}
-      data-tone={tone} aria-label={name} title={item.summary ? `${name} · ${item.summary}` : name}>
+      onFocus={onFocused && (() => onFocused(item.id))} onBlur={onFocused && (() => onFocused())}
+      data-tone={tone} aria-label={name} aria-describedby={relations && relationsId}
+      title={[name, item.summary, relations].filter(Boolean).join(' · ')}>
       <span className="sw-rc-gantt-fixed">
         {showCode && item.code && <code translate="no">{item.code}</code>}
         <span className="sw-rc-gantt-name">{item.title}</span>
@@ -233,6 +301,7 @@ function GanttRow({ entry, track, placement, showCode, selected, select, critica
           {label}
         </span>
       </span>
+      {relations && <span id={relationsId} hidden>{relations}</span>}
     </button>
   )
 }
@@ -380,12 +449,13 @@ type Schedule = ReturnType<typeof computeCriticalPath>
 const useBoardLayout = typeof window === 'undefined' ? React.useEffect : React.useLayoutEffect
 const layers = ['base', 'active', 'critical'] as const
 
-function DependencyLayer({ edges, visible, labels, track, hovered, selected, criticalEdges }: {
+function DependencyLayer({ edges, visible, labels, track, hovered, focused, selected, criticalEdges }: {
   edges: Schedule['edges']
   visible: ReadonlyMap<string, Entry>
   labels: ReadonlyMap<string, Label>
   track: number
   hovered?: string
+  focused?: string
   selected?: string | null
   criticalEdges?: ReadonlySet<string>
 }) {
@@ -446,7 +516,7 @@ function DependencyLayer({ edges, visible, labels, track, hovered, selected, cri
   }, [edges, visible, labels, track, rows])
 
   const links = routes.map(link => {
-    const active = [link.fromId, link.toId].some(id => id === hovered || id === selected)
+    const active = [link.fromId, link.toId].some(id => id === hovered || id === focused || id === selected)
     const critical = criticalEdges?.has(link.key)
     return { ...link, active, critical, layer: critical ? 'critical' : active ? 'active' : 'base' }
   })
@@ -467,7 +537,7 @@ function DependencyLayer({ edges, visible, labels, track, hovered, selected, cri
 }
 
 function useTimelinePan() {
-  const drag = React.useRef<{ id: number, x: number, left: number } | null>(null)
+  const drag = React.useRef<{ id: number, x: number, y: number, left: number, top: number } | null>(null)
   const moved = React.useRef(false)
 
   function finish(event: React.PointerEvent<HTMLDivElement>) {
@@ -483,21 +553,23 @@ function useTimelinePan() {
       const target = event.target as Element
       const view = event.currentTarget
       if (event.pointerType !== 'mouse' || event.button !== 0 || target === view ||
-          target.closest('.sw-rc-gantt-fixed') || view.scrollWidth <= view.clientWidth) return
+          target.closest('.sw-rc-gantt-fixed') ||
+          view.scrollWidth <= view.clientWidth && view.scrollHeight <= view.clientHeight) return
       // Capture on the original target so a stationary press still clicks the row.
       target.setPointerCapture?.(event.pointerId)
-      drag.current = { id: event.pointerId, x: event.clientX, left: view.scrollLeft }
+      drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, left: view.scrollLeft, top: view.scrollTop }
     },
     onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
       const origin = drag.current
       if (!origin || origin.id !== event.pointerId) return
-      const delta = origin.x - event.clientX
+      const [dx, dy] = [origin.x - event.clientX, origin.y - event.clientY]
       if (!moved.current) {
-        if (Math.abs(delta) < 5) return
+        if (Math.hypot(dx, dy) < 5) return
         moved.current = true
         event.currentTarget.dataset.panning = 'true'
       }
-      event.currentTarget.scrollLeft = origin.left + delta
+      event.currentTarget.scrollLeft = origin.left + dx
+      event.currentTarget.scrollTop = origin.top + dy
     },
     onPointerUp: finish,
     onPointerCancel: finish,
@@ -510,6 +582,57 @@ function useTimelinePan() {
       }
     },
   }
+}
+
+/**
+ * Keeps one date in the middle of the lanes while the scale or the range changes. The first
+ * layout shows today when it falls inside the range.
+ */
+function useCenteredDate({ start, density, today, empty }: {
+  start: number
+  density: number
+  today?: number
+  empty: boolean
+}) {
+  const scroll = React.useRef<HTMLDivElement>(null)
+  const column = React.useRef<HTMLSpanElement>(null)
+  const held = React.useRef<{ view: HTMLElement, date: number, left: number, lanes: number, start: number, density: number }>()
+
+  const laneWidth = (view: HTMLElement) => view.clientWidth - column.current!.offsetWidth
+  const offset = (date: number, lanes: number) => Math.max(0, edge + (date - start) * density - lanes / 2)
+
+  // Read the position before React resizes the board, because the browser then clamps the scroll.
+  // A date that could not reach the middle, as in a year that fits on screen, stays the one to
+  // return to until the user scrolls.
+  const last = held.current
+  if (last && scroll.current === last.view && (last.start !== start || last.density !== density)) {
+    const { scrollLeft } = last.view
+    const lanes = laneWidth(last.view)
+    if (Math.abs(scrollLeft - last.left) > 1 || lanes !== last.lanes) {
+      last.date = last.start + (scrollLeft + lanes / 2 - edge) / last.density
+      last.left = scrollLeft
+      last.lanes = lanes
+    }
+  }
+
+  useBoardLayout(() => {
+    const view = scroll.current
+    // Without a size, such as in a hidden tab, there is no middle yet.
+    if (!view?.clientWidth || !column.current) return
+    const date = held.current?.date ?? today
+    const lanes = laneWidth(view)
+    if (date != null) view.scrollLeft = offset(date, lanes)
+    held.current = { view, left: view.scrollLeft, lanes, start, density,
+      date: date ?? start + (view.scrollLeft + lanes / 2 - edge) / density }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start, density, empty])
+
+  function center(date: number, smooth: boolean) {
+    const view = scroll.current
+    if (!view || !column.current) return
+    view.scrollTo({ left: offset(date, laneWidth(view)), behavior: smooth ? 'smooth' : 'auto' })
+  }
+  return { scroll, column, center }
 }
 
 const noGroups: readonly GanttGroup[] = []
@@ -540,11 +663,11 @@ export function GanttTimeline({
   const [localLinks, setLocalLinks] = React.useState(true)
   const [localCritical, setLocalCritical] = React.useState(false)
   const [hovered, setHovered] = React.useState<string>()
+  const [focused, setFocused] = React.useState<string>()
   const [selection, setSelection] = React.useState<string>()
   const [collapsed, setCollapsed] = React.useState<Set<string>>(() => new Set())
   const activeScale = scale ?? localScale
-  const scroll = React.useRef<HTMLDivElement>(null)
-  const column = React.useRef<HTMLSpanElement>(null)
+  const noteId = React.useId()
   const pan = useTimelinePan()
   const selected = selectedItemId === undefined ? selection : selectedItemId
   const start = day(rangeStart)
@@ -585,8 +708,9 @@ export function GanttTimeline({
   }, [visible, track, path, linksOn])
   const override = React.useMemo(() => criticalPathIds && new Set(criticalPathIds), [criticalPathIds])
   const cyclic = path?.hasCycle && !override
-  const critical = (showCriticalPath ?? localCritical) && !cyclic
-    ? override ?? (hasLinks ? path?.criticalNodeIds : undefined) : undefined
+  const canHighlight = hasLinks || Boolean(override?.size)
+  const critical = (showCriticalPath ?? localCritical) && canHighlight && !cyclic
+    ? override ?? path?.criticalNodeIds : undefined
   const criticalEdges = React.useMemo(() => {
     if (!critical || !path) return undefined
     if (!override) return path.criticalEdgeKeys
@@ -594,13 +718,19 @@ export function GanttTimeline({
   }, [critical, path, override])
   const empty = !visibleGroups.length && !ungrouped.length
   const ticks = empty ? [] : periods(axis.start, axis.until, activeScale)
+  const { legend, milestones } = React.useMemo(
+    () => describeLegend([...Array.from(buckets.values()).flat(), ...ungrouped]), [buckets, ungrouped])
+  const relations = React.useMemo(() => path && describeRelations(items, path.edges), [items, path])
+  // The automatic path is an estimate. A path supplied by the caller is the plan of record.
+  const note = override ? undefined
+    : estimateNote + (path?.skipped ? `，${path.skipped} 条无效依赖未计入` : '')
+  const { scroll, column, center } = useCenteredDate({
+    start: axis.start, density, today: showToday ? current + 0.5 : undefined, empty,
+  })
 
   function centerToday(event: React.MouseEvent) {
-    const view = scroll.current
-    if (!view || !column.current) return
-    const visible = view.clientWidth - column.current.offsetWidth
     const instant = event.detail === 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    view.scrollTo({ left: Math.max(0, edge + todayOffset * density - visible / 2), behavior: instant ? 'auto' : 'smooth' })
+    center(current + 0.5, !instant)
   }
 
   function toggle(id: string) {
@@ -614,7 +744,8 @@ export function GanttTimeline({
 
   function row(entry: Entry) {
     return <GanttRow key={entry.item.id} entry={entry} track={track} placement={labels.get(entry.item.id)!} showCode={showCode} selected={entry.item.id === selected}
-      critical={critical?.has(entry.item.id)} onHover={hasLinks && linksOn ? setHovered : undefined}
+      critical={critical?.has(entry.item.id)} relations={relations?.get(entry.item.id)}
+      onHover={hasLinks && linksOn ? setHovered : undefined} onFocused={hasLinks && linksOn ? setFocused : undefined}
       select={() => {
         if (selectedItemId === undefined) setSelection(entry.item.id)
         onSelectItem?.(entry.item)
@@ -629,18 +760,21 @@ export function GanttTimeline({
       </> : undefined}
       actions={empty ? undefined : <>
         <ul className="sw-rc-gantt-legend" aria-label="排期图例">
-          {legend.map(([tone, text]) => <li key={tone} data-tone={tone}>{text}</li>)}
+          {legend.map(({ tone, text }) => <li key={tone} data-tone={tone} data-legend="status">{text}</li>)}
+          {milestones && <li data-tone="milestone">里程碑</li>}
           {critical?.size ? <li data-tone="danger">关键路径</li> : null}
         </ul>
-        {hasLinks && <div className="sw-rc-gantt-options">
-          <label><Switch checked={linksOn} onCheckedChange={value => {
+        {canHighlight && <div className="sw-rc-gantt-options">
+          {hasLinks && <label><Switch checked={linksOn} onCheckedChange={value => {
             if (showDependencies === undefined) setLocalLinks(value)
             onShowDependenciesChange?.(value)
-          }} />依赖线</label>
-          <label><Switch checked={Boolean(critical)} disabled={cyclic} onCheckedChange={value => {
-            if (showCriticalPath === undefined) setLocalCritical(value)
-            onShowCriticalPathChange?.(value)
-          }} />关键路径</label>
+          }} />依赖线</label>}
+          <label title={note}><Switch checked={Boolean(critical)} disabled={cyclic} aria-describedby={note && noteId}
+            onCheckedChange={value => {
+              if (showCriticalPath === undefined) setLocalCritical(value)
+              onShowCriticalPathChange?.(value)
+            }} />关键路径</label>
+          {note && <span id={noteId} className="sw-rc-gantt-note" hidden={!critical}>{note}</span>}
           {cyclic && <span role="status">存在循环依赖，无法计算关键路径</span>}
         </div>}
         {showToday && <Button variant="ghost" size="sm" onClick={centerToday}>回到今日</Button>}
@@ -669,14 +803,28 @@ export function GanttTimeline({
             {visibleGroups.map(group => {
               const entries = buckets.get(group.id)!
               const open = !collapsed.has(group.id)
+              const summary = open ? undefined : summarizeGroup(entries, track)
+              const summaryId = `${noteId}-${group.id}`
               return <React.Fragment key={group.id}>
-                <button className="sw-rc-gantt-group" type="button" aria-expanded={open} onClick={() => toggle(group.id)}>
+                <button className="sw-rc-gantt-group" type="button" aria-expanded={open} onClick={() => toggle(group.id)}
+                  aria-describedby={summary && summaryId} title={summary?.description}>
                   <span className="sw-rc-gantt-fixed">
                     <ChevronRight size={15} aria-hidden="true" />
                     <strong>{group.title}</strong>
                     {group.subtitle && <span>{group.subtitle}</span>}
                     <span>{entries.length}</span>
                   </span>
+                  {summary && <>
+                    <span className="sw-rc-gantt-summary" aria-hidden="true">
+                      <span data-slot="gantt-summary" data-tone={summary.tone}
+                        style={{ left: percent(summary.left), width: percent(summary.width) }} />
+                      {summary.position && <span className="sw-rc-gantt-label" data-position={summary.position}
+                        style={summary.position === 'after' ? { left: summary.after } : { right: summary.before }}>
+                        {summary.label}
+                      </span>}
+                    </span>
+                    <span id={summaryId} hidden>{summary.description}</span>
+                  </>}
                 </button>
                 {open && entries.map(row)}
               </React.Fragment>
@@ -686,7 +834,7 @@ export function GanttTimeline({
               {ticks.slice(1).map(tick => <i key={tick.start} style={{ left: percent((tick.start - axis.start) / days) }} />)}
             </div>
             {path && hasLinks && linksOn && <DependencyLayer edges={path.edges} visible={visible} labels={labels}
-              track={track} hovered={hovered} selected={selected} criticalEdges={criticalEdges} />}
+              track={track} hovered={hovered} focused={focused} selected={selected} criticalEdges={criticalEdges} />}
           </div>
         </div>
       )}

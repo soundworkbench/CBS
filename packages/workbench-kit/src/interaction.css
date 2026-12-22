@@ -63,3 +63,127 @@
     --normal-bg: var(--sw-surface); --normal-border: var(--sw-border); --normal-text: var(--sw-text);
   }
 }
+
+/* Motion of floating layers. Transitions do the moving, so a layer reversed halfway turns
+   around where it is. Radix waits for keyframes, not transitions, before it unmounts a closing
+   layer. Each state therefore also runs an animation of the same length that changes nothing.
+   The two names must differ. */
+:where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) {
+  --sw-ease-drawer: cubic-bezier(.32, .72, 0, 1);
+
+  & [data-slot="popover-content"] { transform-origin: var(--radix-popover-content-transform-origin); }
+  & [data-slot="select-content"] { transform-origin: var(--radix-select-content-transform-origin); }
+  & [data-radix-menu-content] { transform-origin: var(--radix-dropdown-menu-content-transform-origin); }
+
+  & :is([data-slot="popover-content"], [data-slot="select-content"], [data-radix-menu-content], .sw-modal)[data-state] {
+    --sw-layer-in: 140ms;
+    --sw-layer-out: 100ms;
+    --sw-layer-ease: var(--sw-ease-out, cubic-bezier(.22, 1, .36, 1));
+    --sw-layer-fade: 0;
+    --sw-layer-scale: .97;
+    --sw-layer-shift: none;
+    transition: opacity var(--sw-layer-in) var(--sw-layer-ease), scale var(--sw-layer-in) var(--sw-layer-ease),
+      translate var(--sw-layer-in) var(--sw-layer-ease);
+    animation: sw-layer-in var(--sw-layer-in);
+  }
+  & .sw-modal:is(.sw-drawer, .sw-mobile-sheet, .sw-sheet-top, .sw-sheet-bottom)[data-state] {
+    --sw-layer-in: 260ms;
+    --sw-layer-out: 200ms;
+    --sw-layer-ease: var(--sw-ease-drawer);
+    --sw-layer-fade: 1;
+    --sw-layer-scale: none;
+    --sw-layer-shift: 100% 0;
+  }
+  & .sw-modal.sw-mobile-sheet[data-state] { --sw-layer-shift: -100% 0; }
+  & .sw-modal.sw-sheet-top[data-state] { --sw-layer-shift: 0 -100%; }
+  & .sw-modal.sw-sheet-bottom[data-state] { --sw-layer-shift: 0 100%; }
+  & :is([data-slot="popover-content"], [data-slot="select-content"], [data-radix-menu-content], .sw-modal)[data-state="closed"] {
+    opacity: var(--sw-layer-fade);
+    scale: var(--sw-layer-scale);
+    translate: var(--sw-layer-shift);
+    transition-duration: var(--sw-layer-out);
+    animation: sw-layer-out var(--sw-layer-out) forwards;
+    pointer-events: none !important;
+  }
+
+  /* Fade the color, because a layer above may animate the opacity of its own backdrop. */
+  & .sw-overlay[data-state] {
+    transition: background-color 200ms ease-out;
+    animation: sw-layer-in 200ms;
+  }
+  & .sw-overlay[data-slot][data-state][data-state="closed"] {
+    background-color: transparent;
+    transition-duration: 160ms;
+    animation: sw-layer-out 160ms forwards;
+    pointer-events: none !important;
+  }
+
+  /* The command palette is opened from the keyboard many times a day. It appears at once. */
+  & .sw-modal.sw-command[data-state], & .sw-overlay[data-state]:has(+ .sw-command) { transition: none; animation: none; }
+}
+@starting-style {
+  :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) {
+    & :is([data-slot="popover-content"], [data-slot="select-content"], [data-radix-menu-content], .sw-modal)[data-state="open"] {
+      opacity: var(--sw-layer-fade);
+      scale: var(--sw-layer-scale);
+      translate: var(--sw-layer-shift);
+    }
+    & .sw-overlay[data-slot][data-state][data-state="open"] { background-color: transparent; }
+  }
+}
+@keyframes sw-layer-in { from, to { order: 0; } }
+@keyframes sw-layer-out { from, to { order: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) {
+    & :is([data-slot="popover-content"], [data-slot="select-content"], [data-radix-menu-content], .sw-modal, .sw-modal.sw-modal.sw-modal)[data-state] {
+      --sw-layer-in: 100ms;
+      --sw-layer-out: 100ms;
+      --sw-layer-fade: 0;
+      --sw-layer-scale: none;
+      --sw-layer-shift: none;
+    }
+  }
+}
+
+/* GanttTimeline: its own scrollport in both directions, with the calendar and the corner cell pinned. */
+.sw-rc-gantt .sw-rc-gantt-scroll {
+  max-height: var(--sw-gantt-max-height, min(72dvh, 720px));
+  overflow-y: auto;
+  scroll-padding-top: 58px;
+}
+.sw-rc-gantt .sw-rc-gantt-scroll::-webkit-scrollbar { width: 8px; }
+.sw-rc-gantt .sw-rc-gantt-board > .sw-rc-gantt-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  border-bottom: 1px solid var(--sw-border);
+}
+/* The opaque header covers the guides behind it, so it draws its own. */
+.sw-rc-gantt .sw-rc-gantt-axis > span + span { box-shadow: inset 1px 0 var(--sw-border); }
+.sw-rc-gantt .sw-rc-gantt-header + button { border-top-color: transparent; }
+.sw-rc-gantt .sw-rc-gantt-options { --sw-switch-travel: 12px; }
+.sw-rc-gantt .sw-rc-gantt-note { color: var(--sw-muted-text); font-size: 12px; }
+.sw-rc-gantt .sw-rc-gantt-legend li[data-legend="status"]::before {
+  height: 6px;
+  background: var(--sw-gantt-ink, var(--sw-accent));
+  box-shadow: none;
+}
+.sw-rc-gantt .sw-rc-gantt-summary {
+  position: relative;
+  flex: 1;
+  margin-inline: var(--sw-gantt-edge, 20px);
+}
+.sw-rc-gantt [data-slot="gantt-summary"] {
+  position: absolute;
+  top: calc(50% - 3px);
+  min-width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--sw-muted-text) 60%, var(--sw-surface));
+}
+.sw-rc-gantt [data-slot="gantt-summary"][data-tone="warning"] { background: var(--sw-warning); }
+.sw-rc-gantt [data-slot="gantt-summary"][data-tone="danger"] { background: var(--sw-danger); }
+.sw-rc-gantt .sw-rc-gantt-summary .sw-rc-gantt-label { top: 50%; translate: 0 -50%; color: var(--sw-text); }
+@media print {
+  .sw-rc-gantt .sw-rc-gantt-scroll { max-height: none; }
+}

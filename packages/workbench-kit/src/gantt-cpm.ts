@@ -39,6 +39,7 @@ const epsilon = 1e-9
  * share a project origin. Planned start dates do not constrain the CPM pass.
  * Edge keys identify constraints by [fromId, toId, type, lagDays] across both
  * input forms. A cycle leaves the links available but invalidates all floats.
+ * `skipped` counts links dropped for a missing or undated task or an invalid lag.
  */
 export function computeCriticalPath(items: readonly GanttItem[], dependencies: readonly GanttDependency[] = []) {
   const tasks = new Map<string, Task>()
@@ -53,10 +54,14 @@ export function computeCriticalPath(items: readonly GanttItem[], dependencies: r
 
   const edges: Edge[] = []
   const seen = new Set<string>()
+  let skipped = 0
   function add({ id, fromId, toId, type = 'FS', lagDays = 0 }: GanttDependency) {
     const source = tasks.get(fromId)
     const target = tasks.get(toId)
-    if (!source || !target || !Number.isFinite(lagDays)) return
+    if (!source || !target || !Number.isFinite(lagDays)) {
+      skipped++
+      return
+    }
     const key = JSON.stringify([fromId, toId, type, lagDays])
     if (seen.has(key)) return
     seen.add(key)
@@ -85,7 +90,7 @@ export function computeCriticalPath(items: readonly GanttItem[], dependencies: r
   const totalFloat = new Map<string, number>()
   const criticalNodeIds = new Set<string>()
   const criticalEdgeKeys = new Set<string>()
-  const result = { edges, totalFloat, criticalNodeIds, criticalEdgeKeys, hasCycle: order.length !== tasks.size }
+  const result = { edges, skipped, totalFloat, criticalNodeIds, criticalEdgeKeys, hasCycle: order.length !== tasks.size }
   if (result.hasCycle) return result
 
   for (const source of order.reverse()) {
