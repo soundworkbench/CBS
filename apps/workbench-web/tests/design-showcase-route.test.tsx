@@ -104,8 +104,8 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
     const { getByRole, container } = render(<DesignShowcaseRoute />);
 
     expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
-    expect(getByRole('tab', { name: '基础组件' })).toBeTruthy();
-    expect(getByRole('tab', { name: '业务样板' })).toBeTruthy();
+    expect(getByRole('tab', { name: '基础控件' })).toBeTruthy();
+    expect(getByRole('tab', { name: '通用视图' })).toBeTruthy();
     expect(getByRole('tab', { name: '交互规范' })).toBeTruthy();
     expect(getByRole('tab', { name: '共享能力' })).toBeTruthy();
   });
@@ -138,8 +138,8 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
       expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
     });
     expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
-    expect(getByRole('tab', { name: '基础组件' })).toBeTruthy();
-    expect(getByRole('tab', { name: '业务样板' })).toBeTruthy();
+    expect(getByRole('tab', { name: '基础控件' })).toBeTruthy();
+    expect(getByRole('tab', { name: '通用视图' })).toBeTruthy();
     expect(getByRole('tab', { name: '交互规范' })).toBeTruthy();
     expect(getByRole('tab', { name: '共享能力' })).toBeTruthy();
   });

@@ -100,7 +100,7 @@ function OpportunityForm({ sample, onCreate }: { sample: boolean; onCreate: Crea
   ] : [])
   const value = Number(amount)
   const errors: Array<FormSummaryError & { id: string }> = []
-  if (!title.trim()) errors.push({ id: titleId, label: '商机名称', message: '请输入商机名称' })
+  if (!title.trim()) errors.push({ id: titleId, label: '记录名称', message: '请输入记录名称' })
   if (!Number.isInteger(value) || value < 1 || value > 99999) {
     errors.push({ id: amountId, label: '预计金额', message: '请输入 1 至 99999 之间的整数' })
   }
@@ -118,7 +118,7 @@ function OpportunityForm({ sample, onCreate }: { sample: boolean; onCreate: Crea
     <div className="lab-stack lab-form">
       <FormSummaryAlert errors={visible} />
       <FormSection title="基本信息" columns={2}>
-        <FormField label="商机名称" htmlFor={titleId} required error={visible.find(e => e.id === titleId)?.message}>
+        <FormField label="记录名称" htmlFor={titleId} required error={visible.find(e => e.id === titleId)?.message}>
           <Input name="title" maxLength={40} autoComplete="off" placeholder="如传感器校准台…"
             value={title} onChange={event => setTitle(event.target.value)} />
         </FormField>
@@ -127,13 +127,13 @@ function OpportunityForm({ sample, onCreate }: { sample: boolean; onCreate: Crea
             placeholder="如 36…" value={amount} onChange={event => setAmount(event.target.value)} />
         </FormField>
       </FormSection>
-      <FormSection title="商机附件" description="附件仅在当前页面预览，不会上传。">
+      <FormSection title="附件" description="附件仅在当前页面预览，不会上传。">
         <AttachmentEditor items={attachments} onChange={setAttachments} />
       </FormSection>
     </div>
     <DialogFooter>
       <DialogClose asChild><Button variant="outline">取消</Button></DialogClose>
-      <Button type="submit">创建商机</Button>
+      <Button type="submit">创建记录</Button>
     </DialogFooter>
   </form>
 }
@@ -152,11 +152,11 @@ function CreateOpportunity({ onCreate }: { onCreate: CreateHandler }) {
   }
 
   return <Dialog open={open} onOpenChange={changeOpen}>
-    <DialogTrigger asChild><Button>新建商机</Button></DialogTrigger>
+    <DialogTrigger asChild><Button>新建记录</Button></DialogTrigger>
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>新建商机</DialogTitle>
-        <DialogDescription>新商机进入需求确认阶段，仅保留在当前看板。</DialogDescription>
+        <DialogTitle>新建记录</DialogTitle>
+        <DialogDescription>新记录进入需求确认阶段，仅保留在当前看板。</DialogDescription>
       </DialogHeader>
       <OpportunityForm sample={sample} onCreate={(...args) => {
         onCreate(...args)
@@ -199,7 +199,7 @@ function ReviewSignoff({ checks, setChecks }: {
   setChecks: React.Dispatch<React.SetStateAction<SignoffChecklistItem[]>>
 }) {
   return <div data-lab-section="signoff">
-    <SignoffChecklist title="商务与技术评审签核" description="OP-205 · 高温炉红外监测"
+    <SignoffChecklist title="评审签核" description="OP-205 · 高温炉红外监测"
       items={checks} onStatusChange={(id, status) => {
         setChecks(items => items.map(item => item.id === id
           ? { ...item, status, note: undefined, signedAt: undefined }
@@ -329,8 +329,8 @@ export function Pipeline() {
   }
 
   return <>
-    <SampleHeader title="销售商机看板" eyebrow="样例 B · 工业仪器"
-      description={`共 ${items.length} 项商机，预计总额 ${total(items)}`}
+    <SampleHeader title="状态看板"
+      description={`按阶段流转记录，打开卡片可推进阶段并查看时间轴。共 ${items.length} 项，预计总额 ${total(items)}。`}
       primaryAction={<CreateOpportunity onCreate={(title, amount, attachments) =>
         setItems(items => [
           { code: `OP-${201 + items.length}`, title, amount, attachments, stage: 'lead', team: '待分配',
@@ -374,7 +374,7 @@ export function Pipeline() {
             { id: 'offer', code: selected.code + '-02', title: '项目报价单', meta: `${selected.amount} 万元`,
               status: selected.stage === 'won' ? '已归档' : selected.stage === 'review' ? '评审中' : '草稿' },
           ]} />
-          {!!selected.attachments?.length && <FormSection title="商机附件">
+          {!!selected.attachments?.length && <FormSection title="附件">
             <AttachmentList items={selected.attachments} />
           </FormSection>}
           <section className="lab-activity">

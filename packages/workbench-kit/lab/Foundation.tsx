@@ -145,7 +145,7 @@ export function Foundation(props: FoundationProps) {
   const [pressed, setPressed] = React.useState('')
   const [retried, setRetried] = React.useState(false)
   return <>
-    <SampleHeader title="基础组件矩阵" description="对照同一组控件在不同主题、密度和交互状态下的表现。" />
+    <SampleHeader title="基础控件" description="对照同一组控件在不同主题、密度和交互状态下的表现。" />
     <div className="lab-pair">
       <div className="lab-stack lab-samples">
         <DataCard title="按钮" actions={<span className="lab-note" role="status">{pressed}</span>}>

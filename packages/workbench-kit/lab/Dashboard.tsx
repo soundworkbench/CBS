@@ -13,7 +13,7 @@ import {
 import { BarChart3, Boxes, Briefcase, ClipboardCheck } from '../src/shared-icons'
 
 const blueprint: BlueprintWorkbenchSpec = {
-  id: 'delivery', title: '交付系统蓝图', subtitle: '从订单排期到出厂验收',
+  id: 'delivery', title: '系统蓝图', subtitle: '从订单排期到出厂验收',
   domainNodes: [{ id: 'order', title: '销售订单' }, { id: 'batch', title: '交付批次' }, { id: 'inspection', title: '出厂检验' }],
   domainRelations: [
     { from: 'order', to: 'batch', label: '拆分排期' },
@@ -79,7 +79,7 @@ function DeliveryMatrix() {
   const [selection, setSelection] = React.useState<HeatmapCellContext>()
   return (
     <HeatmapMatrix
-      title="各产线月度交付与良率热力矩阵"
+      title="热力矩阵"
       description={<span role="status">{selection?.cell.note ?? '每格显示交付台数和良率。选择单元格查看当月交付占比。'}</span>}
       columns={months}
       rows={matrixRows}
@@ -104,9 +104,9 @@ function QuarterlyGoals() {
   const [goals, setGoals] = React.useState<InlineEditableRow[]>(() => lines.map(({ title, plan }) => ({
     id: title, values: { line: title, '7月': plan, '8月': plan + 2, '9月': plan + 4 },
   })))
-  return <DataCard data-lab-section="editable-table" title="季度目标行内微调表"
+  return <DataCard data-lab-section="editable-table" title="行内编辑表"
     actions={<span className="lab-note">点击月度目标编辑，Enter 保存，Esc 撤销</span>}>
-    <InlineEditableTable aria-label="季度目标行内微调表" columns={goalColumns}
+    <InlineEditableTable aria-label="行内编辑表" columns={goalColumns}
       rows={goals.map(({ id, values }) => ({
         id, values: { ...values, total: Number(values['7月']) + Number(values['8月']) + Number(values['9月']) },
       }))}
@@ -182,7 +182,7 @@ function DeliveryRoadmap() {
   }, [lab])
 
   return <div data-lab-section="gantt" ref={anchor}>
-    <GanttTimeline title="2026 全年产品研发与交付路线图"
+    <GanttTimeline title="甘特时间轴"
       description="光学测量仪 · 左右拖动时间轴，点击任务或里程碑查看详情"
       rangeStart="2026-01-01" rangeEnd="2026-12-31" today="2026-06-08"
       groups={phases} items={roadmap} dependencies={roadmapDependencies}
@@ -228,7 +228,8 @@ function DeliveryCells({ plan, delivered }: { plan: number; delivered: number })
 export function Dashboard() {
   const [chart, setChart] = React.useState<'bar' | 'line'>('bar')
   return <>
-    <SampleHeader title="经营驾驶舱" eyebrow="样例 C · 2026 年 6 月" description="工业仪器交付月报" />
+    <SampleHeader title="甘特与指标"
+      description="指标卡、趋势图、热力矩阵、行内编辑表、甘特时间轴和系统蓝图。示例为虚构的 2026 年 6 月交付数据。" />
     <WorkbenchStatGrid>
       <WorkbenchStatCard icon={Briefcase} label="签约金额" value="328 万元"
         description={<><StatusPill tone="neutral">新增 12 单</StatusPill>本月签约</>} />

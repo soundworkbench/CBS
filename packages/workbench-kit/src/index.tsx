@@ -1,5 +1,6 @@
 export * from './shared-kit'
 export * from './records'
+export * from './collection-view'
 export * from './gantt-timeline'
 export * from './comparison-matrix'
 export * from './split-triage-inbox'

@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { Activity, Box, Cpu, Layers } from '../src/shared-icons'
 import { QuoteLineEditor, type QuoteLine } from '../src/quote-line-editor'
+import { SampleHeader } from './Sample'
 import { RelationGraph, type RelationGraphEdge, type RelationGraphNode } from '../src/relation-graph'
 
 const lines: QuoteLine[] = [
@@ -31,11 +32,12 @@ const edges: RelationGraphEdge[] = [
 export function AcousticQuote() {
   const [snapshot, setSnapshot] = React.useState<QuoteLine[]>()
   return <>
+    <SampleHeader title="报价与图谱" description="行内修改数量和折扣并实时合计，点选节点查看上下游关系。示例为虚构的声学测试方案。" />
     <div className="lab-stack">
-      <QuoteLineEditor title="多通道声学测试系统报价明细" initialLines={lines} taxRate={13}
+      <QuoteLineEditor title="行内报价明细" initialLines={lines} taxRate={13}
         onSave={async next => setSnapshot(next)} />
       <span className="lab-note">{snapshot ? `本次保存了 ${snapshot.length} 项明细。` : '修改数量或折扣率可试算总价。'}示例仅保存在当前页面。</span>
     </div>
-    <RelationGraph title="产品型号与传感器 CBB 关系图谱" nodes={nodes} edges={edges} />
+    <RelationGraph title="关系图谱" nodes={nodes} edges={edges} />
   </>
 }

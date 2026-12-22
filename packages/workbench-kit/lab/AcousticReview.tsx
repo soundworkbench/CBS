@@ -2,6 +2,7 @@ import * as React from 'react'
 import { ComparisonMatrix, type ComparisonMatrixRow } from '../src/comparison-matrix'
 import { SplitTriageInbox, type SplitTriageItem } from '../src/split-triage-inbox'
 import { Button, StatusPill } from '../src/patterns'
+import { SampleHeader } from './Sample'
 
 const columns = [
   { id: 'a', label: 'A10', badge: <StatusPill>基准</StatusPill> },
@@ -53,8 +54,9 @@ const reviews: Review[] = [
 export function AcousticReview() {
   const [results, setResults] = React.useState<Record<string, string>>({})
   return <>
-    <ComparisonMatrix title="麦克风声学参数对比" columns={columns} rows={metrics} />
-    <SplitTriageInbox title="样机异常与冲突" items={reviews}
+    <SampleHeader title="对比与分诊" description="横向对照多个方案的差异，在左右分栏中逐条处理收件。示例为虚构的麦克风样机数据。" />
+    <ComparisonMatrix title="横向对比矩阵" columns={columns} rows={metrics} />
+    <SplitTriageInbox title="分栏收件箱" items={reviews}
       filters={['异常', '冲突'].map(kind => ({ id: kind, label: kind, matches: (item: Review) => item.kind === kind }))}
       renderActions={item => <>
         {['退回', '转交', '通过'].map(action => <Button key={action} size="sm"

@@ -1,0 +1,90 @@
+import * as React from 'react'
+import { DataCard } from '../src/patterns'
+
+const guidelines = [
+  ['页面与主操作', '标题说明当前任务，右侧放最常用的操作。次要操作留在对应的记录或区域内。'],
+  ['场景视图', '只放 2 到 3 个高频场景，各种状态交给多选筛选。列表和卡片共用一组条件，切换后保留结果。'],
+  ['搜索与筛选', '默认露出 2 到 3 个常用筛选，其余收进「筛选」菜单。筛选后更新命中数，有条件生效时才显示重置。'],
+  ['列表与分页', '编号和名称方便定位记录，数值按列右对齐。筛选条件变化时回到第一页。'],
+  ['批量操作', '选中记录后显示操作栏和数量。更换筛选条件时清空选择，避免误改隐藏记录。'],
+  ['详情抽屉', '在原页查看详情，按当前结果顺序切换记录。关闭后将焦点还给触发控件。'],
+  ['表单校验', '错误紧邻字段，写清修正方法。提交失败时保留输入，并将焦点移到首个错误。'],
+  ['危险操作', '确认前列出影响对象和数量。按钮写明具体动作，取消后保留原数据。'],
+  ['状态与恢复', '区分加载中、无数据、加载失败和无权限。加载失败可重试，缺少权限时说明访问条件。'],
+  ['进度与签核', '用文字标明当前阶段和签核结果。驳回时展示原因，让经办人知道要改什么。'],
+  ['图表与明细', '标明时间范围和单位，同一指标使用相同刻度。提供明细表，便于核对数值。甘特图中可沿依赖线查看前后任务，开启「关键路径」定位影响交付日期的环节。'],
+  ['键盘与焦点', '用 Tab 依次到达操作控件，用方向键切换页签。保留可见焦点，支持 Esc 关闭浮层。'],
+] as const
+
+const capabilities = [
+  {
+    title: '统一外壳与域切换',
+    description: '按成员权限展示可用工作台，切换业务域时沿用同一套导航和个人偏好。',
+    entry: '工作台注册表与「切换工作台」菜单',
+    scope: '新业务域、侧栏菜单和跨域导航',
+  },
+  {
+    title: '统一个人 MCP 聚合网关',
+    description: '按当前成员的授权汇总可用工具，支持查看调用记录和撤销个人接入。',
+    entry: '设置中的「MCP 接入」',
+    scope: '个人工具接入、跨工作台查询和调用审计',
+  },
+  {
+    title: '四级系统蓝图与标杆实证',
+    description: '逐级展开功能树，在末级功能对照验收条件、标杆资料和验证记录。',
+    entry: '「系统蓝图」与 SystemBlueprintView',
+    scope: '功能规划、差距分析和验收追踪',
+  },
+  {
+    title: '统一消息与审批通知引擎',
+    description: '汇总各工作台的待办数量，成员可按来源筛选并返回原单据处理。',
+    entry: '工作台待办适配器与「待办收件箱」',
+    scope: '审批提醒、签核任务和待处理事项',
+  },
+  {
+    title: '统一受控附件存储',
+    description: '附件跟随业务记录管理，上传和读取时按记录权限检查访问范围。',
+    entry: '受控附件服务与 AttachmentList',
+    scope: '表单附件、审批材料和交付文档',
+  },
+  {
+    title: '统一问题反馈闭环',
+    description: '成员提交问题后可按编号跟踪处理进度，受理人员集中更新处理结果。',
+    entry: '「问题反馈」中的「提交反馈」与「我的反馈」',
+    scope: '使用问题、缺陷报告和改进建议',
+  },
+  {
+    title: '唯一工作台管理中心',
+    description: '管理员集中维护成员权限、核对变更记录并受理各工作台的反馈。',
+    entry: '设置中的「系统管理」',
+    scope: '跨工作台成员管理、安全审计和反馈受理',
+  },
+] as const
+
+export function Guidelines() {
+  return <>
+    <section className="sw-showcase-limits">
+      <h2>体验红线</h2>
+      <p>每页最多 4 个顶级页签，每签最多 5 个汉字。颜色统一使用主题变量，禁止写入十六进制色值。兼容浅色、深色主题和减少动态效果设置。</p>
+    </section>
+    <div className="sw-showcase-grid">
+      {guidelines.map(([title, description]) => <DataCard key={title}>
+        <h3>{title}</h3>
+        <p>{description}</p>
+      </DataCard>)}
+    </div>
+  </>
+}
+
+export function Capabilities() {
+  return <div className="sw-showcase-grid sw-showcase-capabilities">
+    {capabilities.map(({ title, description, entry, scope }) => <DataCard key={title}>
+      <h2>{title}</h2>
+      <p>{description}</p>
+      <dl>
+        <dt>复用入口</dt><dd>{entry}</dd>
+        <dt>适用范围</dt><dd>{scope}</dd>
+      </dl>
+    </DataCard>)}
+  </div>
+}

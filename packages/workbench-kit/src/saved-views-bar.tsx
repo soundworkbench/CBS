@@ -22,10 +22,15 @@ export interface SavedViewsBarProps<T> {
   actions?: React.ReactNode
   density?: 'comfortable' | 'compact'
   label?: string
+  saveLabel?: string
+  /** Control the user's own views to persist them. Omit to keep them for this session only. */
+  customViews?: readonly SavedView<T>[]
+  onCustomViewsChange?(views: SavedView<T>[]): void
 }
 
-function ViewEditor({ view, taken, onSave, onDelete }: {
+function ViewEditor({ view, saveLabel, taken, onSave, onDelete }: {
   view?: { label: string }
+  saveLabel?: string
   taken(name: string): boolean
   onSave(name: string): void
   onDelete?(): void
@@ -34,7 +39,7 @@ function ViewEditor({ view, taken, onSave, onDelete }: {
   const [name, setName] = React.useState('')
   const [confirm, setConfirm] = React.useState(false)
   const input = React.useRef<HTMLInputElement>(null)
-  const title = view ? '管理视图' : '保存当前视图'
+  const title = view ? '管理视图' : saveLabel
   const duplicate = taken(name.trim())
 
   return <Popover open={open} onOpenChange={next => {
@@ -79,8 +84,10 @@ function ViewEditor({ view, taken, onSave, onDelete }: {
 
 export function SavedViewsBar<T>({
   presets, currentValue, activeId, onChange, getCount, actions, density, label = '保存的视图',
+  saveLabel = '保存当前视图', customViews, onCustomViewsChange,
 }: SavedViewsBarProps<T>) {
-  const [custom, setCustom] = React.useState<SavedView<T>[]>([])
+  const [localViews, setLocalViews] = React.useState<readonly SavedView<T>[]>([])
+  const custom = customViews ?? localViews
   const [localId, setLocalId] = React.useState<string>()
   const prefix = React.useId()
   const serial = React.useRef(0)
@@ -93,6 +100,19 @@ export function SavedViewsBar<T>({
   React.useEffect(() => {
     strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [active.id])
+
+  function setCustom(next: SavedView<T>[]) {
+    if (!customViews) setLocalViews(next)
+    onCustomViewsChange?.(next)
+  }
+
+  function nextId() {
+    let id: string
+    // Persisted views can carry ids from an earlier session.
+    do id = prefix + '-' + ++serial.current
+    while (views.some(view => view.id === id))
+    return id
+  }
 
   function select(view: SavedView<T>) {
     setLocalId(view.id)
@@ -132,8 +152,8 @@ export function SavedViewsBar<T>({
           select(fallback)
           strip.current?.querySelectorAll('button')[views.indexOf(fallback)]?.focus()
         }} />}
-      <ViewEditor taken={name => views.some(view => view.label === name)} onSave={name => {
-        const view = { id: prefix + '-' + ++serial.current, label: name, value: currentValue }
+      <ViewEditor saveLabel={saveLabel} taken={name => views.some(view => view.label === name)} onSave={name => {
+        const view = { id: nextId(), label: name, value: currentValue }
         setCustom([...custom, view])
         select(view)
       }} />
