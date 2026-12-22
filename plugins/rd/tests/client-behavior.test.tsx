@@ -1008,7 +1008,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       expect(workspace.dataset.plmActiveTab).toBe(tabKey);
       expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe(expectedTitles[tabKey]);
       const tabGroups = {
-        parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '规格清洗', '归一优选', '呆滞治理'] },
+        parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '数据治理'] },
         bom: { selector: '[data-plm-ebom-mode]', labels: ['SAP正本', '研发草稿', '替代料管理', '固件清单', '成本与风险'] },
         ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更申请', '变更执行', '影响与替料'] },
         cad: { selector: '[data-plm-vault-subtab] button', labels: ['图档库', '合并评审', '基线外发'] },

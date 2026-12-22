@@ -15,7 +15,7 @@ import { ACCESS_CONTROL_TABS } from '../src/client/access-control/AccessControlP
 import { INSIGHTS_SUB_TAB_LABELS } from '../src/client/components/InsightsView';
 import { NAV_GROUPS } from '../src/client/components/Sidebar';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/useWorkbenchRouter';
-import { PLM_PARTS_TAB_LABELS, PLM_TAB_LABELS } from '../src/client/plm/PlmView';
+import { PLM_PARTS_GOVERNANCE_TAB_LABELS, PLM_PARTS_TAB_LABELS, PLM_TAB_LABELS } from '../src/client/plm/PlmView';
 import { RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN, type RdShellRegistry } from '../src/shared/shell-domain';
 import { serverBlueprintRegistry, serverWorkbenchRegistry } from '../../workbench-shell/src/shared/server-registry';
 import { workbenchDomainSchema } from '../../workbench-shell/src/shared/registration';
@@ -316,7 +316,7 @@ describe('2.2.72 production wiring', () => {
       ...RD_SHELL_DOMAIN.menus.map(({ label }) => label),
       ...ACCESS_CONTROL_TABS.map(({ label }) => label),
       ...Object.values(INSIGHTS_SUB_TAB_LABELS), ...Object.values(PLM_TAB_LABELS),
-      ...Object.values(PLM_PARTS_TAB_LABELS), '系统蓝图', '产品台配置', '成员权限', '配置中心', '审计日志', '同步退场', '催办规则',
+      ...Object.values(PLM_PARTS_TAB_LABELS), ...Object.values(PLM_PARTS_GOVERNANCE_TAB_LABELS), '系统蓝图', '产品台配置', '成员权限', '配置中心', '审计日志', '同步退场', '催办规则',
     ];
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
     for (const suffix of ['', '/', '/waist', '/ptree', '/ttree', '/cbb', '/ptree/detail']) {
