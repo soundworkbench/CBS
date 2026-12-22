@@ -4,6 +4,7 @@ const VERIFIED_AT = '2026-12-22';
 const GROWTH_ARTIFACT_REF = 'live-verify-growth-20261222';
 const PLANNING_ARTIFACT_REF = 'live-verify-planning-20261222';
 const PROJECTS_BATCH3A_ARTIFACT_REF = 'live-verify-projects-3a-20261222';
+const PROJECTS_BATCH3B_ARTIFACT_REF = 'live-verify-projects-3b-20261222';
 const LIVE_EVIDENCE_TITLE = '三画像真机实驱与 2× 实拍验收';
 
 const GROWTH_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
@@ -104,6 +105,20 @@ const PROJECTS_BATCH3A_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'issues-mcp-ipd_issue_transition': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issue_transition 按版本流转缺陷并强制校验严重缺陷根因。',
 };
 
+const PROJECTS_BATCH3B_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
+  // 测试验证与阶段评审（仅收录全通过项，tests-retest 保持 L1）
+  'tests-check': '2026-12-22 正式站/预演三合成画像实驱验收通过：测试计划与覆盖报告的通过率均为 50%。',
+  'tests-mcp-test_plans_list': '2026-12-22 三合成画像经统一 /mcp 验收通过：builder 调用 test_plans_list 可读回执行记录与版本，非成员和 viewer 均返回 403。',
+  'reviews-mcp-ipd_reviews_list': '2026-12-22 三合成画像经统一 /mcp 验收通过：ipd_reviews_list 关闭 includeCriteria 时仅返回 flows，开启后同时返回 flows 和 criteria。',
+
+  // 人员排期与研发工时
+  'schedule-capacity': '2026-12-22 正式站/预演三合成画像实驱验收通过：7 个专业组 × 6 个月的 FTE 矩阵共 42 格，负荷按配置显示。',
+  'schedule-check': '2026-12-22 正式站/预演三合成画像实驱验收通过：336/320（105%）时 0 格超载，337/320（105.3%）时 1 格超载。',
+  'schedule-baseline': '2026-12-22 正式站/预演三合成画像实驱验收通过：排期保存返回 200，旧版本返回 409 SCHEDULE_CONFLICT，冻结后读回基线及 -2 天、+3 天偏差。',
+  'schedule-mcp-schedule_capacity_list': '2026-12-22 三合成画像经统一 /mcp 验收通过：schedule_capacity_list 的六周边界与 40% 峰值负荷一致，member 和 viewer 均返回 403。',
+  'timesheet-check': '2026-12-22 正式站/预演三合成画像实驱验收通过：当日已有 4 小时，并发两次各提交 12 小时，一次返回 200，另一次返回 400 HOURS_LIMIT_EXCEEDED，读回合计 16 小时。',
+};
+
 function buildLiveEvidences(
   summaries: Readonly<Record<string, string>>,
   artifactRef: string,
@@ -125,6 +140,7 @@ export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvi
   ...buildLiveEvidences(GROWTH_LIVE_SUMMARIES, GROWTH_ARTIFACT_REF),
   ...buildLiveEvidences(PLANNING_LIVE_SUMMARIES, PLANNING_ARTIFACT_REF),
   ...buildLiveEvidences(PROJECTS_BATCH3A_LIVE_SUMMARIES, PROJECTS_BATCH3A_ARTIFACT_REF),
+  ...buildLiveEvidences(PROJECTS_BATCH3B_LIVE_SUMMARIES, PROJECTS_BATCH3B_ARTIFACT_REF),
 ]);
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {
