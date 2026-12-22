@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ActivityComposer, AudioSummaryCard, SavedViewsBar, TimelineList, type ActivityEntry } from '../src/records'
-import { Ledger } from '../lab/Ledger'
+import { CollectionSample } from '../lab/Collection'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -82,7 +82,7 @@ it('validates, saves, renames and confirms removal of a session view', async () 
 })
 
 it('restores a saved query and carries the filters across ledger presentation modes', () => {
-  render(<Ledger />)
+  render(<CollectionSample />)
   const search = screen.getByRole<HTMLInputElement>('searchbox')
   fireEvent.change(search, { target: { value: '传感组' } })
   fireEvent.click(screen.getByRole('button', { name: '状态' }))

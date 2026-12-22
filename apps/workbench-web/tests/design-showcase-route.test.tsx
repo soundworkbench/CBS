@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { BrowserRouter, MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShellBootstrap, WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
 import { WorkbenchAppShell } from '../src/App';
@@ -95,19 +95,30 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
+function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
+  const navigation = within(getByRole('navigation', { name: '设计组件' }));
+  expect(navigation.getAllByRole('list')).toHaveLength(5);
+  expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    '基础控件', '交互规范', '共享能力',
+    '数据集合', '层级树表', '状态看板',
+    '甘特时间轴', '指标与图表', '对比矩阵',
+    '分栏分诊', '明细录入',
+    '关系图谱', '系统蓝图', '记录详情',
+  ]);
+  expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
+}
+
 describe('DesignShowcaseRoute and /platform/components routing', () => {
-  it('renders all 4 top-level tabs directly in DesignShowcaseRoute', () => {
+  it('lists every component in the grouped navigation of DesignShowcaseRoute', () => {
     const { getByRole, container } = render(<DesignShowcaseRoute />);
 
     expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
-    expect(getByRole('tab', { name: '基础控件' })).toBeTruthy();
-    expect(getByRole('tab', { name: '通用视图' })).toBeTruthy();
-    expect(getByRole('tab', { name: '交互规范' })).toBeTruthy();
-    expect(getByRole('tab', { name: '共享能力' })).toBeTruthy();
+    expectNavigation(getByRole);
   });
 
   it('declares /platform/components route before /platform/* in App.tsx', () => {
@@ -138,10 +149,34 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
       expect(container.querySelector('[data-sw-view="components"]')).toBeTruthy();
     });
     expect(container.querySelector('[data-sw-view="platform"]')).toBeNull();
-    expect(getByRole('tab', { name: '基础控件' })).toBeTruthy();
-    expect(getByRole('tab', { name: '通用视图' })).toBeTruthy();
-    expect(getByRole('tab', { name: '交互规范' })).toBeTruthy();
-    expect(getByRole('tab', { name: '共享能力' })).toBeTruthy();
+    expectNavigation(getByRole);
+  });
+
+  it('keeps the shell mounted while components are opened and the back button is used', async () => {
+    stubFetch({ session: makeSession([hubDomain, platformDomain]) });
+    const client = new APIClient({ onUnauthorized: vi.fn() });
+    window.history.replaceState(null, '', '/platform/components?page=gantt');
+
+    const { findByRole, container } = render(
+      <APIClientProvider client={client}>
+        <CurrentUserProvider>
+          <BrowserRouter>
+            <WorkbenchAppShell />
+          </BrowserRouter>
+        </CurrentUserProvider>
+      </APIClientProvider>,
+    );
+
+    const navigation = within(await findByRole('navigation', { name: '设计组件' }));
+    const current = () => navigation.getByRole('link', { current: 'page' }).textContent;
+    const view = container.querySelector('[data-sw-view="components"]');
+    expect(current()).toBe('甘特时间轴');
+    fireEvent.click(navigation.getByRole('link', { name: '系统蓝图' }));
+    expect(current()).toBe('系统蓝图');
+    expect(window.location.pathname + window.location.search).toBe('/platform/components?page=blueprint');
+    window.history.back();
+    await waitFor(() => expect(current()).toBe('甘特时间轴'));
+    expect(container.querySelector('[data-sw-view="components"]')).toBe(view);
   });
 
   it('blocks /platform/components via WorkbenchShell when the viewer lacks platform domain access', async () => {

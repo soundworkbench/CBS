@@ -1,20 +1,62 @@
 import * as React from 'react'
 import { DataCard } from '../src/patterns'
+import { ArrowRight } from '../src/shared-icons'
+import type { LinkOptions, PageKey } from './navigation'
+import { PageLink, SampleHeader } from './Sample'
 
-const guidelines = [
-  ['页面与主操作', '标题说明当前任务，右侧放最常用的操作。次要操作留在对应的记录或区域内。'],
-  ['场景视图', '只放 2 到 3 个高频场景，各种状态交给多选筛选。列表和卡片共用一组条件，切换后保留结果。'],
-  ['搜索与筛选', '默认露出 2 到 3 个常用筛选，其余收进「筛选」菜单。筛选后更新命中数，有条件生效时才显示重置。'],
-  ['列表与分页', '编号和名称方便定位记录，数值按列右对齐。筛选条件变化时回到第一页。'],
-  ['批量操作', '选中记录后显示操作栏和数量。更换筛选条件时清空选择，避免误改隐藏记录。'],
-  ['详情抽屉', '在原页查看详情，按当前结果顺序切换记录。关闭后将焦点还给触发控件。'],
-  ['表单校验', '错误紧邻字段，写清修正方法。提交失败时保留输入，并将焦点移到首个错误。'],
-  ['危险操作', '确认前列出影响对象和数量。按钮写明具体动作，取消后保留原数据。'],
-  ['状态与恢复', '区分加载中、无数据、加载失败和无权限。加载失败可重试，缺少权限时说明访问条件。'],
-  ['进度与签核', '用文字标明当前阶段和签核结果。驳回时展示原因，让经办人知道要改什么。'],
-  ['图表与明细', '标明时间范围和单位，同一指标使用相同刻度。提供明细表，便于核对数值。甘特图中可沿依赖线查看前后任务，开启「关键路径」定位影响交付日期的环节。'],
-  ['键盘与焦点', '用 Tab 依次到达操作控件，用方向键切换页签。保留可见焦点，支持 Esc 关闭浮层。'],
-] as const
+interface Example {
+  page: PageKey
+  link?: LinkOptions
+  /** What to try there. */
+  label: string
+}
+
+const guidelines: { id: string; title: string; description: string; examples: Example[] }[] = [
+  { id: 'actions', title: '页面与主操作',
+    description: '标题说明当前任务，右侧放最常用的操作。次要操作留在对应的记录或区域内。',
+    examples: [{ page: 'board', label: '状态看板的「新建记录」' }] },
+  { id: 'views', title: '场景视图',
+    description: '只放 2 到 3 个高频场景，各种状态交给多选筛选。列表和卡片共用一组条件，切换后保留结果。',
+    examples: [{ page: 'collection', label: '切换列表和卡片' }] },
+  { id: 'filters', title: '搜索与筛选',
+    description: '默认露出 2 到 3 个常用筛选，其余收进「筛选」菜单。筛选后更新命中数，有条件生效时才显示重置。',
+    examples: [{ page: 'collection', label: '多选筛选' }, { page: 'tree', label: '搜索并保留上级' }] },
+  { id: 'lists', title: '列表与分页',
+    description: '编号和名称方便定位记录，数值按列右对齐。筛选条件变化时回到第一页。',
+    examples: [{ page: 'collection', label: '分页列表' }, { page: 'compare', label: '数值对比' }] },
+  { id: 'bulk', title: '批量操作',
+    description: '选中记录后显示操作栏和数量。更换筛选条件时清空选择，避免误改隐藏记录。加载或出错时停用批量操作。',
+    examples: [{ page: 'collection', label: '勾选项目' }] },
+  { id: 'drawer', title: '详情抽屉',
+    description: '在原页查看详情，按当前结果顺序切换记录。有未保存的修改时，关闭和切换前先询问。关闭后将焦点还给触发控件。',
+    examples: [{ page: 'collection', link: { scene: 'draft' }, label: '带草稿切换项目' }, { page: 'gantt', label: '任务详情' }] },
+  { id: 'forms', title: '表单校验',
+    description: '错误紧邻字段，写清修正方法。提交失败时保留输入，并将焦点移到首个错误。',
+    examples: [
+      { page: 'board', link: { params: { modal: 'open' } }, label: '新建表单的错误汇总' },
+      { page: 'foundation', link: { target: 'lab-fields' }, label: '字段提示' },
+      { page: 'lines', link: { scene: 'draft' }, label: '保存失败后重试' },
+    ] },
+  { id: 'danger', title: '危险操作',
+    description: '确认前列出影响对象和数量。按钮写明具体动作，取消后保留原数据。',
+    examples: [{ page: 'foundation', link: { target: 'lab-pending' }, label: '清除提醒' }] },
+  { id: 'states', title: '状态与恢复',
+    description: '区分加载中、无数据、加载失败和无权限。加载失败可重试，缺少权限时说明访问条件。',
+    examples: [
+      { page: 'collection', link: { scene: 'error' }, label: '报错重试' },
+      { page: 'collection', link: { scene: 'empty' }, label: '空态' },
+      { page: 'foundation', link: { target: 'lab-states' }, label: '四种状态对照' },
+    ] },
+  { id: 'signoff', title: '进度与签核',
+    description: '用文字标明当前阶段和签核结果。驳回时展示原因，让经办人知道要改什么。',
+    examples: [{ page: 'board', link: { target: 'lab-signoff' }, label: '评审签核' }, { page: 'record', label: '活动记录' }] },
+  { id: 'charts', title: '图表与明细',
+    description: '标明时间范围和单位，同一指标使用相同刻度。提供明细表，便于核对数值。甘特图中可沿依赖线查看前后任务，开启「关键路径」定位影响交付日期的环节。',
+    examples: [{ page: 'metrics', label: '趋势图与明细表' }, { page: 'gantt', label: '关键路径' }] },
+  { id: 'keyboard', title: '键盘与焦点',
+    description: '用 Tab 依次到达操作控件，用方向键切换页签。保留可见焦点，支持 Esc 关闭浮层。',
+    examples: [{ page: 'triage', label: '用 J / K 换条目' }, { page: 'tree', label: '用方向键展开层级' }] },
+]
 
 const capabilities = [
   {
@@ -63,28 +105,37 @@ const capabilities = [
 
 export function Guidelines() {
   return <>
+    <SampleHeader title="交互规范" description="每条规则都附可操作的示例。点规则名称可取得该条的直达链接。" />
     <section className="sw-showcase-limits">
       <h2>体验红线</h2>
-      <p>每页最多 4 个顶级页签，每签最多 5 个汉字。颜色统一使用主题变量，禁止写入十六进制色值。兼容浅色、深色主题和减少动态效果设置。</p>
+      <p>每页最多 4 个顶级页签，每签最多 5 个汉字，更多入口改用左侧分组导航。颜色统一使用主题变量，禁止写入十六进制色值。兼容浅色、深色主题和减少动态效果设置。</p>
     </section>
-    <div className="sw-showcase-grid">
-      {guidelines.map(([title, description]) => <DataCard key={title}>
-        <h3>{title}</h3>
+    <ol className="lab-rules">
+      {guidelines.map(({ id, title, description, examples }) => <li key={id} id={'rule-' + id} tabIndex={-1}>
+        <h3><PageLink page="guidelines" link={{ target: 'rule-' + id }}>{title}</PageLink></h3>
         <p>{description}</p>
-      </DataCard>)}
-    </div>
+        <ul aria-label={title + '示例'}>
+          {examples.map(({ page, link, label }) => <li key={label}>
+            <PageLink page={page} link={link}>{label}<ArrowRight size={14} aria-hidden /></PageLink>
+          </li>)}
+        </ul>
+      </li>)}
+    </ol>
   </>
 }
 
 export function Capabilities() {
-  return <div className="sw-showcase-grid sw-showcase-capabilities">
-    {capabilities.map(({ title, description, entry, scope }) => <DataCard key={title}>
-      <h2>{title}</h2>
-      <p>{description}</p>
-      <dl>
-        <dt>复用入口</dt><dd>{entry}</dd>
-        <dt>适用范围</dt><dd>{scope}</dd>
-      </dl>
-    </DataCard>)}
-  </div>
+  return <>
+    <SampleHeader title="共享能力" description="各工作台共用的平台能力，以及从哪里接入。" />
+    <div className="sw-showcase-grid sw-showcase-capabilities">
+      {capabilities.map(({ title, description, entry, scope }) => <DataCard key={title}>
+        <h3>{title}</h3>
+        <p>{description}</p>
+        <dl>
+          <dt>复用入口</dt><dd>{entry}</dd>
+          <dt>适用范围</dt><dd>{scope}</dd>
+        </dl>
+      </DataCard>)}
+    </div>
+  </>
 }
