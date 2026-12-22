@@ -100,8 +100,9 @@ async function publishParameters(db: Database, tx: unknown, sap: string, spec: C
     if (template?.data_type === 'number_si' && !si) fail(409, 'INVALID_UNIT', '参数单位不符');
     // A confirmed key is protected from subsequent bulk auto-parsing, just like manual engineering data.
     const rows = await runPgSelect(db, `INSERT INTO rd_plm_part_params
-      (sap_code,category_code,param_key,raw_display_value,numeric_base_value,unit,source,confidence,updated_by_name)
-      VALUES ($1,$2,$3,$4,$5,$6,'manual',$7,'规格核准')
+      (sap_code,category_code,param_key,raw_display_value,numeric_base_value,unit,source,confidence,updated_by_name,
+       lock_version,created_at,updated_at,"createdAt","updatedAt")
+      VALUES ($1,$2,$3,$4,$5,$6,'manual',$7,'规格核准',1,now(),now(),now(),now())
       ON CONFLICT(sap_code,param_key) DO UPDATE SET raw_display_value=excluded.raw_display_value,
         numeric_base_value=excluded.numeric_base_value,unit=excluded.unit,source='manual',confidence=excluded.confidence,
         lock_version=rd_plm_part_params.lock_version+1,updated_at=now(),"updatedAt"=now(),updated_by_name='规格核准'

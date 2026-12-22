@@ -631,6 +631,54 @@ describe('CBB Shelf Tagging Contract (P1-3), Fail-Closed Auth & rolesUsers Fallb
     expect(onlyCbb.cbbs[0]!.sapCode).toBe('7003000337');
   });
 
+  const contextFor = (db: ReturnType<typeof createMockDb>) => (
+    body: Record<string, unknown> = {},
+    query: Record<string, string> = {},
+    user?: { id: string; nickname: string; roles?: string[] },
+  ): any => ({
+    action: { params: { values: body, ...query } },
+    request: { body, query, headers: {} },
+    headers: {},
+    state: user
+      ? { currentUser: user, currentRole: user.roles?.[0] }
+      : {},
+    status: 200,
+    body: null,
+    db,
+  });
+
+  it.each([
+    { role: 'rd_builder', allowed: true },
+    { role: 'rd_pmo', allowed: true },
+    { role: 'rd_member', allowed: true },
+    { role: 'rd_viewer', allowed: false },
+    { role: 'doc_control', allowed: false },
+    { role: 'guest', allowed: false },
+    { role: null, allowed: false },
+  ])('checks draft creation and CBB tagging against database role $role', async ({ role, allowed }) => {
+    const db = createMockDb();
+    const user = { id: 'u-draft', nickname: '测试成员', roles: role ? [role] : [] };
+    if (role) await db.getCollection('rolesUsers').model.create({ userId: user.id, roleName: role });
+    await db.getCollection('rd_plm_parts').model.create({ sap_code: 'TEST-1', reuse_grade: '专用件' });
+    const actions = createDraftEbomActions(db);
+    const makeCtx = contextFor(db);
+    const create = makeCtx({ productName: '测试模组' }, {}, user);
+    const tag = makeCtx({ sapCode: 'TEST-1', reuseGrade: 'CBB 复用' }, {}, user);
+    await actions.draftBomsCreate(create, async () => {});
+    await actions.cbbTagMaterial(tag, async () => {});
+    if (allowed) {
+      expect(create.status).toBe(201);
+      expect(tag).toMatchObject({ status: 200, body: { data: { reuseGrade: 'CBB 复用' } } });
+    } else {
+      for (const ctx of [create, tag]) {
+        expect(ctx).toMatchObject({ status: 403, body: { code: 'CBB_ROLE_FORBIDDEN' } });
+      }
+    }
+    expect((await listDraftBoms(db)).total).toBe(allowed ? 1 : 0);
+    expect(db.tables.get('rd_plm_parts')[0].reuse_grade).toBe(allowed ? 'CBB 复用' : '专用件');
+    expect(db.tables.get('rd_plm_cbb_tag_audits') ?? []).toHaveLength(allowed ? 1 : 0);
+  });
+
   it('enforces auth & role guards on ALL write actions + cbbExportCatalog and recovers roles from rolesUsers DB (P1-4 & P2-1)', async () => {
     const db = createMockDb();
     await db.getCollection('rd_plm_parts').model.create({
@@ -645,21 +693,7 @@ describe('CBB Shelf Tagging Contract (P1-3), Fail-Closed Auth & rolesUsers Fallb
     });
 
     const actions = createDraftEbomActions(db);
-    const makeCtx = (
-      body: Record<string, unknown> = {},
-      query: Record<string, string> = {},
-      user?: { id: string; nickname: string; roles?: string[] },
-    ): any => ({
-      action: { params: { values: body, ...query } },
-      request: { body, query, headers: {} },
-      headers: {},
-      state: user
-        ? { currentUser: user, currentRole: user.roles?.[0] }
-        : {},
-      status: 200,
-      body: null,
-      db,
-    });
+    const makeCtx = contextFor(db);
 
     // P1-4: Unauthenticated draft BOM write & CBB export -> 401
     const unauthCreate = makeCtx({ productName: '未登录篡改' });
