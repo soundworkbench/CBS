@@ -154,6 +154,11 @@ export interface PlmDirectoryMember {
   departmentName: string;
 }
 
+export interface PlmEcrProxySignoff {
+  isProxySignoff: true;
+  proxyReason: string;
+}
+
 export interface PlmEcrReviewNode {
   nodeId: string;
   role: PlmEcrReviewRole;
@@ -168,6 +173,11 @@ export interface PlmEcrReviewNode {
   signedAt?: string | null;
   signedBy?: string | null;
   signedByUserId?: string | null;
+  isProxySignoff?: boolean;
+  proxySignerUserId?: string;
+  proxySignerName?: string;
+  originalAssigneeName?: string;
+  proxyReason?: string;
 }
 
 export interface PlmEcrInventoryPlan {
@@ -186,6 +196,7 @@ export interface PlmEcrAffectedProduct {
 }
 
 export interface PlmEcr {
+  signoffScope?: { userId: string; nodeIds: string[] };
   id: number;
   ecrNo: string;
   title: string;
@@ -300,7 +311,7 @@ export interface PlmEcrTransitionResponse {
   createdEcn?: PlmEcn;
 }
 
-export interface PlmEcrNodeSignoffInput {
+export interface PlmEcrNodeSignoffInput extends Partial<PlmEcrProxySignoff> {
   ecrNo: string;
   nodeId: string;
   decision: 'approved' | 'rejected';

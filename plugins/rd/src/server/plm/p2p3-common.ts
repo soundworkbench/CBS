@@ -140,6 +140,8 @@ export const EcrNodeSignoffSchema = z
     nodeId: z.string().trim().min(1).max(64),
     decision: z.enum(['approved', 'rejected']),
     comment: z.string().trim().max(1000).optional(),
+    isProxySignoff: z.boolean().optional(),
+    proxyReason: z.string().trim().max(500).optional(),
   })
   .strict();
 

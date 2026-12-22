@@ -1,7 +1,7 @@
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { ApplicantField } from './EcrApplicantField';
 import { useDictionary } from '../admin-config/runtime';
-import { errorText } from '../api/feedback';
+import { EcrQuickSignoff } from './EcrQuickSignoff';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useEffect, useState } from 'react';
@@ -31,12 +31,7 @@ export interface PlmEcrDetailProps {
     action: PlmEcrAction,
     opts?: Omit<PlmEcrTransitionInput, 'action' | 'ecrNo'>,
   ) => Promise<void>;
-  onSignoffNode?: (
-    ecr: PlmEcr,
-    nodeId: string,
-    decision: 'approved' | 'rejected',
-    comment?: string,
-  ) => Promise<void>;
+  onSignoffNode?: ReturnType<typeof import('./usePlmEcrActions').usePlmEcrActions>['handleSignoffEcrNode'];
   onUpdateDraft?: (ecr: PlmEcr, input: PlmEcrCreateInput) => Promise<void>;
   onCancel?: () => void;
   onOpenNotifyPreview?: (ecr: PlmEcr) => void;
@@ -71,9 +66,6 @@ export function PlmEcrDetailContent({
   const pendingNodes = reviewNodes.filter((n) => n.status === 'pending');
 
   const scopes = useDictionary('change_scope');
-  const [selectedNodeId, setSelectedNodeId] = useState<string>(pendingNodes[0]?.nodeId ?? '');
-  const [signoffComment, setSignoffComment] = useState('');
-  const [signoffErr, setSignoffErr] = useState<string | null>(null);
   const [evalNote, setEvalNote] = useState(ecr.evalNote ?? '');
   const [switchMode, setSwitchMode] = useState(ECR_SWITCH_MODES[0]!);
   const [sodError, setSodError] = useState<string | null>(null);
@@ -83,10 +75,6 @@ export function PlmEcrDetailContent({
     setEvalNote(ecr.evalNote ?? '');
     setSodError(null);
     setOverrideReason('');
-    setSignoffErr(null);
-    setSignoffComment('');
-    const firstPending = (ecr.reviewNodes ?? []).find((n) => n.status === 'pending');
-    setSelectedNodeId(firstPending?.nodeId ?? '');
   }, [ecr.ecrNo, ecr.evalNote, ecr.reviewNodes]);
 
   const st = ECR_STATUS_META[ecr.status] ?? ECR_STATUS_META.draft;
@@ -100,17 +88,6 @@ export function PlmEcrDetailContent({
     && Boolean(userId) && userId === ecr.applicantUserId;
   const canLegacyEvaluate = !ecr.isHistoricalImport && ecr.status === 'evaluating';
   const canConvert = ecr.status === 'approved' || ecr.status === 'approved_pending_notify';
-
-  const handleNodeSignoff = async (decision: 'approved' | 'rejected') => {
-    if (!onSignoffNode || !selectedNodeId) return;
-    setSignoffErr(null);
-    try {
-      await onSignoffNode(ecr, selectedNodeId, decision, signoffComment.trim() || undefined);
-      setSignoffComment('');
-    } catch (err) {
-      setSignoffErr(errorText(err, '电子签批失败'));
-    }
-  };
 
   const handleAction = async (action: PlmEcrAction, override?: string) => {
     setSodError(null);
@@ -263,6 +240,11 @@ export function PlmEcrDetailContent({
                       {statusTxt}
                     </span>
                   </div>
+                  {node.isProxySignoff && (
+                    <div className="text-xs break-words">
+                      授权代签：{node.proxySignerName} · 原签署人：{node.originalAssigneeName} · 原因：{node.proxyReason}
+                    </div>
+                  )}
                   {(node.signedAt || node.comment) && (
                     <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                       <span>意见：{node.comment || '—'}</span>
@@ -281,58 +263,9 @@ export function PlmEcrDetailContent({
       </div>
 
       {/* Section 2: Quick Electronic Signoff Box */}
-      {canSignoff && (
-        <div style={CARD_BOX_STYLE} data-plm-ecr-quick-signoff="true">
-          <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>
-            待签节点快捷电子签批
-          </div>
-          {signoffErr && <div className="cs-alert cs-alert--danger" style={{ marginBottom: 8 }}>{signoffErr}</div>}
-          <div className="plm-field">
-            <label htmlFor="plmEcrSignoffNode">选择待签会签节点</label>
-            <RdSelect
-              id="plmEcrSignoffNode"
-              className="cs-select"
-              style={{ width: '100%' }}
-              value={selectedNodeId}
-              onValueChange={setSelectedNodeId}
-              options={pendingNodes.map((n) => ({
-                value: n.nodeId,
-                label: `${n.roleLabel} · ${n.assigneeName}`,
-              }))}
-            />
-          </div>
-          <div className="plm-field" style={{ marginTop: 8 }}>
-            <label htmlFor="plmEcrSignoffComment">会签意见</label>
-            <Textarea
-              id="plmEcrSignoffComment"
-              className="plm-textarea"
-              rows={2}
-              placeholder="输入质量复核、认证评估或工程确认意见…"
-              value={signoffComment}
-              onChange={(e) => setSignoffComment(e.target.value)}
-            />
-          </div>
-          <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
-              disabled={signingNode || !selectedNodeId}
-              data-plm-signoff-approve="true"
-              onClick={() => void handleNodeSignoff('approved')}
-            >
-              {signingNode ? '签批中…' : '同意变更'}
-            </button>
-            <button
-              type="button"
-              className="cs-btn cs-btn--secondary"
-              disabled={signingNode || !selectedNodeId}
-              data-plm-signoff-reject="true"
-              onClick={() => void handleNodeSignoff('rejected')}
-            >
-              不予变更
-            </button>
-          </div>
-        </div>
+      {canSignoff && onSignoffNode && (
+        <EcrQuickSignoff key={JSON.stringify([ecr.ecrNo, userId, ecr.updatedAt])}
+          ecr={ecr} signingNode={signingNode} onSignoffNode={onSignoffNode} />
       )}
 
       {/* Section 3: Electronic JL-QA-005 V1.5 Form */}

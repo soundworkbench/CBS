@@ -12,7 +12,6 @@ import type {
 import type { WorkbenchActor } from '../auth-helpers';
 import { isPostgresDb } from '../sap-plm-service';
 import { PlmServiceError, toPlain } from './common';
-import { resolveReviewers } from './org-directory';
 import { buildEcrNotifyPreview, isEcnAutoNotifyEnabled, isValidAssigneeName, normalizeTargetMaterials } from './ecr-review-helpers';
 import { EcrHistoricalImportSchema, EcrNodeSignoffSchema, EcrNotifyDispatchSchema, nextSequenceNumber } from './p2p3-common';
 
@@ -33,7 +32,10 @@ export async function signoffEcrReviewNode(
       issues: parsed.error.issues.slice(0, 6),
     });
   }
-  const { ecrNo, nodeId, decision, comment } = parsed.data;
+  const { ecrNo, nodeId, decision, comment, isProxySignoff, proxyReason } = parsed.data;
+  const actorUserId = actor.userId?.trim();
+  const canProxy = options.isAdmin === true && !options.personal;
+  if (!actorUserId || actor.sourceChannel === 'mcp' || (isProxySignoff && !canProxy)) forbidden();
   const nowMs = options.nowMs ?? Date.now();
   const nowIso = new Date(nowMs).toISOString();
 
@@ -51,14 +53,17 @@ export async function signoffEcrReviewNode(
     const plain = toPlain(row);
     const ecr = mapEcrRow(plain);
     const personal = options.personal;
-    if (personal) {
-      const node = ecr.reviewNodes?.find(n => n.nodeId === nodeId);
-      if (personal.userId !== actor.userId || ecr.isHistoricalImport || !node ||
-          (node.status === 'pending' && ecr.status !== 'in_review')) forbidden();
-      const { directory, mine } = await ownedSignoffNodes(db, personal, [node], transaction);
-      if (!mine.length) forbidden();
-      if (directory) actor = { ...actor, name: directory.name };
-    }
+    const nodes = [...(ecr.reviewNodes ?? [])];
+    const targetIdx = nodes.findIndex(n => n.nodeId === nodeId);
+    const targetNode = nodes[targetIdx];
+    if (personal && (personal.userId !== actorUserId || ecr.isHistoricalImport || !targetNode ||
+        (targetNode.status === 'pending' && ecr.status !== 'in_review'))) forbidden();
+
+    const signer = personal ?? { userId: actorUserId, name: actor.name, internal: true, memberKey: null };
+    const { directory, mine } = await ownedSignoffNodes(db, signer, nodes, transaction);
+    const ownsTarget = mine.includes(targetNode);
+    if (personal && !ownsTarget) forbidden();
+    if (personal && directory) actor = { ...actor, name: directory.name };
 
     if (ecr.isHistoricalImport) {
       throw new PlmServiceError(
@@ -75,12 +80,9 @@ export async function signoffEcrReviewNode(
       );
     }
 
-    const nodes = [...(ecr.reviewNodes ?? [])];
-    const targetIdx = nodes.findIndex((n) => n.nodeId === nodeId);
-    if (targetIdx < 0) {
+    if (!targetNode) {
       throw new PlmServiceError('REVIEW_NODE_NOT_FOUND', 404, `未找到会签节点：${nodeId}`);
     }
-    let targetNode = nodes[targetIdx]!;
     if (targetNode.status !== 'pending') {
       throw new PlmServiceError(
         'NODE_ALREADY_SIGNED',
@@ -96,23 +98,6 @@ export async function signoffEcrReviewNode(
         403,
         `会签节点「${targetNode.roleLabel}」尚未指定具体确认人，禁止任意用户代签`,
         { nodeId, role: targetNode.role },
-      );
-    }
-
-    if (personal) {
-      targetNode = { ...targetNode, assigneeUserId: personal.userId };
-    } else if (targetNode.assigneeMemberKey) {
-      [targetNode] = await resolveReviewers(db, [targetNode], transaction, true);
-    }
-    const expectedUserId = targetNode.assigneeUserId?.trim() || null;
-    const actorUserId = actor.userId?.trim() || null;
-
-    if (!expectedUserId && (targetNode.assigneeMemberKey || !options.isAdmin)) {
-      throw new PlmServiceError(
-        'REVIEW_NODE_UNBOUND_USER',
-        403,
-        `会签节点「${targetNode.roleLabel}」未绑定系统用户 ID，禁止凭姓名代签，请重新指派绑定账号`,
-        { nodeId, role: targetNode.role, expectedAssignee: targetNode.assigneeName },
       );
     }
 
@@ -142,25 +127,23 @@ export async function signoffEcrReviewNode(
       );
     }
 
-    const matchesUserId = Boolean(expectedUserId && actorUserId && expectedUserId === actorUserId);
-    const allowed = Boolean((options.isAdmin && !targetNode.assigneeMemberKey) || matchesUserId);
-    if (!allowed) {
-      throw new PlmServiceError(
-        'REVIEW_NODE_FORBIDDEN',
-        403,
-        `节点归属校验失败：会签节点「${targetNode.roleLabel}」指定确认人为 ${targetNode.assigneeName}，当前操作人 ${actor.name} 无权代签`,
-        {
-          nodeId,
-          expectedAssignee: targetNode.assigneeName,
-          expectedAssigneeUserId: expectedUserId,
-          actorName: actor.name,
-          actorUserId,
-        },
-      );
+    if (!ownsTarget && !canProxy) forbidden();
+    if (!ownsTarget && (!isProxySignoff || !proxyReason)) {
+      throw new PlmServiceError('INVALID_ECR_SIGNOFF', 400, '请勾选授权代签并填写代签原因');
     }
-
+    if (ownsTarget && (isProxySignoff || proxyReason)) {
+      throw new PlmServiceError('INVALID_ECR_SIGNOFF', 400, '本人节点请直接签批，无需代签');
+    }
+    const proxy = !ownsTarget ? {
+      isProxySignoff: true,
+      proxySignerUserId: actorUserId,
+      proxySignerName: actor.name,
+      originalAssigneeName: targetNode.assigneeName,
+      proxyReason,
+    } : undefined;
     const signedNode: PlmEcrReviewNode = {
       ...targetNode,
+      ...(ownsTarget ? { assigneeUserId: actorUserId } : proxy),
       status: decision,
       comment: comment?.trim() || (decision === 'approved' ? '同意变更' : '不予变更'),
       signedAt: nowIso,
@@ -199,13 +182,14 @@ export async function signoffEcrReviewNode(
     await ecrModel.update(updatePayload, { where: { ecr_no: ecrNo }, transaction });
     await db.getCollection('rd_workbox_audit_logs')!.model.create({
       action: 'plmEcrNodeSignoff', actor_user_id: actor.userId, actor_name: actor.name,
-      detail_json: { ecrNo, nodeId, decision, nextStatus }, created_at: new Date(nowMs),
+      detail_json: { ecrNo, nodeId, decision, nextStatus, ...proxy }, created_at: new Date(nowMs),
     }, { transaction });
 
     const updatedEcr: PlmEcr = {
       ...ecr,
       status: nextStatus,
       reviewNodes: nodes,
+      signoffScope: { userId: actorUserId, nodeIds: mine.filter(n => n !== targetNode && n.status === 'pending').map(n => n.nodeId) },
       evaluator: nextStatus !== 'in_review' ? actor.name : ecr.evaluator,
       evaluatorUserId: nextStatus !== 'in_review' ? actor.userId : ecr.evaluatorUserId,
       evalNote: nextStatus !== 'in_review' ? signedNode.comment ?? ecr.evalNote : ecr.evalNote,

@@ -1,3 +1,4 @@
+import { EcrCreateButton } from './EcrCreateButton';
 import { Button, FilterBar, StatusPill } from '@soundworkbench/workbench-kit';
 import { useDictionary } from '../admin-config/runtime';
 import { RdSelect } from '../ui/RdSelect';
@@ -89,7 +90,7 @@ export interface PlmEcrBoardProps {
   autoNotifyEnabled?: boolean;
   canWrite?: boolean;
   onSelectEcr: (ecr: PlmEcr) => void;
-  onOpenNewEcr: () => void;
+  onOpenNewEcr?: () => void;
   onOpenNotifyPreview?: (ecr: PlmEcr) => void;
 }
 
@@ -102,7 +103,7 @@ export function PlmEcrBoard({
   selectedEcrNo,
   loading = false,
   autoNotifyEnabled = false,
-  canWrite = true,
+  canWrite = false,
   onSelectEcr,
   onOpenNewEcr,
   onOpenNotifyPreview,
@@ -236,17 +237,7 @@ export function PlmEcrBoard({
               {autoNotifyEnabled ? '自动发信：已开启' : '自动发信：已关闭'}
             </StatusPill>
           </span>
-          {canWrite && (
-            <Button
-              size="sm"
-              data-plm-drawer-trigger="true"
-              data-plm-new-ecr="true"
-              data-plm-new-ecr-inline="true"
-              onClick={onOpenNewEcr}
-            >
-              + 发起变更申请
-            </Button>
-          )}
+          {onOpenNewEcr && <EcrCreateButton canWrite={canWrite} onOpen={onOpenNewEcr} />}
         </div>
       </div>
 
@@ -320,7 +311,7 @@ export function PlmEcrBoard({
       ) : pagedItems.length === 0 ? (
         <div className="plm-empty">
           {ecrs.length === 0
-            ? '暂无设计变更申请，点击右上角「+ 发起变更申请」创建《设计变更评审单 (JL-QA-005 V1.5)》'
+            ? !canWrite ? '暂无设计变更申请' : '暂无设计变更申请，点击右上角「+ 发起变更申请」创建《设计变更评审单 (JL-QA-005 V1.5)》'
             : '当前筛选条件下暂无变更申请'}
         </div>
       ) : (

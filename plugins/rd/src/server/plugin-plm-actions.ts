@@ -2,8 +2,7 @@ import { computeWorkbenchCapabilities } from '../shared/access-control';
 import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
 import { PlmServiceError } from './plm/common';
 import { signoffActions } from './plm/signoff-actions';
-import { remindOnSubmit } from './plm/signoff-reminders';
-import { searchOrgDirectory } from './plm/org-directory';
+import { ecrActions } from './plm/ecr-actions';
 import { createPartGovernanceActions } from './plm-media/actions';
 import type { Database } from '@nocobase/database';
 import {
@@ -14,22 +13,14 @@ import {
   sendError,
 } from './auth-helpers';
 import {
-  createEcr,
-  updateEcr,
   createPartRequest,
   diffBomBaselines,
-  dispatchEcrNotification,
   findSimilarParts,
   freezeBomBaseline,
-  importHistoricalEcrs,
   listBomBaselines,
-  listEcrs,
   listPartRequests,
-  previewEcrNotification,
   reviewPartRequest,
   signoffEcnCcb,
-  signoffEcrReviewNode,
-  transitionEcr,
   verifyCloseEcn,
 } from './plm-p2p3-service';
 import {
@@ -492,175 +483,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
         },
 
         // ---- P2-E: ECR Pre-Evaluation + JL-QA-005 V1.5 + ECN CCB Signoff + Switch-Over Close ----
-        plmEcrs: async (ctx, next) => {
-          try {
-            sendJson(
-              ctx,
-              await listEcrs(db, {
-                status: getQueryString(ctx, 'status'),
-                reasonType: getQueryString(ctx, 'reasonType'),
-                involvesCertification: parseOptionalBoolean(getQueryString(ctx, 'involvesCertification')),
-                notifyStatus: getQueryString(ctx, 'notifyStatus'),
-                q: getQueryString(ctx, 'q'),
-                page: parseOptionalInt(getQueryString(ctx, 'page')),
-                pageSize: parseOptionalInt(getQueryString(ctx, 'pageSize')),
-              }),
-            );
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
-
-        plmEmployeeDirectory: async (ctx, next) => {
-          try {
-            ctx.set?.('Cache-Control', 'private, no-store');
-            sendJson(ctx, await searchOrgDirectory(db, getQueryString(ctx, 'q'), Number(getQueryString(ctx, 'limit') ?? 20)));
-          } catch (error) {
-            if (error instanceof PlmServiceError) handleActionError(ctx, error);
-            else sendError(ctx, 500, 'DIRECTORY_READ_FAILED', '目录查询失败');
-          }
-          await next();
-        },
-
-        plmEcrCreate: async (ctx, next) => {
-          try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '发起工程变更申请 ECR');
-            if (!auth.ok) {
-              await next();
-              return;
-            }
-            const body = getRequestBody(ctx);
-            const ecr = await createEcr(db, body, auth.actor);
-            remindOnSubmit(db, ecr, ctx.app);
-            sendJson(ctx, { ok: true, ecr }, 201);
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
-
-        plmEcrUpdate: async (ctx, next) => {
-          try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '编辑工程变更申请草稿 ECR');
-            if (!auth.ok) {
-              await next();
-              return;
-            }
-            const body = getRequestBody(ctx);
-            const isAdminOrPmo = auth.roles.some(
-              (r) =>
-                r === 'root' ||
-                r === 'admin' ||
-                r === 'rd_admin' ||
-                r === 'rd_builder' ||
-                r === 'plm_admin' ||
-                r === 'rd_pmo' ||
-                r === 'pmo',
-            );
-            const ecr = await updateEcr(db, body, auth.actor, { isAdminOrPmo });
-            remindOnSubmit(db, ecr, ctx.app);
-            sendJson(ctx, { ok: true, ecr });
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
-
-        plmEcrTransition: async (ctx, next) => {
-          try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '流转工程变更申请 ECR');
-            if (!auth.ok) {
-              await next();
-              return;
-            }
-            const body = getRequestBody(ctx);
-            const isAdminOrPmo = auth.roles.some(
-              (r) =>
-                r === 'root' ||
-                r === 'admin' ||
-                r === 'rd_admin' ||
-                r === 'rd_builder' ||
-                r === 'plm_admin' ||
-                r === 'rd_pmo' ||
-                r === 'pmo',
-            );
-            if (policyGate?.enabled && !await checkPolicyGate(
-              policyGate, ctx, db, 'rd.plm.ecr_transition', String(body.ecrNo ?? '').trim(), body,
-            )) return next();
-            const result = await transitionEcr(db, body, auth.actor, { isAdminOrPmo });
-            if (body.action === 'submit_review') remindOnSubmit(db, result.ecr, ctx.app);
-            sendJson(ctx, result);
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
-
-        plmEcrNodeSignoff: async (ctx, next) => {
-          try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '设计变更评审单电子签批');
-            if (!auth.ok) {
-              await next();
-              return;
-            }
-            const body = getRequestBody(ctx);
-            const isAdmin = auth.roles.some((r) => r === 'root' || r === 'admin' || r === 'rd_admin');
-            sendJson(ctx, await signoffEcrReviewNode(db, body, auth.actor, { isAdmin, app: ctx.app }));
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
-
-        plmEcrNotifyPreview: async (ctx, next) => {
-          try {
-            const body = getRequestBody(ctx);
-            const ecrNo = String(
-              getQueryString(ctx, 'ecrNo') ??
-                body.ecrNo ??
-                ctx.action?.params?.filterByTk ??
-                '',
-            );
-            const departments = Array.isArray(body.departments)
-              ? body.departments.map(String)
-              : undefined;
-            sendJson(ctx, await previewEcrNotification(db, ecrNo, { departments }));
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
-
-        plmEcrNotifyDispatch: async (ctx, next) => {
-          try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '工程变更通告预演与归档');
-            if (!auth.ok) {
-              await next();
-              return;
-            }
-            const body = getRequestBody(ctx);
-            sendJson(ctx, await dispatchEcrNotification(db, body, auth.actor));
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
-
-        plmEcrHistoricalImport: async (ctx, next) => {
-          try {
-            const auth = await requireWorkbenchWriteAccess(ctx, db, '2026 历史 ECR 幂等归档导入');
-            if (!auth.ok) {
-              await next();
-              return;
-            }
-            const body = getRequestBody(ctx);
-            sendJson(ctx, await importHistoricalEcrs(db, body, auth.actor), 201);
-          } catch (err) {
-            handleActionError(ctx, err);
-          }
-          await next();
-        },
+        ...ecrActions(db, policyGate),
 
         plmEcnSignoff: async (ctx, next) => {
           try {

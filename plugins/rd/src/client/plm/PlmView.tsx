@@ -1,3 +1,4 @@
+import { EcrCreateButton } from './EcrCreateButton';
 import { WorkbenchPage } from '../components/WorkbenchPage';
 import { TabList } from '../ui/TabList';
 import type { APIClientLike } from '@nocobase/client';
@@ -192,6 +193,7 @@ export function PlmView({
   // Sync live drawer payload whenever activeDrawer or underlying data changes
   useEffect(() => {
     if ((!canManageVault && ['vault_upload', 'pkg_create', 'pkg_detail'].includes(ws.activeDrawer?.kind ?? ''))
+      || (!canWrite && ws.activeDrawer?.kind === 'new_ecr')
       || (!canWrite && ws.activeDrawer?.kind === 'baseline' && ws.activeDrawer.mode === 'freeze')
       || (!canEditPartMaster && ws.activeDrawer?.kind === 'part' && ws.activeDrawer.engineeringOnly)) {
       ws.setActiveDrawer(null);
@@ -253,55 +255,17 @@ export function PlmView({
       onOpenDrawer(null, true);
     }
   }, [
-    canWrite,
-    canManageVault,
-    canEditPartMaster,
-    refreshPartDetail,
-    ws.activeDrawer,
-    ws.parts,
-    ws.ecns,
-    ws.ecrs,
-    ws.vaultFiles,
-    ws.releasePkgs,
-    ws.overview,
-    ws.bomResponse,
-    facetTypeLabels,
-    ws.bomSelection,
-    ws.busyFileKey,
-    ws.transitioningEcn,
-    ws.signingDept,
-    ws.verifyingClose,
-    ws.creatingEcn,
-    ws.transitioningEcr,
-    ws.signingEcrNode,
-    ws.dispatchingEcrNotify,
-    ws.creatingEcr,
-    ws.updatingEcr,
-    ws.setTab,
-    ws.setChangeSubTab,
-    ws.setActiveDrawer,
-    ws.setActive3dFile,
-    ws.setVaultFiles,
-    ws.setReleasePkgs,
-    ws.activeDrawerRef,
-    onOpenDrawer,
-    openPartDetail,
-    onOpenPartDetail,
-    onJumpToFlow,
-    onJumpToProductTree,
-    onToast,
-    ws.handleToggleCadLock,
-    ws.handleTransitionEcn,
-    ws.handleSignoffEcn,
-    ws.handleVerifyCloseEcn,
-    ws.handleCreateEcn,
-    ws.handleCreateEcr,
-    ws.handleUpdateEcr,
-    ws.handleTransitionEcr,
-    ws.handleSignoffEcrNode,
-    ws.handleDispatchEcrNotify,
-    ws.handleSelectBom,
-    ws.loadVaultData,
+    canWrite, canManageVault, canEditPartMaster, refreshPartDetail,
+    ws.activeDrawer, ws.parts, ws.ecns, ws.ecrs, ws.vaultFiles, ws.releasePkgs,
+    ws.overview, ws.bomResponse, facetTypeLabels, ws.bomSelection, ws.busyFileKey,
+    ws.transitioningEcn, ws.signingDept, ws.verifyingClose, ws.creatingEcn,
+    ws.transitioningEcr, ws.signingEcrNode, ws.dispatchingEcrNotify, ws.creatingEcr, ws.updatingEcr,
+    ws.setTab, ws.setChangeSubTab, ws.setActiveDrawer, ws.setActive3dFile,
+    ws.setVaultFiles, ws.setReleasePkgs, ws.activeDrawerRef,
+    onOpenDrawer, openPartDetail, onOpenPartDetail, onJumpToFlow, onJumpToProductTree, onToast,
+    ws.handleToggleCadLock, ws.handleTransitionEcn, ws.handleSignoffEcn, ws.handleVerifyCloseEcn,
+    ws.handleCreateEcn, ws.handleCreateEcr, ws.handleUpdateEcr, ws.handleTransitionEcr,
+    ws.handleSignoffEcrNode, ws.handleDispatchEcrNotify, ws.handleSelectBom, ws.loadVaultData,
   ]);
 
   const partRequest = canWrite && ws.tab === 'parts' && !selectorOpen && !partSapCode && (
@@ -345,6 +309,9 @@ export function PlmView({
             >
               导入 CAD BOM
             </button>
+          )}
+          {ws.tab === 'ecn' && ws.changeSubTab === 'ecr' && (
+            <EcrCreateButton canWrite={canWrite} onOpen={ws.openNewEcrDrawer} />
           )}
           {canWrite && ws.tab === 'ecn' && ws.changeSubTab === 'ecn' && (
             <button
@@ -508,7 +475,6 @@ export function PlmView({
             onSelectEcn={ws.openEcnDrawer}
             onOpenNewEcn={ws.openNewEcnDrawer}
             onSelectEcr={ws.openEcrDrawer}
-            onOpenNewEcr={ws.openNewEcrDrawer}
             onOpenEcrNotify={ws.openEcrNotifyDrawer}
           />
         )}
