@@ -7,7 +7,7 @@ import type { BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/bluep
 import { resolveDomainBlueprintMeta, workbenchDomainSchema, workbenchRegistrationSchema,
   type WorkbenchRegistration } from '../src/shared/registration';
 import { createWorkbenchRegistry } from '../src/shared/registry';
-import { serverBlueprintRegistry } from '../src/shared/server-registry';
+import { serverBlueprintRegistry, serverWorkbenchRegistry } from '../src/shared/server-registry';
 
 const sample: BlueprintWorkbenchSpec = {
   id: 'sample', title: 'Sample', updatedAt: '2026-01-01', nodes: [],
@@ -45,6 +45,39 @@ describe('blueprint mounting', () => {
 });
 
 describe('server blueprints', () => {
+  it('uses current grants and bootstrap routes for explicit, automatic and unowned blueprints', async () => {
+    const { app, session, context, actions, roles } = await shellFixture();
+    const domains = serverWorkbenchRegistry(app);
+    const registry = serverBlueprintRegistry(app);
+    const base = { shortName: 'Demo', group: 'strategy' as const, menus: [] };
+    domains.register({ ...base, id: 'sample', basePath: '/sample', requiredRoles: ['member'] });
+    const unload = domains.register({ ...base, id: 'rd', basePath: '/plm', requiredRoles: ['editor', 'admin'] });
+    domains.register({ ...base, id: 'tools', basePath: '/tools', systemBlueprint: { route: '/blueprint/map' },
+      requiredRoles: ['editor', 'admin'] });
+    for (const id of ['sample', 'plm', 'map', 'orphan']) registry.register({ ...sample, id });
+    const [common, product, map] = registry.listSummaries();
+    await expect(session('blueprintsList', {}, '2')).resolves.toEqual([common]);
+    for (const id of ['plm', 'map', 'orphan']) {
+      await expect(session('blueprintGet', { id }, '2')).rejects.toThrow('403');
+    }
+    // User 1 holds both grants, but a selected member role must remain restricted.
+    await expect(session('blueprintsList')).resolves.toEqual([common]);
+    await expect(session('blueprintGet', { id: 'plm' })).rejects.toThrow('403');
+    for (const [user, role] of [['1', 'editor'], ['3', 'admin']] as const) {
+      await expect(session('blueprintsList', {}, user, role)).resolves.toEqual([product, map]);
+      await expect(session('blueprintGet', { id: 'plm' }, user, role)).resolves.toEqual({ ...sample, id: 'plm' });
+    }
+    const ctx = context('blueprintsList', 'GET');
+    const union = { ...ctx, state: { ...ctx.state, currentRole: '__union__', currentRoles: ['member', 'editor', 'admin'] } };
+    await actions.blueprintsList!(union, async () => undefined);
+    expect(union.body).toEqual({ data: [common, product, map] });
+    roles.set('1', ['member']);
+    await actions.blueprintsList!(union, async () => undefined);
+    expect(union.body).toEqual({ data: [common] });
+    unload();
+    await expect(session('blueprintGet', { id: 'plm' }, '3', 'admin')).rejects.toThrow('403');
+  });
+
   it('isolates hosts and snapshots, replaces by ID and ignores stale unloads even for the same input', () => {
     const app = { resourceManager: {} };
     const registry = serverBlueprintRegistry(app);
@@ -123,6 +156,15 @@ describe('private blueprint assets', () => {
   let directory: string;
   let mapping: string;
 
+  async function assetFixture(requiredRoles?: string[]) {
+    const fixture = await shellFixture();
+    serverWorkbenchRegistry(fixture.app).register({
+      id: sample.id, shortName: 'Sample', group: 'strategy', basePath: '/sample', menus: [], requiredRoles,
+    });
+    const unregisterBlueprint = serverBlueprintRegistry(fixture.app).register(sample);
+    return { ...fixture, unregisterBlueprint };
+  }
+
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'blueprint-'));
     directory = join(root, sample.id);
@@ -136,7 +178,7 @@ describe('private blueprint assets', () => {
   });
 
   it('requires a current member and GET even when the requested image exists', async () => {
-    const { actions, context, users } = await shellFixture();
+    const { actions, context, users } = await assetFixture();
     const asset = actions.blueprintAsset!;
     await writeFile(join(directory, query.file), png);
     const ctx = { ...context('blueprintAsset', 'GET'), query };
@@ -147,8 +189,26 @@ describe('private blueprint assets', () => {
     await expect(asset(ctx, next)).rejects.toThrow('401');
   });
 
+  it('checks visibility before reading a private WebP and rejects files without a registered blueprint', async () => {
+    const { unregisterBlueprint, actions, context } = await assetFixture(['editor', 'admin']);
+    const bytes = Buffer.from('RIFF0000WEBP');
+    await writeFile(join(directory, 'frame.webp'), bytes);
+    const read = async (user: string, role: string, file = 'frame.webp', workbench = sample.id) => {
+      const ctx = { ...context('blueprintAsset', 'GET', undefined, user, role), query: { workbench, file } };
+      await actions.blueprintAsset!(ctx, next);
+      return ctx;
+    };
+    await expect(read('2', 'member')).rejects.toThrow('403');
+    await expect(read('1', 'member', 'missing.webp')).rejects.toThrow('403');
+    await expect(read('1', 'editor')).resolves.toMatchObject({ status: 200, body: bytes });
+    await expect(read('3', 'admin')).resolves.toMatchObject({ status: 200, body: bytes });
+    await expect(read('2', 'member', 'frame.webp', 'absent')).rejects.toThrow('404');
+    unregisterBlueprint();
+    await expect(read('1', 'editor')).rejects.toThrow('404');
+  });
+
   it('rejects invalid path segments, duplicate parameters and unrecognized fields', async () => {
-    const { actions, context } = await shellFixture();
+    const { actions, context } = await assetFixture();
     for (const invalid of [
       ...['../frame.png', 'a/b.png', 'a\\b.png', '.hidden.png', 'a..b.png', 'a.png\n', 'a.svg',
         'a'.repeat(121) + '.png', ['a.png']].map(file => ({ ...query, file })),
@@ -160,7 +220,9 @@ describe('private blueprint assets', () => {
   });
 
   it('hides missing mounts, symlinks, oversized files and mismatched signatures', async () => {
-    const { actions, context } = await shellFixture();
+    const { app, actions, context } = await assetFixture();
+    serverWorkbenchRegistry(app).register({ id: 'alias', shortName: 'Alias', basePath: '/alias', group: 'strategy', menus: [] });
+    serverBlueprintRegistry(app).register({ ...sample, id: 'alias' });
     const read = (file: string, workbench = sample.id) =>
       actions.blueprintAsset!({ ...context('blueprintAsset', 'GET'), query: { workbench, file } }, next);
     await writeFile(join(directory, query.file), png);
@@ -184,7 +246,7 @@ describe('private blueprint assets', () => {
     { file: 'frame-2.WEBP', mime: 'image/webp', bytes: Buffer.from('RIFF0000WEBP') },
     { file: 'frame_3.jpeg', mime: 'image/jpeg', bytes: Buffer.from('ffd8ff', 'hex') },
   ])('serves $file directly with private cache and nosniff', async ({ file, mime, bytes }) => {
-    const { actions, context } = await shellFixture();
+    const { actions, context } = await assetFixture();
     await writeFile(join(directory, file), bytes);
     const headers = new Map<string, string>();
     const ctx = {
@@ -199,10 +261,11 @@ describe('private blueprint assets', () => {
     expect(headers.get('Content-Type')).toBe(mime);
     expect(headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(headers.get('Cache-Control')).toBe('private, max-age=3600');
+    expect(headers.get('Vary')).toBe('Authorization, Cookie, X-Role');
   });
 
   it('overlays nested benchmarks by ID and index without modifying the registry or exposing selectors', async () => {
-    const { app, session } = await shellFixture();
+    const { app, session } = await assetFixture();
     const registry = serverBlueprintRegistry(app);
     registry.register(spec);
     const videoUrl = 'https://example.com/demo?t=222';
@@ -236,7 +299,7 @@ describe('private blueprint assets', () => {
   });
 
   it('returns the original spec for missing, malformed, invalid or symlinked overlays', async () => {
-    const { app, session } = await shellFixture();
+    const { app, session } = await assetFixture();
     const registry = serverBlueprintRegistry(app);
     registry.register(spec);
     const get = () => session('blueprintGet', { id: spec.id });

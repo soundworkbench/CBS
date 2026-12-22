@@ -40,8 +40,9 @@ async function readPrivateFile(workbench: string, file: string) {
   }
 }
 
-export async function readBlueprintAsset(query: unknown) {
+export async function readBlueprintAsset(query: unknown, requireAccess: (workbench: string) => void) {
   const { workbench, file } = assetQuery.parse(query);
+  requireAccess(workbench);
   const buffer = await readPrivateFile(workbench, file);
   const mime = /\.png$/i.test(file) ? 'image/png' : /\.webp$/i.test(file) ? 'image/webp' : 'image/jpeg';
   if (!buffer || !matchesMime(buffer, mime)) throw new McpError(404, 'Blueprint asset not found');
