@@ -11,6 +11,7 @@ export interface PartParameter {
   key: string;
   label: string;
   value: string;
+  displayOnly?: boolean;
 }
 
 export interface PublicTierPrice {

@@ -183,6 +183,35 @@ describe('dual-source panel', () => {
 });
 
 describe('part detail and external import', () => {
+  it('shows approved MCU rows while submitting only selected searchable parameters', async () => {
+    const api = client();
+    const extra = [
+      ['Core Processor', 'ARM Cortex-M3'], ['Speed', '72MHz'], ['Program Memory Type', 'FLASH'], ['RAM Size', '48K x 8'],
+    ].map(([label, value]) => ({ key: 'approved:' + label, label, value, displayOnly: true }));
+    const part = { ...COMPANY, parameters: [{ key: 'package_case', label: '封装形式', value: '64-LQFP' }, ...extra] };
+    vi.mocked(api.detail).mockResolvedValueOnce({ ...DETAIL, part });
+    render(<PartDetailPage api={api} sapCode={part.sapCode} />);
+    const specs = within(await screen.findByRole('tabpanel'));
+    for (const { label, value } of extra) {
+      expect(specs.getByText(label).nextElementSibling?.textContent).toBe(value);
+      expect(specs.queryByRole('checkbox', { name: label })).toBeNull();
+    }
+    fireEvent.click(specs.getByRole('checkbox', { name: '封装形式' }));
+    fireEvent.click(specs.getByRole('button', { name: '找库内同参数替代料' }));
+    expect(await specs.findByRole('link', { name: 'SAP-B1' })).toBeTruthy();
+    expect(api.similar).toHaveBeenCalledWith(part.sapCode, ['package_case']);
+  });
+
+  it('renders display-only specifications without an unusable similarity action', async () => {
+    const api = client();
+    const part = { ...COMPANY, parameters: [{ key: 'approved:speed', label: 'Speed', value: '72MHz', displayOnly: true }] };
+    vi.mocked(api.detail).mockResolvedValueOnce({ ...DETAIL, part });
+    render(<PartDetailPage api={api} sapCode={part.sapCode} />);
+    expect(await screen.findByText('Speed')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '找库内同参数替代料' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '查找替代' })).toBeNull();
+  });
+
   it('displays the approved brand and MPN returned by detail in the overview', async () => {
     const api = client();
     const part = { ...SAP_PART, name: '贴片电容', manufacturer: '国巨', mpn: 'ABC123' };

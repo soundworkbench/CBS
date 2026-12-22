@@ -96,15 +96,16 @@ function LoadedPartDetail({
     } : undefined}>{code}</a>;
   }
 
+  const canFindSimilar = part.parameters.some(param => !param.displayOnly);
   const specs = part.parameters.length ? <>
-    <div style={{ ...s.spread, padding: '12px' }}>
+    {canFindSimilar && <div style={{ ...s.spread, padding: '12px' }}>
       <span>选择 1–6 个参数查找同封装替代料 · 已选 {picked.length}/6</span>
       <button type="button" disabled={!picked.length || similarBusy} style={buttonStyle(true, !picked.length || similarBusy)}
         onClick={() => void findSimilar()}>{similarBusy ? '正在查找…' : '找库内同参数替代料'}</button>
-    </div>
+    </div>}
     <DetailTable columns={['选择', '参数', '规格值']} empty="暂无结构化规格"
-      rows={part.parameters.map(({ key, label, value }) => [
-        <Checkbox style={s.checkbox} aria-label={label} checked={picked.includes(key)}
+      rows={part.parameters.map(({ key, label, value, displayOnly }) => [
+        displayOnly ? <span style={s.muted}>仅展示</span> : <Checkbox style={s.checkbox} aria-label={label} checked={picked.includes(key)}
           disabled={picked.length === 6 && !picked.includes(key)} onCheckedChange={() => toggleParam(key)} />,
         label, value,
       ])} />
@@ -201,7 +202,7 @@ function LoadedPartDetail({
               aria-pressed={compare.selected(part)} onClick={() => compare.toggle(part)}>
               {compare.selected(part) ? '已在对比' : '加入对比'}
             </button>
-            {(part.parameters.length > 0 || (onStartReplacement && !detail.exLocked)) && <button type="button" style={buttonStyle(true)} onClick={() => {
+            {(canFindSimilar || (onStartReplacement && !detail.exLocked)) && <button type="button" style={buttonStyle(true)} onClick={() => {
               if (onStartReplacement && !detail.exLocked) onStartReplacement(part);
               else {
                 setTab(0);

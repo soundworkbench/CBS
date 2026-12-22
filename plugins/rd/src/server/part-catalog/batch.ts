@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { runPgSelect } from '../sap-plm-service';
 import { activeBom } from '../plm-optimization/inventory';
@@ -18,6 +19,7 @@ const parseInput = z.object({
   sap_codes: z.array(code).min(1).max(5000).optional(),
   product_types: z.array(z.string().trim().min(1).max(32)).min(1).max(32).optional(),
   mode: z.enum(['dry_run','apply']).default('dry_run'),
+  refresh_rule_drafts: z.boolean().default(false),
   offset, limit: z.number().int().min(1).max(500).default(100),
 }).strict().refine(input => (input.scope === 'sap_codes') === !!input.sap_codes);
 const enrichInput = z.object({ offset, limit: z.number().int().min(1).max(30).default(15) }).strict();
@@ -51,10 +53,19 @@ export async function partSpecsBatchParse(db: Database, actor: Actor, body: unkn
       WHERE ${filter} ORDER BY p.sap_code LIMIT $1 OFFSET $2 ${apply ? 'FOR UPDATE' : ''}`, bind, tx);
     // Read revisions after taking the same ordered part locks as the approval path.
     const existing = await runPgSelect(db, `SELECT sap_code,max(revision) AS revision,
-      bool_or(cleansing_status='approved') AS approved,
+      bool_or(cleansing_status='approved' AND superseded_at IS NULL) AS approved,
       bool_or(superseded_at IS NULL) AS current
       FROM rd_plm_part_specs WHERE sap_code=ANY($1::text[]) GROUP BY sap_code`, [rows.map(r => r.sap_code)], tx);
     const bySap = new Map(existing.map(s => [s.sap_code,s]));
+    const refreshCodes = apply && input.refresh_rule_drafts
+      ? existing.filter(s => s.current && !s.approved).map(s => s.sap_code) : [];
+    const drafts = refreshCodes.length ? await runPgSelect(db, `SELECT sap_code,revision,
+      taxonomy_standard,category_path,manufacturer,mpn,package_case,mounting_type,operating_temp,
+      rohs_status,lifecycle_status,datasheet_url,catalog_photo_url,parameters_json,spec_normalized,
+      cleansing_source,provider_part_id,cleansing_confidence,conflicts_json
+      FROM rd_plm_part_specs WHERE sap_code=ANY($1::text[]) AND superseded_at IS NULL
+        AND cleansing_status='pending_review' AND cleansing_source='rule' FOR UPDATE`, [refreshCodes], tx) : [];
+    const refreshable = new Map(drafts.map(d => [d.sap_code,d]));
     const counts = new Map<string,number>();
     let matched = 0, written = 0, skippedApproved = 0;
     const samples = [];
@@ -72,7 +83,17 @@ export async function partSpecsBatchParse(db: Database, actor: Actor, body: unkn
         sap_code: part.sap_code, category: rule.category_path, manufacturer: rule.manufacturer, mpn: rule.mpn,
         package: rule.package_case, parameters: rule.parameters_json, existingDraft: !!prior?.current,
       });
-      if (!apply || prior?.current) continue;
+      if (!apply) continue;
+      if (prior?.current) {
+        const draft = refreshable.get(part.sap_code);
+        if (!draft || draft.revision !== prior.revision) continue;
+        // Metadata-only enrichment leaves the rule as owner of the engineering values.
+        if (draft.mpn === proposal.mpn) {
+          proposal.datasheet_url = draft.datasheet_url;
+          proposal.lifecycle_status = draft.lifecycle_status;
+        }
+        if (Object.entries(proposal).every(([key, value]) => isDeepStrictEqual(draft[key], value))) continue;
+      }
       await insertDraft(db,tx,actor,part,prior?.revision ?? 0,proposal,'pending_review');
       written++;
     }

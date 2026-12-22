@@ -51,7 +51,7 @@ export function ruleProposal(candidate: Candidate, productType: string): Catalog
 }
 
 // Preserve original parameter IDs on the revision. Project recognized values into the shared search vocabulary.
-export function searchKey(p: Parameter) {
+export function searchKey(p: Pick<Parameter, 'parameterId' | 'parameterText' | 'valueText'>) {
   // Digi-Key distinguishes the supplier designation from the standard case.
   if (p.parameterId != null && /^supplier device package$/i.test(p.parameterText)) return;
   // Recognized labels must still reach template validation when the value is malformed.
