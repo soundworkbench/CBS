@@ -306,6 +306,73 @@ describe('Parametric Lib — Deterministic SAP Part Auto-Parser', () => {
     }
   });
 
+  it.each([
+    ['RT0603DRE0710KL', '0603', 0.5, 10000, 50],
+    ['RT0603FRE07100RL', '0603', 1, 100, 50],
+    ['RT0805BRD071K2L', '0805', 0.1, 1200, 25],
+    ['RT0402CRE074K7L', '0402', 0.25, 4700, 50],
+    ['RT0603DRD07100KL', '0603', 0.5, 100000, 25],
+    ['RT0201BCB-071R5L', '0201', 0.1, 1.5, 10],
+    ['RT1206FEC102M2L', '1206', 1, 2200000, 15],
+    ['RT0805FR071M', '0805', 1, 1000000, undefined],
+    ['RL0603FR-070R1L', '0603', 1, 0.1, undefined],
+    ['RV1210GRD130RL', '1210', 2, 0, undefined],
+    ['AF2010JR-074.7KL', '2010', 5, 4700, undefined],
+    ['AC2512FR-07100RL', '2512', 1, 100, undefined],
+    ['SR0603FRA0710KL', '0603', 1, 10000, undefined],
+    ['RC0603FK-7W4K7L', '0603', 1, 4700, undefined],
+  ] as const)('decodes Yageo resistance and RT-only TCR for %s', (mpn, pkg, pct, ohms, tcr) => {
+    const res = parseSapPartText({ name: `(${mpn.toLowerCase()})` });
+    expect(res).toMatchObject({ category_code: 'resistor_smd', mpn, mfr: '国巨 (YAGEO)' });
+    const map = Object.fromEntries(res.params.map((p) => [p.param_key, p]));
+    expect(map.package_case.raw_display_value).toBe(pkg);
+    expect(map.tolerance_pct).toMatchObject({ numeric_base_value: pct, raw_display_value: `±${pct}%`, unit: '%' });
+    expect(map.resistance_ohm).toMatchObject({ numeric_base_value: ohms, unit: 'Ω' });
+    if (tcr === undefined) expect(map.tcr_ppm).toBeUndefined();
+    else expect(map.tcr_ppm).toMatchObject({ numeric_base_value: tcr, raw_display_value: `±${tcr}ppm/℃`, unit: 'ppm/℃' });
+  });
+
+  it.each([
+    ['WR04X0000JTL', '0402', 5, 0, 'Walsin'],
+    ['WR06X1002FTL', '0603', 1, 10000, 'Walsin'],
+    ['WR08X4701FTL', '0805', 1, 4700, 'Walsin'],
+    ['WR12X1003FTL', '1206', 1, 100000, 'Walsin'],
+    ['RTT021001FTP', '0402', 1, 1000, 'Ralec'],
+    ['RTT031002FTP', '0603', 1, 10000, 'Ralec'],
+    ['RTT051004FTP', '0805', 1, 1000000, 'Ralec'],
+    ['RTT061000FTP', '1206', 1, 100, 'Ralec'],
+    ['CR0603FA1002G', '0603', 1, 10000, 'Viking'],
+    ['CR0603F41002G', '0603', 1, 10000, 'Viking'],
+    ['CR-02F1002G', '0402', 1, 10000, 'Viking'],
+    ['CR-03FL7---4702', '0603', 1, 47000, 'Viking'],
+    ['CR-05FA2201G', '0805', 1, 2200, 'Viking'],
+    ['CR-06F41003G', '1206', 1, 100000, 'Viking'],
+    ['HP03W5F1002T5E', '0603', 1, 10000, 'UNI-ROYAL'],
+    ['HP05W8F2202T5E', '0805', 1, 22000, 'UNI-ROYAL'],
+    ['HP06W4J3300T5E', '1206', 5, 330, 'UNI-ROYAL'],
+    ['CQ03WAF1002T5E', '0603', 1, 10000, 'UNI-ROYAL'],
+    ['CQ05W8F4700T5E', '0805', 1, 470, 'UNI-ROYAL'],
+  ] as const)('decodes series-specific package and four-digit EIA resistance for %s', (mpn, pkg, pct, ohms, mfr) => {
+    const res = parseSapPartText({ name: mpn });
+    expect(res).toMatchObject({ category_code: 'resistor_smd', mpn, mfr: expect.stringContaining(mfr) });
+    const map = Object.fromEntries(res.params.map((p) => [p.param_key, p]));
+    expect(map.package_case.raw_display_value).toBe(pkg);
+    expect(map.tolerance_pct.numeric_base_value).toBe(pct);
+    expect(map.resistance_ohm.numeric_base_value).toBe(ohms);
+    expect(map.tcr_ppm).toBeUndefined();
+  });
+
+  it.each([
+    '贴片电容 0603 1002 10V', 'PCB FR4 0603FA1002G', '芯片 XRT0603DRE0710KL',
+    'WR03X1002FTL', 'WR06X1002FTLXYZ', 'RTT03100FTP', 'RTT071002FTP',
+    'CR2032', 'CR0603FA1002GZ', 'CR-04F1002G', 'HP03W5F10T5E', 'CQ06W4F1002T5E',
+    'RT0603ZRE0710KL', 'RT0603DRF0710KL', 'RT0603DRE071K2ML', 'RL0603FR-07L',
+  ])('does not infer a resistor from unrelated or incomplete codes in %s', (name) => {
+    const res = parseSapPartText({ name });
+    expect(res.category_code).not.toBe('resistor_smd');
+    expect(res.params.some((p) => p.param_key === 'resistance_ohm')).toBe(false);
+  });
+
   it('decodes Chinese/hyphen/paren-bounded resistors and avoids negative false positives', () => {
     const r1 = parseSapPartText({ name: '贴片电阻(4.7K)-0402-1/16W-±1%' });
     const m1 = Object.fromEntries(r1.params.map((p) => [p.param_key, p]));

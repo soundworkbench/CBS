@@ -20,6 +20,23 @@ export const UNIROYAL_RESISTOR_MPN_RE =
 export const YAGEO_RC_RESISTOR_RE =
   /(?<![A-Za-z0-9])RC(0201|0402|0603|0805|1206|1210|2010|2512)([BDFGJ])[RK]-?(?:07|10|13|7W|7T|3W)(0R|\d{1,4}[RKM]\d{0,3})L?(?![A-Za-z0-9])/i;
 
+// The two packing digits precede a literal resistance, not an EIA multiplier code.
+const YAGEO_RESISTOR_RE =
+  /\b(R[CTLV]|AF|AC|SR)(0201|0402|0603|0805|1206|1210|2010|2512)([BCDFGJ])[RCE]([A-E])?-?\d{2}(\d{1,4}(?:[RKM]\d{0,4}|\.\d{1,4}[RKM]?)?|R\d{1,4})L?\b(?!\.\d)/i;
+const RT_TCR_PPM: Readonly<Record<string, number>> = { B: 10, C: 15, D: 25, E: 50 };
+
+// WR uses the first two imperial size digits. The other short codes use a series index.
+const WR_SIZE_MAP: Readonly<Record<string, string>> = {
+  '04': '0402', '06': '0603', '08': '0805', '12': '1206',
+};
+const RESISTOR_SIZE_MAP: Readonly<Record<string, string>> = {
+  '02': '0402', '03': '0603', '05': '0805', '06': '1206',
+};
+const WALSIN_RE = /\bWR(04|06|08|12)X(\d{4})([BCDFGJ])T[LPR]\b/i;
+const RALEC_RE = /\bRTT(02|03|05|06)(\d{4})([BCDFGJ])T[PLR]\b/i;
+const VIKING_RE = /\bCR(?:-(02|03|05|06)|(0402|0603|0805|1206))([BCDFGJ])(?:A|4|L7---)?(\d{4})G?\b/i;
+const UNIROYAL_HP_CQ_RE = /\b(?:HP(03|05|06)|CQ(03|05))W[23458AG]([BCDFGJ])(\d{4})(?:T[A-Z0-9]{1,3})?\b/i;
+
 // Samsung CL MLCC: e.g. `CL10B104KB8NNNC`
 export const SAMSUNG_CL_MLCC_RE =
   /(?<![A-Za-z0-9])CL(05|10|21|31)([ABCFXY])(\d{3}|\dR\d)([BCDFGJKMZ])([RQPOALBCDEGH])[A-Z0-9]{1,8}(?![A-Za-z0-9])/i;
@@ -53,6 +70,7 @@ const UNIROYAL_WATTAGE_MAP: Readonly<Record<string, { w: number; display: string
 
 const TOLERANCE_CODE_MAP: Readonly<Record<string, { pct: number; display: string }>> = {
   B: { pct: 0.1, display: '±0.1%' },
+  C: { pct: 0.25, display: '±0.25%' },
   D: { pct: 0.5, display: '±0.5%' },
   F: { pct: 1, display: '±1%' },
   G: { pct: 2, display: '±2%' },
@@ -139,11 +157,19 @@ export function decodeEiaResistanceCode(codeRaw: string): number | null {
   return null;
 }
 
-function decodeYageoRcResistance(codeRaw: string): number | null {
-  const code = codeRaw.toUpperCase();
-  if (code === '0R') return 0;
-  const parsed = parseSiValue(code, 'Ω');
-  return parsed ? parsed.numeric_base_value : null;
+function resistorResult(
+  mpn: string, mfr: string, pkg: string, tolerance: string, ohms: number | null,
+  tcr?: number, wattageCode?: string,
+): DecodedMpnResult {
+  const params: ParsedPartParam[] = [];
+  const tol = TOLERANCE_CODE_MAP[tolerance.toUpperCase()];
+  const watt = wattageCode && UNIROYAL_WATTAGE_MAP[wattageCode.toUpperCase()];
+  pushParam(params, 'package_case', pkg, null, '', 0.99);
+  if (watt) pushParam(params, 'power_w', watt.display, watt.w, 'W', 0.98);
+  if (tol) pushParam(params, 'tolerance_pct', tol.display, tol.pct, '%', 0.98);
+  if (ohms !== null) pushParam(params, 'resistance_ohm', formatSiValue(ohms, 'Ω'), ohms, 'Ω', 0.99);
+  if (tcr !== undefined) pushParam(params, 'tcr_ppm', `±${tcr}ppm/℃`, tcr, 'ppm/℃', 0.98);
+  return { category: 'resistor_smd', mpn: mpn.toUpperCase(), mfr, params };
 }
 
 function decodeEiaCapacitanceFarads(codeRaw: string): number | null {
@@ -175,29 +201,36 @@ export function decodeStructuredMpn(text: string): DecodedMpnResult | null {
   // 1. UNI-ROYAL SMD resistor
   const uni = UNIROYAL_RESISTOR_MPN_RE.exec(text);
   if (uni) {
-    const params: ParsedPartParam[] = [];
-    const pkg = uni[1]!.toUpperCase();
-    const watt = UNIROYAL_WATTAGE_MAP[uni[2]!.toUpperCase()];
-    const tol = TOLERANCE_CODE_MAP[uni[3]!.toUpperCase()];
-    const ohms = decodeEiaResistanceCode(uni[4]!);
-    pushParam(params, 'package_case', pkg, null, '', 0.99);
-    if (watt) pushParam(params, 'power_w', watt.display, watt.w, 'W', 0.98);
-    if (tol) pushParam(params, 'tolerance_pct', tol.display, tol.pct, '%', 0.98);
-    if (ohms !== null) pushParam(params, 'resistance_ohm', formatSiValue(ohms, 'Ω'), ohms, 'Ω', 0.99);
-    return { category: 'resistor_smd', mpn: uni[0].toUpperCase(), mfr: '厚声 (UNI-ROYAL)', params };
+    return resistorResult(uni[0], '厚声 (UNI-ROYAL)', uni[1], uni[3], decodeEiaResistanceCode(uni[4]), undefined, uni[2]);
   }
 
-  // 2. Yageo RC SMD resistor
-  const yageoRc = YAGEO_RC_RESISTOR_RE.exec(text);
-  if (yageoRc) {
-    const params: ParsedPartParam[] = [];
-    const pkg = yageoRc[1]!.toUpperCase();
-    const tol = TOLERANCE_CODE_MAP[yageoRc[2]!.toUpperCase()];
-    const ohms = decodeYageoRcResistance(yageoRc[3]!);
-    pushParam(params, 'package_case', pkg, null, '', 0.99);
-    if (tol) pushParam(params, 'tolerance_pct', tol.display, tol.pct, '%', 0.98);
-    if (ohms !== null) pushParam(params, 'resistance_ohm', formatSiValue(ohms, 'Ω'), ohms, 'Ω', 0.99);
-    return { category: 'resistor_smd', mpn: yageoRc[0].toUpperCase(), mfr: '国巨 (YAGEO)', params };
+  // 2. Yageo, including legacy RC packing codes (K, 7W, 7T, 3W).
+  const yageo = YAGEO_RESISTOR_RE.exec(text);
+  if (yageo) {
+    const [mpn, series, pkg, tol, tempCode, value] = yageo;
+    const tcr = series.toUpperCase() === 'RT' && tempCode ? RT_TCR_PPM[tempCode.toUpperCase()] : undefined;
+    const ohms = parseSiValue(value.toUpperCase().replace(/^R/, '0R'), 'Ω');
+    if (ohms) return resistorResult(mpn, '国巨 (YAGEO)', pkg, tol, ohms.numeric_base_value, tcr);
+  }
+  const rc = YAGEO_RC_RESISTOR_RE.exec(text);
+  if (rc) {
+    const ohms = parseSiValue(rc[3].toUpperCase(), 'Ω');
+    if (ohms) return resistorResult(rc[0], '国巨 (YAGEO)', rc[1], rc[2], ohms.numeric_base_value);
+  }
+
+  const wr = WALSIN_RE.exec(text);
+  if (wr) return resistorResult(wr[0], '华新科 (Walsin)', WR_SIZE_MAP[wr[1]], wr[3], decodeEiaResistanceCode(wr[2]));
+  const rtt = RALEC_RE.exec(text);
+  if (rtt) return resistorResult(rtt[0], '旺诠 (Ralec)', RESISTOR_SIZE_MAP[rtt[1]], rtt[3], decodeEiaResistanceCode(rtt[2]));
+  const cr = VIKING_RE.exec(text);
+  if (cr) {
+    const pkg = cr[2] ?? RESISTOR_SIZE_MAP[cr[1]];
+    return resistorResult(cr[0], '光颉 (Viking)', pkg, cr[3], decodeEiaResistanceCode(cr[4]));
+  }
+  const hpCq = UNIROYAL_HP_CQ_RE.exec(text);
+  if (hpCq) {
+    const pkg = RESISTOR_SIZE_MAP[hpCq[1] ?? hpCq[2]];
+    return resistorResult(hpCq[0], '厚声 (UNI-ROYAL)', pkg, hpCq[3], decodeEiaResistanceCode(hpCq[4]));
   }
 
   // 3. Samsung CL MLCC
