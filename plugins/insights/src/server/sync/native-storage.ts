@@ -52,6 +52,9 @@ interface StoredWatermark {
   policy_mode: Watermark['policyMode'];
 }
 export interface NativeDatabase {
+  getRepository?(name: 'rolesUsers'): {
+    find(options: { filter: { userId: string }; fields: string[]; raw: true }): Promise<{ roleName: string }[]>;
+  } | undefined;
   getCollection(name: string): { model: unknown };
   sequelize: {
     connectionManager?: { pool?: { available: number; size: number; maxSize: number } };

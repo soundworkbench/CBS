@@ -4,6 +4,7 @@ import {
 import { get, list, missing, search, taxonomy, updated, type Mirror } from './data';
 import { parse, schemas, type Input, type Tool } from './inputs';
 import { daily, headlines, story } from './news';
+import { canReadInsights } from '../roles';
 
 export { serverMcpRegistry };
 
@@ -12,14 +13,12 @@ interface Options {
   legacyPublicPrefix?: string;
 }
 
-const readRoles = new Set(['root', 'admin', 'insights_admin', 'insights_reader', 'insights_viewer']);
-
 // The gateway resolves the user's current DB grants on every authenticated request.
 function canAccess(actor: McpToolActor) {
   return typeof actor?.userId === 'string' && /^[1-9]\d{0,18}$/.test(actor.userId) &&
     Array.isArray(actor.roles) && actor.roles.every(role => typeof role === 'string' &&
       /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,79}$/.test(role) && !/^(guest|anonymous|__union__)$/i.test(role)) &&
-    actor.roles.some(role => readRoles.has(role));
+    canReadInsights(actor.roles);
 }
 
 type Handler = (mirror: Mirror, input: Input, signal: AbortSignal) => Promise<object>;

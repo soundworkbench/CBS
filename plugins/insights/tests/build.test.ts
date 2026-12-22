@@ -274,6 +274,10 @@ describe('plugin artifacts', () => {
     const [middleware] = plugin.app.resourceManager.use.mock.calls[0];
     const next = vi.fn();
     const reject = vi.fn((status: number) => { throw new Error(String(status)); });
+    const [authenticate, order] = plugin.app.resourceManager.use.mock.calls[1];
+    expect(order).toMatchObject({ after: 'auth', before: 'setCurrentRole' });
+    await expect(authenticate({ action: { resourceName: 'insightsWorkbench' }, throw: reject }, next))
+      .rejects.toThrow('401');
     for (const resourceName of ['ins_news_items', 'ins_sync_watermarks', 'ins_ontology_conversions', 'companies.ins_tenders']) {
       await expect(middleware({ action: { resourceName, actionName: 'create' }, throw: reject }, next)).rejects.toThrow('403');
     }
