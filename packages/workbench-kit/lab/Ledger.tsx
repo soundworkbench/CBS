@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { LabQuery, SampleHeader } from './Sample'
+import { CatalogTree } from './CatalogTree'
 import {
   Badge, Button, Checkbox, Input, Select, StatusPill, Table, TableBody, TableCell,
   TableHead, TableHeader, TableRow, VisualThumbnailGrid, WorkbenchPagination, ViewModeToggle, type ViewMode,
@@ -153,6 +154,7 @@ const pageSize = 8
 
 export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
   const lab = React.useContext(LabQuery)
+  const [catalog, setCatalog] = React.useState(() => lab?.get('view') === 'tree')
   const [view, setView] = React.useState<ViewMode>(() =>
     lab?.get('view') === 'card' ? 'grid' : initialView)
   const [offset, setOffset] = React.useState(0)
@@ -201,8 +203,17 @@ export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
     clear()
   }
 
+  if (catalog) return <CatalogTree onBack={() => {
+    setCatalog(false)
+    lab?.set('view', view === 'grid' ? 'card' : null)
+  }} />
+
   return <>
     <SampleHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月 4 日"
+      actions={<Button variant="outline" onClick={() => {
+        setCatalog(true)
+        lab?.set('view', 'tree')
+      }}>产品目录与 BOM</Button>}
       description="打开项目查看关联单据，按 ↑ / ↓ 在筛选结果中切换。"
       badge={<Badge role="status">{visible.length} / {projects.length} 项</Badge>} />
     <SavedViewsBar presets={presets} activeId={activeId} currentValue={current}

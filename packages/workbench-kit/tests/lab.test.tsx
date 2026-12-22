@@ -544,3 +544,21 @@ it('keeps checked call actions across filters and prepends new follow-ups in the
   expect(timeline.firstElementChild?.textContent).toContain('客户已确认冷却水接口')
   expect(within(timeline).getByRole('region', { name: '通话 AI 纪要' })).toBeTruthy()
 })
+
+it('opens the BOM tree directly, drills into a change and returns to the ledger', () => {
+  openLab('view=tree&density=compact')
+  const tree = screen.getByRole('treegrid', { name: '产品目录与 BOM 结构' })
+  expect(tree.querySelectorAll('[data-diff]')).toHaveLength(2)
+  const line = within(tree).getByText('过程测量仪器').closest('tr')!
+  expect(within(line).getByText('8,100.00')).toBeTruthy()
+  expect(within(line).getByText('31')).toBeTruthy()
+  fireEvent.click(screen.getByRole('switch', { name: '隐藏空分组' }))
+  expect(screen.queryByText('高压隔膜系列')).toBeNull()
+  fireEvent.click(screen.getByText('隔离采集板'))
+  expect(within(screen.getByRole('dialog')).getByText('DP-24')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+  fireEvent.click(screen.getByRole('button', { name: '返回项目台账' }))
+  expect(location.search).not.toContain('view=tree')
+  fireEvent.click(screen.getByRole('button', { name: '产品目录与 BOM' }))
+  expect(location.search).toContain('view=tree')
+})
