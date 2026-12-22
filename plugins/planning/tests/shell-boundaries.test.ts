@@ -1,19 +1,23 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { flattenBlueprintTree, evaluateLeafGateStatus } from '@soundworkbench/workbench-kit/blueprint';
 import { withBenchmarkOverlay } from '../../workbench-shell/src/server/blueprint-assets';
+import { workbenchRegistry as shellRegistry } from '../../workbench-shell/src/shared/browser-registry';
+import { WORKBENCH_GROUPS, workbenchDomainSchema, workbenchRegistrationSchema } from '../../workbench-shell/src/shared/registration';
 import {
   serverBlueprintRegistry,
   serverMcpRegistry,
+  serverWorkbenchRegistry,
   type McpToolActor,
 } from '../../workbench-shell/src/shared/server-registry';
 import type { Query } from '../src/server/database';
 import { planningBlueprintSpec } from '../src/server/blueprint';
 import { createPlanningMcpProvider, MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/provider';
 import { toolDefinitions } from '../src/server/mcp/tools';
-import { planningDomain, planningRoles } from '../src/shared/workbench';
+import { workbenchRegistry } from '../src/shared/shell/browser-registry';
+import { planningDomain, planningRegistration, planningRoles, registerPlanning } from '../src/shared/workbench';
 
 function makeActor(roles: readonly string[]): McpToolActor {
   return {
@@ -28,6 +32,43 @@ function makeActor(roles: readonly string[]): McpToolActor {
 }
 
 describe('planning shell boundaries', () => {
+  it('shares the shell singleton and keeps validation and registry implementations out of planning', async () => {
+    expect(workbenchRegistry).toBe(shellRegistry);
+    expect(workbenchRegistry.supportsPrefetch).toBe(true);
+    const directory = new URL('../src/shared/shell/', import.meta.url);
+    for (const file of await readdir(directory)) {
+      if (!file.endsWith('.ts')) continue;
+      const source = await readFile(new URL(file, directory), 'utf8');
+      expect(source, file).not.toMatch(/\b(?:function|const|let|var)\s+(?:isAbortSignal|hasContactData|pathWithin|shellPath|workbenchDomainSchema|workbenchRegistrationSchema|createWorkbenchRegistry|serverWorkbenchRegistry)\b/);
+    }
+  });
+
+  it('registers and unloads all planning adapters through the shared shell contract', async () => {
+    expect(planningDomain.group).toBe('strategy');
+    expect(WORKBENCH_GROUPS).toContain(planningDomain.group);
+    expect(workbenchDomainSchema.parse(planningDomain)).toEqual(planningDomain);
+    const registry = serverWorkbenchRegistry({ resourceManager: {} });
+    const signal = new AbortController().signal;
+    const actor = { roles: ['planning_reader'] };
+    const searchAdapter = vi.fn(async () => []);
+    const pendingCountAdapter = vi.fn(async () => ({ count: 0, items: [] }));
+    const prefetch = vi.fn(async () => {});
+    const registration = planningRegistration({ searchAdapter, pendingCountAdapter, prefetch });
+    const unregister = registerPlanning(registry, workbenchRegistrationSchema.parse(registration));
+    const [entry] = registry.getSnapshot();
+    expect(entry).toMatchObject(planningDomain);
+    await expect(entry.searchAdapter!('规划', signal, actor)).resolves.toEqual([]);
+    expect(searchAdapter).toHaveBeenCalledWith('规划', signal, actor);
+    await expect(entry.searchAdapter!('规划', {} as AbortSignal)).rejects.toThrow();
+    expect(searchAdapter).toHaveBeenCalledTimes(1);
+    await expect(entry.pendingCountAdapter!(actor)).resolves.toEqual({ count: 0, items: [] });
+    expect(pendingCountAdapter).toHaveBeenCalledWith(actor);
+    await entry.prefetch!(planningDomain.basePath);
+    expect(prefetch).toHaveBeenCalledWith(planningDomain.basePath);
+    unregister();
+    expect(registry.getSnapshot()).toEqual([]);
+  });
+
   it('removes legacy mcp-credentials setting from planningDomain', () => {
     expect('settings' in planningDomain).toBe(false);
   });

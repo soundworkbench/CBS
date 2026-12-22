@@ -1,6 +1,6 @@
 import organization from './default-organization.json';
-import type { WorkbenchDomain, WorkbenchRegistration as Registration } from './shell/registration';
-import type { WorkbenchRegistry } from './shell/registry';
+import type { WorkbenchDomain, WorkbenchRegistration as Registration } from '../../../workbench-shell/src/shared/registration';
+import type { WorkbenchRegistry } from '../../../workbench-shell/src/shared/registry';
 
 export const planningPath = '/planning';
 export const planningApproverRoles = ['root', 'planning_admin', 'planning_approver'];

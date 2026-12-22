@@ -11,13 +11,11 @@ import ReactDOM from 'react-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import postcss from 'postcss';
-import { workbenchRegistrationSchema } from '../src/shared/shell/registration';
-import { createWorkbenchRegistry } from '../src/shared/shell/registry';
-import type { WorkbenchRegistry } from '../src/shared/shell/registry';
+import { workbenchRegistrationSchema } from '../../workbench-shell/src/shared/registration';
+import { createWorkbenchRegistry, type WorkbenchRegistry } from '../../workbench-shell/src/shared/registry';
 import type { PlanningWorkbenchView } from '../src/client/Workbench';
 import { planningCollections } from '../src/server/collections';
-import { serverBlueprintRegistry, serverMcpRegistry } from '../../workbench-shell/src/shared/server-registry';
-import { serverWorkbenchRegistry } from '../src/shared/shell/server-registry';
+import { serverBlueprintRegistry, serverMcpRegistry, serverWorkbenchRegistry } from '../../workbench-shell/src/shared/server-registry';
 import { legacyPaths, planningDestination, planningDomain, registerPlanning } from '../src/shared/workbench';
 // @ts-expect-error Build script is plain Node ESM.
 import { buildPlanning, hostVersions, maxClientBytes, verifyClient, verifyStyles } from '../scripts/build.mjs';
@@ -76,7 +74,7 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
       display: 'inline-flex', width: 'fit-content', flex: 'none',
     });
     const routes: string[] = [];
-    const browserRegistry = createWorkbenchRegistry();
+    let browserRegistry = createWorkbenchRegistry();
     class HostPlugin {
       app = {
         router: { add: (_name: string, route: { path: string }) => routes.push(route.path) },
@@ -137,14 +135,25 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
       expect(workbenchRegistrationSchema.safeParse({ ...contract, menus: [...contract.menus, ...contract.menus] }).success).toBe(false);
       const plugin = new Plugin();
       await plugin.load();
-      expect(browserRegistry.getSnapshot()).toEqual([contract]);
+      if (browserRegistry.supportsPrefetch) {
+        expect(browserRegistry.getSnapshot()).toEqual([{ ...contract, prefetch: expect.any(Function) }]);
+      } else {
+        expect(browserRegistry.getSnapshot()).toEqual([contract]);
+      }
       expect(browserRegistry.getSnapshot()[0].searchAdapter).toBeUndefined();
       expect(browserRegistry.getSnapshot()[0].pendingCountAdapter).toBeUndefined();
       const props = { client: plugin.app.apiClient, location: { pathname: '/planning', search: '', hash: '' } };
       expect(renderToStaticMarkup(React.createElement(View, props)).match(/aria-label="规划工作台菜单"/g)).toHaveLength(1);
     }, { amd: true });
-    await runInNewContext(code, { define, console, URLSearchParams, window: { __SW_WORKBENCH_SHELL__: browserRegistry } });
-    expect(routes).toEqual(['/planning/*', ...legacyPaths.map((path) => path + '/*')]);
+    const loadClient = async () => {
+      routes.length = 0;
+      await runInNewContext(code, { define, console, URLSearchParams, window: { __SW_WORKBENCH_SHELL__: browserRegistry } });
+      expect(routes).toEqual(['/planning/*', ...legacyPaths.map((path) => path + '/*')]);
+    };
+    expect(browserRegistry.supportsPrefetch).toBe(true);
+    await loadClient();
+    browserRegistry = { ...createWorkbenchRegistry(), supportsPrefetch: undefined };
+    await loadClient();
     await verifyServerLifecycle(await readFile(join(directory, 'server/index.js'), 'utf8'));
   } finally { await rm(directory, { recursive: true, force: true }); }
 }, 60_000);
