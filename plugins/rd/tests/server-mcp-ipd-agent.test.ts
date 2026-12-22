@@ -345,6 +345,23 @@ describe('IPD 节点 MCP', () => {
     expect((await call('eng_materials_search', args, ['admin'])).items[0].unit_cost).toBe(99);
   });
 
+  it('keeps both SAP BOM tools in plant 1101 without borrowing J from 1102', async () => {
+    const { model, call } = await setup();
+    for (const [material, plant, child_material] of [['F', '1101', 'J'], ['J', '1102', 'S']]) {
+      const bom_key = material + '|' + plant;
+      await model('rd_plm_bom_headers').create({ bom_key, material, plant });
+      await model('rd_plm_bom_rows').create({ data_source: 'sap_live', plant, bom_key,
+        parent_material: material, child_material, qty: material === 'J' ? 17 : 1, unit: 'EA' });
+    }
+    const sap = { parent_material_code: 'F', bom_mode: 'sap' };
+    for (const args of [sap, { ...sap, plant: '1101' }]) {
+      expect((await call('eng_bom_get', args)).rows).toMatchObject([{ material_code: 'F' }, { material_code: 'J' }]);
+    }
+    await expect(call('eng_bom_get', { ...sap, plant: '1102' })).rejects.toMatchObject({ code: 'BOM_NOT_FOUND' });
+    expect((await call('plm_ebom_query', { productId: 'F', plant: '1101' })).rows)
+      .toMatchObject([{ sap: 'F' }, { sap: 'J' }]);
+  });
+
   it('expands SAP levels and compares only accessible drafts with the same product', async () => {
     const { model, call } = await setup();
     for (const project_id of ['A', 'B']) {

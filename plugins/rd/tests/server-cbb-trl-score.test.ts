@@ -708,6 +708,33 @@ describe('P1-4, P1-5 & P2-2 — Unified SAP Scope, Planning CBB, Truncation Refu
     expect(res.summary.resolvedPlant).toBe('1000');
   });
 
+  it.each([true, false])('marks missing local BOMs incomplete even with headerless fallback (headers=%s)', async (headers) => {
+    const db = createMockDb({
+      rd_plm_bom_headers: headers ? [
+        { material: 'F', plant: '1101', bom_key: 'F1', data_source: 'sap_live' },
+        { material: 'J', plant: '1102', bom_key: 'J2', data_source: 'sap_live' },
+      ] : [],
+      rd_plm_bom_rows: [
+        { parent_material: 'F', child_material: 'J', plant: '1101', bom_key: 'F1', data_source: 'sap_live', qty: 2 },
+        { parent_material: 'J', child_material: 'S', plant: '1102', bom_key: 'J2', data_source: 'sap_live', qty: 17 },
+        { parent_material: 'OTHER', child_material: 'J', plant: '1102', data_source: 'sap_live' },
+      ],
+      rd_plm_parts: [
+        { sap_code: 'F', product_type: 'FERT', data_source: 'sap_live' },
+        { sap_code: 'OTHER', product_type: 'FERT', data_source: 'sap_live' },
+        { sap_code: 'J', product_type: 'HALB', reuse_grade: '优选标准件', data_source: 'sap_live' },
+      ],
+    });
+    const score = await calculateBomReuseScore(db, { productSapCode: 'F', plant: '1101' });
+    expect(score.parts).toMatchObject([{ sapCode: 'J', isAssembly: false, totalQtyPerUnit: 2, crossProductCount: 1 }]);
+    expect(score.summary).toMatchObject({
+      resolvedPlant: '1101', auditStatus: 'source_unavailable', gatePassRecommended: false,
+      reviewRecommendation: expect.stringContaining('缺少'), depthTruncated: false,
+    });
+    const { snapshot } = await saveBomReuseSnapshot(db, { productSapCode: 'F' }, ADMIN_ACTOR);
+    expect(snapshot).toMatchObject({ totalUniqueParts: 1, gatePassRecommended: false, auditStatus: 'source_unavailable' });
+  });
+
   it('forbids passing recommendation on truncated preview/snapshot, propagates root plant downstream, and returns 404 on invalid bomKey/plant', async () => {
     // 2-level BOM counterexample from REVIEW.md P1-5 + multi-plant downstream propagation (P2-2)
     const db = createMockDb({

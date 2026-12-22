@@ -46,13 +46,7 @@ function parsePositiveQty(value: unknown, fallback = 1): number {
 function compareHeaders(
   a: NormalizedHeader,
   b: NormalizedHeader,
-  preferredPlant?: string,
 ): number {
-  if (preferredPlant) {
-    const aHit = a.plant === preferredPlant ? 0 : 1;
-    const bHit = b.plant === preferredPlant ? 0 : 1;
-    if (aHit !== bHit) return aHit - bHit;
-  }
   return (
     a.plant.localeCompare(b.plant) ||
     a.bomNo.localeCompare(b.bomNo) ||
@@ -103,7 +97,7 @@ function parseSapHeaders(rawHeaders: readonly unknown[]): NormalizedHeader[] {
 
 /**
  * Validates explicit root `bomKey` / `plant` requests with strict 404 on miss (never silent fallback)
- * and resolves the root BOM's actual plant to serve as the downstream default plant preference.
+ * and resolves the root BOM's actual plant to serve as the downstream plant constraint.
  */
 export function resolveRootBomSelection(
   rootMaterial: string,
@@ -143,7 +137,7 @@ export function resolveRootBomSelection(
   if (requestedPlant) {
     const matchedHeaders = rootHeaders
       .filter((h) => h.plant === requestedPlant)
-      .sort((a, b) => compareHeaders(a, b, requestedPlant));
+      .sort(compareHeaders);
     const matchedEdges = rootEdges.filter((e) => e.plant === requestedPlant);
     if (matchedHeaders.length === 0 && matchedEdges.length === 0) {
       throw new CbbTrlScoreError(
@@ -164,7 +158,7 @@ export function resolveRootBomSelection(
   }
 
   if (rootHeaders.length > 0) {
-    const sorted = [...rootHeaders].sort((a, b) => compareHeaders(a, b));
+    const sorted = [...rootHeaders].sort(compareHeaders);
     const chosen = sorted[0];
     return {
       resolvedBomKey: chosen.bomKey,
@@ -193,9 +187,12 @@ export function selectPreferredHeaders(
   rootMaterial: string,
   requestedBomKey?: string,
   effectivePlant?: string,
+  knownParents?: Set<string>,
 ): Map<string, NormalizedHeader> {
   const byMaterial = new Map<string, NormalizedHeader[]>();
   for (const hdr of parseSapHeaders(rawHeaders)) {
+    knownParents?.add(hdr.material);
+    if (effectivePlant && hdr.plant !== effectivePlant) continue;
     const arr = byMaterial.get(hdr.material);
     if (arr) arr.push(hdr);
     else byMaterial.set(hdr.material, [hdr]);
@@ -203,7 +200,7 @@ export function selectPreferredHeaders(
 
   const preferred = new Map<string, NormalizedHeader>();
   for (const [mat, list] of byMaterial.entries()) {
-    list.sort((a, b) => compareHeaders(a, b, effectivePlant));
+    list.sort(compareHeaders);
     if (mat === rootMaterial && requestedBomKey) {
       const exact = list.find((h) => h.bomKey === requestedBomKey);
       if (exact) {
@@ -222,11 +219,18 @@ export function buildFilteredEdgesByParent(
   rootMaterial: string,
   requestedBomKey?: string,
   effectivePlant?: string,
+  knownParents?: Set<string>,
 ): Map<string, RawBomEdge[]> {
   const grouped = new Map<string, RawBomEdge[]>();
   for (const raw of rawRows) {
     const edge = toBomEdge(raw);
     if (!edge) continue;
+    knownParents?.add(edge.parentMaterial);
+    const header = preferredHeaders.get(edge.parentMaterial);
+    // Legacy rows without a plant are scoped only by an exact controlled header.
+    if (!edge.plant && header && edge.bomKey === header.bomKey) edge.plant = header.plant;
+    const plant = effectivePlant || header?.plant;
+    if (plant && edge.plant !== plant) continue;
     const list = grouped.get(edge.parentMaterial);
     if (list) list.push(edge);
     else grouped.set(edge.parentMaterial, [edge]);
@@ -239,36 +243,9 @@ export function buildFilteredEdgesByParent(
       new Set(edges.map((e) => e.bomKey).filter((k): k is string => Boolean(k))),
     ).sort();
 
-    let chosenBomKey: string | null = null;
-    if (parent === rootMaterial && requestedBomKey) {
-      chosenBomKey = requestedBomKey;
-    } else if (preferredHeader) {
-      chosenBomKey = preferredHeader.bomKey;
-    } else if (bomKeys.length > 1) {
-      if (effectivePlant) {
-        const plantKeys = Array.from(
-          new Set(
-            edges
-              .filter((e) => e.plant === effectivePlant && e.bomKey)
-              .map((e) => e.bomKey as string),
-          ),
-        ).sort();
-        chosenBomKey = plantKeys[0] ?? bomKeys[0];
-      } else {
-        chosenBomKey = bomKeys[0];
-      }
-    } else if (bomKeys.length === 1) {
-      chosenBomKey = bomKeys[0];
-    }
-
-    let selected: RawBomEdge[];
-    if (chosenBomKey) {
-      selected = edges.filter((e) => e.bomKey === chosenBomKey);
-    } else if (effectivePlant && edges.some((e) => e.plant === effectivePlant)) {
-      selected = edges.filter((e) => e.plant === effectivePlant);
-    } else {
-      selected = edges;
-    }
+    const chosenBomKey = parent === rootMaterial && requestedBomKey
+      ? requestedBomKey : preferredHeader?.bomKey ?? bomKeys[0];
+    let selected = chosenBomKey ? edges.filter((e) => e.bomKey === chosenBomKey) : edges;
 
     const baseQty = preferredHeader && preferredHeader.baseQty > 0 ? preferredHeader.baseQty : 1;
     if (baseQty !== 1) {

@@ -54,7 +54,7 @@ async function materials(db: Database, input: z.infer<typeof materialQuery>, fin
 
 const selectors = { project_id: text.optional(), product_code: text.optional() };
 const bomQuery = z.strictObject({
-  ...selectors, parent_material_code: text.optional(), bom_mode: z.enum(['draft', 'sap', 'diff']),
+  ...selectors, parent_material_code: text.optional(), plant: text.optional(), bom_mode: z.enum(['draft', 'sap', 'diff']),
 }).refine(v => [v.project_id, v.product_code, v.parent_material_code].filter(Boolean).length === 1);
 
 async function resolveProduct(db: Database, input: { project_id?: string; product_code?: string; parent_material_code?: string }) {
@@ -100,7 +100,7 @@ async function engineeringBom(db: Database, input: z.infer<typeof bomQuery>) {
     if (!material || material === '__default__') throw new McpServiceError('BOM_NOT_FOUND', 404, '缺少关联的母件编码');
     let response;
     try {
-      response = await getBom(db, material, { maxDepth: 10 });
+      response = await getBom(db, material, { plant: input.plant, maxDepth: 10 });
     } catch (err) {
       if (
         (err instanceof PlmServiceError && (err.status === 404 || err.code === 'BOM_NOT_FOUND')) ||

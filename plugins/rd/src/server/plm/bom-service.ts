@@ -376,14 +376,14 @@ async function resolveSapBomHeader(
   return null;
 }
 
-async function fetchPreferredBomKeysForMaterials(
+async function fetchBomHeadersForMaterials(
   db: Database,
   materials: string[],
-  preferredPlant: string,
+  plant: string,
   transaction?: unknown,
-): Promise<Map<string, string>> {
+): Promise<Map<string, { bomKey: string; plant: string }>> {
   const unique = Array.from(new Set(materials.filter(Boolean)));
-  const result = new Map<string, string>();
+  const result = new Map<string, { bomKey: string; plant: string }>();
   if (unique.length === 0) return result;
 
   let headers: Record<string, any>[] = [];
@@ -392,9 +392,9 @@ async function fetchPreferredBomKeysForMaterials(
       db,
       `SELECT bom_key, material, plant, bom_no
        FROM rd_plm_bom_headers
-       WHERE material = ANY($1::text[])
+       WHERE material = ANY($1::text[]) ${plant ? 'AND plant = $2' : ''}
        ORDER BY material ASC, plant ASC, bom_no ASC`,
-      [unique],
+      plant ? [unique, plant] : [unique],
       transaction,
     );
   } else {
@@ -409,6 +409,7 @@ async function fetchPreferredBomKeysForMaterials(
 
   const byMat = new Map<string, Record<string, any>[]>();
   for (const h of headers) {
+    if (plant && String(h.plant ?? '') !== plant) continue;
     const mat = String(h.material);
     const arr = byMat.get(mat) ?? [];
     arr.push(h);
@@ -417,15 +418,12 @@ async function fetchPreferredBomKeysForMaterials(
 
   for (const [mat, list] of byMat.entries()) {
     list.sort((a, b) => {
-      const aMatch = preferredPlant && String(a.plant ?? '') === preferredPlant ? 0 : 1;
-      const bMatch = preferredPlant && String(b.plant ?? '') === preferredPlant ? 0 : 1;
-      if (aMatch !== bMatch) return aMatch - bMatch;
       const p = String(a.plant ?? '').localeCompare(String(b.plant ?? ''));
       if (p !== 0) return p;
       return String(a.bom_no ?? '').localeCompare(String(b.bom_no ?? ''));
     });
     if (list[0]?.bom_key) {
-      result.set(mat, String(list[0].bom_key));
+      result.set(mat, { bomKey: String(list[0].bom_key), plant: String(list[0].plant ?? '') });
     }
   }
   return result;
@@ -488,41 +486,43 @@ async function explodeSapLiveBom(
   const rootBomKey = String(rootHeader.bom_key);
   const rootPlant = String(rootHeader.plant ?? '');
 
-  // Level-batched BFS edge fetching (at most `safeMaxDepth` queries total!)
-  const childrenByParent = new Map<string, SapBomEdge[]>();
-  const fetchedParents = new Set<string>([rootMaterial]);
+  // A material may occur in several branches of an unscoped root. Keep each
+  // branch bound to its parent plant, even when only a lower header specifies it.
+  const parentKey = (material: string, plant: string) => JSON.stringify([material, plant]);
+  const childrenByBom = new Map<string, SapBomEdge[]>();
+  const rootKey = parentKey(rootMaterial, rootPlant);
+  const bomByParent = new Map([[rootKey, rootBomKey]]);
+  let batch = new Map([[rootBomKey, rootPlant]]);
+  let totalEdgesFetched = 0;
+  for (let depth = 1; depth <= safeMaxDepth && batch.size && totalEdgesFetched < 10000; depth++) {
+    const edges = await fetchSapBomEdgesByBomKeys(db, [...batch.keys()], transaction);
+    totalEdgesFetched += edges.length;
+    const frontier = new Map<string, Set<string>>();
+    for (const edge of edges) {
+      const headerPlant = batch.get(edge.bomKey);
+      if (headerPlant === undefined || (headerPlant && edge.plant && edge.plant !== headerPlant)) continue;
+      edge.plant ||= headerPlant || undefined;
+      const children = childrenByBom.get(edge.bomKey) ?? [];
+      children.push(edge);
+      childrenByBom.set(edge.bomKey, children);
 
-  // Depth 1: exact root bom_key
-  const rootEdges = await fetchSapBomEdgesByBomKeys(db, [rootBomKey], transaction);
-  childrenByParent.set(rootMaterial, rootEdges);
-
-  let frontier = Array.from(
-    new Set(rootEdges.map((e) => e.childMaterial).filter((c) => !fetchedParents.has(c))),
-  );
-  let totalEdgesFetched = rootEdges.length;
-
-  for (let depth = 2; depth <= safeMaxDepth && frontier.length > 0; depth++) {
-    if (totalEdgesFetched >= 10000) break;
-    for (const m of frontier) fetchedParents.add(m);
-
-    const bomKeyMap = await fetchPreferredBomKeysForMaterials(db, frontier, rootPlant, transaction);
-    const bomKeys = Array.from(bomKeyMap.values());
-    if (bomKeys.length === 0) break;
-
-    const levelEdges = await fetchSapBomEdgesByBomKeys(db, bomKeys, transaction);
-    totalEdgesFetched += levelEdges.length;
-
-    const nextFrontierSet = new Set<string>();
-    for (const edge of levelEdges) {
-      const arr = childrenByParent.get(edge.parentMaterial) ?? [];
-      arr.push(edge);
-      childrenByParent.set(edge.parentMaterial, arr);
-      if (!fetchedParents.has(edge.childMaterial)) {
-        nextFrontierSet.add(edge.childMaterial);
+      const plant = edge.plant ?? '';
+      if (depth === safeMaxDepth || bomByParent.has(parentKey(edge.childMaterial, plant))) continue;
+      const materials = frontier.get(plant) ?? new Set<string>();
+      materials.add(edge.childMaterial);
+      frontier.set(plant, materials);
+    }
+    batch = new Map();
+    for (const [plant, materials] of frontier) {
+      const headers = await fetchBomHeadersForMaterials(db, [...materials], plant, transaction);
+      for (const [material, header] of headers) {
+        const key = parentKey(material, plant);
+        bomByParent.set(key, header.bomKey);
+        if (!childrenByBom.has(header.bomKey)) batch.set(header.bomKey, header.plant);
       }
     }
-    frontier = Array.from(nextFrontierSet);
   }
+  const rootEdges = childrenByBom.get(rootBomKey) ?? [];
 
   // Cycle-safe DFS tree expansion with row cap
   const rows: PlmBomRow[] = [];
@@ -542,8 +542,8 @@ async function explodeSapLiveBom(
 
   const ancestors = new Set<string>([rootMaterial]);
 
-  const dfs = (parentMat: string, currentLvl: number): void => {
-    const edges = childrenByParent.get(parentMat);
+  const dfs = (key: string, currentLvl: number): void => {
+    const edges = childrenByBom.get(bomByParent.get(key) ?? '');
     if (!edges || edges.length === 0) return;
     const nextLvl = currentLvl + 1;
     if (nextLvl > safeMaxDepth) return;
@@ -574,16 +574,16 @@ async function explodeSapLiveBom(
         dataSource: 'sap_live',
       });
 
-      if (!isCycle && nextLvl < safeMaxDepth && childrenByParent.has(edge.childMaterial)) {
+      if (!isCycle && nextLvl < safeMaxDepth) {
         ancestors.add(edge.childMaterial);
-        dfs(edge.childMaterial, nextLvl);
+        dfs(parentKey(edge.childMaterial, edge.plant ?? ''), nextLvl);
         ancestors.delete(edge.childMaterial);
         if (truncated) return;
       }
     }
   };
 
-  dfs(rootMaterial, 0);
+  dfs(rootKey, 0);
 
   // Batch-load part metadata for all materials in the expanded tree
   const allSaps = rows.map((r) => r.sap);

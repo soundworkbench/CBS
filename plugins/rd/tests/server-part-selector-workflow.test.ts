@@ -1,8 +1,10 @@
+import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExternalPart } from '../src/shared/part-selector';
 import { importAsAvlCandidate, importAsNewPartRequest } from '../src/server/part-selector/import-service';
 import { approveAvlQualification, createRequirement, updateRequirement } from '../src/server/plm/compliance-service';
+import { findExistingPart } from '../src/server/part-selector/workflow-dedup';
 import { createPartRequest } from '../src/server/plm/part-requests-service';
 
 // Keep generated request IDs clear of the phone-number redaction pattern.
@@ -105,6 +107,35 @@ function fixture() {
 }
 
 describe('shared PLM request and AVL workflow', () => {
+  it('checks PostgreSQL masters without relying on ranked hits or partial model matches', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE rd_plm_parts (sap_code text PRIMARY KEY, name text, spec text, mpn text);
+        INSERT INTO rd_plm_parts VALUES
+          ('A', '运放 LM358DT-X', 'SOIC-8', 'LM358DT-X'),
+          ('B', '运放', 'SOIC-8', ' ｌｍ３５８ｄｔ '),
+          ('C', '贴片电阻', '10kΩ 1% 0603', NULL),
+          ('D', '器件 DEV-42', '封装 0603', NULL);
+      `);
+      const db = { sequelize: {
+        getDialect: () => 'postgres',
+        query: async (sql: string, { bind, transaction }: { bind?: unknown[]; transaction: Transaction }) =>
+          [(await transaction.query(sql, bind)).rows],
+      } } as unknown as Database;
+      const check = (proposedName: string, spec: string, approving = false) => pg.transaction(tx =>
+        findExistingPart(db, { proposedName, spec }, tx, approving));
+      expect(await check('器件', '型号 LM358DT')).toBe('B');
+      expect(await check('电阻', '１０ＫΩ，1％ 0603 供方：甲', true)).toBe('C');
+      expect(await check('器件', 'MPN: DEV-42')).toBe('D');
+      expect(await check('器件 DEV-43', '封装 0603')).toBeNull();
+      expect(await check('器件', '型号 LM358D')).toBeNull();
+      expect(await check('贴片电阻', '10kΩ 5% 0603')).toBeNull();
+    } finally {
+      await pg.close();
+    }
+  });
+
   it.each(['原厂订货号  DEV-42.', 'MPN = DEV-42...', '型号 DEV-42.'])(
     'matches a manual part number with sentence punctuation in %s',
     async (spec) => {
