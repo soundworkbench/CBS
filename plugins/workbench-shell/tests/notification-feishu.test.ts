@@ -179,22 +179,92 @@ it('gates a delegated approval on the effective recipient and sends to the match
   expect(audits().at(-1)).toMatchObject({ recipientUserId: '1', effectiveRecipientUserId: '2', externalIdType: 'union_id' });
 });
 
-it.each([99991663, 99991664])('evicts invalid tokens on %i and retries with a stable message UUID', async code => {
+it.each([230013, 230006, 230001, 230002, 99991672])('stops after permanent message error %i', async code => {
   const { api, audits, sql } = await setup();
   enable();
   vi.useFakeTimers({ toFake: ['Date'] });
   await api.upsertUserChannelIdentity(mapping);
-  request.mockResolvedValueOnce(grant()).mockResolvedValueOnce(response({ code, msg: 'mock-private' }, 400));
+  request.mockResolvedValueOnce(grant()).mockResolvedValueOnce(response({ code, msg: 'mock-private' }, code === 230013 ? 200 : 400));
+  const failed = await api.send(input);
+  expect(failed).toMatchObject({ status: 'failed', retryCount: 1 });
+  expect(sql.prepare('SELECT status,retry_count,next_attempt_at,error_message FROM sw_notification_deliveries').get())
+    .toEqual({ status: 'failed', retry_count: 1, next_attempt_at: null, error_message: `Delivery failed (feishu_${code})` });
+  expect(audits()).toEqual([{
+    domain: input.domain, eventType: input.eventType, deliveryMode: 'failed', externalIdType: 'open_id',
+    hasExternalId: true, errorCode: `feishu_${code}`, permanent: true,
+  }]);
+  vi.advanceTimersByTime(86_400_000);
+  expect(await api.dispatchDue()).toEqual([]);
+  expect(await api.send(input)).toEqual(failed);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  { code: 99991663, status: 400, errorCode: 'feishu_99991663' },
+  { code: 99991664, status: 400, errorCode: 'feishu_99991664' },
+  { code: 0, status: 500, errorCode: 'feishu_failed' },
+  { code: 230013, status: 503, errorCode: 'feishu_230013' },
+])('evicts the token on $status/$code and retries with a stable message UUID', async ({ code, status, errorCode }) => {
+  const { api, audits, sql } = await setup();
+  enable();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await api.upsertUserChannelIdentity(mapping);
+  request.mockResolvedValueOnce(grant()).mockResolvedValueOnce(response({ code, msg: 'mock-private' }, status));
   const failed = await api.send(input);
   expect(failed).toMatchObject({ status: 'failed', retryCount: 1 });
   expect(await api.dispatchDue()).toEqual([]);
-  expect(sql.prepare('SELECT error_message FROM sw_notification_deliveries').get()?.error_message).toBe('Delivery failed');
+  expect(sql.prepare('SELECT error_message,next_attempt_at FROM sw_notification_deliveries').get()).toEqual({
+    error_message: `Delivery failed (${errorCode})`, next_attempt_at: new Date(Date.now() + 30_000).toISOString(),
+  });
+  expect(audits()[0]).toMatchObject({ errorCode, permanent: false });
   vi.advanceTimersByTime(30_000);
   expect(await api.dispatchDue()).toEqual([{ ...failed, status: 'sent' }]);
   expect(request.mock.calls[2]![0]).toBe(authUrl);
   expect(body(3).uuid).toBe(failed.id);
+  expect(sql.prepare('SELECT error_message,next_attempt_at FROM sw_notification_deliveries').get())
+    .toEqual({ error_message: null, next_attempt_at: null });
   expect(audits().map(row => row.deliveryMode)).toEqual(['failed', 'sent']);
   expect(JSON.stringify(audits())).not.toMatch(/ou_demo|mock-/);
+});
+
+it('keeps authentication errors retryable and rejects untrusted message codes', async () => {
+  const { api, audits, sql } = await setup();
+  enable();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  await api.upsertUserChannelIdentity(mapping);
+  request.mockResolvedValueOnce(response({ code: 230013, msg: 'mock-private' }))
+    .mockResolvedValueOnce(grant()).mockResolvedValueOnce(response({ code: '230013 mock-private' }));
+  const failed = await api.send(input);
+  const row = () => sql.prepare('SELECT error_message,next_attempt_at FROM sw_notification_deliveries').get();
+  expect(row()).toEqual({ error_message: 'Delivery failed (feishu_auth_230013)',
+    next_attempt_at: new Date(Date.now() + 30_000).toISOString() });
+  expect(audits()[0]).toMatchObject({ errorCode: 'feishu_auth_230013', permanent: false });
+  vi.advanceTimersByTime(30_000);
+  expect(await api.dispatchDue()).toEqual([{ ...failed, retryCount: 2 }]);
+  expect(request.mock.calls[1]![0]).toBe(authUrl);
+  expect(row()).toEqual({ error_message: 'Delivery failed (feishu_failed)',
+    next_attempt_at: new Date(Date.now() + 60_000).toISOString() });
+  expect(audits()[1]).toMatchObject({ errorCode: 'feishu_failed', permanent: false });
+  expect(JSON.stringify(audits())).not.toMatch(/ou_demo|mock-/);
+});
+
+it('keeps the generic error and exponential retry limit for unknown adapter failures', async () => {
+  const { api, sql } = await setup();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const adapter = vi.fn(async () => { throw new Error('mock-private'); });
+  api.registerChannelAdapter('im_card', adapter);
+  const failed = await api.send({ ...input, channel: 'im_card' });
+  expect(failed).toMatchObject({ status: 'failed', retryCount: 1 });
+  expect(sql.prepare('SELECT error_message FROM sw_notification_deliveries').get()?.error_message).toBe('Delivery failed');
+  for (let attempt = 1; attempt < 6; attempt++) {
+    vi.advanceTimersByTime(30_000 * 2 ** (attempt - 1) - 1);
+    expect(await api.dispatchDue()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(await api.dispatchDue()).toEqual([{ ...failed, retryCount: attempt + 1 }]);
+  }
+  expect(sql.prepare('SELECT error_message,next_attempt_at FROM sw_notification_deliveries').get())
+    .toEqual({ error_message: 'Delivery failed', next_attempt_at: null });
+  expect(adapter).toHaveBeenCalledTimes(6);
 });
 
 it('retries transport and API failures without leaking upstream details, then respects a disabled gate', async () => {
@@ -206,6 +276,8 @@ it('retries transport and API failures without leaking upstream details, then re
     .mockResolvedValueOnce(response({ code: 2, msg: 'mock-private' }));
   const failed = await api.send(input);
   expect(failed.status).toBe('failed');
+  expect(sql.prepare('SELECT error_message FROM sw_notification_deliveries').get()?.error_message)
+    .toBe('Delivery failed (feishu_auth_failed)');
   vi.advanceTimersByTime(30_000);
   expect(await api.dispatchDue()).toEqual([{ ...failed, retryCount: 2 }]);
   env.WORKBENCH_NOTIFY_FEISHU_ENABLED = 'false';

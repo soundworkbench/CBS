@@ -11,6 +11,14 @@ import { conflict, denied, iso, json, type notificationStore, type Row } from '.
 const cooldownMs = 5 * 60_000;
 const maxFailures = 6;
 
+export class DeliveryError extends Error {
+  constructor(readonly sanitizedCode: string, readonly permanent = false) {
+    super('Delivery failed');
+    if (!/^feishu_(?:auth_)?(?:[1-9]\d{0,7}|failed)$/.test(sanitizedCode)) throw new Error('Invalid delivery code');
+    Object.freeze(this);
+  }
+}
+
 function message(row: Row): NotificationMessage {
   return {
     id: String(row.id), channel: String(row.channel), domain: String(row.domain), objectId: String(row.object_id),
@@ -45,6 +53,7 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
     let status = 'suppressed';
     let failures = Number(claimed.retry_count);
     let next: string | null = null;
+    let errorMessage: string | null = null;
     if (adapter) {
       try {
         await identity(data.effectiveRecipientUserId);
@@ -54,18 +63,21 @@ export function deliveryService(app: { resourceManager: object }, db: McpDatabas
           const result = await adapter(Object.freeze(data));
           status = result === 'suppressed' ? 'suppressed' : 'sent';
         }
-      } catch {
+      } catch (error) {
         status = 'failed';
         failures++;
-        if (failures < maxFailures) next = new Date(Date.now() + 30_000 * 2 ** (failures - 1)).toISOString();
+        const failure = error instanceof DeliveryError ? error : undefined;
+        errorMessage = failure ? `Delivery failed (${failure.sanitizedCode})` : 'Delivery failed';
+        if (failure?.permanent !== true && failures < maxFailures) {
+          next = new Date(Date.now() + 30_000 * 2 ** (failures - 1)).toISOString();
+        }
       }
     }
     const entry = store.dispatchAudits.get(data);
     async function finish(tx?: object) {
       const [updated] = await query(`UPDATE sw_notification_deliveries SET status=$1,retry_count=$2,sent_at=$3,
         next_attempt_at=$4,error_message=$5,claim_id=NULL WHERE id=$6 AND claim_id=$7 RETURNING *`,
-      [status, failures, status === 'sent' ? new Date().toISOString() : null, next,
-        status === 'failed' ? 'Delivery failed' : null, row.id, claim], tx);
+      [status, failures, status === 'sent' ? new Date().toISOString() : null, next, errorMessage, row.id, claim], tx);
       if (!updated) throw conflict();
       if (entry && tx) await audit('0', entry.action, data.id, entry.details, tx);
       return receipt(updated);
