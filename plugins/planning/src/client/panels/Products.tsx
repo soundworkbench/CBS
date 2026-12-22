@@ -6,7 +6,6 @@ import {
 import React, { useMemo, useState } from 'react';
 import { RouteTabs } from '../ui/page';
 import { PlanningStatus } from '../ui/status';
-import { Card } from '../ui/cards';
 import { CbbTable } from '../ui/list';
 import { CATALOG_LINES, CATALOG_MATURITIES, type ResolvedProduct } from '../../shared/legacy/catalog-version';
 import type { Catalog } from '../../shared/panels';
@@ -364,11 +363,11 @@ function CatalogTree({ data, initial, label }: {
 
 function CbbPanel({ initial }: { initial: string }) {
   const load = useData('cbb', undefined);
-  return <DataState load={load}>{(data) => <Card title="核心 CBB 货架">
-    {!data.available && <p className="plan-muted">未能读取研发 SAP BOM。当前显示规划基线中的 CBB。</p>}
+  return <DataState load={load}>{(data) => <section aria-label="核心 CBB 货架">
+    {!data.available && <p className="plan-muted">未能读取研发 SAP BOM，当前显示规划基线中的 CBB。</p>}
     <CbbTable rows={data.items} initial={initial}
       actions={<StatusPill tone={data.available ? 'ok' : 'warn'}>{data.available ? 'SAP BOM' : '规划基线'}</StatusPill>} />
-  </Card>}</DataState>;
+  </section>}</DataState>;
 }
 
 function CatalogPanel({ line, initial }: {
