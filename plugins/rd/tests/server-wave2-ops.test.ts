@@ -989,6 +989,43 @@ describe('[P0-1 & P2-1] Wave 2 Ops Actions Auth, DB-Backed RBAC & Spoofed X-Role
     expect(statusCtx.body.data).toMatchObject({ inFlight: false, cooldownMs: RECONCILE_COOLDOWN_MS });
   });
 
+  it.each([
+    ['rd_builder', true], ['rd_pmo', true], ['quality_admin', true], ['plm_admin', true],
+    ['rd_member', false], ['rd_viewer', false], ['guest', false], [null, false],
+  ] as const)('checks DB role %s for certificate and AVL imports', async (role, permitted) => {
+    const actions = createWave2OpsActions(db);
+    if (role) await db.getCollection('rolesUsers').model.create({ userId: 50, roleName: role });
+    const material = '5013000237';
+    await db.getCollection('rd_plm_parts').model.create({
+      sap_code: material, name: '测试底板', avl_json: [], history_json: [],
+    });
+    for (const [action, row, count] of [
+      ['plmComplianceBulkImport', {
+        certNo: 'EX-TEST-01', certType: '防爆Ex', material, productName: '测试产品',
+        authority: '测试机构', issuedAt: '2026-01-01', expiresAt: '2030-01-01',
+      }, 'committedCount'],
+      ['plmAvlBulkImport', {
+        sapCode: material, vendor: '测试供应商', role: '备', status: 'approved',
+      }, 'committedPartsCount'],
+    ] as const) {
+      for (const dryRun of [true, false]) {
+        const ctx: any = {
+          db, state: { currentUser: { id: 50, nickname: '导入测试', roles: ['root'] } },
+          action: { params: {} }, request: { body: { dryRun, rows: [row] } }, headers: {}, query: {},
+        };
+        await actions[action](ctx, vi.fn().mockResolvedValue(undefined));
+        if (permitted) {
+          expect(ctx.body.data, action).toMatchObject({ dryRun, errorCount: 0, [count]: dryRun ? 0 : 1 });
+        } else {
+          expect(ctx.status, action).toBe(403);
+          expect(ctx.body.code).toBe('FORBIDDEN');
+        }
+      }
+    }
+    expect(db._rows('rd_plm_compliance_certs')).toHaveLength(permitted ? 1 : 0);
+    expect(db._rows('rd_plm_parts')[0].avl_json).toHaveLength(permitted ? 1 : 0);
+  });
+
   it('allows DB-verified procurement_admin to run plmAvlBulkImport and rejects service-layer calls from unauthorized actors', async () => {
     const partCol = db.getCollection('rd_plm_parts').model;
     await partCol.create({

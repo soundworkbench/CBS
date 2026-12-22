@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSwrCache } from '../src/client/api/routeCache';
 import { useWorkbenchRouter } from '../src/client/components/useWorkbenchRouter';
 import { PlmBaselineDiffDrawer } from '../src/client/plm/PlmBaselineDiffDrawer';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { PlmView } from '../src/client/plm/PlmView';
 import * as api from '../src/client/plm/plmApi';
 import { NON_CLEANSABLE_PRODUCT_TYPES, type PlmBaselineDiffResponse, type PlmBomBaseline, type PlmBomResponse, type PlmPart } from '../src/shared/plm';
@@ -270,6 +272,20 @@ describe('PLM subtab request ownership', () => {
     });
     expect(api.fetchPlmParts).not.toHaveBeenCalled();
     expect(api.fetchPlmReleasePkgs).not.toHaveBeenCalled();
+  });
+
+  it('reserves space above the engineering change heading in the inset workbench', async () => {
+    // Vitest replaces CSS imports with empty strings, including select.css?raw.
+    const styles = readFileSync(resolve(__dirname, '../src/client/styles/select.css'), 'utf8');
+    render(<div className="sw-rd-root cry-rd-root">
+      <style>{styles}</style>
+      <PlmView inset initialTab="ecn" onOpenDrawer={closeDrawer} />
+    </div>);
+    await act(async () => { await vi.dynamicImportSettled(); });
+    const heading = screen.getByRole('heading', { level: 1, name: '工程变更' });
+    const header = heading.closest('header')!;
+    expect(getComputedStyle(header).paddingTop).toBe('12px');
+    expect(getComputedStyle(header).flexShrink).toBe('0');
   });
 
   it('defaults engineering change page to 变更申请 as first active tab and honors explicit subTab URL param', async () => {

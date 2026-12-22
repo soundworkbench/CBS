@@ -351,7 +351,7 @@ export async function bulkImportComplianceCerts(
   nowMs = Date.now(),
 ): Promise<BulkCertImportResponse> {
   // P0-1: Defense-in-depth auth & RBAC verification at service layer
-  assertWave2HasAllowedRole(actor, WAVE2_CERT_IMPORT_ALLOWED_ROLES, '合规认证证书批量导入');
+  assertWave2HasAllowedRole(actor, WAVE2_CERT_IMPORT_ALLOWED_ROLES, '合规认证证书批量导入', 'import');
 
   const col = db.getCollection('rd_plm_compliance_certs');
   if (!col) {
@@ -626,6 +626,7 @@ export async function bulkImportAvlSuppliers(
     actor,
     WAVE2_AVL_IMPORT_ALLOWED_ROLES,
     '采购 AVL 优选清单批量导入',
+    'import',
   );
 
   const partCol = db.getCollection('rd_plm_parts');
