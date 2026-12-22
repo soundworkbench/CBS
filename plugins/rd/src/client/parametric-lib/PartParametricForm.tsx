@@ -75,9 +75,11 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = loading || parsing || lookingUp || saving;
+  const groups = Array.isArray(tree?.groups) ? tree.groups : [];
   const suggestion = hint.suggested_category_code;
-  const suggestedName = tree?.groups.flatMap(group => group.categories)
-    .find(cat => cat.category_code === suggestion)?.category_name ?? suggestion;
+  const suggestedName = groups
+    .flatMap((group) => (Array.isArray(group?.categories) ? group.categories : []))
+    .find((cat) => cat.category_code === suggestion)?.category_name ?? suggestion;
 
   useEffect(() => {
     setSourceText(partName);
@@ -410,9 +412,9 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             disabled={busy}
             options={[
               { value: '', label: '请选择器件分类（未归类）' },
-              ...(tree?.groups ?? []).map((grp) => ({
+              ...groups.map((grp) => ({
                 group: grp.group_label,
-                options: (grp.categories ?? []).map((cat) => ({ value: cat.category_code, label: `${cat.category_name} (${cat.category_code})` })),
+                options: (Array.isArray(grp?.categories) ? grp.categories : []).map((cat) => ({ value: cat.category_code, label: `${cat.category_name} (${cat.category_code})` })),
               })),
             ]}
           />
