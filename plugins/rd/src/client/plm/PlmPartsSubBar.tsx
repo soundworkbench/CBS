@@ -1,4 +1,3 @@
-import { TabList } from '../ui/TabList';
 import React from 'react';
 import { deferPanel } from '../deferPanel';
 
@@ -11,48 +10,11 @@ export interface PlmPartsSubBarProps {
   onChangeMode: (mode: PlmPartsSubMode) => void;
 }
 
-export function PlmPartsSubBar({ partsSubMode, onChangeMode }: PlmPartsSubBarProps) {
-  return (
-    <div
-      className="plm-bar plm-bar--subhead"
-      data-plm-parts-subbar="true"
-      style={{ paddingBottom: 8 }}
-    >
-      <div className="plm-bar-left">
-        <TabList className="cs-tabs-pill" aria-label="物料主数据子视图">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={partsSubMode === 'master'}
-            className="cs-tab-pill"
-            data-plm-parts-mode="master"
-            data-state={partsSubMode === 'master' ? 'active' : 'inactive'}
-            onClick={() => onChangeMode('master')}
-          >
-            物料主数据
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={partsSubMode === 'parametric'}
-            className="cs-tab-pill"
-            data-plm-parts-mode="parametric"
-            data-state={partsSubMode === 'parametric' ? 'active' : 'inactive'}
-            onClick={() => onChangeMode('parametric')}
-          >
-            参数化选型
-          </button>
-        </TabList>
-      </div>
-      <div className="plm-bar-right">
-        <span className="plm-muted" style={{ fontSize: 12 }}>
-          {partsSubMode === 'parametric'
-            ? 'IEC 61360 20 类器件分类参数化选型检索（SI 单位归一化范围筛选）'
-            : 'SAP S/4HANA 物料主数据全量分页台账与工程属性增强'}
-        </span>
-      </div>
-    </div>
-  );
+/**
+ * Legacy split sub-bar retired: 「物料主数据」与「参数化选型」已收口为统一物料目录视图（PlmPartsCatalogView）。
+ */
+export function PlmPartsSubBar(_props: PlmPartsSubBarProps) {
+  return null;
 }
 
 export interface PlmParametricSearchMountProps {
