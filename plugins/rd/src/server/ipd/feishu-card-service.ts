@@ -179,6 +179,9 @@ export function verifyFeishuWebhookSignature(params: {
 
 export const IPD_ROLE_ALIAS_MAP: Readonly<Record<string, string>> = {
   rd_pmo: 'PMO',
+  rd_pm: '项目经理',
+  rd_line_owner: '产线负责人',
+  rd_manager: '研发经理',
   pmo: 'PMO',
   pdt_manager: 'PDT经理',
   lpdt: 'LPDT',

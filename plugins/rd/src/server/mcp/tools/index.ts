@@ -1,8 +1,10 @@
+import { completionRates } from '../../ipd/ipd-mappers';
+import type { IpdRiskRecord } from '../../../shared/ipd-ops/wave2a';
 import { isPreResearchOwner, type OwnerIdentity } from '../../pre-research/auth';
 import { preResearchTools } from './pre-research';
 import { plmTools } from './plm-tools';
 import { extendedDomainTools } from './extended-domain-tools';
-import { ipdAgentTools, ipdReviewEventTools } from './ipd-agent';
+import { DeliverableDownload, ipdAgentTools, ipdReviewEventTools, normalizeNodeKey } from './ipd-agent';
 import { engineeringTools } from './engineering';
 import { parseVaultFileNote } from '../../../shared/plm/vault';
 import { forProjectViewer, projectScope } from '../../project-scope';
@@ -58,7 +60,7 @@ import {
 import { buildSnapshotFromDb } from '../../rd-service';
 import { WRITE_INVALIDATION_NAMESPACES, type RdCacheNamespace, type RdReadCache } from '../../read-cache';
 import {
-  McpServiceError,
+  IPD_AGENT_ROLE, MCP_READ_ALLOWED_ROLES, McpServiceError,
   type McpActionKind,
   type McpAuthenticatedContext,
 } from '../types';
@@ -130,6 +132,10 @@ function assertZeroPiiArgs(args: Record<string, unknown>, toolName: string): voi
   }
 }
 
+function riskView({ ownerName, ownerDepartmentName, ...risk }: IpdRiskRecord) {
+  return risk;
+}
+
 function buildWorkbenchActor(auth: McpAuthenticatedContext): WorkbenchActor {
   return {
     userId: auth.userId,
@@ -139,7 +145,7 @@ function buildWorkbenchActor(auth: McpAuthenticatedContext): WorkbenchActor {
 
 function buildIpdActor(auth: McpAuthenticatedContext): IpdActor {
   const authorizedRoles = normalizeIpdDomainRoles(auth.roles);
-  const preferredOrder = ['PMO', 'PDT经理', 'LPDT', 'TR评审专家'];
+  const preferredOrder = ['PMO', '项目经理', '产线负责人', 'PDT经理', 'LPDT', 'TR评审专家'];
   const primaryRole =
     preferredOrder.find((r) => authorizedRoles.includes(r)) ??
     authorizedRoles[0] ??
@@ -219,7 +225,7 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
 
   const release = (await projectSchedules(db, [projectRow], nodeRows)).get(cleanId)!;
   return {
-    project: { ...project, plannedReleaseDate: release.rel, od: release.od },
+    project: { ...project, ...completionRates(nodeRows.map(toPlainRow)), plannedReleaseDate: release.rel, od: release.od },
     nodes: nodeRows.map((r: unknown) => mapWorkflowNodeRow(toPlainRow(r))),
     deliverables: delivRows.map((r: unknown) => mapDeliverableRow(toPlainRow(r))),
     criteria: critRows.map((r: unknown) => mapCriterionRow(toPlainRow(r))),
@@ -275,10 +281,24 @@ const definitions: readonly McpToolDefinition[] = [
         }
         return true;
       });
+      const page = filtered.slice(0, limit);
+      const groups = new Map<string, Record<string, unknown>[]>();
+      if (page.length) {
+        const nodes = await db.getCollection('rd_workflow_nodes')!.model.findAll({
+          where: { project_work_item_id: page.map(p => p.id) },
+          attributes: ['project_work_item_id', 'status', 'is_summary', 'is_tailored_out', 'archived'],
+        });
+        for (const raw of nodes) {
+          const row = toPlainRow(raw);
+          const group = groups.get(row.project_work_item_id) ?? [];
+          group.push(row);
+          groups.set(row.project_work_item_id, group);
+        }
+      }
       return {
         data: {
           total: filtered.length,
-          items: filtered.slice(0, limit),
+          items: page.map(p => ({ ...p, ...completionRates(groups.get(p.id) ?? []) })),
           fetchedAt: snapshot.fetchedAt,
         },
         targetEntity: 'rd_projects',
@@ -414,7 +434,7 @@ const definitions: readonly McpToolDefinition[] = [
         q: asOptionalString(args.q),
       });
       return {
-        data: result,
+        data: { ...result, items: result.items.map(riskView) },
         targetEntity: 'rd_ipd_risks',
         targetId: asOptionalString(args.projectId) ?? '',
       };
@@ -806,7 +826,8 @@ const definitions: readonly McpToolDefinition[] = [
     },
     async execute(db, args, auth) {
       const ipdActor = buildIpdActor(auth);
-      const result = await updateWorkflowNode(db, args as any, ipdActor);
+      const nodeKey = normalizeNodeKey(asOptionalString(args.nodeKey) ?? '');
+      const result = await updateWorkflowNode(db, { ...args, nodeKey } as any, ipdActor);
       if (!result.idempotentReplay) {
         await appendIpdNodeMcpAuditLog(db, {
           projectWorkItemId: result.node.projectWorkItemId,
@@ -993,6 +1014,9 @@ const definitions: readonly McpToolDefinition[] = [
         probability: { type: ['string', 'null'], enum: ['low', 'medium', 'high', null] },
         impact: { type: ['string', 'null'], enum: ['low', 'medium', 'high', null] },
         mitigationPlan: { type: 'string' },
+        ownerRole: { type: 'string', maxLength: 80 },
+        ownerUserId: { type: ['string', 'null'], maxLength: 64 },
+        verificationNode: { type: ['string', 'null'], maxLength: 120 },
         dueDate: { type: ['string', 'null'] },
         status: { type: 'string' },
       },
@@ -1004,10 +1028,10 @@ const definitions: readonly McpToolDefinition[] = [
       if (id !== undefined) {
         const { id: _id, ...patch } = args;
         const updated = await updateIpdRisk(db, id, patch, actor);
-        return { data: updated, targetEntity: 'rd_ipd_risks', targetId: String(updated.id) };
+        return { data: riskView(updated), targetEntity: 'rd_ipd_risks', targetId: String(updated.id) };
       }
       const created = await createIpdRisk(db, args, actor);
-      return { data: created, targetEntity: 'rd_ipd_risks', targetId: String(created.id) };
+      return { data: riskView(created), targetEntity: 'rd_ipd_risks', targetId: String(created.id) };
     },
   },
 
@@ -1219,6 +1243,7 @@ export function sanitizeMcpRead(value: unknown, fileRecord = false): unknown {
     return value;
   }
   if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  if (value instanceof DeliverableDownload) return { ...value };
   const row = value as Record<string, unknown>;
   if (fileRecord || ['fileName', 'file_name', 'fileId', 'file_id', 'docMasterId', 'doc_master_id'].some(key => key in row)) {
     const name = String(row.fileName ?? row.file_name ?? '');
@@ -1281,7 +1306,21 @@ export function isToolAllowedForContext(
       message: '当前角色无权访问工作台只读工具',
     };
   }
+  const agent = auth.roles?.includes(IPD_AGENT_ROLE);
+  const nodeManager = tool.name === 'ipd_node_update' && auth.roles?.includes('rd_line_owner');
+  // These dedicated roles do not inherit general workbench write access.
+  if (agent && (tool.allowedRoles?.includes(IPD_AGENT_ROLE) || tool.name === 'ipd_deliverable_upsert')) {
+    return { allowed: true };
+  }
+  if (nodeManager) return { allowed: true };
+  if (auth.roles?.length && !auth.roles.some(role => MCP_READ_ALLOWED_ROLES.has(role)) &&
+      !(tool.name.startsWith('ipd_') && tool.accessTier === 'read')) {
+    return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
+  }
   if (tool.allowedRoles && !auth.roles?.some(role => tool.allowedRoles!.includes(role))) {
+    if (tool.accessTier === 'write' && !auth.canWrite) {
+      return { allowed: false, code: 'FORBIDDEN_WRITE_ROLE', message: '当前角色无权调用写入工具' };
+    }
     return { allowed: false, code: 'FORBIDDEN_DOMAIN_ROLE', message: '当前角色无权使用该业务工具' };
   }
   switch (tool.accessTier) {

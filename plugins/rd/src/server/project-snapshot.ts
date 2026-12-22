@@ -421,6 +421,7 @@ export async function buildSnapshotFromDb(
     const pid = String(plain.project_work_item_id);
     const list = nodesByProj.get(pid) ?? [];
     const node = nodeRowToWorkflowNode(plain);
+    if (node.k === 'node_1_13') node.st = '立项';
     applyEvidence?.(pid, node, plain);
     if (approvals?.size) {
       // Writeback uses project::node or the row ID. Older review flows used : and /.

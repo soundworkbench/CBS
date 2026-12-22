@@ -230,7 +230,7 @@ export async function listIpdReviewFlows(
 
     const rawStage = String(node.stage_label ?? node.stage_key ?? '概念').trim() || '概念';
     const nodeCode = String(node.code ?? '').trim();
-    const stage = normalizeToSixChineseStage(rawStage, `${nodeCode} ${String(node.name ?? '')}`);
+    const stage = nodeKey === 'node_1_13' ? '立项' : normalizeToSixChineseStage(rawStage, `${nodeCode} ${String(node.name ?? '')}`);
     const status = normalizeGateStatus(node.status);
     const joinKey = `${projectId}::${nodeKey}`;
 
@@ -306,7 +306,7 @@ export async function listIpdReviewFlows(
       nodeCode,
       nodeName: String(node.name ?? nodeKey),
       stage,
-      rawStage,
+      rawStage: nodeKey === 'node_1_13' ? '立项' : rawStage,
       status,
       ownerRole: String(node.owner_role ?? 'PMO'),
       ownerName: String(node.owner_name ?? ''),
@@ -370,7 +370,8 @@ export async function listIpdReviewFlows(
     return true;
   });
 
-  const byStage = {} as Record<IpdSixChineseStage, number>;
+  const stageOrder = ['立项', ...IPD_SIX_CHINESE_STAGES];
+  const byStage = {} as IpdReviewFlowsListResponse['facets']['byStage'];
   for (const s of IPD_SIX_CHINESE_STAGES) byStage[s] = 0;
   const byStatus = {} as Record<IpdReviewGateStatus, number>;
   for (const s of GATE_STATUSES) byStatus[s] = 0;
@@ -380,7 +381,7 @@ export async function listIpdReviewFlows(
   for (const s of VETO_STATUSES) byVetoStatus[s] = 0;
 
   for (const flow of baseScoped) {
-    byStage[flow.stage] += 1;
+    byStage[flow.stage] = (byStage[flow.stage] ?? 0) + 1;
     byStatus[flow.status] += 1;
     byApprovalStatus[flow.approval.status] += 1;
     byVetoStatus[flow.prereview.vetoStatus] += 1;
@@ -400,7 +401,7 @@ export async function listIpdReviewFlows(
     })
     .sort((a, b) => {
       const stageDiff =
-        IPD_SIX_CHINESE_STAGES.indexOf(a.stage) - IPD_SIX_CHINESE_STAGES.indexOf(b.stage);
+        stageOrder.indexOf(a.stage) - stageOrder.indexOf(b.stage);
       if (stageDiff !== 0) return stageDiff;
       if (b.delayDays !== a.delayDays) return b.delayDays - a.delayDays;
       return a.projectId.localeCompare(b.projectId);

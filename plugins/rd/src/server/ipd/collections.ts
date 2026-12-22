@@ -990,6 +990,7 @@ export const RD_WORKFLOW_NODE_STATUS_ENUM = [
  * Idempotent PostgreSQL additive column DDL for existing IPD tables.
  */
 export const IPD_ADDITIVE_MIGRATION_SQL: readonly string[] = [
+  `ALTER TABLE IF EXISTS rd_ipd_review_findings ADD COLUMN IF NOT EXISTS status VARCHAR(32)`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS content_markdown TEXT`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS active_attachment_ids JSONB`,
   `ALTER TABLE IF EXISTS rd_node_deliverables ADD COLUMN IF NOT EXISTS artifact_url TEXT`,

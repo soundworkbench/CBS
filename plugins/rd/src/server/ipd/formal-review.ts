@@ -14,7 +14,7 @@ import { assertAuthenticatedNodeOperator } from './node-operator';
 import { indexTemplateCriteria } from './node-criteria';
 import { projectTemplateKey } from './node-deliverables';
 import { loadIpdTemplate } from './pmo-prereview-seed';
-import { latestRound, rounds, signatures } from './formal-review-state';
+import { assertUpstreamReviews, latestRound, rounds, signatures } from './formal-review-state';
 import { notifyReviewers, reviewMaterials, type NotificationApp } from './formal-review-materials';
 
 type Row = Record<string, unknown>;
@@ -132,6 +132,14 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
     const { project, node } = await reviewNode(db, input, transaction);
     assertAuthenticatedNodeOperator(actor, String(node.owner_role ?? ''), '发起正式评审');
     if (normalizeIpdNodeStatus(node.status) === 'done' || Number(node.lock_version) !== input.expectedLockVersion) conflict();
+    await assertUpstreamReviews(db, input.projectId, input, transaction);
+    const [finding] = await requireCollection(db, 'rd_ipd_review_findings').model.findAll({
+      where: { project_id: input.projectId, node_key: input.nodeKey },
+      order: [['created_at', 'DESC'], ['id', 'DESC']], limit: 1, transaction,
+    });
+    if (toPlainRow(finding).status === 'returned_for_fix') {
+      throw new IpdServiceError('REVIEW_FIX_REQUIRED', 409, '请完成 P0 整改并重新预审');
+    }
     const previous = await latestRound(db, input.projectId, input.nodeKey, transaction);
     if (previous && previous.status !== 'returned') conflict();
     const roundNo = Number(previous?.round_no ?? 0) + 1;

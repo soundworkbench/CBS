@@ -20,9 +20,18 @@ export function projectTemplateKey(project: Row) {
     BUILTIN_IPD_TEMPLATES.find(t => t.name === (project.template_name || base?.tpl))?.templateKey;
 }
 
+export function slotName(name: string) {
+  return name.normalize('NFKC').replace(/[\s\u200b]+/g, '').toLowerCase();
+}
+
 function names(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  return [...new Set(value.map(s => typeof s === 'string' ? s.trim() : '').filter(Boolean))];
+  const unique = new Map<string, string>();
+  for (const item of value) {
+    const key = typeof item === 'string' ? slotName(item) : '';
+    if (key && !unique.has(key)) unique.set(key, item.trim());
+  }
+  return [...unique.values()];
 }
 
 function requiredNames(template: IpdTemplate, node: IpdTemplateNode) {
@@ -66,7 +75,7 @@ export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
   const catalog = template?.deliverables.filter(spec => spec.stage === stage) ?? [];
   const code = String(row.code || node?.code || '');
   return outputs.flatMap((name, i) => {
-    const matches = catalog.filter(spec => spec.name.trim() === name);
+    const matches = catalog.filter(spec => slotName(spec.name) === slotName(name));
     const spec = matches.find(d => d.description?.startsWith(code + ' ')) ?? matches[0];
     if (spec && !spec.isRequired) return [];
     return [{
@@ -87,12 +96,13 @@ export function resolveNodeDeliverables(templateKey: string | undefined, row: Ro
   const byName = new Map<string, IpdNodeDeliverable>();
   // Both queries order bindings by id, so the most recent real binding wins.
   for (const item of records) {
-    const name = item.deliverableName.trim();
+    const name = slotName(item.deliverableName);
     if (name && (item.artifactRefId || !byName.get(name)?.artifactRefId)) byName.set(name, item);
   }
   function addDocument(name: string, isRequired: boolean, ref = '') {
-    if (!name || byName.has(name)) return;
-    byName.set(name, {
+    const key = slotName(name);
+    if (!key || byName.has(key)) return;
+    byName.set(key, {
       projectWorkItemId: String(row.project_work_item_id), nodeKey, deliverableName: name,
       artifactKind: 'document', artifactRefId: ref, isRequired, lastVerifiedStatus: 'pending',
       lastVerifiedAt: null, boundByUserId: null, boundByRole: '',
@@ -111,10 +121,10 @@ export function resolveNodeDeliverables(templateKey: string | undefined, row: Ro
 }
 
 export function snapshotDeliverables(items: IpdNodeDeliverable[], legacy: DeliverableItem[]): DeliverableItem[] {
-  const files = new Map(legacy.filter(d => typeof d?.n === 'string' && d.f?.length).map(d => [d.n.trim(), d.f]));
+  const files = new Map(legacy.filter(d => typeof d?.n === 'string' && d.f?.length).map(d => [slotName(d.n), d.f]));
   return items.map(d => ({
     n: d.deliverableName, r: d.isRequired ? 1 : 0,
-    f: files.get(d.deliverableName) ?? (d.artifactRefId ? [{ name: d.artifactRefId }] : []),
+    f: files.get(slotName(d.deliverableName)) ?? (d.artifactRefId ? [{ name: d.artifactRefId }] : []),
     ...(d.artifactRefId && { artifactRefId: d.artifactRefId }),
     ...((d.artifactRefId || d.lastVerifiedStatus !== 'pending') && { lastVerifiedStatus: d.lastVerifiedStatus }),
   }));

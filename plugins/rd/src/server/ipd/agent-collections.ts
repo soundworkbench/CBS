@@ -82,6 +82,7 @@ export const IPD_AGENT_COLLECTIONS = [
     indexes: [{ name: 'uq_rd_ipd_rev_find_run', fields: ['project_id', 'node_key', 'run_id'], unique: true }],
     fields: [
       field('project_id', '项目编号'), field('node_key', '节点键'), field('run_id', '运行编号'),
+      field('status', '评审流转状态', 'string', true),
       field('verdict_suggestion', '建议结论'), field('summary_markdown', '评审摘要', 'text'),
       field('findings_json', '发现清单', 'jsonb'), field('created_by', '创建人标识'),
       field('created_at', '创建时间', 'date'),

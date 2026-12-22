@@ -16,6 +16,7 @@ import {
 import {
   MCP_ADMIN_GOVERNANCE_ROLES,
   MCP_PRODUCT_WRITE_ALLOWED_ROLES,
+  IPD_AGENT_ROLE,
   MCP_READ_ALLOWED_ROLES,
   MCP_WRITE_ALLOWED_ROLES,
   McpServiceError,
@@ -134,7 +135,7 @@ export async function assertUserActiveIfUsersTableAvailable(
 }
 
 export function hasMcpReadRole(roles: readonly string[]): boolean {
-  return roles.some(role => MCP_READ_ALLOWED_ROLES.has(role.trim()));
+  return roles.some(role => MCP_READ_ALLOWED_ROLES.has(role.trim()) || role === IPD_AGENT_ROLE || role === 'rd_line_owner');
 }
 
 export function computeMcpCapabilitiesFromRoles(

@@ -1,4 +1,4 @@
-import { assertReviewEditable } from './formal-review-state';
+import { assertReviewEditable, assertUpstreamReviews } from './formal-review-state';
 import { isReleaseReview } from './release-bom';
 import { projectTemplateKey, resolveNodeDeliverables, supportsLocalDeliverables } from './node-deliverables';
 import { projectScope } from '../project-scope';
@@ -169,6 +169,7 @@ export async function bindNodeDeliverable(
 
     const now = new Date();
     await assertReviewEditable(db, input.projectId, input.nodeKey, transaction);
+    await assertUpstreamReviews(db, input.projectId, input, transaction);
     const existing = await delivCol.model.findOne({
       where: {
         project_work_item_id: input.projectId,

@@ -1,7 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { IpdServiceError, parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
 import {
-  mapAuditRow, mapCommentRow, mapCriterionRow, mapDeliverableRow, mapProjectRow, mapWorkflowNodeRow,
+  completionRates, mapAuditRow, mapCommentRow, mapCriterionRow, mapDeliverableRow, mapProjectRow, mapWorkflowNodeRow,
 } from './ipd-mappers';
 import {
   BUILTIN_IPD_TEMPLATES, DEFAULT_IPD_PDP_TEMPLATE, DEFAULT_IPD_TEMPLATE_KEY, mapTemplateRow,
@@ -306,7 +306,7 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
 
   const release = (await projectSchedules(db, [projectRow], nodeRows)).get(cleanId)!;
   return {
-    project: { ...project, plannedReleaseDate: release.rel, od: release.od },
+    project: { ...project, ...completionRates(activeNodes), plannedReleaseDate: release.rel, od: release.od },
     nodes,
     availableArtifacts,
   };

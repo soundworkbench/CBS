@@ -3,7 +3,7 @@ import type {
   IpdAutoCheckRule, IpdPreReviewStage, IpdTrGateBlocker, IpdTrGateCheckItem, IpdTrGateVerdict,
 } from '../../shared/ipd/index';
 import { IpdServiceError, buildLockTxOpts, parseJsonObject, requireCollection, toPlainRow } from './ipd-error';
-import { projectTemplateKey, reviewDeliverables } from './node-deliverables';
+import { projectTemplateKey, reviewDeliverables, slotName } from './node-deliverables';
 import { isReleaseReview } from './release-bom';
 import { extractNodeAutoRules } from './ipd-mappers';
 import {
@@ -287,7 +287,7 @@ export async function evaluateTrGateReadiness(
 
     const boundByName = new Map<string, Array<Record<string, unknown>>>();
     for (const d of nodeDeliverables) {
-      const name = String(d.deliverable_name ?? '').trim();
+      const name = slotName(String(d.deliverable_name ?? ''));
       if (!name) continue;
       const list = boundByName.get(name) ?? [];
       list.push(d);
@@ -295,7 +295,7 @@ export async function evaluateTrGateReadiness(
     }
 
     for (const spec of requiredSpecs) {
-      const bindings = boundByName.get(spec.name) ?? [];
+      const bindings = boundByName.get(slotName(spec.name)) ?? [];
       const requiresExactPlmKind = PLM_CONTROLLED_ARTIFACT_KINDS.has(spec.suggestedArtifactKind)
         && (release || spec.suggestedArtifactKind !== 'ebom_baseline');
       const validBinding = bindings.find((b) => {

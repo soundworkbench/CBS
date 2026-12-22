@@ -29,6 +29,8 @@ export const MCP_ADMIN_GOVERNANCE_ROLES = [
   'rd_builder',
 ] as const;
 
+export const IPD_AGENT_ROLE = 'rd_ipd_agent';
+
 export const MCP_READ_ALLOWED_ROLES: ReadonlySet<string> = new Set([
   ...RD_BLUEPRINT_ROLES,
   ...IPD_WAVE2A_READ_ALLOWED_ROLES,
