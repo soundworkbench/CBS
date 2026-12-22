@@ -5,6 +5,13 @@ import {
   DRAWING_DIFF_MANAGE_ANY_MARKUP_ROLES,
   DRAWING_DIFF_WRITE_ROLES,
 } from '../../shared/drawing-diff/index';
+import { createCasAssertion } from '../shared/db-error-utils';
+
+export {
+  buildLockTxOpts,
+  extractAffectedCount,
+  isUniqueConstraintError,
+} from '../shared/db-error-utils';
 
 export class DrawingDiffError extends Error {
   code: string;
@@ -220,20 +227,6 @@ export function toIsoString(value: unknown, fallback = ''): string {
   return str || fallback;
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  const e = err as Record<string, any> | null | undefined;
-  if (!e || typeof e !== 'object') return false;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
-
 export async function runInTransaction<T>(
   db: Database,
   fn: (transaction: unknown) => Promise<T>,
@@ -248,42 +241,11 @@ export async function runInTransaction<T>(
   return db.sequelize.transaction(async (t: unknown) => fn(t));
 }
 
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
-
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
-
-export function assertCasAffectedOne(
-  updateResult: unknown,
-  entityLabel: string,
-  expectedLockVersion: number,
-): void {
-  const affected = extractAffectedCount(updateResult);
-  if (affected !== 1) {
-    throw new DrawingDiffError(
-      'OPTIMISTIC_LOCK_CONFLICT',
-      409,
-      `${entityLabel} 已被其他工程师并发修改，请刷新后重试`,
-      { entityLabel, expectedLockVersion, affectedCount: affected },
-    );
-  }
-}
+export const assertCasAffectedOne = createCasAssertion(DrawingDiffError);
 
 export function requireCollection(db: Database, name: string) {
   const col = db.getCollection(name);

@@ -54,13 +54,7 @@ export function nextSeqNumber(existingCodes: string[], pattern: RegExp): number 
   return maxSeq + 1;
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as Record<string, any>;
-  if (e.name === 'SequelizeUniqueConstraintError') return true;
-  if (e.original?.code === '23505' || e.parent?.code === '23505' || e.code === '23505') return true;
-  return typeof e.message === 'string' && /unique constraint|duplicate key/i.test(e.message);
-}
+export { isPgUniqueConstraintOrDuplicateKey as isUniqueConstraintError } from '../shared/db-error-utils';
 
 /**
  * Enforces zero email / phone / personal-ID PII in persisted free-text fields.

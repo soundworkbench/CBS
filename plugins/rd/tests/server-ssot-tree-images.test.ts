@@ -21,7 +21,7 @@ import {
   resolvePlanningCatalogSnapshot,
 } from '../src/server/product-workbench/planning-ontology-reader';
 import { createTechTreeActions } from '../src/server/tech-tree/actions';
-import { getTechTree } from '../src/server/tech-tree/tech-tree-service';
+import { getTechTree, syncTechTreeFromPlanning } from '../src/server/tech-tree/tech-tree-service';
 import {
   registerTechTreeCollections,
   TECH_TREE_COLLECTION_NAMES,
@@ -94,7 +94,10 @@ function createTestDb(pg?: PGlite) {
         const found = ensureTable(name).find((r) => matchesWhere(r, opts.where));
         return found ? wrap(found) : null;
       },
-      async create(values: Record<string, any>) {
+      async bulkCreate(rows: Record<string, any>[], options: Record<string, unknown>) {
+        return Promise.all(rows.map(row => this.create(row, options)));
+      },
+      async create(values: Record<string, any>, _options?: Record<string, unknown>) {
         const now = new Date('2026-12-16T00:00:00.000Z');
         const row: Record<string, any> = {
           id: values.id ?? seqId++,
@@ -633,6 +636,116 @@ describe('Wave 1 SSOT Backend (#88): 5 Canonical Lines Cleansing & 4-Level Produ
     const l2 = treeCtx.body.data.lines.find((l: any) => l.lineCode === 'L2');
     expect(l2.families).toHaveLength(1);
     expect(l2.families[0].series[0].products[0].product_code).toBe('IM-EX-900');
+  });
+});
+
+describe('planning tech tree import', () => {
+  const actor = {
+    userId: '100', roles: ['rd_pmo'], roleLabel: 'rd_pmo',
+    rolesVerifiedFromDb: true, canViewBusinessFinancials: false,
+  };
+
+  it('bounds reads and inserts by batch size and shares the audit transaction', async () => {
+    const db = createTestDb();
+    type Options = { transaction: unknown };
+    type ImportModel = {
+      findOne(options: Options): Promise<unknown>;
+      findAll(options: Options & { where: Record<string, string[]> }): Promise<unknown[]>;
+      bulkCreate(rows: unknown[], options: Options): Promise<unknown[]>;
+    };
+    const models: ImportModel[] = ['nodes', 'platforms', 'links'].map(name => db.getCollection('rd_tech_tree_' + name).model);
+    const spies = models.map(model => ({
+      single: vi.spyOn(model, 'findOne'),
+      read: vi.spyOn(model, 'findAll'),
+      write: vi.spyOn(model, 'bulkCreate'),
+    }));
+    const audits: { create(row: unknown, options: Options): Promise<unknown> } = db.getCollection('rd_tech_tree_audits').model;
+    const audit = vi.spyOn(audits, 'create');
+    const technologies = Array.from({ length: 501 }, (_, i) => ({ id: 'T' + i, name: 'Tech ' + i }));
+    const platforms = technologies.map(({ id }, i) => ({
+      id: 'P' + i, name: 'Platform ' + i, technologies: [id, id],
+    }));
+    const payload = { domains: [{ id: 'D', name: 'Domain', technologies }], platforms };
+    const counts = { nodesCreated: 502, nodesUpdated: 0, platformsCreated: 501, linksCreated: 501 };
+    expect(await syncTechTreeFromPlanning(db, { payload }, actor)).toEqual({ importedFrom: 'explicit_payload', ...counts });
+    expect(audit).toHaveBeenCalledWith(expect.objectContaining({ after_json: counts }), expect.anything());
+    const tx = audit.mock.calls[0][1].transaction;
+    expect(tx).toBeDefined();
+    for (const [index, { single, read, write }] of spies.entries()) {
+      expect(single).not.toHaveBeenCalled();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenCalledTimes(2);
+      const key = ['node_code', 'platform_code', 'source_code'][index];
+      for (const [opts] of read.mock.calls) {
+        expect(opts.transaction).toBe(tx);
+        expect(opts.where[key].length).toBeLessThanOrEqual(500);
+      }
+      for (const [rows, opts] of write.mock.calls) {
+        expect(opts.transaction).toBe(tx);
+        expect(rows.length).toBeLessThanOrEqual(500);
+      }
+    }
+  });
+
+  it('preserves manual rows, counts repeated codes and deduplicates exact typed edges across imports', async () => {
+    const db = createTestDb();
+    const nodes = db.getCollection('rd_tech_tree_nodes').model;
+    const platforms = db.getCollection('rd_tech_tree_platforms').model;
+    const links = db.getCollection('rd_tech_tree_links').model;
+    const manual = { source_origin: 'rd_ssot', display_name: 'Manual', lock_version: 7 };
+    await nodes.create({ ...manual, node_code: 'D' });
+    await platforms.create({ ...manual, platform_code: 'P' });
+    await links.create({ source_code: 'P', target_code: 'A:B', link_type: 'platform_tech', note: 'keep' });
+    await links.create({ source_code: 'P:A', target_code: 'B', link_type: 'tech_cbb' });
+    const payload = {
+      domains: [{ id: 'D', name: 'Domain', technologies: [
+        { id: 'A:B', name: 'First' },
+        { id: 'A:B', name: 'Last' },
+        { id: 'B', name: 'Shared' },
+        { id: 'C', name: 'Shared', subtechnologies: [{ id: 'S', name: 'Sub' }] },
+      ] }],
+      platforms: [
+        { id: 'P', name: 'Existing', technologies: ['A:B', 'Last', 'Shared', 'Unknown'] },
+        { id: 'P:A', name: 'New', technologies: ['B', 'B'] },
+        { id: 'P:A', name: 'Repeated', technologies: ['B', 'C'] },
+      ],
+    };
+    const sync = (overwriteManaged = false) => syncTechTreeFromPlanning(db, { payload, overwriteManaged }, actor);
+    expect(await sync()).toMatchObject({ nodesCreated: 4, nodesUpdated: 1, platformsCreated: 1, linksCreated: 2 });
+    expect(await nodes.findOne({ where: { node_code: 'A:B' } })).toMatchObject({ display_name: 'Last', lock_version: 2 });
+    expect(await sync()).toMatchObject({ nodesCreated: 0, nodesUpdated: 5, platformsCreated: 0, linksCreated: 0 });
+    expect(await nodes.findOne({ where: { node_code: 'A:B' } })).toMatchObject({ lock_version: 4 });
+    expect(await nodes.findOne({ where: { node_code: 'D' } })).toMatchObject(manual);
+    expect(await sync(true)).toMatchObject({ nodesCreated: 0, nodesUpdated: 6, platformsCreated: 0, linksCreated: 0 });
+    expect(await nodes.findOne({ where: { node_code: 'D' } })).toMatchObject({
+      source_origin: 'rd_ssot', display_name: 'Domain', lock_version: 8,
+    });
+    expect(await platforms.findOne({ where: { platform_code: 'P' } })).toMatchObject(manual);
+    expect(await platforms.findOne({ where: { platform_code: 'P:A' } })).toMatchObject({ display_name: 'New' });
+    expect(await links.findAll({ where: { link_type: 'platform_tech' } })).toMatchObject([
+      { source_code: 'P', target_code: 'A:B', note: 'keep' },
+      { source_code: 'P:A', target_code: 'B' },
+      { source_code: 'P:A', target_code: 'C' },
+    ]);
+  });
+
+  it('rejects a stale prefetch when a manual edit changes the version before update', async () => {
+    const db = createTestDb();
+    const nodes = db.getCollection('rd_tech_tree_nodes').model;
+    await nodes.create({ node_code: 'D', source_origin: 'planning_import', lock_version: 1 });
+    const read = nodes.findAll.bind(nodes);
+    vi.spyOn(nodes, 'findAll').mockImplementationOnce(async opts => {
+      // Snapshot the read before the simulated edit. The fixture's toJSON reads the live row.
+      const rows = (await read(opts)).map((row: { toJSON(): unknown }) => row.toJSON());
+      await nodes.update({ source_origin: 'rd_ssot', lock_version: 2, display_name: 'Manual' }, { where: { node_code: 'D' } });
+      return rows;
+    });
+    const payload = { domains: [{ id: 'D', name: 'Domain' }] };
+    await expect(syncTechTreeFromPlanning(db, { payload }, actor)).rejects.toMatchObject({
+      code: 'OPTIMISTIC_LOCK_CONFLICT', status: 409,
+    });
+    expect(await nodes.findOne({ where: { node_code: 'D' } })).toMatchObject({ display_name: 'Manual', lock_version: 2 });
+    expect(await db.getCollection('rd_tech_tree_audits').model.findAll()).toHaveLength(0);
   });
 });
 

@@ -198,20 +198,7 @@ export function parseOptionalNumericId(raw: unknown): number | null {
   return null;
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as Record<string, any>;
-  if (
-    e.code === '23505' ||
-    e.original?.code === '23505' ||
-    e.parent?.code === '23505' ||
-    e.name === 'SequelizeUniqueConstraintError'
-  ) {
-    return true;
-  }
-  const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
-  return msg.includes('unique constraint') || msg.includes('duplicate key value');
-}
+export { isPgUniqueConstraintOrDuplicateKeyValue as isUniqueConstraintError } from '../shared/db-error-utils';
 
 export function resolveActorRoleLabel(roles: readonly string[]): string {
   const lowerSet = new Set(roles.map((r) => String(r).trim().toLowerCase()).filter(Boolean));

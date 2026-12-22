@@ -1,5 +1,11 @@
 import type { Database } from '@nocobase/database';
 import { isPostgresDb } from '../sap-plm-service';
+import { extractAffectedCount } from '../shared/db-error-utils';
+
+export {
+  buildLockTxOpts,
+  isPgUniqueConstraintCode as isUniqueConstraintError,
+} from '../shared/db-error-utils';
 
 export class BomRollupServiceError extends Error {
   readonly code: string;
@@ -18,19 +24,6 @@ export class BomRollupServiceError extends Error {
     this.status = status;
     this.details = details;
   }
-}
-
-export function isUniqueConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const anyErr = err as {
-    name?: string;
-    code?: string;
-    parent?: { code?: string };
-    original?: { code?: string };
-  };
-  if (anyErr.name === 'SequelizeUniqueConstraintError') return true;
-  const pgCode = anyErr.code ?? anyErr.parent?.code ?? anyErr.original?.code;
-  return pgCode === '23505';
 }
 
 export function isSerializationConflictError(err: unknown): boolean {
@@ -71,26 +64,11 @@ export async function runInTransaction<T>(
   });
 }
 
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
-
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
+export { extractAffectedCount };
 
 export function assertCasAffectedOne(
   updateResult: unknown,

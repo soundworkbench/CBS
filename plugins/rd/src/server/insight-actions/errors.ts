@@ -4,6 +4,9 @@ import {
   INSIGHT_ALLOWED_SECTIONS,
   type InsightAllowedSection,
 } from '../../shared/insight-actions/index';
+import { extractAffectedCount, isUniqueConstraintError } from '../shared/db-error-utils';
+
+export { buildLockTxOpts } from '../shared/db-error-utils';
 
 export class InsightActionsError extends Error {
   code: string;
@@ -153,19 +156,7 @@ export function assertAllowedInsightSection(rawSection: unknown): InsightAllowed
   return normalized as InsightAllowedSection;
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  const e = err as Record<string, any> | null | undefined;
-  if (!e || typeof e !== 'object') return false;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
+export { isUniqueConstraintError };
 
 export function toPlainRow(row: unknown): Record<string, any> {
   if (!row || typeof row !== 'object') return {};
@@ -201,26 +192,11 @@ export async function runInTransactionWithUniqueRetry<T>(
   }
 }
 
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
-
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
+export { extractAffectedCount };
 
 export function assertCasAffectedOne(
   updateResult: unknown,
