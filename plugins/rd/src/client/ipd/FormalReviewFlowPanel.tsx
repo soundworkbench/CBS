@@ -180,6 +180,9 @@ export function FormalReviewFlowPanel({
     setErrorMsg(null);
     setNoticeMsg(null);
     void loadAll();
+    return () => {
+      roundReqSeqRef.current += 1;
+    };
   }, [loadAll]);
 
   const scopedReviewRound =
@@ -262,10 +265,13 @@ export function FormalReviewFlowPanel({
   };
 
   const handleUploadDeliverable = async (item: IpdAgentDeliverableRecord, file: File) => {
+    const scopeAtStart = `${projectId}::${nodeKey}`;
     try {
       const changes = await readDeliverable(file);
+      if (scopeRef.current !== scopeAtStart) return;
       await mutateDeliverable(item, changes, `附件 ${file.name} 已上传（同名文件自动覆盖并递增版本）。`);
     } catch (err) {
+      if (scopeRef.current !== scopeAtStart) return;
       setErrorMsg(errorText(err, '读取附件失败。'));
     }
   };
@@ -352,7 +358,7 @@ export function FormalReviewFlowPanel({
     try {
       const detail = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ projectId, nodeKey, roundNo });
       if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
-      if (detail.projectId !== projectId || detail.nodeKey !== nodeKey) return;
+      if (detail.projectId !== projectId || detail.nodeKey !== nodeKey || detail.roundNo !== roundNo) return;
       setReviewRound(detail);
     } catch (err) {
       if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
@@ -373,7 +379,13 @@ export function FormalReviewFlowPanel({
       const seq = ++roundReqSeqRef.current;
       const refreshed = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ roundId: roundIdAtStart });
       if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
-      if (refreshed.projectId !== projectId || refreshed.nodeKey !== nodeKey) return;
+      if (
+        refreshed.projectId !== projectId ||
+        refreshed.nodeKey !== nodeKey ||
+        (refreshed.roundId && refreshed.roundId !== roundIdAtStart)
+      ) {
+        return;
+      }
       setReviewRound(refreshed);
       if (result.report || refreshed.report) setActiveStep('summary');
     }

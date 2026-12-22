@@ -186,6 +186,15 @@ export function ReviewsView({
         if ('roundId' in params && params.roundId && res.roundId && res.roundId !== params.roundId) {
           return;
         }
+        if ('projectId' in params && params.projectId && res.projectId !== params.projectId) {
+          return;
+        }
+        if ('nodeKey' in params && params.nodeKey && res.nodeKey !== params.nodeKey) {
+          return;
+        }
+        if ('roundNo' in params && params.roundNo != null && res.roundNo !== params.roundNo) {
+          return;
+        }
         setDirectReview(res);
         setDirectReviewMaxRound((prev) => Math.max(prev, res.roundNo));
       } catch (err) {
@@ -457,7 +466,10 @@ export function ReviewsView({
                 size="sm"
                 variant="outline"
                 data-testid="direct-formal-review-close"
-                onClick={() => setDirectReviewOpen(false)}
+                onClick={() => {
+                  directReviewReqSeqRef.current += 1;
+                  setDirectReviewOpen(false);
+                }}
               >
                 <ArrowLeft size={13} aria-hidden="true" />
                 返回评审列表

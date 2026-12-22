@@ -957,4 +957,65 @@ describe('Feishu direct route /plm/ipd/reviews?roundId=...&nodeKey=...', () => {
       });
     });
   });
+
+  it('ignores mismatched (projectId, nodeKey, roundNo) response when switching historical rounds in ReviewsView', async () => {
+    const emptyFlows = {
+      items: [],
+      total: 0,
+      facets: {
+        byStage: { 概念: 0, 计划: 0, 开发: 0, 验证: 0, 试产: 0, 发布: 0 },
+        byStatus: { not_started: 0, in_progress: 0, pre_review: 0, done: 0, blocked: 0 },
+        byApprovalStatus: { none: 0, pending: 0, approved: 0, rejected: 0, expired: 0, cancelled: 0 },
+        byVetoStatus: { pass: 0, veto_blocked: 0, pending: 0 },
+      },
+    };
+
+    const round2: FormalReviewDetailResponse = {
+      ...makePendingRound(2),
+      roundId: 'round-B-2',
+      projectId: 'PRJ-B',
+      nodeKey: 'node_3_10',
+      roundNo: 2,
+    };
+    const wrongProjectRound1: FormalReviewDetailResponse = {
+      ...makePendingRound(1),
+      roundId: 'round-X-1',
+      projectId: 'PRJ-OTHER',
+      nodeKey: 'node_3_10',
+      roundNo: 1,
+    };
+
+    const onFetchFormalReview = vi.fn().mockImplementation(async (params: { roundId?: string; projectId?: string; roundNo?: number }) => {
+      if (params.roundId === 'round-B-2') return round2;
+      if (params.projectId === 'PRJ-B' && params.roundNo === 1) return wrongProjectRound1;
+      return round2;
+    });
+
+    render(
+      <ReviewsView
+        roundId="round-B-2"
+        nodeKey="node_3_10"
+        initialFlows={emptyFlows}
+        onFetchFormalReview={onFetchFormalReview}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B-2');
+    });
+
+    // Click historical round 1 whose mock returns a mismatched projectId; must be ignored
+    fireEvent.click(screen.getByTestId('formal-review-round-btn-1'));
+    await waitFor(() => {
+      expect(onFetchFormalReview).toHaveBeenCalledWith({
+        projectId: 'PRJ-B',
+        nodeKey: 'node_3_10',
+        roundNo: 1,
+      });
+    });
+
+    await Promise.resolve();
+    expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B-2');
+    expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-no')).toBe('2');
+  });
 });

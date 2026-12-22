@@ -94,8 +94,10 @@ export function FormalReviewSignoffPanel({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const mountedRef = useRef(true);
-  const activeRoundKeyRef = useRef(`${review.projectId}::${review.nodeKey}::${review.roundId}`);
-  activeRoundKeyRef.current = `${review.projectId}::${review.nodeKey}::${review.roundId}`;
+  const activeRoundKeyRef = useRef(
+    `${review.projectId}::${review.nodeKey}::${review.roundId}::${review.roundNo}`,
+  );
+  activeRoundKeyRef.current = `${review.projectId}::${review.nodeKey}::${review.roundId}::${review.roundNo}`;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -110,7 +112,7 @@ export function FormalReviewSignoffPanel({
     setSubmittingKey(null);
     setErrorMsg(null);
     setNoticeMsg(null);
-  }, [review.projectId, review.nodeKey, review.roundId]);
+  }, [review.projectId, review.nodeKey, review.roundId, review.roundNo]);
 
   const effectiveMaxRound = Math.max(maxRoundNo ?? review.roundNo, review.roundNo);
   const roundNumbers = useMemo(
@@ -144,7 +146,7 @@ export function FormalReviewSignoffPanel({
     }
     const verdict = verdictDrafts[item.itemKey] ?? 'pass';
     const opinion = (opinionDrafts[item.itemKey] ?? '').trim();
-    const roundKeyAtStart = `${review.projectId}::${review.nodeKey}::${review.roundId}`;
+    const roundKeyAtStart = `${review.projectId}::${review.nodeKey}::${review.roundId}::${review.roundNo}`;
     setSubmittingKey(item.itemKey);
     setErrorMsg(null);
     setNoticeMsg(null);
@@ -252,7 +254,7 @@ export function FormalReviewSignoffPanel({
                 key={no}
                 size="sm"
                 variant={no === review.roundNo ? 'default' : 'outline'}
-                disabled={loadingRound}
+                disabled={loadingRound || submittingKey !== null}
                 data-testid={`formal-review-round-btn-${no}`}
                 onClick={() => void onSelectRoundNo(no)}
               >
