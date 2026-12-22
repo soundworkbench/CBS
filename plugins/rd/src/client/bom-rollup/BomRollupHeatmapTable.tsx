@@ -82,6 +82,8 @@ export const TopContributorsSection: React.FC<TopContributorsSectionProps> = ({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 8,
           marginBottom: 10,
         }}
       >
@@ -102,63 +104,76 @@ export const TopContributorsSection: React.FC<TopContributorsSectionProps> = ({
           当前 BOM 暂无已录入工程目标参考价的物料，请由 PLM 管理员补齐参考价后重新卷算。
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {contributors.map((item, idx) => {
-            const band = SHARE_BAND_META[item.share_band ?? 'low'];
-            const widthPct =
-              canManageCosts && item.cost_share_pct !== null
-                ? Math.max(4, Math.min(100, (item.cost_share_pct / maxTopShare) * 100))
-                : band.width;
-            return (
-              <div
-                key={item.sap_code}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '28px 220px 1fr 120px 64px',
-                  gap: 10,
-                  alignItems: 'center',
-                  fontSize: 12,
-                }}
-              >
-                <span style={{ color: ROLLUP_TOKENS.textSecondary, fontWeight: 600 }}>
-                  #{idx + 1}
-                </span>
-                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  <span style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{item.sap_code}</span>{' '}
-                  <span style={{ color: ROLLUP_TOKENS.textSecondary }}>{item.name}</span>
-                </div>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Top 10 成本贡献大户列表"
+          data-testid="bom-top-contributors-scroll"
+          style={{
+            overflowX: 'auto',
+            maxWidth: '100%',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 520 }}>
+            {contributors.map((item, idx) => {
+              const band = SHARE_BAND_META[item.share_band ?? 'low'];
+              const widthPct =
+                canManageCosts && item.cost_share_pct !== null
+                  ? Math.max(4, Math.min(100, (item.cost_share_pct / maxTopShare) * 100))
+                  : band.width;
+              return (
                 <div
+                  key={item.sap_code}
+                  data-testid={`bom-contributor-row-${item.sap_code}`}
                   style={{
-                    height: 10,
-                    borderRadius: 999,
-                    background: ROLLUP_TOKENS.surfaceSubtle,
-                    overflow: 'hidden',
+                    display: 'grid',
+                    gridTemplateColumns:
+                      '28px minmax(140px, 220px) minmax(96px, 1fr) minmax(88px, 120px) minmax(52px, 64px)',
+                    gap: 10,
+                    alignItems: 'center',
+                    fontSize: 12,
                   }}
                 >
+                  <span style={{ color: ROLLUP_TOKENS.textSecondary, fontWeight: 600 }}>
+                    #{idx + 1}
+                  </span>
+                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ ...MONO_CODE_STYLE, fontWeight: 600 }}>{item.sap_code}</span>{' '}
+                    <span style={{ color: ROLLUP_TOKENS.textSecondary }}>{item.name}</span>
+                  </div>
                   <div
                     style={{
-                      height: '100%',
-                      width: `${widthPct}%`,
+                      height: 10,
                       borderRadius: 999,
-                      background: idx < 3 ? ROLLUP_TOKENS.brand : 'var(--cs-brand)',
+                      background: ROLLUP_TOKENS.surfaceSubtle,
+                      overflow: 'hidden',
                     }}
-                  />
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${widthPct}%`,
+                        borderRadius: 999,
+                        background: idx < 3 ? ROLLUP_TOKENS.brand : 'var(--cs-brand)',
+                      }}
+                    />
+                  </div>
+                  <div style={{ textAlign: 'right', fontWeight: 600 }}>
+                    {canManageCosts
+                      ? formatCny(item.extended_cost_cny)
+                      : item.cost_tier
+                        ? COST_TIER_LABELS[item.cost_tier]
+                        : '已定档'}
+                  </div>
+                  <div style={{ textAlign: 'right', color: ROLLUP_TOKENS.textSecondary }}>
+                    {canManageCosts && item.cost_share_pct !== null
+                      ? `${item.cost_share_pct}%`
+                      : band.label}
+                  </div>
                 </div>
-                <div style={{ textAlign: 'right', fontWeight: 600 }}>
-                  {canManageCosts
-                    ? formatCny(item.extended_cost_cny)
-                    : item.cost_tier
-                      ? COST_TIER_LABELS[item.cost_tier]
-                      : '已定档'}
-                </div>
-                <div style={{ textAlign: 'right', color: ROLLUP_TOKENS.textSecondary }}>
-                  {canManageCosts && item.cost_share_pct !== null
-                    ? `${item.cost_share_pct}%`
-                    : band.label}
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

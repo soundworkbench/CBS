@@ -1,4 +1,5 @@
 import type { APIClientLike } from '@nocobase/client';
+import { DetailDrawer } from '@soundworkbench/workbench-kit/patterns';
 import { DownloadOriginal, HtmlPreview } from './PreResearchFile';
 import React from 'react';
 import { ExternalLink, FileText, Lock, ShieldCheck, X } from 'lucide-react';
@@ -56,46 +57,57 @@ export interface TopicQuickDrawerProps {
   onOpenDetailPage: (topicKey: string) => void;
 }
 
+function useDrawerSessionKey(isOpen: boolean): number {
+  const stateRef = React.useRef({ wasOpen: false, key: 0 });
+  if (isOpen && !stateRef.current.wasOpen) {
+    stateRef.current.key += 1;
+  }
+  stateRef.current.wasOpen = isOpen;
+  return stateRef.current.key;
+}
+
 export function TopicQuickDrawer({
   topic,
   onClose,
   onOpenDetailPage,
 }: TopicQuickDrawerProps) {
-  if (!topic) return null;
+  const isOpen = Boolean(topic);
+  const drawerKey = useDrawerSessionKey(isOpen);
 
   return (
-    <div
-      className="pr-drawer-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`课题快速预览：${topic.title}`}
-      data-pr-topic-drawer="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <DetailDrawer
+      key={drawerKey}
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
-    >
-      <div className="pr-drawer-panel" style={{ width: 680 }}>
-        <div className="pr-drawer-head">
-          <div style={{ minWidth: 0 }}>
-            <div className="pr-badges" style={{ marginBottom: 4 }}>
+      size="lg"
+      code={topic ? `${topic.domainLabel} · ${topic.trl}` : undefined}
+      status={
+        topic ? (
+          <span className="pr-status-dot-wrap">
+            <span
+              className={`pr-status-dot ${
+                topic.statusTone === 'warn'
+                  ? 'pr-status-dot--warn'
+                  : topic.statusTone === 'muted'
+                    ? 'pr-status-dot--muted'
+                    : ''
+              }`}
+            />
+            {topic.statusLabel}
+          </span>
+        ) : undefined
+      }
+      title={topic?.title ?? ''}
+      closeLabel="关闭快速预览抽屉"
+      headerExtra={
+        topic ? (
+          <div className="pr-drawer-actions">
+            <div className="pr-badges">
               <span className="pr-tag pr-tag--brand">{topic.domainLabel}</span>
               <span className="pr-tag">{topic.trl}</span>
-              <span className="pr-status-dot-wrap">
-                <span
-                  className={`pr-status-dot ${
-                    topic.statusTone === 'warn'
-                      ? 'pr-status-dot--warn'
-                      : topic.statusTone === 'muted'
-                        ? 'pr-status-dot--muted'
-                        : ''
-                  }`}
-                />
-                {topic.statusLabel}
-              </span>
             </div>
-            <h3 className="pr-card-title">{topic.title}</h3>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
             <button
               type="button"
               className="pr-btn pr-btn--primary pr-btn--sm"
@@ -105,18 +117,12 @@ export function TopicQuickDrawer({
               <ExternalLink size={13} aria-hidden="true" />
               打开独立详情页
             </button>
-            <button
-              type="button"
-              className="pr-btn pr-btn--ghost pr-btn--sm"
-              aria-label="关闭快速预览抽屉"
-              onClick={onClose}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
           </div>
-        </div>
-
-        <div className="pr-drawer-body">
+        ) : undefined
+      }
+    >
+      {topic && (
+        <div className="pr-drawer-body" data-pr-topic-drawer="true">
           <div className="pr-section-card" style={{ marginBottom: 0 }}>
             <div className="pr-section-title" style={{ marginBottom: 6 }}>课题定位</div>
             <p className="pr-positioning">{topic.positioning || '暂无定位说明。'}</p>
@@ -152,8 +158,8 @@ export function TopicQuickDrawer({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+    </DetailDrawer>
   );
 }
 
@@ -170,52 +176,46 @@ export function DocQuickDrawer({
   onClose,
   onOpenReaderPage,
 }: DocQuickDrawerProps) {
-  if (!doc) return null;
+  const isOpen = Boolean(doc);
+  const drawerKey = useDrawerSessionKey(isOpen);
 
   return (
-    <div
-      className="pr-drawer-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`资料快捷预览：${doc.title}`}
-      data-pr-doc-drawer="true"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+    <DetailDrawer
+      key={drawerKey}
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) onClose();
       }}
-    >
-      <div className="pr-drawer-panel" style={{ width: 720 }}>
-        <div className="pr-drawer-head">
-          <div style={{ minWidth: 0 }}>
-            <div className="pr-badges" style={{ marginBottom: 4 }}>
+      size="lg"
+      code={doc ? `${doc.format.toUpperCase()}${doc.version ? ` · ${doc.version}` : ''}` : undefined}
+      status={doc ? <span className="pr-tag">{doc.topicTitle}</span> : undefined}
+      title={doc?.title ?? ''}
+      closeLabel="关闭资料快捷预览抽屉"
+      headerExtra={
+        doc ? (
+          <div className="pr-drawer-actions">
+            <div className="pr-badges">
               <span className="pr-tag pr-tag--brand">{doc.format.toUpperCase()}</span>
               {doc.version && <span className="pr-tag">{doc.version}</span>}
-              <span className="pr-tag">{doc.topicTitle}</span>
             </div>
-            <h3 className="pr-card-title">{doc.title}</h3>
+            <div className="pr-drawer-action-btns">
+              <button
+                type="button"
+                className="pr-btn pr-btn--primary pr-btn--sm"
+                data-pr-drawer-open-doc="true"
+                onClick={() => onOpenReaderPage(doc.docKey)}
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+                独立阅读页
+              </button>
+              <DownloadOriginal doc={doc} apiClient={apiClient} />
+            </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <button
-              type="button"
-              className="pr-btn pr-btn--primary pr-btn--sm"
-              data-pr-drawer-open-doc="true"
-              onClick={() => onOpenReaderPage(doc.docKey)}
-            >
-              <ExternalLink size={13} aria-hidden="true" />
-              独立阅读页
-            </button>
-            <DownloadOriginal doc={doc} apiClient={apiClient} />
-            <button
-              type="button"
-              className="pr-btn pr-btn--ghost pr-btn--sm"
-              aria-label="关闭资料快捷预览抽屉"
-              onClick={onClose}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div className="pr-drawer-body">
+        ) : undefined
+      }
+    >
+      {doc && (
+        <div className="pr-drawer-body" data-pr-doc-drawer="true">
           {doc.isInlineHtml && <HtmlPreview key={doc.docKey} doc={doc} apiClient={apiClient} />}
           <div className="pr-kv-grid">
             <div className="pr-kv-item">
@@ -256,7 +256,7 @@ export function DocQuickDrawer({
             </p>
           </div>
         </div>
-      </div>
-    </div>
+      )}
+    </DetailDrawer>
   );
 }

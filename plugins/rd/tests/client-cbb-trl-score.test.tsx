@@ -394,6 +394,10 @@ describe('CbbTrlScorePanel JSDOM Interactions', () => {
     });
 
     expect(container.querySelector('[data-testid="trl-kpi-blocked"]')?.textContent).toBe('1');
+    const trlKpiGrid = container.querySelector<HTMLElement>('[data-testid="trl-kpi-grid"]');
+    expect(trlKpiGrid).not.toBeNull();
+    expect(trlKpiGrid?.style.gridTemplateColumns).toContain('auto-fit');
+    expect(trlKpiGrid?.style.gridTemplateColumns).not.toContain('repeat(4,');
     expect(container.querySelector('[data-testid="trl-risk-badge-TECH-AC-001"]')?.textContent).toContain(
       '低 TRL 阻断立项',
     );

@@ -126,9 +126,10 @@ export const TechTrlView: React.FC<TechTrlViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Top KPI Summary Strip */}
       <div
+        data-testid="trl-kpi-grid"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(150px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))',
           gap: '12px',
         }}
       >
