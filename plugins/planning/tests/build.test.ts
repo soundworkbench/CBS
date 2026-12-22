@@ -296,9 +296,14 @@ async function verifyServerLifecycle(code: string) {
   const blueprintRegistry = serverBlueprintRegistry({ resourceManager });
   expect(blueprintRegistry.listSummaries()).toEqual([expect.objectContaining({
     id: 'planning',
-    moduleCount: 7,
+    version: '2026-12-22',
+    moduleCount: 8,
+    leafCount: 37,
     architectureBlocksCount: 6,
-    verifiedCount: 0,
+    verifiedCount: 30,
+    needsEvidenceCount: 0,
+    contractsCount: 37,
+    tabCompliantModules: 37,
   })]);
   await expect(registered.searchAdapter?.('甲线')).resolves.toEqual([{
     id: 'unit:P1', label: '甲线规划', path: '/planning/annual/P1', detail: '规划单元',
