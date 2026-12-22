@@ -96,8 +96,7 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
     ]), () => run(actor, values)));
   return {
     mcpCredentials: get(z.object({}), (actor) => listCredentials(db.query, actor)),
-    issueMcpCredential: action('POST', z.object({ label: z.string().trim().min(1).max(80) }).strict(),
-      (actor, { label }) => issueCredential(db, actor, label)),
+    issueMcpCredential: action('POST', z.object({ label: z.string().trim().min(1).max(80) }).strict(), issueCredential),
     revokeMcpCredential: action('POST', z.object({ id: z.string().trim().min(1).max(255) }).strict(),
       (actor, { id }) => revokeCredential(db, actor, id)),
     units: get(z.object({}), () => listUnits(db.query)),
