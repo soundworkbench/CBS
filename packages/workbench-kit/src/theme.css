@@ -50,6 +50,7 @@
   --sw-shadow-popover: var(--sw-shadow-md), 0 18px 48px -12px hsl(224 40% 12% / .2);
   --sw-highlight: inset 0 1px hsl(0 0% 100% / .16);
   --sw-info: hsl(217 75% 42%);
+  --sw-success: hsl(157 76% 28%);
   --sw-track: hsl(225 16% 93%);
   --sw-raised: var(--sw-surface, white);
   --shadow-card: var(--sw-shadow-sm);
@@ -94,6 +95,7 @@
   --sw-shadow-md: var(--sw-shadow-sm), 0 8px 22px -6px hsl(0 0% 0% / .36);
   --sw-shadow-popover: var(--sw-shadow-md), 0 20px 52px -10px hsl(0 0% 0% / .5);
   --sw-info: hsl(213 92% 75%);
+  --sw-success: hsl(154 54% 66%);
   --sw-track: hsl(240 5% 9%);
   --primary-foreground: var(--sw-muted-surface, hsl(225 18% 8%));
   --secondary: hsl(240 5% 21%);
