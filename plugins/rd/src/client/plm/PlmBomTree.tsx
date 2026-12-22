@@ -1,18 +1,18 @@
 import { useVisibleColumns } from '../ui/tableFilters';
 import {
+  HierarchyTreeTable,
+  type HierarchyTreeColumn,
+  type HierarchyTreeNode,
+} from '@soundworkbench/workbench-kit';
+import {
   Button,
   StatusPill,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import type { APIClientLike } from '@nocobase/client';
-import { ChevronDown, ChevronRight, Download, FileText, Lock } from 'lucide-react';
+import { Download, FileText, Lock } from 'lucide-react';
 import { EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useViewer } from '../viewer';
 import { pages } from '../api/routeCache';
 import { canceled, errorText } from '../api/feedback';
@@ -149,99 +149,20 @@ export interface PlmBomTreeProps {
 }
 
 const BOM_DIFF_LABELS = { add: '+ 新增', mod: '~ 升版', del: '- 移除' } as const;
+const BOM_DIFF_STATUS_MAP: Record<
+  PlmBomEnrichedRow['diff'],
+  HierarchyTreeNode<BomTreeNodeData>['diffStatus']
+> = {
+  same: undefined,
+  add: 'added',
+  mod: 'changed',
+  del: 'removed',
+};
 
-export const BOM_TREE_BASE_LEFT = 10;
-export const BOM_TREE_INDENT_STEP = 22;
-export const BOM_TREE_TOGGLE_SIZE = 20;
-
-export function bomTreeGuideX(level: number): number {
-  return BOM_TREE_BASE_LEFT + Math.max(0, level) * BOM_TREE_INDENT_STEP + 9.5;
-}
-
-export function computeBomOutlineNumbers(rows: readonly PlmBomEnrichedRow[]): string[] {
-  const counters: number[] = [];
-  let rootCount = 0;
-  return rows.map((row) => {
-    const lvl = Math.max(0, row.lvl);
-    if (lvl === 0) {
-      counters.length = 0;
-      rootCount += 1;
-      return rootCount === 1 ? '0' : String(rootCount - 1);
-    }
-    while (counters.length < lvl - 1) counters.push(1);
-    if (counters.length < lvl) counters.push(0);
-    counters.length = lvl;
-    counters[lvl - 1] = (counters[lvl - 1] ?? 0) + 1;
-    return counters.join('.');
-  });
-}
-
-export interface VisibleTreeGuidePass {
-  depth: number;
-  left: number;
-  ownerRowKey: string;
-}
-
-export interface VisibleTreeGuideInfo {
-  hasVisibleChildren: boolean;
-  stemLeft: number | null;
-  passThroughs: VisibleTreeGuidePass[];
-  elbow: {
-    depth: number;
-    left: number;
-    ownerRowKey: string;
-  } | null;
-}
-
-export function computeVisibleTreeGuides(
-  visibleRows: Array<{ row: PlmBomEnrichedRow; rowKey: string }>,
-): VisibleTreeGuideInfo[] {
-  const stack: Array<{ index: number; lvl: number; rowKey: string }> = [];
-  const parentOf: Array<{ index: number; lvl: number; rowKey: string } | null> = [];
-  const ancestorsOf: Array<Array<{ index: number; lvl: number; rowKey: string }>> = [];
-  const lastChildIndexOfParent = new Map<number, number>();
-
-  for (let i = 0; i < visibleRows.length; i++) {
-    const { row, rowKey } = visibleRows[i]!;
-    while (stack.length > 0 && stack[stack.length - 1]!.lvl >= row.lvl) {
-      stack.pop();
-    }
-    const parent = stack.length > 0 ? stack[stack.length - 1]! : null;
-    parentOf.push(parent);
-    ancestorsOf.push([...stack]);
-    if (parent) {
-      lastChildIndexOfParent.set(parent.index, i);
-    }
-    stack.push({ index: i, lvl: row.lvl, rowKey });
-  }
-
-  return visibleRows.map(({ row }, i) => {
-    const hasVisibleChildren = lastChildIndexOfParent.has(i);
-    const parent = parentOf[i];
-    const passThroughs: VisibleTreeGuidePass[] = [];
-    for (const anc of ancestorsOf[i]!) {
-      const lastChildIdx = lastChildIndexOfParent.get(anc.index) ?? -1;
-      if (i < lastChildIdx) {
-        passThroughs.push({
-          depth: anc.lvl,
-          left: bomTreeGuideX(anc.lvl),
-          ownerRowKey: anc.rowKey,
-        });
-      }
-    }
-    return {
-      hasVisibleChildren,
-      stemLeft: hasVisibleChildren ? bomTreeGuideX(row.lvl) : null,
-      passThroughs,
-      elbow: parent
-        ? {
-            depth: parent.lvl,
-            left: bomTreeGuideX(parent.lvl),
-            ownerRowKey: parent.rowKey,
-          }
-        : null,
-    };
-  });
+interface BomTreeNodeData {
+  row: PlmBomEnrichedRow;
+  rowKey: string;
+  match?: boolean;
 }
 
 export type BomPartKind = 'assembly' | 'subassembly' | 'pcba' | 'electronic' | 'mechanical';
@@ -425,6 +346,10 @@ export function PlmBomTree({
   onOpenLinkedDoc,
   onProductTypeLabelsChange,
 }: PlmBomTreeProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   // Tree state
   const [internalEbomSourceMode, setInternalEbomSourceMode] = useState<PlmEbomSourceMode>('sap');
   const [localPartsMode, setPartsSubMode] = useState<PlmPartsSubMode>('master');
@@ -443,9 +368,6 @@ export function PlmBomTree({
   const display = useVisibleColumns({ spec: '类别与规格', qty: '单机用量', rev: '版本', status: '受控状态',
     docs: '图档 / 合规锁', plant: '工厂 / 工具', diff: '红线差异 / SAP 状态' });
   const [bomTreeQuery, setBomTreeQuery] = useState<string>('');
-  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
-  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
-  const [activeExpandLevel, setActiveExpandLevel] = useState<'all' | 'collapsed' | 1 | 2 | null>('all');
   const [fetchedLinkedDocs, setFetchedLinkedDocs] = useState<Record<string, BomLinkedDocsEntry>>({});
   const [verifiedLinkedDocSaps, setVerifiedLinkedDocSaps] = useState<ReadonlySet<string>>(() => new Set());
   const [forbiddenLinkedDocSaps, setForbiddenLinkedDocSaps] = useState<ReadonlySet<string>>(() => new Set());
@@ -483,9 +405,6 @@ export function PlmBomTree({
 
   const bomResetKey = `${bomSelection.productId}|${bomSelection.bomKey ?? ''}|${bomSelection.plant ?? ''}`;
   useEffect(() => {
-    setCollapsedMap({});
-    setActiveExpandLevel('all');
-    setHoveredRowKey(null);
     setRedlineFilter('all');
     setLifecycle([]);
     setCadTool('ALL');
@@ -751,58 +670,78 @@ export function PlmBomTree({
 
   const diffCounts = bomDiff?.counts;
   const changedCount = diffCounts ? diffCounts.added + diffCounts.modified + diffCounts.removed : 0;
-
-  const expandableKeys = useMemo(() => rawBomRows.flatMap((row, index) =>
-    row.hasChildren ? [bomRowKey(row, index)] : []), [rawBomRows]);
   const levels = useMemo(() => new Set(rawBomRows.map(row => row.lvl)).size, [rawBomRows]);
-  const minBomLevel = useMemo(
-    () => (rawBomRows.length > 0 ? rawBomRows.reduce((m, r) => Math.min(m, r.lvl), Infinity) : 0),
-    [rawBomRows],
+  const isBomFiltering = Boolean(lifecycle.length || redlineFilter === 'changed' || query || cadTool !== 'ALL');
+
+  const visibleBomRows = useMemo(
+    () => selectBomRows(rawBomRows, { redlineFilter, cadTool, query, lifecycle }, {}),
+    [rawBomRows, redlineFilter, cadTool, query, lifecycle],
   );
 
-  const { outlineByKey, directChildCountByKey } = useMemo(() => {
-    const outlines = computeBomOutlineNumbers(rawBomRows);
-    const outlineMap = new Map<string, string>();
-    const childCountMap = new Map<string, number>();
-    const parentStack: Array<{ key: string; lvl: number }> = [];
-    rawBomRows.forEach((row, idx) => {
-      const key = bomRowKey(row, idx);
-      outlineMap.set(key, outlines[idx] ?? String(row.lvl));
-      while (parentStack.length > 0 && parentStack[parentStack.length - 1]!.lvl >= row.lvl) {
-        parentStack.pop();
+  const openPartForRow = useCallback((row: PlmBomEnrichedRow) => {
+    const hasSubBom = Boolean(row.hasChildren || row.part?.hasBom);
+    if (row.part) onSelectPart(row.part, { hasSubBom });
+    else onSelectPartSap?.(row.sap, { hasSubBom });
+  }, [onSelectPart, onSelectPartSap]);
+
+  const selectedNodeId = useMemo(() => {
+    if (!selectedSap) return null;
+    const hit = visibleBomRows.find(({ row }) => row.sap === selectedSap);
+    return hit ? hit.rowKey : null;
+  }, [selectedSap, visibleBomRows]);
+
+  const hierarchyNodes = useMemo<HierarchyTreeNode<BomTreeNodeData>[]>(() => {
+    type MutableBomNode = Omit<HierarchyTreeNode<BomTreeNodeData>, 'children'> & {
+      children?: MutableBomNode[];
+    };
+    const roots: MutableBomNode[] = [];
+    const stack: Array<{ lvl: number; node: MutableBomNode }> = [];
+    for (const entry of visibleBomRows) {
+      const { row, rowKey, match } = entry;
+      const partKind = classifyBomPartKind(row);
+      const node: MutableBomNode = {
+        id: rowKey,
+        title: row.part?.name || row.sap,
+        thumbnail: <PartKindMicroIcon kind={partKind} />,
+        subtitle: (
+          <span
+            className="inline-flex items-center gap-1.5"
+            data-plm-bom-row={row.sap}
+            data-plm-bom-match={match}
+            data-plm-diff={row.diff}
+          >
+            <button
+              type="button"
+              className="rd-ebom-sap rd-part-link"
+              data-plm-part-link="sap"
+              title={`查看 ${row.sap} 物料详情`}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (onOpenPartDetail) onOpenPartDetail(row.sap);
+                else openPartForRow(row);
+              }}
+            >
+              {row.sap}
+            </button>
+          </span>
+        ),
+        data: { row, rowKey, match },
+        diffStatus: BOM_DIFF_STATUS_MAP[row.diff],
+      };
+      while (stack.length > 0 && stack[stack.length - 1]!.lvl >= row.lvl) {
+        stack.pop();
       }
-      const parent = parentStack[parentStack.length - 1];
+      const parent = stack[stack.length - 1];
       if (parent) {
-        childCountMap.set(parent.key, (childCountMap.get(parent.key) ?? 0) + 1);
+        if (!parent.node.children) parent.node.children = [];
+        parent.node.children.push(node);
+      } else {
+        roots.push(node);
       }
-      parentStack.push({ key, lvl: row.lvl });
-    });
-    return { outlineByKey: outlineMap, directChildCountByKey: childCountMap };
-  }, [rawBomRows]);
-
-  const visibleBomRows = useMemo(() => selectBomRows(rawBomRows, { redlineFilter, cadTool, query, lifecycle }, collapsedMap),
-    [rawBomRows, redlineFilter, cadTool, query, lifecycle, collapsedMap]);
-
-  const visibleTreeGuides = useMemo(
-    () => computeVisibleTreeGuides(visibleBomRows),
-    [visibleBomRows],
-  );
-
-  const toggleNode = (rowKey: string) => {
-    setActiveExpandLevel(null);
-    setCollapsedMap((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }));
-  };
-
-  const expandToLevel = useCallback((targetLevel: 1 | 2) => {
-    const nextCollapsed: Record<string, boolean> = {};
-    rawBomRows.forEach((row, index) => {
-      if (row.hasChildren && row.lvl >= minBomLevel + targetLevel) {
-        nextCollapsed[bomRowKey(row, index)] = true;
-      }
-    });
-    setCollapsedMap(nextCollapsed);
-    setActiveExpandLevel(targetLevel);
-  }, [minBomLevel, rawBomRows]);
+      stack.push({ lvl: row.lvl, node });
+    }
+    return roots;
+  }, [onOpenPartDetail, openPartForRow, visibleBomRows]);
 
   const partItems = partsData?.items ?? [];
   const totalParts = partsData?.total ?? 0;
@@ -855,9 +794,6 @@ export function PlmBomTree({
   };
 
   const activeBomTitle = bom?.productName || bomSelection.label || bomSelection.productId;
-  const canToggleTreeNodes = !lifecycle.length && redlineFilter === 'all' && !query && cadTool === 'ALL';
-
-  const showTreeActions = canToggleTreeNodes && expandableKeys.length > 0;
   const exportAction = (
     <Button size="sm" variant="outline" id="btnPlmExportCsv"
       disabled={viewMode === 'tree' && !canUseBom} onClick={handleExportCsv}>
@@ -922,23 +858,10 @@ export function PlmBomTree({
                 bomSelection={bomSelection}
                 activeBomTitle={activeBomTitle}
                 activeBomPlant={bom?.plant || bomSelection.plant}
-                onSelect={(sel) => {
-                  setCollapsedMap({});
-                  onSelectBom(sel);
-                }}
+                onSelect={onSelectBom}
               />
               <div className="rd-ebom-actions">
-                <EbomTreeTools query={bomTreeQuery} onChange={setBomTreeQuery} levels={levels}
-                  activeLevel={activeExpandLevel}
-                  onExpandLevel={showTreeActions ? expandToLevel : undefined}
-                  onExpand={showTreeActions ? () => {
-                    setCollapsedMap({});
-                    setActiveExpandLevel('all');
-                  } : undefined}
-                  onCollapse={showTreeActions ? () => {
-                    setCollapsedMap(Object.fromEntries(expandableKeys.map(key => [key, true])));
-                    setActiveExpandLevel('collapsed');
-                  } : undefined} />
+                <EbomTreeTools query={bomTreeQuery} onChange={setBomTreeQuery} levels={levels} />
                 {changedCount > 0 && (
                   <div className="inline-flex" data-plm-redline-filter="true">
                     <Button size="sm" variant={redlineFilter === 'all' ? 'secondary' : 'ghost'}
@@ -990,358 +913,246 @@ export function PlmBomTree({
             ) : bomLoading || (loading && rawBomRows.length === 0) ? (
               <div className="plm-empty" role="status">正在加载 {activeBomTitle || '多级 EBOM 结构树'}…</div>
             ) : (() => {
-              const ebomHeadings = Object.entries({
-                structure: 'BOM 结构与物料',
-                spec: '类别与规格',
-                qty: '单机用量',
-                rev: '版本',
-                status: '受控状态',
-                docs: '图档 / 合规锁',
-                plant: '工厂 / 工具',
-                diff: '红线差异 / SAP 状态',
-              }).filter(([key]) => display.visible(key));
               const hasActiveBom = Boolean(bom || bomSelection.productId || bomSelection.bomKey);
+              const ebomColumns: HierarchyTreeColumn<BomTreeNodeData>[] = [];
+              if (display.visible('spec')) {
+                ebomColumns.push({
+                  key: 'spec',
+                  label: '类别与规格',
+                  render: ({ row }) => {
+                    const part = row.part;
+                    const typeCode = (part?.productType ?? '').trim().toUpperCase();
+                    const configuredTypeLabel = typeCode
+                      ? bomResponse?.productTypeLabels?.[typeCode] ?? typeLabels[typeCode]
+                      : undefined;
+                    const categoryDisplay = formatBomCategoryLabel(
+                      part?.category,
+                      part?.productType,
+                      configuredTypeLabel,
+                    );
+                    return (
+                      <div data-plm-bom-category-cell={row.sap}>
+                        <div>{categoryDisplay}</div>
+                        {part?.spec && <div className="text-xs text-muted-foreground">{part.spec}</div>}
+                      </div>
+                    );
+                  },
+                });
+              }
+              if (display.visible('qty')) {
+                ebomColumns.push({
+                  key: 'qty',
+                  label: '单机用量',
+                  align: 'right',
+                  render: ({ row }) => (
+                    <span className="rd-ebom-qty-cell">
+                      <span className="rd-ebom-qty-num">{row.qty}</span>
+                      {row.unit && <span className="rd-ebom-qty-unit">{row.unit}</span>}
+                    </span>
+                  ),
+                });
+              }
+              if (display.visible('rev')) {
+                ebomColumns.push({
+                  key: 'rev',
+                  label: '版本',
+                  render: ({ row }) => row.part?.rev || '—',
+                });
+              }
+              if (display.visible('status')) {
+                ebomColumns.push({
+                  key: 'status',
+                  label: '受控状态',
+                  render: ({ row }) => (
+                    <StatusPill tone={row.part?.lifecycle === '已停用' ? 'danger' : 'quiet'}>
+                      {row.part?.lockLabel || row.part?.lifecycle || '未知'}
+                    </StatusPill>
+                  ),
+                });
+              }
+              if (display.visible('docs')) {
+                ebomColumns.push({
+                  key: 'docs',
+                  label: '图档 / 合规锁',
+                  render: ({ row }) => {
+                    const rowSap = String(row.sap ?? '').trim();
+                    const docEntry = rowSap ? effectiveLinkedDocs[rowSap] : undefined;
+                    const stepCount = docEntry ? docEntry.files.filter(isStepModelFile).length : 0;
+                    const drawingCount = docEntry ? docEntry.files.length - stepCount : 0;
+                    const signoff = docEntry ? summarizeSignoffStatus(docEntry) : null;
+                    const exLockTooltip = docEntry?.exGuardLocks
+                      .map((lk) => [lk.certNo ? `证书 ${lk.certNo}` : null, lk.reason].filter(Boolean).join(' · '))
+                      .filter(Boolean)
+                      .join('；');
+                    const filesTooltip = docEntry?.files
+                      .map((f) => `${f.fileName} (${f.version} · ${f.lifecycle})`)
+                      .join('\n');
+
+                    let content: React.ReactNode;
+                    if (!enableLinkedDocs || !rowSap) {
+                      content = <span className="text-xs text-muted-foreground">—</span>;
+                    } else {
+                      const isControlled = linkedDocsBySap !== undefined;
+                      const isVerified = isControlled
+                        ? Object.prototype.hasOwnProperty.call(linkedDocsBySap, rowSap)
+                        : verifiedLinkedDocSaps.has(rowSap);
+
+                      if (isVerified) {
+                        if (docEntry && (docEntry.hasActiveExLock || docEntry.files.length > 0 || signoff)) {
+                          content = (
+                            <div className="flex flex-wrap items-center gap-1" data-plm-docs-status="verified">
+                              {docEntry.hasActiveExLock && (
+                                <span data-plm-ex-lock="true">
+                                  <StatusPill
+                                    tone="danger"
+                                    title={exLockTooltip || '存在生效中的防爆/禁替锁定'}
+                                  >
+                                    <Lock size={11} aria-hidden="true" />
+                                    <span>防爆禁替锁定</span>
+                                  </StatusPill>
+                                </span>
+                              )}
+                              {docEntry.files.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                                  data-plm-linked-docs={row.sap}
+                                  title={filesTooltip || undefined}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    if (onOpenLinkedDoc) onOpenLinkedDoc(row.sap, docEntry);
+                                    else openPartForRow(row);
+                                  }}
+                                >
+                                  <FileText size={11} aria-hidden="true" />
+                                  <span>
+                                    {[
+                                      stepCount > 0 ? `STEP ${stepCount}` : null,
+                                      drawingCount > 0 ? `图纸 ${drawingCount}` : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' / ')}
+                                  </span>
+                                </button>
+                              )}
+                              {signoff && (
+                                <span data-plm-signoff-status={signoff.key}>
+                                  <StatusPill tone={signoff.tone}>
+                                    {signoff.label}
+                                  </StatusPill>
+                                </span>
+                              )}
+                            </div>
+                          );
+                        } else {
+                          content = (
+                            <span className="text-xs text-muted-foreground" data-plm-docs-status="verified">
+                              —
+                            </span>
+                          );
+                        }
+                      } else if (isControlled) {
+                        content = <span className="text-xs text-muted-foreground">—</span>;
+                      } else if (linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle') {
+                        content = (
+                          <span className="text-xs text-muted-foreground" data-plm-docs-status="loading">
+                            加载中…
+                          </span>
+                        );
+                      } else if (forbiddenLinkedDocSaps.has(rowSap) || linkedDocsStatus === 'forbidden') {
+                        content = (
+                          <span data-plm-docs-status="forbidden">
+                            <StatusPill
+                              tone="warn"
+                              title={linkedDocsError || '当前角色无权查看受控图档与合规锁'}
+                            >
+                              无权查看
+                            </StatusPill>
+                          </span>
+                        );
+                      } else {
+                        const title =
+                          failedLinkedDocSaps.has(rowSap) || linkedDocsStatus === 'error' || linkedDocsStatus === 'partial'
+                            ? linkedDocsError || '受控图档与合规锁核实未完成，请重试'
+                            : '受控图档与合规锁未核实';
+                        content = (
+                          <div className="inline-flex flex-wrap items-center gap-1" data-plm-docs-status="unverified">
+                            <StatusPill tone="warn" title={title}>
+                              未核实
+                            </StatusPill>
+                            <button
+                              type="button"
+                              className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                              data-plm-docs-retry={row.sap}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                retryLinkedDocs();
+                              }}
+                            >
+                              重试
+                            </button>
+                          </div>
+                        );
+                      }
+                    }
+
+                    return <div data-plm-bom-docs-cell={row.sap}>{content}</div>;
+                  },
+                });
+              }
+              if (display.visible('plant')) {
+                ebomColumns.push({
+                  key: 'plant',
+                  label: '工厂 / 工具',
+                  render: ({ row }) => row.plant || row.part?.plants?.[0] || row.part?.tool || '—',
+                });
+              }
+              if (display.visible('diff')) {
+                ebomColumns.push({
+                  key: 'diff',
+                  label: '红线差异 / SAP 状态',
+                  render: ({ row }) =>
+                    row.diff === 'same' ? (
+                      row.part?.sapSyncStatus || '—'
+                    ) : (
+                      <>
+                        <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>
+                          {BOM_DIFF_LABELS[row.diff]}
+                        </StatusPill>
+                        {row.diffTxt && <div className="text-xs text-muted-foreground">{row.diffTxt}</div>}
+                      </>
+                    ),
+                });
+              }
 
               return (
-                <Table
-                  className="rd-ebom"
+                <div
+                  className="rd-ebom-tree"
                   data-plm-table="ebom"
                   data-plm-linked-docs-status={linkedDocsBySap !== undefined ? 'ready' : linkedDocsStatus}
-                  aria-label="SAP EBOM 树表"
                 >
-                  <TableHeader>
-                    <TableRow>
-                      {ebomHeadings.map(([key, label]) => (
-                        <TableHead
-                          key={key}
-                          className={key === 'qty' ? 'rd-ebom-qty-head' : undefined}
-                        >
-                          {label}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody onMouseLeave={() => setHoveredRowKey(null)}>
-                    {visibleBomRows.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={ebomHeadings.length} className="plm-empty">
-                          {!hasActiveBom && rawBomRows.length === 0
-                            ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
-                            : '当前筛选条件下无匹配 EBOM 物料'}
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      visibleBomRows.map(({ row, rowKey, match }, visibleIdx) => {
-                        const part = row.part;
-                        const isCollapsed = !!collapsedMap[rowKey];
-                        const isSelected = selectedSap === row.sap;
-                        const typeCode = (part?.productType ?? '').trim().toUpperCase();
-                        const configuredTypeLabel = typeCode
-                          ? bomResponse?.productTypeLabels?.[typeCode] ?? typeLabels[typeCode]
-                          : undefined;
-                        const categoryDisplay = formatBomCategoryLabel(
-                          part?.category,
-                          part?.productType,
-                          configuredTypeLabel,
-                        );
-                        const outlineNo = outlineByKey.get(rowKey) ?? String(row.lvl);
-                        const directChildCount = directChildCountByKey.get(rowKey) ?? 0;
-                        const guideInfo = visibleTreeGuides[visibleIdx]!;
-                        const hasToggle = Boolean(row.hasChildren && canToggleTreeNodes);
-                        const contentPadLeft =
-                          BOM_TREE_BASE_LEFT + row.lvl * BOM_TREE_INDENT_STEP + (hasToggle ? 0 : 2.5);
-                        const elbowWidth = guideInfo.elbow
-                          ? Math.max(8, contentPadLeft - guideInfo.elbow.left - 1)
-                          : 0;
-                        const partKind = classifyBomPartKind(row);
-                        const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
-                        const rowSap = String(row.sap ?? '').trim();
-                        const docEntry = rowSap ? effectiveLinkedDocs[rowSap] : undefined;
-                        const stepCount = docEntry ? docEntry.files.filter(isStepModelFile).length : 0;
-                        const drawingCount = docEntry ? docEntry.files.length - stepCount : 0;
-                        const signoff = docEntry ? summarizeSignoffStatus(docEntry) : null;
-                        const exLockTooltip = docEntry?.exGuardLocks
-                          .map((lk) => [lk.certNo ? `证书 ${lk.certNo}` : null, lk.reason].filter(Boolean).join(' · '))
-                          .filter(Boolean)
-                          .join('；');
-                        const filesTooltip = docEntry?.files
-                          .map((f) => `${f.fileName} (${f.version} · ${f.lifecycle})`)
-                          .join('\n');
-                        const openPart = () => {
-                          const hasSubBom = Boolean(row.hasChildren || part?.hasBom);
-                          if (part) onSelectPart(part, { hasSubBom });
-                          else onSelectPartSap?.(row.sap, { hasSubBom });
-                        };
-                        const openPartDetailOrDrawer = (event: React.MouseEvent) => {
-                          event.stopPropagation();
-                          if (onOpenPartDetail) onOpenPartDetail(row.sap);
-                          else openPart();
-                        };
-
-                        return (
-                          <TableRow
-                            key={rowKey}
-                            data-selected={isSelected}
-                            data-plm-bom-row={row.sap}
-                            data-plm-diff={row.diff}
-                            data-plm-bom-match={match}
-                            data-plm-outline={outlineNo}
-                            onMouseEnter={() => setHoveredRowKey(rowKey)}
-                            onClick={openPart}
-                          >
-                            <TableCell
-                              className="rd-ebom-tree-cell"
-                              data-plm-tree-cell={row.sap}
-                              style={{ paddingLeft: 0 }}
-                            >
-                              <div className="tree-guides" aria-hidden="true">
-                                {guideInfo.passThroughs.map((pass) => (
-                                  <span
-                                    key={`pass:${pass.depth}`}
-                                    className={`tree-guide-pass${hoveredRowKey === pass.ownerRowKey ? ' is-highlighted' : ''}`}
-                                    data-guide-depth={pass.depth}
-                                    style={{ left: `${pass.left}px` }}
-                                  />
-                                ))}
-                                {guideInfo.elbow && (
-                                  <span
-                                    className={`tree-guide-elbow${
-                                      hoveredRowKey === guideInfo.elbow.ownerRowKey || hoveredRowKey === rowKey
-                                        ? ' is-highlighted'
-                                        : ''
-                                    }`}
-                                    data-guide-elbow-depth={guideInfo.elbow.depth}
-                                    style={{
-                                      left: `${guideInfo.elbow.left}px`,
-                                      width: `${elbowWidth}px`,
-                                    }}
-                                  />
-                                )}
-                                {guideInfo.hasVisibleChildren && guideInfo.stemLeft !== null && (
-                                  <span
-                                    className={`tree-guide-stem${hoveredRowKey === rowKey ? ' is-highlighted' : ''}`}
-                                    data-guide-stem-depth={row.lvl}
-                                    style={{ left: `${guideInfo.stemLeft}px` }}
-                                  />
-                                )}
-                              </div>
-                              <div className="tree-content" style={{ paddingLeft: `${contentPadLeft}px` }}>
-                                {hasToggle && (
-                                  <button
-                                    type="button"
-                                    className="rd-ebom-toggle"
-                                    data-plm-tree-toggle={row.sap}
-                                    aria-label={isCollapsed ? '展开子级' : '收起子级'}
-                                    aria-expanded={!isCollapsed}
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      toggleNode(rowKey);
-                                    }}
-                                  >
-                                    {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                                  </button>
-                                )}
-                                <PartKindMicroIcon kind={partKind} />
-                                <button
-                                  type="button"
-                                  className="rd-ebom-sap rd-part-link"
-                                  data-plm-part-link="sap"
-                                  title={`查看 ${row.sap} 物料详情`}
-                                  onClick={openPartDetailOrDrawer}
-                                >
-                                  {row.sap}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="rd-ebom-node-name rd-part-link"
-                                  data-plm-part-link="name"
-                                  title={part?.name || row.sap}
-                                  onClick={openPartDetailOrDrawer}
-                                >
-                                  {part?.name || row.sap}
-                                </button>
-                                {row.hasChildren && directChildCount > 0 && (
-                                  <span className="rd-ebom-count-pill" data-plm-child-count={directChildCount}>
-                                    {directChildCount} 项
-                                  </span>
-                                )}
-                              </div>
-                            </TableCell>
-                            {display.visible('spec') && (
-                              <TableCell data-plm-bom-category-cell={row.sap}>
-                                <div>{categoryDisplay}</div>
-                                {part?.spec && <div className="text-xs text-muted-foreground">{part.spec}</div>}
-                              </TableCell>
-                            )}
-                            {display.visible('qty') && (
-                              <TableCell className="rd-ebom-qty-cell" data-align="right">
-                                <span className="rd-ebom-qty-num">{row.qty}</span>
-                                {row.unit && <span className="rd-ebom-qty-unit">{row.unit}</span>}
-                              </TableCell>
-                            )}
-                            {display.visible('rev') && <TableCell>{part?.rev || '—'}</TableCell>}
-                            {display.visible('status') && (
-                              <TableCell>
-                                <StatusPill tone={part?.lifecycle === '已停用' ? 'danger' : 'quiet'}>
-                                  {part?.lockLabel || part?.lifecycle || '未知'}
-                                </StatusPill>
-                              </TableCell>
-                            )}
-                            {display.visible('docs') && (
-                              <TableCell data-plm-bom-docs-cell={row.sap}>
-                                {(() => {
-                                  if (!enableLinkedDocs || !rowSap) {
-                                    return <span className="text-xs text-muted-foreground">—</span>;
-                                  }
-                                  const isControlled = linkedDocsBySap !== undefined;
-                                  const isVerified = isControlled
-                                    ? Object.prototype.hasOwnProperty.call(linkedDocsBySap, rowSap)
-                                    : verifiedLinkedDocSaps.has(rowSap);
-
-                                  if (isVerified) {
-                                    if (docEntry && (docEntry.hasActiveExLock || docEntry.files.length > 0 || signoff)) {
-                                      return (
-                                        <div className="flex flex-wrap items-center gap-1" data-plm-docs-status="verified">
-                                          {docEntry.hasActiveExLock && (
-                                            <span data-plm-ex-lock="true">
-                                              <StatusPill
-                                                tone="danger"
-                                                title={exLockTooltip || '存在生效中的防爆/禁替锁定'}
-                                              >
-                                                <Lock size={11} aria-hidden="true" />
-                                                <span>防爆禁替锁定</span>
-                                              </StatusPill>
-                                            </span>
-                                          )}
-                                          {docEntry.files.length > 0 && (
-                                            <button
-                                              type="button"
-                                              className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
-                                              data-plm-linked-docs={row.sap}
-                                              title={filesTooltip || undefined}
-                                              onClick={(event) => {
-                                                event.stopPropagation();
-                                                if (onOpenLinkedDoc) onOpenLinkedDoc(row.sap, docEntry);
-                                                else openPart();
-                                              }}
-                                            >
-                                              <FileText size={11} aria-hidden="true" />
-                                              <span>
-                                                {[
-                                                  stepCount > 0 ? `STEP ${stepCount}` : null,
-                                                  drawingCount > 0 ? `图纸 ${drawingCount}` : null,
-                                                ]
-                                                  .filter(Boolean)
-                                                  .join(' / ')}
-                                              </span>
-                                            </button>
-                                          )}
-                                          {signoff && (
-                                            <span data-plm-signoff-status={signoff.key}>
-                                              <StatusPill tone={signoff.tone}>
-                                                {signoff.label}
-                                              </StatusPill>
-                                            </span>
-                                          )}
-                                        </div>
-                                      );
-                                    }
-                                    return (
-                                      <span className="text-xs text-muted-foreground" data-plm-docs-status="verified">
-                                        —
-                                      </span>
-                                    );
-                                  }
-
-                                  if (isControlled) {
-                                    return <span className="text-xs text-muted-foreground">—</span>;
-                                  }
-
-                                  if (linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle') {
-                                    return (
-                                      <span className="text-xs text-muted-foreground" data-plm-docs-status="loading">
-                                        加载中…
-                                      </span>
-                                    );
-                                  }
-
-                                  if (forbiddenLinkedDocSaps.has(rowSap) || linkedDocsStatus === 'forbidden') {
-                                    return (
-                                      <span data-plm-docs-status="forbidden">
-                                        <StatusPill
-                                          tone="warn"
-                                          title={linkedDocsError || '当前角色无权查看受控图档与合规锁'}
-                                        >
-                                          无权查看
-                                        </StatusPill>
-                                      </span>
-                                    );
-                                  }
-
-                                  if (failedLinkedDocSaps.has(rowSap) || linkedDocsStatus === 'error' || linkedDocsStatus === 'partial') {
-                                    return (
-                                      <div className="inline-flex flex-wrap items-center gap-1" data-plm-docs-status="unverified">
-                                        <StatusPill
-                                          tone="warn"
-                                          title={linkedDocsError || '受控图档与合规锁核实未完成，请重试'}
-                                        >
-                                          未核实
-                                        </StatusPill>
-                                        <button
-                                          type="button"
-                                          className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
-                                          data-plm-docs-retry={row.sap}
-                                          onClick={(event) => {
-                                            event.stopPropagation();
-                                            retryLinkedDocs();
-                                          }}
-                                        >
-                                          重试
-                                        </button>
-                                      </div>
-                                    );
-                                  }
-
-                                  return (
-                                    <div className="inline-flex flex-wrap items-center gap-1" data-plm-docs-status="unverified">
-                                      <StatusPill tone="warn" title="受控图档与合规锁未核实">
-                                        未核实
-                                      </StatusPill>
-                                      <button
-                                        type="button"
-                                        className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
-                                        data-plm-docs-retry={row.sap}
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          retryLinkedDocs();
-                                        }}
-                                      >
-                                        重试
-                                      </button>
-                                    </div>
-                                  );
-                                })()}
-                              </TableCell>
-                            )}
-                            {display.visible('plant') && <TableCell>{plantOrTool}</TableCell>}
-                            {display.visible('diff') && (
-                              <TableCell>
-                                {row.diff === 'same' ? part?.sapSyncStatus || '—' : (
-                                  <>
-                                    <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>
-                                      {BOM_DIFF_LABELS[row.diff]}
-                                    </StatusPill>
-                                    <div className="text-xs text-muted-foreground">{row.diffTxt}</div>
-                                  </>
-                                )}
-                              </TableCell>
-                            )}
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
+                  {hierarchyNodes.length === 0 ? (
+                    <div className="plm-empty">
+                      {!hasActiveBom && rawBomRows.length === 0
+                        ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
+                        : '当前筛选条件下无匹配 EBOM 物料'}
+                    </div>
+                  ) : (
+                    <HierarchyTreeTable
+                      key={`${bomResetKey}:${isBomFiltering ? 'filtered' : 'browse'}`}
+                      aria-label="SAP EBOM 树表"
+                      firstColumnLabel="BOM 结构与物料"
+                      nodes={hierarchyNodes}
+                      columns={ebomColumns}
+                      density="compact"
+                      showCounts
+                      showModeToggle
+                      defaultExpandedLevel={Infinity}
+                      selectedId={selectedNodeId}
+                      onSelect={(node) => openPartForRow(node.data.row)}
+                    />
+                  )}
+                </div>
               );
             })()}
           </>

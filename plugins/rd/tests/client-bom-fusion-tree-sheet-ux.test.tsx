@@ -3,13 +3,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { PlmBomEnrichedRow, PlmBomResponse, PlmPart } from '../src/shared/plm/index.js';
-import {
-  BOM_TREE_BASE_LEFT,
-  BOM_TREE_INDENT_STEP,
-  bomTreeGuideX,
-  computeBomOutlineNumbers,
-  PlmBomTree,
-} from '../src/client/plm/PlmBomTree';
+import { PlmBomTree } from '../src/client/plm/PlmBomTree';
 import { PlmPartsMasterTable } from '../src/client/plm/PlmBomTables';
 import { formatBomCategoryLabel } from '../src/client/plm/plmClientTypes';
 import { DetailSheet } from '../src/client/components/DetailSheet';
@@ -138,9 +132,8 @@ function makeMultiLevelBom(): PlmBomResponse {
 }
 
 describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigation', () => {
-  it('omits outline column by default while rendering 1级/2级 controls, 0px zero-offset guides, parent/child indentation, and deduplicated SAP categories', () => {
+  it('renders shared HierarchyTreeTable with level controls, hierarchy/flat mode toggle, child counts, deduplicated SAP categories, and hyperlink navigation', () => {
     const bomRes = makeMultiLevelBom();
-    expect(computeBomOutlineNumbers(bomRes.rows)).toEqual(['0', '1', '1.1', '1.2', '1.2.1', '2']);
     expect(formatBomCategoryLabel('9003', '9003', 'PCBA与屏蔽箱半成品')).toBe('9003 PCBA与屏蔽箱半成品');
     expect(formatBomCategoryLabel('9005', '9005', '电子元器件')).toBe('9005 电子元器件');
     expect(formatBomCategoryLabel('结构件', 'HALB', '自制半成品')).toBe('结构件 · HALB 自制半成品');
@@ -164,37 +157,26 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
       />,
     );
 
-    // 1. Default headers omit pure outline column ("大纲" / "大纲号")
-    const headerTexts = Array.from(container.querySelectorAll('table[data-plm-table="ebom"] thead th')).map(
+    // 1. Renders shared HierarchyTreeTable inside [data-plm-table="ebom"] and omits outline column
+    const ebomWrap = container.querySelector<HTMLElement>('[data-plm-table="ebom"]')!;
+    expect(ebomWrap).toBeTruthy();
+    expect(ebomWrap.querySelector('[data-slot="hierarchy-tree-table"]')).toBeTruthy();
+    const headerTexts = Array.from(ebomWrap.querySelectorAll('thead th')).map(
       (th) => th.textContent?.trim(),
     );
     expect(headerTexts).not.toContain('大纲');
     expect(headerTexts).not.toContain('大纲号');
-    expect(container.querySelectorAll('[data-plm-outline-cell]')).toHaveLength(0);
+    expect(headerTexts).toContain('BOM 结构与物料');
 
-    // 2. Zero-offset geometry iron rule: tree cell paddingLeft === 0px, stem/elbow aligned with baseLeft + level*22 + 9.5
-    const rootTreeCell = container.querySelector<HTMLElement>('[data-plm-tree-cell="100-0001"]')!;
-    expect(rootTreeCell.style.paddingLeft).toBe('0px');
-    const rootStem = rootTreeCell.querySelector<HTMLElement>('.tree-guide-stem')!;
-    expect(rootStem.style.left).toBe(`${bomTreeGuideX(0)}px`);
-    expect(bomTreeGuideX(0)).toBe(BOM_TREE_BASE_LEFT + 9.5);
+    // 2. Hierarchy levels & child count badges rendered by HierarchyTreeTable
+    const rootRow = container.querySelector('[data-plm-bom-row="100-0001"]')!.closest('tr')!;
+    const sub1Row = container.querySelector('[data-plm-bom-row="200-0010"]')!.closest('tr')!;
+    expect(rootRow.getAttribute('aria-level')).toBe('1');
+    expect(sub1Row.getAttribute('aria-level')).toBe('2');
+    expect(rootRow.querySelector('.sw-rc-tree-count')?.textContent?.trim()).toBe('2');
+    expect(sub1Row.querySelector('.sw-rc-tree-count')?.textContent?.trim()).toBe('2');
 
-    const sub1TreeCell = container.querySelector<HTMLElement>('[data-plm-tree-cell="200-0010"]')!;
-    const sub1Stem = sub1TreeCell.querySelector<HTMLElement>('.tree-guide-stem')!;
-    const sub1Elbow = sub1TreeCell.querySelector<HTMLElement>('.tree-guide-elbow')!;
-    expect(sub1Stem.style.left).toBe(`${BOM_TREE_BASE_LEFT + 1 * BOM_TREE_INDENT_STEP + 9.5}px`);
-    expect(sub1Elbow.style.left).toBe(`${BOM_TREE_BASE_LEFT + 0 * BOM_TREE_INDENT_STEP + 9.5}px`);
-    const rootPad = parseFloat(rootTreeCell.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
-    const sub1Pad = parseFloat(sub1TreeCell.querySelector<HTMLElement>('.tree-content')!.style.paddingLeft);
-    expect(sub1Pad).toBeGreaterThan(rootPad);
-
-    // 3. Sub-assembly child count pills
-    const rootCountPill = rootTreeCell.querySelector<HTMLElement>('[data-plm-child-count]')!;
-    expect(rootCountPill.textContent?.trim()).toBe('2 项');
-    const sub1CountPill = sub1TreeCell.querySelector<HTMLElement>('[data-plm-child-count]')!;
-    expect(sub1CountPill.textContent?.trim()).toBe('2 项');
-
-    // 4. Deduplicated SAP category labels (no "9003 · 9003 自定义物料")
+    // 3. Deduplicated SAP category labels (no "9003 · 9003 自定义物料")
     const sub1Cat = container.querySelector<HTMLElement>('[data-plm-bom-category-cell="200-0010"]')!;
     expect(sub1Cat.textContent).toContain('9003 PCBA与屏蔽箱半成品');
     expect(sub1Cat.textContent).not.toContain('9003 · 9003');
@@ -204,36 +186,27 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
     expect(leaf11Cat.textContent).toContain('9005 电子元器件');
     expect(leaf11Cat.textContent).not.toContain('9005 · 9005');
 
-    // 5. Level 1 / Level 2 / Expand All / Collapse All buttons
-    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="1"]')!);
+    // 4. Built-in HierarchyTreeTable level controls (收至一级 / 收至二级 / 展开全部) and flat mode toggle
+    fireEvent.click(screen.getByRole('button', { name: '收至一级' }));
     expect(
-      Array.from(container.querySelectorAll<HTMLElement>('tr[data-plm-bom-row]')).map((el) => el.dataset.plmBomRow),
+      Array.from(container.querySelectorAll<HTMLElement>('[data-plm-bom-row]')).map((el) => el.dataset.plmBomRow),
+    ).toEqual(['100-0001']);
+
+    fireEvent.click(screen.getByRole('button', { name: '收至二级' }));
+    expect(
+      Array.from(container.querySelectorAll<HTMLElement>('[data-plm-bom-row]')).map((el) => el.dataset.plmBomRow),
     ).toEqual(['100-0001', '200-0010', '400-0020']);
 
-    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="2"]')!);
-    expect(
-      Array.from(container.querySelectorAll<HTMLElement>('tr[data-plm-bom-row]')).map((el) => el.dataset.plmBomRow),
-    ).toEqual(['100-0001', '200-0010', '300-0101', '200-0012', '400-0020']);
+    fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
+    expect(container.querySelectorAll('[data-plm-bom-row]')).toHaveLength(6);
 
-    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="all"]')!);
-    expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(6);
-
-    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="0"]')!);
-    expect(container.querySelectorAll('tr[data-plm-bom-row]')).toHaveLength(1);
-
-    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-expand-level="all"]')!);
-
-    // 6. Hyperlink navigation: click SAP / name -> onOpenPartDetail (not drawer); click row elsewhere -> onSelectPart (drawer)
-    const sub1Row = container.querySelector<HTMLTableRowElement>('tr[data-plm-bom-row="200-0010"]')!;
-    fireEvent.click(sub1Row.querySelector<HTMLButtonElement>('[data-plm-part-link="sap"]')!);
+    // 5. Hyperlink navigation: click SAP -> onOpenPartDetail (not drawer); click row elsewhere -> onSelectPart (drawer)
+    const activeSub1Row = container.querySelector('[data-plm-bom-row="200-0010"]')!.closest('tr')!;
+    fireEvent.click(activeSub1Row.querySelector<HTMLButtonElement>('[data-plm-part-link="sap"]')!);
     expect(onOpenPartDetail).toHaveBeenCalledWith('200-0010');
     expect(onSelectPart).not.toHaveBeenCalled();
 
-    fireEvent.click(sub1Row.querySelector<HTMLButtonElement>('[data-plm-part-link="name"]')!);
-    expect(onOpenPartDetail).toHaveBeenCalledTimes(2);
-    expect(onSelectPart).not.toHaveBeenCalled();
-
-    fireEvent.click(sub1Row.querySelector<HTMLElement>('[data-plm-bom-category-cell="200-0010"]')!);
+    fireEvent.click(activeSub1Row.querySelector<HTMLElement>('[data-plm-bom-category-cell="200-0010"]')!);
     expect(onSelectPart).toHaveBeenCalledTimes(1);
     expect(onSelectPart.mock.calls[0]?.[0]?.sap).toBe('200-0010');
   });
