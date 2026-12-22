@@ -12,10 +12,11 @@ import {
   TableHeader,
   TableRow,
   Textarea,
-  WorkbenchDataTableToolbar,
+  WorkbenchDataCard,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
 } from '@soundworkbench/workbench-kit/patterns';
+import { FilterBar } from '@soundworkbench/workbench-kit';
 import { ChevronDown, ChevronRight, Lock, Plus, Trash2 } from 'lucide-react';
 import {
   IPD_REQ_LAYERS,
@@ -246,9 +247,13 @@ export function RequirementsView({
     [visibleFlat],
   );
 
-  const hasActiveFilters = Boolean(
-    query.trim() || layerFilter.length || sourceFilter.length || priorityFilter.length || statusFilter.length || (!projectId && projectFilter.length),
-  );
+  const activeCount =
+    Number(Boolean(query.trim())) +
+    layerFilter.length +
+    sourceFilter.length +
+    priorityFilter.length +
+    statusFilter.length +
+    (projectId ? 0 : projectFilter.length);
 
   const resetFilters = () => {
     setQuery('');
@@ -428,75 +433,79 @@ export function RequirementsView({
 
       {errorMsg && <Alert variant="destructive" onRetry={loadList}>{errorMsg}</Alert>}
 
-      <div className="rd-ledger-card">
-        <WorkbenchDataTableToolbar
-          search={{
-            'aria-label': '搜索需求',
-            placeholder: '搜索需求编号、标题或负责人…',
-            value: query,
-            onChange: (e) => setQuery(e.target.value),
-          }}
-          actions={embedded && !readOnly ? (
-            <Button className="cs-btn--primary" data-action="new-requirement" onClick={openCreate}>
-              <Plus size={14} aria-hidden />
-              新建需求
-            </Button>
-          ) : undefined}
-          filters={
-            <>
-              <WorkbenchFacetedFilter
-                title="层级"
-                value={layerFilter}
-                onChange={setLayerFilter}
-                options={IPD_REQ_LAYERS.map((value) => ({
-                  value,
-                  label: IPD_REQ_LAYER_LABELS[value],
-                  count: allItems.filter((r) => r.reqLayer === value).length,
-                }))}
-              />
-              <WorkbenchFacetedFilter
-                title="来源"
-                value={sourceFilter}
-                onChange={setSourceFilter}
-                options={IPD_REQ_SOURCES.map((value) => ({
-                  value,
-                  label: value,
-                  count: allItems.filter((r) => r.source === value).length,
-                }))}
-              />
-              <WorkbenchFacetedFilter
-                title="优先级"
-                value={priorityFilter}
-                onChange={setPriorityFilter}
-                options={IPD_REQ_PRIORITIES.map((value) => ({
-                  value,
-                  label: value,
-                  count: allItems.filter((r) => r.priority === value).length,
-                }))}
-              />
-              <WorkbenchFacetedFilter
-                title="状态"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={IPD_REQ_STATUSES.map((value) => ({
-                  value,
-                  label: requirementStatusLabel(value),
-                  count: allItems.filter((r) => r.status === value).length,
-                }))}
-              />
-              {!projectId && projectFacetOptions.length > 0 && (
-                <WorkbenchFacetedFilter
-                  title="项目"
-                  value={projectFilter}
-                  onChange={setProjectFilter}
-                  options={projectFacetOptions}
-                />
-              )}
-            </>
-          }
-          hasActiveFilters={hasActiveFilters}
-          onReset={resetFilters}
-        />
+      <WorkbenchDataCard
+        className="rd-ledger-card"
+        toolbar={
+          <div className="rd-filterbar-row">
+            <FilterBar
+              search={query}
+              searchLabel="搜索需求"
+              placeholder="搜索需求编号、标题或负责人…"
+              onSearchChange={setQuery}
+              filters={
+                <>
+                  <WorkbenchFacetedFilter
+                    title="层级"
+                    value={layerFilter}
+                    onChange={setLayerFilter}
+                    options={IPD_REQ_LAYERS.map((value) => ({
+                      value,
+                      label: IPD_REQ_LAYER_LABELS[value],
+                      count: allItems.filter((r) => r.reqLayer === value).length,
+                    }))}
+                  />
+                  <WorkbenchFacetedFilter
+                    title="来源"
+                    value={sourceFilter}
+                    onChange={setSourceFilter}
+                    options={IPD_REQ_SOURCES.map((value) => ({
+                      value,
+                      label: value,
+                      count: allItems.filter((r) => r.source === value).length,
+                    }))}
+                  />
+                  <WorkbenchFacetedFilter
+                    title="优先级"
+                    value={priorityFilter}
+                    onChange={setPriorityFilter}
+                    options={IPD_REQ_PRIORITIES.map((value) => ({
+                      value,
+                      label: value,
+                      count: allItems.filter((r) => r.priority === value).length,
+                    }))}
+                  />
+                  <WorkbenchFacetedFilter
+                    title="状态"
+                    value={statusFilter}
+                    onChange={setStatusFilter}
+                    options={IPD_REQ_STATUSES.map((value) => ({
+                      value,
+                      label: requirementStatusLabel(value),
+                      count: allItems.filter((r) => r.status === value).length,
+                    }))}
+                  />
+                  {!projectId && projectFacetOptions.length > 0 && (
+                    <WorkbenchFacetedFilter
+                      title="项目"
+                      value={projectFilter}
+                      onChange={setProjectFilter}
+                      options={projectFacetOptions}
+                    />
+                  )}
+                </>
+              }
+              activeCount={activeCount}
+              onReset={resetFilters}
+            />
+            {embedded && !readOnly ? (
+              <Button className="cs-btn--primary" data-action="new-requirement" onClick={openCreate}>
+                <Plus size={14} aria-hidden />
+                新建需求
+              </Button>
+            ) : null}
+          </div>
+        }
+      >
 
         <div className="rd-ledger-table-wrap">
           <Table className="rd-ledger-table" aria-label="需求列表">
@@ -579,7 +588,7 @@ export function RequirementsView({
           summary={`共 ${filteredItems.length} 条需求${selectedIds.size > 0 ? ` · 已选 ${selectedIds.size} 条` : ''}`}
           pagination={pagination}
         />
-      </div>
+      </WorkbenchDataCard>
 
       <RightDrawer
         open={drawerOpen}
