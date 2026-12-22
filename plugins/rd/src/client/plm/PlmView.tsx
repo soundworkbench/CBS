@@ -40,10 +40,17 @@ export type { PlmTabKey };
 export const PLM_PARTS_TAB_LABELS = {
   master: '物料台账',
   selector: '器件选型',
+  governance: '数据治理',
+} as const;
+
+export const PLM_PARTS_GOVERNANCE_TAB_LABELS = {
   cleansing: '规格清洗',
   normalization: '归一优选',
   deadstock: '呆滞治理',
 } as const;
+
+export type PlmPartsTopTabKey = keyof typeof PLM_PARTS_TAB_LABELS;
+export type PlmPartsGovernanceTabKey = keyof typeof PLM_PARTS_GOVERNANCE_TAB_LABELS;
 
 export interface PlmViewProps {
   apiClient?: APIClientLike | null;
@@ -122,8 +129,8 @@ export function PlmView({
   const refreshPartDetail = useCallback((sap: string) => {
     if (sap === partSapCode) setPartDetailRevision((revision) => revision + 1);
   }, [partSapCode]);
-  const [partsMode, setPartsMode] = useState<keyof typeof PLM_PARTS_TAB_LABELS>('master');
-  const optimization = partsMode === 'normalization' || partsMode === 'deadstock';
+  const [partsTopTab, setPartsTopTab] = useState<PlmPartsTopTabKey>('master');
+  const [governanceSubTab, setGovernanceSubTab] = useState<PlmPartsGovernanceTabKey>('cleansing');
   const [comparedParts, setComparedParts] = useState<SelectablePart[]>([]);
   const [facetTypeLabels, setFacetTypeLabels] = useState<Record<string, string | undefined>>({});
   const handleProductTypeLabelsChange = useCallback((labels: Record<string, string | undefined>) => {
@@ -136,7 +143,10 @@ export function PlmView({
     });
   }, []);
   const partApi = useMemo(() => createPartSelectorApi(apiClient ?? undefined), [apiClient]);
-  const selectorOpen = (initialTab === 'parts' && initialSubTab === 'selector') || partsMode === 'selector';
+  const selectorOpen = (initialTab === 'parts' && initialSubTab === 'selector') || partsTopTab === 'selector';
+  const activeTopTab: PlmPartsTopTabKey = selectorOpen ? 'selector' : partsTopTab;
+  const activePartsMode = activeTopTab === 'governance' ? governanceSubTab : activeTopTab;
+  const optimization = activePartsMode === 'normalization' || activePartsMode === 'deadstock';
   const keepSelector = Boolean(partSapCode && partDetailOrigin === 'selector');
   const keepLedger = Boolean(partSapCode && partDetailOrigin === 'ledger');
   const contentRef = useRef<HTMLElement>(null);
@@ -353,10 +363,10 @@ export function PlmView({
         )}
 
         {ws.tab === 'parts' && !partSapCode && (
-          <div style={{ marginBottom: 16 }}>
+          <div style={{ marginBottom: activeTopTab === 'governance' ? 12 : 16 }}>
             <TabList className="sw-tabs" data-variant="pill" aria-label="物料视图">
-              {(Object.keys(PLM_PARTS_TAB_LABELS) as (keyof typeof PLM_PARTS_TAB_LABELS)[]).map((mode) => {
-                const active = mode === (selectorOpen ? 'selector' : partsMode);
+              {(Object.keys(PLM_PARTS_TAB_LABELS) as PlmPartsTopTabKey[]).map((mode) => {
+                const active = mode === activeTopTab;
                 return (
                   <button key={mode} type="button" role="tab"
                     aria-selected={active} data-state={active ? 'active' : 'inactive'}
@@ -367,11 +377,54 @@ export function PlmView({
                         onShowParts('selector');
                         return;
                       }
-                      setPartsMode(mode);
+                      setPartsTopTab(mode);
                       onShowParts?.('ledger');
                     }}
                   >
                     {PLM_PARTS_TAB_LABELS[mode]}
+                  </button>
+                );
+              })}
+            </TabList>
+          </div>
+        )}
+
+        {ws.tab === 'parts' && !partSapCode && activeTopTab === 'governance' && (
+          <div
+            data-plm-governance-bar="true"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap',
+              marginBottom: 16,
+              paddingBottom: 12,
+              borderBottom: '1px solid var(--border)',
+            }}
+          >
+            <TabList
+              className="sw-tabs"
+              data-variant="pill"
+              data-plm-governance-tabs="true"
+              aria-label="数据治理视图"
+            >
+              {(Object.keys(PLM_PARTS_GOVERNANCE_TAB_LABELS) as PlmPartsGovernanceTabKey[]).map((subMode) => {
+                const active = subMode === governanceSubTab;
+                return (
+                  <button
+                    key={subMode}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    data-plm-governance-tab={subMode}
+                    data-state={active ? 'active' : 'inactive'}
+                    onClick={() => {
+                      ws.setActiveDrawer(null);
+                      onOpenDrawer(null, true);
+                      setGovernanceSubTab(subMode);
+                    }}
+                  >
+                    {PLM_PARTS_GOVERNANCE_TAB_LABELS[subMode]}
                   </button>
                 );
               })}
@@ -384,7 +437,7 @@ export function PlmView({
             sapCode={partSapCode}
             api={partApi}
             comparison={{ parts: comparedParts, onChange: setComparedParts }}
-            backLabel={partDetailOrigin === 'selector' ? '返回器件选型' : '返回物料台账'}
+            backLabel={partDetailOrigin === 'selector' ? '返回器件选型' : activeTopTab === 'governance' ? '返回数据治理' : '返回物料台账'}
             onBack={onBackFromPartDetail}
             onOpenPart={onOpenPartDetail ? openPartDetail : undefined}
             onStartReplacement={(part) => onShowParts?.('selector', part.sapCode)}
@@ -420,7 +473,7 @@ export function PlmView({
         )}
 
         {ws.tab === 'parts' && !partSapCode && !selectorOpen && optimization &&
-          <OptimizationPanel mode={partsMode} client={apiClient} />}
+          <OptimizationPanel mode={activePartsMode as 'normalization' | 'deadstock'} client={apiClient} />}
         {ws.tab === 'bom' && !canViewBom && <div className="plm-empty">当前角色无权查看工程 BOM</div>}
         {((ws.tab === 'bom' && canViewBom) || (ws.tab === 'parts' && !optimization && (keepLedger || (!partSapCode && !selectorOpen)))) && (
           <div ref={ledgerRef} hidden={keepLedger}>
@@ -441,9 +494,9 @@ export function PlmView({
               onChangeViewMode={(mode) => ws.setTab(mode === 'parts' ? 'parts' : 'bom')}
               onSelectBom={ws.handleSelectBom}
               onSelectPart={ws.openPartDrawer}
-              key={ws.tab === 'parts' ? partsMode : 'bom'}
+              key={ws.tab === 'parts' ? activePartsMode : 'bom'}
               apiClient={apiClient}
-              cleansingMode={partsMode === 'cleansing'}
+              cleansingMode={activePartsMode === 'cleansing'}
               onOpenPartDetail={onOpenPartDetail ? openPartDetail : undefined}
               onSelectPartSap={ws.openPartSapDrawer}
               onOpenBaselineFreeze={canWrite ? () => ws.setActiveDrawer({ kind: 'baseline', mode: 'freeze' }) : undefined}

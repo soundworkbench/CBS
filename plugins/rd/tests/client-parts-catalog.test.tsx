@@ -488,17 +488,22 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     expect(await screen.findByText('SAP-R0402-10K')).toBeTruthy();
   });
 
-  it('merges 物料主数据 and 参数化选型 in PlmView with zero duplicate entry and keeps all 5 tabs', async () => {
-    render(<PlmView initialTab="parts" onOpenDrawer={vi.fn()} />);
+  it('merges 物料主数据 and 参数化选型 in PlmView with zero duplicate entry, 3 top-level tabs and governance sub-tabs', async () => {
+    const { container } = render(<PlmView initialTab="parts" onOpenDrawer={vi.fn()} />);
     expect(await screen.findByText('SAP-R0402-10K')).toBeTruthy();
 
     // No duplicate '参数化选型' button or legacy PlmPartsSubBar
     expect(screen.queryByRole('button', { name: '参数化选型' })).toBeNull();
     expect(document.querySelector('[data-plm-parts-subbar]')).toBeNull();
 
-    // All 5 tabs preserved
-    for (const label of ['物料台账', '器件选型', '规格清洗', '归一优选', '呆滞治理']) {
-      expect(screen.getByRole('tab', { name: label })).toBeTruthy();
-    }
+    // Strictly 3 top-level tabs (<= 4)
+    const topTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[aria-label="物料视图"] [role="tab"]'));
+    expect(topTabs.map((t) => t.textContent?.trim())).toEqual(['物料台账', '器件选型', '数据治理']);
+
+    // Entering 数据治理 exposes 3 secondary governance tabs with 规格清洗 active by default
+    fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
+    const govTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-plm-governance-tabs] [role="tab"]'));
+    expect(govTabs.map((t) => t.textContent?.trim())).toEqual(['规格清洗', '归一优选', '呆滞治理']);
+    expect(govTabs[0]?.getAttribute('aria-selected')).toBe('true');
   });
 });

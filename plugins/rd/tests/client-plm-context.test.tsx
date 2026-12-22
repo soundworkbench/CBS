@@ -411,12 +411,36 @@ describe('baseline drawer scope and response order', () => {
 });
 
 describe('material tabs', () => {
+  it('renders strictly 3 top-level material tabs and nests governance workflows under 数据治理', async () => {
+    window.history.replaceState(null, '', '/rd/plm#plm/parts');
+    const { container } = render(<RoutedPlm />);
+    const topTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[aria-label="物料视图"] [role="tab"]'));
+    expect(topTabs.map((t) => t.textContent?.trim())).toEqual(['物料台账', '器件选型', '数据治理']);
+    expect(topTabs.length).toBeLessThanOrEqual(4);
+    expect(container.querySelector('[data-plm-governance-tabs]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
+    const govTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-plm-governance-tabs] [role="tab"]'));
+    expect(govTabs.map((t) => t.textContent?.trim())).toEqual(['规格清洗', '归一优选', '呆滞治理']);
+    expect(govTabs[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('button', { name: /清洗状态/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: '归一优选' }));
+    expect(await screen.findByText('normalization')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: '呆滞治理' }));
+    expect(await screen.findByText('deadstock')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: '规格清洗' }));
+    expect(await screen.findByRole('button', { name: /清洗状态/ })).toBeTruthy();
+  });
+
   it.each([
-    ['物料台账', () => screen.findByRole('searchbox', { name: '搜索物料主数据' })],
-    ['规格清洗', () => screen.findByRole('button', { name: /清洗状态/ })],
-    ['归一优选', () => screen.findByText('normalization')],
-    ['呆滞治理', () => screen.findByText('deadstock')],
-  ] as const)('opens the selector and switches back to %s on the ledger route', async (label, findView) => {
+    ['物料台账', undefined, () => screen.findByRole('searchbox', { name: '搜索物料主数据' })],
+    ['数据治理', '规格清洗', () => screen.findByRole('button', { name: /清洗状态/ })],
+    ['数据治理', '归一优选', () => screen.findByText('normalization')],
+    ['数据治理', '呆滞治理', () => screen.findByText('deadstock')],
+  ] as const)('opens the selector and switches back to %s (%s) on the ledger route', async (topLabel, subLabel, findView) => {
     window.history.replaceState(null, '', '/rd/plm#plm/parts');
     render(<RoutedPlm />);
     const selectorTab = screen.getByRole('tab', { name: '器件选型' });
@@ -427,12 +451,17 @@ describe('material tabs', () => {
     expect(selectorTab.dataset.state).toBe('active');
     expect(screen.getByRole('tab', { name: '物料台账' }).getAttribute('aria-selected')).toBe('false');
 
-    const destination = screen.getByRole('tab', { name: label });
+    const destination = screen.getByRole('tab', { name: topLabel });
     fireEvent.click(destination);
     expect(window.location.hash).toBe('#plm/parts');
     expect(destination.getAttribute('aria-selected')).toBe('true');
     expect(selectorTab.dataset.state).toBe('inactive');
     expect(screen.queryByRole('searchbox', { name: '型号、参数或器件类型' })).toBeNull();
+    if (subLabel) {
+      const subTab = screen.getByRole('tab', { name: subLabel });
+      fireEvent.click(subTab);
+      expect(subTab.getAttribute('aria-selected')).toBe('true');
+    }
     expect(await findView()).toBeTruthy();
   });
 
@@ -440,8 +469,23 @@ describe('material tabs', () => {
     render(<PlmView initialTab="parts" onOpenDrawer={closeDrawer} />);
     fireEvent.click(screen.getByRole('tab', { name: '器件选型' }));
     expect(await screen.findByRole('searchbox', { name: '型号、参数或器件类型' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
+    expect(await screen.findByRole('button', { name: /清洗状态/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '物料台账' }));
     expect(await screen.findByRole('searchbox', { name: '搜索物料主数据' })).toBeTruthy();
+  });
+
+  it('returns to 数据治理 cleansing view when opening and closing part detail from governance', async () => {
+    window.history.replaceState(null, '', '/rd/plm#plm/parts');
+    render(<RoutedPlm />);
+    fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
+    await screen.findByRole('button', { name: /清洗状态/ });
+    fireEvent.click(screen.getByRole('button', { name: part.sap }));
+    expect(await screen.findByRole('heading', { name: part.name })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回数据治理' }));
+    expect(await screen.findByRole('button', { name: /清洗状态/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '数据治理' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: '规格清洗' }).getAttribute('aria-selected')).toBe('true');
   });
 });
 
@@ -450,7 +494,7 @@ describe('material type filter', () => {
     HTMLElement.prototype.scrollIntoView ??= vi.fn();
     window.history.replaceState(null, '', '/rd/plm#plm/parts');
     render(<RoutedPlm />);
-    fireEvent.click(screen.getByRole('tab', { name: '规格清洗' }));
+    fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
     await screen.findByText(part.name);
     fireEvent.click(screen.getByRole('button', { name: '物料类型' }));
   }
@@ -516,7 +560,7 @@ describe('part detail history', () => {
       expect.objectContaining({ productType: 'ROH,FERT', page: 1 }),
       expect.any(Object),
     ));
-    fireEvent.click(screen.getByRole('tab', { name: '规格清洗' }));
+    fireEvent.click(screen.getByRole('tab', { name: '数据治理' }));
     await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
       cleansingStatus: 'review,pending',
       excludeProductTypes: NON_CLEANSABLE_PRODUCT_TYPES.join(','),
