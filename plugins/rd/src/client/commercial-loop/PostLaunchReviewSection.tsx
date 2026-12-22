@@ -1,29 +1,15 @@
 import { Alert, Button, StatusPill, Table, Textarea, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ClipboardCheck, GitBranch, Lock, Plus, RotateCcw } from 'lucide-react';
 import {
-  PLR_REVIEW_WINDOWS,
-  type BusinessCaseRecord,
-  type PlrReviewWindow,
-  type PostLaunchReviewCreateInput,
-  type PostLaunchReviewRecord,
+  PLR_REVIEW_WINDOWS, type BusinessCaseRecord, type PlrReviewWindow,
+  type PostLaunchReviewCreateInput, type PostLaunchReviewRecord,
 } from '../../shared/commercial-loop/index';
 import type { RdMetricGapActionRecord } from '../../shared/product-workbench/index';
 import {
-  CL_TOKENS,
-  formatMoneyK,
-  formatPct,
-  inputStyle,
-  mutedBoxStyle,
-  numericTdStyle,
-  numericThStyle,
-  PLR_VERDICT_LABELS,
-  PLR_WINDOW_LABELS,
-  tableStyle,
-  tdStyle,
-  textareaStyle,
-  thStyle,
+  CL_TOKENS, formatMoneyK, formatPct, inputStyle, mutedBoxStyle, numericTdStyle, numericThStyle,
+  PLR_VERDICT_LABELS, PLR_WINDOW_LABELS, tableStyle, tdStyle, textareaStyle, thStyle,
 } from './styles';
 
 export interface PlrGapConvertRequest {
@@ -60,11 +46,18 @@ export interface PlrGapReopenResponse {
   verificationRound: number;
 }
 
+export type PlrSubmitResult = boolean | void | { ok: boolean; saved?: boolean; refreshed?: boolean };
+function isPlrSaveSucceeded(res: PlrSubmitResult): boolean {
+  if (typeof res === 'boolean') return res;
+  if (res && typeof res === 'object') return res.ok || Boolean(res.saved);
+  return true;
+}
+
 export interface PostLaunchReviewSectionProps {
   items: PostLaunchReviewRecord[];
   businessCases: BusinessCaseRecord[];
   busy: boolean;
-  onCreate: (input: PostLaunchReviewCreateInput) => Promise<void>;
+  onCreate: (input: PostLaunchReviewCreateInput) => Promise<PlrSubmitResult>;
   canWrite?: boolean;
   canViewBusinessFinancials?: boolean;
   gapActions?: RdMetricGapActionRecord[];
@@ -137,6 +130,17 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
   const [gapMetaById, setGapMetaById] = useState<Record<number, GapDisplayMeta>>({});
   const [loopBusy, setLoopBusy] = useState(false);
   const [loopMessage, setLoopMessage] = useState<string | null>(null);
+  const projectIdInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!busy && pendingFocusRef.current) {
+      const target = pendingFocusRef.current;
+      pendingFocusRef.current = null;
+      if (target.isConnected && !target.hasAttribute('disabled')) target.focus();
+      else projectIdInputRef.current?.focus();
+    }
+  }, [busy]);
 
   const mergedGapActions = React.useMemo(() => {
     const byId = new Map<number, RdMetricGapActionRecord>();
@@ -145,44 +149,54 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
     return Array.from(byId.values());
   }, [gapActions, localGapActions]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formEl = e.currentTarget;
+    const activeBefore =
+      document.activeElement instanceof HTMLElement && formEl.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+    const restoreFocus = () => {
+      const target =
+        activeBefore && activeBefore.isConnected && formEl.contains(activeBefore)
+          ? activeBefore
+          : projectIdInputRef.current;
+      if (!target) return;
+      if (!target.hasAttribute('disabled')) target.focus();
+      else pendingFocusRef.current = target;
+    };
     const parsedBizId = businessCaseId.trim() ? Number(businessCaseId) : null;
     const parsedPlannedRev = plannedRevenueK.trim() ? Number(plannedRevenueK) : null;
     const parsedPlannedMargin = plannedMarginPct.trim() ? Number(plannedMarginPct) : null;
 
-    await onCreate({
-      project_id: projectId,
-      product_id: defaultProductId ?? undefined,
-      business_case_id: parsedBizId,
-      review_window: reviewWindow,
-      planned_revenue_k: parsedPlannedRev,
-      actual_revenue_k: actualRevenueK,
-      planned_margin_pct: parsedPlannedMargin,
-      actual_margin_pct: actualMarginPct,
-      actual_units: parseOptionalNumeric(actualUnits),
-      actual_activated_units: parseOptionalNumeric(actualActivatedUnits),
-      actual_net_revenue_k: parseOptionalNumeric(actualNetRevenueK),
-      actual_arr_k: parseOptionalNumeric(actualArrK),
-      lessons_learned_md: lessons.trim(),
-      action_items_json: actionTitle.trim()
-        ? [
-            {
-              id: 'act-1',
-              title: actionTitle.trim(),
-              ownerRole: actionOwnerRole.trim() || 'PDT经理',
-              status: 'open',
-            },
-          ]
-        : [],
-    });
-    setFormOpen(false);
-    setLessons('');
-    setActionTitle('');
-    setActualUnits('');
-    setActualActivatedUnits('');
-    setActualNetRevenueK('');
-    setActualArrK('');
+    try {
+      const res = await onCreate({
+        project_id: projectId,
+        product_id: defaultProductId ?? undefined,
+        business_case_id: parsedBizId,
+        review_window: reviewWindow,
+        planned_revenue_k: parsedPlannedRev,
+        actual_revenue_k: actualRevenueK,
+        planned_margin_pct: parsedPlannedMargin,
+        actual_margin_pct: actualMarginPct,
+        actual_units: parseOptionalNumeric(actualUnits),
+        actual_activated_units: parseOptionalNumeric(actualActivatedUnits),
+        actual_net_revenue_k: parseOptionalNumeric(actualNetRevenueK),
+        actual_arr_k: parseOptionalNumeric(actualArrK),
+        lessons_learned_md: lessons.trim(),
+        action_items_json: actionTitle.trim()
+          ? [{ id: 'act-1', title: actionTitle.trim(), ownerRole: actionOwnerRole.trim() || 'PDT经理', status: 'open' }]
+          : [],
+      });
+      if (!isPlrSaveSucceeded(res)) {
+        restoreFocus();
+        return;
+      }
+      setFormOpen(false); setLessons(''); setActionTitle('');
+      setActualUnits(''); setActualActivatedUnits(''); setActualNetRevenueK(''); setActualArrK('');
+    } catch {
+      restoreFocus();
+    }
   };
 
   const handleConvertGapSubmit = async (rec: PostLaunchReviewRecord) => {
@@ -288,14 +302,8 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
       }
       actions={
         canWrite ? (
-          <Button
-            variant="default"
-            size="sm"
-            disabled={busy}
-            onClick={() => setFormOpen((v) => !v)}
-          >
-            <Plus size={14} />
-            {formOpen ? '收起复盘表单' : '录入上市后复盘'}
+          <Button variant="default" size="sm" disabled={busy} onClick={() => setFormOpen((v) => !v)}>
+            <Plus size={14} />{formOpen ? '收起复盘表单' : '录入上市后复盘'}
           </Button>
         ) : undefined
       }
@@ -310,57 +318,17 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
       {canWrite && formOpen && (
         <form onSubmit={handleSubmit} style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              项目 ID
-              <input aria-label="复盘项目 ID" type="number" min={1} style={inputStyle} value={projectId} onChange={(e) => setProjectId(Number(e.target.value))} required />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              关联商业论证（留空自动匹配）
-              <RdSelect aria-label="关联商业论证" style={inputStyle} value={businessCaseId} onValueChange={(nextValue) => setBusinessCaseId(nextValue)}
-                options={[
-                  { value: '', label: '自动匹配基线商业论证' },
-                  ...businessCases.map((bc) => ({ value: bc.id, label: `#${bc.id} ${bc.project_code} (${bc.scenario})` })),
-                ]}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              复盘窗口
-              <RdSelect aria-label="复盘窗口" style={inputStyle} value={reviewWindow} onValueChange={(nextValue) => setReviewWindow(nextValue as PlrReviewWindow)}
-                options={PLR_REVIEW_WINDOWS.map((w) => ({ value: w, label: PLR_WINDOW_LABELS[w] }))}
-              />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              计划营收 (千元，可留空自动拉取)
-              <input aria-label="计划营收" type="number" min={0} step="10" style={inputStyle} value={plannedRevenueK} onChange={(e) => setPlannedRevenueK(e.target.value)} placeholder="自动来自商业论证" />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              实际营收 (千元)
-              <input aria-label="实际营收" type="number" min={0} step="10" style={inputStyle} value={actualRevenueK} onChange={(e) => setActualRevenueK(Number(e.target.value))} required />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              计划毛利率 (%，可留空自动拉取)
-              <input aria-label="计划毛利率" type="number" step="0.1" style={inputStyle} value={plannedMarginPct} onChange={(e) => setPlannedMarginPct(e.target.value)} placeholder="自动来自商业论证" />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              实际毛利率 (%)
-              <input aria-label="实际毛利率" type="number" step="0.1" style={inputStyle} value={actualMarginPct} onChange={(e) => setActualMarginPct(Number(e.target.value))} required />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              90天实际销量（留空=未接入）
-              <input aria-label="实际销量" type="number" min={0} style={inputStyle} value={actualUnits} onChange={(e) => setActualUnits(e.target.value)} placeholder="未接入留空" />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              激活设备数（留空=未接入）
-              <input aria-label="激活设备数" type="number" min={0} style={inputStyle} value={actualActivatedUnits} onChange={(e) => setActualActivatedUnits(e.target.value)} placeholder="未接入留空" />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              单品净营收 千元（留空=未接入）
-              <input aria-label="单品净营收" type="number" step="0.1" style={inputStyle} value={actualNetRevenueK} onChange={(e) => setActualNetRevenueK(e.target.value)} placeholder="未接入留空" />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              订阅 ARR 千元（留空=未接入）
-              <input aria-label="订阅 ARR" type="number" step="0.1" style={inputStyle} value={actualArrK} onChange={(e) => setActualArrK(e.target.value)} placeholder="未接入留空" />
-            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>项目 ID<input ref={projectIdInputRef} aria-label="复盘项目 ID" type="number" min={1} style={inputStyle} value={projectId} onChange={(e) => setProjectId(Number(e.target.value))} required /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>关联商业论证（留空自动匹配）<RdSelect aria-label="关联商业论证" style={inputStyle} value={businessCaseId} onValueChange={(nextValue) => setBusinessCaseId(nextValue)} options={[{ value: '', label: '自动匹配基线商业论证' }, ...businessCases.map((bc) => ({ value: bc.id, label: `#${bc.id} ${bc.project_code} (${bc.scenario})` }))]} /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>复盘窗口<RdSelect aria-label="复盘窗口" style={inputStyle} value={reviewWindow} onValueChange={(nextValue) => setReviewWindow(nextValue as PlrReviewWindow)} options={PLR_REVIEW_WINDOWS.map((w) => ({ value: w, label: PLR_WINDOW_LABELS[w] }))} /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>计划营收 (千元，可留空自动拉取)<input aria-label="计划营收" type="number" min={0} step="10" style={inputStyle} value={plannedRevenueK} onChange={(e) => setPlannedRevenueK(e.target.value)} placeholder="自动来自商业论证" /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>实际营收 (千元)<input aria-label="实际营收" type="number" min={0} step="10" style={inputStyle} value={actualRevenueK} onChange={(e) => setActualRevenueK(Number(e.target.value))} required /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>计划毛利率 (%，可留空自动拉取)<input aria-label="计划毛利率" type="number" step="0.1" style={inputStyle} value={plannedMarginPct} onChange={(e) => setPlannedMarginPct(e.target.value)} placeholder="自动来自商业论证" /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>实际毛利率 (%)<input aria-label="实际毛利率" type="number" step="0.1" style={inputStyle} value={actualMarginPct} onChange={(e) => setActualMarginPct(Number(e.target.value))} required /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>90天实际销量（留空=未接入）<input aria-label="实际销量" type="number" min={0} style={inputStyle} value={actualUnits} onChange={(e) => setActualUnits(e.target.value)} placeholder="未接入留空" /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>激活设备数（留空=未接入）<input aria-label="激活设备数" type="number" min={0} style={inputStyle} value={actualActivatedUnits} onChange={(e) => setActualActivatedUnits(e.target.value)} placeholder="未接入留空" /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>单品净营收 千元（留空=未接入）<input aria-label="单品净营收" type="number" step="0.1" style={inputStyle} value={actualNetRevenueK} onChange={(e) => setActualNetRevenueK(e.target.value)} placeholder="未接入留空" /></label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>订阅 ARR 千元（留空=未接入）<input aria-label="订阅 ARR" type="number" step="0.1" style={inputStyle} value={actualArrK} onChange={(e) => setActualArrK(e.target.value)} placeholder="未接入留空" /></label>
           </div>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
             商业与研发经验复盘

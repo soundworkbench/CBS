@@ -1,5 +1,5 @@
 import { RdSelect } from '../ui/RdSelect';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   DRAFT_BOM_ROW_CATEGORIES,
   type DraftBomRowCategory,
@@ -13,10 +13,18 @@ import {
   SECONDARY_BTN_STYLE,
 } from './styles';
 
+import type { DraftEbomSubmitResult } from './DraftEbomSidebar';
+
+function isRowSubmitSucceeded(res: DraftEbomSubmitResult): boolean {
+  if (typeof res === 'boolean') return res;
+  if (res && typeof res === 'object') return res.ok || Boolean(res.saved);
+  return true;
+}
+
 export interface DraftEbomAddRowBarProps {
   parentRowId: number | null;
   busy: boolean;
-  onSubmit: (input: DraftBomRowCreateInput) => Promise<boolean | void>;
+  onSubmit: (input: DraftBomRowCreateInput) => Promise<DraftEbomSubmitResult>;
   onCancel: () => void;
 }
 
@@ -34,13 +42,44 @@ export function DraftEbomAddRowBar({
   const [unit, setUnit] = useState('PCS');
   const [refDes, setRefDes] = useState('');
   const [category, setCategory] = useState<DraftBomRowCategory>('器件');
+  const partNameInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFocusRef = useRef<HTMLElement | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!busy && pendingFocusRef.current) {
+      const target = pendingFocusRef.current;
+      pendingFocusRef.current = null;
+      if (target.isConnected && !target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        partNameInputRef.current?.focus();
+      }
+    }
+  }, [busy]);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const qtyNum = Number(qty);
     if (busy || !partName.trim() || !Number.isFinite(qtyNum) || qtyNum === 0) return;
+    const formEl = e.currentTarget;
+    const activeBefore =
+      document.activeElement instanceof HTMLElement && formEl.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+    const restoreFocus = () => {
+      const target =
+        activeBefore && activeBefore.isConnected && formEl.contains(activeBefore)
+          ? activeBefore
+          : partNameInputRef.current;
+      if (!target) return;
+      if (!target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        pendingFocusRef.current = target;
+      }
+    };
     try {
-      const ok = await onSubmit({
+      const res = await onSubmit({
         parentRowId,
         partName: partName.trim(),
         sapCode: sapCode.trim() || null,
@@ -51,7 +90,10 @@ export function DraftEbomAddRowBar({
         refDes: refDes.trim(),
         category,
       });
-      if (ok === false) return;
+      if (!isRowSubmitSucceeded(res)) {
+        restoreFocus();
+        return;
+      }
       setPartName('');
       setSapCode('');
       setTempPartCode('');
@@ -60,7 +102,7 @@ export function DraftEbomAddRowBar({
       setUnit('PCS');
       setRefDes('');
     } catch {
-      // Keep user inputs intact when row creation fails
+      restoreFocus();
     }
   };
 
@@ -79,6 +121,7 @@ export function DraftEbomAddRowBar({
       }}
     >
       <input
+        ref={partNameInputRef}
         aria-label="新增物料名称"
         placeholder="物料名称 *"
         value={partName}

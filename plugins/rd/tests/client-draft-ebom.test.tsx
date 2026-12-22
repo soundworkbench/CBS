@@ -485,18 +485,22 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
       expectedRowLockVersion: 3,
     });
 
-    // P2-3: Clicking delete on parent row #10 (with children) MUST NOT delete immediately; requires confirmation!
+    // P2-3 + FE-P1-3: Clicking delete on parent row #10 (with children) MUST NOT delete immediately; opens ConfirmDangerDialog!
     const row10 = container.querySelector<HTMLElement>('[data-draft-row-id="10"]')?.closest('tr')!;
     act(() => {
       row10.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
     });
     expect(api.deleteDraftBomRow).not.toHaveBeenCalled();
-    const confirmBar = container.querySelector('[data-cascade-delete-confirm="true"]');
-    expect(confirmBar?.textContent).toContain('确认级联删除整棵子树');
+    expect(container.querySelector('[data-cascade-delete-confirm="true"]')).toBeNull();
+    const confirmDialog = document.querySelector<HTMLElement>('[data-slot="confirm-danger-dialog"]');
+    expect(confirmDialog).toBeTruthy();
+    expect(confirmDialog?.textContent).toContain('主控 PCBA 组件');
+    expect(confirmDialog?.textContent).toContain('2');
 
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('[data-action="confirm-cascade-delete"]')!.click();
+      document.querySelector<HTMLButtonElement>('[data-slot="confirm-danger-action"]')!.click();
     });
+    expect(api.deleteDraftBomRow).toHaveBeenCalledTimes(1);
     expect(api.deleteDraftBomRow).toHaveBeenCalledWith(1, 10, true, 2);
 
     // CSV modal dryRun + apply forwards expectedLockVersion
@@ -905,6 +909,149 @@ describe('FE-P0-2: DraftEbomEditorView switch race & cross-BOM write isolation',
     expect(container.querySelector<HTMLInputElement>('input[aria-label="新增物料名称"]')!.value).toBe(
       '保留中的新物料',
     );
+  });
+
+  it('FE-P1-1: preserves draft & focus on 409/422 failure and distinguishes saved-but-refresh-failed', async () => {
+    const fixture = makeFixtureBom('draft');
+    const api = createMockApi(fixture);
+    api.createDraftBom = vi.fn().mockRejectedValueOnce(new Error('409 版本冲突'));
+    api.createDraftBomRow = vi.fn().mockRejectedValueOnce(new Error('422 位号格式非法'));
+
+    await act(async () => {
+      root.render(
+        <DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />,
+      );
+    });
+
+    // 1. Sidebar create BOM failure preserves draft and focus
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-action="toggle-create-bom"]')!.click();
+    });
+    const prodInput = container.querySelector<HTMLInputElement>('input[aria-label="整机名称"]')!;
+    await act(async () => {
+      setNativeValue(prodInput, '冲突草稿整机');
+      prodInput.focus();
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLFormElement>('[data-form="create-draft-bom"]')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-form="create-draft-bom"]')).toBeTruthy();
+    expect(prodInput.value).toBe('冲突草稿整机');
+    expect(document.activeElement).toBe(prodInput);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('409 版本冲突');
+
+    // 2. Add row failure preserves draft and focus
+    const addBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('新增物料行'),
+    )!;
+    await act(async () => {
+      addBtn.click();
+    });
+    const partInput = container.querySelector<HTMLInputElement>('input[aria-label="新增物料名称"]')!;
+    await act(async () => {
+      setNativeValue(partInput, '未清空的新增料件');
+      partInput.focus();
+    });
+    await act(async () => {
+      container
+        .querySelector<HTMLFormElement>('[data-form="add-draft-row"]')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-form="add-draft-row"]')).toBeTruthy();
+    expect(partInput.value).toBe('未清空的新增料件');
+    expect(document.activeElement).toBe(partInput);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('422 位号格式非法');
+
+    // 3. Write succeeds but refresh fails -> closes form and reports saved-but-refresh-failed
+    (api.createDraftBomRow as any).mockResolvedValueOnce(fixture.detail.rows[0]);
+    (api.getDraftBomDetail as any).mockRejectedValueOnce(new Error('刷新超时'));
+    await act(async () => {
+      container
+        .querySelector<HTMLFormElement>('[data-form="add-draft-row"]')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-form="add-draft-row"]')).toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('已写入，但刷新失败');
+  });
+
+  it('FE-P1-3: uses ConfirmDangerDialog for leaf & parent delete (cancel = 0 writes, confirm = 1 write with lockVersion)', async () => {
+    const fixture = makeFixtureBom('draft');
+    const api = createMockApi(fixture);
+
+    await act(async () => {
+      root.render(
+        <DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />,
+      );
+    });
+
+    // Leaf row #11: click delete -> dialog opens -> cancel -> 0 writes
+    const row11 = container.querySelector<HTMLElement>('[data-draft-row-id="11"]')?.closest('tr')!;
+    await act(async () => {
+      row11.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+    });
+    expect(api.deleteDraftBomRow).not.toHaveBeenCalled();
+    const leafDialog = document.querySelector<HTMLElement>('[data-slot="confirm-danger-dialog"]');
+    expect(leafDialog).toBeTruthy();
+    expect(leafDialog?.textContent).toContain('新选型 MEMS 传感器');
+    expect(leafDialog?.textContent).toContain('1 项');
+
+    const cancelBtn = Array.from(leafDialog!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('取消'),
+    )!;
+    await act(async () => {
+      cancelBtn.click();
+    });
+    expect(api.deleteDraftBomRow).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-slot="confirm-danger-dialog"]')).toBeNull();
+
+    // Leaf row #11: re-open and confirm -> 1 write with cascade=false & lockVersion=2
+    await act(async () => {
+      row11.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-slot="confirm-danger-action"]')!.click();
+    });
+    expect(api.deleteDraftBomRow).toHaveBeenCalledTimes(1);
+    expect(api.deleteDraftBomRow).toHaveBeenCalledWith(1, 11, false, 2);
+  });
+
+  it('switches to stacked layout with collapsible sidebar on narrow viewports (<= 900px / 375px)', async () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 375 });
+    try {
+      const fixture = makeFixtureBom('draft');
+      const api = createMockApi(fixture);
+      await act(async () => {
+        root.render(
+          <DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />,
+        );
+      });
+
+      const editor = container.querySelector<HTMLElement>('[data-draft-ebom-editor="true"]')!;
+      expect(editor.getAttribute('data-layout')).toBe('stacked');
+      expect(editor.style.gridTemplateColumns).toBe('minmax(0, 1fr)');
+
+      const toggleBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-draft-sidebar"]')!;
+      expect(toggleBtn).toBeTruthy();
+      expect(container.querySelector('aside[aria-label="草稿列表"]')).toBeTruthy();
+
+      await act(async () => {
+        toggleBtn.click();
+      });
+      expect(container.querySelector('aside[aria-label="草稿列表"]')).toBeNull();
+      expect(container.querySelector('section')?.textContent).toContain('DEMO5112 便携测试设备');
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalWidth,
+      });
+    }
   });
 });
 

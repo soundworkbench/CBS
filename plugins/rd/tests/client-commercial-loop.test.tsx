@@ -558,4 +558,139 @@ describe('CommercialLoopPanel 3-Segment Interactive UI', () => {
       else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
     }
   });
+
+  it('FE-P1-1: keeps form open, preserves draft values and focus on 409/422 failure across all 3 sections, and distinguishes refresh failure', async () => {
+    const api = makeMockApi();
+    (api.createBusinessCase as any).mockRejectedValueOnce(
+      new CommercialLoopApiError(422, 'VALIDATION_ERROR', '商业论证参数校验失败'),
+    );
+    (api.createRoadmapDep as any).mockRejectedValueOnce(
+      new CommercialLoopApiError(409, 'DEPENDENCY_CYCLE', '检测到环路依赖'),
+    );
+    (api.createPostLaunchReview as any).mockRejectedValueOnce(new Error('网络连接中断'));
+
+    await act(async () => {
+      root.render(<CommercialLoopPanel apiClient={api} />);
+    });
+
+    // 1. BusinessCaseSection: 422 keeps form open, draft intact, focus preserved
+    const openBcBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('新建商业论证'),
+    )!;
+    await act(async () => {
+      openBcBtn.click();
+    });
+    const form = within(container);
+    const codeInput = form.getByLabelText('项目代号') as HTMLInputElement;
+    const lineInput = form.getByLabelText('产品线') as HTMLInputElement;
+    const titleInput = form.getByLabelText('商业论证标题') as HTMLInputElement;
+    fireEvent.change(codeInput, { target: { value: 'PRJ-KEEP' } });
+    fireEvent.change(lineInput, { target: { value: '便携测试线' } });
+    fireEvent.change(titleInput, { target: { value: '保草稿论证标题' } });
+    titleInput.focus();
+    await act(async () => {
+      fireEvent.submit(titleInput.closest('form')!);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('商业论证参数校验失败');
+    expect((form.getByLabelText('商业论证标题') as HTMLInputElement).value).toBe('保草稿论证标题');
+    expect(document.activeElement).toBe(titleInput);
+
+    // BusinessCaseSection: write succeeds but refresh fails -> closes form & warns refresh failed
+    (api.createBusinessCase as any).mockResolvedValueOnce(makeFixtures().businessCases.items[0]);
+    (api.listBusinessCases as any).mockRejectedValueOnce(new Error('刷新列表超时'));
+    await act(async () => {
+      fireEvent.submit(titleInput.closest('form')!);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('input[aria-label="商业论证标题"]')).toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('商业论证已写入，但刷新列表失败');
+
+    // 2. RoadmapDepsSection: 409 keeps form open, notes intact, focus preserved
+    const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    await act(async () => {
+      tabs[1]!.click();
+    });
+    const openDepBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('新增跨项目依赖'),
+    )!;
+    await act(async () => {
+      openDepBtn.click();
+    });
+    const notesInput = container.querySelector<HTMLInputElement>('input[aria-label="依赖备注"]')!;
+    fireEvent.change(notesInput, { target: { value: '必须保留的依赖备注' } });
+    notesInput.focus();
+    await act(async () => {
+      fireEvent.submit(notesInput.closest('form')!);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('检测到环路依赖');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="依赖备注"]')?.value).toBe(
+      '必须保留的依赖备注',
+    );
+    expect(document.activeElement).toBe(notesInput);
+
+    // 3. PostLaunchReviewSection: network error keeps form open, lessons intact, focus preserved
+    await act(async () => {
+      tabs[2]!.click();
+    });
+    const openPlrBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('录入上市后复盘'),
+    )!;
+    await act(async () => {
+      openPlrBtn.click();
+    });
+    const lessonsInput = container.querySelector<HTMLTextAreaElement>('textarea[aria-label="商业与研发经验复盘"]')!;
+    fireEvent.change(lessonsInput, { target: { value: '必须保留的复盘总结' } });
+    lessonsInput.focus();
+    await act(async () => {
+      fireEvent.submit(lessonsInput.closest('form')!);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('网络连接中断');
+    expect(
+      container.querySelector<HTMLTextAreaElement>('textarea[aria-label="商业与研发经验复盘"]')?.value,
+    ).toBe('必须保留的复盘总结');
+    expect(document.activeElement).toBe(lessonsInput);
+  });
+
+  it('FE-P1-3: requires ConfirmDangerDialog before deleting a roadmap dependency (cancel = 0 writes, confirm = 1 write)', async () => {
+    const api = makeMockApi();
+    await act(async () => {
+      root.render(<CommercialLoopPanel apiClient={api} initialTab="roadmap_deps" />);
+    });
+
+    const delBtn = container.querySelector<HTMLButtonElement>('button[aria-label="移除依赖 11"]')!;
+    expect(delBtn).toBeTruthy();
+
+    // Open confirm dialog -> 0 writes yet
+    await act(async () => {
+      delBtn.click();
+    });
+    expect(api.deleteRoadmapDep).not.toHaveBeenCalled();
+    const dialog = document.querySelector<HTMLElement>('[data-slot="confirm-danger-dialog"]');
+    expect(dialog).toBeTruthy();
+    expect(dialog?.textContent).toContain('测量阵列平台 Gen1');
+    expect(dialog?.textContent).toContain('1 项');
+
+    // Cancel -> closes dialog, 0 writes
+    const cancelBtn = Array.from(dialog!.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('取消'),
+    )!;
+    await act(async () => {
+      cancelBtn.click();
+    });
+    expect(api.deleteRoadmapDep).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-slot="confirm-danger-dialog"]')).toBeNull();
+
+    // Re-open & confirm -> exactly 1 delete call
+    await act(async () => {
+      delBtn.click();
+    });
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-slot="confirm-danger-action"]')!.click();
+    });
+    expect(api.deleteRoadmapDep).toHaveBeenCalledTimes(1);
+    expect(api.deleteRoadmapDep).toHaveBeenCalledWith(11);
+  });
 });

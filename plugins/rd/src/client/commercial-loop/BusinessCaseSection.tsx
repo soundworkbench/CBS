@@ -1,6 +1,6 @@
 import { Button, StatusPill, Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calculator, Lock, Plus, TrendingUp } from 'lucide-react';
 import {
   BUSINESS_CASE_SCENARIOS,
@@ -27,6 +27,17 @@ import {
   thStyle,
 } from './styles';
 
+export type BusinessCaseSubmitResult =
+  | boolean
+  | void
+  | { ok: boolean; saved?: boolean; refreshed?: boolean };
+
+function isBusinessCaseSaveSucceeded(res: BusinessCaseSubmitResult): boolean {
+  if (typeof res === 'boolean') return res;
+  if (res && typeof res === 'object') return res.ok || Boolean(res.saved);
+  return true;
+}
+
 export interface BusinessCaseSectionProps {
   items: BusinessCaseRecord[];
   comparison: ScenarioComparisonResult | null;
@@ -35,7 +46,7 @@ export interface BusinessCaseSectionProps {
   canCreate?: boolean;
   canFreeze?: boolean;
   onSelectProjectCode: (code: string) => void;
-  onCreate: (input: BusinessCaseCreateInput) => Promise<void>;
+  onCreate: (input: BusinessCaseCreateInput) => Promise<BusinessCaseSubmitResult>;
   onFreeze: (record: BusinessCaseRecord) => Promise<void>;
 }
 
@@ -65,6 +76,20 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
   const [rdOpexK, setRdOpexK] = useState(400);
   const [planRows, setPlanRows] = useState<YearlyPlanInput[]>(DEFAULT_PLAN);
   const [formOpen, setFormOpen] = useState(false);
+  const projectCodeInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!busy && pendingFocusRef.current) {
+      const target = pendingFocusRef.current;
+      pendingFocusRef.current = null;
+      if (target.isConnected && !target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        projectCodeInputRef.current?.focus();
+      }
+    }
+  }, [busy]);
 
   const livePreview = useMemo(() => {
     try {
@@ -85,19 +110,44 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
     );
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    await onCreate({
-      project_code: projectCode.trim(),
-      product_line: productLine.trim(),
-      title: title.trim(),
-      scenario,
-      discount_rate_pct: discountRatePct,
-      rd_capex_k: rdCapexK,
-      rd_opex_k: rdOpexK,
-      yearly_plan_json: planRows,
-    });
-    setFormOpen(false);
+    const formEl = e.currentTarget;
+    const activeBefore =
+      document.activeElement instanceof HTMLElement && formEl.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+    const restoreFocus = () => {
+      const target =
+        activeBefore && activeBefore.isConnected && formEl.contains(activeBefore)
+          ? activeBefore
+          : projectCodeInputRef.current;
+      if (!target) return;
+      if (!target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        pendingFocusRef.current = target;
+      }
+    };
+    try {
+      const res = await onCreate({
+        project_code: projectCode.trim(),
+        product_line: productLine.trim(),
+        title: title.trim(),
+        scenario,
+        discount_rate_pct: discountRatePct,
+        rd_capex_k: rdCapexK,
+        rd_opex_k: rdOpexK,
+        yearly_plan_json: planRows,
+      });
+      if (!isBusinessCaseSaveSucceeded(res)) {
+        restoreFocus();
+        return;
+      }
+      setFormOpen(false);
+    } catch {
+      restoreFocus();
+    }
   };
 
   const uniqueCodes = useMemo(
@@ -147,7 +197,7 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 项目代号
-                <input aria-label="项目代号" placeholder="请输入项目代号" style={inputStyle} value={projectCode} onChange={(e) => setProjectCode(e.target.value)} required />
+                <input ref={projectCodeInputRef} aria-label="项目代号" placeholder="请输入项目代号" style={inputStyle} value={projectCode} onChange={(e) => setProjectCode(e.target.value)} required />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
                 产品线

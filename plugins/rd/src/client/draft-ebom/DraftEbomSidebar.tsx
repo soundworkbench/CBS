@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import {
   DRAFT_BOM_STATUS_LABELS,
@@ -21,6 +21,17 @@ const STATUS_DOT_COLOR: Record<DraftBomStatus, string> = {
   promoted_to_sap: DRAFT_EBOM_TOKENS.success,
 };
 
+export type DraftEbomSubmitResult =
+  | boolean
+  | void
+  | { ok: boolean; saved?: boolean; refreshed?: boolean };
+
+function isSubmitSucceeded(res: DraftEbomSubmitResult): boolean {
+  if (typeof res === 'boolean') return res;
+  if (res && typeof res === 'object') return res.ok || Boolean(res.saved);
+  return true;
+}
+
 export interface DraftListProps {
   items: DraftBomRecord[];
   selectedId: number | null;
@@ -28,7 +39,7 @@ export interface DraftListProps {
   busy: boolean;
   defaultProjectId?: string;
   onSelect: (id: number) => void;
-  onCreateBom: (input: DraftBomCreateInput) => Promise<boolean | void>;
+  onCreateBom: (input: DraftBomCreateInput) => Promise<DraftEbomSubmitResult>;
 }
 
 export function DraftList({
@@ -46,6 +57,20 @@ export function DraftList({
   const [version, setVersion] = useState('EVT-0.1');
   const [projectId, setProjectId] = useState(defaultProjectId);
   const [planningModelCode, setPlanningModelCode] = useState('');
+  const productNameInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!busy && pendingFocusRef.current) {
+      const target = pendingFocusRef.current;
+      pendingFocusRef.current = null;
+      if (target.isConnected && !target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        productNameInputRef.current?.focus();
+      }
+    }
+  }, [busy]);
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -58,22 +83,42 @@ export function DraftList({
     );
   }, [items, searchQuery]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!productName.trim() || busy) return;
+    const formEl = e.currentTarget;
+    const activeBefore =
+      document.activeElement instanceof HTMLElement && formEl.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+    const restoreFocus = () => {
+      const target =
+        activeBefore && activeBefore.isConnected && formEl.contains(activeBefore)
+          ? activeBefore
+          : productNameInputRef.current;
+      if (!target) return;
+      if (!target.hasAttribute('disabled')) {
+        target.focus();
+      } else {
+        pendingFocusRef.current = target;
+      }
+    };
     try {
-      const ok = await onCreateBom({
+      const res = await onCreateBom({
         productName: productName.trim(),
         version: version.trim() || 'EVT-0.1',
         projectId: projectId.trim() || null,
         planningModelCode: planningModelCode.trim() || null,
       });
-      if (ok === false) return;
+      if (!isSubmitSucceeded(res)) {
+        restoreFocus();
+        return;
+      }
       setShowCreate(false);
       setProductName('');
       setPlanningModelCode('');
     } catch {
-      // Keep user inputs and form open when creation fails
+      restoreFocus();
     }
   };
 
@@ -115,6 +160,7 @@ export function DraftList({
           }}
         >
           <input
+            ref={productNameInputRef}
             aria-label="整机名称"
             placeholder="整机名称（如 DEMO5112 测试设备）"
             value={productName}
