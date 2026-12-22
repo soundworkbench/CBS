@@ -1,3 +1,5 @@
+import { requestAction } from '../api/workbenchApi';
+import type { PlmTrReadinessResponse } from '../../shared/plm';
 import { injectPlmUiStyles } from './plm-ui.theme';
 
 injectPlmUiStyles();
@@ -77,11 +79,16 @@ export {
   createPlmRequirement,
   updatePlmRequirement,
   approvePlmAvlQual,
-  // P3-D
-  fetchTrReadiness,
   // P3-E
   exportPlmCadBridge,
   importPlmCadBom,
   // P2-G
   fetchPlmSyncHealth,
 } from '../api/workbenchApi';
+
+export async function fetchTrReadiness(params: {
+  projectId: string; material?: string; nodeKey?: string; stage: string;
+}) {
+  const { data } = await requestAction<PlmTrReadinessResponse>({ action: 'trReadiness', params });
+  return data;
+}

@@ -106,8 +106,8 @@ describe('P0 Regressions — Stage/Node Veto Provenance & Per-Item Template Deli
       project_work_item_id: 'PRJ-UNIT8637',
       node_key: 'gate_tr5',
       deliverable_name: 'BOM清单',
-      artifact_kind: 'ebom_baseline',
-      artifact_ref_id: `EBOM-REV-${i + 1}`,
+      artifact_kind: 'document',
+      artifact_ref_id: `BOM-REV-${i + 1}`,
       is_required: true,
       last_verified_status: 'pass',
       bound_by_role: '硬件工程师',
@@ -118,16 +118,20 @@ describe('P0 Regressions — Stage/Node Veto Provenance & Per-Item Template Deli
     expect(ctx1.body.data.run.overall_verdict).toBe('conditional_pass');
     expect(ctx1.body.data.run.mandatory_missing_count).toBe(10);
 
-    // 2. Wrong artifact_kind (document instead of ebom_baseline) -> KIND_MISMATCH
+    // 2. DVT accepts a BOM document, but the test report still requires a controlled artifact.
     const tablesKind = makeReadySeedTables();
     const bomDeliv = tablesKind.rd_node_deliverables.find((d) => d.deliverable_name === 'BOM清单')!;
-    bomDeliv.artifact_kind = 'document';
+    expect(bomDeliv.artifact_kind).toBe('document');
+    const report = tablesKind.rd_node_deliverables.find((d) => d.deliverable_name === '软件功能测试报告')!;
+    expect(report.artifact_kind).toBe('dvt_report');
+    report.artifact_kind = 'document';
     const db2 = createMockDb({ userRoles: [{ userId: 20, roleName: 'PMO' }], seedTables: tablesKind });
     const ctx2 = makeCtx({ db: db2, user: { id: 20 }, body: { project_code: 'PRJ-UNIT8637', stage_code: 'TR5' } });
     await createAiPrereviewActions(db2).aiPrereviewRun(ctx2, async () => {});
     expect(ctx2.body.data.run.mandatory_missing_count).toBe(1);
     const kindFinding = ctx2.body.data.run.findings_json.find((f: any) => f.diagnosticFlag === 'KIND_MISMATCH');
     expect(kindFinding).toBeTruthy();
+    expect(kindFinding.sourceRecordId).toBe(String(report.id));
 
     // 3. TR4A does NOT accept gate_tr5 deliverables
     const db3 = createMockDb({ userRoles: [{ userId: 20, roleName: 'PMO' }], seedTables: makeReadySeedTables() });

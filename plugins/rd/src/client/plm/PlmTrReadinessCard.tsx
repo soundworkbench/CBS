@@ -14,6 +14,8 @@ import type {
 
 export interface PlmTrReadinessCardProps {
   projectId: string;
+  nodeKey?: string;
+  stage: string;
   readOnly?: boolean;
   material?: string;
   onJumpPlm?: (target: { tab: string; subTab?: string; productId?: string }) => void;
@@ -27,6 +29,8 @@ function getStatusDotClass(status: PlmTrReadinessCheckItem['status']): string {
 
 export function PlmTrReadinessCard({
   projectId,
+  nodeKey,
+  stage,
   readOnly,
   material,
   onJumpPlm,
@@ -38,7 +42,7 @@ export function PlmTrReadinessCard({
     let cancelled = false;
     setLoading(true);
     setData(null);
-    fetchTrReadiness({ projectId, material })
+    fetchTrReadiness({ projectId, material, nodeKey, stage })
       .then((res) => {
         if (!cancelled) setData(res);
       })
@@ -51,7 +55,7 @@ export function PlmTrReadinessCard({
     return () => {
       cancelled = true;
     };
-  }, [projectId, material]);
+  }, [projectId, material, nodeKey, stage]);
 
   if (loading && !data) {
     return (

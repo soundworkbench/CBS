@@ -11,6 +11,7 @@ export const PMO_PREREVIEW_DELIVERABLES: IpdTemplateDeliverableSpec[] = PMO_ACTI
       isRequired: i !== (stage === 'DVT' ? 11 : ['立项','需求','总设计方案','详细设计方案'].includes(stage) ? 6 : 7), suggestedArtifactKind: 'document',
     };
     if (stage === 'DVT' || stage === 'MP') {
+      if (i === 0 && stage === 'DVT') return { ...base, name: 'BOM清单' };
       if (i === 0) return { ...base, name: 'BOM清单', suggestedArtifactKind: 'ebom_baseline', autoRule: 'ebom_frozen' };
       if (i === 1) return { ...base, name: '软件功能测试报告', suggestedArtifactKind: 'dvt_report', autoRule: 'dvt_critical_zero' };
       if (i === 2) return { ...base, name: '验证模型', suggestedArtifactKind: 'vault_file_3d', autoRule: 'markups_closed' };
@@ -25,7 +26,7 @@ const rules: IpdAutoCheckRule[] = ['ebom_frozen', 'markups_closed', 'dvt_critica
 export const PMO_PREREVIEW_CRITERIA: IpdPreReviewCriterionTemplate[] = PMO_ACTIVE_PREREVIEW_GATES.flatMap(
   (stage, group) => Array.from({ length: 13 }, (_, i): IpdPreReviewCriterionTemplate => {
     const key = ['charter', 'requirements', 'plan', 'review', 'detail', 'evt', 'dvt', 'mp'][group];
-    const autoRule = (stage === 'MP' || stage === 'DVT') && i >= 5 && i < (stage === 'MP' ? 9 : 8)
+    const autoRule = (stage === 'MP' && i >= 5 && i < 9) || (stage === 'DVT' && i >= 6 && i < 8)
       ? rules[i - 5] : undefined;
     return {
       itemKey: 'crit_' + key + '_' + String(i + 1).padStart(2, '0'), stage, sortOrder: i + 1,

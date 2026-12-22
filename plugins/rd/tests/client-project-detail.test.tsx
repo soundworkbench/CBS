@@ -20,7 +20,6 @@ import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../src/shared/
 
 import { nativeProject, meegleProject, devNodes, snapshot, makeMockApiClient } from './fixtures/projectDetail';
 import { chooseOption } from './rd-select';
-
 beforeEach(() => {
   if (typeof globalThis.ResizeObserver === 'undefined') {
     globalThis.ResizeObserver = class {
@@ -86,6 +85,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     await screen.findByText('第二关口核验');
     click('[data-review-gate="n_tr4_gate"]');
     expect(screen.queryByText('第二关口核验')).toBeNull();
+    expect(container.querySelector('[data-checklist-group="regular"] .rd-pd-check-group-title span')?.textContent).toBe('常规评审要素');
+    expect(screen.queryByText('常规交付件')).toBeNull();
     expect(container.querySelector('[data-checklist-item="veto_bom_frozen"]')).toBeTruthy();
     await waitFor(() => expect(api.request.mock.calls.filter(([c]) => c.url.includes('ipdTrEvaluate'))
       .map(([c]) => (c.params ?? c.data).nodeKey)).toEqual(['gate_extra', 'n_tr4_gate']));
@@ -216,7 +217,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     click('[data-project-tab="reviews"]');
     await screen.findByText('基线通过');
     expect(api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params)
-      .toMatchObject({ projectId: nativeProject.id, material: 'DEMO-PART' });
+      .toMatchObject({ projectId: nativeProject.id, material: 'DEMO-PART', stage: 'develop', nodeKey: 'n_tr4_gate' });
   });
 
   it('parses /rd/ipd/projects/:id and #projects/:id preserving project ID case', () => {
