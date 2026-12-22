@@ -9,6 +9,18 @@ import { usingHost, type WorkbenchApi } from '../src/client/host-api';
 
 afterEach(cleanup);
 
+it.each(['/platform/components', '/platform/components/?view=all'])('opens the design handoff without loading the directory on %s', path => {
+  const call = vi.fn();
+  render(<MemoryRouter initialEntries={[path]}><OntologyRoute api={{ call }} locale="zh-CN" /></MemoryRouter>);
+  expect(screen.getByRole('heading', { name: '设计组件' })).toBeTruthy();
+  expect(screen.getByText(/网页版工作台/)).toBeTruthy();
+  const link = screen.getByRole('link', { name: '打开设计组件' });
+  expect(link.getAttribute('href')).toBe('/platform/components');
+  expect(link.getAttribute('target')).toBe('_blank');
+  expect(screen.queryByText('实体目录')).toBeNull();
+  expect(call).not.toHaveBeenCalled();
+});
+
 it.each(['/platform', '/ontology-workbench'])('keeps heading and breadcrumb in sync through direct entry, back and forward on %s', base => {
   const api: WorkbenchApi = { call: <T,>() => new Promise<T>(() => {}) };
   function Page() {

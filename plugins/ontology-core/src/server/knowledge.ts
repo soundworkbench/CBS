@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { DirectoryEntity, Entity360, KnowledgeSearchResult } from '../contracts';
+import type { DirectoryEntity, Entity360, EvidenceGrade, KnowledgeSearchResult } from '../contracts';
 import { ActionError, READ_ROLES, requireRole, ROLE, visibleTo, type Actor } from './authorization';
 import { TABLE } from './collections';
 import { draftImpact, draftLocks } from './draft-impact';
@@ -44,7 +44,13 @@ type Snippet = z.infer<typeof draft> & {
   lock_version: number; created_at: string; updated_at: string;
 };
 type Feedback = z.infer<typeof feedback>;
-type Citation = Pick<Feedback, 'ref_type' | 'ref_id'> & { citations: number; usefulCount: number };
+type Reference = { displayName: string; trustTier: EvidenceGrade };
+type Citation = Reference & Pick<Feedback, 'ref_type' | 'ref_id'> & { citations: number; usefulCount: number };
+
+const entityGrade = 'certified_rule';
+function snippetGrade(row: Snippet): EvidenceGrade {
+  return row.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate';
+}
 
 export class KnowledgeService {
   constructor(private readonly store: Store, private readonly metrics = new MetricService(store)) {}
@@ -70,6 +76,20 @@ export class KnowledgeService {
     return this.approved(actor, undefined, [detail.entity.entity_id, ...detail.crosswalks.map(row => row.urn)]);
   }
 
+  private async withCitationCounts<T extends object>(
+    ref_type: Feedback['ref_type'], rows: T[], idOf: (row: T) => string,
+  ) {
+    // One feedback record counts as one citation, including negative feedback.
+    const counts = new Map(rows.map(row => [idOf(row), 0]));
+    if (counts.size) {
+      const where = { ref_type, ref_id: [...counts.keys()] };
+      for await (const { ref_id } of scanRows<Pick<Feedback, 'ref_id'>>(this.store, TABLE.feedback, where, ['ref_id'])) {
+        counts.set(ref_id, counts.get(ref_id)! + 1);
+      }
+    }
+    return rows.map(row => ({ ...row, citationCount: counts.get(idOf(row))! }));
+  }
+
   async searchKnowledge(actor: Actor, input: unknown): Promise<KnowledgeSearchResult> {
     requireRole(actor, ...READ_ROLES);
     const { query, domain_id, limit, offset } = parse(search, input);
@@ -82,12 +102,15 @@ export class KnowledgeService {
       ...(query && { keyword: query }), ...(domain_id && { owner_line: domain_id }), offset, limit,
     });
     const more = entities.nextOffset !== null || Math.max(metrics.length, snippets.length) > offset + limit;
+    const [entityHits, snippetHits, metricHits] = await Promise.all([
+      this.withCitationCounts('entity', entities.items, row => row.entity_id),
+      this.withCitationCounts('snippet', snippets.slice(offset, offset + limit), row => row.id),
+      this.withCitationCounts('metric', metrics.slice(offset, offset + limit), row => row.id),
+    ]);
     return {
-      entities: entities.items.map(row => ({ ...row, evidence_grade: 'certified_rule' })),
-      snippets: snippets.slice(offset, offset + limit).map(row => ({
-        ...row, evidence_grade: row.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate',
-      })),
-      metrics: metrics.slice(offset, offset + limit), nextOffset: more ? offset + limit : null,
+      entities: entityHits.map(row => ({ ...row, evidence_grade: entityGrade })),
+      snippets: snippetHits.map(row => ({ ...row, evidence_grade: snippetGrade(row) })),
+      metrics: metricHits, nextOffset: more ? offset + limit : null,
     };
   }
 
@@ -200,21 +223,24 @@ export class KnowledgeService {
     requireRole(actor, ...READ_ROLES);
     const { domain_id, limit } = parse(health, input);
     const snippets = await this.approved(actor, domain_id);
-    const visible = {
-      snippet: new Set(snippets.map(row => row.id)),
-      metric: new Set((await this.metrics.activeViews(actor, domain_id)).map(row => row.id)),
-      entity: new Set<string>(),
-    };
+    const visible = new Map<string, Reference>();
+    for (const row of snippets) {
+      visible.set('snippet:' + row.id, { displayName: row.title, trustTier: snippetGrade(row) });
+    }
+    for (const row of await this.metrics.activeViews(actor, domain_id)) {
+      visible.set('metric:' + row.id, { displayName: row.display_name, trustTier: row.evidence_grade });
+    }
     const where = { expired_at: null, ...(domain_id && { owner_line: domain_id }) };
-    for await (const row of scanRows<DirectoryEntity>(this.store, TABLE.entities, where, ['entity_id'])) {
-      visible.entity.add(row.entity_id);
+    for await (const row of scanRows<DirectoryEntity>(this.store, TABLE.entities, where, ['entity_id', 'display_name'])) {
+      visible.set('entity:' + row.entity_id, { displayName: row.display_name, trustTier: entityGrade });
     }
     const counts = new Map<string, Citation>();
     for await (const { ref_type, ref_id, useful } of scanRows<Feedback>(this.store, TABLE.feedback, {},
       ['ref_type', 'ref_id', 'useful'])) {
-      if (!visible[ref_type].has(ref_id)) continue;
       const key = ref_type + ':' + ref_id;
-      const entry = counts.get(key) ?? { ref_type, ref_id, citations: 0, usefulCount: 0 };
+      const reference = visible.get(key);
+      if (!reference) continue;
+      const entry = counts.get(key) ?? { ...reference, ref_type, ref_id, citations: 0, usefulCount: 0 };
       entry.citations++;
       if (useful) entry.usefulCount++;
       counts.set(key, entry);

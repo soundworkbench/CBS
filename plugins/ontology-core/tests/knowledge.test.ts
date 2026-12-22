@@ -192,6 +192,47 @@ it('applies modeled precedence across roles, domains, text matches and entity de
   await expect(knowledge.submitFeedback(reader, { ...citation, ref_type: 'snippet' })).rejects.toMatchObject({ status: 403 });
 });
 
+it('counts all feedback on search hits outside the top 20, separating types and uncited hits', async () => {
+  const { store, knowledge, metrics } = setup();
+  const snippet = { ...draft, layer: 'learned', status: 'approved', visibility_roles_json: [] };
+  const popular = Array.from({ length: 20 }, (_, i) => ({ ...snippet, id: 'hit-' + i, snippet_key: 'popular-' + i }));
+  store.tables.set(TABLE.snippets, [...popular, { ...snippet, id: SELECTED_ID, snippet_key: 'other' },
+    { ...snippet, id: 'unused', snippet_key: 'other-unused' }]);
+  const view = await metrics.upsertMetricView(maker, metric);
+  store.tables.set(TABLE.feedback, [
+    ...popular.flatMap(row => Array.from({ length: 3 }, () => ({ ...citation, ref_type: 'snippet', ref_id: row.id }))),
+    { ...citation, ref_type: 'snippet' }, { ...citation, ref_type: 'snippet', useful: false },
+    citation, { ...citation, ref_type: 'metric', ref_id: view.id },
+  ]);
+  const health = await knowledge.listKnowledgeHealth(reader, { limit: 20 });
+  expect(health.topCited).toHaveLength(20);
+  expect(health.topCited.some(row => row.ref_id === SELECTED_ID)).toBe(false);
+  const hits = await knowledge.searchKnowledge(reader, { domain_id: 'catalog' });
+  expect(hits.snippets).toContainEqual(expect.objectContaining({ id: SELECTED_ID, citationCount: 2 }));
+  expect(hits.entities).toMatchObject([{ entity_id: SELECTED_ID, citationCount: 1 }]);
+  expect(hits.metrics).toMatchObject([{ id: view.id, citationCount: 1 }]);
+  const page = await knowledge.searchKnowledge(reader, { query: 'other', limit: 1, offset: 1 });
+  expect(page.snippets).toMatchObject([{ id: 'unused', citationCount: 0 }]);
+});
+
+it('joins both health rankings to approved layers and graded active metrics, including degraded sources', async () => {
+  const { store, knowledge, metrics } = setup();
+  const view = await metrics.upsertMetricView(maker, { ...metric, measure_spec_json: { source_state: 'pending_data' } });
+  store.tables.set(TABLE.snippets, [
+    { ...draft, id: SELECTED_ID, layer: 'learned', status: 'approved', visibility_roles_json: [] },
+  ]);
+  await knowledge.submitFeedback(reader, { ...citation, ref_type: 'metric', ref_id: view.id, useful: false });
+  await knowledge.submitFeedback(reader, { ...citation, ref_type: 'snippet', useful: false });
+  const health = await knowledge.listKnowledgeHealth(reader, { domain_id: 'catalog' });
+  for (const rows of [health.topCited, health.frequentlyCorrected]) {
+    expect(rows).toHaveLength(2);
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ref_type: 'metric', displayName: metric.display_name, trustTier: 'empirical_estimate' }),
+      expect.objectContaining({ ref_type: 'snippet', displayName: draft.title, trustTier: 'empirical_estimate' }),
+    ]));
+  }
+});
+
 it('counts only visible live references, ranks usefulness and keeps notes private', async () => {
   const { knowledge, metrics, store, call, audit } = setup();
   const approved = { ...draft, id: SELECTED_ID, layer: 'modeled', status: 'approved', visibility_roles_json: [] };
@@ -207,8 +248,9 @@ it('counts only visible live references, ranks usefulness and keeps notes privat
   await knowledge.submitFeedback(reader, { ...citation, ref_type: 'snippet', useful: false, note: 'private feedback' });
   expect(await knowledge.listKnowledgeHealth(reader, {})).toMatchObject({
     pendingDraftCount: 1, approvedModeledCount: 1, approvedLearnedCount: 1,
-    topCited: [{ ref_type: 'snippet', citations: 2, usefulRate: 0.5 }, { ref_type: 'entity', usefulRate: 1 }],
-    frequentlyCorrected: [{ ref_type: 'snippet' }], zeroCitationStale: [{ id: 'unused' }],
+    topCited: [{ ref_type: 'snippet', citations: 2, usefulRate: 0.5, trustTier: 'certified_rule' },
+      { ref_type: 'entity', usefulRate: 1, displayName: entity.display_name, trustTier: 'certified_rule' }],
+    frequentlyCorrected: [{ ref_type: 'snippet', trustTier: 'certified_rule' }], zeroCitationStale: [{ id: 'unused' }],
   });
   expect((await knowledge.listKnowledgeHealth(root, {})).topCited).toHaveLength(3);
   expect(JSON.stringify(await audit())).not.toContain('private feedback');

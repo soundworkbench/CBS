@@ -7,6 +7,7 @@ import {
   Input,
   Label,
   StatusPill,
+  type WorkbenchColumn,
   WorkbenchDataCard,
   WorkbenchDataTable,
   WorkbenchDataTableToolbar,
@@ -17,6 +18,7 @@ import {
   WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
 import { AlertTriangle, BookOpen, Clock, ShieldCheck } from 'lucide-react';
+import { EVIDENCE_GRADE } from '../contracts';
 import type {
   EvidenceGrade,
   Graded,
@@ -37,8 +39,8 @@ const UUID_PATTERN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 type KnowledgeSubTab = 'search' | 'health';
 type LayerFilter = '' | KnowledgeLayer;
 
-function formatPercent(rate: number) {
-  return Math.round(rate * 100) + '%';
+function citationCount(value?: number | null) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : '—';
 }
 
 function summarize(text: string, max = 96) {
@@ -104,24 +106,59 @@ export function KnowledgeHealthPanel({
   const entities = Array.isArray(searchRes?.data?.entities) ? searchRes.data.entities : [];
   const metrics = Array.isArray(searchRes?.data?.metrics) ? searchRes.data.metrics : [];
 
-  const snippetGradeMap = useMemo(() => {
-    const map = new Map<string, EvidenceGrade>();
-    for (const item of Array.isArray(searchRes?.data?.snippets) ? searchRes.data.snippets : []) {
-      map.set(item.id, item.evidence_grade ?? (item.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate'));
-    }
-    return map;
-  }, [searchRes?.data?.snippets]);
+  function gradePill(grade?: EvidenceGrade | null) {
+    return grade && EVIDENCE_GRADE.includes(grade)
+      ? <EvidenceGradePill grade={grade} chinese={chinese} />
+      : <span className="ont-muted">{words.notProvided}</span>;
+  }
 
-  const citationMap = useMemo(() => {
-    const map = new Map<string, KnowledgeCitation>();
-    for (const row of healthRes?.data?.topCited ?? []) {
-      map.set(row.ref_type + ':' + row.ref_id, row);
-    }
-    for (const row of healthRes?.data?.frequentlyCorrected ?? []) {
-      if (!map.has(row.ref_type + ':' + row.ref_id)) map.set(row.ref_type + ':' + row.ref_id, row);
-    }
-    return map;
-  }, [healthRes?.data]);
+  function healthColumns(corrected: boolean): WorkbenchColumn<KnowledgeCitation>[] {
+    return [
+      {
+        key: 'ref',
+        header: words.knowledgeObject,
+        cell: row => {
+          const name = row.displayName?.trim() || words.notProvided;
+          return (
+            <div className="ont-cell-summary">
+              <Badge variant="outline">{refTypeLabel(row.ref_type, chinese)}</Badge>
+              {row.ref_type === 'entity' && UUID_PATTERN.test(row.ref_id) ? (
+                <EntityLink
+                  href={entityPath(row.ref_id)}
+                  onClick={event => { event.preventDefault(); openEntity(row.ref_id); }}
+                >
+                  {name}
+                </EntityLink>
+              ) : <strong>{name}</strong>}
+              <span className="ont-mono">{row.ref_id}</span>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'grade',
+        header: words.evidenceGrade,
+        cell: row => gradePill(row.trustTier ?? row.authorityLevel),
+      },
+      {
+        key: 'citations',
+        header: words.citationCount,
+        align: 'right',
+        cell: row => <span className="ont-num">{citationCount(row.citations)}</span>,
+      },
+      {
+        key: 'ratio',
+        header: words.feedbackRatio,
+        cell: row => {
+          const rate = Math.round(row.usefulRate * 100) + '%';
+          const fraction = row.usefulCount + '/' + row.citations;
+          const tone = corrected ? (row.usefulRate <= 0.3 ? 'danger' : 'warn')
+            : row.usefulRate >= 0.7 ? 'ok' : row.usefulRate > 0.5 ? 'neutral' : 'warn';
+          return <StatusPill tone={tone}>{chinese ? rate + '（' + fraction + '）' : rate + ' (' + fraction + ')'}</StatusPill>;
+        },
+      },
+    ];
+  }
 
   async function sendFeedback(
     refType: KnowledgeFeedbackRefType,
@@ -315,12 +352,7 @@ export function KnowledgeHealthPanel({
                     {
                       key: 'evidence_grade',
                       header: words.evidenceGrade,
-                      cell: row => (
-                        <EvidenceGradePill
-                          grade={row.evidence_grade ?? (row.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate')}
-                          chinese={chinese}
-                        />
-                      ),
+                      cell: row => gradePill(row.evidence_grade),
                     },
                     {
                       key: 'domain_id',
@@ -347,10 +379,8 @@ export function KnowledgeHealthPanel({
                     {
                       key: 'citations',
                       header: words.citationCount,
-                      cell: row => {
-                        const stat = citationMap.get('snippet:' + row.id);
-                        return <span className="ont-num">{stat ? stat.citations : 0}</span>;
-                      },
+                      align: 'right',
+                      cell: row => <span className="ont-num">{citationCount(row.citationCount ?? row.referenceCount)}</span>,
                     },
                     {
                       key: 'actions',
@@ -385,7 +415,7 @@ export function KnowledgeHealthPanel({
                             {entity.display_name} ({entity.canonical_code})
                           </EntityLink>
                           <Badge variant="outline">{formatEntityType(entity.entity_type, chinese)}</Badge>
-                          <EvidenceGradePill grade={entity.evidence_grade ?? 'certified_rule'} chinese={chinese} />
+                          {gradePill(entity.evidence_grade)}
                         </li>
                       ))}
                     </ul>
@@ -399,7 +429,7 @@ export function KnowledgeHealthPanel({
                           <strong>{metric.display_name}</strong>
                           <span className="ont-mono">{metric.metric_code}</span>
                           <Badge variant="outline">{metric.domain_id}</Badge>
-                          <EvidenceGradePill grade={metric.evidence_grade ?? 'certified_rule'} chinese={chinese} />
+                          {gradePill(metric.evidence_grade)}
                         </li>
                       ))}
                     </ul>
@@ -421,47 +451,7 @@ export function KnowledgeHealthPanel({
                     empty={words.noHealthData}
                     pagination={null}
                     columns={[
-                      {
-                        key: 'ref',
-                        header: words.entityRef,
-                        cell: row => (
-                          <div className="ont-cell-summary">
-                            <Badge variant="outline">{refTypeLabel(row.ref_type, chinese)}</Badge>
-                            {row.ref_type === 'entity' && UUID_PATTERN.test(row.ref_id) ? (
-                              <EntityLink
-                                href={entityPath(row.ref_id)}
-                                onClick={event => { event.preventDefault(); openEntity(row.ref_id); }}
-                              >
-                                {row.ref_id}
-                              </EntityLink>
-                            ) : <span className="ont-mono">{row.ref_id}</span>}
-                          </div>
-                        ),
-                      },
-                      {
-                        key: 'grade',
-                        header: words.evidenceGrade,
-                        cell: row => (
-                          <EvidenceGradePill
-                            grade={row.ref_type === 'snippet' ? (snippetGradeMap.get(row.ref_id) ?? 'empirical_estimate') : 'certified_rule'}
-                            chinese={chinese}
-                          />
-                        ),
-                      },
-                      {
-                        key: 'citations',
-                        header: words.citationCount,
-                        cell: row => <span className="ont-num">{row.citations}</span>,
-                      },
-                      {
-                        key: 'ratio',
-                        header: words.feedbackRatio,
-                        cell: row => (
-                          <StatusPill tone={row.usefulRate <= 0.3 ? 'danger' : 'warn'}>
-                            {row.usefulCount}/{row.citations} ({formatPercent(row.usefulRate)})
-                          </StatusPill>
-                        ),
-                      },
+                      ...healthColumns(true),
                       {
                         key: 'action',
                         header: words.flagForReview,
@@ -487,49 +477,7 @@ export function KnowledgeHealthPanel({
                     rowKey={row => row.ref_type + ':' + row.ref_id}
                     empty={words.noHealthData}
                     pagination={null}
-                    columns={[
-                      {
-                        key: 'ref',
-                        header: words.entityRef,
-                        cell: row => (
-                          <div className="ont-cell-summary">
-                            <Badge variant="outline">{refTypeLabel(row.ref_type, chinese)}</Badge>
-                            {row.ref_type === 'entity' && UUID_PATTERN.test(row.ref_id) ? (
-                              <EntityLink
-                                href={entityPath(row.ref_id)}
-                                onClick={event => { event.preventDefault(); openEntity(row.ref_id); }}
-                              >
-                                {row.ref_id}
-                              </EntityLink>
-                            ) : <span className="ont-mono">{row.ref_id}</span>}
-                          </div>
-                        ),
-                      },
-                      {
-                        key: 'grade',
-                        header: words.evidenceGrade,
-                        cell: row => (
-                          <EvidenceGradePill
-                            grade={row.ref_type === 'snippet' ? (snippetGradeMap.get(row.ref_id) ?? 'empirical_estimate') : 'certified_rule'}
-                            chinese={chinese}
-                          />
-                        ),
-                      },
-                      {
-                        key: 'citations',
-                        header: words.citationCount,
-                        cell: row => <span className="ont-num">{row.citations}</span>,
-                      },
-                      {
-                        key: 'ratio',
-                        header: words.feedbackRatio,
-                        cell: row => (
-                          <StatusPill tone={row.usefulRate >= 0.7 ? 'ok' : row.usefulRate > 0.5 ? 'neutral' : 'warn'}>
-                            {row.usefulCount}/{row.citations} ({formatPercent(row.usefulRate)})
-                          </StatusPill>
-                        ),
-                      },
-                    ]}
+                    columns={healthColumns(false)}
                   />
                 </WorkbenchDataCard>
 
@@ -597,10 +545,7 @@ export function KnowledgeHealthPanel({
               <div>
                 <dt>{words.evidenceGrade}</dt>
                 <dd>
-                  <EvidenceGradePill
-                    grade={selectedSnippet.evidence_grade ?? (selectedSnippet.layer === 'modeled' ? 'certified_rule' : 'empirical_estimate')}
-                    chinese={chinese}
-                  />
+                  {gradePill(selectedSnippet.evidence_grade)}
                 </dd>
               </div>
               <div><dt>{words.scopeDomain}</dt><dd>{selectedSnippet.domain_id}</dd></div>

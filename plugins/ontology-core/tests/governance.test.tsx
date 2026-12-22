@@ -234,6 +234,58 @@ describe('Draft Review Queue UI', () => {
 });
 
 describe('Knowledge & Health Panel UI', () => {
+  it('distinguishes missing counts from zero and renders both rankings independently of the search page', async () => {
+    const search: KnowledgeSearchResult = {
+      entities: [], metrics: [], nextOffset: null,
+      snippets: [
+        { ...modeledSnippet, evidence_grade: 'certified_rule' },
+        { ...learnedSnippet, evidence_grade: 'empirical_estimate', citationCount: 0 },
+        { ...modeledSnippet, id: 'outside', title: 'Outside ranking', evidence_grade: 'certified_rule', citationCount: 7 },
+      ],
+    };
+    const health: KnowledgeHealth = {
+      ...sampleHealth,
+      topCited: [
+        { ...sampleHealth.topCited[0]!, displayName: 'Ranked snippet' },
+        { ref_type: 'metric', ref_id: sampleMetric.id, displayName: sampleMetric.display_name,
+          trustTier: 'empirical_estimate', citations: 10, usefulCount: 8, usefulRate: 0.8 },
+      ],
+      frequentlyCorrected: [
+        { ...sampleHealth.frequentlyCorrected[0]!, displayName: 'Updated rule', trustTier: 'certified_rule' },
+        { ref_type: 'entity', ref_id: sampleDraft.entity_ref!, displayName: 'Example model',
+          citations: 2, usefulCount: 1, usefulRate: 0.5 },
+      ],
+    };
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string) =>
+        (action === 'searchKnowledge' ? search : action === 'listKnowledgeHealth' ? health : {}) as T,
+    };
+    render(<MemoryRouter initialEntries={['/platform/knowledge']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    const results = await screen.findByRole('table', { name: '检索结果' });
+    expect(within(results).getByText('引用次数').getAttribute('align')).toBe('right');
+    for (const [title, value] of [[modeledSnippet.title, '—'], [learnedSnippet.title, '0'], ['Outside ranking', '7']] as const) {
+      const row = within(results).getByText(title).closest('tr')!;
+      expect(within(row).getByText(value).closest('td')?.getAttribute('align')).toBe('right');
+    }
+    fireEvent.click(screen.getByRole('tab', { name: /健康度治理/ }));
+    const top = within(screen.getByRole('table', { name: '高频引用榜单' }));
+    const corrected = within(screen.getByRole('table', { name: '高负面反馈待治理' }));
+    for (const table of [top, corrected]) {
+      expect(table.getByText('引用次数').getAttribute('align')).toBe('right');
+      expect(table.getByText('知识对象')).toBeTruthy();
+      expect(table.getByText('有用率')).toBeTruthy();
+    }
+    expect(within(top.getByText('Ranked snippet').closest('tr')!).getByText('未提供')).toBeTruthy();
+    const metricRow = within(top.getByText(sampleMetric.display_name).closest('tr')!);
+    expect(metricRow.getByText(sampleMetric.id)).toBeTruthy();
+    expect(metricRow.getByText('经验参考')).toBeTruthy();
+    expect(metricRow.getByText('80%（8/10）')).toBeTruthy();
+    expect(within(corrected.getByText('Updated rule').closest('tr')!).getByText('已认证规则')).toBeTruthy();
+    const link = corrected.getByRole('link', { name: 'Example model' });
+    expect(link.getAttribute('href')).toBe('/platform/entities/' + sampleDraft.entity_ref);
+    expect(within(link.closest('tr')!).getByText('未提供')).toBeTruthy();
+  });
+
   it('renders dual-layer badges, KPI stat cards, and submits downgrade/review feedback', async () => {
     const feedbackCalls: unknown[] = [];
     const searchPayload: KnowledgeSearchResult = {
@@ -268,7 +320,7 @@ describe('Knowledge & Health Panel UI', () => {
     // Switch to Health Governance tab and trigger one-click flag/review
     fireEvent.click(screen.getByRole('tab', { name: /健康度治理/ }));
     expect(await screen.findByText('高负面反馈待治理')).toBeTruthy();
-    expect(screen.getByText('3/10 (30%)')).toBeTruthy();
+    expect(screen.getByText('30%（3/10）')).toBeTruthy();
 
     const flagButtons = screen.getAllByRole('button', { name: '降级 / 复核' });
     fireEvent.click(flagButtons[0]!);
