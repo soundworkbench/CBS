@@ -9,7 +9,6 @@ import { RdWorkbenchApp } from '../src/client/components/RdWorkbenchApp';
 import { GtmLaunchPanel } from '../src/client/gtm/GtmLaunchPanel';
 import { createGtmApi } from '../src/client/gtm/gtmApi';
 import { McpSettingsView } from '../src/client/mcp/McpSettingsView';
-import { setMcpApiClient } from '../src/client/mcp/mcpApi';
 import { inspectOptions } from './rd-select';
 
 vi.mock('../src/client/components/useWorkbenchData', () => ({
@@ -20,7 +19,6 @@ vi.mock('../src/client/components/useWorkbenchData', () => ({
 afterEach(() => {
   cleanup();
   setAccessControlApiClient(null);
-  setMcpApiClient(null);
   clearSwrCache();
   vi.unstubAllGlobals();
 });
@@ -43,12 +41,14 @@ function closeDialog(dialog: HTMLElement) {
 }
 
 describe('工作台文案与表单初始值', () => {
-  it('管理员的四个 MCP 页签均不超过五个字', async () => {
-    render(<McpSettingsView apiClient={clientReturning({ items: [], canManageTeam: true, endpointPath: '/mcp' })} />);
-    await screen.findByTestId('mcp-tab-governance');
-    const tabs = within(screen.getByTestId('mcp-workspace-tabs')).getAllByRole('tab');
-    expect(tabs.map(tab => tab.textContent)).toEqual(['接入密钥', '权限范围', '调用审计', '团队治理']);
-    for (const tab of tabs) expect(Array.from(tab.textContent!).length).toBeLessThanOrEqual(5);
+  it('MCP 旧入口说明统一顶栏位置和存量密钥兼容方式', () => {
+    const client = clientReturning({ canManageTeam: true });
+    render(<McpSettingsView apiClient={client} />);
+    expect(screen.getByRole('heading', { name: 'MCP 接入' })).toBeTruthy();
+    expect(screen.getByText(/顶部共享外壳的「MCP 接入」按钮/).textContent).toContain('/mcp');
+    expect(screen.getByRole('alert').textContent).toMatch(/旧密钥已自动迁移.*无需换钥/);
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(client.request).not.toHaveBeenCalled();
   });
 
   it('新建商业论证只保留已选项目，空字段提供输入提示', () => {
