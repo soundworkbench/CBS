@@ -180,6 +180,10 @@
   border: 1px solid var(--sw-border); border-radius: 6px; background: var(--sw-surface);
   color: var(--sw-text); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
 }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.sw-bp-btn-subtle, .sw-bp-icon-btn):not(:focus-visible) { transition: transform 120ms var(--sw-ease-out, ease); }
+  :is(.sw-bp-btn-subtle, .sw-bp-icon-btn):active:not(:focus-visible, [aria-disabled="true"]) { transform: scale(var(--sw-press-scale, .97)); }
+}
 .sw-bp-icon-btn { width: 30px; height: 30px; padding: 0; }
 .sw-bp-btn-subtle:hover, .sw-bp-icon-btn:hover { background: var(--sw-hover); }
 .sw-bp-toolbar .sw-bp-btn-subtle:hover { background: var(--sw-hover); border-color: var(--sw-input, var(--sw-border)); }
@@ -210,8 +214,8 @@
   padding-left: calc(12px + var(--bp-depth, 0) * 18px);
 }
 .sw-bp-tree-toggle {
-  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; flex: none;
-  border: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--sw-muted-text); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none;
+  margin: -3px; border: 0; padding: 0; border-radius: 4px; background: transparent; color: var(--sw-muted-text); cursor: pointer;
 }
 .sw-bp-tree-toggle:hover { background: var(--sw-hover); color: var(--sw-text); }
 .sw-bp-leaf-dot {
@@ -237,23 +241,45 @@
 .sw-bp-contract-meta { font-size: 12px; color: var(--sw-muted-text); }
 .sw-bp-contract-meta[data-complete="true"] { color: var(--sw-success); }
 
-/* Right detail drawer: fixed overlay at every viewport width, below the lightbox (z-index 60) */
-.sw-bp-drawer-backdrop {
-  position: fixed; inset: 0; z-index: 49;
-  background: color-mix(in srgb, var(--sw-backdrop, var(--sw-text)) 50%, transparent);
-}
+/* Detail drawer. Beside the map on wide screens, where the rows stay clickable, and below the shell's
+   own dialogs (30). At 960px and less it is a modal under the lightbox (59). The shell styles its
+   overlays by class pair, hence the longer selectors. */
 .sw-bp-drawer {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 50; width: min(560px, 100vw);
-  display: flex; flex-direction: column; overflow: hidden; outline: none;
-  border-left: 1px solid var(--sw-bp-hairline);
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 29; width: clamp(420px, 40vw, 560px);
+  outline: none; border-left: 1px solid var(--sw-bp-hairline);
   background: var(--sw-surface); box-shadow: var(--sw-shadow-popover, var(--sw-shadow-sm));
 }
-@media (prefers-reduced-motion: no-preference) {
-  .sw-bp-drawer { animation: sw-bp-drawer-in 200ms var(--sw-ease-out, ease-out); }
-  .sw-bp-drawer-backdrop { animation: sw-bp-backdrop-in 160ms ease-out; }
+.sw-bp-drawer-frame { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.sw-bp-root .sw-bp-drawer-backdrop[data-slot][data-state] {
+  z-index: 49; background: color-mix(in srgb, var(--sw-backdrop, var(--sw-text)) 50%, transparent);
 }
-@keyframes sw-bp-drawer-in { from { transform: translateX(24px); opacity: 0; } }
-@keyframes sw-bp-backdrop-in { from { opacity: 0; } }
+.sw-bp-root .sw-bp-drawer-backdrop[data-slot][data-state="closed"] { background: transparent; }
+@media (max-width: 960px) {
+  .sw-bp-drawer { z-index: 50; width: min(560px, 100vw); }
+}
+/* Same motion as the shared drawer in interaction.css: transitions move it, and an animation of
+   equal length keeps it mounted until it has left. */
+.sw-bp-drawer {
+  --sw-bp-drawer-out: 100% 0;
+  transition: translate 260ms cubic-bezier(.32, .72, 0, 1), opacity 100ms ease-out;
+  animation: sw-bp-drawer-in 260ms;
+}
+.sw-bp-drawer[data-state="closed"] {
+  translate: var(--sw-bp-drawer-out); transition-duration: 200ms, 100ms;
+  animation: sw-bp-drawer-out 200ms forwards; pointer-events: none !important;
+}
+@starting-style {
+  .sw-bp-drawer[data-state="open"] { translate: var(--sw-bp-drawer-out); }
+}
+@keyframes sw-bp-drawer-in { from, to { order: 0; } }
+@keyframes sw-bp-drawer-out { from, to { order: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sw-bp-drawer { --sw-bp-drawer-out: none; }
+  .sw-bp-drawer[data-state="closed"] { opacity: 0; animation-duration: 100ms; }
+  @starting-style {
+    .sw-bp-drawer[data-state="open"] { opacity: 0; }
+  }
+}
 .sw-bp-drawer-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 6px 20px; }
 .sw-bp-drawer-actions { flex: none; display: flex; align-items: center; gap: 2px; align-self: flex-start; }
 .sw-bp-drawer-actions .sw-bp-icon-btn { border-color: transparent; background: transparent; color: var(--sw-muted-text); }
@@ -444,22 +470,19 @@
 .sw-bp-cell-strong { font-weight: 600; }
 .sw-bp-adr-row { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .sw-bp-adr-key { font-size: 12px; font-weight: 600; color: var(--sw-muted-text); }
-.sw-bp-empty-note { padding: 12px; font-size: 13px; color: var(--sw-muted-text); }
+.sw-bp-empty-note { display: flex; align-items: center; gap: 12px; padding: 12px; font-size: 13px; color: var(--sw-muted-text); }
 .sw-bp-empty-inline { padding: 4px 0; font-size: 13px; color: var(--sw-muted-text); }
 
-/* Lightbox */
-.sw-bp-lightbox-backdrop {
-  position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
-  padding: 24px; background: var(--sw-backdrop, color-mix(in srgb, var(--sw-text) 55%, transparent));
-}
-.sw-bp-lightbox-dialog {
-  display: flex; flex-direction: column; gap: 12px; width: min(820px, 100%); max-height: 90vh;
-  padding: 16px; border-radius: 10px; background: var(--sw-surface); border: 1px solid var(--sw-border);
+/* Lightbox: the shared dialog, raised above the drawer and its backdrop. */
+.sw-bp-root > [data-slot="dialog-overlay"][data-state] { z-index: 59; }
+.sw-bp-root > .sw-bp-lightbox-dialog.sw-dialog[data-slot] {
+  z-index: 60; display: flex; flex-direction: column; gap: 12px; width: min(820px, calc(100vw - 48px));
+  max-height: 90dvh; padding: 16px; border-radius: 10px;
 }
 .sw-bp-lightbox-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .sw-bp-lightbox-head-main { display: flex; flex-direction: column; gap: 4px; }
 .sw-bp-lightbox-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sw-bp-lightbox-title { font-size: 15px; font-weight: 600; }
+.sw-bp-lightbox-title { margin: 0; font-size: 15px; font-weight: 600; }
 .sw-bp-lightbox-meta, .sw-bp-lightbox-caption { font-size: 12px; color: var(--sw-muted-text); }
 .sw-bp-lightbox-body { display: flex; justify-content: center; overflow: auto; }
 .sw-bp-lightbox-img { max-width: 100%; max-height: 70vh; border-radius: 6px; object-fit: contain; }

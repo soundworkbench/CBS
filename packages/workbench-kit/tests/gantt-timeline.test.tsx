@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -343,6 +343,140 @@ it('keeps cyclic links inspectable and explains why automatic highlighting is un
   expect(togglePath().hasAttribute('disabled')).toBe(true)
   expect(screen.getByRole('status').textContent).toContain('循环依赖')
   expect(slot('bar').dataset.critical).toBeUndefined()
+})
+
+describe('viewport', () => {
+  const lanes = 600
+  // Every element reports the same sizes, as jsdom has no layout.
+  function stubSize(width = 900) {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300)
+  }
+  afterEach(() => { vi.restoreAllMocks() })
+  const centered = (dayIndex: number, density: number) => 20 + dayIndex * density - lanes / 2
+  const zoom = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+
+  it('opens on today without animation when today is in range', () => {
+    stubSize()
+    const scrollTo = vi.fn()
+    vi.stubGlobal('scrollTo', scrollTo)
+    try {
+      render(<GanttTimeline {...props} scale="week" />)
+      expect(viewport().scrollLeft).toBeCloseTo(centered(59.5, 16))
+      expect(scrollTo).not.toHaveBeenCalled()
+      cleanup()
+      render(<GanttTimeline {...props} scale="week" today="2027-01-01" />)
+      expect(viewport().scrollLeft).toBe(0)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps the date in the middle when the scale changes', () => {
+    stubSize()
+    render(<GanttTimeline {...props} />)
+    zoom('周')
+    const view = viewport()
+    // The user moves on to 1 May, 120 days into the calendar.
+    view.scrollLeft = centered(120, 16)
+    zoom('月')
+    expect(view.scrollLeft).toBeCloseTo(centered(120, 5.2))
+    // Out of reach in the quarter scale, but not forgotten.
+    zoom('季')
+    expect(view.scrollLeft).toBe(0)
+    zoom('周')
+    expect(view.scrollLeft).toBeCloseTo(centered(120, 16))
+  })
+
+  it('does not move when unrelated props change, and waits for a size before it starts', () => {
+    stubSize(0)
+    const { rerender } = render(<GanttTimeline {...props} scale="week" />)
+    const view = viewport()
+    expect(view.scrollLeft).toBe(0)
+    vi.restoreAllMocks()
+    stubSize()
+    rerender(<GanttTimeline {...props} scale="month" />)
+    rerender(<GanttTimeline {...props} scale="week" />)
+    expect(view.scrollLeft).toBeCloseTo(centered(59.5, 16))
+    view.scrollLeft = 40
+    rerender(<GanttTimeline {...props} scale="week" selectedItemId={task.id} today="2026-04-01" />)
+    expect(view.scrollLeft).toBe(40)
+  })
+
+  it('scrolls inside its own height under a pinned header', () => {
+    const css = readFileSync(resolve(__dirname, '../src/interaction.css'), 'utf8')
+    expect(css).toMatch(/\.sw-rc-gantt-scroll \{[^}]*max-height: var\(--sw-gantt-max-height[^}]*overflow-y: auto;/)
+    expect(css).toMatch(/> \.sw-rc-gantt-header \{[^}]*position: sticky;[^}]*top: 0;[^}]*z-index: 4;/)
+    // The corner cell is the header's own fixed cell, so it is pinned on both axes.
+    render(<GanttTimeline {...props} />)
+    expect(viewport().querySelector('.sw-rc-gantt-board > .sw-rc-gantt-header > .sw-rc-gantt-fixed')).toBeTruthy()
+  })
+})
+
+it('describes each relation by name, type and lag, and highlights links on focus', () => {
+  const items = [task, milestone, parallel]
+  render(<GanttTimeline {...props} items={items} dependencies={[
+    { fromId: task.id, toId: milestone.id, lagDays: 2 },
+    { fromId: parallel.id, toId: milestone.id, type: 'SS', lagDays: -1 },
+  ]} />)
+  const describedBy = (name: RegExp) => {
+    const id = screen.getByRole('button', { name }).getAttribute('aria-describedby')
+    return id && document.getElementById(id)!.textContent
+  }
+  expect(describedBy(/图纸评审/)).toBe(
+    '前置任务：绘制图纸（完成后，本任务开始，间隔 2 天）、核对清单（开始后，本任务开始，提前 1 天）')
+  expect(describedBy(/绘制图纸/)).toBe('后续任务：图纸评审（在本任务完成后开始，间隔 2 天）')
+  const active = () => links().filter(node => node.dataset.active).map(node => node.dataset.from)
+  act(() => screen.getByRole('button', { name: /绘制图纸/ }).focus())
+  expect(active()).toEqual([task.id])
+  act(() => (document.activeElement as HTMLElement).blur())
+  expect(active()).toEqual([])
+})
+
+it('labels the automatic critical path as an estimate and counts links it left out', () => {
+  const { rerender } = render(<GanttTimeline {...linked} dependencies={[
+    { fromId: task.id, toId: milestone.id }, { fromId: task.id, toId: 'unknown' },
+  ]} />)
+  const note = () => document.getElementById(togglePath().getAttribute('aria-describedby')!)!
+  expect(note().textContent).toBe('按自然日与依赖估算，1 条无效依赖未计入')
+  expect(note().hidden).toBe(true)
+  fireEvent.click(togglePath())
+  expect(note().hidden).toBe(false)
+  // A path from the caller is not an estimate. It has its own switch even without any link.
+  rerender(<GanttTimeline {...props} criticalPathIds={[task.id]} showCriticalPath />)
+  expect(screen.queryByText(/估算/)).toBeNull()
+  expect(screen.getAllByRole('switch')).toEqual([togglePath()])
+  expect(slot('bar').dataset.critical).toBe('true')
+})
+
+it('shows only the statuses on the chart in the legend', () => {
+  const legend = () => Array.from(screen.getByRole('list', { name: '排期图例' }).children, node => node.textContent)
+  const { rerender } = render(<GanttTimeline {...props} />)
+  expect(legend()).toEqual(['进行中', '里程碑'])
+  rerender(<GanttTimeline {...props} items={[
+    task, { ...task, id: 'b', statusLabel: '待开始' }, { ...task, id: 'c', tone: 'danger', statusLabel: '已逾期' },
+  ]} />)
+  expect(legend()).toEqual(['正常推进', '已逾期'])
+  fireEvent.click(screen.getByRole('button', { name: /工程图/ }))
+  expect(legend()).toEqual(['正常推进', '已逾期'])
+})
+
+it('sums a collapsed group up from its first start to its last finish', () => {
+  const late: GanttItem = { ...task, id: 'late', title: '复核', start: '2026-02-10', end: '2026-03-05', tone: 'warning' }
+  render(<GanttTimeline {...props} items={[late, task, milestone]} />)
+  const group = screen.getByRole('button', { name: /工程图/ })
+  expect(slot('summary')).toBeNull()
+  fireEvent.click(group)
+  const bar = slot('summary')
+  expect(parseFloat(bar.style.left)).toBe(0)
+  expect(parseFloat(bar.style.width)).toBeCloseTo(6400 / 273)
+  expect(bar.dataset.tone).toBe('warning')
+  expect(group.textContent).toContain('01/01 – 03/05')
+  expect(document.getElementById(group.getAttribute('aria-describedby')!)!.textContent)
+    .toBe('最早开始 2026-01-01，最晚结束 2026-03-05，其中有任务存在风险')
+  fireEvent.click(group)
+  expect(slot('summary')).toBeNull()
+  expect(group.hasAttribute('aria-describedby')).toBe(false)
 })
 
 describe('link geometry', () => {

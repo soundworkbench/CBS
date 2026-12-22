@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   BlueprintImage,
@@ -280,7 +280,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     const partialGate = evaluateLeafGateStatus(partialContractNode)
     expect(partialGate.effectiveStatus).toBe('needs_evidence')
     expect(partialGate.downgraded).toBe(true)
-    expect(partialGate.missingContractSections).toEqual(['前置条件与可执行验收步骤'])
+    expect(partialGate.missingContractSections).toEqual(['前置条件与验收步骤'])
 
     const summary = summarizeBlueprintMetrics(spec.nodes)
     expect(summary.totalLeaves).toBe(3)
@@ -305,12 +305,12 @@ describe('SystemBlueprintView & Gate Logic', () => {
     }
 
     // KPI cards & consistent benchmark standard
-    expect(screen.getByText('已闭环含实证')).toBeTruthy()
-    expect(screen.getByText('已建四段契约')).toBeTruthy()
-    expect(screen.getByText('标杆覆盖')).toBeTruthy()
-    expect(screen.getByText('视图与页签合规')).toBeTruthy()
-    expect(screen.getByText(/云原生标杆为完全达标（已覆盖 2 \/ 3）/)).toBeTruthy()
-    expect(screen.getByText('实证降级 2 项')).toBeTruthy()
+    expect(screen.getByText('已完成并有验证材料')).toBeTruthy()
+    expect(screen.getByText('验收说明完整')).toBeTruthy()
+    expect(screen.getByText('参考标杆达标')).toBeTruthy()
+    expect(screen.getByText('界面形式符合规范')).toBeTruthy()
+    expect(screen.getByText(/至少参考 2 个云原生产品（已有标杆 2 \/ 3）/)).toBeTruthy()
+    expect(screen.getByText('标记完成但未达标 2 项')).toBeTruthy()
 
     // Topology default: zero selection & no detail panel
     expect(document.querySelector('[data-bp-topology-detail="true"]')).toBeNull()
@@ -337,7 +337,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
     // Verify 5 exact columns and NO 大纲号 column
     const headers = screen.getAllByRole('columnheader').map(h => h.textContent)
-    expect(headers).toEqual(['功能地图结构', '视图形态 / 契约', '页签', '验收状态', '标杆实证'])
+    expect(headers).toEqual(['功能', '界面形式 / 验收说明', '页签', '验收状态', '参考标杆'])
     expect(headers).not.toContain('大纲号')
 
     // Collapse to level 2 hides atomic leaves; Expand all restores them
@@ -352,21 +352,21 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(headers)
 
     const drawer = screen.getByLabelText('功能详情抽屉')
-    expect(within(drawer).getByText('四级原子行为')).toBeTruthy()
+    expect(within(drawer).getByText('功能', { selector: '.sw-bp-level-badge' })).toBeTruthy()
     expect(within(drawer).getByText('需求受理域 / 需求分诊模块')).toBeTruthy()
     expect(drawer.querySelector('[data-bp-gate-status="needs_evidence"]')).not.toBeNull()
-    expect(within(drawer).getByText('一、可观测行为子项')).toBeTruthy()
-    expect(within(drawer).getByText('二、全部用户入口')).toBeTruthy()
-    expect(within(drawer).getByText('三、前置条件与可执行验收步骤')).toBeTruthy()
-    expect(within(drawer).getByText('四、已知陷阱与防回归红线')).toBeTruthy()
+    expect(within(drawer).getByText('可见的结果')).toBeTruthy()
+    expect(within(drawer).getByText('使用入口')).toBeTruthy()
+    expect(within(drawer).getByText('前置条件与验收步骤')).toBeTruthy()
+    expect(within(drawer).getByText('已知问题与注意事项')).toBeTruthy()
 
     // Switch to sibling closed feature via 同模块功能 tab
     await user.click(within(drawer).getByRole('tab', { name: '同模块功能' }))
     await user.click(within(drawer).getByRole('button', { name: /需求建档与分派/ }))
     expect(drawer.querySelector('[data-bp-gate-status="closed"]')).not.toBeNull()
 
-    // Switch to 标杆实证 tab & open Lightbox
-    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+    // Switch to 参考标杆 tab & open Lightbox
+    await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
     await user.click(within(drawer).getByRole('button', { name: /放大查看 Linear 标杆截图/ }))
     expect(screen.getByRole('dialog', { name: '图片预览：Linear' })).toBeTruthy()
   })
@@ -386,12 +386,12 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(panel.querySelector('[data-bp-arch-block="qualityBaselines"]')).not.toBeNull()
     expect(panel.querySelector('[data-bp-arch-block="adrs"]')).not.toBeNull()
 
-    expect(screen.getByText('四层单一底座分层')).toBeTruthy()
-    expect(screen.getByText('核心领域对象与关键状态机（含不变式）')).toBeTruthy()
-    expect(screen.getByText('跨工作台单源正本与数据流边界')).toBeTruthy()
-    expect(screen.getByText('角色权限矩阵与公私隔离护栏')).toBeTruthy()
-    expect(screen.getByText('质量底线、失败降级与回退基线')).toBeTruthy()
-    expect(screen.getByText('关键架构决策记录（ADR）与明确裁剪红线')).toBeTruthy()
+    expect(screen.getByText('系统分层')).toBeTruthy()
+    expect(screen.getByText('核心对象与状态流转')).toBeTruthy()
+    expect(screen.getByText('数据归属与流向')).toBeTruthy()
+    expect(screen.getByText('角色权限与数据隔离')).toBeTruthy()
+    expect(screen.getByText('质量要求与应急方案')).toBeTruthy()
+    expect(screen.getByText('关键决策与不做的事')).toBeTruthy()
     expect(screen.getByText('已归档单据禁止原地修改正文')).toBeTruthy()
     expect(screen.getByText('永久不在公开蓝图中展示具体数据库字段清单与类图')).toBeTruthy()
   })
@@ -410,7 +410,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
     await user.click(screen.getByText('需求建档与分派'))
     const drawer = screen.getByLabelText('功能详情抽屉')
-    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
     await user.click(within(drawer).getByRole('button', { name: /放大查看 Linear 标杆截图/ }))
     expect(screen.getByRole('dialog')).toBeTruthy()
 
@@ -423,12 +423,12 @@ describe('SystemBlueprintView & Gate Logic', () => {
   })
 
   it('formats 4-level hierarchy badges and supports collapse to level 2 / level 3 / expand all', async () => {
-    expect(formatLevelBadge(0, false)).toBe('一级业务域')
-    expect(formatLevelBadge(1, false)).toBe('二级模块')
-    expect(formatLevelBadge(2, false)).toBe('三级功能域')
-    expect(formatLevelBadge(2, true)).toBe('四级原子行为')
-    expect(formatLevelBadge(3, true)).toBe('四级原子行为')
-    expect(formatLevelBadge(3, false)).toBe('子功能域')
+    expect(formatLevelBadge(0, false)).toBe('业务域')
+    expect(formatLevelBadge(1, false)).toBe('模块')
+    expect(formatLevelBadge(2, false)).toBe('功能组')
+    expect(formatLevelBadge(2, true)).toBe('功能')
+    expect(formatLevelBadge(3, true)).toBe('功能')
+    expect(formatLevelBadge(3, false)).toBe('子功能组')
 
     const user = userEvent.setup()
     const fourLevelSpec: BlueprintWorkbenchSpec = {
@@ -478,7 +478,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(screen.getByText('需求管理模块')).toBeTruthy()
     expect(screen.getByText('需求建档功能域')).toBeTruthy()
     expect(screen.getByText('表单校验并写入审计')).toBeTruthy()
-    expect(screen.getByText('三级功能域')).toBeTruthy()
+    expect(screen.getByText('功能组')).toBeTruthy()
 
     // Collapse to level 3: shows depth 0, 1, 2; hides depth 3 atomic leaf
     await user.click(screen.getByRole('button', { name: '收至三级' }))
@@ -601,11 +601,11 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(staleGate.downgraded).toBe(true)
 
     // Labels
-    expect(formatVerificationStatusLabel('invariant_proven')).toBe('不变式已证')
-    expect(formatVerificationStatusLabel('unit_only')).toBe('仅单测（待真机实证）')
-    expect(formatVerificationStatusLabel('stale')).toBe('已漂移待复验')
-    expect(formatEvidenceTierLabel('L0')).toContain('L0')
-    expect(formatEvidenceTierLabel('L3')).toContain('L3')
+    expect(formatVerificationStatusLabel('invariant_proven')).toBe('已验证')
+    expect(formatVerificationStatusLabel('unit_only')).toBe('待实际验证')
+    expect(formatVerificationStatusLabel('stale')).toBe('需重新验证')
+    expect(formatEvidenceTierLabel('L0')).toBe('暂无验证材料')
+    expect(formatEvidenceTierLabel('L3')).toBe('关键规则严格验证')
 
     // Metrics summary with strictPstackGate
     const nodes = [l0Node, l1ImplicitNode, l1ExplicitNode, l2Node, l3Node, staleNode]
@@ -711,12 +711,12 @@ describe('SystemBlueprintView & Gate Logic', () => {
     render(<SystemBlueprintView spec={pstackSpec} defaultTab="map" />)
 
     // Verify unit_only badge is amber (data-tone="unit"), NEVER green (data-tone="closed")
-    const unitBadge = screen.getByText('仅单测（待真机实证）')
+    const unitBadge = screen.getByText('待实际验证')
     expect(unitBadge.getAttribute('data-tone')).toBe('unit')
     expect(unitBadge.getAttribute('data-tone')).not.toBe('closed')
 
     // Verify stale badge is red-orange (data-tone="stale")
-    const staleBadge = screen.getByText('已漂移待复验')
+    const staleBadge = screen.getByText('需重新验证')
     expect(staleBadge.getAttribute('data-tone')).toBe('stale')
 
     // Open drawer for stale rich feature -> verify verifiedCommit, coveredPaths, stale alert, entryCoverage, personaMatrix
@@ -724,10 +724,10 @@ describe('SystemBlueprintView & Gate Logic', () => {
     const drawer = screen.getByLabelText('功能详情抽屉')
 
     expect(drawer.querySelector('[data-bp-stale-alert="true"]')).not.toBeNull()
-    expect(within(drawer).getByText('源码漂移警示')).toBeTruthy()
+    expect(within(drawer).getByText('代码已改动')).toBeTruthy()
     expect(within(drawer).getByText('ab956168')).toBeTruthy()
     expect(within(drawer).getByText('packages/workbench-kit/src/blueprint/gate.ts')).toBeTruthy()
-    expect(within(drawer).getByText('L2 真机实驱')).toBeTruthy()
+    expect(within(drawer).getByText('实际操作验证')).toBeTruthy()
 
     const entrySection = drawer.querySelector('[data-bp-entry-coverage="true"]') as HTMLElement
     expect(entrySection).not.toBeNull()
@@ -739,7 +739,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(personaSection).not.toBeNull()
     expect(within(personaSection).getByText('管理员')).toBeTruthy()
     expect(within(personaSection).getByText('常规成员')).toBeTruthy()
-    expect(within(personaSection).getByText('匿名 / 无权拒绝')).toBeTruthy()
+    expect(within(personaSection).getByText('未登录或无权限')).toBeTruthy()
     expect(within(personaSection).getByText('200 OK 且审计表新增一条记录')).toBeTruthy()
   })
 
@@ -775,7 +775,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     drawerBody.scrollTop = 240
     expect(drawerBody.scrollTop).toBe(240)
 
-    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
     expect(drawerBody.scrollTop).toBe(0)
 
     // Scroll down again, then switch to another node -> scrollTop resets to 0
@@ -962,19 +962,19 @@ describe('SystemBlueprintView & Gate Logic', () => {
     render(<SystemBlueprintView spec={visualSpec} defaultTab="overview" />)
 
     // Overview KPI subtitle includes screenshot coverage count
-    expect(screen.getByText(/含截图实证 2 \/ 2/)).toBeTruthy()
+    expect(screen.getByText(/有截图 2 \/ 2/)).toBeTruthy()
 
     // Switch to Feature Map and inspect partial screenshot feature
     await user.click(screen.getByRole('tab', { name: '功能地图' }))
     await user.click(screen.getByText('分诊队列视图'))
     const drawer = screen.getByLabelText('功能详情抽屉')
-    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
 
     // Top summary bar honestly displays screenshot progress & missing screenshot badge
     const summaryBar = drawer.querySelector('[data-bp-bench-summary="true"]') as HTMLElement
     expect(summaryBar).not.toBeNull()
-    expect(summaryBar.textContent).toContain('云原生标杆 2/2 · 标杆截图 1/2')
-    expect(within(summaryBar).getByText('缺截图待补')).toBeTruthy()
+    expect(summaryBar.textContent).toContain('云原生产品 2/2 · 截图 1/2')
+    expect(within(summaryBar).getByText('缺少截图')).toBeTruthy()
 
     // Safe video card shows source+timestamp badge, safe external link, and thumbnail
     const safeCard = drawer.querySelector('[data-bp-bench-card="bm-safe-video"]') as HTMLElement
@@ -991,7 +991,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(unsafeCard).not.toBeNull()
     expect(unsafeCard.querySelector('img')).toBeNull()
     expect(unsafeCard.querySelector('a')).toBeNull()
-    expect(within(unsafeCard).getByText('未附标杆截图（待补视频抽帧或官方界面截图）')).toBeTruthy()
+    expect(within(unsafeCard).getByText('暂无截图')).toBeTruthy()
 
     // Clicking thumbnail opens lightbox with source/timestamp and safe 原视频 ↗ link
     await user.click(within(safeCard).getByRole('button', { name: /放大查看 CloudBench Video 标杆截图/ }))
@@ -1008,13 +1008,13 @@ describe('SystemBlueprintView & Gate Logic', () => {
     fireEvent.error(thumbImg)
     expect(within(safeCard).getByText(/截图加载失败/)).toBeTruthy()
 
-    // Switch to complete visual feature -> summary shows 完全达标 (no 缺截图待补)
+    // Switch to complete visual feature -> summary shows 已达标 (no 缺少截图)
     await user.click(screen.getByText('里程碑甘特视图'))
-    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
     const completeSummary = drawer.querySelector('[data-bp-bench-summary="true"]') as HTMLElement
-    expect(completeSummary.textContent).toContain('云原生标杆 2/2 · 标杆截图 2/2')
-    expect(within(completeSummary).getByText('完全达标')).toBeTruthy()
-    expect(within(completeSummary).queryByText('缺截图待补')).toBeNull()
+    expect(completeSummary.textContent).toContain('云原生产品 2/2 · 截图 2/2')
+    expect(within(completeSummary).getByText('已达标')).toBeTruthy()
+    expect(within(completeSummary).queryByText('缺少截图')).toBeNull()
   })
 
   it('fetches same-origin /api/ blueprint assets with auth headers, renders thumbnail & lightbox via blob URL, revokes on close/unmount, and keeps external https:// native', async () => {
@@ -1121,7 +1121,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
       })
 
       // Switch to benchmarks tab -> unmounts contract tab (revoking blob-1), fetches benchmark /api/ (blob-2), external https stays native
-      await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+      await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
 
       await waitFor(() => {
         expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:https://example.com/bp-asset-1')
@@ -1259,7 +1259,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     })
 
     // Benchmark 401 and 404 both fall back cleanly
-    await user.click(within(drawer).getByRole('tab', { name: '标杆实证' }))
+    await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
     const card401 = drawer.querySelector('[data-bp-bench-card="bm-401"]') as HTMLElement
     const card404 = drawer.querySelector('[data-bp-bench-card="bm-404"]') as HTMLElement
 
@@ -1348,7 +1348,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
       await user.click(getRow('订单录入场景'))
       const drawer = getDrawer()!
       expect(drawer).not.toBeNull()
-      expect(within(drawer).getByText('三级功能域')).toBeTruthy()
+      expect(within(drawer).getByText('功能组')).toBeTruthy()
 
       expect(stat('total')).toBe('4')
       expect(stat('closed')).toBe('1/4 · 25%')
@@ -1361,14 +1361,14 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
       // None of the leaf-only messaging leaks into a container.
       expect(drawer.querySelector('[data-bp-gate-status]')).toBeNull()
-      expect(drawer.textContent).not.toMatch(/未填写|契约完成度|暂未登记实证材料|L0 无实证/)
+      expect(drawer.textContent).not.toMatch(/未填写|还缺少|暂无验证材料/)
 
       const list = drawer.querySelector<HTMLElement>('[data-bp-container-children="true"]')!
       expect(within(list).getAllByRole('button')).toHaveLength(4)
       await user.click(within(list).getByRole('button', { name: /必填校验/ }))
       expect(getDrawer()!.querySelector('[data-bp-gate-status="closed"]')).not.toBeNull()
       expect(getDrawer()!.querySelector('[data-bp-container-summary]')).toBeNull()
-      expect(within(getDrawer()!).getByText('四、已知陷阱与防回归红线')).toBeTruthy()
+      expect(within(getDrawer()!).getByText('已知问题与注意事项')).toBeTruthy()
 
       // The path leads back to the parent container.
       await user.click(within(getDrawer()!).getByRole('button', { name: '订单域 / 订单模块 / 订单录入场景' }))
@@ -1382,36 +1382,125 @@ describe('SystemBlueprintView & Gate Logic', () => {
       await user.click(getRow('订单域'))
       expect(stat('total')).toBe('5')
       await user.click(getDrawer()!.querySelector<HTMLElement>('[data-bp-node-link="m1"]')!)
-      expect(getDrawer()!.querySelector('[data-bp-node-link="s1"]')!.textContent).toBe('订单录入场景已闭环 1/4')
+      expect(getDrawer()!.querySelector('[data-bp-node-link="s1"]')!.textContent).toBe('订单录入场景已完成 1/4')
 
-      await user.click(within(getDrawer()!).getByRole('tab', { name: '标杆实证' }))
+      await user.click(within(getDrawer()!).getByRole('tab', { name: '参考标杆' }))
       const panel = getDrawer()!.querySelector<HTMLElement>('[data-bp-drawer-panel="benchmarks"]')!
-      expect(panel.textContent).toContain('5 项原子功能中，1 项已登记标杆，1 项达标')
-      expect(panel.textContent).not.toMatch(/缺截图待补|暂未登记标杆实证/)
+      expect(panel.textContent).toContain('5 项功能中，1 项已有标杆，1 项达标')
+      expect(panel.textContent).not.toMatch(/缺少截图|暂无参考标杆/)
     })
 
-    it('closes from the backdrop, the close button and Escape, and returns focus to the row', async () => {
+    const stubNarrow = () => vi.stubGlobal('matchMedia', (media: string) => ({
+      media, matches: media === '(max-width: 960px)', addEventListener() {}, removeEventListener() {},
+    }))
+
+    it.each(['wide', 'narrow'])('closes a %s drawer and returns focus to the row', async width => {
+      if (width === 'narrow') stubNarrow()
       const user = userEvent.setup()
       render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
       const row = getRow('订单录入场景')
 
       const closers = [
-        () => user.click(document.querySelector('[data-bp-drawer-backdrop="true"]')!),
         () => user.click(screen.getByRole('button', { name: '关闭详情抽屉' })),
         () => user.keyboard('{Escape}'),
       ]
+      if (width === 'narrow') closers.push(() => user.click(document.querySelector('[data-bp-drawer-backdrop="true"]')!))
       for (const close of closers) {
         await user.click(row)
         expect(getDrawer()!.contains(document.activeElement)).toBe(true)
         await close()
         expect(getDrawer()).toBeNull()
         expect(document.querySelector('[data-bp-drawer-backdrop]')).toBeNull()
-        expect(document.activeElement).toBe(row)
+        await waitFor(() => expect(document.activeElement).toBe(row))
       }
 
       // Enter on the restored row reopens it.
       await user.keyboard('{Enter}')
       expect(getDrawer()).not.toBeNull()
+    })
+
+    it('opens the next record from a narrow drawer that is still closing', async () => {
+      stubNarrow()
+      vi.stubGlobal('CSS', { escape: (name: string) => name })
+      // jsdom stamps events with the wall clock. Browsers use performance.now() for both.
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + 1)
+      // Radix keeps a closing layer mounted when its animation name changes.
+      const read = window.getComputedStyle.bind(window)
+      const styles = vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => new Proxy(read(node, pseudo), {
+        get(computed, key) {
+          if (key === 'animationName') return `drawer-${(node as HTMLElement).dataset.state}`
+          const value = Reflect.get(computed, key, computed)
+          return typeof value === 'function' ? value.bind(computed) : value
+        },
+      }))
+      try {
+        const user = userEvent.setup()
+        render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+        // The closing modal still hides the table from role queries.
+        const next = getRow('草稿保存')
+        await user.click(getRow('必填校验'))
+        const drawer = getDrawer()!
+        await user.keyboard('{Escape}')
+        expect(drawer.isConnected).toBe(true)
+        expect(drawer.dataset.state).toBe('closed')
+        await user.click(next)
+        await act(() => new Promise(done => setTimeout(done, 20)))
+        expect(drawer.dataset.state).toBe('open')
+        expect(drawer.querySelector('h3')!.textContent).toBe('草稿保存')
+      } finally {
+        styles.mockRestore()
+        clock.mockRestore()
+      }
+    })
+
+    it('is a labelled modal with a focus loop only on narrow screens', async () => {
+      stubNarrow()
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      await user.click(getRow('必填校验'))
+      const drawer = screen.getByRole('dialog', { name: '功能详情抽屉' })
+      expect(drawer.getAttribute('aria-modal')).toBe('true')
+      for (let presses = 0; presses < 12; presses++) {
+        await user.tab()
+        expect(drawer.contains(document.activeElement)).toBe(true)
+      }
+    })
+
+    it('stays beside a usable table on wide screens, swapping records and keeping the tab', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      const title = () => within(getDrawer()!).getByRole('heading', { level: 3 }).textContent
+      await user.click(getRow('必填校验'))
+      const drawer = screen.getByRole('complementary', { name: '功能详情抽屉' })
+      expect(document.querySelector('[data-bp-drawer-backdrop]')).toBeNull()
+      await user.click(within(drawer).getByRole('tab', { name: '参考标杆' }))
+
+      // Another row replaces the record in the same drawer, and focus stays in the table.
+      await user.click(getRow('草稿保存'))
+      expect(getDrawer()).toBe(drawer)
+      expect(title()).toBe('草稿保存')
+      expect(within(drawer).getByRole('tab', { name: '参考标杆' }).getAttribute('aria-selected')).toBe('true')
+      expect(document.activeElement).toBe(getRow('草稿保存'))
+      await user.keyboard('{ArrowDown}')
+      expect(title()).toBe('批量导入')
+      expect(document.activeElement).toBe(getRow('批量导入'))
+
+      // Enter goes to the drawer. Tab can leave it again.
+      await user.keyboard('{Enter}')
+      expect(document.activeElement).toBe(drawer)
+      let left = false
+      for (let presses = 0; presses < 12 && !left; presses++) {
+        await user.tab()
+        left = !drawer.contains(document.activeElement)
+      }
+      expect(left).toBe(true)
+
+      // Closing does not pull focus away from another control.
+      const search = screen.getByRole('searchbox')
+      await user.click(search)
+      await user.keyboard('{Escape}')
+      expect(getDrawer()).toBeNull()
+      expect(document.activeElement).toBe(search)
     })
 
     it('gives Escape to the lightbox first and keeps the drawer open', async () => {
@@ -1420,18 +1509,29 @@ describe('SystemBlueprintView & Gate Logic', () => {
 
       await user.click(getRow('必填校验'))
       await user.click(within(getDrawer()!).getByRole('button', { name: '校验实拍' }))
-      expect(screen.getByRole('dialog', { name: '图片预览：校验实拍' })).toBeTruthy()
+      const preview = screen.getByRole('dialog', { name: '图片预览：校验实拍' })
+      expect(preview.getAttribute('aria-modal')).toBe('true')
+      expect(document.activeElement).toBe(within(preview).getByRole('button', { name: '关闭预览' }))
+      expect(getDrawer()!.closest('[aria-hidden="true"]')).not.toBeNull()
+      await user.tab()
+      await user.tab({ shift: true })
+      await user.tab({ shift: true })
+      expect(preview.contains(document.activeElement)).toBe(true)
 
       // Arrow keys belong to the preview while it is open.
       await user.keyboard('{ArrowDown}')
-      expect(within(getDrawer()!).getByRole('heading', { level: 3 }).textContent).toBe('必填校验')
+      expect(getDrawer()!.querySelector('h3')!.textContent).toBe('必填校验')
 
+      // Back to the thumbnail, then to the row.
       await user.keyboard('{Escape}')
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(getDrawer()).not.toBeNull()
+      await waitFor(() => expect(document.activeElement)
+        .toBe(within(getDrawer()!).getByRole('button', { name: '校验实拍' })))
 
       await user.keyboard('{Escape}')
       expect(getDrawer()).toBeNull()
+      await waitFor(() => expect(document.activeElement).toBe(getRow('必填校验')))
     })
 
     it('steps through visible rows with the arrow keys and stops at both ends', async () => {
@@ -1470,6 +1570,132 @@ describe('SystemBlueprintView & Gate Logic', () => {
       expect(within(getDrawer()!).getByRole('heading', { level: 3 }).textContent).toBe('草稿保存')
       await user.keyboard('{Escape}')
       expect(document.activeElement).toBe(getRow('订单录入场景'))
+    })
+
+    it('reaches every row with the arrow keys and collapses from the keyboard', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      const rows = () => within(screen.getByRole('treegrid')).getAllByRole('row').slice(1)
+      const focused = () => document.activeElement!.querySelector('.sw-bp-node-title')?.textContent
+      const count = rows().length
+      rows()[0]!.focus()
+      for (let index = 1; index < count; index++) {
+        await user.keyboard('{ArrowDown}')
+        expect(document.activeElement).toBe(rows()[index])
+      }
+      await user.keyboard('{ArrowDown}')
+      expect(focused()).toBe('改期申请')
+      expect(rows().filter(row => row.tabIndex === 0)).toEqual([document.activeElement])
+      await user.keyboard('{Home}')
+      expect(focused()).toBe('订单域')
+      await user.keyboard('{End}')
+      expect(focused()).toBe('改期申请')
+
+      // Left goes to the parent, then collapses it. Right reverses both.
+      await user.keyboard('{ArrowLeft}')
+      expect(focused()).toBe('订单变更场景')
+      await user.keyboard('{ArrowLeft}')
+      expect(getRow('订单变更场景').getAttribute('aria-expanded')).toBe('false')
+      expect(rows()).toHaveLength(count - 1)
+      await user.keyboard('{ArrowRight}')
+      expect(rows()).toHaveLength(count)
+      await user.keyboard('{ArrowRight}')
+      expect(focused()).toBe('改期申请')
+      expect(getDrawer()).toBeNull()
+
+      // The arrow buttons are for the pointer, and hand focus to their row.
+      const toggle = screen.getByRole('button', { name: '收起 订单录入场景' })
+      expect(toggle.tabIndex).toBe(-1)
+      await user.click(toggle)
+      expect(focused()).toBe('订单录入场景')
+    })
+
+    it('moves focus with the selection in both tab lists', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} />)
+      const top = within(screen.getByRole('tablist', { name: '系统蓝图视图' }))
+      await user.click(top.getByRole('tab', { name: '业务全景' }))
+      await user.keyboard('{ArrowRight}')
+      expect(document.activeElement).toBe(top.getByRole('tab', { name: '功能地图', selected: true }))
+      await user.click(getRow('必填校验'))
+      const tabs = within(within(getDrawer()!).getByRole('tablist'))
+      await user.click(tabs.getByRole('tab', { name: '验收说明' }))
+      await user.keyboard('{End}')
+      expect(document.activeElement).toBe(tabs.getByRole('tab', { name: '同模块功能', selected: true }))
+      await user.keyboard('{ArrowRight}')
+      expect(document.activeElement).toBe(tabs.getByRole('tab', { name: '验收说明', selected: true }))
+      const panel = within(getDrawer()!).getByRole('tabpanel', { name: '验收说明' })
+      expect(document.activeElement!.getAttribute('aria-controls')).toBe(panel.id)
+    })
+
+    it('collapses filtered rows for the current filter only', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      const grid = within(screen.getByRole('treegrid'))
+      await user.click(screen.getByRole('button', { name: '收起 订单变更场景' }))
+      expect(grid.queryByText('改期申请')).toBeNull()
+
+      // Matches show even inside a branch the user had collapsed.
+      const search = screen.getByRole('searchbox')
+      await user.type(search, '改期')
+      expect(grid.getByText('改期申请')).toBeTruthy()
+      await user.click(screen.getByRole('button', { name: '收起 订单变更场景' }))
+      expect(getRow('订单变更场景').getAttribute('aria-expanded')).toBe('false')
+      expect(grid.queryByText('改期申请')).toBeNull()
+
+      await user.clear(search)
+      expect(grid.queryByText('改期申请')).toBeNull()
+      expect(grid.getByText('必填校验')).toBeTruthy()
+      expect(getRow('订单模块').getAttribute('aria-expanded')).toBe('true')
+    })
+
+    it('offers to clear a filter without matches and returns to the search box', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      await user.type(screen.getByRole('searchbox'), '不存在的功能')
+      expect(screen.getByRole('status').textContent).toBe('没有符合条件的功能。')
+      await user.click(screen.getByRole('button', { name: '清除筛选' }))
+      expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('')
+      expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+      expect(getRow('必填校验')).toBeTruthy()
+    })
+
+    it('keeps the filter and drawer when the same blueprint refreshes, dropping only missing nodes', async () => {
+      const user = userEvent.setup()
+      const { rerender } = render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      await user.type(screen.getByRole('searchbox'), '校验')
+      await user.click(getRow('必填校验'))
+      const refreshed = buildFourLevelSpec()
+      const scene = refreshed.nodes[0]!.children![0]!.children![0]!
+      scene.children![0]!.summary = '刷新后的摘要'
+      rerender(<SystemBlueprintView spec={refreshed} defaultTab="map" />)
+      expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('校验')
+      expect(within(getDrawer()!).getByText('刷新后的摘要')).toBeTruthy()
+
+      const trimmed = buildFourLevelSpec()
+      trimmed.nodes[0]!.children![0]!.children![0]!.children!.shift()
+      rerender(<SystemBlueprintView spec={trimmed} defaultTab="map" />)
+      expect(getDrawer()).toBeNull()
+      rerender(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      expect(getDrawer()).toBeNull()
+      expect(screen.getByRole<HTMLInputElement>('searchbox').value).toBe('校验')
+    })
+
+    it('uses plain wording', async () => {
+      const user = userEvent.setup()
+      const { container } = render(<SystemBlueprintView spec={buildFourLevelSpec()} />)
+      const jargon = /实证|契约|漂移|降级|不变式|原子|L[0-3]\b|[一二三四]、/
+      expect(container.textContent).not.toMatch(jargon)
+      await user.click(screen.getByRole('tab', { name: '系统架构' }))
+      expect(container.textContent).not.toMatch(jargon)
+      await user.click(screen.getByRole('tab', { name: '功能地图' }))
+      for (const title of ['重复检测', '订单域']) {
+        await user.click(getRow(title))
+        for (const tab of within(within(getDrawer()!).getByRole('tablist')).getAllByRole('tab')) {
+          await user.click(tab)
+          expect(container.textContent).not.toMatch(jargon)
+        }
+      }
     })
 
     it('leaves the table markup untouched when the drawer opens', async () => {
