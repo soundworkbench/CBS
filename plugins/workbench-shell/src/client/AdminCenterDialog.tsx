@@ -6,6 +6,7 @@ import {
   TableHeader, TableRow, WorkbenchEmpty, WorkbenchError, WorkbenchLoading,
   WorkbenchTabs, buttonVariants, isRequestCancellation,
 } from '@soundworkbench/workbench-kit';
+import type { AdminDriftAudit } from '../shared/admin-drift';
 import type { AdminPlatformOverview } from '../shared/admin-platform';
 import type { WorkbenchDomain } from '../shared/registration';
 import { FilterMenu, ToggleGroup, type Opt } from './AdminControls';
@@ -38,6 +39,7 @@ export interface AdminAuditItem {
 export interface AdminAuditOverviewResponse { metrics: AdminAuditMetrics; items: AdminAuditItem[]; total: number; }
 
 export interface ShellAdminApi {
+  adminDriftAudit?(signal?: AbortSignal): Promise<AdminDriftAudit>;
   adminPlatformOverview?(signal?: AbortSignal): Promise<AdminPlatformOverview>;
   adminListRoles?(signal?: AbortSignal): Promise<AdminRolesResponse>;
   adminListMembers?(params?: { keyword?: string; role?: string; domain?: string; limit?: number; offset?: number }, signal?: AbortSignal): Promise<AdminMembersResponse>;
@@ -127,11 +129,12 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
 
   const [uf, setUf] = useState<{ cat: '' | 'governance' | 'mcp'; st: '' | 'ok' | 'denied' | 'error' }>({ cat: '', st: '' });
   const [uState, setUState] = useState<Load<AdminAuditOverviewResponse>>({ s: 'idle' });
+  const [drift, setDrift] = useState<Load<AdminDriftAudit>>({ s: 'loading' });
   const [platform, setPlatform] = useState<Load<AdminPlatformOverview>>({ s: 'loading' });
 
   const call = useCallback(<T,>(action: keyof ShellAdminApi, method: 'GET' | 'POST', payload?: Record<string, unknown>, signal?: AbortSignal): Promise<T> => {
     const fn = api[action] as ((...args: unknown[]) => Promise<T>) | undefined;
-    if (fn) return action === 'adminListRoles' || action === 'adminPlatformOverview' ? fn(signal) : fn(payload, signal);
+    if (fn) return action === 'adminListRoles' || action === 'adminPlatformOverview' || action === 'adminDriftAudit' ? fn(signal) : fn(payload, signal);
     return shellFallbackFetch<T>(action, method, payload, signal);
   }, [api]);
 
@@ -189,7 +192,10 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
     if (tab === 'members') void loadMembers(mf, c.signal);
     else if (tab === 'allowlist') void loadAllowlist(af, c.signal);
     else if (tab === 'audit') void loadAudit(uf, c.signal);
-    else if (tab === 'platform') void read(setPlatform, 'adminPlatformOverview', {}, c.signal);
+    else if (tab === 'platform') {
+      void read(setPlatform, 'adminPlatformOverview', {}, c.signal);
+      void read(setDrift, 'adminDriftAudit', {}, c.signal);
+    }
     return () => c.abort();
   }, [tab, mf, af, uf, loadMembers, loadAllowlist, loadAudit, read]);
 
@@ -247,6 +253,16 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
   const typeOpts: Opt[] = useMemo(() => (Object.entries(typeLabels) as Opt[]), [typeLabels]);
   const retry = t('重试', 'Retry');
   const refresh = t('刷新', 'Refresh');
+  const stats = drift.d?.metrics;
+  const risks = { high: t('高风险', 'High'), medium: t('中风险', 'Medium'), low: t('低风险', 'Low') };
+  const findings = {
+    departed_with_access: [t('离职或停用仍有权限', 'Inactive account'), t('撤销访问', 'Revoke access')],
+    service_overprivileged: [t('服务账号权限过高', 'Elevated service'), t('缩减权限', 'Reduce access')],
+    ghost_or_unnamed: [t('孤立或未命名账号', 'Unknown account'), t('核实身份', 'Verify owner')],
+    cross_dept_drift: [t('超出部门基线', 'Outside baseline'), t('回收或特批', 'Revoke or approve')],
+    mcp_denied_spike: [t('MCP 拒绝激增', 'MCP denials'), t('检查调用记录', 'Review logs')],
+    exception_expiring: [t('特批即将到期', 'Expiring'), t('复核续期', 'Review renewal')],
+  };
   const statuses = {
     active: t('运行中', 'Active'), installed_unused: t('已安装待复用', 'Installed, inactive'),
     custom_supplement: t('托管增强', 'Managed extension'),
@@ -298,6 +314,28 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
                 <span className="sw-mcp-muted">{t('用于底层数据表结构、细粒度权限、工作流编排与系统备份恢复',
                   'Manage schemas, permissions, workflows, backups and recovery.')}</span>
               </div>}
+              <strong>{t('权限偏离雷达', 'Role drift')}</strong>
+              {stats && <Metrics slot="admin-drift-metrics" items={[
+                [t('合规率', 'Compliance'), stats.complianceRate + '%'],
+                [risks.high, stats.highCount], [risks.medium, stats.mediumCount], [risks.low, stats.lowCount],
+              ]} />}
+              <DataView state={drift} loading={t('正在核对权限…', 'Checking…')} error={t('权限核对失败', 'Audit failed')}
+                onRetry={() => void read(setDrift, 'adminDriftAudit', {})} retryLabel={retry}
+                empty={t('暂无偏离', 'No drift')}
+                heads={[t('对象', 'Account'), typeLabels.department, t('偏离类型', 'Finding'), t('当前权限与建议', 'Access and action'), t('风险等级', 'Risk')]}
+                rows={(drift.d?.items ?? []).map((item, i) => {
+                  const [label, advice] = findings[item.type];
+                  return { key: String(i), cells: [item.subject, domainLabels.get(item.department) || '—', label,
+                    (item.permissions.join(', ') || '—') + ' · ' + advice, risks[item.risk]] };
+                })} />
+              {stats && <>
+                <strong>{t('有效特批', 'Active exceptions')} · {t('7 天内到期', 'Due in 7 days')} {stats.expiringExceptions}</strong>
+                <DataView state={drift} loading="" error="" onRetry={() => {}} retryLabel={retry}
+                  empty={t('暂无有效特批', 'None')}
+                  heads={[t('对象', 'Account'), t('角色', 'Role'), t('到期时间', 'Expires'), t('状态', 'Status')]}
+                  rows={drift.d!.exceptions.map(e => ({ key: e.id, cells: [e.subject, e.roleName,
+                    formatDateTime(e.expiresAt, chinese, '—'), e.expiring ? t('即将到期', 'Expiring') : t('有效', 'Active')] }))} />
+              </>}
             </div>
           )}
           {tab === 'members' && (

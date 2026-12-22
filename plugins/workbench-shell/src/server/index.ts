@@ -7,6 +7,7 @@ import { registerNotifications } from './notifications';
 import { notificationTables, syncNotifications } from './notification-store';
 import { ATTACHMENTS, registerAttachments } from './attachments';
 export { LocalAttachmentStorage, ThumbnailCachePipeline, MCP_DOMAIN_COVERAGE_MANIFEST } from './attachments';
+import { EXCEPTIONS } from './admin-drift';
 import { GOVERNANCE, registerAdminCenter, syncGovernance } from './admin-center';
 import { registerMcp } from './plugin';
 import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './mcp-keys';
@@ -370,7 +371,9 @@ export class WorkbenchShellPlugin extends Plugin {
       }
       if (ctx.action?.resourceName?.split('.').includes(FEEDBACK_COLLECTION)) ctx.throw(403, 'Use scoped feedback actions');
       if (ctx.action?.resourceName?.split('.').includes(ATTACHMENTS)) ctx.throw(403, 'Use scoped attachment actions');
-      if (ctx.action?.resourceName?.split('.').includes(GOVERNANCE)) ctx.throw(403, 'Private governance collection');
+      if (ctx.action?.resourceName?.split('.').some(name => name === GOVERNANCE || name === EXCEPTIONS)) {
+        ctx.throw(403, 'Private governance collection');
+      }
       if (ctx.action?.resourceName?.split('.').includes(PREFS)) ctx.throw(403, 'Use the scoped shell preferences action');
       if (ctx.action?.resourceName?.split('.').some(name => privateMcpCollections.has(name))) {
         ctx.throw(403, 'Use the scoped MCP actions');

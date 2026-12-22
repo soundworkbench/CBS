@@ -32,11 +32,12 @@ function domainFor(name: string) {
 interface User {
   id: string | number;
   username?: string;
+  email?: string;
   nickname?: string;
   status?: string;
   disabled?: boolean;
-  isActive?: boolean;
-  is_active?: boolean;
+  isActive?: boolean | number;
+  is_active?: boolean | number;
 }
 interface Grant { userId: string | number; roleName: string; default: boolean }
 interface Model<Row> {
@@ -67,16 +68,20 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
     return { items, groups: Object.fromEntries(domains.map(d => [d, items.filter(item => item.domain === d)])) };
   }
 
-  async function users() {
+  async function users(forDrift = false) {
     const table = model('users');
     const optional = ['status', 'disabled', 'isActive', 'is_active'].filter(key => table.rawAttributes?.[key]);
+    if (forDrift && table.rawAttributes?.email) optional.push('email');
     const rows = await table.findAll({
       attributes: ['id', 'username', 'nickname', ...optional], raw: true, order: [['id', 'ASC']],
     });
     return rows.map(row => ({
+      ...(forDrift ? { email: row.email } : {}),
       id: String(row.id), username: row.username ?? '', nickname: row.nickname ?? '',
       active: !row.disabled && row.isActive !== false && row.is_active !== false &&
-        !['disabled', 'locked', 'inactive'].includes(String(row.status).toLowerCase()),
+        !['disabled', 'locked', 'inactive'].includes(String(row.status).toLowerCase()) &&
+        (!forDrift || (row.isActive !== 0 && row.is_active !== 0 &&
+          !['departed', 'terminated', 'resigned', 'left'].includes(String(row.status).toLowerCase()))),
     }));
   }
 
@@ -146,5 +151,5 @@ export function memberDirectory(db: McpDatabase, registry: WorkbenchRegistry) {
     return { targetId: userId, before, after, result: { userId, roles: after } };
   }
 
-  return { listRoles, listMembers, setRoles, activeCount: async () => (await users()).filter(user => user.active).length };
+  return { listRoles, listMembers, setRoles, driftUsers: () => users(true), bindings, activeCount: async () => (await users()).filter(user => user.active).length };
 }
