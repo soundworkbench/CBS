@@ -761,8 +761,9 @@ describe('Track 2C Product Hub: ProductsDirectoryView', () => {
       expect(screen.getByText('工业声学监测仪 Pro')).toBeTruthy();
     });
 
-    // CSS injected idempotently via useLayoutEffect
+    // CSS & kit records.css injected idempotently via useLayoutEffect
     expect(document.getElementById('swb-rd-product-hub-styles')).toBeTruthy();
+    expect(document.getElementById('swb-rd-kit-records-styles')).toBeTruthy();
 
     // Tree view shows formal vs candidate, version counts, unlinked badge, and unlinked projects callout
     expect(screen.getByText('便携声学巡检仪二代')).toBeTruthy();
@@ -771,8 +772,10 @@ describe('Track 2C Product Hub: ProductsDirectoryView', () => {
     expect(screen.getByText(/在研 1/)).toBeTruthy();
     expect(screen.getByText(/通用声学算法平台升级/)).toBeTruthy();
 
-    // Clicking product opens detail
+    // Clicking product row opens preview drawer; clicking detail button opens fullscreen detail
     fireEvent.click(screen.getByText('工业声学监测仪 Pro'));
+    expect(document.querySelector('[data-product-preview-drawer="true"]')).toBeTruthy();
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-open-product="10"]')!);
     expect(onOpenProduct).toHaveBeenCalledWith('10');
 
     // Switch to List view (Radix Tabs activates on mouseDown button 0)
@@ -782,18 +785,19 @@ describe('Track 2C Product Hub: ProductsDirectoryView', () => {
     await waitFor(() => {
       expect(document.querySelector('[data-products-view="list"]')).toBeTruthy();
     });
-    const fusionTable = document.querySelector('[data-products-fusion-tree="true"]');
-    expect(fusionTable).toBeTruthy();
-    const fusionHeaders = Array.from(fusionTable!.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
-    expect(fusionHeaders).not.toContain('大纲');
-    expect(fusionHeaders).not.toContain('大纲号');
-    expect(fusionTable!.querySelector('.rd-ph-outline-head')).toBeNull();
-    expect(fusionTable!.querySelector('.rd-ph-outline-cell')).toBeNull();
-    const fusionTreeContents = Array.from(fusionTable!.querySelectorAll<HTMLElement>('td.tree-cell .tree-content'));
-    expect(fusionTreeContents.length).toBeGreaterThanOrEqual(2);
-    const depths = fusionTreeContents.map((el) => parseFloat(el.style.paddingLeft));
-    expect(Math.max(...depths)).toBeGreaterThan(Math.min(...depths));
-    expect(fusionTable!.querySelector('.tree-guides')).toBeTruthy();
+    const hierarchyTree = document.querySelector('[data-slot="hierarchy-tree-table"]');
+    expect(hierarchyTree).toBeTruthy();
+    const treeGrid = hierarchyTree!.querySelector('[role="treegrid"]');
+    expect(treeGrid).toBeTruthy();
+    const headers = Array.from(treeGrid!.querySelectorAll('thead th')).map((th) => th.textContent?.trim());
+    expect(headers).toEqual(['产品目录', '分类层级', '状态与成熟度', '版本与项目', '质量与操作']);
+    expect(hierarchyTree!.querySelector('.sw-tree-cell')).toBeTruthy();
+
+    // Switch to flat mode via HierarchyTreeTable built-in toggle
+    fireEvent.click(screen.getByRole('button', { name: '平铺' }));
+    expect(hierarchyTree!.querySelector('[role="grid"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '层级' }));
+    expect(hierarchyTree!.querySelector('[role="treegrid"]')).toBeTruthy();
 
     // Switch to Lifecycle view (includes retired/EOL product)
     const lifecycleTab = screen.getByRole('tab', { name: '生命周期' });

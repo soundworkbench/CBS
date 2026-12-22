@@ -480,12 +480,13 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     });
 
     // Defaults to level-2 (lines + families) with internal codes hidden
+    expect(container.querySelector('[data-slot="hierarchy-tree-table"]')).toBeTruthy();
     expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeNull();
     expect(container.textContent).not.toContain('EL.1');
     expect(container.textContent).not.toContain('SER-EL-FREEFIELD');
 
-    // Expand all levels via quick depth toggle (`全展`)
-    fireEvent.click(container.querySelector('[data-tree-depth="all"]') as HTMLElement);
+    // Expand all levels via HierarchyTreeTable built-in depth control (`展开全部`)
+    fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
     await waitFor(() => {
       expect(screen.getByText('自由场标准传声器 A1')).toBeTruthy();
     });
@@ -524,11 +525,10 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     expect(container.querySelector('[data-product-maturity="M1"]')).toBeTruthy();
     expect(container.textContent).toContain('20Hz–20kHz · 灵敏度 50mV/Pa');
 
-    // Tree row renders 48x36 thumb via authenticated proxy (rdWorkbench:productImageServe)
+    // Tree row renders 32px thumb via authenticated proxy (rdWorkbench:productImageServe)
+    const micRow = container.querySelector('[data-product-card="EL-MIC-01"]')?.closest('tr');
     await waitFor(() => {
-      const thumbBox = container.querySelector(
-        '[data-product-card="EL-MIC-01"] [data-product-image-box="thumb"]',
-      );
+      const thumbBox = micRow?.querySelector('[data-product-image-box="thumb"]');
       expect(thumbBox?.getAttribute('data-loaded')).toBe('true');
       expect(thumbBox?.querySelector('img')?.getAttribute('src')).toBe('blob:mock-product-image');
     });
@@ -539,10 +539,9 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     ).toBe(true);
 
     // Collapsing Series hides its model row
-    const seriesToggle = container.querySelector<HTMLButtonElement>(
-      '[data-product-series-group="SER-EL-FREEFIELD"] button[aria-expanded]',
-    );
-    expect(seriesToggle?.getAttribute('aria-expanded')).toBe('true');
+    const seriesRow = container.querySelector('[data-product-series-group="SER-EL-FREEFIELD"]')?.closest('tr');
+    const seriesToggle = seriesRow?.querySelector<HTMLButtonElement>('button.sw-tree-toggle');
+    expect(seriesRow?.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(seriesToggle!);
     expect(container.querySelector('[data-product-card="EL-MIC-01"]')).toBeNull();
     fireEvent.click(seriesToggle!);
@@ -995,7 +994,7 @@ describe('SSOT Wave 1 Frontend: 5-Line 4-Level Product Tree, 3-Tier Images & Tec
     await waitFor(() => {
       expect(screen.getByText('测试传声器')).toBeTruthy();
     });
-    fireEvent.click(dir.container.querySelector('[data-tree-depth="all"]') as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: '展开全部' }));
     await waitFor(() => {
       expect(screen.getByText('自由场标准传声器 A1')).toBeTruthy();
     });
