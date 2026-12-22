@@ -1,3 +1,7 @@
+import {
+  CLOSED_ISSUE_RETEST_STATUSES, COVERAGE_LABELS, coverageStatusFor, type TestCoverageStatus,
+} from '../../shared/testCoverage';
+export { TEST_COVERAGE_STATUSES, type TestCoverageStatus } from '../../shared/testCoverage';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { registerTransport } from '../api/injectAllApiClients';
@@ -52,7 +56,6 @@ export type TestCaseTypeCode = 'functional' | 'regression' | 'hardware' | 'emc' 
 export type TestPlanStatus = 'draft' | 'in_progress' | 'blocked' | 'completed';
 export type ServerTestPlanStatus = 'draft' | 'running' | 'completed' | 'archived';
 export type TestPlanStage = 'EVT' | 'DVT' | 'PVT' | '回归' | '认证' | '其他';
-export type TestCoverageStatus = 'passed' | 'open_loop' | 'uncovered';
 
 export interface TestCaseStep {
   no: number;
@@ -192,7 +195,7 @@ export interface TestCoverageRtmItem {
   projectId: string;
   projectName: string;
   linkedCaseCount: number;
-  latestResult: TestRunResult | 'uncovered';
+  latestResult: TestRunResult | 'retest_needed' | 'uncovered';
   linkedIssues: string[];
   coverageStatus: TestCoverageStatus;
   latestPlanId: number | string | null;
@@ -396,18 +399,21 @@ export const PLAN_STATUS_LABELS: Record<TestPlanStatus, { label: string; tone: '
   completed: { label: '已完成', tone: 'ok' },
 };
 
-export const RUN_RESULT_LABELS: Record<TestRunResult | 'uncovered', { label: string; tone: 'ok' | 'danger' | 'warn' | 'quiet' }> = {
+export const RUN_RESULT_LABELS: Record<TestRunResult | 'retest_needed' | 'uncovered', { label: string; tone: 'ok' | 'danger' | 'warn' | 'quiet' }> = {
   pass: { label: '通过', tone: 'ok' },
   fail: { label: '失败', tone: 'danger' },
   block: { label: '阻塞', tone: 'warn' },
   untested: { label: '未测', tone: 'quiet' },
-  uncovered: { label: '未覆盖', tone: 'quiet' },
+  retest_needed: { label: '待复测', tone: 'warn' },
+  uncovered: { label: '未关联', tone: 'quiet' },
 };
 
 export const COVERAGE_STATUS_LABELS: Record<TestCoverageStatus, { label: string; tone: 'ok' | 'warn' | 'danger' }> = {
-  passed: { label: '已通过', tone: 'ok' },
-  open_loop: { label: '待闭环', tone: 'warn' },
-  uncovered: { label: '未覆盖', tone: 'danger' },
+  covered: { label: COVERAGE_LABELS.covered, tone: 'ok' },
+  pending_retest: { label: COVERAGE_LABELS.pending_retest, tone: 'warn' },
+  untested: { label: COVERAGE_LABELS.untested, tone: 'warn' },
+  failed: { label: COVERAGE_LABELS.failed, tone: 'danger' },
+  uncovered: { label: COVERAGE_LABELS.uncovered, tone: 'danger' },
 };
 
 export const PRIORITY_TONE: Record<TestPriority, 'danger' | 'warn' | 'quiet'> = {
@@ -717,21 +723,6 @@ function normalizeHistory(raw: unknown): TestCaseHistoryRecord {
   };
 }
 
-function normalizeCoverageStatus(
-  raw: unknown,
-  linkedCaseCount: number,
-  latest: TestRunResult | 'uncovered',
-  issues: string[],
-): TestCoverageStatus {
-  const s = String(raw ?? '').trim().toLowerCase();
-  if (s === 'passed' || s === 'covered' || s === '已通过') return 'passed';
-  if (s === 'uncovered' || s === '未覆盖') return 'uncovered';
-  if (s === 'open_loop' || s === 'failing' || s === 'pending' || s === '待闭环') return 'open_loop';
-  if (linkedCaseCount === 0 || latest === 'uncovered') return 'uncovered';
-  if (latest === 'pass' && issues.length === 0) return 'passed';
-  return 'open_loop';
-}
-
 export function normalizeSuiteListResponse(raw: unknown): TestSuiteListResponse {
   const rec = asRecord(raw);
   const list = Array.isArray(raw) ? raw : Array.isArray(rec.items) ? rec.items : [];
@@ -768,15 +759,22 @@ function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
       rec.linkedCasesCount ?? rec.linkedCaseCount ?? rec.linked_case_count ?? rec.linkedCases ?? rec.caseCount,
       0,
     );
-    const rawLatestVal = rec.latestResult ?? rec.latest_result ?? rec.latest;
-    const rawLatest = rawLatestVal === null || rawLatestVal === undefined
-      ? (linkedCaseCount === 0 ? 'uncovered' : 'untested')
-      : String(rawLatestVal).trim().toLowerCase();
-    const latestResult: TestRunResult | 'uncovered' =
-      rawLatest === 'uncovered' || rawLatest === '未覆盖' || linkedCaseCount === 0
-        ? 'uncovered'
-        : normalizeRunResult(rawLatest);
-    const linkedIssues = normalizeStringArray(rec.linkedIssues ?? rec.linked_issues ?? rec.bugs ?? rec.issueCodes);
+    const rawLatest = String(rec.latestResult ?? rec.latest_result ?? rec.latest ?? '').trim().toLowerCase();
+    const latestResult = !linkedCaseCount ? 'uncovered'
+      : ['retest_needed', 'retest', 'retest_pending', '待复测'].includes(rawLatest)
+        ? 'retest_needed' : normalizeRunResult(rawLatest);
+    const rawIssues = rec.linkedIssues ?? rec.linked_issues ?? rec.bugs ?? rec.issueCodes;
+    const linkedIssues = normalizeStringArray(rawIssues);
+    const openIssue = Array.isArray(rawIssues)
+      ? rawIssues.some(issue => !CLOSED_ISSUE_RETEST_STATUSES.has(String(asRecord(issue).status ?? '').trim().toLowerCase()))
+      : linkedIssues.length > 0;
+    const status = String(rec.coverageStatus ?? rec.coverage_status ?? '').trim().toLowerCase();
+    // Legacy servers could report "covered" for an unexecuted case or a pending retest.
+    const coverageStatus = coverageStatusFor(
+      linkedCaseCount, latestResult,
+      openIssue || status === 'failed' || (latestResult === 'pass' && ['failing', 'open_loop', 'pending', '待闭环'].includes(status)),
+      status === 'pending_retest' || status === 'retest_needed',
+    );
     const reqCode = asString(rec.reqCode ?? rec.req_code ?? rec.reqId ?? rec.req_id, '');
     return {
       reqId: asString(rec.reqId ?? rec.req_id ?? reqCode, ''),
@@ -787,24 +785,23 @@ function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
       linkedCaseCount,
       latestResult,
       linkedIssues,
-      coverageStatus: normalizeCoverageStatus(rec.coverageStatus ?? rec.coverage_status, linkedCaseCount, latestResult, linkedIssues),
+      coverageStatus,
       latestPlanId: rec.latestPlanId ?? rec.latest_plan_id ?? null,
     };
   });
 
   const k = asRecord(r.kpis ?? r.summary);
   const totalReqs = asNumber(k.totalRequirements ?? k.total_requirements ?? r.totalRequirements, rtm.length);
-  const coveredReqs = asNumber(
-    k.coveredRequirements ?? k.covered_requirements ?? r.coveredCount,
-    rtm.filter((item) => item.coverageStatus === 'passed').length,
+  const complete = rtm.length === totalReqs;
+  const passedRows = rtm.filter(item => item.coverageStatus === 'covered').length;
+  const linkedRows = rtm.filter(item => item.linkedCaseCount > 0).length;
+  const coveredReqs = complete ? passedRows : asNumber(
+    k.coveredRequirements ?? k.covered_requirements ?? r.coveredCount ?? r.passedCount, passedRows,
   );
-  const linkedRequirementsCount = asNumber(
-    k.linkedRequirementsCount ?? k.linked_requirements_count ?? r.linkedRequirementsCount,
-    r.uncoveredCount != null
-      ? totalReqs - asNumber(r.uncoveredCount, 0)
-      : rtm.length === totalReqs
-        ? rtm.filter((item) => item.linkedCaseCount > 0).length
-        : coveredReqs + asNumber(r.failingCount, 0),
+  const linkedRequirementsCount = complete ? linkedRows : asNumber(
+    k.linkedRequirementsCount ?? k.linked_requirements_count ?? r.linkedCount ?? r.linkedRequirementsCount,
+    r.uncoveredCount != null ? totalReqs - asNumber(r.uncoveredCount, 0)
+      : Math.max(linkedRows, coveredReqs + asNumber(r.failingCount, 0)),
   );
   const passedRuns = asNumber(k.passedRuns ?? k.passed_runs ?? r.passedRuns ?? k.totalPass, 0);
   const totalRuns = asNumber(
@@ -815,7 +812,7 @@ function normalizeCoverageReport(raw: unknown): TestCoverageReportResponse {
     ? Math.round((passedRuns / totalRuns) * 1000) / 10
     : asNumber(k.overallPassRate ?? k.overall_pass_rate, 0);
   const reqCoverageRate = totalReqs > 0
-    ? Math.round((linkedRequirementsCount / totalReqs) * 1000) / 10
+    ? Math.round((coveredReqs / totalReqs) * 1000) / 10
     : 0;
 
   return {

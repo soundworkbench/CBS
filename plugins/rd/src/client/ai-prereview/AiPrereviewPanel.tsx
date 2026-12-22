@@ -59,9 +59,32 @@ export interface AiPrereviewPanelProps {
   lockedProjectId?: string;
   readOnly?: boolean;
   initialNodeKey?: string;
+  nodeCode?: string | null;
+  reviewStage?: string | null;
   initialStageCode?: AiPrereviewStageCode;
   projects?: AiPrereviewProjectOption[];
   onToast?: (msg: string) => void;
+}
+
+// The example workflow has multiple review gates per phase. A phase alone
+// cannot distinguish the charter from the requirements checklist.
+const gateAliases = new Map<string, AiPrereviewStageCode>([
+  ['gate_charter', 'node_1_13'], ['立项', 'node_1_13'],
+  ['review_1', 'node_2_17'], ['需求', 'node_2_17'],
+  ['review_2', 'node_3_10'], ['总设计方案', 'node_3_10'],
+  ['review_3', 'node_3_22'], ['研发评审', 'node_3_22'],
+  ['review_4', 'node_4_9'], ['详细设计方案', 'node_4_9'],
+  ['review_5', 'node_4_17'], ['evt', 'node_4_17'],
+  ['dvt', 'node_5_24'], ['mp', 'node_6_15'],
+]);
+
+function resolveGate(value?: string | null) {
+  const key = value?.trim().toLowerCase() ?? '';
+  const node = key.replace(/^(\d+)\.(\d+)$/, 'node_$1_$2');
+  if (isReviewNodeKey(node)) return node;
+  const legacy = key.replace(/^gate_/, '').toUpperCase();
+  if (Object.hasOwn(AI_PREREVIEW_STAGE_LABELS, legacy)) return reviewNodeFor(legacy as AiPrereviewStageCode);
+  return gateAliases.get(key);
 }
 
 export function AiPrereviewPanel({
@@ -71,7 +94,9 @@ export function AiPrereviewPanel({
   lockedProjectId,
   readOnly = false,
   initialNodeKey,
-  initialStageCode = 'node_1_13',
+  nodeCode,
+  reviewStage,
+  initialStageCode,
   projects: initialProjects,
   onToast,
 }: AiPrereviewPanelProps) {
@@ -85,9 +110,14 @@ export function AiPrereviewPanel({
   const { capabilities } = useWorkbenchCapabilities();
   const withProvider = useHasAccessControlProvider();
   const isReadOnly = readOnly || (withProvider && !capabilities.canWriteWorkbench);
-  const [selectedStageCode, setSelectedStageCode] = useState<AiPrereviewStageCode>(
-    initialNodeKey && isReviewNodeKey(initialNodeKey) ? initialNodeKey : reviewNodeFor(initialStageCode),
-  );
+  const resolved = initialNodeKey === undefined
+    ? reviewNodeFor(initialStageCode ?? 'node_1_13')
+    : resolveGate(initialNodeKey) ?? resolveGate(nodeCode) ?? resolveGate(reviewStage) ?? resolveGate(initialStageCode);
+  // Project details can arrive after history. Resolve the same gate in place so
+  // that loading its criteria does not discard a history selection or error.
+  const lockedGate = !!lockedProjectId && initialNodeKey !== undefined && !!resolved;
+  const [manualStage, setManualStage] = useState<AiPrereviewStageCode>();
+  const selectedStageCode = (lockedGate ? resolved : manualStage ?? resolved) ?? '';
   const [runMode, setRunMode] = useState<AiPrereviewRunMode>('deterministic_audit');
 
   const [history, setHistory] = useState<AiPrereviewRunRecord[]>([]);
@@ -149,7 +179,7 @@ export function AiPrereviewPanel({
   };
 
   const handleRunPrereview = async () => {
-    if (isReadOnly || running) return;
+    if (isReadOnly || running || !selectedStageCode) return;
     if (!targetCode) {
       setErrorMsg('请先选择需要执行阶段预审的研发项目');
       return;
@@ -163,6 +193,10 @@ export function AiPrereviewPanel({
         stage_code: selectedStageCode,
         run_mode: runMode,
       });
+      if (reviewNodeFor(res.run.stage_code) !== selectedStageCode) {
+        setErrorMsg('预审结果与所选评审关口不一致，请重新核对节点');
+        return;
+      }
       if (!showBrief(res)) return;
       onToast?.(
         `预审完成：${res.run.project_code} ${AI_PREREVIEW_STAGE_LABELS[res.run.stage_code]}（就绪分 ${res.run.readiness_score}/100）`,
@@ -231,7 +265,7 @@ export function AiPrereviewPanel({
               type="button"
               data-testid="ai-prereview-run-btn"
               style={{ ...BTN_PRIMARY_PURPLE_STYLE, opacity: running ? 0.72 : 1 }}
-              disabled={running}
+              disabled={running || !selectedStageCode}
               onClick={() => void handleRunPrereview()}
             >
               <Sparkles size={15} />
@@ -277,14 +311,15 @@ export function AiPrereviewPanel({
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: TEXT_SECONDARY }}>
             <span>目标评审关口阶段</span>
+            {!resolved && <span>当前节点「{initialNodeKey || '未选择'}」无法自动匹配，请手动选择评审关口</span>}
             <RdSelect
               aria-label="选择评审阶段"
               data-testid="ai-prereview-stage-select"
-              disabled={isReadOnly}
+              disabled={isReadOnly || running || lockedGate}
               style={INPUT_STYLE}
               value={selectedStageCode}
-              onValueChange={(nextValue) => setSelectedStageCode(nextValue as AiPrereviewStageCode)}
-              options={REVIEW_NODE_OPTIONS}
+              onValueChange={(nextValue) => setManualStage(nextValue as AiPrereviewStageCode)}
+              options={resolved ? REVIEW_NODE_OPTIONS : [{ value: '', label: '请选择评审关口' }, ...REVIEW_NODE_OPTIONS]}
             />
           </label>
 

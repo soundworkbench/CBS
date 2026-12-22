@@ -18,7 +18,7 @@ import {
   RUN_RESULT_LABELS,
   type TestCoverageReportResponse,
   type TestCoverageRtmItem,
-  type TestCoverageStatus,
+  TEST_COVERAGE_STATUSES,
 } from './testMgmtApi';
 
 export interface TestCoverageReportTabProps {
@@ -28,8 +28,6 @@ export interface TestCoverageReportTabProps {
   onFillMissingCase: (reqCode: string) => void;
   onTraceRequirement: (item: TestCoverageRtmItem) => void;
 }
-
-const COVERAGE_STATUSES: readonly TestCoverageStatus[] = ['passed', 'open_loop', 'uncovered'];
 
 export function TestCoverageReportTab({
   report,
@@ -55,6 +53,7 @@ export function TestCoverageReportTab({
     totalRequirements: 0,
     openIssuesFromTests: 0,
   };
+  const linkedRate = kpis.totalRequirements ? 100 * kpis.linkedRequirementsCount / kpis.totalRequirements : 0;
   const rtmItems = report?.rtm ?? [];
 
   const projectOptions = useMemo(() => {
@@ -120,7 +119,11 @@ export function TestCoverageReportTab({
             {kpis.reqCoverageRate.toFixed(1)}%
           </div>
           <div className="rd-tm-kpi-sub">
-            {kpis.linkedRequirementsCount} / {kpis.totalRequirements} 项需求已关联用例
+            已通过覆盖 {kpis.coveredRequirements} / {kpis.totalRequirements} 项需求
+          </div>
+          <div className="rd-tm-kpi-sub">
+            <span>{kpis.linkedRequirementsCount} / {kpis.totalRequirements} 项需求已关联用例</span>
+            {' · 关联率 '}<span>{linkedRate.toFixed(1)}%</span>
           </div>
         </div>
 
@@ -157,7 +160,7 @@ export function TestCoverageReportTab({
                 title="覆盖状态"
                 value={statusFilter}
                 onChange={setStatusFilter}
-                options={COVERAGE_STATUSES.map((s) => ({
+                options={TEST_COVERAGE_STATUSES.map((s) => ({
                   value: s,
                   label: COVERAGE_STATUS_LABELS[s].label,
                   count: rtmItems.filter((item) => item.coverageStatus === s).length,

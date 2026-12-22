@@ -204,6 +204,28 @@ describe('Wave 3C Lane H — Client Static Guardrails', () => {
 });
 
 describe('Wave 3C Lane H — AiPrereviewPanel Behavior & API Client', () => {
+  it.each([
+    ['node_2_17', undefined], ['2.17', undefined], ['review_1', undefined],
+    ['gate_tr1', undefined], ['custom_requirements', '需求'],
+  ])('submits the actual requirements gate for %s and rejects a charter score', async (key, stage) => {
+    const fixture = makeFixtureResponse();
+    const api = {
+      listHistory: vi.fn().mockResolvedValue(fixture.history),
+      getBrief: vi.fn(),
+      runPrereview: vi.fn().mockResolvedValue({
+        ...fixture.runResponse, run: { ...fixture.runResponse.run, stage_code: 'node_1_13' },
+      }),
+    };
+    await act(async () => {
+      root.render(<AiPrereviewPanel api={api} initialNodeKey={key} reviewStage={stage} />);
+    });
+    expect(container.querySelector('[data-testid="ai-prereview-stage-select"]')?.textContent).toContain('2.17');
+    await act(async () => { container.querySelector<HTMLButtonElement>('[data-testid="ai-prereview-run-btn"]')!.click(); });
+    expect(api.runPrereview).toHaveBeenCalledWith(expect.objectContaining({ stage_code: 'node_2_17' }));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('与所选评审关口不一致');
+    expect(container.querySelector('[data-testid="ai-prereview-score"]')).toBeNull();
+  });
+
   it('runs live prereview via single deep-purple button, copies Markdown & per-cell CSV, and renders without border-left stripes', async () => {
     const fixture = makeFixtureResponse();
     const runSpy = vi.fn().mockResolvedValue(fixture.runResponse);

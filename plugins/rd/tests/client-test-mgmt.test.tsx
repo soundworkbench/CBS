@@ -601,7 +601,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     expect(within(drawer).getByText('REQ-QA93, REQ-QA94')).toBeTruthy();
   });
 
-  it('shows failed runs in the denominator, linked requirements in coverage and the RTM project name', async () => {
+  it('shows the failure denominator, separate link rate and RTM project name', async () => {
     const mockApi = createMockApiClient({
       coverage: {
         kpis: { passedRuns: 0, totalRuns: 1, overallPassRate: 0, linkedRequirementsCount: 1, reqCoverageRate: 0.1 },
@@ -616,9 +616,35 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     expect(await screen.findByText('已通过 0 / 总计 1 条执行实例')).toBeTruthy();
     expect(screen.getByText('1 / 827 项需求已关联用例')).toBeTruthy();
     expect(screen.getByText('0.1%')).toBeTruthy();
+    expect(document.querySelector('[data-kpi-card="req-coverage"] .rd-tm-kpi-value')?.textContent).toBe('0.0%');
+    expect(screen.getByText('已通过覆盖 0 / 827 项需求')).toBeTruthy();
     const row = screen.getByText('REQ-QA93').closest('tr')!;
     expect(within(row).getByText('验证样机')).toBeTruthy();
     expect(within(row).queryByText('8102')).toBeNull();
+  });
+
+  it('recomputes full RTM coverage and CSV even when legacy rows incorrectly claim coverage', async () => {
+    const rows = ['fail', 'fail', null].map((latestResult, i) => ({
+      reqCode: 'R' + i, latestResult, linkedCasesCount: latestResult ? 1 : 0, coverageStatus: 'covered',
+    }));
+    const read = () => createTestMgmtApi(createMockApiClient({
+      coverage: { rows, totalRequirements: 3, coveredCount: 2, kpis: { reqCoverageRate: 66.7 } },
+    }) as any).getCoverageReport({});
+    const report = await read();
+    expect(report.kpis).toMatchObject({ linkedRequirementsCount: 2, coveredRequirements: 0, reqCoverageRate: 0 });
+    expect(report.rtm.map(row => row.coverageStatus)).toEqual(['failed', 'failed', 'uncovered']);
+    expect(buildCoverageReportCsv(report)).toContain('失败,无,未通过');
+    expect(buildCoverageReportCsv(report)).not.toContain('已通过');
+    rows[2].linkedCasesCount = 1;
+    for (const [result, status, label] of [
+      ['untested', 'untested', '未测试'], ['retest_needed', 'pending_retest', '待复测'], ['blocked', 'failed', '未通过'],
+    ]) {
+      rows[2].latestResult = result;
+      const updated = await read();
+      expect(updated.kpis).toMatchObject({ linkedRequirementsCount: 3, coveredRequirements: 0, reqCoverageRate: 0 });
+      expect(updated.rtm[2].coverageStatus).toBe(status);
+      expect(buildCoverageReportCsv(updated).split('\r\n').at(-1)).toMatch(new RegExp(',' + label + '$'));
+    }
   });
 
   it('keeps linked and covered counts separate when only summary counts are supplied', async () => {
@@ -631,7 +657,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     const report = await createTestMgmtApi(mockApi as any).getCoverageReport({});
     expect(report.kpis).toMatchObject({
       passedRuns: 1, totalRuns: 3, overallPassRate: 33.3,
-      linkedRequirementsCount: 2, coveredRequirements: 1, reqCoverageRate: 50,
+      linkedRequirementsCount: 2, coveredRequirements: 1, reqCoverageRate: 25,
     });
   });
 
@@ -650,6 +676,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
       expect(screen.getByText('测试转出待闭环问题')).toBeTruthy();
       expect(screen.getByText('60.0%')).toBeTruthy();
       expect(screen.getByText('66.7%')).toBeTruthy();
+      expect(screen.getByText('33.3%')).toBeTruthy();
     });
 
     // 4 equal-width KPI cards
@@ -845,7 +872,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
       title: '噪声测试需求',
       linkedCaseCount: 2,
       linkedIssues: ['ISS-005'],
-      coverageStatus: 'open_loop',
+      latestResult: 'retest_needed', coverageStatus: 'pending_retest',
     });
   });
 

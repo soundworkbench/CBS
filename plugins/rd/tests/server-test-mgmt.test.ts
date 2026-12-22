@@ -46,6 +46,7 @@ import {
   TEST_MGMT_DDL_STATEMENTS,
   TEST_MGMT_INDEX_NAMES,
 } from '../src/server/test-mgmt/ddl';
+import { getTestCoverageReport } from '../src/server/test-mgmt/service';
 import { buildTestCoverageCsv, escapeTestCsvCell } from '../src/server/test-mgmt/types';
 
 function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
@@ -623,6 +624,47 @@ describe('Native Test Management: Suites, Cases, Plans, Bulk Attach & Inline Exe
 });
 
 describe('Closed Loop 1 (Issue <-> Retest), Closed Loop 2 (Review Readiness), RTM & CSV Escaping', () => {
+  it('counts links separately from verified passes through case creation, retest and defect closure', async () => {
+    const db = createTestMgmtDb();
+    const model = (name: string) => db.getCollection(name).model;
+    const report = () => getTestCoverageReport(db, { projectId: 'P', includeCsv: true });
+    const plan = await model('rd_test_plans').create({ project_id: 'P', plan_code: 'TP' });
+    const runs = model('rd_test_plan_runs');
+    const cases = model('rd_test_cases');
+    for (const code of ['A', 'B', 'C']) {
+      await model('rd_ipd_requirements').create({ project_id: 'P', req_code: code });
+      if (code === 'C') continue;
+      const tc = await cases.create({ case_code: code, linked_req_ids: [code] });
+      await runs.create({ plan_id: plan.id, case_id: tc.id, result: 'fail' });
+    }
+    const failed = await report();
+    expect(failed).toMatchObject({
+      totalRequirements: 3, linkedCount: 2, coveredCount: 0, failingCount: 2, uncoveredCount: 1,
+      kpis: { linkedRate: 66.7, reqCoverageRate: 0 },
+      rows: [{ coverageStatus: 'failed' }, { coverageStatus: 'failed' }, { coverageStatus: 'uncovered' }],
+    });
+    expect(failed.csv).toContain('失败,,未通过');
+    expect(failed.csv).not.toContain('已通过');
+    const third = await cases.create({ case_code: 'C', linked_req_ids: ['C'] });
+    const untested = await report();
+    expect(untested).toMatchObject({ linkedCount: 3, coveredCount: 0, kpis: { reqCoverageRate: 0 } });
+    expect(untested.rows[2]).toMatchObject({ latestResult: 'untested', coverageStatus: 'untested' });
+    expect(untested.csv).toContain('未测,,未测试');
+    const run = await runs.create({ plan_id: plan.id, case_id: third.id, result: 'retest_needed' });
+    const pending = await report();
+    expect(pending.rows[2].coverageStatus).toBe('pending_retest');
+    expect(pending.coveredCount).toBe(0);
+    expect(pending.csv).toContain('待复测,,待复测');
+    const issue = await model('rd_ipd_issues').create({ status: 'open' });
+    await runs.update({ result: 'pass', linked_issue_id: issue.id }, { where: { id: run.id } });
+    expect((await report()).rows[2].coverageStatus).toBe('failed');
+    await model('rd_ipd_issues').update({ status: 'closed' }, { where: { id: issue.id } });
+    expect(await report()).toMatchObject({ coveredCount: 1, kpis: { reqCoverageRate: 33.3 } });
+    const later = await model('rd_test_plans').create({ project_id: 'P', plan_code: 'TP2' });
+    await runs.create({ plan_id: later.id, case_id: third.id, result: 'blocked' });
+    expect((await report()).rows[2]).toMatchObject({ latestResult: 'blocked', coverageStatus: 'failed' });
+  });
+
   it('counts a failed run and its linked requirement once and resolves numeric project references', async () => {
     const db = createTestMgmtDb();
     db.seedRole('201', 'qa_lead');
@@ -639,7 +681,7 @@ describe('Closed Loop 1 (Issue <-> Retest), Closed Loop 2 (Review Readiness), RT
     const res = await invokeAction(actions, 'testCoverageReport', db, { id: '201' }, { method: 'GET' });
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({
-      kpis: { passedRuns: 0, totalRuns: 1, overallPassRate: 0, linkedRequirementsCount: 1, reqCoverageRate: 50 },
+      kpis: { passedRuns: 0, totalRuns: 1, overallPassRate: 0, linkedRequirementsCount: 1, linkedRate: 50, reqCoverageRate: 0 },
       totalRequirements: 2, coveredCount: 0, failingCount: 1, uncoveredCount: 1,
       rows: [
         { projectId: '8102', projectName: '验证样机', linkedCasesCount: 2, latestResult: 'fail' },
@@ -788,7 +830,8 @@ describe('Closed Loop 1 (Issue <-> Retest), Closed Loop 2 (Review Readiness), RT
       totalRuns: 2,
       overallPassRate: 50,
       linkedRequirementsCount: 2,
-      reqCoverageRate: 66.7,
+      linkedRate: 66.7,
+      reqCoverageRate: 33.3,
       openTestDefects: 1,
     });
     expect(cov.coveredCount).toBe(1);
@@ -797,7 +840,7 @@ describe('Closed Loop 1 (Issue <-> Retest), Closed Loop 2 (Review Readiness), RT
 
     const byCode = new Map<string, any>(cov.rows.map((r: any) => [r.reqCode, r]));
     expect(byCode.get('REQ-101').coverageStatus).toBe('covered');
-    expect(byCode.get('REQ-102').coverageStatus).toBe('failing');
+    expect(byCode.get('REQ-102').coverageStatus).toBe('failed');
     expect(byCode.get('REQ-102').projectName).toBe('防爆声学检测终端');
     expect(cov.csv).toContain('防爆声学检测终端');
     expect(byCode.get('REQ-102').linkedIssues).toHaveLength(1);

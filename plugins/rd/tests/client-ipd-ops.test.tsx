@@ -1018,7 +1018,7 @@ describe('TimesheetView', () => {
       updatedAt: '2026-12-10T04:00:00.000Z',
     }));
 
-    await act(async () => {
+    const openDaily = () => act(async () => {
       root.render(
         <TimesheetView
           currentUserId="user-combo-01"
@@ -1034,6 +1034,8 @@ describe('TimesheetView', () => {
         />,
       );
     });
+
+    await openDaily();
 
     // 1. Department combobox auto-preselects matched defaultDepartment from org directory
     expect(onFetchDepartments).toHaveBeenCalledOnce();
@@ -1091,6 +1093,12 @@ describe('TimesheetView', () => {
     // 4. Submit & verify selected project, linked task, and switched department persist
     const summaryInput = container.querySelector<HTMLInputElement>('input[aria-label="工作内容摘要"]')!;
     act(() => { setNativeValue(summaryInput, '完成红外阵列标定与软件接口联调'); });
+    act(() => { setNativeValue(screen.getByLabelText('实际工时') as HTMLInputElement, '3.5'); });
+    await act(async () => { root.render(null); });
+    await openDaily();
+    expect(screen.getByLabelText('关联任务').textContent).toContain('TSK-2099-01');
+    expect((screen.getByLabelText('工作内容摘要') as HTMLInputElement).value).toBe('完成红外阵列标定与软件接口联调');
+    expect((screen.getByLabelText('实际工时') as HTMLInputElement).value).toBe('3.5');
     const form = container.querySelector<HTMLFormElement>('[data-ipd-ops-form="timesheet-logger"]')!;
     await act(async () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -1102,8 +1110,12 @@ describe('TimesheetView', () => {
         department: '软件研发部',
         taskId: 901,
         taskCode: 'TSK-2099-01',
+        hours: 3.5,
+        summary: '完成红外阵列标定与软件接口联调',
       }),
     );
+
+    expect(Object.keys(sessionStorage).filter(k => k.startsWith('sw:rd:draft:') && k.includes('user-combo-01'))).toEqual([]);
 
     // 5. Historical non-standard department name renders cleanly in daily records table
     expect(container.querySelector('[data-ipd-ops-table="timesheets"]')?.textContent).toContain('老声学实验室(历史)');

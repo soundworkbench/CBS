@@ -1,3 +1,4 @@
+import { coverageStatusFor } from '../../shared/testCoverage';
 import { allocationCodes, projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import type { IpdIssueRecord } from '../../shared/ipd-ops/types';
@@ -46,7 +47,6 @@ import {
   type TestCaseStep,
   type TestCaseType,
   type TestCoverageReportResponse,
-  type TestCoverageStatus,
   type TestPlanModuleCount,
   type TestPlanRecord,
   type TestPlanRunRecord,
@@ -1618,6 +1618,7 @@ export async function getTestCoverageReport(
     const linkedCaseCodes = matchedCases.map((tc) => String(tc.case_code ?? ''));
     const linkedIssueMap = new Map<number, TestRtmLinkedIssue>();
     const perCaseLatestResults: TestRunResult[] = [];
+    let pendingRetest = false;
 
     for (const tc of matchedCases) {
       const cid = Number(tc.id ?? 0);
@@ -1628,6 +1629,7 @@ export async function getTestCoverageReport(
       }
       let latest = caseRuns[0]!;
       for (const r of caseRuns) {
+        if (r.result === 'retest_needed') pendingRetest = true;
         if (
           runTimestampMs(r) > runTimestampMs(latest) ||
           (runTimestampMs(r) === runTimestampMs(latest) && Number(r.id ?? 0) > Number(latest.id ?? 0))
@@ -1648,7 +1650,7 @@ export async function getTestCoverageReport(
           });
         }
       }
-      perCaseLatestResults.push((latest.result || 'untested') as TestRunResult);
+      perCaseLatestResults.push(Object.hasOwn(RESULT_SEVERITY_ORDER, latest.result) ? latest.result : 'untested');
     }
 
     let latestResult: TestRunResult | null = null;
@@ -1659,17 +1661,13 @@ export async function getTestCoverageReport(
       );
     }
 
-    let coverageStatus: TestCoverageStatus;
-    if (matchedCases.length === 0) {
-      coverageStatus = 'uncovered';
-      uncoveredCount += 1;
-    } else if (latestResult === 'fail' || latestResult === 'blocked') {
-      coverageStatus = 'failing';
-      failingCount += 1;
-    } else {
-      coverageStatus = 'covered';
-      coveredCount += 1;
-    }
+    const linkedIssues = Array.from(linkedIssueMap.values());
+    const coverageStatus = coverageStatusFor(
+      matchedCases.length, latestResult, linkedIssues.some(issue => isIssueOpen(issue.status)), pendingRetest,
+    );
+    if (coverageStatus === 'uncovered') uncoveredCount += 1;
+    if (coverageStatus === 'failed') failingCount += 1;
+    if (coverageStatus === 'covered') coveredCount += 1;
 
     const reqProjectId = String(req.project_id ?? '').trim() || null;
     rows.push({
@@ -1683,7 +1681,7 @@ export async function getTestCoverageReport(
       linkedCasesCount: matchedCases.length,
       linkedCaseCodes,
       latestResult,
-      linkedIssues: Array.from(linkedIssueMap.values()),
+      linkedIssues,
       coverageStatus,
     });
   }
@@ -1691,7 +1689,7 @@ export async function getTestCoverageReport(
   rows.sort((a, b) => a.reqCode.localeCompare(b.reqCode));
 
   const totalRequirements = rows.length;
-  const reqsWithCases = totalRequirements - uncoveredCount;
+  const linkedCount = totalRequirements - uncoveredCount;
 
   const report: TestCoverageReportResponse = {
     projectId,
@@ -1700,11 +1698,13 @@ export async function getTestCoverageReport(
       passedRuns: passRuns,
       totalRuns,
       overallPassRate: roundPct(passRuns, totalRuns),
-      linkedRequirementsCount: reqsWithCases,
-      reqCoverageRate: roundPct(reqsWithCases, totalRequirements),
+      linkedRequirementsCount: linkedCount,
+      linkedRate: roundPct(linkedCount, totalRequirements),
+      reqCoverageRate: roundPct(coveredCount, totalRequirements),
       openTestDefects: openDefectIds.size,
     },
     totalRequirements,
+    linkedCount,
     coveredCount,
     uncoveredCount,
     failingCount,

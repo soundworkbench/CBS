@@ -53,6 +53,10 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
     loadProjectDetailData, activeStageMeta, checklist,
     handleToggleChecklistItem, handleLaunchFeishuReview, apiClient, currentUser, onNavigateToPlm, onDataChanged, onToast,
   } = model;
+  const gate = model.ipdDetail?.project.workItemId === project.id
+    ? model.ipdDetail.nodes.find(node => node.nodeKey === checklist.gateNodeKey) : undefined;
+  const gateCode = gate?.code || model.workflowNodes.find(node => node.k === checklist.gateNodeKey)?.t;
+  const reviewStage = gate?.preReviewStage || gate?.criteria?.find(c => c.nodeKey === gate.nodeKey)?.stage;
   const progressRatio =
     checklist.totalCount > 0 ? checklist.passedCount / checklist.totalCount : 0;
   const strokeOffset = GAUGE_CIRCUMFERENCE * (1 - progressRatio);
@@ -362,7 +366,8 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
 
           {showAiPrereview && (
             <div className="rd-pd-subview-pad" style={{ paddingBottom: 0 }}>
-              <AiPrereviewPanel key={checklist.gateNodeKey} lockedProjectId={project.id}
+              <AiPrereviewPanel key={JSON.stringify([project.id, checklist.gateNodeKey])}
+                lockedProjectId={project.id} nodeCode={gateCode} reviewStage={reviewStage}
                 initialNodeKey={checklist.gateNodeKey} readOnly={!canEditProject} apiClient={apiClient} onToast={onToast} />
             </div>
           )}
