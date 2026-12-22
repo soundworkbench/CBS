@@ -1,6 +1,49 @@
-import { resolve } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { basename, relative, resolve } from 'node:path'
 import { build } from 'esbuild'
+import ts from 'typescript'
 import { expect, it } from 'vitest'
+import { sharedRuntime } from '../src/runtime'
+
+const kitName = '@soundworkbench/workbench-kit'
+const kit = sharedRuntime[kitName]
+
+it('provides the record components through the shell AMD runtime', () => {
+  for (const name of [
+    'HierarchyTreeTable', 'HeatmapMatrix', 'FormField', 'FormSection',
+    'StageStepper', 'FilterBar', 'BulkActionBar',
+  ] as const) {
+    expect(kit[name], name).toBeTypeOf('function')
+  }
+})
+
+it('provides every named kit value imported by plugin clients', () => {
+  const plugins = resolve(__dirname, '../../../plugins')
+  const files = ts.sys.readDirectory(plugins, ['.ts', '.tsx'], [
+    '**/__tests__/**', '**/tests/**', '**/test/**', '**/*.test.*', '**/*.spec.*', '**/*.d.ts',
+  ], ['*/src/client/**/*'])
+  const imports = new Map<string, string>()
+  for (const file of files) {
+    const source = readFileSync(file, 'utf8')
+    if (!source.includes(kitName)) continue
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest)
+    for (const node of tree.statements) {
+      if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier)
+        || node.moduleSpecifier.text !== kitName || node.importClause?.isTypeOnly) continue
+      const bindings = node.importClause?.namedBindings
+      if (!bindings || !ts.isNamedImports(bindings)) continue
+      for (const specifier of bindings.elements) {
+        if (specifier.isTypeOnly) continue
+        const name = (specifier.propertyName ?? specifier.name).text
+        imports.set(name, relative(plugins, file))
+      }
+    }
+  }
+
+  expect(imports.size).toBeGreaterThan(0)
+  const missing = [...imports].filter(([name]) => !Object.hasOwn(kit, name) || Reflect.get(kit, name) === undefined)
+  expect(missing).toEqual([])
+})
 
 it('bundles a named Gantt import from the package without pulling in record cards', async () => {
   const result = await build({
@@ -33,6 +76,7 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   const js = outputs.find(([name]) => name.endsWith('.js'))![1]
   const inputs = Object.keys(js.inputs)
   expect(inputs.some(path => path.endsWith('controls.tsx'))).toBe(true)
+  expect(inputs.map(path => basename(path))).toEqual(expect.arrayContaining(['controls.tsx', 'record-controls.tsx']))
   expect(inputs.filter(path => /(?:records|gantt-timeline)\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /(?:saved-views-bar|activity-composer)\.tsx$/.test(path))).toEqual([])
   expect(outputs.some(([name, file]) => name.endsWith('.css') && file.bytes > 0)).toBe(true)
