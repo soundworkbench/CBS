@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { DataTableToolbar, ViewTabs } from '../ui/page';
+import { DataTableToolbar } from '../ui/page';
 import { WorkbenchPageHeader, WorkbenchStatCard, Table, EmptyState, Button, DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Globe, Crosshair, BarChart3, Building2 } from 'lucide-react';
 import type { MarketCell, MarketCompetitor, MarketGrid } from '../../shared/panels';
@@ -9,7 +9,7 @@ const measures = [
   { key: 'global_market_size_yi', label: '全球规模', icon: Globe },
   { key: 'serviceable_market_size_yi', label: '可服务规模', icon: Crosshair },
   { key: 'our_revenue_2025_yi', label: '2025 营收', icon: BarChart3 },
-  { key: 'competitor_revenue_allocated_yi', label: '竞品营收', icon: Building2 },
+  { key: 'competitor_revenue_allocated_yi', label: '竞品营收（D 级分摊）', icon: Building2 },
 ] as const;
 type Measure = typeof measures[number]['key'];
 type Axis = 'application' | 'industry';
@@ -149,54 +149,54 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
   }
 
   return <>
-    <div className="plan-metrics">
+    <div className="plan-metrics" role="group" aria-label="市场口径">
       {measures.map(({ key, label, icon }) => {
         const aggregate = sum(visibleRows, key);
         return <WorkbenchStatCard key={key} icon={icon}
-          label={key === 'competitor_revenue_allocated_yi' ? label + '（D 级分摊）' : label}
-          value={aggregate == null ? '—' : format(aggregate) + ' 亿'} />;
+          label={label}
+          value={aggregate == null ? '—' : format(aggregate) + ' 亿'}
+          active={measure === key}
+          onClick={() => setMeasure(key)} />;
       })}
     </div>
-    <ViewTabs<Measure> label="市场口径" value={measure} options={measures.map(({ key, label }) => ({ value: key, label }))} onChange={setMeasure}>
-      <div className="plan-market-layout">
-        <section className="plan-market-main" aria-label="细分市场矩阵">
-          <DataTableToolbar label="找应用或行业" value={query} onChange={(value) => { setQuery(value); select(undefined); }}
-            placeholder="查找应用或行业"
-            summary={`${baseApps.length} 个应用 · ${baseIndustries.length} 个行业 · ${visibleRows.length} 个市场格（亿元）`}>
-            <Button size="sm" variant="outline" disabled={!childApps.length && !childIndustries.length}
-              onClick={() => { setOpenApps(apps.map(({ id }) => id)); setOpenIndustries(industries.map(({ id }) => id)); }}>全部展开</Button>
-            <Button size="sm" variant="outline" disabled={!openApps.length && !openIndustries.length}
-              onClick={() => { setOpenApps([]); setOpenIndustries([]); }}>全部收起</Button>
-          </DataTableToolbar>
-          {!visibleRows.length ? <EmptyState title="没有符合条件的市场格。" /> : <div className="plan-market-scroll" tabIndex={0}>
-            <Table className="plan-market-table">
-              <thead><tr><th scope="col">应用 / 行业</th>{renderedIndustries.map((industry) =>
-                <th scope="col" key={key(industry.id, industry.group)} data-child={!!industry.group}>{industry.name}{toggle(industry, 'industry')}</th>)}
-                <th scope="col">合计</th></tr></thead>
-              <tbody>{renderedApps.map((app) => <tr key={key(app.id, app.group)}>
-                <th scope="row" data-child={!!app.group}>{toggle(app, 'application')}{app.name}</th>
-                {renderedIndustries.map((industry) => <td key={key(industry.id, industry.group)}>{cellButton(app, industry)}</td>)}
-                <td>{app.group ? '—' : format(sum(visibleRows.filter((row) => row.application_id === app.id), measure))}</td>
-              </tr>)}</tbody>
-              <tfoot><tr><th scope="row">合计</th>{renderedIndustries.map(({ id, group }) =>
-                <td key={key(id, group)}>{group ? '—' : format(sum(visibleRows.filter((row) => row.industry_id === id), measure))}</td>)}
-                <td>{format(total)}</td></tr></tfoot>
-            </Table>
-          </div>}
-          <p className="plan-market-legend"><span className="plan-market-gap">△</span> 缺口 <span className="plan-market-stripe" /> 只有规划方案</p>
-        </section>
-        <aside className="plan-market-panel" aria-label="市场缺口">
-          <h2>缺口 {visibleGaps.length} 格</h2>
-          <p className="plan-muted">竞品在位不少于 3 家、我方还没有在售方案，按竞品家数排行。</p>
-          <ol>{visibleGaps.map((cell) => <li key={cell.cell_key}>
-            <Button size="sm" variant="ghost" type="button" onClick={() => moveTo(cell)}>
-              <strong>{cell.application_name} × {cell.industry_name}</strong>
-              <small>竞品 {cell.competitor_count} 家，我方规划 {cell.our_solutions_planned} 个</small>
-            </Button>
-          </li>)}</ol>
-        </aside>
-      </div>
-    </ViewTabs>
+    <div className="plan-market-layout">
+      <section className="plan-market-main" aria-label="细分市场矩阵">
+        <DataTableToolbar label="找应用或行业" value={query} onChange={(value) => { setQuery(value); select(undefined); }}
+          placeholder="查找应用或行业"
+          summary={`${baseApps.length} 个应用 · ${baseIndustries.length} 个行业 · ${visibleRows.length} 个市场格（亿元）`}>
+          <Button size="sm" variant="outline" disabled={!childApps.length && !childIndustries.length}
+            onClick={() => { setOpenApps(apps.map(({ id }) => id)); setOpenIndustries(industries.map(({ id }) => id)); }}>全部展开</Button>
+          <Button size="sm" variant="outline" disabled={!openApps.length && !openIndustries.length}
+            onClick={() => { setOpenApps([]); setOpenIndustries([]); }}>全部收起</Button>
+        </DataTableToolbar>
+        {!visibleRows.length ? <EmptyState title="没有符合条件的市场格。" /> : <div className="plan-market-scroll" tabIndex={0}>
+          <Table className="plan-market-table">
+            <thead><tr><th scope="col">应用 / 行业</th>{renderedIndustries.map((industry) =>
+              <th scope="col" key={key(industry.id, industry.group)} data-child={!!industry.group}>{industry.name}{toggle(industry, 'industry')}</th>)}
+              <th scope="col">合计</th></tr></thead>
+            <tbody>{renderedApps.map((app) => <tr key={key(app.id, app.group)}>
+              <th scope="row" data-child={!!app.group}>{toggle(app, 'application')}{app.name}</th>
+              {renderedIndustries.map((industry) => <td key={key(industry.id, industry.group)}>{cellButton(app, industry)}</td>)}
+              <td>{app.group ? '—' : format(sum(visibleRows.filter((row) => row.application_id === app.id), measure))}</td>
+            </tr>)}</tbody>
+            <tfoot><tr><th scope="row">合计</th>{renderedIndustries.map(({ id, group }) =>
+              <td key={key(id, group)}>{group ? '—' : format(sum(visibleRows.filter((row) => row.industry_id === id), measure))}</td>)}
+              <td>{format(total)}</td></tr></tfoot>
+          </Table>
+        </div>}
+        <p className="plan-market-legend"><span className="plan-market-gap">△</span> 缺口 <span className="plan-market-stripe" /> 只有规划方案</p>
+      </section>
+      <aside className="plan-market-panel" aria-label="市场缺口">
+        <h2>缺口 {visibleGaps.length} 格</h2>
+        <p className="plan-muted">竞品在位不少于 3 家、我方还没有在售方案，按竞品家数排行。</p>
+        <ol>{visibleGaps.map((cell) => <li key={cell.cell_key}>
+          <Button size="sm" variant="ghost" type="button" onClick={() => moveTo(cell)}>
+            <strong>{cell.application_name} × {cell.industry_name}</strong>
+            <small>竞品 {cell.competitor_count} 家，我方规划 {cell.our_solutions_planned} 个</small>
+          </Button>
+        </li>)}</ol>
+      </aside>
+    </div>
     {active && <MarketDrawer key={active.cell_key} cell={active} close={() => select(undefined)} />}
   </>;
 }

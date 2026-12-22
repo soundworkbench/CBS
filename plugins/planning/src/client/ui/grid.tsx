@@ -86,11 +86,19 @@ export function sizeHeading<T>(column: ColDef<T>): ColDef<T> {
   };
 }
 
+function isNumericColumn(table: Table, header: string, index: number) {
+  const short = shortHeading.test(header);
+  const long = longHeading.test(header);
+  const values = table.rows.map(({ cells }) => cells[index] ?? '').filter((value) => !empty.test(value));
+  return numericHeading.test(header) || (!short && !long && values.length > 0 && values.every((value) => numericValue.test(value.trim())));
+}
+
 function StaticChapter({ table, name, muteEmpty }: { table: Table; name: string; muteEmpty: boolean }) {
   return <div className="plan-static-chapter">
     <WorkbenchDataTable<GridRow> label={name} rows={table.rows} rowKey={row => row.key} pagination={null}
       columns={table.columns.map((header, index) => ({
         key: String(index), header, sortable: false,
+        align: isNumericColumn(table, header, index) ? 'right' : undefined,
         cell: row => {
           const value = row.cells[index] ?? '';
           const blank = muteEmpty && empty.test(value);
@@ -145,8 +153,7 @@ function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wr
     const definitions = table.columns.map<ColDef<GridRow>>((header, index) => {
       const short = shortHeading.test(header);
       const long = longHeading.test(header);
-      const values = table.rows.map(({ cells }) => cells[index] ?? '').filter((value) => !empty.test(value));
-      const numeric = numericHeading.test(header) || (!short && !long && values.length > 0 && values.every((value) => numericValue.test(value.trim())));
+      const numeric = isNumericColumn(table, header, index);
       return {
         colId: String(index), headerName: header, wrapText: wrap, autoHeight: wrap,
         hide: visibility?.[index] === false,
