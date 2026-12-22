@@ -85,7 +85,6 @@
 }
 
 .lab-schedule { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
-.lab-entry { display: grid; justify-items: end; gap: 8px; }
 .lab-payment {
   border-radius: 8px;
   padding: 10px 12px;

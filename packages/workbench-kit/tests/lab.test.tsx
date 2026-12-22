@@ -525,3 +525,18 @@ it('opens OP-205 directly, filters its history and returns to the board without 
   expect(location.search).toContain('detail=3col')
   expect(location.search).toContain('record=OP-201')
 })
+
+it('keeps checked call actions across filters and prepends new follow-ups in the three-column view', async () => {
+  const user = userEvent.setup()
+  openLab('detail=3col')
+  const page = within(screen.getByRole('article', { name: '高温炉红外监测' }))
+  await user.click(page.getByRole('checkbox', { name: '发送探头接口图' }))
+  await user.click(page.getByRole('tab', { name: /通话纪要/ }))
+  expect(page.getByRole('checkbox', { name: '发送探头接口图', checked: true })).toBeTruthy()
+  await user.click(page.getByRole('button', { name: '记跟进' }))
+  await user.type(page.getByRole('textbox', { name: '跟进记录' }), '客户已确认冷却水接口')
+  await user.click(page.getByRole('button', { name: '保存跟进记录' }))
+  const timeline = page.getByRole('list', { name: '全部活动' })
+  expect(timeline.firstElementChild?.textContent).toContain('客户已确认冷却水接口')
+  expect(within(timeline).getByRole('region', { name: '通话 AI 纪要' })).toBeTruthy()
+})

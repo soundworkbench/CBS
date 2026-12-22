@@ -2,14 +2,14 @@ import * as React from 'react'
 import { LabQuery, SampleHeader } from './Sample'
 import {
   Badge, Button, Checkbox, Input, Select, StatusPill, Table, TableBody, TableCell,
-  TableHead, TableHeader, TableRow, VisualThumbnailGrid, WorkbenchPagination, type ViewMode,
+  TableHead, TableHeader, TableRow, VisualThumbnailGrid, WorkbenchPagination, ViewModeToggle, type ViewMode,
 } from '../src/patterns'
 import { ChevronRight } from '../src/shared-icons'
 import { Star } from 'lucide-react'
 import { thumbnails } from './instruments'
 import {
   BulkActionBar, FieldDiffList, FilterBar, InlineStatusSelect, PropertyGrid, RecordCollectionView,
-  RelatedRecordsSection, RelativeAgeIndicator,
+  RelatedRecordsSection, RelativeAgeIndicator, SavedViewsBar, type SavedViewsBarProps,
 } from '../src/records'
 import { CommentThread, MentionComposer, type CommentItem } from '../src/collaboration-primitives'
 
@@ -133,6 +133,22 @@ function ProjectDetail({ item, discussion, onChange, onSave }: {
   </div>
 }
 
+interface ProjectQuery {
+  status: string
+  search: string
+  team: string
+}
+
+function filterProjects(records: Project[], { status, search, team }: ProjectQuery) {
+  const query = search.trim().toLowerCase()
+  return records.filter(item => {
+    const risk = item.status === '已暂停' || (item.status !== '已完成' && item.due < '06-04')
+    return (!team || item.team === team) &&
+      (!status || (status === '风险预警' ? risk : item.status === status)) &&
+      [item.code, item.title, item.team].some(field => field.toLowerCase().includes(query))
+  })
+}
+
 const pageSize = 8
 
 export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
@@ -157,10 +173,15 @@ export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
   const [team, setTeam] = React.useState('')
   const [checked, setChecked] = React.useState<string[]>([])
   const [following, setFollowing] = React.useState(new Set<string>())
-  const query = search.trim().toLowerCase()
-  const matching = records.filter(item => (!team || item.team === team) &&
-    [item.code, item.title, item.team].some(field => field.toLowerCase().includes(query)))
-  const visible = matching.filter(item => !status || item.status === status)
+  const [activeId, setActiveId] = React.useState('all')
+  const current = { search, team, status }
+  const presets: SavedViewsBarProps<ProjectQuery>['presets'] = [
+    { id: 'all', label: '全部项目', value: { search, team, status: '' }, isDefault: true },
+    ...['进行中', '风险预警', '已完成', '待评审', '已暂停'].map(label => ({
+      id: label, label, value: { search, team, status: label }, locked: true,
+    })),
+  ]
+  const visible = filterProjects(records, current)
   const page = view === 'grid' ? visible.slice(offset, offset + pageSize) : visible
   const clear = () => { setChecked([]); setOffset(0) }
   function changeView(mode: ViewMode) {
@@ -168,7 +189,7 @@ export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
     setView(mode)
     lab?.set('view', mode === 'grid' ? 'card' : null)
   }
-  const reset = () => { setStatus(''); setTeam(''); setSearch(''); clear() }
+  const reset = () => { setActiveId('all'); setStatus(''); setTeam(''); setSearch(''); clear() }
 
   function follow(enable: boolean) {
     const next = new Set(following)
@@ -184,17 +205,23 @@ export function Ledger({ initialView = 'list' }: { initialView?: ViewMode }) {
     <SampleHeader title="仪器研发台账" eyebrow="样例 A · 2026 年 6 月 4 日"
       description="打开项目查看关联单据，按 ↑ / ↓ 在筛选结果中切换。"
       badge={<Badge role="status">{visible.length} / {projects.length} 项</Badge>} />
-    <RecordCollectionView items={page} viewMode={view} getItemId={item => item.code}
+    <SavedViewsBar presets={presets} activeId={activeId} currentValue={current}
+      getCount={value => filterProjects(records, value).length}
+      onChange={({ id, value }) => {
+        setActiveId(id)
+        setTeam(value.team)
+        setSearch(value.search)
+        setStatus(value.status)
+        clear()
+      }}
+      actions={<ViewModeToggle value={view} onChange={changeView} gridLabel="卡片视图" />} />
+    <RecordCollectionView showViewToggle={false} items={page} viewMode={view} getItemId={item => item.code}
       selectedId={selectedId} onSelectedIdChange={selectProject} onViewModeChange={changeView}
       filters={<FilterBar searchLabel="搜索项目" placeholder="搜索编号、项目或小组…" search={search}
         onSearchChange={value => { setSearch(value); clear() }}
         filters={<Select label="研发小组" value={team} onValueChange={value => { setTeam(value); clear() }}
           options={[{ value: '', label: '全部小组' },
             ...Array.from(new Set(projects.map(item => item.team)), value => ({ value, label: value }))]} />}
-        quickFilters={Object.keys(tones).map(id => ({
-          id, label: id, count: matching.filter(item => item.status === id).length, selected: status === id,
-          onClick: () => { setStatus(status === id ? '' : id); clear() },
-        }))}
         activeCount={[search, status, team].filter(Boolean).length} onReset={reset} />}
       emptyTitle="没有匹配的项目" emptyAction={<Button variant="link" onClick={reset}>清除筛选</Button>}
       renderList={(items, { selectedId, onSelect }) =>
