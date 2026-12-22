@@ -1,3 +1,4 @@
+import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import {
@@ -18,12 +19,11 @@ import {
 } from '../../shared/insight-actions/index';
 import {
   BORDER_SUBTLE,
-  BTN_GHOST_STYLE,
-  BTN_SECONDARY_STYLE,
-  getPriorityBadgeStyle,
-  getStatusPillStyle,
+  getPriorityPillTone,
+  getStatusPillTone,
   INPUT_COMPACT_STYLE,
   REC_CARD_STYLE,
+  SURFACE_BASE,
   SURFACE_MUTED,
   TEXT_MUTED,
   TEXT_PRIMARY,
@@ -73,11 +73,28 @@ function convertedDocumentHref(rec: InsightRecommendationRecord): string | undef
   }
 }
 
+const DOC_LINK_STYLE: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  gap: 5,
+  padding: '5px 11px',
+  borderRadius: 6,
+  border: BORDER_SUBTLE,
+  backgroundColor: SURFACE_BASE,
+  color: TEXT_PRIMARY,
+  fontSize: 12,
+  fontWeight: 500,
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
+  textDecoration: 'none',
+};
+
 export function ConvertedDocumentAction({ rec }: { rec: InsightRecommendationRecord }) {
   const [feedback, setFeedback] = useState('');
   const href = convertedDocumentHref(rec);
   const code = rec.converted_target_code?.trim();
-  if (href) return <a href={href} style={BTN_SECONDARY_STYLE}>打开单据</a>;
+  if (href) return <a href={href} style={DOC_LINK_STYLE}>打开单据</a>;
   if (!code) return null;
   const copy = async () => {
     try {
@@ -88,7 +105,7 @@ export function ConvertedDocumentAction({ rec }: { rec: InsightRecommendationRec
     }
   };
   return <>
-    <button type="button" style={BTN_SECONDARY_STYLE} onClick={() => void copy()}>复制单号</button>
+    <Button variant="outline" size="sm" onClick={() => void copy()}>复制单号</Button>
     {feedback && <span role="status">{feedback}</span>}
   </>;
 }
@@ -138,20 +155,8 @@ export function RecommendationCard({
         }}
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-          <span style={getPriorityBadgeStyle(rec.priority)}>{rec.priority}</span>
-          <span
-            style={{
-              fontSize: 11.5,
-              fontWeight: 500,
-              color: TEXT_SECONDARY,
-              backgroundColor: SURFACE_MUTED,
-              border: BORDER_SUBTLE,
-              borderRadius: 4,
-              padding: '2px 7px',
-            }}
-          >
-            {INSIGHT_REC_TYPE_LABELS[rec.rec_type]}
-          </span>
+          <StatusPill tone={getPriorityPillTone(rec.priority)}>{rec.priority}</StatusPill>
+          <StatusPill tone="neutral">{INSIGHT_REC_TYPE_LABELS[rec.rec_type]}</StatusPill>
           <span style={{ fontSize: 11.5, color: TEXT_MUTED }}>
             {rec.rec_code} · {rec.product_line}
             {rec.target_model_or_sap ? ` · ${rec.target_model_or_sap}` : ''}
@@ -162,8 +167,10 @@ export function RecommendationCard({
           <span style={{ fontSize: 11.5, color: TEXT_MUTED }}>
             置信度 {rec.confidence_score}% · {rec.signal_count} 条信号
           </span>
-          <span data-testid={`rec-status-${rec.id}`} style={getStatusPillStyle(rec.status)}>
-            {INSIGHT_REC_STATUS_LABELS[rec.status]}
+          <span data-testid={`rec-status-${rec.id}`}>
+            <StatusPill tone={getStatusPillTone(rec.status)}>
+              {INSIGHT_REC_STATUS_LABELS[rec.status]}
+            </StatusPill>
           </span>
         </div>
       </div>
@@ -306,7 +313,7 @@ export function RecommendationCard({
               alignItems: 'center',
               gap: 6,
               fontSize: 12,
-              color: 'var(--cs-success-fg)',
+              color: 'var(--sw-success, var(--chart-2))',
               fontWeight: 500,
             }}
           >
@@ -350,43 +357,34 @@ export function RecommendationCard({
             )}
 
             {canWrite && (
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="sm"
                 data-testid={`btn-adopt-${rec.id}`}
                 disabled={adoptDisabled}
                 aria-describedby={needsProject ? projectStatusId : undefined}
                 onClick={() =>
                   onAdopt(rec, needsProject ? { project_id: projectId } : undefined)
                 }
-                style={{
-                  ...BTN_SECONDARY_STYLE,
-                  borderColor: 'var(--border)',
-                  fontWeight: 600,
-                  opacity: adoptDisabled ? 0.55 : 1,
-                }}
+                style={{ fontWeight: 600 }}
               >
                 <CheckCircle2 size={13} />
                 采纳并一键转化（{defaultTargetLabel}）
-              </button>
+              </Button>
             )}
             {promotion}
             {onAdoptToRequirement && (
-              <button
-                type="button"
+              <Button
+                variant="outline"
+                size="sm"
                 data-testid={`btn-adopt-req-${rec.id}`}
                 disabled={busy || Boolean(convertedReqCode)}
                 onClick={() =>
                   onAdoptToRequirement(rec, projectId ? { project_id: projectId } : undefined)
                 }
-                style={{
-                  ...BTN_SECONDARY_STYLE,
-                  borderColor: 'var(--border)',
-                  fontWeight: 500,
-                  opacity: busy || Boolean(convertedReqCode) ? 0.55 : 1,
-                }}
               >
                 {convertedReqCode ? `已转需求 (${convertedReqCode})` : '采纳转需求'}
-              </button>
+              </Button>
             )}
             {canWrite && needsProject && (
               <span id={projectStatusId} style={{ color: TEXT_SECONDARY, fontSize: 12 }} role="status">
@@ -396,27 +394,27 @@ export function RecommendationCard({
 
             {canWrite && (
               <>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   data-testid={`btn-snooze-${rec.id}`}
                   disabled={busy}
                   onClick={() => onSnooze(rec)}
-                  style={BTN_GHOST_STYLE}
                 >
                   <Clock size={13} />
                   暂缓 30 天
-                </button>
+                </Button>
 
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="sm"
                   data-testid={`btn-dismiss-open-${rec.id}`}
                   disabled={busy}
                   onClick={() => setDismissOpen((prev) => !prev)}
-                  style={BTN_GHOST_STYLE}
                 >
                   <XCircle size={13} />
                   忽略
-                </button>
+                </Button>
               </>
             )}
           </div>
@@ -437,16 +435,16 @@ export function RecommendationCard({
                 : '已忽略'}
               {rec.decision_reason ? ` · 原因：${rec.decision_reason}` : ''}
             </div>
-            {canWrite && <button
-              type="button"
+            {canWrite && <Button
+              variant="outline"
+              size="sm"
               data-testid={`btn-reopen-${rec.id}`}
               disabled={busy}
               onClick={() => onReopen(rec)}
-              style={BTN_SECONDARY_STYLE}
             >
               <RotateCcw size={13} />
               重新打开
-            </button>}
+            </Button>}
           </div>
         )}
       </div>
@@ -474,28 +472,25 @@ export function RecommendationCard({
             onChange={(e) => setDismissReason(e.target.value)}
             style={{ ...INPUT_COMPACT_STYLE, flex: 1, minWidth: 200 }}
           />
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="sm"
             data-testid={`btn-dismiss-confirm-${rec.id}`}
             disabled={busy || dismissReason.trim().length < 2}
             onClick={handleConfirmDismiss}
-            style={{
-              ...BTN_SECONDARY_STYLE,
-              opacity: busy || dismissReason.trim().length < 2 ? 0.5 : 1,
-            }}
           >
             确认忽略
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => {
               setDismissOpen(false);
               setDismissReason('');
             }}
-            style={BTN_GHOST_STYLE}
           >
             取消
-          </button>
+          </Button>
         </div>
       )}
     </article>

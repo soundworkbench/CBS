@@ -7,12 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectsListPanel, useProjectColumns } from '../src/client/components/ProjectsListPanel';
 import { PROJECT_STAGES, type ProjectRow } from '../src/client/components/projectModel';
 import { CertsAvlTab } from '../src/client/plm/quality/CertsAvlTab';
-import {
-  BTN_GHOST_STYLE,
-  BTN_PRIMARY_PURPLE_STYLE,
-  BTN_SECONDARY_STYLE,
-  PANEL_SHELL_STYLE,
-} from '../src/client/insight-actions/insightActionsStyles';
+import { InsightRecommendationsPanel } from '../src/client/insight-actions/InsightRecommendationsPanel';
 import { formatFileSize } from '../src/client/ui/formatFileSize';
 import { DataTable } from '../src/client/ui/timesheetControls';
 import type { PlmComplianceCert } from '../src/shared/plm/index';
@@ -174,13 +169,37 @@ describe('table geometry, alignment and row-density guardrails', () => {
   });
 
   it('prevents right-edge clipping on InsightsView refresh/action buttons and panel shell', () => {
-    expect(PANEL_SHELL_STYLE.minWidth).toBe(0);
-    expect(BTN_PRIMARY_PURPLE_STYLE.whiteSpace).toBe('nowrap');
-    expect(BTN_PRIMARY_PURPLE_STYLE.flexShrink).toBe(0);
-    expect(BTN_SECONDARY_STYLE.whiteSpace).toBe('nowrap');
-    expect(BTN_SECONDARY_STYLE.flexShrink).toBe(0);
-    expect(BTN_GHOST_STYLE.whiteSpace).toBe('nowrap');
-    expect(BTN_GHOST_STYLE.flexShrink).toBe(0);
+    const api = {
+      listRecs: vi.fn(async () => ({
+        rows: [],
+        total: 0,
+        page: 1,
+        pageSize: 50,
+        countsByType: { new_charter: 0, product_upgrade: 0, tech_preresearch: 0, tender_compliance: 0 },
+        countsByStatus: { open: 0, adopted: 0, snoozed: 0, dismissed: 0 },
+      })),
+      getStats: vi.fn(),
+      getSyncStatus: vi.fn(async () => ({
+        configured: false,
+        mode: 'local_signals_only' as const,
+        endpoint_host: null,
+        allowed_sections: [],
+        watermarks: [],
+        message: 'ok',
+      })),
+      generateRecs: vi.fn(),
+      adoptConvert: vi.fn(),
+      snoozeRec: vi.fn(),
+      dismissRec: vi.fn(),
+      reopenRec: vi.fn(),
+    };
+    const { container } = render(<InsightRecommendationsPanel api={api} />);
+    const shell = container.querySelector<HTMLElement>('[data-testid="insight-recommendations-panel"]')!;
+    const scanBtn = container.querySelector<HTMLButtonElement>('[data-testid="btn-generate-recs"]')!;
+    expect(shell.style.minWidth).toBe('0');
+    expect(scanBtn.style.whiteSpace).toBe('nowrap');
+    expect(scanBtn.style.flexShrink).toBe('0');
+    expect(scanBtn.className).toContain('whitespace-nowrap');
   });
 
   it('syncs data-align onto DataTable headers to match numeric/centered cells', () => {

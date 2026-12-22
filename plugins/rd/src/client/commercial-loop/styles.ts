@@ -1,4 +1,5 @@
 import type React from 'react';
+import type { StatusPillProps } from '@soundworkbench/workbench-kit/patterns';
 import type {
   BusinessCaseScenario,
   BusinessCaseStatus,
@@ -8,38 +9,28 @@ import type {
   RoadmapRiskLevel,
 } from '../../shared/commercial-loop/index';
 
+export type CommercialPillTone = NonNullable<StatusPillProps['tone']>;
+
 export const CL_TOKENS = {
-  brand: 'var(--cs-brand)',
+  brand: 'var(--primary)',
   brandSoft: 'var(--accent)',
   border: 'var(--border)',
   surface: 'var(--card)',
   surfaceMuted: 'var(--muted)',
   textPrimary: 'var(--foreground)',
   textSecondary: 'var(--muted-foreground)',
-  danger: 'var(--cs-danger-fg)',
-  dangerSoft: 'var(--cs-danger-bg)',
-  warning: 'var(--cs-warning-fg)',
-  warningSoft: 'var(--cs-warning-bg)',
-  success: 'var(--cs-success-fg)',
-  successSoft: 'var(--cs-success-bg)',
+  danger: 'var(--destructive)',
+  dangerSoft: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
+  warning: 'var(--sw-warning, var(--chart-5))',
+  warningSoft: 'color-mix(in srgb, var(--sw-warning, var(--chart-5)) 10%, var(--card))',
+  success: 'var(--sw-success, var(--chart-2))',
+  successSoft: 'color-mix(in srgb, var(--sw-success, var(--chart-2)) 10%, var(--card))',
   info: 'var(--primary)',
   infoSoft: 'var(--accent)',
   neutral: 'var(--muted-foreground)',
 } as const;
 
 export const CL_BORDER = `1px solid ${CL_TOKENS.border}`;
-
-export const cardStyle: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 12,
-  padding: 16,
-  background: CL_TOKENS.surface,
-  border: CL_BORDER,
-  borderRadius: 10,
-  color: CL_TOKENS.textPrimary,
-  fontSize: 13,
-};
 
 export const mutedBoxStyle: React.CSSProperties = {
   padding: 12,
@@ -48,6 +39,7 @@ export const mutedBoxStyle: React.CSSProperties = {
   borderRadius: 8,
 };
 
+/** @deprecated Kept for out-of-scope PlanningCases compatibility; use Kit Button directly. */
 export const primaryBtnStyle = (disabled = false): React.CSSProperties => ({
   display: 'inline-flex',
   alignItems: 'center',
@@ -60,22 +52,6 @@ export const primaryBtnStyle = (disabled = false): React.CSSProperties => ({
   background: disabled ? CL_TOKENS.surfaceMuted : CL_TOKENS.brand,
   color: disabled ? CL_TOKENS.textSecondary : 'var(--primary-foreground)',
   fontSize: 12.5,
-  fontWeight: 500,
-  cursor: disabled ? 'not-allowed' : 'pointer',
-});
-
-export const secondaryBtnStyle = (disabled = false): React.CSSProperties => ({
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  gap: 5,
-  height: 30,
-  padding: '0 11px',
-  border: CL_BORDER,
-  borderRadius: 7,
-  background: CL_TOKENS.surface,
-  color: disabled ? CL_TOKENS.textSecondary : CL_TOKENS.textPrimary,
-  fontSize: 12,
   fontWeight: 500,
   cursor: disabled ? 'not-allowed' : 'pointer',
 });
@@ -104,29 +80,6 @@ export const textareaStyle: React.CSSProperties = {
   resize: 'vertical',
 };
 
-export const badgeStyle = (tone: 'neutral' | 'info' | 'success' | 'warning' | 'danger'): React.CSSProperties => {
-  const map = {
-    neutral: { bg: CL_TOKENS.surfaceMuted, fg: CL_TOKENS.textSecondary, border: CL_TOKENS.border },
-    info: { bg: CL_TOKENS.infoSoft, fg: CL_TOKENS.info, border: 'var(--border)' },
-    success: { bg: CL_TOKENS.successSoft, fg: CL_TOKENS.success, border: 'var(--border)' },
-    warning: { bg: CL_TOKENS.warningSoft, fg: CL_TOKENS.warning, border: 'var(--border)' },
-    danger: { bg: CL_TOKENS.dangerSoft, fg: CL_TOKENS.danger, border: 'var(--border)' },
-  }[tone];
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: 5,
-    padding: '2px 8px',
-    borderRadius: 999,
-    border: `1px solid ${map.border}`,
-    background: map.bg,
-    color: map.fg,
-    fontSize: 11.5,
-    fontWeight: 500,
-    whiteSpace: 'nowrap',
-  };
-};
-
 export const tableStyle: React.CSSProperties = {
   width: '100%',
   borderCollapse: 'collapse',
@@ -144,11 +97,22 @@ export const thStyle: React.CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
+export const numericThStyle: React.CSSProperties = {
+  ...thStyle,
+  textAlign: 'right',
+};
+
 export const tdStyle: React.CSSProperties = {
   padding: '8px 10px',
   borderBottom: CL_BORDER,
   color: CL_TOKENS.textPrimary,
   verticalAlign: 'middle',
+};
+
+export const numericTdStyle: React.CSSProperties = {
+  ...tdStyle,
+  textAlign: 'right',
+  fontVariantNumeric: 'tabular-nums',
 };
 
 export const SCENARIO_LABELS: Record<BusinessCaseScenario, string> = {
@@ -157,11 +121,11 @@ export const SCENARIO_LABELS: Record<BusinessCaseScenario, string> = {
   bear: '保守情景 (Bear)',
 };
 
-export const BIZ_STATUS_LABELS: Record<BusinessCaseStatus, { label: string; tone: 'neutral' | 'info' | 'success' | 'warning' }> = {
+export const BIZ_STATUS_LABELS: Record<BusinessCaseStatus, { label: string; tone: CommercialPillTone }> = {
   draft: { label: '草稿测算', tone: 'neutral' },
   under_review: { label: '评审中', tone: 'info' },
-  baseline_frozen: { label: '基线已冻结', tone: 'success' },
-  superseded: { label: '已被取代', tone: 'warning' },
+  baseline_frozen: { label: '基线已冻结', tone: 'ok' },
+  superseded: { label: '已被取代', tone: 'warn' },
 };
 
 export const DEP_TYPE_LABELS: Record<RoadmapDependencyType, string> = {
@@ -171,10 +135,10 @@ export const DEP_TYPE_LABELS: Record<RoadmapDependencyType, string> = {
   cert_ready: '认证/安规就绪',
 };
 
-export const RISK_LABELS: Record<RoadmapRiskLevel, { label: string; tone: 'neutral' | 'info' | 'warning' | 'danger' }> = {
+export const RISK_LABELS: Record<RoadmapRiskLevel, { label: string; tone: CommercialPillTone }> = {
   low: { label: '低风险', tone: 'neutral' },
   medium: { label: '中风险', tone: 'info' },
-  high: { label: '高风险', tone: 'warning' },
+  high: { label: '高风险', tone: 'warn' },
   critical: { label: '红线关键', tone: 'danger' },
 };
 
@@ -184,10 +148,10 @@ export const PLR_WINDOW_LABELS: Record<PlrReviewWindow, string> = {
   day_365: '上市 365 天',
 };
 
-export const PLR_VERDICT_LABELS: Record<PlrVerdict, { label: string; tone: 'success' | 'info' | 'warning' | 'danger' }> = {
-  exceeded: { label: '超额达成', tone: 'success' },
+export const PLR_VERDICT_LABELS: Record<PlrVerdict, { label: string; tone: CommercialPillTone }> = {
+  exceeded: { label: '超额达成', tone: 'ok' },
   on_track: { label: '符合预期', tone: 'info' },
-  below_plan: { label: '低于预期', tone: 'warning' },
+  below_plan: { label: '低于预期', tone: 'warn' },
   pivot_needed: { label: '需商业纠偏', tone: 'danger' },
 };
 

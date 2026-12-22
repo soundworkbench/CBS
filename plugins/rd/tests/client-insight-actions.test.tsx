@@ -3,6 +3,7 @@ import { chooseOption, inspectOptions } from './rd-select';
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
+import { within } from '@testing-library/react';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -250,12 +251,13 @@ describe('InsightRecommendationsPanel — UI Guardrails & Interactive Flows', ()
     });
 
     const buttons = Array.from(container.querySelectorAll('button'));
-    const purpleButtons = buttons.filter((b) => {
-      const bg = b.style.backgroundColor.toLowerCase();
-      return bg === 'var(--cs-brand)';
-    });
-    expect(purpleButtons).toHaveLength(1);
-    expect(purpleButtons[0]?.getAttribute('data-testid')).toBe('btn-generate-recs');
+    const primaryButtons = buttons.filter(
+      (b) => b.getAttribute('data-slot') === 'button' && b.getAttribute('data-variant') === 'default',
+    );
+    expect(primaryButtons).toHaveLength(1);
+    expect(primaryButtons[0]?.getAttribute('data-testid')).toBe('btn-generate-recs');
+    expect(container.querySelector('[data-slot="filter-bar"]')).not.toBeNull();
+    expect(container.querySelectorAll('button.sw-rc-chip')).toHaveLength(4);
   });
 
   it('renders connection status, runs scan, filters by type/status, expands evidence, and executes adopt/snooze/dismiss', async () => {
@@ -386,7 +388,7 @@ describe('InsightRecommendationsPanel — UI Guardrails & Interactive Flows', ()
     await act(async () => root.render(<InsightRecommendationsPanel api={api} />));
     const list = container.querySelector('[aria-label="行动建议列表"]')!;
     expect(list.querySelector('[data-testid="rec-card-1"]')).toBeTruthy();
-    const search = container.querySelector<HTMLInputElement>('[data-testid="input-search-recs"]')!;
+    const search = within(container).getByRole('searchbox', { name: '搜索建议' }) as HTMLInputElement;
     setNativeValue(search, '早');
     setNativeValue(search, '晚');
     expect(list.getAttribute('aria-busy')).toBe('true');

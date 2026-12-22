@@ -1,4 +1,4 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { Button, StatusPill, Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, GitBranch, Plus, Trash2 } from 'lucide-react';
@@ -12,16 +12,11 @@ import {
   type RoadmapRiskLevel,
 } from '../../shared/commercial-loop/index';
 import {
-  badgeStyle,
-  cardStyle,
-  CL_BORDER,
   CL_TOKENS,
   DEP_TYPE_LABELS,
   inputStyle,
   mutedBoxStyle,
-  primaryBtnStyle,
   RISK_LABELS,
-  secondaryBtnStyle,
   tableStyle,
   tdStyle,
   thStyle,
@@ -105,29 +100,33 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={cardStyle}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <WorkbenchDataCard
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <GitBranch size={16} color={CL_TOKENS.brand} />
             <strong style={{ fontSize: 14 }}>多代路标跨项目依赖红线图</strong>
             {redlineAlerts.length > 0 ? (
-              <span style={badgeStyle('danger')}>
+              <StatusPill tone="danger">
                 <AlertTriangle size={12} /> {redlineAlerts.length} 条延期传导红线告警
-              </span>
+              </StatusPill>
             ) : (
-              <span style={badgeStyle('success')}>全部依赖按期无红线告警</span>
+              <StatusPill tone="ok">全部依赖按期无红线告警</StatusPill>
             )}
           </div>
-          <button
-            type="button"
-            style={primaryBtnStyle(busy)}
+        }
+        actions={
+          <Button
+            variant="default"
+            size="sm"
             disabled={busy}
             onClick={() => setFormOpen((v) => !v)}
           >
             <Plus size={14} />
             {formOpen ? '收起表单' : '新增跨项目依赖'}
-          </button>
-        </div>
+          </Button>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
 
         {formOpen && (
           <form onSubmit={handleSubmit} style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -170,9 +169,9 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
               </label>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="submit" style={primaryBtnStyle(busy)} disabled={busy}>
+              <Button type="submit" variant="default" size="sm" disabled={busy}>
                 保存依赖红线（自动防环检测）
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -296,30 +295,30 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
                       </div>
                     </td>
                     <td style={tdStyle}>
-                      <span style={badgeStyle('neutral')}>{DEP_TYPE_LABELS[dep.dependency_type]}</span>
+                      <StatusPill tone="neutral">{DEP_TYPE_LABELS[dep.dependency_type]}</StatusPill>
                     </td>
                     <td style={tdStyle}>
-                      <span style={badgeStyle(risk.tone)}>{risk.label}</span>
+                      <StatusPill tone={risk.tone}>{risk.label}</StatusPill>
                     </td>
                     <td style={tdStyle}>
                       {isRed ? (
-                        <span style={badgeStyle('danger')}>
+                        <StatusPill tone="danger">
                           红线延期 +{alert?.propagated_delay_days} 天
-                        </span>
+                        </StatusPill>
                       ) : (
-                        <span style={badgeStyle('success')}>正常按期</span>
+                        <StatusPill tone="ok">正常按期</StatusPill>
                       )}
                     </td>
                     <td style={tdStyle}>
-                      <button
-                        type="button"
-                        style={secondaryBtnStyle(busy)}
+                      <Button
+                        variant="outline"
+                        size="sm"
                         disabled={busy}
                         onClick={() => void onDelete(dep.id)}
                         aria-label={`移除依赖 ${dep.id}`}
                       >
                         <Trash2 size={12} /> 移除
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 );
@@ -327,7 +326,8 @@ export const RoadmapDepsSection: React.FC<RoadmapDepsSectionProps> = ({
             )}
           </tbody>
         </Table>
-      </div>
+        </div>
+      </WorkbenchDataCard>
     </div>
   );
 };
