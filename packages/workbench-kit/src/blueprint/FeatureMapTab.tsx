@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronDown, ChevronRight, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronUp, Search, X } from 'lucide-react'
 import { Select } from '../controls'
 import { BlueprintImage } from './BlueprintImage'
 import {
@@ -14,11 +14,14 @@ import {
   formatVerificationStatusLabel,
   isSafeBlueprintImageUrl,
   isSafeExternalHttpsUrl,
+  summarizeBlueprintMetrics,
 } from './gate'
 import type {
+  BlueprintAcceptanceContract,
   BlueprintBenchmarkEra,
   BlueprintBenchmarkEvidence,
   BlueprintEntryCoverage,
+  BlueprintFeatureNode,
   BlueprintGateEvaluationOptions,
   BlueprintLightboxItem,
   BlueprintPersonaCheck,
@@ -46,6 +49,8 @@ export interface FeatureMapTabProps {
   drawerTab: BlueprintDrawerTabId
   onDrawerTabChange: (tab: BlueprintDrawerTabId) => void
   onOpenLightbox: (item: BlueprintLightboxItem) => void
+  /** 图片预览打开时，抽屉让出 Esc / 方向键 / Tab。 */
+  lightboxOpen?: boolean
 }
 
 const STATUS_FILTER_OPTIONS: ReadonlyArray<{
@@ -74,6 +79,13 @@ const ENTRY_COVERAGE_FIELDS: ReadonlyArray<{
   { key: 'sync', label: '同步' },
 ]
 
+const CONTRACT_SECTIONS: ReadonlyArray<{ key: keyof BlueprintAcceptanceContract; title: string }> = [
+  { key: 'observableBehaviors', title: '一、可观测行为子项' },
+  { key: 'userEntrypoints', title: '二、全部用户入口' },
+  { key: 'preconditionsAndSteps', title: '三、前置条件与可执行验收步骤' },
+  { key: 'knownPitfallsAndRedlines', title: '四、已知陷阱与防回归红线' },
+]
+
 const ERA_LABELS: Record<BlueprintBenchmarkEra, string> = {
   gen1: '第一代 · 传统套件',
   gen2: '第二代 · 协作平台',
@@ -98,6 +110,43 @@ function statusTone(status: BlueprintVerificationStatus): string {
     case 'planned':
     default:
       return 'planned'
+  }
+}
+
+/** 容器节点的聚合分布口径：不变式已证并入已闭环，其余与叶子徽章一致。 */
+const CONTAINER_SEGMENTS: ReadonlyArray<{
+  label: string
+  statuses: readonly BlueprintVerificationStatus[]
+  alwaysShow?: boolean
+}> = [
+  { label: '已闭环', statuses: ['closed', 'invariant_proven'], alwaysShow: true },
+  { label: '仅单测', statuses: ['unit_only'] },
+  { label: '已漂移', statuses: ['stale'] },
+  { label: '待补实证', statuses: ['needs_evidence'], alwaysShow: true },
+  { label: '进行中', statuses: ['in_progress'], alwaysShow: true },
+  { label: '规划中', statuses: ['planned'], alwaysShow: true },
+  { label: '受阻', statuses: ['blocked'] },
+]
+
+const DRAWER_FOCUSABLE = 'a[href], button:not([disabled]), [tabindex="0"]'
+
+function summarizeContainer(node: BlueprintFeatureNode, gateOptions?: BlueprintGateEvaluationOptions) {
+  const statuses = flattenBlueprintTree([node])
+    .filter(item => item.isLeaf)
+    .map(item => evaluateLeafGateStatus(item.node, gateOptions).verificationStatus)
+  const segments = CONTAINER_SEGMENTS.map(segment => ({
+    ...segment,
+    tone: statusTone(segment.statuses[0]!),
+    count: statuses.filter(status => segment.statuses.includes(status)).length,
+  }))
+  const metrics = summarizeBlueprintMetrics([node], gateOptions)
+  return {
+    total: statuses.length,
+    closed: segments[0]!.count,
+    contractComplete: metrics.completeContractCount,
+    benchmarkMet: metrics.benchmarkFullyMetCount,
+    benchmarkCovered: metrics.benchmarkCoveredCount,
+    segments,
   }
 }
 
@@ -134,6 +183,7 @@ export function FeatureMapTab({
   drawerTab,
   onDrawerTabChange,
   onOpenLightbox,
+  lightboxOpen = false,
 }: FeatureMapTabProps) {
   const fullFlat = React.useMemo(() => flattenBlueprintTree(spec.nodes), [spec.nodes])
   const fullById = React.useMemo(() => {
@@ -177,14 +227,114 @@ export function FeatureMapTab({
       .filter((entry): entry is FlattenedBlueprintNode => Boolean(entry))
   }, [selectedEntry, fullById])
 
+  const childEntries = React.useMemo(() => {
+    if (!selectedEntry || selectedEntry.isLeaf) return []
+    return (selectedEntry.node.children ?? [])
+      .map(child => fullById.get(child.id))
+      .filter((entry): entry is FlattenedBlueprintNode => Boolean(entry))
+  }, [selectedEntry, fullById])
+
   const drawerOpen = Boolean(selectedEntry)
+  const drawerRef = React.useRef<HTMLElement | null>(null)
   const drawerBodyRef = React.useRef<HTMLDivElement | null>(null)
+  const rowRefs = React.useRef(new Map<string, HTMLDivElement>())
+  const [lastRowId, setLastRowId] = React.useState<string | null>(null)
+
+  const visibleIds = React.useMemo(() => visibleRows.map(entry => entry.node.id), [visibleRows])
+
+  // 从容器清单进入被收起的子项时，高亮与焦点落在最近的可见祖先行，不为此展开树表。
+  const anchorRowId = React.useMemo(() => {
+    if (!selectedEntry) return null
+    const visible = new Set(visibleIds)
+    return [selectedEntry.node.id, ...[...selectedEntry.ancestorIds].reverse()].find(id => visible.has(id)) ?? null
+  }, [selectedEntry, visibleIds])
+
+  const returnRowId = anchorRowId ?? lastRowId
+  const focusableRowId = returnRowId && visibleIds.includes(returnRowId) ? returnRowId : visibleIds[0]
+
+  // 上下切换优先沿树表可见顺序；当前节点不在可见行中时退回同级顺序。
+  const stepIds = selectedEntry
+    ? visibleIds.includes(selectedEntry.node.id) ? visibleIds : selectedEntry.siblingIds
+    : []
+  const stepIndex = selectedEntry ? stepIds.indexOf(selectedEntry.node.id) : -1
+  const previousId = stepIndex > 0 ? stepIds[stepIndex - 1] : undefined
+  const nextId = stepIndex >= 0 ? stepIds[stepIndex + 1] : undefined
+
+  const openFromRow = (nodeId: string) => {
+    setLastRowId(nodeId)
+    onSelectNode(nodeId)
+    onDrawerTabChange('contract')
+  }
+
+  const switchTo = (nodeId: string | undefined, tab: BlueprintDrawerTabId = drawerTab) => {
+    if (!nodeId) return
+    onSelectNode(nodeId)
+    onDrawerTabChange(tab)
+    rowRefs.current.get(nodeId)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }
+
+  const closeDrawer = () => {
+    setLastRowId(returnRowId)
+    onSelectNode(null)
+    if (returnRowId) rowRefs.current.get(returnRowId)?.focus({ preventScroll: true })
+  }
+
+  const handleDrawerKey = (event: KeyboardEvent) => {
+    if (lightboxOpen || event.defaultPrevented) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeDrawer()
+      return
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    const target = event.target instanceof HTMLElement ? event.target : null
+
+    if (event.key === 'Tab') {
+      const drawer = drawerRef.current
+      const focusable = drawer ? Array.from(drawer.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE)) : []
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (!drawer || !first || !last) return
+      const active = document.activeElement
+      const outside = !drawer.contains(active)
+      if (event.shiftKey && (outside || active === first || active === drawer)) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && (outside || active === last)) {
+        event.preventDefault()
+        first.focus()
+      }
+      return
+    }
+
+    if (event.shiftKey || target?.closest('input, textarea, select, [contenteditable="true"]')) return
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      switchTo(event.key === 'ArrowUp' ? previousId : nextId)
+    }
+  }
+  const handleDrawerKeyRef = React.useRef(handleDrawerKey)
+  handleDrawerKeyRef.current = handleDrawerKey
+
+  React.useEffect(() => {
+    if (!drawerOpen) return
+    const listener = (event: KeyboardEvent) => handleDrawerKeyRef.current(event)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [drawerOpen])
 
   React.useEffect(() => {
     if (drawerBodyRef.current) {
       drawerBodyRef.current.scrollTop = 0
     }
   }, [selectedNodeId, drawerTab])
+
+  // 打开抽屉、切换节点或关闭预览后，若焦点已不在抽屉内则收回。
+  React.useEffect(() => {
+    const drawer = drawerRef.current
+    if (!drawerOpen || lightboxOpen || !drawer || drawer.contains(document.activeElement)) return
+    drawer.focus({ preventScroll: true })
+  }, [drawerOpen, selectedNodeId, drawerTab, lightboxOpen])
 
   return (
     <div className="sw-bp-map-shell" data-bp-panel="map" data-drawer-open={drawerOpen ? 'true' : 'false'}>
@@ -241,14 +391,13 @@ export function FeatureMapTab({
             className="sw-bp-tree-table"
             role="treegrid"
             aria-label="功能地图树表"
-            data-compact={drawerOpen ? 'true' : 'false'}
           >
             <div className="sw-bp-tree-header" role="row">
               <div className="sw-bp-th" role="columnheader">功能地图结构</div>
-              {!drawerOpen && <div className="sw-bp-th" role="columnheader">视图形态 / 契约</div>}
-              {!drawerOpen && <div className="sw-bp-th" role="columnheader">页签</div>}
+              <div className="sw-bp-th" role="columnheader">视图形态 / 契约</div>
+              <div className="sw-bp-th" role="columnheader">页签</div>
               <div className="sw-bp-th" role="columnheader">验收状态</div>
-              {!drawerOpen && <div className="sw-bp-th" role="columnheader">标杆实证</div>}
+              <div className="sw-bp-th" role="columnheader">标杆实证</div>
             </div>
 
             {visibleRows.length === 0 ? (
@@ -258,13 +407,18 @@ export function FeatureMapTab({
                 const { node, depth, isLeaf } = entry
                 const gate = evaluateLeafGateStatus(node, gateOptions)
                 const isCollapsed = collapsedIds.has(node.id)
-                const isSelected = selectedNodeId === node.id
+                const isSelected = anchorRowId === node.id
                 const tabs = node.tabs ?? []
 
                 return (
                   <div
                     key={node.id}
+                    ref={element => {
+                      if (element) rowRefs.current.set(node.id, element)
+                      else rowRefs.current.delete(node.id)
+                    }}
                     role="row"
+                    tabIndex={focusableRowId === node.id ? 0 : -1}
                     aria-level={depth + 1}
                     aria-expanded={!isLeaf ? !isCollapsed : undefined}
                     aria-selected={isSelected}
@@ -272,9 +426,12 @@ export function FeatureMapTab({
                     data-depth={depth}
                     data-leaf={isLeaf ? 'true' : 'false'}
                     data-selected={isSelected ? 'true' : 'false'}
-                    onClick={() => {
-                      onSelectNode(node.id)
-                      onDrawerTabChange('contract')
+                    onClick={() => openFromRow(node.id)}
+                    onKeyDown={event => {
+                      if (event.target !== event.currentTarget) return
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      openFromRow(node.id)
                     }}
                   >
                     <div
@@ -300,39 +457,35 @@ export function FeatureMapTab({
 
                       <span className="sw-bp-node-title-wrap">
                         <span className="sw-bp-node-title">{node.title}</span>
-                        {node.summary && !drawerOpen && (
+                        {node.summary && (
                           <span className="sw-bp-node-summary">{node.summary}</span>
                         )}
                       </span>
                     </div>
 
-                    {!drawerOpen && (
-                      <div className="sw-bp-td sw-bp-td-view" role="gridcell">
-                        <span className="sw-bp-view-form">{node.viewForm ?? '—'}</span>
-                        {isLeaf && (
-                          <span
-                            className="sw-bp-contract-meta"
-                            data-complete={gate.hasCompleteContract ? 'true' : 'false'}
-                          >
-                            {gate.completedContractSections}/4 契约
-                          </span>
-                        )}
-                      </div>
-                    )}
+                    <div className="sw-bp-td sw-bp-td-view" role="gridcell">
+                      <span className="sw-bp-view-form">{node.viewForm ?? '—'}</span>
+                      {isLeaf && (
+                        <span
+                          className="sw-bp-contract-meta"
+                          data-complete={gate.hasCompleteContract ? 'true' : 'false'}
+                        >
+                          {gate.completedContractSections}/4 契约
+                        </span>
+                      )}
+                    </div>
 
-                    {!drawerOpen && (
-                      <div className="sw-bp-td sw-bp-td-tabs" role="gridcell">
-                        {tabs.length > 0 ? (
-                          <div className="sw-bp-chip-list">
-                            {tabs.map(tab => (
-                              <span key={tab} className="sw-bp-chip">{tab}</span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="sw-bp-muted">—</span>
-                        )}
-                      </div>
-                    )}
+                    <div className="sw-bp-td sw-bp-td-tabs" role="gridcell">
+                      {tabs.length > 0 ? (
+                        <div className="sw-bp-chip-list">
+                          {tabs.map(tab => (
+                            <span key={tab} className="sw-bp-chip">{tab}</span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="sw-bp-muted">—</span>
+                      )}
+                    </div>
 
                     <div className="sw-bp-td sw-bp-td-status" role="gridcell">
                       {isLeaf ? (
@@ -350,20 +503,18 @@ export function FeatureMapTab({
                       )}
                     </div>
 
-                    {!drawerOpen && (
-                      <div className="sw-bp-td sw-bp-td-bench" role="gridcell">
-                        {isLeaf ? (
-                          <span
-                            className="sw-bp-bench-badge"
-                            data-met={gate.benchmarkMet ? 'true' : 'false'}
-                          >
-                            {formatBenchmarkBadge(gate)}
-                          </span>
-                        ) : (
-                          <span className="sw-bp-muted">—</span>
-                        )}
-                      </div>
-                    )}
+                    <div className="sw-bp-td sw-bp-td-bench" role="gridcell">
+                      {isLeaf ? (
+                        <span
+                          className="sw-bp-bench-badge"
+                          data-met={gate.benchmarkMet ? 'true' : 'false'}
+                        >
+                          {formatBenchmarkBadge(gate)}
+                        </span>
+                      ) : (
+                        <span className="sw-bp-muted">—</span>
+                      )}
+                    </div>
                   </div>
                 )
               })
@@ -372,8 +523,23 @@ export function FeatureMapTab({
         </div>
       </div>
 
+      {drawerOpen && (
+        <div
+          className="sw-bp-drawer-backdrop"
+          data-bp-drawer-backdrop="true"
+          aria-hidden="true"
+          onClick={closeDrawer}
+        />
+      )}
+
       {selectedEntry && selectedGate && (
-        <aside className="sw-bp-drawer" aria-label="功能详情抽屉" data-bp-drawer="true">
+        <aside
+          ref={drawerRef}
+          tabIndex={-1}
+          className="sw-bp-drawer"
+          aria-label="功能详情抽屉"
+          data-bp-drawer="true"
+        >
           <div className="sw-bp-drawer-head">
             <div className="sw-bp-drawer-meta">
               <span className="sw-bp-level-badge">
@@ -381,18 +547,50 @@ export function FeatureMapTab({
               </span>
               {selectedEntry.pathTitles.length > 1 && (
                 <nav className="sw-bp-breadcrumb" aria-label="功能路径">
-                  {selectedEntry.pathTitles.slice(0, -1).join(' / ')}
+                  <button
+                    type="button"
+                    className="sw-bp-breadcrumb-link"
+                    title="返回上级"
+                    onClick={() => switchTo(selectedEntry.parentId ?? undefined, 'contract')}
+                  >
+                    {selectedEntry.pathTitles.slice(0, -1).join(' / ')}
+                  </button>
                 </nav>
               )}
             </div>
-            <button
-              type="button"
-              className="sw-bp-icon-btn"
-              aria-label="关闭详情抽屉"
-              onClick={() => onSelectNode(null)}
-            >
-              <X size={16} />
-            </button>
+            <div className="sw-bp-drawer-actions">
+              <button
+                type="button"
+                className="sw-bp-icon-btn"
+                aria-label="上一项"
+                aria-keyshortcuts="ArrowUp"
+                aria-disabled={!previousId}
+                title="上一项（↑）"
+                onClick={() => switchTo(previousId)}
+              >
+                <ChevronUp size={16} />
+              </button>
+              <button
+                type="button"
+                className="sw-bp-icon-btn"
+                aria-label="下一项"
+                aria-keyshortcuts="ArrowDown"
+                aria-disabled={!nextId}
+                title="下一项（↓）"
+                onClick={() => switchTo(nextId)}
+              >
+                <ChevronDown size={16} />
+              </button>
+              <button
+                type="button"
+                className="sw-bp-icon-btn"
+                aria-label="关闭详情抽屉"
+                title="关闭（Esc）"
+                onClick={closeDrawer}
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
 
           <div className="sw-bp-drawer-title-block">
@@ -423,45 +621,54 @@ export function FeatureMapTab({
             ))}
           </div>
 
-          <div ref={drawerBodyRef} className="sw-bp-drawer-body">
+          <div ref={drawerBodyRef} className="sw-bp-drawer-body" tabIndex={0} role="group" aria-label="详情内容">
             {drawerTab === 'contract' && (
               <div className="sw-bp-drawer-section-stack" data-bp-drawer-panel="contract">
-                <div
-                  className="sw-bp-gate-banner"
-                  data-tone={statusTone(selectedGate.verificationStatus)}
-                  data-bp-gate-status={selectedGate.effectiveStatus}
-                  data-bp-verification-status={selectedGate.verificationStatus}
-                >
-                  <div className="sw-bp-gate-banner-title">
-                    {formatVerificationStatusLabel(selectedGate.verificationStatus)}
+                {selectedEntry.isLeaf ? (
+                  <div
+                    className="sw-bp-gate-banner"
+                    data-tone={statusTone(selectedGate.verificationStatus)}
+                    data-bp-gate-status={selectedGate.effectiveStatus}
+                    data-bp-verification-status={selectedGate.verificationStatus}
+                  >
+                    <div className="sw-bp-gate-banner-title">
+                      {formatVerificationStatusLabel(selectedGate.verificationStatus)}
+                    </div>
+                    <div className="sw-bp-gate-banner-desc">
+                      {selectedGate.verificationStatus === 'invariant_proven' &&
+                        '四段验收契约完整，已通过形式化不变式 / 变异验证且未发生源码漂移。'}
+                      {selectedGate.verificationStatus === 'closed' &&
+                        '四段验收契约完整，已附带真机实驱可复核实证材料且未发生源码漂移。'}
+                      {selectedGate.verificationStatus === 'unit_only' &&
+                        '当前仅具备单测实证（L1），尚缺真机实驱、三画像与 2× 实拍验证，徽章不予亮绿。'}
+                      {selectedGate.verificationStatus === 'stale' &&
+                        '覆盖路径源码相对上次实证基线已发生变更，当前实证已失效并强制降级，待复验。'}
+                      {selectedGate.verificationStatus === 'needs_evidence' && (
+                        <>
+                          {selectedGate.downgraded
+                            ? '声明态为已完成，但未通过无实证降级核验：'
+                            : '当前尚未满足闭环条件：'}
+                          {!selectedGate.hasEvidence && '缺少真实实证材料；'}
+                          {selectedGate.missingContractSections.length > 0 &&
+                            `缺少契约段落（${selectedGate.missingContractSections.join('、')}）`}
+                        </>
+                      )}
+                      {selectedGate.verificationStatus !== 'invariant_proven' &&
+                        selectedGate.verificationStatus !== 'closed' &&
+                        selectedGate.verificationStatus !== 'unit_only' &&
+                        selectedGate.verificationStatus !== 'stale' &&
+                        selectedGate.verificationStatus !== 'needs_evidence' &&
+                        `当前状态为「${formatVerificationStatusLabel(selectedGate.verificationStatus)}」，契约完成度 ${selectedGate.completedContractSections}/4。`}
+                    </div>
                   </div>
-                  <div className="sw-bp-gate-banner-desc">
-                    {selectedGate.verificationStatus === 'invariant_proven' &&
-                      '四段验收契约完整，已通过形式化不变式 / 变异验证且未发生源码漂移。'}
-                    {selectedGate.verificationStatus === 'closed' &&
-                      '四段验收契约完整，已附带真机实驱可复核实证材料且未发生源码漂移。'}
-                    {selectedGate.verificationStatus === 'unit_only' &&
-                      '当前仅具备单测实证（L1），尚缺真机实驱、三画像与 2× 实拍验证，徽章不予亮绿。'}
-                    {selectedGate.verificationStatus === 'stale' &&
-                      '覆盖路径源码相对上次实证基线已发生变更，当前实证已失效并强制降级，待复验。'}
-                    {selectedGate.verificationStatus === 'needs_evidence' && (
-                      <>
-                        {selectedGate.downgraded
-                          ? '声明态为已完成，但未通过无实证降级核验：'
-                          : '当前尚未满足闭环条件：'}
-                        {!selectedGate.hasEvidence && '缺少真实实证材料；'}
-                        {selectedGate.missingContractSections.length > 0 &&
-                          `缺少契约段落（${selectedGate.missingContractSections.join('、')}）`}
-                      </>
-                    )}
-                    {selectedGate.verificationStatus !== 'invariant_proven' &&
-                      selectedGate.verificationStatus !== 'closed' &&
-                      selectedGate.verificationStatus !== 'unit_only' &&
-                      selectedGate.verificationStatus !== 'stale' &&
-                      selectedGate.verificationStatus !== 'needs_evidence' &&
-                      `当前状态为「${formatVerificationStatusLabel(selectedGate.verificationStatus)}」，契约完成度 ${selectedGate.completedContractSections}/4。`}
-                  </div>
-                </div>
+                ) : (
+                  <ContainerSummary
+                    entry={selectedEntry}
+                    childEntries={childEntries}
+                    gateOptions={gateOptions}
+                    onSelect={nodeId => switchTo(nodeId, 'contract')}
+                  />
+                )}
 
                 {selectedGate.isStale && (
                   <div
@@ -483,22 +690,24 @@ export function FeatureMapTab({
                   selectedEntry.node.verifiedCommit ||
                   (selectedEntry.node.coveredPaths?.length ?? 0) > 0) && (
                   <section className="sw-bp-meta-card" data-bp-evidence-meta="true">
-                    <div className="sw-bp-meta-row">
-                      <span className="sw-bp-meta-label">实证级别</span>
-                      <span
-                        className="sw-bp-pill"
-                        data-tone={
-                          selectedGate.evidenceTier === 'L3' || selectedGate.evidenceTier === 'L2'
-                            ? 'closed'
-                            : selectedGate.evidenceTier === 'L1'
-                              ? 'unit'
-                              : 'warning'
-                        }
-                        data-bp-evidence-tier={selectedGate.evidenceTier}
-                      >
-                        {formatEvidenceTierLabel(selectedGate.evidenceTier)}
-                      </span>
-                    </div>
+                    {(selectedEntry.isLeaf || selectedEntry.node.evidenceTier) && (
+                      <div className="sw-bp-meta-row">
+                        <span className="sw-bp-meta-label">实证级别</span>
+                        <span
+                          className="sw-bp-pill"
+                          data-tone={
+                            selectedGate.evidenceTier === 'L3' || selectedGate.evidenceTier === 'L2'
+                              ? 'closed'
+                              : selectedGate.evidenceTier === 'L1'
+                                ? 'unit'
+                                : 'warning'
+                          }
+                          data-bp-evidence-tier={selectedGate.evidenceTier}
+                        >
+                          {formatEvidenceTierLabel(selectedGate.evidenceTier)}
+                        </span>
+                      </div>
+                    )}
                     {selectedEntry.node.verifiedCommit && (
                       <div className="sw-bp-meta-row">
                         <span className="sw-bp-meta-label">基线提交</span>
@@ -522,22 +731,14 @@ export function FeatureMapTab({
                   </section>
                 )}
 
-                <ContractSection
-                  title="一、可观测行为子项"
-                  items={selectedEntry.node.contract?.observableBehaviors}
-                />
-                <ContractSection
-                  title="二、全部用户入口"
-                  items={selectedEntry.node.contract?.userEntrypoints}
-                />
-                <ContractSection
-                  title="三、前置条件与可执行验收步骤"
-                  items={selectedEntry.node.contract?.preconditionsAndSteps}
-                />
-                <ContractSection
-                  title="四、已知陷阱与防回归红线"
-                  items={selectedEntry.node.contract?.knownPitfallsAndRedlines}
-                />
+                {CONTRACT_SECTIONS.map(section => (
+                  <ContractSection
+                    key={section.key}
+                    title={section.title}
+                    items={selectedEntry.node.contract?.[section.key]}
+                    hideWhenEmpty={!selectedEntry.isLeaf}
+                  />
+                ))}
 
                 {hasAnyEntryCoverage(selectedEntry.node.entryCoverage) && (
                   <section className="sw-bp-contract-block" data-bp-entry-coverage="true">
@@ -602,73 +803,84 @@ export function FeatureMapTab({
                   </section>
                 )}
 
-                <div className="sw-bp-contract-block">
-                  <h4 className="sw-bp-contract-heading">真实实证材料</h4>
-                  {(selectedEntry.node.evidences?.length ?? 0) === 0 ? (
-                    <div className="sw-bp-empty-inline">暂未登记实证材料（截图 / E2E / 单测 / 审计）。</div>
-                  ) : (
-                    <ul className="sw-bp-evidence-list">
-                      {selectedEntry.node.evidences!.map(ev => (
-                        <li key={ev.id} className="sw-bp-evidence-card">
-                          <div className="sw-bp-evidence-head">
-                            <strong>{ev.title}</strong>
-                            {ev.kind && <span className="sw-bp-chip">{ev.kind}</span>}
-                          </div>
-                          {ev.summary && <p className="sw-bp-evidence-desc">{ev.summary}</p>}
-                          {(ev.verifiedAt || ev.artifactRef) && (
-                            <div className="sw-bp-evidence-meta">
-                              {ev.verifiedAt && <span>{ev.verifiedAt}</span>}
-                              {ev.artifactRef && <span>{ev.artifactRef}</span>}
+                {(selectedEntry.isLeaf || (selectedEntry.node.evidences?.length ?? 0) > 0) && (
+                  <div className="sw-bp-contract-block">
+                    <h4 className="sw-bp-contract-heading">真实实证材料</h4>
+                    {(selectedEntry.node.evidences?.length ?? 0) === 0 ? (
+                      <div className="sw-bp-empty-inline">暂未登记实证材料（截图 / E2E / 单测 / 审计）。</div>
+                    ) : (
+                      <ul className="sw-bp-evidence-list">
+                        {selectedEntry.node.evidences!.map(ev => (
+                          <li key={ev.id} className="sw-bp-evidence-card">
+                            <div className="sw-bp-evidence-head">
+                              <strong>{ev.title}</strong>
+                              {ev.kind && <span className="sw-bp-chip">{ev.kind}</span>}
                             </div>
-                          )}
-                          {ev.imageUrl && (
-                            <EvidenceThumbnail
-                              imageUrl={ev.imageUrl}
-                              title={ev.title}
-                              summary={ev.summary}
-                              verifiedAt={ev.verifiedAt}
-                              onOpenLightbox={onOpenLightbox}
-                            />
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                            {ev.summary && <p className="sw-bp-evidence-desc">{ev.summary}</p>}
+                            {(ev.verifiedAt || ev.artifactRef) && (
+                              <div className="sw-bp-evidence-meta">
+                                {ev.verifiedAt && <span>{ev.verifiedAt}</span>}
+                                {ev.artifactRef && <span>{ev.artifactRef}</span>}
+                              </div>
+                            )}
+                            {ev.imageUrl && (
+                              <EvidenceThumbnail
+                                imageUrl={ev.imageUrl}
+                                title={ev.title}
+                                summary={ev.summary}
+                                verifiedAt={ev.verifiedAt}
+                                onOpenLightbox={onOpenLightbox}
+                              />
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
             {drawerTab === 'benchmarks' && (
               <div className="sw-bp-drawer-section-stack" data-bp-drawer-panel="benchmarks">
-                <div className="sw-bp-bench-summary" data-bp-bench-summary="true">
-                  <div className="sw-bp-bench-summary-main">
-                    <span>
-                      云原生标杆 {selectedGate.gen3BenchmarkCount}/{BLUEPRINT_GEN3_BENCHMARK_TARGET} · 标杆截图{' '}
-                      {selectedGate.benchmarkScreenshotCount}/{selectedGate.benchmarkCount}
-                    </span>
-                    {selectedGate.benchmarkVisualMet ? (
-                      <span
-                        className="sw-bp-pill"
-                        data-tone="closed"
-                        data-bp-bench-visual-status="met"
-                      >
-                        完全达标
+                {selectedEntry.isLeaf ? (
+                  <div className="sw-bp-bench-summary" data-bp-bench-summary="true">
+                    <div className="sw-bp-bench-summary-main">
+                      <span>
+                        云原生标杆 {selectedGate.gen3BenchmarkCount}/{BLUEPRINT_GEN3_BENCHMARK_TARGET} · 标杆截图{' '}
+                        {selectedGate.benchmarkScreenshotCount}/{selectedGate.benchmarkCount}
                       </span>
-                    ) : (
-                      <span
-                        className="sw-bp-pill"
-                        data-tone="warning"
-                        data-bp-bench-visual-status="missing_screenshot"
-                      >
-                        缺截图待补
-                      </span>
-                    )}
+                      {selectedGate.benchmarkVisualMet ? (
+                        <span
+                          className="sw-bp-pill"
+                          data-tone="closed"
+                          data-bp-bench-visual-status="met"
+                        >
+                          完全达标
+                        </span>
+                      ) : (
+                        <span
+                          className="sw-bp-pill"
+                          data-tone="warning"
+                          data-bp-bench-visual-status="missing_screenshot"
+                        >
+                          缺截图待补
+                        </span>
+                      )}
+                    </div>
+                    <span className="sw-bp-muted">共 {selectedGate.benchmarkCount} 条实证</span>
                   </div>
-                  <span className="sw-bp-muted">共 {selectedGate.benchmarkCount} 条实证</span>
-                </div>
+                ) : (
+                  <ContainerBenchmarks
+                    entry={selectedEntry}
+                    childEntries={childEntries}
+                    gateOptions={gateOptions}
+                    onSelect={nodeId => switchTo(nodeId, 'benchmarks')}
+                  />
+                )}
 
                 {(selectedEntry.node.benchmarks?.length ?? 0) === 0 ? (
-                  <div className="sw-bp-empty-inline">暂未登记标杆实证。</div>
+                  selectedEntry.isLeaf && <div className="sw-bp-empty-inline">暂未登记标杆实证。</div>
                 ) : (
                   <div className="sw-bp-bench-list">
                     {selectedEntry.node.benchmarks!.map(bench => (
@@ -688,35 +900,12 @@ export function FeatureMapTab({
                 {siblingEntries.length <= 1 ? (
                   <div className="sw-bp-empty-inline">当前模块下无其他同级功能。</div>
                 ) : (
-                  <ul className="sw-bp-sibling-list">
-                    {siblingEntries.map(sibling => {
-                      const sibGate = evaluateLeafGateStatus(sibling.node, gateOptions)
-                      const isCurrent = sibling.node.id === selectedEntry.node.id
-                      return (
-                        <li key={sibling.node.id}>
-                          <button
-                            type="button"
-                            className="sw-bp-sibling-item"
-                            data-current={isCurrent ? 'true' : 'false'}
-                            onClick={() => {
-                              onSelectNode(sibling.node.id)
-                              onDrawerTabChange('contract')
-                            }}
-                          >
-                            <span className="sw-bp-sibling-title">{sibling.node.title}</span>
-                            {sibling.isLeaf && (
-                              <span
-                                className="sw-bp-pill"
-                                data-tone={statusTone(sibGate.verificationStatus)}
-                              >
-                                {formatVerificationStatusLabel(sibGate.verificationStatus)}
-                              </span>
-                            )}
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
+                  <NodeList
+                    entries={siblingEntries}
+                    currentId={selectedEntry.node.id}
+                    gateOptions={gateOptions}
+                    onSelect={nodeId => switchTo(nodeId, 'contract')}
+                  />
                 )}
               </div>
             )}
@@ -724,6 +913,137 @@ export function FeatureMapTab({
         </aside>
       )}
     </div>
+  )
+}
+
+/** 抽屉内统一的可点击节点清单：叶子给出自身状态，容器给出后代叶子的聚合计数。 */
+function NodeList({
+  entries,
+  currentId,
+  metric = 'status',
+  gateOptions,
+  onSelect,
+}: {
+  entries: readonly FlattenedBlueprintNode[]
+  currentId?: string
+  metric?: 'status' | 'benchmark'
+  gateOptions?: BlueprintGateEvaluationOptions
+  onSelect: (nodeId: string) => void
+}) {
+  const renderBadge = ({ node, isLeaf }: FlattenedBlueprintNode) => {
+    if (!isLeaf) {
+      const summary = summarizeContainer(node, gateOptions)
+      return (
+        <span className="sw-bp-sibling-count">
+          {metric === 'benchmark' ? `达标 ${summary.benchmarkMet}` : `已闭环 ${summary.closed}`}/{summary.total}
+        </span>
+      )
+    }
+    const gate = evaluateLeafGateStatus(node, gateOptions)
+    return metric === 'benchmark' ? (
+      <span className="sw-bp-bench-badge" data-met={gate.benchmarkMet ? 'true' : 'false'}>
+        {formatBenchmarkBadge(gate)}
+      </span>
+    ) : (
+      <span className="sw-bp-pill" data-tone={statusTone(gate.verificationStatus)}>
+        {formatVerificationStatusLabel(gate.verificationStatus)}
+      </span>
+    )
+  }
+
+  return (
+    <ul className="sw-bp-sibling-list">
+      {entries.map(entry => (
+        <li key={entry.node.id}>
+          <button
+            type="button"
+            className="sw-bp-sibling-item"
+            data-current={entry.node.id === currentId ? 'true' : 'false'}
+            data-bp-node-link={entry.node.id}
+            onClick={() => onSelect(entry.node.id)}
+          >
+            <span className="sw-bp-sibling-title">{entry.node.title}</span>
+            {renderBadge(entry)}
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+interface ContainerPanelProps {
+  entry: FlattenedBlueprintNode
+  childEntries: readonly FlattenedBlueprintNode[]
+  gateOptions?: BlueprintGateEvaluationOptions
+  onSelect: (nodeId: string) => void
+}
+
+function ContainerSummary({ entry, childEntries, gateOptions, onSelect }: ContainerPanelProps) {
+  const summary = React.useMemo(() => summarizeContainer(entry.node, gateOptions), [entry.node, gateOptions])
+  const percent = (count: number) => (summary.total > 0 ? Math.round((count / summary.total) * 100) : 0)
+  const stats = [
+    { key: 'closed', label: '已闭环', count: summary.closed },
+    { key: 'contract', label: '契约完整', count: summary.contractComplete },
+    { key: 'benchmark', label: '标杆达标', count: summary.benchmarkMet },
+  ]
+
+  return (
+    <>
+      <section className="sw-bp-container-summary" aria-label="下辖功能进度" data-bp-container-summary="true">
+        <dl className="sw-bp-container-stats">
+          <div className="sw-bp-container-stat" data-bp-stat="total">
+            <dt>原子功能</dt>
+            <dd>{summary.total}</dd>
+          </div>
+          {stats.map(stat => (
+            <div key={stat.key} className="sw-bp-container-stat" data-bp-stat={stat.key}>
+              <dt>{stat.label}</dt>
+              <dd>
+                {stat.count}
+                <span>/{summary.total} · {percent(stat.count)}%</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <div className="sw-bp-progress-track" aria-hidden="true">
+          {summary.segments.filter(segment => segment.count > 0).map(segment => (
+            <div
+              key={segment.label}
+              className="sw-bp-progress-seg"
+              data-tone={segment.tone}
+              style={{ width: `${(segment.count / summary.total) * 100}%` }}
+            />
+          ))}
+        </div>
+        <div className="sw-bp-legend">
+          {summary.segments.filter(segment => segment.alwaysShow || segment.count > 0).map(segment => (
+            <span key={segment.label} className="sw-bp-legend-item" data-bp-segment={segment.statuses[0]}>
+              <span className="sw-bp-legend-swatch" data-tone={segment.tone} aria-hidden="true" />
+              {segment.label}
+              <span className="sw-bp-legend-count">{segment.count}</span>
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="sw-bp-contract-block" data-bp-container-children="true">
+        <h4 className="sw-bp-contract-heading">下属子功能（{childEntries.length}）</h4>
+        <NodeList entries={childEntries} gateOptions={gateOptions} onSelect={onSelect} />
+      </section>
+    </>
+  )
+}
+
+function ContainerBenchmarks({ entry, childEntries, gateOptions, onSelect }: ContainerPanelProps) {
+  const summary = React.useMemo(() => summarizeContainer(entry.node, gateOptions), [entry.node, gateOptions])
+  return (
+    <section className="sw-bp-contract-block" data-bp-container-benchmarks="true">
+      <h4 className="sw-bp-contract-heading">下属标杆覆盖</h4>
+      <p className="sw-bp-muted sw-bp-container-note">
+        {summary.total} 项原子功能中，{summary.benchmarkCovered} 项已登记标杆，{summary.benchmarkMet} 项达标。
+      </p>
+      <NodeList entries={childEntries} metric="benchmark" gateOptions={gateOptions} onSelect={onSelect} />
+    </section>
   )
 }
 
@@ -873,8 +1193,17 @@ function EvidenceThumbnail({
   )
 }
 
-function ContractSection({ title, items }: { title: string; items?: readonly string[] }) {
+function ContractSection({
+  title,
+  items,
+  hideWhenEmpty,
+}: {
+  title: string
+  items?: readonly string[]
+  hideWhenEmpty?: boolean
+}) {
   const validItems = (items ?? []).filter(item => item.trim().length > 0)
+  if (hideWhenEmpty && validItems.length === 0) return null
   return (
     <section className="sw-bp-contract-block">
       <h4 className="sw-bp-contract-heading">{title}</h4>
