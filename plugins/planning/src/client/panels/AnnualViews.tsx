@@ -2,7 +2,7 @@ import { PlanningStatus } from '../ui/status';
 import { Ledger } from '../ui/ledger';
 import React, { useState } from 'react';
 import { RouteTabs } from '../ui/page';
-import { WorkbenchPageHeader, EmptyState, Button, DetailDrawer } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, WorkbenchDataTable, EmptyState, Button, DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Card } from '../ui/cards';
 import type { AnnualMaterial, TargetComparison } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
@@ -49,17 +49,16 @@ function Comparison() {
   return <DataState load={load}>{({ lines, rows }) => <Card title="公司与产线收入目标">
     {rows.length ? <>
       <p className="plan-muted">单位为万元。差额按产线合计减公司目标计算。</p>
-      <div className="plan-numeric-table"><Ledger<TargetComparison['rows'][number]> label="达标与挑战目标对照"
-        facet={{ label: '情景', value: row => row.tier }} rows={rows}
-        rowKey={row => row.year + ':' + row.tier} columns={[
+      <div className="plan-numeric-table"><WorkbenchDataTable<TargetComparison['rows'][number]> label="达标与挑战目标对照"
+        rows={rows} rowKey={row => row.year + ':' + row.tier} toolbar={null} pagination={null} columns={[
           { key: 'year', header: '年度', cell: row => row.year },
-          { key: 'tier', header: '情景', hideable: false, cell: row => row.tier },
-          { key: 'company', header: '公司目标', accessor: row => row.company?.amount, cell: row => <ComparisonValue value={row.company} /> },
-          ...lines.map(({ id, name }, index) => ({ key: 'line-' + id, header: name,
+          { key: 'tier', header: '情景', cell: row => row.tier },
+          { key: 'company', header: '公司目标', align: 'right', accessor: row => row.company?.amount, cell: row => <ComparisonValue value={row.company} /> },
+          ...lines.map(({ id, name }, index) => ({ key: 'line-' + id, header: name, align: 'right' as const,
             accessor: (row: TargetComparison['rows'][number]) => row.values[index]?.amount,
             cell: (row: TargetComparison['rows'][number]) => <ComparisonValue value={row.values[index]} /> })),
-          { key: 'total', header: '产线合计', accessor: row => row.total?.amount, cell: row => <ComparisonValue value={row.total} /> },
-          { key: 'difference', header: '差额', accessor: row => row.difference?.amount, cell: ({ difference }) =>
+          { key: 'total', header: '产线合计', align: 'right', accessor: row => row.total?.amount, cell: row => <ComparisonValue value={row.total} /> },
+          { key: 'difference', header: '差额', align: 'right', accessor: row => row.difference?.amount, cell: ({ difference }) =>
             <span data-difference={difference && difference.amount !== 0 ? difference.amount < 0 ? 'shortfall' : 'surplus' : undefined}>
               {difference && difference.amount > 0 && '+'}<ComparisonValue value={difference} />
             </span> },

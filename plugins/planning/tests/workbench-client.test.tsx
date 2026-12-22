@@ -707,25 +707,23 @@ it('limits the product tree by level and hides model attributes without losing t
   expect(screen.queryByText('X-1')).toBeNull();
 });
 
-it('combines scenario facets and search while keeping the comparison amounts aligned', async () => {
+it('renders the static target comparison table without toolbar chrome while right-aligning numeric columns', async () => {
   const rows = ['达标', '挑战'].map((tier, index) => ({
     tier, year: 2027, values: [{ amount: 20 + index }], company: { amount: 30 + index, prefill: true },
     total: { amount: 20 + index }, difference: { amount: -10 },
   }));
   workbench('/planning', { targetComparison: { lines: [unit], rows } }, '?tab=comparison');
   const comparison = within(await screen.findByRole('table', { name: '达标与挑战目标对照' }));
-  await chooseFacet('情景', /^挑战/);
-  expect(comparison.queryByText('达标')).toBeNull();
-  expect(comparison.getByText('挑战')).toBeTruthy();
-  expect(comparison.getByText('预填').dataset.tone).toBe('info');
-  await toggleColumn('公司目标');
-  expect(comparison.queryByText('预填')).toBeNull();
-  expect(comparison.getAllByText('21')).toHaveLength(2);
-  fireEvent.change(screen.getByLabelText('搜索达标与挑战目标对照'), { target: { value: '达标' } });
-  expect(comparison.queryByText('挑战')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '重置' }));
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^情景/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /显示/ })).toBeNull();
   expect(comparison.getByText('达标')).toBeTruthy();
   expect(comparison.getByText('挑战')).toBeTruthy();
+  expect(comparison.getAllByText('预填')[0].dataset.tone).toBe('info');
+  expect(comparison.getAllByText('21')).toHaveLength(2);
+  for (const header of ['公司目标', unit.name, '产线合计', '差额']) {
+    expect(comparison.getByRole('columnheader', { name: header }).getAttribute('align')).toBe('right');
+  }
 });
 
 it('filters an annual chapter without changing row identity or the fields in its detail sheet', async () => {
