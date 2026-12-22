@@ -1,7 +1,6 @@
 import { optionGuard } from '../admin-config/runtime';
 import type { Database } from '@nocobase/database';
 import type {
-  PlmCcbDepartment,
   PlmEcn,
   PlmEcnSignoffResponse,
   PlmEcnVerifyCloseResponse,
@@ -13,6 +12,10 @@ import type {
   PlmEcrsListResponse,
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
+import { queryCanonicalDbRoles } from '../access-control/auth-resolver';
+import { matchesCcbDepartment } from '../workbox/workbox-query-helpers';
+import { prepareEcnNotice } from './ecr-review-service';
+import { forbidden } from './signoff-access';
 import { safeDisplayName } from '../pii-guard';
 import { getWhereUsed } from './bom-where-used-service';
 import {
@@ -721,7 +724,7 @@ export async function signoffEcnCcb(
   const { ecnId, dept, decision, comment } = parsed.data;
   const nowIso = new Date(nowMs).toISOString();
 
-  return db.sequelize.transaction(async (transaction: any) => {
+  const { response, deliver } = await db.sequelize.transaction(async (transaction: any) => {
     const ecnModel = db.getCollection('rd_plm_ecns')!.model;
     const row = await ecnModel.findOne({
       where: { ecn_no: ecnId },
@@ -732,13 +735,40 @@ export async function signoffEcnCcb(
       throw new PlmServiceError('ECN_NOT_FOUND', 404, `未找到工程变更单：${ecnId}`);
     }
     const plain = toPlain(row);
-    const signoffs = normalizeCcbSignoffs(plain.ccb_signoffs_json).map((item) => {
-      if (item.dept !== (dept as PlmCcbDepartment)) return item;
+    if (plain.status !== '评审中') {
+      throw new PlmServiceError('INVALID_ECN_STATE', 409, '仅评审中的工程变更单可会签');
+    }
+    const userId = actor.userId?.trim();
+    if (!userId || actor.sourceChannel === 'mcp') forbidden();
+    const initiator = String(plain.initiator_user_id ?? '').trim();
+    const previous = normalizeCcbSignoffs(plain.ccb_signoffs_json);
+    const sameUser = (id: unknown, name: unknown) => String(id ?? '').trim()
+      ? String(id).trim() === userId : Boolean(actor.name.trim() && String(name ?? '').trim() === actor.name.trim());
+    if (sameUser(initiator, plain.owner_name) ||
+        previous.some(s => s.decision !== 'pending' && sameUser(s.signerUserId, s.signer))) {
+      throw new PlmServiceError('SOD_VIOLATION', 403, '发起人不得自签，同一人不得重复会签');
+    }
+    const target = previous.find(s => s.dept === dept);
+    if (!target || target.decision !== 'pending') {
+      throw new PlmServiceError('NODE_ALREADY_SIGNED', 409, '该部门已签署，不可覆签');
+    }
+    // Use the same department routing as the workbox. A named assignment cannot
+    // be claimed by a namesake or overridden by a different department member.
+    if (target.signerUserId || target.signer) {
+      if (String(target.signerUserId ?? '').trim() !== userId) forbidden();
+    } else {
+      const { verifiedFromDb, dbQueryFailed, roles } = await queryCanonicalDbRoles(db, userId);
+      if (!verifiedFromDb || dbQueryFailed || !matchesCcbDepartment(dept, {
+        userId, roles, name: actor.name, matchTokens: new Set(), isDelegated: false,
+      })) forbidden();
+    }
+    const signoffs = previous.map((item) => {
+      if (item.dept !== dept) return item;
       return {
         dept: item.dept,
         decision,
         signer: actor.name,
-        signerUserId: actor.userId,
+        signerUserId: userId,
         signedAt: nowIso,
         comment: comment?.trim() || (decision === 'approved' ? `${dept}会签同意` : `${dept}会签提出异议`),
       };
@@ -755,8 +785,15 @@ export async function signoffEcnCcb(
       updatedAt: nowIso,
     });
     const allApproved = signoffs.every((s) => s.decision === 'approved');
-    return { ok: true as const, ecn: updatedEcn, allApproved };
+    await db.getCollection('rd_workbox_audit_logs')!.model.create({
+      action: 'plmEcnSignoff', actor_user_id: userId, actor_name: '工程变更会签',
+      detail_json: { ecnId, dept, decision, allApproved }, created_at: new Date(nowMs),
+    }, { transaction });
+    const deliver = allApproved ? await prepareEcnNotice(db, transaction, updatedEcn, userId, 'ccb', nowMs) : undefined;
+    return { response: { ok: true as const, ecn: updatedEcn, allApproved }, deliver };
   });
+  await deliver?.();
+  return response;
 }
 
 export async function verifyCloseEcn(

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { PLM_CERT_TYPES as CERT_TYPE_VALUES } from '../../shared/plm/certReports';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -344,6 +345,31 @@ async function loadPartsByExactSapCodes(
 
 // ==================== 1. Compliance Certificates Bulk Import ====================
 
+// The wizard resubmits the same batch. Retain only a short-lived digest per database.
+const certPrechecks = new WeakMap<Database, Map<string, number>>();
+const precheckLifetimeMs = 5 * 60_000;
+
+function checkCertBatch(db: Database, userId: string, rows: unknown[], dryRun: boolean, nowMs: number) {
+  const key = createHash('sha256').update(JSON.stringify([userId, rows])).digest('hex');
+  const cache = certPrechecks.get(db) ?? new Map<string, number>();
+  if (dryRun) {
+    for (const [digest, expires] of cache) {
+      if (expires <= nowMs) cache.delete(digest);
+    }
+    cache.delete(key);
+    if (cache.size >= 512) cache.delete(cache.keys().next().value!);
+    cache.set(key, nowMs + precheckLifetimeMs);
+    certPrechecks.set(db, cache);
+    return;
+  }
+  // Consume before the first write so concurrent confirmations cannot share a preview.
+  const expires = cache.get(key);
+  cache.delete(key);
+  if (!expires || expires <= nowMs) {
+    throw new Wave2OpsError('CERT_PRECHECK_REQUIRED', 409, '请重新预检本批认证数据，并在五分钟内确认落库');
+  }
+}
+
 export async function bulkImportComplianceCerts(
   db: Database,
   rawInput: unknown,
@@ -351,7 +377,7 @@ export async function bulkImportComplianceCerts(
   nowMs = Date.now(),
 ): Promise<BulkCertImportResponse> {
   // P0-1: Defense-in-depth auth & RBAC verification at service layer
-  assertWave2HasAllowedRole(actor, WAVE2_CERT_IMPORT_ALLOWED_ROLES, '合规认证证书批量导入', 'import');
+  const verifiedActor = assertWave2HasAllowedRole(actor, WAVE2_CERT_IMPORT_ALLOWED_ROLES, '合规认证证书批量导入', 'import');
 
   const col = db.getCollection('rd_plm_compliance_certs');
   if (!col) {
@@ -495,6 +521,7 @@ export async function bulkImportComplianceCerts(
     rows: previews,
   };
 
+  if (errorCount === 0) checkCertBatch(db, verifiedActor.userId, rawRows, dryRun, nowMs);
   if (dryRun) {
     return baseResponse;
   }

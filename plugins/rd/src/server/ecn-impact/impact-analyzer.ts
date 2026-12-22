@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import type {
   ImpactedAssemblyNode,
   ImpactedComplianceCertRef,
@@ -151,14 +152,23 @@ export async function fetchUpwardBomGraph(
   };
 }
 
-/**
- * Multi-level cycle-safe upward Where-Used impact analyzer (up to 8 levels, batch-indexed queries).
- */
+type MaterialImpact = PartChangeImpactResult & {
+  affected_files: Array<{ file_id: string; sap_code: string; file_category: string | null; version: string | null }>;
+  affected_inventory: Array<{ sap_code: string; stockQty: number; unit: string | null }>;
+  summary: PartChangeImpactResult['summary'] & { file_count: number; stockQty: number };
+};
+
+function documentCode(value: unknown) {
+  const code = normalizeOptionalString(value, 80);
+  return code && /^[\p{L}\d_-][\p{L}\d_.-]*$/u.test(code) ? code : null;
+}
+
+/** Multi-level cycle-safe upward Where-Used impact analyzer. */
 export async function analyzePartChangeImpact(
   db: Database,
   rawInput: unknown,
   options: { transaction?: unknown; maxDiscoveredNodes?: number; maxPathExpansions?: number } = {},
-): Promise<PartChangeImpactResult> {
+): Promise<MaterialImpact> {
   const parsed = AnalyzeImpactInputSchema.safeParse(rawInput);
   if (!parsed.success) {
     throw new EcnImpactServiceError(
@@ -205,7 +215,8 @@ export async function analyzePartChangeImpact(
   const locksCol = db.getCollection('rd_plm_ex_guard_locks');
   const projectsCol = db.getCollection('rd_projects');
 
-  const [rawParts, rawCerts, rawLocks, rawProjects] = await Promise.all([
+  const filesCol = db.getCollection('rd_plm_files');
+  const [rawParts, rawCerts, rawLocks, rawProjects, rawFiles, inventory] = await Promise.all([
     partsCol?.model
       ? partsCol.model.findAll({ where: { sap_code: allCodes }, ...txOpts })
       : Promise.resolve([]),
@@ -219,6 +230,14 @@ export async function analyzePartChangeImpact(
         })
       : Promise.resolve([]),
     projectsCol?.model ? projectsCol.model.findAll({ ...txOpts }) : Promise.resolve([]),
+    filesCol?.model.findAll({
+      attributes: ['file_id', 'sap_code', 'file_category', 'version', 'is_latest', 'superseded_by_file_id'],
+      where: { sap_code: allCodes, lifecycle: '已发布' },
+      ...txOpts,
+    }) ?? [],
+    isPostgresDb(db) ? runPgSelect(db,
+      'SELECT sap_code, total_stock_qty FROM rd_plm_part_inventory WHERE sap_code = ANY($1::text[]) ORDER BY sap_code',
+      [allCodes], options.transaction) : [],
   ]);
 
   const partsBySap = new Map<string, Record<string, unknown>>();
@@ -229,6 +248,23 @@ export async function analyzePartChangeImpact(
   }
 
   const allCodeSet = new Set(allCodes);
+  const affectedFiles: MaterialImpact['affected_files'] = [];
+  for (const raw of rawFiles) {
+    const file = toPlain(raw);
+    const sap = normalizeOptionalString(file.sap_code, 80);
+    const id = documentCode(file.file_id);
+    if (!id || !sap || !allCodeSet.has(sap) || file.is_latest === false || file.superseded_by_file_id) continue;
+    affectedFiles.push({
+      file_id: id, sap_code: sap, file_category: documentCode(file.file_category), version: documentCode(file.version),
+    });
+  }
+  const affectedInventory: MaterialImpact['affected_inventory'] = [];
+  for (const row of inventory) {
+    const sap = String(row.sap_code);
+    const stockQty = Number(row.total_stock_qty);
+    if (!allCodeSet.has(sap) || !Number.isFinite(stockQty) || stockQty < 0) continue;
+    affectedInventory.push({ sap_code: sap, stockQty, unit: normalizeOptionalString(partsBySap.get(sap)?.unit, 32) });
+  }
   const certsByMaterial = new Map<string, ImpactedComplianceCertRef[]>();
   const affectedCerts: ImpactedComplianceCertRef[] = [];
 
@@ -379,6 +415,8 @@ export async function analyzePartChangeImpact(
     affected_finished_products: affectedFinishedProducts,
     affected_projects: affectedProjects,
     affected_certs: affectedCerts,
+    affected_files: affectedFiles,
+    affected_inventory: affectedInventory,
     affected_ex_locks: affectedExLocks,
     has_ex_impact: hasExImpact,
     risk_score: riskScore,
@@ -389,6 +427,8 @@ export async function analyzePartChangeImpact(
       finished_product_count: affectedFinishedProducts.length,
       active_project_count: affectedProjects.length,
       cert_count: affectedCerts.length,
+      file_count: affectedFiles.length,
+      stockQty: affectedInventory.reduce((sum, row) => sum + row.stockQty, 0),
       ex_cert_count: exCertCount,
       ex_lock_count: affectedExLocks.length,
     },

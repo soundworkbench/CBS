@@ -45,7 +45,9 @@ export function computeCertExpiryState(
   if (!Number.isFinite(expMs)) {
     return { status: 'valid', daysRemaining: 365 };
   }
-  const daysRemaining = Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000));
+  // Asia/Shanghai calendar dates, including timestamps stored at UTC midnight.
+  const businessDay = (ms: number) => Math.floor((ms + 8 * 3600_000) / 86_400_000);
+  const daysRemaining = businessDay(expMs) - businessDay(nowMs);
   if (daysRemaining < 0) return { status: 'expired', daysRemaining };
   if (daysRemaining <= 90) return { status: 'expiring_soon', daysRemaining };
   return { status: 'valid', daysRemaining };
@@ -54,15 +56,13 @@ export function computeCertExpiryState(
 // Inbound dates are calendar days. Compare with the host's business day (UTC+8).
 export function reportExpiry(value: string | Date | null | undefined, nowMs: number) {
   if (!value) return { status: 'valid' as const, daysRemaining: null };
-  const today = new Date(nowMs + 8 * 3600_000).toISOString().slice(0, 10);
-  return computeCertExpiryState(toIso(value).slice(0, 10), Date.parse(today));
+  return computeCertExpiryState(toIso(value), nowMs);
 }
 
 function mapCertRow(raw: Record<string, any>, nowMs = Date.now()): PlmComplianceCert {
   const issuedAt = raw.issued_at ? toIso(raw.issued_at) : '';
   const expiresAt = raw.expires_at ? toIso(raw.expires_at) : '';
-  const { status, daysRemaining } = raw.source_system || !expiresAt
-    ? reportExpiry(expiresAt, nowMs) : computeCertExpiryState(expiresAt, nowMs);
+  const { status, daysRemaining } = reportExpiry(expiresAt, nowMs);
   return {
     id: Number(raw.id ?? 0),
     certNo: String(raw.external_cert_no ?? raw.cert_no ?? ''),

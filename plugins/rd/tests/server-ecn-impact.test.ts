@@ -341,6 +341,40 @@ describe('DB-Backed Fail-Closed Auth, RBAC & Zero Runtime PII (P1-5, P1-9)', () 
 });
 
 describe('8-Level Where-Used Penetration, Truncation Signaling & 7001 Classification (P1-7)', () => {
+  it('projects current controlled documents and quantity-only inventory for the root and its ancestors', async () => {
+    const db = createMockDb();
+    db.collection({ name: 'rd_plm_files' });
+    db.seed('rd_plm_bom_rows', [
+      { parent_material: '7006-L1', child_material: '7004-R0', qty: 2, data_source: 'sap_live' },
+    ]);
+    db.seed('rd_plm_parts', [{ sap_code: '7004-R0', unit: '件' }, { sap_code: '7006-L1', unit: '件' }]);
+    const file = { sap_code: '7004-R0', lifecycle: '已发布', file_category: 'pdf_2d', version: 'A.1',
+      storage_key: '/private/mock', file_name: 'internal.pdf', uploaded_by: '内部上传人', is_latest: true };
+    db.seed('rd_plm_files', [
+      { ...file, file_id: 'DOC-A' }, { ...file, file_id: 'DOC-B', sap_code: '7006-L1' },
+      { ...file, file_id: 'DOC-C', lifecycle: '已作废' }, { ...file, file_id: 'DOC-D', lifecycle: 'WIP' },
+      { ...file, file_id: 'DOC-E', is_latest: false }, { ...file, file_id: 'DOC-F', sap_code: 'OTHER' },
+      { ...file, file_id: 'DOC-G', superseded_by_file_id: 'DOC-A' },
+    ]);
+    const query = vi.spyOn(db.sequelize, 'query').mockResolvedValue([[
+      { sap_code: '7004-R0', total_stock_qty: '12.5', unit_cost: 45 },
+      { sap_code: '7006-L1', total_stock_qty: '7', stock_value: 100 },
+    ], {}]);
+    const transaction = {};
+    const result = await analyzePartChangeImpact(db as any, { part_sap_code: '7004-R0' }, { transaction });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('SELECT sap_code, total_stock_qty FROM rd_plm_part_inventory'),
+      { bind: [['7004-R0', '7006-L1']], transaction });
+    expect(result.affected_files).toEqual([
+      { file_id: 'DOC-A', sap_code: '7004-R0', file_category: 'pdf_2d', version: 'A.1' },
+      { file_id: 'DOC-B', sap_code: '7006-L1', file_category: 'pdf_2d', version: 'A.1' },
+    ]);
+    expect(result.affected_inventory).toEqual([
+      { sap_code: '7004-R0', stockQty: 12.5, unit: '件' }, { sap_code: '7006-L1', stockQty: 7, unit: '件' },
+    ]);
+    expect(result.summary).toMatchObject({ file_count: 2, stockQty: 19.5 });
+    expect(JSON.stringify(result)).not.toMatch(/private|internal\.pdf|内部上传人|unit_cost|stock_value/);
+  });
+
   it('penetrates 8 levels with cycle guard, classifies only FERT as finished goods, and reports truncation cleanly', async () => {
     const db = createMockDb();
     db.seed('rd_plm_bom_rows', [

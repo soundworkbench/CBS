@@ -31,6 +31,7 @@ import {
   unwrapStateMachineResult,
 } from './common';
 import { evaluateEcnTransition } from './state-machines';
+import { prepareEcnNotice } from './ecr-review-service';
 
 // ==================== ECN & SAP Validation (Targeted Queries) ====================
 
@@ -345,7 +346,7 @@ export async function transitionEcn(
   const nowIso = new Date(nowMs).toISOString();
   const today = nowIso.slice(0, 10);
 
-  return db.sequelize.transaction(async (transaction: any) => {
+  const { response, deliver } = await db.sequelize.transaction(async (transaction: any) => {
     const txOpts = { transaction };
     const ecnModel = db.getCollection('rd_plm_ecns')!.model;
     const partModel = db.getCollection('rd_plm_parts')!.model;
@@ -382,6 +383,7 @@ export async function transitionEcn(
     );
 
     if (action === 'submit') {
+      if (transitionPlan.fromStatus === '已驳回') ecn.ccbSignoffs = createDefaultCcbSignoffs();
       ecn.status = transitionPlan.nextStatus;
       ecn.sapSync = '待批准后推送 SAP';
       ecn.steps = [
@@ -588,11 +590,16 @@ export async function transitionEcn(
         status: ecn.status,
         sap_sync: ecn.sapSync,
         steps_json: ecn.steps,
+        ...(action === 'submit' && transitionPlan.fromStatus === '已驳回' && { ccb_signoffs_json: ecn.ccbSignoffs }),
       },
       { where: { ecn_no: ecn.id }, ...txOpts },
     );
 
     if (action === 'submit') await recordEcnSubmission(db, transaction, ecn);
-    return { ok: true as const, ecn, updatedParts, sapJob };
+    const deliver = action === 'approve'
+      ? await prepareEcnNotice(db, transaction, ecn, actor.userId, 'approved', nowMs) : undefined;
+    return { response: { ok: true as const, ecn, updatedParts, sapJob }, deliver };
   });
+  await deliver?.();
+  return response;
 }
