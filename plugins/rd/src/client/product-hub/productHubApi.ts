@@ -66,6 +66,22 @@ export class ProductHubApiError extends Error {
   }
 }
 
+export type DataSourceFetchStatus = 'idle' | 'loading' | 'ready' | 'forbidden' | 'error';
+
+export interface DataSourceState {
+  status: DataSourceFetchStatus;
+  error: string | null;
+}
+
+export function isForbiddenProductHubError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { status?: unknown; response?: { status?: unknown }; code?: unknown };
+  const status = Number(e.status ?? e.response?.status);
+  if (status === 403) return true;
+  const code = typeof e.code === 'string' ? e.code.toUpperCase() : '';
+  return code === 'FORBIDDEN' || code === 'PRODUCT_HUB_HTTP_403';
+}
+
 export type ProductMaturityCode = 'M1' | 'M2' | 'M3' | 'M4';
 
 export interface ProductLineSummary {
@@ -886,12 +902,26 @@ export function createProductHubApi(
         method: 'GET',
         params: params as Record<string, unknown>,
       }),
-    getBomLinkedDocs: (sapCodes) =>
-      request<BomLinkedDocsResponse>({
+    getBomLinkedDocs: async (sapCodes) => {
+      const res = await request<BomLinkedDocsResponse>({
         action: 'plmBomLinkedDocs',
         method: 'POST',
         data: { sapCodes },
-      }),
+      });
+      if (
+        !res ||
+        typeof res !== 'object' ||
+        typeof res.bySapCode !== 'object' ||
+        res.bySapCode === null
+      ) {
+        throw new ProductHubApiError(
+          502,
+          'BOM_LINKED_DOCS_INVALID_RESPONSE',
+          '关联图档响应格式异常',
+        );
+      }
+      return res;
+    },
     listIpdRequirements: (filter = {}) =>
       request<IpdRequirementListResponse>({
         action: 'ipdRequirementsList',

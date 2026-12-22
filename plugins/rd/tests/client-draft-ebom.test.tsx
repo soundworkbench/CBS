@@ -608,6 +608,207 @@ describe('CbbTagActionModal (P1-3 canonical 优选标准件) & API Client (P2-1 
   });
 });
 
+describe('FE-P0-2: DraftEbomEditorView switch race & cross-BOM write isolation', () => {
+  it('blocks writes and hides BOM A editable controls during A->B slow load and A->B failed load, with zero writes to A', async () => {
+    const bomA = makeFixtureBom('draft', 1, 'DBOM-2026-A', '整机 A');
+    const bomB = makeFixtureBom('draft', 2, 'DBOM-2026-B', '整机 B');
+    const combinedList: DraftBomListResponse = {
+      items: [bomA.detail.bom, bomB.detail.bom],
+      total: 2,
+      summary: { total: 2, draft: 2, frozen: 0, promotedToSap: 0 },
+    };
+
+    let resolveB!: (val: DraftBomDetailResponse) => void;
+    let rejectB!: (err: Error) => void;
+    let bCalls = 0;
+
+    const api = createMockApi({ list: combinedList, detail: bomA.detail });
+    api.getDraftBomDetail = vi.fn(async (id: number) => {
+      if (id === 1) return bomA.detail;
+      bCalls += 1;
+      if (bCalls === 1) {
+        return await new Promise<DraftBomDetailResponse>((resolve) => {
+          resolveB = resolve;
+        });
+      }
+      return await new Promise<DraftBomDetailResponse>((_resolve, reject) => {
+        rejectB = reject;
+      });
+    });
+
+    await act(async () => {
+      root.render(
+        <DraftEbomEditorView api={api} initialList={combinedList} initialDetail={bomA.detail} />,
+      );
+    });
+
+    // Open add-row bar on BOM A and type draft input
+    const addBtnA = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('新增物料行'),
+    )!;
+    expect(addBtnA).toBeTruthy();
+    await act(async () => {
+      addBtnA.click();
+    });
+    const partInputA = container.querySelector<HTMLInputElement>('input[aria-label="新增物料名称"]')!;
+    await act(async () => {
+      setNativeValue(partInputA, '仅属于A的未提交物料');
+    });
+
+    // Switch A -> B (slow load): A's controls and add-row bar must disappear immediately!
+    const itemB = container.querySelector<HTMLButtonElement>('[data-draft-bom-item="DBOM-2026-B"]')!;
+    await act(async () => {
+      itemB.click();
+    });
+
+    expect(container.querySelector('[data-draft-ebom-sync-state="loading"]')).toBeTruthy();
+    expect(container.querySelector('[data-form="add-draft-row"]')).toBeNull();
+    expect(container.textContent).not.toContain('主控 PCBA 组件');
+    expect(api.createDraftBomRow).not.toHaveBeenCalled();
+
+    // Resolve BOM B -> now synced to B, and A's add-row input did NOT leak into B
+    await act(async () => {
+      resolveB(bomB.detail);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-draft-ebom-sync-state]')).toBeNull();
+    expect(container.textContent).toContain('DBOM-2026-B');
+    const addBtnB = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('新增物料行'),
+    )!;
+    await act(async () => {
+      addBtnB.click();
+    });
+    const partInputB = container.querySelector<HTMLInputElement>('input[aria-label="新增物料名称"]')!;
+    expect(partInputB.value).toBe('');
+
+    // Switch B -> A -> B where 2nd B load FAILS: must show error state with retry, NEVER A's controls!
+    const itemA = container.querySelector<HTMLButtonElement>('[data-draft-bom-item="DBOM-2026-A"]')!;
+    await act(async () => {
+      itemA.click();
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('DBOM-2026-A');
+
+    await act(async () => {
+      itemB.click();
+    });
+    await act(async () => {
+      rejectB(new Error('BOM B network error'));
+      await Promise.resolve();
+    });
+
+    expect(container.querySelector('[data-draft-ebom-sync-state="error"]')).toBeTruthy();
+    expect(container.querySelector('[data-action="retry-draft-detail"]')).toBeTruthy();
+    expect(container.textContent).not.toContain('新增物料行');
+    expect(container.textContent).not.toContain('主控 PCBA 组件');
+    expect(api.createDraftBomRow).not.toHaveBeenCalled();
+    expect(api.updateDraftBomRow).not.toHaveBeenCalled();
+    expect(api.deleteDraftBomRow).not.toHaveBeenCalled();
+    expect(api.freezeDraftBom).not.toHaveBeenCalled();
+  });
+
+  it('handles rapid A -> B -> A switch without leaking B response and keeps form inputs open when create/add-row fails', async () => {
+    const bomA = makeFixtureBom('draft', 1, 'DBOM-2026-A', '整机 A');
+    const bomB = makeFixtureBom('draft', 2, 'DBOM-2026-B', '整机 B');
+    const combinedList: DraftBomListResponse = {
+      items: [bomA.detail.bom, bomB.detail.bom],
+      total: 2,
+      summary: { total: 2, draft: 2, frozen: 0, promotedToSap: 0 },
+    };
+
+    let resolveB!: (val: DraftBomDetailResponse) => void;
+    let resolveA2!: (val: DraftBomDetailResponse) => void;
+
+    const api = createMockApi({ list: combinedList, detail: bomA.detail });
+    api.getDraftBomDetail = vi.fn(async (id: number) => {
+      if (id === 2) {
+        return await new Promise<DraftBomDetailResponse>((resolve) => {
+          resolveB = resolve;
+        });
+      }
+      return await new Promise<DraftBomDetailResponse>((resolve) => {
+        resolveA2 = resolve;
+      });
+    });
+    api.createDraftBom = vi.fn(async () => {
+      throw new Error('创建草稿失败（模拟）');
+    });
+    api.createDraftBomRow = vi.fn(async () => {
+      throw new Error('新增物料行失败（模拟）');
+    });
+
+    await act(async () => {
+      root.render(
+        <DraftEbomEditorView api={api} initialList={combinedList} initialDetail={bomA.detail} />,
+      );
+    });
+
+    const itemA = container.querySelector<HTMLButtonElement>('[data-draft-bom-item="DBOM-2026-A"]')!;
+    const itemB = container.querySelector<HTMLButtonElement>('[data-draft-bom-item="DBOM-2026-B"]')!;
+
+    // Rapid A -> B -> A
+    await act(async () => {
+      itemB.click();
+    });
+    await act(async () => {
+      itemA.click();
+    });
+    // Resolve stale B first, then A
+    await act(async () => {
+      resolveB(bomB.detail);
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-draft-ebom-sync-state="loading"]')).toBeTruthy();
+
+    await act(async () => {
+      resolveA2(bomA.detail);
+      await Promise.resolve();
+    });
+    expect(container.textContent).toContain('DBOM-2026-A');
+
+    // Failed createDraftBom must keep sidebar form open and preserve user input
+    const toggleCreate = container.querySelector<HTMLButtonElement>('[data-action="toggle-create-bom"]')!;
+    await act(async () => {
+      toggleCreate.click();
+    });
+    const prodNameInput = container.querySelector<HTMLInputElement>('input[aria-label="整机名称"]')!;
+    await act(async () => {
+      setNativeValue(prodNameInput, '保留中的新建整机');
+    });
+    const createForm = container.querySelector<HTMLFormElement>('[data-form="create-draft-bom"]')!;
+    await act(async () => {
+      createForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-form="create-draft-bom"]')).toBeTruthy();
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="整机名称"]')!.value).toBe(
+      '保留中的新建整机',
+    );
+
+    // Failed createDraftBomRow must keep add-row bar open and preserve user input
+    const addBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('新增物料行'),
+    )!;
+    await act(async () => {
+      addBtn.click();
+    });
+    const partNameInput = container.querySelector<HTMLInputElement>('input[aria-label="新增物料名称"]')!;
+    await act(async () => {
+      setNativeValue(partNameInput, '保留中的新物料');
+    });
+    const addRowForm = container.querySelector<HTMLFormElement>('[data-form="add-draft-row"]')!;
+    await act(async () => {
+      addRowForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[data-form="add-draft-row"]')).toBeTruthy();
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="新增物料名称"]')!.value).toBe(
+      '保留中的新物料',
+    );
+  });
+});
+
 describe('Draft EBOM & CBB Visual Red Line, Line Count (<600 .tsx / <1000 .ts) & Terminology Guardrails (P1-1)', () => {
   const pluginSrcRoot = path.resolve(__dirname, '../src');
   const dirs = [
