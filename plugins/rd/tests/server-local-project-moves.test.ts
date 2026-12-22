@@ -90,6 +90,11 @@ describe('project reassignment is local to the workbench', () => {
     const binding = { deliverableName: '验证记录', artifactRefId: 'DOC-7', artifactKind: 'document', expectedLockVersion: 1 };
     for (const user of [viewer, other]) {
       expect((await post(user, 'ipdDeliverableContentSave', draft)).status).toBe(403);
+      for (const status of ['verified', 'blocked']) {
+        expect((await post(user, 'ipdDeliverableContentSave', { deliverableName: draft.deliverableName, status })).status).toBe(403);
+      }
+      expect((await post(user, 'ipdDeliverableContentSave', { ...draft,
+        file: { filename: '记录.pdf', contentBase64: 'JVBERi0x' } })).status).toBe(403);
       expect((await post(user, 'ipdDeliverableBind', binding)).status).toBe(403);
     }
     expect(await post(editor, 'ipdDeliverableContentSave', draft)).toMatchObject({

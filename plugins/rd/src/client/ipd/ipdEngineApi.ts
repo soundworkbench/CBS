@@ -314,6 +314,26 @@ export async function fetchIpdTemplates(
   });
 }
 
+export async function downloadDeliverable(id: string, filename: string) {
+  const url = 'workbenchShell:attachmentsGet';
+  let blob: Blob;
+  if (activeIpdApiClient?.request) {
+    const response = await activeIpdApiClient.request<Blob>({ url, method: 'get', params: { id }, responseType: 'blob' });
+    blob = response.data;
+  } else {
+    const response = await fetch('/api/' + url + '?' + new URLSearchParams({ id }), {
+      credentials: 'include', headers: getAuthHeaders(),
+    });
+    if (!response.ok) throw new Error('附件下载失败');
+    blob = await response.blob();
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 export async function fetchIpdEmployeeDirectory(
   params?: { search?: string; limit?: number },
   signal?: AbortSignal,

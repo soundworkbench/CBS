@@ -1,3 +1,4 @@
+import { verificationFields } from '../../../shared/ipd/deliverableProgress';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
 import { deliverableStatuses, skillKinds } from '../../ipd/agent-collections';
@@ -273,7 +274,8 @@ export const ipdAgentTools = [
       throw new McpServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
     }
     const key = { ...nodeWhere(project_id, node_key), ...(deliverable_id ? { id: deliverable_id } : { deliverable_name }) };
-    const row = await save(db, documents, key, patch, lock_version, transaction, {
+    const changes = patch.status ? { ...patch, ...verificationFields(patch.status) } : patch;
+    const row = await save(db, documents, key, changes, lock_version, transaction, {
       artifact_kind: 'document', artifact_ref_id: DRAFT_REF_PREFIX + deliverable_name,
       bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'pending',
     });

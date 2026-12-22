@@ -1,3 +1,4 @@
+import { registerDeliverableDomain } from './ipd/deliverable-attachments';
 import { allProjects, forProjectViewer, projectScope } from './project-scope';
 import { resolveSafeUserDisplayName } from './mcp/key-service';
 import type { Database } from '@nocobase/database';
@@ -241,7 +242,7 @@ const FINANCIAL_MENU_LABEL_RE = /商业论证|投资组合|盈利分析/;
 export function registerRdShellDomain(resourceManager: object | undefined, db: Database): (() => void) | undefined {
   // A separate application proxy is passed to each plugin. The shell keys the registry by the shared resource manager.
   const registry = resourceManager && runtime[registryKey]?.get(resourceManager);
-  return registerRdNavigation(registry, {
+  const unregisterNavigation = registerRdNavigation(registry, {
     async resolveMenus(ctx, menus) {
       try {
         const uid = ctx.userId?.trim();
@@ -339,4 +340,10 @@ export function registerRdShellDomain(resourceManager: object | undefined, db: D
       }
     },
   });
+  if (!resourceManager || !unregisterNavigation) return unregisterNavigation;
+  const unregisterFiles = registerDeliverableDomain(resourceManager, db);
+  return () => {
+    unregisterFiles();
+    unregisterNavigation();
+  };
 }

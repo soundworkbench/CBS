@@ -1,0 +1,17 @@
+export const deliverableAccept = '.pdf,.docx,.xlsx,.pptx,.md,.markdown,.txt,.png,.jpg,.jpeg,.zip';
+export const maxDeliverableBytes = 5 * 1024 * 1024;
+
+export function deliverableMime(name: string) {
+  const extension = name.slice(name.lastIndexOf('.')).toLowerCase();
+  if (!deliverableAccept.split(',').includes(extension)) return null;
+  switch (extension) {
+    case '.pdf': return 'application/pdf';
+    case '.png': return 'image/png';
+    case '.jpg':
+    case '.jpeg': return 'image/jpeg';
+    case '.md':
+    case '.markdown':
+    case '.txt': return 'text/plain';
+    default: return 'application/octet-stream';
+  }
+}

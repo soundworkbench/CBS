@@ -548,7 +548,7 @@ export function EditableNodeDrawer({
             isBinding={isWritingNode}
             onBindArtifact={handleBindArtifact}
           />
-          <NodeAgentSections projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name} isReadonly={isReadonly || checklistReadonly} deliverablesReadonly={docsReadonly} api={api} onConvertFindingToIssue={onConvertFindingToIssue} />
+          <NodeAgentSections projectId={localNode.projectWorkItemId} nodeKey={localNode.nodeKey} nodeName={localNode.name} isReadonly={isReadonly || checklistReadonly} deliverablesReadonly={docsReadonly} onDeliverableSaved={handleRefresh} api={api} onConvertFindingToIssue={onConvertFindingToIssue} />
 
           <NodeChecklistSection
             criteria={localNode.criteria}

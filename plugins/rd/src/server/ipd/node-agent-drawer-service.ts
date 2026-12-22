@@ -1,3 +1,7 @@
+import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
+import { deliverableMime } from '../../shared/ipd/deliverableFiles';
+import { verificationFields } from '../../shared/ipd/deliverableProgress';
+import { attachFile, fileInput, filesByDeliverable, type DeliverableAttachment } from './deliverable-attachments';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import type { IpdActor } from '../../shared/ipd/index';
@@ -31,6 +35,7 @@ export interface NodeAgentDeliverableDto {
   status: AgentDeliverableStatus;
   contentMarkdown: string | null;
   artifactUrl: string | null;
+  attachments?: DeliverableAttachment[];
   aiDraftMeta: Record<string, unknown> | null;
   lockVersion: number;
   lastVerifiedStatus: string;
@@ -86,6 +91,7 @@ const SaveDeliverableContentSchema = z
     nodeKey: z.string().trim().min(1).max(120),
     deliverableId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)]).optional(),
     deliverableName: z.string().trim().min(1).max(240).optional(),
+    file: fileInput.optional(),
     contentMarkdown: z.string().max(200_000).optional(),
     artifactUrl: z.string().trim().max(2048).nullable().optional(),
     status: z.enum(deliverableStatuses).optional(),
@@ -223,6 +229,8 @@ export async function loadNodeAgentDrawer(
   );
 
   const items: NodeAgentDeliverableDto[] = savedRows.map(mapAgentDeliverableRow);
+  const files = await filesByDeliverable(db, items.map(item => String(item.id)));
+  for (const item of items) item.attachments = files.get(String(item.id)) ?? [];
   const existingNames = new Set(items.map((item) => item.deliverableName.trim()));
   for (const item of resolved) {
     if (item.id == null && !existingNames.has(item.deliverableName.trim())) {
@@ -262,6 +270,7 @@ export async function loadNodeAgentDrawer(
   }
 
   const nodeReadonly =
+    projectScope(db)?.canWriteDeliverables() === false ||
     !supportsLocalDeliverables(project) ||
     ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status));
 
@@ -278,6 +287,7 @@ export async function saveNodeDeliverableContent(
   db: Database,
   rawInput: unknown,
   actor: IpdActor,
+  ctx?: AttachmentContext,
 ): Promise<SaveDeliverableContentResultDto> {
   const userId = requireActorUserId(actor);
   const parsed = SaveDeliverableContentSchema.safeParse(rawInput);
@@ -301,6 +311,11 @@ export async function saveNodeDeliverableContent(
 
   await projectScope(db)?.requireProject(input.projectId);
 
+  if (projectScope(db)?.canWriteDeliverables(userId) === false) {
+    throw new IpdServiceError('FORBIDDEN_WRITE_ROLE', 403, '无权修改项目交付件');
+  }
+
+  let uploaded: Awaited<ReturnType<typeof attachFile>> | undefined;
   return db.sequelize.transaction(async (transaction: unknown) => {
     const { project, node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey, transaction);
     if (!supportsLocalDeliverables(project) || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
@@ -318,10 +333,14 @@ export async function saveNodeDeliverableContent(
       throw new IpdServiceError('AMBIGUOUS_NAME', 409, '同名交付件请按编号修改');
     }
 
-    const patch: Record<string, unknown> = {};
-    if (input.contentMarkdown !== undefined) patch.content_markdown = input.contentMarkdown;
+    const current = toPlainRow(matches[0]);
+    const status = input.file ? 'draft' : input.status ?? normalizeDeliverableStatus(current.status ?? 'draft');
+    const patch: Record<string, unknown> = verificationFields(status);
+    if (input.file && deliverableMime(input.file.filename) === 'text/plain') {
+      const text = Buffer.from(input.file.contentBase64, 'base64').toString('utf8');
+      if (text.length <= 200_000) patch.content_markdown = text;
+    } else if (input.contentMarkdown !== undefined) patch.content_markdown = input.contentMarkdown;
     if (normalizedUrl !== undefined) patch.artifact_url = normalizedUrl;
-    if (input.status !== undefined) patch.status = input.status;
 
     let savedRow: Record<string, unknown>;
     if (!matches.length) {
@@ -331,6 +350,9 @@ export async function saveNodeDeliverableContent(
       if (input.expectedLockVersion && input.expectedLockVersion > 0) {
         throw new IpdServiceError('VERSION_CONFLICT', 409, '记录版本不符，请刷新后再提交');
       }
+      const preset = resolveNodeDeliverables(projectTemplateKey(project), node, []).deliverables
+        .find(item => item.deliverableName === input.deliverableName);
+      if (input.file && !preset) throw new IpdServiceError('DELIVERABLE_NOT_FOUND', 404, '未找到预设交付件');
       try {
         savedRow = toPlainRow(
           await model.create(
@@ -342,9 +364,10 @@ export async function saveNodeDeliverableContent(
               artifact_ref_id: DRAFT_REF_PREFIX + String(input.deliverableName ?? ''),
               bound_by_user_id: userId,
               bound_by_role: actor.role || '研发工程师',
-              status: input.status ?? 'draft',
-              content_markdown: input.contentMarkdown ?? '',
-              artifact_url: normalizedUrl ?? null,
+              is_required: preset?.isRequired ?? true,
+              content_markdown: '',
+              artifact_url: null,
+              ...patch,
               lock_version: 1,
             },
             { transaction },
@@ -357,7 +380,6 @@ export async function saveNodeDeliverableContent(
         throw err;
       }
     } else {
-      const current = toPlainRow(matches[0]);
       const currentVersion = Number(current.lock_version ?? 1);
       if (!input.expectedLockVersion || input.expectedLockVersion !== currentVersion) {
         throw new IpdServiceError('VERSION_CONFLICT', 409, '交付件已被其他人修改，请刷新后再提交', {
@@ -381,7 +403,8 @@ export async function saveNodeDeliverableContent(
       savedRow = { ...current, ...nextValues };
     }
 
-    const eventEmitted = input.status === 'submitted';
+    if (input.file) uploaded = await attachFile(db, ctx, userId, String(savedRow.id), input.file);
+    const eventEmitted = !input.file && input.status === 'submitted';
     if (eventEmitted) {
       await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
         event_type: 'deliverable_submitted',
@@ -408,6 +431,8 @@ export async function saveNodeDeliverableContent(
             deliverableId: savedRow.id,
             deliverableName: savedRow.deliverable_name,
             status: savedRow.status,
+            lastVerifiedStatus: savedRow.last_verified_status,
+            ...(uploaded && { attachmentId: uploaded.file.id }),
             lockVersion: savedRow.lock_version,
           },
           idempotency_key: null,
@@ -416,10 +441,17 @@ export async function saveNodeDeliverableContent(
       );
     }
 
-    return {
-      deliverable: mapAgentDeliverableRow(savedRow),
-      eventEmitted,
-    };
+    const deliverable = mapAgentDeliverableRow(savedRow);
+    const files = await filesByDeliverable(db, [String(savedRow.id)], transaction);
+    deliverable.attachments = files.get(String(savedRow.id)) ?? [];
+    if (uploaded && !deliverable.attachments.some(item => item.id === uploaded?.file.id)) {
+      deliverable.attachments.unshift(uploaded.file);
+    }
+    return { deliverable, eventEmitted };
+  }).catch(async error => {
+    // Shell storage commits independently of the node transaction.
+    await uploaded?.rollback();
+    throw error;
   });
 }
 

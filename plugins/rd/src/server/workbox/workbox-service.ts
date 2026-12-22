@@ -499,7 +499,7 @@ export async function getWorkboxSummary(
   // ---- 3. Cross-Project Due / Incomplete Deliverables ----
   const dueDeliverablesRaw: WorkboxDeliverableItem[] = [];
   for (const deliv of deliverableRows) {
-    const verified = (normalizeStr(deliv.last_verified_status) || 'pending') as
+    const verified = (deliv.last_verified_status === 'fail' ? 'block' : normalizeStr(deliv.last_verified_status) || 'pending') as
       | 'pending'
       | 'block'
       | 'pass';

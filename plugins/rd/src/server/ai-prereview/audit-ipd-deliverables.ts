@@ -230,7 +230,7 @@ export function auditDeliverablesDimension(
     }
 
     mandatoryMissingCount += 1;
-    const blockedRow = bindings.find((b) => String(b.last_verified_status ?? '').trim() === 'block');
+    const blockedRow = bindings.find((b) => ['block', 'fail'].includes(String(b.last_verified_status ?? '').trim()));
     const wrongKindRow = requiresExactPlmKind
       ? bindings.find((b) => String(b.artifact_kind ?? '').trim() !== spec.suggestedArtifactKind)
       : undefined;
@@ -323,7 +323,7 @@ export function auditDeliverablesDimension(
     (d) => d.is_required !== false && !coveredSpecNames.has(String(d.deliverable_name ?? '').trim()),
   );
   for (const d of extraRequired) {
-    const status = String(d.last_verified_status ?? 'pending').trim();
+    const status = d.last_verified_status === 'fail' ? 'block' : String(d.last_verified_status ?? 'pending').trim();
     const recordId = String(d.id ?? d.artifact_ref_id ?? 'unknown');
     if (status === 'pass') {
       passCount += 1;

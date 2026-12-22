@@ -162,7 +162,7 @@ export function reviewEvidence(
   deliverables: { isRequired: boolean; lastVerifiedStatus: string }[],
 ): WorkflowNode['reviewStatus'] {
   if (status.reviewStatus === 'blocked' || criteria.some(c => c.verdict === 'fail')
-    || deliverables.some(d => d.isRequired && d.lastVerifiedStatus === 'block'))
+    || deliverables.some(d => d.isRequired && ['block', 'fail'].includes(d.lastVerifiedStatus)))
     return 'blocked';
   if (isGate(status) && status.s === 'finished'
     && criteria.some(c => c.verdict === 'pending' || (c.isVeto && c.verdict !== 'pass')))

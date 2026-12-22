@@ -213,14 +213,14 @@ export function NodeDeliverablesSection({
               IPD_DELIVERABLE_STATUS_META[item.lastVerifiedStatus] ??
               IPD_DELIVERABLE_STATUS_META.pending;
             const statusColor =
-              item.lastVerifiedStatus === 'block'
+              item.lastVerifiedStatus === 'block' || item.lastVerifiedStatus === 'fail'
                 ? IPD_TOKENS.errText
                 : item.lastVerifiedStatus === 'pass'
                   ? IPD_TOKENS.okText
                   : IPD_TOKENS.warnText;
             return (
               <div
-                key={String(item.id ?? item.artifactRefId)}
+                key={String(item.id ?? item.deliverableName)}
                 data-testid={`drawer-deliverable-${item.artifactRefId}`}
                 style={{ ...subtleCardStyle, padding: '7px 9px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}
               >
@@ -234,7 +234,6 @@ export function NodeDeliverablesSection({
                   </div>
                 </div>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', fontWeight: 500, color: statusColor, flexShrink: 0 }}>
-                  <span style={statusDotStyle(stMeta.dotColor)} />
                   {stMeta.label}
                 </span>
               </div>

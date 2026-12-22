@@ -10,6 +10,7 @@ import { ExternalLink, FileText, Pencil, Send } from 'lucide-react';
 import { errorText } from '../api/feedback';
 import { createIpdIssueApi } from '../ipd-ops/ipdOpsApi.js';
 import type { IpdIssueCreateInput, IpdIssueRecord } from '../../shared/ipd-ops/types.js';
+import { DeliverableActions, readDeliverable } from './DeliverableActions';
 import { RdSelect } from '../ui/RdSelect';
 import type {
   IpdAgentDeliverableRecord,
@@ -22,6 +23,7 @@ import type {
   TriggerNodeAgentEventResult,
 } from './ipdClientTypes.js';
 import {
+  downloadDeliverable,
   fetchIpdNodeAgentDrawer,
   saveIpdDeliverableContent,
   triggerIpdNodeAgentEvent,
@@ -183,7 +185,7 @@ export function NodeAgentSections({
 
   const handleSaveDeliverable = async (
     item: IpdAgentDeliverableRecord,
-    overrideStatus?: IpdAgentDeliverableStatus,
+    action?: 'submitted' | 'verified' | 'blocked' | File,
   ) => {
     if (
       docsReadonly ||
@@ -197,18 +199,20 @@ export function NodeAgentSections({
     }
     const scopeAtStart = activeScope;
     const key = String(item.id ?? item.deliverableName);
-    const nextStatus = overrideStatus ?? statusDraft;
+    const verifying = action === 'verified' || action === 'blocked';
     setSavingKey(key);
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
+      const changes = typeof action === 'object' ? await readDeliverable(action) : verifying
+        ? { status: action }
+        : { contentMarkdown: markdownDraft, artifactUrl: artifactUrlDraft.trim() || null, status: action ?? statusDraft };
+      if (activeScopeRef.current !== scopeAtStart) return;
       const payload: SaveDeliverableContentInput = {
         projectId: scopedDrawerData.projectId,
         nodeKey: scopedDrawerData.nodeKey,
         ...(item.id != null ? { deliverableId: item.id } : { deliverableName: item.deliverableName }),
-        contentMarkdown: markdownDraft,
-        artifactUrl: artifactUrlDraft.trim() || null,
-        status: nextStatus,
+        ...changes,
         ...(item.lockVersion > 0 ? { expectedLockVersion: item.lockVersion } : {}),
       };
       const res = await (api?.saveDeliverableContent ?? saveIpdDeliverableContent)(payload);
@@ -224,12 +228,14 @@ export function NodeAgentSections({
           ),
         };
       });
-      setEditingKey(null);
-      setNoticeMsg(res.eventEmitted ? '交付件已保存并提交评审。' : '交付件正文已保存。');
-      void onDeliverableSaved?.();
+      if (editingKey === key) setEditingKey(null);
+      setNoticeMsg(res.eventEmitted ? '交付件已保存并提交评审。' : verifying
+        ? action === 'verified' ? '交付件已核验通过。' : '交付件已退回。'
+        : action ? '文件已上传。' : '交付件正文已保存。');
+      await onDeliverableSaved?.();
     } catch (err) {
       if (activeScopeRef.current === scopeAtStart) {
-        setErrorMsg(errorText(err, '保存交付件正文失败，请刷新后重试。'));
+        setErrorMsg(errorText(err, '更新交付件失败，请刷新后重试。'));
       }
     } finally {
       if (activeScopeRef.current === scopeAtStart) setSavingKey(null);
@@ -382,9 +388,9 @@ export function NodeAgentSections({
           </div>
         </div>
 
-        {!docsReadonly && (
+        {!docsReadonly && !deliverables.some(item => item.id == null) && (
           <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
-            上传本地交付件（Markdown 或 TXT）
+            新增其他文档 · 上传本地交付件（Markdown 或 TXT）
             <input type="file" accept=".md,.markdown,.txt" disabled={!!savingKey}
               onChange={event => {
                 const file = event.currentTarget.files?.[0];
@@ -426,7 +432,7 @@ export function NodeAgentSections({
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                       {safeArtifactUrl && (
                         <a
                           href={safeArtifactUrl}
@@ -440,7 +446,12 @@ export function NodeAgentSections({
                         </a>
                       )}
                       {!docsReadonly && !isEditing && (
-                        <button
+                        <DeliverableActions name={item.deliverableName} disabled={savingKey !== null || editingKey !== null}
+                          onVerify={status => void handleSaveDeliverable(item, status)}
+                          onUpload={file => void handleSaveDeliverable(item, file)} />
+                      )}
+                      {!docsReadonly && !isEditing && (
+                        <button disabled={savingKey !== null || editingKey !== null}
                           type="button"
                           className="cry-ipd-btn-secondary"
                           data-testid={`agent-deliverable-edit-${itemKey}`}
@@ -454,6 +465,14 @@ export function NodeAgentSections({
                     </div>
                   </div>
 
+                  {item.attachments?.map(file => (
+                    <button key={file.id} type="button" style={{ ...compactButtonStyle, maxWidth: '100%', alignSelf: 'flex-start' }}
+                      onClick={() => void downloadDeliverable(file.id, file.filename).catch(() => {
+                        if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
+                      })}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>下载 {file.filename}</span>
+                    </button>
+                  ))}
                   {isEditing ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
                       <textarea
@@ -495,6 +514,7 @@ export function NodeAgentSections({
                             { value: 'draft', label: '草稿' },
                             { value: 'submitted', label: '已提审' },
                             { value: 'verified', label: '已确认' },
+                            { value: 'blocked', label: '已退回' },
                           ]}
                         />
                       </div>
