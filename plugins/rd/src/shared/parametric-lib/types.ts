@@ -165,6 +165,9 @@ export interface PartParamsGetResponse {
   reuse_grade: string | null;
   lifecycle: string | null;
   category_code: string | null;
+  suggested_category_code?: ParamCategoryCode;
+  draft_spec_status?: 'external_draft' | 'pending_review' | 'conflict';
+  draft_spec_summary?: string;
   templates: ParamTemplateRecord[];
   params: PartParamRecord[];
 }
