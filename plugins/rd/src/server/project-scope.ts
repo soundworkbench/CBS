@@ -1,4 +1,4 @@
-import { COMPLAINT_ALL_VIEW_ROLES } from '../shared/access-control/roles';
+import { COMPLAINT_ALL_VIEW_ROLES, WORKBENCH_WRITE_ALLOWED_ROLES } from '../shared/access-control/roles';
 import type { Database } from '@nocobase/database';
 import { openNodes, unarchivedNodes } from './workflow-node-query';
 import { parseReviewNodeCommentId } from '../shared/collab-ops/reviewNode';
@@ -203,6 +203,10 @@ export class ProjectScope {
   private references = new Map<string, Promise<Set<string>>>();
   denied = false;
   constructor(readonly source: Database, private viewer: ProjectViewer) {}
+
+  canWriteDeliverables(userId = this.viewer.userId) {
+    return userId === this.viewer.userId && WORKBENCH_WRITE_ALLOWED_ROLES.some(role => this.viewer.roles.includes(role));
+  }
 
   private currentEntry() {
     if (this.entry?.generation !== membershipGeneration || this.entry.expires <= Date.now()) {

@@ -194,11 +194,11 @@ export function mapDeliverableRow(row: Record<string, unknown>): IpdNodeDelivera
     nodeKey: String(row.node_key ?? ''),
     deliverableName: String(row.deliverable_name ?? ''),
     artifactKind: row.artifact_kind as IpdNodeDeliverable['artifactKind'],
-    artifactRefId: row.artifact_kind === 'document' && ref.startsWith(DRAFT_REF_PREFIX) ? '' : ref,
+    artifactRefId: ref.startsWith(DRAFT_REF_PREFIX) ? '' : ref,
     isRequired: row.is_required !== false,
     autoCheckRule: (row.auto_check_rule as IpdAutoCheckRule | null) ?? null,
     lastVerifiedStatus:
-      row.last_verified_status === 'pass' || row.last_verified_status === 'block'
+      row.last_verified_status === 'pass' || row.last_verified_status === 'fail' || row.last_verified_status === 'block'
         ? row.last_verified_status
         : 'pending',
     lastVerifiedAt: toIsoString(row.last_verified_at) || null,

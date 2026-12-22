@@ -248,7 +248,7 @@ export async function listIpdReviewFlows(
         if (d.is_required !== false) delivReqTotal += 1;
         const st = String(d.last_verified_status ?? 'pending').toLowerCase();
         if (st === 'pass') delivPassed += 1;
-        else if (st === 'block') delivBlocked += 1;
+        else if (st === 'block' || st === 'fail') delivBlocked += 1;
         else delivPending += 1;
       }
     } else {

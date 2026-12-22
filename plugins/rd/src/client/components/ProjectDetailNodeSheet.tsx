@@ -160,13 +160,13 @@ export function ProjectDetailNodeSheet({
   const deliverables = records?.map(d => ({
     name: d.deliverableName,
     status: [d.artifactRefId, IPD_DELIVERABLE_STATUS_META[d.lastVerifiedStatus]?.label ?? '待核验'].filter(Boolean).join(' · '),
-    blocked: d.lastVerifiedStatus === 'block',
+    blocked: d.lastVerifiedStatus === 'block' || d.lastVerifiedStatus === 'fail',
   })) ?? node.dv.map(d => ({
     name: d.n,
     status: d.lastVerifiedStatus
       ? [d.artifactRefId, IPD_DELIVERABLE_STATUS_META[d.lastVerifiedStatus].label].filter(Boolean).join(' · ')
       : d.f[0]?.name || (d.r === 1 ? '待上传（必需）' : '选填'),
-    blocked: d.lastVerifiedStatus === 'block' || (d.r === 1 && !d.f.length),
+    blocked: d.lastVerifiedStatus === 'block' || d.lastVerifiedStatus === 'fail' || (d.r === 1 && !d.f.length && d.lastVerifiedStatus !== 'pass'),
   }));
 
   const current = synced && nodeDetail

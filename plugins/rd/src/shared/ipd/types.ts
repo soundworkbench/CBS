@@ -123,78 +123,7 @@ export interface IpdActor {
   authorizedRoles?: string[];
 }
 
-export interface IpdTemplatePhase {
-  key: IpdPhaseKey;
-  label: string;
-  order: number;
-}
-
-export interface IpdTemplateLane {
-  key: IpdSwimlaneKey;
-  label: string;
-  order: number;
-}
-
-export interface IpdTemplateDeliverableSpec {
-  key: string;
-  stage: IpdPreReviewStage;
-  sortOrder: number;
-  name: string;
-  isRequired: boolean;
-  description?: string | null;
-  suggestedArtifactKind: IpdDeliverableArtifactKind;
-  autoRule?: IpdAutoCheckRule;
-}
-
-export interface IpdTemplateNode {
-  nodeKey: string;
-  code: string;
-  name: string;
-  phaseKey: IpdPhaseKey;
-  phaseLabel: string;
-  laneKey: IpdSwimlaneKey;
-  nodeType: IpdNodeType;
-  ownerRole: string;
-  order: number;
-  mandatoryGrades: IpdProjectGrade[];
-  preReviewStage?: IpdPreReviewStage;
-  autoRules?: IpdAutoCheckRule[];
-  predecessors: string[];
-  successors: string[];
-  foolproofTip?: string;
-  parentNodeKey?: string | null;
-  isSummary?: boolean;
-  planLevel?: string;
-  wbsLevel?: number;
-  wbsLinked?: boolean;
-  isCritical?: boolean;
-  reviewType?: 'DCP' | 'TR' | 'PEER_REVIEW' | 'PRE_REVIEW' | null;
-  durationDays?: number;
-  deliverables?: string[];
-}
-
-export interface IpdDevGuardrail {
-  key: string;
-  sortOrder: number;
-  isPinnedTop: boolean;
-  applicableStages: IpdPreReviewStage[];
-  category: string;
-  content: string;
-}
-
-export interface IpdTemplate {
-  templateKey: string;
-  name: string;
-  category: 'PDP' | 'TDP';
-  version: string;
-  isActive: boolean;
-  phases: IpdTemplatePhase[];
-  lanes: IpdTemplateLane[];
-  nodes: IpdTemplateNode[];
-  deliverables: IpdTemplateDeliverableSpec[];
-  criteria: IpdPreReviewCriterionTemplate[];
-  guardrails: IpdDevGuardrail[];
-}
+export type * from './templateTypes';
 
 // ==================== Domain Entity Interfaces ====================
 
@@ -271,7 +200,7 @@ export interface IpdNodeDeliverable {
   artifactRefId: string;
   isRequired: boolean;
   autoCheckRule?: IpdAutoCheckRule | null;
-  lastVerifiedStatus: 'pass' | 'block' | 'pending';
+  lastVerifiedStatus: 'pass' | 'fail' | 'block' | 'pending';
   lastVerifiedAt: string | null;
   boundByUserId: string | null;
   boundByRole: string;

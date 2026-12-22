@@ -1,6 +1,6 @@
-import { listIpdTemplates, loadIpdProjectDetail } from './ipd/ipd-project-queries';
-import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
-import { weeklyBoardSnapshots, weeklyHistory } from './weekly';
+import { createIpdProjectActions } from './ipd-project-actions';
+import { loadIpdProjectDetail } from './ipd/ipd-project-queries';
+import type { RdPolicyGateRegistry } from './policy-gate';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
@@ -10,7 +10,6 @@ import {
   extractRoleNames,
   getActorFromContext,
   getHeaderValue,
-  getProjectQuery,
   getQueryString,
   getRequestBody,
   hydrateNocoBaseAuthIfNeeded,
@@ -27,27 +26,14 @@ import {
 import { resolveAntiDisturbDeliveryMode } from './defect-feishu/feishu-card-crypto';
 import { liveCardsEnabled } from './wave4-readiness/sunset-controls';
 import {
-  addNodeComment,
-  approveTrGate,
-  bindNodeDeliverable,
   buildIpdFeishuCard,
-  createNativeProject,
   evaluateTrGateReadiness,
   handleFeishuCardCallback,
   IpdServiceError,
-  listIpdEmployeeDirectory,
-  loadNodeAgentDrawer,
   mapAuditRow,
   normalizeIpdDomainRoles,
-  rematchLegacyProjectsToTemplate,
   resolveServerActorFromDb,
-  rollbackProjectTemplateRematch,
-  saveNodeDeliverableContent,
-  togglePreReviewItem,
   toPlainRow,
-  triggerNodeAgentEvent,
-  updateIpdProject,
-  updateWorkflowNode,
   verifyCardAction,
   verifyFeishuWebhookSignature,
 } from './ipd/index';
@@ -157,14 +143,6 @@ async function resolveIpdActorFromContext(ctx: ActionContext, db: Database): Pro
   };
 }
 
-function rematchActor(ctx: ActionContext): IpdActor {
-  const role = ctx.state.rematchRole;
-  if (typeof role !== 'string') {
-    throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '无法核验流程管理员角色');
-  }
-  return { userId: getActorFromContext(ctx).userId, role };
-}
-
 export interface CreateIpdEngineActionsOptions {
   policyGate?: RdPolicyGateRegistry;
   fetchFn?: typeof fetch;
@@ -176,290 +154,7 @@ export function createIpdEngineActions(
   options: CreateIpdEngineActionsOptions = {},
 ): Record<string, ResourcerActionHandler> {
   return {
-    ipdTemplates: async (ctx, next) => {
-      try {
-        sendJson(ctx, await listIpdTemplates(db));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdEmployeeDirectory: async (ctx, next) => {
-      try {
-        const search = getQueryString(ctx, 'q') ?? getQueryString(ctx, 'search');
-        const limitRaw = getQueryString(ctx, 'limit');
-        const limit = limitRaw ? Number(limitRaw) : undefined;
-        sendJson(ctx, await listIpdEmployeeDirectory(db, { search, limit }));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdProjectCreate: async (ctx, next) => {
-      try {
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        const result = await createNativeProject(db, body as any, actor);
-        sendJson(ctx, result, 201);
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdProjectUpdate: async (ctx, next) => {
-      try {
-        if (ctx.request.method !== 'POST') {
-          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        }
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        const result = await updateIpdProject(db, body as any, {
-          ...actor, sourceChannel: ctx.state.sourceChannel === 'mcp' ? 'mcp' : 'workbench',
-        });
-        sendJson(ctx, result);
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdProjectSchedule: async (ctx, next) => {
-      try {
-        if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        const input = z.object({
-          projectId: z.string().trim().min(1).max(120),
-          release: z.string().date(),
-          expectedVersion: z.number().int().positive(),
-        }).strict().safeParse(getRequestBody(ctx));
-        if (!input.success) throw new IpdServiceError('INVALID_INPUT', 400, '项目、排期或版本无效');
-        const { projectId, expectedVersion, release } = input.data;
-        const actor = getActorFromContext(ctx);
-        await db.sequelize.transaction(async transaction => {
-          const [count] = await db.getCollection('rd_projects')!.model.update({
-            planned_release_date: release, lock_version: expectedVersion + 1,
-          }, { transaction, where: {
-            work_item_id: projectId, source: 'native', status: 'open',
-            planned_release_date: null, lock_version: expectedVersion,
-          } });
-          if (count !== 1) throw new IpdServiceError('SCHEDULE_CONFLICT', 409, '仅可排期未发布的原生项目，请刷新后重试');
-          await db.getCollection('rd_node_audit_logs')!.model.create({
-            project_work_item_id: projectId, node_key: '__project__', action: 'project_scheduled',
-            actor_user_id: actor.userId, actor_role: ctx.state.scheduleRole, source_channel: 'workbench',
-            before_json: { release: null, lockVersion: expectedVersion },
-            after_json: { release, lockVersion: expectedVersion + 1 },
-          }, { transaction });
-        });
-        sendJson(ctx, { ok: true });
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdWeeklyHistory: async (ctx, next) => {
-      try {
-        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
-        const projectId = z.string().trim().min(1).max(120);
-        const weekStart = getQueryString(ctx, 'weekStart');
-        if (weekStart !== undefined) {
-          const monday = z.string().date().refine(date => new Date(date).getUTCDay() === 1).safeParse(weekStart);
-          const raw = getQueryString(ctx, 'projectIds') ?? getQueryString(ctx, 'project_ids');
-          let ids: unknown;
-          try {
-            if (raw && raw.length <= 5000) ids = JSON.parse(raw);
-          } catch {
-            throw new IpdServiceError('INVALID_INPUT', 400, '项目列表格式错误');
-          }
-          const parsed = z.array(projectId).min(1).max(40).safeParse(ids);
-          if (!monday.success || !parsed.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定周一和项目列表');
-          sendJson(ctx, { items: await weeklyBoardSnapshots(db, monday.data, parsed.data) });
-        } else {
-          const id = projectId.safeParse(getProjectQuery(ctx));
-          if (!id.success) throw new IpdServiceError('INVALID_INPUT', 400, '请指定项目');
-          sendJson(ctx, { items: await weeklyHistory(db, id.data) });
-        }
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdProjectDetail: async (ctx, next) => {
-      try {
-        const projectId = String(
-          getProjectQuery(ctx) ??
-            getQueryString(ctx, 'workItemId') ??
-            ctx.action?.params?.filterByTk ??
-            '',
-        );
-        sendJson(ctx, await loadIpdProjectDetail(db, projectId));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdProjectRematch: async (ctx, next) => {
-      try {
-        if (ctx.request.method !== 'POST') {
-          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        }
-        const body = getRequestBody(ctx);
-        sendJson(ctx, await rematchLegacyProjectsToTemplate(db, body as any, rematchActor(ctx)));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdProjectRematchRollback: async (ctx, next) => {
-      try {
-        if (ctx.request.method !== 'POST') {
-          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        }
-        const body = getRequestBody(ctx);
-        sendJson(ctx, await rollbackProjectTemplateRematch(db, body as any, rematchActor(ctx)));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdNodeUpdate: async (ctx, next) => {
-      try {
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        if (options.policyGate?.enabled && !await checkPolicyGate(
-          options.policyGate, ctx, db, 'rd.ipd.node_update', String(body.projectId ?? '').trim(), body,
-        )) return next();
-        sendJson(ctx, await updateWorkflowNode(db, body as any, actor,
-          ctx.request.method === 'POST' && typeof ctx.state.nodeEditRole === 'string'
-            ? ctx.state.nodeEditRole : undefined));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdDeliverableBind: async (ctx, next) => {
-      try {
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await bindNodeDeliverable(db, body as any, actor));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdNodeAgentDrawer: async (ctx, next) => {
-      try {
-        const projectId = String(getQueryString(ctx, 'projectId') ?? '').trim();
-        const nodeKey = String(getQueryString(ctx, 'nodeKey') ?? '').trim();
-        sendJson(ctx, await loadNodeAgentDrawer(db, { projectId, nodeKey }));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdDeliverableContentSave: async (ctx, next) => {
-      try {
-        if (ctx.request.method !== 'POST') {
-          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        }
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await saveNodeDeliverableContent(db, body, actor));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdNodeAgentEventTrigger: async (ctx, next) => {
-      try {
-        if (ctx.request.method !== 'POST') {
-          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        }
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await triggerNodeAgentEvent(db, body, actor), 201);
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdPreReviewToggle: async (ctx, next) => {
-      try {
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await togglePreReviewItem(db, body as any, actor));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdCommentCreate: async (ctx, next) => {
-      try {
-        const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        sendJson(ctx, await addNodeComment(db, body as any, actor), 201);
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdTrEvaluate: async (ctx, next) => {
-      try {
-        const projectId = String(getQueryString(ctx, 'projectId') ?? '');
-        const nodeKey = String(getQueryString(ctx, 'nodeKey') ?? '');
-        if (!projectId.trim() || !nodeKey.trim()) {
-          sendError(ctx, 400, 'INVALID_INPUT', '缺少必填查询参数 projectId 或 nodeKey');
-          await next();
-          return;
-        }
-        if (options.policyGate?.enabled && !await checkPolicyGate(
-          options.policyGate, ctx, db, 'rd.ipd.tr_evaluate', projectId.trim(), { projectId, nodeKey }, null,
-        )) return next();
-        sendJson(ctx, await evaluateTrGateReadiness(db, projectId, nodeKey));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
-    ipdTrDecide: async (ctx, next) => {
-      try {
-        const rawBody = getRequestBody(ctx);
-        const projectId = String(
-          getQueryString(ctx, 'projectId') ?? rawBody.projectId ?? '',
-        ).trim();
-        const nodeKey = String(getQueryString(ctx, 'nodeKey') ?? rawBody.nodeKey ?? '').trim();
-        if (!projectId || !nodeKey) {
-          sendError(ctx, 400, 'INVALID_INPUT', '缺少必填参数 projectId 或 nodeKey');
-          await next();
-          return;
-        }
-        const { projectId: _p, nodeKey: _n, ...strictDecisionBody } = rawBody;
-        const actor = await resolveIpdActorFromContext(ctx, db);
-        // The readiness query and the actual decision are separate host actions.
-        if (options.policyGate?.enabled && !await checkPolicyGate(
-          options.policyGate, ctx, db, 'rd.ipd.tr_evaluate', projectId, { ...strictDecisionBody, projectId, nodeKey },
-        )) return next();
-        sendJson(ctx, await approveTrGate(db, projectId, nodeKey, actor, strictDecisionBody as any));
-      } catch (err) {
-        handleActionError(ctx, err);
-      }
-      await next();
-    },
-
+    ...createIpdProjectActions(db, options, resolveIpdActorFromContext),
     ipdFeishuCardPreview: async (ctx, next) => {
       try {
         const body = getRequestBody(ctx);

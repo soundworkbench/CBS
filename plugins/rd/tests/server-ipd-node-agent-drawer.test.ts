@@ -1,3 +1,7 @@
+import { attachmentBindings } from '../../workbench-shell/src/shared/server-registry';
+import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
+import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
+import { snapshotDeliverables } from '../src/server/ipd/node-deliverables';
 import type { Database } from '@nocobase/database';
 import { describe, expect, it, vi } from 'vitest';
 import { forProjectViewer } from '../src/server/project-scope';
@@ -247,5 +251,90 @@ describe('IPD Node Agent Drawer Service', () => {
         { userId: '99', role: '研发工程师' },
       ),
     ).rejects.toMatchObject({ code: 'PROJECT_FORBIDDEN', status: 403 });
+  });
+});
+
+describe('preset deliverable verification', () => {
+  const actor = { userId: '7', role: '研发工程师' };
+  const query = { projectId: 'PRJ-A', nodeKey: 'node_tr1' };
+  const deliverableName = '技术规格书';
+
+  it('denies a read-only member even when the project is in scope', async () => {
+    const { db, rows } = await setupDb();
+    const scoped = forProjectViewer(db, { userId: '7', roles: ['rd_viewer'] });
+    expect((await loadNodeAgentDrawer(scoped, query)).nodeReadonly).toBe(true);
+    await expect(saveNodeDeliverableContent(scoped, { ...query, deliverableName, status: 'verified' }, actor))
+      .rejects.toMatchObject({ status: 403 });
+    expect(rows('rd_node_deliverables')).toHaveLength(0);
+  });
+
+  it('updates one required record and both status fields without overwriting content', async () => {
+    const { db, rows } = await setupDb();
+    const scoped = forProjectViewer(db, { userId: '7', roles: ['rd_member'] });
+    const detail = async () => (await loadIpdProjectDetail(scoped, query.projectId)).nodes[0];
+    expect(await detail()).toMatchObject({ progressDone: 0, progressTotal: 2 });
+    let { deliverable } = await saveNodeDeliverableContent(scoped, {
+      ...query, deliverableName, contentMarkdown: '正文', status: 'verified',
+    }, actor);
+    expect(deliverable.lastVerifiedStatus).toBe('pass');
+    const verified = await detail();
+    expect(verified).toMatchObject({ progressDone: 1, progressTotal: 2 });
+    expect(snapshotDeliverables(verified.deliverables, [])[0]).toMatchObject({ lastVerifiedStatus: 'pass', f: [] });
+    for (const [status, lastVerifiedStatus] of [
+      ['blocked', 'fail'], ['draft', 'pending'], ['verified', 'pass'], ['submitted', 'pending'],
+    ]) {
+      const updated = await saveNodeDeliverableContent(scoped, {
+        ...query, deliverableId: deliverable.id, expectedLockVersion: deliverable.lockVersion, status,
+      }, actor);
+      deliverable = updated.deliverable;
+      expect(deliverable).toMatchObject({ status, lastVerifiedStatus, contentMarkdown: '正文' });
+      expect(rows('rd_node_deliverables')).toMatchObject([{ status, last_verified_status: lastVerifiedStatus }]);
+      expect(await detail()).toMatchObject({ progressDone: status === 'verified' ? 1 : 0, progressTotal: 2,
+        deliverables: [expect.objectContaining({ lastVerifiedStatus }), expect.anything()] });
+    }
+  });
+
+  it('associates shared files with one preset id across revisions, guards downloads and rejects stale uploads', async () => {
+    const { db, rows } = await setupDb();
+    const scoped = forProjectViewer(db, { userId: '7', roles: ['rd_member'] });
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db);
+    const bindings = attachmentBindings(app);
+    const policy = bindings.domains.get('rd_deliverables')!;
+    const ctx = { state: { currentUser: { id: '7' } } };
+    const viewer = { source: 'session' as const, roles: ['rd_member'], userId: '7' };
+    const files = db.collection({ name: 'sw_attachments', fields:
+      ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'deleted_at', 'created_at']
+        .map(name => ({ name, type: 'string' })) });
+    const register = vi.fn(async (_ctx, input) => {
+      expect(await policy.canAccess({ ...viewer, action: 'register' }, input)).toBe(true);
+      const id = 'file-' + input.filename;
+      await files.model.create({ id, filename: input.filename, entity_type: input.entityType, entity_id: input.entityId,
+        domain: input.domain, visibility: input.visibility, deleted_at: null });
+      return { ...input, id };
+    });
+    bindings.service = { register, delete: vi.fn(), list: vi.fn(), thumbnail: vi.fn(), get: vi.fn() };
+    const file = { filename: '不同名称.pdf', contentBase64: 'JVBERi0x' };
+    const first = await saveNodeDeliverableContent(scoped, { ...query, deliverableName, file }, actor, ctx);
+    const deliverableId = first.deliverable.id;
+    const scope = { domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(deliverableId) };
+    expect(register).toHaveBeenCalledWith(ctx, { ...scope, ...file, visibility: 'domain', mimeType: 'application/pdf' });
+    expect(await policy.canAccess({ ...viewer, action: 'register' }, scope)).toBe(false);
+    expect(await policy.canAccess({ ...viewer, action: 'get' }, scope)).toBe(true);
+    await expect(policy.canAccess({ ...viewer, userId: '8', action: 'get' }, scope)).rejects.toMatchObject({ status: 403 });
+    const edit = { ...query, deliverableId, expectedLockVersion: 1,
+      file: { filename: '新版本.md', contentBase64: 'dGVzdA==' } };
+    await saveNodeDeliverableContent(scoped, edit, actor, ctx);
+    await expect(saveNodeDeliverableContent(scoped, edit, actor, ctx)).rejects.toMatchObject({ status: 409 });
+    await expect(saveNodeDeliverableContent(scoped, { ...edit, expectedLockVersion: 2,
+      file: { ...file, filename: 'invalid.exe' } }, actor, ctx)).rejects.toMatchObject({ status: 400 });
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(rows('rd_node_deliverables')).toHaveLength(1);
+    const drawer = await loadNodeAgentDrawer(scoped, query);
+    expect(drawer.deliverables).toHaveLength(2);
+    expect(drawer.deliverables[0]).toMatchObject({ id: deliverableId, deliverableName, contentMarkdown: 'test',
+      lockVersion: 2, status: 'draft', lastVerifiedStatus: 'pending' });
+    expect(drawer.deliverables[0].attachments?.map(item => item.filename).sort()).toEqual(['不同名称.pdf', '新版本.md']);
+    unregister();
   });
 });

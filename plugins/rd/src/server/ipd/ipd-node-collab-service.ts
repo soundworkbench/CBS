@@ -184,6 +184,7 @@ export async function bindNodeDeliverable(
       artifact_ref_id: input.artifactRefId,
       is_required: input.isRequired,
       auto_check_rule: input.autoCheckRule ?? null,
+      status: 'verified',
       last_verified_status: 'pass' as 'pass' | 'block' | 'pending',
       last_verified_at: now as Date | null,
       bound_by_user_id: actorUserId,
@@ -215,6 +216,7 @@ export async function bindNodeDeliverable(
       );
       await delivCol.model.update(
         {
+          status: evalRes.passed ? 'verified' : 'blocked',
           last_verified_status: evalRes.passed ? 'pass' : 'block',
           last_verified_at: now,
         },

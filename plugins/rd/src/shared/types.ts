@@ -34,7 +34,7 @@ export interface DeliverableItem {
   r: number; // 1 = required, 0 = optional
   f: DeliverableFile[];
   artifactRefId?: string;
-  lastVerifiedStatus?: 'pass' | 'block' | 'pending';
+  lastVerifiedStatus?: import('./ipd/types').IpdNodeDeliverable['lastVerifiedStatus'];
 }
 
 export type WorkflowNodeStatus = 'finished' | 'doing' | 'not_started' | 'skipped';

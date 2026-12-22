@@ -84,6 +84,7 @@ export function snapshotDeliverables(items: IpdNodeDeliverable[], legacy: Delive
   return items.map(d => ({
     n: d.deliverableName, r: d.isRequired ? 1 : 0,
     f: files.get(d.deliverableName) ?? (d.artifactRefId ? [{ name: d.artifactRefId }] : []),
-    ...(d.artifactRefId && { artifactRefId: d.artifactRefId, lastVerifiedStatus: d.lastVerifiedStatus }),
+    ...(d.artifactRefId && { artifactRefId: d.artifactRefId }),
+    ...((d.artifactRefId || d.lastVerifiedStatus !== 'pending') && { lastVerifiedStatus: d.lastVerifiedStatus }),
   }));
 }
