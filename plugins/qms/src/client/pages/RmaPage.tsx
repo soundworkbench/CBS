@@ -21,6 +21,7 @@ const lanes = [
 const pageSize = 20;
 const numeric = 'qms-code-mono qms-col-numeric tabular-nums';
 type OpenCase = (row: QmsRmaCase) => void;
+type LedgerMode = 'list' | 'cards';
 
 const ledgerFilters: readonly CollectionFilterDef<QmsRmaCase>[] = [
   { key: 'severity', label: '严重级别', pinned: true, options: choices(severityLabels) },
@@ -113,9 +114,15 @@ function ledgerColumns(open: OpenCase): CollectionColumnOption<QmsRmaCase>[] {
   ];
 }
 
-function Ledger({ open, revision, activeId }: { open: OpenCase; revision: number; activeId: string | null }) {
-  const [mode, setMode] = useState<'list' | 'cards'>('list');
-  const [query, setQuery] = useState<RmaListParams>({ page: 1 });
+function Ledger({ open, revision, activeId, query, setQuery, mode, setMode }: {
+  open: OpenCase;
+  revision: number;
+  activeId: string | null;
+  query: RmaListParams;
+  setQuery: React.Dispatch<React.SetStateAction<RmaListParams>>;
+  mode: LedgerMode;
+  setMode: (mode: LedgerMode) => void;
+}) {
   const { rows, total, loading, error, reload } = useCases(query, revision);
   const page = query.page ?? 1;
   const filterValues: CollectionFilterValues = {
@@ -164,7 +171,8 @@ function Ledger({ open, revision, activeId }: { open: OpenCase; revision: number
             subtitle: row.rmaCode,
             statusLabel: statusLabels[row.status],
             metaFields: [
-              { label: '严重级别', value: severityLabels[row.severity] + ' · ' + row.slaHours + 'h' },
+              { label: '严重级别', value: severityLabels[row.severity] },
+              { label: 'SLA', value: row.slaHours + 'h' },
               { label: '归责定性', value: blameLabels[row.blameCategory] },
             ],
           }))}
@@ -189,9 +197,9 @@ function Ledger({ open, revision, activeId }: { open: OpenCase; revision: number
   />;
 }
 
-function BoardGroup({ status, open, revision }: { status: QmsRmaCase['status']; open: OpenCase; revision: number }) {
+function BoardGroup({ query, open, revision }: { query: RmaListParams; open: OpenCase; revision: number }) {
   const [page, setPage] = useState(1);
-  const { rows, total, loading, error, reload } = useCases({ status, page }, revision);
+  const { rows, total, loading, error, reload } = useCases({ ...query, page }, revision);
   if (loading) return <WorkbenchLoading message="正在加载…" />;
   if (error) return <WorkbenchError message={error} onRetry={reload} retryLabel="重新加载" />;
   return <>
@@ -207,8 +215,37 @@ function BoardGroup({ status, open, revision }: { status: QmsRmaCase['status']; 
   </>;
 }
 
+function Board({ query, open, revision, clearStatus }: {
+  query: RmaListParams; open: OpenCase; revision: number; clearStatus: () => void;
+}) {
+  const { keyword, severity, blameCategory, status } = query;
+  const groups = lanes.map(([title, states]) => ({
+    title, matches: states.filter(state => !status || state === status),
+  }));
+  // Remount the pagers on filter changes, keeping their pages across data refreshes.
+  const filterKey = JSON.stringify([keyword, severity, blameCategory, status]);
+  return <>
+    {status && groups.every(group => !group.matches.length) && <div className="qms-inline-row" role="status">
+      当前状态筛选为「{statusLabels[status]}」，不在拆检泳道内
+      <Button variant="outline" size="sm" onClick={clearStatus}>清除状态筛选</Button>
+    </div>}
+    <div className="qms-rma-board" key={filterKey}>
+      {groups.map(({ title, matches }) => <section className="qms-rma-lane" key={title}>
+        <h2 className="qms-section-title">{title}</h2>
+        {status && !matches.length && <span className="qms-muted-text">
+          当前状态筛选为「{statusLabels[status]}」，本泳道无交集
+        </span>}
+        {matches.map(state => <BoardGroup key={state} query={{ keyword, severity, blameCategory, status: state }}
+          open={open} revision={revision} />)}
+      </section>)}
+    </div>
+  </>;
+}
+
 export function RmaPage({ roleLabel = DEFAULT_QMS_ROLE_LABEL, capabilities = EMPTY_QMS_CAPABILITIES }: QmsPageProps) {
   const [tab, setTab] = useState<typeof tabs[number]['key']>('ledger');
+  const [mode, setMode] = useState<LedgerMode>('list');
+  const [query, setQuery] = useState<RmaListParams>({ page: 1 });
   const [target, setTarget] = useState<QmsRmaCase | 'create'>();
   const [revision, setRevision] = useState(0);
   const [syncing, setSyncing] = useState(false);
@@ -237,12 +274,11 @@ export function RmaPage({ roleLabel = DEFAULT_QMS_ROLE_LABEL, capabilities = EMP
       </>} />
     {feedback && <div role="status">{feedback}</div>}
     <WorkbenchTabs<typeof tabs[number]['key']> label="客诉客退视图" items={tabs} value={tab} onChange={setTab} />
-    {tab === 'ledger' ? <Ledger open={setTarget} revision={revision} activeId={target && target !== 'create' ? String(target.id) : null} />
-      : <div className="qms-rma-board">{lanes.map(([title, states]) =>
-          <section className="qms-section-box" key={title}>
-            <h2 className="qms-section-title">{title}</h2>
-            {states.map(status => <BoardGroup key={status} status={status} open={setTarget} revision={revision} />)}
-          </section>)}</div>}
+    {tab === 'ledger'
+      ? <Ledger query={query} setQuery={setQuery} mode={mode} setMode={setMode}
+          open={setTarget} revision={revision} activeId={target && target !== 'create' ? String(target.id) : null} />
+      : <Board query={query} open={setTarget} revision={revision}
+          clearStatus={() => setQuery(prev => ({ ...prev, status: undefined, page: 1 }))} />}
     {target && <RmaDrawer target={target} capabilities={capabilities} close={() => setTarget(undefined)}
       refresh={() => setRevision(value => value + 1)} />}
   </WorkbenchPage>;

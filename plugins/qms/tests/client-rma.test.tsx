@@ -92,6 +92,36 @@ function mount(role = 'qms_admin', tamper = false) {
 
 const button = (name: string) => screen.getByRole('button', { name });
 const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+const switchTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+
+async function selectFilter(label: string, option: string) {
+  fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + label) }));
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+function mountPagedLedger() {
+  const allItems: QmsRmaCase[] = Array.from({ length: 25 }, (_, index) => ({
+    ...sample,
+    id: 101 + index,
+    rmaCode: `RMA-${101 + index}`,
+    title: `客诉项-${101 + index}`,
+    status: 'teardown',
+  }));
+  const listUrls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    listUrls.push(url);
+    const params = new URLSearchParams(url.split('?')[1]);
+    const page = Number(params.get('page') ?? '1');
+    const pageSize = Number(params.get('pageSize') ?? '20');
+    const status = params.get('status');
+    const matches = allItems.filter(item => !status || item.status === status);
+    const items = matches.slice((page - 1) * pageSize, page * pageSize);
+    return Response.json({ data: { items, total: matches.length, page, pageSize } });
+  }));
+  render(<RmaPage capabilities={computeQmsCapabilities(['qms_admin'])} />);
+  const queries = () => listUrls.map(url => Object.fromEntries(new URLSearchParams(url.split('?')[1])));
+  return { allItems, listUrls, queries };
+}
 
 async function openCase() {
   fireEvent.click(await screen.findByRole('button', { name: sample.rmaCode }));
@@ -109,6 +139,9 @@ describe('客诉客退', () => {
     fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }));
     const grid = await screen.findByRole('list', { name: '客诉证据网格' });
     expect(grid.querySelector('[data-slot="encrypted-fallback-card"][data-state="encrypted"]')).toBeTruthy();
+    expect(within(grid).getByText('严重级别').nextElementSibling?.textContent).toBe('单台故障');
+    expect(within(grid).getByText('SLA').nextElementSibling?.textContent).toBe('72h');
+    expect(within(grid).getByText('归责定性').nextElementSibling?.textContent).toBe('待定性');
     fireEvent.click(screen.getByRole('radio', { name: '列表视图' }));
     expect(screen.getByRole('table', { name: '客诉台账' })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '拆检看板' }));
@@ -202,23 +235,7 @@ describe('客诉客退', () => {
   });
 
   it('服务端分页保留记录 ID 与总数，翻页 page=1 -> page=2 不二次切片', async () => {
-    const allItems: QmsRmaCase[] = Array.from({ length: 25 }, (_, index) => ({
-      ...sample,
-      id: 101 + index,
-      rmaCode: `RMA-${101 + index}`,
-      title: `客诉项-${101 + index}`,
-    }));
-    const listUrls: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      listUrls.push(url);
-      const query = url.split('?')[1] ?? '';
-      const params = new URLSearchParams(query);
-      const page = Number(params.get('page') ?? '1');
-      const pageSize = Number(params.get('pageSize') ?? '20');
-      const slice = allItems.slice((page - 1) * pageSize, page * pageSize);
-      return Response.json({ data: { items: slice, total: allItems.length, page, pageSize } });
-    }));
-    render(<RmaPage capabilities={computeQmsCapabilities(['qms_admin'])} />);
+    const { allItems, listUrls } = mountPagedLedger();
     await screen.findByText('客诉项-101');
     expect(screen.getByText('25 项')).toBeTruthy();
     const table1 = screen.getByRole('table', { name: '客诉台账' });
@@ -234,6 +251,66 @@ describe('客诉客退', () => {
     const idsPage2 = Array.from(table2.querySelectorAll<HTMLElement>('[data-record-id]')).map(el => el.dataset.recordId);
     expect(idsPage2).toEqual(allItems.slice(20, 25).map(item => String(item.id)));
     expect(screen.getByText('25 项')).toBeTruthy();
+  });
+
+  it('看板沿用台账筛选并独立翻页，返回时恢复卡片视图和原页码', async () => {
+    const { listUrls, queries } = mountPagedLedger();
+    await screen.findByText('客诉项-101');
+    change('搜索客诉台账', '客诉项');
+    await selectFilter('严重级别', '单台故障');
+    await selectFilter('归责定性', '待定性');
+    fireEvent.click(button('下一页'));
+    await screen.findByText('客诉项-121');
+    fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }));
+    const filters = { keyword: '客诉项', severity: 'single_unit', blameCategory: 'pending', pageSize: '20' };
+    expect(queries().at(-1)).toEqual({ ...filters, page: '2' });
+
+    listUrls.length = 0;
+    switchTab('拆检看板');
+    await screen.findByText('客诉项-101');
+    const statuses = ['open', 'triage', 'teardown', 'capa_linked', 'report_ready'];
+    expect(queries()).toHaveLength(statuses.length);
+    for (const status of statuses) expect(queries()).toContainEqual({ ...filters, status, page: '1' });
+    fireEvent.click(button('下一页'));
+    await screen.findByText('客诉项-121');
+    expect(queries().slice(statuses.length)).toEqual([{ ...filters, status: 'teardown', page: '2' }]);
+    fireEvent.click(button('上一页'));
+    await screen.findByText('客诉项-101');
+
+    switchTab('客诉台账');
+    const grid = await screen.findByRole('list', { name: '客诉证据网格' });
+    expect(within(grid).getByText('客诉项-121')).toBeTruthy();
+    expect(queries().at(-1)).toEqual({ ...filters, page: '2' });
+    expect((screen.getByLabelText('搜索客诉台账') as HTMLInputElement).value).toBe('客诉项');
+    expect(screen.getByRole('button', { name: /^严重级别/ }).textContent).toContain('单台故障');
+    expect(screen.getByRole('button', { name: /^归责定性/ }).textContent).toContain('待定性');
+  });
+
+  it('拆检分析状态只请求匹配的泳道，已结案不发请求且可单独清除状态', async () => {
+    const { listUrls, queries } = mountPagedLedger();
+    await screen.findByText('客诉项-101');
+    change('搜索客诉台账', '客诉项');
+    await selectFilter('状态', '拆检分析');
+    listUrls.length = 0;
+    switchTab('拆检看板');
+    const lane = screen.getByRole('heading', { name: '拆检分析' }).closest('section')!;
+    await within(lane).findByText('客诉项-101');
+    expect(queries().map(query => query.status)).toEqual(['teardown']);
+    expect(screen.getAllByText('当前状态筛选为「拆检分析」，本泳道无交集')).toHaveLength(3);
+    switchTab('客诉台账');
+    await screen.findByText('客诉项-101');
+    expect(queries().at(-1)?.status).toBe('teardown');
+    await selectFilter('状态', '已结案');
+    await screen.findByText('没有匹配的记录');
+    listUrls.length = 0;
+    switchTab('拆检看板');
+    expect(screen.getByText('当前状态筛选为「已结案」，不在拆检泳道内')).toBeTruthy();
+    expect(listUrls).toHaveLength(0);
+    fireEvent.click(button('清除状态筛选'));
+    await screen.findByText('客诉项-101');
+    expect(queries()).toHaveLength(5);
+    expect(queries().every(query => query.keyword === '客诉项' && query.page === '1')).toBe(true);
+    expect(screen.queryByText(/本泳道无交集/)).toBeNull();
   });
 
   it('服务端单值分面筛选（severity/blameCategory/status）与重置', async () => {
