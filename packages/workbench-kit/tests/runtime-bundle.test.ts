@@ -11,7 +11,7 @@ const kit = sharedRuntime[kitName]
 it('provides the record components through the shell AMD runtime', () => {
   for (const name of [
     'HierarchyTreeTable', 'HeatmapMatrix', 'FormField', 'FormSection',
-    'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'SavedViewsBar',
+    'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'CategoryTreeSidebar', 'SavedViewsBar',
   ] as const) {
     expect(kit[name], name).toBeTypeOf('function')
   }
@@ -76,7 +76,8 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   const js = outputs.find(([name]) => name.endsWith('.js'))![1]
   const inputs = Object.keys(js.inputs)
   expect(inputs.map(path => basename(path))).toEqual(expect.arrayContaining([
-    'controls.tsx', 'record-controls.tsx', 'collection-primitives.tsx', 'collection-view.tsx', 'saved-views-bar.tsx',
+    'controls.tsx', 'record-controls.tsx', 'collection-primitives.tsx', 'collection-view.tsx', 'category-tree-sidebar.tsx',
+    'saved-views-bar.tsx',
   ]))
   expect(inputs.filter(path => /(?:records|gantt-timeline)\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /activity-composer\.tsx$/.test(path))).toEqual([])

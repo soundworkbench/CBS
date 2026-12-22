@@ -20,6 +20,7 @@ const pages = {
   guidelines: { label: '交互规范' },
   capabilities: { label: '共享能力' },
   collection: { label: '数据集合', scenes: statesWithDraft },
+  catalog: { label: '目录集合', scenes: states },
   tree: { label: '层级树表', scenes: states },
   board: { label: '状态看板', scenes: states },
   gantt: { label: '甘特时间轴', scenes: states },
@@ -35,7 +36,7 @@ export type PageKey = keyof typeof pages
 
 export const groups: readonly { label: string; pages: readonly PageKey[] }[] = [
   { label: '基础与规范', pages: ['foundation', 'guidelines', 'capabilities'] },
-  { label: '浏览视图', pages: ['collection', 'tree', 'board'] },
+  { label: '浏览视图', pages: ['collection', 'catalog', 'tree', 'board'] },
   { label: '计划与分析', pages: ['gantt', 'metrics', 'compare'] },
   { label: '处理与录入', pages: ['triage', 'lines'] },
   { label: '关系与详情', pages: ['graph', 'blueprint', 'record'] },
@@ -97,7 +98,7 @@ function useAddress() {
 }
 
 /** Parameters that describe the inside of a page. They are dropped on the way to another one. */
-const pageParams = ['section', 'view', 'drawer', 'modal', 'detail', 'record', 'focus', 'scene']
+const pageParams = ['section', 'view', 'drawer', 'modal', 'detail', 'record', 'focus', 'scene', 'category']
 
 export interface LinkOptions {
   scene?: SceneKey
