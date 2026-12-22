@@ -83,3 +83,14 @@
 @media (min-width: 1120px) {
   .lab-states { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+.lab-schedule { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
+.lab-entry { display: grid; justify-items: end; gap: 8px; }
+.lab-payment {
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--sw-danger) 7%, var(--sw-surface));
+  font-size: 13px;
+}
+.lab-payment summary { cursor: pointer; font-weight: 600; color: var(--sw-danger); }
+.lab-payment p { margin: 6px 0 0; line-height: 1.6; }
