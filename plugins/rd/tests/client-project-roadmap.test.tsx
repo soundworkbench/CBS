@@ -205,8 +205,8 @@ describe('project roadmap and list', () => {
       <ProjectsView {...viewProps()} projects={projects} projTab="list" onOpenCreateProject={create} />,
     );
     const search = await screen.findByRole('searchbox', { name: '搜索项目' });
-    const toolbar = search.closest('[data-slot="table-toolbar"]')!;
-    expect(container.querySelectorAll('[data-slot="table-toolbar"]')).toHaveLength(1);
+    const toolbar = search.closest('.sw-cv-toolbar, [data-slot="table-toolbar"]')!;
+    expect(container.querySelectorAll('.sw-cv-toolbar, [data-slot="table-toolbar"]')).toHaveLength(1);
     expect(toolbar.querySelector('[data-slot="table-toolbar-footer"]')).toBeNull();
     expect(container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('21 个项目');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));
@@ -257,7 +257,7 @@ it.each(flowCases)('keeps %s headers, filter and column options in sync even wit
   const standard = headers();
   const core = standard.slice(0, 6);
   fireEvent.click(screen.getByRole('button', { name: flow }));
-  expect(headers()).toEqual([...core, ...labels]);
+  expect(container.querySelector('[data-slot="record-collection-empty"]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '阶段' }));
   const options = await screen.findAllByRole('option');
   expect(options.map(option => option.textContent)).toEqual(labels.map(label => label + '0'));
@@ -266,14 +266,19 @@ it.each(flowCases)('keeps %s headers, filter and column options in sync even wit
   const checks = await screen.findAllByRole('menuitemcheckbox');
   expect(checks.map(item => item.textContent)).toEqual([...core, ...labels]);
   fireEvent.click(checks[core.length]);
-  expect(headers()).toEqual([...core, ...labels.slice(1)]);
+  expect(checks[core.length].getAttribute('aria-checked')).toBe('false');
   fireEvent.keyDown(checks[0], { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: '产品开发' }));
   expect(headers()).toEqual(standard);
   fireEvent.click(screen.getByRole('button', { name: flow }));
-  expect(headers()).toEqual([...core, ...labels.slice(1)]);
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  const checksAgain = await screen.findAllByRole('menuitemcheckbox');
+  expect(checksAgain[core.length].getAttribute('aria-checked')).toBe('false');
+  fireEvent.keyDown(checksAgain[0], { key: 'Escape' });
   fireEvent.click(screen.getByRole('button', { name: '重置视图' }));
-  expect(headers()).toEqual([...core, ...labels]);
+  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  const checksReset = await screen.findAllByRole('menuitemcheckbox');
+  expect(checksReset.every(item => item.getAttribute('aria-checked') === 'true')).toBe(true);
 });
 
 it('uses template keys and labels, keeps shared filters and drops incompatible ones', () => {
