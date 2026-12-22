@@ -1,4 +1,4 @@
-import { Table } from '@soundworkbench/workbench-kit/patterns';
+import { Button, StatusPill, Table, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useMemo, useState } from 'react';
 import { Calculator, Lock, Plus, TrendingUp } from 'lucide-react';
@@ -12,18 +12,16 @@ import {
   type YearlyPlanInput,
 } from '../../shared/commercial-loop/index';
 import {
-  badgeStyle,
   BIZ_STATUS_LABELS,
-  cardStyle,
   CL_BORDER,
   CL_TOKENS,
   formatMoneyK,
   formatPct,
   inputStyle,
   mutedBoxStyle,
-  primaryBtnStyle,
+  numericTdStyle,
+  numericThStyle,
   SCENARIO_LABELS,
-  secondaryBtnStyle,
   tableStyle,
   tdStyle,
   thStyle,
@@ -109,14 +107,16 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div style={cardStyle}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <WorkbenchDataCard
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Calculator size={16} color={CL_TOKENS.brand} />
             <strong style={{ fontSize: 14 }}>单页商业论证（Charter P&amp;L / NPV / IRR）</strong>
-            <span style={badgeStyle('neutral')}>共 {items.length} 份情景方案</span>
+            <StatusPill tone="neutral">共 {items.length} 份情景方案</StatusPill>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        }
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {uniqueCodes.length > 0 && (
               <RdSelect
                 aria-label="选择对比项目代号"
@@ -126,17 +126,21 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                 options={uniqueCodes.map((code) => ({ value: code, label: `情景对比：${code}` }))}
               />
             )}
-            {canCreate && <button
-              type="button"
-              style={primaryBtnStyle(busy)}
-              disabled={busy}
-              onClick={() => setFormOpen((v) => !v)}
-            >
-              <Plus size={14} />
-              {formOpen ? '收起测算器' : '新建商业论证'}
-            </button>}
+            {canCreate && (
+              <Button
+                variant="default"
+                size="sm"
+                disabled={busy}
+                onClick={() => setFormOpen((v) => !v)}
+              >
+                <Plus size={14} />
+                {formOpen ? '收起测算器' : '新建商业论证'}
+              </Button>
+            )}
           </div>
-        </div>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
 
         {canCreate && formOpen && (
           <form onSubmit={handleSubmit} style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -177,12 +181,12 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
               <thead>
                 <tr>
                   <th style={thStyle}>年份</th>
-                  <th style={thStyle}>销量 (台)</th>
-                  <th style={thStyle}>ASP (元)</th>
-                  <th style={thStyle}>单台成本 (元)</th>
-                  <th style={thStyle}>年度费用 (千元)</th>
-                  <th style={thStyle}>营收 (千元)</th>
-                  <th style={thStyle}>净现金流 (千元)</th>
+                  <th style={numericThStyle}>销量 (台)</th>
+                  <th style={numericThStyle}>ASP (元)</th>
+                  <th style={numericThStyle}>单台成本 (元)</th>
+                  <th style={numericThStyle}>年度费用 (千元)</th>
+                  <th style={numericThStyle}>营收 (千元)</th>
+                  <th style={numericThStyle}>净现金流 (千元)</th>
                 </tr>
               </thead>
               <tbody>
@@ -191,20 +195,20 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                   return (
                     <tr key={row.year}>
                       <td style={tdStyle}>Year {row.year}</td>
-                      <td style={tdStyle}>
-                        <input aria-label={`Year ${row.year} 销量`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.units} onChange={(e) => updateYearField(idx, 'units', Number(e.target.value))} />
+                      <td style={numericTdStyle}>
+                        <input aria-label={`Year ${row.year} 销量`} type="number" min={0} style={{ ...inputStyle, width: 92, textAlign: 'right' }} value={row.units} onChange={(e) => updateYearField(idx, 'units', Number(e.target.value))} />
                       </td>
-                      <td style={tdStyle}>
-                        <input aria-label={`Year ${row.year} ASP`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.asp} onChange={(e) => updateYearField(idx, 'asp', Number(e.target.value))} />
+                      <td style={numericTdStyle}>
+                        <input aria-label={`Year ${row.year} ASP`} type="number" min={0} style={{ ...inputStyle, width: 92, textAlign: 'right' }} value={row.asp} onChange={(e) => updateYearField(idx, 'asp', Number(e.target.value))} />
                       </td>
-                      <td style={tdStyle}>
-                        <input aria-label={`Year ${row.year} 成本`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.unitCost} onChange={(e) => updateYearField(idx, 'unitCost', Number(e.target.value))} />
+                      <td style={numericTdStyle}>
+                        <input aria-label={`Year ${row.year} 成本`} type="number" min={0} style={{ ...inputStyle, width: 92, textAlign: 'right' }} value={row.unitCost} onChange={(e) => updateYearField(idx, 'unitCost', Number(e.target.value))} />
                       </td>
-                      <td style={tdStyle}>
-                        <input aria-label={`Year ${row.year} 费用`} type="number" min={0} style={{ ...inputStyle, width: 92 }} value={row.opexK} onChange={(e) => updateYearField(idx, 'opexK', Number(e.target.value))} />
+                      <td style={numericTdStyle}>
+                        <input aria-label={`Year ${row.year} 费用`} type="number" min={0} style={{ ...inputStyle, width: 92, textAlign: 'right' }} value={row.opexK} onChange={(e) => updateYearField(idx, 'opexK', Number(e.target.value))} />
                       </td>
-                      <td style={tdStyle}>{formatMoneyK(calcRow?.revenueK)}</td>
-                      <td style={tdStyle}>{formatMoneyK(calcRow?.netCashflowK)}</td>
+                      <td style={numericTdStyle}>{formatMoneyK(calcRow?.revenueK)}</td>
+                      <td style={numericTdStyle}>{formatMoneyK(calcRow?.netCashflowK)}</td>
                     </tr>
                   );
                 })}
@@ -213,15 +217,15 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
 
             {livePreview && (
               <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingTop: 6, borderTop: CL_BORDER }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12.5 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 12.5, fontVariantNumeric: 'tabular-nums' }}>
                   <span>实时 NPV：<strong>{formatMoneyK(livePreview.npvK)}</strong></span>
                   <span>IRR：<strong>{formatPct(livePreview.irrPct)}</strong></span>
                   <span>回收期：<strong>{livePreview.paybackMonths !== null ? `${livePreview.paybackMonths} 个月` : '周期内未收回'}</strong></span>
                   <span>综合毛利率：<strong>{formatPct(livePreview.grossMarginPct)}</strong></span>
                 </div>
-                <button type="submit" style={primaryBtnStyle(busy)} disabled={busy}>
+                <Button type="submit" variant="default" size="sm" disabled={busy}>
                   保存商业论证
-                </button>
+                </Button>
               </div>
             )}
           </form>
@@ -232,11 +236,11 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
             <tr>
               <th style={thStyle}>项目代号 / 标题</th>
               <th style={thStyle}>情景</th>
-              <th style={thStyle}>研发总投入</th>
-              <th style={thStyle}>NPV (千元)</th>
-              <th style={thStyle}>IRR</th>
-              <th style={thStyle}>回收期</th>
-              <th style={thStyle}>毛利率</th>
+              <th style={numericThStyle}>研发总投入</th>
+              <th style={numericThStyle}>NPV (千元)</th>
+              <th style={numericThStyle}>IRR</th>
+              <th style={numericThStyle}>回收期</th>
+              <th style={numericThStyle}>毛利率</th>
               <th style={thStyle}>状态</th>
               <th style={thStyle}>操作</th>
             </tr>
@@ -261,21 +265,21 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                       </div>
                     </td>
                     <td style={tdStyle}>
-                      <span style={badgeStyle(item.scenario === 'bull' ? 'success' : item.scenario === 'bear' ? 'warning' : 'info')}>
+                      <StatusPill tone={item.scenario === 'bull' ? 'ok' : item.scenario === 'bear' ? 'warn' : 'info'}>
                         {SCENARIO_LABELS[item.scenario]}
-                      </span>
+                      </StatusPill>
                     </td>
-                    <td style={tdStyle}>{formatMoneyK(item.rd_capex_k + item.rd_opex_k)}</td>
-                    <td style={{ ...tdStyle, fontWeight: 600, color: item.npv_k >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
+                    <td style={numericTdStyle}>{formatMoneyK(item.rd_capex_k + item.rd_opex_k)}</td>
+                    <td style={{ ...numericTdStyle, fontWeight: 600, color: item.npv_k >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
                       {formatMoneyK(item.npv_k)}
                     </td>
-                    <td style={tdStyle}>{formatPct(item.irr_pct)}</td>
-                    <td style={tdStyle}>
+                    <td style={numericTdStyle}>{formatPct(item.irr_pct)}</td>
+                    <td style={numericTdStyle}>
                       {item.payback_months !== null ? `${item.payback_months} 月` : '未收回'}
                     </td>
-                    <td style={tdStyle}>{formatPct(item.gross_margin_pct)}</td>
+                    <td style={numericTdStyle}>{formatPct(item.gross_margin_pct)}</td>
                     <td style={tdStyle}>
-                      <span style={badgeStyle(st.tone)}>{st.label}</span>
+                      <StatusPill tone={st.tone}>{st.label}</StatusPill>
                     </td>
                     <td style={tdStyle}>
                       {isFrozen ? (
@@ -283,14 +287,14 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                           <Lock size={12} /> 不可篡改
                         </span>
                       ) : !canFreeze || item.title.startsWith('【待测算】') ? '—' : (
-                        <button
-                          type="button"
-                          style={secondaryBtnStyle(busy)}
+                        <Button
+                          variant="outline"
+                          size="sm"
                           disabled={busy}
                           onClick={() => void onFreeze(item)}
                         >
                           <Lock size={12} /> 冻结基线
-                        </button>
+                        </Button>
                       )}
                     </td>
                   </tr>
@@ -299,14 +303,18 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
             )}
           </tbody>
         </Table>
-      </div>
+        </div>
+      </WorkbenchDataCard>
 
       {comparison && (comparison.base || comparison.bull || comparison.bear) && (
-        <div style={cardStyle}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <TrendingUp size={15} color={CL_TOKENS.brand} />
-            <strong style={{ fontSize: 13.5 }}>多情景敏感性对比（{comparison.project_code}）</strong>
-          </div>
+        <WorkbenchDataCard
+          title={
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <TrendingUp size={15} color={CL_TOKENS.brand} />
+              <strong style={{ fontSize: 13.5 }}>多情景敏感性对比（{comparison.project_code}）</strong>
+            </div>
+          }
+        >
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
             {(['bear', 'base', 'bull'] as const).map((sc) => {
               const rec = comparison[sc];
@@ -321,13 +329,13 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                     <strong>{SCENARIO_LABELS[sc]}</strong>
                     {delta && (
-                      <span style={badgeStyle(delta.npvDeltaK >= 0 ? 'success' : 'warning')}>
+                      <StatusPill tone={delta.npvDeltaK >= 0 ? 'ok' : 'warn'}>
                         ΔNPV {formatMoneyK(delta.npvDeltaK)}
-                      </span>
+                      </StatusPill>
                     )}
                   </div>
                   {rec ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
                       <div>NPV：<strong>{formatMoneyK(rec.npv_k)}</strong></div>
                       <div>IRR：<strong>{formatPct(rec.irr_pct)}</strong> · 毛利率：<strong>{formatPct(rec.gross_margin_pct)}</strong></div>
                       <div>回收期：{rec.payback_months !== null ? `${rec.payback_months} 个月` : '周期内未收回'}</div>
@@ -339,7 +347,7 @@ export const BusinessCaseSection: React.FC<BusinessCaseSectionProps> = ({
               );
             })}
           </div>
-        </div>
+        </WorkbenchDataCard>
       )}
     </div>
   );

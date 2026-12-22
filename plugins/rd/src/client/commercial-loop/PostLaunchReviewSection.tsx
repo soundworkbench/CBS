@@ -1,4 +1,4 @@
-import { StatusPill, Table, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Button, StatusPill, Table, Textarea, WorkbenchDataCard } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useState } from 'react';
 import { ArrowUpRight, ClipboardCheck, GitBranch, Lock, Plus, RotateCcw } from 'lucide-react';
@@ -11,17 +11,15 @@ import {
 } from '../../shared/commercial-loop/index';
 import type { RdMetricGapActionRecord } from '../../shared/product-workbench/index';
 import {
-  badgeStyle,
-  cardStyle,
   CL_TOKENS,
   formatMoneyK,
   formatPct,
   inputStyle,
   mutedBoxStyle,
+  numericTdStyle,
+  numericThStyle,
   PLR_VERDICT_LABELS,
   PLR_WINDOW_LABELS,
-  primaryBtnStyle,
-  secondaryBtnStyle,
   tableStyle,
   tdStyle,
   textareaStyle,
@@ -261,45 +259,53 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
 
   if (!canViewBusinessFinancials) {
     return (
-      <div style={cardStyle} data-plr-financials-locked="true">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <Lock size={15} color={CL_TOKENS.textSecondary} />
-          <strong style={{ fontSize: 14 }}>上市后商业复盘台账（90 / 180 / 365 天）</strong>
-          <StatusPill tone="warn">财务指标已隐藏</StatusPill>
-        </div>
+      <WorkbenchDataCard
+        data-plr-financials-locked="true"
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <Lock size={15} color={CL_TOKENS.textSecondary} />
+            <strong style={{ fontSize: 14 }}>上市后商业复盘台账（90 / 180 / 365 天）</strong>
+            <StatusPill tone="warn">财务指标已隐藏</StatusPill>
+          </div>
+        }
+      >
         <div style={{ fontSize: 12, color: CL_TOKENS.textSecondary }}>
           商业复盘营收、毛利率与财务偏差数据仅限经营/规划/管理角色可见。
         </div>
-      </div>
+      </WorkbenchDataCard>
     );
   }
 
   return (
-    <div style={cardStyle} data-plr-section="true">
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+    <WorkbenchDataCard
+      data-plr-section="true"
+      title={
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <ClipboardCheck size={16} color={CL_TOKENS.brand} />
           <strong style={{ fontSize: 14 }}>上市后商业复盘台账（90 / 180 / 365 天）</strong>
-          <span style={badgeStyle('neutral')}>共 {items.length} 条复盘记录</span>
+          <StatusPill tone="neutral">共 {items.length} 条复盘记录</StatusPill>
         </div>
-        {canWrite && (
-          <button
-            type="button"
-            style={primaryBtnStyle(busy)}
+      }
+      actions={
+        canWrite ? (
+          <Button
+            variant="default"
+            size="sm"
             disabled={busy}
             onClick={() => setFormOpen((v) => !v)}
           >
             <Plus size={14} />
             {formOpen ? '收起复盘表单' : '录入上市后复盘'}
-          </button>
+          </Button>
+        ) : undefined
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {loopMessage && (
+          <Alert variant="default" role="status" style={{ fontSize: 12 }}>
+            {loopMessage}
+          </Alert>
         )}
-      </div>
-
-      {loopMessage && (
-        <div role="status" style={{ ...mutedBoxStyle, fontSize: 12 }}>
-          {loopMessage}
-        </div>
-      )}
 
       {canWrite && formOpen && (
         <form onSubmit={handleSubmit} style={{ ...mutedBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -369,9 +375,9 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
               责任角色
               <input aria-label="责任角色" style={inputStyle} value={actionOwnerRole} onChange={(e) => setActionOwnerRole(e.target.value)} />
             </label>
-            <button type="submit" style={primaryBtnStyle(busy)} disabled={busy}>
+            <Button type="submit" variant="default" size="sm" disabled={busy}>
               保存复盘
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -381,8 +387,8 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
           <tr>
             <th style={thStyle}>项目 / 窗口</th>
             <th style={thStyle}>计划 vs 实际营收</th>
-            <th style={thStyle}>营收偏差率</th>
-            <th style={thStyle}>计划 vs 实际毛利率</th>
+            <th style={numericThStyle}>营收偏差率</th>
+            <th style={numericThStyle}>计划 vs 实际毛利率</th>
             <th style={thStyle}>达成判定</th>
             <th style={thStyle}>复盘结论与纠偏闭环</th>
           </tr>
@@ -441,14 +447,14 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
                       </div>
                     )}
                   </td>
-                  <td style={{ ...tdStyle, fontWeight: 600, color: rec.variance_pct >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
+                  <td style={{ ...numericTdStyle, fontWeight: 600, color: rec.variance_pct >= 0 ? CL_TOKENS.success : CL_TOKENS.danger }}>
                     {formatPct(rec.variance_pct, true)}
                   </td>
-                  <td style={tdStyle}>
+                  <td style={numericTdStyle}>
                     {formatPct(rec.planned_margin_pct)} → <strong>{formatPct(rec.actual_margin_pct)}</strong>
                   </td>
                   <td style={tdStyle}>
-                    <span style={badgeStyle(verdictMeta.tone)}>{verdictMeta.label}</span>
+                    <StatusPill tone={verdictMeta.tone}>{verdictMeta.label}</StatusPill>
                   </td>
                   <td style={tdStyle}>
                     <div style={{ fontSize: 12, maxWidth: 320 }}>{rec.lessons_learned_md || '—'}</div>
@@ -484,15 +490,15 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
                                 </a>
                               )}
                               {canWrite && onReopenGap && (
-                                <button
-                                  type="button"
-                                  style={secondaryBtnStyle(loopBusy)}
+                                <Button
+                                  variant="outline"
+                                  size="sm"
                                   disabled={loopBusy}
                                   data-plr-reopen-gap-btn={ga.id}
                                   onClick={() => void handleReopenGap(ga)}
                                 >
                                   <RotateCcw size={12} />发起独立复验
-                                </button>
+                                </Button>
                               )}
                             </div>
                           );
@@ -501,29 +507,29 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
                     )}
                     {canWrite && onConvertGap && (
                       <div style={{ marginTop: 6 }}>
-                        <button
-                          type="button"
-                          style={secondaryBtnStyle(loopBusy)}
+                        <Button
+                          variant="outline"
+                          size="sm"
                           disabled={loopBusy}
                           data-plr-convert-gap-btn={rec.id}
                           onClick={() => setConvertPlrId(isConverting ? null : rec.id)}
                         >
                           <GitBranch size={12} />{isConverting ? '取消转闭环' : '偏差转需求与验证任务'}
-                        </button>
+                        </Button>
                         {isConverting && (
                           <div style={{ ...mutedBoxStyle, marginTop: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
                             <RdSelect aria-label="复盘偏差指标" style={inputStyle} value={gapMetricKey} onValueChange={setGapMetricKey} options={GAP_METRICS} />
                             <input aria-label="闭环责任人 ID" style={inputStyle} value={gapAssigneeId} onChange={(e) => setGapAssigneeId(e.target.value)} placeholder="责任人用户 ID" />
                             <input aria-label="闭环偏差摘要" style={inputStyle} value={gapSummary} onChange={(e) => setGapSummary(e.target.value)} placeholder="偏差说明与改进目标" />
-                            <button
-                              type="button"
-                              style={primaryBtnStyle(loopBusy)}
+                            <Button
+                              variant="default"
+                              size="sm"
                               disabled={loopBusy}
                               data-plr-convert-gap-submit={rec.id}
                               onClick={() => void handleConvertGapSubmit(rec)}
                             >
                               确认转改进闭环
-                            </button>
+                            </Button>
                           </div>
                         )}
                       </div>
@@ -535,6 +541,7 @@ export const PostLaunchReviewSection: React.FC<PostLaunchReviewSectionProps> = (
           )}
         </tbody>
       </Table>
-    </div>
+      </div>
+    </WorkbenchDataCard>
   );
 };

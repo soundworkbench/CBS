@@ -1,3 +1,4 @@
+import { Alert, Button } from '@soundworkbench/workbench-kit/patterns';
 import { errorText } from '../api/feedback';
 import { TabList } from '../ui/TabList';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,7 +25,6 @@ import {
   CL_TOKENS,
   formatMoneyK,
   mutedBoxStyle,
-  secondaryBtnStyle,
 } from './styles';
 
 export type CommercialLoopTabKey = 'business_cases' | 'roadmap_deps' | 'post_launch_reviews';
@@ -254,25 +254,25 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
             单页商业论证 P&amp;L/NPV · 多代产品路标依赖红线 · 上市后 90/180/365 天商业复盘
           </div>
         </div>
-        <button
-          type="button"
-          style={secondaryBtnStyle(loading || busy)}
+        <Button
+          variant="outline"
+          size="sm"
           disabled={loading || busy}
           onClick={() => void loadAll()}
         >
           <RefreshCw size={13} />
           {loading ? '刷新中...' : '刷新数据'}
-        </button>
+        </Button>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
         <div style={mutedBoxStyle}>
           <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>基准情景组合 NPV</div>
-          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>{formatMoneyK(kpis.totalNpvK)}</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{formatMoneyK(kpis.totalNpvK)}</div>
         </div>
         <div style={mutedBoxStyle}>
           <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>已冻结基线论证</div>
-          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>{kpis.frozenCount} 份</div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{kpis.frozenCount} 份</div>
         </div>
         <div style={mutedBoxStyle}>
           <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>路标延期红线告警</div>
@@ -281,6 +281,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
               fontSize: 18,
               fontWeight: 700,
               marginTop: 4,
+              fontVariantNumeric: 'tabular-nums',
               color: kpis.redlineCount > 0 ? CL_TOKENS.danger : CL_TOKENS.success,
             }}
           >
@@ -289,7 +290,7 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
         </div>
         <div style={mutedBoxStyle}>
           <div style={{ fontSize: 11.5, color: CL_TOKENS.textSecondary }}>上市复盘平均营收偏差</div>
-          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
             {kpis.avgVariance !== null ? `${kpis.avgVariance > 0 ? '+' : ''}${kpis.avgVariance.toFixed(1)}%` : '—'}
           </div>
         </div>
@@ -336,19 +337,9 @@ export const CommercialLoopPanel: React.FC<CommercialLoopPanelProps> = ({
       </TabList>
 
       {errorBanner && (
-        <div
-          role="alert"
-          style={{
-            padding: '10px 14px',
-            borderRadius: 8,
-            background: CL_TOKENS.dangerSoft,
-            border: `1px solid var(--border)`,
-            color: CL_TOKENS.danger,
-            fontSize: 12.5,
-          }}
-        >
+        <Alert variant="destructive">
           {errorBanner}
-        </div>
+        </Alert>
       )}
 
       {activeTab === 'business_cases' && (

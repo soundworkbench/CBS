@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { Button, Input, WorkbenchEmpty, WorkbenchError, WorkbenchLoading } from '@soundworkbench/workbench-kit/patterns';
+import { Button, Input, WorkbenchDataCard, WorkbenchEmpty, WorkbenchError, WorkbenchLoading } from '@soundworkbench/workbench-kit/patterns';
 import { COMMERCIAL_FINANCIAL_WRITE_ROLES } from '../../shared/commercial-loop/types';
 import type { IpdRequirementRecord } from '../../shared/ipd-ops';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
@@ -8,7 +8,7 @@ import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { useProductHubApi } from '../product-hub/productHubApi';
 import type { ProjectOption } from './RecommendationCard';
-import { BTN_PRIMARY_PURPLE_STYLE, PANEL_SHELL_STYLE, REC_CARD_STYLE } from './insightActionsStyles';
+import { REC_CARD_STYLE } from './insightActionsStyles';
 
 type Source = { code: string; title: string; line?: string; apiClient?: APIClientLike | null };
 
@@ -37,7 +37,7 @@ export function PromoteCase({ code, title, line, apiClient }: Source) {
     }
   }
   return <>
-    <Button size="sm" style={BTN_PRIMARY_PURPLE_STYLE} disabled={state !== 'ready'} onClick={createDraft}>
+    <Button variant="default" size="sm" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} disabled={state !== 'ready'} onClick={createDraft}>
       {state === 'done' ? '已建待测算草稿 ' + code : state === 'saving' ? '创建中…' : '转商业论证'}
     </Button>
     {error && <span role="alert">{error}</span>}
@@ -104,11 +104,13 @@ export function IdeaPool({ apiClient, projects }: { apiClient?: APIClientLike | 
     codes.push(item.reqCode);
     titles.set(key, codes);
   }
-  return <section style={PANEL_SHELL_STYLE} aria-label="创意需求池">
-    <strong>研发需求池 · {items.length} 项</strong>
-    <span>RICE 试算仅在当前页有效。信心填写 0–100，投入需大于 0。</span>
-    {!items.length && <WorkbenchEmpty message="暂无需求，可从行动建议采纳转入" />}
-    {items.map(item => <Idea key={item.id} item={item} projects={projects} apiClient={apiClient}
-      duplicate={titles.get(normalize(item.title))?.find(code => code !== item.reqCode)} />)}
-  </section>;
+  return <WorkbenchDataCard aria-label="创意需求池" style={{ minWidth: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <strong>研发需求池 · {items.length} 项</strong>
+      <span>RICE 试算仅在当前页有效。信心填写 0–100，投入需大于 0。</span>
+      {!items.length && <WorkbenchEmpty message="暂无需求，可从行动建议采纳转入" />}
+      {items.map(item => <Idea key={item.id} item={item} projects={projects} apiClient={apiClient}
+        duplicate={titles.get(normalize(item.title))?.find(code => code !== item.reqCode)} />)}
+    </div>
+  </WorkbenchDataCard>;
 }
