@@ -4,6 +4,7 @@ import { Blocks } from '../src/shared-icons'
 import { LabQuery } from './Sample'
 import { Foundation } from './Foundation'
 import { AcousticReview } from './AcousticReview'
+import { AcousticQuote } from './AcousticQuote'
 import { Ledger } from './Ledger'
 import { Pipeline } from './Pipeline'
 import { Dashboard } from './Dashboard'
@@ -79,6 +80,7 @@ export function Lab() {
       <LabQuery.Provider value={labQuery}>
         <View />
         {page === 'foundation' && <AcousticReview />}
+        {page === 'foundation' && <AcousticQuote />}
       </LabQuery.Provider>
     </WorkbenchPage>
   </>

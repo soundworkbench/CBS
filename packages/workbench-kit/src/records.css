@@ -2543,3 +2543,168 @@ button.sw-rc-related-row:focus-visible {
   .sw-rc-triage-bar { gap: 4px; padding-inline: 6px; }
   .sw-rc-triage-bar [data-slot="button"] { padding-inline: 7px; gap: 4px; }
 }
+
+/* Quote lines and relation graph */
+:is(.sw-rc-quote, .sw-rc-graph) {
+  min-width: 0;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--radius, 10px);
+  background: var(--sw-surface);
+  color: var(--sw-text);
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+:is(.sw-rc-quote, .sw-rc-graph) > header, .sw-rc-quote > footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: var(--sw-card-toolbar-pad-y, 14px) var(--sw-card-toolbar-pad-x, 16px);
+}
+:is(.sw-rc-quote, .sw-rc-graph) > header { border-bottom: 1px solid var(--sw-border); }
+:is(.sw-rc-quote, .sw-rc-graph) h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-wrap: balance;
+}
+:is(.sw-rc-quote, .sw-rc-graph) > header > span {
+  margin-inline-end: auto;
+  color: var(--sw-muted-text);
+  font-size: 13px;
+}
+:is(.sw-rc-quote, .sw-rc-graph) [data-slot="label"] {
+  min-height: 32px;
+  cursor: pointer;
+  font-size: 13px;
+}
+:is(.sw-rc-quote, .sw-rc-graph) [data-slot="button"] {
+  box-shadow: none;
+  height: 32px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.sw-rc-quote .sw-table-frame { border: 0; border-radius: 0; overscroll-behavior-x: contain; }
+.sw-rc-quote .sw-table-frame table { min-width: 54rem; table-layout: fixed; }
+.sw-rc-quote .sw-table-frame th:nth-child(1) { width: 21%; }
+.sw-rc-quote .sw-table-frame th:nth-child(2) { width: 18%; }
+.sw-rc-quote .sw-table-frame th:nth-child(3) { width: 10%; }
+.sw-rc-quote .sw-table-frame th:nth-child(5) { width: 12%; }
+.sw-rc-quote .sw-table-frame th:nth-child(7) { width: 112px; }
+.sw-rc-quote .sw-table-frame td { padding-inline: 6px; }
+.sw-rc-quote .sw-table-frame td:first-child { padding-inline-start: 10px; }
+.sw-rc-quote .sw-table-frame td:nth-child(6) { padding-inline: 12px; font-weight: 600; }
+.sw-rc-quote .sw-table-frame [data-slot="input"] {
+  height: 32px;
+  padding-inline: 6px;
+  border-radius: 5px;
+  box-shadow: none;
+  text-align: inherit;
+  font-variant-numeric: tabular-nums;
+  background: var(--sw-surface);
+}
+.sw-rc-quote input[type="number"] { appearance: textfield; }
+.sw-rc-quote input::-webkit-inner-spin-button { appearance: none; }
+.sw-rc-quote [role="alert"] { display: block; color: var(--sw-danger); font-size: 12px; }
+.sw-rc-quote > :is([role="alert"], [role="status"]) {
+  padding: 0 var(--sw-card-toolbar-pad-x, 16px) 12px;
+  text-align: end;
+}
+.sw-rc-quote > [role="status"] { color: var(--sw-success); font-size: 13px; }
+.sw-rc-quote-actions { display: flex; align-items: center; justify-content: center; }
+.sw-rc-quote-actions [data-size="icon-sm"] { width: 32px; padding: 0; color: var(--sw-muted-text); }
+.sw-rc-quote-actions [data-size="icon-sm"]:disabled { background: transparent; opacity: .4; }
+.sw-rc-quote-actions [data-size="icon-sm"]:last-child:focus-visible { color: var(--sw-danger); }
+.sw-rc-quote > footer { border-top: 1px solid var(--sw-border); justify-content: flex-end; }
+.sw-rc-quote > footer .sw-rc-quote-actions { margin-inline-end: auto; }
+.sw-rc-quote dl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px 24px;
+  margin: 0;
+  text-align: end;
+}
+.sw-rc-quote dt { color: var(--sw-muted-text); font-size: 12px; }
+.sw-rc-quote dd { margin: 2px 0 0; font-weight: 500; line-height: 24px; }
+.sw-rc-quote dl > :last-child dd { color: var(--sw-accent); font-size: 19px; font-weight: 600; }
+
+.sw-rc-graph-scroll {
+  --sw-graph-line: color-mix(in srgb, var(--sw-muted-text) 52%, var(--sw-surface));
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 16px;
+}
+.sw-rc-graph-canvas {
+  position: relative;
+  margin-inline: auto;
+  border: 24px solid transparent;
+  box-sizing: content-box;
+  border-inline-end-width: 38px;
+}
+.sw-rc-graph-canvas > svg { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.sw-rc-graph-canvas [role="group"] > strong {
+  position: absolute;
+  top: 0;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--sw-muted-text);
+  text-align: center;
+}
+.sw-rc-graph-node {
+  position: absolute;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  gap: 5px 8px;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  font: inherit;
+  text-align: start;
+  color: var(--sw-text);
+  background: var(--sw-surface);
+  border: 1px solid color-mix(in srgb, var(--sw-text) 18%, var(--sw-surface));
+  border-radius: 9px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.sw-rc-graph-node > span:first-child { display: flex; color: var(--sw-muted-text); }
+.sw-rc-graph-canvas strong, .sw-rc-graph-meta > span, .sw-rc-graph-count {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.sw-rc-graph-node strong { font-weight: 600; }
+.sw-rc-graph-count {
+  max-width: 5em;
+  padding-inline: 6px;
+  background: var(--sw-hover);
+  border-radius: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sw-rc-graph-meta {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--sw-muted-text);
+  font-size: 12px;
+}
+.sw-rc-graph-meta .sw-status-pill { flex: none; display: block; max-width: 55%; }
+.sw-rc-graph-node[data-highlighted="true"] { border-color: var(--sw-accent); }
+.sw-rc-graph-node[data-highlighted="true"] > span:first-child { color: var(--sw-accent); }
+.sw-rc-graph-node[aria-pressed="true"] { background: var(--sw-accent-soft); border-width: 2px; padding-inline: 13px; }
+.sw-rc-graph-node[data-highlighted="false"]:not(:focus-visible) { opacity: .58; }
+.sw-rc-graph-node:focus-visible { outline: 2px solid var(--sw-accent); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .sw-rc-quote-actions [data-size="icon-sm"]:last-child:enabled:hover { color: var(--sw-danger); }
+  .sw-rc-graph-node[aria-pressed="false"]:hover { background: var(--sw-hover); }
+}
+.sw-rc-graph-node:active { background: var(--sw-accent-soft); }
