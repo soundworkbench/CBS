@@ -2,6 +2,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serverMcpRegistry, serverWorkbenchRegistry, WorkbenchShellPlugin, type HostApp, type HostDatabase } from '../src/server';
 import { allowlistTable } from '../src/server/admin-allowlist';
+import type { AdminPlatformOverview } from '../src/shared/admin-platform';
 import { GOVERNANCE } from '../src/server/admin-center';
 import { shellOrganization } from '../src/shared/catalog';
 
@@ -12,7 +13,7 @@ afterEach(() => {
 
 const next = async () => undefined;
 const actions = ['adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
-  'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview'];
+  'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview'];
 const setRoles = 'adminSetMemberRoles';
 const save = 'adminUpsertAllowlist';
 const toggle = 'adminToggleAllowlist';
@@ -21,7 +22,7 @@ const email = { identifierType: 'email', identifierValue: ' Sample@Example.org '
 type Field = { name: string; type: string; primaryKey?: boolean; allowNull: boolean };
 type Grant = { userId: string; roleName: string; default: boolean };
 
-async function fixture(withList = true) {
+async function fixture(withList = true, findPlugins?: (options: object) => Promise<object[]>) {
   const sql = new DatabaseSync(':memory:');
   databases.push(sql);
   sql.exec(`
@@ -42,6 +43,7 @@ async function fixture(withList = true) {
       return { model: {} };
     },
     getCollection(name: string) {
+      if (name === 'applicationPlugins') return { model: { findAll: findPlugins } };
       if (name === 'users') return { model: {
         rawAttributes: { status: {} },
         async findAll({ attributes }: { attributes: string[] }) {
@@ -132,10 +134,66 @@ async function fixture(withList = true) {
     return ctx;
   }
   const logs = () => sql.prepare('SELECT * FROM sw_governance_audit_logs ORDER BY id').all();
-  return { sql, app, allow, handlers, guard, context, call, rpc, grants, logs, definitions };
+  return { sql, app, db, allow, handlers, guard, context, call, rpc, grants, logs, definitions };
 }
 
 describe('admin center', () => {
+  it('checks administrator access and requires an empty GET before reading the platform', async () => {
+    const find = vi.fn(async () => []);
+    const { call } = await fixture(true, find);
+    const action = 'adminPlatformOverview';
+    await expect(call(action, {}, '')).rejects.toThrow('401');
+    await expect(call(action, {}, '2', 'member')).rejects.toThrow('403');
+    await expect(call(action, {}, '2', 'admin', 'POST')).rejects.toThrow('405');
+    await expect(call(action, { more: true })).rejects.toThrow('400');
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it('projects only installed plugin identifiers and flags and counts registered business tables', async () => {
+    const find = vi.fn(async () => [
+      { name: 'auth', packageName: '@nocobase/plugin-auth', enabled: true, internalMeta: 'omitted-value' },
+      { name: 'workflow', enabled: 0, installed: true, extraConfig: { note: 'omitted' } },
+      { name: 'acl', enabled: 1, installed: false },
+      { name: 'hub', enabled: true },
+      { name: '@soundworkbench/plugin-auth-oidc', enabled: true },
+      { name: 'invalid name', enabled: true },
+    ]);
+    const { db, call } = await fixture(true, find);
+    Object.assign(db, { collections: new Map(['users', 'roles', 'hub_items', 'sw_feedback_items'].map(name => [name, {}])) });
+    const result = await call<AdminPlatformOverview>('adminPlatformOverview', {}, '1', 'root');
+    expect(find).toHaveBeenCalledWith({ attributes: ['name', 'packageName', 'enabled', 'installed'], raw: true });
+    expect(result.nativeAdminPath).toBe('/admin');
+    expect(result.plugins).toEqual([
+      { name: '@nocobase/plugin-auth', kind: 'native', enabled: true },
+      { name: '@soundworkbench/plugin-auth-oidc', kind: 'workbench', enabled: true },
+      { name: 'hub', kind: 'workbench', enabled: true },
+      { name: 'workflow', kind: 'native', enabled: false },
+    ]);
+    expect(JSON.stringify(result)).not.toContain('omitted');
+    expect(result.metrics).toEqual({ nativeActive: 1, nativeUnused: 1, workbenches: 1 });
+    expect(result.tables).toEqual({ native: 2, business: 2, total: 4 });
+    expect(result.capabilities).toHaveLength(9);
+    expect(result.capabilities.every(c => c.title && c.titleEn && c.module && c.description && c.descriptionEn)).toBe(true);
+    expect(result.capabilities.map(c => c.status)).toEqual([
+      'active', 'custom_supplement', 'custom_supplement', 'custom_supplement', 'installed_unused',
+      'custom_supplement', 'custom_supplement', 'custom_supplement', 'custom_supplement',
+    ]);
+  });
+
+  it('falls back to loaded modules and distinguishes missing host metadata from zero counts', async () => {
+    const { app, call } = await fixture();
+    expect(await call('adminPlatformOverview')).toMatchObject({
+      plugins: [], metrics: { nativeActive: null, nativeUnused: null, workbenches: 1 }, tables: null,
+    });
+    Object.assign(app, { pm: { getPlugins: () => new Map([
+      ['files', { options: { packageName: '@nocobase/plugin-file-manager', internalMeta: 'omitted' } }],
+    ]) } });
+    const result = await call<AdminPlatformOverview>('adminPlatformOverview');
+    expect(result.plugins).toEqual([{ name: '@nocobase/plugin-file-manager', kind: 'native', enabled: true }]);
+    expect(result.capabilities.find(c => c.module === 'file-manager')?.status).toBe('active');
+    expect(result.metrics.nativeUnused).toBe(0);
+  });
+
   it('gates every action by live grants and active session, audits denials and blocks direct resources', async () => {
     const { sql, allow, guard, call, context, logs, handlers } = await fixture();
     expect(allow).toHaveBeenCalledWith('workbenchShell', actions, 'loggedIn');
@@ -263,27 +321,27 @@ describe('admin center', () => {
     const { token } = await call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'rd_viewer');
     expect(await rpc(token, 'shell_list_members')).toMatchObject({ status: 403 });
     sql.exec("INSERT INTO sw_governance_audit_logs VALUES(50,2,'test','shell','','null','null','error','2000-01-01')");
-    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 12 };
+    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 13 };
     expect(await call('adminAuditOverview', { limit: 1, offset: 1 })).toMatchObject({ total: 5, metrics, items: [expect.anything()] });
     expect(await call('adminAuditOverview', { category: 'mcp', status: 'denied' })).toMatchObject({
       total: 1, metrics, items: [{ category: 'mcp', action: 'shell_list_members' }],
     });
   });
 
-  it('exposes exactly four admin reads, denying ordinary members and revoked administrators on the gateway', async () => {
+  it('exposes exactly five admin reads, denying ordinary members and revoked administrators on the gateway', async () => {
     const { app, call, rpc, sql } = await fixture();
     const issue = (id: string, role: string) => call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, id, role);
     const { token } = await issue('2', 'admin');
     const ordinary = await issue('3', 'rd_viewer');
-    const names = ['shell_admin_posture', 'shell_list_members', 'shell_list_allowlist'];
+    const names = ['shell_admin_posture', 'shell_list_members', 'shell_list_allowlist', 'shell_platform_overview'];
     const personal = ['shell_delegations_list', 'shell_notifications_list'];
     const catalog = await call<{ tools: { name: string; tier: string }[] }>('mcpCatalog');
     const guard = 'shell_security_guard_summary';
     const blueprint = 'shell_blueprints_summary';
     const feedback = ['shell_feedback_list', 'shell_feedback_get', 'shell_feedback_create'];
     expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal, guard, blueprint, ...feedback, 'shell_feedback_triage']);
-    expect(catalog.tools.map(tool => tool.tier)).toEqual([...Array(9).fill('read'), 'controlled_write', 'controlled_write']);
-    expect(serverMcpRegistry(app).countTools()).toBe(12);
+    expect(catalog.tools.map(tool => tool.tier)).toEqual([...Array(10).fill('read'), 'controlled_write', 'controlled_write']);
+    expect(serverMcpRegistry(app).countTools()).toBe(13);
     const memberTools = [...personal, blueprint, ...feedback].map(name => ({ name }));
     expect(await rpc(ordinary.token)).toMatchObject({ body: { result: { tools: memberTools } } });
     for (const name of [...names, guard]) {

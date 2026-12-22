@@ -3,6 +3,7 @@ import { isBusinessDomain } from '../shared/catalog';
 import { serverMcpRegistry, serverWorkbenchRegistry, type McpToolActor, type McpToolDefinition } from '../shared/server-registry';
 import { dynamicAllowlist } from './admin-allowlist';
 import { memberDirectory, page, privileged } from './admin-members';
+import { platformOverview } from './admin-platform';
 import type { Handler, HostApp } from './index';
 import { safeError } from './mcp-gateway';
 import { createMcpKeys, McpError, type McpDatabase } from './mcp-keys';
@@ -60,6 +61,10 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
   const members = memberDirectory(db, domains);
   const allowlist = dynamicAllowlist(db);
   const keys = createMcpKeys(db);
+  function platform(input: unknown) {
+    empty.parse(input);
+    return platformOverview(app, db, domains);
+  }
   const sql = (statement: string, bind: unknown[], transaction?: object) =>
     db.sequelize.query(statement, { type: 'SELECT', bind, transaction });
 
@@ -122,6 +127,7 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
         { ...pagination, role: { type: 'string' }, domain: { type: 'string' } }, members.listMembers),
       tool('shell_list_allowlist', 'Read OIDC allowlist entries',
         { ...pagination, identifierType: { type: 'string' }, status: { enum: ['active', 'disabled'] } }, allowlist.list),
+      tool('shell_platform_overview', 'Read NocoBase plugins, tables and platform capabilities', {}, platform),
     ],
   });
 
@@ -142,6 +148,7 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
         case 'adminListMembers': return members.listMembers(query);
         case 'adminListAllowlist': return allowlist.list(query);
         case 'adminAuditOverview': return overview(actor, query);
+        case 'adminPlatformOverview': return platform(query);
       }
       if (!tx || !write) throw new McpError(405, 'Method not allowed');
       const input = ctx.action?.params?.values ?? ctx.request.body;
@@ -161,7 +168,7 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
     return next();
   };
   const names = ['adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
-    'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview'];
+    'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview'];
   app.acl.allow('workbenchShell', names, 'loggedIn');
   return Object.fromEntries(names.map(name => [name, action(name)]));
 }

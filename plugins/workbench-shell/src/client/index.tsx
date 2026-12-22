@@ -12,6 +12,7 @@ import { sessionStore } from './session';
 import { Plugin, useCurrentUserContext } from '@nocobase/client';
 import { inChinese, normalizeEntry, shellOrganization, isBusinessDomain, shellDestination, shellLandingEntry, workbenchScope } from '../shared/catalog';
 import type { ShellBootstrap } from '../shared/registration';
+import type { AdminPlatformOverview } from '../shared/admin-platform';
 import { isShellPath, pathWithin } from '../shared/validation-lite';
 import { createDisplayIdentity, installDisplayIdentity } from './display-identity';
 import { workbenchRegistry } from '../shared/browser-registry';
@@ -177,6 +178,7 @@ function shellRequests(client: ApiClient, current: () => boolean): Omit<ShellApi
       return response.data.data as AdminAllowlistEntry;
     },
     adminAuditOverview: (params, signal) => read<AdminAuditOverviewResponse>('adminAuditOverview', params, signal),
+    adminPlatformOverview: (signal) => read<AdminPlatformOverview>('adminPlatformOverview', undefined, signal),
     current,
   };
 }
