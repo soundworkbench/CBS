@@ -3,12 +3,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Plugin } from '@nocobase/server';
 import { activeRoleScope, recoverStaleRoleHeader, type RoleRequest } from '../../../workbench-shell/src/server/roles';
-import { serverMcpRegistry, serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
+import { serverBlueprintRegistry, serverMcpRegistry, serverWorkbenchRegistry } from '../../../workbench-shell/src/shared/server-registry';
 import { loadRuntimeConfig } from '../../../workbench-shell/src/server/runtime-config';
 import { platformRegistration } from '../shell-registration';
 import { searchEntities } from '../search';
 import organization from '../../../../org/default/organization.json';
 import { ActionError, READ_ROLES, requireRole, resolveActor, ROLE, type Actor } from './authorization';
+import { PLATFORM_BLUEPRINT_SPEC } from './blueprint';
 import { ONTOLOGY_COLLECTIONS } from './collections';
 import { readConfig } from './config';
 import { KnowledgeService } from './knowledge';
@@ -53,8 +54,11 @@ export class PluginOntologyCoreServer extends Plugin {
   readonly metricQueries = new MetricQueryRegistry();
   private onDisableWorkbench?: () => void;
   private onDisableMcp?: () => void;
+  private onDisableBlueprint?: () => void;
 
   private unregister() {
+    this.onDisableBlueprint?.();
+    this.onDisableBlueprint = undefined;
     this.onDisableMcp?.();
     this.onDisableMcp = undefined;
     this.onDisableWorkbench?.();
@@ -209,6 +213,7 @@ export class PluginOntologyCoreServer extends Plugin {
     });
     try {
       this.onDisableMcp = serverMcpRegistry(this.app).register(createOntologyMcpProvider(service, knowledge, metrics));
+      this.onDisableBlueprint = serverBlueprintRegistry(this.app).register(PLATFORM_BLUEPRINT_SPEC);
     } catch (error) {
       this.unregister();
       throw error;
