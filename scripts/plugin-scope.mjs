@@ -34,7 +34,7 @@ export function selectPlugins(files, plugins = allPlugins) {
 
 // These workspaces import shell sources directly, outside their manifest dependencies.
 const shellConsumers = new Set([
-  'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/qms', 'plugins/rd',
+  'plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/qms', 'plugins/rd',
 ]);
 
 function affectsShellConsumers(file) {

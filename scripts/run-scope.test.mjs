@@ -123,7 +123,7 @@ test('incremental insights tests pack the freshly built workspace before testing
 for (const path of ['src/shared/server-registry.ts', 'src/server/roles.ts', 'package.json', 'tsconfig.json', 'server.js']) {
   test('shell ' + path + ' builds and tests every direct consumer and runs web tests', () => {
     const files = [shell + '/' + path];
-    const business = ['plugins/hub', 'plugins/insights', 'plugins/planning', 'plugins/qms'];
+    const business = ['plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/planning', 'plugins/qms'];
     assert.deepEqual(unit(1, files).commands, []);
     assert.deepEqual(unit(2, files).commands, [...buildTest(['plugins/ontology-core', shell]), ...runtime, guard]);
     assert.deepEqual(unit(3, files).commands, [...prepareShell, ...buildTest(['plugins/rd']), guard]);
