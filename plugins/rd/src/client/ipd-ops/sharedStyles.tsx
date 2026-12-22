@@ -1,9 +1,7 @@
-import { Button, ConfirmDangerDialog, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { dismissOverlayFromButton } from '../ui/overlayStack';
+import { Button, ConfirmDangerDialog, DetailDrawer, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import { controlMetrics, tableHeader } from '../ui/WorkbenchDensity';
-import { Overlay } from '../ui/Overlay';
 import React from 'react';
-import { Maximize2, Trash2, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 
 /**
  * SoundWorkbench neutral design tokens for IPD Ops views.
@@ -207,6 +205,82 @@ export function DeleteRecordButton({ kind, title, busy, onDelete }: {
   </>;
 }
 
+function drawerControlValue(element: Element): string {
+  if (element.hasAttribute('data-rd-select-trigger')) return element.getAttribute('data-value') ?? '';
+  if (element instanceof HTMLInputElement) {
+    if (element.type === 'checkbox' || element.type === 'radio') return String(element.checked);
+    return element.value;
+  }
+  if (element instanceof HTMLSelectElement) {
+    return JSON.stringify(Array.from(element.selectedOptions, (option) => option.value));
+  }
+  if (element instanceof HTMLTextAreaElement) return element.value;
+  return element.textContent ?? '';
+}
+
+function RightDrawerBridge({
+  drawerKey,
+  subtitle,
+  onDirtyChange,
+}: {
+  drawerKey: string;
+  subtitle?: string;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
+  const markerRef = React.useRef<HTMLSpanElement | null>(null);
+
+  React.useLayoutEffect(() => {
+    const drawerEl = markerRef.current?.closest<HTMLElement>('[data-slot="detail-drawer"]');
+    if (!drawerEl) return;
+    drawerEl.setAttribute('data-ipd-ops-drawer', drawerKey);
+    const initialValues = new WeakMap<Element, string>();
+    const changedInputs = new Set<Element>();
+    let changedUnknown = false;
+    const selector = 'input, textarea, select, [data-rd-select-trigger], [contenteditable="true"]';
+    const snapshot = () => {
+      for (const input of drawerEl.querySelectorAll(selector)) {
+        if (input.closest('[role="dialog"]') === drawerEl) {
+          initialValues.set(input, drawerControlValue(input));
+        }
+      }
+    };
+    snapshot();
+    onDirtyChange(false);
+    const rememberControl = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest('[role="dialog"]') !== drawerEl) return;
+      if (target.matches(selector) && !initialValues.has(target)) {
+        initialValues.set(target, drawerControlValue(target));
+      }
+    };
+    const markChanged = (event: Event) => {
+      if (!(event.target instanceof Element)) return;
+      if (event.target.closest('[role="dialog"]') !== drawerEl) return;
+      let source: Element = event.target;
+      if (source instanceof HTMLSelectElement && source.getAttribute('aria-hidden') === 'true') {
+        if (!event.bubbles) return;
+        source = source.closest('.sw-select')?.querySelector('[data-rd-select-trigger]') ?? source;
+      }
+      const baseline = initialValues.get(source);
+      if (baseline === undefined) changedUnknown = true;
+      else if (baseline === drawerControlValue(source)) changedInputs.delete(source);
+      else changedInputs.add(source);
+      onDirtyChange(changedUnknown || changedInputs.size > 0);
+    };
+    drawerEl.addEventListener('focusin', rememberControl, true);
+    drawerEl.addEventListener('input', markChanged, true);
+    drawerEl.addEventListener('change', markChanged, true);
+    return () => {
+      drawerEl.removeEventListener('focusin', rememberControl, true);
+      drawerEl.removeEventListener('input', markChanged, true);
+      drawerEl.removeEventListener('change', markChanged, true);
+      onDirtyChange(false);
+    };
+  }, [drawerKey, subtitle, onDirtyChange]);
+
+  return <span ref={markerRef} hidden aria-hidden="true" />;
+}
+
 export function RightDrawer({
   open,
   title,
@@ -228,158 +302,24 @@ export function RightDrawer({
   onClose: () => void;
   children: React.ReactNode;
 }) {
-  if (!open) return null;
-  const resolvedHeaderAction = headerAction ?? (onExpandDetail ? (
-    <button
-      type="button"
-      className="cs-sheet-ghost-action"
-      data-sheet-expand-detail="true"
-      onClick={onExpandDetail}
-      style={{
-        height: 28,
-        padding: '0 8px',
-        border: 0,
-        borderRadius: 6,
-        background: 'transparent',
-        color: IPD_OPS_TOKENS.textSecondary,
-        fontSize: 12.5,
-        fontWeight: 500,
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 5,
-        cursor: 'pointer',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      <Maximize2 size={13} aria-hidden="true" />
-      <span>{expandDetailLabel}</span>
-    </button>
-  ) : null);
-  return (
-    <Overlay
-      onRequestClose={onClose} protectChanges drawer dismissOnBackdrop
-      aria-label={title}
-      data-ipd-ops-drawer={drawerKey}
-      style={{
-        position: 'fixed',
-        inset: 0,
+  const [dirty, setDirty] = React.useState(false);
 
-        display: 'flex',
-        justifyContent: 'flex-end',
-        background: 'rgba(15, 23, 42, 0.28)',
+  return (
+    <DetailDrawer
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
       }}
+      title={title}
+      description={subtitle}
+      onOpenFullDetail={onExpandDetail}
+      fullDetailLabel={expandDetailLabel}
+      headerExtra={headerAction}
+      closeLabel="关闭抽屉"
+      dirty={dirty}
     >
-      <div
-        style={{
-          width: 'min(480px, 94vw)',
-          height: '100%',
-          background: IPD_OPS_TOKENS.surface,
-          border: NEUTRAL_BORDER,
-          boxShadow: '-8px 0 28px rgba(15, 23, 42, 0.08)',
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          data-sheet-header-variant="ghost-b"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            padding: '6px 16px 14px 20px',
-            borderBottom: NEUTRAL_BORDER,
-          }}
-        >
-          <div
-            data-sheet-header-row="controls"
-            style={{
-              minHeight: 40,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-            }}
-          >
-            <div
-              title={subtitle || undefined}
-              style={{
-                fontSize: 12,
-                color: IPD_OPS_TOKENS.textSecondary,
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {subtitle ?? ''}
-            </div>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-              {resolvedHeaderAction ? (
-                <>
-                  {resolvedHeaderAction}
-                  <span
-                    data-sheet-header-divider="true"
-                    aria-hidden="true"
-                    style={{
-                      width: 1,
-                      height: 16,
-                      background: IPD_OPS_TOKENS.borderSubtle,
-                      flexShrink: 0,
-                    }}
-                  />
-                </>
-              ) : null}
-              <button
-                type="button"
-                className="cs-sheet-close-btn"
-                aria-label="关闭抽屉"
-                onClick={dismissOverlayFromButton}
-                style={{
-                  width: 28,
-                  height: 28,
-                  padding: 0,
-                  border: 0,
-                  borderRadius: 6,
-                  background: 'transparent',
-                  color: IPD_OPS_TOKENS.textSecondary,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-          <div
-            style={{
-              width: '100%',
-              fontSize: 17,
-              fontWeight: 600,
-              lineHeight: 1.35,
-              letterSpacing: '-0.015em',
-              color: IPD_OPS_TOKENS.textPrimary,
-            }}
-          >
-            {title}
-          </div>
-        </div>
-        <div
-          style={{
-            flex: 1,
-            overflowY: 'auto',
-            padding: 20,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          {children}
-        </div>
-      </div>
-    </Overlay>
+      {children}
+      {open ? <RightDrawerBridge drawerKey={drawerKey} subtitle={subtitle} onDirtyChange={setDirty} /> : null}
+    </DetailDrawer>
   );
 }

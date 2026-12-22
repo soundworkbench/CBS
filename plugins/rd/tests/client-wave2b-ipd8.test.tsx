@@ -692,6 +692,10 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(drawer.querySelectorAll('[data-slot="form-field"]').length).toBeGreaterThanOrEqual(4);
     expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBe('true');
 
+    // Close modal DetailDrawer before interacting with background FilterBar
+    fireEvent.click(drawer.querySelector<HTMLButtonElement>('[aria-label="关闭抽屉"]')!);
+    expect(container.querySelector('[data-ipd-ops-drawer="issue-detail"]')).toBeNull();
+
     // FilterBar search & reset
     const filterBar = container.querySelector('[data-slot="filter-bar"]')!;
     expect(filterBar).toBeTruthy();
@@ -756,11 +760,11 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBe('true');
 
     // First Esc closes the open drawer; second Esc clears bulk selection
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' });
     expect(document.querySelector('[data-ipd-ops-drawer="task"]')).toBeNull();
     expect(container.querySelector('[data-slot="batch-action-bar"]')?.getAttribute('data-drawer-open')).toBeNull();
 
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement ?? window, { key: 'Escape' });
     expect(container.querySelector('[data-slot="batch-action-bar"]')).toBeNull();
   });
 

@@ -148,6 +148,8 @@ export function projectWorkbenchCases() {
     const drawer = container.querySelector('[data-ipd-ops-drawer="schedule-cell-drawer"]')!;
     expect(drawer.textContent).toContain('TSK-101');
     expect(drawer.textContent).toContain('阵列降噪算法联调');
+    fireEvent.click(drawer.querySelector<HTMLButtonElement>('[aria-label="关闭抽屉"]')!);
+    expect(container.querySelector('[data-ipd-ops-drawer="schedule-cell-drawer"]')).toBeNull();
 
     const scheduleTabs = Array.from(container.querySelectorAll('[role="tab"]'), (el) => el.textContent?.trim() ?? '');
     expect(scheduleTabs.length).toBeGreaterThanOrEqual(2);
