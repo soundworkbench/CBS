@@ -555,7 +555,7 @@ export function PlmBomTree({
     const scopeChanged = linkedDocsScopeKeyRef.current !== bomLinkedDocsScopeKey;
     linkedDocsScopeKeyRef.current = bomLinkedDocsScopeKey;
 
-    if (scopeChanged) {
+    const resetLinkedDocsCache = () => {
       fetchedLinkedDocsRef.current = {};
       verifiedLinkedDocSapsRef.current = new Set();
       setFetchedLinkedDocs({});
@@ -563,7 +563,7 @@ export function PlmBomTree({
       setForbiddenLinkedDocSaps(new Set());
       setFailedLinkedDocSaps(new Set());
       setLinkedDocsError(null);
-    }
+    };
 
     if (
       viewMode !== 'tree' ||
@@ -573,23 +573,31 @@ export function PlmBomTree({
       uniqueBomSapCodes.length === 0
     ) {
       linkedDocsReqSeqRef.current += 1;
+      resetLinkedDocsCache();
       setLinkedDocsStatus('idle');
       return;
+    }
+
+    const unverifiedSaps = scopeChanged
+      ? uniqueBomSapCodes
+      : uniqueBomSapCodes.filter((sap) => !verifiedLinkedDocSapsRef.current.has(sap));
+    const isPartialRetry =
+      !scopeChanged && unverifiedSaps.length > 0 && verifiedLinkedDocSapsRef.current.size > 0;
+
+    if (!isPartialRetry) {
+      resetLinkedDocsCache();
     }
 
     const ctrl = new AbortController();
     const seq = ++linkedDocsReqSeqRef.current;
     const scopeKey = bomLinkedDocsScopeKey;
 
-    const accDocs: Record<string, BomLinkedDocsEntry> = scopeChanged ? {} : { ...fetchedLinkedDocsRef.current };
-    const accVerified = new Set<string>(scopeChanged ? [] : verifiedLinkedDocSapsRef.current);
+    const accDocs: Record<string, BomLinkedDocsEntry> = isPartialRetry ? { ...fetchedLinkedDocsRef.current } : {};
+    const accVerified = new Set<string>(isPartialRetry ? verifiedLinkedDocSapsRef.current : []);
     const accForbidden = new Set<string>();
     const accFailed = new Set<string>();
 
-    const targetSaps = scopeChanged
-      ? uniqueBomSapCodes
-      : uniqueBomSapCodes.filter((sap) => !accVerified.has(sap));
-    const sapCodesToFetch = targetSaps.length > 0 ? targetSaps : uniqueBomSapCodes;
+    const sapCodesToFetch = isPartialRetry ? unverifiedSaps : uniqueBomSapCodes;
     const chunks = chunkSapCodes(sapCodesToFetch, LINKED_DOCS_CHUNK_SIZE);
 
     setLinkedDocsStatus('loading');
@@ -600,11 +608,12 @@ export function PlmBomTree({
 
     let nextChunkIdx = 0;
     let lastError: string | null = null;
+    let forbiddenTriggered = false;
     const workerCount = Math.min(LINKED_DOCS_CONCURRENCY, chunks.length);
 
     const runWorker = async () => {
       while (nextChunkIdx < chunks.length) {
-        if (isStale()) return;
+        if (isStale() || forbiddenTriggered) return;
         const chunk = chunks[nextChunkIdx++]!;
         try {
           const { data } = await requestAction<{
@@ -617,7 +626,7 @@ export function PlmBomTree({
             client: apiClient,
             signal: ctrl.signal,
           });
-          if (isStale()) return;
+          if (isStale() || forbiddenTriggered) return;
           const parsed = extractLinkedDocsMap(data);
           if (!parsed) {
             for (const sap of chunk) {
@@ -646,11 +655,24 @@ export function PlmBomTree({
         } catch (err) {
           if (isStale() || canceled(err)) return;
           if (isForbiddenError(err)) {
-            for (const sap of chunk) {
-              if (!accVerified.has(sap)) accForbidden.add(sap);
+            forbiddenTriggered = true;
+            nextChunkIdx = chunks.length;
+            for (const key of Object.keys(accDocs)) {
+              delete accDocs[key];
             }
-            lastError = lastError ?? errorText(err, '当前角色无权查看受控图档与合规锁');
-          } else {
+            accVerified.clear();
+            accFailed.clear();
+            for (const sap of uniqueBomSapCodes) {
+              accForbidden.add(sap);
+            }
+            fetchedLinkedDocsRef.current = {};
+            verifiedLinkedDocSapsRef.current = new Set();
+            setFetchedLinkedDocs({});
+            setVerifiedLinkedDocSaps(new Set());
+            setForbiddenLinkedDocSaps(new Set(accForbidden));
+            setFailedLinkedDocSaps(new Set());
+            lastError = errorText(err, '当前角色无权查看受控图档与合规锁');
+          } else if (!forbiddenTriggered) {
             for (const sap of chunk) {
               if (!accVerified.has(sap)) accFailed.add(sap);
             }
@@ -662,6 +684,19 @@ export function PlmBomTree({
 
     void Promise.all(Array.from({ length: workerCount }, () => runWorker())).then(() => {
       if (isStale()) return;
+      if (forbiddenTriggered) {
+        const allForbidden = new Set(uniqueBomSapCodes);
+        fetchedLinkedDocsRef.current = {};
+        verifiedLinkedDocSapsRef.current = new Set();
+        setFetchedLinkedDocs({});
+        setVerifiedLinkedDocSaps(new Set());
+        setForbiddenLinkedDocSaps(allForbidden);
+        setFailedLinkedDocSaps(new Set());
+        setLinkedDocsStatus('forbidden');
+        setLinkedDocsError(lastError ?? '当前角色无权查看受控图档与合规锁');
+        return;
+      }
+
       let verifiedCount = 0;
       let forbiddenCount = 0;
       let failedCount = 0;

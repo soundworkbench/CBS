@@ -425,4 +425,137 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
     expect(cell?.querySelector('[data-plm-ex-lock="true"]')).toBeNull();
     expect(cell?.querySelector('[data-plm-docs-status="verified"]')?.textContent?.trim()).toBe('—');
   });
+
+  it('revokes previously loaded controlled docs and ex-locks when re-entering tree view for the same BOM returns 403', async () => {
+    const bomRes = makeBomResponse('BOM-REVOKE', ['SAP-LOCKED', 'SAP-STEP']);
+    let revokeAccess = false;
+
+    const apiClient = {
+      request: vi.fn(async (cfg: { url: string; data?: { sapCodes?: string[] } }) => {
+        if (cfg.url !== 'rdWorkbench:plmBomLinkedDocs') {
+          return { status: 200, data: { data: { items: [], total: 0, page: 1, pageSize: 20 } } };
+        }
+        if (revokeAccess) {
+          throw {
+            response: {
+              status: 403,
+              data: { error: { code: 'FORBIDDEN', message: '权限已撤销，无权查看受控图档' } },
+            },
+          };
+        }
+        return {
+          status: 200,
+          data: {
+            data: {
+              requestedCount: 2,
+              bySapCode: {
+                'SAP-LOCKED': makeExLockedDoc('SAP-LOCKED'),
+                'SAP-STEP': makeStepFileDoc('SAP-STEP'),
+              },
+            },
+          },
+        };
+      }),
+    };
+
+    const commonProps = {
+      bomSummaries: [],
+      bomSelection: { productId: 'SAP-LOCKED', bomKey: 'BOM-REVOKE', plant: '1000' },
+      bomResponse: bomRes,
+      searchQuery: '',
+      selectedSap: null,
+      onChangeViewMode: vi.fn(),
+      onSelectBom: vi.fn(),
+      onSelectPart: vi.fn(),
+      apiClient: apiClient as any,
+      enableLinkedDocs: true,
+    };
+
+    const { container, rerender } = render(<PlmBomTree {...commonProps} viewMode="tree" />);
+
+    await waitFor(() => {
+      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('ready');
+    });
+    expect(container.querySelector('[data-plm-bom-docs-cell="SAP-LOCKED"] [data-plm-ex-lock="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-plm-bom-docs-cell="SAP-STEP"] [data-plm-linked-docs="SAP-STEP"]')).toBeTruthy();
+
+    // Leave tree view, revoke access, then re-enter tree view for the exact same BOM
+    rerender(<PlmBomTree {...commonProps} viewMode="parts" />);
+    revokeAccess = true;
+    rerender(<PlmBomTree {...commonProps} viewMode="tree" />);
+
+    await waitFor(() => {
+      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+    });
+
+    for (const sap of ['SAP-LOCKED', 'SAP-STEP']) {
+      const cell = container.querySelector(`[data-plm-bom-docs-cell="${sap}"]`);
+      expect(cell?.querySelector('[data-plm-ex-lock="true"]')).toBeNull();
+      expect(cell?.querySelector(`[data-plm-linked-docs="${sap}"]`)).toBeNull();
+      expect(cell?.querySelector('[data-plm-docs-status="verified"]')).toBeNull();
+      expect(cell?.querySelector('[data-plm-docs-status="forbidden"]')?.textContent).toContain('无权查看');
+    }
+  });
+
+  it('clears previously verified chunk docs when a partial retry receives 403 Forbidden', async () => {
+    const uniqueSaps = Array.from({ length: 550 }, (_, i) => `REV-${String(i + 1).padStart(4, '0')}`);
+    const bomRes = makeBomResponse('BOM-PARTIAL-403', uniqueSaps);
+    let mode: 'partial' | 'forbidden' = 'partial';
+
+    const apiClient = {
+      request: vi.fn(async (cfg: { url: string; data?: { sapCodes?: string[] } }) => {
+        const chunk = cfg.data?.sapCodes ?? [];
+        if (mode === 'forbidden') {
+          throw {
+            response: {
+              status: 403,
+              data: { error: { code: 'FORBIDDEN', message: '无权限查看受控图档' } },
+            },
+          };
+        }
+        if (chunk.includes('REV-0501')) {
+          throw { response: { status: 504, data: { error: { code: 'TIMEOUT', message: '请求超时' } } } };
+        }
+        const bySapCode: Record<string, BomLinkedDocsEntry> = {};
+        for (const sap of chunk) {
+          bySapCode[sap] = sap === 'REV-0001' ? makeExLockedDoc(sap) : makeEmptyLinkedDoc(sap);
+        }
+        return { status: 200, data: { data: { requestedCount: chunk.length, bySapCode } } };
+      }),
+    };
+
+    const { container } = render(
+      <PlmBomTree
+        bomSummaries={[]}
+        bomSelection={{ productId: 'REV-0001', bomKey: 'BOM-PARTIAL-403', plant: '1000' }}
+        bomResponse={bomRes}
+        viewMode="tree"
+        searchQuery=""
+        selectedSap={null}
+        onChangeViewMode={vi.fn()}
+        onSelectBom={vi.fn()}
+        onSelectPart={vi.fn()}
+        apiClient={apiClient as any}
+        enableLinkedDocs
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('partial');
+    });
+    expect(container.querySelector('[data-plm-bom-docs-cell="REV-0001"] [data-plm-ex-lock="true"]')).toBeTruthy();
+
+    mode = 'forbidden';
+    const retryBtn = container.querySelector<HTMLButtonElement>('[data-plm-docs-retry="REV-0501"]');
+    expect(retryBtn).toBeTruthy();
+    fireEvent.click(retryBtn!);
+
+    await waitFor(() => {
+      expect(container.querySelector('table[data-plm-table="ebom"]')?.getAttribute('data-plm-linked-docs-status')).toBe('forbidden');
+    });
+
+    const cell0001 = container.querySelector('[data-plm-bom-docs-cell="REV-0001"]');
+    expect(cell0001?.querySelector('[data-plm-ex-lock="true"]')).toBeNull();
+    expect(cell0001?.querySelector('[data-plm-docs-status="forbidden"]')?.textContent).toContain('无权查看');
+  });
 });
