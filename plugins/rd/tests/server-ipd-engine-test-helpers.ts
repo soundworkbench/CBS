@@ -8,7 +8,7 @@ import rdPlmQualityIssues from '../src/server/collections/rd_plm_quality_issues'
 import rdPlmReleasePackages from '../src/server/collections/rd_plm_release_packages';
 import rdProjects from '../src/server/collections/rd_projects';
 import rdWorkflowNodes from '../src/server/collections/rd_workflow_nodes';
-import { IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
+import { FORMAL_REVIEW_COLLECTIONS, IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
 import {
   PMO_PREREVIEW_DELIVERABLES,
   bindNodeDeliverable,
@@ -268,6 +268,7 @@ export function createSchemaEnforcingMockDb(options?: {
   const skip = new Set(options?.skipPlmCollections ?? []);
   const baseCollections: CollectionOptions[] = [
     ...IPD_AGENT_COLLECTIONS,
+    ...FORMAL_REVIEW_COLLECTIONS,
     rdProjects,
     rdWorkflowNodes,
     rdPlmBomBaselines,

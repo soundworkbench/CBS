@@ -319,6 +319,8 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   ipdPreReviewToggle: ['projects', 'ipd', 'inbox'],
   ipdCommentCreate: ['projects', 'ipd'],
   ipdTrDecide: ['projects', 'ipd', 'overview', 'growth', 'inbox'],
+  ipdFormalReviewStart: ['projects', 'ipd', 'overview', 'inbox'],
+  ipdFormalReviewSubmit: ['projects', 'ipd', 'overview', 'growth', 'inbox'],
   ipdFeishuCardSend: ['projects', 'ipd', 'inbox'],
   ipdFeishuCardCallback: ['projects', 'ipd', 'overview', 'inbox'],
   ipdTasksCreate: ['ipd', 'projects', 'inbox', 'overview'],

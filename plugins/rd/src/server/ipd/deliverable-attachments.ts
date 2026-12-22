@@ -9,7 +9,7 @@ import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles
 import { deliverableMime } from '../../shared/ipd/deliverableFiles';
 import { forProjectViewer, projectScope } from '../project-scope';
 import { resolveSafeUserDisplayName } from '../mcp/key-service';
-import { IpdServiceError, toPlainRow } from './ipd-error';
+import { IpdServiceError, parseJsonArray, toPlainRow } from './ipd-error';
 
 const domain = 'rd_deliverables';
 const entityType = 'node_deliverable';
@@ -35,9 +35,10 @@ export function deliverablePolicy(db: Database): AttachmentPolicy {
         ...actor, loadDisplayName: () => resolveSafeUserDisplayName(db, actor.userId),
       });
       const row = await scoped.getCollection('rd_node_deliverables')?.model.findOne({
-        where: { id: Number.isSafeInteger(Number(record.entityId)) ? Number(record.entityId) : record.entityId }, attributes: ['id', 'project_work_item_id'],
+        where: { id: Number.isSafeInteger(Number(record.entityId)) ? Number(record.entityId) : record.entityId },
+        attributes: ['id', 'project_work_item_id', 'active_attachment_ids'],
       });
-      return !!row;
+      return !!row && activeFile(toPlainRow(row), record.id);
     },
   };
 }
@@ -52,8 +53,15 @@ export function registerDeliverableDomain(resourceManager: object, db: Database)
   };
 }
 
-// Only look up public metadata for rows already selected by the scoped node query.
-export async function filesByDeliverable(db: Database, ids: string[], transaction?: unknown) {
+// Legacy rows have no manifest. Once set, the node transaction controls visibility
+// even while the shell is still removing superseded objects.
+function activeFile(row: Record<string, unknown>, id?: string) {
+  return row.active_attachment_ids == null || !!id && parseJsonArray<string>(row.active_attachment_ids).includes(id);
+}
+
+export async function filesByDeliverable(db: Database, records: Record<string, unknown>[], transaction?: unknown) {
+  const owners = new Map(records.map(row => [String(row.id), row]));
+  const ids = [...owners.keys()];
   const result = new Map<string, DeliverableAttachment[]>();
   if (!ids.length) return result;
   const model = db.getCollection('sw_attachments')?.model;
@@ -65,11 +73,20 @@ export async function filesByDeliverable(db: Database, ids: string[], transactio
   for (const raw of rows) {
     const row = toPlainRow(raw);
     const key = String(row.entity_id);
+    const owner = owners.get(key);
+    if (!owner || !activeFile(owner, String(row.id))) continue;
     const files = result.get(key) ?? [];
     files.push({ id: String(row.id), filename: String(row.filename) });
     result.set(key, files);
   }
   return result;
+}
+
+export function removeFile(db: Database, ctx: AttachmentContext | undefined, userId: string,
+  entityId: string, deleteId: string) {
+  const service = services.get(projectScope(db)?.source ?? db);
+  if (!ctx || !service) throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
+  return mutation.run({ userId, entityId, deleteId }, () => service.delete(ctx, { id: deleteId }));
 }
 
 export async function attachFile(db: Database, ctx: AttachmentContext | undefined, userId: string,

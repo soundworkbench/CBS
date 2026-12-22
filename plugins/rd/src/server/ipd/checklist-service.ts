@@ -1,3 +1,4 @@
+import { assertReviewEditable } from './formal-review-state';
 import type { Database } from '@nocobase/database';
 import {
   TogglePreReviewItemInputSchema, type IpdActor, type IpdAutoCheckRule,
@@ -121,6 +122,7 @@ export async function togglePreReviewItem(
       );
     }
 
+    await assertReviewEditable(db, input.projectId, input.nodeKey, transaction);
     const itemRow = await checklistCol.model.findOne({
       where: {
         project_work_item_id: input.projectId,

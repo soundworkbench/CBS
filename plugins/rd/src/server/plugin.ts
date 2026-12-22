@@ -595,7 +595,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...catalogActions(db),
         ...createPlmCoreActions(db, this.policyGate),
         ...createPlmVaultAndP3Actions(db, { onDocReleased: emitDocReleased }),
-        ...createIpdEngineActions(db, process.env, { policyGate: this.policyGate }),
+        ...createIpdEngineActions(db, process.env, { policyGate: this.policyGate, app: this.app }),
         ...createIpdOpsActions(db, {
           createEcrHook: async ({ issue, metadata, actor, note, transaction }) => {
             const targetMaterial = (
@@ -686,7 +686,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const actions = createActions(this.db);
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
-    const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdTrEvaluate',
+    const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdTrEvaluate', 'ipdFormalReviewGet',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad']);
     for (const [name, handler] of Object.entries(actions)) {

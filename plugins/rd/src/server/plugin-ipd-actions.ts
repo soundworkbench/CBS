@@ -62,6 +62,9 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdCommentCreate',
   'ipdTrEvaluate',
   'ipdTrDecide',
+  'ipdFormalReviewStart',
+  'ipdFormalReviewSubmit',
+  'ipdFormalReviewGet',
   'ipdFeishuCardPreview',
   'ipdFeishuCardSend',
 ] as const;
@@ -116,6 +119,7 @@ async function resolveIpdActorFromContext(ctx: ActionContext, db: Database): Pro
 }
 
 export interface CreateIpdEngineActionsOptions {
+  app?: { resourceManager: object };
   policyGate?: RdPolicyGateRegistry;
   fetchFn?: typeof fetch;
 }

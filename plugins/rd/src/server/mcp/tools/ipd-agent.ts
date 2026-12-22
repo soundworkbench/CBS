@@ -1,3 +1,4 @@
+import { assertReviewEditable } from '../../ipd/formal-review-state';
 import { verificationFields } from '../../../shared/ipd/deliverableProgress';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
@@ -270,6 +271,7 @@ export const ipdAgentTools = [
     const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
     const project = await projectRow(db, project_id, transaction);
     const [node] = await nodeRows(db, project_id, node_key, transaction);
+    await assertReviewEditable(db, project_id, node_key, transaction);
     if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
       throw new McpServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
     }

@@ -17,6 +17,7 @@ function choice(name: string, title: string, values: readonly string[]) {
 }
 
 export const deliverableFields = [
+  field('active_attachment_ids', '当前附件标识', 'jsonb', true),
   field('content_markdown', '交付件正文', 'text', true),
   field('artifact_url', '产物链接', 'text', true),
   field('ai_draft_meta', '起草元数据', 'jsonb', true),
@@ -28,6 +29,32 @@ const revision = () => [
   { ...field('version', '版本', 'integer'), defaultValue: 1 },
   field('updated_by', '更新人标识'),
   field('updated_at', '更新时间', 'date'),
+];
+
+const roundKey = ['project_id', 'node_key', 'round_no'];
+const roundFields = () => [
+  field('project_id', '项目编号'), field('node_key', '节点键'), field('round_no', '轮次', 'integer'),
+];
+
+export const FORMAL_REVIEW_COLLECTIONS = [
+  defineCollection({
+    name: 'rd_ipd_formal_review_rounds', title: '正式评审轮次', createdAt: false, updatedAt: false,
+    indexes: [{ name: 'uq_rd_ipd_frev_round', fields: roundKey, unique: true }],
+    fields: [
+      ...roundFields(), field('initiator_id', '发起人标识'), field('started_at', '发起时间', 'date'),
+      field('status', '评审状态'), field('snapshot_json', '送审材料', 'jsonb'),
+      field('report_json', '汇总报告', 'jsonb', true), field('closed_at', '汇总时间', 'date', true),
+    ],
+  }),
+  defineCollection({
+    name: 'rd_ipd_formal_review_items', title: '正式评审会签', createdAt: false, updatedAt: false,
+    indexes: [{ name: 'idx_rd_ipd_frev_item_r', fields: [...roundKey, 'item_key', 'reviewer_id'], unique: true }],
+    fields: [
+      ...roundFields(), field('item_key', '要素键'), field('reviewer_id', '审核人标识'),
+      field('verdict', '审核结论'), field('opinion', '整改意见', 'text', true),
+      field('submitted_at', '会签时间', 'date', true),
+    ],
+  }),
 ];
 
 export const IPD_AGENT_COLLECTIONS = [

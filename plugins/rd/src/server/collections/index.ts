@@ -21,7 +21,7 @@ import rdPlmRequirements from './rd_plm_requirements';
 import rdPlmFileMarkups from './rd_plm_file_markups';
 import rdInsightsIssues from './rd_insights_issues';
 import { IPD_COLLECTION_NAMES, IPD_COLLECTIONS } from '../ipd/collections';
-import { IPD_AGENT_COLLECTIONS } from '../ipd/agent-collections';
+import { FORMAL_REVIEW_COLLECTIONS, IPD_AGENT_COLLECTIONS } from '../ipd/agent-collections';
 import {
   IPD_OPS_COLLECTION_NAMES,
   IPD_OPS_COLLECTIONS,
@@ -211,6 +211,7 @@ export const RD_WORKBENCH_COLLECTIONS = [
   ...GIT_VAULT_COLLECTIONS,
   ...configCollections,
   ...IPD_AGENT_COLLECTIONS,
+  ...FORMAL_REVIEW_COLLECTIONS,
 ] as const;
 
 export {
@@ -243,6 +244,7 @@ export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
   new Set<string>([
     ...WRITEBACK_TABLES,
     ...IPD_AGENT_COLLECTIONS.map(collection => collection.name),
+    ...FORMAL_REVIEW_COLLECTIONS.map(collection => collection.name),
     ...QMS_PRIVATE_TABLES,
     'rd_project_weekly_snapshots',
     ...IPD_OPS_RESTRICTED_REST_COLLECTION_NAMES,

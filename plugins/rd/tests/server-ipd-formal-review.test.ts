@@ -1,0 +1,224 @@
+import { randomUUID } from 'node:crypto';
+import type { Database } from '@nocobase/database';
+import { describe, expect, it, vi } from 'vitest';
+import { attachmentBindings, notificationBindings } from '../../workbench-shell/src/shared/server-registry';
+import { notification, type NotificationInput } from '../../workbench-shell/src/shared/notifications';
+import { registerAiPrereviewCollections } from '../src/server/ai-prereview/collections';
+import { AI_PREREVIEW_STAGE_CODES, REVIEW_THRESHOLDS } from '../src/shared/ai-prereview';
+import { forProjectViewer } from '../src/server/project-scope';
+import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
+import { updateWorkflowNode } from '../src/server/ipd/workflow-node-service';
+import { loadNodeAgentDrawer, saveNodeDeliverableContent } from '../src/server/ipd/node-agent-drawer-service';
+import { getFormalReview, signFormalReview, startFormalReview, summarizeReview } from '../src/server/ipd/formal-review';
+import { rounds, signatures } from '../src/server/ipd/formal-review-state';
+import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
+
+vi.mock('@nocobase/database', () => ({ defineCollection: (def: unknown) => def }));
+const target = { projectId: 'P-4', nodeKey: 'node_3_10' };
+const scope = { project_work_item_id: target.projectId, node_key: target.nodeKey };
+const owner = { userId: '7', role: 'PMO' };
+const first = { userId: '8', role: 'rd_member' };
+const second = { userId: '9', role: 'rd_member' };
+const input = { ...target, expectedLockVersion: 1, assignments: [
+  { itemKey: 'v', reviewerUserIds: [8, '8', '9'] }, { itemKey: 'r', reviewerUserIds: ['8'] },
+] };
+const reply = { ...target, roundNo: 1, itemKey: 'v', verdict: 'pass' };
+
+async function fixture(source = 'meegle') {
+  const mock = createSchemaEnforcingMockDb();
+  const db = mock as unknown as Database;
+  registerAiPrereviewCollections(db);
+  const model = (table: string) => db.getCollection(table)!.model;
+  const rows = (table: string) => mock._tables.get(table)!;
+  const project = await model('rd_projects').create({
+    work_item_id: target.projectId, name: '样例项目', source, status: 'open',
+    project_members: [owner, first, second].map(({ userId }) => ({ userId })),
+  });
+  await model('rd_workflow_nodes').create({
+    ...scope, node_type: 'gate', status: 'in_progress', lock_version: 1, source,
+    raw_json: { deliverables: ['方案', '附表'] }, local_edited_fields: ['note'],
+  });
+  for (const userId of ['8', '9', '10']) await model('rolesUsers').create({ userId, roleName: 'rd_member' });
+  for (const item_key of ['v', 'r']) await model('rd_prereview_checklists').create({
+    ...scope, item_key, title: '内部要素' + item_key, is_veto: item_key === 'v',
+  });
+  for (const overall_verdict of ['ready', 'veto_blocked']) await model('rd_ai_prereview_runs').create({
+    project_id: project.id, project_code: target.projectId, stage_code: target.nodeKey,
+    overall_verdict, veto_fail_count: overall_verdict === 'ready' ? 0 : 1, readiness_score: 50,
+    created_at: new Date(overall_verdict === 'ready' ? 1000 : 2000),
+  });
+  const app = { resourceManager: {} };
+  const send = vi.fn(async (message: NotificationInput) => {
+    notification.parse(message);
+    return { id: 'notice', status: 'sent' as const, retryCount: 0 };
+  });
+  notificationBindings(app).service = {
+    send, dispatchDue: vi.fn(), handleApproval: vi.fn(), resolveEffectiveApprover: vi.fn(),
+    resolveUserChannelIdentity: vi.fn(), upsertUserChannelIdentity: vi.fn(),
+  };
+  const member = (userId: string) => forProjectViewer(db, { userId, roles: ['rd_member'] });
+  return { db, app, send, member, rows, model, mock };
+}
+
+describe('正式评审', () => {
+  it('同步项目的八个节点允许本地流转，其他节点保持原限制', async () => {
+    const { db, rows, mock } = await fixture();
+    const row = rows('rd_workflow_nodes')[0];
+    for (const nodeKey of AI_PREREVIEW_STAGE_CODES) {
+      Object.assign(rows('rd_workflow_nodes')[0], { node_key: nodeKey, status: 'in_progress', lock_version: 1 });
+      await updateWorkflowNode(db, { ...target, nodeKey, expectedLockVersion: 1, status: 'pre_review' }, owner);
+      expect(rows('rd_workflow_nodes')[0]).toMatchObject({ status: 'pre_review', local_edited_fields: ['note', 'status'] });
+    }
+    rows('rd_workflow_nodes')[0] = { ...row, node_key: 'node_1_12' };
+    await expect(updateWorkflowNode(db, { ...target, nodeKey: 'node_1_12', expectedLockVersion: 1, status: 'pre_review' }, owner))
+      .rejects.toMatchObject({ code: 'PROJECT_READONLY_MEEGLE' });
+    expect(mock._executedSqls).toEqual([]);
+  });
+
+  it('按审核人发送一次通知，预审风险随轮次保存，禁止代签、重复签和跨项目访问', async () => {
+    const { db, app, member, send, rows } = await fixture();
+    await saveNodeDeliverableContent(db, { ...target, deliverableName: '方案', contentMarkdown: '内部正文' }, owner);
+    const start = await startFormalReview(db, input, owner, app);
+    expect(start.notifications).toMatchObject({ sent: 2, failed: 0 });
+    expect(start.snapshot.prereview).toMatchObject({ verdict: 'veto_blocked', risk: true });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls.map(([message]) => message)).toMatchObject([
+      { channel: 'feishu', recipientUserId: '8', actionUrl: '/plm/ipd/reviews?roundId=' + start.roundId + '&nodeKey=node_3_10',
+        payload: { items: [1, 2], deliverables: [{ version: 1 }, { version: 0 }], prereview: expect.stringContaining('有风险') } },
+      { channel: 'feishu', recipientUserId: '9', payload: { items: [1] } },
+    ]);
+    expect(JSON.stringify(send.mock.calls)).not.toMatch(/内部|样例项目|P-4/);
+    expect(rows(signatures)).toHaveLength(3);
+    expect((await getFormalReview(member('8'), { roundId: start.roundId }, first)).items.filter(i => i.mine)).toHaveLength(2);
+    await expect(getFormalReview(member('10'), { roundId: start.roundId }, { ...first, userId: '10' }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(signFormalReview(member('9'), { ...reply, itemKey: 'r' }, second)).rejects.toMatchObject({ status: 403 });
+    await expect(signFormalReview(db, { ...reply, reviewerUserId: '8' }, second)).rejects.toMatchObject({ status: 403 });
+    await expect(signFormalReview(db, reply, owner)).rejects.toMatchObject({ status: 403 });
+    await expect(startFormalReview(db, { ...input, expectedLockVersion: 2 }, owner, app)).rejects.toMatchObject({ status: 409 });
+    await expect(saveNodeDeliverableContent(db, { ...target, deliverableName: '方案', expectedLockVersion: 1 }, owner))
+      .rejects.toMatchObject({ status: 409 });
+    expect((await signFormalReview(member('8'), reply, first)).report).toBeNull();
+    await expect(signFormalReview(db, reply, first)).rejects.toMatchObject({ status: 409 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('拒绝漏项、冒用审核角色、自审和无项目访问权的指派，审计失败回滚且不发通知', async () => {
+    const { db, app, send, rows, model } = await fixture('native');
+    await expect(startFormalReview(db, { ...input, assignments: input.assignments.slice(1) }, owner, app))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(startFormalReview(db, input, first, app)).rejects.toMatchObject({ status: 403 });
+    for (const id of ['7', '10', '11']) {
+      const assignments = input.assignments.map(a => ({ ...a, reviewerUserIds: [id] }));
+      await expect(startFormalReview(db, { ...input, assignments }, owner, app)).rejects.toMatchObject({ status: 403 });
+    }
+    vi.spyOn(model('rd_node_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit'));
+    await expect(startFormalReview(db, input, owner, app)).rejects.toThrow('audit');
+    expect(rows(rounds)).toHaveLength(0);
+    expect(rows(signatures)).toHaveLength(0);
+    expect(rows('rd_workflow_nodes')[0].lock_version).toBe(1);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(['native', 'meegle'])('%s 全签后否决退回，第二轮通过且不改写历史或排队外写', async source => {
+    const { db, app, rows, send, model, mock } = await fixture(source);
+    await startFormalReview(db, input, owner, app);
+    const early = await signFormalReview(db, { ...reply, verdict: 'fail', opinion: '补充验证' }, second);
+    expect(early.report).toBeNull();
+    await signFormalReview(db, reply, first);
+    expect(rows('rd_workflow_nodes')[0].status).toBe('pre_review');
+    const last = { ...reply, itemKey: 'r', verdict: 'na' };
+    await expect(signFormalReview(db, last, first, async () => false)).rejects.toMatchObject({ status: 403 });
+    expect(rows(rounds)[0].status).toBe('pending');
+    const failed = await signFormalReview(db, last, first);
+    expect(failed.report).toMatchObject({ passed: false, vetoFailures: 1 });
+    expect(failed.report?.elements[0]).toMatchObject({ verdict: 'fail', opinions: ['补充验证'] });
+    expect(rows('rd_workflow_nodes')[0].status).toBe('blocked');
+    await model('rd_ai_prereview_runs').create({ project_code: target.projectId, stage_code: target.nodeKey,
+      overall_verdict: 'ready', created_at: new Date(3000) });
+    const next = await startFormalReview(db, { ...input, expectedLockVersion: failed.nodeLockVersion }, owner, app);
+    expect(next.roundNo).toBe(2);
+    expect(next.snapshot.prereview.risk).toBe(false);
+    await expect(signFormalReview(db, reply, first)).rejects.toMatchObject({ status: 409 });
+    await signFormalReview(db, { ...reply, roundNo: 2 }, first);
+    await signFormalReview(db, { ...reply, roundNo: 2, verdict: 'conditional' }, second);
+    const done = await signFormalReview(db, { ...last, roundNo: 2 }, first);
+    expect(done.report?.passed).toBe(true);
+    expect(rows('rd_workflow_nodes')[0]).toMatchObject({ status: 'done', lock_version: 9 });
+    if (source === 'meegle') expect(rows('rd_workflow_nodes')[0].local_edited_fields).toEqual(['note', 'status']);
+    expect(await getFormalReview(db, { ...target, roundNo: 1 }, owner)).toMatchObject({
+      status: 'returned', snapshot: { prereview: { risk: true } }, report: { passed: false },
+    });
+    expect(rows(rounds).map(r => r.status)).toEqual(['returned', 'passed']);
+    expect(new Set(send.mock.calls.map(([m]) => m.dedupeKey)).size).toBe(4);
+    expect(rows('rd_node_audit_logs')).toHaveLength(8);
+    expect(mock._executedSqls).toEqual([]);
+    expect(rows('rd_ipd_agent_events')).toEqual([]);
+  });
+
+  it.each(['finished', 'done', 'completed'])('已完成状态 %s 不被历史评审退回', async status => {
+    const { db, app, rows } = await fixture();
+    await startFormalReview(db, input, owner, app);
+    rows('rd_workflow_nodes')[0].status = status;
+    await signFormalReview(db, { ...reply, verdict: 'fail' }, first);
+    await signFormalReview(db, reply, second);
+    await signFormalReview(db, { ...reply, itemKey: 'r' }, first);
+    expect(rows('rd_workflow_nodes')[0].status).toBe(status);
+    await expect(startFormalReview(db, { ...input, expectedLockVersion: 5 }, owner, app)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it.each(AI_PREREVIEW_STAGE_CODES)('%s 按要素计数，常规失败数达到阈值才退回', nodeKey => {
+    const threshold = REVIEW_THRESHOLDS[nodeKey];
+    const checks = Array.from({ length: threshold }, (_, n) => ({ itemKey: String(n), title: '审查', isVeto: false }));
+    const votes = checks.map(c => ({ item_key: c.itemKey, verdict: 'fail' }));
+    votes.push(votes[0]);
+    expect(summarizeReview(nodeKey, checks, votes)).toMatchObject({ passed: false, regularFailures: threshold });
+    votes[1].verdict = 'na';
+    expect(summarizeReview(nodeKey, checks, votes)).toMatchObject({ passed: true, regularFailures: threshold - 1 });
+  });
+});
+
+it('同步节点同名覆盖、按附件编号删除再上传，保留唯一交付件，旧附件无法下载', async () => {
+  const { db, app, rows, model } = await fixture();
+  const unregister = registerDeliverableDomain(app.resourceManager, db);
+  const bindings = attachmentBindings(app);
+  const policy = bindings.domains.get('rd_deliverables')!;
+  const ctx = { state: { currentUser: { id: '7' } } };
+  const actor = { source: 'session' as const, userId: '7', roles: ['rd_pmo'] };
+  const files = db.collection({ name: 'sw_attachments', fields:
+    ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'deleted_at', 'created_at']
+      .map(name => ({ name, type: 'string' })) }).model;
+  const remove = vi.fn(async (_ctx, { id }) => ({ id }));
+  bindings.service = {
+    register: async (_, upload) => {
+      const id = randomUUID();
+      await files.create({ id, filename: upload.filename, entity_type: upload.entityType, entity_id: upload.entityId,
+        domain: upload.domain, visibility: upload.visibility, deleted_at: null });
+      return { ...upload, id } as any;
+    },
+    delete: remove, list: vi.fn(), thumbnail: vi.fn(), get: vi.fn(),
+  };
+  const request = { ...target, deliverableName: '方案', file: { filename: '记录.md', contentBase64: 'dGVzdA==' } };
+  const save = async (expectedLockVersion: number) =>
+    (await saveNodeDeliverableContent(db, { ...request, expectedLockVersion }, owner, ctx)).deliverable;
+  const first = await save(0);
+  const oldId = first.attachments![0].id;
+  vi.spyOn(model('rd_node_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit'));
+  await expect(save(1)).rejects.toThrow('audit');
+  expect((await loadNodeAgentDrawer(db, target)).deliverables[0].attachments).toEqual(first.attachments);
+  const replaced = await save(1);
+  expect(replaced).toMatchObject({ id: first.id, lockVersion: 2, contentMarkdown: 'test' });
+  expect(replaced.attachments).toHaveLength(1);
+  expect(replaced.attachments![0].id).not.toBe(oldId);
+  expect(remove).toHaveBeenCalledWith(ctx, { id: oldId });
+  expect(await policy.canAccess({ ...actor, action: 'get' }, { id: oldId, domain: 'rd_deliverables',
+    entityType: 'node_deliverable', entityId: String(first.id) })).toBe(false);
+  const deletion = { ...target, deliverableId: first.id, expectedLockVersion: 2, deleteAttachmentId: oldId };
+  await expect(saveNodeDeliverableContent(db, deletion, owner, ctx)).rejects.toMatchObject({ status: 404 });
+  const deleted = await saveNodeDeliverableContent(db, { ...deletion, deleteAttachmentId: replaced.attachments![0].id }, owner, ctx);
+  expect(deleted.deliverable).toMatchObject({ attachments: [], lockVersion: 3, contentMarkdown: '' });
+  await expect(save(2)).rejects.toMatchObject({ status: 409 });
+  expect(await save(3)).toMatchObject({ id: first.id, lockVersion: 4, deliverableName: '方案' });
+  expect(rows('rd_node_deliverables')).toHaveLength(1);
+  unregister();
+});
