@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
+import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
+import { computeWorkbenchCapabilities } from '../src/shared/access-control';
 import { act } from 'react-dom/test-utils';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -337,12 +339,29 @@ describe('Client DocRmaPilotPanel & API Client', () => {
     expect(onToast).toHaveBeenCalledWith('已转化为统一研发问题：ISS-2026-001');
   });
 
-  it('switches to Pilot Batches tab, shows FPY trend, and blocks passed_qty > built_qty client-side', async () => {
+  async function renderPilot(role: string) {
     const { api } = makeMockApi();
-
+    const roles = [role];
+    const profile = { userId: '12', roles, ...computeWorkbenchCapabilities(roles, { rolesVerifiedFromDb: true }) };
     await act(async () => {
-      root.render(<DocRmaPilotPanel api={api} initialTab="pilot_batches" />);
+      root.render(
+        <AccessControlProvider initialProfile={profile} skipInitialFetch>
+          <DocRmaPilotPanel api={api} initialTab="pilot_batches" />
+        </AccessControlProvider>,
+      );
     });
+    return api;
+  }
+
+  it('keeps pilot batches readable without create controls for rd_viewer', async () => {
+    await renderPilot('rd_viewer');
+    expect(container.textContent).toContain('EVT-1500-01');
+    expect(container.textContent).not.toContain('新建试制批次');
+    expect(container.querySelector('[data-testid="pilot-batch-create-form"]')).toBeNull();
+  });
+
+  it.each(['rd_builder', 'rd_member'])('shows FPY and creation for %s and blocks passed_qty > built_qty', async (role) => {
+    const api = await renderPilot(role);
 
     expect(container.querySelector('[data-testid="pilot-avg-fpy"]')?.textContent).toBe('92.0%');
     expect(container.querySelector('[data-testid="pilot-yield-trend-card"]')).not.toBeNull();

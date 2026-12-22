@@ -54,6 +54,7 @@ function toPlainRow(row: unknown): Record<string, any> {
 async function resolveTrustedWave2Actor(
   ctx: ActionContext,
   db: Database,
+  operation: 'import' | 'reconcile' = 'reconcile',
 ): Promise<{ userId: string; name: string; roles: string[] }> {
   await hydrateNocoBaseAuthIfNeeded(ctx);
 
@@ -159,7 +160,7 @@ async function resolveTrustedWave2Actor(
     name: baseActor.name,
     roles: resolvedRoles,
   };
-  assertWave2Authenticated(actor);
+  assertWave2Authenticated(actor, operation);
 
   return {
     userId: actor.userId,
@@ -242,11 +243,12 @@ export function createWave2OpsActions(
 
     plmComplianceBulkImport: async (ctx, next) => {
       try {
-        const trusted = await resolveTrustedWave2Actor(ctx, db);
+        const trusted = await resolveTrustedWave2Actor(ctx, db, 'import');
         const actor = assertWave2HasAllowedRole(
           trusted,
           WAVE2_CERT_IMPORT_ALLOWED_ROLES,
           '合规认证证书批量导入',
+          'import',
         );
         const body = getRequestBody(ctx);
         const result = await bulkImportComplianceCerts(db, body, actor);
@@ -259,11 +261,12 @@ export function createWave2OpsActions(
 
     plmAvlBulkImport: async (ctx, next) => {
       try {
-        const trusted = await resolveTrustedWave2Actor(ctx, db);
+        const trusted = await resolveTrustedWave2Actor(ctx, db, 'import');
         const actor = assertWave2HasAllowedRole(
           trusted,
           WAVE2_AVL_IMPORT_ALLOWED_ROLES,
           '采购 AVL 优选清单批量导入',
+          'import',
         );
         const body = getRequestBody(ctx);
         const result = await bulkImportAvlSuppliers(db, body, actor);

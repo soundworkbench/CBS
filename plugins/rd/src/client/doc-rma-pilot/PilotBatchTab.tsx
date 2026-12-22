@@ -1,3 +1,4 @@
+import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { DetailSheet } from '../components/DetailSheet';
 import { Table } from '@soundworkbench/workbench-kit/patterns';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
@@ -6,6 +7,7 @@ import React, { useState } from 'react';
 import { Plus, TrendingUp } from 'lucide-react';
 import {
   calculateFirstPassYield,
+  DOC_RMA_PILOT_WRITE_ROLES,
   PILOT_BATCH_STATUSES,
   PILOT_BATCH_STATUS_LABELS,
   PILOT_PHASE_LABELS,
@@ -64,6 +66,7 @@ export function PilotBatchTab({
   onStatusChange,
   onCreateBatch,
 }: PilotBatchTabProps) {
+  const canWrite = useWorkbenchRoleAccess(DOC_RMA_PILOT_WRITE_ROLES);
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
   const selected = rows.find(item => item.id === selectedId);
   const showBaseline = rows.some(item => item.hw_rev?.trim() || item.fw_version?.trim());
@@ -93,6 +96,7 @@ export function PilotBatchTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setLocalError(null);
     const qtyErr = validatePilotQuantities(parsedPlanned, parsedBuilt, parsedPassed);
     if (qtyErr) {
@@ -236,20 +240,22 @@ export function PilotBatchTab({
               ]}
             />
           </div>
-          <button
-            type="button"
-            style={BTN_PRIMARY_STYLE}
-            onClick={() => {
-              setShowCreate((prev) => !prev);
-              setLocalError(null);
-            }}
-          >
-            <Plus size={13} />
-            {showCreate ? '收起新建' : '新建试制批次'}
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              style={BTN_PRIMARY_STYLE}
+              onClick={() => {
+                setShowCreate((prev) => !prev);
+                setLocalError(null);
+              }}
+            >
+              <Plus size={13} />
+              {showCreate ? '收起新建' : '新建试制批次'}
+            </button>
+          )}
         </div>
 
-        {showCreate && (
+        {canWrite && showCreate && (
           <form
             data-testid="pilot-batch-create-form"
             onSubmit={(e) => void handleSubmit(e)}
@@ -436,7 +442,7 @@ export function PilotBatchTab({
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={showBaseline ? 6 : 5} style={{ ...TD_STYLE, textAlign: 'center', color: TEXT_MUTED }}>
-                  暂无样机试制批次记录，可点击上方「新建试制批次」登记 EVT/DVT/PVT 试制数据。
+                  暂无样机试制批次记录。{canWrite && '可点击上方「新建试制批次」登记 EVT/DVT/PVT 试制数据。'}
                 </td>
               </tr>
             ) : (

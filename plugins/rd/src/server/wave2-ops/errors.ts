@@ -34,24 +34,26 @@ export const WAVE2_RECONCILE_ALLOWED_ROLES = [
   'rd_meegle_sync',
 ] as const;
 
-export const WAVE2_CERT_IMPORT_ALLOWED_ROLES = [
+const QUALITY_IMPORT_ROLES = [
   'root',
   'admin',
   'rd_admin',
+  'rd_builder',
+  'rd_pmo',
   'quality_admin',
-  'qa_lead',
-  'compliance_admin',
   'plm_admin',
 ] as const;
 
+export const WAVE2_CERT_IMPORT_ALLOWED_ROLES = [
+  ...QUALITY_IMPORT_ROLES,
+  'qa_lead',
+  'compliance_admin',
+] as const;
+
 export const WAVE2_AVL_IMPORT_ALLOWED_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
+  ...QUALITY_IMPORT_ROLES,
   'procurement_admin',
   'avl_admin',
-  'quality_admin',
-  'plm_admin',
 ] as const;
 
 const GUEST_ROLE_SET = new Set(['anonymous', 'guest']);
@@ -72,6 +74,7 @@ export function normalizeRoleList(rawRoles: readonly unknown[] | undefined | nul
 
 export function assertWave2Authenticated(
   actor: Wave2AuthenticatedActor | null | undefined,
+  operation: 'import' | 'reconcile' = 'reconcile',
 ): asserts actor is Wave2AuthenticatedActor & { userId: string; roles: string[] } {
   const userId = actor?.userId != null ? String(actor.userId).trim() : '';
   const nameLower = String(actor?.name ?? '').trim().toLowerCase();
@@ -79,13 +82,12 @@ export function assertWave2Authenticated(
   const nonGuestRoles = roles.filter((r) => !GUEST_ROLE_SET.has(r.toLowerCase()));
   const hasOnlyGuestRoles = roles.length > 0 && nonGuestRoles.length === 0;
 
-  if (
-    !userId ||
-    GUEST_ROLE_SET.has(userId.toLowerCase()) ||
-    GUEST_ROLE_SET.has(nameLower) ||
-    hasOnlyGuestRoles
-  ) {
+  if (!userId || GUEST_ROLE_SET.has(userId.toLowerCase()) || GUEST_ROLE_SET.has(nameLower) ||
+      (hasOnlyGuestRoles && operation !== 'import')) {
     throw new Wave2OpsError('UNAUTHORIZED', 401, '请先登录研发工作台有效账号后再执行此操作');
+  }
+  if (hasOnlyGuestRoles) {
+    throw new Wave2OpsError('FORBIDDEN', 403, '当前账号缺少批量导入权限');
   }
 }
 
@@ -93,8 +95,9 @@ export function assertWave2HasAllowedRole(
   actor: Wave2AuthenticatedActor | null | undefined,
   allowedRoles: readonly string[],
   actionLabel: string,
+  operation: 'import' | 'reconcile' = 'reconcile',
 ): { userId: string; name: string; roles: string[] } {
-  assertWave2Authenticated(actor);
+  assertWave2Authenticated(actor, operation);
   const roles = normalizeRoleList(actor.roles).filter(
     (r) => !GUEST_ROLE_SET.has(r.toLowerCase()),
   );
