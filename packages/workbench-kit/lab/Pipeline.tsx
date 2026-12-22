@@ -1,13 +1,13 @@
 import * as React from 'react'
 import { LabQuery, SampleHeader } from './Sample'
-import { Button, DetailDrawer, Input, StatusPill, Textarea } from '../src/patterns'
+import { Button, DetailDrawer, Input, StatusPill } from '../src/patterns'
 import {
-  AttachmentList, FormField, FormSection, FormSummaryAlert, PropertyGrid, RecordDetailLayout,
+  ActivityComposer, AudioSummaryCard, type ActivityEntry, AttachmentList, FormField, FormSection,
+  FormSummaryAlert, PropertyGrid, RecordDetailLayout,
   RelatedRecordsSection, RelativeAgeIndicator, SignoffChecklist, StageKanbanBoard,
   StageStepper, TimelineList, type AttachmentItem, type FormSummaryError, type RecordCardProps,
   type SignoffChecklistItem, type TimelineItem,
 } from '../src/records'
-import { AlertTriangle, MessageSquarePlus, Pencil } from '../src/shared-icons'
 import { AttachmentEditor } from './AttachmentEditor'
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader,
@@ -208,17 +208,9 @@ function ReviewSignoff({ checks, setChecks }: {
   </div>
 }
 
-const quickActions = [
-  { label: '记跟进', kind: '跟进记录', icon: MessageSquarePlus },
-  { label: '记通话', kind: '通话纪要', icon: Pencil },
-  { label: '提卡点', kind: '跨部门卡点', icon: AlertTriangle },
-] as const
-type EntryKind = typeof quickActions[number]['kind']
-type Interaction = TimelineItem & { kind: EntryKind | '字段变更' }
+type Interaction = TimelineItem & { kind: ActivityEntry['kind'] | '字段变更' }
 
 const furnaceHistory: Interaction[] = [
-  { id: 'call', kind: '通话纪要', actor: '热工组', role: '通话纪要', status: 'info', time: '06-15 10:40',
-    detail: '项目戊确认现场预计 6 月 24 日通电。双方约定下午复核安装窗口。' },
   { id: 'follow', kind: '跟进记录', actor: '销售组', status: 'comment', time: '06-14 16:20',
     detail: '已发送双通道红外测温方案，附炉壁开孔图和探头冷却要求。' },
   { id: 'blocker', kind: '跨部门卡点', actor: '交付组', role: '跨部门卡点', status: 'rejected', time: '06-05 14:30',
@@ -235,15 +227,22 @@ function OpportunityDetail({ item, stage, entries, onAdd, onBack }: {
   onBack(): void
 }) {
   const [filter, setFilter] = React.useState('全部')
-  const [kind, setKind] = React.useState<EntryKind>('跟进记录')
-  const [draft, setDraft] = React.useState('')
-  const editor = React.useRef<HTMLTextAreaElement>(null)
+  const [completed, setCompleted] = React.useState<Record<string, boolean>>({})
   const furnace = item.code === 'OP-205'
   const events: Interaction[] = activity(item).map(event => ({ ...event, kind: '跟进记录' }))
-  if (furnace) events.push(...furnaceHistory)
+  if (furnace) events.push({
+    id: 'call', kind: '通话纪要', actor: '热工组', role: '客户通话', status: 'info', time: '06-15 10:40',
+    detail: <AudioSummaryCard durationSeconds={258}
+      points={['客户确认现场预计 6 月 24 日通电，安装须在通电测试后进行。', '双方确认采用双通道红外探头，冷却水接口尺寸待复核。']}
+      actions={[
+        { id: 'schedule', label: '下午复核安装窗口', checked: !!completed.schedule },
+        { id: 'drawing', label: '发送探头接口图', checked: !!completed.drawing },
+      ]}
+      onActionChange={(id, checked) => setCompleted(previous => ({ ...previous, [id]: checked }))} />,
+  }, ...furnaceHistory)
   const history = [...entries, ...events.sort((a, b) => b.time.localeCompare(a.time))]
   const { contact, closeDate, daysInStage } = item.metaStrip ?? {}
-  const tabs = ['全部', '跟进记录', '通话纪要', '字段变更', '跨部门卡点'].map(label => {
+  const tabs = ['全部', '跟进记录', '通话纪要', '任务', '字段变更', '跨部门卡点'].map(label => {
     const filtered = history.filter(event => label === '全部' || event.kind === label)
     return {
       id: label, label, count: filtered.length,
@@ -255,11 +254,6 @@ function OpportunityDetail({ item, stage, entries, onAdd, onBack }: {
   return <RecordDetailLayout code={item.code} title={item.title} subtitle={item.account}
     onBack={onBack} backLabel="返回看板" metric={total([item])}
     status={<StatusPill tone={stage.tone}>{stage.title}</StatusPill>}
-    actions={quickActions.map(({ label, kind: next, icon: Icon }) =>
-      <Button key={next} variant="outline" size="sm" aria-pressed={kind === next}
-        onClick={() => { setKind(next); editor.current?.focus() }}>
-        <Icon size={14} aria-hidden />{label}
-      </Button>)}
     properties={[{ id: 'base', title: '基础属性', content: <PropertyGrid columns={1} items={[
       { label: '负责小组', value: item.team },
       { label: '联系人', value: contact },
@@ -269,20 +263,10 @@ function OpportunityDetail({ item, stage, entries, onAdd, onBack }: {
       { label: '下次跟进', value: item.nextActivity?.label, emptyText: '未安排跟进' },
     ]} /> }]}
     tabs={tabs} activeTab={filter} onTabChange={setFilter}
-    composer={<form className="lab-entry" onSubmit={event => {
-      event.preventDefault()
-      if (!draft.trim()) return
-      onAdd({ id: `entry-${entries.length}`, kind, role: kind, actor: item.team,
-        status: kind === '跟进记录' ? 'comment' : 'info', detail: draft.trim(),
-        time: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) })
-      setDraft('')
+    composer={<ActivityComposer actor={item.team} onSubmit={entry => {
+      onAdd(entry)
       setFilter('全部')
-    }}>
-      <Textarea ref={editor} name="activity" autoComplete="off" aria-label={kind} rows={2}
-        maxLength={500} value={draft} onChange={event => setDraft(event.target.value)}
-        placeholder={`为${item.code} 添加${kind}…`} />
-      <Button size="sm" type="submit" disabled={!draft.trim()}>保存{kind}</Button>
-    </form>}
+    }} />}
     alertCount={furnace ? 1 : 0}
     related={<>
       {furnace && <details open className="lab-payment">

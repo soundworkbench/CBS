@@ -33,6 +33,8 @@ export * from './field-diff'
 export * from './signoff-checklist'
 export * from './inline-editable-table'
 export * from './record-detail-layout'
+export * from './saved-views-bar'
+export * from './activity-composer'
 export * from './inline-quick-edit'
 
 /* -------------------------------------------------------------------------- */
