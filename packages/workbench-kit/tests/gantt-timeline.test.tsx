@@ -241,3 +241,122 @@ it.each([
   expect(screen.queryByRole('button')).toBeNull()
   expect(slot('today')).toBeNull()
 })
+
+const parallel = { ...task, id: 'parallel', title: '核对清单', end: '2026-01-04' }
+const linked = {
+  ...props,
+  items: [task, parallel, { ...milestone, dependsOn: [task.id, parallel.id] }],
+  dependencies: [{ fromId: task.id, toId: milestone.id }],
+}
+const links = () => Array.from(document.querySelectorAll<SVGPathElement>('[data-slot="gantt-dependency"]'))
+const toggleLinks = () => screen.getByRole('switch', { name: '依赖线' })
+const togglePath = () => screen.getByRole('switch', { name: '关键路径' })
+
+it('omits both controls and SVG until at least one dependency resolves', () => {
+  const { rerender } = render(<GanttTimeline {...props} />)
+  expect(screen.queryByRole('switch')).toBeNull()
+  rerender(<GanttTimeline {...props} dependencies={[{ fromId: task.id, toId: 'unknown' }]} />)
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(slot('dependencies')).toBeNull()
+})
+
+it('toggles links independently of critical bars, milestones and legend', async () => {
+  const user = userEvent.setup()
+  render(<GanttTimeline {...linked} />)
+  expect(toggleLinks().getAttribute('aria-checked')).toBe('true')
+  expect(togglePath().getAttribute('aria-checked')).toBe('false')
+  expect(slot('dependencies').getAttribute('aria-hidden')).toBe('true')
+  expect(slot('dependencies').getAttribute('pointer-events')).toBe('none')
+  expect(links()).toHaveLength(2)
+  expect(slot('bar').dataset.critical).toBeUndefined()
+  await user.click(togglePath())
+  expect(togglePath().getAttribute('aria-checked')).toBe('true')
+  expect(slot('bar').dataset.critical).toBe('true')
+  expect(slot('milestone').dataset.critical).toBe('true')
+  expect(screen.getByRole('button', { name: /核对清单/ }).querySelector('[data-critical="false"]')).toBeTruthy()
+  expect(links().map(link => link.dataset.critical)).toEqual(['true', 'false'])
+  const legend = screen.getByRole('list', { name: '排期图例' })
+  expect(legend.textContent).toContain('关键路径')
+  await user.click(toggleLinks())
+  expect(slot('dependencies')).toBeNull()
+  expect(slot('bar').dataset.critical).toBe('true')
+  await user.click(toggleLinks())
+  await user.click(togglePath())
+  expect(links()).toHaveLength(2)
+  expect(slot('milestone').dataset.critical).toBeUndefined()
+  expect(legend.textContent).not.toContain('关键路径')
+})
+
+it('leaves controlled switches to the caller and honors an external path', () => {
+  const changes = { onShowDependenciesChange: vi.fn(), onShowCriticalPathChange: vi.fn() }
+  const { rerender } = render(<GanttTimeline {...linked} {...changes} showDependencies={false} showCriticalPath={false} />)
+  fireEvent.click(toggleLinks())
+  fireEvent.click(togglePath())
+  expect(changes.onShowDependenciesChange).toHaveBeenCalledWith(true)
+  expect(changes.onShowCriticalPathChange).toHaveBeenCalledWith(true)
+  expect(links()).toHaveLength(0)
+  expect(slot('bar').dataset.critical).toBeUndefined()
+  rerender(<GanttTimeline {...linked} showDependencies showCriticalPath criticalPathIds={[parallel.id, milestone.id]} />)
+  expect(links().map(link => link.dataset.critical)).toEqual(['false', 'true'])
+  expect(slot('bar').dataset.critical).toBe('false')
+  expect(slot('milestone').dataset.critical).toBe('true')
+})
+
+it('emphasizes adjacent links on hover and keeps the selected task highlighted', () => {
+  render(<GanttTimeline {...linked} />)
+  const row = screen.getByRole('button', { name: /绘制图纸/ })
+  const active = () => links().filter(link => link.dataset.active)
+  fireEvent.mouseEnter(row)
+  expect(active().map(link => link.dataset.from)).toEqual([task.id])
+  fireEvent.mouseLeave(row)
+  expect(active()).toHaveLength(0)
+  fireEvent.click(slot('milestone'))
+  expect(active()).toHaveLength(2)
+})
+
+it('recomputes link geometry on zoom and removes links with either endpoint hidden', () => {
+  const { rerender } = render(<GanttTimeline {...linked} />)
+  const geometry = () => links()[0]!.getAttribute('d')
+  const month = geometry()
+  fireEvent.click(screen.getByRole('tab', { name: '季' }))
+  const quarter = geometry()
+  fireEvent.click(screen.getByRole('tab', { name: '周' }))
+  expect(new Set([month, quarter, geometry()]).size).toBe(3)
+  const design = screen.getByRole('button', { name: /工程图/ })
+  const review = screen.getByRole('button', { name: /审核/ })
+  for (const group of [design, review]) {
+    fireEvent.click(group)
+    expect(links()).toHaveLength(0)
+    fireEvent.click(group)
+    expect(links()).toHaveLength(2)
+  }
+  rerender(<GanttTimeline {...linked} rangeEnd="2026-01-31" />)
+  expect(links()).toHaveLength(0)
+})
+
+it('keeps cyclic links inspectable and explains why automatic highlighting is unavailable', () => {
+  render(<GanttTimeline {...linked} showCriticalPath dependencies={[{ fromId: milestone.id, toId: task.id }]} />)
+  expect(links()).toHaveLength(3)
+  expect(togglePath().hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('status').textContent).toContain('循环依赖')
+  expect(slot('bar').dataset.critical).toBeUndefined()
+})
+
+it('aligns arrow tips to measured row centers including responsive row heights', () => {
+  const measure = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.ganttId === task.id) return new DOMRect(0, 70, 1000, 60)
+    if (this.dataset.ganttId === milestone.id) return new DOMRect(0, 160, 1000, 44)
+    return new DOMRect()
+  })
+  try {
+    render(<GanttTimeline {...props} scale="week" dependencies={[
+      { fromId: task.id, toId: milestone.id },
+      { fromId: milestone.id, toId: task.id, type: 'SS' },
+    ]} />)
+    const [down, up] = links().map(link => link.getAttribute('d'))
+    expect(down).toMatch(/^M 475 109 .*Q .* V 171 m /)
+    expect(up).toMatch(/^M 504 173 .*Q .* V 111 m /)
+  } finally {
+    measure.mockRestore()
+  }
+})

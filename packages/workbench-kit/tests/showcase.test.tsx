@@ -46,6 +46,15 @@ it('renders the lazy entry and all four pages without errors', async () => {
   expect(screen.getByRole('region', { name: '商务与技术评审签核' })).toBeTruthy()
   choose('业务样板', '驾驶舱与甘特图')
   expect(screen.getByRole('region', { name: /产品研发与交付路线图/ })).toBeTruthy()
+  const roadmap = screen.getByRole('region', { name: /产品研发与交付路线图/ })
+  expect(roadmap.querySelectorAll('[data-slot="gantt-dependency"]')).toHaveLength(7)
+  fireEvent.click(within(roadmap).getByRole('switch', { name: '关键路径' }))
+  expect(roadmap.querySelectorAll('.sw-rc-gantt-lane [data-critical="true"]')).toHaveLength(5)
+  expect(roadmap.querySelectorAll('path[data-critical="true"]')).toHaveLength(4)
+  for (const title of ['首台样机装调', '关键器件备料']) {
+    const row = within(roadmap).getByRole('button', { name: new RegExp(title) })
+    expect(row.querySelector('[data-critical="false"]')).toBeTruthy()
+  }
   choose('业务样板', '项目台账与卡片')
   expect(screen.getByRole('searchbox', { name: '搜索项目' })).toBeTruthy()
 

@@ -139,7 +139,7 @@ const roadmap: GanttItem[] = [
   { id: 'test', groupId: 'prototype', code: 'RD-04', title: '温漂与精度测试', owner: '测试组',
     start: '2026-03-23', end: '2026-04-23', progress: 100, tone: 'success', statusLabel: '已完成',
     summary: '复核高低温循环下的测量偏差，更新补偿参数。' },
-  { id: 'verify', groupId: 'prototype', code: 'M-02', title: '样机验证', owner: '质量组',
+  { id: 'verify', dependsOn: ['assembly', 'test'], groupId: 'prototype', code: 'M-02', title: '样机验证', owner: '质量组',
     start: '2026-04-24', end: '2026-04-24', kind: 'milestone', tone: 'success', statusLabel: '已通过',
     summary: '样机达到精度要求，批准首批试产。' },
   { id: 'parts', groupId: 'delivery', code: 'DL-01', title: '关键器件备料', owner: '供应组',
@@ -148,7 +148,7 @@ const roadmap: GanttItem[] = [
   { id: 'pilot', groupId: 'delivery', code: 'DL-02', title: '小批试产与校准', owner: '制造组',
     start: '2026-05-18', end: '2026-06-17', progress: 67, tone: 'info', statusLabel: '进行中',
     summary: '分批装配并逐台校准，已有 8 台通过出厂测试。' },
-  { id: 'review', groupId: 'delivery', code: 'M-03', title: '试产评审', owner: '评审组',
+  { id: 'review', dependsOn: ['parts', 'pilot'], groupId: 'delivery', code: 'M-03', title: '试产评审', owner: '评审组',
     start: '2026-06-18', end: '2026-06-18', kind: 'milestone', tone: 'info', statusLabel: '待评审',
     summary: '核对首批良率、装配工时和校准记录，确认放行条件。' },
   { id: 'ship', groupId: 'delivery', code: 'DL-03', title: '首批交付', owner: '交付组',
@@ -165,6 +165,12 @@ const roadmap: GanttItem[] = [
     summary: '核对精度复测报告与现场反馈，确认升级版本。' },
 ]
 
+const roadmapDependencies = [
+  { fromId: 'verify', toId: 'parts', lagDays: 3 },
+  { fromId: 'verify', toId: 'pilot', lagDays: 24 },
+  { fromId: 'review', toId: 'ship', lagDays: 1 },
+]
+
 function DeliveryRoadmap() {
   const lab = React.useContext(LabQuery)
   const [selected, setSelected] = React.useState<GanttItem | null>(null)
@@ -179,7 +185,8 @@ function DeliveryRoadmap() {
     <GanttTimeline title="2026 全年产品研发与交付路线图"
       description="光学测量仪 · 左右拖动时间轴，点击任务或里程碑查看详情"
       rangeStart="2026-01-01" rangeEnd="2026-12-31" today="2026-06-08"
-      groups={phases} items={roadmap} selectedItemId={selected?.id ?? null} onSelectItem={setSelected} />
+      groups={phases} items={roadmap} dependencies={roadmapDependencies}
+      selectedItemId={selected?.id ?? null} onSelectItem={setSelected} />
     {selected && <DetailDrawer open onOpenChange={open => { if (!open) setSelected(null) }}
       title={selected.title} code={selected.code} status={selected.statusLabel}
       description={[selected.owner, selected.start === selected.end ? selected.start : `${selected.start} 至 ${selected.end}`,

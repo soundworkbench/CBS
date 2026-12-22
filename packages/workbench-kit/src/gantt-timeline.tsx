@@ -1,6 +1,9 @@
 import * as React from 'react'
 import { ChevronRight } from 'lucide-react'
-import { Button, DataCard, EmptyState, StatusPill, WorkbenchTabs } from './patterns'
+import { Button, DataCard, EmptyState, StatusPill, Switch, WorkbenchTabs } from './patterns'
+import { computeCriticalPath, day, dayMs, type GanttDependency } from './gantt-cpm'
+
+export { computeCriticalPath, type GanttDependency, type GanttDependencyType } from './gantt-cpm'
 
 export type GanttScale = 'month' | 'quarter' | 'week'
 
@@ -24,6 +27,8 @@ export interface GanttItem {
   tone?: 'neutral' | 'info' | 'success' | 'warning' | 'danger'
   statusLabel?: string
   summary?: string
+  /** Finish-to-start predecessors with no lag. */
+  dependsOn?: readonly string[]
 }
 
 export interface GanttTimelineProps {
@@ -37,6 +42,13 @@ export interface GanttTimelineProps {
   onScaleChange?: (scale: GanttScale) => void
   groups?: readonly GanttGroup[]
   items: readonly GanttItem[]
+  dependencies?: readonly GanttDependency[]
+  /** Override automatic CPM membership, including links between these tasks. */
+  criticalPathIds?: readonly string[] | ReadonlySet<string>
+  showDependencies?: boolean
+  onShowDependenciesChange?: (show: boolean) => void
+  showCriticalPath?: boolean
+  onShowCriticalPathChange?: (show: boolean) => void
   /** Prefix row titles with item codes. Codes remain in tooltips and accessible names. */
   showCode?: boolean
   selectedItemId?: string | null
@@ -52,13 +64,7 @@ const legend = [
 const pillTones = { neutral: 'neutral', info: 'info', success: 'ok', warning: 'warn', danger: 'danger' } as const
 
 // Use UTC day indices throughout. Both the axis and the bars use half-open intervals.
-const dayMs = 86_400_000
 const pixelsPerDay = { week: 16, month: 5.2, quarter: 2.2 }
-function day(iso: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return NaN
-  const date = new Date(iso)
-  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(iso) ? date.getTime() / dayMs : NaN
-}
 
 // Pad only the calendar. The requested range still clips tasks and progress.
 function calendar(start: number, until: number, scale: GanttScale) {
@@ -115,7 +121,9 @@ function placeItem(item: GanttItem, from: number, until: number, axis: ReturnTyp
 type Entry = NonNullable<ReturnType<typeof placeItem>>
 const percent = (value: number) => `${value * 100}%`
 
-function GanttRow({ entry, showCode, selected, select }: {
+function GanttRow({ entry, showCode, selected, select, critical, onHover }: {
+  critical?: boolean
+  onHover?: (id?: string) => void
   entry: Entry
   showCode: boolean
   selected: boolean
@@ -124,13 +132,14 @@ function GanttRow({ entry, showCode, selected, select }: {
   const { item, milestone, left, width, fill, dates, label } = entry
   const tone = item.tone ?? 'info'
   const name = [item.code, milestone && '里程碑', item.title, item.owner, item.statusLabel, dates,
-    !milestone && item.progress != null && label].filter(Boolean).join('，')
+    !milestone && item.progress != null && label, critical && '关键路径'].filter(Boolean).join('，')
   const before = milestone ? left > 0.5 : left + width > 0.8 && left > 0.25
   const inside = !before && left + width > 0.8
   const anchor = before ? left : left + width
 
   return (
     <button type="button" className="sw-rc-gantt-row" aria-pressed={selected} onClick={select}
+      onMouseEnter={onHover && (() => onHover(item.id))} onMouseLeave={onHover && (() => onHover())}
       data-tone={tone} aria-label={name} title={item.summary ? `${name} · ${item.summary}` : name}>
       <span className="sw-rc-gantt-fixed">
         {showCode && item.code && <code translate="no">{item.code}</code>}
@@ -138,11 +147,11 @@ function GanttRow({ entry, showCode, selected, select }: {
         {item.owner && <span className="sw-rc-gantt-owner">{item.owner}</span>}
         {item.statusLabel && <StatusPill tone={pillTones[tone]}>{item.statusLabel}</StatusPill>}
       </span>
-      <span className="sw-rc-gantt-lane" aria-hidden="true">
+      <span className="sw-rc-gantt-lane" data-gantt-id={item.id} aria-hidden="true">
         {milestone ? (
-          <span data-slot="gantt-milestone" style={{ '--sw-gantt-date': percent(left) } as React.CSSProperties} />
+          <span data-slot="gantt-milestone" data-critical={critical} style={{ '--sw-gantt-date': percent(left) } as React.CSSProperties} />
         ) : (
-          <span data-slot="gantt-bar" style={{ left: percent(left), width: percent(width) }}>
+          <span data-slot="gantt-bar" data-critical={critical} style={{ left: percent(left), width: percent(width) }}>
             <span data-slot="gantt-progress" style={{ width: percent(fill) }} />
           </span>
         )}
@@ -154,6 +163,82 @@ function GanttRow({ entry, showCode, selected, select }: {
       </span>
     </button>
   )
+}
+
+// Enter from above or below so that the date and progress labels stay clear.
+function port(entry: Entry, finish: boolean, width: number) {
+  const left = entry.left * width
+  if (entry.milestone) return Math.max(10, Math.min(width - 10, left))
+  const span = entry.width * width
+  const inset = Math.min(span / 2, 5)
+  return left + (finish ? span - inset : inset)
+}
+
+function connector(x1: number, y1: number, x2: number, y2: number) {
+  const dy = y2 >= y1 ? 1 : -1
+  const dx = Math.sign(x2 - x1)
+  const start = y1 + dy * 9
+  const end = y2 - dy * 11
+  const turn = y1 + dy * Math.min(22, Math.abs(y2 - y1) / 2)
+  const r = Math.min(5, Math.abs(x2 - x1) / 2)
+  return [
+    `M ${x1} ${start} V ${turn - dy * r} Q ${x1} ${turn} ${x1 + dx * r} ${turn}`,
+    `H ${x2 - dx * r} Q ${x2} ${turn} ${x2} ${turn + dy * r} V ${end}`,
+    `m -3 ${-4 * dy} l 3 ${4 * dy} 3 ${-4 * dy}`,
+  ].join(' ')
+}
+
+type Schedule = ReturnType<typeof computeCriticalPath>
+const useBoardLayout = typeof window === 'undefined' ? React.useEffect : React.useLayoutEffect
+
+function DependencyLayer({ edges, visible, width, hovered, selected, criticalEdges }: {
+  edges: Schedule['edges']
+  visible: ReadonlyMap<string, Entry>
+  width: number
+  hovered?: string
+  selected?: string | null
+  criticalEdges?: ReadonlySet<string>
+}) {
+  const layer = React.useRef<SVGSVGElement>(null)
+  const [centers, setCenters] = React.useState(new Map<string, number>())
+
+  // Responsive titles, owners and group headings can all change row heights.
+  // Measure in the board's coordinates so horizontal panning needs no updates.
+  useBoardLayout(() => {
+    const svg = layer.current!
+    const board = svg.parentElement!
+    const lanes = board.querySelectorAll<HTMLElement>('.sw-rc-gantt-lane')
+    function measure() {
+      const top = svg.getBoundingClientRect().top
+      const next = new Map<string, number>()
+      for (const lane of lanes) {
+        const rect = lane.getBoundingClientRect()
+        next.set(lane.dataset.ganttId!, rect.top - top + rect.height / 2)
+      }
+      setCenters(next)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    for (const child of board.children) if (child !== svg) observer.observe(child)
+    return () => observer.disconnect()
+  }, [visible])
+
+  return <svg ref={layer} className="sw-rc-gantt-links" data-slot="gantt-dependencies" width={width}
+    height="100%" aria-hidden="true" pointerEvents="none" fill="none" stroke="currentColor"
+    strokeLinecap="round" strokeLinejoin="round">
+    {edges.map(({ fromId, toId, key, type }) => {
+      const from = visible.get(fromId)
+      const to = visible.get(toId)
+      const y1 = centers.get(fromId)
+      const y2 = centers.get(toId)
+      if (!from || !to || y1 == null || y2 == null || fromId === toId) return null
+      const active = fromId === hovered || toId === hovered || fromId === selected || toId === selected
+      return <path key={key} data-slot="gantt-dependency" data-from={fromId} data-to={toId}
+        data-critical={criticalEdges?.has(key)} data-active={active || undefined}
+        d={connector(port(from, type[0] === 'F', width), y1, port(to, type[1] === 'F', width), y2)} />
+    })}
+  </svg>
 }
 
 function useTimelinePan() {
@@ -202,11 +287,34 @@ function useTimelinePan() {
   }
 }
 
+const noGroups: readonly GanttGroup[] = []
+
+function placeRows(items: readonly GanttItem[], groups: readonly GanttGroup[], start: number, until: number,
+  axis: ReturnType<typeof calendar>, collapsed: ReadonlySet<string>) {
+  const buckets = new Map(groups.map(group => [group.id, [] as Entry[]]))
+  const ungrouped: Entry[] = []
+  const visible = new Map<string, Entry>()
+  for (const item of items) {
+    const entry = start < until && placeItem(item, start, until, axis)
+    if (!entry) continue
+    const bucket = item.groupId == null ? undefined : buckets.get(item.groupId)
+    if (bucket) bucket.push(entry)
+    else ungrouped.push(entry)
+    if (!bucket || !collapsed.has(item.groupId!)) visible.set(item.id, entry)
+  }
+  const visibleGroups = groups.filter(group => buckets.get(group.id)!.length)
+  return { buckets, ungrouped, visibleGroups, visible }
+}
+
 export function GanttTimeline({
-  title, description, items, groups = [], rangeStart, rangeEnd, today,
+  title, description, items, groups = noGroups, rangeStart, rangeEnd, today,
+  dependencies, criticalPathIds, showDependencies, onShowDependenciesChange, showCriticalPath, onShowCriticalPathChange,
   scale, onScaleChange, showCode = false, selectedItemId, onSelectItem,
 }: GanttTimelineProps) {
   const [localScale, setLocalScale] = React.useState<GanttScale>('month')
+  const [localLinks, setLocalLinks] = React.useState(true)
+  const [localCritical, setLocalCritical] = React.useState(false)
+  const [hovered, setHovered] = React.useState<string>()
   const [selection, setSelection] = React.useState<string>()
   const [collapsed, setCollapsed] = React.useState<Set<string>>(() => new Set())
   const activeScale = scale ?? localScale
@@ -216,22 +324,27 @@ export function GanttTimeline({
   const selected = selectedItemId === undefined ? selection : selectedItemId
   const start = day(rangeStart)
   const until = day(rangeEnd) + 1
-  const axis = calendar(start, until, activeScale)
+  const axis = React.useMemo(() => calendar(start, until, activeScale), [start, until, activeScale])
   const days = axis.until - axis.start
   const density = pixelsPerDay[activeScale]
   const current = today ? day(today) : NaN
   const showToday = current >= start && current < until
   const todayOffset = current - axis.start + 0.5
-  const buckets = new Map(groups.map(group => [group.id, [] as Entry[]]))
-  const ungrouped: Entry[] = []
-  for (const item of items) {
-    const entry = start < until && placeItem(item, start, until, axis)
-    if (!entry) continue
-    const bucket = item.groupId == null ? undefined : buckets.get(item.groupId)
-    if (bucket) bucket.push(entry)
-    else ungrouped.push(entry)
-  }
-  const visibleGroups = groups.filter(group => buckets.get(group.id)!.length)
+  const { buckets, ungrouped, visibleGroups, visible } = React.useMemo(
+    () => placeRows(items, groups, start, until, axis, collapsed), [items, groups, start, until, axis, collapsed])
+  const path = React.useMemo(() => dependencies?.length || items.some(item => item.dependsOn?.length)
+    ? computeCriticalPath(items, dependencies) : undefined, [items, dependencies])
+  const hasLinks = Boolean(path?.edges.length)
+  const linksOn = showDependencies ?? localLinks
+  const override = React.useMemo(() => criticalPathIds && new Set(criticalPathIds), [criticalPathIds])
+  const cyclic = path?.hasCycle && !override
+  const critical = (showCriticalPath ?? localCritical) && !cyclic
+    ? override ?? (hasLinks ? path?.criticalNodeIds : undefined) : undefined
+  const criticalEdges = React.useMemo(() => {
+    if (!critical || !path) return undefined
+    if (!override) return path.criticalEdgeKeys
+    return new Set(path.edges.filter(edge => override.has(edge.fromId) && override.has(edge.toId)).map(edge => edge.key))
+  }, [critical, path, override])
   const empty = !visibleGroups.length && !ungrouped.length
   const ticks = empty ? [] : periods(axis.start, axis.until, activeScale)
 
@@ -254,6 +367,7 @@ export function GanttTimeline({
 
   function row(entry: Entry) {
     return <GanttRow key={entry.item.id} entry={entry} showCode={showCode} selected={entry.item.id === selected}
+      critical={critical?.has(entry.item.id)} onHover={hasLinks && linksOn ? setHovered : undefined}
       select={() => {
         if (selectedItemId === undefined) setSelection(entry.item.id)
         onSelectItem?.(entry.item)
@@ -269,7 +383,19 @@ export function GanttTimeline({
       actions={empty ? undefined : <>
         <ul className="sw-rc-gantt-legend" aria-label="排期图例">
           {legend.map(([tone, text]) => <li key={tone} data-tone={tone}>{text}</li>)}
+          {critical?.size ? <li data-tone="danger">关键路径</li> : null}
         </ul>
+        {hasLinks && <div className="sw-rc-gantt-options">
+          <label><Switch checked={linksOn} onCheckedChange={value => {
+            if (showDependencies === undefined) setLocalLinks(value)
+            onShowDependenciesChange?.(value)
+          }} />依赖线</label>
+          <label><Switch checked={Boolean(critical)} disabled={cyclic} onCheckedChange={value => {
+            if (showCriticalPath === undefined) setLocalCritical(value)
+            onShowCriticalPathChange?.(value)
+          }} />关键路径</label>
+          {cyclic && <span role="status">存在循环依赖，无法计算关键路径</span>}
+        </div>}
         {showToday && <Button variant="ghost" size="sm" onClick={centerToday}>回到今日</Button>}
         <WorkbenchTabs<GanttScale> label="时间尺度" items={scales} value={activeScale}
           onChange={value => {
@@ -312,6 +438,8 @@ export function GanttTimeline({
             <div className="sw-rc-gantt-guides">
               {ticks.slice(1).map(tick => <i key={tick.start} style={{ left: percent((tick.start - axis.start) / days) }} />)}
             </div>
+            {path && hasLinks && linksOn && <DependencyLayer edges={path.edges} visible={visible}
+              width={days * density} hovered={hovered} selected={selected} criticalEdges={criticalEdges} />}
           </div>
         </div>
       )}
