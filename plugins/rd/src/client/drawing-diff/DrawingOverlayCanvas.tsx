@@ -71,6 +71,11 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
   const [swipePercent, setSwipePercent] = useState<number>(50);
   const [zoomPercent, setZoomPercent] = useState<number>(100);
   const [activeSurface, setActiveSurface] = useState<'canvas' | 'structured_diff'>('canvas');
+  const [keyboardCursor, setKeyboardCursor] = useState<{ x_ratio: number; y_ratio: number }>({
+    x_ratio: 0.5,
+    y_ratio: 0.5,
+  });
+  const [stageFocused, setStageFocused] = useState<boolean>(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
   const effectiveBaseUrl = baseImageUrl ?? null;
@@ -96,7 +101,32 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
     const rawY = rect.height > 0 ? (event.clientY - rect.top) / height : 0.5;
     const x_ratio = Math.round(Math.max(0, Math.min(1, rawX)) * 1000) / 1000;
     const y_ratio = Math.round(Math.max(0, Math.min(1, rawY)) * 1000) / 1000;
+    setKeyboardCursor({ x_ratio, y_ratio });
     onCanvasClick({ x_ratio, y_ratio, page_number: pageNumber });
+  };
+
+  const handleStageKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!onCanvasClick) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-markup-pin="true"]')) return;
+    const step = event.shiftKey ? 0.01 : 0.05;
+    const clampRatio = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setKeyboardCursor((c) => ({ ...c, x_ratio: clampRatio(c.x_ratio - step) }));
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setKeyboardCursor((c) => ({ ...c, x_ratio: clampRatio(c.x_ratio + step) }));
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setKeyboardCursor((c) => ({ ...c, y_ratio: clampRatio(c.y_ratio - step) }));
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setKeyboardCursor((c) => ({ ...c, y_ratio: clampRatio(c.y_ratio + step) }));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onCanvasClick({ x_ratio: keyboardCursor.x_ratio, y_ratio: keyboardCursor.y_ratio, page_number: pageNumber });
+    }
   };
 
   const showBaseLayer = viewMode !== 'compare_only';
@@ -309,7 +339,21 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
           <div
             ref={stageRef}
             data-testid="drawing-canvas-stage"
+            tabIndex={onCanvasClick ? 0 : undefined}
+            role={onCanvasClick ? 'application' : undefined}
+            aria-label={
+              onCanvasClick
+                ? '图纸比对画布，使用方向键移动十字光标并按回车或空格落点创建批注'
+                : undefined
+            }
             onClick={handleStageClick}
+            onKeyDown={handleStageKeyDown}
+            onFocus={(e) => {
+              if (e.target === e.currentTarget) setStageFocused(true);
+            }}
+            onBlur={(e) => {
+              if (e.target === e.currentTarget) setStageFocused(false);
+            }}
             style={{
               position: 'relative',
               width: `${zoomPercent}%`,
@@ -422,6 +466,25 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
               );
             })}
 
+            {stageFocused && onCanvasClick && (
+              <div
+                data-testid="keyboard-anchor-crosshair"
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: `${keyboardCursor.x_ratio * 100}%`,
+                  top: `${keyboardCursor.y_ratio * 100}%`,
+                  transform: 'translate(-50%, -50%)',
+                  width: 20,
+                  height: 20,
+                  borderRadius: '50%',
+                  border: '2px solid var(--primary)',
+                  boxShadow: '0 0 0 2px var(--card)',
+                  pointerEvents: 'none',
+                }}
+              />
+            )}
+
             {draftAnchor && draftAnchor.page_number === pageNumber && (
               <div
                 data-testid="draft-anchor-pin"
@@ -451,12 +514,20 @@ export const DrawingOverlayCanvas: React.FC<DrawingOverlayCanvasProps> = ({
               justifyContent: 'space-between',
             }}
           >
-            <span>提示：点击画布任意坐标即可落点创建审图批注锚点</span>
-            {draftAnchor && (
+            <span>提示：点击画布或聚焦画布后按方向键+回车即可落点创建审图批注锚点</span>
+            {draftAnchor ? (
               <span data-testid="draft-anchor-coords">
                 已选落点：P{draftAnchor.page_number} ({formatCoordPercent(draftAnchor.x_ratio)},{' '}
                 {formatCoordPercent(draftAnchor.y_ratio)})
               </span>
+            ) : (
+              stageFocused &&
+              onCanvasClick && (
+                <span data-testid="keyboard-cursor-coords">
+                  光标位置：P{pageNumber} ({formatCoordPercent(keyboardCursor.x_ratio)},{' '}
+                  {formatCoordPercent(keyboardCursor.y_ratio)})
+                </span>
+              )
             )}
           </div>
         </div>

@@ -1,148 +1,24 @@
 import { PartSpecBatchBar } from './PartSpecBatchBar';
 import { useVisibleColumns } from '../ui/tableFilters';
-import { StatusPill, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
-import { EbomLevel } from '../ui/EbomTree';
+import {
+  Button,
+  StatusPill,
+  WorkbenchFacetedFilter,
+  WorkbenchFacetFilterBar,
+  type WorkbenchColumn,
+} from '@soundworkbench/workbench-kit/patterns';
 import { PlmServerTable } from './PlmServerTable';
-import { Button, WorkbenchFacetedFilter, WorkbenchFacetFilterBar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
-import type { PlmBomEnrichedRow, PlmCleansingSummary, PlmPart } from '../../shared/plm/index.js';
+import type { PlmCleansingSummary, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
-import { formatBomCategoryLabel, getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
+import { getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
 import { formatCount } from './PlmBomPicker.js';
 import { deferPanel } from '../deferPanel';
 
 const PartImage = deferPanel(() => import('../part-master').then(m => m.PartImage));
 const Review = deferPanel(() => import('../part-master').then(m => m.PartSpecCleansingDrawer));
 const PartBulkImportModal = deferPanel(() => import('../part-master/index.js').then(m => m.PartBulkImportModal));
-
-const changes = { add: '+ 新增', mod: '~ 升版', del: '- 移除' };
-
-export interface PlmEbomGridTableProps {
-  visible: (key: string) => boolean;
-  loading: boolean;
-  bomLoading: boolean;
-  bomTitle?: string;
-  bomError?: string | null;
-  onRetryBom?: () => void;
-  hasActiveBom?: boolean;
-  rawRowCount: number;
-  visibleRows: Array<{ row: PlmBomEnrichedRow; rowKey: string; match?: boolean }>;
-  collapsedMap: Record<string, boolean>;
-  selectedSap: string | null;
-  canToggleTreeNodes: boolean;
-  onToggleNode: (rowKey: string) => void;
-  onSelectPart: (part: PlmPart, opts?: { hasSubBom?: boolean }) => void;
-  onSelectPartSap?: (sap: string, opts?: { hasSubBom?: boolean }) => void;
-}
-
-export function PlmEbomGridTable({
-  visible,
-  loading,
-  bomLoading,
-  bomTitle,
-  bomError,
-  onRetryBom,
-  hasActiveBom = true,
-  rawRowCount,
-  visibleRows,
-  collapsedMap,
-  selectedSap,
-  canToggleTreeNodes,
-  onToggleNode,
-  onSelectPart,
-  onSelectPartSap,
-}: PlmEbomGridTableProps) {
-  const headings = Object.entries({
-    level: '层级', sap: 'SAP 料号', name: '物料名称', spec: '类别与规格', qty: '单机用量', unit: '单位',
-    rev: '版本', status: '受控状态', plant: '工厂 / 工具', diff: '红线差异 / SAP 状态',
-  }).filter(([key]) => visible(key));
-  if (bomError) {
-    return (
-      <div className="cs-alert cs-alert--danger" role="alert">
-        无法加载 {bomTitle}：{bomError}
-        <Button size="sm" variant="outline" onClick={onRetryBom}>重试</Button>
-      </div>
-    );
-  }
-  if (bomLoading || (loading && rawRowCount === 0)) {
-    return <div className="plm-empty" role="status">正在加载 {bomTitle || '多级 EBOM 结构树'}…</div>;
-  }
-
-  return (
-    <Table className="rd-ebom" data-plm-table="ebom" aria-label="SAP EBOM 树表">
-      <TableHeader>
-        <TableRow>
-          {headings.map(([key, label]) => (
-            <TableHead key={key}>{key === 'qty' ? <span className="rd-align-right">{label}</span> : label}</TableHead>
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {visibleRows.length === 0 ? (
-          <TableRow>
-            <TableCell colSpan={headings.length} className="plm-empty">
-              {!hasActiveBom && rawRowCount === 0
-                ? '暂无可展开的 SAP EBOM 数据，请先同步 SAP 主数据或点击上方「导入 CAD BOM」'
-                : '当前筛选条件下无匹配 EBOM 物料'}
-            </TableCell>
-          </TableRow>
-        ) : (
-          visibleRows.map(({ row, rowKey, match }) => {
-            const part = row.part;
-            const isCollapsed = !!collapsedMap[rowKey];
-            const isSelected = selectedSap === row.sap;
-            const categoryDisplay = formatBomCategoryLabel(part?.category, part?.productType);
-            const plantOrTool = row.plant || part?.plants?.[0] || part?.tool || '—';
-            const openPart = () => {
-              const hasSubBom = Boolean(row.hasChildren || part?.hasBom);
-              if (part) onSelectPart(part, { hasSubBom });
-              else onSelectPartSap?.(row.sap, { hasSubBom });
-            };
-
-            return (
-              <TableRow key={rowKey} data-selected={isSelected} data-plm-bom-row={row.sap}
-                data-plm-diff={row.diff} data-plm-bom-match={match} onClick={openPart}>
-                <TableCell>
-                  <EbomLevel depth={row.lvl} label={`L${row.lvl}`} sap={row.sap} collapsed={isCollapsed}
-                    onToggle={row.hasChildren && canToggleTreeNodes ? () => onToggleNode(rowKey) : undefined} />
-                </TableCell>
-                <TableCell className="font-mono text-xs rd-col-nowrap">{row.sap}</TableCell>
-                <TableCell>
-                  <Button size="sm" variant="link" className="rd-ebom-name rd-cell-clamp-2" title={part?.name || row.sap}
-                    onClick={event => { event.stopPropagation(); openPart(); }}>
-                    {part?.name || row.sap}
-                  </Button>
-                </TableCell>
-                {visible('spec') && <TableCell>
-                  <div className="rd-col-nowrap">
-                    {categoryDisplay}
-                  </div>
-                  <div className="text-xs text-muted-foreground rd-cell-clamp-2" title={part?.spec}>{part?.spec}</div>
-                </TableCell>}
-                {visible('qty') && <TableCell className="rd-col-nowrap"><span className="rd-align-right">{row.qty}</span></TableCell>}
-                {visible('unit') && <TableCell className="rd-col-nowrap">{row.unit}</TableCell>}
-                {visible('rev') && <TableCell className="rd-col-nowrap">{part?.rev || '—'}</TableCell>}
-                {visible('status') && <TableCell className="rd-col-nowrap">
-                  <StatusPill tone={part?.lifecycle === '已停用' ? 'danger' : 'quiet'}>
-                    {part?.lockLabel || part?.lifecycle || '未知'}
-                  </StatusPill>
-                </TableCell>}
-                {visible('plant') && <TableCell className="rd-col-nowrap">{plantOrTool}</TableCell>}
-                {visible('diff') && <TableCell>
-                  {row.diff === 'same' ? part?.sapSyncStatus || '—' : <>
-                    <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>{changes[row.diff]}</StatusPill>
-                    <div className="text-xs text-muted-foreground">{row.diffTxt}</div>
-                  </>}
-                </TableCell>}
-              </TableRow>
-            );
-          })
-        )}
-      </TableBody>
-    </Table>
-  );
-}
 
 export interface PlmPartsMasterTableProps {
   cleansingMode?: boolean;

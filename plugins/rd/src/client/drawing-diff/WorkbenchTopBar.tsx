@@ -32,6 +32,7 @@ export interface WorkbenchTopBarProps {
   summary: DrawingDiffSummaryPayload | null;
   markupCount: number;
   busy: boolean;
+  canRunCompare?: boolean;
   errorMsg: string | null;
   noticeMsg: string | null;
   onChangeKind: (kind: DrawingDiffKind) => void;
@@ -55,6 +56,7 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
   summary,
   markupCount,
   busy,
+  canRunCompare,
   errorMsg,
   noticeMsg,
   onChangeKind,
@@ -91,7 +93,7 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
           placeholder="搜索文件名 / 料号 / 图号…"
           value={candidateQuery}
           onChange={(e) => onChangeQuery(e.target.value)}
-          style={{ ...INPUT_STYLE, width: 190 }}
+          style={{ ...INPUT_STYLE, width: 190, maxWidth: '100%' }}
         />
         <button
           type="button"
@@ -127,7 +129,12 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
           type="button"
           data-testid="run-drawing-diff-btn"
           style={BTN_PRIMARY_STYLE}
-          disabled={busy || typeof baseFileId !== 'number' || typeof compareFileId !== 'number'}
+          disabled={
+            busy ||
+            (canRunCompare !== undefined
+              ? !canRunCompare
+              : typeof baseFileId !== 'number' || typeof compareFileId !== 'number')
+          }
           onClick={onRunCompare}
         >
           {busy ? '比对分析中…' : '开始两版比对'}
@@ -136,9 +143,10 @@ export const WorkbenchTopBar: React.FC<WorkbenchTopBarProps> = ({
     </div>
 
     <div
+      data-testid="workbench-selectors-grid"
       style={{
         display: 'grid',
-        gridTemplateColumns: 'minmax(160px, 1fr) minmax(220px, 1.5fr) minmax(220px, 1.5fr)',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
         gap: 10,
       }}
     >
