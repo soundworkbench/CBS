@@ -1,11 +1,10 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
-  extractRoleNames,
+  resolveLiveRoleNames,
   getActorFromContext,
   getQueryString,
   getRequestBody,
-  hydrateNocoBaseAuthIfNeeded,
   sendError,
   type WorkbenchActor,
 } from '../auth-helpers';
@@ -21,7 +20,6 @@ import {
   exportCbbPlanningCatalog,
   tagCbbMaterial,
 } from './cbb-tag-service';
-import { toPlain } from './draft-ebom-schemas';
 import {
   createDraftBom,
   createDraftBomRow,
@@ -84,48 +82,12 @@ function parseCsvListParam(raw: string | undefined): string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
-/**
- * Resolve authenticated actor & canonical DB roles (P1-4):
- * Mirrors `plugin-ipd-actions.ts` by falling back to `rolesUsers` DB table when
- * NocoBase session attaches `ctx.state.currentUser = { id }` without `.roles`.
- */
 async function resolveActorAndRoles(
   ctx: ActionContext,
   db: Database,
 ): Promise<{ actor: WorkbenchActor; roles: string[] }> {
-  await hydrateNocoBaseAuthIfNeeded(ctx);
-  const actor = getActorFromContext(ctx);
-  let roles = extractRoleNames(ctx);
-
-  if (roles.length === 0 && actor.userId) {
-    try {
-      const rolesUsersCol = db.getCollection('rolesUsers');
-      if (rolesUsersCol?.model) {
-        const rows = await rolesUsersCol.model.findAll({
-          where: { userId: actor.userId },
-        });
-        roles = rows
-          .map((r) => {
-            const p = toPlain(r);
-            return String(p.roleName ?? p.role_name ?? '').trim();
-          })
-          .filter(Boolean);
-      } else if (typeof db.getRepository === 'function') {
-        const repo = db.getRepository('rolesUsers');
-        const rows = (await repo?.find?.({ filter: { userId: actor.userId } })) ?? [];
-        roles = rows
-          .map((r: unknown) => {
-            const p = toPlain(r);
-            return String(p.roleName ?? p.role_name ?? '').trim();
-          })
-          .filter(Boolean);
-      }
-    } catch {
-      // Fail closed with empty role set
-    }
-  }
-
-  return { actor, roles };
+  const roles = await resolveLiveRoleNames(ctx, db);
+  return { actor: getActorFromContext(ctx), roles };
 }
 
 async function requireWriteAuth(

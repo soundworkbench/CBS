@@ -669,6 +669,10 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     expect(signoffField?.defaultValue).toBe(false);
 
     // 2. Seeded DEMO-3D-SAMPLE inline 3D STEP preview works (200 OK, NOT 403!)
+    db._rolesUsers.push(
+      { userId: 'u-eng-1', roleName: 'doc_control' },
+      { userId: 'u-eng-2', roleName: 'doc_control' },
+    );
     const sampleDl = await app.invokeAction('plmVaultDownload', {
       user: { id: 'u-eng-1', nickname: '硬件工程师', roles: ['doc_control'] },
       query: { fileId: 'VLT-DEMO-3D-SAMPLE', inline: '1' },
