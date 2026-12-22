@@ -34,16 +34,45 @@ export function hubPage(viewer: HubViewer | null, location: string | undefined, 
   const overview = views.find(view => view.key === mode)!;
   const selected = url.searchParams.get('module');
   const layer = views.some(view => view.path === rootPath) ? undefined : route?.root;
-  const title = route?.link.label ?? overview.label;
-  const detail = route && route.root.label !== title;
+  const title = layer ? layer.label : selected ? overview.label : route?.link.label ?? overview.label;
+  const detail = Boolean(route && !selected && route.root.label !== title);
   return {
     mode, selected, title, layer,
-    table: selected ? '模块明细' : layer || detail ? title : overview.table,
-    description: detail ? `查看「${route.root.label}」中的模块明细。` :
+    table: layer || detail ? title : overview.table,
+    description: detail ? `查看「${route!.root.label}」中的模块明细。` :
       descriptions.get(title) ?? (layer ? '查看本组的模块明细。' : overview.description),
     listPath: layer?.path ?? overview.path,
-    parent: detail ? route.root.label : title,
+    parent: detail ? route!.root.label : title,
   };
+}
+
+export function moduleRoutes(viewer: HubViewer | null): Map<string, string> {
+  const routes = new Map<string, string>();
+  const moduleLinks = new Map<string, string>();
+  if (!viewer) return routes;
+  for (const domain of viewer.bootstrap.domains) {
+    if (domain.id !== 'hub' && domain.basePath) {
+      routes.set(domain.id, domain.basePath);
+    }
+    for (const menu of domain.menus) {
+      if (domain.id !== 'hub' && menu.key && menu.path && !routes.has(menu.key)) {
+        routes.set(menu.key, menu.path);
+      }
+      for (const child of menu.children ?? []) {
+        const parsed = new URL(child.path, 'https://example.org');
+        const moduleId = parsed.searchParams.get('module');
+        if (moduleId) {
+          if (!moduleLinks.has(moduleId)) moduleLinks.set(moduleId, child.path);
+        } else if (child.key && child.path && !routes.has(child.key)) {
+          routes.set(child.key, child.path);
+        }
+      }
+    }
+  }
+  for (const [id, path] of moduleLinks) {
+    if (!routes.has(id)) routes.set(id, path);
+  }
+  return routes;
 }
 
 export function pageEntries(entries: DirectoryEntry[], { layer }: ReturnType<typeof hubPage>) {
