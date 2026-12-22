@@ -1,11 +1,15 @@
-import { Button, EmptyState, Label, Select, WorkbenchDataTable, WorkbenchTrendChart } from '@soundworkbench/workbench-kit';
+import {
+  Button, CollectionView, EmptyState, WorkbenchTrendChart,
+  type CollectionColumnOption, type CollectionDisplayMode, type CollectionSort,
+  type CollectionSortOption, type CollectionViewPreset,
+} from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { normalized } from '../shared/reader';
-import { CatalogToolbar, Initial, Segments, useCatalogColumns, ViewTabs } from './catalog-ui';
+import { Initial } from './catalog-ui';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { Chart } from './chart';
 import { beijingTime, display, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
-import { BrandMark, Detail, detailLink, detailNavigation, pageControls, ResultState, rowTitle } from './components';
+import { BrandMark, Detail, detailLink, detailNavigation, ResultState, rowTitle } from './components';
 
 function Distribution({ title, data, empty }: { title: string; data: Facet[]; empty: string }) {
   const options = React.useMemo<AgCartesianChartOptions<Facet>>(() => {
@@ -42,7 +46,18 @@ type MarketRow = InsightsRow & {
 };
 
 const emptyMarkets: MarketRow[] = [];
+const MARKET_PAGE_SIZE = 12;
+const hasCollectionError = (err: unknown): boolean => Boolean(typeof err === 'string' ? err.trim() : err);
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+const marketViews: CollectionViewPreset<MarketRow>[] = [
+  { id: 'industries', label: '行业库' },
+  { id: 'applications', label: '应用库' },
+];
+const marketSortOptions: CollectionSortOption<MarketRow>[] = [
+  { key: 'recent', label: '最近动态' },
+  { key: 'companies', label: '覆盖公司数' },
+  { key: 'name', label: '名称' },
+];
 
 function Coverage({ items }: { items: MarketRow[] }) {
   const coverage = React.useMemo(() => items.map((row) => ({
@@ -95,7 +110,7 @@ function MarketCard({ row, open }: { row: MarketRow; open(): void }) {
             <a key={id} href={detailLink('companies', id)} title={name} aria-label={name}><BrandMark compact name={name} id={hasLogo ? id : undefined} /></a>)}
           </span>
           <Button variant="outline" className="cry-ins-company-total" onClick={open}
-            aria-label={`查看全部 ${row.companyCount} 家对标企业`}>+{row.companyCount}</Button>
+            aria-label={`查看全部 ${row.companyCount} 家对标企业`}>共 {row.companyCount} 家</Button>
         </dd></div>
         <div><dt>近 3 个月动态</dt><dd>{row.activityCount.toLocaleString('zh-CN')} 条</dd></div>
       </dl>
@@ -122,62 +137,109 @@ function MarketDetails({ row }: { row: MarketRow }) {
 }
 
 export function Markets({ params }: { params: URLSearchParams }) {
-  const [tab, setTab] = React.useState(params.get('tab') === 'applications' || params.get('section') === 'applications'
-    ? 'applications' : 'industries');
+  const initialTab = params.get('tab') === 'applications' || params.get('section') === 'applications'
+    ? 'applications' : 'industries';
+  const [tab, setTab] = React.useState<'industries' | 'applications'>(initialTab);
   const [query, setQuery] = React.useState('');
-  const [sort, setSort] = React.useState('recent');
-  const [table, setTable] = React.useState(false);
+  const [sort, setSort] = React.useState<CollectionSort | null>({ key: 'recent', direction: 'desc' });
+  const [mode, setMode] = React.useState<CollectionDisplayMode>('cards');
   const [page, setPage] = React.useState(1);
+  const [refresh, setRefresh] = React.useState(0);
   const [open, setOpen] = React.useState(params.get('sourceId') ?? '');
   const trends = useRead<Page<InsightsRow> & { trends: Trends }>('list', { collection: 'ins_markets', pageSize: 1, report: 'market_trends' });
-  const result = useRead<{ items: MarketRow[] }>('list', { collection: 'ins_markets', report: 'market_catalog', section: tab });
+  const result = useRead<{ items: MarketRow[] }>('list', { collection: 'ins_markets', report: 'market_catalog', section: tab }, refresh);
   const detail = useRead<{ items: MarketRow[] }>('list', open ? {
     collection: 'ins_markets', report: 'market_catalog', section: tab, sourceId: open,
-  } : null);
+  } : null, refresh);
   const items = result.value?.items ?? emptyMarkets;
-  const matching = React.useMemo(() => items.filter((row) =>
-    !query || normalized(rowTitle(row) + ' ' + directionSummary(row)).includes(normalized(query))).sort((a, b) => {
-    const rank = sort === 'recent' ? (b.activity[0]?.publishedAt ?? '').localeCompare(a.activity[0]?.publishedAt ?? '')
-      : sort === 'companies' ? b.companyCount - a.companyCount : 0;
-    return rank || collator.compare(rowTitle(a), rowTitle(b));
-  }), [items, query, sort]);
+  const matching = React.useMemo(() => {
+    const sortKey = sort?.key ?? 'recent';
+    const sign = sort?.direction === 'asc' ? 1 : -1;
+    return items.filter((row) =>
+      !query.trim() || normalized(rowTitle(row) + ' ' + directionSummary(row)).includes(normalized(query))).sort((a, b) => {
+      const rank = sortKey === 'recent'
+        ? sign * (a.activity[0]?.publishedAt ?? '').localeCompare(b.activity[0]?.publishedAt ?? '')
+        : sortKey === 'companies'
+          ? sign * (a.companyCount - b.companyCount)
+          : sortKey === 'name'
+            ? sign * collator.compare(rowTitle(a), rowTitle(b))
+            : 0;
+      return rank || collator.compare(rowTitle(a), rowTitle(b));
+    });
+  }, [items, query, sort]);
   const selected = detail.value?.items[0];
-  const pageSize = table ? 30 : 12;
-  const rows = matching.slice((page - 1) * pageSize, page * pageSize);
-  const chooseTab = (value: string) => { setTab(value); setOpen(''); setPage(1); };
-  const columns = useCatalogColumns<MarketRow>([
-    { key: 'name', header: '名称', cell: row => <Button variant="ghost" className="cry-ins-link-button"
-        onClick={() => setOpen(row.sourceId)}>{rowTitle(row)}</Button> },
-    { key: 'directions', header: '细分方向', cell: directionSummary },
-    { key: 'companyCount', header: '公司', cell: row => row.companyCount },
-    { key: 'productCount', header: '机型', cell: row => row.productCount },
-    { key: 'activityCount', header: '近 3 个月动态', cell: row => row.activityCount },
-  ]);
+  const rows = matching.slice((page - 1) * MARKET_PAGE_SIZE, page * MARKET_PAGE_SIZE);
+  const hasError = hasCollectionError(result.error);
+
+  const columns: CollectionColumnOption<MarketRow>[] = [
+    { key: 'name', label: '名称', primary: true, locked: true, sortKey: 'name', render: row => rowTitle(row) },
+    { key: 'directions', label: '细分方向', render: directionSummary },
+    { key: 'companyCount', label: '公司', align: 'right', sortKey: 'companies', render: row => <span className="cry-ins-num">{row.companyCount.toLocaleString('zh-CN')}</span> },
+    { key: 'productCount', label: '机型', align: 'right', render: row => <span className="cry-ins-num">{row.productCount.toLocaleString('zh-CN')}</span> },
+    { key: 'activityCount', label: '近 3 个月动态', align: 'right', sortKey: 'recent', render: row => <span className="cry-ins-num">{row.activityCount.toLocaleString('zh-CN')}</span> },
+  ];
+
   return <div className="cry-ins-catalog">
-    <CatalogToolbar placeholder="搜索名称或细分方向" query={query} onSearch={(value) => { setQuery(value); setPage(1); }}
-      filters={<>
-        <Segments label="行业与应用" value={tab} options={[{ code: 'industries', label: '行业库' }, { code: 'applications', label: '应用库' }]}
-          onChange={chooseTab} />
-        <Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={(value) => { setSort(value); setPage(1); }}
-          options={[{ value: 'recent', label: '最近动态' }, { value: 'companies', label: '覆盖公司数' }, { value: 'name', label: '名称' }]} /></Label>
-      </>}
-      actions={<>{table && columns.toggle}<ViewTabs label="市场视图" table={table} change={(value) => { setTable(value); setPage(1); }} /></>}
-      {...pageControls(result.value && { total: matching.length, page, pageSize }, setPage)} />
-    <Coverage items={items} />
-    <details className="cry-ins-market-distribution">
-      <summary>招投标分布分析</summary>
-      <ResultState {...trends} />
-      {trends.value?.trends && <div className="cry-ins-charts">
-        <Distribution title="招投标地域分布" data={trends.value.trends.regions} empty="暂无地域分布数据" />
-        <Distribution title="招投标行业分布" data={trends.value.trends.industries} empty="暂无行业分布数据" />
+    {open && <ResultState {...detail} empty={detail.value?.items.length === 0} />}
+    <CollectionView<MarketRow>
+      label={tab === 'industries' ? '行业库' : '应用库'}
+      manual
+      items={rows}
+      totalCount={matching.length}
+      getItemId={(row) => row.sourceId}
+      views={marketViews}
+      defaultViewId={initialTab}
+      onViewChange={(view) => {
+        setTab(view.id === 'applications' ? 'applications' : 'industries');
+        setOpen('');
+        setPage(1);
+      }}
+      savedViews={[]}
+      searchable
+      searchPlaceholder="搜索名称或细分方向"
+      search={query}
+      onSearchChange={(value) => {
+        setQuery(value);
+        setPage(1);
+      }}
+      sortOptions={marketSortOptions}
+      sort={sort}
+      onSortChange={(next) => {
+        setSort(next);
+        setPage(1);
+      }}
+      columns={columns}
+      modes={['cards', 'list']}
+      displayMode={mode}
+      onDisplayModeChange={setMode}
+      pageSize={MARKET_PAGE_SIZE}
+      offset={(page - 1) * MARKET_PAGE_SIZE}
+      onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / MARKET_PAGE_SIZE) + 1)}
+      contextBar={<div className="cry-ins-catalog">
+        <Coverage items={items} />
+        <details className="cry-ins-market-distribution">
+          <summary>招投标分布分析</summary>
+          <ResultState {...trends} />
+          {trends.value?.trends && <div className="cry-ins-charts">
+            <Distribution title="招投标地域分布" data={trends.value.trends.regions} empty="暂无地域分布数据" />
+            <Distribution title="招投标行业分布" data={trends.value.trends.industries} empty="暂无行业分布数据" />
+          </div>}
+        </details>
       </div>}
-    </details>
-    <section className="cry-ins-records" aria-label={tab === 'industries' ? '行业列表' : '应用列表'}>
-      <ResultState {...result} empty={Boolean(result.value && !rows.length)} />
-      <ResultState {...detail} empty={detail.value?.items.length === 0} />
-      {rows.length > 0 && (table ? <WorkbenchDataTable label="行业与应用" rows={rows} rowKey={row => row.sourceId} pagination={null} columns={columns.visible} />
-        : rows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />))}
-    </section>
+      onClearAllFilters={() => {}}
+      activeId={open || null}
+      onActiveIdChange={(id) => setOpen(id ?? '')}
+      loading={result.loading}
+      loadingMessage="正在加载行业与应用…"
+      error={hasError ? result.error : undefined}
+      onRetry={() => setRefresh((value) => value + 1)}
+      emptyTitle="暂无匹配记录"
+      renderers={{
+        cards: (visibleRows) => <div className="cry-ins-records">
+          {visibleRows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />)}
+        </div>,
+      }}
+    />
     {selected && <Detail row={selected} marketSegments={selected.segments} close={() => setOpen('')}
       {...detailNavigation(rows, (item) => item.sourceId === selected.sourceId, (item) => setOpen(item.sourceId))}>
       <MarketDetails row={selected} />

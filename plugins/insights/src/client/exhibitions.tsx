@@ -1,4 +1,7 @@
-import { StatusPill, Button } from '@soundworkbench/workbench-kit';
+import {
+  Button, CollectionView, StatusPill,
+  type CollectionFilterDef, type CollectionFilterOption, type CollectionFilterValues, type CollectionViewPreset,
+} from '@soundworkbench/workbench-kit';
 import React from 'react';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { regionLabels, type CatalogFacet } from '../shared/catalog';
@@ -7,8 +10,8 @@ import { countryLabel } from '../shared/localized-values';
 import { stringValue } from '../shared/reader';
 import { useRead, type InsightsRow } from './api';
 import { Chart } from './chart';
-import { CatalogToolbar, Facet, labeledOptions } from './catalog-ui';
-import { ActionIcon, Detail, detailLink, detailNavigation, ExternalLink, ResultState, rowTitle, ShareButton } from './components';
+import { labeledOptions } from './catalog-ui';
+import { ActionIcon, Detail, detailLink, detailNavigation, ExternalLink, rowTitle, ShareButton } from './components';
 
 type Exhibition = InsightsRow & {
   participants: { id: string; filterKey: string; name: string; followed: boolean }[];
@@ -66,16 +69,49 @@ function dateRange(start: string, end: string) {
   return shortDate(start) + '–' + endLabel;
 }
 
-type ParticipantFilter = { selected: string[]; toggle(key: string): void };
+const hasCollectionError = (err: unknown): boolean => Boolean(typeof err === 'string' ? err.trim() : err);
 
-function Participants({ row, filter }: { row: Exhibition; filter?: ParticipantFilter }) {
+function toFilterOptions(options: CatalogFacet[] = [], selected: readonly string[] = []): CollectionFilterOption[] {
+  const choices: CollectionFilterOption[] = options.map(({ code, label, count }) => ({ value: code, label, count }));
+  for (const code of selected) {
+    if (!choices.some(item => item.value === code)) choices.push({ value: code, label: code, count: 0 });
+  }
+  return choices;
+}
+
+function isPastExhibition(row: Exhibition, today: string): boolean {
+  const start = exhibitionDate(row.payload.startDate);
+  const end = exhibitionDate(row.payload.endDate) || start;
+  return Boolean(end && end < today);
+}
+
+function exhibitionSearchText({ payload }: Exhibition): string {
+  return [payload.nameEn, payload.nameZh, payload.shortName, payload.city, payload.venue].map(stringValue).join(' ');
+}
+
+function groupByMonth(items: readonly Exhibition[], descending: boolean): Map<string, Exhibition[]> {
+  const dated = items.map((row) => ({
+    row,
+    start: exhibitionDate(row.payload.startDate),
+  }));
+  dated.sort((a, b) => (descending ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start))
+    || rowTitle(a.row).localeCompare(rowTitle(b.row)));
+  const groups = new Map<string, Exhibition[]>();
+  for (const { row, start } of dated) {
+    const month = exhibitionMonth(start.slice(0, 7));
+    const group = groups.get(month) ?? [];
+    group.push(row);
+    groups.set(month, group);
+  }
+  return groups;
+}
+
+function Participants({ row }: { row: Exhibition }) {
   if (!row.participants.length) return null;
   return <div className="cry-ins-chips cry-ins-exhibition-participants" aria-label="参展公司">
     <span className="cry-ins-facet-label">参展</span>
     {row.participants.map(({ id, filterKey, name, followed }) => <React.Fragment key={filterKey}>
-      {filter ? <StatusPill tone={filter.selected.includes(filterKey) ? 'info' : followed ? 'ok' : 'quiet'}
-        aria-pressed={filter.selected.includes(filterKey)} onClick={() => filter.toggle(filterKey)}>{name}</StatusPill>
-        : id ? <a href={detailLink('companies', id)}><StatusPill tone={followed ? 'ok' : 'quiet'}>{name}</StatusPill></a>
+      {id ? <a href={detailLink('companies', id)}><StatusPill tone={followed ? 'ok' : 'quiet'}>{name}</StatusPill></a>
         : <StatusPill tone="quiet">{name}</StatusPill>}
     </React.Fragment>)}
   </div>;
@@ -106,7 +142,7 @@ function CalendarActions({ row }: { row: Exhibition }) {
   </div>;
 }
 
-function ExhibitionCard({ row, open, filter }: { row: Exhibition; open(): void; filter: ParticipantFilter }) {
+function ExhibitionCard({ row, open }: { row: Exhibition; open(): void }) {
   const { payload } = row;
   const title = rowTitle(row);
   const abbreviation = stringValue(payload.shortName || payload.nameEn);
@@ -125,7 +161,7 @@ function ExhibitionCard({ row, open, filter }: { row: Exhibition; open(): void; 
       <strong>{dateRange(start, end)}</strong>
       {payload.venue && <span>{stringValue(payload.venue)}</span>}{place && <span>{place}</span>}
     </div>
-    <Participants row={row} filter={filter} />
+    <Participants row={row} />
     <CalendarActions row={row} />
   </article>;
 }
@@ -146,11 +182,9 @@ function facets(items: Exhibition[], references: (row: Exhibition) => { id: stri
 export function Exhibitions({ sourceId }: { sourceId: string | null }) {
   const [day, setDay] = React.useState(() => dateInBeijing(Date.now()));
   const [refresh, setRefresh] = React.useState(0);
-  const [period, setPeriod] = React.useState<string[]>(['upcoming']);
+  const [viewScope, setViewScope] = React.useState<'upcoming' | 'past' | 'all'>('upcoming');
   const [query, setQuery] = React.useState('');
-  const [region, setRegion] = React.useState<string[]>([]);
-  const [line, setLine] = React.useState<string[]>([]);
-  const [company, setCompany] = React.useState<string[]>([]);
+  const [filterValues, setFilterValues] = React.useState<CollectionFilterValues>({});
   const [open, setOpen] = React.useState(sourceId ?? '');
   const result = useRead<{ items: Exhibition[] }>('list', { collection: 'ins_exhibitions', report: 'exhibition_calendar' }, refresh);
   React.useEffect(() => {
@@ -163,59 +197,103 @@ export function Exhibitions({ sourceId }: { sourceId: string | null }) {
     return () => { window.clearInterval(timer); window.removeEventListener('focus', refreshFollows); };
   }, []);
 
-  const selected = result.value?.items.find((row) => row.sourceId === open);
-  const filtered = React.useMemo(() => (result.value?.items ?? []).filter(({ payload, lines, participants }) =>
-    (!region.length || region.includes(exhibitionRegion(payload.country))) && (!line.length || lines.some(({ id }) => line.includes(id))) &&
-    (!company.length || participants.some(({ filterKey }) => company.includes(filterKey))) &&
-    (!query || [payload.nameEn, payload.nameZh, payload.shortName, payload.city, payload.venue]
-      .some((value) => stringValue(value).toLowerCase().includes(query.toLowerCase())))), [result.value, region, line, company, query]);
-
-  const dated = filtered.map((row) => ({ row, start: exhibitionDate(row.payload.startDate),
-    end: exhibitionDate(row.payload.endDate) || exhibitionDate(row.payload.startDate) }));
-  const past = period.length === 1 && period[0] === 'past';
-  const pastCount = dated.filter(({ end }) => end && end < day).length;
-  dated.sort((a, b) => (past ? b.start.localeCompare(a.start) : a.start.localeCompare(b.start)) || rowTitle(a.row).localeCompare(rowTitle(b.row)));
-  const groups = new Map<string, Exhibition[]>();
-  for (const { row, start, end } of dated) {
-    if (period.length && !period.includes(end && end < day ? 'past' : 'upcoming')) continue;
-    const month = exhibitionMonth(start.slice(0, 7));
-    const group = groups.get(month) ?? [];
-    group.push(row);
-    groups.set(month, group);
-  }
   const all = result.value?.items ?? [];
-  const shown = [...groups.values()].reduce((count, rows) => count + rows.length, 0);
-  const participants: ParticipantFilter = {
-    selected: company,
-    toggle: key => setCompany(current => current.includes(key) ? current.filter(id => id !== key) : [...current, key]),
-  };
-  return <div className="cry-ins-calendar">
-    <CatalogToolbar placeholder="搜索展会、城市或场馆" query={query} onSearch={setQuery}
-      summary={result.value && `共 ${shown} 场 · ${groups.size} 个月`}
-      active={!!(period.length || region.length || line.length || company.length)}
-      onClear={() => { setPeriod([]); setRegion([]); setLine([]); setCompany([]); }}
-      filters={<>
-        <Facet label="展会日期" value={period} onChange={setPeriod} options={[
-          { code: 'upcoming', label: '即将举办', count: dated.length - pastCount },
-          { code: 'past', label: '往届', count: pastCount },
-        ]} />
-        <Facet label="地区" value={region} onChange={setRegion} options={labeledOptions(regionLabels,
-          facets(all, row => [{ id: exhibitionRegion(row.payload.country), name: '' }]))} />
-        <Facet label="产品线" options={facets(all, row => row.lines)} value={line} onChange={setLine} />
-        <Facet label="公司" options={facets(all, row => row.participants.map(({ filterKey, name }) => ({ id: filterKey, name })))}
-          value={company} onChange={setCompany} />
-      </>} />
-    <ExhibitionTrend items={filtered} today={day} />
-    <section className="cry-ins-records" aria-label="展会日历">
-      <ResultState {...result} empty={Boolean(result.value && !groups.size)} />
-      {[...groups.entries()].map(([month, rows]) => <section className="cry-ins-records" key={month}>
-        <h2 className="cry-ins-month">{month} · {rows.length} 场</h2>
-        {rows.map(row => <ExhibitionCard key={row.id} row={row} open={() => setOpen(row.sourceId)} filter={participants} />)}
-      </section>)}
-    </section>
+  const selected = all.find((row) => row.sourceId === open);
+  const region = filterValues.region ?? [];
+  const line = filterValues.line ?? [];
+  const company = filterValues.company ?? [];
+
+  const filtered = React.useMemo(() => all.filter((row) => {
+    const { payload, lines, participants } = row;
+    return (!region.length || region.includes(exhibitionRegion(payload.country)))
+      && (!line.length || lines.some(({ id }) => line.includes(id)))
+      && (!company.length || participants.some(({ filterKey }) => company.includes(filterKey)))
+      && (!query.trim() || exhibitionSearchText(row).toLowerCase().includes(query.trim().toLowerCase()));
+  }), [all, region, line, company, query]);
+
+  const scoped = React.useMemo(() => filtered.filter((row) =>
+    viewScope === 'all' ? true : viewScope === 'past' ? isPastExhibition(row, day) : !isPastExhibition(row, day)),
+  [filtered, viewScope, day]);
+
+  const orderedItems = React.useMemo(() => [...groupByMonth(scoped, viewScope === 'past').values()].flat(), [scoped, viewScope]);
+  const hasError = hasCollectionError(result.error);
+
+  const views: CollectionViewPreset<Exhibition>[] = [
+    { id: 'upcoming', label: '即将举办', matches: (row) => !isPastExhibition(row, day) },
+    { id: 'past', label: '往届', matches: (row) => isPastExhibition(row, day) },
+    { id: 'all', label: '全部' },
+  ];
+
+  const filterDefs: CollectionFilterDef<Exhibition>[] = [
+    {
+      key: 'region',
+      label: '地区',
+      pinned: true,
+      options: toFilterOptions(labeledOptions(regionLabels,
+        facets(all, row => [{ id: exhibitionRegion(row.payload.country), name: '' }])), region),
+      getValue: (row) => exhibitionRegion(row.payload.country),
+    },
+    {
+      key: 'line',
+      label: '产品线',
+      pinned: true,
+      options: toFilterOptions(facets(all, row => row.lines), line),
+      getValue: (row) => row.lines.map(({ id }) => id),
+    },
+    {
+      key: 'company',
+      label: '公司',
+      pinned: true,
+      options: toFilterOptions(facets(all, row => row.participants.map(({ filterKey, name }) => ({ id: filterKey, name }))), company),
+      getValue: (row) => row.participants.map(({ filterKey }) => filterKey),
+    },
+  ];
+
+  return <section className="cry-ins-calendar" aria-label="展会日历">
+    <CollectionView<Exhibition>
+      label="展会日历"
+      items={all}
+      getItemId={(row) => row.sourceId}
+      views={views}
+      defaultViewId="upcoming"
+      onViewChange={(view) => {
+        const scope = view.value.scope;
+        if (scope === 'upcoming' || scope === 'past' || scope === 'all') setViewScope(scope);
+      }}
+      savedViews={[]}
+      searchable
+      searchPlaceholder="搜索展会、城市或场馆"
+      getSearchText={exhibitionSearchText}
+      search={query}
+      onSearchChange={setQuery}
+      filters={filterDefs}
+      filterValues={filterValues}
+      onFilterValuesChange={setFilterValues}
+      modes={['cards']}
+      contextBar={<ExhibitionTrend items={filtered} today={day} />}
+      onClearAllFilters={() => {}}
+      activeId={open || null}
+      onActiveIdChange={(id) => setOpen(id ?? '')}
+      loading={result.loading}
+      loadingMessage="正在加载展会日历…"
+      error={hasError ? result.error : undefined}
+      onRetry={() => setRefresh((value) => value + 1)}
+      emptyTitle="暂无匹配记录"
+      renderers={{
+        cards: (items) => {
+          const groups = groupByMonth(items, viewScope === 'past');
+          return <div className="cry-ins-records">
+            {[...groups.entries()].map(([month, rows]) => <section className="cry-ins-records" key={month}>
+              <h2 className="cry-ins-month">{month} · {rows.length} 场</h2>
+              {rows.map(row => <ExhibitionCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />)}
+            </section>)}
+          </div>;
+        },
+      }}
+    />
     {selected && <Detail row={selected} close={() => setOpen('')}
-      {...detailNavigation([...groups.values()].flat(), (item) => item.sourceId === selected.sourceId, (item) => setOpen(item.sourceId))}>
+      {...detailNavigation(orderedItems, (item) => item.sourceId === selected.sourceId, (item) => setOpen(item.sourceId))}>
       <Participants row={selected} /><CalendarActions row={selected} />
     </Detail>}
-  </div>;
+  </section>;
 }
