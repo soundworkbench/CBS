@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Foundation } from '../lab/Foundation'
+import { AcousticReview } from '../lab/AcousticReview'
 import { Ledger } from '../lab/Ledger'
 import { Pipeline } from '../lab/Pipeline'
 import { Dashboard } from '../lab/Dashboard'
@@ -135,7 +136,10 @@ export function DesignShowcaseView({ locale = 'zh-CN', initialTab = 'foundation'
       setTab(next)
     }}>
       <div className="sw-showcase-content">
-        {tab === 'foundation' && <Foundation onOpenCatalog={openCatalog} />}
+        {tab === 'foundation' && <>
+          <Foundation onOpenCatalog={openCatalog} />
+          <AcousticReview />
+        </>}
         {tab === 'samples' && <>
           <WorkbenchTabs<Sample> label="业务样板" items={samples} value={sample} onChange={next => {
             setOpenInCards(false)
