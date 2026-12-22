@@ -238,6 +238,17 @@ export function projectWorkbenchCases() {
     );
     expect(container.querySelector('h1')?.textContent).toBe('阶段评审');
     expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['评审流程', '评审要素']);
+    expect(container.querySelector('[data-slot="filter-bar"]')).toBeTruthy();
+    const stepper = container.querySelector('[data-slot="stage-stepper"]');
+    expect(stepper).toBeTruthy();
+    expect(stepper?.querySelectorAll('[data-slot="stage-stepper-item"]')).toHaveLength(6);
+    expect(stepper?.querySelector('[data-step-id="开发"]')?.getAttribute('data-status')).toBe('failed');
+    const conceptStepBtn = stepper?.querySelector<HTMLButtonElement>('[data-step-id="概念"] button');
+    expect(conceptStepBtn).toBeTruthy();
+    fireEvent.click(conceptStepBtn!);
+    expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeNull();
+    fireEvent.click(conceptStepBtn!);
+    expect(container.querySelector('[data-review-flow-row="PRJ-A:gate_dev"]')).toBeTruthy();
 
     const jumpBtn = container.querySelector<HTMLButtonElement>('[data-open-review-detail="PRJ-A:gate_dev"]')!;
     fireEvent.click(jumpBtn);
@@ -254,7 +265,8 @@ export function projectWorkbenchCases() {
     expect(container.textContent).toContain('市场需求包');
     expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
     expect(screen.getByText('硬件设计评审').closest('tr')?.textContent).toContain('原理图与 EBOM 基线冻结');
-    fireEvent.change(screen.getByLabelText('搜索评审要素'), { target: { value: '硬件设计' } });
+    expect(container.querySelector('[data-slot="filter-bar"]')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索评审要素' }), { target: { value: '硬件设计' } });
     expect(container.textContent).toContain('原理图与 EBOM 基线冻结');
     expect(container.textContent).not.toContain('市场需求包');
   });
@@ -413,6 +425,7 @@ export function projectWorkbenchCases() {
         }}
       />,
     );
+    expect(reqView.container.querySelector('[data-slot="filter-bar"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('checkbox', { name: '选择需求 REQ-S-0' }));
     expect(reqView.container.querySelector('[data-ledger-footer="true"]')?.textContent).toContain('已选 1 条');
     fireEvent.click(screen.getByRole('button', { name: '下一页' }));

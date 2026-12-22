@@ -11,11 +11,12 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  WorkbenchDataTableToolbar,
+  WorkbenchDataCard,
   WorkbenchFacetedFilter,
   WorkbenchPageHeader,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
+import { FilterBar, StageStepper, type StageStep } from '@soundworkbench/workbench-kit';
 import { ArrowUpRight } from 'lucide-react';
 import {
   IPD_SIX_CHINESE_STAGES,
@@ -190,13 +191,55 @@ export function ReviewsView({
     }));
   }, [allFlows, projectOptions]);
 
-  const hasFlowFilters = Boolean(query.trim() || stageFilter.length || statusFilter.length || projectFilter.length);
+  const flowActiveCount =
+    Number(Boolean(query.trim())) +
+    stageFilter.length +
+    statusFilter.length +
+    projectFilter.length;
   const resetFlowFilters = () => {
     setQuery('');
     setStageFilter([]);
     setStatusFilter([]);
     setProjectFilter([]);
   };
+
+  const stageScopeFlows = useMemo(
+    () => (projectFilter.length ? allFlows.filter((item) => projectFilter.includes(item.projectId)) : allFlows),
+    [allFlows, projectFilter],
+  );
+
+  const stageSteps = useMemo<StageStep[]>(() => (
+    IPD_SIX_CHINESE_STAGES.map((stage) => {
+      const items = stageScopeFlows.filter((item) => item.stage === stage);
+      const doneCount = items.filter((item) => item.status === 'done').length;
+      const blockedCount = items.filter(
+        (item) => item.status === 'blocked' || item.prereview.vetoStatus === 'veto_blocked',
+      ).length;
+      const activeCount = items.filter(
+        (item) => item.status === 'in_progress' || item.status === 'pre_review',
+      ).length;
+      const status: StageStep['status'] = items.length === 0
+        ? 'upcoming'
+        : blockedCount > 0
+          ? 'failed'
+          : doneCount === items.length
+            ? 'completed'
+            : activeCount > 0
+              ? 'current'
+              : 'upcoming';
+      const description = items.length === 0
+        ? '暂无'
+        : blockedCount > 0
+          ? `${doneCount}/${items.length} · ${blockedCount} 阻断`
+          : `${doneCount}/${items.length} 完成`;
+      return {
+        id: stage,
+        label: stage,
+        description,
+        status,
+      };
+    })
+  ), [stageScopeFlows]);
 
   const criteriaRows = useMemo(() => {
     const out: Array<{
@@ -262,9 +305,11 @@ export function ReviewsView({
     20,
   );
 
-  const hasCriteriaFilters = Boolean(
-    criteriaQuery.trim() || criteriaStageFilter.length || criteriaKindFilter.length || criteriaGateFilter.length,
-  );
+  const criteriaActiveCount =
+    Number(Boolean(criteriaQuery.trim())) +
+    criteriaStageFilter.length +
+    criteriaKindFilter.length +
+    criteriaGateFilter.length;
   const resetCriteriaFilters = () => {
     setCriteriaQuery('');
     setCriteriaStageFilter([]);
@@ -291,50 +336,65 @@ export function ReviewsView({
       {errorMsg && <Alert variant="destructive" onRetry={tab === 'flows' ? loadFlows : loadCriteria}>{errorMsg}</Alert>}
 
       {tab === 'flows' ? (
-        <div className="rd-ledger-card">
-          <WorkbenchDataTableToolbar
-            search={{
-              'aria-label': '搜索评审流程',
-              placeholder: '搜索项目、阶段或评审节点…',
-              value: query,
-              onChange: (e) => setQuery(e.target.value),
-            }}
-            actions={ledger.toggle}
-            filters={ledger.filters &&
-              <>
-                <WorkbenchFacetedFilter
-                  title="阶段"
-                  value={stageFilter}
-                  onChange={setStageFilter}
-                  options={IPD_SIX_CHINESE_STAGES.map((stage) => ({
-                    value: stage,
-                    label: stage,
-                    count: allFlows.filter((f) => f.stage === stage).length,
-                  }))}
+        <>
+          {allFlows.length > 0 && (
+            <StageStepper
+              aria-label="6阶段评审进度"
+              steps={stageSteps}
+              currentStepId={stageFilter.length === 1 ? stageFilter[0] : undefined}
+              onSelectStep={(stepId) => {
+                setStageFilter((prev) => (prev.length === 1 && prev[0] === stepId ? [] : [stepId]));
+              }}
+            />
+          )}
+          <WorkbenchDataCard
+            className="rd-ledger-card"
+            toolbar={
+              <div className="rd-filterbar-row">
+                <FilterBar
+                  search={query}
+                  searchLabel="搜索评审流程"
+                  placeholder="搜索项目、阶段或评审节点…"
+                  onSearchChange={setQuery}
+                  filters={ledger.filters ? (
+                    <>
+                      <WorkbenchFacetedFilter
+                        title="阶段"
+                        value={stageFilter}
+                        onChange={setStageFilter}
+                        options={IPD_SIX_CHINESE_STAGES.map((stage) => ({
+                          value: stage,
+                          label: stage,
+                          count: allFlows.filter((f) => f.stage === stage).length,
+                        }))}
+                      />
+                      <WorkbenchFacetedFilter
+                        title="状态"
+                        value={statusFilter}
+                        onChange={setStatusFilter}
+                        options={(Object.keys(REVIEW_GATE_STATUS_LABELS) as IpdReviewGateStatus[]).map((status) => ({
+                          value: status,
+                          label: REVIEW_GATE_STATUS_LABELS[status],
+                          count: allFlows.filter((f) => f.status === status).length,
+                        }))}
+                      />
+                      {flowProjectOptions.length > 0 && (
+                        <WorkbenchFacetedFilter
+                          title="项目"
+                          value={projectFilter}
+                          onChange={setProjectFilter}
+                          options={flowProjectOptions}
+                        />
+                      )}
+                    </>
+                  ) : undefined}
+                  activeCount={flowActiveCount}
+                  onReset={resetFlowFilters}
                 />
-                <WorkbenchFacetedFilter
-                  title="状态"
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  options={(Object.keys(REVIEW_GATE_STATUS_LABELS) as IpdReviewGateStatus[]).map((status) => ({
-                    value: status,
-                    label: REVIEW_GATE_STATUS_LABELS[status],
-                    count: allFlows.filter((f) => f.status === status).length,
-                  }))}
-                />
-                {flowProjectOptions.length > 0 && (
-                  <WorkbenchFacetedFilter
-                    title="项目"
-                    value={projectFilter}
-                    onChange={setProjectFilter}
-                    options={flowProjectOptions}
-                  />
-                )}
-              </>
+                {ledger.toggle}
+              </div>
             }
-            hasActiveFilters={hasFlowFilters}
-            onReset={resetFlowFilters}
-          />
+          >
 
           <div className="rd-ledger-table-wrap">
             <Table className="rd-ledger-table" aria-label="跨项目评审流程表">
@@ -411,51 +471,56 @@ export function ReviewsView({
             summary={`共 ${filteredFlows.length} 条评审流程`}
             pagination={flowsPagination}
           />
-        </div>
+          </WorkbenchDataCard>
+        </>
       ) : (
-        <div className="rd-ledger-card">
-          <WorkbenchDataTableToolbar
-            search={{
-              'aria-label': '搜索评审要素',
-              placeholder: '搜索标准交付物或评审要素…',
-              value: criteriaQuery,
-              onChange: (e) => setCriteriaQuery(e.target.value),
-            }}
-            filters={
-              <>
-                <WorkbenchFacetedFilter
-                  title="阶段"
-                  value={criteriaStageFilter}
-                  onChange={setCriteriaStageFilter}
-                  options={IPD_SIX_CHINESE_STAGES.map((stage) => ({
-                    value: stage,
-                    label: stage,
-                    count: criteriaRows.filter((r) => r.stage === stage).length,
-                  }))}
-                />
-                <WorkbenchFacetedFilter
-                  title="类别"
-                  value={criteriaKindFilter}
-                  onChange={setCriteriaKindFilter}
-                  options={[
-                    { value: 'criterion', label: '评审要素', count: criteriaRows.filter((r) => r.kind === 'criterion').length },
-                    { value: 'deliverable', label: '标准交付物', count: criteriaRows.filter((r) => r.kind === 'deliverable').length },
-                  ]}
-                />
-                <WorkbenchFacetedFilter
-                  title="约束"
-                  value={criteriaGateFilter}
-                  onChange={setCriteriaGateFilter}
-                  options={[
-                    { value: 'strict', label: '一票否决 / 必交', count: criteriaRows.filter((r) => r.strict).length },
-                    { value: 'normal', label: '常规项', count: criteriaRows.filter((r) => !r.strict).length },
-                  ]}
-                />
-              </>
-            }
-            hasActiveFilters={hasCriteriaFilters}
-            onReset={resetCriteriaFilters}
-          />
+        <WorkbenchDataCard
+          className="rd-ledger-card"
+          toolbar={
+            <div className="rd-filterbar-row">
+              <FilterBar
+                search={criteriaQuery}
+                searchLabel="搜索评审要素"
+                placeholder="搜索标准交付物或评审要素…"
+                onSearchChange={setCriteriaQuery}
+                filters={
+                  <>
+                    <WorkbenchFacetedFilter
+                      title="阶段"
+                      value={criteriaStageFilter}
+                      onChange={setCriteriaStageFilter}
+                      options={IPD_SIX_CHINESE_STAGES.map((stage) => ({
+                        value: stage,
+                        label: stage,
+                        count: criteriaRows.filter((r) => r.stage === stage).length,
+                      }))}
+                    />
+                    <WorkbenchFacetedFilter
+                      title="类别"
+                      value={criteriaKindFilter}
+                      onChange={setCriteriaKindFilter}
+                      options={[
+                        { value: 'criterion', label: '评审要素', count: criteriaRows.filter((r) => r.kind === 'criterion').length },
+                        { value: 'deliverable', label: '标准交付物', count: criteriaRows.filter((r) => r.kind === 'deliverable').length },
+                      ]}
+                    />
+                    <WorkbenchFacetedFilter
+                      title="约束"
+                      value={criteriaGateFilter}
+                      onChange={setCriteriaGateFilter}
+                      options={[
+                        { value: 'strict', label: '一票否决 / 必交', count: criteriaRows.filter((r) => r.strict).length },
+                        { value: 'normal', label: '常规项', count: criteriaRows.filter((r) => !r.strict).length },
+                      ]}
+                    />
+                  </>
+                }
+                activeCount={criteriaActiveCount}
+                onReset={resetCriteriaFilters}
+              />
+            </div>
+          }
+        >
 
           <div className="rd-ledger-table-wrap">
             <Table className="rd-ledger-table" aria-label="6阶段评审要素标准表">
@@ -499,7 +564,7 @@ export function ReviewsView({
             summary={`共 ${filteredCriteria.length} 条评审要素与标准交付物`}
             pagination={criteriaPagination}
           />
-        </div>
+        </WorkbenchDataCard>
       )}
     </section>
   );
