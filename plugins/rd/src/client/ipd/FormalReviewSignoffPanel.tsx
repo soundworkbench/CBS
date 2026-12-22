@@ -94,6 +94,8 @@ export function FormalReviewSignoffPanel({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const mountedRef = useRef(true);
+  const activeRoundKeyRef = useRef(`${review.projectId}::${review.nodeKey}::${review.roundId}`);
+  activeRoundKeyRef.current = `${review.projectId}::${review.nodeKey}::${review.roundId}`;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -101,6 +103,14 @@ export function FormalReviewSignoffPanel({
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    setVerdictDrafts({});
+    setOpinionDrafts({});
+    setSubmittingKey(null);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+  }, [review.projectId, review.nodeKey, review.roundId]);
 
   const effectiveMaxRound = Math.max(maxRoundNo ?? review.roundNo, review.roundNo);
   const roundNumbers = useMemo(
@@ -134,6 +144,7 @@ export function FormalReviewSignoffPanel({
     }
     const verdict = verdictDrafts[item.itemKey] ?? 'pass';
     const opinion = (opinionDrafts[item.itemKey] ?? '').trim();
+    const roundKeyAtStart = `${review.projectId}::${review.nodeKey}::${review.roundId}`;
     setSubmittingKey(item.itemKey);
     setErrorMsg(null);
     setNoticeMsg(null);
@@ -146,7 +157,7 @@ export function FormalReviewSignoffPanel({
         verdict,
         opinion,
       });
-      if (!mountedRef.current) {
+      if (!mountedRef.current || activeRoundKeyRef.current !== roundKeyAtStart) {
         return;
       }
       setNoticeMsg(
@@ -158,11 +169,11 @@ export function FormalReviewSignoffPanel({
       );
       await onSubmitted?.(result);
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeRoundKeyRef.current === roundKeyAtStart) {
         setErrorMsg(errorText(err, '提交会签失败，请刷新后重试。'));
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && activeRoundKeyRef.current === roundKeyAtStart) {
         setSubmittingKey(null);
       }
     }

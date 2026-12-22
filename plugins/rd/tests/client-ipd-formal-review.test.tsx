@@ -541,6 +541,121 @@ describe('FormalReviewFlowPanel 5-step closed loop', () => {
       expect(screen.queryByTestId('step1-upload-总设计方案说明书')).toBeNull();
     });
   });
+
+  it('ignores stale round-switch response from project A after switching drawer to project B so sign-off never writes to project A', async () => {
+    const roundA2: FormalReviewDetailResponse = {
+      ...makePendingRound(2),
+      roundId: 'round-A-2',
+      projectId: 'PRJ-A',
+      nodeKey: 'node_3_10',
+      roundNo: 2,
+    };
+    const roundA1Pending: FormalReviewDetailResponse = {
+      ...makePendingRound(1),
+      roundId: 'round-A-1',
+      projectId: 'PRJ-A',
+      nodeKey: 'node_3_10',
+      roundNo: 1,
+    };
+    const roundBPending: FormalReviewDetailResponse = {
+      ...makePendingRound(1),
+      roundId: 'round-B-1',
+      projectId: 'PRJ-B',
+      nodeKey: 'node_3_10',
+      roundNo: 1,
+    };
+
+    let resolveRoundA1!: (val: FormalReviewDetailResponse) => void;
+    const roundA1Promise = new Promise<FormalReviewDetailResponse>((r) => {
+      resolveRoundA1 = r;
+    });
+
+    const getFormalReview = vi.fn().mockImplementation((params: { projectId?: string; nodeKey?: string; roundNo?: number; roundId?: string }) => {
+      if (params.roundId === 'round-B-1') return Promise.resolve(roundBPending);
+      if (params.projectId === 'PRJ-A' && params.roundNo === 1) return roundA1Promise;
+      if (params.projectId === 'PRJ-A') return Promise.resolve(roundA2);
+      if (params.projectId === 'PRJ-B') return Promise.resolve(roundBPending);
+      return Promise.reject(new Error('unexpected params'));
+    });
+    const submitFormalReview = vi.fn().mockResolvedValue({
+      roundNo: 1,
+      report: null,
+      nodeLockVersion: 9,
+    });
+
+    const api: FormalReviewFlowApi = {
+      loadAgentDrawer: vi.fn().mockImplementation(async ({ projectId, nodeKey }) => ({
+        ...SAMPLE_DRAWER,
+        projectId,
+        nodeKey,
+      })),
+      listPrereviewHistory: vi.fn().mockResolvedValue({ rows: [], total: 0, projects: [] }),
+      loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
+      getFormalReview,
+      submitFormalReview,
+    };
+
+    const { rerender } = render(
+      <FormalReviewFlowPanel
+        projectId="PRJ-A"
+        nodeKey="node_3_10"
+        nodeName="3.10 产品总设计方案评审"
+        nodeStatus="in_progress"
+        lockVersion={5}
+        criteria={SAMPLE_CRITERIA}
+        api={api}
+      />,
+    );
+
+    // Project A loads round 2 in signoff step
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-A-2');
+    });
+
+    // Project A switches to round 1 (pending) whose request stays in flight
+    fireEvent.click(screen.getByTestId('formal-review-round-btn-1'));
+    await waitFor(() => {
+      expect(getFormalReview).toHaveBeenCalledWith({ projectId: 'PRJ-A', nodeKey: 'node_3_10', roundNo: 1 });
+    });
+
+    // Before A's round 1 resolves, the same drawer switches to Project B
+    rerender(
+      <FormalReviewFlowPanel
+        projectId="PRJ-B"
+        nodeKey="node_3_10"
+        nodeName="3.10 产品总设计方案评审"
+        nodeStatus="in_progress"
+        lockVersion={3}
+        criteria={SAMPLE_CRITERIA}
+        api={api}
+      />,
+    );
+
+    // Project B finishes loading its pending round
+    await waitFor(() => {
+      expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B-1');
+    });
+
+    // Now Project A's stale round 1 request resolves; must NOT overwrite Project B
+    resolveRoundA1(roundA1Pending);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.getByTestId('formal-review-signoff-panel').getAttribute('data-round-id')).toBe('round-B-1');
+
+    // Submitting sign-off in Project B's drawer must write to PRJ-B, never PRJ-A
+    fireEvent.click(screen.getByTestId('formal-review-submit-c_veto_arch'));
+    await waitFor(() => {
+      expect(submitFormalReview).toHaveBeenCalledWith({
+        projectId: 'PRJ-B',
+        nodeKey: 'node_3_10',
+        roundNo: 1,
+        itemKey: 'c_veto_arch',
+        verdict: 'pass',
+        opinion: '',
+      });
+    });
+  });
 });
 
 describe('Feishu direct route /plm/ipd/reviews?roundId=...&nodeKey=...', () => {

@@ -110,6 +110,7 @@ export function FormalReviewFlowPanel({
 
   const scopeRef = useRef(`${projectId}::${nodeKey}`);
   scopeRef.current = `${projectId}::${nodeKey}`;
+  const roundReqSeqRef = useRef(0);
   const apiRef = useRef(api);
   apiRef.current = api;
 
@@ -121,6 +122,7 @@ export function FormalReviewFlowPanel({
 
   const loadAll = useCallback(async () => {
     const scopeAtStart = `${projectId}::${nodeKey}`;
+    const seq = ++roundReqSeqRef.current;
     setLoadingInit(true);
     setErrorMsg(null);
 
@@ -145,12 +147,12 @@ export function FormalReviewFlowPanel({
       loadReview,
       loadEmployees,
     ]);
-    if (scopeRef.current !== scopeAtStart) return;
+    if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
 
     setDrawerData(drawerRes && drawerRes.projectId === projectId && drawerRes.nodeKey === nodeKey ? drawerRes : null);
     setLatestRun(historyRes?.rows?.[0] ?? null);
     if (empRes?.items) setEmployees(empRes.items);
-    if (reviewRes) {
+    if (reviewRes && reviewRes.projectId === projectId && reviewRes.nodeKey === nodeKey) {
       setReviewRound(reviewRes);
       setMaxRoundNo((prev) => Math.max(prev, reviewRes.roundNo));
       if (reviewRes.status === 'pending') setActiveStep('signoff');
@@ -163,21 +165,35 @@ export function FormalReviewFlowPanel({
   }, [projectId, nodeKey, prereviewClient, reviewerOptions]);
 
   useEffect(() => {
+    roundReqSeqRef.current += 1;
     setActiveStep('deliverables');
+    setDrawerData(null);
+    setLatestRun(null);
+    setReviewRound(null);
+    setMaxRoundNo(0);
     setLastReceipt(null);
     setAssignments({});
+    setSavingDeliverableKey(null);
+    setRunningPrereview(false);
+    setStartingReview(false);
+    setLoadingRound(false);
     setErrorMsg(null);
     setNoticeMsg(null);
     void loadAll();
   }, [loadAll]);
 
+  const scopedReviewRound =
+    reviewRound && reviewRound.projectId === projectId && reviewRound.nodeKey === nodeKey
+      ? reviewRound
+      : null;
+
   const nodeCompleted = nodeStatus === 'done' || nodeStatus === 'skipped';
-  const roundPending = reviewRound?.status === 'pending';
+  const roundPending = scopedReviewRound?.status === 'pending';
   const step1Readonly = isReadonly || nodeCompleted || roundPending || Boolean(drawerData?.nodeReadonly);
 
   const effectiveCriteria = useMemo(
-    () => (criteria.length > 0 ? criteria.map((c) => ({ itemKey: c.itemKey, title: c.title, isVeto: c.isVeto })) : reviewRound?.snapshot?.criteria ?? []),
-    [criteria, reviewRound],
+    () => (criteria.length > 0 ? criteria.map((c) => ({ itemKey: c.itemKey, title: c.title, isVeto: c.isVeto })) : scopedReviewRound?.snapshot?.criteria ?? []),
+    [criteria, scopedReviewRound],
   );
   const selectableReviewers = useMemo(
     () => employees.filter((e) => typeof e.userId === 'string' && e.userId.trim().length > 0),
@@ -218,6 +234,7 @@ export function FormalReviewFlowPanel({
 
   const mutateDeliverable = async (item: IpdAgentDeliverableRecord, patch: Partial<SaveDeliverableContentInput>, successMsg: string) => {
     if (step1Readonly || savingDeliverableKey) return;
+    const scopeAtStart = `${projectId}::${nodeKey}`;
     const key = String(item.id ?? item.deliverableName);
     setSavingDeliverableKey(key);
     setErrorMsg(null);
@@ -230,15 +247,17 @@ export function FormalReviewFlowPanel({
         ...patch,
         ...(item.lockVersion > 0 ? { expectedLockVersion: item.lockVersion } : {}),
       });
+      if (scopeRef.current !== scopeAtStart) return;
       setDrawerData((prev) =>
         prev ? { ...prev, deliverables: prev.deliverables.map((d) => (String(d.id ?? d.deliverableName) === key ? res.deliverable : d)) } : prev,
       );
       setNoticeMsg(successMsg);
       await onNodeChanged?.();
     } catch (err) {
+      if (scopeRef.current !== scopeAtStart) return;
       setErrorMsg(errorText(err, '更新交付件附件失败，请刷新后重试。'));
     } finally {
-      setSavingDeliverableKey(null);
+      if (scopeRef.current === scopeAtStart) setSavingDeliverableKey(null);
     }
   };
 
@@ -253,18 +272,21 @@ export function FormalReviewFlowPanel({
 
   const handleRunPrereview = async () => {
     if (runningPrereview || nodeCompleted || isReadonly) return;
+    const scopeAtStart = `${projectId}::${nodeKey}`;
     setRunningPrereview(true);
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
       const req = { project_code: projectId, stage_code: nodeKey, run_mode: 'deterministic_audit' as const };
       const res = apiRef.current?.runPrereview ? await apiRef.current.runPrereview(req) : await prereviewClient.runPrereview(req);
+      if (scopeRef.current !== scopeAtStart) return;
       setLatestRun(res.run);
       setNoticeMsg(`AI 预审已完成，得分 ${res.run.readiness_score} 分。`);
     } catch (err) {
+      if (scopeRef.current !== scopeAtStart) return;
       setErrorMsg(errorText(err, '执行 AI 预审失败，请稍后重试。'));
     } finally {
-      setRunningPrereview(false);
+      if (scopeRef.current === scopeAtStart) setRunningPrereview(false);
     }
   };
 
@@ -290,6 +312,7 @@ export function FormalReviewFlowPanel({
 
   const handleStartFormalReview = async () => {
     if (startingReview || nodeCompleted || isReadonly || roundPending || !allCriteriaAssigned) return;
+    const scopeAtStart = `${projectId}::${nodeKey}`;
     setStartingReview(true);
     setErrorMsg(null);
     setNoticeMsg(null);
@@ -300,41 +323,61 @@ export function FormalReviewFlowPanel({
         expectedLockVersion: currentLockVersion,
         assignments: effectiveCriteria.map((c) => ({ itemKey: c.itemKey, reviewerUserIds: assignments[c.itemKey] ?? [] })),
       });
+      if (scopeRef.current !== scopeAtStart) return;
       setCurrentLockVersion(res.nodeLockVersion);
       setLastReceipt(res.notifications);
       setMaxRoundNo((prev) => Math.max(prev, res.roundNo));
+      const seq = ++roundReqSeqRef.current;
       const detail = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ roundId: res.roundId });
-      setReviewRound(detail);
+      if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
+      if (detail.projectId === projectId && detail.nodeKey === nodeKey) {
+        setReviewRound(detail);
+      }
       setNoticeMsg(`第 ${res.roundNo} 轮正式评审已发起（已发送 ${res.notifications.sent} · 排队 ${res.notifications.queued} · 失败 ${res.notifications.failed}）。`);
       await onNodeChanged?.();
     } catch (err) {
+      if (scopeRef.current !== scopeAtStart) return;
       setErrorMsg(errorText(err, '发起正式评审失败，请检查预审状态与审核人权限。'));
     } finally {
-      setStartingReview(false);
+      if (scopeRef.current === scopeAtStart) setStartingReview(false);
     }
   };
 
   const handleSelectRoundNo = async (roundNo: number) => {
     if (loadingRound) return;
+    const scopeAtStart = `${projectId}::${nodeKey}`;
+    const seq = ++roundReqSeqRef.current;
     setLoadingRound(true);
     setErrorMsg(null);
     try {
       const detail = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ projectId, nodeKey, roundNo });
+      if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
+      if (detail.projectId !== projectId || detail.nodeKey !== nodeKey) return;
       setReviewRound(detail);
     } catch (err) {
+      if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
       setErrorMsg(errorText(err, `加载第 ${roundNo} 轮评审记录失败。`));
     } finally {
-      setLoadingRound(false);
+      if (scopeRef.current === scopeAtStart && roundReqSeqRef.current === seq) {
+        setLoadingRound(false);
+      }
     }
   };
 
   const handleSignoffSubmitted = async (result: SubmitFormalReviewResult) => {
+    const scopeAtStart = `${projectId}::${nodeKey}`;
+    const roundIdAtStart = scopedReviewRound?.roundId;
+    if (scopeRef.current !== scopeAtStart) return;
     setCurrentLockVersion(result.nodeLockVersion);
-    if (reviewRound) {
-      const refreshed = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ roundId: reviewRound.roundId });
+    if (roundIdAtStart) {
+      const seq = ++roundReqSeqRef.current;
+      const refreshed = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ roundId: roundIdAtStart });
+      if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
+      if (refreshed.projectId !== projectId || refreshed.nodeKey !== nodeKey) return;
       setReviewRound(refreshed);
       if (result.report || refreshed.report) setActiveStep('summary');
     }
+    if (scopeRef.current !== scopeAtStart) return;
     await onNodeChanged?.();
   };
 
@@ -343,11 +386,11 @@ export function FormalReviewFlowPanel({
     return [
       { id: 'deliverables', label: '1. 交付件', status: activeStep === 'deliverables' ? 'current' : step1Done ? 'completed' : 'upcoming' },
       { id: 'prereview', label: '2. 实时预审', status: activeStep === 'prereview' ? 'current' : latestRun ? (hasPrereviewRisk ? 'failed' : 'completed') : 'upcoming' },
-      { id: 'start', label: '3. 发起正式评审', status: activeStep === 'start' ? 'current' : reviewRound ? 'completed' : 'upcoming' },
-      { id: 'signoff', label: '4. 审核人会签', status: activeStep === 'signoff' ? 'current' : reviewRound?.status === 'passed' ? 'completed' : reviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
-      { id: 'summary', label: '5. 汇总与复审', status: activeStep === 'summary' ? 'current' : reviewRound?.status === 'passed' ? 'completed' : reviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
+      { id: 'start', label: '3. 发起正式评审', status: activeStep === 'start' ? 'current' : scopedReviewRound ? 'completed' : 'upcoming' },
+      { id: 'signoff', label: '4. 审核人会签', status: activeStep === 'signoff' ? 'current' : scopedReviewRound?.status === 'passed' ? 'completed' : scopedReviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
+      { id: 'summary', label: '5. 汇总与复审', status: activeStep === 'summary' ? 'current' : scopedReviewRound?.status === 'passed' ? 'completed' : scopedReviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
     ];
-  }, [activeStep, drawerData, latestRun, hasPrereviewRisk, reviewRound]);
+  }, [activeStep, drawerData, latestRun, hasPrereviewRisk, scopedReviewRound]);
 
   const stageLabel = AI_PREREVIEW_STAGE_LABELS[nodeKey] ?? nodeName;
 
@@ -357,9 +400,9 @@ export function FormalReviewFlowPanel({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <strong style={{ fontSize: '13px', color: IPD_TOKENS.textPrimary }}>正式评审 5 步闭环 · {stageLabel}</strong>
           {nodeCompleted && <StatusPill tone="ok">节点已完成（只读）</StatusPill>}
-          {!nodeCompleted && reviewRound && (
-            <StatusPill tone={reviewRound.status === 'passed' ? 'ok' : reviewRound.status === 'returned' ? 'danger' : 'warn'}>
-              第 {reviewRound.roundNo} 轮 · {reviewRound.status === 'passed' ? '已通过' : reviewRound.status === 'returned' ? '已退回' : '会签中'}
+          {!nodeCompleted && scopedReviewRound && (
+            <StatusPill tone={scopedReviewRound.status === 'passed' ? 'ok' : scopedReviewRound.status === 'returned' ? 'danger' : 'warn'}>
+              第 {scopedReviewRound.roundNo} 轮 · {scopedReviewRound.status === 'passed' ? '已通过' : scopedReviewRound.status === 'returned' ? '已退回' : '会签中'}
             </StatusPill>
           )}
         </div>
@@ -373,7 +416,7 @@ export function FormalReviewFlowPanel({
           {noticeMsg}
         </div>
       )}
-      {loadingInit && !drawerData && !reviewRound && (
+      {loadingInit && !drawerData && !scopedReviewRound && (
         <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>正在加载正式评审闭环数据…</div>
       )}
 
@@ -430,9 +473,9 @@ export function FormalReviewFlowPanel({
 
       {activeStep === 'signoff' && (
         <div data-testid="formal-review-step-signoff" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {reviewRound ? (
+          {scopedReviewRound ? (
             <FormalReviewSignoffPanel
-              review={reviewRound}
+              review={scopedReviewRound}
               mode="signoff"
               maxRoundNo={maxRoundNo}
               reviewerNameMap={reviewerNameMap}
@@ -455,15 +498,15 @@ export function FormalReviewFlowPanel({
 
       {activeStep === 'summary' && (
         <div data-testid="formal-review-step-summary" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {reviewRound ? (
+          {scopedReviewRound ? (
             <FormalReviewSignoffPanel
-              review={reviewRound}
+              review={scopedReviewRound}
               mode="summary"
               maxRoundNo={maxRoundNo}
               reviewerNameMap={reviewerNameMap}
               loadingRound={loadingRound}
               onSelectRoundNo={handleSelectRoundNo}
-              onStartNextRound={reviewRound.status === 'returned' && !nodeCompleted && !isReadonly ? () => setActiveStep('deliverables') : undefined}
+              onStartNextRound={scopedReviewRound.status === 'returned' && !nodeCompleted && !isReadonly ? () => setActiveStep('deliverables') : undefined}
             />
           ) : (
             <div style={{ ...subtleCardStyle, padding: '10px 12px', fontSize: '12px', color: IPD_TOKENS.textMuted }}>
