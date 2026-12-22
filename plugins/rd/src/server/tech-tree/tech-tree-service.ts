@@ -1199,6 +1199,24 @@ export async function syncTechTreeFromPlanning(
   return runInTx(db, (tx) => importPlanningTree(db, tx, payload, actor, importedFrom, overwriteManaged));
 }
 
+const IMPORT_BATCH_SIZE = 500;
+
+function* importBatches<T>(items: T[]) {
+  for (let offset = 0; offset < items.length; offset += IMPORT_BATCH_SIZE) {
+    yield items.slice(offset, offset + IMPORT_BATCH_SIZE);
+  }
+}
+
+interface PlanningNode {
+  node_code: string;
+  node_kind: TechTreeNodeKind;
+  parent_code: string | null;
+  domain_code: string;
+  display_name: string;
+  statuses_json: TechTreeStatus[];
+  sort_order: number;
+}
+
 async function importPlanningTree(
   db: Database,
   tx: unknown,
@@ -1220,60 +1238,20 @@ async function importPlanningTree(
 
   const techNameToCode = new Map<string, string | null>();
 
-  const upsertNode = async (spec: {
-    node_code: string;
-    node_kind: TechTreeNodeKind;
-    parent_code: string | null;
-    domain_code: string;
-    display_name: string;
-    statuses_json: TechTreeStatus[];
-    sort_order: number;
-  }) => {
-    const existingRow = await nodeModel.findOne({ where: { node_code: spec.node_code }, ...txOpts(tx) });
-    if (existingRow) {
-      const existing = toPlainRow(existingRow);
-      if (existing.source_origin === 'rd_ssot' && !overwriteManaged) {
-        return;
-      }
-      await nodeModel.update(
-        {
-          parent_code: spec.parent_code,
-          domain_code: spec.domain_code,
-          display_name: spec.display_name,
-          statuses_json: spec.statuses_json,
-          sort_order: spec.sort_order,
-          archived_at: null,
-          lock_version: Number(existing.lock_version ?? 1) + 1,
-          updated_by_user_id: actorNumericId,
-          updated_at: now,
-        },
-        { where: { id: existing.id }, ...txOpts(tx) },
-      );
-      nodesUpdated += 1;
-      return;
-    }
-
-    await nodeModel.create(
-      {
-        ...spec,
-        trl_tech_code: null,
-        owner_role: '研发架构师',
-        summary: '',
-        source_origin: 'planning_import',
-        archived_at: null,
-        lock_version: 1,
-        updated_by_user_id: actorNumericId,
-        created_at: now,
-        updated_at: now,
-      },
-      txOpts(tx),
-    );
-    nodesCreated += 1;
-  };
+  const nodes = new Map<string, PlanningNode & { occurrences: number }>();
+  function collectNode(spec: PlanningNode) {
+    // The first insert sets the kind. Later occurrences update only mutable fields.
+    const first = nodes.get(spec.node_code);
+    nodes.set(spec.node_code, {
+      ...spec,
+      node_kind: first?.node_kind ?? spec.node_kind,
+      occurrences: (first?.occurrences ?? 0) + 1,
+    });
+  }
 
   for (let dIdx = 0; dIdx < payload.domains.length; dIdx++) {
     const d = payload.domains[dIdx]!;
-    await upsertNode({
+    collectNode({
       node_code: d.id,
       node_kind: 'domain',
       parent_code: null,
@@ -1288,7 +1266,7 @@ async function importPlanningTree(
       techNameToCode.set(t.name, techNameToCode.has(t.name) ? null : t.id);
       techNameToCode.set(t.id, t.id);
 
-      await upsertNode({
+      collectNode({
         node_code: t.id,
         node_kind: 'technology',
         parent_code: d.id,
@@ -1300,7 +1278,7 @@ async function importPlanningTree(
 
       for (let sIdx = 0; sIdx < (t.subtechnologies ?? []).length; sIdx++) {
         const s = t.subtechnologies![sIdx]!;
-        await upsertNode({
+        collectNode({
           node_code: s.id,
           node_kind: 'subtechnology',
           parent_code: t.id,
@@ -1313,54 +1291,126 @@ async function importPlanningTree(
     }
   }
 
-  for (let pIdx = 0; pIdx < payload.platforms.length; pIdx++) {
-    const pl = payload.platforms[pIdx]!;
-    const existingPlat = await platModel.findOne({ where: { platform_code: pl.id }, ...txOpts(tx) });
-    if (!existingPlat) {
-      await platModel.create(
-        {
-          platform_code: pl.id,
-          display_name: pl.name,
-          technical_scope: pl.scope ?? '',
-          owner_role: '系统架构师',
-          sort_order: pIdx + 1,
-          source_origin: 'planning_import',
-          archived_at: null,
-          lock_version: 1,
-          updated_by_user_id: actorNumericId,
-          created_at: now,
-          updated_at: now,
-        },
-        txOpts(tx),
-      );
-      platformsCreated += 1;
+  const options = txOpts(tx);
+  const defaults = {
+    source_origin: 'planning_import',
+    lock_version: 1,
+    archived_at: null,
+    updated_by_user_id: actorNumericId,
+    created_at: now,
+    updated_at: now,
+  };
+  for (const batch of importBatches([...nodes.values()])) {
+    const rows = await nodeModel.findAll({
+      attributes: ['id', 'node_code', 'source_origin', 'lock_version'],
+      where: { node_code: batch.map(node => node.node_code) },
+      ...options,
+    });
+    const existingByCode = new Map<string, ReturnType<typeof toPlainRow>>();
+    for (const row of rows) {
+      const node = toPlainRow(row);
+      existingByCode.set(node.node_code, node);
     }
 
-    for (const techRef of pl.technologies) {
-      const resolvedTechCode = techNameToCode.get(techRef);
-      if (!resolvedTechCode) continue;
-      const existingLink = await linkModel.findOne({
-        where: {
-          link_type: 'platform_tech',
-          source_code: pl.id,
-          target_code: resolvedTechCode,
-        },
-        ...txOpts(tx),
-      });
-      if (!existingLink) {
-        await linkModel.create(
-          {
-            link_type: 'platform_tech',
-            source_code: pl.id,
-            target_code: resolvedTechCode,
-            note: '',
-            created_by_user_id: actorNumericId,
-            created_at: now,
-          },
-          txOpts(tx),
-        );
-        linksCreated += 1;
+    const inserts = [];
+    for (const { node_code, node_kind, occurrences, ...fields } of batch) {
+      const existing = existingByCode.get(node_code);
+      if (!existing) {
+        inserts.push({
+          ...defaults,
+          node_code,
+          node_kind,
+          ...fields,
+          trl_tech_code: null,
+          owner_role: '研发架构师',
+          summary: '',
+          lock_version: occurrences,
+        });
+        nodesUpdated += occurrences - 1;
+        continue;
       }
+      if (existing.source_origin === 'rd_ssot' && !overwriteManaged) continue;
+
+      // A manual edit after prefetch must never be overwritten by a stale import.
+      const version = Number(existing.lock_version ?? 1);
+      const result = await nodeModel.update(
+        {
+          ...fields,
+          archived_at: null,
+          lock_version: version + occurrences,
+          updated_by_user_id: actorNumericId,
+          updated_at: now,
+        },
+        { where: { id: existing.id, lock_version: version }, ...options },
+      );
+      assertCasUpdated(result, `技术节点 ${node_code}`, version);
+      nodesUpdated += occurrences;
+    }
+    if (inserts.length) await nodeModel.bulkCreate(inserts, options);
+    nodesCreated += inserts.length;
+  }
+
+  const platforms = new Map<string, {
+    platform_code: string;
+    display_name: string;
+    technical_scope: string;
+    sort_order: number;
+  }>();
+  const pendingLinks = new Map<string, Set<string>>();
+  for (const [index, pl] of payload.platforms.entries()) {
+    if (!platforms.has(pl.id)) {
+      platforms.set(pl.id, {
+        platform_code: pl.id,
+        display_name: pl.name,
+        technical_scope: pl.scope ?? '',
+        sort_order: index + 1,
+      });
+    }
+    const targets = pendingLinks.get(pl.id) ?? new Set<string>();
+    for (const techRef of pl.technologies) {
+      const code = techNameToCode.get(techRef);
+      if (code) targets.add(code);
+    }
+    if (targets.size) pendingLinks.set(pl.id, targets);
+  }
+
+  for (const batch of importBatches([...platforms.values()])) {
+    const rows = await platModel.findAll({
+      attributes: ['platform_code'],
+      where: { platform_code: batch.map(platform => platform.platform_code) },
+      ...options,
+    });
+    const existing = new Set(rows.map((row: unknown) => toPlainRow(row).platform_code));
+    const inserts = batch
+      .filter(platform => !existing.has(platform.platform_code))
+      .map(platform => ({ ...defaults, ...platform, owner_role: '系统架构师' }));
+    if (inserts.length) await platModel.bulkCreate(inserts, options);
+    platformsCreated += inserts.length;
+  }
+
+  for (const sources of importBatches([...pendingLinks.keys()])) {
+    const links = await linkModel.findAll({
+      attributes: ['source_code', 'target_code'],
+      where: { link_type: 'platform_tech', source_code: sources },
+      ...options,
+    });
+    for (const row of links) {
+      const { source_code, target_code } = toPlainRow(row);
+      pendingLinks.get(source_code)?.delete(target_code);
+    }
+    const additions = sources.flatMap(source_code =>
+      [...pendingLinks.get(source_code)!].map(target_code => ({
+        link_type: 'platform_tech',
+        source_code,
+        target_code,
+        note: '',
+        created_by_user_id: actorNumericId,
+        created_at: now,
+      })),
+    );
+    for (const edges of importBatches(additions)) {
+      await linkModel.bulkCreate(edges, options);
+      linksCreated += edges.length;
     }
   }
 

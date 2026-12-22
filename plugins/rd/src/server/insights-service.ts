@@ -15,6 +15,7 @@ import type {
 } from '../shared/types';
 import { computeCertExpiryState, reportExpiry } from './plm/compliance-service';
 import { PlmServiceError } from './plm/common';
+import { isUniqueConstraintError } from './shared/db-error-utils';
 
 export interface InsightActor {
   id?: string | number | null;
@@ -55,20 +56,6 @@ export const INSIGHT_STATUS_TRANSITIONS: Record<InsightStatus, readonly InsightS
   closed: ['in_progress', 'closed'],
   ignored: ['open', 'in_progress', 'ignored'],
 };
-
-function isUniqueConstraintError(err: unknown): boolean {
-  const e = err as Record<string, any> | null | undefined;
-  if (!e || typeof e !== 'object') return false;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
 
 const SEVERITY_RANK: Record<InsightSeverity, number> = {
   P0: 0,

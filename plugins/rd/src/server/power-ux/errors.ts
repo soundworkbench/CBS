@@ -91,19 +91,7 @@ export function parseOwnerUserId(rawUserId: string | number | null | undefined):
   return num;
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as Record<string, any>;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
+export { isUniqueConstraintError } from '../shared/db-error-utils';
 
 export function isAdminRoleSet(roles: readonly string[]): boolean {
   const adminSet = new Set(['root', 'admin', 'rd_admin']);

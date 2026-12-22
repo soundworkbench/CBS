@@ -1,4 +1,11 @@
 import type { Database } from '@nocobase/database';
+import { createCasAssertion } from '../shared/db-error-utils';
+
+export {
+  buildLockTxOpts,
+  extractAffectedCount,
+  isPgUniqueConstraintCode as isUniqueConstraintError,
+} from '../shared/db-error-utils';
 
 export class EcnImpactServiceError extends Error {
   readonly code: string;
@@ -19,19 +26,6 @@ export class EcnImpactServiceError extends Error {
   }
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const anyErr = err as {
-    name?: string;
-    code?: string;
-    parent?: { code?: string };
-    original?: { code?: string };
-  };
-  if (anyErr.name === 'SequelizeUniqueConstraintError') return true;
-  const pgCode = anyErr.code ?? anyErr.parent?.code ?? anyErr.original?.code;
-  return pgCode === '23505';
-}
-
 export async function runInTransaction<T>(
   db: Database,
   fn: (transaction: unknown) => Promise<T>,
@@ -46,42 +40,11 @@ export async function runInTransaction<T>(
   return db.sequelize.transaction(async (t: unknown) => fn(t));
 }
 
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
-
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
-
-export function assertCasAffectedOne(
-  updateResult: unknown,
-  entityLabel: string,
-  expectedLockVersion: number,
-): void {
-  const affected = extractAffectedCount(updateResult);
-  if (affected !== 1) {
-    throw new EcnImpactServiceError(
-      'OPTIMISTIC_LOCK_CONFLICT',
-      409,
-      `${entityLabel} 已被其他工程师并发修改，请刷新后重试`,
-      { entityLabel, expectedLockVersion, affectedCount: affected },
-    );
-  }
-}
+export const assertCasAffectedOne = createCasAssertion(EcnImpactServiceError);
 
 /**
  * Strictly derives audit display name from canonical DB roles ONLY.

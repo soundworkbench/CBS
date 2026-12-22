@@ -124,19 +124,7 @@ export function assertParametricBatchAuthorized(
   }
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  const e = err as Record<string, any> | null | undefined;
-  if (!e || typeof e !== 'object') return false;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
+export { isUniqueConstraintError } from '../shared/db-error-utils';
 
 export function toPlain(row: unknown): Record<string, any> {
   if (!row || typeof row !== 'object') return {};

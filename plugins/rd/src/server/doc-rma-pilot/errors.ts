@@ -4,6 +4,13 @@ import {
   DOC_RMA_PILOT_WRITE_ROLES,
   DOC_TEMPLATE_ADMIN_ROLES,
 } from '../../shared/doc-rma-pilot/index';
+import { createCasAssertion } from '../shared/db-error-utils';
+
+export {
+  buildLockTxOpts,
+  extractAffectedCount,
+  isUniqueConstraintError,
+} from '../shared/db-error-utils';
 
 export class DocRmaPilotError extends Error {
   readonly code: string;
@@ -219,20 +226,6 @@ export function assertDocTemplateAdminAuthorized(
   }
 }
 
-export function isUniqueConstraintError(err: unknown): boolean {
-  const e = err as Record<string, any> | null | undefined;
-  if (!e || typeof e !== 'object') return false;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
-
 export function toPlain(row: unknown): Record<string, any> {
   if (!row || typeof row !== 'object') return {};
   return typeof (row as any).toJSON === 'function'
@@ -263,42 +256,11 @@ export async function runInTransaction<T>(
   return db.sequelize.transaction(async (t: unknown) => fn(t));
 }
 
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
-
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
-
-export function assertCasAffectedOne(
-  updateResult: unknown,
-  entityLabel: string,
-  expectedLockVersion: number,
-): void {
-  const affected = extractAffectedCount(updateResult);
-  if (affected !== 1) {
-    throw new DocRmaPilotError(
-      'OPTIMISTIC_LOCK_CONFLICT',
-      409,
-      `${entityLabel} 已被其他工程师并发修改，请刷新后重试`,
-      { entityLabel, expectedLockVersion, affectedCount: affected },
-    );
-  }
-}
+export const assertCasAffectedOne = createCasAssertion(DocRmaPilotError);
 
 /**
  * Computes two deterministic signed 32-bit integers for PostgreSQL

@@ -6,6 +6,7 @@ import type {
   InsightStatus,
 } from '../shared/types';
 import { isPostgresDb } from './sap-plm-service';
+import { isUniqueConstraintError } from './shared/db-error-utils';
 
 export interface SeedInsightRow {
   issue_code: string;
@@ -73,20 +74,6 @@ CREATE TABLE IF NOT EXISTS rd_insights_issues (
   "createdAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   "updatedAt" TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 )`;
-
-function isUniqueConstraintError(err: unknown): boolean {
-  const e = err as Record<string, any> | null | undefined;
-  if (!e || typeof e !== 'object') return false;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
 
 /**
  * Idempotently seeds verified 2031-12-10 three-way audit findings into rd_insights_issues.

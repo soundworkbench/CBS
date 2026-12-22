@@ -119,26 +119,13 @@ export async function runInWorkboxTx<T>(
   return withLocalKeyMutex(advisoryLockKey, execute);
 }
 
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
+export { buildLockTxOpts } from '../shared/db-error-utils';
 
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
+export { extractAffectedCount } from '../shared/db-error-utils';
 
 export function toIsoString(val: unknown): string {
   if (val instanceof Date && Number.isFinite(val.getTime())) {

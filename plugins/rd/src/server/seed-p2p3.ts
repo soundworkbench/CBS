@@ -4,20 +4,7 @@ import type { Database } from '@nocobase/database';
 import { DEMO_3D_SAMPLE } from './plm/vault-common';
 import type { SeedResult } from './seed';
 import { getVaultRootDir, resolveSafeStoragePath } from './vault-storage-adapter';
-
-function isUniqueConstraintError(err: unknown): boolean {
-  const e = err as Record<string, any> | null | undefined;
-  if (!e || typeof e !== 'object') return false;
-  const name = String(e.name ?? '');
-  const code = String(e.code ?? e.original?.code ?? e.parent?.code ?? '');
-  const msg = String(e.message ?? '');
-  return (
-    name === 'SequelizeUniqueConstraintError' ||
-    code === '23505' ||
-    code === 'SQLITE_CONSTRAINT_UNIQUE' ||
-    /unique constraint|duplicate key/i.test(msg)
-  );
-}
+import { isUniqueConstraintError } from './shared/db-error-utils';
 
 /**
  * Idempotently ensures EXACTLY ONE clearly labeled 3D demo sample file in rd_plm_files

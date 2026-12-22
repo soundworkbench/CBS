@@ -1,6 +1,7 @@
 import type { Database } from '@nocobase/database';
 import { DraftEbomServiceError } from './errors';
 import { toPlain } from './draft-ebom-schemas';
+import { buildLockTxOpts, extractAffectedCount } from '../shared/db-error-utils';
 
 export function getDraftBomsModel(db: Database) {
   const col = db.getCollection('rd_plm_draft_boms');
@@ -43,26 +44,13 @@ export async function runInTransaction<T>(
  * Builds Sequelize `SELECT ... FOR UPDATE` transaction lock options (P0-1).
  * Uses `tx.LOCK.UPDATE` when exposed by Sequelize or falls back to `'UPDATE'`.
  */
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
+export { buildLockTxOpts };
 
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
+export { extractAffectedCount };
 
 /**
  * Verifies atomic conditional CAS update affected exactly 1 row (P0-2).

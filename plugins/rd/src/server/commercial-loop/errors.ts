@@ -1,4 +1,11 @@
 import type { Database } from '@nocobase/database';
+import { createCasAssertion } from '../shared/db-error-utils';
+
+export {
+  buildLockTxOpts,
+  extractAffectedCount,
+  isPgUniqueConstraintOrDuplicateKeyValue as isUniqueConstraintError,
+} from '../shared/db-error-utils';
 
 export class CommercialLoopError extends Error {
   readonly code: string;
@@ -34,21 +41,6 @@ export function toPlainRow(row: unknown): Record<string, any> {
   return typeof (row as any).toJSON === 'function'
     ? (row as any).toJSON()
     : (row as Record<string, any>);
-}
-
-export function isUniqueConstraintError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const e = err as Record<string, any>;
-  if (
-    e.code === '23505' ||
-    e.original?.code === '23505' ||
-    e.parent?.code === '23505' ||
-    e.name === 'SequelizeUniqueConstraintError'
-  ) {
-    return true;
-  }
-  const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
-  return msg.includes('unique constraint') || msg.includes('duplicate key value');
 }
 
 export function containsContactPii(input: string): { kind: 'email' | 'phone' } | null {
@@ -128,42 +120,11 @@ export async function runInTransaction<T>(
   return db.sequelize.transaction(async (t: unknown) => fn(t));
 }
 
-export function buildLockTxOpts(transaction: unknown): Record<string, unknown> {
-  if (!transaction) return {};
-  const tx = transaction as { LOCK?: { UPDATE?: unknown } };
-  return {
-    transaction,
-    lock: tx.LOCK?.UPDATE ?? 'UPDATE',
-  };
-}
-
 export function buildTxOpts(transaction: unknown): Record<string, unknown> {
   return transaction ? { transaction } : {};
 }
 
-export function extractAffectedCount(updateResult: unknown): number {
-  if (typeof updateResult === 'number') return updateResult;
-  if (Array.isArray(updateResult) && typeof updateResult[0] === 'number') {
-    return updateResult[0];
-  }
-  return 0;
-}
-
-export function assertCasAffectedOne(
-  updateResult: unknown,
-  entityLabel: string,
-  expectedLockVersion: number,
-): void {
-  const affected = extractAffectedCount(updateResult);
-  if (affected !== 1) {
-    throw new CommercialLoopError(
-      'OPTIMISTIC_LOCK_CONFLICT',
-      409,
-      `${entityLabel} 已被其他工程师并发修改，请刷新后重试`,
-      { entityLabel, expectedLockVersion, affectedCount: affected },
-    );
-  }
-}
+export const assertCasAffectedOne = createCasAssertion(CommercialLoopError);
 
 export function requireCommercialCollection(db: Database, name: string) {
   const col = db.getCollection(name);
