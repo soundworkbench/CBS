@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { canceled } from '../api/feedback';
-import { registerTransport, unwrapData } from '../api/injectAllApiClients';
+import { registerTransport } from '../api/injectAllApiClients';
+import { unwrapData } from '../part-selector/partSelectorApi';
 
 export const TECH_TREE_STATUSES = ['已成熟', '需迭代', '规划方向', '未掌握'] as const;
 export type TechTreeStatus = (typeof TECH_TREE_STATUSES)[number];

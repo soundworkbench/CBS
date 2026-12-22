@@ -1,7 +1,5 @@
-import {
-  createWorkbenchActionRequester,
-  registerTransport,
-} from '../api/injectAllApiClients';
+import { registerTransport } from '../api/injectAllApiClients';
+import { createWorkbenchActionRequester } from '../part-selector/partSelectorApi';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {

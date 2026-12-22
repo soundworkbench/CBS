@@ -5,7 +5,7 @@ import {
   createWorkbenchActionRequester,
   extractApiError,
   unwrapData,
-} from '../src/client/api/injectAllApiClients';
+} from '../src/client/part-selector/partSelectorApi';
 
 describe('client/api shared request helpers', () => {
   beforeEach(() => {

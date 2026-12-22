@@ -6,7 +6,8 @@
 
 import { useEffect } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { buildAuthHeaders, registerTransport } from '../api/injectAllApiClients';
+import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders } from '../part-selector/partSelectorApi';
 import type {
   AddNodeCommentInput,
   AddNodeCommentResult,

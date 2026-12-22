@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import {
-  createWorkbenchActionRequester,
-  registerTransport,
-} from '../api/injectAllApiClients';
+import { registerTransport } from '../api/injectAllApiClients';
+import { createWorkbenchActionRequester } from '../part-selector/partSelectorApi';
 import { csvCell } from '../plm/csvCell';
 import testMgmtCss from './test-mgmt.css?raw';
 

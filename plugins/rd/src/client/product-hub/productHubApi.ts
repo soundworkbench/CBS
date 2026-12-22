@@ -4,11 +4,8 @@ import type { TechTrlListResponse } from '../../shared/cbb-trl-score/types';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { canceled } from '../api/feedback';
-import {
-  buildAuthHeaders,
-  createWorkbenchActionRequester,
-  registerTransport,
-} from '../api/injectAllApiClients';
+import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders, createWorkbenchActionRequester } from '../part-selector/partSelectorApi';
 import type {
   BomLinkedDocsEntry,
   PlanningLineFinancialSnapshot,

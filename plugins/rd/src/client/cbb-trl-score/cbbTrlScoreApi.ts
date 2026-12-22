@@ -1,4 +1,5 @@
-import { buildAuthHeaders, registerTransport } from '../api/injectAllApiClients';
+import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders } from '../part-selector/partSelectorApi';
 import { useEffect } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
