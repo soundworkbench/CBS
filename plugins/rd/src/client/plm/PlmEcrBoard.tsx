@@ -1,7 +1,9 @@
+import { Button, FilterBar, StatusPill } from '@soundworkbench/workbench-kit';
 import { useDictionary } from '../admin-config/runtime';
 import { RdSelect } from '../ui/RdSelect';
 import { TabList } from '../ui/TabList';
-import React, { useMemo, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import type { PlmEcr } from '../../shared/plm/index.js';
 
 import { ECR_STATUS_META } from './ecrPresentation';
@@ -27,6 +29,13 @@ const ECR_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'evaluating', label: '影响评估中' },
   { value: 'approved', label: '评估通过' },
   { value: 'converted', label: '已转 ECN' },
+];
+
+const ECR_QUICK_STATUSES: Array<{ value: string; label: string }> = [
+  { value: 'draft', label: '草稿' },
+  { value: 'in_review', label: '会签评审中' },
+  { value: 'approved_pending_notify', label: '通过待通告' },
+  { value: 'notified_archived', label: '已通告归档' },
 ];
 
 const CERT_FILTER_OPTIONS = [
@@ -98,6 +107,10 @@ export function PlmEcrBoard({
   onOpenNewEcr,
   onOpenNotifyPreview,
 }: PlmEcrBoardProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const scopes = useDictionary('change_scope');
   const [viewTab, setViewTab] = useState<EcrViewTab>('apply');
   const [localSearch, setLocalSearch] = useState('');
@@ -123,7 +136,7 @@ export function PlmEcrBoard({
     return { apply: ecrs.length, approve, notify };
   }, [ecrs]);
 
-  const filtered = useMemo(() => {
+  const tabScopedEcrs = useMemo(() => {
     return ecrs.filter((e) => {
       if (viewTab === 'approve' && e.status !== 'in_review' && e.status !== 'evaluating') {
         return false;
@@ -135,6 +148,33 @@ export function PlmEcrBoard({
       ) {
         return false;
       }
+      return true;
+    });
+  }, [ecrs, viewTab]);
+
+  const quickFilters = useMemo(
+    () =>
+      ECR_QUICK_STATUSES.map((opt) => ({
+        id: opt.value,
+        label: opt.label,
+        count: tabScopedEcrs.filter((e) => e.status === opt.value).length,
+        selected: statusFilter === opt.value,
+        onClick: () => {
+          setStatusFilter((prev) => (prev === opt.value ? 'ALL' : opt.value));
+          setPage(1);
+        },
+      })),
+    [tabScopedEcrs, statusFilter],
+  );
+
+  const activeFilterCount =
+    (statusFilter !== 'ALL' ? 1 : 0) +
+    (certFilter !== 'ALL' ? 1 : 0) +
+    (notifyFilter !== 'ALL' ? 1 : 0) +
+    (query ? 1 : 0);
+
+  const filtered = useMemo(() => {
+    return tabScopedEcrs.filter((e) => {
       if (statusFilter !== 'ALL' && e.status !== statusFilter) return false;
       if (certFilter === 'yes' && !e.involvesCertification) return false;
       if (certFilter === 'no' && e.involvesCertification) return false;
@@ -149,7 +189,7 @@ export function PlmEcrBoard({
       }
       return true;
     });
-  }, [ecrs, viewTab, statusFilter, certFilter, notifyFilter, query]);
+  }, [tabScopedEcrs, statusFilter, certFilter, notifyFilter, query]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -191,23 +231,21 @@ export function PlmEcrBoard({
         </TabList>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span
-            className={autoNotifyEnabled ? 'cs-badge cs-badge--success' : 'cs-badge cs-badge--warning'}
-            data-plm-auto-notify-badge="true"
-          >
-            {autoNotifyEnabled ? '自动发信：已开启' : '自动发信：已关闭'}
+          <span data-plm-auto-notify-badge="true">
+            <StatusPill tone={autoNotifyEnabled ? 'ok' : 'warn'}>
+              {autoNotifyEnabled ? '自动发信：已开启' : '自动发信：已关闭'}
+            </StatusPill>
           </span>
           {canWrite && (
-            <button
-              type="button"
-              className="cs-btn cs-btn--primary"
+            <Button
+              size="sm"
               data-plm-drawer-trigger="true"
               data-plm-new-ecr="true"
               data-plm-new-ecr-inline="true"
               onClick={onOpenNewEcr}
             >
               + 发起变更申请
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -216,10 +254,6 @@ export function PlmEcrBoard({
       <div
         className="flex flex-wrap items-center gap-2"
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          flexWrap: 'wrap',
           padding: '10px 12px',
           border: '1px solid var(--sw-border)',
           borderRadius: 10,
@@ -227,63 +261,58 @@ export function PlmEcrBoard({
         }}
         data-plm-ecr-toolbar="true"
       >
-        <input
-          type="search"
-          className="plm-input flex-1 min-w-[220px]"
-          style={{ minWidth: 220, flex: '1 1 220px' }}
+        <FilterBar
+          search={effectiveSearch}
+          onSearchChange={setEffectiveSearch}
+          searchLabel="搜索变更申请"
           placeholder="搜索变更单号 / 标题 / 产品型号 / 料号…"
-          aria-label="搜索变更申请"
-          value={effectiveSearch}
-          onChange={(e) => setEffectiveSearch(e.target.value)}
-        />
-        <RdSelect
-          aria-label="筛选评审状态"
-          className="cs-select"
-          style={{ width: 140, flex: '0 0 auto' }}
-          value={statusFilter}
-          onValueChange={(v) => {
-            setStatusFilter(v);
+          quickFilters={quickFilters}
+          filters={
+            <>
+              <RdSelect
+                aria-label="筛选评审状态"
+                className="cs-select"
+                style={{ width: 140, flex: '0 0 auto' }}
+                value={statusFilter}
+                onValueChange={(v) => {
+                  setStatusFilter(v);
+                  setPage(1);
+                }}
+                options={ECR_STATUS_OPTIONS}
+              />
+              <RdSelect
+                aria-label="筛选涉及认证"
+                className="cs-select"
+                style={{ width: 140, flex: '0 0 auto' }}
+                value={certFilter}
+                onValueChange={(v) => {
+                  setCertFilter(v);
+                  setPage(1);
+                }}
+                options={CERT_FILTER_OPTIONS}
+              />
+              <RdSelect
+                aria-label="筛选通知状态"
+                className="cs-select"
+                style={{ width: 136, flex: '0 0 auto' }}
+                value={notifyFilter}
+                onValueChange={(v) => {
+                  setNotifyFilter(v);
+                  setPage(1);
+                }}
+                options={NOTIFY_FILTER_OPTIONS}
+              />
+            </>
+          }
+          activeCount={activeFilterCount}
+          onReset={() => {
+            setStatusFilter('ALL');
+            setCertFilter('ALL');
+            setNotifyFilter('ALL');
+            setEffectiveSearch('');
             setPage(1);
           }}
-          options={ECR_STATUS_OPTIONS}
         />
-        <RdSelect
-          aria-label="筛选涉及认证"
-          className="cs-select"
-          style={{ width: 140, flex: '0 0 auto' }}
-          value={certFilter}
-          onValueChange={(v) => {
-            setCertFilter(v);
-            setPage(1);
-          }}
-          options={CERT_FILTER_OPTIONS}
-        />
-        <RdSelect
-          aria-label="筛选通知状态"
-          className="cs-select"
-          style={{ width: 136, flex: '0 0 auto' }}
-          value={notifyFilter}
-          onValueChange={(v) => {
-            setNotifyFilter(v);
-            setPage(1);
-          }}
-          options={NOTIFY_FILTER_OPTIONS}
-        />
-        {(statusFilter !== 'ALL' || certFilter !== 'ALL' || notifyFilter !== 'ALL' || query) && (
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary plm-btn-sm"
-            onClick={() => {
-              setStatusFilter('ALL');
-              setCertFilter('ALL');
-              setNotifyFilter('ALL');
-              setEffectiveSearch('');
-              setPage(1);
-            }}
-          >
-            重置
-          </button>
-        )}
       </div>
 
       {loading && ecrs.length === 0 ? (
@@ -362,9 +391,7 @@ export function PlmEcrBoard({
                       {ecr.originalEcrNo ?? ecr.ecrNo}
                     </span>
                     {ecr.isHistoricalImport && (
-                      <span className="cs-badge" style={{ width: 'fit-content' }}>
-                        历史导入
-                      </span>
+                      <StatusPill tone="quiet">历史导入</StatusPill>
                     )}
                   </div>
 
@@ -388,9 +415,9 @@ export function PlmEcrBoard({
                   </div>
 
                   <div role="cell">
-                    <span className={st.badgeClass}>
+                    <StatusPill tone={st.tone}>
                       {st.label}
-                    </span>
+                    </StatusPill>
                   </div>
 
                   <div role="cell" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -420,16 +447,16 @@ export function PlmEcrBoard({
 
                   <div role="cell">
                     {ecr.involvesCertification ? (
-                      <span className="cs-badge cs-badge--danger">涉及认证</span>
+                      <StatusPill tone="danger">涉及认证</StatusPill>
                     ) : (
                       <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>否</span>
                     )}
                   </div>
 
                   <div role="cell">
-                    <span className={isNotified ? 'cs-badge cs-badge--success' : 'cs-badge cs-badge--warning'}>
+                    <StatusPill tone={isNotified ? 'ok' : 'warn'}>
                       {isNotified ? '已通知' : '待通知'}
-                    </span>
+                    </StatusPill>
                   </div>
 
                   <div role="cell" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
@@ -441,25 +468,25 @@ export function PlmEcrBoard({
                     style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <button
-                      type="button"
-                      className="cs-btn cs-btn--secondary plm-btn-xs"
+                    <Button
+                      variant="outline"
+                      size="sm"
                       data-plm-drawer-trigger="true"
                       data-plm-ecr-open-detail={ecr.ecrNo}
                       onClick={() => onSelectEcr(ecr)}
                     >
                       {canWrite && ecr.status === 'draft' && !ecr.isHistoricalImport ? '编辑草稿' : '会签详情'}
-                    </button>
+                    </Button>
                     {onOpenNotifyPreview && (
-                      <button
-                        type="button"
-                        className="cs-btn cs-btn--secondary plm-btn-xs"
+                      <Button
+                        variant="outline"
+                        size="sm"
                         data-plm-drawer-trigger="true"
                         data-plm-ecr-open-notify={ecr.ecrNo}
                         onClick={() => onOpenNotifyPreview(ecr)}
                       >
                         通告预览
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -485,25 +512,25 @@ export function PlmEcrBoard({
           共 <strong>{filtered.length}</strong> 条变更申请（总计 {ecrs.length} 条）
         </span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary plm-btn-xs"
+          <Button
+            variant="outline"
+            size="sm"
             disabled={safePage <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
           >
             上一页
-          </button>
+          </Button>
           <span>
             第 {safePage} / {totalPages} 页
           </span>
-          <button
-            type="button"
-            className="cs-btn cs-btn--secondary plm-btn-xs"
+          <Button
+            variant="outline"
+            size="sm"
             disabled={safePage >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
           >
             下一页
-          </button>
+          </Button>
         </div>
       </div>
     </div>
