@@ -57,6 +57,7 @@ export const LOGGED_IN_ACTIONS = [
   'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
   'insightsList', 'insightsCreate', 'insightsUpdate',
   'systemOverview', 'requestRefresh', 'refreshStatus',
+  'plmPartsCatalogTree', 'plmPartsUnifiedQuery',
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
   'plmBomSearch', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
   ...PART_GOVERNANCE_ACTIONS,

@@ -1,6 +1,11 @@
 import { computeWorkbenchCapabilities } from '../shared/access-control';
 import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
 import { PlmServiceError } from './plm/common';
+import { hasRdAccount } from './plm/signoff-access';
+import { catalogFilters } from '../shared/plm/parts-catalog';
+import { plmPartsCatalogTree, plmPartsUnifiedQuery } from './plm/parts-unified-service';
+import { invalidatePartFacets } from './plm/parts-facet-cache';
+import { isRefreshRequested } from './read-cache';
 import { signoffActions } from './plm/signoff-actions';
 import { ecrActions } from './plm/ecr-actions';
 import { createPartGovernanceActions } from './plm-media/actions';
@@ -57,6 +62,33 @@ import {
 } from './plugin-action-helpers';
 
 export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegistry): Record<string, ResourcerActionHandler> {
+  function catalogRead(method: 'GET' | 'POST'): ResourcerActionHandler {
+    return async (ctx, next) => {
+      try {
+        const user = ctx.state?.currentUser;
+        if (!user?.id || user.isGuest || !String(user.id).trim()) {
+          sendError(ctx, 401, 'UNAUTHENTICATED', '请先登录');
+        } else if (!await hasRdAccount(ctx, db)) {
+          sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
+        } else if ((ctx.request?.method ?? ctx.method ?? 'GET').toUpperCase() !== method) {
+          ctx.set?.('Allow', method);
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '请求方法错误');
+        } else if (method === 'GET') {
+          const filters = Object.fromEntries(Object.keys(catalogFilters.shape).map(k => [k, getQueryString(ctx, k)]));
+          if (isRefreshRequested(ctx)) invalidatePartFacets(db);
+          sendJson(ctx, await plmPartsCatalogTree(db, filters));
+        } else {
+          const input = ctx.action?.params?.values ?? ctx.request?.body ?? {};
+          sendJson(ctx, await plmPartsUnifiedQuery(db, input));
+        }
+      } catch (error) {
+        if (error instanceof PlmServiceError) handleActionError(ctx, error);
+        else sendError(ctx, 500, 'PLM_CATALOG_ERROR', '物料目录查询失败');
+      }
+      await next();
+    };
+  }
+
   async function requireBomRead(ctx: Parameters<ResourcerActionHandler>[0]) {
     const roles = await resolveEffectiveRoleNames(ctx, db);
     if (!computeWorkbenchCapabilities(roles).capabilities.canViewBom) {
@@ -80,6 +112,8 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
           await next();
         },
 
+        plmPartsCatalogTree: catalogRead('GET'),
+        plmPartsUnifiedQuery: catalogRead('POST'),
         plmParts: async (ctx, next) => {
           try {
             sendJson(
