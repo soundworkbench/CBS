@@ -307,10 +307,10 @@ describe('shell resource authorization', () => {
     const shell = new Shell(app, db);
     await shell.load();
     await shell.install();
-    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_migrated_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'],
+    expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_migrated_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'], ['sw_role_exception_grants'],
       ['sw_attachments'], ['sw_approval_delegations'], ['sw_notification_deliveries'],
       ['sw_user_channel_identities'], ['sw_feedback_items'], ['sw_security_guard_events']]);
-    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 10 }, () => [{ force: false, alter: false }]));
+    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 11 }, () => [{ force: false, alter: false }]));
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
@@ -320,6 +320,7 @@ describe('shell resource authorization', () => {
       'mcpRevokeKey', 'mcpListAudit', 'mcpCatalog',
       'adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
       'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview',
+      'adminDriftAudit', 'adminUpsertRoleException', 'adminRevokeRoleException',
       'attachmentsList', 'attachmentsRegister', 'attachmentsGet', 'attachmentsThumbnail', 'attachmentsDelete',
       'delegationsList', 'delegationsCreate', 'delegationsRevoke', 'notificationsList', 'notificationsRemind',
       'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet', 'blueprintAsset',

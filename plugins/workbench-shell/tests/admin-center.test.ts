@@ -2,6 +2,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serverMcpRegistry, serverWorkbenchRegistry, WorkbenchShellPlugin, type HostApp, type HostDatabase } from '../src/server';
 import { allowlistTable } from '../src/server/admin-allowlist';
+import type { AdminDriftAudit } from '../src/shared/admin-drift';
 import type { AdminPlatformOverview } from '../src/shared/admin-platform';
 import { GOVERNANCE } from '../src/server/admin-center';
 import { shellOrganization } from '../src/shared/catalog';
@@ -13,7 +14,8 @@ afterEach(() => {
 
 const next = async () => undefined;
 const actions = ['adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
-  'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview'];
+  'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview',
+  'adminDriftAudit', 'adminUpsertRoleException', 'adminRevokeRoleException'];
 const setRoles = 'adminSetMemberRoles';
 const save = 'adminUpsertAllowlist';
 const toggle = 'adminToggleAllowlist';
@@ -121,7 +123,7 @@ async function fixture(withList = true, findPlugins?: (options: object) => Promi
     };
   }
   async function call<T = unknown>(name: string, input: object = {}, user = '2', role = 'admin',
-    method = [setRoles, save, toggle, 'mcpCreateKey'].includes(name) ? 'POST' : 'GET') {
+    method = [setRoles, save, toggle, 'mcpCreateKey', 'adminUpsertRoleException', 'adminRevokeRoleException'].includes(name) ? 'POST' : 'GET') {
     const ctx = context(name, input, user, role, method);
     await handlers[name]!(ctx, next);
     expect(ctx.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
@@ -206,7 +208,7 @@ describe('admin center', () => {
     await expect(call(save, email, '2', 'admin', 'GET')).rejects.toThrow('405');
     sql.exec("DELETE FROM rolesUsers WHERE userId=2 AND roleName='admin'");
     await expect(call('adminListRoles')).rejects.toThrow('403');
-    for (const resourceName of [GOVERNANCE, 'users.' + GOVERNANCE]) {
+    for (const resourceName of [GOVERNANCE, 'users.' + GOVERNANCE, 'sw_role_exception_grants', 'users.sw_role_exception_grants']) {
       const ctx = context('create', {}, '1', 'root', 'POST');
       ctx.action.resourceName = resourceName;
       await expect(guard(ctx, next)).rejects.toThrow('403');
@@ -321,27 +323,27 @@ describe('admin center', () => {
     const { token } = await call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'rd_viewer');
     expect(await rpc(token, 'shell_list_members')).toMatchObject({ status: 403 });
     sql.exec("INSERT INTO sw_governance_audit_logs VALUES(50,2,'test','shell','','null','null','error','2000-01-01')");
-    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 13 };
+    const metrics = { activeMembers: 3, activeAllowlist: 1, activeMcpKeys: 1, incidents24h: 2, registeredDomains: 1, mcpTools: 14 };
     expect(await call('adminAuditOverview', { limit: 1, offset: 1 })).toMatchObject({ total: 5, metrics, items: [expect.anything()] });
     expect(await call('adminAuditOverview', { category: 'mcp', status: 'denied' })).toMatchObject({
       total: 1, metrics, items: [{ category: 'mcp', action: 'shell_list_members' }],
     });
   });
 
-  it('exposes exactly five admin reads, denying ordinary members and revoked administrators on the gateway', async () => {
+  it('exposes exactly six admin reads, denying ordinary members and revoked administrators on the gateway', async () => {
     const { app, call, rpc, sql } = await fixture();
     const issue = (id: string, role: string) => call<{ token: string }>('mcpCreateKey', { name: 'Local', ttlDays: 30 }, id, role);
     const { token } = await issue('2', 'admin');
     const ordinary = await issue('3', 'rd_viewer');
-    const names = ['shell_admin_posture', 'shell_list_members', 'shell_list_allowlist', 'shell_platform_overview'];
+    const names = ['shell_admin_posture', 'shell_list_members', 'shell_list_allowlist', 'shell_platform_overview', 'shell_drift_audit'];
     const personal = ['shell_delegations_list', 'shell_notifications_list'];
     const catalog = await call<{ tools: { name: string; tier: string }[] }>('mcpCatalog');
     const guard = 'shell_security_guard_summary';
     const blueprint = 'shell_blueprints_summary';
     const feedback = ['shell_feedback_list', 'shell_feedback_get', 'shell_feedback_create'];
     expect(catalog.tools.map(tool => tool.name)).toEqual([...names, ...personal, guard, blueprint, ...feedback, 'shell_feedback_triage']);
-    expect(catalog.tools.map(tool => tool.tier)).toEqual([...Array(10).fill('read'), 'controlled_write', 'controlled_write']);
-    expect(serverMcpRegistry(app).countTools()).toBe(13);
+    expect(catalog.tools.map(tool => tool.tier)).toEqual([...Array(11).fill('read'), 'controlled_write', 'controlled_write']);
+    expect(serverMcpRegistry(app).countTools()).toBe(14);
     const memberTools = [...personal, blueprint, ...feedback].map(name => ({ name }));
     expect(await rpc(ordinary.token)).toMatchObject({ body: { result: { tools: memberTools } } });
     for (const name of [...names, guard]) {
@@ -352,5 +354,89 @@ describe('admin center', () => {
     expect(await rpc(token)).toMatchObject({ body: { result: { tools: memberTools } } });
     expect(await rpc(token, names[0])).toMatchObject({ status: 403 });
     expect(await rpc(token, guard)).toMatchObject({ status: 403 });
+  });
+});
+
+describe('role drift', () => {
+  const read = 'adminDriftAudit';
+  const approve = 'adminUpsertRoleException';
+  const remove = 'adminRevokeRoleException';
+  const future = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+  const request = (days: number) => ({
+    userId: 3, roleName: 'planning_reader', reason: 'sampleNote', expiresAt: future(days),
+  });
+  const directory = `CREATE TABLE rd_org_directory_members(linked_user_id TEXT,department_name TEXT,active INTEGER);
+    INSERT INTO rd_org_directory_members VALUES ('3','Engineering',1)`;
+
+  it('detects all six findings, counts users once and projects only masked details', async () => {
+    const { call, sql } = await fixture();
+    sql.exec(directory);
+    sql.exec(`UPDATE users SET username='svc_demo' WHERE id=1;
+      UPDATE users SET username='',nickname='' WHERE id=4;
+      INSERT INTO rd_org_directory_members VALUES ('4','Quality',0);
+      INSERT INTO "${allowlistTable()}" (identifier_type,identifier_value,status,default_role,lock_version)
+        VALUES ('department','quality','active','rd_viewer',1)`);
+    const denial = sql.prepare(`INSERT INTO sw_mcp_audit_logs
+      (key_id,user_id,domain_id,tool_name,action_kind,target_entity,target_id,status,denied_reason,duration_ms,created_at)
+      VALUES ('',3,'shell','sample','read','','','denied','internalMeta',0,?)`);
+    for (let i = 0; i < 4; i++) denial.run(future(0));
+    denial.run(future(-2));
+    expect((await call<AdminDriftAudit>(read)).items.map(row => row.type)).not.toContain('mcp_denied_spike');
+    denial.run(future(0));
+    await call(approve, { ...request(2), userId: 2, roleName: 'admin' }, '1', 'root');
+    const result = await call<AdminDriftAudit>(read);
+    expect(result.items.map(row => row.type).sort()).toEqual([
+      'cross_dept_drift', 'departed_with_access', 'exception_expiring', 'ghost_or_unnamed', 'mcp_denied_spike', 'service_overprivileged',
+    ]);
+    expect(result.metrics).toEqual({ totalUsers: 4, compliantUsers: 1, complianceRate: 25,
+      highCount: 2, mediumCount: 3, lowCount: 1, expiringExceptions: 1 });
+    expect(result.items).toContainEqual(expect.objectContaining({ type: 'departed_with_access', permissions: ['OIDC'] }));
+    expect(JSON.stringify(result)).not.toMatch(/sampleNote|internalMeta|svc_demo|third|engineering|quality|hidden/i);
+  });
+
+  it('checks access even without optional tables and reports inactive accounts with only MCP access', async () => {
+    const { call, sql } = await fixture(false);
+    await expect(call(read, {}, '2', 'member')).rejects.toThrow('403');
+    await expect(call(read, { more: true })).rejects.toThrow('400');
+    await expect(call(read, {}, '2', 'admin', 'POST')).rejects.toThrow('405');
+    expect(await call(read)).toMatchObject({ items: [], exceptions: [], metrics: { complianceRate: 100 } });
+    await call('mcpCreateKey', { name: 'Local', ttlDays: 30 }, '3', 'rd_viewer');
+    sql.exec("UPDATE users SET status='inactive' WHERE id=3; DELETE FROM rolesUsers WHERE userId=3");
+    expect(await call(read)).toMatchObject({ items: [{ type: 'departed_with_access', permissions: ['MCP'] }] });
+    sql.exec("UPDATE sw_mcp_api_keys SET revoked_at='2020-01-01'; INSERT INTO rolesUsers VALUES(9,'member',1)");
+    expect(await call(read)).toMatchObject({ items: [{ type: 'ghost_or_unnamed' }] });
+  });
+
+  it('exempts only the approved role until expiry or revocation and rejects stale changes', async () => {
+    const { sql, call, logs } = await fixture();
+    sql.exec(directory);
+    const drift = { items: [{ type: 'cross_dept_drift', permissions: ['planning_reader'] }] };
+    expect(await call(read)).toMatchObject(drift);
+    const first = await call<{ id: string; updatedAt: string }>(approve, request(30));
+    expect(await call(read)).toMatchObject({ items: [], exceptions: [{ id: first.id, expiring: false }] });
+    expect(sql.prepare('SELECT approved_by,reason FROM sw_role_exception_grants').get())
+      .toMatchObject({ approved_by: 2, reason: 'sampleNote' });
+    const second = await call<{ updatedAt: string }>(approve, { ...request(3), expectedUpdatedAt: first.updatedAt });
+    expect(await call(read)).toMatchObject({ items: [{ type: 'exception_expiring' }], metrics: { complianceRate: 100 } });
+    await expect(call(remove, { id: first.id, expectedUpdatedAt: first.updatedAt })).rejects.toThrow('409');
+    await expect(call(approve, request(4))).rejects.toThrow('409');
+    await call(remove, { id: first.id, expectedUpdatedAt: second.updatedAt });
+    expect(await call(read)).toMatchObject({ ...drift, exceptions: [] });
+    expect(logs().filter(row => row.status === 'ok').map(row => row.action)).toEqual([approve, approve, remove]);
+    expect(logs().at(-1)).toMatchObject({ target_type: 'role_exception', after_json: expect.stringContaining('revoked') });
+    await call(approve, request(30));
+    sql.exec("UPDATE sw_role_exception_grants SET expires_at='2020-01-01'");
+    expect(await call(read)).toMatchObject({ ...drift, exceptions: [] });
+  });
+
+  it('rejects self approval, unassigned roles, invalid dates and rolls back on audit failure', async () => {
+    const { sql, call } = await fixture();
+    await expect(call(approve, { ...request(30), userId: 2, roleName: 'admin' })).rejects.toThrow('403');
+    await expect(call(approve, { ...request(30), roleName: 'admin' })).rejects.toThrow('400');
+    await expect(call(approve, request(-1))).rejects.toThrow('400');
+    await expect(call(approve, { ...request(30), approvedBy: 1 })).rejects.toThrow('400');
+    sql.exec("CREATE TRIGGER fail_log BEFORE INSERT ON sw_governance_audit_logs WHEN NEW.status='ok' BEGIN SELECT RAISE(ABORT,'fail'); END");
+    await expect(call(approve, request(30))).rejects.toThrow('500');
+    expect(sql.prepare('SELECT id FROM sw_role_exception_grants').all()).toEqual([]);
   });
 });

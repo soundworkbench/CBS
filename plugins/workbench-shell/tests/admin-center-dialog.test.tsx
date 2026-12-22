@@ -8,6 +8,7 @@ import type {
   AdminAllowlistEntry, AdminAllowlistResponse, AdminAuditOverviewResponse,
   AdminMemberItem, AdminMembersResponse, AdminRolesResponse,
 } from '../src/client/AdminCenterDialog';
+import type { AdminDriftAudit } from '../src/shared/admin-drift';
 import type { AdminPlatformOverview } from '../src/shared/admin-platform';
 import { shellLandingEntry } from '../src/shared/catalog';
 import type { ShellBootstrap, ShellPreferences } from '../src/shared/registration';
@@ -143,6 +144,15 @@ function setup(options: {
         description: '编排自动任务。', descriptionEn: 'Automate tasks.' },
     ],
   }));
+  const adminDriftAudit = vi.fn(async (_signal?: AbortSignal): Promise<AdminDriftAudit> => ({
+    metrics: { totalUsers: 4, compliantUsers: 3, complianceRate: 75, highCount: 0, mediumCount: 1, lowCount: 1, expiringExceptions: 1 },
+    items: [{ type: 'cross_dept_drift', risk: 'medium', subject: 'Member A', department: 'rd', permissions: ['planning_reader'] },
+      { type: 'exception_expiring', risk: 'low', subject: 'Member B', department: 'rd', permissions: ['crm_sales'] }],
+    exceptions: [true, false].map((expiring, i) => ({
+      id: String(i + 1), subject: 'Member B', roleName: expiring ? 'crm_sales' : 'hub_editor', expiring,
+      updatedAt: '2026-01-01T00:00:00Z', expiresAt: expiring ? '2026-01-06T00:00:00Z' : '2026-02-01T00:00:00Z',
+    })),
+  }));
   const session = makeSession(options.roles);
   const api: ShellApi = {
     search: vi.fn(async () => []),
@@ -156,7 +166,7 @@ function setup(options: {
       adminUpsertAllowlist,
       adminToggleAllowlist,
       adminAuditOverview,
-      adminPlatformOverview,
+      adminPlatformOverview, adminDriftAudit,
     }),
   };
 
@@ -179,7 +189,7 @@ function setup(options: {
     adminUpsertAllowlist,
     adminToggleAllowlist,
     adminAuditOverview,
-    adminPlatformOverview,
+    adminPlatformOverview, adminDriftAudit,
   };
 }
 
@@ -210,14 +220,22 @@ describe('AdminCenterDialog', () => {
   });
 
   it('loads platform metrics on demand and opens the native admin route outside shell landing', async () => {
-    const { user, adminPlatformOverview } = setup({ roles: ['admin'] });
+    const { user, adminPlatformOverview, adminDriftAudit } = setup({ roles: ['admin'] });
     await user.click(el('.sw-nav-user'));
     await user.click(screen.getByRole('button', { name: '系统管理' }));
     const view = within(await screen.findByRole('dialog', { name: '系统管理' }));
+    expect(adminDriftAudit).not.toHaveBeenCalled();
     expect(adminPlatformOverview).not.toHaveBeenCalled();
     await user.click(view.getByRole('tab', { name: '底座能力' }));
     const link = await view.findByRole('link', { name: '打开 NocoBase 原生后台 ↗' });
     expect(adminPlatformOverview).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    expect(adminDriftAudit).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    expect(await view.findByText('权限偏离雷达')).toBeTruthy();
+    expect(Array.from(el('[data-slot="admin-drift-metrics"]').querySelectorAll('strong'), node => node.textContent))
+      .toEqual(['75%', '0', '1', '1']);
+    expect(view.getByRole('row', { name: /Member A 产品研发 超出部门基线 planning_reader · 回收或特批 中风险/ })).toBeTruthy();
+    expect(view.getByRole('row', { name: /Member B crm_sales .* 即将到期/ })).toBeTruthy();
+    expect(view.getByRole('row', { name: /Member B hub_editor .* 有效/ })).toBeTruthy();
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.getAttribute('href')).toBe('/admin?manage=1');

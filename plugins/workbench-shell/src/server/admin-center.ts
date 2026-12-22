@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isBusinessDomain } from '../shared/catalog';
 import { serverMcpRegistry, serverWorkbenchRegistry, type McpToolActor, type McpToolDefinition } from '../shared/server-registry';
+import { adminDrift, EXCEPTIONS, registerRoleExceptions } from './admin-drift';
 import { dynamicAllowlist } from './admin-allowlist';
 import { memberDirectory, page, privileged } from './admin-members';
 import { platformOverview } from './admin-platform';
@@ -12,6 +13,7 @@ export const GOVERNANCE = 'sw_governance_audit_logs';
 
 export async function syncGovernance(db: McpDatabase) {
   await db.getCollection(GOVERNANCE).model.sync({ force: false, alter: false });
+  await db.getCollection(EXCEPTIONS).model.sync({ force: false, alter: false });
   const sql = db.sequelize;
   if (sql.getDialect() === 'postgres') {
     await sql.query(`CREATE OR REPLACE FUNCTION sw_governance_reject_mutation() RETURNS trigger
@@ -37,7 +39,8 @@ const stream = `SELECT 'governance' AS category,id,actor_user_id,action,target_t
   UNION ALL SELECT 'mcp',id,user_id,tool_name,target_entity,target_id,status,created_at,NULL,NULL FROM sw_mcp_audit_logs`;
 const empty = z.object({}).strict();
 const canAccess = (actor: McpToolActor) => actor.roles.some(privileged);
-const writes = new Set(['adminSetMemberRoles', 'adminUpsertAllowlist', 'adminToggleAllowlist']);
+const writes = new Set(['adminSetMemberRoles', 'adminUpsertAllowlist', 'adminToggleAllowlist',
+  'adminUpsertRoleException', 'adminRevokeRoleException']);
 const pagination = { limit: { type: 'integer', minimum: 1, maximum: 200 }, offset: { type: 'integer', minimum: 0 },
   keyword: { type: 'string' } };
 
@@ -56,9 +59,11 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
       { name: 'created_at', type: 'date', allowNull: false },
     ],
   });
+  registerRoleExceptions(db);
   const registry = serverMcpRegistry(app);
   const domains = serverWorkbenchRegistry(app);
   const members = memberDirectory(db, domains);
+  const drift = adminDrift(db, members);
   const allowlist = dynamicAllowlist(db);
   const keys = createMcpKeys(db);
   function platform(input: unknown) {
@@ -70,7 +75,7 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
 
   async function audit(userId: string, action: string, status: string, tx: object,
     change?: { targetId: string; before: unknown; after: unknown }) {
-    const type = action.includes('Allowlist') ? 'allowlist' : action.includes('Member') ? 'member' : 'shell';
+    const type = action.includes('RoleException') ? 'role_exception' : action.includes('Allowlist') ? 'allowlist' : action.includes('Member') ? 'member' : 'shell';
     await sql(`INSERT INTO sw_governance_audit_logs
       (actor_user_id,action,target_type,target_id,before_json,after_json,status,created_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [
@@ -128,6 +133,7 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
       tool('shell_list_allowlist', 'Read OIDC allowlist entries',
         { ...pagination, identifierType: { type: 'string' }, status: { enum: ['active', 'disabled'] } }, allowlist.list),
       tool('shell_platform_overview', 'Read NocoBase plugins, tables and platform capabilities', {}, platform),
+      tool('shell_drift_audit', 'Read masked role drift and active exceptions', {}, drift.audit),
     ],
   });
 
@@ -148,13 +154,16 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
         case 'adminListMembers': return members.listMembers(query);
         case 'adminListAllowlist': return allowlist.list(query);
         case 'adminAuditOverview': return overview(actor, query);
+        case 'adminDriftAudit': return drift.audit(query);
         case 'adminPlatformOverview': return platform(query);
       }
       if (!tx || !write) throw new McpError(405, 'Method not allowed');
       const input = ctx.action?.params?.values ?? ctx.request.body;
       const change = name === 'adminSetMemberRoles'
         ? await members.setRoles(actor, input, tx)
-        : await allowlist.save(input, name === 'adminToggleAllowlist', userId, tx);
+        : name.endsWith('RoleException')
+          ? await drift.save(actor, input, name === 'adminRevokeRoleException', tx)
+          : await allowlist.save(input, name === 'adminToggleAllowlist', userId, tx);
       await audit(userId, name, 'ok', tx, change);
       return change.result;
     };
@@ -168,7 +177,8 @@ export function registerAdminCenter(app: HostApp, db: McpDatabase) {
     return next();
   };
   const names = ['adminListRoles', 'adminListMembers', 'adminSetMemberRoles', 'adminListAllowlist',
-    'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview'];
+    'adminUpsertAllowlist', 'adminToggleAllowlist', 'adminAuditOverview', 'adminPlatformOverview',
+    'adminDriftAudit', 'adminUpsertRoleException', 'adminRevokeRoleException'];
   app.acl.allow('workbenchShell', names, 'loggedIn');
   return Object.fromEntries(names.map(name => [name, action(name)]));
 }
