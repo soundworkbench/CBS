@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, KeyRound, Plus, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { Check, Copy, Plus, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import {
   Badge, Button, ConfirmDangerDialog, Dialog, DialogClose, DialogContent, DialogDescription,
   DialogHeader, DialogTitle, Input, Label, Table, TableBody, TableCell, TableHead, TableHeader,
@@ -273,10 +273,11 @@ export interface McpAccessDialogProps {
   roles?: readonly string[];
   chinese: boolean;
   close: () => void;
+  icon: React.ReactNode;
   trigger: React.RefObject<HTMLButtonElement>;
 }
 
-export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }: McpAccessDialogProps) {
+export function McpAccessDialog({ api, domains, roles, chinese, close, trigger, icon }: McpAccessDialogProps) {
   const words = useMemo(() => mcpWords(chinese), [chinese]);
   const isAdmin = useMemo(() => (roles ?? []).some(role => role === 'root' || role === 'admin'), [roles]);
   const domainLabels = useMemo(
@@ -552,7 +553,7 @@ export function McpAccessDialog({ api, domains, roles, chinese, close, trigger }
       >
         <DialogHeader className="sw-mcp-header">
           <div className="sw-mcp-title-row">
-            <KeyRound size={18} strokeWidth={1.75} aria-hidden />
+            {icon}
             <DialogTitle>{words.title}</DialogTitle>
           </div>
           <DialogDescription>{words.subtitle}</DialogDescription>

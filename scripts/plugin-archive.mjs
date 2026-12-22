@@ -44,7 +44,7 @@ export function declaredArchive(manifest) {
   assert(Array.isArray(migrations), 'serverMigrations must be an array');
   const entries = Object.entries(chunks).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   assert(entries.length <= limits.chunks, 'Client chunk count exceeded');
-  assert(!isShell || (!entries.length && !extra.length && !migrations.length), 'Shell archive uses its fixed legacy contract');
+  assert(!isShell || (!extra.length && !migrations.length), 'Shell cannot declare extra files or migrations');
   for (const [id, entry] of entries) {
     assert(chunkId.test(id) && typeof entry === 'string' && srcPath.test(entry), 'Invalid client chunk declaration');
   }

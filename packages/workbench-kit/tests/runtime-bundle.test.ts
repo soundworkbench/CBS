@@ -11,7 +11,7 @@ const kit = sharedRuntime[kitName]
 it('provides the record components through the shell AMD runtime', () => {
   for (const name of [
     'HierarchyTreeTable', 'HeatmapMatrix', 'FormField', 'FormSection',
-    'StageStepper', 'FilterBar', 'BulkActionBar',
+    'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'SavedViewsBar',
   ] as const) {
     expect(kit[name], name).toBeTypeOf('function')
   }
@@ -75,11 +75,15 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   const outputs = Object.entries(result.metafile.outputs)
   const js = outputs.find(([name]) => name.endsWith('.js'))![1]
   const inputs = Object.keys(js.inputs)
-  expect(inputs.some(path => path.endsWith('controls.tsx'))).toBe(true)
-  expect(inputs.map(path => basename(path))).toEqual(expect.arrayContaining(['controls.tsx', 'record-controls.tsx']))
+  expect(inputs.map(path => basename(path))).toEqual(expect.arrayContaining([
+    'controls.tsx', 'record-controls.tsx', 'collection-primitives.tsx', 'collection-view.tsx', 'saved-views-bar.tsx',
+  ]))
   expect(inputs.filter(path => /(?:records|gantt-timeline)\.tsx$/.test(path))).toEqual([])
-  expect(inputs.filter(path => /(?:saved-views-bar|activity-composer)\.tsx$/.test(path))).toEqual([])
+  expect(inputs.filter(path => /activity-composer\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /(?:comparison-matrix|split-triage-inbox)\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /(?:quote-line-editor|relation-graph)\.tsx$/.test(path))).toEqual([])
-  expect(outputs.some(([name, file]) => name.endsWith('.css') && file.bytes > 0)).toBe(true)
+  const css = outputs.find(([name]) => name.endsWith('.css'))![1]
+  expect(Object.keys(css.inputs).map(path => basename(path))).toEqual(expect.arrayContaining([
+    'records.css', 'collection-view.css',
+  ]))
 })

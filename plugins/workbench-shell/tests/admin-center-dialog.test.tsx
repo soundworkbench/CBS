@@ -309,7 +309,7 @@ describe('AdminCenterDialog', () => {
     await user.click(el('.sw-nav-user'));
     await user.click(screen.getByRole('button', { name: '系统管理' }));
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: '系统管理' });
     await waitFor(() => expect(within(dialog).getByText('Alice')).toBeTruthy());
 
     // Start editing Alice (initial roles: ['admin', 'rd_viewer'])

@@ -197,7 +197,7 @@ export async function compileScopedStyles({
 
 export async function buildWorkbenchPlugin(location, {
   scope, variables, cssModule, useAntd = false, useRouter = false, serverExternals = [], clientChunkAliases = {},
-  tailwindSources,
+  tailwindSources, styleModule = css => 'export default ' + JSON.stringify(css), clientChunkLoader,
 }) {
   const plugin = fileURLToPath(new URL('..', location));
   const repository = path.resolve(plugin, '../..');
@@ -257,7 +257,7 @@ export async function buildWorkbenchPlugin(location, {
     const globals = hostModules.map((name) => globalNames[name] ?? 'root[' + JSON.stringify(name) + ']');
     const key = JSON.stringify(moduleId);
     const aliases = shell && moduleId === manifest.name ? JSON.stringify(ui) : '[]';
-    const usesUi = !shell && hostModules.some((name) => ui.includes(name));
+    const usesUi = hostModules.some((name) => ui.includes(name));
     const shellModule = manifest.name.split('/')[0] + '/plugin-workbench-shell';
     const directModules = usesUi ? hostModules.filter((name) => !ui.includes(name)) : hostModules;
     const amdModules = usesUi ? [shellModule, ...directModules] : hostModules;
@@ -324,7 +324,6 @@ export async function buildWorkbenchPlugin(location, {
     absWorkingDir: plugin,
     platform: 'browser', target: 'es2020', format: 'cjs', bundle: true,
     jsx: 'transform', minify: true, write: false, metafile: true,
-    external: shell ? peers : [...peers, ...shared],
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [orgConfig, {
       name: 'scoped-workbench-styles',
@@ -335,7 +334,7 @@ export async function buildWorkbenchPlugin(location, {
           path: createRequire(import.meta.url).resolve('react/jsx-runtime'),
         }));
         builder.onResolve({ filter: new RegExp('^' + cssModule + '$') }, () => ({ path: 'workbench', namespace: 'styles' }));
-        builder.onLoad({ filter: /.*/, namespace: 'styles' }, () => ({ contents: 'export default ' + JSON.stringify(css) }));
+        builder.onLoad({ filter: /.*/, namespace: 'styles' }, () => ({ contents: styleModule(css) }));
       },
     }],
   };
@@ -354,6 +353,8 @@ export async function buildWorkbenchPlugin(location, {
     const linked = new Set();
     const client = await build({
       ...clientOptions,
+      // Only the shell entry provides shared UI. Its lazy chunks consume the same AMD modules as other plugins.
+      external: shell && !id ? peers : [...peers, ...shared],
       entryPoints: [entry],
       plugins: [{
         name: 'workbench-client-chunks',
@@ -363,7 +364,7 @@ export async function buildWorkbenchPlugin(location, {
               linked.add(aliases[specifier]);
               return { path: chunkModule(aliases[specifier]), external: true };
             }
-            if (specifier === '@soundworkbench/workbench-kit/chunk-loader') {
+            if (specifier === '@soundworkbench/workbench-kit/chunk-loader' || specifier === clientChunkLoader) {
               if (id || !fingerprints) return { errors: [{ text: 'Use chunk-loader in the opt-in client entry' }] };
               return { path: specifier, namespace: 'workbench-chunk-loader' };
             }
@@ -377,14 +378,14 @@ export async function buildWorkbenchPlugin(location, {
     graph.set(id, linked);
     const imports = Object.values(client.metafile.outputs).flatMap(output => output.imports);
     const used = new Set(imports.filter(item => item.external).map(item => item.path));
-    const modules = [...hostModules, ...(!shell ? shared.filter(name => used.has(name)) : []),
+    const modules = [...hostModules, ...shared.filter(name => used.has(name)),
       ...[...linked].sort().map(chunkModule)];
     for (const name of used) {
       if (!modules.includes(name)) throw new Error('Unexpected browser external: ' + name);
     }
     const wrapped = wrapClient(client.outputFiles[0].text, modules, id ? chunkModule(id) : manifest.name, fingerprints);
     const bytes = Buffer.byteLength(wrapped);
-    const problems = auditBundle(id ? 'chunk' : slug, client.metafile, bytes, shell ? 'shell' : '');
+    const problems = auditBundle(id ? 'chunk' : slug, client.metafile, bytes, shell && !id ? 'shell' : '');
     if (id || entries.length) problems.push(...inspect(wrapped));
     if (problems.length) throw new Error((id ?? slug) + ': ' + problems.join(', '));
     return { wrapped, metadata: { inputs: client.metafile.inputs, bytes, sha256: sha256(wrapped) }, metafile: client.metafile };

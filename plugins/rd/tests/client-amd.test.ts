@@ -56,6 +56,14 @@ describe('@soundworkbench/plugin-rd Client UMD + Named AMD Bundle', () => {
     );
   });
 
+  it('embeds both collection and record styles without a host-relative CSS import', () => {
+    const records = chunks.find(chunk => chunk.includes('swb-rd-kit-records-styles'));
+    expect(records).toContain('.sw-rc-tree{');
+    expect(records).toContain('.sw-cv-toolbar');
+    expect(records).toContain('.sw-rc-section{');
+    expect(records).not.toContain('collection-view.css');
+  });
+
   it('verifies every chunk digest, byte limit, static closure and lazy dependency', () => {
     const meta = JSON.parse(readFileSync(path.join(PLUGIN_ROOT, '.client-meta.json'), 'utf8'));
     const entry = 'dist/client/index.js';

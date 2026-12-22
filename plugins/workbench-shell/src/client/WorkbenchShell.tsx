@@ -24,10 +24,10 @@ import { workbenchRegistry } from '../shared/browser-registry';
 import { pendingAggregateSchema } from './recovery';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { isPriceFreeSearchResult } from '../shared/search-privacy';
-import { FeedbackDialog } from './FeedbackDialog';
-import { listenForFeedbackErrors } from './feedback-diagnostics';
-import { McpAccessDialog, type ShellMcpApi } from './McpAccessDialog';
-import { AdminCenterDialog, type ShellAdminApi } from './AdminCenterDialog';
+import { loadPluginChunk } from './dialog-loader';
+import { collectFeedbackContext, listenForFeedbackErrors } from './feedback-diagnostics';
+import type { ShellMcpApi } from './McpAccessDialog';
+import type { ShellAdminApi } from './AdminCenterDialog';
 import type {
   ShellAdapterActor, ShellBootstrap, ShellPendingSummary, ShellPreferences,
   ShellSearchResult, WorkbenchDomain, WorkbenchRegistration,
@@ -35,6 +35,36 @@ import type {
 import {
   menuLinks, invokePrefetch, invokePending, invokeSearch, pathWithin, shellPath, shellSearchResultSchema,
 } from '../shared/validation-lite';
+
+type DialogProps = { chinese: boolean; close(): void; trigger: React.RefObject<HTMLButtonElement> };
+
+function lazyDialog<Props extends DialogProps>(load: () => Promise<React.ComponentType<Props>>) {
+  return function LazyDialog(props: Props) {
+    const [Component, setComponent] = useState<React.ComponentType<Props>>();
+    const [failed, setFailed] = useState(false);
+    const [attempt, retry] = React.useReducer(n => n + 1, 0);
+    useEffect(() => {
+      let active = true;
+      load().then(component => {
+        if (active) setComponent(() => component);
+      }).catch(() => { if (active) setFailed(true); });
+      return () => { active = false; };
+    }, [attempt]);
+    if (Component) return <Component {...props} />;
+    const { chinese, close, trigger } = props;
+    return <Dialog open onOpenChange={open => { if (!open) { close(); trigger.current?.focus(); } }}>
+      <DialogContent showCloseButton={false} aria-describedby={undefined} onCloseAutoFocus={event => event.preventDefault()}>
+        <DialogTitle>{failed ? (chinese ? '加载失败' : 'Could not load dialog') : (chinese ? '正在加载…' : 'Loading…')}</DialogTitle>
+        {failed && <Button onClick={() => { setFailed(false); retry(); }}>{chinese ? '重试' : 'Retry'}</Button>}
+        <DialogClose className="sw-modal-close" aria-label={chinese ? '关闭' : 'Close'}><X size={16} aria-hidden /></DialogClose>
+      </DialogContent>
+    </Dialog>;
+  };
+}
+
+const McpAccessDialog = lazyDialog(() => loadPluginChunk('mcp').then(m => m.McpAccessDialog));
+const FeedbackDialog = lazyDialog(() => loadPluginChunk('feedback').then(m => m.FeedbackDialog));
+const AdminCenterDialog = lazyDialog(() => loadPluginChunk('admin').then(m => m.AdminCenterDialog));
 
 function isChineseLocale(locale?: string): boolean {
   return typeof locale === 'string' && locale.trim()
@@ -892,9 +922,9 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     </SidebarInset>
     {panel === 'preferences' && <PreferencesDialog domains={domains} defaultHome={preferences.defaultHome}
       busy={busy || !verified} error={error} save={save} close={close} trigger={userButton} words={words} />}
-    {panel === 'mcp' && <McpAccessDialog api={api} domains={domains} roles={session.roles}
+    {panel === 'mcp' && <McpAccessDialog icon={<KeyRound size={18} strokeWidth={1.75} aria-hidden />} api={api} domains={domains} roles={session.roles}
       chinese={chinese} close={close} trigger={userButton} />}
-    {panel === 'feedback' && <FeedbackDialog key={session.viewerKey} currentDomain={current} theme={resolvedTheme}
+    {panel === 'feedback' && <FeedbackDialog collectFeedbackContext={collectFeedbackContext} key={session.viewerKey} currentDomain={current} theme={resolvedTheme}
       chinese={chinese} close={close} trigger={userButton} />}
     {panel === 'admin' && isAdmin && <AdminCenterDialog api={api} domains={domains} roles={session.roles}
       chinese={chinese} close={close} trigger={userButton} />}

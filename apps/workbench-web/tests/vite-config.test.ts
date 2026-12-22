@@ -57,6 +57,19 @@ describe('workbench-web vite.config.mjs aliases and styles.css', () => {
     }
   });
 
+  it('expands nested record styles in the global CSS and RD text asset', async () => {
+    const styles = viteConfig.plugins.find((plugin: { name: string }) => plugin.name === 'workbench-web-virtual-styles');
+    const raw = await styles.load(path.join(repoRoot, 'packages/workbench-kit/src/records.css?raw').replaceAll('\\', '/'));
+    const global = await styles.transform('', path.join(appRoot, 'src/styles.css'));
+    for (const output of [raw, global.code]) {
+      expect(output.match(/\.sw-rc-view-modified\b/g)).toHaveLength(1);
+      expect(output).toContain('.sw-rc-tree');
+      expect(output).toContain('.sw-cv-toolbar');
+      expect(output).toContain('.sw-rc-section');
+      expect(output).not.toContain('@import');
+    }
+  });
+
   it('imports controls.css, content.css, and records.css in order in src/styles.css', () => {
     const css = readFileSync(path.join(appRoot, 'src/styles.css'), 'utf8');
     const controlsIdx = css.indexOf('@import "../../../packages/workbench-kit/src/controls.css";');

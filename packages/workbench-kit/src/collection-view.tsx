@@ -11,7 +11,7 @@ import { BulkActionBar } from './record-controls'
 import {
   RecordCard, RecordCollectionView, StageKanbanBoard, hasCollectionError,
   type RecordCardProps, type RecordCollectionViewProps, type StageKanbanBoardProps,
-} from './records'
+} from './collection-primitives'
 import { SavedViewsBar, type SavedView } from './saved-views-bar'
 import { ariaSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton } from './table'
 import { FacetOptions, type WorkbenchFacetedFilterProps } from './table-controls'

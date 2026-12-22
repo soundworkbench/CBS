@@ -6,11 +6,12 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import { FEEDBACK_CATEGORIES, type FeedbackItem } from '../shared/feedback';
 import type { WorkbenchDomain } from '../shared/registration';
-import { collectFeedbackContext } from './feedback-diagnostics';
+import type { collectFeedbackContext } from './feedback-diagnostics';
 import { categories, statuses } from './feedback-labels';
 import { formatDateTime, shellFallbackFetch } from './shell-fetch';
 
 type Props = {
+  collectFeedbackContext: typeof collectFeedbackContext;
   currentDomain: WorkbenchDomain; theme: string; chinese: boolean;
   close: () => void; trigger: React.RefObject<HTMLButtonElement>;
 };
@@ -66,7 +67,7 @@ function newDraftId() {
   return 'draft-' + (crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join('-'));
 }
 
-export function FeedbackDialog({ currentDomain, theme, chinese, close, trigger }: Props) {
+export function FeedbackDialog({ collectFeedbackContext, currentDomain, theme, chinese, close, trigger }: Props) {
   const lang = chinese ? 0 : 1;
   const title = chinese ? '问题反馈' : 'Feedback';
   const submitLabel = chinese ? '提交反馈' : 'Submit feedback';

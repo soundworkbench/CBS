@@ -19,7 +19,7 @@ const button = (name: string) => screen.getByRole('button', { name });
 const paste = (...files: File[]) => fireEvent.paste(screen.getByRole('textbox'), { clipboardData: { files } });
 const image = (name: string, type = 'image/png') => new File(['abc'], name, { type });
 
-function openFeedback() {
+async function openFeedback() {
   const api = { signOut: vi.fn(), save: vi.fn(), search: vi.fn() };
   const request = vi.fn<(url: string, init: RequestInit) => Promise<ReturnType<typeof response>>>();
   vi.stubGlobal('fetch', request);
@@ -33,7 +33,7 @@ function openFeedback() {
   expect(entry.previousElementSibling?.textContent).toBe('MCP 接入');
   expect(entry.querySelector('.lucide-message-square-plus')).toBeTruthy();
   fireEvent.click(entry);
-  expect(screen.getByRole('dialog', { name: '问题反馈' })).toBeTruthy();
+  expect(await screen.findByRole('dialog', { name: '问题反馈' })).toBeTruthy();
   expect(screen.getByText('原页面')).toBeTruthy();
   expect(screen.getByText(/已自动附带：产品工作台/)).toBeTruthy();
   const input = screen.getByPlaceholderText('描述遇到的问题或建议，可直接粘贴截图');
@@ -66,7 +66,7 @@ it('captures ten bounded, redacted error snapshots once and clears them on teard
 });
 
 it('uploads pasted and picked images, removes one, submits with Ctrl+Enter and opens newest feedback first', async () => {
-  const { request, input } = openFeedback();
+  const { request, input } = await openFeedback();
   const rows = ['closed', 'resolved', 'in_progress', 'open'].map((status, i) => ({
     id: String(i), status, code: 'FB-' + i, category: 'suggestion', description: '建议 ' + i,
     createdAt: '2026-01-0' + (i + 1) + 'T09:00:00Z', resolutionNote: i === 1 ? '已更新' : null,
@@ -122,7 +122,7 @@ it('uploads pasted and picked images, removes one, submits with Ctrl+Enter and o
 });
 
 it('validates images before upload and keeps the draft after failed upload and submission', async () => {
-  const { request, input } = openFeedback();
+  const { request, input } = await openFeedback();
   fireEvent.change(input, { target: { value: '数量不符' } });
   fireEvent.click(button('数据异常'));
   paste(image('bad.gif', 'image/gif'));
@@ -144,7 +144,7 @@ it('validates images before upload and keeps the draft after failed upload and s
 });
 
 it('protects drafts across tabs, global shortcuts and close requests and restores focus on discard', async () => {
-  const { request, input, trigger } = openFeedback();
+  const { request, input, trigger } = await openFeedback();
   fireEvent.change(input, { target: { value: '保留文字' } });
   fireEvent.keyDown(input, { key: 'k', ctrlKey: true });
   request.mockRejectedValueOnce(new Error()).mockResolvedValueOnce(response({ items: [] }));
@@ -161,8 +161,8 @@ it('protects drafts across tabs, global shortcuts and close requests and restore
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it('resets drafts and diagnostics on viewer changes', () => {
-  const { input, switchUser } = openFeedback();
+it('resets drafts and diagnostics on viewer changes', async () => {
+  const { input, switchUser } = await openFeedback();
   fireEvent.change(input, { target: { value: '旧草稿' } });
   window.dispatchEvent(new ErrorEvent('error', { message: 'previous view' }));
   expect(collectFeedbackContext(domain, 'dark').recentErrors).toEqual(['previous view']);

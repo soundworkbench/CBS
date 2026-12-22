@@ -65,6 +65,8 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
     expect(properties('.wb-plan-root[data-layout="inset"]').isolation).toBeUndefined();
     expect(properties('.wb-plan-root[data-layout="standalone"]').isolation).toBe('isolate');
     expect(css).toContain('.wb-plan-root .sw-rc-tree');
+    expect(css).toContain('.wb-plan-root .sw-cv-toolbar');
+    expect(css).toContain('.wb-plan-root .sw-rc-view-modified');
     expect(css).toContain('.wb-plan-root .sw-rc-section');
     expect(css).not.toContain('.plan-modal-layer');
     expect(css).not.toContain('.plan-row-drawer');

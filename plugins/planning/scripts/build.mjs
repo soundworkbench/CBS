@@ -91,8 +91,12 @@ async function standaloneTheme() {
 
 export async function planningStyles() {
   const files = ['tokens.css', 'organization-tokens.css', 'styles.css'];
-  const [recordsCss, ...sheets] = await Promise.all([
-    readFile(new URL('../../../packages/workbench-kit/src/records.css', import.meta.url), 'utf8'),
+  // Resolve local kit imports before scopeCss removes any remaining @import rules.
+  const [records, ...sheets] = await Promise.all([
+    build({
+      absWorkingDir: plugin, entryPoints: ['../../packages/workbench-kit/src/records.css'],
+      bundle: true, write: false, charset: 'utf8',
+    }),
     ...files.map(async (file) => {
       try { return await readFile(path.join(plugin, 'src/client', file), 'utf8'); }
       catch (error) {
@@ -101,7 +105,7 @@ export async function planningStyles() {
       }
     }),
   ]);
-  const scoped = scopeCss([await standaloneTheme(), recordsCss, ...sheets].join('\n'));
+  const scoped = scopeCss([await standaloneTheme(), records.outputFiles[0].text, ...sheets].join('\n'));
   verifyStyles(scoped);
   return scoped;
 }
