@@ -22,7 +22,8 @@ export default defineConfig({
           source === '@insights/style' ||
           source === '@planning/scoped-css' ||
           source === '@ontology/style' ||
-          source === '@qms/style'
+          source === '@qms/style' ||
+          source === '@crm/style'
         ) {
           return `\0mock:${source}`;
         }

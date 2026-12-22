@@ -8,6 +8,7 @@ const loaders = {
   platform: () => import('./views/PlatformView'),
   components: () => import('./views/DesignShowcaseRoute'),
   qms: () => import('./views/QmsView'),
+  crm: () => import('./views/CrmView'),
   blueprint: () => import('./views/BlueprintView'),
 };
 
@@ -22,4 +23,5 @@ export const RdView = lazy(loaders.rd);
 export const PlatformView = lazy(loaders.platform);
 export const DesignShowcaseRoute = lazy(loaders.components);
 export const QmsView = lazy(loaders.qms);
+export const CrmView = lazy(loaders.crm);
 export const BlueprintView = lazy(loaders.blueprint);
