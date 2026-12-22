@@ -5,7 +5,7 @@ import {
   createNativeProject, rematchLegacyProjectsToTemplate,
 } from '../src/server/ipd';
 import { loadIpdProjectDetail } from '../src/server/ipd/ipd-project-queries';
-import { resolveNodeDeliverables } from '../src/server/ipd/node-deliverables';
+import { resolveNodeDeliverables, templateDeliverables } from '../src/server/ipd/node-deliverables';
 import { buildSnapshotFromDb } from '../src/server/project-snapshot';
 import { createSchemaEnforcingMockDb, PDT_ACTOR } from './server-ipd-engine-test-helpers';
 
@@ -52,10 +52,16 @@ describe('node deliverables', () => {
   it.each([PRODUCT_DEV_FLOW_TEMPLATE, CUSTOMER_FLOW_TEMPLATE, SOFTWARE_FLOW_TEMPLATE, CBB_FLOW_TEMPLATE])(
     'recovers every defined output of $name without borrowing from another template', template => {
       for (const node of template.nodes) {
-        const result = resolveNodeDeliverables(template.templateKey,
-          { node_key: node.nodeKey, raw_json: { deliverables: [] } }, []);
+        const result = resolveNodeDeliverables(template.templateKey, { node_key: node.nodeKey, raw_json: {} }, []);
         expect(result.deliverables.map(d => d.deliverableName)).toEqual([...new Set(node.deliverables)]);
         expect(result.deliverables.every(d => d.isRequired && !d.artifactRefId)).toBe(true);
+
+        const empty = resolveNodeDeliverables(template.templateKey,
+          { node_key: node.nodeKey, raw_json: { deliverables: [] } }, []);
+        const expected = node.nodeType === 'gate' ? [] : [...new Set(node.deliverables)];
+        expect(empty.deliverables.map(d => d.deliverableName)).toEqual(expected);
+        expect(empty.deliverables.every(d => d.isRequired && !d.artifactRefId)).toBe(true);
+        expect(templateDeliverables(template, { ...node, deliverables: [] })).toEqual(expected);
       }
     },
   );
@@ -64,6 +70,7 @@ describe('node deliverables', () => {
     const resolve = (row: object) => resolveNodeDeliverables(PRODUCT_DEV_FLOW_TEMPLATE.templateKey,
       { node_key: 'old', ...row }, []).deliverables.map(d => d.deliverableName);
     expect(resolve({ code: '1.4' })).toEqual(['初步竞争分析']);
+    expect(resolve({ code: '1.4', node_type: 'gate', raw_json: { deliverables: [] } })).toEqual([]);
     expect(resolve({ name: '初步竞争分析' })).toEqual(['初步竞争分析']);
     expect(resolve({ name: '竞争分析' })).toEqual([]);
     expect(resolve({ code: '1.4', raw_json: { deliverables: [' 定制文档 ', '定制文档', ''] } })).toEqual(['定制文档']);
