@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { DataTableToolbar, ViewTabs } from '../ui/page';
-import { WorkbenchPageHeader, WorkbenchStatCard, Table, EmptyState, Button } from '@soundworkbench/workbench-kit';
+import { WorkbenchPageHeader, WorkbenchStatCard, Table, EmptyState, Button, DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Globe, Crosshair, BarChart3, Building2 } from 'lucide-react';
 import type { MarketCell, MarketCompetitor, MarketGrid } from '../../shared/panels';
 import { DataState, useData } from '../api';
-import { Dialog, DialogClose } from '../ui/dialog';
 
 const measures = [
   { key: 'global_market_size_yi', label: '全球规模', icon: Globe },
@@ -49,10 +48,12 @@ function CompanyBreakdown({ title, rows, parent = false }: { title: string; rows
   </section>;
 }
 
-function MarketDrawer({ cell, container, close }: { cell: MarketCell; container: HTMLElement; close(): void }) {
+function MarketDrawer({ cell, close }: { cell: MarketCell; close(): void }) {
   const load = useData('marketDetail', { level: cell.parent_cell_key ? 2 : 1, cell: cell.cell_key });
-  return <Dialog drawer container={container} title={cell.application_name + ' × ' + cell.industry_name} onClose={close}>
-    <DialogClose>关闭市场明细</DialogClose>
+  return <DetailDrawer open onOpenChange={(open) => { if (!open) close(); }}
+    title={cell.application_name + ' × ' + cell.industry_name}
+    closeLabel="关闭市场明细"
+    size="md">
     <dl className="plan-fields">
       {measures.map(({ key, label }) => <React.Fragment key={key}>
         <dt>{label}</dt><dd>{format(cell[key])}{cell[key] != null && ' 亿元'}</dd>
@@ -71,7 +72,7 @@ function MarketDrawer({ cell, container, close }: { cell: MarketCell; container:
       {!!detail.segment_markets?.length && <><h3>细分市场</h3><ul>{detail.segment_markets.map(({ id, name }) =>
         <li key={id}>{name}</li>)}</ul></>}
     </>}</DataState>
-  </Dialog>;
+  </DetailDrawer>;
 }
 
 function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; secondary: MarketGrid; container: HTMLElement }) {
@@ -196,7 +197,7 @@ function MarketMatrix({ primary, secondary, container }: { primary: MarketGrid; 
         </aside>
       </div>
     </ViewTabs>
-    {active && <MarketDrawer key={active.cell_key} cell={active} container={container} close={() => select(undefined)} />}
+    {active && <MarketDrawer key={active.cell_key} cell={active} close={() => select(undefined)} />}
   </>;
 }
 

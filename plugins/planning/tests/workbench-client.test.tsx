@@ -96,14 +96,11 @@ it('switches architecture versions, filters nodes and links a catalog model to i
   expect(screen.getByRole('button', { name: /负责人部件\s*修改/ })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /负责人部件/ }));
   const detail = screen.getByRole('dialog', { name: '负责人部件' });
-  expect(detail.dataset.slot).toBe('sheet-content');
+  expect(detail.dataset.slot).toBe('detail-drawer');
   expect(detail.classList.contains('sw-drawer')).toBe(true);
-  expect(detail.classList.contains('plan-row-drawer')).toBe(true);
-  const layer = detail.closest('.plan-modal-layer');
-  expect(layer?.querySelector('[data-slot="sheet-overlay"].sw-overlay')).toBeTruthy();
-  const header = detail.querySelector('.plan-dialog-heading.plan-drawer-header');
-  expect(header && within(header as HTMLElement).getByRole('heading', { name: '负责人部件' })).toBeTruthy();
-  expect(header && within(header as HTMLElement).getByRole('button', { name: '关闭详情' })).toBeTruthy();
+  expect(detail.classList.contains('sw-detail-drawer')).toBe(true);
+  expect(within(detail).getByRole('heading', { name: '负责人部件' })).toBeTruthy();
+  expect(within(detail).getByRole('button', { name: '关闭详情' })).toBeTruthy();
   expect(within(detail).getByText('基线部件 → 负责人部件')).toBeTruthy();
   fireEvent.click(within(detail).getByRole('button', { name: '关闭详情' }));
   fireEvent.change(screen.getByLabelText('筛选节点'), { target: { value: '没有结果' } });
@@ -120,8 +117,9 @@ it('switches architecture versions, filters nodes and links a catalog model to i
       counts: { added: 0, changed: 1, removed: 0 }, baseline: { families, series: [], products: [model] } },
     productReference: { ontologyAvailable: true, rdAvailable: true, models: [{ code: 'TX-1', sap: 'SAP001', status: '现售' }], rdNodes: [] },
   });
-  fireEvent.click(await screen.findByRole('button', { name: /负责人型号/ }));
+  fireEvent.click(await screen.findByRole('row', { name: /负责人型号/ }));
   const productDrawer = await screen.findByRole('dialog', { name: '负责人型号' });
+  expect(productDrawer.dataset.slot).toBe('detail-drawer');
   expect(within(productDrawer).getByText('测试族')).toBeTruthy();
   expect(await within(productDrawer).findByText('SAP001')).toBeTruthy();
   expect(within(productDrawer).getByRole('link', { name: '查看产品详情' }).getAttribute('href')).toBe('/plm/biz/products/TX-1');
@@ -625,15 +623,16 @@ it('expands technology rows, filters descendants with ancestors and shows linked
       { id: 'U', name: '其他方向', statuses: [], subtechnologies: [] },
     ] }], platforms: [] }, cbb: { available: false, items: [] },
   });
-  const table = within(await screen.findByRole('table', { name: '技术体系' }));
+  const table = within(await screen.findByRole('treegrid', { name: '技术体系' }));
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-  expect(table.getByRole('cell', { name: '2' })).toBeTruthy();
-  click('L1');
+  const countCell = table.getByRole('gridcell', { name: '2' });
+  expect(countCell.getAttribute('align')).toBe('right');
+  click('收至一级');
   expect(table.queryByText('控制技术')).toBeNull();
-  click('L2');
+  click('收至二级');
   expect(table.getByText('控制技术')).toBeTruthy();
   expect(table.queryByText('信号采样')).toBeNull();
-  click('全部展开');
+  click('展开全部');
   expect(table.getByText('已成熟').dataset.tone).toBe('ok');
   expect(table.getByText('规划方向').dataset.tone).toBe('info');
   expect(table.getByText('待评价').dataset.tone).toBe('quiet');
@@ -648,16 +647,17 @@ it('expands technology rows, filters descendants with ancestors and shows linked
   expect(table.queryByText('信号校准')).toBeNull();
   click('展开控制技术');
   expect(table.getByText('信号校准')).toBeTruthy();
-  click('全部收起');
+  click('收至一级');
   expect(table.queryByText('控制技术')).toBeNull();
-  click('全部展开');
+  click('展开全部');
   expect(table.getByText('信号采样')).toBeTruthy();
-  click('全部收起');
+  click('收至一级');
   fireEvent.change(screen.getByLabelText('筛选技术'), { target: { value: '校准' } });
-  expect(table.getByText('信号校准')).toBeTruthy();
-  expect(table.getByText('控制领域')).toBeTruthy();
-  expect(table.queryByText('信号采样')).toBeNull();
-  expect(table.queryByText('其他方向')).toBeNull();
+  const filteredTable = within(screen.getByRole('treegrid', { name: '技术体系' }));
+  expect(filteredTable.getByText('信号校准')).toBeTruthy();
+  expect(filteredTable.getByText('控制领域')).toBeTruthy();
+  expect(filteredTable.queryByText('信号采样')).toBeNull();
+  expect(filteredTable.queryByText('其他方向')).toBeNull();
 });
 
 async function chooseFacet(title: string, ...options: RegExp[]) {
@@ -689,18 +689,18 @@ it('limits the product tree by level and hides model attributes without losing t
   });
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
   expect((await screen.findByText('规划方向')).dataset.tone).toBe('info');
-  click('L1');
+  click('收至二级');
   expect(screen.getByText('测试类')).toBeTruthy();
   expect(screen.queryByText('测试系列')).toBeNull();
-  click('L2');
+  click('收至三级');
   expect(screen.getByText('测试系列')).toBeTruthy();
   expect(screen.queryByText('样例型号')).toBeNull();
-  click('全部展开');
+  click('展开全部');
   expect(screen.getByText('X-1')).toBeTruthy();
   await toggleColumn('型号编码');
   expect(screen.queryByText('X-1')).toBeNull();
   expect(screen.getByText('样例型号')).toBeTruthy();
-  click('全部收起');
+  click('收至一级');
   expect(screen.queryByText('测试类')).toBeNull();
   fireEvent.change(screen.getByLabelText('筛选型号'), { target: { value: 'X-1' } });
   expect(screen.getByText('样例型号')).toBeTruthy();

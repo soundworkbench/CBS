@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Input, Label, Alert, Button } from '@soundworkbench/workbench-kit';
+import {
+  Input, Label, Alert, Button, FormSection,
+  Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose,
+} from '@soundworkbench/workbench-kit';
 import { strFromU8, unzipSync } from 'fflate';
 import readXlsx, { type CellValue } from 'read-excel-file';
 import type { GridEdit } from '../../shared/legacy/planning-cell-grid';
 import type { AnnualExportInput, Table } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
-import { Dialog, DialogClose } from './dialog';
 
 export function AnnualDownload({ input, children }: React.PropsWithChildren<{ input: AnnualExportInput }>) {
   const api = usePlanningApi();
@@ -110,18 +112,27 @@ export function AnnualUpload({ table, line, section, container, save, close }: {
       setError(errorMessage(cause));
     } finally { setWorking(false); }
   };
-  return <Dialog container={container} title={'上传 · ' + table.name} onClose={close} dismissible={!working}>
-    <p>下载导入模板，修改可编辑的单元格，保留行标识和表头。每次最多更新 50 个单元格。</p>
-    <AnnualDownload input={{ mode: 'template', line, section, table: table.index }}>下载 Excel 导入模板</AnnualDownload>
-    <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-      <div className="plan-dialog-fields"><Label>Excel 文件
-        <Input type="file" accept=".xlsx" disabled={working} onChange={(event) => select(event.target.files?.[0])} />
-      </Label></div>
-      {error && <Alert variant="destructive">{error}</Alert>}
-      <div className="plan-controls">
-        <DialogClose disabled={working}>取消</DialogClose>
-        <Button size="sm" variant="default" type="submit" disabled={!file || working}>{working ? '正在上传…' : '上传并保存'}</Button>
-      </div>
-    </form>
+  return <Dialog open onOpenChange={(open) => { if (!open && !working) close(); }}>
+    <DialogPortal container={container}>
+      <DialogContent showCloseButton={!working} aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{'上传 · ' + table.name}</DialogTitle>
+        </DialogHeader>
+        <p>下载导入模板，修改可编辑的单元格，保留行标识和表头。每次最多更新 50 个单元格。</p>
+        <AnnualDownload input={{ mode: 'template', line, section, table: table.index }}>下载 Excel 导入模板</AnnualDownload>
+        <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <FormSection title="导入文件">
+            <Label>Excel 文件
+              <Input type="file" accept=".xlsx" disabled={working} onChange={(event) => select(event.target.files?.[0])} />
+            </Label>
+          </FormSection>
+          {error && <Alert variant="destructive">{error}</Alert>}
+          <DialogFooter className="plan-controls">
+            <DialogClose asChild><Button variant="outline" disabled={working}>取消</Button></DialogClose>
+            <Button size="sm" variant="default" type="submit" disabled={!file || working}>{working ? '正在上传…' : '上传并保存'}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </DialogPortal>
   </Dialog>;
 }

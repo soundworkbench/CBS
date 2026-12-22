@@ -66,12 +66,12 @@ it('loads named AMD against React 18 and scopes every selector including vendor 
     expect(properties('.wb-plan-root').isolation).toBeUndefined();
     expect(properties('.wb-plan-root[data-layout="inset"]').isolation).toBeUndefined();
     expect(properties('.wb-plan-root[data-layout="standalone"]').isolation).toBe('isolate');
-    expect(properties('.plan-modal-layer .sw-overlay')).toMatchObject({ 'z-index': '30' });
-    expect(properties('.plan-modal-layer .sw-modal')).toMatchObject({ 'z-index': '31', background: 'var(--card)' });
-    expect(properties('.sw-modal.plan-row-drawer')).toMatchObject({ inset: '0 0 0 auto', background: 'var(--card)' });
-    expect(properties('.plan-row-drawer .plan-drawer-header')).toMatchObject({
-      display: 'flex', 'align-items': 'center', 'justify-content': 'space-between',
-    });
+    expect(css).toContain('.wb-plan-root .sw-rc-tree');
+    expect(css).toContain('.wb-plan-root .sw-rc-section');
+    expect(css).not.toContain('.plan-modal-layer');
+    expect(css).not.toContain('.plan-row-drawer');
+    expect(css).not.toContain('.plan-catalog-tree');
+    expect(css).not.toContain('.plan-tech-table');
     expect(properties('.plan-tech-status .sw-status-pill')).toMatchObject({
       display: 'inline-flex', width: 'fit-content', flex: 'none',
     });
