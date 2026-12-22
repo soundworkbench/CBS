@@ -586,6 +586,53 @@ describe('PLM P2 + P3 Backend, Collections, Governance, Electronic Vault & CAD B
     expect(approved.body.createdPart.productType).toBe('ROH');
   });
 
+  it('keeps plmBom on the parent plant when an assembly only exists elsewhere', async () => {
+    for (const [material, plant, child_material] of [['F', '1101', 'J'], ['J', '1102', 'S']]) {
+      const bom_key = material + '|' + plant;
+      await db.getCollection('rd_plm_bom_headers').model.create({ material, plant, bom_key, data_source: 'sap_live' });
+      await db.getCollection('rd_plm_bom_rows').model.create({
+        parent_material: material, child_material, plant, bom_key, data_source: 'sap_live', qty: material === 'J' ? 17 : 1,
+      });
+    }
+    for (const query of [{ productId: 'F', plant: '1101' }, { bomKey: 'F|1101' }]) {
+      const result = await app.invokeAction('plmBom', { query });
+      expect(result.status).toBe(200);
+      expect(result.body.rows).toMatchObject([{ sap: 'F' }, { sap: 'J', lvl: 1 }]);
+      expect(result.body.maxDepthReached).toBe(1);
+    }
+    const other = await app.invokeAction('plmBom', { query: { productId: 'J', plant: '1102' } });
+    expect(other.body.rows).toMatchObject([{ sap: 'J' }, { sap: 'S', qty: 17 }]);
+  });
+
+  it.each([
+    { master: { name: '运放', mpn: 'LM358DT' }, proposedName: '另一供方运放', spec: 'MPN: ｌｍ３５８ｄｔ' },
+    { master: { name: '放大器 LM358DT' }, proposedName: '型号 LM358DT', spec: '封装 SOIC-8' },
+    { master: { name: '电阻', spec: '10kΩ 1% 0603' }, proposedName: '贴片电阻', spec: '１０ＫΩ，1％ 0603 供方：乙' },
+  ])('blocks exact master duplicates at submission and approval for $proposedName', async ({ master, proposedName, spec }) => {
+    const parts = db.getCollection('rd_plm_parts').model;
+    const requests = db.getCollection('rd_plm_part_requests').model;
+    const submit = () => app.invokeAction('plmPartRequestCreate', {
+      method: 'POST', user: { id: 'u_req_1' }, body: { proposedName, spec, productType: 'ROH' },
+    });
+    const pending = await submit();
+    expect(pending.status).toBe(201);
+    const { requestNo, generatedSapCode } = pending.body.request;
+    const count = await requests.count();
+    await parts.create({ ...master, sap_code: 'ROH-TEST-42', data_source: 'sap_live' });
+    const conflict = { status: 409, body: {
+      code: 'DUPLICATE_PART', existingSapCode: 'ROH-TEST-42', message: expect.stringMatching(/二供.*AVL/),
+    } };
+    expect(await submit()).toMatchObject(conflict);
+    expect(await requests.count()).toBe(count);
+    const review = (decision: string) => app.invokeAction('plmPartRequestReview', {
+      method: 'POST', user: { id: 'u_rev_2' }, body: { requestNo, decision },
+    });
+    expect(await review('approve')).toMatchObject(conflict);
+    expect(await parts.findOne({ where: { sap_code: generatedSapCode } })).toBeNull();
+    expect(await requests.findOne({ where: { request_no: requestNo } })).toMatchObject({ status: 'review' });
+    expect(await review('reject')).toMatchObject({ status: 200, body: { request: { status: 'rejected' } } });
+  });
+
   it('P2-D: freezes BOM baseline and computes exact two-version redline diff (added/removed/qty_changed/rev_changed)', async () => {
     // 1. Sync a real sap_live BOM (EVT state)
     const syncParts = await app.invokeAction('syncSapPlm', {

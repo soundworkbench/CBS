@@ -269,7 +269,7 @@ export async function batchLoadUpwardControlledEdges(
  */
 export function explodeBomEdges(
   productSapCode: string,
-  edgesByParent: ReadonlyMap<string, RawBomEdge[]>,
+  childrenOf: (material: string, plant?: string) => RawBomEdge[] | undefined,
   safeMaxDepth: number,
 ): BomExplosionSummary {
   const partAccMap = new Map<string, ExplodedPartAcc>();
@@ -280,13 +280,12 @@ export function explodeBomEdges(
   let totalBomLines = 0;
 
   function explodeDfs(
-    parentCode: string,
+    children: RawBomEdge[] | undefined,
     parentQty: number,
     level: number,
     path: string[],
     pathSet: Set<string>,
   ): void {
-    const children = edgesByParent.get(parentCode);
     if (!children || children.length === 0) return;
 
     const nextLevel = level + 1;
@@ -312,7 +311,7 @@ export function explodeBomEdges(
       }
 
       const accQty = parentQty * edge.qty;
-      const grandChildren = edgesByParent.get(childCode);
+      const grandChildren = childrenOf(childCode, edge.plant);
       const hasChildren = Boolean(grandChildren && grandChildren.length > 0);
       if (hasChildren && nextLevel >= safeMaxDepth) {
         depthTruncated = true;
@@ -336,14 +335,14 @@ export function explodeBomEdges(
       if (hasChildren && nextLevel < safeMaxDepth) {
         pathSet.add(childCode);
         path.push(childCode);
-        explodeDfs(childCode, accQty, nextLevel, path, pathSet);
+        explodeDfs(grandChildren, accQty, nextLevel, path, pathSet);
         path.pop();
         pathSet.delete(childCode);
       }
     }
   }
 
-  explodeDfs(productSapCode, 1, 0, [productSapCode], new Set([productSapCode]));
+  explodeDfs(childrenOf(productSapCode), 1, 0, [productSapCode], new Set([productSapCode]));
 
   return {
     partAccMap,

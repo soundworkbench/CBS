@@ -1,5 +1,5 @@
 import type { Database } from '@nocobase/database';
-import { isPostgresDb } from '../sap-plm-service';
+import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import { selectRows, type PartSelectorTransaction } from './db';
 import { catalogId, catalogPackage, normalizeMpn, object, TECHNICAL_VALUES } from './projection';
 
@@ -40,7 +40,7 @@ function manualMpnKey(value: string): string {
 function manualMpnKeys(text: string): string[] {
   const token = /[A-Z0-9][A-Z0-9./_+#()-]{0,119}/g;
   const explicit = Array.from(
-    text.matchAll(/(?:\bMPN\b|(?:原厂|制造商|厂家)(?:型|料)号|原厂订货号)\s*(?:[:=]\s*)?([A-Z0-9][A-Z0-9./_+#()-]{0,119})/g),
+    text.matchAll(/(?:\bMPN\b|(?:原厂|制造商|厂家)(?:型|料)号|原厂订货号|型号)\s*(?:[:=]\s*)?([A-Z0-9][A-Z0-9./_+#()-]{0,119})/g),
     ([, mpn]) => manualMpnKey(mpn),
   ).filter(Boolean);
   if (explicit.length) return [...new Set(explicit)];
@@ -49,6 +49,54 @@ function manualMpnKeys(text: string): string[] {
     mpn.length >= 4 && /[A-Z]/.test(mpn) && /[0-9]/.test(mpn)
     && !/^\d+(?:[.]\d+)?(?:PF|NF|UF|MF|F|OHM|MH|NH|UH|V|MA|A|MW|W|HZ|KHZ|MHZ|GHZ|MM|PPM|DB|MB|GB)$/.test(mpn)
     && !catalogPackage(mpn) && !TECHNICAL_VALUES.some((value) => value.toUpperCase() === mpn)))];
+}
+
+function specKey(value: unknown): string {
+  return textKey(value).toUpperCase()
+    .replace(/(?:供应商|供方|供货商|SUPPLIER)\s*[:=]?\s*[^,;、\n]+$/u, '')
+    .replace(/[\s,;、·]+/gu, '');
+}
+
+export async function findExistingPart(
+  db: Database, input: { proposedName: string; spec: string; mpn?: unknown },
+  transaction: PartSelectorTransaction, approving: boolean,
+): Promise<string | null> {
+  const name = textKey(input.proposedName).toUpperCase();
+  const spec = specKey(input.spec);
+  const selected = normalizeMpn(input.mpn);
+  const models = selected ? [selected] : manualMpnKeys(name + ' ' + textKey(input.spec).toUpperCase())
+    .filter(key => !/^\d+(?:\.\d+)?(?:[KMR]|[KM]OHM|\/\d+W)$/.test(key));
+
+  // The advisory similarity list is capped. Search the current master independently
+  // and hold the lock through the write so two approvals cannot both pass.
+  let rows: Record<string, unknown>[];
+  if (isPostgresDb(db)) {
+    await db.sequelize.query(approving
+      ? 'LOCK TABLE rd_plm_parts IN SHARE ROW EXCLUSIVE MODE'
+      : 'LOCK TABLE rd_plm_parts IN SHARE MODE', { transaction });
+    const patterns = [...models, spec].filter(Boolean).map(key => '%' + key.replace(/[\\%_]/g, '\\$&') + '%');
+    rows = await runPgSelect(db, `
+      SELECT p.sap_code, p.name, p.spec, p.mpn FROM rd_plm_parts p
+      WHERE upper(trim(normalize(p.mpn, NFKC))) = ANY($1::text[])
+         OR regexp_replace(upper(normalize(concat_ws(' ', p.name, p.spec), NFKC)),
+              '[[:space:],;、·]+', '', 'g') LIKE ANY($2::text[])
+      ORDER BY p.sap_code`, [models, patterns], transaction);
+  } else {
+    rows = (await db.getCollection('rd_plm_parts')!.model.findAll({
+      transaction, order: [['sap_code', 'ASC']],
+    })).map(plainRow);
+  }
+
+  for (const row of rows) {
+    const storedName = textKey(row.name).toUpperCase();
+    const storedText = storedName + ' ' + textKey(row.spec).toUpperCase();
+    const sameModel = models.includes(normalizeMpn(row.mpn)) || models.some(key => hasMpn(storedText, key));
+    // A shared material description or package alone cannot identify different parts.
+    const sameSpec = spec && spec === specKey(row.spec)
+      && (name === storedName || /\d[^\d.]+\d/u.test(spec));
+    if (sameModel || sameSpec) return String(row.sap_code);
+  }
+  return null;
 }
 
 export async function findPendingPartRequest(

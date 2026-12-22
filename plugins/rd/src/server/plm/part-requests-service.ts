@@ -13,7 +13,7 @@ import type {
   PlmSimilarPartHit,
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
-import { findPendingPartRequest, lockPartRequests } from '../part-selector/workflow-dedup';
+import { findExistingPart, findPendingPartRequest, lockPartRequests } from '../part-selector/workflow-dedup';
 import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import {
   mapPartRow,
@@ -167,6 +167,17 @@ export async function listPartRequests(
   return { total: items.length, items };
 }
 
+async function assertNewPart(
+  db: Database, input: Parameters<typeof findExistingPart>[1], transaction: object, approving: boolean,
+) {
+  const existingSapCode = await findExistingPart(db, input, transaction, approving);
+  if (existingSapCode) {
+    throw new PlmServiceError('DUPLICATE_PART', 409,
+      `物料主档已存在相同型号或规格（${existingSapCode}），请复用该料号，新增供应商请转二供 AVL 验证。`,
+      { existingSapCode });
+  }
+}
+
 export async function createPartRequest(
   db: Database,
   input: unknown,
@@ -188,6 +199,7 @@ export async function createPartRequest(
 
   return db.sequelize.transaction(async (transaction) => {
     await lockPartRequests(db, transaction);
+    await assertNewPart(db, data, transaction, false);
     const prior = await findPendingPartRequest(db, data, transaction);
     if (prior) throw new PlmServiceError('DUPLICATE_PART_REQUEST', 409, '该型号已有待评审的新料申请', { requestNo: prior });
 
@@ -250,6 +262,7 @@ export async function reviewPartRequest(
     const reqModel = db.getCollection('rd_plm_part_requests')!.model;
     const partModel = db.getCollection('rd_plm_parts')!.model;
 
+    if (decision === 'approve') await lockPartRequests(db, transaction);
     const lockedRow = await reqModel.findOne({
       where: { request_no: requestNo },
       transaction,
@@ -271,6 +284,14 @@ export async function reviewPartRequest(
         illegalTransitionStatus: 409,
       }),
     );
+
+    if (decision === 'approve') {
+      await assertNewPart(db, {
+        proposedName: String(plain.proposed_name ?? ''),
+        spec: String(plain.spec ?? ''),
+        mpn: plain.external_catalog_json?.mpn,
+      }, transaction, true);
+    }
 
     const finalComment = [comment?.trim() || '', reviewPlan.sodAuditNote]
       .filter(Boolean)

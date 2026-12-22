@@ -26,6 +26,7 @@ import {
   normStr,
   resolveRootBomSelection,
   selectPreferredHeaders,
+  type RawBomEdge,
 } from './bom-graph-loader';
 import {
   CbbTrlScoreError,
@@ -110,21 +111,24 @@ export async function calculateBomReuseScore(
     requestedPlant,
   );
 
-  const preferredHeaders = selectPreferredHeaders(
-    rawHeaders,
-    productSapCode,
-    rootSel.resolvedBomKey ?? undefined,
-    rootSel.effectivePlant,
-  );
-  const edgesByParent = buildFilteredEdgesByParent(
-    rawBomRows,
-    preferredHeaders,
-    productSapCode,
-    rootSel.resolvedBomKey ?? undefined,
-    rootSel.effectivePlant,
-  );
+  const knownParents = new Set<string>();
+  const edgesByPlant = new Map<string, Map<string, RawBomEdge[]>>();
+  const missingBoms = new Set<string>();
+  const childrenOf = (material: string, parentPlant?: string) => {
+    const plant = rootSel.effectivePlant || parentPlant || '';
+    let edges = edgesByPlant.get(plant);
+    if (!edges) {
+      const key = rootSel.resolvedBomKey ?? undefined;
+      const headers = selectPreferredHeaders(rawHeaders, productSapCode, key, plant, knownParents);
+      edges = buildFilteredEdgesByParent(rawBomRows, headers, productSapCode, key, plant, knownParents);
+      edgesByPlant.set(plant, edges);
+    }
+    const children = edges.get(material);
+    if (!children && knownParents.has(material)) missingBoms.add(material);
+    return children;
+  };
 
-  const exploded = explodeBomEdges(productSapCode, edgesByParent, safeMaxDepth);
+  const exploded = explodeBomEdges(productSapCode, childrenOf, safeMaxDepth);
   const uniquePartCodes = Array.from(exploded.partAccMap.keys()).sort();
 
   const { parentsByChild, allAncestorCodes } = await batchLoadUpwardControlledEdges(
@@ -217,6 +221,11 @@ export async function calculateBomReuseScore(
     totalUniqueParts === 0 ? 'D_high_bloat' : computeReuseGrade(compositeReuseRatePct);
   const gradeMeta = REUSE_GRADE_META[reuseGrade];
 
+  for (const code of uniquePartCodes) {
+    if (partMap.get(code)?.has_bom === true && !exploded.partAccMap.get(code)?.isAssembly) {
+      missingBoms.add(code);
+    }
+  }
   let auditStatus: BomReuseAuditStatus = 'complete';
   if (!formalSourceAvailable || (totalUniqueParts === 0 && !exploded.cycleDetected)) {
     auditStatus = 'source_unavailable';
@@ -224,6 +233,8 @@ export async function calculateBomReuseScore(
     auditStatus = 'cyclic';
   } else if (!rootIsFinished) {
     auditStatus = 'non_finished_product';
+  } else if (missingBoms.size) {
+    auditStatus = 'source_unavailable';
   } else if (exploded.depthTruncated) {
     auditStatus = 'truncated';
   }
@@ -233,8 +244,9 @@ export async function calculateBomReuseScore(
 
   let reviewRecommendation = gradeMeta.summary;
   if (auditStatus === 'source_unavailable') {
-    reviewRecommendation =
-      '受控 SAP 正式主档或有效多级 BOM 数据不可用，强制拒绝通过建议，请先完成 SAP 正本同步核验。';
+    reviewRecommendation = missingBoms.size
+      ? `当前工厂缺少 ${missingBoms.size} 项有效 BOM，未展开的物料按叶节点计入。请补齐同厂清单后重新评审。`
+      : '受控 SAP 正式主档或有效多级 BOM 数据不可用，强制拒绝通过建议，请先完成 SAP 正本同步核验。';
   } else if (auditStatus === 'cyclic') {
     reviewRecommendation =
       '检测到 BOM 循环引用（含直接自环或间接环路），强制拒绝通过建议（gate_pass_recommended=false），请先修复循环结构。';
