@@ -743,206 +743,29 @@ export const PLM_UI_CSS = `
   color: var(--muted-foreground);
 }
 
-/* ==================== Unified Material Catalog (Left Tree + CollectionView) ==================== */
-.cry-rd-root .plm-catalog-layout {
-  display: flex;
-  align-items: stretch;
-  min-height: 520px;
-  width: 100%;
-  background: var(--card);
-}
-.cry-rd-root .plm-catalog-sidebar {
-  width: 232px;
-  min-width: 220px;
-  max-width: 240px;
-  flex-shrink: 0;
-  border-right: 1px solid var(--border);
-  background: var(--card);
+/* ==================== Unified Material Catalog (Context Bar) ==================== */
+.cry-rd-root .plm-catalog-context-bar {
   display: flex;
   flex-direction: column;
-}
-.cry-rd-root .plm-catalog-sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-}
-.cry-rd-root .plm-catalog-sidebar-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--foreground);
-}
-.cry-rd-root .plm-catalog-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--radius);
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-.cry-rd-root .plm-catalog-icon-btn:hover {
-  background: var(--accent);
-  color: var(--foreground);
-}
-.cry-rd-root .plm-catalog-shortcuts {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.cry-rd-root .plm-catalog-filter {
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-}
-.cry-rd-root .plm-catalog-filter-input {
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--foreground);
-  font: inherit;
-  font-size: 12px;
-  outline: none;
-}
-.cry-rd-root .plm-catalog-filter-input:focus {
-  border-color: var(--primary);
-}
-.cry-rd-root .plm-catalog-tree-scroll {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 6px 8px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.cry-rd-root .plm-catalog-tree-empty {
-  padding: 16px 8px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--muted-foreground);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   gap: 8px;
 }
-.cry-rd-root .plm-catalog-retry-btn {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--background);
-  color: var(--foreground);
-  font-size: 12px;
-  cursor: pointer;
-}
-.cry-rd-root .plm-catalog-group {
-  display: flex;
-  flex-direction: column;
-}
-.cry-rd-root .plm-catalog-group-row {
-  display: flex;
-  align-items: center;
-  border-radius: var(--radius);
-}
-.cry-rd-root .plm-catalog-group-row:hover {
-  background: var(--accent);
-}
-.cry-rd-root .plm-catalog-group-row.is-active {
-  background: var(--accent);
-}
-.cry-rd-root .plm-catalog-chevron {
-  width: 22px;
-  height: 28px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  padding: 0;
-}
-.cry-rd-root .plm-catalog-chevron:hover {
-  color: var(--foreground);
-}
-.cry-rd-root .plm-catalog-chevron-spacer {
-  width: 22px;
-  flex-shrink: 0;
-}
-.cry-rd-root .plm-catalog-node {
-  width: 100%;
-  min-height: 28px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--foreground);
-  font: inherit;
-  font-size: 12.5px;
+.cry-rd-root .plm-catalog-context-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  text-align: left;
-  cursor: pointer;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--muted);
+  font-size: 12.5px;
+  color: var(--foreground);
 }
-.cry-rd-root .plm-catalog-node--shortcut:hover,
-.cry-rd-root .plm-catalog-node--child:hover {
-  background: var(--accent);
-}
-.cry-rd-root .plm-catalog-node--shortcut.is-active,
-.cry-rd-root .plm-catalog-node--child.is-active,
-.cry-rd-root .plm-catalog-group-row.is-active .plm-catalog-node--group {
-  background: var(--accent);
-  color: var(--primary);
-  font-weight: 600;
-}
-.cry-rd-root .plm-catalog-node--group {
-  padding-left: 2px;
-}
-.cry-rd-root .plm-catalog-children {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding-left: 22px;
-}
-.cry-rd-root .plm-catalog-node-label {
+.cry-rd-root .plm-catalog-context-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-}
-.cry-rd-root .plm-catalog-node-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cry-rd-root .plm-catalog-node-count {
-  flex-shrink: 0;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted-foreground);
-}
-.cry-rd-root .plm-catalog-main {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 12px 16px 16px;
-  gap: 12px;
 }
 
 /* Dynamic SI & Enum Parametric Filters */
