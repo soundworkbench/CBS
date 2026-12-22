@@ -9,10 +9,20 @@ export function FilterMenu({ label, value, options, onChange }: {
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const restoreFocus = () => {
+    const trigger = triggerRef.current;
+    if (trigger && trigger.isConnected) trigger.focus();
+  };
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        restoreFocus();
+      }
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
@@ -20,14 +30,14 @@ export function FilterMenu({ label, value, options, onChange }: {
   const cur = options.find(([v]) => v === value)?.[1] ?? options[0]?.[1] ?? '';
   return (
     <div ref={ref} className="sw-admin-pk">
-      <button type="button" className="sw-admin-pk-btn" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(p => !p)}>
+      <button ref={triggerRef} type="button" className="sw-admin-pk-btn" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(p => !p)}>
         <span className="truncate">{cur}</span><ChevronsUpDown size={13} aria-hidden />
       </button>
       {open && (
         <div role="listbox" aria-label={label} className="sw-admin-lb">
           {options.map(([v, text]) => (
             <button key={v || '_'} type="button" role="option" aria-selected={v === value} className="sw-admin-opt"
-              onClick={() => { onChange(v); setOpen(false); }}>{text}</button>
+              onClick={() => { onChange(v); setOpen(false); restoreFocus(); }}>{text}</button>
           ))}
         </div>
       )}

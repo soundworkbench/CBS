@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { el } from './dom';
@@ -434,6 +434,227 @@ describe('MCP access dialog in WorkbenchShell', () => {
       expect(createHeaders?.['Content-Type']).toBe('application/json');
       expect(createHeaders?.Authorization).toBeUndefined();
       expect(createHeaders?.['X-Role']).toBeUndefined();
+    });
+  });
+
+  describe('request sequencing and scope isolation', () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    }
+
+    function renderWithCustomApi(overrides: Partial<ShellApi>, roles: string[] = ['admin']) {
+      const session = makeSession(roles);
+      const api: ShellApi = {
+        search: vi.fn(async () => []),
+        save: vi.fn(async (changes: Partial<ShellPreferences>) => ({ ...session.preferences, ...changes })),
+        signOut: vi.fn(async () => undefined),
+        ...overrides,
+      };
+      render(
+        <WorkbenchShell session={session} api={api} location="/rd" locale="zh-CN">
+          <article>Content</article>
+        </WorkbenchShell>,
+      );
+      return userEvent.setup();
+    }
+
+    it('clears previous scope rows immediately on switch and ignores out-of-order stale scope responses and errors', async () => {
+      const calls: Array<{
+        scope: 'personal' | 'team';
+        signal: AbortSignal | undefined;
+        defer: ReturnType<typeof deferred<ShellMcpKeysResponse>>;
+      }> = [];
+      const mcpListKeys = vi.fn((params?: { scope?: 'personal' | 'team' }, signal?: AbortSignal) => {
+        const defer = deferred<ShellMcpKeysResponse>();
+        calls.push({ scope: params?.scope ?? 'personal', signal, defer });
+        return defer.promise;
+      });
+
+      const user = renderWithCustomApi({ mcpListKeys });
+      await user.click(el('.sw-nav-user'));
+      await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
+
+      await waitFor(() => expect(calls).toHaveLength(1));
+      expect(calls[0]!.scope).toBe('personal');
+      expect(calls[0]!.signal).toBeInstanceOf(AbortSignal);
+
+      // Resolve initial personal list
+      calls[0]!.defer.resolve({
+        items: [makeKey({ id: 1, keyId: 'k-personal-1', name: 'Personal Alpha', keyPrefix: 'swb_mcp_p101••••' })],
+        total: 1,
+        activeCount: 1,
+      });
+      await waitFor(() => expect(screen.getByText('Personal Alpha')).toBeTruthy());
+      expect(screen.getByText('1 / 10')).toBeTruthy();
+
+      // Switch to team: old personal table and badge must clear immediately into loading state
+      await user.click(screen.getByRole('button', { name: '团队' }));
+      await waitFor(() => expect(calls).toHaveLength(2));
+      expect(calls[1]!.scope).toBe('team');
+      expect(screen.queryByText('Personal Alpha')).toBeNull();
+      expect(screen.queryByText('1 / 10')).toBeNull();
+      expect(screen.getByText('正在加载密钥列表…')).toBeTruthy();
+
+      // Switch back to personal while team request is still pending: team signal must abort
+      await user.click(screen.getByRole('button', { name: '个人' }));
+      await waitFor(() => expect(calls).toHaveLength(3));
+      expect(calls[1]!.signal?.aborted).toBe(true);
+      expect(calls[2]!.scope).toBe('personal');
+      expect(screen.getByText('正在加载密钥列表…')).toBeTruthy();
+
+      // Latest personal request resolves first
+      calls[2]!.defer.resolve({
+        items: [
+          makeKey({ id: 2, keyId: 'k-personal-2', name: 'Personal Latest A', keyPrefix: 'swb_mcp_p201••••' }),
+          makeKey({ id: 3, keyId: 'k-personal-3', name: 'Personal Latest B', keyPrefix: 'swb_mcp_p202••••' }),
+        ],
+        total: 2,
+        activeCount: 2,
+      });
+      await waitFor(() => expect(screen.getByText('Personal Latest A')).toBeTruthy());
+      expect(screen.getByText('Personal Latest B')).toBeTruthy();
+      expect(screen.getByText('2 / 10')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '个人' }).getAttribute('aria-pressed')).toBe('true');
+
+      // Stale team request resolves late (ignoring AbortSignal): must be silently discarded
+      calls[1]!.defer.resolve({
+        items: [makeKey({ id: 9, keyId: 'k-team-stale', name: 'Team Stale Key', keyPrefix: 'swb_mcp_t909••••' })],
+        total: 1,
+        activeCount: 7,
+      });
+      await Promise.resolve();
+      expect(screen.queryByText('Team Stale Key')).toBeNull();
+      expect(screen.queryByText('7 / 10')).toBeNull();
+      expect(screen.getByText('Personal Latest A')).toBeTruthy();
+      expect(screen.getByText('2 / 10')).toBeTruthy();
+
+      // Switch to team, then back to personal, and let stale team reject late: must not show error
+      await user.click(screen.getByRole('button', { name: '团队' }));
+      await waitFor(() => expect(calls).toHaveLength(4));
+      expect(screen.queryByText('Personal Latest A')).toBeNull();
+      await user.click(screen.getByRole('button', { name: '个人' }));
+      await waitFor(() => expect(calls).toHaveLength(5));
+      expect(calls[3]!.signal?.aborted).toBe(true);
+
+      calls[4]!.defer.resolve({
+        items: [makeKey({ id: 4, keyId: 'k-personal-4', name: 'Personal Final', keyPrefix: 'swb_mcp_p401••••' })],
+        total: 1,
+        activeCount: 1,
+      });
+      await waitFor(() => expect(screen.getByText('Personal Final')).toBeTruthy());
+
+      calls[3]!.defer.reject(new Error('late team failure'));
+      await Promise.resolve();
+      expect(screen.queryByText('密钥列表加载失败，请重试。')).toBeNull();
+      expect(screen.getByText('Personal Final')).toBeTruthy();
+      expect(screen.getByText('1 / 10')).toBeTruthy();
+    });
+
+    it('aborts and ignores stale manual refresh and post-write refresh responses', async () => {
+      const listCalls: Array<{
+        scope: 'personal' | 'team';
+        signal: AbortSignal | undefined;
+        defer: ReturnType<typeof deferred<ShellMcpKeysResponse>>;
+      }> = [];
+      const mcpListKeys = vi.fn((params?: { scope?: 'personal' | 'team' }, signal?: AbortSignal) => {
+        const defer = deferred<ShellMcpKeysResponse>();
+        listCalls.push({ scope: params?.scope ?? 'personal', signal, defer });
+        return defer.promise;
+      });
+      const mcpCreateKey = vi.fn(async (data: { name: string; ttlDays: 30 | 90 | 180 | 365 }): Promise<ShellMcpCreateKeyResponse> => {
+        const created = makeKey({
+          id: 20,
+          keyId: 'k-created-20',
+          keyPrefix: 'swb_mcp_c020••••',
+          name: data.name,
+        });
+        return { token: 'swb_mcp_c020.syntheticOnceToken', key: created };
+      });
+
+      const user = renderWithCustomApi({ mcpListKeys, mcpCreateKey });
+      await user.click(el('.sw-nav-user'));
+      await user.click(screen.getByRole('button', { name: 'MCP 接入' }));
+
+      await waitFor(() => expect(listCalls).toHaveLength(1));
+      listCalls[0]!.defer.resolve({
+        items: [makeKey({ id: 1, keyId: 'k-initial', name: 'Initial Key', keyPrefix: 'swb_mcp_i001••••' })],
+        total: 1,
+        activeCount: 1,
+      });
+      await waitFor(() => expect(screen.getByText('Initial Key')).toBeTruthy());
+
+      // Trigger manual refresh (request #2)
+      await user.click(screen.getByRole('button', { name: '刷新' }));
+      await waitFor(() => expect(listCalls).toHaveLength(2));
+      expect(listCalls[1]!.signal).toBeInstanceOf(AbortSignal);
+
+      // While manual refresh is pending, create a key -> triggers post-write refresh (request #3)
+      await user.type(screen.getByLabelText('密钥名称'), 'Created Key');
+      await user.click(screen.getByRole('button', { name: '创建密钥' }));
+      await waitFor(() => expect(listCalls).toHaveLength(3));
+      expect(listCalls[1]!.signal?.aborted).toBe(true);
+      expect(listCalls[2]!.signal).toBeInstanceOf(AbortSignal);
+      expect(listCalls[2]!.signal?.aborted).toBe(false);
+
+      // Post-write refresh resolves first
+      listCalls[2]!.defer.resolve({
+        items: [
+          makeKey({ id: 20, keyId: 'k-created-20', name: 'Created Key', keyPrefix: 'swb_mcp_c020••••' }),
+          makeKey({ id: 1, keyId: 'k-initial', name: 'Initial Key', keyPrefix: 'swb_mcp_i001••••' }),
+        ],
+        total: 2,
+        activeCount: 2,
+      });
+      await waitFor(() => expect(screen.getByText('2 / 10')).toBeTruthy());
+      const keysTable = el('[data-slot="mcp-panel-keys"] [data-slot="table"]');
+      expect(within(keysTable).getByText('Created Key')).toBeTruthy();
+
+      // Stale manual refresh resolves late: must not overwrite post-write result
+      listCalls[1]!.defer.resolve({
+        items: [makeKey({ id: 99, keyId: 'k-stale-refresh', name: 'Stale Refresh Key', keyPrefix: 'swb_mcp_s099••••' })],
+        total: 1,
+        activeCount: 9,
+      });
+      await Promise.resolve();
+      expect(screen.queryByText('Stale Refresh Key')).toBeNull();
+      expect(screen.queryByText('9 / 10')).toBeNull();
+      expect(within(el('[data-slot="mcp-panel-keys"] [data-slot="table"]')).getByText('Created Key')).toBeTruthy();
+      expect(screen.getByText('2 / 10')).toBeTruthy();
+
+      // Create another key, then switch scope to team before post-write refresh finishes
+      await user.type(screen.getByLabelText('密钥名称'), 'Second Key');
+      await user.click(screen.getByRole('button', { name: '创建密钥' }));
+      await waitFor(() => expect(listCalls).toHaveLength(4));
+      await user.click(screen.getByRole('button', { name: '团队' }));
+      await waitFor(() => expect(listCalls).toHaveLength(5));
+      expect(listCalls[3]!.signal?.aborted).toBe(true);
+      expect(listCalls[4]!.scope).toBe('team');
+
+      listCalls[4]!.defer.resolve({
+        items: [makeKey({ id: 30, keyId: 'k-team-30', name: 'Team Fresh Key', keyPrefix: 'swb_mcp_t030••••' })],
+        total: 1,
+        activeCount: 3,
+      });
+      await waitFor(() => expect(screen.getByText('Team Fresh Key')).toBeTruthy());
+      expect(screen.getByText('3 / 10')).toBeTruthy();
+
+      // Stale post-write personal refresh resolves late: must not overwrite team view
+      listCalls[3]!.defer.resolve({
+        items: [makeKey({ id: 31, keyId: 'k-stale-postwrite', name: 'Stale Postwrite Key', keyPrefix: 'swb_mcp_p031••••' })],
+        total: 1,
+        activeCount: 8,
+      });
+      await Promise.resolve();
+      expect(screen.queryByText('Stale Postwrite Key')).toBeNull();
+      expect(screen.queryByText('8 / 10')).toBeNull();
+      expect(screen.getByText('Team Fresh Key')).toBeTruthy();
+      expect(screen.getByText('3 / 10')).toBeTruthy();
     });
   });
 });
