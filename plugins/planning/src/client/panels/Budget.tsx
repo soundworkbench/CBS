@@ -12,6 +12,7 @@ import { annualLink } from '../../shared/workbench';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { ChapterLedger } from '../ui/grid';
 import { EditableTable } from '../ui/editable-table';
+import { useDialogReturnFocus } from '../ui/use-dialog-return-focus';
 import { categories, type Category } from '../budget-categories';
 
 const date = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
@@ -68,6 +69,7 @@ function Versions({ unit, data, reload }: { unit: Unit; data: Budget; reload(): 
 }
 
 function AiDownload({ unit, container, close }: { unit: Unit; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const api = usePlanningApi();
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState('');
@@ -88,7 +90,7 @@ function AiDownload({ unit, container, close }: { unit: Unit; container: HTMLEle
   };
   return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
     <DialogPortal container={container}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>AI 编制资料包</DialogTitle>
           <DialogDescription>{unit.name + '的填报指引、表格和规划自查项。'}</DialogDescription>

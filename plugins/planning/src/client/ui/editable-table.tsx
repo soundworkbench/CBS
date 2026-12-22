@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import {
   Select, Alert, Textarea, Button, DetailDrawer, FormSection,
-  Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+  Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
 } from '@soundworkbench/workbench-kit';
 import type { GridEdit, GridRow } from '../../shared/legacy/planning-cell-grid';
 import type { Chapter, Table, Unit } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
 import { ChapterLedger } from './grid';
 import { Label } from './label';
+import { useDialogReturnFocus } from './use-dialog-return-focus';
 
 function TableEditor({ table, selected, onCommit, onClose, container, drawer }: {
   table: Table; selected?: GridRow; onClose(): void; container: HTMLElement; onCommit(edit: GridEdit): Promise<void>; drawer?: boolean;
 }) {
+  const onCloseAutoFocus = useDialogReturnFocus(!drawer);
   const rowLabel = useId();
   const [key, setKey] = useState(selected?.key ?? '');
   const [values, setValues] = useState<Record<number, string>>({});
@@ -70,7 +72,9 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
     <DialogFooter className="plan-controls">
       {row?.deletable && <Button variant="outline" type="button" disabled={working}
         onClick={() => void edit({ operation: 'delete_row', row: row.key })}>删除该行</Button>}
-      <Button variant="outline" type="button" disabled={working} onClick={onClose}>取消</Button>
+      {drawer
+        ? <Button variant="outline" type="button" disabled={working} onClick={onClose}>取消</Button>
+        : <DialogClose asChild><Button variant="outline" type="button" disabled={working}>取消</Button></DialogClose>}
       <Button variant="default" disabled={!cells.length || working} type="submit">{working ? '正在保存…' : '保存修改'}</Button>
     </DialogFooter>
   </form>;
@@ -85,7 +89,7 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
   }
   return <Dialog open onOpenChange={(open) => { if (!open && !working) onClose(); }}>
     <DialogPortal container={container}>
-      <DialogContent showCloseButton={!working}>
+      <DialogContent showCloseButton={!working} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{table.name}</DialogTitle>
           <DialogDescription>选择要填报的行。锁定单元格来自模板或计算。</DialogDescription>

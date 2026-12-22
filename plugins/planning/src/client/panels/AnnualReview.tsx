@@ -10,6 +10,7 @@ import type { AnnualOperation, AnnualView, ReviewSummary } from '../../shared/an
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { ChapterLedger } from '../ui/grid';
 import { Label } from '../ui/label';
+import { useDialogReturnFocus } from '../ui/use-dialog-return-focus';
 
 export const annualStatusLabels = { draft: '草稿', in_review: '评审中', locked: '已锁定发布' };
 const actions = { submit: '提交评审', return: '退回草稿', approve: '批准发布', reopen: '受控重开' };
@@ -49,6 +50,7 @@ function ReviewDetails({ summary }: { summary: ReviewSummary }) {
 function TransitionDialog({ line, state, operation, container, close, onApplied }: {
   line: string; state: AnnualView; operation: AnnualOperation; container: HTMLElement; close(): void; onApplied(): void;
 }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const api = usePlanningApi();
   const preflight = useData('annualPreflight', { line }, operation === 'submit');
   const reasonLabel = useId();
@@ -76,7 +78,7 @@ function TransitionDialog({ line, state, operation, container, close, onApplied 
   };
   return <Dialog open onOpenChange={(open) => { if (!open && !working) close(); }}>
     <DialogPortal container={container}>
-      <DialogContent showCloseButton={!working} aria-describedby={undefined}>
+      <DialogContent showCloseButton={!working} aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{actions[operation]}</DialogTitle>
         </DialogHeader>
@@ -120,11 +122,12 @@ function ReleaseDetail({ line, release }: { line: string; release: string }) {
 }
 
 function ReleaseDialog({ line, container, close }: { line: string; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const load = useData('annualReleases', { line });
   const [release, setRelease] = useState('');
   return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
     <DialogPortal container={container}>
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>年度发布历史</DialogTitle>
         </DialogHeader>

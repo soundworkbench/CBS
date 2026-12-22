@@ -12,6 +12,7 @@ import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { AnnualProgress, sectionGroups, sectionTone } from '../ui/annual-progress';
 import { AnnualDownload, AnnualUpload } from '../ui/annual-transfer';
 import { EditableTable } from '../ui/editable-table';
+import { useDialogReturnFocus } from '../ui/use-dialog-return-focus';
 import { AnnualReview } from './AnnualReview';
 
 const time = (value: string) => new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
@@ -28,11 +29,12 @@ function TransferMenu({ label, children }: React.PropsWithChildren<{ label: stri
 }
 
 function Drafts({ line, container, close }: { line: string; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const [page, select] = useState(1);
   const load = useData('annualDrafts', { line, page });
   return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
     <DialogPortal container={container}>
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>草稿</DialogTitle>
         </DialogHeader>
@@ -52,11 +54,12 @@ function Drafts({ line, container, close }: { line: string; container: HTMLEleme
 }
 
 function History({ line, chapter, container, close }: { line: string; chapter: Chapter; container: HTMLElement; close(): void }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const [page, select] = useState(1);
   const load = useData('annualHistory', { line, section: chapter.number, page });
   return <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
     <DialogPortal container={container}>
-      <DialogContent aria-describedby={undefined}>
+      <DialogContent aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{'记录 · ' + chapter.title}</DialogTitle>
         </DialogHeader>

@@ -8,6 +8,7 @@ import readXlsx, { type CellValue } from 'read-excel-file';
 import type { GridEdit } from '../../shared/legacy/planning-cell-grid';
 import type { AnnualExportInput, Table } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
+import { useDialogReturnFocus } from './use-dialog-return-focus';
 
 export function AnnualDownload({ input, children }: React.PropsWithChildren<{ input: AnnualExportInput }>) {
   const api = usePlanningApi();
@@ -96,6 +97,7 @@ export function AnnualUpload({ table, line, section, container, save, close }: {
   table: Table; line: string; section: string; container: HTMLElement;
   save: (edit: GridEdit, via: 'upload') => Promise<void>; close(): void;
 }) {
+  const onCloseAutoFocus = useDialogReturnFocus();
   const [file, select] = useState<File>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -114,7 +116,7 @@ export function AnnualUpload({ table, line, section, container, save, close }: {
   };
   return <Dialog open onOpenChange={(open) => { if (!open && !working) close(); }}>
     <DialogPortal container={container}>
-      <DialogContent showCloseButton={!working} aria-describedby={undefined}>
+      <DialogContent showCloseButton={!working} aria-describedby={undefined} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{'上传 · ' + table.name}</DialogTitle>
         </DialogHeader>
