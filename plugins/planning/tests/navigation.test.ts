@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import type { Query } from '../src/server/database';
 import { pendingPlanning } from '../src/server/workbench/adapters';
-import { menuLinks, workbenchDomainSchema, workbenchRegistrationSchema } from '../src/shared/shell/registration';
-import { createWorkbenchRegistry } from '../src/shared/shell/registry';
+import { menuLinks, workbenchDomainSchema, workbenchRegistrationSchema } from '../../workbench-shell/src/shared/registration';
+import { createWorkbenchRegistry } from '../../workbench-shell/src/shared/registry';
 import { planningDestination, planningDomain, planningRoles, registerPlanning } from '../src/shared/workbench';
 
 const child = { key: 'inner', label: '内页', path: '/planning/inner', alert: 'orange' as const, badge: 0 };
@@ -48,7 +48,9 @@ it('validates strict links and checks keys and paths across menus, children and 
       { path: '/planning-other' }, { key: menu.key }, { path: menu.path }, { key: sampleSetting.key }, { path: sampleSetting.path }]) {
       expect(schema.safeParse({ ...domain, menus: [{ ...menu, children: [{ ...child, ...bad }] }] }).success).toBe(false);
     }
-    for (const bad of [{ scope: 'other' }, { path: '/other' }, { key: menu.key }, { icon: 'file' },
+    const withIcon = { ...domain, settings: [{ ...sampleSetting, icon: 'file' }] };
+    expect(schema.parse(withIcon)).toEqual(withIcon);
+    for (const bad of [{ scope: 'other' }, { path: '/other' }, { key: menu.key }, { icon: 'bad icon' }, { unknown: 'file' },
       { requiredRoles: Array(51).fill('root') }]) {
       expect(schema.safeParse({ ...domain, settings: [{ ...domain.settings[0], ...bad }] }).success).toBe(false);
     }

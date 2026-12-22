@@ -4,7 +4,7 @@ import { directPlanningReferences } from '../src/server/ontology';
 import { searchPlanning } from '../src/server/workbench/adapters';
 import { searchCatalog } from '../src/server/workbench/catalog-search';
 import { searchContactPatterns } from '../src/server/workbench/search-visibility';
-import { hasContactData } from '../src/shared/shell/registration';
+import { hasContactData } from '../../workbench-shell/src/shared/registration';
 import { planningRegistration } from '../src/shared/workbench';
 import { postgresFixture } from './postgres-fixture';
 

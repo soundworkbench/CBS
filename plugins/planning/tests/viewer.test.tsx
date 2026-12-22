@@ -7,7 +7,7 @@ import { PlanningWorkbenchView } from '../src/client/Workbench';
 import { prefetchPlanning } from '../src/client/viewer';
 import { CATALOG_LINES } from '../src/shared/legacy/catalog-version';
 import { workbenchRegistry, type PlanningViewer } from '../src/shared/shell/browser-registry';
-import { createWorkbenchRegistry } from '../src/shared/shell/registry';
+import { createWorkbenchRegistry } from '../../workbench-shell/src/shared/registry';
 import { planningDomain, planningPath, planningRegistration, registerPlanning } from '../src/shared/workbench';
 
 Object.defineProperty(window, 'matchMedia', {

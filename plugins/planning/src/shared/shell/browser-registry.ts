@@ -1,6 +1,6 @@
-import { createWorkbenchRegistry, type WorkbenchRegistry } from './registry';
-
 import type { ViewerScope } from '@soundworkbench/workbench-kit';
+
+export { workbenchRegistry } from '../../../../workbench-shell/src/shared/browser-registry';
 
 export interface PlanningViewer extends ViewerScope {
   readonly permissions: readonly string[];
@@ -13,20 +13,3 @@ export interface PlanningViewer extends ViewerScope {
     }[];
   };
 }
-
-interface BrowserRegistry extends WorkbenchRegistry {
-  readonly viewerV1?: {
-    getSnapshot(): PlanningViewer | null;
-    subscribe(listener: () => void): () => void;
-  };
-}
-
-declare global {
-  interface Window {
-    __SW_WORKBENCH_SHELL__?: BrowserRegistry;
-  }
-}
-
-export const workbenchRegistry: BrowserRegistry = typeof window === 'undefined'
-  ? createWorkbenchRegistry()
-  : (window.__SW_WORKBENCH_SHELL__ ??= { ...createWorkbenchRegistry(), supportsPrefetch: true });

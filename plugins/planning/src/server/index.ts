@@ -9,8 +9,8 @@ import { directPlanningReferences, type PlanningReferences } from './ontology';
 import {
   serverBlueprintRegistry,
   serverMcpRegistry,
+  serverWorkbenchRegistry,
 } from '../../../workbench-shell/src/shared/server-registry';
-import { serverWorkbenchRegistry } from '../shared/shell/server-registry';
 import { planningRegistration, registerPlanning } from '../shared/workbench';
 import { planningBlueprintSpec } from './blueprint';
 import { createPlanningMcpProvider } from './mcp/provider';

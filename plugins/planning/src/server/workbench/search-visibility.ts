@@ -1,4 +1,4 @@
-// Mirror shared/shell/registration.hasContactData in PostgreSQL. JS word
+// Mirror the workbench shell's hasContactData in PostgreSQL. JS word
 // boundaries use ASCII digits, letters and underscore even next to Chinese.
 // A local number already matches after an optional country prefix. Keep the
 // three expressions separate so PG need not run a large alternation per field.

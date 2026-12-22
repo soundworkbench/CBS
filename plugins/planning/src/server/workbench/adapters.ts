@@ -1,5 +1,5 @@
 import { annualLink, planningApproverRoles, planningPath } from '../../shared/workbench';
-import { shellSearchResultSchema, type ShellAdapterActor, type ShellPendingItem, type ShellPendingSummary, type ShellSearchResult } from '../../shared/shell/registration';
+import { shellSearchResultSchema, type ShellAdapterActor, type ShellPendingItem, type ShellPendingSummary, type ShellSearchResult } from '../../../../workbench-shell/src/shared/registration';
 import type { Query } from '../database';
 import { sectionConfirmed } from '../section-confirmation';
 import type { PlanningReferences } from '../ontology';
