@@ -58,26 +58,93 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('keeps multiple company facets across view changes and clears the entire selection', async () => {
-  const { element, button, click, facet, option, last } = await mount(companies, [company]);
+it('keeps multiple company facets, unified pageSize/offset, right-aligned numeric columns and region label in CollectionView', async () => {
+  const companyPage1 = Array.from({ length: 10 }, (_, index) => ({
+    section: 'companies',
+    id: `c-${index + 1}`,
+    sourceId: `comp-${index + 1}`,
+    payload: { name: `测试企业 ${index + 1}`, country: 'CN', revenue: { value: 120000000, currency: 'CNY' }, headcount: 320 },
+    productCount: 3 + index,
+    activity: { count: 2 + index, latest: [] },
+  }));
+  const companyPage2 = [{
+    section: 'companies',
+    id: 'c-11',
+    sourceId: 'comp-11',
+    payload: { name: '测试企业 11', country: 'US', revenue: { value: 50000000, currency: 'USD' }, headcount: 150 },
+    productCount: 9,
+    activity: { count: 5, latest: [] },
+  }];
+  const { element, button, click, facet, option, last } = await mount(companies, companyPage1, async ({ params: req }) => {
+    const currentPage = Number((req as Record<string, unknown>)?.page ?? 1);
+    return {
+      data: {
+        data: {
+          items: currentPage === 2 ? companyPage2 : companyPage1,
+          page: currentPage,
+          total: 11,
+          pageSize: 10,
+          companyFacets: { regions, relations: [], markets: [], lines: [] },
+        },
+      },
+    };
+  });
   expect(element.querySelector('aside, .cry-ins-catalog-columns, .cry-ins-catalog-filter')).toBeNull();
-  expect(element.querySelectorAll('[data-slot="table-toolbar"] .sw-facet-trigger')).toHaveLength(4);
-  await click(facet('区域'));
+  expect(element.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+  expect(element.querySelectorAll('[data-slot="collection-view"] .sw-facet-trigger')).toHaveLength(4);
+  // I09: Facet renamed from 区域 to 地区
+  expect(facet('区域')).toBeUndefined();
+  await click(facet('地区'));
   expect(option('国内').querySelector('.sw-facet-count')?.textContent).toBe('3');
   await click(option('国内'));
-  expect(last()).toMatchObject({ region: 'domestic', page: 1 });
+  expect(last()).toMatchObject({ region: 'domestic', page: 1, pageSize: 10 });
   await click(option('海外'));
   expect(option('海外').getAttribute('aria-checked')).toBe('true');
-  expect(facet('区域').textContent).toContain('国内');
-  expect(facet('区域').textContent).toContain('海外');
+  expect(facet('地区').textContent).toContain('国内 +1');
+  expect(facet('地区').title).toContain('海外');
   const facets = JSON.stringify({ region: ['domestic', 'overseas'] });
-  expect(last()).toMatchObject({ facets, pageSize: 10 });
-  await click(facet('区域'));
-  await click(button('表格'));
-  expect(last()).toMatchObject({ facets, pageSize: 25 });
-  await click(button('清除筛选 ×'));
-  expect(last()).toEqual({ collection: 'ins_companies', catalog: '1', pageSize: 25, page: 1, sort: 'recent' });
-  expect(facet('区域').dataset.active).toBe('false');
+  expect(last()).toMatchObject({ facets, pageSize: 10, page: 1 });
+  await click(facet('地区'));
+
+  // I07: Navigate to page 2 and switch between cards and list without losing page/offset or pageSize
+  await click(button('下一页'));
+  expect(last()).toMatchObject({ facets, page: 2, pageSize: 10 });
+  const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
+  const cardsToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="卡片视图"]')!;
+  await click(listToggle);
+  expect(listToggle.getAttribute('aria-checked')).toBe('true');
+  expect(last()).toMatchObject({ facets, page: 2, pageSize: 10 });
+  expect(element.textContent).toContain('测试企业 11');
+
+  // I08 & I09: Column 国家 preserved; 4 numeric columns right-aligned with tabular-nums
+  const headers = [...element.querySelectorAll('th')];
+  expect(headers.some(th => th.textContent === '国家')).toBe(true);
+  for (const label of ['营收', '员工数', '近 3 月动态', '机型数']) {
+    const idx = headers.findIndex(th => th.textContent?.startsWith(label));
+    expect(idx).toBeGreaterThan(-1);
+    expect(headers[idx].getAttribute('align')).toBe('right');
+    const td = element.querySelectorAll('tbody tr:first-child td')[idx];
+    expect(td.getAttribute('align')).toBe('right');
+    expect(td.querySelector('.cry-ins-num')).toBeTruthy();
+  }
+
+  // Switch back to cards keeps page 2
+  await click(cardsToggle);
+  expect(cardsToggle.getAttribute('aria-checked')).toBe('true');
+  expect(last()).toMatchObject({ facets, page: 2, pageSize: 10 });
+
+  // I06: Sort via Display menu
+  const displayBtn = [...element.querySelectorAll('button')].find(item => item.textContent?.startsWith('显示'))!;
+  await act(async () => {
+    displayBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  const modelsSort = [...element.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent === '机型数')!;
+  await click(modelsSort);
+  expect(last()).toMatchObject({ sort: 'models', page: 1, pageSize: 10 });
+
+  await click(button('重置'));
+  expect(last()).toEqual({ collection: 'ins_companies', catalog: '1', pageSize: 10, page: 1, sort: 'models' });
+  expect(facet('地区').dataset.active).toBe('false');
 });
 
 it('keeps tender presets, demoted status facet, deadline facet, relevant pill and right-aligned budget in CollectionView', async () => {
@@ -292,7 +359,7 @@ it('disables write actions in loading and error states and supports retry recove
   expect(button('转商机').disabled).toBe(false);
 });
 
-it('filters the full calendar by date, region and participant without a rail', async () => {
+it('uses CollectionView presets, links participant pills to company detail, and keeps upcoming default clean in Exhibitions', async () => {
   const items = ['2099-01-01', '2000-01-01', '2099-02-01'].map((date, i) => ({
     id: String(i), sourceId: String(i), section: 'exhibitions', lines: [],
     participants: [{ id: 'p' + i, filterKey: 'p' + i, name: '参展方' + i, followed: false }],
@@ -301,36 +368,100 @@ it('filters the full calendar by date, region and participant without a rail', a
   const { element, button, click, facet, option } = await mount(<Exhibitions sourceId={null} />, items);
   const titles = () => [...element.querySelectorAll('article h3')].map(node => node.textContent);
   expect(element.querySelector('aside')).toBeNull();
+  expect(element.querySelector('[data-slot="collection-view"]')).toBeTruthy();
   expect(element.querySelector('.cry-ins-exhibition-trend')).toBeTruthy();
+
+  // I12: Default view is 即将举办 without active filter / clear button
   expect(titles()).toEqual(['展会0', '展会2']);
-  await click(facet('展会日期'));
-  await click(option('往届'));
-  await click(facet('展会日期'));
+  expect(button('重置')).toBeUndefined();
+  expect(button('清除全部筛选')).toBeUndefined();
+  expect(facet('展会日期')).toBeUndefined();
+
+  // I11: Card participant pill links directly to company detail and does not filter
+  const participantLink = [...element.querySelectorAll<HTMLAnchorElement>('.cry-ins-exhibition-participants a')]
+    .find(link => link.textContent === '参展方0')!;
+  expect(participantLink).toBeTruthy();
+  expect(participantLink.getAttribute('href')).toBe('/insights/companies?sourceId=p0');
+
+  // I09 & I12: Filter by 地区 and reset stays within 即将举办 without mixing in past
   await click(facet('地区'));
   await click(option('国内'));
   await click(facet('地区'));
-  expect(titles()).toEqual(['展会1', '展会0']);
-  expect(button('参展方0').dataset.slot).toBe('status-pill');
-  await click(button('参展方0'));
   expect(titles()).toEqual(['展会0']);
-  expect(facet('公司').textContent).toContain('参展方0');
-  await click(button('清除筛选 ×'));
-  expect(titles()).toHaveLength(3);
+  await click(button('重置'));
+  expect(titles()).toEqual(['展会0', '展会2']);
+
+  // I10 & I11: Filter by top 公司 facet
+  await click(facet('公司'));
+  await click(option('参展方0'));
+  await click(facet('公司'));
+  expect(titles()).toEqual(['展会0']);
+  await click(button('重置'));
+
+  // I12: Switch view presets to 往届 and 全部
+  const viewTab = (label: string) => [...element.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] button')]
+    .find(btn => btn.textContent?.startsWith(label))!;
+  await click(viewTab('往届'));
+  expect(titles()).toEqual(['展会1']);
+  await click(viewTab('全部'));
+  expect(titles()).toEqual(['展会1', '展会0', '展会2']);
+});
+
+it('uses CollectionView presets, clear company count label and right-aligned numeric columns in Markets', async () => {
+  const richMarket = {
+    section: 'industries',
+    id: 'm-1',
+    sourceId: 'ind-1',
+    payload: { name: '工业检测' },
+    directions: [{ id: 'd-1', name: '超声无损' }],
+    directionCount: 1,
+    companies: [{ id: 'c-1', name: '示例企业', hasLogo: false }],
+    companyCount: 5,
+    productCount: 18,
+    activityCount: 12,
+    activity: [],
+  };
+  const { element, click, last } = await mount(<Markets params={params} />, [richMarket]);
+  expect(element.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+
+  // I18: Clear count text instead of +5
+  const countBtn = element.querySelector<HTMLButtonElement>('.cry-ins-company-total')!;
+  expect(countBtn.textContent).toBe('共 5 家');
+  expect(countBtn.textContent).not.toContain('+');
+
+  // I17: View presets switch between 行业库 and 应用库
+  const appsTab = [...element.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] button')]
+    .find(btn => btn.textContent === '应用库')!;
+  await click(appsTab);
+  expect(last()).toMatchObject({ collection: 'ins_markets', report: 'market_catalog', section: 'applications' });
+
+  // I19: Switch to list mode and verify 3 numeric columns are right-aligned with tabular-nums
+  const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
+  await click(listToggle);
+  const headers = [...element.querySelectorAll('th')];
+  for (const label of ['公司', '机型', '近 3 个月动态']) {
+    const idx = headers.findIndex(th => th.textContent?.startsWith(label));
+    expect(idx).toBeGreaterThan(-1);
+    expect(headers[idx].getAttribute('align')).toBe('right');
+    const td = element.querySelectorAll('tbody tr:first-child td')[idx];
+    expect(td.getAttribute('align')).toBe('right');
+    expect(td.querySelector('.cry-ins-num')).toBeTruthy();
+  }
 });
 
 it.each([
   { view: companies, row: company, field: '国家' },
-  { view: products, row: product, field: '厂商' },
   { view: <Markets params={params} />, row: market, field: '细分方向' },
-])('hides and restores the $field column without losing the primary link', async ({ view, row, field }) => {
-  const { element, button, click } = await mount(view, [row]);
-  expect(button('显示列')).toBeUndefined();
-  await click(button('表格'));
+])('hides and restores the $field column in CollectionView without losing the primary link', async ({ view, row, field }) => {
+  const { element, click } = await mount(view, [row]);
+  const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
+  await click(listToggle);
   const headers = () => [...element.querySelectorAll('th')].map(cell => cell.textContent);
   const original = headers();
   expect(original).toContain(field);
+  const displayBtn = [...element.querySelectorAll('button')].find(item => item.textContent?.startsWith('显示'))!;
   await act(async () => {
-    button('显示列').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    displayBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   });
   const choices = [...element.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
   expect(choices[0].getAttribute('aria-disabled')).toBe('true');
@@ -338,15 +469,35 @@ it.each([
   await click(toggle);
   expect(headers()).toEqual(original.filter(name => name !== field));
   expect(element.querySelectorAll('tbody tr:first-child td')).toHaveLength(original.length - 1);
+  expect(element.querySelector('tbody td:first-child button.sw-cv-open')).toBeTruthy();
+  await click(toggle);
+  expect(headers()).toEqual(original);
+});
+
+it('hides and restores the 厂商 column in Products without losing the primary link', async () => {
+  const { element, button, click } = await mount(products, [product]);
+  expect(button('显示列')).toBeUndefined();
+  await click(button('表格'));
+  const headers = () => [...element.querySelectorAll('th')].map(cell => cell.textContent);
+  const original = headers();
+  expect(original).toContain('厂商');
+  await act(async () => {
+    button('显示列').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+  const choices = [...element.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
+  expect(choices[0].getAttribute('aria-disabled')).toBe('true');
+  const toggle = choices.find(item => item.textContent === '厂商')!;
+  await click(toggle);
+  expect(headers()).toEqual(original.filter(name => name !== '厂商'));
+  expect(element.querySelectorAll('tbody tr:first-child td')).toHaveLength(original.length - 1);
   expect(element.querySelector('tbody td:first-child button')).toBeTruthy();
   await click(toggle);
   expect(headers()).toEqual(original);
 });
 
-it('debounces input, commits a search form immediately and cancels pending input when cleared', async () => {
-  const { element, button, click, last, request } = await mount(companies, [company]);
+it('debounces company search input and cancels pending input when cleared', async () => {
+  const { element, click, last, request } = await mount(companies, [company]);
   const input = element.querySelector<HTMLInputElement>('input[type="search"]')!;
-  expect(input.form!.querySelector('button[type="submit"]')).toBeNull();
   const type = async (value: string) => act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -356,15 +507,12 @@ it('debounces input, commits a search form immediately and cancels pending input
   expect(request).toHaveBeenCalledTimes(1);
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 280)); });
   expect(last()).toMatchObject({ q: '测试' });
-  await type('  条目 ');
-  await act(async () => input.form!.requestSubmit());
-  expect(last()).toMatchObject({ q: '条目' });
   await type('待取消');
-  await click(button('清除筛选 ×'));
+  await click(element.querySelector<HTMLButtonElement>('button[aria-label="清空搜索"]')!);
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 280)); });
   expect(input.value).toBe('');
   expect(last()).not.toHaveProperty('q');
-  expect(request).toHaveBeenCalledTimes(4);
+  expect(request).toHaveBeenCalledTimes(3);
 });
 
 it('previews existing data without a request and opens the sheet in place', async () => {

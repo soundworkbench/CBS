@@ -1,7 +1,8 @@
 import {
-  Button, CollectionView, Label, Select, StatusPill, WorkbenchDataTable,
+  Button, CollectionView, StatusPill,
   type CollectionColumnOption, type CollectionDisplayMode, type CollectionFilterDef,
-  type CollectionFilterOption, type CollectionFilterValues, type CollectionViewPreset,
+  type CollectionFilterOption, type CollectionFilterValues, type CollectionSort,
+  type CollectionSortOption, type CollectionViewPreset,
 } from '@soundworkbench/workbench-kit';
 import organization from '../../../../org/default/organization.json';
 import React from 'react';
@@ -9,14 +10,14 @@ import { Exhibitions } from './exhibitions';
 import { formatCompanyMetric, regionLabels, relationLabels, tenderDaysLeft, tenderLabels, tenderStage, type CatalogFacet } from '../shared/catalog';
 import { stringValue } from '../shared/reader';
 import { beijingTime, compactDate, display, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
-import { catalogParams, CatalogToolbar, Facet, Initial, labeledOptions, useCatalogColumns, ViewTabs } from './catalog-ui';
-import { ActionIcon, BrandMark, Detail, detailLink, detailNavigation, formatBudget, pageControls, Pager, RecordPreview, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
+import { catalogParams, Initial, labeledOptions } from './catalog-ui';
+import { ActionIcon, BrandMark, Detail, detailLink, detailNavigation, formatBudget, Pager, RecordPreview, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
 
 import { companyRevenue, countryLabel, tenderSource } from '../shared/localized-values';
 
 function Revenue({ row, details = false }: { row: InsightsRow; details?: boolean }) {
   const { label, source, rate, code } = companyRevenue(row.payload.revenue);
-  return <span title={rate && rate !== 1 ? `${source} · 参考汇率 ${rate}` : source}>
+  return <span className="cry-ins-num" title={rate && rate !== 1 ? `${source} · 参考汇率 ${rate}` : source}>
     {label}{details && code && <>（{source}）</>}
   </span>;
 }
@@ -37,12 +38,19 @@ const statusOptions = {
 const deadlineOptions = {
   priority: '七天内截止',
 } as const;
+const COMPANY_PAGE_SIZE = 10;
 const TENDER_PAGE_SIZE = 15;
+const companyFilterKeys = ['relation', 'region', 'market', 'line'] as const;
 const tenderFilterKeys = ['region', 'industry', 'application', 'companyId', 'tenderType', 'status', 'deadline', 'relevant'] as const;
 const hasCollectionError = (err: unknown): boolean => Boolean(typeof err === "string" ? err.trim() : err);
-const emptyCompanyFilters: Record<'relation' | 'region' | 'market' | 'line', string[]> = {
+const emptyCompanyFilters: Record<typeof companyFilterKeys[number], string[]> = {
   relation: [], region: [], market: [], line: [],
 };
+const companySortOptions: CollectionSortOption<InsightsRow>[] = [
+  { key: 'recent', label: '最近动态' },
+  { key: 'models', label: '机型数' },
+  { key: 'name', label: '名称' },
+];
 const emptyTenderFilters: Record<typeof tenderFilterKeys[number], string[]> = {
   region: [], industry: [], application: [], companyId: [], tenderType: [], status: [], deadline: [], relevant: [],
 };
@@ -53,6 +61,23 @@ function toFilterOptions(options: CatalogFacet[] = [], selected: readonly string
     if (!choices.some(item => item.value === code)) choices.push({ value: code, label: code, count: 0 });
   }
   return choices;
+}
+
+function normalizeCompanyFilters(values: CollectionFilterValues): typeof emptyCompanyFilters {
+  return {
+    relation: [...(values.relation ?? [])],
+    region: [...(values.region ?? [])],
+    market: [...(values.market ?? [])],
+    line: [...(values.line ?? [])],
+  };
+}
+
+function toCompanyFilterValues(filters: typeof emptyCompanyFilters): CollectionFilterValues {
+  const next: Record<string, readonly string[]> = {};
+  for (const key of companyFilterKeys) {
+    if (filters[key].length) next[key] = filters[key];
+  }
+  return next;
 }
 
 function normalizeTenderFilters(values: CollectionFilterValues): typeof emptyTenderFilters {
@@ -126,62 +151,131 @@ function CompanyModels({ row }: { row: InsightsRow }) {
 }
 
 export function Companies({ params, exhibitions }: { params: URLSearchParams; exhibitions: boolean }) {
+  const [searchInput, setSearchInput] = React.useState('');
   const [query, setQuery] = React.useState('');
   const [page, setPage] = React.useState(1);
-  const [table, setTable] = React.useState(false);
-  const [sort, setSort] = React.useState('recent');
+  const [mode, setMode] = React.useState<CollectionDisplayMode>('cards');
+  const [sort, setSort] = React.useState<CollectionSort | null>({ key: 'recent', direction: 'desc' });
   const [filters, setFilters] = React.useState(emptyCompanyFilters);
+  const [refresh, setRefresh] = React.useState(0);
   const [sourceId, setSource] = React.useState(params.get('sourceId') ?? '');
   const [previousFacets, setFacets] = React.useState<CompanyPage['companyFacets']>();
+
+  React.useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === query) return;
+    if (!trimmed) {
+      setQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setQuery(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, query]);
+
   const deepLink = Boolean(sourceId && sourceId === params.get('sourceId'));
+  const sortKey = sort?.key && companySortOptions.some(option => option.key === sort.key) ? sort.key : 'recent';
   const result = useRead<CompanyPage>('list', exhibitions || deepLink ? null : {
-    collection: 'ins_companies', catalog: '1', page, pageSize: table ? 25 : 10, sort, ...(query && { q: query }),
+    collection: 'ins_companies', catalog: '1', page, pageSize: COMPANY_PAGE_SIZE, sort: sortKey, ...(query && { q: query }),
     ...catalogParams(filters),
-  });
+  }, refresh);
   const selected = result.value?.items.find((row) => row.sourceId === sourceId);
   const direct = useRead<CompanyPage>('list', sourceId && !exhibitions && !selected
-    ? { collection: 'ins_companies', catalog: '1', sourceId } : null);
+    ? { collection: 'ins_companies', catalog: '1', sourceId } : null, refresh);
   const detail = selected ?? direct.value?.items[0];
   const facets = result.value?.companyFacets ?? previousFacets;
   React.useEffect(() => { if (result.value) setFacets(result.value.companyFacets); }, [result.value]);
-  const filter = (name: keyof typeof filters) => (value: string[]) => { setFilters((current) => ({ ...current, [name]: value })); setPage(1); };
+  const hasError = hasCollectionError(result.error);
 
-  const columns = useCatalogColumns<InsightsRow>([
-    { key: 'company', header: '企业', cell: row => <RecordPreview row={row} disabled={!!sourceId} open={() => setSource(row.sourceId)} /> },
-    { key: 'country', header: '国家', cell: row => countryLabel(row.payload.country) || '—' },
-    { key: 'markets', header: '应用市场', cell: row => row.marketLabels?.join('、') || '—' },
-    { key: 'revenue', header: '营收', cell: row => <Revenue row={row} /> },
-    { key: 'headcount', header: '员工数', cell: row => <span className="cry-ins-nowrap">{formatCompanyMetric(row.payload.headcount)}</span> },
-    { key: 'activity', header: '近 3 月动态', cell: row => row.activity?.count },
-    { key: 'products', header: '机型数', cell: row => row.productCount },
-  ]);
+  const filterDefs: CollectionFilterDef<InsightsRow>[] = [
+    {
+      key: 'relation',
+      label: '关系',
+      pinned: true,
+      options: toFilterOptions(labeledOptions(relationLabels, facets?.relations), filters.relation),
+    },
+    {
+      key: 'region',
+      label: '地区',
+      pinned: true,
+      options: toFilterOptions(labeledOptions(regionLabels, facets?.regions), filters.region),
+    },
+    {
+      key: 'market',
+      label: '应用市场',
+      pinned: true,
+      options: toFilterOptions(facets?.markets, filters.market),
+    },
+    {
+      key: 'line',
+      label: '产品线',
+      pinned: true,
+      options: toFilterOptions(facets?.lines, filters.line),
+    },
+  ];
+
+  const columns: CollectionColumnOption<InsightsRow>[] = [
+    { key: 'company', label: '企业', primary: true, locked: true, sortKey: 'name', render: row => rowTitle(row) },
+    { key: 'country', label: '国家', render: row => countryLabel(row.payload.country) || '—' },
+    { key: 'markets', label: '应用市场', render: row => row.marketLabels?.join('、') || '—' },
+    { key: 'revenue', label: '营收', align: 'right', render: row => <Revenue row={row} /> },
+    { key: 'headcount', label: '员工数', align: 'right', render: row => <span className="cry-ins-nowrap cry-ins-num">{formatCompanyMetric(row.payload.headcount)}</span> },
+    { key: 'activity', label: '近 3 月动态', align: 'right', sortKey: 'recent', render: row => <span className="cry-ins-num">{(row.activity?.count ?? 0).toLocaleString('zh-CN')}</span> },
+    { key: 'products', label: '机型数', align: 'right', sortKey: 'models', render: row => <span className="cry-ins-num">{(row.productCount ?? 0).toLocaleString('zh-CN')}</span> },
+  ];
 
   if (exhibitions) return <Exhibitions sourceId={params.get('sourceId')} />;
-  return <div className="cry-ins-catalog">
-    <CatalogToolbar placeholder="搜索企业名称" query={query} onSearch={value => { setQuery(value); setPage(1); }}
-      active={Object.values(filters).some(values => values.length)} onClear={() => setFilters(emptyCompanyFilters)}
-      filters={<>
-        <Facet label="关系" options={labeledOptions(relationLabels, facets?.relations)} value={filters.relation} onChange={filter('relation')} />
-        <Facet label="区域" options={labeledOptions(regionLabels, facets?.regions)} value={filters.region} onChange={filter('region')} />
-        <Facet label="应用市场" options={facets?.markets} value={filters.market} onChange={filter('market')} />
-        <Facet label="产品线" options={facets?.lines} value={filters.line} onChange={filter('line')} />
-        <Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={value => { setSort(value); setPage(1); }}
-          options={[{ value: 'recent', label: '最近动态' }, { value: 'models', label: '机型数' }, { value: 'name', label: '名称' }]} /></Label>
-      </>}
-      actions={<>{table && columns.toggle}<ViewTabs label="公司库视图" table={table} change={value => { setTable(value); setPage(1); }} /></>}
-      {...pageControls(result.value, setPage, '家')} />
-    <section className="cry-ins-records" aria-label="对标企业列表">
-      <ResultState {...result} empty={result.value?.total === 0} />
-      <ResultState {...direct} empty={direct.value?.items.length === 0} />
-      {result.value && result.value.items.length > 0 && (table ?
-        <WorkbenchDataTable label="对标企业" rows={result.value.items} rowKey={row => row.id} pagination={null} columns={columns.visible} />
-        : result.value.items.map(row => <CompanyCard key={row.id} row={row} disabled={!!sourceId} open={() => setSource(row.sourceId)} />))}
-    </section>
+  return <section className="cry-ins-catalog" aria-label="对标企业列表">
+    {!selected && sourceId && <ResultState {...direct} empty={direct.value?.items.length === 0} />}
+    <CollectionView<InsightsRow>
+      label="对标企业"
+      manual
+      items={result.value?.items ?? []}
+      totalCount={result.value?.total}
+      getItemId={(row) => row.sourceId}
+      searchable
+      searchPlaceholder="搜索企业名称"
+      search={searchInput}
+      onSearchChange={(next) => {
+        setSearchInput(next);
+        setPage(1);
+      }}
+      filters={filterDefs}
+      filterValues={toCompanyFilterValues(filters)}
+      onFilterValuesChange={(next) => {
+        setFilters(normalizeCompanyFilters(next));
+        setPage(1);
+      }}
+      sortOptions={companySortOptions}
+      sort={sort}
+      onSortChange={(next) => {
+        setSort(next);
+        setPage(1);
+      }}
+      columns={columns}
+      modes={['cards', 'list']}
+      displayMode={mode}
+      onDisplayModeChange={setMode}
+      pageSize={COMPANY_PAGE_SIZE}
+      offset={(page - 1) * COMPANY_PAGE_SIZE}
+      onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / COMPANY_PAGE_SIZE) + 1)}
+      activeId={sourceId || null}
+      onActiveIdChange={(id) => setSource(id ?? '')}
+      loading={result.loading}
+      loadingMessage="正在加载对标企业…"
+      error={hasError ? result.error : undefined}
+      onRetry={() => setRefresh((value) => value + 1)}
+      emptyTitle="暂无匹配记录"
+      renderers={{
+        cards: (items) => <div className="cry-ins-records">
+          {items.map(row => <CompanyCard key={row.id} row={row} disabled={!!sourceId} open={() => setSource(row.sourceId)} />)}
+        </div>,
+      }}
+    />
     {detail && <Detail row={detail} close={() => setSource('')}
       {...detailNavigation(result.value?.items, (item) => item.sourceId === detail.sourceId, (item) => setSource(item.sourceId))}>
       <CompanyMetrics row={detail} details /><CompanyModels row={detail} /><CompanyNews row={detail} />
     </Detail>}
-  </div>;
+  </section>;
 }
 
 type TenderProps = { row: InsightsRow; open(conversion?: boolean): void; update(): void; writeDisabled?: boolean };
