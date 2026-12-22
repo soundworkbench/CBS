@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { allPlugins, buildScope, selectPlugins } from './plugin-scope.mjs';
+import { allPlugins, buildScope, selectBuildPlugins } from './plugin-scope.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const kit = 'packages/workbench-kit';
@@ -38,10 +38,10 @@ function unitTargets(incremental, env, git) {
     console.warn('Base unavailable. Running all unit tests.');
     return targets;
   }
-  // Shared packages affect every consumer. selectPlugins also expands unknown paths and empty diffs.
+  // Shared packages affect every consumer. Unknown paths and empty diffs also run all targets.
   if (files.some(file => file.startsWith('packages/'))) return targets;
-  const selected = new Set(selectPlugins(files, targets));
-  // Direct source imports across workspaces are not listed in their manifests.
+  const selected = new Set(selectBuildPlugins(files, targets));
+  // These consumers also need coverage for client-only shell changes.
   if (selected.has(shell)) {
     selected.add('plugins/hub');
     selected.add('plugins/ontology-core');
@@ -55,7 +55,7 @@ function affected(git) {
   let baseline = 'HEAD';
   try { baseline = git('merge-base', 'origin/main', 'HEAD')[0].trim(); }
   catch { /* Local-only clones compare against their index and HEAD. */ }
-  return selectPlugins([
+  return selectBuildPlugins([
     ...git('diff', '--name-only', '--no-renames', '-z', baseline, '--'),
     ...git('ls-files', '--others', '--exclude-standard', '-z'),
   ]);
