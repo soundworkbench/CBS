@@ -92,20 +92,6 @@ export const SECONDARY_BTN_STYLE: React.CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
-export const ICON_BTN_STYLE: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  width: 26,
-  height: 26,
-  padding: 0,
-  border: NEUTRAL_BORDER,
-  borderRadius: 6,
-  background: DRAFT_EBOM_TOKENS.surface,
-  color: DRAFT_EBOM_TOKENS.textSecondary,
-  cursor: 'pointer',
-};
-
 export const TH_STYLE: React.CSSProperties = {
   padding: '9px 10px',
   textAlign: 'left',

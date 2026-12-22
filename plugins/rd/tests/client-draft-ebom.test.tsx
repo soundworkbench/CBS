@@ -16,6 +16,7 @@ import {
   CbbTagActionModal,
   createDraftEbomApi,
   DraftEbomEditorView,
+  DraftEbomTreeTable,
   type DraftEbomApiClient,
 } from '../src/client/draft-ebom/index';
 
@@ -310,36 +311,134 @@ function createMockApi(fixture: {
 }
 
 describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Delete + Race Guard)', () => {
-  it('expands and collapses draft branches and temporarily reveals search hits with their ancestors', () => {
+  it('renders HierarchyTreeTable with expand/collapse, flat toggle, search filtering, and row selection', () => {
     const fixture = makeFixtureBom();
     const api = createMockApi(fixture);
     act(() => {
       root.render(<DraftEbomEditorView api={api} initialList={fixture.list} initialDetail={fixture.detail} />);
     });
-    const rows = () => Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'), r => r.dataset.draftRowId);
+
+    const treeRoot = container.querySelector<HTMLElement>('[data-slot="hierarchy-tree-table"]');
+    expect(treeRoot).toBeTruthy();
+    expect(treeRoot?.getAttribute('data-density')).toBe('compact');
+    expect(treeRoot?.querySelector('[role="treegrid"]')).toBeTruthy();
+    expect(document.getElementById('swb-rd-kit-records-styles')).toBeTruthy();
+    expect(container.querySelector('.sw-rc-tree-count')?.textContent).toBe('1');
+
+    const rows = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[data-draft-row-id]'), (r) => r.dataset.draftRowId);
     const search = container.querySelector<HTMLInputElement>('[aria-label="筛选草稿 EBOM 节点"]')!;
-    const click = (label: string) => act(() => {
-      Array.from(container.querySelectorAll('button')).find(b => b.textContent === label || b.ariaLabel === label)!.click();
-    });
+    const click = (label: string) =>
+      act(() => {
+        const btn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label,
+        );
+        expect(btn, `button "${label}" should exist`).toBeTruthy();
+        btn!.click();
+      });
+
     expect(rows()).toEqual(['10', '11']);
-    click('折叠子项');
+
+    // Node chevron collapse & expand
+    click('收起主控 PCBA 组件');
     expect(rows()).toEqual(['10']);
-    click('展开子项');
+    click('展开主控 PCBA 组件');
     expect(rows()).toEqual(['10', '11']);
-    click('全部收起');
+
+    // Level-based collapse & expand
+    click('收至一级');
     expect(rows()).toEqual(['10']);
+    click('展开全部');
+    expect(rows()).toEqual(['10', '11']);
+
+    // Flat mode toggle lists leaf parts with parent assembly path
+    click('平铺');
+    expect(treeRoot?.querySelector('[role="grid"]')).toBeTruthy();
+    expect(rows()).toEqual(['11']);
+    expect(container.querySelector('.sw-rc-tree-path')?.textContent).toContain('主控 PCBA 组件');
+    click('层级');
+    expect(treeRoot?.querySelector('[role="treegrid"]')).toBeTruthy();
+    expect(rows()).toEqual(['10', '11']);
+
+    // Search reveals hits with ancestors and marks match
     for (const term of ['tmp-mic', '传感器']) {
       act(() => setNativeValue(search, term));
       expect(rows()).toEqual(['10', '11']);
       expect(container.querySelector('[data-plm-bom-match="true"]')?.getAttribute('data-draft-row-id')).toBe('11');
     }
     act(() => setNativeValue(search, ''));
-    expect(rows()).toEqual(['10']);
-    click('全部展开');
     expect(rows()).toEqual(['10', '11']);
-    click('新选型 MEMS 传感器');
-    expect(container.querySelector('[data-draft-row-id="11"]')?.getAttribute('data-selected')).toBe('true');
+
+    // Clicking row selects it without triggering mutations
+    const row11 = container.querySelector<HTMLElement>('[data-draft-row-id="11"]')?.closest('tr')!;
+    act(() => {
+      row11.click();
+    });
+    expect(row11.getAttribute('aria-selected')).toBe('true');
     expect(api.updateDraftBomRow).not.toHaveBeenCalled();
+  });
+
+  it('disables all inline row actions when canEdit is false or busy is true', () => {
+    const fixture = makeFixtureBom('draft');
+    const onStartEdit = vi.fn();
+    const onAddChild = vi.fn();
+    const onMoveSibling = vi.fn();
+    const onDeleteRow = vi.fn();
+    const baseProps = {
+      nodes: fixture.detail.tree,
+      version: fixture.detail.bom.version,
+      status: fixture.detail.bom.status,
+      isFrozen: false,
+      busy: false,
+      canEdit: true,
+      editingRowId: null,
+      editQty: '',
+      editRefDes: '',
+      onStartEdit,
+      onChangeEditQty: vi.fn(),
+      onChangeEditRefDes: vi.fn(),
+      onCommitEdit: vi.fn(),
+      onCancelEdit: vi.fn(),
+      onAddChild,
+      onMoveSibling,
+      onDeleteRow,
+    };
+
+    // Editable state triggers callbacks
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} />);
+    });
+    const row10 = container.querySelector<HTMLElement>('[data-draft-row-id="10"]')?.closest('tr')!;
+    act(() => {
+      row10.querySelector<HTMLButtonElement>('button[aria-label="新增子级物料"]')!.click();
+      row10.querySelector<HTMLButtonElement>('button[aria-label="上移"]')!.click();
+      row10.querySelector<HTMLButtonElement>('button[aria-label="下移"]')!.click();
+    });
+    expect(onAddChild).toHaveBeenCalledWith(10);
+    expect(onMoveSibling).toHaveBeenCalledWith(fixture.detail.tree[0], -1);
+    expect(onMoveSibling).toHaveBeenCalledWith(fixture.detail.tree[0], 1);
+
+    // !canEdit disables all action buttons
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} canEdit={false} />);
+    });
+    for (const label of ['行内编辑用量与位号', '新增子级物料', '上移', '下移', '删除行']) {
+      const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>(`button[aria-label="${label}"]`));
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const btn of buttons) expect(btn.disabled).toBe(true);
+    }
+
+    // busy disables all action buttons including save-inline-row
+    act(() => {
+      root.render(<DraftEbomTreeTable {...baseProps} busy={true} editingRowId={11} editQty="4" editRefDes="R1" />);
+    });
+    expect(container.querySelector<HTMLButtonElement>('[data-action="save-inline-row"]')?.disabled).toBe(true);
+    expect(
+      container
+        .querySelector<HTMLElement>('[data-draft-row-id="10"]')
+        ?.closest('tr')
+        ?.querySelector<HTMLButtonElement>('[data-action="edit-inline-row"]')?.disabled,
+    ).toBe(true);
   });
 
   it('passes expectedLockVersion & expectedRowLockVersion on inline edit, requires two-step confirm for cascade delete, and handles CSV + freeze', async () => {
@@ -365,7 +464,7 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     );
 
     // Inline edit row #11 passes BOTH expectedLockVersion (header=2) and expectedRowLockVersion (row=3)
-    const row11 = container.querySelector<HTMLTableRowElement>('tr[data-draft-row-id="11"]')!;
+    const row11 = container.querySelector<HTMLElement>('[data-draft-row-id="11"]')?.closest('tr')!;
     act(() => {
       row11.querySelector<HTMLButtonElement>('[data-action="edit-inline-row"]')!.click();
     });
@@ -387,7 +486,7 @@ describe('DraftEbomEditorView UI Behavior (P0-2 CAS + P2-3 Two-Step Cascade Dele
     });
 
     // P2-3: Clicking delete on parent row #10 (with children) MUST NOT delete immediately; requires confirmation!
-    const row10 = container.querySelector<HTMLTableRowElement>('tr[data-draft-row-id="10"]')!;
+    const row10 = container.querySelector<HTMLElement>('[data-draft-row-id="10"]')?.closest('tr')!;
     act(() => {
       row10.querySelector<HTMLButtonElement>('button[aria-label="删除行"]')!.click();
     });

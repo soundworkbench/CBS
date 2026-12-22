@@ -159,7 +159,6 @@
     "shared-defer-panel": "src/client/compiled/shared-defer-panel.js",
     "shared-detail-sheet": "src/client/compiled/shared-detail-sheet.js",
     "shared-drawing-preview": "src/client/compiled/shared-drawing-preview.js",
-    "shared-ebom-tree": "src/client/compiled/shared-ebom-tree.js",
     "shared-escalation-center-panel": "src/client/compiled/shared-escalation-center-panel.js",
     "shared-esm-helpers": "src/client/compiled/shared-esm-helpers.js",
     "shared-file-types": "src/client/compiled/shared-file-types.js",
