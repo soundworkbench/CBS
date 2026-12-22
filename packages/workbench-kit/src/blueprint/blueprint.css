@@ -433,10 +433,80 @@
   border-color: var(--sw-accent); background: color-mix(in srgb, var(--sw-accent) 8%, var(--sw-surface));
 }
 
+/* Diagrams. Colour only: sizes and positions come from the layout, so an exported file matches. */
+.sw-bp-card[data-bp-arch-diagram] > .sw-bp-card-head { align-items: center; }
+.sw-bp-root { --sw-bp-ground: var(--sw-surface); }
+.sw-bp-dg-actions, .sw-bp-lightbox-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.sw-bp-dg-frame, .sw-bp-sf-frame { width: 100%; }
+.sw-bp-dg { display: block; width: 100%; height: auto; background: var(--sw-bp-ground); font-family: inherit; }
+.sw-bp-sm-card .sw-bp-dg { background: transparent; }
+.sw-bp-dg text { fill: var(--sw-text); pointer-events: none; user-select: none; }
+.sw-bp-dg .sw-bp-dg-tag { fill: var(--sw-accent); font-weight: 700; }
+.sw-bp-dg :is(.sw-bp-dg-layer, .sw-bp-dg-item, .sw-bp-dg-panel-title) { font-weight: 600; }
+.sw-bp-dg .sw-bp-dg-label { font-weight: 500; }
+.sw-bp-dg .sw-bp-dg-sub { fill: var(--sw-muted-text); }
+.sw-bp-dg-band-box {
+  fill: color-mix(in srgb, var(--sw-accent) 3%, var(--sw-bp-ground));
+  stroke: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-bp-ground)); stroke-width: 1;
+}
+.sw-bp-dg-band-cell { fill: color-mix(in srgb, var(--sw-accent) 7%, var(--sw-bp-ground)); }
+.sw-bp-dg-node { fill: var(--sw-bp-ground); stroke: color-mix(in srgb, var(--sw-text) 16%, var(--sw-bp-ground)); stroke-width: 1; }
+.sw-bp-dg-panel { fill: none; stroke: var(--sw-bp-tone); stroke-width: 1.25; stroke-dasharray: 5 4; }
+.sw-bp-dg-row { fill: transparent; stroke: none; }
+.sw-bp-dg-check { fill: none; stroke: var(--sw-success); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.sw-bp-dg [data-tone="data"] { --sw-bp-tone: color-mix(in srgb, var(--sw-info, var(--sw-accent)) 55%, var(--sw-bp-ground)); }
+.sw-bp-dg [data-tone="guard"] { --sw-bp-tone: color-mix(in srgb, var(--sw-success) 55%, var(--sw-bp-ground)); }
+.sw-bp-dg-link path { fill: none; stroke: var(--sw-bp-tone); stroke-width: 1.25; stroke-dasharray: 5 4; }
+.sw-bp-dg-dot { fill: var(--sw-bp-ground); stroke: var(--sw-bp-tone); stroke-width: 1.5; }
+.sw-bp-dg-line { fill: none; stroke: color-mix(in srgb, var(--sw-muted-text) 75%, var(--sw-bp-ground)); stroke-width: 1.5; }
+.sw-bp-dg-head { fill: color-mix(in srgb, var(--sw-muted-text) 75%, var(--sw-bp-ground)); stroke: none; }
+.sw-bp-dg [data-listed] .sw-bp-dg-line { stroke-dasharray: 2 4; }
+.sw-bp-dg-reach { fill: none; stroke: transparent; stroke-width: 12; }
+
+/* Selection: the chosen parts take the accent and the rest step back. */
+.sw-bp-dg [data-state="dimmed"] { opacity: .42; }
+.sw-bp-dg-flow[data-state="active"] .sw-bp-dg-line { stroke: var(--sw-accent); }
+.sw-bp-dg-flow[data-state="active"] .sw-bp-dg-head { fill: var(--sw-accent); }
+.sw-bp-dg-link[data-tone="data"][data-state="active"] { --sw-bp-tone: var(--sw-info, var(--sw-accent)); }
+.sw-bp-dg-link[data-tone="guard"][data-state="active"] { --sw-bp-tone: var(--sw-success); }
+.sw-bp-dg-band[data-state="active"] .sw-bp-dg-band-box { stroke: color-mix(in srgb, var(--sw-accent) 45%, var(--sw-bp-ground)); }
+.sw-bp-dg-hit { cursor: pointer; outline: none; }
+@media (hover: hover) and (pointer: fine) {
+  .sw-bp-dg-hit:hover > :is(.sw-bp-dg-node, .sw-bp-dg-band-box) { stroke: color-mix(in srgb, var(--sw-accent) 55%, var(--sw-bp-ground)); }
+  .sw-bp-dg-hit:hover > .sw-bp-dg-row { fill: var(--sw-hover); }
+}
+.sw-bp-dg-hit[data-active] > :is(.sw-bp-dg-node, .sw-bp-dg-row) { fill: color-mix(in srgb, var(--sw-accent) 10%, var(--sw-bp-ground)); }
+.sw-bp-dg-hit[data-active] > :is(.sw-bp-dg-node, .sw-bp-dg-band-box) { stroke: var(--sw-accent); stroke-width: 1.5; }
+.sw-bp-dg-hit:focus-visible > rect { stroke: var(--sw-accent); stroke-width: 2.5; }
+@media (prefers-reduced-motion: no-preference) {
+  .sw-bp-dg [data-state], .sw-bp-dg-band, .sw-bp-dg-flow, .sw-bp-dg-link, .sw-bp-dg-hit { transition: opacity 140ms ease; }
+}
+.sw-bp-dg-detail {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; min-height: 40px;
+  padding-top: 12px; border-top: 1px solid var(--sw-bp-hairline); font-size: 13px; line-height: 20px;
+}
+.sw-bp-dg-detail-title { font-weight: 600; }
+/* On a short window the note stays in view while its diagram does. */
+.sw-bp-dg-detail[data-bp-arch-detail="selected"] { position: sticky; bottom: 0; z-index: 1; padding-bottom: 10px; background: var(--sw-bp-ground); }
+.sw-bp-dg-empty {
+  display: grid; place-items: center; min-height: 180px; padding: 24px; border: 1px dashed var(--sw-border); border-radius: 12px;
+  color: var(--sw-muted-text); font-size: 13px; text-align: center;
+}
+.sw-bp-fold-head { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; border-radius: 6px; }
+.sw-bp-fold-head::-webkit-details-marker { display: none; }
+.sw-bp-fold-head:focus-visible { outline: 2px solid var(--sw-accent); outline-offset: 4px; }
+.sw-bp-fold-icon { flex: none; color: var(--sw-muted-text); }
+.sw-bp-fold[open] .sw-bp-fold-icon { rotate: 90deg; }
+@media (prefers-reduced-motion: no-preference) { .sw-bp-fold-icon { transition: rotate 140ms ease; } }
+.sw-bp-fold > :not(summary) { margin-top: 14px; }
+
 /* Architecture Tab (6 declarative blocks) */
-.sw-bp-layer-stack, .sw-bp-sm-grid, .sw-bp-adr-grid {
+.sw-bp-layer-stack, .sw-bp-adr-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;
 }
+.sw-bp-sm-grid { display: grid; gap: 12px; }
+.sw-bp-sm-card { gap: 18px; padding: 16px; }
+.sw-bp-sm-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px 24px; }
 .sw-bp-layer-card, .sw-bp-sm-card, .sw-bp-adr-card, .sw-bp-guard-box, .sw-bp-trimmed-box {
   display: flex; flex-direction: column; gap: 8px; padding: 14px;
   border: 1px solid var(--sw-border); border-radius: 8px; background: var(--sw-muted-surface, var(--sw-surface));
@@ -448,15 +518,9 @@
 }
 .sw-bp-layer-name, .sw-bp-sm-title, .sw-bp-adr-topic { margin: 0; font-size: 14px; font-weight: 600; }
 .sw-bp-layer-resp, .sw-bp-sm-desc, .sw-bp-layer-boundary { margin: 0; font-size: 13px; line-height: 19px; color: var(--sw-muted-text); }
-.sw-bp-state-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.sw-bp-state-node {
-  padding: 2px 8px; border: 1px solid var(--sw-border); border-radius: 6px;
-  background: var(--sw-surface); font-size: 12px; font-weight: 500;
-}
-.sw-bp-state-arrow { font-size: 12px; color: var(--sw-muted-text); }
 .sw-bp-transition-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .sw-bp-transition-item {
-  display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 6px 8px;
+  display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 6px 8px;
   border-radius: 6px; background: var(--sw-surface); font-size: 12px;
 }
 .sw-bp-transition-path { font-weight: 600; }
@@ -479,6 +543,14 @@
   z-index: 60; display: flex; flex-direction: column; gap: 12px; width: min(820px, calc(100vw - 48px));
   max-height: 90dvh; padding: 16px; border-radius: 10px;
 }
+/* The diagram takes the whole window and scales to fit it, on the dialog's own background. */
+.sw-bp-root > .sw-bp-lightbox-diagram.sw-dialog[data-slot] {
+  width: calc(100vw - 48px); max-width: none; height: calc(100dvh - 48px); max-height: none; padding: 16px 20px;
+  --sw-bp-ground: var(--sw-raised, var(--sw-surface));
+}
+.sw-bp-lightbox-diagram > .sw-bp-lightbox-head { align-items: center; }
+.sw-bp-lightbox-canvas { flex: 1 1 auto; min-height: 0; display: flex; overflow: auto; }
+.sw-bp-lightbox-canvas > .sw-bp-dg { flex: none; margin: auto; }
 .sw-bp-lightbox-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .sw-bp-lightbox-head-main { display: flex; flex-direction: column; gap: 4px; }
 .sw-bp-lightbox-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

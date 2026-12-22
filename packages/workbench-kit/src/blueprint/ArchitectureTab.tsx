@@ -1,11 +1,16 @@
 import * as React from 'react'
-import type { BlueprintArchitectureSpec } from './types'
+import { ChevronRight } from 'lucide-react'
+import { ArchitectureDiagram } from './ArchitectureDiagram'
+import { StateFlowDiagram } from './StateFlowDiagram'
+import type { BlueprintArchitectureSpec, BlueprintStateMachineSpec } from './types'
 
 export interface ArchitectureTabProps {
+  title: string
   architecture?: BlueprintArchitectureSpec
+  onExpandDiagram: () => void
 }
 
-export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
+export function ArchitectureTab({ title, architecture, onExpandDiagram }: ArchitectureTabProps) {
   const layers = architecture?.layers ?? []
   const stateMachines = architecture?.stateMachines ?? []
   const dataBoundaries = architecture?.dataBoundaries ?? []
@@ -17,16 +22,16 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
 
   return (
     <div className="sw-bp-arch" data-bp-panel="architecture">
-      {/* 1. 系统分层 */}
+      <ArchitectureDiagram title={title} architecture={architecture} onExpand={onExpandDiagram} />
+
+      {/* 1. 系统分层：图已画出结构，文字明细默认收起 */}
       <section className="sw-bp-card" data-bp-arch-block="layers" aria-label="系统分层">
-        <div className="sw-bp-card-head">
-          <div>
+        <details className="sw-bp-fold">
+          <summary className="sw-bp-fold-head">
+            <ChevronRight size={16} aria-hidden className="sw-bp-fold-icon" />
             <h2 className="sw-bp-card-title">系统分层</h2>
-            <p className="sw-bp-card-desc">
-              每一层负责什么，以及层与层之间的边界。
-            </p>
-          </div>
-        </div>
+            <span className="sw-bp-muted">每层职责与边界</span>
+          </summary>
         {layers.length === 0 ? (
           <div className="sw-bp-empty-note">暂无分层说明。</div>
         ) : (
@@ -52,6 +57,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
             ))}
           </div>
         )}
+        </details>
       </section>
 
       {/* 2. 核心对象与状态流转 */}
@@ -73,55 +79,7 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
         ) : (
           <div className="sw-bp-sm-grid">
             {stateMachines.map(machine => (
-              <article key={machine.id} className="sw-bp-sm-card">
-                <div className="sw-bp-sm-head">
-                  <h3 className="sw-bp-sm-title">{machine.objectName}</h3>
-                  {machine.description && (
-                    <p className="sw-bp-sm-desc">{machine.description}</p>
-                  )}
-                </div>
-
-                {machine.states.length > 0 && (
-                  <div className="sw-bp-state-chain" aria-label={`${machine.objectName} 状态流转链`}>
-                    {machine.states.map((state, idx) => (
-                      <React.Fragment key={`${state}-${idx}`}>
-                        <span className="sw-bp-state-node">{state}</span>
-                        {idx < machine.states.length - 1 && (
-                          <span className="sw-bp-state-arrow" aria-hidden="true">-&gt;</span>
-                        )}
-                      </React.Fragment>
-                    ))}
-                  </div>
-                )}
-
-                {machine.transitions.length > 0 && (
-                  <div className="sw-bp-sub-block">
-                    <div className="sw-bp-sub-heading">状态变化条件</div>
-                    <ul className="sw-bp-transition-list">
-                      {machine.transitions.map((tr, idx) => (
-                        <li key={`${tr.from}-${tr.to}-${idx}`} className="sw-bp-transition-item">
-                          <span className="sw-bp-transition-path">
-                            {tr.from} -&gt; {tr.to}
-                          </span>
-                          <span className="sw-bp-transition-trigger">触发：{tr.trigger}</span>
-                          <span className="sw-bp-transition-guard">条件：{tr.guard}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {machine.invariants.length > 0 && (
-                  <div className="sw-bp-sub-block">
-                    <div className="sw-bp-sub-heading">始终成立的规则</div>
-                    <ul className="sw-bp-bullet-list">
-                      {machine.invariants.map((inv, idx) => (
-                        <li key={idx}>{inv}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </article>
+              <StateMachineCard key={machine.id} machine={machine} />
             ))}
           </div>
         )}
@@ -316,5 +274,65 @@ export function ArchitectureTab({ architecture }: ArchitectureTabProps) {
         )}
       </section>
     </div>
+  )
+}
+
+/** Choosing a state in the diagram narrows the list below it to that state's own transitions. */
+function StateMachineCard({ machine }: { machine: BlueprintStateMachineSpec }) {
+  const [selected, setSelected] = React.useState<string | null>(null)
+  const chosen = selected !== null && machine.states.includes(selected) ? selected : null
+  const transitions = machine.transitions.filter(tr => chosen === null || tr.from === chosen || tr.to === chosen)
+
+  return (
+    <article
+      className="sw-bp-sm-card"
+      onKeyDown={event => {
+        if (event.key === 'Escape' && chosen !== null) {
+          event.stopPropagation()
+          setSelected(null)
+        }
+      }}
+    >
+      <div className="sw-bp-sm-head">
+        <h3 className="sw-bp-sm-title">{machine.objectName}</h3>
+        {machine.description && <p className="sw-bp-sm-desc">{machine.description}</p>}
+      </div>
+
+      <StateFlowDiagram machine={machine} selected={chosen} onSelect={setSelected} />
+
+      <div className="sw-bp-sm-rules">
+        {machine.transitions.length > 0 && (
+          <div className="sw-bp-sub-block" aria-live="polite">
+            <div className="sw-bp-sub-heading">状态变化条件{chosen !== null && `：${chosen}`}</div>
+            {transitions.length > 0 ? (
+              <ul className="sw-bp-transition-list">
+                {transitions.map((tr, idx) => (
+                  <li key={`${tr.from}-${tr.to}-${idx}`} className="sw-bp-transition-item">
+                    <span className="sw-bp-transition-path">
+                      {tr.from} → {tr.to}
+                    </span>
+                    <span className="sw-bp-transition-trigger">触发：{tr.trigger}</span>
+                    <span className="sw-bp-transition-guard">条件：{tr.guard}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="sw-bp-empty-inline">这个状态还没有登记变化条件。</div>
+            )}
+          </div>
+        )}
+
+        {machine.invariants.length > 0 && (
+          <div className="sw-bp-sub-block">
+            <div className="sw-bp-sub-heading">始终成立的规则</div>
+            <ul className="sw-bp-bullet-list">
+              {machine.invariants.map((inv, idx) => (
+                <li key={idx}>{inv}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </article>
   )
 }
