@@ -523,6 +523,7 @@ function AuthorizedWorkspace({
                     <button
                       type="button"
                       className="pr-btn pr-btn--sm"
+                      aria-haspopup="dialog"
                       data-pr-quick-preview-topic={topic.topicKey}
                       onClick={() => setPreviewTopic(topic)}
                     >
@@ -574,6 +575,7 @@ function AuthorizedWorkspace({
                     <button
                       type="button"
                       className="pr-btn pr-btn--sm"
+                      aria-haspopup="dialog"
                       onClick={() => setPreviewTopic(topic)}
                     >
                       快速预览
@@ -743,6 +745,7 @@ function AuthorizedWorkspace({
                       <button
                         type="button"
                         className="pr-btn pr-btn--sm"
+                        aria-haspopup="dialog"
                         data-pr-quick-preview-doc={doc.docKey}
                         onClick={() => setPreviewDoc(doc)}
                       >

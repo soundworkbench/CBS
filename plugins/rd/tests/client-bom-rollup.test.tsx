@@ -320,6 +320,14 @@ describe('BomRollupPanel UI & Static Constraints', () => {
     expect(container.textContent).toContain('参考价覆盖率');
     expect(container.textContent).toContain('Top 10 成本贡献大户');
     expect(container.textContent).toContain('四维风险热力明细表');
+    const topScroll = container.querySelector<HTMLElement>('[data-testid="bom-top-contributors-scroll"]');
+    expect(topScroll).not.toBeNull();
+    expect(topScroll?.getAttribute('tabindex')).toBe('0');
+    expect(topScroll?.getAttribute('role')).toBe('region');
+    expect(topScroll?.style.overflowX).toBe('auto');
+    const contributorRow = container.querySelector<HTMLElement>('[data-testid="bom-contributor-row-7004008936"]');
+    expect(contributorRow).not.toBeNull();
+    expect(contributorRow?.style.gridTemplateColumns).toContain('minmax(');
     expect(container.textContent).toContain('当前为研发只读视图');
 
     // Ordinary R&D must NOT see admin write buttons, exact CNY totals/prices, or exact cost shares

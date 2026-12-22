@@ -13,6 +13,7 @@ import {
 import { PreResearchWorkspace } from '../src/client/pre-research/PreResearchWorkspace';
 import { PreResearchTopicDetailPage } from '../src/client/pre-research/PreResearchTopicDetailPage';
 import { PreResearchMarkdown, parseMarkdownDocument } from '../src/client/pre-research/PreResearchMarkdown';
+import { PRE_RESEARCH_CSS } from '../src/client/pre-research/preResearch.theme';
 import { LegacyNavigation } from '../src/client/components/Sidebar';
 import { AccessControlProvider } from '../src/client/access-control/AccessControlContext';
 import { legacyRdTarget, readInitialRoute } from '../src/client/components/workbenchRoutes';
@@ -664,5 +665,85 @@ describe('Issue #527 Pre-Research Topic Detail, Roadmap Normalization & Category
     expect(rows[1]?.textContent).toContain('交互总书');
     expect(rows[2]?.textContent).toContain('单品构想书');
     expect(rows[3]?.textContent).toContain('核心设计书');
+  });
+});
+
+describe('FE-P1-6/7 Pre-Research DetailDrawer Accessibility & Theme Token Hygiene', () => {
+  it('supports Escape dismissal, initial focus inside DetailDrawer, and focus restoration to trigger for both TopicQuickDrawer and DocQuickDrawer', async () => {
+    const { client } = createMockApi(true);
+    const { container } = render(<PreResearchWorkspace apiClient={client} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('DEMO-CHIP-01 低功耗模拟前端预研')).toBeTruthy();
+    });
+
+    // 1. TopicQuickDrawer keyboard lifecycle (focus trigger -> open -> focus inside dialog -> Esc -> focus restored)
+    const topicTrigger = container.querySelector('[data-pr-quick-preview-topic="DEMO-CHIP-01"]') as HTMLButtonElement;
+    expect(topicTrigger.getAttribute('aria-haspopup')).toBe('dialog');
+    topicTrigger.focus();
+    expect(document.activeElement).toBe(topicTrigger);
+    fireEvent.click(topicTrigger);
+
+    const topicDialog = await waitFor(() => {
+      const dialog = container.querySelector('[data-slot="detail-drawer"][role="dialog"]') as HTMLElement | null;
+      expect(dialog).toBeTruthy();
+      expect(container.querySelector('[data-pr-topic-drawer="true"]')).toBeTruthy();
+      return dialog!;
+    });
+
+    await waitFor(() => {
+      expect(topicDialog.contains(document.activeElement)).toBe(true);
+    });
+
+    fireEvent.keyDown(document.activeElement ?? topicDialog, { key: 'Escape', code: 'Escape' });
+    await waitFor(() => {
+      expect(container.querySelector('[data-pr-topic-drawer="true"]')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(topicTrigger);
+    });
+
+    // 2. DocQuickDrawer keyboard lifecycle
+    fireEvent.click(screen.getByRole('tab', { name: '资料总库' }));
+    await waitFor(() => {
+      expect(screen.getByText('DEMO-CHIP-01 噪声谱交互仿真报告')).toBeTruthy();
+    });
+
+    const docTrigger = container.querySelector('[data-pr-quick-preview-doc="DEMO-DOC-HTML-01"]') as HTMLButtonElement;
+    expect(docTrigger.getAttribute('aria-haspopup')).toBe('dialog');
+    docTrigger.focus();
+    expect(document.activeElement).toBe(docTrigger);
+    fireEvent.click(docTrigger);
+
+    const docDialog = await waitFor(() => {
+      const dialog = container.querySelector('[data-slot="detail-drawer"][role="dialog"]') as HTMLElement | null;
+      expect(dialog).toBeTruthy();
+      expect(container.querySelector('[data-pr-doc-drawer="true"]')).toBeTruthy();
+      return dialog!;
+    });
+
+    await waitFor(() => {
+      expect(docDialog.contains(document.activeElement)).toBe(true);
+    });
+
+    fireEvent.keyDown(document.activeElement ?? docDialog, { key: 'Escape', code: 'Escape' });
+    await waitFor(() => {
+      expect(container.querySelector('[data-pr-doc-drawer="true"]')).toBeNull();
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(docTrigger);
+    });
+  });
+
+  it('contains zero hardcoded hex colors and zero legacy --cs-* tokens in preResearch.theme.ts', () => {
+    expect(PRE_RESEARCH_CSS).not.toMatch(/#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b/i);
+    expect(PRE_RESEARCH_CSS).not.toMatch(/--cs-[a-zA-Z0-9_-]*/);
+    expect(PRE_RESEARCH_CSS).toContain('var(--background)');
+    expect(PRE_RESEARCH_CSS).toContain('var(--card)');
+    expect(PRE_RESEARCH_CSS).toContain('var(--foreground)');
+    expect(PRE_RESEARCH_CSS).toContain('var(--border)');
+    expect(PRE_RESEARCH_CSS).toContain('var(--primary)');
+    expect(PRE_RESEARCH_CSS).toContain('var(--muted)');
+    expect(PRE_RESEARCH_CSS).toContain('var(--muted-foreground)');
   });
 });
