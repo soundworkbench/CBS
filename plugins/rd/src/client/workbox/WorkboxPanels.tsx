@@ -212,12 +212,14 @@ export function WorkboxDeliverablesPanel({
 }
 
 export function WorkboxDelegationsPanel({
+  canWrite,
   delegationsOut,
   delegationsIn,
   revokingId,
   onEdit,
   onRevoke,
 }: {
+  canWrite: boolean;
   delegationsOut: WorkboxDelegationRecord[];
   delegationsIn: WorkboxDelegationRecord[];
   revokingId: number | null;
@@ -243,7 +245,7 @@ export function WorkboxDelegationsPanel({
               color: WB_TOKENS.textSecondary,
             }}
           >
-            尚未配置出差代理转签，可点击右上角「配置出差代理」新建
+            {canWrite ? '尚未配置出差代理转签，可点击右上角「配置出差代理」新建' : '暂无出差代理转签'}
           </div>
         ) : (
           <div style={{ border: WB_BORDER, borderRadius: 8, overflow: 'hidden' }}>
@@ -280,7 +282,7 @@ export function WorkboxDelegationsPanel({
                     </div>
                   ) : null}
                 </div>
-                {rec.effective_status === 'active' ? (
+                {canWrite && rec.effective_status === 'active' ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
                     <button
                       type="button"

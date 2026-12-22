@@ -236,7 +236,7 @@ const projectsBatch3bPartial = [
 
 const projectsBatch3bFailed = ['tests-retest'];
 
-it('closes only the 90 live-verified actions at L2 and keeps partial and failed actions open', () => {
+it('closes only the 91 live-verified actions at L2 and keeps partial and failed actions open', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
@@ -261,7 +261,8 @@ it('closes only the 90 live-verified actions at L2 and keeps partial and failed 
   ] as const) {
     for (const id of ids) allL2Passed.set(id, artifactRef);
   }
-  expect(allL2Passed.size).toBe(90);
+  allL2Passed.set('admin-check', 'live-verify-platform-5-20261222');
+  expect(allL2Passed.size).toBe(91);
   for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
       status: 'done', evidenceTier: 'L2', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
@@ -271,6 +272,7 @@ it('closes only the 90 live-verified actions at L2 and keeps partial and failed 
   for (const openId of [
     ...growthLiveFailed, ...planningLiveOpen, ...projectsBatch3aPartial, ...projectsBatch3bPartial, ...projectsBatch3bFailed,
     ...plmBatch4aPartial, ...plmBatch4aFailed, ...plmBatch4bPartial, ...plmBatch4bFailed,
+    'access-identity',
   ]) {
     const openNode = leaves.find(({ node }) => node.id === openId)?.node;
     expect(openNode, openId).toBeDefined();
@@ -319,12 +321,16 @@ it('closes only the 90 live-verified actions at L2 and keeps partial and failed 
       expect(e2eEvidences, node.id).toEqual([expect.objectContaining({
         id: `${node.id}-live-l2`,
         kind: 'e2e',
-        title: plmBatch4aL2Passed.has(node.id) ? '受控图档三画像实驱验收'
+        title: node.id === 'admin-check' ? '产品台配置回滚三画像验收'
+          : plmBatch4aL2Passed.has(node.id) ? '受控图档三画像实驱验收'
           : plmBatch4bL2Passed.has(node.id) ? '工程变更、试制、合规与复用三画像验收' : '三画像真机实驱与 2× 实拍验收',
         verifiedAt: '2026-12-22',
         artifactRef: expectedArtifactRef,
       })]);
       expect(e2eEvidences[0].summary?.trim(), node.id).toBeTruthy();
+      if (node.id === 'admin-check') {
+        expect(e2eEvidences[0].summary).toMatch(/projects.*v0.*v1.*回滚.*v2.*逐字段.*57.*58/);
+      }
       for (const evidence of unitEvidences) {
         expect(node.coveredPaths).toContain('plugins/rd/tests/' + evidence.artifactRef);
         expect(evidence.artifactRef).toMatch(/^[a-z0-9-]+\.test\.tsx?$/);
@@ -347,13 +353,13 @@ it('closes only the 90 live-verified actions at L2 and keeps partial and failed 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 90, l2RealDriverCount: 90, l3InvariantCount: 0, needsEvidence: count - planned.size - 90,
+    closedWithEvidence: 91, l2RealDriverCount: 91, l3InvariantCount: 0, needsEvidence: count - planned.size - 91,
   });
   expect(metrics.l1UnitOnlyCount).toBeGreaterThanOrEqual(56);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 90, needsEvidenceCount: count - planned.size - 90, tabCompliantModules: count,
+    verifiedCount: 91, needsEvidenceCount: count - planned.size - 91, tabCompliantModules: count,
   })]);
 });
