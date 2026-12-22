@@ -1,3 +1,4 @@
+import { isReleaseReview } from './release-bom';
 import { weeklyFromRow } from '../weekly';
 import {
   RD_PROJECT_CATEGORY_OPTIONS,
@@ -32,6 +33,8 @@ export function extractNodeAutoRules(node: Record<string, unknown>): IpdAutoChec
       out.add(item as IpdAutoCheckRule);
     }
   }
+  if (isReleaseReview(node)) out.add('ebom_frozen');
+  else out.delete('ebom_frozen');
   return Array.from(out);
 }
 

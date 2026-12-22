@@ -114,7 +114,8 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
     if (currentProject?.id !== sheet.projectId) return empty;
     const pkg = currentFlowPackages.pkgById[sheet.pkgId];
     if (!pkg) return empty;
-    const ns = pkg.nodes;
+    const focusedGate = pkg.isGate && pkg.nodes.find(n => n.k === sheet.focusKey);
+    const ns = focusedGate ? [focusedGate] : pkg.nodes;
     const done = ns.filter((n) => n.s === 'finished').length;
     const suspectCnt = ns.filter((n) => n.sp === 1).length;
     const maxDelay = Math.max(0, ...ns.map((n) => n.dl));
@@ -283,6 +284,8 @@ export function buildWorkbenchSheetProps(args: BuildWorkbenchSheetArgs): Workben
                     nodeStage={pkg.stage}
                   />
                   <PlmTrReadinessCard
+                    nodeKey={targetNode?.k}
+                    stage={pkg.stage}
                     projectId={sheet.projectId}
                     onJumpPlm={(target) =>
                       handleNavigateToPlm({

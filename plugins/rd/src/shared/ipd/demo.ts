@@ -40,7 +40,7 @@ export const IPD_STANDARD_PDP_NODES: readonly IpdTemplateNode[] = PMO_ACTIVE_PRE
       nodeType: 'gate', laneKey: 'gate', ownerRole: stage === 'DVT' ? 'TR评审专家' : 'PMO',
       order: 3 * group + 3, mandatoryGrades: ['S','A','B'], predecessors: work(group),
       successors: group < 7 ? work(group + 1) : [], preReviewStage: stage,
-      autoRules: stage === 'DVT' ? ['ebom_frozen','markups_closed','dvt_critical_zero'] :
+      autoRules: stage === 'DVT' ? ['markups_closed','dvt_critical_zero'] :
         stage === 'MP' ? ['ebom_frozen','dvt_critical_zero','vault_released'] : [],
     };
     return [...tasks, gate];

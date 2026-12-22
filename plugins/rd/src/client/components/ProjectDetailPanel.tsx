@@ -432,7 +432,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
                       ? `存在 ${checklist.vetoBlockedCount} 项一票否决未通过，暂不可放行`
                       : checklist.allPassed
                         ? checklist.canLaunchFeishu && !isReadOnly ? '全部准出项已通过，可发起飞书评审' : '清单已通过'
-                        : `还差 ${checklist.totalCount - checklist.passedCount} 项常规交付件待确认`}
+                        : `还差 ${checklist.totalCount - checklist.passedCount} 项常规评审要素待确认`}
                   </span>
                 </div>
               </div>
@@ -446,7 +446,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             )}
 
             {renderChecklistGroup('一票否决', checklist.vetoItems, true)}
-            {renderChecklistGroup('常规交付件', checklist.regularItems, false)}
+            {renderChecklistGroup('常规评审要素', checklist.regularItems, false)}
 
             {!isReadOnly && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -505,6 +505,8 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
           <PlmTrReadinessCard
             readOnly={isReadOnly}
             projectId={project.id}
+            nodeKey={checklist.gateNodeKey}
+            stage={checklist.stage.key}
             material={linkedPartCode}
             onJumpPlm={(target) =>
               onNavigateToPlm({

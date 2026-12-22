@@ -51,7 +51,9 @@ export const PRODUCT_DEV_FLOW_TEMPLATE: IpdTemplate = {
   isActive: true,
   phases: [...PRODUCT_DEV_FLOW_PHASES],
   lanes: [...IPD_STANDARD_LANES],
-  nodes: [...PRODUCT_DEV_FLOW_NODES],
+  nodes: PRODUCT_DEV_FLOW_NODES.map(node => node.autoRules && node.preReviewStage !== 'MP'
+    ? { ...node, autoRules: node.autoRules.filter(rule => rule !== 'ebom_frozen') }
+    : node),
   deliverables: [...PRODUCT_DEV_FLOW_DELIVERABLES],
   criteria: [...PMO_PREREVIEW_CRITERIA],
   guardrails: [...PMO_DEV_GUARDRAILS],

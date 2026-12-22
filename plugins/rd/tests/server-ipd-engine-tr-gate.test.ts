@@ -1,3 +1,4 @@
+import rdPlmBomHeaders from '../src/server/collections/rd_plm_bom_headers';
 import type { Database } from '@nocobase/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,7 +45,7 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
 
     const tr5Verdict = await evaluateTrGateReadiness(db, pid, 'gate_tr5');
     expect(tr5Verdict.canPass).toBe(false);
-    // Must emit PLM_LINK_MISSING for unlinked ebom_frozen / markups_closed / dvt_critical_zero
+    // Must emit PLM_LINK_MISSING for unlinked markups_closed / dvt_critical_zero
     expect(tr5Verdict.blockers.some((b) => b.code === 'PLM_LINK_MISSING')).toBe(true);
     // Must emit DELIVERABLE_MISSING_* for required DVT deliverables
     expect(tr5Verdict.blockers.some((b) => b.source === 'deliverable')).toBe(true);
@@ -361,20 +362,25 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
       db,
       {
         projectId: pid,
-        nodeKey: 'gate_tr5',
+        nodeKey: 'gate_tr6',
         deliverableName: 'BOM清单',
         artifactKind: 'document',
         artifactRefId: 'DOC-FAKE-BOM',
       },
       PDT_ACTOR,
     );
-    const mismatchVerdict = await evaluateTrGateReadiness(db, pid, 'gate_tr5');
+    const mismatchVerdict = await evaluateTrGateReadiness(db, pid, 'gate_tr6');
     expect(
       mismatchVerdict.blockers.some((b) => b.code.startsWith('DELIVERABLE_KIND_MISMATCH_')),
     ).toBe(true);
 
+    mockDb.collection(rdPlmBomHeaders);
+    await db.getCollection('rd_plm_bom_headers')!.model.create({
+      bom_key: 'SAP-8800', material: '5016008800', data_source: 'sap_live',
+    });
     await db.getCollection('rd_plm_bom_baselines')!.model.create({
       baseline_no: 'BL-MP-8800',
+      bom_key: 'SAP-8800',
       material: '5016008800',
       name: 'MP 受控基线',
       stage_tag: 'MP',

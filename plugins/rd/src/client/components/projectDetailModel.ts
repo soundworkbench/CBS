@@ -496,7 +496,7 @@ export function buildStageChecklist(
       title: c.title,
       isVeto: Boolean(c.isVeto),
       checked,
-      note: live?.detail || c.evidenceNote || c.criteriaPrompt || (c.isVeto ? '一票否决核验项' : '常规准出交付件'),
+      note: live?.detail || c.evidenceNote || c.criteriaPrompt || (c.isVeto ? '一票否决核验项' : '常规评审要素'),
       backedByCriterion: c.checkMode !== 'auto_plm',
     });
   }
@@ -539,7 +539,7 @@ export function buildStageChecklist(
         title: d.n,
         isVeto: d.r === 1,
         checked,
-        note: d.f[0]?.name ? `已关联：${d.f[0].name}` : d.r === 1 ? '必交交付件待确认' : '常规交付件',
+        note: d.f[0]?.name ? `已关联：${d.f[0].name}` : d.r === 1 ? '必交交付件待确认' : '常规评审要素',
         backedByCriterion: false,
       });
     }

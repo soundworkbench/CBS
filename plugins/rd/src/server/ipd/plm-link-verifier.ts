@@ -1,13 +1,14 @@
 import type { Database } from '@nocobase/database';
-import { isPostgresDb } from '../sap-plm-service';
+import { matchesProductToken, resolveProjectEligibleMaterialCodes } from './plm-materials';
+import { evaluateReleaseBom, isReleaseReview } from './release-bom';
+export { escapeRegExp, resolveProjectEligibleMaterialCodes } from './plm-materials';
 import type {
   IpdAutoCheckRule,
   IpdDeliverableArtifactKind,
 } from '../../shared/ipd/index';
 import { IpdServiceError, parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
 
-const AUTO_RULE_LABELS: Record<IpdAutoCheckRule, string> = {
-  ebom_frozen: 'PLM EBOM 阶段基线已冻结',
+const AUTO_RULE_LABELS: Record<Exclude<IpdAutoCheckRule, 'ebom_frozen'>, string> = {
   markups_closed: '3D 受控图档评审批注已全部闭环',
   dvt_critical_zero: 'PLM S0 致命 / S1 严重质量缺陷清零',
   vault_released: 'PLM 受控电子仓/外发包已发布生效',
@@ -45,7 +46,6 @@ export interface AutoRuleEvalResult {
 export interface PlmContextHints {
   projectId: string;
   planningProductCode: string | null;
-  boundBaselineNos: Set<string>;
   boundFileIds: Set<string>;
   boundPackageNos: Set<string>;
   boundMaterials: Set<string>;
@@ -69,126 +69,10 @@ export function isStageTagCompatible(
   return actualRank >= requiredRank;
 }
 
-export function escapeRegExp(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function matchesProductToken(text: string, code: string): boolean {
-  const cleanText = text.trim();
-  const cleanCode = code.trim();
-  if (!cleanText || !cleanCode) return false;
-  if (cleanText.toUpperCase() === cleanCode.toUpperCase()) return true;
-  if (cleanCode.length < 3) return false;
-  const re = new RegExp(`(?:^|[^A-Za-z0-9])${escapeRegExp(cleanCode)}(?:[^A-Za-z0-9]|$)`, 'i');
-  return re.test(cleanText);
-}
-
-function escapePgLike(value: string): string {
-  return value.replace(/[\\%_]/g, '\\$&');
-}
-
-function extractPgRows(res: unknown): Array<Record<string, any>> {
-  if (!Array.isArray(res)) return [];
-  const first = res[0];
-  return Array.isArray(first) ? (first as Array<Record<string, any>>) : (res as Array<Record<string, any>>);
-}
-
-/**
- * Resolves all eligible SAP material codes & product identifiers belonging to a project's
- * `planning_product_code` (bridging Planning Center model codes like `GRID18` to real 10-digit
- * SAP material codes like `5011001735` via `rd_plm_parts` and `rd_plm_bom_baselines`).
- *
- * P2-NEW-1: Uses parameterized PostgreSQL pre-filtering when running on Postgres so
- * Large `rd_plm_parts` tables are never full-scanned into Node memory.
- */
-export async function resolveProjectEligibleMaterialCodes(
-  db: Database,
-  planningCode: string | null | undefined,
-  txOpts: Record<string, unknown> = {},
-): Promise<Set<string>> {
-  const codes = new Set<string>();
-  const clean = typeof planningCode === 'string' ? planningCode.trim() : '';
-  if (!clean) return codes;
-  codes.add(clean);
-
-  const usePgSql = isPostgresDb(db) && Boolean(db.sequelize && typeof db.sequelize.query === 'function');
-  const likePattern = `%${escapePgLike(clean)}%`;
-
-  const partsCol = db.getCollection('rd_plm_parts');
-  if (partsCol) {
-    let partRows: Array<Record<string, any>>;
-    if (usePgSql) {
-      const res = await db.sequelize.query(
-        `SELECT sap_code, name, used_in_json
-         FROM rd_plm_parts
-         WHERE UPPER(sap_code) = UPPER($1)
-            OR name ILIKE $2 ESCAPE '\\'
-            OR CAST(COALESCE(used_in_json, '[]'::jsonb) AS TEXT) ILIKE $2 ESCAPE '\\'
-         LIMIT 200`,
-        {
-          bind: [clean, likePattern],
-          ...(txOpts.transaction ? { transaction: txOpts.transaction } : {}),
-        },
-      );
-      partRows = extractPgRows(res);
-    } else {
-      partRows = (await partsCol.model.findAll({ ...txOpts })).map(toPlainRow);
-    }
-
-    for (const p of partRows) {
-      const sap = String(p.sap_code ?? '').trim();
-      if (!sap) continue;
-      if (sap.toUpperCase() === clean.toUpperCase()) {
-        codes.add(sap);
-        continue;
-      }
-      const partName = String(p.name ?? '');
-      const usedIn = parseJsonArray<string>(p.used_in_json);
-      if (
-        matchesProductToken(partName, clean) ||
-        usedIn.some((u) => matchesProductToken(String(u ?? ''), clean))
-      ) {
-        codes.add(sap);
-      }
-    }
-  }
-
-  const baselinesCol = db.getCollection('rd_plm_bom_baselines');
-  if (baselinesCol) {
-    let baseRows: Array<Record<string, any>>;
-    if (usePgSql) {
-      const res = await db.sequelize.query(
-        `SELECT product_id, material
-         FROM rd_plm_bom_baselines
-         WHERE UPPER(COALESCE(product_id, '')) = UPPER($1)
-            OR COALESCE(product_id, '') ILIKE $2 ESCAPE '\\'
-            OR material = $1
-         LIMIT 100`,
-        {
-          bind: [clean, likePattern],
-          ...(txOpts.transaction ? { transaction: txOpts.transaction } : {}),
-        },
-      );
-      baseRows = extractPgRows(res);
-    } else {
-      baseRows = (await baselinesCol.model.findAll({ ...txOpts })).map(toPlainRow);
-    }
-
-    for (const b of baseRows) {
-      const pid = String(b.product_id ?? '').trim();
-      const mat = String(b.material ?? '').trim();
-      if (pid && mat && matchesProductToken(pid, clean)) {
-        codes.add(mat);
-      }
-    }
-  }
-
-  return codes;
-}
-
 async function collectPlmHints(
   db: Database,
   project: Record<string, unknown>,
+  node: Record<string, unknown>,
   txOpts: Record<string, unknown> = {},
 ): Promise<PlmContextHints> {
   const projectId = String(project.work_item_id ?? '');
@@ -200,7 +84,6 @@ async function collectPlmHints(
   const hints: PlmContextHints = {
     projectId,
     planningProductCode,
-    boundBaselineNos: new Set<string>(),
     boundFileIds: new Set<string>(),
     boundPackageNos: new Set<string>(),
     boundMaterials: new Set<string>(),
@@ -219,33 +102,17 @@ async function collectPlmHints(
   const delivCol = db.getCollection('rd_node_deliverables');
   if (delivCol) {
     const delivs = await delivCol.model.findAll({
-      where: { project_work_item_id: projectId },
+      where: { project_work_item_id: projectId, node_key: node.node_key },
       ...txOpts,
     });
     for (const row of delivs) {
       const d = toPlainRow(row);
       const refId = String(d.artifact_ref_id ?? '').trim();
       if (!refId) continue;
-      if (d.artifact_kind === 'ebom_baseline') hints.boundBaselineNos.add(refId);
       if (d.artifact_kind === 'vault_file_3d') hints.boundFileIds.add(refId);
       if (d.artifact_kind === 'release_package') hints.boundPackageNos.add(refId);
     }
   }
-
-  // Resolve real sap_code links from bound rd_plm_files only when matching project's eligible codes
-  const filesCol = db.getCollection('rd_plm_files');
-  if (filesCol && hints.boundFileIds.size > 0) {
-    for (const fileId of hints.boundFileIds) {
-      const fRow = await filesCol.model.findOne({ where: { file_id: fileId }, ...txOpts });
-      if (fRow) {
-        const sap = String(toPlainRow(fRow).sap_code ?? '').trim();
-        if (sap && eligibleCodes.has(sap)) {
-          hints.boundMaterials.add(sap);
-        }
-      }
-    }
-  }
-
   return hints;
 }
 
@@ -505,75 +372,12 @@ export async function evaluateSingleAutoPlmRule(
   txOpts: Record<string, unknown> = {},
   nowMs = Date.now(),
 ): Promise<AutoRuleEvalResult> {
-  const hints = await collectPlmHints(db, project, txOpts);
-  const label = AUTO_RULE_LABELS[rule];
-  const requiredStageTag = getGateStageTag(node);
-
   if (rule === 'ebom_frozen') {
-    const col = db.getCollection('rd_plm_bom_baselines');
-    if (!col) {
-      return {
-        rule,
-        label,
-        passed: false,
-        code: 'PLM_COLLECTION_MISSING',
-        detail: 'PLM EBOM 基线集合未注册，按 Fail-Closed 策略拦截',
-        refIds: [],
-      };
-    }
-    if (!hints.planningProductCode || hints.boundMaterials.size === 0) {
-      return {
-        rule,
-        label,
-        passed: false,
-        code: 'PLM_LINK_MISSING',
-        detail: '项目未关联规划产品编码（planning_product_code），无法确认 EBOM 已冻结',
-        refIds: [],
-      };
-    }
-
-    const candidates: Array<Record<string, unknown>> = [];
-    const seenNos = new Set<string>();
-    for (const bno of hints.boundBaselineNos) {
-      const row = await col.model.findOne({ where: { baseline_no: bno }, ...txOpts });
-      if (row) {
-        const p = toPlainRow(row);
-        const key = String(p.baseline_no ?? '');
-        if (String(p.material ?? '').trim() === hints.planningProductCode && !seenNos.has(key)) {
-          seenNos.add(key);
-          candidates.push(p);
-        }
-      }
-    }
-    for (const mat of hints.boundMaterials) {
-      const rows = await col.model.findAll({ where: { material: mat }, ...txOpts });
-      for (const row of rows) {
-        const p = toPlainRow(row);
-        const key = String(p.baseline_no ?? '');
-        if (!seenNos.has(key)) {
-          seenNos.add(key);
-          candidates.push(p);
-        }
-      }
-    }
-
-    const compatible = candidates.filter((b) => isStageTagCompatible(b.stage_tag, requiredStageTag));
-    if (compatible.length === 0) {
-      const detail =
-        candidates.length > 0 && requiredStageTag
-          ? `已找到 ${candidates.length} 份基线，但阶段标签均低于当前 ${requiredStageTag} 要求`
-          : '同库未检测到关联该项目的已冻结 EBOM 基线，请先在 PLM 冻结当前阶段基线';
-      return { rule, label, passed: false, detail, refIds: [] };
-    }
-    const refIds = compatible.map((b) => String(b.baseline_no ?? b.id ?? ''));
-    return {
-      rule,
-      label,
-      passed: true,
-      detail: `已检测到 ${compatible.length} 份满足阶段要求的冻结 EBOM 基线（${refIds.slice(0, 3).join('、')}）`,
-      refIds,
-    };
+    if (isReleaseReview(node)) return evaluateReleaseBom(db, project, txOpts);
+    return { rule, passed: true, label: 'BOM 冻结核验', detail: '仅适用于发布决策评审', refIds: [] };
   }
+  const hints = await collectPlmHints(db, project, node, txOpts);
+  const label = AUTO_RULE_LABELS[rule];
 
   if (rule === 'markups_closed') {
     const markupCol = db.getCollection('rd_plm_file_markups');
