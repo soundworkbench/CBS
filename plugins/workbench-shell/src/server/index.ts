@@ -167,7 +167,7 @@ async function resolveDynamicMenus(
   }
 }
 
-export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: string[]) {
+export function visibleDomains(registrations: readonly WorkbenchRegistration[], roles: readonly string[]) {
   const catalog = shellOrganization.shell.domains;
   const order = new Map(Object.keys(catalog).map((id, index) => [id, index]));
   return registrations.filter(isBusinessDomain).filter(domain => hasRequiredRole(domain, roles)).map(domain => ({
@@ -177,6 +177,23 @@ export function visibleDomains(registrations: readonly WorkbenchRegistration[], 
     settings: domain.settings?.filter(item => hasRequiredRole(item, roles) && isVisibleDomainItem(domain.id, item, roles)),
   }))
     .sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER));
+}
+
+function visibleBlueprintIds(
+  registrations: readonly WorkbenchRegistration[], roles: readonly string[], blueprintIds: ReadonlySet<string>,
+) {
+  const visible = visibleDomains(registrations, roles);
+  const visibleIds = new Set(visible.map(domain => domain.id));
+  const allowed = new Set<string>();
+  for (const domain of visible) {
+    // Use the same explicit route, domain ID or base-path fallback as bootstrap.
+    const route = toPublicDomain(domain, blueprintIds).systemBlueprint?.route;
+    const id = /^\/blueprint\/([^/]+)$/.exec(route ?? '')?.[1] ?? domain.id;
+    // An alias must never grant access to another, hidden domain's own ID.
+    if (!visibleIds.has(id) && registrations.some(owner => owner.id === id)) continue;
+    allowed.add(id);
+  }
+  return allowed;
 }
 
 export function resolvePreferences(
@@ -388,7 +405,8 @@ export class WorkbenchShellPlugin extends Plugin {
     const db = this.db as unknown as McpDatabase;
     const allActions: Record<string, Handler> = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
       ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db),
-      ...registerBlueprints(this.app, db), ...registerFeedback(this.app, db) };
+      ...registerBlueprints(this.app, db, (roles, ids) => visibleBlueprintIds(registry.getSnapshot(), roles, ids)),
+      ...registerFeedback(this.app, db) };
     // Restrict the dedicated key even on actions that don't require a session identity.
     for (const [name, handler] of Object.entries(allActions)) {
       if (name === 'notificationsDispatchDue') continue;

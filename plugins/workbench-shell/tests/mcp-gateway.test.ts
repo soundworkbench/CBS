@@ -6,7 +6,8 @@ import {
   serverNotifications, resolveEffectiveApprover, createMcpRegistry, serverMcpRegistry, serverAttachments, type AttachmentMetadata,
   type McpToolActor, type McpToolDefinition, type McpToolProvider,
 } from '../src/server';
-import { serverBlueprintRegistry, serverSecurityGuard, serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
+import { serverBlueprintRegistry, serverSecurityGuard, serverWorkbenchRegistry,
+  serverMcpRegistry as sharedRegistry } from '../src/shared/server-registry';
 import { redactMcpResult } from '../src/server/mcp-privacy';
 import { McpError } from '../src/server/mcp-keys';
 
@@ -94,6 +95,9 @@ describe('shell MCP resource', () => {
     ] };
     registry.register(spec);
     registry.register({ id: 'other', title: 'Other', nodes: [] });
+    for (const id of [spec.id, 'other']) {
+      serverWorkbenchRegistry(app).register({ id, shortName: id, basePath: '/' + id, group: 'strategy', menus: [] });
+    }
     for (const name of ['blueprintsList', 'blueprintGet']) {
       await expect(actions[name]!({ ...context(name, 'GET'), state: undefined }, next)).rejects.toThrow('401');
       await expect(actions[name]!(context(name, 'POST'), next)).rejects.toThrow('405');
@@ -122,6 +126,30 @@ describe('shell MCP resource', () => {
     roles.set('1', []);
     expect(await rpc(token, call(name))).toMatchObject({ status: 403 });
     await expect(session('blueprintsList')).rejects.toThrow('403');
+  });
+
+  it('filters both blueprint tool names by the current actor, including explicit lookups after revocation', async () => {
+    const { app, issue, rpc, roles } = await fixture();
+    const registry = serverBlueprintRegistry(app);
+    const domains = serverWorkbenchRegistry(app);
+    domains.register({ id: 'sample', shortName: 'Sample', basePath: '/sample', group: 'strategy', menus: [] });
+    domains.register({ id: 'rd', shortName: 'Product', basePath: '/plm', group: 'strategy', menus: [],
+      requiredRoles: ['editor'] });
+    registry.register({ id: 'sample', title: 'Sample', nodes: [] });
+    registry.register({ id: 'plm', title: 'Product', nodes: [] });
+    const [common, product] = registry.listSummaries();
+    const { token } = await issue();
+    const result = (data: unknown) => ({
+      status: 200, body: { result: { content: [{ type: 'text', text: JSON.stringify(data) }] } },
+    });
+    expect(await rpc(token, call('shell_blueprints_list', { workbenchId: 'plm' }))).toMatchObject(result(product));
+    roles.set('1', ['member']);
+    for (const name of ['shell_blueprints_list', 'shell_blueprints_summary']) {
+      expect(await rpc(token, call(name))).toMatchObject(result([common]));
+      for (const workbenchId of ['plm', 'unknown']) {
+        expect(await rpc(token, call(name, { workbenchId }))).toMatchObject(result(null));
+      }
+    }
   });
 
   it('locks down native REST and session actions and supports the protocol without host login', async () => {
