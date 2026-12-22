@@ -1,5 +1,5 @@
 import { canceled } from '../api/feedback';
-import { registerTransport } from '../api/injectAllApiClients';
+import { buildAuthHeaders, registerTransport } from '../api/injectAllApiClients';
 import type { APIClientLike } from '@nocobase/client';
 import type {
   BulkEditWorkItemsInput,
@@ -32,22 +32,7 @@ export function setPowerUxApiClient(client: APIClientLike | null): void {
 }
 
 function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  try {
-    const token = (activePowerUxClient as any)?.auth?.getToken?.();
-    if (typeof token === 'string' && token.trim()) {
-      headers.Authorization = `Bearer ${token.trim()}`;
-    }
-  } catch {
-    // ignore
-  }
-  if (typeof window !== 'undefined' && window.localStorage) {
-    if (!headers.Authorization) {
-      const storedToken = window.localStorage.getItem('NOCOBASE_TOKEN');
-      if (storedToken) headers.Authorization = `Bearer ${storedToken}`;
-    }
-  }
-  return headers;
+  return buildAuthHeaders(activePowerUxClient);
 }
 
 function unwrapResponseData<T>(payload: unknown): T {

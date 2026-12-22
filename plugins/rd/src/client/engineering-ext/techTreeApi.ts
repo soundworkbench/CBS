@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { canceled } from '../api/feedback';
-import { registerTransport } from '../api/injectAllApiClients';
+import { registerTransport, unwrapData } from '../api/injectAllApiClients';
 
 export const TECH_TREE_STATUSES = ['已成熟', '需迭代', '规划方向', '未掌握'] as const;
 export type TechTreeStatus = (typeof TECH_TREE_STATUSES)[number];
@@ -409,18 +409,6 @@ function resolveHostUseApiClient(): UseApiClientHook | null {
     globalThis as unknown as { NocoBaseClient?: { useAPIClient?: UseApiClientHook } }
   ).NocoBaseClient;
   return typeof nbGlobal?.useAPIClient === 'function' ? nbGlobal.useAPIClient : null;
-}
-
-function unwrapData<T>(payload: unknown): T {
-  if (
-    payload &&
-    typeof payload === 'object' &&
-    'data' in (payload as Record<string, unknown>) &&
-    (payload as Record<string, unknown>).data !== undefined
-  ) {
-    return (payload as Record<string, unknown>).data as T;
-  }
-  return payload as T;
 }
 
 function extractError(status: number, payload: unknown, fallback: string): { code: string; message: string } {
