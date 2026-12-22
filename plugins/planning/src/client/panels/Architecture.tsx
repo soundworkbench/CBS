@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { DataTableToolbar, RouteTabs, type ToolbarProps } from '../ui/page';
 import {
   WorkbenchPageHeader, Badge, EmptyState, Button, WorkbenchFacetedFilter, WorkbenchHoverCard,
-  Sheet, SheetContent, SheetPortal, SheetHeader, SheetTitle, SheetClose, Tabs, TabsList, TabsTrigger, TabsContent,
+  DetailDrawer, Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@soundworkbench/workbench-kit';
 import { PlanningStatus } from '../ui/status';
 import { ARCHITECTURE_VIEWS, NODE_KINDS, NODE_KIND_LABELS, PARENT_KIND, type NodeField, type NodeKind } from '../../shared/legacy/architecture-version';
@@ -441,16 +441,15 @@ function ArchitectureContent({ data, company, container }: {
     ? supportCountOf(selected, reuse.get(selected))
     : null;
 
-  const details = (selected || selectedLineInfo) && detailsOpen && <Sheet open onOpenChange={setDetailsOpen}>
-    <SheetPortal container={container}>
-      <div className="plan-modal-layer">
-        <SheetContent side="right" className="plan-dialog plan-row-drawer" showCloseButton={false} aria-describedby={undefined}>
-          <SheetHeader className="plan-dialog-heading plan-drawer-header">
-            <SheetTitle>{selected ? selected.name : selectedLineInfo!.label}</SheetTitle>
-            <SheetClose asChild><Button variant="ghost" size="sm">关闭详情</Button></SheetClose>
-          </SheetHeader>
-          <div className="plan-dialog-content">
-            {selected ? <>
+  const details = (selected || selectedLineInfo) && detailsOpen && <DetailDrawer
+    open
+    onOpenChange={setDetailsOpen}
+    title={selected ? selected.name : selectedLineInfo!.label}
+    code={selected ? selected.id : selectedLineInfo!.view}
+    status={selected?.status ? <PlanningStatus value={selected.status} /> : undefined}
+    closeLabel="关闭详情"
+    size="md">
+    {selected ? <>
               <dl className="plan-fields">
                 <dt>类型</dt><dd>{NODE_KIND_LABELS[selected.kind]}</dd>
                 <dt>编号</dt><dd>{selected.id}</dd>
@@ -510,11 +509,7 @@ function ArchitectureContent({ data, company, container }: {
                 })}
               </dl>
             </>}
-          </div>
-        </SheetContent>
-      </div>
-    </SheetPortal>
-  </Sheet>;
+  </DetailDrawer>;
 
   return <Tabs className="plan-tab-view plan-architecture" value={version} onValueChange={value => {
     const option = versions.find(item => item.value === value);

@@ -1,11 +1,11 @@
 import {
-  WorkbenchFacetedFilter, WorkbenchPageHeader, StatusPill, EmptyState, Button, Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
+  WorkbenchFacetedFilter, WorkbenchPageHeader, StatusPill, EmptyState,
+  HierarchyTreeTable, type HierarchyTreeColumn, type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
 import React, { useState } from 'react';
 import { useColumns } from '../ui/ledger';
 import { PlanningStatus } from '../ui/status';
-import { useTreeExpansion } from '../ui/tree-controls';
-import { Chevron, ProductWorkbenchLink } from './ProductVersions';
+import { ProductWorkbenchLink } from './ProductVersions';
 import { DataTableToolbar } from '../ui/page';
 import type { TechStatus, TechTree } from '../../shared/panels';
 import { planningPath } from '../../shared/workbench';
@@ -21,10 +21,17 @@ const columns = [
 const shelf = planningPath + '/products/catalog/cbb';
 
 type Branch = { id: string; name: string; productCount?: number; trl?: number; statuses?: TechStatus[] };
+type TechNodeData = {
+  kind: 'domain' | 'tech' | 'subtech';
+  statuses?: TechStatus[];
+  trl?: number;
+  productCount?: number;
+};
+
 function TechnologyTable({ domains }: Pick<TechTree, 'domains'>) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<string[]>([]);
-  const { branch: branchState, controls, expand } = useTreeExpansion();
+  const [resetKey, setResetKey] = useState(0);
   const { visible, toggle } = useColumns(columns);
   const needle = query.trim().toLocaleLowerCase();
   const matches = (item: Branch) => [item.name, item.id].some(text => text.toLocaleLowerCase().includes(needle));
@@ -37,46 +44,63 @@ function TechnologyTable({ domains }: Pick<TechTree, 'domains'>) {
     }),
   })).filter(domain => domain.technologies.length || (!status.length && matches(domain)));
 
-  function row(branch: Branch, depth: number, key: string, hasChildren = false) {
-    const { open, toggle } = branchState(key, depth + 1);
-    return <TableRow key={key} data-depth={depth}>
-      <TableCell>
-        {hasChildren ? <Button type="button" variant="ghost" size="sm" className="plan-tech-branch"
-          aria-expanded={open} aria-label={(open ? '收起' : '展开') + branch.name} onClick={toggle}><Chevron open={open} />{branch.name}</Button> : <span className="plan-tech-leaf">{branch.name}</span>}
-      </TableCell>
-      {visible('status') && <TableCell><div className="plan-tech-status">
-        {branch.statuses?.length ? branch.statuses.map(value => <PlanningStatus key={value} value={value} />)
-          : <PlanningStatus value={branch.statuses ? '待评价' : null} />}
-        {branch.trl && <StatusPill tone="neutral">TRL {branch.trl}</StatusPill>}
-      </div></TableCell>}
-      {visible('count') && <TableCell className="plan-tech-count">{branch.productCount ?? '—'}</TableCell>}
-    </TableRow>;
-  }
+  const treeNodes: HierarchyTreeNode<TechNodeData>[] = filtered.map(domain => ({
+    id: domain.id,
+    title: domain.name,
+    data: { kind: 'domain' },
+    children: domain.technologies.map(tech => {
+      const key = domain.id + '/' + tech.id;
+      return {
+        id: key,
+        title: tech.name,
+        data: { kind: 'tech', statuses: tech.statuses, trl: tech.trl, productCount: tech.productCount },
+        children: tech.subtechnologies.length
+          ? tech.subtechnologies.map(child => ({
+            id: key + '/' + child.id,
+            title: child.name,
+            data: { kind: 'subtech' },
+          }))
+          : undefined,
+      };
+    }),
+  }));
+
+  const allTreeColumns: HierarchyTreeColumn<TechNodeData>[] = [
+    {
+      key: 'status',
+      label: '成熟度',
+      render: (node) => node.kind === 'tech' ? <div className="plan-tech-status">
+        {node.statuses?.length ? node.statuses.map(value => <PlanningStatus key={value} value={value} />)
+          : <PlanningStatus value="待评价" />}
+        {node.trl && <StatusPill tone="neutral">TRL {node.trl}</StatusPill>}
+      </div> : null,
+    },
+    {
+      key: 'count',
+      label: '关联产品数',
+      value: (node) => node.productCount,
+    },
+  ];
+  const treeColumns = allTreeColumns.filter(col => visible(col.key));
+
   return <section className="plan-tech-tree" aria-label={organization.treeTitle}>
-    <DataTableToolbar label="筛选技术" value={query} onChange={value => { setQuery(value); expand(); }}
+    <DataTableToolbar label="筛选技术" value={query} onChange={value => { setQuery(value); setResetKey(k => k + 1); }}
       placeholder="领域、技术或子技术" filters={<WorkbenchFacetedFilter title="掌握状态" value={status}
-        onChange={values => { setStatus(values); expand(); }} options={statuses.map(value => ({ value, label: value }))} />}
-      onReset={status.length ? () => setStatus([]) : undefined}
+        onChange={values => { setStatus(values); setResetKey(k => k + 1); }} options={statuses.map(value => ({ value, label: value }))} />}
+      onReset={status.length ? () => { setStatus([]); setResetKey(k => k + 1); } : undefined}
       summary={`${filtered.length} 个领域 · ${filtered.reduce((sum, domain) => sum + domain.technologies.length, 0)} 项技术`}>
-      {controls}{toggle}
+      {toggle}
     </DataTableToolbar>
     {!filtered.length ? <EmptyState title="没有符合条件的技术。" /> :
-      <Table aria-label={organization.treeTitle} className="plan-tech-table">
-        <TableHeader><TableRow>
-          {columns.filter(col => visible(col.key)).map(col => <TableHead key={col.key}
-            className={col.key === 'count' ? 'plan-tech-count' : undefined}>{col.label}</TableHead>)}
-        </TableRow></TableHeader>
-        <TableBody>{filtered.map(domain => <React.Fragment key={domain.id}>
-          {row(domain, 0, domain.id, !!domain.technologies.length)}
-          {branchState(domain.id, 1).open && domain.technologies.map(tech => {
-            const key = domain.id + '/' + tech.id;
-            return <React.Fragment key={key}>
-              {row(tech, 1, key, !!tech.subtechnologies.length)}
-              {branchState(key, 2).open && tech.subtechnologies.map(child => row(child, 2, key + '/' + child.id))}
-            </React.Fragment>;
-          })}
-        </React.Fragment>)}</TableBody>
-      </Table>}
+      <HierarchyTreeTable
+        key={resetKey}
+        aria-label={organization.treeTitle}
+        firstColumnLabel="技术领域 / 技术"
+        nodes={treeNodes}
+        columns={treeColumns}
+        showCounts
+        showModeToggle
+      />}
   </section>;
 }
 
