@@ -2,9 +2,13 @@ import { locked } from '../../shared/adminConfig';
 import { useDictionary, useLedger } from '../admin-config/runtime';
 import React, { useState } from 'react';
 import { Star } from 'lucide-react';
+import type { CollectionSort } from '@soundworkbench/workbench-kit';
 import {
-  Button, Checkbox, StatusPill, WorkbenchColumnToggle, WorkbenchDataTable, type WorkbenchColumn,
+  Button, Checkbox, EmptyState, StatusPill, WorkbenchColumnToggle, type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
+import {
+  ariaSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton,
+} from '@soundworkbench/workbench-kit/table';
 import { flowStages, PROJECT_STAGES, reviewState, type OpenProject, type ProjectFlow, type ProjectRow } from './projectModel';
 
 function reviewColumns(open: OpenProject, flow: ProjectFlow) {
@@ -120,12 +124,15 @@ export function useProjectColumns(
   return { toggle, columns: visible };
 }
 
-export function ProjectsListPanel({ rows, filtered, columns, selected, setSelected }: {
+export function ProjectsListPanel({ rows, filtered, columns, selected, setSelected, sort, sortKeys, onSortChange }: {
   selected: Set<string>;
   setSelected: (next: Set<string>) => void;
   rows: ProjectRow[];
   filtered: ProjectRow[];
   columns: WorkbenchColumn<ProjectRow>[];
+  sort?: CollectionSort | null;
+  sortKeys?: readonly string[];
+  onSortChange?: (next: CollectionSort | null) => void;
 }) {
   const [notice, setNotice] = useState('');
   const chosen = filtered.filter(row => selected.has(row.project.id));
@@ -158,14 +165,63 @@ export function ProjectsListPanel({ rows, filtered, columns, selected, setSelect
       }}>复制项目清单</Button>
       <span role="status">{notice}</span>
     </div>}
-    <WorkbenchDataTable<ProjectRow> label="项目清单" rows={rows} rowKey={row => row.project.id} pagination={null}
-      selected={row => selected.has(row.project.id)} empty="当前筛选条件下暂无项目"
-      columns={[{
-        key: 'select', header: <span onClick={e => e.stopPropagation()}><Checkbox aria-label="全选本页" disabled={!rows.length}
-          checked={!!rows.length && rows.every(r => selected.has(r.project.id))}
-          onCheckedChange={checked => toggle(rows, checked === true)} /></span>,
-        cell: row => <span onClick={e => e.stopPropagation()}><Checkbox aria-label={'选择 ' + row.project.n} checked={selected.has(row.project.id)}
-          onCheckedChange={checked => toggle([row], checked === true)} /></span>,
-      }, ...columns]} />
+    <Table aria-label="项目清单">
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">
+              <span onClick={e => e.stopPropagation()}>
+                <Checkbox
+                  aria-label="全选本页"
+                  disabled={!rows.length}
+                  checked={!!rows.length && rows.every(r => selected.has(r.project.id))}
+                  onCheckedChange={checked => toggle(rows, checked === true)}
+                />
+              </span>
+            </TableHead>
+            {columns.map(column => {
+              const sortable = Boolean(onSortChange && sortKeys?.includes(column.key));
+              const direction = sortable && sort?.key === column.key ? sort.direction : undefined;
+              return (
+                <TableHead key={column.key} scope="col" align={column.align} aria-sort={ariaSort(direction)}>
+                  {sortable ? (
+                    <TableSortButton
+                      direction={direction}
+                      onSort={next => onSortChange!(next ? { key: column.key, direction: next } : null)}
+                    >
+                      {column.header}
+                    </TableSortButton>
+                  ) : column.header}
+                </TableHead>
+              );
+            })}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.length ? rows.map(row => (
+            <TableRow key={row.project.id} data-selected={selected.has(row.project.id)}>
+              <TableCell>
+                <span onClick={e => e.stopPropagation()}>
+                  <Checkbox
+                    aria-label={'选择 ' + row.project.n}
+                    checked={selected.has(row.project.id)}
+                    onCheckedChange={checked => toggle([row], checked === true)}
+                  />
+                </span>
+              </TableCell>
+              {columns.map(column => (
+                <TableCell key={column.key} align={column.align}>
+                  {column.cell(row)}
+                </TableCell>
+              ))}
+            </TableRow>
+          )) : (
+            <TableRow>
+              <TableCell colSpan={columns.length + 1} className="sw-table-empty">
+                <EmptyState title="当前筛选条件下暂无项目" />
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
   </div>;
 }
