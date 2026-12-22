@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { InsightsRuntime, type ApiClient } from '../src/client/api';
 import { Companies, Tenders } from '../src/client/catalog-ledgers';
 import { Products } from '../src/client/products';
+import { News } from '../src/client/news';
 import { Markets } from '../src/client/markets';
 import { Exhibitions } from '../src/client/exhibitions';
 
@@ -474,15 +475,20 @@ it.each([
   expect(headers()).toEqual(original);
 });
 
-it('hides and restores the 厂商 column in Products without losing the primary link', async () => {
-  const { element, button, click } = await mount(products, [product]);
-  expect(button('显示列')).toBeUndefined();
-  await click(button('表格'));
+it('hides and restores the 厂商 column in Products CollectionView without losing the primary link', async () => {
+  const { element, click } = await mount(products, [product]);
+  const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
+  await click(listToggle);
   const headers = () => [...element.querySelectorAll('th')].map(cell => cell.textContent);
   const original = headers();
   expect(original).toContain('厂商');
+  expect(original).toContain('产品类');
+  expect(original).toContain('参数核验');
+  expect(original).not.toContain('产品族');
+  expect(original).not.toContain('核验状态');
+  const displayBtn = [...element.querySelectorAll('button')].find(item => item.textContent?.startsWith('显示'))!;
   await act(async () => {
-    button('显示列').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    displayBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   });
   const choices = [...element.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')];
   expect(choices[0].getAttribute('aria-disabled')).toBe('true');
@@ -490,9 +496,193 @@ it('hides and restores the 厂商 column in Products without losing the primary 
   await click(toggle);
   expect(headers()).toEqual(original.filter(name => name !== '厂商'));
   expect(element.querySelectorAll('tbody tr:first-child td')).toHaveLength(original.length - 1);
-  expect(element.querySelector('tbody td:first-child button')).toBeTruthy();
+  expect(element.querySelector('tbody td:first-child button.sw-cv-open')).toBeTruthy();
   await click(toggle);
   expect(headers()).toEqual(original);
+});
+
+it('migrates Products to CollectionView with unified pageSize, number range filter, renamed columns and conditional comparison (I13-I16)', async () => {
+  const freqSpec = { code: '["freq","Hz"]', label: '频率 · Hz', count: 2, min: 20, max: 20000 };
+  const page1 = Array.from({ length: 20 }, (_, index) => ({
+    section: 'products',
+    id: `p-${index + 1}`,
+    sourceId: `prod-${index + 1}`,
+    productLineLabel: '声像',
+    familyLabel: '手持声像仪',
+    payload: {
+      model: `Model-${index + 1}`,
+      companyName: '示例厂商',
+      specs: [{ key: 'freq', label: '频率', value: 100 + index, unit: 'Hz', verifiedAt: '2026-12-01' }],
+    },
+  }));
+  const page2 = [{
+    section: 'products',
+    id: 'p-21',
+    sourceId: 'prod-21',
+    productLineLabel: '声像',
+    familyLabel: '手持声像仪',
+    payload: {
+      model: 'Model-21',
+      companyName: '示例厂商',
+      specs: [{ key: 'freq', label: '频率', value: 500, unit: 'Hz', verifiedAt: '2026-12-01' }],
+    },
+  }];
+  const { element, button, click, facet, option, last } = await mount(products, page1, async ({ params: req }) => {
+    const p = req as Record<string, unknown>;
+    if (p.compare) {
+      const ids = JSON.parse(String(p.compare)) as string[];
+      const items = [...page1, ...page2].filter(item => ids.includes(item.sourceId));
+      return { data: { data: { items, total: items.length, page: 1, pageSize: 20 } } };
+    }
+    const currentPage = Number(p.page ?? 1);
+    return {
+      data: {
+        data: {
+          items: currentPage === 2 ? page2 : page1,
+          page: currentPage,
+          total: 21,
+          pageSize: 20,
+          productFacets: {
+            lines: [{ code: 'L1', label: '声像', count: 21 }],
+            familiesByLine: { L1: [{ code: 'F1', label: '手持声像仪', count: 21 }] },
+            vendors: [{ code: 'V1', label: '示例厂商', count: 21 }],
+            verification: [{ code: 'verified', label: '已核验', count: 21 }],
+            specs: [freqSpec],
+          },
+        },
+      },
+    };
+  });
+
+  // I13: Uses CollectionView, unified pageSize=20 across cards and list without resetting page
+  expect(element.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+  expect(last()).toMatchObject({ collection: 'ins_products', page: 1, pageSize: 20, sort: 'recommended' });
+  // I16: No empty comparison card when 0 products selected
+  expect(element.querySelector('section[aria-label="机型参数对比"]')).toBeNull();
+
+  await click(button('下一页'));
+  expect(last()).toMatchObject({ page: 2, pageSize: 20 });
+  const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
+  await click(listToggle);
+  expect(last()).toMatchObject({ page: 2, pageSize: 20 });
+  expect(element.textContent).toContain('Model-21');
+
+  // I15: Unified column labels and right-aligned numeric verification column
+  const headers = [...element.querySelectorAll('th')];
+  const verifyIdx = headers.findIndex(th => th.textContent === '参数核验');
+  expect(verifyIdx).toBeGreaterThan(-1);
+  expect(headers[verifyIdx].getAttribute('align')).toBe('right');
+  const verifyCell = element.querySelectorAll('tbody tr:first-child td')[verifyIdx];
+  expect(verifyCell.getAttribute('align')).toBe('right');
+  expect(verifyCell.querySelector('.cry-ins-num')).toBeTruthy();
+
+  // I14: Spec range uses CollectionView number filter instead of separate form row
+  await click(facet('核心参数'));
+  await click(option('频率 · Hz'));
+  await click(facet('核心参数'));
+  expect(element.querySelector('form.sw-form-grid')).toBeNull();
+  const rangeTrigger = element.querySelector<HTMLButtonElement>('[data-filter="specRange"]')!;
+  expect(rangeTrigger).toBeTruthy();
+  await click(rangeTrigger);
+  const fromInput = element.querySelector<HTMLInputElement>('input[name="specRange-from"]')!;
+  const toInput = element.querySelector<HTMLInputElement>('input[name="specRange-to"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(fromInput, '100');
+    fromInput.dispatchEvent(new Event('input', { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(toInput, '500');
+    toInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(last()).toMatchObject({ spec: freqSpec.code, min: '100', max: '500', page: 1 });
+  expect(rangeTrigger.textContent).toContain('100 至 500');
+  await click(rangeTrigger);
+  await click(button('重置'));
+  expect(last()).not.toHaveProperty('spec');
+  expect(last()).not.toHaveProperty('min');
+  expect(element.querySelector('[data-filter="specRange"]')).toBeNull();
+
+  // I16: Selecting 1 model does not show comparison card; selecting 2 shows comparison matrix
+  const compareButtons = () => [...element.querySelectorAll('button')].filter(b => b.textContent === '加入对比');
+  await click(compareButtons()[0]);
+  expect(element.querySelector('section[aria-label="机型参数对比"]')).toBeNull();
+  await click(compareButtons()[0]);
+  const comparisonSection = element.querySelector('section[aria-label="机型参数对比"]');
+  expect(comparisonSection).toBeTruthy();
+  expect(comparisonSection?.textContent).toContain('Model-1');
+  expect(comparisonSection?.textContent).toContain('Model-2');
+  await click(button('清空对比'));
+  expect(element.querySelector('section[aria-label="机型参数对比"]')).toBeNull();
+});
+
+it('migrates News to CollectionView with view presets, disambiguated channel labels, cluster boolean facet, DetailDrawer and no right rail (I20-I23)', async () => {
+  const story = {
+    section: 'news',
+    id: 'n-1',
+    sourceId: 'news-1',
+    channel: 'standard',
+    triage: null,
+    followed: false,
+    payload: {
+      title: 'ISO 声学新标准发布',
+      category: 'standard',
+      sourceName: 'ISO',
+      publishedAt: '2026-12-10T01:00:00Z',
+      summary: '国际标准化组织发布最新测量规范。',
+    },
+  };
+  const { element, button, click, facet, option, last, request } = await mount(
+    <News params={params} />,
+    [story],
+    async ({ params: req }) => {
+      const p = req as Record<string, unknown>;
+      if (p.storyId) {
+        return { data: { data: { items: [story], timeline: [] } } };
+      }
+      return { data: { data: { items: [story], total: 1, page: 1, pageSize: 15 } } };
+    },
+  );
+
+  // I20 & I23: No right rail, no ReaderFilters, no DigestPreview card or listDigests request
+  expect(element.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+  expect(element.querySelector('aside, .cry-ins-reader-filters, .cry-ins-digest-teaser')).toBeNull();
+  expect(request.mock.calls.every(([{ url }]) => !url.includes('listDigests'))).toBe(true);
+
+  // I21: Disambiguated channel labels (标准机构 / 上市公司公告) vs category labels (标准 / 财报)
+  expect(element.textContent).toContain('标准机构');
+  await click(facet('来源渠道'));
+  expect(option('标准机构')).toBeTruthy();
+  expect(option('上市公司公告')).toBeTruthy();
+  await click(option('标准机构'));
+  await click(facet('来源渠道'));
+  expect(last()).toMatchObject({ channel: 'standard', page: 1 });
+
+  await click(facet('资讯类别'));
+  expect(option('标准')).toBeTruthy();
+  expect(option('财报')).toBeTruthy();
+  await click(option('财报'));
+  await click(facet('资讯类别'));
+  expect(last()).toMatchObject({ channel: 'standard', category: 'earnings', page: 1 });
+
+  // I22: Cluster boolean facet (no Switch) and reset clears all filters including cluster
+  expect(element.querySelector('[role="switch"]')).toBeNull();
+  await click(facet('按事件聚合'));
+  await click(option('是'));
+  await click(facet('按事件聚合'));
+  expect(last()).toMatchObject({ channel: 'standard', category: 'earnings', cluster: '1', page: 1 });
+  await click(button('重置'));
+  expect(last()).toEqual({ tab: 'all', page: 1 });
+
+  // I22: View presets switch tab
+  const featuredTab = [...element.querySelectorAll<HTMLButtonElement>('[data-slot="saved-views-bar"] button')]
+    .find(btn => btn.textContent === '精选')!;
+  await click(featuredTab);
+  expect(last()).toMatchObject({ tab: 'featured', page: 1 });
+
+  // I22: Clicking story title opens DetailDrawer directly
+  await click(button('ISO 声学新标准发布'));
+  const drawer = element.querySelector('[data-slot="detail-drawer"]');
+  expect(drawer).toBeTruthy();
+  expect(drawer?.textContent).toContain('ISO 声学新标准发布');
+  expect(drawer?.textContent).toContain('同事件脉络');
 });
 
 it('debounces company search input and cancels pending input when cleared', async () => {

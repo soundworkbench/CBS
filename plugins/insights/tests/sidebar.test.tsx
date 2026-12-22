@@ -127,7 +127,7 @@ describe('Insights in the shared shell', () => {
       expect(frames[0], path).toBe(true);
       expect(frames.every(Boolean), path).toBe(true);
     }
-    expect(request).toHaveBeenCalledTimes(21);
+    expect(request).toHaveBeenCalledTimes(20);
   });
 
   async function openRoute(path: string, search = '', canSync = false) {
@@ -289,7 +289,7 @@ describe('Insights in the shared shell', () => {
     expect(element.querySelector('h1')?.textContent).toBe('公司');
     await act(async () => setLocation('/insights/news/', '?tab=following&manage=1'));
     expect(element.querySelector('dialog')).toBeNull();
-    expect(element.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('关注');
+    expect(element.querySelector('[data-slot="saved-views-bar"] button[aria-pressed="true"]')?.textContent).toBe('关注');
   });
 
   it.each([false, true])('keeps health readable while gating sync writes on canSync=%s', async (canSync) => {

@@ -1,11 +1,36 @@
-import { StatusPill, Button, Input, Label, Select, WorkbenchDataTable } from '@soundworkbench/workbench-kit';
+import {
+  BulkActionBar, Button, CollectionView, StatusPill, WorkbenchDataTable,
+  type CollectionColumnOption, type CollectionDisplayMode, type CollectionFilterDef,
+  type CollectionFilterOption, type CollectionFilterValues, type CollectionSort,
+  type CollectionSortOption,
+} from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { verificationLabels, type CatalogFacet, type SpecFacet } from '../shared/catalog';
-import { productPageSizes, productViews, type ProductView } from './grid-theme';
-import { catalogParams, CatalogToolbar, Facet, labeledOptions, Segments, useCatalogColumns } from './catalog-ui';
+import { productPageSizes } from '../shared/landing-reads';
 import { verifiedSpecCount } from '../shared/product-specs';
+import { catalogParams, labeledOptions } from './catalog-ui';
 import { display, useRead, type InsightsRow, type Page } from './api';
-import { BrandMark, Detail, detailNavigation, pageControls, ProductImage, RecordPreview, ResultState, rowTitle } from './components';
+import { BrandMark, Detail, detailNavigation, ProductImage, RecordPreview, ResultState, rowTitle } from './components';
+
+const PRODUCT_PAGE_SIZE = productPageSizes.gallery;
+const hasCollectionError = (err: unknown): boolean => Boolean(typeof err === 'string' ? err.trim() : err);
+const productSortOptions: CollectionSortOption<InsightsRow>[] = [
+  { key: 'recommended', label: '推荐' },
+  { key: 'recent', label: '最近更新' },
+  { key: 'name', label: '型号名' },
+];
+
+function toFilterOptions(options: CatalogFacet[] = [], selected: readonly string[] = []): CollectionFilterOption[] {
+  const choices: CollectionFilterOption[] = options.map(({ code, label, count }) => ({ value: code, label, count }));
+  for (const code of selected) {
+    if (!choices.some(item => item.value === code)) choices.push({ value: code, label: code, count: 0 });
+  }
+  return choices;
+}
+
+function sameList(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
 
 function verification(row: InsightsRow) {
   const specs = row.payload.specs;
@@ -55,37 +80,58 @@ interface ProductPage extends Page<InsightsRow> { productFacets: ProductFacets }
 
 export function Products({ params }: { params: URLSearchParams }) {
   const [page, setPage] = React.useState(1);
-  const [sort, setSort] = React.useState('recommended');
+  const [mode, setMode] = React.useState<CollectionDisplayMode>('cards');
+  const [sort, setSort] = React.useState<CollectionSort | null>({ key: 'recommended', direction: 'desc' });
+  const [searchInput, setSearchInput] = React.useState('');
   const [query, setQuery] = React.useState('');
   const [line, setLine] = React.useState<string[]>([]);
   const [family, setFamily] = React.useState<string[]>([]);
   const [company, setCompany] = React.useState(params.getAll('companyId').filter(Boolean));
   const [verified, setVerified] = React.useState<string[]>([]);
-  const [spec, setSpec] = React.useState<SpecFacet>();
-  const [range, setRange] = React.useState({ min: '', max: '' });
-  const [view, setView] = React.useState<ProductView>('gallery');
+  const [specCode, setSpecCode] = React.useState('');
+  const [specRange, setSpecRange] = React.useState<readonly string[]>([]);
+  const [refresh, setRefresh] = React.useState(0);
   const [facets, setFacets] = React.useState<ProductFacets>();
   const [selected, setSelected] = React.useState<InsightsRow[]>([]);
   const [open, setOpen] = React.useState<{ row: InsightsRow; benchmark?: boolean }>();
+  const [dismissed, setDismissed] = React.useState(false);
+  const comparisonRef = React.useRef<HTMLElement>(null);
+
+  React.useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === query) return;
+    if (!trimmed) {
+      setQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => setQuery(trimmed), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, query]);
+
   const sourceId = params.get('sourceId');
+  const sortKey = sort?.key && productSortOptions.some(option => option.key === sort.key) ? sort.key : 'recommended';
+  const [rangeMin = '', rangeMax = ''] = specCode ? specRange : [];
   const result = useRead<ProductPage>('list', {
-    collection: 'ins_products', catalog: '1', page, sort, pageSize: productPageSizes[view],
+    collection: 'ins_products', catalog: '1', page, sort: sortKey, pageSize: PRODUCT_PAGE_SIZE,
     ...(query && { q: query }), ...catalogParams({ line, family, companyId: company, verification: verified }),
-    ...(spec && { spec: spec.code }),
-    ...(range.min && { min: range.min }), ...(range.max && { max: range.max }),
-  });
+    ...(specCode && { spec: specCode }),
+    ...(specCode && rangeMin && { min: rangeMin }), ...(specCode && rangeMax && { max: rangeMax }),
+  }, refresh);
+
   React.useEffect(() => {
     if (result.value) setFacets(result.value.productFacets);
   }, [result.value]);
+
   const productFacets = result.value?.productFacets ?? facets;
   const specFacets = productFacets?.specs ?? [];
+  const activeSpec = specCode ? specFacets.find(item => item.code === specCode) : undefined;
   const families = line.flatMap(code => productFacets?.familiesByLine?.[code] ?? []);
   const bookmarked = useRead<ProductPage>('list', sourceId ? { collection: 'ins_products', catalog: '1', sourceId } : null);
-  const [dismissed, setDismissed] = React.useState(false);
   const comparison = useRead<Page<InsightsRow>>('list', selected.length > 1 ? {
     collection: 'ins_products', compare: JSON.stringify(selected.map((row) => row.sourceId)),
   } : null);
   const detail = open?.row ?? (!dismissed ? bookmarked.value?.items[0] : undefined);
+  const hasError = hasCollectionError(result.error);
 
   function compareButton(row: InsightsRow) {
     const checked = selected.some((item) => item.sourceId === row.sourceId);
@@ -102,84 +148,180 @@ export function Products({ params }: { params: URLSearchParams }) {
     </span>;
   }
 
-  function changeSpec(next?: SpecFacet) {
-    setSpec(next); setRange({ min: '', max: '' }); setPage(1);
+  function handleFilterValuesChange(next: CollectionFilterValues) {
+    const nextLine = [...(next.line ?? [])];
+    const nextFamily = [...(next.family ?? [])];
+    const nextCompany = [...(next.companyId ?? [])];
+    const nextVerified = [...(next.verification ?? [])];
+    const nextSpecList = [...(next.spec ?? [])];
+    const nextSpec = nextSpecList.find(value => value !== specCode) ?? nextSpecList.at(-1) ?? '';
+    const nextRange = [...(next.specRange ?? [])];
+
+    if (!sameList(nextLine, line)) {
+      setLine(nextLine);
+      setFamily([]);
+      setCompany([]);
+      setSpecCode('');
+      setSpecRange([]);
+      setVerified(nextVerified);
+    } else if (!sameList(nextFamily, family)) {
+      setFamily(nextFamily);
+      setCompany([]);
+      setSpecCode('');
+      setSpecRange([]);
+      setVerified(nextVerified);
+    } else if (nextSpec !== specCode) {
+      setCompany(nextCompany);
+      setVerified(nextVerified);
+      setSpecCode(nextSpec);
+      setSpecRange([]);
+    } else {
+      setCompany(nextCompany);
+      setVerified(nextVerified);
+      setSpecRange(specCode ? nextRange : []);
+    }
+    setPage(1);
   }
-  function changeFamily(next: string[]) {
-    setFamily(next); setCompany([]); changeSpec();
-  }
-  function changeLine(next: string[]) {
-    setLine(next); changeFamily([]);
-  }
-  const columns = useCatalogColumns<InsightsRow>([
-    { key: 'model', header: '型号', cell: row => <RecordPreview row={row} disabled={!!detail} open={() => setOpen({ row })} /> },
-    { key: 'vendor', header: '厂商', cell: row => display(row.payload.companyName) },
-    { key: 'line', header: '产品线', cell: row => display(row.productLineLabel) },
-    { key: 'verification', header: '核验状态', cell: verificationPill },
-    { key: 'family', header: '产品族', cell: row => display(row.familyLabel ?? row.payload.familyName) },
-    { key: 'image', header: '产品图', cell: row => <ProductImage row={row} /> },
-    { key: 'actions', header: '操作', cell: productActions },
-  ]);
+
+  const filterValues: Record<string, readonly string[]> = {};
+  if (line.length) filterValues.line = line;
+  if (family.length) filterValues.family = family;
+  if (specCode) filterValues.spec = [specCode];
+  if (specCode && specRange.length) filterValues.specRange = specRange;
+  if (company.length) filterValues.companyId = company;
+  if (verified.length) filterValues.verification = verified;
+
+  const filterDefs: CollectionFilterDef<InsightsRow>[] = [
+    {
+      key: 'line',
+      label: '产品线',
+      pinned: true,
+      options: toFilterOptions(productFacets?.lines, line),
+    },
+    ...(line.length ? [{
+      key: 'family',
+      label: '产品类',
+      pinned: true,
+      options: toFilterOptions(families, family),
+    }] : []),
+    {
+      key: 'spec',
+      label: '核心参数',
+      pinned: true,
+      searchable: true,
+      options: toFilterOptions(specFacets, specCode ? [specCode] : []),
+    },
+    ...(specCode ? [{
+      key: 'specRange',
+      label: activeSpec ? `${activeSpec.label} 区间` : '参数区间',
+      type: 'number' as const,
+      pinned: true,
+    }] : []),
+    {
+      key: 'companyId',
+      label: '厂商',
+      pinned: true,
+      searchable: true,
+      options: toFilterOptions(productFacets?.vendors, company),
+    },
+    {
+      key: 'verification',
+      label: '参数核验',
+      pinned: true,
+      options: toFilterOptions(labeledOptions({
+        verified: verificationLabels.verified, partial: verificationLabels.partial, pending: verificationLabels.pending,
+      }, productFacets?.verification), verified),
+    },
+  ];
+
+  const columns: CollectionColumnOption<InsightsRow>[] = [
+    { key: 'model', label: '型号', primary: true, locked: true, sortKey: 'name', render: row => rowTitle(row) },
+    { key: 'vendor', label: '厂商', render: row => display(row.payload.companyName) },
+    { key: 'line', label: '产品线', render: row => display(row.productLineLabel) },
+    { key: 'family', label: '产品类', render: row => display(row.familyLabel ?? row.payload.familyName) },
+    { key: 'verification', label: '参数核验', align: 'right', render: row => <span className="cry-ins-num">{verificationPill(row)}</span> },
+    { key: 'image', label: '产品图', render: row => <ProductImage row={row} /> },
+    { key: 'actions', label: '操作', render: productActions },
+  ];
 
   return <div className="cry-ins-catalog">
-    <CatalogToolbar placeholder="搜索型号、名称或厂商" query={query} onSearch={value => { setQuery(value); setPage(1); }}
-      active={!!(line.length || family.length || company.length || verified.length || spec)}
-      onClear={() => { changeLine([]); setVerified([]); }}
-      filters={<>
-        <Facet label="产品线" options={productFacets?.lines} value={line} onChange={changeLine} />
-        {!!line.length && <Facet label="产品类" options={families} value={family} onChange={changeFamily} />}
-        <Facet label="核心参数" options={specFacets} value={spec ? [spec.code] : []}
-          onChange={next => changeSpec(specFacets.find(item => item.code === next.at(-1)))} />
-        <div role="group" aria-label="厂商">
-          <Facet label="厂商" options={productFacets?.vendors} value={company} onChange={value => { setCompany(value); setPage(1); }} />
-        </div>
-        <Facet label="参数核验" options={labeledOptions({
-          verified: verificationLabels.verified, partial: verificationLabels.partial, pending: verificationLabels.pending,
-        }, productFacets?.verification)} value={verified} onChange={value => { setVerified(value); setPage(1); }} />
-        <Label className="cry-ins-inline-label">排序<Select label="排序" value={sort} onValueChange={value => { setSort(value); setPage(1); }}
-          options={[{ value: 'recommended', label: '推荐' }, { value: 'recent', label: '最近更新' }, { value: 'name', label: '型号名' }]} /></Label>
-      </>}
-      actions={<>{view === 'grid' && columns.toggle}<Segments label="产品库视图" value={view} options={productViews}
-        onChange={value => { setView(value); setPage(1); }} /></>}
-      {...pageControls(result.value, setPage, '款型号')} />
-    {spec && <form className="sw-form-grid" aria-label={spec.label} key={spec.code} onSubmit={(event) => {
-        event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        const min = String(values.get('min') ?? '');
-        const max = String(values.get('max') ?? '');
-        const upper = event.currentTarget.elements.namedItem('max') as HTMLInputElement;
-        upper.setCustomValidity(min && max && Number(min) > Number(max) ? '上限须大于或等于下限' : '');
-        if (!event.currentTarget.reportValidity()) return;
-        setRange({ min, max }); setPage(1);
-      }}>
-        <Label>下限<Input name="min" type="number" step="any" placeholder={String(spec.min)} defaultValue={range.min}
-              onChange={(event) => (event.currentTarget.form?.elements.namedItem('max') as HTMLInputElement).setCustomValidity('')} /></Label>
-        <Label>上限<Input name="max" type="number" step="any" placeholder={String(spec.max)} defaultValue={range.max}
-              onChange={(event) => event.currentTarget.setCustomValidity('')} /></Label>
-        <Button size="sm" variant="outline" type="submit">应用区间</Button>
-    </form>}
-    <ResultState {...result} empty={result.value?.total === 0} />
     <ResultState {...bookmarked} empty={bookmarked.value?.items.length === 0} />
-    {result.value && result.value.items.length > 0 && <>
-      {view === 'gallery' ? <div className="cry-ins-gallery">
-        {result.value.items.map((row) => <article className="sw-card cry-ins-product-card" key={row.id}>
-          <RecordPreview row={row} disabled={!!detail} open={() => setOpen({ row })}>
-            <ProductImage row={row} size="card" />
-            <span className="cry-ins-product-name"><small><BrandMark compact name={display(row.payload.companyName)} id={row.logoCompanyId} />{display(row.payload.companyName)}</small><strong>{rowTitle(row)}</strong></span>
-          </RecordPreview>
-          <div className="cry-ins-product-footer">{verificationPill(row)}</div>
-        </article>)}
-      </div> : <WorkbenchDataTable label="机型参数表" rows={result.value.items} rowKey={row => row.sourceId}
-        pagination={null} columns={columns.visible} />}
-    </>}
-    <section className={selected.length ? 'sw-card cry-ins-panel' : 'sw-card cry-ins-panel cry-ins-comparison-empty'} aria-label="机型参数对比">
-      <h2>机型参数对比</h2>
-      {selected.length > 0 && <div className="sw-table-toolbar">
+    <CollectionView<InsightsRow>
+      label="产品库"
+      manual
+      items={result.value?.items ?? []}
+      totalCount={result.value?.total}
+      getItemId={(row) => row.sourceId}
+      searchable
+      searchPlaceholder="搜索型号、名称或厂商"
+      search={searchInput}
+      onSearchChange={(next) => {
+        setSearchInput(next);
+        setPage(1);
+      }}
+      filters={filterDefs}
+      filterValues={filterValues}
+      onFilterValuesChange={handleFilterValuesChange}
+      sortOptions={productSortOptions}
+      sort={sort}
+      onSortChange={(next) => {
+        setSort(next);
+        setPage(1);
+      }}
+      columns={columns}
+      modes={['cards', 'list']}
+      displayMode={mode}
+      onDisplayModeChange={setMode}
+      pageSize={PRODUCT_PAGE_SIZE}
+      offset={(page - 1) * PRODUCT_PAGE_SIZE}
+      onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / PRODUCT_PAGE_SIZE) + 1)}
+      activeId={detail?.sourceId ?? null}
+      onActiveIdChange={(id) => {
+        if (!id) {
+          setOpen(undefined);
+          setDismissed(true);
+          return;
+        }
+        const found = result.value?.items.find((item) => item.sourceId === id);
+        if (found) setOpen({ row: found });
+      }}
+      loading={result.loading}
+      loadingMessage="正在加载产品库…"
+      error={hasError ? result.error : undefined}
+      onRetry={() => setRefresh((value) => value + 1)}
+      emptyTitle="暂无匹配记录"
+      renderers={{
+        cards: (items) => <div className="cry-ins-gallery">
+          {items.map((row) => <article className="sw-card cry-ins-product-card" key={row.id}>
+            <RecordPreview row={row} disabled={!!detail} open={() => setOpen({ row })}>
+              <ProductImage row={row} size="card" />
+              <span className="cry-ins-product-name"><small><BrandMark compact name={display(row.payload.companyName)} id={row.logoCompanyId} />{display(row.payload.companyName)}</small><strong>{rowTitle(row)}</strong></span>
+            </RecordPreview>
+            <div className="cry-ins-product-footer">
+              {verificationPill(row)}
+              {compareButton(row)}
+            </div>
+          </article>)}
+        </div>,
+      }}
+    />
+    {selected.length > 0 && <BulkActionBar selectedCount={selected.length} onClear={() => setSelected([])} drawerOpen={Boolean(detail)}>
+      {selected.length < 2
+        ? <span>再选 1 款即可对比</span>
+        : <Button size="sm" onClick={() => comparisonRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}>
+          查看机型对比（{selected.length}）
+        </Button>}
+    </BulkActionBar>}
+    {selected.length >= 2 && <section ref={comparisonRef} className="sw-card cry-ins-panel" aria-label="机型参数对比">
+      <div className="cry-ins-panel-heading">
+        <h2>机型参数对比</h2>
+        <Button size="sm" variant="ghost" onClick={() => setSelected([])}>清空对比</Button>
+      </div>
+      <div className="sw-table-toolbar">
         {selected.map((row) => <Button size="sm" variant="outline" key={row.sourceId}
           onClick={() => setSelected((current) => current.filter((item) => item.sourceId !== row.sourceId))}
           aria-label={`移除 ${rowTitle(row)}`}>{rowTitle(row)} ×</Button>)}
-      </div>}
-      {selected.length < 2 && <p>加入 2–6 款机型查看参数差异。</p>}
+      </div>
       <ResultState {...comparison} />
       {comparison.value && <WorkbenchDataTable label="机型参数对比" rows={compareParameters(comparison.value.items)}
         rowKey={entry => entry.key} selected={entry => entry.different} pagination={null}
@@ -187,10 +329,10 @@ export function Products({ params }: { params: URLSearchParams }) {
           { key: 'parameter', header: '参数', cell: entry => <>{entry.label}{entry.condition && <small>{entry.condition}</small>}</> },
           ...comparison.value.items.map((row, index) => ({
             key: 'model-' + row.id, header: rowTitle(row),
-            cell: (entry: ReturnType<typeof compareParameters>[number]) => entry.values[index],
+            cell: (entry: ReturnType<typeof compareParameters>[number]) => <span className="cry-ins-num">{entry.values[index]}</span>,
           })),
         ]} />}
-    </section>
+    </section>}
     {detail && <Detail row={detail} startAtAction={open?.benchmark} close={() => {
       setOpen(undefined); setDismissed(true);
     }} {...detailNavigation(result.value?.items, (item) => item.sourceId === detail.sourceId, (item) => setOpen({ row: item }))}>{compareButton(detail)}</Detail>}
