@@ -1,0 +1,49 @@
+{
+  "name": "@soundworkbench/plugin-crm",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@soundworkbench/workbench-kit": "file:../../packages/workbench-kit",
+    "@tailwindcss/node": "4.1.13",
+    "@types/node": "22.15.0",
+    "@types/react": "18.3.24",
+    "@types/react-dom": "18.3.7",
+    "esbuild": "0.28.2",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "tailwindcss": "4.1.13",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "peerDependencies": {
+    "@nocobase/client": "2.x",
+    "@nocobase/server": "2.x",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@nocobase/client": {
+      "optional": true
+    },
+    "@nocobase/server": {
+      "optional": true
+    }
+  },
+  "displayName": "Sales Workbench",
+  "displayName.zh-CN": "销售工作台",
+  "description": "Sales workspace and system blueprint for NocoBase 2.2.57",
+  "main": "./dist/server/index.js",
+  "files": [
+    "server.js",
+    "client.js",
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --no-cache --maxWorkers=2"
+  }
+}

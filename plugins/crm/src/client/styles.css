@@ -1,0 +1,11 @@
+@import "tailwindcss/utilities.css" source(none);
+
+.sw-crm-root {
+  color: var(--foreground, var(--sw-text));
+  background: var(--background, var(--sw-surface));
+}
+.sw-crm-root a {
+  color: var(--primary, var(--sw-accent));
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
