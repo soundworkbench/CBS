@@ -151,28 +151,47 @@ const growthL2Passed = new Set([
   'biz-growth-mcp-gtm_launches_list',
 ]);
 
+const planningL2Passed = new Set([
+  'insights-check', 'insights-reconcile',
+  'insights-mcp-insight_actions_list', 'insights-mcp-insight_idea_create',
+  'plan-portfolio-score', 'plan-portfolio-drill', 'plan-portfolio-mcp-portfolio_matrix_list',
+  'plan-roadmap-cycles', 'plan-roadmap-mcp-roadmap_list',
+  'plan-business-case-check', 'plan-business-case-freeze', 'plan-business-case-variance',
+  'plan-business-case-mcp-biz_cases_list', 'plan-business-case-mcp-biz_case_get', 'plan-business-case-mcp-biz_plr_list',
+]);
+
 const growthLiveFailed = [
   'biz-overview-mcp-biz_overview_summary',
   'biz-products-mcp-product_version_upsert',
 ];
 
-it('closes the 19 live-verified growth actions at L2 while keeping failed and unit-only actions open', () => {
+const planningLiveOpen = [
+  'insights-signals',
+  'plan-portfolio-check',
+  'plan-roadmap-check',
+  'plan-pre-research-reader',
+];
+
+it('closes the 34 live-verified growth and planning actions at L2 while keeping failed, partial, skip and unit-only actions open', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
   expect(count).toBeGreaterThanOrEqual(180);
   expect(growthL2Passed.size).toBe(19);
+  expect(planningL2Passed.size).toBe(15);
+  const allL2Passed = new Set([...growthL2Passed, ...planningL2Passed]);
+  expect(allL2Passed.size).toBe(34);
   for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
       status: 'done', evidenceTier: 'L1', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
     });
   }
   expect(new Set(leaves.filter(({ node }) => node.status === 'planned').map(({ node }) => node.id))).toEqual(planned);
-  for (const failedId of growthLiveFailed) {
-    const failedNode = leaves.find(({ node }) => node.id === failedId)?.node;
-    expect(failedNode, failedId).toBeDefined();
-    expect(failedNode!.evidenceTier, failedId).toBe('L1');
-    expect(evaluateLeafGateStatus(failedNode!, { strictPstackGate: true }), failedId).toMatchObject({
+  for (const openId of [...growthLiveFailed, ...planningLiveOpen]) {
+    const openNode = leaves.find(({ node }) => node.id === openId)?.node;
+    expect(openNode, openId).toBeDefined();
+    expect(openNode!.evidenceTier, openId).toBe('L1');
+    expect(evaluateLeafGateStatus(openNode!, { strictPstackGate: true }), openId).toMatchObject({
       effectiveStatus: 'needs_evidence', verificationStatus: 'unit_only', downgraded: true,
     });
   }
@@ -203,7 +222,10 @@ it('closes the 19 live-verified growth actions at L2 while keeping failed and un
       expect(gate).toMatchObject({ claimedStatus: 'done', effectiveStatus: 'needs_evidence', hasEvidence: false });
       continue;
     }
-    if (growthL2Passed.has(node.id)) {
+    if (allL2Passed.has(node.id)) {
+      const expectedArtifactRef = growthL2Passed.has(node.id)
+        ? 'live-verify-growth-20261222'
+        : 'live-verify-planning-20261222';
       expect(node.evidenceTier).toBe('L2');
       expect(gate, node.title).toMatchObject({
         claimedStatus: 'done', completedContractSections: 4, hasEvidence: true, effectiveStatus: 'closed',
@@ -217,7 +239,7 @@ it('closes the 19 live-verified growth actions at L2 while keeping failed and un
         kind: 'e2e',
         title: '三画像真机实驱与 2× 实拍验收',
         verifiedAt: '2026-12-22',
-        artifactRef: 'live-verify-growth-20261222',
+        artifactRef: expectedArtifactRef,
       })]);
       expect(e2eEvidences[0].summary?.trim(), node.id).toBeTruthy();
       for (const evidence of unitEvidences) {
@@ -242,13 +264,13 @@ it('closes the 19 live-verified growth actions at L2 while keeping failed and un
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 19, l2RealDriverCount: 19, l3InvariantCount: 0, needsEvidence: count - planned.size - 19,
+    closedWithEvidence: 34, l2RealDriverCount: 34, l3InvariantCount: 0, needsEvidence: count - planned.size - 34,
   });
-  expect(metrics.l1UnitOnlyCount).toBeGreaterThanOrEqual(107);
+  expect(metrics.l1UnitOnlyCount).toBeGreaterThanOrEqual(92);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 19, needsEvidenceCount: count - planned.size - 19, tabCompliantModules: count,
+    verifiedCount: 34, needsEvidenceCount: count - planned.size - 34, tabCompliantModules: count,
   })]);
 });
