@@ -265,12 +265,13 @@ it('renders ConfirmDangerDialog with mandatory impactSummary callout and destruc
   expect(onConfirm).toHaveBeenCalledOnce()
 })
 
-it('renders engineering tree table outline column and continuous 1px vertical guide lines aligned to 10px center', async () => {
+it('indents tree cells without guides by default, even with legacy ancestor flags', async () => {
   const user = userEvent.setup()
   const onToggle = vi.fn()
   const css = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
 
   expect(css).toContain('--sw-tree-indent: 20px;')
+  expect(css).toContain('padding-inline-start: calc(var(--sw-tree-depth, 0) * var(--sw-tree-indent, 20px));')
   expect(css).toContain('--sw-tree-toggle-size: 20px;')
   expect(css).toContain('--sw-tree-guide-offset: 10px;')
   expect(css).toMatch(/\.sw-tree-outline-col\s*\{[^}]*width:\s*64px;[^}]*font-variant-numeric:\s*tabular-nums;/s)
@@ -313,7 +314,18 @@ it('renders engineering tree table outline column and continuous 1px vertical gu
   await user.click(toggleBtn)
   expect(onToggle).toHaveBeenCalledOnce()
 
-  const leafCell = container.querySelector('[data-slot="tree-cell"][data-depth="2"]')!
+  expect(container.querySelector('.sw-tree-guides, .sw-tree-guide-line, [data-slot="tree-guide-line"]')).toBeNull()
+  const leafCell = container.querySelector<HTMLElement>('[data-slot="tree-cell"][data-depth="2"]')!
+  expect(leafCell.style.getPropertyValue('--sw-tree-depth')).toBe('2')
+  expect(leafCell.querySelector('[data-slot="tree-leaf-spacer"]')).toBeTruthy()
+})
+
+it('renders ancestor guides and stops the last branch only when explicitly enabled', () => {
+  const { container: leafCell } = render(
+    <WorkbenchTreeCell depth={2} showGuides ancestorGuides={[true, true]} isLast>
+      DC-DC 转换模块
+    </WorkbenchTreeCell>,
+  )
   const guideLines = leafCell.querySelectorAll('[data-slot="tree-guide-line"]')
   expect(guideLines).toHaveLength(2)
   expect(guideLines[0]?.getAttribute('data-level')).toBe('0')

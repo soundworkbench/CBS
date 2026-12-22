@@ -41,7 +41,7 @@ export function TableCaption(props: React.ComponentPropsWithoutRef<'caption'>) {
 }
 
 export interface WorkbenchTreeCellProps {
-  /** Zero-based nesting depth (indented by depth * 20px). */
+  /** Zero-based nesting depth, in units of --sw-tree-indent. */
   depth: number
   /** Whether this node has children and renders the 20x20 toggle button. */
   hasChildren?: boolean
@@ -50,6 +50,8 @@ export interface WorkbenchTreeCellProps {
   toggleLabel?: string
   /** Use -1 when the containing row provides keyboard disclosure. */
   toggleTabIndex?: number
+  /** Opt in to vertical lines alongside the depth-based indentation. */
+  showGuides?: boolean
   /** Optional per-ancestor-level visibility flags for continuous 1px vertical guide lines. */
   ancestorGuides?: readonly boolean[]
   /** When true, stops the immediate parent guide line at mid-row. */
@@ -65,15 +67,16 @@ export function WorkbenchTreeCell({
   onToggle,
   toggleLabel,
   toggleTabIndex,
+  showGuides = false,
   ancestorGuides,
   isLast = false,
   className,
   children,
 }: WorkbenchTreeCellProps) {
   const safeDepth = Math.max(0, Math.floor(depth))
-  const levels = ancestorGuides
-    ? ancestorGuides.slice(0, safeDepth)
-    : Array.from({ length: safeDepth }, () => true)
+  const levels = showGuides && safeDepth > 0
+    ? ancestorGuides?.slice(0, safeDepth) ?? Array<boolean>(safeDepth).fill(true)
+    : null
   const resolvedLabel = toggleLabel ?? (expanded ? '收起子节点' : '展开子节点')
 
   return (
@@ -83,7 +86,7 @@ export function WorkbenchTreeCell({
       className={cn('sw-tree-cell', className)}
       style={{ '--sw-tree-depth': safeDepth } as React.CSSProperties}
     >
-      {safeDepth > 0 && (
+      {levels && (
         <span className="sw-tree-guides" data-slot="tree-guides" aria-hidden="true">
           {levels.map((visible, level) =>
             visible ? (
