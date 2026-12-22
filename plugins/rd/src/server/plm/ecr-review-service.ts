@@ -1,6 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
+import { randomUUID } from 'node:crypto';
+import { notification, serverNotifications, userId } from '../../../../workbench-shell/src/shared/notifications';
 import type { Database } from '@nocobase/database';
 import type {
+  PlmEcn,
   PlmEcr,
   PlmEcrHistoricalImportResponse,
   PlmEcrNodeSignoffResponse,
@@ -11,13 +14,60 @@ import type {
 } from '../../shared/plm/index';
 import type { WorkbenchActor } from '../auth-helpers';
 import { isPostgresDb } from '../sap-plm-service';
-import { PlmServiceError, toPlain } from './common';
+import { CCB_DEPARTMENTS, PlmServiceError, toPlain } from './common';
 import { buildEcrNotifyPreview, isEcnAutoNotifyEnabled, isValidAssigneeName, normalizeTargetMaterials } from './ecr-review-helpers';
 import { EcrHistoricalImportSchema, EcrNodeSignoffSchema, EcrNotifyDispatchSchema, nextSequenceNumber } from './p2p3-common';
 
 import { mapEcrRow } from './ecr-mapper';
 import { prepareDepartmentNotice, type NotificationApp } from './ecr-department-notice';
 import { forbidden, ownedSignoffNodes, type PersonalActor } from './signoff-access';
+
+// Like the ECR preview, address only the signer on a fresh unbound channel.
+// No title, comments, names or contact data from the ECN enter the message.
+export async function prepareEcnNotice(
+  db: Database, transaction: unknown, ecn: PlmEcn, actorId: string | null, stage: 'ccb' | 'approved', nowMs: number,
+) {
+  const recipient = userId.safeParse(actorId);
+  if (!recipient.success || !/^ECN-(?:\d{4}-)?\d{1,8}$/.test(ecn.id)) return;
+  const message = notification.parse({
+    channel: 'rd_ecn_preview_' + randomUUID(), domain: 'rd', eventType: 'status_change',
+    objectId: ecn.id, recipientUserId: recipient.data,
+    dedupeKey: ['rd', 'ecn', stage, ecn.id, nowMs].join(':'),
+    title: '预演 · 工程变更通告 ' + ecn.id,
+    summary: stage === 'ccb' ? '四部门会签已通过，待终审。' : '工程变更终审已批准。',
+    actionUrl: '/plm/plm/ecn?ecnId=' + ecn.id,
+    payload: { ecnNo: ecn.id, stage, departments: CCB_DEPARTMENTS, dryRun: true },
+  });
+  const audit = db.getCollection('rd_workbox_audit_logs')!.model;
+  const entry = {
+    action: 'ecn_department_notice', actor_user_id: recipient.data, actor_name: '工程变更通告',
+    created_at: new Date(nowMs), detail_json: message.payload,
+  };
+  await audit.create(entry, { transaction });
+  const app: NotificationApp | undefined = db.app;
+  if (app?.resourceManager) {
+    // Shell delivery opens its own transaction only after the signature commits.
+    return async () => {
+      try {
+        await serverNotifications(app).send(message);
+      } catch {
+        await audit.create({ ...entry, action: 'ecn_department_delivery_failed' })
+          .catch(() => console.warn('工程变更通告回执记录失败'));
+      }
+    };
+  }
+
+  // Database-only callers have no adapter registry. Persist the suppressed
+  // receipt atomically in the shell collection, never queue a delivery.
+  await db.getCollection('sw_notification_deliveries')?.model.create({
+    id: randomUUID(), dedupe_key: message.dedupeKey, channel: message.channel, domain: message.domain,
+    object_id: message.objectId, actor_user_id: 'system', event_type: message.eventType,
+    recipient_user_id: recipient.data, effective_recipient_user_id: recipient.data,
+    title: message.title, summary: message.summary, action_url: message.actionUrl, payload_json: message.payload,
+    status: 'suppressed', retry_count: 0, created_at: new Date(nowMs), sent_at: null, next_attempt_at: null,
+  }, { transaction });
+}
+
 // ==================== JL-QA-005 V1.5 Electronic Signoff, Notify Preview & Historical Import ====================
 
 export async function signoffEcrReviewNode(

@@ -5,6 +5,7 @@ vi.mock('@nocobase/database', () => ({
 }));
 
 import type { PlanningBundleData } from '../src/shared/types';
+import { listComplianceCerts } from '../src/server/plm/compliance-service';
 import { RD_WORKBENCH_COLLECTIONS } from '../src/server/collections';
 import {
   bulkImportAvlSuppliers,
@@ -605,6 +606,52 @@ describe('Wave 2 Track C: Compliance Certs & Procurement AVL Bulk Import Securit
     db = createInMemoryDb();
   });
 
+  const cert = {
+    certNo: 'CE-001', certType: 'CE', material: 'PART-A', productName: '样品',
+    authority: '测试机构', issuedAt: '2029-01-01', expiresAt: '2030-04-02',
+  };
+
+  it('requires a successful, unexpired precheck for this user and exact batch, consumed once', async () => {
+    const submit = (rows = [cert], actor = CERT_ACTOR, now = fixedNowMs) =>
+      bulkImportComplianceCerts(db, { rows, dryRun: false }, actor, now);
+    const denied = { code: 'CERT_PRECHECK_REQUIRED', status: 409 };
+    await expect(submit()).rejects.toMatchObject(denied);
+    const failed = await bulkImportComplianceCerts(db, { rows: [cert, cert], dryRun: true }, CERT_ACTOR, fixedNowMs);
+    expect(failed.errorCount).toBe(1);
+    await expect(submit()).rejects.toMatchObject(denied);
+    const preview = () => bulkImportComplianceCerts(db, { rows: [cert], dryRun: true }, CERT_ACTOR, fixedNowMs);
+    await preview();
+    await expect(submit([{ ...cert, productName: '更改' }])).rejects.toMatchObject(denied);
+    await expect(submit([cert], { ...CERT_ACTOR, userId: 'u-qa-2' })).rejects.toMatchObject(denied);
+    await expect(submit([cert], CERT_ACTOR, fixedNowMs + 300_000)).rejects.toMatchObject(denied);
+    expect(db._rows('rd_plm_compliance_certs')).toHaveLength(0);
+    await preview();
+    await expect(submit()).resolves.toMatchObject({ committedCount: 1 });
+    await expect(submit()).rejects.toMatchObject(denied);
+  });
+
+  it('uses the Shanghai day at 06:00 for preview, storage and both local and synced listings', async () => {
+    const now = Date.parse('2030-01-01T22:00:00Z');
+    const rows = [cert, { ...cert, certNo: 'CE-002', expiresAt: '2030-01-01' }];
+    const expected = [
+      { daysRemaining: 90, expiryStatus: 'expiring_soon' },
+      { daysRemaining: -1, expiryStatus: 'expired' },
+    ];
+    for (const dryRun of [true, false]) {
+      const result = await bulkImportComplianceCerts(db, { rows, dryRun }, CERT_ACTOR, now);
+      expect(result.rows).toMatchObject(expected);
+      expect(result).toMatchObject({ expiringSoonCount: 1, expiredCount: 1 });
+    }
+    const stored = db._rows('rd_plm_compliance_certs');
+    expect(stored).toMatchObject([{ status: 'expiring_soon' }, { status: 'expired' }]);
+    for (const source_system of [null, 'sync']) {
+      for (const row of stored) row.source_system = source_system;
+      expect((await listComplianceCerts(db, {}, now)).items).toMatchObject([
+        { daysRemaining: 90, status: 'expiring_soon' }, { daysRemaining: -1, status: 'expired' },
+      ]);
+    }
+  });
+
   it('[P1-3] preserves existing file_id and note when CSV update omits those columns, and computes 90-day alert accurately', async () => {
     const certCol = db.getCollection('rd_plm_compliance_certs').model;
     await certCol.create({
@@ -628,6 +675,10 @@ describe('Wave 2 Track C: Compliance Certs & Procurement AVL Bulk Import Securit
       'MET-2026-009,计量型式批准,5011000954,UNIT2987 记录仪,省级计量院,2025-06-01,2030-05-31,false',
     ].join('\n');
 
+    const preview = await bulkImportComplianceCerts(
+      db, { csvText: csvWithoutFileOrNote, dryRun: true }, CERT_ACTOR, fixedNowMs,
+    );
+    expect(preview.errorCount).toBe(0);
     const commit = await bulkImportComplianceCerts(
       db,
       { csvText: csvWithoutFileOrNote, dryRun: false },

@@ -148,6 +148,27 @@ describe('Wave 2 Track C: InsightsReconcileBar component', () => {
 });
 
 describe('Wave 2 Track C: QualityBulkImportModal wizard', () => {
+  it('confirms only the same certificate CSV that passed precheck', async () => {
+    const preview: BulkCertImportResponse = {
+      kind: 'compliance_certs', dryRun: true, totalRows: 1, validRows: 1, insertCount: 1, updateCount: 0,
+      errorCount: 0, committedCount: 0, expiringSoonCount: 0, expiredCount: 0,
+      processedAt: '2030-01-01T22:00:00Z', rows: [],
+    };
+    const onImportCerts = vi.fn().mockResolvedValueOnce(preview)
+      .mockResolvedValueOnce({ ...preview, dryRun: false, committedCount: 1 });
+    await act(async () => {
+      root.render(<QualityBulkImportModal open onClose={vi.fn()} onImportCerts={onImportCerts} />);
+    });
+    const csvText = COMPLIANCE_CERT_CSV_TEMPLATE;
+    await act(async () => setNativeTextareaValue(container.querySelector('textarea')!, csvText));
+    expect(container.querySelector('[data-testid="confirm-commit-btn"]')).toBeNull();
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="run-dry-run-btn"]')!.click());
+    expect(onImportCerts.mock.calls).toEqual([[{ csvText, dryRun: true }]]);
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="confirm-commit-btn"]')!.click());
+    expect(onImportCerts).toHaveBeenNthCalledWith(2, { csvText, dryRun: false });
+    expect(container.querySelector('[data-testid="bulk-import-done"]')).toBeTruthy();
+  });
+
   it('supports switching between Certs & AVL tabs, CSV template download, dryRun preview blocking errors, and clean commit', async () => {
     const createObjectURL = vi.fn(() => 'blob:mock-csv');
     const revokeObjectURL = vi.fn();
