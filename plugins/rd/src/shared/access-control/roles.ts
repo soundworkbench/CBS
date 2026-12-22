@@ -20,3 +20,5 @@ export const VAULT_PRIVILEGED_ROLES = ['root', 'admin', 'rd_admin', 'rd_builder'
 export const COMPLAINT_ALL_VIEW_ROLES = ['root', 'admin', 'rd_admin', 'rd_builder', 'rd_pmo', 'qa_lead', 'quality_admin'] as const;
 export const PLM_BOM_READ_ROLES = [...WORKBENCH_WRITE_ALLOWED_ROLES, 'pmo'] as const;
 export const MCP_KEY_ADMIN_ROLES = ['root', 'admin', 'rd_builder'] as const;
+
+export const ECR_PROXY_SIGNOFF_ROLES: readonly string[] = ['root', 'admin', 'rd_admin', 'rd_builder'];

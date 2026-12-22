@@ -1,5 +1,5 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
-import type { PlmEcn, PlmEcr, PlmEcrAction, PlmEcrCreateInput, PlmEcrTransitionInput } from '../../shared/plm/index.js';
+import type { PlmEcn, PlmEcr, PlmEcrAction, PlmEcrProxySignoff, PlmEcrCreateInput, PlmEcrTransitionInput } from '../../shared/plm/index.js';
 import { errorText } from '../api/feedback';
 import { invalidateSwr } from '../api/routeCache';
 import { createPlmEcr, dispatchPlmEcrNotify, PlmApiError, signoffPlmEcrNode, transitionPlmEcr, updatePlmEcr } from './plmApi.js';
@@ -113,6 +113,7 @@ export function usePlmEcrActions({
       nodeId: string,
       decision: 'approved' | 'rejected',
       comment?: string,
+      proxy?: PlmEcrProxySignoff,
     ) => {
       setSigningEcrNode(true);
       try {
@@ -121,7 +122,9 @@ export function usePlmEcrActions({
           nodeId,
           decision,
           comment,
+          ...proxy,
         });
+        invalidateSwr('plm:ecrs');
         setEcrs((prev) => prev.map((x) => (x.ecrNo === res.ecr.ecrNo ? res.ecr : x)));
         onToast?.(
           decision === 'rejected'

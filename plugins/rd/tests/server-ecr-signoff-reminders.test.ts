@@ -48,7 +48,10 @@ function fixture(environment = true, enabled = true, dry_run = false) {
         committed();
         return result;
       },
-      query: vi.fn(async (sql: string) => sql.includes('to_regclass') ? [[{ directory: true }]] : [people]),
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('WHERE linked_user_id=$1')) return [[]];
+        return sql.includes('to_regclass') ? [[{ directory: true }]] : [people];
+      }),
     },
   };
   const deliver = vi.fn();
@@ -109,7 +112,11 @@ it.each([[false, true, false], [true, false, false], [true, true, true], [false,
       payload: { dryRun: true, departmentCount: 2, departments: ['研发部', '测试部'] },
     });
     expect(deliver).not.toHaveBeenCalled();
-    expect(db.sequelize.query).not.toHaveBeenCalled();
+    // Only the locked signer lookup may run. No department or recipient lookup in preview.
+    expect(db.sequelize.query).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('WHERE linked_user_id=$1 LIMIT 2 FOR SHARE'),
+      { bind: [actor.userId], transaction: { LOCK: { UPDATE: 'UPDATE' } } },
+    );
     expect(audit[0].detail_json).toMatchObject({ trigger: 'department', dry_run: true, subject: '样品换料',
       departmentCount: 2, departments: ['研发部', '测试部'] });
     expect(audit.at(-1).detail_json).toMatchObject({ trigger: 'delivery', suppressed: 1, sent: 0, failed: 0 });

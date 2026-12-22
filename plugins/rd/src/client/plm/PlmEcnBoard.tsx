@@ -33,7 +33,7 @@ export interface PlmEcnBoardProps {
   onSelectEcn: (ecn: PlmEcn) => void;
   onOpenNewEcn: () => void;
   onSelectEcr: (ecr: PlmEcr) => void;
-  onOpenNewEcr: () => void;
+  onOpenNewEcr?: () => void;
   onOpenEcrNotify?: (ecr: PlmEcr) => void;
 }
 
@@ -47,7 +47,7 @@ export function PlmEcnBoard({
   selectedEcrNo,
   loading = false,
   autoNotifyEnabled = false,
-  canWrite = true,
+  canWrite = false,
   onChangeSubTab,
   onSelectEcn,
   onOpenNewEcn,

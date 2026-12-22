@@ -35,7 +35,7 @@ export async function isSignoffSession(ctx: ActionContext, db: Database) {
 }
 
 // Only host middleware may supply an employee digest after OIDC verification.
-export async function personalActor(ctx: ActionContext, db: Database) {
+export function signoffUser(ctx: ActionContext) {
   const { userId, name } = getActorFromContext(ctx);
   const user = ctx.state?.currentUser;
   if (!userId || user?.isGuest || user?.disabled === true ||
@@ -43,12 +43,17 @@ export async function personalActor(ctx: ActionContext, db: Database) {
       ['disabled', 'inactive', 'locked'].includes(String(user?.status).trim().toLowerCase()) ||
       ctx.state.sourceChannel === 'mcp' ||
       [userId, user?.username].some(value => /^(guest|anonymous)$/i.test(String(value).trim()))) forbidden();
+  return { userId, name: safeDisplayName(name) ?? '会签人' };
+}
+
+export async function personalActor(ctx: ActionContext, db: Database) {
+  const { userId, name } = signoffUser(ctx);
   const claim = oidcSession.safeParse(ctx.state.feishuOidcSignoff);
   if (ctx.state.feishuOidcSignoff && (!claim.success || String(claim.data.userId) !== userId)) forbidden();
   const result = await queryCanonicalDbRoles(db, userId, ctx);
   if (result.hasOnlyGuestRole || result.dbQueryFailed) forbidden();
   const internal = !claim.success && result.verifiedFromDb && result.roles.some(role => rdRoles.has(role));
-  return { userId, name: safeDisplayName(name) ?? '会签人', internal,
+  return { userId, name, internal,
     memberKey: claim.success ? claim.data.memberKey : null };
 }
 export type PersonalActor = Awaited<ReturnType<typeof personalActor>>;
@@ -120,7 +125,7 @@ export async function ownedSignoffNodes(db: Database, actor: PersonalActor, node
 
 export function summary(ecr: PlmEcr, mine: string[]) {
   const { applicantUserId, submittedByUserId, evaluatorUserId, externalTableKey, externalRecordId,
-    reviewNodes, ...fields } = ecr;
+    reviewNodes, signoffScope, ...fields } = ecr;
   return { ...fields, reviewNodes: (reviewNodes ?? []).map(node => ({
     nodeId: node.nodeId, roleLabel: node.roleLabel, assigneeName: node.assigneeName,
     status: node.status, comment: node.comment, signedBy: node.signedBy, signedAt: node.signedAt,

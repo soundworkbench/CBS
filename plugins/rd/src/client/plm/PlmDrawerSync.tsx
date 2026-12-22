@@ -8,10 +8,6 @@ import type {
   PlmEcn,
   PlmEcnAction,
   PlmEcr,
-  PlmEcrAction,
-  PlmEcrTransitionInput,
-  PlmEcrCreateInput,
-  PlmEcrNotifyDispatchResponse,
   PlmBomOverviewResponse,
   PlmPart,
   PlmReleasePackage,
@@ -38,6 +34,8 @@ const PlmReleasePkgCreateDrawer = deferPanel(() => import('./PlmCadVault.js').th
 const PlmReleasePkgDetailDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmReleasePkgDetailDrawer));
 const PlmVaultPreviewDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmVaultPreviewDrawer));
 const PlmVaultUploadDrawer = deferPanel(() => import('./PlmCadVault.js').then(m => m.PlmVaultUploadDrawer));
+
+type EcrHandlers = ReturnType<typeof import('./usePlmEcrActions').usePlmEcrActions>;
 
 export interface BuildPlmDrawerArgs {
   activeDrawer: ActiveDrawerKind;
@@ -89,24 +87,11 @@ export interface BuildPlmDrawerArgs {
   ) => Promise<void>;
   handleVerifyCloseEcn: (ecn: PlmEcn, batchOrWo: string, note?: string) => Promise<void>;
   handleCreateEcn: (input: PlmCreateEcnInput) => Promise<void>;
-  handleCreateEcr: (input: PlmEcrCreateInput) => Promise<void>;
-  handleUpdateEcr?: (ecrNo: string, input: PlmEcrCreateInput) => Promise<void>;
-  handleTransitionEcr: (
-    ecr: PlmEcr,
-    action: PlmEcrAction,
-    opts?: Omit<PlmEcrTransitionInput, 'action' | 'ecrNo'>,
-  ) => Promise<void>;
-  handleSignoffEcrNode?: (
-    ecr: PlmEcr,
-    nodeId: string,
-    decision: 'approved' | 'rejected',
-    comment?: string,
-  ) => Promise<void>;
-  handleDispatchEcrNotify?: (
-    ecr: PlmEcr,
-    mode: 'dry_run' | 'mark_notified',
-    note?: string,
-  ) => Promise<PlmEcrNotifyDispatchResponse | undefined>;
+  handleCreateEcr: EcrHandlers['handleCreateEcr'];
+  handleUpdateEcr?: EcrHandlers['handleUpdateEcr'];
+  handleTransitionEcr: EcrHandlers['handleTransitionEcr'];
+  handleSignoffEcrNode?: EcrHandlers['handleSignoffEcrNode'];
+  handleDispatchEcrNotify?: EcrHandlers['handleDispatchEcrNotify'];
   handleSelectBom: (sel: ClientPlmBomSelection) => void;
   loadVaultData: () => Promise<void>;
 }
