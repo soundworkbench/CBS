@@ -103,7 +103,17 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
   }
   if (/磁珠|电感|inductor|ferrite|\d+(?:\.\d+)?[unm]h\b|\d+r@100mhz/i.test(lower)) return 'inductor';
   if (/晶振|晶体振荡器|tcxo|vcxo|oscillator|crystal/i.test(text)) return 'crystal_osc';
-  if (/螺钉|螺丝|螺母|螺柱|铜柱|垫片|垫圈|平垫|弹垫|螺栓|紧固件|fastener/i.test(text) || THREAD_LENGTH.test(text)) {
+  const fastener = /螺钉|螺丝|螺母|螺柱|铜柱|垫片|垫圈|平垫|弹垫|螺栓|紧固件|fastener/i.exec(text);
+  if (fastener || THREAD_LENGTH.test(text)) {
+    // Installation details and bundled hardware can follow the connector name.
+    const connector = /连接器|插座/.exec(text);
+    if (connector && (!fastener || connector.index < fastener.index)) {
+      const suffix = text.slice(connector.index + connector[0].length, fastener?.index);
+      if (!fastener || /含|附|带|配有|随配|配套提供/.test(suffix)
+        || /^\s*(?:安装|固定|锁紧)/.test(text.slice(fastener.index + fastener[0].length))) {
+        return 'connector';
+      }
+    }
     return 'fastener_mech';
   }
   if (/连接器|排针|排母|接插件|线束|插座|座子|type-?c|fpc|ffc|rj45|航空插头|connector|\b\d+\s*[*×x]\s*\d+p\b/i.test(text)) {
@@ -113,7 +123,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
   if (/电源模块|适配器|开关电源|ac-?dc|dc-?dc模块/i.test(text)) return 'power_module';
   if (/显示屏|lcd|oled|触摸屏|按键|编码器|led指示灯/i.test(text)) return 'display_input';
   if (/传感器|温湿度|气压|热成像|气体检测|imu|加速度计|sensor/i.test(text)) return 'sensor_module';
-  if (/mcu|单片机|dsp|fpga|zynq|stm32|cortex-?m|soc/i.test(text)) return 'mcu_soc';
+  if (/mcu|microcontrollers?\b|微控制器|单片机|dsp|fpga|zynq|stm32|cortex-?m|soc/i.test(text)) return 'mcu_soc';
   if (/\bLP5907/i.test(text)) return 'analog_ic';
   if (/运放|放大器|adc|dac|ldo|dc-?dc|基准源|电源ic|稳压芯片/i.test(text)) return 'analog_ic';
   if (/二极管|三极管|mos管|nmos|pmos|tvs|esd|肖特基|稳压管/i.test(text)) return 'diode_mos';

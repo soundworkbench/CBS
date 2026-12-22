@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@nocobase/database', () => ({
@@ -12,6 +13,7 @@ import {
   ensureParametricLibTables,
   formatSiValue,
   getParametricCategoryTree,
+  getPartParametricValues,
   lookupExternalCatalogByMpn,
   PARAM_CATEGORY_CATALOG,
   PARAMETRIC_LIB_COLLECTION_NAMES,
@@ -129,7 +131,70 @@ describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () =
   });
 });
 
+describe('Unclassified part draft hints', () => {
+  it('reads only the active draft for the requested part without publishing a category or exposing actors', async () => {
+    const pg = new PGlite();
+    const db = createSchemaMockDb();
+    try {
+      await pg.exec(`CREATE TABLE rd_plm_part_specs (
+        sap_code text, category_path text, cleansing_status text, spec_normalized text,
+        superseded_at timestamptz, proposed_by text, approved_by text
+      );
+      INSERT INTO rd_plm_part_specs VALUES
+        ('OTHER', 'Resistors', 'external_draft', '10 kΩ', NULL, 'actor-1', NULL),
+        ('MCU', 'Resistors', 'pending_review', '20 kΩ', now(), 'actor-1', NULL),
+        ('MCU', 'Resistors', 'approved', '30 kΩ', NULL, 'actor-1', 'actor-2'),
+        ('MCU', 'Embedded / Microcontrollers', 'external_draft', '72 MHz · LQFP64', NULL, 'actor-3', NULL),
+        ('RULE', '连接器', 'pending_review', 'USB Type-C', NULL, 'actor-4', NULL);`);
+      const query = vi.fn(async (sql: string, opts: { bind: unknown[] }) => {
+        expect(sql).toMatch(/^SELECT\b/i);
+        expect(sql).not.toMatch(/\*|proposed_by|approved_by/i);
+        return [(await pg.query(sql, opts.bind)).rows, {}];
+      });
+      db.sequelize.query = query;
+      const result = await getPartParametricValues(db, 'MCU');
+      expect(result).toMatchObject({
+        category_code: null, params: [], templates: [], suggested_category_code: 'mcu_soc',
+        draft_spec_status: 'external_draft', draft_spec_summary: '72 MHz · LQFP64',
+      });
+      expect(JSON.stringify(result)).not.toContain('actor-');
+      expect(await getPartParametricValues(db, 'RULE')).toMatchObject({
+        category_code: null, suggested_category_code: 'connector', draft_spec_status: 'pending_review',
+      });
+      const empty = await getPartParametricValues(db, 'EMPTY');
+      expect(empty.category_code).toBeNull();
+      expect(empty).not.toHaveProperty('suggested_category_code');
+      expect(empty).not.toHaveProperty('draft_spec_summary');
+      expect(await db.getCollection('rd_plm_param_templates').model.findAll()).toEqual([]);
+
+      await db.getCollection('rd_plm_part_params').model.create({
+        sap_code: 'MCU', category_code: 'analog_ic', param_key: 'package_case', raw_display_value: 'SOP-8',
+      });
+      const saved = await getPartParametricValues(db, 'MCU');
+      expect(saved.category_code).toBe('analog_ic');
+      expect(saved).not.toHaveProperty('suggested_category_code');
+      expect(query).toHaveBeenCalledTimes(3);
+    } finally {
+      await pg.close();
+    }
+  });
+});
+
 describe('mechanical SAP descriptions', () => {
+  it.each([
+    '天线连接器-ipex 1代公转SMA母-面板螺母安装-100mm',
+    '前置放大器插座-反装双切面-16MF-7B（含垫片、锁紧螺丝）',
+  ])('keeps connector hardware details secondary in %s', name => {
+    const parsed = parseSapPartText({ name });
+    expect(parsed.category_code).toBe('connector');
+    expect(parsed.params.some(p => p.param_key === 'connector_type')).toBe(true);
+  });
+
+  it.each(['连接器内垫片', '连接器用锁紧螺钉 M3*8', '插座安装螺母', '螺丝-连接器专用'])(
+    'preserves the fastener category for the standalone accessory %s', name => {
+      expect(parseSapPartText({ name }).category_code).toBe('fastener_mech');
+    });
+
   it.each(['201', '303', '304', '316', '316L', '430'])('retains the precise stainless grade %s', grade => {
     for (const name of [`不锈钢圆棒${grade}-φ35mm`, `${grade}不锈钢螺钉 M3*8`, `SUS${grade} 支架`]) {
       const material = parseSapPartText({ name }).params.find(p => p.param_key === 'material');

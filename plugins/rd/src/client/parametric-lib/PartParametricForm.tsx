@@ -10,6 +10,7 @@ import {
   type ParamTemplateRecord,
   type ParamValueSource,
   type PartParamRecord,
+  type PartParamsGetResponse,
 } from '../../shared/parametric-lib/index';
 import {
   ParametricFieldGrid,
@@ -58,6 +59,8 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
 
   const [tree, setTree] = useState<CategoryTreeResponse | null>(null);
   const [categoryCode, setCategoryCode] = useState<string>(initialCategoryCode);
+  const [hint, setHint] = useState<Pick<PartParamsGetResponse,
+    'suggested_category_code' | 'draft_spec_summary' | 'draft_spec_status'>>({});
   const [templates, setTemplates] = useState<ParamTemplateRecord[]>([]);
   const [drafts, setDrafts] = useState<Record<string, DraftFieldState>>({});
   const [sourceText, setSourceText] = useState<string>(partName);
@@ -65,12 +68,16 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
   const [detectedMeta, setDetectedMeta] = useState<{ mfr: string | null; mpn: string | null } | null>(
     null,
   );
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [parsing, setParsing] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const busy = loading || parsing || lookingUp || saving;
+  const suggestion = hint.suggested_category_code;
+  const suggestedName = tree?.groups.flatMap(group => group.categories)
+    .find(cat => cat.category_code === suggestion)?.category_name ?? suggestion;
 
   useEffect(() => {
     setSourceText(partName);
@@ -79,18 +86,23 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setCategoryCode('');
+    setTemplates([]);
+    setDrafts({});
+    setHint({});
+    setNotice(null);
     setError(null);
     Promise.all([api.getCategoryTree(), api.getPartParams(sapCode)])
       .then(async ([treeRes, partRes]) => {
         if (!active) return;
         setTree(treeRes ?? null);
         if (!partName && partRes?.part_name) setSourceText(partRes.part_name);
-        const resolvedCat =
-          partRes?.category_code ||
-          initialCategoryCode ||
-          treeRes?.groups?.[0]?.categories?.[0]?.category_code ||
-          'resistor_smd';
+        const resolvedCat = partRes?.category_code || initialCategoryCode || '';
         setCategoryCode(resolvedCat);
+        if (!resolvedCat) {
+          setHint(partRes ?? {});
+          return;
+        }
 
         let tpls = Array.isArray(partRes?.templates) ? partRes.templates : [];
         if (tpls.length === 0 || partRes?.category_code !== resolvedCat) {
@@ -121,19 +133,31 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
     };
   }, [api, sapCode, initialCategoryCode, partName]);
 
-  const handleCategoryChange = useCallback(
+  const loadCategory = useCallback(
     async (nextCat: string) => {
       setCategoryCode(nextCat);
+      setTemplates([]);
+      if (!nextCat) return;
+      const res = await api.listTemplates(nextCat);
+      setTemplates(res.templates);
+    },
+    [api],
+  );
+
+  const handleCategoryChange = useCallback(
+    async (nextCat: string) => {
+      setLoading(true);
       setError(null);
       setNotice(null);
       try {
-        const res = await api.listTemplates(nextCat);
-        setTemplates(res.templates);
+        await loadCategory(nextCat);
       } catch (err: any) {
         setError(errorText(err, '切换分类模板失败'));
+      } finally {
+        setLoading(false);
       }
     },
-    [api],
+    [loadCategory],
   );
 
   const handleFieldChange = useCallback((paramKey: string, value: string) => {
@@ -160,13 +184,8 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
         mpn: mpnText.trim() || undefined,
       });
 
-      let targetCat = categoryCode;
-      if (parsed.category_code && parsed.category_code !== categoryCode) {
-        targetCat = parsed.category_code;
-        setCategoryCode(targetCat);
-        const tplRes = await api.listTemplates(targetCat);
-        setTemplates(tplRes.templates);
-      }
+      const targetCat = parsed.category_code || categoryCode;
+      if (targetCat !== categoryCode) await loadCategory(targetCat);
 
       setDetectedMeta({ mfr: parsed.mfr, mpn: parsed.mpn });
       if (parsed.mpn && !mpnText.trim()) setMpnText(parsed.mpn);
@@ -195,7 +214,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
     } finally {
       setParsing(false);
     }
-  }, [api, categoryCode, mpnText, partName, partSpec, sapCode, sourceText]);
+  }, [api, categoryCode, loadCategory, mpnText, partName, partSpec, sapCode, sourceText]);
 
   const handleExternalLookup = useCallback(async () => {
     const targetMpn = mpnText.trim() || sourceText.trim();
@@ -213,9 +232,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
         provider: 'auto',
       });
       if (res.category_code && res.category_code !== categoryCode) {
-        setCategoryCode(res.category_code);
-        const tplRes = await api.listTemplates(res.category_code);
-        setTemplates(tplRes.templates);
+        await loadCategory(res.category_code);
       }
       setDetectedMeta({ mfr: res.mfr, mpn: res.mpn || null });
       if (res.params.length > 0) {
@@ -238,7 +255,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
     } finally {
       setLookingUp(false);
     }
-  }, [api, categoryCode, mpnText, sourceText]);
+  }, [api, categoryCode, loadCategory, mpnText, sourceText]);
 
   const handleSave = useCallback(async () => {
     if (!categoryCode) {
@@ -286,6 +303,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
         return next;
       });
       setNotice(`已保存 ${res.saved_count} 项结构化参数（已同步标准化 SI 数值）`);
+      setHint({});
       onSaved?.(res.params);
     } catch (err: any) {
       setError(errorText(err, '保存结构化参数失败'));
@@ -339,7 +357,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             data-testid="btn-auto-parse-part"
             style={BTN_SECONDARY_STYLE}
             onClick={handleAutoParse}
-            disabled={parsing || loading}
+            disabled={busy}
           >
             <Sparkles size={14} />
             {parsing ? '识别中…' : '一键从料名/MPN 自动识别参数'}
@@ -349,7 +367,8 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             data-testid="btn-external-catalog-lookup"
             style={BTN_SECONDARY_STYLE}
             onClick={handleExternalLookup}
-            disabled={lookingUp || loading}
+            disabled={busy || !categoryCode}
+            title={!categoryCode ? '请先选择分类或自动识别' : undefined}
           >
             <Globe size={14} />
             {lookingUp ? '拉参中…' : '联网拉参 (LCSC/DigiKey)'}
@@ -359,7 +378,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             data-testid="btn-save-part-params"
             style={BTN_PRIMARY_STYLE}
             onClick={handleSave}
-            disabled={saving || loading}
+            disabled={busy || !categoryCode}
           >
             <Save size={14} />
             {saving ? '保存中…' : '保存参数'}
@@ -388,11 +407,14 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             style={INPUT_STYLE}
             value={categoryCode}
             onValueChange={(nextValue) => handleCategoryChange(nextValue)}
-            disabled={loading}
-            options={(tree?.groups ?? []).map((grp) => ({
+            disabled={busy}
+            options={[
+              { value: '', label: '请选择器件分类（未归类）' },
+              ...(tree?.groups ?? []).map((grp) => ({
                 group: grp.group_label,
                 options: (grp.categories ?? []).map((cat) => ({ value: cat.category_code, label: `${cat.category_name} (${cat.category_code})` })),
-              }))}
+              })),
+            ]}
           />
         </div>
 
@@ -406,7 +428,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             style={INPUT_STYLE}
             value={sourceText}
             onChange={(e) => setSourceText(e.target.value)}
-            placeholder="例如：贴片电阻-0805W8F6804T5E-厚声"
+            placeholder="请输入物料名称或规格"
           />
         </div>
 
@@ -420,7 +442,7 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
             style={INPUT_STYLE}
             value={mpnText}
             onChange={(e) => setMpnText(e.target.value)}
-            placeholder="例如：0805W8F6804T5E"
+            placeholder="请输入制造商型号"
           />
         </div>
       </div>
@@ -481,6 +503,20 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
       {loading ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: TEXT_MUTED }}>
           <RefreshCw size={14} /> 正在加载分类参数模板…
+        </div>
+      ) : !categoryCode ? (
+        <div style={{ fontSize: 13, color: TEXT_SECONDARY, overflowWrap: 'anywhere' }}>
+          {suggestion || hint.draft_spec_summary || hint.draft_spec_status ? (
+            <>
+              <p>当前已有待核准规格草稿（建议分类：{suggestedName || '待确认'}，规格摘要：{hint.draft_spec_summary || '暂无'}），尚未正式落库参数。</p>
+              {suggestion && (
+                <button type="button" style={BTN_SECONDARY_STYLE} disabled={busy}
+                  onClick={() => handleCategoryChange(suggestion)}>
+                  采用建议分类
+                </button>
+              )}
+            </>
+          ) : '该物料尚未归类与建参，请先选择分类或点击一键自动识别。'}
         </div>
       ) : (
         <ParametricFieldGrid

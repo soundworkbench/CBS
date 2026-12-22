@@ -193,6 +193,14 @@ const TREE_FIXTURE: CategoryTreeResponse = {
       ],
     },
     {
+      parent_group: 'semiconductor',
+      group_label: '半导体与集成电路',
+      categories: [{
+        category_code: 'mcu_soc', category_name: 'MCU/DSP/FPGA',
+        parent_group: 'semiconductor', template_count: 5, part_count: 0,
+      }],
+    },
+    {
       parent_group: 'measurement_sensor',
       group_label: '测量与传感器件',
       categories: [
@@ -332,6 +340,91 @@ function createMockApi(): ParametricLibApiClient {
 }
 
 describe('Client Parametric Lib — PartParametricForm & ParametricSearchPanel', () => {
+  const unclassified = {
+    sap_code: 'TEST-MCU', part_name: 'STM32F103RCT6', part_spec: null,
+    reuse_grade: null, lifecycle: null, category_code: null, templates: [], params: [],
+  };
+
+  it('keeps unclassified parts empty until selection and clears the template on deselection', async () => {
+    const api = createMockApi();
+    vi.mocked(api.getPartParams).mockResolvedValue(unclassified);
+    await act(async () => {
+      root.render(<PartParametricForm sapCode={unclassified.sap_code} api={api} />);
+    });
+    const select = container.querySelector<HTMLButtonElement>('[data-testid="select-part-category"]')!;
+    const save = container.querySelector<HTMLButtonElement>('[data-testid="btn-save-part-params"]')!;
+    expect(select.dataset.value).toBe('');
+    expect(select.textContent).toContain('请选择器件分类（未归类）');
+    expect(container.textContent).toContain('该物料尚未归类与建参，请先选择分类或点击一键自动识别');
+    expect(save.disabled).toBe(true);
+    expect(api.listTemplates).not.toHaveBeenCalled();
+    expect(container.textContent).not.toMatch(/阻值|功率/);
+    expect(container.querySelector('[data-testid^="param-field-"]')).toBeNull();
+
+    await chooseOption(select, 'mems_mic');
+    expect(save.disabled).toBe(false);
+    expect(container.querySelector('[data-testid="param-field-sensitivity_dbv"]')).not.toBeNull();
+    await chooseOption(select, '');
+    expect(save.disabled).toBe(true);
+    expect(container.querySelector('[data-testid^="param-field-"]')).toBeNull();
+    expect(api.listTemplates).toHaveBeenCalledTimes(1);
+    expect(api.listTemplates).toHaveBeenCalledWith('mems_mic');
+  });
+
+  it('shows the MCU draft without loading or saving a category until explicitly adopted', async () => {
+    const api = createMockApi();
+    vi.mocked(api.getPartParams).mockResolvedValue({
+      ...unclassified, suggested_category_code: 'mcu_soc',
+      draft_spec_status: 'external_draft', draft_spec_summary: 'STM32F103RCT6 · LQFP64',
+    });
+    vi.mocked(api.listTemplates).mockResolvedValue({
+      category_code: 'mcu_soc',
+      templates: [{
+        ...RESISTOR_TEMPLATES[2]!, category_code: 'mcu_soc', category_name: 'MCU/DSP/FPGA',
+        parent_group: 'semiconductor', param_key: 'clock_freq_hz', param_label: '最高主频',
+        base_unit: 'Hz', display_units_json: ['MHz'],
+      }],
+    });
+    await act(async () => {
+      root.render(<PartParametricForm sapCode={unclassified.sap_code} api={api} />);
+    });
+    const select = container.querySelector<HTMLButtonElement>('[data-testid="select-part-category"]')!;
+    expect(select.dataset.value).toBe('');
+    expect(container.textContent).toContain('当前已有待核准规格草稿（建议分类：MCU/DSP/FPGA，规格摘要：STM32F103RCT6 · LQFP64），尚未正式落库参数');
+    expect(container.textContent).not.toMatch(/阻值|功率|最高主频/);
+    expect(container.querySelector('[data-testid="btn-save-part-params"]:disabled')).not.toBeNull();
+    expect(api.listTemplates).not.toHaveBeenCalled();
+    const adopt = Array.from(container.querySelectorAll('button')).find(btn => btn.textContent === '采用建议分类');
+    await act(async () => { adopt!.click(); });
+    expect(select.dataset.value).toBe('mcu_soc');
+    expect(api.listTemplates).toHaveBeenCalledTimes(1);
+    expect(api.listTemplates).toHaveBeenCalledWith('mcu_soc');
+    expect(container.textContent).toContain('最高主频');
+    expect(container.textContent).not.toMatch(/阻值|功率|待核准规格草稿/);
+    expect(api.savePartParams).not.toHaveBeenCalled();
+  });
+
+  it('loads a template only on a successful recognition from an empty selection', async () => {
+    const api = createMockApi();
+    vi.mocked(api.getPartParams).mockResolvedValue({ ...unclassified, part_name: '未知器件' });
+    vi.mocked(api.autoParsePart).mockResolvedValueOnce({
+      category_code: null, category_name: null, mfr: null, mpn: null,
+      confidence: 0, params: [], unparsed_tokens: [],
+    });
+    await act(async () => {
+      root.render(<PartParametricForm sapCode="TEST-PART" api={api} />);
+    });
+    const parse = container.querySelector<HTMLButtonElement>('[data-testid="btn-auto-parse-part"]')!;
+    await act(async () => { parse.click(); });
+    expect(api.listTemplates).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('尚未归类与建参');
+    setNativeValue(container.querySelector<HTMLInputElement>('[data-testid="input-source-part-name"]')!, '贴片电阻 6.8MΩ');
+    await act(async () => { parse.click(); });
+    expect(api.listTemplates).toHaveBeenCalledTimes(1);
+    expect(api.listTemplates).toHaveBeenCalledWith('resistor_smd');
+    expect(container.textContent).toContain('标称阻值');
+  });
+
   it('switches category templates dynamically, auto-parses 贴片电阻-0805W8F6804T5E-厚声, shows SI preview, and saves', async () => {
     const api = createMockApi();
     const onSaved = vi.fn();
