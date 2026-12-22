@@ -577,3 +577,16 @@ it('compares microphone models and scopes each simulated action to the selected 
   fireEvent.click(inbox.getByRole('button', { name: '退回' }))
   expect(inbox.getByRole('status').textContent).toContain('QA-040 已退回')
 })
+
+it('recalculates the acoustic quote and highlights the selected module in the lab', () => {
+  openLab('page=foundation&theme=dark&density=compact')
+  const quote = within(screen.getByRole('region', { name: '多通道声学测试系统报价明细' }))
+  expect(quote.getByText('¥ 33,900.00')).toBeTruthy()
+  fireEvent.change(quote.getByLabelText('第 2 行数量'), { target: { value: '4' } })
+  expect(quote.getByText('¥ 28,815.00')).toBeTruthy()
+  const graph = within(screen.getByRole('region', { name: '产品型号与传感器 CBB 关系图谱' }))
+  fireEvent.click(graph.getByRole('button', { name: /同步采集模组/ }))
+  expect(graph.getByRole('button', { name: /多通道声学测试系统/ }).dataset.highlighted).toBe('true')
+  expect(graph.getByRole('button', { name: /电容式拾音单元/ }).dataset.highlighted).toBe('true')
+  expect(graph.getByRole('button', { name: /信号调理模组/ }).dataset.highlighted).toBe('false')
+})

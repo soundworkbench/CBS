@@ -36,6 +36,8 @@ it('renders the lazy entry and all four pages without errors', async () => {
   expect(screen.getByRole('heading', { name: '基础组件矩阵' })).toBeTruthy()
   expect(screen.getByRole('table', { name: '麦克风声学参数对比' })).toBeTruthy()
   expect(screen.getByRole('region', { name: '样机异常与冲突' })).toBeTruthy()
+  expect(screen.getByRole('table', { name: '多通道声学测试系统报价明细' })).toBeTruthy()
+  expect(screen.getByRole('region', { name: '产品型号与传感器 CBB 关系图谱' })).toBeTruthy()
 
   choose('设计组件', '业务样板')
   expect(tabs('业务样板').getAllByRole('tab')).toHaveLength(3)

@@ -80,5 +80,6 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   expect(inputs.filter(path => /(?:records|gantt-timeline)\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /(?:saved-views-bar|activity-composer)\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /(?:comparison-matrix|split-triage-inbox)\.tsx$/.test(path))).toEqual([])
+  expect(inputs.filter(path => /(?:quote-line-editor|relation-graph)\.tsx$/.test(path))).toEqual([])
   expect(outputs.some(([name, file]) => name.endsWith('.css') && file.bytes > 0)).toBe(true)
 })
