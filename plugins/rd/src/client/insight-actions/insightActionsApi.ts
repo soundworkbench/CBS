@@ -1,4 +1,5 @@
 import { canceled } from '../api/feedback';
+import { buildAuthHeaders, unwrapData } from '../api/injectAllApiClients';
 import { useEffect, useMemo } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
@@ -46,33 +47,7 @@ export function setInsightActionsApiClient(client: APIClientLike | null): void {
 }
 
 function getAuthHeaders(client?: APIClientLike | null): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const source = client ?? activeClient;
-  try {
-    const token = source?.auth?.getToken?.();
-    if (typeof token === 'string' && token.trim()) {
-      headers.Authorization = `Bearer ${token.trim()}`;
-    }
-  } catch {
-    // ignore standalone
-  }
-  if (typeof window !== 'undefined' && window.localStorage && !headers.Authorization) {
-    const stored = window.localStorage.getItem('NOCOBASE_TOKEN');
-    if (stored) headers.Authorization = `Bearer ${stored}`;
-  }
-  return headers;
-}
-
-function unwrapData<T>(payload: unknown): T {
-  if (
-    payload &&
-    typeof payload === 'object' &&
-    'data' in (payload as Record<string, unknown>) &&
-    (payload as Record<string, unknown>).data !== undefined
-  ) {
-    return (payload as Record<string, unknown>).data as T;
-  }
-  return payload as T;
+  return buildAuthHeaders(client ?? activeClient);
 }
 
 function extractApiError(

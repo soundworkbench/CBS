@@ -1,4 +1,8 @@
-import { registerTransport } from '../api/injectAllApiClients';
+import {
+  buildAuthHeaders,
+  registerTransport,
+  unwrapData,
+} from '../api/injectAllApiClients';
 import { useEffect } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
@@ -83,56 +87,7 @@ export function useDefectFeishuAuth(
 }
 
 function getAuthHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {};
-  const authApi = (
-    activeClient as unknown as {
-      auth?: {
-        getToken?: () => string;
-        authenticator?: string;
-        getAuthenticator?: () => string;
-      };
-    } | null
-  )?.auth;
-
-  try {
-    const token = authApi?.getToken?.();
-    if (typeof token === 'string' && token.trim()) {
-      headers.Authorization = `Bearer ${token.trim()}`;
-    }
-    const authenticator = authApi?.getAuthenticator?.() ?? authApi?.authenticator;
-    if (typeof authenticator === 'string' && authenticator.trim()) {
-      headers['X-Authenticator'] = authenticator.trim();
-    }
-  } catch {
-    // ignore
-  }
-
-  if (typeof window !== 'undefined' && window.localStorage) {
-    if (!headers.Authorization) {
-      const stored = window.localStorage.getItem('NOCOBASE_TOKEN');
-      if (stored) headers.Authorization = `Bearer ${stored}`;
-    }
-    if (!headers['X-Authenticator']) {
-      const storedAuth = window.localStorage.getItem('NOCOBASE_AUTH');
-      if (storedAuth) headers['X-Authenticator'] = storedAuth;
-    }
-    const role = window.localStorage.getItem('NOCOBASE_ROLE');
-    if (role) headers['X-Role'] = role;
-  }
-
-  return headers;
-}
-
-function unwrapData<T>(payload: unknown): T {
-  if (
-    payload &&
-    typeof payload === 'object' &&
-    'data' in (payload as Record<string, unknown>) &&
-    (payload as Record<string, unknown>).data !== undefined
-  ) {
-    return (payload as Record<string, unknown>).data as T;
-  }
-  return payload as T;
+  return buildAuthHeaders(activeClient, { authenticator: true, role: 'storage' });
 }
 
 function extractErrorMeta(payload: unknown, fallbackStatus: number): DefectFeishuApiError {
