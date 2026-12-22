@@ -1417,9 +1417,14 @@ button.sw-rc-related-row:focus-visible {
   scrollbar-color: var(--sw-muted-text) var(--sw-muted-surface);
   scroll-padding-left: var(--sw-gantt-column);
 }
+.sw-rc-gantt-scroll::-webkit-scrollbar { height: 8px; }
+.sw-rc-gantt-scroll::-webkit-scrollbar-track { background: var(--sw-muted-surface); }
+.sw-rc-gantt-scroll::-webkit-scrollbar-thumb { background: var(--sw-muted-text); border-radius: 4px; }
 .sw-rc-gantt-board {
   position: relative;
   isolation: isolate;
+  user-select: none;
+  cursor: grab;
   color: var(--sw-text);
   font-size: 13px;
   line-height: 18px;
@@ -1442,13 +1447,19 @@ button.sw-rc-related-row:focus-visible {
 .sw-rc-gantt-board > button {
   min-height: 44px;
   border-top: 1px solid var(--sw-border);
-  cursor: pointer;
+  cursor: inherit;
   touch-action: manipulation;
 }
+.sw-rc-gantt-scroll[data-panning] .sw-rc-gantt-board { cursor: grabbing; }
+.sw-rc-gantt-board > button .sw-rc-gantt-fixed { cursor: pointer; }
 .sw-rc-gantt-fixed {
   position: sticky;
   left: 0;
   z-index: 3;
+  box-sizing: border-box;
+  min-width: 0;
+  cursor: default;
+  box-shadow: 4px 0 6px -4px var(--sw-border);
   flex: 0 0 var(--sw-gantt-column);
   display: flex;
   gap: 10px;
@@ -1470,7 +1481,7 @@ button.sw-rc-related-row:focus-visible {
 }
 .sw-rc-gantt-header .sw-rc-gantt-fixed { justify-content: space-between; flex-wrap: wrap; gap: 2px; }
 .sw-rc-gantt-header small { font: inherit; color: var(--sw-muted-text); font-weight: 400; }
-.sw-rc-gantt-axis { position: relative; display: flex; flex: 1; min-height: 36px; }
+.sw-rc-gantt-axis { position: relative; display: flex; flex: 1; min-width: 0; min-height: 36px; }
 .sw-rc-gantt-board[data-today] .sw-rc-gantt-axis { padding-bottom: 20px; }
 .sw-rc-gantt-axis > span {
   flex-basis: 0;
@@ -1573,7 +1584,7 @@ button.sw-rc-related-row:focus-visible {
 .sw-rc-gantt-board > button[aria-pressed="true"] {
   --sw-gantt-bg: color-mix(in srgb, var(--sw-accent) 9%, var(--sw-surface));
 }
-.sw-rc-gantt-row[aria-pressed="true"] .sw-rc-gantt-fixed { box-shadow: inset 3px 0 var(--sw-accent); }
+.sw-rc-gantt-row[aria-pressed="true"] .sw-rc-gantt-fixed { box-shadow: inset 3px 0 var(--sw-accent), 4px 0 6px -4px var(--sw-border); }
 .sw-rc-gantt-board > button:active { --sw-gantt-bg: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface)); }
 .sw-rc-gantt-scroll:focus-visible, .sw-rc-gantt-board button:focus-visible .sw-rc-gantt-fixed {
   outline: 2px solid var(--sw-accent);

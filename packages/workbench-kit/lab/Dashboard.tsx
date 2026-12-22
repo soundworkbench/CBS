@@ -120,6 +120,7 @@ const phases = [
   { id: 'design', title: '方案设计', subtitle: '需求与规格' },
   { id: 'prototype', title: '样机研制', subtitle: '装调与测试' },
   { id: 'delivery', title: '试产交付', subtitle: '首批 12 台' },
+  { id: 'rollout', title: '批量交付与二期迭代', subtitle: '量产与升级' },
 ]
 
 const roadmap: GanttItem[] = [
@@ -153,6 +154,15 @@ const roadmap: GanttItem[] = [
   { id: 'ship', groupId: 'delivery', code: 'DL-03', title: '首批交付', owner: '交付组',
     start: '2026-06-19', end: '2026-06-30', tone: 'neutral', statusLabel: '待启动',
     summary: '按批次交付 12 台仪器，随附校准证书和验收清单。' },
+  { id: 'batch', groupId: 'rollout', code: 'DL-04', title: '批量装配与交付', owner: '交付组',
+    start: '2026-07-06', end: '2026-09-25', tone: 'neutral', statusLabel: '待启动',
+    summary: '分批完成出厂校准和现场验收，汇总运行反馈。' },
+  { id: 'upgrade', groupId: 'rollout', code: 'RD-05', title: '二期精度优化', owner: '工程组',
+    start: '2026-09-28', end: '2026-12-11', tone: 'neutral', statusLabel: '待启动',
+    summary: '依据现场温漂数据优化补偿算法，复测各量程精度。' },
+  { id: 'acceptance', groupId: 'rollout', code: 'M-04', title: '二期验收', owner: '质量组',
+    start: '2026-12-18', end: '2026-12-18', kind: 'milestone', tone: 'info', statusLabel: '待验收',
+    summary: '核对精度复测报告与现场反馈，确认升级版本。' },
 ]
 
 function DeliveryRoadmap() {
@@ -166,9 +176,9 @@ function DeliveryRoadmap() {
   }, [lab])
 
   return <div data-lab-section="gantt" ref={anchor}>
-    <GanttTimeline title="2026 上半年产品研发与交付路线图"
-      description="光学测量仪 · 选择任务或里程碑查看排期详情"
-      rangeStart="2026-01-01" rangeEnd="2026-06-30" today="2026-06-08"
+    <GanttTimeline title="2026 全年产品研发与交付路线图"
+      description="光学测量仪 · 左右拖动时间轴，点击任务或里程碑查看详情"
+      rangeStart="2026-01-01" rangeEnd="2026-12-31" today="2026-06-08"
       groups={phases} items={roadmap} selectedItemId={selected?.id ?? null} onSelectItem={setSelected} />
     {selected && <DetailDrawer open onOpenChange={open => { if (!open) setSelected(null) }}
       title={selected.title} code={selected.code} status={selected.statusLabel}

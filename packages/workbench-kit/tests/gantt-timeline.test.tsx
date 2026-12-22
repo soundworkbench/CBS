@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import * as React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -27,29 +29,117 @@ const props = {
 } satisfies GanttTimelineProps
 const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="gantt-${name}"]`)!
 const periods = () => Array.from(document.querySelectorAll('[data-slot="gantt-period"]'), node => node.textContent)
+const quarters = ['2026 Q1', '2026 Q2', '2026 Q3', '2026 Q4']
+const viewport = () => screen.getByRole('group', { name: '排期时间轴' })
+function trackWidth() {
+  const board = viewport().querySelector<HTMLElement>('.sw-rc-gantt-board')!
+  return Number(board.style.width.match(/([\d.]+)px/)?.[1])
+}
 
 it('exports both entry points and changes calendar density without moving the data', async () => {
   expect(RecordsTimeline).toBe(GanttTimeline)
   const user = userEvent.setup()
   const onScaleChange = vi.fn<(scale: GanttScale) => void>()
   render(<GanttTimeline {...props} onScaleChange={onScaleChange} />)
-  expect(periods()).toEqual(['1月', '2月', '3月', '4月', '5月', '6月'])
+  expect(periods()).toEqual(['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月'])
+  const month = trackWidth()
+  expect(month).toBeCloseTo(273 * 5.2)
   expect(slot('today').getAttribute('datetime')).toBe(props.today)
   expect(slot('today').textContent).toBe('今日')
-  expect(parseFloat(slot('bar').style.width)).toBeCloseTo(3000 / 181)
+  expect(parseFloat(slot('bar').style.width)).toBeCloseTo(3000 / 273)
   expect(slot('progress').style.width).toBe('60%')
-  expect(parseFloat(slot('milestone').style.getPropertyValue('--sw-gantt-date'))).toBeCloseTo(3150 / 181)
+  expect(parseFloat(slot('milestone').style.getPropertyValue('--sw-gantt-date'))).toBeCloseTo(3150 / 273)
   expect(parseFloat(slot('today').closest<HTMLElement>('[data-today]')!.style
-    .getPropertyValue('--sw-gantt-today'))).toBeCloseTo(5950 / 181)
+    .getPropertyValue('--sw-gantt-today'))).toBeCloseTo(5950 / 273)
   expect(screen.getByText('60%')).toBeTruthy()
   await user.click(screen.getByRole('tab', { name: '季' }))
   expect(onScaleChange).toHaveBeenCalledWith('quarter')
-  expect(periods()).toEqual(['Q1', 'Q2'])
+  expect(periods()).toEqual(quarters)
+  const quarter = trackWidth()
+  expect(quarter).toBeCloseTo(365 * 2.2)
+  expect(quarter).toBeLessThan(month)
+  expect(parseFloat(slot('bar').style.width)).toBeCloseTo(3000 / 365)
   await user.click(screen.getByRole('tab', { name: '周' }))
+  expect(trackWidth()).toBe(181 * 16)
+  expect(trackWidth()).toBeGreaterThan(month)
   expect(periods().slice(0, 3)).toEqual(['1/1', '1/5', '1/12'])
   expect(parseFloat(slot('bar').style.width)).toBeCloseTo(3000 / 181)
   await user.click(screen.getByRole('tab', { name: '月' }))
-  expect(periods()).toHaveLength(6)
+  expect(periods()).toHaveLength(9)
+})
+
+it('aligns partial quarters and labels padded months across the new year', () => {
+  const span = { rangeStart: '2025-11-18', rangeEnd: '2026-02-10', items: [task] }
+  const { rerender } = render(<GanttTimeline {...span} scale="quarter" />)
+  expect(periods()).toEqual(['2025 Q4', '2026 Q1', '2026 Q2', '2026 Q3'])
+  expect(parseFloat(slot('bar').style.left)).toBeCloseTo(9200 / 365)
+  rerender(<GanttTimeline {...span} scale="month" />)
+  expect(periods()).toHaveLength(9)
+  expect(periods().slice(0, 3)).toEqual(['2025年11月', '2025年12月', '2026年1月'])
+  rerender(<GanttTimeline {...span} rangeEnd="2027-01-01" scale="quarter" />)
+  expect(periods()).toEqual(['2025 Q4', ...quarters, '2027 Q1'])
+})
+
+it('keeps task names sticky over the horizontally scrollable calendar', () => {
+  render(<GanttTimeline {...props} />)
+  expect(screen.getByText(task.title).closest('.sw-rc-gantt-fixed')).toBeTruthy()
+  const css = readFileSync(resolve(__dirname, '../src/records.css'), 'utf8')
+  expect(css).toMatch(/\.sw-rc-gantt-fixed\s*\{[^}]*position: sticky;[^}]*left: 0;[^}]*box-shadow:/)
+  expect(css).toMatch(/\.sw-rc-gantt-scroll\s*\{[^}]*overflow-x: auto;[^}]*scrollbar-width: thin;/)
+  expect(css).toContain('.sw-rc-gantt-scroll::-webkit-scrollbar-thumb')
+})
+
+it('centers today within the visible lane and respects reduced motion', () => {
+  render(<GanttTimeline {...props} scale="week" />)
+  const view = viewport()
+  Object.defineProperty(view, 'clientWidth', { value: 900 })
+  Object.defineProperty(view.querySelector('.sw-rc-gantt-fixed'), 'offsetWidth', { value: 300 })
+  view.scrollTo = vi.fn()
+  const button = screen.getByRole('button', { name: '回到今日' })
+  const left = 59.5 * 16 - 300
+  fireEvent.click(button, { detail: 1 })
+  expect(view.scrollTo).toHaveBeenLastCalledWith({ left, behavior: 'smooth' })
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  try {
+    fireEvent.click(button, { detail: 1 })
+    expect(view.scrollTo).toHaveBeenLastCalledWith({ left, behavior: 'auto' })
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it.each(['week', 'month', 'quarter'] as const)('pans %s without activating the task and preserves ordinary presses', async scale => {
+  const user = userEvent.setup()
+  const onSelectItem = vi.fn()
+  render(<GanttTimeline {...props} scale={scale} onSelectItem={onSelectItem} />)
+  const view = viewport()
+  Object.defineProperties(view, { clientWidth: { value: 600 }, scrollWidth: { value: trackWidth() + 300 } })
+  const target = slot('bar')
+  await user.pointer([
+    { target, keys: '[MouseLeft>]', coords: { x: 500 } },
+    { target, coords: { x: 410 } },
+  ])
+  expect(view.scrollLeft).toBe(90)
+  expect(view.dataset.panning).toBe('true')
+  await user.pointer({ target, keys: '[/MouseLeft]' })
+  expect(view.dataset.panning).toBeUndefined()
+  expect(onSelectItem).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { pressed: true })).toBeNull()
+  await user.pointer([
+    { target, keys: '[MouseLeft>]', coords: { x: 410 } },
+    { target, coords: { x: 412 } },
+    { target, keys: '[/MouseLeft]' },
+  ])
+  expect(onSelectItem).toHaveBeenCalledTimes(1)
+  expect(onSelectItem).toHaveBeenCalledWith(task)
+  expect(view.scrollLeft).toBe(90)
+  const fixed = screen.getByText(task.title)
+  await user.pointer([
+    { target: fixed, keys: '[MouseLeft>]', coords: { x: 100 } },
+    { target: fixed, coords: { x: 160 } },
+    { target: fixed, keys: '[/MouseLeft]' },
+  ])
+  expect(view.scrollLeft).toBe(90)
 })
 
 it('collapses only the chosen group and keeps items without matching groups reachable', async () => {
@@ -92,10 +182,10 @@ it('leaves controlled selection and scale to the caller', () => {
   fireEvent.click(slot('milestone'))
   expect(controlled.onScaleChange).toHaveBeenCalledWith('quarter')
   expect(controlled.onSelectItem).toHaveBeenCalledWith(milestone)
-  expect(periods()).toHaveLength(6)
+  expect(periods()).toHaveLength(9)
   expect(screen.getByRole('button', { pressed: true }).textContent).toContain(task.title)
   rerender(<GanttTimeline {...controlled} scale="quarter" selectedItemId={milestone.id} />)
-  expect(periods()).toEqual(['Q1', 'Q2'])
+  expect(periods()).toEqual(quarters)
   expect(screen.getByRole('button', { pressed: true }).textContent).toContain(milestone.title)
 })
 
@@ -106,12 +196,15 @@ it('clips by inclusive calendar days across leap day and preserves progress agai
     milestone,
   ]} />)
   expect(slot('today')).toBeNull()
+  expect(screen.queryByRole('button', { name: '回到今日' })).toBeNull()
   expect(slot('milestone')).toBeNull()
-  expect(slot('bar').style.width).toBe('75%')
+  // The four requested days occupy part of the February–October calendar.
+  expect(parseFloat(slot('bar').style.left)).toBeCloseTo(2700 / 274)
+  expect(parseFloat(slot('bar').style.width)).toBeCloseTo(300 / 274)
   expect(parseFloat(slot('progress').style.width)).toBeCloseTo(100 / 3)
   const single = screen.getByRole('button', { name: /复核/ }).querySelector<HTMLElement>('[data-slot="gantt-bar"]')!
-  expect(single.style.left).toBe('75%')
-  expect(single.style.width).toBe('25%')
+  expect(parseFloat(single.style.left)).toBeCloseTo(3000 / 274)
+  expect(parseFloat(single.style.width)).toBeCloseTo(100 / 274)
 })
 
 it.each([
