@@ -14,7 +14,7 @@ import { PARAM_TEMPLATE_SEEDS } from '../src/server/parametric-lib/catalog-seed'
 import { listParts } from '../src/server/plm/parts-service';
 import { Catalog } from '../src/server/part-catalog/lookup';
 import { mapProduct } from '../src/server/part-catalog/providers/mapping';
-import { getPartDetail } from '../src/server/part-selector/detail-service';
+import { getPartDetail, partFindSimilarByParams } from '../src/server/part-selector/detail-service';
 import { DigiKeyV4Provider, MouserProvider, LcscProvider } from '../src/server/part-catalog/providers';
 import { extractLookupCandidate, evaluate, ruleProposal } from '../src/server/part-catalog/candidates';
 import { isPublicProviderAddress } from '../src/server/part-selector/provider-transport';
@@ -310,20 +310,27 @@ it.each([
   expect((await pg.query('SELECT * FROM rd_plm_part_params')).rows).toEqual([]);
 });
 
-it('projects only current approved identity into detail, preferring each populated SAP field', async () => {
-  const ref = await saveDigiKeyDraft('±5%', '0402 (1005 Metric)');
-  const base = { sap_code: 'A', mfr_brand: ' ', mpn: '' };
-  // Exercise the actual approval filter against PGlite. Unrelated detail sections are empty.
-  const detailDb = { sequelize: {
-    query: async (sql: string, { bind }: { bind: { sapCodes: string[] } }) => {
-      if (sql.includes('p.avl_json')) return [[base]];
+// Exercise the actual approval and template queries. Unrelated detail sections are empty.
+function selectorDb(base: { sap_code: string }) {
+  return { sequelize: {
+    query: async (sql: string, { bind }: { bind: { sapCodes: string[]; keys: string[] | null } }) => {
+      if (sql.includes('p.avl_json') || sql.includes('SELECT sap_code FROM rd_plm_parts')) return [[base]];
       if (sql.includes('to_regclass')) return [(await pg.query(sql)).rows];
       if (sql.includes('FROM rd_plm_part_specs')) {
         return [(await pg.query(sql.replace('$sapCodes', '$1'), [bind.sapCodes])).rows];
       }
+      if (sql.includes('FROM rd_plm_part_params WHERE sap_code = ANY')) {
+        return [(await pg.query(sql.replace('$sapCodes', '$1').replaceAll('$keys', '$2'), [bind.sapCodes, bind.keys])).rows];
+      }
       return [[]];
     },
   } } as unknown as Database;
+}
+
+it('projects only current approved identity into detail, preferring each populated SAP field', async () => {
+  const ref = await saveDigiKeyDraft('±5%', '0402 (1005 Metric)');
+  const base = { sap_code: 'A', mfr_brand: ' ', mpn: '' };
+  const detailDb = selectorDb(base);
   const part = async () => (await getPartDetail(detailDb, 'A')).part;
   expect(await part()).toMatchObject({ manufacturer: '', mpn: '' });
   expect((await call('plmPartSpecApprove', ref, 2)).status).toBe(200);
@@ -335,6 +342,57 @@ it('projects only current approved identity into detail, preferring each populat
   expect(await part()).toMatchObject({ manufacturer: '国巨', mpn: 'SAP-123' });
   await pg.exec('UPDATE rd_plm_part_specs SET superseded_at=now()');
   expect(await part()).toMatchObject({ manufacturer: '', mpn: 'SAP-123' });
+});
+
+it('shows all 17 approved MCU specifications once and keeps similarity limited to published template values', async () => {
+  const fields = [
+    ['Core Processor', 'ARM Cortex-M3'], ['Core Size', '32-Bit'], ['Speed', '72MHz'],
+    ['Program Memory Size', '256KB (256K x 8)'], ['Program Memory Type', 'FLASH'], ['RAM Size', '48K x 8'],
+    ['Connectivity', 'CANbus, I2C, SPI'], ['Peripherals', 'DMA, PWM'], ['Number of I/O', '51'],
+    ['Voltage - Supply (Vcc/Vdd)', '2V ~ 3.6V'], ['Data Converters', 'A/D 16x12b'],
+    ['Oscillator Type', 'Internal'], ['Mounting Type', 'Surface Mount'], ['Series', 'Demo MCU'],
+    ['Supplier Device Package', '64-LQFP (10x10)'], ['Operating Temperature', '-40°C ~ 85°C (TA)'],
+    ['Package / Case', '64-LQFP'],
+  ];
+  const item = mapProduct('digikey_v4', {
+    ...product, Category: { Name: 'Microcontrollers' },
+    Parameters: fields.map(([ParameterText, ValueText], i) => ({ ParameterId: i + 1, ParameterText, ValueText })),
+  });
+  const detailDb = selectorDb({ sap_code: 'A' });
+  const parameters = async () => (await getPartDetail(detailDb, 'A')).part.parameters;
+  const cached = vi.spyOn(catalog, 'cached').mockResolvedValueOnce([item]);
+  try {
+    const saved = await call('plmPartSpecSaveDraft', {
+      sap_code: 'A', source: 'digikey_v4', expected_revision: 0, provider_part_id: item.provider_part_id,
+    });
+    expect(saved.status).toBe(200);
+    expect(await parameters()).toEqual([]);
+    const ref = { sap_code: 'A', id: saved.data.id, expected_lock_version: 1 };
+    expect((await call('plmPartSpecApprove', ref, 2)).status).toBe(200);
+    const values = await parameters();
+    expect(values).toHaveLength(17);
+    expect(values.filter(p => !p.displayOnly).map(p => p.key)).toEqual(['operating_temperature', 'package_case']);
+    for (const [label, value] of fields.slice(0, 15)) {
+      expect(values).toContainEqual(expect.objectContaining({ label, value, displayOnly: true }));
+    }
+    expect(values.map(p => p.value)).toContain('64-LQFP');
+    await expect(partFindSimilarByParams(detailDb, 'A', ['package_case'])).resolves.toEqual([]);
+    await expect(partFindSimilarByParams(detailDb, 'A', ['digikey_v4_3'])).rejects.toMatchObject({ code: 'INVALID_PARAMETERS' });
+
+    const marker = ['fixture', 'invalid.example'].join('@');
+    const junk = [
+      null, {}, { parameterText: 'Blank', valueText: ' ' }, { parameterText: 'Invalid', valueText: {} },
+      { parameterText: 'Status', valueText: ' Not Verified ' }, { parameterText: 'EEPROM Size', valueText: '-' },
+      { parameterText: marker, valueText: 'unrelated' }, { parameterText: 'Note', valueText: marker },
+      { parameterText: 'owner_name', valueText: 'unrelated' }, { parameterText: '采购底价', valueText: '0' },
+      { parameterText: ' ', valueText: 'empty key' }, { parameterText: ' SPEED ', valueText: '72MHz' },
+      { parameterText: 'package_case', valueText: 'duplicate' },
+    ];
+    await pg.query('UPDATE rd_plm_part_specs SET parameters_json=parameters_json || $1::jsonb', [JSON.stringify(junk)]);
+    expect(await parameters()).toEqual(values);
+    await pg.exec('UPDATE rd_plm_part_specs SET superseded_at=now()');
+    expect(await parameters()).toEqual(values.filter(p => !p.displayOnly));
+  } finally { cached.mockRestore(); }
 });
 
 async function expectPublishedParameters(parts: string[]) {

@@ -26,6 +26,7 @@ import {
   seedParametricTemplates,
 } from '../src/server/parametric-lib/index';
 import { RESTRICTED_REST_COLLECTION_NAMES as ACTIONS_RESTRICTED_REST } from '../src/server/parametric-lib/actions';
+import { effectiveEnumOptions, PARAM_TEMPLATE_SEEDS } from '../src/server/parametric-lib/catalog-seed';
 
 function createSchemaMockDb(dialect: 'postgres' | 'sqlite' = 'postgres') {
   const collections = new Map<string, any>();
@@ -180,7 +181,47 @@ describe('Unclassified part draft hints', () => {
   });
 });
 
+describe('passive component construction', () => {
+  it.each(['直插', '插件', '轴向', '色环', '绕线'])('excludes %s resistors from SMD parsing', marker => {
+    const parsed = parseSapPartText({ name: marker + '电阻-RJ13-1/6-100K-1%' });
+    expect(parsed.category_code).toBeNull();
+    expect(parsed.params).toEqual([]);
+    expect(parseSapPartText({ name: '0402WGF169JTCE', spec: marker, category_hint: 'resistor_smd' }).category_code).toBeNull();
+  });
+
+  it.each(['插件', '直插', 'cbb', '薄膜', '安规', '涤纶', '独石'])('excludes %s capacitors from MLCC parsing', marker => {
+    const parsed = parseSapPartText({ name: marker + '电容-1nF-5%-100V' });
+    expect(parsed.category_code).toBeNull();
+    expect(parsed.params).toEqual([]);
+    expect(parseSapPartText({ name: '1nF X7R', spec: marker }).category_code).toBeNull();
+  });
+
+  it('retains supported surface mount and electrolytic parts', () => {
+    expect(parseSapPartText({ name: '插件电容-CBB-1nF-5%-100V' }).category_code).toBeNull();
+    expect(parseSapPartText({ name: '直插铝电解电容 100uF' }).category_code).toBe('capacitor_elec');
+    expect(parseSapPartText({ name: '薄膜电阻 0603 10K' }).category_code).toBe('resistor_smd');
+    expect(parseSapPartText({ name: '贴片电容 0402 X7R 1nF' }).category_code).toBe('capacitor_mlcc');
+  });
+});
+
 describe('mechanical SAP descriptions', () => {
+  it.each([
+    ['沉头梅花', '沉头梅花'], ['梅花槽沉头', '沉头梅花'], ['梅花', '盘头梅花'],
+    ['盘头Torx', '盘头梅花'], ['盘头十字', '盘头十字'], ['沉头十字', '沉头十字'],
+  ])('distinguishes the drive and head shape of %s screws', (description, expected) => {
+    const parsed = parseSapPartText({ name: description + '螺丝-M2*5mm-304' });
+    expect(parsed.category_code).toBe('fastener_mech');
+    expect(parsed.params.find(p => p.param_key === 'head_type')?.raw_display_value).toBe(expected);
+  });
+
+  it('extends only stock fastener head options on new and existing installations', () => {
+    const old = ['盘头十字', '沉头十字', '内六角圆柱头', '滚花手拧', '铜柱/螺母', '垫圈'];
+    const heads = PARAM_TEMPLATE_SEEDS.find(p => p.category_code === 'fastener_mech' && p.param_key === 'head_type');
+    expect(heads?.enum_options_json).toEqual([...old, '沉头梅花', '盘头梅花']);
+    expect(effectiveEnumOptions('fastener_mech', 'head_type', old)).toEqual(heads?.enum_options_json);
+    expect(effectiveEnumOptions('fastener_mech', 'head_type', ['定制'])).toEqual(['定制']);
+  });
+
   it.each([
     '天线连接器-ipex 1代公转SMA母-面板螺母安装-100mm',
     '前置放大器插座-反装双切面-16MF-7B（含垫片、锁紧螺丝）',

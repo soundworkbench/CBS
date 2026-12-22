@@ -45,6 +45,8 @@ interface CategorySpec {
 
 const machinedMaterials = ['6061 铝合金', '7075 铝合金', 'SUS304 不锈钢', 'SUS316 不锈钢', '黄铜 H59', '钛合金 TC4'];
 const fastenerMaterials = ['SUS304 不锈钢', 'SUS316 不锈钢', '碳钢镀锌', '碳钢发黑', '碳钢', '黄铜', '尼龙', '铝合金'];
+const fastenerHeads = ['盘头十字', '沉头十字', '内六角圆柱头', '滚花手拧', '铜柱/螺母', '垫圈'];
+const torxHeads = ['沉头梅花', '盘头梅花'];
 const packagingTypes = ['仪器安全箱', 'EVA 内衬', '彩盒/纸箱', '防静电袋', '导热垫片/硅脂', '标签/铭牌'];
 const additionalGrades = ['201', '303', '316L', '430'].map(grade => `SUS${grade} 不锈钢`);
 
@@ -52,9 +54,10 @@ const additionalGrades = ['201', '303', '316L', '430'].map(grade => `SUS${grade}
 export function effectiveEnumOptions(category: string, key: string, options: string[]): string[] {
   const previous = key === 'material' && category === 'enclosure_machined' ? machinedMaterials
     : key === 'material' && category === 'fastener_mech' ? fastenerMaterials
+    : key === 'head_type' && category === 'fastener_mech' ? fastenerHeads
     : key === 'aux_type' && category === 'packaging_aux' ? packagingTypes : undefined;
   if (!previous || previous.length !== options.length || !previous.every((v, i) => options[i] === v)) return options;
-  return [...previous, ...(key === 'material' ? additionalGrades : ['珍珠棉/EPE'])];
+  return [...previous, ...(key === 'material' ? additionalGrades : key === 'head_type' ? torxHeads : ['珍珠棉/EPE'])];
 }
 
 const CATEGORY_SPECS: readonly CategorySpec[] = [
@@ -276,7 +279,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
       { key: 'thread_spec', label: '螺纹规格', type: 'enum', options: ['M1.4', 'M1.6', 'M2', 'M2.5', 'M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12'], required: true },
       { key: 'length_mm', label: '公称长度', type: 'number_si', unit: 'mm', units: ['mm'], required: true },
       { key: 'material', label: '材质/表面', type: 'enum', options: fastenerMaterials },
-      { key: 'head_type', label: '头型/形式', type: 'enum', options: ['盘头十字', '沉头十字', '内六角圆柱头', '滚花手拧', '铜柱/螺母', '垫圈'] },
+      { key: 'head_type', label: '头型/形式', type: 'enum', options: [...fastenerHeads, ...torxHeads] },
     ],
   },
   {

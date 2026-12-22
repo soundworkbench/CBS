@@ -470,7 +470,11 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
   const mpn = detectMpn(combined, decoded, input.mpn);
   const mfr = detectManufacturer(combined, decoded) ?? (/^LP5907/i.test(mpn ?? '') ? '德州仪器 (TI)'
     : /^STM32/i.test(mpn ?? '') ? '意法半导体 (ST)' : null);
-  const categoryCode = detectCategory(combined, decoded, input.category_hint);
+  const inferred = detectCategory(combined, decoded, input.category_hint);
+  // Explicit construction takes precedence over hints, decoded models and unit fallbacks.
+  const incompatible = (inferred === 'resistor_smd' && /直插|插件|轴向|色环|绕线/.test(combined))
+    || (inferred === 'capacitor_mlcc' && /插件|直插|CBB|薄膜|安规|涤纶|独石/i.test(combined));
+  const categoryCode = incompatible ? null : inferred;
   const params: ParsedPartParam[] = [];
 
   if (categoryCode === 'resistor_smd') {

@@ -136,6 +136,70 @@ it('pages distinct active usage, preserves ordering codes, and never mutates SAP
   expect(await snapshot()).toEqual(before);
 });
 
+it('refreshes changed rule values once, preserving history and same-model enrichment', async () => {
+  const input = { scope: 'sap_codes', sap_codes: ['R'], mode: 'apply' };
+  const refresh = { ...input, refresh_rule_drafts: true };
+  await pg.exec(`INSERT INTO rd_plm_parts(sap_code,name,spec,product_type,lifecycle)
+    VALUES ('R','贴片电阻-0402WGF169JTCE-厚声','','9005','已发布')`);
+  try {
+    expect((await call(input)).data.written).toBe(1);
+    await pg.exec(`UPDATE rd_plm_part_specs SET lifecycle_status='NRND',
+      datasheet_url='https://datasheets.example.org/demo.pdf',
+      parameters_json='[{"parameterText":"resistance_ohm","valueText":"16GΩ"}]' WHERE sap_code='R'`);
+    expect((await call({ ...input, refresh_rule_drafts: 'true' })).status).toBe(400);
+    expect((await call(input)).data.written).toBe(0);
+    expect((await call({ ...refresh, mode: 'dry_run' })).data.written).toBe(0);
+    expect((await call(refresh)).data.written).toBe(1);
+    expect((await call(refresh)).data.written).toBe(0);
+    const { rows } = await pg.query('SELECT * FROM rd_plm_part_specs ORDER BY revision');
+    expect(rows).toMatchObject([
+      { revision: 1, lock_version: 2, superseded_at: expect.anything(), parameters_json: [{ valueText: '16GΩ' }] },
+      { revision: 2, lock_version: 1, superseded_at: null, cleansing_status: 'pending_review',
+        cleansing_source: 'rule', lifecycle_status: 'NRND', datasheet_url: product.DatasheetUrl,
+        parameters_json: expect.arrayContaining([expect.objectContaining({ parameterText: 'resistance_ohm', siBaseValue: 16.9 })]) },
+    ]);
+    expect((await pg.query("SELECT * FROM rd_plm_part_audit_logs WHERE reason='spec.draft'")).rows).toHaveLength(2);
+    expect(http).not.toHaveBeenCalled();
+  } finally {
+    await pg.exec("DELETE FROM rd_plm_part_specs WHERE sap_code='R'; DELETE FROM rd_plm_parts WHERE sap_code='R'");
+  }
+});
+
+it('never refreshes an approved part even with a newer pending rule draft', async () => {
+  const input = { scope: 'all_electronic', mode: 'apply' };
+  await call(input);
+  await pg.exec(`UPDATE rd_plm_part_specs SET cleansing_status='approved',approved_by='2',approved_at=now() WHERE sap_code='D';
+    UPDATE rd_plm_part_specs SET sap_code='D',revision=2 WHERE sap_code='A'`);
+  const before = await pg.query("SELECT * FROM rd_plm_part_specs WHERE sap_code='D' ORDER BY revision");
+  expect((await call({ scope: 'sap_codes', sap_codes: ['D'], mode: 'apply', refresh_rule_drafts: true })).data)
+    .toMatchObject({ skippedApproved: 1, written: 0 });
+  expect((await pg.query("SELECT * FROM rd_plm_part_specs WHERE sap_code='D' ORDER BY revision")).rows).toEqual(before.rows);
+});
+
+it.each([
+  ['external_draft', 'rule'], ['conflict', 'rule'], ['pending', 'rule'],
+  ['pending_review', 'manual'], ['pending_review', 'digikey_v4'], ['pending_review', 'mouser'], ['pending_review', 'lcsc'],
+])('protects %s / %s drafts from refresh', async (status, source) => {
+  await call(apply);
+  await pg.query("UPDATE rd_plm_part_specs SET cleansing_status=$1,cleansing_source=$2,spec_normalized='old'", [status, source]);
+  const before = await pg.query('SELECT * FROM rd_plm_part_specs ORDER BY sap_code');
+  expect((await call({ ...apply, refresh_rule_drafts: true })).data.written).toBe(0);
+  expect((await pg.query('SELECT * FROM rd_plm_part_specs ORDER BY sap_code')).rows).toEqual(before.rows);
+});
+
+it('rolls back supersession and new revisions together on audit failure', async () => {
+  await call(apply);
+  await pg.exec(`UPDATE rd_plm_part_specs SET spec_normalized='old';
+    ALTER TABLE rd_plm_part_audit_logs ADD CONSTRAINT block_refresh CHECK (sap_code <> 'B') NOT VALID`);
+  try {
+    expect((await call({ ...apply, refresh_rule_drafts: true })).status).toBe(500);
+    const { rows } = await pg.query('SELECT * FROM rd_plm_part_specs');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toMatchObject({ revision: 1, superseded_at: null, lock_version: 1, spec_normalized: 'old' });
+    expect((await pg.query('SELECT * FROM rd_plm_part_audit_logs')).rows).toHaveLength(2);
+  } finally { await pg.exec('ALTER TABLE rd_plm_part_audit_logs DROP CONSTRAINT block_refresh'); }
+});
+
 it('rolls back all rows when the audit fails',async () => {
   await pg.exec("ALTER TABLE rd_plm_part_audit_logs ADD CONSTRAINT block_b CHECK (sap_code <> 'B')");
   try {

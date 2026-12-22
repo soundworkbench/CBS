@@ -1,9 +1,11 @@
 import type { Database } from '@nocobase/database';
 import { matchesCatalogFilters, type CompanyPart, type CompanySearchFilters, type PartParameter } from '../../shared/part-selector';
 import { PARAM_TEMPLATE_SEEDS } from '../parametric-lib/catalog-seed';
+import { searchKey } from '../part-catalog/candidates';
+import { scanZeroPiiStrict } from '../pii-guard';
 import { PartSelectorError, selectRows, type PartSelectorTransaction, type Row } from './db';
 import {
-  catalogEnum, catalogId, catalogManufacturer, catalogPackage, engineeringValue, extractPackageFromSpec,
+  catalogEnum, catalogId, catalogManufacturer, catalogPackage, catalogText, objects, engineeringValue, extractPackageFromSpec,
   extractTemperatureFromSpec, LIFECYCLES, MANUFACTURERS, nonnegativeInteger, normalizeMpn, PACKAGE_PATTERN,
   PARAM_NUMBER_PATTERN, PART_CATEGORIES, TECHNICAL_VALUES, ENGINEERING_TEXT_CONTROLS,
   ENGINEERING_TEXT_FORMATTING, ENGINEERING_TEXT_MAX_LENGTH, SENSITIVE_ENGINEERING_TEXT, sanitizeEngineeringText,
@@ -47,22 +49,54 @@ interface CleansedPartHint {
   mpn?: string;
   packageCase?: string;
   operatingTemp?: string;
+  parameters?: PartParameter[];
+}
+
+function approvedText(raw: unknown) {
+  if (typeof raw !== 'string') return '';
+  const text = catalogText(raw.replace(ENGINEERING_TEXT_FORMATTING, ''), 255);
+  if (!sanitizeEngineeringText(text) || /^(?:not\s+verified|[-–—]+)$/i.test(text)) return '';
+  return text;
+}
+
+function approvedParameters(raw: unknown): PartParameter[] {
+  const result: PartParameter[] = [];
+  for (const entry of objects(raw)) {
+    const label = approvedText(entry.parameterText);
+    const value = approvedText(entry.valueText);
+    if (!label || !value || scanZeroPiiStrict({ [label.normalize('NFKC')]: value }).length) continue;
+    const id = entry.parameterId;
+    const key = searchKey({
+      parameterId: typeof id === 'number' || typeof id === 'string' ? id : null,
+      parameterText: label, valueText: value,
+    }) ?? `approved:${label.toLowerCase()}`;
+    result.push({ key, label, value, displayOnly: true });
+  }
+  return result;
 }
 
 export function companyPart(row: Row, parameters: PartParameter[] = [], cleansed?: CleansedPartHint): CompanyPart {
   const name = sanitizeEngineeringText(row.name) || companyPartName(row);
   const description = sanitizeEngineeringText(row.spec);
-  const hasTemp = parameters.some(({ key }) => TEMPERATURE_LABELS.has(key));
+  const mergedParameters = [...parameters];
+  const keys = new Set(parameters.map(p => p.key));
+  const labels = new Set(parameters.map(p => p.label.toLowerCase()));
+  for (const param of cleansed?.parameters ?? []) {
+    const label = param.label.toLowerCase();
+    if (keys.has(param.key) || labels.has(label)) continue;
+    mergedParameters.push(param);
+    keys.add(param.key);
+    labels.add(label);
+  }
+  const hasTemp = mergedParameters.some(({ key }) => TEMPERATURE_LABELS.has(key));
   const fallbackTemp = hasTemp
     ? ''
     : engineeringValue('operating_temperature', cleansed?.operatingTemp)
       || extractTemperatureFromSpec(description)
       || extractTemperatureFromSpec(name);
-  const mergedParameters = fallbackTemp
-    ? [...parameters, { key: 'operating_temperature', label: '工作温区', value: fallbackTemp }]
-    : parameters;
+  if (fallbackTemp) mergedParameters.push({ key: 'operating_temperature', label: '工作温区', value: fallbackTemp, displayOnly: true });
   const packageCode = catalogPackage(row.package_spec)
-    || mergedParameters.find(({ key }) => key === 'package_case')?.value
+    || catalogPackage(mergedParameters.find(({ key }) => key === 'package_case')?.value)
     || catalogPackage(cleansed?.packageCase)
     || extractPackageFromSpec(description)
     || extractPackageFromSpec(name)
@@ -142,7 +176,9 @@ const RANKED_MATCHES = `
   LIMIT ${COMPANY_LIMIT}`;
 
 export async function companyCleansedSpecs(
-  db: Database, sapCodes: string[], transaction?: PartSelectorTransaction,
+  db: Database, sapCodes: string[], { transaction, includeParameters = false }: {
+    transaction?: PartSelectorTransaction; includeParameters?: boolean;
+  } = {},
 ): Promise<Map<string, CleansedPartHint>> {
   const result = new Map<string, CleansedPartHint>();
   if (!sapCodes.length) return result;
@@ -151,6 +187,7 @@ export async function companyCleansedSpecs(
     if (!exists?.name) return result;
     const rows = await selectRows(db, `
       SELECT sap_code, package_case, operating_temp, manufacturer, mpn
+        ${includeParameters ? ', parameters_json' : ''}
       FROM rd_plm_part_specs
       WHERE sap_code = ANY($sapCodes::varchar[])
         AND superseded_at IS NULL
@@ -163,6 +200,7 @@ export async function companyCleansedSpecs(
         mpn: typeof row.mpn === 'string' ? row.mpn : undefined,
         packageCase: typeof row.package_case === 'string' ? row.package_case : undefined,
         operatingTemp: typeof row.operating_temp === 'string' ? row.operating_temp : undefined,
+        parameters: includeParameters ? approvedParameters(row.parameters_json) : undefined,
       });
     }
   } catch {
@@ -175,7 +213,7 @@ async function withParameters(db: Database, rows: Row[], transaction?: PartSelec
   const sapCodes = rows.map((row) => catalogId(row.sap_code)).filter(Boolean);
   const [params, cleansed] = await Promise.all([
     companyParameters(db, sapCodes, null, transaction),
-    companyCleansedSpecs(db, sapCodes, transaction),
+    companyCleansedSpecs(db, sapCodes, { transaction }),
   ]);
   return rows.map((row) => {
     const sap = catalogId(row.sap_code);

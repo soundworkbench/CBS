@@ -43,7 +43,7 @@ export async function getPartDetail(
   const visibility = vaultVisibility(roles);
   const [parameters, cleansed, genealogy, documents, candidates, changes, pricing] = await Promise.all([
     companyParameters(db, [sapCode]),
-    companyCleansedSpecs(db, [sapCode]),
+    companyCleansedSpecs(db, [sapCode], { includeParameters: true }),
     loadWhereUsed(db, sapCode),
     selectRows(db, `
       SELECT file_id, file_name, file_category, version, mime_type, note
