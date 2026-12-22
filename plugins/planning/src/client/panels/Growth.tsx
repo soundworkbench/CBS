@@ -9,11 +9,11 @@ import { planningPath } from '../../shared/workbench';
 const numberFormat = ({ value }: { value?: number | null }) => amount(value);
 const columns: ColDef<Reconciliation>[] = [
   { field: 'name', headerName: '产品线', pinned: 'left', minWidth: 190 },
-  { field: 'year', headerName: '年度', filter: 'agNumberColumnFilter' },
-  { field: 'forecast', headerName: '客户加权预测（万元）', filter: 'agNumberColumnFilter', valueFormatter: numberFormat },
-  { field: 'target', headerName: '产品线达标目标（万元）', filter: 'agNumberColumnFilter', valueFormatter: numberFormat },
+  { field: 'year', headerName: '年度', type: 'numericColumn', filter: 'agNumberColumnFilter' },
+  { field: 'forecast', headerName: '客户加权预测（万元）', type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: numberFormat },
+  { field: 'target', headerName: '产品线达标目标（万元）', type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: numberFormat },
   {
-    field: 'difference', headerName: '预测 − 目标（万元）', filter: 'agNumberColumnFilter', valueFormatter: numberFormat,
+    field: 'difference', headerName: '预测 − 目标（万元）', type: 'numericColumn', filter: 'agNumberColumnFilter', valueFormatter: numberFormat,
     cellClassRules: { 'plan-grid-difference': ({ value }) => Number(value) < 0, 'plan-grid-positive': ({ value }) => Number(value) > 0 },
   },
 ];

@@ -6,7 +6,7 @@ import {
   Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle,
 } from '@soundworkbench/workbench-kit';
 import { displaySectionNumber, planningProvider } from '../../shared/legacy/planning-copy';
-import type { Chapter, Unit } from '../../shared/panels';
+import type { AnnualHistory, Chapter, Unit } from '../../shared/panels';
 import { annualLink, planningPath } from '../../shared/workbench';
 import { DataState, errorMessage, useData, usePlanningApi } from '../api';
 import { AnnualProgress, sectionGroups, sectionTone } from '../ui/annual-progress';
@@ -53,6 +53,158 @@ function Drafts({ line, container, close }: { line: string; container: HTMLEleme
   </Dialog>;
 }
 
+const fieldLabels: Record<string, string> = {
+  status: '状态', title: '标题', guidance: '填写指引', deadline: '截止日期',
+  providers: '责任角色', tables: '表格配置', columns: '表头列', rows: '数据行',
+  name: '名称', note: '备注',
+};
+
+type DiffEntry = { label: string; before: string; after: string };
+type StoredRowShape = { key?: string; deleted?: boolean; cells: Record<string, unknown> };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isStoredRow(value: unknown): value is StoredRowShape {
+  return isRecord(value) && isRecord(value.cells);
+}
+
+function isRowMap(before: unknown, after: unknown) {
+  const objects = [before, after].filter(isRecord);
+  if (!objects.length) return false;
+  const values = objects.flatMap((obj) => Object.values(obj));
+  return values.some(isStoredRow) && values.every((value) => value === null || isStoredRow(value));
+}
+
+function unwrapCell(cell: unknown): unknown {
+  return isRecord(cell) && 'v' in cell ? cell.v : cell;
+}
+
+function formatAuditValue(value: unknown): string {
+  if (value == null) return '—';
+  if (typeof value === 'string') return value.trim() === '' ? '—' : value;
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '—';
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (Array.isArray(value)) {
+    if (!value.length) return '—';
+    const simple = value.every((item) => item == null || ['string', 'number', 'boolean'].includes(typeof item));
+    return simple ? value.map(formatAuditValue).join('、') : `共 ${value.length} 项`;
+  }
+  if (isRecord(value)) {
+    if ('v' in value) return formatAuditValue(value.v);
+    if (typeof value.name === 'string' && value.name.trim()) return value.name;
+    if (typeof value.title === 'string' && value.title.trim()) return value.title;
+    const count = Object.keys(value).length;
+    return count ? `共 ${count} 项` : '—';
+  }
+  return '—';
+}
+
+function columnLabel(columns: string[], key: string) {
+  const index = Number(key);
+  if (Number.isInteger(index) && index >= 0) return columns[index] || `第 ${index + 1} 列`;
+  return fieldLabels[key] ?? key;
+}
+
+function rowCaption(row: StoredRowShape | null, fallbackKey: string) {
+  if (row) {
+    const first = formatAuditValue(unwrapCell(row.cells['0'] ?? Object.values(row.cells)[0]));
+    if (first !== '—') return first;
+  }
+  return fallbackKey;
+}
+
+function extractChangeDiffs(item: AnnualHistory, columns: string[]): { summaries: string[]; entries: DiffEntry[] } {
+  const summaries: string[] = [];
+  const entries: DiffEntry[] = [];
+
+  if (isRowMap(item.before, item.after)) {
+    const beforeMap = isRecord(item.before) ? item.before : {};
+    const afterMap = isRecord(item.after) ? item.after : {};
+    const rowKeys = Array.from(new Set([...Object.keys(beforeMap), ...Object.keys(afterMap)]));
+    for (const rowKey of rowKeys) {
+      const beforeRow = isStoredRow(beforeMap[rowKey]) ? beforeMap[rowKey] : null;
+      const afterRow = isStoredRow(afterMap[rowKey]) ? afterMap[rowKey] : null;
+      const prefix = rowKeys.length > 1 ? `${rowCaption(afterRow ?? beforeRow, rowKey)} · ` : '';
+      if (item.operation === 'add_row' || (!beforeRow && afterRow && !afterRow.deleted)) {
+        const filled = Object.entries(afterRow?.cells ?? {})
+          .map(([colKey, cell]) => ({ colKey, value: formatAuditValue(unwrapCell(cell)) }))
+          .filter(({ value }) => value !== '—');
+        summaries.push(filled.length ? `新增行（${rowCaption(afterRow, rowKey)}）` : `新增空白行（${rowKey}）`);
+        for (const { colKey, value } of filled) {
+          entries.push({ label: prefix + columnLabel(columns, colKey), before: '—', after: value });
+        }
+        continue;
+      }
+      if (item.operation === 'delete_row' || (beforeRow && (!afterRow || afterRow.deleted))) {
+        summaries.push(`删除行（${rowCaption(beforeRow, rowKey)}）`);
+        for (const [colKey, cell] of Object.entries(beforeRow?.cells ?? {})) {
+          const value = formatAuditValue(unwrapCell(cell));
+          if (value !== '—') {
+            entries.push({ label: prefix + columnLabel(columns, colKey), before: value, after: '—' });
+          }
+        }
+        continue;
+      }
+      const colKeys = Array.from(new Set([
+        ...Object.keys(beforeRow?.cells ?? {}),
+        ...Object.keys(afterRow?.cells ?? {}),
+      ])).sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+      for (const colKey of colKeys) {
+        const beforeValue = formatAuditValue(unwrapCell(beforeRow?.cells[colKey]));
+        const afterValue = formatAuditValue(unwrapCell(afterRow?.cells[colKey]));
+        if (beforeValue !== afterValue) {
+          entries.push({ label: prefix + columnLabel(columns, colKey), before: beforeValue, after: afterValue });
+        }
+      }
+    }
+  } else if (isRecord(item.before) || isRecord(item.after)) {
+    const beforeObj = isRecord(item.before) ? item.before : {};
+    const afterObj = isRecord(item.after) ? item.after : {};
+    if (item.operation === 'add_row') summaries.push('新增行');
+    else if (item.operation === 'delete_row') summaries.push('删除行');
+    const keys = Array.from(new Set([...Object.keys(beforeObj), ...Object.keys(afterObj)]));
+    for (const key of keys) {
+      const beforeValue = formatAuditValue(beforeObj[key]);
+      const afterValue = formatAuditValue(afterObj[key]);
+      if (beforeValue !== afterValue) {
+        entries.push({ label: fieldLabels[key] ?? key, before: beforeValue, after: afterValue });
+      }
+    }
+  } else {
+    const beforeValue = formatAuditValue(item.before);
+    const afterValue = formatAuditValue(item.after);
+    if (beforeValue !== afterValue) {
+      entries.push({ label: '内容', before: beforeValue, after: afterValue });
+    }
+  }
+
+  if (!summaries.length && !entries.length) {
+    if (item.operation === 'add_row') summaries.push('新增空白行');
+    else if (item.operation === 'delete_row') summaries.push('删除行');
+    else summaries.push('无字段值变化');
+  }
+  return { summaries, entries };
+}
+
+function HistoryDiff({ item, columns }: { item: AnnualHistory; columns: string[] }) {
+  const { summaries, entries } = extractChangeDiffs(item, columns);
+  return <div className="plan-change-values">
+    {summaries.map((text, index) => <p key={'summary-' + index} className="plan-change-summary">{text}</p>)}
+    {entries.length > 0 && <dl className="plan-change-list">
+      {entries.map((entry, index) => <div key={index} className="plan-change-row">
+        <dt className="plan-change-field">{entry.label}：</dt>
+        <dd>
+          <span className="plan-change-before">{entry.before}</span>
+          <span className="plan-change-arrow"> → </span>
+          <span className="plan-change-after">{entry.after}</span>
+        </dd>
+      </div>)}
+    </dl>}
+  </div>;
+}
+
 function History({ line, chapter, container, close }: { line: string; chapter: Chapter; container: HTMLElement; close(): void }) {
   const onCloseAutoFocus = useDialogReturnFocus();
   const [page, select] = useState(1);
@@ -64,14 +216,16 @@ function History({ line, chapter, container, close }: { line: string; chapter: C
           <DialogTitle>{'记录 · ' + chapter.title}</DialogTitle>
         </DialogHeader>
         <DataState load={load}>{({ items, more, pageSize }) => <>
-          {items.length ? <ul className="plan-annual-log">{items.map((item) => <li key={item.id}>
-            <strong>{auditLabels[item.operation] ?? item.operation}{item.table !== null && ' · ' + (chapter.tables.find(({ index }) => index === item.table)?.name ?? '表 ' + (item.table + 1))}</strong>
-            <span>{time(item.at)}{item.actor && ' · ' + item.actor}{item.revision && ' · 修订 ' + item.revision}</span>
-            <details><summary>查看变更内容</summary>
-              <div className="plan-change-values"><div><b>变更前</b><pre>{JSON.stringify(item.before, null, 2)}</pre></div>
-                <div><b>变更后</b><pre>{JSON.stringify(item.after, null, 2)}</pre></div></div>
-            </details>
-          </li>)}</ul> : <EmptyState title="本章暂无变更记录。" />}
+          {items.length ? <ul className="plan-annual-log">{items.map((item) => {
+            const table = item.table !== null ? chapter.tables.find(({ index }) => index === item.table) : undefined;
+            return <li key={item.id}>
+              <strong>{auditLabels[item.operation] ?? item.operation}{item.table !== null && ' · ' + (table?.name ?? '表 ' + (item.table + 1))}</strong>
+              <span>{time(item.at)}{item.actor && ' · ' + item.actor}{item.revision && ' · 修订 ' + item.revision}</span>
+              <details><summary>查看变更内容</summary>
+                <HistoryDiff item={item} columns={table?.columns ?? []} />
+              </details>
+            </li>;
+          })}</ul> : <EmptyState title="本章暂无变更记录。" />}
           <WorkbenchDataTableToolbar summary={`本页 ${items.length} 条变更`}
             pagination={<WorkbenchPagination label="分页" previous="上一页" next="下一页" pageSize={pageSize}
               offset={(page - 1) * pageSize} nextOffset={more ? page * pageSize : null}

@@ -439,7 +439,7 @@ it('ranks market gaps, switches measure, and expands both axes without inflating
   expect(cell.lastElementChild?.textContent).toBe('△');
   expect(container.querySelector('thead th:last-child')?.textContent).toBe('合计');
   expect(within(panel).getAllByRole('button')[0].textContent).toContain('竞品 9 家');
-  fireEvent.mouseDown(screen.getByRole('tab', { name: /可服务规模/ }), { button: 0 });
+  fireEvent.click(screen.getByRole('button', { name: /可服务规模/ }));
   fireEvent.click(await screen.findByRole('button', { name: '展开示例研发' }));
   fireEvent.click(screen.getByRole('button', { name: '展开汽车' }));
   fireEvent.click(screen.getByRole('button', { name: /甲线器件 × 整车 · —/ }));
