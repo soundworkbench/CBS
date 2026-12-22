@@ -167,7 +167,7 @@ describe('plugin artifacts', () => {
       db = new FakeDatabase();
     };
     const module = { exports: {} };
-    const sandbox: Record<PropertyKey, unknown> = { module, exports: module.exports, URL, AbortSignal, performance, process: { env: {} } };
+    const sandbox: Record<PropertyKey, unknown> = { module, exports: module.exports, URL, AbortSignal, performance, structuredClone, process: { env: {} } };
     const actualRequire = createRequire(import.meta.url);
     sandbox.require = (name: string) => name === '@nocobase/server' ? { Plugin: FakePlugin } : actualRequire(name);
     if (preload) sandbox[registryKey] = registries;
@@ -232,7 +232,7 @@ describe('plugin artifacts', () => {
     const requireFromHere = createRequire(import.meta.url);
     const fetcher = vi.fn();
     runInNewContext(extract('dist/server/index.js'), {
-      fetch: fetcher, URL, AbortSignal, process: { env: {} },
+      fetch: fetcher, URL, AbortSignal, structuredClone, process: { env: {} },
       module, exports: module.exports,
       require(name: string) {
         if (name === '@nocobase/server') return { Plugin: FakePlugin };
@@ -334,7 +334,7 @@ describe('plugin artifacts', () => {
     const clearInterval = vi.fn();
     const requireFromHere = createRequire(import.meta.url);
     runInNewContext(extract('dist/server/index.js'), {
-      module, exports: module.exports, setInterval, clearInterval,
+      module, exports: module.exports, setInterval, clearInterval, structuredClone,
       process: { env: { INSIGHTS_SYNC_ENABLED: 'true' } },
       require: (name: string) => name === '@nocobase/server' ? { Plugin: FakePlugin } : requireFromHere(name),
     });
