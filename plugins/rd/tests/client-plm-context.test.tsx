@@ -18,7 +18,9 @@ vi.mock('../src/client/part-selector/partSelectorApi', async (importOriginal) =>
   ...await importOriginal<typeof import('../src/client/part-selector/partSelectorApi')>(),
   createPartSelectorApi: () => selector,
 }));
-vi.mock('../src/client/access-control/AccessControlContext', () => ({
+vi.mock('../src/client/access-control/AccessControlContext', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../src/client/access-control/AccessControlContext')>(),
+  useHasAccessControlProvider: () => false,
   useWorkbenchRoleAccess: () => true,
   useWorkbenchCapabilities: () => ({ capabilities: { canManageVault: true, canDownloadVault: true, canViewBom: true } }),
 }));

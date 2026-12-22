@@ -23,10 +23,16 @@ import type { PlmDrawerPayload } from '../PlmDetailContent.js';
 import {
   CertDetails,
   certMatchesQuery,
+  hasQualityBulkImportRole,
   QUALITY_SUBTABS,
+  QualityBulkImportButton,
   TEST_RESULT_LABELS,
   type PlmQualitySubTab,
 } from './qualityShared.js';
+import {
+  useHasAccessControlProvider,
+  useWorkbenchCapabilities,
+} from '../../access-control/AccessControlContext.js';
 import { QualityIssuesTab } from './QualityIssuesTab.js';
 import { CertsAvlTab, type AvlGovernancePromptState } from './CertsAvlTab.js';
 import { usePlmTabLoader } from '../usePlmTabLoader.js';
@@ -112,6 +118,12 @@ export function PlmQualityComplianceView({
   const [avlEcnNo, setAvlEcnNo] = useState('');
   const [avlOverrideReason, setAvlOverrideReason] = useState('');
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const hasAccessProvider = useHasAccessControlProvider();
+  const { roles } = useWorkbenchCapabilities();
+  const canBulkImport = useMemo(
+    () => (hasAccessProvider ? hasQualityBulkImportRole(roles) : !readOnly),
+    [hasAccessProvider, roles, readOnly],
+  );
 
   const subPillRef = useRef<HTMLDivElement | null>(null);
   const [subThumb, setSubThumb] = useState({ left: 0, width: 0, ready: false });
@@ -447,14 +459,10 @@ export function PlmQualityComplianceView({
           <div className="plm-bar-right" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             {subTab !== 'rma_pilot' && subTab !== 'dfmea_lab' && (
               <>
-                <button
-                  type="button"
-                  className="cs-btn cs-btn--secondary"
-                  data-plm-quality-bulk-import-btn="true" disabled={readOnly}
-                  onClick={() => setBulkImportOpen(true)}
-                >
-                  批量导入（认证 / AVL）
-                </button>
+                <QualityBulkImportButton
+                  canImport={canBulkImport}
+                  onOpen={() => setBulkImportOpen(true)}
+                />
                 {onSearchChange && (
                   <input
                     id="plmQualitySearch"
@@ -487,14 +495,10 @@ export function PlmQualityComplianceView({
               )}
             </div>
             <div className="plm-bar-right" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <button
-                type="button"
-                className="cs-btn cs-btn--secondary"
-                data-plm-quality-bulk-import-btn="true" disabled={readOnly}
-                onClick={() => setBulkImportOpen(true)}
-              >
-                批量导入（认证 / AVL）
-              </button>
+              <QualityBulkImportButton
+                canImport={canBulkImport}
+                onOpen={() => setBulkImportOpen(true)}
+              />
             </div>
           </div>
         )
@@ -567,7 +571,7 @@ export function PlmQualityComplianceView({
         </div>
       )}
 
-      {bulkImportOpen && <QualityBulkImportModal
+      {canBulkImport && bulkImportOpen && <QualityBulkImportModal
         open={bulkImportOpen}
         defaultKind={subTab === 'certs' ? 'compliance_certs' : 'avl_suppliers'}
         onClose={() => setBulkImportOpen(false)}

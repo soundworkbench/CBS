@@ -169,3 +169,64 @@ export function CertDetails({ cert }: { cert: PlmComplianceCert }) {
     </section>
   );
 }
+
+export const QUALITY_BULK_IMPORT_ALLOWED_ROLES = [
+  'root',
+  'admin',
+  'rd_admin',
+  'rd_builder',
+  'rd_pmo',
+  'quality_admin',
+  'plm_admin',
+  'qa_lead',
+  'compliance_admin',
+  'procurement_admin',
+  'avl_admin',
+] as const;
+
+const QUALITY_BULK_IMPORT_ROLE_SET = new Set<string>(QUALITY_BULK_IMPORT_ALLOWED_ROLES);
+
+export const QUALITY_BULK_IMPORT_DENIED_REASON = '仅质量/合规管理或管理员可批量导入';
+
+export function hasQualityBulkImportRole(roles: readonly string[] | null | undefined): boolean {
+  if (!Array.isArray(roles)) return false;
+  return roles.some((role) => QUALITY_BULK_IMPORT_ROLE_SET.has(String(role ?? '').trim().toLowerCase()));
+}
+
+export function QualityBulkImportButton({
+  canImport,
+  onOpen,
+}: {
+  canImport: boolean;
+  onOpen: () => void;
+}) {
+  const hintId = React.useId();
+  const reason = canImport ? undefined : QUALITY_BULK_IMPORT_DENIED_REASON;
+  return (
+    <span
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}
+      title={reason}
+    >
+      <button
+        type="button"
+        className="cs-btn cs-btn--secondary"
+        data-plm-quality-bulk-import-btn="true"
+        disabled={!canImport}
+        title={reason}
+        aria-describedby={canImport ? undefined : hintId}
+        onClick={canImport ? onOpen : undefined}
+      >
+        批量导入（认证 / AVL）
+      </button>
+      {!canImport && (
+        <small
+          id={hintId}
+          data-plm-quality-bulk-import-hint="true"
+          style={{ color: 'var(--sw-muted-text)', fontSize: 12 }}
+        >
+          {QUALITY_BULK_IMPORT_DENIED_REASON}
+        </small>
+      )}
+    </span>
+  );
+}
