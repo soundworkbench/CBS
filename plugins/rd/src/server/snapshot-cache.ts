@@ -13,6 +13,7 @@ const reads = new Set([
   'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'gtmLaunchList',
   'ipdTimesheetMonthly', 'ipdTimesheetExport', 'feishuSunsetReadiness', 'feishuSunsetControls',
   'gtmSummary', 'plmOverview', 'plmParts', 'plmPartDetail', 'plmBom', 'plmBomSearch',
+  'plmPartsCatalogTree', 'plmPartsUnifiedQuery',
   'plmVaultFiles', 'savedViewsList',
 ]);
 

@@ -243,6 +243,7 @@ const NON_CACHED_READ_ONLY_ACTIONS: ReadonlySet<string> = new Set([
   'partFindSimilarByParams',
   'partSelectorCheckDuplicate',
   'parametricSearch',
+  'plmPartsCatalogTree', 'plmPartsUnifiedQuery',
   'parametricExternalLookup',
   'drawingDiffCandidates',
   'drawingDiffPreview',
