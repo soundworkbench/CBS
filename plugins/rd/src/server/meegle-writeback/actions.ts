@@ -9,7 +9,7 @@ import { ackWriteback, claimWriteback, toggleWriteback, writebackStatus, Writeba
 
 export function writebackActions(db: Database) {
   function action(
-    guard: 'admin' | 'sync', method: 'GET' | 'POST',
+    guard: 'admin' | 'status' | 'sync', method: 'GET' | 'POST',
     run: (ctx: ActionContext, userId: string) => Promise<unknown>,
   ): ActionHandler {
     return async (ctx, next) => {
@@ -22,8 +22,9 @@ export function writebackActions(db: Database) {
           if (!await isAuthorizedForSync(ctx)) return sendError(ctx, 403, 'SYNC_FORBIDDEN', '需要同步权限');
         } else {
           const actor = await resolveTrustedAccessActor(ctx, db);
-          if (!actor.rolesVerifiedFromDb || !actor.effectiveRoles.some(role => ['root','admin'].includes(role))) {
-            return sendError(ctx, 403, 'FORBIDDEN', '仅系统管理员可操作');
+          const allowedRoles = guard === 'status' ? ['root', 'admin', 'rd_meegle_sync'] : ['root', 'admin'];
+          if (!actor.rolesVerifiedFromDb || !actor.effectiveRoles.some(role => allowedRoles.includes(role))) {
+            return sendError(ctx, 403, 'FORBIDDEN', guard === 'status' ? '无权查看回写状态' : '仅系统管理员可操作');
           }
           userId = actor.userId;
         }
@@ -42,7 +43,7 @@ export function writebackActions(db: Database) {
   return {
     meegleWritebackClaim: action('sync', 'POST', ctx => claimWriteback(db, getRequestBody(ctx))),
     meegleWritebackAck: action('sync', 'POST', ctx => ackWriteback(db, getRequestBody(ctx))),
-    meegleWritebackStatus: action('admin', 'GET', () => writebackStatus(db)),
+    meegleWritebackStatus: action('status', 'GET', () => writebackStatus(db)),
     meegleWritebackToggle: action('admin', 'POST', (ctx, id) => toggleWriteback(db, getRequestBody(ctx), id)),
   };
 }

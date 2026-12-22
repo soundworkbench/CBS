@@ -117,7 +117,7 @@ beforeAll(async () => {
       category text, hours numeric, onsite_type text, transit_hours numeric, onsite_allowance_eligible boolean,
       total_hours numeric, summary text, submitted_by_user_id text, lock_version int);
     CREATE TABLE "rolesUsers" ("userId" text,"roleName" text);
-    INSERT INTO "rolesUsers" VALUES ('23','rd_member'),('1','admin');`);
+    INSERT INTO "rolesUsers" VALUES ('23','rd_member'),('1','admin'),('2','root'),('3','rd_meegle_sync');`);
   await applyIpdAdditiveSchemaMigration(db);
   for (const statement of IPD_OPS_WAVE2A_DDL_STATEMENTS) await pg.exec(statement);
   vi.stubEnv('RD_MEEGLE_WRITEBACK_SPACE_KEY', undefined);
@@ -449,18 +449,39 @@ describe('Path A server outbox', () => {
     }
   });
 
+  const actions = writebackActions(db);
+  const invoke = async (key: keyof typeof actions, id?: number, body = {}, headers = {}, role = 'admin') => {
+    const ctx: any = { db, headers, request: { method: key.endsWith('Status') ? 'GET' : 'POST', body, headers },
+      state: id ? { currentUser: { id, roles: [role] }, currentRole: role } : {}, status: 200 };
+    await actions[key](ctx, async () => {});
+    return ctx;
+  };
+
+  it.each([
+    { id: 1, role: 'admin', status: 200, toggle: 200 },
+    { id: 2, role: 'root', status: 200, toggle: 200 },
+    { id: 3, role: 'rd_meegle_sync', status: 200, toggle: 403 },
+    { id: 23, role: 'rd_member', status: 403, toggle: 403 },
+  ])('checks database role $role for writeback status and toggle', async ({ id, role, status, toggle }) => {
+    const read = await invoke('meegleWritebackStatus', id, {}, {}, role);
+    expect(read.status).toBe(status);
+    if (status === 200) expect(read.body.data.enabled).toBe(false);
+    const write = await invoke('meegleWritebackToggle', id, { enabled: true, version: 0, reason: 'test' }, {}, role);
+    expect(write.status).toBe(toggle);
+    expect(await writebackStatus(db)).toMatchObject({ enabled: toggle === 200, version: toggle === 200 ? 1 : 0 });
+  });
+
+  it('rejects a forged sync role in the header and session for a database member', async () => {
+    const role = 'rd_meegle_sync';
+    const read = await invoke('meegleWritebackStatus', 23, {}, { 'X-Role': role }, role);
+    expect(read.status).toBe(403);
+  });
+
   it('restricts every queue table and denies unverified administrators and anonymous workers', async () => {
     for (const table of WRITEBACK_TABLES) {
       expect(RESTRICTED_REST_COLLECTION_NAMES).toContain(table);
       expect(READONLY_REST_COLLECTION_NAMES).not.toContain(table);
     }
-    const actions = writebackActions(db);
-    const invoke = async (key: keyof typeof actions, id?: number, body = {}, headers = {}) => {
-      const ctx: any = { db, headers, request: { method: key.endsWith('Status') ? 'GET' : 'POST', body, headers },
-        state: id ? { currentUser: { id, roles: ['admin'] }, currentRole: 'admin' } : {}, status: 200 };
-      await actions[key](ctx, async () => {});
-      return ctx;
-    };
     expect((await invoke('meegleWritebackToggle', 23)).status).toBe(403);
     expect((await invoke('meegleWritebackStatus', 23)).status).toBe(403);
     expect((await invoke('meegleWritebackClaim')).status).toBe(403);
