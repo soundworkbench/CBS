@@ -1,5 +1,5 @@
 import {
-  Button, CollectionView, Label, Select, StatusPill, Switch, WorkbenchDataTable,
+  Button, CollectionView, Label, Select, StatusPill, WorkbenchDataTable,
   type CollectionColumnOption, type CollectionDisplayMode, type CollectionFilterDef,
   type CollectionFilterOption, type CollectionFilterValues, type CollectionViewPreset,
 } from '@soundworkbench/workbench-kit';
@@ -29,16 +29,22 @@ interface TenderPage extends Page<InsightsRow> {
     industries: CatalogFacet[]; applications: CatalogFacet[]; companies: CatalogFacet[] };
 }
 
-const statusOptions = { active: tenderLabels.active, closed: tenderLabels.closed, awarded: tenderLabels.awarded,
-  priority: '七天内截止', canceled: '已取消' };
+const statusOptions = {
+  closed: tenderLabels.closed,
+  awarded: '已中标',
+  canceled: '已取消',
+} as const;
+const deadlineOptions = {
+  priority: '七天内截止',
+} as const;
 const TENDER_PAGE_SIZE = 15;
-const tenderFilterKeys = ['region', 'industry', 'application', 'companyId', 'tenderType', 'status'] as const;
+const tenderFilterKeys = ['region', 'industry', 'application', 'companyId', 'tenderType', 'status', 'deadline', 'relevant'] as const;
 const hasCollectionError = (err: unknown): boolean => Boolean(typeof err === "string" ? err.trim() : err);
 const emptyCompanyFilters: Record<'relation' | 'region' | 'market' | 'line', string[]> = {
   relation: [], region: [], market: [], line: [],
 };
 const emptyTenderFilters: Record<typeof tenderFilterKeys[number], string[]> = {
-  region: [], industry: [], application: [], companyId: [], tenderType: [], status: [],
+  region: [], industry: [], application: [], companyId: [], tenderType: [], status: [], deadline: [], relevant: [],
 };
 
 function toFilterOptions(options: CatalogFacet[] = [], selected: readonly string[] = []): CollectionFilterOption[] {
@@ -57,6 +63,8 @@ function normalizeTenderFilters(values: CollectionFilterValues): typeof emptyTen
     companyId: [...(values.companyId ?? [])],
     tenderType: [...(values.tenderType ?? [])],
     status: [...(values.status ?? [])],
+    deadline: [...(values.deadline ?? [])],
+    relevant: [...(values.relevant ?? [])],
   };
 }
 
@@ -238,16 +246,15 @@ function TenderCard({ disabled, ...props }: TenderProps & { disabled: boolean })
 
 export function Tenders({ params }: { params: URLSearchParams }) {
   const initialStatus = params.get('status');
-  const initialStatusList = initialStatus === 'all'
-    ? []
-    : [initialStatus && Object.hasOwn(statusOptions, initialStatus) ? initialStatus : 'active'];
-  const defaultViewId = initialStatus === 'all'
+  const initialRelevant = params.get('relevant') !== '0';
+  const defaultViewId: 'active' | 'priority' | 'all' = initialStatus === 'all'
     ? 'all'
     : initialStatus === 'priority'
       ? 'priority'
-      : initialStatus && Object.hasOwn(statusOptions, initialStatus) && initialStatus !== 'active'
+      : initialStatus && Object.hasOwn(statusOptions, initialStatus)
         ? 'all'
         : 'active';
+  const [viewScope, setViewScope] = React.useState<'active' | 'priority' | 'all'>(defaultViewId);
   const [mode, setMode] = React.useState<CollectionDisplayMode>('cards');
   const [searchInput, setSearchInput] = React.useState('');
   const [query, setQuery] = React.useState('');
@@ -255,9 +262,10 @@ export function Tenders({ params }: { params: URLSearchParams }) {
   const [refresh, setRefresh] = React.useState(0);
   const [filters, setFilters] = React.useState({
     ...emptyTenderFilters,
-    status: initialStatusList,
+    status: initialStatus && Object.hasOwn(statusOptions, initialStatus) ? [initialStatus] : [],
+    deadline: initialStatus === 'priority' ? ['priority'] : [],
+    relevant: initialRelevant && initialStatus !== 'all' ? ['true'] : [],
   });
-  const [relevant, setRelevant] = React.useState(params.get('relevant') !== '0');
   const [previousFacets, setFacets] = React.useState<TenderPage['tenderFacets']>();
   const [open, setOpen] = React.useState({ sourceId: params.get('sourceId') ?? '', conversion: false });
 
@@ -272,9 +280,24 @@ export function Tenders({ params }: { params: URLSearchParams }) {
     return () => window.clearTimeout(timer);
   }, [searchInput, query]);
 
+  const combinedStatus = [...filters.status, ...filters.deadline];
+  const effectiveStatus = combinedStatus.length > 0
+    ? combinedStatus
+    : viewScope === 'active'
+      ? ['active']
+      : [];
+  const relevant = filters.relevant.includes('true');
   const result = useRead<TenderPage>('list', {
     collection: 'ins_tenders', catalog: '1', page, pageSize: TENDER_PAGE_SIZE, ...(query && { q: query }),
-    ...catalogParams(filters), ...(relevant && { relevant: '1' }),
+    ...catalogParams({
+      region: filters.region,
+      industry: filters.industry,
+      application: filters.application,
+      companyId: filters.companyId,
+      tenderType: filters.tenderType,
+      status: effectiveStatus,
+    }),
+    ...(relevant && { relevant: '1' }),
   }, refresh, true);
   const facets = result.value?.tenderFacets ?? previousFacets;
   React.useEffect(() => { if (result.value) setFacets(result.value.tenderFacets); }, [result.value]);
@@ -299,22 +322,12 @@ export function Tenders({ params }: { params: URLSearchParams }) {
   });
 
   const views: CollectionViewPreset<InsightsRow>[] = [
-    { id: 'active', label: '进行中', count: facets?.stages.active, state: { filters: { status: ['active'] } } },
-    { id: 'priority', label: '七天内截止', count: facets?.stages.priority, state: { filters: { status: ['priority'] } } },
+    { id: 'active', label: '进行中', count: facets?.stages.active, state: { filters: { relevant: ['true'] } } },
+    { id: 'priority', label: '七天内截止', count: facets?.stages.priority, state: { filters: { deadline: ['priority'], relevant: ['true'] } } },
     { id: 'all', label: '全部', state: { filters: {} } },
   ];
 
   const filterDefs: CollectionFilterDef<InsightsRow>[] = [
-    {
-      key: 'status',
-      label: '状态',
-      pinned: true,
-      options: Object.entries(statusOptions).map(([code, label]) => ({
-        value: code,
-        label,
-        count: facets?.stages[code] ?? 0,
-      })),
-    },
     {
       key: 'tenderType',
       label: '招标类型',
@@ -326,6 +339,33 @@ export function Tenders({ params }: { params: URLSearchParams }) {
       label: '地区',
       pinned: true,
       options: toFilterOptions(labeledOptions(regionLabels, facets?.regions), filters.region),
+    },
+    {
+      key: 'deadline',
+      label: '截止时间',
+      pinned: true,
+      options: Object.entries(deadlineOptions).map(([code, label]) => ({
+        value: code,
+        label,
+        count: facets?.stages[code] ?? 0,
+      })),
+    },
+    {
+      key: 'status',
+      label: '状态',
+      pinned: false,
+      options: Object.entries(statusOptions).map(([code, label]) => ({
+        value: code,
+        label,
+        count: facets?.stages[code] ?? 0,
+      })),
+    },
+    {
+      key: 'relevant',
+      label: `与${organization.shortName}相关`,
+      type: 'boolean',
+      pinned: false,
+      options: [{ value: 'true', label: '是' }],
     },
     {
       key: 'industry',
@@ -354,7 +394,7 @@ export function Tenders({ params }: { params: URLSearchParams }) {
     { key: 'region', label: '地区', render: row => regionLabels[display(row.payload.region)] ?? display(row.payload.region) },
     { key: 'published', label: '发布日期', render: row => compactDate(row.payload.publishedAt) },
     { key: 'deadline', label: '截止日期', render: row => compactDate(row.payload.deadline) },
-    { key: 'budget', label: '预算', render: row => <TenderBudget row={row} /> },
+    { key: 'budget', label: '预算', align: 'right', render: row => <TenderBudget row={row} /> },
     { key: 'actions', label: '操作', render: row => <TenderActions {...actions(row)} /> },
   ];
 
@@ -368,6 +408,11 @@ export function Tenders({ params }: { params: URLSearchParams }) {
       getItemId={(row) => row.sourceId}
       views={views}
       defaultViewId={defaultViewId}
+      onViewChange={(view) => {
+        const scope = view.value.scope;
+        if (scope === 'active' || scope === 'priority' || scope === 'all') setViewScope(scope);
+        setPage(1);
+      }}
       savedViews={[]}
       searchable
       searchPlaceholder="搜索标题或采购机构"
@@ -396,10 +441,6 @@ export function Tenders({ params }: { params: URLSearchParams }) {
       error={hasError ? result.error : undefined}
       onRetry={() => setRefresh((value) => value + 1)}
       emptyTitle="暂无匹配记录"
-      actions={<Label className="cry-ins-checkbox cry-ins-relevance">
-        <Switch checked={relevant} onCheckedChange={checked => { setRelevant(checked); setPage(1); }} />
-        只看与{organization.shortName}相关
-      </Label>}
       renderers={{
         cards: (items) => <div className="cry-ins-records">
           {items.map(row => <TenderCard key={row.id} disabled={!!open.sourceId} {...actions(row)} />)}

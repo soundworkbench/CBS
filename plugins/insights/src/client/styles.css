@@ -635,4 +635,7 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root .cry-ins-product-context { justify-self: start; font-size: 12px; }
 .cry-ins-root label.cry-ins-inline-label { display: flex; align-items: center; }
 .cry-ins-root .cry-ins-relevance { font-weight: 650; color: var(--foreground); }
+.cry-ins-root .cry-ins-num { font-variant-numeric: tabular-nums; }
+.cry-ins-root [data-slot="table-head"][align="right"],
+.cry-ins-root [data-slot="table-cell"][align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
 .cry-ins-root .cry-ins-exhibition-participants { align-items: center; }

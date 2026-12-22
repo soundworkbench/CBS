@@ -80,29 +80,81 @@ it('keeps multiple company facets across view changes and clears the entire sele
   expect(facet('区域').dataset.active).toBe('false');
 });
 
-it('keeps tender status, remote facet counts, relevance and actions when switching CollectionView modes', async () => {
-  const { element, button, click, facet, option, last } = await mount(tenders, [tender]);
+it('keeps tender presets, demoted status facet, deadline facet, relevant pill and right-aligned budget in CollectionView', async () => {
+  const richTender = {
+    section: 'tenders', id: '2', sourceId: 'b',
+    payload: { title: '设备采购', buyer: '采购中心', budget: 120000, currency: 'CNY', region: 'domestic' },
+  };
+  const { element, button, click, facet, option, last } = await mount(tenders, [richTender], async () => ({
+    data: {
+      data: {
+        items: [richTender],
+        page: 1,
+        total: 1,
+        pageSize: 15,
+        tenderFacets: { regions, stages: { active: 1, priority: 3, closed: 2, awarded: 4, canceled: 1 } },
+      },
+    },
+  }));
   expect(element.querySelector('aside')).toBeNull();
   expect(element.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+  // I03: No Switch in actions; relevant is shown as a FilterPill
+  expect(element.querySelector('[role="switch"]')).toBeNull();
+  const relevantPill = element.querySelector('[data-slot="collection-filter-pill"][data-filter="relevant"]');
+  expect(relevantPill).toBeTruthy();
   expect(last()).toMatchObject({ status: 'active', relevant: '1', page: 1, pageSize: 15 });
-  await click(facet('状态'));
-  expect(option('招标中').querySelector('.sw-facet-count')?.textContent).toBe('1');
-  expect(option('已截止').querySelector('.sw-facet-count')?.textContent).toBe('2');
+
+  // I01: View presets kept; status is demoted to More Filters (not pinned)
+  expect(facet('状态')).toBeUndefined();
+  expect(facet('截止时间')).toBeTruthy();
+
+  // I02: Deadline facet maps priority to backend status=priority
+  await click(facet('截止时间'));
+  expect(option('七天内截止').querySelector('.sw-facet-count')?.textContent).toBe('3');
+  await click(option('七天内截止'));
+  await click(facet('截止时间'));
+  expect(last()).toMatchObject({ status: 'priority', relevant: '1' });
+
+  // I01: Open More Filters -> 状态 only has non-preset options (已截止、已中标、已取消)
+  const addFilterBtn = element.querySelector<HTMLButtonElement>('button[aria-label="添加筛选"]')!;
+  await click(addFilterBtn);
+  const statusMenuItem = [...element.querySelectorAll<HTMLElement>('[cmdk-item]')].find(item => item.textContent?.startsWith('状态'))!;
+  await click(statusMenuItem);
+  const statusOptionLabels = [...element.querySelectorAll<HTMLElement>('[role="option"]')].map(item => item.textContent);
+  expect(statusOptionLabels.some(text => text?.startsWith('已截止'))).toBe(true);
+  expect(statusOptionLabels.some(text => text?.startsWith('已中标'))).toBe(true);
+  expect(statusOptionLabels.some(text => text?.startsWith('已取消'))).toBe(true);
+  expect(statusOptionLabels.some(text => text?.startsWith('招标中') || text?.startsWith('七天内截止'))).toBe(false);
   await click(option('已截止'));
-  await click(facet('状态'));
+  await click(addFilterBtn);
+
+  // Switch to list mode and verify I04 right-aligned budget + tabular-nums
   const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
   const cardsToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="卡片视图"]')!;
   expect(cardsToggle.getAttribute('aria-checked')).toBe('true');
   await click(listToggle);
   expect(listToggle.getAttribute('aria-checked')).toBe('true');
-  expect(last()).toMatchObject({ facets: JSON.stringify({ status: ['active', 'closed'] }), relevant: '1' });
+  expect(last()).toMatchObject({ facets: JSON.stringify({ status: ['closed', 'priority'] }), relevant: '1' });
   expect(element.querySelector('tbody [data-slot="status-pill"]')?.textContent).toBe('招标中');
+  const headers = [...element.querySelectorAll('th')];
+  const budgetIndex = headers.findIndex(th => th.textContent === '预算');
+  expect(budgetIndex).toBeGreaterThan(-1);
+  expect(headers[budgetIndex].getAttribute('align')).toBe('right');
+  const budgetCell = element.querySelectorAll('tbody tr:first-child td')[budgetIndex];
+  expect(budgetCell.getAttribute('align')).toBe('right');
+  expect(budgetCell.querySelector('.cry-ins-num')).toBeTruthy();
   expect(button('转商机')).toBeTruthy();
+
+  // I03: 清除全部筛选 clears relevant pill and omits relevant from request
   await click(button('清除全部筛选'));
-  expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15, relevant: '1' });
-  const relevanceSwitch = element.querySelector<HTMLButtonElement>('[role="switch"]')!;
-  await click(relevanceSwitch);
-  expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15 });
+  expect(element.querySelector('[data-slot="collection-filter-pill"][data-filter="relevant"]')).toBeNull();
+  expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15, status: 'active' });
+});
+
+it('respects URL ?relevant=0 in Tenders without presetting relevant pill', async () => {
+  const { element, last } = await mount(<Tenders params={new URLSearchParams('relevant=0')} />, [tender]);
+  expect(element.querySelector('[data-slot="collection-filter-pill"][data-filter="relevant"]')).toBeNull();
+  expect(last()).toEqual({ collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15, status: 'active' });
 });
 
 it('supports manual server pagination and column display menu in Tenders CollectionView', async () => {

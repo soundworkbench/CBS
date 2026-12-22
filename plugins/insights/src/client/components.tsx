@@ -630,8 +630,8 @@ export function formatBudget(row: InsightsRow) {
 
 export function TenderBudget({ row, details = false }: { row: InsightsRow; details?: boolean }) {
   const budget = tenderBudget(row.payload.budget, row.payload.currency, row.payload.region === 'domestic');
-  if (!budget) return <>{display(row.payload.budget)}</>;
-  return <span title={budget.rate && budget.rate !== 1 ? `${budget.source} · 参考汇率 ${budget.rate}` : budget.source}>
+  if (!budget) return <span className="cry-ins-num">{display(row.payload.budget)}</span>;
+  return <span className="cry-ins-num" title={budget.rate && budget.rate !== 1 ? `${budget.source} · 参考汇率 ${budget.rate}` : budget.source}>
     {budget.label}{details && budget.rate && budget.rate !== 1 ? `（${budget.source}）` : ''}
   </span>;
 }
