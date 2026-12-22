@@ -328,7 +328,7 @@ describe('SystemBlueprintView & Gate Logic', () => {
     expect(document.querySelector('[data-bp-topology-detail="true"]')).toBeNull()
   })
 
-  it('renders Feature Map without outline-number column, converges columns on drawer open, and displays 4-section contract', async () => {
+  it('renders Feature Map without outline-number column, keeps every column stable on drawer open, and displays 4-section contract', async () => {
     const user = userEvent.setup()
     render(<SystemBlueprintView spec={buildSampleSpec()} defaultTab="map" />)
 
@@ -347,10 +347,9 @@ describe('SystemBlueprintView & Gate Logic', () => {
     await user.click(screen.getByRole('button', { name: '展开全部' }))
     expect(screen.getByText('需求建档与分派')).toBeTruthy()
 
-    // Click downgraded feature -> opens Plan B drawer with amber banner & hides secondary columns
+    // Click downgraded feature -> opens the overlay drawer with amber banner; the table never reflows
     await user.click(screen.getByText('重复需求智能合并'))
-    const compactHeaders = screen.getAllByRole('columnheader').map(h => h.textContent)
-    expect(compactHeaders).toEqual(['功能地图结构', '验收状态'])
+    expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(headers)
 
     const drawer = screen.getByLabelText('功能详情抽屉')
     expect(within(drawer).getByText('四级原子行为')).toBeTruthy()
@@ -1281,5 +1280,213 @@ describe('SystemBlueprintView & Gate Logic', () => {
     const directImg = screen.getByAltText('Direct External') as HTMLImageElement
     expect(directImg.getAttribute('src')).toBe('https://example.com/bench/direct.png')
     expect(fetchMock.mock.calls.length).toBe(callsBeforeExternal)
+  })
+
+  describe('overlay drawer and container summary', () => {
+    const completeContract = {
+      observableBehaviors: ['提交后列表立即更新'],
+      userEntrypoints: ['顶部主按钮'],
+      preconditionsAndSteps: ['填写标题后提交'],
+      knownPitfallsAndRedlines: ['不可跳过乐观锁'],
+    }
+    const shot = 'data:image/png;base64,iVBORw0KGgo='
+
+    function buildFourLevelSpec(): BlueprintWorkbenchSpec {
+      return {
+        id: 'spec-container',
+        title: '四级聚合蓝图',
+        nodes: [
+          {
+            id: 'd1',
+            title: '订单域',
+            children: [
+              {
+                id: 'm1',
+                title: '订单模块',
+                children: [
+                  {
+                    id: 's1',
+                    title: '订单录入场景',
+                    summary: '录入到提交的完整链路',
+                    children: [
+                      {
+                        id: 'a-closed',
+                        title: '必填校验',
+                        status: 'done',
+                        contract: completeContract,
+                        evidences: [{ id: 'e1', title: '校验实拍', kind: 'screenshot', imageUrl: shot }],
+                        benchmarks: [
+                          { id: 'b1', era: 'gen3', product: 'CloudBench A', summary: '即时校验' },
+                          { id: 'b2', era: 'gen3', product: 'CloudBench B', summary: '行内提示' },
+                        ],
+                      },
+                      { id: 'a-progress', title: '草稿保存', status: 'in_progress', contract: completeContract },
+                      { id: 'a-planned', title: '批量导入', status: 'planned' },
+                      { id: 'a-needs', title: '重复检测', status: 'done' },
+                    ],
+                  },
+                  { id: 's2', title: '订单变更场景', children: [{ id: 'a-change', title: '改期申请', status: 'planned' }] },
+                ],
+              },
+            ],
+          },
+        ],
+      }
+    }
+
+    const getDrawer = () => document.querySelector<HTMLElement>('[data-bp-drawer="true"]')
+    const getRow = (title: string) =>
+      within(screen.getByRole('treegrid')).getByText(title).closest<HTMLElement>('[role="row"]')!
+    const stat = (key: string) => getDrawer()!.querySelector(`[data-bp-stat="${key}"] dd`)?.textContent
+    const segment = (key: string) =>
+      getDrawer()!.querySelector(`[data-bp-segment="${key}"] .sw-bp-legend-count`)?.textContent
+
+    it('summarizes descendants for a level-3 container instead of reporting an empty contract, then drills into a leaf', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+
+      await user.click(getRow('订单录入场景'))
+      const drawer = getDrawer()!
+      expect(drawer).not.toBeNull()
+      expect(within(drawer).getByText('三级功能域')).toBeTruthy()
+
+      expect(stat('total')).toBe('4')
+      expect(stat('closed')).toBe('1/4 · 25%')
+      expect(stat('contract')).toBe('2/4 · 50%')
+      expect(stat('benchmark')).toBe('1/4 · 25%')
+      expect(segment('closed')).toBe('1')
+      expect(segment('in_progress')).toBe('1')
+      expect(segment('planned')).toBe('1')
+      expect(segment('needs_evidence')).toBe('1')
+
+      // None of the leaf-only messaging leaks into a container.
+      expect(drawer.querySelector('[data-bp-gate-status]')).toBeNull()
+      expect(drawer.textContent).not.toMatch(/未填写|契约完成度|暂未登记实证材料|L0 无实证/)
+
+      const list = drawer.querySelector<HTMLElement>('[data-bp-container-children="true"]')!
+      expect(within(list).getAllByRole('button')).toHaveLength(4)
+      await user.click(within(list).getByRole('button', { name: /必填校验/ }))
+      expect(getDrawer()!.querySelector('[data-bp-gate-status="closed"]')).not.toBeNull()
+      expect(getDrawer()!.querySelector('[data-bp-container-summary]')).toBeNull()
+      expect(within(getDrawer()!).getByText('四、已知陷阱与防回归红线')).toBeTruthy()
+
+      // The path leads back to the parent container.
+      await user.click(within(getDrawer()!).getByRole('button', { name: '订单域 / 订单模块 / 订单录入场景' }))
+      expect(stat('total')).toBe('4')
+    })
+
+    it('aggregates all leaves for level-1 containers and reports benchmark coverage without a false gap', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+
+      await user.click(getRow('订单域'))
+      expect(stat('total')).toBe('5')
+      await user.click(getDrawer()!.querySelector<HTMLElement>('[data-bp-node-link="m1"]')!)
+      expect(getDrawer()!.querySelector('[data-bp-node-link="s1"]')!.textContent).toBe('订单录入场景已闭环 1/4')
+
+      await user.click(within(getDrawer()!).getByRole('tab', { name: '标杆实证' }))
+      const panel = getDrawer()!.querySelector<HTMLElement>('[data-bp-drawer-panel="benchmarks"]')!
+      expect(panel.textContent).toContain('5 项原子功能中，1 项已登记标杆，1 项达标')
+      expect(panel.textContent).not.toMatch(/缺截图待补|暂未登记标杆实证/)
+    })
+
+    it('closes from the backdrop, the close button and Escape, and returns focus to the row', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      const row = getRow('订单录入场景')
+
+      const closers = [
+        () => user.click(document.querySelector('[data-bp-drawer-backdrop="true"]')!),
+        () => user.click(screen.getByRole('button', { name: '关闭详情抽屉' })),
+        () => user.keyboard('{Escape}'),
+      ]
+      for (const close of closers) {
+        await user.click(row)
+        expect(getDrawer()!.contains(document.activeElement)).toBe(true)
+        await close()
+        expect(getDrawer()).toBeNull()
+        expect(document.querySelector('[data-bp-drawer-backdrop]')).toBeNull()
+        expect(document.activeElement).toBe(row)
+      }
+
+      // Enter on the restored row reopens it.
+      await user.keyboard('{Enter}')
+      expect(getDrawer()).not.toBeNull()
+    })
+
+    it('gives Escape to the lightbox first and keeps the drawer open', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+
+      await user.click(getRow('必填校验'))
+      await user.click(within(getDrawer()!).getByRole('button', { name: '校验实拍' }))
+      expect(screen.getByRole('dialog', { name: '图片预览：校验实拍' })).toBeTruthy()
+
+      // Arrow keys belong to the preview while it is open.
+      await user.keyboard('{ArrowDown}')
+      expect(within(getDrawer()!).getByRole('heading', { level: 3 }).textContent).toBe('必填校验')
+
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(getDrawer()).not.toBeNull()
+
+      await user.keyboard('{Escape}')
+      expect(getDrawer()).toBeNull()
+    })
+
+    it('steps through visible rows with the arrow keys and stops at both ends', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+      const title = () => within(getDrawer()!).getByRole('heading', { level: 3 }).textContent
+
+      await user.click(getRow('订单模块'))
+      await user.keyboard('{ArrowDown}')
+      expect(title()).toBe('订单录入场景')
+      await user.keyboard('{ArrowDown}')
+      expect(title()).toBe('必填校验')
+      expect(getRow('必填校验').getAttribute('data-selected')).toBe('true')
+      await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}')
+      expect(title()).toBe('订单域')
+      expect(screen.getByRole('button', { name: '上一项' }).getAttribute('aria-disabled')).toBe('true')
+
+      await user.click(screen.getByRole('button', { name: '下一项' }))
+      expect(title()).toBe('订单模块')
+      await user.keyboard('{Escape}')
+      expect(document.activeElement).toBe(getRow('订单模块'))
+    })
+
+    it('keeps the visible ancestor highlighted when a collapsed child is opened from the summary', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildFourLevelSpec()} defaultTab="map" />)
+
+      await user.click(screen.getByRole('button', { name: '收至三级' }))
+      const rowCount = screen.getAllByRole('row').length
+      await user.click(getRow('订单录入场景'))
+      await user.click(getDrawer()!.querySelector<HTMLElement>('[data-bp-node-link="a-closed"]')!)
+      expect(screen.getAllByRole('row')).toHaveLength(rowCount)
+      expect(getRow('订单录入场景').getAttribute('data-selected')).toBe('true')
+
+      await user.keyboard('{ArrowDown}')
+      expect(within(getDrawer()!).getByRole('heading', { level: 3 }).textContent).toBe('草稿保存')
+      await user.keyboard('{Escape}')
+      expect(document.activeElement).toBe(getRow('订单录入场景'))
+    })
+
+    it('leaves the table markup untouched when the drawer opens', async () => {
+      const user = userEvent.setup()
+      render(<SystemBlueprintView spec={buildSampleSpec()} defaultTab="map" />)
+      const grid = screen.getByRole('treegrid')
+      const cells = () => within(grid).getAllByRole('row').map(row => row.textContent)
+      const before = cells()
+
+      await user.click(getRow('需求建档与分派'))
+      expect(cells()).toEqual(before)
+      expect(within(grid).getAllByRole('columnheader')).toHaveLength(5)
+      expect(grid.contains(getDrawer())).toBe(false)
+      expect(within(getRow('需求建档与分派')).getByText('校验必填字段并写入审计日志')).toBeTruthy()
+
+      await user.keyboard('{Escape}')
+      expect(cells()).toEqual(before)
+    })
   })
 })

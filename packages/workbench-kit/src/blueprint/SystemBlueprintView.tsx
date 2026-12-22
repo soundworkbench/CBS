@@ -53,7 +53,10 @@ export function SystemBlueprintView({
   React.useEffect(() => {
     if (!lightbox) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLightbox(null)
+      if (event.key !== 'Escape') return
+      // 标记已处理，避免同一次 Esc 继续关闭下层抽屉。
+      event.preventDefault()
+      setLightbox(null)
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -172,6 +175,7 @@ export function SystemBlueprintView({
             drawerTab={drawerTab}
             onDrawerTabChange={setDrawerTab}
             onOpenLightbox={setLightbox}
+            lightboxOpen={lightbox !== null}
           />
         )}
 
