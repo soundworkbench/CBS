@@ -283,6 +283,112 @@ describe('Parametric Lib — Deterministic SAP Part Auto-Parser', () => {
     expect(tcrParam?.unit).toBe('ppm/℃');
   });
 
+  it('decodes UNI-ROYAL 100J/100K/100L/1002/4R7/0000 and Yageo RC resistors', () => {
+    const cases: Array<[string, number, string, string]> = [
+      ['贴片电阻-0603WAF100JT5E-厚声', 10, '0603', '厚声 (UNI-ROYAL)'],
+      ['贴片电阻-0603WAF100KT5E-厚声', 1, '0603', '厚声 (UNI-ROYAL)'],
+      ['贴片电阻-0603WAF100LT5E-厚声', 0.1, '0603', '厚声 (UNI-ROYAL)'],
+      ['0402WGF1002TCE', 10000, '0402', '厚声 (UNI-ROYAL)'],
+      ['0603WAJ04R7T5E', 4.7, '0603', '厚声 (UNI-ROYAL)'],
+      ['0603WAF0000T5E', 0, '0603', '厚声 (UNI-ROYAL)'],
+      ['RC0603FR-0710KL', 10000, '0603', '国巨 (YAGEO)'],
+      ['RC0402JR-074K7L', 4700, '0402', '国巨 (YAGEO)'],
+      ['RC0603FR07100RL', 100, '0603', '国巨 (YAGEO)'],
+      ['RC0603JR-070RL', 0, '0603', '国巨 (YAGEO)'],
+    ];
+    for (const [name, expectedOhm, expectedPkg, expectedMfr] of cases) {
+      const res = parseSapPartText({ name });
+      expect(res.category_code, name).toBe('resistor_smd');
+      expect(res.mfr, name).toBe(expectedMfr);
+      const map = Object.fromEntries(res.params.map((p) => [p.param_key, p]));
+      expect(map.package_case?.raw_display_value, name).toBe(expectedPkg);
+      expect(map.resistance_ohm?.numeric_base_value, name).toBeCloseTo(expectedOhm, 9);
+    }
+  });
+
+  it('decodes Chinese/hyphen/paren-bounded resistors and avoids negative false positives', () => {
+    const r1 = parseSapPartText({ name: '贴片电阻(4.7K)-0402-1/16W-±1%' });
+    const m1 = Object.fromEntries(r1.params.map((p) => [p.param_key, p]));
+    expect(m1.resistance_ohm?.numeric_base_value).toBe(4700);
+    expect(m1.package_case?.raw_display_value).toBe('0402');
+    expect(m1.power_w?.numeric_base_value).toBe(0.0625);
+    expect(m1.tolerance_pct?.numeric_base_value).toBe(1);
+
+    const r2 = parseSapPartText({ name: '贴片电阻（10K）0603 1/10W 5%' });
+    const m2 = Object.fromEntries(r2.params.map((p) => [p.param_key, p]));
+    expect(m2.resistance_ohm?.numeric_base_value).toBe(10000);
+    expect(m2.tolerance_pct?.numeric_base_value).toBe(5);
+
+    for (const [text, ohm] of [
+      ['贴片电阻100K', 100000],
+      ['贴片电阻1M', 1000000],
+      ['贴片电阻100R', 100],
+      ['贴片电阻0R', 0],
+      ['贴片电阻4K7', 4700],
+      ['贴片电阻4R7', 4.7],
+    ] as const) {
+      const r = parseSapPartText({ name: text });
+      expect(r.params.find((p) => p.param_key === 'resistance_ohm')?.numeric_base_value, text).toBe(ohm);
+    }
+
+    // Negative cases: never mis-parse 10V, 10uF, STM32F103 as resistance
+    for (const neg of ['贴片电容 10uF 10V 0603', 'MCU STM32F103C8T6', '稳压芯片 10V']) {
+      const r = parseSapPartText({ name: neg });
+      expect(r.params.find((p) => p.param_key === 'resistance_ohm'), neg).toBeUndefined();
+    }
+  });
+
+  it('decodes Samsung CL, Murata GRM, Yageo CC, and FH MLCC ordering codes', () => {
+    const mlccCases: Array<[string, string, string, number, number, string, number]> = [
+      ['CL10B104KB8NNNC', '三星 (Samsung)', '0603', 1e-7, 50, 'X7R', 10],
+      ['GRM188R71C104KA01D', '村田 (Murata)', '0603', 1e-7, 16, 'X7R', 10],
+      ['CC0603KRX7R9BB104', '国巨 (YAGEO)', '0603', 1e-7, 50, 'X7R', 10],
+      ['0603B104K500NT', '风华高科 (FH)', '0603', 1e-7, 50, 'X7R', 10],
+      ['0402CG220J500NT', '风华高科 (FH)', '0402', 2.2e-11, 50, 'C0G/NP0', 5],
+    ];
+    for (const [mpn, mfr, pkg, capF, voltV, diel, tol] of mlccCases) {
+      const res = parseSapPartText({ name: mpn });
+      expect(res.category_code, mpn).toBe('capacitor_mlcc');
+      expect(res.mfr, mpn).toBe(mfr);
+      expect(res.mpn, mpn).toBe(mpn);
+      const map = Object.fromEntries(res.params.map((p) => [p.param_key, p]));
+      expect(map.package_case?.raw_display_value, mpn).toBe(pkg);
+      expect(map.capacitance_f?.numeric_base_value, mpn).toBeCloseTo(capF, 15);
+      expect(map.voltage_v?.numeric_base_value, mpn).toBe(voltV);
+      expect(map.dielectric?.raw_display_value, mpn).toBe(diel);
+      expect(map.tolerance_pct?.numeric_base_value, mpn).toBe(tol);
+    }
+  });
+
+  it('decodes non-electronic fasteners, standoffs, machined stainless, plastic, and labels', () => {
+    const standoff = parseSapPartText({ name: '黄铜六角螺柱 M3*10+6' });
+    expect(standoff.category_code).toBe('fastener_mech');
+    const stMap = Object.fromEntries(standoff.params.map((p) => [p.param_key, p]));
+    expect(stMap.thread_spec?.raw_display_value).toBe('M3');
+    expect(stMap.length_mm?.numeric_base_value).toBe(10);
+    expect(stMap.standoff_stud_mm?.numeric_base_value).toBe(6);
+    expect(stMap.material?.raw_display_value).toBe('黄铜');
+
+    const washer = parseSapPartText({ name: '尼龙垫圈 M12' });
+    expect(washer.category_code).toBe('fastener_mech');
+    expect(washer.params.find((p) => p.param_key === 'thread_spec')?.raw_display_value).toBe('M12');
+    expect(washer.params.find((p) => p.param_key === 'material')?.raw_display_value).toBe('尼龙');
+
+    const machined = parseSapPartText({ name: '不锈钢支架 SUS316 喷砂 120*80*30mm Φ12mm' });
+    expect(machined.category_code).toBe('enclosure_machined');
+    const mcMap = Object.fromEntries(machined.params.map((p) => [p.param_key, p]));
+    expect(mcMap.material?.raw_display_value).toBe('SUS316 不锈钢');
+    expect(mcMap.surface_finish?.raw_display_value).toBe('喷砂');
+    expect(mcMap.dimensions_mm?.raw_display_value).toBe('120×80×30mm');
+    expect(mcMap.diameter_mm?.numeric_base_value).toBe(12);
+
+    const label = parseSapPartText({ name: '设备铭牌标签 50*30mm' });
+    expect(label.category_code).toBe('packaging_aux');
+    const lbMap = Object.fromEntries(label.params.map((p) => [p.param_key, p]));
+    expect(lbMap.aux_type?.raw_display_value).toBe('标签/铭牌');
+    expect(lbMap.dimensions_mm?.raw_display_value).toBe('50×30mm');
+  });
+
   it('remains linear-time (ReDoS-safe) on pathological long strings', () => {
     const t0 = Date.now();
     const evil = '贴片电阻-' + '0'.repeat(400) + 'A'.repeat(400) + '-'.repeat(200);

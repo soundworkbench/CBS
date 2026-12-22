@@ -400,6 +400,7 @@ export async function fetchPlmParts(
   const params: Record<string, unknown> = {};
   if (filter?.q) params.q = filter.q;
   if (filter?.cleansingStatus) params.cleansingStatus = filter.cleansingStatus;
+  if (filter?.excludeProductTypes) params.excludeProductTypes = filter.excludeProductTypes;
   if (filter?.productType && filter.productType !== 'ALL') {
     params.productType = filter.productType;
   }

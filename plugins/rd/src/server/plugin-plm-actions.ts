@@ -96,6 +96,7 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
               await listParts(db, {
                 q: getQueryString(ctx, 'q'),
                 productType: getQueryString(ctx, 'productType'),
+                excludeProductTypes: getQueryString(ctx, 'excludeProductTypes'),
                 cleansingStatus: getQueryString(ctx, 'cleansingStatus'),
                 productGroup: getQueryString(ctx, 'productGroup'),
                 dataSource: getQueryString(ctx, 'dataSource') as any,

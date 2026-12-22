@@ -5,7 +5,7 @@ import { EbomLevel } from '../ui/EbomTree';
 import { PlmServerTable } from './PlmServerTable';
 import { Button, WorkbenchFacetedFilter, WorkbenchFacetFilterBar, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React, { useState } from 'react';
-import type { PlmBomEnrichedRow, PlmPart } from '../../shared/plm/index.js';
+import type { PlmBomEnrichedRow, PlmCleansingSummary, PlmPart } from '../../shared/plm/index.js';
 import { RD_PART_MASTER_EDIT_ROLES } from '../../shared/part-master/index.js';
 import { useWorkbenchRoleAccess } from '../access-control/AccessControlContext';
 import { formatBomCategoryLabel, getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
@@ -147,6 +147,7 @@ export function PlmEbomGridTable({
 export interface PlmPartsMasterTableProps {
   cleansingMode?: boolean;
   cleansing?: string[];
+  cleansingSummary?: PlmCleansingSummary;
   onCleansing?: (values: string[]) => void;
   hasActiveFilters?: boolean;
   onReset?: () => void;
@@ -173,7 +174,7 @@ export interface PlmPartsMasterTableProps {
 }
 
 export function PlmPartsMasterTable({
-  cleansingMode, cleansing = [], onCleansing, hasActiveFilters, onReset,
+  cleansingMode, cleansing = [], cleansingSummary, onCleansing, hasActiveFilters, onReset,
   searchQuery = '',
   onSearchChange,
   filters,
@@ -229,18 +230,40 @@ export function PlmPartsMasterTable({
       </button>
     </> },
     { key: 'spec', header: '规格', cell: p => {
-      const text = p.specNormalized || p.spec?.trim();
-      return text ? <div className="rd-cell-clamp-2" title={text}>{text}</div> : <span className="plm-muted rd-col-nowrap">未清洗</span>;
+      const approved = p.specNormalized || p.spec?.trim();
+      if (approved) return <div className="rd-cell-clamp-2" title={approved}>{approved}</div>;
+      const draftSpec = p.specDraft?.specNormalized?.trim();
+      if (draftSpec) {
+        return (
+          <div className="rd-cell-clamp-2" title={draftSpec}>
+            <StatusPill tone="quiet">草稿</StatusPill>{' '}
+            <span className="plm-muted">{draftSpec}</span>
+          </div>
+        );
+      }
+      return <span className="plm-muted rd-col-nowrap">未清洗</span>;
     } },
     { key: 'cleansing', header: '清洗状态', cell: p => {
       const label = p.cleansingStatus === 'approved' ? '已核准' : p.cleansingStatus === 'conflict' ? '有冲突'
         : p.cleansingStatus === 'pending_review' ? '待复核' : p.cleansingStatus === 'external_draft' ? '待核准' : '待清洗';
       const draft = p.specDraft;
+      const canBatchApprove = Boolean(
+        draft &&
+        (p.cleansingStatus === 'external_draft' || p.cleansingStatus === 'pending_review') &&
+        draft.confidence >= 0.95 &&
+        (draft.conflictsCount ?? 0) === 0,
+      );
+      const sourceCue = draft?.source === 'rule'
+        ? '规则解析'
+        : draft?.source && draft.source !== 'manual'
+          ? '官方目录'
+          : null;
       return canEditPartMaster ? <div className="rd-inline-actions" onClick={e => e.stopPropagation()}>
-        {draft && p.cleansingStatus === 'external_draft' && draft.confidence >= 0.95 &&
+        {canBatchApprove && draft &&
           <input type="checkbox" aria-label={'选择核准 ' + p.sap} checked={checked.includes(draft.id)}
             onChange={e => setChecked(e.target.checked ? [...checked,draft.id] : checked.filter(id => id !== draft.id))} />}
         <button type="button" className="rd-row-link" onClick={() => setReview([p])}>{label}</button>
+        {sourceCue && <span className="plm-muted" style={{ fontSize: 11 }}>{sourceCue}</span>}
       </div> : label;
     } },
     { key: 'productType', header: 'SAP 类型', cell: p => {
@@ -273,7 +296,14 @@ export function PlmPartsMasterTable({
           }}
           children={<>{filters}
             {cleansingMode && <WorkbenchFacetedFilter title="清洗状态" value={cleansing}
-              options={[{value:'pending',label:'待清洗'},{value:'review',label:'待核准'},{value:'approved',label:'已核准'}]}
+              options={[
+                {value:'review',label:'待审草稿'},
+                {value:'external_draft',label:'待核准'},
+                {value:'pending_review',label:'待复核'},
+                {value:'conflict',label:'有冲突'},
+                {value:'pending',label:'待清洗'},
+                {value:'approved',label:'已核准'},
+              ]}
               onChange={value => { setChecked([]); onCleansing?.(value); }} />}
           </>}
           actions={<>
@@ -289,6 +319,65 @@ export function PlmPartsMasterTable({
             {actions}
           </>}
         />
+        {cleansingMode && cleansingSummary && (() => {
+          const pct = cleansingSummary.cleansableTotal > 0
+            ? Math.round((cleansingSummary.approved / cleansingSummary.cleansableTotal) * 100)
+            : 0;
+          const selectChip = (status: string) => {
+            setChecked([]);
+            const active = cleansing.length === 1 && cleansing[0] === status;
+            onCleansing?.(active ? ['review', 'pending'] : [status]);
+          };
+          const chips: Array<{ key: string; label: string; count: number }> = [
+            { key: 'external_draft', label: '待核准', count: cleansingSummary.externalDraft },
+            { key: 'pending_review', label: '待复核', count: cleansingSummary.pendingReview },
+            { key: 'pending', label: '待清洗', count: cleansingSummary.pending },
+            { key: 'approved', label: '已核准', count: cleansingSummary.approved },
+            ...(cleansingSummary.conflict > 0
+              ? [{ key: 'conflict', label: '有冲突', count: cleansingSummary.conflict }]
+              : []),
+          ];
+          return (
+            <div
+              data-plm-cleansing-progress="true"
+              className="rd-inline-actions"
+              style={{ flexWrap: 'wrap', marginTop: 8, gap: 8, alignItems: 'center', fontSize: 12 }}
+            >
+              <span className="plm-muted">
+                清洗进度 {pct}% ({formatCount(cleansingSummary.approved)}/{formatCount(cleansingSummary.cleansableTotal)})
+              </span>
+              <span
+                aria-hidden="true"
+                style={{
+                  display: 'inline-block', width: 72, height: 6, borderRadius: 3,
+                  background: 'var(--sw-border)', overflow: 'hidden',
+                }}
+              >
+                <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: 'var(--sw-primary)' }} />
+              </span>
+              {chips.map(chip => {
+                const active = cleansing.length === 1 && cleansing[0] === chip.key;
+                return (
+                  <Button
+                    key={chip.key}
+                    size="sm"
+                    variant={active ? 'secondary' : 'outline'}
+                    data-plm-cleansing-chip={chip.key}
+                    aria-pressed={active}
+                    onClick={() => selectChip(chip.key)}
+                  >
+                    {chip.label} {formatCount(chip.count)}
+                  </Button>
+                );
+              })}
+              {cleansingSummary.excludedTotal > 0 && (
+                <span className="plm-muted" data-plm-cleansing-excluded="true">
+                  已排除非采购件 {formatCount(cleansingSummary.excludedTotal)}
+                </span>
+              )}
+            </div>
+          );
+        })()}
         {cleansingMode && <PartSpecBatchBar onChanged={() => { setChecked([]); onRetry(); }} />}
       </div>
 

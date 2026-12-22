@@ -1,12 +1,23 @@
 import { parseSapPartText } from '../parametric-lib/sap-part-auto-parser';
 import { catalogText, normalizeMpn, externalParameters } from '../part-selector/projection';
 import { PARAM_TEMPLATE_SEEDS } from '../parametric-lib/catalog-seed';
+import { NON_CLEANSABLE_PRODUCT_TYPES } from '../../shared/plm/parts';
 import { type CatalogItem, type Parameter, parameter } from './providers/mapping';
+
+export { NON_CLEANSABLE_PRODUCT_TYPES };
+
+const MECH_CATEGORIES = new Set([
+  'fastener_mech',
+  'enclosure_machined',
+  'molded_plastic',
+  'packaging_aux',
+]);
+const FINISHED_OR_SERVICE_TYPES = new Set(['FERT', 'SERV']);
 
 export function extractLookupCandidate(partName: string, spec = '') {
   const name = catalogText(partName, 300);
   const parsed = parseSapPartText({ name, spec: catalogText(spec, 212) });
-  const mechanical = parsed.category_code === 'fastener_mech';
+  const mechanical = parsed.category_code != null && MECH_CATEGORIES.has(parsed.category_code);
   const tokens = name.match(/[A-Za-z0-9]+(?:[-._/+][A-Za-z0-9]+)*/g) ?? [];
   const model = parsed.mpn ?? tokens.find(t => t.length >= 4 && /[A-Za-z]/.test(t) && /\d/.test(t)
     && !(parsed.category_code === 'capacitor_mlcc' && /^(?:\d{3}[JKM]|\d{4}-.+|\d+(?:\.\d+)?[pnum]F-.+)$/i.test(t))
@@ -19,7 +30,12 @@ export function extractLookupCandidate(partName: string, spec = '') {
 type Candidate = ReturnType<typeof extractLookupCandidate>;
 export function ruleProposal(candidate: Candidate, productType: string): CatalogItem | undefined {
   const { parsed, mechanical, mpn } = candidate;
-  if ((!parsed.params.length && !mpn) || (mechanical && productType !== '9006')) return;
+  const pt = (productType ?? '').trim().toUpperCase();
+  if (mechanical) {
+    if (!parsed.params.length || FINISHED_OR_SERVICE_TYPES.has(pt)) return;
+  } else if (!parsed.params.length && !mpn) {
+    return;
+  }
   const parameters_json = parsed.params.map(p => ({
     ...parameter(p.param_key, p.raw_display_value), unit: p.unit, siBaseValue: p.numeric_base_value,
   }));

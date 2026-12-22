@@ -4,15 +4,19 @@ import { runPgSelect } from '../sap-plm-service';
 import { activeBom } from '../plm-optimization/inventory';
 import { code, fail, readPart, type Actor } from '../plm-media/common';
 import { normalizeMpn } from '../part-selector/projection';
-import { evaluate, extractLookupCandidate, ruleProposal } from './candidates';
+import { evaluate, extractLookupCandidate, NON_CLEANSABLE_PRODUCT_TYPES, ruleProposal } from './candidates';
 import { insertDraft, partHash } from './specs';
+import { invalidatePartFacets } from '../plm/parts-facet-cache';
 import type { Catalog } from './lookup';
 import { CatalogRateLimit } from '../plm-media/https';
 
+export { NON_CLEANSABLE_PRODUCT_TYPES };
+
 const offset = z.number().int().nonnegative().safe().default(0);
 const parseInput = z.object({
-  scope: z.enum(['t1_cbb_electronic','active_bom_electronic','all_electronic','sap_codes']),
+  scope: z.enum(['all_cleansable','t1_cbb_electronic','active_bom_electronic','all_electronic','sap_codes']),
   sap_codes: z.array(code).min(1).max(5000).optional(),
+  product_types: z.array(z.string().trim().min(1).max(32)).min(1).max(32).optional(),
   mode: z.enum(['dry_run','apply']).default('dry_run'),
   offset, limit: z.number().int().min(1).max(500).default(100),
 }).strict().refine(input => (input.scope === 'sap_codes') === !!input.sap_codes);
@@ -23,13 +27,26 @@ const partFields = 'p.sap_code,p.name,p.spec,p.product_type,p.lifecycle,p.eng_lo
 export async function partSpecsBatchParse(db: Database, actor: Actor, body: unknown) {
   const input = parseInput.parse(body);
   const apply = input.mode === 'apply';
-  const minimum = input.scope === 't1_cbb_electronic' ? 2 : input.scope === 'active_bom_electronic' ? 1 : 0;
-  const filter = input.sap_codes ? 'p.sap_code=ANY($3::text[])' : "p.product_type='9005'" +
-    (minimum ? ` AND p.sap_code IN (SELECT component FROM (${activeBom}) b
-      GROUP BY component HAVING count(DISTINCT bom_key) >= $3)` : '');
-  const bind = [input.limit, input.offset, ...(input.sap_codes ? [input.sap_codes] : minimum ? [minimum] : [])];
+  let filter: string;
+  let bind: unknown[];
+  if (input.sap_codes) {
+    filter = 'p.sap_code=ANY($3::text[])';
+    bind = [input.limit, input.offset, input.sap_codes];
+  } else if (input.scope === 'all_cleansable') {
+    const excluded = [...NON_CLEANSABLE_PRODUCT_TYPES];
+    const ptUpper = input.product_types?.map(t => t.trim().toUpperCase());
+    filter = `${available} AND UPPER(COALESCE(p.product_type,'')) <> ALL($3::text[])` +
+      (ptUpper?.length ? ` AND UPPER(COALESCE(p.product_type,'')) = ANY($4::text[])` : '');
+    bind = [input.limit, input.offset, excluded, ...(ptUpper?.length ? [ptUpper] : [])];
+  } else {
+    const minimum = input.scope === 't1_cbb_electronic' ? 2 : input.scope === 'active_bom_electronic' ? 1 : 0;
+    filter = "p.product_type='9005'" +
+      (minimum ? ` AND p.sap_code IN (SELECT component FROM (${activeBom}) b
+        GROUP BY component HAVING count(DISTINCT bom_key) >= $3)` : '');
+    bind = [input.limit, input.offset, ...(minimum ? [minimum] : [])];
+  }
 
-  return db.sequelize.transaction(async (tx: unknown) => {
+  const out = await db.sequelize.transaction(async (tx: unknown) => {
     const rows = await runPgSelect(db, `SELECT ${partFields} FROM rd_plm_parts p
       WHERE ${filter} ORDER BY p.sap_code LIMIT $1 OFFSET $2 ${apply ? 'FOR UPDATE' : ''}`, bind, tx);
     // Read revisions after taking the same ordered part locks as the approval path.
@@ -62,6 +79,8 @@ export async function partSpecsBatchParse(db: Database, actor: Actor, body: unkn
     return { scanned: rows.length, matched, written, skippedApproved, samples,
       duplicateMpnGroups: [...counts.values()].filter(n => n > 1).length };
   });
+  if (out.written > 0) invalidatePartFacets(db);
+  return out;
 }
 
 let running = false;

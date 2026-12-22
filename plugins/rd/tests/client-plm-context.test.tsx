@@ -8,7 +8,7 @@ import { useWorkbenchRouter } from '../src/client/components/useWorkbenchRouter'
 import { PlmBaselineDiffDrawer } from '../src/client/plm/PlmBaselineDiffDrawer';
 import { PlmView } from '../src/client/plm/PlmView';
 import * as api from '../src/client/plm/plmApi';
-import type { PlmBaselineDiffResponse, PlmBomBaseline, PlmBomResponse, PlmPart } from '../src/shared/plm';
+import { NON_CLEANSABLE_PRODUCT_TYPES, type PlmBaselineDiffResponse, type PlmBomBaseline, type PlmBomResponse, type PlmPart } from '../src/shared/plm';
 import type { CompanyPart } from '../src/shared/part-selector';
 
 const selector = vi.hoisted(() => ({ search: vi.fn(), detail: vi.fn() }));
@@ -459,14 +459,25 @@ describe('part detail history', () => {
       productType: 'ROH,FERT', page: 1,
     })));
     fireEvent.click(screen.getByRole('tab', { name: '规格清洗' }));
+    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
+      cleansingStatus: 'review,pending',
+      excludeProductTypes: NON_CLEANSABLE_PRODUCT_TYPES.join(','),
+      page: 1,
+    })));
     fireEvent.click(await screen.findByRole('button', { name: /清洗状态/ }));
     fireEvent.click(screen.getByRole('option', { name: '待核准' }));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith(expect.objectContaining({
-      cleansingStatus: 'pending,review', page: 1,
+      cleansingStatus: 'review,pending,external_draft',
+      excludeProductTypes: NON_CLEANSABLE_PRODUCT_TYPES.join(','),
+      page: 1,
     })));
     fireEvent.click(screen.getByRole('button', { name: '重置' }));
-    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith({ page: 1, pageSize: 50 }));
+    await waitFor(() => expect(api.fetchPlmParts).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 50,
+      excludeProductTypes: NON_CLEANSABLE_PRODUCT_TYPES.join(','),
+    }));
   });
 
   it('restores ledger query, type, page and scroll without fetching again', async () => {

@@ -237,7 +237,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
     group: 'mechanical',
     params: [
       { key: 'material', label: '基材牌号', type: 'enum', options: ['6061 铝合金', '7075 铝合金', 'SUS304 不锈钢', 'SUS316 不锈钢', '黄铜 H59', '钛合金 TC4'], required: true },
-      { key: 'surface_finish', label: '表面处理', type: 'enum', options: ['本色阳极氧化', '黑色阳极氧化', '喷砂硬质氧化', '化学镀镍', '钝化/本色'] },
+      { key: 'surface_finish', label: '表面处理', type: 'enum', options: ['本色阳极氧化', '黑色阳极氧化', '喷砂硬质氧化', '喷砂', '电泳', '化学镀镍', '钝化/本色'] },
       { key: 'tolerance_mm', label: '关键加工公差', type: 'number_si', unit: 'mm', units: ['mm'] },
       { key: 'length_mm', label: '外形主尺寸', type: 'number_si', unit: 'mm', units: ['mm'] },
     ],
@@ -247,7 +247,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
     name: '注塑/密封件',
     group: 'mechanical',
     params: [
-      { key: 'material', label: '塑胶/弹性体材料', type: 'enum', options: ['PC+ABS', 'PA66+GF30', 'POM 赛钢', '硅胶/LSR', 'TPU 护套', '氟橡胶 FKM'], required: true },
+      { key: 'material', label: '塑胶/弹性体材料', type: 'enum', options: ['PC+ABS', 'PA66+GF30', 'POM 赛钢', '硅胶/LSR', 'TPU 护套', '氟橡胶 FKM', '泡棉'], required: true },
       { key: 'flame_rating', label: '阻燃等级', type: 'enum', options: ['UL94 V-0', 'UL94 V-2', 'UL94 HB'] },
       { key: 'shore_hardness', label: '邵氏硬度', type: 'text' },
       { key: 'color', label: '外观色号', type: 'text' },
@@ -258,10 +258,10 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
     name: '紧固件/螺钉',
     group: 'mechanical',
     params: [
-      { key: 'thread_spec', label: '螺纹规格', type: 'enum', options: ['M1.4', 'M1.6', 'M2', 'M2.5', 'M3', 'M4', 'M5', 'M6', 'M8'], required: true },
+      { key: 'thread_spec', label: '螺纹规格', type: 'enum', options: ['M1.4', 'M1.6', 'M2', 'M2.5', 'M3', 'M4', 'M5', 'M6', 'M8', 'M10', 'M12'], required: true },
       { key: 'length_mm', label: '公称长度', type: 'number_si', unit: 'mm', units: ['mm'], required: true },
-      { key: 'material', label: '材质/表面', type: 'enum', options: ['SUS304 不锈钢', 'SUS316 不锈钢', '碳钢镀锌', '碳钢发黑', '黄铜', '尼龙'] },
-      { key: 'head_type', label: '头型/形式', type: 'enum', options: ['盘头十字', '沉头十字', '内六角圆柱头', '滚花手拧', '铜柱/螺母'] },
+      { key: 'material', label: '材质/表面', type: 'enum', options: ['SUS304 不锈钢', 'SUS316 不锈钢', '碳钢镀锌', '碳钢发黑', '碳钢', '黄铜', '尼龙', '铝合金'] },
+      { key: 'head_type', label: '头型/形式', type: 'enum', options: ['盘头十字', '沉头十字', '内六角圆柱头', '滚花手拧', '铜柱/螺母', '垫圈'] },
     ],
   },
   {
