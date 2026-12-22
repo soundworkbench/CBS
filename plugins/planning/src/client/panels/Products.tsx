@@ -1,14 +1,14 @@
 import {
-  WorkbenchPageHeader, StatusPill, EmptyState, Select, DetailDrawer,
-  HierarchyTreeTable, type HierarchyTreeColumn, type HierarchyTreeNode,
+  CollectionView, WorkbenchPageHeader, StatusPill, EmptyState, Select,
+  type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
+  type CollectionSortOption, type HierarchyTreeColumn, type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
-import React, { useState } from 'react';
-import { DataTableToolbar, RouteTabs } from '../ui/page';
-import { useColumns } from '../ui/ledger';
+import React, { useMemo, useState } from 'react';
+import { RouteTabs } from '../ui/page';
 import { PlanningStatus } from '../ui/status';
 import { Card } from '../ui/cards';
 import { CbbTable } from '../ui/list';
-import { CATALOG_LINES, type ResolvedProduct } from '../../shared/legacy/catalog-version';
+import { CATALOG_LINES, CATALOG_MATURITIES, type ResolvedProduct } from '../../shared/legacy/catalog-version';
 import type { Catalog } from '../../shared/panels';
 import { DataState, useData } from '../api';
 import { planningPath } from '../../shared/workbench';
@@ -16,24 +16,32 @@ import { planningPath } from '../../shared/workbench';
 import { ProductWorkbenchLink } from './ProductVersions';
 
 const catalogPath = planningPath + '/products/catalog';
-const match = (value: string | null | undefined, query: string) => value?.toLocaleLowerCase().includes(query);
+const PRODUCT_NODE_PREFIX = 'product:';
+const toProductNodeId = (productId: string) => PRODUCT_NODE_PREFIX + productId;
 
-type CatalogNodeData =
-  | { kind: 'line' | 'family' | 'series' }
-  | { kind: 'product'; product: ResolvedProduct };
+type CatalogGroupNodeData = {
+  kind: 'line' | 'family' | 'series';
+  id: string;
+};
 
-function ProductDetails({ product, family, series, close }: {
-  product: ResolvedProduct; family?: string; series?: string; close(): void;
+type CatalogProductRecord = {
+  kind: 'product';
+  id: string;
+  product: ResolvedProduct;
+  familyCode: string;
+  familyName: string;
+  seriesId: string | null;
+  seriesLabel?: string;
+  seriesSearchName: string;
+};
+
+type CatalogNodeData = CatalogGroupNodeData | CatalogProductRecord;
+
+function ProductDetailBody({ product, family, series }: {
+  product: ResolvedProduct; family?: string; series?: string;
 }) {
   const load = useData('productReference', { key: product.id, code: product.code ?? '' });
-  return <DetailDrawer open onOpenChange={(open) => { if (!open) close(); }}
-    title={product.name}
-    code={product.code || product.id}
-    status={product.status ? <PlanningStatus value={product.status} /> : undefined}
-    fullDetailHref={product.code ? '/plm/biz/products/' + encodeURIComponent(product.code) : undefined}
-    fullDetailLabel="查看产品详情"
-    closeLabel="关闭型号详情"
-    size="md">
+  return <>
     <dl className="plan-fields">
       <dt>型号编码</dt><dd>{product.code || '—'}</dd>
       <dt>目录编号</dt><dd>{product.id}</dd>
@@ -65,92 +73,293 @@ function ProductDetails({ product, family, series, close }: {
     {product.counterparts?.length ? <ul>{product.counterparts.map(({ id, company, model, strength, position, status }) =>
       <li key={id}><strong>{company || '—'} · {model || '—'}</strong><br />{[strength, position, status].filter(Boolean).join(' · ') || '—'}</li>)}</ul>
       : <p className="plan-muted">—</p>}
-  </DetailDrawer>;
+  </>;
 }
+
+const isActiveNode = <T extends { change?: string | null }>(item: T) => item.change !== 'removed';
+
+const productSearchText = (item: CatalogNodeData) => {
+  if (item.kind !== 'product') return '';
+  const { product, familyCode, familyName, seriesSearchName } = item;
+  return [product.name, product.code, product.id, familyName, familyCode, seriesSearchName].filter(Boolean).join(' ');
+};
 
 function CatalogTree({ data, initial, label }: {
   data: NonNullable<Catalog>; initial: string; label: string;
 }) {
-  const [selection, select] = useState(initial);
-  const [query, setQuery] = useState('');
-  const [resetKey, setResetKey] = useState(0);
-  const { visible, toggle } = useColumns([
-    { key: 'name', label: '产品名称', locked: true }, { key: 'code', label: '型号编码' },
-    { key: 'status', label: '状态' }, { key: 'maturity', label: '成熟度' },
-  ]);
-  const shown = <T extends { change: string | null }>(item: T) => item.change !== 'removed';
-  const selected = data.products.find((item) => item.id === selection && shown(item));
-  const needle = query.trim().toLocaleLowerCase();
-  const products = data.products.filter((item) => shown(item) &&
-    (match(item.name, needle) || match(item.code, needle) || match(item.id, needle)));
-  const series = data.series.filter(shown);
-  const families = data.families.filter((family) => shown(family) &&
-    (!needle || match(family.name, needle) || products.some(({ family: key }) => key === family.code)));
+  const [search, setSearch] = useState('');
+  const [filterValues, setFilterValues] = useState<CollectionFilterValues>({});
 
-  const productNode = (item: ResolvedProduct): HierarchyTreeNode<CatalogNodeData> => ({
-    id: item.id,
-    title: item.name,
-    data: { kind: 'product', product: item },
-    diffStatus: item.change === 'added' || item.change === 'changed' ? item.change : undefined,
+  const { productRecords, productByNodeId, validFamilies, treeNodes } = useMemo(() => {
+    const activeFamilies = data.families.filter(isActiveNode);
+    const activeSeries = data.series.filter(isActiveNode);
+    const activeProducts = data.products.filter(isActiveNode);
+    const seriesByFamily = new Map<string, typeof activeSeries>();
+    for (const group of activeSeries) {
+      const list = seriesByFamily.get(group.family) ?? [];
+      list.push(group);
+      seriesByFamily.set(group.family, list);
+    }
+
+    const records: CatalogProductRecord[] = [];
+    const byNodeId = new Map<string, CatalogProductRecord>();
+    const familiesWithProducts: typeof activeFamilies = [];
+    const familyNodes: HierarchyTreeNode<CatalogNodeData>[] = [];
+
+    const toProductTreeNode = (record: CatalogProductRecord): HierarchyTreeNode<CatalogNodeData> => ({
+      id: record.id,
+      title: record.product.name,
+      data: record,
+      diffStatus: record.product.change === 'added' || record.product.change === 'changed'
+        ? record.product.change
+        : undefined,
+    });
+
+    for (const family of activeFamilies) {
+      const familyItems = activeProducts.filter((item) => item.family === family.code);
+      if (!familyItems.length) continue;
+
+      const familySeries = seriesByFamily.get(family.code) ?? [];
+      const familySeriesIds = new Set(familySeries.map(({ id }) => id));
+      const seriesChildren: HierarchyTreeNode<CatalogNodeData>[] = [];
+
+      const createRecord = (product: ResolvedProduct, seriesLabel?: string): CatalogProductRecord => {
+        const record: CatalogProductRecord = {
+          kind: 'product',
+          id: toProductNodeId(product.id),
+          product,
+          familyCode: family.code,
+          familyName: family.name,
+          seriesId: seriesLabel ? product.series : null,
+          seriesLabel,
+          seriesSearchName: seriesLabel ?? '未分系列',
+        };
+        records.push(record);
+        byNodeId.set(record.id, record);
+        return record;
+      };
+
+      for (const group of familySeries) {
+        const groupProducts = familyItems.filter((item) => item.series === group.id);
+        if (!groupProducts.length) continue;
+        const seriesNodeId = 'series:' + group.id;
+        seriesChildren.push({
+          id: seriesNodeId,
+          title: group.name,
+          data: { kind: 'series', id: seriesNodeId },
+          children: groupProducts.map((product) => toProductTreeNode(createRecord(product, group.name))),
+        });
+      }
+
+      const directProducts = familyItems.filter((item) => !item.series || !familySeriesIds.has(item.series));
+      if (directProducts.length) {
+        const directNodeId = 'direct:' + family.code;
+        seriesChildren.push({
+          id: directNodeId,
+          title: '未分系列',
+          data: { kind: 'series', id: directNodeId },
+          children: directProducts.map((product) => toProductTreeNode(createRecord(product))),
+        });
+      }
+
+      if (!seriesChildren.length) continue;
+      familiesWithProducts.push(family);
+      const familyNodeId = 'family:' + family.code;
+      familyNodes.push({
+        id: familyNodeId,
+        title: family.name,
+        data: { kind: 'family', id: familyNodeId },
+        children: seriesChildren,
+      });
+    }
+
+    const lineNodeId = 'line:' + label;
+    const roots: HierarchyTreeNode<CatalogNodeData>[] = familyNodes.length ? [{
+      id: lineNodeId,
+      title: label + '产品线',
+      data: { kind: 'line', id: lineNodeId },
+      children: familyNodes,
+    }] : [];
+
+    return {
+      productRecords: records,
+      productByNodeId: byNodeId,
+      validFamilies: familiesWithProducts,
+      treeNodes: roots,
+    };
+  }, [data, label]);
+
+  const [activeId, setActiveId] = useState<string | null>(() => {
+    if (!initial) return null;
+    const candidate = toProductNodeId(initial);
+    return productByNodeId.has(candidate) ? candidate : null;
   });
 
-  const treeNodes: HierarchyTreeNode<CatalogNodeData>[] = families.length ? [{
-    id: 'line',
-    title: label + '产品线',
-    data: { kind: 'line' },
-    children: families.map((family) => {
-      const familyItems = products.filter((item) => item.family === family.code);
-      const groups = series.filter((item) => item.family === family.code);
-      const grouped = groups.map((group) => ({
-        id: 'series:' + group.id, name: group.name,
-        items: familyItems.filter(({ series: id }) => id === group.id),
-      })).filter(({ name, items }) => !needle || items.length > 0 || match(name, needle));
-      const direct = familyItems.filter((item) => !groups.some(({ id }) => id === item.series));
-      if (direct.length) grouped.push({ id: 'direct:' + family.code, name: '未分系列', items: direct });
-      return {
-        id: 'family:' + family.code,
-        title: family.name,
-        data: { kind: 'family' as const },
-        children: grouped.map((group) => ({
-          id: group.id,
-          title: group.name,
-          data: { kind: 'series' as const },
-          children: group.items.map(productNode),
-        })),
-      };
-    }),
-  }] : [];
+  const handleActiveIdChange = (nextId: string | null) => {
+    if (nextId === null) {
+      setActiveId(null);
+      return;
+    }
+    if (productByNodeId.has(nextId)) {
+      setActiveId(nextId);
+    }
+  };
 
-  const allTreeColumns: HierarchyTreeColumn<CatalogNodeData>[] = [
-    { key: 'code', label: '型号编码', render: (node) => node.kind === 'product' ? (node.product.code || '—') : '' },
-    { key: 'status', label: '状态', render: (node) => node.kind === 'product' ? <PlanningStatus value={node.product.status} /> : null },
-    { key: 'maturity', label: '成熟度', render: (node) => node.kind === 'product' ? <PlanningStatus value={node.product.maturity} /> : null },
-  ];
-  const treeColumns = allTreeColumns.filter((col) => visible(col.key));
+  const filters = useMemo<CollectionFilterDef<CatalogNodeData>[]>(() => {
+    const statusOptions = [...new Set(productRecords.map((item) => item.product.status).filter(Boolean))]
+      .map((value) => ({ value, label: value }));
+    const presentMaturities = new Set(productRecords.map((item) => item.product.maturity).filter((value): value is NonNullable<typeof value> => Boolean(value)));
+    const orderedMaturities = [
+      ...CATALOG_MATURITIES.filter((value) => presentMaturities.has(value)),
+      ...[...presentMaturities].filter((value) => !(CATALOG_MATURITIES as readonly string[]).includes(value)),
+    ];
+    const maturityOptions = orderedMaturities.map((value) => ({ value, label: value }));
 
-  return <>
-    <DataTableToolbar label="筛选型号" value={query} onChange={value => { setQuery(value); setResetKey(k => k + 1); }} placeholder="筛选型号名称或编号"
-      summary={`${families.length} 个产品类 · ${products.length} 个型号`}>
-      {toggle}
-    </DataTableToolbar>
-    <section className="plan-catalog" aria-label="产品树">
-      {!families.length ? <EmptyState title="没有符合条件的型号。" /> :
-        <HierarchyTreeTable
-          key={resetKey}
-          aria-label="产品树"
-          firstColumnLabel="产品名称"
-          nodes={treeNodes}
-          columns={treeColumns}
-          showCounts
-          showModeToggle
-          selectedId={selection || null}
-          onSelect={(node) => { if (node.data.kind === 'product') select(node.data.product.id); }}
-        />}
-    </section>
-    {selected && <ProductDetails key={selected.id} product={selected} close={() => select('')}
-      family={data.families.find(({ code }) => code === selected.family)?.name}
-      series={data.series.find(({ id }) => id === selected.series)?.name} />}
-  </>;
+    return [
+      {
+        key: 'family',
+        label: '产品类',
+        pinned: true,
+        options: validFamilies.map((family) => ({ value: family.code, label: family.name })),
+        getValue: (item) => item.kind === 'product' ? item.familyCode : undefined,
+      },
+      {
+        key: 'status',
+        label: '状态',
+        pinned: true,
+        options: statusOptions,
+        getValue: (item) => item.kind === 'product' ? item.product.status : undefined,
+      },
+      {
+        key: 'maturity',
+        label: '成熟度',
+        pinned: true,
+        options: maturityOptions,
+        getValue: (item) => item.kind === 'product' ? item.product.maturity : undefined,
+      },
+    ];
+  }, [productRecords, validFamilies]);
+
+  const columns = useMemo<CollectionColumnOption<CatalogNodeData>[]>(() => [
+    {
+      key: 'name',
+      label: '产品名称',
+      primary: true,
+      locked: true,
+      render: (item) => item.kind === 'product' ? item.product.name : '—',
+    },
+    {
+      key: 'code',
+      label: '型号编码',
+      render: (item) => item.kind === 'product' ? (item.product.code || '—') : '',
+    },
+    {
+      key: 'status',
+      label: '状态',
+      render: (item) => item.kind === 'product' ? <PlanningStatus value={item.product.status} /> : null,
+    },
+    {
+      key: 'maturity',
+      label: '成熟度',
+      render: (item) => item.kind === 'product' ? <PlanningStatus value={item.product.maturity} /> : null,
+    },
+  ], []);
+
+  const treeColumns = useMemo<HierarchyTreeColumn<CatalogNodeData>[]>(() => [
+    {
+      key: 'code',
+      label: '型号编码',
+      render: (item) => item.kind === 'product' ? (item.product.code || '—') : '',
+    },
+    {
+      key: 'status',
+      label: '状态',
+      render: (item) => item.kind === 'product' ? <PlanningStatus value={item.product.status} /> : null,
+    },
+    {
+      key: 'maturity',
+      label: '成熟度',
+      render: (item) => item.kind === 'product' ? <PlanningStatus value={item.product.maturity} /> : null,
+    },
+  ], []);
+
+  const sortOptions = useMemo<CollectionSortOption<CatalogNodeData>[]>(() => [
+    { key: 'name', label: '产品名称', getValue: (item) => item.kind === 'product' ? item.product.name : undefined },
+    { key: 'code', label: '型号编码', getValue: (item) => item.kind === 'product' ? item.product.code : undefined },
+    { key: 'status', label: '状态', getValue: (item) => item.kind === 'product' ? item.product.status : undefined },
+    { key: 'maturity', label: '成熟度', getValue: (item) => item.kind === 'product' ? item.product.maturity : undefined },
+  ], []);
+
+  const hasQuery = search.trim().length > 0 || Object.values(filterValues).some((selected) => selected.length > 0);
+  const { matchedProductCount, matchedFamilyCount } = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const familyFilter = filterValues.family ?? [];
+    const statusFilter = filterValues.status ?? [];
+    const maturityFilter = filterValues.maturity ?? [];
+    const matchedFamilies = new Set<string>();
+    let count = 0;
+
+    for (const item of productRecords) {
+      if (query && !productSearchText(item).toLowerCase().includes(query)) continue;
+      if (familyFilter.length && !familyFilter.includes(item.familyCode)) continue;
+      if (statusFilter.length && (!item.product.status || !statusFilter.includes(item.product.status))) continue;
+      if (maturityFilter.length && (!item.product.maturity || !maturityFilter.includes(item.product.maturity))) continue;
+      count += 1;
+      matchedFamilies.add(item.familyCode);
+    }
+
+    return { matchedProductCount: count, matchedFamilyCount: matchedFamilies.size };
+  }, [productRecords, search, filterValues]);
+
+  const summaryText = hasQuery
+    ? `已匹配 ${matchedProductCount} / 共 ${productRecords.length} 个型号 · ${matchedFamilyCount} / ${validFamilies.length} 个产品类`
+    : `共 ${validFamilies.length} 个产品类 · ${productRecords.length} 个型号`;
+
+  return <section className="plan-catalog" aria-label="产品树">
+    <CollectionView<CatalogNodeData>
+      label="产品树"
+      items={productRecords}
+      getItemId={(item) => item.id}
+      searchable
+      searchPlaceholder="筛选型号名称、编码或产品类/系列"
+      getSearchText={productSearchText}
+      search={search}
+      onSearchChange={setSearch}
+      filters={filters}
+      filterValues={filterValues}
+      onFilterValuesChange={setFilterValues}
+      sortOptions={sortOptions}
+      columns={columns}
+      modes={['tree', 'list']}
+      defaultDisplayMode="tree"
+      tree={{
+        firstColumnLabel: '产品名称',
+        nodes: treeNodes,
+        columns: treeColumns,
+        showCounts: true,
+      }}
+      activeId={activeId}
+      onActiveIdChange={handleActiveIdChange}
+      getDetailProps={(item) => {
+        if (item.kind !== 'product') return { title: '' };
+        const { product } = item;
+        return {
+          title: product.name,
+          code: product.code || product.id,
+          status: product.status ? <PlanningStatus value={product.status} /> : undefined,
+          fullDetailHref: product.code ? '/plm/biz/products/' + encodeURIComponent(product.code) : undefined,
+          fullDetailLabel: '查看产品详情',
+          closeLabel: '关闭型号详情',
+          size: 'md',
+        };
+      }}
+      renderDetail={(item) => item.kind === 'product'
+        ? <ProductDetailBody key={item.product.id} product={item.product} family={item.familyName} series={item.seriesLabel} />
+        : null}
+      emptyTitle="该产品线暂无有效型号。"
+      footer={<div className="plan-catalog-summary" role="status" aria-live="polite">{summaryText}</div>}
+    />
+  </section>;
 }
 
 function CbbPanel({ initial }: { initial: string }) {
