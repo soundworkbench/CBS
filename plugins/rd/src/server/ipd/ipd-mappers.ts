@@ -1,3 +1,4 @@
+import { criterionPrompt } from './node-criteria';
 import { isReleaseReview } from './release-bom';
 import { weeklyFromRow } from '../weekly';
 import {
@@ -117,6 +118,23 @@ export function normalizeIpdNodeStatus(raw: unknown): IpdNodeStatus {
   return 'not_started';
 }
 
+export function completionRates(rows: Record<string, unknown>[]) {
+  let total = 0, effective = 0, done = 0, effectiveDone = 0;
+  for (const row of rows) {
+    if (row.archived || row.deleted_at || row.is_summary || parseJsonObject(row.raw_json)?.isSummary) continue;
+    total++;
+    const status = normalizeIpdNodeStatus(row.status);
+    if (status === 'done') done++;
+    if (row.is_tailored_out || status === 'skipped') continue;
+    effective++;
+    if (status === 'done') effectiveDone++;
+  }
+  return {
+    totalCompletionRate: total ? Math.round(done * 100 / total) : 0,
+    effectiveCompletionRate: effective ? Math.round(effectiveDone * 100 / effective) : 0,
+  };
+}
+
 export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNodeRecord {
   const rawMeta = parseJsonObject<Record<string, unknown>>(row.raw_json);
   const parentNodeKey =
@@ -149,8 +167,8 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     nodeKey: String(row.node_key ?? ''),
     code: String(row.code ?? ''),
     name: String(row.name ?? ''),
-    stageKey: (row.stage_key as IpdWorkflowNodeRecord['stageKey']) ?? 'charter',
-    stageLabel: String(row.stage_label ?? ''),
+    stageKey: row.node_key === 'node_1_13' ? 'charter' : (row.stage_key as IpdWorkflowNodeRecord['stageKey']) ?? 'charter',
+    stageLabel: row.node_key === 'node_1_13' ? '立项' : String(row.stage_label ?? ''),
     laneKey: (row.lane_key as IpdWorkflowNodeRecord['laneKey']) ?? 'eng',
     nodeType: row.node_type === 'gate' ? 'gate' : 'activity',
     status: normalizeIpdNodeStatus(row.status),
@@ -171,7 +189,7 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     progressDone: Number(row.progress_done ?? 0),
     progressTotal: Number(row.progress_total ?? 0),
     lockVersion: Number(row.lock_version ?? 1),
-    preReviewStage: (rawMeta?.preReviewStage as IpdPreReviewStage | undefined) ?? null,
+    preReviewStage: row.node_key === 'node_1_13' ? '立项' : (rawMeta?.preReviewStage as IpdPreReviewStage | undefined) ?? null,
     autoRules: extractNodeAutoRules(row),
     ...(parentNodeKey !== null ? { parentNodeKey } : {}),
     ...(isSummary ? { isSummary: true } : {}),
@@ -232,7 +250,7 @@ export function mapCriterionRow(row: Record<string, unknown>): IpdPreReviewCrite
     projectWorkItemId: String(row.project_work_item_id ?? ''),
     nodeKey: String(row.node_key ?? ''),
     itemKey: String(row.item_key ?? ''),
-    stage: row.stage as IpdPreReviewStage,
+    stage: row.node_key === 'node_1_13' ? '立项' : row.stage as IpdPreReviewStage,
     sortOrder: Number(row.sort_order ?? 0),
     title: String(row.title ?? ''),
     isVeto: Boolean(row.is_veto),
@@ -240,7 +258,7 @@ export function mapCriterionRow(row: Record<string, unknown>): IpdPreReviewCrite
     autoRule: (row.auto_rule as IpdAutoCheckRule | null) ?? null,
     crossStageRef: typeof row.cross_stage_ref === 'string' ? row.cross_stage_ref : null,
     relatedDocs: parseJsonArray<string>(row.related_docs_json),
-    criteriaPrompt: String(row.criteria_prompt ?? ''),
+    criteriaPrompt: criterionPrompt(row.node_key, row.item_key, row.sort_order, row.criteria_prompt),
     verdict: (row.verdict as IpdPreReviewVerdict) ?? 'pending',
     isChecked: Boolean(row.is_checked),
     checkedByRole: typeof row.checked_by_role === 'string' ? row.checked_by_role : null,

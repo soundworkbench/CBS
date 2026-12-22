@@ -3,7 +3,7 @@ import { deliverableMime } from '../../shared/ipd/deliverableFiles';
 import { verificationFields } from '../../shared/ipd/deliverableProgress';
 import { attachFile, fileInput, filesByDeliverable, removeFile, type DeliverableAttachment } from './deliverable-attachments';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
-import { assertReviewEditable, latestRound } from './formal-review-state';
+import { assertReviewEditable, assertUpstreamReviews, latestRound } from './formal-review-state';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import type { IpdActor } from '../../shared/ipd/index';
@@ -21,7 +21,7 @@ import {
   toPlainRow,
 } from './ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from './ipd-mappers';
-import { projectTemplateKey, resolveNodeDeliverables, supportsLocalDeliverables } from './node-deliverables';
+import { projectTemplateKey, resolveNodeDeliverables, slotName, supportsLocalDeliverables } from './node-deliverables';
 
 export type AgentDeliverableStatus = (typeof deliverableStatuses)[number];
 export type ReviewVerdictSuggestion = 'ready' | 'conditional_pass' | 'veto_blocked';
@@ -49,6 +49,7 @@ export interface NodeReviewFindingDto {
   projectId: string;
   nodeKey: string;
   runId: string;
+  status: string | null;
   verdictSuggestion: ReviewVerdictSuggestion;
   summaryMarkdown: string;
   findings: Record<string, unknown>[];
@@ -163,6 +164,7 @@ function mapReviewFindingRow(row: Record<string, unknown>): NodeReviewFindingDto
     projectId: String(row.project_id ?? ''),
     nodeKey: String(row.node_key ?? ''),
     runId: String(row.run_id ?? ''),
+    status: typeof row.status === 'string' ? row.status : null,
     verdictSuggestion: normalizeVerdictSuggestion(row.verdict_suggestion),
     summaryMarkdown: String(row.summary_markdown ?? ''),
     findings: rawFindings,
@@ -362,6 +364,9 @@ export async function saveNodeDeliverableContent(
       : input.file
         ? (input.status ?? 'draft')
         : (input.status ?? normalizeDeliverableStatus(current.status ?? 'draft'));
+    if (status === 'submitted' || status === 'verified') {
+      await assertUpstreamReviews(db, input.projectId, input, transaction);
+    }
     const patch: Record<string, unknown> = verificationFields(status);
     if (manageFiles) {
       patch.bound_by_user_id = userId;
@@ -383,7 +388,7 @@ export async function saveNodeDeliverableContent(
         throw new IpdServiceError('VERSION_CONFLICT', 409, '记录版本不符，请刷新后再提交');
       }
       const preset = resolveNodeDeliverables(projectTemplateKey(project), node, []).deliverables
-        .find(item => item.deliverableName === input.deliverableName);
+        .find(item => slotName(item.deliverableName) === slotName(input.deliverableName ?? ''));
       if (input.file && !preset) throw new IpdServiceError('DELIVERABLE_NOT_FOUND', 404, '未找到预设交付件');
       try {
         savedRow = toPlainRow(
@@ -534,6 +539,7 @@ export async function triggerNodeAgentEvent(
         },
       });
     } else {
+      await assertUpstreamReviews(db, input.projectId, input, transaction);
       await appendAgentEvent(db, transaction, input.projectId, input.nodeKey, {
         event_type: 'review_requested',
         payload_json: {

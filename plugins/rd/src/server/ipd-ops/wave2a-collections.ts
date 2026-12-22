@@ -227,6 +227,8 @@ export const rdIpdRisksCollection = defineCollection({
   fields: [
     ...softDeleteFields(),
     ...workItemTrackingFields(),
+    { name: 'owner_role', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '责任角色' } },
+    { name: 'verification_node', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '验证节点' } },
     { name: 'probability', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '发生概率' } },
     { name: 'impact', type: 'string', allowNull: true, interface: 'input', uiSchema: { title: '影响程度' } },
     { name: 'linked_task_id', type: 'bigInt', allowNull: true, interface: 'integer', uiSchema: { title: '处置任务', readOnly: true } },
@@ -479,6 +481,8 @@ export const IPD_OPS_WAVE2A_DDL_STATEMENTS: readonly string[] = [
   `DO $$ BEGIN IF to_regclass('rd_ipd_tasks') IS NOT NULL THEN
     CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_task_source_risk ON rd_ipd_tasks (source_risk_id);
   END IF; END $$`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_role" VARCHAR(80)`,
+  `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "verification_node" VARCHAR(120)`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "risk_type" VARCHAR(32)`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_user_id" VARCHAR(64)`,
   `ALTER TABLE IF EXISTS "rd_ipd_risks" ADD COLUMN IF NOT EXISTS "owner_department_name" VARCHAR(80)`,

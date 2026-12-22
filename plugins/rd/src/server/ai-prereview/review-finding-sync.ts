@@ -40,14 +40,19 @@ function normalizeFindingSeverity(raw: unknown): AiPrereviewFinding['severity'] 
   return 'info';
 }
 
+export function reviewSeverity(item: Record<string, unknown>) {
+  const severity = normalizeFindingSeverity(item.severity ?? item.priority ?? item.level);
+  return item.is_veto === true || item.isVeto === true ? 'veto' : severity;
+}
+
 function mapRawFindings(
   rawFindings: readonly Record<string, unknown>[],
   findingRowId: string,
   verdictSuggestion: 'ready' | 'conditional_pass' | 'veto_blocked',
 ): AiPrereviewFinding[] {
   return rawFindings.map((item, idx) => {
-    const severity = normalizeFindingSeverity(item.severity);
-    const isVeto = severity === 'veto' || item.is_veto === true || item.isVeto === true;
+    const severity = reviewSeverity(item);
+    const isVeto = severity === 'veto';
     const domain = sanitizeSingleTilde(redactFreeTextPii(String(item.domain ?? item.discipline ?? '综合评审').trim()));
     const titleCore = sanitizeSingleTilde(
       redactFreeTextPii(String(item.title ?? item.description ?? item.reason ?? `质询项 #${idx + 1}`).trim()),

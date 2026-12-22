@@ -539,8 +539,8 @@ export async function handleMcpProtocolRequest(
         return;
       }
 
-      if (err instanceof McpServiceError &&
-          ['NODE_NOT_FOUND', 'DELIVERABLE_NOT_FOUND', 'VERSION_CONFLICT'].includes(err.code)) {
+      if ((err instanceof IpdServiceError && err.code === 'UPSTREAM_REVIEW_REQUIRED') ||
+          (err instanceof McpServiceError && ['NODE_NOT_FOUND', 'DELIVERABLE_NOT_FOUND', 'VERSION_CONFLICT'].includes(err.code))) {
         sendJsonRpcError(ctx, reqId, -32000, err.message, err.status, {
           code: err.code, status: 'error', toolName: tool.name,
         });

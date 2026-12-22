@@ -45,7 +45,7 @@ const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
   '项目经理',
 ]);
 
-function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string): {
+function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string, project: Record<string, unknown>): {
   userId: string;
   cleanRoles: Set<string>;
 } {
@@ -62,7 +62,16 @@ function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string):
       .map((r) => r.trim())
       .filter((r) => r && r !== 'root'),
   );
-  const allowed = Array.from(cleanRoles).some(
+  if (String(project.project_manager_user_id ?? '') === userId) cleanRoles.add('项目经理');
+  if (Array.isArray(project.project_members)) {
+    for (const member of project.project_members) {
+      if (String(member?.userId ?? member?.user_id ?? '') !== userId) continue;
+      const role = String(member.role ?? member.roleCode ?? '').trim();
+      if (role && role !== 'root') cleanRoles.add(role);
+    }
+  }
+  const managers = ['产线负责人', '产品线负责人', '研发经理', 'rd_line_owner', 'rd_pm', 'pdt_manager'];
+  const allowed = Array.from(cleanRoles).some(r => managers.includes(r)) || Array.from(cleanRoles).some(
     (r) => (nodeOwnerRole && r === nodeOwnerRole) || NODE_PRIVILEGED_ROLES.has(r),
   );
   if (!allowed) {
@@ -325,7 +334,7 @@ export async function updateWorkflowNode(
     }
     const { userId: actorUserId, cleanRoles } = synced
       ? { userId: actor.userId!, cleanRoles: new Set<string>() }
-      : assertAuthenticatedNodeUpdater(actor, String(node.owner_role ?? ''));
+      : assertAuthenticatedNodeUpdater(actor, String(node.owner_role ?? ''), project);
 
     if (input.idempotencyKey) {
       const existingAudit = await auditCol.model.findOne({

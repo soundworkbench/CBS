@@ -21,6 +21,18 @@ export function indexTemplateCriteria(criteria: IpdPreReviewCriterionTemplate[])
   });
   return (node: IpdTemplateNode) => {
     const key = byNode ? node.nodeKey : node.preReviewStage;
-    return key ? index.get(key) ?? [] : [];
+    const items = key ? index.get(key) ?? [] : [];
+    if (node.nodeKey !== 'node_1_13') return items;
+    return items.map(item => ({
+      ...item, criteriaPrompt: criterionPrompt(node.nodeKey, item.itemKey, item.sortOrder, item.criteriaPrompt),
+    }));
   };
+}
+
+export function criterionPrompt(nodeKey: unknown, itemKey: unknown, order: unknown, prompt: unknown) {
+  const text = String(prompt ?? '');
+  if (nodeKey !== 'node_1_13' || !(/(?:^|[_#.-])04$/.test(String(itemKey)) || Number(order) === 4)
+      || text.includes('跨境双轨')) return text;
+  return [text, '跨境双轨：分别列明境内与海外目标市场的需求、合规认证及验证依据，注明差异和不适用原因。']
+    .filter(Boolean).join('\n');
 }

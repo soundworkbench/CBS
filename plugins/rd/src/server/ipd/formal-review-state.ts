@@ -21,3 +21,28 @@ export async function assertReviewEditable(db: Database, projectId: string, node
     throw new IpdServiceError('FORMAL_REVIEW_LOCKED', 409, '请通过正式评审会签完成本轮流转');
   }
 }
+
+const mainReviews = ['node_1_13', 'node_2_17', 'node_3_22', 'node_4_17', 'node_5_24', 'node_6_15'];
+
+// A finalized Cn includes stage n. A submission within stage n only needs earlier stages.
+export async function assertUpstreamReviews(db: Database, projectId: string,
+  target: { nodeKey: string } | { slotKey: string }, transaction: unknown) {
+  const count = 'slotKey' in target
+    ? Number(/^C([1-6])(?!\d)/i.exec(target.slotKey.normalize('NFKC'))?.[1] ?? 0)
+    : Number(/^node_(\d+)_/.exec(target.nodeKey)?.[1] ?? 1) - 1;
+  if (count <= 0) return;
+  const required = mainReviews.slice(0, count);
+  const rows = await requireCollection(db, rounds).model.findAll({
+    where: { project_id: projectId, node_key: required }, order: [['round_no', 'DESC']], transaction,
+    attributes: ['node_key', 'round_no', 'status'],
+  });
+  const latest = new Map<string, unknown>();
+  for (const row of rows.map(toPlainRow)) {
+    const key = String(row.node_key);
+    if (!latest.has(key)) latest.set(key, row.status);
+  }
+  const missing = required.filter(key => latest.get(key) !== 'passed');
+  if (missing.length) {
+    throw new IpdServiceError('UPSTREAM_REVIEW_REQUIRED', 409, '缺少上游评审正式签批：' + missing.join('、'), { missing });
+  }
+}

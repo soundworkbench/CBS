@@ -116,6 +116,22 @@ function fixture() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('MCP coverage and access guard', () => {
+  it('refuses personal service calls and preserves the upstream conflict on the wire', async () => {
+    const { call, auth, tables } = fixture();
+    auth.mockResolvedValue(actor('admin'));
+    for (const name of ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit']) {
+      expect((await call(name)).status).toBe(403);
+    }
+    const input = { project_id: 'A', node_key: '2.1', deliverable_name: '方案', status: 'submitted' };
+    expect((await call('ipd_deliverable_upsert', input)).status).toBe(403);
+    tables.rd_projects[0].source = 'native';
+    tables.rd_workflow_nodes = [{ project_work_item_id: 'A', node_key: 'node_2_1' }];
+    auth.mockResolvedValue(actor('rd_ipd_agent'));
+    expect(await call('ipd_deliverable_upsert', input)).toMatchObject({
+      status: 409, body: { error: { message: '缺少上游评审正式签批：node_1_13' } },
+    });
+  });
+
   it('returns HTTP 200 for valid agent updates and preserves missing record and version errors', async () => {
     const { call, tables } = fixture();
     tables.rd_projects[0].source = 'native';

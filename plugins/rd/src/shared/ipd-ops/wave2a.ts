@@ -211,6 +211,8 @@ export interface IpdRiskRecord extends WritebackCapabilities {
   readonly linkedTaskId?: number | null;
   readonly linkedTaskCode?: string | null;
   mitigationPlan: string;
+  ownerRole?: string;
+  verificationNode?: string | null;
   ownerName: string;
   ownerDepartmentName?: string;
   ownerUserId?: string | null;
@@ -265,6 +267,8 @@ export const IpdRiskCreateSchema = z
     probability: z.enum(IPD_RISK_LEVELS).nullish(),
     impact: z.enum(IPD_RISK_LEVELS).nullish(),
     mitigationPlan: z.string().trim().max(4000).default(''),
+    ownerRole: z.string().trim().min(1).max(80).regex(/^[\p{L}\p{N}_-]+$/u).optional(),
+    verificationNode: z.string().trim().min(1).max(120).regex(/^[\p{L}\p{N}_.-]+$/u).nullish(),
     ownerUserId: PartialNullableString(64),
     ownerName: z.string().trim().max(80).optional(),
     ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
@@ -285,6 +289,8 @@ export const IpdRiskUpdateSchema = z
     probability: z.enum(IPD_RISK_LEVELS).nullish(),
     impact: z.enum(IPD_RISK_LEVELS).nullish(),
     mitigationPlan: z.string().trim().max(4000).optional(),
+    ownerRole: z.string().trim().min(1).max(80).regex(/^[\p{L}\p{N}_-]+$/u).optional(),
+    verificationNode: z.string().trim().min(1).max(120).regex(/^[\p{L}\p{N}_.-]+$/u).nullish(),
     ownerUserId: PartialNullableString(64),
     ownerName: z.string().trim().max(80).optional(),
     ownerDepartmentName: z.string().trim().min(1).max(80).optional(),
@@ -319,7 +325,7 @@ export interface IpdReviewFlowRecord {
   nodeKey: string;
   nodeCode: string;
   nodeName: string;
-  stage: IpdSixChineseStage;
+  stage: IpdSixChineseStage | '立项';
   rawStage: string;
   status: IpdReviewGateStatus;
   ownerRole: string;
@@ -353,7 +359,7 @@ export interface IpdReviewFlowRecord {
 }
 
 export interface IpdReviewFlowsListFilter {
-  stage?: IpdSixChineseStage | 'ALL';
+  stage?: IpdSixChineseStage | '立项' | 'ALL';
   status?: IpdReviewGateStatus | 'ALL';
   projectId?: string;
   approvalStatus?: IpdReviewApprovalStatus | 'ALL';
@@ -365,7 +371,7 @@ export interface IpdReviewFlowsListFilter {
 export interface IpdReviewFlowsListResponse {
   total: number;
   facets: {
-    byStage: Record<IpdSixChineseStage, number>;
+    byStage: Record<IpdSixChineseStage, number> & { 立项?: number };
     byStatus: Record<IpdReviewGateStatus, number>;
     byApprovalStatus: Record<IpdReviewApprovalStatus, number>;
     byVetoStatus: Record<IpdReviewVetoStatus, number>;

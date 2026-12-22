@@ -38,6 +38,9 @@ async function fixture(source = 'meegle') {
     ...scope, node_type: 'gate', status: 'in_progress', lock_version: 1, source,
     raw_json: { deliverables: ['方案', '附表'] }, local_edited_fields: ['note'],
   });
+  for (const node_key of ['node_1_13', 'node_2_17']) {
+    await model(rounds).create({ project_id: target.projectId, node_key, round_no: 1, status: 'passed' });
+  }
   for (const userId of ['8', '9', '10']) await model('rolesUsers').create({ userId, roleName: 'rd_member' });
   for (const item_key of ['v', 'r']) await model('rd_prereview_checklists').create({
     ...scope, item_key, title: '内部要素' + item_key, is_veto: item_key === 'v',
@@ -73,6 +76,22 @@ describe('正式评审', () => {
     await expect(updateWorkflowNode(db, { ...target, nodeKey: 'node_1_12', expectedLockVersion: 1, status: 'pre_review' }, owner))
       .rejects.toMatchObject({ code: 'PROJECT_READONLY_MEEGLE' });
     expect(mock._executedSqls).toEqual([]);
+  });
+
+  it('未通过上游正式评审或有 P0 待整改时禁止送审', async () => {
+    const { db, app, send, rows, model } = await fixture();
+    rows(rounds)[1].status = 'returned';
+    await expect(startFormalReview(db, input, owner, app)).rejects.toMatchObject({
+      status: 409, message: '缺少上游评审正式签批：node_2_17',
+    });
+    await expect(saveNodeDeliverableContent(db, { ...target, deliverableName: '方案', status: 'submitted' }, owner))
+      .rejects.toMatchObject({ code: 'UPSTREAM_REVIEW_REQUIRED' });
+    rows(rounds)[1].status = 'passed';
+    await model('rd_ipd_review_findings').create({
+      project_id: target.projectId, node_key: target.nodeKey, run_id: 'test', status: 'returned_for_fix',
+    });
+    await expect(startFormalReview(db, input, owner, app)).rejects.toMatchObject({ code: 'REVIEW_FIX_REQUIRED' });
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('按审核人发送一次通知，预审风险随轮次保存，禁止代签、重复签和跨项目访问', async () => {
@@ -114,7 +133,8 @@ describe('正式评审', () => {
     }
     vi.spyOn(model('rd_node_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit'));
     await expect(startFormalReview(db, input, owner, app)).rejects.toThrow('audit');
-    expect(rows(rounds)).toHaveLength(0);
+    expect(rows(rounds).filter(r => r.node_key === target.nodeKey)).toHaveLength(0);
+    expect(rows(rounds).map(r => r.status)).toEqual(['passed', 'passed']);
     expect(rows(signatures)).toHaveLength(0);
     expect(rows('rd_workflow_nodes')[0].lock_version).toBe(1);
     expect(send).not.toHaveBeenCalled();
@@ -129,7 +149,7 @@ describe('正式评审', () => {
     expect(rows('rd_workflow_nodes')[0].status).toBe('pre_review');
     const last = { ...reply, itemKey: 'r', verdict: 'na' };
     await expect(signFormalReview(db, last, first, async () => false)).rejects.toMatchObject({ status: 403 });
-    expect(rows(rounds)[0].status).toBe('pending');
+    expect(rows(rounds).find(r => r.node_key === target.nodeKey)?.status).toBe('pending');
     const failed = await signFormalReview(db, last, first);
     expect(failed.report).toMatchObject({ passed: false, vetoFailures: 1 });
     expect(failed.report?.elements[0]).toMatchObject({ verdict: 'fail', opinions: ['补充验证'] });
@@ -149,7 +169,7 @@ describe('正式评审', () => {
     expect(await getFormalReview(db, { ...target, roundNo: 1 }, owner)).toMatchObject({
       status: 'returned', snapshot: { prereview: { risk: true } }, report: { passed: false },
     });
-    expect(rows(rounds).map(r => r.status)).toEqual(['returned', 'passed']);
+    expect(rows(rounds).map(r => r.status)).toEqual(['passed', 'passed', 'returned', 'passed']);
     expect(new Set(send.mock.calls.map(([m]) => m.dedupeKey)).size).toBe(4);
     expect(rows('rd_node_audit_logs')).toHaveLength(8);
     expect(mock._executedSqls).toEqual([]);

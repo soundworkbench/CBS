@@ -9,7 +9,7 @@ import ecns from '../src/server/collections/rd_plm_ecns';
 import parts from '../src/server/collections/rd_plm_parts';
 import sapJobs from '../src/server/collections/rd_plm_sap_jobs';
 import { DRAFT_EBOM_COLLECTIONS } from '../src/server/draft-ebom/collections';
-import { rdIpdIssuesCollection, rdIpdRequirementsCollection } from '../src/server/ipd-ops/collections';
+import { rdIpdIssuesCollection, rdIpdRequirementsCollection, rdIpdRisksCollection } from '../src/server/ipd-ops/collections';
 import { createEcn, transitionEcn } from '../src/server/plm/ecn-service';
 import { TEST_MGMT_COLLECTIONS } from '../src/server/test-mgmt/collections';
 import { IPD_ADDITIVE_MIGRATION_SQL } from '../src/server/ipd/collections';
@@ -25,6 +25,9 @@ import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => value }));
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
+const agent = ['rd_ipd_agent'];
+const reviews = ['node_1_13', 'node_2_17', 'node_3_22', 'node_4_17', 'node_5_24', 'node_6_15'];
+const rounds = 'rd_ipd_formal_review_rounds';
 const node = { project_id: 'A', node_key: 'start' };
 const draft = { ...node, deliverable_name: '说明书', content_markdown: '初稿', status: 'draft' };
 const skill = {
@@ -43,7 +46,7 @@ function actor(roles: string[]) {
 async function setup() {
   const db = createSchemaEnforcingMockDb();
   for (const def of [rdMcpAuditLogsCollection, bomHeaders, bomRows, cadFiles, ecns, parts, sapJobs,
-    ...DRAFT_EBOM_COLLECTIONS, rdIpdIssuesCollection, rdIpdRequirementsCollection, ...TEST_MGMT_COLLECTIONS]) db.collection(def);
+    ...DRAFT_EBOM_COLLECTIONS, rdIpdIssuesCollection, rdIpdRequirementsCollection, rdIpdRisksCollection, ...TEST_MGMT_COLLECTIONS]) db.collection(def);
   const model = (name: string) => db.getCollection(name).model;
   for (const project of ['A', 'B']) {
     await model('rd_projects').create({
@@ -66,6 +69,131 @@ async function setup() {
 }
 
 describe('IPD 节点 MCP', () => {
+  it('limits personal keys to drafts even with governance roles', async () => {
+    const { call, rows } = await setup();
+    for (const role of ['rd_member', 'rd_pmo', 'admin', 'root']) {
+      const visible = listVisibleMcpToolsForContext(actor([role])).map(t => t.name);
+      for (const name of ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit']) {
+        expect(visible).not.toContain(name);
+        await expect(call(name, {}, [role])).rejects.toMatchObject({ status: 403 });
+      }
+      for (const status of ['pending', 'submitted', 'verified', 'blocked']) {
+        await expect(call('ipd_deliverable_upsert', { ...draft, status }, [role])).rejects.toMatchObject({ status: 403 });
+      }
+    }
+    expect(rows('rd_node_deliverables')).toHaveLength(0);
+    const name = 'ipd_deliverable_upsert';
+    const first = await call(name, { ...node, deliverable_name: draft.deliverable_name });
+    expect(first.status).toBe('draft');
+    await call(name, { ...draft, lock_version: 1, status: 'submitted' }, agent);
+    await expect(call(name, { ...node, deliverable_id: first.deliverable_id, lock_version: 2, content_markdown: '新稿' }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(rows('rd_node_deliverables')[0].status).toBe('submitted');
+  });
+
+  it('requires the latest human approvals for all preceding stages and for each finalized slot', async () => {
+    const { call, model, rows } = await setup();
+    for (const [index, key] of reviews.entries()) {
+      const slot = { ...context, slot_key: 'C' + (index + 1) };
+      const target = { ...draft, node_key: 'node_' + (index + 2) + '_1' };
+      await model('rd_workflow_nodes').create({ project_work_item_id: 'A', node_key: target.node_key });
+      await model(rounds).create({ project_id: 'B', node_key: key, status: 'passed', round_no: 1 });
+      await model(rounds).create({ project_id: 'A', node_key: key, status: 'pending', round_no: 1 });
+      const write = () => call('ipd_project_context_upsert', slot);
+      const submit = () => call('ipd_deliverable_upsert', { ...target, status: 'submitted', lock_version: 1 }, agent);
+      await call('ipd_deliverable_upsert', target);
+      const error = { status: 409, message: '缺少上游评审正式签批：' + key };
+      await expect(write()).rejects.toMatchObject(error);
+      await expect(submit()).rejects.toMatchObject(error);
+      expect(rows('rd_ipd_agent_events')).toHaveLength(index);
+      await model(rounds).create({ project_id: 'A', node_key: key, status: 'passed', round_no: 2 });
+      expect(await write()).toMatchObject({ version: 1 });
+      expect(await submit()).toMatchObject({ status: 'submitted' });
+    }
+    await model(rounds).create({ project_id: 'A', node_key: reviews[0], status: 'returned', round_no: 3 });
+    await expect(call('ipd_project_context_upsert', { ...context, slot_key: 'C6', version: 1 }))
+      .rejects.toMatchObject({ status: 409, details: { missing: [reviews[0]] } });
+  });
+
+  it('routes findings once per run without granting approval', async () => {
+    const { call, rows } = await setup();
+    const submit = (run_id: string, severity: string) => call('ipd_review_findings_submit', {
+      ...node, run_id, verdict_suggestion: 'ready', summary_markdown: '复核', findings: [{ severity }],
+    }, agent);
+    const blocked = await submit('one', 'P0');
+    expect(blocked.status).toBe('returned_for_fix');
+    expect((await submit('two', 'P1')).status).toBe('pending_ipmt_review');
+    expect(await submit('one', 'P1')).toEqual(blocked);
+    expect(rows('rd_ipd_review_findings').map(r => r.status)).toEqual(['returned_for_fix', 'pending_ipmt_review']);
+    expect(rows(rounds)).toHaveLength(0);
+  });
+
+  it('checks project roles and separates charter and effective progress', async () => {
+    const { call, model, rows } = await setup();
+    const ref = { project_work_item_id: 'A', node_key: 'node_1_13' };
+    await model('rd_workflow_nodes').create({ ...ref, stage_label: '概念', node_type: 'gate', status: 'done' });
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'crit_charter_04', sort_order: 4, criteria_prompt: '复核' });
+    const patch = { projectId: 'A', nodeKey: 'next', expectedLockVersion: 1, isTailoredOut: true };
+    await expect(call('ipd_node_update', patch)).rejects.toMatchObject({ status: 403 });
+    await expect(call('ipd_node_update', { ...patch, projectId: 'B' }, ['rd_line_owner'])).rejects.toMatchObject({ status: 403 });
+    expect((await call('ipd_node_update', patch, ['rd_line_owner'])).node.isTailoredOut).toBe(true);
+    const detail = await call('ipd_project_detail', { projectId: 'A' });
+    expect(detail.project).toMatchObject({ totalCompletionRate: 33, effectiveCompletionRate: 50 });
+    expect(detail.nodes[2]).toMatchObject({ stageLabel: '立项', stageKey: 'charter' });
+    const criteria = await call('ipd_review_criteria_get', { ...node, node_key: '1.13' });
+    expect(criteria.items[0].criteria_prompt).toContain('跨境双轨');
+    expect((await call('ipd_reviews_list', { projectId: 'A', stage: '立项' })).flows.items)
+      .toMatchObject([{ nodeKey: 'node_1_13', stage: '立项' }]);
+    rows('rd_projects')[0].project_members = [{ userId: '7', role: '项目经理' }];
+    expect((await call('ipd_node_update', { ...patch, expectedLockVersion: 2, isTailoredOut: false })).node.isTailoredOut)
+      .toBe(false);
+  });
+
+  it('keeps names out of risk responses and projects only scoped summaries', async () => {
+    const { call, model } = await setup();
+    const risk = { projectId: 'A', title: '延期', ownerRole: '采购工程师', verificationNode: 'node_2_17' };
+    await expect(call('ipd_risk_upsert', { ...risk, owner: 'test' })).rejects.toMatchObject({ code: 'ZERO_PII_VIOLATION' });
+    const saved = await call('ipd_risk_upsert', risk);
+    expect(saved).toMatchObject({ ...risk, ownerUserId: '7' });
+    expect(saved).not.toHaveProperty('owner');
+    expect(saved).not.toHaveProperty('ownerName');
+    const patch = { id: saved.id, lockVersion: 1, ownerRole: '项目经理', verificationNode: 'node_3_22' };
+    expect(await call('ipd_risk_upsert', patch)).toMatchObject({ ...patch, lockVersion: 2 });
+    const list = await call('ipd_risks_list', { projectId: 'A' });
+    expect(list.items[0]).toMatchObject({ ...patch, lockVersion: 2 });
+    expect(list.items[0]).not.toHaveProperty('ownerName');
+    for (const project_id of ['A', 'B']) {
+      await model('rd_ipd_requirements').create({
+        project_id, req_code: 'req-' + project_id, title: '需求 ' + project_id, owner_name: '隐去', description: '隐去',
+        external_work_item_id: project_id,
+      });
+    }
+    await model('rd_ipd_risks').create({ project_id: 'B', title: '隐去', risk_code: 'R-B', external_work_item_id: 'B' });
+    const pack = await call('ipd_node_task_pack_get', node, ['admin']);
+    expect(pack.risks).toMatchObject([{ title: risk.title, verification_node: patch.verificationNode }]);
+    expect(pack.requirements).toMatchObject([{ req_code: 'req-A', title: '需求 A' }]);
+    expect(JSON.stringify([pack.risks, pack.requirements])).not.toMatch(/隐去|owner|description/);
+  });
+
+  it('matches normalized slots and exposes only active shell attachments', async () => {
+    const { db, call, rows } = await setup();
+    rows('rd_workflow_nodes')[0].raw_json = { deliverables: ['说明 书', '说明书'], dv: [{ n: '说明　书' }] };
+    const saved = await call('ipd_deliverable_upsert', draft);
+    const id = '00000000-0000-4000-8000-000000000001';
+    Object.assign(rows('rd_node_deliverables')[0], { active_attachment_ids: [id], artifact_url: '/private/report' });
+    const files = db.collection({ name: 'sw_attachments', fields:
+      ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'deleted_at', 'created_at', 'storage_path']
+        .map(name => ({ name, type: 'string' })) }).model;
+    for (const file of [id, '00000000-0000-4000-8000-000000000002']) {
+      await files.create({ id: file, entity_id: String(saved.deliverable_id), filename: '报告.pdf', entity_type: 'node_deliverable',
+        visibility: 'domain', domain: 'rd_deliverables', deleted_at: null, storage_path: '/private/report' });
+    }
+    const list = await call('ipd_deliverables_list', node);
+    expect(list).toMatchObject({ total: 1, items: [{ attachments: [{ id, download_path: '/api/workbenchShell:attachmentsGet?id=' + id }] }] });
+    expect(JSON.stringify(list)).not.toContain('/private/');
+    expect((await call('ipd_node_task_pack_get', node)).deliverables).toEqual(list.items);
+  });
+
   it.each(['1.13', '4.10.2'])('uses the same node for %s and its canonical key across the agent tools', async number => {
     const { call, model } = await setup();
     const node_key = 'node_' + number.replaceAll('.', '_');
@@ -73,9 +201,12 @@ describe('IPD 节点 MCP', () => {
     await model('rd_workflow_nodes').create(ref);
     await model('rd_prereview_checklists').create({ ...ref, item_key: 'check', title: '核验', sort_order: 1 });
     const input = { project_id: 'A', node_key: number };
+    for (const key of reviews.slice(0, Number(number[0]) - 1)) {
+      await model(rounds).create({ project_id: 'A', node_key: key, round_no: 1, status: 'passed' });
+    }
     await call('ipd_node_skill_upsert', { ...skill, node_key: number }, ['rd_pmo']);
     expect(await call('ipd_node_skills_list', { node_key: number })).toMatchObject({ items: [{ node_key }] });
-    const doc = await call('ipd_deliverable_upsert', { ...draft, ...input, status: 'submitted' });
+    const doc = await call('ipd_deliverable_upsert', { ...draft, ...input, status: 'submitted' }, agent);
     expect(doc.node_key).toBe(node_key);
     expect(await call('ipd_deliverables_list', input)).toMatchObject({ items: [doc] });
     expect(await call('ipd_review_criteria_get', input)).toMatchObject({ items: [{ title: '核验' }] });
@@ -83,11 +214,11 @@ describe('IPD 节点 MCP', () => {
       node_key, deliverables: [doc], node_skills: [{ node_key }], review_criteria: [{ title: '核验' }],
     });
     const review = { ...input, run_id: 'run', verdict_suggestion: 'ready', summary_markdown: '完成', findings: [] };
-    const saved = await call('ipd_review_findings_submit', review);
+    const saved = await call('ipd_review_findings_submit', review, agent);
     expect(saved.node_key).toBe(node_key);
-    expect(await call('ipd_review_findings_submit', { ...review, node_key })).toEqual(saved);
-    await call('ipd_deliverable_upsert', { ...draft, status: 'submitted' });
-    expect(await call('ipd_events_poll', input)).toMatchObject({ items: [{ node_key }] });
+    expect(await call('ipd_review_findings_submit', { ...review, node_key }, agent)).toEqual(saved);
+    await call('ipd_deliverable_upsert', { ...draft, status: 'submitted' }, agent);
+    expect(await call('ipd_events_poll', input, agent)).toMatchObject({ items: [{ node_key }] });
     await expect(call('ipd_node_task_pack_get', { ...input, node_key: '1.13x' }))
       .rejects.toMatchObject({ status: 404, code: 'NODE_NOT_FOUND' });
   });
@@ -159,13 +290,13 @@ describe('IPD 节点 MCP', () => {
     const input = { ...node, run_id: 'run-1', verdict_suggestion: 'veto_blocked', summary_markdown: '需复核',
       findings: [{ criterion_id: criteria.items[0].criterion_id, reason: '缺少记录' }] };
     const name = 'ipd_review_findings_submit';
-    const saved = await call(name, input);
+    const saved = await call(name, input, agent);
     expect(saved).toMatchObject(input);
-    expect(await call(name, { ...input, summary_markdown: '重放' })).toEqual(saved);
+    expect(await call(name, { ...input, summary_markdown: '重放' }, agent)).toEqual(saved);
     expect(rows('rd_ipd_review_findings')).toHaveLength(1);
-    await expect(call(name, { ...input, content_markdown: '改写' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-    await expect(call(name, { ...input, status: 'blocked' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-    await expect(call(name, { ...input, project_id: 'B' })).rejects.toMatchObject({ status: 403 });
+    await expect(call(name, { ...input, content_markdown: '改写' }, agent)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(name, { ...input, status: 'blocked' }, agent)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(name, { ...input, project_id: 'B' }, agent)).rejects.toMatchObject({ status: 403 });
     await expect(call(name, input, ['readonly'])).rejects.toMatchObject({ code: 'FORBIDDEN_WRITE_ROLE' });
     expect(rows('rd_node_deliverables')[0].content_markdown).toBe(before[0][0].content_markdown);
     expect(rows('rd_workflow_nodes')[0].status).toBe(before[1][0].status);
@@ -176,26 +307,26 @@ describe('IPD 节点 MCP', () => {
     const { call, model, rows } = await setup();
     const poll = 'ipd_events_poll';
     const ack = 'ipd_event_ack';
-    await call('ipd_deliverable_upsert', { ...draft, status: 'submitted' });
+    await call('ipd_deliverable_upsert', { ...draft, status: 'submitted' }, agent);
     for (const project_id of ['B', 'A', 'A']) {
       await model('rd_ipd_agent_events').create({ ...node, project_id, event_type: 'gate_decided',
         payload_json: { decision: 'approve' }, created_at: new Date(), acked_at: null });
     }
     const [first, foreign, second, third] = rows('rd_ipd_agent_events');
-    const page = await call(poll, { limit: 1 });
+    const page = await call(poll, { limit: 1 }, agent);
     expect(page).toMatchObject({ items: [{ event_id: first.id }], next_cursor: first.id });
-    expect(await call(poll, { since_cursor: page.next_cursor })).toMatchObject({
+    expect(await call(poll, { since_cursor: page.next_cursor }, agent)).toMatchObject({
       items: [{ event_id: second.id }, { event_id: third.id }], next_cursor: third.id,
     });
-    expect(await call(poll, { event_types: ['gate_decided'], project_id: 'A' }, ['admin']))
+    expect(await call(poll, { event_types: ['gate_decided'], project_id: 'A' }, ['admin', ...agent]))
       .toMatchObject({ items: [{ event_id: second.id }, { event_id: third.id }] });
-    await expect(call(poll, { project_id: 'B' })).rejects.toMatchObject({ status: 403 });
-    await expect(call(ack, { event_id: foreign.id })).rejects.toMatchObject({ status: 403 });
-    const saved = await call(ack, { event_id: second.id, ack_summary: '已处理' });
+    await expect(call(poll, { project_id: 'B' }, agent)).rejects.toMatchObject({ status: 403 });
+    await expect(call(ack, { event_id: foreign.id }, agent)).rejects.toMatchObject({ status: 403 });
+    const saved = await call(ack, { event_id: second.id, ack_summary: '已处理' }, agent);
     expect(saved).toMatchObject({ ack_summary: '已处理', acked_at: expect.any(Date) });
-    expect(await call(ack, { event_id: second.id, ack_summary: '重放' })).toEqual(saved);
-    expect((await call(poll, { event_types: ['gate_decided'] })).items).toMatchObject([{ event_id: third.id }]);
-    expect(await call(poll, { since_cursor: third.id })).toEqual({ next_cursor: third.id, items: [] });
+    expect(await call(ack, { event_id: second.id, ack_summary: '重放' }, agent)).toEqual(saved);
+    expect((await call(poll, { event_types: ['gate_decided'] }, agent)).items).toMatchObject([{ event_id: third.id }]);
+    expect(await call(poll, { since_cursor: third.id }, agent)).toEqual({ next_cursor: third.id, items: [] });
   });
 
   it('selects only authorized material fields, even if the storage driver returns extra prices', async () => {
@@ -329,9 +460,9 @@ describe('IPD 节点 MCP', () => {
     expect(rows('rd_ipd_agent_events')).toHaveLength(0);
     const submit = { ...node, deliverable_id: saved.deliverable_id, lock_version: 1, status: 'submitted',
       artifact_url: 'https://example.invalid/doc' };
-    const submitted = await call('ipd_deliverable_upsert', submit);
+    const submitted = await call('ipd_deliverable_upsert', submit, agent);
     expect(submitted).toMatchObject({ ...submit, lock_version: 2, content_markdown: '初稿', ai_draft_meta: { revision: 2 } });
-    await expect(call('ipd_deliverable_upsert', submit)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
+    await expect(call('ipd_deliverable_upsert', submit, agent)).rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
     await expect(call('ipd_deliverable_upsert', draft)).rejects.toMatchObject({ status: 409 });
     expect(await call('ipd_deliverables_list', node)).toEqual({ total: 1, items: [submitted] });
     expect(rows('rd_ipd_agent_events')).toMatchObject([{
@@ -344,7 +475,7 @@ describe('IPD 节点 MCP', () => {
     const { model, call, rows } = await setup();
     const event = vi.spyOn(model('rd_ipd_agent_events'), 'create');
     const audit = vi.spyOn(model('rd_mcp_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit failed'));
-    await expect(call('ipd_deliverable_upsert', { ...draft, status: 'submitted' })).rejects.toThrow('audit failed');
+    await expect(call('ipd_deliverable_upsert', { ...draft, status: 'submitted' }, agent)).rejects.toThrow('audit failed');
     expect(event.mock.calls[0][1]).toMatchObject({ transaction: expect.anything() });
     expect(event.mock.calls[0][1]).toEqual(audit.mock.calls[0][1]);
     expect(rows('rd_node_deliverables')).toHaveLength(0);
@@ -399,9 +530,9 @@ describe('IPD 节点 MCP', () => {
     }
     const saved = await call('ipd_deliverable_upsert', draft);
     await expect(call('ipd_deliverable_upsert', { ...node, node_key: 'next', deliverable_id: saved.deliverable_id,
-      lock_version: 1, status: 'submitted' })).rejects.toMatchObject({ status: 404 });
+      lock_version: 1, status: 'submitted' }, agent)).rejects.toMatchObject({ status: 404 });
     vi.spyOn(model('rd_node_deliverables'), 'update').mockResolvedValueOnce([0]);
-    await expect(call('ipd_deliverable_upsert', { ...draft, lock_version: 1, status: 'submitted' }))
+    await expect(call('ipd_deliverable_upsert', { ...draft, lock_version: 1, status: 'submitted' }, agent))
       .rejects.toMatchObject({ code: 'VERSION_CONFLICT' });
     expect(rows('rd_ipd_agent_events')).toHaveLength(0);
   });
@@ -431,12 +562,12 @@ describe('IPD 节点 MCP', () => {
       ],
     };
 
-    const saved = await call('ipd_review_findings_submit', input);
+    const saved = await call('ipd_review_findings_submit', input, agent);
     expect(saved.node_key).toBe('node_3_10');
     expect(rows('rd_ai_prereview_runs')).toHaveLength(1);
 
     // Idempotent replay must not duplicate rd_ai_prereview_runs
-    await call('ipd_review_findings_submit', input);
+    await call('ipd_review_findings_submit', input, agent);
     expect(rows('rd_ai_prereview_runs')).toHaveLength(1);
 
     const actions = createAiPrereviewActions(db as unknown as Database);

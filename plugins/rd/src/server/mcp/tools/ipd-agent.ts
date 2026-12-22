@@ -1,4 +1,8 @@
-import { assertReviewEditable } from '../../ipd/formal-review-state';
+import { attachmentId, upload } from '../../../../../workbench-shell/src/shared/attachments';
+import { filesByDeliverable, type DeliverableAttachment } from '../../ipd/deliverable-attachments';
+import { scanZeroPiiStrict } from '../../pii-guard';
+import { redactFreeTextPii } from '../../ai-prereview/errors';
+import { assertReviewEditable, assertUpstreamReviews } from '../../ipd/formal-review-state';
 import { verificationFields } from '../../../shared/ipd/deliverableProgress';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
@@ -7,11 +11,11 @@ import { agentEvents, appendAgentEvent } from '../../ipd/agent-events';
 import { buildLockTxOpts, isUniqueConstraintError, requireCollection, toPlainRow } from '../../ipd/ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from '../../ipd/ipd-mappers';
 import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
-import { indexTemplateCriteria } from '../../ipd/node-criteria';
+import { criterionPrompt, indexTemplateCriteria } from '../../ipd/node-criteria';
 import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
-import { syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
+import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
-import { MCP_ADMIN_GOVERNANCE_ROLES, McpServiceError } from '../types';
+import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, McpServiceError } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
 
 const documents = 'rd_node_deliverables';
@@ -68,17 +72,31 @@ async function list(db: Database, table: string, where: Row, order = 'id') {
   return rows.map(toPlainRow);
 }
 
-function documentView(row: Row) {
+// Only active files resolved by the server can produce a shell download path.
+export class DeliverableDownload {
+  readonly download_path: string;
+  constructor(readonly id: string, readonly filename: string) {
+    this.download_path = '/api/workbenchShell:attachmentsGet?id=' + encodeURIComponent(id);
+  }
+}
+
+function documentView(row: Row, files: DeliverableAttachment[] = []) {
+  const attachments = files.flatMap(({ id, filename }) =>
+    attachmentId.safeParse({ id }).success && upload.shape.filename.safeParse(filename).success
+      ? [new DeliverableDownload(id, filename)] : []);
+  const url = typeof row.artifact_url === 'string' && /^https?:\/\/\S+$/i.test(row.artifact_url)
+    ? row.artifact_url : null;
   return {
     deliverable_id: row.id, project_id: row.project_work_item_id, node_key: row.node_key,
     deliverable_name: row.deliverable_name, status: row.status, lock_version: row.lock_version,
-    content_markdown: row.content_markdown, artifact_url: row.artifact_url, ai_draft_meta: row.ai_draft_meta,
+    content_markdown: row.content_markdown, artifact_url: url, attachments, ai_draft_meta: row.ai_draft_meta,
     is_required: row.is_required, last_verified_status: row.last_verified_status,
   };
 }
 
 async function listDocuments(db: Database, project: Row, nodes: Row[], project_id: string, node_key?: string) {
   const rows = await list(db, documents, nodeWhere(project_id, node_key));
+  const files = await filesByDeliverable(db, rows);
   const byNode = new Map<unknown, Row[]>();
   for (const row of rows) {
     const group = byNode.get(row.node_key) ?? [];
@@ -89,7 +107,7 @@ async function listDocuments(db: Database, project: Row, nodes: Row[], project_i
   return nodes.flatMap(node => {
     const saved = byNode.get(node.node_key) ?? [];
     const { deliverables } = resolveNodeDeliverables(template, node, saved.map(mapDeliverableRow));
-    const items = saved.map(documentView);
+    const items = saved.map(row => documentView(row, files.get(String(row.id))));
     for (const item of deliverables) {
       if (item.id == null) items.push(documentView({
         project_work_item_id: project_id, node_key: node.node_key, deliverable_name: item.deliverableName,
@@ -106,7 +124,7 @@ function conflict(): never {
 
 // Only context slots may use the locked row's version when the caller omits it.
 async function save(db: Database, table: string, key: Row, patch: Row, expected: number | undefined,
-  transaction: unknown, onCreate: Row = {}): Promise<Row> {
+  transaction: unknown, onCreate: Row = {}, draftOnly = false): Promise<Row> {
   const model = requireCollection(db, table).model;
   const column = table === documents ? 'lock_version' : 'version';
   const matches = await model.findAll({ where: key, limit: 2, ...buildLockTxOpts(transaction) });
@@ -125,6 +143,9 @@ async function save(db: Database, table: string, key: Row, patch: Row, expected:
   const revision = Number(current[column]);
   if (!Number.isInteger(revision) || revision < 1 || revision >= 2147483647) conflict();
   if (expected === undefined ? table !== contexts : expected !== revision) conflict();
+  if (draftOnly && current.status && !['pending', 'draft'].includes(String(current.status))) {
+    throw new McpServiceError('DRAFT_ONLY', 403, '个人密钥不可改写已提审的交付件');
+  }
   const values = { ...patch, [column]: revision + 1 };
   const [updated] = await model.update(values, {
     where: { ...key, id: current.id, [column]: revision }, transaction,
@@ -145,7 +166,8 @@ async function reviewCriteria(db: Database, projectId: string, nodeKey: string, 
       cross_stage_ref, sort_order }) => ({
       criterion_id: id ?? item_key, criterion_type: is_veto ? 'veto' : 'review',
       is_checked: Boolean(is_checked), verdict: verdict ?? 'pending', checked_at: checked_at ?? null,
-      item_key, title, stage, is_veto, check_mode, auto_rule, criteria_prompt, related_docs_json, cross_stage_ref, sort_order,
+      item_key, title, stage: nodeKey === 'node_1_13' ? '立项' : stage, is_veto, check_mode, auto_rule,
+      criteria_prompt: criterionPrompt(nodeKey, item_key, sort_order, criteria_prompt), related_docs_json, cross_stage_ref, sort_order,
     }));
   }
   const template = await loadIpdTemplate(db, templateKey);
@@ -160,21 +182,46 @@ async function reviewCriteria(db: Database, projectId: string, nodeKey: string, 
   }));
 }
 
+function summaryText(raw: unknown) {
+  if (typeof raw !== 'string') return '';
+  const value = redactFreeTextPii(raw);
+  return scanZeroPiiStrict(value).length ? '[已脱敏]' : value;
+}
+
+async function summaries(db: Database, project_id: string, table: 'rd_ipd_risks' | 'rd_ipd_requirements') {
+  const risk = table === 'rd_ipd_risks';
+  const fields = risk ? ['risk_code', 'risk_level', 'verification_node', 'deleted_at'] : ['req_code', 'req_layer', 'priority'];
+  const rows = await requireCollection(db, table).model.findAll({
+    where: { project_id }, attributes: ['id', 'project_id', 'title', 'status', ...fields], order: [['id', 'ASC']],
+  });
+  return rows.map(toPlainRow).filter(row => row.project_id === project_id && !row.deleted_at).map(row => ({
+    id: row.id, title: summaryText(row.title), status: summaryText(row.status),
+    ...(risk ? {
+      risk_code: summaryText(row.risk_code), risk_level: summaryText(row.risk_level),
+      verification_node: summaryText(row.verification_node),
+    } : {
+      req_code: summaryText(row.req_code), req_layer: summaryText(row.req_layer), priority: summaryText(row.priority),
+    }),
+  }));
+}
+
 async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
   const project = await projectRow(db, project_id);
   const nodes = await nodeRows(db, project_id, node_key);
   const flow_template_code = projectTemplateKey(project);
-  const [project_context, review_criteria, node_skills, deliverables] = await Promise.all([
+  const [project_context, review_criteria, node_skills, deliverables, risks, requirements] = await Promise.all([
     list(db, contexts, { project_id }),
     reviewCriteria(db, project_id, node_key, flow_template_code),
     flow_template_code ? list(db, skills, { flow_template_code, node_key }) : [],
     listDocuments(db, project, nodes, project_id, node_key),
+    summaries(db, project_id, 'rd_ipd_risks'),
+    summaries(db, project_id, 'rd_ipd_requirements'),
   ]);
   const draft = node_skills.find(row => row.skill_kind === 'draft');
   return {
     project_summary: { project_id, name: project.name, stage: project.stage, status: project.status,
       line_name: project.line_name, flow_template_code },
-    node_key, project_context, review_criteria, node_skills, deliverables,
+    node_key, project_context, review_criteria, node_skills, deliverables, risks, requirements,
     skill_markdown: draft?.skill_markdown ?? null, template_markdown: draft?.template_markdown ?? null,
   };
 }
@@ -196,7 +243,7 @@ export const ipdReviewEventTools = [
 
   writeTool({
     name: 'ipd_review_findings_submit', description: '按项目、节点和运行编号保存独立质询单，重放返回首次记录。',
-    targetEntity: findingsTable, invalidateNamespaces: ['ipd'],
+    allowedRoles: [IPD_AGENT_ROLE], targetEntity: findingsTable, invalidateNamespaces: ['ipd'],
   }, z.strictObject({
     ...nodeSchema.shape, run_id: text, verdict_suggestion: z.enum(['ready', 'conditional_pass', 'veto_blocked']),
     summary_markdown: markdown.trim().min(1), findings: z.array(z.record(z.string(), z.json())).max(500),
@@ -208,8 +255,10 @@ export const ipdReviewEventTools = [
     const key = { project_id, node_key, run_id };
     const prior = await model.findOne({ where: key, transaction });
     const createdAt = new Date();
+    const blocked = findings.some(item => reviewSeverity(item) === 'veto');
+    const status = blocked ? 'returned_for_fix' : 'pending_ipmt_review';
     const stored = prior ?? await model.create({
-      ...key, verdict_suggestion, summary_markdown, findings_json: findings,
+      ...key, status, verdict_suggestion, summary_markdown, findings_json: findings,
       created_by: auth.userId, created_at: createdAt,
     }, { transaction });
     const row = toPlainRow(stored);
@@ -219,7 +268,7 @@ export const ipdReviewEventTools = [
         projectId: project_id,
         nodeKey: node_key,
         runId: run_id,
-        verdictSuggestion: verdict_suggestion,
+        verdictSuggestion: blocked ? 'veto_blocked' : verdict_suggestion,
         summaryMarkdown: summary_markdown,
         findings,
         findingRowId: row.id,
@@ -228,13 +277,13 @@ export const ipdReviewEventTools = [
         createdAt,
       });
     }
-    return result({ ...key, id: row.id, verdict_suggestion: row.verdict_suggestion,
+    return result({ ...key, id: row.id, status: row.status, verdict_suggestion: row.verdict_suggestion,
       summary_markdown: row.summary_markdown, findings: row.findings_json, created_at: row.created_at });
   }),
 
   readTool({
     name: 'ipd_events_poll', description: '按递增游标读取可见的未确认事件，下一次传入 next_cursor。',
-    targetEntity: agentEvents,
+    allowedRoles: [IPD_AGENT_ROLE], targetEntity: agentEvents,
   }, z.strictObject({
     since_cursor: cursor.default(0), project_id: text.optional(), event_types: z.array(text).min(1).max(50).optional(),
     node_key: nodeKey.optional(), limit: id.max(100).default(20),
@@ -252,7 +301,7 @@ export const ipdReviewEventTools = [
 
   writeTool({
     name: 'ipd_event_ack', description: '确认已消费事件，重复确认保留首次时间和摘要。',
-    targetEntity: agentEvents, invalidateNamespaces: ['ipd'],
+    allowedRoles: [IPD_AGENT_ROLE], targetEntity: agentEvents, invalidateNamespaces: ['ipd'],
   }, z.strictObject({
     event_id: cursor.refine(value => Number(value) > 0), ack_summary: z.string().trim().max(4000).optional(),
   }), async (db, { event_id, ack_summary }, _auth, transaction) => {
@@ -286,25 +335,35 @@ export const ipdAgentTools = [
     targetEntity: documents, invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
   }, documentInput, async (db, input, auth, transaction) => {
     const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
+    if (!auth.roles.includes(IPD_AGENT_ROLE)) {
+      if (patch.status !== undefined && patch.status !== 'draft') {
+        throw new McpServiceError('DRAFT_ONLY', 403, '个人密钥仅可保存交付件草稿');
+      }
+      patch.status = 'draft';
+    }
     const project = await projectRow(db, project_id, transaction);
     const [node] = await nodeRows(db, project_id, node_key, transaction);
     await assertReviewEditable(db, project_id, node_key, transaction);
     if (project.source !== 'native' || ['done', 'skipped'].includes(normalizeIpdNodeStatus(node.status))) {
       throw new McpServiceError('NODE_READONLY', 409, '仅可修改原生项目未完成节点的交付件');
     }
+    if (patch.status === 'submitted' || patch.status === 'verified') {
+      await assertUpstreamReviews(db, project_id, { nodeKey: node_key }, transaction);
+    }
     const key = { ...nodeWhere(project_id, node_key), ...(deliverable_id ? { id: deliverable_id } : { deliverable_name }) };
     const changes = patch.status ? { ...patch, ...verificationFields(patch.status) } : patch;
     const row = await save(db, documents, key, changes, lock_version, transaction, {
       artifact_kind: 'document', artifact_ref_id: DRAFT_REF_PREFIX + deliverable_name,
-      bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'pending',
-    });
+      bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'draft',
+    }, !auth.roles.includes(IPD_AGENT_ROLE));
     if (patch.status === 'submitted') {
       await appendAgentEvent(db, transaction, project_id, node_key, {
         event_type: 'deliverable_submitted',
         payload_json: { deliverable_id: row.id, deliverable_name: row.deliverable_name, lock_version: row.lock_version },
       });
     }
-    return { data: documentView(row), targetId: String(row.id) };
+    const files = await filesByDeliverable(db, [row], transaction);
+    return { data: documentView(row, files.get(String(row.id))), targetId: String(row.id) };
   }),
 
   readTool({
@@ -323,6 +382,7 @@ export const ipdAgentTools = [
   }).refine(v => !!v.content_markdown?.trim() || v.payload_json != null),
   async (db, { project_id, slot_key, version, ...patch }, auth, transaction) => {
     await projectRow(db, project_id, transaction);
+    await assertUpstreamReviews(db, project_id, { slotKey: slot_key }, transaction);
     return result(await save(db, contexts, { project_id, slot_key },
       { ...patch, updated_by: auth.userId, updated_at: new Date() }, version, transaction));
   }),
