@@ -1,7 +1,7 @@
-import { WorkbenchDataTableToolbar } from '@soundworkbench/workbench-kit/patterns';
-import { SingleFacet } from '../ui/tableFilters';
+import { FilterBar, StatusPill, type StatusPillProps } from '@soundworkbench/workbench-kit';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { TabList } from '../ui/TabList';
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useState } from 'react';
 import type { PlmEcn, PlmEcnStatus, PlmEcr } from '../../shared/plm/index.js';
 import { deferPanel } from '../deferPanel';
 
@@ -12,8 +12,7 @@ const PlmEcrBoard = deferPanel(() => import('./PlmEcrBoard.js').then(m => m.PlmE
 
 export type PlmChangeSubTab = 'ecr' | 'ecn' | 'impact';
 
-const ECN_STATUS_FILTERS: Array<{ value: 'ALL' | PlmEcnStatus; label: string }> = [
-  { value: 'ALL', label: '全部' },
+const ECN_STATUS_FILTERS: Array<{ value: PlmEcnStatus; label: string }> = [
   { value: '评审中', label: '评审中' },
   { value: '待推 SAP', label: '待推 SAP' },
   { value: '已生效', label: '已生效' },
@@ -56,9 +55,34 @@ export function PlmEcnBoard({
   onOpenNewEcr,
   onOpenEcrNotify,
 }: PlmEcnBoardProps) {
-  const [statusFilter, setStatusFilter] = useState<'ALL' | PlmEcnStatus>('ALL');
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
 
-  const query = searchQuery.trim().toLowerCase();
+  const [statusFilter, setStatusFilter] = useState<'ALL' | PlmEcnStatus>('ALL');
+  const [localSearch, setLocalSearch] = useState('');
+
+  const effectiveSearch = onSearchChange ? searchQuery : localSearch;
+  const setEffectiveSearch = (val: string) => {
+    if (onSearchChange) onSearchChange(val);
+    else setLocalSearch(val);
+  };
+
+  const query = effectiveSearch.trim().toLowerCase();
+
+  const quickFilters = useMemo(
+    () =>
+      ECN_STATUS_FILTERS.map((opt) => ({
+        id: opt.value,
+        label: opt.label,
+        count: ecns.filter((e) => e.status === opt.value).length,
+        selected: statusFilter === opt.value,
+        onClick: () => setStatusFilter((prev) => (prev === opt.value ? 'ALL' : opt.value)),
+      })),
+    [ecns, statusFilter],
+  );
+
+  const activeFilterCount = (statusFilter !== 'ALL' ? 1 : 0) + (query ? 1 : 0);
 
   const filteredEcns = useMemo(() => {
     return ecns.filter((e) => {
@@ -135,38 +159,18 @@ export function PlmEcnBoard({
           />
         ) : (
           <>
-            <div data-plm-ecn-filter="true">
-              <WorkbenchDataTableToolbar
-                search={
-                  onSearchChange
-                    ? {
-                        id: 'plmChangeSearch',
-                        placeholder: '搜索变更单号、ECR、主题或料号…',
-                        'aria-label': '搜索变更单与 ECR',
-                        value: searchQuery,
-                        onChange: (e) => onSearchChange(e.target.value),
-                      }
-                    : undefined
-                }
-                filters={
-                  <SingleFacet<PlmEcnStatus>
-                    title="变更状态"
-                    value={statusFilter}
-                    onChange={setStatusFilter}
-                    options={ECN_STATUS_FILTERS.filter((opt) => opt.value !== 'ALL').map((opt) => ({
-                      value: opt.value as PlmEcnStatus,
-                      label: opt.label,
-                    }))}
-                  />
-                }
-                onReset={
-                  statusFilter !== 'ALL' || searchQuery.trim()
-                    ? () => {
-                        setStatusFilter('ALL');
-                        onSearchChange?.('');
-                      }
-                    : undefined
-                }
+            <div data-plm-ecn-filter="true" style={{ marginBottom: 12 }}>
+              <FilterBar
+                search={effectiveSearch}
+                onSearchChange={setEffectiveSearch}
+                searchLabel="搜索变更单与 ECR"
+                placeholder="搜索变更单号、ECR、主题或料号…"
+                quickFilters={quickFilters}
+                activeCount={activeFilterCount}
+                onReset={() => {
+                  setStatusFilter('ALL');
+                  setEffectiveSearch('');
+                }}
               />
             </div>
 
@@ -182,14 +186,14 @@ export function PlmEcnBoard({
             <div className="plm-ecn-list" data-plm-ecn-list="true">
               {filteredEcns.map((ecn) => {
                 const isSelected = selectedEcnId === ecn.id;
-                const badgeClass =
+                const statusTone: StatusPillProps['tone'] =
                   ecn.status === '已生效'
-                    ? 'cs-badge cs-badge--success'
+                    ? 'ok'
                     : ecn.status === '待推 SAP'
-                      ? 'cs-badge cs-badge--info'
+                      ? 'info'
                       : ecn.status === '已驳回'
-                        ? 'cs-badge cs-badge--danger'
-                        : 'cs-badge cs-badge--warning';
+                        ? 'danger'
+                        : 'warn';
                 const ccbApproved = (ecn.ccbSignoffs ?? []).filter(
                   (s) => s.decision === 'approved',
                 ).length;
@@ -211,7 +215,7 @@ export function PlmEcnBoard({
                             <span className="plm-tool">来源 {ecn.sourceEcrNo}</span>
                           )}
                           {ecn.closedVerifiedAt && (
-                            <span className="cs-badge cs-badge--success">批次闭环</span>
+                            <StatusPill tone="ok">批次闭环</StatusPill>
                           )}
                         </div>
                         <div className="plm-ecn-meta">
@@ -234,10 +238,7 @@ export function PlmEcnBoard({
                       </div>
                       <div className="plm-ecn-right">
                         <span className="plm-tool">{ecn.tool}</span>
-                        <span className={badgeClass}>
-                          <i className="cs-dot" />
-                          {ecn.status}
-                        </span>
+                        <StatusPill tone={statusTone}>{ecn.status}</StatusPill>
                       </div>
                     </div>
 
