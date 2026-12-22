@@ -414,7 +414,10 @@ describe('IPD Native Engine — Core Schema, Seeding, Project Lifecycle & Artifa
           .model.findOne({ where: { project_work_item_id: pid, node_key: 'gate_tr5' } })
       )!.toJSON();
 
-      const ebomEval = await evaluateSingleAutoPlmRule(db, projRow, nodeRow, 'ebom_frozen');
+      const mpRow = (await db.getCollection('rd_workflow_nodes')!.model.findOne({
+        where: { project_work_item_id: pid, node_key: 'gate_tr6' },
+      }))!.toJSON();
+      const ebomEval = await evaluateSingleAutoPlmRule(db, projRow, mpRow, 'ebom_frozen');
       expect(ebomEval.passed).toBe(false);
       expect(ebomEval.code).toBe('PLM_LINK_MISSING');
 

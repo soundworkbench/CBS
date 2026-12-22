@@ -1,3 +1,4 @@
+import { evaluateReleaseBom, isReleaseReview } from '../ipd/release-bom';
 import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
 import type {
@@ -19,16 +20,22 @@ import { listQualityIssues } from './quality-service';
 
 export async function getTrReadiness(
   db: Database,
-  options: { projectId?: string; material?: string } = {},
+  options: { projectId?: string; material?: string; nodeKey?: string; stage?: string } = {},
   nowMs = Date.now(),
 ): Promise<PlmTrReadinessResponse> {
   const projectId = (options.projectId ?? '').trim();
-  const [bomMap, project] = projectId ? await Promise.all([
+  // Standalone PLM queries have no review context. Both IPD views pass their selection.
+  const standalone = options.nodeKey === undefined && options.stage === undefined;
+  const nodeKey = options.nodeKey?.trim();
+  const [bomMap, project, node] = projectId ? await Promise.all([
     loadSeedBomsMap(db),
     db.getCollection('rd_projects')?.model.findOne({
       where: { work_item_id: projectId }, attributes: ['planning_product_code'],
     }),
-  ]) : [null, null];
+    nodeKey ? db.getCollection('rd_workflow_nodes')?.model.findOne({
+      where: { project_work_item_id: projectId, node_key: nodeKey },
+    }) : null,
+  ]) : [null, null, null];
   const boms = Object.values(bomMap ?? {});
   const linkedBoms = boms.filter(b => b.feishuProjId === projectId);
   const planningCode = project ? String(toPlain(project).planning_product_code ?? '').trim() : '';
@@ -38,19 +45,23 @@ export async function getTrReadiness(
   const needsMaterial = Boolean(projectId && !material);
 
   const [baselinesRes, ecnsRaw, cadRowsRaw, issuesRes, certsRes, headers] = await Promise.all([
-    listBomBaselines(db),
+    standalone ? listBomBaselines(db) : { items: [] },
     db.getCollection('rd_plm_ecns')!.model.findAll(),
     needsMaterial ? [] : db.getCollection('rd_plm_cad_files')!.model.findAll(),
     listQualityIssues(db, {}),
     needsMaterial ? { items: [] } : listComplianceCerts(db, material ? { material } : {}, nowMs),
-    planningCode && !linkedBoms.length
+    standalone && planningCode && !linkedBoms.length
       ? db.getCollection('rd_plm_bom_headers')?.model.findAll({
           where: { material: planningCode }, attributes: ['bom_key'],
         })
       : [],
   ]);
 
-  // 1. BOM Baseline Frozen
+  // 1. Use the same project binding and MP baseline as the approval transaction.
+  const review = node ? toPlain(node) : { node_key: nodeKey, code: nodeKey };
+  const release = !standalone && isReleaseReview(review)
+    ? await evaluateReleaseBom(db, { work_item_id: projectId, planning_product_code: planningCode })
+    : null;
   const sapBomIds = new Set(headers?.map(row => String(toPlain(row).bom_key ?? '')).filter(Boolean));
   const baselines = baselinesRes.items.filter(b => {
     if (!projectId) return !material || b.material === material;
@@ -60,7 +71,15 @@ export async function getTrReadiness(
     return !linkedBoms.length && Boolean(planningCode) && (b.productId === planningCode || sapBomIds.has(b.productId));
   });
   const baselineCount = baselines.length;
-  const bomCheck: PlmTrReadinessCheckItem = {
+  const bomCheck: PlmTrReadinessCheckItem | null = release ? {
+    key: 'bomBaselineFrozen',
+    label: release.label,
+    status: release.passed ? 'pass' : 'fail',
+    count: release.refIds.length,
+    detail: release.detail,
+    jumpTab: 'plm',
+    jumpSubTab: 'bom',
+  } : standalone ? {
     key: 'bomBaselineFrozen',
     label: 'EBOM 阶段基线已冻结',
     status: baselineCount > 0 ? 'pass' : 'fail',
@@ -71,7 +90,7 @@ export async function getTrReadiness(
         : '尚未冻结当前阶段 BOM 基线，请在「物料与 EBOM」冻结 EVT/DVT/PVT 基线',
     jumpTab: 'plm',
     jumpSubTab: 'bom',
-  };
+  } : null;
 
   // 2. Open ECNs Cleared
   const allEcns = ecnsRaw.map((r) => mapEcnRow(toPlain(r)));
@@ -158,7 +177,7 @@ export async function getTrReadiness(
   };
 
   const checks: PlmTrReadinessCheckItem[] = [
-    bomCheck,
+    ...(bomCheck ? [bomCheck] : []),
     ecnCheck,
     ...(needsMaterial ? [] : [cadCheck]),
     defectCheck,

@@ -297,7 +297,8 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
       laneLabel: LANE_LABELS[base.laneKey] ?? base.laneKey,
       foolproofTip: typeof rawMeta?.foolproofTip === 'string' ? rawMeta.foolproofTip : null,
       ...resolveNodeDeliverables(templateKey, plain, delivsByNode.get(base.nodeKey) ?? []),
-      criteria: critsByNode.get(base.nodeKey) ?? [],
+      criteria: (critsByNode.get(base.nodeKey) ?? []).filter(c =>
+        c.autoRule !== 'ebom_frozen' || base.autoRules?.includes('ebom_frozen')),
       comments: commentsByNode.get(base.nodeKey) ?? [],
       auditLogs: auditsByNode.get(base.nodeKey) ?? [],
     };

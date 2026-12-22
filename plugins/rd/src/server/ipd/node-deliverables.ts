@@ -28,7 +28,9 @@ function names(value: unknown): string[] {
 function requiredNames(template: IpdTemplate, node: IpdTemplateNode) {
   // Older stage-based templates have no node-level lists. An explicit empty list
   // must not pull in every other task's outputs from the same stage.
-  if (node.deliverables || !node.preReviewStage) return names(node.deliverables);
+  if (node.deliverables || !node.preReviewStage || template.nodes.some(n => Array.isArray(n.deliverables))) {
+    return names(node.deliverables);
+  }
   return names(template.deliverables.filter(d => d.stage === node.preReviewStage && d.isRequired).map(d => d.name));
 }
 
@@ -42,16 +44,37 @@ function standardNames(templateKey: string | undefined, key: string, code: unkno
 
 export function templateDeliverables(template: IpdTemplate, node: IpdTemplateNode) {
   const configured = names(node.deliverables);
-  if (configured.length) return configured;
+  if (Array.isArray(node.deliverables)) return configured;
   const standard = standardNames(template.templateKey, node.nodeKey, node.code, node.name);
   return standard.length ? standard : requiredNames(template, node);
+}
+
+// The node owns the list. The catalog only supplies metadata, even when
+// several activities and reviews in one stage share the same output name.
+export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
+  const raw = parseJsonObject(row.raw_json);
+  const node = template?.nodes.find(n => n.nodeKey === row.node_key);
+  const outputs = Array.isArray(raw?.deliverables) ? names(raw.deliverables)
+    : template && node ? templateDeliverables(template, node) : [];
+  const stage = raw?.preReviewStage ?? node?.preReviewStage;
+  const catalog = template?.deliverables.filter(spec => spec.stage === stage) ?? [];
+  const code = String(row.code || node?.code || '');
+  return outputs.flatMap((name, i) => {
+    const matches = catalog.filter(spec => spec.name.trim() === name);
+    const spec = matches.find(d => d.description?.startsWith(code + ' ')) ?? matches[0];
+    if (spec && !spec.isRequired) return [];
+    return [{
+      name, key: spec?.key ?? `${row.node_key}_${i + 1}`,
+      suggestedArtifactKind: spec?.suggestedArtifactKind ?? 'document' as const,
+    }];
+  });
 }
 
 export function resolveNodeDeliverables(templateKey: string | undefined, row: Row, records: IpdNodeDeliverable[]) {
   const raw = parseJsonObject(row.raw_json);
   const nodeKey = String(row.node_key ?? raw?.k ?? '');
   const configured = names(raw?.deliverables);
-  const expected = configured.length ? configured :
+  const expected = Array.isArray(raw?.deliverables) ? configured :
     standardNames(templateKey, nodeKey, row.code || raw?.t, row.name || raw?.n);
   const byName = new Map<string, IpdNodeDeliverable>();
   // Both queries order bindings by id, so the most recent real binding wins.

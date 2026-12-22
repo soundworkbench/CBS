@@ -1,3 +1,4 @@
+import { isReleaseReview } from './release-bom';
 import { projectTemplateKey, resolveNodeDeliverables, supportsLocalDeliverables } from './node-deliverables';
 import { projectScope } from '../project-scope';
 import type { Database } from '@nocobase/database';
@@ -176,6 +177,8 @@ export async function bindNodeDeliverable(
       ...txOpts,
     });
 
+    const autoRule = input.autoCheckRule === 'ebom_frozen' && !isReleaseReview(node)
+      ? null : input.autoCheckRule;
     const payload = {
       project_work_item_id: input.projectId,
       node_key: input.nodeKey,
@@ -183,7 +186,7 @@ export async function bindNodeDeliverable(
       artifact_kind: input.artifactKind,
       artifact_ref_id: input.artifactRefId,
       is_required: input.isRequired,
-      auto_check_rule: input.autoCheckRule ?? null,
+      auto_check_rule: autoRule ?? null,
       status: 'verified',
       last_verified_status: 'pass' as 'pass' | 'block' | 'pending',
       last_verified_at: now as Date | null,
@@ -206,12 +209,12 @@ export async function bindNodeDeliverable(
       await delivCol.model.create(payload, txOpts);
     }
 
-    if (input.autoCheckRule) {
+    if (autoRule) {
       const evalRes = await evaluateSingleAutoPlmRule(
         db,
         project,
         node,
-        input.autoCheckRule,
+        autoRule,
         txOpts,
       );
       await delivCol.model.update(
