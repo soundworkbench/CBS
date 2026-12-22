@@ -35,7 +35,8 @@ const labQuery = {
 function initialSettings() {
   const params = new URLSearchParams(location.search)
   return {
-    page: pages.find(item => item.key === params.get('page'))?.key ?? (params.get('detail') === '3col' ? 'sample-b' : 'foundation'),
+    page: pages.find(item => item.key === params.get('page'))?.key ??
+      (params.get('view') === 'tree' ? 'sample-a' : params.get('detail') === '3col' ? 'sample-b' : 'foundation'),
     theme: themes.find(item => item.key === params.get('theme'))?.key ?? 'light',
     density: densities.find(item => item.key === params.get('density'))?.key ?? 'comfortable',
   }

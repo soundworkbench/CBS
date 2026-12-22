@@ -48,6 +48,8 @@ export interface WorkbenchTreeCellProps {
   expanded?: boolean
   onToggle?: () => void
   toggleLabel?: string
+  /** Use -1 when the containing row provides keyboard disclosure. */
+  toggleTabIndex?: number
   /** Optional per-ancestor-level visibility flags for continuous 1px vertical guide lines. */
   ancestorGuides?: readonly boolean[]
   /** When true, stops the immediate parent guide line at mid-row. */
@@ -62,6 +64,7 @@ export function WorkbenchTreeCell({
   expanded = false,
   onToggle,
   toggleLabel,
+  toggleTabIndex,
   ancestorGuides,
   isLast = false,
   className,
@@ -101,6 +104,7 @@ export function WorkbenchTreeCell({
           type="button"
           className="sw-tree-toggle"
           data-slot="tree-toggle"
+          tabIndex={toggleTabIndex}
           aria-expanded={expanded}
           aria-label={resolvedLabel}
           onClick={event => {
