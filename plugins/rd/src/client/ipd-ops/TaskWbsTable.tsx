@@ -10,7 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from '@soundworkbench/workbench-kit/patterns';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   IPD_TASK_PRIORITY_LABELS,
@@ -121,50 +121,14 @@ export function computeTreeGuides(
   });
 }
 
-export function TreeGuidesOverlay({
-  guideInfo,
-  depth,
-  rowKey,
-  hoveredRowKey,
-  contentPadLeft,
-}: {
+export function TreeGuidesOverlay(_props: {
   guideInfo: TreeGuideInfo;
   depth: number;
   rowKey: string;
   hoveredRowKey: string | null;
   contentPadLeft: number;
 }) {
-  const elbowWidth = guideInfo.elbow
-    ? Math.max(10, TREE_BASE_LEFT + depth * TREE_INDENT_STEP - guideInfo.elbow.left - 2)
-    : 0;
-  return (
-    <div className="tree-guides" aria-hidden="true" data-content-pad={contentPadLeft}>
-      {guideInfo.passThroughs.map((pass) => (
-        <span
-          key={`pass:${pass.depth}`}
-          className={`tree-guide-pass${hoveredRowKey === pass.ownerRowKey ? ' is-highlighted' : ''}`}
-          data-guide-depth={pass.depth}
-          style={{ left: `${pass.left}px` }}
-        />
-      ))}
-      {guideInfo.elbow && (
-        <span
-          className={`tree-guide-elbow${
-            hoveredRowKey === guideInfo.elbow.ownerRowKey || hoveredRowKey === rowKey ? ' is-highlighted' : ''
-          }`}
-          data-guide-elbow-depth={guideInfo.elbow.depth}
-          style={{ left: `${guideInfo.elbow.left}px`, width: `${elbowWidth}px` }}
-        />
-      )}
-      {guideInfo.hasVisibleChildren && guideInfo.stemLeft !== null && (
-        <span
-          className={`tree-guide-stem${hoveredRowKey === rowKey ? ' is-highlighted' : ''}`}
-          data-guide-stem-depth={depth}
-          style={{ left: `${guideInfo.stemLeft}px` }}
-        />
-      )}
-    </div>
-  );
+  return null;
 }
 
 const PRIORITY_TONE: Record<IpdTaskPriority, SemanticTone> = {
@@ -204,9 +168,6 @@ type TaskRow = Pick<TaskWbsTableProps, 'onToggleExpand' | 'onToggleSelect' | 'on
   checked: boolean;
   isCollapsed: boolean;
   outlineNo: string;
-  guideInfo: TreeGuideInfo;
-  rowKey: string;
-  hoveredRowKey: string | null;
 };
 
 interface TaskColumnSpec {
@@ -233,20 +194,13 @@ const taskColumns: TaskColumnSpec[] = [
     cellClassName: 'tree-cell rd-tree-cell',
     cellStyle: { paddingLeft: 0 },
     render: (row) => {
-      const { node, projectName, isCollapsed, onToggleExpand, onEditTask, guideInfo, rowKey, hoveredRowKey } = row;
+      const { node, projectName, isCollapsed, onToggleExpand, onEditTask } = row;
       const hasChildren = node.children.length > 0;
       const depth = Math.max(0, node.depth);
       const contentPadLeft =
         TREE_BASE_LEFT + depth * TREE_INDENT_STEP + (hasChildren ? 0 : TREE_TOGGLE_SIZE + 6);
       return (
         <div data-task-row={node.taskCode} style={{ position: 'relative' }}>
-          <TreeGuidesOverlay
-            guideInfo={guideInfo}
-            depth={depth}
-            rowKey={rowKey}
-            hoveredRowKey={hoveredRowKey}
-            contentPadLeft={contentPadLeft}
-          />
           <div className="tree-content" style={{ paddingLeft: `${contentPadLeft}px` }}>
             {hasChildren ? (
               <button
@@ -424,7 +378,6 @@ export function TaskWbsTable({
   onEditTask,
 }: TaskWbsTableProps) {
   const types = useDictionary('task_type');
-  const [hoveredRowKey, setHoveredRowKey] = useState<string | null>(null);
   const { collapsedGroups, toggleGroup } = useCollapsedGroups(groupBy);
   const ordered = ledger.order(taskColumns, true);
   const visibleColumns = readOnly ? ordered.filter((c) => c.id !== 'actions') : ordered;
@@ -443,10 +396,6 @@ export function TaskWbsTable({
     () => computeOutlineNumbers(visibleRows.map((n) => n.depth)),
     [visibleRows],
   );
-  const guideInfos = useMemo(
-    () => computeTreeGuides(visibleRows.map((n) => ({ depth: n.depth, rowKey: String(n.id) }))),
-    [visibleRows],
-  );
 
   const data: TaskRow[] = visibleRows.map((node, idx) => ({
     node,
@@ -455,9 +404,6 @@ export function TaskWbsTable({
     checked: selectedIds.has(node.id),
     isCollapsed: collapsedIds.has(node.id),
     outlineNo: outlineNos[idx] ?? String(idx + 1),
-    guideInfo: guideInfos[idx] ?? { hasVisibleChildren: false, stemLeft: null, passThroughs: [], elbow: null },
-    rowKey: String(node.id),
-    hoveredRowKey,
     onToggleExpand,
     onToggleSelect,
     onAddSubtask,
@@ -483,8 +429,6 @@ export function TaskWbsTable({
       data-selected={row.checked}
       data-clickable="true"
       data-wbs-outline={row.outlineNo}
-      onMouseEnter={() => setHoveredRowKey(row.rowKey)}
-      onMouseLeave={() => setHoveredRowKey(null)}
       onClick={() => onEditTask(row.node)}
     >
       {!readOnly && (

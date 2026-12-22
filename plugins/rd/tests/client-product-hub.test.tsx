@@ -1405,4 +1405,46 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
       expect(screen.getByText('2 项')).toBeTruthy();
     });
   });
+
+  it('renders product BOM hierarchy with clean indentation and zero legacy tree-guide connector elements', async () => {
+    const reqBom = createMockRequest({
+      plmBom: () => ({
+        bom: { bomKey: 'BOM-10010010-V1', material: '10010010', plant: '1000', usage: '1' },
+        rows: [
+          { lvl: 1, sap: '20010088', qty: 1, unit: 'PCS', part: { name: '防爆隔爆声学传感模组' } },
+          { lvl: 2, sap: '20010099', qty: 2, unit: 'PCS', part: { name: '传感核心单元' } },
+          { lvl: 3, sap: '20010105', qty: 4, unit: 'PCS', part: { name: '压电陶瓷晶片' } },
+        ],
+        diffSummary: null,
+      }),
+      plmBomLinkedDocs: () => ({ requestedCount: 3, items: [], bySapCode: {} }),
+    });
+    mockHost.client = { request: reqBom };
+    const { container } = renderWithRole(
+      'rd_member',
+      <ProductDetailPage productId="10" initialTab="bom" onBack={vi.fn()} apiClient={mockHost.client as any} />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelector('tr[data-bom-sap="20010088"]')).toBeTruthy();
+      expect(container.querySelector('tr[data-bom-sap="20010099"]')).toBeTruthy();
+      expect(container.querySelector('tr[data-bom-sap="20010105"]')).toBeTruthy();
+    });
+
+    expect(
+      container.querySelectorAll('.tree-guides, .tree-guide-pass, .tree-guide-elbow, .tree-guide-stem'),
+    ).toHaveLength(0);
+
+    const lvl1Pad = parseFloat(
+      container.querySelector<HTMLElement>('tr[data-bom-sap="20010088"] .tree-content')!.style.paddingLeft,
+    );
+    const lvl2Pad = parseFloat(
+      container.querySelector<HTMLElement>('tr[data-bom-sap="20010099"] .tree-content')!.style.paddingLeft,
+    );
+    const lvl3Pad = parseFloat(
+      container.querySelector<HTMLElement>('tr[data-bom-sap="20010105"] .tree-content')!.style.paddingLeft,
+    );
+    expect(lvl2Pad).toBeGreaterThan(lvl1Pad);
+    expect(lvl3Pad).toBeGreaterThan(lvl2Pad);
+  });
 });

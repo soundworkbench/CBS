@@ -215,12 +215,32 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     expect(container.querySelector('[data-task-node="node_6_1"]')).not.toBeNull();
     expect(container.querySelector('[data-task-node="node_6_1_1"]')).toBeNull();
 
-    // Expand parent -> L3 children appear, no inline skip button, skip lives in node drawer (hidden for done nodes)
+    // Expand parent -> L3 children appear with indentation and zero legacy tree-guide elements
+    const expandBtn = container.querySelector('[data-expand-children="node_6_1"]') as HTMLButtonElement;
     await act(async () => {
-      (container.querySelector('[data-expand-children="node_6_1"]') as HTMLButtonElement).click();
+      expandBtn.click();
     });
-    expect(container.querySelector('[data-task-node="node_6_1_1"]')).not.toBeNull();
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('true');
+    const childBtn = container.querySelector('[data-task-node="node_6_1_1"]') as HTMLElement | null;
+    expect(childBtn).not.toBeNull();
+    expect(
+      container.querySelectorAll('.tree-guides, .tree-guide-pass, .tree-guide-elbow, .tree-guide-stem'),
+    ).toHaveLength(0);
+    const childCell = childBtn!.closest('.tree-cell') as HTMLElement;
+    expect(parseFloat(childCell.style.paddingLeft)).toBeGreaterThan(0);
     expect(container.querySelector('[data-skip-node]')).toBeNull();
+
+    // Collapse and re-expand continues working cleanly
+    await act(async () => {
+      expandBtn.click();
+    });
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[data-task-node="node_6_1_1"]')).toBeNull();
+    await act(async () => {
+      expandBtn.click();
+    });
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector('[data-task-node="node_6_1_1"]')).not.toBeNull();
 
     await act(async () => {
       (container.querySelector('[data-task-node="node_6_1_1"]') as HTMLButtonElement).click();

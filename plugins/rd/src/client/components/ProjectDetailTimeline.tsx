@@ -48,8 +48,6 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
               const renderNodeItem = (
                 node: WorkflowNode,
                 depth: number,
-                ancestorHasMore: boolean[],
-                isLastSibling: boolean,
               ): React.ReactNode => {
                 const ownerText = node.ow[0] || node.rl || '待分配';
                 const statusText = renderNodeStatusText(node);
@@ -59,7 +57,6 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
                 const applicableChildren = children.filter((c) => c.s !== 'skipped');
                 const doneChildren = applicableChildren.filter((c) => c.s === 'finished').length;
                 const isSkipped = node.s === 'skipped';
-                const guideLeft = (d: number) => 10 + d * 22 + 9.5;
                 const contentPadLeft = depth > 0 ? 10 + depth * 22 + (hasChildren ? 0 : 12) : 0;
 
                 return (
@@ -71,72 +68,6 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
                         ...(contentPadLeft > 0 ? { paddingLeft: contentPadLeft } : {}),
                       }}
                     >
-                      {(depth > 0 || (hasChildren && isChildrenExpanded)) && (
-                        <div className="tree-guides" aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-                          {ancestorHasMore.map((hasMore, ancDepth) =>
-                            hasMore ? (
-                              <span
-                                key={`pass:${ancDepth}`}
-                                className="tree-guide-pass"
-                                data-guide-depth={ancDepth}
-                                style={{
-                                  position: 'absolute',
-                                  width: 1,
-                                  top: -1,
-                                  bottom: -1,
-                                  left: `${guideLeft(ancDepth)}px`,
-                                  background: 'var(--border)',
-                                }}
-                              />
-                            ) : null,
-                          )}
-                          {depth > 0 && (
-                            <span
-                              className="tree-guide-elbow"
-                              data-guide-elbow-depth={depth - 1}
-                              style={{
-                                position: 'absolute',
-                                top: -1,
-                                height: 'calc(50% + 1px)',
-                                left: `${guideLeft(depth - 1)}px`,
-                                width: `${Math.max(10, contentPadLeft - guideLeft(depth - 1) - 2)}px`,
-                                borderLeft: '1px solid var(--border)',
-                                borderBottom: '1px solid var(--border)',
-                                borderBottomLeftRadius: 4,
-                                boxSizing: 'border-box',
-                              }}
-                            />
-                          )}
-                          {depth > 0 && !isLastSibling && (
-                            <span
-                              className="tree-guide-pass"
-                              data-guide-depth={depth - 1}
-                              style={{
-                                position: 'absolute',
-                                width: 1,
-                                top: '50%',
-                                bottom: -1,
-                                left: `${guideLeft(depth - 1)}px`,
-                                background: 'var(--border)',
-                              }}
-                            />
-                          )}
-                          {hasChildren && isChildrenExpanded && (
-                            <span
-                              className="tree-guide-stem"
-                              data-guide-stem-depth={depth}
-                              style={{
-                                position: 'absolute',
-                                width: 1,
-                                top: 'calc(50% + 10px)',
-                                bottom: -1,
-                                left: `${guideLeft(depth)}px`,
-                                background: 'var(--border)',
-                              }}
-                            />
-                          )}
-                        </div>
-                      )}
                       {hasChildren && (
                         <button
                           type="button"
@@ -192,14 +123,7 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
                     </div>
                     {hasChildren && isChildrenExpanded && (
                       <div data-children-group={node.k}>
-                        {children.map((child, childIdx) =>
-                          renderNodeItem(
-                            child,
-                            depth + 1,
-                            depth === 0 ? [] : [...ancestorHasMore, !isLastSibling],
-                            childIdx === children.length - 1,
-                          ),
-                        )}
+                        {children.map((child) => renderNodeItem(child, depth + 1))}
                       </div>
                     )}
                   </React.Fragment>
@@ -208,9 +132,7 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
 
               return (
                 <div className={`rd-pd-task-list${unwrapped ? ' rd-pd-task-list--unwrapped' : ''}`}>
-                  {topLevelNodes.map((node, nodeIdx) =>
-                    renderNodeItem(node, 0, [], nodeIdx === topLevelNodes.length - 1),
-                  )}
+                  {topLevelNodes.map((node) => renderNodeItem(node, 0))}
                 </div>
               );
             })();

@@ -222,48 +222,9 @@ function resolveStatusMeta(
 const BOM_TREE_BASE_LEFT = 12;
 const BOM_TREE_INDENT_STEP = 18;
 
-interface BomTreeGuideInfo {
-  depth: number;
-  passThroughs: Array<{ depth: number; left: number }>;
-  elbow: { left: number; width: number } | null;
-  stemLeft: number | null;
-  contentPadLeft: number;
-}
-
-function computeBomTreeGuides(rows: ReadonlyArray<{ lvl: number }>): BomTreeGuideInfo[] {
-  return rows.map((row, idx) => {
-    const depth = Math.max(0, (row.lvl ?? 1) - 1);
-    const nextRow = rows[idx + 1];
-    const hasChildren = Boolean(nextRow && Math.max(0, (nextRow.lvl ?? 1) - 1) > depth);
-    const passThroughs: Array<{ depth: number; left: number }> = [];
-    for (let anc = 0; anc < depth - 1; anc++) {
-      let hasMoreAtAnc = false;
-      for (let j = idx + 1; j < rows.length; j++) {
-        const jDepth = Math.max(0, (rows[j]!.lvl ?? 1) - 1);
-        if (jDepth <= anc) break;
-        if (jDepth === anc + 1) {
-          hasMoreAtAnc = true;
-          break;
-        }
-      }
-      if (hasMoreAtAnc) {
-        passThroughs.push({
-          depth: anc,
-          left: BOM_TREE_BASE_LEFT + anc * BOM_TREE_INDENT_STEP + 6,
-        });
-      }
-    }
-    const contentPadLeft = BOM_TREE_BASE_LEFT + depth * BOM_TREE_INDENT_STEP;
-    const elbow =
-      depth > 0
-        ? {
-            left: BOM_TREE_BASE_LEFT + (depth - 1) * BOM_TREE_INDENT_STEP + 6,
-            width: Math.max(8, BOM_TREE_INDENT_STEP - 6),
-          }
-        : null;
-    const stemLeft = hasChildren ? BOM_TREE_BASE_LEFT + depth * BOM_TREE_INDENT_STEP + 6 : null;
-    return { depth, passThroughs, elbow, stemLeft, contentPadLeft };
-  });
+function computeBomContentPadLeft(lvl: number | null | undefined): number {
+  const depth = Math.max(0, (lvl ?? 1) - 1);
+  return BOM_TREE_BASE_LEFT + depth * BOM_TREE_INDENT_STEP;
 }
 
 function matchesProductScope(
@@ -1850,10 +1811,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {(() => {
-                        const bomGuides = computeBomTreeGuides(bomData.rows);
-                        return bomData.rows.map((row, idx) => {
-                          const guide = bomGuides[idx]!;
+                      {bomData.rows.map((row, idx) => {
+                          const contentPadLeft = computeBomContentPadLeft(row.lvl);
                           const hasConfirmedDocEntry =
                             bomLinkedDocsState.status === 'ready' &&
                             Object.prototype.hasOwnProperty.call(bomLinkedDocs, row.sap);
@@ -1882,33 +1841,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               onClick={handleJumpBom}
                             >
                               <td className="tree-cell">
-                                <div className="tree-guides" aria-hidden="true">
-                                  {guide.passThroughs.map((pass) => (
-                                    <span
-                                      key={pass.depth}
-                                      className="tree-guide-pass"
-                                      style={{ left: `${pass.left}px` }}
-                                    />
-                                  ))}
-                                  {guide.elbow && (
-                                    <span
-                                      className="tree-guide-elbow"
-                                      style={{
-                                        left: `${guide.elbow.left}px`,
-                                        width: `${guide.elbow.width}px`,
-                                      }}
-                                    />
-                                  )}
-                                  {guide.stemLeft !== null && (
-                                    <span
-                                      className="tree-guide-stem"
-                                      style={{ left: `${guide.stemLeft}px` }}
-                                    />
-                                  )}
-                                </div>
                                 <div
                                   className="tree-content"
-                                  style={{ paddingLeft: `${guide.contentPadLeft}px` }}
+                                  style={{ paddingLeft: `${contentPadLeft}px` }}
                                 >
                                   <button
                                     type="button"
@@ -1981,8 +1916,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               </td>
                             </tr>
                           );
-                        });
-                      })()}
+                      })}
                     </tbody>
                   </Table>
                 </div>
