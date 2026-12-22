@@ -21,6 +21,7 @@ import {
   resolvePlanningCatalogSnapshot,
 } from '../src/server/product-workbench/planning-ontology-reader';
 import { createTechTreeActions } from '../src/server/tech-tree/actions';
+import { getTechTree } from '../src/server/tech-tree/tech-tree-service';
 import {
   registerTechTreeCollections,
   TECH_TREE_COLLECTION_NAMES,
@@ -636,6 +637,102 @@ describe('Wave 1 SSOT Backend (#88): 5 Canonical Lines Cleansing & 4-Level Produ
 });
 
 describe('Wave 1 SSOT Backend (#88): Tech Tree SSOT + CBB Shelf & TRL 1–9 Linkage', () => {
+  function emptyTreeDb() {
+    const db = createTestDb();
+    db.sequelize.getDialect = () => 'postgres';
+    db.sequelize.query = vi.fn().mockResolvedValue([[{
+      projection: { domains: [{ id: 'PLAN', name: '规划领域' }] },
+    }], {}]);
+    return db;
+  }
+
+  it('allows planning fallback for empty and absent primary tables only', async () => {
+    const db = emptyTreeDb();
+    expect(await getTechTree(db)).toMatchObject({
+      source: 'planning_fallback', domains: [{ nodeCode: 'PLAN' }], degradedSources: [],
+    });
+    vi.spyOn(db.getCollection('rd_tech_tree_nodes').model, 'findAll')
+      .mockRejectedValueOnce({ original: { code: '42P01' } });
+    expect((await getTechTree(db)).source).toBe('planning_fallback');
+    db.sequelize.query.mockRejectedValueOnce({ code: '42P01' });
+    expect((await getTechTree(db)).source).toBe('default_empty');
+  });
+
+  it.each(['rd_tech_tree_nodes', 'rd_tech_tree_platforms'])(
+    'returns a sanitized 503 without querying planning when %s fails', async (source) => {
+      const db = emptyTreeDb();
+      db.seedRole('200', 'rd_viewer');
+      vi.spyOn(db.getCollection(source).model, 'findAll').mockRejectedValue(new Error('internal SQL detail'));
+      const ctx = makeCtx(db, '200');
+      await createTechTreeActions(db).techTreeGet(ctx, async () => {});
+      expect(ctx.status).toBe(503);
+      expect(ctx.body.error).toMatchObject({ code: 'TECH_TREE_UNAVAILABLE', source });
+      expect(JSON.stringify(ctx.body)).not.toContain('internal SQL detail');
+      expect(db.sequelize.query).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not present a planning read failure as an empty tree', async () => {
+    const db = emptyTreeDb();
+    db.sequelize.query.mockRejectedValueOnce({ code: '42501' });
+    await expect(getTechTree(db)).rejects.toMatchObject({
+      status: 503, code: 'TECH_TREE_UNAVAILABLE', details: { source: 'planning.plan_assets' },
+    });
+  });
+
+  async function linkedTreeDb() {
+    const db = emptyTreeDb();
+    await db.getCollection('rd_tech_tree_nodes').model.create({
+      node_kind: 'technology', node_code: 'T1', domain_code: 'D1', trl_tech_code: 'TRL1',
+    });
+    await db.getCollection('rd_tech_tree_platforms').model.create({ platform_code: 'P1' });
+    await db.getCollection('rd_tech_tree_links').model.create({
+      link_type: 'tech_cbb', source_code: 'T1', target_code: 'PART1',
+    });
+    await db.getCollection('rd_plm_parts').model.create({ sap_code: 'PART1', name: '模块' });
+    await db.getCollection('rd_tech_trl_assessments').model.create({
+      tech_code: 'trl1', linked_project_codes_json: ['proj1'],
+    });
+    await db.getCollection('rd_product_project_links').model.create({ product_id: 7, project_work_item_id: 'PROJ1' });
+    await db.getCollection('rd_products').model.create({ id: 7, product_code: 'PRODUCT1' });
+    return db;
+  }
+
+  it.each(['rd_tech_tree_links', 'rd_plm_parts', 'rd_tech_trl_assessments', 'rd_product_project_links', 'rd_products'])(
+    'keeps primary data and reports only the failed linked source %s', async (source) => {
+      const db = await linkedTreeDb();
+      vi.spyOn(db.getCollection(source).model, 'findAll').mockRejectedValue(new Error('read failed'));
+      const tree = await getTechTree(db);
+      expect(tree).toMatchObject({
+        source: 'rd_ssot', degradedSources: [source],
+        domains: [{ nodeCode: 'D1', technologies: [{ nodeCode: 'T1' }] }],
+        platforms: [{ platformCode: 'P1' }],
+      });
+      const tech = tree.domains[0].technologies[0];
+      if (source === 'rd_plm_parts') expect(tech.linkedCbbs[0].sapCode).toBe('PART1');
+      if (source === 'rd_products') expect(tech.linkedCbbs[0].name).toBe('模块');
+      if (source === 'rd_tech_tree_links') expect(tech.linkedProductCodes).toEqual(['PRODUCT1']);
+      expect(db.sequelize.query).not.toHaveBeenCalled();
+    },
+  );
+
+  it('hydrates only linked parts and products and reports verified counts', async () => {
+    const db = await linkedTreeDb();
+    await db.getCollection('rd_product_project_links').model.create({ product_id: 8, project_work_item_id: 'OTHER' });
+    const parts = vi.spyOn(db.getCollection('rd_plm_parts').model, 'findAll');
+    const products = vi.spyOn(db.getCollection('rd_products').model, 'findAll');
+    expect(await getTechTree(db)).toMatchObject({
+      source: 'rd_ssot', degradedSources: [],
+      summary: { cbbLinkedCount: 1, trlLinkedCount: 1, productLinkedCount: 1 },
+    });
+    expect(parts).toHaveBeenCalledWith(expect.objectContaining({
+      attributes: ['sap_code', 'name', 'reuse_grade'], where: { sap_code: ['PART1'] },
+    }));
+    expect(products).toHaveBeenCalledWith(expect.objectContaining({
+      attributes: ['id', 'product_code'], where: { id: [7] },
+    }));
+  });
+
   async function seedPlanningAsset(pg: PGlite) {
     await pg.exec(`
       CREATE SCHEMA planning;

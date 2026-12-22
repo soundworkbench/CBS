@@ -30,15 +30,14 @@ import { ensureWorkboxTables } from './workbox/collections';
 
 /**
  * Legacy PostgreSQL index names (>60B or truncated at 63 bytes NAMELEN - 1 prior to v2.2.67).
- * Idempotently drops legacy index names AND immediately ensures the explicit <=60B unique
- * indexes exist on already-present production tables so hot-restart (`afterStart`) never
- * leaves existing tables without DB-level uniqueness constraints or duplicate redundant indexes.
+ * Ensure replacement unique indexes before dropping the old ones so a failed
+ * migration leaves uniqueness intact and prevents the plugin from reporting ready.
  */
 export const LEGACY_TRUNCATED_INDEX_CLEANUP_SQL = [
-  'DROP INDEX IF EXISTS rd_node_deliverables_project_work_item_id_node_key_artifact_kin',
-  'DROP INDEX IF EXISTS rd_prereview_checklists_project_work_item_id_node_key_item_key',
   "DO $$ BEGIN IF to_regclass('rd_node_deliverables') IS NOT NULL THEN CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_node_deliv_proj_node_art ON rd_node_deliverables (project_work_item_id, node_key, artifact_kind, artifact_ref_id); END IF; END $$",
   "DO $$ BEGIN IF to_regclass('rd_prereview_checklists') IS NOT NULL THEN CREATE UNIQUE INDEX IF NOT EXISTS uq_rd_prereview_proj_node_item ON rd_prereview_checklists (project_work_item_id, node_key, item_key); END IF; END $$",
+  'DROP INDEX IF EXISTS rd_node_deliverables_project_work_item_id_node_key_artifact_kin',
+  'DROP INDEX IF EXISTS rd_prereview_checklists_project_work_item_id_node_key_item_key',
 ] as const;
 
 function quoteIdent(ident: string): string {
@@ -181,16 +180,6 @@ export async function ensureMissingNativeTablesExist(
     return { checked: 0, created: [] };
   }
 
-  for (const dropSql of LEGACY_TRUNCATED_INDEX_CLEANUP_SQL) {
-    try {
-      await db.sequelize.query(dropSql);
-    } catch (err) {
-      logger?.warn?.(
-        `[@soundworkbench/plugin-rd] Skipped legacy truncated index cleanup (${dropSql}): ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-
   const created: string[] = [];
   const wave4TableSet = new Set<string>([
     'rd_doc_templates',
@@ -267,6 +256,11 @@ export async function ensureMissingNativeTablesExist(
     }
   }
 
+  // Run once after core table creation, including fresh installs and hot upgrades.
+  for (const sql of LEGACY_TRUNCATED_INDEX_CLEANUP_SQL) {
+    await db.sequelize.query(sql);
+  }
+
   // Phase 1b: Wave 2A IPD-8 new tables + additive nullable columns on tasks/issues/timesheets
   await ensureIpdOpsWave2aSchema(db, logger);
 
@@ -285,7 +279,6 @@ export async function ensureMissingNativeTablesExist(
 
 /**
  * Wave 2 Idempotent PostgreSQL Schema Bootstrap:
- * - Drops any legacy 63-byte truncated index residue (`rd_node_deliverables_..._artifact_kin`)
  * - Applies Part Master Enrichment additive DDL (`ALTER TABLE IF EXISTS rd_plm_parts ADD COLUMN IF NOT EXISTS`
  *   for 17 new columns + `CREATE TABLE IF NOT EXISTS rd_plm_part_audit_logs` + indexes)
  * - Applies NPI Draft EBOM & CBB Tagging additive DDL (`rd_plm_draft_boms`, `rd_plm_draft_bom_rows`,
@@ -300,18 +293,8 @@ export async function applyWave2AdditiveSchemaBootstrap(
   if (!isPostgresDb(db) || !db.sequelize || typeof db.sequelize.query !== 'function') {
     return { partMasterStatements: 0, draftEbomStatements: 0 };
   }
-  for (const dropSql of LEGACY_TRUNCATED_INDEX_CLEANUP_SQL) {
-    try {
-      await db.sequelize.query(dropSql);
-    } catch (err) {
-      logger?.warn?.(
-        `[@soundworkbench/plugin-rd] Skipped legacy truncated index cleanup (${dropSql}): ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
   const partMasterStatements = await applyPartMasterAdditiveSchemaMigration(db, logger);
   const draftRes = await ensureDraftEbomSchema(db, logger);
-  await ensureIpdOpsWave2aSchema(db, logger);
   return {
     partMasterStatements,
     draftEbomStatements: draftRes.executed,

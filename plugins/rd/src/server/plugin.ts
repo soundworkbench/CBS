@@ -89,9 +89,7 @@ import {
 import { ensurePreResearchTables } from './db/ddl';
 import { createPreResearchActions, PRE_RESEARCH_ACTION_NAMES } from './pre-research/actions';
 import { createProductWorkbenchActions } from './product-workbench/actions';
-import { ensureProductWorkbenchTables } from './product-workbench/ddl';
 import { createTechTreeActions } from './tech-tree/actions';
-import { ensureTechTreeTables } from './tech-tree/ddl';
 import { createMcpActions, ensureMcpTables, MCP_ALL_ACTION_NAMES } from './mcp';
 import { serverMcpRegistry } from '../../../workbench-shell/src/shared/mcp-registry';
 import { serverBlueprintRegistry } from '../../../workbench-shell/src/shared/server-registry';
@@ -150,6 +148,12 @@ export class PluginRdWorkbenchServer extends Plugin {
     },
   });
   private bootstrapInFlight: Promise<void> | null = null;
+  private bootstrapStatus: 'pending' | 'ready' | 'failed' = 'pending';
+
+  get schemaBootstrapStatus() {
+    return this.bootstrapStatus;
+  }
+
   private unregisterShell?: () => void;
   private unregisterBlueprint?: () => void;
   private unregisterMcp?: () => void;
@@ -169,6 +173,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     if (this.bootstrapInFlight) {
       return this.bootstrapInFlight;
     }
+    this.bootstrapStatus = 'pending';
     const run = (async () => {
       await applyWave3AdditiveSchemaBootstrap(this.db, this.app.log);
       await ensureMissingNativeTablesExist(this.db, BASE_COLLECTIONS, this.app.log);
@@ -181,9 +186,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         await ensureInsightActionsTables(this.db, this.app.log);
         await ensureGtmTables(this.db, this.app.log);
         await ensurePartSelectorSchema(this.db);
-        await ensureProductWorkbenchTables(this.db, this.app.log);
         await ensurePreResearchTables(this.db);
-        await ensureTechTreeTables(this.db, this.app.log);
         await ensureMcpTables(this.db, this.app.log);
         await ensureTestMgmtTables(this.db, this.app.log);
         await ensureGitVaultTables(this.db, this.app.log);
@@ -201,6 +204,10 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.bootstrapInFlight = run;
     try {
       await run;
+      this.bootstrapStatus = 'ready';
+    } catch (err) {
+      this.bootstrapStatus = 'failed';
+      throw err;
     } finally {
       if (this.bootstrapInFlight === run) {
         this.bootstrapInFlight = null;
@@ -775,15 +782,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       this.lifecycleHooksRegistered = true;
       this.app.on('afterLoad', () => this.afterLoad());
       this.app.on('beforeStart', () => this.beforeStart());
-      this.app.on('afterStart', async () => {
-        try {
-          await this.afterStart();
-        } catch (err) {
-          this.app.log?.warn?.(
-            `[@soundworkbench/plugin-rd] afterStart bootstrap warning: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        }
-      });
+      this.app.on('afterStart', () => this.afterStart());
     }
   }
 

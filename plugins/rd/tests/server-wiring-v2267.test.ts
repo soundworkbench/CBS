@@ -49,6 +49,10 @@ import {
 } from '../src/server/planning-service';
 import { PluginRdWorkbenchServer } from '../src/server/plugin';
 import { LEGACY_TRUNCATED_INDEX_CLEANUP_SQL } from '../src/server/plugin-schema-bootstrap';
+import { IPD_OPS_WAVE2A_DDL_STATEMENTS } from '../src/server/ipd-ops/collections';
+import { buildProductWorkbenchDdlStatements } from '../src/server/product-workbench/ddl';
+import { TECH_TREE_DDL_STATEMENTS } from '../src/server/tech-tree/ddl';
+import { WORKBOX_PG_DDL_STATEMENTS } from '../src/server/workbox/collections';
 import {
   DRAFT_EBOM_ACTION_NAMES,
   WAVE2_LOGGED_IN_ACTION_NAMES,
@@ -281,6 +285,9 @@ function createV2267MockApp(db: any) {
       list.push(fn);
       listeners.set(event, list);
     },
+    async emit(event: string) {
+      for (const fn of listeners.get(event) ?? []) await fn();
+    },
     _resources: resources,
     _aclRules: aclRules,
     async invokeAction(
@@ -409,6 +416,68 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
       expect(loggedInRule?.actions).toContain(actionName);
     }
   });
+
+  it('executes each migration once per PG install, upgrade and restart, sharing concurrent starts', async () => {
+    const db = createV2267MockDb('postgres');
+    const app = createV2267MockApp(db);
+    const plugin = new PluginRdWorkbenchServer(app as any);
+    await plugin.load();
+    const groups = [
+      LEGACY_TRUNCATED_INDEX_CLEANUP_SQL,
+      IPD_OPS_WAVE2A_DDL_STATEMENTS,
+      buildProductWorkbenchDdlStatements(),
+      TECH_TREE_DDL_STATEMENTS,
+    ];
+    const cycles = [
+      () => plugin.install(),
+      () => plugin.upgrade(),
+      () => app.emit('afterStart'),
+      () => Promise.all([app.emit('afterStart'), plugin.upgrade()]),
+    ];
+    for (const [index, cycle] of cycles.entries()) {
+      db._executedSqls.length = 0;
+      db._syncedCollections.length = 0;
+      await cycle();
+      expect(plugin.schemaBootstrapStatus).toBe('ready');
+      // Wave 3 Workbox also installs the audit guard before IPD tables exist.
+      // Verify its entire prefix separately so each phase must install the guard exactly once.
+      const executed = db._executedSqls.map(q => q.sql);
+      expect(executed.slice(0, WORKBOX_PG_DDL_STATEMENTS.length)).toEqual(WORKBOX_PG_DDL_STATEMENTS);
+      const migrations = executed.slice(WORKBOX_PG_DDL_STATEMENTS.length);
+      for (const group of groups) {
+        expect(group.length).toBeGreaterThan(0);
+        const start = migrations.indexOf(group[0]);
+        expect(migrations.slice(start, start + group.length)).toEqual(group);
+        for (const sql of group) {
+          expect(migrations.filter(statement => statement === sql), sql).toHaveLength(1);
+        }
+      }
+      if (index === 0) expect(db._syncedCollections.length).toBeGreaterThan(0);
+      else expect(db._syncedCollections).toHaveLength(0);
+    }
+  });
+
+  it.each([LEGACY_TRUNCATED_INDEX_CLEANUP_SQL[0], TECH_TREE_DDL_STATEMENTS[0]])(
+    'rejects the registered afterStart hook on critical DDL failure and recovers on a later boot (%#)',
+    async (failedSql) => {
+      const db = createV2267MockDb('postgres');
+      const app = createV2267MockApp(db);
+      const plugin = new PluginRdWorkbenchServer(app as any);
+      await plugin.load();
+      const query = db.sequelize.query.bind(db.sequelize);
+      const spy = vi.spyOn(db.sequelize, 'query').mockImplementation(async (sql, options) => {
+        if (sql === failedSql) throw new Error('migration failed');
+        return query(sql, options);
+      });
+      await expect(app.emit('afterStart')).rejects.toThrow('migration failed');
+      expect(plugin.schemaBootstrapStatus).toBe('failed');
+      spy.mockRestore();
+      const restart = app.emit('afterStart');
+      expect(plugin.schemaBootstrapStatus).toBe('pending');
+      await restart;
+      expect(plugin.schemaBootstrapStatus).toBe('ready');
+    },
+  );
 
   it('P0 Root-Cause Guard: enforces EVERY index name across ALL 34 native tables & DDL statements is strictly <= 60 UTF-8 bytes and cleans up legacy 63-byte truncated index on hot-upgrade', async () => {
     // Explicit short names on the two longest composite unique indexes

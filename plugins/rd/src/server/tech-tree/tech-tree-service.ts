@@ -159,14 +159,24 @@ function normalizeStatuses(raw: unknown): TechTreeStatus[] {
   return Array.from(out);
 }
 
-async function safeFindAllRows(db: Database, collectionName: string): Promise<Record<string, any>[]> {
-  const col = db.getCollection(collectionName);
-  if (!col?.model || typeof col.model.findAll !== 'function') return [];
+function isMissingTable(error: unknown): boolean {
+  const err = error as { code?: string; original?: { code?: string }; parent?: { code?: string } } | null;
+  return (err?.original?.code ?? err?.parent?.code ?? err?.code) === '42P01';
+}
+
+function unavailable(source: string) {
+  return new ProductWorkbenchError('TECH_TREE_UNAVAILABLE', 503, '技术树数据暂不可用', { source });
+}
+
+async function readPrimaryRows(db: Database, source: string): Promise<Record<string, any>[]> {
   try {
-    const rows = await col.model.findAll({ order: [['id', 'ASC']], raw: true });
-    return Array.isArray(rows) ? rows.map(toPlainRow) : [];
-  } catch {
-    return [];
+    const model = db.getCollection(source)?.model;
+    if (!model) return [];
+    const rows = await model.findAll({ order: [['id', 'ASC']], raw: true });
+    return rows.map(toPlainRow);
+  } catch (err) {
+    if (isMissingTable(err)) return [];
+    throw unavailable(source);
   }
 }
 
@@ -179,17 +189,17 @@ async function readPlanningTechTreeAsset(db: Database, tx?: unknown): Promise<Pl
       `SELECT "projection" FROM "planning"."plan_assets" WHERE "kind" = 'compatibility' AND "legacy_key" = 'tech-tree' LIMIT 1`,
       txOpts(tx),
     );
+    if (!Array.isArray(raw)) throw unavailable('planning.plan_assets');
     const rows = extractSqlRows(raw);
     const proj = rows[0]?.projection;
     if (!proj) return null;
     const obj = typeof proj === 'string' ? JSON.parse(proj) : proj;
-    const parsed = PlanningTechTreeImportSchema.safeParse(obj);
-    return parsed.success && (parsed.data.domains.length > 0 || parsed.data.platforms.length > 0)
-      ? parsed.data
-      : null;
+    const data = PlanningTechTreeImportSchema.parse(obj);
+    return data.domains.length || data.platforms.length ? data : null;
   } catch (err) {
-    if (tx) throw err;
-    return null;
+    // A missing optional planning table is safe only outside an aborted PG transaction.
+    if (!tx && isMissingTable(err)) return null;
+    throw unavailable('planning.plan_assets');
   }
 }
 
@@ -248,17 +258,40 @@ async function recordTechTreeAudit(
 export async function getTechTree(
   db: Database,
   filter: { domain_code?: string; status?: string; q?: string } = {},
-): Promise<TechTreeResponse> {
-  const [nodeRows, platformRows, linkRows, trlRows, partRows, prodLinkRows, prodRows] =
-    await Promise.all([
-      safeFindAllRows(db, 'rd_tech_tree_nodes'),
-      safeFindAllRows(db, 'rd_tech_tree_platforms'),
-      safeFindAllRows(db, 'rd_tech_tree_links'),
-      safeFindAllRows(db, 'rd_tech_trl_assessments'),
-      safeFindAllRows(db, 'rd_plm_parts'),
-      safeFindAllRows(db, 'rd_product_project_links'),
-      safeFindAllRows(db, 'rd_products'),
-    ]);
+): Promise<TechTreeResponse & { degradedSources: string[] }> {
+  const degradedSources: string[] = [];
+  async function readLinkedRows(
+    source: string,
+    attributes: string[],
+    where?: Record<string, unknown>,
+  ): Promise<Record<string, any>[]> {
+    try {
+      const model = requireModel(db, source);
+      const rows = await model.findAll({ attributes, where, order: [['id', 'ASC']], raw: true });
+      return rows.map(toPlainRow);
+    } catch {
+      degradedSources.push(source);
+      return [];
+    }
+  }
+
+  const [nodeRows, platformRows] = await Promise.all([
+    readPrimaryRows(db, 'rd_tech_tree_nodes'),
+    readPrimaryRows(db, 'rd_tech_tree_platforms'),
+  ]);
+  const activeNodes = nodeRows.filter((r) => !r.archived_at);
+  const activePlatforms = platformRows.filter((r) => !r.archived_at);
+  const sourceCodes = [...activeNodes.map(r => r.node_code), ...activePlatforms.map(r => r.platform_code)];
+  // TRL and project codes are matched case-insensitively, including legacy mixed-case values.
+  const [linkRows, trlRows, prodLinkRows] = await Promise.all([
+    sourceCodes.length ? readLinkedRows('rd_tech_tree_links',
+      ['link_type', 'source_code', 'target_code', 'note'], { source_code: sourceCodes }) : [],
+    readLinkedRows('rd_tech_trl_assessments', [
+      'tech_code', 'current_trl', 'target_trl_for_npi', 'risk_flag', 'assessed_at', 'updated_at',
+      'linked_project_codes_json',
+    ]),
+    activeNodes.length ? readLinkedRows('rd_product_project_links', ['product_id', 'project_work_item_id']) : [],
+  ]);
 
   // Index TRL 1-9 assessments by tech_code (uppercase)
   const trlByCode = new Map<string, TechTreeTrlSummary & { linkedProjectCodes: string[] }>();
@@ -279,6 +312,24 @@ export async function getTechTree(
         .filter((v): v is string => v !== null),
     });
   }
+
+  const findTrl = (nodeCode: string, trlTechCode: string | null) =>
+    (trlTechCode ? trlByCode.get(trlTechCode.toUpperCase()) : undefined) ??
+    trlByCode.get(nodeCode.toUpperCase());
+  const sapCodes = new Set(linkRows.filter(l => l.link_type === 'tech_cbb')
+    .map(l => toNullableString(l.target_code)).filter(code => code !== null));
+  const projectCodes = new Set<string>();
+  for (const node of activeNodes) {
+    const trl = findTrl(String(node.node_code), toNullableString(node.trl_tech_code));
+    for (const code of trl?.linkedProjectCodes ?? []) projectCodes.add(code.toUpperCase());
+  }
+  const productIds = new Set(prodLinkRows
+    .filter(l => projectCodes.has(toNullableString(l.project_work_item_id)?.toUpperCase() ?? ''))
+    .map(l => toNullableInt(l.product_id)).filter(id => id !== null));
+  const [partRows, prodRows] = await Promise.all([
+    sapCodes.size ? readLinkedRows('rd_plm_parts', ['sap_code', 'name', 'reuse_grade'], { sap_code: [...sapCodes] }) : [],
+    productIds.size ? readLinkedRows('rd_products', ['id', 'product_code'], { id: [...productIds] }) : [],
+  ]);
 
   // Index PLM parts by sap_code for CBB Shelf metadata enrichment
   const partBySap = new Map<string, { name: string; reuseGrade: string | null }>();
@@ -342,9 +393,6 @@ export async function getTechTree(
     }
   }
 
-  const activeNodes = nodeRows.filter((r) => !r.archived_at);
-  const activePlatforms = platformRows.filter((r) => !r.archived_at);
-
   let source: TechTreeResponse['source'] = 'rd_ssot';
   let domains: TechTreeDomainNode[] = [];
   let platforms: TechTreePlatformNode[] = [];
@@ -366,9 +414,7 @@ export async function getTechTree(
     }
 
     const resolveTrlAndProducts = (nodeCode: string, trlTechCode: string | null) => {
-      const trlHit =
-        (trlTechCode ? trlByCode.get(trlTechCode.toUpperCase()) : undefined) ??
-        trlByCode.get(nodeCode.toUpperCase());
+      const trlHit = findTrl(nodeCode, trlTechCode);
       const prodSet = new Set<string>(productsByTech.get(nodeCode) ?? []);
       if (trlHit) {
         for (const projCode of trlHit.linkedProjectCodes) {
@@ -659,6 +705,7 @@ export async function getTechTree(
 
   return {
     source,
+    degradedSources: degradedSources.sort(),
     domains,
     platforms,
     summary: {
