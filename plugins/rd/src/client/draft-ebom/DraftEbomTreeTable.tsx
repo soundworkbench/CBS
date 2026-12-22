@@ -1,5 +1,5 @@
 import {
-  HierarchyTreeTable,
+  CollectionView,
   type HierarchyTreeColumn,
   type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
@@ -13,7 +13,6 @@ import {
   type DraftBomTreeNode,
 } from '../../shared/draft-ebom/index';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
-import { DRAFT_EBOM_TOKENS, NEUTRAL_BORDER } from './styles';
 
 export interface DraftEbomTreeTableProps {
   nodes: DraftBomTreeNode[];
@@ -22,6 +21,9 @@ export interface DraftEbomTreeTableProps {
   isFrozen: boolean;
   busy: boolean;
   canEdit?: boolean;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   editingRowId: number | null;
   editQty: string;
   editRefDes: string;
@@ -35,34 +37,43 @@ export interface DraftEbomTreeTableProps {
   onDeleteRow: (node: DraftBomTreeNode, cascade?: boolean) => void | Promise<void>;
 }
 
+function getRowInstanceId(node: DraftBomTreeNode): string {
+  return String(node.id);
+}
+
+function getDraftNodeSearchText(node: DraftBomTreeNode): string {
+  return [node.sapCode, node.tempPartCode, node.partName, node.spec, node.refDes]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function flattenDraftNodes(items: readonly DraftBomTreeNode[]): DraftBomTreeNode[] {
+  const flat: DraftBomTreeNode[] = [];
+  const visit = (list: readonly DraftBomTreeNode[]) => {
+    for (const node of list) {
+      flat.push(node);
+      if (node.children.length > 0) visit(node.children);
+    }
+  };
+  visit(items);
+  return flat;
+}
+
 function countSubtreeRows(node: DraftBomTreeNode): number {
   let total = 1;
   for (const child of node.children) total += countSubtreeRows(child);
   return total;
 }
 
-interface DraftEbomTreeRowData {
-  node: DraftBomTreeNode;
-  match?: boolean;
-}
-
 function buildHierarchyNodes(
   items: readonly DraftBomTreeNode[],
   term: string,
-): HierarchyTreeNode<DraftEbomTreeRowData>[] {
-  const result: HierarchyTreeNode<DraftEbomTreeRowData>[] = [];
-  for (const node of items) {
+): HierarchyTreeNode<DraftBomTreeNode>[] {
+  return items.map((node) => {
     const children = node.children.length > 0 ? buildHierarchyNodes(node.children, term) : undefined;
-    const isMatch = term
-      ? [node.sapCode, node.tempPartCode, node.partName, node.spec, node.refDes].some((field) =>
-          field?.toLowerCase().includes(term),
-        )
-      : false;
-    if (term && !isMatch && (!children || children.length === 0)) {
-      continue;
-    }
-    result.push({
-      id: String(node.id),
+    const isMatch = term ? getDraftNodeSearchText(node).toLowerCase().includes(term) : false;
+    return {
+      id: getRowInstanceId(node),
       title: node.partName,
       subtitle: (
         <span
@@ -73,11 +84,10 @@ function buildHierarchyNodes(
           {node.itemNo}
         </span>
       ),
-      data: { node, match: isMatch || undefined },
+      data: node,
       ...(children && children.length > 0 ? { children } : {}),
-    });
-  }
-  return result;
+    };
+  });
 }
 
 export function DraftEbomTreeTable({
@@ -87,6 +97,9 @@ export function DraftEbomTreeTable({
   isFrozen,
   busy,
   canEdit = true,
+  loading = false,
+  error = null,
+  onRetry,
   editingRowId,
   editQty,
   editRefDes,
@@ -103,7 +116,8 @@ export function DraftEbomTreeTable({
     ensureKitRecordsStyles();
   }, []);
 
-  const readOnly = isFrozen || busy || !canEdit;
+  const hasError = Boolean(error && error.trim());
+  const readOnly = isFrozen || busy || !canEdit || loading || hasError;
 
   const editPreviewRef = useMemo(() => {
     if (editingRowId === null) return null;
@@ -117,25 +131,28 @@ export function DraftEbomTreeTable({
   const deleteInFlightRef = useRef(false);
   const term = query.trim().toLowerCase();
 
+  const flatNodes = useMemo(() => flattenDraftNodes(nodes), [nodes]);
+  const effectiveSelectedId = useMemo(
+    () => (selectedId && flatNodes.some((node) => getRowInstanceId(node) === selectedId) ? selectedId : null),
+    [flatNodes, selectedId],
+  );
+
   const levelCount = useMemo(() => {
     let maxDepth = -1;
-    const stack = [...nodes];
-    while (stack.length) {
-      const cur = stack.pop()!;
+    for (const cur of flatNodes) {
       if (cur.depth > maxDepth) maxDepth = cur.depth;
-      for (const child of cur.children) stack.push(child);
     }
     return maxDepth + 1;
-  }, [nodes]);
+  }, [flatNodes]);
 
   const hierarchyNodes = useMemo(() => buildHierarchyNodes(nodes, term), [nodes, term]);
 
-  const columns = useMemo<HierarchyTreeColumn<DraftEbomTreeRowData>[]>(
+  const columns = useMemo<HierarchyTreeColumn<DraftBomTreeNode>[]>(
     () => [
       {
         key: 'sapCode',
         label: 'SAP 料号 / 临时编码',
-        render: ({ node }) => (
+        render: (node) => (
           <span className="font-mono text-xs">
             {node.sapCode || (
               <Badge variant="outline" data-unregistered-sap="true" title="尚未建立正式 SAP 料号">
@@ -148,7 +165,7 @@ export function DraftEbomTreeTable({
       {
         key: 'categorySpec',
         label: '类别与规格',
-        render: ({ node }) => (
+        render: (node) => (
           <div>
             <div>{node.category}</div>
             {node.spec ? <div className="text-xs text-muted-foreground">{node.spec}</div> : null}
@@ -159,7 +176,7 @@ export function DraftEbomTreeTable({
         key: 'qty',
         label: '单机用量',
         align: 'right',
-        render: ({ node }) =>
+        render: (node) =>
           editingRowId === node.id ? (
             <Input
               aria-label="编辑用量"
@@ -167,7 +184,8 @@ export function DraftEbomTreeTable({
               step="any"
               value={editQty}
               onChange={(e) => onChangeEditQty(e.target.value)}
-              className="w-20"
+              className="w-20 text-right"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
             />
           ) : (
             <span style={{ fontVariantNumeric: 'tabular-nums' }}>{node.qty}</span>
@@ -176,7 +194,7 @@ export function DraftEbomTreeTable({
       {
         key: 'unit',
         label: '单位',
-        render: ({ node }) => node.unit,
+        render: (node) => node.unit,
       },
       {
         key: 'version',
@@ -191,7 +209,7 @@ export function DraftEbomTreeTable({
       {
         key: 'refDes',
         label: '电路位号 (RefDes)',
-        render: ({ node }) =>
+        render: (node) =>
           editingRowId === node.id ? (
             <>
               <Input
@@ -219,7 +237,7 @@ export function DraftEbomTreeTable({
       {
         key: 'actions',
         label: '操作',
-        render: ({ node }) => {
+        render: (node) => {
           const isEditing = editingRowId === node.id;
           return (
             <div className="inline-flex">
@@ -334,59 +352,42 @@ export function DraftEbomTreeTable({
   };
 
   return (
-    <div data-draft-ebom-tree-container="true">
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          padding: '8px 12px',
-          borderBottom: NEUTRAL_BORDER,
+    <div data-draft-ebom-tree-container="true" style={{ padding: '8px 12px' }}>
+      <CollectionView<DraftBomTreeNode>
+        label="草稿 EBOM 树表"
+        items={flatNodes}
+        getItemId={getRowInstanceId}
+        modes={['tree']}
+        defaultDisplayMode="tree"
+        density="compact"
+        searchable
+        searchPlaceholder="搜索料号或名称"
+        search={query}
+        onSearchChange={setQuery}
+        getSearchText={getDraftNodeSearchText}
+        activeId={effectiveSelectedId}
+        onActiveIdChange={setSelectedId}
+        loading={loading}
+        loadingMessage="正在加载草稿 BOM 明细..."
+        error={error}
+        onRetry={onRetry}
+        emptyTitle="当前草稿 BOM 尚无明细行"
+        emptyDescription="可点击上方「新增物料行」或「导入 CAD/ECAD CSV 落库」"
+        actions={<span className="text-xs text-muted-foreground">{levelCount} 层</span>}
+        tree={{
+          'aria-label': '草稿 EBOM 树表',
+          firstColumnLabel: '物料名称 / 序号',
+          nodes: hierarchyNodes,
+          columns,
+          density: 'compact',
+          showCounts: true,
+          showModeToggle: true,
+          defaultExpandedLevel: Infinity,
         }}
-      >
-        <Input
-          type="search"
-          aria-label="筛选草稿 EBOM 节点"
-          placeholder="搜索料号或名称"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          style={{ maxWidth: 280 }}
-        />
-        <span className="text-xs text-muted-foreground">{levelCount} 层</span>
-      </div>
-
-      {!hierarchyNodes.length ? (
-        <div
-          style={{
-            padding: '28px 16px',
-            textAlign: 'center',
-            color: DRAFT_EBOM_TOKENS.textSecondary,
-            fontSize: 13,
-          }}
-        >
-          {term
-            ? '当前筛选条件下无匹配 EBOM 物料'
-            : '当前草稿 BOM 尚无明细行，可点击上方「新增物料行」或「导入 CAD/ECAD CSV 落库」'}
-        </div>
-      ) : (
-        <HierarchyTreeTable
-          key={term ? 'filtered' : 'browse'}
-          aria-label="草稿 EBOM 树表"
-          firstColumnLabel="物料名称 / 序号"
-          nodes={hierarchyNodes}
-          columns={columns}
-          density="compact"
-          showCounts
-          showModeToggle
-          defaultExpandedLevel={Infinity}
-          selectedId={selectedId}
-          onSelect={(node) => setSelectedId(node.id)}
-        />
-      )}
+      />
 
       <ConfirmDangerDialog
-        open={Boolean(pendingDeleteRow && !isFrozen && canEdit)}
+        open={Boolean(pendingDeleteRow && !isFrozen && canEdit && !loading && !hasError)}
         onOpenChange={(open) => {
           if (!open && !busy) setPendingDeleteRow(null);
         }}
