@@ -23,7 +23,8 @@ import {
 } from './projectModel';
 import { deferPanel } from '../deferPanel';
 
-const ProjectGantt = deferPanel(() => import('./ProjectGantt').then(m => m.ProjectGantt));
+const loadProjectGantt = () => import('./ProjectGantt').then(m => m.ProjectGantt);
+const ProjectGantt = deferPanel(loadProjectGantt);
 const views = { list: '列表', gantt: '甘特图', board: '看板', weekly: '周会看板' };
 
 export interface ProjectsListFilterState {
@@ -140,6 +141,11 @@ export function ProjectsView({
   const [localFilters, setLocalFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
   const [localActiveId, setLocalActiveId] = useState<string | null>(null);
   const [activeViewId, setActiveViewId] = useState<string>('all');
+  useEffect(() => {
+    if (projTab === 'gantt') {
+      void loadProjectGantt();
+    }
+  }, [projTab]);
   const currentFilters = listFilters ?? localFilters;
   const latestFiltersRef = useRef(currentFilters);
   latestFiltersRef.current = currentFilters;
