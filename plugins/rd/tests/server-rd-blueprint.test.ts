@@ -182,6 +182,18 @@ const projectsBatch3bL2Passed = new Set([
   'tests-mcp-test_plans_list', 'reviews-mcp-ipd_reviews_list', 'schedule-mcp-schedule_capacity_list',
 ]);
 
+const plmBatch4aL2Passed = new Set([
+  'plm-cad-revision', 'plm-cad-mcp-plm_vault_files_list',
+]);
+
+const plmBatch4aPartial = [
+  'plm-parts-check', 'plm-parts-dedup', 'plm-parts-mcp-eng_materials_search', 'plm-parts-mcp-plm_parts_search',
+  'plm-bom-explode', 'plm-bom-check', 'plm-bom-substitute', 'plm-bom-mcp-eng_bom_get', 'plm-bom-mcp-plm_ebom_query',
+  'plm-cad-views', 'plm-cad-release',
+];
+
+const plmBatch4aFailed = ['plm-parts-cleanse', 'plm-bom-redline'];
+
 const growthLiveFailed = [
   'biz-products-mcp-product_version_upsert',
 ];
@@ -212,7 +224,7 @@ const projectsBatch3bPartial = [
 
 const projectsBatch3bFailed = ['tests-retest'];
 
-it('closes only the 78 live-verified growth, planning and project actions at L2 and keeps partial and failed actions open', () => {
+it('closes only the 80 live-verified actions at L2 and keeps partial and failed actions open', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
@@ -222,16 +234,19 @@ it('closes only the 78 live-verified growth, planning and project actions at L2 
   expect(projectsBatch3aL2Passed.size).toBe(35);
   expect(projectsBatch3bL2Passed.size).toBe(8);
   expect(new Set(projectsBatch3bPartial).size).toBe(17);
+  expect(plmBatch4aL2Passed.size).toBe(2);
+  expect(new Set(plmBatch4aPartial).size).toBe(11);
   const allL2Passed = new Map<string, string>();
   for (const [ids, artifactRef] of [
     [growthL2Passed, 'live-verify-growth-20261222'],
     [planningL2Passed, 'live-verify-planning-20261222'],
     [projectsBatch3aL2Passed, 'live-verify-projects-3a-20261222'],
     [projectsBatch3bL2Passed, 'live-verify-projects-3b-20261222'],
+    [plmBatch4aL2Passed, 'live-verify-plm-4a-20261222'],
   ] as const) {
     for (const id of ids) allL2Passed.set(id, artifactRef);
   }
-  expect(allL2Passed.size).toBe(78);
+  expect(allL2Passed.size).toBe(80);
   for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
       status: 'done', evidenceTier: 'L2', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
@@ -240,6 +255,7 @@ it('closes only the 78 live-verified growth, planning and project actions at L2 
   expect(new Set(leaves.filter(({ node }) => node.status === 'planned').map(({ node }) => node.id))).toEqual(planned);
   for (const openId of [
     ...growthLiveFailed, ...planningLiveOpen, ...projectsBatch3aPartial, ...projectsBatch3bPartial, ...projectsBatch3bFailed,
+    ...plmBatch4aPartial, ...plmBatch4aFailed,
   ]) {
     const openNode = leaves.find(({ node }) => node.id === openId)?.node;
     expect(openNode, openId).toBeDefined();
@@ -288,7 +304,7 @@ it('closes only the 78 live-verified growth, planning and project actions at L2 
       expect(e2eEvidences, node.id).toEqual([expect.objectContaining({
         id: `${node.id}-live-l2`,
         kind: 'e2e',
-        title: '三画像真机实驱与 2× 实拍验收',
+        title: plmBatch4aL2Passed.has(node.id) ? '受控图档三画像实驱验收' : '三画像真机实驱与 2× 实拍验收',
         verifiedAt: '2026-12-22',
         artifactRef: expectedArtifactRef,
       })]);
@@ -315,13 +331,13 @@ it('closes only the 78 live-verified growth, planning and project actions at L2 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 78, l2RealDriverCount: 78, l3InvariantCount: 0, needsEvidence: count - planned.size - 78,
+    closedWithEvidence: 80, l2RealDriverCount: 80, l3InvariantCount: 0, needsEvidence: count - planned.size - 80,
   });
   expect(metrics.l1UnitOnlyCount).toBeGreaterThanOrEqual(56);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 78, needsEvidenceCount: count - planned.size - 78, tabCompliantModules: count,
+    verifiedCount: 80, needsEvidenceCount: count - planned.size - 80, tabCompliantModules: count,
   })]);
 });

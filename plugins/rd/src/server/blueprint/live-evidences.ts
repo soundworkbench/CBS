@@ -5,6 +5,7 @@ const GROWTH_ARTIFACT_REF = 'live-verify-growth-20261222';
 const PLANNING_ARTIFACT_REF = 'live-verify-planning-20261222';
 const PROJECTS_BATCH3A_ARTIFACT_REF = 'live-verify-projects-3a-20261222';
 const PROJECTS_BATCH3B_ARTIFACT_REF = 'live-verify-projects-3b-20261222';
+const PLM_BATCH4A_ARTIFACT_REF = 'live-verify-plm-4a-20261222';
 const LIVE_EVIDENCE_TITLE = '三画像真机实驱与 2× 实拍验收';
 
 const GROWTH_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
@@ -119,16 +120,22 @@ const PROJECTS_BATCH3B_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'timesheet-check': '2026-12-22 正式站/预演三合成画像实驱验收通过：当日已有 4 小时，并发两次各提交 12 小时，一次返回 200，另一次返回 400 HOURS_LIMIT_EXCEEDED，读回合计 16 小时。',
 };
 
+const PLM_BATCH4A_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
+  'plm-cad-revision': '2026-12-22 正式站与预演站三画像验收通过。WIP 自发布返回 403，独立发布返回 200，缺少 ECN 升大版返回 409 LIFECYCLE_LOCKED。签核前下载返回 403，所有者检查草稿返回 200，旧版本返回 409，自批返回 403，第二人签核及随后下载均返回 200。',
+  'plm-cad-mcp-plm_vault_files_list': '2026-12-22 三画像经统一 /mcp 验收通过。业务接口中 builder 可见 3 条图档，member 和 viewer 各可见 2 条。个人 MCP 调用 plm_vault_files_list 均返回 2 条，保密图档命中 0 条，未泄露路径、上传者或受限数量。',
+};
+
 function buildLiveEvidences(
   summaries: Readonly<Record<string, string>>,
   artifactRef: string,
+  title = LIVE_EVIDENCE_TITLE,
 ): [string, BlueprintVerificationEvidence][] {
   return Object.entries(summaries).map(([leafId, summary]) => [
     leafId,
     {
       id: `${leafId}-live-l2`,
       kind: 'e2e',
-      title: LIVE_EVIDENCE_TITLE,
+      title,
       summary,
       verifiedAt: VERIFIED_AT,
       artifactRef,
@@ -141,6 +148,7 @@ export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvi
   ...buildLiveEvidences(PLANNING_LIVE_SUMMARIES, PLANNING_ARTIFACT_REF),
   ...buildLiveEvidences(PROJECTS_BATCH3A_LIVE_SUMMARIES, PROJECTS_BATCH3A_ARTIFACT_REF),
   ...buildLiveEvidences(PROJECTS_BATCH3B_LIVE_SUMMARIES, PROJECTS_BATCH3B_ARTIFACT_REF),
+  ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
 ]);
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {

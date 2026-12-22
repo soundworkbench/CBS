@@ -78,6 +78,12 @@ beforeAll(async () => {
       stamped_storage_path text,storage_key text,lifecycle text,is_latest boolean,signoff_locked boolean);`);
   for (const sql of [...PART_MASTER_ADDITIVE_MIGRATION_SQL, ...PARAMETRIC_LIB_DDL_STATEMENTS]) await pg.exec(sql);
   await pg.exec(strictPartAudit);
+  // NocoBase can create the parameter table before the additive DDL supplies defaults.
+  await pg.exec(`ALTER TABLE rd_plm_part_params
+    ALTER COLUMN "createdAt" SET NOT NULL, ALTER COLUMN "createdAt" DROP DEFAULT,
+    ALTER COLUMN "updatedAt" SET NOT NULL, ALTER COLUMN "updatedAt" DROP DEFAULT,
+    ALTER COLUMN created_at DROP DEFAULT, ALTER COLUMN updated_at DROP DEFAULT,
+    ALTER COLUMN lock_version DROP DEFAULT`);
   for (const t of PARAM_TEMPLATE_SEEDS.filter(t => ['capacitor_mlcc','fastener_mech'].includes(t.category_code))) {
     await pg.query(`INSERT INTO rd_plm_param_templates(category_code,category_name,param_key,param_label,data_type,base_unit,enum_options_json)
       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,[t.category_code,t.category_name,t.param_key,t.param_label,t.data_type,t.base_unit,JSON.stringify(t.enum_options_json)]);
@@ -241,6 +247,28 @@ it('honors provider quota and the image opt-out, batches Mouser, and signs LCSC'
   }
 });
 
+it.each([
+  { sap_code: 'Z-MISSING', status: 404, code: 'PART_NOT_FOUND' },
+  { sap_code: 'C', status: 409, code: 'STALE_DRAFT' },
+])('rolls back batch approval when the second item returns $code', async ({ sap_code, status, code }) => {
+  const saved = await call('plmPartSpecSaveDraft', { sap_code: 'B', source: 'rule', expected_revision: 0 });
+  expect(saved.status).toBe(200);
+  const valid = { sap_code: 'B', id: saved.data.id, expected_lock_version: 1 };
+  const items = [valid, { ...valid, sap_code, id: valid.id + 1 }];
+  expect(await call('plmPartSpecBatchApprove', { items }, 2)).toMatchObject({ status, data: { code } });
+  expect((await pg.query('SELECT * FROM rd_plm_part_params')).rows).toEqual([]);
+  expect((await pg.query("SELECT * FROM rd_plm_part_audit_logs WHERE reason='spec.approve'")).rows).toEqual([]);
+  expect((await pg.query('SELECT lock_version, approved_at FROM rd_plm_part_specs')).rows)
+    .toEqual([{ lock_version: 1, approved_at: null }]);
+});
+
+async function expectPublishedParameters(parts: string[]) {
+  const { rows } = await pg.query(`SELECT sap_code,
+    bool_and(lock_version=1 AND created_at=updated_at AND "createdAt"=created_at AND "updatedAt"=updated_at) AS initialized
+    FROM rd_plm_part_params GROUP BY sap_code ORDER BY sap_code`);
+  expect(rows).toEqual(parts.map(sap_code => ({ sap_code, initialized: true })));
+}
+
 it('enforces version, conflict and reviewer checks and rolls back an entire batch including projections and audit',async () => {
   const refs = [];
   for (const sap of ['A','B','C']) {
@@ -258,6 +286,7 @@ it('enforces version, conflict and reviewer checks and rolls back an entire batc
   expect((await pg.query('SELECT * FROM rd_plm_part_params')).rows).toHaveLength(0);
   expect((await pg.query("SELECT * FROM rd_plm_part_audit_logs WHERE reason='spec.approve'")).rows).toHaveLength(0);
   expect((await call('plmPartSpecBatchApprove',{items:refs.slice(0,2)},2)).status).toBe(200);
+  await expectPublishedParameters(['A', 'B']);
   expect((await pg.query('SELECT * FROM rd_plm_part_params')).rows.length).toBeGreaterThanOrEqual(5);
   expect((await pg.query("SELECT * FROM rd_plm_part_audit_logs WHERE reason='spec.approve'")).rows).toHaveLength(2);
   const listed = await listParts(db,{cleansingStatus:'approved',q:'100nF'});
@@ -311,6 +340,7 @@ it('protects manual engineering values and rolls back projection if audit persis
     expect((await pg.query('SELECT * FROM rd_plm_part_params')).rows).toHaveLength(0);
   } finally { await pg.exec('ALTER TABLE rd_plm_part_audit_logs DROP CONSTRAINT reject_approval'); }
   expect((await call('plmPartSpecApprove',ref,2)).status).toBe(200);
+  await expectPublishedParameters(['A']);
   const update = await call('plmPartSpecSaveDraft',{...body,expected_revision:1,
     manual:{...manual,parameters:[{label:'Interface',value:'PCIe'}],spec_normalized:'ABC123 · PCIe'}});
   expect((await call('plmPartSpecApprove',{...ref,id:update.data.id},2)).status).toBe(409);
