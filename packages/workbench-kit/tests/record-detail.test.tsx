@@ -134,6 +134,7 @@ it('allows the caller to flag an elapsed duration', () => {
 
 it('defines 252px/268px desktop columns with independent vertical scrolling and sticky headers', () => {
   const css = readFileSync(join(__dirname, '../src/records.css'), 'utf8')
+  expect(css).toMatch(/\.sw-rc-detail-summary,\s*\.sw-rc-activity,\s*\.sw-rc-associations > div:not\(\[hidden\], \.sw-rc-panel-head\)\s*\{[^}]*display:\s*grid;[^}]*grid-auto-rows:\s*max-content;/s)
   const desktopBlock = css.match(/@media \(min-width: 1180px\) \{[\s\S]*?@container sw-record \(min-width: 940px\) \{([\s\S]*?)\n  \}\n\}/)?.[1] ?? ''
   expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-detail-right-w, 268px);')
   expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-sidebar-width-icon, 52px);')
@@ -142,6 +143,6 @@ it('defines 252px/268px desktop columns with independent vertical scrolling and 
   expect(desktopBlock).toContain('align-items: stretch;')
   expect(desktopBlock).toMatch(/\.sw-rc-detail-summary,\s*\.sw-rc-activity,\s*\.sw-rc-associations\s*\{[^}]*min-height:\s*0;[^}]*height:\s*100%;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable;/s)
   expect(desktopBlock).toMatch(/\.sw-rc-activity,\s*\.sw-rc-associations\s*\{[^}]*padding-block-start:\s*0;/s)
-  expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs,\s*\.sw-rc-associations > \.sw-rc-panel-head\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;[^}]*flex-shrink:\s*0;[^}]*margin:\s*0;[^}]*padding-block-start:\s*var\(--sw-card-toolbar-pad-y, 14px\);[^}]*background:\s*var\(--sw-surface\);/s)
+  expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs,\s*\.sw-rc-associations > \.sw-rc-panel-head\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;[^}]*flex-shrink:\s*0;[^}]*min-height:\s*max-content;[^}]*margin:\s*0;[^}]*padding-block-start:\s*var\(--sw-card-toolbar-pad-y, 14px\);[^}]*background:\s*var\(--sw-surface\);/s)
   expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*height:\s*auto;/s)
 })
