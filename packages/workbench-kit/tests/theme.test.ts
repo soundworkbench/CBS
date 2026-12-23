@@ -200,3 +200,55 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(interactionCss).toMatch(/\[data-slot="popover-content"\]\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md,\s*var\(--sw-shadow-sm\)\);/s)
   expect(interactionCss).toMatch(/\.sw-modal\s*\{[^}]*border:\s*1px solid var\(--sw-border\);/s)
 })
+
+it('enforces CBS 2.0 PR2 deboxing across composites.css and collection-view.css while preserving L2/L3 surfaces', () => {
+  const compositesCss = styles.find(style => style.file === 'composites.css')!.css
+  const collectionCss = styles.find(style => style.file === 'collection-view.css')!.css
+
+  // 1. composites.css: L0 DataCard, borderless StatusPill, deboxed collab/facet micro-widgets, flat fallback & Plan A diff mode
+  expect(compositesCss).toMatch(/&\s*\.sw-data-card\s*\{[^}]*border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/&\s*:is\(\.sw-data-card-header,\s*\.sw-data-card-toolbar\)\s*\{[^}]*padding:\s*var\(--sw-card-toolbar-pad-y,\s*14px\)\s+0;\s*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-data-card-footer\s*\{[^}]*padding:\s*12px 0;\s*border-top:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\s*\{[^}]*border:\s*1px solid transparent;[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\[data-tone="quiet"\]\s*\{[^}]*background:\s*var\(--sw-hover\);\s*border-color:\s*transparent;/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-collab-chip\s*\{[^}]*border:\s*1px solid transparent;[^}]*background:\s*var\(--sw-hover\);[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-activity-body\s*\{[^}]*border:\s*0;[^}]*background:\s*var\(--sw-hover\);[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-activity-diff-pill\s*\{[^}]*border:\s*0;[^}]*background:\s*var\(--sw-hover\);[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/\[data-slot="button"\]\.sw-facet-trigger\s*\{[^}]*border:\s*1px solid transparent;[^}]*background:\s*transparent;\s*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/\[data-slot="button"\]\.sw-facet-trigger:is\(\[data-active="true"\],\s*\[aria-pressed="true"\]\)[^{]*\{[^}]*color:\s*var\(--sw-accent\);[^}]*border-color:\s*transparent;\s*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);/s)
+  expect(compositesCss).toMatch(/\.sw-facet-pill\s*\{[^}]*background:\s*var\(--sw-hover\);[^}]*border:\s*0;\s*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/\.sw-fallback-card\s*\{[^}]*border:\s*1px solid var\(--border,\s*var\(--sw-border\)\);[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/\.sw-visual-diff-mode-btn\[data-active="true"\]\s*\{[^}]*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);\s*color:\s*var\(--sw-accent\);\s*box-shadow:\s*none;/s)
+
+  // Preserved L2/L3 overlays and input boundaries in composites.css
+  expect(compositesCss).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*border:\s*1px solid var\(--sw-border\);\s*box-shadow:\s*0 12px 36px/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-batch-action-bar\s*\{[^}]*box-shadow:\s*0 8px 24px/s)
+  expect(compositesCss).toMatch(/:is\(\.sw-column-menu,\s*\.sw-facet-menu\)\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md,\s*var\(--sw-shadow-sm\)\);/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-mention-popover\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md\);/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-mention-composer\s*\{[^}]*border:\s*1px solid var\(--input,\s*var\(--sw-border\)\);/s)
+
+  // 2. collection-view.css: L0 list/empty, L1 kanban lanes/chips/tree controls, L2 flat card, Plan A active toggles
+  expect(collectionCss).toMatch(/\.sw-rc-list-wrap \.sw-table-frame\s*\{[^}]*box-shadow:\s*none;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-state\s*\{[^}]*border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-kanban-empty\s*\{[^}]*border:\s*0;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-kanban-col\s*\{[^}]*border:\s*1px solid transparent;[^}]*background:\s*var\(--sw-hover\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-card\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*none;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-card\[data-selected="true"\]\s*\{[^}]*border-color:\s*var\(--sw-accent\);[^}]*box-shadow:\s*none;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tag\s*\{[^}]*border:\s*0;\s*background:\s*var\(--sw-hover\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-kanban-count\s*\{[^}]*border:\s*0;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-chip\s*\{[^}]*background:\s*var\(--sw-hover\);[^}]*border:\s*1px solid transparent;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-chip\[aria-pressed="true"\]\s*\{[^}]*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);\s*border-color:\s*transparent;\s*color:\s*var\(--sw-accent\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-qf-chip\s*\{[^}]*border:\s*1px solid transparent;[^}]*background:\s*var\(--sw-hover\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-qf-chip\[aria-pressed="true"\]\s*\{[^}]*border-color:\s*transparent;\s*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);\s*color:\s*var\(--sw-accent\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-rollup-btn\s*\{[^}]*border:\s*0;[^}]*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);\s*color:\s*var\(--sw-accent\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-breadcrumb\s*\{[^}]*border:\s*0;[^}]*background:\s*var\(--sw-hover\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-focus-btn\s*\{[^}]*border:\s*0;[^}]*background:\s*var\(--sw-hover\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-view-strip button\[aria-pressed="true"\]\s*\{[^}]*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);[^}]*box-shadow:\s*none;\s*color:\s*var\(--sw-accent\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-modes \[aria-pressed="true"\]\s*\{\s*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);\s*color:\s*var\(--sw-accent\);\s*box-shadow:\s*none;\s*\}/)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-presets \[aria-pressed="true"\]\s*\{\s*background:\s*var\(--sw-accent-soft,\s*var\(--sw-hover\)\);\s*color:\s*var\(--sw-accent\);\s*box-shadow:\s*none;\s*\}/)
+
+  // Preserved functional L3 bulk bar & sticky first-column shadows in collection-view.css
+  expect(collectionCss).toMatch(/\.sw-batch-action-bar\.sw-rc-bulk\s*\{[^}]*box-shadow:\s*var\(--sw-shadow-popover,\s*var\(--sw-shadow-md\)\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree\[data-sticky-first-column="true"\] \.sw-table-frame :is\(th, td\)\.sw-tree-sticky-col,\s*\.sw-table-frame\[data-sticky-first-column="true"\] :is\(th, td\):first-child\s*\{[^}]*box-shadow:\s*inset -1px 0 0 var\(--sw-border\);/s)
+  expect(collectionCss).toMatch(/\.sw-table-frame\[data-sticky-header\]\[data-sticky-first-column="true"\] thead th:first-child\s*\{[^}]*box-shadow:\s*inset -1px 0 0 var\(--sw-border\),\s*inset 0 -1px 0 var\(--sw-border\);/s)
+})
