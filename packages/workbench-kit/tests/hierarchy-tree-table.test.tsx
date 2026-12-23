@@ -1,8 +1,15 @@
 // @vitest-environment jsdom
 import * as React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { HierarchyTreeTable, type HierarchyTreeColumn, type HierarchyTreeNode } from '../src/records'
+import {
+  HierarchyTreeTable,
+  type HierarchyTreeAttachedRow,
+  type HierarchyTreeColumn,
+  type HierarchyTreeNode,
+} from '../src/records'
 
 afterEach(cleanup)
 
@@ -198,4 +205,233 @@ it('reveals hits without touching the disclosure, and reports the rows on displa
   expect(visible).toHaveBeenLastCalledWith(['a', 'b', 'g'])
   click('平铺')
   expect(visible).toHaveBeenLastCalledWith(['d', 'e', 'f'])
+})
+
+it('supports 30px single-row compact mode with outline, 16px icon, ellipsis title and 0px parent stem', () => {
+  const richNodes: Node[] = [
+    {
+      id: 'root',
+      outline: '0',
+      icon: <svg data-testid="root-icon" />,
+      title: '整机总成',
+      subtitle: '不应在单行模式折行显示',
+      data: { quantity: 1 },
+      children: [
+        {
+          id: 'sub',
+          outline: '1.1',
+          icon: <svg data-testid="sub-icon" />,
+          title: '非常长的主控组件名称用于验证单行省略号截断行为',
+          subtitle: '副标题',
+          data: { quantity: 2, cost: 120 },
+        },
+      ],
+    },
+  ]
+
+  const { container } = render(
+    <HierarchyTreeTable nodes={richNodes} columns={columns} density="compact" singleRow />,
+  )
+  const rootEl = container.querySelector<HTMLElement>('[data-slot="hierarchy-tree-table"]')!
+  expect(rootEl.dataset.density).toBe('compact')
+  expect(rootEl.dataset.singleRow).toBe('true')
+
+  expect(within(row('整机总成')).getByText('0').dataset.slot).toBe('tree-outline')
+  expect(within(row('整机总成')).getByTestId('root-icon')).toBeTruthy()
+  expect(within(row('整机总成')).queryByText('不应在单行模式折行显示')).toBeNull()
+
+  const childTitle = within(row('非常长的主控组件名称用于验证单行省略号截断行为')).getByText(
+    '非常长的主控组件名称用于验证单行省略号截断行为',
+  )
+  expect(childTitle.getAttribute('title')).toBe('非常长的主控组件名称用于验证单行省略号截断行为')
+  expect(within(row('非常长的主控组件名称用于验证单行省略号截断行为')).getByText('1.1')).toBeTruthy()
+
+  // Expanded parent emits a downward vertical stem at its own depth level (x = 8px).
+  const stem = row('整机总成').querySelector('[data-slot="tree-guide-stem"]')
+  expect(stem).toBeTruthy()
+  expect(stem?.getAttribute('data-level')).toBe('0')
+
+  // Child emits vertical guide line at level 0 and stops at mid-row because it is the last child.
+  const childGuides = row('非常长的主控组件名称用于验证单行省略号截断行为').querySelectorAll('[data-slot="tree-guide-line"]')
+  expect(childGuides).toHaveLength(1)
+  expect(childGuides[0]?.getAttribute('data-level')).toBe('0')
+  expect(childGuides[0]?.getAttribute('data-last')).toBe('true')
+
+  // CSS rules define 30px/28px heights, 18px indent, 8px offset and no hardcoded hex colors.
+  const css = readFileSync(resolve(__dirname, '../src/collection-view.css'), 'utf8')
+  const treeSection = css.slice(css.indexOf('/* HierarchyTreeTable */'), css.indexOf('/* CollectionView */'))
+  expect(treeSection).toContain('--sw-tree-indent: 18px;')
+  expect(treeSection).toContain('--sw-tree-guide-offset: 8px;')
+  expect(treeSection).toContain('--sw-tree-row-height: 30px;')
+  expect(treeSection).toContain('--sw-tree-attached-row-height: 28px;')
+  expect(treeSection).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+})
+
+it('freezes the first column alongside stickyHeader with proper corner z-index layering', () => {
+  const { container } = render(
+    <HierarchyTreeTable nodes={nodes} columns={columns} stickyHeader stickyFirstColumn singleRow />,
+  )
+  const rootEl = container.querySelector<HTMLElement>('[data-slot="hierarchy-tree-table"]')!
+  const frame = container.querySelector<HTMLElement>('[data-slot="table-container"]')!
+  expect(rootEl.dataset.stickyFirstColumn).toBe('true')
+  expect(frame.dataset.stickyHeader).toBe('true')
+  expect(frame.dataset.stickyFirstColumn).toBe('true')
+
+  const firstHead = screen.getAllByRole('columnheader')[0]!
+  expect(firstHead.className).toContain('sw-tree-sticky-col')
+  expect(row('主线').cells[0]?.className).toContain('sw-tree-sticky-col')
+  expect(row('主线').cells[1]?.className).not.toContain('sw-tree-sticky-col')
+
+  const css = readFileSync(resolve(__dirname, '../src/collection-view.css'), 'utf8')
+  expect(css).toMatch(/\.sw-table-frame\[data-sticky-first-column="true"\] thead th:first-child \{[^}]*z-index: 4;/s)
+  expect(css).toMatch(/\.sw-table-frame\[data-sticky-first-column="true"\] tbody td:first-child \{[^}]*z-index: 1;/s)
+})
+
+it('renders sibling attached rows with continuous ancestor guides, horizontal dashed connector only, and double 0px slots', () => {
+  const attached: HierarchyTreeAttachedRow<Item>[] = [
+    {
+      id: 'alt-1',
+      badge: '优先替代',
+      badgeTone: 'ok',
+      title: '电容 10uF (备选A)',
+      data: { quantity: 2, cost: 8 },
+      renderCells: { action: <span>选用</span> },
+    },
+    {
+      id: 'alt-2',
+      badge: '备选替代',
+      badgeTone: 'warn',
+      title: '电容 10uF (备选B)',
+      data: { quantity: 2, cost: 9.5 },
+      renderCells: (col, d) => (col.key === 'cost' ? <span>¥{d.cost}</span> : undefined),
+    },
+  ]
+
+  const treeWithAttached: Node[] = [
+    {
+      id: 'root',
+      outline: '0',
+      title: '主装',
+      data: {},
+      children: [
+        {
+          id: 'group-1',
+          outline: '1',
+          title: '电源板',
+          data: {},
+          children: [
+            {
+              id: 'part-1',
+              outline: '1.1',
+              icon: <svg />,
+              title: '电容 10uF (主料)',
+              data: { quantity: 2, cost: 10 },
+              attachedRows: attached,
+            },
+          ],
+        },
+        {
+          id: 'group-2',
+          outline: '2',
+          title: '机壳',
+          data: { quantity: 1, cost: 30 },
+        },
+      ],
+    },
+  ]
+
+  const { rerender } = render(
+    <HierarchyTreeTable nodes={treeWithAttached} columns={columns} singleRow />,
+  )
+
+  const mainRow = row('电容 10uF (主料)')
+  const alt1Row = row('电容 10uF (备选A)')
+  const alt2Row = row('电容 10uF (备选B)')
+
+  // Main row has outline + icon slots; parent trunk continues (not last) because attached rows follow.
+  expect(mainRow.querySelector('[data-slot="tree-outline"]')?.textContent).toBe('1.1')
+  expect(mainRow.querySelector('[data-slot="tree-icon"]')).toBeTruthy()
+  const mainLines = mainRow.querySelectorAll('[data-slot="tree-guide-line"]')
+  expect(mainLines).toHaveLength(2)
+  expect(mainLines[0]?.getAttribute('data-last')).toBeNull()
+  expect(mainLines[1]?.getAttribute('data-last')).toBeNull()
+
+  // Attached row 1: ancestor level 0 continuous (group-2 follows group-1), level 1 continuous (alt-2 follows),
+  // horizontal dashed connector present, NO vertical stem.
+  expect(alt1Row.dataset.attached).toBe('true')
+  const alt1Lines = alt1Row.querySelectorAll('[data-slot="tree-guide-line"]')
+  expect(alt1Lines).toHaveLength(2)
+  expect(alt1Lines[0]?.getAttribute('data-level')).toBe('0')
+  expect(alt1Lines[0]?.getAttribute('data-last')).toBeNull()
+  expect(alt1Lines[1]?.getAttribute('data-level')).toBe('1')
+  expect(alt1Lines[1]?.getAttribute('data-last')).toBeNull()
+  expect(alt1Row.querySelector('[data-slot="tree-attached-connector"]')?.getAttribute('data-level')).toBe('1')
+  expect(alt1Row.querySelector('[data-slot="tree-guide-stem"]')).toBeNull()
+
+  // Attached row 2: ancestor level 0 STILL continuous, level 1 stops at mid-row (last attached of last child).
+  const alt2Lines = alt2Row.querySelectorAll('[data-slot="tree-guide-line"]')
+  expect(alt2Lines).toHaveLength(2)
+  expect(alt2Lines[0]?.getAttribute('data-last')).toBeNull()
+  expect(alt2Lines[1]?.getAttribute('data-last')).toBe('true')
+  expect(alt2Row.querySelector('[data-slot="tree-attached-connector"]')?.getAttribute('data-level')).toBe('1')
+
+  // Double 0px alignment slot & badges without redundant prefixes, plus custom renderCells.
+  const badge1 = alt1Row.querySelector('[data-slot="tree-attached-badge"]')!
+  expect(badge1.textContent).toBe('优先替代')
+  expect(badge1.getAttribute('data-tone')).toBe('ok')
+  expect(alt1Row.querySelector('[data-slot="tree-attached-badge-slot"]')).toBeTruthy()
+  expect(within(alt1Row).getByText('选用')).toBeTruthy()
+  expect(within(alt2Row).getByText('¥9.5')).toBeTruthy()
+
+  // Controlled expandedAttachedIds collapses attached rows when omitted from list.
+  rerender(
+    <HierarchyTreeTable nodes={treeWithAttached} columns={columns} singleRow expandedAttachedIds={[]} />,
+  )
+  expect(screen.queryByText('电容 10uF (备选A)')).toBeNull()
+  expect(row('电容 10uF (主料)').querySelectorAll('[data-slot="tree-guide-line"]')[1]?.getAttribute('data-last')).toBe('true')
+})
+
+it('supports subtree focus drill-down with breadcrumb navigation and one-click return to full tree', () => {
+  const onFocusChange = vi.fn()
+  render(<HierarchyTreeTable nodes={nodes} columns={columns} focusable onFocusChange={onFocusChange} />)
+
+  // Breadcrumb is hidden until a subtree is focused.
+  expect(screen.queryByRole('navigation', { name: '聚焦路径' })).toBeNull()
+
+  // Leaf nodes do not show focus button; parent nodes do.
+  expect(within(row('探头')).queryByRole('button', { name: '聚焦探头' })).toBeNull()
+  const focusSeries = within(row('系列')).getByRole('button', { name: '聚焦系列' })
+  fireEvent.click(focusSeries)
+
+  expect(onFocusChange).toHaveBeenCalledWith('c')
+  // Only focused subtree is rendered; siblings outside it are hidden.
+  const grid = screen.getByRole('treegrid')
+  expect(within(grid).queryByText('底板')).toBeNull()
+  expect(within(grid).queryByText('备用')).toBeNull()
+  const seriesRow = within(grid).getByText('系列').closest('tr')!
+  expect(seriesRow).toBeTruthy()
+  expect(within(grid).getByText('探头')).toBeTruthy()
+  expect(within(grid).getByText('电缆')).toBeTruthy()
+  // Focused root itself no longer shows its own focus button.
+  expect(within(seriesRow).queryByRole('button', { name: '聚焦系列' })).toBeNull()
+
+  // Breadcrumb renders: 根 > 主线 > 采集 > 系列 + 返回全树
+  const nav = screen.getByRole('navigation', { name: '聚焦路径' })
+  expect(nav.textContent).toContain('根')
+  expect(nav.textContent).toContain('主线')
+  expect(nav.textContent).toContain('采集')
+  expect(nav.textContent).toContain('系列')
+  expect(within(nav).getByText('系列').getAttribute('aria-current')).toBe('page')
+
+  // Clicking an ancestor in breadcrumb drills up to that ancestor.
+  fireEvent.click(within(nav).getByRole('button', { name: '采集' }))
+  expect(onFocusChange).toHaveBeenLastCalledWith('b')
+  expect(row('底板')).toBeTruthy()
+  expect(screen.queryByText('备用')).toBeNull()
+
+  // Clicking 返回全树 restores the full tree and removes breadcrumb.
+  fireEvent.click(within(screen.getByRole('navigation', { name: '聚焦路径' })).getByRole('button', { name: '返回全树' }))
+  expect(onFocusChange).toHaveBeenLastCalledWith(null)
+  expect(screen.queryByRole('navigation', { name: '聚焦路径' })).toBeNull()
+  expect(row('备用')).toBeTruthy()
 })
