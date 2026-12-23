@@ -360,6 +360,98 @@ test('config declarations use the shell engine, including quoted DDL and indirec
 const client = 'plugins/crm/src/client/Panel.tsx';
 const css = 'plugins/crm/src/client/panel.css';
 
+test('CBS flags raw inputs, search placeholders and grouped filters but leaves ordinary controls alone', () => {
+  for (const source of [
+    '<input type="date" />',
+    ...['筛选', '搜索', '关键词', 'Search', 'filter'].map(word => '<Input placeholder={"' + word + ' records"} />'),
+  ]) {
+    assert.match(checkSource(client, source).join(),
+      /cbs-governance\/custom-filter-toolbar: line 1, .*@soundworkbench\/workbench-kit.*CollectionView.*FilterBar/);
+  }
+  for (const source of [
+    '<div className="filter-row"><Select /><DatePicker /></div>',
+    '<div role="toolbar"><Select /><Select /></div>',
+    '<div><Select value={filters.kind} /><Select value={filters.region} /></div>',
+  ]) {
+    assert.deepEqual(cbsFindings(client, source).map(hit => hit.rule), ['custom-filter-toolbar', 'custom-filter-toolbar']);
+  }
+  assert.deepEqual(checkSource(client, `
+    const form = <form><Input placeholder="Name" /><Select /><Select /></form>;
+    const actions = <div role="toolbar"><Button /><Button /></div>;
+    // <input placeholder="搜索" />
+  `), []);
+});
+
+test('CBS detects fixed styles, dialog roles and depth-based indentation in TSX', () => {
+  for (const source of [
+    "const overlay = {position: 'fixed'};",
+    '<div style={{ "position": "fixed" }} />',
+    '<aside role="dialog" />',
+    "<div role={'dialog'} />",
+  ]) {
+    assert.match(checkSource(client, source).join(), /custom-fixed-drawer.*DetailDrawer.*Dialog.*ConfirmDangerDialog/);
+  }
+  for (const source of [
+    'const style = { paddingLeft: 8 + depth * 16 };',
+    '<li style={{ marginLeft: (row.level - 1) * 12 }} />',
+    'const style = { paddingLeft: `${12 * node.depth}px` };',
+  ]) {
+    assert.match(checkSource(client, source).join(), /custom-indent-tree.*HierarchyTreeTable.*CategoryTreeSidebar/);
+  }
+  assert.deepEqual(checkSource(client, `
+    const example = 'role="dialog"';
+    /* position: 'fixed', paddingLeft: level * 4 */
+    const style = { position: 'sticky', paddingLeft: width * 2, marginLeft: 16, zIndex: depth * 4 };
+  `), []);
+});
+
+test('CBS exemptions require a matching workbench-kit value import and stay local to their rule', () => {
+  for (const [source, names] of [
+    ['<input />', ['CollectionView', 'RecordCollectionView', 'FilterBar', 'SavedViewsBar', 'QuickFilterStrip',
+      'CategoryTreeSidebar', 'CommandInput', 'Search', 'SearchDialog', 'WorkbenchFacetFilterBar', 'FacetFilterBar']],
+    ['<div role="dialog" />', ['DetailDrawer', 'Dialog', 'Sheet', 'ConfirmDangerDialog', 'AlertDialog', 'Popover']],
+    ['const style = { marginLeft: level * 10 };', ['HierarchyTreeTable', 'CategoryTreeSidebar']],
+  ]) {
+    for (const name of names) {
+      const header = "import { " + name + " as Shared } from '@soundworkbench/workbench-kit/patterns';\n";
+      assert.deepEqual(checkCbsGovernance(client, header + source), [], name);
+    }
+    const header = "import { " + names[0] + " } from '@soundworkbench/workbench-kit';\n";
+    for (const fake of ['// ' + header, header.replace('import ', 'import type '),
+      header.replace('{ ', '{ type '), header.replace('workbench-kit', 'workbench-kit-local')]) {
+      assert.equal(checkCbsGovernance(client, fake + source).length, 1, fake);
+    }
+  }
+  const mixed = "import * as Kit from '@soundworkbench/workbench-kit';\n<Kit.Dialog><input role='dialog' /></Kit.Dialog>";
+  assert.deepEqual(cbsFindings(client, mixed).map(hit => hit.rule), ['custom-filter-toolbar']);
+});
+
+test('CBS component rules cover only business client TSX and ratchet every occurrence by file and fingerprint', () => {
+  const samples = [
+    ['custom-filter-toolbar', '<input name="a" />;', '<input name="b" />;'],
+    ['custom-fixed-drawer', 'const a = { position: "fixed" };', '<aside role="dialog" />;'],
+    ['custom-indent-tree', 'const a = { paddingLeft: depth * 12 };', 'const a = { paddingLeft: depth * 20 };'],
+  ];
+  const source = samples.map(([, sample]) => sample).join('\n');
+  for (const path of ['plugins/workbench-shell/src/client/Panel.tsx', 'plugins/crm/src/client/tests/Panel.tsx',
+    'plugins/crm/src/client/Panel.test.tsx', 'plugins/crm/src/server/Panel.tsx', 'packages/kit/src/client/Panel.tsx',
+    'plugins/crm/src/client/Panel.ts', 'plugins/crm/src/client/Panel.jsx']) {
+    assert.deepEqual(cbsFindings(path, source), [], path);
+  }
+  const other = 'plugins/ontology-core/src/client/nested/Other.tsx';
+  for (const [rule, sample, changed] of samples) {
+    const [{ key }] = cbsFindings(client, sample);
+    const baseline = { [rule]: { [client]: { [key]: 1 } } };
+    assert.deepEqual(checkCbsGovernance(client, sample, baseline), []);
+    assert.deepEqual(checkCbsGovernance(client, '', baseline), []);
+    assert.equal(checkCbsGovernance(other, sample, baseline).length, 1);
+    assert.equal(checkCbsGovernance(client, changed, baseline).length, 1);
+    const duplicate = checkCbsGovernance(client, sample + '\n' + sample, baseline);
+    assert.equal(duplicate.length, 1);
+    assert.ok(duplicate[0].includes('cbs-governance/' + rule + ': line 2,'));
+  }
+});
+
 test('top-level role and product line arrays catch typed literals, spreads, records and Set inputs', () => {
   for (const source of [
     "export const ALLOWED_ROLES: readonly string[] = [\n 'reader'\n] as const;",
@@ -469,7 +561,8 @@ test('CBS allowances cannot transfer between files, literals or styles, and dupl
     assert.equal(checkCbsGovernance(client + '.ts', source, baseline).length, 1);
   }
   const ceilings = { 'hardcoded-role-array': 834, 'hardcoded-product-lines': 35, 'bare-14px-body': 51,
-    'wide-page-padding': 0, 'fixed-short-box': 7 };
+    'wide-page-padding': 0, 'fixed-short-box': 7,
+    'custom-filter-toolbar': 546, 'custom-fixed-drawer': 19, 'custom-indent-tree': 2 };
   for (const [rule, files] of Object.entries(cbsBaseline)) {
     const counts = Object.values(files).flatMap(entries => Object.values(entries));
     assert.ok(counts.every(count => Number.isSafeInteger(count) && count > 0));

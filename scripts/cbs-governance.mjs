@@ -4,6 +4,7 @@ import { sha256 } from './plugin-archive.mjs';
 
 const require = createRequire(import.meta.url);
 export const cbsBaseline = JSON.parse(readFileSync(new URL('./cbs-governance-baseline.json', import.meta.url), 'utf8'));
+export const KIT_IMPORT = /^@soundworkbench\/workbench-kit(?:\/|$)/;
 
 const advice = {
   'hardcoded-role-array': '复用 workbench-shell 角色权限配置',
@@ -12,6 +13,9 @@ const advice = {
   'wide-page-padding': '沿用 var(--sw-page-pad-y) var(--sw-page-pad-x)',
   'fixed-short-box': '使用 flex: 1; min-height: 0',
   'shell-token-override': '底座令牌只允许通过 var() 引用',
+  'custom-filter-toolbar': '复用 @soundworkbench/workbench-kit 的 CollectionView / FilterBar',
+  'custom-fixed-drawer': '复用 @soundworkbench/workbench-kit 的 DetailDrawer / Dialog / ConfirmDangerDialog',
+  'custom-indent-tree': '复用 @soundworkbench/workbench-kit 的 HierarchyTreeTable / CategoryTreeSidebar',
 };
 const roleName = /_ROLES|_ROLE_LIST/;
 const lineName = /PRODUCT_LINE|OWNER_LINE/;
@@ -92,12 +96,102 @@ function scanStyles(file, text, report) {
   }
 }
 
+const sharedComponents = {
+  'custom-filter-toolbar': ['CollectionView', 'RecordCollectionView', 'FilterBar', 'FacetFilterBar', 'WorkbenchFacetFilterBar', 'SavedViewsBar',
+    'QuickFilterStrip', 'CategoryTreeSidebar', 'CommandInput', 'Search', 'SearchDialog'],
+  'custom-fixed-drawer': ['DetailDrawer', 'Dialog', 'Sheet', 'ConfirmDangerDialog', 'AlertDialog', 'Popover'],
+  'custom-indent-tree': ['HierarchyTreeTable', 'CategoryTreeSidebar'],
+};
+
+function scanClientComponents(file, text, report) {
+  if (!/\b(?:input|placeholder|position|role|paddingLeft|marginLeft)\b|filter|toolbar|筛选|select/i.test(text)) return;
+  const ts = require('typescript');
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const imports = new Set();
+  const namespaces = new Set();
+  for (const statement of tree.statements) {
+    if (!ts.isImportDeclaration(statement) || !KIT_IMPORT.test(statement.moduleSpecifier.text)) continue;
+    const clause = statement.importClause;
+    if (!clause?.namedBindings || clause.isTypeOnly) continue;
+    const bindings = clause.namedBindings;
+    if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+    else for (const item of bindings.elements) {
+      if (!item.isTypeOnly) imports.add((item.propertyName ?? item.name).text);
+    }
+  }
+
+  const candidates = [];
+  const filterControls = new Set();
+  function record(rule, node) {
+    candidates.push({ rule, node });
+  }
+  function literal(value) {
+    if (value && ts.isJsxExpression(value)) value = value.expression;
+    if (value) value = ts.skipOuterExpressions(value);
+    return value && ts.isStringLiteralLike(value) ? value.text : '';
+  }
+  function referencesDepth(node) {
+    return (ts.isIdentifier(node) && /^(?:depth|level)$/.test(node.text)) || ts.forEachChild(node, referencesDepth);
+  }
+  function scalesDepth(node) {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AsteriskToken &&
+        referencesDepth(node)) return true;
+    return ts.forEachChild(node, scalesDepth);
+  }
+
+  // Keep filter groups local to the wrapper. A page's toolbar prop can contain unrelated JSX.
+  function visit(node, group) {
+    if (ts.isPropertyAccessExpression(node) && namespaces.has(node.expression.text)) imports.add(node.name.text);
+    if (ts.isPropertyAssignment(node)) {
+      const name = node.name.text;
+      if (name === 'position' && literal(node.initializer) === 'fixed') record('custom-fixed-drawer', node);
+      if ((name === 'paddingLeft' || name === 'marginLeft') && scalesDepth(node.initializer)) {
+        record('custom-indent-tree', node);
+      }
+    }
+    if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const opening = node.openingElement ?? node;
+      const tag = opening.tagName.getText(tree);
+      const props = opening.attributes.properties;
+      const attr = name => literal(props.find(p => p.name?.text === name)?.initializer);
+      if (attr('role') === 'dialog') record('custom-fixed-drawer', opening);
+      if (tag === 'input' || /筛选|搜索|关键词|search|filter/i.test(attr('placeholder'))) filterControls.add(opening);
+
+      const field = /(?:select|input|picker|facetedfilter)$/i.test(tag);
+      if (group && ((field && (group.explicit || /filter|筛选/i.test(opening.getText(tree)))) ||
+          (group.filter && /button$/i.test(tag)))) {
+        if (group.first) {
+          filterControls.add(group.first);
+          filterControls.add(opening);
+        } else group.first = opening;
+      }
+
+      if (node.openingElement) {
+        const markers = props.filter(p => /^(?:className|style|id|role|aria-label|data-testid)$/.test(p.name?.text));
+        const label = [tag, ...markers.map(p => p.getText(tree))].join(' ');
+        if (/filter|筛选|toolbar/i.test(label)) group = { explicit: true, filter: /filter|筛选/i.test(label) };
+        else if (!group?.explicit) group = {};
+      }
+    }
+    ts.forEachChild(node, child => visit(child, group));
+  }
+  visit(tree);
+  for (const node of filterControls) record('custom-filter-toolbar', node);
+  const lines = text.split('\n');
+  for (const { node, rule } of candidates) {
+    if (sharedComponents[rule].some(name => imports.has(name))) continue;
+    const line = tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1;
+    report(rule, fingerprint(lines[line - 1] + ' ' + node.getText(tree)), line);
+  }
+}
+
 export function cbsFindings(file, text) {
   const findings = [];
   if (!/^plugins\/(?!workbench-shell\/)[^/]+\/src\//.test(file) || testPath.test(file)) return findings;
   const report = (rule, key, line) => findings.push({ rule, key, line });
   if (!file.startsWith('plugins/ontology-core/') && /\.[cm]?[jt]sx?$/.test(file)) scanConstants(file, text, report);
   if (/^plugins\/[^/]+\/src\/client\/.*\.(?:css|tsx?)$/.test(file)) scanStyles(file, text, report);
+  if (/^plugins\/[^/]+\/src\/client\/.*\.tsx$/.test(file)) scanClientComponents(file, text, report);
   return findings;
 }
 
