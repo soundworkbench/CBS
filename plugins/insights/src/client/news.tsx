@@ -8,7 +8,7 @@ import {
   categoryGroups, categoryKey, categoryName, channels, externalLink, namedRefs, newsInsight, normalized,
   readerTabs, stringValue, type Channel, type FollowTarget, type ReaderTab,
 } from '../shared/reader';
-import { beijingTime, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
+import { beijingTime, errorMessage, InsightsRuntime, request, useOptimisticAction, useRead, useReadSession, type InsightsRow, type Page } from './api';
 import { ActionIcon, ActionLink, BrandMark, ChannelIcon, Detail, detailNavigation, ExternalLink, ResultState, rowTitle, ShareButton, StoryCover } from './components';
 
 const NEWS_PAGE_SIZE = 15;
@@ -161,7 +161,7 @@ function buildNewsSearch(state: Omit<NewsUrlState, 'searchInput'>): string {
   if (state.category) next.set('category', state.category);
   if (state.cluster) next.set('cluster', '1');
   if (state.query) next.set('q', state.query.slice(0, MAX_SEARCH_LENGTH));
-  if (state.page > 1) next.set('page', String(state.page));
+  if (state.cluster && state.page > 1) next.set('page', String(state.page));
   if (state.companyId) next.set('companyId', state.companyId);
   if (state.sourceId) next.set('sourceId', state.sourceId);
   return next.toString();
@@ -169,12 +169,68 @@ function buildNewsSearch(state: Omit<NewsUrlState, 'searchInput'>): string {
 
 type StoryReference = { sourceId: string; title: string; source: string; publishedAt: string };
 type NewsRow = InsightsRow & { related?: StoryReference[]; channel: Channel; triage: string | null; target?: FollowTarget; followed: boolean };
+type MoreStatus = 'idle' | 'loading' | 'error' | 'end';
+type CursorState = {
+  scopeKey: string;
+  extraItems: NewsRow[];
+  hasMoreOverride?: boolean;
+  nextCursorOverride?: string | null;
+  moreStatus: MoreStatus;
+  moreError: string;
+  announcement: string;
+};
+type StoryAnchor = {
+  sourceId: string;
+  trigger: HTMLElement | null;
+  scrollContainer: HTMLElement | null;
+  scrollTop: number;
+  cardTop: number | null;
+  scrollRestored: boolean;
+};
+
+function dedupeNewsRows(first: readonly NewsRow[], extra: readonly NewsRow[]): NewsRow[] {
+  const seenSourceIds = new Set<string>();
+  const seenIds = new Set<string>();
+  const merged: NewsRow[] = [];
+  for (const list of [first, extra]) {
+    for (const item of list) {
+      if (seenSourceIds.has(item.sourceId) || seenIds.has(item.id)) continue;
+      seenSourceIds.add(item.sourceId);
+      seenIds.add(item.id);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+function findScrollContainer(element: HTMLElement | null): HTMLElement | null {
+  if (typeof window === 'undefined') return null;
+  let current = element?.parentElement ?? null;
+  while (current && current !== document.body && current !== document.documentElement) {
+    const overflowY = window.getComputedStyle(current).overflowY;
+    if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+        (current.scrollHeight > current.clientHeight || current.scrollTop > 0)) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return null;
+}
+
+function findStoryCard(feed: HTMLElement | null, storyId: string): HTMLElement | null {
+  if (!feed || !storyId) return null;
+  const articles = feed.querySelectorAll<HTMLElement>('article.cry-ins-story[data-story-id]');
+  for (const article of articles) {
+    if (article.getAttribute('data-story-id') === storyId) return article;
+  }
+  return null;
+}
 
 function NewsCard({ row, terms, read, open, changed }: {
   row: NewsRow;
   terms: readonly string[];
   read: boolean;
-  open(sourceId: string): void;
+  open(sourceId: string, trigger?: HTMLElement | null): void;
   changed(): void;
 }) {
   const api = React.useContext(InsightsRuntime)?.api;
@@ -209,7 +265,7 @@ function NewsCard({ row, terms, read, open, changed }: {
     }, changed);
   }
 
-  return <article className="cry-ins-story" data-read={read ? 'true' : undefined}>
+  return <article className="cry-ins-story" data-story-id={row.sourceId} data-read={read ? 'true' : undefined}>
     <header className="cry-ins-story-header">
       <BrandMark name={identity.name} id={identity.logoId} kind={identity.logoKind} />
       <div className="cry-ins-source-name">
@@ -227,7 +283,7 @@ function NewsCard({ row, terms, read, open, changed }: {
     <div className="cry-ins-story-body">
       <div className="cry-ins-story-copy">
         <div>
-          <h2><Button variant="ghost" className="cry-ins-title-button" onClick={() => open(row.sourceId)}>{highlightText(title, terms)}</Button></h2>
+          <h2><Button variant="ghost" className="cry-ins-title-button" onClick={(event) => open(row.sourceId, event.currentTarget)}>{highlightText(title, terms)}</Button></h2>
           {summary.text && <p className="cry-ins-story-summary" data-expanded={summaryExpanded ? 'true' : undefined}>
             {highlightText(summaryExpanded || !summary.truncated ? summary.text : summary.preview, terms)}
             {summary.truncated && <button type="button" className="cry-ins-summary-toggle" aria-expanded={summaryExpanded}
@@ -248,7 +304,7 @@ function NewsCard({ row, terms, read, open, changed }: {
       <div className="cry-ins-story-actions cry-ins-light-actions" aria-label="情报操作">
         {hasOriginalLink
           ? <ExternalLink value={payload.url}><ActionIcon kind="open" />原文</ExternalLink>
-          : <Button size="sm" variant="outline" onClick={() => open(row.sourceId)}><ActionIcon kind="details" />详情</Button>}
+          : <Button size="sm" variant="outline" onClick={(event) => open(row.sourceId, event.currentTarget)}><ActionIcon kind="details" />详情</Button>}
         <Button size="sm" variant="outline" aria-pressed={triage.value === 'watchlist'} onClick={bookmark}><ActionIcon kind="save" />收藏</Button>
         {target && <Button size="sm" variant="outline" aria-pressed={follow.value} title={target.label} onClick={toggleFollow}>
           <ActionIcon kind="follow" />{target.target_type === 'company' ? '关注公司' : '关注来源'}
@@ -283,14 +339,14 @@ export function DigestPreview({ overview = false }: { overview?: boolean }) {
   </section>;
 }
 
-function StoryLinks({ entries, open }: { entries: StoryReference[]; open(sourceId: string): void }) {
+function StoryLinks({ entries, open }: { entries: StoryReference[]; open(sourceId: string, trigger?: HTMLElement | null): void }) {
   return <ul className="cry-ins-story-links">{entries.map(({ sourceId, title, source, publishedAt }) => <li key={sourceId}>
-    <Button variant="ghost" className="cry-ins-link-button" onClick={() => open(sourceId)}>{title}</Button>
+    <Button variant="ghost" className="cry-ins-link-button" onClick={(event) => open(sourceId, event.currentTarget)}>{title}</Button>
     <small>{[beijingTime(publishedAt, true), source].filter(Boolean).join(' · ')}</small>
   </li>)}</ul>;
 }
 
-function EventTimeline({ entries, open }: { entries: StoryReference[]; open(id: string): void }) {
+function EventTimeline({ entries, open }: { entries: StoryReference[]; open(id: string, trigger?: HTMLElement | null): void }) {
   return <section className="cry-ins-story-timeline">
     <h3>同事件脉络</h3>
     {entries.length ? <StoryLinks entries={entries} open={open} /> : <p className="cry-ins-record-meta">暂无近期关联报道</p>}
@@ -298,6 +354,8 @@ function EventTimeline({ entries, open }: { entries: StoryReference[]; open(id: 
 }
 
 export function News({ params }: { params: URLSearchParams }) {
+  const api = React.useContext(InsightsRuntime)?.api;
+  const session = useReadSession(api);
   const initial = React.useMemo(() => parseNewsUrlState(params), []);
   const [tab, setTab] = React.useState<ReaderTab>(initial.tab);
   const [filters, setFilters] = React.useState<{ channel: Channel | ''; category: string; cluster: boolean }>({
@@ -314,6 +372,11 @@ export function News({ params }: { params: URLSearchParams }) {
   const sourceId = initial.sourceId;
   const [activeStoryId, setActiveStoryId] = React.useState(sourceId);
   const [readIds, setReadIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const feedRef = React.useRef<HTMLDivElement>(null);
+  const sentinelRef = React.useRef<HTMLDivElement>(null);
+  const anchorRef = React.useRef<StoryAnchor | null>(null);
+  const inFlightMoreRef = React.useRef<AbortController | null>(null);
+  const moreEpochRef = React.useRef(0);
   const syncedSearchRef = React.useRef<string>(buildNewsSearch({
     tab: initial.tab,
     channel: initial.channel,
@@ -380,14 +443,50 @@ export function News({ params }: { params: URLSearchParams }) {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const result = useRead<Page<NewsRow>>('listNews', {
-    tab, page,
-    ...(filters.cluster && { cluster: '1' }),
+  const baseListParams = React.useMemo(() => ({
+    tab,
     ...(filters.channel && { channel: filters.channel }),
     ...(filters.category && { category: filters.category }),
     ...(query && { q: query }),
     ...(sourceId ? { sourceId } : {}),
     ...(companyId ? { companyId } : {}),
+  }), [tab, filters.channel, filters.category, query, sourceId, companyId]);
+
+  const scopeKey = React.useMemo(
+    () => JSON.stringify([session, filters.cluster, baseListParams, refresh]),
+    [session, filters.cluster, baseListParams, refresh],
+  );
+
+  const [cursorState, setCursorState] = React.useState<CursorState>(() => ({
+    scopeKey,
+    extraItems: [],
+    moreStatus: 'idle',
+    moreError: '',
+    announcement: '',
+  }));
+
+  React.useEffect(() => {
+    moreEpochRef.current += 1;
+    inFlightMoreRef.current?.abort();
+    inFlightMoreRef.current = null;
+    setCursorState({
+      scopeKey,
+      extraItems: [],
+      moreStatus: 'idle',
+      moreError: '',
+      announcement: '',
+    });
+    return () => {
+      moreEpochRef.current += 1;
+      inFlightMoreRef.current?.abort();
+      inFlightMoreRef.current = null;
+    };
+  }, [scopeKey]);
+
+  const result = useRead<Page<NewsRow>>('listNews', {
+    ...baseListParams,
+    page: filters.cluster ? page : 1,
+    ...(filters.cluster && { cluster: '1' }),
   }, refresh, true);
 
   const read = useRead<{ items: NewsRow[]; timeline: StoryReference[] }>(
@@ -397,14 +496,175 @@ export function News({ params }: { params: URLSearchParams }) {
     true,
   );
 
-  const rows = result.value?.items;
+  const sameCursorScope = cursorState.scopeKey === scopeKey;
+  const extraItems = !filters.cluster && sameCursorScope ? cursorState.extraItems : [];
+  const rows = React.useMemo(() => {
+    if (!result.value) return undefined;
+    if (filters.cluster) return result.value.items;
+    return dedupeNewsRows(result.value.items, extraItems);
+  }, [result.value, filters.cluster, extraItems]);
+  const rowsRef = React.useRef<readonly NewsRow[]>(rows ?? []);
+  rowsRef.current = rows ?? [];
+
+  const effectiveHasMore = !filters.cluster && (
+    sameCursorScope && cursorState.hasMoreOverride !== undefined
+      ? cursorState.hasMoreOverride
+      : Boolean(result.value?.hasMore && result.value?.nextCursor)
+  );
+  const effectiveNextCursor = !filters.cluster
+    ? (sameCursorScope && cursorState.nextCursorOverride !== undefined
+      ? cursorState.nextCursorOverride
+      : (effectiveHasMore ? result.value?.nextCursor ?? null : null))
+    : null;
+  const effectiveMoreStatus: MoreStatus = !sameCursorScope
+    ? (effectiveHasMore ? 'idle' : 'end')
+    : (cursorState.moreStatus === 'loading' || cursorState.moreStatus === 'error'
+      ? cursorState.moreStatus
+      : (effectiveHasMore ? 'idle' : 'end'));
+  const effectiveMoreError = sameCursorScope ? cursorState.moreError : '';
+  const effectiveAnnouncement = sameCursorScope ? cursorState.announcement : '';
+
+  const loadMore = React.useCallback(() => {
+    if (filters.cluster || !api || result.loading || !effectiveHasMore || !effectiveNextCursor || inFlightMoreRef.current) return;
+    const epoch = moreEpochRef.current;
+    const cursorToFetch = effectiveNextCursor;
+    const controller = new AbortController();
+    inFlightMoreRef.current = controller;
+    setCursorState((prev) => ({
+      ...(prev.scopeKey === scopeKey ? prev : { scopeKey, extraItems: [] }),
+      scopeKey,
+      moreStatus: 'loading',
+      moreError: '',
+      announcement: '正在加载更多行业动态…',
+    }));
+    void request<Page<NewsRow>>(
+      api,
+      'listNews',
+      'get',
+      { ...baseListParams, page: 1, cursor: cursorToFetch },
+      controller.signal,
+    ).then((data) => {
+      if (inFlightMoreRef.current === controller) inFlightMoreRef.current = null;
+      if (moreEpochRef.current !== epoch || controller.signal.aborted) return;
+      const existing = rowsRef.current;
+      const merged = dedupeNewsRows(existing, data.items);
+      const added = merged.length - existing.length;
+      const nextHasMore = Boolean(data.hasMore && data.nextCursor && data.nextCursor !== cursorToFetch);
+      const nextCursor = nextHasMore ? (data.nextCursor ?? null) : null;
+      const announcement = nextHasMore
+        ? (added > 0 ? `已加载 ${added} 条动态，共 ${merged.length} 条` : '已检查更多动态')
+        : (added > 0 ? `已加载 ${added} 条动态，已显示全部 ${merged.length} 条` : `已到达列表末尾，共 ${merged.length} 条`);
+      setCursorState((prev) => {
+        const baseExtra = prev.scopeKey === scopeKey ? prev.extraItems : [];
+        return {
+          scopeKey,
+          extraItems: dedupeNewsRows(baseExtra, data.items),
+          hasMoreOverride: nextHasMore,
+          nextCursorOverride: nextCursor,
+          moreStatus: nextHasMore ? 'idle' : 'end',
+          moreError: '',
+          announcement,
+        };
+      });
+    }, (error: unknown) => {
+      if (inFlightMoreRef.current === controller) inFlightMoreRef.current = null;
+      if (moreEpochRef.current !== epoch || controller.signal.aborted) return;
+      const message = errorMessage(error) || '加载更多失败，请重试';
+      setCursorState((prev) => ({
+        ...(prev.scopeKey === scopeKey ? prev : { scopeKey, extraItems: [] }),
+        scopeKey,
+        hasMoreOverride: true,
+        nextCursorOverride: cursorToFetch,
+        moreStatus: 'error',
+        moreError: message,
+        announcement: `加载更多失败：${message}`,
+      }));
+    });
+  }, [api, baseListParams, effectiveHasMore, effectiveNextCursor, filters.cluster, result.loading, scopeKey]);
+
+  React.useEffect(() => {
+    if (filters.cluster || effectiveMoreStatus !== 'idle' || !effectiveHasMore || !rows?.length) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        loadMore();
+      }
+    }, { rootMargin: '400px 0px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [filters.cluster, effectiveMoreStatus, effectiveHasMore, rows?.length, loadMore]);
+
+  const openStory = React.useCallback((nextId: string, trigger?: HTMLElement | null) => {
+    if (!nextId) {
+      setActiveStoryId('');
+      return;
+    }
+    if (!activeStoryId) {
+      const resolvedTrigger = trigger
+        ?? (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body
+          ? document.activeElement
+          : null);
+      const card = findStoryCard(feedRef.current, nextId);
+      const scrollContainer = findScrollContainer(resolvedTrigger ?? card ?? feedRef.current);
+      const scrollTop = scrollContainer
+        ? scrollContainer.scrollTop
+        : (typeof window !== 'undefined' ? window.scrollY : 0);
+      const rect = card?.getBoundingClientRect();
+      anchorRef.current = {
+        sourceId: nextId,
+        trigger: resolvedTrigger,
+        scrollContainer,
+        scrollTop,
+        cardTop: rect && rect.height > 0 ? rect.top : null,
+        scrollRestored: false,
+      };
+    }
+    setActiveStoryId(nextId);
+  }, [activeStoryId]);
+
+  const restoreAnchor = React.useCallback(() => {
+    const saved = anchorRef.current;
+    if (!saved || saved.scrollRestored || typeof window === 'undefined') return;
+    saved.scrollRestored = true;
+    if (saved.scrollContainer && saved.scrollContainer.isConnected) {
+      if (saved.scrollContainer.scrollTop !== saved.scrollTop) {
+        saved.scrollContainer.scrollTop = saved.scrollTop;
+      }
+    } else if (typeof window.scrollTo === 'function' && window.scrollY !== saved.scrollTop) {
+      window.scrollTo(0, saved.scrollTop);
+    }
+    const card = findStoryCard(feedRef.current, saved.sourceId);
+    if (card && saved.cardTop !== null) {
+      const rect = card.getBoundingClientRect();
+      if (rect.height > 0) {
+        const delta = rect.top - saved.cardTop;
+        if (Math.abs(delta) > 1) {
+          if (saved.scrollContainer && saved.scrollContainer.isConnected) {
+            saved.scrollContainer.scrollTop += delta;
+          } else if (typeof window.scrollTo === 'function') {
+            window.scrollTo(0, saved.scrollTop + delta);
+          }
+        }
+      }
+    }
+  }, []);
+
+  const resolveReturnFocus = React.useCallback((): HTMLElement | null => {
+    const saved = anchorRef.current;
+    if (!saved) return null;
+    if (saved.trigger?.isConnected) return saved.trigger;
+    const card = findStoryCard(feedRef.current, saved.sourceId);
+    return card?.querySelector<HTMLElement>('.cry-ins-title-button') ?? null;
+  }, []);
+
   const changed = () => setRefresh((value) => value + 1);
 
   React.useEffect(() => {
-    if (result.value && result.value.total <= (page - 1) * result.value.pageSize && page > 1) {
+    if (filters.cluster && result.value && result.value.total <= (page - 1) * result.value.pageSize && page > 1) {
       setPage(Math.max(1, Math.ceil(result.value.total / result.value.pageSize)));
     }
-  }, [rows, result.value, page]);
+  }, [filters.cluster, rows, result.value, page]);
 
   const detailRow = activeStoryId
     ? (rows?.find((item) => item.sourceId === activeStoryId) ?? read.value?.items[0])
@@ -527,6 +787,28 @@ export function News({ params }: { params: URLSearchParams }) {
     </span>}
   </div>;
 
+  const cursorFooter = !filters.cluster && !hasError && Boolean(rows?.length) ? (
+    <div className="cry-ins-feed-footer" data-feed-status={effectiveMoreStatus}>
+      <span className="cry-ins-sr-only" role="status" aria-live="polite">{effectiveAnnouncement}</span>
+      {effectiveMoreStatus === 'idle' && effectiveHasMore && <>
+        <div ref={sentinelRef} className="cry-ins-feed-sentinel" aria-hidden="true" />
+        <Button size="sm" variant="outline" onClick={loadMore}>加载更多</Button>
+      </>}
+      {effectiveMoreStatus === 'loading' && (
+        <Button size="sm" variant="outline" disabled aria-busy="true">正在加载更多…</Button>
+      )}
+      {effectiveMoreStatus === 'error' && (
+        <div className="cry-ins-feed-error" role="alert">
+          <span>{effectiveMoreError || '加载更多失败，请重试'}</span>
+          <Button size="sm" variant="outline" onClick={loadMore}>重试加载更多</Button>
+        </div>
+      )}
+      {effectiveMoreStatus === 'end' && (
+        <p className="cry-ins-feed-status">已显示全部 {rows?.length ?? 0} 条动态</p>
+      )}
+    </div>
+  ) : undefined;
+
   return <div
     className="cry-ins-catalog"
     onCompositionStart={(event) => {
@@ -571,11 +853,15 @@ export function News({ params }: { params: URLSearchParams }) {
       contextBar={quickBar}
       onClearAllFilters={handleClearAllFilters}
       modes={['cards']}
-      pageSize={NEWS_PAGE_SIZE}
-      offset={(page - 1) * NEWS_PAGE_SIZE}
-      onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / NEWS_PAGE_SIZE) + 1)}
+      {...(filters.cluster ? {
+        pageSize: NEWS_PAGE_SIZE,
+        offset: (page - 1) * NEWS_PAGE_SIZE,
+        onPageChange: (nextOffset: number) => setPage(Math.floor(nextOffset / NEWS_PAGE_SIZE) + 1),
+      } : {
+        footer: cursorFooter,
+      })}
       activeId={activeStoryId || null}
-      onActiveIdChange={(id) => setActiveStoryId(id ?? '')}
+      onActiveIdChange={(id) => openStory(id ?? '')}
       loading={result.loading}
       loadingMessage="正在加载行业动态…"
       error={hasError ? result.error : undefined}
@@ -584,14 +870,14 @@ export function News({ params }: { params: URLSearchParams }) {
       emptyDescription={tab === 'following' ? '可调整筛选，或在右上角设置中修改关注偏好。' : undefined}
       actions={<Button size="sm" variant="outline" onClick={changed} disabled={result.loading}>刷新</Button>}
       renderers={{
-        cards: (items) => <div className="cry-ins-reader-feed">
+        cards: (items) => <div ref={feedRef} className="cry-ins-reader-feed">
           {items.map((row) => (
             <NewsCard
               key={row.id}
               row={row}
               terms={terms}
               read={readIds.has(row.sourceId)}
-              open={setActiveStoryId}
+              open={openStory}
               changed={changed}
             />
           ))}
@@ -599,9 +885,10 @@ export function News({ params }: { params: URLSearchParams }) {
       }}
     />
     {detailRow && <Detail row={detailRow} close={() => setActiveStoryId('')} onChange={changed}
+      returnFocus={resolveReturnFocus} onRestoreAnchor={restoreAnchor}
       {...detailNavigation(rows, (item) => item.sourceId === detailRow.sourceId, (item) => setActiveStoryId(item.sourceId))}>
       <EventTimeline entries={read.value?.items[0]?.sourceId === detailRow.sourceId ? read.value?.timeline ?? [] : []}
-        open={setActiveStoryId} />
+        open={openStory} />
     </Detail>}
   </div>;
 }

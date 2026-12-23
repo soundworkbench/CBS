@@ -31,7 +31,14 @@ export interface InsightsRow {
   bookmarked?: boolean;
 }
 
-export interface Page<T> { items: T[]; total: number; page: number; pageSize: number }
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore?: boolean;
+  nextCursor?: string | null;
+}
 export interface Facet { code: string; label: string; count: number }
 export interface Trends { regions: Facet[]; industries: Facet[]; coverage: Facet[] }
 export interface Overview {

@@ -784,3 +784,27 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root [data-slot="table-head"][align="right"],
 .cry-ins-root [data-slot="table-cell"][align="right"] { text-align: right; font-variant-numeric: tabular-nums; }
 .cry-ins-root .cry-ins-exhibition-participants { align-items: center; }
+.cry-ins-root .cry-ins-feed-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 8px 8px;
+}
+.cry-ins-root .cry-ins-feed-status {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.cry-ins-root .cry-ins-feed-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--destructive);
+  font-size: 13px;
+}
+.cry-ins-root .cry-ins-feed-sentinel {
+  width: 100%;
+  height: 1px;
+}
