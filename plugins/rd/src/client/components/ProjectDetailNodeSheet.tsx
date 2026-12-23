@@ -45,6 +45,7 @@ export interface ProjectDetailNodeSheetProps {
   agentApi?: NodeAgentSectionsApi & FormalReviewFlowApi;
   onClose: () => void;
   onUpdated?: () => void | Promise<void>;
+  onOpenInDocsTab?: (target: { deliverableId?: number | string | null; nodeKey: string; deliverableName: string }) => void;
   onToast?: (msg: string) => void;
 }
 
@@ -128,6 +129,7 @@ export function ProjectDetailNodeSheet({
   agentApi,
   onClose,
   onUpdated,
+  onOpenInDocsTab,
   onToast,
 }: ProjectDetailNodeSheetProps) {
   const [saving, setSaving] = useState(false);
@@ -320,6 +322,14 @@ export function ProjectDetailNodeSheet({
               docsEditable={docsEditable}
               api={agentApi}
               onDeliverableSaved={onUpdated}
+              onOpenInDocsTab={
+                onOpenInDocsTab
+                  ? (target) => {
+                      onClose();
+                      onOpenInDocsTab(target);
+                    }
+                  : undefined
+              }
             />
           )}
 

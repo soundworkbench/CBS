@@ -8,12 +8,16 @@ import type { RdProductRecord } from '../../shared/product-workbench/types';
 import {
   evaluateIpdTr,
   fetchIpdProjectDetail,
+  fetchIpdProjectDocsList,
   sendIpdFeishuCard,
   toggleIpdPreReview,
   type IpdProjectDetailResponse,
   type IpdTrGateVerdict,
+  type ProjectDocNodeSummaryDto,
+  type ProjectDocsListResultDto,
   type SendFeishuCardResult,
 } from '../ipd/index';
+import type { PreviewModalItem } from '../ipd/ProjectDocsWorkspace';
 import { fetchIpdIssues, fetchIpdTimesheets } from '../ipd-ops/ipdOpsApi';
 import { useHorizontalGlide } from '../hooks/useGliding';
 import { errorText } from '../api/feedback';
@@ -100,6 +104,7 @@ export function useProjectDetail({
   const cachedDetailBundle = project
     ? getCached<{
         ipdDetail: IpdProjectDetailResponse | null;
+        projectDocs: ProjectDocsListResultDto | null;
         criticalOpenCount: number | null;
         totalHours: number | null;
         hoursScope: 'self' | 'all';
@@ -115,6 +120,19 @@ export function useProjectDetail({
   const [ipdDetail, setIpdDetail] = useState<IpdProjectDetailResponse | null>(
     () => cachedDetailBundle?.ipdDetail ?? null,
   );
+  const [projectDocs, setProjectDocs] = useState<ProjectDocsListResultDto | null>(
+    () => cachedDetailBundle?.projectDocs ?? null,
+  );
+  const [docTarget, setDocTarget] = useState<{
+    deliverableId?: number | string | null;
+    nodeKey?: string;
+    deliverableName?: string;
+  } | null>(null);
+  const [overviewPreview, setOverviewPreview] = useState<{
+    open: boolean;
+    items: PreviewModalItem[];
+    initialIndex: number;
+  }>({ open: false, items: [], initialIndex: 0 });
   const storedTemplate = project?.templateKey ?? (ipdDetail?.project.workItemId === projectId
     ? ipdDetail.project.templateKey : undefined);
   const templateKey = project ? stageTemplateKey({ ...project, templateKey: storedTemplate }) : storedTemplate;
@@ -235,18 +253,20 @@ export function useProjectDetail({
   const loadProjectDetailData = useCallback(
     async (signal?: AbortSignal, forceRefresh = false) => {
       if (!project) return;
-      // Execute all 3 project detail reads concurrently (eliminating 3-step sequential waterfall!)
+      // Execute all project detail reads concurrently (eliminating sequential waterfall)
       const bundle = await swrFetch(
         swrScopeKey,
         detailCacheKey,
         async () => {
-          const [detailRes, issuesRes, tsRes] = await Promise.all([
+          const [detailRes, docsRes, issuesRes, tsRes] = await Promise.all([
             fetchIpdProjectDetail(project.id, signal).catch(() => null),
+            fetchIpdProjectDocsList({ projectId: project.id }, signal).catch(() => null),
             fetchIpdIssues({ projectId: project.id, excludeRisk: true }).catch(() => null),
             fetchIpdTimesheets({ projectId: project.id }).catch(() => null),
           ]);
           return {
             ipdDetail: detailRes?.project?.workItemId === project.id ? detailRes : null,
+            projectDocs: docsRes?.project?.projectId === project.id ? docsRes : null,
             criticalOpenCount: Number.isFinite(issuesRes?.criticalOpenCount)
               ? issuesRes!.criticalOpenCount
               : null,
@@ -260,6 +280,7 @@ export function useProjectDetail({
       );
       if (signal?.aborted) return;
       setIpdDetail(bundle.ipdDetail);
+      setProjectDocs(bundle.projectDocs);
       setCriticalOpenCount(bundle.criticalOpenCount);
       setHoursScope(bundle.hoursScope);
       setTotalHours(bundle.totalHours);
@@ -418,11 +439,77 @@ export function useProjectDetail({
     [selectedNodeKey, ipdDetail, projectId],
   );
 
+  const docsByNodeSummary: Record<string, ProjectDocNodeSummaryDto> = useMemo(
+    () => (projectDocs?.project?.projectId === projectId ? projectDocs.byNodeSummary : {}),
+    [projectDocs, projectId],
+  );
+
+  const openInDocsTab = useCallback(
+    (target: { deliverableId?: number | string | null; nodeKey?: string; deliverableName?: string }) => {
+      setDocTarget(target);
+      setSheetOpen(false);
+      setOverviewPreview((prev) => (prev.open ? { ...prev, open: false } : prev));
+      setActiveTab('docs');
+    },
+    [setActiveTab],
+  );
+
+  const openOverviewNodeDocPreview = useCallback(
+    (nodeKey: string) => {
+      const items: PreviewModalItem[] = [];
+      const docItems = projectDocs?.project?.projectId === projectId ? projectDocs.items : [];
+      const uploadedDocs = docItems.filter((d) => d.hasContent && d.id != null);
+      for (const doc of uploadedDocs) {
+        const firstAtt = doc.attachments[0];
+        items.push({
+          key: `doc:${doc.id}`,
+          deliverableId: doc.id,
+          deliverableName: doc.deliverableName,
+          nodeKey: doc.nodeKey,
+          nodeLabel: doc.nodeCode ? `${doc.nodeCode} ${doc.nodeName}` : doc.nodeName,
+          stageLabel: doc.stageLabel,
+          status: doc.status,
+          lastVerifiedStatus: doc.lastVerifiedStatus,
+          hasContent: doc.hasContent,
+          attachmentId: !doc.hasMarkdown && firstAtt ? firstAtt.id : undefined,
+          attachmentFilename: !doc.hasMarkdown && firstAtt ? firstAtt.filename : undefined,
+        });
+      }
+      let startIdx = items.findIndex((item) => item.nodeKey === nodeKey);
+      if (startIdx < 0) {
+        const summary = docsByNodeSummary[nodeKey];
+        if (summary?.primaryDoc?.hasContent && summary.primaryDoc.id != null) {
+          items.push({
+            key: `doc:${summary.primaryDoc.id}`,
+            deliverableId: summary.primaryDoc.id,
+            deliverableName: summary.primaryDoc.deliverableName,
+            nodeKey: summary.nodeKey,
+            nodeLabel: summary.nodeCode ? `${summary.nodeCode} ${summary.nodeName}` : summary.nodeName,
+            stageLabel: summary.stageLabel,
+            status: summary.primaryDoc.status,
+            hasContent: true,
+          });
+          startIdx = items.length - 1;
+        }
+      }
+      if (startIdx >= 0 && items.length > 0) {
+        setOverviewPreview({ open: true, items, initialIndex: startIdx });
+      }
+    },
+    [projectDocs, projectId, docsByNodeSummary],
+  );
+
+  const closeOverviewPreview = useCallback(() => {
+    setOverviewPreview((prev) => ({ ...prev, open: false }));
+  }, []);
+
   return {
     project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer, editDrawerOpen,
     setEditDrawerOpen, templateKey, detailStages, isSixStage, currentStageIndex, activeStageMeta,
     setSelectedStageKey, activeTab, activeTabGroup, setActiveTab,
-    ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey, sheetOpen, setSheetOpen,
+    ipdDetail, projectDocs, docsByNodeSummary, docTarget, openInDocsTab,
+    overviewPreview, openOverviewNodeDocPreview, closeOverviewPreview,
+    criticalOpenCount, totalHours, hoursScope, setGateKey, sheetOpen, setSheetOpen,
     setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt, setFeishuError,
     loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail, projectId, snapshot, apiClient,
     onBack, onSwitchProject, onDataChanged, onToast, showAiPrereview, setShowAiPrereview, linkedProducts,

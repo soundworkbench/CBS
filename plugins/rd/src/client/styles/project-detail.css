@@ -821,3 +821,49 @@
 }
 .cry-rd-root .rd-pd-sync-editor > :nth-child(n+4) { grid-column: 1 / -1; }
 .cry-rd-root .rd-pd-sync-editor [role="alert"] { color: var(--destructive); }
+
+/* Overview stage node row right-side document summary & quick preview chip */
+.sw-rd-root .rd-pd-node-docs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 12px;
+  flex-shrink: 0;
+  max-width: 44%;
+}
+
+.sw-rd-root .rd-pd-doc-count {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sw-rd-root .rd-pd-doc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 170px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms var(--rd-pd-ease), border-color 140ms var(--rd-pd-ease);
+}
+
+.sw-rd-root .rd-pd-doc-chip:hover {
+  background: var(--accent);
+  border-color: var(--primary);
+}
+
+.sw-rd-root .rd-pd-doc-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
