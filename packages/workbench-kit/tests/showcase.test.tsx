@@ -2,6 +2,7 @@
 import * as React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { groups, pageDef } from '../lab/navigation'
 import { DesignShowcaseView } from '../src/showcase'
 
 beforeEach(() => {
@@ -17,8 +18,17 @@ afterEach(() => {
 
 const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
 const current = () => nav().getAllByRole('link', { current: 'page' }).map(link => link.textContent)
-const go = (name: string) => fireEvent.click(nav().getByRole('link', { name }))
-const choose = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
+const go = (name: string) => {
+  const existing = nav().queryByRole('link', { name })
+  if (existing) {
+    fireEvent.click(existing)
+    return
+  }
+  const targetGroup = groups.find(g => g.pages.some(key => pageDef(key).label === name))!
+  fireEvent.click(nav().getByRole('tab', { name: targetGroup.label }))
+  const link = nav().getByRole('link', { name })
+  if (link.getAttribute('aria-current') !== 'page') fireEvent.click(link)
+}
 
 it('renders the lazy entry and every component without errors', async () => {
   const errors = vi.spyOn(console, 'error')
@@ -83,39 +93,35 @@ it('renders the lazy entry and every component without errors', async () => {
 it('leaves the address of the host alone until a component is chosen', () => {
   history.replaceState({ key: 'host', idx: 3 }, '', '/workspace?page=host&drawer=open&modal=open&view=card&tab=1#current')
   const url = location.href
-  const { container } = render(<div data-theme="dark" data-density="comfortable">
+  const { container } = render(<div data-theme="dark">
     <DesignShowcaseView initialTab="samples" locale="zh-CN" />
   </div>)
   const page = container.querySelector('[data-slot="workbench-page"]')!
   expect(current()).toEqual(['数据集合'])
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('radio', { name: '列表视图', checked: true })).toBeTruthy()
+  expect(screen.queryByRole('radio', { name: '紧凑' })).toBeNull()
+  expect(screen.queryByRole('radio', { name: '常规' })).toBeNull()
+  expect(page.hasAttribute('data-density')).toBe(false)
+  expect(page.parentElement?.dataset.theme).toBe('dark')
+  expect(page.hasAttribute('data-theme')).toBe(false)
   expect(location.href).toBe(url)
 
   const length = history.length
-  choose('紧凑')
-  expect(page.getAttribute('data-density')).toBe('compact')
-  expect(page.parentElement?.dataset.density).toBe('comfortable')
-  expect(page.parentElement?.dataset.theme).toBe('dark')
-  expect(page.hasAttribute('data-theme')).toBe(false)
-  expect(history.length).toBe(length)
-
   go('状态看板')
   expect(history.length).toBe(length + 1)
-  expect(location.pathname + location.search + location.hash).toBe('/workspace?page=board&tab=1&density=compact')
+  expect(location.pathname + location.search + location.hash).toBe('/workspace?page=board&tab=1')
   // The router of the host reads its own position from this state.
   expect(history.state).toEqual({ key: 'host', idx: 3 })
   expect(screen.queryByRole('dialog')).toBeNull()
-  choose('常规')
-  expect(location.search).toBe('?page=board&tab=1')
 })
 
 it('opens shared links, follows the back button and reacts to navigation by the host', async () => {
-  history.replaceState(null, '', '/workspace?section=samples&view=quote&density=compact')
+  history.replaceState(null, '', '/workspace?section=samples&view=quote')
   const { container, rerender } = render(<DesignShowcaseView />)
   expect(current()).toEqual(['明细录入'])
-  expect(location.search).toBe('?density=compact&page=lines')
-  expect(container.querySelector('.sw-showcase')?.getAttribute('data-density')).toBe('compact')
+  expect(location.search).toBe('?page=lines')
+  expect(container.querySelector('.sw-showcase')?.hasAttribute('data-density')).toBe(false)
   go('基础控件')
   fireEvent.click(screen.getByRole('link', { name: /待复核的测距报告/ }))
   expect(current()).toEqual(['数据集合'])

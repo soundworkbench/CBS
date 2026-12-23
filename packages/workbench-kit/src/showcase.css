@@ -5,15 +5,7 @@
 
 /* The host provides the theme, controls and page layout. */
 .sw-showcase {
-  --sw-card-toolbar-pad: var(--sw-card-toolbar-pad-y) var(--sw-card-toolbar-pad-x);
   overflow-wrap: anywhere;
-}
-.sw-showcase[data-density="compact"] {
-  --sw-page-pad-y: 12px;
-  --sw-page-pad-x: 16px;
-  --sw-section-gap: 12px;
-  --sw-card-toolbar-pad-y: 10px;
-  --sw-card-toolbar-pad-x: 12px;
 }
 
 @media (max-width: 639px) {

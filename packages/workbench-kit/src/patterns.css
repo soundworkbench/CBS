@@ -4,7 +4,7 @@
 @import "./composites.css";
 
 .sw-page-shell, .sw-page-header, .sw-tabs, .sw-state {
-  box-sizing: border-box; min-width: 0; color: var(--sw-text); font-size: 14px; line-height: 20px;
+  box-sizing: border-box; min-width: 0; color: var(--sw-text); font-size: 13px; line-height: 18px;
 }
 .sw-page-shell {
   display: flex; flex-direction: column; gap: 24px; width: 100%; padding: 24px;
@@ -18,22 +18,22 @@
 .sw-page-header-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .sw-page-eyebrow { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-foreground, var(--sw-muted-text)); }
 .sw-page-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.sw-page-header h1 { font-size: 24px; line-height: 32px; font-weight: 700; letter-spacing: -.025em; margin: 0; color: var(--foreground, inherit); }
-.sw-page-header p { margin: 4px 0 0; font-size: 14px; line-height: 20px; color: var(--muted-foreground, var(--sw-muted-text)); }
+.sw-page-header h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.02em; margin: 0; color: var(--foreground, inherit); }
+.sw-page-header p { margin: 4px 0 0; font-size: 13px; line-height: 18px; color: var(--muted-foreground, var(--sw-muted-text)); }
 .sw-page-header-main p { margin: 0; }
 .sw-tabs, .sw-view-mode-toggle {
   display: inline-flex; box-sizing: border-box; vertical-align: middle; gap: 2px;
-  padding: 3px; height: 36px; border-radius: 9px;
+  padding: 3px; height: 32px; border-radius: 9px;
   background: var(--sw-track, var(--sw-hover));
   box-shadow: inset 0 1px 2px hsl(225 24% 10% / .09);
 }
 .sw-tabs { align-self: flex-start; width: fit-content; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .sw-tabs > button[role="tab"], .sw-view-mode-btn {
   display: inline-flex; align-items: center; justify-content: center; flex: none; white-space: nowrap;
-  padding: 0 12px; border: 0; border-radius: 6px;
+  padding: 0 10px; border: 0; border-radius: 6px;
   background: transparent; color: var(--sw-muted-text); font: inherit; font-weight: 500; cursor: pointer;
 }
-.sw-view-mode-btn { padding: 0; width: 32px; }
+.sw-view-mode-btn { padding: 0; width: 28px; }
 @media (hover: hover) and (pointer: fine) {
   .sw-tabs > button[role="tab"]:enabled:hover, .sw-view-mode-btn:enabled:hover { color: var(--sw-text); }
 }

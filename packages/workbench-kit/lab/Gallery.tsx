@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronDown } from '../src/shared-icons'
+import { Search, X } from '../src/shared-icons'
 import { BlueprintSample } from './Blueprint'
 import { BoardSample } from './Board'
 import { CatalogSample } from './Catalog'
@@ -10,9 +10,9 @@ import { Foundation } from './Foundation'
 import { HierarchySample } from './Hierarchy'
 import { LineItemsSample } from './LineItems'
 import { MetricsSample } from './Metrics'
-import { groups, pageDef, pageHref, useNavigation, type PageKey } from './navigation'
+import { groupOfPage, groups, pageDef, pageHref, searchPages, useNavigation, type GroupDef, type PageKey } from './navigation'
 import { RelationSample } from './Relations'
-import { PageLink, ShowcaseContext, type Showcase } from './Sample'
+import { PageLink, ShowcaseContext, useShowcase, type Showcase } from './Sample'
 import { Capabilities, Guidelines } from './Standards'
 import { TimelineSample } from './Timeline'
 import { TriageSample } from './Triage'
@@ -28,34 +28,170 @@ const content: Record<PageKey, React.ComponentType> = {
 }
 
 function Navigation({ page }: { page: PageKey }) {
-  const [open, setOpen] = React.useState(false)
-  const listId = React.useId()
-  const toggle = React.useRef<HTMLButtonElement>(null)
-  const group = groups.find(entry => entry.pages.includes(page))!
+  const { open } = useShowcase()
+  const group = groupOfPage(page)
+  const lastPageByGroup = React.useRef<Partial<Record<string, PageKey>>>({ [group.label]: page })
+  const tabRefs = React.useRef<(HTMLButtonElement | null)[]>([])
 
-  return <nav className="lab-nav" aria-label="设计组件" data-open={open || undefined}
-    onKeyDown={event => {
-      if (event.key !== 'Escape' || !open) return
-      setOpen(false)
-      toggle.current?.focus()
-    }}>
-    {/* Shown only where the list does not fit beside the content. */}
-    <button ref={toggle} type="button" className="lab-nav-toggle" aria-expanded={open} aria-controls={listId}
-      onClick={() => setOpen(!open)}>
-      <span><span className="lab-note">{group.label}</span> {pageDef(page).label}</span>
-      <ChevronDown size={16} aria-hidden />
-    </button>
-    <div id={listId} className="lab-nav-list">
-      {groups.map(({ label, pages }, index) => <div key={label}>
-        <p id={listId + index}>{label}</p>
-        <ul aria-labelledby={listId + index}>
-          {pages.map(key => <li key={key}>
-            <PageLink page={key} aria-current={key === page ? 'page' : undefined} onClick={() => setOpen(false)}>
-              {pageDef(key).label}
-            </PageLink>
-          </li>)}
-        </ul>
-      </div>)}
+  const [query, setQuery] = React.useState('')
+  const [menuOpen, setMenuOpen] = React.useState(false)
+  const [activeIndex, setActiveIndex] = React.useState(0)
+  const searchRef = React.useRef<HTMLDivElement>(null)
+  const inputRef = React.useRef<HTMLInputElement>(null)
+  const listboxId = React.useId()
+
+  lastPageByGroup.current[group.label] = page
+
+  const matches = React.useMemo(() => searchPages(query), [query])
+  const trimmed = query.trim()
+  const isOpen = menuOpen && trimmed.length > 0
+  const boundedIndex = matches.length > 0 ? Math.min(activeIndex, matches.length - 1) : 0
+  const activeOptionId = isOpen && matches[boundedIndex] ? `${listboxId}-${matches[boundedIndex].page}` : undefined
+
+  React.useEffect(() => {
+    if (!isOpen) return
+    const handlePointerDown = (event: MouseEvent) => {
+      if (!searchRef.current?.contains(event.target as Node)) setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    return () => document.removeEventListener('mousedown', handlePointerDown)
+  }, [isOpen])
+
+  function selectGroup(entry: GroupDef) {
+    if (entry.label === group.label) return
+    const remembered = lastPageByGroup.current[entry.label]
+    const target = remembered && entry.pages.includes(remembered) ? remembered : entry.pages[0]
+    if (target) open(target)
+  }
+
+  function handleTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft' && event.key !== 'Home' && event.key !== 'End') return
+    event.preventDefault()
+    const nextIndex = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? groups.length - 1
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + groups.length) % groups.length
+    tabRefs.current[nextIndex]?.focus()
+    const nextGroup = groups[nextIndex]
+    if (nextGroup) selectGroup(nextGroup)
+  }
+
+  function selectResult(target: PageKey) {
+    setQuery('')
+    setMenuOpen(false)
+    setActiveIndex(0)
+    open(target)
+  }
+
+  function handleSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === 'Escape') {
+      if (query || menuOpen) {
+        event.preventDefault()
+        setQuery('')
+        setMenuOpen(false)
+        setActiveIndex(0)
+      }
+      return
+    }
+    if (!isOpen) return
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      if (matches.length > 0) setActiveIndex(current => (current + 1) % matches.length)
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (matches.length > 0) setActiveIndex(current => (current - 1 + matches.length) % matches.length)
+    } else if (event.key === 'Enter') {
+      const picked = matches[boundedIndex]
+      if (picked) {
+        event.preventDefault()
+        selectResult(picked.page)
+      }
+    }
+  }
+
+  return <nav className="lab-topnav" aria-label="设计组件">
+    <div className="lab-topnav-primary">
+      <div className="lab-tabs" role="tablist" aria-label="组件分类">
+        {groups.map((entry, index) => {
+          const active = entry.label === group.label
+          return <button
+            key={entry.label}
+            ref={node => { tabRefs.current[index] = node }}
+            type="button"
+            role="tab"
+            className="lab-tab"
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onClick={() => selectGroup(entry)}
+            onKeyDown={event => handleTabKeyDown(event, index)}
+          >
+            {entry.label}
+          </button>
+        })}
+      </div>
+      <div className="lab-search" ref={searchRef}>
+        <Search className="lab-search-icon" size={14} aria-hidden />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          className="lab-search-input"
+          aria-label="筛选组件"
+          aria-autocomplete="list"
+          aria-expanded={isOpen}
+          aria-controls={listboxId}
+          aria-activedescendant={activeOptionId}
+          placeholder="筛选组件…"
+          value={query}
+          onChange={event => {
+            setQuery(event.target.value)
+            setMenuOpen(true)
+            setActiveIndex(0)
+          }}
+          onFocus={() => { if (trimmed.length > 0) setMenuOpen(true) }}
+          onKeyDown={handleSearchKeyDown}
+        />
+        {query && <button
+          type="button"
+          className="lab-search-clear"
+          aria-label="清空筛选"
+          onClick={() => {
+            setQuery('')
+            setMenuOpen(false)
+            setActiveIndex(0)
+            inputRef.current?.focus()
+          }}
+        >
+          <X size={13} aria-hidden />
+        </button>}
+        {isOpen && <div id={listboxId} role="listbox" aria-label="匹配组件" className="lab-search-results">
+          {matches.length > 0 ? matches.map((item, index) => <button
+            key={item.page}
+            id={`${listboxId}-${item.page}`}
+            type="button"
+            role="option"
+            aria-selected={index === boundedIndex}
+            className="lab-search-option"
+            data-active={index === boundedIndex || undefined}
+            onMouseEnter={() => setActiveIndex(index)}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => selectResult(item.page)}
+          >
+            <span className="lab-search-option-label">{item.label}</span>
+            <span className="lab-search-option-group">{item.groupLabel}</span>
+          </button>) : <div className="lab-search-empty" role="status">未找到匹配组件</div>}
+        </div>}
+      </div>
+    </div>
+    <div className="lab-topnav-secondary">
+      <ul className="lab-subnav" aria-label={group.label}>
+        {group.pages.map(key => <li key={key}>
+          <PageLink page={key} aria-current={key === page ? 'page' : undefined}>
+            {pageDef(key).label}
+          </PageLink>
+        </li>)}
+      </ul>
     </div>
   </nav>
 }
@@ -111,13 +247,11 @@ export function Gallery({ initialPage = 'foundation', standalone = false }: {
 
   return <ShowcaseContext.Provider value={showcase}>
     <div className="lab-frame" ref={frame}>
-      <div className="lab-columns">
-        <Navigation page={page} />
-        <Main className="lab-content" id="lab-content" tabIndex={-1} ref={main as React.Ref<never>}>
-          {/* Each scene starts afresh, so an example can take its data from the scene it mounts with. */}
-          <Content key={(page === 'record' ? 'board' : page) + ':' + scene} />
-        </Main>
-      </div>
+      <Navigation page={page} />
+      <Main className="lab-content" id="lab-content" tabIndex={-1} ref={main as React.Ref<never>}>
+        {/* Each scene starts afresh, so an example can take its data from the scene it mounts with. */}
+        <Content key={(page === 'record' ? 'board' : page) + ':' + scene} />
+      </Main>
     </div>
   </ShowcaseContext.Provider>
 }

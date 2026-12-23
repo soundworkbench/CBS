@@ -3,6 +3,7 @@ import * as React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Lab } from '../lab/Lab'
+import { groups, pageDef } from '../lab/navigation'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -28,7 +29,17 @@ function openLab(query: string) {
 const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
 const current = () => nav().getAllByRole('link', { current: 'page' }).map(link => link.textContent)
 const params = () => Object.fromEntries(new URLSearchParams(location.search))
-const go = (name: string) => fireEvent.click(nav().getByRole('link', { name }))
+const go = (name: string) => {
+  const existing = nav().queryByRole('link', { name })
+  if (existing) {
+    fireEvent.click(existing)
+    return
+  }
+  const targetGroup = groups.find(g => g.pages.some(key => pageDef(key).label === name))!
+  fireEvent.click(nav().getByRole('tab', { name: targetGroup.label }))
+  const link = nav().getByRole('link', { name })
+  if (link.getAttribute('aria-current') !== 'page') fireEvent.click(link)
+}
 const scene = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
 
 it.each([
@@ -70,45 +81,102 @@ it.each([
   expect(current()).toHaveLength(1)
 })
 
-it('gives every component its own entry in five groups', () => {
+it('renders five top category tabs, only the active group sub-items, and remembers last visited sub-item per group', () => {
   openLab('page=collection')
-  expect(nav().getAllByRole('list').map(list => [
-    document.getElementById(list.getAttribute('aria-labelledby')!)!.textContent,
-    ...within(list).getAllByRole('link').map(link => link.textContent),
-  ])).toEqual([
-    ['基础与规范', '基础控件', '交互规范', '共享能力'],
-    ['浏览视图', '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板'],
-    ['计划与分析', '甘特时间轴', '指标与图表', '对比矩阵'],
-    ['处理与录入', '分栏分诊', '明细录入'],
-    ['关系与详情', '关系图谱', '系统蓝图', '记录详情'],
+  // No second left sidebar or collapsible drawer.
+  expect(document.querySelector('.lab-columns')).toBeNull()
+  expect(document.querySelector('.lab-nav')).toBeNull()
+  expect(document.querySelector('.lab-nav-toggle')).toBeNull()
+
+  const tabs = nav().getAllByRole('tab')
+  expect(tabs.map(tab => tab.textContent)).toEqual([
+    '基础与规范', '浏览视图', '计划与分析', '处理与录入', '关系与详情',
+  ])
+  expect(nav().getByRole('tab', { name: '浏览视图' }).getAttribute('aria-selected')).toBe('true')
+  // Only the active category's sub-items are displayed in the secondary bar.
+  expect(nav().getAllByRole('link').map(link => link.textContent)).toEqual([
+    '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板',
   ])
   expect(current()).toEqual(['数据集合'])
-  go('系统蓝图')
+
+  // Switch sub-item within 浏览视图 to 状态看板.
+  fireEvent.click(nav().getByRole('link', { name: '状态看板' }))
+  expect(current()).toEqual(['状态看板'])
+
+  // Switch to an unvisited category -> lands on its first item (关系图谱).
+  fireEvent.click(nav().getByRole('tab', { name: '关系与详情' }))
+  expect(current()).toEqual(['关系图谱'])
+  expect(nav().getAllByRole('link').map(link => link.textContent)).toEqual(['关系图谱', '系统蓝图', '记录详情'])
+  expect(nav().getByRole('link', { name: '关系图谱' }).getAttribute('href'))
+    .toBe('?page=graph&theme=light&density=comfortable')
+
+  // Switch sub-item to 系统蓝图.
+  fireEvent.click(nav().getByRole('link', { name: '系统蓝图' }))
   expect(current()).toEqual(['系统蓝图'])
   expect(screen.getByRole('treegrid')).toBeTruthy()
   expect(screen.queryByRole('region', { name: '项目排期' })).toBeNull()
-  expect(nav().getByRole('link', { name: '关系图谱' }).getAttribute('href'))
-    .toBe('?page=graph&theme=light&density=comfortable')
+
+  // Returning to 浏览视图 restores 状态看板 instead of resetting to 数据集合.
+  fireEvent.click(nav().getByRole('tab', { name: '浏览视图' }))
+  expect(current()).toEqual(['状态看板'])
+
+  // Keyboard ArrowRight on tabs moves to 计划与分析.
+  fireEvent.keyDown(nav().getByRole('tab', { name: '浏览视图' }), { key: 'ArrowRight' })
+  expect(current()).toEqual(['甘特时间轴'])
 })
 
-it('folds the navigation and closes it on Escape or once a component is chosen', () => {
-  openLab('page=gantt')
-  const toggle = nav().getByRole('button', { name: /甘特时间轴/ })
-  fireEvent.click(toggle)
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  fireEvent.keyDown(nav().getByRole('link', { name: '数据集合' }), { key: 'Escape' })
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(document.activeElement).toBe(toggle)
-  fireEvent.click(toggle)
-  go('对比矩阵')
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(toggle.textContent).toBe('计划与分析 对比矩阵')
+it('filters components across all five groups and supports Arrow/Enter/Escape keyboard navigation', () => {
+  openLab('page=foundation&theme=dark&density=compact')
+  const search = nav().getByRole<HTMLInputElement>('combobox', { name: '筛选组件' })
+  // Empty query renders no dropdown listbox.
+  expect(screen.queryByRole('listbox', { name: '匹配组件' })).toBeNull()
+
+  // Cross-group keyword: 甘特 -> 甘特时间轴 (计划与分析)
+  fireEvent.change(search, { target: { value: '甘特' } })
+  const listbox = screen.getByRole('listbox', { name: '匹配组件' })
+  expect(within(listbox).getAllByRole('option').map(opt => opt.textContent)).toEqual(['甘特时间轴计划与分析'])
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(current()).toEqual(['甘特时间轴'])
+  expect(search.value).toBe('')
+  expect(screen.queryByRole('listbox', { name: '匹配组件' })).toBeNull()
+  expect(params()).toEqual({ page: 'gantt', theme: 'dark', density: 'compact' })
+
+  // Cross-group keyword: 卡片 -> matches 数据集合 and 信息流与卡片; ArrowDown + Enter selects 信息流与卡片.
+  fireEvent.change(search, { target: { value: '卡片' } })
+  const cardOptions = within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option')
+  expect(cardOptions.length).toBeGreaterThanOrEqual(2)
+  expect(cardOptions[0]?.getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(search, { key: 'ArrowDown' })
+  expect(cardOptions[1]?.getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(current()).toEqual(['信息流与卡片'])
+
+  // Cross-group keyword: 徽标 -> 基础控件 (基础与规范), Escape clears and closes without navigating.
+  fireEvent.change(search, { target: { value: '徽标' } })
+  expect(within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option')[0]?.textContent)
+    .toContain('基础控件')
+  fireEvent.keyDown(search, { key: 'Escape' })
+  expect(search.value).toBe('')
+  expect(screen.queryByRole('listbox', { name: '匹配组件' })).toBeNull()
+  expect(current()).toEqual(['信息流与卡片'])
+
+  // Cross-group keyword: 看板 -> click option to jump.
+  fireEvent.change(search, { target: { value: '看板' } })
+  fireEvent.click(within(screen.getByRole('listbox', { name: '匹配组件' })).getByRole('option', { name: /状态看板/ }))
+  expect(current()).toEqual(['状态看板'])
+
+  // Cross-group keyword: 树 -> matches 目录集合, 层级树表, 系统蓝图.
+  fireEvent.change(search, { target: { value: '树' } })
+  expect(within(screen.getByRole('listbox', { name: '匹配组件' })).getAllByRole('option').some(opt =>
+    opt.textContent?.includes('层级树表'),
+  )).toBe(true)
+  fireEvent.keyDown(search, { key: 'Escape' })
 })
 
 it('leaves clicks for a new tab to the browser', () => {
   openLab('page=collection')
   const length = history.length
-  const link = nav().getByRole('link', { name: '对比矩阵' })
+  const link = nav().getByRole('link', { name: '状态看板' })
   // jsdom cannot open tabs. Stop the event once React has seen it.
   const seen = vi.fn((event: Event) => { event.preventDefault() })
   window.addEventListener('click', seen, { once: true })

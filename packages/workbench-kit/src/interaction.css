@@ -56,7 +56,7 @@
   & .sw-modal-close:focus-visible { outline: 2px solid var(--ring, var(--sw-accent)); }
   & .sw-dialog-header { display: grid; gap: 8px; padding-inline-end: 28px; }
   & .sw-dialog-header :is(h2,p) { margin: 0; }
-  & .sw-dialog-header h2 { font-size: 18px; line-height: 26px; font-weight: 600; }
+  & .sw-dialog-header h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
   & .sw-dialog-header p { color: var(--sw-muted-text); }
   & .sw-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
   & [data-sonner-toast].sw-notification {

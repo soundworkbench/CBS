@@ -484,7 +484,7 @@ export function SidebarGroupContent({ className, ...props }: React.ComponentProp
     <div
       data-slot="sidebar-group-content"
       data-sidebar="group-content"
-      className={cn('w-full text-sm', className)}
+      className={cn('w-full text-[13px] leading-[18px]', className)}
       {...props}
     />
   )
@@ -513,7 +513,7 @@ export function SidebarMenuItem({ className, ...props }: React.ComponentProps<'l
 }
 
 const sidebarMenuButtonVariants = cva(
-  'peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:pointer-events-none disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground',
+  'peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-[13px] leading-[18px] outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:pointer-events-none disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground',
   {
     variants: {
       variant: {
@@ -521,9 +521,9 @@ const sidebarMenuButtonVariants = cva(
         outline: 'bg-background shadow-xs hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
       },
       size: {
-        default: 'h-9 text-sm',
+        default: 'h-8 text-[13px] leading-[18px]',
         sm: 'h-7 text-xs',
-        lg: 'h-12 text-sm',
+        lg: 'h-12 text-[13px] leading-[18px]',
       },
     },
     defaultVariants: {
@@ -665,7 +665,7 @@ export const SidebarMenuSubButton = React.forwardRef<
   const classes = cn(
     'flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground',
     size === 'sm' && 'text-xs',
-    size === 'md' && 'text-sm',
+    size === 'md' && 'text-[13px] leading-[18px]',
     className
   )
   if (asChild) {
@@ -699,7 +699,7 @@ export function SidebarInput({ className, ...props }: React.ComponentProps<'inpu
     <input
       data-slot="sidebar-input"
       data-sidebar="input"
-      className={cn('h-8 w-full rounded-md border border-sidebar-border bg-background px-2 text-sm shadow-none', className)}
+      className={cn('h-8 w-full rounded-md border border-sidebar-border bg-background px-2 text-[13px] shadow-none', className)}
       {...props}
     />
   )

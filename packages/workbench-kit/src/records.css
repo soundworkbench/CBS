@@ -6,8 +6,8 @@
   box-sizing: border-box;
   min-width: 0;
   color: var(--sw-text);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .sw-rc-stepper *,
@@ -210,7 +210,8 @@ button.sw-rc-stepper-node:focus-visible {
   border-radius: 999px;
   background: var(--sw-muted-surface, var(--sw-hover));
   color: var(--sw-muted-text);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -335,7 +336,7 @@ button.sw-rc-related-row:focus-visible {
   border-radius: 8px;
   color: var(--sw-muted-text);
   font-size: 12px;
-  line-height: 18px;
+  line-height: 16px;
   text-align: center;
 }
 
@@ -390,8 +391,8 @@ button.sw-rc-related-row:focus-visible {
   min-width: 0;
   box-sizing: border-box;
   color: var(--sw-text);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
 .sw-rc-section { container-type: inline-size; }
@@ -429,7 +430,7 @@ button.sw-rc-related-row:focus-visible {
   margin-inline-start: 4px;
   color: var(--sw-danger);
 }
-.sw-rc-help, .sw-rc-error { font-size: 12px; line-height: 18px; color: var(--sw-muted-text); }
+.sw-rc-help, .sw-rc-error { font-size: 12px; line-height: 16px; color: var(--sw-muted-text); }
 .sw-rc-error, .sw-rc-summary { color: color-mix(in srgb, var(--sw-danger) 88%, var(--sw-text)); }
 .sw-rc-summary {
   display: grid;
@@ -1514,8 +1515,8 @@ button.sw-rc-related-row:focus-visible {
 }
 .sw-rc-compare h2, .sw-rc-triage h2 {
   margin: 0;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
 }
 .sw-rc-compare label, .sw-rc-compare-label {
@@ -1571,7 +1572,8 @@ button.sw-rc-related-row:focus-visible {
   white-space: normal;
   /* Compared in full, in columns of equal width. A word only breaks when it is wider than its column. */
   overflow-wrap: break-word;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 18px;
 }
 .sw-rc-compare .sw-table-frame thead th { height: 46px; }
 .sw-rc-compare tbody :is(th, td) { border-top: 1px solid var(--sw-border); }
@@ -1623,8 +1625,8 @@ button.sw-rc-related-row:focus-visible {
   color: var(--sw-text);
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
 }
 .sw-rc-triage[data-narrow] { grid-template-columns: minmax(0, 1fr); }
 .sw-rc-triage:not([data-narrow]) .sw-rc-triage-list { border-inline-end: 1px solid var(--sw-border); }
@@ -1738,8 +1740,8 @@ button.sw-rc-related-row:focus-visible {
   border-radius: var(--radius, 10px);
   background: var(--sw-surface);
   color: var(--sw-text);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 13px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -1753,9 +1755,9 @@ button.sw-rc-related-row:focus-visible {
 :is(.sw-rc-quote, .sw-rc-graph) > header { border-bottom: 1px solid var(--sw-border); }
 :is(.sw-rc-quote, .sw-rc-graph) h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 20px;
   text-wrap: balance;
 }
 :is(.sw-rc-quote, .sw-rc-graph) > header > span {

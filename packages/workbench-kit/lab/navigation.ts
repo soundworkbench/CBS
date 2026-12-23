@@ -10,32 +10,100 @@ export type SceneKey = keyof typeof scenes
 
 interface PageDef {
   label: string
+  /** Keywords for quick cross-group filtering in the top navigation bar. */
+  keywords?: readonly string[]
   /** States offered above the example. The first one is the default. */
   scenes?: readonly SceneKey[]
 }
 
 /** One entry per component. Both the standalone lab and the in-app showcase list these. */
 const pages = {
-  foundation: { label: '基础控件' },
-  guidelines: { label: '交互规范' },
-  capabilities: { label: '共享能力' },
-  collection: { label: '数据集合', scenes: statesWithDraft },
-  catalog: { label: '目录集合', scenes: states },
-  feed: { label: '信息流与卡片', scenes: ['normal', 'empty', 'loading', 'broken'] },
-  tree: { label: '层级树表', scenes: states },
-  board: { label: '状态看板', scenes: states },
-  gantt: { label: '甘特时间轴', scenes: states },
-  metrics: { label: '指标与图表', scenes: states },
-  compare: { label: '对比矩阵', scenes: states },
-  triage: { label: '分栏分诊', scenes: states },
-  lines: { label: '明细录入', scenes: statesWithDraft },
-  graph: { label: '关系图谱', scenes: states },
-  blueprint: { label: '系统蓝图', scenes: states },
-  record: { label: '记录详情', scenes: statesWithDraft },
+  foundation: {
+    label: '基础控件',
+    keywords: ['按钮', '输入框', '徽标', '标签', '弹窗', '抽屉', '表单', '下拉', '提示', 'button', 'input', 'badge', 'dialog', 'drawer', 'form', 'statuspill'],
+  },
+  guidelines: {
+    label: '交互规范',
+    keywords: ['红线', '规范', '无障碍', '键盘', '间距', '焦点', 'a11y', 'standards', 'rules'],
+  },
+  capabilities: {
+    label: '共享能力',
+    keywords: ['能力', '导出', '复用', '权限', '共享', 'capabilities', 'shared'],
+  },
+  collection: {
+    label: '数据集合',
+    keywords: ['表格', '列表', '筛选', '批量', '台账', '分页', '卡片', 'table', 'list', 'grid', 'ledger'],
+    scenes: statesWithDraft,
+  },
+  catalog: {
+    label: '目录集合',
+    keywords: ['目录', '分类', '树', '零件', '筛选', '侧栏', 'category', 'tree'],
+    scenes: states,
+  },
+  feed: {
+    label: '信息流与卡片',
+    keywords: ['动态', '卡片', '图片', '媒体', '画廊', '信息流', 'card', 'media'],
+    scenes: ['normal', 'empty', 'loading', 'broken'],
+  },
+  tree: {
+    label: '层级树表',
+    keywords: ['树', '树表', '层级', '物料', 'bom', 'treegrid', 'hierarchy'],
+    scenes: states,
+  },
+  board: {
+    label: '状态看板',
+    keywords: ['看板', '签核', '评审', '泳道', '拖拽', '状态', 'kanban', 'stage'],
+    scenes: states,
+  },
+  gantt: {
+    label: '甘特时间轴',
+    keywords: ['甘特', '甘特图', '排期', '时间轴', '关键路径', '里程碑', '依赖', 'timeline', 'roadmap', 'cpm'],
+    scenes: states,
+  },
+  metrics: {
+    label: '指标与图表',
+    keywords: ['指标', '图表', '趋势', '统计', 'kpi', '柱状图', '折线图', 'chart', 'analytics', 'stat'],
+    scenes: states,
+  },
+  compare: {
+    label: '对比矩阵',
+    keywords: ['对比', '矩阵', '差异', '参数', 'diff', 'matrix'],
+    scenes: states,
+  },
+  triage: {
+    label: '分栏分诊',
+    keywords: ['分诊', '待办', '收件箱', '分栏', '审批', '处理', 'inbox', 'split'],
+    scenes: states,
+  },
+  lines: {
+    label: '明细录入',
+    keywords: ['明细', '报价', '录入', '行项目', '计算', '草稿', 'quote', 'lineitems', 'editable'],
+    scenes: statesWithDraft,
+  },
+  graph: {
+    label: '关系图谱',
+    keywords: ['关系', '图谱', '拓扑', '连线', '节点', '模组', 'relation', 'network'],
+    scenes: states,
+  },
+  blueprint: {
+    label: '系统蓝图',
+    keywords: ['蓝图', '架构', '系统', '全景', '树表', 'architecture'],
+    scenes: states,
+  },
+  record: {
+    label: '记录详情',
+    keywords: ['详情', '记录', '三栏', '跟进', '活动', '评论', '附件', 'detail', 'activity'],
+    scenes: statesWithDraft,
+  },
 } satisfies Record<string, PageDef>
 export type PageKey = keyof typeof pages
 
-export const groups: readonly { label: string; pages: readonly PageKey[] }[] = [
+export interface GroupDef {
+  label: string
+  pages: readonly PageKey[]
+}
+
+export const groups: readonly GroupDef[] = [
   { label: '基础与规范', pages: ['foundation', 'guidelines', 'capabilities'] },
   { label: '浏览视图', pages: ['collection', 'catalog', 'feed', 'tree', 'board'] },
   { label: '计划与分析', pages: ['gantt', 'metrics', 'compare'] },
@@ -44,6 +112,30 @@ export const groups: readonly { label: string; pages: readonly PageKey[] }[] = [
 ]
 
 export const pageDef = (page: PageKey): PageDef => pages[page]
+export const groupOfPage = (page: PageKey): GroupDef => groups.find(entry => entry.pages.includes(page))!
+
+export interface SearchMatch {
+  page: PageKey
+  label: string
+  groupLabel: string
+}
+
+/** Matches components across all five groups by label, key, group name, or keywords. */
+export function searchPages(query: string): SearchMatch[] {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (tokens.length === 0) return []
+  const results: SearchMatch[] = []
+  for (const group of groups) {
+    for (const page of group.pages) {
+      const def = pages[page]
+      const haystack = [page, def.label, group.label, ...(def.keywords ?? [])].join(' ').toLowerCase()
+      if (tokens.every(token => haystack.includes(token))) {
+        results.push({ page, label: def.label, groupLabel: group.label })
+      }
+    }
+  }
+  return results
+}
 const isPage = (key: string): key is PageKey => Object.hasOwn(pages, key)
 
 // Links shared before each component had its own entry.

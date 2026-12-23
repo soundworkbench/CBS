@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Lab } from '../lab/Lab'
+import { groups, pageDef } from '../lab/navigation'
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -28,7 +29,17 @@ function openLab(query: string) {
 const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
 const current = () => nav().getAllByRole('link', { current: 'page' }).map(link => link.textContent)
 const params = () => Object.fromEntries(new URLSearchParams(location.search))
-const go = (name: string) => fireEvent.click(nav().getByRole('link', { name }))
+const go = (name: string) => {
+  const existing = nav().queryByRole('link', { name })
+  if (existing) {
+    fireEvent.click(existing)
+    return
+  }
+  const targetGroup = groups.find(g => g.pages.some(key => pageDef(key).label === name))!
+  fireEvent.click(nav().getByRole('tab', { name: targetGroup.label }))
+  const link = nav().getByRole('link', { name })
+  if (link.getAttribute('aria-current') !== 'page') fireEvent.click(link)
+}
 
 it('opens and dismisses the foundation overlays at the root path', () => {
   render(<Lab />)
