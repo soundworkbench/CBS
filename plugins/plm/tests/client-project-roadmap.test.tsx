@@ -95,24 +95,24 @@ describe('project roadmap and list', () => {
     }
   });
 
-  it('uses one standard pill tablist outside the project card with no line indicator', () => {
+  it('uses standard CollectionView ModeSwitch (list/board) and SavedViewsBar without private pill tabs', () => {
     const props = viewProps();
     const { container } = render(<ProjectsView {...props} />);
-    const tabs = screen.getByRole('tablist', { name: '项目视图' });
-    expect(tabs.matches('.sw-tabs[data-slot="tabs-list"][data-variant="pill"]')).toBe(true);
-    expect(tabs.closest('.cs-sheet-panel')).toBeNull();
+    expect(container.querySelector('.rd-project-tabs')).toBeNull();
+    expect(container.querySelector('[data-ptab]')).toBeNull();
     expect(container.querySelector('.cs-tab-line-ink, .cs-tab-line, .cs-tabs-line')).toBeNull();
     expect(SCOPED_WORKBENCH_CSS + SCOPED_PLUGIN_OVERRIDES_CSS).not.toMatch(/cs-tabs?-line/);
-    const triggers = screen.getAllByRole('tab');
-    expect(triggers.map(tab => tab.textContent)).toEqual(['列表', '甘特图', '看板', '周会看板']);
-    const panel = screen.getByRole('tabpanel', { name: '列表' });
-    expect(panel.contains(container.querySelector('table[aria-label="项目清单"]'))).toBe(true);
-    for (const trigger of triggers) {
-      expect(trigger.dataset.slot).toBe('tabs-trigger');
-      expect(document.getElementById(trigger.getAttribute('aria-controls')!)?.getAttribute('aria-labelledby')).toBe(trigger.id);
-    }
-    fireEvent.keyDown(triggers[1], { key: 'Enter' });
-    expect(props.onChangeProjTab).toHaveBeenCalledExactlyOnceWith('gantt');
+    const modeGroup = screen.getByRole('radiogroup', { name: '视图切换' });
+    const modes = Array.from(modeGroup.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+    expect(modes.map(btn => btn.textContent)).toEqual(['列表', '看板']);
+    expect(modes[0]!.getAttribute('aria-checked')).toBe('true');
+    expect(container.querySelector('table[aria-label="项目清单"]')).toBeTruthy();
+    const viewsBar = screen.getByRole('group', { name: '项目视图' });
+    expect(Array.from(viewsBar.querySelectorAll('button > span[title]'), el => el.textContent?.trim())).toEqual([
+      '全部项目', '公司级重点', '延期与风险', '已完结',
+    ]);
+    fireEvent.click(modes[1]!);
+    expect(props.onChangeProjTab).toHaveBeenCalledExactlyOnceWith('board');
   });
 
   it('filters only list rows, preserves search, line and status, and resets pagination and selection', () => {
@@ -163,7 +163,7 @@ describe('project roadmap and list', () => {
     clearFlow();
     rerender(<List tab="board" />);
     expect(screen.queryByRole('group', { name: '项目流程' })).toBeNull();
-    expect(container.querySelectorAll('.rm-card')).toHaveLength(24);
+    expect(container.querySelectorAll('[data-slot="record-card"]')).toHaveLength(24);
   });
 
   it('aligns unequal months and distant cards to the same date scale and packs by the rendered width', () => {
@@ -174,33 +174,6 @@ describe('project roadmap and list', () => {
     expect(timeline.position('2030-12-30')).toBeGreaterThan(0);
     const dates = ['2032-02-01', '2032-02-02', '2032-04-01'];
     expect(placeRoadmapCards(dates, timeline.position, 216, 10).placed.map(({ row }) => row)).toEqual([0, 1, 0]);
-  });
-
-  it('centers today once, preserves the date anchor across filters and refresh, and returns with a button', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2031, 1, 17, 12));
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
-    const props = viewProps();
-    props.projTab = 'gantt';
-    const { container, rerender } = render(<ProjectsView {...props} />);
-    await screen.findByRole('region', {name:'项目甘特图'});
-    const scroll = container.querySelector<HTMLElement>('#rmScroll')!;
-    const initial = scroll.scrollLeft;
-    expect(initial).toBeGreaterThan(0);
-    expect(container.querySelector('.rm-month.is-now')?.textContent.trim()).toBe('2031/02');
-    scroll.scrollLeft = 215;
-    fireEvent.scroll(scroll);
-    rerender(<ProjectsView {...props} rmLevel="公司级" />);
-    expect(scroll.scrollLeft).toBe(215);
-    const older = { ...card, id: 'QA-OLDER', rel: '2030-01-03' };
-    rerender(<ProjectsView {...props} projects={[project, { ...project, id: older.id, rel: older.rel }]} roadmap={[card, older]} />);
-    expect(scroll.scrollLeft).toBeGreaterThan(215);
-    const button = screen.getByRole('button', { name: '今天' });
-    button.focus();
-    expect(document.activeElement).toBe(button);
-    fireEvent.click(button);
-    const extended = createRoadmapTimeline('2031-02-17', [card.rel!, older.rel]);
-    expect(scroll.scrollLeft).toBe(extended.todayLeft - (900 - 240) / 2);
   });
 
   it('searches across project pages and keeps one toolbar and the create action in the header', async () => {
@@ -385,7 +358,7 @@ it('renders one clickable review pill, batch actions and the matching embedded n
   }
 });
 
-it('expands three WBS levels and keeps the same project across seven stages and filters', async () => {
+it('keeps the same project across seven stages, filters, and standard list/board modes', async () => {
   const props = viewProps();
   const release = { ...card, ln: '新产研线', start: '2030-12-09', owner: '示例负责人', od: 19 };
   const delayed = { ...project, od: 3 };
@@ -395,66 +368,38 @@ it('expands three WBS levels and keeps the same project across seven stages and 
     return <ProjectsView {...props} projTab={tab} onChangeProjTab={change} workflows={workflows}
       projects={[delayed, pending]} roadmap={[release]} today="2031-02-17" />;
   }
-  const {container} = render(<Host />);
+  const { container } = render(<Host />);
   const pill = screen.getByText('延期 3 天');
   expect(pill.dataset.tone).toBe('danger');
   expect(pill.childElementCount).toBe(0);
   expect(screen.getByText('待排期')).toBeTruthy();
-  const switchTo = (name:string) => fireEvent.keyDown(screen.getByRole('tab',{name}), {key:'Enter'});
   fireEvent.click(screen.getByRole('button', { name: '阶段' }));
   fireEvent.click(screen.getByRole('option', { name: /开发/ }));
   expect(container.textContent).not.toContain(pending.n);
   fireEvent.click(screen.getByRole('button', { name: '清空已选' }));
   expect(container.textContent).toContain(pending.n);
-  fireEvent.change(screen.getByRole('searchbox'), {target:{value:project.id}});
-  switchTo('甘特图');
-  await screen.findByRole('region', {name:'项目甘特图'});
-  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(1);
-  expect(container.querySelector('.rd-wbs-bar')?.getAttribute('title')).toContain('2030-12-09 至 2031-03-01 · 开发EVT阶段 · 负责人 示例负责人');
-  fireEvent.click(screen.getByRole('button', { name: '季' }));
-  expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031 Q1');
-  fireEvent.click(screen.getByRole('button', { name: '月' }));
-  expect(container.querySelector('.rm-month.is-now')?.textContent).toBe('2031/02');
-  fireEvent.click(container.querySelector('.rd-wbs-bar')!);
-  expect(props.onClickProjectRow).toHaveBeenCalledWith(delayed);
-  fireEvent.click(screen.getByText('L2 阶段'));
-  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
-  fireEvent.click(screen.getByRole('button', { name: '评审 ' + gate.n }));
-  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(delayed,'review','gate');
-  fireEvent.click(screen.getByText('L3 明细'));
-  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(3);
-  fireEvent.click(screen.getByText(task.n));
-  expect(props.onClickProjectRow).toHaveBeenLastCalledWith(delayed,'review','task');
-  fireEvent.click(screen.getByRole('button',{name:'折叠 验证DVT'}));
-  expect(container.querySelectorAll('.rd-wbs-row')).toHaveLength(2);
-  switchTo('看板');
-  expect(container.querySelectorAll('.rm-board section')).toHaveLength(7);
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: project.id } });
+  fireEvent.click(screen.getByRole('radio', { name: '看板视图' }));
+  expect(container.querySelectorAll('[data-slot="stage-kanban-column"]')).toHaveLength(7);
   expect(screen.getByText('延期 3 天')).toBeTruthy();
   expect(screen.getByText('负责人 示例负责人')).toBeTruthy();
   expect(container.querySelector('[aria-label="计划"]')?.textContent).not.toContain(pending.n);
   fireEvent.click(screen.getByText('重置'));
   expect(container.querySelector('[aria-label="计划"]')?.textContent).toContain(pending.n);
-  switchTo('甘特图');
-  fireEvent.click(screen.getByText('L1 项目'));
-  expect(container.querySelectorAll('.rd-wbs-bar')).toHaveLength(1);
+  const delayedCard = screen.getByText(delayed.n).closest('[data-slot="record-card"]')!;
+  fireEvent.click(delayedCard);
+  expect(props.onClickProjectRow).toHaveBeenCalledWith(delayed);
 });
 
-it('collapses pending projects by default and keeps the board available', async () => {
+it('keeps the board available for pending company-level projects', () => {
   const props = viewProps();
   const pending = { ...project, rel: null };
-  const input = {...props, rmLevel:'公司级' as const, projects:[pending,{ ...project,id:'other',lv:'产品线级' }], roadmap:[]};
-  const { container, rerender } = render(<ProjectsView {...input} projTab="board" />);
-  expect(container.querySelectorAll('.rm-card')).toHaveLength(1);
-  rerender(<ProjectsView {...input} projTab="gantt" />);
-  expect((await screen.findByText(/均未排期/)).getAttribute('role')).toBe('status');
-  expect(container.querySelector('.rd-wbs-row,.rm-row')).toBeNull();
-  const toggle = screen.getByRole('button', { name: /待排期项目（1 款）/ });
-  fireEvent.click(toggle);
-  expect(toggle.getAttribute('aria-expanded')).toBe('true');
-  fireEvent.click(container.querySelector('.rm-row')!);
+  const input = { ...props, rmLevel: '公司级' as const, projects: [pending, { ...project, id: 'other', lv: '产品线级' }], roadmap: [] };
+  const { container } = render(<ProjectsView {...input} projTab="board" />);
+  const cards = container.querySelectorAll('[data-slot="record-card"]');
+  expect(cards).toHaveLength(1);
+  fireEvent.click(cards[0]!);
   expect(props.onClickProjectRow).toHaveBeenCalledExactlyOnceWith(pending);
-  fireEvent.click(toggle);
-  expect(container.querySelector('.rm-row')).toBeNull();
 });
 
 const POST_MOUNT_SHELL_CSS = `
@@ -470,69 +415,6 @@ const POST_MOUNT_SHELL_CSS = `
   .sw-shell-root .sw-modal { position: fixed; inset: 0; z-index: 31; padding: 0; background: var(--sw-surface); }
   .sw-shell-root .sw-drawer { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(440px, 100vw); }
 `;
-
-it('renders lucide-react vector icons instead of Unicode triangles or diamonds in WBS Gantt and beats shell small-button padding', async () => {
-  const rdStyle = document.createElement('style');
-  rdStyle.textContent = SCOPED_PLUGIN_OVERRIDES_CSS;
-  document.head.appendChild(rdStyle);
-  try {
-    const props = viewProps();
-    const { container } = render(
-      <div className="sw-shell-root sw-shell-inset">
-        <style data-test-shell-css="true">{POST_MOUNT_SHELL_CSS}</style>
-        <div className="sw-workbench-root sw-rd-root cry-rd-root">
-          <ProjectsView {...props} projTab="gantt" workflows={workflows} projects={[project]} roadmap={[card]} today="2031-02-17" />
-        </div>
-      </div>,
-    );
-    await screen.findByRole('region', { name: '项目甘特图' });
-    const expandBtn = screen.getByRole('button', { name: '展开 ' + project.n });
-    expect(expandBtn.classList.contains('rd-wbs-toggle')).toBe(true);
-    expect(expandBtn.matches('.cry-rd-root .rd-wbs-name .rd-wbs-toggle')).toBe(true);
-    expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
-    expect(expandBtn.textContent).not.toMatch(/[▸▾◆]/);
-    const collapsedIcon = expandBtn.querySelector('svg');
-    expect(collapsedIcon).toBeTruthy();
-    expect(collapsedIcon?.matches('.cry-rd-root .rd-wbs-name .rd-wbs-toggle svg')).toBe(true);
-    expect(collapsedIcon?.getAttribute('aria-hidden')).toBe('true');
-    expect(collapsedIcon?.getAttribute('width')).toBe('14');
-    expect(collapsedIcon?.getAttribute('height')).toBe('14');
-    expect(collapsedIcon?.classList.contains('lucide-chevron-right')).toBe(true);
-
-    // Real cascade order: <head> rd overrides followed by <body> workbench-shell + workbench-kit primitives.css.
-    const cascade = [SCOPED_PLUGIN_OVERRIDES_CSS, POST_MOUNT_SHELL_CSS];
-    expect(resolveCascadedProperty(expandBtn, 'width', cascade)).toBe('24px');
-    expect(resolveCascadedProperty(expandBtn, 'height', cascade)).toBe('24px');
-    expect(resolveCascadedProperty(expandBtn, 'padding', cascade)).toBe('0');
-    expect(resolveCascadedProperty(expandBtn, 'padding-inline', cascade)).toBe('0');
-    expect(resolveCascadedProperty(expandBtn, 'flex-shrink', cascade)).toBe('0');
-    expect(resolveCascadedProperty(collapsedIcon!, 'flex-shrink', cascade)).toBe('0');
-    expect(resolveCascadedProperty(collapsedIcon!, 'width', cascade)).toBe('14px');
-    expect(resolveCascadedProperty(collapsedIcon!, 'height', cascade)).toBe('14px');
-
-    fireEvent.click(expandBtn);
-    const collapseBtn = screen.getByRole('button', { name: '折叠 ' + project.n });
-    expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(collapseBtn.textContent).not.toMatch(/[▸▾◆]/);
-    const expandedIcon = collapseBtn.querySelector('svg');
-    expect(expandedIcon).toBeTruthy();
-    expect(expandedIcon?.getAttribute('aria-hidden')).toBe('true');
-    expect(expandedIcon?.classList.contains('lucide-chevron-down')).toBe(true);
-
-    const gateBtn = screen.getByRole('button', { name: '评审 ' + gate.n });
-    expect(gateBtn.textContent).not.toMatch(/[▸▾◆]/);
-    const gateIcon = gateBtn.querySelector('svg');
-    expect(gateIcon).toBeTruthy();
-    expect(gateIcon?.getAttribute('aria-hidden')).toBe('true');
-    expect(gateIcon?.classList.contains('rd-wbs-gate-icon')).toBe(true);
-
-    for (const row of container.querySelectorAll('.rd-wbs-row')) {
-      expect(row.textContent).not.toMatch(/[▸▾◆]/);
-    }
-  } finally {
-    rdStyle.remove();
-  }
-});
 
 it('keeps ProjectSheet content strictly above its backdrop and shell chrome even when shell styles load later in body', async () => {
   const rdStyle = document.createElement('style');

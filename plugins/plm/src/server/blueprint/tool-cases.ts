@@ -106,6 +106,7 @@ export const toolCases: Record<string, ToolCase[]> = {
     saveNode('ipd_event_ack', '确认事件消费', '保存首次确认时间和摘要。',
       '重复确认并重新拉取。', '禁止确认其他项目成员的受限事件。'),
   ],
+  weekly: [],
   tasks: [
     read('ipd_tasks_list', '查询阶段任务树', '按项目与阶段返回任务及子任务清单。',
       '在同阶段放入多种优先级任务，指定优先级复查。', '子任务不能泄露其他项目内容。', blueprintEvidence),

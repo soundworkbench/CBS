@@ -33,6 +33,7 @@ export const VALID_NAVS: readonly NavKey[] = [
   'workbox',
   'insights',
   'projects',
+  'weekly',
   'flow',
   'tasks',
   'requirements',
@@ -130,7 +131,7 @@ export function buildNavHash(nextNav: NavKey, plmTab: PlmTabKey = 'bom'): string
 
 const SIMPLE_HASH_NAVS = new Set<string>([
   'biz-overview', 'biz-products', 'plan-roadmap', 'plan-business-case', 'plan-portfolio', 'plan-pre-research',
-  'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'projects',
+  'eng-prototypes', 'eng-certs', 'eng-reuse', 'workbox', 'projects', 'weekly',
   'tasks', 'requirements', 'risks', 'issues', 'tests', 'timesheet', 'schedule',
   'reviews', 'waist', 'ptree', 'ttree', 'cbb', 'overview',
 ]);
