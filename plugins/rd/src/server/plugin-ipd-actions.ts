@@ -86,6 +86,7 @@ const IPD_CARD_SEND_ALLOWED_ROLES = new Set([
   'rd_admin',
   'rd_builder',
   'rd_pmo',
+  'rd_line_owner',
   'pmo',
   'pdt_manager',
   'lpdt',
@@ -201,14 +202,14 @@ export function createIpdEngineActions(
         }
         const input = parsed.data;
         const actor = await resolveIpdActorFromContext(ctx, db, true);
-        if (input.cardKind === 'tr_review') {
-          await projectScope(db)?.requireProject(input.projectId);
+        await projectScope(db)?.requireProject(input.projectId);
+        // Review cards always follow the initiator policy; other cards also accept the project owner.
+        if (input.cardKind === 'tr_review' ||
+            !actor.roles?.some(role => IPD_CARD_SEND_ALLOWED_ROLES.has(role.toLowerCase()))) {
           const project = await db.getCollection('rd_projects')?.model.findOne({
             where: { work_item_id: input.projectId },
           });
           await requireReviewInitiator(db, toPlainRow(project), actor);
-        } else if (!actor.roles?.some(role => IPD_CARD_SEND_ALLOWED_ROLES.has(role.toLowerCase()))) {
-          throw new IpdServiceError('FORBIDDEN', 403, '无权发送该类飞书卡片');
         }
         const detail = await loadIpdProjectDetail(db, input.projectId);
         if (detail.project.source !== 'native') {
