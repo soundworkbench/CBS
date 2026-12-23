@@ -631,7 +631,7 @@ it('steps through the tree in the order on display and never into a folded branc
   await user.click(button('展开传感'))
   await user.click(screen.getByText('光学'))
   expect(screen.getByText('详情 光学')).toBeTruthy()
-  expect(screen.getByText('1 / 4')).toBeTruthy()
+  expect(screen.queryByText('1 / 4')).toBeNull()
   for (const id of ['传感', 'T2', 'T3', 'T3']) {
     fireEvent.keyDown(window, { key: 'ArrowDown' })
     expect(screen.getByText(`详情 ${id}`)).toBeTruthy()
