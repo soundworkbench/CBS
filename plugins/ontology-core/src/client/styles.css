@@ -11,7 +11,6 @@
   --sw-hover: var(--muted, color-mix(in srgb, var(--sw-text) 6%, var(--sw-surface)));
   background: var(--background, var(--sw-surface));
   color: var(--foreground, var(--sw-text));
-  font: 400 14px/1.5 system-ui, sans-serif;
   container: ontology / inline-size;
 }
 html.dark .cry-ont-root, .dark .cry-ont-root, [data-theme="dark"] .cry-ont-root {
@@ -69,12 +68,19 @@ html.dark .cry-ont-root, .dark .cry-ont-root, [data-theme="dark"] .cry-ont-root 
 .cry-ont-root .ont-row-button {
   @apply grid;
   padding: 4px; border: none; border-radius: 4px; background: transparent; color: inherit; font: inherit;
-  text-align: start; max-width: 100%; cursor: pointer; overflow-wrap: anywhere;
+  text-align: start; max-width: 100%; min-width: 0; cursor: pointer; overflow-wrap: normal; word-break: normal;
 }
-.cry-ont-root .ont-row-button strong { font-weight: 500; }
+.cry-ont-root .ont-row-button strong {
+  font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow-wrap: normal; word-break: normal;
+}
 .cry-ont-root .ont-row-button:hover strong { text-decoration: underline; }
 .cry-ont-root .ont-row-button:focus-visible { outline: 2px solid var(--sw-accent); }
-.cry-ont-root .ont-row-button span, .cry-ont-root .ont-muted { font-size: 12px; color: var(--sw-muted-text); }
+.cry-ont-root .ont-row-button span:not(.ont-mono) {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow-wrap: normal; word-break: normal; color: var(--sw-muted-text);
+}
+.cry-ont-root .ont-muted { color: var(--sw-muted-text); }
 .cry-ont-root .ont-candidate { color: var(--sw-muted-text); font: 12px/1.6 ui-monospace, monospace; }
 .cry-ont-root .ont-section { padding-top: 16px; border-top: 1px solid var(--sw-border); }
 .cry-ont-root .ont-properties { @apply grid; gap: 12px; }
@@ -143,7 +149,10 @@ html.dark .cry-ont-root, .dark .cry-ont-root, [data-theme="dark"] .cry-ont-root 
 .cry-ont-root .ont-batch .ont-muted { flex-basis: 100%; }
 
 .cry-ont-root .ont-gov-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.cry-ont-root .ont-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--sw-muted-text); }
+.cry-ont-root .ont-mono {
+  display: inline-block; max-width: 100%; min-width: 0; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal;
+}
 .cry-ont-root .ont-num { font-variant-numeric: tabular-nums; }
 .cry-ont-root .ont-num-col { text-align: right; font-variant-numeric: tabular-nums; }
 .cry-ont-root .ont-readonly-banner {
@@ -170,7 +179,6 @@ html.dark .cry-ont-root, .dark .cry-ont-root, [data-theme="dark"] .cry-ont-root 
 }
 .cry-ont-root .ont-related-list { list-style: none; margin: 0; padding: 12px 16px; display: grid; gap: 8px; }
 .cry-ont-root .ont-related-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
-.cry-ont-root .ont-metric-result-table { font-size: 13px; }
 .cry-ont-root .ont-metric-result-table th.ont-num-col,
 .cry-ont-root .ont-metric-result-table td.ont-num-col { text-align: right; }
 

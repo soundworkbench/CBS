@@ -121,7 +121,7 @@ export function KnowledgeHealthPanel({
           const name = row.displayName?.trim() || words.notProvided;
           return (
             <div className="ont-cell-summary">
-              <Badge variant="outline">{refTypeLabel(row.ref_type, chinese)}</Badge>
+              <span className="ont-muted ont-compact-cell">{refTypeLabel(row.ref_type, chinese)}</span>
               {row.ref_type === 'entity' && UUID_PATTERN.test(row.ref_id) ? (
                 <EntityLink
                   href={entityPath(row.ref_id)}
@@ -130,7 +130,7 @@ export function KnowledgeHealthPanel({
                   {name}
                 </EntityLink>
               ) : <strong>{name}</strong>}
-              <span className="ont-mono">{row.ref_id}</span>
+              <span className="ont-mono" title={row.ref_id}>{row.ref_id}</span>
             </div>
           );
         },
@@ -332,11 +332,12 @@ export function KnowledgeHealthPanel({
                         <button
                           type="button"
                           className="ont-row-button"
+                          title={`${row.title} (${row.snippet_key})`}
                           aria-pressed={selectedSnippet?.id === row.id}
                           onClick={() => selectSnippet(row)}
                         >
                           <strong>{row.title}</strong>
-                          <span className="ont-mono">{row.snippet_key}</span>
+                          <span className="ont-mono" title={row.snippet_key}>{row.snippet_key}</span>
                         </button>
                       ),
                     },
@@ -357,7 +358,7 @@ export function KnowledgeHealthPanel({
                     {
                       key: 'domain_id',
                       header: words.scopeDomain,
-                      cell: row => <Badge variant="outline">{row.domain_id}</Badge>,
+                      cell: row => <span className="ont-compact-cell">{row.domain_id}</span>,
                     },
                     {
                       key: 'summary',
@@ -495,7 +496,7 @@ export function KnowledgeHealthPanel({
                         cell: row => (
                           <div className="ont-cell-summary">
                             <strong>{row.title}</strong>
-                            <span className="ont-mono">{row.snippet_key}</span>
+                            <span className="ont-mono" title={row.snippet_key}>{row.snippet_key}</span>
                           </div>
                         ),
                       },

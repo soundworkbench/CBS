@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Badge,
   Button,
   Checkbox,
   DetailDrawer,
@@ -416,18 +415,19 @@ export function MetricExplorer({
                   <button
                     type="button"
                     className="ont-row-button"
+                    title={`${row.display_name} (${row.metric_code})`}
                     aria-pressed={drawerMode === 'inspect' && selectedMetric?.id === row.id}
                     onClick={() => openInspect(row)}
                   >
                     <strong>{row.display_name}</strong>
-                    <span className="ont-mono">{row.metric_code}</span>
+                    <span className="ont-mono" title={row.metric_code}>{row.metric_code}</span>
                   </button>
                 ),
               },
               {
                 key: 'domain_id',
                 header: words.scopeDomain,
-                cell: row => <Badge variant="outline">{row.domain_id}</Badge>,
+                cell: row => <span className="ont-compact-cell">{row.domain_id}</span>,
               },
               {
                 key: 'unit',
@@ -464,8 +464,11 @@ export function MetricExplorer({
                 header: words.allowedRoles,
                 cell: row => row.visibility_roles_json.length
                   ? <span className="ont-role-tags">
-                      {row.visibility_roles_json.map(role => (
-                        <Badge key={role} variant="outline">{formatRoleLabel(role, chinese)}</Badge>
+                      {row.visibility_roles_json.map((role, index) => (
+                        <React.Fragment key={role}>
+                          {index > 0 && <span aria-hidden="true">{chinese ? '、' : ', '}</span>}
+                          <span>{formatRoleLabel(role, chinese)}</span>
+                        </React.Fragment>
                       ))}
                     </span>
                   : <span className="ont-muted ont-compact-cell">{words.allRolesVisible}</span>,

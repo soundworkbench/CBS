@@ -1112,4 +1112,74 @@ describe('Phase 2 Governance: Draft Impact, Node Locks, Evidence Grade & Visual 
     }
     expect(css).toMatch(/html\.dark\s+\.cry-ont-root|\.dark\s+\.cry-ont-root/);
   });
+
+  it('enforces unified table typography in styles.css and renders non-status table categories as plain text', async () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/client/styles.css'), 'utf8');
+    const rootBlock = css.match(/\.cry-ont-root\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(rootBlock).not.toContain('system-ui');
+
+    const rowBtnBlock = css.match(/\.cry-ont-root\s+\.ont-row-button\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(rowBtnBlock).not.toContain('overflow-wrap: anywhere');
+    expect(rowBtnBlock).toContain('overflow-wrap: normal');
+
+    const monoBlock = css.match(/\.cry-ont-root\s+\.ont-mono\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(monoBlock).not.toMatch(/font-family\s*:/);
+    expect(monoBlock).not.toMatch(/font-size\s*:\s*12px/);
+    expect(monoBlock).toContain('font-variant-numeric: tabular-nums');
+    expect(monoBlock).toContain('text-overflow: ellipsis');
+
+    const mutedBlock = css.match(/\.cry-ont-root\s+\.ont-muted\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(mutedBlock).not.toMatch(/font-size\s*:\s*12px/);
+
+    // Entity relation graph node styles stay intact
+    expect(css).toMatch(/\.cry-ont-root\s+\.ont-graph-node\s*\{/);
+
+    const api: WorkbenchApi = {
+      call: async <T,>(action: string) => {
+        if (action === 'session') return { actor: { id: 'steward-u2', roles: ['ontology_steward'] }, confirmationRequired: false } as T;
+        if (action === 'listDrafts') return { items: [sampleDraft], nextOffset: null } as T;
+        if (action === 'listMetrics') return { items: [sampleMetric], nextOffset: null } as T;
+        if (action === 'listLockedNodes') return { items: [], nextOffset: null } as T;
+        if (action === 'searchKnowledge') return { entities: [], snippets: [modeledSnippet], metrics: [], nextOffset: null } as T;
+        if (action === 'listKnowledgeHealth') return sampleHealth as T;
+        if (action === 'listCrosswalk') {
+          return {
+            items: [{
+              id: 'cw-1',
+              urn: 'urn:plm:part:MOD-100',
+              entity_id: '22222222-2222-4222-8222-222222222222',
+              source_system: 'plm',
+              native_id: 'MOD-100',
+              is_primary: true,
+            }],
+            nextOffset: null,
+          } as T;
+        }
+        return { items: [], nextOffset: null } as T;
+      },
+    };
+
+    // Drafts table: domain is plain text, status uses StatusPill
+    render(<MemoryRouter initialEntries={['/platform/drafts']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    const draftTable = await screen.findByRole('table', { name: '待审草稿队列' });
+    expect(within(draftTable).getByText('commercial').closest('[data-slot="badge"]')).toBeNull();
+    expect(draftTable.querySelectorAll('[data-slot="badge"]').length).toBe(0);
+    expect(draftTable.querySelectorAll('[data-slot="status-pill"]').length).toBeGreaterThan(0);
+
+    // Metrics table: domain and roles are plain text, status/grade use StatusPill
+    cleanup();
+    render(<MemoryRouter initialEntries={['/platform/metrics']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    const metricTable = await screen.findByRole('table', { name: '认证指标浏览器' });
+    expect(within(metricTable).getByText('platform').closest('[data-slot="badge"]')).toBeNull();
+    expect(within(metricTable).getByText('本体管理员').closest('[data-slot="badge"]')).toBeNull();
+    expect(metricTable.querySelectorAll('[data-slot="badge"]').length).toBe(0);
+    expect(metricTable.querySelectorAll('[data-slot="status-pill"]').length).toBeGreaterThan(0);
+
+    // Crosswalk table: identity is plain text (no Badge)
+    cleanup();
+    render(<MemoryRouter initialEntries={['/platform/crosswalk']}><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
+    const crosswalkTable = await screen.findByRole('table', { name: '实体映射台账' });
+    expect(within(crosswalkTable).getByText('主记录').closest('[data-slot="badge"]')).toBeNull();
+    expect(crosswalkTable.querySelectorAll('[data-slot="badge"]').length).toBe(0);
+  });
 });
