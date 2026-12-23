@@ -38,10 +38,10 @@ describe('IPD review scope', () => {
     return ctx.body.data;
   }
 
-  it('requires the two charter review outputs once each, even when an activity has the same output', async () => {
+  it('requires only the charter at review even when an activity already submitted it', async () => {
     const key = 'node_1_13';
     const names = outputs(key);
-    expect(names).toHaveLength(2);
+    expect(names).toEqual(['产品开发项目任务书', '市场立项评审决议']);
     await model('rd_prereview_checklists').update({ verdict: 'pass' }, { where: scope(key) });
     const submit = (node: string, name: string) => model('rd_node_deliverables').create({
       ...scope(node), deliverable_name: name, artifact_kind: 'document',
@@ -49,10 +49,10 @@ describe('IPD review scope', () => {
     });
     await submit('node_1_12', names[0]);
     const first = await evaluateTrGateReadiness(db, projectId, key);
-    expect(first.checks.filter(c => c.source === 'deliverable').map(c => c.label))
-      .toEqual(names.map(name => '必交交付件：' + name));
-    expect(first.blockers.filter(b => b.source === 'deliverable')).toHaveLength(2);
-    for (const name of names) await submit(key, name);
+    const required = ['必交交付件：产品开发项目任务书'];
+    expect(first.checks.filter(c => c.source === 'deliverable').map(c => c.label)).toEqual(required);
+    expect(first.blockers.filter(b => b.source === 'deliverable').map(b => b.label)).toEqual(required);
+    await submit(key, names[0]);
     const ready = await evaluateTrGateReadiness(db, projectId, key);
     expect(ready.canPass).toBe(true);
     expect(ready.summary.failedChecks).toBe(0);
