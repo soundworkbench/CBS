@@ -490,17 +490,6 @@ export const ipdReviewEventTools = [
     summary_markdown: markdown.trim().min(1), findings: z.array(z.record(z.string(), z.json())).max(500),
   }), async (db, { project_id, node_key, run_id, verdict_suggestion, summary_markdown, findings }, auth, transaction) => {
     // Serialize the first insert on the existing project/node, even when the run has no record yet.
-    const { ipd_ai_prereview_policy: prereviewPolicy } = await runtimeSettings(db, transaction);
-    if (prereviewPolicy.autoPrecheckMode === 'off') {
-      throw new McpServiceError(
-        'AUTO_PRECHECK_DISABLED',
-        403,
-        'AI 自动预勾策略已关闭，预审回写仅记录意见与质询项，禁止自动预勾评审要素',
-      );
-    }
-    const allowVetoPrecheck = prereviewPolicy.autoPrecheckMode === 'include_veto'
-      && prereviewPolicy.vetoAlwaysManual === false;
-
     const project = await projectRow(db, project_id, transaction);
     await nodeRows(db, project_id, node_key, transaction);
     const model = requireCollection(db, findingsTable).model;
@@ -868,17 +857,6 @@ export const ipdAgentTools = [
     targetEntity: documents, invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
   }, documentInput, async (db, input, auth, transaction) => {
     const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
-    const { ipd_ai_prereview_policy: prereviewPolicy } = await runtimeSettings(db, transaction);
-    if (prereviewPolicy.autoPrecheckMode === 'off') {
-      throw new McpServiceError(
-        'AUTO_PRECHECK_DISABLED',
-        403,
-        'AI 自动预勾策略已关闭，预审回写仅记录意见与质询项，禁止自动预勾评审要素',
-      );
-    }
-    const allowVetoPrecheck = prereviewPolicy.autoPrecheckMode === 'include_veto'
-      && prereviewPolicy.vetoAlwaysManual === false;
-
     const project = await projectRow(db, project_id, transaction);
     const [node] = await nodeRows(db, project_id, node_key, transaction);
     await assertReviewEditable(db, project_id, node_key, transaction);

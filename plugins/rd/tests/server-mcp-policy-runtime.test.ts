@@ -104,7 +104,13 @@ async function setup() {
 describe('B2 运行时读库策略生效（AI 自动预勾 / MCP 角色矩阵 / 阻断阈值 / 库模板交付件）', () => {
   it('applies ipd_ai_prereview_policy (off / regular_pass_only / protectManualChecks / vetoAlwaysManual) live without restart', async () => {
     const { model, setConfig, call } = await setup();
-    await call('ipd_review_findings_submit', {
+
+    // 1. autoPrecheckMode === 'off' blocks auto precheck while findings submit and deliverable upsert still work
+    await setConfig('ipd_ai_prereview_policy', {
+      ...defaultPolicies().ipd_ai_prereview_policy,
+      autoPrecheckMode: 'off',
+    });
+    expect(await call('ipd_review_findings_submit', {
       ...node,
       run_id: 'run-1',
       verdict_suggestion: 'ready',
@@ -114,13 +120,13 @@ describe('B2 运行时读库策略生效（AI 自动预勾 / MCP 角色矩阵 / 
         { item_key: 'reg_02', verdict: 'pass', passed: true },
         { item_key: 'veto_01', verdict: 'pass', passed: true },
       ],
-    }, ['rd_pmo']);
-
-    // 1. autoPrecheckMode === 'off' blocks auto precheck while findings submit still works
-    await setConfig('ipd_ai_prereview_policy', {
-      ...defaultPolicies().ipd_ai_prereview_policy,
-      autoPrecheckMode: 'off',
-    });
+    }, ['rd_pmo'])).toMatchObject({ run_id: 'run-1' });
+    expect(await call('ipd_deliverable_upsert', {
+      ...node,
+      deliverable_name: '关闭预勾下的交付件',
+      content_markdown: '交付件内容',
+      status: 'draft',
+    }, ['rd_pmo'])).toMatchObject({ deliverable_name: '关闭预勾下的交付件', status: 'draft' });
     await expect(call('ipd_prereview_checklist_toggle', {
       ...node,
       run_id: 'run-1',
