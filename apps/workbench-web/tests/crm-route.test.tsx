@@ -141,7 +141,7 @@ describe('CRM route integration in workbench-web', () => {
         const root = view?.querySelector('.sw-crm-root');
         expect(root).not.toBeNull();
         expect(root?.textContent).toContain(expectedLabel);
-        expect(root?.textContent).toContain('尚未开放');
+        expect(root?.textContent).toContain(expectedKey === 'leads' ? '系统蓝图' : '尚未开放');
       });
     },
   );
