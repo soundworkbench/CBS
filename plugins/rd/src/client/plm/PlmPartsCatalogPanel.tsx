@@ -41,7 +41,6 @@ const PartBulkImportModal = deferPanel(() =>
 );
 
 const CATALOG_PAGE_SIZE = 50;
-const DEFAULT_EXPANDED_IDS = ['electronics', 'mechanical'] as const;
 
 const SHORTCUT_DISPLAY_LABELS: Record<string, string> = {
   all: '全部物料',
@@ -156,6 +155,7 @@ export function PlmPartsCatalogView({
 
   // Left category tree state
   const [tree, setTree] = useState<PlmPartsCatalogTree | null>(null);
+  const [expandedIds, setExpandedIds] = useState<string[] | null>(null);
   const [treeLoading, setTreeLoading] = useState<boolean>(false);
   const [treeError, setTreeError] = useState<string | null>(null);
   const [treeRetryNonce, setTreeRetryNonce] = useState<number>(0);
@@ -714,6 +714,15 @@ export function PlmPartsCatalogView({
 
   const contextKey = useMemo(() => `${nodeKey}:${paramFiltersKey}`, [nodeKey, paramFiltersKey]);
 
+  const defaultExpandedIds = useMemo(
+    () =>
+      (tree?.groups ?? [])
+        .filter((group) => (group.children?.length ?? 0) > 0)
+        .slice(0, 2)
+        .map((group) => group.key),
+    [tree],
+  );
+
   const sidebar = useMemo(
     () => (
       <PartsCategoryTree
@@ -725,7 +734,8 @@ export function PlmPartsCatalogView({
         searchable
         searchPlaceholder="快搜分类或 SAP/IEC 编码…"
         showHitCounts={showHitCounts}
-        defaultExpandedIds={DEFAULT_EXPANDED_IDS}
+        expandedIds={expandedIds ?? defaultExpandedIds}
+        onExpandedIdsChange={(next) => setExpandedIds([...next])}
         loading={treeLoading}
         error={treeError}
         onRetry={() => setTreeRetryNonce((n) => n + 1)}
@@ -737,6 +747,8 @@ export function PlmPartsCatalogView({
       nodeKey,
       handleSelectNode,
       showHitCounts,
+      expandedIds,
+      defaultExpandedIds,
       treeLoading,
       treeError,
     ],

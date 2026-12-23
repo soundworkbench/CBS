@@ -20,7 +20,14 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
   loading,
   selectedCategory,
   onSelectCategory,
-}) => (
+}) => {
+  const groups = Array.isArray(tree?.groups) ? tree.groups : [];
+  const totalCategories =
+    typeof tree?.total_categories === 'number'
+      ? tree.total_categories
+      : groups.reduce((sum, grp) => sum + (Array.isArray(grp.categories) ? grp.categories.length : 0), 0);
+
+  return (
   <aside aria-label="参数分类"
     data-testid="parametric-category-tree"
     style={{
@@ -43,18 +50,20 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
         <Layers size={14} /> 器件分类目录
       </span>
-      <span style={{ fontSize: 11, color: TEXT_MUTED }}>{tree?.total_categories ?? 20} 类</span>
+      <span data-testid="parametric-category-total" style={{ fontSize: 12, color: TEXT_MUTED }}>
+        {tree ? `${totalCategories} 类` : '—'}
+      </span>
     </div>
 
     {loading && !tree ? (
       <div style={{ fontSize: 12, color: TEXT_MUTED }}>加载分类树…</div>
     ) : (
-      tree?.groups.map((grp) => (
+      groups.map((grp) => (
         <div key={grp.parent_group} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: TEXT_MUTED, padding: '2px 4px' }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: TEXT_MUTED, padding: '2px 4px' }}>
             {grp.group_label}
           </div>
-          {grp.categories.map((cat) => {
+          {(Array.isArray(grp.categories) ? grp.categories : []).map((cat) => {
             const isSelected = cat.category_code === selectedCategory;
             return (
               <button
@@ -78,7 +87,7 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
                 }}
               >
                 <span>{cat.category_name}</span>
-                <span style={{ fontSize: 11, opacity: isSelected ? 0.85 : 0.65 }}>
+                <span style={{ fontSize: 12, opacity: isSelected ? 0.85 : 0.65 }}>
                   {cat.part_count}
                 </span>
               </button>
@@ -88,6 +97,7 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
       ))
     )}
   </aside>
-);
+  );
+};
 
 export { CategoryTree as ParametricCategorySidebar };

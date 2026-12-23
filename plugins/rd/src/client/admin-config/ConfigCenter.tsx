@@ -7,6 +7,7 @@ import {
 } from '../../shared/adminConfig';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
+import { PlmCategoryConfigPanel } from './PlmCategoryConfigPanel';
 import { columnWidth, invalidateConfig } from './runtime';
 
 const styles = `
@@ -58,7 +59,7 @@ const styles = `
 `;
 const panel = 'rd-config-panel';
 const row = 'rd-config-row';
-const tabs = { columns: '台账列配置', dictionary: '下拉字典', history: '变更回退' };
+const tabs = { columns: '台账列配置', dictionary: '下拉字典', history: '变更回退', categories: '物料分类' };
 const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[];
 const choices = (obj: Record<string, string>) => Object.entries(obj).map(([value, label]) => ({ value, label }));
 
@@ -220,7 +221,7 @@ export function ConfigCenter() {
       onChange={next => { if (!busy) { clear(); setTab(next); } }} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {message && <p role="status">{message}</p>}
-    {data && <fieldset disabled={busy}>
+    {tab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
       {tab === 'history' ? <section className={panel}>
         <div className={row}>
           <RdSelect aria-label="按模块筛选" className="w-44" value={filter} onValueChange={setFilter}
