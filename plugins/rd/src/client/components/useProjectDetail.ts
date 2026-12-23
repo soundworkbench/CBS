@@ -253,34 +253,56 @@ export function useProjectDetail({
   const loadProjectDetailData = useCallback(
     async (signal?: AbortSignal, forceRefresh = false) => {
       if (!project) return;
-      // Execute all project detail reads concurrently (eliminating sequential waterfall)
-      const bundle = await swrFetch(
-        swrScopeKey,
-        detailCacheKey,
-        async () => {
-          const [detailRes, docsRes, issuesRes, tsRes] = await Promise.all([
-            fetchIpdProjectDetail(project.id, signal).catch(() => null),
-            fetchIpdProjectDocsList({ projectId: project.id }, signal).catch(() => null),
-            fetchIpdIssues({ projectId: project.id, excludeRisk: true }).catch(() => null),
-            fetchIpdTimesheets({ projectId: project.id }).catch(() => null),
-          ]);
-          return {
-            ipdDetail: detailRes?.project?.workItemId === project.id ? detailRes : null,
-            projectDocs: docsRes?.project?.projectId === project.id ? docsRes : null,
-            criticalOpenCount: Number.isFinite(issuesRes?.criticalOpenCount)
-              ? issuesRes!.criticalOpenCount
-              : null,
-            hoursScope: (tsRes?.scope === 'all' ? 'all' : 'self') as 'self' | 'all',
-            totalHours: Number.isFinite(tsRes?.totalHours)
-              ? Math.round(tsRes!.totalHours * 10) / 10
-              : null,
-          };
-        },
-        { forceRefresh },
-      );
+      const isAbort = (err?: unknown) =>
+        Boolean(signal?.aborted) ||
+        (err as { name?: string; code?: string })?.name === 'AbortError' ||
+        (err as { name?: string; code?: string })?.code === 'ERR_CANCELED';
+      const fetchBundle = (force: boolean) =>
+        swrFetch(
+          swrScopeKey,
+          detailCacheKey,
+          async () => {
+            const [detailRes, docsRes, issuesRes, tsRes] = await Promise.all([
+              fetchIpdProjectDetail(project.id, signal).catch((err) => {
+                if (isAbort(err)) throw err;
+                return null;
+              }),
+              fetchIpdProjectDocsList({ projectId: project.id }, signal).catch((err) => {
+                if (isAbort(err)) throw err;
+                return null;
+              }),
+              fetchIpdIssues({ projectId: project.id, excludeRisk: true }).catch(() => null),
+              fetchIpdTimesheets({ projectId: project.id }).catch(() => null),
+            ]);
+            if (signal?.aborted) throw new Error('aborted');
+            return {
+              ipdDetail: detailRes?.project?.workItemId === project.id ? detailRes : null,
+              projectDocs: docsRes?.project?.projectId === project.id ? docsRes : null,
+              criticalOpenCount: Number.isFinite(issuesRes?.criticalOpenCount)
+                ? issuesRes!.criticalOpenCount
+                : null,
+              hoursScope: (tsRes?.scope === 'all' ? 'all' : 'self') as 'self' | 'all',
+              totalHours: Number.isFinite(tsRes?.totalHours)
+                ? Math.round(tsRes!.totalHours * 10) / 10
+                : null,
+            };
+          },
+          { forceRefresh: force },
+        );
+      let bundle;
+      try {
+        bundle = await fetchBundle(forceRefresh);
+      } catch {
+        if (signal?.aborted) return;
+        try {
+          bundle = await fetchBundle(true);
+        } catch {
+          return;
+        }
+      }
       if (signal?.aborted) return;
-      setIpdDetail(bundle.ipdDetail);
-      setProjectDocs(bundle.projectDocs);
+      setIpdDetail((prev) => bundle.ipdDetail ?? (prev?.project.workItemId === project.id ? prev : null));
+      setProjectDocs((prev) => bundle.projectDocs ?? (prev?.project?.projectId === project.id ? prev : null));
       setCriticalOpenCount(bundle.criticalOpenCount);
       setHoursScope(bundle.hoursScope);
       setTotalHours(bundle.totalHours);
@@ -291,9 +313,14 @@ export function useProjectDetail({
   useEffect(() => {
     const ctrl = new AbortController();
     void loadProjectDetailData(ctrl.signal);
+    return () => ctrl.abort();
+  }, [loadProjectDetailData]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
     void loadLinkedProducts(ctrl.signal);
     return () => ctrl.abort();
-  }, [loadProjectDetailData, loadLinkedProducts]);
+  }, [loadLinkedProducts]);
 
   const activeStageMeta = useMemo(
     () =>

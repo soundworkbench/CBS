@@ -355,7 +355,11 @@ export function ProjectDetailNodeSheet({
                       ? 'in_progress'
                       : 'not_started')
               }
-              lockVersion={nodeDetail?.lockVersion ?? 1}
+              lockVersion={
+                Number.isInteger(nodeDetail?.lockVersion) && (nodeDetail?.lockVersion ?? 0) > 0
+                  ? nodeDetail!.lockVersion
+                  : undefined
+              }
               criteria={nodeDetail?.criteria ?? []}
               isReadonly={!docsEditable && (nodeDetail?.status === 'done' || nodeDetail?.status === 'skipped' || isReadOnly)}
               api={agentApi}
