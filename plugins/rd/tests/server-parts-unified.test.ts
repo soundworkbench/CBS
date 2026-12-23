@@ -2,6 +2,7 @@ import { PGlite } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { CatalogNode } from '../src/shared/plm/parts-catalog';
 import { PARAM_CATEGORY_CODES } from '../src/shared/parametric-lib';
 import { LOGGED_IN_ACTIONS, PUBLIC_CALLBACK_ACTIONS, TOKEN_OR_ROLE_ACTIONS } from '../src/server/plugin-access';
 import { createPlmCoreActions } from '../src/server/plugin-plm-actions';
@@ -75,24 +76,53 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close(); });
 
 describe('unified PLM parts catalog', () => {
-  it('partitions every SAP type exactly once, including mixed, missing and incompatible IEC data', async () => {
+  it('partitions every SAP type exactly once with 3-level electronics hierarchy, including mixed, missing and incompatible IEC data', async () => {
     const { groups, treeCounts, shortcuts } = await tree(db);
-    expect(groups.flatMap(g => g.children.map(c => c.categoryCode).filter(Boolean)).sort())
+    const collectAllNodes = (nodes: readonly CatalogNode[]): CatalogNode[] =>
+      nodes.flatMap(n => [n, ...(n.children ? collectAllNodes(n.children) : [])]);
+    const allNodes = collectAllNodes(groups);
+    expect(allNodes.map(c => c.categoryCode).filter(Boolean).sort())
       .toEqual([...PARAM_CATEGORY_CODES].sort());
     expect(groups.reduce((sum, g) => sum + g.count, 0)).toBe(19);
+
+    const electronics = groups.find(g => g.key === 'electronics')!;
+    expect(electronics.children.map(c => ({ key: c.key, label: c.label }))).toEqual([
+      { key: 'electronics_passive', label: '被动元件' },
+      { key: 'electronics_semiconductor', label: '半导体与集成电路' },
+      { key: 'electronics_measurement_sensor', label: '声学与测量传感' },
+      { key: 'electronics_interconnect_power', label: '连接与电源/显示' },
+      { key: 'electronics_other', label: '待归类电子件' },
+    ]);
+    const passive = electronics.children.find(c => c.key === 'electronics_passive')!;
+    expect(passive.children?.map(c => c.key)).toEqual([
+      'resistor_smd', 'capacitor_mlcc', 'capacitor_elec', 'inductor', 'crystal_osc',
+    ]);
+    expect(passive.count).toBe(2);
+
     expect(treeCounts).toMatchObject({
-      all: 19, preferred_cbb: 2, electronics: 3, resistor_smd: 2, capacitor_mlcc: 0, electronics_other: 1,
+      all: 19, preferred_cbb: 2,
+      electronics: 3, electronics_passive: 2, electronics_semiconductor: 0,
+      electronics_measurement_sensor: 0, electronics_interconnect_power: 0,
+      resistor_smd: 2, capacitor_mlcc: 0, electronics_other: 1,
       mechanical: 3, enclosure_machined: 1, mechanical_other: 2, packaging: 1, in_house: 4,
       custom: 1, services: 4, other: 3, unclassified: 8,
     });
-    for (const group of groups.filter(g => g.children.length)) {
-      expect(group.children.reduce((sum, c) => sum + c.count, 0)).toBe(group.count);
+    for (const node of allNodes.filter(n => n.children?.length)) {
+      expect(node.children!.reduce((sum, c) => sum + c.count, 0)).toBe(node.count);
     }
-    for (const node of [...groups, ...shortcuts]) {
+    for (const node of [...groups, ...electronics.children, ...shortcuts]) {
       const page = await query(db, { nodeKey: node.key });
       expect(page.total).toBe(node.count);
       expect(new Set(page.rows.map(row => row.sap_code)).size).toBe(node.count);
     }
+
+    // Mid-level node filtering & backward-compatible leaf node filtering
+    const passivePage = await query(db, { nodeKey: 'electronics_passive' });
+    expect(passivePage.total).toBe(2);
+    expect(passivePage.rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2']);
+    expect((await query(db, { nodeKey: 'electronics_semiconductor' })).total).toBe(0);
+    expect((await query(db, { nodeKey: 'resistor_smd' })).rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2']);
+    expect((await query(db, { nodeKey: 'electronics_other' })).rows.map(r => r.sap_code)).toEqual(['E3']);
   });
 
   it('binds each literal word across all six sources and excludes drafts and obsolete specs', async () => {
@@ -108,10 +138,13 @@ describe('unified PLM parts catalog', () => {
     }
   });
 
-  it('aggregates filtered sibling counts before applying the node and pagination', async () => {
+  it('aggregates filtered sibling counts recursively before applying the node and pagination', async () => {
     const page = await query(db, { q: 'chip', nodeKey: 'electronics', page: 2, pageSize: 1, sortBy: 'name' });
     expect(page).toMatchObject({ total: 2, page: 2, pageSize: 1, rows: [{ sap_code: 'E2' }],
-      treeCounts: { all: 3, electronics: 2, mechanical: 1, enclosure_machined: 1, preferred_cbb: 2 } });
+      treeCounts: {
+        all: 3, electronics: 2, electronics_passive: 2, electronics_semiconductor: 0,
+        resistor_smd: 2, mechanical: 1, enclosure_machined: 1, preferred_cbb: 2,
+      } });
     expect((await tree(db, { q: 'chip' })).treeCounts).toEqual(page.treeCounts);
     const filters = { productType: '9005,9007', excludeProductTypes: '9007', lifecycle: 'WIP',
       hasBom: false, dataSource: 'sap_live', cleansingStatus: 'approved' };
