@@ -422,7 +422,7 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
                     </TableHead>
                   );
                 })}
-                <TableHead className="rd-role-matrix-col-summary">参与数（x/8）</TableHead>
+                <TableHead className="rd-role-matrix-col-summary">参与节点数</TableHead>
               </TableRow>
             </TableHeader>
 
