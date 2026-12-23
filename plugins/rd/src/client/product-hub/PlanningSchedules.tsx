@@ -32,6 +32,8 @@ export function PlanningRead<T>({ load, children }: {
 }
 
 const quarters = [1, 2, 3, 4];
+const TEXT_COL_STYLE = { textAlign: 'left' } as const;
+const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
 
 export function quarterlyLoad(cells: CapacityHeatmapCell[], year: number, quarter: number) {
   const months = [1, 2, 3].map(m => year + '-' + String(3 * (quarter - 1) + m).padStart(2, '0'));
@@ -59,14 +61,14 @@ export function ResourceBalance({ api }: ApiProps) {
     <PlanningRead key={year} load={load}>{data => <>
       {!!data.summary?.degradedSources?.length && <p role="alert">部分工时来源不可用，需求统计不完整。</p>}
       <Table aria-label="季度 FTE 负荷">
-        <thead><tr><th>专业组</th>{quarters.map(q => <th key={q}>Q{q}</th>)}</tr></thead>
+        <thead><tr><th style={TEXT_COL_STYLE}>专业组</th>{quarters.map(q => <th key={q} style={NUM_COL_STYLE}>Q{q}</th>)}</tr></thead>
         <tbody>{CAPACITY_DEPT_CODES.map(code => {
           const row = data.departments?.find(d => d.deptCode === code);
-          return <tr key={code}><td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>{row?.deptName || CAPACITY_DEPT_META[code].name}</td>
+          return <tr key={code}><td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500, textAlign: 'left' }}>{row?.deptName || CAPACITY_DEPT_META[code].name}</td>
             {quarters.map(q => {
               const { demand, capacity, pct, peaks } = quarterlyLoad(row?.cells ?? [], year, q);
               const overloaded = peaks.length > 0 || (pct != null && pct > 105);
-              return <td key={q}>
+              return <td key={q} style={NUM_COL_STYLE}>
                 {demand == null ? '暂无排期' : demand.toFixed(1) + ' / ' + (capacity?.toFixed(1) ?? '待配预算')}
                 {pct != null && <>
                   <div className="rd-load-track"><div style={{ width: Math.min(100, pct) + '%',
@@ -88,11 +90,11 @@ function BaselineDrift({ api, baseline }: ApiProps & { baseline: ProjectSchedule
   return <PlanningRead load={load}>{data => !data.baseline || !data.nodes?.length ?
     <WorkbenchEmpty message="该基线暂无可对比的里程碑" /> :
     <Table aria-label="冻结基线与实时排期偏差">
-      <thead><tr><th>里程碑</th><th>冻结日期</th><th>当前计划</th><th>实际完成</th><th>偏差</th></tr></thead>
+      <thead><tr><th>里程碑</th><th>冻结日期</th><th>当前计划</th><th>实际完成</th><th style={NUM_COL_STYLE}>偏差（天）</th></tr></thead>
       <tbody>{data.nodes.map(node => <tr key={node.nodeKey}>
         <td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>{node.nodeName}</td><td className="rd-col-nowrap">{node.baselinePlannedEnd ?? '未排期'}</td>
         <td className="rd-col-nowrap">{node.currentPlannedEnd ?? '未排期'}</td><td className="rd-col-nowrap">{node.actualEnd ?? '未完成'}</td>
-        <td><StatusPill tone={node.slipDays == null ? 'neutral' : node.slipDays > 0 ? 'danger' : 'ok'}>
+        <td style={NUM_COL_STYLE}><StatusPill tone={node.slipDays == null ? 'neutral' : node.slipDays > 0 ? 'danger' : 'ok'}>
           {node.slipDays == null ? '不可比' : node.slipDays > 0 ? '延期 ' + node.slipDays + ' 天' :
             node.slipDays < 0 ? '提前 ' + -node.slipDays + ' 天' : '准时'}
           {node.varianceStatus === 'hidden_slip' && ' · 隐性延期'}

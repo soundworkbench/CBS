@@ -15,6 +15,7 @@ import { BIZ_STATUS_LABELS, SCENARIO_LABELS, primaryBtnStyle } from '../commerci
 const CreateProjectWizard = deferPanel(() => import('../ipd/index').then(m => m.CreateProjectWizard));
 const scenarios = [['保守', 0.7], ['基准', 1], ['乐观', 1.3]] as const;
 const inputs = [['units', '销量'], ['asp', '单价（元）'], ['unitCost', '单位成本（元）'], ['opexK', '运营费用']] as const;
+const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
 type PanelProps = { api: ProductHubApiClient; items: BusinessCaseRecord[] };
 
 export function scenarioModel(item: BusinessCaseRecord, plan: YearlyPlanInput[], factor: number) {
@@ -62,7 +63,7 @@ function Forecast({ api, item, reload }: { api: ProductHubApiClient; item: Busin
     <p className="rd-ph-card-sub">金额单位为千元。销量按所选倍数调整，未填年份从零试算。研发投入在期初扣除。</p>
     <Table aria-label="三年损益测算">
       <thead><tr><th>年度</th>{inputs.map(([key, label]) => <th key={key}>{label}</th>)}
-        <th>核心收入</th><th>毛利</th><th>净现金流</th></tr></thead>
+        <th style={NUM_COL_STYLE}>核心收入</th><th style={NUM_COL_STYLE}>毛利</th><th style={NUM_COL_STYLE}>净现金流</th></tr></thead>
       <tbody>{plan.map((row, i) => <tr key={row.year}>
         <td role="rowheader" className="rd-col-nowrap" style={{ fontWeight: 500 }}>Y{row.year}</td>
         {inputs.map(([key, label]) => <td key={key}>
@@ -73,8 +74,9 @@ function Forecast({ api, item, reload }: { api: ProductHubApiClient; item: Busin
               setPlan(prev => prev.map(r => r.year === row.year ? { ...r, [key]: value } : r));
             }} />
         </td>)}
-        <td>{model?.yearlyPlan[i].revenueK ?? '—'}</td><td>{model?.yearlyPlan[i].grossProfitK ?? '—'}</td>
-        <td>{model?.yearlyPlan[i].netCashflowK ?? '—'}</td>
+        <td style={NUM_COL_STYLE}>{model?.yearlyPlan[i].revenueK ?? '—'}</td>
+        <td style={NUM_COL_STYLE}>{model?.yearlyPlan[i].grossProfitK ?? '—'}</td>
+        <td style={NUM_COL_STYLE}>{model?.yearlyPlan[i].netCashflowK ?? '—'}</td>
       </tr>)}</tbody>
     </Table>
     {model ? <strong>三年核心收入 {model.totalRevenueK} · 毛利 {model.totalGrossProfitK} · 研发投入 {model.totalInvestmentK} · 净现金流 {model.totalNetCashflowK}</strong>

@@ -380,7 +380,7 @@ export function ProjectBomWorkspace({
 
   const workspaceTabs = [
     { key: 'tree' as const, label: '多级 BOM 与图档' },
-    { key: 'baselines' as const, label: '基线冻结与对比' },
+    { key: 'baselines' as const, label: '基线管理' },
     { key: 'rollup' as const, label: '成本卷算' },
   ];
 

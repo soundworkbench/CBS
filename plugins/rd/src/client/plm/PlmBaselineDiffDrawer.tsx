@@ -29,6 +29,7 @@ export interface PlmBaselineDiffDrawerProps {
 }
 
 const STAGE_TAGS: PlmBaselineStageTag[] = ['EVT', 'DVT', 'PVT', 'MP'];
+const QTY_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
 
 function renderDiffStatusBadge(status: PlmBaselineDiffRow['status']) {
   if (status === 'added') {
@@ -363,7 +364,18 @@ function BaselineComparison({
                         { field: 'sap', headerName: '料号' }, { field: 'name', headerName: '名称' },
                         { field: 'itemNo', headerName: '行号' },
                         { headerName: '父级路径', valueGetter: ({ data }) => data?.parentPath?.join(' › ') },
-                        { field: 'fromQty', headerName: '原用量' }, { field: 'toQty', headerName: '目标用量' },
+                        {
+                          field: 'fromQty',
+                          headerName: '原用量',
+                          type: 'rightAligned',
+                          cellStyle: { textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
+                        },
+                        {
+                          field: 'toQty',
+                          headerName: '目标用量',
+                          type: 'rightAligned',
+                          cellStyle: { textAlign: 'right', fontVariantNumeric: 'tabular-nums' },
+                        },
                         { field: 'unit', headerName: '单位' },
                         { field: 'fromRev', headerName: '原版本' }, { field: 'toRev', headerName: '目标版本' },
                       ]} />
@@ -373,7 +385,7 @@ function BaselineComparison({
                         <tr>
                           <th>差异</th>
                           <th>料号 / 名称</th>
-                          <th>用量</th>
+                          <th style={QTY_COL_STYLE}>用量</th>
                           <th>版本</th>
                         </tr>
                       </thead>
@@ -399,7 +411,7 @@ function BaselineComparison({
                                   <span className="plm-wu-parent-name plm-muted">{r.parentPath?.join(' › ')}</span>
                                 )}
                               </td>
-                              <td className="plm-qty">
+                              <td className="plm-qty" style={QTY_COL_STYLE}>
                                 {r.fromQty !== r.toQty
                                   ? `${r.fromQty ?? '—'} → ${r.toQty ?? '—'}`
                                   : `${r.toQty ?? r.fromQty ?? '—'} ${r.unit}`}

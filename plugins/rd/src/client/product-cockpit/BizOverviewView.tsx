@@ -452,6 +452,9 @@ const LINE_METRIC_LABELS: Record<string, string> = {
   gross_margin_pct: '毛利率（%）', actual_gross_margin_pct: '实际毛利率（%）',
 };
 
+const LINE_TEXT_COL_STYLE = { textAlign: 'left' } as const;
+const LINE_NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
+
 function LineActuals({ rows }: { rows: PlanningLineFinancialSnapshot[] }) {
   const groups = rows.filter((row) => row.isCombinedGroup === true);
   const covered = new Set(groups.flatMap((row) => row.coveredLineCodes));
@@ -469,13 +472,19 @@ function LineActuals({ rows }: { rows: PlanningLineFinancialSnapshot[] }) {
       <Table aria-label="产品线级实绩表">
         <TableHeader>
           <TableRow>
-            {['产品线', '期间', ...columns].map((key) => <TableHead scope="col" key={key}>{LINE_METRIC_LABELS[key] ?? key}</TableHead>)}
+            <TableHead scope="col" style={LINE_TEXT_COL_STYLE}>产品线</TableHead>
+            <TableHead scope="col" style={LINE_TEXT_COL_STYLE}>期间</TableHead>
+            {columns.map((key) => (
+              <TableHead scope="col" key={key} style={LINE_NUM_COL_STYLE}>
+                {LINE_METRIC_LABELS[key] ?? key}
+              </TableHead>
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
           {displayRows.map(({ key: rowKey, label, row }) => (
             <TableRow key={rowKey}>
-              <TableCell>
+              <TableCell style={LINE_TEXT_COL_STYLE}>
                 {row?.isCombinedGroup ? (
                   <>
                     <div className="ck-v"><span>{label}</span>{pill('info', '合并口径')}</div>
@@ -483,9 +492,9 @@ function LineActuals({ rows }: { rows: PlanningLineFinancialSnapshot[] }) {
                   </>
                 ) : label}
               </TableCell>
-              <TableCell className="ck-num">{row?.fiscalYear ?? '—'}{row?.month ? `/${row.month}` : ''}</TableCell>
+              <TableCell className="ck-num" style={LINE_TEXT_COL_STYLE}>{row?.fiscalYear ?? '—'}{row?.month ? `/${row.month}` : ''}</TableCell>
               {columns.map((key) => (
-                <TableCell key={key} className="ck-num">
+                <TableCell key={key} className="ck-num" style={LINE_NUM_COL_STYLE}>
                   {row?.metrics[key]?.toLocaleString('zh-CN', { maximumFractionDigits: 2 }) ?? '—'}
                 </TableCell>
               ))}

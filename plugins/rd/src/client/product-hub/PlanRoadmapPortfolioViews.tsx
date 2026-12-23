@@ -75,6 +75,9 @@ const VERSION_TRACK_FILTER_OPTIONS: ReadonlyArray<{ value: ProductVersionTrack; 
   { value: 'eol', label: '退市' },
 ];
 
+const TEXT_COL_STYLE = { textAlign: 'left' } as const;
+const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
+
 /* ============================================================================
  * 1. PlanRoadmapView (`规划 → 产品路标`)
  * ============================================================================ */
@@ -715,17 +718,17 @@ const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
               <Table aria-label="产品线投资组合矩阵">
                 <thead>
                   <tr>
-                    <th>产品线</th>
-                    <th>正式 / 候选产品</th>
-                    <th>显式绑定项目</th>
-                    <th>商业论证计划投入</th>
+                    <th style={TEXT_COL_STYLE}>产品线</th>
+                    <th style={NUM_COL_STYLE}>正式 / 候选产品</th>
+                    <th style={NUM_COL_STYLE}>显式绑定项目</th>
+                    <th style={NUM_COL_STYLE}>商业论证计划投入</th>
                     <th>财务实绩接入状态</th>
                   </tr>
                 </thead>
                 <tbody>
                   {portfolioRows.map((row) => (
                     <tr key={row.lineCode}>
-                      <td>
+                      <td style={TEXT_COL_STYLE}>
                         <div className="rd-ph-meta-chips">
                           <strong>{row.lineName}</strong>
                           {row.sampleProductKey && onOpenProduct && (
@@ -739,20 +742,20 @@ const PlanPortfolioViewContent: React.FC<PlanPortfolioViewProps> = ({
                           )}
                         </div>
                       </td>
-                      <td>
-                        <div className="rd-ph-meta-chips">
+                      <td style={NUM_COL_STYLE}>
+                        <div className="rd-ph-meta-chips" style={{ justifyContent: 'flex-end' }}>
                           <StatusPill tone="ok">正式 {row.formalCount}</StatusPill>
                           <StatusPill tone="warn">候选 {row.candidateCount}</StatusPill>
                         </div>
                       </td>
-                      <td>
+                      <td style={NUM_COL_STYLE}>
                         {row.linkedProjectsTotal > 0 ? (
                           <StatusPill tone="info">{row.linkedProjectsTotal} 个项目</StatusPill>
                         ) : (
                           <StatusPill tone="warn">未绑定项目</StatusPill>
                         )}
                       </td>
-                      <td>
+                      <td style={NUM_COL_STYLE}>
                         {formatMoneyKOrGap(row.plannedRdInvestmentK) ?? (
                           <StatusPill tone="neutral">未接入</StatusPill>
                         )}

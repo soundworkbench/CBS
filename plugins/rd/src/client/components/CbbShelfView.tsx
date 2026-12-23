@@ -57,6 +57,8 @@ const CBB_PRODUCT_TYPE_LABELS: Record<string, string> = {
   ROH: '原料器件',
 };
 
+const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
+
 function cleanCbbCategoryLabel(label?: string): string {
   if (!label) return '—';
   const cleaned = label.replace(/\s*\((?:HALB|HAWA\/ROH|HAWA|ROH)\)\s*/gi, '').trim();
@@ -397,19 +399,25 @@ export function CbbShelfView({
       <section className="rd-kpi-strip" aria-label="CBB 复用概览">
         <div className="rd-kpi-card">
           <span className="rd-kpi-label">已发现 CBB 模组</span>
-          <strong className="rd-kpi-val">{summary?.totalModules ?? 0}</strong>
+          <strong className="rd-kpi-val" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {summary?.totalModules ?? '—'}
+          </strong>
           <span className="rd-kpi-sub">
-            结构件 {summary?.structHalbCount ?? 0} · PCBA/半成品 {summary?.pcbaSemiCount ?? 0}
+            结构件 {summary?.structHalbCount ?? '—'} · PCBA/半成品 {summary?.pcbaSemiCount ?? '—'}
           </span>
         </div>
         <div className="rd-kpi-card">
           <span className="rd-kpi-label">跨成品复用件</span>
-          <strong className="rd-kpi-val">{summary?.crossProductReusedCount ?? 0}</strong>
+          <strong className="rd-kpi-val" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {summary?.crossProductReusedCount ?? '—'}
+          </strong>
           <span className="rd-kpi-sub">同时被 ≥2 款成品引用</span>
         </div>
         <div className="rd-kpi-card">
           <span className="rd-kpi-label">规划中心已纳管 CBB</span>
-          <strong className="rd-kpi-val">{summary?.planningCbbCount ?? 0}</strong>
+          <strong className="rd-kpi-val" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {summary?.planningCbbCount ?? '—'}
+          </strong>
           <span className="rd-kpi-sub">自动按 CBB-SAP 料号双源融合</span>
         </div>
         <div className="rd-kpi-card">
@@ -473,8 +481,8 @@ export function CbbShelfView({
                 <th>模块名称</th>
                 <th>分类</th>
                 <th>来源</th>
-                <th>复用成品数</th>
-                <th>涉及 BOM 数</th>
+                <th style={NUM_COL_STYLE}>复用成品数</th>
+                <th style={NUM_COL_STYLE}>涉及 BOM 数</th>
                 <th>优选状态</th>
                 <th style={{ width: 92 }}>操作</th>
               </tr>
@@ -543,10 +551,10 @@ export function CbbShelfView({
                       </td>
                       <td className="rd-col-nowrap">{cleanCbbCategoryLabel(item.categoryLabel)}</td>
                       <td className="rd-col-nowrap"><span className="plm-muted">{item.dataSource}</span></td>
-                      <td className="plm-qty">
+                      <td className="plm-qty" style={NUM_COL_STYLE}>
                         <strong>{item.distinctFinishedCount}</strong>
                       </td>
-                      <td className="plm-qty">{item.distinctBomCount}</td>
+                      <td className="plm-qty" style={NUM_COL_STYLE}>{item.distinctBomCount}</td>
                       <td>
                         <span className="rd-status-pill">
                           <i className={preferredDotClass(item.preferredStatus)} aria-hidden="true" />
