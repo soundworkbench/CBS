@@ -69,14 +69,33 @@ async function setup() {
 }
 
 describe('IPD 节点 MCP', () => {
-  it('limits personal keys to drafts even with governance roles', async () => {
-    const { call, rows } = await setup();
-    for (const role of ['rd_member', 'rd_pmo', 'admin', 'root']) {
+  it('limits personal keys to drafts while allowing governance roles on review/event tools', async () => {
+    const { call, model, rows } = await setup();
+    const reviewEventTools = ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit'];
+    for (const role of ['rd_member', 'rd_viewer', 'member']) {
       const visible = listVisibleMcpToolsForContext(actor([role])).map(t => t.name);
-      for (const name of ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit']) {
+      for (const name of reviewEventTools) {
         expect(visible).not.toContain(name);
         await expect(call(name, {}, [role])).rejects.toMatchObject({ status: 403 });
       }
+    }
+    const evt = await model('rd_ipd_agent_events').create({
+      ...node, event_type: 'deliverable_submitted', payload_json: {}, created_at: new Date(), acked_at: null,
+    });
+    for (const roles of [
+      ['rd_line_owner'], ['rd_pmo'], ['rd_admin'], ['admin'], ['root'],
+      ['rd_member', 'rd_line_owner'], ['rd_member', 'rd_pmo'], ['rd_member', 'rd_admin'],
+    ]) {
+      const visible = listVisibleMcpToolsForContext(actor(roles)).map(t => t.name);
+      for (const name of reviewEventTools) expect(visible).toContain(name);
+      expect(await call('ipd_events_poll', { project_id: 'A' }, roles)).toHaveProperty('items');
+      expect(await call('ipd_event_ack', { event_id: evt.id, ack_summary: '已确认' }, roles))
+        .toMatchObject({ event_id: evt.id, ack_summary: '已确认' });
+      expect(await call('ipd_review_findings_submit', {
+        ...node, run_id: 'run-' + roles.join('-'), verdict_suggestion: 'ready', summary_markdown: '复核', findings: [],
+      }, roles)).toMatchObject({ project_id: 'A', node_key: 'start' });
+    }
+    for (const role of ['rd_member', 'rd_line_owner', 'rd_pmo', 'rd_admin', 'admin', 'root']) {
       for (const status of ['pending', 'submitted', 'verified', 'blocked']) {
         await expect(call('ipd_deliverable_upsert', { ...draft, status }, [role])).rejects.toMatchObject({ status: 403 });
       }

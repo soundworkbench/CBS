@@ -1308,8 +1308,12 @@ export function isToolAllowedForContext(
   }
   const agent = auth.roles?.includes(IPD_AGENT_ROLE);
   const nodeManager = tool.name === 'ipd_node_update' && auth.roles?.includes('rd_line_owner');
+  const reviewEventAllowed = Boolean(
+    tool.allowedRoles?.includes(IPD_AGENT_ROLE) &&
+    auth.roles?.some(role => tool.allowedRoles!.includes(role)),
+  );
   // These dedicated roles do not inherit general workbench write access.
-  if (agent && (tool.allowedRoles?.includes(IPD_AGENT_ROLE) || tool.name === 'ipd_deliverable_upsert')) {
+  if (reviewEventAllowed || (agent && tool.name === 'ipd_deliverable_upsert')) {
     return { allowed: true };
   }
   if (nodeManager) return { allowed: true };
