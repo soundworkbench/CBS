@@ -1,5 +1,5 @@
 import {
-  CollectionView, WorkbenchPageHeader, StatusPill, EmptyState, Select,
+  CollectionView, WorkbenchPageHeader, StatusPill, EmptyState, Select, PropertyGrid,
   type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
   type CollectionSortOption, type HierarchyTreeColumn, type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
@@ -41,20 +41,41 @@ function ProductDetailBody({ product, family, series }: {
 }) {
   const load = useData('productReference', { key: product.id, code: product.code ?? '' });
   return <>
-    <dl className="plan-fields">
-      <dt>型号编码</dt><dd>{product.code || '—'}</dd>
-      <dt>目录编号</dt><dd>{product.id}</dd>
-      <dt>产品类</dt><dd>{family ?? product.family ?? '—'}</dd>
-      <dt>产品系列</dt><dd>{series ?? product.series ?? '—'}</dd>
-      <dt>状态</dt><dd><PlanningStatus value={product.status} /></dd>
-      <dt>成熟度</dt><dd><PlanningStatus value={product.maturity} /></dd>
-      <dt>标签</dt><dd>{product.tags?.join('、') || '—'}</dd>
-      <dt>备注</dt><dd>{product.note || '—'}</dd>
-    </dl>
-    <h3>核心规格</h3>
-    {product.specs?.length ? <dl className="plan-fields">{product.specs.map(({ key, label, values }) => <React.Fragment key={key}>
-      <dt>{label}</dt><dd>{values.join(' / ') || '—'}</dd>
-    </React.Fragment>)}</dl> : <p className="plan-muted">—</p>}
+    <PropertyGrid
+      columns={2}
+      items={[
+        {
+          id: 'code',
+          label: '型号编码',
+          value: product.code || undefined,
+          mono: true,
+          copyText: product.code || undefined,
+        },
+        { id: 'id', label: '目录编号', value: product.id, mono: true },
+        { id: 'family', label: '产品类', value: family ?? product.family ?? undefined },
+        { id: 'series', label: '产品系列', value: series ?? product.series ?? undefined },
+        { id: 'status', label: '状态', value: <PlanningStatus value={product.status} /> },
+        { id: 'maturity', label: '成熟度', value: <PlanningStatus value={product.maturity} /> },
+        { id: 'tags', label: '标签', value: product.tags?.join('、') || undefined, span: 2 },
+        { id: 'note', label: '备注', value: product.note || undefined, span: 2 },
+      ]}
+    />
+    {product.specs?.length ? (
+      <PropertyGrid
+        title="核心规格"
+        columns={2}
+        items={product.specs.map(({ key, label, values }) => ({
+          id: key,
+          label,
+          value: values.join(' / ') || undefined,
+        }))}
+      />
+    ) : (
+      <>
+        <h3>核心规格</h3>
+        <p className="plan-muted">—</p>
+      </>
+    )}
     <DataState load={load}>{(data) => {
       const sap = [...new Set([product.sap, ...data.models.map((model) => model.sap), ...data.rdNodes.map((node) => node.sap)].filter(Boolean))];
       return <>

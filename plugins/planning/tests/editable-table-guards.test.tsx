@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Chapter, Table, Unit } from '../src/shared/panels';
 import { ApiContext, planningApi } from '../src/client/api';
-import { EditableTable } from '../src/client/ui/editable-table';
+import { EditableTable, canUseInlineEditableTable } from '../src/client/ui/editable-table';
 
 vi.mock('ag-grid-react', () => ({
   AgGridReact: ({ rowData, onRowDoubleClicked }: {
@@ -243,9 +243,12 @@ describe('EditableTable destructive delete & unsaved row-switch guards', () => {
       </ApiContext.Provider>,
     );
 
-    // Double-click row in details mode -> opens detail drawer
-    fireEvent.doubleClick(screen.getByTestId('row-r1'));
-    const editRowBtn = await screen.findByRole('button', { name: '编辑本行' });
+    // Double-click row in details mode -> opens detail drawer with shared PropertyGrid
+    fireEvent.doubleClick(await screen.findByTestId('row-r1'));
+    const detailDrawer = await screen.findByRole('dialog', { name: '重点研发费用包 · 行详情' });
+    expect(detailDrawer.querySelector('[data-slot="property-grid"]')).toBeTruthy();
+    expect(within(detailDrawer).getByText('差旅费')).toBeTruthy();
+    const editRowBtn = within(detailDrawer).getByRole('button', { name: '编辑本行' });
     fireEvent.click(editRowBtn);
 
     // Click "删除该行" inside drawer editor -> opens ConfirmDangerDialog without calling saveTable
@@ -333,5 +336,128 @@ describe('EditableTable destructive delete & unsaved row-switch guards', () => {
     expect((within(editorDialog).getByRole('textbox', { name: '科目' }) as HTMLTextAreaElement).value).toBe('差旅费');
     expect((within(editorDialog).getByRole('textbox', { name: '金额' }) as HTMLTextAreaElement).value).toBe('120');
     expect(request).toHaveBeenCalledTimes(0);
+  });
+});
+
+describe('EditableTable shared InlineEditableTable & fallback gating', () => {
+  it('renders InlineEditableTable for eligible lightweight tables and commits set_cells with current.revision on Enter', async () => {
+    const container = createBoundary();
+    const table = makeTable();
+    const updatedTable: Table = {
+      ...table,
+      revision: 8,
+      rows: [
+        { ...table.rows[0], cells: ['差旅费', '185', '一季度预估'] },
+        table.rows[1],
+      ],
+    };
+    const request = vi.fn(async () => ({ data: { data: updatedTable } }));
+    const onSaved = vi.fn();
+
+    render(
+      <ApiContext.Provider value={planningApi({ request })}>
+        <EditableTable table={table} unit={unit} chapter={makeChapter(table)} container={container} onSaved={onSaved} />
+      </ApiContext.Provider>,
+    );
+
+    const inlineTable = document.querySelector('[data-slot="inline-editable-table"]');
+    expect(inlineTable).toBeTruthy();
+    expect(screen.queryByTestId('mock-grid')).toBeNull();
+    expect(screen.getByRole('button', { name: '添加行' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '填写表格' })).toBeTruthy();
+
+    // Click cell button, edit numeric value, press Enter -> commits set_cells with revision 7
+    const cellButton = screen.getByRole('button', { name: /r1 金额，120/ });
+    fireEvent.click(cellButton);
+    const input = await screen.findByRole('spinbutton', { name: 'r1 金额' });
+    fireEvent.change(input, { target: { value: '185' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'planningWorkbench:saveTable',
+      method: 'post',
+      data: {
+        line: 'P1',
+        section: '5.7',
+        table: 3,
+        revision: 7,
+        edit: {
+          operation: 'set_cells',
+          cells: [{ row: 'r1', col: 1, value: '185' }],
+        },
+      },
+    }));
+    expect(onSaved).toHaveBeenCalledWith(updatedTable);
+  });
+
+  it('retains draft and shows error when inline cell commit fails', async () => {
+    const container = createBoundary();
+    const table = makeTable();
+    const request = vi.fn(async () => {
+      throw new Error('修订号冲突');
+    });
+
+    render(
+      <ApiContext.Provider value={planningApi({ request })}>
+        <EditableTable table={table} unit={unit} chapter={makeChapter(table)} container={container} onSaved={() => {}} />
+      </ApiContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /r1 科目，差旅费/ }));
+    const input = await screen.findByRole('textbox', { name: 'r1 科目' }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '会议费' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(screen.getByText('保存失败，请重试')).toBeTruthy();
+    });
+    expect(input.value).toBe('会议费');
+    expect(screen.getByText('修订号冲突')).toBeTruthy();
+  });
+
+  it('falls back to ChapterLedger for options, heterogeneous column locks, pending/total rows, or details mode', async () => {
+    const base = makeTable();
+    expect(canUseInlineEditableTable(base)).toBe(true);
+    expect(canUseInlineEditableTable(base, true)).toBe(false);
+
+    const withOptions: Table = { ...base, options: { 0: ['差旅费', '会议费'] } };
+    expect(canUseInlineEditableTable(withOptions)).toBe(false);
+
+    const withHeteroLock: Table = {
+      ...base,
+      rows: [
+        { ...base.rows[0], locked: [true, false, false] },
+        { ...base.rows[1], locked: [false, false, false] },
+      ],
+    };
+    expect(canUseInlineEditableTable(withHeteroLock)).toBe(false);
+
+    const withPending: Table = {
+      ...base,
+      rows: [
+        { ...base.rows[0], marks: [{ source: 'assistant', pending: true, name: '助理建议', at: '2026-12-20T00:00:00.000Z' }, null, null] },
+        base.rows[1],
+      ],
+    };
+    expect(canUseInlineEditableTable(withPending)).toBe(false);
+
+    const container = createBoundary();
+    for (const [label, table, details] of [
+      ['options', withOptions, false],
+      ['hetero-lock', withHeteroLock, false],
+      ['details', base, true],
+    ] as const) {
+      const { unmount } = render(
+        <ApiContext.Provider value={planningApi({ request: vi.fn() })}>
+          <EditableTable table={table} unit={unit} chapter={makeChapter(table)} container={container} details={details} onSaved={() => {}} />
+        </ApiContext.Provider>,
+      );
+      expect(document.querySelector('[data-slot="inline-editable-table"]'), label).toBeNull();
+      expect(await screen.findByTestId('mock-grid'), label).toBeTruthy();
+      unmount();
+    }
   });
 });

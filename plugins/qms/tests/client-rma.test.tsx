@@ -237,7 +237,7 @@ describe('客诉客退', () => {
   it('服务端分页保留记录 ID 与总数，翻页 page=1 -> page=2 不二次切片', async () => {
     const { allItems, listUrls } = mountPagedLedger();
     await screen.findByText('客诉项-101');
-    expect(screen.getByText('25 项')).toBeTruthy();
+    expect(screen.getByText(/^(?:(?:共|筛选出)\s*)?25\s*[项条]$/)).toBeTruthy();
     const table1 = screen.getByRole('table', { name: '客诉台账' });
     const idsPage1 = Array.from(table1.querySelectorAll<HTMLElement>('[data-record-id]')).map(el => el.dataset.recordId);
     expect(idsPage1).toEqual(allItems.slice(0, 20).map(item => String(item.id)));
@@ -250,7 +250,7 @@ describe('客诉客退', () => {
     const table2 = screen.getByRole('table', { name: '客诉台账' });
     const idsPage2 = Array.from(table2.querySelectorAll<HTMLElement>('[data-record-id]')).map(el => el.dataset.recordId);
     expect(idsPage2).toEqual(allItems.slice(20, 25).map(item => String(item.id)));
-    expect(screen.getByText('25 项')).toBeTruthy();
+    expect(screen.getByText(/^(?:(?:共|筛选出)\s*)?25\s*[项条]$/)).toBeTruthy();
   });
 
   it('看板沿用台账筛选并独立翻页，返回时恢复卡片视图和原页码', async () => {

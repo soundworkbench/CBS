@@ -163,9 +163,11 @@ describe('ProductsPanel CollectionView tree mode', () => {
     fireEvent.click(tree.getByRole('row', { name: /未分系列/ }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    // Clicking a product row opens the detail drawer with full details
+    // Clicking a product row opens the detail drawer with full details rendered via shared PropertyGrid
     fireEvent.click(tree.getByRole('row', { name: /便携分析仪 A1/ }));
     const drawer = await screen.findByRole('dialog', { name: '便携分析仪 A1' });
+    expect(drawer.querySelectorAll('[data-slot="property-grid"]').length).toBe(2);
+    expect(within(drawer).getByRole('button', { name: '复制型号编码' })).toBeTruthy();
     expect(within(drawer).getByText('分析仪类')).toBeTruthy();
     expect(within(drawer).getByText('便携系列')).toBeTruthy();
     expect(within(drawer).getByText('20kHz')).toBeTruthy();
