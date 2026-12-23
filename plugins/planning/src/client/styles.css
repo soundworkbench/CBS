@@ -1,6 +1,6 @@
-.sw-page-shell { padding: 16px 20px; }
+.wb-plan-root .sw-page-shell { padding: 16px 20px; }
 @media (max-width: 640px) {
-  .sw-page-shell { padding: 12px 16px; }
+  .wb-plan-root .sw-page-shell { padding: 12px 16px; }
 }
 .space-y-6 > * + * { margin-top: 16px; }
 .plan-card-header { display: flex; justify-content: space-between; align-items: center; }

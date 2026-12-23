@@ -36,8 +36,10 @@ function mediaDeclsFor(mediaParams: string, selector: string) {
 
 describe('planning layout density and viewport directory height', () => {
   it('tightens shell padding, vertical rhythm, and card padding to high-density scale', () => {
-    expect(topLevelDeclsFor('.sw-page-shell').padding).toBe('16px 20px');
-    expect(mediaDeclsFor('(max-width: 640px)', '.sw-page-shell').padding).toBe('12px 16px');
+    expect(topLevelDeclsFor('.wb-plan-root .sw-page-shell').padding).toBe('16px 20px');
+    expect(mediaDeclsFor('(max-width: 640px)', '.wb-plan-root .sw-page-shell').padding).toBe('12px 16px');
+    expect(topLevelDeclsFor('.sw-page-shell').padding).toBeUndefined();
+    expect(mediaDeclsFor('(max-width: 640px)', '.sw-page-shell').padding).toBeUndefined();
     expect(topLevelDeclsFor('.space-y-6 > * + *')['margin-top']).toBe('16px');
 
     const cardSelectors = [
