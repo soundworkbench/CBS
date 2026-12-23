@@ -1,5 +1,18 @@
 // A source-only entry. The shell runtime does not provide it, which keeps its first request as small as it was.
-export * from './media-primitives'
-export * from './feed-stream'
-export * from './media-cards'
-export * from './quick-filter-strip'
+// Lists what applications may rely on. Everything else in these modules is internal.
+export {
+  isCoverSize, MediaCacheProvider, MediaThumbnail, SourceAvatar,
+  type MediaRef, type MediaSize, type MediaSource, type MediaStatus, type MediaThumbnailProps, type SourceAvatarProps,
+} from './media-primitives'
+export {
+  distinctSummary, FeedAction, FeedCard, FeedCover, FeedStream, HighlightTerms,
+  type FeedActionProps, type FeedAnchor, type FeedCardProps, type FeedMore, type FeedRelatedItem, type FeedStreamProps,
+} from './feed-stream'
+export {
+  formatSpec, MediaCardGrid, VisualEntityCard,
+  type EntitySpec, type MediaCardAppearance, type MediaCardGridProps, type VisualEntityCardProps,
+} from './media-cards'
+export {
+  QuickFilterStrip, settleQuickFilters,
+  type QuickChoice, type QuickFilterGroup, type QuickFilterStripProps,
+} from './quick-filter-strip'

@@ -1,11 +1,11 @@
 import * as React from 'react'
 import { ComparisonMatrix } from '../src/comparison-matrix'
 import {
-  distinctSummary, FeedAction, FeedCard, FeedCover, FeedStream, MediaCacheProvider, MediaCardGrid, MediaThumbnail,
-  QuickFilterStrip, SourceAvatar, VisualEntityCard,
+  distinctSummary, FeedAction, FeedCard, FeedCover, FeedStream, formatSpec, MediaCacheProvider, MediaCardGrid, MediaThumbnail,
+  QuickFilterStrip, settleQuickFilters, SourceAvatar, VisualEntityCard,
   type FeedAnchor, type FeedMore, type MediaCardAppearance, type MediaSource, type QuickFilterGroup,
 } from '../src/media'
-import { Button, StatusPill } from '../src/patterns'
+import { Alert, AlertDescription, Button, Input, StatusPill } from '../src/patterns'
 import {
   CollectionView, PropertyGrid, RelatedRecordsSection,
   type CollectionFilterDef, type CollectionFilterValues, type CollectionSortOption,
@@ -16,7 +16,7 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, matchesTerms, searchTerms,
 } from '../src/shared-kit'
-import { channels, kinds, products, productStatus, shotOf, stories, type Channel, type Product, type Story } from './feed-data'
+import { channels, kinds, products, productStatus, shotOf, stories, type Channel, type Product, type Report, type Story } from './feed-data'
 import { brokenImage, controlledImage } from './media-art'
 import { pageHref } from './navigation'
 import { Choice, SampleHeader, useShowcase } from './Sample'
@@ -60,6 +60,51 @@ function FullImage({ image, onClose }: { image?: MediaSource; onClose(): void })
   </Dialog>
 }
 
+/** The record named in the address does not exist, or no longer. */
+function MissingRecord({ id, noun, onDismiss }: { id: string; noun: string; onDismiss(): void }) {
+  return <Alert className="lab-missing" role="status">
+    <AlertDescription>没有找到编号为 {id} 的{noun}，它可能已被移除。</AlertDescription>
+    <Button size="sm" variant="outline" onClick={onDismiss}>查看全部{noun}</Button>
+  </Alert>
+}
+
+/** For pages without access to the clipboard. */
+function CopyByHand({ address, onClose }: { address?: string; onClose(): void }) {
+  const last = React.useRef(address)
+  const field = React.useRef<HTMLInputElement>(null)
+  const opener = useOpener()
+  if (address) last.current = address
+  return <Dialog open={!!address} onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="lab-copy" {...opener} onOpenAutoFocus={(event: Event) => {
+      opener.onOpenAutoFocus()
+      event.preventDefault()
+      field.current?.select()
+    }}>
+      <DialogHeader>
+        <DialogTitle>复制链接</DialogTitle>
+        <DialogDescription>浏览器没有开放剪贴板，请手动复制下面的地址。</DialogDescription>
+      </DialogHeader>
+      <Input ref={field} readOnly aria-label="链接地址" value={last.current ?? ''} onFocus={event => event.currentTarget.select()} />
+    </DialogContent>
+  </Dialog>
+}
+
+function RelatedReport({ report, onClose }: { report?: Report; onClose(): void }) {
+  const last = React.useRef(report)
+  const opener = useOpener()
+  if (report) last.current = report
+  const shown = last.current
+  return <Dialog open={!!report} onOpenChange={open => { if (!open) onClose() }}>
+    <DialogContent className="lab-report" {...opener}>
+      <DialogHeader>
+        <DialogTitle>{shown?.title}</DialogTitle>
+        <DialogDescription>{shown?.source} · {shown?.time}</DialogDescription>
+      </DialogHeader>
+      <p>{shown?.body}</p>
+    </DialogContent>
+  </Dialog>
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Industry feed                                                             */
 /* -------------------------------------------------------------------------- */
@@ -89,9 +134,17 @@ interface FeedState {
   read: readonly string[]
   starred: readonly string[]
 }
-const initialFeed: FeedState = {
-  search: '', filters: {}, scope: 'all', query: '', count: batch, status: 'ready', failed: false,
-  read: ['S-03'], starred: ['S-02'],
+const queryOf = ({ search, filters, scope }: Pick<FeedState, 'search' | 'filters' | 'scope'>) =>
+  JSON.stringify([search.trim(), filters, scope])
+
+/** A shared address may name an entry of a later batch. Everything up to it is loaded, and it counts as read. */
+function initialFeed(record: string | null): FeedState {
+  const blank = { search: '', filters: {}, scope: 'all' }
+  const index = stories.findIndex(story => story.id === record)
+  return {
+    ...blank, query: queryOf(blank), count: Math.max(1, Math.ceil((index + 1) / batch)) * batch, status: 'ready', failed: false,
+    read: ['S-03', ...(record && index >= 0 ? [record] : [])], starred: ['S-02'],
+  }
 }
 
 const toggle = (list: readonly string[], id: string) => list.includes(id) ? list.filter(entry => entry !== id) : [...list, id]
@@ -99,13 +152,15 @@ const toggle = (list: readonly string[], id: string) => list.includes(id) ? list
 function IndustryFeed({ state, setState, anchor }: {
   state: FeedState
   setState: React.Dispatch<React.SetStateAction<FeedState>>
-  anchor: React.MutableRefObject<FeedAnchor | undefined>
+  anchor: React.MutableRefObject<FeedAnchor & { query: string } | undefined>
 }) {
   const { scene, getParam, setParam } = useShowcase()
   const [activeId, setActiveId] = React.useState(() => getParam('record'))
   const [image, setImage] = React.useState<MediaSource>()
   const [notice, setNotice] = React.useState('')
   const [copied, setCopied] = React.useState('')
+  const [address, setAddress] = React.useState<string>()
+  const [report, setReport] = React.useState<Report>()
   const { search, filters, scope, read, starred } = state
   const broken = scene === 'broken'
   const records = scene === 'normal' || broken ? stories : []
@@ -120,7 +175,7 @@ function IndustryFeed({ state, setState, anchor }: {
   const matched = records.filter(story => passes(story))
 
   // Entries loaded for another query do not count.
-  const query = JSON.stringify([search.trim(), filters, scope])
+  const query = queryOf(state)
   const own = state.query === query
   const count = own ? state.count : batch
   const more: FeedMore = own && state.status !== 'ready' ? state.status : count < matched.length ? 'idle' : 'end'
@@ -146,21 +201,35 @@ function IndustryFeed({ state, setState, anchor }: {
     setParam('record', id)
     if (id) setState(current => current.read.includes(id) ? current : { ...current, read: [...current.read, id] })
   }
+  const setFilters = (next: CollectionFilterValues) =>
+    setState(current => ({ ...current, filters: settleQuickFilters(storyChoices, current.filters, next) }))
+  function copy(id: string) {
+    const { href } = new URL(pageHref('feed', { scene, params: { record: id } }), location.href)
+    const byHand = () => setAddress(href)
+    if (!navigator.clipboard) return byHand()
+    navigator.clipboard.writeText(href).then(() => {
+      setCopied(id)
+      setNotice('已复制链接')
+    }, byHand)
+  }
+  const missing = scene !== 'loading' && activeId && !records.some(story => story.id === activeId) ? activeId : undefined
   const coversOf = (story: Story) => broken ? story.covers?.map(cover => ({ ...cover, src: brokenImage })) : story.covers
 
   return <>
+    {missing && <MissingRecord id={missing} noun="动态" onDismiss={() => open(null)} />}
     <CollectionView<Story> className="lab-feed" label="动态" manual items={loaded} totalCount={matched.length} getItemId={story => story.id}
       loading={scene === 'loading'} loadingMessage="正在读取动态…" emptyTitle="暂无动态" emptyDescription="关注公司或渠道后，新的动态会出现在这里。"
       views={[{ id: 'all', label: '全部' }, { id: 'picked', label: '精选' }, { id: 'starred', label: '收藏' }].map(view =>
         ({ ...view, count: records.filter(story => inScope(story, view.id)).length }))}
       defaultViewId={scope} savedViews={[]} onViewChange={view => setState(current => ({ ...current, scope: view.id }))}
       searchPlaceholder="搜索标题、摘要或主体，如 成像" search={search} onSearchChange={next => setState(current => ({ ...current, search: next }))}
-      filters={storyFilters} filterValues={filters} onFilterValuesChange={next => setState(current => ({ ...current, filters: next }))}
+      filters={storyFilters} filterValues={filters} onFilterValuesChange={setFilters}
       contextBar={records.length > 0 && <QuickFilterStrip groups={withCounts(storyChoices, records, passes)} value={filters}
-        onChange={next => setState(current => ({ ...current, filters: next }))} />}
+        onChange={setFilters} />}
       modes={['cards']} activeId={activeId} onActiveIdChange={open}
       renderers={{ cards: (items, context) => <FeedStream<Story> key={query} label="行业动态" items={items} getKey={story => story.id}
-        more={more} onLoadMore={loadMore} restore={anchor.current} onAnchor={next => { anchor.current = next }}
+        more={more} onLoadMore={loadMore} queryKey={query}
+        restore={anchor.current?.query === query ? anchor.current : undefined} onAnchor={next => { anchor.current = { ...next, query } }}
         renderItem={story => <FeedCard recordId={story.id} onOpen={() => context.onOpen(story)}
           read={read.includes(story.id)} active={context.activeId === story.id}
           avatar={<SourceAvatar name={story.company} src={story.mark && (broken ? brokenImage : story.mark)} />}
@@ -169,20 +238,14 @@ function IndustryFeed({ state, setState, anchor }: {
           title={story.title} summary={story.summary} terms={terms}
           media={story.covers && <FeedCover covers={coversOf(story)!} onOpen={setImage} />}
           annotation={story.insight}
-          related={story.related?.map(entry => ({ ...entry, onOpen: () => context.onOpen(story) }))}
+          related={story.related?.map(entry => ({ key: entry.key, title: entry.title, meta: `${entry.source} · ${entry.time}`, onOpen: () => setReport(entry) }))}
           actions={<>
             <FeedAction label="收藏" icon={<Star />} pressed={starred.includes(story.id)}
               onClick={() => {
                 setState(current => ({ ...current, starred: toggle(current.starred, story.id) }))
                 setNotice(starred.includes(story.id) ? '已取消收藏' : '已收藏')
               }} />
-            <FeedAction label={copied === story.id ? '已复制' : '复制链接'} icon={<Link2 />} onClick={() => {
-              const url = new URL(pageHref('feed', { params: { record: story.id } }), location.href)
-              navigator.clipboard?.writeText(url.href).then(() => {
-                setCopied(story.id)
-                setNotice('已复制链接')
-              }, () => setNotice('没能复制链接'))
-            }} />
+            <FeedAction label={copied === story.id ? '已复制' : '复制链接'} icon={<Link2 />} onClick={() => copy(story.id)} />
           </>} />} /> }}
       getDetailProps={story => ({ title: story.title, status: <StatusPill>{story.kind}</StatusPill> })}
       renderDetail={story => <div className="lab-stack lab-story">
@@ -196,9 +259,11 @@ function IndustryFeed({ state, setState, anchor }: {
           { label: '发布日期', value: story.time, tabular: true }, { label: '编号', value: story.id, mono: true },
         ]} />
         {story.related && <RelatedRecordsSection title="同一事件"
-          items={story.related.map(entry => ({ id: entry.key, title: entry.title, meta: entry.meta }))} />}
+          items={story.related.map(entry => ({ id: entry.key, title: entry.title, meta: `${entry.source} · ${entry.time}`, onClick: () => setReport(entry) }))} />}
       </div>} />
     <p className="sw-feed-hidden" role="status">{notice}</p>
+    <RelatedReport report={report} onClose={() => setReport(undefined)} />
+    <CopyByHand address={address} onClose={() => setAddress(undefined)} />
     <FullImage image={image} onClose={() => setImage(undefined)} />
   </>
 }
@@ -243,16 +308,24 @@ function ProductGallery() {
     return <MediaThumbnail media={media} ratio="4/3" fit="contain" fallback="placeholder"
       onOpen={zoom ? () => setImage({ media }) : undefined} />
   }
-  const labels = [...new Set(compared.flatMap(item => item.specs.map(spec => spec.label)))]
+  const setSettledFilters = (next: CollectionFilterValues) => setFilters(current => settleQuickFilters(productChoices, current, next))
+  const show = (id: string | null) => {
+    setActiveId(id)
+    setParam('record', id)
+  }
+  const missing = scene !== 'loading' && activeId && !records.some(item => item.id === activeId) ? activeId : undefined
+  const figures = new Map(compared.flatMap(item => item.specs.map(spec => [spec.id, spec.label])))
 
   return <MediaCacheProvider session="lab">
+    {missing && <MissingRecord id={missing} noun="产品" onDismiss={() => show(null)} />}
     <CollectionView<Product> label="产品" items={records} getItemId={item => item.id}
       loading={scene === 'loading'} loadingMessage="正在读取产品…" emptyTitle="暂无产品" emptyDescription="录入机型后，图片和参数会出现在这里。"
       searchPlaceholder="搜索名称、型号或厂商" getSearchText={productText} search={search} onSearchChange={setSearch}
-      filters={productFilters} filterValues={filters} onFilterValuesChange={setFilters} sortOptions={productSorts}
-      contextBar={records.length > 0 && <QuickFilterStrip groups={withCounts(productChoices, records, passes)} value={filters} onChange={setFilters} />}
+      filters={productFilters} filterValues={filters} onFilterValuesChange={setSettledFilters} sortOptions={productSorts}
+      contextBar={records.length > 0 && <QuickFilterStrip groups={withCounts(productChoices, records, passes)} value={filters}
+        onChange={setSettledFilters} />}
       actions={<Choice label="卡片外观" items={appearances} value={appearance} onChange={next => setAppearance(next)} />}
-      modes={['cards']} activeId={activeId} onActiveIdChange={id => { setActiveId(id); setParam('record', id) }}
+      modes={['cards']} activeId={activeId} onActiveIdChange={show}
       renderers={{ cards: (items, { selectedIds, onSelectedIdsChange, onOpen, activeId: current }) =>
         <MediaCardGrid<Product> label="产品图库" appearance={appearance} items={items} getKey={item => item.id}
           renderItem={item => <VisualEntityCard recordId={item.id} title={item.name} code={item.id}
@@ -270,8 +343,7 @@ function ProductGallery() {
       renderDetail={item => <div className="lab-stack lab-story">
         {pictureOf(item, false)}
         <PropertyGrid title="产品信息" items={[{ label: '厂商', value: item.vendor }, { label: '品类', value: item.category }]} />
-        <PropertyGrid title="核心参数" items={item.specs.map(({ label, value, unit }) =>
-          ({ label, value: value == null || value === '—' ? null : [value, unit].filter(Boolean).join(' '), tabular: true }))} />
+        <PropertyGrid title="核心参数" items={item.specs.map(spec => ({ label: spec.label, value: formatSpec(spec), tabular: true }))} />
       </div>} />
     <Dialog open={compared.length > 0} onOpenChange={next => { if (!next) setCompared([]) }}>
       <DialogContent className="lab-compare" {...compareOpener}>
@@ -283,9 +355,9 @@ function ProductGallery() {
           rows={[
             { id: 'code', label: '型号', cells: Object.fromEntries(compared.map(item => [item.id, item.id])) },
             { id: 'vendor', label: '厂商', cells: Object.fromEntries(compared.map(item => [item.id, item.vendor])) },
-            ...labels.map(label => ({ id: label, label, cells: Object.fromEntries(compared.map(item => {
-              const spec = item.specs.find(entry => entry.label === label)
-              return [item.id, spec?.value == null || spec.value === '—' ? null : [spec.value, spec.unit].filter(Boolean).join(' ')]
+            ...[...figures].map(([id, label]) => ({ id, label, cells: Object.fromEntries(compared.map(item => {
+              const spec = item.specs.find(entry => entry.id === id)
+              return [item.id, spec ? formatSpec(spec) : null]
             })) })),
           ]} />
       </DialogContent>
@@ -302,8 +374,8 @@ export function FeedSample() {
   const { getParam, setParam } = useShowcase()
   const [sample, setSample] = React.useState<typeof samples[number]['key']>(getParam('view') === 'card' ? 'card' : 'feed')
   // Survives a look at the gallery, so the feed comes back at the same place.
-  const [feed, setFeed] = React.useState(initialFeed)
-  const anchor = React.useRef<FeedAnchor>()
+  const [feed, setFeed] = React.useState(() => initialFeed(sample === 'feed' ? getParam('record') : null))
+  const anchor = React.useRef<FeedAnchor & { query: string }>()
 
   return <>
     <SampleHeader title="信息流与卡片"

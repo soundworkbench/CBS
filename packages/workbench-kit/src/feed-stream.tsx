@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { Button } from './controls'
-import { AdjacentText, isCoverSize, MediaThumbnail, slotText, type MediaSource } from './media-primitives'
+import { AdjacentText, isCoverSize, MediaThumbnail, slotText, useMediaScope, type MediaSource } from './media-primitives'
 import { useCardOpen } from './use-card-open'
 import { cn } from './utils'
 
@@ -38,6 +38,7 @@ export interface FeedRelatedItem {
   title: string
   /** Source and time. */
   meta?: React.ReactNode
+  /** Opens this very report. Without a place of its own to go to, leave it out and the title stays plain text. */
   onOpen?(): void
 }
 
@@ -96,7 +97,7 @@ export function FeedCard({
       <div className="sw-feed-body">
         <div className="sw-feed-text">
           <Heading className="sw-feed-title">
-            <button ref={opener} id={id + 'title'} type="button" data-record-id={recordId} onClick={onOpen}>
+            <button ref={opener} id={id + 'title'} type="button" data-feed-title="" data-record-id={recordId} onClick={onOpen}>
               <HighlightTerms text={title} terms={terms} />
             </button>
           </Heading>
@@ -106,20 +107,20 @@ export function FeedCard({
         </div>
         {media && <div className="sw-feed-media">{media}</div>}
         <div className="sw-feed-extra">
-        {annotation && <p className="sw-feed-note"><span>{annotationLabel}</span>{annotation}</p>}
-        {related.length > 0 && <div className="sw-feed-related">
-          <button type="button" className="sw-feed-toggle" aria-expanded={expanded} aria-controls={id + 'related'}
-            onClick={() => setExpanded(!expanded)}>
-            另 {related.length} 条相关<ChevronRight size={14} aria-hidden />
-          </button>
-          <ul id={id + 'related'} hidden={!expanded}>
-            {related.map(item => <li key={item.key}>
-              {item.onOpen ? <button type="button" onClick={item.onOpen}>{item.title}</button> : <span>{item.title}</span>}
-              {item.meta && <span className="sw-feed-time">{item.meta}</span>}
-            </li>)}
-          </ul>
-        </div>}
-        {actions && <div className="sw-feed-actions" role="group" aria-label="操作">{actions}</div>}
+          {annotation && <p className="sw-feed-note"><span>{annotationLabel}</span>{annotation}</p>}
+          {related.length > 0 && <div className="sw-feed-related">
+            <button type="button" className="sw-feed-toggle" aria-expanded={expanded} aria-controls={id + 'related'}
+              onClick={() => setExpanded(!expanded)}>
+              另 {related.length} 条相关<ChevronRight size={14} aria-hidden />
+            </button>
+            <ul id={id + 'related'} hidden={!expanded}>
+              {related.map(item => <li key={item.key}>
+                {item.onOpen ? <button type="button" onClick={item.onOpen}>{item.title}</button> : <span>{item.title}</span>}
+                {item.meta && <span className="sw-feed-time">{item.meta}</span>}
+              </li>)}
+            </ul>
+          </div>}
+          {actions && <div className="sw-feed-actions" role="group" aria-label="操作">{actions}</div>}
         </div>
       </div>
     </div>
@@ -131,8 +132,14 @@ export function FeedCover({ covers, onOpen }: {
   covers: readonly MediaSource[]
   onOpen?(cover: MediaSource): void
 }) {
-  const [failed, setFailed] = React.useState<readonly string[]>([])
-  const nameOf = ({ media, src }: MediaSource) => media?.key ?? src ?? ''
+  const nameOf = ({ media, src }: MediaSource) => media ? `media:${media.key}` : src ? `src:${src}` : ''
+  const scope = useMediaScope()
+  const versions = JSON.stringify(covers.map(nameOf))
+  const [tried, setTried] = React.useState<{ scope: unknown; versions: string; failed: readonly string[] }>({ scope, versions, failed: [] })
+  // Another login may see what this one could not, and a new version may work. Both get a fresh start.
+  const current = tried.scope === scope && tried.versions === versions
+  if (!current) setTried({ scope, versions, failed: [] })
+  const failed = current ? tried.failed : []
   const usable = covers.filter(cover => nameOf(cover) && !failed.includes(nameOf(cover)))
   const cover = usable[0]
   if (!cover) return null
@@ -140,7 +147,9 @@ export function FeedCover({ covers, onOpen }: {
   const others = usable.length - 1
   return <MediaThumbnail key={name} {...cover} ratio="16/10" accept={isCoverSize}
     onOpen={onOpen && (() => onOpen(cover))}
-    onStatusChange={status => { if (status === 'failed') setFailed(previous => [...previous, name]) }}
+    onStatusChange={status => {
+      if (status === 'failed') setTried(now => now.scope === scope && now.versions === versions ? { ...now, failed: [...now.failed, name] } : now)
+    }}
     overlay={others > 0 && <span className="sw-media-more">
       <span aria-hidden>+{others}</span><span className="sw-feed-hidden">另有 {others} 张图片</span>
     </span>} />
@@ -152,14 +161,15 @@ export interface FeedActionProps {
   /** Makes it a toggle. */
   pressed?: boolean
   onClick?(): void
-  /** Opens in a new tab. */
+  /** Opens in a new tab. Pass addresses the host has checked. */
   href?: string
+  /** Also takes away the address, since a link cannot be disabled. */
   disabled?: boolean
 }
 
 export function FeedAction({ label, icon, pressed, onClick, href, disabled }: FeedActionProps) {
   const content = <><span className="sw-feed-icon" aria-hidden>{icon}</span><span>{label}</span></>
-  return href
+  return href && !disabled
     ? <a className="sw-feed-action" href={href} target="_blank" rel="noreferrer" onClick={onClick}>{content}</a>
     : <button type="button" className="sw-feed-action" aria-pressed={pressed} disabled={disabled} onClick={onClick}>{content}</button>
 }
@@ -184,7 +194,13 @@ export interface FeedStreamProps<T> {
   renderItem(item: T): React.ReactNode
   /** The host owns the cursor, merging and retries. The stream only shows how the next batch is doing. */
   more: FeedMore
-  onLoadMore(): void
+  /**
+   * Called once per batch, by the button and by `autoLoad` alike. The next call follows a change of `more`, `items`
+   * or `queryKey`, or the end of the promise if it returns one.
+   */
+  onLoadMore(): void | Promise<unknown>
+  /** Names the search and filters behind `items`. A change of it starts over, even if the first entries are the same. */
+  queryKey?: string
   /** Asks for the next batch a screen ahead. The button stays for the keyboard and for failures. */
   autoLoad?: boolean
   /** Where to continue after coming back. Applied once, as soon as the entry is there. */
@@ -206,25 +222,42 @@ function scrollerOf(element: Element) {
 const topOf = (scroller: Element | null) => scroller?.getBoundingClientRect().top ?? 0
 
 export function FeedStream<T>({
-  label, items, getKey, renderItem, more, onLoadMore, autoLoad = false, restore, onAnchor,
+  label, items, getKey, renderItem, more, onLoadMore, queryKey, autoLoad = false, restore, onAnchor,
   endMessage = '已显示全部', errorMessage = '没能加载更多，已有内容不受影响', className,
 }: FeedStreamProps<T>) {
   const list = React.useRef<HTMLOListElement>(null)
   const foot = React.useRef<HTMLDivElement>(null)
-  const latest = React.useRef({ onLoadMore, onAnchor })
-  latest.current = { onLoadMore, onAnchor }
   const keys = items.map(getKey)
+  const batch = JSON.stringify([queryKey, keys.length, keys[0], keys[keys.length - 1]])
+
+  /** The batch that was asked for. Hosts may take a moment to report that they are loading. */
+  const asked = React.useRef<string>()
+  function requestMore() {
+    if (more === 'loading' || more === 'end' || asked.current === batch) return
+    asked.current = batch
+    const release = () => { if (asked.current === batch) asked.current = undefined }
+    try {
+      const request = onLoadMore()
+      if (request instanceof Promise) request.then(release, release)
+    } catch (error) {
+      release()
+      throw error
+    }
+  }
+  const latest = React.useRef({ requestMore, onAnchor })
+  latest.current = { requestMore, onAnchor }
 
   /* Appending -------------------------------------------------------------- */
 
   const [news, setNews] = React.useState('')
   // Read before the commit, which may remove the button.
   const heldFocus = !!foot.current?.contains(document.activeElement)
-  const previous = React.useRef({ more, keys })
+  const previous = React.useRef({ more, keys, queryKey })
   React.useLayoutEffect(() => {
     const last = previous.current
-    previous.current = { more, keys }
-    const settled = last.more === 'loading' && more !== 'loading'
+    previous.current = { more, keys, queryKey }
+    if (asked.current !== batch || more !== last.more && more !== 'loading') asked.current = undefined
+    const settled = last.more === 'loading' && more !== 'loading' && last.queryKey === queryKey
     if (more === last.more && keys.length === last.keys.length) return
     const added = settled && more !== 'error' && last.keys.every((key, index) => key === keys[index])
       ? keys.length - last.keys.length : 0
@@ -233,7 +266,9 @@ export function FeedStream<T>({
       : !settled ? '' : [added > 0 && `新增 ${added} 条，共 ${keys.length} 条`, more === 'end' && slotText(endMessage)].filter(Boolean).join('，'))
     // The button moves below the new entries or disappears. Reading goes on at the first of them.
     if (settled && more !== 'error' && heldFocus) {
-      const next = added > 0 ? list.current?.children[last.keys.length]?.querySelector<HTMLElement>('button, a[href]') : undefined
+      const row = added > 0 ? list.current?.children[last.keys.length] : undefined
+      // Its title, rather than whatever comes first in the markup.
+      const next = row?.querySelector<HTMLElement>('[data-feed-title], [data-record-id]') ?? row?.querySelector<HTMLElement>('button:enabled, a[href]')
       if (next) next.focus({ preventScroll: true })
       else if (more === 'end') foot.current?.focus({ preventScroll: true })
     }
@@ -241,15 +276,20 @@ export function FeedStream<T>({
 
   React.useEffect(() => {
     if (!autoLoad || more !== 'idle' || !foot.current || typeof IntersectionObserver === 'undefined') return
+    let live = true
     const observer = new IntersectionObserver(entries => {
-      if (!entries.some(entry => entry.isIntersecting)) return
-      // One request per batch, even if the host takes a moment to report it.
-      observer.disconnect()
-      latest.current.onLoadMore()
+      // A callback may already be on its way when the list moves on.
+      if (!live || !entries.some(entry => entry.isIntersecting)) return
+      stop()
+      latest.current.requestMore()
     }, { root: scrollerOf(foot.current), rootMargin: '0px 0px 100% 0px' })
+    function stop() {
+      live = false
+      observer.disconnect()
+    }
     observer.observe(foot.current)
-    return () => observer.disconnect()
-  }, [autoLoad, more, items.length])
+    return stop
+  }, [autoLoad, more, batch])
 
   /* Place ------------------------------------------------------------------ */
 
@@ -307,8 +347,9 @@ export function FeedStream<T>({
   }, [])
 
   const busy = more === 'loading'
-  return <section className={cn('sw-feed', className)} data-slot="feed-stream" aria-label={label} aria-busy={busy}>
-    <ol ref={list} role="list">
+  return <section className={cn('sw-feed', className)} data-slot="feed-stream" aria-label={label}>
+    {/* Busy is the list alone. Screen readers hold back what is announced inside. */}
+    <ol ref={list} role="list" aria-busy={busy}>
       {items.map((item, index) => <li key={keys[index]}>{renderItem(item)}</li>)}
     </ol>
     <div ref={foot} className="sw-feed-foot" data-more={more} tabIndex={-1}>
@@ -316,7 +357,7 @@ export function FeedStream<T>({
         {more === 'error' && <span>{errorMessage}</span>}
         {/* Stays the same element, so the focus survives loading and failing. */}
         <Button size="sm" variant={more === 'error' ? 'outline' : 'ghost'} aria-disabled={busy || undefined}
-          onClick={() => { if (!busy) onLoadMore() }}>
+          onClick={requestMore}>
           {busy && <Loader2 size={14} aria-hidden />}{busy ? '正在加载…' : more === 'error' ? '重试' : '加载更多'}
         </Button>
       </>}

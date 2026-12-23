@@ -33,14 +33,19 @@ export function MediaCardGrid<T>({
 }
 
 export interface EntitySpec {
+  /** Tells apart figures that share a label, such as one per condition. */
+  id?: string
   label: string
   /** Left out when there is nothing to tell. A measured 0 is a value and stays. */
   value?: string | number | null
   unit?: string
 }
 
-const isKnown = ({ value }: EntitySpec) =>
-  typeof value === 'number' ? Number.isFinite(value) : !!value && !/^[\s\-–—/]*$/.test(value)
+/** The figure with its unit, or null when nothing is known. Use it for details and comparisons too, so that 0 dB reads the same everywhere. */
+export function formatSpec({ value, unit }: EntitySpec): string | null {
+  const known = typeof value === 'number' ? Number.isFinite(value) : !!value && !/^[\s\-–—/]*$/.test(value)
+  return known ? String(value) + (unit ? ` ${unit}` : '') : null
+}
 
 export interface VisualEntityCardProps {
   title: string
@@ -78,7 +83,8 @@ export function VisualEntityCard({
   const id = React.useId()
   const { opener, onClick } = useCardOpen(onOpen)
   const Heading = `h${headingLevel}` as 'h3'
-  const known = specs.filter(isKnown).slice(0, 3)
+  const known = specs.map((spec, index) => ({ key: spec.id ?? `${index} ${spec.label}`, label: spec.label, text: formatSpec(spec) }))
+    .filter(spec => spec.text !== null).slice(0, 3)
 
   return <article className={cn('sw-entity', className)} data-slot="visual-entity-card" aria-labelledby={id}
     data-appearance={appearance ?? inherited} data-active={active || undefined} data-selected={selected || undefined}
@@ -101,8 +107,8 @@ export function VisualEntityCard({
         {code && !title.includes(code) && <code translate="no">{code}</code>}{status}
       </div>}
       {known.length > 0 && <dl className="sw-entity-specs">
-        {known.map(({ label, value, unit }) => <div key={label}>
-          <dt>{label}</dt><dd>{value}{unit && ` ${unit}`}</dd>
+        {known.map(({ key, label, text }) => <div key={key}>
+          <dt>{label}</dt><dd>{text}</dd>
         </div>)}
       </dl>}
     </div>

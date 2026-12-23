@@ -5,10 +5,11 @@ import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
-  avatarHue, avatarInitial, createMediaCache, distinctSummary, FeedAction, FeedCard, FeedCover, FeedStream, HighlightTerms,
-  isCoverSize, MediaCacheProvider, MediaCardGrid, MediaThumbnail, QuickFilterStrip, SourceAvatar, VisualEntityCard,
+  distinctSummary, FeedAction, FeedCard, FeedCover, FeedStream, formatSpec, HighlightTerms,
+  isCoverSize, MediaCacheProvider, MediaCardGrid, MediaThumbnail, QuickFilterStrip, settleQuickFilters, SourceAvatar, VisualEntityCard,
   type FeedCardProps, type FeedStreamProps, type MediaRef, type QuickFilterGroup,
 } from '../src/media'
+import { avatarHue, avatarInitial, createMediaCache } from '../src/media-primitives'
 import { CollectionView, type CollectionFilterValues } from '../src/records'
 
 const css = readFileSync(resolve(__dirname, '../src/media-feed.css'), 'utf8')
@@ -48,6 +49,16 @@ function controlled(key: string, bytes = 10) {
   })
   const media: MediaRef = { key, alt: `图 ${key}`, resolve: fetch }
   return { media, fetch, aborted: () => signal.aborted, done: () => done(new Blob(['x'.repeat(bytes)])), fail: () => fail(new Error('拒绝访问')) }
+}
+
+/** Relative luminance of an HSL colour. */
+function luminance(h: number, s: number, l: number) {
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12
+    const value = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))
+    return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+  }
+  return .2126 * channel(0) + .7152 * channel(8) + .0722 * channel(4)
 }
 
 function stubObserver() {
@@ -241,14 +252,6 @@ it('falls back to a steady initial, and fits square and wide marks', () => {
 })
 
 it('keeps every initial readable in both themes', () => {
-  const luminance = (h: number, s: number, l: number) => {
-    const channel = (n: number) => {
-      const k = (n + h / 30) % 12
-      const value = l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))
-      return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
-    }
-    return .2126 * channel(0) + .7152 * channel(8) + .0722 * channel(4)
-  }
   const shades = [...css.matchAll(/hsl\(var\(--sw-avatar-hue\) (\d+)% (\d+)%\)/g)].map(([, s, l]) => [Number(s) / 100, Number(l) / 100] as const)
   expect(shades).toHaveLength(4)
   const hues = new Set(Array.from({ length: 400 }, (_, index) => avatarHue('公司' + index)))
@@ -376,7 +379,10 @@ it('appends in place, announces it, and goes on reading at the first new entry',
   rerender(stream(2, { onLoadMore, more: 'loading' }))
   expect(document.activeElement).toBe(button)
   expect(button.textContent).toBe('正在加载…')
-  expect(screen.getByRole('region', { name: '动态' }).getAttribute('aria-busy')).toBe('true')
+  expect(screen.getByRole('list').getAttribute('aria-busy')).toBe('true')
+  // What is announced from inside a busy element may be held back.
+  expect(screen.getByRole('status').textContent).toBe('正在加载更多')
+  expect(screen.getByRole('status').closest('[aria-busy]')).toBeNull()
   fireEvent.click(button)
   expect(onLoadMore).toHaveBeenCalledTimes(1)
 
@@ -427,6 +433,83 @@ it('asks once per batch when loading by itself', () => {
   rerender(stream(4, { onLoadMore, autoLoad: true }))
   reach()
   expect(onLoadMore).toHaveBeenCalledTimes(2)
+})
+
+it('asks once per batch, whether by itself or by the button', async () => {
+  const { reach } = stubObserver()
+  const onLoadMore = vi.fn()
+  const press = (name = '加载更多') => fireEvent.click(screen.getByRole('button', { name }))
+  const view = (count: number, props: Partial<FeedStreamProps<number>> = {}) => stream(count, { onLoadMore, autoLoad: true, ...props })
+  const { rerender } = render(view(2))
+  press()
+  press()
+  reach()
+  // The host has not reported anything yet.
+  rerender(view(2))
+  reach()
+  press()
+  expect(onLoadMore).toHaveBeenCalledTimes(1)
+  rerender(view(2, { more: 'loading' }))
+  rerender(view(2, { more: 'error' }))
+  press('重试')
+  press('重试')
+  expect(onLoadMore).toHaveBeenCalledTimes(2)
+  rerender(view(4))
+  reach()
+  press()
+  expect(onLoadMore).toHaveBeenCalledTimes(3)
+  // Another query may begin with the very same entries.
+  rerender(view(4, { queryKey: '成像' }))
+  press()
+  expect(onLoadMore).toHaveBeenCalledTimes(4)
+  cleanup()
+
+  // A promise that ends without a change gives the button back.
+  let settle!: () => void
+  const slow = vi.fn(() => new Promise<void>(done => { settle = done }))
+  render(stream(2, { onLoadMore: slow }))
+  press()
+  press()
+  expect(slow).toHaveBeenCalledTimes(1)
+  settle()
+  await flush()
+  press()
+  expect(slow).toHaveBeenCalledTimes(2)
+})
+
+it('ignores a notice of the observer that arrives after the list moved on', () => {
+  const { observers } = stubObserver()
+  const onLoadMore = vi.fn()
+  const { rerender } = render(stream(2, { onLoadMore, autoLoad: true }))
+  const late = observers[0]!.callback
+  rerender(stream(4, { onLoadMore, autoLoad: true }))
+  late([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
+  expect(onLoadMore).not.toHaveBeenCalled()
+})
+
+it('goes on at the title of a new entry, past what comes before it', () => {
+  const view = (count: number, more: FeedStreamProps<number>['more']) => stream(count, { more,
+    renderItem: item => card({ title: `第 ${item} 条`, avatar: <button type="button" disabled={item === 3}>关注</button> }) })
+  const { rerender } = render(view(2, 'idle'))
+  screen.getByRole('button', { name: '加载更多' }).focus()
+  rerender(view(2, 'loading'))
+  rerender(view(4, 'idle'))
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: '第 3 条' }))
+})
+
+it('leaves nothing to follow in a disabled link', () => {
+  const onClick = vi.fn()
+  const onOpen = vi.fn()
+  render(card({ onOpen, actions: <FeedAction label="原文" icon="*" href="/story" disabled onClick={onClick} /> }))
+  expect(screen.queryByRole('link')).toBeNull()
+  const action = screen.getByRole<HTMLButtonElement>('button', { name: '原文' })
+  expect(action.disabled).toBe(true)
+  expect(action.closest('[href]')).toBeNull()
+  fireEvent.click(action)
+  fireEvent.click(screen.getByText('原文'))
+  expect(onClick).not.toHaveBeenCalled()
+  // Nor does the card open in its place.
+  expect(onOpen).not.toHaveBeenCalled()
 })
 
 it('reports the entry at the top and returns to it', async () => {
@@ -499,6 +582,18 @@ it('shows up to three known figures, and selects without opening', () => {
   expect(screen.getByRole('article').dataset.appearance).toBe('outlined')
 })
 
+it('reads a figure the same everywhere, keeps a 0, and tells equal labels apart', () => {
+  expect([{ value: 0, unit: 'dB' }, { value: '0', unit: 'dB' }, { value: 16 }, { value: '±0.2', unit: 'dB' }, { value: -3, unit: '' }]
+    .map(spec => formatSpec({ label: '', ...spec }))).toEqual(['0 dB', '0 dB', '16', '±0.2 dB', '-3'])
+  expect([null, undefined, '', ' ', '—', '- / -', NaN, Infinity].map(value => formatSpec({ label: '', value, unit: 'dB' })))
+    .toEqual(Array(8).fill(null))
+  const warn = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { container } = render(<VisualEntityCard title="声级计" onOpen={() => {}} specs={[
+    { id: 'low', label: '误差', value: 0, unit: 'dB' }, { id: 'high', label: '误差', value: .3, unit: 'dB' }, { label: '误差', value: 1 }]} />)
+  expect([...container.querySelectorAll('dd')].map(entry => entry.textContent)).toEqual(['0 dB', '0.3 dB', '1'])
+  expect(warn).not.toHaveBeenCalled()
+})
+
 const groups: QuickFilterGroup[] = [
   { key: 'kind', label: '类型', selection: 'many', options: [{ value: 'new', label: '新品', count: 1200 }, { value: 'bid', label: '招标', count: 0, disabled: true }] },
   { key: 'channel', label: '渠道', selection: 'one', options: [{ value: 'site', label: '官网' }, { value: 'post', label: '公众号' }] },
@@ -550,6 +645,58 @@ it('shares its values with the filters of the collection', () => {
   fireEvent.click(screen.getByRole('button', { name: '重置' }))
   expect(strip.getByRole('button', { name: /新品/ }).getAttribute('aria-pressed')).toBe('false')
   expect(screen.getByText('乙')).toBeTruthy()
+})
+
+it('follows one rule for a single choice, whichever control was used', () => {
+  const settle = (previous: CollectionFilterValues, next: CollectionFilterValues) => settleQuickFilters(groups, previous, next)
+  expect(settle({ channel: ['site'] }, { channel: ['site', 'post'], kind: ['new', 'bid'], company: ['a', 'b'] }))
+    .toEqual({ channel: ['post'], kind: ['new', 'bid'], company: ['a', 'b'] })
+  // Facets may list the new choice first.
+  expect(settle({ channel: ['site'] }, { channel: ['post', 'site'] })).toEqual({ channel: ['post'] })
+  expect(settle({}, { channel: ['site', 'post'] })).toEqual({ channel: ['post'] })
+  expect(settle({ channel: ['site'] }, { channel: [] })).toEqual({ channel: [] })
+  expect(settle({ channel: ['site'] }, {})).toEqual({})
+
+  function Host() {
+    const [value, setValue] = React.useState<CollectionFilterValues>({})
+    const change = (next: CollectionFilterValues) => setValue(current => settleQuickFilters(groups, current, next))
+    return <CollectionView label="动态" items={[{ id: '1', name: '甲', channel: 'site' }]} getItemId={item => item.id}
+      columns={[{ key: 'name', label: '名称' }]} filters={[{ key: 'channel', label: '渠道', options: groups[1]!.options.map(({ value: key, label }) => ({ value: key, label })) }]}
+      filterValues={value} onFilterValuesChange={change} contextBar={<QuickFilterStrip groups={groups} value={value} onChange={change} />} />
+  }
+  render(<Host />)
+  const strip = within(screen.getByRole('group', { name: '快捷筛选' }))
+  const pressed = () => strip.getAllByRole('button', { pressed: true, hidden: true }).map(button => button.textContent)
+  fireEvent.click(screen.getByRole('button', { name: '渠道' }))
+  fireEvent.click(screen.getByRole('option', { name: /官网/ }))
+  expect(pressed()).toEqual(['官网'])
+  fireEvent.click(screen.getByRole('option', { name: /公众号/ }))
+  expect(pressed()).toEqual(['公众号'])
+  expect(screen.getAllByRole('option', { checked: true })).toHaveLength(1)
+  fireEvent.click(strip.getByRole('button', { name: '官网', hidden: true }))
+  expect(pressed()).toEqual(['官网'])
+  expect(screen.getByTitle('渠道：官网')).toBeTruthy()
+  fireEvent.click(strip.getByRole('button', { name: '官网', hidden: true }))
+  expect(strip.queryAllByRole('button', { pressed: true, hidden: true })).toHaveLength(0)
+})
+
+it('keeps a choice without hits readable in both themes', () => {
+  // Nothing fades the words or the count. Only the icon and the outline step back.
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => /:disabled/.test(selector!))
+  expect(rules.length).toBeGreaterThan(1)
+  for (const [, selector, body] of rules) if (/opacity|filter/.test(body!)) expect(selector).toMatch(/icon\s*$/)
+  expect(css).toMatch(/\.sw-quick-choice:disabled \{[^}]*color: var\(--sw-muted-text\)/)
+  expect(css).toMatch(/\.sw-quick-count \{[^}]*color: var\(--sw-muted-text\)/)
+
+  const lab = readFileSync(resolve(__dirname, '../lab/lab.css'), 'utf8')
+  const token = (theme: RegExp, name: string) => {
+    const value = lab.match(theme)![1]!.match(new RegExp(`${name}: hsl\\((\\d+) (\\d+)% (\\d+)%\\)`))!
+    return luminance(Number(value[1]), Number(value[2]) / 100, Number(value[3]) / 100)
+  }
+  for (const theme of [/\.sw-lab-root \{([^}]*)\}/, /\.sw-lab-root\[data-theme="dark"\] \{([^}]*)\}/]) {
+    const [dark, light] = [token(theme, '--sw-muted-text'), token(theme, '--sw-muted-surface')].sort((a, b) => a - b)
+    expect((light! + .05) / (dark! + .05)).toBeGreaterThanOrEqual(4.5)
+  }
 })
 
 /* -------------------------------------------------------------------------- */

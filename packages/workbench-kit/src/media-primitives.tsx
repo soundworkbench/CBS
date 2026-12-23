@@ -22,6 +22,7 @@ export interface MediaSource {
 }
 
 interface MediaEntry {
+  key: string
   users: number
   bytes: number
   url?: string
@@ -30,83 +31,109 @@ interface MediaEntry {
   ready: Promise<string>
 }
 
+/** One user's hold on an image. */
+export interface MediaLease {
+  ready: Promise<string>
+  release(): void
+  /** The browser could not decode it. The next one to ask gets a new request, and the address goes with its last user. */
+  discard(): void
+}
+
 export interface MediaCache {
   /** The address of an image that is already here, so a remounted card paints without a gap. */
   peek(key: string): string | undefined
   /** Requests are shared by key. Releasing the last user aborts a pending one. */
-  acquire(media: MediaRef): { ready: Promise<string>; release(): void }
+  acquire(media: MediaRef): MediaLease
   clear(): void
 }
 
-/** `idleBytes` limits what stays in memory once nothing on the page shows it. */
-export function createMediaCache(idleBytes = 0): MediaCache {
-  // A released entry moves to the end, so the first idle one is the least recently used.
-  const entries = new Map<string, MediaEntry>()
+const aborted = () => new DOMException('Media request was released', 'AbortError')
 
-  function drop(key: string, entry: MediaEntry) {
+/** `idleBytes` and `idleEntries` limit what stays in memory once nothing on the page shows it. */
+export function createMediaCache(idleBytes = 0, idleEntries = 200): MediaCache {
+  // What can be handed out. A released entry moves to the end, so the first idle one is the least recently used.
+  const entries = new Map<string, MediaEntry>()
+  // Also holds images that failed to decode and are still in use.
+  const held = new Set<MediaEntry>()
+
+  const reusable = (entry: MediaEntry) => entries.get(entry.key) === entry
+
+  function drop(entry: MediaEntry) {
     if (entry.dropped) return
     entry.dropped = true
-    if (entries.get(key) === entry) entries.delete(key)
+    held.delete(entry)
+    if (reusable(entry)) entries.delete(entry.key)
     entry.controller.abort()
     if (entry.url) URL.revokeObjectURL(entry.url)
   }
 
   function trim() {
-    const idle = [...entries].filter(([, entry]) => !entry.users)
-    let bytes = idle.reduce((sum, [, entry]) => sum + entry.bytes, 0)
-    for (const [key, entry] of idle) {
-      if (bytes <= idleBytes) return
+    const idle = [...entries.values()].filter(entry => !entry.users)
+    let bytes = idle.reduce((sum, entry) => sum + entry.bytes, 0)
+    let count = idle.length
+    for (const entry of idle) {
+      if (bytes <= idleBytes && count <= idleEntries) return
       bytes -= entry.bytes
-      drop(key, entry)
+      count--
+      drop(entry)
     }
   }
 
   function load(media: MediaRef) {
-    const { key } = media
     const controller = new AbortController()
-    const entry: MediaEntry = { users: 0, bytes: 0, controller, ready: Promise.resolve('') }
-    entries.set(key, entry)
-    entry.ready = Promise.resolve().then(() => media.resolve(controller.signal)).then(blob => {
-      if (entry.dropped) throw new DOMException('Media request was released', 'AbortError')
+    const entry: MediaEntry = { key: media.key, users: 0, bytes: 0, controller, ready: Promise.resolve('') }
+    entries.set(entry.key, entry)
+    held.add(entry)
+    entry.ready = Promise.resolve().then(() => {
+      // Let go before the request went out.
+      if (entry.dropped) throw aborted()
+      return media.resolve(controller.signal)
+    }).then(blob => {
+      if (entry.dropped) throw aborted()
+      if (!blob.size) throw new Error('Media response was empty')
       entry.bytes = blob.size
       return entry.url = URL.createObjectURL(blob)
     })
     // A failure is not kept. The next card that asks for it tries again.
-    entry.ready.catch(() => drop(key, entry))
+    entry.ready.catch(() => drop(entry))
     return entry
   }
 
   return {
     peek: key => entries.get(key)?.url,
     acquire(media) {
-      const { key } = media
-      const entry = entries.get(key) ?? load(media)
+      const entry = entries.get(media.key) ?? load(media)
       entry.users++
-      let held = true
+      let holding = true
       return {
         ready: entry.ready,
+        discard() { if (holding && reusable(entry)) entries.delete(entry.key) },
         release() {
-          if (!held) return
-          held = false
+          if (!holding) return
+          holding = false
           entry.users--
           if (entry.users || entry.dropped) return
-          if (!entry.url) return drop(key, entry)
-          entries.delete(key)
-          entries.set(key, entry)
+          if (!entry.url || !reusable(entry)) return drop(entry)
+          entries.delete(entry.key)
+          entries.set(entry.key, entry)
           trim()
         },
       }
     },
-    clear() { for (const [key, entry] of [...entries]) drop(key, entry) },
+    clear() { for (const entry of [...held]) drop(entry) },
   }
 }
 
-// Holds nothing beyond the images on the page, so none outlives the login that fetched it.
-const MediaCacheContext = React.createContext(createMediaCache())
+const MediaCacheContext = React.createContext<MediaCache | null>(null)
+
+/** Identifies the access rules images are loaded under. Another login has another one. */
+export const useMediaScope = () => React.useContext(MediaCacheContext)
 
 /**
- * Keeps images for the rest of a session. Name the login and its role in `session`: another one starts
- * with an empty cache. Give applications with separate access rules a provider each.
+ * Keeps images for the rest of a session. Name the tenant, the login and its role or permission version in
+ * `session`, never a credential: another one starts with an empty cache, and images on display are taken down
+ * at once. Give applications with separate access rules a provider each. Without a provider an image is held by
+ * its own component only, which cannot tell when the login changes.
  */
 export function MediaCacheProvider({ session, idleBytes = 32 * 1024 * 1024, children }: React.PropsWithChildren<{
   session: string
@@ -119,50 +146,108 @@ export function MediaCacheProvider({ session, idleBytes = 32 * 1024 * 1024, chil
 
 export type MediaStatus = 'none' | 'loading' | 'ready' | 'failed'
 
-/** The address to show. Waits for `near`, and falls back to `failed` when the host cannot supply the image. */
-function useMediaUrl({ media, src }: MediaSource, near: boolean) {
-  const cache = React.useContext(MediaCacheContext)
+/** What is known about one image, from the moment a component turns to it until it turns to another. */
+interface Showing {
+  cache: MediaCache
+  source: string
+  /** Differs each time, also when a component comes back to an image it has shown before. */
+  turn: number
+  url?: string
+  failed?: boolean
+  /** The address that was decoded, and its size. */
+  painted?: MediaSize & { url: string }
+}
+
+let turns = 0
+
+function useMedia({ media, src }: MediaSource, near: boolean, accept?: (size: MediaSize) => boolean) {
+  const shared = useMediaScope()
+  const [own] = React.useState(createMediaCache)
+  const cache = shared ?? own
   const key = media?.key
-  const source = key ?? src
+  const source = key !== undefined ? `media:${key}` : src ? `src:${src}` : ''
+
+  const [stored, setShowing] = React.useState<Showing>(() => ({ cache, source, turn: ++turns }))
+  let showing = stored
+  if (stored.cache !== cache || stored.source !== source) {
+    // Set while rendering: nothing of the previous image or login reaches the page again.
+    showing = { cache, source, turn: ++turns }
+    setShowing(showing)
+  }
+  const { turn } = showing
+  /** Answers that belong to an earlier turn are ignored. */
+  const update = (change: Partial<Showing>) =>
+    setShowing(current => current.turn === turn ? { ...current, ...change } : current)
+
   const latest = React.useRef(media)
   latest.current = media
-  const [loaded, setLoaded] = React.useState<{ source?: string; url?: string; failed?: boolean }>({})
-
+  const lease = React.useRef<{ turn: number; url?: string; hold: MediaLease }>()
   React.useEffect(() => {
     if (key === undefined || !near) return
     let current = true
-    const { ready, release } = cache.acquire(latest.current!)
-    ready.then(url => { if (current) setLoaded({ source: key, url }) },
-      () => { if (current) setLoaded({ source: key, failed: true }) })
+    const hold = cache.acquire(latest.current!)
+    const mine: NonNullable<typeof lease.current> = lease.current = { turn, hold }
+    hold.ready.then(url => {
+      mine.url = url
+      if (current) update({ url, failed: false })
+    }, () => { if (current) update({ url: undefined, failed: true }) })
     return () => {
       current = false
-      release()
+      if (lease.current === mine) lease.current = undefined
+      hold.release()
+      // The address may be gone by now. One that is not is found in the cache.
+      update({ url: undefined })
     }
-  }, [cache, key, near])
+  }, [cache, key, near, turn])
 
-  const own = loaded.source === source ? loaded : {}
+  const url = showing.failed || !source ? undefined
+    : key === undefined ? src : showing.url ?? (near ? cache.peek(key) : undefined)
+  const painted = url !== undefined && showing.painted?.url === url ? showing.painted : undefined
+  const status: MediaStatus = !source ? 'none' : showing.failed ? 'failed' : painted ? 'ready' : 'loading'
+
+  function fail(decoded: boolean) {
+    if (key !== undefined) {
+      const mine = lease.current
+      // About an address that has been replaced since. The current request goes on.
+      if (mine?.turn !== turn || mine.url !== url) return
+      // An image that is merely unsuitable here may do elsewhere.
+      if (!decoded) mine.hold.discard()
+      mine.hold.release()
+    }
+    update({ url: undefined, failed: true })
+  }
   return {
-    source,
-    url: key === undefined ? src : own.url ?? (near ? cache.peek(key) : undefined),
-    failed: !!own.failed,
-    /** The browser could not decode it, or the host does not accept what arrived. */
-    reject: () => setLoaded({ source, failed: true }),
+    turn, status, painted,
+    image: url === undefined ? undefined : {
+      // A new element per turn, so a late event of the previous one has nowhere to arrive.
+      key: `${turn} ${url}`,
+      src: url,
+      onError: () => fail(false),
+      onLoad({ currentTarget: { naturalWidth: width, naturalHeight: height } }: React.SyntheticEvent<HTMLImageElement>) {
+        if (accept && !accept({ width, height })) fail(true)
+        else update({ painted: { url, width, height } })
+      },
+    },
   }
 }
 
-/** Turns true shortly before the element scrolls into view, and stays so. */
-function useNear(target: React.RefObject<Element | null>, eager: boolean) {
-  const [near, setNear] = React.useState(eager)
-  React.useEffect(() => {
-    if (near) return
-    if (eager || !target.current || typeof IntersectionObserver === 'undefined') return setNear(true)
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) setNear(true)
+/** Turns true shortly before the element scrolls into view, and stays so. Pass the second value as its `ref`. */
+function useNear(eager: boolean) {
+  const [seen, setSeen] = React.useState(eager)
+  const near = seen || eager
+  const observer = React.useRef<IntersectionObserver>()
+  // Follows the element itself, which comes and goes with the image.
+  const ref = React.useCallback((element: Element | null) => {
+    observer.current?.disconnect()
+    observer.current = undefined
+    if (!element || near) return
+    if (typeof IntersectionObserver === 'undefined') return setSeen(true)
+    observer.current = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setSeen(true)
     }, { rootMargin: '320px' })
-    observer.observe(target.current)
-    return () => observer.disconnect()
-  }, [near, eager])
-  return near
+    observer.current.observe(element)
+  }, [near])
+  return [near, ref] as const
 }
 
 export interface MediaSize {
@@ -202,15 +287,12 @@ export function MediaThumbnail({
   media, src, alt = media?.alt ?? '', ratio = '4/3', fit = 'cover', fallback = 'collapse', placeholder,
   priority = 'lazy', accept, onOpen, openLabel, onStatusChange, overlay, className,
 }: MediaThumbnailProps) {
-  const root = React.useRef<HTMLDivElement>(null)
-  const near = useNear(root, priority === 'eager')
-  const { source, url, failed, reject } = useMediaUrl({ media, src }, near)
-  const [painted, setPainted] = React.useState<string>()
-  const status: MediaStatus = !source ? 'none' : failed ? 'failed' : url && painted === url ? 'ready' : 'loading'
+  const [near, root] = useNear(priority === 'eager')
+  const { turn, status, image } = useMedia({ media, src }, near, accept)
 
   const report = React.useRef(onStatusChange)
   report.current = onStatusChange
-  React.useEffect(() => { report.current?.(status) }, [status, source])
+  React.useEffect(() => { report.current?.(status) }, [status, turn])
 
   const missing = status === 'none' || status === 'failed'
   if (missing && fallback === 'collapse') return null
@@ -218,12 +300,7 @@ export function MediaThumbnail({
   return <div ref={root} className={cn('sw-media', className)} data-slot="media-thumbnail" data-ratio={ratio} data-fit={fit}
     data-status={status}>
     {missing ? placeholder ?? <span className="sw-media-none"><ImageOff size={20} strokeWidth={1.5} aria-hidden />暂无图片</span>
-      : url && <img key={url} src={url} alt={alt} loading={priority} decoding="async" draggable={false}
-        onError={reject}
-        onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
-          if (accept && !accept({ width, height })) reject()
-          else setPainted(url)
-        }} />}
+      : image && <img {...image} key={image.key} alt={alt} loading={priority} decoding="async" draggable={false} />}
     {status === 'ready' && overlay}
     {status === 'ready' && onOpen && <button type="button" className="sw-media-zoom" onClick={onOpen}
       aria-label={openLabel ?? (alt ? `放大查看：${alt}` : '放大查看')} title="放大查看">
@@ -278,21 +355,17 @@ export function SourceAvatar({
 }: SourceAvatarProps) {
   const adjacent = React.useContext(AdjacentText)
   const silent = decorative ?? (!!adjacent && adjacent.trim() === name.trim())
-  const root = React.useRef<HTMLSpanElement>(null)
-  const near = useNear(root, false)
-  const { source, url, failed, reject } = useMediaUrl({ media, src }, near)
-  const [painted, setPainted] = React.useState<{ url: string; wide: boolean }>()
-  const ready = !!url && !failed && painted?.url === url
-  const initial = !source || failed
+  const [near, root] = useNear(false)
+  const { status, image, painted } = useMedia({ media, src }, near)
+  const initial = status === 'none' || status === 'failed'
+  const wide = !!painted && Math.abs(Math.log(painted.width / painted.height)) > .25
 
   return <span ref={root} className={cn('sw-avatar', className)} data-slot="source-avatar" data-size={size}
-    data-status={initial ? 'initial' : ready ? 'ready' : 'loading'}
-    data-fit={fit !== 'auto' ? fit : painted?.wide ? 'contain' : 'cover'}
+    data-status={initial ? 'initial' : status}
+    data-fit={fit !== 'auto' ? fit : wide ? 'contain' : 'cover'}
     style={initial ? { '--sw-avatar-hue': avatarHue(name) } as React.CSSProperties : undefined}
     {...(silent ? { 'aria-hidden': true } : { role: 'img', 'aria-label': name })}>
     {initial ? fallback ?? avatarInitial(name)
-      : url && <img key={url} src={url} alt="" loading="lazy" decoding="async" draggable={false} onError={reject}
-        onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) =>
-          setPainted({ url, wide: Math.abs(Math.log(naturalWidth / naturalHeight)) > .25 })} />}
+      : image && <img {...image} key={image.key} alt="" loading="lazy" decoding="async" draggable={false} />}
   </span>
 }

@@ -38,6 +38,23 @@ export interface QuickFilterStripProps {
   className?: string
 }
 
+/**
+ * The filters of the toolbar add to what is chosen. In a group that takes one, the choice just made replaces the
+ * former. Pass every change through it, from the toolbar and from the strip, so that both follow one rule.
+ */
+export function settleQuickFilters(
+  groups: readonly QuickFilterGroup[], previous: CollectionFilterValues, next: CollectionFilterValues,
+): CollectionFilterValues {
+  const settled = { ...next }
+  for (const { key, selection } of groups) {
+    const chosen = next[key] ?? []
+    if (selection === 'many' || chosen.length < 2) continue
+    const added = chosen.filter(option => !previous[key]?.includes(option))
+    settled[key] = [(added.length ? added : chosen).at(-1)!]
+  }
+  return settled
+}
+
 /** Puts frequent conditions one press away, and one more press takes them back. */
 export function QuickFilterStrip({
   label = '快捷筛选', groups, value, onChange, onReset, resetLabel = '清除', overflow, className,
@@ -45,11 +62,10 @@ export function QuickFilterStrip({
   const root = React.useRef<HTMLDivElement>(null)
   const active = groups.some(({ key }) => value[key]?.length)
 
-  function toggle({ key, selection }: QuickFilterGroup, option: string) {
+  function toggle(key: string, option: string) {
     const { [key]: chosen = [], ...others } = value
-    const next = chosen.includes(option) ? chosen.filter(entry => entry !== option)
-      : selection === 'one' ? [option] : [...chosen, option]
-    onChange(next.length ? { ...others, [key]: next } : others)
+    const next = chosen.includes(option) ? chosen.filter(entry => entry !== option) : [...chosen, option]
+    onChange(next.length ? settleQuickFilters(groups, value, { ...others, [key]: next }) : others)
   }
 
   return <div ref={root} className={cn('sw-quick', className)} data-slot="quick-filter-strip" role="group" aria-label={label}>
@@ -57,7 +73,7 @@ export function QuickFilterStrip({
       {group.options.map(option => {
         const pressed = !!value[group.key]?.includes(option.value)
         return <button key={option.value} type="button" className="sw-quick-choice" aria-pressed={pressed}
-          disabled={option.disabled && !pressed} onClick={() => toggle(group, option.value)}>
+          disabled={option.disabled && !pressed} onClick={() => toggle(group.key, option.value)}>
           {option.icon && <span className="sw-quick-icon" aria-hidden>{option.icon}</span>}
           {option.label}
           {option.count !== undefined && <span className="sw-quick-count">{option.count.toLocaleString('zh-CN')}</span>}
@@ -67,7 +83,7 @@ export function QuickFilterStrip({
     {onReset && active && <Button size="sm" variant="ghost" onClick={() => {
       onReset()
       // The button goes away with the conditions.
-      root.current?.querySelector('button')?.focus()
+      root.current?.querySelector<HTMLElement>('button:enabled')?.focus()
     }}>{resetLabel}</Button>}
     {overflow}
   </div>
