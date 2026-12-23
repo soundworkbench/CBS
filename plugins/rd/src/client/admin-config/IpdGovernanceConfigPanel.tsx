@@ -11,6 +11,7 @@ import type {
 } from '../../shared/ipd/types';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
+import { ReviewRolePolicyConfigSection } from './ReviewRolePolicyConfigSection';
 
 export interface IpdGovernanceConfigPanelProps {
   aiPolicy: IpdAiPrereviewPolicy;
@@ -485,6 +486,8 @@ export function IpdGovernanceConfigPanel({
           </Table>
         </div>
       </section>
+
+      <ReviewRolePolicyConfigSection busy={busy} />
     </div>
   );
 }

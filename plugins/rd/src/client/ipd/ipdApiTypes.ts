@@ -4,6 +4,36 @@ import type {
   IpdNodeDeliverable, IpdPreReviewVerdict, IpdPreReviewCriterion, IpdNodeComment, IpdTrDecision,
   IpdTrGateVerdict, IpdFeishuDispatchKind,
 } from './ipdClientTypes';
+import type {
+  IpdFormalReviewOverallDecision,
+  IpdFormalReviewStepStatus,
+  IpdPresetRoleReviewers,
+  IpdProjectTeamMember,
+  IpdProjectTeamResponse,
+  IpdProjectTeamRoleGroup,
+  IpdReviewRoleDef,
+  IpdReviewRolePolicy,
+  IpdReviewTodoItem,
+  IpdRoleAssessment,
+  IpdRoleAssessmentDecision,
+  IpdRoleReviewerRef,
+} from '../../shared/ipd/reviewRoles';
+import type { ReviewNodeKey } from '../../shared/ai-prereview/index';
+
+export type {
+  IpdFormalReviewOverallDecision,
+  IpdFormalReviewStepStatus,
+  IpdPresetRoleReviewers,
+  IpdProjectTeamMember,
+  IpdProjectTeamResponse,
+  IpdProjectTeamRoleGroup,
+  IpdReviewRoleDef,
+  IpdReviewRolePolicy,
+  IpdReviewTodoItem,
+  IpdRoleAssessment,
+  IpdRoleAssessmentDecision,
+  IpdRoleReviewerRef,
+};
 
 // ==================== Request & Response DTOs (Track A .strict() aligned) ====================
 
@@ -236,6 +266,28 @@ export interface SaveDeliverableContentResult {
   eventEmitted: boolean;
 }
 
+// ==================== Project Team & Review Role Policy ====================
+
+export interface SaveProjectTeamMemberInput {
+  roleKey: string;
+  roleName?: string;
+  userId?: string | null;
+  memberId?: string | null;
+  displayName: string;
+  sortOrder?: number;
+}
+
+export interface SaveProjectTeamInput {
+  projectId: string;
+  members: SaveProjectTeamMemberInput[];
+}
+
+export interface SaveReviewRolePolicyInput {
+  roles: IpdReviewRoleDef[];
+  nodePolicies: Record<ReviewNodeKey, string[]>;
+  expectedVersion?: number;
+}
+
 // ==================== Formal Review 5-Step Loop ====================
 
 export type FormalReviewVerdict = 'pass' | 'conditional' | 'fail' | 'na';
@@ -247,11 +299,26 @@ export interface FormalReviewAssignmentInput {
   reviewerUserIds: string[];
 }
 
+export interface StartFormalReviewRoleAssessmentInput {
+  roleKey: string;
+  roleName?: string;
+  reviewerIds?: string[];
+  reviewers?: Array<{
+    userId?: string | null;
+    memberId?: string | null;
+    displayName?: string;
+  }>;
+  decision: IpdRoleAssessmentDecision;
+}
+
 export interface StartFormalReviewInput {
   projectId: string;
   nodeKey: string;
   expectedLockVersion: number;
-  assignments: FormalReviewAssignmentInput[];
+  assignments?: FormalReviewAssignmentInput[];
+  roleAssessments?: StartFormalReviewRoleAssessmentInput[];
+  overallDecision?: IpdFormalReviewOverallDecision;
+  reviewTodos?: string | IpdReviewTodoItem[];
 }
 
 export interface FormalReviewNotificationsReceipt {
@@ -290,13 +357,23 @@ export interface FormalReviewSnapshot {
   deliverables: FormalReviewSnapshotDeliverable[];
   criteria: FormalReviewSnapshotCriterion[];
   threshold: number;
+  roleAssessments?: IpdRoleAssessment[];
+  overallDecision?: IpdFormalReviewOverallDecision;
+  reviewTodos?: IpdReviewTodoItem[];
+  reviewStepStatus?: IpdFormalReviewStepStatus;
 }
 
 export interface StartFormalReviewResult {
   roundNo: number;
   roundId: string;
+  status?: 'pending' | 'returned';
   nodeLockVersion: number;
   snapshot: FormalReviewSnapshot;
+  report?: unknown;
+  overallDecision?: IpdFormalReviewOverallDecision;
+  reviewStepStatus?: IpdFormalReviewStepStatus;
+  roleAssessments?: IpdRoleAssessment[];
+  reviewTodos?: IpdReviewTodoItem[];
   notifications: FormalReviewNotificationsReceipt;
 }
 
@@ -310,10 +387,15 @@ export interface FormalReviewReportElement {
 
 export interface FormalReviewReport {
   passed: boolean;
-  threshold: number;
-  vetoFailures: number;
-  regularFailures: number;
-  elements: FormalReviewReportElement[];
+  threshold?: number;
+  vetoFailures?: number;
+  regularFailures?: number;
+  elements?: FormalReviewReportElement[];
+  overallDecision?: IpdFormalReviewOverallDecision;
+  reviewStepStatus?: IpdFormalReviewStepStatus;
+  roleAssessments?: IpdRoleAssessment[];
+  reviewTodos?: IpdReviewTodoItem[];
+  failedRoles?: string[];
 }
 
 export interface SubmitFormalReviewInput {
@@ -341,21 +423,26 @@ export interface FormalReviewItemRecord {
 }
 
 export interface FormalReviewDetailResponse {
-  roundId: string;
+  roundId: string | null;
   projectId: string;
   nodeKey: string;
   roundNo: number;
-  status: FormalReviewRoundStatus;
+  status: FormalReviewRoundStatus | 'not_started';
   startedAt: string | null;
   closedAt: string | null;
-  snapshot: FormalReviewSnapshot;
+  snapshot: FormalReviewSnapshot | null;
   report: FormalReviewReport | null;
   items: FormalReviewItemRecord[];
+  presetRoleReviewers?: IpdPresetRoleReviewers[];
+  roleAssessments?: IpdRoleAssessment[] | null;
+  overallDecision?: IpdFormalReviewOverallDecision | null;
+  reviewTodos?: IpdReviewTodoItem[];
+  reviewStepStatus?: IpdFormalReviewStepStatus;
 }
 
 export type GetFormalReviewParams =
   | { roundId: string }
-  | { projectId: string; nodeKey: string; roundNo?: number };
+  | { projectId: string; nodeKey: string; roundNo?: number; prefill?: boolean };
 
 export interface TriggerNodeAgentEventInput {
   projectId: string;
