@@ -1,7 +1,14 @@
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { deliverableMime } from '../../shared/ipd/deliverableFiles';
 import { verificationFields } from '../../shared/ipd/deliverableProgress';
-import { attachFile, fileInput, filesByDeliverable, removeFile, type DeliverableAttachment } from './deliverable-attachments';
+import {
+  attachFile,
+  fileInput,
+  filesByDeliverable,
+  removeFile,
+  syncMarkdownAttachment,
+  type DeliverableAttachment,
+} from './deliverable-attachments';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
 import { assertReviewEditable, assertUpstreamReviews, latestRound } from './formal-review-state';
 import type { Database } from '@nocobase/database';
@@ -327,6 +334,7 @@ export async function saveNodeDeliverableContent(
   }
 
   let uploaded: Awaited<ReturnType<typeof attachFile>> | undefined;
+  let cleanupCtx: AttachmentContext | undefined = ctx;
   const retired = new Set<string>();
   const result = await db.sequelize.transaction(async (transaction: unknown) => {
     const { project, node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey, transaction);
@@ -449,6 +457,18 @@ export async function saveNodeDeliverableContent(
       });
       if (changed !== 1) throw new IpdServiceError('VERSION_CONFLICT', 409, '附件版本冲突');
       savedRow.active_attachment_ids = active;
+    } else if (!input.file && !input.deleteAttachmentId && typeof input.contentMarkdown === 'string' && input.contentMarkdown.trim()) {
+      const synced = await syncMarkdownAttachment(db, ctx, userId, savedRow, input.contentMarkdown, transaction);
+      if (synced) {
+        uploaded = synced.uploaded;
+        cleanupCtx = synced.effectiveCtx;
+        for (const id of synced.retiredIds) retired.add(id);
+        const [changed] = await model.update({ active_attachment_ids: synced.activeIds }, {
+          where: { id: savedRow.id, lock_version: savedRow.lock_version }, transaction,
+        });
+        if (changed !== 1) throw new IpdServiceError('VERSION_CONFLICT', 409, '附件版本冲突');
+        savedRow.active_attachment_ids = synced.activeIds;
+      }
     }
     const eventEmitted = !input.deleteAttachmentId && status === 'submitted' && input.status === 'submitted';
     if (eventEmitted) {
@@ -501,7 +521,7 @@ export async function saveNodeDeliverableContent(
   });
   // Never remove an old file before the new version and its audit have committed.
   const cleanup = await Promise.allSettled([...retired].map(async id =>
-    removeFile(db, ctx, userId, String(result.deliverable.id), id)));
+    removeFile(db, cleanupCtx, userId, String(result.deliverable.id), id)));
   return cleanup.some(r => r.status === 'rejected') ? { ...result, cleanupPending: true } : result;
 }
 

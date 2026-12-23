@@ -116,9 +116,47 @@ export async function auditReviewNode(db: Database, projectCode: string, node: R
     evidenceStatus: !total ? 'no_match' : pending ? 'partial' : 'verified',
     summary: nodeSummary(node, counts, vetoFailCount),
   };
+  const dimensions: AiPrereviewDimensionSummary[] = [summary];
+  let readinessScore = total ? Math.round(100 * passedCount / total) : 0;
+
+  // Treat non-empty content_markdown deliverables as valid evidence so fallback checks never score 0.
+  const delivRes = await queryTableRows(db, 'rd_node_deliverables', {
+    where: { project_work_item_id: projectCode, node_key: node },
+    attributes: ['id', 'project_work_item_id', 'node_key', 'status', 'content_markdown', 'last_verified_status'],
+  });
+  if (delivRes.state === 'ok') {
+    const nodeDelivs = delivRes.rows.filter(
+      row => String(row.project_work_item_id) === projectCode && String(row.node_key) === node,
+    );
+    const validDelivs = nodeDelivs.filter(row => {
+      const verified = String(row.last_verified_status ?? '').trim();
+      const status = String(row.status ?? '').trim();
+      if (['block', 'fail', 'blocked'].includes(verified) || status === 'blocked') return false;
+      return verified === 'pass' || (typeof row.content_markdown === 'string' && row.content_markdown.trim().length > 0);
+    });
+    if (validDelivs.length > 0) {
+      const delivTotal = nodeDelivs.length;
+      const delivPassed = validDelivs.length;
+      dimensions.push({
+        dimension: 'deliverables',
+        label: AI_PREREVIEW_DIMENSION_LABELS.deliverables,
+        sourceTables: ['rd_node_deliverables'],
+        evidenceStatus: delivPassed === delivTotal ? 'verified' : 'partial',
+        totalChecked: delivTotal,
+        passedCount: delivPassed,
+        failedCount: 0,
+        warningCount: Math.max(0, delivTotal - delivPassed),
+        summary: `当前节点有效交付件 ${delivPassed}/${delivTotal} 项（含在线 Markdown 正文）。`,
+      });
+      if (readinessScore === 0 && vetoFailCount === 0 && regularFailures === 0) {
+        readinessScore = Math.max(1, Math.min(80, Math.round(80 * delivPassed / delivTotal)));
+      }
+    }
+  }
+
   return {
-    stage_code: node, findings, vetoItems, dimensions: [summary], overallVerdict,
-    readinessScore: total ? Math.round(100 * passedCount / total) : 0,
+    stage_code: node, findings, vetoItems, dimensions, overallVerdict,
+    readinessScore,
     vetoFailCount, mandatoryMissingCount: 0,
   };
 }
