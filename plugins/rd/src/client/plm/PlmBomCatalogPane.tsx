@@ -312,7 +312,7 @@ export function PlmBomCatalogPane({
 
   return (
     <aside
-      className="flex flex-col rounded-lg border border-border bg-card overflow-hidden"
+      className={`plm-bom-catalog-pane${collapsed ? ' plm-bom-catalog-pane--collapsed' : ''}`}
       style={{ width: collapsed ? 44 : 240, flexShrink: 0 }}
       data-plm-bom-catalog="true"
       data-collapsed={collapsed ? 'true' : undefined}
@@ -347,36 +347,35 @@ export function PlmBomCatalogPane({
 
       {!collapsed && (
         <div
-          className="flex min-h-0 flex-1 flex-col border-t border-border"
+          className="plm-bom-catalog-section"
           data-plm-bom-catalog-list="true"
         >
-          <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1 font-medium text-foreground">
+          <div className="plm-bom-catalog-header">
+            <span className="plm-bom-catalog-header-title">
               <Boxes size={13} aria-hidden="true" />
               <span>BOM 父件清单</span>
             </span>
-            <span>{formatCount(total)} 份</span>
+            <span className="plm-bom-catalog-header-count">{formatCount(total)} 份</span>
           </div>
 
           <div
-            className="flex-1 overflow-y-auto divide-y divide-border"
-            style={{ maxHeight: 360 }}
+            className="plm-bom-catalog-list"
             role="listbox"
             aria-label="BOM 父件清单"
           >
             {loading && items.length === 0 ? (
-              <div className="px-3 py-4 text-xs text-muted-foreground">
+              <div className="plm-bom-catalog-state">
                 正在加载 BOM 父件…
               </div>
             ) : error && items.length === 0 ? (
-              <div className="flex flex-col items-start gap-2 px-3 py-3 text-xs text-muted-foreground">
+              <div className="plm-bom-catalog-state">
                 <span>{error}</span>
                 <Button size="sm" variant="outline" onClick={() => setRetryNonce((n) => n + 1)}>
                   重试
                 </Button>
               </div>
             ) : items.length === 0 ? (
-              <div className="flex flex-col items-start gap-2 px-3 py-4 text-xs text-muted-foreground">
+              <div className="plm-bom-catalog-state">
                 <span>
                   {debouncedQuery
                     ? `未找到匹配「${debouncedQuery}」的 BOM`
@@ -399,6 +398,9 @@ export function PlmBomCatalogPane({
               items.map((item) => {
                 const active = isItemActive(item);
                 const code = item.sapCode || item.bomKey || item.productId;
+                const plant = item.plant?.trim();
+                const rev = item.baseRev?.trim();
+                const showRev = Boolean(rev && rev !== '—' && rev !== '-');
                 const statusLabel = item.isDraft
                   ? DRAFT_STATUS_LABELS[item.draftStatus ?? 'draft']
                   : null;
@@ -411,14 +413,12 @@ export function PlmBomCatalogPane({
                     data-plm-bom-item={code}
                     data-plm-bom-draft={item.isDraft ? 'true' : undefined}
                     data-state={active ? 'active' : 'inactive'}
-                    className={`w-full px-3 py-2 text-left transition-colors hover:bg-accent/60 ${
-                      active ? 'bg-accent text-foreground' : 'bg-transparent text-foreground'
-                    }`}
+                    className={`plm-bom-catalog-item${active ? ' plm-bom-catalog-item--active' : ''}`}
                     onClick={() => handlePickItem(item)}
                   >
-                    <div className="flex items-start justify-between gap-1.5">
+                    <div className="plm-bom-catalog-item-head">
                       <span
-                        className="truncate text-xs font-medium text-foreground"
+                        className="plm-bom-catalog-title"
                         title={item.productName}
                       >
                         {item.productName}
@@ -429,11 +429,24 @@ export function PlmBomCatalogPane({
                         </StatusPill>
                       )}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                      <span className="font-mono text-foreground/80">{code}</span>
-                      {item.plant && <span>工厂 {item.plant}</span>}
-                      {item.baseRev && <span>v{item.baseRev}</span>}
-                      <span>{formatCount(typeof item.lineCount === 'number' ? item.lineCount : 0)} 行</span>
+                    <div className="plm-bom-catalog-meta">
+                      <span className="plm-bom-catalog-code">{code}</span>
+                      {plant && (
+                        <>
+                          {' '}
+                          <span className="plm-bom-catalog-meta-item">工厂 {plant}</span>
+                        </>
+                      )}
+                      {showRev && (
+                        <>
+                          {' '}
+                          <span className="plm-bom-catalog-meta-item">v{rev}</span>
+                        </>
+                      )}
+                      {' '}
+                      <span className="plm-bom-catalog-meta-item">
+                        {formatCount(typeof item.lineCount === 'number' ? item.lineCount : 0)} 行
+                      </span>
                     </div>
                   </button>
                 );
@@ -443,13 +456,13 @@ export function PlmBomCatalogPane({
 
           {totalPages > 1 && (
             <div
-              className="flex items-center justify-between gap-2 border-t border-border bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground"
+              className="plm-bom-catalog-pager"
               data-plm-bom-catalog-pager="true"
             >
               <span>
                 {formatCount(currentPage)} / {formatCount(totalPages)}
               </span>
-              <div className="inline-flex items-center gap-1">
+              <div className="plm-bom-catalog-pager-actions">
                 <Button
                   size="sm"
                   variant="ghost"
