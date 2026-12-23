@@ -9,9 +9,9 @@ import React from 'react';
 import { Exhibitions } from './exhibitions';
 import { formatCompanyMetric, regionLabels, relationLabels, tenderDaysLeft, tenderLabels, tenderStage, type CatalogFacet } from '../shared/catalog';
 import { stringValue } from '../shared/reader';
-import { beijingTime, compactDate, display, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
-import { catalogParams, Initial, labeledOptions } from './catalog-ui';
-import { ActionIcon, BrandMark, Detail, detailLink, detailNavigation, formatBudget, Pager, RecordPreview, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
+import { beijingTime, compactDate, display, InsightsRuntime, request, useLocation, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
+import { catalogParams, Initial, labeledOptions, Segments } from './catalog-ui';
+import { ActionIcon, ActionLink, BrandMark, Detail, detailLink, detailNavigation, formatBudget, Pager, RecordPreview, ResultState, rowTitle, ShareButton, TenderBudget } from './components';
 
 import { companyRevenue, countryLabel, tenderSource } from '../shared/localized-values';
 
@@ -101,18 +101,38 @@ function toCollectionFilterValues(filters: typeof emptyTenderFilters): Collectio
   return next;
 }
 
+export function formatOptionalCount(value: number | null | undefined, suffix = ''): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  return value.toLocaleString('zh-CN') + suffix;
+}
+
+export function companyNewsLink(companyId?: string, from?: string): string {
+  const next = new URLSearchParams();
+  if (companyId) next.set('companyId', companyId);
+  next.set('from', from || (companyId ? `/insights/companies?${new URLSearchParams({ sourceId: companyId })}` : '/insights/companies'));
+  return '/insights/news?' + next.toString();
+}
+
 function CompanyMetrics({ row, details = false }: { row: InsightsRow; details?: boolean }) {
   return <dl className="cry-ins-company-metrics">
     <div><dt>营收</dt><dd><Revenue row={row} details={details} /></dd></div>
     <div><dt>员工数</dt><dd>{formatCompanyMetric(row.payload.headcount)}</dd></div>
-    <div><dt>近 3 个月动态</dt><dd>{(row.activity?.count ?? 0).toLocaleString('zh-CN')} 条</dd></div>
+    <div><dt>近 3 个月动态</dt><dd>{formatOptionalCount(row.activity?.count, ' 条')}</dd></div>
   </dl>;
 }
 
-function CompanyNews({ row }: { row: InsightsRow }) {
+function CompanyNews({ row, profile = false }: { row: InsightsRow; profile?: boolean }) {
   const items = row.activity?.latest ?? [];
-  return <section className="cry-ins-company-news" aria-label="最新动态">
-    <h3>最新动态</h3>
+  const heading = profile ? '近期关联动态' : '最新动态';
+  return <section
+    className={profile ? 'cry-ins-profile-section cry-ins-company-news' : 'cry-ins-company-news'}
+    data-profile-part={profile ? 'activity' : undefined}
+    aria-label={heading}
+  >
+    <div className="cry-ins-panel-heading">
+      <h3>{heading}</h3>
+      {profile && <ActionLink href={companyNewsLink(row.sourceId)}>查看全部动态</ActionLink>}
+    </div>
     {items.length ? <ul>{items.map((item) => <li key={item.sourceId}>
       <a href={detailLink('news', item.sourceId)}>{item.title}</a>
       <time dateTime={item.publishedAt} title="北京时间">{beijingTime(item.publishedAt).slice(5, 10)}</time>
@@ -122,7 +142,7 @@ function CompanyNews({ row }: { row: InsightsRow }) {
 
 function CompanyCard({ row, open, disabled }: { row: InsightsRow; open(): void; disabled: boolean }) {
   const name = rowTitle(row);
-  return <article className="sw-card cry-ins-record">
+  return <article className="sw-card cry-ins-record cry-ins-company-card">
     <BrandMark name={name} id={row.hasLogo ? row.sourceId : undefined} />
     <div className="cry-ins-record-body">
       <header className="cry-ins-panel-heading">
@@ -132,7 +152,10 @@ function CompanyCard({ row, open, disabled }: { row: InsightsRow; open(): void; 
       {Boolean(row.marketLabels?.length) && <p className="cry-ins-record-meta">{row.marketLabels?.join(' · ')}</p>}
       <CompanyMetrics row={row} />
       <CompanyNews row={row} />
-      <div className="cry-ins-record-actions"><ShareButton row={row} /></div>
+      <div className="cry-ins-record-actions">
+        <ActionLink href={companyNewsLink(row.sourceId)}>公司动态</ActionLink>
+        <ShareButton row={row} />
+      </div>
     </div>
   </article>;
 }
@@ -140,7 +163,7 @@ function CompanyCard({ row, open, disabled }: { row: InsightsRow; open(): void; 
 function CompanyModels({ row }: { row: InsightsRow }) {
   const [page, setPage] = React.useState(1);
   const models = useRead<Page<InsightsRow>>('list', { collection: 'ins_products', companyId: row.sourceId, page, pageSize: 8 });
-  return <section className="cry-ins-evidence">
+  return <section className="cry-ins-profile-section cry-ins-evidence" data-profile-part="models" aria-label="旗下对标机型">
     <h3>旗下对标机型</h3>
     <ResultState {...models} empty={models.value?.total === 0} />
     {models.value && <><ul>{models.value.items.map((product) => <li key={product.id}>
@@ -151,6 +174,7 @@ function CompanyModels({ row }: { row: InsightsRow }) {
 }
 
 export function Companies({ params, exhibitions }: { params: URLSearchParams; exhibitions: boolean }) {
+  const { navigate } = useLocation();
   const [searchInput, setSearchInput] = React.useState('');
   const [query, setQuery] = React.useState('');
   const [page, setPage] = React.useState(1);
@@ -219,8 +243,8 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
     { key: 'markets', label: '应用市场', render: row => row.marketLabels?.join('、') || '—' },
     { key: 'revenue', label: '营收', align: 'right', render: row => <Revenue row={row} /> },
     { key: 'headcount', label: '员工数', align: 'right', render: row => <span className="cry-ins-nowrap cry-ins-num">{formatCompanyMetric(row.payload.headcount)}</span> },
-    { key: 'activity', label: '近 3 月动态', align: 'right', sortKey: 'recent', render: row => <span className="cry-ins-num">{(row.activity?.count ?? 0).toLocaleString('zh-CN')}</span> },
-    { key: 'products', label: '机型数', align: 'right', sortKey: 'models', render: row => <span className="cry-ins-num">{(row.productCount ?? 0).toLocaleString('zh-CN')}</span> },
+    { key: 'activity', label: '近 3 月动态', align: 'right', sortKey: 'recent', render: row => <span className="cry-ins-num">{formatOptionalCount(row.activity?.count)}</span> },
+    { key: 'products', label: '机型数', align: 'right', sortKey: 'models', render: row => <span className="cry-ins-num">{formatOptionalCount(row.productCount)}</span> },
   ];
 
   if (exhibitions) return <Exhibitions sourceId={params.get('sourceId')} />;
@@ -265,15 +289,26 @@ export function Companies({ params, exhibitions }: { params: URLSearchParams; ex
       error={hasError ? result.error : undefined}
       onRetry={() => setRefresh((value) => value + 1)}
       emptyTitle="暂无匹配记录"
+      actions={<Segments
+        label="公司库与动态"
+        value="catalog"
+        options={[{ code: 'catalog', label: '公司库' }, { code: 'news', label: '动态' }]}
+        onChange={(next) => {
+          if (next === 'news') navigate(companyNewsLink(sourceId || undefined));
+        }}
+      />}
       renderers={{
-        cards: (items) => <div className="cry-ins-records">
-          {items.map(row => <CompanyCard key={row.id} row={row} disabled={!!sourceId} open={() => setSource(row.sourceId)} />)}
+        cards: (items) => <div className="cry-ins-company-grid-wrap">
+          <div className="cry-ins-records cry-ins-company-grid">
+            {items.map(row => <CompanyCard key={row.id} row={row} disabled={!!sourceId} open={() => setSource(row.sourceId)} />)}
+          </div>
         </div>,
       }}
     />
     {detail && <Detail row={detail} close={() => setSource('')}
       {...detailNavigation(result.value?.items, (item) => item.sourceId === detail.sourceId, (item) => setSource(item.sourceId))}>
-      <CompanyMetrics row={detail} details /><CompanyModels row={detail} /><CompanyNews row={detail} />
+      <CompanyModels row={detail} />
+      <CompanyNews row={detail} profile />
     </Detail>}
   </section>;
 }
