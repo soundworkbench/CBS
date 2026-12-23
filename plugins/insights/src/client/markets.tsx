@@ -5,11 +5,11 @@ import {
 } from '@soundworkbench/workbench-kit';
 import React from 'react';
 import { normalized } from '../shared/reader';
-import { Initial } from './catalog-ui';
+import { Initial, Segments } from './catalog-ui';
 import type { AgCartesianChartOptions } from 'ag-charts-community';
 import { Chart } from './chart';
-import { beijingTime, display, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
-import { BrandMark, Detail, detailLink, detailNavigation, ResultState, rowTitle } from './components';
+import { beijingTime, display, useLocation, useRead, type Facet, type InsightsRow, type Page, type Trends } from './api';
+import { ActionLink, BrandMark, Detail, detailLink, detailNavigation, ResultState, rowTitle } from './components';
 
 function Distribution({ title, data, empty }: { title: string; data: Facet[]; empty: string }) {
   const options = React.useMemo<AgCartesianChartOptions<Facet>>(() => {
@@ -97,7 +97,36 @@ function Activity({ entries }: { entries: MarketRow['activity'] }) {
   </li>)}</ul> : <p>暂无关联动态</p>;
 }
 
-function MarketCard({ row, open }: { row: MarketRow; open(): void }) {
+export function marketNewsLink({
+  tab, row, query,
+}: {
+  tab: 'industries' | 'applications';
+  row?: Omit<InsightsRow, 'activity'> & { companies: readonly Reference[] };
+  query?: string;
+}): string {
+  const next = new URLSearchParams({ scope: 'related_companies' });
+  const backParams = new URLSearchParams();
+  if (tab === 'applications') backParams.set('tab', 'applications');
+  if (row) {
+    backParams.set('sourceId', row.sourceId);
+    const title = rowTitle(row as InsightsRow);
+    next.set('scopeLabel', title);
+    if (row.companies.length === 1) {
+      next.set('companyId', row.companies[0].id);
+    } else if (title) {
+      next.set('q', title);
+    }
+  } else if (query?.trim()) {
+    const trimmed = query.trim();
+    next.set('scopeLabel', trimmed);
+    next.set('q', trimmed);
+  }
+  const back = '/insights/markets' + (backParams.toString() ? '?' + backParams.toString() : '');
+  next.set('from', back);
+  return '/insights/news?' + next.toString();
+}
+
+function MarketCard({ row, tab, open }: { row: MarketRow; tab: 'industries' | 'applications'; open(): void }) {
   const name = rowTitle(row);
   return <article className="sw-card cry-ins-record cry-ins-market-card">
     <Initial value={name} />
@@ -114,12 +143,18 @@ function MarketCard({ row, open }: { row: MarketRow; open(): void }) {
         </dd></div>
         <div><dt>近 3 个月动态</dt><dd>{row.activityCount.toLocaleString('zh-CN')} 条</dd></div>
       </dl>
-      <section className="cry-ins-company-news"><h3>最新动态</h3><Activity entries={row.activity} /></section>
+      <section className="cry-ins-company-news">
+        <div className="cry-ins-panel-heading">
+          <h3>最新动态</h3>
+          <ActionLink href={marketNewsLink({ tab, row })}>相关企业动态</ActionLink>
+        </div>
+        <Activity entries={row.activity} />
+      </section>
     </div>
   </article>;
 }
 
-function MarketDetails({ row }: { row: MarketRow }) {
+function MarketDetails({ row, tab }: { row: MarketRow; tab: 'industries' | 'applications' }) {
   return <>
     {row.directions.length > 0 && <section className="cry-ins-evidence"><h3>细分方向</h3>
       <ul>{row.directions.map(({ id, name }) => <li key={id}>{name}</li>)}</ul>
@@ -132,11 +167,18 @@ function MarketDetails({ row }: { row: MarketRow }) {
       {row.products?.length ? <ul>{row.products.map(({ id, name }) => <li key={id}>
         <a href={detailLink('products', id)}>{name}</a></li>)}</ul> : <p>暂无关联产品</p>}
     </section>
-    <section className="cry-ins-company-news"><h3>近 3 个月动态 · {row.activityCount}</h3><Activity entries={row.activity} /></section>
+    <section className="cry-ins-company-news">
+      <div className="cry-ins-panel-heading">
+        <h3>近 3 个月动态 · {row.activityCount}</h3>
+        <ActionLink href={marketNewsLink({ tab, row })}>查看相关企业动态</ActionLink>
+      </div>
+      <Activity entries={row.activity} />
+    </section>
   </>;
 }
 
 export function Markets({ params }: { params: URLSearchParams }) {
+  const { navigate } = useLocation();
   const initialTab = params.get('tab') === 'applications' || params.get('section') === 'applications'
     ? 'applications' : 'industries';
   const [tab, setTab] = React.useState<'industries' | 'applications'>(initialTab);
@@ -234,15 +276,23 @@ export function Markets({ params }: { params: URLSearchParams }) {
       error={hasError ? result.error : undefined}
       onRetry={() => setRefresh((value) => value + 1)}
       emptyTitle="暂无匹配记录"
+      actions={<Segments
+        label="库与相关企业动态"
+        value="catalog"
+        options={[{ code: 'catalog', label: '库' }, { code: 'news', label: '相关企业动态' }]}
+        onChange={(next) => {
+          if (next === 'news') navigate(marketNewsLink({ tab, row: selected, query }));
+        }}
+      />}
       renderers={{
         cards: (visibleRows) => <div className="cry-ins-records">
-          {visibleRows.map((row) => <MarketCard key={row.id} row={row} open={() => setOpen(row.sourceId)} />)}
+          {visibleRows.map((row) => <MarketCard key={row.id} row={row} tab={tab} open={() => setOpen(row.sourceId)} />)}
         </div>,
       }}
     />
     {selected && <Detail row={selected} marketSegments={selected.segments} close={() => setOpen('')}
       {...detailNavigation(rows, (item) => item.sourceId === selected.sourceId, (item) => setOpen(item.sourceId))}>
-      <MarketDetails row={selected} />
+      <MarketDetails row={selected} tab={tab} />
     </Detail>}
   </div>;
 }

@@ -118,6 +118,22 @@ export function resolveStoryIdentity(row: InsightsRow): {
   return { name: '来源待核', logoId: '', logoKind: 'sourceLogo' };
 }
 
+export function sanitizeReturnPath(raw: string | null): string {
+  const value = (raw ?? '').trim();
+  if (!value || !value.startsWith('/insights/') || value.startsWith('//') || /[\\\r\n]/.test(value)) return '';
+  return value;
+}
+
+export function returnLabel(from: string): string {
+  if (from.startsWith('/insights/products')) return '返回产品库';
+  if (from.startsWith('/insights/companies')) return '返回公司库';
+  if (from.startsWith('/insights/markets')) {
+    const query = from.includes('?') ? new URLSearchParams(from.slice(from.indexOf('?') + 1)) : null;
+    return query?.get('tab') === 'applications' ? '返回应用库' : '返回行业库';
+  }
+  return '返回原视图';
+}
+
 type NewsUrlState = {
   tab: ReaderTab;
   channel: Channel | '';
@@ -128,6 +144,9 @@ type NewsUrlState = {
   page: number;
   companyId: string;
   sourceId: string;
+  from: string;
+  scope: '' | 'related_companies';
+  scopeLabel: string;
 };
 
 function parseNewsUrlState(params: URLSearchParams): NewsUrlState {
@@ -151,6 +170,9 @@ function parseNewsUrlState(params: URLSearchParams): NewsUrlState {
     page,
     companyId: params.get('companyId') ?? '',
     sourceId: params.get('sourceId') ?? '',
+    from: sanitizeReturnPath(params.get('from')),
+    scope: params.get('scope') === 'related_companies' ? 'related_companies' : '',
+    scopeLabel: (params.get('scopeLabel') ?? '').trim().slice(0, 60),
   };
 }
 
@@ -164,6 +186,9 @@ function buildNewsSearch(state: Omit<NewsUrlState, 'searchInput'>): string {
   if (state.cluster && state.page > 1) next.set('page', String(state.page));
   if (state.companyId) next.set('companyId', state.companyId);
   if (state.sourceId) next.set('sourceId', state.sourceId);
+  if (state.scope) next.set('scope', state.scope);
+  if (state.scopeLabel) next.set('scopeLabel', state.scopeLabel);
+  if (state.from) next.set('from', state.from);
   return next.toString();
 }
 
@@ -368,6 +393,9 @@ export function News({ params }: { params: URLSearchParams }) {
   const [composing, setComposing] = React.useState(false);
   const [page, setPage] = React.useState(initial.page);
   const [companyId, setCompanyId] = React.useState(initial.companyId);
+  const [from, setFrom] = React.useState(initial.from);
+  const [scope, setScope] = React.useState<'' | 'related_companies'>(initial.scope);
+  const [scopeLabel, setScopeLabel] = React.useState(initial.scopeLabel);
   const [refresh, setRefresh] = React.useState(0);
   const sourceId = initial.sourceId;
   const [activeStoryId, setActiveStoryId] = React.useState(sourceId);
@@ -386,6 +414,9 @@ export function News({ params }: { params: URLSearchParams }) {
     page: initial.page,
     companyId: initial.companyId,
     sourceId: initial.sourceId,
+    from: initial.from,
+    scope: initial.scope,
+    scopeLabel: initial.scopeLabel,
   }));
   const prevQueryRef = React.useRef(initial.query);
 
@@ -411,6 +442,9 @@ export function News({ params }: { params: URLSearchParams }) {
       page,
       companyId,
       sourceId,
+      from,
+      scope,
+      scopeLabel,
     });
     const onlyQueryChanged = prevQueryRef.current !== query;
     prevQueryRef.current = query;
@@ -423,7 +457,7 @@ export function News({ params }: { params: URLSearchParams }) {
     } else {
       window.history.pushState(null, '', nextUrl);
     }
-  }, [tab, filters.channel, filters.category, filters.cluster, query, page, companyId, sourceId]);
+  }, [tab, filters.channel, filters.category, filters.cluster, query, page, companyId, sourceId, from, scope, scopeLabel]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -437,6 +471,9 @@ export function News({ params }: { params: URLSearchParams }) {
       setQuery(restored.query);
       setPage(restored.page);
       setCompanyId(restored.companyId);
+      setFrom(restored.from);
+      setScope(restored.scope);
+      setScopeLabel(restored.scopeLabel);
       setActiveStoryId(restored.sourceId);
     };
     window.addEventListener('popstate', onPopState);
@@ -744,6 +781,8 @@ export function News({ params }: { params: URLSearchParams }) {
     setSearchInput('');
     setQuery('');
     setCompanyId('');
+    setScope('');
+    setScopeLabel('');
     setPage(1);
   }
 
@@ -779,6 +818,19 @@ export function News({ params }: { params: URLSearchParams }) {
         </button>
       ))}
     </div>
+    {scope === 'related_companies' && <span className="cry-ins-scope-chip">
+      <span>相关企业动态{scopeLabel ? `：${scopeLabel}` : ''}</span>
+      <button type="button" aria-label="清除相关企业动态范围" onClick={() => {
+        setScope('');
+        setScopeLabel('');
+        setCompanyId('');
+        setSearchInput('');
+        setQuery('');
+        setPage(1);
+      }}>
+        <ActionIcon kind="close" />
+      </button>
+    </span>}
     {companyId && <span className="cry-ins-scope-chip">
       <span>公司：{companyLabel}</span>
       <button type="button" aria-label="清除公司范围" onClick={() => { setCompanyId(''); setPage(1); }}>
@@ -868,7 +920,10 @@ export function News({ params }: { params: URLSearchParams }) {
       onRetry={changed}
       emptyTitle="暂无匹配记录"
       emptyDescription={tab === 'following' ? '可调整筛选，或在右上角设置中修改关注偏好。' : undefined}
-      actions={<Button size="sm" variant="outline" onClick={changed} disabled={result.loading}>刷新</Button>}
+      actions={<>
+        {from && <ActionLink href={from}>{returnLabel(from)}</ActionLink>}
+        <Button size="sm" variant="outline" onClick={changed} disabled={result.loading}>刷新</Button>
+      </>}
       renderers={{
         cards: (items) => <div ref={feedRef} className="cry-ins-reader-feed">
           {items.map((row) => (

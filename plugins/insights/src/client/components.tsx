@@ -16,7 +16,7 @@ import { isPrivateField, redactPersonalText } from '../shared/personal-text';
 import { formatCompanyMetric, records, relationLabels, specNumber, tenderLabels, verificationLabels } from '../shared/catalog';
 import { categoryName, externalLink, newsFollowTarget, newsInsight, type Channel, type FollowTarget } from '../shared/reader';
 
-import { countryLabel, tenderBudget, tenderSource } from '../shared/localized-values';
+import { companyRevenue, countryLabel, tenderBudget, tenderSource } from '../shared/localized-values';
 import type { MediaKind } from '../server/product-image-path';
 
 const labels: Record<string, string> = {
@@ -96,7 +96,11 @@ export function RecordPreview({ row, open, disabled, children }: {
   return <WorkbenchHoverCard trigger={trigger} disabled={disabled} align="start">
     <strong>{name}</strong>
     <div>{rowMetadata(row)}</div>
-    {row.section === 'companies' && <div>机型 {row.productCount ?? 0} 款 · 近 3 个月动态 {row.activity?.count ?? 0} 条</div>}
+    {row.section === 'companies' && <div>
+      {typeof row.productCount === 'number' ? `机型 ${row.productCount} 款` : '机型 —'}
+      {' · '}
+      {typeof row.activity?.count === 'number' ? `近 3 个月动态 ${row.activity.count} 条` : '近 3 个月动态 —'}
+    </div>}
     {row.section === 'products' && <div>在售状态 · {rowField(row, 'status')}</div>}
   </WorkbenchHoverCard>;
 }
@@ -640,25 +644,59 @@ function DetailBody({
   }
 
   const source = row.payload.url ?? row.payload.officialUrl ?? row.payload.website;
+  const companyProfileMetrics = row.section === 'companies' ? (() => {
+    const rev = companyRevenue(row.payload.revenue);
+    const activityCount = typeof row.activity?.count === 'number' && Number.isFinite(row.activity.count)
+      ? `${row.activity.count.toLocaleString('zh-CN')} 条` : '—';
+    return <dl className="cry-ins-company-metrics">
+      <div><dt>营收</dt><dd><span className="cry-ins-num" title={rev.rate && rev.rate !== 1 ? `${rev.source} · 参考汇率 ${rev.rate}` : rev.source}>
+        {rev.label}{rev.code && <>（{rev.source}）</>}
+      </span></dd></div>
+      <div><dt>员工数</dt><dd>{formatCompanyMetric(row.payload.headcount)}</dd></div>
+      <div><dt>近 3 个月动态</dt><dd>{activityCount}</dd></div>
+    </dl>;
+  })() : null;
+  const companyNewsHref = row.section === 'companies'
+    ? '/insights/news?' + new URLSearchParams({
+      companyId: row.sourceId,
+      from: '/insights/companies?' + new URLSearchParams({ sourceId: row.sourceId }),
+    }).toString()
+    : '';
   return <div className="cry-ins-drawer-body" data-section={row.section}>
     {row.section === 'products' && <ProductImage row={row} size="detail" />}
-    <dl>{fields[row.section]?.map(([key, name]) => <React.Fragment key={key}>
-      <dt>{name}</dt><dd>{key === 'budget' ? <TenderBudget row={row} details /> : rowField(row, key)}</dd>
-    </React.Fragment>)}</dl>
-    {row.section === 'news' && newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
-    <div className="cry-ins-toolbar cry-ins-light-actions">
-      {row.section !== 'exhibitions' && <ShareButton row={row} />}
-      {row.section === 'products' && <Button variant="outline" onClick={() => {
-        conversion.current?.scrollIntoView({ block: 'center' });
-        conversion.current?.form?.querySelector('input')?.focus({ preventScroll: true });
-      }}>研发对标</Button>}
-      {children && row.section === 'products' && children}
-    </div>
-    <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' || row.section === 'companies' ? '访问官网' : '查看公开原文'} <ActionIcon kind="open" /></ExternalLink>
-    {row.section === 'products' && <ProductEvidence row={row} />}
-    {row.section === 'companies' && <CompanyFacts row={row} />}
-    {row.section === 'tenders' && <TenderEvidence row={row} />}
-    {row.section !== 'products' && children}
+    {row.section === 'companies' ? <>
+      <section className="cry-ins-profile-section" data-profile-part="overview" aria-label="基本概况与核验指标">
+        <h3>基本概况与核验指标</h3>
+        <dl>{fields.companies.map(([key, name]) => <React.Fragment key={key}>
+          <dt>{name}</dt><dd>{rowField(row, key)}</dd>
+        </React.Fragment>)}</dl>
+        {companyProfileMetrics}
+        <CompanyFacts row={row} />
+        <div className="cry-ins-toolbar cry-ins-light-actions">
+          <ShareButton row={row} />
+          <ActionLink href={companyNewsHref}>公司动态</ActionLink>
+          <ExternalLink value={source}>访问官网 <ActionIcon kind="open" /></ExternalLink>
+        </div>
+      </section>
+      {children}
+    </> : <>
+      <dl>{fields[row.section]?.map(([key, name]) => <React.Fragment key={key}>
+        <dt>{name}</dt><dd>{key === 'budget' ? <TenderBudget row={row} details /> : rowField(row, key)}</dd>
+      </React.Fragment>)}</dl>
+      {row.section === 'news' && newsInsight(row.payload) && <p className="cry-ins-story-insight"><strong>洞察</strong> {newsInsight(row.payload)}</p>}
+      <div className="cry-ins-toolbar cry-ins-light-actions">
+        {row.section !== 'exhibitions' && <ShareButton row={row} />}
+        {row.section === 'products' && <Button variant="outline" onClick={() => {
+          conversion.current?.scrollIntoView({ block: 'center' });
+          conversion.current?.form?.querySelector('input')?.focus({ preventScroll: true });
+        }}>研发对标</Button>}
+        {children && row.section === 'products' && children}
+      </div>
+      <ExternalLink value={row.section === 'exhibitions' ? null : source}>{row.section === 'products' ? '访问官网' : '查看公开原文'} <ActionIcon kind="open" /></ExternalLink>
+      {row.section === 'products' && <ProductEvidence row={row} />}
+      {row.section === 'tenders' && <TenderEvidence row={row} />}
+      {row.section !== 'products' && children}
+    </>}
     <section className="sw-form-card cry-ins-actions" aria-label="研判与转化">
       <h3>研判与转化</h3>
       <Label>研判备注<Textarea value={note} onChange={(event) => setNote(event.target.value)} maxLength={2000} /></Label>

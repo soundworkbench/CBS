@@ -570,6 +570,67 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root .cry-ins-product-name { display: grid; gap: 4px; padding: 16px 16px 8px; overflow-wrap: anywhere; }
 .cry-ins-root .cry-ins-product-name small { color: var(--muted-foreground); }
 .cry-ins-root .cry-ins-product-name strong { font-size: 16px; }
+.cry-ins-root .cry-ins-product-subtitle { font-size: 12px; line-height: 1.4; color: var(--muted-foreground); }
+.cry-ins-root .cry-ins-product-specs {
+  display: grid;
+  gap: 4px;
+  margin: 0 16px 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--muted);
+}
+.cry-ins-root .cry-ins-product-specs div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.cry-ins-root .cry-ins-product-specs dt {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cry-ins-root .cry-ins-product-specs dd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: end;
+  white-space: nowrap;
+}
+.cry-ins-root .cry-ins-compare-model-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cry-ins-root .cry-ins-compare-model-chip a,
+.cry-ins-root .cry-ins-compare-sources a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--primary);
+  text-decoration: none;
+}
+.cry-ins-root .cry-ins-compare-model-chip a:hover,
+.cry-ins-root .cry-ins-compare-sources a:hover { text-decoration: underline; }
+.cry-ins-root .cry-ins-compare-note {
+  padding: 8px 12px;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: 4px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.cry-ins-root .cry-ins-compare-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
 .cry-ins-root .cry-ins-product-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 16px; }
 .cry-ins-root .cry-ins-image[data-size="card"] {
   position: relative;
@@ -609,6 +670,17 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root .cry-ins-image[data-size="card"] .cry-ins-image-placeholder,
 .cry-ins-root .cry-ins-image[data-size="detail"] .cry-ins-image-placeholder { width: 38px; height: 26px; }
 .cry-ins-root .cry-ins-records { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; min-width: 0; }
+.cry-ins-root .cry-ins-company-grid-wrap { min-width: 0; }
+.cry-ins-root .cry-ins-company-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(360px, calc((100% - 12px) / 2))), 1fr)); }
+.cry-ins-root .cry-ins-profile-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.cry-ins-root .cry-ins-profile-section + .cry-ins-profile-section {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
 .cry-ins-root .cry-ins-record {
   display: grid;
   grid-template-columns: 39px minmax(0, 1fr);
