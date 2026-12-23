@@ -181,19 +181,20 @@
 .plan-static-chapter .sw-table-frame { overflow-x: auto; border: 0; }
 .plan-static-chapter :is(th, td) { min-width: 88px; }
 .plan-static-chapter [data-number="true"] { display: block; white-space: nowrap; text-align: end; }
-.plan-static-chapter [data-total="true"] { font-weight: 650; }
+.plan-static-chapter [data-total="true"] { font-weight: 600; }
 .plan-static-chapter [data-empty="true"] { color: var(--muted-foreground); }
 .plan-static-chapter [data-difference="true"],
-.plan-grid .ag-cell.plan-grid-difference { background: color-mix(in srgb, var(--destructive) 12%, var(--card)); color: var(--destructive); font-weight: 650; }
-.plan-grid .ag-cell.plan-grid-positive { background: color-mix(in srgb, var(--chart-2) 12%, var(--card)); color: color-mix(in srgb, var(--chart-2) 45%, var(--foreground)); font-weight: 650; }
+.plan-grid .ag-cell.plan-grid-difference { background: color-mix(in srgb, var(--destructive) 12%, var(--card)); color: var(--destructive); font-weight: 500; }
+.plan-grid .ag-cell.plan-grid-positive { background: color-mix(in srgb, var(--chart-2) 12%, var(--card)); color: color-mix(in srgb, var(--chart-2) 45%, var(--foreground)); font-weight: 500; }
 .plan-static-chapter [data-pending="true"],
 .plan-grid .ag-cell.plan-grid-pending { background: color-mix(in srgb, var(--chart-4) 12%, var(--card)); color: color-mix(in srgb, var(--chart-4) 45%, var(--foreground)); }
-.plan-grid .ag-cell.plan-grid-total { font-weight: 650; }
+.plan-grid .ag-cell.plan-grid-total { font-weight: 600; }
 .plan-grid .ag-cell.ag-cell-wrap-text {
   padding-block: 7px;
   line-height: 1.45;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .plan-grid .ag-cell.plan-grid-number { text-align: end; font-variant-numeric: tabular-nums; }
 .plan-grid .ag-cell.plan-grid-empty { color: color-mix(in srgb, var(--muted-foreground) 72%, var(--card)); }
@@ -426,8 +427,8 @@
   border: 1px solid var(--border);
   background: color-mix(in srgb, var(--muted) 45%, var(--card));
   white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
   box-sizing: border-box;
 }
 .plan-waist-col-head,
@@ -567,8 +568,8 @@
   line-height: 1.35;
   text-align: start;
   white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
   box-sizing: border-box;
   border: 1px solid var(--border);
   background: var(--card);
@@ -584,8 +585,8 @@
   padding: 6px 8px;
   font-weight: 600;
   white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
   box-sizing: border-box;
   background: var(--muted);
 }
@@ -598,8 +599,8 @@
   padding: 5px 7px;
   font-size: 12px;
   white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
   box-sizing: border-box;
 }
 .plan-main .plan-waist-node--family[data-slot="button"] {
@@ -644,14 +645,8 @@
   min-width: 0;
   max-width: 100%;
   white-space: normal;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-.plan-waist-node .sw-status-pill {
-  font-size: 10px;
-  padding: 0 5px;
-  line-height: 1.5;
-  height: auto;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .plan-node-meta {
   display: flex;
@@ -720,7 +715,7 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 3px;
-  font-size: 12px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 .plan-market-table th, .plan-market-table td { padding: 0; }
@@ -730,7 +725,7 @@
 }
 .plan-market-table th { color: var(--foreground); line-height: 1.3; white-space: normal; }
 .plan-market-table td, .plan-market-table .plan-market-cell { white-space: nowrap; overflow-wrap: normal; }
-.plan-market-table thead th { min-width: 96px; padding: 3px 6px 5px; vertical-align: bottom; }
+.plan-market-table thead th { min-width: 96px; padding: 3px 6px 5px; vertical-align: bottom; font-size: 12px; font-weight: 600; }
 .plan-market-table tr > :first-child {
   position: sticky;
   left: 0;
@@ -752,13 +747,13 @@
   min-width: 96px;
   padding-inline: 8px;
   background: var(--muted);
-  font-weight: 650;
+  font-weight: 500;
 }
-.plan-market-table tfoot :is(th, td) { font-weight: 650; border-top: 1px solid var(--border); padding-block: 7px; }
+.plan-market-table tfoot :is(th, td) { font-weight: 600; border-top: 1px solid var(--border); padding-block: 7px; }
 .plan-market-expand { margin-inline: 3px; color: inherit; }
 .plan-market-table thead .plan-market-expand { display: grid; margin: 4px 0 0 auto; }
 .plan-market-table [data-child="true"] { color: var(--muted-foreground); font-weight: 500; }
-.plan-market-table .plan-market-cell, .plan-market-empty {
+.plan-market-table .plan-market-cell {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -771,7 +766,23 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--foreground);
-  font: 650 13px/1 var(--font-sans, system-ui, sans-serif);
+  font-size: inherit;
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.plan-market-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 100%;
+  min-height: 40px;
+  padding-inline: 6px;
+  color: var(--muted-foreground);
+  font-size: inherit;
+  font-weight: 400;
+  line-height: 1.4;
+  text-align: end;
   font-variant-numeric: tabular-nums;
 }
 .plan-market-cell { cursor: pointer; }
@@ -921,7 +932,7 @@
 .plan-material-document table { border-collapse: collapse; width: 100%; }
 .plan-material-document :is(th, td) { padding: 8px 12px; border: 1px solid var(--border); }
 .sw-data-table td { font-variant-numeric: tabular-nums; }
-.sw-data-table :is([data-difference="shortfall"], [data-difference="surplus"]) { font-weight: 700; }
+.sw-data-table :is([data-difference="shortfall"], [data-difference="surplus"]) { font-weight: 500; }
 .sw-data-table [data-difference="shortfall"] { color: var(--destructive); }
 .sw-data-table [data-difference="surplus"] { color: color-mix(in srgb, var(--chart-2) 45%, var(--foreground)); }
 .plan-material-document { overflow-wrap: anywhere; }
