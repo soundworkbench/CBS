@@ -1,7 +1,11 @@
 import type { Database } from '@nocobase/database';
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { activeRoleScope, resolveGrantedRoles } from '../../workbench-shell/src/server/roles';
+import { attachmentBindings } from '../../workbench-shell/src/shared/server-registry';
 import { READONLY_REST_COLLECTION_NAMES, RESTRICTED_REST_COLLECTION_NAMES } from '../src/server/collections';
 import { IPD_AGENT_COLLECTIONS } from '../src/server/ipd/agent-collections';
+import { registerDeliverableDomain } from '../src/server/ipd/deliverable-attachments';
 import bomHeaders from '../src/server/collections/rd_plm_bom_headers';
 import bomRows from '../src/server/collections/rd_plm_bom_rows';
 import cadFiles from '../src/server/collections/rd_plm_cad_files';
@@ -69,7 +73,7 @@ async function setup() {
 }
 
 describe('IPD 节点 MCP', () => {
-  it('limits personal keys to drafts while allowing governance roles on review/event tools', async () => {
+  it('limits review and event tools to their dedicated roles independently of deliverable access', async () => {
     const { call, model, rows } = await setup();
     const reviewEventTools = ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit'];
     for (const role of ['rd_member', 'rd_viewer', 'member']) {
@@ -95,19 +99,83 @@ describe('IPD 节点 MCP', () => {
         ...node, run_id: 'run-' + roles.join('-'), verdict_suggestion: 'ready', summary_markdown: '复核', findings: [],
       }, roles)).toMatchObject({ project_id: 'A', node_key: 'start' });
     }
-    for (const role of ['rd_member', 'rd_line_owner', 'rd_pmo', 'rd_admin', 'admin', 'root']) {
-      for (const status of ['pending', 'submitted', 'verified', 'blocked']) {
-        await expect(call('ipd_deliverable_upsert', { ...draft, status }, [role])).rejects.toMatchObject({ status: 403 });
-      }
-    }
     expect(rows('rd_node_deliverables')).toHaveLength(0);
+  });
+
+  it.each(['rd_member', 'rd_line_owner', 'rd_pmo', 'rd_admin', 'admin', 'root'])(
+    'uses the same deliverable statuses for authorized personal key %s', async role => {
+      const { call, rows } = await setup();
+      for (const status of ['pending', 'submitted', 'verified', 'blocked']) {
+        const input = { ...draft, deliverable_name: status, status };
+        expect(await call('ipd_deliverable_upsert', input, [role])).toMatchObject({ ...input, lock_version: 1 });
+      }
+      expect(rows('rd_ipd_agent_events')).toMatchObject([{
+        ...node, event_type: 'deliverable_submitted', payload_json: { deliverable_name: 'submitted', lock_version: 1 },
+      }]);
+    },
+  );
+
+  it('defaults new documents to draft and preserves submitted status on a personal key content edit', async () => {
+    const { call, rows } = await setup();
     const name = 'ipd_deliverable_upsert';
     const first = await call(name, { ...node, deliverable_name: draft.deliverable_name });
     expect(first.status).toBe('draft');
     await call(name, { ...draft, lock_version: 1, status: 'submitted' }, agent);
-    await expect(call(name, { ...node, deliverable_id: first.deliverable_id, lock_version: 2, content_markdown: '新稿' }))
-      .rejects.toMatchObject({ status: 403 });
+    expect(await call(name, { ...node, deliverable_id: first.deliverable_id, lock_version: 2, content_markdown: '新稿' }))
+      .toMatchObject({ status: 'submitted', lock_version: 3, content_markdown: '新稿' });
     expect(rows('rd_node_deliverables')[0].status).toBe('submitted');
+    expect(rows('rd_ipd_agent_events')).toMatchObject([{ event_type: 'deliverable_submitted', payload_json: { lock_version: 2 } }]);
+  });
+
+  it.each([
+    { roles: ['rd_member'] }, { roles: ['rd_pmo'] }, { roles: ['rd_viewer', 'rd_member'] },
+  ])('syncs submitted Markdown with verified shell roles $roles', async ({ roles }) => {
+    const { db, rows, call } = await setup();
+    const files = db.collection({ name: 'sw_attachments', fields:
+      ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'deleted_at', 'created_at']
+        .map(name => ({ name, type: 'string' })) }).model;
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db as unknown as Database);
+    const bindings = attachmentBindings(app);
+    const policy = bindings.domains.get('rd_deliverables')!;
+    const register = vi.fn(async (ctx, input) => {
+      const { activeRole, activeRoles, isApiKey } = activeRoleScope(ctx.state);
+      const granted = resolveGrantedRoles(activeRole, activeRoles, [...roles, 'admin'], isApiKey);
+      expect(granted).toEqual(roles);
+      const userId = ctx.state.currentUser.id;
+      expect(await policy.canAccess({ source: 'session', action: 'register', userId, roles: granted }, input)).toBe(true);
+      const id = randomUUID();
+      await files.create({ id, filename: input.filename, entity_id: input.entityId, entity_type: input.entityType,
+        domain: input.domain, visibility: input.visibility, deleted_at: null });
+      return { ...input, id };
+    });
+    const remove = vi.fn();
+    bindings.service = { register, delete: remove, list: vi.fn(), thumbnail: vi.fn(), get: vi.fn() };
+    try {
+      const name = 'ipd_deliverable_upsert';
+      const input = { ...draft, status: 'submitted' };
+      const first = await call(name, input, roles);
+      const filename = '说明书.md';
+      expect(first).toMatchObject({ status: 'submitted', lock_version: 1, attachments: [{ filename }] });
+      const firstId = first.attachments[0].id;
+      expect(rows('rd_node_deliverables')[0].active_attachment_ids).toEqual([firstId]);
+      const second = await call(name, { ...input, lock_version: 1, content_markdown: '新稿' }, roles);
+      const secondId = second.attachments[0].id;
+      expect(secondId).not.toBe(firstId);
+      expect(second).toMatchObject({ deliverable_id: first.deliverable_id, lock_version: 2, attachments: [{ filename }] });
+      expect(rows('sw_attachments')).toMatchObject([firstId, secondId].map(id => ({
+        id, filename, entity_id: String(first.deliverable_id), domain: 'rd_deliverables',
+      })));
+      expect(rows('rd_node_deliverables')).toMatchObject([{
+        status: 'submitted', lock_version: 2, content_markdown: '新稿', active_attachment_ids: [secondId],
+      }]);
+      expect(remove).toHaveBeenCalledWith(register.mock.calls[1][0], { id: firstId });
+      expect(rows('rd_ipd_agent_events')).toMatchObject([1, 2].map(lock_version => ({
+        ...node, event_type: 'deliverable_submitted', payload_json: { deliverable_id: first.deliverable_id, lock_version },
+      })));
+    } finally {
+      unregister();
+    }
   });
 
   it('requires the latest human approvals for all preceding stages and for each finalized slot', async () => {
