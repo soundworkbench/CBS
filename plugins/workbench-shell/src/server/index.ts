@@ -1,3 +1,6 @@
+import { platformTables, registerPlatformConfigs, syncPlatformConfigs } from './platform-config';
+export { createPlatformConfigService, platformConfigRegistry, ConfigError } from './platform-config';
+export { workingHoursBetween, addWorkingDays, canPerformPolicyAction } from '../shared/platform-config';
 import { registerSecurityGuard } from './security-guard';
 import { registerBlueprints } from './blueprints';
 import { GUARD_EVENTS, syncSecurityGuard } from './security-guard-store';
@@ -285,6 +288,7 @@ export class WorkbenchShellPlugin extends Plugin {
     await syncNotifications(db);
     await db.getCollection(FEEDBACK_COLLECTION).model.sync({ force: false, alter: false });
     await syncSecurityGuard(db);
+    await syncPlatformConfigs(db);
   }
 
   async install() {
@@ -382,6 +386,9 @@ export class WorkbenchShellPlugin extends Plugin {
       }) as Handler,
     };
     this.app.resourceManager.use(async (ctx, next) => {
+      if (ctx.action?.resourceName?.split('.').some(name => platformTables.includes(name))) {
+        ctx.throw(403, 'Use scoped platform configuration actions');
+      }
       if (ctx.action?.resourceName?.split('.').includes(GUARD_EVENTS)) ctx.throw(403, 'Private security events');
       if (ctx.action?.resourceName?.split('.').some(name => notificationTables.includes(name))) {
         ctx.throw(403, 'Use scoped notification actions');
@@ -406,7 +413,7 @@ export class WorkbenchShellPlugin extends Plugin {
     const allActions: Record<string, Handler> = { ...actions, ...registerMcp(this.app, db), ...registerAdminCenter(this.app, db),
       ...registerAttachments(this.app, db), ...registerNotifications(this.app, db), ...registerSecurityGuard(this.app, db),
       ...registerBlueprints(this.app, db, (roles, ids) => visibleBlueprintIds(registry.getSnapshot(), roles, ids)),
-      ...registerFeedback(this.app, db) };
+      ...registerFeedback(this.app, db), ...registerPlatformConfigs(this.app, db) };
     // Restrict the dedicated key even on actions that don't require a session identity.
     for (const [name, handler] of Object.entries(allActions)) {
       if (name === 'notificationsDispatchDue') continue;
