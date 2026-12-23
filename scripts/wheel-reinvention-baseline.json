@@ -21,6 +21,12 @@
       "rd_workbox_audit_logs": 3
     }
   },
+  "configTables": {
+    "plugins/rd/src/server/admin-config/collections.ts": {
+      "rd_admin_configs": 1,
+      "rd_admin_config_snapshots": 1
+    }
+  },
   "selectCss": [
     "plugins/rd/src/client/styles/select.css"
   ]

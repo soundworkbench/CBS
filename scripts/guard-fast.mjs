@@ -9,6 +9,7 @@ import { inspect, SNAPSHOT_PNG_PATH } from './scan-hygiene.mjs';
 import { checkUiDriftRepo } from './check-ui-drift.mjs';
 import { checkMcpCoverage } from './check-mcp-coverage.mjs';
 import { checkShellBoundaries } from './check-shell-boundaries.mjs';
+import { checkCbsGovernance } from './cbs-governance.mjs';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -39,7 +40,8 @@ export const wheelBaseline = JSON.parse(
   readFileSync(new URL('./wheel-reinvention-baseline.json', import.meta.url), 'utf8'),
 );
 
-const PRIVATE_TABLE = /_(?:audit_logs|allowlist|mcp_api_keys)$/i;
+const PRIVATE_TABLE = /_(?:audit_logs|allowlist|mcp_api_keys|(?<config>admin_configs|admin_config_snapshots|platform_configs|config_store))$/i;
+const TABLE_CANDIDATE = new RegExp(PRIVATE_TABLE.source.replace(/\$$/, '\\b'), 'i');
 const CREATE_TABLE = /\bCREATE\s+(?:(?:TEMP(?:ORARY)?|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:["`\[]?[\w$]+["`\]]?\s*\.\s*)*["'`\[]?([\w$]+)/gi;
 
 function checkWheelReinvention(file, text, hits) {
@@ -48,17 +50,21 @@ function checkWheelReinvention(file, text, hits) {
     hits.add('wheel-reinvention/select.css: use the shared @soundworkbench/workbench-kit Select component');
   }
   if (/^plugins\/(?:workbench-shell|ontology-core)\//.test(file) ||
-      !/\.(?:[cm]?[jt]sx?|json|sql)$/i.test(file) || !/_(?:audit_logs|allowlist|mcp_api_keys)\b/i.test(text)) return;
+      !/\.(?:[cm]?[jt]sx?|json|sql)$/i.test(file) || !TABLE_CANDIDATE.test(text)) return;
 
   // Count both collection properties and DDL. A legacy file can declare the same table several times.
   const counts = new Map();
   function record(name) {
-    if (!PRIVATE_TABLE.test(name)) return;
+    const match = PRIVATE_TABLE.exec(name);
+    if (!match) return;
     const count = (counts.get(name) ?? 0) + 1;
     counts.set(name, count);
-    if (count > ratchetLimit(wheelBaseline.tables[file], name)) {
+    const config = match.groups.config;
+    const limits = config ? wheelBaseline.configTables : wheelBaseline.tables;
+    if (count > ratchetLimit(limits[file], name)) {
       hits.add('wheel-reinvention/table: ' + name + ' — use workbench-shell shared services ' +
-        '(sw_governance_audit_logs / sw_mcp_api_keys / NocoBase 原生角色权限)');
+        (config ? '(wb_platform_configs / workbench-shell 配置引擎)' :
+          '(sw_governance_audit_logs / sw_mcp_api_keys / NocoBase 原生角色权限)'));
     }
   }
   function scanSql(sql) {
@@ -70,9 +76,22 @@ function checkWheelReinvention(file, text, hits) {
   // Ignore comments, type annotations and ordinary references to a collection.
   const ts = require('typescript');
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+  // The config collections use module constants for their names. References alone are not declarations.
+  const constants = new Map();
+  for (const statement of tree.statements) {
+    if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+    for (const { name, initializer } of statement.declarationList.declarations) {
+      if (!initializer || !ts.isIdentifier(name)) continue;
+      const value = ts.skipOuterExpressions(initializer);
+      if (ts.isStringLiteralLike(value)) constants.set(name.text, value.text);
+    }
+  }
   function visit(node) {
-    if (ts.isPropertyAssignment(node) && ['name', 'tableName'].includes(node.name.text) &&
-        ts.isStringLiteralLike(node.initializer)) record(node.initializer.text);
+    if (ts.isPropertyAssignment(node) && ['name', 'tableName'].includes(node.name.text)) {
+      const value = ts.skipOuterExpressions(node.initializer);
+      if (ts.isStringLiteralLike(value)) record(value.text);
+      else if (ts.isIdentifier(value) && constants.has(value.text)) record(constants.get(value.text));
+    }
     if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node)) scanSql(node.text);
     ts.forEachChild(node, visit);
   }
@@ -217,6 +236,7 @@ export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines 
   if (scratch.test(file)) return [];
   const hits = new Set(inspect(text).map(rule => 'privacy/' + rule));
   checkWheelReinvention(file, text, hits);
+  for (const issue of checkCbsGovernance(file, text)) hits.add(issue);
   if (!/^(?:plugins|packages|apps)\/[^/]+\/src\/.*\.(?:[cm]?[jt]sx?|css|scss|less)$/.test(file) ||
       /(?:\/__tests__\/|\.(?:test|spec)\.)/.test(file)) return [...hits];
   const business = /^plugins\/(?!workbench-shell\/)/.test(file);
