@@ -89,12 +89,17 @@
   box-shadow: inset 0 2px 0 0 var(--primary, var(--sw-accent));
 }
 
+.sw-stat-card[data-interactive="true"] [data-slot="card-header"] {
+  padding-inline-end: 20px;
+}
+
 .sw-stat-grid > .sw-stat-card:is([data-active="true"], [aria-pressed="true"])::after,
 .sw-stat-card:is([data-active="true"], [aria-pressed="true"])::after {
   content: "✓";
   position: absolute;
-  bottom: 8px;
+  top: 8px;
   right: 12px;
+  bottom: auto;
   font-size: var(--sw-fs-meta, 12px);
   line-height: 1;
   font-weight: 600;
