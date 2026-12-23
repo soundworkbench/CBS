@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Button, WorkbenchDataGrid, WorkbenchDataTable, WorkbenchPagination } from '@soundworkbench/workbench-kit';
+import { Button, WorkbenchDataGrid, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPagination } from '@soundworkbench/workbench-kit';
 import type { ColDef, RowDoubleClickedEvent, GridApi } from 'ag-grid-community';
 import type { Table } from '../../shared/panels';
 import { useColumns, useFacet } from './ledger';
@@ -13,11 +13,11 @@ export const amount = (value: number | null | undefined) =>
 const pageSize = 25;
 
 export function Grid<T extends object>({
-  columns, rows, label, filter, total, onRow, rowId, height, search, actions, filters, onReset,
+  columns, rows, label, filter, total, onRow, rowId, height, search, actions, filters, onReset, showSearch = true,
 }: {
   columns: ColDef<T>[]; rows: T[]; label: string; filter?: string; total?: (api: GridApi<T>) => T[];
   search?: Pick<ToolbarProps, 'label' | 'placeholder' | 'onChange'>; actions?: React.ReactNode;
-  filters?: React.ReactNode; onReset?: () => void;
+  filters?: React.ReactNode; onReset?: () => void; showSearch?: boolean;
   onRow?: (event: RowDoubleClickedEvent<T>) => void; rowId: (row: T) => string; height?: number;
 }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -27,8 +27,9 @@ export function Grid<T extends object>({
   const grid = useRef<GridApi<T>>();
   const sizedColumns = useMemo(() => columns.map(sizeHeading), [columns]);
   // Growth chapter grids follow the reconciliation search above them.
-  const toolbar = filter === undefined || search !== undefined;
+  const toolbar = showSearch && (filter === undefined || search !== undefined);
   const paged = toolbar && rows.length > pageSize;
+  const compactToolbar = !toolbar && Boolean(filters || actions);
   const refresh = ({ api }: { api: GridApi<T> }) => { if (total) api.setGridOption('pinnedBottomRowData', total(api)); };
   return <div className="plan-grid" ref={setContainer}>
     {toolbar && <DataTableToolbar label={search?.label ?? '筛选' + label} value={filter ?? query}
@@ -39,6 +40,8 @@ export function Grid<T extends object>({
         onChange={next => grid.current?.paginationGoToPage(next / pageSize)} /> : undefined}>
       {actions}
     </DataTableToolbar>}
+    {compactToolbar && <WorkbenchDataTableToolbar className="plan-table-toolbar" filters={filters}
+      hasActiveFilters={Boolean(onReset)} onReset={onReset} actions={actions} />}
     {container && <WorkbenchDataGrid<T> label={label} height={height ?? 'auto'}
       domLayout={height === undefined ? 'autoHeight' : 'normal'}
       defaultColDef={{
@@ -140,14 +143,20 @@ export function ChapterLedger({ table, actions, ...props }: React.ComponentProps
   const { toggle, visibility } = useColumns(table.columns.map((label, index) => ({
     key: String(index), label: label || '第 ' + (index + 1) + ' 列', locked: index === 0,
   })));
-  const rows = selected.length ? table.rows.filter(row => selected.includes(status(row))) : table.rows;
+  const showSearchAndFacet = table.rows.length > 10 || props.filter !== undefined;
+  const showColumnToggle = table.columns.length > 5;
+  const rows = showSearchAndFacet && selected.length ? table.rows.filter(row => selected.includes(status(row))) : table.rows;
   return <InteractiveChapter flow={table.rows.length <= 25} {...props} table={{ ...table, rows }}
-    visibility={visibility} filters={filter} onReset={selected.length ? clear : undefined} actions={<>{toggle}{actions}</>} />;
+    showSearch={showSearchAndFacet}
+    visibility={visibility}
+    filters={showSearchAndFacet ? filter : undefined}
+    onReset={showSearchAndFacet && selected.length ? clear : undefined}
+    actions={showColumnToggle ? <>{toggle}{actions}</> : actions} />;
 }
 
 function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wrap, flow, muteEmpty = false,
-  visibility, filters, onReset }: React.ComponentProps<typeof ChapterGrid> & {
-    visibility?: Record<string, boolean>; filters?: React.ReactNode; onReset?: () => void;
+  visibility, filters, onReset, showSearch }: React.ComponentProps<typeof ChapterGrid> & {
+    visibility?: Record<string, boolean>; filters?: React.ReactNode; onReset?: () => void; showSearch?: boolean;
   }) {
   const columns = useMemo<ColDef<GridRow>[]>(() => {
     const definitions = table.columns.map<ColDef<GridRow>>((header, index) => {
@@ -183,6 +192,7 @@ function InteractiveChapter({ table, name, filter, actions, onEdit, onDetail, wr
     return definitions;
   }, [table.columns, table.rows, onDetail, wrap, muteEmpty, visibility]);
   return <Grid columns={columns} rows={table.rows} rowId={({ key }) => key} label={name} filter={filter} actions={actions} filters={filters} onReset={onReset}
+    showSearch={showSearch}
     onRow={onEdit && (({ data }) => { if (data) onEdit(data); })}
     height={flow ? undefined : 510} />;
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Checkbox } from '@soundworkbench/workbench-kit';
+import { Checkbox, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit';
 import { marked, type Token, type Tokens, type MarkedToken } from 'marked';
 
 function safeUrl(url: string, image = false) {
@@ -34,12 +34,12 @@ function render(tokens: Token[]): React.ReactNode {
           <li key={index}>{entry.task && <Checkbox disabled checked={entry.checked} />}{render(entry.tokens)}</li>)}</List>;
       }
       case 'table': {
-        const row = (cells: Tokens.TableCell[], Cell: 'th' | 'td', key: number) =>
-          <tr key={key}>{cells.map((cell, j) => <Cell key={j} data-align={cell.align}>{render(cell.tokens)}</Cell>)}</tr>;
-        return <div key={i} className="plan-market-scroll"><table>
-          <thead>{row(token.header, 'th', 0)}</thead>
-          <tbody>{token.rows.map((cells, index) => row(cells, 'td', index))}</tbody>
-        </table></div>;
+        const row = (cells: Tokens.TableCell[], Cell: typeof TableHead | typeof TableCell, key: number) =>
+          <TableRow key={key}>{cells.map((cell, j) => <Cell key={j} data-align={cell.align ?? undefined}>{render(cell.tokens)}</Cell>)}</TableRow>;
+        return <div key={i} className="plan-market-scroll"><Table>
+          <TableHeader>{row(token.header, TableHead, 0)}</TableHeader>
+          <TableBody>{token.rows.map((cells, index) => row(cells, TableCell, index))}</TableBody>
+        </Table></div>;
       }
       default: return null;
     }

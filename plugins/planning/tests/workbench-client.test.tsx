@@ -727,10 +727,36 @@ it('renders the static target comparison table without toolbar chrome while righ
 });
 
 it('filters an annual chapter without changing row identity or the fields in its detail sheet', async () => {
-  const ledger = { ...table, columns: ['科目', '状态'], rows: [
-    { ...table.rows[0], cells: ['科目甲', '已成熟'] },
-    { ...table.rows[0], key: 't1', cells: ['科目乙', '未掌握'] },
-  ] };
+  const fillerRow = (index: number) => ({
+    ...table.rows[0],
+    key: `f${index}`,
+    cells: [`附加科目${index}`, '已成熟', '团队', '10', '20', '正常'],
+    locked: [true, false, false, false, false, false],
+    stored: [false, false, false, false, false, false],
+    marks: [null, null, null, null, null, null],
+  });
+  const ledger = {
+    ...table,
+    columns: ['科目', '状态', '责任方', '2026年', '2027年', '备注'],
+    rows: [
+      {
+        ...table.rows[0],
+        cells: ['科目甲', '已成熟', '产线A', '100', '120', '基线'],
+        locked: [true, false, false, false, false, false],
+        stored: [false, false, false, false, false, false],
+        marks: [null, null, null, null, null, null],
+      },
+      {
+        ...table.rows[0],
+        key: 't1',
+        cells: ['科目乙', '未掌握', '产线B', '50', '80', '待补齐'],
+        locked: [true, false, false, false, false, false],
+        stored: [false, false, false, false, false, false],
+        marks: [null, null, null, null, null, null],
+      },
+      ...Array.from({ length: 9 }, (_, index) => fillerRow(index + 1)),
+    ],
+  };
   workbench('/planning/annual/P1', {
     annualWorkspace: { unit, sections: [chapter], draftCount: 0 },
     annualState: { status: 'draft', version: 0 }, chapter: { ...chapter, tables: [ledger] },
