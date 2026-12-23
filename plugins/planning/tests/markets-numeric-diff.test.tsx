@@ -248,13 +248,25 @@ it('renders annual workspace history diffs as structured field transitions witho
     await within(dialog).findByText(/编辑单元格/);
 
     expect(dialog.querySelector('pre')).toBeNull();
+    const diffLists = [...dialog.querySelectorAll('[data-slot="field-diff-list"]')];
+    expect(diffLists.length).toBe(3);
+
+    const entryRows = [...dialog.querySelectorAll('[data-slot="field-diff-entry"]')].map((el) => ({
+      kind: el.getAttribute('data-kind'),
+      field: el.querySelector('.sw-rc-diff-field')?.textContent,
+      before: el.querySelector('del')?.textContent ?? null,
+      after: el.querySelector('ins')?.textContent ?? null,
+    }));
+    expect(entryRows).toEqual(expect.arrayContaining([
+      { kind: 'changed', field: '金额（万元）', before: '200', after: '350' },
+      { kind: 'added', field: '备注', before: null, after: '新增样机' },
+      { kind: 'removed', field: '科目', before: '差旅费', after: null },
+      { kind: 'changed', field: '状态', before: '待填', after: '已确认' },
+    ]));
+
     const diffText = [...dialog.querySelectorAll('.plan-change-values')].map((el) => el.textContent).join('\n');
-    expect(diffText).toContain('金额（万元）：200 → 350');
-    expect(diffText).toContain('备注：— → 新增样机');
     expect(diffText).toContain('新增空白行（n1）');
     expect(diffText).toContain('删除行（差旅费）');
-    expect(diffText).toContain('科目：差旅费 → —');
-    expect(diffText).toContain('状态：待填 → 已确认');
     expect(diffText).not.toContain('{');
     expect(diffText).not.toContain('}');
   } finally {
