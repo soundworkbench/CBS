@@ -919,7 +919,7 @@ export const LIFECYCLE_STAGE_LABELS: Record<
   developing: { label: '在研', tone: 'info' },
   on_sale: { label: '在售', tone: 'ok' },
   eos: { label: '停产过渡', tone: 'warn' },
-  eol: { label: '停产过渡', tone: 'warn' },
+  eol: { label: '已退市', tone: 'neutral' },
   retired: { label: '退市', tone: 'danger' },
 };
 

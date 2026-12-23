@@ -658,7 +658,7 @@ describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock',
     db._rows('rd_workflow_nodes').push(
       { id: 21, project_work_item_id: 'PRJ-1', node_key: 'TR4A', name: 'TR4A 试产准出评审', status: 'doing', delay_days: 6, owner_role: 'PDT经理' },
     );
-    // 4. rd_plm_compliance_certs: L1_soon (expires today)
+    // 4. rd_plm_compliance_certs: L3_manager (expires today, within <=7d compliance cert escalation window)
     db._rows('rd_plm_compliance_certs').push(
       { id: 31, cert_no: 'EX-2026-88', cert_type: '防爆Ex', product_name: 'DEMO5101', expires_at: '2026-12-10' },
     );
@@ -678,7 +678,7 @@ describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock',
     expect(run1.candidatesFound).toBe(6);
     expect(run1.createdLogs).toBe(6);
     expect(run1.skippedDuplicateCount).toBe(0);
-    expect(run1.levelBreakdown).toEqual({ L1_soon: 2, L2_overdue: 2, L3_manager: 2 });
+    expect(run1.levelBreakdown).toEqual({ L1_soon: 1, L2_overdue: 2, L3_manager: 3 });
     // Only the 2 items targeting ou_allowlist_test_001 are sent; non-allowlist are blocked
     expect(run1.deliveryBreakdown.allowlist_sent).toBe(2);
     expect(run1.deliveryBreakdown.blocked_non_allowlist).toBe(4);
@@ -691,7 +691,7 @@ describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock',
     expect(dedupeKeys).toContain('2026-12-10:task:T-OVER5:L3_manager');
     expect(dedupeKeys).toContain('2026-12-10:issue:ISS-09:L2_overdue');
     expect(dedupeKeys).toContain('2026-12-10:review_node:PRJ-1:TR4A:L3_manager');
-    expect(dedupeKeys).toContain('2026-12-10:compliance_cert:EX-2026-88:L1_soon');
+    expect(dedupeKeys).toContain('2026-12-10:compliance_cert:EX-2026-88:L3_manager');
 
     // Second run same day => 100% deduplicated, transport NOT called again
     const run2 = await runEscalationScan(
@@ -705,8 +705,61 @@ describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock',
 
     // Logs query filtering works
     const l3Logs = await listEscalationLogs(db, { escalationLevel: 'L3_manager' }, { env });
-    expect(l3Logs.total).toBe(2);
+    expect(l3Logs.total).toBe(3);
     expect(l3Logs.policySnapshot.allowlistCount).toBe(1);
+  });
+
+  it('applies 90/30/7 default thresholds for compliance_cert and honors rd_admin_configs escalation_policy overrides', async () => {
+    const db = createInMemoryCollabDb();
+    db._rows('rd_plm_compliance_certs').push(
+      { id: 41, cert_no: 'CERT-91D', cert_type: 'CE', product_name: 'P1', expires_at: '2027-03-11' },
+      { id: 42, cert_no: 'CERT-60D', cert_type: 'CE', product_name: 'P2', expires_at: '2027-02-08' },
+      { id: 43, cert_no: 'CERT-20D', cert_type: 'Ex', product_name: 'P3', expires_at: '2026-12-30' },
+      { id: 44, cert_no: 'CERT-5D', cert_type: 'Ex', product_name: 'P4', expires_at: '2026-12-15' },
+    );
+
+    const defaultRun = await runEscalationScan(db, {
+      dryRun: true,
+      asOfDate: '2026-12-10',
+      entityTypes: ['compliance_cert'],
+    });
+    expect(defaultRun.candidatesFound).toBe(3);
+    expect(defaultRun.levelBreakdown).toEqual({ L1_soon: 1, L2_overdue: 1, L3_manager: 1 });
+    const keys = db._rows('rd_escalation_logs').map((r: any) => r.dedupe_key);
+    expect(keys).toContain('2026-12-10:compliance_cert:CERT-60D:L1_soon');
+    expect(keys).toContain('2026-12-10:compliance_cert:CERT-20D:L2_overdue');
+    expect(keys).toContain('2026-12-10:compliance_cert:CERT-5D:L3_manager');
+
+    // Override escalation_policy via rd_admin_configs (PR #847 schema)
+    const customDb = createInMemoryCollabDb();
+    customDb.collection({ name: 'rd_admin_configs', fields: [] });
+    customDb._rows('rd_admin_configs').push({
+      module: 'escalation_policy',
+      payload: {
+        task: { warningDays: 10, overdueDays: 2, escalationDays: 5 },
+        compliance_cert: { warningDays: 120, overdueDays: 45, escalationDays: 14 },
+      },
+    });
+    customDb._rows('rd_tasks').push(
+      { id: 51, task_code: 'T-7D-BEFORE', title: '提前7天预警任务', status: 'in_progress', due_date: '2026-12-17', assignee_name: '硬件工程师' },
+      { id: 52, task_code: 'T-4D-OVER', title: '超期4天未升L3任务', status: 'in_progress', due_date: '2026-12-06', assignee_name: '硬件工程师' },
+    );
+    customDb._rows('rd_plm_compliance_certs').push(
+      { id: 53, cert_no: 'CERT-100D', cert_type: 'RoHS', product_name: 'P5', expires_at: '2027-03-20' },
+      { id: 54, cert_no: 'CERT-12D', cert_type: 'RoHS', product_name: 'P6', expires_at: '2026-12-22' },
+    );
+
+    const customRun = await runEscalationScan(customDb, {
+      dryRun: true,
+      asOfDate: '2026-12-10',
+      entityTypes: ['task', 'compliance_cert'],
+    });
+    const customKeys = customDb._rows('rd_escalation_logs').map((r: any) => r.dedupe_key);
+    expect(customKeys).toContain('2026-12-10:task:T-7D-BEFORE:L1_soon');
+    expect(customKeys).toContain('2026-12-10:task:T-4D-OVER:L2_overdue');
+    expect(customKeys).toContain('2026-12-10:compliance_cert:CERT-100D:L1_soon');
+    expect(customKeys).toContain('2026-12-10:compliance_cert:CERT-12D:L3_manager');
+    expect(customRun.candidatesFound).toBe(4);
   });
 
   it('handles PG 23505 unique conflict safely without sending duplicate Feishu cards and enforces single-flight lock', async () => {

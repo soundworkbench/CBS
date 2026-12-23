@@ -8,6 +8,7 @@ import {
   type IpdIssueSeverity, type IpdIssueSourceType, type IpdIssueStatus,
 } from '../../shared/ipd-ops/index';
 import { projectScope } from '../project-scope';
+import { runtimeSettings } from '../admin-config/runtime';
 import { issueCreateOptions, markWritable } from '../meegle-writeback/item-edits';
 import { IpdOpsServiceError, toIso, toPlain } from './errors';
 
@@ -60,9 +61,12 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
   };
 }
 
-function createZeroSourceCounts(): Record<IpdIssueSourceType, number> {
-  const counts = {} as Record<IpdIssueSourceType, number>;
+function createZeroSourceCounts(configuredSources: readonly string[] = []): Record<string, number> {
+  const counts: Record<string, number> = {};
   for (const s of IPD_ISSUE_SOURCE_TYPES) counts[s] = 0;
+  for (const s of configuredSources) {
+    if (s && !Object.hasOwn(counts, s)) counts[s] = 0;
+  }
   return counts;
 }
 
@@ -192,10 +196,12 @@ export async function listIpdIssues(
     return true;
   });
 
-  const countsBySource = createZeroSourceCounts();
+  const configuredSources = (await runtimeSettings(db)).issue_source.map((opt) => opt.option_code);
+  const countsBySource = createZeroSourceCounts(configuredSources);
   const countsBySeverity = createZeroSeverityCounts();
   for (const item of baseScoped) {
-    if (item.sourceType in countsBySource) countsBySource[item.sourceType] += 1;
+    const src = item.sourceType;
+    if (src) countsBySource[src] = (Object.hasOwn(countsBySource, src) ? countsBySource[src] : 0) + 1;
     if (item.severity in countsBySeverity) countsBySeverity[item.severity] += 1;
   }
 
