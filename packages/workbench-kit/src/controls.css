@@ -11,7 +11,7 @@
   & :is([data-slot="input"], [data-slot="textarea"], [data-slot="button"], [data-slot="select-trigger"]) {
     box-sizing: border-box; height: 32px; min-width: 0; border: 1px solid var(--sw-input); border-radius: 7px;
     padding: 0 10px; font: inherit; font-size: 13px; line-height: 18px;
-    background: var(--sw-raised, var(--sw-surface)); color: var(--sw-text); box-shadow: var(--sw-shadow-xs, var(--sw-shadow-sm));
+    background: var(--sw-raised, var(--sw-surface)); color: var(--sw-text); box-shadow: none;
   }
   & :is([data-slot="input"], [data-slot="textarea"]) { width: 100%; }
   & textarea:is([data-slot="input"], [data-slot="textarea"]) { padding-block: 8px; height: auto; min-height: 80px; resize: vertical; }
@@ -35,7 +35,7 @@
   & [data-slot="button"] {
     position: relative; padding-inline: 12px;
     &[data-variant="ghost"] { background: transparent; border-color: transparent; box-shadow: none; }
-    &[data-variant="default"] { box-shadow: var(--sw-highlight, inset 0 1px transparent), var(--sw-shadow-sm); }
+    &[data-variant="default"] { box-shadow: none; }
     @media (prefers-reduced-motion: no-preference) {
       &:enabled:not(:focus-visible) { transition: transform 120ms var(--sw-ease-out, ease); }
       &:enabled:active:not(:focus-visible) { transform: scale(var(--sw-press-scale)); }
@@ -68,7 +68,7 @@
     font-size: 12px; line-height: 16px; padding: 2px 8px; font-weight: 500; white-space: nowrap;
   }
   & [data-slot="badge"][data-variant="secondary"] {
-    background: var(--sw-hover); border-color: var(--sw-border); color: var(--sw-muted-text);
+    background: var(--sw-hover); border-color: transparent; color: var(--sw-muted-text);
   }
   & [data-slot="badge"][data-variant="outline"] { border-color: var(--sw-border); }
 }

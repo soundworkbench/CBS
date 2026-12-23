@@ -60,6 +60,7 @@
 
 /* Interactive & active WorkbenchStatCard */
 .sw-stat-card[data-interactive="true"] {
+  position: relative;
   display: block;
   width: 100%;
   font: inherit;
@@ -68,13 +69,12 @@
 }
 
 .sw-stat-card[data-interactive="true"]:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--primary, var(--sw-accent)) 45%, var(--border, var(--sw-border)));
-  background: color-mix(in srgb, var(--primary, var(--sw-accent)) 4%, var(--card, var(--sw-surface)));
+  background: color-mix(in srgb, var(--primary, var(--sw-accent)) 4%, transparent);
 }
 
 .sw-stat-card[data-interactive="true"]:focus-visible {
   outline: 2px solid var(--ring, var(--sw-accent));
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .sw-stat-card[data-interactive="true"]:disabled {
@@ -82,10 +82,24 @@
   cursor: default;
 }
 
-.sw-stat-card[data-active="true"] {
-  border-color: var(--primary, var(--sw-accent));
-  background: color-mix(in srgb, var(--primary, var(--sw-accent)) 8%, var(--card, var(--sw-surface)));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary, var(--sw-accent)) 35%, transparent);
+.sw-stat-grid > .sw-stat-card:is([data-active="true"], [aria-pressed="true"]),
+.sw-stat-card:is([data-active="true"], [aria-pressed="true"]) {
+  position: relative;
+  background: color-mix(in srgb, var(--primary, var(--sw-accent)) 6%, transparent);
+  box-shadow: inset 0 2px 0 0 var(--primary, var(--sw-accent));
+}
+
+.sw-stat-grid > .sw-stat-card:is([data-active="true"], [aria-pressed="true"])::after,
+.sw-stat-card:is([data-active="true"], [aria-pressed="true"])::after {
+  content: "✓";
+  position: absolute;
+  bottom: 8px;
+  right: 12px;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: 1;
+  font-weight: 600;
+  color: var(--primary, var(--sw-accent));
+  pointer-events: none;
 }
 
 /* Lightweight shadcn-style WorkbenchTrendChart */
@@ -154,7 +168,7 @@
   border-radius: 8px;
   background: var(--popover, var(--sw-surface));
   color: var(--popover-foreground, var(--sw-text));
-  box-shadow: var(--shadow-card, var(--sw-shadow-sm));
+  box-shadow: var(--sw-shadow-md);
   font-size: 12px;
   line-height: 16px;
 }
@@ -188,7 +202,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  border: 1px dashed var(--border, var(--sw-border));
+  border: 0;
   border-radius: var(--radius-md, 6px);
   color: var(--muted-foreground, var(--sw-muted-text));
   font-size: 13px;
