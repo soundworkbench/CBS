@@ -23,6 +23,8 @@ import type {
   IpdNodeAgentDrawerResponse,
   IpdPlmCandidateArtifact,
   IpdProjectRecord,
+  IpdProjectTeamResponse,
+  IpdReviewRolePolicy,
   IpdTemplatesResponse,
   IpdTrGateBlocker,
   IpdTrGateVerdict,
@@ -30,6 +32,8 @@ import type {
   IpdWorkflowNodeRecord,
   SaveDeliverableContentInput,
   SaveDeliverableContentResult,
+  SaveProjectTeamInput,
+  SaveReviewRolePolicyInput,
   SendFeishuCardInput,
   SendFeishuCardResult,
   StartFormalReviewInput,
@@ -504,6 +508,48 @@ export async function fetchIpdFormalReview(
     method: 'GET',
     params: params as Record<string, unknown>,
     signal,
+  });
+}
+
+export async function fetchIpdProjectTeam(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<IpdProjectTeamResponse> {
+  return requestIpdAction<IpdProjectTeamResponse>({
+    action: 'ipdProjectTeamGet',
+    method: 'GET',
+    params: { projectId },
+    signal,
+  });
+}
+
+export async function saveIpdProjectTeam(
+  input: SaveProjectTeamInput,
+): Promise<IpdProjectTeamResponse> {
+  return requestIpdAction<IpdProjectTeamResponse>({
+    action: 'ipdProjectTeamSave',
+    method: 'POST',
+    data: input,
+  });
+}
+
+export async function fetchIpdReviewRolePolicy(
+  signal?: AbortSignal,
+): Promise<IpdReviewRolePolicy> {
+  return requestIpdAction<IpdReviewRolePolicy>({
+    action: 'ipdReviewRolePolicyGet',
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function saveIpdReviewRolePolicy(
+  input: SaveReviewRolePolicyInput,
+): Promise<IpdReviewRolePolicy> {
+  return requestIpdAction<IpdReviewRolePolicy>({
+    action: 'ipdReviewRolePolicySave',
+    method: 'POST',
+    data: input,
   });
 }
 

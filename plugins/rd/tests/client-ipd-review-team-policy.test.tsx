@@ -1,0 +1,342 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { WithWorkbenchRole } from './fixtures/workbench-access';
+import { ConfigCenter } from '../src/client/admin-config/ConfigCenter';
+import { setAccessControlApiClient } from '../src/client/access-control/accessControlApi';
+import { FormalReviewFlowPanel, type FormalReviewFlowApi } from '../src/client/ipd/FormalReviewFlowPanel';
+import { ProjectTeamConfigCard } from '../src/client/ipd/ProjectTeamConfigCard';
+import type {
+  FormalReviewDetailResponse,
+  IpdEmployeeDirectoryItem,
+  IpdNodeAgentDrawerResponse,
+  IpdProjectTeamResponse,
+  IpdReviewRolePolicy,
+} from '../src/client/ipd/ipdClientTypes';
+import { DEFAULT_IPD_NODE_REVIEW_ROLES, DEFAULT_IPD_REVIEW_ROLES } from '../src/shared/ipd/reviewRoles';
+import { defaults } from '../src/server/admin-config/runtime';
+
+afterEach(() => {
+  cleanup();
+  setAccessControlApiClient(null);
+});
+
+const SAMPLE_EMPLOYEES: IpdEmployeeDirectoryItem[] = [
+  { userId: 'u-101', name: '张工', departmentName: '系统工程部', source: 'directory' },
+  { userId: 'u-102', name: '李工', departmentName: '硬件部', source: 'directory' },
+  { userId: 'u-201', name: '王经理', departmentName: '项目管理部', source: 'directory' },
+];
+
+const SAMPLE_POLICY: IpdReviewRolePolicy = {
+  version: 2,
+  roles: DEFAULT_IPD_REVIEW_ROLES.slice(0, 4).map((r) => ({ ...r })),
+  nodePolicies: {
+    node_1_13: ['product_line_owner', 'project_manager'],
+    node_2_17: ['product_line_owner', 'general_manager'],
+    node_3_10: ['project_manager'],
+    node_3_22: ['product_line_owner'],
+    node_4_9: ['project_manager'],
+    node_4_17: ['product_line_owner'],
+    node_5_24: ['project_manager'],
+    node_6_15: ['general_manager'],
+  },
+  updatedAt: '2026-12-23T00:00:00.000Z',
+  updatedBy: 'u-admin',
+};
+
+const EMPTY_DRAWER: IpdNodeAgentDrawerResponse = {
+  projectId: 'PRJ-878',
+  nodeKey: 'node_3_10',
+  nodeReadonly: false,
+  deliverables: [],
+  latestReviewFinding: null,
+};
+
+describe('Item #1171 Batch 2: ProjectTeamConfigCard', () => {
+  it('loads team members and saves updated role-to-member bindings via employee directory combobox', async () => {
+    const initialTeam: IpdProjectTeamResponse = {
+      projectId: 'PRJ-878',
+      members: [
+        {
+          id: 1,
+          projectId: 'PRJ-878',
+          roleKey: 'project_manager',
+          roleName: '项目经理',
+          userId: 'u-201',
+          memberId: null,
+          displayName: '王经理',
+          sortOrder: 0,
+        },
+      ],
+      roles: [
+        {
+          roleKey: 'project_manager',
+          roleName: '项目经理',
+          members: [
+            {
+              id: 1,
+              projectId: 'PRJ-878',
+              roleKey: 'project_manager',
+              roleName: '项目经理',
+              userId: 'u-201',
+              memberId: null,
+              displayName: '王经理',
+              sortOrder: 0,
+            },
+          ],
+        },
+      ],
+    };
+
+    const saveProjectTeam = vi.fn().mockImplementation(async (input) => ({
+      projectId: input.projectId,
+      members: input.members.map((m: any, idx: number) => ({ id: idx + 10, projectId: input.projectId, ...m })),
+      roles: [],
+    }));
+
+    render(
+      <ProjectTeamConfigCard
+        projectId="PRJ-878"
+        canEdit
+        api={{
+          getProjectTeam: vi.fn().mockResolvedValue(initialTeam),
+          getReviewRolePolicy: vi.fn().mockResolvedValue(SAMPLE_POLICY),
+          loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
+          saveProjectTeam,
+        }}
+      />,
+    );
+
+    // Existing member shown
+    expect(await screen.findByTestId('project-team-member-project_manager-u-201')).toBeTruthy();
+
+    // Add 张工 to product_line_owner via ProjectManagerCombobox
+    const picker = screen.getByTestId('project-team-picker-product_line_owner');
+    fireEvent.focus(picker);
+    const option = await screen.findByText('张工');
+    fireEvent.mouseDown(option);
+
+    expect(screen.getByTestId('project-team-member-product_line_owner-u-101')).toBeTruthy();
+
+    // Save team config
+    fireEvent.click(screen.getByTestId('project-team-save-btn'));
+    await waitFor(() => {
+      expect(saveProjectTeam).toHaveBeenCalledWith({
+        projectId: 'PRJ-878',
+        members: expect.arrayContaining([
+          expect.objectContaining({ roleKey: 'product_line_owner', userId: 'u-101', displayName: '张工' }),
+          expect.objectContaining({ roleKey: 'project_manager', userId: 'u-201', displayName: '王经理' }),
+        ]),
+      });
+    });
+    expect(await screen.findByTestId('project-team-notice')).toBeTruthy();
+  });
+});
+
+describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 role-based review & fail rollback', () => {
+  it('auto-fills preset role reviewers, supports role decision toggle & overall fail rollback to Step 2 with retained todos', async () => {
+    const prefillRes: FormalReviewDetailResponse = {
+      roundId: null,
+      projectId: 'PRJ-878',
+      nodeKey: 'node_3_10',
+      roundNo: 0,
+      status: 'not_started',
+      startedAt: null,
+      closedAt: null,
+      snapshot: null,
+      report: null,
+      items: [],
+      presetRoleReviewers: [
+        {
+          roleKey: 'system_engineer',
+          roleName: '系统工程师',
+          reviewers: [{ userId: 'u-101', memberId: null, displayName: '张工' }],
+        },
+        {
+          roleKey: 'hardware_engineer',
+          roleName: '硬件工程师',
+          reviewers: [],
+        },
+      ],
+      roleAssessments: null,
+      overallDecision: null,
+      reviewTodos: [],
+      reviewStepStatus: 'start',
+    };
+
+    const startFormalReview = vi.fn().mockResolvedValue({
+      roundNo: 1,
+      roundId: 'round-fail-1',
+      status: 'returned',
+      nodeLockVersion: 6,
+      overallDecision: 'fail',
+      reviewStepStatus: 'prereview',
+      reviewTodos: [{ text: '补齐 EMC 预扫数据' }, { text: '明确主控备选物料' }],
+      snapshot: {
+        prereview: { runId: '', verdict: 'failed', score: 0, vetoFailures: 0, createdAt: '', risk: true },
+        deliverables: [],
+        criteria: [],
+        threshold: 2,
+      },
+      notifications: { sent: 0, queued: 0, failed: 0, suppressed: 0 },
+    });
+
+    const api: FormalReviewFlowApi = {
+      loadAgentDrawer: vi.fn().mockResolvedValue(EMPTY_DRAWER),
+      listPrereviewHistory: vi.fn().mockResolvedValue({ rows: [], total: 0, projects: [] }),
+      loadEmployees: vi.fn().mockResolvedValue({ items: SAMPLE_EMPLOYEES, total: 3, source: 'directory' }),
+      getFormalReview: vi.fn().mockResolvedValue(prefillRes),
+      startFormalReview,
+    };
+
+    render(
+      <FormalReviewFlowPanel
+        projectId="PRJ-878"
+        nodeKey="node_3_10"
+        nodeName="3.10 产品总设计方案评审"
+        nodeStatus="in_progress"
+        lockVersion={5}
+        criteria={[]}
+        api={api}
+      />,
+    );
+
+    // Go to Step 3
+    fireEvent.click(await screen.findByTestId('step1-next-prereview'));
+    fireEvent.click(screen.getByTestId('step2-next-start'));
+    await screen.findByTestId('formal-review-step-start');
+
+    // Preset role reviewer auto-populated
+    expect(screen.getByTestId('step3-role-reviewer-system_engineer-u-101')).toBeTruthy();
+
+    // On-the-spot adjust hardware_engineer reviewer
+    fireEvent.click(screen.getByTestId('step3-role-adjust-hardware_engineer'));
+    const picker = screen.getByTestId('step3-role-picker-hardware_engineer');
+    fireEvent.focus(picker);
+    fireEvent.mouseDown(await screen.findByText('李工'));
+    expect(screen.getByTestId('step3-role-reviewer-hardware_engineer-u-102')).toBeTruthy();
+
+    // Mark hardware_engineer as × 否
+    fireEvent.click(screen.getByTestId('step3-role-no-hardware_engineer'));
+    expect(screen.getByTestId('step3-role-no-hardware_engineer').getAttribute('aria-pressed')).toBe('true');
+
+    // Choose overall fail and enter review todos
+    fireEvent.click(screen.getByTestId('step3-overall-fail'));
+    fireEvent.change(screen.getByTestId('step3-review-todos'), {
+      target: { value: '补齐 EMC 预扫数据\n明确主控备选物料' },
+    });
+
+    // Submit -> should call startFormalReview and auto-return to Step 2 with retained todos
+    fireEvent.click(screen.getByTestId('step3-start-review'));
+    await waitFor(() => {
+      expect(startFormalReview).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 'PRJ-878',
+          nodeKey: 'node_3_10',
+          overallDecision: 'fail',
+          reviewTodos: '补齐 EMC 预扫数据\n明确主控备选物料',
+          roleAssessments: expect.arrayContaining([
+            expect.objectContaining({ roleKey: 'system_engineer', decision: 'yes', reviewerIds: ['u-101'] }),
+            expect.objectContaining({ roleKey: 'hardware_engineer', decision: 'no', reviewerIds: ['u-102'] }),
+          ]),
+        }),
+      );
+    });
+
+    // Automatically rolled back to Step 2 with retained todos visible
+    await screen.findByTestId('formal-review-step-prereview');
+    const todosBox = screen.getByTestId('step2-retained-todos');
+    expect(todosBox.textContent).toContain('补齐 EMC 预扫数据');
+    expect(todosBox.textContent).toContain('明确主控备选物料');
+  });
+});
+
+describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () => {
+  it('allows PMO to manage review role dictionary and 8 core review nodes default roles', async () => {
+    const full = defaults();
+    const policy: IpdReviewRolePolicy = {
+      version: 3,
+      roles: DEFAULT_IPD_REVIEW_ROLES.slice(0, 5).map((r) => ({ ...r })),
+      nodePolicies: Object.fromEntries(
+        Object.entries(DEFAULT_IPD_NODE_REVIEW_ROLES).map(([k, v]) => [k, v.filter((rk) => DEFAULT_IPD_REVIEW_ROLES.slice(0, 5).some((r) => r.roleKey === rk))]),
+      ) as IpdReviewRolePolicy['nodePolicies'],
+      updatedAt: null,
+      updatedBy: null,
+    };
+
+    const request = vi.fn(async (req: { url: string; method?: string; data?: any }) => {
+      if (req.url === 'rdWorkbench:adminConfigList') {
+        return {
+          data: {
+            settings: {
+              ipd_ai_prereview_policy: full.ipd_ai_prereview_policy,
+              escalation_policy: full.escalation_policy,
+            },
+            versions: { ipd_ai_prereview_policy: 1, escalation_policy: 1 },
+            counts: {},
+            history: [],
+            protectedOptions: {},
+          },
+        };
+      }
+      if (req.url === 'rdWorkbench:ipdTemplateAdminList') return { data: [] };
+      if (req.url === 'rdWorkbench:ipdReviewRolePolicyGet') return { data: policy };
+      if (req.url === 'rdWorkbench:ipdReviewRolePolicySave') {
+        return {
+          data: {
+            ...req.data,
+            version: (req.data.expectedVersion ?? 0) + 1,
+            updatedAt: '2026-12-23T01:00:00.000Z',
+            updatedBy: 'u-pmo',
+          },
+        };
+      }
+      throw new Error('Unexpected action: ' + req.url);
+    });
+    setAccessControlApiClient({ request } as any);
+
+    render(
+      <WithWorkbenchRole role="rd_pmo">
+        <ConfigCenter />
+      </WithWorkbenchRole>,
+    );
+
+    const section = await screen.findByTestId('review-role-policy-section');
+    await within(section).findByTestId('policy-node-row-node_1_13');
+
+    // All 8 core review nodes are rendered
+    for (const code of ['node_1_13', 'node_2_17', 'node_3_10', 'node_3_22', 'node_4_9', 'node_4_17', 'node_5_24', 'node_6_15']) {
+      expect(within(section).getByTestId(`policy-node-row-${code}`)).toBeTruthy();
+    }
+
+    // Add a new role and assign it to node_3_10
+    fireEvent.change(within(section).getByLabelText('新增角色编码'), { target: { value: 'acoustics_lead' } });
+    fireEvent.change(within(section).getByLabelText('新增角色名称'), { target: { value: '声学主审' } });
+    fireEvent.click(within(section).getByTestId('review-role-add-btn'));
+
+    const toggleBtn = within(section).getByTestId('policy-node-node_3_10-role-acoustics_lead');
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Save
+    fireEvent.click(within(section).getByTestId('review-role-policy-save-btn'));
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'rdWorkbench:ipdReviewRolePolicySave',
+          method: 'POST',
+          data: expect.objectContaining({
+            expectedVersion: 3,
+            roles: expect.arrayContaining([
+              expect.objectContaining({ roleKey: 'acoustics_lead', roleName: '声学主审', enabled: true }),
+            ]),
+            nodePolicies: expect.objectContaining({
+              node_3_10: expect.arrayContaining(['acoustics_lead']),
+            }),
+          }),
+        }),
+      );
+    });
+  });
+});

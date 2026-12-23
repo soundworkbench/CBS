@@ -277,9 +277,39 @@ describe('FormalReviewFlowPanel 5-step closed loop', () => {
     });
 
     let reviewState: FormalReviewDetailResponse | null = null;
-    const getFormalReview = vi.fn().mockImplementation(async () => {
-      if (!reviewState) throw new Error('404');
-      return reviewState;
+    const getFormalReview = vi.fn().mockImplementation(async (params: { prefill?: boolean; roundId?: string }) => {
+      if (reviewState) return reviewState;
+      if (params?.prefill) {
+        return {
+          roundId: null,
+          projectId: 'PRJ-705',
+          nodeKey: 'node_3_10',
+          roundNo: 0,
+          status: 'not_started' as const,
+          startedAt: null,
+          closedAt: null,
+          snapshot: null,
+          report: null,
+          items: [],
+          presetRoleReviewers: [
+            {
+              roleKey: 'system_engineer',
+              roleName: '系统工程师',
+              reviewers: [{ userId: 'u-101', memberId: null, displayName: '张工' }],
+            },
+            {
+              roleKey: 'hardware_engineer',
+              roleName: '硬件工程师',
+              reviewers: [{ userId: 'u-102', memberId: null, displayName: '李工' }],
+            },
+          ],
+          roleAssessments: null,
+          overallDecision: null,
+          reviewTodos: [],
+          reviewStepStatus: 'start' as const,
+        };
+      }
+      throw new Error('404');
     });
 
     const api: FormalReviewFlowApi = {
@@ -352,37 +382,42 @@ describe('FormalReviewFlowPanel 5-step closed loop', () => {
     // Even with risk warning, user can proceed to Step 3
     fireEvent.click(screen.getByTestId('step2-next-start'));
     await screen.findByTestId('formal-review-step-start');
-    expect(screen.getByTestId('formal-review-notify-count').textContent).toContain('按人聚合将发送 0 条飞书通知');
+    expect(screen.getByTestId('step3-role-reviewer-system_engineer-u-101')).toBeTruthy();
+    expect(screen.getByTestId('step3-role-reviewer-hardware_engineer-u-102')).toBeTruthy();
+    expect(screen.getByTestId('formal-review-notify-count').textContent).toContain('共 2 个评审角色 · 已绑定 2 位评委');
 
-    // Assign u-101 and u-102 to c_veto_arch, and u-101 + u-201 to c_reg_bom -> 3 unique people
-    fireEvent.click(screen.getByTestId('step3-assign-c_veto_arch-u-101'));
-    fireEvent.click(screen.getByTestId('step3-assign-c_veto_arch-u-102'));
-    fireEvent.click(screen.getByTestId('step3-assign-c_reg_bom-u-101'));
-    fireEvent.click(screen.getByTestId('step3-assign-c_reg_bom-u-201'));
-    expect(screen.getByTestId('formal-review-notify-count').textContent).toContain('按人聚合将发送 3 条飞书通知');
-
-    // Submit Step 3
+    // Submit Step 3 with overall pass -> transitions directly to Step 4 Sign-off
     fireEvent.click(screen.getByTestId('step3-start-review'));
     await waitFor(() => {
       expect(startFormalReview).toHaveBeenCalledWith({
         projectId: 'PRJ-705',
         nodeKey: 'node_3_10',
         expectedLockVersion: 5,
-        assignments: [
-          { itemKey: 'c_veto_arch', reviewerUserIds: ['u-101', 'u-102'] },
-          { itemKey: 'c_reg_bom', reviewerUserIds: ['u-101', 'u-201'] },
+        overallDecision: 'pass',
+        roleAssessments: [
+          {
+            roleKey: 'system_engineer',
+            roleName: '系统工程师',
+            reviewerIds: ['u-101'],
+            reviewers: [{ userId: 'u-101', memberId: null, displayName: '张工' }],
+            decision: 'yes',
+          },
+          {
+            roleKey: 'hardware_engineer',
+            roleName: '硬件工程师',
+            reviewerIds: ['u-102'],
+            reviewers: [{ userId: 'u-102', memberId: null, displayName: '李工' }],
+            decision: 'yes',
+          },
         ],
       });
     });
 
-    // Receipt displayed
-    expect((await screen.findByTestId('step3-notify-receipt')).textContent).toContain(
+    // Automatically transitions to Step 4: Sign-off
+    await screen.findByTestId('formal-review-step-signoff');
+    expect(screen.getByTestId('formal-review-flow-notice').textContent).toContain(
       '已发送 2 · 排队 1 · 失败 0',
     );
-
-    // Move to Step 4: Sign-off
-    fireEvent.click(screen.getByTestId('step3-goto-signoff'));
-    await screen.findByTestId('formal-review-step-signoff');
 
     // mine===true has editor, mine===false is strictly read-only
     expect(screen.getByTestId('formal-review-editor-c_veto_arch')).toBeTruthy();

@@ -66,6 +66,11 @@ export {
   type FormalReviewSignoffPanelProps,
 } from './FormalReviewSignoffPanel.js';
 export {
+  ProjectTeamConfigCard,
+  type ProjectTeamConfigCardApi,
+  type ProjectTeamConfigCardProps,
+} from './ProjectTeamConfigCard.js';
+export {
   ProjectDocsWorkspace,
   DeliverablePreviewModal,
   type ProjectDocsWorkspaceProps,
