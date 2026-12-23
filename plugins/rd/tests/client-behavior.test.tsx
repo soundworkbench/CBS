@@ -941,8 +941,11 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
     // Inner EBOM/Parts toggle pill is removed (split into separate sidebar entries)
     expect(container.querySelector('[data-plm-bom-view-toggle="true"]')).toBeNull();
     await waitFor(() => expect(container.querySelector('[data-plm-ebom-mode]')).toBeTruthy());
-    // On EBOM: exactly 1 search input (#plmBomSearch), NO 发起工程变更 button, sole primary CTA = 导入 CAD BOM
-    expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
+    // On EBOM: exactly 1 main search input (#plmBomSearch, excluding shared CategoryTreeSidebar's own tree filter), NO 发起工程变更 button, sole primary CTA = 导入 CAD BOM
+    const ebomMainSearchInputs = Array.from(container.querySelectorAll('input[type="search"]')).filter(
+      (el) => !el.closest('[data-slot="category-tree-sidebar"]'),
+    );
+    expect(ebomMainSearchInputs).toHaveLength(1);
     expect(container.querySelector('#btnTopNewEcn')).toBeNull();
     expect(topBar.querySelector('button.cs-btn--primary')?.textContent?.trim()).toBe('导入 CAD BOM');
 
@@ -1010,7 +1013,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       expect(topBar.querySelector('.ops-topbar-title')?.textContent).toBe(expectedTitles[tabKey]);
       const tabGroups = {
         parts: { selector: '[aria-label="物料视图"] [role="tab"]', labels: ['物料台账', '器件选型', '数据治理'] },
-        bom: { selector: '[data-plm-ebom-mode]', labels: ['SAP正本', '研发草稿', '替代料管理', '固件清单', '成本与风险'] },
+        bom: { selector: '[data-plm-ebom-mode]', labels: ['结构树', '替代料', '固件清单', '成本与风险'] },
         ecn: { selector: '[data-plm-change-subtab] button', labels: ['变更申请', '变更执行', '影响与替料'] },
         cad: { selector: '[data-plm-vault-subtab] button', labels: ['图档库', '合并评审', '基线外发'] },
         quality: { selector: '[data-plm-quality-subtab] button', labels: ['质量整改', '需求追踪', '认证与二供', 'RMA试制', 'DFMEA'] },
@@ -1740,6 +1743,38 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
           ],
           counters: { totalBomHeaders: 5757, totalParts: 20480 },
         };
+      } else if (url.includes('plmBomCatalogTree')) {
+        payload = {
+          shortcuts: [
+            { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 2, hitCount: 2 },
+            { id: 'finished', key: 'finished', label: '整机成品', keywords: ['9001'], count: 2, hitCount: 2 },
+            { id: 'pcba_semi', key: 'pcba_semi', label: 'PCBA 与半成品', keywords: ['9003'], count: 0, hitCount: 0 },
+            { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0 },
+          ],
+          groups: [
+            { id: '9001', label: '整机成品', keywords: ['9001'], count: 2, hitCount: 2, children: [] },
+          ],
+          items: [
+            {
+              bomKey: sample.nextKey,
+              productId: sample.nextHead,
+              productName: '用户手动选择整机 B',
+              sapCode: sample.nextHead,
+              productType: sample.finishedGroup,
+              plant: '1000',
+              baseRev: '01',
+              lineCount: 12,
+              dataSource: 'sap_live',
+              isDraft: false,
+              draftBomId: null,
+              draftStatus: null,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+          treeCounts: { all: 2, finished: 2, pcba_semi: 0, drafts: 0, '9001': 2 },
+        };
       } else if (url.includes('plmBomSearch')) {
         payload = { items: [], total: 5757, page: 1, pageSize: 20, totalPages: 288 };
       } else if (url.includes('plmBom')) {
@@ -1994,6 +2029,38 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
       } else if (url.includes('plmParts')) {
         counts.parts++;
         payload = { items: [], total: 0, page: 1, pageSize: 100, totalPages: 1 };
+      } else if (url.includes('plmBomCatalogTree')) {
+        payload = {
+          shortcuts: [
+            { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 2, hitCount: 2 },
+            { id: 'finished', key: 'finished', label: '整机成品', keywords: ['9001'], count: 2, hitCount: 2 },
+            { id: 'pcba_semi', key: 'pcba_semi', label: 'PCBA 与半成品', keywords: ['9003'], count: 0, hitCount: 0 },
+            { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0 },
+          ],
+          groups: [
+            { id: '9001', label: '整机成品', keywords: ['9001'], count: 2, hitCount: 2, children: [] },
+          ],
+          items: [
+            {
+              bomKey: sample.nextKey,
+              productId: sample.nextHead,
+              productName: '用户手动选择整机 B',
+              sapCode: sample.nextHead,
+              productType: sample.finishedGroup,
+              plant: '1000',
+              baseRev: '01',
+              lineCount: 12,
+              dataSource: 'sap_live',
+              isDraft: false,
+              draftBomId: null,
+              draftStatus: null,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+          treeCounts: { all: 2, finished: 2, pcba_semi: 0, drafts: 0, '9001': 2 },
+        };
       } else if (url.includes('plmBomSearch')) {
         payload = { items: [], total: 2, page: 1, pageSize: 20, totalPages: 1 };
       } else if (url.includes('plmBom')) {
@@ -2052,6 +2119,38 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
           bomSummaries: [],
           counters: { totalBomHeaders: 2, totalParts: 2 },
         };
+      } else if (url.includes('plmBomCatalogTree')) {
+        payload = {
+          shortcuts: [
+            { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 2, hitCount: 2 },
+            { id: 'finished', key: 'finished', label: '整机成品', keywords: ['9001'], count: 2, hitCount: 2 },
+            { id: 'pcba_semi', key: 'pcba_semi', label: 'PCBA 与半成品', keywords: ['9003'], count: 0, hitCount: 0 },
+            { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0 },
+          ],
+          groups: [
+            { id: '9001', label: '整机成品', keywords: ['9001'], count: 2, hitCount: 2, children: [] },
+          ],
+          items: [
+            {
+              bomKey: sample.nextKey,
+              productId: sample.nextHead,
+              productName: '用户手动选择整机 B',
+              sapCode: sample.nextHead,
+              productType: sample.finishedGroup,
+              plant: '1000',
+              baseRev: '01',
+              lineCount: 12,
+              dataSource: 'sap_live',
+              isDraft: false,
+              draftBomId: null,
+              draftStatus: null,
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+          treeCounts: { all: 2, finished: 2, pcba_semi: 0, drafts: 0, '9001': 2 },
+        };
       } else if (url.includes('plmBomSearch')) {
         payload = {
           items: [
@@ -2099,16 +2198,13 @@ describe('6. v2.2.62 Real-SAP Default EBOM, Clean Empty States & PR #17 P2 Polis
       );
     });
 
-    // Open PlmBomPicker BEFORE overviewGate resolves and pick 5011000099
-    const pickerTrigger = container.querySelector<HTMLButtonElement>('.plm-bom-picker-trigger')!;
-    expect(pickerTrigger).toBeTruthy();
+    // Pick 5011000099 from left PlmBomCatalogPane BEFORE overviewGate resolves
     await act(async () => {
-      pickerTrigger.click();
+      await vi.waitFor(() => {
+        expect(container.querySelector('[data-plm-bom-item="5011000099"]')).toBeTruthy();
+      });
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    const userOpt = container.querySelector<HTMLButtonElement>('button[role="option"]')!;
+    const userOpt = container.querySelector<HTMLButtonElement>('[data-plm-bom-item="5011000099"]')!;
     expect(userOpt.textContent).toContain(sample.nextHead);
     await act(async () => {
       userOpt.click();

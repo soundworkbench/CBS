@@ -10,23 +10,18 @@ const FirmwareBomPanel = deferPanel(() => import('../firmware-bom/index.js').the
 export type PlmEbomSourceMode = 'sap' | 'draft' | 'substitutes' | 'firmware' | 'cost_rollup';
 
 export const PLM_EBOM_MODE_OPTIONS: ReadonlyArray<{
-  key: PlmEbomSourceMode;
+  key: Exclude<PlmEbomSourceMode, 'draft'>;
   label: string;
   hint: string;
 }> = [
   {
     key: 'sap',
-    label: 'SAP正本',
+    label: '结构树',
     hint: '只读展开 SAP S/4HANA 多级正式 BOM（6 级穿透）',
   },
   {
-    key: 'draft',
-    label: '研发草稿',
-    hint: 'NPI 研发阶段在线编排草稿 BOM、CAD/ECAD CSV 导入与基线冻结',
-  },
-  {
     key: 'substitutes',
-    label: '替代料管理',
+    label: '替代料',
     hint: 'BOM 行级局部替代、防爆/安规关键件禁替硬护栏与拦截审计',
   },
   {
