@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { WithWorkbenchRole } from './fixtures/workbench-access';
 import { ConfigCenter } from '../src/client/admin-config/ConfigCenter';
+import { ReviewRolePolicyConfigSection } from '../src/client/admin-config/ReviewRolePolicyConfigSection';
 import { setAccessControlApiClient } from '../src/client/access-control/accessControlApi';
 import { FormalReviewFlowPanel, type FormalReviewFlowApi } from '../src/client/ipd/FormalReviewFlowPanel';
 import { ProjectTeamConfigCard } from '../src/client/ipd/ProjectTeamConfigCard';
@@ -259,13 +260,16 @@ describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 role-based review & f
 });
 
 describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () => {
-  it('allows PMO to manage review role dictionary and 8 core review nodes default roles', async () => {
+  it('allows PMO to manage review role matrix, toggle cells/rows/columns, add role and save', async () => {
     const full = defaults();
     const policy: IpdReviewRolePolicy = {
       version: 3,
       roles: DEFAULT_IPD_REVIEW_ROLES.slice(0, 5).map((r) => ({ ...r })),
       nodePolicies: Object.fromEntries(
-        Object.entries(DEFAULT_IPD_NODE_REVIEW_ROLES).map(([k, v]) => [k, v.filter((rk) => DEFAULT_IPD_REVIEW_ROLES.slice(0, 5).some((r) => r.roleKey === rk))]),
+        Object.entries(DEFAULT_IPD_NODE_REVIEW_ROLES).map(([k, v]) => [
+          k,
+          v.filter((rk) => DEFAULT_IPD_REVIEW_ROLES.slice(0, 5).some((r) => r.roleKey === rk)),
+        ]),
       ) as IpdReviewRolePolicy['nodePolicies'],
       updatedAt: null,
       updatedBy: null,
@@ -309,27 +313,59 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     );
 
     const section = await screen.findByTestId('review-role-policy-section');
-    await within(section).findByTestId('policy-node-row-node_1_13');
+    const matrix = await within(section).findByTestId('review-role-policy-matrix');
+    expect(matrix).toBeTruthy();
 
-    // All 8 core review nodes are rendered with wrapping role button containers
-    for (const code of ['node_1_13', 'node_2_17', 'node_3_10', 'node_3_22', 'node_4_9', 'node_4_17', 'node_5_24', 'node_6_15']) {
-      const nodeCard = within(section).getByTestId(`policy-node-row-${code}`);
-      expect(nodeCard).toBeTruthy();
-      expect(nodeCard.style.padding).toBe('12px');
-      const roleButtonsWrap = within(section).getByTestId(`policy-node-roles-${code}`);
-      expect(roleButtonsWrap.classList.contains('rd-config-row')).toBe(true);
-      expect(roleButtonsWrap.style.display).toBe('flex');
-      expect(roleButtonsWrap.style.flexWrap).toBe('wrap');
+    // All 8 core review nodes are rendered as matrix columns with footer totals
+    const allNodes = [
+      'node_1_13',
+      'node_2_17',
+      'node_3_10',
+      'node_3_22',
+      'node_4_9',
+      'node_4_17',
+      'node_5_24',
+      'node_6_15',
+    ] as const;
+    for (const code of allNodes) {
+      expect(within(matrix).getByTestId(`policy-matrix-col-toggle-${code}`)).toBeTruthy();
+      expect(within(matrix).getByTestId(`policy-matrix-col-total-${code}`)).toBeTruthy();
     }
 
-    // Add a new role and assign it to node_3_10
+    // Add a new role and verify new row appears in matrix
     fireEvent.change(within(section).getByLabelText('新增角色编码'), { target: { value: 'acoustics_lead' } });
     fireEvent.change(within(section).getByLabelText('新增角色名称'), { target: { value: '声学主审' } });
     fireEvent.click(within(section).getByTestId('review-role-add-btn'));
 
-    const toggleBtn = within(section).getByTestId('policy-node-node_3_10-role-acoustics_lead');
-    fireEvent.click(toggleBtn);
-    expect(toggleBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(within(matrix).getByTestId('policy-matrix-row-acoustics_lead')).toBeTruthy();
+    expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('0/8');
+
+    // Hover highlights row and column; clicking cell toggles checkbox
+    const cell = within(matrix).getByTestId('policy-matrix-cell-node_3_10-acoustics_lead');
+    fireEvent.mouseEnter(cell);
+    expect(cell.getAttribute('data-row-hover')).toBe('true');
+    expect(cell.getAttribute('data-col-hover')).toBe('true');
+    fireEvent.click(cell);
+
+    const checkbox = within(matrix).getByTestId('policy-node-node_3_10-role-acoustics_lead') as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('1/8');
+
+    // Row quick toggle: 全选 -> 8/8 -> 清空 -> 0/8
+    const rowToggle = within(matrix).getByTestId('policy-matrix-row-toggle-acoustics_lead');
+    expect(rowToggle.textContent).toBe('全选');
+    fireEvent.click(rowToggle);
+    expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('8/8');
+    expect(rowToggle.textContent).toBe('清空');
+    fireEvent.click(rowToggle);
+    expect(within(matrix).getByTestId('policy-matrix-row-count-acoustics_lead').textContent).toBe('0/8');
+    expect(rowToggle.textContent).toBe('全选');
+
+    // Column header click: select all 6 roles in node_3_10, then verify footer total = 6
+    const colToggle = within(matrix).getByTestId('policy-matrix-col-toggle-node_3_10');
+    fireEvent.click(colToggle);
+    expect(within(matrix).getByTestId('policy-matrix-col-total-node_3_10').textContent).toBe('6');
+    expect(checkbox.checked).toBe(true);
 
     // Save
     fireEvent.click(within(section).getByTestId('review-role-policy-save-btn'));
@@ -350,5 +386,33 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
         }),
       );
     });
+  });
+
+  it('enforces read-only state for non-admin / non-PMO users', async () => {
+    const request = vi.fn(async (req: { url: string }) => {
+      if (req.url === 'rdWorkbench:ipdReviewRolePolicyGet') return { data: SAMPLE_POLICY };
+      throw new Error('Unexpected action: ' + req.url);
+    });
+    setAccessControlApiClient({ request } as any);
+
+    render(
+      <WithWorkbenchRole role="rd_viewer">
+        <ReviewRolePolicyConfigSection busy={false} />
+      </WithWorkbenchRole>,
+    );
+
+    const section = await screen.findByTestId('review-role-policy-section');
+    const matrix = await within(section).findByTestId('review-role-policy-matrix');
+
+    expect((within(section).getByTestId('review-role-policy-save-btn') as HTMLButtonElement).disabled).toBe(true);
+    expect((within(section).getByTestId('review-role-add-btn') as HTMLButtonElement).disabled).toBe(true);
+    expect((within(matrix).getByTestId('policy-matrix-col-toggle-node_1_13') as HTMLButtonElement).disabled).toBe(true);
+    expect((within(matrix).getByTestId('policy-matrix-row-toggle-product_line_owner') as HTMLButtonElement).disabled).toBe(true);
+
+    const cb = within(matrix).getByTestId('policy-node-node_3_10-role-product_line_owner') as HTMLInputElement;
+    expect(cb.disabled).toBe(true);
+    expect(cb.checked).toBe(false);
+    fireEvent.click(within(matrix).getByTestId('policy-matrix-cell-node_3_10-product_line_owner'));
+    expect(cb.checked).toBe(false);
   });
 });
