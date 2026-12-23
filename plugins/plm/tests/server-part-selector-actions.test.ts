@@ -8,7 +8,7 @@ import type { ExternalPart } from '../src/shared/part-selector';
 import { createPartSelectorActions, PART_SELECTOR_ACTION_NAMES } from '../src/server/part-selector/actions';
 import { PART_SELECTOR_DDL, ensurePartSelectorSchema } from '../src/server/part-selector/ddl';
 import type { ExternalPartCache } from '../src/server/part-selector/external-cache';
-import { catalogText, sanitizeEngineeringText } from '../src/server/part-selector/projection';
+import { catalogText, normalizeMpn, sanitizeEngineeringText } from '../src/server/part-selector/projection';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (c: any) => c }));
 
@@ -469,8 +469,19 @@ describe('detail projections and guarded lookup', () => {
     expect(f.transport).not.toHaveBeenCalled();
   });
 
+  it.each([
+    'X1G0059610018', 'X1A0001410003', 'X2P2104KN1B0130120060ES0', 'WG08035512411BZ', 'WG08052242411BZ',
+    ['0803', '5512', '411BZ'].join(''),
+  ])('keeps phone-like digits in component MPN %s', (mpn) => {
+    expect(normalizeMpn(mpn)).toBe(mpn);
+    expect(sanitizeEngineeringText(mpn)).toBe(mpn);
+  });
+
   it('blocks alternate phone formats and descriptions of actual procurement prices', () => {
     for (const input of [
+      ['0571', '8888', '8888'].join('-'), ['010', '8234', '5678'].join(''),
+      ['+86', '138', '0013', '8000'].join(' '), ['00', '44', '20', '7946', '0999'].join(''),
+      ['138', '0013', '8000'].join(''), ['fixture', 'example.org'].join('@'), ['340102', '17800101', '001X'].join(''),
       ['(212)', '555-0198'].join(' '), ['00', '44 20 7946 0999'].join(''),
       ['010', '55550198'].join('-'), ['138', '0000', '1234'].join(' '),
       ['00', '44', '(0)20', '7946', '0999'].join(' '), ['010', '5555', '0198'].join('-'),
