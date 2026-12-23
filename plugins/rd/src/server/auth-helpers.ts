@@ -12,6 +12,7 @@ export const IPD_NODE_ACTIONS: ReadonlySet<string> = new Set([
   'ipdFormalReviewSubmit', 'ipdFormalReviewGet', 'ipdProjectTeamGet', 'ipdProjectTeamSave',
   'ipdTrDecide', 'ipdFeishuCardSend',
 ]);
+const IPD_ACCOUNT_ROLE_ACTIONS: ReadonlySet<string> = new Set(['ipdFeishuCardSend', 'ipdFormalReviewStart']);
 export const IPD_NODE_WRITE_ROLES: readonly string[] = [...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_line_owner'];
 const rolePriority = ['root', 'admin', 'rd_admin', 'rd_pmo', 'rd_line_owner', ...WORKBENCH_WRITE_ALLOWED_ROLES];
 
@@ -153,10 +154,24 @@ export function extractRoleNames(
   const stateRole = normalizeRoleEntry(ctx.state?.currentRole);
   const headerRole = requestedRole(ctx);
 
+  const selected = stateRole || headerRole;
+
+  // Sending cards and starting reviews follow the account's live DB assignments,
+  // whichever writable role is active. Read-only narrowing, pinned tokens, MCP
+  // calls and roles outside the verified session keep the normal rules below.
+  const active = stateRole === '__union__' ? headerRole : selected;
+  if (options.ipdNode && options.dbRoles && IPD_ACCOUNT_ROLE_ACTIONS.has(ctx.action?.actionName ?? '') &&
+      active && active !== '__union__' && (!headerRole || headerRole === active) &&
+      !(stateRole === '__union__' && active.toLowerCase() === 'root') &&
+      !READONLY_ROLE_NAMES.has(active) && assignedRoles.has(active) &&
+      (!hasVerifiedCurrentRoles || verifiedCurrentRoles.includes(active)) &&
+      !ctx.state.authTokenRole && !ctx.state.isApiKey && ctx.state.sourceChannel !== 'mcp') {
+    return Array.from(assignedRoles);
+  }
+
   // The host can echo the default role in both fields even with multiple
   // active roles. Only node actions use that verified pool. Explicit narrowing,
   // pinned tokens and union-mode requests retain the normal rules below.
-  const selected = stateRole || headerRole;
   if (options.ipdNode && verifiedCurrentRoles.length > 1 && selected && selected !== '__union__' &&
       (!headerRole || headerRole === selected) && !READONLY_ROLE_NAMES.has(selected) &&
       !ctx.state.authTokenRole && !ctx.state.isApiKey && ctx.state.sourceChannel !== 'mcp') {
