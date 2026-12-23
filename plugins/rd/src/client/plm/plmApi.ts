@@ -2,6 +2,10 @@ import type { APIClientLike } from '@nocobase/client';
 import { requestAction } from '../api/workbenchApi';
 import type { PlmTrReadinessResponse } from '../../shared/plm';
 import type {
+  PlmBomCatalogFilter,
+  PlmBomCatalogTree,
+} from '../../shared/plm/bom-catalog';
+import type {
   PlmPartsCatalogTree,
   PlmPartsUnifiedInput,
   PlmPartsUnifiedResponse,
@@ -96,6 +100,20 @@ export async function fetchTrReadiness(params: {
   projectId: string; material?: string; nodeKey?: string; stage: string;
 }) {
   const { data } = await requestAction<PlmTrReadinessResponse>({ action: 'trReadiness', params });
+  return data;
+}
+
+export async function fetchPlmBomCatalogTree(
+  params?: PlmBomCatalogFilter,
+  options?: { client?: APIClientLike | null; signal?: AbortSignal },
+): Promise<PlmBomCatalogTree> {
+  const { data } = await requestAction<PlmBomCatalogTree>({
+    action: 'plmBomCatalogTree',
+    method: 'GET',
+    params: params as Record<string, unknown> | undefined,
+    client: options?.client,
+    signal: options?.signal,
+  });
   return data;
 }
 
