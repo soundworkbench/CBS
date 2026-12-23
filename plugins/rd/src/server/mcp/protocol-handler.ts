@@ -19,6 +19,7 @@ import {
   getMcpToolByName,
   isToolAllowedForContext,
   listVisibleMcpToolsForContext,
+  loadRuntimeMcpRolePolicy,
 } from './tools';
 import {
   MCP_DEFAULT_TOOL_TIMEOUT_MS,
@@ -334,7 +335,8 @@ export async function handleMcpProtocolRequest(
 
   // ---- tools/list ----
   if (rpcMethod === 'tools/list') {
-    const visibleTools = listVisibleMcpToolsForContext(auth);
+    const { policy, configured } = await loadRuntimeMcpRolePolicy(db);
+    const visibleTools = listVisibleMcpToolsForContext(auth, configured ? policy : null);
     sendJsonRpc(
       ctx,
       {
@@ -420,7 +422,8 @@ export async function handleMcpProtocolRequest(
     }
 
     // Double-check live DB RBAC & financial isolation BEFORE executing ANY tool
-    const accessCheck = isToolAllowedForContext(tool, auth);
+    const { policy, configured } = await loadRuntimeMcpRolePolicy(db);
+    const accessCheck = isToolAllowedForContext(tool, auth, configured ? policy : null);
     if (!accessCheck.allowed) {
       await safeAppendAudit(
         db,

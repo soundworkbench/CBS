@@ -43,8 +43,13 @@ function requiredNames(template: IpdTemplate, node: IpdTemplateNode) {
   return names(template.deliverables.filter(d => d.stage === node.preReviewStage && d.isRequired).map(d => d.name));
 }
 
-function standardNames(templateKey: string | undefined, key: string, code: unknown, name: unknown, activityOnly = false) {
-  const template = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey);
+function findTemplateNodeDeliverables(
+  template: IpdTemplate | null | undefined,
+  key: string,
+  code: unknown,
+  name: unknown,
+  activityOnly: boolean,
+): string[] {
   if (!template) return [];
   const node = template.nodes.find(n => n.nodeKey === key) ??
     template.nodes.find(n => n.code === code) ?? template.nodes.find(n => n.name === name);
@@ -54,13 +59,27 @@ function standardNames(templateKey: string | undefined, key: string, code: unkno
   return requiredNames(template, node);
 }
 
+function standardNames(
+  templateKey: string | undefined,
+  key: string,
+  code: unknown,
+  name: unknown,
+  activityOnly = false,
+  dbTemplate?: IpdTemplate | null,
+) {
+  const fromDb = findTemplateNodeDeliverables(dbTemplate, key, code, name, activityOnly);
+  if (fromDb.length) return fromDb;
+  const builtin = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey);
+  return findTemplateNodeDeliverables(builtin, key, code, name, activityOnly);
+}
+
 export function templateDeliverables(template: IpdTemplate, node: IpdTemplateNode) {
   const configured = names(node.deliverables);
   if (configured.length) return configured;
   if (Array.isArray(node.deliverables)) {
-    return node.nodeType === 'gate' ? [] : standardNames(template.templateKey, node.nodeKey, node.code, node.name, true);
+    return node.nodeType === 'gate' ? [] : standardNames(template.templateKey, node.nodeKey, node.code, node.name, true, template);
   }
-  const standard = standardNames(template.templateKey, node.nodeKey, node.code, node.name);
+  const standard = standardNames(template.templateKey, node.nodeKey, node.code, node.name, false, template);
   return standard.length ? standard : requiredNames(template, node);
 }
 
@@ -85,14 +104,19 @@ export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
   });
 }
 
-export function resolveNodeDeliverables(templateKey: string | undefined, row: Row, records: IpdNodeDeliverable[]) {
+export function resolveNodeDeliverables(
+  templateKey: string | undefined,
+  row: Row,
+  records: IpdNodeDeliverable[],
+  template?: IpdTemplate | null,
+) {
   const raw = parseJsonObject(row.raw_json);
   const nodeKey = String(row.node_key ?? raw?.k ?? '');
   const configured = names(raw?.deliverables);
   const emptyList = Array.isArray(raw?.deliverables) && !configured.length;
   const isGate = row.node_type === 'gate' || raw?.g === 1 || raw?.preReviewStage;
   const expected = configured.length || (emptyList && isGate) ? configured :
-    standardNames(templateKey, nodeKey, row.code || raw?.t, row.name || raw?.n, emptyList);
+    standardNames(templateKey, nodeKey, row.code || raw?.t, row.name || raw?.n, emptyList, template);
   const byName = new Map<string, IpdNodeDeliverable>();
   // Both queries order bindings by id, so the most recent real binding wins.
   for (const item of records) {
