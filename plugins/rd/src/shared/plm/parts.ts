@@ -64,6 +64,10 @@ export interface PlmPart {
   shape: PlmPartShape;
   owner: string;
   spec: string;
+  readonly mpn?: string;
+  readonly mfrBrand?: string;
+  readonly packageSpec?: string;
+  readonly preferredGrade?: string;
   specNormalized?: string;
   hasImage?: boolean;
   imageRevision?: string;

@@ -21,6 +21,8 @@ vi.mock('@nocobase/database', () => ({
   defineCollection: (c: any) => c,
 }));
 
+import { getBom } from '../src/server/plm/bom-service';
+import { mapPartRow } from '../src/server/plm/common';
 import {
   PluginRdWorkbenchServer,
   RD_PLM_SCALE_INDEX_STATEMENTS,
@@ -30,7 +32,7 @@ import {
 function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
   if (!where) return true;
   for (const [k, v] of Object.entries(where)) {
-    if (row[k] !== v) return false;
+    if (Array.isArray(v) ? !v.includes(row[k]) : row[k] !== v) return false;
   }
   return true;
 }
@@ -1028,5 +1030,190 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
     });
     expect(clampedParts.status).toBe(200);
     expect(clampedParts.body.page).toBe(100000);
+  });
+
+  describe('engineering BOM enrichment', () => {
+    const model = (name: string) => db.getCollection(name).model;
+    const load = () => getBom(db, 'P-ROOT');
+    const rowOf = (res: any, sap: string) => res.rows.find((r: any) => r.sap === sap);
+    const addSub = (values: Record<string, unknown>) =>
+      model('rd_plm_bom_substitutes').create({
+        scope: 'local_row',
+        status: 'active',
+        priority: 10,
+        ...values,
+      });
+
+    beforeEach(async () => {
+      for (const [sap, extra] of Object.entries({
+        'P-ROOT': {},
+        'P-MAIN': { mpn: 'MAIN-1', mfr_brand: '示例品牌', package_spec: '0402', preferred_grade: 'preferred' },
+        'S-LOCAL': { mpn: 'LOC-1', mfr_brand: '示例替代品牌', preferred_grade: 'standard' },
+        'S-GLOBAL': {},
+      })) {
+        await model('rd_plm_parts').create({ sap_code: sap, name: `物料 ${sap}`, ...extra });
+      }
+      await model('rd_plm_bom_headers').create({
+        bom_key: 'P-ROOT::1',
+        material: 'P-ROOT',
+        bom_no: '01',
+        data_source: 'sap_live',
+      });
+      for (const [seq, sap, refDes] of [
+        [10, 'P-MAIN', ' R1,R2 '],
+        [20, 'P-OTHER', '  '],
+      ] as const) {
+        await model('rd_plm_bom_rows').create({
+          bom_key: 'P-ROOT::1',
+          product_id: 'P-ROOT',
+          parent_material: 'P-ROOT',
+          child_material: sap,
+          sap_code: sap,
+          seq,
+          qty: 1,
+          unit: 'EA',
+          data_source: 'sap_live',
+          ref_des: refDes,
+        });
+      }
+    });
+
+    it('exposes refDes and extended part fields, omitting blanks', async () => {
+      const res = await load();
+      expect(rowOf(res, 'P-MAIN').refDes).toBe('R1,R2');
+      expect(rowOf(res, 'P-OTHER').refDes).toBeUndefined();
+      expect(rowOf(res, 'P-MAIN').part).toMatchObject({
+        mpn: 'MAIN-1',
+        mfrBrand: '示例品牌',
+        packageSpec: '0402',
+        preferredGrade: 'preferred',
+      });
+      const blank = mapPartRow({ sap_code: 'X', name: 'X', mpn: '', mfr_brand: null }, []);
+      expect([blank.mpn, blank.mfrBrand, blank.packageSpec, blank.preferredGrade]).toEqual(
+        Array(4).fill(undefined),
+      );
+    });
+
+    it('projects the approved spec without its draft and survives a missing spec table', async () => {
+      const query = vi.spyOn(db.sequelize, 'query').mockResolvedValue([
+        [
+          {
+            sap_code: 'P-MAIN',
+            spec_normalized: '10k 1%',
+            cleansing_status: 'pending_review',
+            draft_id: 3,
+            draft_spec_normalized: '未审草稿',
+          },
+        ],
+        {},
+      ]);
+      const part = rowOf(await load(), 'P-MAIN').part;
+      expect(part).toMatchObject({ specNormalized: '10k 1%', cleansingStatus: 'pending_review' });
+      expect(part.specDraft).toBeUndefined();
+
+      query.mockRejectedValue(new Error('relation "rd_plm_part_specs" does not exist'));
+      const degraded = rowOf(await load(), 'P-MAIN').part;
+      expect(degraded.mpn).toBe('MAIN-1');
+      expect(degraded.specNormalized).toBeUndefined();
+    });
+
+    it('orders and labels substitutes and drops unrelated, retired or expired ones', async () => {
+      const main = { primary_sap_code: 'P-MAIN' };
+      const local = { ...main, parent_sap_code: 'P-ROOT' };
+      await addSub({ ...main, scope: 'global_part', substitute_sap_code: 'S-GLOBAL', priority: 1 });
+      await addSub({ ...local, substitute_sap_code: 'S-BLOCKED', priority: 1, status: 'ex_blocked' });
+      await addSub({ ...local, substitute_sap_code: 'S-LOCAL', priority: 20, reason: '采购单价更低' });
+      await addSub({ ...local, substitute_sap_code: 'S-PAUSED', priority: 5, status: 'suspended', reason: '等待验证' });
+      await addSub({ ...local, substitute_sap_code: 'S-PII', priority: 30, reason: `联系 ${sampleNumber}` });
+      await addSub({ ...local, substitute_sap_code: 'S-RETIRED', status: 'retired' });
+      await addSub({ ...local, substitute_sap_code: 'S-EXPIRED', effective_to: '2020-01-01T00:00:00Z' });
+      await addSub({ ...main, parent_sap_code: 'P-ELSE', substitute_sap_code: 'S-ELSE' });
+
+      const res = await load();
+      const subs = rowOf(res, 'P-MAIN').substitutes;
+      expect(subs.map((s: any) => [s.substituteSap, s.rankLabel, s.status])).toEqual([
+        ['S-PAUSED', '备选替代', 'suspended'],
+        ['S-LOCAL', '优先替代', 'active'],
+        ['S-PII', '备选替代', 'active'],
+        ['S-GLOBAL', '备选替代', 'active'],
+        ['S-BLOCKED', '防爆禁替', 'ex_blocked'],
+      ]);
+      expect(subs.map((s: any) => s.note)).toEqual([
+        '等待验证',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(subs[1]).toMatchObject({
+        substituteName: '物料 S-LOCAL',
+        mpn: 'LOC-1',
+        mfrBrand: '示例替代品牌',
+        preferredGrade: 'standard',
+      });
+      expect(rowOf(res, 'P-OTHER').substitutes).toBeUndefined();
+    });
+
+    it('marks an active substitute as blocked when the main part is under an Ex lock', async () => {
+      await addSub({ scope: 'global_part', primary_sap_code: 'P-MAIN', substitute_sap_code: 'S-GLOBAL' });
+      await model('rd_plm_ex_guard_locks').create({
+        part_sap_code: 'P-MAIN',
+        parent_sap_code: 'P-ROOT',
+        status: 'locked',
+        guard_type: 'ex_proof_cdf',
+        allow_substitute_with_ecr: false,
+      });
+      expect(rowOf(await load(), 'P-MAIN').substitutes).toMatchObject([
+        { substituteSap: 'S-GLOBAL', rankLabel: '防爆禁替', status: 'ex_blocked' },
+      ]);
+    });
+
+    it('returns the BOM without substitutes when the table is missing or unreadable', async () => {
+      const col = db._collections.get('rd_plm_bom_substitutes');
+      vi.spyOn(col.model, 'findAll').mockRejectedValue(new Error('no such table'));
+      expect((await load()).rows).toHaveLength(3);
+      db._collections.delete('rd_plm_bom_substitutes');
+      const res = await load();
+      expect(res.rows).toHaveLength(3);
+      expect(res.rows.every((r) => r.substitutes === undefined)).toBe(true);
+    });
+
+    it('batches substitute lookups in PostgreSQL and tolerates an undefined table', async () => {
+      const calls: Array<{ sql: string; bind?: unknown[] }> = [];
+      let tableMissing = false;
+      const pgDb: any = {
+        getCollection: (name: string) => db.getCollection(name),
+        sequelize: {
+          getDialect: () => 'postgres',
+          async query(sql: string, opts: { bind?: unknown[] } = {}) {
+            calls.push({ sql, bind: opts.bind });
+            const rows = (name: string) => [structuredClone(db._tables.get(name) ?? []), {}];
+            if (sql.includes('FROM rd_plm_bom_substitutes')) {
+              if (tableMissing) throw new Error('relation "rd_plm_bom_substitutes" does not exist');
+              return rows('rd_plm_bom_substitutes');
+            }
+            if (sql.includes('WHERE material = $1')) return rows('rd_plm_bom_headers');
+            if (sql.includes('FROM rd_plm_bom_rows')) return rows('rd_plm_bom_rows');
+            if (sql.includes('* FROM rd_plm_parts')) return rows('rd_plm_parts');
+            return [[], {}];
+          },
+        },
+      };
+      await addSub({ parent_sap_code: 'P-ROOT', primary_sap_code: 'P-MAIN', substitute_sap_code: 'S-LOCAL' });
+      const res = await getBom(pgDb, 'P-ROOT');
+      expect(rowOf(res, 'P-MAIN')).toMatchObject({
+        refDes: 'R1,R2',
+        substitutes: [{ substituteSap: 'S-LOCAL', rankLabel: '优先替代' }],
+      });
+      expect(calls.find((c) => c.sql.includes('FROM rd_plm_bom_rows'))!.sql).toContain('ref_des');
+      const subCalls = calls.filter((c) => c.sql.includes('FROM rd_plm_bom_substitutes'));
+      expect(subCalls).toHaveLength(1);
+      expect(subCalls[0]!.bind).toEqual([['P-MAIN', 'P-OTHER'], ['P-ROOT']]);
+
+      tableMissing = true;
+      const degraded = await getBom(pgDb, 'P-ROOT');
+      expect(degraded.rows).toHaveLength(3);
+      expect(rowOf(degraded, 'P-MAIN').substitutes).toBeUndefined();
+    });
   });
 });
