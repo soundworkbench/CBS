@@ -28,6 +28,16 @@ export {
   type HierarchyTreeQuickFilterTone,
 } from './hierarchy-tree-table'
 export { HeatmapMatrix } from './heatmap-matrix'
+export {
+  GanttTimeline,
+  computeCriticalPath,
+  type GanttDependency,
+  type GanttDependencyType,
+  type GanttScale,
+  type GanttGroup,
+  type GanttItem,
+  type GanttTimelineProps,
+} from './gantt-timeline'
 export { FormField, FormSection } from './record-forms'
 export { StageStepper, FilterBar, BulkActionBar } from './record-controls'
 export * from './collection-view'

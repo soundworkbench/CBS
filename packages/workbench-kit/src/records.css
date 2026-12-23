@@ -1184,9 +1184,10 @@ button.sw-rc-related-row:focus-visible {
 .sw-table-frame .sw-rc-editable { table-layout: fixed; font-size: 13px; }
 .sw-table-frame .sw-rc-editable th { white-space: normal; }
 /* Columns of a fixed width cannot grow around a long code. */
-:is(.sw-rc-editable td:not([data-editable]), .sw-rc-quote .sw-table-frame td[title]) { overflow: hidden; text-overflow: ellipsis; }
+:is(.sw-rc-editable td:not([data-editable]):not([data-row-actions]), .sw-rc-quote .sw-table-frame td[title]) { overflow: hidden; text-overflow: ellipsis; }
 .sw-rc-editable th span { font-weight: 400; }
 .sw-table-frame .sw-rc-editable td[data-editable] { position: relative; padding: 2px 4px; }
+.sw-rc-editable td[data-row-actions] { white-space: nowrap; }
 .sw-rc-editable td[data-modified]::after {
   content: "";
   position: absolute;
@@ -1198,7 +1199,7 @@ button.sw-rc-related-row:focus-visible {
   background: var(--sw-accent);
   pointer-events: none;
 }
-.sw-rc-editable td :is(button, input[data-slot="input"]) {
+.sw-rc-editable :is(td[data-editable] > button, .sw-rc-cell-editor > button, td[data-editable] input[data-slot="input"]) {
   box-sizing: border-box;
   width: 100%;
   height: 30px;
@@ -1208,7 +1209,7 @@ button.sw-rc-related-row:focus-visible {
   font-variant-numeric: tabular-nums;
   text-align: inherit;
 }
-.sw-rc-editable td button {
+.sw-rc-editable :is(td[data-editable] > button, .sw-rc-cell-editor > button) {
   display: block;
   border: 1px solid transparent;
   background: transparent;
@@ -1220,18 +1221,28 @@ button.sw-rc-related-row:focus-visible {
   cursor: text;
   touch-action: manipulation;
 }
-.sw-rc-editable td button:focus-visible { outline: 2px solid var(--sw-accent); }
-.sw-rc-editable td button:active { background: var(--sw-hover); }
+.sw-rc-editable :is(td[data-editable] > button, .sw-rc-cell-editor > button):focus-visible { outline: 2px solid var(--sw-accent); }
+.sw-rc-editable :is(td[data-editable] > button, .sw-rc-cell-editor > button):active { background: var(--sw-hover); }
 .sw-rc-cell-editor { display: flex; align-items: center; gap: 2px; }
 .sw-rc-cell-editor input { min-width: 0; }
-.sw-rc-editable .sw-rc-cell-editor button {
+.sw-rc-cell-editor .sw-select { flex: 1; min-width: 0; }
+.sw-rc-cell-editor [data-slot="select-trigger"] {
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  padding-inline: 7px;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.sw-rc-editable .sw-rc-cell-editor > button {
   flex: 0 0 30px;
   display: grid;
   place-items: center;
   padding: 0;
   cursor: pointer;
 }
-.sw-rc-editable .sw-rc-cell-editor button:disabled { opacity: .5; cursor: default; }
+.sw-rc-editable .sw-rc-cell-editor > button:disabled { opacity: .5; cursor: default; }
 .sw-rc-editable input[type="number"] { appearance: textfield; }
 .sw-rc-editable input::-webkit-inner-spin-button,
 .sw-rc-editable input::-webkit-outer-spin-button { appearance: none; margin: 0; }
@@ -1250,7 +1261,7 @@ button.sw-rc-related-row:focus-visible {
 @media (hover: hover) and (pointer: fine) {
   .sw-rc-signoff summary:hover { text-decoration: underline; }
   .sw-rc-signoff-status [data-slot="select-trigger"]:hover { border-color: var(--sw-signoff-ink); }
-  .sw-rc-editable td button:hover {
+  .sw-rc-editable :is(td[data-editable] > button, .sw-rc-cell-editor > button):hover {
     background: var(--sw-surface);
     border-color: color-mix(in srgb, var(--sw-accent) 25%, transparent);
   }
