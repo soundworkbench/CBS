@@ -37,9 +37,9 @@ it('restricts host ACL access to the same five reads and active roles', async ()
   expect(define).toHaveBeenCalledWith({ name: 'hubWorkbench', only, actions: expect.any(Object) });
   expect(allow).toHaveBeenCalledWith('hubWorkbench', only, expect.any(Function));
   const canRead = allow.mock.calls[0][2];
-  expect(canRead({ state: {} })).toBe(false);
-  expect(canRead({ state: { currentUser: user, currentRole: 'rd_member' } })).toBe(false);
-  expect(canRead({ state: { currentUser: user, currentRole: 'hub_viewer' } })).toBe(true);
+  expect(await canRead({ state: {} })).toBe(false);
+  expect(await canRead({ state: { currentUser: user, currentRole: 'rd_member' } })).toBe(false);
+  expect(await canRead({ state: { currentUser: user, currentRole: 'hub_viewer' } })).toBe(true);
   await plugin.afterDisable();
 });
 

@@ -143,7 +143,8 @@ declare module '@nocobase/server' {
       [key: string]: any;
     };
     acl: {
-      allow(resourceName: string, actionNames: string | string[], condition?: string | ((ctx: any) => boolean)): void;
+      allow(resourceName: string, actionNames: string | string[],
+        condition?: string | ((ctx: any) => boolean | Promise<boolean>)): void;
       registerSnippet?(snippet: Record<string, unknown>): void;
       [key: string]: any;
     };
