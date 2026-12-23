@@ -6,8 +6,13 @@ export {
 } from './media-primitives'
 export {
   distinctSummary, FeedAction, FeedCard, FeedCover, FeedStream, HighlightTerms,
-  type FeedActionProps, type FeedAnchor, type FeedCardProps, type FeedMore, type FeedRelatedItem, type FeedStreamProps,
+  type FeedActionProps, type FeedAnchor, type FeedCardProps, type FeedMore, type FeedRelatedItem, type FeedStreamProps, type FeedStreamVariant,
 } from './feed-stream'
+export {
+  FeedFilterRail, FeedLayout,
+  type FeedActiveFilter, type FeedFilterGroup, type FeedFilterOption, type FeedFilterRailProps, type FeedFilterSection,
+  type FeedLayoutProps, type FeedViewTab,
+} from './feed-rail'
 export {
   formatSpec, MediaCardGrid, VisualEntityCard,
   type EntitySpec, type MediaCardAppearance, type MediaCardGridProps, type VisualEntityCardProps,

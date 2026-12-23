@@ -175,12 +175,16 @@ it('opens each related report on its own, from the card and from the details', (
   expect(screen.getByRole('dialog', { name: /四种做法/ })).toBeTruthy()
 })
 
-it('takes one channel from either control, and keeps a measured 0 in the details and the comparison', () => {
+it('filters by channel from the right rail, and keeps a measured 0 in the details and the comparison', () => {
   openLab()
-  const pressed = () => within(screen.getByRole('group', { name: '渠道', hidden: true })).queryAllByRole('button', { pressed: true, hidden: true }).map(button => button.textContent)
-  press('渠道')
-  fireEvent.click(screen.getByRole('option', { name: /官网/ }))
-  fireEvent.click(screen.getByRole('option', { name: /公众号/ }))
+  const channelGroup = within(screen.getByRole('group', { name: '来源渠道' }))
+  const pressed = () => channelGroup.queryAllByRole('button', { pressed: true }).map(button => button.textContent)
+  fireEvent.click(channelGroup.getByRole('button', { name: /^官网/ }))
+  expect(pressed()).toHaveLength(1)
+  expect(pressed()[0]).toContain('官网')
+  fireEvent.click(channelGroup.getByRole('button', { name: /^公众号/ }))
+  expect(pressed()).toHaveLength(2)
+  fireEvent.click(channelGroup.getByRole('button', { name: /^官网/ }))
   expect(pressed()).toHaveLength(1)
   expect(pressed()[0]).toContain('公众号')
   cleanup()

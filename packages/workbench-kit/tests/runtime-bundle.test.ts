@@ -153,7 +153,7 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   ]))
 })
 
-const mediaFiles = /\/(?:media\.ts|media-primitives\.tsx|feed-stream\.tsx|media-cards\.tsx|use-card-open\.ts|media-feed\.css)$/
+const mediaFiles = /\/(?:media\.ts|media-primitives\.tsx|feed-stream\.tsx|feed-rail\.tsx|media-cards\.tsx|use-card-open\.ts|media-feed\.css)$/
 async function bundle(contents: string, external?: string[]) {
   const result = await build({
     stdin: { resolveDir: __dirname, contents },
@@ -192,9 +192,9 @@ it('leaves feeds and picture cards out of the shell until they get a provider of
 
 it('resolves the media entry by its package name, with nothing internal in it', async () => {
   const entry = await bundle(`export * from '${kitName}/media'; import '${kitName}/media.css'`, ['react', 'react-dom', 'lucide-react'])
-  expect(entry.media).toEqual(expect.arrayContaining(['media.ts', 'feed-stream.tsx', 'media-feed.css']))
+  expect(entry.media).toEqual(expect.arrayContaining(['media.ts', 'feed-stream.tsx', 'feed-rail.tsx', 'media-feed.css']))
   expect(Object.keys(await import('../src/media')).sort()).toEqual([
-    'FeedAction', 'FeedCard', 'FeedCover', 'FeedStream', 'HighlightTerms', 'MediaCacheProvider', 'MediaCardGrid', 'MediaThumbnail',
+    'FeedAction', 'FeedCard', 'FeedCover', 'FeedFilterRail', 'FeedLayout', 'FeedStream', 'HighlightTerms', 'MediaCacheProvider', 'MediaCardGrid', 'MediaThumbnail',
     'QuickFilterStrip', 'SourceAvatar', 'VisualEntityCard', 'distinctSummary', 'formatSpec', 'isCoverSize', 'settleQuickFilters',
   ])
 })

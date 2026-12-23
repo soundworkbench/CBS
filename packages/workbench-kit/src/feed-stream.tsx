@@ -92,7 +92,10 @@ export function FeedCard({
         <span className="sw-feed-identity">{identity}</span>
         {time && <span className="sw-feed-time">{time}</span>}
         {read && <span className="sw-feed-hidden">已读</span>}
-        {(category || channel) && <span className="sw-feed-tags">{category}{channel}</span>}
+        {(category || channel) && <span className="sw-feed-tags">
+          {category && <span className="sw-feed-category">{category}</span>}
+          {channel && <span className="sw-feed-channel">{channel}</span>}
+        </span>}
       </div>
       <div className="sw-feed-body">
         <div className="sw-feed-text">
@@ -179,6 +182,7 @@ export function FeedAction({ label, icon, pressed, onClick, href, disabled }: Fe
 /* -------------------------------------------------------------------------- */
 
 export type FeedMore = 'idle' | 'loading' | 'error' | 'end'
+export type FeedStreamVariant = 'card' | 'flat'
 
 /** The entry at the top of the view, and how far its upper edge is from there. */
 export interface FeedAnchor {
@@ -209,6 +213,10 @@ export interface FeedStreamProps<T> {
   onAnchor?(anchor: FeedAnchor): void
   endMessage?: React.ReactNode
   errorMessage?: React.ReactNode
+  /** `'card'` (default) renders independent rounded cards; `'flat'` preserves the divider-line style. */
+  variant?: FeedStreamVariant
+  /** Optional group label (e.g. date like "12月21日"). Consecutive items sharing a label are grouped under one header. */
+  getGroupLabel?(item: T): string | null | undefined
   className?: string
 }
 
@@ -223,7 +231,7 @@ const topOf = (scroller: Element | null) => scroller?.getBoundingClientRect().to
 
 export function FeedStream<T>({
   label, items, getKey, renderItem, more, onLoadMore, queryKey, autoLoad = false, restore, onAnchor,
-  endMessage = '已显示全部', errorMessage = '没能加载更多，已有内容不受影响', className,
+  endMessage = '已显示全部', errorMessage = '没能加载更多，已有内容不受影响', variant = 'card', getGroupLabel, className,
 }: FeedStreamProps<T>) {
   const list = React.useRef<HTMLOListElement>(null)
   const foot = React.useRef<HTMLDivElement>(null)
@@ -347,10 +355,18 @@ export function FeedStream<T>({
   }, [])
 
   const busy = more === 'loading'
-  return <section className={cn('sw-feed', className)} data-slot="feed-stream" aria-label={label}>
+  return <section className={cn('sw-feed', className)} data-slot="feed-stream" data-variant={variant} aria-label={label}>
     {/* Busy is the list alone. Screen readers hold back what is announced inside. */}
     <ol ref={list} role="list" aria-busy={busy}>
-      {items.map((item, index) => <li key={keys[index]}>{renderItem(item)}</li>)}
+      {items.map((item, index) => {
+        const groupLabel = getGroupLabel?.(item)
+        const prevLabel = index > 0 ? getGroupLabel?.(items[index - 1]!) : undefined
+        const showGroup = !!groupLabel && groupLabel !== prevLabel
+        return <li key={keys[index]} data-grouped={showGroup ? 'true' : undefined}>
+          {showGroup && <div className="sw-feed-date-group" data-slot="feed-date-group">{groupLabel}</div>}
+          {renderItem(item)}
+        </li>
+      })}
     </ol>
     <div ref={foot} className="sw-feed-foot" data-more={more} tabIndex={-1}>
       {more === 'end' ? <span>{endMessage}</span> : <>
