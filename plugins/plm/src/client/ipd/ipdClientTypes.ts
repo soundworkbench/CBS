@@ -432,12 +432,6 @@ export const IPD_MENTION_CHIPS: ReadonlyArray<{ label: string; role: string }> =
   { label: '@NPI', role: '制造工程师' },
 ];
 
-export const IPD_PRODUCT_LINES: readonly string[] = [
-  '数采传感',
-  '声像噪声',
-  '电声异响',
-];
-
 export const IPD_PROJECT_LEVELS: readonly IpdProjectLevel[] = [
   '公司级',
   '部门级',

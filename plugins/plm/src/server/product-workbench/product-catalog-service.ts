@@ -458,6 +458,7 @@ export function assembleFourLevelTree(
   families: readonly RdProductFamilyRecord[],
   series: readonly RdProductSeriesRecord[],
   products: readonly RdProductRecord[],
+  lineName: (code: CanonicalProductLineCode) => string,
 ): {
   canonicalLines: ProductTreeLineNode[];
   unassignedProducts: RdProductRecord[];
@@ -592,7 +593,7 @@ export function assembleFourLevelTree(
       lineCode: spec.code,
       prefix: spec.prefix,
       shortLabel: spec.shortLabel,
-      displayName: spec.displayName,
+      displayName: lineName(spec.code),
       ontologyEntityId: ext?.ontologyEntityId ?? null,
       source: ext ? ext.source : 'rd_ssot',
       status: 'active',
@@ -724,7 +725,7 @@ function resolveCatalogProduct(
     primary_image_id: primaryImg?.id ?? null,
     has_image: Boolean(primaryImg),
     identity_source: matchedExternal && baseProduct.id !== null ? 'merged' : baseProduct.identity_source,
-    parent_line_name: resolvedLine ? getCanonicalLineMeta(resolvedLine).displayName : null,
+    parent_line_name: resolvedLine ? hierarchy.external.lineNames.name(resolvedLine) : null,
   };
 }
 
@@ -840,6 +841,7 @@ export async function listProductCatalog(
     filteredFamilies,
     filteredSeries,
     items,
+    external.lineNames.name,
   );
 
   // ALWAYS expose strictly the 5 canonical product lines (L1–L5) — zero duplicates, zero departments!

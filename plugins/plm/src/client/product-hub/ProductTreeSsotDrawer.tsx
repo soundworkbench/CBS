@@ -10,6 +10,7 @@ import { DetailSheet } from '../components/DetailSheet';
 import { RdSelect } from '../ui/RdSelect';
 import {
   CANONICAL_PRODUCT_LINES,
+  formatCanonicalLineLabel,
   resolveClientCanonicalLineCode,
   type CanonicalLineCode,
 } from './canonicalLines';
@@ -45,6 +46,7 @@ export interface ProductTreeSsotDrawerProps {
   target: TreeSsotDrawerTarget;
   families: readonly RdProductFamilyRecord[];
   series: readonly RdProductSeriesRecord[];
+  lineNames?: ReadonlyMap<CanonicalLineCode, { displayName: string }>;
   onClose: () => void;
   onSaved: (message: string) => Promise<void> | void;
 }
@@ -57,19 +59,19 @@ const MATURITY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'M4', label: PRODUCT_MATURITY_LABELS.M4.label },
 ];
 
-const LINE_SELECT_OPTIONS = CANONICAL_PRODUCT_LINES.map((line) => ({
-  value: line.lineCode,
-  label: line.displayName,
-}));
-
 export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
   api,
   target,
   families,
   series,
+  lineNames,
   onClose,
   onSaved,
 }) => {
+  const lineSelectOptions = CANONICAL_PRODUCT_LINES.map(({ lineCode }) => ({
+    value: lineCode,
+    label: formatCanonicalLineLabel(lineCode, lineNames?.get(lineCode)?.displayName),
+  }));
   const [activeKind, setActiveKind] = useState<'family' | 'series' | 'product'>(target.kind);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -404,7 +406,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
                   aria-label="归属权威产品线"
                   value={famLineCode}
                   onValueChange={setFamLineCode}
-                  options={LINE_SELECT_OPTIONS}
+                  options={lineSelectOptions}
                 />
               </label>
               <label className="rd-ph-field">
@@ -453,7 +455,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
                     setSerLineCode(next);
                     setSerFamilyCode('');
                   }}
-                  options={LINE_SELECT_OPTIONS}
+                  options={lineSelectOptions}
                 />
               </label>
               <label className="rd-ph-field">
@@ -542,7 +544,7 @@ export const ProductTreeSsotDrawer: React.FC<ProductTreeSsotDrawerProps> = ({
                       setProdFamilyCode('');
                       setProdSeriesKey('');
                     }}
-                    options={[{ value: '', label: '待归属候选' }, ...LINE_SELECT_OPTIONS]}
+                    options={[{ value: '', label: '待归属候选' }, ...lineSelectOptions]}
                   />
                 </label>
                 <label className="rd-ph-field">

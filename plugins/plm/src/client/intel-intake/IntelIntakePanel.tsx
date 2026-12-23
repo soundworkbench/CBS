@@ -1,3 +1,5 @@
+import { signalLineLabel } from '../../shared/product-lines';
+import { usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { RdSelect } from '../ui/RdSelect';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -7,7 +9,6 @@ import {
   INTEL_CATEGORIES,
   INTEL_CATEGORY_LABELS,
   INTEL_PRODUCT_LINES,
-  INTEL_PRODUCT_LINE_LABELS,
   INTEL_SOURCE_CHANNELS,
   INTEL_SOURCE_CHANNEL_LABELS,
   INTEL_STATUSES,
@@ -46,6 +47,11 @@ export function IntelIntakePanel({
   api: explicitApi,
   onToast,
 }: IntelIntakePanelProps) {
+  const platformLines = usePlatformLines();
+  // Resolve labels here so the existing filter control, tracked by the UI guard, stays unchanged.
+  const INTEL_PRODUCT_LINE_LABELS = Object.fromEntries(
+    INTEL_PRODUCT_LINES.map((line) => [line, signalLineLabel(line, platformLines)]),
+  ) as Record<IntelProductLine, string>;
   const hookApi = useIntelIntakeApi(apiClient);
   const api = explicitApi ?? hookApi;
 

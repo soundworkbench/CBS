@@ -1,11 +1,11 @@
 import { DeleteProject } from './DeleteProject';
-import { useDictionary } from '../admin-config/runtime';
+import { projectLineNames } from '../../shared/product-lines';
+import { useDictionary, usePlatformLines } from '../admin-config/runtime';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
 import { normalizeProjectStage, getProjectStagesForTemplate } from '../../shared/projectStages';
 import type { RdProject, RoadmapItem } from '../../shared/types';
 import {
-  IPD_PRODUCT_LINES,
   IPD_PROJECT_CATEGORIES,
   IPD_PROJECT_LEVELS,
   type IpdProjectCategory,
@@ -87,14 +87,16 @@ export function ProjectEditDrawer({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isConflict, setIsConflict] = useState(false);
 
+  const platformLines = usePlatformLines();
   const productLineOptions = useMemo(() => {
-    const base = IPD_PRODUCT_LINES.map((line) => ({ value: line, label: line }));
+    const names = projectLineNames(platformLines);
+    const base = names.map((line) => ({ value: line, label: line }));
     const legacy = project.ln?.trim();
-    if (legacy && !IPD_PRODUCT_LINES.includes(legacy)) {
+    if (legacy && !names.includes(legacy)) {
       return [{ value: legacy, label: `${legacy}（历史值）` }, ...base];
     }
     return base;
-  }, [project.ln]);
+  }, [project.ln, platformLines]);
 
   useEffect(() => {
     if (!open) return;

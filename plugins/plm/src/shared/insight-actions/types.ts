@@ -1,3 +1,5 @@
+import { signalLineLabels, signalLines, type SignalLine } from '../product-lines';
+
 export const INSIGHT_ALLOWED_SECTIONS = [
   'news',
   'tenders',
@@ -85,16 +87,11 @@ export const INSIGHT_SYNC_STATUSES = ['idle', 'ok', 'degraded', 'error'] as cons
 
 export type InsightSyncStatus = (typeof INSIGHT_SYNC_STATUSES)[number];
 
-export const INSIGHT_PRODUCT_LINES = ['EL', 'IM', 'DA', 'SHARED'] as const;
+export const INSIGHT_PRODUCT_LINES = signalLines;
 
-export type InsightProductLine = (typeof INSIGHT_PRODUCT_LINES)[number];
+export type InsightProductLine = SignalLine;
 
-export const INSIGHT_PRODUCT_LINE_LABELS: Record<InsightProductLine, string> = {
-  EL: 'EL · 基础验证',
-  IM: 'IM · 光学成像',
-  DA: 'DA · 检测分析',
-  SHARED: 'SHARED · 跨线共用',
-};
+export const INSIGHT_PRODUCT_LINE_LABELS = signalLineLabels;
 
 /**
  * Strictly scoped DB-backed write roles for Insight Actions Engine.

@@ -1,3 +1,5 @@
+import { signalLineLabels, signalLines, type SignalLine } from '../product-lines';
+
 export const INTEL_SOURCE_CHANNELS = [
   'insight_center_mcp',
   'competitor_watch',
@@ -16,16 +18,11 @@ export const INTEL_SOURCE_CHANNEL_LABELS: Record<IntelSourceChannel, string> = {
   internal_idea: '内部研发创意',
 };
 
-export const INTEL_PRODUCT_LINES = ['EL', 'IM', 'DA', 'SHARED'] as const;
+export const INTEL_PRODUCT_LINES = signalLines;
 
-export type IntelProductLine = (typeof INTEL_PRODUCT_LINES)[number];
+export type IntelProductLine = SignalLine;
 
-export const INTEL_PRODUCT_LINE_LABELS: Record<IntelProductLine, string> = {
-  EL: 'EL · 基础验证',
-  IM: 'IM · 光学成像',
-  DA: 'DA · 检测分析',
-  SHARED: 'SHARED · 跨线共用',
-};
+export const INTEL_PRODUCT_LINE_LABELS = signalLineLabels;
 
 export const INTEL_CATEGORIES = [
   'competitor_move',

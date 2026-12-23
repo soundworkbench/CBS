@@ -1,4 +1,5 @@
 import type { GtmAppealsDimension, GtmReadinessCheckItem } from './gtm/types';
+import type { PlatformLine } from './product-lines';
 import { PROJECT_STAGES } from './projectStages';
 
 export const ledgers = { projects: '项目清单', tasks: '研发任务', issues: '问题缺陷', reviews: '阶段评审' };
@@ -52,6 +53,7 @@ export type Option = { option_code: string; label: string; tone: keyof typeof to
 export type Column = { key: string; visible: boolean; width: keyof typeof widths };
 export type Layout = { columns: Column[]; filters: boolean };
 export type Settings = Record<Ledger, Layout> & Record<Dictionary, Option[]> & PolicySettings;
+export type RuntimeSettings = Settings & { platform_lines?: PlatformLine[] };
 export type Config = Settings[Module];
 export type Snapshot = { module: Module; version: number; operation: string; time: string; actor: string };
 export type AdminData = {

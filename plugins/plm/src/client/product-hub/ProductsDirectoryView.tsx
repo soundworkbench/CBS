@@ -161,7 +161,7 @@ function resolveTaxonomyLabel(row: RdProductItem): string {
 
 function resolveCleanLineLabel(p: RdProductItem): string {
   const c = resolveProductCanonicalLine(p);
-  return c ? CANONICAL_LINE_MAP[c].displayName : '待归属候选';
+  return c ? formatCanonicalLineLabel(c, p.parent_line_name) : '待归属候选';
 }
 
 function matchesStageFilter(stage: ProductLifecycleStage, selected: string[]): boolean {
@@ -497,7 +497,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
     const opts: Array<{ value: string; label: string; count: number }> = CANONICAL_PRODUCT_LINES.map(
       (spec) => ({
         value: spec.lineCode,
-        label: spec.displayName,
+        label: formatCanonicalLineLabel(spec.lineCode, canonicalLineMeta.get(spec.lineCode)?.displayName),
         count: allProducts.filter((p) => resolveProductCanonicalLine(p) === spec.lineCode).length,
       }),
     );
@@ -509,7 +509,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
       });
     }
     return opts;
-  }, [allProducts, unassignedCount]);
+  }, [allProducts, canonicalLineMeta, unassignedCount]);
 
   const kindOptions = useMemo(
     () =>
@@ -1713,6 +1713,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
           target={drawerTarget}
           families={allFamilies}
           series={allSeries}
+          lineNames={canonicalLineMeta}
           onClose={() => setDrawerTarget(null)}
           onSaved={handleSsotSaved}
         />
@@ -1785,7 +1786,7 @@ export const ProductsDirectoryView: React.FC<ProductsDirectoryViewProps> = ({
                     { value: '', label: '暂未指定产品线' },
                     ...CANONICAL_PRODUCT_LINES.map((l) => ({
                       value: l.lineCode,
-                      label: l.displayName,
+                      label: formatCanonicalLineLabel(l.lineCode, canonicalLineMeta.get(l.lineCode)?.displayName),
                     })),
                   ]}
                 />

@@ -1,0 +1,31 @@
+{
+  "canonical": [
+    {
+      "code": "L1", "prefix": "EL", "shortLabel": "电声", "displayName": "电声产品线", "sortOrder": 1,
+      "aliases": ["L1", "EL", "P1", "LINE1", "ELECTROACOUSTIC", "电声", "电声产品线", "信号", "信号产品线"]
+    },
+    {
+      "code": "L2", "prefix": "IM", "shortLabel": "声像", "displayName": "声像产品线", "sortOrder": 2,
+      "aliases": ["L2", "IM", "P2", "LINE2", "IMAGING", "声像", "声像产品线", "声学成像", "声学成像产品线", "光测", "光测产品线"]
+    },
+    {
+      "code": "L3", "prefix": "NO", "shortLabel": "噪声", "displayName": "噪声产品线", "sortOrder": 3,
+      "aliases": ["L3", "NO", "P3", "LINE3", "NOISE", "噪声", "噪声产品线", "噪声监测", "噪声监测产品线"]
+    },
+    {
+      "code": "L4", "prefix": "DA", "shortLabel": "数采", "displayName": "数采产品线", "sortOrder": 4,
+      "aliases": ["L4", "DA", "P4", "LINE4", "DAQ", "数采", "数采产品线", "数据采集", "数据采集产品线"]
+    },
+    {
+      "code": "L5", "prefix": "SE", "shortLabel": "传感", "displayName": "传感产品线", "sortOrder": 5,
+      "aliases": ["L5", "SE", "P5", "LINE5", "SENSOR", "传感", "传感产品线", "传感器", "传感器产品线"]
+    }
+  ],
+  "projectLines": ["数采传感", "声像噪声", "电声异响"],
+  "signalLabels": {
+    "EL": "EL · 基础验证",
+    "IM": "IM · 光学成像",
+    "DA": "DA · 检测分析",
+    "SHARED": "SHARED · 跨线共用"
+  }
+}

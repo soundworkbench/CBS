@@ -48,7 +48,7 @@ import { errorText } from '../api/feedback';
 import { getCached, invalidateSwr, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import { RdSelect } from '../ui/RdSelect';
 import {
-  CANONICAL_LINE_MAP,
+  formatCanonicalLineLabel,
   resolveClientCanonicalLineCode,
 } from './canonicalLines';
 import {
@@ -1149,7 +1149,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     product.parent_line_name,
   );
   const canonicalLineDisplay = canonicalLine
-    ? CANONICAL_LINE_MAP[canonicalLine].displayName
+    ? formatCanonicalLineLabel(canonicalLine, product.parent_line_name)
     : product.parent_line_name || product.planning_line_code || '未归属';
   const maturityRaw = (product.maturity_code ?? '').trim().toUpperCase();
   const maturityCode =

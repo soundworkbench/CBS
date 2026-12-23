@@ -7,8 +7,9 @@
  * archived planning units (`CO`, `ES`, `IS`, `OS`, `EC`, `RD`, `FN`).
  */
 
-export const CANONICAL_PRODUCT_LINE_CODES = ['L1', 'L2', 'L3', 'L4', 'L5'] as const;
-export type CanonicalProductLineCode = (typeof CANONICAL_PRODUCT_LINE_CODES)[number];
+import { canonical } from '../product-lines.json';
+
+export type CanonicalProductLineCode = 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
 
 export interface CanonicalProductLineSpec {
   readonly code: CanonicalProductLineCode;
@@ -19,48 +20,9 @@ export interface CanonicalProductLineSpec {
   readonly aliases: readonly string[];
 }
 
-export const CANONICAL_PRODUCT_LINES: readonly CanonicalProductLineSpec[] = [
-  {
-    code: 'L1',
-    prefix: 'EL',
-    shortLabel: '电声',
-    displayName: '电声产品线',
-    sortOrder: 1,
-    aliases: ['L1', 'EL', 'P1', 'LINE1', 'ELECTROACOUSTIC', '电声', '电声产品线', '信号', '信号产品线'],
-  },
-  {
-    code: 'L2',
-    prefix: 'IM',
-    shortLabel: '声像',
-    displayName: '声像产品线',
-    sortOrder: 2,
-    aliases: ['L2', 'IM', 'P2', 'LINE2', 'IMAGING', '声像', '声像产品线', '声学成像', '声学成像产品线', '光测', '光测产品线'],
-  },
-  {
-    code: 'L3',
-    prefix: 'NO',
-    shortLabel: '噪声',
-    displayName: '噪声产品线',
-    sortOrder: 3,
-    aliases: ['L3', 'NO', 'P3', 'LINE3', 'NOISE', '噪声', '噪声产品线', '噪声监测', '噪声监测产品线'],
-  },
-  {
-    code: 'L4',
-    prefix: 'DA',
-    shortLabel: '数采',
-    displayName: '数采产品线',
-    sortOrder: 4,
-    aliases: ['L4', 'DA', 'P4', 'LINE4', 'DAQ', '数采', '数采产品线', '数据采集', '数据采集产品线'],
-  },
-  {
-    code: 'L5',
-    prefix: 'SE',
-    shortLabel: '传感',
-    displayName: '传感产品线',
-    sortOrder: 5,
-    aliases: ['L5', 'SE', 'P5', 'LINE5', 'SENSOR', '传感', '传感产品线', '传感器', '传感器产品线'],
-  },
-] as const;
+// Built-in names. The server applies the platform dictionary on top of them.
+export const CANONICAL_PRODUCT_LINES = canonical as readonly CanonicalProductLineSpec[];
+export const CANONICAL_PRODUCT_LINE_CODES = CANONICAL_PRODUCT_LINES.map((line) => line.code);
 
 export const CANONICAL_LINE_BY_CODE: Readonly<Record<CanonicalProductLineCode, CanonicalProductLineSpec>> =
   Object.freeze(

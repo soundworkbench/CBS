@@ -10,6 +10,7 @@ import {
   type ProductMaturityCode,
   type ProductSpecItem,
 } from '../../shared/product-workbench/index';
+import { canonicalLineNames, readPlatformLines } from '../platform-lines';
 import { isPostgresDb } from '../sap-plm-service';
 import { extractSqlRows, toNullableString, toPlainRow } from './errors';
 
@@ -80,6 +81,7 @@ export interface PlanningOntologySnapshot {
   series: AuthoritativeProductSeries[];
   products: AuthoritativeProductIdentity[];
   lineFinancials: PlanningLineFinancialSnapshot[];
+  lineNames: ReturnType<typeof canonicalLineNames>;
 }
 
 async function safePgQuery(
@@ -581,8 +583,9 @@ export async function readAuthoritativePlanningOntology(
   let ontologyAvailable = false;
   let planningAvailable = false;
 
-  const [ontEntities, ontRelations, planningLines, catalogRows, planItems, syncRows] =
+  const [platformLines, ontEntities, ontRelations, planningLines, catalogRows, planItems, syncRows] =
     await Promise.all([
+      readPlatformLines(db),
       safePgQuery(
         db,
         `SELECT "entity_id", "entity_type", "canonical_code", "display_name", "owner_line", "status", "attrs_json"
@@ -631,6 +634,7 @@ export async function readAuthoritativePlanningOntology(
           )
         : Promise.resolve(null),
     ]);
+  const lineNames = canonicalLineNames(platformLines);
 
   // 1. Assemble public.ont_entities + public.ont_entity_relations (BELONGS_TO_LINE)
   if (ontEntities !== null) {
@@ -870,7 +874,7 @@ export async function readAuthoritativePlanningOntology(
         tableId: String(row.table_id ?? ''),
         recordId: String(row.record_id ?? ''),
         lineCode: canonicalLine,
-        lineName: getCanonicalLineMeta(canonicalLine).displayName,
+        lineName: lineNames.name(canonicalLine),
         fiscalYear: toNullableString(fields['年度'] ?? fields.year),
         metrics,
       });
@@ -885,11 +889,13 @@ export async function readAuthoritativePlanningOntology(
   return {
     ontologyAvailable,
     planningAvailable,
-    lines: orderedLines,
+    lines: orderedLines.map((line) => ({ ...line, displayName: lineNames.name(line.lineCode) })),
     families: Array.from(familyMap.values()),
     series: Array.from(seriesMap.values()),
-    products: Array.from(productByCode.values()),
+    products: Array.from(productByCode.values(), (product) => (product.planningLineCode
+      ? { ...product, planningLineName: lineNames.name(product.planningLineCode) } : product)),
     lineFinancials,
+    lineNames,
   };
 }
 
