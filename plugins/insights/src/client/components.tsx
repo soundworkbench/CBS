@@ -10,7 +10,7 @@ import {
   ArrowRight, BarChart3, BookOpen, Briefcase, ChevronDown, ChevronRight, ChevronUp,
   ExternalLink as OpenIcon, Globe, MessageSquare, Newspaper, Play, Plus, Send, Star, X,
 } from 'lucide-react';
-import { beijingTime, compactDate, display, errorMessage, forbiddenMessage, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
+import { beijingTime, compactDate, display, errorMessage, forbiddenMessage, InsightsRuntime, request, useOptimisticAction, useRead, useReadSession, type InsightsRow, type Page } from './api';
 import type { Json, JsonObject } from '../server/sync/contracts';
 import { isPrivateField, redactPersonalText } from '../shared/personal-text';
 import { formatCompanyMetric, records, relationLabels, specNumber, tenderLabels, verificationLabels } from '../shared/catalog';
@@ -251,37 +251,167 @@ export function ChannelIcon({ channel }: { channel: Channel }) {
   return <Icon aria-hidden="true" className="cry-ins-channel-icon" size={13} />;
 }
 
+type MediaEntry = {
+  status: 'loading' | 'ready' | 'failed';
+  url?: string;
+  controller: AbortController;
+  promise: Promise<string | null>;
+  refs: number;
+  listeners: Set<() => void>;
+};
+
+type MediaStore = {
+  session: number;
+  entries: Map<string, MediaEntry>;
+};
+
+const mediaStores = new WeakMap<NonNullable<React.ContextType<typeof InsightsRuntime>>['api'], MediaStore>();
+
+function disposeMediaEntry(entry: MediaEntry) {
+  if (entry.status === 'loading') entry.controller.abort();
+  if (entry.url) {
+    URL.revokeObjectURL(entry.url);
+    entry.url = undefined;
+  }
+  entry.listeners.clear();
+}
+
+function getMediaStore(api: NonNullable<React.ContextType<typeof InsightsRuntime>>['api'], session: number): MediaStore {
+  let store = mediaStores.get(api);
+  if (!store) {
+    store = { session, entries: new Map() };
+    mediaStores.set(api, store);
+    return store;
+  }
+  if (store.session !== session) {
+    for (const entry of store.entries.values()) disposeMediaEntry(entry);
+    store.entries.clear();
+    store.session = session;
+  }
+  return store;
+}
+
+function isRenderableImageBlob(data: unknown): data is Blob {
+  if (!(data instanceof Blob) || data.size <= 0) return false;
+  if (!data.type) return true;
+  return data.type.startsWith('image/') || data.type === 'application/octet-stream';
+}
+
+function acquireMedia(
+  api: NonNullable<React.ContextType<typeof InsightsRuntime>>['api'],
+  session: number,
+  id: string,
+  kind?: MediaKind,
+  onInvalidate?: () => void,
+) {
+  const store = getMediaStore(api, session);
+  const key = `${kind ?? 'product'}:${id}`;
+  let entry = store.entries.get(key);
+  if (!entry) {
+    const controller = new AbortController();
+    const created: MediaEntry = {
+      status: 'loading',
+      controller,
+      refs: 0,
+      listeners: new Set(),
+      promise: Promise.resolve(null),
+    };
+    created.promise = api.request({
+      method: 'get',
+      url: 'insightsWorkbench:productImage',
+      params: { source_id: id, ...(kind && { kind }) },
+      responseType: 'blob',
+      signal: controller.signal,
+      skipNotify: true,
+    }).then(({ data }) => {
+      if (controller.signal.aborted || store.session !== session || store.entries.get(key) !== created || created.refs <= 0) {
+        return null;
+      }
+      if (isRenderableImageBlob(data)) {
+        created.url = URL.createObjectURL(data);
+        created.status = 'ready';
+        return created.url;
+      }
+      created.status = 'failed';
+      return null;
+    }).catch(() => {
+      if (store.entries.get(key) === created) created.status = 'failed';
+      return null;
+    });
+    store.entries.set(key, created);
+    entry = created;
+  }
+  entry.refs++;
+  if (onInvalidate) entry.listeners.add(onInvalidate);
+  let released = false;
+  return {
+    entry,
+    markFailed() {
+      if (entry.status === 'failed') return;
+      entry.status = 'failed';
+      if (entry.url) {
+        URL.revokeObjectURL(entry.url);
+        entry.url = undefined;
+      }
+      for (const listener of entry.listeners) listener();
+    },
+    release() {
+      if (released) return;
+      released = true;
+      if (onInvalidate) entry.listeners.delete(onInvalidate);
+      entry.refs--;
+      if (entry.refs <= 0) {
+        if (store.entries.get(key) === entry) store.entries.delete(key);
+        disposeMediaEntry(entry);
+      }
+    },
+  };
+}
+
 function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, collapseOnError = false, children }: {
   id: string; kind?: MediaKind; enabled?: boolean; className: string; size?: string;
   alt: string; fallback: React.ReactNode; collapseOnError?: boolean; children?: React.ReactNode;
 }) {
   const api = React.useContext(InsightsRuntime)?.api;
+  const session = useReadSession(api);
   const ref = React.useRef<HTMLSpanElement>(null);
+  const handleRef = React.useRef<ReturnType<typeof acquireMedia> | null>(null);
   const [image, setImage] = React.useState('');
   const [failed, setFailed] = React.useState(!enabled);
+
   React.useEffect(() => {
     setImage('');
-    if (!enabled || !api || !ref.current) {
+    handleRef.current = null;
+    if (!enabled || !id || !api || !ref.current) {
       setFailed(true);
       return;
     }
     setFailed(false);
-    const controller = new AbortController();
-    let url: string | undefined;
+    let active = true;
+    const onInvalidate = () => {
+      if (!active) return;
+      setImage('');
+      setFailed(true);
+    };
     const load = () => {
-      void api.request({
-        method: 'get', url: 'insightsWorkbench:productImage', params: { source_id: id, ...(kind && { kind }) },
-        responseType: 'blob', signal: controller.signal, skipNotify: true,
-      }).then(({ data }) => {
-        if (controller.signal.aborted) return;
-        if (data instanceof Blob && data.size > 0) {
-          url = URL.createObjectURL(data);
+      if (!active || handleRef.current) return;
+      const handle = acquireMedia(api, session, id, kind, onInvalidate);
+      handleRef.current = handle;
+      if (handle.entry.status === 'ready' && handle.entry.url) {
+        setImage(handle.entry.url);
+        return;
+      }
+      if (handle.entry.status === 'failed') {
+        setFailed(true);
+        return;
+      }
+      void handle.entry.promise.then((url) => {
+        if (!active) return;
+        if (url && handle.entry.status === 'ready') {
           setImage(url);
         } else {
           setFailed(true);
         }
-      }).catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
       });
     };
     const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((entries) => {
@@ -293,14 +423,20 @@ function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, colla
     if (observer) observer.observe(ref.current);
     else load();
     return () => {
+      active = false;
       observer?.disconnect();
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
+      handleRef.current?.release();
+      handleRef.current = null;
     };
-  }, [api, enabled, id, kind]);
+  }, [api, session, enabled, id, kind]);
+
   if (collapseOnError && failed) return null;
   return <span ref={ref} className={className} data-size={size} data-enabled={Boolean(enabled)} data-loaded={Boolean(image)}>
-    {image ? <img src={image} alt={alt} onError={() => { setImage(''); setFailed(true); }} /> : fallback}
+    {image ? <img src={image} alt={alt} loading="lazy" decoding="async" onError={() => {
+      handleRef.current?.markFailed();
+      setImage('');
+      setFailed(true);
+    }} /> : fallback}
     {children}
   </span>;
 }
@@ -368,6 +504,7 @@ export interface DetailProps {
   onNext?: () => void;
   position?: { current: number; total: number };
   returnFocus?: () => HTMLElement | null | undefined;
+  onRestoreAnchor?: () => void;
 }
 
 type PendingDecision = {
@@ -582,7 +719,7 @@ function DetailBody({
 
 export function Detail({
   row, close, onChange, children, startAtAction = false, marketSegments, writeDisabled = false,
-  onPrev, onNext, position, returnFocus,
+  onPrev, onNext, position, returnFocus, onRestoreAnchor,
 }: DetailProps) {
   const recordKey = `${row.section}:${row.id}`;
   const opener = React.useRef<HTMLElement | null>(null);
@@ -593,12 +730,18 @@ export function Detail({
   });
   const returnFocusRef = React.useRef(returnFocus);
   returnFocusRef.current = returnFocus;
+  const onRestoreAnchorRef = React.useRef(onRestoreAnchor);
+  onRestoreAnchorRef.current = onRestoreAnchor;
   React.useEffect(() => () => {
     if (typeof document === 'undefined') return;
-    if (document.activeElement && document.activeElement !== document.body) return;
-    const connected = opener.current?.isConnected;
-    const target = connected ? opener.current : returnFocusRef.current?.();
-    if (target) target.focus({ preventScroll: !connected });
+    onRestoreAnchorRef.current?.();
+    const currentFocus = document.activeElement;
+    if (currentFocus && currentFocus !== document.body && currentFocus !== document.documentElement && currentFocus.isConnected) return;
+    const preferred = returnFocusRef.current?.();
+    const connectedPreferred = preferred?.isConnected ? preferred : null;
+    const connectedOpener = opener.current?.isConnected ? opener.current : null;
+    const target = connectedPreferred ?? connectedOpener;
+    if (target) target.focus({ preventScroll: Boolean(onRestoreAnchorRef.current) || !connectedOpener });
   }, []);
   const [drawerState, setDrawerState] = React.useState<{ key: string; dirty: boolean; busy: boolean }>({
     key: recordKey, dirty: false, busy: false,
