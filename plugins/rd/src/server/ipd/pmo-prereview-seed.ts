@@ -43,7 +43,26 @@ export {
   PRODUCT_DEV_FLOW_DELIVERABLES,
 };
 
-export const PRODUCT_DEV_FLOW_TEMPLATE: IpdTemplate = {
+export const defaultInitiators = {
+  allowAdmin: true, allowPmo: true, allowLineOwner: true, allowProjectOwner: true,
+};
+
+// Apply defaults to old seed rows without overwriting a manager's explicit timing.
+export function reviewDefaults(template: IpdTemplate): IpdTemplate {
+  const decisions = new Set(template.templateKey === PRODUCT_DEV_FLOW_TEMPLATE_KEY
+    ? template.nodes.filter(n => n.nodeType === 'gate').flatMap(n =>
+      (n.deliverables ?? []).filter(name => /评审(?:决议|(?:通过)?结论)$/.test(name)))
+    : []);
+  return {
+    ...template,
+    reviewInitiatorPolicy: template.reviewInitiatorPolicy ?? { ...defaultInitiators },
+    deliverables: template.deliverables.map(d => ({
+      ...d, deliveryTiming: d.deliveryTiming ?? (decisions.has(d.name) ? 'post_review_auto_archive' : 'pre_review_required'),
+    })),
+  };
+}
+
+export const PRODUCT_DEV_FLOW_TEMPLATE: IpdTemplate = reviewDefaults({
   templateKey: PRODUCT_DEV_FLOW_TEMPLATE_KEY,
   name: PRODUCT_DEV_FLOW_TEMPLATE_NAME,
   category: 'PDP',
@@ -57,7 +76,7 @@ export const PRODUCT_DEV_FLOW_TEMPLATE: IpdTemplate = {
   deliverables: [...PRODUCT_DEV_FLOW_DELIVERABLES],
   criteria: [...PMO_PREREVIEW_CRITERIA],
   guardrails: [...PMO_DEV_GUARDRAILS],
-};
+});
 
 export const DEFAULT_IPD_PDP_TEMPLATE: IpdTemplate = {
   templateKey: DEFAULT_IPD_TEMPLATE_KEY,
@@ -258,7 +277,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
   const defaults = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? DEFAULT_IPD_PDP_TEMPLATE;
   // Seed rows store a bare list. Managed rows also carry the threshold and edit revision.
   const rules = plain.guardrails_json as IpdTemplate['guardrails'] | Pick<IpdTemplate,
-    'guardrails' | 'maxRegularFailBeforeBlock' | 'lockVersion'> | null;
+    'guardrails' | 'maxRegularFailBeforeBlock' | 'lockVersion' | 'reviewInitiatorPolicy'> | null;
   const managed = rules && !Array.isArray(rules) ? rules : undefined;
   const rawPhases = plain.phases_json;
   const hasStoredPhases = Array.isArray(rawPhases) && rawPhases.length > 0;
@@ -268,8 +287,9 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       : !managed && templateKey === DEFAULT_IPD_TEMPLATE_KEY && isLegacySixStageSeed(rawPhases)
         ? [...IPD_STANDARD_PHASES]
         : (rawPhases as IpdTemplate['phases']);
-  return {
+  return reviewDefaults({
     templateKey,
+    reviewInitiatorPolicy: managed?.reviewInitiatorPolicy,
     name: String(plain.name ?? defaults.name),
     category: plain.category === 'TDP' ? 'TDP' : 'PDP',
     version: String(plain.version ?? defaults.version),
@@ -284,7 +304,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...defaults.criteria],
     guardrails: (Array.isArray(rules) ? rules : managed?.guardrails) ?? [...defaults.guardrails],
     ...(managed && { maxRegularFailBeforeBlock: managed.maxRegularFailBeforeBlock, lockVersion: managed.lockVersion }),
-  };
+  });
 }
 
 export async function loadIpdTemplate(

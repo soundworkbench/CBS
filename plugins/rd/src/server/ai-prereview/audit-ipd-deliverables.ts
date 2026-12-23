@@ -97,9 +97,9 @@ export function auditDeliverablesDimension(
       ? templateCtx.gateNodeKeysOverride
       : stageCfg.gateNodeKeys;
   const validNodeKeys = new Set<string>(effectiveGateNodes);
-  const requiredSpecs = templateCtx.deliverables.filter(
-    (spec) => spec.isRequired && stageCfg.pmoStages.includes(spec.stage),
-  );
+  const stageSpecs = templateCtx.deliverables.filter(spec => stageCfg.pmoStages.includes(spec.stage));
+  const deferred = new Set(stageSpecs.filter(s => s.deliveryTiming === 'post_review_auto_archive').map(s => s.name));
+  const requiredSpecs = stageSpecs.filter(s => s.isRequired && s.deliveryTiming !== 'post_review_auto_archive');
 
   if (delivTable.state !== 'ok' || delivTable.isEmptyTable) {
     const diag = makeTableDiagnosticFinding('deliverables', 'rd_node_deliverables', delivTable, true);
@@ -216,7 +216,7 @@ export function auditDeliverablesDimension(
   let failCount = 0;
   let warnCount = 0;
   let mandatoryMissingCount = 0;
-  const coveredSpecNames = new Set<string>();
+  const coveredSpecNames = new Set(deferred);
 
   // 1. Per-item template verification with controlled PLM artifact_kind check
   for (const spec of requiredSpecs) {

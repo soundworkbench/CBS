@@ -42,7 +42,10 @@ function sampleTemplate(): IpdTemplate {
         successors: [],
       },
     ],
-    deliverables: [],
+    deliverables: [{
+      key: 'evt_doc', stage: 'EVT', sortOrder: 1, name: '样机评审结论', isRequired: true,
+      suggestedArtifactKind: 'document', deliveryTiming: 'post_review_auto_archive',
+    }],
     criteria: [
       {
         itemKey: 'evt_emc_01',
@@ -267,6 +270,8 @@ describe('ConfigCenter governance and policy matrix tabs', () => {
     // Add a criterion to the IPD template and save
     const tplSection = screen.getByLabelText('IPD 流程模板与评审要素管理');
     await within(tplSection).findByDisplayValue('EMC 预扫通过');
+    fireEvent.click(within(tplSection).getByLabelText('本产线负责人可发起评审'));
+    fireEvent.click(within(tplSection).getByLabelText('样机评审结论会后自动归档'));
     fireEvent.change(within(tplSection).getByLabelText('新增要素标题'), { target: { value: '安规耐压复测通过' } });
     fireEvent.click(within(tplSection).getByLabelText('新增要素一票否决'));
     fireEvent.click(within(tplSection).getByRole('button', { name: '新增要素' }));
@@ -278,6 +283,8 @@ describe('ConfigCenter governance and policy matrix tabs', () => {
       method: 'POST',
       data: expect.objectContaining({
         templateKey: 'std_pdp',
+        reviewInitiatorPolicy: expect.objectContaining({ allowLineOwner: false, allowProjectOwner: true }),
+        deliverables: [expect.objectContaining({ deliveryTiming: 'pre_review_required' })],
         maxRegularFailBeforeBlock: 2,
         criteria: expect.arrayContaining([
           expect.objectContaining({ title: '安规耐压复测通过', isVeto: true, nodeKey: 'n_evt' }),

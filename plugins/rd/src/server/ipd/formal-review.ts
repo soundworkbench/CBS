@@ -1,4 +1,5 @@
 import type { Database } from '@nocobase/database';
+import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { z } from 'zod';
 import { userId } from '../../../../workbench-shell/src/shared/notifications';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
@@ -12,7 +13,9 @@ import { normalizeIpdNodeStatus } from './ipd-mappers';
 import { loadProjectAndActiveNode } from './node-agent-drawer-service';
 import { assertAuthenticatedNodeOperator } from './node-operator';
 import { indexTemplateCriteria } from './node-criteria';
-import { projectTemplateKey } from './node-deliverables';
+import { projectTemplateKey, reviewDeliverables } from './node-deliverables';
+import { requireReviewInitiator } from './review-initiator';
+import { archiveSlots, reviewTransaction } from './review-archive';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 import { assertUpstreamReviews, latestRound, rounds, signatures } from './formal-review-state';
 import { notifyReviewers, reviewMaterials, type NotificationApp } from './formal-review-materials';
@@ -130,7 +133,7 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
   const initiator = actorId(actor);
   const result = await runInTransaction(db, async transaction => {
     const { project, node } = await reviewNode(db, input, transaction);
-    assertAuthenticatedNodeOperator(actor, String(node.owner_role ?? ''), '发起正式评审');
+    const template = await requireReviewInitiator(db, project, actor, transaction);
     if (normalizeIpdNodeStatus(node.status) === 'done' || Number(node.lock_version) !== input.expectedLockVersion) conflict();
     await assertUpstreamReviews(db, input.projectId, input, transaction);
     const [finding] = await requireCollection(db, 'rd_ipd_review_findings').model.findAll({
@@ -168,8 +171,9 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
     });
     if (groups.size > 64) invalid();
     await reviewerAccess(db, input.projectId, [...groups.keys()], transaction);
-    const materials = await reviewMaterials(db, project, node, input.nodeKey, documents, transaction);
-    const snapshot = { ...materials, criteria, threshold: REVIEW_THRESHOLDS[input.nodeKey] };
+    const specs = reviewDeliverables(template, node);
+    const materials = await reviewMaterials(db, project, node, input.nodeKey, documents, transaction, specs);
+    const snapshot = { ...materials, criteria, threshold: REVIEW_THRESHOLDS[input.nodeKey], archiveSlots: archiveSlots(specs) };
     const round = toPlainRow(await requireCollection(db, rounds).model.create({
       ...key, started_at: new Date(), initiator_id: initiator, status: 'pending', snapshot_json: snapshot,
     }, { transaction }));
@@ -202,14 +206,14 @@ export function summarizeReview(nodeKey: ReviewNodeKey, criteria: Criterion[], v
 }
 
 export async function signFormalReview(db: Database, raw: unknown, actor: IpdActor,
-  authorize?: (decision: Decision) => Promise<boolean>) {
+  authorize?: (decision: Decision) => Promise<boolean>, ctx?: AttachmentContext) {
   if (raw && typeof raw === 'object' && ('reviewerUserId' in raw || 'userId' in raw)) forbidden();
   const parsed = replyInput.safeParse(raw);
   if (!parsed.success) invalid();
   const input = parsed.data;
   const reviewer = actorId(actor);
   const key = roundWhere(input, input.roundNo);
-  return runInTransaction(db, async transaction => {
+  return reviewTransaction(db, reviewer, ctx, async (transaction, archive) => {
     const { project, node } = await reviewNode(db, input, transaction);
     const round = await latestRound(db, input.projectId, input.nodeKey, transaction);
     if (!round || round.round_no !== input.roundNo || round.status !== 'pending') conflict();
@@ -223,18 +227,24 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
     }, { where: { ...where, verdict: 'pending' }, transaction });
     if (updated !== 1) conflict();
     const votes = (await model.findAll({ where: key, order: [['id', 'ASC']], transaction })).map(toPlainRow);
-    const snapshot = parseJsonObject<{ criteria: Criterion[]; threshold: number }>(round.snapshot_json);
+    const snapshot = parseJsonObject<{
+      criteria: Criterion[]; threshold: number; archiveSlots?: ReturnType<typeof archiveSlots>;
+    }>(round.snapshot_json);
     if (!snapshot) conflict();
     const report = summarizeReview(input.nodeKey, snapshot.criteria, votes, snapshot.threshold);
+    let archived: Row[] = [];
     if (report) {
       if (authorize && !await authorize(report.passed ? 'approve' : 'reject')) forbidden();
       const [closed] = await requireCollection(db, rounds).model.update({
         status: report.passed ? 'passed' : 'returned', report_json: report, closed_at: new Date(),
       }, { where: { ...key, status: 'pending' }, transaction });
       if (closed !== 1) conflict();
+      const slots = snapshot.archiveSlots ?? archiveSlots(reviewDeliverables(
+        await loadIpdTemplate(db, projectTemplateKey(project)), node));
+      archived = await archive(project, node, slots, { roundNo: input.roundNo, ...report });
     }
     const nodeLockVersion = await recordChange(db, input, node, project, actor, transaction, {
-      roundNo: input.roundNo, itemKey: input.itemKey, verdict: input.verdict, passed: report?.passed,
+      roundNo: input.roundNo, itemKey: input.itemKey, verdict: input.verdict, passed: report?.passed, archived,
     }, report ? report.passed ? 'done' : 'blocked' : undefined);
     return { roundNo: input.roundNo, report, nodeLockVersion };
   });

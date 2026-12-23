@@ -42,6 +42,10 @@ async function fixture(role: string) {
     project_members: [{ userId: '7' }, { userId: '8' }],
   }]);
   const keys = { project_work_item_id: target.projectId, node_key: target.nodeKey };
+  db._tables.set('rd_node_deliverables', [{
+    ...keys, id: 4, deliverable_name: '产品开发项目任务书', artifact_kind: 'document',
+    last_verified_status: 'pass', bound_by_user_id: '6', lock_version: 1,
+  }]);
   db._tables.set('rd_workflow_nodes', [{
     ...keys, id: 1, owner_role: '产品经理', node_type: 'gate', status: 'in_progress', lock_version: 1,
   }]);
@@ -67,6 +71,8 @@ describe('IPD 多角色工作台会话', () => {
   it.each(['rd_line_owner', 'rd_member', 'rd_pmo', 'rd_admin', 'admin', 'root'])(
     '默认角色为只读时按已验真的 %s 更新自检和节点并发起评审', async role => {
       const { invoke, rows, send, evaluate, currentRoles } = await fixture(role);
+      if (role === 'rd_line_owner') rows('rd_projects')[0].raw_json = { line_owner_user_id: '7' };
+      if (role === 'rd_member') rows('rd_projects')[0].raw_json = { project_manager_user_id: '7' };
       expect(await invoke('ipdPreReviewToggle', toggle)).toMatchObject({ status: 200, body: { data: { nodeLockVersion: 2 } } });
       expect(await invoke('ipdNodeUpdate', update)).toMatchObject({ status: 200, body: { data: { node: { lockVersion: 3 } } } });
       expect(await invoke('ipdFormalReviewStart', start)).toMatchObject({ status: 201, body: { data: { nodeLockVersion: 4 } } });
@@ -77,6 +83,15 @@ describe('IPD 多角色工作台会话', () => {
       expect(send).toHaveBeenCalledTimes(1);
     },
   );
+
+  it.each(['rd_member', 'rd_line_owner'])('仅有项目成员关系的 %s 无权发起评审', async role => {
+    const { invoke, rows, send } = await fixture(role);
+    expect(await invoke('ipdFormalReviewStart', { ...start, expectedLockVersion: 1 })).toMatchObject({
+      status: 403, body: { code: 'REVIEW_FORBIDDEN' },
+    });
+    expect(rows(rounds)).toHaveLength(0);
+    expect(send).not.toHaveBeenCalled();
+  });
 
   it('只读多角色在写操作前被拒绝', async () => {
     const { invoke, rows, send, evaluate } = await fixture('rd_viewer');

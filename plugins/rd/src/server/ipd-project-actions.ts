@@ -434,7 +434,7 @@ export function createIpdProjectActions(
         sendJson(ctx, await signFormalReview(db, body, actor, gate?.enabled
           ? decision => checkPolicyGate(gate, ctx, db, 'rd.ipd.tr_evaluate',
             String(body.projectId).trim(), { nodeKey: body.nodeKey, decision })
-          : undefined));
+          : undefined, ctx));
       } catch (err) {
         handleActionError(ctx, err);
       }
@@ -475,7 +475,7 @@ export function createIpdProjectActions(
         if (options.policyGate?.enabled && !await checkPolicyGate(
           options.policyGate, ctx, db, 'rd.ipd.tr_evaluate', projectId, { ...strictDecisionBody, projectId, nodeKey },
         )) return next();
-        sendJson(ctx, await approveTrGate(db, projectId, nodeKey, actor, strictDecisionBody as any));
+        sendJson(ctx, await approveTrGate(db, projectId, nodeKey, actor, strictDecisionBody as any, ctx));
       } catch (err) {
         handleActionError(ctx, err);
       }
