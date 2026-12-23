@@ -156,12 +156,20 @@ const FAVICON_SLOTS: readonly FaviconSlotSpec[] = [
   },
 ];
 
-export function sanitizeFaviconUrl(raw: unknown): string | null {
+export function sanitizeSameOriginAssetPath(raw: unknown): string | null {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return null;
   if (UNSAFE_FAVICON_CHARS.test(raw)) return null;
   if (SAFE_ROOT_RELATIVE_FAVICON_URL.test(raw)) {
     return PATH_TRAVERSAL_SEGMENT.test(raw) ? null : raw;
   }
+  return null;
+}
+
+export function sanitizeFaviconUrl(raw: unknown): string | null {
+  const sameOrigin = sanitizeSameOriginAssetPath(raw);
+  if (sameOrigin) return sameOrigin;
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return null;
+  if (UNSAFE_FAVICON_CHARS.test(raw)) return null;
   if (/^https?:\/\//i.test(raw)) {
     try {
       const parsed = new URL(raw);
@@ -173,6 +181,22 @@ export function sanitizeFaviconUrl(raw: unknown): string | null {
     }
   }
   return null;
+}
+
+export function resolveBrandLogoUrl(config: RuntimeConfig): string | undefined {
+  const mounts = config?.assets?.mounts;
+  if (!mounts || typeof mounts !== 'object') return undefined;
+  for (const key of ['brandLogo', 'favicon'] as const) {
+    const safe = sanitizeSameOriginAssetPath(mounts[key]);
+    if (safe) return safe;
+  }
+  return undefined;
+}
+
+export function resolveBrandShortName(config: RuntimeConfig): string | undefined {
+  if (!config || config.organizationId === 'default') return undefined;
+  const trimmed = typeof config.shortName === 'string' ? config.shortName.trim() : '';
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function resolveManifestAssetUrl(rawPath: string, staticBaseUrl: unknown): string | null {
