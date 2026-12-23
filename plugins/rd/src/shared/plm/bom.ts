@@ -17,13 +17,29 @@ export interface PlmBomRow {
   bomKey?: string;
   plant?: string;
   parentMaterial?: string;
+  refDes?: string;
   dataSource?: PlmDataSource;
+}
+
+export interface PlmBomInlineSubstitute {
+  id?: number;
+  scope: 'local_row' | 'global_part';
+  rankLabel: string;
+  priority: number;
+  substituteSap: string;
+  substituteName?: string;
+  mpn?: string;
+  mfrBrand?: string;
+  preferredGrade?: string;
+  status: string;
+  note?: string;
 }
 
 export interface PlmBomEnrichedRow extends PlmBomRow {
   part: PlmPart | null;
   hasChildren: boolean;
   parentSap: string | null;
+  substitutes?: PlmBomInlineSubstitute[];
 }
 
 export interface PlmBom {
