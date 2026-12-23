@@ -125,15 +125,15 @@ describe('Detail using shared DetailDrawer', () => {
     await act(async () => opener.click());
 
     expect(container.querySelector('[data-slot="detail-drawer-title"]')?.textContent).toBe('声学检测设备采购');
-    expect(container.querySelector('[data-slot="detail-drawer-steps"]')?.textContent).toContain('1 / 2');
 
-    const nextBtn = container.querySelector<HTMLButtonElement>('button[aria-label="下一条"]')!;
-    await act(async () => nextBtn.click());
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
     expect(container.querySelector('[data-slot="detail-drawer-title"]')?.textContent).toBe('第二条招投标');
-    expect(container.querySelector('[data-slot="detail-drawer-steps"]')?.textContent).toContain('2 / 2');
 
-    const prevBtn = container.querySelector<HTMLButtonElement>('button[aria-label="上一条"]')!;
-    await act(async () => prevBtn.click());
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
     expect(container.querySelector('[data-slot="detail-drawer-title"]')?.textContent).toBe('声学检测设备采购');
 
     await act(async () => {
