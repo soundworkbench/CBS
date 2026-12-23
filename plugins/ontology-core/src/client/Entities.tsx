@@ -1,22 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { DetailDrawer } from '@soundworkbench/workbench-kit';
+import {
+  CollectionView, DetailDrawer,
+  type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
+  type CollectionSort, type CollectionSortOption,
+} from '@soundworkbench/workbench-kit';
 import {
   Button, Checkbox, Input, Label, Select, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger,
-  WorkbenchDataCard, WorkbenchDataTable, WorkbenchFacetFilterBar, WorkbenchHoverCard, WorkbenchLoading,
-  WorkbenchPageTabs, WorkbenchPagination, WorkbenchStatCard, WorkbenchStatGrid,
-  type WorkbenchColumn,
+  WorkbenchDataCard, WorkbenchDataTable, WorkbenchHoverCard, WorkbenchLoading,
+  WorkbenchPageTabs, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
 import { AlertTriangle, Database, GitBranch, Inbox, Link2, Lock, RefreshCw, Unlock } from 'lucide-react';
-import { ENTITY_TYPES, type DirectoryEntity, type Entity360, type Entity360Relation, type LockedNode, type OntologyEntity, type Page, type SyncRun } from '../contracts';
+import { ENTITY_TYPES, type ConflictState, type DirectoryEntity, type Entity360, type Entity360Relation, type LockedNode, type OntologyEntity, type Page, type SyncRun } from '../contracts';
 import type { Session } from './conflict-action';
 import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { pendingCount, peekPending } from './adapters';
 import { countQuery, directoryQuery, latestSyncQuery, lockedEntitiesQuery } from './queries';
-import { attributeLabel, formatBatchResult, formatEntityType, formatRelation, formatSelection, formatSource, formatTerm, ontologyWords } from './i18n';
+import { attributeLabel, formatBatchResult, formatEntityType, formatRelation, formatSource, formatTerm, ontologyWords, stateLabels } from './i18n';
 import { formatOwnerLine } from './owner-lines';
 import { buildEntityGraph } from './entity-graph';
-import { ConflictStatus, EntityStatus, useVisibleColumns } from './TableControls';
 import { AuditRows, ReadFailure, failureMessage, listAllLockedNodes, useResource } from './resources';
+
+function EntityStatus({ status, chinese }: { status: string; chinese: boolean }) {
+  return <StatusPill tone={status === 'active' ? 'ok' : 'quiet'}>{formatTerm(status, chinese)}</StatusPill>;
+}
+
+function ConflictStatus({ state, chinese }: { state: ConflictState; chinese: boolean }) {
+  return <StatusPill tone={state === 'assigned' ? 'warn' : state === 'new' ? 'info' : 'quiet'}>
+    {stateLabels(chinese)[state]}
+  </StatusPill>;
+}
 
 type EntityProps = {
   api: WorkbenchApi; session?: Session; chinese: boolean; refresh: number; retry(): void; open(id: string): void;
@@ -37,6 +49,7 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
   const ontology = useMemo(() => createOntologyApi(api), [api]);
   const isAdmin = Boolean(session?.actor?.roles?.includes('root'));
   const [filters, setFilters] = useState({ keyword: '', entity_type: '', owner_line: '', status: '' });
+  const [sort, setSort] = useState<CollectionSort | null>(null);
   const [offset, setOffset] = useState(0);
   const [selectedEntityIds, setSelectedEntityIds] = useState<string[]>([]);
   const [batchLockReason, setBatchLockReason] = useState('');
@@ -44,18 +57,23 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
   const [batchReport, setBatchReport] = useState<{ success: number; failed: number } | null>(null);
   const [lockSyncVersion, setLockSyncVersion] = useState(0);
 
-  function change(key: keyof typeof filters, value: string) {
+  function changeKeyword(value: string) {
     setOffset(0);
     setSelectedEntityIds([]);
     setBatchReport(null);
-    setFilters(previous => ({ ...previous, [key]: value }));
+    setFilters(previous => ({ ...previous, keyword: value }));
   }
 
-  function resetFilters() {
+  function handleFilterValuesChange(next: CollectionFilterValues) {
     setOffset(0);
     setSelectedEntityIds([]);
     setBatchReport(null);
-    setFilters({ keyword: '', entity_type: '', owner_line: '', status: '' });
+    setFilters(previous => ({
+      ...previous,
+      entity_type: next.entity_type?.at(-1) ?? '',
+      owner_line: next.owner_line?.at(-1) ?? '',
+      status: next.status?.at(-1) ?? '',
+    }));
   }
 
   function drillDown(next: { owner_line?: string; entity_type?: string }) {
@@ -116,27 +134,46 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
     chinese,
   );
 
-  const selectedRows = useMemo(() => {
-    if (!entityItems?.length || !selectedEntityIds.length) return [];
-    const idSet = new Set(selectedEntityIds);
-    return entityItems.filter(row => idSet.has(row.entity_id));
-  }, [entityItems, selectedEntityIds]);
+  const sortOptions: CollectionSortOption<DirectoryEntity>[] = useMemo(() => [
+    { key: 'name', label: words.name, getValue: row => row.display_name },
+    { key: 'code', label: words.code, getValue: row => row.canonical_code },
+    { key: 'type', label: words.entityType, getValue: row => formatEntityType(row.entity_type, chinese) },
+    { key: 'owner', label: words.owner, getValue: row => row.owner_line ? formatOwnerLine(row.owner_line, chinese, { emptyLabel: words.noOwner }) : '' },
+    { key: 'status', label: words.state, getValue: row => row.status },
+  ], [words.name, words.code, words.entityType, words.owner, words.state, words.noOwner, chinese]);
+
+  const displayedEntities = useMemo(() => {
+    const items = entityItems ?? [];
+    if (!sort) return items;
+    const option = sortOptions.find(entry => entry.key === sort.key);
+    if (!option?.getValue) return items;
+    const sign = sort.direction === 'asc' ? 1 : -1;
+    const read = option.getValue;
+    return [...items].sort((a, b) => {
+      const left = read(a);
+      const right = read(b);
+      if (left == null || left === '' || right == null || right === '') {
+        return Number(left == null || left === '') - Number(right == null || right === '');
+      }
+      return sign * String(left).localeCompare(String(right), chinese ? 'zh-CN' : 'en-US', { numeric: true });
+    });
+  }, [entityItems, sort, sortOptions, chinese]);
 
   const previewIndex = useMemo(
-    () => (preview && entityItems ? entityItems.findIndex(row => row.entity_id === preview) : -1),
-    [preview, entityItems],
+    () => (preview ? displayedEntities.findIndex(row => row.entity_id === preview) : -1),
+    [preview, displayedEntities],
   );
-  const previewEntity = previewIndex >= 0 && entityItems ? entityItems[previewIndex] : undefined;
+  const previewEntity = previewIndex >= 0 ? displayedEntities[previewIndex] : undefined;
 
-  async function runBatchLock(lock: boolean) {
-    if (!isAdmin || batchSaving || !selectedRows.length) return;
+  async function runBatchLock(lock: boolean, rows: DirectoryEntity[], clear: () => void) {
+    if (!isAdmin || batchSaving || !rows.length) return;
     setBatchSaving(true);
     setBatchReport(null);
     let success = 0;
     let failed = 0;
     const reason = batchLockReason.trim() || words.batchLockDefaultReason;
     try {
-      for (const row of selectedRows) {
+      for (const row of rows) {
         try {
           if (lock) {
             await ontology.setNodeLock({
@@ -162,7 +199,7 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
           failed++;
         }
       }
-      setSelectedEntityIds([]);
+      clear();
       setBatchLockReason('');
       setBatchReport({ success, failed });
     } finally {
@@ -175,57 +212,20 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
     }
   }
 
-  const baseColumns: WorkbenchColumn<DirectoryEntity>[] = [
-    ...(isAdmin ? [{
-      key: 'select',
-      hideable: false,
-      header: (
-        <Checkbox
-          aria-label={words.selectAllEntities}
-          disabled={batchSaving || !entityItems?.length}
-          checked={
-            !selectedRows.length
-              ? false
-              : entityItems && selectedRows.length === entityItems.length
-                ? true
-                : 'indeterminate'
-          }
-          onCheckedChange={value => {
-            setBatchReport(null);
-            setSelectedEntityIds(value === true && entityItems ? entityItems.map(row => row.entity_id) : []);
-          }}
-        />
-      ),
-      cell: (row: DirectoryEntity) => (
-        <Checkbox
-          aria-label={`${words.selectRow} ${row.display_name}`}
-          disabled={batchSaving}
-          checked={selectedEntityIds.includes(row.entity_id)}
-          onCheckedChange={value => {
-            setBatchReport(null);
-            setSelectedEntityIds(prev => (
-              value === true
-                ? (prev.includes(row.entity_id) ? prev : [...prev, row.entity_id])
-                : prev.filter(item => item !== row.entity_id)
-            ));
-          }}
-        />
-      ),
-    }] : []),
+  const collectionColumns: CollectionColumnOption<DirectoryEntity>[] = [
     {
       key: 'name',
-      header: words.name,
-      hideable: false,
-      cell: row => {
+      label: words.name,
+      primary: true,
+      locked: true,
+      render: row => {
         const ownerDisplay = formatOwnerLine(row.owner_line, chinese, { emptyLabel: words.noOwner });
         return (
           <WorkbenchHoverCard
             disabled={!!preview}
             align="start"
             trigger={
-              <button type="button" aria-haspopup="dialog" data-entity={row.entity_id} className="ont-row-button" title={row.display_name}>
-                <strong>{row.display_name}</strong>
-              </button>
+              <strong title={row.display_name}>{row.display_name}</strong>
             }
           >
             <strong>{row.display_name}</strong>
@@ -234,19 +234,19 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
         );
       },
     },
-    { key: 'code', header: words.code, cell: row => <span className="ont-mono" title={row.canonical_code}>{row.canonical_code}</span> },
-    { key: 'type', header: words.entityType, cell: row => formatEntityType(row.entity_type, chinese) },
+    { key: 'code', label: words.code, render: row => <span className="ont-mono" title={row.canonical_code}>{row.canonical_code}</span> },
+    { key: 'type', label: words.entityType, render: row => formatEntityType(row.entity_type, chinese) },
     {
       key: 'owner',
-      header: words.owner,
-      cell: row => row.owner_line
+      label: words.owner,
+      render: row => row.owner_line
         ? formatOwnerLine(row.owner_line, chinese, { emptyLabel: words.noOwner })
         : '—',
     },
     {
       key: 'status',
-      header: words.state,
-      cell: row => {
+      label: words.state,
+      render: row => {
         const isLocked = (row.entity_id ? lockedKeys.has(row.entity_id.toLowerCase()) : false)
           || (row.canonical_code ? lockedKeys.has(row.canonical_code.toLowerCase()) : false);
         return (
@@ -258,8 +258,6 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
       },
     },
   ];
-
-  const { columns, toggle } = useVisibleColumns<DirectoryEntity>(chinese, baseColumns, batchSaving);
 
   // Coverage matrix for Overview view
   const matrix = useMemo(() => {
@@ -290,44 +288,42 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
     return { sortedOwners, sortedTypes, counts, rowTotals, colTotals, loadedCount: items.length };
   }, [entityItems]);
 
-  const facetLabels = {
-    searchPlaceholder: chinese ? '搜索…' : 'Search…',
-    emptyLabel: chinese ? '没有匹配项' : 'No matches',
-    clearLabel: chinese ? '清除筛选' : 'Clear filter',
-  };
-
-  const facetItems = [
+  const collectionFilters: CollectionFilterDef<DirectoryEntity>[] = [
     {
       key: 'entity_type',
-      title: words.entityType,
-      value: filters.entity_type ? [filters.entity_type] : [],
-      onChange: (next: string[]) => change('entity_type', next.at(-1) ?? ''),
+      label: words.entityType,
+      pinned: true,
+      searchable: true,
       options: ENTITY_TYPES.map(value => ({ value, label: formatEntityType(value, chinese) })),
-      ...facetLabels,
     },
     {
       key: 'owner_line',
-      title: words.owner,
-      value: filters.owner_line.trim() ? [filters.owner_line.trim()] : [],
-      onChange: (next: string[]) => change('owner_line', next.at(-1) ?? ''),
+      label: words.owner,
+      pinned: true,
+      searchable: true,
       options: lines.map(value => ({
         value,
         label: formatOwnerLine(value, chinese, { emptyLabel: words.noOwner }),
       })),
-      ...facetLabels,
     },
     {
       key: 'status',
-      title: words.state,
-      value: filters.status ? [filters.status] : [],
-      onChange: (next: string[]) => change('status', next.at(-1) ?? ''),
+      label: words.state,
+      pinned: true,
       options: ['active', 'inactive', 'draft', 'archived'].map(value => ({
         value,
         label: formatTerm(value, chinese),
       })),
-      ...facetLabels,
     },
   ];
+
+  const filterValues = useMemo<CollectionFilterValues>(() => ({
+    ...(filters.entity_type ? { entity_type: [filters.entity_type] } : {}),
+    ...(filters.owner_line.trim() ? { owner_line: [filters.owner_line.trim()] } : {}),
+    ...(filters.status ? { status: [filters.status] } : {}),
+  }), [filters.entity_type, filters.owner_line, filters.status]);
+
+  const pageError = page?.error ? failureMessage(page.error, chinese, words).message : undefined;
 
   const loadedCount = entityItems?.length ?? 0;
   const totalForScope = total ?? filteredTotal;
@@ -479,116 +475,91 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
       )}
 
       {view === 'list' && (
-        <WorkbenchDataCard
-          className="ont-directory"
-          aria-label={words.directory}
-          toolbar={
-            <WorkbenchFacetFilterBar
-              aria-label={words.directory}
-              search={{
-                'aria-label': words.findEntity,
-                placeholder: words.findEntity,
-                value: filters.keyword,
-                maxLength: 250,
-                onChange: event => change('keyword', event.target.value),
-              }}
-              facets={facetItems}
-              hasActiveFilters={active.length > 0}
-              onReset={resetFilters}
-              resetLabel={words.resetFilters}
-              actions={
-                <>
-                  {toggle}
-                  <Button size="sm" variant="outline" onClick={retry}>
-                    <RefreshCw size={16} aria-hidden />
-                    {words.refresh}
-                  </Button>
-                </>
-              }
-            />
-          }
-          footerSummary={
-            entityItems ? (
-              <span data-testid="ont-directory-count">
-                {words.total} {filteredTotal}
-                {filteredTotal > entityItems.length
-                  ? (chinese ? `（当前页已载入 ${entityItems.length} 条）` : ` (${entityItems.length} loaded on page)`)
-                  : ''}
-              </span>
-            ) : undefined
-          }
-          pagination={
-            entityItems ? (
-              <WorkbenchPagination
-                label={words.pager}
-                previous={words.previous}
-                next={words.next}
-                offset={offset}
-                pageSize={30}
-                nextOffset={page?.data?.nextOffset ?? null}
-                onChange={nextOffset => {
-                  setOffset(nextOffset);
-                  setSelectedEntityIds([]);
-                }}
-              />
-            ) : undefined
-          }
-        >
-          {isAdmin && selectedRows.length > 0 && (
-            <div className="ont-batch" aria-busy={batchSaving}>
-              <strong>{formatSelection(selectedRows.length, chinese)}</strong>
-              <Input
-                aria-label={words.batchLockPrompt}
-                placeholder={words.batchLockPrompt}
-                maxLength={500}
-                disabled={batchSaving}
-                value={batchLockReason}
-                onChange={event => setBatchLockReason(event.target.value)}
-              />
-              <Button size="sm" disabled={batchSaving} onClick={() => runBatchLock(true)}>
-                <Lock size={14} aria-hidden />
-                {words.batchLock}
-              </Button>
-              <Button size="sm" variant="outline" disabled={batchSaving} onClick={() => runBatchLock(false)}>
-                <Unlock size={14} aria-hidden />
-                {words.batchUnlock}
-              </Button>
-              <Button size="sm" variant="ghost" disabled={batchSaving} onClick={() => setSelectedEntityIds([])}>
-                {words.clearSelection}
-              </Button>
-            </div>
-          )}
+        <div className="ont-gov-stack">
           {batchReport && (
             <p className="ont-notice" role="status">
               {formatBatchResult(batchReport.success, batchReport.failed, chinese)}
             </p>
           )}
-          {!page && <WorkbenchLoading message={words.loading} />}
-          {page?.error && <ReadFailure result={page} retry={retry} chinese={chinese} />}
-          {entityItems && (
-            <div
-              onClick={event => {
-                const target = event.target as HTMLElement;
-                if (target.closest('input, [role="checkbox"], [data-slot="checkbox"]')) return;
-                const button = target.closest('tr')?.querySelector<HTMLButtonElement>('[data-entity]');
-                if (button?.dataset.entity) {
-                  opener.current = button;
-                  setPreview(button.dataset.entity);
-                }
-              }}
-            >
-              <WorkbenchDataTable
-                rows={entityItems}
-                rowKey={row => row.entity_id}
-                selected={row => selectedEntityIds.includes(row.entity_id)}
-                label={words.directory}
-                empty={words.noEntities}
-                pagination={null}
-                columns={columns}
-              />
-            </div>
-          )}
-        </WorkbenchDataCard>
+          <CollectionView<DirectoryEntity>
+            className="ont-directory"
+            label={words.directory}
+            manual
+            items={displayedEntities}
+            getItemId={row => row.entity_id}
+            totalCount={filteredTotal}
+            loading={!page}
+            loadingMessage={words.loading}
+            error={pageError}
+            onRetry={retry}
+            emptyTitle={words.noEntities}
+            searchable
+            searchPlaceholder={words.findEntity}
+            search={filters.keyword}
+            onSearchChange={changeKeyword}
+            filters={collectionFilters}
+            filterValues={filterValues}
+            onFilterValuesChange={handleFilterValuesChange}
+            sortOptions={sortOptions}
+            sort={sort}
+            onSortChange={setSort}
+            columns={collectionColumns}
+            pageSize={30}
+            offset={offset}
+            onPageChange={nextOffset => {
+              setOffset(nextOffset);
+              setSelectedEntityIds([]);
+            }}
+            activeId={preview ?? null}
+            onActiveIdChange={id => {
+              if (id) {
+                const active = document.activeElement;
+                if (active instanceof HTMLButtonElement) opener.current = active;
+              }
+              setPreview(id ?? undefined);
+            }}
+            selectedIds={isAdmin ? selectedEntityIds : undefined}
+            onSelectedIdsChange={isAdmin ? ids => { setBatchReport(null); setSelectedEntityIds([...ids]); } : undefined}
+            bulkActions={isAdmin ? (rows, clear) => (
+              <div className="ont-batch-inline" aria-busy={batchSaving}>
+                <Input
+                  aria-label={words.batchLockPrompt}
+                  placeholder={words.batchLockPrompt}
+                  maxLength={500}
+                  disabled={batchSaving}
+                  value={batchLockReason}
+                  onChange={event => setBatchLockReason(event.target.value)}
+                />
+                <Button size="sm" disabled={batchSaving} onClick={() => runBatchLock(true, rows, clear)}>
+                  <Lock size={14} aria-hidden />
+                  {words.batchLock}
+                </Button>
+                <Button size="sm" variant="outline" disabled={batchSaving} onClick={() => runBatchLock(false, rows, clear)}>
+                  <Unlock size={14} aria-hidden />
+                  {words.batchUnlock}
+                </Button>
+              </div>
+            ) : undefined}
+            actions={
+              <Button size="sm" variant="outline" onClick={retry}>
+                <RefreshCw size={16} aria-hidden />
+                {words.refresh}
+              </Button>
+            }
+            footer={
+              entityItems ? (
+                <div className="ont-collection-footer">
+                  <span data-testid="ont-directory-count">
+                    {words.total} {filteredTotal}
+                    {filteredTotal > entityItems.length
+                      ? (chinese ? `（当前页已载入 ${entityItems.length} 条）` : ` (${entityItems.length} loaded on page)`)
+                      : ''}
+                  </span>
+                </div>
+              ) : undefined
+            }
+          />
+        </div>
       )}
 
       {view === 'graph' && (
@@ -771,10 +742,10 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
         closeLabel={words.close}
         size="lg"
         className="ont-preview"
-        onPrev={previewIndex > 0 && entityItems ? () => setPreview(entityItems[previewIndex - 1]!.entity_id) : undefined}
+        onPrev={previewIndex > 0 ? () => setPreview(displayedEntities[previewIndex - 1]!.entity_id) : undefined}
         onNext={
-          previewIndex >= 0 && entityItems && previewIndex < entityItems.length - 1
-            ? () => setPreview(entityItems[previewIndex + 1]!.entity_id)
+          previewIndex >= 0 && previewIndex < displayedEntities.length - 1
+            ? () => setPreview(displayedEntities[previewIndex + 1]!.entity_id)
             : undefined
         }
       >

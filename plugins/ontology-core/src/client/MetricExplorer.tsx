@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type CollectionSort,
+  type CollectionSortOption,
+} from '@soundworkbench/workbench-kit';
+import {
   Button,
   Checkbox,
   DetailDrawer,
@@ -14,10 +22,6 @@ import {
   TableHeader,
   TableRow,
   WorkbenchDataCard,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
-  WorkbenchLoading,
-  WorkbenchPagination,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Pencil, Play, Plus } from 'lucide-react';
 import type { EvidenceGrade, Graded, JsonObject, LockedNode, MetricQueryResult, MetricView, Page } from '../contracts';
@@ -25,8 +29,31 @@ import type { Session } from './conflict-action';
 import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { formatMetricUnit, formatRoleLabel, ontologyWords } from './i18n';
 import { lockedMetricsQuery } from './queries';
-import { ReadFailure, failureMessage, listAllLockedNodes, useResource } from './resources';
-import { EvidenceGradePill } from './TableControls';
+import { failureMessage, listAllLockedNodes, useResource } from './resources';
+
+function EvidenceGradePill({
+  grade,
+  degraded = false,
+  chinese,
+}: {
+  grade?: EvidenceGrade;
+  degraded?: boolean;
+  chinese: boolean;
+}) {
+  const words = ontologyWords(chinese);
+  const resolved: EvidenceGrade = grade ?? 'empirical_estimate';
+  if (resolved === 'constitution_proved') {
+    return <StatusPill tone="ok">{words.gradeConstitutionProved}</StatusPill>;
+  }
+  if (resolved === 'certified_rule') {
+    return <StatusPill tone="info">{words.gradeCertifiedRule}</StatusPill>;
+  }
+  return (
+    <StatusPill tone="warn">
+      {degraded ? words.gradePendingEstimate : words.gradeEmpiricalEstimate}
+    </StatusPill>
+  );
+}
 
 const METRIC_WRITER_ROLES = new Set(['root', 'ontology_steward']);
 const ASSIGNABLE_ROLES = ['root', 'ontology_steward', 'ontology_reviewer', 'ontology_reader'] as const;
@@ -90,6 +117,9 @@ export function MetricExplorer({
   const [offset, setOffset] = useState(0);
   const [search, setSearch] = useState('');
   const [domainFilter, setDomainFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [gradeFilter, setGradeFilter] = useState('');
+  const [sort, setSort] = useState<CollectionSort | null>(null);
   const [drawerMode, setDrawerMode] = useState<'closed' | 'inspect' | 'create' | 'edit'>('closed');
   const [selectedMetric, setSelectedMetric] = useState<(MetricView & { evidence_grade?: EvidenceGrade }) | null>(null);
   const [selectedDimensions, setSelectedDimensions] = useState<string[]>([]);
@@ -146,14 +176,49 @@ export function MetricExplorer({
     return serverLockMap.get(metricCode) ?? null;
   }
 
+  const rawMetrics = useMemo(
+    () => (Array.isArray(metricPage?.data?.items) ? metricPage.data.items : []),
+    [metricPage?.data?.items],
+  );
+
+  const domains = useMemo(() => {
+    const collected = new Set(rawMetrics.flatMap(item => item.domain_id ? [item.domain_id] : []));
+    if (domainFilter.trim()) collected.add(domainFilter.trim());
+    return Array.from(collected).sort((a, b) => a.localeCompare(b));
+  }, [rawMetrics, domainFilter]);
+
+  const sortOptions: CollectionSortOption<Graded<MetricView>>[] = useMemo(() => [
+    { key: 'metric', label: words.metricName, getValue: row => row.display_name },
+    { key: 'domain_id', label: words.scopeDomain, getValue: row => row.domain_id },
+    { key: 'version', label: words.metricVersion, getValue: row => row.lock_version },
+    { key: 'status', label: words.state, getValue: row => row.status },
+  ], [words.metricName, words.scopeDomain, words.metricVersion, words.state]);
+
   const visibleMetrics = useMemo(() => {
-    const items = Array.isArray(metricPage?.data?.items) ? metricPage.data.items : [];
     const term = search.trim().toLocaleLowerCase();
-    if (!term) return items;
-    return items.filter(item =>
-      [item.metric_code, item.display_name, item.domain_id, item.description]
-        .some(value => value.toLocaleLowerCase().includes(term)));
-  }, [metricPage?.data?.items, search]);
+    let list = rawMetrics.filter(item => {
+      if (statusFilter && item.status !== statusFilter) return false;
+      if (gradeFilter && resolveMetricGrade(item) !== gradeFilter) return false;
+      if (!term) return true;
+      return [item.metric_code, item.display_name, item.domain_id, item.description]
+        .some(value => value.toLocaleLowerCase().includes(term));
+    });
+    if (sort) {
+      const option = sortOptions.find(entry => entry.key === sort.key);
+      if (option?.getValue) {
+        const sign = sort.direction === 'asc' ? 1 : -1;
+        const read = option.getValue;
+        list = [...list].sort((a, b) => {
+          const left = read(a);
+          const right = read(b);
+          if (left == null || right == null) return Number(left == null) - Number(right == null);
+          if (typeof left === 'number' && typeof right === 'number') return sign * (left - right);
+          return sign * String(left).localeCompare(String(right), chinese ? 'zh-CN' : 'en-US', { numeric: true });
+        });
+      }
+    }
+    return list;
+  }, [rawMetrics, search, statusFilter, gradeFilter, sort, sortOptions, chinese]);
 
   const selectedIndex = selectedMetric ? visibleMetrics.findIndex(item => item.id === selectedMetric.id) : -1;
 
@@ -340,17 +405,134 @@ export function MetricExplorer({
     }
   }
 
-  const pager = metricPage?.data && (offset > 0 || metricPage.data.nextOffset != null)
-    ? <WorkbenchPagination
-        label={words.pager}
-        previous={words.previous}
-        next={words.next}
-        pageSize={30}
-        offset={offset}
-        nextOffset={metricPage.data.nextOffset ?? null}
-        onChange={value => { resetDryRun(); setOffset(value); setSelectedMetric(null); }}
-      />
-    : null;
+  const metricFilters: CollectionFilterDef<Graded<MetricView>>[] = [
+    {
+      key: 'domain_id',
+      label: words.scopeDomain,
+      pinned: true,
+      searchable: true,
+      options: domains.map(value => ({ value, label: value })),
+    },
+    {
+      key: 'status',
+      label: words.state,
+      pinned: true,
+      options: [
+        { value: 'active', label: words.metricActive },
+        { value: 'deprecated', label: words.metricDeprecated },
+      ],
+    },
+    {
+      key: 'evidence_grade',
+      label: words.evidenceGrade,
+      pinned: true,
+      options: [
+        { value: 'constitution_proved', label: words.gradeConstitutionProved },
+        { value: 'certified_rule', label: words.gradeCertifiedRule },
+        { value: 'empirical_estimate', label: words.gradeEmpiricalEstimate },
+      ],
+    },
+  ];
+
+  const metricFilterValues = useMemo<CollectionFilterValues>(() => ({
+    ...(domainFilter.trim() ? { domain_id: [domainFilter.trim()] } : {}),
+    ...(statusFilter ? { status: [statusFilter] } : {}),
+    ...(gradeFilter ? { evidence_grade: [gradeFilter] } : {}),
+  }), [domainFilter, statusFilter, gradeFilter]);
+
+  function handleFilterValuesChange(next: CollectionFilterValues) {
+    const nextDomain = next.domain_id?.at(-1) ?? '';
+    if (nextDomain !== domainFilter) {
+      setDomainFilter(nextDomain);
+      setOffset(0);
+    }
+    setStatusFilter(next.status?.at(-1) ?? '');
+    setGradeFilter(next.evidence_grade?.at(-1) ?? '');
+  }
+
+  const metricColumns: CollectionColumnOption<Graded<MetricView>>[] = [
+    {
+      key: 'metric',
+      label: words.metricName,
+      primary: true,
+      locked: true,
+      render: row => (
+        <span className="ont-metric-primary" title={`${row.display_name} (${row.metric_code})`}>
+          <strong>{row.display_name}</strong>
+          <span className="ont-mono" title={row.metric_code}>{row.metric_code}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'domain_id',
+      label: words.scopeDomain,
+      render: row => <span className="ont-compact-cell">{row.domain_id}</span>,
+    },
+    {
+      key: 'unit',
+      label: words.metricUnit,
+      render: row => (
+        <span className="ont-compact-cell">
+          {formatMetricUnit(readSpecString(row.measure_spec_json, 'unit'), chinese)}
+        </span>
+      ),
+    },
+    {
+      key: 'evidence_grade',
+      label: words.evidenceGrade,
+      render: row => (
+        <EvidenceGradePill
+          grade={resolveMetricGrade(row)}
+          degraded={isPendingMetric(row)}
+          chinese={chinese}
+        />
+      ),
+    },
+    {
+      key: 'version',
+      label: words.metricVersion,
+      render: row => <span className="ont-num ont-compact-cell">v{row.lock_version + 1}</span>,
+    },
+    {
+      key: 'certified_by',
+      label: words.certifiedBy,
+      render: row => readSpecString(row.measure_spec_json, 'certified_by', 'certifiedBy') || '—',
+    },
+    {
+      key: 'roles',
+      label: words.allowedRoles,
+      render: row => row.visibility_roles_json.length
+        ? <span className="ont-role-tags">
+            {row.visibility_roles_json.map((role, index) => (
+              <React.Fragment key={role}>
+                {index > 0 && <span aria-hidden="true">{chinese ? '、' : ', '}</span>}
+                <span>{formatRoleLabel(role, chinese)}</span>
+              </React.Fragment>
+            ))}
+          </span>
+        : <span className="ont-muted ont-compact-cell">{words.allRolesVisible}</span>,
+    },
+    {
+      key: 'status',
+      label: words.state,
+      render: row => {
+        const locked = Boolean(activeLockFor(row.metric_code));
+        return (
+          <div className="ont-cell-summary">
+            <StatusPill tone={row.status === 'active' ? 'ok' : 'neutral'}>
+              {row.status === 'active' ? words.metricActive : words.metricDeprecated}
+            </StatusPill>
+            {locked && <StatusPill tone="warn">{words.nodeLocked}</StatusPill>}
+          </div>
+        );
+      },
+    },
+  ];
+
+  const metricTotalCount = metricPage?.data?.total ?? (
+    metricPage?.data?.nextOffset != null ? offset + 31 : undefined
+  );
+  const metricError = metricPage?.error ? failureMessage(metricPage.error, chinese, words).message : undefined;
 
   const isFormMode = drawerMode === 'create' || drawerMode === 'edit';
   const availableDimsForSource = SOURCE_VIEW_DIMENSIONS[sourceViewKey] ?? [];
@@ -364,134 +546,47 @@ export function MetricExplorer({
         </p>
       )}
 
-      <WorkbenchDataCard
-        toolbar={
-          <WorkbenchDataTableToolbar
-            search={{
-              'aria-label': words.findMetric,
-              placeholder: words.findMetric,
-              value: search,
-              onChange: event => setSearch(event.target.value),
-            }}
-            filters={
-              <div className="ont-facets">
-                <Input
-                  aria-label={words.scopeDomain}
-                  placeholder={words.domainFilterPlaceholder}
-                  value={domainFilter}
-                  onChange={event => { setDomainFilter(event.target.value); setOffset(0); }}
-                />
-              </div>
-            }
-            hasActiveFilters={Boolean(search.trim() || domainFilter.trim())}
-            onReset={() => { setSearch(''); setDomainFilter(''); setOffset(0); }}
-            resetLabel={chinese ? '重置' : 'Reset'}
-            actions={canEdit ? (
-              <Button size="sm" onClick={openCreate}>
-                <Plus size={15} aria-hidden />
-                {words.newMetric}
-              </Button>
-            ) : undefined}
-          />
-        }
-        pagination={pager}
-      >
-        {!metricPage && <WorkbenchLoading message={words.loading} />}
-        {metricPage?.error && <ReadFailure result={metricPage} retry={onRefresh} chinese={chinese} />}
-        {metricPage?.data && (
-          <WorkbenchDataTable
-            label={words.metrics}
-            rows={visibleMetrics}
-            rowKey={row => row.id}
-            selected={row => drawerMode === 'inspect' && selectedMetric?.id === row.id}
-            empty={words.noMetrics}
-            pagination={null}
-            columns={[
-              {
-                key: 'metric',
-                header: words.metricName,
-                hideable: false,
-                cell: row => (
-                  <button
-                    type="button"
-                    className="ont-row-button"
-                    title={`${row.display_name} (${row.metric_code})`}
-                    aria-pressed={drawerMode === 'inspect' && selectedMetric?.id === row.id}
-                    onClick={() => openInspect(row)}
-                  >
-                    <strong>{row.display_name}</strong>
-                    <span className="ont-mono" title={row.metric_code}>{row.metric_code}</span>
-                  </button>
-                ),
-              },
-              {
-                key: 'domain_id',
-                header: words.scopeDomain,
-                cell: row => <span className="ont-compact-cell">{row.domain_id}</span>,
-              },
-              {
-                key: 'unit',
-                header: words.metricUnit,
-                cell: row => (
-                  <span className="ont-compact-cell">
-                    {formatMetricUnit(readSpecString(row.measure_spec_json, 'unit'), chinese)}
-                  </span>
-                ),
-              },
-              {
-                key: 'evidence_grade',
-                header: words.evidenceGrade,
-                cell: row => (
-                  <EvidenceGradePill
-                    grade={resolveMetricGrade(row)}
-                    degraded={isPendingMetric(row)}
-                    chinese={chinese}
-                  />
-                ),
-              },
-              {
-                key: 'version',
-                header: words.metricVersion,
-                cell: row => <span className="ont-num ont-compact-cell">v{row.lock_version + 1}</span>,
-              },
-              {
-                key: 'certified_by',
-                header: words.certifiedBy,
-                cell: row => readSpecString(row.measure_spec_json, 'certified_by', 'certifiedBy') || '—',
-              },
-              {
-                key: 'roles',
-                header: words.allowedRoles,
-                cell: row => row.visibility_roles_json.length
-                  ? <span className="ont-role-tags">
-                      {row.visibility_roles_json.map((role, index) => (
-                        <React.Fragment key={role}>
-                          {index > 0 && <span aria-hidden="true">{chinese ? '、' : ', '}</span>}
-                          <span>{formatRoleLabel(role, chinese)}</span>
-                        </React.Fragment>
-                      ))}
-                    </span>
-                  : <span className="ont-muted ont-compact-cell">{words.allRolesVisible}</span>,
-              },
-              {
-                key: 'status',
-                header: words.state,
-                cell: row => {
-                  const locked = Boolean(activeLockFor(row.metric_code));
-                  return (
-                    <div className="ont-cell-summary">
-                      <StatusPill tone={row.status === 'active' ? 'ok' : 'neutral'}>
-                        {row.status === 'active' ? words.metricActive : words.metricDeprecated}
-                      </StatusPill>
-                      {locked && <StatusPill tone="warn">{words.nodeLocked}</StatusPill>}
-                    </div>
-                  );
-                },
-              },
-            ]}
-          />
-        )}
-      </WorkbenchDataCard>
+      <CollectionView<Graded<MetricView>>
+        label={words.metrics}
+        manual
+        items={visibleMetrics}
+        getItemId={row => row.id}
+        totalCount={metricTotalCount}
+        loading={!metricPage}
+        loadingMessage={words.loading}
+        error={metricError}
+        onRetry={onRefresh}
+        emptyTitle={words.noMetrics}
+        searchable
+        searchPlaceholder={words.findMetric}
+        search={search}
+        onSearchChange={setSearch}
+        filters={metricFilters}
+        filterValues={metricFilterValues}
+        onFilterValuesChange={handleFilterValuesChange}
+        sortOptions={sortOptions}
+        sort={sort}
+        onSortChange={setSort}
+        columns={metricColumns}
+        pageSize={30}
+        offset={offset}
+        onPageChange={value => { resetDryRun(); setOffset(value); setSelectedMetric(null); }}
+        activeId={drawerMode === 'inspect' ? (selectedMetric?.id ?? null) : null}
+        onActiveIdChange={id => {
+          if (!id) {
+            if (drawerMode === 'inspect') closeDrawer();
+            return;
+          }
+          const matched = visibleMetrics.find(item => item.id === id);
+          if (matched) openInspect(matched);
+        }}
+        actions={canEdit ? (
+          <Button size="sm" onClick={openCreate}>
+            <Plus size={15} aria-hidden />
+            {words.newMetric}
+          </Button>
+        ) : undefined}
+      />
 
       <DetailDrawer
         open={drawerMode !== 'closed'}
