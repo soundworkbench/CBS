@@ -5,9 +5,48 @@ import { describe, expect, it } from 'vitest';
 
 const css = readFileSync(join(__dirname, '../src/client/styles.css'), 'utf8');
 
+function ruleBody(selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  if (!match) {
+    throw new Error(`CSS rule not found for selector: ${selector}`);
+  }
+  return match[1];
+}
+
 describe('QMS theme tokens', () => {
   it('uses semantic colors without hex literals', () => {
     expect(css).not.toMatch(/#[\da-f]{3,8}\b/i);
+  });
+
+  it('keeps table typography rules aligned with shared body text', () => {
+    const codeMono = ruleBody('.sw-qms-root .qms-code-mono');
+    expect(codeMono).not.toMatch(/ui-monospace|monospace/i);
+    expect(codeMono).not.toMatch(/\b13px\b/);
+    expect(codeMono).not.toMatch(/font-weight\s*:\s*600\b/);
+    expect(codeMono).toMatch(/font-variant-numeric\s*:\s*tabular-nums/);
+    expect(codeMono).toMatch(/white-space\s*:\s*nowrap/);
+    expect(codeMono).toMatch(/overflow-wrap\s*:\s*normal/);
+    expect(codeMono).toMatch(/word-break\s*:\s*normal/);
+
+    const mutedText = ruleBody('.sw-qms-root .qms-muted-text');
+    expect(mutedText).not.toMatch(/font-size\s*:\s*13px/);
+    expect(mutedText).not.toMatch(/font-size\s*:/);
+    expect(mutedText).toMatch(/color\s*:\s*var\(--muted-foreground\)/);
+
+    const complianceText = ruleBody('.sw-qms-root .qms-compliance-text');
+    expect(complianceText).not.toMatch(/overflow-wrap\s*:\s*anywhere/);
+    expect(complianceText).toMatch(/white-space\s*:\s*pre-wrap/);
+    expect(complianceText).toMatch(/overflow-wrap\s*:\s*normal/);
+    expect(complianceText).toMatch(/word-break\s*:\s*normal/);
+
+    const rmaTicket = ruleBody('.sw-qms-root .qms-rma-ticket');
+    expect(rmaTicket).not.toMatch(/overflow-wrap\s*:\s*anywhere/);
+    expect(rmaTicket).toMatch(/overflow-wrap\s*:\s*break-word/);
+
+    const rmaCanvas = ruleBody('.sw-qms-root .qms-rma-canvas');
+    expect(rmaCanvas).not.toMatch(/overflow-wrap\s*:\s*anywhere/);
+    expect(rmaCanvas).toMatch(/overflow-wrap\s*:\s*break-word/);
   });
 
   it('maps legacy surfaces when dark mode is on an ancestor or the QMS root', () => {

@@ -122,14 +122,13 @@
 }
 
 .sw-qms-root .qms-code-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 600;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .sw-qms-root .qms-muted-text {
-  font-size: 13px;
   color: var(--muted-foreground);
 }
 
@@ -420,7 +419,7 @@
   gap: 6px;
   padding: 12px;
   text-align: start;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--card);
@@ -451,7 +450,7 @@
 .sw-qms-root .qms-rma-canvas {
   margin: 0;
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .sw-qms-root .qms-rma-canvas img {
@@ -485,7 +484,8 @@
 
 .sw-qms-root .qms-compliance-text {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .sw-qms-root .qms-pack {

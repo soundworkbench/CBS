@@ -1102,7 +1102,7 @@ export function InspectionsPage({
       {
         key: 'partCode',
         label: '物料编码',
-        render: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
+        render: (row) => <span className="qms-code-mono">{row.partCode}</span>,
       },
       {
         key: 'lotNo',
@@ -1155,7 +1155,7 @@ export function InspectionsPage({
       {
         key: 'partCode',
         label: '物料编码',
-        render: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
+        render: (row) => <span className="qms-code-mono">{row.partCode}</span>,
       },
       {
         key: 'stage',
@@ -1220,7 +1220,7 @@ export function InspectionsPage({
       {
         key: 'partCode',
         label: '物料编码',
-        render: (row) => <span className="qms-col-numeric qms-code-mono">{row.partCode}</span>,
+        render: (row) => <span className="qms-code-mono">{row.partCode}</span>,
       },
       {
         key: 'lotNo',
