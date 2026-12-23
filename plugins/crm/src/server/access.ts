@@ -20,7 +20,7 @@ export function userId(value: unknown): string {
   return id;
 }
 
-function scopeKey(raw: unknown): string {
+export function scopeKey(raw: unknown): string {
   requireAccess(typeof raw === 'string' && /^[\p{L}\p{N}_.-]{1,80}$/u.test(raw));
   requireAccess(raw.normalize('NFKC').toLowerCase() !== 'all');
   return raw;
@@ -126,6 +126,22 @@ export function requireRecordAccess(actor: CrmActor, record: SalesRecordScope) {
       default: return userId(record.ownerId) === actor.id;
     }
   }));
+}
+
+// Evaluate the record scope through the listed roles only, so that a second role
+// held by the same member never widens what an action may touch.
+export function requireRoleAccess(actor: CrmActor, allowed: readonly CrmRole[], record: SalesRecordScope) {
+  requireWritable(actor);
+  requireRecordAccess({ ...actor, roles: actor.roles.filter(role => allowed.includes(role)) }, record);
+}
+
+export function requireCreateScope(actor: CrmActor, region: unknown, productLine: unknown) {
+  requireWritable(actor);
+  const scope = { region: scopeKey(region ?? actor.region), productLine: scopeKey(productLine) };
+  requireAccess(actor.productLines.includes(scope.productLine), 'PRODUCT_LINE_LOCKED');
+  requireAccess(scope.region === actor.region ||
+    actor.roles.some(role => role === 'crm_admin' || role === 'crm_mgmt'), 'REGION_LOCKED');
+  return scope;
 }
 
 export function requireApproval(actor: CrmActor, record: SalesRecordScope, applicantId: unknown) {

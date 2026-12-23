@@ -118,7 +118,7 @@ it('previews only the target scope and rejects nested or non-admin previews and 
   const ctx = context();
   ctx.query = { previewUserId: '2' };
   await accessAction(read)(ctx, vi.fn());
-  expect(ctx.body).toEqual({ roles: ['crm_sales'], readOnly: true });
+  expect(ctx.body).toEqual({ roles: ['crm_sales'], productLines: ['beta'], readOnly: true });
   ctx.request.method = 'POST';
   await expect(accessAction(read)(ctx, vi.fn())).rejects.toMatchObject({ status: 403, code: 'IMPERSONATE_READONLY' });
 });
@@ -126,7 +126,8 @@ it('previews only the target scope and rejects nested or non-admin previews and 
 it('blocks direct and nested table access, forged roles and API key sessions', async () => {
   const ctx = context();
   const next = vi.fn();
-  for (const resourceName of ['crm_user_scope_ext', 'users.crm_org_norm_rules', 'crm_pool_rules', 'crm_routing_rules']) {
+  for (const resourceName of ['crm_user_scope_ext', 'users.crm_org_norm_rules', 'crm_pool_rules', 'crm_routing_rules',
+    'crm_leads', 'users.crm_lead_events']) {
     ctx.action = { resourceName };
     await expect(guardResources(ctx, next)).rejects.toMatchObject({ status: 403 });
   }

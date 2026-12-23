@@ -6,8 +6,9 @@ import {
 import { CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
 import { CRM_BLUEPRINT_SPEC } from './blueprint';
 import { createActorReader, readGrants, userId } from './access';
-import { accessAction, crmMcpProvider, guardResources, RESOURCE } from './actions';
-import { CRM_COLLECTIONS, ensureCrmSchema } from './schema';
+import { accessAction, crmMcpProvider, guardResources, leadActions, RESOURCE } from './actions';
+import { createLeadService } from './lead-service';
+import { CRM_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, verifyLeadSchema } from './schema';
 
 export { CRM_BLUEPRINT_SPEC };
 export { requireApproval, requireRecordAccess, requireWritable } from './access';
@@ -16,13 +17,14 @@ export default class CrmServer extends Plugin {
   private readonly cleanup: Array<() => void> = [];
 
   async beforeLoad() {
-    for (const table of CRM_COLLECTIONS) {
+    for (const table of [...CRM_COLLECTIONS, ...LEAD_COLLECTIONS]) {
       if (!this.db.getCollection(table.name)) this.db.collection(table);
     }
   }
 
   async load() {
     await ensureCrmSchema(this.db);
+    await verifyLeadSchema(this.db);
     const lookup = serverNotifications(this.app);
     const read = createActorReader(this.db, id => lookup.resolveUserChannelIdentity(id, 'feishu'));
     this.app.acl.use(guardResources);
@@ -32,8 +34,9 @@ export default class CrmServer extends Plugin {
       }
       return next();
     }, { tag: 'crm-role-recovery', after: 'auth', before: 'setCurrentRole' });
-    this.app.resourceManager.define({ name: RESOURCE, only: ['access'], actions: { access: accessAction(read) } });
-    this.app.acl.allow(RESOURCE, ['access'], 'loggedIn');
+    const actions = { access: accessAction(read), ...leadActions(read, createLeadService(this.db, read)) };
+    this.app.resourceManager.define({ name: RESOURCE, only: Object.keys(actions), actions });
+    this.app.acl.allow(RESOURCE, Object.keys(actions), 'loggedIn');
     this.unregister();
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
