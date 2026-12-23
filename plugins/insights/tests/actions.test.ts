@@ -14,9 +14,11 @@ import type { JsonObject } from '../src/server/sync/contracts';
 import { NativeSyncStorage, type NativeDatabase } from '../src/server/sync/native-storage';
 import { newsCatalogFields, newsReaderFields, productCatalogFields } from '../src/server/company-mirror';
 import { InsightsSyncScheduler } from '../src/server/sync/scheduler';
+import { InsightsSyncEngine, type Fetcher } from '../src/server/sync/sync-engine';
+import { mediaImagePath } from '../src/server/product-image-path';
 import { InsightsData } from '../src/server/workbench-data';
 import { workbenchRegistration } from '../src/server/workbench-registration';
-import { ENV, NEWS, PRODUCT, PROJECTION, TAXONOMY, TENDER, TOKEN } from './fixtures';
+import { ENV, NEWS, NEXT_PROJECTION, NOW, page, PRODUCT, PROJECTION, respond, TAXONOMY, TENDER, TOKEN } from './fixtures';
 import { FakeDatabase } from './native-host-fixture';
 import { shellProtocol } from './shell-protocol-fixture';
 
@@ -72,6 +74,173 @@ function fixture(manager: object = {}) {
   const rows = (name: string) => db.getCollection(name)?.model.rows.map(({ values }) => values);
   return { db, data, engineSync, scheduler, manager, fetcher, actions, seed, mirror, call, rows };
 }
+
+describe('news cursor pagination', () => {
+  async function read(call: ReturnType<typeof fixture>['call'], query: Values) {
+    const result = await call('listNews', query);
+    expect(result.status).toBe(200);
+    return (result as { body: { data: {
+      items: { sourceId: string }[]; total: number; nextCursor: string | null; hasMore: boolean;
+    } } }).body.data;
+  }
+
+  it('seeks through equal dates and null dates across insertions without repeating the boundary', async () => {
+    const { call, db, mirror } = fixture();
+    const add = (id: string, publishedAt: string | null) => mirror('ins_news_items', 'news', { ...NEWS, id, publishedAt });
+    add('old', PROJECTION);
+    add('a', NEXT_PROJECTION);
+    add('undated-a', null);
+    add('b', NEXT_PROJECTION);
+    add('c', NEXT_PROJECTION);
+    add('undated-b', null);
+    const model = db.getCollection('ins_news_items')!.model;
+    const count = vi.spyOn(model, 'count');
+    const find = vi.spyOn(model, 'findAll');
+    const first = await read(call, { pageSize: 2 });
+    expect(first).toMatchObject({ total: 6, hasMore: true, nextCursor: expect.any(String) });
+    add('fresh', NOW);
+    add('new-tie', NEXT_PROJECTION);
+    const second = await read(call, { cursor: first.nextCursor, pageSize: 2 });
+    const third = await read(call, { cursor: second.nextCursor, pageSize: 1 });
+    const last = await read(call, { cursor: third.nextCursor, pageSize: 1 });
+    expect([first, second, third, last].flatMap(p => p.items.map(item => item.sourceId)))
+      .toEqual(['c', 'b', 'a', 'old', 'undated-b', 'undated-a']);
+    expect(last).toMatchObject({ total: 6, hasMore: false, nextCursor: null });
+    expect(count).toHaveBeenCalledOnce();
+    expect(find.mock.calls.map(([options]) => [options.limit, options.offset])).toEqual([[2, 0], [3, 0], [2, 0], [2, 0]]);
+  });
+
+  it('continues after exact matches across SQL batches with personal and channel filters', async () => {
+    const { call, seed, mirror } = fixture();
+    seed(FOLLOW_TABLE, { user_id: '42', target_type: 'keyword', target_key: '行业', label: '行业' });
+    for (let i = 0; i < 255; i++) mirror('ins_news_items', 'news', {
+      ...NEWS, id: 'batch-' + i, publishedAt: PROJECTION, sourceChannel: [0, 2, 254].includes(i) ? 'website' : 'filing',
+    });
+    const filters = { tab: 'following', channel: 'official', pageSize: 1 };
+    const first = await read(call, filters);
+    const second = await read(call, { ...filters, cursor: first.nextCursor });
+    const last = await read(call, { ...filters, cursor: second.nextCursor });
+    expect([first, second, last].flatMap(p => p.items.map(item => item.sourceId)))
+      .toEqual(['batch-254', 'batch-2', 'batch-0']);
+    expect(last).toMatchObject({ total: 3, hasMore: false, nextCursor: null });
+    expect(await read(call, { ...filters, page: 2 })).toMatchObject({ items: second.items, total: 3, hasMore: true });
+    expect(await read(call, { tab: 'starred', sourceId: NEWS.id })).toMatchObject({ items: [], hasMore: false, nextCursor: null });
+  });
+
+  it('rejects invalid, cross-owner and cross-filter cursors and keeps story and cluster paging separate', async () => {
+    const { call, mirror } = fixture();
+    for (const id of ['one', 'two']) mirror('ins_news_items', 'news', { ...NEWS, id });
+    const query = { q: '行业', pageSize: 1 };
+    const { nextCursor: cursor } = await read(call, query);
+    expect(cursor).toEqual(expect.any(String));
+    for (const change of [
+      { cursor: '' }, { cursor: 'bad' }, { cursor: cursor!.replace('.2.', '.1.') }, { cursor: 'x'.repeat(129) },
+      { q: '进展' }, { channel: 'media' }, { category: 'industry' }, { tab: 'following' },
+      { sourceId: 'one' }, { companyId: 'other' }, { page: 2 }, { cluster: '1' }, { storyId: 'two' },
+    ]) {
+      expect(await call('listNews', { ...query, cursor, ...change })).toMatchObject({ status: 400 });
+    }
+    expect(await call('listNews', { ...query, cursor }, root)).toMatchObject({ status: 400 });
+    const cluster = await read(call, { cluster: '1', pageSize: 1 });
+    expect(cluster).not.toHaveProperty('nextCursor');
+    expect(cluster).not.toHaveProperty('hasMore');
+  });
+});
+
+describe('news and company media projections', () => {
+  const base = ENV.INSIGHTS_WORKBENCH_DATA_API_URL;
+  const origin = new URL(base).origin;
+  const routes = [
+    { kind: 'cover', field: 'thumbnailUrl', id: 'post:1', path: '/api/data/v1/news/post%3A1/thumbnail' },
+    { kind: 'sourceLogo', field: 'sourceLogoUrl', id: 'post:1', path: '/api/data/v1/news/post%3A1/source-logo' },
+    { kind: 'logo', field: 'logoUrl', id: 'company:1', path: '/api/data/v1/companies/company%3A1/logo' },
+  ] as const;
+
+  it.each(routes)('accepts only the canonical route for $kind and its entity', ({ kind, field, id, path }) => {
+    const parse = (value: string) => mediaImagePath(kind, { [field]: value }, id, true);
+    expect(parse(origin + path)).toBe(path);
+    expect(parse(path)).toBe(path);
+    for (const value of [
+      'https://example.org' + path, origin + path + '?extra=1', path + '#fragment', path.replace('%3A1', '%3A2'),
+      path.replace('/v1/', '/v1/other/../'), origin + path.replace('/v1/', '/v1/other/../'), path + '/image',
+    ]) expect(parse(value)).toBeNull();
+  });
+
+  it('syncs and proxies only approved bytes, then clears all three routes on withdrawal', async () => {
+    const { db, call, rows, fetcher } = fixture();
+    const upstream = vi.fn<Fetcher>();
+    const engine = new InsightsSyncEngine({
+      env: ENV, now: () => new Date(NOW), fetcher: upstream, storage: new NativeSyncStorage(db as unknown as NativeDatabase),
+    });
+    const [cover, source, logo] = routes;
+    const company = {
+      id: logo.id, name: '示例厂商', registeredName: null, shortName: null, aliases: [], region: null, country: null,
+      website: null, relation: null, industries: [], markets: [], productCount: null, revenue: null, headcount: null, facts: [],
+    };
+    const privateText = ['synthetic', 'example.org'].join('@');
+    const insight = '测量带宽提升 20%，支持并行采样。';
+    const news = {
+      ...NEWS, id: cover.id, insight, sourceChannel: 'website', sourceName: 'YouTube', tags: ['private-label'],
+      summary: privateText, companies: [{ id: company.id, name: company.name, email: privateText, tags: ['nested-label'] }],
+    };
+    const filing = { ...NEWS, id: 'post:2', insight, sourceChannel: 'filing', sourceName: '官网' };
+    upstream.mockResolvedValueOnce(respond(page('companies', [{ ...company, logoUrl: origin + logo.path }])));
+    upstream.mockResolvedValueOnce(respond(page('news', [
+      { ...news, thumbnailUrl: origin + cover.path, sourceLogoUrl: source.path }, filing,
+    ])));
+    await engine.sync('companies');
+    await engine.sync('news');
+    const stored = () => rows('ins_news_items')!.find(row => row.source_id === news.id)!;
+    expect(stored().payload_json).toMatchObject({
+      insight, sourceChannel: 'website', thumbnailUrl: cover.path, sourceLogoUrl: source.path,
+    });
+    expect(rows('ins_companies')![0].payload_json).toMatchObject({ logoUrl: logo.path });
+    const list = () => call('listNews', { channel: 'official', q: '测量带宽' });
+    const companies = () => call('list', { collection: 'ins_companies', sourceId: company.id });
+    const result = await list();
+    expect(result).toMatchObject({ body: { data: { total: 1, items: [{
+      channel: 'official', hasCover: true, hasLogo: true, logoCompanyId: company.id, payload: { insight, sourceChannel: 'website' },
+    }] } } });
+    expect(await companies()).toMatchObject({ body: { data: { items: [{ hasLogo: true }] } } });
+    expect(await call('listNews', { channel: 'earnings' })).toMatchObject({ body: { data: { total: 1, items: [{
+      channel: 'earnings', payload: { insight, sourceChannel: 'filing' },
+    }] } } });
+    const detail = await call('list', { collection: 'ins_news_items', sourceId: news.id });
+    expect(detail).toMatchObject({ body: { data: { items: [{ payload: { insight, sourceChannel: 'website' } }] } } });
+    for (const value of [privateText, 'private-label', 'nested-label', '"tags"']) {
+      expect(JSON.stringify([stored(), result, detail])).not.toContain(value);
+    }
+    expect(JSON.stringify([result, detail, await companies()])).not.toContain('/api/data/v1/');
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+    for (const { kind, id, path } of routes) {
+      fetcher.mockResolvedValueOnce(new Response(png, { headers: { 'content-type': 'image/png' } }));
+      const response = await call('productImage', { kind, source_id: id });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(fetcher).toHaveBeenLastCalledWith(new URL(origin + path), expect.objectContaining({ redirect: 'error' }));
+      const chunks = [];
+      for await (const chunk of (response as { body: AsyncIterable<Uint8Array> }).body) chunks.push(chunk);
+      expect(Buffer.concat(chunks)).toEqual(Buffer.from(png));
+    }
+    upstream.mockResolvedValueOnce(respond(page('news', [
+      { ...news, changedAt: NEXT_PROJECTION, thumbnailUrl: null, sourceLogoUrl: null },
+    ], null, NEXT_PROJECTION)));
+    upstream.mockResolvedValueOnce(respond(page('companies', [
+      { ...company, changedAt: NEXT_PROJECTION, logoUrl: null },
+    ], null, NEXT_PROJECTION)));
+    await engine.sync('news');
+    await engine.sync('companies');
+    expect(stored().payload_json).toMatchObject({ thumbnailUrl: null, sourceLogoUrl: null });
+    expect(rows('ins_companies')![0].payload_json).toMatchObject({ logoUrl: null });
+    expect(await list()).toMatchObject({ body: { data: { items: [{ hasLogo: false, hasCover: false, logoCompanyId: undefined }] } } });
+    expect(await companies()).toMatchObject({ body: { data: { items: [{ hasLogo: false }] } } });
+    for (const { kind, id } of routes) {
+      expect(await call('productImage', { kind, source_id: id })).toMatchObject({ status: 404 });
+    }
+    expect(fetcher).toHaveBeenCalledTimes(routes.length);
+  });
+});
 
 describe('live Insights role checks', () => {
   const digest = { kind: 'daily', period: '2026-12-02' };

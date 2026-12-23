@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { urnPrefix } from './organization';
 import { mediaFields } from './product-image-path';
 import { z } from 'zod';
@@ -8,10 +9,10 @@ import {
   type Channel, type FollowTarget, type FollowType, type ReaderTab,
 } from '../shared/reader';
 import { clusterStories, storyTimeline } from './stories';
-import { FOLLOW_TABLE, MIRROR_TABLE_BY_SECTION as tables, TRIAGE_TABLE } from './collections';
+import { FOLLOW_TABLE, MIRROR_TABLE_BY_SECTION as tables, SEARCH_COLUMNS_BY_TABLE, TRIAGE_TABLE } from './collections';
 import { SourceIdSchema, type JsonObject } from './sync/contracts';
 import { buildInsightsUrn } from './sync/ontology-bridge';
-import { cleanText, hasPersonalContext, InsightsData, mirrorItem, mirrorPayload, model, sourceId, triageText, WorkbenchError } from './workbench-data';
+import { cleanText, type DatabaseRow, hasPersonalContext, InsightsData, mirrorItem, mirrorPayload, model, sourceId, triageText, WorkbenchError } from './workbench-data';
 
 const identifier = (max: number) => cleanText(max).pipe(SourceIdSchema).refine((value) =>
   !hasPersonalContext(value) && !/[\p{Cc}]/u.test(value));
@@ -118,9 +119,47 @@ export const newsInput = z.object({
   tab: z.enum(tabKeys).default('all'), channel: z.enum(channelKeys).optional(), category: cleanText(80).optional(),
   q: cleanText(120).optional(), sourceId: sourceId.optional(), companyId: sourceId.optional(),
   cluster: z.literal('1').optional(), storyId: sourceId.optional(),
+  cursor: z.string().min(1).max(128).optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(15),
-}).strict();
+}).strict().refine(({ cursor, cluster, storyId, page }) => !cursor || (!cluster && !storyId && page === 1));
+
+type NewsPosition = { time: number | null; id: string };
+
+function position(row: DatabaseRow): NewsPosition {
+  const value = row.published_at;
+  const time = value == null ? null : value instanceof Date ? value.getTime() : Date.parse(String(value));
+  return { time, id: String(row.id) };
+}
+
+// Bind the position and initial count to the query without echoing search text or owner IDs.
+// This is a checksum only. Every read reapplies visibility and personal filters.
+function newsCursor(scope: string, { time, id }: NewsPosition, total: number) {
+  const body = `v1.${time}.${id}.${total}`;
+  return body + '.' + createHash('sha256').update(scope).update(body).digest('base64url');
+}
+
+function parseCursor(scope: string, cursor: string) {
+  const match = /^v1\.(null|-?\d{1,16})\.([1-9]\d{0,18})\.([1-9]\d{0,15})\.[\w-]{43}$/.exec(cursor);
+  if (!match) throw new WorkbenchError(400, 'invalid_cursor');
+  const time = match[1] === 'null' ? null : Number(match[1]);
+  const id = match[2], total = Number(match[3]);
+  if ((time !== null && !Number.isFinite(new Date(time).getTime())) || !Number.isSafeInteger(total) ||
+      BigInt(id) > (1n << 63n) - 1n || newsCursor(scope, { time, id }, total) !== cursor) {
+    throw new WorkbenchError(400, 'invalid_cursor');
+  }
+  return { time, id, total };
+}
+
+function afterPosition({ time, id }: NewsPosition) {
+  const lt = Symbol.for('lt');
+  const smallerId = { [lt]: id };
+  if (time === null) return { published_at: null, id: smallerId };
+  const published = new Date(time);
+  return { [Symbol.for('or')]: [
+    { published_at: { [lt]: published } }, { published_at: published, id: smallerId }, { published_at: null },
+  ] };
+}
 
 const highSignal = new Set(['product', 'technology', 'case-study', 'merger', 'standard', 'policy', 'earnings']);
 export function newsScore(payload: JsonObject, keyCompany = false) {
@@ -173,6 +212,9 @@ const cardFields = ['id', 'title', 'summary', ...insightFields, ...mediaFields.c
 
 export async function listNews(data: InsightsData, owner: string, input: z.infer<typeof newsInput>) {
   const { tab, channel, category, q, page, pageSize, sourceId, companyId, cluster, storyId } = input;
+  const scope = JSON.stringify([owner, tab, channel, category, q, sourceId, companyId]);
+  const cursor = input.cursor ? parseCursor(scope, input.cursor) : undefined;
+  const emptyPage = { items: [], total: 0, page, pageSize, ...(!cluster && { hasMore: false, nextCursor: null }) };
   const where: Record<string, unknown> = { reader_visible: true, ...(sourceId && !storyId && { source_id: sourceId }) };
   const query = normalized(q);
   const requestedCategory = categoryKey(category);
@@ -182,9 +224,10 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
   if (companyId && !query && isSqlSearchTerm(normalized(companyId))) Object.assign(where, containsSearch(normalized(companyId)));
   const offset = (page - 1) * pageSize;
   const attributes = data.mirrorAttributes(tab === 'following'
-    ? [...cardFields, ...new Set(Object.values(newsTopicFields).flat())] : cardFields);
+    ? [...cardFields, ...new Set(Object.values(newsTopicFields).flat())] : cardFields, SEARCH_COLUMNS_BY_TABLE[tables.news]);
   const order = data.publicationOrder();
-  const readPage = (limit: number, offset = 0) => data.readLiveRows(tables.news, where, { attributes, order, limit, offset });
+  const readPage = (limit: number, offset = 0, after?: NewsPosition) => data.readLiveRows(tables.news,
+    after ? { ...where, [Symbol.for('and')]: [afterPosition(after)] } : where, { attributes, order, limit, offset });
   const filtered = tab !== 'all' || Boolean(channel || category || q || companyId);
   const dbPage = !filtered && !cluster && !storyId;
   let focus: Awaited<ReturnType<InsightsData['findEntity']>> | undefined;
@@ -207,22 +250,22 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
       if (!urn.startsWith(newsUrnRoot)) continue;
       try { watched.add(decodeURIComponent(urn.slice(newsUrnRoot.length))); } catch { continue; }
     }
-    if (sourceId && !storyId && !watched.has(sourceId)) return { items: [], total: 0, page, pageSize };
+    if (sourceId && !storyId && !watched.has(sourceId)) return emptyPage;
     if (!where.source_id) where.source_id = { [oneOf]: [...watched] };
   }
 
   const followsRead = personalFollows(data, owner);
   if (tab === 'following') {
     const followed = await followsRead;
-    if (!followed.length) return storyId ? { items: [], timeline: [] } : { items: [], total: 0, page, pageSize };
+    if (!followed.length) return storyId ? { items: [], timeline: [] } : emptyPage;
     const matches = followingSearch(followed);
     if (matches) Object.assign(where, { [Symbol.for('or')]: matches });
   }
   const companies = new Map<string, ReturnType<typeof mirrorItem>>();
   const [follows, latest, total] = await Promise.all([
     followsRead,
-    dbPage ? readPage(pageSize, offset) : storyId || cluster && !filtered ? readPage(clusterCandidates) : undefined,
-    dbPage ? data.countLiveRows(tables.news, where) : undefined,
+    dbPage ? readPage(cursor ? pageSize + 1 : pageSize, offset, cursor) : storyId || cluster && !filtered ? readPage(clusterCandidates) : undefined,
+    dbPage && !cursor ? data.countLiveRows(tables.news, where) : undefined,
   ]);
   const loadCompanies = async (ids?: string[]) => {
     if (ids?.length === 0) return;
@@ -242,6 +285,7 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
   };
   const candidates: { item: ReturnType<typeof mirrorItem>; ids: string[] }[] = [];
   let matched = 0;
+  let last: NewsPosition | undefined;
   function collect(rows: Awaited<ReturnType<typeof readPage>>) {
     for (const row of rows) {
       if (cluster && !storyId && candidates.length >= clusterCandidates) break;
@@ -259,18 +303,24 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
       if (tab === 'starred' && !watched.has(item.sourceId)) continue;
       if (tab === 'following' && !matchingFollow(payload, follows, ids, searchable)) continue;
       if (tab === 'featured' && newsScore(payload, ids.some((id) => companies.get(id)?.payload.relation === 'key')) < 1) continue;
-      if (latest || cluster || matched >= offset && candidates.length < pageSize) candidates.push({ item, ids });
+      if (storyId || cluster || (dbPage || matched >= offset) && candidates.length < pageSize) {
+        candidates.push({ item, ids });
+        last = position(row);
+      }
       matched++;
+      if (cursor && matched > pageSize) break;
     }
   }
   if (latest) {
     collect(latest);
     if (focus && !latest.some((row) => row.source_id === storyId)) collect([focus]);
   } else {
-    for (let start = 0; ; start += filteredBatchSize) {
-      const batch = await readPage(filteredBatchSize, start);
+    let after: NewsPosition | undefined = cursor;
+    for (;;) {
+      const batch = await readPage(filteredBatchSize, 0, after);
       collect(batch);
-      if (batch.length < filteredBatchSize || cluster && candidates.length >= clusterCandidates) break;
+      if (batch.length < filteredBatchSize || cluster && candidates.length >= clusterCandidates || cursor && matched > pageSize) break;
+      after = position(batch.at(-1)!);
     }
   }
 
@@ -302,5 +352,8 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
     return { items: stories.slice(offset, offset + pageSize).map(({ primary, related }) => ({ ...primary, related })),
       total: stories.length, page, pageSize };
   }
-  return { items, total: total ?? matched, page, pageSize };
+  // Legacy pages count all matches. Continuations only need one more exact match.
+  const count = cursor?.total ?? total ?? matched;
+  const hasMore = Boolean(last) && (cursor ? matched > pageSize : offset + items.length < count);
+  return { items, total: count, page, pageSize, hasMore, nextCursor: hasMore && last ? newsCursor(scope, last, count) : null };
 }

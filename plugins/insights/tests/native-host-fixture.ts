@@ -6,10 +6,13 @@ type Options = { where?: Values; transaction?: object; hooks?: boolean; raw?: bo
   order?: string[][]; attributes?: Array<string | [{ sql: string }, string]> };
 
 function matches(row: Values, where: Values = {}) {
+  const conditions = where[Symbol.for('and')];
+  if (Array.isArray(conditions) && !conditions.every((filter) => matches(row, filter))) return false;
   const alternatives = where[Symbol.for('or')];
   if (Array.isArray(alternatives) && !alternatives.some((filter) => matches(row, filter))) return false;
   return Object.entries(where).every(([key, value]) => {
     if (value === null) return row[key] === null || row[key] === undefined;
+    if (value instanceof Date) return row[key] != null && Number(row[key]) === value.getTime();
     if (value && typeof value === 'object') {
       const operators = value as Record<symbol, unknown>;
       const allowed = operators[Symbol.for('in')];
@@ -32,7 +35,11 @@ function matches(row: Values, where: Values = {}) {
       }
       if (Array.isArray(allowed)) return allowed.includes(row[key]);
       if (Array.isArray(excluded)) return row[key] != null && !excluded.includes(row[key]);
-      if (before !== undefined) return key === 'edition_key' ? String(row[key]) < String(before) : Number(row[key]) < Number(before);
+      if (before !== undefined) {
+        if (row[key] == null) return false;
+        if (key === 'id') return BigInt(String(row[key])) < BigInt(String(before));
+        return key === 'edition_key' ? String(row[key]) < String(before) : Number(row[key]) < Number(before);
+      }
       if (after !== undefined) return Number(row[key]) > Number(after);
       if (earliest !== undefined || latest !== undefined) {
         const value = row[key];
