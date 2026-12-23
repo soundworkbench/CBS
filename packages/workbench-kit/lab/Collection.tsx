@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { SampleHeader, useShowcase } from './Sample'
-import { Button, Input, StatusPill, VisualThumbnailGrid } from '../src/patterns'
+import { Button, CellCode, Input, StatusPill, VisualThumbnailGrid } from '../src/patterns'
 import { Star } from 'lucide-react'
 import { thumbnails } from './instruments'
 import {
@@ -189,7 +189,7 @@ export function CollectionSample() {
       {item.title}
       {following.has(item.code) && <Star className="lab-star" size={14} role="img" aria-label="已关注" />}
     </> },
-    { key: 'code', label: '编号', render: item => <code translate="no">{item.code}</code> },
+    { key: 'code', label: '编号', render: item => <CellCode>{item.code}</CellCode> },
     { key: 'status', label: '状态', render: item =>
       <InlineStatusSelect label={`修改${item.title}状态`} options={statusOptions} value={item.status}
         onValueChange={status => setRecords(current => current.map(record => record.code === item.code

@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { Button, Input, Label, Switch } from './controls'
 import { EmptyState } from './feedback'
 import { ConfirmDangerDialog } from './interaction-patterns'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
+import { CellEmpty, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
 import { useDraftSubmission, type DraftSubmission } from './use-draft-submission'
 
 export interface QuoteLine {
@@ -206,8 +206,8 @@ export function QuoteLineEditor({
             const numeric = i >= 2
             const error = readOnly || touched.has(fieldKey(row, field)) ? errors[field] : undefined
             const errorId = id + '-' + index + '-' + field
-            return <TableCell key={field} align={numeric ? 'right' : 'left'}>
-              {readOnly ? row[field] || '—' : <Input name={field + '-' + index} autoComplete="off"
+            return <TableCell key={field} align={numeric ? 'right' : 'left'} title={readOnly && row[field] || undefined}>
+              {readOnly ? row[field] || <CellEmpty /> : <Input name={field + '-' + index} autoComplete="off"
                 type={numeric ? 'number' : 'text'} step={numeric ? 'any' : undefined}
                 inputMode={numeric ? 'decimal' : undefined} aria-label={prefix + label}
                 aria-invalid={!!error} aria-describedby={error ? errorId : undefined}
@@ -226,7 +226,7 @@ export function QuoteLineEditor({
               {error && <span id={errorId} role="alert">{error}</span>}
             </TableCell>
           })}
-          <TableCell align="right">{cents === null ? '—' : amount(cents)}</TableCell>
+          <TableCell align="right">{cents === null ? <CellEmpty /> : amount(cents)}</TableCell>
           {!readOnly && <TableCell align="center"><div className="sw-rc-quote-actions">
             <Button variant="ghost" size="icon-sm" aria-label={'上移' + prefix}
               disabled={submission.pending || index === 0} onClick={() => move(index, -1)}><ArrowUp size={15} aria-hidden /></Button>

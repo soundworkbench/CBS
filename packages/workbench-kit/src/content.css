@@ -54,7 +54,14 @@
   width: 100%; text-align: start; border-collapse: collapse; font-size: 14px; line-height: 20px;
   color: var(--sw-text); background: var(--sw-surface); font-variant-numeric: tabular-nums;
 }
-.sw-table-frame :is(th, td) { box-sizing: border-box; padding: 4px 12px; text-align: start; vertical-align: middle; overflow-wrap: anywhere; }
+.sw-table-frame :is(th, td) { box-sizing: border-box; padding: 4px 12px; text-align: start; vertical-align: middle; overflow-wrap: normal; word-break: normal; }
+/* Cell text only ever differs in figures, colour and where it ends. Size, weight and family are those of the row. */
+:is(.sw-cell-code, .sw-cell-text[data-truncate]) {
+  display: block; min-width: 0; max-width: var(--sw-cell-max-width, 16rem);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sw-cell-code { font-variant-numeric: tabular-nums; }
+.sw-cell-empty { color: var(--sw-muted-text); }
 .sw-table-frame th {
   height: 36px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--sw-muted-text);
   background: color-mix(in srgb, var(--sw-text) 3%, var(--sw-surface));

@@ -72,7 +72,7 @@ it('renders the lazy entry and every component without errors', async () => {
 
   go('交互规范')
   expect(screen.getByText('体验红线')).toBeTruthy()
-  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(12)
+  expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(13)
   go('共享能力')
   expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(7)
   expect(screen.getAllByText('复用入口')).toHaveLength(7)

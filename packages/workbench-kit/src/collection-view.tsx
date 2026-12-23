@@ -15,7 +15,7 @@ import {
 } from './collection-primitives'
 import { SavedViewsBar, type SavedView } from './saved-views-bar'
 import { matchesTerms, searchTerms, type SearchMode } from './search-terms'
-import { ariaSort, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton } from './table'
+import { ariaSort, CellEmpty, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableSortButton } from './table'
 import { FacetOptions, type WorkbenchFacetedFilterProps } from './table-controls'
 import { Command, CommandItem, CommandList } from './ui/command'
 import {
@@ -605,7 +605,7 @@ function ModeSwitch({ modes, value, onChange }: {
 const interactive = 'button, a, input, select, textarea, label, [role="button"], [role^="menu"], [contenteditable]'
 
 function cell<T>(column: CollectionColumnOption<T>, item: T): React.ReactNode {
-  return column.render ? column.render(item) : valuesOf({ key: column.key }, item).join('、') || '—'
+  return column.render ? column.render(item) : valuesOf({ key: column.key }, item).join('、') || <CellEmpty />
 }
 
 function CollectionTable<T>({ label, items, getItemId, primaryKey, sort, sortKeys, onSortChange, selectable, canOpen, page,

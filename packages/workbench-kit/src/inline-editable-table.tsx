@@ -2,7 +2,7 @@ import * as React from 'react'
 import { Check } from 'lucide-react'
 import { Input } from './controls'
 import { EmptyState } from './feedback'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
+import { CellEmpty, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './table'
 import { useDraftSubmission, type DraftSubmission } from './use-draft-submission'
 
 export interface InlineEditableColumn {
@@ -142,7 +142,7 @@ export function InlineEditableTable({
               const value = Object.hasOwn(row.values, column.key) ? String(row.values[column.key]) : ''
               return column.editable && !readOnly && onCommitCell
                 ? <EditableCell key={column.key} rowId={row.id} column={column} value={value} onCommit={onCommitCell} />
-                : <TableCell key={column.key} align={alignment(column)}>{value || '—'}</TableCell>
+                : <TableCell key={column.key} align={alignment(column)} title={value || undefined}>{value || <CellEmpty />}</TableCell>
             })}
           </TableRow>
         ))}
