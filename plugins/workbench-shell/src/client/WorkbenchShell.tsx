@@ -892,14 +892,15 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
               </svg>
             </svg>
           )}
-          <span className="sw-team-title flex-1 truncate text-sm font-semibold">
+          <span className="sw-team-title flex-1 min-w-0 text-sm font-semibold">
             {trimmedBrandShortName && currentTitle ? (
               <>
-                <span className="sw-team-brand">{trimmedBrandShortName}</span>
-                <span className="sw-team-sep" aria-hidden="true"> · </span>
-                {currentTitle}
+                <span className="sw-team-brand truncate">{trimmedBrandShortName}</span>
+                <span className="sw-team-current truncate">{currentTitle}</span>
               </>
-            ) : currentTitle}
+            ) : (
+              <span className="truncate">{currentTitle}</span>
+            )}
           </span>
           <ChevronsUpDown size={16} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground" aria-hidden />
         </button>

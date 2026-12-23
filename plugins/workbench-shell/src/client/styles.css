@@ -347,14 +347,32 @@
   border-radius: 7px;
   object-fit: contain;
 }
-.sw-shell-inset .sw-team-brand {
-  color: var(--muted-foreground, var(--sw-muted-text));
-  font-weight: 600;
+.sw-shell-inset .sw-team-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
 }
-.sw-shell-inset .sw-team-sep {
+.sw-shell-inset .sw-team-brand {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--sidebar-foreground, var(--sw-text));
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sw-shell-inset .sw-team-current {
+  font-size: 12px;
+  line-height: 15px;
+  font-weight: 500;
   color: var(--muted-foreground, var(--sw-muted-text));
-  font-weight: 400;
-  opacity: 0.55;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sw-shell-inset:is([data-theme="dark"], .dark) .sw-team-mark,
 :is([data-theme="dark"], .dark) .sw-shell-inset .sw-team-mark {
