@@ -7,6 +7,12 @@ import {
   Settings2,
 } from 'lucide-react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
+import {
   Alert,
   AlertDescription,
   AlertTitle,
@@ -18,16 +24,11 @@ import {
   StatusPill,
   Switch,
   Textarea,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
-  WorkbenchError,
   WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
-  WorkbenchPagination,
   WorkbenchTabs,
   type ChoiceOption,
-  type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   DEFAULT_QMS_ROLE_LABEL,
@@ -109,20 +110,28 @@ export interface TrainingPageProps extends QmsPageProps {
 
 type TrainingTabKey = 'mine' | 'matrix';
 
-const TASK_STATUS_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部状态' },
-  ...QMS_TRAINING_TASK_STATUSES.map((s) => ({
-    value: s,
-    label: QMS_TRAINING_TASK_STATUS_LABELS[s],
-  })),
+const TASK_FILTERS: readonly CollectionFilterDef<QmsTrainingTaskRecord>[] = [
+  {
+    key: 'status',
+    label: '签收状态',
+    pinned: true,
+    options: QMS_TRAINING_TASK_STATUSES.map((s) => ({
+      value: s,
+      label: QMS_TRAINING_TASK_STATUS_LABELS[s],
+    })),
+  },
 ];
 
-const DOC_SOURCE_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部来源' },
-  ...QMS_TRAINING_DOC_SOURCES.map((s) => ({
-    value: s,
-    label: QMS_TRAINING_DOC_SOURCE_LABELS[s],
-  })),
+const MATRIX_FILTERS: readonly CollectionFilterDef<QmsTrainingMatrixRow>[] = [
+  {
+    key: 'source',
+    label: '文档来源',
+    pinned: true,
+    options: QMS_TRAINING_DOC_SOURCES.map((s) => ({
+      value: s,
+      label: QMS_TRAINING_DOC_SOURCE_LABELS[s],
+    })),
+  },
 ];
 
 const DOC_SOURCE_CREATE_OPTIONS: readonly ChoiceOption<QmsTrainingDocSource>[] =
@@ -216,6 +225,7 @@ export function TrainingPage({
   const [taskStatusFilter, setTaskStatusFilter] = useState('');
   const [tasksLoading, setTasksLoading] = useState(true);
   const [tasksError, setTasksError] = useState<string | null>(null);
+  const [taskReloadTick, setTaskReloadTick] = useState(0);
 
   // "Matrix" state (managers only)
   const [matrixRows, setMatrixRows] = useState<QmsTrainingMatrixRow[]>([]);
@@ -226,6 +236,7 @@ export function TrainingPage({
   const [matrixSourceFilter, setMatrixSourceFilter] = useState('');
   const [matrixLoading, setMatrixLoading] = useState(false);
   const [matrixError, setMatrixError] = useState<string | null>(null);
+  const [matrixReloadTick, setMatrixReloadTick] = useState(0);
 
   // Feedback banner
   const [feedback, setFeedback] = useState<{
@@ -334,14 +345,14 @@ export function TrainingPage({
     const controller = new AbortController();
     void loadTasks(controller.signal);
     return () => controller.abort();
-  }, [effectiveTab, loadTasks]);
+  }, [effectiveTab, loadTasks, taskReloadTick]);
 
   useEffect(() => {
     if (effectiveTab !== 'matrix' || !canManage) return;
     const controller = new AbortController();
     void loadMatrix(controller.signal);
     return () => controller.abort();
-  }, [effectiveTab, canManage, loadMatrix]);
+  }, [effectiveTab, canManage, loadMatrix, matrixReloadTick]);
 
   const openTaskDrawer = useCallback(
     (task: QmsTrainingTaskRecord) => {
@@ -401,9 +412,9 @@ export function TrainingPage({
           ? `文档 ${res.item.docCode} (${res.item.docVersion}) 已完成签收`
           : `已完成文档 ${res.item.docCode} (${res.item.docVersion}) 电子签收`,
       });
-      await loadTasks();
+      setTaskReloadTick((t) => t + 1);
       if (canManage && effectiveTab === 'matrix') {
-        await loadMatrix();
+        setMatrixReloadTick((t) => t + 1);
       }
     } catch (err) {
       setFeedback({
@@ -437,8 +448,8 @@ export function TrainingPage({
         variant: 'default',
         text: `已发布 ${res.doc.docCode} (${res.doc.docVersion})，自动派发 ${res.dispatchedCount} 条签收任务`,
       });
-      await loadTasks();
-      await loadMatrix();
+      setTaskReloadTick((t) => t + 1);
+      setMatrixReloadTick((t) => t + 1);
     } catch (err) {
       setFeedback({
         variant: 'destructive',
@@ -527,13 +538,42 @@ export function TrainingPage({
     }
   }, [api]);
 
-  const taskColumns: readonly WorkbenchColumn<QmsTrainingTaskRecord>[] = useMemo(
+  const taskFilterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (taskStatusFilter) next.status = [taskStatusFilter];
+    return next;
+  }, [taskStatusFilter]);
+
+  const handleTaskFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    const nextStatus = next.status?.slice(-1)[0] ?? '';
+    setTaskStatusFilter(
+      (QMS_TRAINING_TASK_STATUSES as readonly string[]).includes(nextStatus) ? nextStatus : '',
+    );
+    setTaskPage(1);
+  }, []);
+
+  const matrixFilterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (matrixSourceFilter) next.source = [matrixSourceFilter];
+    return next;
+  }, [matrixSourceFilter]);
+
+  const handleMatrixFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    const nextSource = next.source?.slice(-1)[0] ?? '';
+    setMatrixSourceFilter(
+      (QMS_TRAINING_DOC_SOURCES as readonly string[]).includes(nextSource) ? nextSource : '',
+    );
+    setMatrixPage(1);
+  }, []);
+
+  const taskColumns = useMemo<CollectionColumnOption<QmsTrainingTaskRecord>[]>(
     () => [
       {
         key: 'docCode',
-        header: '文档编码',
-        cell: (row) => (
-          <span className="qms-code-cell whitespace-nowrap" data-training-task-id={row.id}>
+        label: '文档编码',
+        primary: true,
+        render: (row) => (
+          <span className="qms-code-cell whitespace-nowrap">
             <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.docCode}</span>
             <StatusPill tone="neutral">{row.docVersion}</StatusPill>
           </span>
@@ -541,23 +581,23 @@ export function TrainingPage({
       },
       {
         key: 'docName',
-        header: '受控文档名称',
-        cell: (row) => row.docName,
+        label: '受控文档名称',
+        render: (row) => row.docName,
       },
       {
         key: 'source',
-        header: '来源',
-        cell: (row) => QMS_TRAINING_DOC_SOURCE_LABELS[row.source] ?? row.source,
+        label: '来源',
+        render: (row) => QMS_TRAINING_DOC_SOURCE_LABELS[row.source] ?? row.source,
       },
       {
         key: 'dueAt',
-        header: '签收截止',
-        cell: (row) => <span className="qms-nowrap">{formatDateText(row.dueAt)}</span>,
+        label: '签收截止',
+        render: (row) => <span className="qms-nowrap">{formatDateText(row.dueAt)}</span>,
       },
       {
         key: 'status',
-        header: '签收状态',
-        cell: (row) => (
+        label: '签收状态',
+        render: (row) => (
           <StatusPill tone={taskStatusTone(row.status)}>
             {QMS_TRAINING_TASK_STATUS_LABELS[row.status]}
           </StatusPill>
@@ -565,16 +605,16 @@ export function TrainingPage({
       },
       {
         key: 'signedAt',
-        header: '签收时间 / 签收人',
-        cell: (row) =>
+        label: '签收时间 / 签收人',
+        render: (row) =>
           row.status === 'signed'
             ? `${formatDateText(row.signedAt)} · ${row.signedByName || '本人'}`
             : '待本人确认',
       },
       {
         key: 'action',
-        header: '操作',
-        cell: (row) => (
+        label: '操作',
+        render: (row) => (
           <Button
             variant={row.status === 'signed' ? 'outline' : 'default'}
             size="sm"
@@ -591,43 +631,46 @@ export function TrainingPage({
     [openTaskDrawer],
   );
 
-  const matrixColumns: readonly WorkbenchColumn<QmsTrainingMatrixRow>[] = useMemo(
+  const matrixColumns = useMemo<CollectionColumnOption<QmsTrainingMatrixRow>[]>(
     () => [
       {
         key: 'docCode',
-        header: '文档编码',
-        cell: (row) => (
-          <span className="qms-code-cell">
-            <span className="qms-code-mono qms-nowrap">{row.docCode}</span>
+        label: '文档编码',
+        render: (row) => (
+          <span className="qms-code-cell whitespace-nowrap">
+            <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.docCode}</span>
             <StatusPill tone="neutral">{row.docVersion}</StatusPill>
           </span>
         ),
       },
       {
         key: 'docName',
-        header: '受控文档名称',
-        cell: (row) => row.docName,
+        label: '受控文档名称',
+        render: (row) => row.docName,
       },
       {
         key: 'source',
-        header: '来源',
-        cell: (row) => QMS_TRAINING_DOC_SOURCE_LABELS[row.source] ?? row.source,
+        label: '来源',
+        render: (row) => QMS_TRAINING_DOC_SOURCE_LABELS[row.source] ?? row.source,
       },
       {
         key: 'totalAssignees',
-        header: '应签人数',
-        cell: (row) => <span className="qms-col-numeric">{row.totalAssignees}</span>,
+        label: '应签人数',
+        align: 'right',
+        render: (row) => <span className="qms-col-numeric tabular-nums">{row.totalAssignees}</span>,
       },
       {
         key: 'signedCount',
-        header: '已签人数',
-        cell: (row) => <span className="qms-col-numeric">{row.signedCount}</span>,
+        label: '已签人数',
+        align: 'right',
+        render: (row) => <span className="qms-col-numeric tabular-nums">{row.signedCount}</span>,
       },
       {
         key: 'overdueCount',
-        header: '逾期人数',
-        cell: (row) => (
-          <span className="qms-col-numeric">
+        label: '逾期人数',
+        align: 'right',
+        render: (row) => (
+          <span className="qms-col-numeric tabular-nums">
             {row.overdueCount > 0 ? (
               <StatusPill tone="danger">{row.overdueCount}</StatusPill>
             ) : (
@@ -638,13 +681,14 @@ export function TrainingPage({
       },
       {
         key: 'completionRate',
-        header: '完成率',
-        cell: (row) => <span className="qms-col-numeric">{row.completionRate}%</span>,
+        label: '完成率',
+        align: 'right',
+        render: (row) => <span className="qms-col-numeric tabular-nums">{row.completionRate}%</span>,
       },
       {
         key: 'export',
-        header: '举证导出',
-        cell: (row) => (
+        label: '举证导出',
+        render: (row) => (
           <Button
             variant="outline"
             size="sm"
@@ -669,8 +713,8 @@ export function TrainingPage({
     try {
       const { createdCount, dispatchedCount } = await api.syncPlmDocReleases();
       setFeedback({ variant: 'default', text: `新增 ${createdCount} 份图档，派发 ${dispatchedCount} 条签收任务` });
-      if (effectiveTab === 'matrix') await loadMatrix();
-      else await loadTasks();
+      if (effectiveTab === 'matrix') setMatrixReloadTick((t) => t + 1);
+      else setTaskReloadTick((t) => t + 1);
     } catch (err) {
       setFeedback({ variant: 'destructive', text: err instanceof Error ? err.message : '补拉 PLM 图档失败' });
     } finally {
@@ -682,28 +726,12 @@ export function TrainingPage({
     () =>
       canManage
         ? ([
-            { key: 'mine', label: '我的待签' },
+            { key: 'mine', label: '我的签收' },
             { key: 'matrix', label: '签收矩阵' },
           ] as const)
-        : ([{ key: 'mine', label: '我的待签' }] as const),
+        : ([{ key: 'mine', label: '我的签收' }] as const),
     [canManage],
   );
-
-  const handleTaskTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    if (target.closest('thead, a, button, input')) return;
-    const tr = target.closest('tbody tr');
-    if (!tr) return;
-    const marker = tr.querySelector<HTMLElement>('[data-training-task-id]');
-    if (!marker) return;
-    const id = Number(marker.getAttribute('data-training-task-id'));
-    const found = tasks.find((t) => t.id === id);
-    if (found) openTaskDrawer(found);
-  };
-
-  const taskTotalPages = Math.max(1, Math.ceil(taskTotal / taskPageSize));
-  const matrixTotalPages = Math.max(1, Math.ceil(matrixTotal / matrixPageSize));
 
   return (
     <WorkbenchPage as="main">
@@ -717,8 +745,8 @@ export function TrainingPage({
               variant="outline"
               size="sm"
               onClick={() => {
-                if (effectiveTab === 'matrix') void loadMatrix();
-                else void loadTasks();
+                if (effectiveTab === 'matrix') setMatrixReloadTick((t) => t + 1);
+                else setTaskReloadTick((t) => t + 1);
               }}
               disabled={effectiveTab === 'matrix' ? matrixLoading : tasksLoading}
             >
@@ -758,155 +786,93 @@ export function TrainingPage({
       />
 
       {effectiveTab === 'mine' ? (
-        tasksLoading && tasks.length === 0 ? (
-          <WorkbenchLoading message="正在加载我的培训签收任务…" />
-        ) : tasksError && tasks.length === 0 ? (
-          <WorkbenchError
-            message={tasksError}
-            retryLabel="重新加载"
-            onRetry={() => void loadTasks()}
+        <div data-testid="qms-training-tasks-table">
+          <CollectionView<QmsTrainingTaskRecord>
+            label="我的培训签收任务"
+            items={tasks}
+            getItemId={(row) => String(row.id)}
+            manual
+            totalCount={taskTotal}
+            pageSize={taskPageSize}
+            offset={(taskPage - 1) * taskPageSize}
+            onPageChange={(nextOffset) => setTaskPage(Math.floor(nextOffset / taskPageSize) + 1)}
+            searchable
+            searchPlaceholder="按文档编码、名称或版本搜索…"
+            search={taskSearch}
+            onSearchChange={(val) => {
+              setTaskSearch(val);
+              setTaskPage(1);
+            }}
+            filters={TASK_FILTERS}
+            filterValues={taskFilterValues}
+            onFilterValuesChange={handleTaskFilterValuesChange}
+            columns={taskColumns}
+            activeId={activeTask ? String(activeTask.id) : null}
+            onActiveIdChange={(id) => {
+              if (!id) return;
+              const found = tasks.find((t) => String(t.id) === id);
+              if (found) openTaskDrawer(found);
+            }}
+            loading={tasksLoading}
+            loadingMessage="正在加载我的培训签收任务…"
+            error={tasksError ?? undefined}
+            onRetry={() => setTaskReloadTick((t) => t + 1)}
+            emptyTitle="当前暂无分配给您的培训签收任务"
           />
-        ) : (
-          <div
-            className="qms-table-shell"
-            data-testid="qms-training-tasks-table"
-            onClick={handleTaskTableClick}
-          >
-            <WorkbenchDataTable
-              label="我的培训签收任务"
-              columns={taskColumns}
-              rows={tasks}
-              rowKey={(row) => row.id}
-              loading={tasksLoading}
-              error={tasksError}
-              onRetry={() => void loadTasks()}
-              empty="当前暂无分配给您的培训签收任务"
-              toolbar={
-                <WorkbenchDataTableToolbar
-                  search={{
-                    'aria-label': '按文档编码、名称或版本搜索培训任务',
-                    value: taskSearch,
-                    onChange: (event) => {
-                      setTaskSearch(event.target.value);
-                      setTaskPage(1);
-                    },
-                    placeholder: '按文档编码、名称或版本搜索…',
-                  }}
-                  filters={
-                    <Select
-                      label="签收状态筛选"
-                      value={taskStatusFilter}
-                      options={TASK_STATUS_FILTER_OPTIONS}
-                      onValueChange={(val) => {
-                        setTaskStatusFilter(val);
-                        setTaskPage(1);
-                      }}
-                    />
-                  }
-                  summary={`共 ${taskTotal} 条培训签收任务`}
-                />
-              }
-              pagination={
-                <WorkbenchPagination
-                  label="培训签收任务分页"
-                  previous="上一页"
-                  next="下一页"
-                  offset={(taskPage - 1) * taskPageSize}
-                  nextOffset={taskPage * taskPageSize < taskTotal ? taskPage * taskPageSize : null}
-                  pageSize={taskPageSize}
-                  total={taskTotal}
-                  totalPages={taskTotalPages}
-                  onChange={(nextOffset) => setTaskPage(Math.floor(nextOffset / taskPageSize) + 1)}
-                />
-              }
-            />
-          </div>
-        )
+        </div>
       ) : (
         <>
-          {matrixLoading && matrixRows.length === 0 ? (
-            <WorkbenchLoading message="正在聚合受控文档签收矩阵…" />
-          ) : matrixError && matrixRows.length === 0 ? (
-            <WorkbenchError
-              message={matrixError}
-              retryLabel="重新加载"
-              onRetry={() => void loadMatrix()}
+          <div data-testid="qms-training-matrix-table">
+            <CollectionView<QmsTrainingMatrixRow>
+              label="受控文档培训签收矩阵"
+              items={matrixRows}
+              getItemId={(row) => String(row.docId)}
+              manual
+              totalCount={matrixTotal}
+              pageSize={matrixPageSize}
+              offset={(matrixPage - 1) * matrixPageSize}
+              onPageChange={(nextOffset) =>
+                setMatrixPage(Math.floor(nextOffset / matrixPageSize) + 1)
+              }
+              searchable
+              searchPlaceholder="按受控文档编码、名称或版本搜索…"
+              search={matrixSearch}
+              onSearchChange={(val) => {
+                setMatrixSearch(val);
+                setMatrixPage(1);
+              }}
+              filters={MATRIX_FILTERS}
+              filterValues={matrixFilterValues}
+              onFilterValuesChange={handleMatrixFilterValuesChange}
+              actions={
+                <div className="qms-inline-row">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void openSubscriptionsDrawer()}
+                  >
+                    <Settings2 size={14} aria-hidden />
+                    订阅矩阵配置
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={exporting}
+                    onClick={() => void handleExportEvidence()}
+                  >
+                    <Download size={14} aria-hidden />
+                    导出全量举证
+                  </Button>
+                </div>
+              }
+              columns={matrixColumns}
+              loading={matrixLoading}
+              loadingMessage="正在聚合受控文档签收矩阵…"
+              error={matrixError ?? undefined}
+              onRetry={() => setMatrixReloadTick((t) => t + 1)}
+              emptyTitle="当前尚未发布受控培训文档，请点击右上角「发布新版」"
             />
-          ) : (
-            <div className="qms-table-shell" data-testid="qms-training-matrix-table">
-              <WorkbenchDataTable
-                label="受控文档培训签收矩阵"
-                columns={matrixColumns}
-                rows={matrixRows}
-                rowKey={(row) => row.docId}
-                loading={matrixLoading}
-                error={matrixError}
-                onRetry={() => void loadMatrix()}
-                empty="当前尚未发布受控培训文档，请点击右上角「发布新版」"
-                toolbar={
-                  <WorkbenchDataTableToolbar
-                    search={{
-                      'aria-label': '按受控文档编码、名称或版本搜索签收矩阵',
-                      value: matrixSearch,
-                      onChange: (event) => {
-                        setMatrixSearch(event.target.value);
-                        setMatrixPage(1);
-                      },
-                      placeholder: '按受控文档编码、名称或版本搜索…',
-                    }}
-                    filters={
-                      <div className="qms-inline-row">
-                        <Select
-                          label="文档来源筛选"
-                          value={matrixSourceFilter}
-                          options={DOC_SOURCE_FILTER_OPTIONS}
-                          onValueChange={(val) => {
-                            setMatrixSourceFilter(val);
-                            setMatrixPage(1);
-                          }}
-                        />
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void openSubscriptionsDrawer()}
-                        >
-                          <Settings2 size={14} aria-hidden />
-                          订阅矩阵配置
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={exporting}
-                          onClick={() => void handleExportEvidence()}
-                        >
-                          <Download size={14} aria-hidden />
-                          导出全量举证
-                        </Button>
-                      </div>
-                    }
-                    summary={`共 ${matrixTotal} 份受控文档`}
-                  />
-                }
-                pagination={
-                  <WorkbenchPagination
-                    label="培训签收矩阵分页"
-                    previous="上一页"
-                    next="下一页"
-                    offset={(matrixPage - 1) * matrixPageSize}
-                    nextOffset={
-                      matrixPage * matrixPageSize < matrixTotal ? matrixPage * matrixPageSize : null
-                    }
-                    pageSize={matrixPageSize}
-                    total={matrixTotal}
-                    totalPages={matrixTotalPages}
-                    onChange={(nextOffset) =>
-                      setMatrixPage(Math.floor(nextOffset / matrixPageSize) + 1)
-                    }
-                  />
-                }
-              />
-            </div>
-          )}
+          </div>
 
           {exportedEvidence ? (
             <div className="qms-section-box" data-testid="qms-training-evidence-preview">
