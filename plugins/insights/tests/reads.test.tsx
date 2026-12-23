@@ -22,7 +22,7 @@ it('retries an interrupted GET once and accepts the complete response envelope',
   }, 'listNews', 'get')).rejects.toMatchObject({ code: 'invalid_insights_response' });
 });
 
-it('starts one news and one digest request when React remounts the reader effects', async () => {
+it('starts one news request when React remounts the reader effects', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const request = vi.fn<ApiClient['request']>(async ({ url }) => ({
     data: { data: url.endsWith(':listNews') ? { items: [], total: 0, page: 1, pageSize: 15 } : { issues: [], edition: null } },
@@ -36,7 +36,6 @@ it('starts one news and one digest request when React remounts the reader effect
       </InsightsRuntime.Provider>
     </React.StrictMode>));
     expect(request.mock.calls.map(([{ url, params }]) => [url, params])).toEqual([
-      ['insightsWorkbench:listDigests', { preview: '1' }],
       ['insightsWorkbench:listNews', { tab: 'all', page: 1 }],
     ]);
     expect(request.mock.calls.every(([options]) => options.signal?.aborted === false)).toBe(true);
@@ -64,12 +63,12 @@ it('reuses completed reader requests across the inset mount and reads again on a
 
   try {
     await act(async () => root.render(reader('fallback')));
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(1);
     document.body.append(slot);
     await act(async () => root.render(reader('inset')));
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(1);
     await act(async () => root.render(reader('return')));
-    expect(request).toHaveBeenCalledTimes(4);
+    expect(request).toHaveBeenCalledTimes(2);
   } finally {
     await act(async () => root.unmount());
     slot.remove();
@@ -264,7 +263,7 @@ it('renders all seven prefetched subpages synchronously, revalidates quietly and
     url, action: url.split(':')[1] as import('../src/client/viewer').ReadAction,
     params: Object.fromEntries(Object.entries(params!).reverse()),
   }));
-  expect(reads).toHaveLength(9);
+  expect(reads).toHaveLength(8);
   expect(reads.map(read => read.params.collection).filter(Boolean).sort()).toEqual([
     'ins_companies', 'ins_exhibitions', 'ins_markets', 'ins_markets', 'ins_products', 'ins_tenders',
   ]);
@@ -282,7 +281,7 @@ it('renders all seven prefetched subpages synchronously, revalidates quietly and
   const root = createRoot(element);
   try {
     await act(async () => root.render(<InsightsRuntime.Provider value={getRuntime(api, undefined)}><Probe /></InsightsRuntime.Provider>));
-    expect(request).toHaveBeenCalledTimes(18);
+    expect(request).toHaveBeenCalledTimes(16);
     expect(frames[0]).toEqual(reads.map(read => read.url));
     expect(frames.every(frame => frame.every((value, i) => value === reads[i].url))).toBe(true);
     frames.length = 0;

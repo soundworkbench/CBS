@@ -210,38 +210,46 @@ it('updates AG Charts for both shell theme signals and keeps styles inside the c
   expect(hosts.every(host => !host.isConnected && !host.querySelector('canvas, style[data-ag-charts]'))).toBe(true);
 });
 
-it('applies reader filter chips immediately and preserves global search parameters', async () => {
+it('applies news CollectionView facets immediately and preserves global search parameters', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const request = vi.fn<ApiClient['request']>(async ({ url }) => ({
-    data: { data: url === 'insightsWorkbench:listDigests'
-      ? { issues: [], edition: null, canGenerate: false }
-      : { items: [], total: 0, page: 1, pageSize: 15 } },
+  const request = vi.fn<ApiClient['request']>(async () => ({
+    data: { data: { items: [], total: 0, page: 1, pageSize: 15 } },
   }));
   const element = document.body.appendChild(document.createElement('div'));
   const root = createRoot(element);
+  const click = async (item: HTMLElement) => {
+    const closingFacet = item.matches('.sw-facet-trigger[aria-expanded="true"]');
+    await act(async () => item.click());
+    if (closingFacet) await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 0)); });
+  };
+  const facet = (label: string) => [...element.querySelectorAll<HTMLButtonElement>('.sw-facet-trigger')]
+    .find(item => item.textContent?.startsWith(label))!;
+  const option = (label: string) => [...element.querySelectorAll<HTMLElement>('[role="option"]')]
+    .find(item => item.textContent?.startsWith(label))!;
 
   try {
     await act(async () => root.render(<InsightsRuntime.Provider value={{
       api: { request }, location: () => '/insights/news?category=Supply_Chain&q=声学', subscribe: () => () => {}, navigate: () => {},
     }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
-    const chip = (label: string) => [...element.querySelectorAll('button')].find((button) => button.textContent === label)!;
-    const companyFilters = [...element.querySelectorAll('fieldset')].find((group) => group.querySelector('legend')?.textContent === '公司动态');
-    expect([...companyFilters!.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['并购', '合作', '布局', '荣誉', '财报']);
-    await act(async () => { chip('技术').click(); });
+    expect(element.querySelector('.cry-ins-reader-filters, .cry-ins-digest-teaser')).toBeNull();
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      params: expect.objectContaining({ category: 'Supply_Chain', q: '声学', page: 1 }),
+    }));
+    await click(facet('资讯类别'));
+    await click(option('技术'));
+    await click(facet('资讯类别'));
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ category: 'technology' }) }));
-    await act(async () => { chip('YouTube').click(); });
+    await click(facet('来源渠道'));
+    await click(option('YouTube'));
+    await click(facet('来源渠道'));
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({
       params: expect.objectContaining({ channel: 'youtube', category: 'technology' }),
     }));
     const keyword = element.querySelector<HTMLInputElement>('input[placeholder="搜索动态"]')!;
     expect(keyword.type).toBe('search');
     expect(keyword.value).toBe('声学');
-    expect(keyword.form!.querySelector('button[type="submit"]')).toBeNull();
-    expect(keyword.closest('[data-slot="table-toolbar"]')?.querySelector('.sw-table-actions')?.contains(chip('清除筛选'))).toBe(true);
-    expect(request).toHaveBeenCalledWith(expect.objectContaining({
-      params: expect.objectContaining({ category: 'Supply_Chain', q: '声学', page: 1 }),
-    }));
-    await act(async () => { chip('清除筛选').click(); });
+    const resetBtn = [...element.querySelectorAll('button')].find(btn => btn.textContent === '重置')!;
+    await click(resetBtn);
     expect(keyword.value).toBe('');
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ params: { tab: 'all', page: 1 } }));
   } finally {
@@ -347,7 +355,7 @@ it.each([7, 9])('shows up to eight coverage groups for %i industries with compac
   }
 });
 
-it('collapses a long vendor list and keeps model comparison on the 50-row table', async () => {
+it('collapses a long vendor list and keeps unified pageSize and model comparison in Products CollectionView', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const vendors = Array.from({ length: 214 }, (_, index) => ({ code: 'v-' + index, label: '厂商' + index, count: 1 }));
   const request = vi.fn<ApiClient['request']>(async ({ params }) => ({ data: { data: {
@@ -361,16 +369,18 @@ it('collapses a long vendor list and keeps model comparison on the 50-row table'
     await act(async () => root.render(<InsightsRuntime.Provider value={{
       api: { request }, location: () => '/insights/products', subscribe: () => () => {}, navigate: () => {},
     }}><InsightsWorkbenchView /></InsightsRuntime.Provider>));
-    const vendorGroup = element.querySelector('[aria-label="厂商"]')!;
-    expect(vendorGroup.querySelectorAll('button')).toHaveLength(1);
-    expect(vendorGroup.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
+    const vendorTrigger = element.querySelector<HTMLButtonElement>('[data-filter="companyId"]')!;
+    expect(vendorTrigger).toBeTruthy();
+    expect(vendorTrigger.getAttribute('aria-expanded')).toBe('false');
     expect(element.querySelector('.cry-ins-gallery [data-enabled="false"]')).toBeTruthy();
+    const listToggle = element.querySelector<HTMLButtonElement>('button[role="radio"][aria-label="列表视图"]')!;
+    await act(async () => listToggle.click());
+    expect(request.mock.lastCall?.[0].params).toMatchObject({ pageSize: 20 });
+    expect(element.querySelector('tbody')?.textContent).toContain('型号一');
     const button = (label: string) => [...element.querySelectorAll('button')].find(button => button.textContent === label)!;
-    await act(async () => button('表格').click());
-    expect(request.mock.lastCall?.[0].params).toMatchObject({ pageSize: 50 });
-    expect(element.querySelector('.sw-data-table tbody')?.textContent).toContain('型号一');
     await act(async () => button('加入对比').click());
     expect(button('已加入').getAttribute('aria-pressed')).toBe('true');
+    expect(element.querySelector('section[aria-label="机型参数对比"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
   }

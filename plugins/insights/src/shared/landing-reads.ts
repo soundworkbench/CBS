@@ -8,7 +8,7 @@ const preview: Query = ['listDigests', { preview: '1' }];
 // Bound the in-memory cache to landing pages. Never accumulate search terms or detail records.
 export const landingReads = new Map<string, Query[]>([
   ['/insights', [['overview', {}], preview]],
-  ['/insights/news', [['listNews', { tab: 'all', page: 1 }], preview]],
+  ['/insights/news', [['listNews', { tab: 'all', page: 1 }]]],
   ['/insights/digests', [['listDigests', { kind: 'daily' }]]],
   ['/insights/tenders', [['list', { collection: 'ins_tenders', catalog: '1', page: 1, pageSize: 15, status: 'active', relevant: '1' }]]],
   ['/insights/products', [['list', { collection: 'ins_products', catalog: '1', page: 1, sort: 'recommended', pageSize: productPageSizes.gallery }]]],
