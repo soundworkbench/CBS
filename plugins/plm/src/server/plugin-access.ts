@@ -64,7 +64,7 @@ export const LOGGED_IN_ACTIONS = [
   'meegleWritebackStatus', 'meegleWritebackToggle',
   'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
   'insightsList', 'insightsCreate', 'insightsUpdate',
-  ...STATIC_BLUEPRINT_ACTIONS, 'requestRefresh', 'refreshStatus',
+  'systemOverview', 'requestRefresh', 'refreshStatus',
   'plmPartsCatalogTree', 'plmPartsUnifiedQuery',
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
   'plmBomSearch', 'plmBomCatalogTree', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',

@@ -387,8 +387,6 @@ export class PluginRdWorkbenchServer extends Plugin {
         },
 
         systemOverview: blueprintRead('systemOverview'),
-        systemBlueprint: blueprintRead('systemBlueprint'),
-        blueprintMedia: blueprintRead('blueprintMedia'),
 
         // ---- Single-Project Refresh Queue ----
         requestRefresh: async (ctx, next) => {
