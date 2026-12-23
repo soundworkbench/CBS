@@ -792,4 +792,53 @@ describe('NocoBase Resourcer Actions (createIpdOpsActions)', () => {
       await pg.close();
     }
   }, 15_000);
+
+  it('includes runtime-configured and dynamic issue_source values in countsBySource', async () => {
+    const db = createMockDb(['rd_admin_configs']);
+    await db.getCollection('rd_admin_configs').model.create({
+      module: 'issue_source',
+      payload: [
+        { option_code: 'hardware_dvt', label: '研发问题', enabled: true, tone: 'info' },
+        { option_code: 'field_pilot', label: '外场试点反馈', enabled: true, tone: 'warn' },
+        { option_code: 'factory_audit', label: '产线稽核', enabled: true, tone: 'neutral' },
+      ],
+    });
+    await db.getCollection('rd_ipd_issues').model.create({
+      issue_code: 'ISS-DYN-1',
+      source_type: 'field_pilot',
+      severity: 'S1',
+      project_id: 'PRJ-DYN',
+      product_code: 'P-1',
+      title: '外场试点信号漂移',
+      repro_steps: '',
+      root_cause: '',
+      status: 'open',
+      owner_name: '硬件工程师',
+      lock_version: 1,
+    });
+    await db.getCollection('rd_ipd_issues').model.create({
+      issue_code: 'ISS-DYN-2',
+      source_type: 'legacy_custom',
+      severity: 'S2',
+      project_id: 'PRJ-DYN',
+      product_code: 'P-1',
+      title: '历史自定义来源问题',
+      repro_steps: '',
+      root_cause: '',
+      status: 'open',
+      owner_name: '软件工程师',
+      lock_version: 1,
+    });
+
+    const listed = await listIpdIssues(db, { projectId: 'PRJ-DYN' });
+    expect(listed.countsBySource).toEqual({
+      hardware_dvt: 0,
+      software_bug: 0,
+      customer_complaint: 0,
+      risk: 0,
+      field_pilot: 1,
+      factory_audit: 0,
+      legacy_custom: 1,
+    });
+  });
 });

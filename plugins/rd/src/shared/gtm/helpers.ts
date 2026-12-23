@@ -93,7 +93,7 @@ export const GTM_APPEALS_DIMENSION_LABELS: Record<GtmAppealsDimension, string> =
   price: '$ 价格竞争力 (Price)',
   availability: 'A 可获得性与交期 (Availability)',
   packaging: 'P 包装与外观工业设计 (Packaging)',
-  performance: 'P 光学性能指标 (Performance)',
+  performance: 'P 核心性能指标 (Performance)',
   ease_of_use: 'E 现场易用性 (Ease of Use)',
   assurances: 'A 质量防护与质保 (Assurances)',
   life_cycle_cost: 'L 全生命周期成本 (Life Cycle Cost)',

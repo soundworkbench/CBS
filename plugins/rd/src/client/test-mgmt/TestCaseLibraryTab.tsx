@@ -46,7 +46,7 @@ export interface TestCaseLibraryTabProps {
   onToast?: (msg: string) => void;
 }
 
-const PRIORITIES: readonly TestPriority[] = ['P0', 'P1', 'P2'];
+const PRIORITIES: readonly TestPriority[] = ['P0', 'P1', 'P2', 'P3'];
 
 export function TestCaseLibraryTab({
   api,
