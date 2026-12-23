@@ -40,12 +40,6 @@ html.dark .cry-ont-root, .dark .cry-ont-root, [data-theme="dark"] .cry-ont-root 
 .cry-ont-root .sw-table-frame th {
   color: var(--muted-foreground, var(--sw-muted-text));
 }
-.cry-ont-root .sw-table-frame tbody tr {
-  border-top-color: var(--border, var(--sw-border));
-}
-.cry-ont-root .sw-table-frame tbody tr:is(:hover, [data-selected="true"]) {
-  background: var(--muted, var(--sw-hover));
-}
 .cry-ont-root .sw-detail-drawer,
 .cry-ont-root .ont-preview {
   background: var(--popover, var(--card, var(--sw-surface)));
