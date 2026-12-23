@@ -227,6 +227,14 @@ async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
 }
 
 const findingsTable = 'rd_ipd_review_findings';
+const IPD_REVIEW_EVENT_ROLES = [
+  IPD_AGENT_ROLE,
+  'rd_line_owner',
+  'rd_pmo',
+  'rd_admin',
+  'admin',
+  'root',
+] as const;
 const cursor = z.union([z.int().nonnegative(), z.string().regex(/^(0|[1-9]\d{0,18})$/)
   .refine(value => value.length < 19 || value <= '9223372036854775807')]);
 
@@ -243,7 +251,7 @@ export const ipdReviewEventTools = [
 
   writeTool({
     name: 'ipd_review_findings_submit', description: '按项目、节点和运行编号保存独立质询单，重放返回首次记录。',
-    allowedRoles: [IPD_AGENT_ROLE], targetEntity: findingsTable, invalidateNamespaces: ['ipd'],
+    allowedRoles: IPD_REVIEW_EVENT_ROLES, targetEntity: findingsTable, invalidateNamespaces: ['ipd'],
   }, z.strictObject({
     ...nodeSchema.shape, run_id: text, verdict_suggestion: z.enum(['ready', 'conditional_pass', 'veto_blocked']),
     summary_markdown: markdown.trim().min(1), findings: z.array(z.record(z.string(), z.json())).max(500),
@@ -283,7 +291,7 @@ export const ipdReviewEventTools = [
 
   readTool({
     name: 'ipd_events_poll', description: '按递增游标读取可见的未确认事件，下一次传入 next_cursor。',
-    allowedRoles: [IPD_AGENT_ROLE], targetEntity: agentEvents,
+    allowedRoles: IPD_REVIEW_EVENT_ROLES, targetEntity: agentEvents,
   }, z.strictObject({
     since_cursor: cursor.default(0), project_id: text.optional(), event_types: z.array(text).min(1).max(50).optional(),
     node_key: nodeKey.optional(), limit: id.max(100).default(20),
@@ -301,7 +309,7 @@ export const ipdReviewEventTools = [
 
   writeTool({
     name: 'ipd_event_ack', description: '确认已消费事件，重复确认保留首次时间和摘要。',
-    allowedRoles: [IPD_AGENT_ROLE], targetEntity: agentEvents, invalidateNamespaces: ['ipd'],
+    allowedRoles: IPD_REVIEW_EVENT_ROLES, targetEntity: agentEvents, invalidateNamespaces: ['ipd'],
   }, z.strictObject({
     event_id: cursor.refine(value => Number(value) > 0), ack_summary: z.string().trim().max(4000).optional(),
   }), async (db, { event_id, ack_summary }, _auth, transaction) => {
