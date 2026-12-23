@@ -7,7 +7,9 @@ import {
 } from '../../ipd/deliverable-attachments';
 import { scanZeroPiiStrict } from '../../pii-guard';
 import { redactFreeTextPii } from '../../ai-prereview/errors';
-import { assertReviewEditable, assertUpstreamReviews } from '../../ipd/formal-review-state';
+import { assertReviewEditable, assertUpstreamReviews, latestRound } from '../../ipd/formal-review-state';
+import { evaluateSingleAutoPlmRule } from '../../ipd/plm-link-verifier';
+import type { IpdAutoCheckRule } from '../../../shared/ipd';
 import { verificationFields } from '../../../shared/ipd/deliverableProgress';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
@@ -229,6 +231,8 @@ async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
 }
 
 const findingsTable = 'rd_ipd_review_findings';
+const checklistsTable = 'rd_prereview_checklists';
+const MCP_PREREVIEW_ROLE = 'mcp_prereview';
 const IPD_REVIEW_EVENT_ROLES = [
   IPD_AGENT_ROLE,
   'rd_line_owner',
@@ -239,6 +243,93 @@ const IPD_REVIEW_EVENT_ROLES = [
 ] as const;
 const cursor = z.union([z.int().nonnegative(), z.string().regex(/^(0|[1-9]\d{0,18})$/)
   .refine(value => value.length < 19 || value <= '9223372036854775807')]);
+
+const checklistToggleItemSchema = z.strictObject({
+  item_key: text,
+  status: text,
+  note: z.string().trim().max(2000).optional(),
+  is_checked: z.boolean().optional(),
+  // Accepted only so caller-supplied type claims are ignored and verified server-side.
+  is_veto: z.boolean().optional(),
+  criterion_type: text.optional(),
+});
+
+const checklistToggleInput = z.strictObject({
+  ...nodeSchema.shape,
+  run_id: text.optional(),
+  item_key: text.optional(),
+  status: text.optional(),
+  note: z.string().trim().max(2000).optional(),
+  is_checked: z.boolean().optional(),
+  is_veto: z.boolean().optional(),
+  criterion_type: text.optional(),
+  items: z.array(checklistToggleItemSchema).min(1).max(200).optional(),
+}).refine(value => {
+  const hasBatch = value.items !== undefined;
+  const hasSingle = value.item_key !== undefined || value.status !== undefined
+    || value.note !== undefined || value.is_checked !== undefined
+    || value.is_veto !== undefined || value.criterion_type !== undefined;
+  if (hasBatch) return !hasSingle;
+  return value.item_key !== undefined && value.status !== undefined;
+});
+
+function toTimestamp(raw: unknown): number {
+  if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? 0 : raw.getTime();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim()) {
+    const parsed = Date.parse(raw);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+function isItemPassedInFinding(finding: Row, row: Row, itemKey: string): boolean {
+  const verdictSuggestion = String(finding.verdict_suggestion ?? '').trim().toLowerCase();
+  const findingStatus = String(finding.status ?? '').trim().toLowerCase();
+  if (verdictSuggestion === 'veto_blocked' || findingStatus === 'returned_for_fix') {
+    return false;
+  }
+  const findingsList = Array.isArray(finding.findings_json)
+    ? (finding.findings_json as Record<string, unknown>[])
+    : [];
+  const rowIdStr = row.id != null ? String(row.id) : null;
+  const matched = findingsList.filter(entry => {
+    if (!entry || typeof entry !== 'object') return false;
+    const entryKey = String(entry.item_key ?? entry.itemKey ?? '').trim();
+    const entryCritId = entry.criterion_id ?? entry.criterionId;
+    return (entryKey && entryKey === itemKey)
+      || (rowIdStr !== null && entryCritId != null && String(entryCritId) === rowIdStr);
+  });
+  if (matched.length > 0) {
+    return matched.every(entry => {
+      const sev = reviewSeverity(entry);
+      if (sev === 'veto' || sev === 'critical') return false;
+      const st = String(entry.verdict ?? entry.status ?? '').trim().toLowerCase();
+      if (entry.passed === true && (!st || st === 'pass')) return true;
+      return st === 'pass';
+    });
+  }
+  return verdictSuggestion === 'ready' || verdictSuggestion === 'conditional_pass';
+}
+
+function hasHumanChecklistDecision(row: Row, itemKey: string, auditRows: Row[]): boolean {
+  const hasHumanAudit = auditRows.some(entry => {
+    const after = (entry.after_json ?? {}) as Record<string, unknown>;
+    const before = (entry.before_json ?? {}) as Record<string, unknown>;
+    const entryKey = after.itemKey ?? after.item_key ?? before.itemKey ?? before.item_key;
+    return entryKey === itemKey && entry.source_channel !== 'mcp';
+  });
+  if (hasHumanAudit) return true;
+  const checkedByRole = typeof row.checked_by_role === 'string' ? row.checked_by_role.trim() : '';
+  if (checkedByRole === MCP_PREREVIEW_ROLE) return false;
+  const verdict = String(row.verdict ?? 'pending').trim().toLowerCase();
+  if (verdict && verdict !== 'pending') return true;
+  if (row.is_checked === true || row.is_checked === 1) return true;
+  if (checkedByRole || (typeof row.checked_by_user_id === 'string' && row.checked_by_user_id.trim()) || row.checked_at) {
+    return true;
+  }
+  return false;
+}
 
 export const ipdReviewEventTools = [
   readTool({
@@ -327,6 +418,274 @@ export const ipdReviewEventTools = [
       if (count !== 1) conflict();
     }
     return { data, targetId: String(row.id) };
+  }),
+
+  writeTool({
+    name: 'ipd_prereview_checklist_toggle',
+    description: '将本轮已预审通过的常规评审要素（非一票否决项）单条或批量预勾为 pass，服务端强校验要素类型并保护人工核验结果。',
+    allowedRoles: IPD_REVIEW_EVENT_ROLES,
+    targetEntity: checklistsTable,
+    invalidateNamespaces: ['ipd', 'projects'],
+  }, checklistToggleInput, async (db, input, auth, transaction) => {
+    const { project_id, node_key, run_id } = input;
+    const requestedItems = input.items ?? [{
+      item_key: input.item_key!,
+      status: input.status!,
+      note: input.note,
+      is_checked: input.is_checked,
+    }];
+    const seenKeys = new Set<string>();
+    for (const item of requestedItems) {
+      if (seenKeys.has(item.item_key)) {
+        throw new McpServiceError('DUPLICATE_ITEM_KEY', 400, `批量请求包含重复的评审要素键：${item.item_key}`);
+      }
+      seenKeys.add(item.item_key);
+    }
+
+    const project = await projectRow(db, project_id, transaction);
+    const [node] = await nodeRows(db, project_id, node_key, transaction);
+    if (normalizeIpdNodeStatus(node.status) === 'done') {
+      throw new McpServiceError('NODE_ALREADY_DONE', 409, '阶段评审节点已放行完成，禁止修改预评审要素');
+    }
+    await assertReviewEditable(db, project_id, node_key, transaction);
+
+    const checklistCol = requireCollection(db, checklistsTable);
+    const checklistRows = (await checklistCol.model.findAll({
+      where: nodeWhere(project_id, node_key),
+      ...buildLockTxOpts(transaction),
+    })).map(toPlainRow).filter(r => r.project_work_item_id === project_id && r.node_key === node_key);
+    const byItemKey = new Map<string, Row>(checklistRows.map(r => [String(r.item_key), r]));
+
+    const templateKey = projectTemplateKey(project);
+    const template = templateKey ? await loadIpdTemplate(db, templateKey) : null;
+    const templateNode = template?.nodes.find(item => item.nodeKey === node_key);
+    const templateCriteriaByKey = new Map(
+      template && templateNode
+        ? indexTemplateCriteria(template.criteria)(templateNode).map(item => [item.itemKey, item] as const)
+        : [],
+    );
+
+    const auditCol = db.getCollection?.('rd_node_audit_logs');
+    const auditRows = auditCol?.model
+      ? (await auditCol.model.findAll({
+          where: { project_work_item_id: project_id, node_key, action: 'checklist_toggled' },
+          order: [['id', 'DESC']],
+          transaction,
+        })).map(toPlainRow).filter(r =>
+          r.project_work_item_id === project_id && r.node_key === node_key && r.action === 'checklist_toggled',
+        )
+      : [];
+
+    const findingRows = (await requireCollection(db, findingsTable).model.findAll({
+      where: { project_id, node_key },
+      order: [['id', 'DESC']],
+      transaction,
+    })).map(toPlainRow).filter(r => r.project_id === project_id && r.node_key === node_key);
+    findingRows.sort((a, b) => {
+      const timeDiff = toTimestamp(b.created_at) - toTimestamp(a.created_at);
+      if (timeDiff !== 0) return timeDiff;
+      return Number(b.id ?? 0) - Number(a.id ?? 0);
+    });
+    const latestFinding = findingRows[0];
+
+    // Phase 1: Full atomic validation of every requested item before any write.
+    // Veto check runs first so any attempt to touch a veto item returns 403 for all callers (including admin/root).
+    const validated: Array<{ reqItem: (typeof requestedItems)[number]; row: Row }> = [];
+    for (const reqItem of requestedItems) {
+      const row = byItemKey.get(reqItem.item_key);
+      const templateItem = templateCriteriaByKey.get(reqItem.item_key);
+      const dbIsVeto = row?.is_veto === true || row?.is_veto === 1 || row?.is_veto === 'true';
+      if (dbIsVeto || templateItem?.isVeto === true) {
+        throw new McpServiceError(
+          'VETO_ITEM_FORBIDDEN',
+          403,
+          `一票否决项 ${reqItem.item_key} 禁止通过 MCP 勾选、取消或变更`,
+        );
+      }
+      if (!row) {
+        throw new McpServiceError(
+          'CHECKLIST_ITEM_NOT_FOUND',
+          404,
+          `项目 ${project_id} 节点 ${node_key} 下未找到评审要素 ${reqItem.item_key}`,
+        );
+      }
+      const dbIsExplicitRegular = row.is_veto === false || row.is_veto === 0;
+      if (!dbIsExplicitRegular) {
+        throw new McpServiceError(
+          'CRITERION_TYPE_UNKNOWN',
+          409,
+          `评审要素 ${reqItem.item_key} 类型不明，拒绝通过 MCP 写入`,
+        );
+      }
+      if (reqItem.status !== 'pass' || reqItem.is_checked === false) {
+        throw new McpServiceError(
+          'INVALID_CHECKLIST_STATUS',
+          400,
+          `评审要素 ${reqItem.item_key} 仅允许通过 MCP 预勾为 pass`,
+        );
+      }
+      if (hasHumanChecklistDecision(row, reqItem.item_key, auditRows)) {
+        throw new McpServiceError(
+          'HUMAN_DECISION_PROTECTED',
+          409,
+          `评审要素 ${reqItem.item_key} 已有人工核验结果，禁止通过 MCP 覆盖或反转`,
+        );
+      }
+      validated.push({ reqItem, row });
+    }
+
+    if (!latestFinding) {
+      throw new McpServiceError('PREREVIEW_REQUIRED', 409, '当前节点尚无有效预审记录，禁止通过 MCP 预勾评审要素');
+    }
+    if (run_id && latestFinding.run_id !== run_id) {
+      throw new McpServiceError('PREREVIEW_STALE', 409, '指定的预审批次已过期或与当前节点最新预审记录不匹配');
+    }
+    const latestFindingTime = toTimestamp(latestFinding.created_at);
+    const round = await latestRound(db, project_id, node_key, transaction);
+    if (round) {
+      const roundTime = Math.max(toTimestamp(round.closed_at), toTimestamp(round.started_at));
+      if (roundTime > latestFindingTime) {
+        throw new McpServiceError('PREREVIEW_STALE', 409, '当前预审结果早于最新正式评审轮次，已过期');
+      }
+    }
+    const submitEvents = (await requireCollection(db, agentEvents).model.findAll({
+      where: { project_id, node_key, event_type: 'deliverable_submitted' },
+      order: [['id', 'DESC']],
+      transaction,
+    })).map(toPlainRow).filter(e =>
+      e.project_id === project_id && e.node_key === node_key && e.event_type === 'deliverable_submitted',
+    );
+    const latestSubmitTime = submitEvents.reduce((max, e) => Math.max(max, toTimestamp(e.created_at)), 0);
+    if (latestSubmitTime > latestFindingTime) {
+      throw new McpServiceError('PREREVIEW_STALE', 409, '节点交付件在预审后已重新提交，当前预审结果已过期');
+    }
+
+    for (const { reqItem, row } of validated) {
+      if (!isItemPassedInFinding(latestFinding, row, reqItem.item_key)) {
+        throw new McpServiceError(
+          'PREREVIEW_NOT_PASSED',
+          409,
+          `评审要素 ${reqItem.item_key} 未通过本轮预审，禁止通过 MCP 预勾`,
+        );
+      }
+      const autoRule = row.auto_rule as IpdAutoCheckRule | null;
+      const isAutoPlm = Boolean(autoRule) || row.check_mode === 'auto_plm';
+      if (isAutoPlm) {
+        if (!autoRule) {
+          throw new McpServiceError('AUTO_RULE_MISCONFIGURED', 409, `评审要素 ${reqItem.item_key} 缺少自动核验规则配置，禁止预勾`);
+        }
+        const liveEval = await evaluateSingleAutoPlmRule(db, project, node, autoRule, { transaction });
+        if (!liveEval.passed) {
+          throw new McpServiceError('AUTO_RULE_BLOCKED', 409, `评审要素 ${reqItem.item_key} 实时自动核验未通过：${liveEval.detail}`);
+        }
+      }
+    }
+
+    // Phase 2: All items passed validation; perform atomic writes.
+    const now = new Date();
+    const currentLockVersion = Number(node.lock_version ?? 1);
+    let updatedCount = 0;
+    const itemResults: Row[] = [];
+
+    for (const { reqItem, row } of validated) {
+      const nextNote = reqItem.note !== undefined
+        ? reqItem.note
+        : typeof row.evidence_note === 'string'
+          ? row.evidence_note
+          : null;
+      const alreadyMcpPassed = row.checked_by_role === MCP_PREREVIEW_ROLE
+        && row.verdict === 'pass'
+        && Boolean(row.is_checked)
+        && (reqItem.note === undefined || reqItem.note === row.evidence_note);
+      if (alreadyMcpPassed) {
+        itemResults.push({
+          item_key: reqItem.item_key,
+          verdict: 'pass',
+          is_checked: true,
+          checked_by_role: MCP_PREREVIEW_ROLE,
+          checked_at: row.checked_at ?? now,
+          evidence_note: row.evidence_note ?? null,
+          replayed: true,
+        });
+        continue;
+      }
+
+      const patch = {
+        verdict: 'pass',
+        is_checked: true,
+        checked_by_role: MCP_PREREVIEW_ROLE,
+        checked_by_user_id: auth.userId,
+        checked_at: now,
+        evidence_note: nextNote,
+      };
+      await checklistCol.model.update(patch, {
+        where: { project_work_item_id: project_id, node_key, item_key: reqItem.item_key },
+        transaction,
+      });
+      updatedCount += 1;
+
+      if (auditCol?.model && typeof auditCol.model.create === 'function') {
+        await auditCol.model.create({
+          project_work_item_id: project_id,
+          node_key,
+          action: 'checklist_toggled',
+          actor_user_id: auth.userId,
+          actor_role: auth.roles[0] ?? IPD_AGENT_ROLE,
+          source_channel: 'mcp',
+          before_json: {
+            itemKey: reqItem.item_key,
+            verdict: row.verdict ?? 'pending',
+            isChecked: Boolean(row.is_checked),
+            nodeLockVersion: currentLockVersion,
+          },
+          after_json: {
+            itemKey: reqItem.item_key,
+            verdict: 'pass',
+            isChecked: true,
+            evidenceNote: nextNote,
+            prereviewRunId: latestFinding.run_id,
+            nodeLockVersion: currentLockVersion + 1,
+          },
+          idempotency_key: null,
+        }, { transaction });
+      }
+
+      itemResults.push({
+        item_key: reqItem.item_key,
+        verdict: 'pass',
+        is_checked: true,
+        checked_by_role: MCP_PREREVIEW_ROLE,
+        checked_at: now,
+        evidence_note: nextNote,
+        replayed: false,
+      });
+    }
+
+    let nextLockVersion = currentLockVersion;
+    if (updatedCount > 0) {
+      nextLockVersion = currentLockVersion + 1;
+      const nodeCol = requireCollection(db, 'rd_workflow_nodes');
+      const whereLock = node.lock_version != null
+        ? { project_work_item_id: project_id, node_key, lock_version: currentLockVersion }
+        : { project_work_item_id: project_id, node_key };
+      const [affected] = await nodeCol.model.update({ lock_version: nextLockVersion }, {
+        where: whereLock,
+        transaction,
+      });
+      if (affected !== 1) conflict();
+    }
+
+    return {
+      targetId: `${project_id}:${node_key}`,
+      data: {
+        project_id,
+        node_key,
+        run_id: latestFinding.run_id,
+        updated_count: updatedCount,
+        node_lock_version: nextLockVersion,
+        items: itemResults,
+      },
+    };
   }),
 ];
 
