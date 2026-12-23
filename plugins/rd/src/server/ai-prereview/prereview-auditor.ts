@@ -10,6 +10,7 @@ import {
   type AiPrereviewVerdict,
   type ParsedAiPrereviewRunInput,
 } from '../../shared/ai-prereview/index';
+import { runtimeSettings } from '../admin-config/runtime';
 import { PMO_PREREVIEW_DELIVERABLES } from '../ipd/pmo-prereview-data';
 import { loadIpdTemplate } from '../ipd/pmo-prereview-seed';
 import {
@@ -223,8 +224,18 @@ export async function runAiPrereviewAudit(
     options.preResolvedProject ?? (await resolveTargetProject(db, project_id, project_code));
   const nowMs = options.nowMs ?? Date.now();
   // Legacy stage requests still need the full evidence audit when the formal node is absent.
+  const policySettings = await runtimeSettings(db);
+  const policyThreshold = policySettings.ipd_ai_prereview_policy.maxRegularFailBeforeBlock;
+  let templateThreshold: number | undefined;
+  if (project.templateKey) {
+    const tpl = await loadIpdTemplate(db, project.templateKey).catch(() => null);
+    if (typeof tpl?.maxRegularFailBeforeBlock === 'number' && tpl.maxRegularFailBeforeBlock > 0) {
+      templateThreshold = tpl.maxRegularFailBeforeBlock;
+    }
+  }
+  const regularFailThreshold = templateThreshold ?? (policyThreshold > 0 ? policyThreshold : 3);
   const nodeAudit = await auditReviewNode(db, project.projectCode, reviewNodeFor(stage),
-    isReviewNodeKey(stage) && project.source === 'native');
+    isReviewNodeKey(stage) && project.source === 'native', regularFailThreshold);
   const audit = !isReviewNodeKey(stage) && project.source === 'native' && !nodeAudit.findings.length
     ? await auditLegacyStage(db, project, stage, nowMs)
     : nodeAudit;

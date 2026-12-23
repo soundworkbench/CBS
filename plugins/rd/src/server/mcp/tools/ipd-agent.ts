@@ -22,12 +22,151 @@ import { criterionPrompt, indexTemplateCriteria } from '../../ipd/node-criteria'
 import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
 import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
-import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, MCP_WRITE_ALLOWED_ROLES, McpServiceError } from '../types';
+import { runtimeSettings } from '../../admin-config/runtime';
+import type { McpRolePolicy } from '../../../shared/adminConfig';
+import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, MCP_WRITE_ALLOWED_ROLES, McpServiceError, type McpActionKind } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
 
 const documents = 'rd_node_deliverables';
 const contexts = 'rd_ipd_project_contexts';
 const skills = 'rd_ipd_node_skills';
+
+const NEVER_WRITE_ROLES = new Set(['guest', 'anonymous', 'rd_viewer']);
+const IPD_AGENT_MINIMAL_WRITE_TOOLS = new Set([
+  'ipd_deliverable_upsert',
+  'ipd_review_findings_submit',
+  'ipd_event_ack',
+  'ipd_prereview_checklist_toggle',
+]);
+const IPD_AGENT_MINIMAL_READ_TOOLS = new Set(['ipd_events_poll']);
+const GOVERNANCE_TOOL_NAMES = new Set(['ipd_node_skill_upsert']);
+const PREREVIEW_WRITE_TOOL_NAMES = new Set([
+  'ipd_review_findings_submit',
+  'ipd_prereview_checklist_toggle',
+  'ipd_event_ack',
+  'ipd_events_poll',
+]);
+
+export type McpToolGroup = keyof McpRolePolicy['toolGroupRoles'];
+
+export function mcpToolGroupFor(tool: { name: string; actionKind: McpActionKind }): McpToolGroup {
+  if (GOVERNANCE_TOOL_NAMES.has(tool.name)) return 'governance_tools';
+  if (PREREVIEW_WRITE_TOOL_NAMES.has(tool.name)) return 'prereview_write_tools';
+  if (tool.actionKind === 'write') return 'draft_write_tools';
+  return 'read_tools';
+}
+
+export async function loadRuntimeMcpRolePolicy(
+  db: Database,
+  transaction?: unknown,
+): Promise<{ policy: McpRolePolicy; configured: boolean }> {
+  const settings = await runtimeSettings(db, transaction);
+  let configured = false;
+  try {
+    const col = db.getCollection?.('rd_admin_configs');
+    if (col?.model?.findOne) {
+      const row = await col.model.findOne({
+        where: { module: 'mcp_role_policy' },
+        attributes: ['module'],
+        raw: true,
+        transaction,
+      });
+      configured = Boolean(row);
+    } else if (col?.model?.findAll) {
+      const rows = await col.model.findAll({
+        where: { module: 'mcp_role_policy' },
+        attributes: ['module'],
+        raw: true,
+        transaction,
+      });
+      configured = Array.isArray(rows) && rows.length > 0;
+    }
+  } catch {
+    configured = false;
+  }
+  return { policy: settings.mcp_role_policy, configured };
+}
+
+export function evaluateMcpRolePolicyAccess(
+  tool: {
+    name: string;
+    actionKind: McpActionKind;
+    accessTier: 'read' | 'financial_read' | 'write' | 'product_write';
+    allowedRoles?: readonly string[];
+  },
+  auth: {
+    roles?: readonly string[];
+    canRead: boolean;
+    canWrite: boolean;
+    canWriteProduct: boolean;
+    canViewFinancials: boolean;
+  },
+  policy: McpRolePolicy,
+): { allowed: true } | { allowed: false; code: string; message: string } {
+  const callerRoles = (auth.roles ?? []).map(r => String(r ?? '').trim()).filter(Boolean);
+  const group = mcpToolGroupFor(tool);
+  const isWriteOrGov = tool.actionKind === 'write'
+    || group === 'draft_write_tools'
+    || group === 'prereview_write_tools'
+    || group === 'governance_tools';
+
+  // Dedicated ipd_agent service key remains strictly bound to its minimal scope.
+  if (callerRoles.includes(IPD_AGENT_ROLE)) {
+    const inAgentScope = IPD_AGENT_MINIMAL_WRITE_TOOLS.has(tool.name)
+      || IPD_AGENT_MINIMAL_READ_TOOLS.has(tool.name)
+      || (tool.accessTier === 'read' && tool.name.startsWith('ipd_'));
+    if (inAgentScope) return { allowed: true };
+    if (callerRoles.every(r => r === IPD_AGENT_ROLE)) {
+      return {
+        allowed: false,
+        code: 'FORBIDDEN_DOMAIN_ROLE',
+        message: 'ipd_agent 服务密钥仅限专用最小权限域，无权调用该工具',
+      };
+    }
+  }
+
+  const rawAllowed = policy.toolGroupRoles[group] ?? [];
+  const effectiveAllowed = isWriteOrGov
+    ? rawAllowed.filter(r => !NEVER_WRITE_ROLES.has(r) && r !== IPD_AGENT_ROLE)
+    : rawAllowed;
+  const candidateRoles = isWriteOrGov
+    ? callerRoles.filter(r => !NEVER_WRITE_ROLES.has(r) && r !== IPD_AGENT_ROLE)
+    : callerRoles;
+
+  if (!candidateRoles.some(r => effectiveAllowed.includes(r))) {
+    return isWriteOrGov
+      ? { allowed: false, code: 'FORBIDDEN_WRITE_ROLE', message: `当前角色无权调用写入或治理工具 ${tool.name}` }
+      : { allowed: false, code: 'FORBIDDEN_READ_ROLE', message: `当前角色无权调用只读工具 ${tool.name}` };
+  }
+
+  if (tool.accessTier === 'financial_read' && !auth.canViewFinancials) {
+    return {
+      allowed: false,
+      code: 'FORBIDDEN_FINANCIAL_ROLE',
+      message: `工具 ${tool.name} 属于受控财务域，当前角色无财务视图权限`,
+    };
+  }
+  if (tool.accessTier === 'product_write' && !auth.canWriteProduct) {
+    return {
+      allowed: false,
+      code: 'FORBIDDEN_PRODUCT_WRITE_ROLE',
+      message: `当前角色无权调用产品主档写入工具 ${tool.name}`,
+    };
+  }
+  if (tool.actionKind === 'write' && !policy.allowPersonalKeyDirectWrite) {
+    const passesOriginalBoundary = auth.canWrite
+      || Boolean(tool.allowedRoles && candidateRoles.some(r => tool.allowedRoles!.includes(r)));
+    if (!passesOriginalBoundary) {
+      return {
+        allowed: false,
+        code: 'FORBIDDEN_WRITE_ROLE',
+        message: `未开启个人密钥直提写开关，当前角色无权调用写入工具 ${tool.name}`,
+      };
+    }
+  }
+
+  return { allowed: true };
+}
 
 export function normalizeNodeKey(raw: string) {
   return /^\d+(?:\.\d+)+$/.test(raw) ? 'node_' + raw.replaceAll('.', '_') : raw;
@@ -110,10 +249,11 @@ async function listDocuments(db: Database, project: Row, nodes: Row[], project_i
     group.push(row);
     byNode.set(row.node_key, group);
   }
-  const template = projectTemplateKey(project);
+  const templateKey = projectTemplateKey(project);
+  const loadedTemplate = templateKey ? await loadIpdTemplate(db, templateKey) : null;
   return nodes.flatMap(node => {
     const saved = byNode.get(node.node_key) ?? [];
-    const { deliverables } = resolveNodeDeliverables(template, node, saved.map(mapDeliverableRow));
+    const { deliverables } = resolveNodeDeliverables(templateKey, node, saved.map(mapDeliverableRow), loadedTemplate);
     const items = saved.map(row => documentView(row, files.get(String(row.id))));
     for (const item of deliverables) {
       if (item.id == null) items.push(documentView({
@@ -350,6 +490,17 @@ export const ipdReviewEventTools = [
     summary_markdown: markdown.trim().min(1), findings: z.array(z.record(z.string(), z.json())).max(500),
   }), async (db, { project_id, node_key, run_id, verdict_suggestion, summary_markdown, findings }, auth, transaction) => {
     // Serialize the first insert on the existing project/node, even when the run has no record yet.
+    const { ipd_ai_prereview_policy: prereviewPolicy } = await runtimeSettings(db, transaction);
+    if (prereviewPolicy.autoPrecheckMode === 'off') {
+      throw new McpServiceError(
+        'AUTO_PRECHECK_DISABLED',
+        403,
+        'AI 自动预勾策略已关闭，预审回写仅记录意见与质询项，禁止自动预勾评审要素',
+      );
+    }
+    const allowVetoPrecheck = prereviewPolicy.autoPrecheckMode === 'include_veto'
+      && prereviewPolicy.vetoAlwaysManual === false;
+
     const project = await projectRow(db, project_id, transaction);
     await nodeRows(db, project_id, node_key, transaction);
     const model = requireCollection(db, findingsTable).model;
@@ -442,6 +593,17 @@ export const ipdReviewEventTools = [
       seenKeys.add(item.item_key);
     }
 
+    const { ipd_ai_prereview_policy: prereviewPolicy } = await runtimeSettings(db, transaction);
+    if (prereviewPolicy.autoPrecheckMode === 'off') {
+      throw new McpServiceError(
+        'AUTO_PRECHECK_DISABLED',
+        403,
+        'AI 自动预勾策略已关闭，预审回写仅记录意见与质询项，禁止自动预勾评审要素',
+      );
+    }
+    const allowVetoPrecheck = prereviewPolicy.autoPrecheckMode === 'include_veto'
+      && prereviewPolicy.vetoAlwaysManual === false;
+
     const project = await projectRow(db, project_id, transaction);
     const [node] = await nodeRows(db, project_id, node_key, transaction);
     if (normalizeIpdNodeStatus(node.status) === 'done') {
@@ -495,7 +657,8 @@ export const ipdReviewEventTools = [
       const row = byItemKey.get(reqItem.item_key);
       const templateItem = templateCriteriaByKey.get(reqItem.item_key);
       const dbIsVeto = row?.is_veto === true || row?.is_veto === 1 || row?.is_veto === 'true';
-      if (dbIsVeto || templateItem?.isVeto === true) {
+      const isVetoItem = dbIsVeto || templateItem?.isVeto === true;
+      if (isVetoItem && !allowVetoPrecheck) {
         throw new McpServiceError(
           'VETO_ITEM_FORBIDDEN',
           403,
@@ -510,7 +673,7 @@ export const ipdReviewEventTools = [
         );
       }
       const dbIsExplicitRegular = row.is_veto === false || row.is_veto === 0;
-      if (!dbIsExplicitRegular) {
+      if (!dbIsExplicitRegular && !(allowVetoPrecheck && dbIsVeto)) {
         throw new McpServiceError(
           'CRITERION_TYPE_UNKNOWN',
           409,
@@ -524,7 +687,7 @@ export const ipdReviewEventTools = [
           `评审要素 ${reqItem.item_key} 仅允许通过 MCP 预勾为 pass`,
         );
       }
-      if (hasHumanChecklistDecision(row, reqItem.item_key, auditRows)) {
+      if (prereviewPolicy.protectManualChecks && hasHumanChecklistDecision(row, reqItem.item_key, auditRows)) {
         throw new McpServiceError(
           'HUMAN_DECISION_PROTECTED',
           409,
@@ -705,6 +868,17 @@ export const ipdAgentTools = [
     targetEntity: documents, invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
   }, documentInput, async (db, input, auth, transaction) => {
     const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
+    const { ipd_ai_prereview_policy: prereviewPolicy } = await runtimeSettings(db, transaction);
+    if (prereviewPolicy.autoPrecheckMode === 'off') {
+      throw new McpServiceError(
+        'AUTO_PRECHECK_DISABLED',
+        403,
+        'AI 自动预勾策略已关闭，预审回写仅记录意见与质询项，禁止自动预勾评审要素',
+      );
+    }
+    const allowVetoPrecheck = prereviewPolicy.autoPrecheckMode === 'include_veto'
+      && prereviewPolicy.vetoAlwaysManual === false;
+
     const project = await projectRow(db, project_id, transaction);
     const [node] = await nodeRows(db, project_id, node_key, transaction);
     await assertReviewEditable(db, project_id, node_key, transaction);
