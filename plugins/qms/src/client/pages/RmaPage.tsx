@@ -19,7 +19,7 @@ const lanes = [
   ['已转纠正', ['capa_linked']], ['待发报告', ['report_ready']],
 ] as const;
 const pageSize = 20;
-const numeric = 'qms-code-mono qms-col-numeric tabular-nums';
+const numeric = 'qms-col-numeric tabular-nums';
 type OpenCase = (row: QmsRmaCase) => void;
 type LedgerMode = 'list' | 'cards';
 
@@ -91,7 +91,7 @@ function ledgerColumns(open: OpenCase): CollectionColumnOption<QmsRmaCase>[] {
       key: 'rmaCode',
       label: '客诉编号',
       primary: true,
-      render: row => <span className={numeric}>{row.rmaCode}</span>,
+      render: row => <span className="qms-code-mono">{row.rmaCode}</span>,
     },
     { key: 'title', label: '客诉标题', render: row => row.title },
     {
@@ -103,7 +103,7 @@ function ledgerColumns(open: OpenCase): CollectionColumnOption<QmsRmaCase>[] {
         </StatusPill>
       ),
     },
-    { key: 'serialNo', label: '序列号', render: row => <span className={numeric}>{row.serialNo || '—'}</span> },
+    { key: 'serialNo', label: '序列号', render: row => <span className="qms-code-mono">{row.serialNo || '—'}</span> },
     { key: 'slaHours', label: 'SLA', align: 'right', render: row => <span className={numeric}>{row.slaHours}h</span> },
     { key: 'blameCategory', label: '归责定性', render: row => blameLabels[row.blameCategory] },
     {
