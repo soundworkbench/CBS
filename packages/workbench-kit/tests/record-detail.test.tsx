@@ -141,5 +141,7 @@ it('defines 252px/268px desktop columns with independent vertical scrolling and 
   expect(desktopBlock).toContain('min-height: 480px;')
   expect(desktopBlock).toContain('align-items: stretch;')
   expect(desktopBlock).toMatch(/\.sw-rc-detail-summary,\s*\.sw-rc-activity,\s*\.sw-rc-associations\s*\{[^}]*min-height:\s*0;[^}]*height:\s*100%;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable;/s)
-  expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs,\s*\.sw-rc-associations > \.sw-rc-panel-head\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;[^}]*background:\s*var\(--sw-surface\);/s)
+  expect(desktopBlock).toMatch(/\.sw-rc-activity,\s*\.sw-rc-associations\s*\{[^}]*padding-block-start:\s*0;/s)
+  expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs,\s*\.sw-rc-associations > \.sw-rc-panel-head\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;[^}]*flex-shrink:\s*0;[^}]*margin:\s*0;[^}]*padding-block-start:\s*var\(--sw-card-toolbar-pad-y, 14px\);[^}]*background:\s*var\(--sw-surface\);/s)
+  expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*height:\s*auto;/s)
 })
