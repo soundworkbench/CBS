@@ -48,6 +48,13 @@ const MFR_DICTIONARY: ReadonlyArray<{ pattern: RegExp; canonical: string }> = [
 ];
 
 const SMD_PACKAGE_RE = /(?<![A-Za-z0-9])(0201|0402|0603|0805|1206|1210|1812|2010|2512)(?![A-Za-z0-9])/;
+const STRAIN_GAUGE_RE = /应变片|应变计|电阻应变/;
+const HIGH_PRIORITY_PACKAGING_RE = /标签|铭牌|衬垫|包装盒|纸箱|内衬|泡沫|(?<![A-Za-z0-9])EPE(?![A-Za-z0-9])|防震箱/i;
+const HIGH_PRIORITY_PCB_RE = /(?:^|[\s/])pcb-|转接板|按键板|功能板|印制板|电路板|裸板|pcba/i;
+const STENCIL_RE = /(?<!不锈)钢网/;
+const TOOLING_EXTRA_RE = /清角刀/;
+const PNEUMATIC_EQUIPMENT_RE = /空气压缩机|气泵|空压机|储气罐/;
+const IC_EXCLUDE_RE = /芯片|(?<![A-Za-z])ic(?![A-Za-z])|运放/i;
 
 function detectManufacturer(text: string, decoded: DecodedMpnResult | null): string | null {
   for (const item of MFR_DICTIONARY) {
@@ -86,15 +93,18 @@ function detectMpn(text: string, decoded: DecodedMpnResult | null, explicitMpn?:
 }
 
 function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: string): ParamCategoryCode | null {
-  if (MACHINING_TOOL.test(text) && (!hint || hint === 'fastener_mech')) return null;
+  if ((MACHINING_TOOL.test(text) || TOOLING_EXTRA_RE.test(text)) && (!hint || hint === 'fastener_mech')) return null;
+  if (STENCIL_RE.test(text) && (!hint || hint === 'pcb_board')) return null;
   if (hint && PARAM_CATEGORY_NAME_MAP[hint]) {
     return hint as ParamCategoryCode;
   }
   const lower = text.toLowerCase();
 
+  if (HIGH_PRIORITY_PACKAGING_RE.test(text)) return 'packaging_aux';
+  if (HIGH_PRIORITY_PCB_RE.test(text) && !STENCIL_RE.test(text)) return 'pcb_board';
   if (/mems\s*拾音器|硅麦|拾音器|microphone|\bmic\b/i.test(text)) return 'mems_mic';
   if (/换能器|超声探头|超声波传感器|压电陶瓷|transducer/i.test(text)) return 'acoustic_transducer';
-  if (/贴片电阻|厚膜电阻|薄膜电阻|电阻|resistor/i.test(text) || decoded?.category === 'resistor_smd') {
+  if (!STRAIN_GAUGE_RE.test(text) && (/贴片电阻|厚膜电阻|薄膜电阻|电阻|resistor/i.test(text) || decoded?.category === 'resistor_smd')) {
     return 'resistor_smd';
   }
   if (/电解电容|铝电解|固态电容|钽电容|超级电容/i.test(text)) return 'capacitor_elec';
@@ -106,8 +116,8 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
   const fastener = /螺钉|螺丝|螺母|螺柱|铜柱|垫片|垫圈|平垫|弹垫|螺栓|紧固件|fastener/i.exec(text);
   if (fastener || THREAD_LENGTH.test(text)) {
     // Installation details and bundled hardware can follow the connector name.
-    const connector = /连接器|插座/.exec(text);
-    if (connector && (!fastener || connector.index < fastener.index)) {
+    const connector = /连接器|插头|插座|接头/.exec(text);
+    if (connector && !IC_EXCLUDE_RE.test(text) && (!fastener || connector.index < fastener.index)) {
       const suffix = text.slice(connector.index + connector[0].length, fastener?.index);
       if (!fastener || /含|附|带|配有|随配|配套提供/.test(suffix)
         || /^\s*(?:安装|固定|锁紧)/.test(text.slice(fastener.index + fastener[0].length))) {
@@ -116,19 +126,19 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
     }
     return 'fastener_mech';
   }
-  if (/连接器|排针|排母|接插件|线束|插座|座子|type-?c|fpc|ffc|rj45|航空插头|connector|\b\d+\s*[*×x]\s*\d+p\b/i.test(text)) {
+  if (!IC_EXCLUDE_RE.test(text) && /连接器|排针|排母|接插件|线束|插头|插座|接头|座子|type-?c|fpc|ffc|rj45|connector|\b\d+\s*[*×x]\s*\d+p\b/i.test(text)) {
     return 'connector';
   }
   if (/电池|锂电|电芯|18650|21700|battery/i.test(text)) return 'battery_pack';
   if (/电源模块|适配器|开关电源|ac-?dc|dc-?dc模块/i.test(text)) return 'power_module';
   if (/显示屏|lcd|oled|触摸屏|按键|编码器|led指示灯/i.test(text)) return 'display_input';
-  if (/传感器|温湿度|气压|热成像|气体检测|imu|加速度计|sensor/i.test(text)) return 'sensor_module';
+  if (!PNEUMATIC_EQUIPMENT_RE.test(text) && /传感器|温湿度|气压|热成像|气体检测|imu|加速度计|sensor/i.test(text)) return 'sensor_module';
   if (/mcu|microcontrollers?\b|微控制器|单片机|dsp|fpga|zynq|stm32|cortex-?m|soc/i.test(text)) return 'mcu_soc';
   if (/\bLP5907/i.test(text)) return 'analog_ic';
   if (/运放|放大器|adc|dac|ldo|dc-?dc|基准源|电源ic|稳压芯片/i.test(text)) return 'analog_ic';
   if (/二极管|三极管|mos管|nmos|pmos|tvs|esd|肖特基|稳压管/i.test(text)) return 'diode_mos';
-  if (/pcba|pcb|裸板|印制板|电路板/i.test(text)) return 'pcb_board';
-  if (/包装|安全箱|仪器箱|\b(?:EVA|EPE)\b|纸箱|彩盒|防静电袋|标签|铭牌|贴纸|条码|标贴|导热垫|泡棉|珍珠棉/i.test(text)) return 'packaging_aux';
+  if (!STENCIL_RE.test(text) && /pcba|pcb|裸板|印制板|电路板/i.test(text)) return 'pcb_board';
+  if (/包装|安全箱|仪器箱|\b(?:EVA|EPE)\b|纸箱|彩盒|防静电袋|标签|铭牌|贴纸|条码|标贴|导热垫|泡棉|珍珠棉|衬垫|内衬|泡沫|防震箱/i.test(text)) return 'packaging_aux';
   if (/注塑|塑胶|硅胶|密封圈|o型圈|护套|pc\+abs|tpu|pom/i.test(text)) return 'molded_plastic';
   if (/机加|cnc|铝合金|外壳|腔体|支架|6061|7075|不锈钢|钣金|压铸|法兰|黄铜|阳极氧化|喷砂|电泳/i.test(text) || stainlessMaterial(text)) {
     return 'enclosure_machined';
@@ -141,7 +151,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
   if (/\b\d+(?:\.\d+)?\s*(?:MHz|kHz)\b/i.test(text) && /\bppm\b/i.test(text)) {
     return 'crystal_osc';
   }
-  if (/\b\d+(?:\.\d+)?\s*(?:kΩ|MΩ|Ω|kohm|mohm)\b/i.test(text)) {
+  if (!STRAIN_GAUGE_RE.test(text) && /\b\d+(?:\.\d+)?\s*(?:kΩ|MΩ|Ω|kohm|mohm)\b/i.test(text)) {
     return 'resistor_smd';
   }
 
@@ -472,8 +482,12 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
     : /^STM32/i.test(mpn ?? '') ? '意法半导体 (ST)' : null);
   const inferred = detectCategory(combined, decoded, input.category_hint);
   // Explicit construction takes precedence over hints, decoded models and unit fallbacks.
-  const incompatible = (inferred === 'resistor_smd' && /直插|插件|轴向|色环|绕线/.test(combined))
-    || (inferred === 'capacitor_mlcc' && /插件|直插|CBB|薄膜|安规|涤纶|独石/i.test(combined));
+  const isCbbFilmCap = /(?<![A-Za-z0-9])CBB(?:\d+|(?![A-Za-z0-9]))/i.test(combined)
+    && !/贴片电容|mlcc/i.test(combined);
+  const incompatible = (inferred === 'resistor_smd' && (/直插|插件|轴向|色环|绕线/.test(combined) || STRAIN_GAUGE_RE.test(combined)))
+    || (inferred === 'capacitor_mlcc' && (/插件|直插|薄膜|安规|涤纶|独石/i.test(combined) || isCbbFilmCap))
+    || (inferred === 'pcb_board' && STENCIL_RE.test(combined))
+    || (inferred === 'sensor_module' && PNEUMATIC_EQUIPMENT_RE.test(combined));
   const categoryCode = incompatible ? null : inferred;
   const params: ParsedPartParam[] = [];
 

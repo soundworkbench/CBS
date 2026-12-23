@@ -602,6 +602,63 @@ describe('Parametric Lib — Deterministic SAP Part Auto-Parser', () => {
     parseSapPartText({ name: evil });
     expect(Date.now() - t0).toBeLessThan(250);
   });
+
+  it('handles R4 audit regressions across MLCC CBB codes, strain gauges, PCB/stencils, packaging, connectors, and tooling', () => {
+    // 1. Yageo MLCC with internal `CBB` substring (voltage C + packing BB) must NOT be excluded as CBB film cap
+    const yageoCbb = parseSapPartText({ name: '贴片电容-CC1206KKX7RCBB221-国巨' });
+    expect(yageoCbb.category_code).toBe('capacitor_mlcc');
+    expect(yageoCbb.mfr).toBe('国巨 (YAGEO)');
+    expect(yageoCbb.mpn).toBe('CC1206KKX7RCBB221');
+    const yageoMap = Object.fromEntries(yageoCbb.params.map((p) => [p.param_key, p]));
+    expect(yageoMap.package_case?.raw_display_value).toBe('1206');
+    expect(yageoMap.capacitance_f?.numeric_base_value).toBeCloseTo(2.2e-10, 18);
+    expect(yageoMap.voltage_v?.numeric_base_value).toBe(1000);
+    expect(yageoMap.dielectric?.raw_display_value).toBe('X7R');
+    // Standalone CBB film capacitors are still excluded from MLCC
+    for (const filmCap of ['CBB21 电容 100nF 400V', 'CBB22 104J 630V 电容', 'CBB81 电容 10nF 1000V', 'CBB电容 1uF']) {
+      expect(parseSapPartText({ name: filmCap }).category_code, filmCap).toBeNull();
+    }
+
+    // 2. Strain gauges must NOT be classified as SMD resistors
+    for (const gauge of ['电阻应变片-BX120-3AA', '金属箔式应变片 120Ω', '应变计 350Ω']) {
+      expect(parseSapPartText({ name: gauge }).category_code, gauge).not.toBe('resistor_smd');
+    }
+
+    // 3. PCB / adapter boards / key boards take precedence over sub-keywords; stencils excluded from pcb_board
+    for (const board of [
+      'PCB-Virtual MIC V1.0',
+      'S06-硅麦测试-转接板',
+      'PCB-SonoDAO-OLEDMIPI',
+      'PCB-按键板',
+      'S25-FPC转接板-R/L',
+    ]) {
+      expect(parseSapPartText({ name: board }).category_code, board).toBe('pcb_board');
+    }
+    for (const stencil of ['SMT钢网-PCB-主控板', '激光钢网-Virtual MIC']) {
+      expect(parseSapPartText({ name: stencil }).category_code, stencil).not.toBe('pcb_board');
+    }
+
+    // 4. Packaging / labels / liners take precedence over battery / sensor keywords
+    for (const pkg of [
+      '包装衬垫（内部）-CRY2831（带电池）-黑色EPE',
+      '接触超声传感器主机标签',
+      '海外版接触超声传感器主机标签',
+    ]) {
+      expect(parseSapPartText({ name: pkg }).category_code, pkg).toBe('packaging_aux');
+    }
+
+    // 5. Plugs / sockets / connectors take precedence over amplifier keyword
+    const ampPlug = parseSapPartText({ name: '前置放大器插头-反装直式-16MF-7A' });
+    expect(ampPlug.category_code).toBe('connector');
+
+    // 6. Cutting tools / taps excluded from fasteners; air compressors / pumps / tanks excluded from sensor_module
+    for (const tool of ['JEFF机用丝锥 M6*0.5', '硬质合金清角刀 M4*10']) {
+      expect(parseSapPartText({ name: tool }).category_code, tool).not.toBe('fastener_mech');
+    }
+    for (const equip of ['OUTSTANDING无油静音空气压缩机气泵', '无油空压机 气压0.8MPa', '储气罐 气压监测']) {
+      expect(parseSapPartText({ name: equip }).category_code, equip).not.toBe('sensor_module');
+    }
+  });
 });
 
 describe('Parametric Lib — External Catalog SSRF Guard & Exact MPN Verification', () => {
