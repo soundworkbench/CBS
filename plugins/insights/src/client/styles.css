@@ -32,8 +32,8 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root :where(.sw-page-shell) {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  padding: 24px;
+  gap: 16px;
+  padding: 16px 20px;
   min-width: 0;
 }
 .cry-ins-root :where(.sw-page-header),
@@ -44,7 +44,7 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
   flex-wrap: wrap;
   gap: 12px;
 }
-.cry-ins-root .cry-ins-preview { padding: 16px 24px 0; }
+.cry-ins-root .cry-ins-preview { padding: 12px 20px 0; }
 .cry-ins-root .cry-ins-preview a[aria-current="page"] { font-weight: 700; }
 .cry-ins-root .cry-ins-preview,
 .cry-ins-root :where(.sw-page-actions),
@@ -58,7 +58,7 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 }
 .cry-ins-root .sw-card {
   min-width: 0;
-  padding: 24px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
