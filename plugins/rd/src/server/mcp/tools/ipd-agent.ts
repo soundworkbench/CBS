@@ -57,11 +57,28 @@ export function mcpToolGroupFor(tool: { name: string; actionKind: McpActionKind 
 }
 
 function isMissingConfigStorageError(error: unknown): boolean {
-  const e = error as { original?: { code?: string }; code?: string; message?: string } | null | undefined;
+  const e = error as { original?: { code?: string }; parent?: { code?: string }; code?: string; message?: string } | null | undefined;
   if (!e || typeof e !== 'object') return false;
-  const code = e.original?.code ?? e.code ?? '';
+  const code = e.original?.code ?? e.parent?.code ?? e.code ?? '';
   return ['42P01', '42703'].includes(code)
     || /does not exist|no such (table|column)|not registered|unknown (table|collection)/i.test(e.message ?? '');
+}
+
+export async function loadRuntimeAiPrereviewPolicy(
+  db: Database,
+  transaction?: unknown,
+): Promise<Awaited<ReturnType<typeof runtimeSettings>>['ipd_ai_prereview_policy']> {
+  try {
+    const settings = await runtimeSettings(db, transaction);
+    return settings.ipd_ai_prereview_policy;
+  } catch (error) {
+    throw new McpServiceError(
+      'MCP_POLICY_LOAD_FAILED',
+      503,
+      'AI 预审策略读取失败，已拒绝执行',
+      { cause: error instanceof Error ? error.message : String(error) },
+    );
+  }
 }
 
 export async function loadRuntimeMcpRolePolicy(
@@ -608,7 +625,7 @@ export const ipdReviewEventTools = [
       seenKeys.add(item.item_key);
     }
 
-    const { ipd_ai_prereview_policy: prereviewPolicy } = await runtimeSettings(db, transaction);
+    const prereviewPolicy = await loadRuntimeAiPrereviewPolicy(db, transaction);
     if (prereviewPolicy.autoPrecheckMode === 'off') {
       throw new McpServiceError(
         'AUTO_PRECHECK_DISABLED',

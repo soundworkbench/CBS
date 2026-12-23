@@ -15,7 +15,7 @@ import {
   rdMcpApiKeysCollection,
   rdMcpAuditLogsCollection,
 } from '../src/server/mcp';
-import { evaluateMcpRolePolicyAccess } from '../src/server/mcp/tools/ipd-agent';
+import { evaluateMcpRolePolicyAccess, loadRuntimeAiPrereviewPolicy } from '../src/server/mcp/tools/ipd-agent';
 import type { IpdTemplate } from '../src/shared/ipd/types';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 
@@ -401,6 +401,19 @@ describe('B2 运行时读库策略生效（AI 自动预勾 / MCP 角色矩阵 / 
       code: 'MCP_POLICY_LOAD_FAILED',
       status: 503,
     });
+    await expect(call('ipd_prereview_checklist_toggle', {
+      ...node,
+      item_key: 'reg_01',
+      status: 'pass',
+    }, ['rd_pmo'])).rejects.toMatchObject({
+      code: 'MCP_POLICY_LOAD_FAILED',
+      status: 503,
+    });
+    const reg01AfterRoleErr = await model('rd_prereview_checklists').findOne({
+      where: { project_work_item_id: 'P1', node_key: 'node_3_10', item_key: 'reg_01' },
+    });
+    expect(reg01AfterRoleErr.is_checked).toBe(false);
+    expect(reg01AfterRoleErr.verdict).toBe('pending');
 
     // Protocol layer (tools/call and tools/list) must also fail closed with 503 MCP_POLICY_LOAD_FAILED
     const createdKey = await createPersonalMcpKey(
@@ -451,15 +464,82 @@ describe('B2 运行时读库策略生效（AI 自动预勾 / MCP 角色矩阵 / 
     expect(listCtx.status).toBe(503);
     expect(listCtx.body?.error?.data?.code).toBe('MCP_POLICY_LOAD_FAILED');
 
-    // 5. Real query error on findAll (runtimeSettings) also fails closed
+    const toggleCallCtx = makeCtx({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'ipd_prereview_checklist_toggle',
+        arguments: {
+          ...node,
+          item_key: 'reg_01',
+          status: 'pass',
+        },
+      },
+    });
+    await handleMcpProtocolRequest(toggleCallCtx as any, db as unknown as Database);
+    expect(toggleCallCtx.status).toBe(503);
+    expect(toggleCallCtx.body?.error?.data?.code).toBe('MCP_POLICY_LOAD_FAILED');
+
+    // 5. Real query error on findAll (runtimeSettings) also fails closed for both mcp_role_policy and ipd_ai_prereview_policy
     configModel.findOne = origFindOne;
     configModel.findAll = async () => {
-      throw new Error('query timeout');
+      throw new Error('connection reset');
     };
     await expect(loadRuntimeMcpRolePolicy(db as unknown as Database)).rejects.toMatchObject({
       code: 'MCP_POLICY_LOAD_FAILED',
       status: 503,
     });
+    await expect(loadRuntimeAiPrereviewPolicy(db as unknown as Database)).rejects.toMatchObject({
+      code: 'MCP_POLICY_LOAD_FAILED',
+      status: 503,
+    });
+    await expect(runAiPrereviewAudit(
+      db as unknown as Database,
+      { project_code: 'P1', stage_code: 'node_3_10' },
+      { userId: '20', numericUserId: 20, name: 'PMO评审员', roles: ['rd_pmo'] },
+    )).rejects.toThrow('connection reset');
+
+    // 6. Missing-table error (42P01) on ipd_ai_prereview_policy falls back to default policy
+    configModel.findAll = async () => {
+      const err = new Error('relation "rd_admin_configs" does not exist') as Error & { code?: string };
+      err.code = '42P01';
+      throw err;
+    };
+    expect(await loadRuntimeAiPrereviewPolicy(db as unknown as Database)).toEqual(
+      defaultPolicies().ipd_ai_prereview_policy,
+    );
+
+    // 7. Query error when reading ipd_ai_prereview_policy inside ipd_prereview_checklist_toggle fails closed without auto-checking
+    configModel.findAll = origFindAll;
+    await call('ipd_review_findings_submit', {
+      ...node,
+      run_id: 'run-admin-seed',
+      verdict_suggestion: 'ready',
+      summary_markdown: '预审通过',
+      findings: [],
+    }, ['admin']);
+    let findAllCalls = 0;
+    configModel.findAll = async (...args: any[]) => {
+      findAllCalls += 1;
+      // 1st call: loadRuntimeMcpRolePolicy succeeds for admin; 2nd call: loadRuntimeAiPrereviewPolicy fails
+      if (findAllCalls >= 2) throw new Error('connection reset');
+      return origFindAll(...args);
+    };
+    await expect(call('ipd_prereview_checklist_toggle', {
+      ...node,
+      run_id: 'run-admin-seed',
+      item_key: 'reg_01',
+      status: 'pass',
+    }, ['admin'])).rejects.toMatchObject({
+      code: 'MCP_POLICY_LOAD_FAILED',
+      status: 503,
+    });
+    const reg01AfterPrereviewErr = await model('rd_prereview_checklists').findOne({
+      where: { project_work_item_id: 'P1', node_key: 'node_3_10', item_key: 'reg_01' },
+    });
+    expect(reg01AfterPrereviewErr.is_checked).toBe(false);
+    expect(reg01AfterPrereviewErr.verdict).toBe('pending');
     configModel.findAll = origFindAll;
   });
 
