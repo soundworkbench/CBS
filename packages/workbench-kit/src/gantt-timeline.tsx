@@ -347,6 +347,117 @@ function findDrop(source: Lane, target: Lane, between: readonly Lane[], taken: r
 }
 
 /**
+ * FS links from a milestone on another row leave vertically from its bottom or
+ * top vertex so they never collide with the label beside the diamond. Close or
+ * overlapping successors take a direct vertical drop into their top/bottom edge;
+ * distant successors turn cleanly into their left edge while detouring around
+ * intermediate bars.
+ */
+function routeMilestoneFS(
+  source: Lane, target: Lane, crossed: readonly Lane[], track: number, taken: readonly number[],
+) {
+  const down = target.y > source.y
+  const step = down ? 1 : -1
+  const center = (source.bar[0] + source.bar[1]) / 2
+  const startY = source.y + step * half
+  const between = crossed.slice(1, -1)
+  const gaps = crossed.slice(0, -1).map(lane => down ? lane.bottom - 4 : lane.top + 4)
+
+  const [tLeft, tRight] = target.bar
+  const tCenter = (tLeft + tRight) / 2
+  const tip = target.y - step * half
+  const nearTarget = target.milestone
+    ? tCenter >= center - 1 && tLeft <= center + exit + stub
+    : tLeft <= center + exit + stub && tRight >= center - 2
+  if (nearTarget) {
+    const candidates: number[] = []
+    const push = (x: number) => {
+      if (!candidates.some(other => Math.abs(other - x) < 0.5)) candidates.push(x)
+    }
+    if (target.milestone) {
+      push(tCenter)
+    } else {
+      const minX = tRight - tLeft >= 8 ? tLeft + 4 : tCenter
+      const maxX = tRight - tLeft >= 8 ? tRight - 4 : tCenter
+      const inBar = (x: number) => x >= minX && x <= maxX
+      const preferred = center >= tLeft && center <= tRight ? center : Math.min(tCenter, tLeft + 8)
+      push(preferred)
+      for (let i = 1; i <= taken.length + 2; i++) {
+        if (inBar(preferred + i * 7)) push(preferred + i * 7)
+        if (inBar(preferred - i * 7)) push(preferred - i * 7)
+      }
+      for (const { bar } of between) {
+        if (inBar(bar[0] - stub)) push(bar[0] - stub)
+        if (inBar(bar[1] + exit)) push(bar[1] + exit)
+      }
+    }
+
+    let bestDrop: { x: number, points: Point[], cost: number } | undefined
+    const tryDrop = (x: number, respectTaken: boolean) => {
+      if (respectTaken && !target.milestone && !taken.every(other => Math.abs(other - x) >= 6)) return
+      const direct = Math.abs(x - center) < 0.5
+      const options: Point[][] = direct
+        ? [[[center, startY], [center, tip]]]
+        : gaps.map(gapY => [[center, startY], [center, gapY], [x, gapY], [x, tip]])
+      for (const points of options) {
+        const { bars, labels } = collisions(points, between)
+        if (bars > 0 || labels > 0) continue
+        let cost = (points.length - 2) * 30
+        for (let i = 1; i < points.length; i++) {
+          cost += Math.abs(points[i]![0] - points[i - 1]![0]) + Math.abs(points[i]![1] - points[i - 1]![1])
+        }
+        if (!bestDrop || cost < bestDrop.cost) bestDrop = { x, points, cost }
+      }
+    }
+    for (const x of candidates) tryDrop(x, true)
+    if (!bestDrop) for (const x of candidates) tryDrop(x, false)
+    if (bestDrop) {
+      const end = bestDrop.points[bestDrop.points.length - 1]!
+      const linePoints: Point[] = [...bestDrop.points.slice(0, -1), [end[0], tip - step * arrow.length]]
+      return {
+        drop: bestDrop.x,
+        line: roundedPath(linePoints),
+        head: `M ${tidy(bestDrop.x)} ${tidy(tip)} l ${-arrow.half} ${-step * arrow.length} h ${2 * arrow.half} Z`,
+      }
+    }
+  }
+
+  const x2 = tLeft
+  const b = x2 - stub
+  const columns = [center, b, ...between.flatMap(({ bar, label }) =>
+    [bar[0] - stub, bar[1] + exit, ...label ? [label[0] - 4, label[1] + 4] : []])]
+    .filter(x => x >= 6 - edge && x <= track + edge - 6)
+
+  let best: { points: Point[], cost: number, blocked: boolean } | undefined
+  function consider(...middle: Point[]) {
+    const points: Point[] = [[center, startY], ...middle, [b, target.y]]
+    const { bars, labels } = collisions(points, between)
+    const targetLabelHit = target.label && target.label[1] <= tLeft
+      ? collisions([points[points.length - 2]!, points[points.length - 1]!], [target]).labels
+      : 0
+    let cost = bars * 1e6 + (labels + targetLabelHit) * 400 + middle.length * 30
+    for (let index = 1; index < points.length; index++) {
+      cost += Math.abs(points[index]![0] - points[index - 1]![0]) + Math.abs(points[index]![1] - points[index - 1]![1])
+    }
+    if (!best || cost < best.cost) best = { points, cost, blocked: bars > 0 }
+  }
+  if (center <= b) consider([center, target.y])
+  for (const y of gaps) consider([center, y], [b, y])
+  if (!best || best.blocked) {
+    const [near, far] = [gaps[0]!, gaps[gaps.length - 1]!]
+    for (const x of columns) {
+      if (x <= b) consider([center, near], [x, near], [x, target.y])
+      consider([center, near], [x, near], [x, far], [b, far])
+    }
+  }
+  return {
+    drop: undefined,
+    line: roundedPath([...best!.points, [x2 - arrow.length, target.y]]),
+    head: `M ${tidy(x2)} ${tidy(target.y)} l ${-arrow.length} ${-arrow.half} v ${2 * arrow.half} Z`,
+  }
+}
+
+/**
  * FS links take a single bend where findDrop allows it. Every other link
  * leaves and enters horizontally at the outer edge of each task. One vertical
  * column gives three segments. When the stubs face away from each other the
@@ -355,6 +466,13 @@ function findDrop(source: Lane, target: Lane, between: readonly Lane[], taken: r
  */
 function route(source: Lane, target: Lane, type: GanttDependencyType, lanes: readonly Lane[], track: number,
   taken: readonly number[], trunk?: number) {
+  const down = target.y >= source.y
+  const [first, last] = [lanes.indexOf(source), lanes.indexOf(target)]
+  const crossed = lanes.slice(Math.min(first, last), Math.max(first, last) + 1)
+  if (!down) crossed.reverse()
+  if (type === 'FS' && source.milestone && target.y !== source.y) {
+    return routeMilestoneFS(source, target, crossed, track, taken)
+  }
   const [out, into] = sides(type)
   const x1 = source.bar[out === 'right' ? 1 : 0]
   const x2 = target.bar[into === 'right' ? 1 : 0]
@@ -363,10 +481,6 @@ function route(source: Lane, target: Lane, type: GanttDependencyType, lanes: rea
   let a = x1 + (out === 'right' ? exit : -exit)
   // Follow a sibling that drops just beside the source, unless that costs the three-segment route.
   if (trunk != null && out === 'right' && trunk - x1 < stub + 2 && (a > b || trunk <= b)) a = trunk
-  const down = target.y >= source.y
-  const [first, last] = [lanes.indexOf(source), lanes.indexOf(target)]
-  const crossed = lanes.slice(Math.min(first, last), Math.max(first, last) + 1)
-  if (!down) crossed.reverse()
   const drop = type === 'FS' ? findDrop(source, target, crossed.slice(1, -1), taken) : undefined
   if (drop != null) {
     const step = down ? 1 : -1
@@ -694,9 +808,10 @@ export function GanttTimeline({
       const to = visible.get(toId)
       if (from === to || !from || !to) continue
       const [out, into] = sides(type)
-      for (const [id, side] of [[fromId, out], [toId, into]] as const) {
-        busy.set(id, (busy.get(id) ?? new Set<Side>()).add(side))
-      }
+      const verticalMilestone = type === 'FS' && from.milestone
+      if (!verticalMilestone) busy.set(fromId, (busy.get(fromId) ?? new Set<Side>()).add(out))
+      busy.set(toId, (busy.get(toId) ?? new Set<Side>()).add(into))
+      if (verticalMilestone) continue
       // Make room for a drop close to the bar. Longer links go around the label instead.
       const source = shape(from)
       const drop = type === 'FS' ? dropColumn(source, shape(to)) : undefined

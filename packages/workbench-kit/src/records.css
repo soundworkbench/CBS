@@ -833,14 +833,15 @@ button.sw-rc-related-row:focus-visible {
 .sw-rc-gantt-header .sw-rc-gantt-fixed { justify-content: space-between; flex-wrap: wrap; gap: 2px; }
 .sw-rc-gantt-header small { font: inherit; color: var(--sw-muted-text); font-weight: 400; }
 .sw-rc-gantt-axis { position: relative; display: flex; flex: 1; min-width: 0; min-height: 36px; margin-inline: var(--sw-gantt-edge); }
-.sw-rc-gantt-board[data-today] .sw-rc-gantt-axis { padding-bottom: 20px; }
 .sw-rc-gantt-axis > span {
   flex-basis: 0;
+  align-self: stretch;
   padding-block: 6px;
   color: var(--sw-text);
   font-weight: 600;
   text-align: center;
 }
+.sw-rc-gantt-board[data-today] .sw-rc-gantt-axis > span { padding-bottom: 24px; }
 .sw-rc-gantt-axis small { display: block; }
 .sw-rc-gantt-group strong { color: var(--sw-text); font-size: 13px; font-weight: 600; }
 .sw-rc-gantt-group svg { flex: none; }

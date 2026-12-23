@@ -89,6 +89,13 @@ it('keeps task names sticky over the horizontally scrollable calendar', () => {
   expect(css).toContain('.sw-rc-gantt-scroll::-webkit-scrollbar-thumb')
 })
 
+it('keeps header period vertical dividers unbroken down to the body grid when today is shown', () => {
+  const css = readFileSync(resolve(__dirname, '../src/records.css'), 'utf8')
+  expect(css).not.toMatch(/\.sw-rc-gantt-board\[data-today\]\s+\.sw-rc-gantt-axis\s*\{[^}]*padding-bottom/)
+  expect(css).toMatch(/\.sw-rc-gantt-axis\s*>\s*span\s*\{[^}]*align-self:\s*stretch;/)
+  expect(css).toMatch(/\.sw-rc-gantt-board\[data-today\]\s+\.sw-rc-gantt-axis\s*>\s*span\s*\{[^}]*padding-bottom:\s*24px;/)
+})
+
 it('starts rows with names by default and keeps codes in tooltips, accessible names and selection', () => {
   const items = [task, { ...milestone, code: 'M-01', summary: '确认图纸' }]
   const onSelectItem = vi.fn()
@@ -504,7 +511,7 @@ describe('link geometry', () => {
   function trace(index = 0): Point[] {
     const path = links()[index]!.getAttribute('d')!
     const head = document.querySelectorAll('[data-slot="gantt-dependency-arrow"]')[index]!.getAttribute('d')!
-    expect(path).toMatch(/^M [\d.-]+ [\d.-]+ H .* [HV] [\d.-]+$/)
+    expect(path).toMatch(/^M [\d.-]+ [\d.-]+ [HV] [\d.-]+(?: .* [HV] [\d.-]+)?$/)
     const number = '(-?[\\d.]+)'
     const start = path.match(new RegExp(`^M ${number} ${number}`))!
     const tip = head.match(new RegExp(`^M ${number} ${number}`))!
@@ -550,16 +557,18 @@ describe('link geometry', () => {
   })
 
   it.each(['week', 'month', 'quarter'] as const)('treats back-to-back tasks and milestones as sequential in the %s scale', scale => {
-    // Milestones are drawn wider than one day, so they overlap their neighbors on screen.
+    // Milestones exit vertically from their bottom tip and drop into the next bar's top edge.
     draw([bar('test', 1, 15), node('gate', 16), bar('ship', 17, 31)],
       [{ fromId: 'test', toId: 'gate' }, { fromId: 'gate', toId: 'ship' }], { scale })
     const day = { week: 16, month: 5.2, quarter: 2.2 }[scale]
     const [into, onward] = [trace(0), trace(1)]
-    expect([into.length, onward.length]).toEqual([3, 3])
+    expect(into).toHaveLength(3)
     expect(into[2]![0]).toBeCloseTo(15.5 * day)
     expect(into[2]![1]).toBe(center(1) - 8)
-    expect(onward[2]![0]).toBeCloseTo(15.5 * day + 16)
-    expect(onward[2]![1]).toBe(center(2) - 8)
+    expect(onward[0]![0]).toBeCloseTo(15.5 * day)
+    expect(onward[0]![1]).toBe(center(1) + 8)
+    expect(onward[onward.length - 1]![0]).toBeCloseTo(16 * day + 8)
+    expect(onward[onward.length - 1]![1]).toBe(center(2) - 8)
     expect([enters(0), enters(1)]).toEqual(['downward', 'downward'])
   })
 
@@ -607,20 +616,57 @@ describe('link geometry', () => {
     expect(trace(0)).toEqual([[80, 130], [95, 130], [95, 254]])
   })
 
-  it('shares one column between a drop and a detour from the same source', () => {
-    // 5px separate the milestone from the next task, which puts the drop 13px out.
+  it('shares the vertical exit stem from a milestone between a close drop and a far successor', () => {
     draw([node('gate', 6), bar('next', 9, 25), bar('later', 16, 28)],
       ['next', 'later'].map(toId => ({ fromId: 'gate', toId })), { scale: 'month' })
-    expect(trace(0)).toHaveLength(3)
-    expect(trace(1)[1]![0]).toBe(trace(0)[1]![0])
+    const stemX = 5.5 * 5.2
+    expect(trace(0)[0]![0]).toBeCloseTo(stemX)
+    expect(trace(0)[0]![1]).toBe(center(0) + 8)
+    expect(enters(0)).toBe('downward')
+    expect(trace(1)[0]![0]).toBeCloseTo(stemX)
+    expect(trace(1)[1]![0]).toBeCloseTo(stemX)
+    expect(enters(1)).toBe('rightward')
   })
 
-  it('attaches to the side tips of milestones and routes upward', () => {
+  it('exits vertically from milestone top vertex into upward targets', () => {
     draw([bar('b', 11, 15), node('a', 3)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()).toEqual([[48, center(1)], [56, center(1)], [56, center(0)], [160, center(0)]])
+    expect(trace()).toEqual([[40, center(1) - 8], [40, center(0)], [160, center(0)]])
+    expect(enters()).toBe('rightward')
     cleanup()
     draw([bar('b', 2, 15), node('a', 3)], [{ fromId: 'a', toId: 'b' }])
-    expect(trace()[2]).toEqual([56, rows[1][0] + 4])
+    expect(trace()).toEqual([[40, center(1) - 8], [40, center(0) + 8]])
+    expect(enters()).toBe('upward')
+  })
+
+  it('drops straight from milestone bottom vertex into a same-day lower task without disturbing the label', () => {
+    draw([node('gate', 6), bar('next', 6, 15)], [{ fromId: 'gate', toId: 'next' }])
+    const gateCenter = 5.5 * 16
+    expect(trace()).toEqual([[gateCenter, center(0) + 8], [gateCenter, center(1) - 8]])
+    expect(enters()).toBe('downward')
+    expect(links()[0]!.getAttribute('d')).toBe(`M ${gateCenter} ${center(0) + 8} V ${center(1) - 14}`)
+    // Label stays flush next to the diamond's right tip instead of shifting for an unused right exit.
+    expect(label('gate').dataset.position).toBe('after')
+    expect(parseFloat(label('gate').style.left)).toBe(gateCenter + 8 + 2)
+  })
+
+  it('routes milestone to a far-right lower task in two segments and detours around intermediate bars', () => {
+    draw([node('gate', 3), bar('far', 15, 20)], [{ fromId: 'gate', toId: 'far' }])
+    expect(trace()).toEqual([[40, center(0) + 8], [40, center(1)], [224, center(1)]])
+    expect(enters()).toBe('rightward')
+    cleanup()
+    draw([node('gate', 3), bar('wall', 1, 10), bar('far', 15, 20)], [{ fromId: 'gate', toId: 'far' }])
+    const points = trace()
+    expect(points[0]).toEqual([40, center(0) + 8])
+    expect(points[points.length - 1]).toEqual([224, center(2)])
+    expect(enters()).toBe('rightward')
+    for (let index = 1; index < points.length; index++) {
+      const [ax, ay] = points[index - 1]!
+      const [bx, by] = points[index]!
+      expect(ax === bx || ay === by).toBe(true)
+      const hitsWall = Math.max(ax, bx) > 0 && Math.min(ax, bx) < 160 &&
+        Math.max(ay, by) > center(1) - 8 && Math.min(ay, by) < center(1) + 8
+      expect(hitsWall).toBe(false)
+    }
   })
 
   it.each([

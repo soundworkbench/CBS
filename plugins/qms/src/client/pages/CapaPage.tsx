@@ -8,6 +8,12 @@ import {
   Save,
 } from 'lucide-react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
+import {
   Alert,
   AlertDescription,
   AlertTitle,
@@ -20,15 +26,10 @@ import {
   StatusPill,
   Switch,
   Textarea,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
-  WorkbenchError,
   WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
-  WorkbenchPagination,
   type ChoiceOption,
-  type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   DEFAULT_QMS_ROLE_LABEL,
@@ -99,14 +100,25 @@ function ecnStatusTone(status: QmsEcnStatus): 'ok' | 'warn' | 'info' | 'neutral'
   return 'neutral';
 }
 
-const STATUS_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部状态' },
-  ...QMS_CAPA_STATUSES.map((s) => ({ value: s, label: QMS_CAPA_STATUS_LABELS[s] })),
-];
-
-const MODE_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部分级模式' },
-  ...QMS_CAPA_MODES.map((m) => ({ value: m, label: QMS_CAPA_MODE_LABELS[m] })),
+const CAPA_FILTERS: readonly CollectionFilterDef<QmsCapaRecord>[] = [
+  {
+    key: 'status',
+    label: '状态',
+    pinned: true,
+    options: QMS_CAPA_STATUSES.map((s) => ({ value: s, label: QMS_CAPA_STATUS_LABELS[s] })),
+  },
+  {
+    key: 'mode',
+    label: '分级模式',
+    pinned: true,
+    options: QMS_CAPA_MODES.map((m) => ({ value: m, label: QMS_CAPA_MODE_LABELS[m] })),
+  },
+  {
+    key: 'pendingEcn',
+    label: '待 ECN 解锁',
+    pinned: true,
+    options: [{ value: '1', label: '仅看待 ECN 解锁' }],
+  },
 ];
 
 const MODE_FORM_OPTIONS: readonly ChoiceOption<QmsCapaMode>[] = QMS_CAPA_MODES.map((m) => ({
@@ -709,44 +721,49 @@ export function CapaPage({
     }
   };
 
-  const handleTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    if (target.closest('thead, a, button, input, [data-slot="entity-link"]')) return;
-    const tr = target.closest('tbody tr');
-    if (!tr) return;
-    const marker = tr.querySelector<HTMLElement>('[data-capa-row-id]');
-    if (!marker) return;
-    const id = Number(marker.getAttribute('data-capa-row-id'));
-    const found = rows.find((r) => r.id === id);
-    if (found) openDrawerForRow(found);
-  };
+  const filterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (statusFilter) next.status = [statusFilter];
+    if (modeFilter) next.mode = [modeFilter];
+    if (pendingEcnOnly) next.pendingEcn = ['1'];
+    return next;
+  }, [statusFilter, modeFilter, pendingEcnOnly]);
 
-  const columns = useMemo<WorkbenchColumn<QmsCapaRecord>[]>(
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    const nextStatus = next.status?.slice(-1)[0] ?? '';
+    const nextMode = next.mode?.slice(-1)[0] ?? '';
+    const nextPendingEcn = Boolean(next.pendingEcn?.length);
+    setStatusFilter((QMS_CAPA_STATUSES as readonly string[]).includes(nextStatus) ? nextStatus : '');
+    setModeFilter((QMS_CAPA_MODES as readonly string[]).includes(nextMode) ? nextMode : '');
+    setPendingEcnOnly(nextPendingEcn);
+    setPage(1);
+  }, []);
+
+  const handleClearAllFilters = useCallback(() => {
+    setSearch('');
+    setStatusFilter('');
+    setModeFilter('');
+    setPendingEcnOnly(false);
+    setPage(1);
+  }, []);
+
+  const columns = useMemo<CollectionColumnOption<QmsCapaRecord>[]>(
     () => [
       {
         key: 'capaCode',
-        header: 'CAPA 单号',
-        sortable: true,
-        cell: (row) => (
-          <div className="qms-code-cell whitespace-nowrap" data-capa-row-id={row.id}>
-            <EntityLink
-              href={`${QMS_ROUTES.capa}?full=${row.id}`}
-              onClick={(event) => {
-                event.preventDefault();
-                openFullDetail(row);
-              }}
-            >
-              <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.capaCode}</span>
-            </EntityLink>
+        label: 'CAPA 单号',
+        primary: true,
+        render: (row) => (
+          <span className="qms-code-cell whitespace-nowrap">
+            <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.capaCode}</span>
             <StatusPill tone="info">{QMS_CAPA_MODE_LABELS[row.mode]}</StatusPill>
-          </div>
+          </span>
         ),
       },
       {
         key: 'title',
-        header: '整改主题',
-        cell: (row) => (
+        label: '整改主题',
+        render: (row) => (
           <div>
             <div>{row.title}</div>
             {row.sourceNcrCode && (
@@ -757,18 +774,17 @@ export function CapaPage({
       },
       {
         key: 'currentStage',
-        header: '当前阶段',
-        sortable: true,
-        cell: (row) => (
-          <span className="qms-code-mono whitespace-nowrap qms-nowrap">
+        label: '当前阶段',
+        render: (row) => (
+          <span className="qms-code-mono whitespace-nowrap qms-nowrap tabular-nums">
             D{row.currentStage} / D8
           </span>
         ),
       },
       {
         key: 'linkedEcnStatus',
-        header: 'PLM ECN 门控',
-        cell: (row) =>
+        label: 'PLM ECN 门控',
+        render: (row) =>
           row.requiresEcn ? (
             <div className="qms-code-cell whitespace-nowrap">
               <StatusPill tone={ecnStatusTone(row.linkedEcnStatus)}>
@@ -784,11 +800,28 @@ export function CapaPage({
       },
       {
         key: 'status',
-        header: '状态',
-        cell: (row) => (
+        label: '状态',
+        render: (row) => (
           <StatusPill tone={capaStatusTone(row.status)}>
             {QMS_CAPA_STATUS_LABELS[row.status]}
           </StatusPill>
+        ),
+      },
+      {
+        key: 'fullDetail',
+        label: '详情',
+        align: 'right',
+        render: (row) => (
+          <EntityLink
+            href={`${QMS_ROUTES.capa}?full=${row.id}`}
+            aria-label={`完整详情 ${row.capaCode}`}
+            onClick={(event) => {
+              event.preventDefault();
+              openFullDetail(row);
+            }}
+          >
+            完整详情
+          </EntityLink>
         ),
       },
     ],
@@ -1073,9 +1106,6 @@ export function CapaPage({
     );
   }
 
-  const hasActiveFilters = Boolean(search.trim() || statusFilter || modeFilter || pendingEcnOnly);
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
   return (
     <WorkbenchPage as="main">
       <WorkbenchPageHeader
@@ -1110,91 +1140,39 @@ export function CapaPage({
         </Alert>
       )}
 
-      {error && !rows.length ? (
-        <WorkbenchError message={error} retryLabel="重新加载" onRetry={() => void loadList()} />
-      ) : (
-        <div className="qms-table-shell" onClick={handleTableClick}>
-          <WorkbenchDataTable
-            label="纠正预防闭环台账"
-            rows={rows}
-            columns={columns}
-            rowKey={(row) => row.id}
-            selected={(row) => drawerMode === 'view' && activeId === row.id}
-            loading={loading}
-            error={error}
-            onRetry={() => void loadList()}
-            empty="当前筛选条件下暂无 8D/CAPA 记录"
-            pagination={
-              <WorkbenchPagination
-                label="纠正预防台账分页"
-                previous="上一页"
-                next="下一页"
-                offset={(page - 1) * pageSize}
-                nextOffset={page * pageSize < total ? page * pageSize : null}
-                pageSize={pageSize}
-                total={total}
-                totalPages={totalPages}
-                onChange={(nextOffset) => setPage(Math.floor(nextOffset / pageSize) + 1)}
-              />
-            }
-            toolbar={
-              <WorkbenchDataTableToolbar
-                search={{
-                  'aria-label': '搜索 CAPA 单号、物料编码、ECN 编号或标题',
-                  placeholder: '搜索单号、物料编码、ECN 编号或标题…',
-                  value: search,
-                  onChange: (e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  },
-                }}
-                filters={
-                  <>
-                    <Select
-                      label="状态筛选"
-                      value={statusFilter}
-                      options={STATUS_FILTER_OPTIONS}
-                      onValueChange={(val) => {
-                        setStatusFilter(val);
-                        setPage(1);
-                      }}
-                    />
-                    <Select
-                      label="分级模式"
-                      value={modeFilter}
-                      options={MODE_FILTER_OPTIONS}
-                      onValueChange={(val) => {
-                        setModeFilter(val);
-                        setPage(1);
-                      }}
-                    />
-                    <Label className="qms-inline-row">
-                      <Switch
-                        aria-label="仅看待 ECN 解锁"
-                        checked={pendingEcnOnly}
-                        onCheckedChange={(checked) => {
-                          setPendingEcnOnly(checked);
-                          setPage(1);
-                        }}
-                      />
-                      <span>仅看待 ECN 解锁</span>
-                    </Label>
-                  </>
-                }
-                hasActiveFilters={hasActiveFilters}
-                onReset={() => {
-                  setSearch('');
-                  setStatusFilter('');
-                  setModeFilter('');
-                  setPendingEcnOnly(false);
-                  setPage(1);
-                }}
-                summary={`共 ${total} 条纠正预防记录`}
-              />
-            }
-          />
-        </div>
-      )}
+      <CollectionView<QmsCapaRecord>
+        label="纠正预防闭环台账"
+        items={rows}
+        getItemId={(row) => String(row.id)}
+        manual
+        totalCount={total}
+        pageSize={pageSize}
+        offset={(page - 1) * pageSize}
+        onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / pageSize) + 1)}
+        searchable
+        search={search}
+        searchPlaceholder="搜索单号、物料编码、ECN 编号或标题…"
+        onSearchChange={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
+        filters={CAPA_FILTERS}
+        filterValues={filterValues}
+        onFilterValuesChange={handleFilterValuesChange}
+        onClearAllFilters={handleClearAllFilters}
+        columns={columns}
+        loading={loading}
+        loadingMessage="正在加载纠正预防台账…"
+        error={error || undefined}
+        onRetry={() => void loadList()}
+        emptyTitle="当前筛选条件下暂无 8D/CAPA 记录"
+        activeId={drawerMode === 'view' && activeId !== null ? String(activeId) : null}
+        onActiveIdChange={(id) => {
+          if (!id) return;
+          const found = rows.find((r) => String(r.id) === id);
+          if (found) openDrawerForRow(found);
+        }}
+      />
 
       <DetailDrawer
         open={drawerMode !== 'closed'}

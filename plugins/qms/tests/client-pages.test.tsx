@@ -1510,14 +1510,14 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       expect(screen.getByText('SCAR-2026-0031')).toBeTruthy();
     });
     expect(screen.queryByRole('button', { name: /新建供应改善/ })).toBeNull();
-    // Typography checks: nowrap on SCAR code, right-align + tabular-nums on consecutivePassLots, no sort button on select column
+    // Typography checks: nowrap on SCAR code, right-align + tabular-nums on consecutivePassLots
     const scarCodeEl = screen.getByText('SCAR-2026-0031');
     expect(scarCodeEl.className).toContain('whitespace-nowrap');
-    const lotsHeader = screen.getByText('连续合格批次');
-    expect(lotsHeader.className).toContain('text-right');
-    expect(lotsHeader.className).toContain('tabular-nums');
-    const selectHeaderTh = screen.getByText('选择').closest('th');
-    expect(selectHeaderTh?.querySelector('button')).toBeNull();
+    const lotsHeaderTh = screen.getByText('连续合格批次').closest('th');
+    expect(lotsHeaderTh?.getAttribute('align')).toBe('right');
+    const lotsCell = screen.getByText('0 / 3');
+    expect(lotsCell.className).toContain('tabular-nums');
+    expect(lotsCell.closest('td')?.getAttribute('align')).toBe('right');
     cleanup();
 
     // 2. SQE can issue SCAR (sees one-time token) and cancel with ConfirmDangerDialog requiring >= 2 chars
