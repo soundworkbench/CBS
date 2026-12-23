@@ -4,7 +4,7 @@ import { rmaDefinitions } from './rma';
 import type { CollectionOptions } from '@nocobase/database';
 import {
   QMS_DECISION_TYPES, QMS_FIRST_LOT_VERDICTS, QMS_INSPECTION_MODES, QMS_INSPECTION_STAGES,
-  QMS_INSPECTION_VERDICTS, QMS_PRODUCT_LINES, QMS_TRUST_LEVELS,
+  QMS_INSPECTION_VERDICTS, QMS_TRUST_LEVELS,
 } from '../../shared/inspection';
 
 const sqlTypes = {
@@ -61,7 +61,7 @@ const definitions: Definition[] = [
     fields: [
       ['inspection_code', 'string'], stage, ['sip_id', 'bigInt', { nullable: true, references: 'qms_sip_templates' }],
       ['part_code', 'string'], ['part_name', 'string'], ['lot_no', 'string'], ['supplier_name', 'string'],
-      ['product_line', 'string', { values: QMS_PRODUCT_LINES }], ['sample_qty', 'integer'],
+      ['product_line', 'string'], ['sample_qty', 'integer'],
       ['defect_qty', 'integer'], ['defect_category', 'string'], ['measurements_json', 'jsonb'],
       ['verdict', 'string', { values: QMS_INSPECTION_VERDICTS }],
       ['rule_mode', 'string', { values: QMS_INSPECTION_MODES }], ['ex_proof', 'boolean'],
