@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { getRequestBody, WORKBENCH_WRITE_ALLOWED_ROLES } from '../auth-helpers';
 import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers';
+import { projectScope } from '../project-scope';
 import { Complaints } from './complaints';
 import { IpdOpsServiceError, isAdminRoles, runInIpdOpsTransaction } from './errors';
 
@@ -21,17 +22,19 @@ const operations = {
   complaintScan: (c: Complaints, body: unknown) => c.scan(body),
 };
 export const complaintActions = Object.keys(operations);
+export const complaintSyncActions: readonly string[] = ['complaintInbound', 'complaintDequeue', 'complaintConfirm'];
 
-export async function complaintActor(ctx: ActionContext, db: Database) {
+export async function complaintActor(ctx: ActionContext, db: Database, allowSync = true) {
   const { userId, effectiveRoles: roles, rolesVerifiedFromDb } = await resolveTrustedAccessActor(ctx, db);
   const writer = roles.some(r => (WORKBENCH_WRITE_ALLOWED_ROLES as readonly string[]).includes(r));
-  if (!rolesVerifiedFromDb || !(writer || roles.includes('rd_viewer'))) {
+  const sync = roles.includes('rd_meegle_sync');
+  if (!rolesVerifiedFromDb || !(writer || roles.includes('rd_viewer') || (allowSync && sync))) {
     throw new IpdOpsServiceError('FORBIDDEN', 403, '需要工作台成员权限');
   }
-  return { userId, writer, admin: isAdminRoles(roles) || roles.includes('rd_builder') };
+  return { userId, writer, admin: isAdminRoles(roles) || roles.includes('rd_builder'), sync };
 }
 
-export function createComplaintActions(db: Database, handle: (ctx: ActionContext, err: unknown) => void) {
+export function createComplaintActions(db: Database, handle: (ctx: ActionContext, err: unknown) => void, hostEnabled?: boolean) {
   const actions: Record<string, ResourcerActionHandler> = {};
   for (const [name, run] of Object.entries(operations)) {
     actions[name] = async (ctx, next) => {
@@ -39,9 +42,12 @@ export function createComplaintActions(db: Database, handle: (ctx: ActionContext
         if (ctx.request.method?.toUpperCase() !== 'POST') {
           throw new IpdOpsServiceError('METHOD_NOT_ALLOWED', 405, '客诉接口仅支持 POST');
         }
-        const actor = await complaintActor(ctx, db);
+        const machineAction = complaintSyncActions.includes(name);
+        const actor = await complaintActor(ctx, db, machineAction);
+        // The worker syncs complaints across projects without joining their teams.
+        const store = machineAction && actor.sync ? projectScope(db)?.source ?? db : db;
         const result = await runInIpdOpsTransaction<unknown>(db, 'rd_complaints:' + name, tx =>
-          run(new Complaints(db, tx, actor), getRequestBody(ctx)));
+          run(new Complaints(store, tx, actor, hostEnabled), getRequestBody(ctx)));
         sendJson(ctx, result);
       } catch (err) {
         handle(ctx, err instanceof z.ZodError
