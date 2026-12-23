@@ -8,17 +8,37 @@ const chineseTitles: Record<string, string> = {
   insights: '洞察工作台', platform: '底座工作台',
 };
 
-export function workbenchTitle(domain: WorkbenchDomain, chinese = inChinese, brandName?: string): string {
+export function workbenchTitle(
+  domain: WorkbenchDomain,
+  chinese = inChinese,
+  brandName?: string,
+  brandShortName?: string,
+): string {
   const localized = chinese && Object.hasOwn(chineseTitles, domain.id) ? chineseTitles[domain.id] : undefined;
+  const title = localized ?? domain.displayTitle ?? domain.shortName;
+  const shortBrand = typeof brandShortName === 'string' && brandShortName.trim()
+    ? brandShortName.trim()
+    : undefined;
+  if (shortBrand) {
+    return normalizeDocumentTitle(`${title} · ${shortBrand}`);
+  }
   const runtimeBrand = typeof brandName === 'string' && brandName.trim()
     ? brandName.trim()
     : (typeof document !== 'undefined' ? document.documentElement?.getAttribute?.('data-sw-brand')?.trim() : undefined);
   const effectiveBrand = runtimeBrand || shellOrganization.brandName;
-  return normalizeDocumentTitle(`${localized ?? domain.displayTitle ?? domain.shortName} - ${effectiveBrand}`);
+  return normalizeDocumentTitle(`${title} - ${effectiveBrand}`);
 }
 
-export function maintainWorkbenchTitle(domain: WorkbenchDomain, brandName?: string, chinese = inChinese): () => void {
-  return maintainTitle(workbenchTitle(domain, chinese, brandName), () => pathWithin(window.location.pathname, domain.basePath));
+export function maintainWorkbenchTitle(
+  domain: WorkbenchDomain,
+  brandName?: string,
+  chinese = inChinese,
+  brandShortName?: string,
+): () => void {
+  return maintainTitle(
+    workbenchTitle(domain, chinese, brandName, brandShortName),
+    () => pathWithin(window.location.pathname, domain.basePath),
+  );
 }
 
 export function maintainTitle(title: string, active: () => boolean = () => true): () => void {
