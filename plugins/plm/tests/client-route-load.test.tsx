@@ -107,7 +107,7 @@ it.each(['overview', 'list', 'bom'])('mounts the compiled %s route with a cold A
   const { container } = render(<App />);
   await waitFor(() => {
     if (route === 'bom') expect(container.textContent).toContain('CHILD-A');
-    else if (route === 'list') expect(container.querySelector('[data-ptab="list"][data-state="active"]')).toBeTruthy();
+    else if (route === 'list') expect(container.querySelector('[data-slot="collection-view"][data-mode="list"]')).toBeTruthy();
     else expect(container.querySelector('[data-testid="rd-biz-overview-view"]')).toBeTruthy();
   }).catch(error => {
     console.log('RD_ROUTE_INCOMPLETE', route);
@@ -119,8 +119,8 @@ it.each(['overview', 'list', 'bom'])('mounts the compiled %s route with a cold A
   if (route === 'overview') {
     expect(files.sort()).toEqual([...meta.initial].sort());
   } else if (route === 'list') {
-    await act(async () => { fireEvent.mouseDown(container.querySelector('[data-ptab="gantt"]')!, {button:0}); });
-    expect(log().some(file => file.includes('project-gantt'))).toBe(true);
+    await act(async () => { fireEvent.click(container.querySelector('[role="radio"][aria-label="看板视图"]')!); });
+    expect(container.querySelector('[data-slot="collection-view"][data-mode="board"]')).toBeTruthy();
   } else {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     vi.stubGlobal('URL', class extends URL {

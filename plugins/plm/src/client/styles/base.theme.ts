@@ -737,22 +737,6 @@ export const SCOPED_WORKBENCH_CSS = `
 .sw-rd-root .rm-switch [aria-pressed="true"] {
   color:var(--foreground); background:var(--card); box-shadow:0 1px 3px var(--border);
 }
-.sw-rd-root .rm-board {
-  display:grid; grid-template-columns:repeat(5,minmax(12rem,1fr)); gap:.75rem; padding:1rem;
-  overflow-x:auto; background:color-mix(in srgb,var(--muted) 48%,var(--card));
-}
-.sw-rd-root .rm-board h3 {
-  display:flex; align-items:center; gap:.5rem; font-size:var(--t-body); margin:0 0 .75rem;
-}
-.sw-rd-root .rm-board h3 i { width:.5rem; height:.5rem; border-radius:50%; }
-.sw-rd-root .rm-board h3 span { margin-inline-start:auto; }
-.sw-rd-root .rm-board .rm-card {
-  display:flex; flex-direction:column; align-items:stretch; text-align:start; width:100%;
-  height:auto; gap:.5rem; padding:.75rem; margin-bottom:.5rem; background:var(--card);
-  white-space:normal; overflow-wrap:anywhere; font-size:var(--t-sm);
-}
-.sw-rd-root .rm-card > span { display:flex; gap:.25rem; flex-wrap:wrap; }
-.sw-rd-root .rm-card strong { font-size:var(--t-body); }
 .sw-rd-root .rm-note { margin:0; padding:.625rem 1rem; font-size:var(--t-sm); color:var(--muted-foreground); }
 .sw-rd-root .rm-gridline { position:absolute; inset-block:0; border-inline-start:1px solid var(--border); }
 .sw-rd-root .rm-track .rm-event {

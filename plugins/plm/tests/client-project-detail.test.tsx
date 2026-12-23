@@ -618,28 +618,22 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(screen.getByLabelText(selectedLabel).getAttribute('aria-checked')).toBe('true');
     expect(container.querySelectorAll('[data-open-proj]')).toHaveLength(3);
     // Switch to board view and enter search filter
-    fireEvent.keyDown(screen.getByRole('tab', { name: '看板' }), { key: 'Enter' });
+    fireEvent.click(screen.getByRole('radio', { name: '看板视图' }));
     const searchBox = screen.getByRole('searchbox', { name: '搜索项目' }) as HTMLInputElement;
     fireEvent.change(searchBox, { target: { value: 'Alpha' } });
     expect(searchBox.value).toBe('Alpha');
 
     // Click project card in board view -> enters standalone ProjectDetailPage
-    fireEvent.click(screen.getByRole('button', { name: /示例声学模组项目 A/ }));
+    fireEvent.click(screen.getByText(/示例声学模组项目 A/).closest('[data-slot="record-card"]')!);
     expect(container.querySelector('[data-project-detail-page="PRJ-ALPHA-1"]')).toBeTruthy();
     expect(window.location.pathname).toBe('/plm/ipd/projects/' + nativeProject.id);
 
     // Return via topbar back button -> restores board view & search filter
     fireEvent.click(container.querySelector('[data-project-back="true"]')!);
-    expect(container.querySelector('[data-ptab="board"][data-state="active"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="collection-view"][data-mode="board"]')).toBeTruthy();
     const restoredSearch = screen.getByRole('searchbox', { name: '搜索项目' }) as HTMLInputElement;
     expect(restoredSearch.value).toBe('Alpha');
     expect(window.location.pathname).toBe('/plm/ipd/projects');
-    fireEvent.keyDown(screen.getByRole('tab', { name: '甘特图' }), { key: 'Enter' });
-    fireEvent.click(screen.getByText('L3 明细'));
-    const row = await screen.findByText(/^样机联调与固件集成/);
-    fireEvent.click(row);
-    fireEvent.click(container.querySelector('[data-project-back="true"]')!);
-    expect(await screen.findByText(/^样机联调与固件集成/)).toBeTruthy();
     cleanup();
     window.history.replaceState(null, '', '/rd/ipd/projects/' + nativeProject.id);
     const refreshed = render(<NavigationHost />);

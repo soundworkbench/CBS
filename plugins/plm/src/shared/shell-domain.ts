@@ -32,6 +32,7 @@ export const RD_MENU_LABELS = {
   },
   dev: {
     projects: '项目清单',
+    weekly: '项目周会',
     tasks: '研发任务',
     risks: '项目风险',
     issues: '问题缺陷',
@@ -52,6 +53,7 @@ export const RD_MENU_LABELS = {
   insights: INSIGHTS_SUB_TAB_LABELS,
   ipd: {
     projects: '项目清单',
+    weekly: '项目周会',
     tasks: '研发任务',
     requirements: '创意需求',
     risks: '项目风险',
@@ -121,6 +123,7 @@ export const RD_SHELL_DOMAIN = {
       icon: 'ipd',
       children: [
         { key: 'projects', label: '项目清单', path: '/plm/ipd/projects' },
+        { key: 'weekly', label: '项目周会', path: '/plm/ipd/weekly' },
         { key: 'tasks', label: '研发任务', path: '/plm/ipd/tasks' },
         { key: 'risks', label: '项目风险', path: '/plm/ipd/risks' },
         { key: 'issues', label: '问题缺陷', path: '/plm/ipd/issues' },

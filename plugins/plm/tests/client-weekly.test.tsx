@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ProjectsView } from '../src/client/components/ProjectsView';
+import { ProjectsWeeklyView } from '../src/client/components/ProjectsView';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import type { RdProject } from '../src/shared/types';
 import { weeklyMonday } from '../src/shared/weekly';
@@ -16,9 +16,9 @@ const project: RdProject = {
 function view(canWrite = true, projects = [project]) {
   const props = {
     projects, canWrite, roadmap: [], onClickProjectRow: vi.fn(), onWeeklySaved: vi.fn(),
-    onChangeProjTab: vi.fn(), onChangeOvTpl: vi.fn(), onChangeRmLevel: vi.fn(), onChangeOvShowTest: vi.fn(),
+    onChangeOvTpl: vi.fn(), onChangeRmLevel: vi.fn(), onChangeOvShowTest: vi.fn(),
   };
-  render(<ProjectsView {...props} projTab="weekly" rmLevel="ALL" ovTpl="ALL" ovShowTest={false} />);
+  render(<ProjectsWeeklyView {...props} rmLevel="ALL" ovTpl="ALL" ovShowTest={false} />);
   return props;
 }
 afterEach(() => {
@@ -52,7 +52,7 @@ describe('周会看板', () => {
   it('复用项目筛选，区分未填写和否，保留项目入口', async () => {
     const props = view(false, [project, { ...project, id: 'P2', n: '备料', weekly: { required: false } },
       { ...project, id: 'P3', n: '评估', weekly: undefined }]);
-    expect(screen.getByRole('tabpanel', { name: '周会看板' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '项目周会' })).toBeTruthy();
     expect(screen.getByText('物料延期')).toBeTruthy();
     expect(screen.queryByText('编辑周会')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: project.n }));
