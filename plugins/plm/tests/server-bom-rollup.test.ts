@@ -652,6 +652,45 @@ describe('PLM BOM Cost Rollup & Risk Heatmap Server', () => {
     db.sequelize.transaction = origTx;
   });
 
+  it('nets signed quantities through subassemblies and refuses negative cost snapshots', async () => {
+    const db = createMockDb();
+    await seedRoles(db, 406, ['plm_admin']);
+    const actions = createBomRollupActions(db as any);
+    const root = sample.precisionProduct;
+    db.tables.set('rd_plm_bom_headers', [{ bom_key: 'SIGNED', material: root, base_qty: 2 }]);
+    const rows = [
+      { id: 1, bom_key: 'SIGNED', parent_material: root, child_material: 'SUB', qty: 4 },
+      { id: 2, parent_material: 'SUB', child_material: 'BYPRODUCT', qty: -0.75 },
+      { id: 3, bom_key: 'SIGNED', parent_material: root, child_material: 'BYPRODUCT', qty: 1 },
+      { id: 4, bom_key: 'SIGNED', parent_material: root, child_material: 'PART', qty: 2 },
+      { id: 5, bom_key: 'SIGNED', parent_material: root, child_material: 'INVALID', qty: -Infinity },
+      { id: 6, bom_key: 'SIGNED', parent_material: root, child_material: 'ZERO', qty: 0 },
+    ];
+    db.tables.set('rd_plm_bom_rows', rows);
+    db.tables.set('rd_plm_part_target_costs', [
+      { sap_code: 'BYPRODUCT', target_unit_cost_cny: 3 },
+      { sap_code: 'PART', target_unit_cost_cny: 10 },
+    ]);
+    const context = () => createActionCtx(db, { userId: 406, query: { product_sap_code: root } });
+    const calc = context();
+    await actions.bomRollupCalculate!(calc, async () => {});
+    expect(calc.status).toBe(200);
+    expect(calc.body.data.summary).toMatchObject({ unique_leaf_parts: 2, rolled_up_target_cost_cny: 7 });
+    expect(calc.body.data.heatmap_items).toContainEqual(expect.objectContaining({
+      sap_code: 'BYPRODUCT', total_qty_per_unit: -1, extended_cost_cny: -3,
+    }));
+    expect(calc.body.data.sub_assemblies[0].rolled_up_cost_cny).toBe(-4.5);
+    rows[3]!.qty = 0;
+    const negative = context();
+    await actions.bomRollupCalculate!(negative, async () => {});
+    expect(negative.body.data.summary.rolled_up_target_cost_cny).toBe(-3);
+    const save = context();
+    await actions.bomRollupSnapshotSave!(save, async () => {});
+    expect(save.status).toBe(400);
+    expect(save.body.code).toBe('NEGATIVE_ROLLUP_COST');
+    expect(db.tables.get('rd_plm_bom_cost_targets') ?? []).toHaveLength(0);
+  });
+
   it('[P1-3 & P1-4] preserves precision on 0.000001 x 0.4 x 1,000,000 with header base_qty and treats NaN/Infinity as missing while preserving legitimate 0', async () => {
     const db = createMockDb();
     await seedRoles(db, 405, ['plm_admin']);

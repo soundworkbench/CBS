@@ -399,6 +399,7 @@ export const WRITE_INVALIDATION_NAMESPACES: Readonly<Record<string, readonly RdC
   plmPartRequestCreate: ['plm'],
   plmPartRequestReview: ['plm'],
   plmBaselineFreeze: ['plm', 'projects', 'ipd'],
+  plmBomRefDesBatchUpdate: ['plm'],
   plmVaultUpload: ['plm', 'projects', 'ipd'],
   plmVaultUploadInit: ['plm'],
   plmVaultUploadChunk: ['plm'],

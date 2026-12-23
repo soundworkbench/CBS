@@ -187,6 +187,7 @@ export interface SapPlmSyncBomRowItem {
   parentMaterial: string;
   childMaterial: string;
   itemNo?: string;
+  refDes?: string | null;
   seq: number;
   qty: number;
   unit?: string;

@@ -2,6 +2,8 @@ const sampleNumber = '139' + '0'.repeat(8);
 const sampleOpen = 'ou_' + 'a'.repeat(20);
 const sampleUnion = 'on_' + 'b'.repeat(20);
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PGlite } from '@electric-sql/pglite';
+import { SapPlmSyncBatchInputSchema, syncSapPlmBatch } from '../src/server/sap-plm-service';
 
 vi.mock('@nocobase/server', () => {
   class MockPlugin {
@@ -1030,6 +1032,87 @@ describe('SAP S/4HANA Real-Scale PLM Sync, Multi-Level Explosion, Where-Used & d
     });
     expect(clampedParts.status).toBe(200);
     expect(clampedParts.body.page).toBe(100000);
+  });
+
+  it('keeps locally maintained designators on repeated Sequelize replacements, including sequence fallback', async () => {
+    const item = { bomKey: 'B-1', parentMaterial: 'ASSY', childMaterial: 'RES', seq: 10, qty: -2.5 };
+    const batch = { mode: 'bom_items_batch', syncRunId: 'signed-bom', items: [
+      { ...item, refDes: ' SAP1 ' },
+      { ...item, childMaterial: 'CAP', refDes: null },
+      { ...item, itemNo: '0020', refDes: '  ' },
+    ] };
+    await syncSapPlmBatch(db, batch);
+    const model = db.getCollection('rd_plm_bom_rows').model;
+    const where = { bom_key: 'B-1', item_no: '10', child_material: 'RES' };
+    expect(await model.findOne({ where })).toMatchObject({ ref_des: 'SAP1', qty: -2.5 });
+    const action = 'plmBomRefDesBatchUpdate';
+    for (const resource of ['plmWorkbench', 'rdWorkbench']) {
+      expect(app._resources.get(resource)[action]).toBeTypeOf('function');
+      expect(app._aclRules).toContainEqual({ resource, condition: 'loggedIn', actions: expect.arrayContaining([action]) });
+    }
+    const res = await app.invokeAction(action, {
+      method: 'POST', user: { id: 1 }, body: { items: [{ ...where, ref_des: 'R1,R2' }] },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ updated: 1, skipped: 0, not_found: 0 });
+    await syncSapPlmBatch(db, { ...batch, items: [
+      { ...item, refDes: 'SAP2' },
+      { ...item, childMaterial: 'CAP', refDes: 'C1' },
+      { ...item, itemNo: '0020', refDes: 'R3' },
+    ] });
+    await syncSapPlmBatch(db, { ...batch, items: batch.items.map(({ refDes, ...rest }) => rest) });
+    expect(await model.findAll({ where: { bom_key: 'B-1' } })).toMatchObject([
+      { ...where, ref_des: 'R1,R2', qty: -2.5 },
+      { child_material: 'CAP', ref_des: 'C1' },
+      { item_no: '0020', ref_des: 'R3' },
+    ]);
+  });
+
+  it('bounds signed quantities and optional refDes before deleting rows', () => {
+    const valid = (qty: number, refDes?: string | null) => SapPlmSyncBatchInputSchema.safeParse({
+      mode: 'bom_items_batch', syncRunId: 'bounds',
+      items: [{ bomKey: 'B', parentMaterial: 'M', childMaterial: 'C', seq: 1, qty, refDes }],
+    }).success;
+    expect(valid(-1e9, 'R'.repeat(2000))).toBe(true);
+    expect(valid(1e9, null)).toBe(true);
+    expect(valid(0, 'R'.repeat(2001))).toBe(false);
+    for (const qty of [-1e9 - 1, 1e9 + 1, Infinity, -Infinity, NaN]) expect(valid(qty)).toBe(false);
+  });
+
+  it('executes PostgreSQL replacement SQL with signed quantities, scoped row keys and seed isolation', async () => {
+    const pg = new PGlite();
+    try {
+      await pg.exec(`
+        CREATE TABLE rd_plm_bom_headers (bom_key text, material_name text);
+        CREATE TABLE rd_plm_bom_rows (
+          id serial primary key, product_id text, product_name text, base_rev text, draft_rev text,
+          feishu_proj_id text, sap_status text, lvl int, seq int, sap_code text, qty double precision,
+          unit text, diff_type text, diff_text text, note text, bom_key text, parent_material text,
+          child_material text, item_no text, ref_des text, plant text, data_source text,
+          "createdAt" timestamptz, "updatedAt" timestamptz
+        );
+        INSERT INTO rd_plm_bom_rows (bom_key, item_no, child_material, ref_des, data_source)
+          VALUES ('B1','0010','R','R4','sap_live'), ('B2','0010','R','R5','seed');
+      `);
+      const pgDb = { sequelize: {
+        getDialect: () => 'postgres',
+        transaction: pg.transaction.bind(pg),
+        query: async (sql: string, { bind, transaction }: any) => [(await transaction.query(sql, bind)).rows, {}],
+      } };
+      const row = { parentMaterial: 'M', childMaterial: 'R', itemNo: '0010', seq: 10, qty: -0.75 };
+      const batch = { mode: 'bom_items_batch', syncRunId: 'pg-bom', items: [
+        { ...row, bomKey: 'B1', refDes: 'R9' }, { ...row, bomKey: 'B2', refDes: 'R8' },
+      ] };
+      await syncSapPlmBatch(pgDb as any, batch);
+      await syncSapPlmBatch(pgDb as any, { ...batch, items: batch.items.map(i => ({ ...i, refDes: null })) });
+      expect((await pg.query('SELECT bom_key, ref_des, qty FROM rd_plm_bom_rows ORDER BY id')).rows).toEqual([
+        { bom_key: 'B2', ref_des: 'R5', qty: null },
+        { bom_key: 'B1', ref_des: 'R4', qty: -0.75 },
+        { bom_key: 'B2', ref_des: 'R8', qty: -0.75 },
+      ]);
+    } finally {
+      await pg.close();
+    }
   });
 
   describe('engineering BOM enrichment', () => {
