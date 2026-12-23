@@ -1,4 +1,6 @@
-import type { BlueprintFeatureNode, BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/blueprint';
+import type {
+  BlueprintBenchmarkEvidence, BlueprintFeatureNode, BlueprintWorkbenchSpec,
+} from '@soundworkbench/workbench-kit/blueprint';
 import { CRM_ROLES, ROLE_LABELS, type CrmRole } from '../shared/roles';
 import { domains } from './catalog';
 
@@ -8,8 +10,147 @@ const readScope: Record<CrmRole, string> = {
   crm_marketing: '所在区域', crm_ops_channel: '所在区域', crm_viewer: '本人只读',
 };
 
+type BenchmarkTitle = Pick<BlueprintBenchmarkEvidence, 'era' | 'product'>;
+type DomainBenchmarks = {
+  first: BenchmarkTitle;
+  second: BenchmarkTitle;
+  summaries: Record<string, [string, string]>;
+};
+
+const benchmarks: Record<string, DomainBenchmarks> = {
+  'crm.leads': {
+    first: { era: 'gen3', product: '新一代智能 CRM 线索工作区与自动路由' },
+    second: { era: 'gen2', product: 'B2B 行业 CRM 多源查重与分配队列' },
+    summaries: {
+      'asr-extract': ['录音转写预填', '回听核对来源'],
+      'callback-merge': ['同号回电并入原记录', '补空保留人工修改'],
+      'multimodal-capture': ['图片文字提取', '核准后入池'],
+      'registry-verify': ['主体资料补全', '排除占位名称'],
+      'four-source-dedup': ['仅同手机号判重', '同公司只查原销售'],
+      'explainable-score': ['拆解意向评分', '按优先级排队'],
+      'proxy-owner-route': ['先查代采终端', '老客保留原销售'],
+      'market-confirm': ['初审确认', '无效询盘归档'],
+      'leader-reassign': ['组长改派', '同步承接人'],
+      'dual-view-toggle': ['个人线索清单', '团队分配统计'],
+      'analytics-drilldown': ['下钻超时线索', '对照领取时间'],
+      'stage-board': ['按状态分列', '标记缺失计划'],
+      'convert-to-deal': ['转建商机', '继承客户关联'],
+      'empty-fallback': ['空池引导', '筛选无结果时提示复位'],
+    },
+  },
+  'crm.accounts': {
+    first: { era: 'gen3', product: '新一代关系型 CRM 客户全景舱与层级图谱' },
+    second: { era: 'gen1', product: '企业级 CRM 集团多主体客户台账' },
+    summaries: {
+      'five-col-table': ['精简五列', '选配台账字段'],
+      'smart-views': ['保存个人筛选', '按辖区分组'],
+      'light-drawer': ['侧栏连阅', '定位主档'],
+      'left-profile-rail': ['档案快捷联系', '核对客户归属'],
+      'mid-timeline-summary': ['摘要回看', '查阅往来记录'],
+      'right-related-rail': ['展开关联对象', '新建关联记录'],
+      'three-tier-tree': ['穿透集团层级', '分法人挂账'],
+      'entity-isolation-guard': ['同名主体核验', '独立实体分列'],
+      'erp-readonly-ledger': ['关联历史订单', '只读核对出货'],
+      'contact-inline-crud': ['就地维护联系人', '标记决策角色'],
+      'decision-orgchart': ['展示汇报关系', '核对关联单位'],
+      'collaborator-team': ['邀请协作', '限定团队范围'],
+      'safe-merge': ['复核重复档案', '合并保留关联'],
+      'append-only-audit': ['追溯归属变更', '留存修改历史'],
+      'quick-create-dedup': ['创建时补全', '校验重复主体'],
+      'export-guard': ['限制导出列', '记录导出范围'],
+      'batch-owner-transfer': ['批选交接', '复核接收团队'],
+    },
+  },
+  'crm.deals': {
+    first: { era: 'gen2', product: '可视化销售管道 CRM 阶段推进与防停滞' },
+    second: { era: 'gen3', product: '智能 CRM 加权商机预测与行内快改' },
+    summaries: {
+      'kanban-weighted': ['分列合计', '按概率加权'],
+      'five-col-inline-table': ['管道切换清单', '行内改阶段'],
+      'star-watchlist': ['筛选重点机会', '优先安排跟进'],
+      'stage-stepper': ['展示阶段路径', '查看停留天数'],
+      'product-lines': ['关联产品', '汇总预计金额'],
+      'win-loss-closure': ['登记输赢', '回看成交依据'],
+      'sample-demo-track': ['安排样机演示', '更新下次活动'],
+      'blocker-create': ['标记推进障碍', '指定协作人'],
+      'blocker-nudge': ['识别逾期', '合并催办提醒'],
+      'comment-mention': ['记录讨论', '通知跟进人'],
+      'forecast-drawer': ['漏斗转化分析', '按月预测'],
+      'stagnation-health': ['识别停滞交易', '提示临期风险'],
+    },
+  },
+  'crm.pool': {
+    first: { era: 'gen2', product: 'B2B 行业 CRM 公海回收规则与成交老客保护' },
+    second: { era: 'gen1', product: '企业级 CRM 区域与客户归属隔离' },
+    summaries: {
+      '730d-erp-lock': ['近730天成交免回收', '核对历史归属'],
+      'overseas-isolation': ['排除海外成交', '隔离海外客户'],
+      '7d-gentle-reminder': ['提前七天仅提醒', '保持到期前归属'],
+      'zero-pii-browse': ['认领前隐藏联系方式', '按授权展示字段'],
+      'atomic-claim-quota': ['原子校验配额', '限定认领人'],
+      'voluntary-return': ['退回登记原因', '校验持仓下限'],
+      'append-only-audit': ['追踪进出池记录', '核验经办人'],
+      'admin-targeted-assign': ['筛选待激活客户', '按辖区指派'],
+      'activation-insights': ['统计激活转化', '下钻责任团队'],
+      'quota-rule-config': ['配置持仓与冷却', '限定规则范围'],
+    },
+  },
+  'crm.quote-ar': {
+    first: { era: 'gen1', product: '企业级 CRM 行项目配置报价与合同审批' },
+    second: { era: 'gen2', product: 'B2B 行业 CRM 订单交付与应收逾期预警' },
+    summaries: {
+      'product-tree-pick': ['配置产品组合', '报价带入订单'],
+      'floor-price-guard': ['核对折扣明细', '特价送审'],
+      'channel-registration': ['绑定渠道主体', '核验报备保护期'],
+      'contract-attachment': ['关联合同版本', '查阅签章附件'],
+      'shipped-unclosed-check': ['核对订单状态', '提醒出货后关单'],
+      'delivery-warranty-sync': ['追踪交付资产', '提示质保节点'],
+      'ar-aging-isolation': ['区分应收账龄', '分列可催与陈年款'],
+      'ar-collection-followup': ['核对应收明细', '登记承诺日期'],
+      'ar-reconciliation-diff': ['比对合同金额', '提醒核销差异'],
+      'performance-trend': ['汇总签约趋势', '下钻区域回款'],
+    },
+  },
+  'crm.copilot-mcp': {
+    first: { era: 'gen3', product: '全渠道销售 CRM 通话录音与时间轴留痕' },
+    second: { era: 'gen3', product: '智能 CRM 会话助手确认入库与摘要卡片' },
+    summaries: {
+      'voice-triage': ['归集语音与截图', '识别跟进意图'],
+      '48h-gentle-watchdog': ['识别未跟进线索', '仅私下提醒本人'],
+      'precall-ammo-brief': ['回听上次通话', '提炼拜访要点'],
+      'partner-skill-isolation': ['定位销售会话', '排除无关内容'],
+      'partner-1s-confirm': ['预览跟进记录', '本人确认入库'],
+      'partner-30min-undo': ['追溯原始动态', '限时撤回本人留痕'],
+      'partner-hmac-bridge': ['核验记录来源', '校验操作者身份'],
+      'oss-ssrf-transfer': ['关联跟进原件', '控制附件访问'],
+      'mcp-registry-mount': ['汇集销售事件', '统一登记助手能力'],
+      'mcp-readonly-tools': ['检索往来', '仅读脱敏摘要'],
+      'mcp-write-tools': ['核对写入目标', '重复确认只记一次'],
+      'mcp-audit-dashboard': ['追踪跟进结果', '汇总调用审计'],
+    },
+  },
+  'crm.rbac-shell': {
+    first: { era: 'gen1', product: '企业级 CRM 销售漏斗分析与多维权限审计' },
+    second: { era: 'gen3', product: '新一代 CRM 灵活视图与受控只读接口治理' },
+    summaries: {
+      'feishu-fail-closed': ['核验销售身份', '无授权拒绝读取'],
+      'org-normalizer': ['归并区域团队', '同组共享清单'],
+      'product-line-lock': ['限定产品线', '分别核验访问范围'],
+      'impersonate-preview': ['按角色核对可见客户', '只读预览'],
+      'sidebar-compliance': ['销售导航分层', '按需展示页签'],
+      'cmdk-global-search': ['跨对象检索', '隐藏受限信息'],
+      'pending-inbox': ['汇总销售待办', '直达授权记录'],
+      'dual-repo-hygiene': ['审查客户字段边界', '隔离私有配置'],
+      'blueprint-pstack-v2': ['核验漏斗指标来源', '标记待复核口径'],
+      'cutover-rollback': ['核对切换前后客户归属', '保留主档只读入口'],
+    },
+  },
+};
+
 function feature(domain: string, path: string, scene: string, key: string,
   title: string, behavior: string): BlueprintFeatureNode {
+  const { first, second, summaries } = benchmarks[domain];
+  const [firstSummary, secondSummary] = summaries[key];
   const page = path + ' · ' + scene;
   const tool = key.startsWith('mcp-');
   const drawer = title.includes('抽屉');
@@ -41,8 +182,8 @@ function feature(domain: string, path: string, scene: string, key: string,
       ],
     },
     benchmarks: [
-      { id: 'bm-1', era: 'gen3', product: '任务视图', summary: '在' + scene + '中直接核对「' + title + '」的操作条件与结果。' },
-      { id: 'bm-2', era: 'gen3', product: '权限视图', summary: '按成员范围解释「' + title + '」的可用性与限制。' },
+      { id: 'bm-1', ...first, summary: firstSummary },
+      { id: 'bm-2', ...second, summary: secondSummary },
     ],
   };
 }
