@@ -65,7 +65,7 @@ export interface NativeDatabase {
     getDialect(): string;
     literal(sql: string): unknown;
     escape?(value: string): string;
-    query?(sql: string, options: { transaction: DbTransaction }): Promise<unknown>;
+    query?(sql: string, options: { transaction: DbTransaction } | { type: 'SELECT'; bind: string[] }): Promise<unknown>;
     transaction<T>(handler: (transaction: DbTransaction) => Promise<T>): Promise<T>;
   };
 }

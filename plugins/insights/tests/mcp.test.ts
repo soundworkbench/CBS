@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createMcpRegistry, serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
+import { createMcpRegistry, platformConfigRegistry, serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
 import { DIGEST_TABLE, INSIGHTS_COLLECTIONS, MIRROR_TABLE_BY_SECTION, WATERMARK_TABLE } from '../src/server/collections';
 import { createInsightsMcpProvider } from '../src/server/mcp';
 import { newsScore } from '../src/server/reader';
@@ -18,6 +18,7 @@ const names = ['data_list', 'data_get', 'data_search', 'data_updated_since', 'da
 const options = { legacyDataPrefix: 'legacy_data', legacyPublicPrefix: 'legacy_pub' };
 function fixture(prefixes = {}) {
   const db = new FakeDatabase();
+  db.roleGrants.set(actor.userId, [...actor.roles]);
   for (const table of INSIGHTS_COLLECTIONS) db.collection(table);
   const data = new InsightsData(db as never);
   const provider = createInsightsMcpProvider({ data, project: mirrorItem, score: newsScore }, prefixes);
@@ -75,16 +76,86 @@ describe('Insights MCP', () => {
     const app = { resourceManager: { define: vi.fn(), use: vi.fn() }, acl: { allow: vi.fn() } };
     Object.assign(plugin, { app, db: new FakeDatabase() });
     const registry = serverMcpRegistry(app);
+    const config = () => platformConfigRegistry(plugin.db).get('insights', 'curation_settings');
     await plugin.load();
+    const entry = config()!;
+    expect(entry).toMatchObject({
+      title: '资讯聚合与精选参数', defaultValue: { eventWindowHours: 72 },
+      editableRoles: ['root', 'admin', 'insights_admin'],
+      readRoles: ['root', 'admin', 'insights_admin', 'insights_reader', 'insights_viewer'],
+    });
+    for (const eventWindowHours of [1, 72, 336]) expect(entry.validate({ eventWindowHours })).toBe(true);
+    for (const eventWindowHours of [0, -1, 1.5, 337, '72', true, null, undefined]) {
+      expect(entry.validate({ eventWindowHours })).toBe(false);
+    }
+    expect(entry.validate({ eventWindowHours: 48, email: 'private' })).toBe(false);
     expect(registry.countTools()).toBe(9);
     await plugin.afterEnable();
+    expect(config()).toBe(entry);
     expect(registry.countTools()).toBe(9);
     await plugin.afterDisable();
     await plugin.afterDisable();
+    expect(config()).toBeUndefined();
     expect(registry.countTools()).toBe(0);
     await plugin.afterEnable();
+    expect(config()?.defaultValue).toEqual({ eventWindowHours: 72 });
     expect(registry.countTools()).toBe(9);
     await plugin.afterDisable();
+  });
+
+  it('uses the live request policy for discovery and rechecks every previously resolved tool before execution', async () => {
+    const { default: Plugin } = await import('../src/server/plugin');
+    const plugin = new Plugin();
+    const db = new FakeDatabase();
+    const app = { resourceManager: { define: vi.fn(), use: vi.fn() }, acl: { allow: vi.fn() } };
+    Object.assign(plugin, { app, db });
+    await plugin.load();
+    const registry = serverMcpRegistry(app);
+    const [middleware] = app.resourceManager.use.mock.calls.find(([, opts]) => opts.tag === 'insights-mcp-policy')!;
+    const request = (actionName: string, next: () => Promise<unknown>) =>
+      middleware({ action: { resourceName: 'workbenchShell', actionName } }, next);
+    const curator = { ...actor, roles: ['curator'] };
+    db.roleGrants.set(actor.userId, ['curator', 'insights_reader']);
+    const context = { actor: curator, signal: new AbortController().signal };
+    const policy = (allowedRoles: string[]) => [{ payload: { rules: [{ domain: 'insights', action: 'read', allowedRoles }] } }];
+    db.sequelize.query.mockResolvedValue(policy(['curator']));
+    const tools = await request('mcpCatalog', async () => {
+      expect(registry.listToolsForActor(actor)).toEqual([]);
+      return registry.listToolsForActor(curator);
+    });
+    expect(tools).toHaveLength(9);
+    await request('mcp', async () => {
+      const match = registry.resolveTool('insight_data_list', curator);
+      if (match.status !== 'ok') throw new Error(match.status);
+      expect(await match.tool.execute({ section: 'news' }, context)).toMatchObject({ items: [] });
+      await expect(match.tool.execute({ section: 'news' }, { ...context, actor })).rejects.toThrow('access_denied');
+    });
+    db.roleGrants.set(actor.userId, ['insights_reader']);
+    await expect(tools[0].execute({ section: 'news' }, context)).rejects.toThrow('access_denied');
+    db.roleGrants.set(actor.userId, ['curator']);
+    db.sequelize.query.mockResolvedValue(policy([]));
+    await request('mcp', async () => {
+      expect(registry.listToolsForActor(curator)).toEqual([]);
+      for (const tool of tools) await expect(tool.execute({}, context)).rejects.toThrow('access_denied');
+    });
+    db.sequelize.query.mockRejectedValue(new Error('unavailable'));
+    await request('mcpCatalog', async () => {
+      expect(registry.listToolsForActor(actor)).toEqual([]);
+      expect(registry.listToolsForActor(curator)).toEqual([]);
+    });
+    await plugin.afterDisable();
+  });
+
+  it('denies damaged policy or membership failures and uses defaults for missing rules and tables', async () => {
+    const { call, db } = fixture();
+    const query = db.sequelize.query;
+    query.mockRejectedValueOnce({ parent: { code: '42P01' } })
+      .mockResolvedValueOnce([{ payload: { rules: [{ domain: 'insights', action: 'admin', allowedRoles: [] }] } }]);
+    for (let i = 0; i < 2; i++) expect(await call('data_list', { section: 'news' })).toMatchObject({ items: [] });
+    query.mockResolvedValueOnce([{ payload: { rules: null } }]).mockRejectedValueOnce(new Error('unavailable'));
+    for (let i = 0; i < 2; i++) await expect(call('data_list', { section: 'news' })).rejects.toThrow('access_denied');
+    vi.spyOn(db, 'getRepository').mockImplementationOnce(() => { throw new Error('unavailable'); });
+    await expect(call('data_list', { section: 'news' })).rejects.toThrow('access_denied');
   });
 
   it('denies missing identities, malformed roles and revoked grants even for a previously resolved alias', async () => {
@@ -222,6 +293,23 @@ describe('Insights MCP', () => {
     for (const public_id of ['gone', 'hidden', 'missing']) {
       expect(await call('get_story', { public_id })).toEqual({ error: 'not_found' });
     }
+  });
+
+  it('expands and narrows the story window at runtime and falls back when the table is missing', async () => {
+    const { db, call, mirror } = fixture();
+    for (const hours of [0, 48, 96]) {
+      const published_at = new Date(Date.parse(NOW) - hours * 3_600_000);
+      mirror('news', { ...NEWS, title: '测量仪器设备升级', id: 'n-' + hours, sourceName: '来源' + hours,
+        publishedAt: published_at.toISOString() }, { published_at });
+    }
+    const story = () => call('get_story', { public_id: 'n-0' });
+    for (const [eventWindowHours, ids] of [[24, []], [96, ['n-48', 'n-96']]] as const) {
+      db.sequelize.query.mockImplementation(async (_sql, { bind }) =>
+        bind[1] === 'curation_settings' ? [{ payload: { eventWindowHours } }] : []);
+      expect(await story()).toMatchObject({ related: ids.map(public_id => ({ public_id })) });
+    }
+    db.sequelize.query.mockRejectedValue({ code: '42P01' });
+    expect(await story()).toMatchObject({ related: [{ public_id: 'n-48' }] });
   });
 
   it('reads only published daily summaries and does not expose staff or unrelated tables', async () => {

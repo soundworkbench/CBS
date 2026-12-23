@@ -7,7 +7,7 @@ import type { newsScore } from '../reader';
 import { accepts, contains, instant, invalid, type Input } from './inputs';
 
 export interface Mirror {
-  data: Pick<InsightsData, 'rows' | 'readRows' | 'liveRows'>;
+  data: Pick<InsightsData, 'db' | 'rows' | 'readRows' | 'liveRows'>;
   project: typeof mirrorItem;
   score: typeof newsScore;
 }

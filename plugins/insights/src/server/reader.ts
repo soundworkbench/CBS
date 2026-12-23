@@ -9,6 +9,7 @@ import {
   type Channel, type FollowTarget, type FollowType, type ReaderTab,
 } from '../shared/reader';
 import { clusterStories, storyTimeline } from './stories';
+import { defaultWindowHours, eventWindowHours } from './settings';
 import { FOLLOW_TABLE, MIRROR_TABLE_BY_SECTION as tables, SEARCH_COLUMNS_BY_TABLE, TRIAGE_TABLE } from './collections';
 import { SourceIdSchema, type JsonObject } from './sync/contracts';
 import { buildInsightsUrn } from './sync/ontology-bridge';
@@ -202,7 +203,6 @@ function followingSearch(follows: FollowTarget[]) {
   return terms.every(isSqlSearchTerm) ? terms.map(containsSearch) : undefined;
 }
 
-const storyWindow = 72 * 3_600_000;
 const clusterCandidates = 500;
 const filteredBatchSize = 250;
 const newsUrnRoot = urnPrefix + 'news:';
@@ -230,6 +230,7 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
     after ? { ...where, [Symbol.for('and')]: [afterPosition(after)] } : where, { attributes, order, limit, offset });
   const filtered = tab !== 'all' || Boolean(channel || category || q || companyId);
   const dbPage = !filtered && !cluster && !storyId;
+  const hours = storyId || cluster ? await eventWindowHours(data.db) : defaultWindowHours;
   let focus: Awaited<ReturnType<InsightsData['findEntity']>> | undefined;
   if (storyId) {
     try {
@@ -240,6 +241,7 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
     }
     const time = parseBeijingTime(stringValue(mirrorPayload(focus).publishedAt));
     if (Number.isFinite(time)) {
+      const storyWindow = hours * 3_600_000;
       where.published_at = { [Symbol.for('gte')]: new Date(time - storyWindow), [Symbol.for('lte')]: new Date(time + storyWindow) };
     } else where.source_id = storyId;
   }
@@ -346,9 +348,9 @@ export async function listNews(data: InsightsData, owner: string, input: z.infer
     const logoCompanyId = ids.find((id) => companies.get(id)?.hasLogo);
     return { ...item, logoCompanyId, channel: channelFor(item.payload, ids), triage, target, followed: Boolean(target && followKeys.has(followKey(target))) };
   });
-  if (storyId) return storyTimeline(items, storyId);
+  if (storyId) return storyTimeline(items, storyId, hours);
   if (cluster) {
-    const stories = clusterStories(items);
+    const stories = clusterStories(items, hours);
     return { items: stories.slice(offset, offset + pageSize).map(({ primary, related }) => ({ ...primary, related })),
       total: stories.length, page, pageSize };
   }

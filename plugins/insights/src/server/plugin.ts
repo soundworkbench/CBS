@@ -1,4 +1,5 @@
 import { Plugin } from '@nocobase/server';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { serverBlueprintRegistry } from '../../../workbench-shell/src/shared/server-registry';
 import { INSIGHTS_BLUEPRINT_SPEC } from './blueprint';
 import { EMPLOYEE_TABLES, INSIGHTS_COLLECTIONS, READONLY_COLLECTION_NAMES } from './collections';
@@ -11,6 +12,8 @@ import { newsScore } from './reader';
 import { createInsightsMcpProvider, serverMcpRegistry } from './mcp';
 import { InsightsSyncScheduler } from './sync/scheduler';
 import { registerInsightsWorkbench } from './workbench-registration';
+import { readInsightsPolicy, type InsightsPolicy } from './roles';
+import { registerCurationSettings } from './settings';
 
 interface NativeActionContext {
   state?: ActionContext['state'];
@@ -75,6 +78,8 @@ export class PluginInsightsWorkbenchServer extends Plugin {
   private unregisterWorkbench?: () => void;
   private unregisterBlueprint?: () => void;
   private unregisterMcp?: () => void;
+  private unregisterSettings?: () => void;
+  private readonly mcpPolicy = new AsyncLocalStorage<InsightsPolicy>();
   private readonly syncScheduler = new InsightsSyncScheduler(() => this.createSyncEngine());
 
   async load() {
@@ -90,28 +95,42 @@ export class PluginInsightsWorkbenchServer extends Plugin {
       }
       return next();
     }, { tag: 'insights-authentication', after: 'auth', before: 'setCurrentRole' });
+    // The shell resolves and lists tools synchronously. Scope its policy to this request only.
+    this.app.resourceManager.use(async (ctx, next) => {
+      if (!this.unregisterMcp || ctx.action?.resourceName !== 'workbenchShell' ||
+          !['mcp', 'mcpCatalog'].includes(ctx.action.actionName ?? '')) return next();
+      return this.mcpPolicy.run(await readInsightsPolicy(this.db), next);
+    }, { tag: 'insights-mcp-policy', after: 'auth' });
     const actions = createWorkbenchActions(new InsightsData(this.db), this.syncScheduler, this.app.resourceManager, process.env);
     const only = Object.keys(actions);
     this.app.resourceManager.define({ name: WORKBENCH_RESOURCE, only, actions });
     this.app.acl.allow(WORKBENCH_RESOURCE, only, 'loggedIn');
-    this.registerWorkbench();
+    await this.registerWorkbench();
     this.syncScheduler.start(process.env);
   }
 
-  private registerWorkbench() {
+  private async registerWorkbench() {
     if (this.unregisterWorkbench) return;
     const data = new InsightsData(this.db);
+    const initialPolicy = await readInsightsPolicy(this.db);
     const provider = createInsightsMcpProvider({ data, project: mirrorItem, score: newsScore }, {
+      requestPolicy: () => {
+        const current = this.mcpPolicy.getStore();
+        return current === undefined ? initialPolicy : current;
+      },
       legacyDataPrefix: process.env.INSIGHTS_MCP_LEGACY_PREFIX,
       legacyPublicPrefix: process.env.INSIGHTS_MCP_PUBLIC_LEGACY_PREFIX,
     });
     const unregister = serverMcpRegistry(this.app).register(provider);
     try {
+      this.unregisterSettings = registerCurationSettings(this.db);
       this.unregisterWorkbench = registerInsightsWorkbench(this.app.resourceManager, data);
       this.unregisterBlueprint = serverBlueprintRegistry(this.app).register(INSIGHTS_BLUEPRINT_SPEC);
       this.unregisterMcp = unregister;
     } catch (error) {
       unregister();
+      this.unregisterSettings?.();
+      this.unregisterSettings = undefined;
       this.unregisterWorkbench?.();
       this.unregisterWorkbench = undefined;
       throw error;
@@ -120,6 +139,8 @@ export class PluginInsightsWorkbenchServer extends Plugin {
 
   async afterDisable() {
     this.syncScheduler.stop();
+    this.unregisterSettings?.();
+    this.unregisterSettings = undefined;
     this.unregisterBlueprint?.();
     this.unregisterBlueprint = undefined;
     this.unregisterMcp?.();
@@ -152,7 +173,7 @@ export class PluginInsightsWorkbenchServer extends Plugin {
 
   async afterEnable() {
     await this.syncCollectionSchemas();
-    this.registerWorkbench();
+    await this.registerWorkbench();
     this.syncScheduler.start(process.env);
   }
 

@@ -192,7 +192,7 @@ export class FakeDatabase {
   sequelize = {
     getDialect: () => 'postgres',
     literal: (sql: string) => ({ sql }),
-    query: vi.fn(),
+    query: vi.fn().mockResolvedValue([]),
     transaction: async <T>(
       options: Values | ((transaction: object) => Promise<T>), callback?: (transaction: object) => Promise<T>,
     ) => {
