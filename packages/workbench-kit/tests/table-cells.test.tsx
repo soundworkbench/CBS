@@ -29,6 +29,7 @@ it('exports the cell components to plugins through the shell runtime', () => {
   for (const name of ['CellCode', 'CellText', 'CellEmpty'] as const) {
     expect(shared[name]).toBeTypeOf('function')
     expect(sharedRuntime['@soundworkbench/workbench-kit'][name]).toBe(shared[name])
+    expect(sharedRuntime['@soundworkbench/workbench-kit/patterns'][name]).toBe(shared[name])
     expect(sharedRuntime['@soundworkbench/workbench-kit/table'][name]).toBe(shared[name])
   }
 })

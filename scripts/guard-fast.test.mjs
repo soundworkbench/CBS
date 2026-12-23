@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
+import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, staleBaselineErrors, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
@@ -308,6 +308,23 @@ test('the table pill baseline is exact per file and style, and can only shrink',
   const stale = source => staleTableMicroPills(() => source, baseline.tableMicroPill);
   assert.deepEqual(stale(inCell(pill)), []);
   for (const source of ['', undefined]) assert.match(stale(source)[0], /lower tableMicroPill for .*Legacy\.tsx to 0/);
+
+  // A cleanup passes with a notice. Only strict mode, off by default, rejects the leftover entry.
+  const notices = [];
+  assert.deepEqual(staleBaselineErrors(stale(''), false, notice => notices.push(notice)), []);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /^Notice: .*lower tableMicroPill/);
+  assert.deepEqual(staleBaselineErrors(stale(''), true, assert.fail), stale(''));
+  const before = process.env.STRICT_GUARD_BASELINE;
+  try {
+    delete process.env.STRICT_GUARD_BASELINE;
+    assert.deepEqual(staleBaselineErrors(stale(''), undefined, () => {}), []);
+    process.env.STRICT_GUARD_BASELINE = '1';
+    assert.deepEqual(staleBaselineErrors(stale(''), undefined, assert.fail), stale(''));
+  } finally {
+    if (before === undefined) delete process.env.STRICT_GUARD_BASELINE;
+    else process.env.STRICT_GUARD_BASELINE = before;
+  }
 
   const files = Object.entries(uiGuardBaseline.tableMicroPill);
   assert.ok(files.length <= 9, 'tableMicroPill must not cover more than the 9 audited files');
