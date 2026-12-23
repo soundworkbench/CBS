@@ -79,8 +79,8 @@ it('removes double border and inner radius for tables nested inside WorkbenchDat
     /&\s*\.sw-data-card\s+\.sw-data-card-body\s+\.sw-table-frame\s*\{\s*border:\s*0;\s*border-radius:\s*0;\s*\}/s,
   )
   expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*overflow-x:\s*auto;/s)
-  expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*border:\s*1px solid/s)
-  expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*border-radius:/s)
+  expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*border:\s*0;/s)
+  expect(contentCss).toMatch(/\.sw-table-frame\s*\{[^}]*border-radius:\s*0;/s)
 
   const { container } = render(
     <WorkbenchDataCard title="工程台账">

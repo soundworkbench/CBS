@@ -51,12 +51,12 @@ it('resolves every required shared CSS token without the lab palette', () => {
 })
 
 it('uses the unmodified host accent for primary actions and the sidebar team mark', () => {
-  for (const token of ['primary', 'sidebar-primary']) {
-    const declarations = theme.matchAll(new RegExp(`--${token}\\s*:\\s*([^;}]+)`, 'g'))
-    const values = Array.from(declarations, match => match[1]!.trim())
-    expect(values.length).toBeGreaterThan(0)
-    expect(new Set(values)).toEqual(new Set(['var(--sw-accent)']))
-  }
+  const light = theme.match(/^:is\(\.sw-shell-root, \.sw-workbench-root, \.sw-bootstrap\)\s*\{([^{}]*)\}/m)?.[1] ?? ''
+  const dark = theme.match(/^:is\(\.sw-shell-root, \.sw-workbench-root, \.sw-bootstrap\):is\(\[data-theme="dark"\], \.dark\)[^{}]*\{([^{}]*)\}/m)?.[1] ?? ''
+  expect(light).toContain('--primary: var(--sw-accent);')
+  expect(light).toContain('--sidebar-primary: var(--sw-accent);')
+  expect(dark).toContain('--primary: var(--sw-accent, #9D8EFF);')
+  expect(dark).toContain('--ring: var(--sw-accent, #9D8EFF);')
 })
 
 it('enforces the single 13px high-density scale with no 11px micro-text or dual density overrides', () => {
@@ -153,4 +153,50 @@ it('uses viewport-relative max-height instead of 34rem/720px caps for triage, st
 
   expect(interactionCss).not.toContain('720px')
   expect(interactionCss).toMatch(/\.sw-rc-gantt \.sw-rc-gantt-scroll\s*\{[^}]*max-height:\s*var\(--sw-gantt-max-height,\s*calc\(100dvh - 220px\)\);/s)
+})
+
+it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless tables/stats, flat controls, and soft alerts', () => {
+  const patternsCss = styles.find(style => style.file === 'patterns.css')!.css
+  const controlsCss = styles.find(style => style.file === 'controls.css')!.css
+  const contentCss = styles.find(style => style.file === 'content.css')!.css
+  const primitivesCss = styles.find(style => style.file === 'primitives.css')!.css
+  const interactionCss = styles.find(style => style.file === 'interaction.css')!.css
+
+  // 1. theme.css: flat card shadow, hairline token, dark accent fallback
+  expect(theme).toContain('--shadow-card: none;')
+  expect(theme).toContain('--sw-hairline: color-mix(in srgb, var(--sw-text, hsl(228 26% 13%)) 7%, transparent);')
+
+  // 2. patterns.css: tokenized page-shell, underline page tabs, separated view-mode toggle without inset shadow
+  expect(patternsCss).toMatch(/\.sw-page-shell\s*\{[^}]*gap:\s*var\(--sw-section-gap,\s*14px\);[^}]*padding:\s*var\(--sw-page-pad-y,\s*16px\)\s+var\(--sw-page-pad-x,\s*20px\);/s)
+  expect(patternsCss).toMatch(/\.sw-tabs\s*\{[^}]*display:\s*flex;[^}]*width:\s*100%;[^}]*height:\s*auto;[^}]*padding:\s*0;[^}]*gap:\s*18px;[^}]*border-radius:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;[^}]*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
+  expect(patternsCss).toMatch(/\.sw-tabs > button\[role="tab"\]\s*\{[^}]*padding:\s*7px 2px 9px;[^}]*border-radius:\s*0;/s)
+  expect(patternsCss).toMatch(/\.sw-tabs > button\[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*transparent;\s*box-shadow:\s*none;\s*color:\s*var\(--sw-text\);\s*font-weight:\s*600;/s)
+  expect(patternsCss).toMatch(/\.sw-tabs > button\[role="tab"\]\[aria-selected="true"\]::after\s*\{[^}]*bottom:\s*-1px;[^}]*height:\s*2px;[^}]*background:\s*var\(--primary,\s*var\(--sw-accent\)\);/s)
+  expect(patternsCss).toMatch(/\.sw-view-mode-toggle\s*\{[^}]*background:\s*var\(--sw-track,\s*var\(--sw-hover\)\);[^}]*box-shadow:\s*none;/s)
+  expect(patternsCss).not.toContain('inset 0 1px 2px')
+
+  // 3. controls.css: flat controls, preserved input borders, borderless secondary badge
+  expect(controlsCss).toMatch(/:is\(\[data-slot="input"\], \[data-slot="textarea"\], \[data-slot="button"\], \[data-slot="select-trigger"\]\)\s*\{[^}]*border:\s*1px solid var\(--sw-input\);[^}]*box-shadow:\s*none;/s)
+  expect(controlsCss).toMatch(/&\[data-variant="default"\]\s*\{\s*box-shadow:\s*none;\s*\}/)
+  expect(controlsCss).toMatch(/\[data-slot="badge"\]\[data-variant="secondary"\]\s*\{[^}]*border-color:\s*transparent;/s)
+
+  // 4. content.css & primitives.css: flat card, frameless table, frameless stat strip, L3 tooltip shadow, borderless chart empty
+  expect(contentCss).toMatch(/\.sw-card\s*\{[^}]*box-shadow:\s*var\(--shadow-card,\s*none\);/s)
+  expect(contentCss).toMatch(/\.sw-table-frame\s*\{\s*overflow-x:\s*auto;\s*border:\s*0;\s*border-radius:\s*0;\s*\}/)
+  expect(contentCss).toMatch(/\.sw-table-frame th\s*\{[^}]*color-mix\(in srgb, var\(--sw-text\) 2%, var\(--sw-surface\)\);/s)
+  expect(contentCss).toMatch(/\.sw-table-frame thead th\s*\{\s*border-bottom:\s*1px solid var\(--sw-border\);\s*\}/)
+  expect(contentCss).toMatch(/\.sw-table-frame tbody tr\s*\{\s*border-top:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);\s*\}/)
+  expect(contentCss).toMatch(/\.sw-table-frame tbody tr:last-child\s*\{\s*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);\s*\}/)
+  expect(contentCss).toMatch(/\.sw-stat-grid\s*\{[^}]*gap:\s*0;[^}]*padding-bottom:\s*12px;[^}]*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
+  expect(contentCss).toMatch(/\.sw-stat-grid > \.sw-stat-card\s*\{[^}]*border:\s*0;\s*border-radius:\s*0;\s*box-shadow:\s*none;\s*background:\s*transparent;[^}]*padding:\s*8px 16px;/s)
+  expect(primitivesCss).toMatch(/\.sw-stat-card:is\(\[data-active="true"\],\s*\[aria-pressed="true"\]\)\s*\{[^}]*box-shadow:\s*inset 0 2px 0 0 var\(--primary,\s*var\(--sw-accent\)\);/s)
+  expect(primitivesCss).toMatch(/\.sw-stat-card:is\(\[data-active="true"\],\s*\[aria-pressed="true"\]\)::after\s*\{[^}]*content:\s*"✓";/s)
+  expect(primitivesCss).toMatch(/\.sw-trend-chart-tooltip\s*\{[^}]*box-shadow:\s*var\(--sw-shadow-md\);/s)
+  expect(primitivesCss).toMatch(/\.sw-trend-chart-empty\s*\{[^}]*border:\s*0;/s)
+
+  // 5. interaction.css: soft borderless alerts, L3 floating layers preserved
+  expect(interactionCss).toMatch(/\[data-slot="alert"\]\s*\{[^}]*padding:\s*12px 14px;\s*border:\s*0;[^}]*background:\s*var\(--sw-hover\);/s)
+  expect(interactionCss).toMatch(/\[data-slot="alert"\]\[data-variant="destructive"\]\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--sw-danger\) 9%, transparent\);/s)
+  expect(interactionCss).toMatch(/\[data-slot="popover-content"\]\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md,\s*var\(--sw-shadow-sm\)\);/s)
+  expect(interactionCss).toMatch(/\.sw-modal\s*\{[^}]*border:\s*1px solid var\(--sw-border\);/s)
 })

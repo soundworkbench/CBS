@@ -25,10 +25,12 @@
   & [data-slot="skeleton"] { background: var(--sw-hover); min-height: 16px; margin-block: 8px; border-radius: 6px; }
   & [data-slot="empty-state"] { display: grid; justify-items: center; gap: 8px; }
   & [data-slot="alert"] {
-    display: grid; justify-items: start; gap: 8px; padding: 16px; border: 1px solid var(--sw-border);
-    color: var(--sw-text); background: var(--sw-surface); border-radius: 8px;
+    display: grid; justify-items: start; gap: 8px; padding: 12px 14px; border: 0;
+    color: var(--sw-text); background: var(--sw-hover); border-radius: 8px;
   }
-  & [data-slot="alert"][data-variant="destructive"] { color: var(--sw-danger); }
+  & [data-slot="alert"][data-variant="destructive"] {
+    color: var(--sw-danger); background: color-mix(in srgb, var(--sw-danger) 9%, transparent);
+  }
   & [data-slot="alert-title"] { font-weight: 600; }
   & .sw-overlay { position: fixed; inset: 0; z-index: 30; background: var(--sw-backdrop, color-mix(in srgb, var(--sw-text) 35%, transparent)); }
   & .sw-overlay:is(.sw-detail-drawer-overlay, :has(+ .sw-detail-drawer)) {
