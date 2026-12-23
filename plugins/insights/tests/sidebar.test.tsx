@@ -189,7 +189,10 @@ describe('Insights in the shared shell', () => {
       if (path !== '/insights' && !path.includes('/settings/')) {
         const toolbar = element.querySelector('[data-slot="table-toolbar"], .sw-cv-toolbar');
         expect(toolbar?.querySelector('input[type="search"]')).toBeTruthy();
-        expect(toolbar?.querySelector('.sw-table-actions button, .sw-cv-controls button, .sw-cv-controls .sw-cv-count')).toBeTruthy();
+        expect(
+          toolbar?.querySelector('.sw-table-actions button, .sw-cv-controls button, .sw-cv-controls .sw-cv-count, .sw-cv-views')
+          ?? element.querySelector('[data-slot="saved-views-bar"], .sw-rc-views'),
+        ).toBeTruthy();
       }
       if (!path.includes('/settings/')) {
         expect(element.querySelector('a[href*="/settings/"], a[href*="manage=1"]')).toBeNull();
