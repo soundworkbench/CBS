@@ -107,31 +107,32 @@ export const ALL_DOMAINS = [
     displayTitle: 'R&D Workspace',
     shortName: 'R&D',
     group: 'core-process',
-    basePath: '/rd',
+    basePath: '/plm',
+    legacyPaths: ['/rd', '/rd-workbench'],
     menus: [
       {
         key: 'rd-ipd',
         label: 'IPD Delivery',
-        path: '/rd/ipd',
+        path: '/plm/ipd',
         icon: 'ipd',
         group: 'Delivery',
         children: [
-          { key: 'rd-projects', label: 'Active Projects', path: '/rd/ipd/projects', badge: 4 },
-          { key: 'rd-reviews', label: 'Gate Reviews', path: '/rd/ipd/reviews' },
+          { key: 'rd-projects', label: 'Active Projects', path: '/plm/ipd/projects', badge: 4 },
+          { key: 'rd-reviews', label: 'Gate Reviews', path: '/plm/ipd/reviews' },
         ],
       },
       {
         key: 'rd-plm',
         label: 'PLM Library',
-        path: '/rd/plm',
+        path: '/plm/plm',
         icon: 'plm',
         group: 'Engineering',
         children: [
-          { key: 'rd-specs', label: 'Technical Specs', path: '/rd/plm/specs' },
-          { key: 'rd-bom', label: 'BOM Baselines', path: '/rd/plm/bom' },
+          { key: 'rd-specs', label: 'Technical Specs', path: '/plm/plm/specs' },
+          { key: 'rd-bom', label: 'BOM Baselines', path: '/plm/plm/bom' },
         ],
       },
-      { key: 'rd-quality', label: 'Quality Metrics', path: '/rd/quality', icon: 'quality' },
+      { key: 'rd-quality', label: 'Quality Metrics', path: '/plm/quality', icon: 'quality' },
     ],
   },
   {
@@ -168,7 +169,7 @@ export function buildBootstrapForProfile(profileKey, preferences = { defaultHome
     pending: {
       count: profileKey === 'admin' ? 2 : 1,
       items: [
-        { id: 'rev-1', label: 'Release readiness review', path: '/rd/ipd/reviews', count: 1 },
+        { id: 'rev-1', label: 'Release readiness review', path: '/plm/ipd/reviews', count: 1 },
         ...(profileKey === 'admin'
           ? [{ id: 'plan-1', label: 'Quarterly capacity check', path: '/planning/resources/capacity', count: 1 }]
           : []),

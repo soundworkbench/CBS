@@ -77,7 +77,7 @@ if (process.argv.includes('--guardrails-only')) {
   await verify();
 } else {
   const selected = new Set(buildScope());
-  if (selected.has('plugins/rd')) selected.add('plugins/workbench-shell');
+  if (selected.has('plugins/plm')) selected.add('plugins/workbench-shell');
   const args = [...selected].map(dir => '--workspace=' + dir);
   for (const command of ['typecheck', 'build', 'pack:tgz', 'test']) {
     execFileSync('npm', ['run', command, ...args], { cwd: root, stdio: 'inherit' });

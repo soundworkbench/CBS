@@ -30,8 +30,8 @@ export const SYNTHETIC_SPA_ACCOUNTS = {
     token: 'spa-token-rd-003',
     role: 'rd_lead',
     user: { id: 'spa-u-rd', nickname: 'Cara Engineer', username: 'cara.eng', roles: ['rd_lead'] },
-    defaultLandingPath: '/rd',
-    roleLandingPath: '/rd',
+    defaultLandingPath: '/plm',
+    roleLandingPath: '/plm',
     domainIds: ['rd', 'planning'],
   },
 };
@@ -79,10 +79,11 @@ const ALL_DOMAINS = [
     displayTitle: 'R&D Delivery',
     layoutMode: 'inset',
     group: 'core-process',
-    basePath: '/rd',
+    basePath: '/plm',
+    legacyPaths: ['/rd', '/rd-workbench'],
     menus: [
-      { key: 'flow', label: 'R&D Flow', path: '/rd' },
-      { key: 'plm', label: 'PLM Center', path: '/rd/plm' },
+      { key: 'flow', label: 'R&D Flow', path: '/plm' },
+      { key: 'plm', label: 'PLM Center', path: '/plm/plm' },
     ],
   },
   {

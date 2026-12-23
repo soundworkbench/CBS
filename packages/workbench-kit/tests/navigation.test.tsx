@@ -210,6 +210,20 @@ it('prefers /rd/biz/overview at the bare /rd root when registered and falls back
   expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/rd/ipd/projects')
 })
 
+it('highlights the same landing item at the bare /plm root', () => {
+  const plm = (item: (typeof items)[number]) => JSON.parse(JSON.stringify(item).replaceAll('/rd/', '/plm/')) as typeof item
+  const menus = items.map(plm)
+  const overview = {
+    key: 'biz', label: '经营', path: '/plm/biz',
+    children: [{ key: 'overview', label: '总览', path: '/plm/biz/overview' }],
+  }
+  const { rerender } = render(<WorkbenchSidebarNav items={[overview, ...menus]} location="/plm" label="Navigation" />)
+  expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/plm/biz/overview')
+
+  rerender(<WorkbenchSidebarNav items={menus} location="/plm" label="Navigation" />)
+  expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/plm/ipd/projects')
+})
+
 it('uses compact 28px sidebar menu buttons, tight submenu spacing, top breathing room, and preserves focus rings', () => {
   const css = readFileSync(join(__dirname, '../src/navigation.css'), 'utf8')
   const { container } = render(<>

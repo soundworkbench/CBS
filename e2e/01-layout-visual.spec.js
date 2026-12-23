@@ -6,7 +6,7 @@ test.describe('Layer 1.1: Layout, Theme Tokens, and Visual Baselines', () => {
     { path: '/hub', domain: 'hub', heading: 'Business Hub Overview' },
     { path: '/planning', domain: 'planning', heading: 'Strategy Planning Workspace' },
     { path: '/insights', domain: 'insights', heading: 'Market Insights Briefing' },
-    { path: '/rd', domain: 'rd', heading: 'R&D Delivery Workspace' },
+    { path: '/plm', domain: 'rd', heading: 'R&D Delivery Workspace' },
   ];
 
   test('enforces >= 80% full-width content, empty sidebar slot, zero bullets, and 0px overflow across all 4 workbenches', async ({ page }) => {
@@ -69,9 +69,9 @@ test.describe('Layer 1.1: Layout, Theme Tokens, and Visual Baselines', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.sw-user-menu')).toHaveCount(0);
 
-    // Navigate to /rd in dark mode and verify dark tokens + screenshot baseline
+    // Navigate to /plm in dark mode and verify dark tokens + screenshot baseline
     await page.locator('button.sw-team-switcher').click();
-    await page.locator('#sw-workbench-switcher a[href="/rd"]').click();
+    await page.locator('#sw-workbench-switcher a[href="/plm"]').click();
     await expect(page.locator('.sw-shell-root')).toHaveAttribute('data-sw-domain', 'rd');
 
     const darkProbe = await probeWorkbenchLayout(page, 0.8);

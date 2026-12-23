@@ -16,7 +16,7 @@ import { registerMcp } from './plugin';
 import { privateMcpCollections, syncMcpCollections, type McpDatabase } from './mcp-keys';
 import { Plugin } from '@nocobase/server';
 import { z } from 'zod';
-import { isBusinessDomain, shellOrganization } from '../shared/catalog';
+import { canonicalLocation, isBusinessDomain, shellOrganization } from '../shared/catalog';
 import { PENDING_TTL_MS, pendingScopeKey, summarizePendingItems } from '../shared/pending-dedupe';
 import { menuLinks, pathWithin, resolveDomainBlueprintMeta, shellPath, workbenchDomainSchema, type ShellBootstrap, type ShellPendingSummary, type ShellPreferences, type WorkbenchDomain,
   type WorkbenchMenu, type WorkbenchRegistration } from '../shared/registration';
@@ -207,9 +207,12 @@ export function resolvePreferences(
   const theme = PREF_FIELDS.shape.theme.safeParse(row?.theme).data ?? 'system';
   const paths = new Set(domains.flatMap((domain) => menuLinks(domain.menus).map(({ path }) => path)));
   const homes = new Set(domains.filter(isBusinessDomain).map(({ basePath }) => basePath));
+  // Saved paths can predate a workbench rename, such as /rd before /plm.
+  const current = (path: string) => canonicalLocation(path, domains);
+  const home = defaultHome && current(defaultHome);
   return {
-    favorites: [...new Set(favorites.filter((path) => paths.has(path)))],
-    defaultHome: defaultHome && homes.has(defaultHome) ? defaultHome : null,
+    favorites: [...new Set(favorites.map(current).filter((path) => paths.has(path)))],
+    defaultHome: home && homes.has(home) ? home : null,
     theme,
   };
 }
@@ -364,13 +367,13 @@ export class WorkbenchShellPlugin extends Plugin {
         if (!input.success) return ctx.throw(400, 'Invalid shell preferences');
         const { favorites, defaultHome, theme } = input.data;
         const scoped = resolvePreferences(input.data, domains);
-        if ((favorites && favorites.some((path) => !scoped.favorites.includes(path))) ||
+        if ((favorites && favorites.some((path) => !scoped.favorites.includes(canonicalLocation(path, domains)))) ||
           (defaultHome && !scoped.defaultHome)) ctx.throw(403, 'Workbench is unavailable');
         // Update only the supplied fields so concurrent requests for different settings preserve each other.
         await preferences.upsert({
           user_id: id,
           ...(favorites !== undefined ? { favorites: scoped.favorites } : {}),
-          ...(defaultHome !== undefined ? { defaultHome } : {}),
+          ...(defaultHome !== undefined ? { defaultHome: scoped.defaultHome } : {}),
           ...(theme !== undefined ? { theme } : {}),
         });
         return resolvePreferences(await preferences.findByPk(id, { raw: true }), domains);

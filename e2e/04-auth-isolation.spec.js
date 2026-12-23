@@ -6,13 +6,13 @@ test.describe('Layer 1.4: Role Permissions and Zero-Frame Account Switch Isolati
     await expect(page.locator('.sw-shell-root')).toHaveAttribute('data-sw-domain', 'hub');
     await expect(page.getByTestId('viewer-badge')).toContainText('Sam Chen');
 
-    // Open TeamSwitcher: only authorized domains (/hub, /rd) are shown
+    // Open TeamSwitcher: only authorized domains (/hub, /plm) are shown
     await page.locator('button.sw-team-switcher').click();
     const menu = page.locator('#sw-workbench-switcher');
     await expect(menu).toBeVisible();
 
     const hrefs = await menu.locator('a.sw-domain-link').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
-    expect(hrefs).toEqual(['/hub', '/rd']);
+    expect(hrefs).toEqual(['/hub', '/plm']);
     expect(hrefs).not.toContain('/planning');
     expect(hrefs).not.toContain('/insights');
     expect(hrefs).not.toContain('/platform');
@@ -74,7 +74,7 @@ test.describe('Layer 1.4: Role Permissions and Zero-Frame Account Switch Isolati
     const hrefs = await page
       .locator('#sw-workbench-switcher a.sw-domain-link')
       .evaluateAll((els) => els.map((e) => e.getAttribute('href')));
-    expect(hrefs).toEqual(['/hub', '/rd']);
+    expect(hrefs).toEqual(['/hub', '/plm']);
     await page.keyboard.press('Escape');
     await expect(page.locator('#sw-workbench-switcher')).toHaveCount(0);
 

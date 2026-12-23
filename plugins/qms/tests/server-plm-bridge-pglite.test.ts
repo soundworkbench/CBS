@@ -134,8 +134,14 @@ describe('QMS PLM bridge', () => {
     const app = { resourceManager: { getAction } } as unknown as ServerApplication;
     const dispatch = hostPlmBridge(app, outer)!;
     expect(await dispatch('qmsPartSafetyProfile', { sapCode: 'PART-A' })).toEqual({ isExProof: true });
-    expect(getAction).toHaveBeenCalledWith('rdWorkbench', 'qmsPartSafetyProfile');
+    expect(getAction).toHaveBeenCalledWith('plmWorkbench', 'qmsPartSafetyProfile');
     expect(mergeParams).toHaveBeenCalledWith({ sapCode: 'PART-A' });
+    // A host that still runs the previous PLM archive only defines the legacy resource.
+    const legacy = { resourceManager: { getAction, isDefined: (name: string) => name === 'rdWorkbench' } };
+    await hostPlmBridge(legacy as unknown as ServerApplication, outer)!('qmsPartSafetyProfile', { sapCode: 'PART-A' });
+    expect(getAction).toHaveBeenLastCalledWith('rdWorkbench', 'qmsPartSafetyProfile');
+    const missing = { resourceManager: { getAction, isDefined: () => false } };
+    expect(hostPlmBridge(missing as unknown as ServerApplication, outer)).toBeUndefined();
     expect(outer.status).toBe(0);
     expect(outer.body).toBeUndefined();
   }, 20_000);
@@ -449,9 +455,9 @@ describe('QMS PLM bridge', () => {
 
     const app = {
       resourceManager: {
-        isDefined: (name: string) => name === 'rdWorkbench',
+        isDefined: (name: string) => name === 'plmWorkbench',
         getAction: (resource: string, actionName: string) => {
-          if (resource !== 'rdWorkbench' || !(actionName in rdHandlers)) return undefined;
+          if (resource !== 'plmWorkbench' || !(actionName in rdHandlers)) return undefined;
           return {
             clone: () => {
               const cloned = {

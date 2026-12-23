@@ -6,7 +6,7 @@ Market Insights (`/insights`) presents daily intelligence briefings, market sign
 
 - `insights-briefings` opens `/insights` at full width with zero horizontal overflow.
 - `insights-intel-nav` expands `Intelligence` to access `Market Signals` and `Public Tenders` (with alert indicator).
-- `insights-switch-speed` switches from `/insights` to `/rd` or `/hub` via `TeamSwitcher` with zero loading screen and zero blank frames.
+- `insights-switch-speed` switches from `/insights` to `/plm` or `/hub` via `TeamSwitcher` with zero loading screen and zero blank frames.
 
 ## How to get to it (user POV)
 

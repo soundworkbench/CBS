@@ -160,9 +160,9 @@ export function WorkbenchSidebarNav({
     links.find((link) => link.path === location.split('#')[0]) ??
     links.find((link) => link.path === pathname) ??
     // The Product Workbench root lands on Overview when registered, falling back to Projects.
-    (pathname === '/rd' && !location.includes('#')
-      ? links.find((link) => link.path === '/rd/biz/overview') ??
-        links.find((link) => link.path === '/rd/ipd/projects')
+    ((pathname === '/plm' || pathname === '/rd') && !location.includes('#')
+      ? links.find((link) => link.path === pathname + '/biz/overview') ??
+        links.find((link) => link.path === pathname + '/ipd/projects')
       : undefined)
   const parent = items.find((item) => item.children?.some((link) => link === active))?.key
   const activeKey = active?.key

@@ -93,9 +93,9 @@ real-browser-cli snapshot --session "$SESSION" --out "/tmp/wb-proof/01-hub.aria.
 # Verify hard layout & speed invariants (>= 80% width, empty slot, zero bullets, 0px overflow)
 real-browser-cli assert-layout --session "$SESSION" --min-width-ratio 0.80
 
-# Open official TeamSwitcher and navigate to /rd
+# Open official TeamSwitcher and navigate to /plm
 real-browser-cli click --session "$SESSION" --selector "button.sw-team-switcher"
-real-browser-cli click --session "$SESSION" --selector '#sw-workbench-switcher a[href="/rd"]'
+real-browser-cli click --session "$SESSION" --selector '#sw-workbench-switcher a[href="/plm"]'
 real-browser-cli assert-text --session "$SESSION" --contains "R&D Delivery Workspace"
 
 # Capture 2x Retina visual proof
@@ -116,8 +116,8 @@ node "$WORKBENCH_QA_OPS_DIR/e2e-layout-gate.mjs" \
   --out-dir "/tmp/wb-proof/layer2-admin" \
   --account "qa_admin_nobase" \
   --password "<sanitized-qa-password>" \
-  --routes "/hub,/planning,/insights,/rd" \
-  --cold-route "/rd" \
+  --routes "/hub,/planning,/insights,/plm" \
+  --cold-route "/plm" \
   --min-width-ratio "0.80" \
   --cold-samples "100,500,3000" \
   --max-warm-reload-ms "4000" \

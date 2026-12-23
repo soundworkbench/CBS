@@ -56,11 +56,11 @@ test('full shards cover every workspace once, including future plugins and packa
   ]);
   const platform = ['plugins/auth-oidc', 'plugins/ontology-core', shell];
   assert.deepEqual(groups[1], [...buildTest(platform), ...runtime, guard]);
-  assert.deepEqual(groups[2], [...prepareShell, ...buildTest(['plugins/rd']), guard]);
+  assert.deepEqual(groups[2], [...prepareShell, ...buildTest(['plugins/plm']), guard]);
   const extra = readdirSync(new URL('../packages/', import.meta.url), { withFileTypes: true })
     .filter(entry => entry.isDirectory() && entry.name !== 'node_modules' && entry.name !== 'workbench-kit')
     .map(entry => 'packages/' + entry.name);
-  const remaining = [...extra, ...allPlugins.filter(dir => !platform.includes(dir) && dir !== 'plugins/rd')];
+  const remaining = [...extra, ...allPlugins.filter(dir => !platform.includes(dir) && dir !== 'plugins/plm')];
   assert.deepEqual(groups[3], [workspace('build', remaining), packInsights, workspace('test', remaining), web, guard]);
   for (const dir of ['plugins/planning', 'plugins/hub', 'plugins/insights', 'plugins/future', 'packages/new']) {
     assert.equal(shardFor(dir), 4);
@@ -89,20 +89,20 @@ test('shared paths, empty diffs and unknown workspaces restore the entire suite'
 });
 
 test('NUL-separated PR diff intersects each shard and skips empty work without running npm', () => {
-  const paths = ['plugins/auth-oidc/file\nname', 'plugins/auth-oidc/b', 'plugins/rd/file'];
+  const paths = ['plugins/auth-oidc/file\nname', 'plugins/auth-oidc/b', 'plugins/plm/file'];
   assert.deepEqual(unit(1, paths), {
     git: [['diff', '--name-only', '--no-renames', '-z', base, 'HEAD', '--']], commands: [],
   });
   assert.match(console.log.mock.calls[0].arguments.join(' '), /1\/4.*skip/);
   assert.deepEqual(unit(2, paths).commands, [...buildTest(['plugins/auth-oidc']), guard]);
-  assert.deepEqual(unit(3, paths).commands, [...prepareShell, ...buildTest(['plugins/rd']), guard]);
+  assert.deepEqual(unit(3, paths).commands, [...prepareShell, ...buildTest(['plugins/plm']), guard]);
   assert.deepEqual(unit(4, paths).commands, [web]);
   assert.deepEqual(unit(4, ['plugins/auth-oidc/a']).commands, []);
 });
 
 test('RD prepares a missing shell archive and reuses an existing one', () => {
   const rd = readDir => simulate(['unit-test', '--shard=3/4'], {}, [], readDir).commands;
-  const commands = [...buildTest(['plugins/rd']), guard];
+  const commands = [...buildTest(['plugins/plm']), guard];
   const missing = () => { throw Object.assign(new Error('missing directory'), { code: 'ENOENT' }); };
   assert.deepEqual(rd(missing), [...prepareShell, ...commands]);
   assert.deepEqual(rd(() => ['notes.txt']), [...prepareShell, ...commands]);
@@ -126,7 +126,7 @@ for (const path of ['src/shared/server-registry.ts', 'src/server/roles.ts', 'pac
     const business = ['plugins/crm', 'plugins/hub', 'plugins/insights', 'plugins/planning', 'plugins/qms'];
     assert.deepEqual(unit(1, files).commands, []);
     assert.deepEqual(unit(2, files).commands, [...buildTest(['plugins/ontology-core', shell]), ...runtime, guard]);
-    assert.deepEqual(unit(3, files).commands, [...prepareShell, ...buildTest(['plugins/rd']), guard]);
+    assert.deepEqual(unit(3, files).commands, [...prepareShell, ...buildTest(['plugins/plm']), guard]);
     assert.deepEqual(unit(4, files).commands, [
       workspace('build', business), packInsights, workspace('test', business), web, guard,
     ]);
@@ -150,8 +150,8 @@ test('shell changes exercise runtime and direct consumers, web-only changes run 
 });
 
 test('legacy commands retain local selection, plugin-only execution and typecheck flags', () => {
-  const local = simulate(['affected'], {}, ['plugins/rd/a']);
-  assert.deepEqual(local.commands, buildTest(['plugins/rd']));
+  const local = simulate(['affected'], {}, ['plugins/plm/a']);
+  assert.deepEqual(local.commands, buildTest(['plugins/plm']));
   assert.deepEqual(local.git[2], ['ls-files', '--others', '--exclude-standard', '-z']);
   assert.deepEqual(simulate(['unit-test'], pr).commands, [
     workspace('build', allPlugins), packShell, packInsights, workspace('test', allPlugins), ...runtime,

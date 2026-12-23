@@ -75,7 +75,7 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
     await expect(resourcesTrigger).toHaveAttribute('data-state', 'open');
 
     // 3. Direct deep-link to a nested child route auto-expands its parent on first paint
-    await page.goto('/rd/plm/specs', { waitUntil: 'networkidle' });
+    await page.goto('/plm/plm/specs', { waitUntil: 'networkidle' });
     const rdNav = page.locator('.sw-sidebar-nav');
     const plmTrigger = rdNav.getByRole('button', { name: 'PLM Library' });
     await expect(plmTrigger).toHaveAttribute('data-state', 'open');
@@ -142,7 +142,7 @@ test.describe('Layer 1.2: Unified Sidebar Navigation and Official TeamSwitcher',
     });
 
     expect(separatorOrder.sepIndex).toBeGreaterThan(0);
-    const rdIdx = separatorOrder.linkIndices.find((x) => x.href === '/rd')?.idx ?? -1;
+    const rdIdx = separatorOrder.linkIndices.find((x) => x.href === '/plm')?.idx ?? -1;
     const platformIdx = separatorOrder.linkIndices.find((x) => x.href === '/platform')?.idx ?? -1;
     expect(rdIdx).toBeGreaterThan(-1);
     expect(platformIdx).toBeGreaterThan(separatorOrder.sepIndex);

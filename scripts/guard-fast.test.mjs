@@ -6,7 +6,7 @@ import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { limits } from './plugin-archive.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
-const file = 'plugins/rd/src/Page.tsx';
+const file = 'plugins/plm/src/Page.tsx';
 const crmSchema = 'plugins/crm/src/server/collections.ts';
 
 test('current repository passes the guard with at most eight legacy tables and one Select stylesheet', () => {
@@ -14,7 +14,7 @@ test('current repository passes the guard with at most eight legacy tables and o
   assert.ok(tables.length <= 8);
   assert.equal(new Set(tables).size, tables.length);
   assert.ok(wheelBaseline.selectCss.length <= 1);
-  for (const path of wheelBaseline.selectCss) assert.equal(path, 'plugins/rd/src/client/styles/select.css');
+  for (const path of wheelBaseline.selectCss) assert.equal(path, 'plugins/plm/src/client/styles/select.css');
   assert.doesNotThrow(() => guard());
 });
 
@@ -36,13 +36,13 @@ for (const name of ['crm_audit_logs', 'crm_allowlist', 'crm_mcp_api_keys']) {
 }
 
 test('legacy table allowances apply only to their original file, name and declaration count', () => {
-  const owner = 'plugins/rd/src/server/access-control/collections.ts';
+  const owner = 'plugins/plm/src/server/access-control/collections.ts';
   const existing = "defineCollection({ name: 'rd_access_audit_logs' });";
   assert.deepEqual(checkSource(owner, existing), []);
   assert.deepEqual(checkSource(owner, ''), []);
   assert.match(checkSource(owner, existing.repeat(3))[0], /rd_access_audit_logs/);
   assert.match(checkSource(owner, "db.query('CREATE TABLE rd_extra_audit_logs (id int)')")[0], /rd_extra_audit_logs/);
-  for (const path of [crmSchema, 'plugins/rd/src/server/other.ts']) {
+  for (const path of [crmSchema, 'plugins/plm/src/server/other.ts']) {
     assert.match(checkSource(path, existing)[0], /rd_access_audit_logs/);
   }
 });
@@ -63,10 +63,10 @@ test('shared infrastructure, tests and references are outside the private table 
 
 test('private Select styles are restricted by filename and exact legacy path', () => {
   for (const path of ['plugins/crm/src/client/styles/select.css', 'plugins/crm/src/MultiSelect.module.css',
-    'plugins/rd/src/client/styles/custom-select.css', 'plugins/rd/src/other/select.css']) {
+    'plugins/plm/src/client/styles/custom-select.css', 'plugins/plm/src/other/select.css']) {
     assert.match(checkSource(path, '')[0], /@soundworkbench\/workbench-kit Select/);
   }
-  assert.deepEqual(checkSource('plugins/rd/src/client/styles/select.css', ''), []);
+  assert.deepEqual(checkSource('plugins/plm/src/client/styles/select.css', ''), []);
   assert.deepEqual(checkSource('plugins/crm/src/client/select/base.css', ''), []);
 });
 
@@ -116,12 +116,12 @@ test('legacy --cs-* token ratchet blocks zero-tolerance zones and any new or inc
     assert.deepEqual(checkSource(zeroFile, 'color: var(--cs-text);'), ['legacy-cs-token']);
     assert.deepEqual(checkSource(zeroFile, 'color: var(--foreground);'), []);
   }
-  assert.deepEqual(checkSource('plugins/rd/src/client/NewComponent.tsx', 'color: var(--cs-brand);'), ['legacy-cs-token']);
-  assert.deepEqual(checkSource('plugins/rd/src/client/styles/base.theme.ts', 'a { color: var(--cs-text); }', {
-    'plugins/rd/src/client/styles/base.theme.ts': 1,
+  assert.deepEqual(checkSource('plugins/plm/src/client/NewComponent.tsx', 'color: var(--cs-brand);'), ['legacy-cs-token']);
+  assert.deepEqual(checkSource('plugins/plm/src/client/styles/base.theme.ts', 'a { color: var(--cs-text); }', {
+    'plugins/plm/src/client/styles/base.theme.ts': 1,
   }), []);
-  assert.deepEqual(checkSource('plugins/rd/src/client/styles/base.theme.ts', 'a { color: var(--cs-text); border: 1px solid var(--cs-border); }', {
-    'plugins/rd/src/client/styles/base.theme.ts': 1,
+  assert.deepEqual(checkSource('plugins/plm/src/client/styles/base.theme.ts', 'a { color: var(--cs-text); border: 1px solid var(--cs-border); }', {
+    'plugins/plm/src/client/styles/base.theme.ts': 1,
   }), ['legacy-cs-token']);
   for (const baselined of Object.keys(csTokenBaseline)) {
     assert.equal(/^(?:packages\/workbench-kit|plugins\/workbench-shell|plugins\/hub|plugins\/insights|plugins\/planning)\//.test(baselined), false);
@@ -299,7 +299,7 @@ test('text, actions, icons and anything outside a cell pass the table pill rule'
 });
 
 test('the table pill baseline is exact per file and style, and can only shrink', () => {
-  const target = 'plugins/rd/src/client/Legacy.tsx';
+  const target = 'plugins/plm/src/client/Legacy.tsx';
   const [{ style }] = tableMicroPills(target, inCell(pill));
   const baseline = { tableMicroPill: { [target]: { [style]: 1 } } };
   const check = (source, path = target) => checkSource(path, source, csTokenBaseline, baseline).length;
@@ -308,7 +308,7 @@ test('the table pill baseline is exact per file and style, and can only shrink',
   assert.equal(check(''), 0);
   assert.equal(check(inCell(pill) + '\n' + inCell(pill)), 1, 'a second copy');
   assert.equal(check(inCell(pill.replace('4', '999'))), 1, 'another style in its place');
-  assert.equal(check(inCell(pill), 'plugins/rd/src/client/Other.tsx'), 1, 'another file');
+  assert.equal(check(inCell(pill), 'plugins/plm/src/client/Other.tsx'), 1, 'another file');
 
   const stale = source => staleTableMicroPills(() => source, baseline.tableMicroPill);
   assert.deepEqual(stale(inCell(pill)), []);
@@ -333,7 +333,7 @@ test('the table pill baseline is exact per file and style, and can only shrink',
 
   const files = Object.entries(uiGuardBaseline.tableMicroPill);
   assert.ok(files.length <= 9, 'tableMicroPill must not cover more than the 9 audited files');
-  assert.ok(files.every(([path]) => path.startsWith('plugins/rd/src/client/')));
+  assert.ok(files.every(([path]) => path.startsWith('plugins/plm/src/client/')));
   assert.ok(files.flatMap(([, styles]) => Object.values(styles)).reduce((sum, count) => sum + count, 0) <= 16,
     'tableMicroPill ratchet must not exceed 16');
 });
@@ -351,7 +351,7 @@ test('config declarations use the shell engine, including quoted DDL and indirec
   }
   assert.deepEqual(checkSource(crmSchema, "db.getCollection('wb_platform_configs'); // {name:'crm_config_store'}"), []);
   assert.deepEqual(checkSource('plugins/workbench-shell/src/schema.ts', "defineCollection({name:'wb_platform_configs'})"), []);
-  const owner = 'plugins/rd/src/server/admin-config/collections.ts';
+  const owner = 'plugins/plm/src/server/admin-config/collections.ts';
   assert.deepEqual(wheelBaseline.configTables, { [owner]: { rd_admin_configs: 1, rd_admin_config_snapshots: 1 } });
   for (const name of Object.keys(wheelBaseline.configTables[owner])) {
     const source = "const T = '" + name + "'; defineCollection({name:T});";

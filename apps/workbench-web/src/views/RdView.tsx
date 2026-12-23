@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
-import { RdWorkbenchApp, preloadRoute } from '../../../../plugins/rd/src/client/components/RdWorkbenchApp';
-import { createPrefetch } from '../../../../plugins/rd/src/client/api/prefetch';
-import { confirmedViewer } from '../../../../plugins/rd/src/client/viewer';
+import { RdWorkbenchApp, preloadRoute } from '../../../../plugins/plm/src/client/components/RdWorkbenchApp';
+import { createPrefetch } from '../../../../plugins/plm/src/client/api/prefetch';
+import { confirmedViewer } from '../../../../plugins/plm/src/client/viewer';
 import { workbenchRegistry } from '../../../../plugins/workbench-shell/src/shared/browser-registry';
-import { injectAllWorkbenchApiClients } from '../../../../plugins/rd/src/client/api/injectAllApiClients';
+import { injectAllWorkbenchApiClients } from '../../../../plugins/plm/src/client/api/injectAllApiClients';
 import { useAPIClient, type APIClient } from '../nocobase-compat';
 import { getPrefetchIntent } from '../view-prefetch';
 import { useViewAdapter } from './useViewAdapter';
