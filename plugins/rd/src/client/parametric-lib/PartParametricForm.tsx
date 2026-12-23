@@ -401,7 +401,9 @@ export const PartParametricForm: React.FC<PartParametricFormProps> = ({
       >
         <div>
           <label htmlFor="parametric-category-select" style={LABEL_STYLE}>
-            参数分类模板（20 类）
+            {typeof tree?.total_categories === 'number'
+              ? `参数分类模板（${tree.total_categories} 类）`
+              : '参数分类模板'}
           </label>
           <RdSelect
             id="parametric-category-select"
