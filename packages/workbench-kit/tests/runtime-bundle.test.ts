@@ -88,3 +88,19 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
     'records.css', 'collection-view.css',
   ]))
 })
+
+it('leaves feeds and picture cards out of the shell until they get a provider of their own', async () => {
+  const own = ['media.ts', 'media-primitives.tsx', 'feed-stream.tsx', 'media-cards.tsx', 'quick-filter-strip.tsx', 'use-card-open.ts']
+  async function inputs(contents: string) {
+    const result = await build({
+      stdin: { resolveDir: resolve(__dirname, '../src'), contents },
+      bundle: true, write: false, metafile: true, packages: 'external', format: 'esm',
+    })
+    return Object.keys(Object.values(result.metafile.outputs)[0]!.inputs).map(path => basename(path)).filter(name => own.includes(name))
+  }
+  expect(await inputs("export { Button } from './index'; export { sharedRuntime } from './runtime'")).toEqual([])
+  expect(await inputs("export { FeedStream, FeedCard } from './media'")).toEqual(expect.arrayContaining(['feed-stream.tsx']))
+  for (const file of ['../src/patterns.css', '../src/records.css', '../../../plugins/workbench-shell/src/client/styles.css']) {
+    expect(readFileSync(resolve(__dirname, file), 'utf8'), file).not.toContain('media-feed.css')
+  }
+})

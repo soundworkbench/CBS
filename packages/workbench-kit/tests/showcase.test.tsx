@@ -38,6 +38,8 @@ it('renders the lazy entry and every component without errors', async () => {
   expect(screen.queryByRole('button', { name: /BOM|产品目录/ })).toBeNull()
   go('目录集合')
   expect(screen.getByRole('tree', { name: '分类目录' })).toBeTruthy()
+  go('信息流与卡片')
+  expect(screen.getByRole('region', { name: '行业动态' })).toBeTruthy()
   go('层级树表')
   expect(screen.getByRole('treegrid', { name: '层级物料' })).toBeTruthy()
   expect(screen.getByRole('searchbox', { name: '搜索物料' })).toBeTruthy()
