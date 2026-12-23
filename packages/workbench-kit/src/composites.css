@@ -22,8 +22,8 @@
     min-width: 0;
     padding: var(--sw-page-pad-y, 20px) var(--sw-page-pad-x, 24px);
     color: var(--foreground, var(--sw-text));
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 13px;
+    line-height: 18px;
   }
   & :is(.sw-page, .sw-data-card) * {
     box-sizing: border-box;
@@ -75,7 +75,7 @@
     gap: 12px;
   }
   & .sw-data-card-title {
-    font-size: 15px;
+    font-size: 14px;
     line-height: 20px;
     font-weight: 600;
     color: var(--card-foreground, var(--sw-text));
@@ -308,14 +308,14 @@
     gap: 6px;
     flex: none;
     width: 100%;
-    padding: 20px;
+    padding: 14px 16px;
     border-bottom: 1px solid var(--border, var(--sw-border));
   }
   & .sw-detail-drawer-title {
     margin: 0;
     width: 100%;
-    font-size: 18px;
-    line-height: 26px;
+    font-size: 14px;
+    line-height: 20px;
     font-weight: 600;
     color: var(--foreground, var(--sw-text));
     overflow-wrap: anywhere;
@@ -333,7 +333,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 16px 20px;
+    padding: 16px;
   }
   & .sw-detail-drawer-footer {
     display: flex;
@@ -342,7 +342,7 @@
     justify-content: flex-end;
     gap: 8px;
     flex: none;
-    padding: 12px 20px;
+    padding: 12px 16px;
     border-top: 1px solid var(--border, var(--sw-border));
     background: var(--card, var(--sw-surface));
   }
@@ -381,7 +381,7 @@
     align-items: center;
     gap: 4px;
     font-size: 13px;
-    line-height: 20px;
+    line-height: 18px;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -838,8 +838,8 @@
     caret-color: var(--sw-accent);
     color: var(--sw-text);
     font: inherit;
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 13px;
+    line-height: 18px;
     resize: vertical;
   }
   & .sw-mention-textarea::placeholder { color: var(--sw-muted-text); opacity: 1; }
@@ -1083,8 +1083,8 @@
     color: var(--sw-text);
   }
   & .sw-comment-content {
-    font-size: 14px;
-    line-height: 22px;
+    font-size: 13px;
+    line-height: 18px;
     white-space: pre-wrap;
     color: var(--sw-text);
   }
@@ -1179,8 +1179,8 @@
     overflow-wrap: anywhere;
   }
   & .sw-activity-title {
-    font-size: 14px;
-    line-height: 20px;
+    font-size: 13px;
+    line-height: 18px;
     color: var(--foreground, var(--sw-text));
   }
   & .sw-activity-description {
@@ -1203,7 +1203,7 @@
     border-radius: 999px;
     background: var(--muted, var(--sw-hover));
     font-size: 12px;
-    line-height: 18px;
+    line-height: 16px;
     color: var(--foreground, var(--sw-text));
   }
   & .sw-activity-diff-field {
@@ -1357,8 +1357,8 @@
 .sw-confirm-danger-description {
   margin-block-start: 10px;
   color: var(--sw-muted-text);
-  font-size: 14px;
-  line-height: 21px;
+  font-size: 13px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
 .sw-confirm-danger-dialog .sw-confirm-danger-title {
@@ -1366,8 +1366,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 16px;
-  line-height: 22px;
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 600;
 }
 .sw-confirm-danger-icon, .sw-confirm-danger-impact {
@@ -1641,8 +1641,8 @@
 }
 .sw-visual-card-kind-tag {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 12px;
+  line-height: 16px;
   letter-spacing: 0.04em;
   color: var(--sw-muted-text);
 }

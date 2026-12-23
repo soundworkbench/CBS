@@ -1,27 +1,27 @@
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="sm"] {
-  height: 32px;
-  padding-inline: 12px;
+  height: 28px;
+  padding-inline: 10px;
   font-size: 12px;
   line-height: 16px;
   gap: 6px;
 }
 
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="lg"] {
-  height: 40px;
-  padding-inline: 24px;
+  height: 36px;
+  padding-inline: 20px;
   font-size: 14px;
   line-height: 20px;
 }
 
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="icon"] {
-  height: 36px;
-  width: 36px;
+  height: 32px;
+  width: 32px;
   padding: 0;
 }
 
 :where(.sw-shell-root, .sw-workbench-root, .cry-ont-root, .sw-bootstrap) [data-slot="button"][data-size="icon-sm"] {
-  height: 32px;
-  width: 32px;
+  height: 28px;
+  width: 28px;
   padding: 0;
 }
 

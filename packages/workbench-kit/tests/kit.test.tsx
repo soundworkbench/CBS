@@ -238,11 +238,11 @@ it('renders standardized WorkbenchPageHeader and WorkbenchDataTableToolbar with 
 
 it('supports official Button 5-step sizes, 6 semantic variants, and unified rounded-md micro-Badge', () => {
   const sizes = [
-    ['sm', 'h-8'],
-    ['default', 'h-9'],
-    ['lg', 'h-10'],
-    ['icon', 'size-9'],
-    ['icon-sm', 'size-8'],
+    ['sm', 'h-7'],
+    ['default', 'h-8'],
+    ['lg', 'h-9'],
+    ['icon', 'size-8'],
+    ['icon-sm', 'size-7'],
   ] as const
   const variants = ['default', 'secondary', 'outline', 'ghost', 'destructive', 'link'] as const
 
