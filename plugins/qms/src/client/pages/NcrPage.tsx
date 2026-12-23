@@ -9,10 +9,15 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
+import {
   Alert,
   AlertDescription,
   AlertTitle,
-  BatchActionBar,
   Button,
   Checkbox,
   ConfirmDangerDialog,
@@ -24,16 +29,12 @@ import {
   StatusPill,
   Switch,
   Textarea,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
   WorkbenchEmpty,
   WorkbenchError,
   WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
-  WorkbenchPagination,
   type ChoiceOption,
-  type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   DEFAULT_QMS_ROLE_LABEL,
@@ -205,14 +206,25 @@ function toFormState(row: QmsNcrRecord): NcrFormState {
   };
 }
 
-const STATUS_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部状态' },
-  ...QMS_NCR_STATUSES.map((s) => ({ value: s, label: QMS_NCR_STATUS_LABELS[s] })),
-];
-
-const STAGE_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部来源环节' },
-  ...QMS_NCR_SOURCE_STAGES.map((s) => ({ value: s, label: QMS_NCR_SOURCE_LABELS[s] })),
+const NCR_FILTERS: readonly CollectionFilterDef<QmsNcrRecord>[] = [
+  {
+    key: 'status',
+    label: '状态',
+    pinned: true,
+    options: QMS_NCR_STATUSES.map((s) => ({ value: s, label: QMS_NCR_STATUS_LABELS[s] })),
+  },
+  {
+    key: 'sourceStage',
+    label: '不合格来源',
+    pinned: true,
+    options: QMS_NCR_SOURCE_STAGES.map((s) => ({ value: s, label: QMS_NCR_SOURCE_LABELS[s] })),
+  },
+  {
+    key: 'explosionProof',
+    label: '防爆关键件',
+    pinned: true,
+    options: [{ value: '1', label: '仅防爆件' }],
+  },
 ];
 
 const STAGE_FORM_OPTIONS: readonly ChoiceOption<QmsNcrSourceStage>[] = QMS_NCR_SOURCE_STAGES.map((s) => ({
@@ -367,7 +379,7 @@ function parseNcrInitialUrlParams(): {
   const status = (QMS_NCR_STATUSES as readonly string[]).includes(rawStatus) ? rawStatus : '';
   const rawStage = (sp.get('sourceStage') ?? '').trim();
   const sourceStage = (QMS_NCR_SOURCE_STAGES as readonly string[]).includes(rawStage) ? rawStage : '';
-  const exRaw = sp.get('explosionProof');
+  const exRaw = sp.get('explosionProof') ?? sp.get('exProof');
   const explosionProof = exRaw === 'true' || exRaw === '1';
   const rawPage = Number(sp.get('page') ?? 1);
   const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.trunc(rawPage) : 1;
@@ -410,7 +422,7 @@ export function NcrPage({
   const [pageSize] = useState(initialUrlParams.pageSize);
   const isFirstUrlSyncRef = useRef(true);
 
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // Right-side DetailDrawer (view | create | edit) vs full-screen detail view
   const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create' | 'edit'>(
@@ -474,6 +486,7 @@ export function NcrPage({
     else sp.delete('sourceStage');
     if (explosionOnly) sp.set('explosionProof', '1');
     else sp.delete('explosionProof');
+    sp.delete('exProof');
     if (page > 1) sp.set('page', String(page));
     else sp.delete('page');
     if (pageSize !== 50) sp.set('pageSize', String(pageSize));
@@ -968,76 +981,54 @@ export function NcrPage({
     }
   };
 
-  const toggleSelectRow = (id: number, checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
+  const filterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (statusFilter) next.status = [statusFilter];
+    if (stageFilter) next.sourceStage = [stageFilter];
+    if (explosionOnly) next.explosionProof = ['1'];
+    return next;
+  }, [statusFilter, stageFilter, explosionOnly]);
 
-  const handleTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    if (
-      target.closest(
-        'thead, a, button, input, [role="checkbox"], [data-slot="checkbox-trigger"], [data-slot="entity-link"]',
-      )
-    ) {
-      return;
-    }
-    const tr = target.closest('tbody tr');
-    if (!tr) return;
-    const marker = tr.querySelector<HTMLElement>('[data-ncr-row-id]');
-    if (!marker) return;
-    const id = Number(marker.getAttribute('data-ncr-row-id'));
-    const found = rows.find((r) => r.id === id);
-    if (found) openDrawerForRow(found);
-  };
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    const nextStatus = next.status?.slice(-1)[0] ?? '';
+    const nextStage = next.sourceStage?.slice(-1)[0] ?? '';
+    const nextEx = Boolean(next.explosionProof?.length);
+    setStatusFilter((QMS_NCR_STATUSES as readonly string[]).includes(nextStatus) ? nextStatus : '');
+    setStageFilter((QMS_NCR_SOURCE_STAGES as readonly string[]).includes(nextStage) ? nextStage : '');
+    setExplosionOnly(nextEx);
+    setPage(1);
+  }, []);
 
-  const columns = useMemo<WorkbenchColumn<QmsNcrRecord>[]>(
+  const handleClearAllFilters = useCallback(() => {
+    setSearch('');
+    setStatusFilter('');
+    setStageFilter('');
+    setExplosionOnly(false);
+    setPage(1);
+  }, []);
+
+  const columns = useMemo<CollectionColumnOption<QmsNcrRecord>[]>(
     () => [
       {
-        key: 'select',
-        header: '选择',
-        sortable: false,
-        cell: (row) => (
-          <Checkbox
-            aria-label={`选择 ${row.ncrCode}`}
-            checked={selectedIds.has(row.id)}
-            onCheckedChange={(checked) => toggleSelectRow(row.id, checked === true)}
-          />
-        ),
-      },
-      {
         key: 'ncrCode',
-        header: '不合格品单号',
-        sortable: true,
-        cell: (row) => (
-          <div className="qms-code-cell whitespace-nowrap" data-ncr-row-id={row.id}>
-            <EntityLink
-              href={`${QMS_ROUTES.ncr}?full=${row.id}`}
-              onClick={(event) => {
-                event.preventDefault();
-                openFullDetail(row.id);
-              }}
-            >
-              <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.ncrCode}</span>
-            </EntityLink>
+        label: '不合格品单号',
+        primary: true,
+        render: (row) => (
+          <span className="qms-code-cell whitespace-nowrap">
+            <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.ncrCode}</span>
             {row.isExplosionProof && <StatusPill tone="danger">防爆件</StatusPill>}
-          </div>
+          </span>
         ),
       },
       {
         key: 'title',
-        header: '异常标题',
-        cell: (row) => <span>{row.title}</span>,
+        label: '异常标题',
+        render: (row) => <span>{row.title}</span>,
       },
       {
         key: 'partCode',
-        header: '物料编码 / 批次',
-        cell: (row) => (
+        label: '物料编码 / 批次',
+        render: (row) => (
           <div>
             <div className="qms-code-mono whitespace-nowrap qms-nowrap">{row.partCode}</div>
             <div className="qms-muted-text">
@@ -1049,21 +1040,21 @@ export function NcrPage({
       },
       {
         key: 'sourceStage',
-        header: '来源环节',
-        cell: (row) => QMS_NCR_SOURCE_LABELS[row.sourceStage],
+        label: '来源环节',
+        render: (row) => QMS_NCR_SOURCE_LABELS[row.sourceStage],
       },
       {
         key: 'defectQty',
-        header: <span className="qms-col-numeric text-right tabular-nums">不良数</span>,
-        sortable: true,
-        cell: (row) => (
+        label: '不良数',
+        align: 'right',
+        render: (row) => (
           <span className="qms-col-numeric qms-code-mono text-right tabular-nums">{row.defectQty}</span>
         ),
       },
       {
         key: 'status',
-        header: '状态',
-        cell: (row) => (
+        label: '状态',
+        render: (row) => (
           <StatusPill tone={ncrStatusTone(row.status)}>
             {QMS_NCR_STATUS_LABELS[row.status]}
           </StatusPill>
@@ -1071,8 +1062,8 @@ export function NcrPage({
       },
       {
         key: 'linkedCapaCode',
-        header: '关联 CAPA',
-        cell: (row) =>
+        label: '关联 CAPA',
+        render: (row) =>
           row.linkedCapaCode ? (
             <EntityLink
               href={`${QMS_ROUTES.capa}?detail=${row.linkedCapaId}`}
@@ -1089,8 +1080,25 @@ export function NcrPage({
             <span className="qms-muted-text whitespace-nowrap qms-nowrap">未升级</span>
           ),
       },
+      {
+        key: 'fullDetail',
+        label: '详情',
+        align: 'right',
+        render: (row) => (
+          <EntityLink
+            href={`${QMS_ROUTES.ncr}?full=${row.id}`}
+            aria-label={`完整详情 ${row.ncrCode}`}
+            onClick={(event) => {
+              event.preventDefault();
+              openFullDetail(row.id);
+            }}
+          >
+            完整详情
+          </EntityLink>
+        ),
+      },
     ],
-    [selectedIds, openFullDetail, onNavigate],
+    [openFullDetail, onNavigate],
   );
 
   const matchedDetail =
@@ -1553,9 +1561,6 @@ export function NcrPage({
     );
   }
 
-  const hasActiveFilters = Boolean(search.trim() || statusFilter || stageFilter || explosionOnly);
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
-
   return (
     <WorkbenchPage as="main">
       <WorkbenchPageHeader
@@ -1577,101 +1582,45 @@ export function NcrPage({
         </Alert>
       )}
 
-      {error && !rows.length ? (
-        <WorkbenchError message={error} retryLabel="重新加载" onRetry={() => void loadList()} />
-      ) : (
-        <div className="qms-table-shell" onClick={handleTableClick}>
-          <WorkbenchDataTable
-            label="不合格品处置台账"
-            rows={rows}
-            columns={columns}
-            rowKey={(row) => row.id}
-            selected={(row) => selectedIds.has(row.id) || (drawerMode === 'view' && activeId === row.id)}
-            loading={loading}
-            error={error}
-            onRetry={() => void loadList()}
-            empty="当前筛选条件下暂无不合格品记录"
-            pagination={
-              <WorkbenchPagination
-                label="不合格品台账分页"
-                previous="上一页"
-                next="下一页"
-                offset={(page - 1) * pageSize}
-                nextOffset={page * pageSize < total ? page * pageSize : null}
-                pageSize={pageSize}
-                total={total}
-                totalPages={totalPages}
-                onChange={(nextOffset) => setPage(Math.floor(nextOffset / pageSize) + 1)}
-              />
-            }
-            toolbar={
-              <WorkbenchDataTableToolbar
-                search={{
-                  'aria-label': '搜索单号、物料编码或标题',
-                  placeholder: '搜索单号、物料编码、批次或标题…',
-                  value: search,
-                  onChange: (e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  },
-                }}
-                filters={
-                  <>
-                    <Select
-                      label="状态筛选"
-                      value={statusFilter}
-                      options={STATUS_FILTER_OPTIONS}
-                      onValueChange={(val) => {
-                        setStatusFilter(val);
-                        setPage(1);
-                      }}
-                    />
-                    <Select
-                      label="来源环节"
-                      value={stageFilter}
-                      options={STAGE_FILTER_OPTIONS}
-                      onValueChange={(val) => {
-                        setStageFilter(val);
-                        setPage(1);
-                      }}
-                    />
-                    <Label className="qms-inline-row">
-                      <Switch
-                        aria-label="仅看防爆安全件"
-                        checked={explosionOnly}
-                        onCheckedChange={(checked) => {
-                          setExplosionOnly(checked);
-                          setPage(1);
-                        }}
-                      />
-                      <span>仅看防爆件</span>
-                    </Label>
-                  </>
-                }
-                hasActiveFilters={hasActiveFilters}
-                onReset={() => {
-                  setSearch('');
-                  setStatusFilter('');
-                  setStageFilter('');
-                  setExplosionOnly(false);
-                  setPage(1);
-                }}
-                summary={`共 ${total} 条不合格品记录`}
-              />
-            }
-          />
-        </div>
-      )}
-
-      <BatchActionBar
-        selectedCount={selectedIds.size}
-        onClear={() => setSelectedIds(new Set())}
-        drawerOpen={drawerMode !== 'closed'}
-        actions={
+      <CollectionView<QmsNcrRecord>
+        label="不合格品处置台账"
+        items={rows}
+        getItemId={(row) => String(row.id)}
+        manual
+        totalCount={total}
+        pageSize={pageSize}
+        offset={(page - 1) * pageSize}
+        onPageChange={(nextOffset) => setPage(Math.floor(nextOffset / pageSize) + 1)}
+        searchable
+        search={search}
+        searchPlaceholder="搜索单号、物料编码、批次或标题…"
+        onSearchChange={(value) => {
+          setSearch(value);
+          setPage(1);
+        }}
+        filters={NCR_FILTERS}
+        filterValues={filterValues}
+        onFilterValuesChange={handleFilterValuesChange}
+        onClearAllFilters={handleClearAllFilters}
+        columns={columns}
+        loading={loading}
+        loadingMessage="正在加载不合格品台账…"
+        error={error || undefined}
+        onRetry={() => void loadList()}
+        emptyTitle="当前筛选条件下暂无不合格品记录"
+        selectedIds={selectedIds}
+        onSelectedIdsChange={(ids) => setSelectedIds([...ids])}
+        bulkActions={(selectedRows) => (
           <span className="qms-muted-text">
-            已勾选 {selectedIds.size} 条不合格品记录
+            已勾选 {selectedRows.length} 条不合格品记录
           </span>
-        }
+        )}
+        activeId={drawerMode === 'view' && activeId !== null ? String(activeId) : null}
+        onActiveIdChange={(id) => {
+          if (!id) return;
+          const found = rows.find((r) => String(r.id) === id);
+          if (found) openDrawerForRow(found);
+        }}
       />
 
       <DetailDrawer
