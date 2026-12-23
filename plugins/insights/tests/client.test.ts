@@ -32,6 +32,38 @@ describe('ADR-0002 client', () => {
     expect(declarations(hovered + ' > small')).toContain('color: inherit;');
   });
 
+  it('aligns comparison table typography and avoids anywhere word-splitting on lists and product names', () => {
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]+)\}/g)];
+    const declarations = (selector: string) => rules.filter(([, selectors]) =>
+      selectors.split(',').some((part) => part.trim() === selector)).map(([, , styles]) => styles).join('\n');
+
+    const compareMeta = declarations('.cry-ins-root .cry-ins-compare-meta');
+    expect(compareMeta).toContain('font-size: 13px;');
+    expect(compareMeta).not.toContain('font-size: 12px;');
+
+    const compareSources = declarations('.cry-ins-root .cry-ins-compare-sources a');
+    expect(compareSources).toContain('font-size: 14px;');
+    expect(compareSources).toContain('line-height: 20px;');
+    expect(compareSources).not.toContain('font-size: 12px;');
+
+    const listStrong = declarations('.cry-ins-root .cry-ins-list strong');
+    expect(listStrong).not.toContain('overflow-wrap: anywhere');
+    expect(listStrong).toContain('overflow-wrap: break-word;');
+    expect(listStrong).toContain('word-break: normal;');
+    expect(listStrong).toContain('min-width: 0;');
+
+    const listRow = declarations('.cry-ins-root .cry-ins-list .cry-ins-interactive-row');
+    expect(listRow).toContain('grid-template-columns: minmax(0, 1fr);');
+    expect(listRow).toContain('min-width: 0;');
+
+    const productName = declarations('.cry-ins-root .cry-ins-product-name');
+    expect(productName).not.toContain('overflow-wrap: anywhere');
+    expect(productName).toContain('overflow-wrap: break-word;');
+    expect(productName).toContain('word-break: normal;');
+    expect(productName).toContain('grid-template-columns: minmax(0, 1fr);');
+    expect(productName).toContain('min-width: 0;');
+  });
+
   it('keeps shell geometry and uses shared semantic tokens for workbench cards', () => {
     expect(css).not.toMatch(/cry-ins-(sidebar|inset-nav|segment-indicator)/);
     expect(css).toMatch(/sw-stat-grid[^{}]*\{[^}]*repeat\(4, minmax\(0, 1fr\)\)/);

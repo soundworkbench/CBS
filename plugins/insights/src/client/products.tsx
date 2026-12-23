@@ -545,7 +545,7 @@ export function Products({ params }: { params: URLSearchParams }) {
             header: '参数',
             cell: (entry) => <>
               {entry.label}
-              {entry.notes.length > 0 && <small className="cry-ins-compare-meta">{entry.notes.join(' · ')}</small>}
+              {entry.notes.length > 0 && <span className="cry-ins-compare-meta">{entry.notes.join(' · ')}</span>}
             </>,
           },
           ...comparison.value.items.map((row, index) => ({
