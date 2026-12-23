@@ -263,6 +263,8 @@ describe('PlmCategoryConfigPanel in ConfigCenter', () => {
 
     // Soft-disable existing resistance template
     const tplSection = screen.getByLabelText('参数模板配置');
+    expect(within(tplSection).getByRole('columnheader', { name: '单位' })).toBeTruthy();
+    expect(within(tplSection).getByRole('columnheader', { name: '选项' })).toBeTruthy();
     fireEvent.click(within(tplSection).getByRole('button', { name: '停用' }));
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith(

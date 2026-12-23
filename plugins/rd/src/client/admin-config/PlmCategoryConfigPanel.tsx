@@ -1310,7 +1310,8 @@ export function PlmCategoryConfigPanel() {
                           <TableHead className="p-2 font-medium">参数键</TableHead>
                           <TableHead className="p-2 font-medium">名称</TableHead>
                           <TableHead className="p-2 font-medium">类型</TableHead>
-                          <TableHead className="p-2 font-medium">单位 / 选项</TableHead>
+                          <TableHead className="p-2 font-medium">单位</TableHead>
+                          <TableHead className="p-2 font-medium">选项</TableHead>
                           <TableHead className="p-2 font-medium">必填</TableHead>
                           <TableHead className="p-2 font-medium">状态</TableHead>
                           <TableHead className="p-2 font-medium">操作</TableHead>
@@ -1319,16 +1320,16 @@ export function PlmCategoryConfigPanel() {
                       <TableBody>
                         {selectedTemplates.map((tpl) => {
                           const enabled = tpl.is_enabled !== false;
-                          const unitOrEnum =
-                            tpl.data_type === 'enum'
-                              ? (tpl.enum_options_json ?? []).join(', ') || '—'
-                              : tpl.base_unit || (tpl.display_units_json ?? []).join(', ') || '—';
+                          const unitText =
+                            tpl.base_unit || (tpl.display_units_json ?? []).join(', ') || '—';
+                          const optionsText = (tpl.enum_options_json ?? []).join(', ') || '—';
                           return (
                             <TableRow key={tpl.param_key} className="border-t border-border">
                               <TableCell className="p-2 font-mono text-xs">{tpl.param_key}</TableCell>
                               <TableCell className="p-2">{tpl.param_label}</TableCell>
                               <TableCell className="p-2">{DATA_TYPE_LABELS[tpl.data_type]}</TableCell>
-                              <TableCell className="p-2 text-muted-foreground">{unitOrEnum}</TableCell>
+                              <TableCell className="p-2 text-muted-foreground">{unitText}</TableCell>
+                              <TableCell className="p-2 text-muted-foreground">{optionsText}</TableCell>
                               <TableCell className="p-2">{tpl.is_required ? '是' : '否'}</TableCell>
                               <TableCell className="p-2">
                                 <StatusPill tone={enabled ? 'ok' : 'quiet'}>
