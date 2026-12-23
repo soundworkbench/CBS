@@ -85,50 +85,92 @@ export const PLANNING_LIVE_HISTORY = [
   },
 ] as const;
 
-const PROJECTS_BATCH3A_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 项目清单（2 项 UI + 12 项 MCP PASS；projects-check 与 projects-mcp-ipd_project_update 保持 L1）
-  'projects-views': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：清单、看板与甘特图切换进出项目详情保留原视图与筛选条件。',
-  'projects-weekly': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：跨年周与历史周报快照按项目只读回看展示准确。',
-  'projects-mcp-ipd_projects_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_projects_list 按阶段与当前成员范围准确返回可见项目。',
-  'projects-mcp-ipd_project_detail': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_detail 返回完整节点、交付物及锁版本且隔离无权项目。',
-  'projects-mcp-ipd_node_update': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_update 乐观锁、幂等重放与写权限校验生效。',
-  'projects-mcp-ipd_deliverables_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_deliverables_list 按项目和节点返回交付件并隔离不可见文档。',
-  'projects-mcp-ipd_deliverable_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_deliverable_upsert 交付件写入、事件同步及冲突拦截生效。',
-  'projects-mcp-ipd_project_context_get': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_context_get 按项目与槽位读取定稿基线且跨项目隔离。',
-  'projects-mcp-ipd_project_context_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_context_upsert 按槽位递增版本并拦截过期覆盖。',
-  'projects-mcp-ipd_node_skills_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_skills_list 按流程模板与技能类型准确筛选共用节点技能。',
-  'projects-mcp-ipd_node_skill_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_skill_upsert 治理写权限校验生效并拒绝普通成员越权写入。',
-  'projects-mcp-ipd_node_task_pack_get': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_task_pack_get 汇总当前节点基线、评审要素、技能与交付件无串扰。',
-  'projects-mcp-ipd_events_poll': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_events_poll 按游标顺序返回可见未确认事件。',
-  'projects-mcp-ipd_event_ack': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_event_ack 确认事件消费记录幂等且阻断越权确认。',
-
-  // 研发任务（5 项 UI + 4 项 MCP PASS；tasks-readonly 与 tasks-mcp-ipd_task_update 保持 L1）
-  'tasks-cycle': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：并发互设父任务防环校验生效且祖先链无循环。',
-  'tasks-unscheduled': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：缺日期任务保留待排期标记且不自动补填当天日期。',
-  'tasks-tree': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：WBS 任务树层级展开、深度与子项汇总展示正常。',
-  'tasks-check': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：父任务范围校验拦截跨项目父子挂接。',
-  'tasks-gantt': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：项目排期甘特图按阶段分组折叠与无日期标识展示正常。',
-  'tasks-mcp-ipd_tasks_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_tasks_list 按项目、阶段与优先级返回任务树且隔离跨项目子项。',
-  'tasks-mcp-ipd_task_create': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_task_create 同项目子任务创建正常并拒绝跨项目父任务挂接。',
-  'tasks-mcp-ipd_requirements_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_requirements_list 按项目、来源与层级准确过滤研发需求。',
-  'tasks-mcp-ipd_requirement_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_requirement_upsert 锁版本修订生效且冲突不转为新建。',
-
-  // 项目风险（4 项 UI + 2 项 MCP PASS）
-  'risks-check': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险清单按级别与状态筛选并完整展示缓解措施与只读保护。',
-  'risks-version': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险记录并发编辑乐观锁冲突提示与防覆盖生效。',
-  'risks-matrix': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险矩阵按概率和影响分格定位高风险项且未评估项单列。',
-  'risks-convert': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：同项目风险转处置任务回链去重保护生效。',
-  'risks-mcp-ipd_risks_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_risks_list 按项目、等级与状态准确返回风险清单。',
-  'risks-mcp-ipd_risk_upsert': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_risk_upsert 缓解计划与期限修订按锁版本保护并发写入。',
-
-  // 问题缺陷（3 项 UI + 3 项 MCP PASS；issues-complaint 保持 L1）
-  'issues-ecr': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：同一问题并发转变更申请去重保护生效。',
-  'issues-unified': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：软件缺陷、硬件问题与客诉三类分流准确且排除风险记录。',
-  'issues-check': '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：严重缺陷关闭前强校验根因且缺项阻断流转。',
-  'issues-mcp-ipd_issues_list': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issues_list 按产品、来源与严重度筛选缺陷且脱敏客诉身份。',
-  'issues-mcp-ipd_issue_create': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issue_create 登记缺陷保存复现步骤且隔离于风险台账。',
-  'issues-mcp-ipd_issue_transition': '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issue_transition 按版本流转缺陷并强制校验严重缺陷根因。',
-};
+// 研发项目域前半（projects/tasks/risks/issues）重组后，旧页面与单工具实证仅供追溯，不计入重组后整项业务的 L2 实证。
+export const PROJECTS_LIVE_HISTORY = [
+  {
+    artifactRef: PROJECTS_BATCH3A_ARTIFACT_REF, verifiedAt: VERIFIED_AT,
+    summaries: {
+      'projects-four-view-ledger': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：清单、看板与甘特图切换进出项目详情保留原视图与筛选条件。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_projects_list 按阶段与当前成员范围准确返回可见项目。',
+      ],
+      'projects-detail-cockpit': [
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_detail 返回完整节点、交付物及锁版本且隔离无权项目。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_update 乐观锁、幂等重放与写权限校验生效。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_deliverables_list 按项目和节点返回交付件并隔离不可见文档。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_deliverable_upsert 交付件写入、事件同步及冲突拦截生效。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_context_get 按项目与槽位读取定稿基线且跨项目隔离。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_project_context_upsert 按槽位递增版本并拦截过期覆盖。',
+      ],
+      'projects-weekly-board': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：跨年周与历史周报快照按项目只读回看展示准确。',
+      ],
+      'projects-node-skill-pack': [
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_skills_list 按流程模板与技能类型准确筛选共用节点技能。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_skill_upsert 治理写权限校验生效并拒绝普通成员越权写入。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_node_task_pack_get 汇总当前节点基线、评审要素、技能与交付件无串扰。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_events_poll 按游标顺序返回可见未确认事件。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_event_ack 确认事件消费记录幂等且阻断越权确认。',
+      ],
+      'tasks-wbs-tree-manage': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：并发互设父任务防环校验生效且祖先链无循环。',
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：WBS 任务树层级展开、深度与子项汇总展示正常。',
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：父任务范围校验拦截跨项目父子挂接。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_tasks_list 按项目、阶段与优先级返回任务树且隔离跨项目子项。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_task_create 同项目子任务创建正常并拒绝跨项目父任务挂接。',
+      ],
+      'tasks-req-hierarchy': [
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_requirements_list 按项目、来源与层级准确过滤研发需求。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_requirement_upsert 锁版本修订生效且冲突不转为新建。',
+      ],
+      'tasks-gantt-schedule': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：缺日期任务保留待排期标记且不自动补填当天日期。',
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：项目排期甘特图按阶段分组折叠与无日期标识展示正常。',
+      ],
+      'risks-ledger-mitigation': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险清单按级别与状态筛选并完整展示缓解措施与只读保护。',
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险记录并发编辑乐观锁冲突提示与防覆盖生效。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_risks_list 按项目、等级与状态准确返回风险清单。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_risk_upsert 缓解计划与期限修订按锁版本保护并发写入。',
+      ],
+      'risks-prob-impact-matrix': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：风险矩阵按概率和影响分格定位高风险项且未评估项单列。',
+      ],
+      'risks-convert-to-task': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：同项目风险转处置任务回链去重保护生效。',
+      ],
+      'issues-three-source-hub': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：软件缺陷、硬件问题与客诉三类分流准确且排除风险记录。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issues_list 按产品、来源与严重度筛选缺陷且脱敏客诉身份。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issue_create 登记缺陷保存复现步骤且隔离于风险台账。',
+      ],
+      'issues-severity-closure': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：严重缺陷关闭前强校验根因且缺项阻断流转。',
+        '2026-12-22 正式站/预演三合成画像实驱及统一 /mcp 验收通过：ipd_issue_transition 按版本流转缺陷并强制校验严重缺陷根因。',
+      ],
+      'issues-escalate-ecr': [
+        '2026-12-22 正式站/预演三合成画像实驱与 2× 实拍验收通过：同一问题并发转变更申请去重保护生效。',
+      ],
+    },
+  },
+  {
+    artifactRef: B2_ARTIFACT_REF, verifiedAt: VERIFIED_AT_B1,
+    summaries: {
+      'projects-four-view-ledger': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：明确名单取代旧快照，M 仅见 α/β 详情 403，N 见 αβ，P/A 见全量。',
+      ],
+      'projects-wizard-create': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：V 403、P 改名 200、旧锁 409，单项目旧快照回放不覆写受保护字段。',
+      ],
+      'tasks-gantt-schedule': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：V 点击排期条不开编辑且 ipdTasksUpdate 返回 403，M 可正常编辑。',
+      ],
+      'tasks-wbs-tree-manage': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：V 403、M 改标题 200、旧锁 409，增量重放不覆写受保护标题。',
+      ],
+    },
+  },
+] as const;
 
 const PROJECTS_BATCH3B_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   // 测试验证与阶段评审（仅收录全通过项，tests-retest 保持 L1）
@@ -183,14 +225,6 @@ export const PLATFORM_LIVE_HISTORY = [
 ] as const;
 
 const B2_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 项目清单（2 项）
-  'projects-check': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：明确名单取代旧快照，M 仅见 α/β 详情 403，N 见 αβ，P/A 见全量。',
-  'projects-mcp-ipd_project_update': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：V 403、P 改名 200、旧锁 409，单项目旧快照回放不覆写受保护字段。',
-
-  // 研发任务（2 项）
-  'tasks-readonly': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：V 点击排期条不开编辑且 ipdTasksUpdate 返回 403，M 可正常编辑。',
-  'tasks-mcp-ipd_task_update': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：V 403、M 改标题 200、旧锁 409，增量重放不覆写受保护标题。',
-
   // 测试验证（4 项）
   'tests-library': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：用例库四选三批量加入计划，3 条执行记录精确关联。',
   'tests-retest': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：失败转问题建单 201、关单 200 后原执行转为 retest_needed 并复测通过。',
@@ -231,7 +265,6 @@ function buildLiveEvidences(
 }
 
 export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvidence>> = Object.fromEntries([
-  ...buildLiveEvidences(PROJECTS_BATCH3A_LIVE_SUMMARIES, PROJECTS_BATCH3A_ARTIFACT_REF),
   ...buildLiveEvidences(PROJECTS_BATCH3B_LIVE_SUMMARIES, PROJECTS_BATCH3B_ARTIFACT_REF),
   ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
   ...buildLiveEvidences(PLM_BATCH4B_LIVE_SUMMARIES, PLM_BATCH4B_ARTIFACT_REF, '工程变更、试制、合规与复用三画像验收'),
