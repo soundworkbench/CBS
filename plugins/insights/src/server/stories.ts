@@ -1,9 +1,9 @@
 import { parseBeijingTime } from '../shared/beijing-time';
 import { externalLink, namedRefs, normalized, stringValue } from '../shared/reader';
 import type { JsonObject } from './sync/contracts';
+import { defaultWindowHours } from './settings';
 
 interface StoryRow { sourceId: string; payload: JsonObject }
-const eventWindow = 72 * 60 * 60 * 1000;
 const stopWords = new Set([
   'are', 'and', 'for', 'from', 'new', 'that', 'the', 'this', 'with', 'product', 'model', 'platform',
   '推出', '发布', '最新', '报道', '公司', '宣布', '相关', '产品', '品牌', '型号', '平台', '设备', '系统',
@@ -50,7 +50,7 @@ function story<T extends StoryRow>(row: T) {
 }
 
 type Story = ReturnType<typeof story>;
-function sameEvent(a: Story, b: Story) {
+function sameEvent(a: Story, b: Story, eventWindow: number) {
   if (!(Math.abs(a.date - b.date) <= eventWindow)) return false;
   if (a.eventType && b.eventType && a.eventType !== b.eventType) return false;
   const hanA = [...a.terms].filter((term) => han.test(term));
@@ -69,14 +69,15 @@ export function storyReference({ sourceId, payload }: StoryRow) {
     source: stringValue(payload.sourceName), publishedAt: stringValue(payload.publishedAt) };
 }
 
-export function clusterStories<T extends StoryRow>(rows: T[]) {
+export function clusterStories<T extends StoryRow>(rows: T[], windowHours = defaultWindowHours) {
+  const eventWindow = windowHours * 3_600_000;
   const groups: { primary: T; related: ReturnType<typeof storyReference>[] }[] = [];
   const recent: { anchor: ReturnType<typeof story<T>>; group: (typeof groups)[number]; publishers: Set<string> }[] = [];
   for (const row of rows) {
     const candidate = story(row);
     while (recent.length && recent[0].anchor.date - candidate.date > eventWindow) recent.shift();
     const match = Number.isFinite(candidate.date) && recent.find(({ anchor }) =>
-      Boolean(anchor.publisher && candidate.publisher) && sameEvent(anchor, candidate));
+      Boolean(anchor.publisher && candidate.publisher) && sameEvent(anchor, candidate, eventWindow));
     if (match) {
       if (!match.publishers.has(candidate.publisher)) {
         match.publishers.add(candidate.publisher);
@@ -91,7 +92,8 @@ export function clusterStories<T extends StoryRow>(rows: T[]) {
   return groups;
 }
 
-export function storyTimeline<T extends StoryRow>(rows: T[], sourceId: string) {
+export function storyTimeline<T extends StoryRow>(rows: T[], sourceId: string, windowHours = defaultWindowHours) {
+  const eventWindow = windowHours * 3_600_000;
   const selected = rows.find((row) => row.sourceId === sourceId);
   if (!selected) return { items: [], timeline: [] };
   const focus = story(selected);
@@ -100,7 +102,7 @@ export function storyTimeline<T extends StoryRow>(rows: T[], sourceId: string) {
   if (Number.isFinite(focus.date)) for (const row of rows) {
     if (row === selected) continue;
     const candidate = story(row);
-    if (!sameEvent(focus, candidate) || publishers.has(candidate.publisher)) continue;
+    if (!sameEvent(focus, candidate, eventWindow) || publishers.has(candidate.publisher)) continue;
     publishers.add(candidate.publisher);
     timeline.push(storyReference(row));
   }

@@ -3,6 +3,7 @@ import { redactPersonalText } from '../../shared/personal-text';
 import { namedRefs, newsSearchFields, normalized, stringValue } from '../../shared/reader';
 import { DIGEST_TABLE, MIRROR_TABLE_BY_SECTION as tables } from '../collections';
 import { storyTimeline } from '../stories';
+import { eventWindowHours } from '../settings';
 import type { JsonObject } from '../sync/contracts';
 import { day, get, missing, record, type Mirror } from './data';
 import type { Input } from './inputs';
@@ -59,13 +60,15 @@ export async function story(mirror: Mirror, id: string, signal: AbortSignal) {
   const body = await get(mirror, 'news', id, true);
   if (!body) return missing;
   const rows = [{ sourceId: id, payload: body }];
+  const hours = await eventWindowHours(mirror.data.db);
   const time = parseBeijingTime(stringValue(body.publishedAt));
   if (Number.isFinite(time)) {
-    for await (const payload of visibleNews(mirror, time - 3 * day, time + 3 * day, signal)) {
+    const window = hours * 3_600_000;
+    for await (const payload of visibleNews(mirror, time - window, time + window, signal)) {
       if (payload.id !== id) rows.push({ sourceId: String(payload.id), payload });
     }
   }
-  const related = storyTimeline(rows, id).timeline.map(({ sourceId, ...entry }) => ({ ...entry, public_id: sourceId }));
+  const related = storyTimeline(rows, id, hours).timeline.map(({ sourceId, ...entry }) => ({ ...entry, public_id: sourceId }));
   return { story: { ...body, public_id: id }, related };
 }
 

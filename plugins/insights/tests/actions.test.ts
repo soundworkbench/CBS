@@ -7,6 +7,8 @@ import { createRequire } from 'node:module';
 import { runInThisContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createWorkbenchActions, type ActionContext } from '../src/server/actions';
+import { insightsAccess } from '../src/server/roles';
+import { eventWindowHours } from '../src/server/settings';
 import { CONVERSION_TABLE, DIGEST_TABLE, FOLLOW_TABLE, INSIGHTS_COLLECTIONS, TRIAGE_TABLE } from '../src/server/collections';
 import { digestIndexFields } from '../src/server/digest-index';
 import { registerSharedInsightsOntologyActions, type SharedInsightsOntologyActions } from '../src/server/ontology-conversions';
@@ -245,6 +247,64 @@ describe('news and company media projections', () => {
 describe('live Insights role checks', () => {
   const digest = { kind: 'daily', period: '2026-12-02' };
   const sync = { sections: 'news' };
+
+  it('keeps legacy database stubs scoped to verified roles without Sequelize', async () => {
+    const { db } = fixture();
+    const stub = { getRepository: db.getRepository.bind(db) } as unknown as NativeDatabase;
+    expect(await insightsAccess(stub, '42', employee)).toEqual({ admin: false });
+    expect(await insightsAccess(stub, '42', root)).toBeNull();
+    expect(await eventWindowHours(stub)).toBe(72);
+  });
+
+  it('applies read and admin overrides independently, including empty rules and cached capabilities', async () => {
+    const { call, db, actions, engineSync } = fixture();
+    const state = { ...employee, currentRole: 'curator' };
+    db.roleGrants.set('42', ['curator', 'admin']);
+    const read = { domain: 'insights', action: 'read', allowedRoles: ['curator', 'root'] };
+    const admin = { domain: 'insights', action: 'admin', allowedRoles: ['curator'] };
+    const setRules = (...rules: typeof read[]) => db.sequelize.query.mockResolvedValue([{ payload: { rules } }]);
+
+    setRules(read);
+    expect(await call('listDigests', {}, state)).toMatchObject({ body: { data: { canGenerate: false } } });
+    expect(await call('syncNow', sync, state)).toMatchObject({ status: 403 });
+    expect(await call('overview', {}, root)).toMatchObject({ body: { data: { canSync: true } } });
+    setRules(read, admin);
+    expect(await call('listDigests', {}, state)).toMatchObject({ body: { data: { canGenerate: true } } });
+    expect(await call('syncNow', sync, state)).toMatchObject({ status: 200 });
+    expect(await call('generateDigest', digest, root)).toMatchObject({ status: 403 });
+    expect(await call('syncNow', sync, root)).toMatchObject({ status: 403 });
+    for (const scope of [
+      { currentRole: '__union__', currentRoles: ['admin'] }, { authTokenRole: 'admin' },
+      { authTokenRole: '__union__' }, { isApiKey: true },
+    ]) expect(await call('overview', {}, { ...state, ...scope })).toMatchObject({ status: 403 });
+
+    setRules({ ...admin, allowedRoles: [] });
+    expect(await call('overview', {}, root)).toMatchObject({ body: { data: { canSync: false } } });
+    setRules({ ...read, allowedRoles: [] });
+    expect(Object.keys(actions)).toHaveLength(12);
+    for (const name of Object.keys(actions) as Name[]) {
+      expect(await call(name, {}, root)).toMatchObject({ status: 403, error: 'access_denied' });
+    }
+    expect(engineSync).toHaveBeenCalledOnce();
+    expect(db.sequelize.query).toHaveBeenCalledWith(expect.stringContaining('wb_platform_configs'),
+      { type: 'SELECT', bind: ['platform', 'rbac_policies'] });
+  });
+
+  it('uses defaults only for absent rules or a missing platform table and rejects corrupt policies', async () => {
+    const { call, db } = fixture();
+    const query = db.sequelize.query;
+    const other = { domain: 'other', action: 'read', allowedRoles: [] };
+    query.mockResolvedValueOnce([{ payload: { rules: [other] } }])
+      .mockRejectedValueOnce({ original: { code: '42P01' } })
+      .mockRejectedValueOnce(new Error('SQLITE_ERROR: no such table: wb_platform_configs'));
+    for (let i = 0; i < 3; i++) expect(await call('overview', {}, root)).toMatchObject({ status: 200 });
+    for (const payload of [null, {}, { rules: [other, other] }, { rules: [{ ...other, allowedRoles: 'root' }] }]) {
+      query.mockResolvedValueOnce([{ payload }]);
+      expect(await call('overview', {}, root)).toMatchObject({ status: 403 });
+    }
+    query.mockRejectedValueOnce({ parent: { code: '42501' } }).mockResolvedValueOnce(undefined);
+    for (let i = 0; i < 2; i++) expect(await call('overview', {}, root)).toMatchObject({ status: 403 });
+  });
 
   it.each([[], ['rd_viewer'], ['qms_viewer']].map(roles => ({ roles })))(
     'denies all actions before validation or business reads for grants $roles', async ({ roles }) => {
@@ -551,6 +611,28 @@ describe('registered business actions', () => {
       await expect(call('list', { collection: 'ins_markets', report: 'market_catalog', section, sourceId }))
         .resolves.toMatchObject({ body: { data: { items: [{ companyCount: 1, segments: [{ id: 'energy-segment' }] }] } } });
     }
+  });
+
+  it('uses the configured window for both clustering and timeline queries, including the exact cutoff', async () => {
+    const { call, db, mirror } = fixture();
+    for (const hours of [0, 24, 96]) {
+      const published_at = new Date(now - hours * 3_600_000);
+      mirror('ins_news_items', 'news', { ...NEWS, id: 'story-' + hours, title: '测量仪器设备升级',
+        sourceName: '来源' + hours, publishedAt: published_at.toISOString() }, { published_at });
+    }
+    for (const [eventWindowHours, total, related] of [
+      [23, 3, []], [24, 2, [24]], [96, 1, [24, 96]], [337, 2, [24]],
+    ] as const) {
+      db.sequelize.query.mockImplementation(async (_sql, { bind }) =>
+        bind[1] === 'curation_settings' ? [{ payload: { eventWindowHours } }] : []);
+      const refs = related.map(hours => ({ sourceId: 'story-' + hours }));
+      expect(await call('listNews', { cluster: '1', pageSize: 1 })).toMatchObject({
+        body: { data: { total, items: [{ sourceId: 'story-0', related: refs }] } },
+      });
+      expect(await call('listNews', { storyId: 'story-0' })).toMatchObject({ body: { data: { timeline: refs } } });
+    }
+    expect(db.sequelize.query).toHaveBeenCalledWith(expect.stringContaining('wb_platform_configs'),
+      { type: 'SELECT', bind: ['insights', 'curation_settings'] });
   });
 
   it('clusters recent multi-source reports and keeps the detailed story timeline sorted', async () => {
