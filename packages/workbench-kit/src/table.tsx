@@ -16,10 +16,13 @@ export { WorkbenchColumnToggle, type WorkbenchColumnToggleProps } from './table-
 export interface TableProps extends React.ComponentPropsWithoutRef<'table'> {
   /** Scrolls long tables in their own frame, both ways, with the header in view. `--sw-table-max-height` sets the limit. */
   stickyHeader?: boolean
+  /** Keeps the first column pinned on the inline-start edge during horizontal scrolling. */
+  stickyFirstColumn?: boolean
 }
 export const Table = React.forwardRef<HTMLTableElement, TableProps>(
-  ({ stickyHeader, ...props }, ref) => <div className="sw-table-frame" data-slot="table-container"
-    data-sticky-header={stickyHeader || undefined}>
+  ({ stickyHeader, stickyFirstColumn, ...props }, ref) => <div className="sw-table-frame" data-slot="table-container"
+    data-sticky-header={stickyHeader || undefined}
+    data-sticky-first-column={stickyFirstColumn || undefined}>
     <table ref={ref} data-slot="table" {...props} />
   </div>
 )
@@ -119,6 +122,8 @@ export interface WorkbenchTreeCellProps {
   ancestorGuides?: readonly boolean[]
   /** When true, stops the immediate parent guide line at mid-row. */
   isLast?: boolean
+  /** Marks a sibling-level attached sub-row with a horizontal dashed connector from its parent trunk. */
+  attached?: boolean
   className?: string
   children: React.ReactNode
 }
@@ -133,6 +138,7 @@ export function WorkbenchTreeCell({
   showGuides = false,
   ancestorGuides,
   isLast = false,
+  attached = false,
   className,
   children,
 }: WorkbenchTreeCellProps) {
@@ -140,18 +146,22 @@ export function WorkbenchTreeCell({
   const levels = showGuides && safeDepth > 0
     ? ancestorGuides?.slice(0, safeDepth) ?? Array<boolean>(safeDepth).fill(true)
     : null
+  const showStem = showGuides && !attached && hasChildren && expanded
+  const showAttachedConnector = showGuides && attached && safeDepth > 0
+  const renderGuides = Boolean(levels || showStem || showAttachedConnector)
   const resolvedLabel = toggleLabel ?? (expanded ? '收起子节点' : '展开子节点')
 
   return (
     <div
       data-slot="tree-cell"
       data-depth={safeDepth}
+      data-attached={attached ? 'true' : undefined}
       className={cn('sw-tree-cell', className)}
       style={{ '--sw-tree-depth': safeDepth } as React.CSSProperties}
     >
-      {levels && (
+      {renderGuides && (
         <span className="sw-tree-guides" data-slot="tree-guides" aria-hidden="true">
-          {levels.map((visible, level) =>
+          {levels?.map((visible, level) =>
             visible ? (
               <span
                 key={level}
@@ -163,9 +173,24 @@ export function WorkbenchTreeCell({
               />
             ) : null,
           )}
+          {showStem && (
+            <span
+              className="sw-tree-guide-stem"
+              data-slot="tree-guide-stem"
+              data-level={safeDepth}
+              style={{ '--sw-tree-guide-level': safeDepth } as React.CSSProperties}
+            />
+          )}
+          {showAttachedConnector && (
+            <span
+              className="sw-tree-attached-connector"
+              data-slot="tree-attached-connector"
+              data-level={safeDepth - 1}
+            />
+          )}
         </span>
       )}
-      {hasChildren ? (
+      {hasChildren && !attached ? (
         <button
           type="button"
           className="sw-tree-toggle"
