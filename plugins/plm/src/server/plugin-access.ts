@@ -54,6 +54,8 @@ async function hasMeegleSyncAccount(ctx: ActionContext, db: Database): Promise<b
   return result.verifiedFromDb && !result.dbQueryFailed && result.roles.includes('rd_meegle_sync');
 }
 
+export const STATIC_BLUEPRINT_ACTIONS: readonly string[] = ['systemOverview', 'systemBlueprint', 'blueprintMedia'];
+
 export const LOGGED_IN_ACTIONS = [
   ...personalActions, ...reminderActions,
   ...configActions,
@@ -62,7 +64,7 @@ export const LOGGED_IN_ACTIONS = [
   'meegleWritebackStatus', 'meegleWritebackToggle',
   'engineeringCatalog', 'snapshot', 'planningBundle', 'cbbShelf',
   'insightsList', 'insightsCreate', 'insightsUpdate',
-  'systemOverview', 'requestRefresh', 'refreshStatus',
+  ...STATIC_BLUEPRINT_ACTIONS, 'requestRefresh', 'refreshStatus',
   'plmPartsCatalogTree', 'plmPartsUnifiedQuery',
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
   'plmBomSearch', 'plmBomCatalogTree', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
@@ -197,7 +199,7 @@ export function registerReadAccess(plugin: Plugin) {
       }
       const isQmsBridgeAction = isWorkbench && typeof action === 'string' && qmsBridgeActionSet.has(action);
       const needsAccount = table?.startsWith('rd_') || (isWorkbench &&
-        action !== 'systemOverview' && action !== 'preResearchAccess' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
+        !STATIC_BLUEPRINT_ACTIONS.includes(action) && action !== 'preResearchAccess' && LOGGED_IN_ACTIONS.includes(action) && !personalActions.has(action));
       if (ctx.state?.currentUser?.id && needsAccount) {
         const allowed = isQmsBridgeAction
           ? await hasQmsBridgeAccount(ctx, plugin.db)

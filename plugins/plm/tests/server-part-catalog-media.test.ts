@@ -404,6 +404,59 @@ async function expectPublishedParameters(parts: string[]) {
   expect(rows).toEqual(parts.map(sap_code => ({ sap_code, initialized: true })));
 }
 
+const manualCapacitor = {
+  sap_code: 'C', source: 'manual', expected_revision: 0,
+  manual: {
+    taxonomy_standard: 'digikey_v4', category_path: 'capacitor_mlcc', manufacturer: '', mpn: '',
+    spec_normalized: '0603 220nF',
+    parameters: [{ label: 'package_case', value: '0603' }, { label: 'capacitance_f', value: '220nF' }],
+  },
+};
+
+it('records all overridden conflicts in spec.draft and still requires a different reviewer', async () => {
+  const original = await call('plmPartSpecSaveDraft', manualCapacitor);
+  expect(original).toMatchObject({ status: 200, data: { cleansing_status: 'conflict', cleansing_confidence: 0 } });
+  const conflicts = original.data.conflicts_json;
+  expect(conflicts.length).toBeGreaterThan(1);
+  const saved = await call('plmPartSpecSaveDraft', { ...manualCapacitor, expected_revision: 1, override_conflicts: true });
+  expect(saved.status).toBe(200);
+  const { rows } = await pg.query('SELECT cleansing_status, conflicts_json, cleansing_confidence FROM rd_plm_part_specs WHERE id=$1', [saved.data.id]);
+  expect(rows).toEqual([{ cleansing_status: 'external_draft', conflicts_json: [], cleansing_confidence: 1 }]);
+  const audit = await pg.query<{ after_json: Record<string, unknown> }>(`SELECT after_json FROM rd_plm_part_audit_logs
+    WHERE sap_code='C' AND reason='spec.draft' ORDER BY id`);
+  expect(audit.rows).toHaveLength(2);
+  expect(audit.rows[0].after_json).not.toHaveProperty('overridden_conflicts');
+  expect(audit.rows[1].after_json).toMatchObject({ revision: 2, overridden_conflicts: conflicts });
+  const ref = { sap_code: 'C', id: saved.data.id, expected_lock_version: 1 };
+  expect(await call('plmPartSpecApprove', ref)).toMatchObject({ status: 403, data: { code: 'DISTINCT_REVIEWER' } });
+  expect((await call('plmPartSpecApprove', ref, 2)).status).toBe(200);
+  const changed = await call('plmPartSpecSaveDraft', {
+    ...manualCapacitor, override_conflicts: true, expected_revision: 2,
+    manual: { ...manualCapacitor.manual, spec_normalized: '0805', parameters: [{ label: 'package_case', value: '0805' }] },
+  });
+  expect(changed.status).toBe(200);
+  expect(await call('plmPartSpecApprove', { ...ref, id: changed.data.id }, 2))
+    .toMatchObject({ status: 409, data: { code: 'PARAM_CONFLICT' } });
+});
+
+it.each(['rule', 'digikey_v4', 'mouser', 'lcsc'])('rejects conflict overrides from %s before provider lookup', async source => {
+  const result = await call('plmPartSpecSaveDraft', { sap_code: 'C', source, expected_revision: 0, override_conflicts: true });
+  expect(result).toMatchObject({ status: 400, data: { code: 'INVALID_DRAFT' } });
+  expect(http).not.toHaveBeenCalled();
+  expect((await pg.query('SELECT id FROM rd_plm_part_specs')).rows).toEqual([]);
+});
+
+it.each([
+  ['package_case', 'unknown', 'INVALID_ENUM'], ['capacitance_f', '10V', 'INVALID_UNIT'],
+])('keeps %s template validation after manual override', async (label, value, code) => {
+  const saved = await call('plmPartSpecSaveDraft', {
+    ...manualCapacitor, override_conflicts: true, manual: { ...manualCapacitor.manual, parameters: [{ label, value }] },
+  });
+  expect(saved.status).toBe(200);
+  expect(await call('plmPartSpecApprove', { sap_code: 'C', id: saved.data.id, expected_lock_version: 1 }, 2))
+    .toMatchObject({ status: 409, data: { code } });
+});
+
 it('enforces version, conflict and reviewer checks and rolls back an entire batch including projections and audit',async () => {
   const refs = [];
   for (const sap of ['A','B','C']) {

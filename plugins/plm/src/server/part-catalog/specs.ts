@@ -15,6 +15,7 @@ const ref = z.object({ sap_code: code, id: positive, expected_lock_version: posi
 const draftInput = z.object({
   sap_code: code, expected_revision: z.number().int().nonnegative(),
   source: z.enum(['digikey_v4','mouser','lcsc','rule','manual']),
+  override_conflicts: z.boolean().optional(),
   provider_part_id: z.string().max(255).default(''),
   manual: z.object({
     taxonomy_standard: z.enum(['digikey_v4','whole_machine','gb_iso_mech']),
@@ -44,10 +45,16 @@ async function manualProposal(db: Database, part: Record<string, any>, input: No
 export async function saveDraft(db: Database, actor: Actor, body: unknown, catalog: Catalog) {
   const input = draftInput.parse(body);
   const sap = input.sap_code;
-  const origin = await readPart(db, sap);
+  if (input.override_conflicts === true && input.source !== 'manual') {
+    fail(400, 'INVALID_DRAFT', '仅手工草稿可覆盖冲突');
+  }
   if ((input.source === 'manual') !== Boolean(input.manual)) fail(400,'INVALID_DRAFT','请核对草稿来源');
-  const proposal = input.manual ? await manualProposal(db, origin, input.manual)
+  const origin = await readPart(db, sap);
+  const evaluated = input.manual ? await manualProposal(db, origin, input.manual)
     : await catalog.proposal(origin, input.source, input.provider_part_id);
+  const overridden = input.source === 'manual' && input.override_conflicts === true ? evaluated.conflicts_json : [];
+  // evaluate sets confidence to zero on conflict. Restore the normal manual value for independent review.
+  const proposal = overridden.length ? { ...evaluated, conflicts_json: [], cleansing_confidence: 1 } : evaluated;
   const status = proposal.conflicts_json.length ? 'conflict' : 'external_draft';
   const saved = await db.sequelize.transaction(async (tx: unknown) => {
     const part = await readPart(db, sap, tx);
@@ -56,14 +63,15 @@ export async function saveDraft(db: Database, actor: Actor, body: unknown, catal
     if (partHash(origin) !== partHash(part) || (previous?.revision ?? 0) !== input.expected_revision) {
       fail(409, 'STALE_DRAFT', '物料或规格已变更，请刷新');
     }
-    return insertDraft(db, tx, actor, part, input.expected_revision, proposal, status);
+    return insertDraft(db, tx, actor, part, input.expected_revision, proposal, status, overridden);
   });
   invalidatePartFacets(db);
   return saved;
 }
 
 export async function insertDraft(db: Database, tx: unknown, actor: Actor, part: Record<string, any>,
-  revision: number, proposal: ReturnType<typeof evaluate>, status: 'pending_review' | 'external_draft' | 'conflict') {
+  revision: number, proposal: ReturnType<typeof evaluate>, status: 'pending_review' | 'external_draft' | 'conflict',
+  overridden: readonly string[] = []) {
   const sap = part.sap_code;
   await runPgSelect(db, `UPDATE rd_plm_part_specs SET superseded_at=now(),lock_version=lock_version+1
     WHERE sap_code=$1 AND superseded_at IS NULL AND cleansing_status <> 'approved'`, [sap], tx);
@@ -79,7 +87,8 @@ export async function insertDraft(db: Database, tx: unknown, actor: Actor, part:
     JSON.stringify(proposal.parameters_json), proposal.spec_normalized, status, proposal.cleansing_source,
     proposal.provider_part_id, proposal.cleansing_confidence, JSON.stringify(proposal.conflicts_json), partHash(part), actor.userId], tx);
   await audit(db, tx, actor, sap, 'spec.draft', { revision },
-    { revision: row.revision, cleansing_status: status, spec_normalized: row.spec_normalized, lock_version: row.lock_version });
+    { revision: row.revision, cleansing_status: status, spec_normalized: row.spec_normalized, lock_version: row.lock_version,
+      ...(overridden.length ? { overridden_conflicts: overridden } : {}) });
   return { ...publicItem(row), id: Number(row.id) };
 }
 
