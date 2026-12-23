@@ -106,7 +106,7 @@ export function growth() {
               '路标按项目汇集交付内容，产品档案可回溯多个研发项目。', '关联推荐提供线索，绑定关系以人工选择的记录为准。')),
         ),
         area('biz-products-panorama', '全生命周期产品详情档案',
-          leaf('products-detail-commercial', '产品详情联动商业论证与复盘', 'client-product-hub.test.tsx',
+          leaf('products-detail-commercial', '产品详情联动商业论证与复盘', ['client-product-hub.test.tsx', 'server-mcp-blueprint-evidence.test.ts'],
             '详情关联商业论证和上市后九十天复盘，工程身份不取财务数据。', '从产品清单打开详情，分别用经营和工程角色检查关联信息与请求。', '不得跨产品拼接复盘数据。',
             portfolio(
               '以产品档案串联生命周期，本台并列论证和复盘。',

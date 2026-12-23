@@ -131,7 +131,8 @@ export function feature(
     const liveEvidence = planned ? undefined : getLiveL2Evidence(leafId);
     const unitEvidences: BlueprintVerificationEvidence[] = tests.map((artifactRef, index) => ({
       id: `${leafId}-unit-${index}`, kind: 'unit', title: action + '单测', artifactRef,
-      summary: standalone ? artifactRef : tools.find(tool => tool.test === artifactRef)?.behavior ?? behavior,
+      summary: standalone ? artifactRef : tools.filter(tool => tool.test === artifactRef)
+        .map(tool => tool.behavior).join('') || behavior,
     }));
     return {
       id: leafId, title: action, viewForm: standalone ? '个人 MCP' : viewForm, tabs: standalone ? [] : [...tabs],
