@@ -869,6 +869,119 @@
 }
 .sw-rc-tree-modes { padding: 3px; border-radius: 9px; background: var(--sw-track, var(--sw-hover)); }
 .sw-rc-tree-modes [aria-pressed="true"] { background: var(--sw-surface); box-shadow: var(--sw-shadow-sm); }
+.sw-rc-tree-presets { padding: 3px; border-radius: 9px; background: var(--sw-track, var(--sw-hover)); }
+.sw-rc-tree-presets [aria-pressed="true"] { background: var(--sw-surface); box-shadow: var(--sw-shadow-sm); }
+
+.sw-rc-tree-quick-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-block-end: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.sw-rc-tree-qf-chip {
+  --sw-qf-tone: var(--sw-muted-text);
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--sw-border);
+  border-radius: 999px;
+  background: var(--sw-surface);
+  color: var(--sw-muted-text);
+  font: inherit;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.sw-rc-tree-qf-chip[data-tone="info"] { --sw-qf-tone: var(--sw-info, var(--sw-accent)); }
+.sw-rc-tree-qf-chip[data-tone="warning"] { --sw-qf-tone: var(--sw-warning); }
+.sw-rc-tree-qf-chip[data-tone="danger"] { --sw-qf-tone: var(--sw-danger); }
+.sw-rc-tree-qf-chip[data-tone="success"] { --sw-qf-tone: var(--sw-success); }
+.sw-rc-tree-qf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--sw-qf-tone);
+}
+.sw-rc-tree-qf-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--sw-text);
+}
+.sw-rc-tree-qf-chip[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--sw-qf-tone) 45%, var(--sw-border));
+  background: color-mix(in srgb, var(--sw-qf-tone) 10%, var(--sw-surface));
+  color: var(--sw-text);
+  font-weight: 600;
+}
+.sw-rc-tree-qf-chip[aria-pressed="true"] .sw-rc-tree-qf-count { color: var(--sw-qf-tone); }
+.sw-rc-tree-qf-chip:focus-visible { outline: 2px solid var(--sw-accent); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .sw-rc-tree-qf-chip:hover { color: var(--sw-text); border-color: color-mix(in srgb, var(--sw-qf-tone) 40%, var(--sw-border)); }
+}
+
+.sw-rc-tree tbody tr[data-context-ancestor="true"] {
+  opacity: 0.56;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sw-rc-tree tbody tr[data-context-ancestor="true"]:is(:hover, :focus-within) {
+    opacity: 0.85;
+  }
+}
+
+.sw-rc-tree-rollup-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--sw-accent) 30%, var(--sw-border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sw-accent) 8%, var(--sw-surface));
+  color: var(--sw-accent);
+  font: inherit;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sw-rc-tree-rollup-btn[aria-expanded="true"] {
+  background: var(--sw-accent-soft, color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface)));
+  border-color: color-mix(in srgb, var(--sw-accent) 55%, var(--sw-border));
+  font-weight: 600;
+}
+.sw-rc-tree-rollup-btn:focus-visible { outline: 2px solid var(--sw-accent); outline-offset: 1px; }
+.sw-rc-tree .sw-table-frame tbody tr[data-rollup-detail="true"] {
+  background: color-mix(in srgb, var(--sw-accent) 3%, var(--sw-surface));
+}
+.sw-rc-tree .sw-table-frame tbody tr[data-rollup-detail="true"] td {
+  height: var(--sw-tree-attached-row-height, 28px);
+}
+.sw-rc-tree .sw-table-frame tbody tr[data-rollup-detail="true"] .sw-tree-cell {
+  height: var(--sw-tree-attached-row-height, 28px);
+  min-height: var(--sw-tree-attached-row-height, 28px);
+}
+.sw-rc-tree[data-sticky-first-column="true"] .sw-table-frame tbody tr[data-rollup-detail="true"] > td:first-child {
+  background: color-mix(in srgb, var(--sw-accent) 3%, var(--sw-surface));
+}
+.sw-rc-tree-rollup-path {
+  color: var(--sw-muted-text);
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .sw-rc-tree-breadcrumb {
   display: flex;

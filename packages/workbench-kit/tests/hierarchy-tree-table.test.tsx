@@ -435,3 +435,198 @@ it('supports subtree focus drill-down with breadcrumb navigation and one-click r
   expect(screen.queryByRole('navigation', { name: '聚焦路径' })).toBeNull()
   expect(row('备用')).toBeTruthy()
 })
+
+it('supports single-level viewMode showing direct first-level children of root or focusRootId', () => {
+  const onViewModeChange = vi.fn()
+  const { rerender } = render(
+    <HierarchyTreeTable
+      nodes={nodes}
+      columns={columns}
+      viewModes={['tree', 'single', 'flat']}
+      onViewModeChange={onViewModeChange}
+    />,
+  )
+
+  const modeGroup = screen.getByRole('group', { name: '展示方式' })
+  expect(within(modeGroup).getByRole('button', { name: '层级' }).getAttribute('aria-pressed')).toBe('true')
+  expect(within(modeGroup).getByRole('button', { name: '单层' })).toBeTruthy()
+  expect(within(modeGroup).getByRole('button', { name: '平铺' })).toBeTruthy()
+
+  // Switch to single-level view: shows only direct children of root ('采集', '备用').
+  fireEvent.click(within(modeGroup).getByRole('button', { name: '单层' }))
+  expect(onViewModeChange).toHaveBeenCalledWith('single')
+  const grid = screen.getByRole('grid')
+  const bodyRows = Array.from(grid.querySelectorAll('tbody tr'))
+  expect(bodyRows).toHaveLength(2)
+  expect(within(grid).getByText('采集')).toBeTruthy()
+  expect(within(grid).getByText('备用')).toBeTruthy()
+  expect(within(grid).queryByText('系列')).toBeNull()
+  expect(within(grid).queryByText('探头')).toBeNull()
+
+  // With focusRootId='b' ('采集'), single mode shows direct children of '采集' ('系列', '底板').
+  rerender(
+    <HierarchyTreeTable
+      nodes={nodes}
+      columns={columns}
+      viewMode="single"
+      focusRootId="b"
+      viewModes={['tree', 'single', 'flat']}
+    />,
+  )
+  const focusedGrid = screen.getByRole('grid')
+  expect(Array.from(focusedGrid.querySelectorAll('tbody tr'))).toHaveLength(2)
+  expect(within(focusedGrid).getByText('系列')).toBeTruthy()
+  expect(within(focusedGrid).getByText('底板')).toBeTruthy()
+  expect(within(focusedGrid).queryByText('探头')).toBeNull()
+})
+
+it('rolls up duplicate entries across levels with summed numeric columns and in-place occurrence expansion', () => {
+  interface PartItem {
+    partCode?: string
+    unitPrice?: number
+    quantity?: number
+    cost?: number
+  }
+  const partCols: HierarchyTreeColumn<PartItem>[] = [
+    { key: 'unitPrice', label: '单价', value: item => item.unitPrice, format: n => n.toFixed(2) },
+    { key: 'quantity', label: '数量', value: item => item.quantity, aggregate: 'sum' },
+    { key: 'cost', label: '金额', value: item => item.cost, aggregate: 'sum', format: n => n.toFixed(2) },
+  ]
+  const bomNodes: HierarchyTreeNode<PartItem>[] = [
+    {
+      id: 'root',
+      outline: '0',
+      title: '整机',
+      data: {},
+      children: [
+        {
+          id: 'mod-a',
+          outline: '1',
+          title: '电源模块',
+          data: {},
+          children: [
+            { id: 'c1', outline: '1.1', title: '电阻 10K', data: { partCode: 'R-10K', unitPrice: 0.5, quantity: 4, cost: 2 } },
+            { id: 'u1', outline: '1.2', title: '稳压芯片', data: { partCode: 'IC-01', unitPrice: 12, quantity: 1, cost: 12 } },
+          ],
+        },
+        {
+          id: 'mod-b',
+          outline: '2',
+          title: '控制模块',
+          data: {},
+          children: [
+            { id: 'c2', outline: '2.1', title: '电阻 10K', data: { partCode: 'R-10K', unitPrice: 0.5, quantity: 6, cost: 3 } },
+          ],
+        },
+      ],
+    },
+  ]
+
+  render(
+    <HierarchyTreeTable
+      nodes={bomNodes}
+      columns={partCols}
+      viewModes={['tree', 'single', 'rollup']}
+      defaultViewMode="rollup"
+      rollupBy={node => node.data.partCode}
+      rollupSumKeys={['quantity', 'cost']}
+    />,
+  )
+
+  const grid = screen.getByRole('grid')
+  // Two rolled-up entries: R-10K (merged from 2 places) and IC-01 (single occurrence).
+  expect(Array.from(grid.querySelectorAll('tbody tr'))).toHaveLength(2)
+
+  const resistorRow = row('电阻 10K')
+  const resistorValues = Array.from(resistorRow.cells).slice(1).map(c => c.textContent)
+  // unitPrice is NOT in rollupSumKeys (keeps 0.50); quantity (4+6=10) and cost (2+3=5.00) ARE summed.
+  expect(resistorValues).toEqual(['0.50', '10', '5.00'])
+
+  // Single occurrence item does not show merge button.
+  expect(within(row('稳压芯片')).queryByRole('button', { name: /跨 .* 处合并/ })).toBeNull()
+
+  // Click '跨 2 处合并' to expand occurrence paths and per-location quantities in-place.
+  const mergeBtn = within(resistorRow).getByRole('button', { name: '跨 2 处合并' })
+  expect(mergeBtn.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(mergeBtn)
+  expect(mergeBtn.getAttribute('aria-expanded')).toBe('true')
+
+  const detailRows = Array.from(grid.querySelectorAll<HTMLTableRowElement>('tbody tr[data-rollup-detail="true"]'))
+  expect(detailRows).toHaveLength(2)
+  expect(detailRows[0]?.textContent).toContain('整机 / 电源模块')
+  expect(detailRows[0]?.cells[2]?.textContent).toBe('4')
+  expect(detailRows[0]?.cells[3]?.textContent).toBe('2.00')
+  expect(detailRows[1]?.textContent).toContain('整机 / 控制模块')
+  expect(detailRows[1]?.cells[2]?.textContent).toBe('6')
+  expect(detailRows[1]?.cells[3]?.textContent).toBe('3.00')
+
+  // Clicking again collapses the detail sub-rows.
+  fireEvent.click(mergeBtn)
+  expect(grid.querySelectorAll('tbody tr[data-rollup-detail="true"]')).toHaveLength(0)
+})
+
+it('switches visible columns and column order with columnPresets', () => {
+  const onPresetChange = vi.fn()
+  render(
+    <HierarchyTreeTable
+      nodes={nodes}
+      columns={columns}
+      columnPresets={[
+        { id: 'all', label: '完整视图', columnKeys: ['quantity', 'cost', 'action'] },
+        { id: 'finance', label: '成本优先', columnKeys: ['cost', 'quantity'] },
+      ]}
+      onPresetChange={onPresetChange}
+    />,
+  )
+
+  const headers = () => screen.getAllByRole('columnheader').map(th => th.textContent)
+  expect(headers()).toEqual(['名称', '数量', '金额', '操作'])
+
+  const presetGroup = screen.getByRole('group', { name: '列视图预设' })
+  fireEvent.click(within(presetGroup).getByRole('button', { name: '成本优先' }))
+  expect(onPresetChange).toHaveBeenCalledWith('finance')
+  expect(headers()).toEqual(['名称', '金额', '数量'])
+  expect(Array.from(row('主线').cells).slice(1).map(c => c.textContent)).toEqual(['24.50', '6'])
+})
+
+it('filters tree with quickFilters while preserving full ancestor chain and dimming context ancestors', () => {
+  const onQuickFilterChange = vi.fn()
+  render(
+    <HierarchyTreeTable
+      nodes={nodes}
+      columns={columns}
+      defaultExpandedLevel={1}
+      quickFilters={[
+        { id: 'added', label: '仅新增', tone: 'success', match: node => node.diffStatus === 'added' },
+        { id: 'zero', label: '零数量', tone: 'warning', match: node => node.data.quantity === 0 },
+      ]}
+      onQuickFilterChange={onQuickFilterChange}
+    />,
+  )
+
+  // Initially collapsed to level 1; quick filter counts are auto-computed across the tree.
+  const qfGroup = screen.getByRole('group', { name: '快速筛选' })
+  const addedChip = within(qfGroup).getByRole('button', { name: /仅新增/ })
+  expect(addedChip.textContent).toContain('1')
+  expect(addedChip.getAttribute('data-tone')).toBe('success')
+
+  // Activating '仅新增' auto-expands ancestors ('主线' -> '采集' -> '系列') to reveal '探头'
+  // and marks non-matching context ancestors with data-context-ancestor="true".
+  fireEvent.click(addedChip)
+  expect(onQuickFilterChange).toHaveBeenCalledWith('added')
+  expect(addedChip.getAttribute('aria-pressed')).toBe('true')
+  expect(row('探头').dataset.contextAncestor).toBeUndefined()
+  expect(row('主线').dataset.contextAncestor).toBe('true')
+  expect(row('采集').dataset.contextAncestor).toBe('true')
+  expect(row('系列').dataset.contextAncestor).toBe('true')
+  // Unrelated branches ('底板', '电缆', '备用') are excluded.
+  expect(screen.queryByText('底板')).toBeNull()
+  expect(screen.queryByText('电缆')).toBeNull()
+  expect(screen.queryByText('备用')).toBeNull()
+
+  // Clicking the active chip again clears the filter and restores the original level-1 disclosure.
+  fireEvent.click(addedChip)
+  expect(onQuickFilterChange).toHaveBeenLastCalledWith(null)
+  expect(screen.queryByText('探头')).toBeNull()
+  expect(row('主线').dataset.contextAncestor).toBeUndefined()
+})
