@@ -25,7 +25,7 @@ declare module '@nocobase/database' {
     };
     sequelize: {
       transaction<T>(fn: (tx: object) => Promise<T>): Promise<T>;
-      query(sql: string, options: { transaction: object }): Promise<unknown>;
+      query(sql: string, options?: { transaction?: object; bind?: unknown[]; replacements?: unknown[] }): Promise<unknown>;
     };
   }
 }
@@ -40,9 +40,9 @@ declare module '@nocobase/server' {
       isApiKey?: boolean;
       impersonating?: boolean;
     };
-    action?: { resourceName?: string; actionName?: string };
+    action?: { resourceName?: string; actionName?: string; params?: Record<string, unknown> };
     headers: Record<string, unknown>;
-    request: { method: string };
+    request: { method: string; body?: unknown };
     query?: Record<string, unknown>;
     body?: unknown;
     set(name: string, value: string): void;

@@ -3,9 +3,10 @@ import { Plugin } from '@nocobase/client';
 import { Button, EmptyState, PageHeader, WorkbenchPage } from '@soundworkbench/workbench-kit/patterns';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
 import { CRM_BLUEPRINT_ALIAS, CRM_BLUEPRINT_PATH, CRM_PAGES, CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
+import { LeadsPage } from './LeadsPage';
 import styles from '@crm/style';
 
-export { CRM_WORKBENCH_REGISTRATION };
+export { CRM_WORKBENCH_REGISTRATION, LeadsPage };
 
 function BlueprintRedirect({ redirect }: { redirect: () => void }) {
   useEffect(redirect, [redirect]);
@@ -33,11 +34,15 @@ export default class CrmClient extends Plugin {
         path: page.path,
         Component: () => <div className="sw-crm-root">
           <style>{styles}</style>
-          <WorkbenchPage>
-            <PageHeader title={page.label} description={page.description}
-              actions={<Button variant="outline" onClick={() => openBlueprint(false)}>系统蓝图</Button>} />
-            <EmptyState title={page.label + '尚未开放'} description="可在系统蓝图中查看功能计划和验收条件。" />
-          </WorkbenchPage>
+          {page.key === 'leads' ? (
+            <LeadsPage onOpenBlueprint={() => openBlueprint(false)} />
+          ) : (
+            <WorkbenchPage>
+              <PageHeader title={page.label} description={page.description}
+                actions={<Button variant="outline" onClick={() => openBlueprint(false)}>系统蓝图</Button>} />
+              <EmptyState title={page.label + '尚未开放'} description="可在系统蓝图中查看功能计划和验收条件。" />
+            </WorkbenchPage>
+          )}
         </div>,
       });
     }

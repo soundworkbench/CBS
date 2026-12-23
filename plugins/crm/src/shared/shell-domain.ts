@@ -1,5 +1,8 @@
 import type { WorkbenchRegistration } from '../../../workbench-shell/src/shared/registration';
+import { hasContactData } from './leads';
 import { CRM_ROLES } from './roles';
+
+export { hasContactData };
 
 export const CRM_BLUEPRINT_PATH = '/blueprint/crm';
 export const CRM_BLUEPRINT_ALIAS = '/crm/blueprint';
@@ -18,7 +21,7 @@ const catalog = [
 
 export function searchCrm(query: string) {
   const term = query.trim().toLowerCase();
-  if (!term) return [];
+  if (!term || hasContactData(query)) return [];
   return catalog.filter(({ label, key }) => label.includes(term) || key.includes(term))
     .map(({ key, label, path }) => ({ id: 'crm:' + key, label, path, detail: '销售工作台' }));
 }

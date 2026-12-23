@@ -3,15 +3,20 @@ import type { McpToolProvider } from '../../../workbench-shell/src/shared/server
 import { activeRoleScope } from '../../../workbench-shell/src/server/roles';
 import { isCrmRole } from '../shared/roles';
 import { CrmDenied, previewAs, type ActorReader } from './access';
+import { CRM_LEAD_COLLECTIONS } from './leads-schema';
+import { LEADS_RESOURCE } from './leads-actions';
 import { CRM_COLLECTIONS } from './schema';
 
 export const RESOURCE = 'crmWorkbench';
-const privateTables = new Set(CRM_COLLECTIONS.map(table => table.name));
+const privateTables = new Set([
+  ...CRM_COLLECTIONS.map(table => table.name),
+  ...CRM_LEAD_COLLECTIONS.map(table => table.name),
+]);
 
 export const guardResources: Handler = async (ctx, next) => {
   const resource = ctx.action?.resourceName ?? '';
   const internal = resource.split('.').some(part => privateTables.has(part));
-  if (internal || resource === RESOURCE) {
+  if (internal || resource === RESOURCE || resource === LEADS_RESOURCE) {
     if (ctx.state.impersonating && ctx.request.method !== 'GET') ctx.throw(403, 'IMPERSONATE_READONLY');
     if (internal) ctx.throw(403, 'CRM_ACCESS_DENIED');
   }

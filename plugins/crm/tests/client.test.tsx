@@ -14,12 +14,16 @@ it('mounts the five pages with blueprint buttons and a legacy redirect destinati
   await client.load();
   try {
     expect(routes.size).toBe(6);
-    for (const path of ['/crm', '/crm/leads', '/crm/accounts', '/crm/deals', '/crm/pool']) {
+    for (const path of ['/crm', '/crm/accounts', '/crm/deals', '/crm/pool']) {
       const Page = routes.get(path)!;
       const html = renderToStaticMarkup(<Page />);
       expect(html).toMatch(/<button[^>]*>系统蓝图<\/button>/);
       expect(html).toContain('尚未开放');
     }
+    const LeadsRoute = routes.get('/crm/leads')!;
+    const leadsHtml = renderToStaticMarkup(<LeadsRoute />);
+    expect(leadsHtml).toMatch(/<button[^>]*>系统蓝图<\/button>/);
+    expect(leadsHtml).toContain('线索');
     const Redirect = routes.get('/crm/blueprint')!;
     expect(renderToStaticMarkup(<Redirect />)).toContain('href="/blueprint/crm"');
     expect(workbenchRegistry.getSnapshot().map(item => item.id)).toContain('crm');
