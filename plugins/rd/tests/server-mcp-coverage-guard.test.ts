@@ -116,16 +116,31 @@ function fixture() {
 afterEach(() => vi.restoreAllMocks());
 
 describe('MCP coverage and access guard', () => {
-  it('refuses personal service calls and preserves the upstream conflict on the wire', async () => {
+  it('refuses personal service calls for regular members, allows governance roles on review/event tools, and preserves upstream conflict', async () => {
     const { call, auth, tables } = fixture();
-    auth.mockResolvedValue(actor('admin'));
-    for (const name of ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit']) {
-      expect((await call(name)).status).toBe(403);
+    for (const role of ['rd_member', 'rd_viewer', 'member']) {
+      auth.mockResolvedValue(actor(role));
+      for (const name of ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit']) {
+        expect((await call(name)).status).toBe(403);
+      }
     }
-    const input = { project_id: 'A', node_key: '2.1', deliverable_name: '方案', status: 'submitted' };
-    expect((await call('ipd_deliverable_upsert', input)).status).toBe(403);
     tables.rd_projects[0].source = 'native';
     tables.rd_workflow_nodes = [{ project_work_item_id: 'A', node_key: 'node_2_1' }];
+    tables.rd_ipd_agent_events = [
+      { id: 1, project_id: 'A', node_key: 'node_2_1', event_type: 'deliverable_submitted', acked_at: null },
+    ];
+    for (const role of ['rd_line_owner', 'rd_pmo', 'rd_admin', 'admin', 'root']) {
+      auth.mockResolvedValue(actor(role));
+      expect((await call('ipd_events_poll', { project_id: 'A' })).status).toBe(200);
+      expect((await call('ipd_event_ack', { event_id: 1, ack_summary: '已确认' })).status).toBe(200);
+      expect((await call('ipd_review_findings_submit', {
+        project_id: 'A', node_key: '2.1', run_id: 'run-' + role, verdict_suggestion: 'ready',
+        summary_markdown: '独立质询摘要', findings: [],
+      })).status).toBe(200);
+    }
+    auth.mockResolvedValue(actor('admin'));
+    const input = { project_id: 'A', node_key: '2.1', deliverable_name: '方案', status: 'submitted' };
+    expect((await call('ipd_deliverable_upsert', input)).status).toBe(403);
     auth.mockResolvedValue(actor('rd_ipd_agent'));
     expect(await call('ipd_deliverable_upsert', input)).toMatchObject({
       status: 409, body: { error: { message: '缺少上游评审正式签批：node_1_13' } },
