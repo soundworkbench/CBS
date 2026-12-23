@@ -318,6 +318,52 @@ describe('Unified Issues / Defects / Complaints Service (rd_ipd_issues)', () => 
     );
     expect(linked.ecrNo).toBe('ECR-2026-101');
   });
+
+  it('initializes countsBySource from runtimeSettings(db).issue_source and counts custom source types without dropping', async () => {
+    const db = createMockDb(['rd_admin_configs']);
+    await db.getCollection('rd_admin_configs').model.create({
+      module: 'issue_source',
+      payload: [
+        { option_code: 'hardware_dvt', label: '研发问题', tone: 'info', enabled: true },
+        { option_code: 'software_bug', label: '软研缺陷', tone: 'info', enabled: true },
+        { option_code: 'customer_complaint', label: '客户投诉', tone: 'warn', enabled: true },
+        { option_code: 'risk', label: '项目风险', tone: 'warn', enabled: true },
+        { option_code: 'field_audit', label: '现场巡检', tone: 'info', enabled: true },
+        { option_code: 'factory_line', label: '产线抽检', tone: 'ok', enabled: true },
+      ],
+    });
+    await db.getCollection('rd_ipd_issues').model.create({
+      issue_code: 'ISS-CUSTOM-1',
+      source_type: 'field_audit',
+      severity: 'S2',
+      project_id: 'PRJ-CUSTOM',
+      product_code: 'P-100',
+      title: '现场巡检外壳划伤',
+      status: 'open',
+      owner_name: '硬件工程师',
+    });
+    await db.getCollection('rd_ipd_issues').model.create({
+      issue_code: 'ISS-ADHOC-1',
+      source_type: 'legacy_import',
+      severity: 'S3',
+      project_id: 'PRJ-CUSTOM',
+      product_code: 'P-100',
+      title: '历史导入来源问题',
+      status: 'open',
+      owner_name: '软件工程师',
+    });
+
+    const listed = await listIpdIssues(db, { projectId: 'PRJ-CUSTOM' });
+    expect(listed.countsBySource).toEqual({
+      hardware_dvt: 0,
+      software_bug: 0,
+      customer_complaint: 0,
+      risk: 0,
+      field_audit: 1,
+      factory_line: 0,
+      legacy_import: 1,
+    });
+  });
 });
 
 describe('Lightweight Daily Timesheet Service (rd_ipd_timesheets)', () => {
