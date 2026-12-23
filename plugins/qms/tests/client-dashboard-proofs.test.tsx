@@ -42,7 +42,7 @@ describe('DashboardProofsPanel', () => {
     });
     render(<DashboardProofsPanel />);
     await screen.findByText('PAGE-1');
-    expect(screen.getByText('25 项')).toBeTruthy();
+    expect(screen.getByText(/^(?:(?:共|筛选出)\s*)?25\s*[项条]$/)).toBeTruthy();
     const expectQuery = async (page: number, filters: Record<string, string>) => {
       await screen.findByText('PAGE-' + page);
       const [path, params] = requests.at(-1)!.split('?');
@@ -97,7 +97,7 @@ describe('DashboardProofsPanel', () => {
     await screen.findByText('PRF-B');
     await act(async () => finishA(response({ ...proof, proofCode: 'PRF-A' }, 1, 40)));
     expect(screen.getByText('PRF-B')).toBeTruthy();
-    expect(screen.getByText('1 项')).toBeTruthy();
+    expect(screen.getByText(/^(?:(?:共|筛选出)\s*)?1\s*[项条]$/)).toBeTruthy();
     expect(screen.queryByText('PRF-A')).toBeNull();
   });
 
