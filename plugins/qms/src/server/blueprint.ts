@@ -3,7 +3,7 @@ export type QmsBlueprintHtmlProvider = () => Promise<string> | string;
 let customBlueprintProvider: QmsBlueprintHtmlProvider | null = null;
 
 /**
- * Private assembler / organization override injection point mirroring `plugins/rd`.
+ * Private assembler / organization override injection point mirroring `plugins/plm`.
  * Public repository ships only the neutral open-source QMS blueprint HTML.
  */
 export function setQmsBlueprintProvider(provider: QmsBlueprintHtmlProvider | null): void {

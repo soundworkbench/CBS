@@ -14,19 +14,22 @@ export function requireBridge(bridge?: PlmBridge): PlmBridge {
 
 export function hostPlmBridge(app: ServerApplication, ctx: ActionContext): PlmBridge | undefined {
   const manager = app.resourceManager?.getAction ? app.resourceManager : app.resourcer;
-  if (!manager?.getAction || manager.isDefined?.('rdWorkbench') === false) return undefined;
+  if (!manager?.getAction) return undefined;
+  // The previous resource name stays available while PLM and QMS archives roll out separately.
+  const resource = ['plmWorkbench', 'rdWorkbench'].find(name => manager.isDefined?.(name) !== false);
+  if (!resource) return undefined;
   return async (name, params) => {
     if (!manager?.getAction) {
       throw new QmsAccessError('PLM_BRIDGE_UNAVAILABLE', 503, 'PLM 跨台服务暂不可用');
     }
-    const baseAction = manager.getAction('rdWorkbench', name);
+    const baseAction = manager.getAction(resource, name);
     if (!baseAction || typeof baseAction.clone !== 'function') {
       throw new QmsAccessError('PLM_BRIDGE_UNAVAILABLE', 503, `PLM 跨台接口 ${name} 暂不可用`);
     }
     const action = baseAction.clone();
     const write = name === 'qmsUpsertSupplierRisk' || name === 'qmsCapaCreateEcr' || name === 'qmsCapaBackfillIssue';
     const method = write ? 'POST' : 'GET';
-    action.resourceName = 'rdWorkbench';
+    action.resourceName = resource;
     action.actionName = name;
     action.mergeParams(write ? { values: params } : params);
     if (!action.params || typeof action.params !== 'object') {

@@ -23,7 +23,7 @@ const targets = [...packages, ...allPlugins, web];
 export function shardFor(dir) {
   if (dir === kit) return 1;
   if ([shell, 'plugins/auth-oidc', 'plugins/ontology-core'].includes(dir)) return 2;
-  if (dir === 'plugins/rd') return 3;
+  if (dir === 'plugins/plm') return 3;
   return 4;
 }
 
@@ -46,7 +46,7 @@ function unitTargets(incremental, env, git) {
     selected.add('plugins/hub');
     selected.add('plugins/ontology-core');
   }
-  if ([shell, 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/rd']
+  if ([shell, 'plugins/hub', 'plugins/insights', 'plugins/ontology-core', 'plugins/planning', 'plugins/plm']
     .some(dir => selected.has(dir))) selected.add(web);
   return targets.filter(dir => selected.has(dir));
 }
@@ -99,7 +99,7 @@ export function runScope([mode, ...args], env = process.env, exec = execFileSync
   if (selected.includes(kit)) run(process.execPath, ['--test', ...rootTests]);
   const workspaces = selected.filter(dir => dir !== web).map(dir => '--workspace=' + dir);
   if (workspaces.length) {
-    const needsShell = mode === 'unit-test' && selected.includes('plugins/rd') && !hasShellArchive(readDir);
+    const needsShell = mode === 'unit-test' && selected.includes('plugins/plm') && !hasShellArchive(readDir);
     if (needsShell && !selected.includes(shell)) {
       run('npm', ['run', 'build', '--workspace=' + shell]);
       run('npm', ['run', 'pack:tgz', '--workspace=' + shell]);

@@ -19,16 +19,16 @@ const { mockPrefetchFn, mockCreatePrefetch, mockPreloadRoute, mockGetPrefetchInt
   };
 });
 
-vi.mock('../../../plugins/rd/src/client/components/RdWorkbenchApp', () => ({
+vi.mock('../../../plugins/plm/src/client/components/RdWorkbenchApp', () => ({
   RdWorkbenchApp: () => <div data-testid="rd-app">RD App</div>,
   preloadRoute: mockPreloadRoute,
 }));
 
-vi.mock('../../../plugins/rd/src/client/api/prefetch', () => ({
+vi.mock('../../../plugins/plm/src/client/api/prefetch', () => ({
   createPrefetch: mockCreatePrefetch,
 }));
 
-vi.mock('../../../plugins/rd/src/client/api/injectAllApiClients', () => ({
+vi.mock('../../../plugins/plm/src/client/api/injectAllApiClients', () => ({
   injectAllWorkbenchApiClients: vi.fn(),
 }));
 
@@ -115,7 +115,7 @@ describe('RdView prefetch delegation & anti-drift guard', () => {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const source = readFileSync(path.resolve(__dirname, '../src/views/RdView.tsx'), 'utf8');
 
-    expect(source).toContain("from '../../../../plugins/rd/src/client/api/prefetch'");
+    expect(source).toContain("from '../../../../plugins/plm/src/client/api/prefetch'");
     expect(source).toContain('createPrefetch(');
     expect(source).toContain("from '../view-prefetch'");
     expect(source).toContain('getPrefetchIntent(path)');

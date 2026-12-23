@@ -264,6 +264,20 @@ describe('shell resource authorization', () => {
       .toEqual({ favorites: ['/platform/crosswalk'], defaultHome: '/platform', theme: 'system' });
   });
 
+  it('maps preferences saved under legacy workbench paths to the current base path', () => {
+    const plm: WorkbenchRegistration = { ...research, basePath: '/plm', legacyPaths: ['/rd', '/rd-workbench'],
+      menus: [{ key: 'parts', label: 'Parts', path: '/plm/plm/parts' }] };
+    const saved = { favorites: ['/rd/plm/parts', '/rd-workbench/plm/parts', '/plm/plm/parts', '/rd/gone'], theme: null };
+    for (const defaultHome of ['/rd', '/rd-workbench', '/plm']) {
+      const preferences = resolvePreferences({ ...saved, defaultHome }, [plm]);
+      expect(preferences).toEqual({ favorites: ['/plm/plm/parts'], defaultHome: '/plm', theme: 'system' });
+      expect(landingPath([platform, plm], [], preferences)).toBe('/plm');
+    }
+    // A legacy path never reveals a workbench outside the viewer's domains.
+    expect(resolvePreferences({ ...saved, defaultHome: '/rd' }, [platform]))
+      .toEqual({ favorites: [], defaultHome: null, theme: 'system' });
+  });
+
   it('checks signed-in membership for every action and confines preferences and search to allowed domains', async () => {
     const query = vi.fn(async (sql: string, _options: object) => {
       if (sql.includes('ont_entity_conflict_queue')) return [{ count: '3' }];

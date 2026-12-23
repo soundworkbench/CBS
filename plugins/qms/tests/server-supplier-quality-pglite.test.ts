@@ -186,7 +186,7 @@ describe('supplier quality', () => {
     const { item: approved } = await call<Freeze>('decideSupplierFreeze', decision, 200, 3, api);
     expect(approved).toMatchObject({ status: 'approved', approvedBy: '操作员3', plmSyncStatus: 'synced',
       plmRiskId: 42, rowVersion: 2, proofId: expect.any(Number), proofCode: expect.any(String) });
-    expect(getAction).toHaveBeenCalledWith('rdWorkbench', 'qmsUpsertSupplierRisk');
+    expect(getAction).toHaveBeenCalledWith('plmWorkbench', 'qmsUpsertSupplierRisk');
     expect(execute.mock.calls[0][0].request?.method).toBe('POST');
     expect(execute.mock.calls[0][0].request?.body).toEqual({
       idempotencyKey: item.freezeCode, supplierCode: 'V-1', supplierName: request.supplierName, partSapCode: 'P-1',

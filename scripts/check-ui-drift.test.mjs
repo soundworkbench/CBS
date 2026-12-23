@@ -69,7 +69,7 @@ test('thick left-border card accents (3px/4px+) and status-pill leading dots fai
 
 test('new route views must wrap content in <WorkbenchPage> while baselined legacy views pass', () => {
   const newView = 'plugins/hub/src/client/NewFeatureView.tsx';
-  const legacyView = 'plugins/rd/src/client/components/ProjectsView.tsx';
+  const legacyView = 'plugins/plm/src/client/components/ProjectsView.tsx';
 
   const missingHits = checkUiDriftFile(newView, 'export function NewFeatureView() { return <div className="raw">Hello</div>; }');
   assert.equal(missingHits.length, 1);
@@ -88,7 +88,7 @@ test('new route views must wrap content in <WorkbenchPage> while baselined legac
 });
 
 test('ratchet allowlists allow equal/fewer occurrences and block any increase', () => {
-  const file = 'plugins/rd/src/client/drawing-diff/DrawingOverlayCanvas.tsx';
+  const file = 'plugins/plm/src/client/drawing-diff/DrawingOverlayCanvas.tsx';
   const oneDashed = 'const s = { border: "2px dashed var(--foreground)" };';
   const twoDashed = 'const s = { border: "2px dashed var(--foreground)", borderTop: "1px dashed var(--border)" };';
 

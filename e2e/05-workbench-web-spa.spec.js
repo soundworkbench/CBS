@@ -121,7 +121,7 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('lazy-loads all 4 domain chunks (/hub, /planning, /insights, /rd) and resolves /my landing redirect', async ({ page }) => {
+  test('lazy-loads all 4 domain chunks (/hub, /planning, /insights, /plm) and resolves /my landing redirect', async ({ page }) => {
     const pageErrors = [];
     const consoleErrors = [];
     const loadedChunks = new Set();
@@ -153,10 +153,18 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     await page.waitForSelector('[data-sw-view="insights"]');
     expect([...loadedChunks].some((f) => f.startsWith('InsightsView-'))).toBe(true);
 
-    // /rd
-    await page.goto(`${serverHandle.baseUrl}/rd`, { waitUntil: 'networkidle' });
+    // /plm
+    await page.goto(`${serverHandle.baseUrl}/plm`, { waitUntil: 'networkidle' });
     await page.waitForSelector('[data-sw-view="rd"]');
     expect([...loadedChunks].some((f) => f.startsWith('RdView-'))).toBe(true);
+
+    // Legacy /rd and /rd-workbench links land on the matching /plm path with query and hash intact
+    for (const legacy of ['/rd', '/rd-workbench']) {
+      await page.goto(`${serverHandle.baseUrl}${legacy}/plm?tab=bom#row`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('[data-sw-view="rd"]');
+      const { pathname, search, hash } = new URL(page.url());
+      expect(pathname + search + hash).toBe('/plm/plm?tab=bom#row');
+    }
 
     // /platform & /platform/crosswalk (full zh-CN runtime copy)
     await page.goto(`${serverHandle.baseUrl}/platform`, { waitUntil: 'networkidle' });
@@ -227,7 +235,7 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     const leaksAfterMember = await page.evaluate(() => window.__ISOLATION_LEAKS__);
     expect(leaksAfterMember).toEqual([]);
 
-    // Sign out Member and switch to RD Lead (account #3, whose landing is /rd)
+    // Sign out Member and switch to RD Lead (account #3, whose landing is /plm)
     await page.evaluate(async ({ nextToken, nextRole }) => {
       await fetch('/api/auth:signOut', {
         method: 'POST',
@@ -239,7 +247,7 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
 
     await page.goto(`${serverHandle.baseUrl}/my`, { waitUntil: 'networkidle' });
     await page.waitForSelector('.sw-shell-root[data-sw-domain="rd"]');
-    expect(new URL(page.url()).pathname).toBe('/rd');
+    expect(new URL(page.url()).pathname).toBe('/plm');
 
     const leaksAfterRd = await page.evaluate(() => {
       const text = document.body?.innerText || '';
@@ -312,8 +320,8 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
       { path: '/insights', waitFor: '[data-sw-view="insights"] h1', requireTablist: false },
       { path: '/insights/news', waitFor: '[data-sw-view="insights"] h1', requireTablist: false },
       { path: '/insights/companies', waitFor: '[data-sw-view="insights"] [role="tablist"]', requireTablist: true },
-      { path: '/rd', waitFor: '[data-sw-view="rd"] h1', requireTablist: false },
-      { path: '/rd/plm', waitFor: '[data-sw-view="rd"] [role="tablist"]', requireTablist: true },
+      { path: '/plm', waitFor: '[data-sw-view="rd"] h1', requireTablist: false },
+      { path: '/plm/plm', waitFor: '[data-sw-view="rd"] [role="tablist"]', requireTablist: true },
       { path: '/platform', waitFor: '[data-sw-view="platform"] .cry-ont-root h1', requireTablist: false },
       { path: '/platform/crosswalk', waitFor: '[data-sw-view="platform"] .cry-ont-root h1', requireTablist: false },
     ];

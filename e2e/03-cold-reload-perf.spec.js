@@ -10,10 +10,10 @@ const BUSINESS_ENTRY_BUDGET = 384 * KiB;
 const SHELL_ENTRY_BUDGET = 1024 * KiB;
 
 test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Budgets', () => {
-  test('cold reload on /rd has zero legacy sidebar flash, zero bullets, zero blocking loader, and warm reload hits immutable cache', async ({ page }) => {
+  test('cold reload on /plm has zero legacy sidebar flash, zero bullets, zero blocking loader, and warm reload hits immutable cache', async ({ page }) => {
     // First cold load
     const coldStart = Date.now();
-    await page.goto('/rd', { waitUntil: 'load' });
+    await page.goto('/plm', { waitUntil: 'load' });
     await page.waitForSelector('.sw-shell-root[data-sw-domain="rd"]');
     const coldLoadMs = Date.now() - coldStart;
 
@@ -168,7 +168,7 @@ test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Bud
     const sequence = [
       { target: '/planning', domain: 'planning' },
       { target: '/insights', domain: 'insights' },
-      { target: '/rd', domain: 'rd' },
+      { target: '/plm', domain: 'rd' },
       { target: '/hub', domain: 'hub' },
     ];
 
