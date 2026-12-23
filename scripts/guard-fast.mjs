@@ -25,7 +25,7 @@ const TAILWIND_MICRO_FONT_RE = /text-\[(?:9|10|10\.5|11|11\.5)px\]/g;
 const ENTERPRISE_GRID_CHART_RE = /(?:(?:import|from)\s+['"]|(?:require|import)\(\s*['"])(?:ag-grid-enterprise|ag-charts-enterprise)(?:['"/])/;
 const UI_STANDARDS_DOC = 'docs/ui-standards.md';
 const THEME_CSS_PATH = 'packages/workbench-kit/src/theme.css';
-const UI_STANDARDS_REQUIRED_TERMS = ['TanStack Table', 'AG Grid', 'shadcn', 'AG Charts'];
+const UI_STANDARDS_REQUIRED_TERMS = ['TanStack Table', 'AG Grid', 'shadcn', 'AG Charts', 'CellCode', 'CellEmpty', 'StatusPill'];
 
 export const csTokenBaseline = JSON.parse(
   readFileSync(fileURLToPath(new URL('./cs-token-baseline.json', import.meta.url)), 'utf8'),
@@ -77,6 +77,103 @@ function checkWheelReinvention(file, text, hits) {
     ts.forEachChild(node, visit);
   }
   visit(tree);
+}
+
+const PILL_TAG = /^(?:span|div|p|em|strong|small|b|i|code)$/;
+const CELL_WRAPPER_TAG = /^(?:span|div|p|em|strong|small|b|i|code|button|a)$/;
+const KIT_IMPORT = /^@soundworkbench\/workbench-kit(?:\/|$)/;
+const TABLE_PILL_ADVICE = 'use StatusPill for a status, CellCode or CellText for anything else';
+
+/**
+ * Hand-written 11px pills in table cells: a text tag whose own style sets the size, padding, radius and
+ * background. Styles are read from the attribute or a constant of the same file. Classes, imported styles
+ * and custom components are not resolved, so that every hit is certain.
+ */
+export function tableMicroPills(file, text) {
+  if (!/\.[jt]sx$/.test(file) || !/fontSize['"]?\s*:\s*['"]?11(?:px)?\b(?!\.)/.test(text)) return [];
+  const ts = require('typescript');
+  const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const cells = new Set(['td', 'TableCell']);
+  const constants = new Map();
+  const nameOf = node => node.name && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) ? node.name.text : '';
+  function objectOf(node) {
+    while (node && (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node))) node = node.expression;
+    if (node && ts.isIdentifier(node)) return constants.get(node.text);
+    return node && ts.isObjectLiteralExpression(node) ? node : undefined;
+  }
+  function collect(node) {
+    if (ts.isImportDeclaration(node) && KIT_IMPORT.test(node.moduleSpecifier.text)) {
+      const bindings = node.importClause?.namedBindings;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const { name, propertyName } of bindings.elements) if (propertyName?.text === 'TableCell') cells.add(name.text);
+      }
+    }
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const object = objectOf(node.initializer);
+      if (object) constants.set(node.name.text, object);
+    }
+    ts.forEachChild(node, collect);
+  }
+  collect(tree);
+
+  /** `cell` or `render` of a definition inside something called columns. Tabs and property lists have a `render` too. */
+  function rendersColumn(node) {
+    return (ts.isPropertyAssignment(node) || ts.isMethodDeclaration(node)) && /^(?:cell|render)$/.test(nameOf(node)) &&
+      !!ts.findAncestor(node.parent, parent => (ts.isVariableDeclaration(parent) || ts.isPropertyAssignment(parent) ||
+        ts.isJsxAttribute(parent)) && /columns?$/i.test(nameOf(parent)));
+  }
+  function pillStyle(node) {
+    const style = node.openingElement.attributes.properties.find(attribute => attribute.name?.getText(tree) === 'style');
+    const object = objectOf(style?.initializer?.expression);
+    if (!object) return;
+    const values = new Map(object.properties.map(property => [nameOf(property), property.initializer]));
+    const size = values.get('fontSize');
+    const names = [...values.keys()];
+    if (!size || !(ts.isNumericLiteral(size) || ts.isStringLiteralLike(size)) || !/^11(?:px)?$/.test(size.text) ||
+        !names.some(name => name.startsWith('padding')) || !values.has('borderRadius') ||
+        !(values.has('background') || values.has('backgroundColor') || object.properties.some(ts.isSpreadAssignment))) return;
+    return object;
+  }
+  const hits = [];
+  function visit(node, cell) {
+    if (rendersColumn(node)) cell = true;
+    if (ts.isJsxElement(node)) {
+      const tag = node.openingElement.tagName.getText(tree);
+      if (cells.has(tag)) cell = true;
+      else if (!CELL_WRAPPER_TAG.test(tag)) cell = false;
+      const style = cell && PILL_TAG.test(tag) &&
+        node.children.some(child => ts.isJsxText(child) ? child.text.trim() : !ts.isJsxExpression(child) || child.expression) && pillStyle(node);
+      if (style) hits.push({
+        line: tree.getLineAndCharacterOfPosition(node.getStart(tree)).line + 1,
+        // Layout of the source does not matter, any change of the style does.
+        style: style.properties.map(property => property.getText(tree).replace(/\s+/g, ' ')).join('; '),
+      });
+    }
+    ts.forEachChild(node, child => visit(child, cell));
+  }
+  visit(tree, false);
+  return hits;
+}
+
+/** Entries higher than the actual count. Until they are lowered, the same style could come back unnoticed. */
+export function staleTableMicroPills(read, baseline = uiGuardBaseline.tableMicroPill ?? {}) {
+  return Object.entries(baseline).flatMap(([file, allowed]) => {
+    const current = tableMicroPills(file, read(file) ?? '');
+    return Object.entries(allowed).flatMap(([style, limit]) => {
+      const count = current.filter(pill => pill.style === style).length;
+      return count < limit ? ['scripts/ui-guard-baseline.json: lower tableMicroPill for ' + file + ' to ' + count + ' (' + style + ')'] : [];
+    });
+  });
+}
+
+/**
+ * Stale entries only warn, since a plugin cleanup may not be allowed to touch the baseline.
+ * STRICT_GUARD_BASELINE=1 turns them into errors for whoever maintains it.
+ */
+export function staleBaselineErrors(stale, strict = process.env.STRICT_GUARD_BASELINE === '1', warn = console.warn) {
+  if (strict) return stale;
+  for (const entry of stale) warn('Notice: ' + entry);
+  return [];
 }
 
 const declaredSwChartTokens = new Set(
@@ -161,6 +258,15 @@ export function checkSource(file, text, baseline = csTokenBaseline, uiBaselines 
   const twMicroFontCount = text.match(TAILWIND_MICRO_FONT_RE)?.length ?? 0;
   if (twMicroFontCount > ratchetLimit(uiBaselines?.tailwindMicroFont, file)) {
     hits.add('ui-standards/tailwind-micro-font');
+  }
+  // Rule e (ratcheted per style, new files and lines start at zero): private 11px pills in table cells.
+  const pillCounts = new Map();
+  for (const { line, style } of tableMicroPills(file, text)) {
+    const count = (pillCounts.get(style) ?? 0) + 1;
+    pillCounts.set(style, count);
+    if (count > ratchetLimit(uiBaselines?.tableMicroPill?.[file], style)) {
+      hits.add('ui-standards/table-micro-pill: line ' + line + ', ' + TABLE_PILL_ADVICE);
+    }
   }
   if (ENTERPRISE_GRID_CHART_RE.test(text)) hits.add('ui-standards/enterprise-grid-chart');
   if (!/(?:^|[/.])(?:tokens?|theme)(?:[/.]|$)/i.test(file)) {
@@ -291,6 +397,8 @@ export function guard() {
     for (const rule of checkBuiltClient(resolve(root, dir), slug)) errors.push(dir + ': ' + rule);
   }
   for (const rule of checkUiStandardsDoc(root)) errors.push(rule);
+  errors.push(...staleBaselineErrors(staleTableMicroPills(file =>
+    existsSync(resolve(root, file)) ? readFileSync(resolve(root, file), 'utf8') : undefined)));
   for (const violation of checkUiDriftRepo(root)) errors.push(violation.message);
   errors.push(...checkMcpCoverage(root));
   errors.push(...checkShellBoundaries(root));

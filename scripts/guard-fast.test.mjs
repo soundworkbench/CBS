@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
+import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, staleBaselineErrors, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
@@ -247,4 +247,88 @@ test('UI anti-drift gate catches bare <select>, dashed borders, thick left accen
     checkUiDriftFile('plugins/hub/src/client/BrandNewPage.tsx', 'export const BrandNewPage = () => <div />;')[0]?.rule,
     'ui-drift/missing-workbench-page',
   );
+});
+
+const pill = "fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)'";
+const inCell = (style, tag = 'span', body = '{code}') => `<td><${tag} style={{ ${style} }}>${body}</${tag}></td>`;
+const pillLines = source => tableMicroPills('plugins/hub/src/client/List.tsx', source).map(hit => hit.line);
+
+test('table cells reject private 11px pills however they are written', () => {
+  for (const source of [
+    inCell(pill),
+    inCell(pill.replace('11', "'11px'").replace('background', 'backgroundColor'), 'div'),
+    inCell(pill.replace('fontSize', "'fontSize'").replace('padding', 'paddingInline')),
+    `<TableCell>{ready ? <><span style={{ ${pill} }}>就绪</span></> : '—'}</TableCell>`,
+    `<TableCell><button><span style={{ ${pill} }}>{name}</span></button></TableCell>`,
+    `<td><span style={{ fontSize: 11, padding: 2, borderRadius: 4, ...tone(status) }}>{status}</span></td>`,
+    `const chip = { ${pill} } as const; const x = <td><span style={chip}>{code}</span></td>`,
+    `import { TableCell as Cell } from '@soundworkbench/workbench-kit'; const x = <Cell><b style={{ ${pill} }}>x</b></Cell>`,
+    `const columns = [{ key: 'a', header: 'A', cell: row => <span style={{ ${pill} }}>{row.a}</span> }]`,
+    `const columns: Column[] = useMemo(() => [{ key: 'a', label: 'A', render(row) { return <span style={{ ${pill} }}>{row.a}</span> } }], [])`,
+    `const x = <CollectionView columns={[{ key: 'a', label: 'A', render: row => <span style={{ ${pill} }}>{row.a}</span> }]} />`,
+  ]) {
+    assert.deepEqual(pillLines(source), [1], source);
+    assert.match(checkSource('plugins/hub/src/client/List.tsx', source).join(), /^ui-standards\/table-micro-pill: line 1, use StatusPill/);
+  }
+  assert.deepEqual(pillLines(`<td>\n  <span\n    style={{\n      ${pill},\n    }}\n  >\n    {code}\n  </span>\n  <span style={{ ${pill} }}>x</span></td>`), [2, 9]);
+});
+
+test('text, actions, icons and anything outside a cell pass the table pill rule', () => {
+  for (const source of [
+    `<div><span style={{ ${pill} }}>表外</span></div>`,
+    `<td><StatusPill tone="ok">完成</StatusPill><CellCode>{code}</CellCode><CellEmpty /></td>`,
+    `<td><StatusPill style={{ ${pill} }}>完成</StatusPill></td>`,
+    inCell(pill, 'span', ''), inCell(pill, 'span', '{/* bar */}'),
+    `<td><span style={{ ${pill} }} /></td>`,
+    inCell(pill.replace('11', '14')), inCell(pill.replace('11', '11.5')), inCell('fontSize: 11'),
+    inCell("fontSize: 11, padding: '1px 6px', color: 'var(--muted-foreground)'"),
+    inCell(pill, 'button'),
+    `<td><Popover><span style={{ ${pill} }}>浮层</span></Popover></td>`,
+    `<td>{/* <span style={{ ${pill} }}>x</span> */}</td>`,
+    `import { chip } from './styles'; const x = <td><span style={chip}>{code}</span></td>`,
+    `<td><span style={chipStyle(status)} className="chip">{code}</span></td>`,
+    `const tabs = [{ key: 'a', label: 'A', render: () => <span style={{ ${pill} }}>页签</span> }]`,
+  ]) assert.deepEqual(pillLines(source), [], source);
+  assert.deepEqual(tableMicroPills('plugins/hub/src/client/list.ts', inCell(pill)), []);
+  assert.deepEqual(checkSource('plugins/hub/src/client/List.test.tsx', inCell(pill)), []);
+});
+
+test('the table pill baseline is exact per file and style, and can only shrink', () => {
+  const target = 'plugins/rd/src/client/Legacy.tsx';
+  const [{ style }] = tableMicroPills(target, inCell(pill));
+  const baseline = { tableMicroPill: { [target]: { [style]: 1 } } };
+  const check = (source, path = target) => checkSource(path, source, csTokenBaseline, baseline).length;
+  assert.equal(check(inCell(pill)), 0);
+  assert.equal(check(inCell(pill.replaceAll(', ', ',\n  '))), 0, 'formatting is not part of the style');
+  assert.equal(check(''), 0);
+  assert.equal(check(inCell(pill) + '\n' + inCell(pill)), 1, 'a second copy');
+  assert.equal(check(inCell(pill.replace('4', '999'))), 1, 'another style in its place');
+  assert.equal(check(inCell(pill), 'plugins/rd/src/client/Other.tsx'), 1, 'another file');
+
+  const stale = source => staleTableMicroPills(() => source, baseline.tableMicroPill);
+  assert.deepEqual(stale(inCell(pill)), []);
+  for (const source of ['', undefined]) assert.match(stale(source)[0], /lower tableMicroPill for .*Legacy\.tsx to 0/);
+
+  // A cleanup passes with a notice. Only strict mode, off by default, rejects the leftover entry.
+  const notices = [];
+  assert.deepEqual(staleBaselineErrors(stale(''), false, notice => notices.push(notice)), []);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /^Notice: .*lower tableMicroPill/);
+  assert.deepEqual(staleBaselineErrors(stale(''), true, assert.fail), stale(''));
+  const before = process.env.STRICT_GUARD_BASELINE;
+  try {
+    delete process.env.STRICT_GUARD_BASELINE;
+    assert.deepEqual(staleBaselineErrors(stale(''), undefined, () => {}), []);
+    process.env.STRICT_GUARD_BASELINE = '1';
+    assert.deepEqual(staleBaselineErrors(stale(''), undefined, assert.fail), stale(''));
+  } finally {
+    if (before === undefined) delete process.env.STRICT_GUARD_BASELINE;
+    else process.env.STRICT_GUARD_BASELINE = before;
+  }
+
+  const files = Object.entries(uiGuardBaseline.tableMicroPill);
+  assert.ok(files.length <= 9, 'tableMicroPill must not cover more than the 9 audited files');
+  assert.ok(files.every(([path]) => path.startsWith('plugins/rd/src/client/')));
+  assert.ok(files.flatMap(([, styles]) => Object.values(styles)).reduce((sum, count) => sum + count, 0) <= 16,
+    'tableMicroPill ratchet must not exceed 16');
 });

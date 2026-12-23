@@ -31,5 +31,41 @@
   },
   "fakeSwDataTable": {
     "plugins/rd/src/client/plm/PlmServerTable.tsx": 1
+  },
+  "tableMicroPill": {
+    "plugins/rd/src/client/ai-prereview/AiPrereviewDetailsSection.tsx": {
+      "display: 'inline-block'; padding: '2px 8px'; borderRadius: 999; border: `1px solid ${badge.border}`; backgroundColor: badge.bg; color: badge.color; fontSize: 11; fontWeight: 600": 1
+    },
+    "plugins/rd/src/client/bom-rollup/BomRollupHeatmapTable.tsx": {
+      "display: 'inline-flex'; alignItems: 'center'; gap: 4; padding: '2px 7px'; borderRadius: 999; fontSize: 11; border: `1px solid ${ROLLUP_TOKENS.healthyGreenBorder}`; background: ROLLUP_TOKENS.healthyGreenBg; color: ROLLUP_TOKENS.healthyGreen": 1,
+      "display: 'inline-flex'; alignItems: 'center'; gap: 4; padding: '2px 7px'; borderRadius: 999; fontSize: 11; border: `1px solid ${palette.border}`; background: palette.bg; color: palette.text": 1
+    },
+    "plugins/rd/src/client/cbb-trl-score/BomReuseScoreView.tsx": {
+      "display: 'inline-block'; padding: '2px 8px'; borderRadius: CTS_TOKENS.radiusPill; fontSize: '11px'; fontWeight: 600; backgroundColor: sp.bg; color: sp.fg; border: `1px solid ${sp.border}`": 1
+    },
+    "plugins/rd/src/client/cbb-trl-score/TechTrlView.tsx": {
+      "display: 'inline-block'; padding: '3px 9px'; borderRadius: CTS_TOKENS.radiusPill; fontSize: '11px'; fontWeight: 700; whiteSpace: 'nowrap'; backgroundColor: palette.bg; color: palette.fg; border: `1px solid ${palette.border}`": 1,
+      "fontSize: '11px'; padding: '1px 6px'; borderRadius: '6px'; backgroundColor: CTS_TOKENS.bgSubtle; border: `1px solid ${CTS_TOKENS.border}`; fontFamily: 'monospace'": 1
+    },
+    "plugins/rd/src/client/defect-feishu/FeishuApprovalLogPanel.tsx": {
+      "display: 'inline-block'; marginTop: 4; fontSize: 11; padding: '1px 6px'; borderRadius: 4; background: 'var(--muted)'; color: 'var(--foreground)'": 1,
+      "display: 'inline-block'; fontSize: 11; fontWeight: 500; padding: '2px 8px'; borderRadius: 999; background: st.bg; color: st.color; border: `1px solid ${st.border}`": 1
+    },
+    "plugins/rd/src/client/defect-feishu/UnifiedDefectBoard.tsx": {
+      "fontSize: 11; padding: '1px 6px'; borderRadius: 999; background: item.sourceOrigin === 'ipd' ? 'var(--accent)' : 'var(--cs-warning-bg)'; color: item.sourceOrigin === 'ipd' ? 'var(--primary)' : 'var(--cs-warning-fg)'; border: '1px solid var(--border)'; whiteSpace: 'nowrap'": 1,
+      "fontSize: 11; padding: '1px 6px'; borderRadius: 4; background: 'var(--muted)'; color: 'var(--foreground)'": 1,
+      "fontSize: 11; padding: '1px 6px'; borderRadius: 4; background: 'var(--accent)'; color: 'var(--cs-brand)'": 1,
+      "display: 'inline-block'; fontSize: 11; fontWeight: 500; padding: '2px 8px'; borderRadius: 999; background: stStyle.bg; color: stStyle.color; border: `1px solid ${stStyle.border}`": 1
+    },
+    "plugins/rd/src/client/doc-rma-pilot/RmaFeedbackTab.tsx": {
+      "fontSize: 11; padding: '2px 7px'; borderRadius: 6; border: BORDER_SUBTLE; backgroundColor: 'var(--accent)'; color: 'var(--primary)'; width: 'fit-content'": 1,
+      "fontSize: 11; padding: '2px 7px'; borderRadius: 6; border: BORDER_SUBTLE; backgroundColor: 'var(--accent)'; color: 'var(--cs-brand)'; width: 'fit-content'": 1
+    },
+    "plugins/rd/src/client/drawing-diff/StructuredDiffTable.tsx": {
+      "display: 'inline-block'; padding: '2px 7px'; borderRadius: 6; fontSize: 11; fontWeight: 500; backgroundColor: c.bg; color: c.color; border: `1px solid ${c.border}`": 1
+    },
+    "plugins/rd/src/client/drawing-pkg/DrawingPackagesView.tsx": {
+      "padding: '2px 7px'; borderRadius: 5; border: BORDER_SUBTLE; fontSize: 11; color: 'var(--foreground)'; backgroundColor: 'var(--muted)'": 1
+    }
   }
 }

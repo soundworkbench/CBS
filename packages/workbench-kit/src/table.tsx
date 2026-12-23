@@ -74,6 +74,31 @@ export const ariaSort = (direction?: SortDirection | false | null) =>
 export function TableCell(props: React.ComponentPropsWithoutRef<'td'>) {
   return <td data-slot="table-cell" {...props} />
 }
+
+/** The text of a cell, unless it holds elements. Shown in full behind an ellipsis. */
+function plainText(content: React.ReactNode) {
+  const parts = React.Children.toArray(content)
+  return parts.some(part => typeof part === 'object') ? undefined : parts.join('') || undefined
+}
+
+type CellProps = React.ComponentPropsWithoutRef<'span'>
+
+/**
+ * Codes, part numbers, models and revisions, passed as strings to keep their leading zeros. Body type with
+ * tabular figures on one line. `--sw-cell-max-width` sets where it gets cut, `title` replaces the full text.
+ */
+export function CellCode({ className, ...props }: CellProps) {
+  return <span data-slot="cell-code" translate="no" title={plainText(props.children)} {...props} className={cn('sw-cell-code', className)} />
+}
+/** Text at body size. Wraps between words, or stays on one line with `truncate`. */
+export function CellText({ truncate, className, ...props }: CellProps & { truncate?: boolean }) {
+  return <span data-slot="cell-text" title={truncate ? plainText(props.children) : undefined} {...props}
+    className={cn('sw-cell-text', className)} data-truncate={truncate || undefined} />
+}
+/** Stands for a missing value. Zero is a value and gets shown as such. */
+export function CellEmpty({ className, ...props }: Omit<CellProps, 'children'>) {
+  return <span data-slot="cell-empty" {...props} className={cn('sw-cell-empty', className)}>—</span>
+}
 export function TableCaption(props: React.ComponentPropsWithoutRef<'caption'>) {
   return <caption data-slot="table-caption" {...props} />
 }

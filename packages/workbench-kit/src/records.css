@@ -1176,6 +1176,8 @@ button.sw-rc-related-row:focus-visible {
 /* InlineEditableTable — identical column and control geometry in both modes. */
 .sw-table-frame .sw-rc-editable { table-layout: fixed; font-size: 13px; }
 .sw-table-frame .sw-rc-editable th { white-space: normal; }
+/* Columns of a fixed width cannot grow around a long code. */
+:is(.sw-rc-editable td:not([data-editable]), .sw-rc-quote .sw-table-frame td[title]) { overflow: hidden; text-overflow: ellipsis; }
 .sw-rc-editable th span { font-weight: 400; }
 .sw-table-frame .sw-rc-editable td[data-editable] { position: relative; padding: 2px 4px; }
 .sw-rc-editable td[data-modified]::after {
@@ -1567,6 +1569,8 @@ button.sw-rc-related-row:focus-visible {
   background: var(--sw-compare-row);
   color: var(--sw-text);
   white-space: normal;
+  /* Compared in full, in columns of equal width. A word only breaks when it is wider than its column. */
+  overflow-wrap: break-word;
   font-size: 14px;
 }
 .sw-rc-compare .sw-table-frame thead th { height: 46px; }

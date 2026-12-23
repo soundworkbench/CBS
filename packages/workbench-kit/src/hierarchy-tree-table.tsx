@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { Button, Switch } from './controls'
 import { EmptyState } from './feedback'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, WorkbenchTreeCell } from './table'
+import { CellEmpty, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, WorkbenchTreeCell } from './table'
 
 export interface HierarchyTreeNode<T> {
   /** Stable and unique across the whole tree. */
@@ -264,7 +264,7 @@ export function HierarchyTreeTable<T>({
                 const value = row.numbers[i]
                 return <TableCell key={column.key} role="gridcell" align={'value' in column ? 'right' : column.align}>
                   {'render' in column ? column.render(node.data) :
-                    value == null ? '—' : column.format ? column.format(value) : value}
+                    value == null ? <CellEmpty /> : column.format ? column.format(value) : value}
                 </TableCell>
               })}
             </TableRow>

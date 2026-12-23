@@ -216,7 +216,7 @@ it('keeps lines and activities after a failed save and stores them on the second
 it('links every rule to itself and to examples that open in the right state', async () => {
   openLab('page=guidelines')
   const rules = Array.from(document.querySelectorAll<HTMLElement>('.lab-rules > li'))
-  expect(rules).toHaveLength(12)
+  expect(rules).toHaveLength(13)
   for (const rule of rules) {
     const [self, ...examples] = within(rule).getAllByRole('link')
     expect(self!.getAttribute('href')).toContain('#' + rule.id)

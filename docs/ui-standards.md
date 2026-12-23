@@ -39,10 +39,32 @@ Business workbenches reuse shared primitives from `@soundworkbench/workbench-kit
 | Simple trend, bar, area, or share charts | **Official shadcn Charts** (styled with `--chart-1`..`--chart-5`) | Lightweight, theme-consistent, dark-mode safe. |
 | Complex analytical visualizations (multi-axis, scatter, heatmaps, composite analytics) | **AG Charts Community** (`WorkbenchChart`) | MIT Community edition only; `ag-charts-enterprise` is strictly forbidden. |
 
+### Table Cell Typography（表格单元格排版铁律）
+
+Everything in a row shares the 14px body type of the table. Cells differ in alignment, figures and colour only.
+
+| Content | Use | Rule |
+| --- | --- | --- |
+| Codes, part numbers, models, revisions | `CellCode` | Inherits size, family, weight and colour. Never smaller, monospaced or muted. Tabular figures, passed as a string so that leading zeros stay. One line with an ellipsis and the full text in `title`. |
+| Names, descriptions | `CellText` | Wraps between words. `truncate` keeps it on one line with the full text in `title`. |
+| Quantities, amounts | `align="right"` on the column | Applies to the heading and the cells alike. Units keep the body size. |
+| Missing values | `CellEmpty` | A muted `—` at body size. A measured `0` is a value and is shown as `0`. |
+| Statuses | `StatusPill` | The only pill in a cell. Do not write an 11px pill of your own, or override the size or padding of `StatusPill`. |
+
+- Table cells never break inside a word. `overflow-wrap: anywhere` and `word-break: break-all` split `MC78M08` in two, so do not add them to a cell.
+- `CellCode` and `CellText truncate` end at `--sw-cell-max-width` (16rem) or at the edge of a narrower column. Set the property on the column that needs another width.
+- `title` appears on hover only. Records with long codes also need a detail view that shows them in full.
+
+```tsx
+{ key: 'model', label: '型号', render: item => item.model ? <CellCode>{item.model}</CellCode> : <CellEmpty /> }
+{ key: 'stock', label: '库存', align: 'right', render: item => item.stock ?? <CellEmpty /> }
+```
+
 ### Static Guard Enforcement
 
 `scripts/guard-fast.mjs` enforces:
 1. `--cs-*` zero-tolerance zones and per-file ratchet against `scripts/cs-token-baseline.json`.
 2. Prohibition of enterprise/non-MIT grid or chart imports (`ag-grid-enterprise`, `ag-charts-enterprise`).
-3. Presence of this policy file and its core table/chart selection redlines.
+3. Presence of this policy file and its core table/chart selection and cell typography terms.
 4. No hard-coded hex colors, no native `<select>`, no submenu icons, no duplicate page headers, and no legacy sidebars in business plugins.
+5. No hand-written 11px pills in table cells (`ui-standards/table-micro-pill`): a text tag inside `td`, `TableCell` or the `cell`/`render` of a `columns` definition whose inline style sets the size, padding, radius and background. `tableMicroPill` in `scripts/ui-guard-baseline.json` lists each remaining style by file. New files and new or edited styles fail. An entry higher than the actual count prints a notice and does not block the plugin cleanup. The maintainer of `scripts/` then lowers it, and `STRICT_GUARD_BASELINE=1` makes the guard reject such entries.

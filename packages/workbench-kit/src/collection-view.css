@@ -888,7 +888,7 @@
 }
 .sw-rc-tree-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .sw-rc-tree-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
-.sw-rc-tree-name { overflow-wrap: anywhere; }
+.sw-rc-tree-name { overflow-wrap: normal; word-break: normal; }
 .sw-rc-tree-sub, .sw-rc-tree-path, .sw-rc-tree-count, .sw-rc-tree-diff {
   color: var(--sw-muted-text);
   font-size: 12px;

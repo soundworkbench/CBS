@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { SampleHeader, useShowcase } from './Sample'
-import { Button, Input, StatusPill } from '../src/patterns'
+import { Button, CellCode, CellEmpty, CellText, Input, StatusPill } from '../src/patterns'
 import {
   CategoryTreeSidebar, matchesTerms, searchTerms, type CategoryTreeNode, type CategoryTreeShortcut,
 } from '../src/shared-kit'
@@ -72,6 +72,8 @@ const grades = { 优选: 'ok', 可用: 'quiet', 待整理: 'warn' } as const
 interface Component {
   code: string
   name: string
+  /** Model of the maker, unknown for some. A string, since some start with zeros. */
+  model?: string
   spec: string
   /** Ids of its category and everything above. */
   path: readonly string[]
@@ -91,10 +93,16 @@ const components: Component[] = catalog.flatMap(root => root.groups.flatMap(grou
     spec: kind.params.map(({ label, unit = '' }) => values[label] + unit).join(' · '),
   }))
 }))).map((entry, index) => ({
-  ...entry, code: `P-${1001 + index}`, stock: (index * 37) % 11 ? (index * 137) % 2400 : 0,
+  ...entry, code: `P-${1001 + index}`, model: modelOf(index), stock: (index * 37) % 11 ? (index * 137) % 2400 : 0,
   brand: ['北辰电子', '衡岳精工', '青禾元件'][(index * 5) % 7 % 3]!,
   grade: (['可用', '优选', '可用', '优选', '待整理', '可用', '可用'] as const)[index % 7]!,
 }))
+
+/** Short models with leading zeros, some too long for their column, and some missing. */
+function modelOf(index: number) {
+  const serial = String(471 + index).padStart(6, '0')
+  return [`QH${serial}-EXTENDED-TEMPERATURE-LOW-PROFILE-TAPE-REEL-R02`, `${serial}-R02`, undefined, `QH${serial}`][index % 4]
+}
 
 const kinds = catalog.flatMap(root => root.groups.flatMap(group => group.kinds))
 const labels = new Map<string, string>([['all', '全部零件'], ['preferred', '优选'], ['unsorted', '待整理'],
@@ -113,8 +121,9 @@ const filters: CollectionFilterDef<Component>[] = [
 const sortOptions: CollectionSortOption<Component>[] = [{ key: 'code', label: '编号' }, { key: 'stock', label: '库存' }]
 const columns: CollectionColumnOption<Component>[] = [
   { key: 'name', label: '名称', primary: true },
-  { key: 'code', label: '编号', render: item => <code translate="no">{item.code}</code> },
-  { key: 'spec', label: '规格' },
+  { key: 'code', label: '编号', render: item => <CellCode>{item.code}</CellCode> },
+  { key: 'model', label: '型号', render: item => item.model ? <CellCode>{item.model}</CellCode> : <CellEmpty /> },
+  { key: 'spec', label: '规格', render: item => <CellText truncate>{item.spec}</CellText> },
   { key: 'brand', label: '品牌' },
   { key: 'grade', label: '等级', render: item => <StatusPill tone={grades[item.grade]}>{item.grade}</StatusPill> },
   { key: 'stock', label: '库存', align: 'right', render: item => item.stock.toLocaleString('zh-CN') },
@@ -253,6 +262,7 @@ export function CatalogSample() {
       renderDetail={item => <div className="lab-stack">
         <PropertyGrid title="基本信息" items={[
           { label: '编号', value: item.code, mono: true, copyText: item.code },
+          { label: '型号', value: item.model, mono: true, copyText: item.model },
           { label: '分类', value: item.pathLabel },
           { label: '品牌', value: item.brand },
           { label: '库存', value: item.stock.toLocaleString('zh-CN'), tabular: true },

@@ -45,7 +45,6 @@ form.lab-row { align-items: end; }
 .lab-width:has(.lab-catalog) { gap: 14px; padding-block: 18px; }
 
 .lab-ledger table { white-space: nowrap; }
-.lab-ledger code { font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--sw-muted-text); }
 .lab-params { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 32px; }
 .lab-param { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .lab-param > span:first-child { margin-inline-end: 2px; color: var(--sw-muted-text); }
