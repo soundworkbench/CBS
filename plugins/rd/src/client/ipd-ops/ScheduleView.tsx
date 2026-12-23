@@ -43,6 +43,13 @@ const SCHEDULE_LOAD_TONE: Record<IpdScheduleLoadLevel, 'ok' | 'warn' | 'danger'>
   overload: 'danger',
 };
 
+const NUM_COL_STYLE = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } as const;
+const HEAT_CELL_NUM_STYLE = {
+  alignItems: 'flex-end',
+  textAlign: 'right',
+  fontVariantNumeric: 'tabular-nums',
+} as const;
+
 function stopClick(event: React.MouseEvent) {
   event.stopPropagation();
 }
@@ -225,11 +232,11 @@ export function ScheduleView({
                     <TableHead>{groupBy === 'team' ? '专业组' : '成员'}</TableHead>
                     <TableHead>部门</TableHead>
                     {weeks.map((week) => (
-                      <TableHead key={week.weekKey} title={`${week.startDate} ~ ${week.endDate}`}>
+                      <TableHead key={week.weekKey} title={`${week.startDate} ~ ${week.endDate}`} style={NUM_COL_STYLE}>
                         {week.label}
                       </TableHead>
                     ))}
-                    <TableHead>峰值负载</TableHead>
+                    <TableHead style={NUM_COL_STYLE}>峰值负载</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -258,10 +265,11 @@ export function ScheduleView({
                           {row.cells.map((cell) => {
                             const week = weeks.find((w) => w.weekKey === cell.weekKey);
                             return (
-                              <TableCell key={cell.weekKey} onClick={stopClick}>
+                              <TableCell key={cell.weekKey} style={NUM_COL_STYLE} onClick={stopClick}>
                                 <button
                                   type="button"
                                   className="rd-heat-cell"
+                                  style={HEAT_CELL_NUM_STYLE}
                                   data-level={cell.loadLevel}
                                   data-schedule-cell={`${row.rowKey}:${cell.weekKey}`}
                                   onClick={() =>
@@ -282,7 +290,7 @@ export function ScheduleView({
                               </TableCell>
                             );
                           })}
-                          <TableCell>
+                          <TableCell style={NUM_COL_STYLE}>
                             <StatusPill tone={SCHEDULE_LOAD_TONE[peak]}>
                               {row.peakUtilizationPct}% · {IPD_SCHEDULE_LOAD_LABELS[peak]}
                             </StatusPill>

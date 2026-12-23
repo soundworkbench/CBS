@@ -556,7 +556,7 @@ describe('ProjectBomWorkspace, PlmBomTree linked docs & Engineering Consolidated
     expect(rollupSpy).not.toHaveBeenCalled();
 
     // Stage baseline comparison tab mounts PlmBaselineDiffDrawer
-    fireEvent.click(screen.getByRole('tab', { name: '基线冻结与对比' }));
+    fireEvent.click(screen.getByRole('tab', { name: '基线管理' }));
     expect(container.querySelector('[data-project-bom-baselines="true"]')).toBeTruthy();
   });
 
