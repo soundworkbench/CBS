@@ -87,28 +87,122 @@ function calendarDayEpoch(yyyyMmDd: string): number {
   return Date.UTC(y!, (m! || 1) - 1, d! || 1);
 }
 
+export interface EscalationThresholdRule {
+  /** Minimum overdueDays (negative = days remaining before due) to trigger L1_soon. */
+  l1MinOverdueDays: number;
+  /** Minimum overdueDays (negative = days remaining before due) to trigger L2_overdue. */
+  l2MinOverdueDays: number;
+  /** Minimum overdueDays (negative = days remaining before due) to trigger L3_manager. */
+  l3MinOverdueDays: number;
+}
+
+export type EscalationThresholdsByEntity = Record<
+  EscalationScanEntityType,
+  EscalationThresholdRule
+>;
+
+export const DEFAULT_ESCALATION_THRESHOLDS: EscalationThresholdsByEntity = {
+  task: { l1MinOverdueDays: -3, l2MinOverdueDays: 1, l3MinOverdueDays: 4 },
+  issue: { l1MinOverdueDays: -3, l2MinOverdueDays: 1, l3MinOverdueDays: 4 },
+  review_node: { l1MinOverdueDays: -3, l2MinOverdueDays: 1, l3MinOverdueDays: 4 },
+  compliance_cert: { l1MinOverdueDays: -90, l2MinOverdueDays: -30, l3MinOverdueDays: -7 },
+};
+
+function classifyOverdueDays(
+  overdueDays: number,
+  threshold: EscalationThresholdRule,
+): { level: EscalationLevel; overdueDays: number } | null {
+  if (overdueDays >= threshold.l3MinOverdueDays) {
+    return { level: 'L3_manager', overdueDays };
+  }
+  if (overdueDays >= threshold.l2MinOverdueDays) {
+    return { level: 'L2_overdue', overdueDays };
+  }
+  if (overdueDays >= threshold.l1MinOverdueDays) {
+    return { level: 'L1_soon', overdueDays };
+  }
+  return null;
+}
+
 /**
- * Evaluates escalation tier based on due date vs `runDate`:
+ * Evaluates escalation tier based on due date vs `runDate` and entity-specific thresholds.
+ * Default (`task` / `issue` / `review_node`):
  * - 0..3 days remaining (`-3 <= overdueDays <= 0`) => `L1_soon`
  * - 1..3 days overdue (`1 <= overdueDays <= 3`)    => `L2_overdue`
  * - >3 days overdue (`overdueDays > 3`)            => `L3_manager`
+ * For `compliance_cert`:
+ * - <=90 days remaining (`-90 <= overdueDays < -30`) => `L1_soon`
+ * - <=30 days remaining (`-30 <= overdueDays < -7`)  => `L2_overdue`
+ * - <=7 days remaining or expired (`overdueDays >= -7`) => `L3_manager`
  */
 export function classifyEscalationByDates(
   dueDate: string,
   runDate: string,
+  thresholdOrEntity: EscalationThresholdRule | EscalationScanEntityType = DEFAULT_ESCALATION_THRESHOLDS.task,
 ): { level: EscalationLevel; overdueDays: number } | null {
+  const threshold =
+    typeof thresholdOrEntity === 'string'
+      ? DEFAULT_ESCALATION_THRESHOLDS[thresholdOrEntity]
+      : thresholdOrEntity;
   const diffMs = calendarDayEpoch(runDate) - calendarDayEpoch(dueDate);
   const overdueDays = Math.round(diffMs / (24 * 60 * 60 * 1000));
-  if (overdueDays > 3) {
-    return { level: 'L3_manager', overdueDays };
+  return classifyOverdueDays(overdueDays, threshold);
+}
+
+async function loadEscalationThresholds(db: Database): Promise<EscalationThresholdsByEntity> {
+  const result: EscalationThresholdsByEntity = {
+    task: { ...DEFAULT_ESCALATION_THRESHOLDS.task },
+    issue: { ...DEFAULT_ESCALATION_THRESHOLDS.issue },
+    review_node: { ...DEFAULT_ESCALATION_THRESHOLDS.review_node },
+    compliance_cert: { ...DEFAULT_ESCALATION_THRESHOLDS.compliance_cert },
+  };
+  try {
+    const col = db.getCollection?.('rd_admin_configs');
+    if (!col?.model) return result;
+    const row =
+      typeof col.model.findOne === 'function'
+        ? await col.model.findOne({ where: { module: 'escalation_policy' }, raw: true })
+        : typeof col.model.findAll === 'function'
+          ? (await col.model.findAll({ where: { module: 'escalation_policy' }, raw: true }))?.[0]
+          : null;
+    if (!row) return result;
+    const plain = toPlainRow(row);
+    const payload = plain.payload;
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return result;
+    const rawThresholds =
+      'thresholds' in payload &&
+      payload.thresholds &&
+      typeof payload.thresholds === 'object' &&
+      !Array.isArray(payload.thresholds)
+        ? (payload.thresholds as Record<string, unknown>)
+        : (payload as Record<string, unknown>);
+    for (const entityType of ESCALATION_SCAN_ENTITY_TYPES) {
+      const candidate = rawThresholds[entityType];
+      if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue;
+      const rec = candidate as Record<string, unknown>;
+      const l1 = Number(rec.l1MinOverdueDays);
+      const l2 = Number(rec.l2MinOverdueDays);
+      const l3 = Number(rec.l3MinOverdueDays);
+      if (Number.isFinite(l1) && Number.isFinite(l2) && Number.isFinite(l3) && l1 <= l2 && l2 <= l3) {
+        result[entityType] = {
+          l1MinOverdueDays: Math.trunc(l1),
+          l2MinOverdueDays: Math.trunc(l2),
+          l3MinOverdueDays: Math.trunc(l3),
+        };
+      }
+    }
+  } catch (error) {
+    const e = error as { original?: { code?: string }; code?: string; message?: string };
+    if (
+      !['42P01', '42703'].includes(e.original?.code ?? e.code ?? '') &&
+      !/does not exist|no such (table|column)|not registered|unknown (table|collection)/i.test(
+        e.message ?? '',
+      )
+    ) {
+      throw error;
+    }
   }
-  if (overdueDays >= 1) {
-    return { level: 'L2_overdue', overdueDays };
-  }
-  if (overdueDays >= -3) {
-    return { level: 'L1_soon', overdueDays };
-  }
-  return null;
+  return result;
 }
 
 function pickString(...values: unknown[]): string {
@@ -128,6 +222,7 @@ async function readCollectionRowsSafe(db: Database, name: string): Promise<Array
 async function collectTaskCandidates(
   db: Database,
   runDate: string,
+  threshold: EscalationThresholdRule,
 ): Promise<{ scanned: number; candidates: EscalationCandidate[] }> {
   const seenIds = new Set<string>();
   const rows = [
@@ -147,7 +242,7 @@ async function collectTaskCandidates(
     const dueDate = parseCalendarDate(row.due_date ?? row.planned_end ?? row.target_date);
     if (!dueDate) continue;
 
-    const classified = classifyEscalationByDates(dueDate, runDate);
+    const classified = classifyEscalationByDates(dueDate, runDate, threshold);
     if (!classified) continue;
 
     const isManagerLevel = classified.level === 'L3_manager';
@@ -177,6 +272,7 @@ async function collectTaskCandidates(
 async function collectIssueCandidates(
   db: Database,
   runDate: string,
+  threshold: EscalationThresholdRule,
 ): Promise<{ scanned: number; candidates: EscalationCandidate[] }> {
   const seenIds = new Set<string>();
   const rows = [
@@ -197,7 +293,7 @@ async function collectIssueCandidates(
     const dueDate = parseCalendarDate(row.due_date ?? row.planned_end ?? row.target_close_date);
     if (!dueDate) continue;
 
-    const classified = classifyEscalationByDates(dueDate, runDate);
+    const classified = classifyEscalationByDates(dueDate, runDate, threshold);
     if (!classified) continue;
 
     const isManagerLevel = classified.level === 'L3_manager';
@@ -227,6 +323,7 @@ async function collectIssueCandidates(
 async function collectReviewNodeCandidates(
   db: Database,
   runDate: string,
+  threshold: EscalationThresholdRule,
 ): Promise<{ scanned: number; candidates: EscalationCandidate[] }> {
   const rows = await readCollectionRowsSafe(db, 'rd_workflow_nodes');
   const candidates: EscalationCandidate[] = [];
@@ -245,13 +342,10 @@ async function collectReviewNodeCandidates(
     let effectiveDueDate = dueDate ?? runDate;
 
     if (dueDate) {
-      classified = classifyEscalationByDates(dueDate, runDate);
+      classified = classifyEscalationByDates(dueDate, runDate, threshold);
     } else if (typeof row.delay_days === 'number' && row.delay_days > 0) {
       const delay = Math.round(row.delay_days);
-      classified = {
-        level: delay > 3 ? 'L3_manager' : 'L2_overdue',
-        overdueDays: delay,
-      };
+      classified = classifyOverdueDays(delay, threshold);
       const inferredMs = calendarDayEpoch(runDate) - delay * 24 * 60 * 60 * 1000;
       effectiveDueDate = new Date(inferredMs).toISOString().slice(0, 10);
     }
@@ -285,6 +379,7 @@ async function collectReviewNodeCandidates(
 async function collectComplianceCertCandidates(
   db: Database,
   runDate: string,
+  threshold: EscalationThresholdRule,
 ): Promise<{ scanned: number; candidates: EscalationCandidate[] }> {
   const rows = await readCollectionRowsSafe(db, 'rd_plm_compliance_certs');
   const candidates: EscalationCandidate[] = [];
@@ -296,7 +391,7 @@ async function collectComplianceCertCandidates(
     const dueDate = parseCalendarDate(row.expires_at);
     if (!dueDate) continue;
 
-    const classified = classifyEscalationByDates(dueDate, runDate);
+    const classified = classifyEscalationByDates(dueDate, runDate, threshold);
     if (!classified) continue;
 
     const isManagerLevel = classified.level === 'L3_manager';
@@ -385,23 +480,25 @@ export async function runEscalationScan(
     };
     const allCandidates: EscalationCandidate[] = [];
 
+    const thresholds = await loadEscalationThresholds(db);
+
     if (selectedTypes.has('task')) {
-      const res = await collectTaskCandidates(db, runDate);
+      const res = await collectTaskCandidates(db, runDate, thresholds.task);
       scannedCounts.task = res.scanned;
       allCandidates.push(...res.candidates);
     }
     if (selectedTypes.has('issue')) {
-      const res = await collectIssueCandidates(db, runDate);
+      const res = await collectIssueCandidates(db, runDate, thresholds.issue);
       scannedCounts.issue = res.scanned;
       allCandidates.push(...res.candidates);
     }
     if (selectedTypes.has('review_node')) {
-      const res = await collectReviewNodeCandidates(db, runDate);
+      const res = await collectReviewNodeCandidates(db, runDate, thresholds.review_node);
       scannedCounts.review_node = res.scanned;
       allCandidates.push(...res.candidates);
     }
     if (selectedTypes.has('compliance_cert')) {
-      const res = await collectComplianceCertCandidates(db, runDate);
+      const res = await collectComplianceCertCandidates(db, runDate, thresholds.compliance_cert);
       scannedCounts.compliance_cert = res.scanned;
       allCandidates.push(...res.candidates);
     }

@@ -12,6 +12,8 @@ import {
   COLLAB_OPS_COLLECTIONS,
   COLLAB_OPS_INDEX_NAMES,
   CollabOpsError,
+  DEFAULT_ESCALATION_THRESHOLDS,
+  classifyEscalationByDates,
   createCollabOpsActions,
   createComment,
   decideFeishuDeliveryMode,
@@ -658,9 +660,9 @@ describe('Overdue Escalation Scanner, Idempotency (23505) & Single-Flight Lock',
     db._rows('rd_workflow_nodes').push(
       { id: 21, project_work_item_id: 'PRJ-1', node_key: 'TR4A', name: 'TR4A 试产准出评审', status: 'doing', delay_days: 6, owner_role: 'PDT经理' },
     );
-    // 4. rd_plm_compliance_certs: L1_soon (expires today)
+    // 4. rd_plm_compliance_certs: L1_soon (expires in 53 days, within 90-day renewal window)
     db._rows('rd_plm_compliance_certs').push(
-      { id: 31, cert_no: 'EX-2026-88', cert_type: '防爆Ex', product_name: 'DEMO5101', expires_at: '2026-12-10' },
+      { id: 31, cert_no: 'EX-2026-88', cert_type: '防爆Ex', product_name: 'DEMO5101', expires_at: '2027-02-01' },
     );
 
     const env = {
@@ -838,5 +840,71 @@ describe('Actions Fail-Closed DB Auth & Safe Author Resolution', () => {
     expect(commentCtx.status).toBe(201);
     expect(commentCtx.body.data.comment.authorName).toBe('用户#501');
     expect(commentCtx.body.data.comment.authorName).not.toContain('@');
+  });
+
+  it('applies 90/30/7 day renewal thresholds for compliance_cert and honors rd_admin_configs escalation_policy overrides', async () => {
+    expect(DEFAULT_ESCALATION_THRESHOLDS.task).toEqual({
+      l1MinOverdueDays: -3,
+      l2MinOverdueDays: 1,
+      l3MinOverdueDays: 4,
+    });
+    expect(DEFAULT_ESCALATION_THRESHOLDS.compliance_cert).toEqual({
+      l1MinOverdueDays: -90,
+      l2MinOverdueDays: -30,
+      l3MinOverdueDays: -7,
+    });
+
+    // Direct boundary checks for compliance_cert (asOfDate = 2026-12-10)
+    expect(classifyEscalationByDates('2027-03-11', '2026-12-10', 'compliance_cert')).toBeNull(); // 91 days remaining
+    expect(classifyEscalationByDates('2027-03-10', '2026-12-10', 'compliance_cert')).toEqual({ level: 'L1_soon', overdueDays: -90 });
+    expect(classifyEscalationByDates('2027-01-09', '2026-12-10', 'compliance_cert')).toEqual({ level: 'L2_overdue', overdueDays: -30 });
+    expect(classifyEscalationByDates('2026-12-17', '2026-12-10', 'compliance_cert')).toEqual({ level: 'L3_manager', overdueDays: -7 });
+    expect(classifyEscalationByDates('2026-12-10', '2026-12-10', 'compliance_cert')).toEqual({ level: 'L3_manager', overdueDays: 0 });
+    expect(classifyEscalationByDates('2026-12-05', '2026-12-10', 'compliance_cert')).toEqual({ level: 'L3_manager', overdueDays: 5 });
+
+    // Scan without rd_admin_configs table => silent fallback to DEFAULT_ESCALATION_THRESHOLDS
+    const db = createInMemoryCollabDb();
+    db._rows('rd_plm_compliance_certs').push(
+      { id: 1, cert_no: 'CERT-FAR', cert_type: 'CE', product_name: 'P0', expires_at: '2027-03-15' },
+      { id: 2, cert_no: 'CERT-90D', cert_type: '防爆Ex', product_name: 'P1', expires_at: '2027-03-10' },
+      { id: 3, cert_no: 'CERT-30D', cert_type: '防爆Ex', product_name: 'P2', expires_at: '2027-01-09' },
+      { id: 4, cert_no: 'CERT-7D', cert_type: '防爆Ex', product_name: 'P3', expires_at: '2026-12-17' },
+      { id: 5, cert_no: 'CERT-EXP', cert_type: '防爆Ex', product_name: 'P4', expires_at: '2026-12-01' },
+    );
+
+    const defaultRun = await runEscalationScan(db, {
+      dryRun: true,
+      asOfDate: '2026-12-10',
+      entityTypes: ['compliance_cert'],
+    });
+    expect(defaultRun.candidatesFound).toBe(4);
+    expect(defaultRun.levelBreakdown).toEqual({ L1_soon: 1, L2_overdue: 1, L3_manager: 2 });
+    const defaultKeys = db._rows('rd_escalation_logs').map((r: any) => r.dedupe_key);
+    expect(defaultKeys).toContain('2026-12-10:compliance_cert:CERT-90D:L1_soon');
+    expect(defaultKeys).toContain('2026-12-10:compliance_cert:CERT-30D:L2_overdue');
+    expect(defaultKeys).toContain('2026-12-10:compliance_cert:CERT-7D:L3_manager');
+    expect(defaultKeys).toContain('2026-12-10:compliance_cert:CERT-EXP:L3_manager');
+
+    // Override via rd_admin_configs (module='escalation_policy')
+    const overrideDb = createInMemoryCollabDb();
+    overrideDb.collection({ name: 'rd_admin_configs', fields: [] });
+    overrideDb._rows('rd_admin_configs').push({
+      id: 1,
+      module: 'escalation_policy',
+      payload: {
+        compliance_cert: { l1MinOverdueDays: -120, l2MinOverdueDays: -60, l3MinOverdueDays: -14 },
+      },
+    });
+    overrideDb._rows('rd_plm_compliance_certs').push(
+      { id: 1, cert_no: 'CERT-100D', cert_type: 'CE', product_name: 'P1', expires_at: '2027-03-20' }, // 100d -> L1_soon under override
+      { id: 2, cert_no: 'CERT-50D', cert_type: 'CE', product_name: 'P2', expires_at: '2027-01-29' }, // 50d -> L2_overdue under override
+      { id: 3, cert_no: 'CERT-10D', cert_type: 'CE', product_name: 'P3', expires_at: '2026-12-20' }, // 10d -> L3_manager under override
+    );
+    const overrideRun = await runEscalationScan(overrideDb, {
+      dryRun: true,
+      asOfDate: '2026-12-10',
+      entityTypes: ['compliance_cert'],
+    });
+    expect(overrideRun.levelBreakdown).toEqual({ L1_soon: 1, L2_overdue: 1, L3_manager: 1 });
   });
 });

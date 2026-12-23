@@ -310,7 +310,7 @@ export interface IpdIssueListResponse {
   total: number;
   openCount: number;
   criticalOpenCount: number;
-  countsBySource: Record<IpdIssueSourceType, number>;
+  countsBySource: Record<string, number>;
   countsBySeverity: Record<IpdIssueSeverity, number>;
   items: IpdIssueRecord[];
 }

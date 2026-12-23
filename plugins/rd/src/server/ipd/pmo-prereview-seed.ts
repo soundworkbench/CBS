@@ -241,6 +241,32 @@ export async function seedIpdTemplatesAndPreReview(
 
 export const seedPmoPreReviewData = seedIpdTemplatesAndPreReview;
 
+const LEGACY_SIX_PHASE_KEYS = ['charter', 'concept', 'plan', 'develop', 'verify', 'release'] as const;
+
+function isLegacySixPhaseSeed(phases: unknown): boolean {
+  if (!Array.isArray(phases) || phases.length !== LEGACY_SIX_PHASE_KEYS.length) return false;
+  return phases.every(
+    (entry, index) =>
+      entry !== null &&
+      typeof entry === 'object' &&
+      (entry as { key?: unknown }).key === LEGACY_SIX_PHASE_KEYS[index],
+  );
+}
+
+function resolveTemplatePhases(
+  templateKey: string,
+  rawPhases: unknown,
+  defaults: IpdTemplate,
+): IpdTemplate['phases'] {
+  if (!Array.isArray(rawPhases) || rawPhases.length === 0) {
+    return templateKey === DEFAULT_IPD_TEMPLATE_KEY ? [...IPD_STANDARD_PHASES] : [...defaults.phases];
+  }
+  if (templateKey === DEFAULT_IPD_TEMPLATE_KEY && isLegacySixPhaseSeed(rawPhases)) {
+    return [...IPD_STANDARD_PHASES];
+  }
+  return rawPhases as IpdTemplate['phases'];
+}
+
 export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEFAULT_IPD_TEMPLATE_KEY): IpdTemplate {
   const templateKey = String(plain.template_key ?? fallbackKey);
   const defaults = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? DEFAULT_IPD_PDP_TEMPLATE;
@@ -250,10 +276,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
     category: plain.category === 'TDP' ? 'TDP' : 'PDP',
     version: String(plain.version ?? defaults.version),
     isActive: plain.is_active !== false,
-    // Existing installations retain the original six-entry seed after an upgrade.
-    phases: templateKey === DEFAULT_IPD_TEMPLATE_KEY
-      ? [...IPD_STANDARD_PHASES]
-      : (plain.phases_json as IpdTemplate['phases']) ?? [...defaults.phases],
+    phases: resolveTemplatePhases(templateKey, plain.phases_json, defaults),
     lanes: (plain.lanes_json as IpdTemplate['lanes']) ?? [...IPD_STANDARD_LANES],
     nodes: (plain.nodes_schema_json as IpdTemplate['nodes']) ?? [...defaults.nodes],
     deliverables:
