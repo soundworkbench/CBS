@@ -57,7 +57,7 @@ export function buildCrmDdlStatements() {
   ]);
 }
 
-const leadSqlTypes = { ...sqlTypes, date: 'TIMESTAMPTZ' };
+const leadSqlTypes = { ...sqlTypes, date: 'TIMESTAMPTZ', text: 'TEXT' };
 type LeadColumn = keyof typeof leadSqlTypes;
 
 interface LeadIndex {
@@ -87,6 +87,7 @@ export const LEAD_COLLECTIONS = [
     intent: 'string?', next_follow_at: 'date?', needs_confirmation: 'jsonb', registry_status: 'string',
     score: 'integer', grade: 'string', score_factors: 'jsonb', deal_id: 'string?', version: 'integer',
     status_changed_at: 'date', created_at: 'date', updated_at: 'date',
+    requirement_summary: 'text?', recommended_solution: 'text?', first_call_advice: 'text?',
   }, [
     { name: 'uq_crm_leads_lead_code', fields: ['lead_code'], unique: true },
     { name: 'uq_crm_leads_phone_normalized', fields: ['phone_normalized'], unique: true },
@@ -108,6 +109,9 @@ export function buildLeadDdlStatements() {
     'CREATE TABLE IF NOT EXISTS ' + name + ' (id BIGSERIAL, ' + fields.map(field =>
       field.name + ' ' + leadSqlTypes[field.type] + (field.allowNull ? '' : ' NOT NULL')).join(', ') +
       ', CONSTRAINT pk_' + name + ' PRIMARY KEY (id))',
+    // Text columns came after the first release, so an existing table gets them here.
+    ...fields.filter(field => field.type === 'text').map(field =>
+      'ALTER TABLE ' + name + ' ADD COLUMN IF NOT EXISTS ' + field.name + ' ' + leadSqlTypes[field.type]),
     // A table first created by the host collection sync carries the default key name.
     "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '" + name + "_pkey' AND conrelid = '" +
       name + "'::regclass) THEN ALTER TABLE " + name + ' RENAME CONSTRAINT ' + name + '_pkey TO pk_' + name +

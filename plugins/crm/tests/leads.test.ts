@@ -3,7 +3,7 @@ import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrmRole } from '../src/shared/roles';
-import { hasContactData, normalizePhone, scoreLead, workingHoursBetween } from '../src/shared/lead-domain';
+import { addWorkdays, hasContactData, normalizePhone, scoreLead, workingHoursBetween } from '../src/shared/lead-domain';
 import { createActorReader, type CrmActor } from '../src/server/access';
 import { guardResources, leadActions } from '../src/server/actions';
 import { createLeadService, type LeadDependencies } from '../src/server/lead-service';
@@ -552,6 +552,169 @@ describe('views', () => {
     expect(board.stages[0]).toMatchObject({ status: 'pending_triage', count: 1, items: [{ id: created.id }] });
     await expect(service.leadGet(sales, { leadId: created.id })).resolves.toMatchObject({ lead: { phone: phone(40) }, events: [{ kind: 'create' }] });
     await expect(service.leadGet(await actor(7), { leadId: created.id })).rejects.toMatchObject(denied);
+  });
+});
+
+describe('requirement and advice', () => {
+  const need = '工厂想采购一批检测设备，预算已批；希望尽快到货（含培训）。';
+  const short = { companyName: '示例科技有限公司', contactName: '示例联系人', requirementSummary: need };
+  const reply = { recommendedSolution: '标准方案，含培训。', firstCallAdvice: '您好，方便聊聊现场情况吗？' };
+
+  it('adds the three columns to an existing table without touching its records', async () => {
+    const created = await create(4, { phone: phone(60) });
+    const before = await lead(created.id);
+    await pg.exec('ALTER TABLE crm_leads DROP COLUMN requirement_summary, DROP COLUMN recommended_solution, DROP COLUMN first_call_advice');
+    for (let round = 0; round < 2; round++) for (const sql of buildLeadDdlStatements()) await pg.query(sql);
+    await verifyLeadSchema(db);
+    expect(await lead(created.id)).toEqual(before);
+    const columns = await rows("SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'crm_leads' " +
+      "AND column_name IN ('requirement_summary', 'recommended_solution', 'first_call_advice')");
+    expect(columns).toHaveLength(3);
+    expect(columns.every(column => column.data_type === 'text' && column.is_nullable === 'YES')).toBe(true);
+  });
+
+  it('plans working days around weekends, holidays and adjusted days', () => {
+    const friday = new Date('2026-12-18T02:00:00Z');
+    expect(addWorkdays(friday, 1).toISOString()).toBe('2026-12-21T02:00:00.000Z');
+    expect(addWorkdays(friday, 3).toISOString()).toBe('2026-12-23T02:00:00.000Z');
+    const calendar = { holidays: ['2026-12-21'], workdays: ['2026-12-20'], utcOffsetMinutes: 480 };
+    expect(addWorkdays(friday, 1, calendar).toISOString()).toBe('2026-12-20T02:00:00.000Z');
+    expect(addWorkdays(friday, 2, calendar).toISOString()).toBe('2026-12-22T02:00:00.000Z');
+    // Friday evening in UTC is already Saturday locally.
+    expect(addWorkdays(new Date('2026-12-18T17:00:00Z'), 1).toISOString()).toBe('2026-12-20T17:00:00.000Z');
+  });
+
+  it('suggests every field by rules, keeps the wording and writes nothing', async () => {
+    await rule(8, { region: 'east' }, { holidays: ['2026-12-17'] }, 'work_calendar');
+    const result = await service.suggestLead(await actor(5), {
+      requirementSummary: need, companyName: '示例公司', source: '展会', proxyPurchase: true, designatedBrand: '示例品牌',
+    });
+    expect(result).toMatchObject({
+      productLine: 'alpha', source: '客户介绍', intent: 'high', score: 80, grade: 'A', requirementSummary: need,
+      nextFollowAt: '2026-12-18T02:00:00.000Z', fallbackUsed: true,
+    });
+    expect(result.recommendedSolution && result.firstCallAdvice).toBeTruthy();
+    expect(result.factors.reduce((sum, item) => sum + item.points, 0)).toBe(result.score);
+    const mild = await service.suggestLead(await actor(5), { requirementSummary: '先了解 BETA 方案' });
+    expect(mild).toMatchObject({ productLine: 'beta', intent: 'medium', source: '主动录入', grade: 'B', nextFollowAt: '2026-12-22T02:00:00.000Z' });
+    await expect(service.suggestLead(await actor(4), { requirementSummary: '先了解 BETA 方案' })).resolves.toMatchObject({ productLine: 'alpha' });
+    await expect(service.suggestLead(await actor(4), { requirementSummary: '暂不考虑' })).resolves.toMatchObject({ intent: 'low' });
+    expect(await rows('SELECT id FROM crm_leads')).toHaveLength(0);
+  });
+
+  it('rejects suggestions without access, without a requirement or with contact data', async () => {
+    const advisor = vi.fn(async () => reply);
+    const advised = build({ advisor });
+    const call = async (id: number, input: Row, change: Partial<CrmActor> = {}) =>
+      advised.suggestLead({ ...await actor(id), ...change }, input);
+    await expect(call(9, { requirementSummary: need })).rejects.toMatchObject(denied);
+    await expect(call(4, { requirementSummary: need }, { impersonating: true })).rejects.toMatchObject({ code: 'IMPERSONATE_READONLY' });
+    await expect(call(4, { requirementSummary: need, productLine: 'beta' })).rejects.toMatchObject({ code: 'PRODUCT_LINE_LOCKED' });
+    await expect(call(4, {})).rejects.toMatchObject({ status: 400, code: 'REQUIREMENT_REQUIRED' });
+    await expect(call(4, { requirementSummary: need, phone: phone(61) })).rejects.toMatchObject({ status: 400 });
+    await expect(call(4, { requirementSummary: '请联系' + phone(61) })).rejects.toMatchObject({ code: 'CONTACT_DATA_FORBIDDEN' });
+    expect(advisor).not.toHaveBeenCalled();
+  });
+
+  it('uses a valid advisor reply within the member scope and never forwards contact fields', async () => {
+    const advisor = vi.fn(async (_request: object) => ({ ...reply, productLine: 'beta', intent: 'medium' as const, source: '展会' }));
+    const advised = build({ advisor });
+    await expect(advised.suggestLead(await actor(5), { requirementSummary: need, companyName: '示例公司' }))
+      .resolves.toMatchObject({ ...reply, productLine: 'beta', intent: 'medium', source: '展会', fallbackUsed: false });
+    await expect(advised.suggestLead(await actor(4), { requirementSummary: need })).resolves.toMatchObject({ productLine: 'alpha' });
+    const created = await advised.createLead(await actor(4), { ...short, phone: phone(62), source: '官网咨询' });
+    expect(created.lead).toMatchObject({ ...reply, source: '官网咨询', productLine: 'alpha', intent: 'medium' });
+    for (const [request] of advisor.mock.calls) {
+      expect(Object.keys(request).sort()).toEqual(['designatedBrand', 'productLine', 'productLines', 'proxyPurchase', 'requirementSummary', 'source']);
+      expect(JSON.stringify(request)).not.toMatch(/示例联系人|示例公司|示例科技|139/);
+    }
+  });
+
+  it('falls back to rules when the advisor fails, hangs or answers nonsense', async () => {
+    const advisors: NonNullable<LeadDependencies['advisor']>[] = [
+      async () => { throw new Error('offline'); }, () => { throw new Error('sync'); }, () => new Promise(() => {}),
+      async () => null, async () => ({ ...reply, firstCallAdvice: '' }),
+      async () => ({ ...reply, recommendedSolution: '请拨打' + phone(63) }),
+    ];
+    for (const advisor of advisors) {
+      const result = await build({ advisor, advisorTimeoutMs: 20 }).suggestLead(await actor(4), { requirementSummary: need });
+      expect(result).toMatchObject({ fallbackUsed: true, intent: 'high' });
+      expect(result.recommendedSolution && result.firstCallAdvice).toBeTruthy();
+      expect(hasContactData(result.recommendedSolution)).toBe(false);
+    }
+  });
+
+  it('creates a lead from the four required fields and shows the texts in every view', async () => {
+    const sales = await actor(5);
+    const result = await service.createLead(sales, { ...short, phone: phone(64) });
+    expect(result).toMatchObject({ created: true, lead: {
+      company: '示例科技有限公司', contactName: '示例联系人', phone: phone(64), requirementSummary: need, productLine: 'alpha',
+      source: '主动录入', intent: 'high', score: 70, grade: 'A', nextFollowAt: '2026-12-17T02:00:00.000Z', needsConfirmation: [],
+    } });
+    const { id, requirementSummary, recommendedSolution, firstCallAdvice } = result.lead!;
+    const texts = { requirementSummary, recommendedSolution, firstCallAdvice };
+    expect(Object.values(texts).every(Boolean)).toBe(true);
+    const views = async () => [
+      (await service.leadGet(sales, { leadId: id })).lead, (await service.leadList(sales, {})).items[0],
+      (await service.stageBoard(sales, {})).stages[0].items[0],
+    ];
+    for (const view of await views()) expect(view).toMatchObject(texts);
+    // A value written outside the service is still masked on the way out.
+    await pg.query('UPDATE crm_leads SET requirement_summary = $1 WHERE id = $2', ['需求如下，电话' + phone(64) + '。', id]);
+    for (const view of await views()) expect(view.requirementSummary).toBe('需求如下，电话[已脱敏]。');
+  });
+
+  it('keeps stated values, the create scope and idempotency in the short form', async () => {
+    const sales = await actor(5);
+    const input = {
+      ...short, phone: phone(65), eventKey: key(), productLine: 'beta', source: '展会', intent: 'low',
+      nextFollowAt: '2026-12-30', recommendedSolution: '自定方案', firstCallAdvice: '自定话术',
+    };
+    const first = await service.createLead(sales, input);
+    expect(first.lead).toMatchObject({
+      productLine: 'beta', source: '展会', intent: 'low', nextFollowAt: '2026-12-30T00:00:00.000Z',
+      recommendedSolution: '自定方案', firstCallAdvice: '自定话术',
+    });
+    later(30);
+    await expect(service.createLead(sales, input)).resolves.toMatchObject({ created: false, replayed: true, lead: { id: first.lead!.id } });
+    await expect(service.createLead(await actor(4), { ...short, productLine: 'beta' })).rejects.toMatchObject({ code: 'PRODUCT_LINE_LOCKED' });
+    await expect(service.createLead(await actor(4), { ...short, region: 'west' })).rejects.toMatchObject({ code: 'REGION_LOCKED' });
+    await expect(service.createLead(await actor(9), short)).rejects.toMatchObject(denied);
+    await expect(service.createLead(sales, { ...short, company: '另一家公司' })).rejects.toMatchObject({ status: 400 });
+    const revoked = build({ advisor: async () => {
+      tables.crm_user_scope_ext.find(row => row.user_id === 4)!.enabled = false;
+      return reply;
+    } });
+    await expect(revoked.createLead(await actor(4), short)).rejects.toMatchObject(denied);
+    expect(await rows('SELECT id FROM crm_leads')).toHaveLength(1);
+  });
+
+  it('passes the texts through recordings and mixed media', async () => {
+    const texts = { requirementSummary: need, ...reply };
+    const base = { productLine: 'alpha', ...texts };
+    await expect(service.asrExtract(await actor(4), { ...base, eventKey: key(), transcript: '咨询' })).resolves.toMatchObject({ lead: texts });
+    await expect(service.multimodalCapture(await actor(4), { ...base, eventKey: key(), parts: [{ text: '咨询' }] }))
+      .resolves.toMatchObject({ lead: texts });
+  });
+
+  it('edits the texts with an optimistic lock and a role check', async () => {
+    const created = (await service.createLead(await actor(4), { ...short, phone: phone(66) })).lead!;
+    const edit = async (by: number, version: number, change: Row, eventKey = key()) =>
+      service.updateLead(await actor(by), { leadId: created.id, version, eventKey, ...change });
+    for (const by of [7, 8, 9]) await expect(edit(by, 1, { recommendedSolution: '改' })).rejects.toMatchObject(denied);
+    await expect(edit(4, 1, {})).rejects.toMatchObject({ status: 400 });
+    await expect(edit(4, 1, { company: '改名' })).rejects.toMatchObject({ status: 400 });
+    await expect(edit(4, 1, { requirementSummary: '电话' + phone(66) })).rejects.toMatchObject({ code: 'CONTACT_DATA_FORBIDDEN' });
+    const eventKey = key();
+    const change = { recommendedSolution: '方案一，含培训。', firstCallAdvice: null };
+    await expect(edit(4, 1, change, eventKey)).resolves.toMatchObject({
+      replayed: false, lead: { version: 2, requirementSummary: need, ...change },
+    });
+    await expect(edit(4, 1, change, eventKey)).resolves.toMatchObject({ replayed: true, lead: { version: 2 } });
+    await expect(edit(3, 1, { recommendedSolution: '旧版本' })).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    expect((await events(created.id)).map(event => event.kind)).toEqual(['create', 'lead_update']);
+    await pg.exec("UPDATE crm_leads SET status = 'closed' WHERE id = " + created.id);
+    await expect(edit(4, 2, { recommendedSolution: '已关闭' })).rejects.toMatchObject({ code: 'STATUS_CONFLICT' });
   });
 });
 

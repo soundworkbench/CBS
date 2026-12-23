@@ -1,0 +1,163 @@
+import {
+  addWorkdays, effectiveSource, hasContactData, PLACEHOLDER_COMPANY, REFERRAL_SOURCE, scoreLead,
+  type LeadIntent, type WorkCalendar,
+} from '../shared/lead-domain';
+import { DECLINED, intentOf } from './lead-input';
+
+// Everything an external advisor gets to see. Company, contact name and phone stay on the server.
+export interface LeadAdvisorRequest {
+  requirementSummary: string;
+  productLines: string[];
+  productLine: string | null;
+  source: string | null;
+  proxyPurchase: boolean;
+  designatedBrand: string | null;
+}
+
+export interface LeadAdvisorReply {
+  recommendedSolution: string;
+  firstCallAdvice: string;
+  productLine?: string;
+  source?: string;
+  intent?: LeadIntent;
+}
+
+export type LeadAdvisor = (request: LeadAdvisorRequest, options: { signal: AbortSignal }) => Promise<LeadAdvisorReply | null>;
+
+// Values stated by the member always win over a suggestion.
+export interface LeadFacts {
+  requirementSummary: string;
+  productLine: string | null;
+  source: string | null;
+  intent: LeadIntent | null;
+  company: string | null;
+  phone: string | null;
+  proxyPurchase: boolean;
+  designatedBrand: string | null;
+}
+
+export const ADVISOR_TIMEOUT_MS = 5_000;
+export const SOLUTION_MAX = 2_000;
+export const ADVICE_MAX = 300;
+
+const plain = (text: string) => text.normalize('NFKC').toLowerCase();
+
+// Only authorized lines are candidates, so a line outside the scope can never be suggested.
+export function matchProductLine(text: string, lines: readonly string[]): string {
+  const haystack = plain(text);
+  const mentioned = (line: string) => {
+    const name = plain(line).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+    return new RegExp('(?<![a-z0-9_])' + name + '(?![a-z0-9_])', 'u').test(haystack) ||
+      /\p{Script=Han}/u.test(name) && haystack.includes(plain(line));
+  };
+  return [...lines].sort((a, b) => b.length - a.length).find(mentioned) ?? lines[0];
+}
+
+function ruleSource(text: string): string {
+  const proxy = /代采|代购|代为采购/.test(text) && /(?<!不|未|没|没有|无)指定.{0,6}(?:品牌|型号|厂家)/u.test(text);
+  if (proxy || /(?:客户|朋友|同行|熟人)的?介绍|转介绍/.test(text)) return REFERRAL_SOURCE;
+  if (/展会|展台/.test(text)) return '展会';
+  if (/官网|网站/.test(text)) return '官网咨询';
+  return '主动录入';
+}
+
+function ruleIntent(text: string): LeadIntent {
+  const intent = intentOf(text);
+  return intent === 'low' && !DECLINED.test(text) && /需要|想要|希望|求购|选型|用于/.test(text) ? 'medium' : intent;
+}
+
+function ruleTexts(text: string, intent: LeadIntent, branded: boolean) {
+  if (DECLINED.test(text)) {
+    return {
+      recommendedSolution: '暂不推荐具体方案，先发送一份通用资料，待客户需求明确后再匹配。',
+      firstCallAdvice: '您好，知道您这边暂时不着急，我先发份资料给您参考，后面有需要随时找我，可以吗？',
+    };
+  }
+  if (branded) {
+    return {
+      recommendedSolution: '按客户指定的品牌与规格准备报价，同时备一套同等规格的可替代方案。',
+      firstCallAdvice: '您好，您指定的品牌我记下了，方便说一下具体规格、数量和希望什么时候到货吗？',
+    };
+  }
+  if (intent === 'high') {
+    return {
+      recommendedSolution: '标准产品方案，搭配必要配件、安装培训与售后服务，并附正式报价。',
+      firstCallAdvice: '您好，您的采购需求我看到了，方便确认一下数量、预算和希望什么时候用上吗？',
+    };
+  }
+  if (/演示|试用|样品/.test(text)) {
+    return {
+      recommendedSolution: '标准产品方案，先安排一次现场演示或试用，确认效果后再定配置。',
+      firstCallAdvice: '您好，您想先看看实际效果对吧，这周哪天方便，我给您安排一次演示？',
+    };
+  }
+  return {
+    recommendedSolution: '基础产品方案，搭配应用场景评估，确认使用条件后再选配件与服务。',
+    firstCallAdvice: '您好，您的需求我看到了，方便先说说主要用在什么场景、现在最头疼的是什么吗？',
+  };
+}
+
+function usableText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null;
+  const text = value.replace(/\s+/g, ' ').trim();
+  return text && text.length <= max && !/[\u0000-\u001f\u007f]/.test(text) && !hasContactData(text) ? text : null;
+}
+
+// A late, failing or malformed advisor yields null. It can never fail the request.
+async function askAdvisor(advisor: LeadAdvisor, request: LeadAdvisorRequest, timeoutMs: number) {
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const reply: unknown = await Promise.race([
+      (async () => advisor(request, { signal: abort.signal }))(),
+      new Promise<null>(resolve => {
+        timer = setTimeout(() => { resolve(null); abort.abort(); }, timeoutMs);
+      }),
+    ]);
+    if (!reply || typeof reply !== 'object') return null;
+    const { recommendedSolution, firstCallAdvice, productLine, source, intent } = reply as Record<string, unknown>;
+    const solution = usableText(recommendedSolution, SOLUTION_MAX);
+    const advice = usableText(firstCallAdvice, ADVICE_MAX);
+    if (!solution || !advice) return null;
+    return {
+      recommendedSolution: solution, firstCallAdvice: advice,
+      productLine: request.productLines.find(line => line === productLine) ?? null,
+      source: usableText(source, 60),
+      intent: (['high', 'medium', 'low'] as const).find(value => value === intent) ?? null,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function adviseLead(facts: LeadFacts, options: {
+  productLines: string[]; calendar: WorkCalendar; now: Date; advisor?: LeadAdvisor; timeoutMs?: number;
+}) {
+  const { requirementSummary, proxyPurchase, designatedBrand } = facts;
+  const text = requirementSummary.normalize('NFKC');
+  const reply = options.advisor ? await askAdvisor(options.advisor, {
+    requirementSummary, productLines: [...options.productLines], productLine: facts.productLine, source: facts.source,
+    proxyPurchase, designatedBrand,
+  }, options.timeoutMs ?? ADVISOR_TIMEOUT_MS) : null;
+
+  const productLine = facts.productLine ?? reply?.productLine ?? matchProductLine(text, options.productLines);
+  const intent = facts.intent ?? reply?.intent ?? ruleIntent(text);
+  const source = effectiveSource({
+    source: facts.source ?? reply?.source ?? ruleSource(text), proxyPurchase, designatedBrand,
+  });
+  // The follow-up date is always planned below, so the score already counts it.
+  const { score, grade, factors } = scoreLead({
+    company: facts.company ?? PLACEHOLDER_COMPANY, phone: facts.phone, source, intent,
+    nextFollowAt: options.now.toISOString(), registryStatus: 'unverified',
+  });
+  const nextFollowAt = addWorkdays(options.now, grade === 'S' || grade === 'A' ? 1 : 3, options.calendar).toISOString();
+  const { recommendedSolution, firstCallAdvice } = reply ?? ruleTexts(text, intent, proxyPurchase && !!designatedBrand);
+  return {
+    productLine, source, intent, score, grade, factors, nextFollowAt, requirementSummary,
+    recommendedSolution, firstCallAdvice, fallbackUsed: !reply,
+  };
+}
+
+export type LeadSuggestion = Awaited<ReturnType<typeof adviseLead>>;

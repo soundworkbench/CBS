@@ -1,6 +1,6 @@
 import type { Database } from '@nocobase/database';
 import {
-  DEFAULT_CALENDAR, maskPhone, OVERDUE_WORK_HOURS, scoreLead, workingHoursBetween,
+  DEFAULT_CALENDAR, maskPhone, OVERDUE_WORK_HOURS, redactLeadNote, scoreLead, workingHoursBetween,
   type LeadStatus, type ScoreFactor, type WorkCalendar,
 } from '../shared/lead-domain';
 import { CrmDenied, type CrmActor, type SalesRecordScope } from './access';
@@ -34,6 +34,9 @@ export interface Lead extends SalesRecordScope {
   statusChangedAt: string;
   createdAt: string;
   updatedAt: string;
+  requirementSummary: string | null;
+  recommendedSolution: string | null;
+  firstCallAdvice: string | null;
 }
 
 const COLUMNS = {
@@ -44,6 +47,7 @@ const COLUMNS = {
   status: 'status', intent: 'intent', nextFollowAt: 'next_follow_at', needsConfirmation: 'needs_confirmation',
   registryStatus: 'registry_status', score: 'score', grade: 'grade', factors: 'score_factors', dealId: 'deal_id',
   version: 'version', statusChangedAt: 'status_changed_at', createdAt: 'created_at', updatedAt: 'updated_at',
+  requirementSummary: 'requirement_summary', recommendedSolution: 'recommended_solution', firstCallAdvice: 'first_call_advice',
 } satisfies Record<Exclude<keyof Lead, 'id'>, string>;
 const DATES = ['nextFollowAt', 'statusChangedAt', 'createdAt', 'updatedAt'];
 const IDS = ['ownerId', 'leaderId', 'createdBy'];
@@ -272,5 +276,9 @@ export function isOverdue(lead: Pick<Lead, 'status' | 'statusChangedAt'>, now: D
 }
 
 export function publicLead(lead: Lead, full = false) {
-  return { ...lead, phone: full ? lead.phone : maskPhone(lead.phone) };
+  const note = (text: string | null) => text && redactLeadNote(text);
+  return {
+    ...lead, phone: full ? lead.phone : maskPhone(lead.phone), requirementSummary: note(lead.requirementSummary),
+    recommendedSolution: note(lead.recommendedSolution), firstCallAdvice: note(lead.firstCallAdvice),
+  };
 }

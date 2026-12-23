@@ -64,8 +64,8 @@ export function accessAction(read: ActorReader): Handler {
 }
 
 const READS = ['leadGet', 'leadList', 'leadAnalytics', 'stageBoard'] as const;
-const WRITES = ['createLead', 'asrExtract', 'multimodalCapture', 'callbackMerge', 'registryVerify', 'dedupCheck',
-  'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal'] as const;
+const WRITES = ['suggestLead', 'createLead', 'updateLead', 'asrExtract', 'multimodalCapture', 'callbackMerge',
+  'registryVerify', 'dedupCheck', 'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal'] as const;
 
 export function leadActions(read: ActorReader, service: LeadService): Record<string, Handler> {
   const query = (ctx: ActionContext) => {
