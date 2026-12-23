@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { buttonVariants } from '../src/controls'
 
 const src = join(__dirname, '../src')
 const styles = readdirSync(src, { recursive: true, encoding: 'utf8' })
@@ -72,4 +73,42 @@ it('enforces the single 13px high-density scale with no 11px micro-text or dual 
   expect(contentCss).toMatch(/\.sw-stat-value\s*\{[^}]*font-size:\s*22px;/)
   expect(controlsCss).toMatch(/height:\s*32px;[^}]*font-size:\s*13px;\s*line-height:\s*18px;/)
   expect(collectionCss).toMatch(/\.sw-ct\s*\{[^}]*--sw-ct-row:\s*30px;/)
+})
+
+it('aligns lab showcase tabs and subnav optically at 13px and removes dead compact rules', () => {
+  const labCss = readFileSync(join(__dirname, '../lab/samples.css'), 'utf8')
+  expect(labCss).not.toMatch(/\[data-density="compact"\]/)
+  expect(labCss).toMatch(/\.lab-tabs\s*\{[^}]*gap:\s*16px;/s)
+  expect(labCss).toMatch(/\.lab-tab\s*\{[^}]*padding:\s*8px 0;[^}]*font-size:\s*13px;[^}]*line-height:\s*18px;/s)
+  expect(labCss).toMatch(/\.lab-subnav\s*\{[^}]*margin-inline-start:\s*-10px;/s)
+  expect(labCss).toMatch(/\.lab-subnav a\s*\{[^}]*padding:\s*4px 10px;[^}]*font-size:\s*13px;[^}]*line-height:\s*18px;/s)
+  expect(labCss).toMatch(/\.sw-showcase-heading h2,\s*\.sw-showcase-limits h2,\s*\.sw-showcase-grid :is\(h2, h3\)\s*\{[^}]*font-size:\s*14px;[^}]*line-height:\s*20px;/s)
+  expect(labCss).toMatch(/\.sw-stat-value\s*\{\s*font-size:\s*22px;\s*line-height:\s*28px;/)
+  expect(labCss).toContain('--sw-record-detail-height: min(640px, calc(100dvh - 210px));')
+})
+
+it('uses 13px/18px typography in dropdown menu items and lg buttons without text-sm', () => {
+  const dropdownSrc = readFileSync(join(__dirname, '../src/ui/dropdown-menu.tsx'), 'utf8')
+  expect(dropdownSrc).not.toContain('text-sm')
+  expect(dropdownSrc.match(/text-\[13px\] leading-\[18px\]/g)).toHaveLength(4)
+
+  const lgClasses = buttonVariants({ size: 'lg' })
+  expect(lgClasses).toContain('text-[13px]')
+  expect(lgClasses).toContain('leading-[18px]')
+  expect(lgClasses).not.toContain('text-sm')
+})
+
+it('uses viewport-relative max-height instead of 34rem/720px caps for triage, sticky tables, and gantt', () => {
+  const recordsCss = styles.find(style => style.file === 'records.css')!.css
+  const contentCss = styles.find(style => style.file === 'content.css')!.css
+  const interactionCss = styles.find(style => style.file === 'interaction.css')!.css
+
+  expect(recordsCss).not.toContain('34rem')
+  expect(recordsCss).toMatch(/\.sw-rc-triage-items,\s*\.sw-rc-triage-body\s*\{[^}]*max-height:\s*var\(--sw-triage-max-height,\s*calc\(100dvh - 196px\)\);[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/s)
+
+  expect(contentCss).not.toContain('720px')
+  expect(contentCss).toMatch(/\.sw-table-frame\[data-sticky-header\]\s*\{[^}]*max-height:\s*var\(--sw-table-max-height,\s*calc\(100dvh - 220px\)\);/s)
+
+  expect(interactionCss).not.toContain('720px')
+  expect(interactionCss).toMatch(/\.sw-rc-gantt \.sw-rc-gantt-scroll\s*\{[^}]*max-height:\s*var\(--sw-gantt-max-height,\s*calc\(100dvh - 220px\)\);/s)
 })
