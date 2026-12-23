@@ -65,6 +65,11 @@ describe('QMS theme tokens', () => {
     expect(sectionTitle).toMatch(/font-size\s*:\s*14px/);
   });
 
+  it('does not privately override shared table header or active tab surfaces', () => {
+    expect(css).not.toMatch(/\.sw-data-table\s+thead\s+th\b/);
+    expect(css).not.toMatch(/\.sw-tabs\s*>\s*button\[role=['"]tab['"]\]\[aria-selected=['"]true['"]\]/);
+  });
+
   it('maps legacy surfaces when dark mode is on an ancestor or the QMS root', () => {
     const style = document.createElement('style');
     style.textContent = css;
