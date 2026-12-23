@@ -552,13 +552,13 @@ describe('CRM LeadsPage frontend (1D enhanced)', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: '主体核验' }));
     expect(await screen.findByText(/主体核验服务暂未配置（503）/)).toBeTruthy();
 
-    // Switch to row 2 via next button -> old timeline immediately cleared
-    fireEvent.click(screen.getByRole('button', { name: '下一条' }));
+    // Switch to row 2 via ArrowDown -> old timeline immediately cleared
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
     expect(screen.queryByText(/甲公司首条时间轴/)).toBeNull();
     expect(await screen.findByText(/乙公司专属时间轴/)).toBeTruthy();
 
     // Switch back to row 1 (slow deferred) then immediately press ArrowDown to row 2
-    fireEvent.click(screen.getByRole('button', { name: '上一条' }));
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
     expect(screen.queryByText(/乙公司专属时间轴/)).toBeNull();
     fireEvent.keyDown(window, { key: 'ArrowDown' });
     expect(await screen.findByText(/乙公司专属时间轴/)).toBeTruthy();
@@ -1103,7 +1103,7 @@ describe('CRM LeadsPage frontend (1D enhanced)', () => {
     expect(within(drawer).getByRole('button', { name: '读取中…' })).toBeTruthy();
 
     // 2) Switch to Lead B before Lead A's reveal resolves -> revealBusy resets immediately
-    fireEvent.click(screen.getByRole('button', { name: '下一条' }));
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
     await within(drawer).findByText('乙联系人');
     const revealBtnOnB = within(drawer).getByRole('button', { name: '查看明文' }) as HTMLButtonElement;
     expect(revealBtnOnB.disabled).toBe(false);
@@ -1135,11 +1135,11 @@ describe('CRM LeadsPage frontend (1D enhanced)', () => {
     expect(copied).not.toContain(leadAPhone);
 
     // 4) Switch to Lead C (no contactId), trigger fallback reveal, then switch back to Lead B and start Lead B reveal
-    fireEvent.click(screen.getByRole('button', { name: '下一条' }));
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
     await within(drawer).findByText('丙联系人');
     fireEvent.click(within(drawer).getByRole('button', { name: '查看明文' }));
 
-    fireEvent.click(screen.getByRole('button', { name: '上一条' }));
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
     await within(drawer).findByText('乙联系人');
     fireEvent.click(within(drawer).getByRole('button', { name: '查看明文' }));
     expect(within(drawer).getByRole('button', { name: '读取中…' })).toBeTruthy();
