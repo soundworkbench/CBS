@@ -504,7 +504,7 @@ export function ReviewsView({
                 loadingRound={directReviewLoading}
                 onSubmitVote={onSubmitFormalReview}
                 onSubmitted={async () => {
-                  if (activeDirectRoundIdRef.current !== resolvedRoundId) {
+                  if (activeDirectRoundIdRef.current !== resolvedRoundId || !directReview.roundId) {
                     return;
                   }
                   await loadDirectReview(

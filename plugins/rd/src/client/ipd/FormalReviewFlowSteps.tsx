@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { AlertTriangle, Check, Download, Eye, FileText, Play, RefreshCw, Send, Trash2, Upload, Users } from 'lucide-react';
+import { AlertTriangle, Check, Download, Eye, FileText, Play, RefreshCw, Send, Trash2, Upload } from 'lucide-react';
 import {
   AI_PREREVIEW_VERDICT_LABELS,
   type AiPrereviewFinding,
@@ -8,17 +8,14 @@ import {
   type AiPrereviewVerdict,
 } from '../../shared/ai-prereview/index';
 import { deliverableAccept } from '../../shared/ipd/deliverableFiles';
-import { RdSelect } from '../ui/RdSelect';
 import { downloadMarkdownDeliverable } from './DeliverableActions';
 import {
   IPD_DELIVERABLE_STATUS_META,
-  type FormalReviewNotificationsReceipt,
-  type FormalReviewSnapshotCriterion,
   type IpdAgentDeliverableRecord,
   type IpdDeliverableStatus,
-  type IpdEmployeeDirectoryItem,
   type IpdReviewFindingRecord,
   type IpdReviewFindingItem,
+  type IpdReviewTodoItem,
 } from './ipdClientTypes.js';
 import { downloadDeliverable } from './ipdEngineApi.js';
 import { cardSurfaceStyle, IPD_TOKENS, subtleCardStyle } from './ipdStyles.js';
@@ -206,12 +203,13 @@ export function Step1DeliverablesView({
 }
 
 export function Step2PrereviewView({
-  latestReviewFinding, latestRun, hasRisk, riskFindings, requestingAgent, running, disabled, onRequestAgent, onRefresh, onRun, onPrev, onNext,
+  latestReviewFinding, latestRun, hasRisk, riskFindings, retainedTodos = [], requestingAgent, running, disabled, onRequestAgent, onRefresh, onRun, onPrev, onNext,
 }: {
   latestReviewFinding: IpdReviewFindingRecord | null;
   latestRun: AiPrereviewRunRecord | null;
   hasRisk: boolean;
   riskFindings: ReadonlyArray<AiPrereviewFinding>;
+  retainedTodos?: ReadonlyArray<IpdReviewTodoItem>;
   requestingAgent: boolean;
   running: boolean;
   disabled: boolean;
@@ -225,6 +223,31 @@ export function Step2PrereviewView({
   const runFromAgent = Boolean(latestRun && (latestRun.run_mode === 'ai_assisted' || latestRun.snapshot_json?.sourceKind === 'ipd_review_findings'));
   return (
     <div data-testid="formal-review-step-prereview" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      {retainedTodos.length > 0 && (
+        <div
+          role="region"
+          aria-label="退回留存的评审待办"
+          data-testid="step2-retained-todos"
+          style={{ ...cardSurfaceStyle, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '6px' }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+            <AlertTriangle size={14} style={{ color: IPD_TOKENS.warnText }} aria-hidden="true" />
+            <strong style={{ fontSize: '12.5px', color: IPD_TOKENS.textPrimary }}>
+              正式评审不通过退回 · 留存评审待办
+            </strong>
+            <StatusPill tone="warn">{retainedTodos.length} 项待办</StatusPill>
+          </div>
+          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '12px', color: IPD_TOKENS.textPrimary, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            {retainedTodos.map((todo, idx) => (
+              <li key={`${todo.text}-${idx}`} data-testid={`step2-retained-todo-${idx}`}>
+                <span>{todo.text}</span>
+                {todo.owner ? <span style={{ color: IPD_TOKENS.textMuted }}>（责任人：{todo.owner}）</span> : null}
+                {todo.dueDate ? <span style={{ color: IPD_TOKENS.textMuted }}> · 截止 {todo.dueDate}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {latestReviewFinding && verdictInfo ? (
         <>
           <div style={{ ...subtleCardStyle, padding: '10px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
@@ -335,210 +358,6 @@ export function Step2PrereviewView({
         <Button size="sm" variant="outline" onClick={onPrev}>上一步：交付件</Button>
         <Button size="sm" variant="default" data-testid="step2-next-start" onClick={onNext}>
           {hasRisk ? '确认风险并继续第 3 步' : '下一步：发起正式评审'}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-export function Step3StartReviewView({
-  criteria,
-  assignments,
-  selectableReviewers,
-  filteredReviewers,
-  departmentOptions,
-  batchDept,
-  batchMemberId,
-  reviewerSearch,
-  uniqueReviewerCount,
-  allAssigned,
-  disabled,
-  starting,
-  lastReceipt,
-  onBatchDeptChange,
-  onBatchMemberChange,
-  onReviewerSearchChange,
-  onApplyBatchAssign,
-  onToggleReviewer,
-  onStart,
-  onPrev,
-  onGoSignoff,
-}: {
-  criteria: ReadonlyArray<FormalReviewSnapshotCriterion>;
-  assignments: Record<string, string[]>;
-  selectableReviewers: ReadonlyArray<IpdEmployeeDirectoryItem>;
-  filteredReviewers: ReadonlyArray<IpdEmployeeDirectoryItem>;
-  departmentOptions: ReadonlyArray<string>;
-  batchDept: string;
-  batchMemberId: string;
-  reviewerSearch: string;
-  uniqueReviewerCount: number;
-  allAssigned: boolean;
-  disabled: boolean;
-  starting: boolean;
-  lastReceipt: FormalReviewNotificationsReceipt | null;
-  onBatchDeptChange: (v: string) => void;
-  onBatchMemberChange: (v: string) => void;
-  onReviewerSearchChange: (v: string) => void;
-  onApplyBatchAssign: (userIds: string[], onlyUnassigned: boolean) => void;
-  onToggleReviewer: (itemKey: string, userId: string) => void;
-  onStart: () => void;
-  onPrev: () => void;
-  onGoSignoff: () => void;
-}) {
-  return (
-    <div data-testid="formal-review-step-start" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <div style={{ ...subtleCardStyle, padding: '9px 12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600 }}>
-            <Users size={13} aria-hidden="true" />
-            批量与快捷分配审核人
-          </span>
-          <span data-testid="formal-review-notify-count" style={{ fontSize: '12px', fontWeight: 600, color: IPD_TOKENS.brand }}>
-            按人聚合将发送 {uniqueReviewerCount} 条飞书通知
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-          {departmentOptions.length > 0 && (
-            <>
-              <RdSelect
-                aria-label="按部门批量选择审核人"
-                data-testid="step3-batch-dept-select"
-                value={batchDept}
-                onValueChange={onBatchDeptChange}
-                options={[{ value: '', label: '按部门/角色快捷分配…' }, ...departmentOptions.map((dept) => ({ value: dept, label: dept }))]}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!batchDept || disabled}
-                data-testid="step3-batch-dept-apply"
-                onClick={() => {
-                  const ids = selectableReviewers.filter((e) => e.departmentName === batchDept && e.userId).map((e) => e.userId!);
-                  onApplyBatchAssign(ids, false);
-                }}
-              >
-                按部门分配全部要素
-              </Button>
-            </>
-          )}
-
-          {selectableReviewers.length > 0 && (
-            <>
-              <RdSelect
-                aria-label="快捷分配指定审核人"
-                data-testid="step3-batch-member-select"
-                value={batchMemberId}
-                onValueChange={onBatchMemberChange}
-                options={[
-                  { value: '', label: '选择审核人快捷分配…' },
-                  ...selectableReviewers.map((emp) => ({
-                    value: emp.userId!,
-                    label: emp.departmentName ? `${emp.name}（${emp.departmentName}）` : emp.name,
-                  })),
-                ]}
-              />
-              <Button size="sm" variant="outline" disabled={!batchMemberId || disabled} data-testid="step3-batch-member-apply" onClick={() => onApplyBatchAssign([batchMemberId], false)}>
-                分配全部要素
-              </Button>
-              <Button size="sm" variant="outline" disabled={!batchMemberId || disabled} data-testid="step3-batch-member-unassigned" onClick={() => onApplyBatchAssign([batchMemberId], true)}>
-                补齐未选要素
-              </Button>
-            </>
-          )}
-
-          <input
-            type="search"
-            aria-label="筛选可选审核人"
-            placeholder="筛选成员姓名或部门…"
-            value={reviewerSearch}
-            onChange={(e) => onReviewerSearchChange(e.target.value)}
-            style={{
-              height: '28px',
-              padding: '0 8px',
-              border: `1px solid ${IPD_TOKENS.border}`,
-              borderRadius: IPD_TOKENS.radius,
-              backgroundColor: IPD_TOKENS.surface,
-              color: IPD_TOKENS.textPrimary,
-              fontSize: '12px',
-              minWidth: '140px',
-            }}
-          />
-        </div>
-      </div>
-
-      {criteria.length === 0 ? (
-        <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>当前节点暂无评审要素，请先同步或配置评审要素清单。</div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {criteria.map((criterion) => {
-            const selected = assignments[criterion.itemKey] ?? [];
-            return (
-              <div
-                key={criterion.itemKey}
-                data-testid={`step3-criterion-${criterion.itemKey}`}
-                style={{ ...cardSurfaceStyle, padding: '9px 10px', display: 'flex', flexDirection: 'column', gap: '6px' }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12.5px', fontWeight: 600 }}>{criterion.title}</span>
-                    <StatusPill tone={criterion.isVeto ? 'danger' : 'quiet'}>
-                      {criterion.isVeto ? '一票否决' : '常规要素'}
-                    </StatusPill>
-                  </div>
-                  <StatusPill tone={selected.length > 0 ? 'ok' : 'warn'}>已选 {selected.length} 人</StatusPill>
-                </div>
-
-                {filteredReviewers.length === 0 ? (
-                  <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>暂无可选审核人</div>
-                ) : (
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {filteredReviewers.map((emp) => {
-                      const uid = emp.userId!;
-                      const active = selected.includes(uid);
-                      return (
-                        <Button
-                          key={uid}
-                          size="sm"
-                          variant={active ? 'default' : 'outline'}
-                          aria-pressed={active}
-                          disabled={disabled}
-                          data-testid={`step3-assign-${criterion.itemKey}-${uid}`}
-                          onClick={() => onToggleReviewer(criterion.itemKey, uid)}
-                        >
-                          {emp.name}
-                          {emp.departmentName ? ` · ${emp.departmentName}` : ''}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {lastReceipt && (
-        <div role="status" data-testid="step3-notify-receipt" style={{ ...subtleCardStyle, padding: '9px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '12px', color: IPD_TOKENS.textPrimary }}>
-            飞书通知回执：已发送 {lastReceipt.sent} · 排队 {lastReceipt.queued} · 失败 {lastReceipt.failed}
-            {lastReceipt.suppressed > 0 ? ` · 抑制 ${lastReceipt.suppressed}` : ''}
-          </span>
-          <Button size="sm" variant="outline" data-testid="step3-goto-signoff" onClick={onGoSignoff}>
-            进入第 4 步会签
-          </Button>
-        </div>
-      )}
-
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-        <Button size="sm" variant="outline" onClick={onPrev}>
-          上一步：实时预审
-        </Button>
-        <Button size="sm" variant="default" disabled={starting || disabled || !allAssigned} data-testid="step3-start-review" onClick={onStart}>
-          <Send size={12} aria-hidden="true" />
-          {starting ? '发起中…' : '发起正式评审'}
         </Button>
       </div>
     </div>

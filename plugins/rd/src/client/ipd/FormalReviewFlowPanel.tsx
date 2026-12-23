@@ -11,11 +11,13 @@ import {
   type AiPrereviewRunResponse,
   type ReviewNodeKey,
 } from '../../shared/ai-prereview/index';
+import { DEFAULT_IPD_NODE_REVIEW_ROLES, DEFAULT_IPD_REVIEW_ROLES } from '../../shared/ipd/reviewRoles';
 import { createAiPrereviewApi } from '../ai-prereview/aiPrereviewApi';
 import { errorText } from '../api/feedback';
 import { readDeliverable } from './DeliverableActions';
-import { Step1DeliverablesView, Step2PrereviewView, Step3StartReviewView } from './FormalReviewFlowSteps';
+import { Step1DeliverablesView, Step2PrereviewView } from './FormalReviewFlowSteps';
 import { FormalReviewSignoffPanel } from './FormalReviewSignoffPanel';
+import { FormalReviewStep3RoleSection, type Step3RoleRowDraft } from './FormalReviewStep3RoleSection';
 import type {
   FormalReviewDetailResponse,
   FormalReviewNotificationsReceipt,
@@ -23,9 +25,15 @@ import type {
   IpdAgentDeliverableRecord,
   IpdEmployeeDirectoryItem,
   IpdEmployeeDirectoryResponse,
+  IpdFormalReviewOverallDecision,
   IpdNodeAgentDrawerResponse,
   IpdNodeStatus,
   IpdPreReviewCriterion,
+  IpdPresetRoleReviewers,
+  IpdReviewTodoItem,
+  IpdRoleAssessment,
+  IpdRoleAssessmentDecision,
+  IpdRoleReviewerRef,
   SaveDeliverableContentInput,
   SaveDeliverableContentResult,
   StartFormalReviewInput,
@@ -75,13 +83,65 @@ export interface FormalReviewFlowPanelProps {
   onNodeChanged?: () => Promise<void> | void;
 }
 
+function defaultRoleRowsForNode(nodeKey: ReviewNodeKey): Step3RoleRowDraft[] {
+  const nameByKey = new Map(DEFAULT_IPD_REVIEW_ROLES.map((r) => [r.roleKey, r.roleName]));
+  const keys = DEFAULT_IPD_NODE_REVIEW_ROLES[nodeKey] ?? [];
+  return keys.map((roleKey) => ({
+    roleKey,
+    roleName: nameByKey.get(roleKey) ?? roleKey,
+    reviewers: [],
+    decision: 'yes' as const,
+  }));
+}
+
+function buildRoleRows(
+  nodeKey: ReviewNodeKey,
+  presetRoleReviewers?: ReadonlyArray<IpdPresetRoleReviewers>,
+  savedAssessments?: ReadonlyArray<IpdRoleAssessment> | null,
+): Step3RoleRowDraft[] {
+  const base: Step3RoleRowDraft[] =
+    presetRoleReviewers && presetRoleReviewers.length > 0
+      ? presetRoleReviewers.map((p) => ({
+          roleKey: p.roleKey,
+          roleName: p.roleName,
+          reviewers: p.reviewers.map((r) => ({ ...r })),
+          decision: 'yes' as const,
+        }))
+      : defaultRoleRowsForNode(nodeKey);
+
+  if (!savedAssessments?.length) return base;
+  const savedByKey = new Map(savedAssessments.map((a) => [a.roleKey, a]));
+  return base.map((row) => {
+    const saved = savedByKey.get(row.roleKey);
+    if (!saved) return row;
+    return {
+      ...row,
+      reviewers: saved.reviewers.length > 0 ? saved.reviewers.map((r) => ({ ...r })) : row.reviewers,
+      decision: saved.decision,
+    };
+  });
+}
+
+function parseTodoLines(text: string): IpdReviewTodoItem[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((t) => ({ text: t }));
+}
+
+function reviewerDedupKey(r: IpdRoleReviewerRef): string {
+  if (r.userId) return `u:${r.userId}`;
+  if (r.memberId) return `m:${r.memberId}`;
+  return `n:${r.displayName.trim().toLowerCase()}`;
+}
+
 export function FormalReviewFlowPanel({
   projectId,
   nodeKey,
   nodeName,
   nodeStatus,
   lockVersion,
-  criteria,
   isReadonly = false,
   apiClient,
   api,
@@ -99,10 +159,10 @@ export function FormalReviewFlowPanel({
   const [maxRoundNo, setMaxRoundNo] = useState(0);
   const [lastReceipt, setLastReceipt] = useState<FormalReviewNotificationsReceipt | null>(null);
 
-  const [assignments, setAssignments] = useState<Record<string, string[]>>({});
-  const [batchDept, setBatchDept] = useState('');
-  const [batchMemberId, setBatchMemberId] = useState('');
-  const [reviewerSearch, setReviewerSearch] = useState('');
+  const [roleRows, setRoleRows] = useState<Step3RoleRowDraft[]>(() => defaultRoleRowsForNode(nodeKey));
+  const [overallDecision, setOverallDecision] = useState<IpdFormalReviewOverallDecision>('pass');
+  const [reviewTodosText, setReviewTodosText] = useState('');
+  const [retainedTodos, setRetainedTodos] = useState<IpdReviewTodoItem[]>([]);
 
   const [loadingInit, setLoadingInit] = useState(false);
   const [savingDeliverableKey, setSavingDeliverableKey] = useState<string | null>(null);
@@ -138,8 +198,8 @@ export function FormalReviewFlowPanel({
       ? apiRef.current.listPrereviewHistory({ project_code: projectId, stage_code: nodeKey, limit: 5 })
       : prereviewClient.listHistory({ project_code: projectId, stage_code: nodeKey, limit: 5 })).catch(() => null);
     const loadReview = (apiRef.current?.getFormalReview
-      ? apiRef.current.getFormalReview({ projectId, nodeKey })
-      : fetchIpdFormalReview({ projectId, nodeKey })).catch((err) => (err instanceof IpdApiError && err.status === 404 ? null : null));
+      ? apiRef.current.getFormalReview({ projectId, nodeKey, prefill: true })
+      : fetchIpdFormalReview({ projectId, nodeKey, prefill: true })).catch((err) => (err instanceof IpdApiError && err.status === 404 ? null : null));
     const loadEmployees = reviewerOptions
       ? Promise.resolve({ items: [...reviewerOptions], total: reviewerOptions.length, source: 'directory' as const })
       : (apiRef.current?.loadEmployees
@@ -162,12 +222,28 @@ export function FormalReviewFlowPanel({
       null;
     setLatestRun(preferredRun);
     if (empRes?.items) setEmployees(empRes.items);
+
     if (reviewRes && reviewRes.projectId === projectId && reviewRes.nodeKey === nodeKey) {
-      setReviewRound(reviewRes);
-      setMaxRoundNo((prev) => Math.max(prev, reviewRes.roundNo));
-      if (reviewRes.status === 'pending') setActiveStep('signoff');
-      else if (reviewRes.status === 'passed' || reviewRes.status === 'returned') setActiveStep('summary');
+      setRoleRows(buildRoleRows(nodeKey, reviewRes.presetRoleReviewers, reviewRes.roleAssessments));
+      const todos = reviewRes.reviewTodos ?? reviewRes.snapshot?.reviewTodos ?? [];
+      setRetainedTodos(todos);
+      if (todos.length > 0) setReviewTodosText(todos.map((t) => t.text).join('\n'));
+      if (reviewRes.overallDecision) setOverallDecision(reviewRes.overallDecision);
+
+      if (reviewRes.status === 'not_started') {
+        setReviewRound(null);
+        setMaxRoundNo(0);
+        if (reviewRes.reviewStepStatus === 'prereview') setActiveStep('prereview');
+      } else {
+        setReviewRound(reviewRes);
+        setMaxRoundNo((prev) => Math.max(prev, reviewRes.roundNo));
+        if (reviewRes.status === 'pending') setActiveStep('signoff');
+        else if (reviewRes.status === 'returned' && reviewRes.reviewStepStatus === 'prereview') setActiveStep('prereview');
+        else if (reviewRes.status === 'passed' || reviewRes.status === 'returned') setActiveStep('summary');
+      }
     } else {
+      setRoleRows(defaultRoleRowsForNode(nodeKey));
+      setRetainedTodos([]);
       setReviewRound(null);
       setMaxRoundNo(0);
     }
@@ -182,7 +258,10 @@ export function FormalReviewFlowPanel({
     setReviewRound(null);
     setMaxRoundNo(0);
     setLastReceipt(null);
-    setAssignments({});
+    setRoleRows(defaultRoleRowsForNode(nodeKey));
+    setOverallDecision('pass');
+    setReviewTodosText('');
+    setRetainedTodos([]);
     setSavingDeliverableKey(null);
     setRunningPrereview(false);
     setStartingReview(false);
@@ -193,10 +272,10 @@ export function FormalReviewFlowPanel({
     return () => {
       roundReqSeqRef.current += 1;
     };
-  }, [loadAll]);
+  }, [loadAll, nodeKey]);
 
   const scopedReviewRound =
-    reviewRound && reviewRound.projectId === projectId && reviewRound.nodeKey === nodeKey
+    reviewRound && reviewRound.projectId === projectId && reviewRound.nodeKey === nodeKey && reviewRound.status !== 'not_started'
       ? reviewRound
       : null;
 
@@ -204,10 +283,6 @@ export function FormalReviewFlowPanel({
   const roundPending = scopedReviewRound?.status === 'pending';
   const step1Readonly = isReadonly || nodeCompleted || roundPending || Boolean(drawerData?.nodeReadonly);
 
-  const effectiveCriteria = useMemo(
-    () => (criteria.length > 0 ? criteria.map((c) => ({ itemKey: c.itemKey, title: c.title, isVeto: c.isVeto })) : scopedReviewRound?.snapshot?.criteria ?? []),
-    [criteria, scopedReviewRound],
-  );
   const selectableReviewers = useMemo(
     () => employees.filter((e) => typeof e.userId === 'string' && e.userId.trim().length > 0),
     [employees],
@@ -217,25 +292,24 @@ export function FormalReviewFlowPanel({
     for (const emp of selectableReviewers) {
       if (emp.userId) map.set(emp.userId, emp.departmentName ? `${emp.name}（${emp.departmentName}）` : emp.name);
     }
+    for (const row of roleRows) {
+      for (const rev of row.reviewers) {
+        if (rev.userId && rev.displayName && !map.has(rev.userId)) map.set(rev.userId, rev.displayName);
+      }
+    }
     return map;
-  }, [selectableReviewers]);
-  const departmentOptions = useMemo(() => {
+  }, [selectableReviewers, roleRows]);
+
+  const uniqueReviewerIds = useMemo(() => {
     const set = new Set<string>();
-    for (const emp of selectableReviewers) if (emp.departmentName) set.add(emp.departmentName);
-    return Array.from(set).sort((a, b) => a.localeCompare(b, 'zh-CN'));
-  }, [selectableReviewers]);
-  const filteredReviewers = useMemo(() => {
-    const q = reviewerSearch.trim().toLowerCase();
-    if (!q) return selectableReviewers;
-    return selectableReviewers.filter(
-      (emp) => emp.name.toLowerCase().includes(q) || (emp.departmentName ?? '').toLowerCase().includes(q) || (emp.userId ?? '').toLowerCase().includes(q),
-    );
-  }, [selectableReviewers, reviewerSearch]);
-  const uniqueReviewerCount = useMemo(() => {
-    const set = new Set<string>();
-    for (const c of effectiveCriteria) for (const uid of assignments[c.itemKey] ?? []) if (uid) set.add(uid);
-    return set.size;
-  }, [effectiveCriteria, assignments]);
+    for (const row of roleRows) {
+      for (const rev of row.reviewers) if (rev.userId) set.add(rev.userId);
+    }
+    return set;
+  }, [roleRows]);
+
+  const canSubmitStep3 = overallDecision === 'fail' || uniqueReviewerIds.size > 0;
+
   const latestReviewFinding = useMemo(
     () =>
       drawerData?.latestReviewFinding &&
@@ -245,7 +319,6 @@ export function FormalReviewFlowPanel({
         : null,
     [drawerData, projectId, nodeKey],
   );
-  const allCriteriaAssigned = effectiveCriteria.length > 0 && effectiveCriteria.every((c) => (assignments[c.itemKey]?.length ?? 0) > 0);
   const hasPrereviewRisk = latestReviewFinding
     ? latestReviewFinding.verdictSuggestion !== 'ready' || latestReviewFinding.status === 'returned_for_fix'
     : Boolean(latestRun && (latestRun.overall_verdict !== 'ready' || latestRun.veto_fail_count > 0 || latestRun.mandatory_missing_count > 0));
@@ -339,50 +412,87 @@ export function FormalReviewFlowPanel({
     }
   };
 
-  const toggleReviewer = (itemKey: string, userId: string) => {
-    setAssignments((prev) => {
-      const cur = prev[itemKey] ?? [];
-      return { ...prev, [itemKey]: cur.includes(userId) ? cur.filter((id) => id !== userId) : [...cur, userId] };
-    });
+  const handleAddRoleReviewer = (roleKey: string, item: IpdEmployeeDirectoryItem) => {
+    const candidate: IpdRoleReviewerRef = {
+      userId: item.userId ? String(item.userId).trim() : null,
+      memberId: null,
+      displayName: item.name.trim(),
+    };
+    if (!candidate.displayName) return;
+    setRoleRows((prev) =>
+      prev.map((row) => {
+        if (row.roleKey !== roleKey) return row;
+        if (row.reviewers.some((r) => reviewerDedupKey(r) === reviewerDedupKey(candidate))) return row;
+        return { ...row, reviewers: [...row.reviewers, candidate] };
+      }),
+    );
   };
 
-  const applyBatchAssign = (targetUserIds: string[], onlyUnassigned: boolean) => {
-    if (!targetUserIds.length) return;
-    setAssignments((prev) => {
-      const next = { ...prev };
-      for (const c of effectiveCriteria) {
-        const cur = next[c.itemKey] ?? [];
-        if (onlyUnassigned && cur.length > 0) continue;
-        next[c.itemKey] = Array.from(new Set([...cur, ...targetUserIds]));
-      }
-      return next;
-    });
+  const handleRemoveRoleReviewer = (roleKey: string, target: IpdRoleReviewerRef) => {
+    const key = reviewerDedupKey(target);
+    setRoleRows((prev) =>
+      prev.map((row) =>
+        row.roleKey === roleKey
+          ? { ...row, reviewers: row.reviewers.filter((r) => reviewerDedupKey(r) !== key) }
+          : row,
+      ),
+    );
+  };
+
+  const handleRoleDecisionChange = (roleKey: string, decision: IpdRoleAssessmentDecision) => {
+    setRoleRows((prev) => prev.map((row) => (row.roleKey === roleKey ? { ...row, decision } : row)));
   };
 
   const handleStartFormalReview = async () => {
-    if (startingReview || nodeCompleted || isReadonly || roundPending || !allCriteriaAssigned) return;
+    if (startingReview || nodeCompleted || isReadonly || roundPending || !canSubmitStep3) return;
     const scopeAtStart = `${projectId}::${nodeKey}`;
     setStartingReview(true);
     setErrorMsg(null);
     setNoticeMsg(null);
     try {
+      const roleAssessments = roleRows.map((row) => ({
+        roleKey: row.roleKey,
+        roleName: row.roleName,
+        reviewerIds: row.reviewers.map((r) => r.userId).filter((id): id is string => Boolean(id)),
+        reviewers: row.reviewers.map((r) => ({
+          userId: r.userId,
+          memberId: r.memberId,
+          displayName: r.displayName,
+        })),
+        decision: row.decision,
+      }));
+      const trimmedTodos = reviewTodosText.trim();
       const res = await (apiRef.current?.startFormalReview ?? startIpdFormalReview)({
         projectId,
         nodeKey,
         expectedLockVersion: currentLockVersion,
-        assignments: effectiveCriteria.map((c) => ({ itemKey: c.itemKey, reviewerUserIds: assignments[c.itemKey] ?? [] })),
+        roleAssessments,
+        overallDecision,
+        ...(trimmedTodos ? { reviewTodos: trimmedTodos } : {}),
       });
       if (scopeRef.current !== scopeAtStart) return;
       setCurrentLockVersion(res.nodeLockVersion);
-      setLastReceipt(res.notifications);
       setMaxRoundNo((prev) => Math.max(prev, res.roundNo));
+
+      if (overallDecision === 'fail' || res.reviewStepStatus === 'prereview') {
+        const savedTodos = res.reviewTodos ?? parseTodoLines(trimmedTodos);
+        setRetainedTodos(savedTodos);
+        setLastReceipt(null);
+        setActiveStep('prereview');
+        setNoticeMsg(`第 ${res.roundNo} 轮正式评审结论为「不通过」，已自动回退至「2. 实时预审」并留存评审待办。`);
+        await onNodeChanged?.();
+        return;
+      }
+
+      setLastReceipt(res.notifications);
       const seq = ++roundReqSeqRef.current;
       const detail = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ roundId: res.roundId });
       if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
       if (detail.projectId === projectId && detail.nodeKey === nodeKey) {
         setReviewRound(detail);
       }
-      setNoticeMsg(`第 ${res.roundNo} 轮正式评审已发起（已发送 ${res.notifications.sent} · 排队 ${res.notifications.queued} · 失败 ${res.notifications.failed}）。`);
+      setActiveStep('signoff');
+      setNoticeMsg(`第 ${res.roundNo} 轮正式评审已发起，已转入「4. 审核人会签」（已发送 ${res.notifications.sent} · 排队 ${res.notifications.queued} · 失败 ${res.notifications.failed}）。`);
       await onNodeChanged?.();
     } catch (err) {
       if (scopeRef.current !== scopeAtStart) return;
@@ -446,7 +556,7 @@ export function FormalReviewFlowPanel({
       { id: 'signoff', label: '4. 审核人会签', status: activeStep === 'signoff' ? 'current' : scopedReviewRound?.status === 'passed' ? 'completed' : scopedReviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
       { id: 'summary', label: '5. 汇总与复审', status: activeStep === 'summary' ? 'current' : scopedReviewRound?.status === 'passed' ? 'completed' : scopedReviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
     ];
-  }, [activeStep, drawerData, latestRun, hasPrereviewRisk, scopedReviewRound]);
+  }, [activeStep, drawerData, latestReviewFinding, latestRun, hasPrereviewRisk, scopedReviewRound]);
 
   const stageLabel = AI_PREREVIEW_STAGE_LABELS[nodeKey] ?? nodeName;
 
@@ -498,6 +608,7 @@ export function FormalReviewFlowPanel({
           latestRun={latestRun}
           hasRisk={hasPrereviewRisk}
           riskFindings={riskFindings}
+          retainedTodos={retainedTodos}
           requestingAgent={requestingAgent}
           running={runningPrereview}
           disabled={nodeCompleted || isReadonly}
@@ -510,25 +621,21 @@ export function FormalReviewFlowPanel({
       )}
 
       {activeStep === 'start' && (
-        <Step3StartReviewView
-          criteria={effectiveCriteria}
-          assignments={assignments}
+        <FormalReviewStep3RoleSection
+          roleRows={roleRows}
           selectableReviewers={selectableReviewers}
-          filteredReviewers={filteredReviewers}
-          departmentOptions={departmentOptions}
-          batchDept={batchDept}
-          batchMemberId={batchMemberId}
-          reviewerSearch={reviewerSearch}
-          uniqueReviewerCount={uniqueReviewerCount}
-          allAssigned={allCriteriaAssigned}
+          overallDecision={overallDecision}
+          reviewTodosText={reviewTodosText}
+          uniqueReviewerCount={uniqueReviewerIds.size}
+          canSubmit={canSubmitStep3}
           disabled={nodeCompleted || roundPending || isReadonly}
           starting={startingReview}
           lastReceipt={lastReceipt}
-          onBatchDeptChange={setBatchDept}
-          onBatchMemberChange={setBatchMemberId}
-          onReviewerSearchChange={setReviewerSearch}
-          onApplyBatchAssign={applyBatchAssign}
-          onToggleReviewer={toggleReviewer}
+          onAddReviewer={handleAddRoleReviewer}
+          onRemoveReviewer={handleRemoveRoleReviewer}
+          onDecisionChange={handleRoleDecisionChange}
+          onOverallDecisionChange={setOverallDecision}
+          onReviewTodosChange={setReviewTodosText}
           onStart={() => void handleStartFormalReview()}
           onPrev={() => setActiveStep('prereview')}
           onGoSignoff={() => setActiveStep('signoff')}
@@ -550,7 +657,7 @@ export function FormalReviewFlowPanel({
             />
           ) : (
             <div style={{ ...subtleCardStyle, padding: '10px 12px', fontSize: '12px', color: IPD_TOKENS.textMuted }}>
-              尚未发起正式评审，请先在第 3 步分配审核人并发起正式评审。
+              尚未发起正式评审，请先在第 3 步确认评审角色与结论并发起正式评审。
             </div>
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>

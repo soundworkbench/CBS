@@ -128,7 +128,10 @@ export function FormalReviewSignoffPanel({
 
   const nodeLabel =
     AI_PREREVIEW_STAGE_LABELS[review.nodeKey as AiPrereviewStageCode] ?? review.nodeKey;
-  const roundStatus = ROUND_STATUS_META[review.status] ?? ROUND_STATUS_META.pending;
+  const roundStatus =
+    review.status !== 'not_started'
+      ? (ROUND_STATUS_META[review.status] ?? ROUND_STATUS_META.pending)
+      : ROUND_STATUS_META.pending;
   const prereviewVerdict =
     AI_PREREVIEW_VERDICT_LABELS[review.snapshot?.prereview?.verdict as AiPrereviewVerdict] ??
     review.snapshot?.prereview?.verdict ??
@@ -525,7 +528,7 @@ export function FormalReviewSignoffPanel({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {review.report.elements.map((el) => {
+            {(review.report.elements ?? []).map((el) => {
               const meta = FORMAL_REVIEW_VERDICT_META[el.verdict];
               return (
                 <div
