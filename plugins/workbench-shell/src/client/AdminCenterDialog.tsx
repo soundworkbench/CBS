@@ -11,6 +11,7 @@ import type { AdminPlatformOverview } from '../shared/admin-platform';
 import type { WorkbenchDomain } from '../shared/registration';
 import { FilterMenu, ToggleGroup, type Opt } from './AdminControls';
 import { AdminFeedbackTab } from './AdminFeedbackTab';
+import { AdminPlatformConfigTab, type PlatformConfigApi } from './AdminPlatformConfigTab';
 import { errorStatus, formatDateTime, shellFallbackFetch } from './shell-fetch';
 
 export interface AdminRoleItem {
@@ -38,7 +39,7 @@ export interface AdminAuditItem {
 }
 export interface AdminAuditOverviewResponse { metrics: AdminAuditMetrics; items: AdminAuditItem[]; total: number; }
 
-export interface ShellAdminApi {
+export interface ShellAdminApi extends PlatformConfigApi {
   adminDriftAudit?(signal?: AbortSignal): Promise<AdminDriftAudit>;
   adminPlatformOverview?(signal?: AbortSignal): Promise<AdminPlatformOverview>;
   adminListRoles?(signal?: AbortSignal): Promise<AdminRolesResponse>;
@@ -50,7 +51,7 @@ export interface ShellAdminApi {
   adminAuditOverview?(params?: { category?: 'governance' | 'mcp'; status?: 'ok' | 'denied' | 'error'; limit?: number; offset?: number }, signal?: AbortSignal): Promise<AdminAuditOverviewResponse>;
 }
 
-type AdminTab = 'members' | 'allowlist' | 'audit' | 'feedback' | 'platform';
+type AdminTab = 'members' | 'allowlist' | 'audit' | 'feedback' | 'config' | 'platform';
 type Load<T> = { s: 'idle' | 'loading' | 'ready' | 'error'; d?: T };
 const DOMAINS = ['platform', 'rd', 'qms', 'planning', 'insights', 'hub', 'crm', 'system'] as const;
 const SAFE_ROLES: readonly Opt[] = ['rd_member', 'rd_viewer', 'rd_builder', 'rd_pmo', 'plm_admin', 'doc_control'].map(r => [r, r]);
@@ -92,9 +93,10 @@ function conflictSnapshot(err: unknown): string[] | null {
 export interface AdminCenterDialogProps {
   api: ShellAdminApi; domains: readonly WorkbenchDomain[]; roles?: readonly string[];
   chinese: boolean; close: () => void; trigger: React.RefObject<HTMLButtonElement>;
+  readOnly?: boolean; perspective?: boolean;
 }
 
-export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, close, trigger }: AdminCenterDialogProps) {
+export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, close, trigger, readOnly, perspective }: AdminCenterDialogProps) {
   const t = useCallback((zh: string, en: string) => (chinese ? zh : en), [chinese]);
   const isRoot = (viewerRoles ?? []).includes('root');
   const domainLabels = useMemo(() => {
@@ -282,12 +284,13 @@ export function AdminCenterDialog({ api, domains, roles: viewerRoles, chinese, c
             items={[
               { key: 'members', label: t('成员与权限', 'Members') }, { key: 'allowlist', label: t('登录白名单', 'Allowlist') },
               { key: 'audit', label: t('安全审计', 'Audit') }, { key: 'feedback', label: t('问题反馈', 'Feedback') },
-              { key: 'platform', label: t('底座能力', 'Platform') },
+              { key: 'config', label: t('平台配置', 'Config') }, { key: 'platform', label: t('底座能力', 'Platform') },
             ]} />
         </div>
 
         <div className="sw-mcp-body">
           {tab === 'feedback' && <AdminFeedbackTab domains={domains} chinese={chinese} />}
+          {tab === 'config' && <AdminPlatformConfigTab api={api} roles={viewerRoles} chinese={chinese} readOnly={readOnly} perspective={perspective} />}
           {tab === 'platform' && (
             <div className="sw-mcp-section" data-slot="admin-panel-platform">
               {platform.d && <Metrics slot="admin-platform-metrics" items={[
