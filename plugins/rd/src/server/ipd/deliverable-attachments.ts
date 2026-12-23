@@ -21,6 +21,13 @@ export const fileInput = z.object({
 }).strict()
   .refine(file => !!deliverableMime(file.filename), '不支持该附件类型');
 export type DeliverableAttachment = { id: string; filename: string };
+export type DeliverableAttachmentDetail = {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string | null;
+};
 
 export function deliverablePolicy(db: Database): AttachmentPolicy {
   return {
@@ -62,27 +69,65 @@ function activeFile(row: Record<string, unknown>, id?: string) {
   return row.active_attachment_ids == null || !!id && parseJsonArray<string>(row.active_attachment_ids).includes(id);
 }
 
-export async function filesByDeliverable(db: Database, records: Record<string, unknown>[], transaction?: unknown) {
+export async function fileDetailsByDeliverable(
+  db: Database,
+  records: Record<string, unknown>[],
+  transaction?: unknown,
+): Promise<Map<string, DeliverableAttachmentDetail[]>> {
   const owners = new Map(records.map(row => [String(row.id), row]));
   const ids = [...owners.keys()];
-  const result = new Map<string, DeliverableAttachment[]>();
+  const result = new Map<string, DeliverableAttachmentDetail[]>();
   if (!ids.length) return result;
   const model = db.getCollection('sw_attachments')?.model;
   if (!model) return result;
   const rows = await model.findAll({
     where: { domain, entity_type: entityType, entity_id: ids, visibility: 'domain', deleted_at: null },
-    transaction, attributes: ['id', 'entity_id', 'filename'], order: [['created_at', 'DESC']],
+    transaction,
+    attributes: ['id', 'entity_id', 'filename', 'mime_type', 'size_bytes', 'created_at'],
+    order: [['created_at', 'DESC']],
   });
   for (const raw of rows) {
     const row = toPlainRow(raw);
     const key = String(row.entity_id);
     const owner = owners.get(key);
     if (!owner || !activeFile(owner, String(row.id))) continue;
+    const filename = String(row.filename ?? '');
+    const rawMime = typeof row.mime_type === 'string' && row.mime_type.trim() ? row.mime_type.trim() : '';
+    const mimeType = rawMime || deliverableMime(filename) || 'application/octet-stream';
+    const sizeBytes = Number.isFinite(Number(row.size_bytes)) && Number(row.size_bytes) >= 0
+      ? Number(row.size_bytes)
+      : 0;
+    const createdAt = row.created_at instanceof Date
+      ? row.created_at.toISOString()
+      : typeof row.created_at === 'string' && row.created_at.trim()
+        ? row.created_at.trim()
+        : null;
     const files = result.get(key) ?? [];
-    files.push({ id: String(row.id), filename: String(row.filename) });
+    files.push({ id: String(row.id), filename, mimeType, sizeBytes, createdAt });
     result.set(key, files);
   }
   return result;
+}
+
+export async function filesByDeliverable(db: Database, records: Record<string, unknown>[], transaction?: unknown) {
+  const detailed = await fileDetailsByDeliverable(db, records, transaction);
+  const result = new Map<string, DeliverableAttachment[]>();
+  for (const [key, list] of detailed) {
+    result.set(key, list.map(({ id, filename }) => ({ id, filename })));
+  }
+  return result;
+}
+
+export async function getDeliverableFile(
+  db: Database,
+  ctx: AttachmentContext | undefined,
+  id: string,
+) {
+  const service = services.get(projectScope(db)?.source ?? db);
+  if (!ctx || !service) {
+    throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
+  }
+  return service.get(ctx, { id });
 }
 
 export function removeFile(db: Database, ctx: AttachmentContext | undefined, userId: string,
