@@ -77,7 +77,7 @@ export interface FormalReviewFlowPanelProps {
   nodeKey: ReviewNodeKey;
   nodeName: string;
   nodeStatus: IpdNodeStatus;
-  lockVersion: number;
+  lockVersion?: number;
   criteria: ReadonlyArray<IpdPreReviewCriterion>;
   isReadonly?: boolean;
   apiClient?: APIClientLike | null;
@@ -156,20 +156,12 @@ export function FormalReviewFlowPanel({
           ? apiRef.current.loadEmployees({ limit: 200 })
           : fetchIpdEmployeeDirectory({ limit: 200 })).catch(() => null);
 
-    const [drawerRes, historyRes, reviewRes, empRes] = await Promise.all([
-      loadDrawer,
-      loadHistory,
-      loadReview,
-      loadEmployees,
-    ]);
+    const [drawerRes, historyRes, reviewRes, empRes] = await Promise.all([loadDrawer, loadHistory, loadReview, loadEmployees]);
     if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
 
     setDrawerData(drawerRes && drawerRes.projectId === projectId && drawerRes.nodeKey === nodeKey ? drawerRes : null);
     const historyRows = historyRes?.rows ?? [];
-    const preferredRun =
-      historyRows.find((r) => r.run_mode === 'ai_assisted' || r.snapshot_json?.sourceKind === 'ipd_review_findings') ??
-      historyRows[0] ??
-      null;
+    const preferredRun = historyRows.find((r) => r.run_mode === 'ai_assisted' || r.snapshot_json?.sourceKind === 'ipd_review_findings') ?? historyRows[0] ?? null;
     setLatestRun(preferredRun);
     if (empRes?.items) setEmployees(empRes.items);
 
@@ -258,15 +250,12 @@ export function FormalReviewFlowPanel({
     return set;
   }, [roleRows]);
 
-  const canSubmitStep3 = overallDecision === 'fail' || uniqueReviewerIds.size > 0;
+  const hasValidLockVersion =
+    typeof currentLockVersion === 'number' && Number.isInteger(currentLockVersion) && currentLockVersion > 0;
+  const canSubmitStep3 = hasValidLockVersion && (overallDecision === 'fail' || uniqueReviewerIds.size > 0);
 
   const latestReviewFinding = useMemo(
-    () =>
-      drawerData?.latestReviewFinding &&
-      drawerData.latestReviewFinding.projectId === projectId &&
-      drawerData.latestReviewFinding.nodeKey === nodeKey
-        ? drawerData.latestReviewFinding
-        : null,
+    () => (drawerData?.latestReviewFinding?.projectId === projectId && drawerData.latestReviewFinding.nodeKey === nodeKey ? drawerData.latestReviewFinding : null),
     [drawerData, projectId, nodeKey],
   );
   const hasPrereviewRisk = latestReviewFinding
@@ -394,7 +383,7 @@ export function FormalReviewFlowPanel({
   };
 
   const handleStartFormalReview = async () => {
-    if (startingReview || nodeCompleted || isReadonly || roundPending || !canSubmitStep3) return;
+    if (startingReview || nodeCompleted || isReadonly || roundPending || !canSubmitStep3 || typeof currentLockVersion !== 'number') return;
     const scopeAtStart = `${projectId}::${nodeKey}`;
     setStartingReview(true);
     setErrorMsg(null);
@@ -404,11 +393,7 @@ export function FormalReviewFlowPanel({
         roleKey: row.roleKey,
         roleName: row.roleName,
         reviewerIds: row.reviewers.map((r) => r.userId).filter((id): id is string => Boolean(id)),
-        reviewers: row.reviewers.map((r) => ({
-          userId: r.userId,
-          memberId: r.memberId,
-          displayName: r.displayName,
-        })),
+        reviewers: row.reviewers.map(({ userId, memberId, displayName }) => ({ userId, memberId, displayName })),
         decision: row.decision,
       }));
       const trimmedTodos = reviewTodosText.trim();
@@ -438,9 +423,7 @@ export function FormalReviewFlowPanel({
       const seq = ++roundReqSeqRef.current;
       const detail = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ roundId: res.roundId });
       if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
-      if (detail.projectId === projectId && detail.nodeKey === nodeKey) {
-        setReviewRound(detail);
-      }
+      if (detail.projectId === projectId && detail.nodeKey === nodeKey) setReviewRound(detail);
       setActiveStep('signoff');
       setNoticeMsg(`第 ${res.roundNo} 轮正式评审已发起，已转入「4. 审核人会签」（已发送 ${res.notifications.sent} · 排队 ${res.notifications.queued} · 失败 ${res.notifications.failed}）。`);
       await onNodeChanged?.();
@@ -467,9 +450,7 @@ export function FormalReviewFlowPanel({
       if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
       setErrorMsg(errorText(err, `加载第 ${roundNo} 轮评审记录失败。`));
     } finally {
-      if (scopeRef.current === scopeAtStart && roundReqSeqRef.current === seq) {
-        setLoadingRound(false);
-      }
+      if (scopeRef.current === scopeAtStart && roundReqSeqRef.current === seq) setLoadingRound(false);
     }
   };
 
@@ -482,13 +463,7 @@ export function FormalReviewFlowPanel({
       const seq = ++roundReqSeqRef.current;
       const refreshed = await (apiRef.current?.getFormalReview ?? fetchIpdFormalReview)({ roundId: roundIdAtStart });
       if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
-      if (
-        refreshed.projectId !== projectId ||
-        refreshed.nodeKey !== nodeKey ||
-        (refreshed.roundId && refreshed.roundId !== roundIdAtStart)
-      ) {
-        return;
-      }
+      if (refreshed.projectId !== projectId || refreshed.nodeKey !== nodeKey || (refreshed.roundId && refreshed.roundId !== roundIdAtStart)) return;
       setReviewRound(refreshed);
       if (result.report || refreshed.report) setActiveStep('summary');
     }
