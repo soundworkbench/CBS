@@ -459,12 +459,12 @@ export function PlmPartsCatalogView({
 
   const handleOpenRow = useCallback(
     (sapCode: string) => {
-      if (onOpenPartDetail) {
-        onOpenPartDetail(sapCode);
+      if (onSelectPartSap) {
+        const hit = rows.find((r) => r.sap_code === sapCode);
+        onSelectPartSap(sapCode, { hasSubBom: Boolean(hit?.has_bom) });
         return;
       }
-      const hit = rows.find((r) => r.sap_code === sapCode);
-      onSelectPartSap?.(sapCode, { hasSubBom: Boolean(hit?.has_bom) });
+      onOpenPartDetail?.(sapCode);
     },
     [onOpenPartDetail, onSelectPartSap, rows],
   );

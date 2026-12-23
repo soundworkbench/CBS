@@ -22,3 +22,12 @@ export {
 } from './category-tree-sidebar'
 export * from './search-terms'
 export * from './saved-views-bar'
+export { InlineStatusSelect, type InlineStatusSelectProps } from './inline-quick-edit'
+export {
+  RecordCollectionView, StageKanbanBoard,
+  type RecordCollectionViewProps, type StageKanbanBoardProps,
+  type RecordCardProps, type RecordStatusSpec, type RecordStatusValue,
+  type RecordField, type RecordMetaStrip, type RecordNextActivity,
+  type RecordDrawerConfig, type StageKanbanColumn,
+} from './collection-primitives'
+export { TimelineList, type TimelineItem, type TimelineListProps } from './timeline-list'

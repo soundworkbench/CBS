@@ -202,10 +202,10 @@ function TeamSwitcherMenu({ domains, current, prefetch, words, brandName }: {
     const FallbackIcon = fallbackDomainIcons[domain.id];
     const isCurrent = current?.id === domain.id;
     return (
-      <DropdownMenuItem asChild key={domain.id} className="p-0">
+      <DropdownMenuItem asChild key={domain.id} className="p-0 text-[13px] leading-[18px]">
         <a
           className={cn(
-            'sw-domain-link flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none',
+            'sw-domain-link flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-[13px] leading-[18px] outline-none',
             isCurrent && 'bg-accent font-medium text-accent-foreground'
           )}
           href={domain.basePath}
@@ -849,7 +849,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     <DropdownMenu open={panel === 'switcher'} onOpenChange={open => setPanel(open ? 'switcher' : null)}>
       <DropdownMenuTrigger asChild>
         <button type="button"
-          className="sw-team-switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+          className="sw-team-switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] leading-[18px] transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           aria-label={switcherLabel}
           title={switcherLabel}>
           {safeBrandLogoUrl ? (
@@ -892,14 +892,15 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
               </svg>
             </svg>
           )}
-          <span className="sw-team-title flex-1 truncate text-sm font-semibold">
+          <span className="sw-team-title flex-1 min-w-0 text-[13px] leading-[18px] font-semibold">
             {trimmedBrandShortName && currentTitle ? (
               <>
-                <span className="sw-team-brand">{trimmedBrandShortName}</span>
-                <span className="sw-team-sep" aria-hidden="true"> · </span>
-                {currentTitle}
+                <span className="sw-team-brand truncate">{trimmedBrandShortName}</span>
+                <span className="sw-team-current truncate">{currentTitle}</span>
               </>
-            ) : currentTitle}
+            ) : (
+              <span className="truncate">{currentTitle}</span>
+            )}
           </span>
           <ChevronsUpDown size={16} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground" aria-hidden />
         </button>

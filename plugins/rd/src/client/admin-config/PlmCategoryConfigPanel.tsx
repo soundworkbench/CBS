@@ -860,12 +860,12 @@ export function PlmCategoryConfigPanel() {
     <div className="rd-plm-cat-panel" data-testid="plm-category-config-panel" aria-busy={busy || loading}>
       <style data-rd-plm-category-config-styles="">{styles}</style>
       {error && (
-        <p role="alert" className="mb-3 text-sm text-destructive">
+        <p role="alert" className="mb-3 text-[13px] text-destructive">
           {error}
         </p>
       )}
       {message && (
-        <p role="status" className="mb-3 text-sm">
+        <p role="status" className="mb-3 text-[13px]">
           {message}
         </p>
       )}
@@ -894,9 +894,9 @@ export function PlmCategoryConfigPanel() {
           </div>
 
           {loading && categories.length === 0 ? (
-            <p className="text-sm text-muted-foreground">正在加载物料分类树…</p>
+            <p className="text-[13px] text-muted-foreground">正在加载物料分类树…</p>
           ) : flatNodes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">暂无分类节点，点击「新增分类」创建。</p>
+            <p className="text-[13px] text-muted-foreground">暂无分类节点，点击「新增分类」创建。</p>
           ) : (
             <div className="rd-plm-cat-tree-list" role="list" aria-label="物料分类清单">
               {flatNodes.map((node) => {
@@ -991,7 +991,7 @@ export function PlmCategoryConfigPanel() {
             </div>
 
             {!isCreating && !selectedCategory ? (
-              <p className="text-sm text-muted-foreground">请在左侧选择一个分类节点，或点击「新增分类」。</p>
+              <p className="text-[13px] text-muted-foreground">请在左侧选择一个分类节点，或点击「新增分类」。</p>
             ) : (
               <>
                 <div className="rd-plm-cat-form-grid">
@@ -1301,10 +1301,10 @@ export function PlmCategoryConfigPanel() {
                 )}
 
                 {selectedTemplates.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">该细类尚未配置参数字段。</p>
+                  <p className="text-[13px] text-muted-foreground">该细类尚未配置参数字段。</p>
                 ) : (
                   <div className="rd-plm-cat-scroll">
-                    <Table className="w-full text-left text-sm">
+                    <Table className="w-full text-left text-[13px]">
                       <TableHeader className="bg-muted">
                         <TableRow>
                           <TableHead className="p-2 font-medium">参数键</TableHead>
@@ -1392,7 +1392,7 @@ export function PlmCategoryConfigPanel() {
                 </div>
 
                 {ruleDrafts.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">暂无解析规则，点击「添加规则」配置。</p>
+                  <p className="text-[13px] text-muted-foreground">暂无解析规则，点击「添加规则」配置。</p>
                 ) : (
                   <div>
                     {ruleDrafts.map((rule, idx) => (

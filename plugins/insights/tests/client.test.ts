@@ -67,10 +67,13 @@ describe('ADR-0002 client', () => {
   it('keeps shell geometry and uses shared semantic tokens for workbench cards', () => {
     expect(css).not.toMatch(/cry-ins-(sidebar|inset-nav|segment-indicator)/);
     expect(css).toMatch(/sw-stat-grid[^{}]*\{[^}]*repeat\(4, minmax\(0, 1fr\)\)/);
-    expect(css).toMatch(/sw-page-shell[^{}]*\{[^}]*gap: 24px;[^}]*padding: 24px;/);
+    expect(css).toMatch(/sw-page-shell[^{}]*\{[^}]*gap: 16px;[^}]*padding: 16px 20px;/);
+    expect(css).toMatch(/\.cry-ins-preview\s*\{\s*padding: 12px 20px 0;\s*\}/);
     for (const token of ['--primary', '--border', '--card', '--foreground', '--card-foreground', '--radius', '--shadow-card']) expect(css).toContain('var(' + token);
     expect(css).not.toMatch(/--(?:cs|cry-ins|ins|sw)-/);
-    expect(css).toMatch(/\.sw-card\s*\{[^}]*border: 1px solid var\(--border\);[^}]*box-shadow: var\(--shadow-card\);/);
+    expect(css).toMatch(/\.sw-card\s*\{[^}]*padding: 16px;[^}]*border: 1px solid var\(--border\);[^}]*box-shadow: var\(--shadow-card\);/);
+    expect(css).toMatch(/\.cry-ins-story-summary\s*\{[^}]*font-size: 14px;/);
+    expect(css).toMatch(/\.cry-ins-story-summary,\s*\.cry-ins-root \.cry-ins-digest-item p\s*\{\s*line-height: 1\.6;/);
     expect(css).toContain('html.dark .cry-ins-root');
     expect(css).toContain('html[data-theme="dark"] .cry-ins-root');
   });

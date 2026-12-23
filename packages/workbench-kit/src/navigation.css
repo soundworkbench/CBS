@@ -1,4 +1,7 @@
 /* Scoped navigation structural defaults; visual tokens come from theme.css + Tailwind v4. */
+.sw-sidebar-nav {
+  padding-block-start: 4px;
+}
 .sw-sidebar-nav ul,
 .sw-sidebar-nav ol,
 .sw-sidebar-nav li,
@@ -31,6 +34,9 @@
   margin-inline-start: 14px;
   border-inline-start: 1px solid var(--sidebar-border, var(--sw-border));
   padding-inline-start: 10px;
+}
+.sw-sidebar-nav .sw-nav-children[data-slot="sidebar-menu-sub"] {
+  margin-block: 2px 6px;
 }
 .sw-sidebar-nav .sw-nav-dot {
   width: 7px;

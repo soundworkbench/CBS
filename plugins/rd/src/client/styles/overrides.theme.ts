@@ -70,7 +70,7 @@ const baseOverrides = `
 .cry-rd-root .ops-nav .ops-nav-btn,
 .cry-rd-root .ops-nav .ops-nav-item {
   flex: 0 0 auto;
-  height: 38px;
+  height: 30px;
 }
 .cry-rd-root .ops-sidebar-foot {
   flex: 0 0 auto;

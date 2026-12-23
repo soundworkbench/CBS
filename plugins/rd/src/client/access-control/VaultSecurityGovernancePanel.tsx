@@ -44,11 +44,11 @@ function InventoryOverview({ inventory }: { inventory: Inventory }) {
       <dl style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 16, margin: 0 }}>
         {metrics.map(([label, count]) => (
           <div key={label}>
-            <dt className="text-sm text-muted-foreground">{label}</dt>
+            <dt className="text-[13px] text-muted-foreground">{label}</dt>
             <dd style={{ margin: '4px 0 0', fontSize: 24, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
               {count.toLocaleString('zh-CN')}
               {label === '明文可直看' && totalFiles > 0 && (
-                <span className="text-sm text-muted-foreground" style={{ marginInlineStart: 8 }}>
+                <span className="text-[13px] text-muted-foreground" style={{ marginInlineStart: 8 }}>
                   {percent(count, totalFiles)}
                 </span>
               )}
@@ -64,7 +64,7 @@ function InventoryOverview({ inventory }: { inventory: Inventory }) {
             <span style={{ width: plaintextReadyCount * 100 / totalFiles + '%', background: AC_TOKENS.success }} />
             <span style={{ width: encryptedPendingCount * 100 / totalFiles + '%', background: AC_TOKENS.warning }} />
           </div>
-          <div className="text-sm" style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 8 }}>
+          <div className="text-[13px]" style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 8 }}>
             <span style={{ color: AC_TOKENS.success }}>明文 {plaintextReadyCount}</span>
             <span style={{ color: AC_TOKENS.warning }}>加密 {encryptedPendingCount}</span>
             {unverifiedCount > 0 && <span>待核验 {unverifiedCount} 件，缺少受控仓索引</span>}
@@ -119,7 +119,7 @@ function SecurityLedger({ events }: { events: Posture['recentSecurityEvents'] })
   return (
     <section style={{ ...cardStyle, minWidth: 0 }}>
       <h3 className="text-sm font-semibold">近期拦截与越权审计</h3>
-      {events.length === 0 ? <p className="text-sm text-muted-foreground">暂无拦截与越权记录</p> : (
+      {events.length === 0 ? <p className="text-[13px] text-muted-foreground">暂无拦截与越权记录</p> : (
         <div role="region" aria-label="最近 20 条安全事件">
           <Table aria-label="最近 20 条安全事件">
             <TableHeader><TableRow>{['发生时间', '操作角色', '拦截原因'].map(label => <TableHead key={label} style={thStyle}>{label}</TableHead>)}</TableRow></TableHeader>

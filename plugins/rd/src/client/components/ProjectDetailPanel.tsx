@@ -24,6 +24,9 @@ const ProjectDocsWorkspace = deferPanel(() =>
 const DeliverablePreviewModal = deferPanel(() =>
   import('../ipd/index').then((m) => m.DeliverablePreviewModal),
 );
+const ProjectTeamConfigCard = deferPanel(() =>
+  import('../ipd/index').then((m) => m.ProjectTeamConfigCard),
+);
 
 export async function preloadProjectDetailPanelTab(tab?: string): Promise<void> {
   if (tab === 'docs') await ProjectDocsWorkspace.preload();
@@ -268,6 +271,15 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Project Team Members (Roles & Personnel) Config Card */}
+          <div className="rd-pd-subview-pad" style={{ paddingBottom: 0 }}>
+            <ProjectTeamConfigCard
+              projectId={project.id}
+              canEdit={canEditProject}
+              onToast={onToast}
+            />
           </div>
 
           {/* Stage Progress Steps + Readiness & KPI Overview */}

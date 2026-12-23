@@ -71,7 +71,7 @@
    It also holds the hidden inputs of its checkboxes, which would stretch the page otherwise. */
 .sw-table-frame[data-sticky-header] {
   position: relative;
-  max-height: var(--sw-table-max-height, min(70vh, 720px)); overflow: auto;
+  max-height: var(--sw-table-max-height, calc(100dvh - 220px)); overflow: auto;
   scroll-padding-top: 40px; overscroll-behavior-x: contain;
 }
 .sw-table-frame[data-sticky-header] thead th {

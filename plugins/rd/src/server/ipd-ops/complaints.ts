@@ -59,7 +59,7 @@ const rule = z.object({
   writeback: z.boolean(), version: z.number().int().nonnegative().safe(),
 }).strict();
 type Row = Record<string, any>;
-type Editor = { userId: string; admin: boolean; writer: boolean };
+type Editor = { userId: string; admin: boolean; writer: boolean; sync?: boolean };
 
 function fail(message: string, status = 400): never {
   throw new IpdOpsServiceError(status === 409 ? 'VERSION_CONFLICT' : 'COMPLAINT_REJECTED', status, message);
@@ -150,7 +150,8 @@ export class Complaints {
   }
 
   async save(input: unknown, sync = false) {
-    if (!this.actor.writer || (sync && !this.actor.admin)) fail('无权保存投诉', 403);
+    if (sync) this.requireSync();
+    else if (!this.actor.writer) fail('无权保存投诉', 403);
     const data = sync ? inbound.parse(input) : local.parse(input);
     assertZeroPiiWorkItemPayload(data, '客户投诉');
     const remote = 'recordId' in data ? data : undefined;
@@ -259,8 +260,16 @@ export class Complaints {
     if (!this.actor.admin) fail('仅管理员可操作', 403);
   }
 
+  private requireSync() {
+    if (!(this.actor.admin || this.actor.sync)) fail('无权同步投诉', 403);
+  }
+
   async policy(): Promise<ComplaintRule> {
     this.requireAdmin();
+    return this.loadPolicy();
+  }
+
+  private async loadPolicy(): Promise<ComplaintRule> {
     const [row] = await this.sql('SELECT enabled,dry_run AS "dryRun",hour,version,writeback FROM rd_complaint_policy WHERE id=1 FOR UPDATE');
     return rule.parse(row);
   }
@@ -303,12 +312,13 @@ export class Complaints {
   }
 
   private async gate() {
-    if (!(await this.policy()).writeback || !this.hostEnabled) {
+    if (!(await this.loadPolicy()).writeback || !this.hostEnabled) {
       fail('客诉写回开关未同时启用', 409);
     }
   }
 
   async dequeue(input: unknown) {
+    this.requireSync();
     const { limit } = z.object({ limit: id.max(50).default(10) }).strict().parse(input);
     await this.gate();
     const rows = await this.sql(`SELECT i.*, c.payload AS leased FROM rd_ipd_issues i
@@ -343,6 +353,7 @@ export class Complaints {
   }
 
   async confirm(input: unknown) {
+    this.requireSync();
     const data = ack.parse(input);
     await this.gate();
     const row = await this.byId(data.id);

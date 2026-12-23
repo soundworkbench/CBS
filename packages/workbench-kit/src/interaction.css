@@ -151,7 +151,7 @@
 
 /* GanttTimeline: its own scrollport in both directions, with the calendar and the corner cell pinned. */
 .sw-rc-gantt .sw-rc-gantt-scroll {
-  max-height: var(--sw-gantt-max-height, min(72dvh, 720px));
+  max-height: var(--sw-gantt-max-height, calc(100dvh - 220px));
   overflow-y: auto;
   scroll-padding-top: 58px;
 }

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import * as React from 'react'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -128,4 +130,16 @@ it.each([
 it('allows the caller to flag an elapsed duration', () => {
   render(<RelativeAgeIndicator days={14} tone="warn" />)
   expect(screen.getByText('已停留 14 天').dataset.tone).toBe('warn')
+})
+
+it('defines 252px/268px desktop columns with independent vertical scrolling and sticky headers', () => {
+  const css = readFileSync(join(__dirname, '../src/records.css'), 'utf8')
+  const desktopBlock = css.match(/@media \(min-width: 1180px\) \{[\s\S]*?@container sw-record \(min-width: 940px\) \{([\s\S]*?)\n  \}\n\}/)?.[1] ?? ''
+  expect(desktopBlock).toContain('grid-template-columns: 252px minmax(0, 1fr) 268px;')
+  expect(desktopBlock).toContain('grid-template-columns: 252px minmax(0, 1fr) 52px;')
+  expect(desktopBlock).toContain('height: var(--sw-record-detail-height, calc(100dvh - 104px));')
+  expect(desktopBlock).toContain('min-height: 480px;')
+  expect(desktopBlock).toContain('align-items: stretch;')
+  expect(desktopBlock).toMatch(/\.sw-rc-detail-summary,\s*\.sw-rc-activity,\s*\.sw-rc-associations\s*\{[^}]*min-height:\s*0;[^}]*height:\s*100%;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable;/s)
+  expect(desktopBlock).toMatch(/\.sw-rc-activity > \.sw-tabs,\s*\.sw-rc-associations > \.sw-rc-panel-head\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;[^}]*z-index:\s*2;[^}]*background:\s*var\(--sw-surface\);/s)
 })

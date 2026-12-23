@@ -611,7 +611,7 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
     );
   });
 
-  it('handles manual server pagination without slicing and opens part detail on row click', async () => {
+  it('handles manual server pagination without slicing and falls back to onOpenPartDetail when onSelectPartSap is omitted', async () => {
     const onOpenPartDetail = vi.fn();
     render(<PlmPartsCatalogView onOpenPartDetail={onOpenPartDetail} />);
     await screen.findByText('SAP-R0402-10K');
@@ -626,6 +626,26 @@ describe('PlmPartsCatalogView — unified tree + CollectionView parametric catal
 
     fireEvent.click(screen.getByRole('button', { name: 'SAP-R0402-10K' }));
     expect(onOpenPartDetail).toHaveBeenCalledWith('SAP-R0402-10K');
+  });
+
+  it('prefers onSelectPartSap with hasSubBom over onOpenPartDetail when both callbacks are provided', async () => {
+    const onSelectPartSap = vi.fn();
+    const onOpenPartDetail = vi.fn();
+    render(
+      <PlmPartsCatalogView
+        onSelectPartSap={onSelectPartSap}
+        onOpenPartDetail={onOpenPartDetail}
+      />,
+    );
+    await screen.findByText('SAP-R0402-10K');
+
+    fireEvent.click(screen.getByRole('button', { name: 'SAP-R0402-10K' }));
+    expect(onSelectPartSap).toHaveBeenCalledWith('SAP-R0402-10K', { hasSubBom: false });
+    expect(onOpenPartDetail).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'SAP-C0402-100N' }));
+    expect(onSelectPartSap).toHaveBeenCalledWith('SAP-C0402-100N', { hasSubBom: true });
+    expect(onOpenPartDetail).not.toHaveBeenCalled();
   });
 
   it('shows error state with retry button when unified query fails', async () => {

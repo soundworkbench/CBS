@@ -238,16 +238,34 @@ describe('WorkbenchShell domain icon integration', () => {
     });
 
     const trigger = el('.sw-team-switcher');
+    expect(trigger.classList.contains('text-[13px]')).toBe(true);
+    expect(trigger.classList.contains('leading-[18px]')).toBe(true);
+    expect(trigger.classList.contains('text-sm')).toBe(false);
+    expect(el('.sw-team-title').classList.contains('text-[13px]')).toBe(true);
+    expect(el('.sw-team-title').classList.contains('leading-[18px]')).toBe(true);
+    expect(el('.sw-team-title').classList.contains('text-sm')).toBe(false);
     expect(trigger.getAttribute('aria-label')).toBe('ACME · Research Workbench');
     expect(trigger.getAttribute('title')).toBe('ACME · Research Workbench');
-    expect(el('.sw-team-title').textContent).toBe('ACME · Research Workbench');
+    expect(trigger.textContent).toContain('ACME');
+    expect(trigger.textContent).toContain('Research Workbench');
+    expect(el('.sw-team-title').querySelector('.sw-team-sep')).toBeNull();
     expect(el('.sw-team-brand').textContent).toBe('ACME');
+    expect(el('.sw-team-current').textContent).toBe('Research Workbench');
+    expect(el('.sw-team-current').classList.contains('truncate')).toBe(true);
+    expect(el('.sw-team-title').textContent).not.toContain('·');
     expect(el('.sw-search-trigger').getAttribute('aria-label')).toBe('搜索 ACME');
     expect(el('.sw-search-trigger').textContent).toContain('搜索 ACME');
     expect(document.title).toBe('产品工作台 · ACME');
 
     await user.click(trigger);
     expect(el('#sw-workbench-switcher [data-slot="dropdown-menu-label"]').textContent).toBe('Acme Workspace');
+    const domainLinks = Array.from(document.querySelectorAll('#sw-workbench-switcher .sw-domain-link'));
+    expect(domainLinks.length).toBeGreaterThan(0);
+    for (const link of domainLinks) {
+      expect(link.classList.contains('text-[13px]')).toBe(true);
+      expect(link.classList.contains('leading-[18px]')).toBe(true);
+      expect(link.classList.contains('text-sm')).toBe(false);
+    }
     await user.keyboard('{Escape}');
 
     go('/rd', { brandName: 'Acme Workspace', brandShortName: 'ACME', locale: 'en-US' });
@@ -257,6 +275,8 @@ describe('WorkbenchShell domain icon integration', () => {
 
     go('/rd', { brandName: undefined, brandShortName: undefined, locale: 'zh-CN' });
     expect(el('.sw-team-title').textContent).toBe('Research Workbench');
+    expect(el('.sw-team-title').querySelector('.sw-team-brand')).toBeNull();
+    expect(el('.sw-team-title').querySelector('.sw-team-current')).toBeNull();
     expect(el('.sw-search-trigger').getAttribute('aria-label')).toBe('全局搜索');
     await user.click(el('.sw-team-switcher'));
     expect(el('#sw-workbench-switcher [data-slot="dropdown-menu-label"]').textContent).toBe('切换工作台');
