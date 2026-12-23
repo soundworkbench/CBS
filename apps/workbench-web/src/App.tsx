@@ -14,7 +14,13 @@ import { workbenchRegistry } from '../../../plugins/workbench-shell/src/shared/b
 import { inChinese, shellDestination } from '../../../plugins/workbench-shell/src/shared/catalog';
 import type { ShellBootstrap, ShellPreferences, ShellSearchResult, WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
 import { APIClient, APIClientProvider, CurrentUserProvider, observeAuthChanges, useAPIClient, useCurrentUserContext } from './nocobase-compat';
-import { applyRuntimeConfigToBootstrap, RuntimeConfigProvider, useRuntimeConfig } from './runtime-config';
+import {
+  applyRuntimeConfigToBootstrap,
+  resolveBrandLogoUrl,
+  resolveBrandShortName,
+  RuntimeConfigProvider,
+  useRuntimeConfig,
+} from './runtime-config';
 import { HubView, PlanningView, InsightsView, RdView, PlatformView, DesignShowcaseRoute, QmsView, CrmView, BlueprintView } from './view-loaders';
 import { createViewPrefetch } from './view-prefetch';
 
@@ -520,6 +526,8 @@ export function WorkbenchAppShell() {
       location={shellLocation}
       navigate={handleNavigate}
       brandName={runtimeConfig.brandName}
+      brandShortName={resolveBrandShortName(runtimeConfig)}
+      brandLogoUrl={resolveBrandLogoUrl(runtimeConfig)}
       locale={runtimeConfig.locale}
       verified
     >
