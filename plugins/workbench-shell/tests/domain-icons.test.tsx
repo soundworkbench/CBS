@@ -11,7 +11,7 @@ import {
   resolveDomainIconId,
   type DomainIconId,
 } from '../src/client/domain-icons';
-import { WorkbenchShell } from '../src/client/WorkbenchShell';
+import { sanitizeBrandLogoUrl, WorkbenchShell, type WorkbenchShellProps } from '../src/client/WorkbenchShell';
 import type { ShellBootstrap, ShellPreferences } from '../src/shared/registration';
 
 const expectedShapeCounts: Record<DomainIconId, { rect: number; circle: number; path: number }> = {
@@ -103,45 +103,58 @@ describe('WorkbenchShell domain icon integration', () => {
     pending: { count: 0, items: [] },
   };
 
-  function mountShell(location: string) {
+  function mountShell(location: string, extraProps?: Partial<WorkbenchShellProps>) {
+    window.history.replaceState({}, '', location);
     const api = {
       search: vi.fn(),
       signOut: vi.fn(),
       save: vi.fn(async (changes: Partial<ShellPreferences>) => ({ ...fullSession.preferences, ...changes })),
     };
-    const view = render(
-      <WorkbenchShell session={fullSession} api={api} location={location}>
+    const renderAt = (path: string, overrides?: Partial<WorkbenchShellProps>) => (
+      <WorkbenchShell session={fullSession} api={api} location={path} {...extraProps} {...overrides}>
         <article>Body</article>
-      </WorkbenchShell>,
+      </WorkbenchShell>
     );
-    return { view, user: userEvent.setup() };
+    const view = render(renderAt(location));
+    return {
+      view,
+      user: userEvent.setup(),
+      go: (path: string, overrides?: Partial<WorkbenchShellProps>) => {
+        window.history.replaceState({}, '', path);
+        view.rerender(renderAt(path, overrides));
+      },
+    };
   }
 
-  it('renders current Route C domain icon in sw-team-mark and marks active vs inactive entries in TeamSwitcherMenu', async () => {
-    const { user } = mountShell('/rd');
+  it('keeps sw-team-mark fixed to master across domain switches while keeping per-domain icons in TeamSwitcherMenu', async () => {
+    const { user, go } = mountShell('/rd');
 
-    const mark = el('.sw-team-mark');
-    expect(mark.tagName.toLowerCase()).toBe('svg');
-    expect(mark.classList.contains('text-sidebar-primary')).toBe(true);
-    expect(mark.getAttribute('width')).toBe('28');
-    expect(mark.getAttribute('height')).toBe('28');
-    expect(mark.getAttribute('viewBox')).toBe('0 0 28 28');
-    expect(mark.getAttribute('data-sw-domain')).toBe('rd');
-    expect(mark.getAttribute('data-sw-icon')).toBe('rd');
-    const bgRect = mark.querySelector(':scope > rect');
-    expect(bgRect?.getAttribute('width')).toBe('28');
-    expect(bgRect?.getAttribute('height')).toBe('28');
-    expect(bgRect?.getAttribute('rx')).toBe('7');
-    expect(bgRect?.getAttribute('fill')).toBe('currentColor');
-    const markSvg = mark.querySelector('svg');
-    expect(markSvg?.getAttribute('x')).toBe('4');
-    expect(markSvg?.getAttribute('y')).toBe('4');
-    expect(markSvg?.getAttribute('width')).toBe('20');
-    expect(markSvg?.getAttribute('height')).toBe('20');
-    expect(markSvg?.getAttribute('data-sw-domain-icon')).toBe('rd');
-    expect(markSvg?.getAttribute('viewBox')).toBe('0 0 32 32');
-    expect(markSvg?.getAttribute('fill')).toBe('none');
-    expect((markSvg as SVGSVGElement | null)?.style.color).toBe('var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))');
+    const assertFixedMasterMark = () => {
+      const mark = el('.sw-team-mark');
+      expect(mark.tagName.toLowerCase()).toBe('svg');
+      expect(mark.classList.contains('text-sidebar-primary')).toBe(true);
+      expect(mark.getAttribute('width')).toBe('28');
+      expect(mark.getAttribute('height')).toBe('28');
+      expect(mark.getAttribute('viewBox')).toBe('0 0 28 28');
+      expect(mark.getAttribute('data-sw-domain')).toBe('master');
+      expect(mark.getAttribute('data-sw-icon')).toBe('master');
+      const bgRect = mark.querySelector(':scope > rect');
+      expect(bgRect?.getAttribute('width')).toBe('28');
+      expect(bgRect?.getAttribute('height')).toBe('28');
+      expect(bgRect?.getAttribute('rx')).toBe('7');
+      expect(bgRect?.getAttribute('fill')).toBe('currentColor');
+      const markSvg = mark.querySelector('svg');
+      expect(markSvg?.getAttribute('x')).toBe('4');
+      expect(markSvg?.getAttribute('y')).toBe('4');
+      expect(markSvg?.getAttribute('width')).toBe('20');
+      expect(markSvg?.getAttribute('height')).toBe('20');
+      expect(markSvg?.getAttribute('data-sw-domain-icon')).toBe('master');
+      expect(markSvg?.getAttribute('viewBox')).toBe('0 0 32 32');
+      expect(markSvg?.getAttribute('fill')).toBe('none');
+      expect((markSvg as SVGSVGElement | null)?.style.color).toBe('var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))');
+    };
+
+    assertFixedMasterMark();
 
     await user.click(el('.sw-team-switcher'));
 
@@ -170,15 +183,83 @@ describe('WorkbenchShell domain icon integration', () => {
     const customIcon = el('#sw-workbench-switcher .sw-domain-link[href="/custom"] .sw-domain-icon');
     expect(customIcon.getAttribute('data-active')).toBe('false');
     expect(customIcon.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('master');
+
+    for (const nextPath of ['/hub', '/planning', '/ifs', '/platform']) {
+      go(nextPath);
+      assertFixedMasterMark();
+    }
   });
 
-  it('falls back sw-team-mark to master when current domain has no Route C glyph', () => {
-    mountShell('/ifs');
-    const mark = el('.sw-team-mark');
-    expect(mark.tagName.toLowerCase()).toBe('svg');
-    expect(mark.getAttribute('data-sw-domain')).toBe('ifs');
-    expect(mark.getAttribute('data-sw-icon')).toBe('ifs');
-    expect(mark.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('master');
+  it('renders crisp brandLogoUrl image when valid same-origin path and rejects unsafe URLs with master fallback', () => {
+    expect(sanitizeBrandLogoUrl('/favicon.svg')).toBe('/favicon.svg');
+    expect(sanitizeBrandLogoUrl(' /assets/brand-mark.png?v=2 ')).toBe('/assets/brand-mark.png?v=2');
+    for (const unsafe of [
+      '',
+      '   ',
+      'favicon.svg',
+      'javascript:alert(1)',
+      'JAVASCRIPT:alert(1)',
+      'https://evil.example/logo.svg',
+      'http://evil.example/logo.svg',
+      '//evil.example/logo.svg',
+      '/\\evil.example/logo.svg',
+      'data:image/svg+xml,<svg/>',
+      '/logo.svg\n',
+      '/bad path.svg',
+    ]) {
+      expect(sanitizeBrandLogoUrl(unsafe)).toBeUndefined();
+    }
+
+    const { go } = mountShell('/rd', { brandLogoUrl: '/favicon.svg' });
+    const img = el('.sw-team-mark') as HTMLImageElement;
+    expect(img.tagName.toLowerCase()).toBe('img');
+    expect(img.getAttribute('src')).toBe('/favicon.svg');
+    expect(img.getAttribute('alt')).toBe('');
+    expect(img.getAttribute('width')).toBe('28');
+    expect(img.getAttribute('height')).toBe('28');
+
+    go('/hub', { brandLogoUrl: '/favicon.svg' });
+    expect(el('.sw-team-mark').tagName.toLowerCase()).toBe('img');
+    expect(el('.sw-team-mark').getAttribute('src')).toBe('/favicon.svg');
+
+    for (const unsafe of ['javascript:alert(1)', 'https://evil.example/logo.svg', '//evil.example/logo.svg']) {
+      go('/rd', { brandLogoUrl: unsafe });
+      const fallback = el('.sw-team-mark');
+      expect(fallback.tagName.toLowerCase()).toBe('svg');
+      expect(fallback.querySelector('svg')?.getAttribute('data-sw-domain-icon')).toBe('master');
+    }
+  });
+
+  it('applies brandShortName and brandName to switcher title, dropdown label, document title and search trigger', async () => {
+    const { user, go } = mountShell('/rd', {
+      brandName: 'Acme Workspace',
+      brandShortName: 'ACME',
+      locale: 'zh-CN',
+    });
+
+    const trigger = el('.sw-team-switcher');
+    expect(trigger.getAttribute('aria-label')).toBe('ACME · Research Workbench');
+    expect(trigger.getAttribute('title')).toBe('ACME · Research Workbench');
+    expect(el('.sw-team-title').textContent).toBe('ACME · Research Workbench');
+    expect(el('.sw-team-brand').textContent).toBe('ACME');
+    expect(el('.sw-search-trigger').getAttribute('aria-label')).toBe('搜索 ACME');
+    expect(el('.sw-search-trigger').textContent).toContain('搜索 ACME');
+    expect(document.title).toBe('产品工作台 · ACME');
+
+    await user.click(trigger);
+    expect(el('#sw-workbench-switcher [data-slot="dropdown-menu-label"]').textContent).toBe('Acme Workspace');
+    await user.keyboard('{Escape}');
+
+    go('/rd', { brandName: 'Acme Workspace', brandShortName: 'ACME', locale: 'en-US' });
+    expect(el('.sw-search-trigger').getAttribute('aria-label')).toBe('Search ACME');
+    expect(el('.sw-search-trigger').textContent).toContain('Search ACME');
+    expect(document.title).toBe('Research Workbench · ACME');
+
+    go('/rd', { brandName: undefined, brandShortName: undefined, locale: 'zh-CN' });
+    expect(el('.sw-team-title').textContent).toBe('Research Workbench');
+    expect(el('.sw-search-trigger').getAttribute('aria-label')).toBe('全局搜索');
+    await user.click(el('.sw-team-switcher'));
+    expect(el('#sw-workbench-switcher [data-slot="dropdown-menu-label"]').textContent).toBe('切换工作台');
   });
 
   it('uses dark solid foreground token with white fallback for sw-team-mark glyph in dark mode', () => {

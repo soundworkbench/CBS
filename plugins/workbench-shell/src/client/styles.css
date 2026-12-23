@@ -340,6 +340,22 @@
   background: transparent;
   color: var(--sidebar-primary, var(--sw-accent));
 }
+.sw-shell-inset img.sw-team-mark {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  object-fit: contain;
+}
+.sw-shell-inset .sw-team-brand {
+  color: var(--muted-foreground, var(--sw-muted-text));
+  font-weight: 600;
+}
+.sw-shell-inset .sw-team-sep {
+  color: var(--muted-foreground, var(--sw-muted-text));
+  font-weight: 400;
+  opacity: 0.55;
+}
 .sw-shell-inset:is([data-theme="dark"], .dark) .sw-team-mark,
 :is([data-theme="dark"], .dark) .sw-shell-inset .sw-team-mark {
   background: transparent;

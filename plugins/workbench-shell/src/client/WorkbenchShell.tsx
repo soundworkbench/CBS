@@ -4,7 +4,7 @@ import {
   KeyRound, Layers, Lock, LogOut, Map as MapIcon, MessageSquarePlus, Monitor, Moon, RefreshCw, Settings, Sun, SunMoon, X,
   ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
-import { DomainIcon, DomainIconShapes, hasDomainIcon, resolveDomainIconId } from './domain-icons';
+import { DomainIcon, DomainIconShapes, hasDomainIcon } from './domain-icons';
 import {
   cn, isRequestCancellation, SidebarProvider, Sidebar, SidebarInset, SidebarTrigger, useSidebar,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -179,8 +179,16 @@ function isPlatformDomain(domain: WorkbenchDomain) {
   return domain.group === 'enabling' || domain.id === 'platform';
 }
 
-function TeamSwitcherMenu({ domains, current, prefetch, words }: {
-  domains: WorkbenchDomain[]; current?: WorkbenchDomain; prefetch: Prefetch; words: ShellWords;
+export function sanitizeBrandLogoUrl(url?: string): string | undefined {
+  if (typeof url !== 'string' || /[\u0000-\u001f\u007f]/.test(url)) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.includes('\\')) return undefined;
+  if (/\s/.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function TeamSwitcherMenu({ domains, current, prefetch, words, brandName }: {
+  domains: WorkbenchDomain[]; current?: WorkbenchDomain; prefetch: Prefetch; words: ShellWords; brandName?: string;
 }) {
   const order = ['hub', 'insights', 'planning', 'rd', 'isc', 'm2c', 'itr', 'ifs', 'hrm', 'capability', 'platform'];
   const rank = (domain: WorkbenchDomain) => {
@@ -227,7 +235,7 @@ function TeamSwitcherMenu({ domains, current, prefetch, words }: {
 
   return (
     <>
-      <DropdownMenuLabel className="text-xs text-muted-foreground">{words.workspace}</DropdownMenuLabel>
+      <DropdownMenuLabel className="text-xs text-muted-foreground">{brandName || words.workspace}</DropdownMenuLabel>
       {businessDomains.map(renderEntry)}
       {businessDomains.length > 0 && platformDomains.length > 0 && <DropdownMenuSeparator />}
       {platformDomains.map(renderEntry)}
@@ -674,7 +682,8 @@ function InsetSidebarNav({ location, domain, prefetch }: { location: string; dom
 export function WorkbenchHome() { return null; }
 
 export type WorkbenchShellProps = React.PropsWithChildren<{
-  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void; verified?: boolean; brandName?: string; locale?: string;
+  session: ShellBootstrap; api: ShellApi; location: string; navigate?(path: string): void; verified?: boolean;
+  brandName?: string; brandShortName?: string; brandLogoUrl?: string; locale?: string;
 }>;
 type ShellProps = WorkbenchShellProps;
 
@@ -683,9 +692,12 @@ export function WorkbenchShell(props: ShellProps) {
   return <SidebarProvider open={open} onOpenChange={setOpen}><ShellFrame {...props} /></SidebarProvider>;
 }
 
-function ShellFrame({ session, api, location, navigate, verified = true, brandName, locale, children }: ShellProps) {
+function ShellFrame({ session, api, location, navigate, verified = true, brandName, brandShortName, brandLogoUrl, locale, children }: ShellProps) {
   const chinese = isChineseLocale(locale);
   const words = useMemo(() => shellWords(chinese), [chinese]);
+  const trimmedBrandName = typeof brandName === 'string' && brandName.trim() ? brandName.trim() : undefined;
+  const trimmedBrandShortName = typeof brandShortName === 'string' && brandShortName.trim() ? brandShortName.trim() : undefined;
+  const safeBrandLogoUrl = useMemo(() => sanitizeBrandLogoUrl(brandLogoUrl), [brandLogoUrl]);
   const { open, isMobile, openMobile, setOpenMobile } = useSidebar();
   const collapsed = !open;
   const userButton = useRef<HTMLButtonElement>(null);
@@ -711,8 +723,10 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     ? domains.find(domain => pathWithin(session.defaultLandingPath, domain.basePath)) : undefined;
   const current = matched ?? (denied ? home ?? domains[0] : undefined);
   useBrowserEffect(() => {
-    if (api.current?.() !== false && current && typeof document !== 'undefined' && window.location) return maintainWorkbenchTitle(current, brandName, chinese);
-  }, [current, brandName, chinese, location, api]);
+    if (api.current?.() !== false && current && typeof document !== 'undefined' && window.location) {
+      return maintainWorkbenchTitle(current, trimmedBrandName, chinese, trimmedBrandShortName);
+    }
+  }, [current, trimmedBrandName, trimmedBrandShortName, chinese, location, api]);
   const shortcut = typeof navigator !== 'undefined' && /Mac|iPad|iPhone/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -824,47 +838,75 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     <style>{styles}</style><h1>{words.denied}</h1><p>{words.deniedDetail}</p>
   </div>;
   const returnPath = home ? session.defaultLandingPath : current.basePath;
+  const currentTitle = current?.displayTitle ?? current?.shortName ?? '';
+  const switcherLabel = trimmedBrandShortName && currentTitle
+    ? `${trimmedBrandShortName} · ${currentTitle}`
+    : currentTitle;
+  const searchLabel = trimmedBrandShortName
+    ? (chinese ? `搜索 ${trimmedBrandShortName}` : `Search ${trimmedBrandShortName}`)
+    : words.search;
   const switcher = <div className="sw-switcher-anchor">
     <DropdownMenu open={panel === 'switcher'} onOpenChange={open => setPanel(open ? 'switcher' : null)}>
       <DropdownMenuTrigger asChild>
         <button type="button"
           className="sw-team-switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-          aria-label={current?.displayTitle ?? current?.shortName}
-          title={current?.displayTitle ?? current?.shortName}>
-          <svg
-            className="sw-team-mark shrink-0 text-sidebar-primary"
-            aria-hidden="true"
-            width="28"
-            height="28"
-            viewBox="0 0 28 28"
-            data-sw-domain={current?.id ?? 'master'}
-            data-sw-icon={current?.id ?? 'master'}
-          >
-            <rect width="28" height="28" rx="7" fill="currentColor" />
+          aria-label={switcherLabel}
+          title={switcherLabel}>
+          {safeBrandLogoUrl ? (
+            <img
+              src={safeBrandLogoUrl}
+              alt=""
+              aria-hidden="true"
+              width={28}
+              height={28}
+              className="sw-team-mark shrink-0 rounded-[7px] object-contain"
+              data-sw-domain="master"
+              data-sw-icon="master"
+            />
+          ) : (
             <svg
-              x="4"
-              y="4"
-              width="20"
-              height="20"
-              viewBox="0 0 32 32"
-              fill="none"
-              data-sw-domain-icon={resolveDomainIconId(current?.id)}
-              style={{
-                color: resolvedTheme === 'dark'
-                  ? 'var(--sw-domain-dark-solid-fg, white)'
-                  : 'var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))',
-              }}
+              className="sw-team-mark shrink-0 text-sidebar-primary"
+              aria-hidden="true"
+              width="28"
+              height="28"
+              viewBox="0 0 28 28"
+              data-sw-domain="master"
+              data-sw-icon="master"
             >
-              <DomainIconShapes domain={current?.id} />
+              <rect width="28" height="28" rx="7" fill="currentColor" />
+              <svg
+                x="4"
+                y="4"
+                width="20"
+                height="20"
+                viewBox="0 0 32 32"
+                fill="none"
+                data-sw-domain-icon="master"
+                style={{
+                  color: resolvedTheme === 'dark'
+                    ? 'var(--sw-domain-dark-solid-fg, white)'
+                    : 'var(--sw-domain-solid-fg, var(--sidebar-primary-foreground))',
+                }}
+              >
+                <DomainIconShapes domain="master" />
+              </svg>
             </svg>
-          </svg>
-          <span className="sw-team-title flex-1 truncate text-sm font-semibold">{current?.displayTitle ?? current?.shortName}</span>
+          )}
+          <span className="sw-team-title flex-1 truncate text-sm font-semibold">
+            {trimmedBrandShortName && currentTitle ? (
+              <>
+                <span className="sw-team-brand">{trimmedBrandShortName}</span>
+                <span className="sw-team-sep" aria-hidden="true"> · </span>
+                {currentTitle}
+              </>
+            ) : currentTitle}
+          </span>
           <ChevronsUpDown size={16} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={4} id="sw-workbench-switcher"
         aria-label={words.workspace} className="sw-switcher w-64 min-w-56">
-        <TeamSwitcherMenu domains={domains} current={current} prefetch={prefetch} words={words} />
+        <TeamSwitcherMenu domains={domains} current={current} prefetch={prefetch} words={words} brandName={trimmedBrandName} />
       </DropdownMenuContent>
     </DropdownMenu>
   </div>;
@@ -899,9 +941,9 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
       <header className="sw-inset-header">
         <SidebarTrigger className="sw-icon-button sw-sidebar-toggle" expand={words.expand}
           collapse={words.collapse} aria-controls="sw-inset-sidebar-slot" />
-        <button type="button" ref={searchButton} className="sw-search-trigger" onClick={() => setPanel('search')} aria-label={words.search}
+        <button type="button" ref={searchButton} className="sw-search-trigger" onClick={() => setPanel('search')} aria-label={searchLabel}
           aria-keyshortcuts="Control+K Meta+K">
-          <Icon name="search" /><span>{words.search}</span><kbd className="sw-key">{shortcut}</kbd>
+          <Icon name="search" /><span>{searchLabel}</span><kbd className="sw-key">{shortcut}</kbd>
         </button>
         <div className="sw-account">
           <button type="button" className="sw-inbox-trigger" aria-label={words.inbox + (pending.count ? ' (' + pending.count + ')' : '')}

@@ -94,3 +94,23 @@ it('respects explicit runtime chinese flag in maintainWorkbenchTitle', () => {
   expect(doc.title).toBe('经营工作台 - Runtime Brand');
   stopZh();
 });
+
+it('prefers brandShortName with middle-dot separator and falls back to brandName when omitted or blank', () => {
+  const rd = { ...personalWorkbench, id: 'rd', basePath: '/rd', shortName: 'R&D', displayTitle: 'Product Board' };
+  expect(workbenchTitle(rd, true, 'Acme Workspace', 'ACME')).toBe('产品工作台 · ACME');
+  expect(workbenchTitle(rd, false, 'Acme Workspace', ' ACME ')).toBe('Product Board · ACME');
+  expect(workbenchTitle(rd, true, 'Acme Workspace', '   ')).toBe('产品工作台 - Acme Workspace');
+  expect(workbenchTitle(rd, false, 'Acme Workspace', undefined)).toBe('Product Board - Acme Workspace');
+
+  const doc = { title: '', head: {} };
+  const location = { pathname: '/rd/items' };
+  vi.stubGlobal('window', { location });
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('MutationObserver', class {
+    observe() {}
+    disconnect() {}
+  });
+  const stop = maintainWorkbenchTitle(rd, 'Acme Workspace', true, 'ACME');
+  expect(doc.title).toBe('产品工作台 · ACME');
+  stop();
+});
