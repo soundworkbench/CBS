@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { edits, line, revision, section, tableIndex } from './table-input';
 import { readPlatformProductLines, resolveCatalogLineCodes } from './platform-lines';
-import { planningRoles } from '../../shared/workbench';
+import type { RbacPolicies } from '../../../../workbench-shell/src/shared/platform-config';
 import type { Database } from '../database';
 import type { PlanningReferences } from '../ontology';
+import { canPlanningAction, readPlanningRbacPolicies } from './access-policy';
 import { aiPackage, budget, budgetVersion, listUnits, saveBudgetVersion, saveTable, type Actor } from './annual';
 import { annualDrafts, annualHistory, annualWorkspace, confirmChapter } from './annual-workspace';
 import { annualMaterial, annualMaterials, annualMy, targetComparison } from './annual-views';
@@ -45,7 +46,9 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
   readUnionId: (id: string) => string | undefined = () => undefined) {
   const summary = createOverviewCache(db.query);
   const reads = createReadCache<unknown>();
-  const action = <Input>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>): WorkbenchAction =>
+  type Run<Input> = (actor: Actor, values: Input, policies: RbacPolicies) => Promise<unknown>;
+  const action = <Input>(method: 'GET' | 'POST', schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: Run<Input>,
+    exports = false): WorkbenchAction =>
     async (ctx, next) => {
       ctx.set('Cache-Control', 'private, no-store');
       if (ctx.request.method !== method) ctx.throw(405, '请求方法无效');
@@ -53,16 +56,20 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
       const id = user?.id;
       if (!validUserId(id)) return ctx.throw(401, '请先登录');
       const roles = await resolveWorkbenchRoles(id, ctx.state, readRoles);
-      if (!roles.some((role) => planningRoles.includes(role))) ctx.throw(403, noPlanningAccess);
+      if (!roles.length) ctx.throw(403, noPlanningAccess);
+      // Invalid input must be rejected before any storage access, including the policy lookup.
       const input = schema.safeParse(method === 'GET' ? ctx.query ?? {} : ctx.action?.params?.values);
       if (!input.success) return ctx.throw(400, '请求参数无效');
+      const policies = await readPlanningRbacPolicies(db.query);
+      if (!canPlanningAction(roles, policies, 'read')) ctx.throw(403, noPlanningAccess);
+      if (exports && !canPlanningAction(roles, policies, 'export')) ctx.throw(403, '无规划导出权限');
       try {
         const actor = {
           id: String(id), roles, name: String(user?.nickname || user?.username || id).slice(0, 255),
           unionId: boundIdentity(ctx.state, readUnionId),
           username: typeof user?.username === 'string' ? user.username : undefined,
         };
-        const data = await run(actor, input.data);
+        const data = await run(actor, input.data, policies);
         if (method === 'POST') {
           reads.invalidate();
           summary.invalidate();
@@ -75,8 +82,8 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
       }
       return next();
     };
-  const get = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (actor: Actor, values: Input) => Promise<unknown>) =>
-    action('GET', schema, run);
+  const get = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: Run<Input>) => action('GET', schema, run);
+  const exported = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: Run<Input>) => action('GET', schema, run, true);
   const treeRead = <Input>(schema: z.ZodType<Input, z.ZodTypeDef, unknown>, run: (values: Input) => Promise<unknown>): WorkbenchAction => {
     const read = get(schema, (_actor, input) => run(input));
     return (ctx, next) => {
@@ -88,11 +95,11 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
     };
   };
   // Only validated, read-only projections are reusable. Include the ownership
-  // identity in addition to the effective roles for editable cells and annualMy.
+  // identity and policies in addition to the effective roles for editable cells and annualMy.
   const cached = <Input>(name: string, schema: z.ZodType<Input, z.ZodTypeDef, unknown>,
     run: (actor: Actor, values: Input) => Promise<unknown>) =>
-    get(schema, (actor, values) => reads.read(JSON.stringify([
-      name, actor.id, actor.unionId, actor.username, [...actor.roles].sort(), values,
+    get(schema, (actor, values, policies) => reads.read(JSON.stringify([
+      name, actor.id, actor.unionId, actor.username, [...actor.roles].sort(), policies.rules, values,
     ]), () => run(actor, values)));
   return {
     mcpCredentials: get(z.object({}), (actor) => listCredentials(db.query, actor)),
@@ -126,7 +133,7 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
       (_actor, input) => budgetVersion(db.query, input.line, input.id)),
     saveBudgetVersion: action('POST', z.object({ line, phase: z.enum(['estimate', 'budget', 'accounting', 'final']) }).strict(),
       (actor, input) => saveBudgetVersion(db, actor, input.line, input.phase)),
-    aiPackage: get(z.object({ line }), (actor, input) => aiPackage(db.query, actor, input.line)),
+    aiPackage: exported(z.object({ line }), (actor, input) => aiPackage(db.query, actor, input.line)),
     chapter: get(sectionInput, (actor, input) => readAnnualChapter(db.query, actor, input.line, input.section)),
     annualMy: cached('annualMy', z.object({}), (actor) => annualMy(db.query, actor)),
     targetComparison: get(z.object({}), () => targetComparison(db.query)),
@@ -136,7 +143,7 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
     annualWorkspace: get(z.object({ line }), (_actor, input) => annualWorkspace(db.query, input.line)),
     annualDrafts: get(z.object({ line, page }), (actor, input) => annualDrafts(db.query, actor, input.line, input.page)),
     annualHistory: get(sectionInput.extend({ page }), (_actor, input) => annualHistory(db.query, input.line, input.section, input.page)),
-    annualExport: get(z.discriminatedUnion('mode', [
+    annualExport: exported(z.discriminatedUnion('mode', [
       sectionInput.extend({ mode: z.literal('chapter') }).strict(),
       sectionInput.extend({ mode: z.literal('markdown') }).strict(),
       sectionInput.extend({ mode: z.literal('table'), table: exportTableIndex }).strict(),

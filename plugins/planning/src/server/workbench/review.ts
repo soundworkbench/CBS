@@ -2,8 +2,8 @@ import type {
   AnnualContent, AnnualDocument, AnnualOperation, AnnualRelease, AnnualSnapshot, AnnualState,
   AnnualTransition, AnnualTransitionResult, AnnualView,
 } from '../../shared/annual-review';
-import { planningApproverRoles } from '../../shared/workbench';
 import type { Database, Query } from '../database';
+import { canPlanningAction, readPlanningRbacPolicies } from './access-policy';
 import { chapters, checksOf, editor, liveLines, readLine, readSections, recordOf, type Actor, type LineRow } from './annual';
 import { annualLock, annualStage, annualState, frozenAnnualChapters } from './annual-state';
 import { WorkbenchError } from './errors';
@@ -26,19 +26,24 @@ type Audit = {
 };
 export type NativeAuditWriter = (values: Audit, transaction: unknown) => Promise<unknown>;
 
-function approver(actor: Actor) {
-  return actor.roles.some((role) => planningApproverRoles.includes(role));
+async function reviewAccess(query: Query, line: LineRow, actor: Actor) {
+  const policies = await readPlanningRbacPolicies(query);
+  return {
+    submit: await editor(query, line, actor, [], 'review.submit'),
+    approve: canPlanningAction(actor.roles, policies, 'review.approve'),
+    reopen: canPlanningAction(actor.roles, policies, 'review.reopen'),
+  };
 }
 
-function view(state: AnnualState, canEdit: boolean, canApprove: boolean): AnnualView {
-  return { ...state, canSubmit: state.status === 'draft' && canEdit,
-    canReview: state.status === 'in_review' && canApprove, canReopen: state.status === 'locked' && canApprove };
+function view(state: AnnualState, access: Awaited<ReturnType<typeof reviewAccess>>): AnnualView {
+  return { ...state, canSubmit: state.status === 'draft' && access.submit,
+    canReview: state.status === 'in_review' && access.approve, canReopen: state.status === 'locked' && access.reopen };
 }
 
 export async function readAnnual(query: Query, actor: Actor, lineId: string): Promise<AnnualView> {
   const line = await readLine(query, lineId);
-  const [{ state }, canEdit] = await Promise.all([annualState(query, line.recordId), editor(query, line, actor)]);
-  return view(state, canEdit, approver(actor));
+  const [{ state }, access] = await Promise.all([annualState(query, line.recordId), reviewAccess(query, line, actor)]);
+  return view(state, access);
 }
 
 async function reviewContent(query: Query, line: LineRow, actor: Actor): Promise<AnnualContent> {
@@ -71,7 +76,7 @@ export async function annualPreflight(db: Database, actor: Actor, lineId: string
   return db.transaction(async (query) => {
     await query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const line = await readLine(query, lineId);
-    if (!await editor(query, line, actor)) throw new WorkbenchError(403, '当前规划单元无提交权限');
+    if (!await editor(query, line, actor, [], 'review.submit')) throw new WorkbenchError(403, '当前规划单元无提交权限');
     const { state } = await annualState(query, line.recordId);
     if (state.status !== 'draft') throw new WorkbenchError(409, '当前年度规划已提交');
     const sections = await readSections(query, line);
@@ -138,9 +143,8 @@ export async function transitionAnnual(db: Database, actor: Actor, input: Annual
     await query("SELECT pg_advisory_xact_lock_shared(hashtextextended('planning-workbench-import', 0))");
     await annualLock(query, 'exclusive');
     const line = await readLine(query, input.line);
-    const canEdit = await editor(query, line, actor);
-    const canApprove = approver(actor);
-    if (input.operation === 'submit' ? !canEdit : !canApprove) throw new WorkbenchError(403, '无此年度规划流转权限');
+    const access = await reviewAccess(query, line, actor);
+    if (!access[input.operation === 'return' ? 'approve' : input.operation]) throw new WorkbenchError(403, '无此年度规划流转权限');
     const reason = input.reason?.trim() || null;
     if ((input.operation === 'return' || input.operation === 'reopen') && !reason) throw new WorkbenchError(400, '请填写原因');
     const current = await annualState(query, line.recordId, true);
@@ -185,6 +189,6 @@ export async function transitionAnnual(db: Database, actor: Actor, input: Annual
     };
     if (nativeAudit) await nativeAudit(audit, transaction);
     else await writeAudit(query, audit);
-    return { applied: true, state: view(state, canEdit, canApprove) };
+    return { applied: true, state: view(state, access) };
   });
 }

@@ -6,7 +6,9 @@ import type {
 import { planningApproverRoles, planningRoles } from '../../shared/workbench';
 import type { Database } from '../database';
 import type { PlanningReferences } from '../ontology';
+import { canPlanningAction, readPlanningRbacPolicies } from '../workbench/access-policy';
 import type { Actor } from '../workbench/annual';
+import { McpFault } from './errors';
 import { invokeTool, invokeWrite, toolDefinitions } from './tools';
 
 // 产品工作台持有细腰架构和产品目录的唯一编辑正本。
@@ -20,6 +22,7 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
   },
 } as const;
 
+// Tool listing is synchronous and uses the default roles. Each call also checks the stored policy.
 const allowedRoles = new Set<string>(planningRoles);
 const writeRoles = new Set(['planning_editor', ...planningApproverRoles]);
 const canWrite = (actor: McpToolActor) => actor.roles.some(role => writeRoles.has(role));
@@ -45,7 +48,11 @@ export function createPlanningMcpProvider(db: Database, references?: PlanningRef
       canAccess: write ? canWrite : undefined,
       inputSchema: definition.inputSchema as Record<string, unknown>,
       execute: async (args, { actor }) => {
-        const identity = write || (legacyName === 'planning_get_cells' && actor.roles.includes('planning_editor'))
+        const policies = await readPlanningRbacPolicies(db.query);
+        if (!canPlanningAction(actor.roles, policies, write ? 'mcp.write' : 'mcp.read')) {
+          throw new McpFault('FORBIDDEN', '无此规划工具的调用权限', 403);
+        }
+        const identity = write || (legacyName === 'planning_get_cells' && canPlanningAction(actor.roles, policies, 'write'))
           ? await ownerIdentity(actor.userId) : {};
         const caller = { ...identity, id: actor.userId, name: actor.displayName, roles: [...actor.roles] };
         return write ? invokeWrite(db, caller, legacyName, args)
