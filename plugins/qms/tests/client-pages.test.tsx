@@ -342,15 +342,15 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
       expect(document.querySelector('[data-slot="detail-drawer-code"]')?.textContent).toBe('NCR-2026-0012');
     });
 
-    // Close drawer, then test BatchActionBar via checkbox selection
+    // Close drawer, then test BulkActionBar via checkbox selection
     fireEvent.click(screen.getByLabelText('关闭'));
-    fireEvent.click(screen.getByLabelText('选择 NCR-2026-0011'));
+    fireEvent.click(screen.getByLabelText('选择NCR-2026-0011'));
     await waitFor(() => {
       expect(screen.getByRole('region', { name: '批量操作' })).toBeTruthy();
     });
 
-    // Click EntityLink on ncrCode -> enters full-screen detail view
-    fireEvent.click(screen.getByText('NCR-2026-0011'));
+    // Click EntityLink in fullDetail column -> enters full-screen detail view
+    fireEvent.click(screen.getByRole('link', { name: '完整详情 NCR-2026-0011' }));
     await waitFor(() => {
       expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
     });
@@ -443,7 +443,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     });
 
     // 1. Open explosion-proof NCR A in full detail via EntityLink
-    fireEvent.click(screen.getByText('NCR-2026-0011'));
+    fireEvent.click(screen.getByRole('link', { name: '完整详情 NCR-2026-0011' }));
     await waitFor(() => {
       expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
     });
@@ -469,7 +469,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     await waitFor(() => {
       expect(screen.getByText('NCR-2026-0013')).toBeTruthy();
     });
-    fireEvent.click(screen.getByText('NCR-2026-0013'));
+    fireEvent.click(screen.getByRole('link', { name: '完整详情 NCR-2026-0013' }));
     await waitFor(() => {
       expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
       expect(screen.getByText(/NCR-2026-0013/)).toBeTruthy();
@@ -795,7 +795,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     });
 
     // Open NCR A in full-screen detail view
-    fireEvent.click(screen.getByText('NCR-2026-0011'));
+    fireEvent.click(screen.getByRole('link', { name: '完整详情 NCR-2026-0011' }));
     await waitFor(() => {
       expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
     });
@@ -1025,7 +1025,7 @@ describe('QMS client pages (Phase 2A Dashboard/NCR/CAPA + Blueprint + Phase 1 re
     });
 
     // 1. Open explosion-proof NCR in full detail
-    fireEvent.click(screen.getByText('NCR-2026-0011'));
+    fireEvent.click(screen.getByRole('link', { name: '完整详情 NCR-2026-0011' }));
     await waitFor(() => {
       expect(screen.getByTestId('qms-ncr-full-detail')).toBeTruthy();
     });
