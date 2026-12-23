@@ -1,3 +1,4 @@
+import { getCategoryRegistry } from '../plm/category-registry';
 import { createHash } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -69,7 +70,7 @@ export class Catalog {
   async preview(actor: Actor, body: unknown) {
     const input = request.parse(body);
     const part = await readPart(this.db, input.sap_code);
-    const candidate = extractLookupCandidate(part.name,part.spec);
+    const candidate = extractLookupCandidate(part.name,part.spec,await getCategoryRegistry(this.db));
     const [latest] = await runPgSelect(this.db, `SELECT * FROM rd_plm_part_specs
       WHERE sap_code=$1 AND superseded_at IS NULL ORDER BY revision DESC LIMIT 1`, [input.sap_code]);
     const draft = latest?.cleansing_status !== 'approved' ? latest : null;
@@ -104,7 +105,7 @@ export class Catalog {
   }
 
   async proposal(part: Record<string, any>, source: string, id: string) {
-    const candidate = extractLookupCandidate(part.name,part.spec);
+    const candidate = extractLookupCandidate(part.name,part.spec,await getCategoryRegistry(this.db));
     const provider = this.providers.find(p => p.name === source);
     const rule = ruleProposal(candidate, part.product_type);
     const items = source === 'rule' ? rule ? [rule] : [] :

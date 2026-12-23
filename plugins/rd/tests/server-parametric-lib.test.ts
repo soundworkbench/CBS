@@ -15,7 +15,7 @@ import {
   getParametricCategoryTree,
   getPartParametricValues,
   lookupExternalCatalogByMpn,
-  PARAM_CATEGORY_CATALOG,
+  CATEGORY_SEEDS, PARAM_CATEGORY_CATALOG,
   PARAMETRIC_LIB_COLLECTION_NAMES,
   PARAMETRIC_LIB_INDEX_NAMES,
   PARAMETRIC_LIB_RESTRICTED_REST_COLLECTION_NAMES,
@@ -86,23 +86,27 @@ describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () =
     expect(PARAMETRIC_LIB_COLLECTION_NAMES).toEqual([
       'rd_plm_param_templates',
       'rd_plm_part_params',
+      'rd_plm_categories',
     ]);
     expect(PARAMETRIC_LIB_RESTRICTED_REST_COLLECTION_NAMES).toEqual([
       'rd_plm_param_templates',
       'rd_plm_part_params',
+      'rd_plm_categories',
     ]);
     expect(RESTRICTED_REST_COLLECTION_NAMES).toEqual([
       'rd_plm_param_templates',
       'rd_plm_part_params',
+      'rd_plm_categories',
     ]);
     expect(ACTIONS_RESTRICTED_REST).toEqual([
       'rd_plm_param_templates',
       'rd_plm_part_params',
+      'rd_plm_categories',
     ]);
-    expect(PARAM_CATEGORY_CATALOG).toHaveLength(20);
+    expect(PARAM_CATEGORY_CATALOG).toHaveLength(21);
   });
 
-  it('executes idempotent Postgres DDL and idempotent 20-category template seeding', async () => {
+  it('executes idempotent Postgres DDL and idempotent 21-category template seeding', async () => {
     const pgDb = createSchemaMockDb('postgres');
     const ddl = await ensureParametricLibTables(pgDb);
     expect(ddl.executed).toBeGreaterThanOrEqual(10);
@@ -117,7 +121,7 @@ describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () =
     expect(second.skipped).toBe(first.total);
 
     const tree = await getParametricCategoryTree(pgDb);
-    expect(tree.total_categories).toBe(20);
+    expect(tree.total_categories).toBe(21);
     expect(tree.groups).toHaveLength(5);
   });
 
@@ -136,6 +140,7 @@ describe('Unclassified part draft hints', () => {
   it('reads only the active draft for the requested part without publishing a category or exposing actors', async () => {
     const pg = new PGlite();
     const db = createSchemaMockDb();
+    for (const row of CATEGORY_SEEDS) await db.getCollection('rd_plm_categories').model.create(row);
     try {
       await pg.exec(`CREATE TABLE rd_plm_part_specs (
         sap_code text, category_path text, cleansing_status text, spec_normalized text,

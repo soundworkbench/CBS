@@ -14,10 +14,10 @@ import {
 import { isPostgresDb } from '../sap-plm-service';
 import { ParametricLibError, toPlain } from './errors';
 import {
-  getCategoryTemplates,
   getPartParamsModel,
   mapPartParamRow,
 } from './parametric-service';
+import { getCategoryRegistry } from '../plm/category-registry';
 import { convertToSiBase } from './si-unit-parser';
 
 const MAX_SEARCH_PAGE_SIZE = 100;
@@ -246,7 +246,12 @@ export async function searchPartsByParams(
   const input: Required<Pick<ParametricSearchInput, 'category_code' | 'page' | 'pageSize'>> &
     ParametricSearchInput = parsed.data;
 
-  const templates = await getCategoryTemplates(db, input.category_code);
+  const registry = await getCategoryRegistry(db);
+  if (!registry.leaves.has(input.category_code)) throw new ParametricLibError('UNKNOWN_CATEGORY', 404, '分类不存在或已停用');
+  if (input.filters?.some(f => registry.disabled.has(input.category_code + ':' + f.param_key))) {
+    throw new ParametricLibError('DISABLED_PARAMETER', 400, '参数已停用');
+  }
+  const templates = registry.byCategory.get(input.category_code) ?? [];
   const tplByKey = new Map(templates.map((t) => [t.param_key, t]));
   const criteria = resolveFilterCriteria(input.filters ?? [], tplByKey);
 

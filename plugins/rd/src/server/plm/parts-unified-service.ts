@@ -4,8 +4,7 @@ import {
   type PlmPartsUnifiedResponse, type PlmPartsUnifiedRow,
 } from '../../shared/plm/parts-catalog';
 import { NON_CLEANSABLE_PRODUCT_TYPES } from '../../shared/plm/parts';
-import { PARAM_CATEGORY_CATALOG, PARAM_TEMPLATE_SEEDS } from '../parametric-lib/catalog-seed';
-import { getTemplatesModel, mapParamTemplateRow } from '../parametric-lib/parametric-service';
+import { getCategoryRegistry, type CategoryRegistry } from './category-registry';
 import { statusClause } from '../part-catalog/projection';
 import { BOM_PARENT_JOIN, FINISHED_PRODUCT } from '../part-selector/company-search';
 import { runPgSelect } from '../sap-plm-service';
@@ -18,24 +17,15 @@ import {
   commonPredicates, invalidFilter, paramPredicate,
 } from './parts-unified-filters';
 
-async function readTemplates(db: Database, key: string) {
-  if (!PARAM_CATEGORY_CATALOG.some(c => c.category_code === key)) return [];
-  // getCategoryTemplates seeds empty installations. Catalog reads must never write.
-  const rows = await getTemplatesModel(db).findAll({
-    where: { category_code: key }, order: [['sort_order', 'ASC']],
-  });
-  return (rows.length ? rows : PARAM_TEMPLATE_SEEDS.filter(t => t.category_code === key)).map(mapParamTemplateRow);
-}
-
-function matchedSql(clauses: string[], bind: Bind) {
+function matchedSql(registry: CategoryRegistry, clauses: string[], bind: Bind) {
   return `classified AS (
-    SELECT sap_code, ${catalogLeafSql(bind)} AS leaf,
+    SELECT sap_code, ${catalogLeafSql(registry, bind)} AS leaf,
       (preferred_grade IN ('优选','CBB') OR reuse_grade IN ('优选标准件','CBB 复用')) AS preferred,
       (${productTypeSql} <> ALL(${bind(NON_CLEANSABLE_PRODUCT_TYPES)}::text[])
         AND ${statusClause('pending')}) AS pending
     FROM rd_plm_parts ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''}
   ), matched AS (
-    SELECT sap_code, leaf, preferred, (pending OR leaf = ANY(${bind(unclassifiedLeaves)}::text[])) AS unclassified
+    SELECT sap_code, leaf, preferred, (pending OR leaf = ANY(${bind(unclassifiedLeaves(registry))}::text[])) AS unclassified
     FROM classified
   )`;
 }
@@ -48,18 +38,19 @@ const countsSql = `SELECT leaf, COUNT(*)::int AS total,
 export async function plmPartsCatalogTree(db: Database, raw: unknown = {}): Promise<PlmPartsCatalogTree> {
   const parsed = catalogFilters.safeParse(raw);
   if (!parsed.success) return invalidFilter('目录筛选条件无效，搜索最多支持 8 个词');
+  const registry = await getCategoryRegistry(db);
   const load = async () => {
     const params: unknown[] = [];
     const bind: Bind = v => '$' + params.push(v);
-    const matched = matchedSql(commonPredicates(parsed.data, bind), bind);
-    return aggregateCounts(await runPgSelect<LeafCount>(db, `WITH ${matched} ${countsSql}`, params));
+    const matched = matchedSql(registry, commonPredicates(parsed.data, bind), bind);
+    return aggregateCounts(registry, await runPgSelect<LeafCount>(db, `WITH ${matched} ${countsSql}`, params));
   };
   const filtered = Object.values(parsed.data).some(v => v !== undefined);
-  return catalogTree(await (filtered ? load() : readCatalogCounts(db, load)));
+  return catalogTree(registry, await (filtered ? load() : readCatalogCounts(db, load)));
 }
 
-function pageSql(input: UnifiedQuery, bind: Bind) {
-  const selected = nodePredicate(input.nodeKey, bind);
+function pageSql(registry: CategoryRegistry, input: UnifiedQuery, bind: Bind) {
+  const selected = nodePredicate(registry, input.nodeKey, bind);
   const direction = input.sortOrder === 'desc' ? 'DESC' : 'ASC';
   const order = `${input.sortBy} ${direction} NULLS LAST` + (input.sortBy === 'sap_code' ? '' : ', sap_code ASC');
   const limit = `LIMIT ${bind(input.pageSize)} OFFSET ${bind((input.page - 1) * input.pageSize)}`;
@@ -105,7 +96,8 @@ export async function plmPartsUnifiedQuery(db: Database, raw: unknown): Promise<
   const parsed = unifiedQuery.safeParse(raw);
   if (!parsed.success) return invalidFilter('物料查询条件无效，搜索最多支持 8 个词，每页最多 100 条');
   const input = parsed.data;
-  const paramTemplates = await readTemplates(db, input.nodeKey);
+  const registry = await getCategoryRegistry(db);
+  const paramTemplates = registry.byCategory.get(input.nodeKey) ?? [];
   const params: unknown[] = [];
   const bind: Bind = v => '$' + params.push(v);
   const clauses = commonPredicates(input, bind);
@@ -113,9 +105,9 @@ export async function plmPartsUnifiedQuery(db: Database, raw: unknown): Promise<
 
   // Counts and rows share one statement snapshot. Counts retain sibling hits
   // so changing the selected node never hides the rest of the search distribution.
-  const sql = `WITH RECURSIVE ${matchedSql(clauses, bind)}, ${pageSql(input, bind)}`;
+  const sql = `WITH RECURSIVE ${matchedSql(registry, clauses, bind)}, ${pageSql(registry, input, bind)}`;
   const [result] = await runPgSelect<{ counts: LeafCount[] | null; rows: PlmPartsUnifiedRow[] | null }>(db, sql, params);
-  const treeCounts = aggregateCounts(result.counts ?? []);
+  const treeCounts = aggregateCounts(registry, result.counts ?? []);
   return {
     rows: result.rows ?? [], total: treeCounts[input.nodeKey],
     page: input.page, pageSize: input.pageSize, treeCounts, paramTemplates,

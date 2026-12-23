@@ -1,31 +1,25 @@
 import { parseSapPartText } from '../parametric-lib/sap-part-auto-parser';
 import { MACHINING_TOOL } from '../parametric-lib/mpn-decoders';
 import { catalogText, normalizeMpn, externalParameters } from '../part-selector/projection';
-import { PARAM_TEMPLATE_SEEDS } from '../parametric-lib/catalog-seed';
+import { defaultRegistry, type CategoryRegistry } from '../plm/category-registry';
 import { NON_CLEANSABLE_PRODUCT_TYPES } from '../../shared/plm/parts';
 import { type CatalogItem, type Parameter, parameter } from './providers/mapping';
 
 export { NON_CLEANSABLE_PRODUCT_TYPES };
 
-const MECH_CATEGORIES = new Set([
-  'fastener_mech',
-  'enclosure_machined',
-  'molded_plastic',
-  'packaging_aux',
-]);
 const FINISHED_OR_SERVICE_TYPES = new Set(['FERT', 'SERV']);
 
-export function extractLookupCandidate(partName: string, spec = '') {
+export function extractLookupCandidate(partName: string, spec = '', registry: CategoryRegistry = defaultRegistry) {
   const name = catalogText(partName, 300);
-  const parsed = parseSapPartText({ name, spec: catalogText(spec, 212) });
-  const mechanical = parsed.category_code != null ? MECH_CATEGORIES.has(parsed.category_code) : MACHINING_TOOL.test(name + ' ' + spec);
+  const parsed = parseSapPartText({ name, spec: catalogText(spec, 212) }, registry);
+  const mechanical = parsed.category_code != null ? Boolean(registry.leaves.get(parsed.category_code)?.is_mechanical) : MACHINING_TOOL.test(name + ' ' + spec);
   const tokens = name.match(/[A-Za-z0-9]+(?:[-._/+][A-Za-z0-9]+)*/g) ?? [];
   const model = parsed.mpn ?? tokens.find(t => t.length >= 4 && /[A-Za-z]/.test(t) && /\d/.test(t)
     && !(parsed.category_code === 'capacitor_mlcc' && /^(?:\d{3}[JKM]|\d{4}-.+|\d+(?:\.\d+)?[pnum]F-.+)$/i.test(t))
     && !parsed.params.some(p => p.raw_display_value.toLowerCase().includes(t.toLowerCase())));
   const mpn = mechanical ? '' : normalizeMpn(model);
   const keywords = parsed.params.map(p => p.raw_display_value).join(' ');
-  return { mpn, manufacturer: parsed.mfr, query: mpn || keywords, parsed, mechanical };
+  return { registry, mpn, manufacturer: parsed.mfr, query: mpn || keywords, parsed, mechanical };
 }
 
 type Candidate = ReturnType<typeof extractLookupCandidate>;
@@ -51,13 +45,19 @@ export function ruleProposal(candidate: Candidate, productType: string): Catalog
 }
 
 // Preserve original parameter IDs on the revision. Project recognized values into the shared search vocabulary.
-export function searchKey(p: Pick<Parameter, 'parameterId' | 'parameterText' | 'valueText'>) {
+export function searchKey(p: Pick<Parameter, 'parameterId' | 'parameterText' | 'valueText'>,
+  registry: CategoryRegistry = defaultRegistry, category?: string | null) {
   // Digi-Key distinguishes the supplier designation from the standard case.
   if (p.parameterId != null && /^supplier device package$/i.test(p.parameterText)) return;
+  const templates = category ? registry.byCategory.get(category) ?? [] : registry.templates;
+  const label = p.parameterText.trim().toLowerCase();
+  if (templates.some(t => t.param_key === label)) return label;
+  const aliases = new Set(templates.filter(t => t.external_aliases_json?.some(a => a.toLowerCase() === label))
+    .map(t => t.param_key));
+  if (aliases.size === 1) return [...aliases][0];
   // Recognized labels must still reach template validation when the value is malformed.
   if (/^(package\s*\/\s*case|package|封装)$/i.test(p.parameterText)) return 'package_case';
   if (/^(tolerance|容差|精度)$/i.test(p.parameterText)) return 'tolerance_pct';
-  if (PARAM_TEMPLATE_SEEDS.some(t => t.param_key === p.parameterText)) return p.parameterText;
   return externalParameters([[p.parameterText, p.valueText]])[0]?.key;
 }
 
@@ -72,7 +72,7 @@ export function evaluate(item: CatalogItem, candidate: Candidate, name: string) 
   if (external && hint && item.manufacturer && !candidate.manufacturer?.toLowerCase().includes(item.manufacturer.toLowerCase())
     && item.manufacturer.toLowerCase() !== alias && !item.manufacturer.toLowerCase().includes(hint.toLowerCase())) conflicts.add('制造商需确认');
   for (const p of item.parameters_json) {
-    const key = searchKey(p) || p.parameterText;
+    const key = searchKey(p, candidate.registry, candidate.parsed.category_code) || p.parameterText;
     const prior = seen.get(key);
     if (prior && prior.valueText !== p.valueText) conflicts.add(key + ' 多值');
     seen.set(key, p);

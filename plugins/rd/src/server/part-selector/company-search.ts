@@ -1,6 +1,6 @@
 import type { Database } from '@nocobase/database';
 import { matchesCatalogFilters, type CompanyPart, type CompanySearchFilters, type PartParameter } from '../../shared/part-selector';
-import { PARAM_TEMPLATE_SEEDS } from '../parametric-lib/catalog-seed';
+import { getCategoryRegistry, type CategoryRegistry } from '../plm/category-registry';
 import { searchKey } from '../part-catalog/candidates';
 import { scanZeroPiiStrict } from '../pii-guard';
 import { PartSelectorError, selectRows, type PartSelectorTransaction, type Row } from './db';
@@ -30,14 +30,6 @@ export const BOM_PARENT_JOIN = `
   WHERE edge.parent_code IS NOT NULL AND edge.parent_code <> '' AND edge.parent_code <> walk.code
     AND COALESCE(bom.diff_type, 'same') <> 'del'`;
 
-const TEMPLATES = new Map(PARAM_TEMPLATE_SEEDS.map((template) => [
-  `${template.category_code}:${template.param_key}`, template,
-]));
-
-const PARAMETER_KEYS = [...new Set(PARAM_TEMPLATE_SEEDS.map(({ param_key }) => param_key))];
-const SEARCHABLE_VALUES = [...new Set([...TECHNICAL_VALUES, ...PARAM_TEMPLATE_SEEDS.flatMap((item) => item.enum_options_json)]
-  .map((value) => value.toLowerCase()))];
-
 export function companyPartName(row: Row): string {
   return normalizeMpn(row.mpn)
     || catalogEnum(row.eng_category, PART_CATEGORIES, '')
@@ -59,7 +51,7 @@ function approvedText(raw: unknown) {
   return text;
 }
 
-function approvedParameters(raw: unknown): PartParameter[] {
+function approvedParameters(raw: unknown, registry: CategoryRegistry): PartParameter[] {
   const result: PartParameter[] = [];
   for (const entry of objects(raw)) {
     const label = approvedText(entry.parameterText);
@@ -69,7 +61,7 @@ function approvedParameters(raw: unknown): PartParameter[] {
     const key = searchKey({
       parameterId: typeof id === 'number' || typeof id === 'string' ? id : null,
       parameterText: label, valueText: value,
-    }) ?? `approved:${label.toLowerCase()}`;
+    }, registry) ?? `approved:${label.toLowerCase()}`;
     result.push({ key, label, value, displayOnly: true });
   }
   return result;
@@ -125,6 +117,8 @@ export async function companyParameters(
 ): Promise<Map<string, PartParameter[]>> {
   const result = new Map<string, PartParameter[]>();
   if (!sapCodes.length) return result;
+  const registry = await getCategoryRegistry(db);
+  const templates = new Map(registry.templates.map(t => [t.category_code + ':' + t.param_key, t]));
   const rows = await selectRows(db, `
     SELECT sap_code, category_code, param_key, raw_display_value, numeric_base_value, unit
     FROM rd_plm_part_params WHERE sap_code = ANY($sapCodes::varchar[])
@@ -132,7 +126,7 @@ export async function companyParameters(
     ORDER BY sap_code, param_key, category_code`, { sapCodes, keys }, transaction);
   for (const row of rows) {
     const sap = catalogId(row.sap_code);
-    const template = TEMPLATES.get(`${row.category_code}:${row.param_key}`);
+    const template = templates.get(`${row.category_code}:${row.param_key}`);
     const key = String(row.param_key);
     const temperatureLabel = TEMPERATURE_LABELS.get(key);
     if (!sap || (!template && !temperatureLabel)) continue;
@@ -183,6 +177,7 @@ export async function companyCleansedSpecs(
   const result = new Map<string, CleansedPartHint>();
   if (!sapCodes.length) return result;
   try {
+    const registry = await getCategoryRegistry(db);
     const [exists] = await selectRows(db, `SELECT to_regclass('rd_plm_part_specs') AS name`, {}, transaction);
     if (!exists?.name) return result;
     const rows = await selectRows(db, `
@@ -200,7 +195,7 @@ export async function companyCleansedSpecs(
         mpn: typeof row.mpn === 'string' ? row.mpn : undefined,
         packageCase: typeof row.package_case === 'string' ? row.package_case : undefined,
         operatingTemp: typeof row.operating_temp === 'string' ? row.operating_temp : undefined,
-        parameters: includeParameters ? approvedParameters(row.parameters_json) : undefined,
+        parameters: includeParameters ? approvedParameters(row.parameters_json, registry) : undefined,
       });
     }
   } catch {
@@ -227,15 +222,20 @@ export async function searchCompanyParts(
   const term = sanitizeEngineeringText(keyword);
   if (keyword.trim() && !term) return { company: [], companyTotal: 0, companyHasMore: false };
   const tokens = term.toLowerCase().replace(/[µμ]/g, 'u').split(/\s+/).filter(Boolean);
+  const registry = await getCategoryRegistry(db);
   return db.sequelize.transaction(async (transaction: PartSelectorTransaction) => {
     await db.sequelize.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY', { transaction });
-    return queryCompanyPage(db, tokens, filters, page, transaction);
+    return queryCompanyPage(db, tokens, filters, page, transaction, registry);
   });
 }
 
 async function queryCompanyPage(
   db: Database, tokens: string[], filters: CompanySearchFilters, page: number, transaction: PartSelectorTransaction,
+  { templates }: CategoryRegistry,
 ) {
+  const parameterKeys = templates.map(t => t.category_code + ':' + t.param_key);
+  const searchableValues = [...new Set([...TECHNICAL_VALUES, ...templates.flatMap(t => t.enum_options_json)]
+    .map(value => value.toLowerCase()))];
   const candidates = await selectRows(db, `
       SELECT p.sap_code, p.package_spec, p.lifecycle FROM rd_plm_parts p
       CROSS JOIN LATERAL (
@@ -266,7 +266,7 @@ async function queryCompanyPage(
           engineering.text), 'µμ', 'uu')), requested.token) = 0
         AND NOT EXISTS (
           SELECT 1 FROM rd_plm_part_params param WHERE param.sap_code = p.sap_code
-            AND param.param_key = ANY($paramKeys::text[])
+            AND (param.category_code || ':' || param.param_key) = ANY($paramKeys::text[])
             AND (trim(param.raw_display_value) ~* $numberPattern
               OR lower(trim(param.raw_display_value)) = ANY($technicalValues::text[])
               OR (param.param_key = 'package_case' AND trim(param.raw_display_value) ~* $packagePattern))
@@ -274,8 +274,8 @@ async function queryCompanyPage(
         )
       )`, {
     tokens, brands: MANUFACTURERS.map((name) => name.toLowerCase()), packagePattern: PACKAGE_PATTERN,
-    categories: [...PART_CATEGORIES], paramKeys: PARAMETER_KEYS, numberPattern: PARAM_NUMBER_PATTERN,
-    technicalValues: SEARCHABLE_VALUES,
+    categories: [...PART_CATEGORIES], paramKeys: parameterKeys, numberPattern: PARAM_NUMBER_PATTERN,
+    technicalValues: searchableValues,
     engineeringControls: ENGINEERING_TEXT_CONTROLS.source, engineeringFormatting: ENGINEERING_TEXT_FORMATTING.source,
     sensitiveEngineeringText: SENSITIVE_ENGINEERING_TEXT.source,
   }, transaction);

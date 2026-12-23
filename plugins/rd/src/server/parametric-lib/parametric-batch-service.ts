@@ -19,10 +19,11 @@ import {
   type ParametricLibActor,
 } from './errors';
 import {
-  ensureTemplatesSeededIfEmpty,
   getPartParamsModel,
   mapPartParamRow,
 } from './parametric-service';
+import { getCategoryRegistry } from '../plm/category-registry';
+import { invalidatePartFacets } from '../plm/parts-facet-cache';
 import { parseSapPartText } from './sap-part-auto-parser';
 
 export const MAX_BATCH_PARSE_LIMIT = 2000;
@@ -94,7 +95,7 @@ export async function batchAutoParseSapParts(
 
   batchAutoParseInFlight = true;
   try {
-    await ensureTemplatesSeededIfEmpty(db);
+    const registry = await getCategoryRegistry(db);
     const partsCol = db.getCollection('rd_plm_parts');
     if (!partsCol?.model) {
       throw new ParametricLibError('COLLECTION_MISSING', 500, '数据表 rd_plm_parts 尚未注册');
@@ -136,7 +137,7 @@ export async function batchAutoParseSapParts(
         continue;
       }
 
-      const res = parseSapPartText({ sap_code: sapCode, name, spec });
+      const res = parseSapPartText({ sap_code: sapCode, name, spec }, registry);
       if (!res.category_code || res.params.length === 0) {
         unmatchedParts += 1;
         continue;
@@ -357,6 +358,7 @@ export async function batchAutoParseSapParts(
       samples,
     };
   } finally {
+    if (input.mode === 'apply') invalidatePartFacets(db);
     batchAutoParseInFlight = false;
   }
 }

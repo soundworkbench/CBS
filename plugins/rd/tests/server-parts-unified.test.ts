@@ -6,6 +6,8 @@ import type { CatalogNode } from '../src/shared/plm/parts-catalog';
 import { PARAM_CATEGORY_CODES } from '../src/shared/parametric-lib';
 import { LOGGED_IN_ACTIONS, PUBLIC_CALLBACK_ACTIONS, TOKEN_OR_ROLE_ACTIONS } from '../src/server/plugin-access';
 import { createPlmCoreActions } from '../src/server/plugin-plm-actions';
+import { invalidateCategoryRegistry } from '../src/server/plm/category-registry';
+import { CATEGORY_SEEDS, PARAM_TEMPLATE_SEEDS } from '../src/server/parametric-lib/catalog-seed';
 import { invalidatePartFacets } from '../src/server/plm/parts-facet-cache';
 import { plmPartsCatalogTree as tree, plmPartsUnifiedQuery as query } from '../src/server/plm/parts-unified-service';
 import { isReadOnlyAction } from '../src/server/read-cache';
@@ -15,10 +17,11 @@ vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 const pg = new PGlite();
 const select = vi.fn(async (sql: string, { bind }: { bind: unknown[] }) => [(await pg.query(sql, bind)).rows]);
-const templates = vi.fn(async (): Promise<Record<string, unknown>[]> => []);
+const templates = vi.fn(async (): Promise<Record<string, unknown>[]> => PARAM_TEMPLATE_SEEDS.map(t => ({ ...t })));
 const db = {
   sequelize: { query: select, getDialect: () => 'postgres' },
   getCollection(name: string) {
+    if (name === 'rd_plm_categories') return { model: { findAll: async () => CATEGORY_SEEDS } };
     if (name === 'rd_plm_param_templates') return { model: { findAll: templates } };
     if (name === 'rolesUsers') return { model: {
       findAll: async ({ where }: { where: { userId: string } }) =>
@@ -63,6 +66,9 @@ beforeAll(async () => {
       ('E3','unknown','new_key','test',NULL,''),
       ('M1','enclosure_machined','material','Al',NULL,''),
       ('M2','resistor_smd','package_case','0603',NULL,''),
+      ('M1','resistor_smd','other','tie',NULL,''),
+      ('A','resistor_smd','other','keep',NULL,''),
+      ('S4','enclosure_machined','material','keep',NULL,''),
       ('U1','resistor_smd','package_case','0603',NULL,'');
     INSERT INTO rd_plm_part_specs VALUES
       ('E1','ceramic','approved',NULL), ('E1','outdated','approved',now()),
@@ -95,16 +101,16 @@ describe('unified PLM parts catalog', () => {
     ]);
     const passive = electronics.children.find(c => c.key === 'electronics_passive')!;
     expect(passive.children?.map(c => c.key)).toEqual([
-      'resistor_smd', 'capacitor_mlcc', 'capacitor_elec', 'inductor', 'crystal_osc',
+      'resistor_smd', 'capacitor_mlcc', 'capacitor_elec', 'inductor', 'crystal_osc', 'through_hole_passive',
     ]);
-    expect(passive.count).toBe(2);
+    expect(passive.count).toBe(3);
 
     expect(treeCounts).toMatchObject({
       all: 19, preferred_cbb: 2,
-      electronics: 3, electronics_passive: 2, electronics_semiconductor: 0,
+      electronics: 4, electronics_passive: 3, electronics_semiconductor: 0,
       electronics_measurement_sensor: 0, electronics_interconnect_power: 0,
-      resistor_smd: 2, capacitor_mlcc: 0, electronics_other: 1,
-      mechanical: 3, enclosure_machined: 1, mechanical_other: 2, packaging: 1, in_house: 4,
+      resistor_smd: 3, capacitor_mlcc: 0, electronics_other: 1,
+      mechanical: 2, enclosure_machined: 1, mechanical_other: 1, packaging: 1, in_house: 4,
       custom: 1, services: 4, other: 3, unclassified: 8,
     });
     for (const node of allNodes.filter(n => n.children?.length)) {
@@ -118,11 +124,29 @@ describe('unified PLM parts catalog', () => {
 
     // Mid-level node filtering & backward-compatible leaf node filtering
     const passivePage = await query(db, { nodeKey: 'electronics_passive' });
-    expect(passivePage.total).toBe(2);
-    expect(passivePage.rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2']);
+    expect(passivePage.total).toBe(3);
+    expect(passivePage.rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2', 'M2']);
     expect((await query(db, { nodeKey: 'electronics_semiconductor' })).total).toBe(0);
-    expect((await query(db, { nodeKey: 'resistor_smd' })).rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2']);
+    expect((await query(db, { nodeKey: 'resistor_smd' })).rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2', 'M2']);
     expect((await query(db, { nodeKey: 'electronics_other' })).rows.map(r => r.sap_code)).toEqual(['E3']);
+  });
+
+  it('uses the live hierarchy and drops disabled votes while retaining protected SAP defaults', async () => {
+    const categories = CATEGORY_SEEDS.map(n => ({ ...n, is_enabled: n.code !== 'enclosure_machined' }));
+    categories.push({ ...categories.find(n => n.code === 'resistor_smd')!, code: 'unknown', parent_code: 'packaging' });
+    const custom = {
+      ...db,
+      getCollection: (name: string) => name === 'rd_plm_categories'
+        ? { model: { findAll: async () => categories } } : db.getCollection(name),
+    } as Database;
+    const result = await query(custom, { nodeKey: 'packaging' });
+    expect(result.rows.map(r => r.sap_code)).toEqual(['E3', 'P']);
+    expect(result.treeCounts).toMatchObject({ all: 19, packaging: 2, unknown: 1, in_house: 4,
+      mechanical: 1, mechanical_other: 1, electronics: 4, resistor_smd: 4, services: 4 });
+    expect(result.treeCounts).not.toHaveProperty('enclosure_machined');
+    const { groups, treeCounts } = await tree(custom);
+    expect(groups.reduce((sum, g) => sum + g.count, 0)).toBe(treeCounts.all);
+    expect(treeCounts).toEqual(result.treeCounts);
   });
 
   it('binds each literal word across all six sources and excludes drafts and obsolete specs', async () => {
@@ -166,8 +190,10 @@ describe('unified PLM parts catalog', () => {
       { param_key, op: 'eq', value: '1kΩ' }, { param_key: 'package_case', op: 'eq', value: '0402' },
     ] });
     expect(exact.rows.map(r => r.sap_code)).toEqual(['E2']);
+    invalidateCategoryRegistry(db);
     templates.mockResolvedValueOnce([{ category_code: nodeKey, param_key: 'custom_value', data_type: 'text' }]);
     expect((await query(db, { nodeKey })).paramTemplates).toMatchObject([{ param_key: 'custom_value' }]);
+    invalidateCategoryRegistry(db);
   });
 
   it('orders by distinct finished-product reuse, dates and stable SAP ties, preserving totals on empty pages', async () => {
@@ -177,8 +203,10 @@ describe('unified PLM parts catalog', () => {
     expect((await query(db, { ...options, sortBy: 'reuse_count', page: 2 })).rows)
       .toMatchObject([{ sap_code: 'E1', reuse_count: 0 }]);
     expect((await query(db, { ...options, sortBy: 'updated_at' })).rows[0].sap_code).toBe('E1');
-    expect((await query(db, options)).rows[0].sap_code).toBe('E3');
-    expect(await query(db, { ...options, page: 4 })).toMatchObject({ total: 3, rows: [] });
+    expect((await query(db, options)).rows[0].sap_code).toBe('M2');
+    expect((await query(db, { ...options, page: 2 })).rows[0].sap_code).toBe('E3');
+    expect((await query(db, { ...options, page: 4 })).rows[0].sap_code).toBe('E1');
+    expect(await query(db, { ...options, page: 5 })).toMatchObject({ total: 4, rows: [] });
   });
 
   it('rejects unsupported controls and invalid parameter dimensions before querying parts', async () => {

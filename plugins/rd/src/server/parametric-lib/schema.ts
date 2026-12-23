@@ -6,6 +6,81 @@ import { isPostgresDb } from '../sap-plm-service';
  * All PostgreSQL index names are strictly <= 60 bytes and 100% idempotent.
  */
 
+export const rdPlmCategoriesCollection = defineCollection({
+  name: 'rd_plm_categories',
+  title: 'PLM 物料分类',
+  createdAt: true,
+  updatedAt: true,
+  indexes: [{ name: 'uq_rd_plm_category_code', fields: ['code'], unique: true }],
+  fields: [
+    {
+      name: 'code', type: 'string', allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '分类编码', 'x-component': 'Input' },
+    },
+    {
+      name: 'parent_code', type: 'string',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '父分类编码', 'x-component': 'Input' },
+    },
+    {
+      name: 'name', type: 'string', allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '分类名称', 'x-component': 'Input' },
+    },
+    {
+      name: 'node_kind', type: 'string', allowNull: false,
+      interface: 'input',
+      uiSchema: { type: 'string', title: '节点类型', 'x-component': 'Input' },
+    },
+    {
+      name: 'sap_product_types_json', type: 'jsonb', allowNull: false, defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: 'SAP 物料类型', 'x-component': 'Input.JSON' },
+    },
+    {
+      name: 'is_mechanical', type: 'boolean', allowNull: false, defaultValue: false,
+      interface: 'checkbox',
+      uiSchema: { type: 'boolean', title: '机械件', 'x-component': 'Checkbox' },
+    },
+    {
+      name: 'parse_rules_json', type: 'jsonb', allowNull: false, defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: '关键词解析规则', 'x-component': 'Input.JSON' },
+    },
+    {
+      name: 'sort_order', type: 'integer', allowNull: false, defaultValue: 10,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: '排序权重', 'x-component': 'InputNumber' },
+    },
+    {
+      name: 'is_enabled', type: 'boolean', allowNull: false, defaultValue: true,
+      interface: 'checkbox',
+      uiSchema: { type: 'boolean', title: '启用', 'x-component': 'Checkbox' },
+    },
+    {
+      name: 'lock_version', type: 'integer', allowNull: false, defaultValue: 1,
+      interface: 'integer',
+      uiSchema: { type: 'number', title: '乐观锁版本', 'x-component': 'InputNumber' },
+    },
+    {
+      name: 'updated_by_name', type: 'string', allowNull: false, defaultValue: '',
+      interface: 'input',
+      uiSchema: { type: 'string', title: '维护角色', 'x-component': 'Input' },
+    },
+    {
+      name: 'created_at', type: 'date',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '创建时间', 'x-component': 'DatePicker' },
+    },
+    {
+      name: 'updated_at', type: 'date',
+      interface: 'datetime',
+      uiSchema: { type: 'string', title: '更新时间', 'x-component': 'DatePicker' },
+    },
+  ],
+});
+
 export const rdPlmParamTemplatesCollection = defineCollection({
   name: 'rd_plm_param_templates',
   title: 'PLM 分类参数模板字典',
@@ -28,6 +103,16 @@ export const rdPlmParamTemplatesCollection = defineCollection({
   ],
   fields: [
     {
+      name: 'is_enabled', type: 'boolean', allowNull: false, defaultValue: true,
+      interface: 'checkbox',
+      uiSchema: { type: 'boolean', title: '启用', 'x-component': 'Checkbox' },
+    },
+    {
+      name: 'external_aliases_json', type: 'jsonb', allowNull: false, defaultValue: [],
+      interface: 'json',
+      uiSchema: { type: 'array', title: '外部参数别名', 'x-component': 'Input.JSON' },
+    },
+    {
       type: 'string',
       name: 'category_code',
       allowNull: false,
@@ -45,20 +130,8 @@ export const rdPlmParamTemplatesCollection = defineCollection({
       type: 'string',
       name: 'parent_group',
       allowNull: false,
-      defaultValue: 'passive',
-      interface: 'select',
-      uiSchema: {
-        type: 'string',
-        title: '所属大类',
-        'x-component': 'Select',
-        enum: [
-          { value: 'passive', label: '无源基础器件', color: 'blue' },
-          { value: 'semiconductor', label: '半导体与集成电路', color: 'purple' },
-          { value: 'measurement_sensor', label: '测量与传感器件', color: 'cyan' },
-          { value: 'interconnect_power', label: '互连与电源显示', color: 'geekblue' },
-          { value: 'mechanical', label: '结构件与板卡辅材', color: 'default' },
-        ],
-      },
+      interface: 'input',
+      uiSchema: { type: 'string', title: '所属分类', 'x-component': 'Input' },
     },
     {
       type: 'string',
@@ -291,27 +364,31 @@ export const rdPlmPartParamsCollection = defineCollection({
 export const PARAMETRIC_LIB_COLLECTIONS: readonly CollectionOptions[] = [
   rdPlmParamTemplatesCollection,
   rdPlmPartParamsCollection,
+  rdPlmCategoriesCollection,
 ];
 
 export const PARAMETRIC_LIB_COLLECTION_NAMES = [
   'rd_plm_param_templates',
   'rd_plm_part_params',
+  'rd_plm_categories',
 ] as const;
 
 /**
- * Security Redline: both parametric library tables are restricted from direct `loggedIn`
+ * Security Redline: all parametric library tables are restricted from direct `loggedIn`
  * native REST mutations so all reads/writes pass through validated, CAS/RBAC-guarded
  * `rdWorkbench:parametric*` actions.
  */
 export const PARAMETRIC_LIB_RESTRICTED_REST_COLLECTION_NAMES = [
   'rd_plm_param_templates',
   'rd_plm_part_params',
+  'rd_plm_categories',
 ] as const;
 
 export const RESTRICTED_REST_COLLECTION_NAMES =
   PARAMETRIC_LIB_RESTRICTED_REST_COLLECTION_NAMES;
 
 export const PARAMETRIC_LIB_INDEX_NAMES = [
+  'uq_rd_plm_category_code',
   'uq_rd_param_tpl_cat_key',
   'idx_rd_param_tpl_group',
   'idx_rd_param_tpl_cat_sort',
@@ -323,11 +400,23 @@ export const PARAMETRIC_LIB_INDEX_NAMES = [
 ] as const;
 
 export const PARAMETRIC_LIB_DDL_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS "rd_plm_categories" (
+    id BIGSERIAL PRIMARY KEY, code VARCHAR(64) NOT NULL, parent_code VARCHAR(64),
+    name VARCHAR(120) NOT NULL, node_kind VARCHAR(32) NOT NULL
+      CHECK (node_kind IN ('sap_group','subgroup','leaf_category','fallback_unclassified')),
+    sap_product_types_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_mechanical BOOLEAN NOT NULL DEFAULT FALSE, parse_rules_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    sort_order INTEGER NOT NULL DEFAULT 10, is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    lock_version INTEGER NOT NULL DEFAULT 1, updated_by_name VARCHAR(160) NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "createdAt" TIMESTAMPTZ DEFAULT NOW(), "updatedAt" TIMESTAMPTZ DEFAULT NOW()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_plm_category_code" ON rd_plm_categories (code)`,
   `CREATE TABLE IF NOT EXISTS "rd_plm_param_templates" (
   "id" BIGSERIAL PRIMARY KEY,
   "category_code" VARCHAR(64) NOT NULL,
   "category_name" VARCHAR(120) NOT NULL,
-  "parent_group" VARCHAR(32) NOT NULL DEFAULT 'passive',
+  "parent_group" VARCHAR(64) NOT NULL DEFAULT 'passive',
   "param_key" VARCHAR(64) NOT NULL,
   "param_label" VARCHAR(120) NOT NULL,
   "data_type" VARCHAR(24) NOT NULL DEFAULT 'text',
@@ -342,6 +431,16 @@ export const PARAMETRIC_LIB_DDL_STATEMENTS: readonly string[] = [
   "createdAt" TIMESTAMPTZ DEFAULT NOW(),
   "updatedAt" TIMESTAMPTZ DEFAULT NOW()
 )`,
+  `DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'rd_plm_param_templates'
+        AND column_name = 'parent_group' AND (character_maximum_length IS NULL OR character_maximum_length >= 64))
+    THEN
+      ALTER TABLE rd_plm_param_templates ALTER COLUMN parent_group TYPE VARCHAR(64);
+    END IF;
+  END $$`,
+  `ALTER TABLE IF EXISTS rd_plm_param_templates ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN NOT NULL DEFAULT TRUE`,
+  `ALTER TABLE IF EXISTS rd_plm_param_templates ADD COLUMN IF NOT EXISTS external_aliases_json JSONB NOT NULL DEFAULT '[]'::jsonb`,
   `CREATE UNIQUE INDEX IF NOT EXISTS "uq_rd_param_tpl_cat_key" ON "rd_plm_param_templates" ("category_code", "param_key")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_param_tpl_group" ON "rd_plm_param_templates" ("parent_group", "category_code")`,
   `CREATE INDEX IF NOT EXISTS "idx_rd_param_tpl_cat_sort" ON "rd_plm_param_templates" ("category_code", "sort_order")`,

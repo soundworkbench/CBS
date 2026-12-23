@@ -357,9 +357,9 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
     await plugin.load();
     await plugin.install();
 
-    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(114);
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(114);
-    expect(db._collections.size).toBe(114);
+    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(115);
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(115);
+    expect(db._collections.size).toBe(115);
 
     // 4 new Wave 2 collections registered
     const wave2NewTables = [...PART_MASTER_COLLECTION_NAMES, ...DRAFT_EBOM_COLLECTION_NAMES];
@@ -534,10 +534,10 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
     }
     expect(violations).toEqual([]);
 
-    // Simulate hot-upgrade from v2.2.66 (30 existing PG tables) -> v2.2.70 (73 tables: 4 Wave 2 + 13 Wave 3 + 26 Wave 4)
+    // Simulate hot-upgrade from v2.2.66 (30 existing PG tables) -> v2.2.70 (74 tables: 4 Wave 2 + 13 Wave 3 + 27 Wave 4)
     const legacy30 = new Set(RD_WORKBENCH_COLLECTION_NAMES.slice(0, 30));
-    const wave2To4New = RD_WORKBENCH_COLLECTION_NAMES.slice(30, 73);
-    expect(wave2To4New).toHaveLength(43);
+    const wave2To4New = RD_WORKBENCH_COLLECTION_NAMES.slice(30, 74);
+    expect(wave2To4New).toHaveLength(44);
 
     const pgDb = createV2267MockDb('postgres', legacy30);
     const pgApp = createV2267MockApp(pgDb);
@@ -564,7 +564,7 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
       ...RD_WORKBENCH_COLLECTION_NAMES.slice(30, 47),
       'rd_ipd_project_contexts', 'rd_ipd_node_skills', 'rd_ipd_review_findings', 'rd_ipd_agent_events',
       'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items',
-      ...RD_WORKBENCH_COLLECTION_NAMES.slice(47, 73),
+      ...RD_WORKBENCH_COLLECTION_NAMES.slice(47, 74),
     ]);
     // Runs Wave 2 idempotent additive ALTER TABLE statements
     expect(

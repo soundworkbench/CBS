@@ -4,7 +4,8 @@ import type {
   ParamDataType,
   ParamParentGroup,
 } from '../../shared/parametric-lib/index';
-import { toPlain } from './errors';
+import { toPlain, isUniqueConstraintError } from './errors';
+import { categoryDefaults } from './category-defaults';
 
 export interface ParamTemplateSeedItem {
   category_code: ParamCategoryCode;
@@ -145,6 +146,7 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
     params: [
       { key: 'ic_function', label: '功能类别', type: 'enum', options: ['运算放大器', '仪表放大器', 'ADC 模数转换', 'DAC 数模转换', 'LDO 稳压器', 'DC-DC 开关电源', '电压基准'], required: true },
       { key: 'supply_voltage_v', label: '供电电压', type: 'number_si', unit: 'V', units: ['V'] },
+      { key: 'output_voltage_v', label: '输出电压', type: 'number_si', unit: 'V', units: ['mV', 'V'] },
       { key: 'channels', label: '通道数', type: 'number_si', unit: 'ch', units: ['ch'] },
       { key: 'bandwidth_hz', label: '带宽/采样率', type: 'number_si', unit: 'Hz', units: ['kHz', 'MHz'] },
       { key: 'package_case', label: '封装形式', type: 'text' },
@@ -303,6 +305,15 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
       { key: 'is_esd_safe', label: '防静电 ESD 合规', type: 'boolean' },
     ],
   },
+  {
+    code: 'through_hole_passive', name: '直插阻容/薄膜电容', group: 'passive',
+    params: [
+      { key: 'resistance_ohm', label: '标称阻值', type: 'number_si', unit: 'Ω', units: ['Ω', 'kΩ', 'MΩ'] },
+      { key: 'capacitance_f', label: '标称容量', type: 'number_si', unit: 'F', units: ['pF', 'nF', 'μF'] },
+      { key: 'voltage_v', label: '额定电压', type: 'number_si', unit: 'V', units: ['V'] },
+      { key: 'tolerance_pct', label: '精度', type: 'number_si', unit: '%', units: ['%'] },
+    ],
+  },
 ];
 
 export const PARAM_CATEGORY_CATALOG: readonly CategoryCatalogMeta[] = CATEGORY_SPECS.map((c) => ({
@@ -332,8 +343,10 @@ export const PARAM_TEMPLATE_SEEDS: readonly ParamTemplateSeedItem[] = CATEGORY_S
     })),
 );
 
+export const CATEGORY_SEEDS = categoryDefaults(PARAM_CATEGORY_CATALOG);
+
 /**
- * Idempotently initializes all 20 industrial categories and their parameter templates
+ * Idempotently initializes all industrial categories and their parameter templates
  * into `rd_plm_param_templates` without overwriting customized templates.
  */
 export async function seedParametricTemplates(
@@ -344,10 +357,30 @@ export async function seedParametricTemplates(
     return { total: PARAM_TEMPLATE_SEEDS.length, created: 0, skipped: PARAM_TEMPLATE_SEEDS.length };
   }
 
+  const categories = db.getCollection('rd_plm_categories')?.model;
+  const now = new Date();
+  if (categories) {
+    const codes = new Set((await categories.findAll({})).map((row: unknown) => toPlain(row).code));
+    for (const seed of CATEGORY_SEEDS) {
+      if (codes.has(seed.code)) continue;
+      try {
+        await categories.create({ ...seed, updated_by_name: '', created_at: now, updated_at: now });
+      } catch (error) {
+        if (!isUniqueConstraintError(error)) throw error;
+      }
+    }
+  }
   const existingRows = await col.model.findAll({});
   const existingKeys = new Set<string>();
   for (const row of existingRows) {
     const p = toPlain(row);
+    if (p.lock_version === 1 && p.is_enabled !== false && Array.isArray(p.enum_options_json)) {
+      const options = effectiveEnumOptions(p.category_code, p.param_key, p.enum_options_json);
+      if (options !== p.enum_options_json) {
+        await col.model.update({ enum_options_json: options, updated_at: now, lock_version: 2 },
+          { where: { id: p.id, lock_version: 1, enum_options_json: { [Symbol.for('eq')]: p.enum_options_json } } });
+      }
+    }
     const cat = String(p.category_code ?? '').trim();
     const key = String(p.param_key ?? '').trim();
     if (cat && key) existingKeys.add(`${cat}::${key}`);
@@ -355,7 +388,6 @@ export async function seedParametricTemplates(
 
   let created = 0;
   let skipped = 0;
-  const now = new Date();
 
   for (const seed of PARAM_TEMPLATE_SEEDS) {
     const composite = `${seed.category_code}::${seed.param_key}`;
@@ -363,12 +395,16 @@ export async function seedParametricTemplates(
       skipped += 1;
       continue;
     }
-    await col.model.create({
-      ...seed,
-      lock_version: 1,
-      created_at: now,
-      updated_at: now,
-    });
+    try {
+      await col.model.create({
+        ...seed, is_enabled: true, external_aliases_json: [],
+        lock_version: 1, created_at: now, updated_at: now,
+      });
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) throw error;
+      skipped += 1;
+      continue;
+    }
     existingKeys.add(composite);
     created += 1;
   }

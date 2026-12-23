@@ -38,7 +38,7 @@ import { COLLAB_OPS_COLLECTION_NAMES, COLLAB_OPS_COLLECTIONS } from '../collab-o
 import { DEFECT_FEISHU_COLLECTION_NAMES, DEFECT_FEISHU_COLLECTIONS } from '../defect-feishu/collections';
 import { BOM_SUBSTITUTE_COLLECTION_NAMES, BOM_SUBSTITUTE_COLLECTIONS } from '../bom-substitute/collections';
 import { FIRMWARE_BOM_COLLECTION_NAMES, FIRMWARE_BOM_COLLECTIONS } from '../firmware-bom/schema';
-// Wave 3C + Wave 4 + Wave 4B (12 modules, 26 native collections)
+// Wave 3C + Wave 4 + Wave 4B (12 modules, 27 native collections)
 import {
   DOC_RMA_PILOT_COLLECTIONS,
   DOC_RMA_PILOT_RESTRICTED_REST_COLLECTION_NAMES,
@@ -140,7 +140,7 @@ export const WAVE4_COLLECTIONS = [
   ...ECN_IMPACT_COLLECTIONS,
   // 8. bom-rollup (3)
   ...BOM_ROLLUP_COLLECTIONS,
-  // 9. parametric-lib (2)
+  // 9. parametric-lib (3)
   ...PARAMETRIC_LIB_COLLECTIONS,
   // 10. capacity-baseline (2)
   ...CAPACITY_BASELINE_COLLECTIONS,
@@ -194,7 +194,7 @@ export const RD_WORKBENCH_COLLECTIONS = [
   ...BOM_SUBSTITUTE_COLLECTIONS,
   // 3 Wave 3 Lane F Embedded Firmware Archive & HW-FW Compat collections
   ...FIRMWARE_BOM_COLLECTIONS,
-  // 26 Wave 3C + Wave 4 + Wave 4B native collections (47 + 26 = 73 total)
+  // 27 Wave 3C + Wave 4 + Wave 4B native collections (47 + 27 = 74 total)
   ...WAVE4_COLLECTIONS,
   ...V2272_COLLECTIONS,
   // 2 Wave 2A IPD-8 collections (Requirements, Risks)
@@ -235,7 +235,7 @@ export const RD_WORKBENCH_COLLECTION_NAMES = RD_WORKBENCH_COLLECTIONS.map((c) =>
  * Every write MUST pass through Zod-validated, role/SoD/lock-guarded `rdWorkbench:*` actions.
  *
  * Security Redline: personal/private/soft-deleted/audit collections (Wave 1–3 sensitive tables
- * plus ALL 26 Wave 3C/Wave 4/Wave 4B tables) are strictly EXCLUDED from `loggedIn` native REST
+ * plus ALL 27 Wave 3C/Wave 4/Wave 4B tables) are strictly EXCLUDED from `loggedIn` native REST
  * (`list`/`get`/`create`/`update`/`destroy` all blocked 403 by host ACL).
  * All employee reads and writes MUST go through dedicated `rdWorkbench:*` actions.
  * Independent roles such as `mcp_readonly` remain unaffected.
@@ -254,7 +254,7 @@ export const RESTRICTED_REST_COLLECTION_NAMES: readonly string[] = Array.from(
     'rd_comments',
     'rd_workbox_audit_logs',
     'rd_escalation_logs',
-    // All 26 Wave 3C + Wave 4 + Wave 4B tables strictly REST-isolated (403 on native REST)
+    // All 27 Wave 3C + Wave 4 + Wave 4B tables strictly REST-isolated (403 on native REST)
     ...DOC_RMA_PILOT_RESTRICTED_REST_COLLECTION_NAMES,
     ...INTEL_INTAKE_RESTRICTED_REST_COLLECTION_NAMES,
     ...WAVE4_READINESS_RESTRICTED_REST_COLLECTION_NAMES,

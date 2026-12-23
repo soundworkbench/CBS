@@ -4,7 +4,7 @@ import type {
   SapPartParseInput,
   SapPartParseResult,
 } from '../../shared/parametric-lib/index';
-import { PARAM_CATEGORY_NAME_MAP } from './catalog-seed';
+import { defaultRegistry, type CategoryRegistry } from '../plm/category-registry';
 import {
   decodeStructuredMpn,
   MACHINING_TOOL,
@@ -49,9 +49,6 @@ const MFR_DICTIONARY: ReadonlyArray<{ pattern: RegExp; canonical: string }> = [
 
 const SMD_PACKAGE_RE = /(?<![A-Za-z0-9])(0201|0402|0603|0805|1206|1210|1812|2010|2512)(?![A-Za-z0-9])/;
 const STRAIN_GAUGE_RE = /应变片|应变计|电阻应变/;
-const HIGH_PRIORITY_PACKAGING_RE = /标签|铭牌|衬垫|包装盒|纸箱|内衬|泡沫|(?<![A-Za-z0-9])EPE(?![A-Za-z0-9])|防震箱/i;
-const HIGH_PRIORITY_PCB_RE = /(?:^|[\s/])pcb-|转接板|按键板|功能板|印制板|电路板|裸板|pcba/i;
-const HIGH_PRIORITY_ANALOG_IC_RE = /有源滤波器|滤波器?芯片|\bfilters\s*-\s*active\b|\bintegrated\s+circuits\s*\(ics\)\s*\/\s*(?:interface|linear|audio)\b/i;
 const STENCIL_RE = /(?<!不锈)钢网/;
 const TOOLING_EXTRA_RE = /清角刀/;
 const PNEUMATIC_EQUIPMENT_RE = /空气压缩机|气泵|空压机|储气罐/;
@@ -93,58 +90,29 @@ function detectMpn(text: string, decoded: DecodedMpnResult | null, explicitMpn?:
   return null;
 }
 
-function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: string): ParamCategoryCode | null {
+function detectCategory(text: string, decoded: DecodedMpnResult | null, registry: CategoryRegistry, hint?: string): ParamCategoryCode | null {
   if ((MACHINING_TOOL.test(text) || TOOLING_EXTRA_RE.test(text)) && (!hint || hint === 'fastener_mech')) return null;
   if (STENCIL_RE.test(text) && (!hint || hint === 'pcb_board')) return null;
-  if (hint && PARAM_CATEGORY_NAME_MAP[hint]) {
-    return hint as ParamCategoryCode;
-  }
-  const lower = text.toLowerCase();
-
-  if (HIGH_PRIORITY_PACKAGING_RE.test(text)) return 'packaging_aux';
-  if (HIGH_PRIORITY_PCB_RE.test(text) && !STENCIL_RE.test(text)) return 'pcb_board';
-  if (HIGH_PRIORITY_ANALOG_IC_RE.test(text)) return 'analog_ic';
-  if (/mems\s*拾音器|硅麦|拾音器|microphone|\bmic\b/i.test(text)) return 'mems_mic';
-  if (/换能器|超声探头|超声波传感器|压电陶瓷|transducer/i.test(text)) return 'acoustic_transducer';
-  if (!STRAIN_GAUGE_RE.test(text) && (/贴片电阻|厚膜电阻|薄膜电阻|电阻|resistor/i.test(text) || decoded?.category === 'resistor_smd')) {
-    return 'resistor_smd';
-  }
-  if (/电解电容|铝电解|固态电容|钽电容|超级电容/i.test(text)) return 'capacitor_elec';
-  if (/贴片电容|mlcc|陶瓷电容|独石电容|电容|capacitor/i.test(text) || decoded?.category === 'capacitor_mlcc') {
-    return 'capacitor_mlcc';
-  }
-  if (/磁珠|电感|inductor|ferrite|\d+(?:\.\d+)?[unm]h\b|\d+r@100mhz/i.test(lower)) return 'inductor';
-  if (/晶振|晶体振荡器|tcxo|vcxo|oscillator|crystal/i.test(text)) return 'crystal_osc';
-  const fastener = /螺钉|螺丝|螺母|螺柱|铜柱|垫片|垫圈|平垫|弹垫|螺栓|紧固件|fastener/i.exec(text);
-  if (fastener || THREAD_LENGTH.test(text)) {
-    // Installation details and bundled hardware can follow the connector name.
-    const connector = /连接器|插头|插座|接头/.exec(text);
-    if (connector && !IC_EXCLUDE_RE.test(text) && (!fastener || connector.index < fastener.index)) {
-      const suffix = text.slice(connector.index + connector[0].length, fastener?.index);
-      if (!fastener || /含|附|带|配有|随配|配套提供/.test(suffix)
-        || /^\s*(?:安装|固定|锁紧)/.test(text.slice(fastener.index + fastener[0].length))) {
-        return 'connector';
-      }
+  if (hint && registry.leaves.has(hint)) return hint;
+  const matches = registry.rules.filter(rule => rule.regex.test(text));
+  const connector = matches.find(r => r.code === 'connector')?.regex.exec(text);
+  for (const { code, regex } of matches) {
+    if (code === 'sensor_module' && PNEUMATIC_EQUIPMENT_RE.test(text)) continue;
+    if (code === 'pcb_board' && STENCIL_RE.test(text)) continue;
+    if (code === 'resistor_smd' && STRAIN_GAUGE_RE.test(text)) continue;
+    if (code === 'connector' && IC_EXCLUDE_RE.test(text)) continue;
+    if (code === 'through_hole_passive' && /贴片电容|mlcc/i.test(text)) continue;
+    if (code === 'fastener_mech' && connector && !IC_EXCLUDE_RE.test(text)) {
+      const fastener = regex.exec(text)!;
+      const suffix = text.slice(connector.index + connector[0].length, fastener.index);
+      if (connector.index < fastener.index && (/含|附|带|配有|随配|配套提供/.test(suffix)
+        || /^\s*(?:安装|固定|锁紧)/.test(text.slice(fastener.index + fastener[0].length)))) return 'connector';
     }
-    return 'fastener_mech';
+    return code;
   }
-  if (!IC_EXCLUDE_RE.test(text) && /连接器|排针|排母|接插件|线束|插头|插座|接头|座子|type-?c|fpc|ffc|rj45|connector|\b\d+\s*[*×x]\s*\d+p\b/i.test(text)) {
-    return 'connector';
-  }
-  if (/电池|锂电|电芯|18650|21700|battery/i.test(text)) return 'battery_pack';
-  if (/电源模块|适配器|开关电源|ac-?dc|dc-?dc模块/i.test(text)) return 'power_module';
-  if (/显示屏|lcd|oled|触摸屏|按键|编码器|led指示灯/i.test(text)) return 'display_input';
-  if (!PNEUMATIC_EQUIPMENT_RE.test(text) && /传感器|温湿度|气压|热成像|气体检测|imu|加速度计|sensor/i.test(text)) return 'sensor_module';
-  if (/mcu|microcontrollers?\b|微控制器|单片机|dsp|fpga|zynq|stm32|cortex-?m|soc/i.test(text)) return 'mcu_soc';
-  if (/\bLP5907/i.test(text)) return 'analog_ic';
-  if (/运放|放大器|adc|dac|ldo|dc-?dc|基准源|电源ic|稳压芯片/i.test(text)) return 'analog_ic';
-  if (/二极管|三极管|mos管|nmos|pmos|tvs|esd|肖特基|稳压管/i.test(text)) return 'diode_mos';
-  if (!STENCIL_RE.test(text) && /pcba|pcb|裸板|印制板|电路板/i.test(text)) return 'pcb_board';
-  if (/包装|安全箱|仪器箱|\b(?:EVA|EPE)\b|纸箱|彩盒|防静电袋|标签|铭牌|贴纸|条码|标贴|导热垫|泡棉|珍珠棉|衬垫|内衬|泡沫|防震箱/i.test(text)) return 'packaging_aux';
-  if (/注塑|塑胶|硅胶|密封圈|o型圈|护套|pc\+abs|tpu|pom/i.test(text)) return 'molded_plastic';
-  if (/机加|cnc|铝合金|外壳|腔体|支架|6061|7075|不锈钢|钣金|压铸|法兰|黄铜|阳极氧化|喷砂|电泳/i.test(text) || stainlessMaterial(text)) {
-    return 'enclosure_machined';
-  }
+  if (decoded?.category) return decoded.category;
+  if (THREAD_LENGTH.test(text)) return 'fastener_mech';
+  if (stainlessMaterial(text)) return 'enclosure_machined';
 
   // Fallback inference from unit patterns when no Chinese keyword exists
   if (/\b\d+(?:\.\d+)?\s*(?:pF|nF|uF|μF)\b/i.test(text) && /\b(?:X7R|X5R|C0G|NP0|Y5V)\b/i.test(text)) {
@@ -472,7 +440,7 @@ function parseGenericFallback(text: string, category: ParamCategoryCode, params:
   }
 }
 
-export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
+export function parseSapPartText(input: SapPartParseInput, registry?: CategoryRegistry): SapPartParseResult {
   const combined = [input.name, input.spec, input.mpn]
     .filter((s) => typeof s === 'string' && s.trim().length > 0)
     .join(' ')
@@ -482,7 +450,8 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
   const mpn = detectMpn(combined, decoded, input.mpn);
   const mfr = detectManufacturer(combined, decoded) ?? (/^LP5907/i.test(mpn ?? '') ? '德州仪器 (TI)'
     : /^STM32/i.test(mpn ?? '') ? '意法半导体 (ST)' : null);
-  const inferred = detectCategory(combined, decoded, input.category_hint);
+  const active = registry ?? defaultRegistry;
+  const inferred = detectCategory(combined, decoded, active, input.category_hint);
   // Explicit construction takes precedence over hints, decoded models and unit fallbacks.
   const isCbbFilmCap = /(?<![A-Za-z0-9])CBB(?:\d+|(?![A-Za-z0-9]))/i.test(combined)
     && !/贴片电容|mlcc/i.test(combined);
@@ -490,10 +459,14 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
     || (inferred === 'capacitor_mlcc' && (/插件|直插|薄膜|安规|涤纶|独石/i.test(combined) || isCbbFilmCap))
     || (inferred === 'pcb_board' && STENCIL_RE.test(combined))
     || (inferred === 'sensor_module' && PNEUMATIC_EQUIPMENT_RE.test(combined));
-  const categoryCode = incompatible ? null : inferred;
+  const categoryCode = incompatible || !inferred || !active.leaves.has(inferred)
+    || (!registry && inferred === 'through_hole_passive') ? null : inferred;
   const params: ParsedPartParam[] = [];
 
-  if (categoryCode === 'resistor_smd') {
+  if (categoryCode === 'through_hole_passive') {
+    if (/电阻|resistor/i.test(combined)) parseResistor(combined, decoded, params);
+    else parseCapacitor(combined, categoryCode, decoded, params);
+  } else if (categoryCode === 'resistor_smd') {
     parseResistor(combined, decoded, params);
   } else if (categoryCode === 'capacitor_mlcc' || categoryCode === 'capacitor_elec') {
     parseCapacitor(combined, categoryCode, decoded, params);
@@ -526,6 +499,9 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
     }
   }
 
+  for (let i = params.length - 1; i >= 0; i--) {
+    if (active.disabled.has(categoryCode + ':' + params[i].param_key)) params.splice(i, 1);
+  }
   const avgConf =
     params.length > 0
       ? Number((params.reduce((acc, p) => acc + p.confidence, 0) / params.length).toFixed(3))
@@ -535,7 +511,7 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
 
   return {
     category_code: categoryCode,
-    category_name: categoryCode ? PARAM_CATEGORY_NAME_MAP[categoryCode] ?? null : null,
+    category_name: categoryCode ? active.leaves.get(categoryCode)?.name ?? null : null,
     mfr,
     mpn,
     confidence: avgConf,

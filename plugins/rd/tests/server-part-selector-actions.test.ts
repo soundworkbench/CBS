@@ -1,3 +1,4 @@
+import { configCollection } from './fixtures/parametric-config';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -33,7 +34,7 @@ function fixture(roles: string[] = ['rd_builder'], env: Record<string, string | 
   const query = vi.fn(async (_sql: string, _options?: RecordData): Promise<[RecordData[]]> => [[]]);
   const findAll = vi.fn(async (_options?: RecordData) => roles.map((roleName) => ({ roleName })));
   const create = vi.fn(async (_data: RecordData, _options?: RecordData) => ({}));
-  const getCollection = vi.fn((name: string) => ({
+  const getCollection = vi.fn((name: string) => configCollection(name) ?? ({
     model: name === 'rolesUsers' ? { findAll } : { create },
   }));
   const repo = vi.fn();
@@ -114,7 +115,7 @@ describe('part selector action authorization', () => {
       company: [{ sapCode: 'SAP-42', reuseCount: 2 }], companyTotal: 1, external: [],
       providers: Array.from({ length: 3 }, () => ({ status: 'unconfigured' })), canImport: false,
     });
-    expect(f.getCollection).toHaveBeenCalledExactlyOnceWith('rolesUsers');
+    expect(f.getCollection.mock.calls).toEqual([['rolesUsers'], ['rd_plm_categories'], ['rd_plm_param_templates']]);
     expect(f.transport).not.toHaveBeenCalled();
     expect(f.query.mock.calls.find(([sql]) => sql.includes('AS engineering'))?.[1]).toMatchObject({ bind: { tokens: ['10uf', '0603'] } });
     expect(JSON.stringify(result.body)).not.toMatch(/owner_name|采购底价/);
