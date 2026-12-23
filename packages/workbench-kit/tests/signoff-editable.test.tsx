@@ -149,3 +149,115 @@ it('never exposes an editor without a writable column, a callback and write mode
   view.rerender(<InlineEditableTable columns={columns} rows={[]} />)
   expect(screen.getByText('暂无表格数据')).toBeTruthy()
 })
+
+it('supports per-cell editability via isCellEditable', () => {
+  const commit = vi.fn()
+  render(
+    <InlineEditableTable
+      columns={columns}
+      rows={rows}
+      onCommitCell={commit}
+      isCellEditable={(row, column) => !(row.id === 'A' && column.key === 'hours')}
+    />,
+  )
+  expect(screen.getByText('0').closest('button')).toBeNull()
+  expect(screen.getByText('0').closest('td')?.hasAttribute('data-editable')).toBe(false)
+  fireEvent.click(screen.getByText('0'))
+  expect(screen.queryByRole('spinbutton')).toBeNull()
+
+  fireEvent.click(screen.getByText('2'))
+  expect(screen.getByRole('spinbutton', { name: 'B 工时 小时' })).toBeTruthy()
+})
+
+it('supports select columns with label display, change/Enter commit, Escape cancel, validation, and failed submission retention', async () => {
+  const selectColumns: InlineEditableColumn[] = [
+    { key: 'label', label: '工序' },
+    {
+      key: 'status',
+      label: '状态',
+      editable: true,
+      inputType: 'select',
+      options: [
+        { value: 'todo', label: '待处理' },
+        { value: 'doing', label: '进行中' },
+        { value: 'blocked' },
+      ],
+      validate: value => value === 'blocked' ? '暂不可设为阻塞' : null,
+    },
+  ]
+  const selectRows = [
+    { id: 'A', values: { label: '组装', status: 'todo' } },
+    { id: 'B', values: { label: '调试', status: 'blocked' } },
+  ]
+  const commit = vi.fn<(_rowId: string, _colKey: string, _next: string | number) => Promise<boolean> | void>()
+  const view = render(<InlineEditableTable columns={selectColumns} rows={selectRows} onCommitCell={commit} />)
+
+  // Display state prefers option.label ?? value
+  expect(screen.getByRole('button', { name: 'A 状态，待处理' }).textContent).toBe('待处理')
+  expect(screen.getByRole('button', { name: 'B 状态，blocked' }).textContent).toBe('blocked')
+
+  // Escape cancels and restores focus
+  fireEvent.click(screen.getByRole('button', { name: 'A 状态，待处理' }))
+  const selectEl = screen.getByRole('combobox', { name: 'A 状态' }) as HTMLSelectElement
+  expect(document.activeElement).toBe(selectEl)
+  fireEvent.keyDown(selectEl, { key: 'Escape' })
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'A 状态，待处理' }))
+
+  // Validation failure retains draft and shows alert
+  fireEvent.click(screen.getByRole('button', { name: 'A 状态，待处理' }))
+  const selectForValidation = screen.getByRole('combobox', { name: 'A 状态' }) as HTMLSelectElement
+  fireEvent.change(selectForValidation, { target: { value: 'blocked' } })
+  expect(screen.getByRole('alert').textContent).toBe('暂不可设为阻塞')
+  expect(selectForValidation.value).toBe('blocked')
+  expect(commit).not.toHaveBeenCalled()
+
+  // Failed submission retains draft and error, then Enter retries and commits
+  commit.mockResolvedValueOnce(false)
+  fireEvent.change(selectForValidation, { target: { value: 'doing' } })
+  expect(commit).toHaveBeenCalledTimes(1)
+  expect(commit).toHaveBeenLastCalledWith('A', 'status', 'doing')
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', '保存失败，请重试')
+  expect(screen.getByRole('combobox', { name: 'A 状态' })).toHaveProperty('value', 'doing')
+
+  commit.mockResolvedValueOnce(true)
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'A 状态' }), { key: 'Enter' })
+  expect(commit).toHaveBeenCalledTimes(2)
+  expect(commit).toHaveBeenLastCalledWith('A', 'status', 'doing')
+  await vi.waitFor(() => {
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  // Read-only cell also displays option.label
+  view.rerender(<InlineEditableTable columns={selectColumns} rows={selectRows} readOnly />)
+  expect(screen.getByText('待处理').closest('button')).toBeNull()
+})
+
+it('renders optional row actions column only when renderRowActions is provided', () => {
+  const onRemove = vi.fn()
+  const view = render(<InlineEditableTable columns={columns} rows={rows} />)
+  expect(screen.queryByRole('columnheader', { name: '操作' })).toBeNull()
+
+  view.rerender(
+    <InlineEditableTable
+      columns={columns}
+      rows={rows}
+      renderRowActions={row => <button type="button" onClick={() => onRemove(row.id)}>删除 {row.id}</button>}
+    />,
+  )
+  expect(screen.getByRole('columnheader', { name: '操作' }).getAttribute('align')).toBe('right')
+  const actionBtn = screen.getByRole('button', { name: '删除 A' })
+  expect(actionBtn.closest('td')?.getAttribute('align')).toBe('right')
+  expect(actionBtn.closest('td')?.hasAttribute('data-row-actions')).toBe(true)
+  fireEvent.click(actionBtn)
+  expect(onRemove).toHaveBeenCalledWith('A')
+
+  view.rerender(
+    <InlineEditableTable
+      columns={columns}
+      rows={rows}
+      rowActionsLabel="行操作"
+      renderRowActions={row => <button type="button">查看 {row.id}</button>}
+    />,
+  )
+  expect(screen.getByRole('columnheader', { name: '行操作' })).toBeTruthy()
+})

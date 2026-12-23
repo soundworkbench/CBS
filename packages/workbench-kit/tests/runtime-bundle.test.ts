@@ -16,7 +16,7 @@ const auditBundle: (slug: string, meta: object, bytes: number, provider?: string
 
 it('provides the record components through the shell AMD runtime', () => {
   for (const name of [
-    'HierarchyTreeTable', 'HeatmapMatrix', 'FormField', 'FormSection',
+    'HierarchyTreeTable', 'HeatmapMatrix', 'GanttTimeline', 'FormField', 'FormSection',
     'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'CategoryTreeSidebar', 'SavedViewsBar',
     'InlineStatusSelect', 'RecordCollectionView', 'StageKanbanBoard', 'TimelineList',
     'RecordDetailLayout', 'RelatedRecordsSection',
@@ -140,11 +140,11 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   const js = outputs.find(([name]) => name.endsWith('.js'))![1]
   const inputs = Object.keys(js.inputs)
   expect(inputs.map(path => basename(path))).toEqual(expect.arrayContaining([
-    'controls.tsx', 'record-controls.tsx', 'collection-primitives.tsx', 'collection-view.tsx', 'category-tree-sidebar.tsx',
+    'controls.tsx', 'gantt-timeline.tsx', 'record-controls.tsx', 'collection-primitives.tsx', 'collection-view.tsx', 'category-tree-sidebar.tsx',
     'saved-views-bar.tsx', 'inline-editable-table.tsx', 'quick-filter-strip.tsx', 'property-grid.tsx', 'field-diff.tsx',
     'signoff-checklist.tsx', 'activity-composer.tsx', 'attachments.tsx', 'comparison-matrix.tsx',
   ]))
-  expect(inputs.filter(path => /(?:records|gantt-timeline)\.tsx$/.test(path))).toEqual([])
+  expect(inputs.filter(path => /records\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /split-triage-inbox\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /(?:quote-line-editor|relation-graph)\.tsx$/.test(path))).toEqual([])
   const css = outputs.find(([name]) => name.endsWith('.css'))![1]
