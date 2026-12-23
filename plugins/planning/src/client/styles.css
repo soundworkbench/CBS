@@ -898,10 +898,7 @@
 .plan-download-action { display: inline-grid; min-width: 0; }
 .plan-annual-chapter .plan-guidance { padding: 8px 0 10px; border-bottom: 1px solid var(--border); }
 .plan-annual-chapter .plan-guidance p { overflow-wrap: anywhere; }
-.plan-row-fields { margin: 16px 0; }
-.plan-row-fields > div { padding: 8px 0; border-bottom: 1px solid var(--border); }
-.plan-row-fields dt { font-weight: 650; color: var(--foreground); }
-.plan-row-fields dd, .plan-locked {
+.plan-locked {
   margin: 4px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -911,12 +908,6 @@
 .plan-annual-log li > span { color: var(--muted-foreground); }
 .plan-change-values { display: grid; gap: 6px; margin-top: 6px; }
 .plan-change-summary { margin: 0; font-size: 13px; font-weight: 500; color: var(--foreground); }
-.plan-change-list { margin: 0; display: grid; gap: 4px; font-size: 13px; }
-.plan-change-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; overflow-wrap: anywhere; }
-.plan-change-row dd { margin: 0; }
-.plan-change-field { font-weight: 500; color: var(--foreground); }
-.plan-change-before, .plan-change-arrow { color: var(--muted-foreground); }
-.plan-change-after { color: var(--foreground); font-weight: 500; }
 
 @media (max-width: 880px) {
   .plan-annual-layout { grid-template-columns: 168px minmax(0, 1fr); gap: 8px; }

@@ -2,7 +2,7 @@ import { PlanningStatus } from '../ui/status';
 import React, { useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
   WorkbenchPageHeader, Alert, EmptyState, Button, Popover, PopoverClose, PopoverTrigger, PopoverContent,
-  WorkbenchDataTableToolbar, WorkbenchPagination,
+  WorkbenchDataTableToolbar, WorkbenchPagination, FieldDiffList,
   Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle,
 } from '@soundworkbench/workbench-kit';
 import { displaySectionNumber, planningProvider } from '../../shared/legacy/planning-copy';
@@ -192,16 +192,16 @@ function HistoryDiff({ item, columns }: { item: AnnualHistory; columns: string[]
   const { summaries, entries } = extractChangeDiffs(item, columns);
   return <div className="plan-change-values">
     {summaries.map((text, index) => <p key={'summary-' + index} className="plan-change-summary">{text}</p>)}
-    {entries.length > 0 && <dl className="plan-change-list">
-      {entries.map((entry, index) => <div key={index} className="plan-change-row">
-        <dt className="plan-change-field">{entry.label}：</dt>
-        <dd>
-          <span className="plan-change-before">{entry.before}</span>
-          <span className="plan-change-arrow"> → </span>
-          <span className="plan-change-after">{entry.after}</span>
-        </dd>
-      </div>)}
-    </dl>}
+    {entries.length > 0 && (
+      <FieldDiffList
+        entries={entries.map((entry, index) => ({
+          id: `${entry.label}-${index}`,
+          field: entry.label,
+          before: entry.before === '—' ? null : entry.before,
+          after: entry.after === '—' ? null : entry.after,
+        }))}
+      />
+    )}
   </div>;
 }
 

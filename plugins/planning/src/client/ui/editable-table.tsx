@@ -1,14 +1,27 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Select, Alert, Textarea, Button, DetailDrawer, FormSection, ConfirmDangerDialog,
   Dialog, DialogPortal, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose,
+  InlineEditableTable, PropertyGrid, WorkbenchDataTableToolbar,
+  type InlineEditableColumn, type InlineEditableRow,
 } from '@soundworkbench/workbench-kit';
 import type { GridEdit, GridRow } from '../../shared/legacy/planning-cell-grid';
 import type { Chapter, Table, Unit } from '../../shared/panels';
 import { errorMessage, usePlanningApi } from '../api';
-import { ChapterLedger } from './grid';
+import { ChapterLedger, isNumericColumn } from './grid';
 import { Label } from './label';
 import { useDialogReturnFocus } from './use-dialog-return-focus';
+
+export function canUseInlineEditableTable(table: Table, details?: boolean): boolean {
+  if (!table.editable || details) return false;
+  if (table.columns.length === 0 || table.rows.length === 0 || table.rows.length > 25) return false;
+  if (!Object.values(table.options ?? {}).every((opts) => !opts?.length)) return false;
+  if (!table.rows.every((row) => !row.total && !row.marks.some((mark) => mark?.pending))) return false;
+  return table.columns.every((_, colIndex) => {
+    const firstLocked = Boolean(table.rows[0]?.locked[colIndex]);
+    return table.rows.every((row) => Boolean(row.locked[colIndex]) === firstLocked);
+  });
+}
 
 function TableEditor({ table, selected, onCommit, onClose, container, drawer }: {
   table: Table; selected?: GridRow; onClose(): void; container: HTMLElement; onCommit(edit: GridEdit): Promise<void>; drawer?: boolean;
@@ -107,9 +120,15 @@ function TableEditor({ table, selected, onCommit, onClose, container, drawer }: 
           <Button variant="default" onClick={() => setEditing(true)}>编辑本行</Button>
         </div>
       ) : undefined}>
-      <dl className="plan-row-fields">{table.columns.map((column, index) => <div key={index}>
-        <dt>{column}</dt><dd>{row.cells[index] || '—'}</dd>
-      </div>)}</dl>
+      <PropertyGrid
+        columns={1}
+        items={table.columns.map((column, index) => ({
+          id: String(index),
+          label: column,
+          value: row.cells[index] || undefined,
+          emptyText: '—',
+        }))}
+      />
     </DetailDrawer>;
   }
   const editorForm = <form onSubmit={(event) => {
@@ -195,19 +214,60 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
   };
   const start = (row?: GridRow) => setSelected({ row });
   const detail = useCallback((row: GridRow) => setSelected({ row, drawer: true }), []);
+  const useInline = useMemo(() => canUseInlineEditableTable(current, details), [current, details]);
+  const inlineColumns = useMemo<InlineEditableColumn[]>(
+    () => (useInline ? current.columns.map((header, index) => ({
+      key: String(index),
+      label: header,
+      editable: !current.rows[0]?.locked[index],
+      inputType: isNumericColumn(current, header, index) ? 'number' : 'text',
+    })) : []),
+    [useInline, current],
+  );
+  const inlineRows = useMemo<InlineEditableRow[]>(
+    () => (useInline ? current.rows.map((row) => ({
+      id: row.key,
+      values: Object.fromEntries(current.columns.map((_, index) => [String(index), row.cells[index] ?? ''])),
+    })) : []),
+    [useInline, current],
+  );
+  const commitInlineCell = async (rowId: string, colKey: string, nextValue: string | number) => {
+    const col = Number(colKey);
+    if (!Number.isInteger(col) || col < 0 || col >= current.columns.length) return false;
+    try {
+      await update({
+        operation: 'set_cells',
+        cells: [{ row: rowId, col, value: String(nextValue) }],
+      });
+      return true;
+    } catch (error) {
+      setFeedback({ message: errorMessage(error), error: true });
+      return false;
+    }
+  };
+  const actions = (tools || current.editable) && <>
+    {tools?.(current, update)}
+    {current.editable && <>
+      {current.free && <Button variant="outline" onClick={() => void add()} disabled={working}>添加行</Button>}
+      <Button variant="outline" onClick={() => start()} disabled={!current.rows.length || working}>填写表格</Button>
+    </>}
+  </>;
   return <section className="plan-table-section">
     <h3>{current.name}</h3>
     {feedback?.message && (feedback.error ? <Alert variant="destructive">{feedback.message}</Alert>
       : <p className="plan-muted" role="status">{feedback.message}</p>)}
-    <ChapterLedger table={current} name={current.name} wrap={details} flow={details} onDetail={details ? detail : undefined}
+    {useInline ? <>
+      {actions && <WorkbenchDataTableToolbar className="plan-table-toolbar" actions={actions} />}
+      <InlineEditableTable
+        aria-label={current.name}
+        columns={inlineColumns}
+        rows={inlineRows}
+        readOnly={working}
+        onCommitCell={commitInlineCell}
+      />
+    </> : <ChapterLedger table={current} name={current.name} wrap={details} flow={details} onDetail={details ? detail : undefined}
       onEdit={details ? detail : current.editable && !working ? start : undefined}
-      actions={(tools || current.editable) && <>
-        {tools?.(current, update)}
-        {current.editable && <>
-          {current.free && <Button variant="outline" onClick={() => void add()} disabled={working}>添加行</Button>}
-          <Button variant="outline" onClick={() => start()} disabled={!current.rows.length || working}>填写表格</Button>
-        </>}
-      </>} />
+      actions={actions} />}
     {selected && <TableEditor table={current} selected={selected.row} drawer={selected.drawer} onCommit={update}
       container={container} onClose={() => setSelected(null)} />}
   </section>;
