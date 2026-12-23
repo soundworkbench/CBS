@@ -70,6 +70,10 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdFormalReviewStart',
   'ipdFormalReviewSubmit',
   'ipdFormalReviewGet',
+  'ipdProjectTeamGet',
+  'ipdProjectTeamSave',
+  'ipdReviewRolePolicyGet',
+  'ipdReviewRolePolicySave',
   'ipdFeishuCardPreview',
   'ipdFeishuCardSend',
 ] as const;

@@ -10,11 +10,14 @@ import { getActorFromContext, getProjectQuery, getQueryString, getRequestBody, s
 import { handleActionError, sendJson, type ResourcerActionHandler } from './plugin-action-helpers';
 import {
   addNodeComment, approveTrGate, batchSubmitStageDeliverables, bindNodeDeliverable, buildStageDeliverablesZip,
-  createNativeProject, evaluateTrGateReadiness, IpdServiceError, listIpdEmployeeDirectory, listProjectDocs,
-  loadNodeAgentDrawer, previewProjectDeliverable, rematchLegacyProjectsToTemplate,
-  rollbackProjectTemplateRematch, saveNodeDeliverableContent, togglePreReviewItem, triggerNodeAgentEvent,
+  createNativeProject, evaluateTrGateReadiness, getProjectTeam, getReviewRolePolicy, IpdServiceError,
+  listIpdEmployeeDirectory, listProjectDocs, loadNodeAgentDrawer, previewProjectDeliverable,
+  rematchLegacyProjectsToTemplate, rollbackProjectTemplateRematch, saveNodeDeliverableContent,
+  saveProjectTeam, saveReviewRolePolicy, togglePreReviewItem, triggerNodeAgentEvent,
   updateIpdProject, updateWorkflowNode,
 } from './ipd/index';
+import { resolveLiveRoleNames } from './auth-helpers';
+import { IPD_WAVE2A_READ_ALLOWED_ROLES } from './ipd-ops/actions';
 
 function setActionHeader(ctx: ActionContext, key: string, value: string): void {
   if (typeof ctx.set === 'function') {
@@ -447,10 +450,59 @@ export function createIpdProjectActions(
         const actor = await resolveIpdActorFromContext(ctx, db, true);
         const roundId = getQueryString(ctx, 'roundId');
         const roundNo = getQueryString(ctx, 'roundNo');
+        const prefill = parseBoolQuery(getQueryString(ctx, 'prefill'));
         sendJson(ctx, await getFormalReview(db, roundId ? { roundId } : {
           projectId: getProjectQuery(ctx), nodeKey: getQueryString(ctx, 'nodeKey'),
           roundNo: roundNo === undefined ? undefined : Number(roundNo),
+          ...(prefill !== undefined ? { prefill } : {}),
         }, actor));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdProjectTeamGet: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        const projectId = String(getProjectQuery(ctx) ?? getQueryString(ctx, 'projectId') ?? '').trim();
+        sendJson(ctx, await getProjectTeam(db, { projectId }));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdProjectTeamSave: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
+        sendJson(ctx, await saveProjectTeam(db, getRequestBody(ctx), actor));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdReviewRolePolicyGet: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        const roles = await resolveLiveRoleNames(ctx, db);
+        if (!roles.some(role => (IPD_WAVE2A_READ_ALLOWED_ROLES as readonly string[]).includes(role))) {
+          throw new IpdServiceError('REVIEW_POLICY_FORBIDDEN', 403, '仅研发成员可查看评审角色配置');
+        }
+        sendJson(ctx, await getReviewRolePolicy(db));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdReviewRolePolicySave: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
+        sendJson(ctx, await saveReviewRolePolicy(db, getRequestBody(ctx), actor));
       } catch (err) {
         handleActionError(ctx, err);
       }

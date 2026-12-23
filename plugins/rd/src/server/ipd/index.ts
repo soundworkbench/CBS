@@ -11,5 +11,7 @@ export * from './plm-link-verifier';
 export * from './pmo-prereview-data';
 export * from './pmo-prereview-seed';
 export * from './project-docs-service';
+export * from './project-team-service';
+export * from './review-role-policy-service';
 export * from './stage-docs-zip';
 export * from './tr-gate-service';

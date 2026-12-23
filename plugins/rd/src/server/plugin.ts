@@ -689,6 +689,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
     const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdTrEvaluate', 'ipdFormalReviewGet',
+      'ipdProjectTeamGet', 'ipdReviewRolePolicyGet',
       'ipdProjectDocsList', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad']);
@@ -728,6 +729,12 @@ export class PluginRdWorkbenchServer extends Plugin {
           if (name === 'ipdProjectRematch' || name === 'ipdProjectRematchRollback') {
             ctx.state.rematchRole = ACCESS_CONTROL_ADMIN_ROLES.find(role => verified.includes(role));
             if (!ctx.state.rematchRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '仅管理员可重匹配或回滚项目流程');
+          }
+          if (name === 'ipdReviewRolePolicySave') {
+            const allowedPolicyRoles = [...ACCESS_CONTROL_ADMIN_ROLES, 'rd_pmo', 'pmo', 'PMO'];
+            if (!verified.some(role => allowedPolicyRoles.includes(role))) {
+              return sendError(ctx, 403, 'REVIEW_POLICY_FORBIDDEN', '仅管理员或 PMO 可修改评审角色配置');
+            }
           }
           if (name === 'ipdProjectSchedule') {
             ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);

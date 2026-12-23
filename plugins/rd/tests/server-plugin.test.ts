@@ -809,9 +809,9 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_ipd_node_skills',
       'rd_ipd_review_findings',
       'rd_ipd_agent_events',
-      'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items',
+      'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items', 'rd_ipd_project_team_members',
     ];
-    expect(expectedCollections).toHaveLength(115);
+    expect(expectedCollections).toHaveLength(116);
     expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
     expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
@@ -1756,8 +1756,8 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     process.env.RD_GOVERNED_READS = 'true';
     app = createMockNocoBaseApp(db);
     await new serverMod.default(app).load();
-    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(115);
-    expect(db._collections.size).toBe(115);
+    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(116);
+    expect(db._collections.size).toBe(116);
 
     // 1. All tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
     for (const col of serverMod.RD_WORKBENCH_COLLECTIONS) {
