@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlertTriangle, ArrowUpRight, ChevronDown, ChevronUp, Maximize2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Maximize2, X } from 'lucide-react'
 import { Button } from './controls'
 import {
   AlertDialog,
@@ -99,9 +99,9 @@ export interface DetailDrawerProps {
   onOpenChange(open: boolean): void
   title: React.ReactNode
   description?: React.ReactNode
-  /** Concise monospace tabular-nums identifier shown in the 40px top chrome bar. */
+  /** Concise monospace tabular-nums identifier shown in the 42px top chrome bar. */
   code?: React.ReactNode
-  /** Status dot or StatusPill rendered beside code in the 40px top chrome bar. */
+  /** Status dot or StatusPill rendered beside code in the 42px top chrome bar. */
   status?: React.ReactNode
   /** Optional href for the ultra-light Ghost "full detail" link in the top chrome bar. */
   fullDetailHref?: string
@@ -163,7 +163,7 @@ export function DetailDrawer({
   if (open) latest.current = content
   const {
     title, description, code, status, fullDetailHref, onOpenFullDetail, fullDetailLabel = '完整详情',
-    closeLabel = '关闭', size = 'md', recordKey, position, headerExtra, footer, className, children,
+    closeLabel = '关闭', size = 'md', recordKey, headerExtra, footer, className, children,
   } = latest.current
 
   React.useEffect(() => {
@@ -231,13 +231,6 @@ export function DetailDrawer({
     onOpenFullDetail?.(event)
   }
 
-  const step = (label: string, key: string, Icon: typeof ChevronUp, move?: () => void) => (
-    // Stays focusable at either end of the list, so that repeated presses do not lose their place.
-    <button type="button" aria-label={label} title={`${label}（${key}）`} aria-disabled={!move || busy || undefined}
-      onClick={() => { if (move) requestLeave('switch', move) }}>
-      <Icon size={15} aria-hidden />
-    </button>
-  )
   const divider = <span className="sw-detail-drawer-divider" data-slot="detail-drawer-divider" aria-hidden="true" />
   const stepping = Boolean(onPrev || onNext)
 
@@ -248,13 +241,14 @@ export function DetailDrawer({
           ref={drawer}
           side="right"
           showCloseButton={false}
+          overlayClassName="sw-detail-drawer-overlay"
           data-slot="detail-drawer"
           data-size={size}
           {...(description == null ? { 'aria-describedby': undefined } : {})}
           className={cn('sw-detail-drawer', className)}
           returnFocus={returnFocus}
           onOpenAutoFocus={event => {
-            // Start on the record itself instead of the button for the previous one.
+            // Start on the record itself so arrow-key navigation works immediately.
             if (!stepping) return
             event.preventDefault()
             drawer.current?.focus()
@@ -278,16 +272,6 @@ export function DetailDrawer({
               )}
             </div>
             <div className="sw-detail-drawer-controls" data-slot="detail-drawer-controls">
-              {stepping && (
-                <>
-                  <div role="group" aria-label="切换记录" className="sw-detail-drawer-steps" data-slot="detail-drawer-steps">
-                    {step('上一条', '↑', ChevronUp, onPrev)}
-                    {position && <span aria-live="polite">{position.current} / {position.total}</span>}
-                    {step('下一条', '↓', ChevronDown, onNext)}
-                  </div>
-                  {divider}
-                </>
-              )}
               {(fullDetailHref || onOpenFullDetail) && (
                 <>
                   <FullDetail

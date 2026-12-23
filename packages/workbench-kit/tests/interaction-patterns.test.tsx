@@ -81,7 +81,7 @@ it('renders EntityLink as a native anchor with ArrowUpRight icon and stops propa
   expect(onRowClick).not.toHaveBeenCalled()
 })
 
-it('renders DetailDrawer Plan B ultra-light 40px chrome, independent full-width title, width tiers and keyboard navigation', async () => {
+it('renders DetailDrawer Plan A floating chrome (without header step buttons), independent full-width title, width tiers and keyboard navigation', async () => {
   const user = userEvent.setup()
   const onOpenChange = vi.fn()
   const onOpenFullDetail = vi.fn((event: React.MouseEvent<HTMLElement>) => event.preventDefault())
@@ -101,11 +101,16 @@ it('renders DetailDrawer Plan B ultra-light 40px chrome, independent full-width 
       description="工程变更单快速预览"
       onPrev={onPrev}
       onNext={onNext}
+      position={{ current: 1, total: 10 }}
       footer={<Button size="sm">保存</Button>}
     >
       <input aria-label="评审意见" defaultValue="" />
     </DetailDrawer>,
   )
+
+  const overlay = document.querySelector('[data-slot="sheet-overlay"]') as HTMLElement
+  expect(overlay).toBeTruthy()
+  expect(overlay.classList.contains('sw-detail-drawer-overlay')).toBe(true)
 
   const drawer = document.querySelector('[data-slot="detail-drawer"]') as HTMLElement
   expect(drawer).toBeTruthy()
@@ -120,6 +125,13 @@ it('renders DetailDrawer Plan B ultra-light 40px chrome, independent full-width 
   expect(header.contains(title)).toBe(true)
   expect(chrome.querySelector('[data-slot="detail-drawer-code"]')?.textContent).toBe('ECO-2026-018')
   expect(chrome.querySelector('[data-slot="detail-drawer-status"]')?.textContent).toContain('评审中')
+
+  // Header step buttons (^ 1 / 10 v) are intentionally omitted by default
+  expect(chrome.querySelector('[data-slot="detail-drawer-steps"]')).toBeNull()
+  expect(chrome.querySelector('.sw-detail-drawer-steps')).toBeNull()
+  expect(chrome.textContent).not.toContain('1 / 10')
+  expect(screen.queryByRole('button', { name: '上一条' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '下一条' })).toBeNull()
 
   const fullDetailLink = chrome.querySelector('[data-slot="detail-drawer-full-link"]') as HTMLAnchorElement
   expect(fullDetailLink.tagName).toBe('A')
@@ -370,7 +382,6 @@ it('asks before leaving an unsaved record by key, button, link or helper, and ke
   await user.type(note(), '草稿 A')
   const leave: [string, () => Promise<unknown> | void, string][] = [
     ['arrow key', () => { screen.getByRole('button', { name: '关闭' }).focus(); return user.keyboard('{ArrowDown}') }, '放弃并切换'],
-    ['next button', () => press('下一条'), '放弃并切换'],
     ['full detail', () => press('完整详情'), '放弃并离开'],
     ['close button', () => press('关闭'), '放弃并关闭'],
     ['close helper', () => press('返回'), '放弃并关闭'],
@@ -398,7 +409,8 @@ it('switches only once confirmed and never hands the draft of one record to the 
   const save = vi.fn()
   render(<Records onSave={save} initial="A" />)
   await user.type(note(), '草稿 A')
-  await press('下一条')
+  screen.getByRole('button', { name: '关闭' }).focus()
+  await user.keyboard('{ArrowDown}')
   await press('放弃并切换')
   expect(title()).toBe('记录 B')
   expect(note().value).toBe('')
@@ -413,8 +425,8 @@ it('switches only once confirmed and never hands the draft of one record to the 
 it('keeps the record in place while it is being submitted', async () => {
   const user = userEvent.setup()
   render(<Records busy initial="B" />)
-  for (const name of ['上一条', '下一条', '关闭']) await press(name)
-  await user.keyboard('{ArrowDown}{Escape}')
+  await press('关闭')
+  await user.keyboard('{ArrowUp}{ArrowDown}{Escape}')
   expect(title()).toBe('记录 B')
   expect(discard()).toBeNull()
 })
@@ -424,27 +436,52 @@ it('ignores the helpers of a record that is no longer open', async () => {
   render(<RecordCollectionView items={['A', 'B']} getItemId={id => id} renderCard={(id, { onSelect }) => <button onClick={onSelect}>打开 {id}</button>}
     renderDetail={(id, { forceClose }) => { late[id] ??= forceClose; return <p>详情 {id}</p> }} />)
   await press('打开 A')
-  await press('下一条')
+  fireEvent.keyDown(window, { key: 'ArrowDown' })
   act(() => late.A!())
   expect(screen.getByText('详情 B')).toBeTruthy()
   act(() => late.B!())
   expect(screen.queryByText('详情 B')).toBeNull()
 })
 
-it('steps with counted header buttons that stop at either end', async () => {
+it('omits header step controls by default while arrow keys step and stop at either end, and enforces Plan A + A2 CSS contract', () => {
+  const css = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
+  const interactionCss = readFileSync(path.resolve(__dirname, '../src/interaction.css'), 'utf8')
+
+  // Plan A width tokens, floating desktop card, mobile flush fallback and 12% light / 28% dark veil
+  expect(css).toContain('--sw-drawer-width-sm: 520px;')
+  expect(css).toContain('--sw-drawer-width-md: 600px;')
+  expect(css).toContain('--sw-drawer-width-lg: 720px;')
+  expect(css).toContain('--sw-detail-drawer-backdrop: color-mix(in srgb, var(--sw-text) 12%, transparent);')
+  expect(css).toContain('--sw-detail-drawer-backdrop: hsl(0 0% 0% / 28%);')
+  expect(interactionCss).toContain('color-mix(in srgb, var(--sw-text) 12%, transparent)')
+  expect(css).toMatch(/@media\s*\(min-width:\s*768px\)\s*\{[\s\S]*\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*top:\s*10px;[^}]*right:\s*10px;[^}]*bottom:\s*10px;[^}]*left:\s*auto;[^}]*height:\s*auto;[^}]*border-radius:\s*12px;/s)
+  expect(css).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*inset:\s*0;[^}]*border-radius:\s*0;/s)
+
+  // 42px chrome, header rhythm, A2 pure-white body, 3x12px accent bar, indented hairline, muted property grid, sticky footer
+  expect(css).toMatch(/\.sw-detail-drawer-chrome\s*\{[^}]*height:\s*42px;[^}]*border-bottom:\s*1px solid color-mix\(in srgb, var\(--sw-border\) 65%, transparent\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-header\s*\{[^}]*padding:\s*12px 20px 13px;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-title\s*\{[^}]*font-size:\s*17px;[^}]*letter-spacing:\s*-0\.01em;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-description\s*\{[^}]*font-size:\s*12px;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s*\{[^}]*padding:\s*14px 20px 20px;[^}]*background:\s*var\(--sw-surface\);/s)
+  expect(css).toContain('border-top: 1px solid color-mix(in srgb, var(--sw-border) 65%, transparent);')
+  expect(css).toMatch(/::before\s*\{[^}]*width:\s*3px;[^}]*height:\s*12px;[^}]*border-radius:\s*2px;[^}]*background:\s*color-mix\(in srgb, var\(--sw-accent\) 78%, transparent\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s+:is\(\[data-slot="property-grid"\],\s*\.sw-prop-grid\)\s*\{[^}]*background:\s*var\(--sw-muted-surface\);[^}]*border-radius:\s*8px;[^}]*padding:\s*12px 14px;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-footer\s*\{[^}]*flex:\s*none;[^}]*padding:\s*10px 18px 12px;[^}]*border-top:\s*1px solid var\(--sw-border\);[^}]*background:\s*var\(--sw-surface\);/s)
+
   render(<Records initial="A" />)
   const drawer = screen.getByRole('dialog')
-  expect(drawer.textContent).toContain('1 / 3')
-  const previous = screen.getByRole('button', { name: '上一条' })
-  expect(previous.getAttribute('aria-disabled')).toBe('true')
-  await userEvent.click(previous)
+  expect(drawer.querySelector('[data-slot="detail-drawer-steps"]')).toBeNull()
+  expect(drawer.querySelector('.sw-detail-drawer-steps')).toBeNull()
+  expect(drawer.textContent).not.toContain('1 / 3')
+  expect(screen.queryByRole('button', { name: '上一条' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '下一条' })).toBeNull()
+
+  fireEvent.keyDown(window, { key: 'ArrowUp' })
   expect(title()).toBe('记录 A')
   for (const id of ['B', 'C', 'C']) {
-    await press('下一条')
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
     expect(title()).toBe(`记录 ${id}`)
   }
-  expect(drawer.textContent).toContain('3 / 3')
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: '下一条' }))
 })
 
 it('returns to the element that opened it each time, including the trigger of a menu', async () => {
