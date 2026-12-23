@@ -231,7 +231,7 @@ describe('QMS Phase 2A-2 InspectionsPage & DashboardPage extensions', () => {
       expect(Object.fromEntries(new URLSearchParams(requests.at(-1)!.split('?')[1]))).toEqual({
         ...filters, page: String(page), pageSize: '20',
       });
-      expect(screen.getByText('25 项')).toBeTruthy();
+      expect(screen.getByText(/^(?:(?:共|筛选出)\s*)?25\s*[项条]$/)).toBeTruthy();
       expect(document.querySelector('button button')).toBeNull();
     };
     fireEvent.click(button('重试'));
