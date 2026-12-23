@@ -49,6 +49,7 @@ const PlanningDomainContainer = deferPanel(() => import('./PlanningDomainContain
 const PreResearchWorkspace = deferPanel(() => import('./PlanningDomainContainer').then(m => m.PreResearchWorkspace));
 const ProductTreeView = deferPanel(() => import('./ProductTreeView').then(m => m.ProductTreeView));
 const ProjectsView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsView));
+const ProjectsWeeklyView = deferPanel(() => import('./ProjectsView').then(m => m.ProjectsWeeklyView));
 const TechTreeView = deferPanel(() => import('./TechTreeView').then(m => m.TechTreeView));
 
 export const mainPanels = {
@@ -74,6 +75,7 @@ export const mainPanels = {
   waist: PlanningDomainContainer,
   ptree: ProductTreeView,
   projects: ProjectsView,
+  weekly: ProjectsWeeklyView,
   ttree: TechTreeView,
 };
 
@@ -238,7 +240,7 @@ export function WorkbenchMainContent(props: WorkbenchMainContentProps) {
   // Direct links have no prior shell hover. Start the panel alongside its
   // snapshot so a cold entry does not wait for a second Suspense round trip.
   React.useLayoutEffect(() => {
-    if (nav === 'projects' || nav === 'flow' || nav === 'biz-overview') {
+    if (nav === 'projects' || nav === 'weekly' || nav === 'flow' || nav === 'biz-overview') {
       void mainPanels[nav].preload().catch(() => {});
     }
   }, [nav]);
@@ -439,6 +441,29 @@ function renderPanel(props: WorkbenchMainContentProps) {
       <Skeleton /><Skeleton /><Skeleton />
     </section>
   );
+
+  if (nav === 'weekly') {
+    if (!snapshot) return loading;
+    return (
+      <ProjectsWeeklyView
+        canWrite={props.canWrite}
+        onWeeklySaved={props.onWeeklySaved}
+        today={snapshot.today}
+        workflows={snapshot.workflows}
+        roadmap={snapshot.roadmap}
+        projects={snapshot.projects}
+        rmLevel={rmLevel}
+        ovTpl={ovTpl}
+        ovShowTest={ovShowTest}
+        listFilters={props.projectListFilters}
+        onListFiltersChange={props.onProjectListFiltersChange}
+        onChangeRmLevel={onChangeRmLevel}
+        onChangeOvTpl={onChangeOvTpl}
+        onChangeOvShowTest={onChangeOvShowTest}
+        onClickProjectRow={onClickProjectRow}
+      />
+    );
+  }
 
   if (nav === 'projects' || nav === 'flow') {
     if (!snapshot) return loading;

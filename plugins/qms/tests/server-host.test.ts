@@ -3,6 +3,7 @@ import type { ActionContext, ServerApplication } from '@nocobase/server';
 import { describe, expect, it, vi } from 'vitest';
 import PluginQmsWorkbench from '../src/server';
 import {
+  platformConfigRegistry,
   serverBlueprintRegistry,
   serverMcpRegistry,
   type McpToolActor,
@@ -27,6 +28,7 @@ async function loadHost() {
   const find = vi.fn(async ({ filter }: { filter: { userId: number | string } }) =>
     grants[filter.userId] ?? []);
   const db = {
+    sequelize: {},
     getCollection: () => undefined,
     collection: vi.fn(),
     getRepository: (name: string) => name === 'rolesUsers' ? { find } : undefined,
@@ -116,6 +118,76 @@ describe('QMS MCP coverage and lifecycle', () => {
     await plugin.afterDisable();
     expect(registry.listToolsForActor(actor)).toEqual([]);
     for (const name of names) expect(registry.resolveTool(name, actor).status).toBe('not_found');
+  });
+});
+
+describe('QMS platform settings', () => {
+  it('registers four validated settings once per load and removes them on disable', async () => {
+    const { plugin } = await loadHost();
+    const registry = platformConfigRegistry({ sequelize: plugin.db.sequelize! });
+    const cases: Record<string, { value: Record<string, number>; valid: object[]; invalid: object[] }> = {
+      rma_sla: {
+        value: { exSafetyHours: 4, batchFailureHours: 24, singleUnitHours: 72, generalHours: 168 },
+        valid: [{ exSafetyHours: 24 }, { generalHours: 2160 }],
+        invalid: [{ exSafetyHours: 25 }, { exSafetyHours: 0 }, { exSafetyHours: 1.5 }, { generalHours: 2161 },
+          { generalHours: 71 }, { generalHours: '168' }, { extra: 1 }],
+      },
+      scar_verification: {
+        value: { targetPassLots: 3 },
+        valid: [{ targetPassLots: 1 }, { targetPassLots: 20 }],
+        invalid: [{ targetPassLots: 0 }, { targetPassLots: 21 }, { targetPassLots: 2.5 }, { extra: 1 }],
+      },
+      supplier_scorecard: {
+        value: { lotPassWeight: 0.5, dppmWeight: 0.3, scarTimelyWeight: 0.2, dppmScale: 200,
+          minSampleLots: 3, gradeAMin: 95, gradeBMin: 88, gradeCMin: 75 },
+        valid: [{ lotPassWeight: 1, dppmWeight: 0, scarTimelyWeight: 0 }, { lotPassWeight: 0.5000005 },
+          { gradeAMin: 100, gradeCMin: 0 }],
+        invalid: [{ lotPassWeight: 0.6 }, { lotPassWeight: 0.8, dppmWeight: 0.3, scarTimelyWeight: -0.1 },
+          { dppmScale: 0 }, { minSampleLots: 0 }, { gradeAMin: 101 }, { gradeAMin: 88 }, { gradeCMin: 88 },
+          { gradeCMin: -1 }, { extra: 1 }],
+      },
+      inspection_rules: {
+        value: { tightenWindowLots: 5, tightenFailThreshold: 2, reduceConsecutivePassLots: 10,
+          minConfidenceLots: 5, docReviewAlertDays: 30, defaultDocReviewCycleDays: 365 },
+        valid: [{ tightenFailThreshold: 5 }, { docReviewAlertDays: 1 }],
+        invalid: [{ tightenFailThreshold: 6 }, { tightenFailThreshold: 0 }, { reduceConsecutivePassLots: 0 },
+          { minConfidenceLots: 0.5 }, { docReviewAlertDays: 0 }, { defaultDocReviewCycleDays: 36501 }, { extra: 1 }],
+      },
+    };
+
+    await plugin.load();
+    expect(registry.list('qms').map(entry => entry.module).sort()).toEqual(Object.keys(cases).sort());
+    for (const [module, { value, valid, invalid }] of Object.entries(cases)) {
+      const entry = registry.get('qms', module)!;
+      expect(entry.defaultValue).toEqual(value);
+      expect(entry.editableRoles).toEqual(['root', 'admin', 'qms_admin']);
+      expect([...entry.readRoles].sort()).toEqual(['root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_qe', 'qms_sqe',
+        'qms_doc_ctrl', 'qms_viewer', 'qms_engineer', 'qms_auditor'].sort());
+      for (const change of [{}, ...valid]) expect(entry.validate({ ...value, ...change }), JSON.stringify(change)).toBe(true);
+      for (const change of invalid) expect(entry.validate({ ...value, ...change }), JSON.stringify(change)).toBe(false);
+      for (const other of [null, [], 'x', {}]) expect(entry.validate(other)).toBe(false);
+    }
+
+    await plugin.afterDisable();
+    expect(registry.list('qms')).toEqual([]);
+    expect(registry.list('platform')).toHaveLength(3);
+    await plugin.load();
+    expect(registry.list('qms')).toHaveLength(4);
+  });
+
+  it('serves runtime settings to every QMS reader and falls back when the database is unavailable', async () => {
+    const { run } = await loadHost();
+    expect(await run(null, undefined, 'runtimeSettings')).toMatchObject({ status: 401 });
+    expect(await run(3, 'root', 'runtimeSettings')).toMatchObject({ role: 'member', status: 403 });
+    for (const id of [1, 2]) {
+      expect(await run(id, undefined, 'runtimeSettings')).toMatchObject({
+        status: 200,
+        body: {
+          rmaSla: { exSafetyHours: 4 }, scarVerification: { targetPassLots: 3 },
+          versions: { productLines: 0, rmaSla: 0, scarVerification: 0, inspectionRules: 0 },
+        },
+      });
+    }
   });
 });
 

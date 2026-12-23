@@ -61,9 +61,9 @@ afterEach(() => {
 });
 
 describe('Product Workbench navigation, governance and IPD modules', () => {
-  it('resolves all 22 sidebar prefetch paths to their shell destinations', () => {
+  it('resolves all 23 sidebar prefetch paths to their shell destinations', () => {
     const items = NAV_GROUPS.flatMap(group => group.items);
-    expect(items).toHaveLength(22);
+    expect(items).toHaveLength(23);
     expect(items.map(resolveNavItemPath)).toEqual(
       RD_SHELL_DOMAIN.menus.flatMap(group => group.children.map(child => child.path)),
     );
@@ -110,6 +110,7 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
     ]);
     expect(devMenu!.children.map((c) => [c.key, c.label, c.path])).toEqual([
       ['projects', '项目清单', '/plm/ipd/projects'],
+      ['weekly', '项目周会', '/plm/ipd/weekly'],
       ['tasks', '研发任务', '/plm/ipd/tasks'],
       ['risks', '项目风险', '/plm/ipd/risks'],
       ['issues', '问题缺陷', '/plm/ipd/issues'],

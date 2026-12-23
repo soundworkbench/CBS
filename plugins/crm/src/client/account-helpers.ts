@@ -1,0 +1,465 @@
+import type { HierarchyTreeNode, TimelineItem } from '@soundworkbench/workbench-kit';
+import type {
+  AccountGrade,
+  AccountStatus,
+  CollaborationLevel,
+  ContactDecision,
+  OwnershipType,
+  PartnerKind,
+} from '../shared/account-domain';
+import { CONTACT_DECISIONS } from '../shared/account-domain';
+import type {
+  AccountDetailResponse,
+  AccountIsolationKind,
+  AccountPoolLock,
+  AccountRecord,
+  AccountTreeLeaf,
+  AccountTreeNode,
+  AccountTreeRoot,
+  ContactRecord,
+} from './api';
+import { formatDateTime, formatProductLineLabel, formatShortDate, type PillTone } from './lead-helpers';
+
+export const ACCOUNT_GRADE_TONES: Record<AccountGrade, PillTone> = {
+  A: 'danger',
+  B: 'warn',
+  C: 'info',
+  D: 'neutral',
+};
+
+export const ACCOUNT_STATUS_LABELS: Record<AccountStatus, string> = {
+  active: '合作中',
+  inactive: '已停用',
+  merged: '已合并',
+};
+
+export const ACCOUNT_STATUS_TONES: Record<AccountStatus, PillTone> = {
+  active: 'ok',
+  inactive: 'quiet',
+  merged: 'neutral',
+};
+
+export const OWNERSHIP_LABELS: Record<OwnershipType, string> = {
+  wholly_owned: '全资子公司',
+  joint_venture: '合资主体',
+  independent: '独立法人',
+  university_research: '高校科研',
+};
+
+export const ISOLATION_LABELS: Record<Exclude<AccountIsolationKind, null>, string> = {
+  joint_venture: '合资隔离',
+  university_research: '高校隔离',
+  manual: '独立实体隔离',
+};
+
+export const COLLABORATION_LABELS: Record<CollaborationLevel, string> = {
+  readonly: '只读协作',
+  collaborate: '共同跟进',
+};
+
+export const PARTNER_KIND_LABELS: Record<PartnerKind, string> = {
+  integrator: '系统集成商',
+  distributor: '渠道代理商',
+};
+
+export const POOL_LOCK_LABELS: Record<AccountPoolLock, string> = {
+  RECENT_DEAL: '近2年成交保护',
+  OVERSEAS_DEAL: '海外成交保护',
+};
+
+export const MERGE_BLOCKER_LABELS: Record<string, string> = {
+  ERP_CODE_MISMATCH: 'ERP 伙伴编码不一致',
+  CREDIT_CODE_MISMATCH: '统一信用代码不一致',
+  ENTITY_ISOLATED: '存在实体隔离限制',
+  LEGAL_ENTITY_MISMATCH: '法人主体名称不一致',
+  NO_EQUITY_RELATION: '非同集团全资主体',
+  SCOPE_MISMATCH: '区域或产线范围不一致',
+  SOURCE_IS_GROUP: '源客户为集团节点，不可合并',
+  CONTACT_PHONE_CONFLICT: '存在相同手机号联系人冲突',
+};
+
+export const DEDUP_FIELD_LABELS: Record<string, string> = {
+  name: '客户名称',
+  creditCode: '统一信用代码',
+  erpBpCode: 'ERP 编码',
+  phone: '联系人手机号',
+};
+
+export function formatCurrencyAmount(amount: number | null | undefined): string {
+  const num = Number(amount ?? 0);
+  if (!Number.isFinite(num) || num <= 0) return '¥0';
+  if (num >= 10_000) {
+    const wan = num / 10_000;
+    const text = Number.isInteger(wan) ? String(wan) : wan.toFixed(1).replace(/\.0$/, '');
+    return `¥${text} 万`;
+  }
+  return `¥${Math.round(num).toLocaleString('zh-CN')}`;
+}
+
+export function formatAccountOwner(account: Pick<AccountRecord, 'ownerId' | 'ownerName'>): string {
+  if (account.ownerName && account.ownerName.trim()) return account.ownerName.trim();
+  return `负责人 #${account.ownerId}`;
+}
+
+export function formatPoolProtection(account: Pick<AccountRecord, 'erpSummary'>): string {
+  if (!account.erpSummary.poolLocks.length) return '可回流公海';
+  return account.erpSummary.poolLocks.map(lock => POOL_LOCK_LABELS[lock] ?? lock).join(' · ');
+}
+
+export function buildAccountAiSummary(account: AccountRecord, contactCount?: number): string {
+  const dealText =
+    account.erpSummary.historicalDealAmount > 0
+      ? `历史累计成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}`
+      : '尚无历史实账成交';
+  const activeText =
+    account.erpSummary.activeDealCount > 0
+      ? `当前在途商机 ${account.erpSummary.activeDealCount} 笔`
+      : '暂无在途商机';
+  const followText = account.lastFollowAt
+    ? `末次跟进 ${formatShortDate(account.lastFollowAt)}`
+    : '近期尚未记录跟进';
+  const contactText = typeof contactCount === 'number' ? `，已登记联系人 ${contactCount} 位` : '';
+  const protectionText = account.erpSummary.poolLocks.length
+    ? `；${formatPoolProtection(account)}。`
+    : '；建议保持定期拜访与关键人维护，避免超期流入公海。';
+  return `${account.grade} 级${OWNERSHIP_LABELS[account.ownershipType]}（${formatProductLineLabel(account.productLine)}），${dealText}，${activeText}，${followText}${contactText}${protectionText}`;
+}
+
+export interface ParsedContactCard {
+  name: string;
+  title: string;
+  decisionRole: ContactDecision;
+  phone: string;
+  email: string;
+  imHandle: string;
+}
+
+const ROLE_HINTS: Array<{ keyword: RegExp; role: ContactDecision }> = [
+  { keyword: /总裁|总经理|副总|总监|CEO|VP|董事长|院长|主任/, role: '决策人' },
+  { keyword: /技术|研发|工程|架构|测试|工艺|声学/, role: '技术评估' },
+  { keyword: /采购|商务|供应|招标|买手/, role: '商务采购' },
+  { keyword: /财务|会计|出纳|结算|付款/, role: '财务付款' },
+];
+
+export function parseContactCardText(raw: string): ParsedContactCard {
+  const text = raw.normalize('NFKC').trim();
+  const phoneMatch = text.match(/(?:\+?86[-\s]?)?(1[3-9]\d[\s-]?\d{4}[\s-]?\d{4})/);
+  const phone = phoneMatch ? phoneMatch[1].replace(/[\s-]/g, '') : '';
+  const emailMatch = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
+  const email = emailMatch ? emailMatch[0].toLowerCase() : '';
+  const wxMatch = text.match(/(?:微信|WeChat|WX|wx)[:：\s]*([A-Za-z0-9_.@-]{2,64})/);
+  const imHandle = wxMatch ? wxMatch[1] : '';
+
+  const lines = text
+    .split(/[\r\n,，;；|]+/)
+    .map(part => part.trim())
+    .filter(Boolean);
+
+  let name = '';
+  let title = '';
+  for (const line of lines) {
+    const cleaned = line
+      .replace(/^(?:姓名|联系人|Name)[:：\s]*/i, '')
+      .replace(/^(?:职位|头衔|Title)[:：\s]*/i, '')
+      .trim();
+    if (!cleaned) continue;
+    if (/^(?:手机|电话|Tel|Phone|邮箱|Email|微信|WeChat|WX)/i.test(line)) continue;
+    if (email && cleaned.includes(email)) continue;
+    if (phone && cleaned.replace(/[\s-]/g, '').includes(phone)) continue;
+    if (/^(?:职位|头衔|Title)[:：\s]/i.test(line)) {
+      if (!title) title = cleaned;
+      continue;
+    }
+    if (!name && cleaned.length <= 20) {
+      const pair = cleaned.split(/\s+/);
+      if (pair.length >= 2 && pair[0].length <= 6) {
+        name = pair[0];
+        if (!title) title = pair.slice(1).join(' ');
+      } else {
+        name = cleaned;
+      }
+    } else if (!title && cleaned.length <= 40) {
+      title = cleaned;
+    }
+  }
+
+  let decisionRole: ContactDecision = '日常对接';
+  for (const hint of ROLE_HINTS) {
+    if (hint.keyword.test(title || text)) {
+      decisionRole = hint.role;
+      break;
+    }
+  }
+  if (!CONTACT_DECISIONS.includes(decisionRole)) {
+    decisionRole = '日常对接';
+  }
+
+  return { name, title, decisionRole, phone, email, imHandle };
+}
+
+export interface AccountTreeRowData {
+  level: 'group' | 'bg' | 'bu' | 'legal_entity';
+  levelLabel: string;
+  accountId: string | null;
+  accountCode: string | null;
+  name: string;
+  grade: AccountGrade | null;
+  status: AccountStatus | null;
+  ownershipType: OwnershipType | null;
+  isolation: AccountIsolationKind;
+  signable: boolean;
+  isGroup: boolean;
+  masked: boolean;
+  ownerId: string | null;
+}
+
+const TREE_LEVEL_LABELS: Record<AccountTreeRowData['level'], string> = {
+  group: '集团',
+  bg: 'BG 事业群',
+  bu: 'BU 业务单元',
+  legal_entity: '签约法人',
+};
+
+function makeLeafTreeNode(leaf: AccountTreeLeaf, keyPrefix: string): HierarchyTreeNode<AccountTreeRowData> {
+  return {
+    id: `${keyPrefix}:account:${leaf.id}`,
+    title: leaf.name,
+    data: {
+      level: 'legal_entity',
+      levelLabel: TREE_LEVEL_LABELS.legal_entity,
+      accountId: leaf.id,
+      accountCode: leaf.accountCode,
+      name: leaf.name,
+      grade: leaf.grade,
+      status: leaf.status,
+      ownershipType: leaf.ownershipType,
+      isolation: leaf.isolation,
+      signable: leaf.signable,
+      isGroup: false,
+      masked: false,
+      ownerId: leaf.ownerId,
+    },
+  };
+}
+
+function collectLeaves(node: AccountTreeNode): AccountTreeLeaf[] {
+  return [...node.accounts, ...node.children.flatMap(collectLeaves)];
+}
+
+/**
+ * Normalizes backend tree roots into a 4-tier visual hierarchy:
+ * 集团 → BG → BU → 签约法人 (preserving standalone legal entities cleanly).
+ */
+export function buildHierarchyTreeNodes(roots: readonly AccountTreeRoot[]): HierarchyTreeNode<AccountTreeRowData>[] {
+  return roots.map((root, rootIdx) => {
+    const rootKey = root.id ? `root:${root.id}` : `masked:${rootIdx}`;
+    const primaryLeaf = root.accounts[0] ?? null;
+    const isGroup = root.level === 'group' || root.children.length > 0;
+
+    // Collect descendant legal entities and organize under BG -> BU -> 签约法人
+    const bgMap = new Map<string, Map<string, AccountTreeLeaf[]>>();
+    const directLeaves: AccountTreeLeaf[] = [];
+
+    for (const child of root.children) {
+      if (child.level === 'legal_entity') {
+        const bgNodes = child.children.filter(item => item.level === 'bg');
+        if (!bgNodes.length) {
+          directLeaves.push(...child.accounts);
+        } else {
+          for (const bg of bgNodes) {
+            const bgName = bg.name || '未分 BG';
+            let buMap = bgMap.get(bgName);
+            if (!buMap) {
+              buMap = new Map();
+              bgMap.set(bgName, buMap);
+            }
+            const buNodes = bg.children.filter(item => item.level === 'bu');
+            if (!buNodes.length) {
+              const bucket = buMap.get('') ?? [];
+              bucket.push(...bg.accounts);
+              buMap.set('', bucket);
+            } else {
+              for (const bu of buNodes) {
+                const buName = bu.name || '未分 BU';
+                const bucket = buMap.get(buName) ?? [];
+                bucket.push(...bu.accounts);
+                buMap.set(buName, bucket);
+              }
+            }
+          }
+          if (child.accounts.length) directLeaves.push(...child.accounts);
+        }
+      } else {
+        directLeaves.push(...collectLeaves(child));
+      }
+    }
+
+    const childNodes: HierarchyTreeNode<AccountTreeRowData>[] = [];
+
+    for (const [bgName, buMap] of bgMap.entries()) {
+      const bgChildren: HierarchyTreeNode<AccountTreeRowData>[] = [];
+      for (const [buName, leaves] of buMap.entries()) {
+        if (buName) {
+          bgChildren.push({
+            id: `${rootKey}:bg:${bgName}:bu:${buName}`,
+            title: buName,
+            data: {
+              level: 'bu',
+              levelLabel: TREE_LEVEL_LABELS.bu,
+              accountId: null,
+              accountCode: null,
+              name: buName,
+              grade: null,
+              status: null,
+              ownershipType: null,
+              isolation: null,
+              signable: false,
+              isGroup: false,
+              masked: false,
+              ownerId: null,
+            },
+            children: leaves.map(leaf => makeLeafTreeNode(leaf, `${rootKey}:bg:${bgName}:bu:${buName}`)),
+          });
+        } else {
+          bgChildren.push(...leaves.map(leaf => makeLeafTreeNode(leaf, `${rootKey}:bg:${bgName}`)));
+        }
+      }
+
+      childNodes.push({
+        id: `${rootKey}:bg:${bgName}`,
+        title: bgName,
+        data: {
+          level: 'bg',
+          levelLabel: TREE_LEVEL_LABELS.bg,
+          accountId: null,
+          accountCode: null,
+          name: bgName,
+          grade: null,
+          status: null,
+          ownershipType: null,
+          isolation: null,
+          signable: false,
+          isGroup: false,
+          masked: false,
+          ownerId: null,
+        },
+        children: bgChildren,
+      });
+    }
+
+    for (const leaf of directLeaves) {
+      childNodes.push(makeLeafTreeNode(leaf, rootKey));
+    }
+
+    const rootTitle = root.masked ? '跨区集团（已脱敏）' : (root.name ?? primaryLeaf?.name ?? '未命名主体');
+    return {
+      id: rootKey,
+      title: rootTitle,
+      data: {
+        level: isGroup ? 'group' : 'legal_entity',
+        levelLabel: isGroup ? TREE_LEVEL_LABELS.group : TREE_LEVEL_LABELS.legal_entity,
+        accountId: root.masked ? null : (root.id ?? primaryLeaf?.id ?? null),
+        accountCode: primaryLeaf?.accountCode ?? null,
+        name: rootTitle,
+        grade: primaryLeaf?.grade ?? null,
+        status: primaryLeaf?.status ?? null,
+        ownershipType: primaryLeaf?.ownershipType ?? null,
+        isolation: primaryLeaf?.isolation ?? null,
+        signable: root.signable,
+        isGroup,
+        masked: root.masked,
+        ownerId: primaryLeaf?.ownerId ?? null,
+      },
+      ...(childNodes.length ? { children: childNodes } : {}),
+    };
+  });
+}
+
+export interface AccountTimelineEntry extends TimelineItem {
+  category: 'follow' | 'deal' | 'relation';
+  fullText: string;
+}
+
+export function buildAccountTimeline(
+  account: AccountRecord,
+  detail: AccountDetailResponse | null,
+  contacts: readonly ContactRecord[],
+): AccountTimelineEntry[] {
+  const entries: AccountTimelineEntry[] = [];
+
+  if (account.lastFollowAt) {
+    const text = `完成客户主档周期回访与关键需求核对，当前归属${formatProductLineLabel(account.productLine)}，在途商机 ${account.erpSummary.activeDealCount} 笔；同步确认后续交付窗口、商务评审节奏以及关键决策人的关注重点，确保跟进不断档。`;
+    entries.push({
+      id: `follow-${account.id}`,
+      category: 'follow',
+      status: 'comment',
+      actor: formatAccountOwner(account),
+      role: '客户跟进',
+      time: formatDateTime(account.lastFollowAt),
+      dateTime: account.lastFollowAt,
+      detail: text,
+      fullText: text,
+    });
+  }
+
+  if (account.erpSummary.lastDealAt || account.erpSummary.historicalDealAmount > 0) {
+    const dealTime = account.erpSummary.lastDealAt ?? account.updatedAt;
+    const text = `ERP 实账同步：累计历史成交 ${formatCurrencyAmount(account.erpSummary.historicalDealAmount)}，当前在途商机 ${account.erpSummary.activeDealCount} 笔${account.erpSummary.hasOverseasDeal ? '（含海外成交保护）' : ''}。`;
+    entries.push({
+      id: `deal-${account.id}`,
+      category: 'deal',
+      status: 'approved',
+      actor: 'ERP 实账引擎',
+      role: '成交实账',
+      time: formatDateTime(dealTime),
+      dateTime: dealTime,
+      detail: text,
+      fullText: text,
+    });
+  }
+
+  for (const contact of contacts.slice(0, 5)) {
+    const text = `${contact.isDeparted ? '标记离职联系人' : '维护联系人'} ${contact.name}（${contact.decisionRole}${contact.title ? ` · ${contact.title}` : ''}）`;
+    entries.push({
+      id: `contact-${contact.id}`,
+      category: 'relation',
+      status: contact.isDeparted ? 'pending' : 'info',
+      actor: `成员 #${contact.createdBy}`,
+      role: '联系人变更',
+      time: formatDateTime(contact.updatedAt),
+      dateTime: contact.updatedAt,
+      detail: text,
+      fullText: text,
+    });
+  }
+
+  if (detail?.collaborators.length) {
+    const text = `当前协作团队共 ${detail.collaborators.length} 位成员参与联合跟进。`;
+    entries.push({
+      id: `collab-${account.id}`,
+      category: 'relation',
+      status: 'info',
+      actor: formatAccountOwner(account),
+      role: '协作授权',
+      time: formatDateTime(account.updatedAt),
+      dateTime: account.updatedAt,
+      detail: text,
+      fullText: text,
+    });
+  }
+
+  const createdText = `建档客户主体「${account.legalEntityName}」（${OWNERSHIP_LABELS[account.ownershipType]}），分配编号 ${account.accountCode}。`;
+  entries.push({
+    id: `created-${account.id}`,
+    category: 'relation',
+    status: 'info',
+    actor: `成员 #${account.createdBy}`,
+    role: '客户建档',
+    time: formatDateTime(account.createdAt),
+    dateTime: account.createdAt,
+    detail: createdText,
+    fullText: createdText,
+  });
+
+  return entries.sort((a, b) => Date.parse(b.dateTime ?? '') - Date.parse(a.dateTime ?? ''));
+}

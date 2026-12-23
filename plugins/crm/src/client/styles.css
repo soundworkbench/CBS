@@ -499,3 +499,149 @@
   color: var(--muted-foreground, var(--sw-muted-text));
   background: var(--sw-muted-surface, var(--muted));
 }
+
+.sw-crm-name-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--foreground, var(--sw-text));
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sw-crm-name-link:hover {
+  text-decoration: underline;
+}
+
+.sw-crm-summary-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sw-crm-metric-tile {
+  border: 1px solid var(--sw-border, var(--border));
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--background, var(--sw-surface));
+}
+
+.sw-crm-metric-text {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sw-crm-contact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sw-crm-contact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--sw-border, var(--border));
+  border-radius: 6px;
+  background: var(--background, var(--sw-surface));
+}
+
+.sw-crm-contact-card[data-departed="true"] {
+  opacity: 0.65;
+  background: var(--sw-muted-surface, var(--muted));
+}
+
+.sw-crm-contact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sw-crm-contact-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.sw-crm-contact-meta dt {
+  font-size: 12px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-crm-contact-meta dd {
+  margin: 0;
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.sw-crm-contact-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sw-border, var(--border));
+}
+
+.sw-crm-collab-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sw-crm-collab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--sw-border, var(--border));
+}
+
+.sw-crm-merge-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sw-border, var(--border));
+}
+
+.sw-crm-field-grow {
+  flex: 1 1 200px;
+}
+
+.sw-crm-full-detail-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.sw-crm-timeline-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.sw-crm-timeline-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sw-crm-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

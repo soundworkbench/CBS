@@ -10,9 +10,7 @@ import {
   type CollectionViewPreset,
   type CollectionViewProps,
 } from '@soundworkbench/workbench-kit';
-import {
-  Button, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger,
-} from '@soundworkbench/workbench-kit/patterns';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
 import type { RdProject, RoadmapItem, WorkflowData } from '../../shared/types';
 import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
@@ -21,11 +19,6 @@ import {
   flowStages, listStages, phase, projectFlow, projectFlows, projectRows,
   type OpenProject, type ProjectFlow, type ProjectRow, type ProjectTab,
 } from './projectModel';
-import { deferPanel } from '../deferPanel';
-
-const loadProjectGantt = () => import('./ProjectGantt').then(m => m.ProjectGantt);
-const ProjectGantt = deferPanel(loadProjectGantt);
-const views = { list: '列表', gantt: '甘特图', board: '看板', weekly: '周会看板' };
 
 export interface ProjectsListFilterState {
   flow?: ProjectFlow;
@@ -55,25 +48,22 @@ export const DEFAULT_PROJECTS_LIST_FILTERS: ProjectsListFilterState = {
   savedId: null,
 };
 
-interface ProjectsViewProps {
+interface ProjectsBaseProps {
   today?: string;
   canWrite?: boolean;
   onWeeklySaved?: () => void;
   roadmap: RoadmapItem[];
   projects: RdProject[];
   workflows?: Record<string, WorkflowData>;
-  projTab: ProjectTab;
   rmLevel: 'ALL' | '公司级';
   ovTpl: 'PDP' | 'ALL';
   ovShowTest: boolean;
   listFilters?: ProjectsListFilterState;
   onListFiltersChange?: (next: ProjectsListFilterState) => void;
-  onChangeProjTab: (tab: ProjectTab) => void;
   onChangeRmLevel: (level: 'ALL' | '公司级') => void;
   onChangeOvTpl: (tpl: 'PDP' | 'ALL') => void;
   onChangeOvShowTest: (show: boolean) => void;
   onClickProjectRow: OpenProject;
-  onOpenCreateProject?: () => void;
   loading?: boolean;
   loadingMessage?: string;
   error?: React.ReactNode;
@@ -85,6 +75,14 @@ interface ProjectsViewProps {
   renderProjectDetail?: CollectionViewProps<ProjectRow>['renderDetail'];
   getProjectDetailProps?: CollectionViewProps<ProjectRow>['getDetailProps'];
 }
+
+export interface ProjectsViewProps extends ProjectsBaseProps {
+  projTab: ProjectTab;
+  onChangeProjTab: (tab: ProjectTab) => void;
+  onOpenCreateProject?: () => void;
+}
+
+export type ProjectsWeeklyViewProps = ProjectsBaseProps;
 
 const PROJECT_CATEGORIES = ['进行中', '维护中', '已结项', '已暂停'] as const;
 
@@ -132,20 +130,17 @@ function compareProjectRows(
   }
 }
 
-export function ProjectsView({
-  canWrite, onWeeklySaved, projects, roadmap, workflows, projTab, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
-  onChangeProjTab, onChangeRmLevel, onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open, onOpenCreateProject, today,
-  loading = false, loadingMessage, error, onRetry, totalCount, pageSize,
-  activeProjectId, onActiveProjectIdChange, renderProjectDetail, getProjectDetailProps,
-}: ProjectsViewProps) {
+function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
+  const {
+    projects, roadmap, workflows, rmLevel, ovTpl, ovShowTest, listFilters, onListFiltersChange,
+    onChangeRmLevel, onChangeOvTpl, onChangeOvShowTest, onClickProjectRow: open,
+    loading = false, error, totalCount, pageSize,
+    activeProjectId, onActiveProjectIdChange, renderProjectDetail, getProjectDetailProps,
+  } = props;
   const [localFilters, setLocalFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
   const [localActiveId, setLocalActiveId] = useState<string | null>(null);
   const [activeViewId, setActiveViewId] = useState<string>('all');
-  useEffect(() => {
-    if (projTab === 'gantt') {
-      void loadProjectGantt();
-    }
-  }, [projTab]);
+
   const currentFilters = listFilters ?? localFilters;
   const latestFiltersRef = useRef(currentFilters);
   latestFiltersRef.current = currentFilters;
@@ -168,7 +163,6 @@ export function ProjectsView({
     open(...args);
   };
 
-  const list = projTab === 'list';
   const flow = currentFilters.flow ?? '全部';
   const { query, lines, status } = currentFilters;
   const categories = currentFilters.categories ?? [];
@@ -183,10 +177,9 @@ export function ProjectsView({
       if (currentFilters.selected?.size) patchFilters({ selected: new Set() });
     }
   }, [extFilterSig]);
-  const { visibility, level = 1, quarter = false, expansion = {} } = currentFilters;
-  const locate = useRef<() => void>();
+  const { visibility } = currentFilters;
   const all = useMemo(() => projectRows(projects, roadmap, workflows ?? {}), [projects, roadmap, workflows]);
-  const stages = flow !== '全部' ? flowStages(flow) : list ? flowStages(flow) : listStages(all);
+  const stages = flow !== '全部' ? flowStages(flow) : isListMode ? flowStages(flow) : listStages(all);
   const stageOrder = useMemo(() => new Map(stages.map((s, index) => [s.key, index])), [stages]);
   const selectedStage = currentFilters.stage
     ? stages.find(s => phase(s.label) === phase(currentFilters.stage)) : undefined;
@@ -370,132 +363,197 @@ export function ProjectsView({
   };
   const displayTotal = totalCount ?? sortedVisible.length;
 
-  const ganttActions = projTab === 'gantt' ? (
-    <>
-      <div role="group" aria-label="展开层级">{['L1 项目', 'L2 阶段', 'L3 明细'].map((label, i) =>
-        <Button variant="ghost" key={label} size="sm" aria-pressed={level === i + 1 && !Object.keys(expansion).length}
-          onClick={() => patchFilters({ level: i + 1, expansion: {} })}>{label}</Button>)}</div>
-      <div role="group" aria-label="时间轴缩放">{['月', '季'].map((label, i) =>
-        <Button variant="ghost" key={label} size="sm" aria-pressed={quarter === !!i}
-          onClick={() => patchFilters({ quarter: !!i })}>{label}</Button>)}</div>
-      <Button size="sm" variant="outline" onClick={() => locate.current?.()}>今天</Button>
-    </>
-  ) : undefined;
+  return {
+    all,
+    stages,
+    query,
+    setQuery,
+    sort,
+    setSort,
+    currentFilters,
+    patchFilters,
+    safeOpen,
+    hasError,
+    hasDetailDrawer,
+    activeId,
+    setActiveId,
+    activeViewId,
+    setActiveViewId,
+    sortedVisible,
+    rows,
+    pagination,
+    filterKey,
+    collectionViews,
+    collectionFilters,
+    collectionFilterValues,
+    handleCollectionFiltersChange,
+    sortOptions,
+    allColumns,
+    orderedColumns,
+    visibleColumnKeys,
+    handleVisibleColumnsChange,
+    displayTotal,
+  };
+}
 
-  const collectionContent = (
-    <CollectionView<ProjectRow>
-      label="项目"
-      manual
-      items={list ? rows : sortedVisible}
-      totalCount={list ? displayTotal : sortedVisible.length}
-      getItemId={row => row.project.id}
-      views={collectionViews}
-      defaultViewId={activeViewId}
-      onViewChange={view => setActiveViewId(view.id)}
-      searchPlaceholder="项目名称、编号或负责人"
-      search={query}
-      onSearchChange={setQuery}
-      filters={collectionFilters}
-      filterValues={collectionFilterValues}
-      onFilterValuesChange={handleCollectionFiltersChange}
-      sortOptions={sortOptions}
-      sort={sort}
-      onSortChange={setSort}
-      columns={list ? allColumns : undefined}
-      visibleColumns={list ? visibleColumnKeys : undefined}
-      onVisibleColumnsChange={list ? handleVisibleColumnsChange : undefined}
-      loading={loading}
-      loadingMessage={loadingMessage}
-      error={error}
-      onRetry={onRetry}
-      emptyTitle="当前筛选条件下暂无项目"
-      activeId={hasDetailDrawer ? activeId : undefined}
-      onActiveIdChange={hasDetailDrawer ? setActiveId : undefined}
-      renderDetail={renderProjectDetail
-        ? ((row, helpers) => <React.Fragment key={row.project.id}>{renderProjectDetail(row, helpers)}</React.Fragment>)
-        : undefined}
-      getDetailProps={getProjectDetailProps}
-      actions={ganttActions}
-      renderers={{
-        list: pageRows => {
-          if (projTab === 'gantt') {
-            return (
-              <ProjectGantt
-                rows={sortedVisible}
-                today={today}
-                level={level}
-                quarter={quarter}
-                open={safeOpen}
-                expansion={expansion}
-                setExpansion={next => patchFilters({ expansion: next })}
-                locate={locate}
-              />
-            );
-          }
-          if (projTab === 'weekly') {
-            return (
-              <WeeklyBoard
-                rows={sortedVisible}
-                filterKey={filterKey}
-                open={safeOpen}
-                canWrite={canWrite}
-                refresh={onWeeklySaved}
-              />
-            );
-          }
-          if (projTab === 'board') {
-            return (
-              <div className="rm-board" role="region" aria-label="阶段看板" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(11rem, 1fr))` }}>
-                {stages.map(s => {
-                  const cards = sortedVisible.filter(row => row.stageKey === s.key);
-                  return <section key={s.key} aria-label={s.label}><h3>{s.label} · {cards.length}</h3>
-                    {cards.map(({ project: p, owner, delay, end }) => <Button variant="outline" key={p.id}
-                      className="rm-card bg-card" onClick={() => safeOpen(p)}>
-                      <strong>{p.n}</strong><span>{p.ln} · {p.rt}%</span><span>负责人 {owner}</span>
-                      <span>{end || '待排期'}</span>{delay > 0 && <StatusPill tone="danger">延期 {delay} 天</StatusPill>}
-                    </Button>)}
-                  </section>;
-                })}
-              </div>
-            );
-          }
-          return (
+export function ProjectsView(props: ProjectsViewProps) {
+  const {
+    projTab, onChangeProjTab, onOpenCreateProject,
+    loading = false, loadingMessage, error, onRetry,
+    renderProjectDetail, getProjectDetailProps,
+  } = props;
+  const displayMode: 'list' | 'board' = projTab === 'board' ? 'board' : 'list';
+  const isList = displayMode === 'list';
+  const state = useProjectsCollection(props, isList);
+
+  const handleActiveIdChange = (nextId: string | null) => {
+    if (state.hasDetailDrawer) state.setActiveId(nextId);
+    if (nextId) {
+      const matched = state.sortedVisible.find(row => row.project.id === nextId)
+        ?? state.all.find(row => row.project.id === nextId);
+      if (matched) state.safeOpen(matched.project);
+    }
+  };
+
+  return (
+    <>
+      <StandaloneHeading
+        title="项目清单"
+        actions={onOpenCreateProject && (
+          <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>
+            + 新建项目
+          </Button>
+        )}
+      />
+      <CollectionView<ProjectRow>
+        label="项目"
+        manual
+        items={isList ? state.rows : state.sortedVisible}
+        totalCount={isList ? state.displayTotal : state.sortedVisible.length}
+        getItemId={row => row.project.id}
+        views={state.collectionViews}
+        defaultViewId={state.activeViewId}
+        onViewChange={view => state.setActiveViewId(view.id)}
+        modes={['list', 'board']}
+        displayMode={displayMode}
+        onDisplayModeChange={next => {
+          if (next === 'list' || next === 'board') onChangeProjTab(next);
+        }}
+        searchPlaceholder="项目名称、编号或负责人"
+        search={state.query}
+        onSearchChange={state.setQuery}
+        filters={state.collectionFilters}
+        filterValues={state.collectionFilterValues}
+        onFilterValuesChange={state.handleCollectionFiltersChange}
+        sortOptions={state.sortOptions}
+        sort={state.sort}
+        onSortChange={state.setSort}
+        columns={isList ? state.allColumns : undefined}
+        visibleColumns={isList ? state.visibleColumnKeys : undefined}
+        onVisibleColumnsChange={isList ? state.handleVisibleColumnsChange : undefined}
+        loading={loading}
+        loadingMessage={loadingMessage}
+        error={error}
+        onRetry={onRetry}
+        emptyTitle="当前筛选条件下暂无项目"
+        activeId={state.hasDetailDrawer ? state.activeId : null}
+        onActiveIdChange={handleActiveIdChange}
+        renderDetail={renderProjectDetail
+          ? ((row, helpers) => <React.Fragment key={row.project.id}>{renderProjectDetail(row, helpers)}</React.Fragment>)
+          : undefined}
+        getDetailProps={getProjectDetailProps}
+        board={{
+          'aria-label': '阶段看板',
+          columns: state.stages.map(s => ({ id: s.key, title: s.label })),
+          getColumnId: row => row.stageKey,
+        }}
+        getCardProps={row => ({
+          title: row.project.n,
+          subtitle: `${row.project.ln || '未分线'} · ${row.project.rt}%`,
+          owner: `负责人 ${row.owner}`,
+          status: row.delay > 0 ? { label: `延期 ${row.delay} 天`, tone: 'danger' } : undefined,
+          fields: [
+            { label: '计划发布', value: row.end || '待排期' },
+          ],
+        })}
+        renderers={{
+          list: pageRows => (
             <ProjectsListPanel
               rows={[...pageRows]}
-              filtered={sortedVisible}
-              columns={orderedColumns}
-              selected={currentFilters.selected ?? new Set()}
-              setSelected={selected => patchFilters({ selected })}
-              sort={sort}
+              filtered={state.sortedVisible}
+              columns={state.orderedColumns}
+              selected={state.currentFilters.selected ?? new Set()}
+              setSelected={selected => state.patchFilters({ selected })}
+              sort={state.sort}
               sortKeys={SORTABLE_COLUMN_KEYS}
-              onSortChange={setSort}
+              onSortChange={state.setSort}
             />
-          );
-        },
-      }}
-      footer={list && !hasError && !(loading && !rows.length) ? (
-        <div className="sw-table-toolbar-footer" data-ledger-footer="true"
-          style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <span style={{ fontSize: 12.5, color: 'var(--muted-foreground)' }}>共 {displayTotal} 个项目</span>
-          {pagination}
-        </div>
-      ) : undefined}
-    />
+          ),
+        }}
+        footer={isList && !state.hasError && !(loading && !state.rows.length) ? (
+          <div className="sw-table-toolbar-footer" data-ledger-footer="true"
+            style={{ padding: '10px 14px', borderTop: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--muted-foreground)' }}>共 {state.displayTotal} 个项目</span>
+            {state.pagination}
+          </div>
+        ) : undefined}
+      />
+    </>
   );
+}
 
-  return <>
-    <StandaloneHeading title="项目清单" actions={onOpenCreateProject &&
-      <Button className="cs-btn--primary" data-ipd-create-project="true" onClick={onOpenCreateProject}>+ 新建项目</Button>} />
-    <Tabs className="rd-project-tabs" value={projTab} onValueChange={value => onChangeProjTab(value as ProjectTab)}>
-      <TabsList aria-label="项目视图" data-variant="pill">
-        {Object.entries(views).map(([value, label]) =>
-          <TabsTrigger key={value} value={value} data-ptab={value}>{label}</TabsTrigger>)}
-      </TabsList>
-      {(Object.keys(views) as ProjectTab[]).map(tabKey => (
-        <TabsContent key={tabKey} value={tabKey}>
-          {projTab === tabKey ? collectionContent : null}
-        </TabsContent>
-      ))}
-    </Tabs>
-  </>;
+export function ProjectsWeeklyView(props: ProjectsWeeklyViewProps) {
+  const {
+    canWrite, onWeeklySaved,
+    loading = false, loadingMessage, error, onRetry,
+    renderProjectDetail, getProjectDetailProps,
+  } = props;
+  const state = useProjectsCollection(props, false);
+
+  return (
+    <>
+      <StandaloneHeading title="项目周会" />
+      <CollectionView<ProjectRow>
+        label="项目"
+        manual
+        items={state.sortedVisible}
+        totalCount={state.sortedVisible.length}
+        getItemId={row => row.project.id}
+        views={state.collectionViews}
+        defaultViewId={state.activeViewId}
+        onViewChange={view => state.setActiveViewId(view.id)}
+        searchPlaceholder="项目名称、编号或负责人"
+        search={state.query}
+        onSearchChange={state.setQuery}
+        filters={state.collectionFilters}
+        filterValues={state.collectionFilterValues}
+        onFilterValuesChange={state.handleCollectionFiltersChange}
+        sortOptions={state.sortOptions}
+        sort={state.sort}
+        onSortChange={state.setSort}
+        loading={loading}
+        loadingMessage={loadingMessage}
+        error={error}
+        onRetry={onRetry}
+        emptyTitle="当前筛选条件下暂无项目"
+        activeId={state.hasDetailDrawer ? state.activeId : undefined}
+        onActiveIdChange={state.hasDetailDrawer ? state.setActiveId : undefined}
+        renderDetail={renderProjectDetail
+          ? ((row, helpers) => <React.Fragment key={row.project.id}>{renderProjectDetail(row, helpers)}</React.Fragment>)
+          : undefined}
+        getDetailProps={getProjectDetailProps}
+        renderers={{
+          list: () => (
+            <WeeklyBoard
+              rows={state.sortedVisible}
+              filterKey={state.filterKey}
+              open={state.safeOpen}
+              canWrite={canWrite}
+              refresh={onWeeklySaved}
+            />
+          ),
+        }}
+      />
+    </>
+  );
 }

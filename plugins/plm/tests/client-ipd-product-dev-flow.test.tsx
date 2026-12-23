@@ -10,7 +10,7 @@ import {
 } from '../src/client/ipd/ipdClientTypes';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { ProjectDetailPage } from '../src/client/components/ProjectDetailPage';
-import { ProjectsView } from '../src/client/components/ProjectsView';
+import { ProjectsView, ProjectsWeeklyView } from '../src/client/components/ProjectsView';
 import { buildStageSteps } from '../src/client/components/projectDetailModel';
 import { CBB_FLOW_TEMPLATE_KEY, SOFTWARE_FLOW_TEMPLATE_KEY, CUSTOMER_FLOW_TEMPLATE_KEY, summarizeStages } from '../src/shared/projectStages';
 import type { RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
@@ -358,28 +358,44 @@ describe('Client Multi-Template IPD Flow Rendering & L3 Collapsible Subtasks', (
     expect(sevenProj.stageSummaries).toHaveLength(7);
 
     const openSpy = vi.fn();
-    let currentTab: 'list' | 'gantt' | 'board' | 'weekly' = 'list';
-    const renderView = async (tab: 'list' | 'gantt' | 'board' | 'weekly') => {
-      currentTab = tab;
+    const renderView = async (tab: 'list' | 'board' | 'weekly') => {
       await act(async () => {
         root.render(
-          <ProjectsView
-            projects={[sixProj, sevenProj]}
-            roadmap={[]}
-            workflows={{
-              'MIX-6': { stages: ['立项', '概念', '计划', '开发', '验证', '发布'], hidden_dummy: 0, nodes: sixNodes },
-              'MIX-7': { stages: ['立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP'], hidden_dummy: 0, nodes: sevenNodes },
-            }}
-            projTab={currentTab}
-            rmLevel="ALL"
-            ovTpl="ALL"
-            ovShowTest={false}
-            onChangeProjTab={vi.fn()}
-            onChangeRmLevel={vi.fn()}
-            onChangeOvTpl={vi.fn()}
-            onChangeOvShowTest={vi.fn()}
-            onClickProjectRow={openSpy}
-          />,
+          tab === 'weekly' ? (
+            <ProjectsWeeklyView
+              projects={[sixProj, sevenProj]}
+              roadmap={[]}
+              workflows={{
+                'MIX-6': { stages: ['立项', '概念', '计划', '开发', '验证', '发布'], hidden_dummy: 0, nodes: sixNodes },
+                'MIX-7': { stages: ['立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP'], hidden_dummy: 0, nodes: sevenNodes },
+              }}
+              rmLevel="ALL"
+              ovTpl="ALL"
+              ovShowTest={false}
+              onChangeRmLevel={vi.fn()}
+              onChangeOvTpl={vi.fn()}
+              onChangeOvShowTest={vi.fn()}
+              onClickProjectRow={openSpy}
+            />
+          ) : (
+            <ProjectsView
+              projects={[sixProj, sevenProj]}
+              roadmap={[]}
+              workflows={{
+                'MIX-6': { stages: ['立项', '概念', '计划', '开发', '验证', '发布'], hidden_dummy: 0, nodes: sixNodes },
+                'MIX-7': { stages: ['立项', '概念', '计划', '开发EVT', '验证DVT', '试产PVT', '发布MP'], hidden_dummy: 0, nodes: sevenNodes },
+              }}
+              projTab={tab}
+              rmLevel="ALL"
+              ovTpl="ALL"
+              ovShowTest={false}
+              onChangeProjTab={vi.fn()}
+              onChangeRmLevel={vi.fn()}
+              onChangeOvTpl={vi.fn()}
+              onChangeOvShowTest={vi.fn()}
+              onClickProjectRow={openSpy}
+            />
+          ),
         );
       });
     };

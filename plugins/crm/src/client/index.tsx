@@ -4,6 +4,7 @@ import { Button, EmptyState, PageHeader, WorkbenchPage } from '@soundworkbench/w
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
 import { CRM_BLUEPRINT_ALIAS, CRM_BLUEPRINT_PATH, CRM_PAGES, CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
 import styles from '@crm/style';
+import { AccountsPage } from './AccountsPage';
 import { LeadsPage } from './LeadsPage';
 
 export { CRM_WORKBENCH_REGISTRATION };
@@ -37,6 +38,8 @@ export default class CrmClient extends Plugin {
             <style>{styles}</style>
             {page.key === 'leads' ? (
               <LeadsPage onOpenBlueprint={() => openBlueprint(false)} />
+            ) : page.key === 'accounts' ? (
+              <AccountsPage onOpenBlueprint={() => openBlueprint(false)} />
             ) : (
               <WorkbenchPage>
                 <PageHeader

@@ -13,6 +13,9 @@ import { audit, code, listRecords, newCode, parse, positiveId, record, type Para
 
 export { canonicalizeJson };
 
+/** Version of each platform configuration behind a decision, keyed by namespace/module. 0 is the built-in default. */
+export type ConfigVersions = Readonly<Record<string, number>>;
+
 type ProofPayload = Omit<QmsDecisionProof, 'id' | 'canonicalSha256'>;
 
 // The generated database key and digest are the only fields outside the signed payload.
@@ -30,9 +33,11 @@ export function verifyProofRecord(proof: QmsDecisionProof): QmsProofVerification
 export async function issueDecisionProof(
   db: Database, tx: unknown, actor: TrustedQmsActor,
   decision: Omit<ProofPayload, 'issuedBy' | 'issuedAt' | 'ruleVersion' | 'proofCode'>,
+  configVersion?: ConfigVersions,
 ) {
   const payload: ProofPayload = {
-    ...decision, proofCode: newCode('PRF'), ruleVersion: QMS_RULE_VERSION,
+    ...decision, checksJson: configVersion ? { ...decision.checksJson, configVersion } : decision.checksJson,
+    proofCode: newCode('PRF'), ruleVersion: QMS_RULE_VERSION,
     issuedBy: actor.displayName, issuedAt: new Date().toISOString(),
   };
   const hash = computeProofSha256(payload);

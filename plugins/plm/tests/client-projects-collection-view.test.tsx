@@ -247,7 +247,7 @@ describe('ProjectsView CollectionView pilot', () => {
     expect(ids()).toEqual(['R-DONE']);
   });
 
-  it('enforces the 6 CollectionView standardization rules across list, gantt, board and weekly tabs', async () => {
+  it('enforces the 6 CollectionView standardization rules across list and board modes', async () => {
     const projects = [
       makeProject({ id: 'N-PDP', n: '产品开发重点项目', lv: '公司级', tpl: '产品开发流程' }),
       makeProject({ id: 'N-SW', n: '软研项目', lv: '产品线级', tpl: '软研流程', st: '设计' }),
@@ -255,7 +255,7 @@ describe('ProjectsView CollectionView pilot', () => {
     ];
 
     function TabHarness() {
-      const [tab, setTab] = useState<'list' | 'gantt' | 'board' | 'weekly'>('list');
+      const [tab, setTab] = useState<'list' | 'board'>('list');
       const [filters, setFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
       const [rmLevel, setRmLevel] = useState<'ALL' | '公司级'>('ALL');
       const [ovTpl, setOvTpl] = useState<'PDP' | 'ALL'>('ALL');
@@ -332,22 +332,13 @@ describe('ProjectsView CollectionView pilot', () => {
     // 5. No outer WorkbenchDataCard wrapper.
     expect(container.querySelector('[data-slot="data-card"]')).toBeNull();
 
-    // 6. Unified CollectionView toolbar across gantt and board tabs (zero legacy WorkbenchDataTableToolbar).
+    // 6. Unified CollectionView toolbar across list and board modes (zero legacy WorkbenchDataTableToolbar).
     expect(container.querySelector('[data-slot="table-toolbar"]')).toBeNull();
-    fireEvent.keyDown(screen.getByRole('tab', { name: '甘特图' }), { key: 'Enter' });
-    await screen.findByRole('region', { name: '项目甘特图' });
-    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: '看板视图' }));
+    expect(container.querySelector('[data-slot="collection-view"][data-mode="board"]')).toBeTruthy();
     expect(container.querySelector('[data-slot="table-toolbar"]')).toBeNull();
     expect(container.querySelector('[data-slot="data-card"]')).toBeNull();
     expect(container.querySelector('[data-ledger-footer="true"]')).toBeNull();
-    expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getByRole('group', { name: '展开层级' })).toBeTruthy();
-    expect(screen.getByRole('group', { name: '时间轴缩放' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '今天' })).toBeTruthy();
-
-    fireEvent.keyDown(screen.getByRole('tab', { name: '看板' }), { key: 'Enter' });
-    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
-    expect(container.querySelector('[data-slot="table-toolbar"]')).toBeNull();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByRole('button', { name: '今天' })).toBeNull();
   });
