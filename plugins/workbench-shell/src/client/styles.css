@@ -579,3 +579,33 @@
 }
 .sw-shell-root .sw-admin-entry:hover { background: var(--sw-hover); }
 .sw-shell-root .sw-admin-preview { width: 100%; max-height: 320px; object-fit: contain; }
+.sw-shell-root .sw-cfg-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px 14px;
+  border: 1px solid var(--border, var(--sw-border)); border-radius: 10px; background: var(--background, var(--sw-surface));
+}
+.sw-shell-root .sw-cfg-body { display: flex; flex-direction: column; gap: 10px; }
+.sw-shell-root .sw-cfg-alert { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.sw-shell-root .sw-cfg-notice {
+  padding: 8px 10px; border: 1px solid var(--border, var(--sw-border)); border-radius: 8px;
+  background: var(--muted, var(--sw-muted-surface)); font-size: 12px; color: var(--foreground, var(--sw-text));
+}
+.sw-shell-root .sw-cfg-date-section { display: flex; flex-direction: column; gap: 6px; }
+.sw-shell-root .sw-cfg-date-input { width: 170px; }
+.sw-shell-root .sw-cfg-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; font-size: 12px;
+  border: 1px solid var(--border, var(--sw-border)); border-radius: 999px; background: var(--muted, var(--sw-muted-surface));
+}
+.sw-shell-root .sw-cfg-chip-rm {
+  display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0;
+  background: transparent; color: inherit; cursor: pointer;
+}
+.sw-shell-root .sw-cfg-rules { display: flex; flex-direction: column; gap: 8px; }
+.sw-shell-root .sw-cfg-rule-row {
+  display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; padding: 8px;
+  border: 1px solid var(--border, var(--sw-border)); border-radius: 8px; background: var(--muted, var(--sw-muted-surface));
+}
+.sw-shell-root .sw-cfg-json { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; }
+.sw-shell-root .sw-cfg-history {
+  display: flex; flex-direction: column; gap: 8px; padding-top: 10px;
+  border-top: 1px solid var(--border, var(--sw-border));
+}
