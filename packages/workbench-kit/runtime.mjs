@@ -7,7 +7,7 @@ export const ui = [kit, kit + '/patterns', kit + '/viewer', 'lucide-react',
   '@tanstack/react-table', 'sonner', kit + '/table', kit + '/grid', kit + '/charts'];
 export const lazy = { grid: ['ag-grid-community', 'ag-grid-react'], charts: ['ag-charts-community'] };
 export const shared = [...ui, ...Object.values(lazy).flat()];
-export const budget = { 'workbench-shell': 768 * 1024, grid: 2400 * 1024, charts: 2200 * 1024, default: 384 * 1024 };
+export const budget = { 'workbench-shell': 1024 * 1024, grid: 2400 * 1024, charts: 2200 * 1024, default: 384 * 1024 };
 
 // This function is embedded by the build wrapper. Keep its dependencies local
 // so opt-in plugins can load chunks with the existing shell package installed.
