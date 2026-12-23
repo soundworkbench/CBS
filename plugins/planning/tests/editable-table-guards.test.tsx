@@ -243,8 +243,8 @@ describe('EditableTable destructive delete & unsaved row-switch guards', () => {
       </ApiContext.Provider>,
     );
 
-    // Double-click row in details mode -> opens detail drawer with shared PropertyGrid
-    fireEvent.doubleClick(await screen.findByTestId('row-r1'));
+    // Click row "详情" button in details mode -> opens detail drawer with shared PropertyGrid
+    fireEvent.click(screen.getAllByRole('button', { name: '详情' })[0]);
     const detailDrawer = await screen.findByRole('dialog', { name: '重点研发费用包 · 行详情' });
     expect(detailDrawer.querySelector('[data-slot="property-grid"]')).toBeTruthy();
     expect(within(detailDrawer).getByText('差旅费')).toBeTruthy();
@@ -418,22 +418,236 @@ describe('EditableTable shared InlineEditableTable & fallback gating', () => {
     expect(screen.getByText('修订号冲突')).toBeTruthy();
   });
 
-  it('falls back to ChapterLedger for options, heterogeneous column locks, pending/total rows, or details mode', async () => {
+  it('renders InlineEditableTable for heterogeneous row locks, keeping locked cells read-only and unlocked cells editable', async () => {
+    const container = createBoundary();
     const base = makeTable();
-    expect(canUseInlineEditableTable(base)).toBe(true);
-    expect(canUseInlineEditableTable(base, true)).toBe(false);
-
-    const withOptions: Table = { ...base, options: { 0: ['差旅费', '会议费'] } };
-    expect(canUseInlineEditableTable(withOptions)).toBe(false);
-
-    const withHeteroLock: Table = {
+    const heteroTable: Table = {
       ...base,
       rows: [
         { ...base.rows[0], locked: [true, false, false] },
         { ...base.rows[1], locked: [false, false, false] },
       ],
     };
-    expect(canUseInlineEditableTable(withHeteroLock)).toBe(false);
+    const updatedTable: Table = {
+      ...heteroTable,
+      revision: 8,
+      rows: [
+        heteroTable.rows[0],
+        { ...heteroTable.rows[1], cells: ['云服务租赁', '360', '全年集群'] },
+      ],
+    };
+    const request = vi.fn(async () => ({ data: { data: updatedTable } }));
+    const onSaved = vi.fn();
+
+    expect(canUseInlineEditableTable(heteroTable)).toBe(true);
+
+    render(
+      <ApiContext.Provider value={planningApi({ request })}>
+        <EditableTable table={heteroTable} unit={unit} chapter={makeChapter(heteroTable)} container={container} onSaved={onSaved} />
+      </ApiContext.Provider>,
+    );
+
+    expect(document.querySelector('[data-slot="inline-editable-table"]')).toBeTruthy();
+    expect(screen.queryByTestId('mock-grid')).toBeNull();
+    // Row 1 col 0 is locked -> no edit button, rendered as plain text cell
+    expect(screen.queryByRole('button', { name: /r1 科目/ })).toBeNull();
+    expect(screen.getByText('差旅费')).toBeTruthy();
+
+    // Row 2 col 0 is unlocked -> clickable and commits saveTable with exact revision
+    fireEvent.click(screen.getByRole('button', { name: /r2 科目，算力租赁/ }));
+    const input = await screen.findByRole('textbox', { name: 'r2 科目' });
+    fireEvent.change(input, { target: { value: '云服务租赁' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'planningWorkbench:saveTable',
+      method: 'post',
+      data: {
+        line: 'P1',
+        section: '5.7',
+        table: 3,
+        revision: 7,
+        edit: {
+          operation: 'set_cells',
+          cells: [{ row: 'r2', col: 0, value: '云服务租赁' }],
+        },
+      },
+    }));
+    expect(onSaved).toHaveBeenCalledWith(updatedTable);
+  });
+
+  it('renders select cells for table.options enum columns and commits switched option via saveTable', async () => {
+    const container = createBoundary();
+    const base = makeTable();
+    const enumTable: Table = {
+      ...base,
+      options: { 0: ['差旅费', '会议费', '算力租赁'] },
+    };
+    const updatedTable: Table = {
+      ...enumTable,
+      revision: 8,
+      rows: [
+        { ...enumTable.rows[0], cells: ['会议费', '120', '一季度预估'] },
+        enumTable.rows[1],
+      ],
+    };
+    const request = vi.fn(async () => ({ data: { data: updatedTable } }));
+    const onSaved = vi.fn();
+
+    expect(canUseInlineEditableTable(enumTable)).toBe(true);
+
+    render(
+      <ApiContext.Provider value={planningApi({ request })}>
+        <EditableTable table={enumTable} unit={unit} chapter={makeChapter(enumTable)} container={container} onSaved={onSaved} />
+      </ApiContext.Provider>,
+    );
+
+    expect(document.querySelector('[data-slot="inline-editable-table"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /r1 科目，差旅费/ }));
+    await chooseOption('r1 科目', '会议费');
+
+    await waitFor(() => {
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'planningWorkbench:saveTable',
+      method: 'post',
+      data: {
+        line: 'P1',
+        section: '5.7',
+        table: 3,
+        revision: 7,
+        edit: {
+          operation: 'set_cells',
+          cells: [{ row: 'r1', col: 0, value: '会议费' }],
+        },
+      },
+    }));
+    expect(onSaved).toHaveBeenCalledWith(updatedTable);
+  });
+
+  it('renders row actions (详情 & 删除) for details + deletable rows with PropertyGrid drawer and guarded ConfirmDangerDialog', async () => {
+    const container = createBoundary();
+    const table = makeTable();
+    let resolveDelete!: (value: { data: { data: Table } }) => void;
+    const deletePromise = new Promise<{ data: { data: Table } }>((resolve) => {
+      resolveDelete = resolve;
+    });
+    const request = vi.fn(() => deletePromise);
+    const onSaved = vi.fn();
+
+    render(
+      <ApiContext.Provider value={planningApi({ request })}>
+        <EditableTable table={table} unit={unit} chapter={makeChapter(table)} container={container} details onSaved={onSaved} />
+      </ApiContext.Provider>,
+    );
+
+    expect(document.querySelector('[data-slot="inline-editable-table"]')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: '操作' })).toBeTruthy();
+
+    // Click "详情" on row 1 -> opens PropertyGrid DetailDrawer
+    fireEvent.click(screen.getAllByRole('button', { name: '详情' })[0]);
+    const detailDrawer = await screen.findByRole('dialog', { name: '重点研发费用包 · 行详情' });
+    expect(detailDrawer.querySelector('[data-slot="property-grid"]')).toBeTruthy();
+    expect(within(detailDrawer).getByText('差旅费')).toBeTruthy();
+    fireEvent.click(within(detailDrawer).getByRole('button', { name: '关闭' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: '重点研发费用包 · 行详情' })).toBeNull();
+    });
+
+    // Click "删除" on row 1 -> opens ConfirmDangerDialog; cancel performs zero writes
+    fireEvent.click(screen.getAllByRole('button', { name: '删除' })[0]);
+    const alertDialog = await screen.findByRole('alertdialog');
+    expect(alertDialog.textContent).toContain('重点研发费用包');
+    expect(alertDialog.textContent).toContain('第 1 行');
+    expect(alertDialog.textContent).toContain('差旅费');
+    expect(alertDialog.textContent).toContain('当前修订 7');
+    expect(alertDialog.textContent).toContain('无法撤销');
+    expect(request).toHaveBeenCalledTimes(0);
+
+    fireEvent.click(within(alertDialog).getByRole('button', { name: '取消' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(request).toHaveBeenCalledTimes(0);
+
+    // Click "删除" again and rapidly double-click "确认删除" -> commits delete_row exactly once with exact revision
+    fireEvent.click(screen.getAllByRole('button', { name: '删除' })[0]);
+    const alertDialog2 = await screen.findByRole('alertdialog');
+    const confirmBtn = within(alertDialog2).getByRole('button', { name: /确认删除/ });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'planningWorkbench:saveTable',
+      method: 'post',
+      data: {
+        line: 'P1',
+        section: '5.7',
+        table: 3,
+        revision: 7,
+        edit: { operation: 'delete_row', row: 'r1' },
+      },
+    }));
+
+    const updatedTable: Table = { ...table, revision: 8, rows: [table.rows[1]] };
+    resolveDelete({ data: { data: updatedTable } });
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(onSaved).toHaveBeenCalledWith(updatedTable);
+  });
+
+  it('uses text input for numeric columns containing thousand separators or units without clearing value', async () => {
+    const container = createBoundary();
+    const base = makeTable();
+    const formattedTable: Table = {
+      ...base,
+      rows: [
+        { ...base.rows[0], cells: ['差旅费', '1,200万元', '一季度预估'] },
+        { ...base.rows[1], cells: ['算力租赁', '360万元', '全年集群'] },
+      ],
+    };
+    const request = vi.fn(async () => ({ data: { data: formattedTable } }));
+
+    render(
+      <ApiContext.Provider value={planningApi({ request })}>
+        <EditableTable table={formattedTable} unit={unit} chapter={makeChapter(formattedTable)} container={container} onSaved={() => {}} />
+      </ApiContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /r1 金额，1,200万元/ }));
+    const input = await screen.findByRole('textbox', { name: 'r1 金额' }) as HTMLInputElement;
+    expect(input.type).toBe('text');
+    expect(input.value).toBe('1,200万元');
+  });
+
+  it('falls back to ChapterLedger for >25 rows or total/pending rows', async () => {
+    const base = makeTable();
+    expect(canUseInlineEditableTable(base)).toBe(true);
+
+    const over25: Table = {
+      ...base,
+      rows: Array.from({ length: 26 }, (_, i) => ({
+        ...base.rows[0],
+        key: `r${i + 1}`,
+        cells: [`科目${i + 1}`, String((i + 1) * 10), '说明'],
+      })),
+    };
+    expect(canUseInlineEditableTable(over25)).toBe(false);
+
+    const withTotal: Table = {
+      ...base,
+      rows: [
+        base.rows[0],
+        { ...base.rows[1], total: true },
+      ],
+    };
+    expect(canUseInlineEditableTable(withTotal)).toBe(false);
 
     const withPending: Table = {
       ...base,
@@ -445,14 +659,14 @@ describe('EditableTable shared InlineEditableTable & fallback gating', () => {
     expect(canUseInlineEditableTable(withPending)).toBe(false);
 
     const container = createBoundary();
-    for (const [label, table, details] of [
-      ['options', withOptions, false],
-      ['hetero-lock', withHeteroLock, false],
-      ['details', base, true],
+    for (const [label, table] of [
+      ['over-25', over25],
+      ['total', withTotal],
+      ['pending', withPending],
     ] as const) {
       const { unmount } = render(
         <ApiContext.Provider value={planningApi({ request: vi.fn() })}>
-          <EditableTable table={table} unit={unit} chapter={makeChapter(table)} container={container} details={details} onSaved={() => {}} />
+          <EditableTable table={table} unit={unit} chapter={makeChapter(table)} container={container} onSaved={() => {}} />
         </ApiContext.Provider>,
       );
       expect(document.querySelector('[data-slot="inline-editable-table"]'), label).toBeNull();
