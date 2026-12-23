@@ -2,6 +2,7 @@
 import * as React from 'react'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { groups, pageDef } from '../lab/navigation'
 import { DesignShowcaseView } from '../src/showcase'
 
 beforeEach(() => {
@@ -17,7 +18,17 @@ afterEach(() => {
 
 const nav = () => within(screen.getByRole('navigation', { name: '设计组件' }))
 const current = () => nav().getAllByRole('link', { current: 'page' }).map(link => link.textContent)
-const go = (name: string) => fireEvent.click(nav().getByRole('link', { name }))
+const go = (name: string) => {
+  const existing = nav().queryByRole('link', { name })
+  if (existing) {
+    fireEvent.click(existing)
+    return
+  }
+  const targetGroup = groups.find(g => g.pages.some(key => pageDef(key).label === name))!
+  fireEvent.click(nav().getByRole('tab', { name: targetGroup.label }))
+  const link = nav().getByRole('link', { name })
+  if (link.getAttribute('aria-current') !== 'page') fireEvent.click(link)
+}
 const choose = (name: string) => fireEvent.click(screen.getByRole('radio', { name }))
 
 it('renders the lazy entry and every component without errors', async () => {
