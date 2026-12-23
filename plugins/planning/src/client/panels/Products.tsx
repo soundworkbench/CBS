@@ -9,7 +9,7 @@ import { PlanningStatus } from '../ui/status';
 import { CbbTable } from '../ui/list';
 import { CATALOG_LINES, CATALOG_MATURITIES, type ResolvedProduct } from '../../shared/legacy/catalog-version';
 import type { Catalog } from '../../shared/panels';
-import { DataState, useData } from '../api';
+import { DataState, Loading, useData } from '../api';
 import { planningPath } from '../../shared/workbench';
 
 import { ProductWorkbenchLink } from './ProductVersions';
@@ -405,12 +405,16 @@ export function ProductsPanel({ path, params, navigate }: {
 }) {
   const shelf = path === catalogPath + '/cbb';
   const cbbQuery = params.get('q') ?? '';
-  const line = CATALOG_LINES.find(({ code }) => code === params.get('line')) ?? CATALOG_LINES[0];
+  const { data, loading } = useData('productLines', undefined, !shelf);
+  const lines = data?.length ? data : CATALOG_LINES;
+  const requested = params.get('line');
+  const line = lines.find(({ code }) => code === requested)
+    ?? lines.find(({ code }) => code.toLowerCase() === requested?.toLowerCase()) ?? lines[0];
   return <>
     <WorkbenchPageHeader title="产品树" description="按产品线查找型号，核对研发引用和部件信息。"
       actions={<>
         {!shelf && <Select label="目录产品线" value={line.code}
-          options={CATALOG_LINES.map(({ code, label }) => ({ value: code, label: code + ' ' + label }))}
+          options={lines.map(({ code, label }) => ({ value: code, label: code + ' ' + label }))}
           onValueChange={(code) => {
             const href = catalogPath + '?line=' + encodeURIComponent(code);
             if (navigate) navigate(href);
@@ -424,6 +428,6 @@ export function ProductsPanel({ path, params, navigate }: {
       <a href={catalogPath + '/cbb'} aria-current={shelf ? 'page' : undefined}>CBB 货架</a>
     </RouteTabs>
     {shelf ? <CbbPanel key={cbbQuery} initial={cbbQuery} /> :
-      <CatalogPanel line={line} initial={params.get('model') ?? ''} />}
+      loading ? <Loading /> : <CatalogPanel line={line} initial={params.get('model') ?? ''} />}
   </>;
 }
