@@ -269,6 +269,52 @@ describe('PlmBomCatalogPane', () => {
     fireEvent.click(screen.getByRole('button', { name: '展开BOM 目录' }));
     expect(container.querySelector('[data-plm-bom-catalog-list="true"]')).toBeTruthy();
   });
+
+  it('switches to draft mode when clicking 研发草稿 BOM shortcut or group even with zero drafts', async () => {
+    const emptyDraftCatalog = makeCatalog({
+      shortcuts: [
+        { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 1, hitCount: 1 },
+        { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0 },
+      ],
+      groups: [
+        { id: '9001', label: '整机成品', keywords: ['9001'], count: 1, hitCount: 1, children: [] },
+        { id: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0, children: [] },
+      ],
+      items: [],
+      total: 0,
+      treeCounts: { all: 1, drafts: 0 },
+    });
+    vi.mocked(api.fetchPlmBomCatalogTree).mockResolvedValue(emptyDraftCatalog);
+    const onSelectDraft = vi.fn();
+
+    const { container } = render(
+      <PlmBomCatalogPane
+        bomSelection={{ productId: '5010001001' }}
+        onSelectBom={vi.fn()}
+        onSelectDraft={onSelectDraft}
+      />,
+    );
+
+    const draftButtons = await screen.findAllByText('研发草稿 BOM');
+    expect(draftButtons.length).toBeGreaterThanOrEqual(2);
+
+    // Click shortcut:drafts -> switches to draft mode even when 0 drafts exist
+    fireEvent.click(draftButtons[0]!);
+    expect(onSelectDraft).toHaveBeenCalledTimes(1);
+
+    // Empty state also exposes outline trigger to re-enter draft editor
+    const openBtn = await waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>('[data-plm-open-draft-editor="true"]');
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
+    fireEvent.click(openBtn);
+    expect(onSelectDraft).toHaveBeenCalledTimes(2);
+
+    // Click drafts group node -> also switches to draft mode
+    fireEvent.click(draftButtons[1]!);
+    expect(onSelectDraft).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('PlmEbomModeBar', () => {

@@ -227,11 +227,20 @@ export function PlmBomCatalogPane({
   const pageSize = typeof catalog?.pageSize === 'number' ? catalog.pageSize : CATALOG_PAGE_SIZE;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  const isDraftGroupSelected =
+    activeGroupKey === 'shortcut:drafts' ||
+    activeGroupKey === 'drafts' ||
+    activeGroupKey.startsWith('draft:');
+
   const handleTreeSelect = useCallback(
     (id: string | null) => {
       const nextId = id || 'all';
       setActiveGroupKey(nextId);
       setPage(1);
+      if (nextId === 'shortcut:drafts' || nextId === 'drafts') {
+        onSelectDraft();
+        return;
+      }
       if (nextId.startsWith('draft:')) {
         const draftId = Number(nextId.slice('draft:'.length));
         const matched = items.find((item) => item.isDraft && item.draftBomId === draftId);
@@ -367,8 +376,24 @@ export function PlmBomCatalogPane({
                 </Button>
               </div>
             ) : items.length === 0 ? (
-              <div className="px-3 py-4 text-xs text-muted-foreground">
-                {debouncedQuery ? `未找到匹配「${debouncedQuery}」的 BOM` : '当前分组暂无 BOM'}
+              <div className="flex flex-col items-start gap-2 px-3 py-4 text-xs text-muted-foreground">
+                <span>
+                  {debouncedQuery
+                    ? `未找到匹配「${debouncedQuery}」的 BOM`
+                    : isDraftGroupSelected
+                      ? '暂无研发草稿 BOM'
+                      : '当前分组暂无 BOM'}
+                </span>
+                {isDraftGroupSelected && !debouncedQuery && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    data-plm-open-draft-editor="true"
+                    onClick={() => onSelectDraft()}
+                  >
+                    进入研发草稿编辑器
+                  </Button>
+                )}
               </div>
             ) : (
               items.map((item) => {
