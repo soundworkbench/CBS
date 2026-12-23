@@ -6,7 +6,15 @@ import { rdAiPrereviewRunsCollection } from '../src/server/ai-prereview/collecti
 import { runAiPrereviewAudit } from '../src/server/ai-prereview/prereview-auditor';
 import { resolveNodeDeliverables, templateDeliverables } from '../src/server/ipd/node-deliverables';
 import { BUILTIN_IPD_TEMPLATES } from '../src/server/ipd/pmo-prereview-seed';
-import { computeMcpCapabilitiesFromRoles, getMcpToolByName, rdMcpAuditLogsCollection } from '../src/server/mcp';
+import {
+  computeMcpCapabilitiesFromRoles,
+  createPersonalMcpKey,
+  getMcpToolByName,
+  handleMcpProtocolRequest,
+  loadRuntimeMcpRolePolicy,
+  rdMcpApiKeysCollection,
+  rdMcpAuditLogsCollection,
+} from '../src/server/mcp';
 import { evaluateMcpRolePolicyAccess } from '../src/server/mcp/tools/ipd-agent';
 import type { IpdTemplate } from '../src/shared/ipd/types';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
@@ -324,6 +332,135 @@ describe('B2 运行时读库策略生效（AI 自动预勾 / MCP 角色矩阵 / 
       skill_kind: 'draft',
       skill_markdown: '越权治理',
     }, ['rd_ipd_agent'])).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('fails closed on mcp_role_policy query errors instead of restoring revoked permissions', async () => {
+    const { db, model, setConfig, call } = await setup();
+    db.collection(rdMcpApiKeysCollection);
+    db.collection({
+      name: 'rolesUsers',
+      fields: [
+        { name: 'userId', type: 'integer' },
+        { name: 'roleName', type: 'string' },
+      ],
+    });
+    await model('rolesUsers').create({ userId: 7, roleName: 'rd_pmo' });
+
+    // 1. When mcp_role_policy row is genuinely absent, configured=false and legacy fallback allows rd_pmo
+    const unconfigured = await loadRuntimeMcpRolePolicy(db as unknown as Database);
+    expect(unconfigured.configured).toBe(false);
+
+    // 2. Revoke rd_pmo via mcp_role_policy
+    const basePolicy = defaultPolicies().mcp_role_policy;
+    await setConfig('mcp_role_policy', {
+      ...basePolicy,
+      toolGroupRoles: {
+        ...basePolicy.toolGroupRoles,
+        prereview_write_tools: ['admin', 'root', 'rd_builder'],
+      },
+    });
+    const configuredState = await loadRuntimeMcpRolePolicy(db as unknown as Database);
+    expect(configuredState.configured).toBe(true);
+    await expect(call('ipd_review_findings_submit', {
+      ...node,
+      run_id: 'run-pmo-revoked-normal',
+      verdict_suggestion: 'ready',
+      summary_markdown: '已撤权',
+      findings: [],
+    }, ['rd_pmo'])).rejects.toMatchObject({ status: 403 });
+
+    // 3. Missing-table error (42P01) still distinguishes unmigrated storage from query failure
+    const configModel = model('rd_admin_configs') as {
+      findOne: (...args: any[]) => Promise<any>;
+      findAll: (...args: any[]) => Promise<any>;
+    };
+    const origFindOne = configModel.findOne.bind(configModel);
+    const origFindAll = configModel.findAll.bind(configModel);
+    configModel.findOne = async () => {
+      const err = new Error('relation "rd_admin_configs" does not exist') as Error & { code?: string };
+      err.code = '42P01';
+      throw err;
+    };
+    expect((await loadRuntimeMcpRolePolicy(db as unknown as Database)).configured).toBe(false);
+
+    // 4. Real query error on existence check MUST fail closed in both execution layer and protocol layer
+    configModel.findOne = async () => {
+      throw new Error('database connection reset');
+    };
+    await expect(loadRuntimeMcpRolePolicy(db as unknown as Database)).rejects.toMatchObject({
+      code: 'MCP_POLICY_LOAD_FAILED',
+      status: 503,
+    });
+    await expect(call('ipd_review_findings_submit', {
+      ...node,
+      run_id: 'run-pmo-revoked-db-err',
+      verdict_suggestion: 'ready',
+      summary_markdown: '查询异常不得回退放行',
+      findings: [],
+    }, ['rd_pmo'])).rejects.toMatchObject({
+      code: 'MCP_POLICY_LOAD_FAILED',
+      status: 503,
+    });
+
+    // Protocol layer (tools/call and tools/list) must also fail closed with 503 MCP_POLICY_LOAD_FAILED
+    const createdKey = await createPersonalMcpKey(
+      db as unknown as Database,
+      '7',
+      { name: 'pmo-policy-fail-closed-key', ttlDays: 30 },
+    );
+    const makeCtx = (body: Record<string, unknown>) => ({
+      method: 'POST',
+      request: {
+        method: 'POST',
+        headers: { authorization: `Bearer ${createdKey.token}` },
+        body,
+      },
+      headers: { authorization: `Bearer ${createdKey.token}` },
+      query: {},
+      status: 200,
+      body: undefined as any,
+      set: vi.fn(),
+    });
+
+    const callCtx = makeCtx({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'ipd_review_findings_submit',
+        arguments: {
+          ...node,
+          run_id: 'run-pmo-protocol-db-err',
+          verdict_suggestion: 'ready',
+          summary_markdown: '协议层查询异常不得越权',
+          findings: [],
+        },
+      },
+    });
+    await handleMcpProtocolRequest(callCtx as any, db as unknown as Database);
+    expect(callCtx.status).toBe(503);
+    expect(callCtx.body?.error?.data?.code).toBe('MCP_POLICY_LOAD_FAILED');
+
+    const listCtx = makeCtx({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+      params: {},
+    });
+    await handleMcpProtocolRequest(listCtx as any, db as unknown as Database);
+    expect(listCtx.status).toBe(503);
+    expect(listCtx.body?.error?.data?.code).toBe('MCP_POLICY_LOAD_FAILED');
+
+    // 5. Real query error on findAll (runtimeSettings) also fails closed
+    configModel.findOne = origFindOne;
+    configModel.findAll = async () => {
+      throw new Error('query timeout');
+    };
+    await expect(loadRuntimeMcpRolePolicy(db as unknown as Database)).rejects.toMatchObject({
+      code: 'MCP_POLICY_LOAD_FAILED',
+      status: 503,
+    });
+    configModel.findAll = origFindAll;
   });
 
   it('applies dynamic maxRegularFailBeforeBlock from rd_admin_configs and template override in prereview-auditor', async () => {

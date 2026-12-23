@@ -56,11 +56,29 @@ export function mcpToolGroupFor(tool: { name: string; actionKind: McpActionKind 
   return 'read_tools';
 }
 
+function isMissingConfigStorageError(error: unknown): boolean {
+  const e = error as { original?: { code?: string }; code?: string; message?: string } | null | undefined;
+  if (!e || typeof e !== 'object') return false;
+  const code = e.original?.code ?? e.code ?? '';
+  return ['42P01', '42703'].includes(code)
+    || /does not exist|no such (table|column)|not registered|unknown (table|collection)/i.test(e.message ?? '');
+}
+
 export async function loadRuntimeMcpRolePolicy(
   db: Database,
   transaction?: unknown,
 ): Promise<{ policy: McpRolePolicy; configured: boolean }> {
-  const settings = await runtimeSettings(db, transaction);
+  let settings: Awaited<ReturnType<typeof runtimeSettings>>;
+  try {
+    settings = await runtimeSettings(db, transaction);
+  } catch (error) {
+    throw new McpServiceError(
+      'MCP_POLICY_LOAD_FAILED',
+      503,
+      'MCP 权限策略读取失败，已拒绝执行',
+      { cause: error instanceof Error ? error.message : String(error) },
+    );
+  }
   let configured = false;
   try {
     const col = db.getCollection?.('rd_admin_configs');
@@ -81,7 +99,15 @@ export async function loadRuntimeMcpRolePolicy(
       });
       configured = Array.isArray(rows) && rows.length > 0;
     }
-  } catch {
+  } catch (error) {
+    if (!isMissingConfigStorageError(error)) {
+      throw new McpServiceError(
+        'MCP_POLICY_LOAD_FAILED',
+        503,
+        'MCP 权限策略读取失败，已拒绝执行',
+        { cause: error instanceof Error ? error.message : String(error) },
+      );
+    }
     configured = false;
   }
   return { policy: settings.mcp_role_policy, configured };
