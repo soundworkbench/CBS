@@ -67,23 +67,65 @@ it('enforces the single 13px high-density scale with no 11px micro-text or dual 
   const contentCss = styles.find(style => style.file === 'content.css')!.css
   const controlsCss = styles.find(style => style.file === 'controls.css')!.css
   const collectionCss = styles.find(style => style.file === 'collection-view.css')!.css
-  expect(contentCss).toMatch(/\.sw-table-frame table\s*\{[^}]*font-size:\s*13px;\s*line-height:\s*18px;/)
-  expect(contentCss).toMatch(/\.sw-table-frame td\s*\{\s*height:\s*36px;\s*\}/)
-  expect(contentCss).toMatch(/\.sw-card\s*\{[^}]*padding:\s*16px;/)
-  expect(contentCss).toMatch(/\.sw-stat-value\s*\{[^}]*font-size:\s*22px;/)
+  expect(contentCss).toMatch(/\.sw-table-frame table\s*\{[^}]*font-size:\s*var\(--sw-fs-body,\s*13px\);\s*line-height:\s*var\(--sw-lh-body,\s*18px\);/)
+  expect(contentCss).toMatch(/\.sw-table-frame td\s*\{\s*height:\s*var\(--sw-row-height,\s*36px\);\s*\}/)
+  expect(contentCss).toMatch(/\.sw-card\s*\{[^}]*padding:\s*var\(--sw-card-pad,\s*16px\);/)
+  expect(contentCss).toMatch(/\.sw-stat-value\s*\{[^}]*font-size:\s*var\(--sw-fs-kpi,\s*22px\);/)
   expect(controlsCss).toMatch(/height:\s*32px;[^}]*font-size:\s*13px;\s*line-height:\s*18px;/)
-  expect(collectionCss).toMatch(/\.sw-ct\s*\{[^}]*--sw-ct-row:\s*30px;/)
+  expect(collectionCss).toMatch(/\.sw-ct\s*\{[^}]*--sw-ct-row:\s*var\(--sw-tree-row-height,\s*30px\);/)
+})
+
+it('declares all single-source visual scale tokens and Tailwind text-sm remapping in theme.css', () => {
+  const themeInline = theme.match(/@theme inline\s*\{([^{}]*)\}/)?.[1]
+  const light = theme.match(/^:is\(\.sw-shell-root, \.sw-workbench-root, \.sw-bootstrap\)\s*\{([^{}]*)\}/m)?.[1]
+  expect(themeInline).toContain('--text-sm: var(--sw-fs-body);')
+  expect(themeInline).toContain('--text-sm--line-height: var(--sw-lh-body);')
+
+  for (const declaration of [
+    '--sw-fs-meta: 12px;',
+    '--sw-lh-meta: 16px;',
+    '--sw-fs-body: 13px;',
+    '--sw-lh-body: 18px;',
+    '--sw-fs-section: 14px;',
+    '--sw-lh-section: 20px;',
+    '--sw-fs-page: 18px;',
+    '--sw-lh-page: 26px;',
+    '--sw-fs-prose: 14px;',
+    '--sw-lh-prose: 22px;',
+    '--sw-fs-kpi: 22px;',
+    '--sw-lh-kpi: 28px;',
+    '--sw-sidebar-width: 200px;',
+    '--sw-sidebar-width-icon: 52px;',
+    '--sw-page-pad-y: 16px;',
+    '--sw-page-pad-x: 20px;',
+    '--sw-card-pad: 16px;',
+    '--sw-section-gap: 14px;',
+    '--sw-row-height: 36px;',
+    '--sw-nav-row-height: 28px;',
+    '--sw-tree-row-height: 30px;',
+    '--sw-control-height: 32px;',
+    '--sw-detail-left-w: 252px;',
+    '--sw-detail-right-w: 268px;',
+    '--sw-dur-fast: 140ms;',
+    '--sw-dur-base: 200ms;',
+  ]) {
+    expect(light, declaration).toContain(declaration)
+  }
+
+  const recordsCss = styles.find(style => style.file === 'records.css')!.css
+  expect(recordsCss).toContain('var(--sw-detail-left-w, 252px)')
+  expect(recordsCss).toContain('var(--sw-detail-right-w, 268px)')
 })
 
 it('aligns lab showcase tabs and subnav optically at 13px and removes dead compact rules', () => {
   const labCss = readFileSync(join(__dirname, '../lab/samples.css'), 'utf8')
   expect(labCss).not.toMatch(/\[data-density="compact"\]/)
   expect(labCss).toMatch(/\.lab-tabs\s*\{[^}]*gap:\s*16px;/s)
-  expect(labCss).toMatch(/\.lab-tab\s*\{[^}]*padding:\s*8px 0;[^}]*font-size:\s*13px;[^}]*line-height:\s*18px;/s)
+  expect(labCss).toMatch(/\.lab-tab\s*\{[^}]*padding:\s*8px 0;[^}]*font-size:\s*var\(--sw-fs-body,\s*13px\);[^}]*line-height:\s*var\(--sw-lh-body,\s*18px\);/s)
   expect(labCss).toMatch(/\.lab-subnav\s*\{[^}]*margin-inline-start:\s*-10px;/s)
-  expect(labCss).toMatch(/\.lab-subnav a\s*\{[^}]*padding:\s*4px 10px;[^}]*font-size:\s*13px;[^}]*line-height:\s*18px;/s)
-  expect(labCss).toMatch(/\.sw-showcase-heading h2,\s*\.sw-showcase-limits h2,\s*\.sw-showcase-grid :is\(h2, h3\)\s*\{[^}]*font-size:\s*14px;[^}]*line-height:\s*20px;/s)
-  expect(labCss).toMatch(/\.sw-stat-value\s*\{\s*font-size:\s*22px;\s*line-height:\s*28px;/)
+  expect(labCss).toMatch(/\.lab-subnav a\s*\{[^}]*padding:\s*4px 10px;[^}]*font-size:\s*var\(--sw-fs-body,\s*13px\);[^}]*line-height:\s*var\(--sw-lh-body,\s*18px\);/s)
+  expect(labCss).toMatch(/\.sw-showcase-heading h2,\s*\.sw-showcase-limits h2,\s*\.sw-showcase-grid :is\(h2, h3\)\s*\{[^}]*font-size:\s*var\(--sw-fs-section,\s*14px\);[^}]*line-height:\s*var\(--sw-lh-section,\s*20px\);/s)
+  expect(labCss).toMatch(/\.sw-stat-value\s*\{\s*font-size:\s*var\(--sw-fs-kpi,\s*22px\);\s*line-height:\s*var\(--sw-lh-kpi,\s*28px\);/)
   expect(labCss).toContain('--sw-record-detail-height: min(640px, calc(100dvh - 210px));')
 })
 

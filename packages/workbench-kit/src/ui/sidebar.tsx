@@ -168,8 +168,8 @@ export function SidebarProvider({
           data-slot="sidebar-wrapper"
           style={
             {
-              '--sidebar-width': SIDEBAR_WIDTH,
-              '--sidebar-width-icon': SIDEBAR_WIDTH_ICON,
+              '--sidebar-width': `var(--sw-sidebar-width, ${SIDEBAR_WIDTH})`,
+              '--sidebar-width-icon': `var(--sw-sidebar-width-icon, ${SIDEBAR_WIDTH_ICON})`,
               ...style,
             } as React.CSSProperties
           }

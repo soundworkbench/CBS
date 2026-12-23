@@ -38,11 +38,39 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --text-sm: var(--sw-fs-body);
+  --text-sm--line-height: var(--sw-lh-body);
 }
 
 /* The host supplies the palette. Keep semantic aliases on each workbench root. */
 :is(.sw-shell-root, .sw-workbench-root, .sw-bootstrap) {
   --radius: 0.625rem;
+  --sw-fs-meta: 12px;
+  --sw-lh-meta: 16px;
+  --sw-fs-body: 13px;
+  --sw-lh-body: 18px;
+  --sw-fs-section: 14px;
+  --sw-lh-section: 20px;
+  --sw-fs-page: 18px;
+  --sw-lh-page: 26px;
+  --sw-fs-prose: 14px;
+  --sw-lh-prose: 22px;
+  --sw-fs-kpi: 22px;
+  --sw-lh-kpi: 28px;
+  --sw-sidebar-width: 200px;
+  --sw-sidebar-width-icon: 52px;
+  --sw-page-pad-y: 16px;
+  --sw-page-pad-x: 20px;
+  --sw-card-pad: 16px;
+  --sw-section-gap: 14px;
+  --sw-row-height: 36px;
+  --sw-nav-row-height: 28px;
+  --sw-tree-row-height: 30px;
+  --sw-control-height: 32px;
+  --sw-detail-left-w: 252px;
+  --sw-detail-right-w: 268px;
+  --sw-dur-fast: 140ms;
+  --sw-dur-base: 200ms;
   --sw-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --sw-shadow-xs: 0 1px 2px hsl(224 40% 12% / .06);
   --sw-shadow-sm: var(--sw-shadow-xs), 0 2px 6px -2px hsl(224 40% 12% / .08);

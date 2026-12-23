@@ -20,7 +20,7 @@ form.lab-row { align-items: end; }
 :is(.lab-width, .sw-showcase) .sw-stat-grid { gap: var(--sw-section-gap); }
 :is(.lab-width, .sw-showcase) .sw-stat-card { padding: var(--sw-card-toolbar-pad); }
 :is(.lab-width, .sw-showcase) .sw-stat-card [data-slot="card-header"] { margin-bottom: 4px; }
-:is(.lab-width, .sw-showcase) .sw-stat-value { font-size: 22px; line-height: 28px; letter-spacing: -.02em; }
+:is(.lab-width, .sw-showcase) .sw-stat-value { font-size: var(--sw-fs-kpi, 22px); line-height: var(--sw-lh-kpi, 28px); letter-spacing: -.02em; }
 .lab-delivery .sw-data-card-header { min-height: calc(37px + 2 * var(--sw-card-toolbar-pad-y)); }
 .lab-delivery table { white-space: nowrap; }
 .lab-delivery tfoot th { background: transparent; color: var(--sw-text); font-size: inherit; }
@@ -147,12 +147,12 @@ form.lab-row { align-items: end; }
   background: transparent;
   color: var(--sw-muted-text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--sw-fs-body, 13px);
   font-weight: 500;
-  line-height: 18px;
+  line-height: var(--sw-lh-body, 18px);
   white-space: nowrap;
   cursor: pointer;
-  transition: color 140ms var(--sw-ease-out), border-color 140ms var(--sw-ease-out);
+  transition: color var(--sw-dur-fast, 140ms) var(--sw-ease-out), border-color var(--sw-dur-fast, 140ms) var(--sw-ease-out);
 }
 .lab-tab:hover { color: var(--sw-text); }
 .lab-tab[aria-selected="true"] {
@@ -286,12 +286,12 @@ form.lab-row { align-items: end; }
   padding: 4px 10px;
   border-radius: 999px;
   color: var(--sw-muted-text);
-  font-size: 13px;
+  font-size: var(--sw-fs-body, 13px);
   font-weight: 500;
-  line-height: 18px;
+  line-height: var(--sw-lh-body, 18px);
   white-space: nowrap;
   text-decoration: none;
-  transition: background-color 140ms var(--sw-ease-out), color 140ms var(--sw-ease-out);
+  transition: background-color var(--sw-dur-fast, 140ms) var(--sw-ease-out), color var(--sw-dur-fast, 140ms) var(--sw-ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .lab-subnav a:hover { background: var(--sw-hover); color: var(--sw-text); }
@@ -361,8 +361,8 @@ form.lab-row { align-items: end; }
 .sw-showcase-heading h2, .sw-showcase-limits h2,
 .sw-showcase-grid :is(h2, h3) {
   margin: 0;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--sw-fs-section, 14px);
+  line-height: var(--sw-lh-section, 20px);
   font-weight: 600;
   text-wrap: balance;
 }

@@ -14,8 +14,9 @@
   border: 0;
   background: transparent;
   color: var(--sidebar-foreground, var(--sw-text));
-  font-size: 13px;
-  line-height: 18px;
+  min-height: var(--sw-nav-row-height, 28px);
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
   font-weight: 500;
 }
 .sw-sidebar-nav .sw-nav-row svg {

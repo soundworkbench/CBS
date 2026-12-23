@@ -254,6 +254,6 @@ it('narrows desktop sidebar width to 200px and icon rail to 52px', () => {
     </SidebarProvider>,
   )
   const wrapper = container.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!
-  expect(wrapper.style.getPropertyValue('--sidebar-width')).toBe('200px')
-  expect(wrapper.style.getPropertyValue('--sidebar-width-icon')).toBe('52px')
+  expect(wrapper.style.getPropertyValue('--sidebar-width')).toBe('var(--sw-sidebar-width, 200px)')
+  expect(wrapper.style.getPropertyValue('--sidebar-width-icon')).toBe('var(--sw-sidebar-width-icon, 52px)')
 })
