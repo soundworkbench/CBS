@@ -118,6 +118,29 @@ const ASSIGNABLE_OWNER_ROLES = new Set<CrmRole>([
 
 const CALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+function assertReassignActorScope(
+  actor: CrmActor,
+  target: ResolvedUserScope,
+  crossTeamCode: string,
+  crossDeptCode: string,
+) {
+  if (actor.roles.some(r => r === 'crm_admin' || r === 'crm_mgmt')) {
+    return;
+  }
+  if (actor.roles.includes('crm_dept_head')) {
+    if (target.department !== actor.department) {
+      throw new CrmDenied(crossDeptCode);
+    }
+    return;
+  }
+  if (
+    actor.roles.includes('crm_team_lead')
+    && (target.department !== actor.department || target.team !== actor.team)
+  ) {
+    throw new CrmDenied(crossTeamCode);
+  }
+}
+
 function parseJson<T>(raw: unknown, fallback: T): T {
   if (raw === null || raw === undefined) return fallback;
   if (typeof raw === 'string') {
@@ -682,6 +705,8 @@ export function createLeadService(deps: LeadServiceDeps) {
             // Preserve manual owner unless authorized leader explicitly reassigns.
             let nextOwnerId = locked.owner_id ? String(locked.owner_id) : null;
             let nextOwnerManual = Boolean(locked.owner_manual);
+            let nextDepartment = String(locked.department);
+            let nextTeam = String(locked.team);
             if (input.reassignOwnerId !== undefined) {
               if (!hasAnyRole(actor, LEADER_REASSIGN_ROLES)) {
                 throw new CrmDenied('CALLBACK_REASSIGN_FORBIDDEN');
@@ -693,9 +718,12 @@ export function createLeadService(deps: LeadServiceDeps) {
               if (target.region !== String(locked.region_code) || !target.productLines.includes(String(locked.product_line))) {
                 throw new CrmDenied('CROSS_SCOPE_REASSIGN_TARGET');
               }
+              assertReassignActorScope(actor, target, 'CROSS_TEAM_REASSIGN_TARGET', 'CROSS_DEPT_REASSIGN_TARGET');
               if (!Boolean(locked.owner_manual)) {
                 nextOwnerId = target.userId;
                 nextOwnerManual = true;
+                nextDepartment = target.department;
+                nextTeam = target.team;
               }
             }
 
@@ -725,19 +753,23 @@ export function createLeadService(deps: LeadServiceDeps) {
                SET company_name = $1,
                    owner_id = $2,
                    owner_manual = $3,
-                   intent_summary = $4,
-                   captured_payload = $5::jsonb,
-                   score = $6,
-                   grade = $7,
-                   score_factors = $8::jsonb,
-                   updated_at = $9,
+                   department = $4,
+                   team = $5,
+                   intent_summary = $6,
+                   captured_payload = $7::jsonb,
+                   score = $8,
+                   grade = $9,
+                   score_factors = $10::jsonb,
+                   updated_at = $11,
                    version = version + 1
-               WHERE id = $10
+               WHERE id = $12
                RETURNING *`,
               [
                 nextCompanyName,
                 nextOwnerId,
                 nextOwnerManual,
+                nextDepartment,
+                nextTeam,
                 nextIntent,
                 JSON.stringify(nextPayload),
                 scored.score,
@@ -1464,13 +1496,7 @@ export function createLeadService(deps: LeadServiceDeps) {
         if (assignee.region !== String(locked.region_code) || !assignee.productLines.includes(String(locked.product_line))) {
           throw new CrmDenied('CROSS_SCOPE_ASSIGNEE');
         }
-        if (
-          actor.roles.includes('crm_team_lead')
-          && !actor.roles.some(r => r === 'crm_admin' || r === 'crm_mgmt' || r === 'crm_dept_head')
-          && (assignee.department !== actor.department || assignee.team !== actor.team)
-        ) {
-          throw new CrmDenied('CROSS_TEAM_ASSIGNEE');
-        }
+        assertReassignActorScope(actor, assignee, 'CROSS_TEAM_ASSIGNEE', 'CROSS_DEPT_ASSIGNEE');
 
         const nextStatus: LeadStatus = status === 'pending_dispatch' ? 'assigned' : status;
         const updated = await tx.query(

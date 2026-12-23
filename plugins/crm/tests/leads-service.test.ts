@@ -55,7 +55,7 @@ function createPgliteSqlClient(pg: PGlite, ddlGuard?: { writing: boolean }): Sql
 
 function createFixtureDb() {
   const tables: Record<string, Record<string, unknown>[]> = {
-    users: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }, { id: 7 }],
+    users: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }, { id: 6 }, { id: 7 }, { id: 8 }],
     rolesUsers: [
       { userId: 1, roleName: 'crm_admin' },
       { userId: 2, roleName: 'crm_marketing' },
@@ -64,6 +64,7 @@ function createFixtureDb() {
       { userId: 5, roleName: 'crm_sales' },
       { userId: 6, roleName: 'crm_team_lead' },
       { userId: 7, roleName: 'crm_viewer' },
+      { userId: 8, roleName: 'crm_sales' },
     ],
     crm_user_scope_ext: [
       { user_id: 1, region: 'east', team_id: 'T1', org_path: 'East/Sales', product_lines: ['alpha', 'beta'], enabled: true },
@@ -73,6 +74,7 @@ function createFixtureDb() {
       { user_id: 5, region: 'west', team_id: 'T2', org_path: 'West/Sales', product_lines: ['alpha'], enabled: true },
       { user_id: 6, region: 'west', team_id: 'T2', org_path: 'West/Sales', product_lines: ['alpha'], enabled: true },
       { user_id: 7, region: 'east', team_id: 'T1', org_path: 'East/Sales', product_lines: ['alpha'], enabled: true },
+      { user_id: 8, region: 'east', team_id: 'T2', org_path: 'East/Sales', product_lines: ['alpha'], enabled: true },
     ],
     crm_org_norm_rules: [
       { pattern: 'East/Sales', region: 'east', dept_id: 'sales', enabled: true },
@@ -133,6 +135,7 @@ describe('CRM Leads Phase 1 Batch 2 backend', () => {
       westSales: await read('5'),
       westLead: await read('6'),
       viewer: await read('7'),
+      eastSalesT2: await read('8'),
     };
   });
 
@@ -272,6 +275,70 @@ describe('CRM Leads Phase 1 Batch 2 backend', () => {
       regionCode: 'east',
       productLine: 'alpha',
     })).rejects.toMatchObject({ status: 409, code: 'CALLBACK_WINDOW_EXPIRED' });
+  });
+
+  it('blocks cross-team reassign in callbackMerge for crm_team_lead while allowing same-team and admin reassign', async () => {
+    const svc = makeService();
+    const p21 = phone(21);
+
+    // Lead in east / sales / T1 without manual owner.
+    const created = await svc.createLead(actors.eastLead, {
+      companyName: '华东传感有限公司',
+      phone: p21,
+      regionCode: 'east',
+      productLine: 'alpha',
+      eventKey: 'ev-cb-team-1',
+    });
+    expect(created.lead.ownerId).toBeNull();
+    expect(created.lead.team).toBe('T1');
+
+    // Same-region, same-product-line, different-team sales (user 8, T2) must be rejected for crm_team_lead.
+    currentNow = new Date('2026-05-04T06:00:00.000Z');
+    await expect(svc.callbackMerge(actors.eastLead, {
+      phone: p21,
+      transcript: '尝试跨组改派给T2销售',
+      reassignOwnerId: '8',
+      eventKey: 'ev-cb-cross-team-deny',
+      regionCode: 'east',
+      productLine: 'alpha',
+    })).rejects.toMatchObject({ status: 403, code: 'CROSS_TEAM_REASSIGN_TARGET' });
+
+    // Other-team sales must still not see the lead in personal list.
+    const t2List = await svc.listLeads(actors.eastSalesT2, { view: 'personal' });
+    expect(t2List.items.some(item => item.id === created.lead.id)).toBe(false);
+
+    // Same-team reassign by eastLead succeeds.
+    const sameTeam = await svc.callbackMerge(actors.eastLead, {
+      phone: p21,
+      transcript: '组内正常改派给T1销售',
+      reassignOwnerId: '4',
+      eventKey: 'ev-cb-same-team-ok',
+      regionCode: 'east',
+      productLine: 'alpha',
+    });
+    expect(sameTeam.merged).toBe(true);
+    expect(sameTeam.lead.ownerId).toBe('4');
+    expect(sameTeam.lead.team).toBe('T1');
+
+    // Admin can still cross-team reassign a non-manual-owner lead and syncs team.
+    const p22 = phone(22);
+    await svc.createLead(actors.eastLead, {
+      companyName: '华东自动化有限公司',
+      phone: p22,
+      regionCode: 'east',
+      productLine: 'alpha',
+      eventKey: 'ev-cb-team-2',
+    });
+    const adminReassigned = await svc.callbackMerge(actors.admin, {
+      phone: p22,
+      transcript: '管理员跨组改派给T2销售',
+      reassignOwnerId: '8',
+      eventKey: 'ev-cb-admin-cross-team-ok',
+      regionCode: 'east',
+      productLine: 'alpha',
+    });
+    expect(adminReassigned.lead.ownerId).toBe('8');
+    expect(adminReassigned.lead.team).toBe('T2');
   });
 
   it('returns honest 503 on default registryVerify without mutating status/score, skips placeholders, and verifies with FOR UPDATE', async () => {
