@@ -10,4 +10,6 @@ export * from './node-agent-drawer-service';
 export * from './plm-link-verifier';
 export * from './pmo-prereview-data';
 export * from './pmo-prereview-seed';
+export * from './project-docs-service';
+export * from './stage-docs-zip';
 export * from './tr-gate-service';
