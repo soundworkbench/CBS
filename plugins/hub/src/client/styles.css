@@ -18,6 +18,7 @@
 .sw-hub a[data-slot="button"]:hover { background: var(--accent); color: var(--accent-foreground); }
 .sw-hub [data-slot="alert"][data-variant="destructive"] { color: var(--destructive); }
 .sw-hub .hub-module-name { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
+.sw-hub .hub-stage-empty { color: var(--muted-foreground); }
 .sw-hub .hub-notes { display: grid; align-content: start; gap: 12px; }
 .sw-hub .hub-notes p { margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 18px; }
 @media (max-width: 640px) {

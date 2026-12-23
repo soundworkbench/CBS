@@ -359,3 +359,58 @@ it('keeps cancellation quiet, localizes a network failure and allows recovery', 
   fireEvent.click(screen.getByText('重试'));
   expect(await screen.findByText('订单跟进')).toBeTruthy();
 });
+
+it('uses shared primary button typography without nested strong, renders real stages as StatusPill and unset stage as plain muted text across table and drawer', async () => {
+  const entries = [
+    { id: 'orders', name: '订单跟进', group: '服务' },
+    { id: 'delivery', name: '交付进度', group: '服务' },
+    { id: 'training', name: '学习计划', group: '团队' },
+    { id: 'pending-mod', name: '待规划模块', group: '团队' },
+  ];
+  const stages = { orders: '已启用', delivery: '试运行', training: '筹备中' };
+  const { login } = fixture(async ({ url }) => url === 'hubWorkbench:build' ? { stages } : { entries });
+  login('one');
+
+  const view = render(<Route path="/hub/build" />);
+  expect(await screen.findByText('订单跟进')).toBeTruthy();
+
+  // Primary .sw-cv-open button uses shared font weight without nested <strong>.
+  const openButtons = view.container.querySelectorAll('button.sw-cv-open');
+  expect(openButtons.length).toBe(4);
+  for (const button of openButtons) {
+    expect(button.querySelector('strong')).toBeNull();
+  }
+
+  // Table uses StatusPill for real stages, plain muted text for 未设置, and no Badge.
+  const table = screen.getByRole('table', { name: '建设进度' });
+  expect(table.querySelectorAll('[data-slot="badge"]').length).toBe(0);
+
+  const pills = Array.from(table.querySelectorAll('[data-slot="status-pill"]'));
+  expect(pills.map(el => [el.textContent, el.getAttribute('data-tone')])).toEqual([
+    ['已启用', 'ok'],
+    ['试运行', 'info'],
+    ['筹备中', 'neutral'],
+  ]);
+
+  const emptyStages = Array.from(table.querySelectorAll('.hub-stage-empty'));
+  expect(emptyStages.map(el => el.textContent)).toEqual(['未设置']);
+  expect(emptyStages[0]?.closest('[data-slot="status-pill"], [data-slot="badge"]')).toBeNull();
+
+  // DetailDrawer status matches table: StatusPill for real stage.
+  fireEvent.click(screen.getByRole('button', { name: '订单跟进' }));
+  const drawerWithStage = screen.getByRole('dialog');
+  const stageStatus = drawerWithStage.querySelector('[data-slot="detail-drawer-status"]');
+  expect(stageStatus?.querySelector('[data-slot="badge"]')).toBeNull();
+  const drawerPill = stageStatus?.querySelector('[data-slot="status-pill"]');
+  expect(drawerPill?.textContent).toBe('已启用');
+  expect(drawerPill?.getAttribute('data-tone')).toBe('ok');
+  fireEvent.click(screen.getByRole('button', { name: '完成' }));
+
+  // DetailDrawer status matches table: plain muted text for 未设置.
+  fireEvent.click(screen.getByRole('button', { name: '待规划模块' }));
+  const drawerUnset = screen.getByRole('dialog');
+  const unsetStatus = drawerUnset.querySelector('[data-slot="detail-drawer-status"]');
+  expect(unsetStatus?.querySelector('[data-slot="badge"]')).toBeNull();
+  expect(unsetStatus?.querySelector('[data-slot="status-pill"]')).toBeNull();
+  expect(unsetStatus?.querySelector('.hub-stage-empty')?.textContent).toBe('未设置');
+});
