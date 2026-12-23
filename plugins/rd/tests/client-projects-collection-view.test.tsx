@@ -381,7 +381,8 @@ describe('ProjectsView CollectionView pilot', () => {
     expect(inputA.value).toBe('甲项目未保存草稿');
 
     // Switch to next project in drawer -> draft state does NOT bleed into project B
-    fireEvent.click(screen.getByRole('button', { name: '下一条' }));
+    inputA.blur();
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
     expect(screen.getByTestId('detail-project-id').textContent).toBe('D-2');
     const inputB = screen.getByRole('textbox', { name: '项目备注' }) as HTMLInputElement;
     expect(inputB.value).toBe('初始备注:D-2');
