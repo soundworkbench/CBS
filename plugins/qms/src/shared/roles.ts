@@ -1,30 +1,11 @@
-export const QMS_ROLES = [
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_qe',
-  'qms_sqe',
-  'qms_doc_ctrl',
-  'qms_viewer',
-] as const;
+import {
+  canPerformPolicyAction, rbacPolicies, type RbacPolicies,
+} from '../../../workbench-shell/src/shared/platform-config';
+import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES, type QmsCapabilities } from './capabilities';
 
-export type QmsRole = (typeof QMS_ROLES)[number];
+export { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES, type QmsCapabilities } from './capabilities';
 
-export const QMS_HOST_ADMIN_ROLES = ['root', 'admin'] as const;
-
-export const QMS_INSPECTION_WRITE_ROLES = [...QMS_HOST_ADMIN_ROLES, 'qms_admin', 'qms_engineer'] as const;
-export const QMS_INSPECTION_READ_ROLES = [...QMS_INSPECTION_WRITE_ROLES, 'qms_viewer', 'qms_auditor'] as const;
-
-export const QMS_ALL_ACCESS_ROLES = [
-  ...QMS_HOST_ADMIN_ROLES,
-  ...QMS_ROLES,
-] as const;
-
-export const QMS_AUDIT_READ_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-  'qms_qa_mgr',
-] as const;
+export type QmsRole = 'qms_admin' | 'qms_qa_mgr' | 'qms_qe' | 'qms_sqe' | 'qms_doc_ctrl' | 'qms_viewer';
 
 export const QMS_ROLE_PRIORITY: readonly string[] = [
   'qms_admin',
@@ -52,10 +33,10 @@ const QMS_ROLE_LABELS: Readonly<Record<string, string>> = {
   admin: '系统管理员',
 };
 
-export const DEFAULT_QMS_ROLE_LABEL = '质量工作台成员';
+const normalize = (role: string) => role.trim().toLowerCase();
 
 export function resolveQmsRoleLabel(roles: readonly string[]): string {
-  const normalized = new Set(roles.map((role) => role.trim().toLowerCase()).filter(Boolean));
+  const normalized = new Set(roles.map(normalize).filter(Boolean));
   for (const role of QMS_ROLE_PRIORITY) {
     if (normalized.has(role)) {
       return QMS_ROLE_LABELS[role] ?? DEFAULT_QMS_ROLE_LABEL;
@@ -64,137 +45,127 @@ export function resolveQmsRoleLabel(roles: readonly string[]): string {
   return DEFAULT_QMS_ROLE_LABEL;
 }
 
-export const QMS_NCR_WRITE_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_qe',
-] as const;
+export const QMS_POLICY_DOMAIN = 'qms';
 
-export const QMS_MRB_REVIEW_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_qe',
-  'qms_sqe',
-] as const;
+export type QmsPolicyAction =
+  | 'workbench.access'
+  | 'inspection.read'
+  | 'inspection.write'
+  | 'ncr.write'
+  | 'mrb.review'
+  | 'ex.concession.approve'
+  | 'ncr.void'
+  | 'capa.write'
+  | 'capa.ecr.launch'
+  | 'scar.write'
+  | 'training.manage'
+  | 'plm.docs.sync'
+  | 'supplier.freeze.approve'
+  | 'controlled_doc.publish'
+  | 'audit.read'
+  | 'settings.manage'
+  | 'mcp.read';
 
-export const QMS_EX_CONCESSION_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-] as const;
-
-export const QMS_VOID_NCR_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-  'qms_qa_mgr',
-] as const;
-
-export const QMS_CAPA_WRITE_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_qe',
-  'qms_sqe',
-] as const;
-
-export const QMS_SCAR_WRITE_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_sqe',
-] as const;
-
-export const QMS_TRAINING_MANAGE_ROLES = [
-  'root',
-  'admin',
-  'qms_admin',
-  'qms_qa_mgr',
-  'qms_doc_ctrl',
-] as const;
-
-export const QMS_ECR_ROLES = [...QMS_HOST_ADMIN_ROLES, 'qms_admin', 'qms_qa_mgr', 'qms_qe'] as const;
-export const QMS_SYNC_ROLES = [...QMS_HOST_ADMIN_ROLES, 'qms_admin', 'qms_qa_mgr', 'qms_doc_ctrl'] as const;
-
-export interface QmsCapabilities {
-  readonly canLookupPlm: boolean;
-  readonly canLaunchCapaEcr: boolean;
-  readonly canSyncPlmDocs: boolean;
-  readonly canAccessWorkbench: boolean;
-  readonly canViewBlueprint: boolean;
-  readonly canManageSettings: boolean;
-  readonly canManageNcr: boolean;
-  readonly canSubmitMrb: boolean;
-  readonly canApproveExConcession: boolean;
-  readonly canVoidNcr: boolean;
-  readonly canManageCapa: boolean;
-  readonly canManageScar: boolean;
-  readonly canManageTraining: boolean;
-  readonly canManageInspections: boolean;
-  readonly canApproveFreeze: boolean;
-  readonly canReadAuditLogs: boolean;
+function rule(action: QmsPolicyAction, ...allowedRoles: string[]) {
+  return { domain: QMS_POLICY_DOMAIN, action, allowedRoles };
 }
 
-export const EMPTY_QMS_CAPABILITIES: QmsCapabilities = {
-  canLookupPlm: false,
-  canLaunchCapaEcr: false,
-  canSyncPlmDocs: false,
-  canAccessWorkbench: false,
-  canViewBlueprint: false,
-  canManageSettings: false,
-  canManageNcr: false,
-  canSubmitMrb: false,
-  canApproveExConcession: false,
-  canVoidNcr: false,
-  canManageCapa: false,
-  canManageScar: false,
-  canManageTraining: false,
-  canManageInspections: false,
-  canApproveFreeze: false,
-  canReadAuditLogs: false,
+/**
+ * Applies to every action without a rule of its own in platform/rbac_policies.
+ * qms_engineer and qms_auditor only hold inspection actions. They still enter the workbench, see canEnter.
+ */
+export const QMS_DEFAULT_RBAC_POLICY: RbacPolicies = {
+  rules: [
+    rule('workbench.access', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_qe', 'qms_sqe', 'qms_doc_ctrl', 'qms_viewer'),
+    rule('inspection.read', 'root', 'admin', 'qms_admin', 'qms_engineer', 'qms_viewer', 'qms_auditor'),
+    rule('inspection.write', 'root', 'admin', 'qms_admin', 'qms_engineer'),
+    rule('ncr.write', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_qe'),
+    rule('mrb.review', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_qe', 'qms_sqe'),
+    rule('ex.concession.approve', 'root', 'admin', 'qms_admin'),
+    rule('ncr.void', 'root', 'admin', 'qms_admin', 'qms_qa_mgr'),
+    rule('capa.write', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_qe', 'qms_sqe'),
+    rule('capa.ecr.launch', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_qe'),
+    rule('scar.write', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_sqe'),
+    rule('training.manage', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_doc_ctrl'),
+    rule('plm.docs.sync', 'root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_doc_ctrl'),
+    rule('supplier.freeze.approve', 'root', 'admin', 'qms_admin'),
+    rule('controlled_doc.publish', 'root', 'admin', 'qms_admin'),
+    rule('audit.read', 'root', 'admin', 'qms_admin', 'qms_qa_mgr'),
+    rule('settings.manage', 'root', 'admin', 'qms_admin'),
+    rule('mcp.read', 'root', 'admin', 'qms_admin', 'qms_engineer', 'qms_viewer', 'qms_auditor'),
+  ],
 };
 
-export function hasAnyQmsAccessRole(roles: readonly string[]): boolean {
-  const allowed = new Set<string>(QMS_ALL_ACCESS_ROLES);
-  return roles.some((role) => allowed.has(role.trim().toLowerCase()));
+export function defaultRolesForAction(...actions: QmsPolicyAction[]): string[] {
+  return [...new Set(actions.flatMap(action =>
+    QMS_DEFAULT_RBAC_POLICY.rules.find(entry => entry.action === action)?.allowedRoles ?? []))];
+}
+
+function storedRules(storedPolicy: unknown): RbacPolicies['rules'] {
+  const parsed = rbacPolicies.safeParse(storedPolicy);
+  return parsed.success ? parsed.data.rules.filter(entry => entry.domain === QMS_POLICY_DOMAIN) : [];
+}
+
+/** A stored rule replaces the default of its action entirely. An empty role list therefore denies everyone. */
+export function resolveQmsRbacPolicy(storedPolicy?: unknown): RbacPolicies {
+  const stored = new Map(storedRules(storedPolicy).map(entry => [entry.action, entry]));
+  return {
+    rules: QMS_DEFAULT_RBAC_POLICY.rules.map(entry => {
+      const { allowedRoles, ...rest } = stored.get(entry.action) ?? entry;
+      // Database grants are compared in lower case.
+      return { ...rest, allowedRoles: [...new Set(allowedRoles.map(normalize))] };
+    }),
+  };
+}
+
+function permits(roles: readonly string[], action: QmsPolicyAction, policy: RbacPolicies): boolean {
+  // Check roles one by one. The shared check rejects the whole list if a single role has an unusual name.
+  return roles.some(role => canPerformPolicyAction([normalize(role)], policy, QMS_POLICY_DOMAIN, action));
+}
+
+export function canQmsAction(roles: readonly string[], action: QmsPolicyAction, storedPolicy?: unknown): boolean {
+  return permits(roles, action, resolveQmsRbacPolicy(storedPolicy));
+}
+
+export function hasAnyQmsAccessRole(roles: readonly string[], storedPolicy?: unknown): boolean {
+  return canQmsAction(roles, 'workbench.access', storedPolicy);
+}
+
+/** By default inspection readers may enter as well. A stored rule for workbench.access decides alone. */
+function canEnter(roles: readonly string[], policy: RbacPolicies, storedPolicy: unknown): boolean {
+  if (permits(roles, 'workbench.access', policy)) return true;
+  return !storedRules(storedPolicy).some(entry => entry.action === 'workbench.access') &&
+    permits(roles, 'inspection.read', policy);
 }
 
 export function computeQmsCapabilities(
   roles: readonly string[],
   authenticated = true,
+  storedPolicy?: unknown,
 ): QmsCapabilities {
   if (!authenticated) return { ...EMPTY_QMS_CAPABILITIES };
-  const set = new Set(roles.map((role) => role.trim().toLowerCase()).filter(Boolean));
-  const isAdmin = set.has('root') || set.has('admin') || set.has('qms_admin');
-  const isQaMgr = set.has('qms_qa_mgr');
-  const isQe = set.has('qms_qe');
-  const isSqe = set.has('qms_sqe');
-  const isDocCtrl = set.has('qms_doc_ctrl');
-  const canAccessWorkbench = hasAnyQmsAccessRole(roles) || QMS_INSPECTION_READ_ROLES.some(role => set.has(role));
+  const policy = resolveQmsRbacPolicy(storedPolicy);
+  const can = (action: QmsPolicyAction) => permits(roles, action, policy);
+  const canAccessWorkbench = canEnter(roles, policy, storedPolicy);
 
   return {
     canLookupPlm: canAccessWorkbench,
-    canLaunchCapaEcr: QMS_ECR_ROLES.some(role => set.has(role)),
-    canSyncPlmDocs: QMS_SYNC_ROLES.some(role => set.has(role)),
+    canLaunchCapaEcr: can('capa.ecr.launch'),
+    canSyncPlmDocs: can('plm.docs.sync'),
     canAccessWorkbench,
     canViewBlueprint: canAccessWorkbench,
-    canManageSettings: isAdmin,
-    canManageNcr: isAdmin || isQaMgr || isQe,
-    canSubmitMrb: isAdmin || isQaMgr || isQe || isSqe,
-    canApproveExConcession: isAdmin,
-    canVoidNcr: isAdmin || isQaMgr,
-    canManageCapa: isAdmin || isQaMgr || isQe || isSqe,
-    canManageScar: isAdmin || isQaMgr || isSqe,
-    canManageTraining: isAdmin || isQaMgr || isDocCtrl,
-    canManageInspections: QMS_INSPECTION_WRITE_ROLES.some(role => set.has(role)),
-    canApproveFreeze: isAdmin,
-    canReadAuditLogs: isAdmin || isQaMgr,
+    canManageSettings: can('settings.manage'),
+    canManageNcr: can('ncr.write'),
+    canSubmitMrb: can('mrb.review'),
+    canApproveExConcession: can('ex.concession.approve'),
+    canVoidNcr: can('ncr.void'),
+    canManageCapa: can('capa.write'),
+    canManageScar: can('scar.write'),
+    canManageTraining: can('training.manage'),
+    canManageInspections: can('inspection.write'),
+    canApproveFreeze: can('supplier.freeze.approve'),
+    canPublishControlledDocs: can('controlled_doc.publish'),
+    canReadAuditLogs: can('audit.read'),
   };
 }
 

@@ -4,7 +4,7 @@ import {
   type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import { QMS_TRUST_LEVEL_LABELS } from '../../shared/inspection';
-import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES } from '../../shared/roles';
+import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES } from '../../shared/capabilities';
 import { QMS_SUPPLIER_GRADES, type QmsSupplierFreeze, type QmsSupplierScorecard } from '../../shared/supplierQuality';
 import { computeSupplierScorecards, listSupplierFreezes } from '../api';
 import type { QmsPageProps } from './DashboardPage';

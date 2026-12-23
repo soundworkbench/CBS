@@ -6,7 +6,7 @@ import {
   type ShellSearchResult,
   type WorkbenchRegistration,
 } from '../../../workbench-shell/src/shared/registration';
-import { QMS_ALL_ACCESS_ROLES, QMS_INSPECTION_READ_ROLES } from './roles';
+import { defaultRolesForAction } from './roles';
 
 export const QMS_WORKBENCH_ICON = 'shield-check' as const;
 
@@ -262,7 +262,7 @@ export const QMS_SHELL_DOMAIN = {
   shortName: '质量',
   group: 'core-process',
   basePath: QMS_ROUTES.root,
-  requiredRoles: [...new Set([...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES])],
+  requiredRoles: defaultRolesForAction('workbench.access', 'inspection.read'),
   menus: [
     {
       key: 'summary',

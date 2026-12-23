@@ -33,7 +33,7 @@ import {
 import {
   DEFAULT_QMS_ROLE_LABEL,
   EMPTY_QMS_CAPABILITIES,
-} from '../../shared/roles';
+} from '../../shared/capabilities';
 import {
   QMS_TRAINING_DOC_SOURCE_LABELS,
   QMS_TRAINING_DOC_SOURCES,

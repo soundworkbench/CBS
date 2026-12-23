@@ -3,7 +3,7 @@ import { Plugin, type ClientApplication } from '@nocobase/client';
 import { loadPluginChunk } from '@soundworkbench/workbench-kit/chunk-loader';
 import qmsCss from '@qms/style';
 import { workbenchRegistry } from '../../../workbench-shell/src/shared/browser-registry';
-import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES, type QmsCapabilities } from '../shared/roles';
+import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES, type QmsCapabilities } from '../shared/capabilities';
 import {
   createQmsPendingCountAdapter,
   createQmsSearchAdapter,

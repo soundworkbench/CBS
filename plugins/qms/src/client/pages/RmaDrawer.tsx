@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button, DetailDrawer, Input, Select, StatusPill, Textarea, WorkbenchLoading } from '@soundworkbench/workbench-kit';
-import type { QmsCapabilities } from '../../shared/roles';
+import type { QmsCapabilities } from '../../shared/capabilities';
 import type { QmsRmaCase, QmsRmaSyncEvent } from '../../shared/rma';
 import {
   backfillPlmQualityIssue, createRmaCase, escalateRmaToCapa, generateRmaExternalReport,

@@ -6,7 +6,7 @@ import {
   type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import { QMS_DOC_LEVELS, QMS_DOC_STATUSES, type QmsControlledDoc } from '../../shared/compliance';
-import { EMPTY_QMS_CAPABILITIES } from '../../shared/roles';
+import { EMPTY_QMS_CAPABILITIES } from '../../shared/capabilities';
 import { createControlledDoc, getControlledDoc, listControlledDocs, publishControlledDoc, type DocumentRow } from '../api';
 import { useQmsRuntimeSettings } from '../useQmsRuntimeSettings';
 import type { QmsPageProps } from './DashboardPage';
@@ -54,6 +54,8 @@ function DraftForm({ source, busy, cycleDays, submit }: {
   const [docLevel, setLevel] = useState<QmsControlledDoc['docLevel']>(source?.docLevel ?? 'procedure');
   const [file, setFile] = useState(source?.plmFileId ?? '');
   const [rev, setRev] = useState(source?.plmDocRev ?? '');
+  // Unset until the user edits it, so that the field follows settings that load after the form opened.
+  const [cycle, setCycle] = useState<string>();
   const paired = !!file.trim() === !!rev.trim();
   return <form className="qms-form-stack" onSubmit={event => {
     event.preventDefault();
@@ -76,7 +78,7 @@ function DraftForm({ source, busy, cycleDays, submit }: {
         <Select<typeof docLevel> label="文件层级" options={options(QMS_DOC_LEVELS, levelLabels)} value={docLevel} onValueChange={setLevel} />
       </div>
       <label className="qms-field">复审周期（天）<Input name="cycle" type="number" required min={1} max={36500}
-        defaultValue={source?.reviewCycleDays ?? cycleDays} /></label>
+        value={cycle ?? source?.reviewCycleDays ?? cycleDays} onChange={e => setCycle(e.target.value)} /></label>
     </div>
     <div className="qms-form-row-2">
       <label className="qms-field">PLM 图档编号<Input maxLength={128} value={file} onChange={e => setFile(e.target.value)} /></label>
@@ -250,7 +252,7 @@ export function DocumentsPage({ capabilities = EMPTY_QMS_CAPABILITIES }: QmsPage
     {target && <DetailDrawer open size="md" title={'id' in target ? '受控文件详情' : '新建受控文件'}
       onOpenChange={v => { if (!v && !busy) setTarget(undefined); }}
       footer={error && <span role="alert">{error}</span>}>
-      {'id' in target ? <DocumentDetail key={target.id} id={target.id} admin={capabilities.canManageSettings}
+      {'id' in target ? <DocumentDetail key={target.id} id={target.id} admin={capabilities.canPublishControlledDocs}
         edit={edit} open={setTarget} busy={busy} publish={(doc, triggerTraining) => save(async () => {
           const { item, training } = await publishControlledDoc({ id: doc.id, rowVersion: doc.rowVersion, triggerTraining });
           finish(`${item.docCode} · ${item.revision} 已生效` + (training ? `，已派发 ${training.dispatchedCount} 项培训签收` : ''));

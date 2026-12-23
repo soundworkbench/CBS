@@ -1,26 +1,13 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import {
-  QMS_AUDIT_READ_ROLES,
-  QMS_HOST_ADMIN_ROLES,
-  QMS_ALL_ACCESS_ROLES,
-  QMS_INSPECTION_READ_ROLES,
-  QMS_INSPECTION_WRITE_ROLES,
-  QMS_ECR_ROLES,
-  QMS_SYNC_ROLES,
-  QMS_CAPA_WRITE_ROLES,
-  QMS_MRB_REVIEW_ROLES,
-  QMS_NCR_WRITE_ROLES,
-  QMS_SCAR_WRITE_ROLES,
-  QMS_TRAINING_MANAGE_ROLES,
-  QMS_VOID_NCR_ROLES,
-} from '../shared/roles';
+import type { QmsPolicyAction } from '../shared/roles';
 import {
   type TrustedQmsActor,
   listQmsAuditLogs,
   QMS_RESTRICTED_REST_COLLECTIONS,
   QmsAccessError,
-  requireQmsRole,
+  requireQmsAction,
+  requireQmsEntry,
   resolveTrustedQmsActor,
 } from './access-control';
 import { lookupPartPlmContext, requireBridge, type PlmBridge } from './plm-bridge';
@@ -136,13 +123,13 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     method: 'GET' | 'POST',
     run: (params: Record<string, unknown>, actor: TrustedQmsActor, ctx: ActionContext) => Promise<unknown>,
     status = 200,
-    roles: readonly string[] = method === 'GET' ? QMS_INSPECTION_READ_ROLES : QMS_INSPECTION_WRITE_ROLES,
+    action: QmsPolicyAction | 'entry' = method === 'GET' ? 'inspection.read' : 'inspection.write',
   ) {
     return async (ctx: ActionContext, next: () => Promise<void>) => {
       try {
         if (requestMethod(ctx) !== method) throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '请求方法不支持');
         const read = method === 'GET';
-        const actor = await requireQmsRole(ctx, db, roles);
+        const actor = action === 'entry' ? await requireQmsEntry(ctx, db) : await requireQmsAction(ctx, db, action);
         ctx.set?.('Cache-Control', 'no-store');
         sendJson(ctx, await run(read ? readParams(ctx) : readBody(ctx), actor, ctx), status);
       } catch (err) {
@@ -157,7 +144,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     getControlledDoc: inspectionAction('GET', (q, actor) => getControlledDoc(db, actor, q)),
     createControlledDoc: inspectionAction('POST', async (p, actor) => ({ item: await createControlledDoc(db, actor, p) }), 201),
     publishControlledDoc: inspectionAction('POST', (p, actor) => publishControlledDoc(db, actor, p),
-      200, [...QMS_HOST_ADMIN_ROLES, 'qms_admin']),
+      200, 'controlled_doc.publish'),
 
     listAudits: inspectionAction('GET', q => listAudits(db, q)),
     listAuditFindings: inspectionAction('GET', q => listAuditFindings(db, q)),
@@ -175,7 +162,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     createSupplierFreeze: inspectionAction('POST', async (p, actor) => ({ item: await createSupplierFreeze(db, actor, p) }), 201),
     decideSupplierFreeze: inspectionAction('POST', async (p, actor, ctx) => ({
       item: await decideSupplierFreeze(db, actor, p, bridgeFor(ctx)),
-    }), 200, [...QMS_HOST_ADMIN_ROLES, 'qms_admin']),
+    }), 200, 'supplier.freeze.approve'),
     listPlmSupplierRisks: inspectionAction('GET', (q, actor, ctx) => listPlmSupplierRisks(q, bridgeFor(ctx))),
 
     listRmaCases: inspectionAction('GET', q => listRmaCases(db, q)),
@@ -188,9 +175,9 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     generateRmaExternalReport: inspectionAction('POST', (p, actor) => generateRmaExternalReport(db, actor, p)),
     recordRmaStatusSync: inspectionAction('POST', async (p, actor) => ({ item: await recordRmaStatusSync(db, actor, p) })),
     syncPlmEscalatedIssues: inspectionAction('POST', (p, actor, ctx) =>
-      syncPlmEscalatedIssues(db, actor, p, bridgeFor(ctx)), 200, QMS_CAPA_WRITE_ROLES),
+      syncPlmEscalatedIssues(db, actor, p, bridgeFor(ctx)), 200, 'capa.write'),
     backfillPlmQualityIssue: inspectionAction('POST', (p, actor, ctx) =>
-      backfillPlmQualityIssue(db, actor, p, bridgeFor(ctx)), 200, QMS_CAPA_WRITE_ROLES),
+      backfillPlmQualityIssue(db, actor, p, bridgeFor(ctx)), 200, 'capa.write'),
 
     listDecisionProofs: inspectionAction('GET', q => listDecisionProofs(db, q)),
     getDecisionProof: inspectionAction('GET', async q => ({ item: await getDecisionProof(db, q) })),
@@ -209,13 +196,12 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     createFirstLotTrack: inspectionAction('POST', async (p, actor) => ({ item: await createFirstLotTrack(db, actor, p) }), 201),
     verifyFirstLotTrack: inspectionAction('POST', async (p, actor) => ({ item: await verifyFirstLotTrack(db, actor, p) })),
     inspectionAnalytics: inspectionAction('GET', () => inspectionAnalytics(db)),
-    runtimeSettings: inspectionAction('GET', () => readQmsRuntimeSettings(db), 200,
-      [...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES]),
+    runtimeSettings: inspectionAction('GET', () => readQmsRuntimeSettings(db), 200, 'entry'),
 
     lookupPartPlmContext: async (ctx: ActionContext, next: () => Promise<void>) => {
       try {
         if (requestMethod(ctx) !== 'GET') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '物料画像仅支持 GET 请求');
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const { partCode } = readParams(ctx);
         if (typeof partCode !== 'string' || !partCode.trim() || partCode.trim().length > 80) {
           throw new QmsAccessError('VALIDATION_ERROR', 400, '请填写不超过 80 个字符的物料编码');
@@ -231,7 +217,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     launchCapaEcr: async (ctx: ActionContext, next: () => Promise<void>) => {
       try {
         if (requestMethod(ctx) !== 'POST') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '发起 ECR 仅支持 POST 请求');
-        const actor = await requireQmsRole(ctx, db, QMS_ECR_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'capa.ecr.launch');
         sendJson(ctx, await launchCapaEcr(db, actor, readBody(ctx), bridgeFor(ctx)));
       } catch (err) {
         handleActionError(ctx, err, '发起 PLM ECR 失败');
@@ -242,7 +228,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     syncPlmDocReleases: async (ctx: ActionContext, next: () => Promise<void>) => {
       try {
         if (requestMethod(ctx) !== 'POST') throw new QmsAccessError('METHOD_NOT_ALLOWED', 405, '补拉图档仅支持 POST 请求');
-        const actor = await requireQmsRole(ctx, db, QMS_SYNC_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'plm.docs.sync');
         if (Object.keys(readBody(ctx)).length) throw new QmsAccessError('VALIDATION_ERROR', 400, '补拉图档无需传入参数');
         sendJson(ctx, await syncPlmDocReleases(db, actor, requireBridge(bridgeFor(ctx))));
       } catch (err) {
@@ -288,7 +274,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, [...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES]);
+        const actor = await requireQmsEntry(ctx, db);
         if (typeof ctx.set === 'function') {
           ctx.set('Cache-Control', 'no-store');
         }
@@ -319,7 +305,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db, QMS_AUDIT_READ_ROLES);
+        await requireQmsAction(ctx, db, 'audit.read');
         const params = readParams(ctx);
         const rawLimit = Number(params.limit ?? 50);
         const items = await listQmsAuditLogs(db, {
@@ -342,7 +328,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         if (typeof ctx.set === 'function') {
           ctx.set('Cache-Control', 'no-store');
         }
@@ -364,7 +350,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const q = String(params.q ?? params.query ?? '');
         const items = await searchQmsRecords(db, q);
@@ -385,7 +371,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db);
+        const actor = await requireQmsAction(ctx, db, 'workbench.access');
         const summary = await getQmsPendingSummary(db, actor.userId);
         sendJson(ctx, summary, 200);
       } catch (err) {
@@ -404,7 +390,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const result = await listNcrRecords(db, {
           search: typeof params.search === 'string' ? params.search : undefined,
@@ -434,7 +420,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const id = Number(params.id ?? 0);
         const ncrCode = typeof params.ncrCode === 'string' ? params.ncrCode : undefined;
@@ -459,7 +445,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_NCR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'ncr.write');
         const item = await createNcrRecord(db, actor, readBody(ctx), bridgeFor(ctx));
         sendJson(ctx, { item }, 201);
       } catch (err) {
@@ -479,7 +465,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_NCR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'ncr.write');
         const item = await updateNcrRecord(db, actor, readBody(ctx), bridgeFor(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -498,7 +484,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_MRB_REVIEW_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'mrb.review');
         const result = await submitMrbReviewRecord(db, actor, readBody(ctx));
         sendJson(ctx, result, 200);
       } catch (err) {
@@ -517,7 +503,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_VOID_NCR_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'ncr.void');
         const item = await voidNcrRecord(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -536,7 +522,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'capa.write');
         const result = await escalateNcrToCapaRecord(db, actor, readBody(ctx));
         sendJson(ctx, result, 201);
       } catch (err) {
@@ -555,7 +541,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const result = await listCapaRecords(db, {
           search: typeof params.search === 'string' ? params.search : undefined,
@@ -585,7 +571,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const id = Number(params.id ?? 0);
         const capaCode = typeof params.capaCode === 'string' ? params.capaCode : undefined;
@@ -610,7 +596,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'capa.write');
         const item = await createCapaRecord(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 201);
       } catch (err) {
@@ -630,7 +616,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'capa.write');
         const item = await updateCapaRecord(db, actor, readBody(ctx), bridgeFor(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -649,7 +635,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_CAPA_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'capa.write');
         const input = readBody(ctx);
         const bridge = bridgeFor(ctx);
         const item = await closeCapaRecord(db, actor, input, bridge);
@@ -675,7 +661,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const result = await listScarRecords(db, {
           search: typeof params.search === 'string' ? params.search : undefined,
@@ -704,7 +690,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db);
+        await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const id = Number(params.id ?? 0);
         const scarCode = typeof params.scarCode === 'string' ? params.scarCode : undefined;
@@ -729,7 +715,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'scar.write');
         const item = await createScarRecord(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 201);
       } catch (err) {
@@ -748,7 +734,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'scar.write');
         const result = await issueScarRecord(db, actor, readBody(ctx));
         sendJson(ctx, result, 200);
       } catch (err) {
@@ -789,7 +775,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'scar.write');
         const item = await reviewScarRecord(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -808,7 +794,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'scar.write');
         const item = await recordScarLotResult(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -827,7 +813,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'scar.write');
         const item = await closeScarRecord(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -846,7 +832,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_SCAR_WRITE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'scar.write');
         const item = await cancelScarRecord(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -865,7 +851,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        await requireQmsAction(ctx, db, 'training.manage');
         const items = await listTrainingSubscriptions(db);
         sendJson(ctx, { items }, 200);
       } catch (err) {
@@ -884,7 +870,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'training.manage');
         const item = await upsertTrainingSubscription(db, actor, readBody(ctx));
         sendJson(ctx, { item }, 200);
       } catch (err) {
@@ -903,7 +889,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        const actor = await requireQmsAction(ctx, db, 'training.manage');
         const result = await publishTrainingDoc(db, actor, readBody(ctx));
         sendJson(ctx, result, 201);
       } catch (err) {
@@ -922,7 +908,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db);
+        const actor = await requireQmsAction(ctx, db, 'workbench.access');
         const params = readParams(ctx);
         const rawDocId = Number(params.docId ?? 0);
         const result = await listTrainingTasks(db, actor, {
@@ -952,7 +938,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        const actor = await requireQmsRole(ctx, db);
+        const actor = await requireQmsAction(ctx, db, 'workbench.access');
         const result = await signTrainingTask(db, actor, readBody(ctx));
         sendJson(ctx, result, 200);
       } catch (err) {
@@ -971,7 +957,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        await requireQmsAction(ctx, db, 'training.manage');
         const params = readParams(ctx);
         const result = await getTrainingMatrix(db, {
           search: typeof params.search === 'string' ? params.search : undefined,
@@ -998,7 +984,7 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
           await next();
           return;
         }
-        await requireQmsRole(ctx, db, QMS_TRAINING_MANAGE_ROLES);
+        await requireQmsAction(ctx, db, 'training.manage');
         const params = readParams(ctx);
         const rawDocId = Number(params.docId ?? 0);
         const result = await exportTrainingEvidence(db, {

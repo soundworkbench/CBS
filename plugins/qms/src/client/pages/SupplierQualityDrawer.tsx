@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { Button, DetailDrawer, Input, Select, StatusPill, Textarea } from '@soundworkbench/workbench-kit';
-import type { QmsCapabilities } from '../../shared/roles';
+import type { QmsCapabilities } from '../../shared/capabilities';
 import { DEFAULT_SCORECARD_RULES } from '../../shared/runtimeSettings';
 import { QMS_FREEZE_TARGETS, type QmsSupplierFreeze, type QmsSupplierScorecard } from '../../shared/supplierQuality';
 import {

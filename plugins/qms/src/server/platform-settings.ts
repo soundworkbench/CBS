@@ -1,12 +1,14 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
+import { rbacPolicies, type RbacPolicies } from '../../../workbench-shell/src/shared/platform-config';
 import { platformConfigRegistry } from '../../../workbench-shell/src/shared/server-registry';
-import { QMS_ALL_ACCESS_ROLES, QMS_INSPECTION_READ_ROLES } from '../shared/roles';
+import { defaultRolesForAction } from '../shared/roles';
 import {
   DEFAULT_INSPECTION_RULES, DEFAULT_QMS_LINES, DEFAULT_RMA_SLA, DEFAULT_SCAR_VERIFICATION, DEFAULT_SCORECARD_RULES,
   type QmsInspectionRules, type QmsLine, type QmsRmaSla, type QmsRuntimeSettings, type QmsScarVerification,
   type QmsScorecardRules,
 } from '../shared/runtimeSettings';
+import { QmsAccessError } from './access-control/errors';
 import { execSql } from './db';
 
 const whole = (max: number) => z.number().int().min(1).max(max);
@@ -46,7 +48,7 @@ export function registerQmsPlatformSettings(db: Database): () => void {
     registered.push(registry.register({
       namespace: 'qms', module, title, defaultValue, validate: accepts(schema),
       editableRoles: ['root', 'admin', 'qms_admin'],
-      readRoles: [...new Set([...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES])],
+      readRoles: defaultRolesForAction('workbench.access', 'inspection.read'),
     }));
   }
   try {
@@ -86,7 +88,29 @@ export async function readPlatformConfigWithVersion<T>(
   return { value: fallback, configVersion: 0 };
 }
 
-export const readRmaSla = (db: Database) =>
+function isMissingTable(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { code, message, parent } = error as { code?: unknown; message?: unknown; parent?: unknown };
+  return code === '42P01' || /no such table/i.test(String(message)) || isMissingTable(parent);
+}
+
+/**
+ * The stored platform/rbac_policies, or null without a table, a row or a valid payload.
+ * Any other failed query rejects, because the defaults could restore a permission that was revoked.
+ */
+export async function readRbacPolicies(db: Database): Promise<RbacPolicies | null> {
+  if (typeof db?.sequelize?.query !== 'function') return null;
+  try {
+    const [row] = await execSql(db,
+      'SELECT payload FROM wb_platform_configs WHERE namespace=$1 AND module=$2', ['platform', 'rbac_policies']);
+    return rbacPolicies.safeParse(row?.payload).data ?? null;
+  } catch (error) {
+    if (isMissingTable(error)) return null;
+    throw new QmsAccessError('POLICY_UNAVAILABLE', 503, '权限策略暂时不可用，请稍后重试');
+  }
+}
+
+export const readRmaSla =(db: Database) =>
   readPlatformConfigWithVersion<QmsRmaSla>(db, 'qms', 'rma_sla', DEFAULT_RMA_SLA, accepts(rmaSla));
 export const readScarVerification = (db: Database) =>
   readPlatformConfigWithVersion<QmsScarVerification>(db, 'qms', 'scar_verification', DEFAULT_SCAR_VERIFICATION,

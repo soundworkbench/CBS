@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { computeQmsCapabilities } from '../src/shared/roles';
 import { DEFAULT_QMS_RUNTIME_SETTINGS, type QmsRuntimeSettings } from '../src/shared/runtimeSettings';
 import type { QmsInspectionAnalytics } from '../src/shared/types';
 import { DashboardAnalyticsPanel } from '../src/client/pages/DashboardAnalyticsPanel';
+import { DocumentsPage } from '../src/client/pages/DocumentsPage';
 import { InspectionsPage } from '../src/client/pages/InspectionsPage';
 import { RmaDrawer } from '../src/client/pages/RmaDrawer';
 import { ScarPage } from '../src/client/pages/ScarPage';
@@ -89,5 +90,26 @@ describe('live QMS settings', () => {
     fireEvent.change(screen.getByLabelText('批次号'), { target: { value: 'LOT-A' } });
     fireEvent.submit(part.closest('form')!);
     await waitFor(() => expect(createInspection).toHaveBeenCalledWith(expect.objectContaining({ productLine: 'ultrasonic' })));
+  });
+
+  it.each([
+    ['follows late settings while the review cycle is untouched', undefined, '180'],
+    ['keeps an edited review cycle when the settings arrive', '45', '45'],
+    ['keeps a cleared review cycle when the settings arrive', '', ''],
+  ])('%s', async (_, edited, expected) => {
+    let resolve: (response: Response) => void = () => {};
+    const settings = new Promise<Response>(done => { resolve = done; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url === '/api/qmsWorkbench:runtimeSettings' ? settings : Response.json(await empty())));
+    render(<DocumentsPage capabilities={capabilities} />);
+    fireEvent.click(screen.getByRole('button', { name: '新建受控文件' }));
+    const cycle = await screen.findByLabelText<HTMLInputElement>('复审周期（天）');
+    expect(cycle.value).toBe('365');
+    if (edited !== undefined) fireEvent.change(cycle, { target: { value: edited } });
+    await act(async () => {
+      resolve(Response.json({ ...live, inspectionRules: { ...live.inspectionRules, defaultDocReviewCycleDays: 180 } }));
+      await new Promise(done => setTimeout(done, 50));
+    });
+    expect(cycle.value).toBe(expected);
   });
 });

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import { QMS_ROLES } from '../src/shared/roles';
+import {
+  canQmsAction, computeQmsCapabilities, hasAnyQmsAccessRole, QMS_DEFAULT_RBAC_POLICY, resolveQmsRbacPolicy,
+  type QmsPolicyAction,
+} from '../src/shared/roles';
 import { createQmsActions } from '../src/server/actions';
-import { queryCanonicalDbRoles, requireQmsRole } from '../src/server/access-control';
+import { queryCanonicalDbRoles, requireQmsAction, requireQmsRole } from '../src/server/access-control';
 import { setQmsBlueprintProvider } from '../src/server/blueprint';
 
 function makeMockDb(roleMap: Record<string, string[]>, options?: { failRolesQuery?: boolean }) {
@@ -104,7 +107,7 @@ describe('QMS Fail-Closed 6-role auth, access & systemBlueprint endpoints', () =
   });
 
   it('authorizes all 6 QMS roles with Chinese roleLabel and scoped capabilities', async () => {
-    for (const role of QMS_ROLES) {
+    for (const role of ['qms_admin', 'qms_qa_mgr', 'qms_qe', 'qms_sqe', 'qms_doc_ctrl', 'qms_viewer']) {
       const { db } = makeMockDb({ '100': [role] });
       const actions = createQmsActions(db);
       const ctx = makeCtx({ userId: '100' });
@@ -155,5 +158,92 @@ describe('QMS Fail-Closed 6-role auth, access & systemBlueprint endpoints', () =
     await actions.systemBlueprint(overrideCtx, async () => {});
     expect(overrideCtx.status).toBe(200);
     expect((overrideCtx.body as { html: string }).html).toContain('定制质量蓝图');
+  });
+});
+
+describe('QMS access policy matrix', () => {
+  // The permissions in force before policies became configurable, in the order of the roles below.
+  const roles = ['root', 'admin', 'qms_admin', 'qms_qa_mgr', 'qms_qe', 'qms_sqe', 'qms_doc_ctrl', 'qms_viewer',
+    'qms_engineer', 'qms_auditor', 'member'];
+  const matrix: Record<QmsPolicyAction, string> = {
+    'workbench.access': '11111111000',
+    'inspection.read': '11100001110',
+    'inspection.write': '11100000100',
+    'ncr.write': '11111000000',
+    'mrb.review': '11111100000',
+    'ex.concession.approve': '11100000000',
+    'ncr.void': '11110000000',
+    'capa.write': '11111100000',
+    'capa.ecr.launch': '11111000000',
+    'scar.write': '11110100000',
+    'training.manage': '11110010000',
+    'plm.docs.sync': '11110010000',
+    'supplier.freeze.approve': '11100000000',
+    'controlled_doc.publish': '11100000000',
+    'audit.read': '11110000000',
+    'settings.manage': '11100000000',
+    'mcp.read': '11100001110',
+  };
+  const actions = Object.keys(matrix) as QmsPolicyAction[];
+  const row = (test: (role: string) => boolean) => roles.map(role => test(role) ? '1' : '0').join('');
+
+  it('keeps the previous permissions of every role by default', async () => {
+    expect(QMS_DEFAULT_RBAC_POLICY.rules.map(rule => rule.action).sort()).toEqual([...actions].sort());
+    for (const action of actions) expect(row(role => canQmsAction([role], action)), action).toBe(matrix[action]);
+    expect(row(role => computeQmsCapabilities([role]).canAccessWorkbench)).toBe('11111111110');
+    expect(row(role => hasAnyQmsAccessRole([role]))).toBe(matrix['workbench.access']);
+
+    const { db } = makeMockDb(Object.fromEntries(roles.map(role => [role, [role]])));
+    for (const action of actions) for (const role of roles) {
+      const result = requireQmsAction(makeCtx({ userId: role }), db, action);
+      if (canQmsAction([role], action)) await expect(result).resolves.toMatchObject({ effectiveRoles: [role] });
+      else await expect(result).rejects.toMatchObject({ status: 403 });
+    }
+  });
+
+  it('replaces only the configured actions of its own domain', () => {
+    const stored = { rules: [
+      { domain: 'qms', action: 'ncr.write', allowedRoles: ['Local_Inspector'] },
+      { domain: 'qms', action: 'mcp.read', allowedRoles: [] },
+      { domain: 'other', action: 'scar.write', allowedRoles: ['member'] },
+      { domain: 'qms', action: 'unknown', allowedRoles: ['member'] },
+    ] };
+    expect(canQmsAction(['local_inspector'], 'ncr.write', stored)).toBe(true);
+    for (const role of roles) {
+      expect(canQmsAction([role], 'ncr.write', stored)).toBe(false);
+      expect(canQmsAction([role], 'mcp.read', stored)).toBe(false);
+    }
+    expect(row(role => canQmsAction([role], 'scar.write', stored))).toBe(matrix['scar.write']);
+    expect(resolveQmsRbacPolicy(stored).rules).toHaveLength(actions.length);
+    for (const invalid of [undefined, null, 'x', [], {}, { rules: [{ domain: 'qms' }] }]) {
+      expect(resolveQmsRbacPolicy(invalid)).toEqual(QMS_DEFAULT_RBAC_POLICY);
+    }
+  });
+
+  it('does not lose the grants of a user who also has an unusually named or repeated role', () => {
+    expect(canQmsAction(['质量部 本地角色', ' QMS_QE ', 'qms_qe', ''], 'ncr.write')).toBe(true);
+    expect(canQmsAction(['质量部 本地角色', 'guest', ''], 'ncr.write')).toBe(false);
+    expect(computeQmsCapabilities(['qms_admin'], false).canManageNcr).toBe(false);
+  });
+
+  it('denies every action when the roles could not be verified', async () => {
+    const { db } = makeMockDb({ '1': ['root'] }, { failRolesQuery: true });
+    for (const action of actions) {
+      await expect(requireQmsAction(makeCtx({ userId: '1' }), db, action)).rejects.toMatchObject({ status: 403 });
+    }
+  });
+
+  it('reads the policy once per request and again for the next one', async () => {
+    const { db } = makeMockDb({ '1': ['qms_qe'] });
+    let allowedRoles = ['qms_qe'];
+    const query = vi.fn(async () => [[{ payload: { rules: [{ domain: 'qms', action: 'ncr.write', allowedRoles }] } }]]);
+    db.sequelize = { query };
+    const ctx = makeCtx({ userId: '1' });
+    await requireQmsAction(ctx, db, 'ncr.write');
+    await requireQmsAction(ctx, db, 'capa.write');
+    expect(query).toHaveBeenCalledOnce();
+    allowedRoles = [];
+    await expect(requireQmsAction(makeCtx({ userId: '1' }), db, 'ncr.write')).rejects.toMatchObject({ status: 403 });
+    expect(query).toHaveBeenCalledTimes(2);
   });
 });

@@ -4,7 +4,7 @@ import type {
 import type { QmsSupplierFreeze, QmsSupplierScorecard } from '../shared/supplierQuality';
 import type { QmsRmaCase, QmsRmaExternalReport, QmsRmaSyncEvent } from '../shared/rma';
 import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
-import type { QmsCapabilities } from '../shared/roles';
+import type { QmsCapabilities } from '../shared/capabilities';
 import type { QmsRuntimeSettings } from '../shared/runtimeSettings';
 import type {
   QmsPartPlmContext,

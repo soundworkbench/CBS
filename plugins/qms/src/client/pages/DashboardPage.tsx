@@ -27,7 +27,7 @@ import {
   DEFAULT_QMS_ROLE_LABEL,
   EMPTY_QMS_CAPABILITIES,
   type QmsCapabilities,
-} from '../../shared/roles';
+} from '../../shared/capabilities';
 import { QMS_ROUTES } from '../../shared/shell-domain';
 import {
   QMS_CAPA_STATUS_LABELS,

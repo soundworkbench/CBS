@@ -4,7 +4,7 @@ import {
   workbenchRegistrationSchema,
 } from '../../workbench-shell/src/shared/registration';
 import {
-  QMS_ROLES,
+  defaultRolesForAction,
   resolveQmsRoleLabel,
 } from '../src/shared/roles';
 import {
@@ -72,7 +72,7 @@ describe('QMS_WORKBENCH_REGISTRATION contract & privacy', () => {
   });
 
   it('maps every internal QMS role code to a Chinese business role label without leaking raw codes', () => {
-    for (const role of QMS_ROLES) {
+    for (const role of defaultRolesForAction('workbench.access', 'inspection.read')) {
       const label = resolveQmsRoleLabel([role]);
       expect(label).not.toContain('qms_');
       expect(/[\u4e00-\u9fff]/.test(label)).toBe(true);
