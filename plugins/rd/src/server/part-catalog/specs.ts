@@ -91,8 +91,20 @@ function widthPackage(value: string) {
   return `${family.toUpperCase()}-${pins}`;
 }
 
+function exactLeafCategory(categoryPath: string | null | undefined, registry: CategoryRegistry): string | undefined {
+  const trimmed = (categoryPath ?? '').trim();
+  if (!trimmed) return undefined;
+  const byCode = registry.leaves.get(trimmed);
+  if (byCode) return byCode.code;
+  for (const leaf of registry.leaves.values()) {
+    if (leaf.name === trimmed) return leaf.code;
+  }
+  return undefined;
+}
+
 async function publishParameters(db: Database, tx: unknown, sap: string, spec: CatalogItem, name: string, confidence: number, registry: CategoryRegistry) {
-  const category = parseSapPartText({ name: spec.category_path + ' ' + name, spec: spec.spec_normalized }, registry).category_code
+  const category = exactLeafCategory(spec.category_path, registry)
+    ?? parseSapPartText({ name: spec.category_path + ' ' + name, spec: spec.spec_normalized }, registry).category_code
     ?? spec.taxonomy_standard;
   const templates = await runPgSelect(db, 'SELECT * FROM rd_plm_param_templates WHERE category_code=$1 AND is_enabled', [category], tx);
   const keys = new Set<string>();

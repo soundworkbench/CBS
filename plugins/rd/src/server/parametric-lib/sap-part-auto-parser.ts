@@ -91,9 +91,12 @@ function detectMpn(text: string, decoded: DecodedMpnResult | null, explicitMpn?:
 }
 
 function detectCategory(text: string, decoded: DecodedMpnResult | null, registry: CategoryRegistry, hint?: string): ParamCategoryCode | null {
-  if ((MACHINING_TOOL.test(text) || TOOLING_EXTRA_RE.test(text)) && (!hint || hint === 'fastener_mech')) return null;
+  const isMachiningTool = MACHINING_TOOL.test(text) || TOOLING_EXTRA_RE.test(text);
   if (STENCIL_RE.test(text) && (!hint || hint === 'pcb_board')) return null;
-  if (hint && registry.leaves.has(hint)) return hint;
+  if (hint && registry.leaves.has(hint)) {
+    if (isMachiningTool && hint === 'fastener_mech') return null;
+    return hint;
+  }
   const matches = registry.rules.filter(rule => rule.regex.test(text));
   const connector = matches.find(r => r.code === 'connector')?.regex.exec(text);
   for (const { code, regex } of matches) {
@@ -102,6 +105,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, registry
     if (code === 'resistor_smd' && STRAIN_GAUGE_RE.test(text)) continue;
     if (code === 'connector' && IC_EXCLUDE_RE.test(text)) continue;
     if (code === 'through_hole_passive' && /贴片电容|mlcc/i.test(text)) continue;
+    if (isMachiningTool && defaultRegistry.leaves.has(code)) continue;
     if (code === 'fastener_mech' && connector && !IC_EXCLUDE_RE.test(text)) {
       const fastener = regex.exec(text)!;
       const suffix = text.slice(connector.index + connector[0].length, fastener.index);
@@ -110,6 +114,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, registry
     }
     return code;
   }
+  if (isMachiningTool) return null;
   if (decoded?.category) return decoded.category;
   if (THREAD_LENGTH.test(text)) return 'fastener_mech';
   if (stainlessMaterial(text)) return 'enclosure_machined';
