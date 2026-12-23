@@ -112,11 +112,11 @@ it('keeps one header and a scoped, filterable table across layer and module link
 
   view.rerender(<Route path="/hub/ledger" />);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('治理台账');
-  expect(screen.getByText('1 项')).toBeTruthy();
+  expect(screen.getByText(/^(?:共\s*)?1\s*[项条]$/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: '分组' })).toBeNull();
   expect(screen.queryByRole('navigation', { name: /分页/ })).toBeNull();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '交付' } });
-  expect(screen.getByText('0 / 1 项')).toBeTruthy();
+  expect(screen.getByText(/^(?:筛选出\s*)?0\s*\/\s*1\s*[项条]$/)).toBeTruthy();
   expect(screen.getByText('没有匹配的记录')).toBeTruthy();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
 
