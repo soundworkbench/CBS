@@ -10,6 +10,8 @@ import { createUnionReader } from './account-people';
 import { createAccountService } from './account-service';
 import { accessAction, accountActions, crmMcpProvider, guardResources, leadActions, RESOURCE } from './actions';
 import { createLeadService } from './lead-service';
+import { registerLeadSla } from './lead-settings';
+import { createLeadSlaMonitor } from './lead-sla';
 import {
   ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, ensureCrmSchema, LEAD_COLLECTIONS, verifyAccountSchema, verifyLeadSchema,
 } from './schema';
@@ -53,6 +55,10 @@ export default class CrmServer extends Plugin {
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
     this.cleanup.push(serverMcpRegistry(this.app).register(crmMcpProvider(read)));
+    this.cleanup.push(registerLeadSla(this.db));
+    const monitor = createLeadSlaMonitor(this.db, read, { notify: message => lookup.send(message) });
+    this.cleanup.push(() => monitor.stop());
+    monitor.start();
   }
 
   private unregister() {

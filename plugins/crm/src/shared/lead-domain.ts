@@ -1,10 +1,13 @@
 export const LEAD_STAGES = [
   { status: 'pending_triage', label: '待分拣' },
   { status: 'pending_dispatch', label: '待分派' },
-  { status: 'assigned', label: '已分派' },
+  { status: 'assigned', label: '待首通' },
   { status: 'following', label: '跟进中' },
   { status: 'qualified', label: '意向确认' },
-  { status: 'converted', label: '已转化' },
+  { status: 'converted', label: '已建商机' },
+  { status: 'nurturing', label: '暂缓跟进' },
+  { status: 'invalid', label: '无效线索' },
+  { status: 'voided', label: '已作废' },
   { status: 'closed', label: '已关闭' },
 ] as const;
 
@@ -13,14 +16,26 @@ export const LEAD_STATUSES = LEAD_STAGES.map(stage => stage.status) as LeadStatu
 
 // Dispatch and conversion have their own actions and never go through a plain stage change.
 export const STAGE_TRANSITIONS: Record<LeadStatus, LeadStatus[]> = {
-  pending_triage: ['closed'],
-  pending_dispatch: ['closed'],
-  assigned: ['following', 'closed'],
-  following: ['qualified', 'closed'],
-  qualified: ['following', 'closed'],
+  pending_triage: ['nurturing', 'invalid', 'voided', 'closed'],
+  pending_dispatch: ['nurturing', 'invalid', 'voided', 'closed'],
+  assigned: ['following', 'nurturing', 'invalid', 'voided', 'closed'],
+  following: ['qualified', 'nurturing', 'invalid', 'voided', 'closed'],
+  qualified: ['following', 'nurturing', 'invalid', 'voided', 'closed'],
   converted: [],
+  nurturing: ['following', 'invalid', 'voided', 'closed'],
+  // An invalid lead stays in the channel statistics. Only a mistaken record is voided afterwards.
+  invalid: ['voided'],
+  voided: [],
   closed: [],
 };
+
+export const FINISHED_STATUSES: LeadStatus[] = ['converted', 'invalid', 'voided', 'closed'];
+// Offered in the drawer menu and the bulk bar only, never as a one-click move in a row or on the board.
+export const DISPOSITIONS = ['nurturing', 'invalid', 'voided'] as const;
+export type LeadDisposition = typeof DISPOSITIONS[number];
+export const isDisposition = (status: LeadStatus): status is LeadDisposition =>
+  (DISPOSITIONS as readonly LeadStatus[]).includes(status);
+export const EXIT_REASONS = ['推销广告', '非目标产品', '空号错号', '重复线索', '预算取消', '售后咨询'] as const;
 
 export const LEAD_GRADES = ['S', 'A', 'B', 'C'] as const;
 export type LeadGrade = typeof LEAD_GRADES[number];
@@ -29,6 +44,7 @@ export const REFERRAL_SOURCE = '客户介绍';
 export const PLACEHOLDER_COMPANY = '待确认';
 export const CALLBACK_MERGE_HOURS = 24;
 export const OVERDUE_WORK_HOURS = 48;
+export const ESCALATION_WORK_HOURS = 72;
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

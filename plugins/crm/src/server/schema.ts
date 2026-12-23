@@ -64,7 +64,7 @@ interface LeadIndex {
   name: string;
   fields: string[];
   unique?: boolean;
-  where?: Record<string, string>;
+  where?: Record<string, string | null>;
 }
 
 // A trailing question mark marks a nullable column.
@@ -88,9 +88,10 @@ export const LEAD_COLLECTIONS = [
     score: 'integer', grade: 'string', score_factors: 'jsonb', deal_id: 'string?', version: 'integer',
     status_changed_at: 'date', created_at: 'date', updated_at: 'date',
     requirement_summary: 'text?', recommended_solution: 'text?', first_call_advice: 'text?', account_id: 'bigInt?',
+    invalid_reason: 'string?', void_reason: 'string?', deleted_at: 'date?', deleted_by: 'bigInt?',
   }, [
     { name: 'uq_crm_leads_lead_code', fields: ['lead_code'], unique: true },
-    { name: 'uq_crm_leads_phone_normalized', fields: ['phone_normalized'], unique: true },
+    { name: 'uq_crm_leads_phone_normalized', fields: ['phone_normalized'], unique: true, where: { deleted_at: null } },
     { name: 'idx_crm_leads_scope_status', fields: ['region_code', 'product_line', 'status', 'owner_id'] },
   ]),
   leadCollection('crm_lead_events', '线索事件', {
@@ -141,6 +142,8 @@ export const ACCOUNT_COLLECTIONS = [
   ], 'pk_crm_acct_links'),
 ];
 
+const ADDED_COLUMNS = ['account_id', 'invalid_reason', 'void_reason', 'deleted_at', 'deleted_by'];
+
 type CrmCollection = ReturnType<typeof leadCollection>;
 
 function buildDdlStatements(collections: CrmCollection[]) {
@@ -148,16 +151,21 @@ function buildDdlStatements(collections: CrmCollection[]) {
     'CREATE TABLE IF NOT EXISTS ' + name + ' (id BIGSERIAL, ' + fields.map(field =>
       field.name + ' ' + leadSqlTypes[field.type] + (field.allowNull ? '' : ' NOT NULL')).join(', ') +
       ', CONSTRAINT ' + pkName + ' PRIMARY KEY (id))',
-    // Text columns and the account reference came after the first release, so an existing table gets them here.
-    ...fields.filter(field => field.allowNull && (field.type === 'text' || field.name === 'account_id')).map(field =>
+    // Text columns and the listed ones came after the first release, so an existing table gets them here.
+    ...fields.filter(field => field.allowNull && (field.type === 'text' || ADDED_COLUMNS.includes(field.name))).map(field =>
       'ALTER TABLE ' + name + ' ADD COLUMN IF NOT EXISTS ' + field.name + ' ' + leadSqlTypes[field.type]),
     // A table first created by the host collection sync carries the default key name.
     "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '" + name + "_pkey' AND conrelid = '" +
       name + "'::regclass) THEN ALTER TABLE " + name + ' RENAME CONSTRAINT ' + name + '_pkey TO ' + pkName +
       '; END IF; END $$',
+    // The phone key once covered every row. A soft-deleted lead must not block its number, so replace that form.
+    ...indexes.filter(index => index.where && Object.values(index.where).includes(null)).map(index =>
+      "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = to_regclass('" + index.name +
+      "') AND indpred IS NULL) THEN DROP INDEX " + index.name + '; END IF; END $$'),
     ...indexes.map(index => 'CREATE ' + (index.unique ? 'UNIQUE ' : '') + 'INDEX IF NOT EXISTS ' + index.name +
       ' ON ' + name + ' (' + index.fields.join(', ') + ')' + (index.where
-      ? ' WHERE ' + Object.entries(index.where).map(([key, value]) => key + " = '" + value + "'").join(' AND ') : '')),
+      ? ' WHERE ' + Object.entries(index.where).map(([key, value]) =>
+        key + (value === null ? ' IS NULL' : " = '" + value + "'")).join(' AND ') : '')),
   ]);
 }
 
@@ -186,7 +194,7 @@ async function verifySchema(db: Database, collections: CrmCollection[], code: st
       if (!row || row.table_name !== table.name || row.is_unique !== !!index.unique ||
           row.columns !== index.fields.join(',') || !!index.where !== !!predicate ||
           Object.entries(index.where ?? {}).some(([key, value]) =>
-            !predicate.includes(key) || !predicate.includes("'" + value + "'"))) {
+            !predicate.includes(key) || !predicate.includes(value === null ? 'IS NULL' : "'" + value + "'"))) {
         throw new Error(code + ': ' + index.name);
       }
     }

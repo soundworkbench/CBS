@@ -32,10 +32,11 @@ import {
   WorkbenchPage,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
-import { LEAD_GRADES, LEAD_STAGES, maskPhone, type LeadGrade, type LeadStatus } from '../shared/lead-domain';
+import { isDisposition, LEAD_GRADES, LEAD_STAGES, maskPhone, type LeadGrade, type LeadStatus } from '../shared/lead-domain';
 import {
   advanceLeadStage,
   CrmApiError,
+  describeError,
   fetchAccess,
   fetchLeadAnalytics,
   fetchLeadList,
@@ -45,6 +46,7 @@ import {
   isPreviewSession,
   makeEventKey,
   scoreLeadAction,
+  softDeleteLeads,
   type CrmAccess,
   type LeadAnalyticsResponse,
   type LeadMetadata,
@@ -54,11 +56,13 @@ import {
 } from './api';
 import { InlineLeadCreateBar } from './components/InlineLeadCreateBar';
 import { LeadDetailDrawer } from './components/LeadDetailDrawer';
+import { LeadDispositionDialog, LeadDispositionMenu, type LeadDispositionKind } from './components/LeadDisposition';
 import { LeadInsightsPanel, type DrilldownFilters } from './components/LeadInsightsPanel';
 import {
   ACQUISITION_CHANNEL_OPTIONS,
   canAdvanceLead,
   DATE_RANGE_OPTIONS,
+  dispositionsFor,
   formatOwnerLabel,
   formatProductLineLabel,
   formatShortDate,
@@ -113,6 +117,7 @@ function readInitialQueryState(): {
   filters: FilterSnapshot;
   savedViewId: string;
   view?: LeadView;
+  leadId?: string;
 } {
   try {
     if (typeof window === 'undefined' || !window.location?.search) {
@@ -137,13 +142,15 @@ function readInitialQueryState(): {
     };
     const savedViewId = sp.get('savedView') || 'all';
     const view = viewRaw === 'personal' || viewRaw === 'management' ? viewRaw : undefined;
-    return { filters, savedViewId, view };
+    const leadIdRaw = sp.get('leadId') ?? '';
+    const leadId = /^[1-9]\d{0,18}$/.test(leadIdRaw) ? leadIdRaw : undefined;
+    return { filters, savedViewId, view, leadId };
   } catch {
     return { filters: EMPTY_FILTERS, savedViewId: 'all' };
   }
 }
 
-function writeQueryState(filters: FilterSnapshot, savedViewId: string, view: LeadView) {
+function writeQueryState(filters: FilterSnapshot, savedViewId: string, view: LeadView, leadId: string | null) {
   try {
     if (typeof window === 'undefined' || !window.history?.replaceState || !window.location) return;
     const current = new URLSearchParams(window.location.search);
@@ -160,6 +167,7 @@ function writeQueryState(filters: FilterSnapshot, savedViewId: string, view: Lea
       'dateTo',
       'savedView',
       'view',
+      'leadId',
     ];
     for (const key of managedKeys) current.delete(key);
 
@@ -175,6 +183,7 @@ function writeQueryState(filters: FilterSnapshot, savedViewId: string, view: Lea
     if (filters.dateRange === 'custom' && filters.dateTo) current.set('dateTo', filters.dateTo);
     if (savedViewId && savedViewId !== 'all') current.set('savedView', savedViewId);
     if (view !== 'personal') current.set('view', view);
+    if (leadId) current.set('leadId', leadId);
 
     const qs = current.toString();
     const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash || ''}`;
@@ -233,7 +242,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const [refreshTick, setRefreshTick] = useState(0);
 
   // Selection & drawer state
-  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(initialQuery.leadId ?? null);
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
 
   // Feedback banner for stage moves / bulk actions
@@ -249,6 +258,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const [pendingBulk, setPendingBulk] = useState<BulkActionKind | null>(null);
   const [bulkReason, setBulkReason] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkDisposition, setBulkDisposition] = useState<LeadDispositionKind | null>(null);
 
   const listSeqRef = useRef(0);
   const boardSeqRef = useRef(0);
@@ -272,8 +282,8 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       didMountQuerySyncRef.current = true;
       return;
     }
-    writeQueryState(filters, activeSavedViewId, view);
-  }, [filters, activeSavedViewId, view]);
+    writeQueryState(filters, activeSavedViewId, view, selectedLeadId);
+  }, [filters, activeSavedViewId, view, selectedLeadId]);
 
   // Boot: fetch authorized metadata and access
   useEffect(() => {
@@ -667,6 +677,60 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
     }
   }
 
+  async function handleBulkDisposition(kind: LeadDispositionKind, reason?: string) {
+    const targets = checkedLeads;
+    if (!targets.length || bulkBusy || writeDisabled) return;
+    setBulkBusy(true);
+    setPageError(null);
+    setPageNotice(null);
+    let succeeded = 0;
+    const errors: string[] = [];
+    try {
+      if (kind === 'delete') {
+        const result = await softDeleteLeads({
+          eventKey: makeEventKey('bdelete'),
+          leads: targets.map(lead => ({ leadId: lead.id, version: lead.version })),
+        });
+        succeeded = result.deleted.length;
+        errors.push(...result.failed.map(item => describeError(item.code)));
+      } else {
+        for (const lead of targets) {
+          try {
+            await advanceLeadStage({
+              leadId: lead.id,
+              eventKey: makeEventKey('bexit'),
+              version: lead.version,
+              toStatus: kind,
+              ...(reason ? { reason } : {}),
+            });
+            succeeded += 1;
+          } catch (error) {
+            errors.push(error instanceof CrmApiError ? error.message : '部分操作失败');
+          }
+        }
+      }
+    } catch (error) {
+      errors.push(...targets.map(() => (error instanceof CrmApiError ? error.message : '批量操作失败，请稍后重试')));
+    }
+    setBulkBusy(false);
+    setCheckedIds([]);
+    setRefreshTick(n => n + 1);
+    if (errors.length) {
+      setPageError(`批量执行完成：成功 ${succeeded} 项，失败 ${errors.length} 项（${[...new Set(errors)].join('；')}）。`);
+    } else {
+      setPageNotice(`批量操作已完成，共处理 ${succeeded} 条线索。`);
+    }
+  }
+
+  function handleLeadDeleted(lead: LeadRecord) {
+    setSelectedLeadId(null);
+    setCheckedIds(prev => prev.filter(id => id !== lead.id));
+    setItems(prev => prev.filter(item => item.id !== lead.id));
+    setPageError(null);
+    setPageNotice(`已删除线索 ${lead.leadCode}，审计记录已保留。`);
+    setRefreshTick(n => n + 1);
+  }
+
   // Detail drawer navigation
   const selectedIndex = selectedLeadId
     ? activeCollectionItems.findIndex(item => item.id === selectedLeadId)
@@ -712,7 +776,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const kanbanColumns: StageKanbanColumn[] = metadata
     ? (visibleBoardStages.length
         ? visibleBoardStages
-        : LEAD_STAGES.map(s => ({
+        : LEAD_STAGES.filter(s => s.status !== 'voided').map(s => ({
             status: s.status,
             label: s.label,
             count: 0,
@@ -727,6 +791,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       }))
     : [];
 
+  const checkedLeads = visibleListItems.filter(item => checkedIds.includes(item.id));
   const allVisibleChecked = visibleListItems.length > 0 && visibleListItems.every(item => checkedIds.includes(item.id));
   const ready = !authError && !bootLoading && !bootError && Boolean(metadata);
   const shownTotal = displayMode === 'grid'
@@ -985,7 +1050,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                       </TableHeader>
                       <TableBody>
                         {rows.map(lead => {
-                          const allowedTransitions = transitions[lead.status] ?? [];
+                          const allowedTransitions = (transitions[lead.status] ?? []).filter(status => !isDisposition(status));
                           const canChangeStage =
                             !writeDisabled && canAdvanceLead(roles, lead.status) && allowedTransitions.length > 0;
                           const stageOptions = [
@@ -1114,6 +1179,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                       canMoveItem={(item, targetColumnId) =>
                         !writeDisabled &&
                         canAdvanceLead(roles, item.status) &&
+                        !isDisposition(targetColumnId as LeadStatus) &&
                         (transitions[item.status]?.includes(targetColumnId as LeadStatus) ?? false)
                       }
                       getCardProps={item => ({
@@ -1165,6 +1231,13 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                       >
                         批量关闭
                       </Button>
+                      <LeadDispositionMenu
+                        label="更多批量操作"
+                        trigger="···"
+                        kinds={dispositionsFor(roles, checkedLeads, transitions)}
+                        disabled={writeDisabled || bulkBusy}
+                        onSelect={setBulkDisposition}
+                      />
                     </>
                   }
                 />
@@ -1201,6 +1274,14 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
             onNext={handleNextLead}
             onClose={() => setSelectedLeadId(null)}
             onMutated={applyUpdatedLead}
+            onDeleted={handleLeadDeleted}
+          />
+
+          <LeadDispositionDialog
+            kind={bulkDisposition}
+            count={checkedLeads.length}
+            onCancel={() => setBulkDisposition(null)}
+            onConfirm={(kind, reason) => void handleBulkDisposition(kind, reason)}
           />
 
           <ConfirmDangerDialog

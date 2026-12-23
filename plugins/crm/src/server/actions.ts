@@ -66,7 +66,8 @@ export function accessAction(read: ActorReader): Handler {
 
 const READS = ['leadGet', 'leadList', 'leadAnalytics', 'stageBoard'] as const;
 const WRITES = ['suggestLead', 'createLead', 'updateLead', 'asrExtract', 'multimodalCapture', 'callbackMerge',
-  'registryVerify', 'dedupCheck', 'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal'] as const;
+  'registryVerify', 'dedupCheck', 'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal',
+  'softDeleteLead', 'softDeleteLeads'] as const;
 
 const ACCOUNT_READS = ['listAccounts', 'getAccount', 'accountTree', 'listContacts'] as const;
 // The duplicate check carries a phone number and the reveal writes an audit entry, so neither is a GET.
