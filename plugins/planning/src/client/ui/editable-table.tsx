@@ -12,15 +12,13 @@ import { ChapterLedger, isNumericColumn } from './grid';
 import { Label } from './label';
 import { useDialogReturnFocus } from './use-dialog-return-focus';
 
-export function canUseInlineEditableTable(table: Table, details?: boolean): boolean {
-  if (!table.editable || details) return false;
+const plainNumberPattern = /^-?\d+(?:\.\d+)?$/;
+
+export function canUseInlineEditableTable(table: Table): boolean {
+  if (!table.editable) return false;
   if (table.columns.length === 0 || table.rows.length === 0 || table.rows.length > 25) return false;
-  if (!Object.values(table.options ?? {}).every((opts) => !opts?.length)) return false;
-  if (!table.rows.every((row) => !row.total && !row.marks.some((mark) => mark?.pending))) return false;
-  return table.columns.every((_, colIndex) => {
-    const firstLocked = Boolean(table.rows[0]?.locked[colIndex]);
-    return table.rows.every((row) => Boolean(row.locked[colIndex]) === firstLocked);
-  });
+  if (table.rows.length > 10 && table.columns.length > 5) return false;
+  return !table.rows.some((row) => row.total || row.marks.some((mark) => mark?.pending));
 }
 
 function TableEditor({ table, selected, onCommit, onClose, container, drawer }: {
@@ -196,6 +194,9 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
   useEffect(() => { setCurrent(table); }, [table]);
   const [selected, setSelected] = useState<{ row?: GridRow; drawer?: boolean } | null>(null);
   const [working, setWorking] = useState(false);
+  const [deleteTargetKey, setDeleteTargetKey] = useState<string | null>(null);
+  const deletingRef = useRef(false);
+  const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<{ message: string; error: boolean }>();
   const update = async (edit: GridEdit, via?: 'upload') => {
     const result = await api('saveTable', { line: unit.id, section: chapter.number, table: current.index, revision: current.revision, edit,
@@ -214,14 +215,42 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
   };
   const start = (row?: GridRow) => setSelected({ row });
   const detail = useCallback((row: GridRow) => setSelected({ row, drawer: true }), []);
-  const useInline = useMemo(() => canUseInlineEditableTable(current, details), [current, details]);
+  const useInline = useMemo(() => canUseInlineEditableTable(current), [current]);
+  const rowByKey = useMemo(
+    () => new Map(current.rows.map((row) => [row.key, row])),
+    [current.rows],
+  );
   const inlineColumns = useMemo<InlineEditableColumn[]>(
-    () => (useInline ? current.columns.map((header, index) => ({
-      key: String(index),
-      label: header,
-      editable: !current.rows[0]?.locked[index],
-      inputType: isNumericColumn(current, header, index) ? 'number' : 'text',
-    })) : []),
+    () => (useInline ? current.columns.map((header, index) => {
+      const editable = current.rows.some((row) => !row.locked[index]);
+      const colOptions = current.options?.[index];
+      if (colOptions && colOptions.length > 0) {
+        const merged = Array.from(
+          new Set([
+            ...colOptions,
+            ...current.rows.map((row) => row.cells[index] ?? ''),
+          ].filter((value) => value.trim().length > 0)),
+        );
+        return {
+          key: String(index),
+          label: header,
+          editable,
+          inputType: 'select',
+          options: merged.map((value) => ({ value, label: value })),
+        };
+      }
+      const nonEmptyValues = current.rows
+        .map((row) => row.cells[index] ?? '')
+        .filter((value) => value.trim().length > 0);
+      const numeric = isNumericColumn(current, header, index)
+        && nonEmptyValues.every((value) => plainNumberPattern.test(value));
+      return {
+        key: String(index),
+        label: header,
+        editable,
+        inputType: numeric ? 'number' : 'text',
+      };
+    }) : []),
     [useInline, current],
   );
   const inlineRows = useMemo<InlineEditableRow[]>(
@@ -230,6 +259,14 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
       values: Object.fromEntries(current.columns.map((_, index) => [String(index), row.cells[index] ?? ''])),
     })) : []),
     [useInline, current],
+  );
+  const isInlineCellEditable = useCallback(
+    (row: InlineEditableRow, column: InlineEditableColumn) => {
+      const target = rowByKey.get(row.id);
+      const col = Number(column.key);
+      return Boolean(current.editable && target && !target.locked[col]);
+    },
+    [current.editable, rowByKey],
   );
   const commitInlineCell = async (rowId: string, colKey: string, nextValue: string | number) => {
     const col = Number(colKey);
@@ -245,11 +282,32 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
       return false;
     }
   };
+  const deleteRowIndex = deleteTargetKey ? current.rows.findIndex((item) => item.key === deleteTargetKey) : -1;
+  const deleteTarget = deleteRowIndex >= 0 ? current.rows[deleteRowIndex] : undefined;
+  const deleteRowSummary = deleteTarget
+    ? (deleteTarget.cells[0]?.trim() || deleteTarget.cells.find(Boolean)?.trim() || '空白').slice(0, 40)
+    : '';
+  const confirmInlineDelete = async () => {
+    if (!deleteTarget || !deleteTarget.deletable || deletingRef.current) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    try {
+      await update({ operation: 'delete_row', row: deleteTarget.key });
+      setDeleteTargetKey(null);
+    } catch (error) {
+      setDeleteTargetKey(null);
+      setFeedback({ message: errorMessage(error), error: true });
+    } finally {
+      deletingRef.current = false;
+      setDeleting(false);
+    }
+  };
+  const hasRowActions = Boolean(details || current.rows.some((row) => row.deletable));
   const actions = (tools || current.editable) && <>
     {tools?.(current, update)}
     {current.editable && <>
-      {current.free && <Button variant="outline" onClick={() => void add()} disabled={working}>添加行</Button>}
-      <Button variant="outline" onClick={() => start()} disabled={!current.rows.length || working}>填写表格</Button>
+      {current.free && <Button variant="outline" onClick={() => void add()} disabled={working || deleting}>添加行</Button>}
+      <Button variant="outline" onClick={() => start()} disabled={!current.rows.length || working || deleting}>填写表格</Button>
     </>}
   </>;
   return <section className="plan-table-section">
@@ -262,8 +320,47 @@ export function EditableTable({ table, unit, chapter, container, onSaved, detail
         aria-label={current.name}
         columns={inlineColumns}
         rows={inlineRows}
-        readOnly={working}
+        readOnly={working || deleting}
         onCommitCell={commitInlineCell}
+        isCellEditable={isInlineCellEditable}
+        rowActionsLabel="操作"
+        renderRowActions={hasRowActions ? (row) => {
+          const target = rowByKey.get(row.id);
+          if (!target) return null;
+          const canDelete = Boolean(current.editable && target.deletable);
+          if (!details && !canDelete) return null;
+          return (
+            <div className="plan-controls">
+              {details && (
+                <Button size="sm" variant="link" disabled={working || deleting} onClick={() => detail(target)}>
+                  详情
+                </Button>
+              )}
+              {canDelete && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={working || deleting}
+                  onClick={() => { if (!working && !deletingRef.current) setDeleteTargetKey(target.key); }}
+                >
+                  删除
+                </Button>
+              )}
+            </div>
+          );
+        } : undefined}
+      />
+      <ConfirmDangerDialog
+        open={Boolean(deleteTarget?.deletable)}
+        onOpenChange={(open) => { if (!open && !deletingRef.current) setDeleteTargetKey(null); }}
+        title="确认删除该行？"
+        description={deleteTarget ? `将从「${current.name}」删除第 ${deleteRowIndex + 1} 行（${deleteRowSummary}）。` : undefined}
+        impactSummary={`删除后将立即提交保存并更新修订号（当前修订 ${current.revision}），该操作无法撤销。`}
+        impactCount={1}
+        confirmLabel="确认删除"
+        cancelLabel="取消"
+        loading={deleting}
+        onConfirm={() => void confirmInlineDelete()}
       />
     </> : <ChapterLedger table={current} name={current.name} wrap={details} flow={details} onDetail={details ? detail : undefined}
       onEdit={details ? detail : current.editable && !working ? start : undefined}
