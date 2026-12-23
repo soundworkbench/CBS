@@ -1257,6 +1257,9 @@ export function createLeadService(deps: LeadServiceDeps) {
         if (resolved.leaderId === actor.id) {
           throw new CrmLeadError(422, 'LEADER_SELF_DISPATCH_FORBIDDEN');
         }
+        if (resolved.region !== lead.regionCode) {
+          throw new CrmLeadError(422, 'LEADER_SCOPE_INVALID');
+        }
 
         const updated = await tx.query(
           `UPDATE crm_leads

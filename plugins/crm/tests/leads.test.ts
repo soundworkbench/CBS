@@ -607,6 +607,60 @@ describe('CRM Phase 1 Batch 2 · 1A Leads Backend & Security Hardlines', () => {
     })).rejects.toMatchObject({ status: 422, code: 'LEADER_NOT_FOUND' });
   });
 
+  it('blocks cross-region explicit leaderId in marketConfirm even when productLine matches, preventing cross-region privacy leak', async () => {
+    const { tables, db, read } = makeHostFixture();
+    // Add a West sales team lead sharing the same product line ('alpha') as East marketing
+    tables.users.push({ id: 23 });
+    tables.rolesUsers.push({ userId: 23, roleName: 'crm_team_lead' });
+    tables.crm_user_scope_ext.push({
+      user_id: 23, region: 'west', team_id: 'team-west-alpha', org_path: 'West/Sales', product_lines: ['alpha'], enabled: true,
+    });
+
+    const marketingEast = await read('10');
+    const teamLeadWestAlpha = await read('23');
+
+    const service = createLeadService({
+      sql: makePgliteAdapter(pg),
+      leaderResolver: createDbLeaderResolver(db),
+      ownerScopeResolver: createDbOwnerScopeResolver(db),
+    });
+
+    const eastLead = await service.asrExtract(marketingEast, {
+      eventKey: 'cross-region-seed',
+      recordingId: 'rec-cross-region',
+      companyName: '东区保密声学客户',
+      contactName: '东区联系人',
+      phone: phone(55),
+      productLine: 'alpha',
+      intentSummary: '东区敏感询价与回访内容',
+    });
+
+    // East marketing attempting to dispatch East lead to West team lead (same productLine 'alpha') must fail
+    await expect(service.marketConfirm(marketingEast, {
+      leadId: eastLead.lead.id,
+      eventKey: 'mc-cross-region-denied',
+      decision: 'confirm',
+      leaderId: '23',
+    })).rejects.toMatchObject({ status: 422, code: 'LEADER_SCOPE_INVALID' });
+
+    // West team lead must still be denied access to the East lead & its event timeline
+    await expect(service.getLeadDetail(teamLeadWestAlpha, eastLead.lead.id))
+      .rejects.toThrow(CrmDenied);
+    const westAnalytics = await service.analyticsDrilldown(teamLeadWestAlpha);
+    expect(westAnalytics.total).toBe(0);
+
+    // Same-region explicit leaderId ('20') succeeds
+    const confirmedSameRegion = await service.marketConfirm(marketingEast, {
+      leadId: eastLead.lead.id,
+      eventKey: 'mc-same-region-ok',
+      decision: 'confirm',
+      leaderId: '20',
+    });
+    expect(confirmedSameRegion.lead.status).toBe('pending_dispatch');
+    expect(confirmedSameRegion.lead.leaderId).toBe('20');
+    expect(confirmedSameRegion.lead.team).toBe('team-east-1');
+  });
+
   it('enforces advanceStage RBAC & optimistic lock, 48h working-hours SLA, convert-to-deal uniqueness & honest refusal', async () => {
     const { db, read } = makeHostFixture();
     const marketing = await read('10');

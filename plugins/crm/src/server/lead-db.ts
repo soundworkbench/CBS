@@ -150,7 +150,7 @@ export function createDbLeaderResolver(db: Database): SalesLeaderResolver {
         throw new LeaderResolutionError(422, 'LEADER_SELF_DISPATCH_FORBIDDEN');
       }
       const isSalesLeader = target.roles.includes('crm_team_lead') || target.roles.includes('crm_dept_head');
-      if (!isSalesLeader || !target.productLines.includes(req.productLine)) {
+      if (!isSalesLeader || target.region !== req.region || !target.productLines.includes(req.productLine)) {
         throw new LeaderResolutionError(422, 'LEADER_SCOPE_INVALID');
       }
       return {
@@ -176,6 +176,7 @@ export function createDbLeaderResolver(db: Database): SalesLeaderResolver {
 
       const resolved = await resolveOwner(cid);
       if (!resolved) continue;
+      if (resolved.region !== req.region) continue;
       if (!resolved.productLines.includes(req.productLine)) continue;
       const isTeamLead = resolved.roles.includes('crm_team_lead');
       const isDeptHead = resolved.roles.includes('crm_dept_head');
