@@ -1,3 +1,11 @@
+import type {
+  AccountGrade,
+  AccountStatus,
+  CollaborationLevel,
+  ContactDecision,
+  OwnershipType,
+  PartnerKind,
+} from '../shared/account-domain';
 import type { LeadGrade, LeadIntent, LeadStatus, ScoreFactor } from '../shared/lead-domain';
 import type { CrmRole } from '../shared/roles';
 
@@ -205,6 +213,35 @@ const ERROR_MESSAGES: Record<string, string> = {
   OWNER_OUT_OF_SCOPE: '目标跟进人不在当前线索产线或区域范围内',
   ROUTE_NOT_FOUND: '未匹配到自动路由规则，请手动指派',
   EVENT_KEY_CONFLICT: '重复提交冲突，请刷新后重试',
+  ACCOUNT_DUPLICATE: '存在重复客户档案（名称、信用代码或 ERP 编码冲突），请核对后再提交',
+  ACCOUNT_MERGED: '该客户已合并归档，不支持继续修改',
+  ACCOUNT_TREE_CYCLE: '集团层级不能形成循环关联',
+  ACCOUNT_TREE_DEPTH: '集团层级超过允许深度，仅支持集团下挂子公司',
+  UNIVERSITY_PARENT_FORBIDDEN: '高校/科研主体仅允许关联同类型隔离实体',
+  ERP_CODE_LOCKED: '该客户已绑定 ERP 伙伴编码，禁止直接替换',
+  INVALID_CREDIT_CODE: '统一社会信用代码格式不正确（需为 18 位有效编码）',
+  INVALID_ERP_CODE: 'ERP 伙伴编码格式不正确',
+  INVALID_PHONE: '请输入有效的手机号',
+  INVALID_EMAIL: '请输入有效的邮箱地址',
+  INVALID_IM_HANDLE: '微信号格式不正确（需 2–64 位字母、数字或常用符号）',
+  CONTACT_DUPLICATE: '该客户下已存在相同手机号的联系人',
+  REPORT_TARGET_INVALID: '指定的上级联系人不在当前客户档案中',
+  REPORT_CYCLE: '联系人汇报关系不能形成闭环',
+  COLLABORATOR_OUT_OF_SCOPE: '该协作成员不在当前客户的产线授权范围内',
+  COLLABORATOR_IS_OWNER: '当前客户负责人无需重复添加为协作成员',
+  UNION_ID_UNAVAILABLE: '该成员暂未同步组织标识，无法添加协作权限',
+  PARTNER_ALREADY_LINKED: '该合作伙伴已建立同类型关联，请勿重复添加',
+  OWNER_UNCHANGED: '目标负责人与当前负责人一致，无需交接',
+  EXPORT_DAILY_LIMIT: '今日导出次数已达上限，请明日再试',
+  EXPORT_ROW_LIMIT: '单次导出超过 500 条上限，请先缩小筛选范围',
+  ERP_CODE_MISMATCH: '源客户与目标客户的 ERP 伙伴编码不一致，禁止合并',
+  CREDIT_CODE_MISMATCH: '源客户与目标客户的统一信用代码不一致，禁止合并',
+  ENTITY_ISOLATED: '存在隔离主体，禁止跨主体合并',
+  LEGAL_ENTITY_MISMATCH: '法人主体名称不一致，禁止合并',
+  NO_EQUITY_RELATION: '仅同一集团下的全资主体允许安全合并',
+  SCOPE_MISMATCH: '源客户与目标客户的区域或产线不一致，禁止合并',
+  SOURCE_IS_GROUP: '源客户为集团节点，禁止直接被合并',
+  CONTACT_PHONE_CONFLICT: '源客户与目标客户存在重复手机号联系人，请先处理冲突',
 };
 
 export class CrmApiError extends Error {
@@ -611,6 +648,428 @@ export function convertLeadToDeal(payload: {
   version: number;
 }): Promise<ConvertToDealResponse> {
   return requestJson<ConvertToDealResponse>(`/api/crmWorkbench:convertToDeal${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Account & Contact Workbench APIs                                          */
+/* -------------------------------------------------------------------------- */
+
+export type AccountPoolLock = 'RECENT_DEAL' | 'OVERSEAS_DEAL';
+export type AccountIsolationKind = 'joint_venture' | 'university_research' | 'manual' | null;
+
+export interface AccountErpSummary {
+  readOnly: boolean;
+  bpCode: string | null;
+  historicalDealAmount: number;
+  activeDealCount: number;
+  lastDealAt: string | null;
+  hasOverseasDeal: boolean;
+  domesticPoolAllowed: boolean;
+  poolLocks: AccountPoolLock[];
+  receivable180d?: number;
+}
+
+export interface AccountRecord {
+  id: string;
+  accountCode: string;
+  name: string;
+  legalEntityName: string;
+  creditCode: string | null;
+  erpBpCode: string | null;
+  parentGroupId: string | null;
+  bgName: string | null;
+  bgRegionFocus: string | null;
+  buName: string | null;
+  ownershipType: OwnershipType;
+  entityIsolated: boolean;
+  grade: AccountGrade;
+  status: AccountStatus;
+  region: string;
+  productLine: string;
+  department: string;
+  team: string;
+  ownerId: string;
+  ownerName?: string | null;
+  lastFollowAt: string | null;
+  version: number;
+  mergedIntoId: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  isGroup: boolean;
+  childCount: number;
+  signable: boolean;
+  isolation: AccountIsolationKind;
+  erpSummary: AccountErpSummary;
+}
+
+export interface AccountListQuery {
+  view?: LeadView;
+  keyword?: string;
+  grade?: AccountGrade;
+  status?: AccountStatus;
+  region?: string;
+  productLine?: string;
+  ownershipType?: OwnershipType;
+  ownerId?: string;
+  parentGroupId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface AccountListResponse {
+  view: LeadView;
+  page: number;
+  pageSize: number;
+  total: number;
+  items: AccountRecord[];
+}
+
+export interface AccountReference {
+  id: string;
+  name: string | null;
+  masked: boolean;
+}
+
+export interface AccountCollaborator {
+  userId: string;
+  accessLevel: CollaborationLevel;
+}
+
+export interface AccountPartnerLink {
+  partnerId: string;
+  kind: PartnerKind;
+  notes: string | null;
+  partner: AccountReference;
+}
+
+export interface AccountDetailResponse {
+  account: AccountRecord;
+  parent: AccountReference | null;
+  collaborators: AccountCollaborator[];
+  partners: AccountPartnerLink[];
+}
+
+export interface AccountTreeLeaf {
+  id: string;
+  accountCode: string;
+  name: string;
+  grade: AccountGrade;
+  status: AccountStatus;
+  ownerId: string;
+  ownershipType: OwnershipType;
+  entityIsolated: boolean;
+  isolation: AccountIsolationKind;
+  signable: boolean;
+}
+
+export interface AccountTreeNode {
+  level: 'group' | 'legal_entity' | 'bg' | 'bu';
+  name: string | null;
+  accounts: AccountTreeLeaf[];
+  children: AccountTreeNode[];
+}
+
+export interface AccountTreeRoot extends AccountTreeNode {
+  id: string | null;
+  masked: boolean;
+  signable: boolean;
+}
+
+export interface AccountTreeResponse {
+  roots: AccountTreeRoot[];
+  total: number;
+  truncated: boolean;
+}
+
+export interface AccountDedupCheck {
+  field: string;
+  matched: boolean;
+  masked: boolean;
+  references: Array<{ id: string; accountCode: string; name: string }>;
+}
+
+export interface AccountDedupResponse {
+  duplicate: boolean;
+  checks: AccountDedupCheck[];
+}
+
+export interface ContactRecord {
+  id: string;
+  accountId: string;
+  name: string;
+  title: string | null;
+  department: string | null;
+  decisionRole: ContactDecision;
+  phoneMasked: string | null;
+  emailMasked: string | null;
+  imHandleMasked: string | null;
+  reportsToContactId: string | null;
+  isDeparted: boolean;
+  linkedDealIds: string[];
+  version: number;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ContactListResponse {
+  accountId: string;
+  total: number;
+  items: ContactRecord[];
+}
+
+export interface CreateAccountPayload {
+  name: string;
+  legalEntityName?: string;
+  creditCode?: string | null;
+  erpBpCode?: string | null;
+  parentGroupId?: string | null;
+  bgName?: string | null;
+  bgRegionFocus?: string | null;
+  buName?: string | null;
+  ownershipType?: OwnershipType;
+  entityIsolated?: boolean;
+  region?: string;
+  productLine?: string;
+  ownerId?: string;
+}
+
+export interface UpdateAccountPayload {
+  accountId: string;
+  version: number;
+  name?: string;
+  legalEntityName?: string;
+  creditCode?: string | null;
+  erpBpCode?: string | null;
+  parentGroupId?: string | null;
+  bgName?: string | null;
+  bgRegionFocus?: string | null;
+  buName?: string | null;
+  ownershipType?: OwnershipType;
+  entityIsolated?: boolean;
+  status?: 'active' | 'inactive';
+}
+
+export interface CreateContactPayload {
+  accountId: string;
+  name: string;
+  title?: string | null;
+  department?: string | null;
+  decisionRole?: ContactDecision;
+  phone?: string | null;
+  email?: string | null;
+  imHandle?: string | null;
+  reportsToContactId?: string | null;
+  isDeparted?: boolean;
+  linkedDealIds?: string[];
+}
+
+export interface UpdateContactPayload {
+  contactId: string;
+  version: number;
+  name?: string;
+  title?: string | null;
+  department?: string | null;
+  decisionRole?: ContactDecision;
+  phone?: string | null;
+  email?: string | null;
+  imHandle?: string | null;
+  reportsToContactId?: string | null;
+  isDeparted?: boolean;
+  linkedDealIds?: string[];
+}
+
+export interface MergePreviewResponse {
+  allowed: boolean;
+  blockers: string[];
+  conflictingContactIds: string[];
+  source: AccountRecord;
+  target: AccountRecord;
+  result: {
+    erpBpCode: string | null;
+    creditCode: string | null;
+    historicalDealAmount: number;
+    activeDealCount: number;
+    lastDealAt: string | null;
+    lastFollowAt: string | null;
+    hasOverseasDeal: boolean;
+  };
+  migration: {
+    contacts: number;
+    collaborators: number;
+    partnerLinks: number;
+    leads: number;
+  };
+}
+
+export interface MergeAccountsResponse {
+  account: AccountRecord;
+  mergedId: string;
+  migrated: { contacts: number; leads: number };
+}
+
+export interface BatchTransferResponse {
+  batchId: string;
+  transferred: number;
+  accountIds: string[];
+  notified: boolean;
+}
+
+export interface ExportAccountsResponse {
+  exportId: string;
+  total: number;
+  columns: string[];
+  filename: string;
+  csv: string;
+}
+
+export function fetchAccountList(query: AccountListQuery, signal?: AbortSignal): Promise<AccountListResponse> {
+  return requestJson<AccountListResponse>(
+    `/api/crmWorkbench:listAccounts${buildQuery({
+      view: query.view,
+      keyword: query.keyword,
+      grade: query.grade,
+      status: query.status,
+      region: query.region,
+      productLine: query.productLine,
+      ownershipType: query.ownershipType,
+      ownerId: query.ownerId,
+      parentGroupId: query.parentGroupId,
+      page: query.page,
+      pageSize: query.pageSize,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchAccountDetail(accountId: string, signal?: AbortSignal): Promise<AccountDetailResponse> {
+  return requestJson<AccountDetailResponse>(`/api/crmWorkbench:getAccount${buildQuery({ accountId })}`, { signal });
+}
+
+export function fetchAccountTree(accountId?: string, signal?: AbortSignal): Promise<AccountTreeResponse> {
+  return requestJson<AccountTreeResponse>(
+    `/api/crmWorkbench:accountTree${buildQuery(accountId ? { accountId } : undefined)}`,
+    { signal },
+  );
+}
+
+export function checkAccountDedup(
+  payload: { name?: string; creditCode?: string; erpBpCode?: string; phone?: string },
+  signal?: AbortSignal,
+): Promise<AccountDedupResponse> {
+  return requestJson<AccountDedupResponse>(`/api/crmWorkbench:checkAccountDedup${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+    signal,
+  });
+}
+
+export function createAccount(payload: CreateAccountPayload): Promise<{ account: AccountRecord }> {
+  return requestJson<{ account: AccountRecord }>(`/api/crmWorkbench:createAccount${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateAccount(payload: UpdateAccountPayload): Promise<{ account: AccountRecord }> {
+  return requestJson<{ account: AccountRecord }>(`/api/crmWorkbench:updateAccount${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function fetchContacts(accountId: string, signal?: AbortSignal): Promise<ContactListResponse> {
+  return requestJson<ContactListResponse>(`/api/crmWorkbench:listContacts${buildQuery({ accountId })}`, { signal });
+}
+
+export function createContact(payload: CreateContactPayload): Promise<{ contact: ContactRecord }> {
+  return requestJson<{ contact: ContactRecord }>(`/api/crmWorkbench:createContact${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateContact(payload: UpdateContactPayload): Promise<{ contact: ContactRecord }> {
+  return requestJson<{ contact: ContactRecord }>(`/api/crmWorkbench:updateContact${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function setCollaborator(payload: {
+  accountId: string;
+  userId: string;
+  accessLevel: CollaborationLevel;
+}): Promise<{ accountId: string; userId: string; accessLevel: CollaborationLevel }> {
+  return requestJson(`/api/crmWorkbench:setCollaborator${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function removeCollaborator(payload: {
+  accountId: string;
+  userId: string;
+}): Promise<{ accountId: string; userId: string; removed: boolean }> {
+  return requestJson(`/api/crmWorkbench:removeCollaborator${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function linkPartner(payload: {
+  accountId: string;
+  partnerId: string;
+  kind: PartnerKind;
+  notes?: string;
+}): Promise<{ accountId: string; partnerId: string; kind: PartnerKind; notes: string | null }> {
+  return requestJson(`/api/crmWorkbench:linkPartner${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function previewMergeAccounts(payload: {
+  sourceId: string;
+  targetId: string;
+}): Promise<MergePreviewResponse> {
+  return requestJson<MergePreviewResponse>(`/api/crmWorkbench:previewMergeAccounts${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function mergeAccounts(payload: {
+  sourceId: string;
+  targetId: string;
+  sourceVersion: number;
+  targetVersion: number;
+}): Promise<MergeAccountsResponse> {
+  return requestJson<MergeAccountsResponse>(`/api/crmWorkbench:mergeAccounts${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function batchTransferAccounts(payload: {
+  items: Array<{ accountId: string; version: number }>;
+  ownerId: string;
+  reason: string;
+}): Promise<BatchTransferResponse> {
+  return requestJson<BatchTransferResponse>(`/api/crmWorkbench:batchTransferAccounts${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function exportAccounts(
+  payload: Omit<AccountListQuery, 'view' | 'page' | 'pageSize'>,
+): Promise<ExportAccountsResponse> {
+  return requestJson<ExportAccountsResponse>(`/api/crmWorkbench:exportAccounts${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
