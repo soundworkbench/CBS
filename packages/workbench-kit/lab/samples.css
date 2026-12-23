@@ -51,6 +51,20 @@ form.lab-row { align-items: end; }
 .lab-param > span:first-child { margin-inline-end: 2px; color: var(--sw-muted-text); }
 .lab-param [data-slot="input"] { width: 76px; height: 30px; padding-inline: 8px; font-size: 13px; box-shadow: none; }
 .lab-param .sw-rc-chip { min-height: 28px; padding-block: 2px; font-weight: 400; }
+/* A readable line length. The rest of a wide page stays empty. */
+.lab-feed { max-width: 880px; }
+.lab-story p { margin: 0; line-height: 1.7; }
+.lab-story .sw-media { border-radius: 10px; }
+.lab-covers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lab-covers:empty { display: none; }
+.lab-covers > :first-child { grid-column: 1 / -1; }
+.sw-modal.sw-dialog.lab-zoom { width: min(960px, 92vw); max-width: none; }
+.lab-zoom > .sw-media { margin-top: 16px; border-radius: 8px; }
+.sw-modal.sw-dialog.lab-compare { width: min(880px, 92vw); max-width: none; }
+.lab-compare > [data-slot="dialog-header"] + * { margin-top: 16px; }
+.lab-missing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; max-width: 880px; }
+.lab-copy > [data-slot="dialog-header"] + *, .lab-report > p { margin: 16px 0 0; }
+.lab-report > p { line-height: 1.7; }
 /* Inline menu normally gets its utility styles from the host. */
 .lab-width [data-slot="dropdown-menu-content"] {
   z-index: 10;

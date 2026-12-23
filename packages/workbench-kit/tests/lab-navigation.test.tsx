@@ -35,6 +35,7 @@ it.each([
   ['foundation', '基础控件'],
   ['collection', '数据集合'],
   ['catalog', '目录集合'],
+  ['feed', '信息流与卡片'],
   ['tree', '层级树表'],
   ['board', '状态看板'],
   ['guidelines', '交互规范'],
@@ -76,7 +77,7 @@ it('gives every component its own entry in five groups', () => {
     ...within(list).getAllByRole('link').map(link => link.textContent),
   ])).toEqual([
     ['基础与规范', '基础控件', '交互规范', '共享能力'],
-    ['浏览视图', '数据集合', '目录集合', '层级树表', '状态看板'],
+    ['浏览视图', '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板'],
     ['计划与分析', '甘特时间轴', '指标与图表', '对比矩阵'],
     ['处理与录入', '分栏分诊', '明细录入'],
     ['关系与详情', '关系图谱', '系统蓝图', '记录详情'],

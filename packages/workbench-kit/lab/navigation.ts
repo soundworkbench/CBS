@@ -4,7 +4,7 @@ const states = ['normal', 'empty', 'loading', 'error'] as const
 const statesWithDraft = [...states, 'draft'] as const
 
 export const scenes = {
-  normal: '正常数据', empty: '空态', loading: '加载中', error: '报错重试', draft: '未保存草稿',
+  normal: '正常数据', empty: '空态', loading: '加载中', error: '报错重试', draft: '未保存草稿', broken: '图片失败兜底',
 } as const
 export type SceneKey = keyof typeof scenes
 
@@ -21,6 +21,7 @@ const pages = {
   capabilities: { label: '共享能力' },
   collection: { label: '数据集合', scenes: statesWithDraft },
   catalog: { label: '目录集合', scenes: states },
+  feed: { label: '信息流与卡片', scenes: ['normal', 'empty', 'loading', 'broken'] },
   tree: { label: '层级树表', scenes: states },
   board: { label: '状态看板', scenes: states },
   gantt: { label: '甘特时间轴', scenes: states },
@@ -36,7 +37,7 @@ export type PageKey = keyof typeof pages
 
 export const groups: readonly { label: string; pages: readonly PageKey[] }[] = [
   { label: '基础与规范', pages: ['foundation', 'guidelines', 'capabilities'] },
-  { label: '浏览视图', pages: ['collection', 'catalog', 'tree', 'board'] },
+  { label: '浏览视图', pages: ['collection', 'catalog', 'feed', 'tree', 'board'] },
   { label: '计划与分析', pages: ['gantt', 'metrics', 'compare'] },
   { label: '处理与录入', pages: ['triage', 'lines'] },
   { label: '关系与详情', pages: ['graph', 'blueprint', 'record'] },
