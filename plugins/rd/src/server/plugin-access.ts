@@ -134,8 +134,8 @@ export const PUBLIC_CALLBACK_ACTIONS = [
   ...WAVE3_CALLBACK_ACTION_NAMES,
 ];
 
-export async function viewerDatabase(ctx: ActionContext, db: Database) {
-  const actor = await resolveTrustedAccessActor(ctx, db);
+export async function viewerDatabase(ctx: ActionContext, db: Database, ipdNode = false) {
+  const actor = await resolveTrustedAccessActor(ctx, db, ipdNode);
   const user = ctx.state.currentUser;
   return forProjectViewer(db, {
     userId: actor.userId,

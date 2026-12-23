@@ -100,24 +100,22 @@ const SendFeishuCardInputSchema = z
   })
   .strict();
 
-function normalizeDomainRoles(rawRoles: readonly string[]): string[] {
-  return normalizeIpdDomainRoles(rawRoles);
-}
-
-async function resolveIpdActorFromContext(ctx: ActionContext, db: Database): Promise<IpdActor> {
-  const authorizedRoles = normalizeDomainRoles(await resolveLiveRoleNames(ctx, db));
-  if (!authorizedRoles.length) {
+async function resolveIpdActorFromContext(ctx: ActionContext, db: Database, ipdNode = false): Promise<IpdActor> {
+  const roles = await resolveLiveRoleNames(ctx, db, { ipdNode });
+  const authorizedRoles = normalizeIpdDomainRoles(roles);
+  if (!authorizedRoles.length && !(ipdNode && roles.includes('root'))) {
     throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '无法核验当前 IPD 角色');
   }
-  const baseActor = getActorFromContext(ctx);
+  const baseActor = getActorFromContext(ctx, roles);
   const preferredOrder = ['PMO', 'PDT经理', 'LPDT', 'TR评审专家'];
   const primaryRole =
     preferredOrder.find((r) => authorizedRoles.includes(r)) ??
-    authorizedRoles[0];
+    (ipdNode ? baseActor.role : undefined) ?? authorizedRoles[0];
 
   return {
     userId: baseActor.userId,
     role: primaryRole,
+    ...(ipdNode && { roles }),
     authorizedRoles,
   };
 }

@@ -29,6 +29,8 @@ import {
   getRequestBody,
   isAuthorizedForHubSummary,
   isAuthorizedForSync,
+  IPD_NODE_ACTIONS,
+  IPD_NODE_WRITE_ROLES,
   requireWorkbenchWriteAccess,
   WORKBENCH_WRITE_ALLOWED_ROLES,
   loadUserRolesFromDb,
@@ -721,7 +723,7 @@ export class PluginRdWorkbenchServer extends Plugin {
           const assigned = await loadUserRolesFromDb(ctx, user.id);
           const verified = access.roles.filter(role => assigned.includes(role));
           if (name === 'ipdNodeUpdate') {
-            ctx.state.nodeEditRole = verified.find(role => WORKBENCH_WRITE_ALLOWED_ROLES.some(r => r === role));
+            ctx.state.nodeEditRole = verified.find(role => IPD_NODE_WRITE_ROLES.includes(role));
           }
           if (name === 'ipdProjectRematch' || name === 'ipdProjectRematchRollback') {
             ctx.state.rematchRole = ACCESS_CONTROL_ADMIN_ROLES.find(role => verified.includes(role));
@@ -731,7 +733,8 @@ export class PluginRdWorkbenchServer extends Plugin {
             ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);
             if (!ctx.state.scheduleRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '需要项目基线管理权限');
           }
-          if (!verified.length) {
+          const writers: readonly string[] = IPD_NODE_ACTIONS.has(name) ? IPD_NODE_WRITE_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES;
+          if (!verified.some(role => writers.includes(role))) {
             return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '无法核验当前角色');
           }
         }
@@ -739,7 +742,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         if (mcpDirectActions.has(name) || name === 'systemOverview') return guardedHandler(ctx, next);
         let db: Database;
         try {
-          db = await viewerDatabase(ctx, this.db);
+          db = await viewerDatabase(ctx, this.db, IPD_NODE_ACTIONS.has(name));
         } catch (err) {
           if (err instanceof AccessControlError) return sendError(ctx, err.status, err.code, err.message);
           throw err;

@@ -4,7 +4,7 @@ import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
 import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { AccessControlError } from './access-control/errors';
-import { sendError, WORKBENCH_WRITE_ALLOWED_ROLES } from './auth-helpers';
+import { IPD_NODE_WRITE_ROLES, sendError, WORKBENCH_WRITE_ALLOWED_ROLES } from './auth-helpers';
 import {
   mapBusinessCaseRecord, projectBusinessCaseFinancials, UpdateBusinessCaseSchema,
 } from './commercial-loop/business-case-service';
@@ -290,12 +290,14 @@ export async function checkPolicyGate(
   actionType: ActionType,
   entityId: string,
   requestPatch: Payload,
-  allowedRoles: readonly string[] | null = WORKBENCH_WRITE_ALLOWED_ROLES,
+  allowedRoles: readonly string[] | null = actionType.startsWith('rd.ipd.') ? IPD_NODE_WRITE_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES,
 ): Promise<boolean> {
   const entityType = entities[actionType];
   try {
     // Reuse the request's verified active roles, including for scoped databases.
-    const { userId, numericUserId, effectiveRoles } = await resolveTrustedAccessActor(ctx, db);
+    const { userId, numericUserId, effectiveRoles } = await resolveTrustedAccessActor(
+      ctx, db, actionType.startsWith('rd.ipd.') && allowedRoles !== null,
+    );
     if (!effectiveRoles.some(role => !allowedRoles || allowedRoles.includes(role))) {
       sendError(ctx, 403, 'FORBIDDEN', '当前角色无权执行此操作');
       return false;

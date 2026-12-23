@@ -80,7 +80,7 @@ export async function togglePreReviewItem(
     }
     const node = toPlainRow(nodeRow);
 
-    // [P2-3] Require authenticated userId + authorized role (owner role or PMO/PDT/TR, no 'root')
+    // Checklist edits require node write access, independent of gate approval.
     const actorUserId = assertAuthenticatedNodeOperator(
       actor,
       String(node.owner_role ?? ''),

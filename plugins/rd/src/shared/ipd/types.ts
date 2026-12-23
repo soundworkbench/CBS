@@ -120,6 +120,8 @@ export type IpdTrDecision = z.infer<typeof IpdTrDecisionSchema>;
 export interface IpdActor {
   userId: string | null;
   role: string;
+  /** Live host roles verified for workbench node and review actions. */
+  roles?: string[];
   authorizedRoles?: string[];
 }
 

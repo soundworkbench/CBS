@@ -1,7 +1,8 @@
 import { projectScope } from '../project-scope';
 import { isReviewNodeKey } from '../../shared/ai-prereview';
 import { assertReviewEditable } from './formal-review-state';
-import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
+import { IPD_NODE_WRITE_ROLES } from '../auth-helpers';
+import { hasNodeWriteRole, nodeDomainRoles } from './node-operator';
 import { identifier, localFields, nodeFields } from '../meegle-writeback/contract';
 import { enqueueEdits } from '../meegle-writeback/enqueue';
 import type { Database } from '@nocobase/database';
@@ -57,11 +58,7 @@ function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string, 
       '更新流程节点需要有效的已认证内部用户标识（userId 不可为空）',
     );
   }
-  const cleanRoles = new Set<string>(
-    [actor.role, ...(actor.authorizedRoles ?? [])]
-      .map((r) => r.trim())
-      .filter((r) => r && r !== 'root'),
-  );
+  const cleanRoles = nodeDomainRoles(actor);
   if (String(project.project_manager_user_id ?? '') === userId) cleanRoles.add('项目经理');
   if (Array.isArray(project.project_members)) {
     for (const member of project.project_members) {
@@ -71,7 +68,7 @@ function assertAuthenticatedNodeUpdater(actor: IpdActor, nodeOwnerRole: string, 
     }
   }
   const managers = ['产线负责人', '产品线负责人', '研发经理', 'rd_line_owner', 'rd_pm', 'pdt_manager'];
-  const allowed = Array.from(cleanRoles).some(r => managers.includes(r)) || Array.from(cleanRoles).some(
+  const allowed = hasNodeWriteRole(actor) || Array.from(cleanRoles).some(r => managers.includes(r)) || Array.from(cleanRoles).some(
     (r) => (nodeOwnerRole && r === nodeOwnerRole) || NODE_PRIVILEGED_ROLES.has(r),
   );
   if (!allowed) {
@@ -321,7 +318,7 @@ export async function updateWorkflowNode(
     // MCP and callback callers retain their native-only permissions.
     if (synced) {
       if (!actor.userId || !identifier.safeParse(actor.userId).success ||
-          !WORKBENCH_WRITE_ALLOWED_ROLES.some(role => role === verifiedWriteRole)) {
+          !IPD_NODE_WRITE_ROLES.some(role => role === verifiedWriteRole)) {
         throw new IpdServiceError('ACTOR_UNAUTHORIZED', 403, '需要已核验的工作台编辑权限');
       }
       if (node.source !== 'meegle' || !identifier.safeParse(input.nodeKey).success ||
