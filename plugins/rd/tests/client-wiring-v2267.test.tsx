@@ -235,9 +235,65 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
     expect(container.querySelector('[data-plm-submit-freeze]')).toBeNull();
   });
 
-  it('adds SAP正本 and 研发草稿 tabs to PlmBomTree and mounts DraftEbomEditorView cleanly', async () => {
+  it('renders 4 symmetric EBOM mode tabs and mounts DraftEbomEditorView when selecting a 研发草稿 entry in the left catalog tree', async () => {
+    const sampleCatalogTree = {
+      shortcuts: [
+        { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 1, hitCount: 1 },
+        { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 1, hitCount: 1 },
+      ],
+      groups: [
+        {
+          id: 'drafts',
+          label: '研发草稿 BOM',
+          keywords: ['drafts', '研发草稿 BOM'],
+          count: 1,
+          hitCount: 1,
+          children: [
+            { id: 'draft:1', label: 'DBOM-2026-001 · UNIT2767 光学成像仪', keywords: ['DBOM-2026-001'], count: 1, hitCount: 1 },
+          ],
+        },
+      ],
+      items: [
+        {
+          bomKey: '5010001735-1000-A.1',
+          productId: '5010001735',
+          productName: 'UNIT-338 光学成像仪',
+          sapCode: '5010001735',
+          productType: '9001',
+          plant: '1000',
+          baseRev: 'A.1',
+          lineCount: 1,
+          dataSource: 'sap_live',
+          isDraft: false,
+          draftBomId: null,
+          draftStatus: null,
+        },
+        {
+          bomKey: 'DBOM-2026-001',
+          productId: 'DBOM-2026-001',
+          productName: 'UNIT2767 光学成像仪',
+          sapCode: null,
+          productType: null,
+          plant: null,
+          baseRev: 'EVT-0.1',
+          lineCount: 0,
+          dataSource: 'draft',
+          isDraft: true,
+          draftBomId: 1,
+          draftStatus: 'draft',
+        },
+      ],
+      total: 2,
+      page: 1,
+      pageSize: 20,
+      treeCounts: { all: 1, drafts: 1 },
+    };
+
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
+      if (url.includes('rdWorkbench:plmBomCatalogTree')) {
+        return makeJsonResponse(sampleCatalogTree);
+      }
       if (url.includes('rdWorkbench:draftBomsList')) {
         return makeJsonResponse({
           items: [
@@ -349,15 +405,33 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
       />,
     );
 
+    // Topbar converges to 4 symmetric tabs (研发草稿 lives in the left catalog tree)
+    const modeTabs = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-plm-ebom-mode-switch="true"] [role="tab"]'),
+    );
+    expect(modeTabs.map((btn) => btn.textContent?.trim())).toEqual([
+      '结构树',
+      '替代料',
+      '固件清单',
+      '成本与风险',
+    ]);
+    expect(container.querySelector('[data-plm-ebom-mode="draft"]')).toBeNull();
+
     // Default SAP formal BOM table rendered
     expect(container.querySelector('[data-plm-ebom-mode="sap"]')?.getAttribute('data-state')).toBe(
       'active',
     );
     expect(container.querySelector('[data-plm-table="ebom"]')).toBeTruthy();
 
-    // Switch to NPI Draft BOM
-    const draftTab = container.querySelector<HTMLButtonElement>('[data-plm-ebom-mode="draft"]')!;
-    fireEvent.click(draftTab);
+    // Switch to NPI Draft BOM via the left catalog tree's 研发草稿 entry
+    const draftCatalogEntry = await waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>(
+        '[data-plm-bom-catalog="true"] [data-plm-bom-draft="true"]',
+      );
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
+    fireEvent.click(draftCatalogEntry);
 
     await waitFor(() => {
       expect(container.querySelector('[data-plm-draft-ebom-mount="true"]')).toBeTruthy();
@@ -368,6 +442,60 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
   it('P1-4: enforces strictly ONE dark #170057 primary CTA across full PlmView when switching to NPI Draft BOM mode', async () => {
     globalThis.fetch = vi.fn(async (input) => {
       const url = String(input);
+      if (url.includes('rdWorkbench:plmBomCatalogTree')) {
+        return makeJsonResponse({
+          shortcuts: [
+            { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 1, hitCount: 1 },
+            { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 1, hitCount: 1 },
+          ],
+          groups: [
+            {
+              id: 'drafts',
+              label: '研发草稿 BOM',
+              keywords: ['drafts', '研发草稿 BOM'],
+              count: 1,
+              hitCount: 1,
+              children: [
+                { id: 'draft:1', label: 'DBOM-2026-001 · UNIT2767 光学成像仪', keywords: ['DBOM-2026-001'], count: 1, hitCount: 1 },
+              ],
+            },
+          ],
+          items: [
+            {
+              bomKey: '5010001735-1000-A.1',
+              productId: '5010001735',
+              productName: 'UNIT-338 光学成像仪',
+              sapCode: '5010001735',
+              productType: '9001',
+              plant: '1000',
+              baseRev: 'A.1',
+              lineCount: 1,
+              dataSource: 'sap_live',
+              isDraft: false,
+              draftBomId: null,
+              draftStatus: null,
+            },
+            {
+              bomKey: 'DBOM-2026-001',
+              productId: 'DBOM-2026-001',
+              productName: 'UNIT2767 光学成像仪',
+              sapCode: null,
+              productType: null,
+              plant: null,
+              baseRev: 'EVT-0.1',
+              lineCount: 0,
+              dataSource: 'draft',
+              isDraft: true,
+              draftBomId: 1,
+              draftStatus: 'draft',
+            },
+          ],
+          total: 2,
+          page: 1,
+          pageSize: 20,
+          treeCounts: { all: 1, drafts: 1 },
+        });
+      }
       if (url.includes('rdWorkbench:plmOverview')) {
         return makeJsonResponse({
           counters: { totalParts: 1, totalBomHeaders: 1, totalBomRows: 1, openEcns: 0, lockedFiles: 0 },
@@ -472,13 +600,30 @@ describe('v2.2.67 Wave 2 Frontend Unified Mounting & Anti-AI-Slop Guardrails', (
       <WithWorkbenchRole><PlmView initialTab="bom" onOpenDrawer={vi.fn()} /></WithWorkbenchRole>,
     );
 
-    // Default SAP formal BOM mode: topbar shows legacy 导入 CAD BOM primary CTA
+    // Default SAP formal BOM mode: topbar shows 4 symmetric tabs and legacy 导入 CAD BOM primary CTA
     await waitFor(() => {
       expect(container.querySelector('[data-plm-open-cad-import="true"]')).toBeTruthy();
     });
+    const modeTabs = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-plm-ebom-mode-switch="true"] [role="tab"]'),
+    );
+    expect(modeTabs.map((btn) => btn.textContent?.trim())).toEqual([
+      '结构树',
+      '替代料',
+      '固件清单',
+      '成本与风险',
+    ]);
+    expect(container.querySelector('[data-plm-ebom-mode="draft"]')).toBeNull();
 
-    // Switch to NPI Draft BOM mode
-    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-plm-ebom-mode="draft"]')!);
+    // Switch to NPI Draft BOM mode via the left catalog tree's 研发草稿 entry
+    const draftCatalogEntry = await waitFor(() => {
+      const btn = container.querySelector<HTMLButtonElement>(
+        '[data-plm-bom-catalog="true"] [data-plm-bom-draft="true"]',
+      );
+      expect(btn).toBeTruthy();
+      return btn!;
+    });
+    fireEvent.click(draftCatalogEntry);
 
     await waitFor(() => {
       expect(container.querySelector('[data-action="freeze-baseline"]')).toBeTruthy();

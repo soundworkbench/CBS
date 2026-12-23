@@ -131,6 +131,21 @@ function makeStepFileDoc(sapCode: string): BomLinkedDocsEntry {
   };
 }
 
+const EMPTY_CATALOG_TREE_RESPONSE = {
+  status: 200,
+  data: {
+    data: {
+      shortcuts: [],
+      groups: [],
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+      treeCounts: {},
+    },
+  },
+};
+
 describe('PlmBomTree linked docs chunking, partial failure preservation & honest status badges', () => {
   it('chunks >500 unique SAP codes across multiple plmBomLinkedDocs requests and merges all chunks without truncation', async () => {
     const uniqueSaps = Array.from({ length: 1050 }, (_, i) => `SAP-${String(i + 1).padStart(4, '0')}`);
@@ -140,6 +155,9 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
 
     const apiClient = {
       request: vi.fn(async (cfg: { url: string; data?: { sapCodes?: string[] } }) => {
+        if (cfg.url === 'rdWorkbench:plmBomCatalogTree') {
+          return EMPTY_CATALOG_TREE_RESPONSE;
+        }
         expect(cfg.url).toBe('rdWorkbench:plmBomLinkedDocs');
         const chunk = cfg.data?.sapCodes ?? [];
         receivedChunks.push(chunk);
@@ -198,6 +216,12 @@ describe('PlmBomTree linked docs chunking, partial failure preservation & honest
 
     const apiClient = {
       request: vi.fn(async (cfg: { url: string; data?: { sapCodes?: string[] } }) => {
+        if (cfg.url === 'rdWorkbench:plmBomCatalogTree') {
+          return EMPTY_CATALOG_TREE_RESPONSE;
+        }
+        if (cfg.url !== 'rdWorkbench:plmBomLinkedDocs') {
+          return { status: 200, data: { data: { items: [], total: 0, page: 1, pageSize: 20 } } };
+        }
         const chunk = cfg.data?.sapCodes ?? [];
         requestedBatches.push(chunk);
         if (failSecondChunk && chunk.includes('PART-0501')) {

@@ -35,10 +35,11 @@ import {
   type PlmPartsListResponse,
 } from '../../shared/plm/index.js';
 import type { BomLinkedDocsEntry } from '../../shared/product-workbench/types';
+import type { PlmBomCatalogItem } from '../../shared/plm/bom-catalog';
 import { fetchPlmParts } from './plmApi.js';
 import { formatBomCategoryLabel, getSapTypeMeta, type ClientPlmBomSelection } from './plmClientTypes.js';
+import { PlmBomCatalogPane } from './PlmBomCatalogPane.js';
 import { PlmBomMetaRow } from './PlmBomMetaRow.js';
-import { PlmBomPicker } from './PlmBomPicker.js';
 import { PlmPartsMasterTable } from './PlmBomTables.js';
 import {
   PlmEbomAuxPanel,
@@ -364,8 +365,6 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
 });
 
 export function PlmBomTree({
-  bomSummaries,
-  totalBomHeaders,
   bomSelection,
   bomResponse,
   bomLoading = false,
@@ -374,7 +373,6 @@ export function PlmBomTree({
   viewMode,
   ebomSourceMode: controlledEbomSourceMode,
   onChangeEbomSourceMode,
-  searchQuery,
   selectedSap,
   loading = false,
   onChangeViewMode,
@@ -386,7 +384,6 @@ export function PlmBomTree({
   partRequest,
   onOpenBaselineFreeze,
   onOpenBaselineDiff,
-  onOpenCadImport,
   onToast,
   apiClient,
   enableLinkedDocs = true,
@@ -400,6 +397,7 @@ export function PlmBomTree({
 
   // Tree state
   const [internalEbomSourceMode, setInternalEbomSourceMode] = useState<PlmEbomSourceMode>('sap');
+  const [activeDraftBomId, setActiveDraftBomId] = useState<number | null>(null);
   const ebomSourceMode = controlledEbomSourceMode ?? internalEbomSourceMode;
   const setEbomSourceMode = useCallback(
     (next: PlmEbomSourceMode) => {
@@ -407,6 +405,23 @@ export function PlmBomTree({
       onChangeEbomSourceMode?.(next);
     },
     [onChangeEbomSourceMode],
+  );
+  const handleSelectFormalBom = useCallback(
+    (selection: ClientPlmBomSelection) => {
+      setActiveDraftBomId(null);
+      onSelectBom(selection);
+      if (ebomSourceMode === 'draft') {
+        setEbomSourceMode('sap');
+      }
+    },
+    [ebomSourceMode, onSelectBom, setEbomSourceMode],
+  );
+  const handleSelectDraftBom = useCallback(
+    (item?: PlmBomCatalogItem) => {
+      setActiveDraftBomId(item?.draftBomId ?? null);
+      setEbomSourceMode('draft');
+    },
+    [setEbomSourceMode],
   );
   const [redlineFilter, setRedlineFilter] = useState<PlmRedlineFilter>('all');
   const [cadTool, setCadTool] = useState<(typeof CAD_FILTER_OPTIONS)[number]>('ALL');
@@ -1121,26 +1136,123 @@ export function PlmBomTree({
     />
   );
 
-  return (
-    <>
-      {viewMode === 'tree' && (
-        <PlmEbomModeBar
-          ebomSourceMode={ebomSourceMode}
-          onChangeMode={setEbomSourceMode}
-        />
-      )}
-      <section
-        className="cs-sheet-panel cs-enter border-border"
-        data-plm-panel={viewMode === 'parts' ? 'parts' : 'bom'}
-      >
+  const activeBomPlant = bom?.plant || bomSelection.plant;
 
-      {viewMode === 'tree' && ebomSourceMode !== 'sap' ? (
-        <PlmEbomAuxPanel
-          ebomSourceMode={ebomSourceMode}
-          activeProductSap={bom?.material || bomSelection.productId || ''}
-          onToast={onToast}
+  if (viewMode === 'tree') {
+    return (
+      <div className="flex items-start gap-4" data-plm-bom-layout="split">
+        <PlmBomCatalogPane
+          apiClient={apiClient}
+          bomSelection={bomSelection}
+          activeDraftBomId={activeDraftBomId}
+          isDraftMode={ebomSourceMode === 'draft'}
+          onSelectBom={handleSelectFormalBom}
+          onSelectDraft={handleSelectDraftBom}
         />
-      ) : viewMode === 'parts' && !cleansingMode ? (
+        <div className="min-w-0 flex-1">
+          <PlmEbomModeBar
+            ebomSourceMode={ebomSourceMode}
+            onChangeMode={setEbomSourceMode}
+          />
+          <section
+            className="cs-sheet-panel cs-enter border-border"
+            data-plm-panel="bom"
+          >
+            {ebomSourceMode !== 'sap' ? (
+              <PlmEbomAuxPanel
+                ebomSourceMode={ebomSourceMode}
+                activeProductSap={bom?.material || bomSelection.productId || ''}
+                onToast={onToast}
+              />
+            ) : (
+              <>
+                <div className="rd-ebom-bar">
+                  <div
+                    className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground"
+                    data-plm-active-bom-title="true"
+                    title={activeBomTitle}
+                  >
+                    {activeBomTitle || '请选择左侧 BOM 父件'}
+                    {activeBomPlant ? ` · ${activeBomPlant}` : ''}
+                  </div>
+                  <div className="rd-ebom-actions">
+                    <EbomTreeTools query={bomTreeQuery} onChange={setBomTreeQuery} levels={levels} />
+                    {changedCount > 0 && (
+                      <div className="inline-flex" data-plm-redline-filter="true">
+                        <Button size="sm" variant={redlineFilter === 'all' ? 'secondary' : 'ghost'}
+                          data-plm-redline="all" aria-pressed={redlineFilter === 'all'}
+                          onClick={() => setRedlineFilter('all')}>全部</Button>
+                        <Button size="sm" variant={redlineFilter === 'changed' ? 'secondary' : 'ghost'}
+                          data-plm-redline="changed" aria-pressed={redlineFilter === 'changed'}
+                          onClick={() => setRedlineFilter('changed')}>
+                          <span>红线</span><span aria-label={`${changedCount} 条变更`}> ({changedCount})</span>
+                        </Button>
+                      </div>
+                    )}
+
+                    {onOpenBaselineFreeze && (
+                      <Button size="sm" variant="outline"
+                        data-plm-drawer-trigger="true"
+                        data-plm-open-baseline-freeze="true"
+                        disabled={!canUseBom}
+                        onClick={onOpenBaselineFreeze}
+                      >
+                        冻结基线
+                      </Button>
+                    )}
+
+                    {onOpenBaselineDiff && (
+                      <Button size="sm" variant="outline"
+                        data-plm-drawer-trigger="true"
+                        data-plm-open-baseline-diff="true"
+                        disabled={!canUseBom}
+                        onClick={onOpenBaselineDiff}
+                      >
+                        基线对比
+                      </Button>
+                    )}
+
+                    <WorkbenchFacetedFilter title="受控状态" value={lifecycle} onChange={setLifecycle}
+                      options={lifecycleOptions} />
+                    {display.toggle}
+                    {exportAction}
+                  </div>
+                </div>
+
+                {filters}
+                {bomError ? (
+                  <div className="cs-alert cs-alert--danger" role="alert">
+                    无法加载 {activeBomTitle}：{bomError}
+                    <Button size="sm" variant="outline" onClick={onRetryBom}>重试</Button>
+                  </div>
+                ) : bomLoading || (loading && rawBomRows.length === 0) ? (
+                  <div className="plm-empty" role="status">正在加载 {activeBomTitle || '多级 EBOM 结构树'}…</div>
+                ) : (
+                  <PlmBomHierarchySection
+                    tableKey={`${bomResetKey}:${isBomFiltering ? 'filtered' : 'browse'}`}
+                    nodes={hierarchyNodes}
+                    columns={ebomColumns}
+                    selectedId={selectedNodeId}
+                    onSelect={handleSelectHierarchyNode}
+                    linkedDocsStatus={linkedDocsBySap !== undefined ? 'ready' : linkedDocsStatus}
+                    hasActiveBom={hasActiveBom}
+                    rawRowCount={rawBomRows.length}
+                  />
+                )}
+              </>
+            )}
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section
+      className="cs-sheet-panel cs-enter border-border"
+      data-plm-panel="parts"
+    >
+      {!cleansingMode ? (
         <PlmPartsCatalogView
           apiClient={apiClient}
           selectedSap={selectedSap}
@@ -1154,121 +1266,44 @@ export function PlmBomTree({
           }}
           onToast={onToast}
         />
-      ) : viewMode === 'tree' ? (
-          <>
-            <div className="rd-ebom-bar">
-              <PlmBomPicker
-                bomSummaries={bomSummaries}
-                totalBomHeaders={totalBomHeaders}
-                bomSelection={bomSelection}
-                activeBomTitle={activeBomTitle}
-                activeBomPlant={bom?.plant || bomSelection.plant}
-                onSelect={onSelectBom}
-              />
-              <div className="rd-ebom-actions">
-                <EbomTreeTools query={bomTreeQuery} onChange={setBomTreeQuery} levels={levels} />
-                {changedCount > 0 && (
-                  <div className="inline-flex" data-plm-redline-filter="true">
-                    <Button size="sm" variant={redlineFilter === 'all' ? 'secondary' : 'ghost'}
-                      data-plm-redline="all" aria-pressed={redlineFilter === 'all'}
-                      onClick={() => setRedlineFilter('all')}>全部</Button>
-                    <Button size="sm" variant={redlineFilter === 'changed' ? 'secondary' : 'ghost'}
-                      data-plm-redline="changed" aria-pressed={redlineFilter === 'changed'}
-                      onClick={() => setRedlineFilter('changed')}>
-                      <span>红线</span><span aria-label={`${changedCount} 条变更`}> ({changedCount})</span>
-                    </Button>
-                  </div>
-                )}
-
-                {onOpenBaselineFreeze && (
-                  <Button size="sm" variant="outline"
-                    data-plm-drawer-trigger="true"
-                    data-plm-open-baseline-freeze="true"
-                    disabled={!canUseBom}
-                    onClick={onOpenBaselineFreeze}
-                  >
-                    冻结基线
-                  </Button>
-                )}
-
-                {onOpenBaselineDiff && (
-                  <Button size="sm" variant="outline"
-                    data-plm-drawer-trigger="true"
-                    data-plm-open-baseline-diff="true"
-                    disabled={!canUseBom}
-                    onClick={onOpenBaselineDiff}
-                  >
-                    基线对比
-                  </Button>
-                )}
-
-                <WorkbenchFacetedFilter title="受控状态" value={lifecycle} onChange={setLifecycle}
-                  options={lifecycleOptions} />
-                {display.toggle}
-                {exportAction}
-              </div>
-            </div>
-
-            {filters}
-            {bomError ? (
-              <div className="cs-alert cs-alert--danger" role="alert">
-                无法加载 {activeBomTitle}：{bomError}
-                <Button size="sm" variant="outline" onClick={onRetryBom}>重试</Button>
-              </div>
-            ) : bomLoading || (loading && rawBomRows.length === 0) ? (
-              <div className="plm-empty" role="status">正在加载 {activeBomTitle || '多级 EBOM 结构树'}…</div>
-            ) : (
-              <PlmBomHierarchySection
-                tableKey={`${bomResetKey}:${isBomFiltering ? 'filtered' : 'browse'}`}
-                nodes={hierarchyNodes}
-                columns={ebomColumns}
-                selectedId={selectedNodeId}
-                onSelect={handleSelectHierarchyNode}
-                linkedDocsStatus={linkedDocsBySap !== undefined ? 'ready' : linkedDocsStatus}
-                hasActiveBom={hasActiveBom}
-                rawRowCount={rawBomRows.length}
-              />
-            )}
-          </>
-        ) : (
-          <PlmPartsMasterTable
-            cleansingMode={cleansingMode}
-            cleansing={partFacets.cleansing}
-            cleansingSummary={partsData?.facets?.cleansingSummary}
-            onCleansing={changeFacet('cleansing')}
-            hasActiveFilters={hasPartFacets || !!partsInputQuery}
-            onReset={() => {
-              setPartFacets(emptyFacets);
-              setPartsInputQuery('');
-              setDebouncedPartsQuery('');
-              setPartsPage(1);
-            }}
-            searchQuery={partsInputQuery}
-            onSearchChange={setPartsInputQuery}
-            filters={filters}
-            actions={<>{exportAction}{partRequest}</>}
-            typeLabels={typeLabels}
-            partItems={partItems}
-            partsLoading={partsLoading && !partsData}
-            partsError={partsError}
-            selectedSap={selectedSap}
-            totalParts={totalParts}
-            currentPage={currentPage}
-            totalPages={totalPages}
-            pageStart={pageStart}
-            pageEnd={pageEnd}
-            onRetry={() => void loadPartsPage()}
-            onSelectPart={onSelectPart}
-            onOpenPartDetail={onOpenPartDetail}
-            onJumpToBom={(sel) => {
-              onSelectBom(sel);
-              onChangeViewMode('tree');
-            }}
-            onPrevPage={() => setPartsPage((prev) => Math.max(1, prev - 1))}
-            onNextPage={() => setPartsPage((prev) => Math.min(totalPages, prev + 1))}
-          />
+      ) : (
+        <PlmPartsMasterTable
+          cleansingMode={cleansingMode}
+          cleansing={partFacets.cleansing}
+          cleansingSummary={partsData?.facets?.cleansingSummary}
+          onCleansing={changeFacet('cleansing')}
+          hasActiveFilters={hasPartFacets || !!partsInputQuery}
+          onReset={() => {
+            setPartFacets(emptyFacets);
+            setPartsInputQuery('');
+            setDebouncedPartsQuery('');
+            setPartsPage(1);
+          }}
+          searchQuery={partsInputQuery}
+          onSearchChange={setPartsInputQuery}
+          filters={filters}
+          actions={<>{exportAction}{partRequest}</>}
+          typeLabels={typeLabels}
+          partItems={partItems}
+          partsLoading={partsLoading && !partsData}
+          partsError={partsError}
+          selectedSap={selectedSap}
+          totalParts={totalParts}
+          currentPage={currentPage}
+          totalPages={totalPages}
+          pageStart={pageStart}
+          pageEnd={pageEnd}
+          onRetry={() => void loadPartsPage()}
+          onSelectPart={onSelectPart}
+          onOpenPartDetail={onOpenPartDetail}
+          onJumpToBom={(sel) => {
+            onSelectBom(sel);
+            onChangeViewMode('tree');
+          }}
+          onPrevPage={() => setPartsPage((prev) => Math.max(1, prev - 1))}
+          onNextPage={() => setPartsPage((prev) => Math.min(totalPages, prev + 1))}
+        />
       )}
-      </section>
-    </>
+    </section>
   );
 }

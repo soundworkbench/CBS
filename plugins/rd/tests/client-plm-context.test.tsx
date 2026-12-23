@@ -36,6 +36,7 @@ vi.mock('../src/client/plm/plmApi', async (importOriginal) => ({
   fetchPlmRequirements: vi.fn(),
   fetchPlmCerts: vi.fn(),
   fetchPlmParts: vi.fn(),
+  fetchPlmBomCatalogTree: vi.fn(),
   fetchPlmPartsCatalogTree: vi.fn(),
   queryPlmPartsUnified: vi.fn(),
   fetchPlmEcns: vi.fn(),
@@ -105,6 +106,20 @@ beforeEach(() => {
     total: 110, page, pageSize, totalPages: 3, items: [part], sourceStatus: 'postgres',
     facets: { productTypes: [], sapLiveParts: 110, seedParts: 0, totalBomHeaders: 0 },
   }));
+  vi.mocked(api.fetchPlmBomCatalogTree).mockResolvedValue({
+    shortcuts: [
+      { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 0, hitCount: 0 },
+      { id: 'finished', key: 'finished', label: '整机成品', keywords: ['9001'], count: 0, hitCount: 0 },
+      { id: 'pcba_semi', key: 'pcba_semi', label: 'PCBA 与半成品', keywords: ['9003'], count: 0, hitCount: 0 },
+      { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0 },
+    ],
+    groups: [],
+    items: [],
+    total: 0,
+    page: 1,
+    pageSize: 20,
+    treeCounts: { all: 0, finished: 0, pcba_semi: 0, drafts: 0 },
+  });
   vi.mocked(api.fetchPlmPartsCatalogTree).mockResolvedValue({
     shortcuts: [
       { key: 'all', label: '全部', count: 110 },
@@ -212,9 +227,33 @@ describe('EBOM request ownership', () => {
 
   it('removes A and disables its actions while B loads or fails, then retries B in place', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/bom?productId=A');
-    vi.mocked(api.searchPlmBoms).mockResolvedValue({
-      items: [{ id: 'B', material: 'B', bomKey: 'B', plant: '1000', name: '装配件 B', dataSource: 'sap_live' }],
-    } as Awaited<ReturnType<typeof api.searchPlmBoms>>);
+    vi.mocked(api.fetchPlmBomCatalogTree).mockResolvedValue({
+      shortcuts: [
+        { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 1, hitCount: 1 },
+        { id: 'finished', key: 'finished', label: '整机成品', keywords: ['9001'], count: 1, hitCount: 1 },
+        { id: 'pcba_semi', key: 'pcba_semi', label: 'PCBA 与半成品', keywords: ['9003'], count: 0, hitCount: 0 },
+        { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0 },
+      ],
+      groups: [],
+      items: [{
+        bomKey: 'B',
+        productId: 'B',
+        productName: '装配件 B',
+        sapCode: 'B',
+        productType: '9001',
+        plant: '1000',
+        baseRev: '01',
+        lineCount: 1,
+        dataSource: 'sap_live',
+        isDraft: false,
+        draftBomId: null,
+        draftStatus: null,
+      }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+      treeCounts: { all: 1, finished: 1, pcba_semi: 0, drafts: 0 },
+    });
     const failed = deferred<PlmBomResponse>();
     vi.mocked(api.fetchPlmBom)
       .mockResolvedValueOnce(bom('A'))
@@ -222,10 +261,11 @@ describe('EBOM request ownership', () => {
       .mockResolvedValueOnce(bom('B'));
     render(<RoutedPlm />);
     expect(await screen.findAllByText('CHILD-A')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('button', { name: '切换 SAP BOM 父件' }));
     fireEvent.click(await screen.findByRole('option', { name: /装配件 B/ }));
 
-    expect(screen.getByRole('status').textContent).toContain('正在加载 装配件 B');
+    expect(
+      screen.getAllByRole('status').some((el) => el.textContent?.includes('正在加载 装配件 B')),
+    ).toBe(true);
     const ensureDisabled = () => {
       expect(screen.queryByText('CHILD-A')).toBeNull();
       for (const name of ['冻结基线', '基线对比', '导出 CSV']) {
@@ -245,12 +285,35 @@ describe('EBOM request ownership', () => {
   it('keeps operations disabled when the endpoint returns a different BOM for B', async () => {
     window.history.replaceState(null, '', '/rd/plm#plm/bom?productId=A');
     vi.mocked(api.fetchPlmBom).mockResolvedValue(bom('A'));
-    vi.mocked(api.searchPlmBoms).mockResolvedValue({
-      items: [{ id: 'B', material: 'B', bomKey: 'B', plant: '1000', name: '装配件 B', dataSource: 'sap_live' }],
-    } as Awaited<ReturnType<typeof api.searchPlmBoms>>);
+    vi.mocked(api.fetchPlmBomCatalogTree).mockResolvedValue({
+      shortcuts: [
+        { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 1, hitCount: 1 },
+        { id: 'finished', key: 'finished', label: '整机成品', keywords: ['9001'], count: 1, hitCount: 1 },
+        { id: 'pcba_semi', key: 'pcba_semi', label: 'PCBA 与半成品', keywords: ['9003'], count: 0, hitCount: 0 },
+        { id: 'shortcut:drafts', key: 'drafts', label: '研发草稿 BOM', keywords: ['drafts'], count: 0, hitCount: 0 },
+      ],
+      groups: [],
+      items: [{
+        bomKey: 'B',
+        productId: 'B',
+        productName: '装配件 B',
+        sapCode: 'B',
+        productType: '9001',
+        plant: '1000',
+        baseRev: '01',
+        lineCount: 1,
+        dataSource: 'sap_live',
+        isDraft: false,
+        draftBomId: null,
+        draftStatus: null,
+      }],
+      total: 1,
+      page: 1,
+      pageSize: 20,
+      treeCounts: { all: 1, finished: 1, pcba_semi: 0, drafts: 0 },
+    });
     render(<RoutedPlm />);
     await screen.findAllByText('CHILD-A');
-    fireEvent.click(screen.getByRole('button', { name: '切换 SAP BOM 父件' }));
     fireEvent.click(await screen.findByRole('option', { name: /装配件 B/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('返回的 EBOM 与所选版本或工厂不符');
     expect(screen.queryByText('CHILD-A')).toBeNull();
