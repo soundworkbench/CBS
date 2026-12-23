@@ -4,7 +4,15 @@ import { isPreResearchOwner, type OwnerIdentity } from '../../pre-research/auth'
 import { preResearchTools } from './pre-research';
 import { plmTools } from './plm-tools';
 import { extendedDomainTools } from './extended-domain-tools';
-import { DeliverableDownload, ipdAgentTools, ipdReviewEventTools, normalizeNodeKey } from './ipd-agent';
+import type { McpRolePolicy } from '../../../shared/adminConfig';
+import {
+  DeliverableDownload,
+  evaluateMcpRolePolicyAccess,
+  ipdAgentTools,
+  ipdReviewEventTools,
+  loadRuntimeMcpRolePolicy,
+  normalizeNodeKey,
+} from './ipd-agent';
 import { engineeringTools } from './engineering';
 import { parseVaultFileNote } from '../../../shared/plm/vault';
 import { forProjectViewer, projectScope } from '../../project-scope';
@@ -1255,10 +1263,13 @@ export function sanitizeMcpRead(value: unknown, fileRecord = false): unknown {
   ]).filter(([, item]) => item !== undefined));
 }
 
+export { loadRuntimeMcpRolePolicy };
+
 export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => ({
   ...tool,
   async execute(db, args, auth, signal) {
-    const access = isToolAllowedForContext(tool, auth);
+    const { policy, configured } = await loadRuntimeMcpRolePolicy(db);
+    const access = isToolAllowedForContext(tool, auth, configured ? policy : null);
     if (!access.allowed) throw new McpServiceError(access.code, 403, access.message);
     if (tool.actionKind === 'write') assertZeroPiiArgs(args, tool.name);
     const scoped = forProjectViewer(db, auth);
@@ -1295,9 +1306,13 @@ export function isToolAllowedForContext(
     McpAuthenticatedContext,
     'canRead' | 'canWrite' | 'canWriteProduct' | 'canViewFinancials'
   > & OwnerIdentity & { roles?: readonly string[] },
+  rolePolicy?: McpRolePolicy | null,
 ): { allowed: true } | { allowed: false; code: string; message: string } {
   if (tool.ownerOnly && !isPreResearchOwner(auth)) {
     return { allowed: false, code: 'FORBIDDEN', message: '无权访问' };
+  }
+  if (rolePolicy) {
+    return evaluateMcpRolePolicyAccess(tool, auth, rolePolicy);
   }
   if (!auth.canRead) {
     return {
@@ -1365,6 +1380,7 @@ export function listVisibleMcpToolsForContext(
     McpAuthenticatedContext,
     'canRead' | 'canWrite' | 'canWriteProduct' | 'canViewFinancials'
   > & OwnerIdentity & { roles?: readonly string[] },
+  rolePolicy?: McpRolePolicy | null,
 ): McpToolDefinition[] {
-  return MCP_TOOLS.filter((tool) => isToolAllowedForContext(tool, auth).allowed);
+  return MCP_TOOLS.filter((tool) => isToolAllowedForContext(tool, auth, rolePolicy).allowed);
 }

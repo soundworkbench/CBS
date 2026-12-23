@@ -56,8 +56,8 @@ export async function runtimeSettings(db: Database, transaction?: unknown): Prom
       }
     }
   } catch (error) {
-    const e = error as { original?: { code?: string }; code?: string; message?: string };
-    if (!['42P01', '42703'].includes(e.original?.code ?? e.code ?? '') &&
+    const e = error as { original?: { code?: string }; parent?: { code?: string }; code?: string; message?: string };
+    if (!['42P01', '42703'].includes(e.original?.code ?? e.parent?.code ?? e.code ?? '') &&
         !/does not exist|no such (table|column)|not registered|unknown (table|collection)/i.test(e.message ?? '')) throw error;
   }
   return result;

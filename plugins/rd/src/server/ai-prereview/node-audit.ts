@@ -41,11 +41,15 @@ function criterionStatus(row: Record<string, unknown>, isVeto: boolean): keyof t
   return 'pending';
 }
 
-export function nodeSummary(node: ReviewNodeKey, counts: Pick<AiPrereviewDimensionSummary,
-  'totalChecked' | 'passedCount' | 'failedCount' | 'warningCount'>, vetoFails: number) {
+export function nodeSummary(
+  node: ReviewNodeKey,
+  counts: Pick<AiPrereviewDimensionSummary, 'totalChecked' | 'passedCount' | 'failedCount' | 'warningCount'>,
+  vetoFails: number,
+  threshold = REVIEW_THRESHOLDS[node],
+) {
   if (!counts.totalChecked) return '该节点尚未绑定评审要素，待补核验（待核验 0 项）。';
   return `共 ${counts.totalChecked} 项，通过 ${counts.passedCount} 项（含不适用），否决项不通过 ${vetoFails} 项，` +
-    `常规审查项不通过 ${counts.failedCount - vetoFails} 项（阈值 ${REVIEW_THRESHOLDS[node]} 项），待核验 ${counts.warningCount} 项。`;
+    `常规审查项不通过 ${counts.failedCount - vetoFails} 项（阈值 ${threshold} 项），待核验 ${counts.warningCount} 项。`;
 }
 
 async function readChecklist(db: Database, projectCode: string, node?: ReviewNodeKey) {
@@ -61,7 +65,13 @@ async function readChecklist(db: Database, projectCode: string, node?: ReviewNod
   return result.rows.filter(row => String(row.project_work_item_id) === projectCode && (!node || row.node_key === node));
 }
 
-export async function auditReviewNode(db: Database, projectCode: string, node: ReviewNodeKey, allowLegacyChecklist: boolean) {
+export async function auditReviewNode(
+  db: Database,
+  projectCode: string,
+  node: ReviewNodeKey,
+  allowLegacyChecklist: boolean,
+  regularFailThreshold?: number,
+) {
   let rows = await readChecklist(db, projectCode, node);
   if (!rows.length && allowLegacyChecklist) {
     rows = (await readChecklist(db, projectCode)).filter(row => matchesLegacyChecklist(row, node));
@@ -103,9 +113,12 @@ export async function auditReviewNode(db: Database, projectCode: string, node: R
   const total = findings.length;
   const failedCount = vetoFailCount + regularFailures;
   const passedCount = total - failedCount - pending;
+  const threshold = typeof regularFailThreshold === 'number' && Number.isFinite(regularFailThreshold) && regularFailThreshold > 0
+    ? regularFailThreshold
+    : REVIEW_THRESHOLDS[node];
   let overallVerdict: AiPrereviewVerdict;
   if (vetoFailCount) overallVerdict = 'veto_blocked';
-  else if (regularFailures >= REVIEW_THRESHOLDS[node]) overallVerdict = 'failed';
+  else if (regularFailures >= threshold) overallVerdict = 'failed';
   else if (!total || pendingVetos) overallVerdict = 'pending';
   else if (regularFailures) overallVerdict = 'conditional_pass';
   else overallVerdict = pending ? 'pending' : 'ready';
@@ -114,7 +127,7 @@ export async function auditReviewNode(db: Database, projectCode: string, node: R
   const summary: AiPrereviewDimensionSummary = {
     ...counts, dimension, label: AI_PREREVIEW_DIMENSION_LABELS[dimension], sourceTables: [table],
     evidenceStatus: !total ? 'no_match' : pending ? 'partial' : 'verified',
-    summary: nodeSummary(node, counts, vetoFailCount),
+    summary: nodeSummary(node, counts, vetoFailCount, threshold),
   };
   const dimensions: AiPrereviewDimensionSummary[] = [summary];
   let readinessScore = total ? Math.round(100 * passedCount / total) : 0;
