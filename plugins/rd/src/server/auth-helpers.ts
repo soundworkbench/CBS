@@ -9,7 +9,7 @@ export { WORKBENCH_WRITE_ALLOWED_ROLES };
 
 export const IPD_NODE_ACTIONS: ReadonlySet<string> = new Set([
   'ipdNodeUpdate', 'ipdDeliverableBind', 'ipdPreReviewToggle', 'ipdFormalReviewStart',
-  'ipdFormalReviewSubmit', 'ipdFormalReviewGet', 'ipdTrDecide',
+  'ipdFormalReviewSubmit', 'ipdFormalReviewGet', 'ipdTrDecide', 'ipdFeishuCardSend',
 ]);
 export const IPD_NODE_WRITE_ROLES: readonly string[] = [...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_line_owner'];
 const rolePriority = ['root', 'admin', 'rd_admin', 'rd_pmo', 'rd_line_owner', ...WORKBENCH_WRITE_ALLOWED_ROLES];

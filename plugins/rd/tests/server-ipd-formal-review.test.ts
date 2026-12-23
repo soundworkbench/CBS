@@ -12,8 +12,15 @@ import { loadNodeAgentDrawer, saveNodeDeliverableContent } from '../src/server/i
 import { getFormalReview, signFormalReview, startFormalReview, summarizeReview } from '../src/server/ipd/formal-review';
 import { rounds, signatures } from '../src/server/ipd/formal-review-state';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
+import { previewProjectDeliverable } from '../src/server/ipd/project-docs-service';
+import { approveTrGate, evaluateTrGateReadiness } from '../src/server/ipd/tr-gate-service';
+import { createIpdEngineActions } from '../src/server/plugin-ipd-actions';
+import { configCollections } from '../src/server/admin-config/collections';
+import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../src/server/ipd/template-admin-service';
+import { makeAccessCtx } from './fixtures/access-control-db';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (def: unknown) => def }));
+vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 const target = { projectId: 'P-4', nodeKey: 'node_3_10' };
 const scope = { project_work_item_id: target.projectId, node_key: target.nodeKey };
 const owner = { userId: '7', role: 'PMO' };
@@ -63,7 +70,131 @@ async function fixture(source = 'meegle') {
   return { db, app, send, member, rows, model, mock };
 }
 
+async function decisionFixture() {
+  const f = await fixture('native');
+  const { db, app, rows } = f;
+  for (const definition of configCollections) db.collection(definition);
+  const nodeKey = 'node_1_13';
+  const name = '市场立项评审决议';
+  rows(rounds).splice(0);
+  for (const check of rows('rd_prereview_checklists')) Object.assign(check, { node_key: nodeKey, verdict: 'pass' });
+  for (const run of rows('rd_ai_prereview_runs')) run.stage_code = nodeKey;
+  Object.assign(rows('rd_workflow_nodes')[0], {
+    node_key: nodeKey, name: '市场立项', raw_json: { preReviewStage: '立项', deliverables: [name] },
+  });
+  const [template] = await listIpdTemplatesAdmin(db);
+  rows('rd_projects')[0].template_key = template.templateKey;
+  const files = db.collection({ name: 'sw_attachments', fields:
+    ['entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'deleted_at', 'created_at']
+      .map(name => ({ name, type: 'string' })) }).model;
+  const store = new Map<string, Buffer>();
+  const unregister = registerDeliverableDomain(app.resourceManager, db);
+  const remove = vi.fn(async (_ctx, { id }) => { store.delete(id); return { id }; });
+  attachmentBindings(app).service = {
+    register: async (_, upload) => {
+      const id = randomUUID();
+      store.set(id, Buffer.from(upload.contentBase64, 'base64'));
+      await files.create({ id, filename: upload.filename, entity_type: upload.entityType, entity_id: upload.entityId,
+        domain: upload.domain, visibility: upload.visibility, deleted_at: null });
+      return { ...upload, id } as any;
+    },
+    delete: remove, list: vi.fn(), thumbnail: vi.fn(), get: vi.fn(),
+  };
+  return { ...f, name, nodeKey, store, unregister, template, start: { ...input, nodeKey }, vote: { ...reply, nodeKey } };
+}
+
 describe('正式评审', () => {
+  it('决议会后归档，显式切回会前必交时同时拦截两条发起路径', async () => {
+    const { db, nodeKey, name, template, start, app, unregister } = await decisionFixture();
+    const ready = () => evaluateTrGateReadiness(db, start.projectId, nodeKey);
+    expect((await ready()).canPass).toBe(true);
+    template.deliverables.find(d => d.name === name)!.deliveryTiming = 'pre_review_required';
+    await saveIpdTemplateAdmin(db, template, '7');
+    expect((await ready()).blockers).toMatchObject([{ source: 'deliverable' }]);
+    await expect(startFormalReview(db, start, owner, app)).rejects.toMatchObject({ code: 'DELIVERABLE_REQUIRED' });
+    unregister();
+  });
+
+  it('最后一签生成正文和同名附件，审计回滚补偿上传，重审替换而不重复绑定', async () => {
+    const { db, name, rows, model, app, start, vote, store, unregister, member } = await decisionFixture();
+    const initiated = await startFormalReview(db, start, owner, app);
+    expect(initiated.snapshot.deliverables).toEqual([]);
+    await signFormalReview(db, { ...vote, verdict: 'fail', opinion: '补充验证' }, second);
+    await signFormalReview(db, vote, first);
+    expect(store.size).toBe(0);
+    const last = { ...vote, itemKey: 'r' };
+    vi.spyOn(model('rd_node_audit_logs'), 'create').mockRejectedValueOnce(new Error('audit failed'));
+    await expect(signFormalReview(db, last, first)).rejects.toThrow('audit failed');
+    expect(rows(rounds)[0].status).toBe('pending');
+    expect(rows('rd_node_deliverables')).toHaveLength(0);
+    expect(store.size).toBe(0);
+    const failed = await signFormalReview(member('8'), last, first);
+    const firstDoc = rows('rd_node_deliverables')[0];
+    expect(firstDoc.content_markdown).toContain('补充验证');
+    expect(firstDoc.content_markdown).toContain('退回整改');
+    await startFormalReview(db, { ...start, expectedLockVersion: failed.nodeLockVersion }, owner, app);
+    await signFormalReview(db, { ...vote, roundNo: 2, opinion: '已验证' }, first);
+    await signFormalReview(db, { ...vote, roundNo: 2 }, second);
+    await signFormalReview(db, { ...last, roundNo: 2 }, first);
+    expect(rows('rd_node_deliverables')).toHaveLength(1);
+    const doc = rows('rd_node_deliverables')[0];
+    expect(doc).toMatchObject({ id: firstDoc.id, deliverable_name: name, lock_version: 2, status: 'verified' });
+    expect(doc.active_attachment_ids).toEqual([...store.keys()]);
+    expect(store.size).toBe(1);
+    const preview = await previewProjectDeliverable(member('9'), { projectId: start.projectId, deliverableId: doc.id });
+    expect(preview.filename).toBe(name + '.md');
+    expect(preview.body).toEqual([...store.values()][0]);
+    for (const text of ['样例项目', '市场立项', '第 2 轮', '内部要素v', '已验证', '评审结论', '通过']) {
+      expect(preview.body.toString()).toContain(text);
+    }
+    expect(rows('sw_attachments').at(-1)?.filename).toBe(preview.filename);
+    unregister();
+  });
+
+  it('独立阶段决策归档，重复提交同一决策不会重写附件', async () => {
+    const { db, rows, nodeKey, store, unregister } = await decisionFixture();
+    rows('rd_workflow_nodes')[0].status = 'pre_review';
+    const decide = () => approveTrGate(db, target.projectId, nodeKey, owner, {
+      expectedLockVersion: 1, decision: 'approve', comment: '符合要求', idempotencyKey: 'review-decision-1',
+    });
+    expect((await decide()).idempotentReplay).toBe(false);
+    expect((await decide()).idempotentReplay).toBe(true);
+    expect(store.size).toBe(1);
+    expect(rows('rd_node_deliverables')[0].content_markdown).toContain('符合要求');
+    unregister();
+  });
+
+  it.each(['rd_line_owner', 'rd_member'])('发卡与正式评审均校验 %s 的项目归属及持久化策略', async role => {
+    const { db, rows, model, app, template, start, unregister } = await decisionFixture();
+    const line = role === 'rd_line_owner';
+    const field = line ? 'line_owner_user_id' : 'project_manager_user_id';
+    const flag = line ? 'allowLineOwner' : 'allowProjectOwner';
+    await model('rolesUsers').create({ userId: '7', roleName: role });
+    const actor = { userId: '7', role, roles: [role] };
+    const actions = createIpdEngineActions(db, {}, { app });
+    const card = async () => {
+      const ctx = makeAccessCtx(db, { user: { id: 7 }, currentRole: role, body: {
+        projectId: start.projectId, nodeKey: start.nodeKey, expectedLockVersion: 1, cardKind: 'tr_review', dryRun: true,
+      } });
+      await actions.ipdFeishuCardSend(ctx, async () => {});
+      return ctx.status;
+    };
+    rows('rd_projects')[0].raw_json = { [field]: '12' };
+    expect(await card()).toBe(403);
+    await expect(startFormalReview(db, start, actor, app)).rejects.toMatchObject({ status: 403 });
+    rows('rd_projects')[0].raw_json = { [field]: '7' };
+    expect(await card()).toBe(200);
+    template.reviewInitiatorPolicy![flag] = false;
+    const saved = await saveIpdTemplateAdmin(db, template, '11');
+    expect(await card()).toBe(403);
+    await expect(startFormalReview(db, start, actor, app)).rejects.toMatchObject({ status: 403 });
+    saved.reviewInitiatorPolicy![flag] = true;
+    await saveIpdTemplateAdmin(db, saved, '11');
+    const scoped = forProjectViewer(db, { userId: '7', roles: [role] });
+    expect((await startFormalReview(scoped, start, actor, app)).roundNo).toBe(1);
+    unregister();
+  });
+
   it('同步项目的八个节点允许本地流转，其他节点保持原限制', async () => {
     const { db, rows, mock } = await fixture();
     const row = rows('rd_workflow_nodes')[0];

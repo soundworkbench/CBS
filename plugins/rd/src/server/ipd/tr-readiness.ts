@@ -126,6 +126,9 @@ export async function evaluateTrGateReadiness(
   }
 
   const delivCol = db.getCollection('rd_node_deliverables');
+  const review = node.node_type === 'gate' || preReviewStage;
+  const specs = review ? reviewDeliverables(await loadIpdTemplate(db, projectTemplateKey(project)), node) : [];
+  const deferred = new Set(specs.filter(s => s.deliveryTiming === 'post_review_auto_archive').map(s => slotName(s.name)));
   const nodeDeliverables = delivCol
     ? (
         await delivCol.model.findAll({
@@ -135,6 +138,7 @@ export async function evaluateTrGateReadiness(
       ).map(toPlainRow)
     : [];
   for (const d of nodeDeliverables) {
+    if (deferred.has(slotName(String(d.deliverable_name ?? '')))) continue;
     const rule = d.auto_check_rule;
     if (
       rule === 'markups_closed' ||
@@ -280,10 +284,8 @@ export async function evaluateTrGateReadiness(
   }
 
   // 5. Only this review's required outputs can block the decision.
-  if (node.node_type === 'gate' || preReviewStage) {
-    const tplKey = projectTemplateKey(project);
-    const tpl = tplKey ? await loadIpdTemplate(db, tplKey) : null;
-    const requiredSpecs = reviewDeliverables(tpl, node);
+  if (review) {
+    const requiredSpecs = specs.filter(s => s.deliveryTiming !== 'post_review_auto_archive');
 
     const boundByName = new Map<string, Array<Record<string, unknown>>>();
     for (const d of nodeDeliverables) {

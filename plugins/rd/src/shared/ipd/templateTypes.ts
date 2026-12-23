@@ -15,7 +15,17 @@ export interface IpdTemplateLane {
   order: number;
 }
 
+export type DeliveryTiming = 'pre_review_required' | 'post_review_auto_archive';
+
+export interface ReviewInitiatorPolicy {
+  allowAdmin: boolean;
+  allowPmo: boolean;
+  allowLineOwner: boolean;
+  allowProjectOwner: boolean;
+}
+
 export interface IpdTemplateDeliverableSpec {
+  deliveryTiming?: DeliveryTiming;
   key: string;
   stage: IpdPreReviewStage;
   sortOrder: number;
@@ -64,6 +74,7 @@ export interface IpdDevGuardrail {
 }
 
 export interface IpdTemplate {
+  reviewInitiatorPolicy?: ReviewInitiatorPolicy;
   templateKey: string;
   name: string;
   category: 'PDP' | 'TDP';
