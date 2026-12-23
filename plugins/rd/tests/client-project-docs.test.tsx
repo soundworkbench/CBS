@@ -506,4 +506,83 @@ describe('Issue #815 Batch 2: Project Docs Workspace, Widescreen Preview Modal &
       expect(screen.getByRole('button', { name: '下载原文件' })).toBeTruthy();
     });
   });
+
+  it('applies initialDocTarget once and allows switching docs via tree click, prev/next buttons, and arrow keys without snapping back', async () => {
+    const docsFixture = makeDocsListFixture();
+    const mockClient = {
+      request: vi.fn(async (cfg: { url: string; params?: Record<string, unknown> }) => {
+        if (cfg.url.includes('ipdProjectDocsList')) {
+          return { data: { data: docsFixture } };
+        }
+        if (cfg.url.includes('ipdDeliverablePreview')) {
+          if (String(cfg.params?.deliverableId) === '201') {
+            return {
+              data: new Blob(['# 原理图评审结论'], { type: 'text/markdown; charset=utf-8' }),
+              headers: { 'content-type': 'text/markdown; charset=utf-8', 'content-disposition': 'inline; filename="review.md"' },
+            };
+          }
+          return {
+            data: new Blob(['料号,名称\nR101,贴片电阻'], { type: 'text/csv; charset=utf-8' }),
+            headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'inline; filename="bom-check.csv"' },
+          };
+        }
+        return { data: { data: {} } };
+      }),
+    };
+    setIpdApiClient(mockClient as any);
+
+    const initialTarget = {
+      deliverableId: 201,
+      nodeKey: devNodes[0].k,
+      deliverableName: '原理图评审记录',
+    };
+
+    render(
+      <ProjectDocsWorkspace
+        projectId={nativeProject.id}
+        initialDocTarget={initialTarget}
+        canEdit
+        onToast={vi.fn()}
+      />,
+    );
+
+    // Initial target is applied on load
+    await waitFor(() => {
+      expect(screen.getByTestId('single-doc-title').textContent).toBe('原理图评审记录');
+    });
+
+    // Clicking another doc in the sidebar switches and stays on it
+    fireEvent.click(screen.getByRole('button', { name: /BOM 清单核对表/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId('single-doc-title').textContent).toBe('BOM 清单核对表');
+    });
+
+    // Next button switches to the third doc
+    fireEvent.click(screen.getByTestId('docs-next-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('single-doc-title').textContent).toBe('高低温测试报告');
+    });
+
+    // Prev button returns to the second doc
+    fireEvent.click(screen.getByTestId('docs-prev-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('single-doc-title').textContent).toBe('BOM 清单核对表');
+    });
+
+    // ArrowDown and ArrowUp navigate without snapping back to initialTarget
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(screen.getByTestId('single-doc-title').textContent).toBe('高低温测试报告');
+    });
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    await waitFor(() => {
+      expect(screen.getByTestId('single-doc-title').textContent).toBe('BOM 清单核对表');
+    });
+
+    // Toggling filter while keeping the current doc valid does not snap back to initialTarget
+    fireEvent.click(screen.getByTestId('docs-only-uploaded-toggle'));
+    await waitFor(() => {
+      expect(screen.getByTestId('single-doc-title').textContent).toBe('BOM 清单核对表');
+    });
+  });
 });

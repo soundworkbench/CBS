@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -100,13 +100,16 @@ export function ProjectDocsWorkspace({
     });
   }, [docsList, searchQuery, selectedStage, onlyUploaded]);
 
-  // Apply initial target or pick first uploaded / first item
+  const appliedInitialTargetRef = useRef<ProjectDocsWorkspaceProps['initialDocTarget']>(null);
+
+  // Apply initial target once per target reference, or keep valid selection / pick first uploaded item
   useEffect(() => {
     if (!filteredItems.length) {
       setSelectedDocKey(null);
       return;
     }
-    if (initialDocTarget) {
+    if (initialDocTarget && appliedInitialTargetRef.current !== initialDocTarget) {
+      appliedInitialTargetRef.current = initialDocTarget;
       const target = filteredItems.find(
         (item) =>
           (initialDocTarget.deliverableId != null && String(item.id) === String(initialDocTarget.deliverableId)) ||
@@ -117,12 +120,14 @@ export function ProjectDocsWorkspace({
         return;
       }
     }
-    if (selectedDocKey && filteredItems.some((item) => docItemKey(item) === selectedDocKey)) {
-      return;
-    }
-    const firstUploaded = filteredItems.find((item) => item.hasContent) ?? filteredItems[0]!;
-    setSelectedDocKey(docItemKey(firstUploaded));
-  }, [filteredItems, initialDocTarget, selectedDocKey]);
+    setSelectedDocKey((prev) => {
+      if (prev && filteredItems.some((item) => docItemKey(item) === prev)) {
+        return prev;
+      }
+      const firstUploaded = filteredItems.find((item) => item.hasContent) ?? filteredItems[0]!;
+      return docItemKey(firstUploaded);
+    });
+  }, [filteredItems, initialDocTarget]);
 
   const activeIndex = useMemo(
     () => filteredItems.findIndex((item) => docItemKey(item) === selectedDocKey),
