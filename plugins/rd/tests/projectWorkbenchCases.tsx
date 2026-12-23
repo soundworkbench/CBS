@@ -70,7 +70,10 @@ export function projectWorkbenchCases() {
     expect(container.textContent).toContain('8h / 16h');
     expect(container.querySelector('[data-task-row="TSK-2"]')).toBeTruthy();
     expect(container.querySelector('[data-edit-task="TSK-2"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '我的任务' }));
+    expect(container.querySelector('[data-slot="saved-views-bar"]')).toBeTruthy();
+    const mineBtn = screen.getByRole('button', { name: /我的任务/ });
+    fireEvent.click(mineBtn);
+    expect(mineBtn.getAttribute('aria-pressed')).toBe('true');
     expect(container.textContent).toContain('原生自研任务');
     expect(container.textContent).not.toContain('飞书只读同步任务');
   });
@@ -395,7 +398,10 @@ export function projectWorkbenchCases() {
     fireEvent.click(screen.getByRole('button', { name: '上一页' }));
     expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('false');
     fireEvent.click(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }));
-    fireEvent.click(screen.getByRole('tab', { name: '我的任务' }));
+    expect(taskView.container.querySelector('[data-slot="saved-views-bar"]')).toBeTruthy();
+    const mineBtn = screen.getByRole('button', { name: /我的任务/ });
+    fireEvent.click(mineBtn);
+    expect(mineBtn.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('checkbox', { name: '选择任务 TSK-S-0' }).getAttribute('aria-checked')).toBe('false');
     taskView.unmount();
   }, 15000);

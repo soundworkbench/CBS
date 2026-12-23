@@ -12,9 +12,10 @@ import {
   WorkbenchPageHeader,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
-import { FilterBar } from '@soundworkbench/workbench-kit';
+import { FilterBar, SavedViewsBar as KitSavedViewsBar } from '@soundworkbench/workbench-kit';
 import { errorText } from '../api/feedback';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
   IPD_TASK_PRIORITIES,
@@ -97,7 +98,11 @@ export function TasksWbsView({
   onUpdateTask = updateIpdTaskApi,
 }: TasksWbsViewProps) {
   useIpdWave2bStyles();
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
   const viewer = useViewer();
+  const effectiveUserId = currentUserId ?? viewer?.viewerKey;
   const {
     data, setData, loadTasks, loading, errorMsg, availableProjects, scopeTab, handleScopeTabChange,
     autoFallbackHint, scopeFlat, query, setQuery, statusFilter, setStatusFilter, priorityFilter,
@@ -111,6 +116,39 @@ export function TasksWbsView({
   const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
+  const [scopeCounts, setScopeCounts] = useState<{ all: number | null; mine: number | null }>({
+    all: null,
+    mine: null,
+  });
+  const scopeContextKey = `${projectId ?? ''}::${lineFilter.join(',')}`;
+  const prevScopeContextKeyRef = useRef(scopeContextKey);
+
+  useEffect(() => {
+    const contextChanged = prevScopeContextKeyRef.current !== scopeContextKey;
+    prevScopeContextKeyRef.current = scopeContextKey;
+    if (loading || !data) {
+      if (contextChanged) setScopeCounts({ all: null, mine: null });
+      return;
+    }
+    if (scopeTab === 'all') {
+      const nextAll = scopeFlat.length;
+      const nextMine = effectiveUserId
+        ? scopeFlat.filter(
+            (t) => (t.assigneeUserId || (!t.assigneeDepartmentName && t.assigneeName)) === effectiveUserId,
+          ).length
+        : null;
+      setScopeCounts((prev) => ({
+        all: nextAll,
+        mine: nextMine !== null ? nextMine : (contextChanged ? null : prev.mine),
+      }));
+    } else {
+      const nextMine = scopeFlat.length;
+      setScopeCounts((prev) => ({
+        all: contextChanged ? null : prev.all,
+        mine: nextMine,
+      }));
+    }
+  }, [data, effectiveUserId, loading, scopeContextKey, scopeFlat, scopeTab]);
 
   const columns = useLedger('tasks');
   const types = useDictionary('task_type');
@@ -280,15 +318,6 @@ export function TasksWbsView({
       )}
 
       <div className="rd-seg-row">
-        <WorkbenchTabs<'all' | 'mine'>
-          label="任务范围"
-          value={scopeTab}
-          onChange={handleScopeTabChange}
-          items={[
-            { key: 'all', label: '全部任务' },
-            { key: 'mine', label: '我的任务' },
-          ]}
-        />
         <div data-tasks-view-toggle="true">
           <WorkbenchTabs<TasksWbsDisplayMode>
             label="任务视图切换"
@@ -301,6 +330,19 @@ export function TasksWbsView({
           />
         </div>
       </div>
+
+      <KitSavedViewsBar<'all' | 'mine'>
+        label="任务视图"
+        density="compact"
+        readOnly={true}
+        activeId={scopeTab}
+        currentValue={scopeTab}
+        onChange={(view) => handleScopeTabChange(view.value)}
+        presets={[
+          { id: 'all', label: '全部任务', value: 'all', ...(scopeCounts.all != null ? { count: scopeCounts.all } : {}) },
+          { id: 'mine', label: '我的任务', value: 'mine', ...(scopeCounts.mine != null ? { count: scopeCounts.mine } : {}) },
+        ]}
+      />
 
       {autoFallbackHint && scopeTab === 'all' && (
         <div
