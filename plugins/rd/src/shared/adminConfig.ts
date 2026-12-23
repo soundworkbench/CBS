@@ -1,7 +1,9 @@
+import type { GtmAppealsDimension, GtmReadinessCheckItem } from './gtm/types';
 import { PROJECT_STAGES } from './projectStages';
 
 export const ledgers = { projects: '项目清单', tasks: '研发任务', issues: '问题缺陷', reviews: '阶段评审' };
 export const dictionaries = {
+  product_line: '产品线', test_type: '测试类型',
   project_category: '项目类别', task_type: '任务分类', issue_source: '问题来源', risk_type: '风险类型', change_scope: '变更范围',
 };
 export const systemDictionaries = {
@@ -9,15 +11,48 @@ export const systemDictionaries = {
 };
 export type Ledger = keyof typeof ledgers;
 export type Dictionary = keyof typeof dictionaries;
-export type Module = Ledger | Dictionary;
-export const modules = { ...ledgers, ...dictionaries };
+export const policies = {
+  sap_material_types: 'SAP 物料类型', gtm_policy: 'GTM 策略', escalation_policy: '预警升级策略',
+  ipd_ai_prereview_policy: 'IPD AI 预审策略', mcp_role_policy: 'MCP 角色策略',
+};
+export type Policy = keyof typeof policies;
+export const PMO_MANAGEABLE_CONFIG_MODULES = ['ipd_ai_prereview_policy', 'escalation_policy'] as const;
+export function isPolicy(key: string): key is Policy {
+  return Object.hasOwn(policies, key);
+}
+export type SapMaterialType = {
+  code: string; label: string; isFinishedProduct: boolean; cleansable: boolean;
+  bomGroup: string; precodePrefix: string; enabled: boolean;
+};
+export type GtmPolicy = {
+  appealsLabels: Record<GtmAppealsDimension, string>;
+  lighthouseThreshold: number; onePagerMinWords: number; onePagerMaxWords: number;
+  readinessChecklistDefaults: GtmReadinessCheckItem[];
+};
+export type EscalationDays = { warningDays: number; overdueDays: number; escalationDays: number };
+export type EscalationPolicy = Record<'task' | 'issue' | 'review_node' | 'compliance_cert', EscalationDays>;
+export type IpdAiPrereviewPolicy = {
+  autoPrecheckMode: 'off' | 'regular_pass_only' | 'include_veto';
+  protectManualChecks: boolean; vetoAlwaysManual: boolean; maxRegularFailBeforeBlock: number;
+  writebackMode: 'summary_and_findings' | 'summary_only';
+};
+export type McpRolePolicy = {
+  allowPersonalKeyDirectWrite: boolean;
+  toolGroupRoles: Record<'read_tools' | 'draft_write_tools' | 'prereview_write_tools' | 'governance_tools', string[]>;
+};
+export type PolicySettings = {
+  sap_material_types: SapMaterialType[]; gtm_policy: GtmPolicy; escalation_policy: EscalationPolicy;
+  ipd_ai_prereview_policy: IpdAiPrereviewPolicy; mcp_role_policy: McpRolePolicy;
+};
+export type Module = Ledger | Dictionary | Policy;
+export const modules = { ...ledgers, ...dictionaries, ...policies };
 export const widths = { compact: '紧凑', standard: '标准', wide: '宽' };
 export const tones = { quiet: '灰', info: '蓝', ok: '绿', warn: '橙' };
 export type Option = { option_code: string; label: string; tone: keyof typeof tones; enabled: boolean };
 export type Column = { key: string; visible: boolean; width: keyof typeof widths };
 export type Layout = { columns: Column[]; filters: boolean };
-export type Config = Layout | Option[];
-export type Settings = { [K in Module]: K extends Ledger ? Layout : Option[] };
+export type Settings = Record<Ledger, Layout> & Record<Dictionary, Option[]> & PolicySettings;
+export type Config = Settings[Module];
 export type Snapshot = { module: Module; version: number; operation: string; time: string; actor: string };
 export type AdminData = {
   settings: Settings; versions: Record<Module, number>; history: Snapshot[];

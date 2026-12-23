@@ -1,0 +1,83 @@
+import type { Database } from '@nocobase/database';
+import { describe, expect, it, vi } from 'vitest';
+import { createConfigActions } from '../src/server/admin-config/actions';
+import { configCollections, HISTORY } from '../src/server/admin-config/collections';
+import { BUILTIN_IPD_TEMPLATES, DEFAULT_IPD_PDP_TEMPLATE, loadIpdTemplate, seedIpdTemplatesAndPreReview } from '../src/server/ipd/pmo-prereview-seed';
+import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../src/server/ipd/template-admin-service';
+import { makeAccessCtx } from './fixtures/access-control-db';
+import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
+
+vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
+
+function fixture(role = 'rd_pmo') {
+  const mock = createSchemaEnforcingMockDb();
+  const db = mock as unknown as Database;
+  for (const def of configCollections) db.collection(def);
+  mock._tables.get('rolesUsers')!.push({ userId: 7, roleName: role });
+  return { db, mock, actions: createConfigActions(db) };
+}
+
+describe('IPD 模板管理', () => {
+  it('round-trips all built-in templates on a cold database', async () => {
+    const { db } = fixture();
+    const initial = await listIpdTemplatesAdmin(db);
+    expect(initial).toMatchObject(BUILTIN_IPD_TEMPLATES);
+    for (const template of initial) await saveIpdTemplateAdmin(db, template, '7');
+    expect(await listIpdTemplatesAdmin(db)).toEqual(initial.map(t => ({ ...t, lockVersion: 1 })));
+  });
+
+  it('updates seeded legacy phases, nodes, deliverables, review rules and thresholds atomically', async () => {
+    const { db, mock } = fixture();
+    await seedIpdTemplatesAndPreReview(db, [DEFAULT_IPD_PDP_TEMPLATE]);
+    const [draft] = await listIpdTemplatesAdmin(db);
+    draft.isActive = false;
+    draft.phases[0].label = '立项准备';
+    draft.nodes[2].blockThreshold = 2;
+    draft.maxRegularFailBeforeBlock = 4;
+    draft.deliverables[0].name = '立项文档';
+    draft.criteria[0].isVeto = true;
+    draft.criteria[2].isVeto = false;
+    const saved = await saveIpdTemplateAdmin(db, draft, '7');
+    expect(saved).toEqual({ ...draft, lockVersion: 1 });
+    expect(await listIpdTemplatesAdmin(db)).toEqual([saved]);
+    expect(await loadIpdTemplate(db, draft.templateKey)).toEqual(saved);
+    await expect(saveIpdTemplateAdmin(db, draft, '8')).rejects.toMatchObject({ status: 409 });
+    expect(mock._tables.get(HISTORY)).toMatchObject([{ actor: '7', version: 1, previous: DEFAULT_IPD_PDP_TEMPLATE, payload: saved }]);
+    vi.spyOn(db.getCollection(HISTORY)!.model, 'create').mockRejectedValueOnce(new Error('audit failed'));
+    await expect(saveIpdTemplateAdmin(db, { ...saved, name: '再次修改' }, '8')).rejects.toThrow('audit failed');
+    expect(await listIpdTemplatesAdmin(db)).toEqual([saved]);
+  });
+
+  it('rejects invalid references, extra keys, personal data and malformed thresholds without writes', async () => {
+    const { db, mock } = fixture();
+    const t = DEFAULT_IPD_PDP_TEMPLATE;
+    for (const patch of [
+      { maxRegularFailBeforeBlock: 0 }, { nodes: [] }, { phases: [...t.phases, t.phases[0]] },
+      { criteria: [{ ...t.criteria[0], isVeto: 1 }] }, { criteria: [{ ...t.criteria[0], nodeKey: 'missing' }] },
+      { guardrails: [{ ...t.guardrails[0], unknown: 'x' }] },
+      { deliverables: [{ ...t.deliverables[0], description: ['sample', 'example.invalid'].join('@') }] },
+    ]) {
+      await expect(saveIpdTemplateAdmin(db, { ...t, ...patch }, '7')).rejects.toMatchObject({ status: 422 });
+    }
+    expect(mock._tables.get('rd_ipd_templates')).toEqual([]);
+    expect(mock._tables.get(HISTORY)).toEqual([]);
+  });
+
+  it.each(['rd_pmo', 'rd_builder', 'admin', 'root', 'rd_member', 'rd_viewer', 'guest'])(
+    'checks database roles for %s on both template actions', async role => {
+      const { db, actions, mock } = fixture(role);
+      const user = { id: 7, roles: ['root'] };
+      const status = role === 'guest' ? 401 : ['rd_member', 'rd_viewer'].includes(role) ? 403 : 200;
+      const list = makeAccessCtx(db, { user });
+      await actions.ipdTemplateAdminList(list, async () => {});
+      expect(list.status).toBe(status);
+      const save = makeAccessCtx(db, { user, body: { ...DEFAULT_IPD_PDP_TEMPLATE } });
+      await actions.ipdTemplateAdminSave(save, async () => {});
+      expect(save.status).toBe(status);
+      expect(mock._tables.get(HISTORY)).toHaveLength(status === 200 ? 1 : 0);
+      if (status === 200) {
+        await actions.ipdTemplateAdminSave(list, async () => {});
+        expect(list.status).toBe(405);
+      }
+    });
+});
