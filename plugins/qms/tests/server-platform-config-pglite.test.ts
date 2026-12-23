@@ -4,19 +4,23 @@ import type { ActionContext } from '@nocobase/server';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildAllQmsDdlStatements } from '../src/server/access-control';
 import { createQmsActions } from '../src/server/actions';
-import { readPlatformConfigWithVersion, readQmsLineCatalog } from '../src/server/platform-settings';
+import { createQmsMcpPolicyMiddleware, createQmsMcpProvider } from '../src/server/mcp/qmsMcpProvider';
+import { readPlatformConfigWithVersion, readQmsLineCatalog, readRbacPolicies } from '../src/server/platform-settings';
 import { verifyProofRecord } from '../src/server/services/decisionProof';
+import { rethrowLineConstraint } from '../src/server/services/inspections';
+import { createMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
+import { computeQmsCapabilities, type QmsCapabilities, type QmsPolicyAction } from '../src/shared/roles';
 import {
   DEFAULT_INSPECTION_RULES, DEFAULT_QMS_LINES, DEFAULT_QMS_RUNTIME_SETTINGS, DEFAULT_RMA_SLA, DEFAULT_SCORECARD_RULES,
   type QmsRuntimeSettings,
 } from '../src/shared/runtimeSettings';
 import type {
   QmsControlledDoc, QmsDecisionProof, QmsInspectionAnalytics, QmsInspectionRecord, QmsInspectionSuggestion,
-  QmsRmaCase, QmsScarRecord, QmsSupplierFreeze, QmsSupplierScorecard,
+  QmsNcrRecord, QmsRmaCase, QmsScarRecord, QmsSupplierFreeze, QmsSupplierScorecard,
 } from '../src/shared/types';
 
 const pg = new PGlite();
-const grants = ['admin', 'qms_admin', 'qms_viewer', 'qms_qe', 'member'];
+const grants = ['admin', 'qms_admin', 'qms_viewer', 'qms_qe', 'member', 'qms_qa_mgr', 'qms_engineer'];
 const db = {
   getCollection: (name: string) => name === 'rolesUsers' ? {
     model: { findAll: async ({ where }: { where: { userId: number } }) => [{ roleName: grants[where.userId - 1] }] },
@@ -33,7 +37,7 @@ const actions = createQmsActions(db);
 type Params = Record<string, unknown>;
 
 async function call<T = unknown>(name: keyof typeof actions, params: Params = {}, status = 200, user = 1) {
-  const read = /^(list|get|suggest|inspectionAnalytics|verifyDecisionProof|runtimeSettings)/.test(name);
+  const read = /^(access$|list|get|suggest|inspectionAnalytics|verifyDecisionProof|runtimeSettings)/.test(name);
   const ctx: ActionContext = {
     state: user ? { currentUser: { id: user, roles: ['root'], displayName: '操作员' + user } } : {},
     action: { resourceName: 'qmsWorkbench', actionName: name },
@@ -271,5 +275,164 @@ describe('QMS platform configuration', { timeout: 20_000 }, () => {
     await call('runtimeSettings', {}, 401, 0);
     expect(await readPlatformConfigWithVersion(db, 'qms', 'scar_verification', null, () => { throw new Error('broken'); }))
       .toEqual({ value: null, configVersion: 0 });
+  });
+
+  it.each([null, undefined, 'failed', 7, {}, { parent: null }, new Error('failed')])(
+    'rethrows %s unchanged when it is not a line restriction', error => {
+      let caught: unknown = 'nothing thrown';
+      try { rethrowLineConstraint(error); } catch (e) { caught = e; }
+      expect(caught).toBe(error);
+    });
+
+  it('recognizes the line restriction in a wrapped database error', () => {
+    expect(() => rethrowLineConstraint({ parent: { constraint: 'qms_inspections_product_line_check' } }))
+      .toThrowError(expect.objectContaining({ code: 'PRODUCT_LINE_RESTRICTED', status: 409 }));
+  });
+});
+
+const grant = (action: QmsPolicyAction, ...allowedRoles: string[]) => ({ domain: 'qms', action, allowedRoles });
+const setPolicy = (...rules: ReturnType<typeof grant>[]) => configure('platform/rbac_policies', { rules });
+const capabilitiesOf = async (user: number) =>
+  (await call<{ capabilities: QmsCapabilities }>('access', {}, 200, user)).capabilities;
+async function ncr(user: number, extra: Params = {}, status = 201) {
+  return (await call<{ item: QmsNcrRecord }>('createNcr',
+    { title: '来料不良', partCode: 'PART-A', ...extra }, status, user)).item;
+}
+const inspection = () => ({ stage: 'iqc', partCode: 'PART-A', lotNo: 'LOT-' + ++lot, sampleQty: 10 });
+
+describe('QMS access policies', { timeout: 20_000 }, () => {
+  it.each(['missing table', 'missing row', 'invalid payload'])('uses the default policy with %s', async state => {
+    if (state !== 'missing table') await pg.exec(configTable);
+    if (state === 'invalid payload') await configure('platform/rbac_policies', { rules: [{ domain: 'qms', action: 'ncr.write' }] });
+    expect(await readRbacPolicies(db)).toBeNull();
+    for (const user of [1, 2, 3, 4, 6, 7]) {
+      expect(await capabilitiesOf(user)).toEqual(computeQmsCapabilities([grants[user - 1]]));
+    }
+    await call('access', {}, 403, 5);
+    await ncr(4);
+    await ncr(3, {}, 403);
+    await call('createInspection', inspection(), 201, 7);
+    await call('createInspection', inspection(), 403, 6);
+    // Inspection readers enter the workbench, but do not see the other records.
+    await call('listInspections', {}, 200, 7);
+    await call('listNcr', {}, 403, 7);
+    await call('listNcr', {}, 200, 4);
+  });
+
+  it('grants and revokes actions with the next request', async () => {
+    await pg.exec(configTable);
+    await ncr(4);
+    await setPolicy(grant('ncr.write', 'root', 'admin', 'qms_admin', 'qms_qa_mgr'),
+      grant('inspection.write', 'qms_qa_mgr'));
+    await ncr(4, {}, 403);
+    expect(await capabilitiesOf(4)).toMatchObject({ canManageNcr: false, canManageCapa: true });
+    await ncr(6);
+    await call('createInspection', inspection(), 201, 6);
+    expect(await capabilitiesOf(6)).toMatchObject({ canManageInspections: true });
+    // The stored rule replaces the default, so it can exclude administrators as well.
+    await call('createInspection', inspection(), 403, 1);
+    expect(await capabilitiesOf(1)).toMatchObject({ canManageInspections: false, canManageNcr: true });
+
+    await setPolicy(grant('ncr.write'));
+    for (const user of [1, 2, 4, 6]) await ncr(user, {}, 403);
+    await setPolicy();
+    await ncr(4);
+    await call('createInspection', inspection(), 403, 6);
+  });
+
+  it('closes the workbench when its access rule is empty', async () => {
+    await pg.exec(configTable);
+    await setPolicy(grant('workbench.access'));
+    for (const user of [1, 3, 7]) {
+      await call('access', {}, 403, user);
+      await call('runtimeSettings', {}, 403, user);
+      await call('listNcr', {}, 403, user);
+    }
+  });
+
+  it('refuses requests instead of restoring the defaults when the policy cannot be read', async () => {
+    await pg.exec('CREATE TABLE wb_platform_configs (namespace TEXT, module TEXT)');
+    await expect(readRbacPolicies(db)).rejects.toMatchObject({ code: 'POLICY_UNAVAILABLE' });
+    expect(await call('access', {}, 503)).toMatchObject({ error: { code: 'POLICY_UNAVAILABLE' } });
+    await ncr(1, {}, 503);
+  });
+
+  it('applies mcp.read to tool discovery and execution', async () => {
+    await pg.exec(configTable);
+    const registry = createMcpRegistry();
+    registry.register(createQmsMcpProvider(db));
+    const middleware = createQmsMcpPolicyMiddleware(db);
+    const actor = (...roles: string[]): McpToolActor =>
+      ({ userId: '1', numericUserId: 1, displayName: '', roles, keyId: '', keyPrefix: '', keyName: '' });
+    async function visible(role: string, actionName = 'mcp') {
+      let count = -1;
+      await middleware({ action: { resourceName: 'workbenchShell', actionName }, state: {}, status: 0, body: undefined },
+        async () => { await Promise.resolve(); count = registry.listToolsForActor(actor(role)).length; });
+      return count;
+    }
+    const tool = registry.resolveTool('qms_dashboard_summary', actor('qms_viewer'));
+    if (tool.status !== 'ok') throw new Error(tool.status);
+    const run = (role: string) => tool.tool.execute({}, { actor: actor(role), signal: new AbortController().signal });
+
+    expect([await visible('qms_viewer'), await visible('qms_qe')]).toEqual([17, 0]);
+    await run('qms_viewer');
+    await expect(run('qms_qe')).rejects.toMatchObject({ status: 403 });
+
+    await setPolicy(grant('mcp.read', 'qms_qe'));
+    expect([await visible('qms_viewer'), await visible('qms_qe'), await visible('qms_qe', 'mcpCatalog')]).toEqual([0, 17, 17]);
+    await run('qms_qe');
+    await expect(run('qms_viewer')).rejects.toMatchObject({ status: 403 });
+
+    await setPolicy(grant('mcp.read'));
+    for (const role of ['root', 'admin', 'qms_admin', 'qms_qe', 'qms_viewer']) {
+      expect(await visible(role)).toBe(0);
+      await expect(run(role)).rejects.toMatchObject({ status: 403 });
+    }
+
+    // Tools of other domains use the same gateway and must stay available.
+    await pg.exec('ALTER TABLE wb_platform_configs DROP COLUMN payload');
+    expect(await visible('admin')).toBe(0);
+    await expect(run('admin')).rejects.toMatchObject({ code: 'POLICY_UNAVAILABLE' });
+  });
+
+  it('keeps the explosion-proof lock for reviewers without the concession permission', async () => {
+    await pg.exec(configTable);
+    const review = { decision: 'concession', exDualSigned: true, dualSignReason: '双方已复核确认', summary: '让步接收' };
+    const item = await ncr(1, { isExplosionProof: true });
+    expect(await call('submitMrbReview', { ncrId: item.id, ...review }, 403, 6))
+      .toMatchObject({ error: { code: 'EX_CONCESSION_FORBIDDEN' } });
+    expect(await call('updateNcr', { id: item.id, isExplosionProof: false }, 403, 6))
+      .toMatchObject({ error: { code: 'EX_FLAG_LOCKED' } });
+
+    // Being granted the action does not replace the second signature.
+    await setPolicy(grant('ex.concession.approve', 'qms_qa_mgr'));
+    expect(await call('submitMrbReview', { ncrId: item.id, ...review, exDualSigned: false }, 400, 6))
+      .toMatchObject({ error: { code: 'EX_DUAL_SIGN_REQUIRED' } });
+    await call('submitMrbReview', { ncrId: item.id, ...review }, 403, 1);
+    await call('submitMrbReview', { ncrId: item.id, ...review }, 200, 6);
+
+    await pg.query('INSERT INTO qms_ncr (ncr_code,title,part_code,is_explosion_proof,plm_ex_locked) VALUES ($1,$2,$3,true,true)',
+      ['NCR-LOCKED', '防爆件', 'PART-B']);
+    const { rows: [locked] } = await pg.query<{ id: number }>("SELECT id FROM qms_ncr WHERE ncr_code='NCR-LOCKED'");
+    expect(await call('updateNcr', { id: locked.id, isExplosionProof: false }, 200, 6))
+      .toMatchObject({ item: { isExplosionProof: true } });
+  });
+
+  it('never lets a requester approve their own supplier freeze', async () => {
+    await pg.exec(configTable);
+    const request = async (user: number) => (await call<{ item: QmsSupplierFreeze }>('createSupplierFreeze', {
+      supplierCode: 'V-1', supplierName: '供应商甲', targetRiskLevel: 'frozen', reason: '测试风险说明',
+    }, 201, user)).item;
+    const decide = (item: QmsSupplierFreeze, user: number, status: number) => call<{ item: QmsSupplierFreeze }>(
+      'decideSupplierFreeze', { id: item.id, rowVersion: item.rowVersion, decision: 'approved' }, status, user);
+    const own = await request(1);
+    await decide(own, 1, 403);
+    await decide(own, 6, 403);
+
+    await setPolicy(grant('supplier.freeze.approve', 'qms_qa_mgr'), grant('inspection.write', 'qms_admin', 'qms_qa_mgr'));
+    const item = await request(6);
+    await decide(item, 6, 403);
+    await decide(item, 2, 403);
+    expect(await decide(own, 6, 200)).toMatchObject({ item: { status: 'approved' } });
   });
 });

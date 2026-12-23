@@ -19,7 +19,7 @@ import {
   toPlainRow,
 } from './access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from './actions';
-import { createQmsMcpProvider } from './mcp/qmsMcpProvider';
+import { createQmsMcpPolicyMiddleware, createQmsMcpProvider } from './mcp/qmsMcpProvider';
 import { registerQmsPlatformSettings } from './platform-settings';
 import { hostPlmBridge } from './plm-bridge';
 import { DOC_RELEASED, publishPlmRelease } from './plm-bridge/training';
@@ -47,6 +47,7 @@ export {
   queryCanonicalDbRoles,
   registerQmsCollections,
   rejectQmsAuditMutation,
+  requireQmsAction,
   requireQmsRole,
   resolveTrustedQmsActor,
 } from './access-control';
@@ -148,6 +149,8 @@ export default class PluginQmsWorkbench extends Plugin {
       if (ctx.action?.resourceName === 'qmsWorkbench') await recoverQmsRoleHeader(ctx, this.db);
       return next();
     }, { tag: 'qms-workbench-stale-role-recovery', after: 'auth', before: 'setCurrentRole' });
+    this.app.resourceManager.use(createQmsMcpPolicyMiddleware(this.db),
+      { tag: 'qms-workbench-mcp-policy', after: 'auth', before: 'setCurrentRole' });
 
     this.app.off?.(DOC_RELEASED, this.onDocReleased);
     this.app.on?.(DOC_RELEASED, this.onDocReleased);

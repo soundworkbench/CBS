@@ -39,7 +39,7 @@ import {
 import {
   DEFAULT_QMS_ROLE_LABEL,
   EMPTY_QMS_CAPABILITIES,
-} from '../../shared/roles';
+} from '../../shared/capabilities';
 import { QMS_ROUTES } from '../../shared/shell-domain';
 import {
   QMS_MRB_DECISION_LABELS,

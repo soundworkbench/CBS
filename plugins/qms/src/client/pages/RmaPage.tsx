@@ -5,7 +5,7 @@ import {
   WorkbenchEmpty, WorkbenchError, WorkbenchLoading, WorkbenchPage, WorkbenchPageHeader, WorkbenchTabs,
   type CollectionColumnOption, type CollectionDisplayMode, type CollectionFilterDef, type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
-import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES } from '../../shared/roles';
+import { DEFAULT_QMS_ROLE_LABEL, EMPTY_QMS_CAPABILITIES } from '../../shared/capabilities';
 import type { QmsRmaCase } from '../../shared/rma';
 import { listRmaCases, syncPlmEscalatedIssues, type RmaListParams } from '../api';
 import type { QmsPageProps } from './DashboardPage';

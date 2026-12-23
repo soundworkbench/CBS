@@ -5,7 +5,7 @@ import {
   type CollectionColumnOption,
 } from '@soundworkbench/workbench-kit';
 import type { QmsAuditFinding, QmsAuditSummary } from '../../shared/compliance';
-import { EMPTY_QMS_CAPABILITIES } from '../../shared/roles';
+import { EMPTY_QMS_CAPABILITIES } from '../../shared/capabilities';
 import { escalateFindingToCapa, listAuditFindings, listAudits } from '../api';
 import { AuditDrawer, type AuditTarget } from './AuditDrawer';
 import { AuditSelection, ReadOnlyPack } from './AuditSelection';

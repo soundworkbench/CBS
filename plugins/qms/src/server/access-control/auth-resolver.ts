@@ -1,15 +1,20 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
+import type { RbacPolicies } from '../../../../workbench-shell/src/shared/platform-config';
 import {
+  canQmsAction,
   computeQmsCapabilities,
   hasAnyQmsAccessRole,
   resolveQmsRoleLabel,
   type QmsCapabilities,
+  type QmsPolicyAction,
 } from '../../shared/roles';
+import { readRbacPolicies } from '../platform-settings';
 import { parseOptionalNumericId, QmsAccessError, redactPiiText, toPlainRow } from './errors';
 
 const GUEST_IDENTIFIERS = new Set(['anonymous', 'guest']);
 const CTX_QMS_ROLE_CACHE_KEY = Symbol('qms.canonicalDbRoles');
+const CTX_QMS_POLICY_CACHE_KEY = Symbol('qms.rbacPolicies');
 
 export interface CanonicalDbRolesResult {
   readonly roles: string[];
@@ -243,6 +248,16 @@ function resolveTrustedActorDisplayName(
   return safeUserId ? `用户#${safeUserId}` : redactPiiText(roleLabel).slice(0, 120);
 }
 
+/** Read once per request and never shared between requests, so that a changed policy applies immediately. */
+async function requestPolicy(ctx: ActionContext, db: Database): Promise<RbacPolicies | null> {
+  const bag = ctx.state as Record<PropertyKey, unknown>;
+  const cached = bag[CTX_QMS_POLICY_CACHE_KEY] as { db: Database; policy: RbacPolicies | null } | undefined;
+  if (cached?.db === db) return cached.policy;
+  const policy = await readRbacPolicies(db);
+  bag[CTX_QMS_POLICY_CACHE_KEY] = { db, policy };
+  return policy;
+}
+
 export async function resolveTrustedQmsActor(
   ctx: ActionContext,
   db: Database,
@@ -256,7 +271,7 @@ export async function resolveTrustedQmsActor(
 
   const effectiveRoles = dbRoles.verifiedFromDb ? dbRoles.roles : [];
   const roleLabel = resolveQmsRoleLabel(effectiveRoles);
-  const capabilities = computeQmsCapabilities(effectiveRoles, true);
+  const capabilities = computeQmsCapabilities(effectiveRoles, true, await requestPolicy(ctx, db));
   const displayName = resolveTrustedActorDisplayName(user, userId, roleLabel);
 
   return {
@@ -270,23 +285,47 @@ export async function resolveTrustedQmsActor(
   };
 }
 
+async function requireVerifiedActor(ctx: ActionContext, db: Database): Promise<TrustedQmsActor> {
+  const actor = await resolveTrustedQmsActor(ctx, db);
+  if (!actor.rolesVerifiedFromDb) {
+    throw new QmsAccessError('FORBIDDEN', 403, '角色核验失败，请稍后重试或联系管理员');
+  }
+  return actor;
+}
+
+function requirePermission(permitted: boolean) {
+  if (!permitted) throw new QmsAccessError('FORBIDDEN', 403, '当前账号无权执行该操作');
+}
+
+export async function requireQmsAction(
+  ctx: ActionContext,
+  db: Database,
+  action: QmsPolicyAction,
+): Promise<TrustedQmsActor> {
+  const actor = await requireVerifiedActor(ctx, db);
+  requirePermission(canQmsAction(actor.effectiveRoles, action, await requestPolicy(ctx, db)));
+  return actor;
+}
+
+/** Entry to the workbench itself, which by default includes inspection readers. */
+export async function requireQmsEntry(ctx: ActionContext, db: Database): Promise<TrustedQmsActor> {
+  const actor = await requireVerifiedActor(ctx, db);
+  requirePermission(actor.capabilities.canAccessWorkbench);
+  return actor;
+}
+
+/** Compares fixed role names. Business actions use requireQmsAction, which follows the configured policy. */
 export async function requireQmsRole(
   ctx: ActionContext,
   db: Database,
   allowedRoles?: readonly string[],
 ): Promise<TrustedQmsActor> {
-  const actor = await resolveTrustedQmsActor(ctx, db);
-  if (!actor.rolesVerifiedFromDb) {
-    throw new QmsAccessError('FORBIDDEN', 403, '角色核验失败，请稍后重试或联系管理员');
-  }
+  const actor = await requireVerifiedActor(ctx, db);
   const allowed = allowedRoles
     ? new Set(allowedRoles.map((role) => role.trim().toLowerCase()))
     : null;
-  const permitted = allowed
+  requirePermission(allowed
     ? actor.effectiveRoles.some((role) => allowed.has(role))
-    : hasAnyQmsAccessRole(actor.effectiveRoles);
-  if (!permitted) {
-    throw new QmsAccessError('FORBIDDEN', 403, '当前账号无权执行该操作');
-  }
+    : hasAnyQmsAccessRole(actor.effectiveRoles, await requestPolicy(ctx, db)));
   return actor;
 }

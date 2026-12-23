@@ -68,8 +68,9 @@ async function checkLineFilter(db: Database, value: unknown) {
 }
 
 // Databases created before the shared catalog still restrict this column to the six built-in lines.
-function rethrowLineConstraint(error: unknown): never {
-  const { constraint, parent } = error as { constraint?: string; parent?: { constraint?: string } };
+export function rethrowLineConstraint(error: unknown): never {
+  if (!error || typeof error !== 'object') throw error;
+  const { constraint, parent } = error as { constraint?: string; parent?: { constraint?: string } | null };
   if ((constraint ?? parent?.constraint) === 'qms_inspections_product_line_check') {
     throw new QmsAccessError('PRODUCT_LINE_RESTRICTED', 409, '当前数据库仍仅允许内置产线，请联系系统管理员解除限制后再登记该产线');
   }

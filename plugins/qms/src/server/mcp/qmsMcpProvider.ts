@@ -1,9 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Database } from '@nocobase/database';
+import type { ActionContext } from '@nocobase/server';
 import { z } from 'zod';
+import type { RbacPolicies } from '../../../../workbench-shell/src/shared/platform-config';
 import type { McpToolActor, McpToolDefinition, McpToolProvider } from '../../../../workbench-shell/src/shared/server-registry';
-import { computeQmsCapabilities, QMS_INSPECTION_READ_ROLES } from '../../shared/roles';
+import { canQmsAction, computeQmsCapabilities, QMS_POLICY_DOMAIN } from '../../shared/roles';
 import type { QmsPaginatedResult } from '../../shared/types';
 import { QmsAccessError } from '../access-control';
+import { readRbacPolicies } from '../platform-settings';
 import { getQmsDashboardSummary, listCapaRecords, listNcrRecords, listScarRecords, listTrainingTasks } from '../qms-service';
 import {
   QMS_AUDIT_STATUSES, QMS_AUDIT_TYPES, QMS_DOC_LEVELS, QMS_DOC_STATUSES, QMS_FINDING_SEVERITIES, QMS_FINDING_STATUSES,
@@ -39,8 +43,29 @@ export const QMS_MCP_DOMAIN_COVERAGE_MANIFEST = {
 type Domains = typeof QMS_MCP_DOMAIN_COVERAGE_MANIFEST.domains;
 type ToolName = Domains[keyof Domains][number];
 
+const requestPolicy = new AsyncLocalStorage<RbacPolicies | null>();
+const denied: RbacPolicies = { rules: [{ domain: QMS_POLICY_DOMAIN, action: 'mcp.read', allowedRoles: [] }] };
+
+/**
+ * The registry decides synchronously which tools an actor sees. Read the policy before the gateway runs and
+ * keep it for that request only. Each tool reads the policy again before it returns any data.
+ */
+export function createQmsMcpPolicyMiddleware(db: Database) {
+  return async (ctx: ActionContext, next: () => Promise<void>) => {
+    const { resourceName, actionName } = ctx.action ?? {};
+    if (resourceName !== 'workbenchShell' || (actionName !== 'mcp' && actionName !== 'mcpCatalog')) return next();
+    // Other domains share the gateway, so an unreadable policy must only hide the QMS tools.
+    const policy = await readRbacPolicies(db).catch(() => denied);
+    return requestPolicy.run(policy, next);
+  };
+}
+
+function canRead(actor: McpToolActor, policy: RbacPolicies | null | undefined): boolean {
+  return Array.isArray(actor?.roles) && canQmsAction(actor.roles, 'mcp.read', policy);
+}
+
 function canAccess(actor: McpToolActor): boolean {
-  return Array.isArray(actor?.roles) && QMS_INSPECTION_READ_ROLES.some(role => actor.roles.includes(role));
+  return canRead(actor, requestPolicy.getStore());
 }
 
 const noArgs = { schema: z.object({}).strict(), properties: {} };
@@ -119,19 +144,20 @@ const proofLookup = {
 function read<T>(
   name: ToolName, description: string,
   input: { schema: z.ZodType<T>; properties: object; required?: string[] },
-  run: (args: T, actor: McpToolActor) => Promise<unknown>,
-): McpToolDefinition {
-  return {
+  run: (args: T, actor: McpToolActor, policy: RbacPolicies | null) => Promise<unknown>,
+): (db: Database) => McpToolDefinition {
+  return db => ({
     name, description, tier: 'read',
     inputSchema: {
       type: 'object', properties: input.properties, required: input.required ?? [], additionalProperties: false,
     },
     async execute(args, { actor, signal }) {
-      if (!canAccess(actor)) throw new QmsAccessError('FORBIDDEN', 403, '无权访问质量工作台');
+      const policy = await readRbacPolicies(db);
+      if (!canRead(actor, policy)) throw new QmsAccessError('FORBIDDEN', 403, '无权访问质量工作台');
       signal.throwIfAborted();
-      return run(input.schema.parse(args), actor);
+      return run(input.schema.parse(args), actor, policy);
     },
-  };
+  });
 }
 
 // Project each record explicitly. Codes, free text and evidence snapshots can contain user input.
@@ -169,10 +195,10 @@ export function createQmsMcpProvider(db: Database): McpToolProvider {
           id: r.id, status: r.status, sourceNcrId: r.sourceNcrId, dueAt: r.dueAt,
           rejectCount: r.rejectCount, consecutivePassLots: r.consecutivePassLots,
         }))),
-      read('qms_list_training_tasks', '分页查询本人培训签收任务', pagination, async (args, actor) => {
+      read('qms_list_training_tasks', '分页查询本人培训签收任务', pagination, async (args, actor, policy) => {
         // The shell supplies the current database grants on each request. Never accept an assignee from args.
         const tasks = await listTrainingTasks(db, {
-          userId: actor.userId, capabilities: computeQmsCapabilities(actor.roles),
+          userId: actor.userId, capabilities: computeQmsCapabilities(actor.roles, true, policy),
         }, { ...args, scope: 'mine' });
         return page(tasks, r => ({ id: r.id, docId: r.docId, status: r.status, dueAt: r.dueAt }));
       }),
@@ -230,6 +256,6 @@ export function createQmsMcpProvider(db: Database): McpToolProvider {
         const { valid, ruleVersion, trustLevel } = await verifyDecisionProof(db, args);
         return { valid, ruleVersion, trustLevel };
       }),
-    ],
+    ].map(tool => tool(db)),
   };
 }

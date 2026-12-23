@@ -69,7 +69,7 @@ async function loadHost() {
     expect(ctx.withoutDataWrapping).toBe(true);
     return { status: ctx.status, body: ctx.body, role: headers['x-role'] };
   }
-  return { run, recover, grants, find, plugin };
+  return { run, recover, grants, find, plugin, use };
 }
 
 describe('QMS MCP coverage and lifecycle', () => {
@@ -118,6 +118,36 @@ describe('QMS MCP coverage and lifecycle', () => {
     await plugin.afterDisable();
     expect(registry.listToolsForActor(actor)).toEqual([]);
     for (const name of names) expect(registry.resolveTool(name, actor).status).toBe('not_found');
+  });
+
+  it('reads the policy for gateway requests only and keeps it apart between concurrent ones', async () => {
+    const { plugin, use } = await loadHost();
+    const [middleware] = use.mock.calls.find(([, options]) => options.tag === 'qms-workbench-mcp-policy')!;
+    const registry = serverMcpRegistry(plugin.app);
+    const actor: McpToolActor = {
+      userId: '1', numericUserId: 1, displayName: '', roles: ['admin'], keyId: '', keyPrefix: '', keyName: '',
+    };
+    let allowedRoles: string[] = [];
+    const query = vi.fn(async () => [[{ payload: { rules: [{ domain: 'qms', action: 'mcp.read', allowedRoles }] } }]]);
+    plugin.db.sequelize!.query = query;
+    const request = (resourceName: string, actionName: string, next: () => Promise<void>) =>
+      middleware({ action: { resourceName, actionName }, state: {}, status: 0, body: undefined }, next);
+
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const seen: number[] = [];
+    const list = async () => { seen.push(registry.listToolsForActor(actor).length); };
+    const first = request('workbenchShell', 'mcp', async () => { await gate; await list(); });
+    await vi.waitFor(() => expect(query).toHaveBeenCalledOnce());
+    allowedRoles = ['admin'];
+    await request('workbenchShell', 'mcpCatalog', list);
+    release();
+    await first;
+    expect(seen).toEqual([17, 0]);
+
+    await request('workbenchShell', 'bootstrap', async () => {});
+    await request('qmsWorkbench', 'mcp', async () => {});
+    expect(query).toHaveBeenCalledTimes(2);
   });
 });
 
