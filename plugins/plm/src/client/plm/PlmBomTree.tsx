@@ -1,8 +1,12 @@
-import { useVisibleColumns } from '../ui/tableFilters';
 import {
   HierarchyTreeTable,
+  type HierarchyTreeAttachedRow,
+  type HierarchyTreeBadgeTone,
   type HierarchyTreeColumn,
+  type HierarchyTreeColumnPreset,
   type HierarchyTreeNode,
+  type HierarchyTreeQuickFilter,
+  type HierarchyTreeViewMode,
 } from '@soundworkbench/workbench-kit';
 import {
   Button,
@@ -10,7 +14,7 @@ import {
   WorkbenchFacetedFilter,
 } from '@soundworkbench/workbench-kit/patterns';
 import type { APIClientLike } from '@nocobase/client';
-import { Download, FileText, Lock } from 'lucide-react';
+import { Box, Download, FileText, Lock, X } from 'lucide-react';
 import { EbomTreeTools, selectTreeRows } from '../ui/EbomTree';
 import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import { useViewer } from '../viewer';
@@ -28,6 +32,7 @@ import React, {
 import {
   NON_CLEANSABLE_PRODUCT_TYPES,
   type PlmBomEnrichedRow,
+  type PlmBomInlineSubstitute,
   type PlmBomResponse,
   type PlmBomSummaryCard,
   type PlmPart,
@@ -144,6 +149,73 @@ export interface PlmBomTreeProps {
   linkedDocsBySap?: Record<string, BomLinkedDocsEntry>;
   onOpenLinkedDoc?: (sapCode: string, entry: BomLinkedDocsEntry) => void;
   onProductTypeLabelsChange?: (labels: Record<string, string | undefined>) => void;
+  split3dOpen?: boolean;
+  onToggleSplit3d?: (open: boolean) => void;
+}
+
+const BOM_VIEW_MODES: readonly HierarchyTreeViewMode[] = ['tree', 'single', 'rollup'];
+const BOM_ROLLUP_SUM_KEYS: readonly string[] = ['qty'];
+const NON_CLEANSABLE_SET = new Set<string>(NON_CLEANSABLE_PRODUCT_TYPES);
+
+export const BOM_COLUMN_PRESETS: readonly HierarchyTreeColumnPreset[] = [
+  {
+    id: 'engineering',
+    label: '工程结构',
+    columnKeys: ['sap', 'spec', 'qty', 'rev', 'status', 'docs', 'plant', 'diff'],
+  },
+  {
+    id: 'smt',
+    label: '电子 SMT',
+    columnKeys: ['sap', 'refDes', 'qty', 'unit', 'mpn', 'mfrBrand', 'packageSpec', 'preferredGrade'],
+  },
+  {
+    id: 'compliance',
+    label: '图档合规',
+    columnKeys: ['sap', 'rev', 'status', 'docs', 'exGuard', 'cleansing', 'plant'],
+  },
+  {
+    id: 'cost_risk',
+    label: '成本风险',
+    columnKeys: ['sap', 'qty', 'unit', 'supplyRisk', 'subCount', 'reuse', 'status', 'diff'],
+  },
+];
+
+function substituteBadgeTone(sub: PlmBomInlineSubstitute): HierarchyTreeBadgeTone {
+  if (sub.rankLabel === '防爆禁替') return 'danger';
+  if (sub.rankLabel === '优先替代') return 'ok';
+  return 'info';
+}
+
+function isSingleSourceBomRow(row: PlmBomEnrichedRow): boolean {
+  if (row.hasChildren) return false;
+  if (row.substitutes?.some((sub) => sub.rankLabel !== '防爆禁替')) return false;
+  const approvedAvl = row.part?.avl?.filter((item) => item.status === 'approved').length ?? 0;
+  return approvedAvl <= 1;
+}
+
+function isUncleanedBomRow(row: PlmBomEnrichedRow): boolean {
+  if (!row.part) return false;
+  const status = row.part.cleansingStatus;
+  if (status === 'approved') return false;
+  if (
+    status === 'pending' ||
+    status === 'pending_review' ||
+    status === 'external_draft' ||
+    status === 'conflict'
+  ) {
+    return true;
+  }
+  const productType = (row.part.productType ?? '').trim().toUpperCase();
+  return !NON_CLEANSABLE_SET.has(productType) && !row.part.specNormalized;
+}
+
+function formatCleansingLabel(status?: PlmPart['cleansingStatus']): string {
+  if (status === 'approved') return '已核准';
+  if (status === 'conflict') return '有冲突';
+  if (status === 'pending_review') return '待复核';
+  if (status === 'external_draft') return '待核准';
+  if (status === 'pending') return '待清洗';
+  return '未清洗';
 }
 
 const BOM_DIFF_LABELS = { add: '+ 新增', mod: '~ 升版', del: '- 移除' } as const;
@@ -316,6 +388,9 @@ interface PlmBomHierarchySectionProps {
   tableKey: string;
   nodes: HierarchyTreeNode<BomTreeNodeData>[];
   columns: HierarchyTreeColumn<BomTreeNodeData>[];
+  expandedAttachedIds: readonly string[];
+  quickFilters: readonly HierarchyTreeQuickFilter<BomTreeNodeData>[];
+  rollupBy: (node: HierarchyTreeNode<BomTreeNodeData>) => string | null | undefined;
   selectedId: string | null;
   onSelect: (node: HierarchyTreeNode<BomTreeNodeData>) => void;
   linkedDocsStatus: BomLinkedDocsLoadStatus;
@@ -327,6 +402,9 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
   tableKey,
   nodes,
   columns,
+  expandedAttachedIds,
+  quickFilters,
+  rollupBy,
   selectedId,
   onSelect,
   linkedDocsStatus,
@@ -353,8 +431,18 @@ const PlmBomHierarchySection = React.memo(function PlmBomHierarchySection({
           nodes={nodes}
           columns={columns}
           density="compact"
+          singleRow
+          showGuides
+          stickyFirstColumn
+          stickyHeader
+          focusable
           showCounts
-          showModeToggle
+          expandedAttachedIds={expandedAttachedIds}
+          viewModes={BOM_VIEW_MODES}
+          rollupBy={rollupBy}
+          rollupSumKeys={BOM_ROLLUP_SUM_KEYS}
+          columnPresets={BOM_COLUMN_PRESETS}
+          quickFilters={quickFilters}
           defaultExpandedLevel={Infinity}
           selectedId={selectedId}
           onSelect={onSelect}
@@ -390,6 +478,8 @@ export function PlmBomTree({
   linkedDocsBySap,
   onOpenLinkedDoc,
   onProductTypeLabelsChange,
+  split3dOpen: controlledSplit3dOpen,
+  onToggleSplit3d,
 }: PlmBomTreeProps) {
   useLayoutEffect(() => {
     ensureKitRecordsStyles();
@@ -398,6 +488,19 @@ export function PlmBomTree({
   // Tree state
   const [internalEbomSourceMode, setInternalEbomSourceMode] = useState<PlmEbomSourceMode>('sap');
   const [activeDraftBomId, setActiveDraftBomId] = useState<number | null>(null);
+  const [ownSplit3dOpen, setOwnSplit3dOpen] = useState<boolean>(false);
+  const isSplit3dOpen = controlledSplit3dOpen ?? ownSplit3dOpen;
+  const setSplit3dOpen = useCallback(
+    (next: boolean) => {
+      setOwnSplit3dOpen(next);
+      onToggleSplit3d?.(next);
+    },
+    [onToggleSplit3d],
+  );
+  const [highlighted3dSap, setHighlighted3dSap] = useState<string | null>(null);
+  const [collapsedAttachedOverrides, setCollapsedAttachedOverrides] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const ebomSourceMode = controlledEbomSourceMode ?? internalEbomSourceMode;
   const setEbomSourceMode = useCallback(
     (next: PlmEbomSourceMode) => {
@@ -426,8 +529,6 @@ export function PlmBomTree({
   const [redlineFilter, setRedlineFilter] = useState<PlmRedlineFilter>('all');
   const [cadTool, setCadTool] = useState<(typeof CAD_FILTER_OPTIONS)[number]>('ALL');
   const [lifecycle, setLifecycle] = useState<string[]>([]);
-  const display = useVisibleColumns({ spec: '类别与规格', qty: '单机用量', rev: '版本', status: '受控状态',
-    docs: '图档 / 合规锁', plant: '工厂 / 工具', diff: '红线差异 / SAP 状态' });
   const [bomTreeQuery, setBomTreeQuery] = useState<string>('');
   const [fetchedLinkedDocs, setFetchedLinkedDocs] = useState<Record<string, BomLinkedDocsEntry>>({});
   const [verifiedLinkedDocSaps, setVerifiedLinkedDocSaps] = useState<ReadonlySet<string>>(() => new Set());
@@ -469,6 +570,8 @@ export function PlmBomTree({
     setRedlineFilter('all');
     setLifecycle([]);
     setCadTool('ALL');
+    setHighlighted3dSap(null);
+    setCollapsedAttachedOverrides(new Set());
   }, [bomResetKey]);
 
   const effectiveRawPartsQuery = partsInputQuery.trim();
@@ -632,8 +735,6 @@ export function PlmBomTree({
           }
           fetchedLinkedDocsRef.current = { ...accDocs };
           verifiedLinkedDocSapsRef.current = new Set(accVerified);
-          setFetchedLinkedDocs(fetchedLinkedDocsRef.current);
-          setVerifiedLinkedDocSaps(verifiedLinkedDocSapsRef.current);
         } catch (err) {
           if (isStale() || canceled(err)) return;
           if (isForbiddenError(err)) {
@@ -741,75 +842,205 @@ export function PlmBomTree({
 
   const openPartForRow = useCallback((row: PlmBomEnrichedRow) => {
     const hasSubBom = Boolean(row.hasChildren || row.part?.hasBom);
-    if (row.part) onSelectPart(row.part, { hasSubBom });
-    else onSelectPartSap?.(row.sap, { hasSubBom });
+    if (onSelectPartSap) {
+      onSelectPartSap(row.sap, { hasSubBom });
+    } else if (row.part) {
+      onSelectPart(row.part, { hasSubBom });
+    }
   }, [onSelectPart, onSelectPartSap]);
 
+  const handleClickSapLink = useCallback(
+    (row: PlmBomEnrichedRow) => {
+      if (isSplit3dOpen) {
+        openPartForRow(row);
+        return;
+      }
+      if (onOpenPartDetail) onOpenPartDetail(row.sap);
+      else openPartForRow(row);
+    },
+    [isSplit3dOpen, onOpenPartDetail, openPartForRow],
+  );
+
+  const handleClickSubstituteSap = useCallback(
+    (substituteSap: string) => {
+      if (onSelectPartSap) {
+        onSelectPartSap(substituteSap);
+      } else if (onOpenPartDetail) {
+        onOpenPartDetail(substituteSap);
+      }
+    },
+    [onOpenPartDetail, onSelectPartSap],
+  );
+
+  const toggleAttachedRow = useCallback((rowKey: string) => {
+    setCollapsedAttachedOverrides((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(rowKey)) next.add(rowKey);
+      return next;
+    });
+  }, []);
+
+  const expandedAttachedIds = useMemo(
+    () =>
+      visibleBomRows
+        .filter(({ row, rowKey }) => (row.substitutes?.length ?? 0) > 0 && !collapsedAttachedOverrides.has(rowKey))
+        .map(({ rowKey }) => rowKey),
+    [collapsedAttachedOverrides, visibleBomRows],
+  );
+
+  const expandedAttachedSet = useMemo(
+    () => new Set(expandedAttachedIds),
+    [expandedAttachedIds],
+  );
+
+  const activeHighlightSap = isSplit3dOpen ? (highlighted3dSap ?? selectedSap) : selectedSap;
+
   const selectedNodeId = useMemo(() => {
-    if (!selectedSap) return null;
-    const hit = visibleBomRows.find(({ row }) => row.sap === selectedSap);
+    if (!activeHighlightSap) return null;
+    const hit = visibleBomRows.find(({ row }) => row.sap === activeHighlightSap);
     return hit ? hit.rowKey : null;
-  }, [selectedSap, visibleBomRows]);
+  }, [activeHighlightSap, visibleBomRows]);
 
   const hierarchyNodes = useMemo<HierarchyTreeNode<BomTreeNodeData>[]>(() => {
     type MutableBomNode = Omit<HierarchyTreeNode<BomTreeNodeData>, 'children'> & {
       children?: MutableBomNode[];
     };
     const roots: MutableBomNode[] = [];
-    const stack: Array<{ lvl: number; node: MutableBomNode }> = [];
+    const stack: Array<{ lvl: number; node: MutableBomNode; childCount: number }> = [];
+    let rootSeq = 0;
+
     for (const entry of visibleBomRows) {
       const { row, rowKey, match } = entry;
       const partKind = classifyBomPartKind(row);
-      const node: MutableBomNode = {
-        id: rowKey,
-        title: row.part?.name || row.sap,
-        thumbnail: <PartKindMicroIcon kind={partKind} />,
-        subtitle: (
-          <span
-            className="inline-flex items-center gap-1.5"
-            data-plm-bom-row={row.sap}
-            data-plm-bom-match={match}
-            data-plm-diff={row.diff}
-          >
-            <button
-              type="button"
-              className="rd-part-link"
-              data-plm-part-link="sap"
-              style={{
-                fontVariantNumeric: 'tabular-nums',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                maxWidth: '100%',
-              }}
-              title={`查看 ${row.sap} 物料详情`}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (onOpenPartDetail) onOpenPartDetail(row.sap);
-                else openPartForRow(row);
-              }}
-            >
-              {row.sap}
-            </button>
-          </span>
-        ),
-        data: { row, rowKey, match },
-        diffStatus: BOM_DIFF_STATUS_MAP[row.diff],
-      };
+
       while (stack.length > 0 && stack[stack.length - 1]!.lvl >= row.lvl) {
         stack.pop();
       }
       const parent = stack[stack.length - 1];
+      let outline: string;
+      if (!parent) {
+        outline = row.lvl === 0 && rootSeq === 0 ? '0' : String(rootSeq + 1);
+        rootSeq += 1;
+      } else {
+        parent.childCount += 1;
+        outline =
+          parent.node.outline === '0'
+            ? String(parent.childCount)
+            : `${parent.node.outline}.${parent.childCount}`;
+      }
+
+      const attachedRows: HierarchyTreeAttachedRow<BomTreeNodeData>[] | undefined =
+        row.substitutes && row.substitutes.length > 0
+          ? row.substitutes.map((sub, subIdx) => ({
+              id: `${rowKey}::sub::${sub.id ?? subIdx}:${sub.substituteSap}`,
+              badge: sub.rankLabel,
+              badgeTone: substituteBadgeTone(sub),
+              title: sub.substituteName || sub.substituteSap,
+              data: { row, rowKey, match },
+              renderCells: (column) => {
+                if (column.key === 'sap') {
+                  return (
+                    <button
+                      type="button"
+                      className="rd-part-link"
+                      data-plm-sub-sap={sub.substituteSap}
+                      style={{
+                        fontVariantNumeric: 'tabular-nums',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={`查看替代料 ${sub.substituteSap} 物料详情`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        handleClickSubstituteSap(sub.substituteSap);
+                      }}
+                    >
+                      {sub.substituteSap}
+                    </button>
+                  );
+                }
+                if (column.key === 'mpn') {
+                  return sub.mpn ? (
+                    <span
+                      style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+                      title={sub.mpn}
+                    >
+                      {sub.mpn}
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+                  );
+                }
+                if (column.key === 'mfrBrand') {
+                  return sub.mfrBrand ? (
+                    <span style={{ whiteSpace: 'nowrap' }} title={sub.mfrBrand}>
+                      {sub.mfrBrand}
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+                  );
+                }
+                if (column.key === 'preferredGrade' || column.key === 'reuse') {
+                  return sub.preferredGrade ? (
+                    <span style={{ whiteSpace: 'nowrap' }}>{sub.preferredGrade}</span>
+                  ) : (
+                    <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+                  );
+                }
+                if (column.key === 'spec') {
+                  const detail = [sub.mfrBrand, sub.mpn, sub.note].filter(Boolean).join(' · ');
+                  return detail ? (
+                    <span
+                      style={{
+                        color: 'var(--muted-foreground)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        display: 'inline-block',
+                        maxWidth: 260,
+                      }}
+                      title={detail}
+                    >
+                      {detail}
+                    </span>
+                  ) : (
+                    <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+                  );
+                }
+                if (column.key === 'status' || column.key === 'exGuard') {
+                  if (sub.rankLabel === '防爆禁替') {
+                    return <StatusPill tone="danger">防爆禁替</StatusPill>;
+                  }
+                  return sub.status ? (
+                    <StatusPill tone="quiet">{sub.status}</StatusPill>
+                  ) : (
+                    <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+                  );
+                }
+                return <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
+              },
+            }))
+          : undefined;
+
+      const node: MutableBomNode = {
+        id: rowKey,
+        outline,
+        title: row.part?.name || row.sap,
+        icon: <PartKindMicroIcon kind={partKind} />,
+        data: { row, rowKey, match },
+        attachedRows,
+        diffStatus: BOM_DIFF_STATUS_MAP[row.diff],
+      };
+
       if (parent) {
         if (!parent.node.children) parent.node.children = [];
         parent.node.children.push(node);
       } else {
         roots.push(node);
       }
-      stack.push({ lvl: row.lvl, node });
+      stack.push({ lvl: row.lvl, node, childCount: 0 });
     }
     return roots;
-  }, [onOpenPartDetail, openPartForRow, visibleBomRows]);
+  }, [handleClickSubstituteSap, visibleBomRows]);
 
   const partItems = partsData?.items ?? [];
   const totalParts = partsData?.total ?? 0;
@@ -871,23 +1102,157 @@ export function PlmBomTree({
       })),
     [rawBomRows],
   );
-  const showSpec = display.visible('spec');
-  const showQty = display.visible('qty');
-  const showRev = display.visible('rev');
-  const showStatus = display.visible('status');
-  const showDocs = display.visible('docs');
-  const showPlant = display.visible('plant');
-  const showDiff = display.visible('diff');
-
   const handleSelectHierarchyNode = useCallback(
-    (node: HierarchyTreeNode<BomTreeNodeData>) => openPartForRow(node.data.row),
-    [openPartForRow],
+    (node: HierarchyTreeNode<BomTreeNodeData>) => {
+      const { row } = node.data;
+      if (isSplit3dOpen) {
+        setHighlighted3dSap(row.sap);
+        return;
+      }
+      openPartForRow(row);
+    },
+    [isSplit3dOpen, openPartForRow],
   );
 
+  const bomRollupBy = useCallback(
+    (node: HierarchyTreeNode<BomTreeNodeData>) => {
+      if (node.data.row.lvl === 0 && node.children && node.children.length > 0) {
+        return null;
+      }
+      return node.data.row.sap || null;
+    },
+    [],
+  );
+
+  const bomQuickFilters = useMemo<HierarchyTreeQuickFilter<BomTreeNodeData>[]>(() => {
+    const isControlledDocs = linkedDocsBySap !== undefined;
+    const matchMissingDocs = (row: PlmBomEnrichedRow) => {
+      const sap = String(row.sap ?? '').trim();
+      const docEntry = sap ? effectiveLinkedDocs[sap] : undefined;
+      const isVerified = enableLinkedDocs && sap
+        ? (isControlledDocs
+            ? Object.prototype.hasOwnProperty.call(linkedDocsBySap!, sap)
+            : verifiedLinkedDocSaps.has(sap))
+        : false;
+      if (isVerified) {
+        return (docEntry?.files.length ?? 0) === 0 && (row.part?.files?.length ?? 0) === 0;
+      }
+      return (row.part?.files?.length ?? 0) === 0 && (row.part?.modelFiles?.length ?? 0) === 0;
+    };
+    const matchExGuard = (row: PlmBomEnrichedRow) => {
+      const sap = String(row.sap ?? '').trim();
+      const docEntry = sap ? effectiveLinkedDocs[sap] : undefined;
+      return Boolean(
+        docEntry?.hasActiveExLock ||
+          row.substitutes?.some((sub) => sub.rankLabel === '防爆禁替'),
+      );
+    };
+    const matchHasSubs = (row: PlmBomEnrichedRow) =>
+      Boolean(row.substitutes && row.substitutes.length > 0);
+
+    let missingDocsCount = 0;
+    let singleSourceCount = 0;
+    let exGuardCount = 0;
+    let hasSubsCount = 0;
+    let uncleanedCount = 0;
+    for (const { row } of visibleBomRows) {
+      if (matchMissingDocs(row)) missingDocsCount += 1;
+      if (isSingleSourceBomRow(row)) singleSourceCount += 1;
+      if (matchExGuard(row)) exGuardCount += 1;
+      if (matchHasSubs(row)) hasSubsCount += 1;
+      if (isUncleanedBomRow(row)) uncleanedCount += 1;
+    }
+
+    return [
+      {
+        id: 'missing_docs',
+        label: '缺图档',
+        tone: 'warning',
+        count: missingDocsCount,
+        match: ({ data: { row } }) => matchMissingDocs(row),
+      },
+      {
+        id: 'single_source',
+        label: '单供风险',
+        tone: 'warning',
+        count: singleSourceCount,
+        match: ({ data: { row } }) => isSingleSourceBomRow(row),
+      },
+      {
+        id: 'ex_guard',
+        label: '防爆禁替',
+        tone: 'danger',
+        count: exGuardCount,
+        match: ({ data: { row } }) => matchExGuard(row),
+      },
+      {
+        id: 'has_substitutes',
+        label: '有替代料',
+        tone: 'info',
+        count: hasSubsCount,
+        match: ({ data: { row } }) => matchHasSubs(row),
+      },
+      {
+        id: 'uncleaned',
+        label: '未清洗',
+        tone: 'neutral',
+        count: uncleanedCount,
+        match: ({ data: { row } }) => isUncleanedBomRow(row),
+      },
+    ];
+  }, [effectiveLinkedDocs, enableLinkedDocs, linkedDocsBySap, verifiedLinkedDocSaps, visibleBomRows]);
+
   const ebomColumns = useMemo<HierarchyTreeColumn<BomTreeNodeData>[]>(() => {
-    const cols: HierarchyTreeColumn<BomTreeNodeData>[] = [];
-    if (showSpec) {
-      cols.push({
+    return [
+      {
+        key: 'sap',
+        label: 'SAP 料号',
+        render: ({ row, rowKey, match }) => {
+          const subCount = row.substitutes?.length ?? 0;
+          const isSubExpanded = expandedAttachedSet.has(rowKey);
+          return (
+            <span
+              className="inline-flex items-center gap-1.5"
+              data-plm-bom-row={row.sap}
+              data-plm-bom-match={match}
+              data-plm-diff={row.diff}
+            >
+              <button
+                type="button"
+                className="rd-part-link"
+                data-plm-part-link="sap"
+                style={{
+                  fontVariantNumeric: 'tabular-nums',
+                  whiteSpace: 'nowrap',
+                }}
+                title={`查看 ${row.sap} 物料详情`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleClickSapLink(row);
+                }}
+              >
+                {row.sap}
+              </button>
+              {subCount > 0 && (
+                <button
+                  type="button"
+                  className="rd-ebom-sub-toggle"
+                  data-plm-sub-toggle={row.sap}
+                  aria-expanded={isSubExpanded}
+                  title={isSubExpanded ? '收起替代料' : `展开 ${subCount} 条替代料`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleAttachedRow(rowKey);
+                  }}
+                >
+                  替{subCount}
+                </button>
+              )}
+            </span>
+          );
+        },
+      },
+      {
         key: 'spec',
         label: '类别与规格',
         render: ({ row }) => {
@@ -902,54 +1267,68 @@ export function PlmBomTree({
             configuredTypeLabel,
           );
           return (
-            <div data-plm-bom-category-cell={row.sap}>
-              <div
+            <div
+              data-plm-bom-category-cell={row.sap}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                maxWidth: 320,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+              }}
+            >
+              <span
                 style={{
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
-                  maxWidth: 260,
+                  maxWidth: 160,
+                  flexShrink: 0,
                 }}
                 title={categoryDisplay}
               >
                 {categoryDisplay}
-              </div>
+              </span>
               {part?.spec && (
-                <div
+                <span
                   style={{
                     color: 'var(--muted-foreground)',
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
-                    maxWidth: 260,
+                    maxWidth: 180,
                   }}
                   title={part.spec}
                 >
                   {part.spec}
-                </div>
+                </span>
               )}
             </div>
           );
         },
-      });
-    }
-    if (showQty) {
-      cols.push({
+      },
+      {
         key: 'qty',
         label: '单机用量',
-        align: 'right',
-        render: ({ row }) => (
+        value: ({ row }) => (typeof row.qty === 'number' && Number.isFinite(row.qty) ? row.qty : null),
+        format: (value) => (
           <span className="rd-ebom-qty-cell">
-            <span className="rd-ebom-qty-num">{row.qty}</span>
-            {row.unit && (
-              <span style={{ marginLeft: 4, color: 'var(--muted-foreground)' }}>{row.unit}</span>
-            )}
+            <span className="rd-ebom-qty-num">{value}</span>
           </span>
         ),
-      });
-    }
-    if (showRev) {
-      cols.push({
+      },
+      {
+        key: 'unit',
+        label: '单位',
+        render: ({ row }) =>
+          row.unit ? (
+            <span style={{ whiteSpace: 'nowrap', color: 'var(--muted-foreground)' }}>{row.unit}</span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
+      },
+      {
         key: 'rev',
         label: '版本',
         render: ({ row }) =>
@@ -960,10 +1339,8 @@ export function PlmBomTree({
           ) : (
             <span style={{ color: 'var(--muted-foreground)' }}>—</span>
           ),
-      });
-    }
-    if (showStatus) {
-      cols.push({
+      },
+      {
         key: 'status',
         label: '受控状态',
         render: ({ row }) => (
@@ -971,10 +1348,8 @@ export function PlmBomTree({
             {row.part?.lockLabel || row.part?.lifecycle || '未知'}
           </StatusPill>
         ),
-      });
-    }
-    if (showDocs) {
-      cols.push({
+      },
+      {
         key: 'docs',
         label: '图档 / 合规锁',
         render: ({ row }) => {
@@ -1003,7 +1378,7 @@ export function PlmBomTree({
             if (isVerified) {
               if (docEntry && (docEntry.hasActiveExLock || docEntry.files.length > 0 || signoff)) {
                 content = (
-                  <div className="flex flex-wrap items-center gap-1" data-plm-docs-status="verified">
+                  <div className="flex flex-nowrap items-center gap-1" data-plm-docs-status="verified">
                     {docEntry.hasActiveExLock && (
                       <span data-plm-ex-lock="true">
                         <StatusPill
@@ -1018,7 +1393,8 @@ export function PlmBomTree({
                     {docEntry.files.length > 0 && (
                       <button
                         type="button"
-                        className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                        className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-foreground hover:bg-accent"
+                        style={{ fontSize: 12, whiteSpace: 'nowrap' }}
                         data-plm-linked-docs={row.sap}
                         title={filesTooltip || undefined}
                         onClick={(event) => {
@@ -1079,13 +1455,14 @@ export function PlmBomTree({
                   ? linkedDocsError || '受控图档与合规锁核实未完成，请重试'
                   : '受控图档与合规锁未核实';
               content = (
-                <div className="inline-flex flex-wrap items-center gap-1" data-plm-docs-status="unverified">
+                <div className="inline-flex flex-nowrap items-center gap-1" data-plm-docs-status="unverified">
                   <StatusPill tone="warn" title={title}>
                     未核实
                   </StatusPill>
                   <button
                     type="button"
-                    className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent"
+                    className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 text-foreground hover:bg-accent"
+                    style={{ fontSize: 12, whiteSpace: 'nowrap' }}
                     data-plm-docs-retry={row.sap}
                     onClick={(event) => {
                       event.stopPropagation();
@@ -1101,10 +1478,8 @@ export function PlmBomTree({
 
           return <div data-plm-bom-docs-cell={row.sap}>{content}</div>;
         },
-      });
-    }
-    if (showPlant) {
-      cols.push({
+      },
+      {
         key: 'plant',
         label: '工厂 / 工具',
         render: ({ row }) => {
@@ -1115,10 +1490,8 @@ export function PlmBomTree({
             <span style={{ color: 'var(--muted-foreground)' }}>—</span>
           );
         },
-      });
-    }
-    if (showDiff) {
-      cols.push({
+      },
+      {
         key: 'diff',
         label: '红线差异 / SAP 状态',
         render: ({ row }) =>
@@ -1129,37 +1502,201 @@ export function PlmBomTree({
               <span style={{ color: 'var(--muted-foreground)' }}>—</span>
             )
           ) : (
-            <>
+            <span className="inline-flex items-center gap-1.5" style={{ whiteSpace: 'nowrap' }}>
               <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>
                 {BOM_DIFF_LABELS[row.diff]}
               </StatusPill>
               {row.diffTxt && (
-                <div
+                <span
                   style={{
                     color: 'var(--muted-foreground)',
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
-                    maxWidth: 220,
+                    maxWidth: 160,
                   }}
                   title={row.diffTxt}
                 >
                   {row.diffTxt}
-                </div>
+                </span>
               )}
-            </>
+            </span>
           ),
-      });
-    }
-    return cols;
+      },
+      // Electronic SMT preset columns
+      {
+        key: 'refDes',
+        label: '位号',
+        render: ({ row }) =>
+          row.refDes ? (
+            <span
+              data-plm-bom-refdes={row.sap}
+              style={{
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                display: 'inline-block',
+                maxWidth: 160,
+              }}
+              title={row.refDes}
+            >
+              {row.refDes}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
+      },
+      {
+        key: 'mpn',
+        label: 'MPN 制造商料号',
+        render: ({ row }) =>
+          row.part?.mpn ? (
+            <span
+              data-plm-bom-mpn={row.sap}
+              style={{
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                display: 'inline-block',
+                maxWidth: 180,
+              }}
+              title={row.part.mpn}
+            >
+              {row.part.mpn}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
+      },
+      {
+        key: 'mfrBrand',
+        label: '品牌 / 厂商',
+        render: ({ row }) =>
+          row.part?.mfrBrand ? (
+            <span
+              data-plm-bom-brand={row.sap}
+              style={{ whiteSpace: 'nowrap' }}
+              title={row.part.mfrBrand}
+            >
+              {row.part.mfrBrand}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
+      },
+      {
+        key: 'packageSpec',
+        label: '封装规格',
+        render: ({ row }) =>
+          row.part?.packageSpec ? (
+            <span
+              data-plm-bom-pkg={row.sap}
+              style={{ whiteSpace: 'nowrap' }}
+              title={row.part.packageSpec}
+            >
+              {row.part.packageSpec}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
+      },
+      {
+        key: 'preferredGrade',
+        label: '优选等级',
+        render: ({ row }) => {
+          const grade = row.part?.preferredGrade || row.part?.reuse;
+          return grade ? (
+            <span style={{ whiteSpace: 'nowrap' }}>{grade}</span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          );
+        },
+      },
+      // Compliance preset columns
+      {
+        key: 'exGuard',
+        label: '防爆 / 禁替',
+        render: ({ row }) => {
+          const sap = String(row.sap ?? '').trim();
+          const docEntry = sap ? effectiveLinkedDocs[sap] : undefined;
+          const isExBlocked = Boolean(
+            docEntry?.hasActiveExLock ||
+              row.substitutes?.some((sub) => sub.rankLabel === '防爆禁替'),
+          );
+          if (isExBlocked) {
+            return <StatusPill tone="danger">防爆禁替</StatusPill>;
+          }
+          if (row.substitutes && row.substitutes.length > 0) {
+            return <StatusPill tone="ok">可替代 ({row.substitutes.length})</StatusPill>;
+          }
+          return <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
+        },
+      },
+      {
+        key: 'cleansing',
+        label: '清洗状态',
+        render: ({ row }) => {
+          const status = row.part?.cleansingStatus;
+          const label = formatCleansingLabel(status);
+          const tone =
+            status === 'approved' ? 'ok' : status === 'conflict' ? 'danger' : 'quiet';
+          return <StatusPill tone={tone}>{label}</StatusPill>;
+        },
+      },
+      // Cost & Risk preset columns
+      {
+        key: 'supplyRisk',
+        label: '供应风险',
+        render: ({ row }) => {
+          const sap = String(row.sap ?? '').trim();
+          const docEntry = sap ? effectiveLinkedDocs[sap] : undefined;
+          if (row.part?.lifecycle === '已停用') {
+            return <StatusPill tone="danger">停产风险</StatusPill>;
+          }
+          if (docEntry?.hasActiveExLock || row.substitutes?.some((s) => s.rankLabel === '防爆禁替')) {
+            return <StatusPill tone="danger">防爆禁替</StatusPill>;
+          }
+          if (isSingleSourceBomRow(row)) {
+            return <StatusPill tone="warn">单供风险</StatusPill>;
+          }
+          if (
+            (row.substitutes?.length ?? 0) > 0 ||
+            (row.part?.avl?.filter((item) => item.status === 'approved').length ?? 0) >= 2
+          ) {
+            return <StatusPill tone="ok">多源受控</StatusPill>;
+          }
+          return <StatusPill tone="quiet">常规</StatusPill>;
+        },
+      },
+      {
+        key: 'subCount',
+        label: '替代料',
+        render: ({ row }) =>
+          row.substitutes && row.substitutes.length > 0 ? (
+            <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+              {row.substitutes.length} 条
+            </span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
+      },
+      {
+        key: 'reuse',
+        label: '复用等级',
+        render: ({ row }) =>
+          row.part?.reuse ? (
+            <span style={{ whiteSpace: 'nowrap' }}>{row.part.reuse}</span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
+      },
+    ];
   }, [
-    showSpec,
-    showQty,
-    showRev,
-    showStatus,
-    showDocs,
-    showPlant,
-    showDiff,
+    expandedAttachedSet,
+    handleClickSapLink,
+    toggleAttachedRow,
     bomResponse?.productTypeLabels,
     typeLabels,
     enableLinkedDocs,
@@ -1200,6 +1737,13 @@ export function PlmBomTree({
   );
 
   const activeBomPlant = bom?.plant || bomSelection.plant;
+  const active3dRow = useMemo(() => {
+    if (!isSplit3dOpen) return null;
+    if (highlighted3dSap) {
+      return visibleBomRows.find(({ row }) => row.sap === highlighted3dSap)?.row ?? null;
+    }
+    return visibleBomRows[0]?.row ?? null;
+  }, [highlighted3dSap, isSplit3dOpen, visibleBomRows]);
 
   if (viewMode === 'tree') {
     return (
@@ -1209,6 +1753,7 @@ export function PlmBomTree({
           bomSelection={bomSelection}
           activeDraftBomId={activeDraftBomId}
           isDraftMode={ebomSourceMode === 'draft'}
+          split3dOpen={isSplit3dOpen}
           onSelectBom={handleSelectFormalBom}
           onSelectDraft={handleSelectDraftBom}
         />
@@ -1253,6 +1798,17 @@ export function PlmBomTree({
                       </div>
                     )}
 
+                    <Button
+                      size="sm"
+                      variant={isSplit3dOpen ? 'secondary' : 'outline'}
+                      data-plm-bom-3d-toggle="true"
+                      aria-pressed={isSplit3dOpen}
+                      disabled={!canUseBom && rawBomRows.length === 0}
+                      onClick={() => setSplit3dOpen(!isSplit3dOpen)}
+                    >
+                      <Box size={14} aria-hidden="true" /> 三维分屏
+                    </Button>
+
                     {onOpenBaselineFreeze && (
                       <Button size="sm" variant="outline"
                         data-plm-drawer-trigger="true"
@@ -1277,7 +1833,6 @@ export function PlmBomTree({
 
                     <WorkbenchFacetedFilter title="受控状态" value={lifecycle} onChange={setLifecycle}
                       options={lifecycleOptions} />
-                    {display.toggle}
                     {exportAction}
                   </div>
                 </div>
@@ -1291,16 +1846,73 @@ export function PlmBomTree({
                 ) : bomLoading || (loading && rawBomRows.length === 0) ? (
                   <div className="plm-empty" role="status">正在加载 {activeBomTitle || '多级 EBOM 结构树'}…</div>
                 ) : (
-                  <PlmBomHierarchySection
-                    tableKey={`${bomResetKey}:${isBomFiltering ? 'filtered' : 'browse'}`}
-                    nodes={hierarchyNodes}
-                    columns={ebomColumns}
-                    selectedId={selectedNodeId}
-                    onSelect={handleSelectHierarchyNode}
-                    linkedDocsStatus={linkedDocsBySap !== undefined ? 'ready' : linkedDocsStatus}
-                    hasActiveBom={hasActiveBom}
-                    rawRowCount={rawBomRows.length}
-                  />
+                  <div className={isSplit3dOpen ? 'plm-bom-3d-split' : undefined}>
+                    <div className={isSplit3dOpen ? 'plm-bom-3d-split-main' : undefined}>
+                      <PlmBomHierarchySection
+                        tableKey={`${bomResetKey}:${isBomFiltering ? 'filtered' : 'browse'}`}
+                        nodes={hierarchyNodes}
+                        columns={ebomColumns}
+                        expandedAttachedIds={expandedAttachedIds}
+                        quickFilters={bomQuickFilters}
+                        rollupBy={bomRollupBy}
+                        selectedId={selectedNodeId}
+                        onSelect={handleSelectHierarchyNode}
+                        linkedDocsStatus={linkedDocsBySap !== undefined ? 'ready' : linkedDocsStatus}
+                        hasActiveBom={hasActiveBom}
+                        rawRowCount={rawBomRows.length}
+                      />
+                    </div>
+                    {isSplit3dOpen && (
+                      <aside
+                        className="plm-bom-3d-pane"
+                        data-plm-bom-3d-pane="true"
+                        data-plm-3d-highlight-sap={active3dRow?.sap ?? ''}
+                        aria-label="三维结构分屏联动"
+                      >
+                        <div className="plm-bom-3d-pane-head">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Box size={14} aria-hidden="true" />
+                            <span>三维模型联动</span>
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="关闭三维分屏"
+                            onClick={() => setSplit3dOpen(false)}
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </Button>
+                        </div>
+                        <div className="plm-bom-3d-pane-stage">
+                          <Box size={28} aria-hidden="true" style={{ color: 'var(--primary)' }} />
+                          <div style={{ fontWeight: 600, color: 'var(--foreground)' }}>
+                            {active3dRow ? active3dRow.part?.name || active3dRow.sap : '点击左侧 BOM 行高亮部件'}
+                          </div>
+                          {active3dRow && (
+                            <div style={{ color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>
+                              当前高亮：{active3dRow.sap}
+                              {active3dRow.part?.rev ? ` · ${active3dRow.part.rev}` : ''}
+                            </div>
+                          )}
+                        </div>
+                        {active3dRow && (
+                          <div className="plm-bom-3d-pane-meta">
+                            <div style={{ color: 'var(--muted-foreground)' }}>
+                              点击 BOM 行联动高亮；点击 SAP 料号或下方按钮查看物料详情抽屉。
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              data-plm-3d-open-drawer={active3dRow.sap}
+                              onClick={() => openPartForRow(active3dRow)}
+                            >
+                              查看物料详情抽屉
+                            </Button>
+                          </div>
+                        )}
+                      </aside>
+                    )}
+                  </div>
                 )}
               </>
             )}
