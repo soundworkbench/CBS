@@ -95,12 +95,16 @@ export function useIpdApiClientSync(apiClient?: APIClientLike | null): void {
   }, [apiClient]);
 }
 
-function getAuthHeaders(): Record<string, string> {
+export function getIpdAuthHeaders(): Record<string, string> {
   return buildAuthHeaders(activeIpdApiClient, {
     authenticator: true,
     role: 'storage',
     locale: true,
   });
+}
+
+function getAuthHeaders(): Record<string, string> {
+  return getIpdAuthHeaders();
 }
 
 function unwrapNocoBaseData<T>(payload: unknown): T {
@@ -194,7 +198,7 @@ function extractErrorDetails(
   return { code, message, conflict };
 }
 
-async function requestIpdAction<T>(options: {
+export async function requestIpdAction<T>(options: {
   action: string;
   method?: 'GET' | 'POST';
   params?: Record<string, unknown>;
@@ -523,3 +527,5 @@ export function fetchWeeklyHistory(projectId: string, signal: AbortSignal) {
     action: 'ipdWeeklyHistory', params: { projectId }, signal,
   });
 }
+
+export * from './ipdProjectDocsApi.js';

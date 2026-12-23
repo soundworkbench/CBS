@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Button } from '@soundworkbench/workbench-kit/patterns';
-import { Trash2 } from 'lucide-react';
+import { Download, Eye, Trash2 } from 'lucide-react';
 import { deliverableAccept, deliverableMime, maxDeliverableBytes } from '../../shared/ipd/deliverableFiles';
 import type { SaveDeliverableContentInput } from './ipdClientTypes';
 import { compactButtonStyle } from './ipdStyles';
@@ -62,12 +62,14 @@ export function DeliverableAttachmentList({
   attachments,
   canDelete,
   disabled,
+  onPreview,
   onDownload,
   onDelete,
 }: {
   attachments?: ReadonlyArray<{ id: string; filename: string }>;
   canDelete: boolean;
   disabled: boolean;
+  onPreview?: (id: string, filename: string) => void;
   onDownload: (id: string, filename: string) => void;
   onDelete: (id: string) => void;
 }) {
@@ -75,16 +77,58 @@ export function DeliverableAttachmentList({
   return (
     <>
       {attachments.map((file) => (
-        <div key={file.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-          <button type="button" style={{ ...compactButtonStyle, maxWidth: '100%' }} onClick={() => onDownload(file.id, file.filename)}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>下载 {file.filename}</span>
-          </button>
-          {canDelete && (
-            <Button size="sm" variant="ghost" disabled={disabled} data-testid={`agent-delete-attachment-${file.id}`} onClick={() => onDelete(file.id)}>
-              <Trash2 size={11} aria-hidden="true" />
-              删除附件
-            </Button>
+        <div
+          key={file.id}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px',
+            flexWrap: 'wrap',
+          }}
+        >
+          {onPreview ? (
+            <button
+              type="button"
+              data-testid={`deliverable-preview-file-${file.id}`}
+              style={{
+                ...compactButtonStyle,
+                maxWidth: '100%',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                fontWeight: 500,
+              }}
+              onClick={() => onPreview(file.id, file.filename)}
+            >
+              <Eye size={12} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.filename}</span>
+            </button>
+          ) : (
+            <button type="button" style={{ ...compactButtonStyle, maxWidth: '100%' }} onClick={() => onDownload(file.id, file.filename)}>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>下载 {file.filename}</span>
+            </button>
           )}
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            {onPreview && (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`下载 ${file.filename}`}
+                data-testid={`deliverable-download-file-${file.id}`}
+                onClick={() => onDownload(file.id, file.filename)}
+              >
+                <Download size={11} aria-hidden="true" />
+                <span>下载</span>
+              </Button>
+            )}
+            {canDelete && (
+              <Button size="sm" variant="ghost" disabled={disabled} data-testid={`agent-delete-attachment-${file.id}`} onClick={() => onDelete(file.id)}>
+                <Trash2 size={11} aria-hidden="true" />
+                删除附件
+              </Button>
+            )}
+          </div>
         </div>
       ))}
     </>

@@ -52,7 +52,8 @@ it('uploads and submits on the single native deliverable row, verifies by id and
   const input = await screen.findByLabelText(preset.deliverableName + ' 上传文件');
   expect(screen.getByText('0/1')).toBeTruthy();
   fireEvent.change(input, { target: { files: [new File(['%PDF-1'], '其他名称.pdf')] } });
-  await screen.findByText('下载 其他名称.pdf');
+  await screen.findByText('其他名称.pdf');
+  expect(screen.getByRole('button', { name: '下载 其他名称.pdf' })).toBeTruthy();
   expect(saveDeliverableContent).toHaveBeenCalledWith({
     ...scope, deliverableName: preset.deliverableName, status: 'submitted',
     file: { filename: '其他名称.pdf', contentBase64: 'JVBERi0x' },

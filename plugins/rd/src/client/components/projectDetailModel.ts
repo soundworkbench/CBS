@@ -19,6 +19,7 @@ import type {
 export type ProjectDetailStageKey = ProjectStageKey;
 export type ProjectDetailTabKey =
   | 'overview'
+  | 'docs'
   | 'requirements'
   | 'tasks'
   | 'risks'
@@ -26,10 +27,12 @@ export type ProjectDetailTabKey =
   | 'reviews'
   | 'timesheet'
   | 'bom';
-export type ProjectDetailTabAlias = ProjectDetailTabKey | 'wbs' | 'review';
+export type ProjectDetailTabAlias = ProjectDetailTabKey | 'wbs' | 'review' | 'documents';
 
 export const PROJECT_DETAIL_TAB_ALIASES: Readonly<Record<string, ProjectDetailTabKey>> = {
   overview: 'overview',
+  docs: 'docs',
+  documents: 'docs',
   requirements: 'requirements',
   tasks: 'tasks',
   wbs: 'tasks',
@@ -66,6 +69,7 @@ export { isSixStageTemplate };
 
 export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; label: string }> = [
   { key: 'overview', label: '概览' },
+  { key: 'docs', label: '文档' },
   { key: 'requirements', label: '需求' },
   { key: 'tasks', label: '任务' },
   { key: 'risks', label: '风险' },
@@ -76,13 +80,14 @@ export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; labe
 ] as const;
 
 export interface ProjectDetailTabGroupMeta {
-  readonly key: 'overview' | 'execution' | 'quality' | 'engineering';
+  readonly key: 'overview' | 'docs' | 'execution' | 'quality' | 'engineering';
   readonly label: string;
   readonly tabs: readonly ProjectDetailTabKey[];
 }
 
 export const PROJECT_DETAIL_TAB_GROUPS: readonly ProjectDetailTabGroupMeta[] = [
   { key: 'overview', label: '概览', tabs: ['overview'] },
+  { key: 'docs', label: '文档', tabs: ['docs'] },
   { key: 'execution', label: '执行', tabs: ['requirements', 'tasks', 'timesheet'] },
   { key: 'quality', label: '质量', tabs: ['risks', 'issues', 'reviews'] },
   { key: 'engineering', label: '工程', tabs: ['bom'] },

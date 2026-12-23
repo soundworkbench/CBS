@@ -18,9 +18,16 @@ const PlmTrReadinessCard = deferPanel(() => import('../plm/PlmTrReadinessCard').
 const ProjectBomWorkspace = deferPanel(() =>
   import('../engineering-ext/engineeringExtBundle').then((m) => m.ProjectBomWorkspace),
 );
+const ProjectDocsWorkspace = deferPanel(() =>
+  import('../ipd/index').then((m) => m.ProjectDocsWorkspace),
+);
+const DeliverablePreviewModal = deferPanel(() =>
+  import('../ipd/index').then((m) => m.DeliverablePreviewModal),
+);
 
 export async function preloadProjectDetailPanelTab(tab?: string): Promise<void> {
-  if (tab === 'tasks') await TasksWbsView.preload();
+  if (tab === 'docs') await ProjectDocsWorkspace.preload();
+  else if (tab === 'tasks') await TasksWbsView.preload();
   else if (tab === 'requirements') await RequirementsView.preload();
   else if (tab === 'risks') await RisksView.preload();
   else if (tab === 'issues') await UnifiedIssuesView.preload();
@@ -51,6 +58,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
     hoursScope, setGateKey, createRequest, togglingId, sendingFeishu, feishuReceipt,
     setFeishuReceipt, feishuError, setFeishuError, loadLinkedProducts,
     loadProjectDetailData, activeStageMeta, checklist,
+    docTarget, openInDocsTab, overviewPreview, closeOverviewPreview,
     handleToggleChecklistItem, handleLaunchFeishuReview, apiClient, currentUser, onNavigateToPlm, onDataChanged, onToast,
   } = model;
   const gate = model.ipdDetail?.project.workItemId === project.id
@@ -342,6 +350,22 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
         </div>
       )}
 
+      {activeTab === 'docs' && (
+        <div data-project-subview="docs">
+          <ProjectDocsWorkspace
+            projectId={project.id}
+            initialStageKey={activeStageMeta.key}
+            initialDocTarget={docTarget}
+            canEdit={canEditProject}
+            onDataChanged={async () => {
+              await loadProjectDetailData(undefined, true);
+              await onDataChanged?.();
+            }}
+            onToast={onToast}
+          />
+        </div>
+      )}
+
       {activeTab === 'requirements' && (
         <div className="rd-pd-subview-pad" data-project-subview="requirements">
           <RequirementsView
@@ -608,6 +632,23 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
             onToast={onToast}
           />
         </div>
+      )}
+      {overviewPreview.open && overviewPreview.items.length > 0 && (
+        <DeliverablePreviewModal
+          open={overviewPreview.open}
+          projectId={project.id}
+          items={overviewPreview.items}
+          initialIndex={overviewPreview.initialIndex}
+          canEdit={canEditProject}
+          onClose={closeOverviewPreview}
+          onOpenInDocsTab={(item) =>
+            openInDocsTab({
+              deliverableId: item.deliverableId,
+              nodeKey: item.nodeKey,
+              deliverableName: item.deliverableName,
+            })
+          }
+        />
       )}
     </div>
   );

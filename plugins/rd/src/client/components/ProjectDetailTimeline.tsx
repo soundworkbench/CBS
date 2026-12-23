@@ -1,12 +1,28 @@
 import React from 'react';
-import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, Clock } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, ChevronDown, ChevronRight, Clock, FileText } from 'lucide-react';
+import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import type { WorkflowNode } from '../../shared/types';
+import type { ProjectDocNodeSummaryDto } from '../ipd/ipdClientTypes';
 import { buildNodeHierarchy } from './projectDetailModel';
 import type { useProjectDetail } from './useProjectDetail';
 
+function nodeDocSummaryPill(summary: ProjectDocNodeSummaryDto): {
+  label: string;
+  tone: 'ok' | 'info' | 'warn' | 'danger' | 'quiet';
+} {
+  if (summary.uploadedCount === 0 || !summary.primaryDoc?.hasContent) {
+    return { label: '未上传', tone: 'quiet' };
+  }
+  const st = summary.primaryDoc.status;
+  if (st === 'verified') return { label: '已核验', tone: 'ok' };
+  if (st === 'submitted') return { label: '已提审', tone: 'info' };
+  if (st === 'blocked' || st === 'returned') return { label: '已退回', tone: 'danger' };
+  return { label: '草稿', tone: 'warn' };
+}
+
 export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useProjectDetail> }) {
   const { activeStageMeta, stageSteps, isStepExpanded, handleToggleStep, expandedParents,
-    handleToggleParent, setSelectedNodeKey, setSheetOpen } = model;
+    handleToggleParent, setSelectedNodeKey, setSheetOpen, docsByNodeSummary, openOverviewNodeDocPreview } = model;
   const hasActiveStep = stageSteps.some((s) => s.state === 'active');
   const renderNodeStatusIcon = (node: WorkflowNode) => {
     if (node.s === 'finished') {
@@ -58,6 +74,9 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
                 const doneChildren = applicableChildren.filter((c) => c.s === 'finished').length;
                 const isSkipped = node.s === 'skipped';
                 const contentPadLeft = depth > 0 ? 10 + depth * 22 + (hasChildren ? 0 : 12) : 0;
+                const docSummary = docsByNodeSummary[node.k];
+                const docPill = docSummary && docSummary.totalCount > 0 ? nodeDocSummaryPill(docSummary) : null;
+                const primaryDoc = docSummary?.primaryDoc;
 
                 return (
                   <React.Fragment key={node.k}>
@@ -120,6 +139,34 @@ export function ProjectDetailTimeline({ model }: { model: ReturnType<typeof useP
                           {statusText.label}
                         </span>
                       </button>
+                      {docSummary && docPill && (
+                        <div className="rd-pd-node-docs" data-node-docs-summary={node.k}>
+                          <span className="rd-pd-doc-count" data-node-doc-count={node.k}>
+                            {docSummary.uploadedCount}/{docSummary.totalCount}
+                          </span>
+                          <span data-node-doc-status={node.k}>
+                            <StatusPill tone={docPill.tone}>
+                              {docPill.label}
+                            </StatusPill>
+                          </span>
+                          {primaryDoc?.hasContent && primaryDoc.id != null && (
+                            <button
+                              type="button"
+                              className="rd-pd-doc-chip"
+                              data-overview-doc-chip={node.k}
+                              title={`预览 ${primaryDoc.deliverableName}`}
+                              tabIndex={expanded ? 0 : -1}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openOverviewNodeDocPreview(node.k);
+                              }}
+                            >
+                              <FileText size={12} aria-hidden="true" />
+                              <span className="rd-pd-doc-chip-name">{primaryDoc.deliverableName}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                     {hasChildren && isChildrenExpanded && (
                       <div data-children-group={node.k}>
