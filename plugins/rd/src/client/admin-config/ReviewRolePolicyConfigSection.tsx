@@ -309,7 +309,8 @@ export function ReviewRolePolicyConfigSection({ busy }: ReviewRolePolicyConfigSe
                   <div
                     key={nodeKey}
                     data-testid={`policy-node-row-${nodeKey}`}
-                    className="grid gap-2 rounded-md border border-border p-3"
+                    className="grid gap-2 rounded-md border border-border"
+                    style={{ padding: 12 }}
                   >
                     <div className="rd-config-row">
                       <span className="text-[13px] font-medium">{nodeLabel}</span>
@@ -317,7 +318,11 @@ export function ReviewRolePolicyConfigSection({ busy }: ReviewRolePolicyConfigSe
                         已选 {selectedKeys.length} 个角色
                       </StatusPill>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div
+                      className="rd-config-row"
+                      data-testid={`policy-node-roles-${nodeKey}`}
+                      style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
+                    >
                       {enabledRoles.map((role) => {
                         const checked = selectedKeys.includes(role.roleKey);
                         return (

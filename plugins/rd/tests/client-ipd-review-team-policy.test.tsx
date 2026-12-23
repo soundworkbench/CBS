@@ -217,9 +217,15 @@ describe('Item #1171 Batch 2: FormalReviewFlowPanel Step 3 role-based review & f
     fireEvent.mouseDown(await screen.findByText('李工'));
     expect(screen.getByTestId('step3-role-reviewer-hardware_engineer-u-102')).toBeTruthy();
 
-    // Mark hardware_engineer as × 否
-    fireEvent.click(screen.getByTestId('step3-role-no-hardware_engineer'));
-    expect(screen.getByTestId('step3-role-no-hardware_engineer').getAttribute('aria-pressed')).toBe('true');
+    // Mark hardware_engineer as × 否 and verify no duplicate icon alongside symbol
+    const yesBtn = screen.getByTestId('step3-role-yes-system_engineer');
+    const noBtn = screen.getByTestId('step3-role-no-hardware_engineer');
+    expect(yesBtn.textContent?.trim()).toBe('√ 是');
+    expect(yesBtn.querySelector('svg')).toBeNull();
+    expect(noBtn.textContent?.trim()).toBe('× 否');
+    expect(noBtn.querySelector('svg')).toBeNull();
+    fireEvent.click(noBtn);
+    expect(noBtn.getAttribute('aria-pressed')).toBe('true');
 
     // Choose overall fail and enter review todos
     fireEvent.click(screen.getByTestId('step3-overall-fail'));
@@ -305,9 +311,15 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     const section = await screen.findByTestId('review-role-policy-section');
     await within(section).findByTestId('policy-node-row-node_1_13');
 
-    // All 8 core review nodes are rendered
+    // All 8 core review nodes are rendered with wrapping role button containers
     for (const code of ['node_1_13', 'node_2_17', 'node_3_10', 'node_3_22', 'node_4_9', 'node_4_17', 'node_5_24', 'node_6_15']) {
-      expect(within(section).getByTestId(`policy-node-row-${code}`)).toBeTruthy();
+      const nodeCard = within(section).getByTestId(`policy-node-row-${code}`);
+      expect(nodeCard).toBeTruthy();
+      expect(nodeCard.style.padding).toBe('12px');
+      const roleButtonsWrap = within(section).getByTestId(`policy-node-roles-${code}`);
+      expect(roleButtonsWrap.classList.contains('rd-config-row')).toBe(true);
+      expect(roleButtonsWrap.style.display).toBe('flex');
+      expect(roleButtonsWrap.style.flexWrap).toBe('wrap');
     }
 
     // Add a new role and assign it to node_3_10

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { Check, Send, Users, X } from 'lucide-react';
+import { Send, Users, X } from 'lucide-react';
 import type {
   FormalReviewNotificationsReceipt,
   IpdEmployeeDirectoryItem,
@@ -171,7 +171,6 @@ export function FormalReviewStep3RoleSection({
                       data-testid={`step3-role-yes-${row.roleKey}`}
                       onClick={() => onDecisionChange(row.roleKey, 'yes')}
                     >
-                      <Check size={12} aria-hidden="true" />
                       <span>√ 是</span>
                     </Button>
                     <Button
@@ -182,7 +181,6 @@ export function FormalReviewStep3RoleSection({
                       data-testid={`step3-role-no-${row.roleKey}`}
                       onClick={() => onDecisionChange(row.roleKey, 'no')}
                     >
-                      <X size={12} aria-hidden="true" />
                       <span>× 否</span>
                     </Button>
                   </div>
