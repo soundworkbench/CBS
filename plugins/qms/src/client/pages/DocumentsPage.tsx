@@ -1,16 +1,16 @@
 import React, { useCallback, useState } from 'react';
 import { Plus } from 'lucide-react';
 import {
-  Button, Checkbox, DetailDrawer, EncryptedFallbackCard, Input, Select, StatusPill, Textarea,
-  WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPage, WorkbenchPageHeader, WorkbenchTabs,
-  type WorkbenchColumn,
+  Button, Checkbox, CollectionView, DetailDrawer, EncryptedFallbackCard, Input, Select, StatusPill, Textarea,
+  WorkbenchPage, WorkbenchPageHeader, WorkbenchTabs,
+  type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues,
 } from '@soundworkbench/workbench-kit';
 import { QMS_DOC_LEVELS, QMS_DOC_STATUSES, type QmsControlledDoc } from '../../shared/compliance';
 import { EMPTY_QMS_CAPABILITIES } from '../../shared/roles';
 import { createControlledDoc, getControlledDoc, listControlledDocs, publishControlledDoc, type DocumentRow } from '../api';
 import type { QmsPageProps } from './DashboardPage';
 import {
-  detailColumn, levelLabels, numeric, openRow, options, pageSize, pagination, ReadState,
+  levelLabels, numeric, options, pageSize, ReadState,
   useComplianceQuery, useComplianceWrite,
 } from './compliance';
 
@@ -18,7 +18,30 @@ const tabs = [{ key: 'library', label: '受控文库' }, { key: 'due', label: '�
 const statuses: Record<QmsControlledDoc['status'], string> = {
   draft: '草稿', reviewing: '审核中', effective: '受控生效', obsolete: '已作废回收',
 };
+const docLevelFilter: CollectionFilterDef<DocumentRow> = {
+  key: 'docLevel',
+  label: '层级',
+  pinned: true,
+  options: options(QMS_DOC_LEVELS, levelLabels),
+};
+const docStatusFilter: CollectionFilterDef<DocumentRow> = {
+  key: 'status',
+  label: '状态',
+  pinned: true,
+  options: options(QMS_DOC_STATUSES, statuses),
+};
+const libraryFilters: readonly CollectionFilterDef<DocumentRow>[] = [docLevelFilter, docStatusFilter];
+const dueFilters: readonly CollectionFilterDef<DocumentRow>[] = [docLevelFilter];
 type Target = { id: number } | { create: true; source?: QmsControlledDoc };
+
+function pickSingle<K extends string>(
+  values: readonly string[] | undefined,
+  allowed: Record<K, string>,
+): K | undefined {
+  if (!values?.length) return undefined;
+  const latest = values[values.length - 1];
+  return latest && Object.prototype.hasOwnProperty.call(allowed, latest) ? (latest as K) : undefined;
+}
 
 function baseline(doc: DocumentRow) {
   return doc.plmFileId && doc.plmDocRev ? doc.plmFileId + ' · ' + doc.plmDocRev : '—';
@@ -113,8 +136,13 @@ export function DocumentsPage({ capabilities = EMPTY_QMS_CAPABILITIES }: QmsPage
   const due = tab === 'due';
   const edit = capabilities.canManageInspections;
   const list = useComplianceQuery(useCallback((signal: AbortSignal) =>
-    listControlledDocs({ page, pageSize, ...(due ? { dueReviewOnly: true } : { docLevel: level, status, keyword: keyword.trim() }) },
-      signal), [page, due, level, status, keyword]));
+    listControlledDocs({
+      page,
+      pageSize,
+      docLevel: level || undefined,
+      keyword: keyword.trim() || undefined,
+      ...(due ? { dueReviewOnly: true } : { status: status || undefined }),
+    }, signal), [page, due, level, status, keyword]));
   function reset() {
     setLevel(''); setKeyword(''); setStatus(''); setPage(1);
   }
@@ -125,42 +153,98 @@ export function DocumentsPage({ capabilities = EMPTY_QMS_CAPABILITIES }: QmsPage
     reset();
     list.reload();
   }
-  const columns: WorkbenchColumn<DocumentRow>[] = [
-    { key: 'docCode', header: <span className={numeric}>文件编号</span>, cell: row =>
-      detailColumn(row.docCode + ' ' + row.revision, row.docCode, () => setTarget({ id: row.id })) },
-    { key: 'title', header: '标题', cell: row => row.title },
-    { key: 'docLevel', header: '层级', cell: row => levelLabels[row.docLevel] },
-    { key: 'revision', header: <span className={numeric}>版本</span>, cell: row => <span className={numeric}>{row.revision}</span> },
-    { key: 'plmFileId', header: <span className={numeric}>PLM 受控图档基线</span>, cell: row =>
-      <span className={numeric}>{row.status === 'obsolete' ? '—' : baseline(row)}</span> },
-    { key: 'status', header: '状态', cell: row =>
-      <StatusPill tone={row.status === 'effective' ? 'ok' : row.status === 'reviewing' ? 'info' : 'neutral'}>
-        {statuses[row.status]}
-      </StatusPill> },
-    { key: 'nextReviewAt', header: <span className={numeric}>下次复审日</span>, cell: row =>
-      <span className={numeric}>{due && row.nextReviewAt && Date.parse(row.nextReviewAt) < Date.now() &&
-        <StatusPill tone="danger">已超期</StatusPill>} {row.nextReviewAt?.slice(0, 10) ?? '—'}</span> },
+  const columns: CollectionColumnOption<DocumentRow>[] = [
+    {
+      key: 'docCode',
+      label: '文件编号',
+      primary: true,
+      render: row => <span className="qms-code-mono">{row.docCode}</span>,
+    },
+    { key: 'title', label: '标题', render: row => row.title },
+    { key: 'docLevel', label: '层级', render: row => levelLabels[row.docLevel] },
+    { key: 'revision', label: '版本', render: row => <span className="qms-code-mono">{row.revision}</span> },
+    {
+      key: 'plmFileId',
+      label: 'PLM 受控图档基线',
+      render: row => <span className="qms-code-mono">{row.status === 'obsolete' ? '—' : baseline(row)}</span>,
+    },
+    {
+      key: 'status',
+      label: '状态',
+      render: row => (
+        <StatusPill tone={row.status === 'effective' ? 'ok' : row.status === 'reviewing' ? 'info' : 'neutral'}>
+          {statuses[row.status]}
+        </StatusPill>
+      ),
+    },
+    {
+      key: 'nextReviewAt',
+      label: '下次复审日',
+      render: row => (
+        <span className={numeric}>
+          {due && row.nextReviewAt && Date.parse(row.nextReviewAt) < Date.now() && (
+            <StatusPill tone="danger">已超期</StatusPill>
+          )}{' '}
+          {row.nextReviewAt?.slice(0, 10) ?? '—'}
+        </span>
+      ),
+    },
   ];
-  const toolbar = due ? <WorkbenchDataTableToolbar summary="已超期或未来 30 天内需复审的生效文件" /> :
-    <WorkbenchDataTableToolbar search={{ 'aria-label': '搜索受控文件', placeholder: '文件编号或标题', value: keyword,
-      maxLength: 200, onChange: e => { setKeyword(e.target.value); setPage(1); } }}
-      filters={<>
-        <Select<typeof level> label="层级筛选" value={level} onValueChange={v => { setLevel(v); setPage(1); }}
-          options={[{ value: '', label: '全部层级' }, ...options(QMS_DOC_LEVELS, levelLabels)]} />
-        <Select<typeof status> label="状态筛选" value={status} onValueChange={v => { setStatus(v); setPage(1); }}
-          options={[{ value: '', label: '全部状态' }, ...options(QMS_DOC_STATUSES, statuses)]} />
-      </>} hasActiveFilters={!!(level || keyword || status)} onReset={reset} />;
+  const filterValues: CollectionFilterValues = {
+    ...(level ? { docLevel: [level] } : {}),
+    ...(!due && status ? { status: [status] } : {}),
+  };
   return <WorkbenchPage as="main">
     <WorkbenchPageHeader title="体系文件" actions={edit &&
       <Button size="sm" onClick={() => setTarget({ create: true })}><Plus size={16} aria-hidden />新建受控文件</Button>} />
     <WorkbenchTabs<typeof tab> label="体系文件视图" items={tabs} value={tab}
       onChange={v => { setTab(v); setTarget(undefined); setNotice(''); setPage(1); }} />
     {notice && <div role="status">{notice}</div>}
-    <div className="qms-table-shell" onClick={openRow}>
-      <WorkbenchDataTable label={due ? '复审提醒' : '受控文库'} rows={list.data?.items ?? []} rowKey={row => row.id}
-        columns={columns} toolbar={toolbar} loading={list.loading} error={list.error} onRetry={list.reload}
-        pagination={pagination(page, list.data?.total ?? 0, setPage)} empty={due ? '暂无待复审文件' : '暂无匹配的受控文件'} />
-    </div>
+    <CollectionView<DocumentRow>
+      label={due ? '复审提醒' : '受控文库'}
+      items={list.data?.items ?? []}
+      getItemId={row => String(row.id)}
+      columns={columns}
+      manual
+      totalCount={list.data?.total ?? 0}
+      pageSize={pageSize}
+      offset={(page - 1) * pageSize}
+      onPageChange={offset => setPage(Math.floor(offset / pageSize) + 1)}
+      contextKey={tab}
+      searchable
+      searchPlaceholder="文件编号或标题"
+      search={keyword}
+      onSearchChange={value => { setKeyword(value); setPage(1); }}
+      filters={due ? dueFilters : libraryFilters}
+      filterValues={filterValues}
+      onFilterValuesChange={next => {
+        setLevel(pickSingle(next.docLevel, levelLabels) ?? '');
+        if (!due) {
+          setStatus(pickSingle(next.status, statuses) ?? '');
+        }
+        setPage(1);
+      }}
+      contextBar={due ? (
+        <div className="qms-inline-row" role="note">
+          <StatusPill tone="info">已锁定生效状态（30 天内待复审）</StatusPill>
+          <span className="qms-muted-text">已超期或未来 30 天内需复审的受控生效文件，关键词与层级筛选保持同步。</span>
+        </div>
+      ) : undefined}
+      activeId={target && 'id' in target ? String(target.id) : null}
+      onActiveIdChange={id => {
+        if (!id) {
+          if (!busy) setTarget(undefined);
+          return;
+        }
+        const numericId = Number(id);
+        if (Number.isFinite(numericId)) setTarget({ id: numericId });
+      }}
+      loading={list.loading}
+      loadingMessage="正在加载受控文件…"
+      error={list.error || undefined}
+      onRetry={list.reload}
+      emptyTitle={due ? '暂无待复审文件' : '暂无匹配的受控文件'}
+    />
     {target && <DetailDrawer open size="md" title={'id' in target ? '受控文件详情' : '新建受控文件'}
       onOpenChange={v => { if (!v && !busy) setTarget(undefined); }}
       footer={error && <span role="alert">{error}</span>}>
