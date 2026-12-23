@@ -401,6 +401,10 @@ export function mapPartRow(raw: Record<string, any>, files: PlmCadFile[]): PlmPa
     shape: (raw.shape || 'enclosure') as PlmPartShape,
     owner: String(raw.owner_name ?? ''),
     spec: String(raw.spec ?? ''),
+    mpn: raw.mpn ? String(raw.mpn) : undefined,
+    mfrBrand: raw.mfr_brand ? String(raw.mfr_brand) : undefined,
+    packageSpec: raw.package_spec ? String(raw.package_spec) : undefined,
+    preferredGrade: raw.preferred_grade ? String(raw.preferred_grade) : undefined,
     unit,
     productType: raw.product_type ? String(raw.product_type) : undefined,
     productGroup: raw.product_group ? String(raw.product_group) : undefined,
@@ -601,6 +605,7 @@ export async function loadSeedBomsMap(
       diff: (plain.diff_type || 'same') as PlmBomDiffKind,
       diffTxt: plain.diff_text ? String(plain.diff_text) : undefined,
       note: plain.note ? String(plain.note) : undefined,
+      refDes: String(plain.ref_des ?? '').trim() || undefined,
       dataSource: 'seed',
     });
   }

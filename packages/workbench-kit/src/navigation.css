@@ -31,6 +31,33 @@
 .sw-sidebar-nav .sw-nav-row[data-active="true"] svg {
   color: var(--sidebar-primary, var(--sw-accent));
 }
+.sw-sidebar-nav .sw-nav-chevron {
+  transition: opacity 150ms ease, transform 200ms ease, rotate 200ms ease;
+}
+@media (hover: hover) {
+  .sw-sidebar-nav .sw-nav-row[data-state="open"] .sw-nav-chevron {
+    opacity: 0;
+  }
+  .sw-sidebar-nav .sw-nav-row[data-state="open"]:is(:hover, :focus-visible) .sw-nav-chevron {
+    opacity: 0.85;
+  }
+  .sw-sidebar-nav .sw-nav-row[data-state="closed"] .sw-nav-chevron {
+    opacity: 0.45;
+  }
+  .sw-sidebar-nav .sw-nav-row[data-state="closed"]:is(:hover, :focus-visible) .sw-nav-chevron {
+    opacity: 0.9;
+  }
+}
+@media (hover: none) {
+  .sw-sidebar-nav .sw-nav-chevron {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sw-sidebar-nav .sw-nav-chevron {
+    transition: none;
+  }
+}
 .sw-sidebar-nav .sw-nav-children {
   margin-inline-start: 14px;
   border-inline-start: 1px solid var(--sidebar-border, var(--sw-border));

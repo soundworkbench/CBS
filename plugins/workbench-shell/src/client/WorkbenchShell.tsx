@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
-  Bell, Calculator, Check, ChevronsUpDown, FileText, House,
+  Bell, Calculator, Check, ChevronDown, FileText, House,
   KeyRound, Layers, Lock, LogOut, Map as MapIcon, MessageSquarePlus, Monitor, Moon, RefreshCw, Settings, Sun, SunMoon, X,
   ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
@@ -627,7 +627,6 @@ function SidebarUserMenu({
           onKeyDown={() => { openViaPointer.current = false; }}>
           {avatar}
           <span className="sw-nav-user-name">{displayName}</span>
-          <ChevronsUpDown size={14} strokeWidth={1.75} className="sw-nav-user-chevron" aria-hidden />
         </button>
       </PopoverTrigger>
       <PopoverContent ref={popoverContent} tabIndex={-1} side="top" align="start" sideOffset={6} collisionPadding={12} aria-label={words.profile} className="sw-user-menu" data-testid="sw-user-menu-popover"
@@ -849,7 +848,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
     <DropdownMenu open={panel === 'switcher'} onOpenChange={open => setPanel(open ? 'switcher' : null)}>
       <DropdownMenuTrigger asChild>
         <button type="button"
-          className="sw-team-switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] leading-[18px] transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+          className="sw-team-switcher group/switcher flex h-12 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] leading-[18px] transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           aria-label={switcherLabel}
           title={switcherLabel}>
           {safeBrandLogoUrl ? (
@@ -902,7 +901,7 @@ function ShellFrame({ session, api, location, navigate, verified = true, brandNa
               <span className="truncate">{currentTitle}</span>
             )}
           </span>
-          <ChevronsUpDown size={16} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground" aria-hidden />
+          <ChevronDown size={12} strokeWidth={1.75} className="sw-team-chevron ml-auto shrink-0 text-muted-foreground opacity-45 transition-opacity duration-150 group-hover/switcher:opacity-90 group-focus-visible/switcher:opacity-90 group-data-[state=open]/switcher:opacity-90" aria-hidden />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" sideOffset={4} id="sw-workbench-switcher"

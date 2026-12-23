@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, staleBaselineErrors, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
+import { cbsBaseline, cbsFindings, checkCbsGovernance } from './cbs-governance.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
+import { limits } from './plugin-archive.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
 const file = 'plugins/rd/src/Page.tsx';
@@ -95,6 +97,9 @@ test('consumer input paths cannot hide in pnpm folders or use relative kit sourc
   }
   assert.deepEqual(auditBundle('workbench-shell', { inputs: { 'node_modules/lucide-react/a.js': {} } }, 42, 'shell'), []);
   assert.equal(ui.length, new Set(ui).size);
+});
+test('legacy shell archive entry is limited to 1024 KiB', () => {
+  assert.equal(limits.legacyShell, 1024 * 1024);
 });
 test('byte boundary is inclusive and missing measurements fail', () => {
   assert.deepEqual(auditBundle('hub', { inputs: {} }, budget.default), []);
@@ -331,4 +336,240 @@ test('the table pill baseline is exact per file and style, and can only shrink',
   assert.ok(files.every(([path]) => path.startsWith('plugins/rd/src/client/')));
   assert.ok(files.flatMap(([, styles]) => Object.values(styles)).reduce((sum, count) => sum + count, 0) <= 16,
     'tableMicroPill ratchet must not exceed 16');
+});
+
+test('config declarations use the shell engine, including quoted DDL and indirect names', () => {
+  for (const suffix of ['admin_configs', 'admin_config_snapshots', 'platform_configs', 'config_store']) {
+    const name = 'crm_' + suffix;
+    for (const source of [
+      "defineCollection({ name: '" + name + "' })",
+      "export const TABLE = '" + name + "' as const; export default { tableName: TABLE };",
+      'db.query(`CREATE TABLE IF NOT EXISTS public."' + name + '" (id int)`)',
+    ]) {
+      assert.match(checkSource(crmSchema, source).join(), /wheel-reinvention\/table: crm_.*wb_platform_configs.*workbench-shell/);
+    }
+  }
+  assert.deepEqual(checkSource(crmSchema, "db.getCollection('wb_platform_configs'); // {name:'crm_config_store'}"), []);
+  assert.deepEqual(checkSource('plugins/workbench-shell/src/schema.ts', "defineCollection({name:'wb_platform_configs'})"), []);
+  const owner = 'plugins/rd/src/server/admin-config/collections.ts';
+  assert.deepEqual(wheelBaseline.configTables, { [owner]: { rd_admin_configs: 1, rd_admin_config_snapshots: 1 } });
+  for (const name of Object.keys(wheelBaseline.configTables[owner])) {
+    const source = "const T = '" + name + "'; defineCollection({name:T});";
+    assert.deepEqual(checkSource(owner, source), []);
+    assert.match(checkSource(owner, source + 'defineCollection({name:T});').join(), /wheel-reinvention\/table/);
+    assert.match(checkSource(crmSchema, source).join(), /wheel-reinvention\/table/);
+  }
+});
+
+const client = 'plugins/crm/src/client/Panel.tsx';
+const css = 'plugins/crm/src/client/panel.css';
+
+test('CBS flags raw inputs, search placeholders and grouped filters but leaves ordinary controls alone', () => {
+  for (const source of [
+    '<input type="date" />',
+    ...['筛选', '搜索', '关键词', 'Search', 'filter'].map(word => '<Input placeholder={"' + word + ' records"} />'),
+  ]) {
+    assert.match(checkSource(client, source).join(),
+      /cbs-governance\/custom-filter-toolbar: line 1, .*@soundworkbench\/workbench-kit.*CollectionView.*FilterBar/);
+  }
+  for (const source of [
+    '<div className="filter-row"><Select /><DatePicker /></div>',
+    '<div role="toolbar"><Select /><Select /></div>',
+    '<div><Select value={filters.kind} /><Select value={filters.region} /></div>',
+  ]) {
+    assert.deepEqual(cbsFindings(client, source).map(hit => hit.rule), ['custom-filter-toolbar', 'custom-filter-toolbar']);
+  }
+  assert.deepEqual(checkSource(client, `
+    const form = <form><Input placeholder="Name" /><Select /><Select /></form>;
+    const actions = <div role="toolbar"><Button /><Button /></div>;
+    // <input placeholder="搜索" />
+  `), []);
+});
+
+test('CBS detects fixed styles, dialog roles and depth-based indentation in TSX', () => {
+  for (const source of [
+    "const overlay = {position: 'fixed'};",
+    '<div style={{ "position": "fixed" }} />',
+    '<aside role="dialog" />',
+    "<div role={'dialog'} />",
+  ]) {
+    assert.match(checkSource(client, source).join(), /custom-fixed-drawer.*DetailDrawer.*Dialog.*ConfirmDangerDialog/);
+  }
+  for (const source of [
+    'const style = { paddingLeft: 8 + depth * 16 };',
+    '<li style={{ marginLeft: (row.level - 1) * 12 }} />',
+    'const style = { paddingLeft: `${12 * node.depth}px` };',
+  ]) {
+    assert.match(checkSource(client, source).join(), /custom-indent-tree.*HierarchyTreeTable.*CategoryTreeSidebar/);
+  }
+  assert.deepEqual(checkSource(client, `
+    const example = 'role="dialog"';
+    /* position: 'fixed', paddingLeft: level * 4 */
+    const style = { position: 'sticky', paddingLeft: width * 2, marginLeft: 16, zIndex: depth * 4 };
+  `), []);
+});
+
+test('CBS exemptions require a matching workbench-kit value import and stay local to their rule', () => {
+  for (const [source, names] of [
+    ['<input />', ['CollectionView', 'RecordCollectionView', 'FilterBar', 'SavedViewsBar', 'QuickFilterStrip',
+      'CategoryTreeSidebar', 'CommandInput', 'Search', 'SearchDialog', 'WorkbenchFacetFilterBar', 'FacetFilterBar']],
+    ['<div role="dialog" />', ['DetailDrawer', 'Dialog', 'Sheet', 'ConfirmDangerDialog', 'AlertDialog', 'Popover']],
+    ['const style = { marginLeft: level * 10 };', ['HierarchyTreeTable', 'CategoryTreeSidebar']],
+  ]) {
+    for (const name of names) {
+      const header = "import { " + name + " as Shared } from '@soundworkbench/workbench-kit/patterns';\n";
+      assert.deepEqual(checkCbsGovernance(client, header + source), [], name);
+    }
+    const header = "import { " + names[0] + " } from '@soundworkbench/workbench-kit';\n";
+    for (const fake of ['// ' + header, header.replace('import ', 'import type '),
+      header.replace('{ ', '{ type '), header.replace('workbench-kit', 'workbench-kit-local')]) {
+      assert.equal(checkCbsGovernance(client, fake + source).length, 1, fake);
+    }
+  }
+  const mixed = "import * as Kit from '@soundworkbench/workbench-kit';\n<Kit.Dialog><input role='dialog' /></Kit.Dialog>";
+  assert.deepEqual(cbsFindings(client, mixed).map(hit => hit.rule), ['custom-filter-toolbar']);
+});
+
+test('CBS component rules cover only business client TSX and ratchet every occurrence by file and fingerprint', () => {
+  const samples = [
+    ['custom-filter-toolbar', '<input name="a" />;', '<input name="b" />;'],
+    ['custom-fixed-drawer', 'const a = { position: "fixed" };', '<aside role="dialog" />;'],
+    ['custom-indent-tree', 'const a = { paddingLeft: depth * 12 };', 'const a = { paddingLeft: depth * 20 };'],
+  ];
+  const source = samples.map(([, sample]) => sample).join('\n');
+  for (const path of ['plugins/workbench-shell/src/client/Panel.tsx', 'plugins/crm/src/client/tests/Panel.tsx',
+    'plugins/crm/src/client/Panel.test.tsx', 'plugins/crm/src/server/Panel.tsx', 'packages/kit/src/client/Panel.tsx',
+    'plugins/crm/src/client/Panel.ts', 'plugins/crm/src/client/Panel.jsx']) {
+    assert.deepEqual(cbsFindings(path, source), [], path);
+  }
+  const other = 'plugins/ontology-core/src/client/nested/Other.tsx';
+  for (const [rule, sample, changed] of samples) {
+    const [{ key }] = cbsFindings(client, sample);
+    const baseline = { [rule]: { [client]: { [key]: 1 } } };
+    assert.deepEqual(checkCbsGovernance(client, sample, baseline), []);
+    assert.deepEqual(checkCbsGovernance(client, '', baseline), []);
+    assert.equal(checkCbsGovernance(other, sample, baseline).length, 1);
+    assert.equal(checkCbsGovernance(client, changed, baseline).length, 1);
+    const duplicate = checkCbsGovernance(client, sample + '\n' + sample, baseline);
+    assert.equal(duplicate.length, 1);
+    assert.ok(duplicate[0].includes('cbs-governance/' + rule + ': line 2,'));
+  }
+});
+
+test('top-level role and product line arrays catch typed literals, spreads, records and Set inputs', () => {
+  for (const source of [
+    "export const ALLOWED_ROLES: readonly string[] = [\n 'reader'\n] as const;",
+    "const TASK_ROLE_LIST = Object.freeze(['editor']);",
+    "const WRITE_ROLES = [...shared, 'editor'] satisfies string[];",
+    "const READ_ROLES = new Set<string>(['reader']);",
+    "const TASK_ROLES = [{code: 'reader'}];",
+  ]) assert.match(checkSource(crmSchema, source).join(), /cbs-governance\/hardcoded-role-array/);
+  for (const source of [
+    "export const PRODUCT_LINE_OPTIONS = [{value: 'A', label: 'Alpha'}];",
+    "const DEFAULT_OWNER_LINES = (['Alpha'] as const);",
+  ]) assert.match(checkSource(client, source).join(), /cbs-governance\/hardcoded-product-lines.*product_lines/);
+  assert.deepEqual(checkSource(client, `
+    // const ALLOWED_ROLES = ['demo'];
+    const READ_ROLES = [...shared], EMPTY_ROLES = [], MORE_ROLES = [roleFromHost];
+    const PRODUCT_LINES = dictionary('product_lines').map(item => item.value);
+    function local() { const WRITE_ROLES = ['local']; }
+  `), []);
+});
+
+test('body size checks ignore headings, comments, explicit font exemptions and nonliteral sizes', () => {
+  for (const value of ['14', "'14px'", '"14px"']) {
+    assert.match(checkSource(client, '<p style={{fontSize: ' + value + '}} />').join(),
+      /cbs-governance\/bare-14px-body.*--sw-text-body.*--sw-text-card-title/);
+  }
+  assert.match(checkSource(css, '.body {font-size: 14px !important}').join(), /bare-14px-body/);
+  assert.deepEqual(checkSource(css, `
+    .panel-title {
+      font-size: 14px;
+    }
+    h4, .heading { font-size: 14px }
+    .body { font-size: var(--sw-text-body, 14px) }
+    /* font-size: 14px */
+    .special { font-size: 14px } /* guard-allow-font: vendor label */
+  `), []);
+  assert.deepEqual(checkSource(client, `
+    const x = <h2 style={{fontSize: 14}} />;
+    const heading = {fontSize: 14};
+    const text = {fontSize: 14.5};
+    // guard-allow-font: vendor label
+    const label = {fontSize: 14};
+    // fontSize: 14
+  `), []);
+});
+
+test('padding belongs to the page selector and short pixel heights include both bounds', () => {
+  for (const source of ['.sw-page {padding:24px}', '.app .sw-page-shell, .other {\n color: inherit; padding: 24px 0; }']) {
+    assert.match(checkSource(css, source).join(), /cbs-governance\/wide-page-padding.*--sw-page-pad-y.*--sw-page-pad-x/);
+  }
+  assert.match(checkSource(client, 'const css = `.sw-page-shell {padding:24px}`;').join(), /wide-page-padding/);
+  assert.deepEqual(checkSource(css, `
+    .sw-page {padding: var(--sw-page-pad-y) var(--sw-page-pad-x)}
+    .sw-page .card, .sw-page-content {padding: 24px}
+    .other {padding: 24px}
+    @media (max-height: 600px) { .card {max-height: 399px} }
+    .tall { max-height: 801px }
+  `), []);
+  for (const value of [400, 544, 800]) {
+    assert.match(checkSource(css, '.box {max-height:' + value + 'px}').join(), /cbs-governance\/fixed-short-box.*flex: 1; min-height: 0/);
+  }
+  for (const value of ['400', "'720px'", '800']) {
+    assert.match(checkSource(client, 'const style = {maxHeight:' + value + '}').join(), /fixed-short-box/);
+  }
+  assert.deepEqual(checkSource(client, "const style = {maxHeight:'70vh', height: 500}"), []);
+});
+
+test('all shell token writes are forbidden even with an injected allowance, reads stay legal', () => {
+  for (const suffix of ['sidebar-width', 'detail-rail-left', 'detail-rail-right', 'text-body',
+    'text-base', 'text-card-title', 'page-pad-x', 'page-pad-y']) {
+    const token = '--sw-' + suffix;
+    const source = '.panel {' + token + ': 1rem}';
+    const [{ rule, key }] = cbsFindings(css, source);
+    assert.equal(rule, 'shell-token-override');
+    assert.match(checkCbsGovernance(css, source, { [rule]: { [css]: { [key]: 1 } } }).join(), /shell-token-override/);
+    assert.match(checkSource(client, "const style = {'" + token + "': '1rem'}").join(), /cbs-governance\/shell-token-override/);
+    assert.match(checkSource(client, "style.setProperty('" + token + "', '1rem')").join(), /shell-token-override/);
+    assert.deepEqual(checkSource(css, '.panel {' + token + '-extra: var(' + token + ')} /* ' + source + ' */'), []);
+    assert.deepEqual(checkSource('packages/workbench-kit/src/theme.css', source), []);
+    assert.deepEqual(checkSource('plugins/workbench-shell/src/client/theme.css', source), []);
+  }
+});
+
+test('CBS path boundaries distinguish shared constants, business clients and tests', () => {
+  const source = "const WRITE_ROLES = ['reader']; const style = {fontSize: 14};";
+  for (const path of ['plugins/workbench-shell/src/client/Panel.tsx', 'plugins/crm/src/client/tests/Panel.tsx',
+    'plugins/crm/src/client/Panel.test.tsx', 'plugins/crm/src/__tests__/x.ts', 'packages/kit/src/client/x.ts']) {
+    assert.deepEqual(checkSource(path, source), []);
+  }
+  assert.deepEqual(cbsFindings('plugins/ontology-core/src/client/x.ts', source).map(hit => hit.rule), ['bare-14px-body']);
+  assert.deepEqual(cbsFindings(crmSchema, source).map(hit => hit.rule), ['hardcoded-role-array']);
+});
+
+test('CBS allowances cannot transfer between files, literals or styles, and duplicates exceed the limit', () => {
+  for (const [source, changed] of [
+    ["const READ_ROLES = ['reader'];", "const READ_ROLES = ['reader', 'editor'];"],
+    ["const PRODUCT_LINES = ['Alpha'];", "const PRODUCT_LINES = ['Beta'];"],
+    ['const body = {fontSize: 14};', 'const label = {fontSize: 14};'],
+    ['.sw-page {padding:24px}', '.sw-page-shell {padding:24px}'],
+    ['const box = {maxHeight: 400};', 'const box = {maxHeight: 600};'],
+  ]) {
+    const [{ rule, key }] = cbsFindings(client, source);
+    const baseline = { [rule]: { [client]: { [key]: 1 } } };
+    assert.deepEqual(checkCbsGovernance(client, source, baseline), []);
+    assert.deepEqual(checkCbsGovernance(client, '', baseline), []);
+    assert.equal(checkCbsGovernance(client, source + '\n' + source, baseline).length, 1);
+    assert.equal(checkCbsGovernance(client, changed, baseline).length, 1);
+    assert.equal(checkCbsGovernance(client + '.ts', source, baseline).length, 1);
+  }
+  const ceilings = { 'hardcoded-role-array': 834, 'hardcoded-product-lines': 35, 'bare-14px-body': 51,
+    'wide-page-padding': 0, 'fixed-short-box': 7,
+    'custom-filter-toolbar': 546, 'custom-fixed-drawer': 19, 'custom-indent-tree': 2 };
+  for (const [rule, files] of Object.entries(cbsBaseline)) {
+    const counts = Object.values(files).flatMap(entries => Object.values(entries));
+    assert.ok(counts.every(count => Number.isSafeInteger(count) && count > 0));
+    assert.ok(counts.reduce((sum, count) => sum + count, 0) <= ceilings[rule], rule);
+  }
 });

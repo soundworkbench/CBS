@@ -10,7 +10,7 @@ import { createGunzip } from 'node:zlib';
 const KiB = 1024;
 const MiB = 1024 * KiB;
 export const limits = Object.freeze({
-  client: 384 * KiB, legacyShell: 768 * KiB, chunk: 384 * KiB, chunks: 160,
+  client: 384 * KiB, legacyShell: 1024 * KiB, chunk: 384 * KiB, chunks: 160,
   chunkBytes: 8 * MiB, server: 6 * MiB, data: MiB, notice: 256 * KiB,
   members: 256, uncompressed: 16 * MiB, compressed: 16 * MiB,
 });

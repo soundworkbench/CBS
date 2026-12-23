@@ -309,8 +309,9 @@ describe('shell resource authorization', () => {
     await shell.install();
     expect(getCollection.mock.calls).toEqual([['wb_user_shell_prefs'], ['sw_mcp_api_keys'], ['sw_mcp_migrated_keys'], ['sw_mcp_audit_logs'], ['sw_governance_audit_logs'], ['sw_role_exception_grants'],
       ['sw_attachments'], ['sw_approval_delegations'], ['sw_notification_deliveries'],
-      ['sw_user_channel_identities'], ['sw_feedback_items'], ['sw_security_guard_events']]);
-    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 11 }, () => [{ force: false, alter: false }]));
+      ['sw_user_channel_identities'], ['sw_feedback_items'], ['sw_security_guard_events'],
+      ['wb_platform_configs'], ['wb_platform_config_snapshots']]);
+    expect(mcpSync.mock.calls).toEqual(Array.from({ length: 13 }, () => [{ force: false, alter: false }]));
     expect(sync).toHaveBeenCalledExactlyOnceWith({ force: false, alter: false });
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['runtimeConfig'], 'public');
     expect(allow).toHaveBeenCalledWith('workbenchShell', ['bootstrap', 'pending', 'search', 'preferences'], 'loggedIn');
@@ -326,7 +327,14 @@ describe('shell resource authorization', () => {
       'notificationsDispatchDue',
       'securityGuardEventsList', 'securityGuardSummary', 'blueprintsList', 'blueprintGet', 'blueprintAsset',
       'feedbackCreate', 'feedbackListMine', 'feedbackList', 'feedbackGet', 'feedbackTriage',
+      'platformConfigRuntime', 'platformConfigList', 'platformConfigChange', 'platformConfigHistory', 'platformConfigRollback',
     ]);
+    for (const resourceName of ['wb_platform_configs', 'nested.wb_platform_config_snapshots']) {
+      await expect(use.mock.calls[0]![0]({
+        action: { resourceName }, request: { method: 'GET' }, body: undefined, set: vi.fn(),
+        throw(status: number): never { throw new Error(String(status)); },
+      }, next)).rejects.toThrow('403');
+    }
     const actions = define.mock.calls[0]![0].actions;
     const state = { currentUser: { id: 7 }, currentRole: '__union__', currentRoles: ['ontology_reader', 'rd_viewer'] };
     const request = (method: string, values?: object, q?: string) => ({

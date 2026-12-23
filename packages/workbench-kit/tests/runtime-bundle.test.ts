@@ -12,7 +12,7 @@ const kit = sharedRuntime[kitName]
 const host: string[] = hostNames
 const shared: string[] = sharedNames
 const ui: string[] = uiNames
-const auditBundle: (slug: string, meta: object, bytes: number) => string[] = audit
+const auditBundle: (slug: string, meta: object, bytes: number, provider?: string) => string[] = audit
 
 it('provides the record components through the shell AMD runtime', () => {
   for (const name of [
@@ -205,4 +205,9 @@ it('keeps a plugin from shipping the media entry, linked or inlined', async () =
   const inlined = await bundle(contents, ['react', 'react-dom'])
   expect(inlined.media).toContain('feed-stream.tsx')
   expect(auditBundle('insights', inlined.meta, inlined.bytes)).toContain('embedded-runtime')
+})
+
+it('allows up to 1024 KiB for workbench-shell and rejects larger bundles', () => {
+  expect(auditBundle('workbench-shell', { inputs: {} }, 1024 * 1024, 'shell')).toEqual([])
+  expect(auditBundle('workbench-shell', { inputs: {} }, 1024 * 1024 + 1, 'shell')).toEqual(['bundle-budget'])
 })

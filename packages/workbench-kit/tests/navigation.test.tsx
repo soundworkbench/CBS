@@ -245,8 +245,8 @@ it('uses compact 28px sidebar menu buttons, tight submenu spacing, top breathing
   expect(subLink.className).not.toContain('h-8')
 })
 
-it('narrows desktop sidebar width to 200px and icon rail to 52px', () => {
-  expect(SIDEBAR_WIDTH).toBe('200px')
+it('narrows desktop sidebar width to 176px and icon rail to 52px', () => {
+  expect(SIDEBAR_WIDTH).toBe('176px')
   expect(SIDEBAR_WIDTH_ICON).toBe('52px')
   const { container } = render(
     <SidebarProvider>
@@ -254,6 +254,29 @@ it('narrows desktop sidebar width to 200px and icon rail to 52px', () => {
     </SidebarProvider>,
   )
   const wrapper = container.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!
-  expect(wrapper.style.getPropertyValue('--sidebar-width')).toBe('var(--sw-sidebar-width, 200px)')
+  expect(wrapper.style.getPropertyValue('--sidebar-width')).toBe('var(--sw-sidebar-width, 176px)')
   expect(wrapper.style.getPropertyValue('--sidebar-width-icon')).toBe('var(--sw-sidebar-width-icon, 52px)')
+})
+
+it('renders 14px chevrons that hide when expanded and reveal on row hover/focus', () => {
+  const css = readFileSync(join(__dirname, '../src/navigation.css'), 'utf8')
+  render(<WorkbenchSidebarNav items={items} location="/rd/ipd/projects" label="Navigation" />)
+
+  const ipdButton = screen.getByRole('button', { name: 'IPD' })
+  expect(ipdButton.getAttribute('data-state')).toBe('open')
+  const chevron = ipdButton.querySelector('svg.sw-nav-chevron')!
+  expect(chevron.getAttribute('width')).toBe('14')
+  expect(chevron.getAttribute('height')).toBe('14')
+  expect(chevron.getAttribute('class')).toContain('group-data-[state=open]/collapsible:rotate-90')
+
+  fireEvent.click(ipdButton)
+  expect(ipdButton.getAttribute('data-state')).toBe('closed')
+
+  expect(css).toMatch(/\.sw-sidebar-nav \.sw-nav-chevron\s*\{[^}]*transition:\s*opacity 150ms ease,\s*transform 200ms ease/s)
+  expect(css).toMatch(/@media\s*\(hover:\s*hover\)\s*\{[\s\S]*?\.sw-sidebar-nav \.sw-nav-row\[data-state="open"\] \.sw-nav-chevron\s*\{[^}]*opacity:\s*0;/s)
+  expect(css).toMatch(/@media\s*\(hover:\s*hover\)\s*\{[\s\S]*?\.sw-sidebar-nav \.sw-nav-row\[data-state="open"\]:is\(:hover,\s*:focus-visible\) \.sw-nav-chevron\s*\{[^}]*opacity:\s*0\.85;/s)
+  expect(css).toMatch(/@media\s*\(hover:\s*hover\)\s*\{[\s\S]*?\.sw-sidebar-nav \.sw-nav-row\[data-state="closed"\] \.sw-nav-chevron\s*\{[^}]*opacity:\s*0\.45;/s)
+  expect(css).toMatch(/@media\s*\(hover:\s*hover\)\s*\{[\s\S]*?\.sw-sidebar-nav \.sw-nav-row\[data-state="closed"\]:is\(:hover,\s*:focus-visible\) \.sw-nav-chevron\s*\{[^}]*opacity:\s*0\.9;/s)
+  expect(css).toMatch(/@media\s*\(hover:\s*none\)\s*\{[\s\S]*?\.sw-sidebar-nav \.sw-nav-chevron\s*\{[^}]*opacity:\s*0\.45;/s)
+  expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.sw-sidebar-nav \.sw-nav-chevron\s*\{[^}]*transition:\s*none;/s)
 })

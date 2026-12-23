@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import {
-  CALLBACK_MERGE_HOURS, effectiveSource, isPlaceholderCompany, LEAD_GRADES, LEAD_STAGES, LEAD_STATUSES,
-  normalizePhone, OVERDUE_WORK_HOURS, PLACEHOLDER_COMPANY, redactContactData, scoreLead, STAGE_TRANSITIONS,
+  CALLBACK_MERGE_HOURS, effectiveSource, FINISHED_STATUSES, isPlaceholderCompany, LEAD_GRADES, LEAD_STAGES,
+  LEAD_STATUSES, normalizePhone, PLACEHOLDER_COMPANY, redactContactData, scoreLead, STAGE_TRANSITIONS,
   type LeadStatus,
 } from '../shared/lead-domain';
 import type { CrmRole } from '../shared/roles';
@@ -10,6 +10,7 @@ import {
   CrmDenied, requireCreateScope, requireRecordAccess, requireRoleAccess, requireWritable,
   type ActorReader, type CrmActor, type SalesRecordScope,
 } from './access';
+import { createAccountStore } from './account-store';
 import { ADVICE_MAX, adviseLead, type LeadAdvisor, type LeadFacts, type LeadSuggestion } from './lead-advice';
 import {
   eventKeyOf, extractLead, fragmentsOf, LeadError, oneOf, optionalDate, optionalFlag, optionalId, optionalKey,
@@ -20,8 +21,9 @@ import {
   APPROVERS, canAccess, CONFIRMERS, covers, createPeople, EDITORS, isSeller, recordFor, requireReassign,
   ROUTERS, STAGE_ROLES, type Territory,
 } from './lead-people';
+import { createLeadSettings } from './lead-settings';
 import {
-  Binds, createLeadStore, hasManagementView, isOverdue, matchesRule, publicLead, readCalendars, scopeFilter,
+  Binds, CONTACTED, createLeadStore, hasManagementView, isOverdue, matchesRule, publicLead,
   toLead, WAITING, whereLeads, WriteRace,
   type Lead, type LeadEvent, type LeadFilters, type LeadPatch, type LeadView, type NewLead, type Row, type Tx,
 } from './lead-store';
@@ -60,7 +62,8 @@ const REVIEW_KINDS = ['callback_review_required', 'duplicate_review_required'];
 const DRAFT_KEYS = ['eventKey', 'region', 'productLine', 'ownerId', 'company', 'contactName', 'phone', 'source',
   'proxyPurchase', 'designatedBrand', 'terminalCompany', 'intent', 'nextFollowAt',
   'requirementSummary', 'recommendedSolution', 'firstCallAdvice'];
-const REASSIGNABLE: LeadStatus[] = ['pending_dispatch', 'assigned', 'following', 'qualified'];
+const REASSIGNABLE: LeadStatus[] = ['pending_dispatch', 'assigned', 'following', 'qualified', 'nurturing'];
+const DELETE_BATCH_MAX = 100;
 const FILTER_KEYS = ['view', 'status', 'grade', 'source', 'keyword', 'overdue'];
 const HOUR = 3_600_000;
 
@@ -78,12 +81,14 @@ const sameName = (a: string, b: string) => {
 
 export function createLeadService(db: Database, read: ActorReader, deps: LeadDependencies = {}) {
   const store = createLeadStore(db);
+  const { audit } = createAccountStore(db);
+  const settings = createLeadSettings(db, store);
   const people = createPeople(db, read);
   const clock = deps.now ?? (() => new Date());
 
   async function suggest(actor: CrmActor, facts: LeadFacts, region: string) {
     return adviseLead(facts, {
-      productLines: actor.productLines, calendar: (await readCalendars(store))(region), now: clock(),
+      productLines: actor.productLines, calendar: (await settings.calendars())(region), now: clock(),
       advisor: deps.advisor, timeoutMs: deps.advisorTimeoutMs,
     });
   }
@@ -189,6 +194,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
           ...draft, ...recordFor(owner, territory), leadCode: 'LD-' + randomBytes(8).toString('hex').toUpperCase(),
           leaderId: null, createdBy: actor.id, status: 'pending_triage', registryStatus: 'unverified',
           score: scored.score, grade: scored.grade, factors: scored.factors, dealId: null, accountId: null, version: 1,
+          invalidReason: null, voidReason: null, deletedAt: null, deletedBy: null,
           statusChangedAt: at, createdAt: at, updatedAt: at,
         };
         const lead = await store.insertLead(values, tx);
@@ -207,7 +213,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const recent = now.getTime() - Date.parse(lead.updatedAt) <= CALLBACK_MERGE_HOURS * HOUR;
       const inScope = canAccess(actor, lead) && lead.region === territory.region && lead.productLine === territory.productLine;
       if (entry === 'callback' && recent && ownerId && !inScope) throw new CrmDenied();
-      if (entry !== 'callback' || !recent || !inScope || lead.status === 'converted' || lead.status === 'closed') {
+      if (entry !== 'callback' || !recent || !inScope || FINISHED_STATUSES.includes(lead.status)) {
         // Keep the event for review and leave the company, the owner and the version of the lead alone.
         await log(lead, entry === 'callback' ? 'callback_review_required' : 'duplicate_review_required');
         return reviewResult(actor, lead);
@@ -297,6 +303,43 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     if (!statuses.includes(lead.status)) throw new LeadError(409, 'STATUS_CONFLICT');
   }
 
+  function requireDelete(actor: CrmActor) {
+    requireWritable(actor);
+    if (!actor.roles.includes('crm_admin')) throw new CrmDenied('LEAD_DELETE_DENIED');
+  }
+
+  // The row stays in place. The shared audit entry is written first, and without it nothing is hidden.
+  async function softDelete(actor: CrmActor, input: Input) {
+    requireDelete(actor);
+    const version = versionOf(input);
+    const reason = optionalText(input, 'reason', 200);
+    const cmd = command(input, 'soft_delete', within(['crm_admin']));
+    return store.transact(async tx => {
+      const lead = await store.byId(cmd.leadId, tx, true);
+      cmd.guard(actor, lead);
+      const event = await store.event('event_key', cmd.eventKey, tx);
+      if (event) {
+        replayOf(event, cmd.hash, lead.id);
+        return { replayed: true, leadId: lead.id };
+      }
+      if (lead.deletedAt) throw new LeadError(409, 'STATUS_CONFLICT');
+      if (lead.version !== version) throw new LeadError(409, 'VERSION_CONFLICT');
+      const now = clock();
+      const deletedAt = now.toISOString();
+      await audit(actor, {
+        action: 'crm.lead.soft_delete', targetType: 'crm_lead', targetId: lead.id,
+        before: { leadCode: lead.leadCode, status: lead.status, ownerId: lead.ownerId, version: lead.version, deletedAt: null },
+        after: { version: lead.version + 1, deletedAt, deletedBy: actor.id, reason },
+      }, now, tx);
+      await store.updateLead(lead, { deletedAt, deletedBy: actor.id }, now, tx);
+      await store.insertEvent({
+        leadId: lead.id, eventKey: cmd.eventKey, kind: 'soft_delete', actorId: actor.id, recordingId: null,
+        requestHash: cmd.hash, payload: { reason }, createdAt: deletedAt,
+      }, tx);
+      return { replayed: false, leadId: lead.id };
+    });
+  }
+
   async function findRoute(lead: Lead) {
     const customers = [['terminal_customer', lead.terminalCompany], ['caller_customer', lead.company]] as const;
     for (const [basis, company] of customers) {
@@ -334,20 +377,20 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
   }
 
   async function overdueIds(actor: CrmActor, view: LeadView, filters: LeadFilters, now: Date) {
-    const calendarFor = await readCalendars(store);
+    const [calendarFor, { ownerHours }] = await Promise.all([settings.calendars(), settings.sla()]);
     const binds = new Binds();
     const where = whereLeads(actor, view, filters, binds);
     const rows = await store.run('SELECT id, region_code, status, status_changed_at FROM crm_leads WHERE ' + where +
-      ' AND status = ANY(' + binds.add(WAITING) + '::text[]) AND status_changed_at < ' +
-      binds.add(new Date(now.getTime() - OVERDUE_WORK_HOURS * HOUR).toISOString()) + '::timestamptz', binds.values);
-    return rows.map(toLead).filter(lead => isOverdue(lead, now, calendarFor(lead.region))).map(lead => lead.id);
+      ' AND NOT ' + CONTACTED + ' AND status = ANY(' + binds.add(WAITING) + '::text[]) AND status_changed_at <= ' +
+      binds.add(new Date(now.getTime() - ownerHours * HOUR).toISOString()) + '::timestamptz', binds.values);
+    return rows.map(toLead).filter(lead => isOverdue(lead, false, now, calendarFor(lead.region), ownerHours)).map(lead => lead.id);
   }
 
   async function presenter(now: Date) {
-    const calendarFor = await readCalendars(store);
+    const [calendarFor, { ownerHours }] = await Promise.all([settings.calendars(), settings.sla()]);
     return (row: Row) => {
       const lead = toLead(row);
-      return { ...publicLead(lead), overdue: isOverdue(lead, now, calendarFor(lead.region)) };
+      return { ...publicLead(lead), overdue: isOverdue(lead, row.contacted === true, now, calendarFor(lead.region), ownerHours) };
     };
   }
 
@@ -418,7 +461,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const keys = NOTE_KEYS.filter(name => input[name] !== undefined);
       if (!keys.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
       return mutate(actor, command(input, 'lead_update', within(EDITORS)), async lead => {
-        requireState(lead, version, LEAD_STATUSES.filter(status => status !== 'converted' && status !== 'closed'));
+        requireState(lead, version, LEAD_STATUSES.filter(status => !FINISHED_STATUSES.includes(status)));
         return {
           patch: Object.fromEntries(keys.map(name => [name, notes[name]])),
           detail: { changes: Object.fromEntries(keys.map(name => [name, { from: lead[name], to: notes[name] }])) },
@@ -608,14 +651,56 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       const version = versionOf(input);
       const toStatus = oneOf(input.toStatus, LEAD_STATUSES);
       const reason = optionalText(input, 'reason', 200);
-      if (toStatus === 'closed' && !reason) throw new LeadError(400, 'REASON_REQUIRED');
+      const exit = toStatus === 'invalid' || toStatus === 'voided';
+      if ((exit || toStatus === 'closed') && !reason) throw new LeadError(400, 'REASON_REQUIRED');
       const cmd = command(input, 'stage', (current, lead) => requireRoleAccess(current,
         lead.status === 'pending_triage' || lead.status === 'pending_dispatch' ? ROUTERS : STAGE_ROLES, lead));
-      return mutate(actor, cmd, async lead => {
+      return mutate(actor, cmd, async (lead, tx, now) => {
         if (lead.version !== version) throw new LeadError(409, 'VERSION_CONFLICT');
         if (!STAGE_TRANSITIONS[lead.status].includes(toStatus)) throw new LeadError(409, 'ILLEGAL_TRANSITION');
-        return { patch: { status: toStatus }, detail: { from: lead.status, to: toStatus, reason } };
+        const patch: LeadPatch = { status: toStatus };
+        if (exit) {
+          patch[toStatus === 'invalid' ? 'invalidReason' : 'voidReason'] = reason;
+          await audit(actor, {
+            action: toStatus === 'invalid' ? 'crm.lead.invalidate' : 'crm.lead.void', targetType: 'crm_lead', targetId: lead.id,
+            before: { status: lead.status, version: lead.version },
+            after: { status: toStatus, version: lead.version + 1, reason },
+          }, now, tx);
+        }
+        return { patch, detail: { from: lead.status, to: toStatus, reason } };
       });
+    },
+
+    async softDeleteLead(actor: CrmActor, raw: unknown) {
+      return softDelete(actor, strictInput(raw, ['leadId', 'eventKey', 'version', 'reason']));
+    },
+
+    // Every lead commits on its own, so one stale version does not hold back the others.
+    async softDeleteLeads(actor: CrmActor, raw: unknown) {
+      requireDelete(actor);
+      const input = strictInput(raw, ['eventKey', 'leads', 'reason']);
+      const eventKey = eventKeyOf(input);
+      if (eventKey.length > 90 || !Array.isArray(input.leads) || !input.leads.length || input.leads.length > DELETE_BATCH_MAX) {
+        throw new LeadError(400, 'INVALID_ARGUMENTS');
+      }
+      const targets = input.leads.map(item => {
+        const target = strictInput(item, ['leadId', 'version']);
+        return { leadId: requiredId(target, 'leadId'), version: versionOf(target) };
+      });
+      if (new Set(targets.map(target => target.leadId)).size !== targets.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
+      const reason = optionalText(input, 'reason', 200);
+      const deleted: string[] = [];
+      const failed: { leadId: string; code: string }[] = [];
+      for (const target of targets) {
+        try {
+          await softDelete(actor, { ...target, eventKey: eventKey + ':' + target.leadId, reason });
+          deleted.push(target.leadId);
+        } catch (error) {
+          if (!(error instanceof LeadError || error instanceof CrmDenied)) throw error;
+          failed.push({ leadId: target.leadId, code: error.code });
+        }
+      }
+      return { deleted, failed };
     },
 
     async convertToDeal(actor: CrmActor, raw: unknown) {
@@ -652,10 +737,12 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     async leadGet(actor: CrmActor, raw: unknown) {
       const lead = await store.byId(requiredId(strictInput(raw, ['leadId']), 'leadId'));
       requireRecordAccess(actor, lead);
-      const calendar = (await readCalendars(store))(lead.region);
-      const events = await store.events(lead.id);
+      const calendar = (await settings.calendars())(lead.region);
+      const [events, contacted, { ownerHours }] = await Promise.all([
+        store.events(lead.id), store.contacted(lead.id), settings.sla(),
+      ]);
       return {
-        lead: { ...publicLead(lead, true), overdue: isOverdue(lead, clock(), calendar) },
+        lead: { ...publicLead(lead, true), overdue: isOverdue(lead, contacted, clock(), calendar, ownerHours) },
         events: events.map(({ id, kind, actorId, payload, createdAt }) => ({ id, kind, actorId, payload, createdAt })),
       };
     },
@@ -678,11 +765,11 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       let emptyReason: 'NO_DATA' | 'NO_MATCH' | null = null;
       if (!total) {
         const all = new Binds();
-        const any = await store.run('SELECT count(*)::int AS total FROM crm_leads WHERE ' + scopeFilter(actor, view, all), all.values);
+        const any = await store.run('SELECT count(*)::int AS total FROM crm_leads WHERE ' + whereLeads(actor, view, {}, all), all.values);
         emptyReason = countOf(any) ? 'NO_MATCH' : 'NO_DATA';
       }
       const rows = await store.run('SELECT *, (SELECT count(*)::int FROM crm_lead_events e WHERE e.lead_id = crm_leads.id ' +
-        "AND e.kind IN ('callback_review_required', 'duplicate_review_required')) AS review_count FROM crm_leads WHERE " + where +
+        "AND e.kind IN ('callback_review_required', 'duplicate_review_required')) AS review_count, " + CONTACTED + ' AS contacted FROM crm_leads WHERE ' + where +
         ' ORDER BY updated_at DESC, id DESC LIMIT ' + binds.add(pageSize) + '::int OFFSET ' +
         binds.add((page - 1) * pageSize) + '::int', binds.values);
       const present = await presenter(now);
@@ -708,7 +795,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       return {
         view, total: rows.reduce((total, row) => total + Number(row.total), 0), overdue: late.length,
         byStatus: sum('status'), byGrade: sum('grade'), bySource: sum('source'),
-        overdueRule: { workHours: OVERDUE_WORK_HOURS, holidaysConfigured: (await readCalendars(store))(actor.region).configured },
+        overdueRule: { workHours: (await settings.sla()).ownerHours, holidaysConfigured: (await settings.calendars())(actor.region).configured },
       };
     },
 
@@ -719,12 +806,13 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       let where = whereLeads(actor, view, filters, binds);
       if (overdue) where += ' AND id = ANY(' + binds.add(await overdueIds(actor, view, filters, now)) + '::bigint[])';
       const rows = await store.run('SELECT * FROM (SELECT *, count(*) OVER (PARTITION BY status)::int AS stage_count, ' +
-        'row_number() OVER (PARTITION BY status ORDER BY updated_at DESC, id DESC) AS stage_rank FROM crm_leads WHERE ' + where +
+        'row_number() OVER (PARTITION BY status ORDER BY updated_at DESC, id DESC) AS stage_rank, ' +
+        CONTACTED + ' AS contacted FROM crm_leads WHERE ' + where +
         ') board WHERE stage_rank <= 50 ORDER BY stage_rank', binds.values);
       const present = await presenter(now);
       return {
         view,
-        stages: LEAD_STAGES.map(stage => {
+        stages: LEAD_STAGES.filter(stage => stage.status !== 'voided' || filters.status === 'voided').map(stage => {
           const items = rows.filter(row => row.status === stage.status);
           return {
             ...stage, count: Number(items[0]?.stage_count ?? 0), transitions: STAGE_TRANSITIONS[stage.status],

@@ -23,8 +23,20 @@ function mount(value = session, location = '/rd') {
 it('renders one deduplicated inset header and a single-row SidebarFooter user menu', async () => {
   const { user } = mount();
   expect(document.querySelectorAll('.sw-inset-header, .sw-topbar')).toHaveLength(1);
-  expect(el('.sw-team-switcher').getAttribute('aria-label')).toBe('Research Workbench');
-  expect(el('.sw-team-switcher').textContent).toBe('Research Workbench');
+  const switcher = el('.sw-team-switcher');
+  expect(switcher.getAttribute('aria-label')).toBe('Research Workbench');
+  expect(switcher.textContent).toBe('Research Workbench');
+  expect(switcher.classList.contains('group/switcher')).toBe(true);
+  const switcherChevron = switcher.querySelector('svg.sw-team-chevron');
+  expect(switcherChevron).not.toBeNull();
+  expect(switcherChevron?.classList.contains('lucide-chevron-down')).toBe(true);
+  expect(switcherChevron?.getAttribute('width')).toBe('12');
+  expect(switcherChevron?.getAttribute('height')).toBe('12');
+  expect(switcherChevron?.classList.contains('opacity-45')).toBe(true);
+  expect(switcherChevron?.classList.contains('group-hover/switcher:opacity-90')).toBe(true);
+  expect(switcherChevron?.classList.contains('group-focus-visible/switcher:opacity-90')).toBe(true);
+  expect(switcherChevron?.classList.contains('group-data-[state=open]/switcher:opacity-90')).toBe(true);
+  expect(switcher.querySelector('.lucide-chevrons-up-down')).toBeNull();
   expect(el('.sw-inset-header .sw-badge').textContent).toBe('3');
   expect(el('main.sw-content article').textContent).toBe('Content');
   for (const name of ['sw-sidebar-toggle', 'sw-search-trigger', 'sw-inbox-trigger']) el('.sw-inset-header .' + name);
@@ -33,6 +45,8 @@ it('renders one deduplicated inset header and a single-row SidebarFooter user me
   expect(footer.querySelector('[data-slot="sidebar-separator"]')).toBeNull();
   expect(footer.querySelectorAll('button')).toHaveLength(1);
   expect(footer.querySelector('.sw-nav-user-name')?.textContent).toBe('Profile');
+  expect(footer.querySelector('.sw-nav-user-chevron')).toBeNull();
+  expect(footer.querySelector('.lucide-chevrons-up-down')).toBeNull();
   await user.click(el('.sw-team-switcher'));
   expect(el('[role="menu"] .sw-domain-link').getAttribute('href')).toBe('/rd');
   expect(el('[role="menu"] [data-slot="dropdown-menu-label"]').textContent).toBe('Switch workbench');

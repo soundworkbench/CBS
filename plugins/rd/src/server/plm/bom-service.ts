@@ -2,13 +2,23 @@ import type { Database } from '@nocobase/database';
 import type {
   PlmBom,
   PlmBomDiffSummary,
+  PlmBomEnrichedRow,
+  PlmBomInlineSubstitute,
   PlmBomOptionItem,
   PlmBomResponse,
   PlmBomRow,
   PlmBomSearchFilter,
   PlmBomSearchResponse,
+  PlmPart,
 } from '../../shared/plm/index';
+import {
+  evaluateExGuardFromPrefetch,
+  findBomAncestorsMap,
+  prefetchExGuardBundle,
+} from '../bom-substitute/ex-guard-evaluator';
 import { getOrgConfig } from '../org-config';
+import { projectPage } from '../part-catalog/projection';
+import { sanitizeEngineeringText } from '../part-selector/projection';
 import { isPostgresDb, runPgSelect } from '../sap-plm-service';
 import {
   buildBomDiffSummary,
@@ -292,6 +302,7 @@ export interface SapBomEdge {
   unit: string;
   plant?: string;
   note?: string;
+  refDes?: string;
 }
 
 async function resolveSapBomHeader(
@@ -441,7 +452,7 @@ async function fetchSapBomEdgesByBomKeys(
   if (isPostgresDb(db)) {
     rows = await runPgSelect(
       db,
-      `SELECT bom_key, parent_material, child_material, item_no, seq, qty, unit, plant, note
+      `SELECT bom_key, parent_material, child_material, item_no, seq, qty, unit, plant, note, ref_des
        FROM rd_plm_bom_rows
        WHERE data_source = 'sap_live' AND bom_key = ANY($1::text[])
        ORDER BY bom_key ASC, seq ASC, id ASC`,
@@ -472,7 +483,175 @@ async function fetchSapBomEdgesByBomKeys(
     unit: String(r.unit ?? 'EA'),
     plant: r.plant ? String(r.plant) : undefined,
     note: r.note ? String(r.note) : undefined,
+    refDes: String(r.ref_des ?? '').trim() || undefined,
   }));
+}
+
+// ==================== Engineering Enrichment (Display Only) ====================
+
+async function projectBomParts(db: Database, partsMap: Map<string, PlmPart>): Promise<void> {
+  const parts = Array.from(partsMap.values());
+  try {
+    await projectPage(db, parts);
+    // BOM readers only need the approved spec and its status, never the draft under review.
+    for (const part of parts) delete part.specDraft;
+  } catch {
+    // Spec tables are optional: keep the base part fields when they are unavailable.
+  }
+}
+
+function isInEffectiveWindow(raw: Record<string, any>, nowMs: number): boolean {
+  const from = raw.effective_from ? new Date(raw.effective_from).getTime() : Number.NaN;
+  const to = raw.effective_to ? new Date(raw.effective_to).getTime() : Number.NaN;
+  return !(nowMs < from) && !(nowMs > to);
+}
+
+async function fetchLiveSubstituteRows(
+  db: Database,
+  primarySaps: string[],
+  parentSaps: string[],
+): Promise<Record<string, any>[]> {
+  let rows: Record<string, any>[];
+  if (isPostgresDb(db)) {
+    rows = await runPgSelect(
+      db,
+      `SELECT id, scope, parent_sap_code, primary_sap_code, substitute_sap_code, priority,
+              status, approval_ecr_no, reason, effective_from, effective_to
+       FROM rd_plm_bom_substitutes
+       WHERE status <> 'retired' AND primary_sap_code = ANY($1::text[])
+         AND (scope = 'global_part' OR (scope = 'local_row' AND parent_sap_code = ANY($2::text[])))
+       ORDER BY priority ASC, id ASC`,
+      [primarySaps, parentSaps],
+    );
+  } else {
+    const col = db.getCollection('rd_plm_bom_substitutes');
+    if (!col) return [];
+    const wanted = new Set(primarySaps);
+    rows = (await col.model.findAll())
+      .map(toPlain)
+      .filter((r) => r.status !== 'retired' && wanted.has(String(r.primary_sap_code)));
+  }
+  const nowMs = Date.now();
+  return rows.filter((r) => r.substitute_sap_code && isInEffectiveWindow(r, nowMs));
+}
+
+async function attachBomSubstitutes(
+  db: Database,
+  rows: PlmBomEnrichedRow[],
+  partsMap: Map<string, PlmPart>,
+): Promise<void> {
+  try {
+    const children = rows.filter((r) => r.parentSap);
+    if (children.length === 0) return;
+    const raws = await fetchLiveSubstituteRows(
+      db,
+      Array.from(new Set(children.map((r) => r.sap))),
+      Array.from(new Set(children.map((r) => r.parentSap!))),
+    );
+    if (raws.length === 0) return;
+
+    const rawsByPrimary = new Map<string, Record<string, any>[]>();
+    for (const raw of raws) {
+      const primary = String(raw.primary_sap_code);
+      const list = rawsByPrimary.get(primary) ?? [];
+      list.push(raw);
+      rawsByPrimary.set(primary, list);
+    }
+
+    // Reuse the substitute module's guard, so a locked part is never advertised as replaceable.
+    const guardedParents = Array.from(
+      new Set(children.filter((r) => rawsByPrimary.has(r.sap)).map((r) => r.parentSap!)),
+    );
+    const ancestorsBySap = await findBomAncestorsMap(db, guardedParents);
+    const primaries = Array.from(rawsByPrimary.keys());
+    const subParts = new Map(partsMap);
+    const missingSubs = raws
+      .map((r) => String(r.substitute_sap_code))
+      .filter((sap) => !subParts.has(sap));
+    const [bundle, loadedSubs] = await Promise.all([
+      prefetchExGuardBundle(db, {
+        partCodes: [...primaries, ...guardedParents, ...Array.from(ancestorsBySap.values()).flat()],
+        lockPartCodes: primaries,
+        ecrNos: raws.map((r) => String(r.approval_ecr_no ?? '')).filter(Boolean),
+        ancestorsBySap,
+      }),
+      loadPartsBySapCodes(db, missingSubs),
+    ]);
+    for (const [sap, part] of loadedSubs) subParts.set(sap, part);
+
+    const resolved = new Map<string, PlmBomInlineSubstitute[]>();
+    for (const row of children) {
+      const candidates = rawsByPrimary.get(row.sap);
+      if (!candidates) continue;
+      const key = JSON.stringify([row.parentSap, row.sap]);
+      let items = resolved.get(key);
+      if (!items) {
+        const ranked = candidates
+          .filter(
+            (r) =>
+              r.scope === 'global_part' ||
+              (r.scope === 'local_row' && r.parent_sap_code === row.parentSap),
+          )
+          .map((r) => {
+            const substituteSap = String(r.substitute_sap_code);
+            const part = subParts.get(substituteSap);
+            const blocked =
+              r.status === 'ex_blocked' ||
+              evaluateExGuardFromPrefetch(
+                {
+                  scope: 'local_row',
+                  parentSapCode: row.parentSap,
+                  primarySapCode: row.sap,
+                  substituteSapCode: substituteSap,
+                  approvalEcrNo: r.approval_ecr_no,
+                },
+                bundle,
+              ).blocked;
+            return {
+              id: Number(r.id),
+              scope: r.scope as PlmBomInlineSubstitute['scope'],
+              rankLabel: blocked ? '防爆禁替' : '备选替代',
+              priority: Number(r.priority ?? 10),
+              substituteSap,
+              substituteName: part?.name,
+              mpn: part?.mpn,
+              mfrBrand: part?.mfrBrand,
+              preferredGrade: part?.preferredGrade,
+              status: blocked ? 'ex_blocked' : String(r.status ?? 'active'),
+              // Returns '' when the text may carry personal data or purchase price wording.
+              note: sanitizeEngineeringText(r.reason) || undefined,
+            };
+          })
+          .sort(
+            (a, b) =>
+              Number(a.status === 'ex_blocked') - Number(b.status === 'ex_blocked') ||
+              Number(a.scope !== 'local_row') - Number(b.scope !== 'local_row') ||
+              a.priority - b.priority ||
+              a.id - b.id,
+          );
+        // A suspended relation stays visible but must not be the recommended one.
+        const preferred = ranked.find((s) => s.status === 'active');
+        if (preferred) preferred.rankLabel = '优先替代';
+        items = ranked;
+        resolved.set(key, items);
+      }
+      if (items.length > 0) row.substitutes = items;
+    }
+  } catch {
+    // Substitute or guard tables unavailable: show no substitutes rather than unchecked ones.
+  }
+}
+
+/** Reads outside any caller transaction: a failed optional read must not abort it. */
+async function buildEngineeringBomSummary(
+  db: Database,
+  bom: PlmBom,
+  partsMap: Map<string, PlmPart>,
+): Promise<PlmBomDiffSummary> {
+  await projectBomParts(db, partsMap);
+  const summary = buildBomDiffSummary(bom, partsMap);
+  await attachBomSubstitutes(db, summary.rows, partsMap);
+  return summary;
 }
 
 async function explodeSapLiveBom(
@@ -571,6 +750,7 @@ async function explodeSapLiveBom(
         bomKey: edge.bomKey,
         plant: edge.plant,
         parentMaterial: edge.parentMaterial,
+        refDes: edge.refDes,
         dataSource: 'sap_live',
       });
 
@@ -616,7 +796,7 @@ async function explodeSapLiveBom(
     updatedAt: toIso(rootHeader.synced_at ?? rootHeader.updatedAt ?? new Date()),
   };
 
-  const diffSummary = buildBomDiffSummary(bom, partsMap);
+  const diffSummary = await buildEngineeringBomSummary(db, bom, partsMap);
   return {
     bom,
     rows: diffSummary.rows,
@@ -652,7 +832,7 @@ export async function getBom(
         firstSeed.rows.map((r) => r.sap),
         transaction,
       );
-      const diffSummary = buildBomDiffSummary(firstSeed, partsMap);
+      const diffSummary = await buildEngineeringBomSummary(db, firstSeed, partsMap);
       const maxDepthReached = firstSeed.rows.reduce((m, r) => Math.max(m, r.lvl), 0);
       return {
         bom: firstSeed,
@@ -687,7 +867,7 @@ export async function getBom(
         bom.rows.map((r) => r.sap),
         transaction,
       );
-      const diffSummary = buildBomDiffSummary(bom, partsMap);
+      const diffSummary = await buildEngineeringBomSummary(db, bom, partsMap);
       const maxDepthReached = bom.rows.reduce((m, r) => Math.max(m, r.lvl), 0);
       return {
         bom,

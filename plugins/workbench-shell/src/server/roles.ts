@@ -1,4 +1,9 @@
 export interface RoleState {
+  readOnly?: boolean;
+  isReadOnly?: boolean;
+  perspective?: unknown;
+  isPerspective?: boolean;
+  impersonatedBy?: unknown;
   currentRole?: unknown;
   currentRoles?: unknown;
   authTokenRole?: unknown;

@@ -659,3 +659,36 @@ it('clears only the list in use with Escape', async () => {
   await user.keyboard('{Escape}')
   expect(box('乙组').getAttribute('aria-checked')).toBe('false')
 })
+
+it('renders the gantt mode button, switches to renderers.gantt and leaves modes without gantt unchanged', async () => {
+  const onModeChange = vi.fn()
+  const ganttRenderer = vi.fn((items: readonly Task[], context: { onOpen(item: Task): void }) => (
+    <div data-testid="gantt-canvas">
+      {items.map(item => <button key={item.id} type="button" onClick={() => context.onOpen(item)}>甘特:{item.name}</button>)}
+    </div>
+  ))
+  const { user, container, update } = setup({
+    modes: ['list', 'cards', 'gantt'],
+    onDisplayModeChange: onModeChange,
+    renderers: { gantt: ganttRenderer },
+    renderDetail: task => <p>详情 {task.id}</p>,
+  })
+  const ganttRadio = screen.getByRole('radio', { name: '甘特图视图' })
+  expect(ganttRadio.getAttribute('aria-checked')).toBe('false')
+  expect(screen.queryByTestId('gantt-canvas')).toBeNull()
+
+  await user.click(ganttRadio)
+  expect(onModeChange).toHaveBeenLastCalledWith('gantt')
+  expect(ganttRadio.getAttribute('aria-checked')).toBe('true')
+  expect(container.querySelector('[data-slot="collection-view"]')?.getAttribute('data-mode')).toBe('gantt')
+  expect(ganttRenderer).toHaveBeenCalled()
+  expect(screen.getByTestId('gantt-canvas')).toBeTruthy()
+  await user.click(button('甘特:校准光路'))
+  expect(screen.getByText('详情 T1')).toBeTruthy()
+  await user.click(button('关闭'))
+
+  update({ modes: ['list', 'cards'] })
+  expect(screen.queryByRole('radio', { name: '甘特图视图' })).toBeNull()
+  expect(screen.getAllByRole('radio').map(radio => radio.getAttribute('aria-label'))).toEqual(['列表视图', '卡片视图'])
+  expect(names()).toEqual(['T1', 'T2', 'T3', 'T4'])
+})
