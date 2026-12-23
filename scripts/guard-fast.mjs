@@ -9,7 +9,7 @@ import { inspect, SNAPSHOT_PNG_PATH } from './scan-hygiene.mjs';
 import { checkUiDriftRepo } from './check-ui-drift.mjs';
 import { checkMcpCoverage } from './check-mcp-coverage.mjs';
 import { checkShellBoundaries } from './check-shell-boundaries.mjs';
-import { checkCbsGovernance } from './cbs-governance.mjs';
+import { checkCbsGovernance, KIT_IMPORT } from './cbs-governance.mjs';
 import { chunkDir, declaredArchive, limits, localMember, memberText, notice, sha256 } from './plugin-archive.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -100,7 +100,6 @@ function checkWheelReinvention(file, text, hits) {
 
 const PILL_TAG = /^(?:span|div|p|em|strong|small|b|i|code)$/;
 const CELL_WRAPPER_TAG = /^(?:span|div|p|em|strong|small|b|i|code|button|a)$/;
-const KIT_IMPORT = /^@soundworkbench\/workbench-kit(?:\/|$)/;
 const TABLE_PILL_ADVICE = 'use StatusPill for a status, CellCode or CellText for anything else';
 
 /**

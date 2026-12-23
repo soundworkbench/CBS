@@ -1140,5 +1140,907 @@
     "plugins/rd/src/client/plm/plm-ui.theme.ts": {
       "14f86f412f607efa": 1
     }
+  },
+  "custom-filter-toolbar": {
+    "plugins/crm/src/client/components/InlineLeadCreateBar.tsx": {
+      "3fd0eea02c2206f6": 1,
+      "7950fb6869516ab3": 1
+    },
+    "plugins/qms/src/client/pages/CapaPage.tsx": {
+      "3abc9c8e078bd87b": 1,
+      "35154d0995f41304": 1
+    },
+    "plugins/qms/src/client/pages/NcrPage.tsx": {
+      "3abc9c8e078bd87b": 1,
+      "3168d976d90bb942": 1
+    },
+    "plugins/qms/src/client/pages/RmaEvidence.tsx": {
+      "34256137e439d272": 1
+    },
+    "plugins/rd/src/client/access-control/AccessAuditLogsView.tsx": {
+      "46d0b35d3eb21a83": 1
+    },
+    "plugins/rd/src/client/access-control/MembersRolesView.tsx": {
+      "1cc7667780a09244": 1,
+      "8a381048a778bf2b": 1
+    },
+    "plugins/rd/src/client/access-control/TrialAllowlistView.tsx": {
+      "415cd820d51f047f": 1,
+      "72bef244a6762ebb": 1,
+      "32c7ead15502b675": 1,
+      "0a84c17dfc16c108": 1,
+      "e2785fb9cefca9fb": 1,
+      "1b171b5c2c5be3f8": 1
+    },
+    "plugins/rd/src/client/admin-config/IpdGovernanceConfigPanel.tsx": {
+      "c918ddbeaf4583e2": 1
+    },
+    "plugins/rd/src/client/admin-config/PlmCategoryConfigPanel.tsx": {
+      "8e4e6fdfd7f5508f": 1
+    },
+    "plugins/rd/src/client/admin-config/PolicyMatrixConfigPanel.tsx": {
+      "19a962d811ea99e8": 1
+    },
+    "plugins/rd/src/client/admin-config/ReviewRolePolicyConfigSection.tsx": {
+      "0c7355349521cf78": 1
+    },
+    "plugins/rd/src/client/ai-prereview/AiPrereviewPanel.tsx": {
+      "9c43e270a2d2b7be": 1
+    },
+    "plugins/rd/src/client/bom-rollup/BomRollupHeatmapTable.tsx": {
+      "63c35616cdd188c0": 1
+    },
+    "plugins/rd/src/client/bom-rollup/BomRollupModals.tsx": {
+      "1c88afb4bc969e66": 1,
+      "f0ba7202972ec358": 1,
+      "b5c2cf8af6bef85e": 1,
+      "6770918c1d7e520e": 1,
+      "a56168234978fec4": 1
+    },
+    "plugins/rd/src/client/bom-rollup/BomRollupPanel.tsx": {
+      "1fe420e2c3d751ba": 1
+    },
+    "plugins/rd/src/client/bom-substitute/BomSubstituteAddModal.tsx": {
+      "abe111cb8aa2f2b1": 1,
+      "2fe148f72a9b49a9": 1,
+      "836cfd400da9d9b4": 1,
+      "c9a4dfa1c97b7944": 1,
+      "b7c0284a15ed55f2": 1,
+      "f755c88d00b82874": 1,
+      "6933c0cffe5afff0": 1,
+      "58e861d24fa2a8e0": 1,
+      "c506e8ab1e61a70b": 1
+    },
+    "plugins/rd/src/client/bom-substitute/BomSubstitutePanel.tsx": {
+      "9b83d3e8ce542fe5": 1,
+      "5e98310449d9b5a1": 1
+    },
+    "plugins/rd/src/client/bom-substitute/ExGuardLockModal.tsx": {
+      "76b9e91844152d60": 1,
+      "90e37826398213f7": 1,
+      "e5f901a03e53c73b": 1
+    },
+    "plugins/rd/src/client/capacity-baseline/CapacityBudgetModal.tsx": {
+      "7bf1e2581d6536e5": 1,
+      "3b2af6e9fc0dea82": 1,
+      "6771907a00ea0c22": 1
+    },
+    "plugins/rd/src/client/capacity-baseline/ScheduleBaselineView.tsx": {
+      "ec35e9eb6c85e790": 1,
+      "998a9bedea21911d": 1
+    },
+    "plugins/rd/src/client/cbb-trl-score/BomReuseScoreView.tsx": {
+      "6864123c0244c18c": 1,
+      "8b2ba08e7ced6bef": 1,
+      "364261fa0b12e658": 1
+    },
+    "plugins/rd/src/client/cbb-trl-score/TechTrlModal.tsx": {
+      "bffbd4b6172b475a": 1,
+      "8c533b05d057cac0": 1,
+      "626a7969b46ee0dd": 1
+    },
+    "plugins/rd/src/client/cbb-trl-score/TechTrlView.tsx": {
+      "af5bcb4b8822d122": 1,
+      "ff3da59fcfd08a31": 1,
+      "d1a8c150e3dd4f17": 1,
+      "1e2b2ef5cd2c4838": 1
+    },
+    "plugins/rd/src/client/collab-ops/EscalationCenterPanel.tsx": {
+      "fcee5d6952f2564b": 1,
+      "ec976e2e17e99666": 1
+    },
+    "plugins/rd/src/client/collab-ops/SignoffReminderRules.tsx": {
+      "64bfc645d0952836": 1
+    },
+    "plugins/rd/src/client/commercial-loop/BusinessCaseSection.tsx": {
+      "b3345a0b185fadd4": 1,
+      "40993c98e49acd4f": 1,
+      "7f4e972447d0b6ab": 1,
+      "0cb19ebe5e2db508": 1,
+      "a39e8b3f7f50755b": 1,
+      "a355c3ef9eb6eeca": 1,
+      "ef9ee13dac42ca58": 1,
+      "3582b5a062b44c7e": 1,
+      "cfdde58e6a3aa500": 1,
+      "eed754983ba38ceb": 1
+    },
+    "plugins/rd/src/client/commercial-loop/PostLaunchReviewSection.tsx": {
+      "9541b9b8da42398c": 1,
+      "7bd6b4cc4c1fc50d": 1,
+      "b8fb5278f1f2e6d6": 1,
+      "fb29616fdc3f512f": 1,
+      "cb06136a337b53a0": 1,
+      "d9ad5839b3705d33": 1,
+      "9acca0428bd9f4e4": 1,
+      "77f843f9599a6876": 1,
+      "5052d776a12720f7": 1,
+      "d32ea6e53ed01f56": 1,
+      "f0e9896ba9dcc0e4": 1,
+      "dff8b606ed1375fd": 1,
+      "b479b92edb6ad314": 1
+    },
+    "plugins/rd/src/client/commercial-loop/RoadmapDepsSection.tsx": {
+      "3cefce4d732cd018": 1,
+      "8afb1e1caec98c65": 1,
+      "ff168de8b2a23816": 1,
+      "8b546ce38dbb2433": 1,
+      "8b0a5544c0c5632d": 1,
+      "250b43098c551e73": 1
+    },
+    "plugins/rd/src/client/components/InsightDrawers.tsx": {
+      "c006159d9c54b348": 1,
+      "e33a2ba421bcbc7e": 1,
+      "a7f70aecd327168b": 1,
+      "f6a42e3dde7f0273": 1,
+      "19de82b80c0475d1": 1,
+      "ceec225ee02a8314": 1,
+      "85d6d315f4aac0a3": 1,
+      "cdbdc7f07e8a76b3": 1
+    },
+    "plugins/rd/src/client/components/ProductReconciliation.tsx": {
+      "85f89cba73038100": 1,
+      "c9e17c95284ebf67": 1
+    },
+    "plugins/rd/src/client/components/ProjectDetailNodeSheet.tsx": {
+      "8f066d45434642a9": 1,
+      "c1f378da5bb6f007": 1
+    },
+    "plugins/rd/src/client/components/TopBar.tsx": {
+      "0d58d695e6d9a750": 1
+    },
+    "plugins/rd/src/client/components/WeeklyBoard.tsx": {
+      "52cd6b49dd00dfa9": 1,
+      "cc16532c3e93934b": 1
+    },
+    "plugins/rd/src/client/defect-feishu/FeishuApprovalLogPanel.tsx": {
+      "618e7597012ed3bf": 1,
+      "cfcada9ecb83f785": 1,
+      "c80544014a4ebe47": 1,
+      "367c26bf30e63ea8": 1,
+      "c6d87e8e76f85c5e": 1
+    },
+    "plugins/rd/src/client/defect-feishu/UnifiedDefectBoard.tsx": {
+      "abb80b7216b4c579": 1,
+      "2f1ee60c8adc79f9": 1,
+      "ba8570b95a0df652": 1,
+      "b0fe5cd91f8e64d6": 1
+    },
+    "plugins/rd/src/client/dfmea-lab/DfmeaCreateForm.tsx": {
+      "79b6a96163fb1cf0": 1,
+      "dbba31b1c49fad74": 1,
+      "d5b44e1558c9bb79": 1,
+      "a15011cef7e41876": 1,
+      "cafb4e0bfbea7da8": 1,
+      "00ef5ccdbf63df4b": 1,
+      "b080e67a42decdae": 1,
+      "5f897ab8a58e152c": 1,
+      "0d6057452c7568a6": 1,
+      "7b401c0f22a39fc9": 1
+    },
+    "plugins/rd/src/client/dfmea-lab/DfmeaSection.tsx": {
+      "bc85599c1822d21b": 1,
+      "aacd4d74b76e7daf": 1,
+      "c12c3368667162c3": 1,
+      "f4e6af3faa6d66e7": 1,
+      "9178d37eee8c7408": 1,
+      "bcde4a9b563b289d": 1,
+      "06a15551ccfcbf70": 1,
+      "aab39a2221eb26d2": 1
+    },
+    "plugins/rd/src/client/dfmea-lab/LabMetricCreateForm.tsx": {
+      "e15652d0b2c3fa5a": 1,
+      "1aae69e4505be28c": 1,
+      "b0a6005217906498": 1,
+      "a5ab1f7291bc6cbd": 1,
+      "99188864693543ee": 1,
+      "148aef5f98779dd2": 1,
+      "0de5b49058948e03": 1,
+      "a7109f1e8e05a7ee": 1,
+      "a5986dad9dbfb2d8": 1,
+      "ad81e4ce57c8acaa": 1,
+      "19fc4af551e47d90": 1
+    },
+    "plugins/rd/src/client/dfmea-lab/LabMetricsSection.tsx": {
+      "dfc214645662fa53": 1,
+      "b7b070cdf5c3a5fc": 1,
+      "ab9f9e2ddd9e64cb": 1
+    },
+    "plugins/rd/src/client/doc-rma-pilot/DocTemplateTab.tsx": {
+      "90c5f9faefa4f26c": 1,
+      "f912602644c79464": 1,
+      "ef6342160628c78a": 1,
+      "4b0d42bdb66c6f08": 1,
+      "a132207312a626a2": 1,
+      "7edc128b2ded4fd5": 1,
+      "9fa0f968b3efd5ec": 1
+    },
+    "plugins/rd/src/client/doc-rma-pilot/PilotBatchTab.tsx": {
+      "7612c86765c2ded0": 1,
+      "22d6150997dd22a4": 1,
+      "1dc94ea33a964b41": 1,
+      "ba3b2b549567ef96": 1,
+      "d6c94b09dadec546": 1,
+      "a9590953b3688dc6": 1,
+      "0e498dd6041af3f0": 1,
+      "f2aaf1e6fe3f0e2d": 1,
+      "2ea2b05d96137877": 1,
+      "77f1fc1c58e45a20": 1,
+      "33ab5ea5c7220a2c": 1,
+      "773b0c4108b5ddd5": 1
+    },
+    "plugins/rd/src/client/doc-rma-pilot/RmaFeedbackTab.tsx": {
+      "251f0ee77c52939e": 1,
+      "9eb5e4985cfecc2d": 1,
+      "e29463fa7bb7e418": 1,
+      "ef1043d45f7cb446": 1,
+      "1c165c2ffa0671ef": 1,
+      "4cee904d7f065c83": 1,
+      "92e5e311f81ecdbe": 1,
+      "31765c4dbd20689d": 1,
+      "3195437fb2d8720f": 1
+    },
+    "plugins/rd/src/client/draft-ebom/CbbTagActionModal.tsx": {
+      "7401f58d0f9926f5": 1,
+      "754333785593cc89": 1
+    },
+    "plugins/rd/src/client/draft-ebom/DraftEbomAddRowBar.tsx": {
+      "26baeea29e4a3059": 1,
+      "04b622b2ae19fc33": 1,
+      "c9123a6040e2769b": 1,
+      "6873cd9779214e43": 1,
+      "ffd86ae389dcc788": 1,
+      "bdf03c3449170bcb": 1,
+      "4ee7afae27892a8a": 1
+    },
+    "plugins/rd/src/client/draft-ebom/DraftEbomCsvModal.tsx": {
+      "1fd33962990e7437": 1
+    },
+    "plugins/rd/src/client/draft-ebom/DraftEbomHeaderBar.tsx": {
+      "4871e7ed6e6ff3cf": 1
+    },
+    "plugins/rd/src/client/draft-ebom/DraftEbomSidebar.tsx": {
+      "7d92be0697267edc": 1,
+      "d84f71c15f15778a": 1,
+      "d489db01d2643a5c": 1,
+      "07caafd238d20751": 1,
+      "d3ba887359eb91a7": 1
+    },
+    "plugins/rd/src/client/drawing-diff/DrawingOverlayCanvas.tsx": {
+      "049903c7f9f581d0": 1,
+      "59a789fd9cc7643a": 1
+    },
+    "plugins/rd/src/client/drawing-diff/MarkupSidebar.tsx": {
+      "e038aacd6b9b1451": 1,
+      "a239e2bc5de49246": 1,
+      "60c83737e31dbf63": 1,
+      "6d8dc3aded039de1": 1
+    },
+    "plugins/rd/src/client/drawing-diff/StructuredDiffTable.tsx": {
+      "c53c636a42f045bb": 1
+    },
+    "plugins/rd/src/client/drawing-diff/WorkbenchTopBar.tsx": {
+      "1c058b3964c8af3d": 1
+    },
+    "plugins/rd/src/client/drawing-pkg/DrawingPackageCreateModal.tsx": {
+      "15539b4948611074": 1,
+      "4e2c29a48e1592ae": 1,
+      "24076cdeeed57310": 1,
+      "dd0028689f87408b": 1,
+      "c79590cb0f5bf921": 1,
+      "0eb161fb22c8561e": 1,
+      "969ed1b17c1ae7a4": 1,
+      "8daec535f27bb917": 1,
+      "b3c3296675c4058a": 1,
+      "d2bdcc041e3b8d34": 1,
+      "5b49ed2d5a4aed16": 1
+    },
+    "plugins/rd/src/client/drawing-pkg/DrawingPackagesView.tsx": {
+      "64789e9e954020f3": 1,
+      "ffc5dbdb2255a090": 1,
+      "99868e7cafdf94df": 1,
+      "2b0af0c1ef4d6f08": 1,
+      "1338c8c15ec3a95e": 1
+    },
+    "plugins/rd/src/client/ecn-impact/DispositionTableSection.tsx": {
+      "f50911ea3658dfc1": 1,
+      "d027e84a78318564": 1,
+      "2ea8eb9c9c6138b4": 1,
+      "799792877130e056": 1,
+      "423e7e641eed1502": 1
+    },
+    "plugins/rd/src/client/ecn-impact/ImpactScopeSection.tsx": {
+      "fa5544685481b5e4": 1
+    },
+    "plugins/rd/src/client/ecn-impact/MassReplaceSection.tsx": {
+      "6ec025cb23125335": 1,
+      "c11b9524c8221f61": 1,
+      "8505703c1977bf8f": 1,
+      "2a4b38da98f89354": 1
+    },
+    "plugins/rd/src/client/engineering-ext/EngTechTreeTab.tsx": {
+      "719fd62f0f2363d0": 1,
+      "a76bacacb8796aca": 1,
+      "511ba8245af48ba1": 1,
+      "72e170abc8e409c7": 1,
+      "0a49aac100685441": 1,
+      "11e14b567c995fb4": 1,
+      "65c4fdd1984c7431": 1,
+      "55de58de2df5b139": 1,
+      "b5f54d08794fe9a4": 1,
+      "98644ef9fb7b9e1f": 1,
+      "96c5e715f63e7438": 1,
+      "3ef229a832c0a833": 1
+    },
+    "plugins/rd/src/client/firmware-bom/CompatMatrixView.tsx": {
+      "4e02c622522279ca": 1
+    },
+    "plugins/rd/src/client/firmware-bom/CompatUpsertForm.tsx": {
+      "90c4ce537041bcff": 1,
+      "23dc83ed0862d579": 1,
+      "5456b7505aa56ca1": 1,
+      "d3e9544a0f4d98b4": 1,
+      "10f862c2c24719c0": 1,
+      "b4a2c3758dd62a74": 1
+    },
+    "plugins/rd/src/client/firmware-bom/FirmwareArchiveModal.tsx": {
+      "b6c6d0d92b12ecd7": 1,
+      "195d570206545c05": 1,
+      "d4fdb6b9ab05ecd3": 1,
+      "cf6ad9d5e0366c84": 1,
+      "f71218c9db7e7a0d": 1,
+      "9ef757ba0565ec1b": 1,
+      "cddf8c5c9c2bb12f": 1,
+      "9a692c2542579e38": 1
+    },
+    "plugins/rd/src/client/firmware-bom/FirmwareBomPanel.tsx": {
+      "8b2cd4773b1acaa8": 1,
+      "4c5108c4c1a6b4ab": 1,
+      "e1d4d7d2500256e4": 1,
+      "ce76a3a7fefcc0c2": 1
+    },
+    "plugins/rd/src/client/gtm/GrowthPerformanceSections.tsx": {
+      "71f105c4e878a1e5": 1,
+      "1d321a0159194c43": 1,
+      "099230aef1a02670": 1,
+      "1306d0440bbcace3": 1,
+      "1446e39f34f48ed0": 1,
+      "2f08268a20726200": 1,
+      "0515ec8eb486f5eb": 1,
+      "0e8bfa4f16989f1e": 1
+    },
+    "plugins/rd/src/client/gtm/GrowthProfitabilityPanel.tsx": {
+      "cd14c9808596ca42": 1,
+      "ef2c53878a0023e0": 1,
+      "b60f0bda637ed1ca": 1,
+      "f9ba1aea63cc0d0d": 1,
+      "961586262f986faa": 1,
+      "586f3e70adf75ec9": 1
+    },
+    "plugins/rd/src/client/gtm/GtmFirstOrdersPanel.tsx": {
+      "33a89f3c476af9ff": 1,
+      "c07e1574f16d3f05": 1,
+      "499c6df7d75a91b1": 1
+    },
+    "plugins/rd/src/client/gtm/GtmLaunchPanel.tsx": {
+      "447641290ab7f885": 1,
+      "d2058dd57081ecbe": 1,
+      "f608edcd714df3ba": 1,
+      "7ce1967afdd26b25": 1,
+      "df21c4f6b1cf09a4": 1,
+      "75420f8b28cb7180": 1
+    },
+    "plugins/rd/src/client/gtm/GtmSalesKitPanel.tsx": {
+      "c00310d00dd35f96": 1,
+      "d3a7b386ad4b3fd1": 1,
+      "7fa1c4a9f71d3ee6": 1,
+      "c1e5af89c48a7a1f": 1,
+      "246237526af37087": 1
+    },
+    "plugins/rd/src/client/gtm/GtmValuePropPanel.tsx": {
+      "c00310d00dd35f96": 1,
+      "c72ec90e6a1d350d": 1,
+      "b3ab5efdc2262a05": 1,
+      "414d9d39f6faccb4": 1,
+      "f7a145670549f445": 1,
+      "0bf2f984efd36858": 1,
+      "af90eadb261435b5": 1,
+      "4ff769eba33c3653": 1,
+      "4b0c889c968e800e": 1,
+      "f7a32b696e9dd58b": 1,
+      "fd925822abdf9b54": 1
+    },
+    "plugins/rd/src/client/insight-actions/RecommendationCard.tsx": {
+      "0c3db9866f037ac4": 1,
+      "2bc9c6ebbfd8a325": 1
+    },
+    "plugins/rd/src/client/intel-intake/IntelIntakeModal.tsx": {
+      "5dc58f392ffd33ef": 1,
+      "ab091c07dc289fa9": 1,
+      "2c01f1753ba88b0c": 1,
+      "fb63e84da26a66b7": 1,
+      "a0ca589e8edd9ee8": 1,
+      "aa01011968b3858f": 1
+    },
+    "plugins/rd/src/client/intel-intake/IntelIntakePanel.tsx": {
+      "f7178cc1506bef38": 1,
+      "ff342e1ef9aa1866": 1,
+      "d3ef1651866ecbb9": 1,
+      "a7d27b7f991f472f": 1,
+      "64122880f05e5f28": 1
+    },
+    "plugins/rd/src/client/intel-intake/IntelScorecardRow.tsx": {
+      "ebcdd28ab79a019e": 1,
+      "34fa6264b50a889b": 1,
+      "222578a01f821a61": 1,
+      "fd4737b2a9d059bf": 1
+    },
+    "plugins/rd/src/client/ipd-ops/IssueDrawers.tsx": {
+      "5cb0302f63c947e8": 1,
+      "22dc7355b59ffba0": 1,
+      "e08fccdd366231e3": 1,
+      "b19660bbf496b265": 1
+    },
+    "plugins/rd/src/client/ipd-ops/ResponsiblePersonPicker.tsx": {
+      "805fe00b6abcb5ef": 1
+    },
+    "plugins/rd/src/client/ipd-ops/RiskDrawer.tsx": {
+      "9a3764d65d7bb811": 1,
+      "795c410d84536666": 1
+    },
+    "plugins/rd/src/client/ipd-ops/ScheduleView.tsx": {
+      "a93246bcbab0c30f": 1,
+      "cf848480fcd1eff8": 1
+    },
+    "plugins/rd/src/client/ipd-ops/TaskEditDrawer.tsx": {
+      "46fd14eaf790cf8f": 1,
+      "b0f51464c03be0cc": 1,
+      "2f52fe234bdd63ce": 1,
+      "33d8e6683220f867": 1
+    },
+    "plugins/rd/src/client/ipd-ops/TaskInlineCreateForm.tsx": {
+      "31e61e2bbd9690af": 1,
+      "ecc4a86783a3ce64": 1,
+      "a2b3888d141ef1ae": 1
+    },
+    "plugins/rd/src/client/ipd-ops/TimesheetView.tsx": {
+      "d9ad79e41dc78f58": 1,
+      "cbf1ad199b4ab193": 1
+    },
+    "plugins/rd/src/client/ipd/CreateProjectWizard.tsx": {
+      "dec8531ad909b6f9": 1,
+      "52eece5e4eb10393": 1
+    },
+    "plugins/rd/src/client/ipd/DeliverableActions.tsx": {
+      "cc0ef52de6caf722": 1
+    },
+    "plugins/rd/src/client/ipd/EditableNodeSections.tsx": {
+      "2a85905fe1b7a7ba": 1,
+      "a4fe23fb07d1c085": 1,
+      "bf7ca1579389bf0e": 1
+    },
+    "plugins/rd/src/client/ipd/FeishuCardDrawer.tsx": {
+      "9cf5abaabf3b9498": 1,
+      "d9a8d52b32ca94dd": 1
+    },
+    "plugins/rd/src/client/ipd/FormalReviewFlowSteps.tsx": {
+      "0bd94f40c142a00c": 1
+    },
+    "plugins/rd/src/client/ipd/FormalReviewStep3RoleSection.tsx": {
+      "bd1a02b6d2674ff6": 1,
+      "ef4953b2aa8f7ffa": 1
+    },
+    "plugins/rd/src/client/ipd/NodeAgentSections.tsx": {
+      "2bef1def73ddaa93": 1,
+      "1468119bade3b11d": 1
+    },
+    "plugins/rd/src/client/ipd/ProjectDocsSidebar.tsx": {
+      "ecf08ae32c28f7b3": 1,
+      "46cd12bd8e7b72d3": 1,
+      "3618fd1c197ab441": 1
+    },
+    "plugins/rd/src/client/ipd/ProjectManagerCombobox.tsx": {
+      "1b8bc9b532aa0f8c": 1
+    },
+    "plugins/rd/src/client/ipd/TrGatePanel.tsx": {
+      "3bf3e56d811d6b7f": 1
+    },
+    "plugins/rd/src/client/parametric-lib/ParametricFieldGrid.tsx": {
+      "bf2d48be1dea38f8": 1
+    },
+    "plugins/rd/src/client/parametric-lib/ParametricSearchPanel.tsx": {
+      "d5d8b497238ad4a9": 1,
+      "d8c28889166dbff2": 1,
+      "52d597ec6c08a0bd": 1,
+      "f8b3b3b925a29f25": 1,
+      "3a9ceaf5bf6486aa": 1,
+      "c95493fa33d255c9": 1,
+      "cd05700c99e27a3e": 1
+    },
+    "plugins/rd/src/client/parametric-lib/PartParametricForm.tsx": {
+      "32e917646a5bb511": 1,
+      "67653478b461f3f6": 1
+    },
+    "plugins/rd/src/client/part-master/PartBulkImportModal.tsx": {
+      "72ee6414a4fcfee0": 1,
+      "9253f4daf9ca4518": 1
+    },
+    "plugins/rd/src/client/part-master/PartEngineeringAvlAndTags.tsx": {
+      "8d6e4f6fe83b8016": 1,
+      "d0879883c7c7f46b": 1,
+      "2fed55908a99fc77": 1
+    },
+    "plugins/rd/src/client/part-master/PartEngineeringEditor.tsx": {
+      "76caff113eb546fa": 1,
+      "544515bb883e1a9f": 1,
+      "a30b10bb6b68f490": 1,
+      "b2f0ea77b9a7af56": 1,
+      "ae1f7b2522f5e6b1": 1,
+      "5fbfa06b9dbab3c7": 1
+    },
+    "plugins/rd/src/client/part-selector/DualSourceSelectorPanel.tsx": {
+      "79abefa0d267fdc9": 1
+    },
+    "plugins/rd/src/client/part-selector/ExternalPartImportModal.tsx": {
+      "77c5b012b55eb7f5": 1,
+      "5cb1213f1d4eaf61": 1,
+      "4773b4c1d5091024": 1
+    },
+    "plugins/rd/src/client/plan-span/PlanSpanMatrix.tsx": {
+      "a8e9e0b09b87fb79": 1,
+      "a8f42f60460c4287": 1,
+      "65febb137180507a": 1
+    },
+    "plugins/rd/src/client/plm-media/PartImageUploadModal.tsx": {
+      "583acc5462098f3d": 1
+    },
+    "plugins/rd/src/client/plm-media/PartSpecCleansingDrawer.tsx": {
+      "a21e044472ff4aac": 1,
+      "07ab73cf3f3b24ae": 1,
+      "44c0ba2f21f5753f": 1,
+      "e5439ed7f1740a92": 1,
+      "8d26f2213b2a696d": 1
+    },
+    "plugins/rd/src/client/plm/EcrApplicantField.tsx": {
+      "c3fbaaadc702fd1a": 1
+    },
+    "plugins/rd/src/client/plm/EcrQuickSignoff.tsx": {
+      "0b78f2e0b9e6d1ef": 1
+    },
+    "plugins/rd/src/client/plm/PlmBaselineDiffDrawer.tsx": {
+      "b07f9cef964f2186": 1
+    },
+    "plugins/rd/src/client/plm/PlmBomPicker.tsx": {
+      "229ecfd4e87550fe": 1
+    },
+    "plugins/rd/src/client/plm/PlmCadImportDrawer.tsx": {
+      "6947a9f53c168a99": 1,
+      "d681e945e2b305a8": 1
+    },
+    "plugins/rd/src/client/plm/PlmCadVault.tsx": {
+      "8256c3b2c9b463de": 1
+    },
+    "plugins/rd/src/client/plm/PlmEcnDetailDrawers.tsx": {
+      "d08975c5339707b3": 1,
+      "6df880ad11038fc2": 1,
+      "4eeddc556cd30464": 1,
+      "02bd4709b10c481f": 1,
+      "16bfc38f94f77c97": 1,
+      "874b474cf02420e5": 1,
+      "b06498e2c41aacee": 1
+    },
+    "plugins/rd/src/client/plm/PlmEcrDetail.tsx": {
+      "99c403a873555017": 1
+    },
+    "plugins/rd/src/client/plm/PlmEcrNotifyDrawer.tsx": {
+      "1aea50e00326b450": 1
+    },
+    "plugins/rd/src/client/plm/PlmNewEcrForm.tsx": {
+      "cd144ca5dea4be9d": 1,
+      "51b7c2ea8444e1a5": 1,
+      "ae0bcf4b559045c4": 1,
+      "54d95e736ae7a099": 1,
+      "2aa690893b89abc4": 1,
+      "e062ba7deeed9b78": 1,
+      "e84e0ea5616c9815": 1,
+      "8cb85b0520ca862c": 1,
+      "023839e60803055e": 1,
+      "4115443616404dbb": 1,
+      "ee25b222c579bb26": 1
+    },
+    "plugins/rd/src/client/plm/PlmPart3dCard.tsx": {
+      "ffccea46afc6d5ca": 1
+    },
+    "plugins/rd/src/client/plm/PlmPartRequestDrawer.tsx": {
+      "a4f33a1e7892657f": 1,
+      "99e13a6aa0b0ac18": 1,
+      "a2c50512828c4768": 1,
+      "a5376a50803ae5f4": 1,
+      "9d0ab7192363c4ad": 1
+    },
+    "plugins/rd/src/client/plm/PlmPartsParamFilters.tsx": {
+      "97abdbba0a7d85e3": 1,
+      "11b7f381f43b2b06": 1,
+      "d084b7a92c92573f": 1,
+      "285a62cfc92be77e": 1,
+      "df5203d0dec91696": 1,
+      "5c4da0b637deaaeb": 1
+    },
+    "plugins/rd/src/client/plm/quality/CertsAvlTab.tsx": {
+      "7c6a646f2b63249f": 1,
+      "0f0412f0a16fe535": 1
+    },
+    "plugins/rd/src/client/plm/quality/PlmQualityComplianceView.tsx": {
+      "148b05ffc18af58c": 2
+    },
+    "plugins/rd/src/client/plm/quality/QualityFormDrawers.tsx": {
+      "43596093a3a60bfc": 1,
+      "97c681bdbc798d8f": 1,
+      "fefea8d7e2d88067": 1,
+      "1d4f423658ca6daf": 1,
+      "650bfad6438e30e9": 1,
+      "1c543660e4ed1142": 1,
+      "4aea2c83be32f66f": 1,
+      "4b8344e984612b46": 1,
+      "cd913bdbfc4b47d6": 1,
+      "6663d63472774d36": 1,
+      "35d46a0197a1adf9": 1,
+      "3652c1b1057b4034": 1,
+      "3ae38e9f4105e564": 1,
+      "46b7c1e2a949b00d": 1,
+      "af7b3fa6ae15fee7": 1,
+      "a3ebe44aa197ec94": 1,
+      "fea83feeb8013b13": 1,
+      "035237a04e60e2b0": 1,
+      "b3d697b3851f33cc": 1,
+      "072062a49dddba0e": 1
+    },
+    "plugins/rd/src/client/plm/quality/QualityIssuesTab.tsx": {
+      "f692e4fe2adb3d1f": 1,
+      "7d8a0701b64dfe06": 1
+    },
+    "plugins/rd/src/client/plm/vault/CadBridgePanel.tsx": {
+      "751c3973572be518": 1
+    },
+    "plugins/rd/src/client/plm/vault/GitVaultWorkbenchLazy.tsx": {
+      "90b0feb9dab57c62": 1,
+      "055818fe77282ad2": 1,
+      "56e8cd1d9ca53557": 1,
+      "1a588542b22108bc": 1,
+      "e4e925b06fbc5978": 1,
+      "cc1541152bf59be0": 1,
+      "bcf94faf8258265d": 1,
+      "455eca0ad4569b28": 1,
+      "62e0c98d4aba6ee4": 1,
+      "e54778255c773b8a": 1
+    },
+    "plugins/rd/src/client/plm/vault/ReleasePackagesPanel.tsx": {
+      "4cc1eb4eb0bcd3eb": 1,
+      "1dc57e8c4361cc50": 1,
+      "3d9f91a26c209bf4": 1,
+      "2750e833ae375dff": 1
+    },
+    "plugins/rd/src/client/plm/vault/VaultFilesTable.tsx": {
+      "52ecc42c7a68d209": 1,
+      "7ce619c6cae02978": 1
+    },
+    "plugins/rd/src/client/plm/vault/VaultUploadDrawer.tsx": {
+      "b5bb9f54a0bb4734": 1,
+      "38c15797557a6397": 1,
+      "a13535ab40293e76": 1,
+      "db0a029b798eae8d": 1,
+      "90ed56831c2bb1e2": 1,
+      "2b5af7beca072c27": 1
+    },
+    "plugins/rd/src/client/plm/viewer3d/markupsSidebar.tsx": {
+      "7bc938a0da4d1789": 1
+    },
+    "plugins/rd/src/client/plm/viewer3d/sectionExplodeDock.tsx": {
+      "f4df9f47876a4e1b": 1,
+      "67ad5c569f81ab88": 1
+    },
+    "plugins/rd/src/client/power-ux/BulkActionBar.tsx": {
+      "9cf063d8aa7ea1db": 1
+    },
+    "plugins/rd/src/client/power-ux/CommandPaletteModal.tsx": {
+      "d980da9258eaaca7": 1
+    },
+    "plugins/rd/src/client/power-ux/SavedViewsBar.tsx": {
+      "4ba35bb95dee75ae": 1
+    },
+    "plugins/rd/src/client/pre-research/PreResearchWorkspace.tsx": {
+      "ea1d7ce28d197c64": 1,
+      "84be811674a80db6": 1,
+      "8474d036c8ea44dd": 1,
+      "2b2bcd07c2bb2d41": 1
+    },
+    "plugins/rd/src/client/preview/Canvas.tsx": {
+      "21d792959eb49ef5": 1
+    },
+    "plugins/rd/src/client/preview/Preview.tsx": {
+      "c30e653e6f9a0b51": 1
+    },
+    "plugins/rd/src/client/product-cockpit/DataGapPanel.tsx": {
+      "1dd68fcbadc0c248": 1,
+      "5180263d88cab73e": 1
+    },
+    "plugins/rd/src/client/product-hub/PlanRoadmapPortfolioViews.tsx": {
+      "df16b5c81db0e559": 1,
+      "4b00ea5c1a40d945": 1,
+      "8285a476465470d1": 1
+    },
+    "plugins/rd/src/client/product-hub/ProductDetailPage.tsx": {
+      "a8064035be71ff5f": 1
+    },
+    "plugins/rd/src/client/product-hub/ProductTreeSsotDrawer.tsx": {
+      "dba06bf90eaa1c13": 1,
+      "0ae90ee9e4b530e5": 1,
+      "4169ae8de927544f": 1,
+      "dee4e16d734863d8": 1,
+      "7dcab03a637692b6": 1,
+      "04645ed22ecbd283": 1,
+      "d5db616b0ffaa676": 1,
+      "bea6b6e87f2ad83f": 1,
+      "0d1a52b0aef86285": 1,
+      "72bf71ba7afeb21f": 1
+    },
+    "plugins/rd/src/client/product-hub/ProductVersionsAndLinks.tsx": {
+      "9fa957c8e68ff483": 1,
+      "aa312480a1cf909e": 1,
+      "2f9fe681b89f62a3": 1,
+      "e638c4e468412232": 1,
+      "8a078a3a3f9f4e5f": 1,
+      "3daf4c9caca90d95": 1,
+      "fdd3bc05f2e5933d": 1
+    },
+    "plugins/rd/src/client/product-hub/ProductsDirectoryView.tsx": {
+      "7ae838546bfbdc93": 1,
+      "01a59b2929ba8d8c": 1,
+      "bc7d00b06ee06c5d": 1,
+      "0924f9ddf847ab6d": 1,
+      "8b1b12d341633c7e": 1,
+      "a4a4f5e53a38e15d": 1
+    },
+    "plugins/rd/src/client/test-mgmt/TestCaseLibraryTab.tsx": {
+      "e8728d452040f521": 1,
+      "55fd208e03c949c6": 1,
+      "c67d78a2cceb52b0": 1,
+      "6fb9bad01b8aabd8": 1,
+      "bf6274c7dd3a332b": 1,
+      "818be6d33c0e4981": 1,
+      "924e236630264388": 1,
+      "2c39fd45c0c1048f": 1
+    },
+    "plugins/rd/src/client/test-mgmt/TestCoverageReportTab.tsx": {
+      "aafb5e9b8cec1516": 1,
+      "4b394a7074a21c45": 1
+    },
+    "plugins/rd/src/client/test-mgmt/TestPlanExecutionView.tsx": {
+      "063a3a373a1e3643": 1,
+      "6969d24a63d57e90": 1
+    },
+    "plugins/rd/src/client/test-mgmt/TestPlansTab.tsx": {
+      "43a3e127effadc1a": 1,
+      "6de90e5c86cea15a": 1,
+      "b239a8c72c05c63b": 1,
+      "593d1a45b785f540": 1,
+      "bf5e95f1d18103bd": 1,
+      "4a5ea72cd47e24ff": 1,
+      "78ca6e52dd7f5ec2": 1
+    },
+    "plugins/rd/src/client/ui/EbomTree.tsx": {
+      "fa7ad9b5250b36ad": 1
+    },
+    "plugins/rd/src/client/ui/timesheetControls.tsx": {
+      "eda0cd950564232a": 1
+    },
+    "plugins/rd/src/client/wave2-ops/QualityBulkImportModal.tsx": {
+      "6567f7fa56e3a333": 1
+    },
+    "plugins/rd/src/client/wave4-readiness/CadPilotTab.tsx": {
+      "2ea9214b1980876d": 1,
+      "b3cf13c57df3603c": 1,
+      "c8ff631909475dd0": 1,
+      "60f582dcc9a47b3f": 1,
+      "0e648317fd018550": 1,
+      "37fccdd6e15c4c68": 1,
+      "6b9853a790077a6b": 1
+    },
+    "plugins/rd/src/client/wave4-readiness/SapWritebackTab.tsx": {
+      "f72747c0913dcc1a": 1,
+      "8a5d27100180b3e6": 1,
+      "e3cecf925c7c2b45": 1,
+      "a2f9907368444f1c": 1
+    },
+    "plugins/rd/src/client/workbox/DelegationDrawer.tsx": {
+      "f7cf449a283ca84f": 1,
+      "d494890576af4b5b": 1,
+      "f35d913a7b760648": 1,
+      "988114b5fd268b4e": 1
+    }
+  },
+  "custom-fixed-drawer": {
+    "plugins/rd/src/client/cbb-trl-score/TechTrlModal.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/components/DetailSheet.tsx": {
+      "e46430914df844b6": 1
+    },
+    "plugins/rd/src/client/drawing-pkg/DrawingPackageCreateModal.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/drawing-pkg/PackageSignoffDrawer.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/firmware-bom/FirmwareArchiveModal.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/intel-intake/IntelIntakeModal.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/ipd/CreateProjectWizard.tsx": {
+      "8422395d4063daec": 1
+    },
+    "plugins/rd/src/client/ipd/DeliverablePreviewModal.tsx": {
+      "551f4110d6ede7e9": 1,
+      "527b10cbe85060f1": 1
+    },
+    "plugins/rd/src/client/ipd/EditableNodeDrawer.tsx": {
+      "8fd837ba805bde9b": 1
+    },
+    "plugins/rd/src/client/ipd/FeishuCardDrawer.tsx": {
+      "50b189bed575d042": 1
+    },
+    "plugins/rd/src/client/part-master/PartBulkImportModal.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/plm-optimization/index.tsx": {
+      "66c0403308915774": 1
+    },
+    "plugins/rd/src/client/plm/vault/GitVaultWorkbenchLazy.tsx": {
+      "8d7430e276b4a6d1": 1
+    },
+    "plugins/rd/src/client/plm/vault/VaultSheet.tsx": {
+      "0a80a25254a31e76": 1
+    },
+    "plugins/rd/src/client/plm/viewer3d/Plm3dViewerModal.tsx": {
+      "fa46340357cea710": 1
+    },
+    "plugins/rd/src/client/power-ux/CommandPaletteModal.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/wave2-ops/QualityBulkImportModal.tsx": {
+      "551f4110d6ede7e9": 1
+    },
+    "plugins/rd/src/client/workbox/DelegationDrawer.tsx": {
+      "551f4110d6ede7e9": 1
+    }
+  },
+  "custom-indent-tree": {
+    "plugins/rd/src/client/admin-config/PlmCategoryConfigPanel.tsx": {
+      "472a36d2f98be8af": 1
+    },
+    "plugins/rd/src/client/pre-research/PreResearchMarkdown.tsx": {
+      "239f0a4fef412178": 1
+    }
   }
 }
