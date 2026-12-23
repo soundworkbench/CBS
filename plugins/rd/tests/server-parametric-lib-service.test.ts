@@ -550,7 +550,7 @@ describe('Parametric Lib — Actions Fail-Closed DB Auth, RBAC & Zero-PII', () =
     const ctxEngRead = makeActionCtx(db, { user: { id: 101, nickname: '硬件工程师' } });
     await actions.parametricCategoryTree(ctxEngRead as any, async () => {});
     expect(ctxEngRead.status).toBe(200);
-    expect(ctxEngRead.body.data.total_categories).toBe(20);
+    expect(ctxEngRead.body.data.total_categories).toBe(21);
 
     const ctxEngBatch = makeActionCtx(db, {
       user: { id: 101, nickname: '硬件工程师', roles: ['plm_admin'] },

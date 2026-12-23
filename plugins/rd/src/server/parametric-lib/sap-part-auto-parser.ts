@@ -15,6 +15,7 @@ import {
   type DecodedMpnResult,
 } from './mpn-decoders';
 import { parseSiValue } from './si-unit-parser';
+import { isThroughHolePassive, parseThroughHolePassive } from './through-hole-parser';
 
 /**
  * Deterministic, ReDoS-safe SAP Part Name & MPN Auto-Parser.
@@ -106,10 +107,11 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
   if (HIGH_PRIORITY_ANALOG_IC_RE.test(text)) return 'analog_ic';
   if (/mems\s*拾音器|硅麦|拾音器|microphone|\bmic\b/i.test(text)) return 'mems_mic';
   if (/换能器|超声探头|超声波传感器|压电陶瓷|transducer/i.test(text)) return 'acoustic_transducer';
+  if (/电解电容|铝电解|固态电容|钽电容|超级电容/i.test(text)) return 'capacitor_elec';
+  if (!STRAIN_GAUGE_RE.test(text) && isThroughHolePassive(text, decoded)) return 'through_hole_passive';
   if (!STRAIN_GAUGE_RE.test(text) && (/贴片电阻|厚膜电阻|薄膜电阻|电阻|resistor/i.test(text) || decoded?.category === 'resistor_smd')) {
     return 'resistor_smd';
   }
-  if (/电解电容|铝电解|固态电容|钽电容|超级电容/i.test(text)) return 'capacitor_elec';
   if (/贴片电容|mlcc|陶瓷电容|独石电容|电容|capacitor/i.test(text) || decoded?.category === 'capacitor_mlcc') {
     return 'capacitor_mlcc';
   }
@@ -495,6 +497,8 @@ export function parseSapPartText(input: SapPartParseInput): SapPartParseResult {
 
   if (categoryCode === 'resistor_smd') {
     parseResistor(combined, decoded, params);
+  } else if (categoryCode === 'through_hole_passive') {
+    parseThroughHolePassive(combined, params);
   } else if (categoryCode === 'capacitor_mlcc' || categoryCode === 'capacitor_elec') {
     parseCapacitor(combined, categoryCode, decoded, params);
   } else if (categoryCode === 'inductor') {

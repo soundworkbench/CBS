@@ -61,7 +61,7 @@ export function effectiveEnumOptions(category: string, key: string, options: str
 }
 
 const CATEGORY_SPECS: readonly CategorySpec[] = [
-  // ==================== 1. Passive (5) ====================
+  // ==================== 1. Passive (6) ====================
   {
     code: 'resistor_smd',
     name: '贴片电阻',
@@ -122,6 +122,24 @@ const CATEGORY_SPECS: readonly CategorySpec[] = [
       { key: 'load_cap_f', label: '负载电容 CL', type: 'number_si', unit: 'F', units: ['pF'] },
       { key: 'osc_type', label: '晶振类型', type: 'enum', options: ['无源晶振', '有源晶振', 'TCXO 温补晶振', 'VCXO 压控晶振'] },
       { key: 'package_case', label: '封装尺寸', type: 'text' },
+    ],
+  },
+  {
+    code: 'through_hole_passive',
+    name: '直插阻容/薄膜电容',
+    group: 'passive',
+    params: [
+      {
+        key: 'component_subtype',
+        label: '器件子类',
+        type: 'enum',
+        options: ['直插电阻', '直插瓷片电容', 'CBB薄膜电容', '安规X/Y电容', '其他直插阻容'],
+        required: true,
+      },
+      { key: 'nominal_value', label: '标称值', type: 'text', required: true },
+      { key: 'tolerance_pct', label: '精度', type: 'number_si', unit: '%', units: ['%'] },
+      { key: 'voltage_v', label: '额定电压', type: 'number_si', unit: 'V', units: ['V', 'kV'] },
+      { key: 'power_w', label: '额定功率', type: 'number_si', unit: 'W', units: ['mW', 'W'] },
     ],
   },
 
@@ -333,7 +351,7 @@ export const PARAM_TEMPLATE_SEEDS: readonly ParamTemplateSeedItem[] = CATEGORY_S
 );
 
 /**
- * Idempotently initializes all 20 industrial categories and their parameter templates
+ * Idempotently initializes all 21 industrial categories and their parameter templates
  * into `rd_plm_param_templates` without overwriting customized templates.
  */
 export async function seedParametricTemplates(

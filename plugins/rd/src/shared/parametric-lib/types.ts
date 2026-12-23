@@ -19,12 +19,13 @@ export const PARAM_PARENT_GROUP_LABELS: Record<ParamParentGroup, string> = {
 };
 
 export const PARAM_CATEGORY_CODES = [
-  // passive (5)
+  // passive (6)
   'resistor_smd',
   'capacitor_mlcc',
   'capacitor_elec',
   'inductor',
   'crystal_osc',
+  'through_hole_passive',
   // semiconductor (3)
   'diode_mos',
   'analog_ic',

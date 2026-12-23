@@ -12,7 +12,7 @@ interface CatalogNodeDef {
 
 interface CatalogGroupDef extends CatalogNodeDef {
   types: string[];
-  fallback?: { key: string; label: string };
+  fallbackLeaf?: string;
   children: CatalogNodeDef[];
 }
 
@@ -39,7 +39,7 @@ const groups: CatalogGroupDef[] = [
     key: 'electronics',
     label: '电子元器件',
     types: ['9005'],
-    fallback: { key: 'electronics_other', label: '待归类电子件' },
+    fallbackLeaf: 'electronics_other',
     children: [
       ...ELECTRONICS_SUBGROUPS.map(sub => ({
         key: sub.key,
@@ -53,13 +53,13 @@ const groups: CatalogGroupDef[] = [
     key: 'mechanical',
     label: '五金结构与机械',
     types: ['9007', '9009', '9010'],
-    fallback: { key: 'mechanical_other', label: '待归类机械件' },
+    fallbackLeaf: 'mechanical_other',
     children: [
       ...categoriesByGroup('mechanical'),
       { key: 'mechanical_other', label: '待归类机械件', unclassified: true },
     ],
   },
-  { key: 'packaging', label: '标签包材与辅料', types: ['9008'], children: [] },
+  { key: 'packaging', label: '标签包材与辅料', types: ['9008'], fallbackLeaf: 'packaging', children: [] },
   { key: 'in_house', label: '自产整机与半成品', types: ['9001', '9003', '9004', 'FERT'], children: [] },
   { key: 'custom', label: '定制成品与测试设备', types: ['9006'], children: [] },
   { key: 'services', label: '软件服务与其他', types: ['9002', '9011', '9012', 'SERV'], children: [] },
@@ -69,12 +69,6 @@ const groups: CatalogGroupDef[] = [
 function collectLeaves(node: CatalogNodeDef): CatalogNodeDef[] {
   if (!node.children?.length) return [node];
   return node.children.flatMap(collectLeaves);
-}
-
-function collectCategoryCodes(node: CatalogNodeDef): string[] {
-  return collectLeaves(node)
-    .map(leaf => leaf.categoryCode)
-    .filter((code): code is string => Boolean(code));
 }
 
 function findNode(nodes: readonly CatalogNodeDef[], key: string): CatalogNodeDef | undefined {
@@ -90,19 +84,22 @@ function findNode(nodes: readonly CatalogNodeDef[], key: string): CatalogNodeDef
 
 export type Bind = (value: unknown) => string;
 export const productTypeSql = "UPPER(TRIM(COALESCE(product_type, '')))";
+const ALL_CATEGORY_CODES = PARAM_CATEGORY_CATALOG.map(c => c.category_code);
 
-// Each SAP row has exactly one leaf. Mixed historical parameter sets vote only
-// within the SAP family, with a deterministic category-code tie break.
+// Each SAP row has exactly one leaf. Procurement families (9005/9007/9008/9009/9010)
+// resolve first to the highest-voted registered engineering category across all 21
+// categories (tie-broken by category_code), then fall back to their SAP default leaf.
+// In-house, custom, and service types remain strictly bound to their SAP groups.
 export function catalogLeafSql(bind: Bind) {
+  const allCodes = bind(ALL_CATEGORY_CODES);
   const branches = groups.filter(g => g.types.length).map(g => {
     const test = `${productTypeSql} = ANY(${bind(g.types)}::text[])`;
-    if (!g.fallback) return `WHEN ${test} THEN '${g.key}'`;
-    const codes = bind(collectCategoryCodes(g));
+    if (!g.fallbackLeaf) return `WHEN ${test} THEN '${g.key}'`;
     return `WHEN ${test} THEN COALESCE((
       SELECT a.category_code FROM rd_plm_part_params a
-      WHERE a.sap_code = rd_plm_parts.sap_code AND a.category_code = ANY(${codes}::text[])
+      WHERE a.sap_code = rd_plm_parts.sap_code AND a.category_code = ANY(${allCodes}::text[])
       GROUP BY a.category_code ORDER BY COUNT(*) DESC, a.category_code LIMIT 1
-    ), '${g.fallback.key}')`;
+    ), '${g.fallbackLeaf}')`;
   });
   return `CASE ${branches.join('\n')} ELSE 'other' END`;
 }

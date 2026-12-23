@@ -99,10 +99,10 @@ describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () =
       'rd_plm_param_templates',
       'rd_plm_part_params',
     ]);
-    expect(PARAM_CATEGORY_CATALOG).toHaveLength(20);
+    expect(PARAM_CATEGORY_CATALOG).toHaveLength(21);
   });
 
-  it('executes idempotent Postgres DDL and idempotent 20-category template seeding', async () => {
+  it('executes idempotent Postgres DDL and idempotent 21-category template seeding', async () => {
     const pgDb = createSchemaMockDb('postgres');
     const ddl = await ensureParametricLibTables(pgDb);
     expect(ddl.executed).toBeGreaterThanOrEqual(10);
@@ -117,7 +117,7 @@ describe('Parametric Lib — Schema, DDL, Catalog Seed & File Line Limits', () =
     expect(second.skipped).toBe(first.total);
 
     const tree = await getParametricCategoryTree(pgDb);
-    expect(tree.total_categories).toBe(20);
+    expect(tree.total_categories).toBe(21);
     expect(tree.groups).toHaveLength(5);
   });
 
@@ -182,22 +182,65 @@ describe('Unclassified part draft hints', () => {
 });
 
 describe('passive component construction', () => {
-  it.each(['直插', '插件', '轴向', '色环', '绕线'])('excludes %s resistors from SMD parsing', marker => {
+  it.each(['直插', '插件', '色环', '碳膜', '金属膜', '水泥'])('classifies %s resistors as through_hole_passive and rejects SMD hint', marker => {
+    const parsed = parseSapPartText({ name: marker + '电阻-RJ13-1/6-100K-1%' });
+    expect(parsed.category_code).toBe('through_hole_passive');
+    expect(parsed.params.find(p => p.param_key === 'component_subtype')?.raw_display_value).toBe('直插电阻');
+    expect(parsed.params.find(p => p.param_key === 'nominal_value')?.raw_display_value).toBe('100kΩ');
+    expect(parsed.params.find(p => p.param_key === 'tolerance_pct')?.numeric_base_value).toBe(1);
+    if (['直插', '插件', '色环'].includes(marker)) {
+      expect(parseSapPartText({ name: '0402WGF169JTCE', spec: marker, category_hint: 'resistor_smd' }).category_code).toBeNull();
+    }
+  });
+
+  it.each(['轴向', '绕线'])('excludes %s resistors from SMD parsing', marker => {
     const parsed = parseSapPartText({ name: marker + '电阻-RJ13-1/6-100K-1%' });
     expect(parsed.category_code).toBeNull();
     expect(parsed.params).toEqual([]);
     expect(parseSapPartText({ name: '0402WGF169JTCE', spec: marker, category_hint: 'resistor_smd' }).category_code).toBeNull();
   });
 
-  it.each(['插件', '直插', 'cbb', '薄膜', '安规', '涤纶', '独石'])('excludes %s capacitors from MLCC parsing', marker => {
+  it.each(['插件', '直插', 'cbb', '薄膜', '安规', '涤纶'])('classifies %s capacitors as through_hole_passive and rejects MLCC fallback', marker => {
     const parsed = parseSapPartText({ name: marker + '电容-1nF-5%-100V' });
-    expect(parsed.category_code).toBeNull();
-    expect(parsed.params).toEqual([]);
+    expect(parsed.category_code).toBe('through_hole_passive');
+    expect(parsed.params.find(p => p.param_key === 'nominal_value')?.raw_display_value).toBe('1nF');
+    expect(parsed.params.find(p => p.param_key === 'voltage_v')?.numeric_base_value).toBe(100);
     expect(parseSapPartText({ name: '1nF X7R', spec: marker }).category_code).toBeNull();
   });
 
-  it('retains supported surface mount and electrolytic parts', () => {
-    expect(parseSapPartText({ name: '插件电容-CBB-1nF-5%-100V' }).category_code).toBeNull();
+  it('excludes 独石 capacitors from MLCC parsing', () => {
+    const parsed = parseSapPartText({ name: '独石电容-1nF-5%-100V' });
+    expect(parsed.category_code).toBeNull();
+    expect(parsed.params).toEqual([]);
+    expect(parseSapPartText({ name: '1nF X7R', spec: '独石' }).category_code).toBeNull();
+  });
+
+  it('parses through-hole resistors, CBB film caps, safety X/Y caps, and retains SMD/electrolytic parts', () => {
+    const thRes = parseSapPartText({ name: '直插金属膜电阻 10kΩ 1% 1/4W' });
+    expect(thRes.category_code).toBe('through_hole_passive');
+    expect(thRes.confidence).toBeGreaterThanOrEqual(0.9);
+    const thResMap = Object.fromEntries(thRes.params.map(p => [p.param_key, p]));
+    expect(thResMap.component_subtype?.raw_display_value).toBe('直插电阻');
+    expect(thResMap.nominal_value?.raw_display_value).toBe('10kΩ');
+    expect(thResMap.tolerance_pct?.numeric_base_value).toBe(1);
+    expect(thResMap.power_w?.numeric_base_value).toBe(0.25);
+
+    const cbbCap = parseSapPartText({ name: 'CBB22薄膜电容 104J 400V' });
+    expect(cbbCap.category_code).toBe('through_hole_passive');
+    expect(cbbCap.confidence).toBeGreaterThanOrEqual(0.9);
+    const cbbMap = Object.fromEntries(cbbCap.params.map(p => [p.param_key, p]));
+    expect(cbbMap.component_subtype?.raw_display_value).toBe('CBB薄膜电容');
+    expect(cbbMap.nominal_value?.raw_display_value).toBe('100nF');
+    expect(cbbMap.tolerance_pct?.numeric_base_value).toBe(5);
+    expect(cbbMap.voltage_v?.numeric_base_value).toBe(400);
+
+    const safetyCap = parseSapPartText({ name: '安规X2电容 0.1uF 275VAC' });
+    expect(safetyCap.category_code).toBe('through_hole_passive');
+    expect(safetyCap.params.find(p => p.param_key === 'component_subtype')?.raw_display_value).toBe('安规X/Y电容');
+    expect(safetyCap.params.find(p => p.param_key === 'nominal_value')?.raw_display_value).toBe('100nF');
+    expect(safetyCap.params.find(p => p.param_key === 'voltage_v')?.numeric_base_value).toBe(275);
+
+    expect(parseSapPartText({ name: '插件电容-CBB-1nF-5%-100V' }).category_code).toBe('through_hole_passive');
     expect(parseSapPartText({ name: '直插铝电解电容 100uF' }).category_code).toBe('capacitor_elec');
     expect(parseSapPartText({ name: '薄膜电阻 0603 10K' }).category_code).toBe('resistor_smd');
     expect(parseSapPartText({ name: '贴片电容 0402 X7R 1nF' }).category_code).toBe('capacitor_mlcc');
@@ -614,14 +657,16 @@ describe('Parametric Lib — Deterministic SAP Part Auto-Parser', () => {
     expect(yageoMap.capacitance_f?.numeric_base_value).toBeCloseTo(2.2e-10, 18);
     expect(yageoMap.voltage_v?.numeric_base_value).toBe(1000);
     expect(yageoMap.dielectric?.raw_display_value).toBe('X7R');
-    // Standalone CBB film capacitors are still excluded from MLCC
+    // Standalone CBB film capacitors are classified as through_hole_passive (never MLCC)
     for (const filmCap of ['CBB21 电容 100nF 400V', 'CBB22 104J 630V 电容', 'CBB81 电容 10nF 1000V', 'CBB电容 1uF']) {
-      expect(parseSapPartText({ name: filmCap }).category_code, filmCap).toBeNull();
+      expect(parseSapPartText({ name: filmCap }).category_code, filmCap).toBe('through_hole_passive');
     }
 
-    // 2. Strain gauges must NOT be classified as SMD resistors
+    // 2. Strain gauges must NOT be classified as SMD resistors or through-hole passives
     for (const gauge of ['电阻应变片-BX120-3AA', '金属箔式应变片 120Ω', '应变计 350Ω']) {
-      expect(parseSapPartText({ name: gauge }).category_code, gauge).not.toBe('resistor_smd');
+      const cat = parseSapPartText({ name: gauge }).category_code;
+      expect(cat, gauge).not.toBe('resistor_smd');
+      expect(cat, gauge).not.toBe('through_hole_passive');
     }
 
     // 3. PCB / adapter boards / key boards take precedence over sub-keywords; stencils excluded from pcb_board

@@ -46,8 +46,9 @@ beforeAll(async () => {
     );
     INSERT INTO rd_plm_parts (sap_code, product_type, name) VALUES
       ('E1','9005','Chip Alpha'), ('E2','9005','Chip Beta'), ('E3','9005','Unknown'),
+      ('E4','9005','Adapter Board'), ('E5','9005','Brass Standoff'),
       ('M1','9007','Chip Frame'), ('M2','9009','Other'), ('M3','9010','Other'),
-      ('P','9008','Package'), ('A','9001','Assembly'), ('B','9003','Assembly'),
+      ('P','9008','Package'), ('P2','9008','ESD Label'), ('A','9001','Assembly'), ('B','9003','Assembly'),
       ('C','9004','Assembly'), ('F',' fert ','Final'), ('D','9006','Custom'),
       ('S1','9002','Service'), ('S2','9011','Service'), ('S3','9012','Service'), ('S4','SERV','Service'),
       ('U1',NULL,'Other'), ('U2',' ','Other'), ('U3','NEW','Other');
@@ -61,12 +62,17 @@ beforeAll(async () => {
       ('E2','resistor_smd','resistance_ohm','1kΩ',1000,'Ω'),
       ('E2','resistor_smd','package_case','0402',NULL,''),
       ('E3','unknown','new_key','test',NULL,''),
+      ('E4','pcb_board','layer_count','4层',4,'层'),
+      ('E5','fastener_mech','thread_spec','M3',NULL,''),
       ('M1','enclosure_machined','material','Al',NULL,''),
       ('M2','resistor_smd','package_case','0603',NULL,''),
+      ('P2','packaging_aux','aux_type','标签/铭牌',NULL,''),
       ('U1','resistor_smd','package_case','0603',NULL,'');
     INSERT INTO rd_plm_part_specs VALUES
       ('E1','ceramic','approved',NULL), ('E1','outdated','approved',now()),
-      ('E2','draftOnly','pending_review',NULL);
+      ('E2','draftOnly','pending_review',NULL),
+      ('E4','4-layer PCB','approved',NULL), ('E5','M3 brass standoff','approved',NULL),
+      ('P2','ESD label','approved',NULL);
     INSERT INTO rd_plm_bom_rows VALUES
       ('E2','A','F',NULL,NULL), ('A','F','F',NULL,NULL), ('A','E2','E2',NULL,NULL),
       ('E1','F','F',NULL,'del');
@@ -83,7 +89,7 @@ describe('unified PLM parts catalog', () => {
     const allNodes = collectAllNodes(groups);
     expect(allNodes.map(c => c.categoryCode).filter(Boolean).sort())
       .toEqual([...PARAM_CATEGORY_CODES].sort());
-    expect(groups.reduce((sum, g) => sum + g.count, 0)).toBe(19);
+    expect(groups.reduce((sum, g) => sum + g.count, 0)).toBe(22);
 
     const electronics = groups.find(g => g.key === 'electronics')!;
     expect(electronics.children.map(c => ({ key: c.key, label: c.label }))).toEqual([
@@ -95,16 +101,17 @@ describe('unified PLM parts catalog', () => {
     ]);
     const passive = electronics.children.find(c => c.key === 'electronics_passive')!;
     expect(passive.children?.map(c => c.key)).toEqual([
-      'resistor_smd', 'capacitor_mlcc', 'capacitor_elec', 'inductor', 'crystal_osc',
+      'resistor_smd', 'capacitor_mlcc', 'capacitor_elec', 'inductor', 'crystal_osc', 'through_hole_passive',
     ]);
-    expect(passive.count).toBe(2);
+    expect(passive.count).toBe(3);
 
     expect(treeCounts).toMatchObject({
-      all: 19, preferred_cbb: 2,
-      electronics: 3, electronics_passive: 2, electronics_semiconductor: 0,
+      all: 22, preferred_cbb: 2,
+      electronics: 4, electronics_passive: 3, electronics_semiconductor: 0,
       electronics_measurement_sensor: 0, electronics_interconnect_power: 0,
-      resistor_smd: 2, capacitor_mlcc: 0, electronics_other: 1,
-      mechanical: 3, enclosure_machined: 1, mechanical_other: 2, packaging: 1, in_house: 4,
+      resistor_smd: 3, capacitor_mlcc: 0, through_hole_passive: 0, electronics_other: 1,
+      mechanical: 5, enclosure_machined: 1, pcb_board: 1, fastener_mech: 1, packaging_aux: 1,
+      mechanical_other: 1, packaging: 1, in_house: 4,
       custom: 1, services: 4, other: 3, unclassified: 8,
     });
     for (const node of allNodes.filter(n => n.children?.length)) {
@@ -116,13 +123,17 @@ describe('unified PLM parts catalog', () => {
       expect(new Set(page.rows.map(row => row.sap_code)).size).toBe(node.count);
     }
 
-    // Mid-level node filtering & backward-compatible leaf node filtering
+    // Mid-level node filtering, cross-family placement, & backward-compatible leaf node filtering
     const passivePage = await query(db, { nodeKey: 'electronics_passive' });
-    expect(passivePage.total).toBe(2);
-    expect(passivePage.rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2']);
+    expect(passivePage.total).toBe(3);
+    expect(passivePage.rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2', 'M2']);
     expect((await query(db, { nodeKey: 'electronics_semiconductor' })).total).toBe(0);
-    expect((await query(db, { nodeKey: 'resistor_smd' })).rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2']);
+    expect((await query(db, { nodeKey: 'resistor_smd' })).rows.map(r => r.sap_code).sort()).toEqual(['E1', 'E2', 'M2']);
     expect((await query(db, { nodeKey: 'electronics_other' })).rows.map(r => r.sap_code)).toEqual(['E3']);
+    expect((await query(db, { nodeKey: 'pcb_board' })).rows.map(r => r.sap_code)).toEqual(['E4']);
+    expect((await query(db, { nodeKey: 'fastener_mech' })).rows.map(r => r.sap_code)).toEqual(['E5']);
+    expect((await query(db, { nodeKey: 'packaging_aux' })).rows.map(r => r.sap_code)).toEqual(['P2']);
+    expect((await query(db, { nodeKey: 'packaging' })).rows.map(r => r.sap_code)).toEqual(['P']);
   });
 
   it('binds each literal word across all six sources and excludes drafts and obsolete specs', async () => {
@@ -177,8 +188,8 @@ describe('unified PLM parts catalog', () => {
     expect((await query(db, { ...options, sortBy: 'reuse_count', page: 2 })).rows)
       .toMatchObject([{ sap_code: 'E1', reuse_count: 0 }]);
     expect((await query(db, { ...options, sortBy: 'updated_at' })).rows[0].sap_code).toBe('E1');
-    expect((await query(db, options)).rows[0].sap_code).toBe('E3');
-    expect(await query(db, { ...options, page: 4 })).toMatchObject({ total: 3, rows: [] });
+    expect((await query(db, options)).rows[0].sap_code).toBe('M2');
+    expect(await query(db, { ...options, page: 5 })).toMatchObject({ total: 4, rows: [] });
   });
 
   it('rejects unsupported controls and invalid parameter dimensions before querying parts', async () => {
@@ -203,7 +214,7 @@ describe('unified PLM parts catalog', () => {
     try {
       const a = await tree(db);
       a.treeCounts.all = -1;
-      expect((await tree(db)).treeCounts.all).toBe(19);
+      expect((await tree(db)).treeCounts.all).toBe(22);
       expect(select).toHaveBeenCalledTimes(before + 1);
       await tree(db, { q: 'Alpha' });
       await tree(db, { q: 'Alpha' });

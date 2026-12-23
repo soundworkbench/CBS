@@ -43,7 +43,7 @@ export const CategoryTree: React.FC<CategoryTreeProps> = ({
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600 }}>
         <Layers size={14} /> 器件分类目录
       </span>
-      <span style={{ fontSize: 11, color: TEXT_MUTED }}>{tree?.total_categories ?? 20} 类</span>
+      <span style={{ fontSize: 11, color: TEXT_MUTED }}>{tree?.total_categories ?? 21} 类</span>
     </div>
 
     {loading && !tree ? (
