@@ -214,7 +214,7 @@ export function IpdGovernanceConfigPanel({
       <section className="rd-config-panel grid gap-3" aria-label="AI 自动预勾与预审策略">
         <div className="rd-config-row">
           <h3 className="font-medium">AI 自动预勾与预审策略</h3>
-          <span className="flex-1 text-sm text-muted-foreground">v{aiVersion}</span>
+          <span className="flex-1 text-[13px] text-muted-foreground">v{aiVersion}</span>
           <Button variant="outline" disabled={busy} onClick={() => void onSavePolicy('ipd_ai_prereview_policy', 'reset')}>
             恢复默认
           </Button>
@@ -223,12 +223,12 @@ export function IpdGovernanceConfigPanel({
           </Button>
         </div>
         <div className="grid gap-2" role="radiogroup" aria-label="自动预勾模式">
-          <span className="text-sm font-medium">自动预勾模式</span>
+          <span className="text-[13px] font-medium">自动预勾模式</span>
           <div className="rd-config-row">
             {PRECHECK_MODES.map(opt => {
               const disabled = busy || (opt.value === 'include_veto' && aiDraft.vetoAlwaysManual);
               return (
-                <label key={opt.value} className="inline-flex items-center gap-2 text-sm" style={{ opacity: disabled ? 0.55 : 1 }}>
+                <label key={opt.value} className="inline-flex items-center gap-2 text-[13px]" style={{ opacity: disabled ? 0.55 : 1 }}>
                   <input
                     type="radio" name="ipd-auto-precheck-mode" value={opt.value}
                     checked={aiDraft.autoPrecheckMode === opt.value} disabled={disabled}
@@ -241,19 +241,19 @@ export function IpdGovernanceConfigPanel({
           </div>
         </div>
         <div className="rd-config-row">
-          <label className="inline-flex items-center gap-2 text-sm">
+          <label className="inline-flex items-center gap-2 text-[13px]">
             <Switch aria-label="保护人工已勾选结果" checked={aiDraft.protectManualChecks} disabled={busy}
               onCheckedChange={checked => setAiDraft(prev => ({ ...prev, protectManualChecks: checked }))} />
             <span>保护人工已勾选结果</span>
           </label>
-          <label className="inline-flex items-center gap-2 text-sm">
+          <label className="inline-flex items-center gap-2 text-[13px]">
             <Switch aria-label="一票否决项强制人工勾选" checked={aiDraft.vetoAlwaysManual} disabled={busy}
               onCheckedChange={toggleVetoAlwaysManual} />
             <span>一票否决项强制人工勾选</span>
           </label>
         </div>
         <div className="rd-config-row">
-          <label className="inline-flex items-center gap-2 text-sm">
+          <label className="inline-flex items-center gap-2 text-[13px]">
             <span>常规不通过阻断阈值</span>
             <Input aria-label="常规不通过阻断阈值" type="number" min={1} max={100000}
               value={aiDraft.maxRegularFailBeforeBlock} disabled={busy}
@@ -261,7 +261,7 @@ export function IpdGovernanceConfigPanel({
                 ...prev, maxRegularFailBeforeBlock: positiveInt(e.target.value, prev.maxRegularFailBeforeBlock, 100000),
               }))} />
           </label>
-          <label className="inline-flex items-center gap-2 text-sm">
+          <label className="inline-flex items-center gap-2 text-[13px]">
             <span>预审回写口径</span>
             <RdSelect aria-label="预审回写口径" value={aiDraft.writebackMode} options={[...WRITEBACK_MODES]}
               onValueChange={v => setAiDraft(prev => ({ ...prev, writebackMode: v as IpdAiPrereviewPolicy['writebackMode'] }))} />
@@ -273,24 +273,24 @@ export function IpdGovernanceConfigPanel({
         <div className="rd-config-row">
           <h3 className="font-medium">IPD 流程模板与评审要素管理</h3>
           {tplDraft && <StatusPill tone={tplDraft.isActive ? 'ok' : 'quiet'}>{tplDraft.isActive ? '已启用' : '已停用'}</StatusPill>}
-          <span className="flex-1 text-sm text-muted-foreground">{tplDraft ? `v${tplDraft.lockVersion ?? 0}` : ''}</span>
+          <span className="flex-1 text-[13px] text-muted-foreground">{tplDraft ? `v${tplDraft.lockVersion ?? 0}` : ''}</span>
           <Button disabled={busy || tplSaving || !tplDraft} onClick={() => void saveTemplate()}>保存流程模板</Button>
         </div>
-        {tplError && <p role="alert" className="text-sm text-destructive">{tplError}</p>}
-        {tplMessage && <p role="status" className="text-sm">{tplMessage}</p>}
-        {tplLoading ? <p className="text-sm text-muted-foreground">正在加载流程模板...</p>
-          : !tplDraft ? <p className="text-sm text-muted-foreground">暂无可维护的流程模板。</p>
+        {tplError && <p role="alert" className="text-[13px] text-destructive">{tplError}</p>}
+        {tplMessage && <p role="status" className="text-[13px]">{tplMessage}</p>}
+        {tplLoading ? <p className="text-[13px] text-muted-foreground">正在加载流程模板...</p>
+          : !tplDraft ? <p className="text-[13px] text-muted-foreground">暂无可维护的流程模板。</p>
           : <div className="grid gap-4">
             <div className="rd-config-row">
               <RdSelect aria-label="选择流程模板" value={selectedKey}
                 options={templates.map(t => ({ value: t.templateKey, label: `${t.name} (${t.version})` }))}
                 onValueChange={selectTemplate} />
-              <label className="inline-flex items-center gap-2 text-sm">
+              <label className="inline-flex items-center gap-2 text-[13px]">
                 <Switch aria-label="启用当前模板" checked={tplDraft.isActive} disabled={tplSaving}
                   onCheckedChange={checked => setTplDraft({ ...tplDraft, isActive: checked })} />
                 <span>启用当前模板</span>
               </label>
-              <label className="inline-flex items-center gap-2 text-sm">
+              <label className="inline-flex items-center gap-2 text-[13px]">
                 <span>模板级阻断阈值</span>
                 <Input aria-label="模板级阻断阈值" type="number" min={1} max={1000}
                   value={tplDraft.maxRegularFailBeforeBlock ?? 3} disabled={tplSaving}
@@ -302,11 +302,11 @@ export function IpdGovernanceConfigPanel({
             </div>
 
             <div className="grid gap-2">
-              <h4 className="text-sm font-medium">允许发起评审</h4>
+              <h4 className="text-[13px] font-medium">允许发起评审</h4>
               <div className="rd-config-row">
                 {([['allowAdmin', '管理员'], ['allowPmo', 'PMO'], ['allowLineOwner', '本产线负责人'],
                   ['allowProjectOwner', '本项目负责人']] as const).map(([key, label]) => (
-                  <label key={key} className="inline-flex items-center gap-2 text-sm">
+                  <label key={key} className="inline-flex items-center gap-2 text-[13px]">
                     <Switch aria-label={label + '可发起评审'} checked={initiators[key]} disabled={tplSaving}
                       onCheckedChange={value => setTplDraft({
                         ...tplDraft, reviewInitiatorPolicy: { ...initiators, [key]: value },
@@ -317,7 +317,7 @@ export function IpdGovernanceConfigPanel({
               </div>
             </div>
             {documents.length > 0 && (
-              <details className="min-w-0 text-sm">
+              <details className="min-w-0 text-[13px]">
                 <summary className="cursor-pointer font-medium">交付时机 · {documents.filter(d =>
                   d.deliveryTiming === 'post_review_auto_archive').length} 项会后自动归档</summary>
                 <p className="my-2 text-muted-foreground">开启后，评审结论落定时自动生成同名文档。关闭后需在评审前提交。</p>
@@ -338,9 +338,9 @@ export function IpdGovernanceConfigPanel({
               </details>
             )}
             <div className="grid gap-2">
-              <h4 className="text-sm font-medium">阶段配置（{tplDraft.phases.length}）</h4>
+              <h4 className="text-[13px] font-medium">阶段配置（{tplDraft.phases.length}）</h4>
               <div className="rd-config-scroll">
-                <Table className="w-full text-left text-sm">
+                <Table className="w-full text-left text-[13px]">
                   <TableHeader className="bg-muted">
                     <TableRow>
                       <TableHead className="p-2 font-medium">阶段标识</TableHead>
@@ -381,9 +381,9 @@ export function IpdGovernanceConfigPanel({
             </div>
 
             <div className="grid gap-2">
-              <h4 className="text-sm font-medium">评审要素（{tplDraft.criteria.length}）</h4>
+              <h4 className="text-[13px] font-medium">评审要素（{tplDraft.criteria.length}）</h4>
               <div className="rd-config-scroll">
-                <Table className="w-full text-left text-sm">
+                <Table className="w-full text-left text-[13px]">
                   <TableHeader className="bg-muted">
                     <TableRow>
                       <TableHead className="p-2 font-medium">阶段</TableHead>
@@ -428,7 +428,7 @@ export function IpdGovernanceConfigPanel({
                   onValueChange={v => setNewCritStage(v as IpdPreReviewStage)} />
                 <Input aria-label="新增要素标题" placeholder="输入评审要素名称" value={newCritTitle}
                   onChange={e => setNewCritTitle(e.target.value)} />
-                <label className="inline-flex items-center gap-2 text-sm">
+                <label className="inline-flex items-center gap-2 text-[13px]">
                   <Switch aria-label="新增要素一票否决" checked={newCritVeto} onCheckedChange={setNewCritVeto} />
                   <span>一票否决</span>
                 </label>
@@ -443,7 +443,7 @@ export function IpdGovernanceConfigPanel({
       <section className="rd-config-panel grid gap-3" aria-label="催办分级提前期配置">
         <div className="rd-config-row">
           <h3 className="font-medium">催办分级提前期配置</h3>
-          <span className="flex-1 text-sm text-muted-foreground">v{escalationVersion}</span>
+          <span className="flex-1 text-[13px] text-muted-foreground">v{escalationVersion}</span>
           <Button variant="outline" disabled={busy} onClick={() => void onSavePolicy('escalation_policy', 'reset')}>
             恢复默认
           </Button>
@@ -452,7 +452,7 @@ export function IpdGovernanceConfigPanel({
           </Button>
         </div>
         <div className="rd-config-scroll">
-          <Table className="w-full text-left text-sm">
+          <Table className="w-full text-left text-[13px]">
             <TableHeader className="bg-muted">
               <TableRow>
                 <TableHead className="p-2 font-medium">业务对象</TableHead>

@@ -169,7 +169,7 @@ export function ReviewRolePolicyConfigSection({ busy }: ReviewRolePolicyConfigSe
     >
       <div className="rd-config-row">
         <h3 className="font-medium">评审角色与各节点默认评委角色</h3>
-        <span className="flex-1 text-sm text-muted-foreground">
+        <span className="flex-1 text-[13px] text-muted-foreground">
           {policy ? `v${policy.version}` : ''}
         </span>
         <Button
@@ -182,27 +182,27 @@ export function ReviewRolePolicyConfigSection({ busy }: ReviewRolePolicyConfigSe
       </div>
 
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-[13px] text-destructive">
           {error}
         </p>
       )}
       {message && (
-        <p role="status" className="text-sm">
+        <p role="status" className="text-[13px]">
           {message}
         </p>
       )}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">正在加载评审角色配置…</p>
+        <p className="text-[13px] text-muted-foreground">正在加载评审角色配置…</p>
       ) : !policy ? (
-        <p className="text-sm text-muted-foreground">暂无评审角色配置数据。</p>
+        <p className="text-[13px] text-muted-foreground">暂无评审角色配置数据。</p>
       ) : (
         <div className="grid gap-4">
           {/* Role dictionary */}
           <div className="grid gap-2">
-            <h4 className="text-sm font-medium">评审角色字典（{policy.roles.length}）</h4>
+            <h4 className="text-[13px] font-medium">评审角色字典（{policy.roles.length}）</h4>
             <div className="rd-config-scroll">
-              <Table className="w-full text-left text-sm">
+              <Table className="w-full text-left text-[13px]">
                 <TableHeader className="bg-muted">
                   <TableRow>
                     <TableHead className="p-2 font-medium">角色编码</TableHead>
@@ -301,7 +301,7 @@ export function ReviewRolePolicyConfigSection({ busy }: ReviewRolePolicyConfigSe
 
           {/* 8 core review nodes default roles */}
           <div className="grid gap-2">
-            <h4 className="text-sm font-medium">8 个核心评审节点默认参与角色</h4>
+            <h4 className="text-[13px] font-medium">8 个核心评审节点默认参与角色</h4>
             <div className="grid gap-2">
               {CORE_REVIEW_NODES.map(({ code: nodeKey, label: nodeLabel }) => {
                 const selectedKeys = policy.nodePolicies[nodeKey] ?? [];
@@ -312,7 +312,7 @@ export function ReviewRolePolicyConfigSection({ busy }: ReviewRolePolicyConfigSe
                     className="grid gap-2 rounded-md border border-border p-3"
                   >
                     <div className="rd-config-row">
-                      <span className="text-sm font-medium">{nodeLabel}</span>
+                      <span className="text-[13px] font-medium">{nodeLabel}</span>
                       <StatusPill tone={selectedKeys.length > 0 ? 'ok' : 'warn'}>
                         已选 {selectedKeys.length} 个角色
                       </StatusPill>

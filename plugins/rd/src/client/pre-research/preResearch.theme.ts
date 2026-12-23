@@ -884,7 +884,7 @@ export const PRE_RESEARCH_CSS = `
   padding: 28px 34px;
   color: var(--foreground);
   line-height: 1.75;
-  font-size: 14px;
+  font-size: 13px;
 }
 .cry-rd-root .pr-md-article h1 {
   margin: 0 0 14px;

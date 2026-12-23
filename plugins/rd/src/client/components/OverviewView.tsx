@@ -63,7 +63,7 @@ export const OVERVIEW_BLUEPRINT_CSS = `
   border-radius: var(--radius-md, 8px);
   background: var(--card);
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: 13px;
 }
 `;
 

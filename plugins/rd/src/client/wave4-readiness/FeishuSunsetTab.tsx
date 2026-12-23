@@ -94,7 +94,7 @@ export function SunsetControls({ apiClient }: ClientProps) {
     {state && <>
       {(Object.keys(sunsetLabels) as SunsetKey[]).map(key =>
         <div className="flex items-center justify-between gap-3" key={key}>
-          <div>{sunsetLabels[key]}<p className="text-muted-foreground text-sm">{descriptions[key]}</p></div>
+          <div>{sunsetLabels[key]}<p className="text-muted-foreground text-[13px]">{descriptions[key]}</p></div>
           <Button variant="outline" role="switch" aria-label={sunsetLabels[key]} aria-checked={state.flags[key]}
             disabled={busy} onClick={() => { setReason(''); setPending(key); }}>
             {state.flags[key] ? '已开启' : '已关闭'}
@@ -112,7 +112,7 @@ export function SunsetControls({ apiClient }: ClientProps) {
       </AlertDialog>}
       <h4>最近审计记录</h4>
       {!state.audit.length && <p className="text-muted-foreground">暂无变更</p>}
-      {state.audit.map(item => <div key={item.version} className="text-sm">
+      {state.audit.map(item => <div key={item.version} className="text-[13px]">
         {formatShortDateTime(item.time)} · 操作人 #{item.operator} · {sunsetLabels[item.key]}
         {' '}{item.before ? '开' : '关'} → {item.enabled ? '开' : '关'} · {item.reason}
       </div>)}
@@ -153,13 +153,13 @@ export function FeishuSunsetTab({ report, loading, error, onRefresh, children }:
   return <div className="grid gap-4 tabular-nums" aria-busy={loading}>
     <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
       {metrics.map(([label, value], i) => <div style={CARD_STYLE} key={label}>
-        <div className="text-muted-foreground text-sm">{label}</div>
+        <div className="text-muted-foreground text-[13px]">{label}</div>
         <strong className="text-2xl" data-testid={i === 0 ? 'feishu-sunset-score' : undefined}>{value}</strong>
       </div>)}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>{report?.readinessLabel}
-        <p className="text-muted-foreground text-sm">新项目按本月入库统计，放通数按已获研发角色的账号去重。— 表示暂无样本或数据待核实。</p>
+        <p className="text-muted-foreground text-[13px]">新项目按本月入库统计，放通数按已获研发角色的账号去重。— 表示暂无样本或数据待核实。</p>
       </div>
       <Button variant="outline" disabled={loading} onClick={onRefresh}>{loading ? '核验中…' : '刷新指标'}</Button>
     </div>
