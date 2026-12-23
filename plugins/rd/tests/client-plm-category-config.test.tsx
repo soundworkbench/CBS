@@ -119,6 +119,8 @@ describe('PlmCategoryConfigPanel in ConfigCenter', () => {
       '下拉字典',
       '变更回退',
       '物料分类',
+      '研发治理',
+      '策略矩阵',
     ]);
 
     fireEvent.click(screen.getByRole('tab', { name: '物料分类' }));
