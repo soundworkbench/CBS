@@ -10,9 +10,10 @@ import {
   CrmDenied, requireCreateScope, requireRecordAccess, requireRoleAccess, requireWritable,
   type ActorReader, type CrmActor, type SalesRecordScope,
 } from './access';
+import { ADVICE_MAX, adviseLead, type LeadAdvisor, type LeadFacts, type LeadSuggestion } from './lead-advice';
 import {
   eventKeyOf, extractLead, fragmentsOf, LeadError, oneOf, optionalDate, optionalFlag, optionalId, optionalKey,
-  optionalText, requestHash, requiredId, requiredText, storedFragments, strictInput, versionOf,
+  optionalNote, optionalText, requestHash, requiredId, requiredText, storedFragments, strictInput, versionOf,
   type Extracted, type Fragment, type Input,
 } from './lead-input';
 import {
@@ -44,6 +45,9 @@ export interface LeadDependencies {
   createDeal?: (lead: Lead, context: { transaction: Tx; idempotencyKey: string }) => Promise<{ dealId: string }>;
   customerOwner?: (company: string, territory: Territory) => Promise<string | null>;
   dedupSources?: Partial<Record<'accounts' | 'pool' | 'upstream', DedupLookup>>;
+  // Optional. Plain rules answer whenever it is absent, late or failing.
+  advisor?: LeadAdvisor;
+  advisorTimeoutMs?: number;
 }
 
 type Entry = 'create' | 'asr_extract' | 'multimodal_capture' | 'callback';
@@ -52,10 +56,18 @@ const ENTRY_SOURCE: Record<Entry, string> = {
 };
 const REVIEW_KINDS = ['callback_review_required', 'duplicate_review_required'];
 const DRAFT_KEYS = ['eventKey', 'region', 'productLine', 'ownerId', 'company', 'contactName', 'phone', 'source',
-  'proxyPurchase', 'designatedBrand', 'terminalCompany', 'intent', 'nextFollowAt'];
+  'proxyPurchase', 'designatedBrand', 'terminalCompany', 'intent', 'nextFollowAt',
+  'requirementSummary', 'recommendedSolution', 'firstCallAdvice'];
 const REASSIGNABLE: LeadStatus[] = ['pending_dispatch', 'assigned', 'following', 'qualified'];
 const FILTER_KEYS = ['view', 'status', 'grade', 'source', 'keyword', 'overdue'];
 const HOUR = 3_600_000;
+
+const notesOf = (input: Input) => ({
+  requirementSummary: optionalNote(input, 'requirementSummary'),
+  recommendedSolution: optionalNote(input, 'recommendedSolution'),
+  firstCallAdvice: optionalNote(input, 'firstCallAdvice', ADVICE_MAX),
+});
+const NOTE_KEYS = ['requirementSummary', 'recommendedSolution', 'firstCallAdvice'] as const;
 
 const sameName = (a: string, b: string) => {
   const plain = (name: string) => name.normalize('NFKC').replace(/\s/g, '').toLowerCase();
@@ -67,7 +79,14 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
   const people = createPeople(db, read);
   const clock = deps.now ?? (() => new Date());
 
-  function draftOf(entry: Entry, input: Input, extracted?: Extracted) {
+  async function suggest(actor: CrmActor, facts: LeadFacts, region: string) {
+    return adviseLead(facts, {
+      productLines: actor.productLines, calendar: (await readCalendars(store))(region), now: clock(),
+      advisor: deps.advisor, timeoutMs: deps.advisorTimeoutMs,
+    });
+  }
+
+  function draftOf(entry: Entry, input: Input, extracted?: Extracted, suggested?: LeadSuggestion) {
     const raw = input.phone;
     if (raw !== undefined && raw !== null && (typeof raw !== 'string' || raw.length > 40)) {
       throw new LeadError(400, 'INVALID_ARGUMENTS');
@@ -77,15 +96,19 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     const intent = input.intent === undefined || input.intent === null ? null
       : oneOf(input.intent, ['high', 'medium', 'low'] as const);
     const nextFollowAt = optionalDate(input, 'nextFollowAt');
+    const notes = notesOf(input);
     const draft = {
       company: company ?? extracted?.company ?? PLACEHOLDER_COMPANY,
       contactName: optionalText(input, 'contactName', 80),
-      phone, intent: intent ?? extracted?.intent ?? null,
-      nextFollowAt: nextFollowAt ?? extracted?.nextFollowAt ?? null,
+      phone, intent: intent ?? extracted?.intent ?? suggested?.intent ?? null,
+      nextFollowAt: nextFollowAt ?? extracted?.nextFollowAt ?? suggested?.nextFollowAt ?? null,
       proxyPurchase: optionalFlag(input, 'proxyPurchase'),
       designatedBrand: optionalText(input, 'designatedBrand'),
       terminalCompany: optionalText(input, 'terminalCompany'),
-      source: optionalText(input, 'source', 60) ?? ENTRY_SOURCE[entry],
+      source: optionalText(input, 'source', 60) ?? suggested?.source ?? ENTRY_SOURCE[entry],
+      requirementSummary: notes.requirementSummary,
+      recommendedSolution: notes.recommendedSolution ?? suggested?.recommendedSolution ?? null,
+      firstCallAdvice: notes.firstCallAdvice ?? suggested?.firstCallAdvice ?? null,
     };
     const confirmed: Record<string, unknown> = { company, phone: raw && phone, intent, nextFollowAt };
     const pending = new Set((extracted?.needsConfirmation ?? []).filter(key => !confirmed[key]));
@@ -110,14 +133,15 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
   };
 
   // The four entry points share this path, so none of them can lose an event on the phone constraint.
-  async function intake(actor: CrmActor, entry: Entry, input: Input, content: Fragment[] = [], extracted?: Extracted) {
+  async function intake(actor: CrmActor, entry: Entry, input: Input, content: Fragment[] = [], extracted?: Extracted,
+    suggested?: LeadSuggestion) {
     requireWritable(actor);
-    const line = input.productLine ?? (actor.productLines.length === 1 ? actor.productLines[0] : undefined);
+    const line = input.productLine ?? suggested?.productLine ?? (actor.productLines.length === 1 ? actor.productLines[0] : undefined);
     const territory = requireCreateScope(actor, input.region, line);
     const eventKey = eventKeyOf(input);
     const recordingId = optionalKey(input, 'recordingId');
     const ownerId = optionalId(input, 'ownerId');
-    const draft = draftOf(entry, input, extracted);
+    const draft = draftOf(entry, input, extracted, suggested);
     const hash = requestHash(entry, input);
     const owner = await people.owner(actor, ownerId, territory);
     const teamLeader = ownerId && entry === 'callback' ? await people.leader(territory, owner, true) : undefined;
@@ -126,6 +150,9 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
       company: draft.company, intent: draft.intent, nextFollowAt: draft.nextFollowAt,
       ...(content.length ? { fragments: storedFragments(content) } : {}),
       ...(extracted ? { confidence: extracted.confidence } : {}),
+      // Kept on the event as well, since a duplicate or callback may not reach the lead.
+      ...Object.fromEntries(NOTE_KEYS.flatMap(name => draft[name] ? [[name, draft[name]]] : [])),
+      ...(suggested ? { fallbackUsed: suggested.fallbackUsed } : {}),
     };
 
     return store.transact(async tx => {
@@ -192,6 +219,9 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     const patch: LeadPatch = {
       intent: draft.intent ?? lead.intent, nextFollowAt: draft.nextFollowAt ?? lead.nextFollowAt,
       contactName: lead.contactName ?? draft.contactName,
+      requirementSummary: lead.requirementSummary ?? draft.requirementSummary,
+      recommendedSolution: lead.recommendedSolution ?? draft.recommendedSolution,
+      firstCallAdvice: lead.firstCallAdvice ?? draft.firstCallAdvice,
     };
     const named = !isPlaceholderCompany(draft.company);
     if (isPlaceholderCompany(lead.company) && named) patch.company = draft.company;
@@ -335,9 +365,63 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     },
 
     async createLead(actor: CrmActor, raw: unknown) {
-      const input = strictInput(raw, DRAFT_KEYS);
+      const { companyName, ...input } = strictInput(raw, [...DRAFT_KEYS, 'companyName']);
+      if (companyName !== undefined && companyName !== null) {
+        if (input.company && input.company !== companyName) throw new LeadError(400, 'INVALID_ARGUMENTS');
+        input.company = companyName;
+      }
       if (!input.company && !input.phone) throw new LeadError(400, 'COMPANY_OR_PHONE_REQUIRED');
-      return intake(actor, 'create', input);
+      if (!optionalNote(input, 'requirementSummary')) return intake(actor, 'create', input);
+
+      // Short form. Check the whole request before an advisor is asked, then fill only what was left out.
+      requireWritable(actor);
+      input.eventKey ??= 'auto-' + randomBytes(16).toString('hex');
+      eventKeyOf(input);
+      const { region, productLine } = requireCreateScope(actor, input.region, input.productLine ?? actor.productLines[0]);
+      const draft = draftOf('create', input);
+      const suggested = await suggest(actor, {
+        requirementSummary: draft.requirementSummary!, productLine: input.productLine ? productLine : null,
+        source: optionalText(input, 'source', 60), intent: draft.intent, company: draft.company, phone: draft.phone,
+        proxyPurchase: draft.proxyPurchase, designatedBrand: draft.designatedBrand,
+      }, region);
+      // An advisor may take a while. Read the grants again before anything is written.
+      const current = deps.advisor ? await read(actor.id, actor.roles) : actor;
+      return intake(current, 'create', input, [], undefined, suggested);
+    },
+
+    async suggestLead(actor: CrmActor, raw: unknown) {
+      requireWritable(actor);
+      const input = strictInput(raw,
+        ['requirementSummary', 'productLine', 'source', 'companyName', 'proxyPurchase', 'designatedBrand']);
+      const requirementSummary = optionalNote(input, 'requirementSummary');
+      if (!requirementSummary) throw new LeadError(400, 'REQUIREMENT_REQUIRED');
+      const productLine = input.productLine === undefined || input.productLine === null || input.productLine === '' ? null
+        : requireCreateScope(actor, undefined, input.productLine).productLine;
+      const suggestion = await suggest(actor, {
+        requirementSummary, productLine, source: optionalText(input, 'source', 60), intent: null,
+        // The form requires a phone but never sends it here, so the preview assumes a valid one.
+        company: optionalText(input, 'companyName'), phone: 'required',
+        proxyPurchase: optionalFlag(input, 'proxyPurchase'), designatedBrand: optionalText(input, 'designatedBrand'),
+      }, actor.region);
+      return {
+        ...suggestion,
+        factors: suggestion.factors.map(item => item.key === 'phone' ? { ...item, reason: '按已填写有效手机号预估' } : item),
+      };
+    },
+
+    async updateLead(actor: CrmActor, raw: unknown) {
+      const input = strictInput(raw, ['leadId', 'eventKey', 'version', ...NOTE_KEYS]);
+      const version = versionOf(input);
+      const notes = notesOf(input);
+      const keys = NOTE_KEYS.filter(name => input[name] !== undefined);
+      if (!keys.length) throw new LeadError(400, 'INVALID_ARGUMENTS');
+      return mutate(actor, command(input, 'lead_update', within(EDITORS)), async lead => {
+        requireState(lead, version, LEAD_STATUSES.filter(status => status !== 'converted' && status !== 'closed'));
+        return {
+          patch: Object.fromEntries(keys.map(name => [name, notes[name]])),
+          detail: { changes: Object.fromEntries(keys.map(name => [name, { from: lead[name], to: notes[name] }])) },
+        };
+      });
     },
 
     async asrExtract(actor: CrmActor, raw: unknown) {

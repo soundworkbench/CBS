@@ -25,6 +25,15 @@ export function optionalText(input: Input, key: string, max = 120): string | nul
   return raw.normalize('NFKC').trim() || null;
 }
 
+// Free text written by a person. Keeps full-width punctuation and line breaks as entered.
+export function optionalNote(input: Input, key: string, max = 2_000): string | null {
+  const raw = input[key];
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string' || raw.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(raw)) throw invalid();
+  if (hasContactData(raw)) throw new LeadError(400, 'CONTACT_DATA_FORBIDDEN');
+  return raw.trim() || null;
+}
+
 export function requiredText(input: Input, key: string, max = 120) {
   const value = optionalText(input, key, max);
   if (!value) throw invalid();
@@ -134,6 +143,10 @@ export interface Extracted {
 }
 
 const CONFIDENT = 0.8;
+export const DECLINED = /不需要|没有需求|不考虑|没有预算|暂不/;
+
+export const intentOf = (text: string): LeadIntent => DECLINED.test(text) ? 'low'
+  : /采购|下单|报价|签合同|尽快|预算/.test(text) ? 'high' : /了解|咨询|方案|演示|试用|资料/.test(text) ? 'medium' : 'low';
 
 // Text rules only. Everything they cannot establish is left for a person to confirm.
 export function extractLead(fragments: Fragment[], now: Date): Extracted {
@@ -142,9 +155,8 @@ export function extractLead(fragments: Fragment[], now: Date): Extracted {
   const named = text.match(/[\p{Script=Han}A-Za-z0-9()]{2,40}?(?:有限公司|集团|公司|研究院|大学)/u)?.[0]
     .replace(/^.*(?:我们是|我是|这里是|这边是|来自|客户是|单位是|公司叫)/u, '');
   const company = named && !/^(?:有限公司|集团|研究院|大学|(?:我们|你们|贵|本|该)?公司)$/.test(named) ? named : null;
-  const declined = /不需要|没有需求|不考虑|没有预算|暂不/.test(text);
-  const intent = !text.trim() ? null : declined ? 'low' : /采购|下单|报价|签合同|尽快|预算/.test(text) ? 'high'
-    : /了解|咨询|方案|演示|试用|资料/.test(text) ? 'medium' : 'low';
+  const declined = DECLINED.test(text);
+  const intent = text.trim() ? intentOf(text) : null;
   const isoDay = text.match(/(?<!\d)20\d{2}-\d{2}-\d{2}(?!\d)/)?.[0];
   const relative = /后天/.test(text) ? 2 : /明天/.test(text) ? 1 : /下周/.test(text) ? 7 : 0;
   const explicitDay = isoDay !== undefined && !Number.isNaN(Date.parse(isoDay));

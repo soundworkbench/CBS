@@ -62,6 +62,12 @@ export function redactContactData(text: string) {
   return text.normalize('NFKC').replace(contactPattern(), '[已脱敏]');
 }
 
+// Keeps the original punctuation. Only a match hidden behind compatibility characters needs the normalized form.
+export function redactLeadNote(text: string) {
+  const redacted = text.replace(contactPattern(), '[已脱敏]');
+  return hasContactData(redacted) ? redactContactData(redacted) : redacted;
+}
+
 export function hasContactData(value: unknown): boolean {
   if (typeof value === 'string' || typeof value === 'number') {
     return contactPattern().test(String(value).normalize('NFKC'));
@@ -124,6 +130,25 @@ export interface WorkCalendar {
 
 export const DEFAULT_CALENDAR: WorkCalendar = { holidays: [], workdays: [], utcOffsetMinutes: 480 };
 
+// Expects a time already shifted to the local offset of the calendar.
+function isWorkday(local: number, calendar: WorkCalendar) {
+  const day = new Date(local);
+  const key = day.toISOString().slice(0, 10);
+  const weekend = day.getUTCDay() === 0 || day.getUTCDay() === 6;
+  return calendar.workdays.includes(key) || !weekend && !calendar.holidays.includes(key);
+}
+
+// Same time of day on the given number of working days later.
+export function addWorkdays(from: Date, days: number, calendar: WorkCalendar = DEFAULT_CALENDAR) {
+  const offset = calendar.utcOffsetMinutes * 60_000;
+  let local = from.getTime() + offset;
+  for (let left = days; left > 0;) {
+    local += DAY;
+    if (isWorkday(local, calendar)) left--;
+  }
+  return new Date(local - offset);
+}
+
 // Elapsed hours on working days. Weekends and holidays do not count, adjusted working days do.
 export function workingHoursBetween(from: Date, to: Date, calendar: WorkCalendar = DEFAULT_CALENDAR) {
   const offset = calendar.utcOffsetMinutes * 60_000;
@@ -132,10 +157,7 @@ export function workingHoursBetween(from: Date, to: Date, calendar: WorkCalendar
   let total = 0;
   while (cursor < end) {
     const next = Math.min((Math.floor(cursor / DAY) + 1) * DAY, end);
-    const day = new Date(cursor);
-    const key = day.toISOString().slice(0, 10);
-    const weekend = day.getUTCDay() === 0 || day.getUTCDay() === 6;
-    if (calendar.workdays.includes(key) || !weekend && !calendar.holidays.includes(key)) total += next - cursor;
+    if (isWorkday(cursor, calendar)) total += next - cursor;
     cursor = next;
   }
   return total / HOUR;
