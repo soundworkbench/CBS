@@ -152,7 +152,7 @@ describe('TasksWbsView embedded 项目排期 timeline view', () => {
     expect(model.groups[0]!.tasks[0]!.dateLabel).toBe('待排期');
   });
 
-  it('toggles between 列表 and 项目排期, renders phase bars & 待排期 pills, supports filtering, phase collapse and drawer edit', () => {
+  it('toggles between 列表 and 甘特图 via CollectionView ModeSwitch, renders GanttTimeline phase groups & 待排期 pills, supports filtering, phase collapse and drawer edit', () => {
     const { container } = render(
       <div className="sw-workbench-root sw-rd-root">
         <TasksWbsView
@@ -163,46 +163,51 @@ describe('TasksWbsView embedded 项目排期 timeline view', () => {
       </div>,
     );
 
-    // Default list mode renders table, not schedule view
-    expect(container.querySelector('[data-tasks-view-toggle="true"]')).toBeTruthy();
+    // Default list mode renders CollectionView + ModeSwitch (list + gantt) + SavedViewsBar, not schedule view
+    expect(container.querySelector('[data-slot="collection-view"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="saved-views-bar"]')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '列表视图' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: '甘特图视图' })).toBeTruthy();
     expect(container.querySelector('[data-tasks-schedule-view="true"]')).toBeNull();
 
-    // Switch to 项目排期
-    fireEvent.click(screen.getByRole('tab', { name: '项目排期' }));
+    // Switch to 甘特图 via standard ModeSwitch
+    fireEvent.click(screen.getByRole('radio', { name: '甘特图视图' }));
     expect(container.querySelector('[data-tasks-schedule-view="true"]')).toBeTruthy();
+    expect(container.querySelector('[data-slot="gantt-timeline"]')).toBeTruthy();
     expect(container.querySelector('[data-schedule-range="true"]')?.textContent).toContain('2031-02-01 ~ 2031-03-25');
 
-    // Verify phase groups & real bars + unscheduled pill
-    expect(container.querySelector('[data-schedule-phase="概念"]')).toBeTruthy();
-    expect(container.querySelector('[data-schedule-phase="开发"]')).toBeTruthy();
-    expect(container.querySelector('[data-schedule-phase="验证"]')).toBeTruthy();
-
-    const bar102 = container.querySelector<HTMLButtonElement>('[data-schedule-bar="TSK-102"]')!;
-    expect(bar102).toBeTruthy();
-    expect(bar102.querySelector('[data-schedule-progress="75"]')).toBeTruthy();
+    // Verify GanttTimeline phase groups & scheduled bars + unscheduled section
+    const devToggle = Array.from(container.querySelectorAll<HTMLButtonElement>('.sw-rc-gantt-group'))
+      .find((btn) => btn.textContent?.includes('开发'))!;
+    expect(devToggle).toBeTruthy();
+    expect(container.textContent).toContain('市场规格与立项评审');
+    expect(container.textContent).toContain('声学腔体结构设计与打样');
+    expect(container.textContent).toContain('75%');
 
     const unscheduled103 = container.querySelector<HTMLButtonElement>('[data-schedule-unscheduled="TSK-103"]')!;
     expect(unscheduled103).toBeTruthy();
     expect(unscheduled103.textContent).toContain('待排期');
 
-    // Collapse 开发 phase group -> hides TSK-102 and TSK-104 bars
-    const devToggle = container.querySelector<HTMLButtonElement>('[data-schedule-phase-toggle="开发"]')!;
+    // Collapse 开发 phase group in GanttTimeline -> hides TSK-102 and TSK-104 rows
     fireEvent.click(devToggle);
     expect(devToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(container.querySelector('[data-schedule-bar="TSK-102"]')).toBeNull();
+    expect(container.textContent).not.toContain('声学腔体结构设计与打样');
     fireEvent.click(devToggle);
     expect(devToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(container.querySelector('[data-schedule-bar="TSK-102"]')).toBeTruthy();
+    expect(container.textContent).toContain('声学腔体结构设计与打样');
 
     // Search filter narrows timeline rows
     const search = screen.getByRole('searchbox', { name: '搜索任务' });
     fireEvent.change(search, { target: { value: '纹波' } });
-    expect(container.querySelector('[data-schedule-bar="TSK-104"]')).toBeTruthy();
-    expect(container.querySelector('[data-schedule-bar="TSK-102"]')).toBeNull();
+    expect(container.textContent).toContain('核心板电源纹波整改');
+    expect(container.textContent).not.toContain('声学腔体结构设计与打样');
     fireEvent.change(search, { target: { value: '' } });
 
-    // Clicking a scheduled bar in write mode opens TaskEditDrawer
-    fireEvent.click(container.querySelector('[data-schedule-bar="TSK-102"]')!);
+    // Clicking a scheduled bar in write mode opens standard DetailDrawer
+    const bar102 = Array.from(container.querySelectorAll<HTMLButtonElement>('.sw-rc-gantt-row'))
+      .find((btn) => btn.textContent?.includes('声学腔体结构设计与打样'))!;
+    expect(bar102).toBeTruthy();
+    fireEvent.click(bar102);
     const taskDrawer = document.querySelector('[data-ipd-ops-drawer="task"]');
     expect(taskDrawer).toBeTruthy();
     expect(taskDrawer?.textContent).toContain('编辑任务 TSK-102');
@@ -221,7 +226,40 @@ describe('TasksWbsView embedded 项目排期 timeline view', () => {
     );
 
     expect(container.querySelector('[data-tasks-schedule-view="true"]')).toBeTruthy();
-    fireEvent.click(container.querySelector('[data-schedule-bar="TSK-102"]')!);
+    expect(container.querySelector('[data-slot="gantt-timeline"]')).toBeTruthy();
+    const bar102 = Array.from(container.querySelectorAll<HTMLButtonElement>('.sw-rc-gantt-row'))
+      .find((btn) => btn.textContent?.includes('声学腔体结构设计与打样'))!;
+    fireEvent.click(bar102);
     expect(document.querySelector('[data-ipd-ops-drawer="task"]')).toBeNull();
+  });
+
+  it('uses CollectionView SavedViewsBar (全部任务 first, 我的任务 second), removes legacy pill/filterbar rows, and supports density toggle', () => {
+    const { container } = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <TasksWbsView
+          projectId="PRJ-ALPHA-1"
+          projectOptions={[{ projectId: 'PRJ-ALPHA-1', projectName: '示例声学项目 A' }]}
+          initialData={initialTaskData}
+        />
+      </div>,
+    );
+
+    expect(container.querySelector('.rd-seg-row')).toBeNull();
+    expect(container.querySelector('.rd-filterbar-row')).toBeNull();
+
+    const viewStrip = container.querySelector('[data-slot="saved-views-bar"] .sw-rc-view-strip')!;
+    const presetLabels = Array.from(viewStrip.querySelectorAll('button')).map((b) => b.textContent?.trim());
+    expect(presetLabels.slice(0, 2)).toEqual(['全部任务', '我的任务']);
+
+    const cv = container.querySelector('[data-slot="collection-view"]')!;
+    const tableWrap = container.querySelector('[data-ipd-ops-table="tasks"]')!;
+    expect(cv.getAttribute('data-density')).toBe('comfortable');
+    expect(tableWrap.getAttribute('data-density')).toBe('comfortable');
+
+    const densityBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-task-density"]')!;
+    fireEvent.click(densityBtn);
+    expect(cv.getAttribute('data-density')).toBe('compact');
+    expect(tableWrap.getAttribute('data-density')).toBe('compact');
+    expect(densityBtn.getAttribute('aria-pressed')).toBe('true');
   });
 });

@@ -123,6 +123,14 @@ const IPD_WAVE2B_CSS = `
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
 }
+.sw-rd-root [data-ipd-ops-table="tasks"][data-density="compact"] .rd-ledger-table th,
+.sw-rd-root [data-ipd-ops-table="tasks"][data-density="compact"] .rd-ledger-table td {
+  padding: 6px 10px;
+}
+.sw-rd-root [data-ipd-ops-table="tasks"][data-density="compact"] .tree-content {
+  min-height: 30px;
+  padding-block: 3px;
+}
 .sw-rd-root .rd-ledger-table th {
   background: var(--muted);
   color: var(--muted-foreground);

@@ -6,7 +6,7 @@ import { assigneeFields, ResponsiblePersonPicker, type Person } from './Responsi
 import { FormField, FormSection } from '@soundworkbench/workbench-kit';
 import { RdSelect } from '../ui/RdSelect';
 import { dismissOverlayFromButton } from '../ui/overlayStack';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import {
   IPD_TASK_PRIORITIES,
@@ -66,34 +66,133 @@ function collectDescendantIds(allTasks: IpdTaskRecord[], rootId: number): Set<nu
   return descendants;
 }
 
-export function TaskEditDrawer({
+export interface TaskEditDrawerBodyProps {
+  task: IpdTaskRecord;
+  readOnly?: boolean;
+  projectName?: string;
+  projectOptions?: { projectId: string; projectName?: string }[];
+  allTasks: IpdTaskRecord[];
+  submitting: boolean;
+  errorMsg?: string | null;
+  isVersionConflict?: boolean;
+  bridgeDrawerKey?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+  onReload?: () => void;
+  onDelete?: () => void;
+  onClose?: () => void;
+  onSave: (taskId: number, input: IpdTaskUpdateInput) => Promise<void>;
+}
+
+function taskControlValue(el: Element): string {
+  if (el instanceof HTMLInputElement) {
+    return el.type === 'checkbox' || el.type === 'radio' ? String(el.checked) : el.value;
+  }
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) {
+    return el.value;
+  }
+  return el.getAttribute('aria-valuetext') ?? el.textContent?.trim() ?? '';
+}
+
+function TaskDrawerBridge({
+  drawerKey,
+  onDirtyChange,
+}: {
+  drawerKey: string;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const markerRef = useRef<HTMLSpanElement | null>(null);
+
+  useLayoutEffect(() => {
+    const drawerEl = markerRef.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!drawerEl) return;
+    drawerEl.setAttribute('data-ipd-ops-drawer', drawerKey);
+    const selector = 'input:not([type="hidden"]), textarea, select:not([aria-hidden="true"]), [data-rd-select-trigger]';
+    const initialValues = new Map<Element, string>();
+    const changedInputs = new Set<Element>();
+    let changedUnknown = false;
+
+    for (const input of drawerEl.querySelectorAll(selector)) {
+      if (input.closest('[role="dialog"]') === drawerEl) {
+        initialValues.set(input, taskControlValue(input));
+      }
+    }
+    onDirtyChange?.(false);
+
+    const rememberControl = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest('[role="dialog"]') !== drawerEl) return;
+      if (target.matches(selector) && !initialValues.has(target)) {
+        initialValues.set(target, taskControlValue(target));
+      }
+    };
+    const markChanged = (event: Event) => {
+      if (!(event.target instanceof Element) || event.target.closest('[role="dialog"]') !== drawerEl) return;
+      let source: Element = event.target;
+      if (source instanceof HTMLSelectElement && source.getAttribute('aria-hidden') === 'true') {
+        if (!event.bubbles) return;
+        source = source.closest('.sw-select')?.querySelector('[data-rd-select-trigger]') ?? source;
+      }
+      const baseline = initialValues.get(source);
+      if (baseline === undefined) changedUnknown = true;
+      else if (baseline === taskControlValue(source)) changedInputs.delete(source);
+      else changedInputs.add(source);
+      onDirtyChange?.(changedUnknown || changedInputs.size > 0);
+    };
+    const handleEscapeCapture = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      const target = event.target instanceof Element ? event.target : drawerEl.ownerDocument.activeElement;
+      if (!(target instanceof Element) || target.closest('[role="dialog"]') !== drawerEl) return;
+      const expandedCombobox = target.closest('[role="combobox"][aria-expanded="true"]:not([data-state="open"])');
+      if (expandedCombobox && drawerEl.contains(expandedCombobox)) {
+        event.preventDefault();
+      }
+    };
+    const win = drawerEl.ownerDocument.defaultView;
+    win?.addEventListener('keydown', handleEscapeCapture, true);
+    drawerEl.addEventListener('focusin', rememberControl, true);
+    drawerEl.addEventListener('input', markChanged, true);
+    drawerEl.addEventListener('change', markChanged, true);
+    return () => {
+      win?.removeEventListener('keydown', handleEscapeCapture, true);
+      drawerEl.removeEventListener('focusin', rememberControl, true);
+      drawerEl.removeEventListener('input', markChanged, true);
+      drawerEl.removeEventListener('change', markChanged, true);
+      onDirtyChange?.(false);
+    };
+  }, [drawerKey, onDirtyChange]);
+
+  return <span ref={markerRef} hidden aria-hidden="true" />;
+}
+
+export function TaskEditDrawerBody({
   task,
   readOnly = false,
-  projectName,
   projectOptions = [],
   allTasks,
   submitting,
   errorMsg,
   isVersionConflict = false,
+  bridgeDrawerKey,
+  onDirtyChange,
   onReload,
-  onClose, onDelete,
+  onClose,
+  onDelete,
   onSave,
-}: TaskEditDrawerProps) {
+}: TaskEditDrawerBodyProps) {
   const types = useDictionary('task_type');
-  const [title, setTitle] = useState('');
-  const [projectId, setProjectId] = useState('');
-  const [parentId, setParentId] = useState('');
-  const [phase, setPhase] = useState('开发');
-  const [taskType, setTaskType] = useState<IpdTaskType>('dev');
-  const [priority, setPriority] = useState<IpdTaskPriority>('P1');
-  const [status, setStatus] = useState<IpdTaskStatus>('todo');
-  const [role, setRole] = useState('');
+  const [title, setTitle] = useState(task.title);
+  const [projectId, setProjectId] = useState(task.projectId);
+  const [parentId, setParentId] = useState(task.parentTaskId ? String(task.parentTaskId) : '');
+  const [phase, setPhase] = useState(task.phase);
+  const [taskType, setTaskType] = useState<IpdTaskType>(task.taskType);
+  const [priority, setPriority] = useState<IpdTaskPriority>(task.priority);
+  const [status, setStatus] = useState<IpdTaskStatus>(task.status);
+  const [role, setRole] = useState(task.ownerRole ?? '');
   const [assignee, setAssignee] = useState<Person | null>(null);
-  const [plannedStart, setPlannedStart] = useState('');
-  const [plannedEnd, setPlannedEnd] = useState('');
+  const [plannedStart, setPlannedStart] = useState(task.plannedStart ?? '');
+  const [plannedEnd, setPlannedEnd] = useState(task.plannedEnd ?? '');
 
   useEffect(() => {
-    if (!task) return;
     setTitle(task.title);
     setProjectId(task.projectId);
     setParentId(task.parentTaskId ? String(task.parentTaskId) : '');
@@ -109,14 +208,13 @@ export function TaskEditDrawer({
 
   // P2-11: Only allow same-project non-descendant tasks as parent options.
   const eligibleParents = useMemo(() => {
-    if (!task) return [];
     const excluded = collectDescendantIds(allTasks, task.id);
     return allTasks.filter((t) => t.projectId === projectId && !excluded.has(t.id));
   }, [allTasks, task, projectId]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!task || readOnly) return;
+    if (readOnly) return;
     await onSave(task.id, {
       ...(projectId && projectId !== task.projectId && { projectId }),
       title: title.trim(),
@@ -135,6 +233,254 @@ export function TaskEditDrawer({
   };
 
   return (
+    <>
+      {bridgeDrawerKey ? <TaskDrawerBridge drawerKey={bridgeDrawerKey} onDirtyChange={onDirtyChange} /> : null}
+      {task.sourceRiskId && <a href={`/plm/ipd/risks?riskId=${task.sourceRiskId}`}>查看来源风险</a>}
+      {readOnly ? (
+        <div
+          data-task-readonly-hint="true"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 10px',
+            border: NEUTRAL_BORDER,
+            borderRadius: 8,
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            color: IPD_OPS_TOKENS.textSecondary,
+            fontSize: 12,
+            lineHeight: 1.5,
+          }}
+        >
+          <Lock size={13} aria-hidden />
+          <span>当前账号为只读权限，仅可查看任务详情。</span>
+        </div>
+      ) : null}
+      {task.sourceSystem === 'meegle' ? (
+        <div
+          data-meegle-sync-hint="task"
+          style={{
+            padding: '8px 10px',
+            marginBottom: 10,
+            border: NEUTRAL_BORDER,
+            borderRadius: 8,
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            color: IPD_OPS_TOKENS.textSecondary,
+            fontSize: 12,
+            lineHeight: 1.5,
+          }}
+        >
+          来自飞书项目同步：本地修改将在飞书增量同步时自动保留，不被覆盖。
+        </div>
+      ) : null}
+      <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {errorMsg ? (
+          <div
+            role="alert"
+            data-drawer-error="task"
+            style={{
+              padding: '10px 12px',
+              border: NEUTRAL_BORDER,
+              borderRadius: 8,
+              background: 'var(--cs-danger-bg)',
+              color: IPD_OPS_TOKENS.danger,
+              fontSize: 12.5,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}
+          >
+            <span>{errorMsg}</span>
+            {isVersionConflict && onReload ? (
+              <button
+                type="button"
+                data-action="reload-latest-task"
+                onClick={onReload}
+                style={{ ...SECONDARY_BTN_STYLE, height: 28, fontSize: 12, flexShrink: 0 }}
+              >
+                刷新最新
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+
+        <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <FormSection title="基本信息" columns={2}>
+            {task.sourceSystem === 'meegle' && (
+              <FormField label="所属项目" span={2}>
+                <RdSelect
+                  aria-label="任务所属项目"
+                  value={projectId}
+                  disabled={readOnly || submitting}
+                  onValueChange={next => { setProjectId(next); setParentId(''); }}
+                  style={{ ...INPUT_STYLE, width: '100%' }}
+                  options={projectOptions.map(p => ({
+                    value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
+                  }))}
+                />
+              </FormField>
+            )}
+            <FormField label="任务标题" span={2} required>
+              <input
+                type="text"
+                aria-label="编辑任务标题"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                required
+              />
+            </FormField>
+            <FormField label="任务状态">
+              <RdSelect
+                aria-label="编辑任务状态"
+                disabled={readOnly || submitting}
+                value={status}
+                onValueChange={(nextValue) => setStatus(nextValue as IpdTaskStatus)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                options={IPD_TASK_STATUSES.map((st) => ({ value: st, label: IPD_TASK_STATUS_LABELS[st] }))}
+              />
+            </FormField>
+            <FormField label="优先级">
+              <RdSelect
+                aria-label="编辑优先级"
+                disabled={readOnly || submitting}
+                value={priority}
+                onValueChange={(nextValue) => setPriority(nextValue as IpdTaskPriority)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                options={IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] }))}
+              />
+            </FormField>
+            <FormField label="任务类型">
+              <RdSelect
+                aria-label="编辑任务类型"
+                disabled={readOnly || submitting}
+                value={taskType}
+                onValueChange={(nextValue) => setTaskType(nextValue as IpdTaskType)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                options={types.choices(IPD_TASK_TYPES.map(value => ({ value, label: IPD_TASK_TYPE_LABELS[value] })), task.taskType)}
+              />
+            </FormField>
+            <FormField label="所属阶段">
+              <input
+                type="text"
+                aria-label="编辑所属阶段"
+                value={phase}
+                onChange={(e) => setPhase(e.target.value)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+              />
+            </FormField>
+            <FormField label="上级父任务" hint="仅限同项目且非子孙任务" span={2}>
+              <RdSelect
+                aria-label="编辑父任务"
+                disabled={readOnly || submitting}
+                value={parentId}
+                onValueChange={(nextValue) => setParentId(nextValue)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+                options={[
+                  { value: '', label: '无（顶级 WBS 任务）' },
+                  ...eligibleParents.map((t) => ({ value: String(t.id), label: `${t.taskCode} · ${t.title}` })),
+                ]}
+              />
+            </FormField>
+          </FormSection>
+
+          <FormSection title="执行与排期" columns={2}>
+            <TaskRole value={role} onChange={setRole} disabled={readOnly || submitting} />
+            <FormField label="执行人（责任人）">
+              <ResponsiblePersonPicker
+                label="任务责任人"
+                disabled={readOnly || submitting}
+                onChange={setAssignee}
+                value={assignee ?? { name: task.assigneeName, userId: task.assigneeUserId, departmentName: task.assigneeDepartmentName }}
+              />
+            </FormField>
+            <FormField label="计划开始">
+              <input
+                type="date"
+                aria-label="计划开始"
+                value={plannedStart}
+                onChange={(e) => setPlannedStart(e.target.value)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+              />
+            </FormField>
+            <FormField label="计划完成">
+              <input
+                type="date"
+                aria-label="计划完成"
+                value={plannedEnd}
+                onChange={(e) => setPlannedEnd(e.target.value)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
+              />
+            </FormField>
+          </FormSection>
+
+          <FormSection title="描述与进展" columns={2}>
+            <TaskTextFields key={task.id} task={task} />
+          </FormSection>
+        </fieldset>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+          <button
+            type="button"
+            style={SECONDARY_BTN_STYLE}
+            onClick={bridgeDrawerKey && onClose ? () => onClose() : dismissOverlayFromButton}
+          >
+            {readOnly ? '关闭' : '取消'}
+          </button>
+          {!readOnly && onDelete && !task.sourceRiskId && task.sourceSystem === 'native' && !task.externalWorkItemId &&
+            <DeleteRecordButton key={task.id} kind="任务" title={task.title} busy={submitting} onDelete={onDelete} />}
+          {!readOnly && (
+            <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>
+              {submitting ? '保存中…' : '保存变更'}
+            </button>
+          )}
+        </div>
+      </form>
+      <div style={{ marginTop: 12 }} data-drawer-comments="task">
+        <EntityCommentThread
+          entityType="task"
+          entityId={String(task.id)}
+          entityTitle={task.title}
+          projectId={task.projectId}
+        />
+      </div>
+      <div
+        data-drawer-sync-meta="task"
+        style={{
+          marginTop: 12,
+          padding: '8px 10px',
+          borderTop: NEUTRAL_BORDER,
+          fontSize: 11.5,
+          color: IPD_OPS_TOKENS.textSecondary,
+          display: 'flex',
+          flexWrap: 'wrap',
+          gap: '4px 12px',
+        }}
+      >
+        <span>任务编号：{task.taskCode}</span>
+        <span>同步来源：<span>{task.sourceSystem === 'meegle'
+          ? (task.localEditedFields && task.localEditedFields.length > 0 ? '飞书同步 · 已编辑' : '飞书同步')
+          : '本地创建'}</span></span>
+      </div>
+    </>
+  );
+}
+
+export function TaskEditDrawer({
+  task,
+  readOnly = false,
+  projectName,
+  projectOptions = [],
+  allTasks,
+  submitting,
+  errorMsg,
+  isVersionConflict = false,
+  onReload,
+  onClose, onDelete,
+  onSave,
+}: TaskEditDrawerProps) {
+  return (
     <RightDrawer
       open={Boolean(task)}
       title={task ? (readOnly ? `任务详情 ${task.taskCode}` : `编辑任务 ${task.taskCode}`) : '编辑任务'}
@@ -143,232 +489,20 @@ export function TaskEditDrawer({
       onClose={onClose}
     >
       {task ? (
-        <>
-        {task.sourceRiskId && <a href={`/plm/ipd/risks?riskId=${task.sourceRiskId}`}>查看来源风险</a>}
-        {readOnly ? (
-          <div
-            data-task-readonly-hint="true"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '8px 10px',
-              border: NEUTRAL_BORDER,
-              borderRadius: 8,
-              background: IPD_OPS_TOKENS.surfaceMuted,
-              color: IPD_OPS_TOKENS.textSecondary,
-              fontSize: 12,
-              lineHeight: 1.5,
-            }}
-          >
-            <Lock size={13} aria-hidden />
-            <span>当前账号为只读权限，仅可查看任务详情。</span>
-          </div>
-        ) : null}
-        {task.sourceSystem === 'meegle' ? (
-          <div
-            data-meegle-sync-hint="task"
-            style={{
-              padding: '8px 10px',
-              marginBottom: 10,
-              border: NEUTRAL_BORDER,
-              borderRadius: 8,
-              background: IPD_OPS_TOKENS.surfaceMuted,
-              color: IPD_OPS_TOKENS.textSecondary,
-              fontSize: 12,
-              lineHeight: 1.5,
-            }}
-          >
-            来自飞书项目同步：本地修改将在飞书增量同步时自动保留，不被覆盖。
-          </div>
-        ) : null}
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {errorMsg ? (
-            <div
-              role="alert"
-              data-drawer-error="task"
-              style={{
-                padding: '10px 12px',
-                border: NEUTRAL_BORDER,
-                borderRadius: 8,
-                background: 'var(--cs-danger-bg)',
-                color: IPD_OPS_TOKENS.danger,
-                fontSize: 12.5,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <span>{errorMsg}</span>
-              {isVersionConflict && onReload ? (
-                <button
-                  type="button"
-                  data-action="reload-latest-task"
-                  onClick={onReload}
-                  style={{ ...SECONDARY_BTN_STYLE, height: 28, fontSize: 12, flexShrink: 0 }}
-                >
-                  刷新最新
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-
-          <fieldset disabled={readOnly} style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <FormSection title="基本信息" columns={2}>
-              {task.sourceSystem === 'meegle' && (
-                <FormField label="所属项目" span={2}>
-                  <RdSelect
-                    aria-label="任务所属项目"
-                    value={projectId}
-                    disabled={readOnly || submitting}
-                    onValueChange={next => { setProjectId(next); setParentId(''); }}
-                    style={{ ...INPUT_STYLE, width: '100%' }}
-                    options={projectOptions.map(p => ({
-                      value: p.projectId, label: formatProjectDisplayName(p.projectId, p.projectName),
-                    }))}
-                  />
-                </FormField>
-              )}
-              <FormField label="任务标题" span={2} required>
-                <input
-                  type="text"
-                  aria-label="编辑任务标题"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                  required
-                />
-              </FormField>
-              <FormField label="任务状态">
-                <RdSelect
-                  aria-label="编辑任务状态"
-                  disabled={readOnly || submitting}
-                  value={status}
-                  onValueChange={(nextValue) => setStatus(nextValue as IpdTaskStatus)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                  options={IPD_TASK_STATUSES.map((st) => ({ value: st, label: IPD_TASK_STATUS_LABELS[st] }))}
-                />
-              </FormField>
-              <FormField label="优先级">
-                <RdSelect
-                  aria-label="编辑优先级"
-                  disabled={readOnly || submitting}
-                  value={priority}
-                  onValueChange={(nextValue) => setPriority(nextValue as IpdTaskPriority)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                  options={IPD_TASK_PRIORITIES.map((p) => ({ value: p, label: IPD_TASK_PRIORITY_LABELS[p] }))}
-                />
-              </FormField>
-              <FormField label="任务类型">
-                <RdSelect
-                  aria-label="编辑任务类型"
-                  disabled={readOnly || submitting}
-                  value={taskType}
-                  onValueChange={(nextValue) => setTaskType(nextValue as IpdTaskType)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                  options={types.choices(IPD_TASK_TYPES.map(value => ({ value, label: IPD_TASK_TYPE_LABELS[value] })), task?.taskType)}
-                />
-              </FormField>
-              <FormField label="所属阶段">
-                <input
-                  type="text"
-                  aria-label="编辑所属阶段"
-                  value={phase}
-                  onChange={(e) => setPhase(e.target.value)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                />
-              </FormField>
-              <FormField label="上级父任务" hint="仅限同项目且非子孙任务" span={2}>
-                <RdSelect
-                  aria-label="编辑父任务"
-                  disabled={readOnly || submitting}
-                  value={parentId}
-                  onValueChange={(nextValue) => setParentId(nextValue)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                  options={[
-                    { value: '', label: '无（顶级 WBS 任务）' },
-                    ...eligibleParents.map((t) => ({ value: String(t.id), label: `${t.taskCode} · ${t.title}` })),
-                  ]}
-                />
-              </FormField>
-            </FormSection>
-
-            <FormSection title="执行与排期" columns={2}>
-              <TaskRole value={role} onChange={setRole} disabled={readOnly || submitting} />
-              <FormField label="执行人（责任人）">
-                <ResponsiblePersonPicker
-                  label="任务责任人"
-                  disabled={readOnly || submitting}
-                  onChange={setAssignee}
-                  value={assignee ?? { name: task.assigneeName, userId: task.assigneeUserId, departmentName: task.assigneeDepartmentName }}
-                />
-              </FormField>
-              <FormField label="计划开始">
-                <input
-                  type="date"
-                  aria-label="计划开始"
-                  value={plannedStart}
-                  onChange={(e) => setPlannedStart(e.target.value)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                />
-              </FormField>
-              <FormField label="计划完成">
-                <input
-                  type="date"
-                  aria-label="计划完成"
-                  value={plannedEnd}
-                  onChange={(e) => setPlannedEnd(e.target.value)}
-                  style={{ ...INPUT_STYLE, width: '100%' }}
-                />
-              </FormField>
-            </FormSection>
-
-            <FormSection title="描述与进展" columns={2}>
-              <TaskTextFields key={task.id} task={task} />
-            </FormSection>
-          </fieldset>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
-            <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
-              {readOnly ? '关闭' : '取消'}
-            </button>
-            {!readOnly && onDelete && !task.sourceRiskId && task.sourceSystem === 'native' && !task.externalWorkItemId &&
-              <DeleteRecordButton key={task.id} kind="任务" title={task.title} busy={submitting} onDelete={onDelete} />}
-            {!readOnly && (
-              <button type="submit" disabled={submitting} style={PRIMARY_BTN_STYLE}>
-                {submitting ? '保存中…' : '保存变更'}
-              </button>
-            )}
-          </div>
-        </form>
-        <div style={{ marginTop: 12 }} data-drawer-comments="task">
-          <EntityCommentThread
-            entityType="task"
-            entityId={String(task.id)}
-            entityTitle={task.title}
-            projectId={task.projectId}
-          />
-        </div>
-        <div
-          data-drawer-sync-meta="task"
-          style={{
-            marginTop: 12,
-            padding: '8px 10px',
-            borderTop: NEUTRAL_BORDER,
-            fontSize: 11.5,
-            color: IPD_OPS_TOKENS.textSecondary,
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '4px 12px',
-          }}
-        >
-          <span>任务编号：{task.taskCode}</span>
-          <span>同步来源：<span>{task.sourceSystem === 'meegle'
-            ? (task.localEditedFields && task.localEditedFields.length > 0 ? '飞书同步 · 已编辑' : '飞书同步')
-            : '本地创建'}</span></span>
-        </div>
-        </>
+        <TaskEditDrawerBody
+          task={task}
+          readOnly={readOnly}
+          projectName={projectName}
+          projectOptions={projectOptions}
+          allTasks={allTasks}
+          submitting={submitting}
+          errorMsg={errorMsg}
+          isVersionConflict={isVersionConflict}
+          onReload={onReload}
+          onClose={onClose}
+          onDelete={onDelete}
+          onSave={onSave}
+        />
       ) : null}
     </RightDrawer>
   );

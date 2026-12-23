@@ -149,6 +149,7 @@ export interface TaskWbsTableProps {
   readOnly?: boolean;
   ledger: LedgerView;
   loading: boolean;
+  density?: 'comfortable' | 'compact';
   groupBy?: ListGroupBy;
   visibleRows: IpdTaskTreeNode[];
   collapsedIds: Set<number>;
@@ -405,6 +406,7 @@ export function TaskWbsTable({
   readOnly,
   ledger,
   loading,
+  density = 'comfortable',
   groupBy = 'none',
   visibleRows,
   collapsedIds,
@@ -488,7 +490,7 @@ export function TaskWbsTable({
   );
 
   return (
-    <div data-ipd-ops-table="tasks" className="rd-ledger-table-wrap">
+    <div data-ipd-ops-table="tasks" data-density={density} className="rd-ledger-table-wrap">
       <Table className="rd-ledger-table" aria-label="研发任务表" aria-busy={loading && !data.length}>
         <TableHeader>
           <TableRow>

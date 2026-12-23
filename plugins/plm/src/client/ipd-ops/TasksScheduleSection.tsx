@@ -1,7 +1,12 @@
 import { personName } from '../../shared/ipd-ops/person';
-import React from 'react';
+import React, { useMemo } from 'react';
+import {
+  GanttTimeline,
+  type GanttGroup,
+  type GanttItem,
+} from '@soundworkbench/workbench-kit';
 import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
-import { Calendar, ChevronDown, ChevronRight } from 'lucide-react';
+import { Calendar } from 'lucide-react';
 import {
   IPD_TASK_STATUS_LABELS,
   type IpdTaskRecord,
@@ -198,6 +203,14 @@ export function buildProjectScheduleModel(tasks: readonly IpdTaskRecord[]): Proj
   };
 }
 
+const GANTT_STATUS_TONE: Record<IpdTaskStatus, NonNullable<GanttItem['tone']>> = {
+  done: 'success',
+  in_progress: 'info',
+  blocked: 'danger',
+  todo: 'neutral',
+  cancelled: 'neutral',
+};
+
 const SCHEDULE_STATUS_TONE: Record<IpdTaskStatus, 'ok' | 'info' | 'warn' | 'danger' | 'quiet'> = {
   done: 'ok',
   in_progress: 'info',
@@ -206,20 +219,11 @@ const SCHEDULE_STATUS_TONE: Record<IpdTaskStatus, 'ok' | 'info' | 'warn' | 'dang
   cancelled: 'quiet',
 };
 
-function scheduleBarColor(status: IpdTaskStatus): string {
-  if (status === 'done') return 'var(--sw-success, var(--chart-2))';
-  if (status === 'blocked') return 'var(--destructive)';
-  if (status === 'in_progress') return 'var(--primary)';
-  if (status === 'cancelled') return 'var(--border)';
-  return 'var(--muted-foreground)';
-}
-
 export interface TasksScheduleSectionProps {
   scheduleModel: ProjectScheduleModel;
   loading: boolean;
   readOnly: boolean;
-  collapsedPhases: Record<string, boolean>;
-  onTogglePhase: (phase: string) => void;
+  selectedTaskId?: string | null;
   onSelectTask: (task: IpdTaskRecord) => void;
 }
 
@@ -227,16 +231,60 @@ export function TasksScheduleSection({
   scheduleModel,
   loading,
   readOnly,
-  collapsedPhases,
-  onTogglePhase,
+  selectedTaskId = null,
   onSelectTask,
 }: TasksScheduleSectionProps) {
+  const { ganttGroups, ganttItems, taskById, unscheduledBars } = useMemo(() => {
+    const groups: GanttGroup[] = [];
+    const items: GanttItem[] = [];
+    const byId = new Map<string, IpdTaskRecord>();
+    const unscheduled: Array<{ phase: string; bar: ProjectScheduleTaskBar }> = [];
+
+    for (const group of scheduleModel.groups) {
+      if (group.scheduledCount > 0) {
+        groups.push({
+          id: group.phase,
+          title: group.phase,
+          subtitle: `已排期 ${group.scheduledCount}/${group.tasks.length} · 已完成 ${group.doneCount}`,
+        });
+      }
+      for (const bar of group.tasks) {
+        const id = String(bar.task.id);
+        byId.set(id, bar.task);
+        if (bar.scheduled && bar.startMs !== null && bar.endMs !== null) {
+          items.push({
+            id,
+            groupId: group.phase,
+            code: bar.task.taskCode,
+            title: bar.task.title,
+            owner: personName(bar.task.assigneeName) || '待分配',
+            start: formatUtcIsoDate(bar.startMs),
+            end: formatUtcIsoDate(bar.endMs),
+            progress: bar.progressPct ?? undefined,
+            tone: GANTT_STATUS_TONE[bar.task.status],
+            statusLabel: IPD_TASK_STATUS_LABELS[bar.task.status],
+            summary: bar.dateLabel,
+          });
+        } else {
+          unscheduled.push({ phase: group.phase, bar });
+        }
+      }
+    }
+
+    return {
+      ganttGroups: groups,
+      ganttItems: items,
+      taskById: byId,
+      unscheduledBars: unscheduled,
+    };
+  }, [scheduleModel]);
+
   return (
     <div
       data-tasks-schedule-view="true"
       role="region"
       aria-label="项目阶段排期时间轴"
-      style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}
+      style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}
     >
       <div
         style={{
@@ -277,259 +325,95 @@ export function TasksScheduleSection({
       ) : scheduleModel.groups.length === 0 ? (
         <div className="rd-empty-cell">当前筛选条件下暂无任务排期记录</div>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: 720 }}>
+        <>
+          {ganttItems.length > 0 && scheduleModel.minDateMs !== null && scheduleModel.maxDateMs !== null ? (
+            <GanttTimeline
+              title="项目阶段排期"
+              rangeStart={formatUtcIsoDate(scheduleModel.minDateMs)}
+              rangeEnd={formatUtcIsoDate(scheduleModel.maxDateMs)}
+              groups={ganttGroups}
+              items={ganttItems}
+              selectedItemId={selectedTaskId}
+              onSelectItem={(item) => {
+                if (readOnly) return;
+                const task = taskById.get(item.id);
+                if (task) onSelectTask(task);
+              }}
+            />
+          ) : null}
+
+          {unscheduledBars.length > 0 ? (
             <div
+              data-schedule-unscheduled-section="true"
               style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(240px, 320px) 1fr',
-                borderBottom: NEUTRAL_BORDER,
+                borderTop: NEUTRAL_BORDER,
                 background: 'var(--card)',
-                fontSize: 12,
-                color: 'var(--muted-foreground)',
               }}
             >
-              <div style={{ padding: '8px 14px', fontWeight: 600, borderRight: NEUTRAL_BORDER }}>
-                IPD 阶段 / 任务
+              <div
+                style={{
+                  padding: '8px 14px',
+                  borderBottom: NEUTRAL_BORDER,
+                  background: 'color-mix(in srgb, var(--muted) 55%, var(--card))',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  color: 'var(--foreground)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <span>待排期任务</span>
+                <StatusPill tone="warn">{unscheduledBars.length} 项</StatusPill>
               </div>
-              <div style={{ position: 'relative', padding: '8px 14px', minHeight: 34 }}>
-                {scheduleModel.ticks.length > 0 ? (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontVariantNumeric: 'tabular-nums' }}>
-                    {scheduleModel.ticks.map((tick, idx) => (
-                      <span key={`${tick.label}-${idx}`} data-schedule-tick={tick.label}>
-                        {tick.label}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span>时间轴（待补充计划起止日期）</span>
-                )}
-              </div>
-            </div>
-
-            {scheduleModel.groups.map((group) => {
-              const isCollapsed = Boolean(collapsedPhases[group.phase]);
-              return (
-                <div key={group.phase} data-schedule-phase={group.phase}>
-                  <button
-                    type="button"
-                    aria-expanded={!isCollapsed}
-                    data-schedule-phase-toggle={group.phase}
-                    onClick={() => onTogglePhase(group.phase)}
+              {unscheduledBars.map(({ phase, bar }) => {
+                const { task } = bar;
+                return (
+                  <div
+                    key={task.id}
+                    data-schedule-task-row={task.taskCode}
                     style={{
-                      width: '100%',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: 10,
+                      gap: 12,
                       padding: '8px 14px',
-                      border: 0,
                       borderBottom: NEUTRAL_BORDER,
-                      background: 'color-mix(in srgb, var(--muted) 55%, var(--card))',
-                      color: 'var(--foreground)',
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      textAlign: 'left',
+                      fontSize: 13,
                     }}
                   >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      {isCollapsed ? (
-                        <ChevronRight size={14} aria-hidden="true" />
-                      ) : (
-                        <ChevronDown size={14} aria-hidden="true" />
-                      )}
-                      <span>{group.phase}</span>
-                      <StatusPill tone="quiet">{group.tasks.length} 项</StatusPill>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <StatusPill tone="quiet">{phase}</StatusPill>
+                      <span style={{ fontWeight: 500, color: 'var(--foreground)' }}>{task.title}</span>
+                      <StatusPill tone={SCHEDULE_STATUS_TONE[task.status]}>
+                        {IPD_TASK_STATUS_LABELS[task.status]}
+                      </StatusPill>
+                      <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
+                        {personName(task.assigneeName) || '待分配'}
+                      </span>
                     </span>
-                    <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted-foreground)' }}>
-                      已排期 {group.scheduledCount}/{group.tasks.length} · 已完成 {group.doneCount}
-                    </span>
-                  </button>
-
-                  {!isCollapsed &&
-                    group.tasks.map((bar) => {
-                      const { task } = bar;
-                      const barColor = scheduleBarColor(task.status);
-                      return (
-                        <div
-                          key={task.id}
-                          data-schedule-task-row={task.taskCode}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'minmax(240px, 320px) 1fr',
-                            borderBottom: NEUTRAL_BORDER,
-                            background: 'var(--card)',
-                            alignItems: 'center',
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!readOnly) onSelectTask(task);
-                            }}
-                            style={{
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 4,
-                              padding: '10px 14px',
-                              border: 0,
-                              borderRight: NEUTRAL_BORDER,
-                              background: 'transparent',
-                              textAlign: 'left',
-                              cursor: readOnly ? 'default' : 'pointer',
-                              minWidth: 0,
-                            }}
-                          >
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                              <span
-                                style={{
-                                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                                  fontSize: 12,
-                                  color: 'var(--muted-foreground)',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {task.taskCode}
-                              </span>
-                              <span
-                                style={{
-                                  fontSize: 13,
-                                  fontWeight: 500,
-                                  color: 'var(--foreground)',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                                title={task.title}
-                              >
-                                {task.title}
-                              </span>
-                            </span>
-                            <span
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 8,
-                                flexWrap: 'wrap',
-                                fontSize: 12,
-                                color: 'var(--muted-foreground)',
-                              }}
-                            >
-                              <StatusPill tone={SCHEDULE_STATUS_TONE[task.status]}>
-                                {IPD_TASK_STATUS_LABELS[task.status]}
-                              </StatusPill>
-                              <span>{personName(task.assigneeName) || '待分配'}</span>
-                              <span style={{ fontVariantNumeric: 'tabular-nums' }}>{bar.dateLabel}</span>
-                            </span>
-                          </button>
-
-                          <div
-                            style={{
-                              position: 'relative',
-                              padding: '10px 14px',
-                              minHeight: 46,
-                              display: 'flex',
-                              alignItems: 'center',
-                            }}
-                          >
-                            {bar.scheduled && bar.leftPct !== null && bar.widthPct !== null ? (
-                              <div style={{ position: 'relative', width: '100%', height: 26 }}>
-                                <button
-                                  type="button"
-                                  data-schedule-bar={task.taskCode}
-                                  data-schedule-status={task.status}
-                                  aria-label={`${task.title} ${bar.dateLabel} ${IPD_TASK_STATUS_LABELS[task.status]}`}
-                                  title={`${task.taskCode} ${task.title}｜${bar.dateLabel}｜${IPD_TASK_STATUS_LABELS[task.status]}${bar.progressPct !== null ? ` (${bar.progressPct}%)` : ''}`}
-                                  onClick={() => {
-                                    if (!readOnly) onSelectTask(task);
-                                  }}
-                                  style={{
-                                    position: 'absolute',
-                                    left: `${bar.leftPct}%`,
-                                    width: `${bar.widthPct}%`,
-                                    minWidth: 16,
-                                    height: 24,
-                                    top: 1,
-                                    borderRadius: 'var(--radius-sm, 6px)',
-                                    border: `1px solid ${barColor}`,
-                                    background: `color-mix(in srgb, ${barColor} 20%, var(--card))`,
-                                    overflow: 'hidden',
-                                    padding: '0 6px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    cursor: readOnly ? 'default' : 'pointer',
-                                    color: 'var(--foreground)',
-                                    fontSize: 12,
-                                  }}
-                                >
-                                  {bar.progressPct !== null && bar.progressPct > 0 && (
-                                    <span
-                                      aria-hidden="true"
-                                      data-schedule-progress={bar.progressPct}
-                                      style={{
-                                        position: 'absolute',
-                                        inset: 0,
-                                        width: `${bar.progressPct}%`,
-                                        background: `color-mix(in srgb, ${barColor} 42%, transparent)`,
-                                        pointerEvents: 'none',
-                                      }}
-                                    />
-                                  )}
-                                  <span
-                                    style={{
-                                      position: 'relative',
-                                      zIndex: 1,
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                      whiteSpace: 'nowrap',
-                                    }}
-                                  >
-                                    {task.title}
-                                  </span>
-                                  {bar.progressPct !== null && (
-                                    <span
-                                      style={{
-                                        position: 'relative',
-                                        zIndex: 1,
-                                        marginLeft: 6,
-                                        flexShrink: 0,
-                                        fontVariantNumeric: 'tabular-nums',
-                                        fontWeight: 600,
-                                      }}
-                                    >
-                                      {bar.progressPct}%
-                                    </span>
-                                  )}
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                data-schedule-unscheduled={task.taskCode}
-                                onClick={() => {
-                                  if (!readOnly) onSelectTask(task);
-                                }}
-                                style={{
-                                  border: 0,
-                                  background: 'transparent',
-                                  padding: 0,
-                                  cursor: readOnly ? 'default' : 'pointer',
-                                }}
-                              >
-                                <StatusPill tone="warn">待排期</StatusPill>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+                    <button
+                      type="button"
+                      data-schedule-unscheduled={task.taskCode}
+                      onClick={() => {
+                        if (!readOnly) onSelectTask(task);
+                      }}
+                      style={{
+                        border: 0,
+                        background: 'transparent',
+                        padding: 0,
+                        cursor: readOnly ? 'default' : 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <StatusPill tone="warn">待排期</StatusPill>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </>
       )}
 
       <LedgerFooter
