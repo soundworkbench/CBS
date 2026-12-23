@@ -996,7 +996,7 @@ export function PlmBomTree({
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         display: 'inline-block',
-                        maxWidth: 260,
+                        maxWidth: 200,
                       }}
                       title={detail}
                     >
@@ -1273,7 +1273,7 @@ export function PlmBomTree({
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 6,
-                maxWidth: 320,
+                maxWidth: 224,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
               }}
@@ -1283,7 +1283,7 @@ export function PlmBomTree({
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
-                  maxWidth: 160,
+                  maxWidth: 120,
                   flexShrink: 0,
                 }}
                 title={categoryDisplay}
@@ -1297,7 +1297,7 @@ export function PlmBomTree({
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
-                    maxWidth: 180,
+                    maxWidth: 100,
                   }}
                   title={part.spec}
                 >

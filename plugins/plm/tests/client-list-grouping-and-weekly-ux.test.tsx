@@ -419,4 +419,29 @@ describe('周会看板分组、行高切换与列宽调整', () => {
     expect(localStorage.getItem(WEEKLY_COL_WIDTHS_KEY)).toBeNull();
     expect((screen.getByRole('button', { name: '重置列宽' }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('1440px 视口列宽预算收紧：前序最小列宽总和留足余量且操作列保障编辑周会完整可见', () => {
+    render(
+      <ProjectsWeeklyView
+        projects={WEEKLY_PROJECTS}
+        roadmap={[]}
+        rmLevel="ALL"
+        ovTpl="ALL"
+        ovShowTest={false}
+        canWrite
+        onClickProjectRow={vi.fn()}
+        onChangeOvTpl={vi.fn()}
+        onChangeRmLevel={vi.fn()}
+        onChangeOvShowTest={vi.fn()}
+      />,
+    );
+    const totalMinWidth = Object.values(WEEKLY_MIN_COL_WIDTHS).reduce((sum, w) => sum + w, 0);
+    expect(totalMinWidth).toBeLessThanOrEqual(920);
+    expect(WEEKLY_MIN_COL_WIDTHS.actions).toBeGreaterThanOrEqual(148);
+    const completedCell = document.querySelector<HTMLElement>('[data-weekly-text-cell="completed"]')!;
+    expect(parseInt(completedCell.style.minWidth, 10)).toBeLessThanOrEqual(120);
+    const actionsHeader = document.querySelector<HTMLElement>('[data-weekly-col="actions"]')!;
+    expect(parseInt(actionsHeader.style.minWidth, 10)).toBe(WEEKLY_MIN_COL_WIDTHS.actions);
+    expect(screen.getAllByRole('button', { name: '编辑周会' }).length).toBe(2);
+  });
 });

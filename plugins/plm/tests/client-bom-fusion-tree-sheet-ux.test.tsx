@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { PlmBomEnrichedRow, PlmBomResponse, PlmPart } from '../src/shared/plm/index.js';
 import { PlmBomTree } from '../src/client/plm/PlmBomTree';
+import { EBOM_TREE_CSS } from '../src/client/styles/ebom-tree.theme';
 import { PlmPartsMasterTable } from '../src/client/plm/PlmBomTables';
 import { formatBomCategoryLabel } from '../src/client/plm/plmClientTypes';
 import { DetailSheet } from '../src/client/components/DetailSheet';
@@ -176,11 +177,14 @@ describe('Plan 1 BOM Fusion Tree, Plan B DetailSheet Header & Hyperlink Navigati
     expect(rootRow.querySelector('.sw-rc-tree-count')?.textContent?.trim()).toBe('2');
     expect(sub1Row.querySelector('.sw-rc-tree-count')?.textContent?.trim()).toBe('2');
 
-    // 3. Deduplicated SAP category labels (no "9003 · 9003 自定义物料")
+    // 3. Deduplicated SAP category labels (no "9003 · 9003 自定义物料") & 1440px tightened column budget
     const sub1Cat = container.querySelector<HTMLElement>('[data-plm-bom-category-cell="200-0010"]')!;
     expect(sub1Cat.textContent).toContain('9003 PCBA与屏蔽箱半成品');
     expect(sub1Cat.textContent).not.toContain('9003 · 9003');
     expect(sub1Cat.textContent).not.toContain('自定义物料');
+    expect(parseInt(sub1Cat.style.maxWidth, 10)).toBeLessThanOrEqual(224);
+    expect(EBOM_TREE_CSS).toContain('.sw-tree-td { min-width: 15.5rem; width: 32%; }');
+    expect(EBOM_TREE_CSS).toContain('padding-inline: 8px;');
 
     const leaf11Cat = container.querySelector<HTMLElement>('[data-plm-bom-category-cell="300-0101"]')!;
     expect(leaf11Cat.textContent).toContain('9005 电子元器件');

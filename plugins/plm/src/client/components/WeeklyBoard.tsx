@@ -189,7 +189,7 @@ export function WeeklyBoard({ rows, open, filterKey, canWrite, refresh }: {
             className={compact ? 'rd-cell-clamp-2' : undefined}
             data-weekly-text-cell={key}
             title={values(project)?.[key] || undefined}
-            style={compact ? { minWidth: 150, maxWidth: 320 } : { ...wrap, minWidth: 150 }}
+            style={compact ? { minWidth: 116, maxWidth: 300 } : { ...wrap, minWidth: 116 }}
           >
             {values(project)?.[key] || '—'}
           </div>
