@@ -32,8 +32,8 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root :where(.sw-page-shell) {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 16px 20px;
+  gap: var(--sw-section-gap, 14px);
+  padding: var(--sw-page-pad-y, 16px) var(--sw-page-pad-x, 20px);
   min-width: 0;
 }
 .cry-ins-root :where(.sw-page-header),
@@ -56,20 +56,16 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-.cry-ins-root .sw-card {
+.cry-ins-root .sw-card:not(.sw-stat-card) {
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
   color: var(--card-foreground);
-  box-shadow: var(--shadow-card);
 }
 .cry-ins-root .cry-ins-panel { display: grid; gap: 16px; align-content: start; }
 .cry-ins-root :where(.sw-stat-grid) {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
   width: 100%;
   margin: 0;
 }
@@ -90,15 +86,14 @@ html.dark .cry-ins-root, html[data-theme="dark"] .cry-ins-root { color-scheme: d
 .cry-ins-root .sw-tabs { max-width: 100%; }
 .cry-ins-root .sw-tabs small { margin-left: 6px; }
 .cry-ins-root .cry-ins-calendar { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.cry-ins-root :where(.sw-table-frame) { min-width: 0; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.cry-ins-root :where(.sw-table-frame) { min-width: 0; overflow: auto; }
 .cry-ins-root :where(.sw-state) { color: var(--muted-foreground); text-align: center; padding: 24px; }
 .cry-ins-root .cry-ins-list { margin: 0; padding: 0; list-style: none; min-width: 0; }
 @media (width < 900px) {
-  .cry-ins-root .sw-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cry-ins-root .cry-ins-access { grid-template-columns: minmax(0, 1fr); }
 }
 @media (width < 600px) {
-  .cry-ins-root .sw-card { padding: 16px; }
+  .cry-ins-root .sw-card:not(.sw-stat-card) { padding: 16px; }
   .cry-ins-root .sw-stat-value { font-size: 20px; overflow-wrap: anywhere; }
 }
 .cry-ins-root .cry-ins-boards, .cry-ins-root .cry-ins-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; align-items: start; }
