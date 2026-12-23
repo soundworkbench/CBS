@@ -5,7 +5,14 @@ import { userId } from '../../../../workbench-shell/src/shared/notifications';
 import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../shared/access-control/roles';
 import { AI_PREREVIEW_STAGE_CODES, REVIEW_THRESHOLDS, type ReviewNodeKey } from '../../shared/ai-prereview';
 import { mergeLocalEditedFields } from '../../shared/local-edit-fields';
-import type { IpdActor } from '../../shared/ipd';
+import type {
+  IpdActor,
+  IpdFormalReviewOverallDecision,
+  IpdFormalReviewStepStatus,
+  IpdReviewTodoItem,
+  IpdRoleAssessment,
+  IpdRoleReviewerRef,
+} from '../../shared/ipd';
 import { forProjectViewer, projectScope } from '../project-scope';
 import { resolveSafeUserDisplayName } from '../mcp/key-service';
 import { assertZeroPiiPayload, IpdServiceError, parseJsonObject, requireCollection, runInTransaction, toPlainRow } from './ipd-error';
@@ -19,14 +26,39 @@ import { archiveSlots, reviewTransaction } from './review-archive';
 import { loadIpdTemplate } from './pmo-prereview-seed';
 import { assertUpstreamReviews, latestRound, rounds, signatures } from './formal-review-state';
 import { notifyReviewers, reviewMaterials, type NotificationApp } from './formal-review-materials';
+import { getReviewRolePolicy, resolvePresetRoleReviewers } from './review-role-policy-service';
 
 type Row = Record<string, unknown>;
 const target = z.object({ projectId: z.string().trim().min(1).max(120), nodeKey: z.enum(AI_PREREVIEW_STAGE_CODES) }).strict();
 const version = z.number().int().positive().max(2147483646);
 const itemKey = z.string().trim().min(1).max(120);
+
+const roleReviewerInputSchema = z.object({
+  userId: z.union([userId, z.null()]).optional(),
+  memberId: z.string().trim().max(120).nullable().optional(),
+  displayName: z.string().trim().min(1).max(120).optional(),
+}).strict();
+
+const roleAssessmentInputSchema = z.object({
+  roleKey: z.string().trim().min(1).max(80),
+  roleName: z.string().trim().min(1).max(120).optional(),
+  reviewerIds: z.array(userId).max(64).optional(),
+  reviewers: z.array(roleReviewerInputSchema).max(64).optional(),
+  decision: z.enum(['yes', 'no']),
+}).strict();
+
+const reviewTodoItemSchema = z.object({
+  text: z.string().trim().min(1).max(1000),
+  owner: z.string().trim().max(120).optional(),
+  dueDate: z.string().trim().max(40).optional(),
+}).strict();
+
 const startInput = target.extend({
   expectedLockVersion: version,
-  assignments: z.array(z.object({ itemKey, reviewerUserIds: z.array(userId).min(1).max(64) }).strict()).min(1).max(500),
+  assignments: z.array(z.object({ itemKey, reviewerUserIds: z.array(userId).min(1).max(64) }).strict()).min(1).max(500).optional(),
+  roleAssessments: z.array(roleAssessmentInputSchema).max(64).optional(),
+  overallDecision: z.enum(['pass', 'fail']).optional(),
+  reviewTodos: z.union([z.string().max(4000), z.array(reviewTodoItemSchema).max(100)]).optional(),
 });
 const replyInput = target.extend({
   roundNo: version, itemKey, verdict: z.enum(['pass', 'conditional', 'fail', 'na']),
@@ -35,6 +67,76 @@ const replyInput = target.extend({
 type Target = z.infer<typeof target>;
 type Criterion = { itemKey: string; title: string; isVeto: boolean };
 type Decision = 'approve' | 'reject';
+
+function normalizeReviewTodos(raw: z.infer<typeof startInput>['reviewTodos']): IpdReviewTodoItem[] {
+  if (raw === undefined) return [];
+  if (typeof raw === 'string') {
+    const lines = raw
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(Boolean);
+    for (const line of lines) assertZeroPiiPayload(line, '评审待办');
+    return lines.map(text => ({ text }));
+  }
+  const out: IpdReviewTodoItem[] = [];
+  for (const item of raw) {
+    assertZeroPiiPayload(item.text, '评审待办');
+    if (item.owner) assertZeroPiiPayload(item.owner, '待办责任人');
+    out.push({
+      text: item.text,
+      ...(item.owner ? { owner: item.owner } : {}),
+      ...(item.dueDate ? { dueDate: item.dueDate } : {}),
+    });
+  }
+  return out;
+}
+
+function normalizeRoleAssessments(
+  raw: z.infer<typeof startInput>['roleAssessments'],
+  roleNameMap: Map<string, string>,
+): IpdRoleAssessment[] {
+  if (!raw?.length) return [];
+  return raw.map(item => {
+    const roleName = (item.roleName?.trim() || roleNameMap.get(item.roleKey) || item.roleKey);
+    assertZeroPiiPayload(roleName, '评审角色名称');
+    const idSet = new Set<string>();
+    const reviewers: IpdRoleReviewerRef[] = [];
+    const seenReviewer = new Set<string>();
+    for (const uid of item.reviewerIds ?? []) {
+      idSet.add(uid);
+      const key = `u:${uid}`;
+      if (!seenReviewer.has(key)) {
+        seenReviewer.add(key);
+        reviewers.push({ userId: uid, memberId: null, displayName: '' });
+      }
+    }
+    for (const rev of item.reviewers ?? []) {
+      const uid = rev.userId ? String(rev.userId).trim() : null;
+      const mid = rev.memberId ? String(rev.memberId).trim() : null;
+      const displayName = (rev.displayName ?? '').trim();
+      if (displayName) assertZeroPiiPayload(displayName, '评审人姓名');
+      if (uid) idSet.add(uid);
+      const key = uid ? `u:${uid}` : mid ? `m:${mid}` : `n:${displayName}`;
+      if (seenReviewer.has(key)) {
+        const existing = reviewers.find(r => (uid ? r.userId === uid : mid ? r.memberId === mid : r.displayName === displayName));
+        if (existing) {
+          if (displayName && !existing.displayName) existing.displayName = displayName;
+          if (mid && !existing.memberId) existing.memberId = mid;
+        }
+      } else {
+        seenReviewer.add(key);
+        reviewers.push({ userId: uid, memberId: mid, displayName });
+      }
+    }
+    return {
+      roleKey: item.roleKey,
+      roleName,
+      reviewerIds: Array.from(idSet),
+      reviewers,
+      decision: item.decision,
+    };
+  });
+}
 
 function conflict(): never {
   throw new IpdServiceError('VERSION_CONFLICT', 409, '节点、轮次或会签状态已变化，请刷新');
@@ -102,7 +204,8 @@ async function criteriaFor(db: Database, t: Target, project: Row, transaction: u
 }
 
 async function recordChange(db: Database, t: Target, node: Row, project: Row, actor: IpdActor,
-  transaction: unknown, detail: Row, status?: 'pre_review' | 'done' | 'blocked') {
+  transaction: unknown, detail: Row, status?: 'in_progress' | 'pre_review' | 'done' | 'blocked',
+  rawJsonPatch?: Row) {
   const lock = Number(node.lock_version);
   const patch: Row = { lock_version: lock + 1 };
   if (status && normalizeIpdNodeStatus(node.status) !== 'done') {
@@ -110,8 +213,12 @@ async function recordChange(db: Database, t: Target, node: Row, project: Row, ac
     if (status === 'done') patch.actual_end = new Date().toISOString().slice(0, 10);
     if (project.source === 'meegle') {
       patch.local_edited_fields = mergeLocalEditedFields(node.local_edited_fields, ['status']);
-      patch.raw_json = { ...parseJsonObject(node.raw_json), s: status };
+      patch.raw_json = { ...parseJsonObject(node.raw_json), ...(rawJsonPatch ?? {}), s: status };
+    } else if (rawJsonPatch) {
+      patch.raw_json = { ...parseJsonObject(node.raw_json), ...rawJsonPatch };
     }
+  } else if (rawJsonPatch) {
+    patch.raw_json = { ...parseJsonObject(node.raw_json), ...rawJsonPatch };
   }
   const [updated] = await requireCollection(db, 'rd_workflow_nodes').model.update(patch, {
     where: { ...nodeWhere(t), id: node.id, lock_version: lock }, transaction,
@@ -131,6 +238,83 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
   if (!parsed.success) invalid();
   const input = parsed.data;
   const initiator = actorId(actor);
+  const overallDecision: IpdFormalReviewOverallDecision = input.overallDecision ?? 'pass';
+  const hasEnhancedFields =
+    input.roleAssessments !== undefined || input.overallDecision !== undefined || input.reviewTodos !== undefined;
+  const reviewTodos = normalizeReviewTodos(input.reviewTodos);
+
+  if (overallDecision === 'fail') {
+    const failedResult = await runInTransaction(db, async transaction => {
+      const { project, node } = await reviewNode(db, input, transaction);
+      await requireReviewInitiator(db, project, actor, transaction);
+      if (normalizeIpdNodeStatus(node.status) === 'done' || Number(node.lock_version) !== input.expectedLockVersion) conflict();
+      await assertUpstreamReviews(db, input.projectId, input, transaction);
+      const previous = await latestRound(db, input.projectId, input.nodeKey, transaction);
+      if (previous && previous.status === 'pending') conflict();
+      const roundNo = Number(previous?.round_no ?? 0) + 1;
+      const key = roundWhere(input, roundNo);
+      const policy = await getReviewRolePolicy(db, transaction);
+      const roleNameMap = new Map(policy.roles.map(r => [r.roleKey, r.roleName]));
+      const roleAssessments = normalizeRoleAssessments(input.roleAssessments, roleNameMap);
+      const reviewStepStatus: IpdFormalReviewStepStatus = 'prereview';
+      const snapshot = {
+        prereview: {
+          runId: '',
+          verdict: 'failed' as const,
+          score: 0,
+          vetoFailures: 0,
+          createdAt: '',
+          risk: true,
+          report: null,
+          findings: [] as unknown[],
+        },
+        deliverables: [] as Array<{ name: string; version: number; id: number | string | null; fileIds: string[] }>,
+        criteria: [] as Criterion[],
+        threshold: REVIEW_THRESHOLDS[input.nodeKey],
+        archiveSlots: [] as ReturnType<typeof archiveSlots>,
+        roleAssessments,
+        overallDecision: 'fail' as const,
+        reviewTodos,
+        reviewStepStatus,
+      };
+      const report = {
+        passed: false,
+        overallDecision: 'fail' as const,
+        reviewStepStatus,
+        roleAssessments,
+        reviewTodos,
+        failedRoles: roleAssessments.filter(r => r.decision === 'no').map(r => r.roleKey),
+      };
+      const now = new Date();
+      const round = toPlainRow(await requireCollection(db, rounds).model.create({
+        ...key, started_at: now, closed_at: now, initiator_id: initiator, status: 'returned',
+        snapshot_json: snapshot, report_json: report,
+      }, { transaction }));
+      const nodeLockVersion = await recordChange(
+        db, input, node, project, actor, transaction,
+        { roundNo, overallDecision: 'fail', reviewStepStatus, reviewTodosCount: reviewTodos.length },
+        'in_progress',
+        { reviewStepStatus },
+      );
+      return {
+        roundNo,
+        roundId: String(round.id),
+        status: 'returned' as const,
+        nodeLockVersion,
+        overallDecision: 'fail' as const,
+        reviewStepStatus,
+        roleAssessments,
+        reviewTodos,
+        snapshot,
+        report,
+      };
+    });
+    return {
+      ...failedResult,
+      notifications: { sent: 0, failed: 0, queued: 0, suppressed: 0 },
+    };
+  }
+
   const result = await runInTransaction(db, async transaction => {
     const { project, node } = await reviewNode(db, input, transaction);
     const template = await requireReviewInitiator(db, project, actor, transaction);
@@ -153,8 +337,26 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
     })).map(toPlainRow);
     const excluded = new Set([initiator, ...documents.map(d => String(d.bound_by_user_id)),
       ...checks.filter(c => c.isVeto).map(c => c.checkedBy)]);
-    const assignments = new Map(input.assignments.map(a => [a.itemKey, new Set(a.reviewerUserIds)]));
-    if (!checks.length || assignments.size !== input.assignments.length || checks.length !== assignments.size) invalid();
+
+    let roleAssessments: IpdRoleAssessment[] | undefined;
+    if (input.roleAssessments !== undefined) {
+      const policy = await getReviewRolePolicy(db, transaction);
+      const roleNameMap = new Map(policy.roles.map(r => [r.roleKey, r.roleName]));
+      roleAssessments = normalizeRoleAssessments(input.roleAssessments, roleNameMap);
+    }
+
+    let assignmentEntries = input.assignments;
+    if (!assignmentEntries) {
+      if (!roleAssessments?.length) invalid();
+      const aggregatedReviewerIds = Array.from(
+        new Set(roleAssessments.flatMap(r => r.reviewerIds)),
+      );
+      if (!aggregatedReviewerIds.length || !checks.length) invalid();
+      assignmentEntries = checks.map(c => ({ itemKey: c.itemKey, reviewerUserIds: aggregatedReviewerIds }));
+    }
+
+    const assignments = new Map(assignmentEntries.map(a => [a.itemKey, new Set(a.reviewerUserIds)]));
+    if (!checks.length || assignments.size !== assignmentEntries.length || checks.length !== assignments.size) invalid();
     const groups = new Map<string, number[]>();
     const items: Row[] = [];
     const criteria = checks.map(({ itemKey, title, isVeto }, index) => {
@@ -173,14 +375,46 @@ export async function startFormalReview(db: Database, raw: unknown, actor: IpdAc
     await reviewerAccess(db, input.projectId, [...groups.keys()], transaction);
     const specs = reviewDeliverables(template, node);
     const materials = await reviewMaterials(db, project, node, input.nodeKey, documents, transaction, specs);
-    const snapshot = { ...materials, criteria, threshold: REVIEW_THRESHOLDS[input.nodeKey], archiveSlots: archiveSlots(specs) };
+    const snapshot = {
+      ...materials,
+      criteria,
+      threshold: REVIEW_THRESHOLDS[input.nodeKey],
+      archiveSlots: archiveSlots(specs),
+      ...(hasEnhancedFields ? {
+        roleAssessments: roleAssessments ?? [],
+        overallDecision: 'pass' as const,
+        reviewTodos,
+        reviewStepStatus: 'signoff' as const,
+      } : {}),
+    };
     const round = toPlainRow(await requireCollection(db, rounds).model.create({
       ...key, started_at: new Date(), initiator_id: initiator, status: 'pending', snapshot_json: snapshot,
     }, { transaction }));
     await requireCollection(db, signatures).model.bulkCreate(items, { transaction });
-    const nodeLockVersion = await recordChange(db, input, node, project, actor, transaction,
-      { roundNo, signatures: items.length }, 'pre_review');
-    return { roundNo, roundId: String(round.id), nodeLockVersion, snapshot, groups };
+    const nodeLockVersion = await recordChange(
+      db, input, node, project, actor, transaction,
+      {
+        roundNo,
+        signatures: items.length,
+        ...(hasEnhancedFields ? { overallDecision: 'pass', reviewStepStatus: 'signoff', reviewTodosCount: reviewTodos.length } : {}),
+      },
+      'pre_review',
+      hasEnhancedFields ? { reviewStepStatus: 'signoff' } : undefined,
+    );
+    return {
+      roundNo,
+      roundId: String(round.id),
+      status: 'pending' as const,
+      nodeLockVersion,
+      snapshot,
+      groups,
+      ...(hasEnhancedFields ? {
+        overallDecision: 'pass' as const,
+        reviewStepStatus: 'signoff' as const,
+        roleAssessments: roleAssessments ?? [],
+        reviewTodos,
+      } : {}),
+    };
   });
   const { groups, ...round } = result;
   const notifications = await notifyReviewers(app, input.nodeKey, round.roundId, round.roundNo, groups, round.snapshot);
@@ -251,7 +485,10 @@ export async function signFormalReview(db: Database, raw: unknown, actor: IpdAct
 }
 
 export async function getFormalReview(db: Database, raw: unknown, actor: IpdActor) {
-  const parsed = z.union([z.object({ roundId: userId }).strict(), target.extend({ roundNo: version.optional() })]).safeParse(raw);
+  const parsed = z.union([
+    z.object({ roundId: userId }).strict(),
+    target.extend({ roundNo: version.optional(), prefill: z.boolean().optional() }),
+  ]).safeParse(raw);
   if (!parsed.success) invalid();
   const input = parsed.data;
   const id = actorId(actor);
@@ -259,10 +496,38 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
     ? { id: Number.isSafeInteger(Number(input.roundId)) ? Number(input.roundId) : input.roundId }
     : { project_id: input.projectId, node_key: input.nodeKey, ...(input.roundNo && { round_no: input.roundNo }) };
   const [found] = await requireCollection(db, rounds).model.findAll({ where, order: [['round_no', 'DESC']], limit: 1 });
-  if (!found) throw new IpdServiceError('REVIEW_NOT_FOUND', 404, '未找到正式评审');
+  if (!found) {
+    if ('prefill' in input && input.prefill === true) {
+      await projectScope(db)?.requireProject(input.projectId);
+      const { node } = await loadProjectAndActiveNode(db, input.projectId, input.nodeKey);
+      assertAuthenticatedNodeOperator(actor, String(node.owner_role ?? ''), '查看正式评审');
+      const presetRoleReviewers = await resolvePresetRoleReviewers(db, input.projectId, input.nodeKey);
+      const rawNode = parseJsonObject<{ reviewStepStatus?: unknown }>(node.raw_json);
+      const reviewStepStatus: IpdFormalReviewStepStatus =
+        rawNode?.reviewStepStatus === 'prereview' ? 'prereview' : 'start';
+      return {
+        roundId: null,
+        projectId: input.projectId,
+        nodeKey: input.nodeKey,
+        roundNo: 0,
+        status: 'not_started',
+        startedAt: null,
+        closedAt: null,
+        snapshot: null,
+        report: null,
+        items: [],
+        presetRoleReviewers,
+        roleAssessments: null,
+        overallDecision: null,
+        reviewTodos: [],
+        reviewStepStatus,
+      };
+    }
+    throw new IpdServiceError('REVIEW_NOT_FOUND', 404, '未找到正式评审');
+  }
   const round = toPlainRow(found);
   const projectId = String(round.project_id);
-  const nodeKey = String(round.node_key);
+  const nodeKey = String(round.node_key) as ReviewNodeKey;
   await projectScope(db)?.requireProject(projectId);
   const { node } = await loadProjectAndActiveNode(db, projectId, nodeKey);
   const votes = (await requireCollection(db, signatures).model.findAll({
@@ -271,9 +536,27 @@ export async function getFormalReview(db: Database, raw: unknown, actor: IpdActo
   if (round.initiator_id !== id && !votes.some(v => v.reviewer_id === id)) {
     assertAuthenticatedNodeOperator(actor, String(node.owner_role ?? ''), '查看正式评审');
   }
+  const presetRoleReviewers = await resolvePresetRoleReviewers(db, projectId, nodeKey);
+  const snapshotObj = parseJsonObject<{
+    roleAssessments?: IpdRoleAssessment[];
+    overallDecision?: IpdFormalReviewOverallDecision;
+    reviewTodos?: IpdReviewTodoItem[];
+    reviewStepStatus?: IpdFormalReviewStepStatus;
+  }>(round.snapshot_json);
+  const reviewStepStatus: IpdFormalReviewStepStatus =
+    snapshotObj?.reviewStepStatus === 'prereview' && round.status === 'returned'
+      ? 'prereview'
+      : round.status === 'pending'
+        ? 'signoff'
+        : 'summary';
   return {
     roundId: String(round.id), projectId, nodeKey, roundNo: round.round_no, status: round.status,
     startedAt: round.started_at, closedAt: round.closed_at, snapshot: round.snapshot_json, report: round.report_json,
+    presetRoleReviewers,
+    roleAssessments: snapshotObj?.roleAssessments ?? null,
+    overallDecision: snapshotObj?.overallDecision ?? null,
+    reviewTodos: snapshotObj?.reviewTodos ?? [],
+    reviewStepStatus,
     items: votes.map(v => ({ itemKey: v.item_key, mine: v.reviewer_id === id, reviewerUserId: v.reviewer_id,
       verdict: v.verdict, opinion: v.opinion, submittedAt: v.submitted_at })),
   };

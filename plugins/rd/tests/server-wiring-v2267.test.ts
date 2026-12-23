@@ -357,9 +357,9 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
     await plugin.load();
     await plugin.install();
 
-    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(115);
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(115);
-    expect(db._collections.size).toBe(115);
+    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(116);
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(116);
+    expect(db._collections.size).toBe(116);
 
     // 4 new Wave 2 collections registered
     const wave2NewTables = [...PART_MASTER_COLLECTION_NAMES, ...DRAFT_EBOM_COLLECTION_NAMES];
@@ -563,7 +563,7 @@ describe('v2.2.67 Wave 2 Unified Wiring & Production Root-Cause Regression Guard
     expect(pgDb._syncedCollections.map((c) => c.name)).toEqual([
       ...RD_WORKBENCH_COLLECTION_NAMES.slice(30, 47),
       'rd_ipd_project_contexts', 'rd_ipd_node_skills', 'rd_ipd_review_findings', 'rd_ipd_agent_events',
-      'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items',
+      'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items', 'rd_ipd_project_team_members',
       ...RD_WORKBENCH_COLLECTION_NAMES.slice(47, 74),
     ]);
     // Runs Wave 2 idempotent additive ALTER TABLE statements

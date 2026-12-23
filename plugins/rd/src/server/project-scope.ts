@@ -25,7 +25,7 @@ const projectKeys = new Map<string, string>([
     'rd_plm_quality_issues'].map(name => [name, 'project_work_item_id'] as const),
   ...['rd_ipd_tasks', 'rd_ipd_issues', 'rd_ipd_requirements', 'rd_ipd_risks', 'rd_ipd_timesheets',
     'rd_ipd_project_contexts', 'rd_ipd_review_findings', 'rd_ipd_agent_events',
-    'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items',
+    'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items', 'rd_ipd_project_team_members',
     'rd_tasks', 'rd_issues', 'rd_test_plans'].map(name => [name, 'project_id'] as const),
 ]);
 const internalKeys = new Set(['rd_project_schedule_baselines', 'rd_ai_prereview_runs',
@@ -122,7 +122,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   }
   const identities = ['owner_user_id', 'owner_id', 'owner_name', 'assignee_user_id', 'assignee_name',
     'collaborators', 'collaborator_names', 'collaborator_user_ids', 'tester_name', 'tester_user_id'];
-  const [projects, nodes, risks, issues, defects, tests, runs] = await Promise.all([
+  const [projects, nodes, risks, issues, defects, tests, runs, teamMembers] = await Promise.all([
     rows('rd_projects', ['id', 'work_item_id', 'deleted_at', 'lpdt_role_code', 'project_members', 'raw_json',
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
       'project_manager_user_id', 'product_manager_user_id', 'line_owner_user_id', 'project_owner_user_id',
@@ -133,7 +133,13 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     rows('rd_plm_quality_issues', ['project_work_item_id', ...identities]),
     rows('rd_test_plans', ['id', 'project_id', 'plan_code', 'owner_role', ...identities]),
     rows('rd_test_plan_runs', ['plan_id', 'executed_by', ...identities]),
+    rows('rd_ipd_project_team_members', ['project_id', 'user_id']),
   ]);
+  for (const member of teamMembers) {
+    if (str(member.user_id) === viewer.userId && str(member.project_id)) {
+      codes.add(str(member.project_id));
+    }
+  }
   for (const plan of tests) plans.set(str(plan.id), str(plan.project_id));
   for (const row of [...risks, ...issues, ...nodes.filter(node => !node.archived), ...defects, ...tests]) {
     if (row.deleted_at || complaint(row)) continue;

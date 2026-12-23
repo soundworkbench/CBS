@@ -55,6 +55,19 @@ export const FORMAL_REVIEW_COLLECTIONS = [
       field('submitted_at', '会签时间', 'date', true),
     ],
   }),
+  defineCollection({
+    name: 'rd_ipd_project_team_members', title: '项目团队成员', createdAt: false, updatedAt: false,
+    indexes: [
+      { name: 'idx_rd_ipd_team_proj_role', fields: ['project_id', 'role_key'] },
+      { name: 'idx_rd_ipd_team_proj_user', fields: ['project_id', 'user_id'] },
+    ],
+    fields: [
+      field('project_id', '项目编号'), field('role_key', '角色键'), field('role_name', '角色名称'),
+      field('user_id', '用户标识', 'string', true), field('member_id', '成员标识', 'string', true),
+      field('display_name', '人员姓名'), { ...field('sort_order', '排序号', 'integer'), defaultValue: 0 },
+      field('updated_by', '更新人标识'), field('updated_at', '更新时间', 'date'),
+    ],
+  }),
 ];
 
 export const IPD_AGENT_COLLECTIONS = [
