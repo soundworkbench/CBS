@@ -57,3 +57,19 @@ it('uses the unmodified host accent for primary actions and the sidebar team mar
     expect(new Set(values)).toEqual(new Set(['var(--sw-accent)']))
   }
 })
+
+it('enforces the single 13px high-density scale with no 11px micro-text or dual density overrides', () => {
+  for (const { file, css } of styles) {
+    expect(css, file).not.toMatch(/font-size:\s*11px/)
+    expect(css, file).not.toMatch(/\[data-density="compact"\]/)
+  }
+  const contentCss = styles.find(style => style.file === 'content.css')!.css
+  const controlsCss = styles.find(style => style.file === 'controls.css')!.css
+  const collectionCss = styles.find(style => style.file === 'collection-view.css')!.css
+  expect(contentCss).toMatch(/\.sw-table-frame table\s*\{[^}]*font-size:\s*13px;\s*line-height:\s*18px;/)
+  expect(contentCss).toMatch(/\.sw-table-frame td\s*\{\s*height:\s*36px;\s*\}/)
+  expect(contentCss).toMatch(/\.sw-card\s*\{[^}]*padding:\s*16px;/)
+  expect(contentCss).toMatch(/\.sw-stat-value\s*\{[^}]*font-size:\s*22px;/)
+  expect(controlsCss).toMatch(/height:\s*32px;[^}]*font-size:\s*13px;\s*line-height:\s*18px;/)
+  expect(collectionCss).toMatch(/\.sw-ct\s*\{[^}]*--sw-ct-row:\s*30px;/)
+})

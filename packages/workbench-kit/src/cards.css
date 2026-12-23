@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  min-height: 40px;
+  min-height: 36px;
   padding: 6px 10px;
   box-sizing: border-box;
   border-radius: 7px;
@@ -10,7 +10,7 @@
   text-decoration: none;
   color: var(--sw-text);
   font-size: 13px;
-  line-height: 20px;
+  line-height: 18px;
 }
 .sw-result[aria-selected="true"], .sw-pending-card:focus-visible {
   color: var(--sw-accent);
@@ -34,6 +34,7 @@
 .sw-result-detail, .sw-card-time {
   max-width: 34%;
   font-size: 12px;
+  line-height: 16px;
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
@@ -43,6 +44,7 @@ a.sw-pending-card .sw-badge {
   background: var(--sw-accent-soft);
   color: var(--sw-accent);
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }

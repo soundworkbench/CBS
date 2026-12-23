@@ -4,7 +4,7 @@
 @media (min-width: 640px) { .sw-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1024px) { .sw-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .sw-card {
-  box-sizing: border-box; min-width: 0; padding: 24px;
+  box-sizing: border-box; min-width: 0; padding: 16px;
   border: 1px solid var(--border, var(--sw-border));
   border-radius: var(--radius, 0.625rem);
   box-shadow: var(--shadow-card, var(--sw-shadow-sm));
@@ -14,11 +14,11 @@
 }
 .sw-card [data-slot="card-header"] {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  margin: 0; font-size: 16px; line-height: 20px; font-weight: 600;
+  margin: 0; font-size: 14px; line-height: 20px; font-weight: 600;
 }
-.sw-stat-card [data-slot="card-header"] { margin-bottom: 8px; font-size: 14px; font-weight: 500; color: var(--sw-muted-text); }
+.sw-stat-card [data-slot="card-header"] { margin-bottom: 8px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--sw-muted-text); }
 .sw-stat-card svg { flex: none; }
-.sw-stat-value { font-size: 24px; font-weight: 700; line-height: 32px; font-variant-numeric: tabular-nums; }
+.sw-stat-value { font-size: 22px; font-weight: 700; line-height: 28px; font-variant-numeric: tabular-nums; }
 .sw-stat-description { color: var(--sw-muted-text); font-size: 12px; line-height: 16px; }
 .sw-form-card { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); container: sw-form / inline-size; }
 .sw-form-grid { align-items: end; }
@@ -51,7 +51,7 @@
 .sw-table-toolbar-pagination { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; }
 .sw-table-frame { overflow-x: auto; border-radius: var(--radius-md, 6px); border: 1px solid var(--border, var(--sw-border)); }
 .sw-table-frame table {
-  width: 100%; text-align: start; border-collapse: collapse; font-size: 14px; line-height: 20px;
+  width: 100%; text-align: start; border-collapse: collapse; font-size: 13px; line-height: 18px;
   color: var(--sw-text); background: var(--sw-surface); font-variant-numeric: tabular-nums;
 }
 .sw-table-frame :is(th, td) { box-sizing: border-box; padding: 4px 12px; text-align: start; vertical-align: middle; overflow-wrap: normal; word-break: normal; }
@@ -63,10 +63,10 @@
 .sw-cell-code { font-variant-numeric: tabular-nums; }
 .sw-cell-empty { color: var(--sw-muted-text); }
 .sw-table-frame th {
-  height: 36px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--sw-muted-text);
+  height: 36px; font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--sw-muted-text);
   background: color-mix(in srgb, var(--sw-text) 3%, var(--sw-surface));
 }
-.sw-table-frame td { height: 44px; }
+.sw-table-frame td { height: 36px; }
 /* A frame that scrolls sideways also catches vertical sticking, so it has to scroll both ways.
    It also holds the hidden inputs of its checkboxes, which would stretch the page otherwise. */
 .sw-table-frame[data-sticky-header] {
@@ -77,7 +77,6 @@
 .sw-table-frame[data-sticky-header] thead th {
   position: sticky; top: 0; z-index: 2; box-shadow: inset 0 -1px var(--sw-border);
 }
-[data-density="compact"] .sw-table-frame td { height: 36px; padding-block: 1px; }
 .sw-table-frame [data-slot="alert"] { justify-items: center; border: 0; text-align: center; }
 .sw-table-frame tbody tr { border-top: 1px solid var(--sw-border); }
 @media (hover: hover) and (pointer: fine) {
@@ -87,18 +86,18 @@
   background: color-mix(in srgb, var(--sw-info, var(--sw-accent)) 9%, var(--sw-surface));
 }
 .sw-data-table .sw-table-empty { height: 96px; text-align: center; color: var(--sw-muted-text); }
-.sw-pagination { font-size: 14px; font-variant-numeric: tabular-nums; }
+.sw-pagination { font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .sw-pagination span { min-width: 24px; text-align: center; }
 
 .sw-facet-options { max-height: 240px; overflow: auto; border-radius: 4px; outline: none; }
 .sw-combobox [data-slot="input"] + .sw-facet-options { margin-top: 4px; }
 .sw-facet-option {
   display: flex; align-items: center; gap: 8px; min-height: 32px; box-sizing: border-box; padding: 6px 8px;
-  border-radius: 5px; font-size: 13px; line-height: 20px; cursor: pointer;
+  border-radius: 5px; font-size: 13px; line-height: 18px; cursor: pointer;
 }
 .sw-facet-option[data-active] { background: var(--sw-accent-soft, var(--sw-hover)); color: var(--sw-accent); }
 .sw-facet-options:focus-visible .sw-facet-option[data-active] { box-shadow: inset 0 0 0 1px var(--ring, var(--sw-accent)); }
-.sw-facet-empty { padding: 8px; font-size: 13px; color: var(--sw-muted-text); }
+.sw-facet-empty { padding: 8px; font-size: 13px; line-height: 18px; color: var(--sw-muted-text); }
 
 .sw-detail-drawer-steps { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--sw-muted-text); }
 .sw-detail-drawer-steps > span { min-width: 3em; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -11,6 +11,8 @@
   border: 0;
   background: transparent;
   color: var(--sidebar-foreground, var(--sw-text));
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
 }
 .sw-sidebar-nav .sw-nav-row svg {

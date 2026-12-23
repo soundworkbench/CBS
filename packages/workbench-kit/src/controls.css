@@ -6,11 +6,11 @@
   --sw-press-scale: .97;
 
   & [data-slot="label"] {
-    display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 500;
+    display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; font-weight: 500;
   }
   & :is([data-slot="input"], [data-slot="textarea"], [data-slot="button"], [data-slot="select-trigger"]) {
-    box-sizing: border-box; height: 36px; min-width: 0; border: 1px solid var(--sw-input); border-radius: 7px;
-    padding: 0 12px; font: inherit; font-size: 14px; line-height: 20px;
+    box-sizing: border-box; height: 32px; min-width: 0; border: 1px solid var(--sw-input); border-radius: 7px;
+    padding: 0 10px; font: inherit; font-size: 13px; line-height: 18px;
     background: var(--sw-raised, var(--sw-surface)); color: var(--sw-text); box-shadow: var(--sw-shadow-xs, var(--sw-shadow-sm));
   }
   & :is([data-slot="input"], [data-slot="textarea"]) { width: 100%; }
@@ -33,7 +33,7 @@
     font-weight: 500; white-space: nowrap; cursor: pointer; touch-action: manipulation;
   }
   & [data-slot="button"] {
-    position: relative; padding-inline: 16px;
+    position: relative; padding-inline: 12px;
     &[data-variant="ghost"] { background: transparent; border-color: transparent; box-shadow: none; }
     &[data-variant="default"] { box-shadow: var(--sw-highlight, inset 0 1px transparent), var(--sw-shadow-sm); }
     @media (prefers-reduced-motion: no-preference) {
@@ -104,7 +104,7 @@
 }
 :where(.sw-shell-root, .cry-ont-root, .sw-bootstrap) [data-slot="select-item"] {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px;
-  font-size: 14px; line-height: 20px; border-radius: 4px; cursor: pointer; outline: none; overflow-wrap: anywhere;
+  font-size: 13px; line-height: 18px; border-radius: 4px; cursor: pointer; outline: none; overflow-wrap: anywhere;
 }
 :where(.sw-shell-root, .cry-ont-root, .sw-bootstrap) [data-slot="select-item"][data-highlighted] { background: var(--sw-hover); }
 :where(.sw-shell-root, .cry-ont-root, .sw-bootstrap) [data-slot="select-item"][data-disabled] { opacity: .5; cursor: default; }
