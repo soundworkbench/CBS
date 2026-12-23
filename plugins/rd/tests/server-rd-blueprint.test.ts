@@ -4,6 +4,8 @@ import {
   evaluateLeafGateStatus, evaluateViewAndTabsCompliance, flattenBlueprintTree, summarizeBlueprintMetrics,
 } from '../../../packages/workbench-kit/src/blueprint/gate';
 import { createBlueprintRegistry } from '../../workbench-shell/src/shared/blueprint';
+import { area, feature, leaf, portfolio } from '../src/server/blueprint/features';
+import { toolCases } from '../src/server/blueprint/tool-cases';
 import { buildRdBlueprintSpec } from '../src/server/blueprint/rd-blueprint-spec';
 import { MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/coverage';
 import { MCP_TOOLS } from '../src/server/mcp/tools';
@@ -15,7 +17,7 @@ vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 const planned = new Set([
   'plan-pre-research-handoff', 'plm-parts-domestic', 'plm-cad-desktop',
   'insights-ai-intelligence', 'plan-business-case-ai-charter', 'plan-business-case-ai-baff', 'plan-pre-research-ai-feasibility',
-  'biz-growth-ai-presales', 'biz-growth-ai-localization', 'biz-growth-ai-launch',
+  'growth-ai-presales-deck', 'growth-ai-multilingual-kit', 'growth-ai-channel-reconcile',
   'projects-ai-flow', 'projects-ai-dossier', 'tasks-ai-ripple', 'issues-ai-root-cause', 'issues-ai-feedback',
   'tests-ai-rtm', 'reviews-ai-commercial', 'reviews-ai-technical', 'reviews-ai-final',
   'plm-parts-ai-hardware', 'plm-bom-ai-interfaces', 'plm-cad-ai-dfm', 'plm-cad-ai-manuals',
@@ -60,29 +62,87 @@ it('aligns all 27 modules with the owner menu and platform and keeps every view 
   }
 });
 
+it('keeps the growth hierarchy, tool assignments and benchmark slots stable for overlays', () => {
+  const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'biz')!.children!;
+  expect(modules.map(module => module.children!.map(group => [group.id, group.children!.map(node => node.id)]))).toEqual([
+    [
+      ['biz-overview-kpi', ['overview-north-star-kpi', 'overview-line-actuals', 'overview-weekly-trend']],
+      ['biz-overview-delivery', ['overview-ipd-funnel', 'overview-line-lifecycle', 'overview-hours-ranking']],
+      ['biz-overview-governance', ['overview-action-cards', 'overview-data-gaps']],
+    ],
+    [
+      ['biz-products-hierarchy', ['products-four-level-tree', 'products-visual-gallery', 'products-ssot-maintain']],
+      ['biz-products-admission', ['products-candidate-promote', 'products-controlled-images', 'products-three-source-recon']],
+      ['biz-products-versions', ['products-version-ledger', 'products-project-binding']],
+      ['biz-products-panorama', ['products-detail-commercial', 'products-detail-engineering']],
+    ],
+    [
+      ['biz-growth-performance', ['growth-90d-actuals', 'growth-lead-attribution', 'growth-profit-sandbox', 'growth-gap-remediation']],
+      ['biz-growth-launch', ['growth-launch-readiness', 'growth-lighthouse-orders']],
+      ['biz-growth-enablement', ['growth-value-battlecards', 'growth-sales-kit-vault']],
+      ['biz-growth-ai-release', ['growth-ai-presales-deck', 'growth-ai-multilingual-kit', 'growth-ai-channel-reconcile']],
+    ],
+  ]);
+  const flat = flattenBlueprintTree(modules);
+  const leaves = flat.filter(item => item.isLeaf);
+  expect(leaves).toHaveLength(29);
+  for (const { node } of flat) expect(node.title).toMatch(/^[一-鿿]+$/u);
+  for (const { node } of leaves) {
+    expect(node.evidenceTier, node.id).toBe(planned.has(node.id) ? 'L0' : 'L1');
+    expect(node.benchmarks!.map(item => item.era)).toEqual(['gen1', 'gen3', 'gen3']);
+    expect(node.entryCoverage!.page).not.toBe('仅通过 MCP 调用');
+  }
+  expect(leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用')
+    .map(({ node }) => [node.id, node.entryCoverage!.mcp])).toEqual([
+    ['overview-north-star-kpi', 'biz_overview_summary'],
+    ['products-four-level-tree', 'product_catalog_list'],
+    ['products-ssot-maintain', 'product_update'],
+    ['products-version-ledger', 'product_versions_list, product_version_upsert'],
+    ['products-detail-commercial', 'product_detail_get'],
+    ['growth-launch-readiness', 'gtm_launches_list'],
+  ]);
+});
+
+it('keeps unassigned tools separate during incremental migration and rejects duplicate assignments', () => {
+  const action = leaf('biz-products-catalog', '产品清单', 'client-product-hub.test.tsx',
+    '筛选可见产品', '选择产品线', '限授权范围', portfolio('清单', '目录', '检索'), ['product_catalog_list']);
+  const build = (...items: typeof action[]) => feature('biz-products', '产品目录', '产品树', [], 'catalog.ts',
+    [area('biz-products-hierarchy', '产品层级', ...items)]);
+  const groups = build(action).children!;
+  expect(groups[0].children![0].id).toBe('biz-products-catalog');
+  expect(groups[1].children!.map(node => node.id)).toEqual([
+    'biz-products-mcp-product_detail_get', 'biz-products-mcp-product_versions_list',
+    'biz-products-mcp-product_update', 'biz-products-mcp-product_version_upsert',
+  ]);
+  expect(() => build(action, { ...action, key: 'products-other' })).toThrow(/duplicate blueprint tool/);
+});
+
 it('maps every registered tool once under its business module with the correct write boundary', () => {
   const leaves = flattenBlueprintTree(buildRdBlueprintSpec().nodes).filter(item => item.isLeaf);
-  const bound = leaves.filter(({ node }) => node.entryCoverage?.mcp !== '不适用');
+  const bound = leaves.flatMap(item => {
+    const names = item.node.entryCoverage!.mcp!;
+    return names === '不适用' ? [] : names.split(',').map(name => ({ ...item, name: name.trim() }));
+  });
   expect(bound).toHaveLength(62);
-  expect(bound.map(({ node }) => node.entryCoverage!.mcp).sort()).toEqual(MCP_TOOLS.map(t => t.name).sort());
+  expect(bound.map(({ name }) => name).sort()).toEqual(MCP_TOOLS.map(t => t.name).sort());
   const ownerOnlyCount = MCP_TOOLS.filter(t => t.ownerOnly).length;
   const regularCount = MCP_TOOLS.length - ownerOnlyCount;
   expect(ownerOnlyCount).toBe(4);
   expect(regularCount).toBe(58);
-  expect(bound.filter(({ node }) => node.entryCoverage!.mcp!.startsWith('rd_pre_research_'))).toHaveLength(4);
+  expect(bound.filter(({ name }) => name.startsWith('rd_pre_research_'))).toHaveLength(4);
   const accessMcpLeaf = leaves.find(({ node }) => node.id === 'access-mcp')?.node;
   expect(accessMcpLeaf?.contract?.observableBehaviors?.[0]).toContain(`${regularCount} 项常规工具与 ${ownerOnlyCount} 项负责人专属的预研工具`);
   for (const [domain, names] of Object.entries(MCP_DOMAIN_COVERAGE_MANIFEST.domains)) {
     const id = domain === 'pre-research' ? 'plan-pre-research' : domain;
     const actions = bound.filter(item => item.ancestorIds[1] === id);
-    expect(actions.map(({ node }) => node.entryCoverage!.mcp).sort(), id).toEqual([...names].sort());
-    for (const { node } of actions) {
-      const name = node.entryCoverage!.mcp!;
+    expect(actions.map(({ name }) => name).sort(), id).toEqual([...names].sort());
+    for (const { node, name } of actions) {
       expect(node.contract!.userEntrypoints).toContain(name);
       if (!/^(ipd|plm|rd)_/.test(name)) expect(node.contract!.userEntrypoints).toContain('rd_' + name);
       const tool = MCP_TOOLS.find(t => t.name === name)!;
       const readonly = node.personaMatrix!.find(row => row.persona === 'readonly')!;
-      expect(readonly.expected.includes('拒绝调用'), name).toBe(tool.actionKind === 'write');
+      expect(toolCases[id].find(entry => entry.name === name)?.ownerOnly, name).toBe(Boolean(tool.ownerOnly));
+      expect(readonly.expected.includes('拒绝调用') && readonly.expected.includes(name), name).toBe(tool.actionKind === 'write');
       if (tool.ownerOnly) expect(node.personaMatrix![0].expected).toContain('仅限预研负责人');
     }
   }
@@ -147,17 +207,6 @@ it('requires complete contracts and distinct traditional and cloud benchmarks ev
   expect(summarizeBlueprintMetrics(nodes).benchmarkFullyMetCount).toBe(leaves.length);
 });
 
-const growthL2Passed = new Set([
-  'biz-overview-trend', 'biz-overview-actuals', 'biz-overview-retry',
-  'biz-overview-check', 'biz-overview-funnel', 'biz-overview-gaps',
-  'biz-overview-mcp-biz_overview_summary',
-  'biz-products-tree', 'biz-products-image', 'biz-products-check', 'biz-products-detail',
-  'biz-products-mcp-product_catalog_list', 'biz-products-mcp-product_detail_get',
-  'biz-products-mcp-product_versions_list', 'biz-products-mcp-product_update',
-  'biz-growth-check', 'biz-growth-cards', 'biz-growth-kit', 'biz-growth-review',
-  'biz-growth-mcp-gtm_launches_list',
-]);
-
 const planningL2Passed = new Set([
   'insights-check', 'insights-reconcile',
   'insights-mcp-insight_actions_list', 'insights-mcp-insight_idea_create',
@@ -213,7 +262,6 @@ const plmBatch4bPartial = [
 const plmBatch4bFailed = ['eng-prototypes-check'];
 
 const b1Live20261223Passed = new Set([
-  'biz-products-mcp-product_version_upsert',
   'plan-roadmap-check',
   'plan-roadmap-milestones',
   'plan-pre-research-check',
@@ -283,12 +331,12 @@ const projectsBatch3bPartial = [
   'timesheet-daily',
 ];
 
-it('closes only the 122 live-verified actions at L2 and keeps partial and failed actions open', () => {
+it('closes only the 101 live-verified actions at L2 and keeps partial and failed actions open', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(199);
-  expect(growthL2Passed.size).toBe(20);
+  expect(count).toBe(204);
+  expect(leaves.filter(item => item.ancestorIds[0] === 'biz' && item.node.evidenceTier === 'L2')).toHaveLength(0);
   expect(planningL2Passed.size).toBe(15);
   expect(projectsBatch3aL2Passed.size).toBe(35);
   expect(projectsBatch3bL2Passed.size).toBe(8);
@@ -297,11 +345,10 @@ it('closes only the 122 live-verified actions at L2 and keeps partial and failed
   expect(new Set(plmBatch4aPartial).size).toBe(11);
   expect(plmBatch4bL2Passed.size).toBe(10);
   expect(new Set(plmBatch4bPartial).size).toBe(8);
-  expect(b1Live20261223Passed.size).toBe(16);
+  expect(b1Live20261223Passed.size).toBe(15);
   expect(b2Live20261223Passed.size).toBe(15);
   const allL2Passed = new Map<string, string>();
   for (const [ids, artifactRef] of [
-    [growthL2Passed, 'live-verify-growth-20261222'],
     [planningL2Passed, 'live-verify-planning-20261222'],
     [projectsBatch3aL2Passed, 'live-verify-projects-3a-20261222'],
     [projectsBatch3bL2Passed, 'live-verify-projects-3b-20261222'],
@@ -313,7 +360,7 @@ it('closes only the 122 live-verified actions at L2 and keeps partial and failed
     for (const id of ids) allL2Passed.set(id, artifactRef);
   }
   allL2Passed.set('admin-check', 'live-verify-platform-5-20261222');
-  expect(allL2Passed.size).toBe(122);
+  expect(allL2Passed.size).toBe(101);
   for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
       status: 'done', evidenceTier: 'L2', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
@@ -408,13 +455,13 @@ it('closes only the 122 live-verified actions at L2 and keeps partial and failed
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 122, l2RealDriverCount: 122, l3InvariantCount: 0, needsEvidence: 39,
+    closedWithEvidence: 101, l2RealDriverCount: 101, l3InvariantCount: 0, needsEvidence: 65,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(39);
+  expect(metrics.l1UnitOnlyCount).toBe(65);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 122, needsEvidenceCount: 39, tabCompliantModules: count,
+    verifiedCount: 101, needsEvidenceCount: 65, tabCompliantModules: count,
   })]);
 });

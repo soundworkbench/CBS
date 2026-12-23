@@ -3,7 +3,7 @@ type Unit = `server-${string}.test.ts`;
 
 function operation(source: Source, write: boolean, suite?: Unit) {
   return (name: string, title: string, behavior: string, steps: string, redline: string, test = suite, sync?: string) =>
-    ({ source, write, name, title, behavior, steps, redline, test, sync });
+    ({ source, write, ownerOnly: source === 'pre-research', name, title, behavior, steps, redline, test, sync });
 }
 
 const blueprintEvidence = 'server-mcp-blueprint-evidence.test.ts';

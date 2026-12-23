@@ -21,9 +21,15 @@ export const portfolio = compare('传统投资组合管理系统', '云原生路
 export function leaf(
   key: string, title: string, evidence: Evidence,
   behavior: string, steps: string, redline: string,
-  comparisons: ReturnType<typeof portfolio>,
+  comparisons: ReturnType<typeof portfolio>, mcpTools?: readonly string[],
 ) {
-  return { key, title, evidence, behavior, steps, redline, comparisons };
+  return { key, title, evidence, behavior, steps, redline, comparisons, mcpTools };
+}
+
+type Leaf = ReturnType<typeof leaf>;
+
+export function area(id: string, title: string, ...items: Leaf[]) {
+  return { id, title, items };
 }
 
 const shell = buildRdShellDomain(true);
@@ -33,8 +39,10 @@ pages.set('access', '/plm/admin');
 pages.set('blueprint', '/blueprint/plm');
 
 const secondaryEntries: Record<string, { drawer?: string; detail?: string; sync?: string }> = {
-  'biz-overview-gaps': { drawer: '指标缺口详情' },
-  'biz-products-detail': { detail: '产品详情' },
+  'overview-data-gaps': { drawer: '指标缺口详情' },
+  'products-three-source-recon': { detail: '产品目录对账差异', sync: '三源对账重算' },
+  'products-detail-engineering': { detail: '产品详情' },
+  'products-detail-commercial': { detail: '产品详情' },
   'insights-reconcile': { detail: '产品目录对账差异', sync: '三源对账重算' },
   'plan-portfolio-drill': { detail: '组合气泡 → 产品详情' },
   'plan-pre-research-report': { detail: '课题详情 → 主报告' },
@@ -63,12 +71,13 @@ const secondaryEntries: Record<string, { drawer?: string; detail?: string; sync?
   'ai-orchestration-hooks': { sync: '规划中 · 签核与变更事件' },
 };
 
-function personas(module: string, action: string, tool?: ToolCase) {
-  const owner = module === 'plan-pre-research';
+function personas(module: string, action: string, tools: ToolCase[]) {
+  const owner = module === 'plan-pre-research' || tools.some(tool => tool.ownerOnly);
+  const writes = tools.filter(tool => tool.write).map(tool => tool.name);
   const boundary = owner ? '仅限预研负责人，撤权后立即拒绝'
-    : module === 'timesheet' && tool ? '仅限本人记录'
+    : module === 'timesheet' && tools.length ? '仅限本人记录'
     : module === 'plan-business-case' ? '查看测算金额须有财务查看权'
-    : module === 'biz-products' && tool?.write ? '须有产品主档写权限'
+    : module === 'biz-products' && writes.length ? '写入须有产品主档写权限'
     : module === 'access' || module === 'admin' ? '管理操作须单独授权'
     : module === 'blueprint' ? '须有蓝图查看权'
     : module === 'ai-orchestration' ? '仅限获授权节点，最终签核归真人'
@@ -76,7 +85,7 @@ function personas(module: string, action: string, tool?: ToolCase) {
   return [
     { persona: 'admin', label: '管理员', expected: `核验「${action}」的权限边界，${boundary}。` },
     { persona: 'member', label: '普通成员', expected: `${boundary}，未获「${action}」所需权限时拒绝操作。` },
-    { persona: 'readonly', label: '只读角色', expected: tool?.write ? `${boundary}，只读时拒绝调用 ${tool.name}，业务数据不变。`
+    { persona: 'readonly', label: '只读角色', expected: writes.length ? `${boundary}，只读时拒绝调用 ${writes.join('、')}，业务数据不变。`
       : `${boundary}，仅可查看获准内容，禁止写入和签核。` },
   ];
 }
@@ -85,37 +94,54 @@ const integration = compare('传统业务接口目录', '云端协作平台', '�
 
 export function feature(
   id: string, title: string, viewForm: string, tabs: string[], source: string,
-  areas: Record<string, string[]>, ...items: ReturnType<typeof leaf>[]
+  areas: Record<string, string[]> | ReturnType<typeof area>[], ...items: Leaf[]
 ): BlueprintFeatureNode {
-  function atom(item: ReturnType<typeof leaf>, tool?: ToolCase): BlueprintFeatureNode {
-    const { key, title: action, evidence, behavior, steps, redline, comparisons } = item;
-    const leafId = `${id}-${key}`;
+  const unassigned = new Map(toolCases[id]?.map(tool => [tool.name, tool]));
+
+  function atom(item: Leaf, standalone?: ToolCase): BlueprintFeatureNode {
+    const { key: leafId, title: action, evidence, behavior, steps, redline, comparisons, mcpTools = [] } = item;
+    const tools = standalone ? [standalone] : mcpTools.map(name => {
+      const tool = unassigned.get(name);
+      if (!tool) throw new Error(`Unknown or duplicate blueprint tool ${name} in ${id}`);
+      unassigned.delete(name);
+      return tool;
+    });
     const planned = evidence === 'planned';
-    const tests = evidence === 'planned' || evidence === 'unverified' ? [] : Array.isArray(evidence) ? evidence : [evidence];
+    const tests = evidence === 'planned' || evidence === 'unverified' ? [] : Array.isArray(evidence) ? [...evidence] : [evidence];
+    if (!planned) {
+      for (const tool of tools) {
+        if (tool.test && !tests.includes(tool.test)) tests.push(tool.test);
+      }
+    }
     const page = planned ? `规划中 · ${title} → ${action}` : pages.get(id);
     const secondary = secondaryEntries[leafId];
     const entryCoverage = {
-      page: tool ? '仅通过 MCP 调用' : page,
+      page: standalone ? '仅通过 MCP 调用' : page,
       drawer: secondary?.drawer ?? '不适用',
       detail: secondary?.detail ?? '不适用',
-      mcp: tool?.name ?? '不适用',
-      sync: tool?.sync ?? secondary?.sync ?? '不适用',
+      mcp: tools.map(tool => tool.name).join(', ') || '不适用',
+      sync: [...new Set([secondary?.sync, ...tools.map(tool => tool.sync)].filter(Boolean))].join('、') || '不适用',
     };
-    const userEntrypoints = tool ? [tool.name] : [planned ? page! : `${title} · ${page}`, ...Object.values(secondary ?? {})];
-    if (tool && !/^(rd|ipd|plm)_/.test(tool.name)) userEntrypoints.push('rd_' + tool.name);
-    if (tool?.sync) userEntrypoints.push(tool.sync);
+    const userEntrypoints = standalone ? [] : [planned ? page! : `${title} · ${page}`, ...Object.values(secondary ?? {})];
+    for (const tool of tools) {
+      userEntrypoints.push(tool.name);
+      if (!/^(rd|ipd|plm)_/.test(tool.name)) userEntrypoints.push('rd_' + tool.name);
+      if (tool.sync) userEntrypoints.push(tool.sync);
+    }
     const liveEvidence = planned ? undefined : getLiveL2Evidence(leafId);
     const unitEvidences: BlueprintVerificationEvidence[] = tests.map((artifactRef, index) => ({
-      id: `${leafId}-unit-${index}`, kind: 'unit', title: action + '单测', summary: tool ? artifactRef : behavior, artifactRef,
+      id: `${leafId}-unit-${index}`, kind: 'unit', title: action + '单测', artifactRef,
+      summary: standalone ? artifactRef : tools.find(tool => tool.test === artifactRef)?.behavior ?? behavior,
     }));
     return {
-      id: leafId, title: action, viewForm: tool ? '个人 MCP' : viewForm, tabs: tool ? [] : [...tabs],
+      id: leafId, title: action, viewForm: standalone ? '个人 MCP' : viewForm, tabs: standalone ? [] : [...tabs],
       status: planned ? 'planned' : 'done', evidenceTier: liveEvidence ? 'L2' : (tests.length ? 'L1' : 'L0'),
       coveredPaths: [
-        'plugins/rd/src/' + (tool ? `server/mcp/tools/${tool.source}.ts` : source),
+        ...(standalone ? [] : ['plugins/rd/src/' + source]),
+        ...new Set(tools.map(tool => `plugins/rd/src/server/mcp/tools/${tool.source}.ts`)),
         ...tests.map(test => 'plugins/rd/tests/' + test),
       ],
-      entryCoverage, personaMatrix: personas(id, action, tool),
+      entryCoverage, personaMatrix: personas(id, action, tools),
       contract: {
         observableBehaviors: [behavior], userEntrypoints,
         preconditionsAndSteps: [steps], knownPitfallsAndRedlines: [redline],
@@ -128,23 +154,24 @@ export function feature(
   }
 
   const remaining = new Map(items.map(item => [item.key, item]));
-  const children: BlueprintFeatureNode[] = Object.entries(areas).map(([label, keys]) => ({
-    id: `${id}-area-${keys[0]}`, title: label, viewForm, tabs,
-    children: keys.map(key => {
+  const groups = Array.isArray(areas) ? areas : Object.entries(areas).map(([label, keys]) =>
+    area(`${id}-area-${keys[0]}`, label, ...keys.map(key => {
       const item = remaining.get(key);
       if (!item) throw new Error(`Invalid blueprint action ${id}-${key}`);
       remaining.delete(key);
-      return atom(item);
-    }),
-  }));
-  if (remaining.size || items.length !== Object.values(areas).flat().length) {
+      return { ...item, key: `${id}-${key}` };
+    })));
+  if (remaining.size || (!Array.isArray(areas) && items.length !== Object.values(areas).flat().length)) {
     throw new Error(`Unmapped blueprint actions in ${id}`);
   }
-  const tools = toolCases[id];
-  if (tools) children.push({
+  const children: BlueprintFeatureNode[] = groups.map(group => ({
+    id: group.id, title: group.title, viewForm, tabs,
+    children: group.items.map(item => atom(item)),
+  }));
+  if (unassigned.size) children.push({
     id: id + '-area-mcp', title: title + ' MCP', viewForm: '个人 MCP', tabs: [],
-    children: tools.map(tool => atom(leaf(
-      'mcp-' + tool.name, tool.title, tool.test ?? 'unverified', tool.behavior, tool.steps, tool.redline,
+    children: [...unassigned.values()].map(tool => atom(leaf(
+      id + '-mcp-' + tool.name, tool.title, tool.test ?? 'unverified', tool.behavior, tool.steps, tool.redline,
       integration(`接口目录按业务列出「${tool.title}」，本台以 ${tool.name} 独立暴露该动作。`,
         `协作平台按身份开放「${tool.title}」，本台核验调用者后返回业务结果。${tool.behavior}`,
         `智能编排按动作限制工具，${tool.title}需满足以下约束。${tool.redline}`),
