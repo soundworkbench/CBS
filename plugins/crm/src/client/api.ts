@@ -326,8 +326,23 @@ export function fetchAccess(signal?: AbortSignal): Promise<CrmAccess> {
   return requestJson<CrmAccess>(`/api/crmWorkbench:access${buildQuery()}`, { signal });
 }
 
-export function fetchLeadMetadata(signal?: AbortSignal): Promise<LeadMetadata> {
-  return requestJson<LeadMetadata>(`/api/crmWorkbench:leadMetadata${buildQuery()}`, { signal });
+function isLeadMetadata(value: unknown): value is LeadMetadata {
+  if (!value || typeof value !== 'object') return false;
+  const meta = value as Record<string, unknown>;
+  return (
+    ['roles', 'stages', 'productLines', 'views', 'grades'].every(key => Array.isArray(meta[key])) &&
+    Boolean(meta.transitions) &&
+    typeof meta.transitions === 'object' &&
+    !Array.isArray(meta.transitions)
+  );
+}
+
+export async function fetchLeadMetadata(signal?: AbortSignal): Promise<LeadMetadata> {
+  const payload = await requestJson<unknown>(`/api/crmWorkbench:leadMetadata${buildQuery()}`, { signal });
+  if (!isLeadMetadata(payload)) {
+    throw new CrmApiError(502, 'METADATA_INVALID', '销售线索配置返回不完整，请稍后重试');
+  }
+  return payload;
 }
 
 export function fetchLeadList(query: LeadFilterQuery, signal?: AbortSignal): Promise<LeadListResponse> {

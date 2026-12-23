@@ -308,15 +308,18 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
     return () => controller.abort();
   }, [metadata, authError, insightsOpen, view, filters, refreshTick, handleAuthFailure]);
 
+  // Missing metadata fields degrade to empty values, which keeps the page read-only.
+  const roles = metadata?.roles ?? [];
+  const transitions: Partial<LeadMetadata['transitions']> = metadata?.transitions ?? {};
   const readOnly = Boolean(
     isPreviewSession() ||
     !access ||
     access.readOnly ||
-    metadata?.roles.every(role => role === 'crm_viewer'),
+    roles.every(role => role === 'crm_viewer'),
   );
   const authorizedProductLines = metadata?.productLines ?? [];
   const writeDisabled = readOnly || authorizedProductLines.length === 0;
-  const canUseManagementView = Boolean(metadata?.views.includes('management'));
+  const canUseManagementView = Boolean(metadata?.views?.includes('management'));
 
   const visibleListItems = useMemo(() => {
     if (!filters.productLine) return items;
@@ -550,21 +553,21 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const statusFilterOptions = metadata
     ? [
         { value: '', label: '全部状态' },
-        ...metadata.stages.map(stage => ({ value: stage.status, label: stage.label })),
+        ...(metadata.stages ?? []).map(stage => ({ value: stage.status, label: stage.label })),
       ]
     : [];
 
   const gradeFilterOptions = metadata
     ? [
         { value: '', label: '全部评级' },
-        ...metadata.grades.map(grade => ({ value: grade, label: `${grade} 级` })),
+        ...(metadata.grades ?? []).map(grade => ({ value: grade, label: `${grade} 级` })),
       ]
     : [];
 
   const productLineFilterOptions = metadata
     ? [
         { value: '', label: '全部授权产线' },
-        ...metadata.productLines.map(line => ({ value: line, label: line })),
+        ...authorizedProductLines.map(line => ({ value: line, label: line })),
       ]
     : [];
 
@@ -575,7 +578,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
             status: s.status,
             label: s.label,
             count: 0,
-            transitions: metadata.transitions[s.status] ?? [],
+            transitions: transitions[s.status] ?? [],
             items: [],
           }))
       ).map(stage => ({
@@ -772,8 +775,8 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                   </TableHeader>
                   <TableBody>
                     {rows.map(lead => {
-                      const allowedTransitions = metadata.transitions[lead.status] ?? [];
-                      const canChangeStage = !writeDisabled && canAdvanceLead(metadata.roles, lead.status) && allowedTransitions.length > 0;
+                      const allowedTransitions = transitions[lead.status] ?? [];
+                      const canChangeStage = !writeDisabled && canAdvanceLead(roles, lead.status) && allowedTransitions.length > 0;
                       const stageOptions = [
                         { value: lead.status, label: STAGE_LABELS[lead.status], tone: STAGE_TONES[lead.status] },
                         ...allowedTransitions.map(status => ({
@@ -873,8 +876,8 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                   }
                   canMoveItem={(item, targetColumnId) =>
                     !writeDisabled &&
-                    canAdvanceLead(metadata.roles, item.status) &&
-                    (metadata.transitions[item.status]?.includes(targetColumnId as LeadStatus) ?? false)
+                    canAdvanceLead(roles, item.status) &&
+                    (transitions[item.status]?.includes(targetColumnId as LeadStatus) ?? false)
                   }
                   getCardProps={item => ({
                     code: item.leadCode,

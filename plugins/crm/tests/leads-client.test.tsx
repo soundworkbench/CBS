@@ -658,4 +658,18 @@ describe('CRM LeadsPage frontend', () => {
       expect(url).toContain('previewUserId=42');
     }
   });
+
+  it('shows a load error and keeps the blueprint entry when metadata is incomplete', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => jsonResponse({ data: { count: 0, items: [] } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const onOpenBlueprint = vi.fn();
+
+    render(<LeadsPage onOpenBlueprint={onOpenBlueprint} />);
+
+    expect(await screen.findByText('销售线索配置返回不完整，请稍后重试')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '系统蓝图' }));
+    expect(onOpenBlueprint).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes(':leadList'))).toBe(false);
+  });
 });
