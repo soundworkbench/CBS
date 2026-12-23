@@ -138,13 +138,48 @@ describe('MCP coverage and access guard', () => {
         summary_markdown: '独立质询摘要', findings: [],
       })).status).toBe(200);
     }
-    auth.mockResolvedValue(actor('admin'));
     const input = { project_id: 'A', node_key: '2.1', deliverable_name: '方案', status: 'submitted' };
+    for (const role of ['rd_member', 'rd_pmo', 'admin', 'rd_ipd_agent']) {
+      auth.mockResolvedValue(actor(role));
+      expect(await call('ipd_deliverable_upsert', input)).toMatchObject({
+        status: 409, body: { error: { message: '缺少上游评审正式签批：node_1_13' } },
+      });
+    }
+    expect(tables.rd_ipd_agent_events).toHaveLength(1);
+  });
+
+  it.each(['rd_member', 'rd_line_owner', 'rd_pmo', 'rd_admin', 'admin', 'root', 'rd_ipd_agent'])(
+    'returns HTTP 200 and records each submitted version for %s', async role => {
+      const { call, auth, tables } = fixture();
+      auth.mockResolvedValue(actor(role));
+      tables.rd_projects[0].source = 'native';
+      tables.rd_workflow_nodes = [{ project_work_item_id: 'A', node_key: 'node_1_13' }];
+      const write = 'ipd_deliverable_upsert';
+      const input = { project_id: 'A', node_key: '1.13', deliverable_name: '方案', status: 'submitted' };
+      const first = await call(write, input);
+      expect(first).toMatchObject({ status: 200, data: { status: 'submitted', lock_version: 1 } });
+      const deliverable_id = first.data.deliverable_id;
+      const update = { ...input, lock_version: 1, content_markdown: '修订' };
+      expect(await call(write, update)).toMatchObject({
+        status: 200, data: { deliverable_id, status: 'submitted', lock_version: 2, content_markdown: '修订' },
+      });
+      expect(await call(write, update)).toMatchObject({
+        status: 409, body: { error: { data: { code: 'VERSION_CONFLICT' } } },
+      });
+      expect(tables.rd_ipd_agent_events).toMatchObject([1, 2].map(lock_version => ({
+        project_id: 'A', node_key: 'node_1_13', event_type: 'deliverable_submitted',
+        payload_json: { deliverable_id, lock_version },
+      })));
+    },
+  );
+
+  it('denies read-only roles before writing a deliverable or event', async () => {
+    const { call, auth, tables } = fixture();
+    auth.mockResolvedValue(actor('rd_viewer'));
+    const input = { project_id: 'A', node_key: '1.13', deliverable_name: '方案', status: 'submitted' };
     expect((await call('ipd_deliverable_upsert', input)).status).toBe(403);
-    auth.mockResolvedValue(actor('rd_ipd_agent'));
-    expect(await call('ipd_deliverable_upsert', input)).toMatchObject({
-      status: 409, body: { error: { message: '缺少上游评审正式签批：node_1_13' } },
-    });
+    expect(tables.rd_node_deliverables ?? []).toHaveLength(0);
+    expect(tables.rd_ipd_agent_events ?? []).toHaveLength(0);
   });
 
   it('returns HTTP 200 for valid agent updates and preserves missing record and version errors', async () => {

@@ -20,7 +20,7 @@ import { criterionPrompt, indexTemplateCriteria } from '../../ipd/node-criteria'
 import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
 import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
-import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, McpServiceError } from '../types';
+import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, MCP_WRITE_ALLOWED_ROLES, McpServiceError } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
 
 const documents = 'rd_node_deliverables';
@@ -129,7 +129,7 @@ function conflict(): never {
 
 // Only context slots may use the locked row's version when the caller omits it.
 async function save(db: Database, table: string, key: Row, patch: Row, expected: number | undefined,
-  transaction: unknown, onCreate: Row = {}, draftOnly = false): Promise<Row> {
+  transaction: unknown, onCreate: Row = {}): Promise<Row> {
   const model = requireCollection(db, table).model;
   const column = table === documents ? 'lock_version' : 'version';
   const matches = await model.findAll({ where: key, limit: 2, ...buildLockTxOpts(transaction) });
@@ -148,9 +148,6 @@ async function save(db: Database, table: string, key: Row, patch: Row, expected:
   const revision = Number(current[column]);
   if (!Number.isInteger(revision) || revision < 1 || revision >= 2147483647) conflict();
   if (expected === undefined ? table !== contexts : expected !== revision) conflict();
-  if (draftOnly && current.status && !['pending', 'draft'].includes(String(current.status))) {
-    throw new McpServiceError('DRAFT_ONLY', 403, '个人密钥不可改写已提审的交付件');
-  }
   const values = { ...patch, [column]: revision + 1 };
   const [updated] = await model.update(values, {
     where: { ...key, id: current.id, [column]: revision }, transaction,
@@ -345,15 +342,10 @@ export const ipdAgentTools = [
 
   writeTool({
     name: 'ipd_deliverable_upsert', description: '按名称新建，按名称或编号带 lock_version 更新交付件，提交时记录事件。',
+    allowedRoles: [...MCP_WRITE_ALLOWED_ROLES, 'rd_line_owner', IPD_AGENT_ROLE],
     targetEntity: documents, invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdDeliverableBind,
   }, documentInput, async (db, input, auth, transaction) => {
     const { project_id, node_key, deliverable_id, deliverable_name, lock_version, ...patch } = input;
-    if (!auth.roles.includes(IPD_AGENT_ROLE)) {
-      if (patch.status !== undefined && patch.status !== 'draft') {
-        throw new McpServiceError('DRAFT_ONLY', 403, '个人密钥仅可保存交付件草稿');
-      }
-      patch.status = 'draft';
-    }
     const project = await projectRow(db, project_id, transaction);
     const [node] = await nodeRows(db, project_id, node_key, transaction);
     await assertReviewEditable(db, project_id, node_key, transaction);
@@ -368,10 +360,14 @@ export const ipdAgentTools = [
     const row = await save(db, documents, key, changes, lock_version, transaction, {
       artifact_kind: 'document', artifact_ref_id: DRAFT_REF_PREFIX + deliverable_name,
       bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'draft',
-    }, !auth.roles.includes(IPD_AGENT_ROLE));
+    });
     let mdSync: Awaited<ReturnType<typeof syncMarkdownAttachment>> = null;
     if (typeof patch.content_markdown === 'string' && patch.content_markdown.trim()) {
-      const syntheticCtx = { state: { currentUser: { id: auth.userId }, currentRoles: [...auth.roles] } };
+      const syntheticCtx = { state: {
+        currentUser: { id: auth.userId },
+        currentRole: auth.roles.length > 1 ? '__union__' : auth.roles[0],
+        currentRoles: [...auth.roles],
+      } };
       mdSync = await syncMarkdownAttachment(db, syntheticCtx, auth.userId, row, patch.content_markdown, transaction);
       if (mdSync) {
         try {
