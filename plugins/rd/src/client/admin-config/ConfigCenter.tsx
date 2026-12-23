@@ -2,12 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { Button, Input, StatusPill, Switch, WorkbenchTabs, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@soundworkbench/workbench-kit/patterns';
 import { ArrowDown, ArrowUp, Lock } from 'lucide-react';
 import {
-  dictionaries, systemDictionaries, headings, ledgers, locked, modules, tones, widths,
+  dictionaries, systemDictionaries, headings, ledgers, locked, modules, PMO_MANAGEABLE_CONFIG_MODULES, tones, widths,
   type AdminData, type Column, type Config, type Dictionary, type Layout, type Ledger, type Module, type Option,
+  type Policy, type PolicySettings,
 } from '../../shared/adminConfig';
+import { useHasAccessControlProvider, useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import { RdSelect } from '../ui/RdSelect';
+import { IpdGovernanceConfigPanel } from './IpdGovernanceConfigPanel';
 import { PlmCategoryConfigPanel } from './PlmCategoryConfigPanel';
+import { PolicyMatrixConfigPanel } from './PolicyMatrixConfigPanel';
 import { columnWidth, invalidateConfig } from './runtime';
 
 const styles = `
@@ -59,7 +63,14 @@ const styles = `
 `;
 const panel = 'rd-config-panel';
 const row = 'rd-config-row';
-const tabs = { columns: '台账列配置', dictionary: '下拉字典', history: '变更回退', categories: '物料分类' };
+const tabs = {
+  columns: '台账列配置',
+  dictionary: '下拉字典',
+  history: '变更回退',
+  categories: '物料分类',
+  governance: '研发治理',
+  policy: '策略矩阵',
+};
 const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[];
 const choices = (obj: Record<string, string>) => Object.entries(obj).map(([value, label]) => ({ value, label }));
 
@@ -182,7 +193,24 @@ function DictionaryEditor({ items, counts, change }: {
 }
 
 export function ConfigCenter() {
-  const [tab, setTab] = useState<keyof typeof tabs>('columns');
+  const hasAccessProvider = useHasAccessControlProvider();
+  const { roles, standardRoles, isAdmin: capIsAdmin, loading: authLoading } = useWorkbenchCapabilities();
+  const normalizedRoles = roles.map(r => String(r ?? '').trim().toLowerCase());
+  const isSystemAdmin = hasAccessProvider
+    ? (capIsAdmin || normalizedRoles.some(r => r === 'rd_builder' || r === 'admin' || r === 'root'))
+    : true;
+  const isPmo = hasAccessProvider
+    ? (standardRoles.includes('rd_pmo') || normalizedRoles.includes('rd_pmo') || normalizedRoles.includes('pmo'))
+    : false;
+  const isPmoOnly = !isSystemAdmin && isPmo;
+  const canAccess = isSystemAdmin || isPmo;
+  const visibleTabs: (keyof typeof tabs)[] = isSystemAdmin
+    ? keys(tabs)
+    : isPmoOnly
+      ? ['governance']
+      : [];
+
+  const [tab, setTab] = useState<keyof typeof tabs>(() => (isPmoOnly ? 'governance' : 'columns'));
   const [ledger, setLedger] = useState<Ledger>('projects');
   const [dict, setDict] = useState<Dictionary | keyof typeof systemDictionaries>('project_category');
   const [filter, setFilter] = useState('all');
@@ -197,14 +225,21 @@ export function ConfigCenter() {
     if (!next?.settings || !next.versions) throw new Error('暂时无法读取配置');
     setData(next);
   }
-  useEffect(() => { void load().catch(() => setError('暂时无法读取配置，请刷新页面')); }, []);
-  async function save(module: Module, action: 'reset' | 'save' | 'rollback', target?: number) {
+  useEffect(() => {
+    if (authLoading || !canAccess) return;
+    void load().catch(() => setError('暂时无法读取配置，请刷新页面'));
+  }, [authLoading, canAccess]);
+  async function save(module: Module, action: 'reset' | 'save' | 'rollback', target?: number, explicitValue?: Config) {
     if (!data || busy) return;
+    if (isPmoOnly && !(PMO_MANAGEABLE_CONFIG_MODULES as readonly string[]).includes(module)) {
+      setError('无权修改此模块');
+      return;
+    }
     setBusy(true); setMessage(''); setError('');
     try {
       await requestAccessControlAction('adminConfigChange', { method: 'POST', data: {
-        module, action, version: data.versions[module], ...(target && { target }),
-        ...(action === 'save' && { value: draft ?? data.settings[module] }),
+        module, action, version: data.versions[module] ?? 0, ...(target && { target }),
+        ...(action === 'save' && { value: explicitValue ?? draft ?? data.settings[module] }),
       } });
       invalidateConfig();
       setDraft(undefined);
@@ -213,16 +248,50 @@ export function ConfigCenter() {
     } catch (e) { setError(e instanceof Error ? e.message : '更新失败，请刷新后重试'); }
     finally { setBusy(false); }
   }
-  const key = tab === 'columns' ? ledger : dict as Dictionary;
+  async function savePolicy<K extends Policy>(module: K, action: 'save' | 'reset', value?: PolicySettings[K]) {
+    await save(module, action, undefined, value);
+  }
+
+  if (hasAccessProvider && authLoading) {
+    return <div className="rd-config-center text-foreground" aria-busy="true">
+      <p className="text-sm text-muted-foreground">正在核验配置权限...</p>
+    </div>;
+  }
+  if (!canAccess) {
+    return <div className="rd-config-center text-foreground">
+      <section className={panel} role="alert">
+        <p className="text-sm">无配置管理权限，仅系统管理员与 PMO 治理可访问。</p>
+      </section>
+    </div>;
+  }
+
+  const activeTab = visibleTabs.includes(tab) ? tab : visibleTabs[0];
+  const key = activeTab === 'columns' ? ledger : dict as Dictionary;
   const editable = Object.hasOwn(modules, key);
   return <div className="rd-config-center text-foreground" aria-busy={busy}>
     <style data-rd-config-center-styles="">{styles}</style>
-    <WorkbenchTabs label="配置中心" items={keys(tabs).map(key => ({ key, label: tabs[key] }))} value={tab}
+    <WorkbenchTabs label="配置中心" items={visibleTabs.map(k => ({ key: k, label: tabs[k] }))} value={activeTab}
       onChange={next => { if (!busy) { clear(); setTab(next); } }} />
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {message && <p role="status">{message}</p>}
-    {tab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
-      {tab === 'history' ? <section className={panel}>
+    {activeTab === 'categories' ? <PlmCategoryConfigPanel /> : data && <fieldset disabled={busy}>
+      {activeTab === 'governance' ? <IpdGovernanceConfigPanel
+        aiPolicy={data.settings.ipd_ai_prereview_policy}
+        aiVersion={data.versions.ipd_ai_prereview_policy ?? 0}
+        escalationPolicy={data.settings.escalation_policy}
+        escalationVersion={data.versions.escalation_policy ?? 0}
+        busy={busy}
+        onSavePolicy={savePolicy}
+      /> : activeTab === 'policy' && isSystemAdmin ? <PolicyMatrixConfigPanel
+        mcpPolicy={data.settings.mcp_role_policy}
+        mcpVersion={data.versions.mcp_role_policy ?? 0}
+        sapTypes={data.settings.sap_material_types}
+        sapVersion={data.versions.sap_material_types ?? 0}
+        gtmPolicy={data.settings.gtm_policy}
+        gtmVersion={data.versions.gtm_policy ?? 0}
+        busy={busy}
+        onSavePolicy={savePolicy}
+      /> : activeTab === 'history' ? <section className={panel}>
         <div className={row}>
           <RdSelect aria-label="按模块筛选" className="w-44" value={filter} onValueChange={setFilter}
             options={[{ value: 'all', label: '全部模块' }, ...choices(modules)]} />
@@ -237,16 +306,16 @@ export function ConfigCenter() {
           </div>)}
       </section> : <>
         <div className={row}>
-          {tab === 'columns' ? <RdSelect aria-label="选择台账" className="w-44" value={ledger}
+          {activeTab === 'columns' ? <RdSelect aria-label="选择台账" className="w-44" value={ledger}
             options={choices(ledgers)} onValueChange={v => { clear(); setLedger(v as Ledger); }} />
             : <h3 className="font-medium">{{ ...dictionaries, ...systemDictionaries }[dict]}</h3>}
           {editable && <>
             <span className="flex-1 text-sm text-muted-foreground">v{data.versions[key]}{draft && ' · 未保存'}</span>
             <Button variant="outline" onClick={() => save(key, 'reset')}>恢复出厂默认</Button>
-            <Button onClick={() => save(key, 'save')}>{tab === 'columns' ? '保存为全员默认' : '保存字典'}</Button>
+            <Button onClick={() => save(key, 'save')}>{activeTab === 'columns' ? '保存为全员默认' : '保存字典'}</Button>
           </>}
         </div>
-        {tab === 'columns' ? <Columns name={ledger} draft={draft as Layout ?? data.settings[ledger]} set={setDraft} />
+        {activeTab === 'columns' ? <Columns name={ledger} draft={draft as Layout ?? data.settings[ledger]} set={setDraft} />
           : <div className="rd-config-dictionary">
             <aside className={panel}>
               {([dictionaries, systemDictionaries] as const).map((group, index) => <div key={index}>
