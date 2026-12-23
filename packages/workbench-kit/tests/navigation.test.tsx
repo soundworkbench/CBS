@@ -208,3 +208,38 @@ it('prefers /rd/biz/overview at the bare /rd root when registered and falls back
   rerender(<WorkbenchSidebarNav items={items} location="/rd" label="Navigation" />)
   expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/rd/ipd/projects')
 })
+
+it('uses compact 28px sidebar menu buttons, tight submenu spacing, top breathing room, and preserves focus rings', () => {
+  const css = readFileSync(join(__dirname, '../src/navigation.css'), 'utf8')
+  const { container } = render(<>
+    <style>{css}</style>
+    <WorkbenchSidebarNav items={items} location="/rd/ipd/projects" label="Navigation" />
+  </>)
+
+  const nav = container.querySelector('nav.sw-sidebar-nav')!
+  expect(getComputedStyle(nav).paddingBlockStart).toBe('4px')
+
+  const menu = container.querySelector('[data-slot="sidebar-menu"]')!
+  expect(menu.className).toContain('gap-1')
+
+  const parentBtn = screen.getByRole('button', { name: 'IPD' })
+  expect(parentBtn.className).toContain('h-7')
+  expect(parentBtn.className).toContain('px-2')
+  expect(parentBtn.className).toContain('py-1')
+  expect(parentBtn.className).toContain('focus-visible:ring-2')
+  expect(parentBtn.className).not.toContain('h-8')
+
+  const subMenu = container.querySelector('[data-slot="sidebar-menu-sub"]')!
+  expect(subMenu.className).toContain('gap-0.5')
+  expect(subMenu.className).toContain('mt-0.5')
+  expect(subMenu.className).toContain('mb-1.5')
+  expect(subMenu.className).not.toContain('gap-1')
+  expect(getComputedStyle(subMenu).marginBlock).toBe('2px 6px')
+
+  const subLink = screen.getByRole('link', { name: 'Projects' })
+  expect(subLink.className).toContain('h-7')
+  expect(subLink.className).toContain('px-2')
+  expect(subLink.className).toContain('py-1')
+  expect(subLink.className).toContain('focus-visible:ring-2')
+  expect(subLink.className).not.toContain('h-8')
+})

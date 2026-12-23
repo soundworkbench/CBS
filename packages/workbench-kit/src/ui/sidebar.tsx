@@ -513,7 +513,7 @@ export function SidebarMenuItem({ className, ...props }: React.ComponentProps<'l
 }
 
 const sidebarMenuButtonVariants = cva(
-  'peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-[13px] leading-[18px] outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:pointer-events-none disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground',
+  'peer/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md px-2 py-1 text-left text-[13px] leading-[18px] outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:pointer-events-none disabled:opacity-50 data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground',
   {
     variants: {
       variant: {
@@ -521,7 +521,7 @@ const sidebarMenuButtonVariants = cva(
         outline: 'bg-background shadow-xs hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
       },
       size: {
-        default: 'h-8 text-[13px] leading-[18px]',
+        default: 'h-7 text-[13px] leading-[18px]',
         sm: 'h-7 text-xs',
         lg: 'h-12 text-[13px] leading-[18px]',
       },
@@ -632,7 +632,7 @@ export function SidebarMenuSub({ className, ...props }: React.ComponentProps<'ul
       data-slot="sidebar-menu-sub"
       data-sidebar="menu-sub"
       className={cn(
-        'sw-nav-children mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5',
+        'sw-nav-children mx-3.5 mt-0.5 mb-1.5 flex min-w-0 translate-x-px flex-col gap-0.5 border-l border-sidebar-border px-2.5',
         className
       )}
       {...props}
@@ -663,7 +663,7 @@ export const SidebarMenuSubButton = React.forwardRef<
   ref
 ) {
   const classes = cn(
-    'flex h-8 min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground',
+    'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 py-1 text-sidebar-foreground outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground',
     size === 'sm' && 'text-xs',
     size === 'md' && 'text-[13px] leading-[18px]',
     className

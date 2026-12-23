@@ -1146,26 +1146,29 @@
 }
 .sw-ct-search input::-webkit-search-cancel-button { display: none; }
 
-.sw-ct-tree { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; }
+.sw-ct-tree { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .sw-ct-shortcuts { flex: none; padding: 0 8px 8px; }
 .sw-ct-shortcuts:not(:has(+ .sw-ct-nodes:empty)) { margin-block-end: 8px; border-block-end: 1px solid var(--sw-border); }
 .sw-ct-nodes {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   /* The scrollbar has its own 8px, so the counts stay below those of the shortcuts when it appears. */
   padding: 0 0 12px 8px;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--sw-ct-thumb) color-mix(in srgb, var(--sw-border) 35%, transparent);
   overscroll-behavior: contain;
 }
 .sw-ct-nodes::-webkit-scrollbar { width: 8px; }
+.sw-ct-nodes::-webkit-scrollbar-track {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sw-border) 35%, transparent);
+}
 .sw-ct-nodes::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 8px;
   background: var(--sw-ct-thumb) padding-box;
-}
-@supports not selector(::-webkit-scrollbar) {
-  .sw-ct-nodes { scrollbar-width: thin; }
 }
 .sw-ct-nodes:empty { display: none; }
 /* Next to icons, a category starts below the label of its parent rather than below the icon. */
@@ -1278,7 +1281,7 @@
   display: flex;
   flex-direction: column;
   width: var(--sw-ct-width, 236px);
-  max-height: min(calc(100dvh - var(--sw-cv-sidebar-top, 0px)), 760px);
+  max-height: calc(100dvh - var(--sw-cv-sidebar-top, 0px) - 64px);
 }
 /* Drawn along the whole column, and leaves with it. */
 .sw-cv-sidebar::after {

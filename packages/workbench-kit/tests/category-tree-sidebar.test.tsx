@@ -697,3 +697,19 @@ it('clears the conditions of the host along with its own, or says what it leaves
   expect(onClearAllFilters).toHaveBeenCalledOnce()
   expect(cells()).toHaveLength(2)
 })
+
+it('does not cap .sw-cv-sidebar-frame at 760px and lets the tree flex with a visible thin scrollbar', () => {
+  const css = readFileSync(join(__dirname, '../src/collection-view.css'), 'utf8')
+  const frameBlock = css.match(/\.sw-cv-sidebar-frame\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(frameBlock).toContain('max-height: calc(100dvh - var(--sw-cv-sidebar-top, 0px) - 64px);')
+  expect(frameBlock).not.toContain('760px')
+
+  const treeBlock = css.match(/\.sw-ct-tree\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(treeBlock).toContain('flex: 1 1 auto;')
+  expect(treeBlock).toContain('min-height: 0;')
+
+  const nodesBlock = css.match(/\.sw-ct-nodes\s*\{[^}]*\}/)?.[0] ?? ''
+  expect(nodesBlock).toContain('flex: 1 1 auto;')
+  expect(nodesBlock).toContain('min-height: 0;')
+  expect(nodesBlock).toContain('scrollbar-width: thin;')
+})
