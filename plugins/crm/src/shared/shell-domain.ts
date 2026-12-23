@@ -1,5 +1,12 @@
 import type { WorkbenchRegistration } from '../../../workbench-shell/src/shared/registration';
+import { hasContactData } from '../../../workbench-shell/src/shared/validation-lite';
 import { CRM_ROLES } from './roles';
+
+const PLAIN_CN_MOBILE_RE = /(?<!\d)1[3-9]\d{9}(?!\d)/;
+
+function containsContactQuery(value: string): boolean {
+  return hasContactData(value) || PLAIN_CN_MOBILE_RE.test(value);
+}
 
 export const CRM_BLUEPRINT_PATH = '/blueprint/crm';
 export const CRM_BLUEPRINT_ALIAS = '/crm/blueprint';
@@ -17,10 +24,12 @@ const catalog = [
 ];
 
 export function searchCrm(query: string) {
-  const term = query.trim().toLowerCase();
-  if (!term) return [];
-  return catalog.filter(({ label, key }) => label.includes(term) || key.includes(term))
-    .map(({ key, label, path }) => ({ id: 'crm:' + key, label, path, detail: '销售工作台' }));
+  const term = query.trim();
+  if (!term || containsContactQuery(term)) return [];
+  const lower = term.toLowerCase();
+  return catalog.filter(({ label, key }) => label.includes(lower) || key.includes(lower))
+    .map(({ key, label, path }) => ({ id: 'crm:' + key, label, path, detail: '销售工作台' }))
+    .filter(item => !containsContactQuery(item.label) && !containsContactQuery(item.path));
 }
 
 export const CRM_WORKBENCH_REGISTRATION: WorkbenchRegistration = {
@@ -34,7 +43,7 @@ export const CRM_WORKBENCH_REGISTRATION: WorkbenchRegistration = {
   menus: CRM_PAGES.map(({ key, label, path }) => ({ key, label, path, group: '营销' })),
   systemBlueprint: { route: CRM_BLUEPRINT_PATH, label: '系统蓝图' },
   async searchAdapter(query, signal) {
-    if (signal?.aborted) return [];
+    if (signal?.aborted || containsContactQuery(query)) return [];
     // Both shell aggregators discard results outside the domain's base path.
     return searchCrm(query).map(item => item.path === CRM_BLUEPRINT_PATH
       ? { ...item, path: CRM_BLUEPRINT_ALIAS } : item);

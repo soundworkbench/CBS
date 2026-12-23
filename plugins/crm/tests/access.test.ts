@@ -118,19 +118,25 @@ it('previews only the target scope and rejects nested or non-admin previews and 
   const ctx = context();
   ctx.query = { previewUserId: '2' };
   await accessAction(read)(ctx, vi.fn());
-  expect(ctx.body).toEqual({ roles: ['crm_sales'], readOnly: true });
+  expect(ctx.body).toEqual({ roles: ['crm_sales'], readOnly: true, productLines: ['beta'] });
   ctx.request.method = 'POST';
   await expect(accessAction(read)(ctx, vi.fn())).rejects.toMatchObject({ status: 403, code: 'IMPERSONATE_READONLY' });
 });
 
-it('blocks direct and nested table access, forged roles and API key sessions', async () => {
+it('blocks direct and nested table access, anonymous 401, forged roles and API key sessions', async () => {
   const ctx = context();
   const next = vi.fn();
-  for (const resourceName of ['crm_user_scope_ext', 'users.crm_org_norm_rules', 'crm_pool_rules', 'crm_routing_rules']) {
+  for (const resourceName of [
+    'crm_user_scope_ext', 'users.crm_org_norm_rules', 'crm_pool_rules', 'crm_routing_rules',
+    'crm_leads', 'crm_lead_events', 'users.crm_leads',
+  ]) {
     ctx.action = { resourceName };
     await expect(guardResources(ctx, next)).rejects.toMatchObject({ status: 403 });
   }
   const { read } = fixture();
+  const anonCtx = context();
+  anonCtx.state = { currentRole: 'anonymous' };
+  await expect(accessAction(read)(anonCtx, next)).rejects.toMatchObject({ status: 401, code: 'CRM_UNAUTHENTICATED' });
   ctx.state.currentUser = { id: 2 };
   ctx.headers['x-role'] = 'crm_admin';
   await expect(accessAction(read)(ctx, next)).rejects.toMatchObject({ status: 403 });
