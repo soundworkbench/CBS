@@ -12,6 +12,7 @@ import { TIER_TABLES } from '../../shared/legacy/target-tiers';
 import { planningYears } from '../mcp/target-tiers';
 import type { Database, Query } from '../database';
 import { sectionConfirmed } from '../section-confirmation';
+import { canPlanningAction, isPlanningAdmin, readPlanningRbacPolicies, type PlanningPolicyAction } from './access-policy';
 import { basePrefill } from './base-cells';
 import { loadFigures, type Figures } from './base-figures';
 import { companyLineTables, salesDepartmentTables, withoutLineColumns } from './line-tables';
@@ -75,17 +76,23 @@ export function recordOf(line: LineRow): PlanningRecordLike & RecordRow {
 
 export const ownerUsername = (id: string) => 'oidc_' + createHash('sha256').update(id.trim()).digest('hex').slice(0, 16);
 
+async function permitted(query: Query, actor: Actor, action: PlanningPolicyAction) {
+  return actor.roles.length > 0 && canPlanningAction(actor.roles, await readPlanningRbacPolicies(query), action);
+}
+
+// Callers must check the action policy first.
 async function assignedProviders(query: Query, actor: Actor, providers: string[]) {
-  if (!actor.roles.includes('planning_editor') || !providers.length) return new Set<string>();
+  if (!providers.length) return new Set<string>();
   const assignments = await query<{ provider: string; union_id: string }>(
     'SELECT provider, union_id FROM planning.plan_provider_editors WHERE provider = ANY($1::text[])', [providers]);
   return new Set(assignments.filter(({ union_id }) => actor.unionId ? actor.unionId === union_id
     : actor.username === ownerUsername(union_id)).map(({ provider }) => provider));
 }
 
-export async function editor(query: Query, line: LineRow, actor: Actor, providers: string[] = []) {
-  if (actor.roles.some((role) => role === 'root' || role === 'planning_admin')) return true;
-  if (!actor.roles.includes('planning_editor')) return false;
+export async function editor(query: Query, line: LineRow, actor: Actor, providers: string[] = [],
+  policyAction: PlanningPolicyAction = 'write') {
+  if (!await permitted(query, actor, policyAction)) return false;
+  if (isPlanningAdmin(actor.roles)) return true;
   const owners = await query<{ union_id: string }>(`SELECT union_id FROM planning.plan_line_owners
     WHERE product_line_id IN ($1, $2)`, [line.id, line.productLine]);
   if (owners.some(({ union_id }) => actor.unionId === union_id || actor.username === ownerUsername(union_id))) return true;
@@ -263,7 +270,9 @@ async function chapterContext(query: Query, line: LineRow, actor: Actor, numbers
     companyLines, editor(query, line, actor),
     knownFigures === undefined && ['company', 'product_line'].includes(line.scope) ? loadFigures(query, baseYear(record)) : knownFigures ?? null,
   ]);
-  const assigned = editable ? new Set<string>() : await assignedProviders(query, actor, sections.flatMap(s => s.providers));
+  const providers = editable ? [] : sections.flatMap(s => s.providers);
+  const assigned = providers.length && await permitted(query, actor, 'write')
+    ? await assignedProviders(query, actor, providers) : new Set<string>();
   const contents = new Map(stored.map((table) => [tableKey(table.number, table.index), { revision: Number(table.revision), rows: table.rows }]));
   const projected = projection(line, record);
   const finance = line.scope === 'product_line' && numbers.some((number) => number === '3.3' || number === '5.7')
