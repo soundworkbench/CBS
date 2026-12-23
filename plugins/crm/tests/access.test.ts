@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { createMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/server-registry';
 import { CRM_ROLES } from '../src/shared/roles';
 import {
-  CrmDenied, createActorReader, previewAs, requireApproval, requireRecordAccess, requireWritable, type CrmActor,
+  CrmDenied, createActorReader, previewAs, requireApproval, requireCreateScope, requireRecordAccess, requireWritable, type CrmActor,
 } from '../src/server/access';
 import { accessAction, crmMcpProvider, guardResources } from '../src/server/actions';
 import { ensureCrmSchema } from '../src/server/schema';
@@ -118,19 +118,37 @@ it('previews only the target scope and rejects nested or non-admin previews and 
   const ctx = context();
   ctx.query = { previewUserId: '2' };
   await accessAction(read)(ctx, vi.fn());
-  expect(ctx.body).toEqual({ roles: ['crm_sales'], readOnly: true });
+  expect(ctx.body).toEqual({ roles: ['crm_sales'], productLines: ['beta'], readOnly: true });
   ctx.request.method = 'POST';
   await expect(accessAction(read)(ctx, vi.fn())).rejects.toMatchObject({ status: 403, code: 'IMPERSONATE_READONLY' });
 });
 
-it('blocks direct and nested table access, forged roles and API key sessions', async () => {
+it('enforces requireCreateScope across regions and product lines', () => {
+  const eastMarketing: CrmActor = {
+    ...admin, id: '10', roles: ['crm_marketing'], region: 'east', productLines: ['alpha'],
+  };
+  expect(() => requireCreateScope(eastMarketing, 'east', 'alpha')).not.toThrow();
+  expect(() => requireCreateScope(eastMarketing, 'west', 'alpha')).toThrow('REGION_SCOPE_DENIED');
+  expect(() => requireCreateScope(eastMarketing, 'east', 'beta')).toThrow('PRODUCT_LINE_LOCKED');
+  expect(() => requireCreateScope(admin, 'west', 'alpha')).not.toThrow();
+  expect(() => requireCreateScope(admin, 'west', 'beta')).toThrow('PRODUCT_LINE_LOCKED');
+  expect(() => requireCreateScope({ ...eastMarketing, impersonating: true }, 'east', 'alpha')).toThrow('IMPERSONATE_READONLY');
+});
+
+it('blocks direct and nested table access, anonymous 401, forged roles and API key sessions', async () => {
   const ctx = context();
   const next = vi.fn();
-  for (const resourceName of ['crm_user_scope_ext', 'users.crm_org_norm_rules', 'crm_pool_rules', 'crm_routing_rules']) {
+  for (const resourceName of [
+    'crm_user_scope_ext', 'users.crm_org_norm_rules', 'crm_pool_rules', 'crm_routing_rules',
+    'crm_leads', 'crm_lead_events', 'users.crm_leads',
+  ]) {
     ctx.action = { resourceName };
     await expect(guardResources(ctx, next)).rejects.toMatchObject({ status: 403 });
   }
   const { read } = fixture();
+  const anonCtx = context();
+  anonCtx.state.currentUser = undefined;
+  await expect(accessAction(read)(anonCtx, next)).rejects.toMatchObject({ status: 401, code: 'UNAUTHORIZED' });
   ctx.state.currentUser = { id: 2 };
   ctx.headers['x-role'] = 'crm_admin';
   await expect(accessAction(read)(ctx, next)).rejects.toMatchObject({ status: 403 });

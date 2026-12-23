@@ -103,8 +103,24 @@ export function requireWritable(actor: CrmActor) {
   requireAccess(actor.roles.some(role => role !== 'crm_viewer'));
 }
 
+const COMPANY_WIDE_ROLES = new Set<CrmRole>(['crm_admin', 'crm_mgmt', 'crm_product_lead']);
+
+export function isCompanyWideActor(actor: CrmActor): boolean {
+  return actor.roles.some(role => COMPANY_WIDE_ROLES.has(role));
+}
+
+export function requireCreateScope(actor: CrmActor, region: unknown, productLine: unknown) {
+  requireWritable(actor);
+  const normalizedRegion = scopeKey(region);
+  const normalizedProductLine = scopeKey(productLine);
+  requireAccess(actor.productLines.includes(normalizedProductLine), 'PRODUCT_LINE_LOCKED');
+  if (!isCompanyWideActor(actor)) {
+    requireAccess(normalizedRegion === actor.region, 'REGION_SCOPE_DENIED');
+  }
+}
+
 export interface SalesRecordScope {
-  ownerId: string;
+  ownerId: string | null;
   department: string;
   team: string;
   region: string;
@@ -123,14 +139,17 @@ export function requireRecordAccess(actor: CrmActor, record: SalesRecordScope) {
       case 'crm_team_lead': return record.department === actor.department && record.team === actor.team;
       case 'crm_marketing':
       case 'crm_ops_channel': return record.region === actor.region;
-      default: return userId(record.ownerId) === actor.id;
+      default: return record.ownerId !== null && userId(record.ownerId) === actor.id;
     }
   }));
 }
 
 export function requireApproval(actor: CrmActor, record: SalesRecordScope, applicantId: unknown) {
   requireWritable(actor);
-  requireAccess(actor.id !== userId(applicantId) && actor.id !== userId(record.ownerId), 'SELF_APPROVAL');
+  requireAccess(
+    actor.id !== userId(applicantId) && (record.ownerId === null || actor.id !== userId(record.ownerId)),
+    'SELF_APPROVAL',
+  );
   const approvers = actor.roles.filter(role =>
     role === 'crm_admin' || role === 'crm_mgmt' || role === 'crm_dept_head' || role === 'crm_team_lead');
   requireRecordAccess({ ...actor, roles: approvers }, record);

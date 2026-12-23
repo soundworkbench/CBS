@@ -6,25 +6,37 @@ import {
 import { CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
 import { CRM_BLUEPRINT_SPEC } from './blueprint';
 import { createActorReader, readGrants, userId } from './access';
-import { accessAction, crmMcpProvider, guardResources, RESOURCE } from './actions';
+import { accessAction, createLeadActions, crmMcpProvider, guardResources, RESOURCE } from './actions';
+import { CRM_LEAD_COLLECTIONS, ensureLeadSchema } from './leads-schema';
+import { createLeadService } from './leads-service';
 import { CRM_COLLECTIONS, ensureCrmSchema } from './schema';
 
 export { CRM_BLUEPRINT_SPEC };
-export { requireApproval, requireRecordAccess, requireWritable } from './access';
+export { requireApproval, requireCreateScope, requireRecordAccess, requireWritable } from './access';
+export { buildLeadDdlStatements, CRM_LEAD_COLLECTIONS, ensureLeadSchema } from './leads-schema';
+export { createLeadService } from './leads-service';
 
 export default class CrmServer extends Plugin {
   private readonly cleanup: Array<() => void> = [];
 
   async beforeLoad() {
-    for (const table of CRM_COLLECTIONS) {
+    for (const table of [...CRM_COLLECTIONS, ...CRM_LEAD_COLLECTIONS]) {
       if (!this.db.getCollection(table.name)) this.db.collection(table);
     }
   }
 
   async load() {
     await ensureCrmSchema(this.db);
+    await ensureLeadSchema(this.db);
     const lookup = serverNotifications(this.app);
     const read = createActorReader(this.db, id => lookup.resolveUserChannelIdentity(id, 'feishu'));
+    const leads = createLeadService({ db: this.db });
+    const actions = {
+      access: accessAction(read),
+      ...createLeadActions(read, leads),
+    };
+    const actionNames = Object.keys(actions);
+
     this.app.acl.use(guardResources);
     this.app.resourceManager.use(async (ctx, next) => {
       if (ctx.action?.resourceName === RESOURCE) {
@@ -32,8 +44,8 @@ export default class CrmServer extends Plugin {
       }
       return next();
     }, { tag: 'crm-role-recovery', after: 'auth', before: 'setCurrentRole' });
-    this.app.resourceManager.define({ name: RESOURCE, only: ['access'], actions: { access: accessAction(read) } });
-    this.app.acl.allow(RESOURCE, ['access'], 'loggedIn');
+    this.app.resourceManager.define({ name: RESOURCE, only: actionNames, actions });
+    this.app.acl.allow(RESOURCE, actionNames, 'loggedIn');
     this.unregister();
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
