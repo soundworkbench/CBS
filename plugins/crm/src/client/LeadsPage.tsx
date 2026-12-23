@@ -12,7 +12,6 @@ import {
 import {
   Alert,
   Button,
-  CellCode,
   CellEmpty,
   CellText,
   Checkbox,
@@ -33,7 +32,7 @@ import {
   WorkbenchPage,
   WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
-import { LEAD_STAGES, type LeadGrade, type LeadStatus } from '../shared/lead-domain';
+import { LEAD_GRADES, LEAD_STAGES, maskPhone, type LeadGrade, type LeadStatus } from '../shared/lead-domain';
 import {
   advanceLeadStage,
   CrmApiError,
@@ -57,34 +56,136 @@ import { InlineLeadCreateBar } from './components/InlineLeadCreateBar';
 import { LeadDetailDrawer } from './components/LeadDetailDrawer';
 import { LeadInsightsPanel, type DrilldownFilters } from './components/LeadInsightsPanel';
 import {
+  ACQUISITION_CHANNEL_OPTIONS,
   canAdvanceLead,
+  DATE_RANGE_OPTIONS,
+  formatOwnerLabel,
+  formatProductLineLabel,
   formatShortDate,
+  formatTwoLevelChannel,
+  GRADE_TONES,
   INTENT_LABELS,
+  matchesDateRange,
   resolveScopeLabel,
   STAGE_LABELS,
   STAGE_TONES,
+  type DateRangePreset,
 } from './lead-helpers';
+
+type GradeFilterValue = LeadGrade | 'SA';
 
 interface FilterSnapshot {
   status?: LeadStatus;
-  grade?: LeadGrade;
+  grade?: GradeFilterValue;
   source?: string;
   productLine?: string;
   keyword: string;
   overdue: boolean;
+  pendingFirstCall: boolean;
+  dateRange: DateRangePreset;
+  dateFrom: string;
+  dateTo: string;
 }
 
 const EMPTY_FILTERS: FilterSnapshot = {
   keyword: '',
   overdue: false,
+  pendingFirstCall: false,
+  dateRange: '',
+  dateFrom: '',
+  dateTo: '',
 };
+
+const PENDING_FIRST_CALL_STATUSES: readonly LeadStatus[] = ['pending_triage', 'pending_dispatch', 'assigned'];
 
 const SAVED_PRESETS: readonly [SavedView<FilterSnapshot>, ...SavedView<FilterSnapshot>[]] = [
   { id: 'all', label: '全部线索', value: EMPTY_FILTERS, isDefault: true, locked: true },
-  { id: 'pending_triage', label: '待分拣', value: { ...EMPTY_FILTERS, status: 'pending_triage' }, locked: true },
-  { id: 'following', label: '跟进中', value: { ...EMPTY_FILTERS, status: 'following' }, locked: true },
-  { id: 'overdue', label: '超 48 工作小时', value: { ...EMPTY_FILTERS, overdue: true }, locked: true },
+  { id: 'high_intent', label: 'S·A 高意向', value: { ...EMPTY_FILTERS, grade: 'SA' }, locked: true },
+  { id: 'pending_first_call', label: '待首通', value: { ...EMPTY_FILTERS, pendingFirstCall: true }, locked: true },
+  { id: 'my_leads', label: '我的线索', value: EMPTY_FILTERS, locked: true },
 ];
+
+const VALID_DATE_RANGES = new Set<string>(['', 'today', '7d', '30d', 'quarter', 'custom']);
+const VALID_STATUSES = new Set<string>(LEAD_STAGES.map(s => s.status));
+const VALID_GRADES = new Set<string>([...LEAD_GRADES, 'SA']);
+
+function readInitialQueryState(): {
+  filters: FilterSnapshot;
+  savedViewId: string;
+  view?: LeadView;
+} {
+  try {
+    if (typeof window === 'undefined' || !window.location?.search) {
+      return { filters: EMPTY_FILTERS, savedViewId: 'all' };
+    }
+    const sp = new URLSearchParams(window.location.search);
+    const statusRaw = sp.get('status') ?? '';
+    const gradeRaw = sp.get('grade') ?? '';
+    const dateRangeRaw = sp.get('dateRange') ?? '';
+    const viewRaw = sp.get('view') ?? '';
+    const filters: FilterSnapshot = {
+      status: VALID_STATUSES.has(statusRaw) ? (statusRaw as LeadStatus) : undefined,
+      grade: VALID_GRADES.has(gradeRaw) ? (gradeRaw as GradeFilterValue) : undefined,
+      source: sp.get('source') || undefined,
+      productLine: sp.get('productLine') || undefined,
+      keyword: sp.get('keyword') ?? '',
+      overdue: sp.get('overdue') === 'true',
+      pendingFirstCall: sp.get('pendingFirstCall') === 'true',
+      dateRange: VALID_DATE_RANGES.has(dateRangeRaw) ? (dateRangeRaw as DateRangePreset) : '',
+      dateFrom: sp.get('dateFrom') ?? '',
+      dateTo: sp.get('dateTo') ?? '',
+    };
+    const savedViewId = sp.get('savedView') || 'all';
+    const view = viewRaw === 'personal' || viewRaw === 'management' ? viewRaw : undefined;
+    return { filters, savedViewId, view };
+  } catch {
+    return { filters: EMPTY_FILTERS, savedViewId: 'all' };
+  }
+}
+
+function writeQueryState(filters: FilterSnapshot, savedViewId: string, view: LeadView) {
+  try {
+    if (typeof window === 'undefined' || !window.history?.replaceState || !window.location) return;
+    const current = new URLSearchParams(window.location.search);
+    const managedKeys = [
+      'status',
+      'grade',
+      'source',
+      'productLine',
+      'keyword',
+      'overdue',
+      'pendingFirstCall',
+      'dateRange',
+      'dateFrom',
+      'dateTo',
+      'savedView',
+      'view',
+    ];
+    for (const key of managedKeys) current.delete(key);
+
+    if (filters.status) current.set('status', filters.status);
+    if (filters.grade) current.set('grade', filters.grade);
+    if (filters.source) current.set('source', filters.source);
+    if (filters.productLine) current.set('productLine', filters.productLine);
+    if (filters.keyword.trim()) current.set('keyword', filters.keyword.trim());
+    if (filters.overdue) current.set('overdue', 'true');
+    if (filters.pendingFirstCall) current.set('pendingFirstCall', 'true');
+    if (filters.dateRange) current.set('dateRange', filters.dateRange);
+    if (filters.dateRange === 'custom' && filters.dateFrom) current.set('dateFrom', filters.dateFrom);
+    if (filters.dateRange === 'custom' && filters.dateTo) current.set('dateTo', filters.dateTo);
+    if (savedViewId && savedViewId !== 'all') current.set('savedView', savedViewId);
+    if (view !== 'personal') current.set('view', view);
+
+    const qs = current.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash || ''}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash || ''}`;
+    if (nextUrl !== currentUrl) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
+  } catch {
+    // Ignore history write errors in restricted environments.
+  }
+}
 
 type BulkActionKind = 'advance_following' | 'close' | 'rescore';
 
@@ -93,6 +194,8 @@ export interface LeadsPageProps {
 }
 
 export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
+  const initialQuery = useMemo(() => readInitialQueryState(), []);
+
   const [metadata, setMetadata] = useState<LeadMetadata | null>(null);
   const [access, setAccess] = useState<CrmAccess | null>(null);
   const [bootLoading, setBootLoading] = useState(true);
@@ -100,12 +203,14 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [bootTick, setBootTick] = useState(0);
 
-  const [view, setView] = useState<LeadView>('personal');
+  const [view, setView] = useState<LeadView>(initialQuery.view ?? 'personal');
   const [displayMode, setDisplayMode] = useState<'list' | 'grid'>('list');
   const [insightsOpen, setInsightsOpen] = useState(false);
+  // Default clean state: inline create bar is hidden until user clicks "+ 新建线索"
+  const [createOpen, setCreateOpen] = useState(false);
 
-  const [filters, setFilters] = useState<FilterSnapshot>(EMPTY_FILTERS);
-  const [activeSavedViewId, setActiveSavedViewId] = useState<string>('all');
+  const [filters, setFilters] = useState<FilterSnapshot>(initialQuery.filters);
+  const [activeSavedViewId, setActiveSavedViewId] = useState<string>(initialQuery.savedViewId);
 
   // List state
   const [items, setItems] = useState<LeadRecord[]>([]);
@@ -135,7 +240,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const [pageError, setPageError] = useState<string | null>(null);
   const [pageNotice, setPageNotice] = useState<string | null>(null);
 
-  // Single-record close confirmation dialog (when closing via inline select or kanban)
+  // Single-record close confirmation dialog
   const [pendingClose, setPendingClose] = useState<{ lead: LeadRecord; source: 'list' | 'board' } | null>(null);
   const [closeReason, setCloseReason] = useState('');
   const [closeBusy, setCloseBusy] = useState(false);
@@ -148,6 +253,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const listSeqRef = useRef(0);
   const boardSeqRef = useRef(0);
   const analyticsSeqRef = useRef(0);
+  const didMountQuerySyncRef = useRef(false);
 
   const handleAuthFailure = useCallback((error: CrmApiError) => {
     setAuthError(error.message);
@@ -159,6 +265,15 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
     setSelectedLeadId(null);
     setCheckedIds([]);
   }, []);
+
+  // Sync filters and view to URL Query (preserves pathname & previewUserId)
+  useEffect(() => {
+    if (!didMountQuerySyncRef.current) {
+      didMountQuerySyncRef.current = true;
+      return;
+    }
+    writeQueryState(filters, activeSavedViewId, view);
+  }, [filters, activeSavedViewId, view]);
 
   // Boot: fetch authorized metadata and access
   useEffect(() => {
@@ -178,7 +293,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
         if (controller.signal.aborted) return;
         setMetadata(meta);
         setAccess(acc);
-        setView(meta.views.includes('personal') ? 'personal' : (meta.views[0] ?? 'personal'));
+        setView(prev => (meta.views.includes(prev) ? prev : (meta.views.includes('personal') ? 'personal' : (meta.views[0] ?? 'personal'))));
         setBootLoading(false);
       })
       .catch(error => {
@@ -194,7 +309,10 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
     return () => controller.abort();
   }, [bootTick, handleAuthFailure]);
 
-  // Fetch list data when in list mode (or after mutations)
+  const serverGradeParam: LeadGrade | undefined =
+    filters.grade && filters.grade !== 'SA' ? filters.grade : undefined;
+
+  // Fetch list data when in list mode
   useEffect(() => {
     if (!metadata || authError || displayMode !== 'list') return;
     const seq = ++listSeqRef.current;
@@ -206,7 +324,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       {
         view,
         status: filters.status,
-        grade: filters.grade,
+        grade: serverGradeParam,
         source: filters.source,
         keyword: filters.keyword.trim() || undefined,
         overdue: filters.overdue || undefined,
@@ -233,7 +351,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       });
 
     return () => controller.abort();
-  }, [metadata, authError, displayMode, view, filters, refreshTick, handleAuthFailure]);
+  }, [metadata, authError, displayMode, view, filters.status, serverGradeParam, filters.source, filters.keyword, filters.overdue, refreshTick, handleAuthFailure]);
 
   // Fetch stage board data when in kanban mode
   useEffect(() => {
@@ -247,7 +365,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       {
         view,
         status: filters.status,
-        grade: filters.grade,
+        grade: serverGradeParam,
         source: filters.source,
         keyword: filters.keyword.trim() || undefined,
         overdue: filters.overdue || undefined,
@@ -270,7 +388,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       });
 
     return () => controller.abort();
-  }, [metadata, authError, displayMode, view, filters, refreshTick, handleAuthFailure]);
+  }, [metadata, authError, displayMode, view, filters.status, serverGradeParam, filters.source, filters.keyword, filters.overdue, refreshTick, handleAuthFailure]);
 
   // Fetch analytics when insights panel is open
   useEffect(() => {
@@ -284,7 +402,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       {
         view,
         status: filters.status,
-        grade: filters.grade,
+        grade: serverGradeParam,
         source: filters.source,
         keyword: filters.keyword.trim() || undefined,
         overdue: filters.overdue || undefined,
@@ -307,9 +425,8 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       });
 
     return () => controller.abort();
-  }, [metadata, authError, insightsOpen, view, filters, refreshTick, handleAuthFailure]);
+  }, [metadata, authError, insightsOpen, view, filters.status, serverGradeParam, filters.source, filters.keyword, filters.overdue, refreshTick, handleAuthFailure]);
 
-  // Missing metadata fields degrade to empty values, which keeps the page read-only.
   const roles = metadata?.roles ?? [];
   const transitions: Partial<LeadMetadata['transitions']> = metadata?.transitions ?? {};
   const readOnly = Boolean(
@@ -322,18 +439,29 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const writeDisabled = readOnly || authorizedProductLines.length === 0;
   const canUseManagementView = Boolean(metadata?.views?.includes('management'));
 
-  const visibleListItems = useMemo(() => {
-    if (!filters.productLine) return items;
-    return items.filter(item => item.productLine === filters.productLine);
-  }, [items, filters.productLine]);
+  const matchesClientFilters = useCallback(
+    (item: LeadRecord) => {
+      if (filters.productLine && item.productLine !== filters.productLine) return false;
+      if (filters.grade === 'SA' && item.grade !== 'S' && item.grade !== 'A') return false;
+      if (filters.pendingFirstCall && !PENDING_FIRST_CALL_STATUSES.includes(item.status)) return false;
+      if (filters.dateRange && !matchesDateRange(item.createdAt, filters.dateRange, filters.dateFrom, filters.dateTo)) {
+        return false;
+      }
+      return true;
+    },
+    [filters.productLine, filters.grade, filters.pendingFirstCall, filters.dateRange, filters.dateFrom, filters.dateTo],
+  );
 
-  const visibleBoardStages = useMemo(() => {
-    if (!filters.productLine) return boardStages;
-    return boardStages.map(stage => {
-      const filtered = stage.items.filter(item => item.productLine === filters.productLine);
-      return { ...stage, count: filtered.length, items: filtered };
-    });
-  }, [boardStages, filters.productLine]);
+  const visibleListItems = useMemo(() => items.filter(matchesClientFilters), [items, matchesClientFilters]);
+
+  const visibleBoardStages = useMemo(
+    () =>
+      boardStages.map(stage => {
+        const filtered = stage.items.filter(matchesClientFilters);
+        return { ...stage, count: filtered.length, items: filtered };
+      }),
+    [boardStages, matchesClientFilters],
+  );
 
   const allBoardItems = useMemo(
     () => visibleBoardStages.flatMap(stage => stage.items),
@@ -350,6 +478,8 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
     if (filters.source) count += 1;
     if (filters.productLine) count += 1;
     if (filters.overdue) count += 1;
+    if (filters.pendingFirstCall) count += 1;
+    if (filters.dateRange) count += 1;
     return count;
   }, [filters]);
 
@@ -406,7 +536,6 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
 
     const prevBoardSnapshot = boardStages;
     if (source === 'board') {
-      // Optimistically move the card to the target column.
       setBoardStages(prev =>
         prev.map(stage => {
           if (stage.status === lead.status) {
@@ -432,7 +561,6 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       });
       applyUpdatedLead(result.lead);
     } catch (error) {
-      // Roll back optimistic move immediately on 409 conflict or any failure.
       if (source === 'board') {
         setBoardStages(prevBoardSnapshot);
       }
@@ -560,17 +688,26 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
 
   const gradeFilterOptions = metadata
     ? [
-        { value: '', label: '全部评级' },
+        { value: '', label: '全部意向' },
+        { value: 'SA', label: 'S·A 高意向' },
         ...(metadata.grades ?? []).map(grade => ({ value: grade, label: `${grade} 级` })),
       ]
     : [];
 
   const productLineFilterOptions = metadata
     ? [
-        { value: '', label: '全部授权产线' },
+        { value: '', label: '全部产线' },
         ...authorizedProductLines.map(line => ({ value: line, label: resolveScopeLabel(line) })),
       ]
     : [];
+
+  const channelFilterOptions = useMemo(
+    () => [
+      { value: '', label: '全部渠道' },
+      ...ACQUISITION_CHANNEL_OPTIONS.map(item => ({ value: item.value, label: item.label })),
+    ],
+    [],
+  );
 
   const kanbanColumns: StageKanbanColumn[] = metadata
     ? (visibleBoardStages.length
@@ -592,12 +729,16 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
 
   const allVisibleChecked = visibleListItems.length > 0 && visibleListItems.every(item => checkedIds.includes(item.id));
   const ready = !authError && !bootLoading && !bootError && Boolean(metadata);
+  const shownTotal = displayMode === 'grid'
+    ? allBoardItems.length
+    : (filters.productLine || filters.grade === 'SA' || filters.pendingFirstCall || filters.dateRange)
+      ? visibleListItems.length
+      : total;
 
   return (
     <WorkbenchPage>
       <PageHeader
         title="线索"
-        description="从线索采集、查重到分派和转化。"
         actions={
           <div className="sw-crm-create-modes">
             {ready && canUseManagementView && (
@@ -629,6 +770,17 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
             <Button variant="outline" size="sm" onClick={onOpenBlueprint}>
               系统蓝图
             </Button>
+            {ready && (
+              <Button
+                variant="default"
+                size="sm"
+                aria-expanded={createOpen}
+                disabled={writeDisabled}
+                onClick={() => setCreateOpen(prev => !prev)}
+              >
+                + 新建线索
+              </Button>
+            )}
           </div>
         }
       />
@@ -646,389 +798,473 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
       ) : (
         <>
           <div className="sw-crm-stack">
-        <InlineLeadCreateBar
-          metadata={metadata}
-          readOnly={readOnly}
-          onCreated={() => setRefreshTick(n => n + 1)}
-        />
+            {writeDisabled && (
+              <div className="sw-crm-readonly-banner" role="status">
+                {readOnly
+                  ? '当前账号为只读权限，仅可查看线索，无法新建或修改。'
+                  : '当前账号尚未分配可用产线，暂无法录入新线索。'}
+              </div>
+            )}
 
-        {pageError && (
-          <Alert variant="destructive" role="alert">
-            {pageError}
-          </Alert>
-        )}
+            {createOpen && (
+              <InlineLeadCreateBar
+                metadata={metadata}
+                readOnly={readOnly}
+                existingLeads={items}
+                onCreated={() => setRefreshTick(n => n + 1)}
+                onClose={() => setCreateOpen(false)}
+              />
+            )}
 
-        {pageNotice && (
-          <Alert role="status">
-            {pageNotice}
-          </Alert>
-        )}
+            {pageError && (
+              <Alert variant="destructive" role="alert">
+                {pageError}
+              </Alert>
+            )}
 
-        <SavedViewsBar
-          presets={SAVED_PRESETS}
-          currentValue={filters}
-          activeId={activeSavedViewId}
-          readOnly={readOnly}
-          onChange={saved => {
-            setActiveSavedViewId(saved.id);
-            setFilters(saved.value);
-          }}
-        />
+            {pageNotice && (
+              <Alert role="status">
+                {pageNotice}
+              </Alert>
+            )}
 
-        <div className="sw-crm-workspace" data-insights-open={insightsOpen ? 'true' : undefined}>
-          <div className="sw-crm-stack">
-            <RecordCollectionView
-              items={activeCollectionItems}
-              getItemId={item => item.id}
-              viewMode={displayMode}
-              onViewModeChange={mode => {
-                setDisplayMode(mode);
-                setCheckedIds([]);
+            <SavedViewsBar
+              presets={SAVED_PRESETS}
+              currentValue={filters}
+              activeId={activeSavedViewId}
+              readOnly={readOnly}
+              onChange={saved => {
+                setActiveSavedViewId(saved.id);
+                if (saved.id === 'my_leads') {
+                  setView('personal');
+                  setInsightsOpen(false);
+                }
+                setFilters(saved.value);
               }}
-              listLabel="列表视图"
-              gridLabel="阶段看板"
-              loading={displayMode === 'grid' ? boardLoading : listLoading}
-              loadingMessage={displayMode === 'grid' ? '正在加载阶段看板…' : '正在加载线索列表…'}
-              error={displayMode === 'grid' ? boardError : listError}
-              onRetry={() => setRefreshTick(n => n + 1)}
-              emptyTitle={effectiveEmptyReason === 'NO_MATCH' ? '当前筛选条件下暂无匹配线索' : '暂无线索'}
-              emptyDescription={
-                effectiveEmptyReason === 'NO_MATCH'
-                  ? '请调整搜索词或筛选条件，或一键重置恢复全部线索。'
-                  : '当前视图下尚无线索记录，可直接在上方行内表单录入第一条线索。'
-              }
-              emptyAction={
-                effectiveEmptyReason === 'NO_MATCH' ? (
-                  <Button variant="outline" size="sm" onClick={handleResetFilters}>
-                    重置筛选
-                  </Button>
-                ) : undefined
-              }
-              filters={
-                <FilterBar
-                  search={filters.keyword}
-                  onSearchChange={keyword => setFilters(prev => ({ ...prev, keyword }))}
-                  searchLabel="搜索线索编号或公司名称"
-                  placeholder="搜索线索编号或公司名称…"
-                  activeCount={activeFilterCount}
-                  onReset={handleResetFilters}
-                  quickFilters={[
-                    {
-                      id: 'overdue',
-                      label: '超 48 工作小时',
-                      selected: filters.overdue,
-                      onClick: () => setFilters(prev => ({ ...prev, overdue: !prev.overdue })),
-                    },
-                  ]}
+            />
+
+            <div className="sw-crm-workspace" data-insights-open={insightsOpen ? 'true' : undefined}>
+              <div className="sw-crm-stack">
+                <RecordCollectionView
+                  items={activeCollectionItems}
+                  getItemId={item => item.id}
+                  viewMode={displayMode}
+                  onViewModeChange={mode => {
+                    setDisplayMode(mode);
+                    setCheckedIds([]);
+                  }}
+                  listLabel="列表视图"
+                  gridLabel="阶段看板"
+                  loading={displayMode === 'grid' ? boardLoading : listLoading}
+                  loadingMessage={displayMode === 'grid' ? '正在加载阶段看板…' : '正在加载线索列表…'}
+                  error={displayMode === 'grid' ? boardError : listError}
+                  onRetry={() => setRefreshTick(n => n + 1)}
+                  emptyTitle={effectiveEmptyReason === 'NO_MATCH' ? '当前筛选条件下暂无匹配线索' : '暂无线索'}
+                  emptyDescription={
+                    effectiveEmptyReason === 'NO_MATCH'
+                      ? '请调整搜索词或筛选条件，或一键重置恢复全部线索。'
+                      : '当前视图下尚无线索记录，可点击右上角「+ 新建线索」录入第一条线索。'
+                  }
+                  emptyAction={
+                    effectiveEmptyReason === 'NO_MATCH' ? (
+                      <Button variant="outline" size="sm" onClick={handleResetFilters}>
+                        重置筛选
+                      </Button>
+                    ) : undefined
+                  }
                   filters={
+                    <FilterBar
+                      search={filters.keyword}
+                      onSearchChange={keyword => setFilters(prev => ({ ...prev, keyword }))}
+                      searchLabel="搜索线索编号或公司名称"
+                      placeholder="搜索线索编号或公司名称…"
+                      activeCount={activeFilterCount}
+                      onReset={handleResetFilters}
+                      quickFilters={[
+                        {
+                          id: 'overdue',
+                          label: '超 48 工作小时',
+                          selected: filters.overdue,
+                          onClick: () => setFilters(prev => ({ ...prev, overdue: !prev.overdue })),
+                        },
+                      ]}
+                      filters={
+                        <>
+                          <Select
+                            label="时间段筛选"
+                            value={filters.dateRange}
+                            options={DATE_RANGE_OPTIONS}
+                            onValueChange={val =>
+                              setFilters(prev => ({
+                                ...prev,
+                                dateRange: (val || '') as DateRangePreset,
+                                ...(val !== 'custom' ? { dateFrom: '', dateTo: '' } : {}),
+                              }))
+                            }
+                          />
+                          {filters.dateRange === 'custom' && (
+                            <span className="sw-crm-date-custom" data-slot="custom-date-range">
+                              <Input
+                                type="date"
+                                aria-label="开始日期"
+                                value={filters.dateFrom}
+                                onChange={e => setFilters(prev => ({ ...prev, dateFrom: e.target.value }))}
+                              />
+                              <span>至</span>
+                              <Input
+                                type="date"
+                                aria-label="结束日期"
+                                value={filters.dateTo}
+                                onChange={e => setFilters(prev => ({ ...prev, dateTo: e.target.value }))}
+                              />
+                            </span>
+                          )}
+                          <Select
+                            label="状态筛选"
+                            value={filters.status ?? ''}
+                            options={statusFilterOptions}
+                            onValueChange={val =>
+                              setFilters(prev => ({
+                                ...prev,
+                                status: (val || undefined) as LeadStatus | undefined,
+                                pendingFirstCall: false,
+                              }))
+                            }
+                          />
+                          <Select
+                            label="意向筛选"
+                            value={filters.grade ?? ''}
+                            options={gradeFilterOptions}
+                            onValueChange={val =>
+                              setFilters(prev => ({ ...prev, grade: (val || undefined) as GradeFilterValue | undefined }))
+                            }
+                          />
+                          <Select
+                            label="产线筛选"
+                            value={filters.productLine ?? ''}
+                            options={productLineFilterOptions}
+                            onValueChange={val =>
+                              setFilters(prev => ({ ...prev, productLine: val || undefined }))
+                            }
+                          />
+                          <Select
+                            label="获知渠道筛选"
+                            value={filters.source ?? ''}
+                            options={channelFilterOptions}
+                            onValueChange={val =>
+                              setFilters(prev => ({ ...prev, source: val || undefined }))
+                            }
+                          />
+                        </>
+                      }
+                    />
+                  }
+                  actions={
+                    <span className="sw-crm-cell-sub sw-crm-num">
+                      共 {shownTotal} 条
+                    </span>
+                  }
+                  renderList={rows => (
+                    <Table aria-label="销售线索列表">
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>
+                            <Checkbox
+                              aria-label="全选本页线索"
+                              checked={allVisibleChecked}
+                              disabled={writeDisabled || rows.length === 0}
+                              onCheckedChange={next => toggleAllVisible(next === true)}
+                            />
+                          </TableHead>
+                          <TableHead>客户与联系人</TableHead>
+                          <TableHead>AI 意向</TableHead>
+                          <TableHead>需求与 AI 建议</TableHead>
+                          <TableHead>渠道与产线</TableHead>
+                          <TableHead>状态与负责人</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {rows.map(lead => {
+                          const allowedTransitions = transitions[lead.status] ?? [];
+                          const canChangeStage =
+                            !writeDisabled && canAdvanceLead(roles, lead.status) && allowedTransitions.length > 0;
+                          const stageOptions = [
+                            { value: lead.status, label: STAGE_LABELS[lead.status], tone: STAGE_TONES[lead.status] },
+                            ...allowedTransitions.map(status => ({
+                              value: status,
+                              label: STAGE_LABELS[status],
+                              tone: STAGE_TONES[status],
+                            })),
+                          ];
+                          const factorTooltip = lead.factors
+                            .map(f => `${f.label}：${f.reason}（${f.points}/${f.weight}）`)
+                            .join('；');
+                          const maskedPhone = lead.phone ? maskPhone(lead.phone) : null;
+
+                          return (
+                            <TableRow
+                              key={lead.id}
+                              data-record-id={lead.id}
+                              onClick={() => setSelectedLeadId(lead.id)}
+                            >
+                              <TableCell onClick={e => e.stopPropagation()}>
+                                <Checkbox
+                                  aria-label={`选择线索 ${lead.leadCode}`}
+                                  checked={checkedIds.includes(lead.id)}
+                                  disabled={writeDisabled}
+                                  onCheckedChange={next => toggleRowCheck(lead.id, next === true)}
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <div className="sw-crm-cell-stack">
+                                  <CellText truncate>
+                                    {lead.company}
+                                    {lead.proxyPurchase && lead.terminalCompany
+                                      ? `（代采 · ${lead.terminalCompany}）`
+                                      : ''}
+                                  </CellText>
+                                  <span className="sw-crm-cell-sub sw-crm-num">
+                                    {[lead.contactName || '未填联系人', maskedPhone || '未填手机号'].join(' · ')}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="sw-crm-cell-stack" title={factorTooltip || undefined}>
+                                  <span className="sw-crm-num">
+                                    {lead.grade} 级 · {lead.score} 分
+                                  </span>
+                                  <span className="sw-crm-cell-sub">
+                                    {lead.intent ? INTENT_LABELS[lead.intent] : '待评估'}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="sw-crm-cell-stack">
+                                  <CellText truncate>
+                                    {lead.requirementSummary || (lead.intent ? `${INTENT_LABELS[lead.intent]}线索` : '待补充客户需求')}
+                                  </CellText>
+                                  <span className="sw-crm-cell-sub">
+                                    建议：{lead.firstCallAdvice || lead.recommendedSolution || '首通确认应用场景与交付周期'}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="sw-crm-cell-stack">
+                                  <CellText truncate>
+                                    {formatTwoLevelChannel(lead.source, lead.channelCategory)}
+                                  </CellText>
+                                  <span className="sw-crm-cell-sub">
+                                    {formatProductLineLabel(lead.productLine)}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              <TableCell onClick={e => e.stopPropagation()}>
+                                <div className="sw-crm-cell-stack">
+                                  <div className="sw-crm-inline-row">
+                                    {canChangeStage ? (
+                                      <InlineStatusSelect
+                                        label={`修改 ${lead.leadCode} 状态`}
+                                        value={lead.status}
+                                        options={stageOptions}
+                                        onValueChange={next => handleStageSelect(lead, next, 'list')}
+                                      />
+                                    ) : (
+                                      <StatusPill tone={STAGE_TONES[lead.status]}>
+                                        {STAGE_LABELS[lead.status]}
+                                      </StatusPill>
+                                    )}
+                                    <span className="sw-crm-cell-sub sw-crm-num">
+                                      {formatOwnerLabel(lead)}
+                                    </span>
+                                  </div>
+                                  <div className="sw-crm-inline-row">
+                                    {lead.overdue ? (
+                                      <StatusPill tone="danger">超 48 工作小时</StatusPill>
+                                    ) : lead.nextFollowAt ? (
+                                      <span className="sw-crm-cell-sub sw-crm-num">
+                                        跟进日 {formatShortDate(lead.nextFollowAt)}
+                                      </span>
+                                    ) : (
+                                      <CellEmpty />
+                                    )}
+                                  </div>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  )}
+                  renderGrid={() => (
+                    <StageKanbanBoard
+                      aria-label="线索阶段看板"
+                      columns={kanbanColumns}
+                      items={allBoardItems}
+                      getItemId={item => item.id}
+                      getColumnId={item => item.status}
+                      selectedId={selectedLeadId}
+                      onSelectItem={item => setSelectedLeadId(item.id)}
+                      onMoveItem={
+                        writeDisabled
+                          ? undefined
+                          : (item, targetColumnId) =>
+                              handleStageSelect(item, targetColumnId as LeadStatus, 'board')
+                      }
+                      canMoveItem={(item, targetColumnId) =>
+                        !writeDisabled &&
+                        canAdvanceLead(roles, item.status) &&
+                        (transitions[item.status]?.includes(targetColumnId as LeadStatus) ?? false)
+                      }
+                      getCardProps={item => ({
+                        code: item.leadCode,
+                        title: item.company,
+                        subtitle: `${formatTwoLevelChannel(item.source, item.channelCategory)} · ${formatProductLineLabel(item.productLine)}`,
+                        metric: `${item.score} 分`,
+                        metricLabel: `${item.grade} 级`,
+                        alerts: item.overdue ? [{ label: '超 48 工作小时', tone: 'danger' }] : undefined,
+                        nextActivity: item.nextFollowAt
+                          ? { label: `下次跟进 ${formatShortDate(item.nextFollowAt)}` }
+                          : { missing: true },
+                        owner: formatOwnerLabel(item),
+                      })}
+                    />
+                  )}
+                />
+
+                <BulkActionBar
+                  selectedCount={checkedIds.length}
+                  onClear={() => setCheckedIds([])}
+                  drawerOpen={Boolean(selectedLeadId)}
+                  actions={
                     <>
-                      <Select
-                        label="状态筛选"
-                        value={filters.status ?? ''}
-                        options={statusFilterOptions}
-                        onValueChange={val =>
-                          setFilters(prev => ({ ...prev, status: (val || undefined) as LeadStatus | undefined }))
-                        }
-                      />
-                      <Select
-                        label="评级筛选"
-                        value={filters.grade ?? ''}
-                        options={gradeFilterOptions}
-                        onValueChange={val =>
-                          setFilters(prev => ({ ...prev, grade: (val || undefined) as LeadGrade | undefined }))
-                        }
-                      />
-                      <Select
-                        label="产线筛选"
-                        value={filters.productLine ?? ''}
-                        options={productLineFilterOptions}
-                        onValueChange={val =>
-                          setFilters(prev => ({ ...prev, productLine: val || undefined }))
-                        }
-                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={writeDisabled}
+                        onClick={() => setPendingBulk('advance_following')}
+                      >
+                        批量推进至跟进中
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={writeDisabled}
+                        onClick={() => setPendingBulk('rescore')}
+                      >
+                        批量重新评分
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={writeDisabled}
+                        onClick={() => {
+                          setBulkReason('');
+                          setPendingBulk('close');
+                        }}
+                      >
+                        批量关闭
+                      </Button>
                     </>
                   }
                 />
-              }
-              actions={
-                <span className="sw-crm-cell-sub sw-crm-num">
-                  共 {displayMode === 'grid' ? allBoardItems.length : total} 条
-                </span>
-              }
-              renderList={rows => (
-                <Table aria-label="销售线索列表">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>
-                        <Checkbox
-                          aria-label="全选本页线索"
-                          checked={allVisibleChecked}
-                          disabled={writeDisabled || rows.length === 0}
-                          onCheckedChange={next => toggleAllVisible(next === true)}
-                        />
-                      </TableHead>
-                      <TableHead>线索与公司</TableHead>
-                      <TableHead>意向评分</TableHead>
-                      <TableHead>下次动作</TableHead>
-                      <TableHead>渠道来源</TableHead>
-                      <TableHead>当前状态</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map(lead => {
-                      const allowedTransitions = transitions[lead.status] ?? [];
-                      const canChangeStage = !writeDisabled && canAdvanceLead(roles, lead.status) && allowedTransitions.length > 0;
-                      const stageOptions = [
-                        { value: lead.status, label: STAGE_LABELS[lead.status], tone: STAGE_TONES[lead.status] },
-                        ...allowedTransitions.map(status => ({
-                          value: status,
-                          label: STAGE_LABELS[status],
-                          tone: STAGE_TONES[status],
-                        })),
-                      ];
+              </div>
 
-                      return (
-                        <TableRow
-                          key={lead.id}
-                          data-record-id={lead.id}
-                          onClick={() => setSelectedLeadId(lead.id)}
-                        >
-                          <TableCell onClick={e => e.stopPropagation()}>
-                            <Checkbox
-                              aria-label={`选择线索 ${lead.leadCode}`}
-                              checked={checkedIds.includes(lead.id)}
-                              disabled={writeDisabled}
-                              onCheckedChange={next => toggleRowCheck(lead.id, next === true)}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <div className="sw-crm-cell-stack">
-                              <CellCode>{lead.leadCode}</CellCode>
-                              <CellText truncate>{lead.company}</CellText>
-                              {(lead.contactName || lead.phone) && (
-                                <span className="sw-crm-cell-sub sw-crm-num">
-                                  {[lead.contactName, lead.phone].filter(Boolean).join(' · ')}
-                                </span>
-                              )}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="sw-crm-cell-stack">
-                              <span className="sw-crm-num">
-                                {lead.score} 分 · {lead.grade} 级
-                              </span>
-                              <span className="sw-crm-cell-sub">
-                                {lead.intent ? INTENT_LABELS[lead.intent] : '意向待确认'}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="sw-crm-cell-stack">
-                              {lead.nextFollowAt ? (
-                                <span className="sw-crm-num">{formatShortDate(lead.nextFollowAt)}</span>
-                              ) : (
-                                <CellEmpty />
-                              )}
-                              {lead.overdue && <StatusPill tone="danger">超 48 工作小时</StatusPill>}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="sw-crm-cell-stack">
-                              <CellText truncate>{lead.source}</CellText>
-                              <span className="sw-crm-cell-sub">
-                                {resolveScopeLabel(lead.productLine)} · {resolveScopeLabel(lead.region)}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell onClick={e => e.stopPropagation()}>
-                            {canChangeStage ? (
-                              <InlineStatusSelect
-                                label={`修改 ${lead.leadCode} 状态`}
-                                value={lead.status}
-                                options={stageOptions}
-                                onValueChange={next => handleStageSelect(lead, next, 'list')}
-                              />
-                            ) : (
-                              <StatusPill tone={STAGE_TONES[lead.status]}>
-                                {STAGE_LABELS[lead.status]}
-                              </StatusPill>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              )}
-              renderGrid={() => (
-                <StageKanbanBoard
-                  aria-label="线索阶段看板"
-                  columns={kanbanColumns}
-                  items={allBoardItems}
-                  getItemId={item => item.id}
-                  getColumnId={item => item.status}
-                  selectedId={selectedLeadId}
-                  onSelectItem={item => setSelectedLeadId(item.id)}
-                  onMoveItem={
-                    writeDisabled
-                      ? undefined
-                      : (item, targetColumnId) =>
-                          handleStageSelect(item, targetColumnId as LeadStatus, 'board')
-                  }
-                  canMoveItem={(item, targetColumnId) =>
-                    !writeDisabled &&
-                    canAdvanceLead(roles, item.status) &&
-                    (transitions[item.status]?.includes(targetColumnId as LeadStatus) ?? false)
-                  }
-                  getCardProps={item => ({
-                    code: item.leadCode,
-                    title: item.company,
-                    subtitle: `${item.source} · ${resolveScopeLabel(item.productLine)}`,
-                    metric: `${item.score} 分`,
-                    metricLabel: `${item.grade} 级`,
-                    alerts: item.overdue ? [{ label: '超 48 工作小时', tone: 'danger' }] : undefined,
-                    nextActivity: item.nextFollowAt
-                      ? { label: `下次跟进 ${formatShortDate(item.nextFollowAt)}` }
-                      : { missing: true },
-                    owner: `成员 #${item.ownerId}`,
-                  })}
+              {insightsOpen && (
+                <LeadInsightsPanel
+                  analytics={analytics}
+                  loading={analyticsLoading}
+                  error={analyticsError}
+                  activeFilters={{
+                    status: filters.status,
+                    grade: serverGradeParam,
+                    source: filters.source,
+                    overdue: filters.overdue,
+                  }}
+                  onRetry={() => setRefreshTick(n => n + 1)}
+                  onDrilldown={handleDrilldown}
+                  onResetDrilldown={handleResetFilters}
+                  onClose={() => setInsightsOpen(false)}
                 />
               )}
-            />
-
-            <BulkActionBar
-              selectedCount={checkedIds.length}
-              onClear={() => setCheckedIds([])}
-              drawerOpen={Boolean(selectedLeadId)}
-              actions={
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={writeDisabled}
-                    onClick={() => setPendingBulk('advance_following')}
-                  >
-                    批量推进至跟进中
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={writeDisabled}
-                    onClick={() => setPendingBulk('rescore')}
-                  >
-                    批量重新评分
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="destructive"
-                    disabled={writeDisabled}
-                    onClick={() => {
-                      setBulkReason('');
-                      setPendingBulk('close');
-                    }}
-                  >
-                    批量关闭
-                  </Button>
-                </>
-              }
-            />
-          </div>
-
-          {insightsOpen && (
-            <LeadInsightsPanel
-              analytics={analytics}
-              loading={analyticsLoading}
-              error={analyticsError}
-              activeFilters={{
-                status: filters.status,
-                grade: filters.grade,
-                source: filters.source,
-                overdue: filters.overdue,
-              }}
-              onRetry={() => setRefreshTick(n => n + 1)}
-              onDrilldown={handleDrilldown}
-              onResetDrilldown={handleResetFilters}
-              onClose={() => setInsightsOpen(false)}
-            />
-          )}
-        </div>
-      </div>
-
-      <LeadDetailDrawer
-        open={Boolean(selectedLeadId)}
-        leadId={selectedLeadId}
-        summaryLead={selectedSummaryLead}
-        metadata={metadata}
-        readOnly={readOnly}
-        position={selectedIndex >= 0 ? { current: selectedIndex + 1, total: activeCollectionItems.length } : undefined}
-        onPrev={handlePrevLead}
-        onNext={handleNextLead}
-        onClose={() => setSelectedLeadId(null)}
-        onMutated={applyUpdatedLead}
-      />
-
-      <ConfirmDangerDialog
-        open={pendingClose !== null}
-        onOpenChange={next => {
-          if (!next) {
-            setPendingClose(null);
-            setCloseReason('');
-          }
-        }}
-        title="确认关闭线索"
-        description={
-          <div className="sw-crm-field">
-            <span className="sw-crm-field-label">请填写关闭原因（必填）</span>
-            <Input
-              aria-label="关闭原因"
-              placeholder="如无采购预算、重复需求等"
-              value={closeReason}
-              onChange={e => setCloseReason(e.target.value)}
-            />
-          </div>
-        }
-        impactSummary={`即将关闭线索 ${pendingClose?.lead.leadCode ?? ''}（${pendingClose?.lead.company ?? ''}），关闭后不可再推进阶段。`}
-        confirmLabel="确认关闭"
-        loading={closeBusy}
-        onConfirm={handleConfirmCloseLead}
-      />
-
-      <ConfirmDangerDialog
-        open={pendingBulk !== null}
-        onOpenChange={next => {
-          if (!next) {
-            setPendingBulk(null);
-            setBulkReason('');
-          }
-        }}
-        title={
-          pendingBulk === 'close'
-            ? '确认批量关闭线索'
-            : pendingBulk === 'advance_following'
-              ? '确认批量推进至跟进中'
-              : '确认批量重新评分'
-        }
-        description={
-          pendingBulk === 'close' ? (
-            <div className="sw-crm-field">
-              <span className="sw-crm-field-label">批量关闭原因（必填）</span>
-              <Input
-                aria-label="批量关闭原因"
-                placeholder="输入统一关闭原因"
-                value={bulkReason}
-                onChange={e => setBulkReason(e.target.value)}
-              />
             </div>
-          ) : (
-            '将按所选线索逐条调用后端接口并记录审计时间轴。'
-          )
-        }
-        impactSummary={`本次批量操作将影响已选中的 ${checkedIds.length} 条线索。`}
-        confirmLabel="确认执行"
-        impactCount={checkedIds.length}
-        loading={bulkBusy}
-        onConfirm={handleConfirmBulk}
-      />
+          </div>
+
+          <LeadDetailDrawer
+            open={Boolean(selectedLeadId)}
+            leadId={selectedLeadId}
+            summaryLead={selectedSummaryLead}
+            metadata={metadata}
+            readOnly={readOnly}
+            position={selectedIndex >= 0 ? { current: selectedIndex + 1, total: activeCollectionItems.length } : undefined}
+            onPrev={handlePrevLead}
+            onNext={handleNextLead}
+            onClose={() => setSelectedLeadId(null)}
+            onMutated={applyUpdatedLead}
+          />
+
+          <ConfirmDangerDialog
+            open={pendingClose !== null}
+            onOpenChange={next => {
+              if (!next) {
+                setPendingClose(null);
+                setCloseReason('');
+              }
+            }}
+            title="确认关闭线索"
+            description={
+              <div className="sw-crm-field">
+                <span className="sw-crm-field-label">请填写关闭原因（必填）</span>
+                <Input
+                  aria-label="关闭原因"
+                  placeholder="如无采购预算、重复需求等"
+                  value={closeReason}
+                  onChange={e => setCloseReason(e.target.value)}
+                />
+              </div>
+            }
+            impactSummary={`即将关闭线索 ${pendingClose?.lead.leadCode ?? ''}（${pendingClose?.lead.company ?? ''}），关闭后不可再推进阶段。`}
+            confirmLabel="确认关闭"
+            loading={closeBusy}
+            onConfirm={handleConfirmCloseLead}
+          />
+
+          <ConfirmDangerDialog
+            open={pendingBulk !== null}
+            onOpenChange={next => {
+              if (!next) {
+                setPendingBulk(null);
+                setBulkReason('');
+              }
+            }}
+            title={
+              pendingBulk === 'close'
+                ? '确认批量关闭线索'
+                : pendingBulk === 'advance_following'
+                  ? '确认批量推进至跟进中'
+                  : '确认批量重新评分'
+            }
+            description={
+              pendingBulk === 'close' ? (
+                <div className="sw-crm-field">
+                  <span className="sw-crm-field-label">批量关闭原因（必填）</span>
+                  <Input
+                    aria-label="批量关闭原因"
+                    placeholder="输入统一关闭原因"
+                    value={bulkReason}
+                    onChange={e => setBulkReason(e.target.value)}
+                  />
+                </div>
+              ) : (
+                '将按所选线索逐条调用后端接口并记录审计时间轴。'
+              )
+            }
+            impactSummary={`本次批量操作将影响已选中的 ${checkedIds.length} 条线索。`}
+            confirmLabel="确认执行"
+            impactCount={checkedIds.length}
+            loading={bulkBusy}
+            onConfirm={handleConfirmBulk}
+          />
         </>
       )}
     </WorkbenchPage>

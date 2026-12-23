@@ -1,8 +1,8 @@
 import type { TimelineItem } from '@soundworkbench/workbench-kit';
 import type { StatusPillProps } from '@soundworkbench/workbench-kit/patterns';
-import { LEAD_STAGES, type LeadIntent, type LeadStatus } from '../shared/lead-domain';
+import { LEAD_STAGES, type LeadGrade, type LeadIntent, type LeadStatus } from '../shared/lead-domain';
 import type { CrmRole } from '../shared/roles';
-import type { LeadEventRecord } from './api';
+import type { LeadEventRecord, LeadRecord } from './api';
 
 export type PillTone = NonNullable<StatusPillProps['tone']>;
 
@@ -47,6 +47,138 @@ export function resolveScopeLabel(code: string | null | undefined): string {
   }
   return raw;
 }
+
+const RAW_UNDERSCORE_CODE_RE = /^[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+$/;
+
+export function formatProductLineLabel(code: string | null | undefined): string {
+  const resolved = resolveScopeLabel(code);
+  if (!resolved) return '未指定产线';
+  if (RAW_UNDERSCORE_CODE_RE.test(resolved)) return '默认产线';
+  return resolved;
+}
+
+export const ACQUISITION_CHANNEL_OPTIONS = [
+  { value: '官网咨询', label: '线上获客 / 官网咨询', category: '线上获客' },
+  { value: '行业媒体', label: '线上获客 / 行业媒体', category: '线上获客' },
+  { value: '展会', label: '线下活动 / 展会', category: '线下活动' },
+  { value: '客户介绍', label: '老客转介 / 客户介绍', category: '老客转介' },
+  { value: '合作伙伴推荐', label: '生态合作 / 合作伙伴推荐', category: '生态合作' },
+  { value: '主动录入', label: '主动开发 / 主动录入', category: '主动开发' },
+] as const;
+
+const ENTRY_ONLY_SOURCES = new Set([
+  '电话录音',
+  '语音录入',
+  '语音预填',
+  '多渠道录入',
+  '图文预填',
+  'asr_extract',
+  'multimodal_capture',
+]);
+
+const CHANNEL_CATEGORY_MAP: Record<string, string> = Object.fromEntries(
+  ACQUISITION_CHANNEL_OPTIONS.map(item => [item.value, item.category]),
+);
+
+export function sanitizeAcquisitionSource(source: string | null | undefined): string {
+  const raw = typeof source === 'string' ? source.trim() : '';
+  if (!raw || ENTRY_ONLY_SOURCES.has(raw)) return '主动录入';
+  return raw;
+}
+
+export function formatTwoLevelChannel(
+  source: string | null | undefined,
+  channelCategory?: string | null,
+): string {
+  const raw = typeof source === 'string' ? source.trim() : '';
+  if (!raw || ENTRY_ONLY_SOURCES.has(raw)) {
+    return '待确认渠道 / 主动开发';
+  }
+  const resolved = resolveScopeLabel(raw);
+  const label = RAW_UNDERSCORE_CODE_RE.test(resolved) ? '主动录入' : resolved;
+  if (label.includes('/') || label.includes('·')) return label;
+  const category = (channelCategory && channelCategory.trim()) || CHANNEL_CATEGORY_MAP[label] || '综合渠道';
+  return `${category} / ${label}`;
+}
+
+export function inferEntryMethodLabel(
+  lead: Pick<LeadRecord, 'entryMethod' | 'source'>,
+  events?: readonly LeadEventRecord[],
+): string {
+  if (lead.entryMethod && lead.entryMethod.trim()) return lead.entryMethod.trim();
+  if (events?.some(ev => ev.kind === 'asr_extract')) return '语音预填';
+  if (events?.some(ev => ev.kind === 'multimodal_capture')) return '图文预填';
+  if (events?.some(ev => ev.kind === 'callback')) return '客户回访';
+  if (lead.source === '语音录入' || lead.source === '电话录音') return '语音预填';
+  if (lead.source === '多渠道录入') return '图文预填';
+  return '标准输入';
+}
+
+export function formatOwnerLabel(lead: Pick<LeadRecord, 'ownerId' | 'ownerName'>): string {
+  if (lead.ownerName && lead.ownerName.trim()) return lead.ownerName.trim();
+  return `销售 #${lead.ownerId}`;
+}
+
+export type DateRangePreset = '' | 'today' | '7d' | '30d' | 'quarter' | 'custom';
+
+export const DATE_RANGE_OPTIONS: ReadonlyArray<{ value: DateRangePreset; label: string }> = [
+  { value: '', label: '全部时间' },
+  { value: 'today', label: '今日' },
+  { value: '7d', label: '近 7 天' },
+  { value: '30d', label: '近 30 天' },
+  { value: 'quarter', label: '本季度' },
+  { value: 'custom', label: '自定义日期范围' },
+];
+
+export function matchesDateRange(
+  isoTimestamp: string | null | undefined,
+  preset: DateRangePreset,
+  dateFrom?: string,
+  dateTo?: string,
+  now: Date = new Date(),
+): boolean {
+  if (!preset) return true;
+  if (!isoTimestamp) return false;
+  const ts = Date.parse(isoTimestamp);
+  if (Number.isNaN(ts)) return false;
+
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const endOfToday = startOfToday + 86_400_000 - 1;
+
+  if (preset === 'today') {
+    return ts >= startOfToday && ts <= endOfToday;
+  }
+  if (preset === '7d') {
+    return ts >= startOfToday - 6 * 86_400_000 && ts <= endOfToday;
+  }
+  if (preset === '30d') {
+    return ts >= startOfToday - 29 * 86_400_000 && ts <= endOfToday;
+  }
+  if (preset === 'quarter') {
+    const qStartMonth = Math.floor(now.getMonth() / 3) * 3;
+    const qStart = new Date(now.getFullYear(), qStartMonth, 1).getTime();
+    return ts >= qStart && ts <= endOfToday;
+  }
+  if (preset === 'custom') {
+    if (dateFrom) {
+      const fromTs = Date.parse(`${dateFrom}T00:00:00`);
+      if (!Number.isNaN(fromTs) && ts < fromTs) return false;
+    }
+    if (dateTo) {
+      const toTs = Date.parse(`${dateTo}T23:59:59.999`);
+      if (!Number.isNaN(toTs) && ts > toTs) return false;
+    }
+    return true;
+  }
+  return true;
+}
+
+export const GRADE_TONES: Record<LeadGrade, PillTone> = {
+  S: 'danger',
+  A: 'warn',
+  B: 'info',
+  C: 'neutral',
+};
 
 export const STAGE_LABELS: Record<LeadStatus, string> = Object.fromEntries(
   LEAD_STAGES.map(stage => [stage.status, stage.label]),
@@ -129,6 +261,7 @@ const EVENT_LABELS: Record<string, { title: string; status: TimelineItem['status
   score: { title: '重新评分', status: 'info' },
   route: { title: '线索路由', status: 'info' },
   registry_verify: { title: '主体工商核验', status: 'approved' },
+  lead_update: { title: '更新首通纪要与建议', status: 'comment' },
   convert: { title: '原地转化为商机', status: 'approved' },
 };
 

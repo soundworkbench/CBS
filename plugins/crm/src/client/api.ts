@@ -50,10 +50,22 @@ export interface LeadRecord {
   grade: LeadGrade;
   factors: ScoreFactor[];
   dealId: string | null;
+  accountId?: string | null;
   version: number;
   statusChangedAt: string;
   createdAt: string;
   updatedAt: string;
+  requirementSummary?: string | null;
+  recommendedSolution?: string | null;
+  firstCallAdvice?: string | null;
+  contactTitle?: string | null;
+  wechat?: string | null;
+  email?: string | null;
+  ownerName?: string | null;
+  channelCategory?: string | null;
+  audioUrl?: string | null;
+  entryMethod?: string | null;
+  contactId?: string | null;
   overdue?: boolean;
   reviewCount?: number;
 }
@@ -179,6 +191,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   REGISTRY_UNAVAILABLE: '主体核验上游服务暂时不可用（503），请稍后重试',
   DEAL_NOT_READY: '下游商机模块尚未就绪（503），暂不可原地转化',
   COMPANY_OR_PHONE_REQUIRED: '请至少填写公司名称或有效手机号',
+  REQUIREMENT_REQUIRED: '请先填写客户需求与应用场景',
+  REVEAL_OWNER_ONLY: '仅当前线索跟进人可查看明文联系方式',
   TRANSCRIPT_REQUIRED: '请输入语音转写内容后再预填',
   CONTACT_DATA_FORBIDDEN: '文本字段中不能包含手机号、座机或邮箱，请在手机号栏填写',
   LEADER_NOT_FOUND: '未找到匹配的团队负责人，请手动指定负责人编号',
@@ -406,17 +420,86 @@ export interface CreateLeadPayload {
   region?: string;
   productLine?: string;
   company?: string;
+  companyName?: string;
   contactName?: string;
   phone?: string;
   source?: string;
+  proxyPurchase?: boolean;
+  designatedBrand?: string;
+  terminalCompany?: string;
   intent?: LeadIntent;
   nextFollowAt?: string;
+  requirementSummary?: string;
+  recommendedSolution?: string;
+  firstCallAdvice?: string;
 }
 
 export function createLead(payload: CreateLeadPayload): Promise<IntakeResponse> {
   return requestJson<IntakeResponse>(`/api/crmWorkbench:createLead${buildQuery()}`, {
     method: 'POST',
     body: payload,
+  });
+}
+
+export interface SuggestLeadPayload {
+  requirementSummary: string;
+  productLine?: string;
+  source?: string;
+  companyName?: string;
+  proxyPurchase?: boolean;
+  designatedBrand?: string;
+}
+
+export interface LeadSuggestionResponse {
+  productLine: string;
+  source: string;
+  intent: LeadIntent;
+  score: number;
+  grade: LeadGrade;
+  factors: ScoreFactor[];
+  nextFollowAt: string;
+  requirementSummary: string;
+  recommendedSolution: string;
+  firstCallAdvice: string;
+  fallbackUsed: boolean;
+}
+
+export function suggestLead(
+  payload: SuggestLeadPayload,
+  signal?: AbortSignal,
+): Promise<LeadSuggestionResponse> {
+  return requestJson<LeadSuggestionResponse>(`/api/crmWorkbench:suggestLead${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+    signal,
+  });
+}
+
+export function updateLead(payload: {
+  leadId: string;
+  eventKey: string;
+  version: number;
+  requirementSummary?: string;
+  recommendedSolution?: string;
+  firstCallAdvice?: string;
+}): Promise<MutationResponse> {
+  return requestJson<MutationResponse>(`/api/crmWorkbench:updateLead${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export interface RevealContactResponse {
+  contactId: string;
+  phone: string | null;
+  email: string | null;
+  imHandle: string | null;
+}
+
+export function revealContact(contactId: string): Promise<RevealContactResponse> {
+  return requestJson<RevealContactResponse>(`/api/crmWorkbench:revealContact${buildQuery()}`, {
+    method: 'POST',
+    body: { contactId },
   });
 }
 

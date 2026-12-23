@@ -8,11 +8,13 @@ import {
   DetailDrawer,
   Input,
   StatusPill,
+  Textarea,
   WorkbenchError,
   WorkbenchLoading,
 } from '@soundworkbench/workbench-kit/patterns';
-import type { LeadStatus } from '../../shared/lead-domain';
+import { maskPhone, type LeadStatus } from '../../shared/lead-domain';
 import {
+  advanceLeadStage,
   convertLeadToDeal,
   CrmApiError,
   fetchLeadDetail,
@@ -20,20 +22,27 @@ import {
   makeEventKey,
   marketConfirmLead,
   registryVerifyLead,
+  revealContact,
   scoreLeadAction,
+  updateLead,
   type LeadEventRecord,
   type LeadMetadata,
   type LeadRecord,
 } from '../api';
 import {
+  canAdvanceLead,
   canEditLead,
   canLeaderReassign,
   canMarketConfirm,
   formatDateTime,
-  INTENT_LABELS,
+  formatOwnerLabel,
+  formatProductLineLabel,
+  formatShortDate,
+  formatTwoLevelChannel,
+  GRADE_TONES,
+  inferEntryMethodLabel,
   mapLeadEventsToTimeline,
   REGISTRY_LABELS,
-  resolveScopeLabel,
   STAGE_LABELS,
   STAGE_TONES,
 } from '../lead-helpers';
@@ -71,9 +80,20 @@ export function LeadDetailDrawer({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Contact reveal & copy state
+  const [revealed, setRevealed] = useState<{
+    phone: string | null;
+    email: string | null;
+    imHandle: string | null;
+  } | null>(null);
+  const [revealBusy, setRevealBusy] = useState(false);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
+
   // Action draft fields (track dirty state)
+  const [firstCallNote, setFirstCallNote] = useState('');
   const [confirmSource, setConfirmSource] = useState('');
   const [confirmLeaderId, setConfirmLeaderId] = useState('');
+  const [reassignOpen, setReassignOpen] = useState(false);
   const [reassignOwnerId, setReassignOwnerId] = useState('');
   const [reassignReason, setReassignReason] = useState('');
 
@@ -84,8 +104,11 @@ export function LeadDetailDrawer({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  // Race-condition protection for detail fetch
+  // Race-condition protection for detail fetch and contact reveal
   const seqRef = useRef(0);
+  const revealSeqRef = useRef(0);
+  const activeLeadIdRef = useRef<string | null>(open ? leadId : null);
+  activeLeadIdRef.current = open ? leadId : null;
   const abortRef = useRef<AbortController | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -93,6 +116,7 @@ export function LeadDetailDrawer({
   const [pendingLeave, setPendingLeave] = useState<{ kind: 'close' | 'switch'; run: () => void } | null>(null);
 
   const isDirty = Boolean(
+    firstCallNote.trim() ||
     confirmSource.trim() ||
     confirmLeaderId.trim() ||
     reassignOwnerId.trim() ||
@@ -100,10 +124,16 @@ export function LeadDetailDrawer({
   );
 
   function resetDrafts() {
+    revealSeqRef.current += 1;
+    setFirstCallNote('');
     setConfirmSource('');
     setConfirmLeaderId('');
+    setReassignOpen(false);
     setReassignOwnerId('');
     setReassignReason('');
+    setRevealed(null);
+    setRevealBusy(false);
+    setCopyNotice(null);
     setActionError(null);
     setActionNotice(null);
     confirmKeyRef.current = null;
@@ -141,6 +171,7 @@ export function LeadDetailDrawer({
       });
 
     return () => {
+      revealSeqRef.current += 1;
       controller.abort();
     };
   }, [open, leadId, reloadTick]);
@@ -201,6 +232,98 @@ export function LeadDetailDrawer({
     }
   }
 
+  async function handleRevealContact() {
+    if (!detail || detail.id !== leadId || revealBusy) return;
+    if (revealed) {
+      revealSeqRef.current += 1;
+      setRevealed(null);
+      return;
+    }
+    const targetLeadId = detail.id;
+    const revealSeq = ++revealSeqRef.current;
+    const detailSeq = seqRef.current;
+    setRevealBusy(true);
+    setActionError(null);
+    try {
+      if (detail.contactId) {
+        const res = await revealContact(detail.contactId);
+        if (revealSeq !== revealSeqRef.current || activeLeadIdRef.current !== targetLeadId) return;
+        setRevealed({ phone: res.phone, email: res.email, imHandle: res.imHandle });
+      } else {
+        const fresh = await fetchLeadDetail(detail.id);
+        if (revealSeq !== revealSeqRef.current || activeLeadIdRef.current !== targetLeadId) return;
+        if (detailSeq === seqRef.current) {
+          setDetail(fresh.lead);
+        }
+        setRevealed({
+          phone: fresh.lead.phone,
+          email: fresh.lead.email ?? null,
+          imHandle: fresh.lead.wechat ?? null,
+        });
+      }
+    } catch (error) {
+      if (revealSeq !== revealSeqRef.current || activeLeadIdRef.current !== targetLeadId) return;
+      setActionError(error instanceof CrmApiError ? error.message : '查看明文失败，请确认权限后重试');
+    } finally {
+      if (revealSeq === revealSeqRef.current && activeLeadIdRef.current === targetLeadId) {
+        setRevealBusy(false);
+      }
+    }
+  }
+
+  async function handleCopyContact() {
+    if (!detail) return;
+    const phoneText = revealed?.phone ?? (detail.phone ? maskPhone(detail.phone) : '未填写');
+    const summary = [
+      detail.contactName || '未填写',
+      phoneText,
+      revealed?.imHandle ?? detail.wechat ?? '',
+      revealed?.email ?? detail.email ?? '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    try {
+      await navigator.clipboard?.writeText(summary);
+      setCopyNotice('已复制联系人信息');
+    } catch {
+      setCopyNotice('已准备联系人信息');
+    }
+  }
+
+  function handleSaveFirstCallNote() {
+    if (!activeLead) return;
+    if (!firstCallNote.trim()) {
+      setActionError('请先填写首通纪要内容');
+      return;
+    }
+    const mergedSummary = activeLead.requirementSummary
+      ? `${activeLead.requirementSummary}\n首通纪要：${firstCallNote.trim()}`
+      : `首通纪要：${firstCallNote.trim()}`;
+    void runAction('saveFirstCall', async () => {
+      const result = await updateLead({
+        leadId: activeLead.id,
+        eventKey: makeEventKey('note'),
+        version: activeLead.version,
+        requirementSummary: mergedSummary,
+      });
+      setFirstCallNote('');
+      return { lead: result.lead, notice: '首通纪要已保存。' };
+    });
+  }
+
+  function handleMarkFirstCallDone() {
+    if (!activeLead) return;
+    void runAction('markFirstCall', async () => {
+      const result = await advanceLeadStage({
+        leadId: activeLead.id,
+        eventKey: makeEventKey('firstcall'),
+        version: activeLead.version,
+        toStatus: 'following',
+      });
+      return { lead: result.lead, notice: '已标记完成首通，线索进入跟进中。' };
+    });
+  }
+
   function handleMarketConfirm() {
     if (!activeLead) return;
     if (!confirmKeyRef.current) {
@@ -238,6 +361,7 @@ export function LeadDetailDrawer({
       });
       setReassignOwnerId('');
       setReassignReason('');
+      setReassignOpen(false);
       return { lead: result.lead, notice: `已改派至成员 #${result.lead.ownerId}。` };
     });
   }
@@ -290,9 +414,22 @@ export function LeadDetailDrawer({
     activeLead && REASSIGNABLE.includes(activeLead.status) && canLeaderReassign(roles),
   );
   const canVerify = Boolean(activeLead && canEditLead(roles));
+  const canMarkFirstCall = Boolean(
+    activeLead &&
+    !writeDisabled &&
+    canAdvanceLead(roles, activeLead.status) &&
+    (metadata.transitions[activeLead.status]?.includes('following') ?? false),
+  );
   const canConvertStatus = Boolean(activeLead && CONVERTIBLE.includes(activeLead.status));
   const dealReady = metadata.capabilities.convertToDeal;
   const timelineItems = mapLeadEventsToTimeline(events);
+
+  const displayPhone = revealed
+    ? (revealed.phone || '未填写')
+    : (detail?.phone ? maskPhone(detail.phone) : '未填写');
+  const displayWechat = revealed?.imHandle ?? detail?.wechat ?? '未填写';
+  const displayEmail = revealed?.email ?? detail?.email ?? '未填写';
+  const hasVoiceEvent = events.some(ev => ev.kind === 'asr_extract');
 
   return (
     <>
@@ -315,7 +452,42 @@ export function LeadDetailDrawer({
         onPrev={onPrev ? () => requestLeave('switch', onPrev) : undefined}
         onNext={onNext ? () => requestLeave('switch', onNext) : undefined}
         busy={Boolean(busyAction)}
-        size="md"
+        size="lg"
+        className="sw-crm-lead-drawer"
+        footer={
+          detail ? (
+            <div className="sw-crm-drawer-footer" data-slot="lead-drawer-footer">
+              <div className="sw-crm-drawer-footer-group">
+                {showLeaderReassign && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={writeDisabled || Boolean(busyAction)}
+                    onClick={() => setReassignOpen(prev => !prev)}
+                  >
+                    改派
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!canMarkFirstCall || Boolean(busyAction)}
+                  onClick={handleMarkFirstCallDone}
+                >
+                  {busyAction === 'markFirstCall' ? '处理中…' : '标记已首通'}
+                </Button>
+              </div>
+              <Button
+                size="sm"
+                variant="default"
+                disabled={writeDisabled || !dealReady || !canConvertStatus || Boolean(busyAction)}
+                onClick={handleConvertToDeal}
+              >
+                {busyAction === 'convertToDeal' ? '转化中…' : '一键转商机'}
+              </Button>
+            </div>
+          ) : undefined
+        }
       >
         {loading && <WorkbenchLoading message="正在加载线索详情与时间轴…" />}
         {!loading && loadError && (
@@ -342,84 +514,201 @@ export function LeadDetailDrawer({
               </div>
             )}
 
-            <section className="sw-crm-drawer-section" aria-label="基础信息">
-              <h3 className="sw-crm-drawer-heading">基础信息</h3>
+            {/* Block 1: 头部身份 */}
+            <section className="sw-crm-drawer-card" aria-label="头部身份" data-slot="drawer-block-identity">
+              <div className="sw-crm-drawer-heading">
+                <span className="sw-crm-inline-row">
+                  <span>{detail.company}</span>
+                  <StatusPill tone={GRADE_TONES[detail.grade]}>
+                    {detail.grade} 级 · {detail.score} 分
+                  </StatusPill>
+                </span>
+                <div className="sw-crm-inline-row">
+                  {canVerify && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={writeDisabled || Boolean(busyAction)}
+                      onClick={handleRegistryVerify}
+                    >
+                      {busyAction === 'registryVerify' ? '核验中…' : '主体核验'}
+                    </Button>
+                  )}
+                  {canVerify && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={writeDisabled || Boolean(busyAction)}
+                      onClick={handleRescore}
+                    >
+                      {busyAction === 'scoreLead' ? '计算中…' : '重新评分'}
+                    </Button>
+                  )}
+                </div>
+              </div>
+
               <dl className="sw-crm-kv-grid">
                 <div className="sw-crm-kv-item">
-                  <dt>线索编号</dt>
-                  <dd><CellCode>{detail.leadCode}</CellCode></dd>
+                  <dt>获知渠道</dt>
+                  <dd>{formatTwoLevelChannel(detail.source, detail.channelCategory)}</dd>
                 </div>
                 <div className="sw-crm-kv-item">
-                  <dt>联系人与电话</dt>
+                  <dt>所属产线</dt>
+                  <dd>{formatProductLineLabel(detail.productLine)}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>录入方式</dt>
+                  <dd>{inferEntryMethodLabel(detail, events)}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>负责人</dt>
+                  <dd className="sw-crm-num">{formatOwnerLabel(detail)}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>建议跟进日</dt>
                   <dd className="sw-crm-num">
-                    {detail.contactName || '未填'} · {detail.phone || '未填手机号'}
+                    {detail.nextFollowAt ? formatShortDate(detail.nextFollowAt) : '未安排跟进'}
                   </dd>
                 </div>
                 <div className="sw-crm-kv-item">
-                  <dt>产线 / 区域</dt>
-                  <dd>{resolveScopeLabel(detail.productLine)} / {resolveScopeLabel(detail.region)}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>渠道来源</dt>
-                  <dd>{detail.source}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>采购意向</dt>
-                  <dd>{detail.intent ? INTENT_LABELS[detail.intent] : '未评估'}</dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>下次跟进</dt>
-                  <dd className="sw-crm-num">
-                    {detail.nextFollowAt ? formatDateTime(detail.nextFollowAt) : '未安排跟进'}
-                  </dd>
-                </div>
-                <div className="sw-crm-kv-item">
-                  <dt>主体核验状态</dt>
+                  <dt>主体核验</dt>
                   <dd>
                     <StatusPill tone={REGISTRY_LABELS[detail.registryStatus]?.tone ?? 'neutral'}>
                       {REGISTRY_LABELS[detail.registryStatus]?.label ?? detail.registryStatus}
                     </StatusPill>
                   </dd>
                 </div>
+              </dl>
+
+              {detail.factors.length > 0 && (
+                <ul className="sw-crm-factor-list" data-slot="score-factors">
+                  {detail.factors.map(factor => (
+                    <li key={factor.key} className="sw-crm-factor-item">
+                      <span>
+                        <strong>{factor.label}</strong>：{factor.reason}
+                      </span>
+                      <span className="sw-crm-num">
+                        {factor.points} / {factor.weight}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!dealReady && (
+                <p className="sw-crm-cell-sub" data-slot="convert-not-ready-hint">
+                  下游商机模块尚未就绪，暂不可执行一键转商机。
+                </p>
+              )}
+            </section>
+
+            {/* Block 2: 独立「联系人信息」卡 */}
+            <section className="sw-crm-drawer-card" aria-label="联系人信息" data-slot="drawer-block-contact">
+              <div className="sw-crm-drawer-heading">
+                <span>联系人信息</span>
+                <div className="sw-crm-inline-row">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={revealBusy || (readOnly && Boolean(detail.contactId))}
+                    onClick={() => void handleRevealContact()}
+                  >
+                    {revealBusy ? '读取中…' : revealed ? '隐藏明文' : '查看明文'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleCopyContact()}
+                  >
+                    一键复制
+                  </Button>
+                </div>
+              </div>
+              {copyNotice && (
+                <span className="sw-crm-cell-sub" role="status">{copyNotice}</span>
+              )}
+              <dl className="sw-crm-kv-grid">
                 <div className="sw-crm-kv-item">
-                  <dt>跟进人 / 版本</dt>
-                  <dd className="sw-crm-num">成员 #{detail.ownerId} · v{detail.version}</dd>
+                  <dt>姓名</dt>
+                  <dd>{detail.contactName || '未填写'}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>职位</dt>
+                  <dd>{detail.contactTitle || '未填写'}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>手机</dt>
+                  <dd className="sw-crm-num" data-slot="contact-phone">{displayPhone}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>微信</dt>
+                  <dd>{displayWechat}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>邮箱</dt>
+                  <dd>{displayEmail}</dd>
                 </div>
               </dl>
             </section>
 
-            <section className="sw-crm-drawer-section" aria-label="意向评分因子">
-              <h3 className="sw-crm-drawer-heading">
-                <span>
-                  可解释意向评分：<span className="sw-crm-num">{detail.score} 分（{detail.grade} 级）</span>
-                </span>
-                {canVerify && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={writeDisabled || Boolean(busyAction)}
-                    onClick={handleRescore}
-                  >
-                    {busyAction === 'scoreLead' ? '计算中…' : '重新评分'}
-                  </Button>
-                )}
-              </h3>
-              <ul className="sw-crm-factor-list" data-slot="score-factors">
-                {detail.factors.map(factor => (
-                  <li key={factor.key} className="sw-crm-factor-item">
-                    <span>
-                      <strong>{factor.label}</strong>：{factor.reason}
-                    </span>
-                    <span className="sw-crm-num">
-                      {factor.points} / {factor.weight}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            {/* Block 3: 独立「客户原始需求」卡 + 轻柔重点「AI 推荐方案与首通建议」卡 */}
+            <section className="sw-crm-drawer-card" aria-label="客户原始需求" data-slot="drawer-block-requirement">
+              <h3 className="sw-crm-drawer-heading">客户原始需求</h3>
+              <p className="sw-crm-cell-sub">
+                {detail.requirementSummary || '暂未录入详细需求描述，可在下方补充首通纪要。'}
+              </p>
+              {detail.audioUrl ? (
+                <audio
+                  controls
+                  src={detail.audioUrl}
+                  aria-label="原始通话录音试听"
+                  className="sw-crm-audio-player"
+                />
+              ) : hasVoiceEvent ? (
+                <div className="sw-crm-dedup-hint" role="status">
+                  已关联语音转写记录（音频文件由服务端归档保存）。
+                </div>
+              ) : null}
+            </section>
+
+            <section className="sw-crm-ai-card" aria-label="AI 推荐方案与首通建议" data-slot="drawer-block-ai-advice">
+              <h3 className="sw-crm-drawer-heading">AI 推荐方案与首通建议</h3>
+              <dl className="sw-crm-kv-grid">
+                <div className="sw-crm-kv-item">
+                  <dt>推荐产品方案</dt>
+                  <dd>{detail.recommendedSolution || '标准产品方案，待首通确认具体参数后细化'}</dd>
+                </div>
+                <div className="sw-crm-kv-item">
+                  <dt>首通建议</dt>
+                  <dd>{detail.firstCallAdvice || '建议首通确认应用场景、数量预算与预期交付周期'}</dd>
+                </div>
+              </dl>
+            </section>
+
+            {/* Block 4: 「记录首通纪要」 + 协作流转 */}
+            <section className="sw-crm-drawer-card" aria-label="记录首通纪要" data-slot="drawer-block-first-call">
+              <div className="sw-crm-drawer-heading">
+                <span>记录首通纪要</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={writeDisabled || Boolean(busyAction) || !firstCallNote.trim()}
+                  onClick={handleSaveFirstCallNote}
+                >
+                  {busyAction === 'saveFirstCall' ? '保存中…' : '保存纪要'}
+                </Button>
+              </div>
+              <Textarea
+                aria-label="首通纪要内容"
+                rows={3}
+                placeholder="记录首次沟通结论、采购预算、关键决策人与下一步约定…"
+                value={firstCallNote}
+                disabled={writeDisabled || Boolean(busyAction)}
+                onChange={e => setFirstCallNote(e.target.value)}
+              />
             </section>
 
             {showMarketConfirm && (
-              <section className="sw-crm-drawer-section" aria-label="市场初审">
+              <section className="sw-crm-drawer-card" aria-label="市场初审">
                 <h3 className="sw-crm-drawer-heading">市场初审确认</h3>
                 <div className="sw-crm-action-row">
                   <label className="sw-crm-field">
@@ -454,8 +743,8 @@ export function LeadDetailDrawer({
               </section>
             )}
 
-            {showLeaderReassign && (
-              <section className="sw-crm-drawer-section" aria-label="组长改派">
+            {showLeaderReassign && reassignOpen && (
+              <section className="sw-crm-drawer-card" aria-label="组长改派">
                 <h3 className="sw-crm-drawer-heading">组长改派</h3>
                 <div className="sw-crm-action-row">
                   <label className="sw-crm-field">
@@ -490,39 +779,6 @@ export function LeadDetailDrawer({
               </section>
             )}
 
-            <section className="sw-crm-drawer-section" aria-label="主体核验与原地转化">
-              <h3 className="sw-crm-drawer-heading">核验与转化</h3>
-              <div className="sw-crm-action-row">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={writeDisabled || !canVerify || Boolean(busyAction)}
-                  onClick={handleRegistryVerify}
-                >
-                  {busyAction === 'registryVerify' ? '核验中…' : '主体核验'}
-                </Button>
-
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={writeDisabled || !dealReady || !canConvertStatus || Boolean(busyAction)}
-                  onClick={handleConvertToDeal}
-                >
-                  {busyAction === 'convertToDeal' ? '转化中…' : '原地转化为商机'}
-                </Button>
-              </div>
-              {!metadata.capabilities.registryVerify && (
-                <p className="sw-crm-cell-sub">
-                  提示：当前环境未配置工商核验上游，点击「主体核验」将诚实返回 503 服务未配置状态。
-                </p>
-              )}
-              {!dealReady && (
-                <p className="sw-crm-cell-sub" data-slot="convert-not-ready-hint">
-                  下游商机模块尚未就绪，暂不可执行原地转化。
-                </p>
-              )}
-            </section>
-
             <section className="sw-crm-drawer-section" aria-label="活动时间轴">
               <h3 className="sw-crm-drawer-heading">跟进与流转时间轴</h3>
               {timelineItems.length > 0 ? (
@@ -543,10 +799,10 @@ export function LeadDetailDrawer({
         title="放弃未保存的更改？"
         description={
           pendingLeave?.kind === 'switch'
-            ? '当前线索抽屉中有未保存的表单草稿，切换到其他线索将丢失这些内容。'
-            : '当前线索抽屉中有未保存的表单草稿，关闭抽屉将丢失这些内容。'
+            ? '当前线索抽屉中有未保存的首通纪要或草稿，切换到其他线索将丢失这些内容。'
+            : '当前线索抽屉中有未保存的首通纪要或草稿，关闭抽屉将丢失这些内容。'
         }
-        impactSummary="未提交的初审或改派草稿将被清空，无法恢复。"
+        impactSummary="未提交的首通纪要、初审或改派草稿将被清空，无法恢复。"
         confirmLabel={pendingLeave?.kind === 'switch' ? '放弃并切换' : '放弃并关闭'}
         cancelLabel="继续编辑"
         onConfirm={handleConfirmLeave}
