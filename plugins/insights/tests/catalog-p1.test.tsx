@@ -154,7 +154,11 @@ it('renders distinct name, verified card specs, non-nested compare button, compa
   expect(panel.textContent).toContain('单位不一致，未自动换算');
   expect(panel.textContent).toContain('条件：标准模式');
   expect(panel.textContent).toContain('存在冲突值');
-  expect(panel.querySelector('a[href="https://example.com/spec-2"]')).toBeTruthy();
+  const compareMetas = [...panel.querySelectorAll('.cry-ins-compare-meta')];
+  expect(compareMetas.length).toBeGreaterThan(0);
+  expect(compareMetas.every((el) => el.tagName === 'SPAN')).toBe(true);
+  expect(panel.querySelector('small.cry-ins-compare-meta')).toBeNull();
+  expect(panel.querySelector('.cry-ins-compare-sources a[href="https://example.com/spec-2"]')).toBeTruthy();
   expect(panel.querySelector('a[href="https://example.com/ax-100"]')).toBeTruthy();
 
   const bodyRows = () => [...panel.querySelectorAll('tbody tr')];
