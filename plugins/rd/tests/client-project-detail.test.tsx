@@ -680,4 +680,183 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(projectDetailCss).not.toMatch(/--cs-/);
     expect(projectDetailCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
+
+  it('Issue #899: does not pollute 45s routeCache on aborted ipdProjectDetail and submits formal review with real lockVersion (never fallback 1)', async () => {
+    const reviewNode: WorkflowNode = {
+      ...devNodes[1]!,
+      k: 'node_3_10',
+      n: '3.10 产品总设计方案评审',
+      g: 1,
+      t: 'TR2',
+    };
+    const reviewSnapshot: RdSnapshotResponse = {
+      ...snapshot,
+      workflows: {
+        ...snapshot.workflows,
+        [nativeProject.id]: { stages: ['开发'], hidden_dummy: 0, nodes: [reviewNode] },
+      },
+    };
+
+    let detailCallCount = 0;
+    let resolveSecondDetail: ((val: unknown) => void) | null = null;
+    const startFormalReviewPayloads: Array<Record<string, unknown>> = [];
+    const baseApi = makeMockApiClient(vi.fn());
+
+    const api = {
+      request: vi.fn(async (cfg: { url: string; method?: string; params?: Record<string, unknown>; data?: any; signal?: AbortSignal }) => {
+        const url = String(cfg.url ?? '');
+        if (url.includes('ipdProjectDetail')) {
+          detailCallCount += 1;
+          if (detailCallCount === 1) {
+            return new Promise((_resolve, reject) => {
+              const onAbort = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+              if (cfg.signal?.aborted) {
+                onAbort();
+              } else {
+                cfg.signal?.addEventListener('abort', onAbort, { once: true });
+              }
+            });
+          }
+          return new Promise((resolve) => {
+            resolveSecondDetail = resolve;
+          });
+        }
+        if (url.includes('ipdNodeAgentDrawer')) {
+          return {
+            data: {
+              data: {
+                projectId: nativeProject.id,
+                nodeKey: 'node_3_10',
+                nodeReadonly: false,
+                deliverables: [],
+                latestReviewFinding: null,
+              },
+            },
+          };
+        }
+        if (url.includes('ipdEmployeeDirectory')) {
+          return {
+            data: {
+              data: {
+                items: [{ userId: 'u-101', name: '评审专家A', departmentName: '研发部' }],
+                total: 1,
+                source: 'directory',
+              },
+            },
+          };
+        }
+        if (url.includes('ipdFormalReviewGet')) {
+          return {
+            data: {
+              data: {
+                projectId: nativeProject.id,
+                nodeKey: 'node_3_10',
+                status: 'not_started',
+                roundNo: 0,
+                presetRoleReviewers: [
+                  {
+                    roleKey: 'system_engineer',
+                    roleName: '系统工程师',
+                    reviewers: [{ userId: 'u-101', memberId: null, displayName: '评审专家A' }],
+                  },
+                ],
+                roleAssessments: [],
+              },
+            },
+          };
+        }
+        if (url.includes('ipdFormalReviewStart')) {
+          startFormalReviewPayloads.push(cfg.data);
+          return {
+            data: {
+              data: {
+                roundId: 'round-899-1',
+                roundNo: 1,
+                nodeLockVersion: 15,
+                reviewStepStatus: 'signoff',
+                notifications: { sent: 1, queued: 0, failed: 0 },
+              },
+            },
+          };
+        }
+        return baseApi.request(cfg);
+      }),
+    };
+
+    injectAllWorkbenchApiClients(api as any);
+    setIpdApiClient(api as any);
+    setIpdOpsApiClient(api as any);
+
+    const renderPage = () =>
+      render(
+        <div className="sw-workbench-root sw-rd-root cry-rd-root">
+          <ProjectDetailPage
+            projectId={nativeProject.id}
+            initialNodeKey="node_3_10"
+            snapshot={reviewSnapshot}
+            apiClient={api as any}
+            currentUser={{ id: '101', isAdmin: true }}
+            canWrite
+            onBack={vi.fn()}
+            onSwitchProject={vi.fn()}
+            onNavigateToPlm={vi.fn()}
+          />
+        </div>,
+      );
+
+    // 1. First mount triggers ipdProjectDetail then unmounts -> aborts request.
+    const firstMount = renderPage();
+    await waitFor(() => expect(detailCallCount).toBe(1));
+    firstMount.unmount();
+
+    // 2. Second mount must NOT hit a poisoned 45s null cache; it must issue a fresh ipdProjectDetail call.
+    renderPage();
+    await waitFor(() => expect(detailCallCount).toBe(2));
+
+    // Wait for deferred FormalReviewFlowPanel to load while ipdProjectDetail is still pending (nodeDetail is null).
+    await import('../src/client/ipd/index');
+    await screen.findByTestId('formal-review-5step-panel');
+    fireEvent.click(screen.getByRole('button', { name: /3\. 发起正式评审/ }));
+    await screen.findByTestId('formal-review-step-start');
+
+    // While nodeDetail/lockVersion is not ready, submit MUST be disabled and never send fake lockVersion=1.
+    const startBtnBeforeReady = screen.getByTestId('step3-start-review') as HTMLButtonElement;
+    expect(startBtnBeforeReady.disabled).toBe(true);
+    fireEvent.click(startBtnBeforeReady);
+    expect(startFormalReviewPayloads).toHaveLength(0);
+
+    // 3. Resolve second ipdProjectDetail with real lockVersion = 14.
+    resolveSecondDetail!({
+      data: {
+        data: {
+          project: { workItemId: nativeProject.id, name: nativeProject.n, source: 'native' },
+          nodes: [
+            {
+              id: 310,
+              projectWorkItemId: nativeProject.id,
+              nodeKey: 'node_3_10',
+              name: '3.10 产品总设计方案评审',
+              nodeType: 'gate',
+              status: 'in_progress',
+              source: 'native',
+              lockVersion: 14,
+              deliverables: [],
+              criteria: [],
+            },
+          ],
+        },
+      },
+    });
+
+    await waitFor(() => {
+      expect((screen.getByTestId('step3-start-review') as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(screen.getByTestId('step3-start-review'));
+    await waitFor(() => expect(startFormalReviewPayloads).toHaveLength(1));
+    expect(startFormalReviewPayloads[0]).toMatchObject({
+      projectId: nativeProject.id,
+      nodeKey: 'node_3_10',
+      expectedLockVersion: 14,
+    });
+  });
 });

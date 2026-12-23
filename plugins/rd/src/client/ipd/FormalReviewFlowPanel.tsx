@@ -77,7 +77,7 @@ export interface FormalReviewFlowPanelProps {
   nodeKey: ReviewNodeKey;
   nodeName: string;
   nodeStatus: IpdNodeStatus;
-  lockVersion: number;
+  lockVersion?: number;
   criteria: ReadonlyArray<IpdPreReviewCriterion>;
   isReadonly?: boolean;
   apiClient?: APIClientLike | null;
@@ -258,7 +258,9 @@ export function FormalReviewFlowPanel({
     return set;
   }, [roleRows]);
 
-  const canSubmitStep3 = overallDecision === 'fail' || uniqueReviewerIds.size > 0;
+  const hasValidLockVersion =
+    typeof currentLockVersion === 'number' && Number.isInteger(currentLockVersion) && currentLockVersion > 0;
+  const canSubmitStep3 = hasValidLockVersion && (overallDecision === 'fail' || uniqueReviewerIds.size > 0);
 
   const latestReviewFinding = useMemo(
     () =>
@@ -394,7 +396,18 @@ export function FormalReviewFlowPanel({
   };
 
   const handleStartFormalReview = async () => {
-    if (startingReview || nodeCompleted || isReadonly || roundPending || !canSubmitStep3) return;
+    if (
+      startingReview ||
+      nodeCompleted ||
+      isReadonly ||
+      roundPending ||
+      !canSubmitStep3 ||
+      typeof currentLockVersion !== 'number' ||
+      !Number.isInteger(currentLockVersion) ||
+      currentLockVersion <= 0
+    ) {
+      return;
+    }
     const scopeAtStart = `${projectId}::${nodeKey}`;
     setStartingReview(true);
     setErrorMsg(null);
