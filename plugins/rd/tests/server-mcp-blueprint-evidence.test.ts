@@ -59,12 +59,12 @@ async function fixture(seed: Record<string, Row[]>, user = actor(7)) {
   return { auth, model, rpc, call, rejects };
 }
 
-it('leaves zero non-planned blueprint actions without evidence and binds 18 to this suite', () => {
+it('leaves zero non-planned blueprint actions without evidence and binds 13 to this suite', () => {
   const leaves = flattenBlueprintTree(buildRdBlueprintSpec().nodes)
     .filter(({ isLeaf, node }) => isLeaf && node.status !== 'planned');
   expect(leaves.filter(({ node }) => !node.evidences?.length).map(({ node }) => node.id)).toEqual([]);
   expect(leaves.filter(({ node }) => node.evidences?.some(e =>
-    e.kind === 'unit' && e.artifactRef === 'server-mcp-blueprint-evidence.test.ts'))).toHaveLength(18);
+    e.kind === 'unit' && e.artifactRef === 'server-mcp-blueprint-evidence.test.ts'))).toHaveLength(13);
 });
 
 describe('Product catalog and commercial decisions', () => {

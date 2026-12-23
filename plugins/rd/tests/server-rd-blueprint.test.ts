@@ -5,7 +5,9 @@ import {
 } from '../../../packages/workbench-kit/src/blueprint/gate';
 import { createBlueprintRegistry } from '../../workbench-shell/src/shared/blueprint';
 import { area, feature, leaf, portfolio } from '../src/server/blueprint/features';
-import { LIVE_L2_EVIDENCES, PLANNING_LIVE_HISTORY, PLATFORM_LIVE_HISTORY } from '../src/server/blueprint/live-evidences';
+import {
+  LIVE_L2_EVIDENCES, PLANNING_LIVE_HISTORY, PLATFORM_LIVE_HISTORY, PROJECTS_LIVE_HISTORY,
+} from '../src/server/blueprint/live-evidences';
 import { toolCases } from '../src/server/blueprint/tool-cases';
 import { buildRdBlueprintSpec } from '../src/server/blueprint/rd-blueprint-spec';
 import { MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/coverage';
@@ -19,7 +21,7 @@ const planned = new Set([
   'pr-dossier-handoff', 'plm-parts-domestic', 'plm-cad-desktop',
   'insights-ai-cross-domain', 'bc-ai-charter-pnl', 'bc-ai-baff-voice', 'pr-ai-five-dim-eval',
   'growth-ai-presales-deck', 'growth-ai-multilingual-kit', 'growth-ai-channel-reconcile',
-  'projects-ai-flow', 'projects-ai-dossier', 'tasks-ai-ripple', 'issues-ai-root-cause', 'issues-ai-feedback',
+  'projects-ai-flow-tailor', 'projects-ai-stage-dossier', 'tasks-ai-change-ripple', 'issues-ai-fourway-rca', 'issues-ai-criteria-feedback',
   'tests-ai-rtm', 'reviews-ai-commercial', 'reviews-ai-technical', 'reviews-ai-final',
   'plm-parts-ai-hardware', 'plm-bom-ai-interfaces', 'plm-cad-ai-dfm', 'plm-cad-ai-manuals',
   'eng-prototypes-ai-sop', 'eng-certs-ai-compliance', 'eng-reuse-ai-allocation',
@@ -288,21 +290,79 @@ it('retains the original planning checks without promoting partial coverage to l
   }
 });
 
-const projectsBatch3aL2Passed = new Set([
-  'projects-views', 'projects-weekly',
-  'tasks-cycle', 'tasks-unscheduled', 'tasks-tree', 'tasks-check', 'tasks-gantt',
-  'risks-check', 'risks-version', 'risks-matrix', 'risks-convert',
-  'issues-ecr', 'issues-unified', 'issues-check',
-  'projects-mcp-ipd_projects_list', 'projects-mcp-ipd_project_detail', 'projects-mcp-ipd_node_update',
-  'projects-mcp-ipd_deliverables_list', 'projects-mcp-ipd_deliverable_upsert',
-  'projects-mcp-ipd_project_context_get', 'projects-mcp-ipd_project_context_upsert',
-  'projects-mcp-ipd_node_skills_list', 'projects-mcp-ipd_node_skill_upsert',
-  'projects-mcp-ipd_node_task_pack_get', 'projects-mcp-ipd_events_poll', 'projects-mcp-ipd_event_ack',
-  'tasks-mcp-ipd_tasks_list', 'tasks-mcp-ipd_task_create',
-  'tasks-mcp-ipd_requirements_list', 'tasks-mcp-ipd_requirement_upsert',
-  'risks-mcp-ipd_risks_list', 'risks-mcp-ipd_risk_upsert',
-  'issues-mcp-ipd_issues_list', 'issues-mcp-ipd_issue_create', 'issues-mcp-ipd_issue_transition',
-]);
+it('keeps the projects front-half hierarchy, tool evidence and benchmark slots stable for overlays', () => {
+  const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'dev')!.children!.slice(0, 4);
+  expect(modules.map(module => module.id)).toEqual(['projects', 'tasks', 'risks', 'issues']);
+  expect(modules.map(module => module.children!.map(group => [group.id, group.children!.map(node => node.id)]))).toEqual([
+    [
+      ['projects-portfolio-views', ['projects-four-view-ledger', 'projects-wizard-create', 'projects-detail-cockpit']],
+      ['projects-weekly-snapshot', ['projects-weekly-board']],
+      ['projects-ai-orchestration', ['projects-node-skill-pack', 'projects-ai-flow-tailor', 'projects-ai-stage-dossier']],
+    ],
+    [
+      ['tasks-wbs-hierarchy', ['tasks-wbs-tree-manage', 'tasks-req-hierarchy']],
+      ['tasks-phase-schedule', ['tasks-gantt-schedule']],
+      ['tasks-change-ripple', ['tasks-ai-change-ripple']],
+    ],
+    [
+      ['risks-ledger', ['risks-ledger-mitigation']],
+      ['risks-matrix', ['risks-prob-impact-matrix']],
+      ['risks-mitigation-action', ['risks-convert-to-task']],
+    ],
+    [
+      ['issues-unified-triage', ['issues-three-source-hub', 'issues-complaint-8d']],
+      ['issues-resolution-ecr', ['issues-severity-closure', 'issues-escalate-ecr']],
+      ['issues-ai-quality-loop', ['issues-ai-fourway-rca', 'issues-ai-criteria-feedback']],
+    ],
+  ]);
+  const flat = flattenBlueprintTree(modules);
+  const leaves = flat.filter(item => item.isLeaf);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(12);
+  expect(leaves).toHaveLength(20);
+  for (const { node, ancestorIds } of leaves) {
+    expect(node.title).toMatch(/^[一-鿿]+$/u);
+    expect(node.evidenceTier, node.id).toBe(planned.has(node.id) ? 'L0' : 'L1');
+    expect(node.benchmarks!.map(item => item.era)).toEqual(['gen1', 'gen3', 'gen3']);
+    expect(node.entryCoverage!.page).not.toBe('仅通过 MCP 调用');
+    expect(LIVE_L2_EVIDENCES[node.id]).toBeUndefined();
+    for (const tool of toolCases[ancestorIds[0]]) {
+      if (!node.contract!.userEntrypoints.includes(tool.name)) continue;
+      expect(node.evidences, tool.name).toContainEqual(expect.objectContaining({
+        kind: 'unit', artifactRef: tool.test, summary: expect.stringContaining(tool.behavior),
+      }));
+    }
+  }
+  expect(leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用')
+    .map(({ node }) => [node.id, node.entryCoverage!.mcp])).toEqual([
+    ['projects-four-view-ledger', 'ipd_projects_list'],
+    ['projects-wizard-create', 'ipd_project_update'],
+    [
+      'projects-detail-cockpit',
+      'ipd_project_detail, ipd_node_update, ipd_deliverables_list, ipd_deliverable_upsert, ipd_project_context_get, ipd_project_context_upsert',
+    ],
+    [
+      'projects-node-skill-pack',
+      'ipd_node_skills_list, ipd_node_skill_upsert, ipd_node_task_pack_get, ipd_events_poll, ipd_event_ack',
+    ],
+    ['tasks-wbs-tree-manage', 'ipd_tasks_list, ipd_task_create, ipd_task_update'],
+    ['tasks-req-hierarchy', 'ipd_requirements_list, ipd_requirement_upsert'],
+    ['risks-ledger-mitigation', 'ipd_risks_list, ipd_risk_upsert'],
+    ['issues-three-source-hub', 'ipd_issues_list, ipd_issue_create'],
+    ['issues-severity-closure', 'ipd_issue_transition'],
+  ]);
+  const [batch3a, batch2] = PROJECTS_LIVE_HISTORY;
+  expect(batch3a).toMatchObject({ artifactRef: 'live-verify-projects-3a-20261222', verifiedAt: '2026-12-22' });
+  expect(batch2).toMatchObject({ artifactRef: 'live-verify-b2-20261223', verifiedAt: '2026-12-23' });
+  expect(Object.values(batch3a.summaries).flat()).toHaveLength(35);
+  expect(Object.values(batch2.summaries).flat()).toHaveLength(4);
+  for (const batch of PROJECTS_LIVE_HISTORY) {
+    for (const [id, checks] of Object.entries(batch.summaries)) {
+      expect(leaves.find(({ node }) => node.id === id)?.node.evidenceTier, id).toBe('L1');
+      expect(LIVE_L2_EVIDENCES[id]).toBeUndefined();
+      for (const summary of checks) expect(summary).toContain(batch.verifiedAt);
+    }
+  }
+});
 
 const projectsBatch3bL2Passed = new Set([
   'tests-check', 'schedule-capacity', 'schedule-check', 'schedule-baseline', 'timesheet-check',
@@ -402,10 +462,6 @@ it('retains six historical platform checks without promoting new actions to live
 });
 
 const b2Live20261223Passed = new Set([
-  'projects-check',
-  'projects-mcp-ipd_project_update',
-  'tasks-readonly',
-  'tasks-mcp-ipd_task_update',
   'tests-library',
   'tests-retest',
   'tests-requirement',
@@ -432,7 +488,7 @@ const planningLiveOpen = [
 ];
 
 const projectsBatch3aPartial = [
-  'issues-complaint',
+  'issues-complaint-8d',
 ];
 
 const projectsBatch3bPartial = [
@@ -442,14 +498,13 @@ const projectsBatch3bPartial = [
   'timesheet-daily',
 ];
 
-it('closes only the 70 live-verified actions at L2 and keeps partial and failed actions open', () => {
+it('closes only the 31 live-verified actions at L2 and keeps partial and failed actions open', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(206);
+  expect(count).toBe(181);
   expect(leaves.filter(item => item.ancestorIds[0] === 'biz' && item.node.evidenceTier === 'L2')).toHaveLength(0);
   expect(leaves.filter(item => item.ancestorIds[0] === 'plan' && item.node.evidenceTier === 'L2')).toHaveLength(0);
-  expect(projectsBatch3aL2Passed.size).toBe(35);
   expect(projectsBatch3bL2Passed.size).toBe(8);
   expect(new Set(projectsBatch3bPartial).size).toBe(7);
   expect(plmBatch4aL2Passed.size).toBe(2);
@@ -457,10 +512,9 @@ it('closes only the 70 live-verified actions at L2 and keeps partial and failed 
   expect(plmBatch4bL2Passed.size).toBe(10);
   expect(new Set(plmBatch4bPartial).size).toBe(8);
   expect(leaves.filter(item => item.ancestorIds[0] === 'platform' && item.node.evidenceTier === 'L2')).toHaveLength(0);
-  expect(b2Live20261223Passed.size).toBe(15);
+  expect(b2Live20261223Passed.size).toBe(11);
   const allL2Passed = new Map<string, string>();
   for (const [ids, artifactRef] of [
-    [projectsBatch3aL2Passed, 'live-verify-projects-3a-20261222'],
     [projectsBatch3bL2Passed, 'live-verify-projects-3b-20261222'],
     [plmBatch4aL2Passed, 'live-verify-plm-4a-20261222'],
     [plmBatch4bL2Passed, 'live-verify-plm-4b-20261222'],
@@ -468,11 +522,11 @@ it('closes only the 70 live-verified actions at L2 and keeps partial and failed 
   ] as const) {
     for (const id of ids) allL2Passed.set(id, artifactRef);
   }
-  expect(allL2Passed.size).toBe(70);
+  expect(allL2Passed.size).toBe(31);
   expect(new Set(Object.keys(LIVE_L2_EVIDENCES))).toEqual(new Set(allL2Passed.keys()));
-  for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
+  for (const [id, file] of [['risks-prob-impact-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert-to-task', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
-      status: 'done', evidenceTier: 'L2', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
+      status: 'done', evidenceTier: 'L1', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
     });
   }
   expect(new Set(leaves.filter(({ node }) => node.status === 'planned').map(({ node }) => node.id))).toEqual(planned);
@@ -555,13 +609,13 @@ it('closes only the 70 live-verified actions at L2 and keeps partial and failed 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 70, l2RealDriverCount: 70, l3InvariantCount: 0, needsEvidence: 98,
+    closedWithEvidence: 31, l2RealDriverCount: 31, l3InvariantCount: 0, needsEvidence: 112,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(98);
+  expect(metrics.l1UnitOnlyCount).toBe(112);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 70, needsEvidenceCount: 98, tabCompliantModules: count,
+    verifiedCount: 31, needsEvidenceCount: 112, tabCompliantModules: count,
   })]);
 });
