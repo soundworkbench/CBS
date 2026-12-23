@@ -42,7 +42,10 @@ const pending: QmsSupplierFreeze = {
   proofId: null, proofCode: null, rowVersion: 7,
 };
 
-function mount(role: string, options: { degraded?: boolean; mismatch?: boolean } = {}) {
+function mount(
+  role: string,
+  options: { degraded?: boolean; mismatch?: boolean; scorecards?: QmsSupplierScorecard[] } = {},
+) {
   let item = pending;
   const proof: QmsDecisionProof = {
     id: 9, proofCode: 'PRF-A', decisionType: 'supplier_freeze', subjectType: 'qms_supplier_freezes',
@@ -62,6 +65,11 @@ function mount(role: string, options: { degraded?: boolean; mismatch?: boolean }
     switch (action) {
       case 'listSupplierScorecards': {
         const page = Number(params.get('page'));
+        if (options.scorecards) {
+          const periodKey = params.get('periodKey') ?? '';
+          const items = page === 1 ? options.scorecards.map(row => ({ ...row, periodKey })) : [];
+          return json({ items, page, pageSize: options.scorecards.length, total: options.scorecards.length });
+        }
         const row = page === 1 ? card : insufficient;
         return json({ items: [{ ...row, periodKey: params.get('periodKey') }], page, pageSize: 1, total: 2 });
       }
@@ -117,14 +125,65 @@ describe('供应绩效', () => {
     expect(row.textContent).toContain('经验参考或估算');
     expect(row.textContent).not.toMatch(/[A-D] 级/);
     expect(requests.mock.calls.some(([url]) => url.includes('periodKey=2026-Q1&page=2'))).toBe(true);
-    change('搜索供应商', 'v-b');
+    change('搜索绩效评分', 'v-b');
     expect(screen.queryByText(card.supplierName)).toBeNull();
     expect(button(insufficient.supplierName)).toBeTruthy();
     switchTab('冻结审批');
     await screen.findByText('待审批');
     switchTab('绩效评分');
     expect((screen.getByLabelText('统计周期') as HTMLInputElement).value).toBe('2026-Q1');
+    expect((screen.getByLabelText('搜索绩效评分') as HTMLInputElement).value).toBe('v-b');
+    await screen.findByRole('button', { name: insufficient.supplierName });
+    expect(screen.queryByText(card.supplierName)).toBeNull();
+    change('搜索绩效评分', '');
     await screen.findByText('75.00%');
+  });
+
+  it('切页签保留绩效评分筛选条件与页码，表格无嵌套按钮且数值列表头右对齐', async () => {
+    const pagedCards: QmsSupplierScorecard[] = [
+      ...Array.from({ length: 22 }, (_, index) => ({
+        ...card,
+        id: 100 + index,
+        scorecardCode: `SSC-D-${index + 1}`,
+        supplierCode: `V-D-${String(index + 1).padStart(2, '0')}`,
+        supplierName: `预警供应商${String(index + 1).padStart(2, '0')}`,
+        grade: 'D' as const,
+      })),
+      insufficient,
+    ];
+    mount('qms_engineer', { scorecards: pagedCards });
+    await screen.findByRole('button', { name: '预警供应商01' });
+
+    const scoresTable = screen.getByRole('table', { name: '绩效评分' });
+    expect(scoresTable.querySelectorAll('button button')).toHaveLength(0);
+    expect(document.querySelector('.qms-table-shell')).toBeNull();
+    expect(document.querySelector('[data-supplier-detail]')).toBeNull();
+    for (const label of ['实测批次', '批合格率', 'DPPM', 'SCAR 及时率', '综合分']) {
+      expect(within(scoresTable).getByRole('columnheader', { name: label }).getAttribute('align')).toBe('right');
+    }
+
+    change('统计周期', '2026-Q2');
+    await screen.findByRole('button', { name: '预警供应商01' });
+    fireEvent.click(screen.getByRole('button', { name: /绩效等级/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /D 级预警/ }));
+    expect(screen.queryByText(insufficient.supplierName)).toBeNull();
+    change('搜索绩效评分', '预警供应商');
+    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    await screen.findByRole('button', { name: '预警供应商21' });
+    expect(screen.queryByText('预警供应商01')).toBeNull();
+
+    switchTab('冻结审批');
+    await screen.findByText('待审批');
+    const freezesTable = screen.getByRole('table', { name: '冻结审批' });
+    expect(freezesTable.querySelectorAll('button button')).toHaveLength(0);
+
+    switchTab('绩效评分');
+    await screen.findByRole('button', { name: '预警供应商21' });
+    expect((screen.getByLabelText('统计周期') as HTMLInputElement).value).toBe('2026-Q2');
+    expect((screen.getByLabelText('搜索绩效评分') as HTMLInputElement).value).toBe('预警供应商');
+    expect(screen.getByRole('button', { name: /绩效等级：\s*D 级预警/ })).toBeTruthy();
+    expect(screen.queryByText('预警供应商01')).toBeNull();
+    expect(screen.queryByText(insufficient.supplierName)).toBeNull();
   });
 
   it('点行显示公式、快照和对应供应商风险，在原抽屉内提交冻结申请', async () => {
