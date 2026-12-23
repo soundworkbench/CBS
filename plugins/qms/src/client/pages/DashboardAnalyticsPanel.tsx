@@ -15,11 +15,12 @@ import {
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   QMS_INSPECTION_STAGE_LABELS,
-  QMS_PRODUCT_LINE_LABELS,
   QMS_TRUST_LEVEL_LABELS,
   type QmsInspectionAnalytics,
 } from '../../shared/inspection';
+import { qmsLineLabel } from '../../shared/runtimeSettings';
 import { fetchQmsInspectionAnalytics } from '../api';
+import { useQmsRuntimeSettings } from '../useQmsRuntimeSettings';
 import { trustLevelTone } from '../components/DecisionProofBlock';
 
 export interface DashboardAnalyticsPanelProps {
@@ -45,6 +46,7 @@ function rateTone(rate: number | null): 'ok' | 'warn' | 'danger' | 'info' {
 export function DashboardAnalyticsPanel({
   analyticsFetcher = fetchQmsInspectionAnalytics,
 }: DashboardAnalyticsPanelProps) {
+  const { productLines, inspectionRules: { minConfidenceLots } } = useQmsRuntimeSettings();
   const [data, setData] = useState<QmsInspectionAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -92,10 +94,10 @@ export function DashboardAnalyticsPanel({
             </span>
           </AlertTitle>
           <AlertDescription>
-            当前暂无真实检验批次数据（样本量不足 5 批时仅作「经验参考或估算」提示）。请先在「检验检测」页登记来料、过程或出货检验记录，系统将自动聚合真实合格率与缺陷柏拉图。
+            当前暂无真实检验批次数据（样本量不足 {minConfidenceLots} 批时仅作「经验参考或估算」提示）。请先在「检验检测」页登记来料、过程或出货检验记录，系统将自动聚合真实合格率与缺陷柏拉图。
           </AlertDescription>
         </Alert>
-        <WorkbenchEmpty message="暂无真实检验数据，完成首批检验登记后即可查看 IQC/IPQC/OQC 良率、Top 缺陷柏拉图与五产线对比" />
+        <WorkbenchEmpty message="暂无真实检验数据，完成首批检验登记后即可查看 IQC/IPQC/OQC 良率、Top 缺陷柏拉图与各产线对比" />
       </div>
     );
   }
@@ -111,7 +113,7 @@ export function DashboardAnalyticsPanel({
           </StatusPill>
           <span className="qms-muted-text">
             {data.trustLevel === 'empirical_estimate'
-              ? '当前样本批次少于 5 批，统计结果标注为「经验参考或估算」'
+              ? `当前样本批次少于 ${minConfidenceLots} 批，统计结果标注为「经验参考或估算」`
               : '全部指标基于真实检验台账实时计算，零模拟数据'}
           </span>
         </div>
@@ -210,10 +212,10 @@ export function DashboardAnalyticsPanel({
       </div>
 
       <WorkbenchDataCard
-        title="五产线质量对比"
+        title="各产线质量对比"
         footerSummary={
           <div className="qms-skeleton-meta">
-            <span>覆盖电声、声像、噪声、数采、传感产线真实检验良率</span>
+            <span>覆盖当前启用产线及仍有检验记录的历史产线</span>
           </div>
         }
       >
@@ -221,7 +223,7 @@ export function DashboardAnalyticsPanel({
           {data.byProductLine.map((line) => (
             <div key={line.productLine} className="qms-bar-row">
               <div className="qms-bar-header">
-                <span>{QMS_PRODUCT_LINE_LABELS[line.productLine]}</span>
+                <span>{qmsLineLabel(productLines, line.productLine)}</span>
                 <span className="qms-code-mono">
                   批次合格率 {formatPct(line.passRatePct)} · 良率 {formatPct(line.yieldPct)}（{line.passed}/{line.total} 批）
                 </span>

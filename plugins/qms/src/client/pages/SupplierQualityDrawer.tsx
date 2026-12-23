@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Button, DetailDrawer, Input, Select, StatusPill, Textarea } from '@soundworkbench/workbench-kit';
 import type { QmsCapabilities } from '../../shared/roles';
+import { DEFAULT_SCORECARD_RULES } from '../../shared/runtimeSettings';
 import { QMS_FREEZE_TARGETS, type QmsSupplierFreeze, type QmsSupplierScorecard } from '../../shared/supplierQuality';
 import {
   createSupplierFreeze, decideSupplierFreeze, fetchQmsDecisionProofDetail, listPlmSupplierRisks,
@@ -36,12 +37,16 @@ function ActiveRisks({ supplierCode }: { supplierCode: string }) {
 
 function ScoreDetail({ card, canWrite, apply }: { card: QmsSupplierScorecard; canWrite: boolean; apply(): void }) {
   const snapshot = card.snapshotJson;
+  // Cards computed before the rules were recorded used the built-in ones.
+  const rules = snapshot.rules ?? DEFAULT_SCORECARD_RULES;
+  const percent = (weight: number) => Number((weight * 100).toFixed(2)) + '%';
   return <div className="qms-form-stack">
     <h3 className="qms-section-title">{card.periodKey} · {gradeLabels[card.grade]}</h3>
-    <div>综合分 = 批合格率 × 50% + 缺陷得分 × 30% + SCAR 及时率 × 20%</div>
+    <div>{`综合分 = 批合格率 × ${percent(rules.lotPassWeight)} + 缺陷得分 × ${percent(rules.dppmWeight)}` +
+      ` + SCAR 及时率 × ${percent(rules.scarTimelyWeight)}`}</div>
     <div className="qms-muted-text">
-      两项比率按百分制计分。缺陷得分为 100 减去 DPPM ÷ 200，最低为 0 分。无 SCAR 时及时率按 100% 计。
-      不足 3 批仅作参考。其余供应商如有逾期未关闭的 SCAR，直接计为 D 级。
+      两项比率按百分制计分。缺陷得分为 100 减去 DPPM ÷ {rules.dppmScale}，最低为 0 分。无 SCAR 时及时率按 100% 计。
+      不足 {rules.minSampleLots} 批仅作参考。其余供应商如有逾期未关闭的 SCAR，直接计为 D 级。
     </div>
     <div className="qms-detail-kv">
       <div>合格批次 {card.passedLotCount} / {card.lotCount}</div>

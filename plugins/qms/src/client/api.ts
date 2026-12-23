@@ -5,6 +5,7 @@ import type { QmsSupplierFreeze, QmsSupplierScorecard } from '../shared/supplier
 import type { QmsRmaCase, QmsRmaExternalReport, QmsRmaSyncEvent } from '../shared/rma';
 import type { ShellPendingSummary, ShellSearchResult } from '../../../workbench-shell/src/shared/registration';
 import type { QmsCapabilities } from '../shared/roles';
+import type { QmsRuntimeSettings } from '../shared/runtimeSettings';
 import type {
   QmsPartPlmContext,
   QmsCapaMode,
@@ -146,6 +147,10 @@ function buildQuery(params?: Record<string, string | number | boolean | undefine
 
 export async function fetchQmsAccess(signal?: AbortSignal): Promise<QmsAccessProfile> {
   return requestJson<QmsAccessProfile>('/api/qmsWorkbench:access', { signal });
+}
+
+export async function fetchQmsRuntimeSettings(signal?: AbortSignal): Promise<QmsRuntimeSettings> {
+  return requestJson<QmsRuntimeSettings>('/api/qmsWorkbench:runtimeSettings', { signal });
 }
 
 export async function fetchQmsSystemBlueprint(signal?: AbortSignal): Promise<QmsBlueprintPayload> {

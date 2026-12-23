@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Button, Input, Select } from '@soundworkbench/workbench-kit';
-import { QMS_RMA_SLA_HOURS } from '../../shared/rma';
+import { rmaSlaHours, type QmsRmaSla } from '../../shared/runtimeSettings';
 import type { RmaRegistration } from '../api';
 import { channelLabels, choices, severityLabels } from './rmaLabels';
 
@@ -9,7 +9,9 @@ const fields = [
   ['serialNo', '序列号', 100], ['lotNo', '批次', 100], ['linkedPlmIssueCode', '研发缺陷编号', 80],
 ] as const;
 
-export function RmaRegistrationForm({ busy, submit }: { busy: boolean; submit(data: RmaRegistration): void }) {
+export function RmaRegistrationForm({ busy, sla, submit }: {
+  busy: boolean; sla: QmsRmaSla; submit(data: RmaRegistration): void;
+}) {
   const [draft, setDraft] = useState<RmaRegistration>({
     title: '', partCode: '', sourceChannel: 'customer_complaint', severity: 'single_unit',
     serialNo: '', lotNo: '', customerRef: '',
@@ -26,9 +28,9 @@ export function RmaRegistrationForm({ busy, submit }: { busy: boolean; submit(da
         <Select<RmaRegistration['sourceChannel']> label="来源渠道" value={draft.sourceChannel} options={choices(channelLabels)}
           onValueChange={sourceChannel => setDraft({ ...draft, sourceChannel })} />
       </div>
-      <div className="qms-field">严重级别 · SLA {QMS_RMA_SLA_HOURS[draft.severity]}h
+      <div className="qms-field">严重级别 · SLA {rmaSlaHours(sla, draft.severity)}h
         <Select<RmaRegistration['severity']> label="严重级别" value={draft.severity} options={choices(severityLabels).map(({ value, label }) =>
-          ({ value, label: label + ' · ' + QMS_RMA_SLA_HOURS[value] + 'h' }))}
+          ({ value, label: label + ' · ' + rmaSlaHours(sla, value) + 'h' }))}
           onValueChange={severity => setDraft({ ...draft, severity })} />
       </div>
       {fields.map(([key, label, max]) => <label className="qms-field" key={key}>{label}
