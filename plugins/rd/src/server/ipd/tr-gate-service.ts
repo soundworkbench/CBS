@@ -1,4 +1,8 @@
 import { assertReviewEditable } from './formal-review-state';
+import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
+import { archiveSlots, reviewTransaction } from './review-archive';
+import { projectTemplateKey, reviewDeliverables } from './node-deliverables';
+import { loadIpdTemplate } from './pmo-prereview-seed';
 import { nodeDomainRoles } from './node-operator';
 import { randomUUID } from 'node:crypto';
 import { appendAgentEvent } from './agent-events';
@@ -16,7 +20,6 @@ import {
   assertZeroPiiPayload,
   parseJsonObject,
   requireCollection,
-  runInTransaction,
   toPlainRow,
 } from './ipd-error';
 import {
@@ -166,6 +169,7 @@ export async function approveTrGate(
   nodeKeyOrId: string,
   actor: IpdActor,
   decisionInput: ApproveTrGateInput,
+  ctx?: AttachmentContext,
 ): Promise<ApproveTrGateResult> {
   const parsed = ApproveTrGateInputSchema.safeParse(decisionInput);
   if (!parsed.success) {
@@ -184,7 +188,7 @@ export async function approveTrGate(
   // 1. Authorization check (authenticated userId + allowed approver role, no 'root')
   const approverUserId = assertActorAuthorizedForTrApproval(actor);
 
-  return runInTransaction(db, async (transaction) => {
+  return reviewTransaction(db, approverUserId, ctx, async (transaction, archive) => {
     const txOpts = { transaction };
     // 2. Acquire row-level LOCK.UPDATE on workflow node BEFORE reading checklists/deliverables
     const { project, node } = await resolveProjectAndNode(
@@ -464,6 +468,17 @@ export async function approveTrGate(
       }
     }
 
+    const slots = archiveSlots(reviewDeliverables(await loadIpdTemplate(db, projectTemplateKey(project)), node));
+    const prior = slots.length ? await auditCol.model.findAll({
+      where: { project_work_item_id: projectId, node_key: nodeKey, action: ['tr_approved', 'tr_rejected'] },
+      attributes: ['id'], transaction,
+    }) : [];
+    const archived = await archive(project, node, slots, {
+      roundNo: prior.length + 1, passed: input.decision === 'approve', comment: input.comment,
+      elements: verdict.checks.filter(c => c.source === 'prereview_checklist').map(c => ({
+        title: c.label, isVeto: c.isVeto, verdict: c.status, opinions: [c.detail],
+      })),
+    });
     const createdAudit = await auditCol.model.create(
       {
         project_work_item_id: projectId,
@@ -483,6 +498,7 @@ export async function approveTrGate(
           comment: input.comment ?? null,
           activatedNextNodeKeys,
           verdictSummary: verdict.summary,
+          archived,
         },
         idempotency_key: input.idempotencyKey ?? null,
       },

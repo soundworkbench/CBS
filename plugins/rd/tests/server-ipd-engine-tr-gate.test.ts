@@ -459,71 +459,61 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
 
     const initial = await evaluateTrGateReadiness(db, pid, nodeKey);
     const requiredDeliverableChecks = initial.checks.filter((c) => c.source === 'deliverable');
-    expect(requiredDeliverableChecks.length).toBeGreaterThanOrEqual(2);
-    const firstName = requiredDeliverableChecks[0]!.label.replace(/^必交交付件：/, '');
-    const secondName = requiredDeliverableChecks[1]!.label.replace(/^必交交付件：/, '');
+    const name = '产品开发项目任务书';
+    const label = `必交交付件：${name}`;
+    expect(requiredDeliverableChecks.map(c => c.label)).toEqual([label]);
+    const where = { project_work_item_id: pid, node_key: nodeKey, deliverable_name: name };
+    const expectSubmitted = async () => {
+      const verdict = await evaluateTrGateReadiness(db, pid, nodeKey);
+      expect(verdict.blockers.filter(b => b.code.startsWith('DELIVERABLE_MISSING_'))).toHaveLength(0);
+      expect(verdict.checks.filter(c => c.source === 'deliverable')).toMatchObject([{ label, status: 'pass' }]);
+      expect(verdict.canPass).toBe(true);
+    };
 
     // 1. Node drawer uploads real file -> status='submitted', last_verified_status='pending' (not yet AI-verified)
     await delivModel.create({
-      project_work_item_id: pid,
-      node_key: nodeKey,
-      deliverable_name: firstName,
+      ...where,
       artifact_kind: 'document',
-      artifact_ref_id: `mcp-draft:${firstName}`,
+      artifact_ref_id: `mcp-draft:${name}`,
       active_attachment_ids: ['att-charter-001'],
       content_markdown: '',
       status: 'submitted',
       last_verified_status: 'pending',
       is_required: true,
     });
-    // 2. Second required deliverable submitted with non-empty markdown and empty last_verified_status
-    await delivModel.create({
-      project_work_item_id: pid,
-      node_key: nodeKey,
-      deliverable_name: secondName,
-      artifact_kind: 'document',
-      artifact_ref_id: `mcp-draft:${secondName}`,
+    await expectSubmitted();
+
+    // 2. Markdown alone also satisfies the same slot without a verification verdict.
+    await delivModel.update({
       active_attachment_ids: [],
       content_markdown: '# 立项方案正文\n核心需求与预算已确认。',
-      status: 'submitted',
       last_verified_status: '',
-      is_required: true,
-    });
-
-    const submittedVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
-    expect(
-      submittedVerdict.blockers.filter((b) => b.code.startsWith('DELIVERABLE_MISSING_')),
-    ).toHaveLength(0);
-    expect(
-      submittedVerdict.checks
-        .filter((c) => c.source === 'deliverable')
-        .every((c) => c.status === 'pass'),
-    ).toBe(true);
-    expect(submittedVerdict.canPass).toBe(true);
+    }, { where });
+    await expectSubmitted();
 
     // 3. Returned deliverable (status='returned') MUST still be blocked even with attachment & markdown
     await delivModel.update(
-      { status: 'returned', last_verified_status: 'pending' },
-      { where: { project_work_item_id: pid, node_key: nodeKey, deliverable_name: firstName } },
+      { status: 'returned', last_verified_status: 'pending', active_attachment_ids: ['att-charter-001'] },
+      { where },
     );
     const returnedVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
     expect(returnedVerdict.canPass).toBe(false);
     expect(
       returnedVerdict.blockers.some(
-        (b) => b.label === `必交交付件：${firstName}` && b.code.startsWith('DELIVERABLE_BLOCKED_'),
+        (b) => b.label === label && b.code.startsWith('DELIVERABLE_BLOCKED_'),
       ),
     ).toBe(true);
 
     // 4. Blocked deliverable (last_verified_status='block') MUST still be blocked even if status='submitted'
     await delivModel.update(
       { status: 'submitted', last_verified_status: 'block' },
-      { where: { project_work_item_id: pid, node_key: nodeKey, deliverable_name: firstName } },
+      { where },
     );
     const blockedVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
     expect(blockedVerdict.canPass).toBe(false);
     expect(
       blockedVerdict.blockers.some(
-        (b) => b.label === `必交交付件：${firstName}` && b.code.startsWith('DELIVERABLE_BLOCKED_'),
+        (b) => b.label === label && b.code.startsWith('DELIVERABLE_BLOCKED_'),
       ),
     ).toBe(true);
 
@@ -535,13 +525,13 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
         active_attachment_ids: [],
         content_markdown: '   ',
       },
-      { where: { project_work_item_id: pid, node_key: nodeKey, deliverable_name: firstName } },
+      { where },
     );
     const emptyDraftVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
     expect(emptyDraftVerdict.canPass).toBe(false);
     expect(
       emptyDraftVerdict.blockers.some(
-        (b) => b.label === `必交交付件：${firstName}` && b.code.startsWith('DELIVERABLE_MISSING_'),
+        (b) => b.label === label && b.code.startsWith('DELIVERABLE_MISSING_'),
       ),
     ).toBe(true);
 

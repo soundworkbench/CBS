@@ -68,6 +68,7 @@ function buildTemplatePayload(tpl: IpdTemplate): IpdTemplate {
     version: tpl.version, isActive: tpl.isActive,
     phases: tpl.phases.map(p => ({ key: p.key, label: p.label.trim(), order: p.order })),
     lanes: tpl.lanes, nodes: tpl.nodes, deliverables: tpl.deliverables,
+    reviewInitiatorPolicy: tpl.reviewInitiatorPolicy,
     criteria: tpl.criteria.map(c => ({ ...c, title: c.title.trim() })),
     guardrails: tpl.guardrails,
     maxRegularFailBeforeBlock: tpl.maxRegularFailBeforeBlock ?? 3,
@@ -118,6 +119,12 @@ export function IpdGovernanceConfigPanel({
   const unusedPhases = tplDraft
     ? PHASE_KEYS.filter(opt => !tplDraft.phases.some(p => p.key === opt.value))
     : PHASE_KEYS;
+  const initiators = tplDraft?.reviewInitiatorPolicy ?? {
+    allowAdmin: true, allowPmo: true, allowLineOwner: true, allowProjectOwner: true,
+  };
+  const documents = tplDraft?.deliverables.filter(d => d.suggestedArtifactKind === 'document' &&
+    d.isRequired && tplDraft.nodes.some(n => n.nodeType === 'gate' && n.preReviewStage === d.stage &&
+      (!n.deliverables || n.deliverables.includes(d.name)))) ?? [];
   const effectivePhaseKey = unusedPhases.some(o => o.value === newPhaseKey)
     ? newPhaseKey
     : unusedPhases[0]?.value;
@@ -293,6 +300,42 @@ export function IpdGovernanceConfigPanel({
               </label>
             </div>
 
+            <div className="grid gap-2">
+              <h4 className="text-sm font-medium">允许发起评审</h4>
+              <div className="rd-config-row">
+                {([['allowAdmin', '管理员'], ['allowPmo', 'PMO'], ['allowLineOwner', '本产线负责人'],
+                  ['allowProjectOwner', '本项目负责人']] as const).map(([key, label]) => (
+                  <label key={key} className="inline-flex items-center gap-2 text-sm">
+                    <Switch aria-label={label + '可发起评审'} checked={initiators[key]} disabled={tplSaving}
+                      onCheckedChange={value => setTplDraft({
+                        ...tplDraft, reviewInitiatorPolicy: { ...initiators, [key]: value },
+                      })} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            {documents.length > 0 && (
+              <details className="min-w-0 text-sm">
+                <summary className="cursor-pointer font-medium">交付时机 · {documents.filter(d =>
+                  d.deliveryTiming === 'post_review_auto_archive').length} 项会后自动归档</summary>
+                <p className="my-2 text-muted-foreground">开启后，评审结论落定时自动生成同名文档。关闭后需在评审前提交。</p>
+                <div className="rd-config-scroll grid gap-2">
+                  {documents.map(d => (
+                    <label key={d.key} className="flex min-w-0 items-center gap-2">
+                      <Switch aria-label={d.name + '会后自动归档'} disabled={tplSaving}
+                        checked={d.deliveryTiming === 'post_review_auto_archive'}
+                        onCheckedChange={checked => setTplDraft({
+                          ...tplDraft, deliverables: tplDraft.deliverables.map(item => item.key === d.key
+                            ? { ...item, deliveryTiming: checked ? 'post_review_auto_archive' : 'pre_review_required' }
+                            : item),
+                        })} />
+                      <span className="min-w-0 break-words">{d.description || d.stage} · {d.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </details>
+            )}
             <div className="grid gap-2">
               <h4 className="text-sm font-medium">阶段配置（{tplDraft.phases.length}）</h4>
               <div className="rd-config-scroll">

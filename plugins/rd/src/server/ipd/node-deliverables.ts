@@ -96,9 +96,10 @@ export function reviewDeliverables(template: IpdTemplate | null, row: Row) {
   return outputs.flatMap((name, i) => {
     const matches = catalog.filter(spec => slotName(spec.name) === slotName(name));
     const spec = matches.find(d => d.description?.startsWith(code + ' ')) ?? matches[0];
-    if (spec && !spec.isRequired) return [];
+    if (spec && !spec.isRequired && spec.deliveryTiming !== 'post_review_auto_archive') return [];
     return [{
       name, key: spec?.key ?? `${row.node_key}_${i + 1}`,
+      deliveryTiming: spec?.deliveryTiming, isRequired: spec?.isRequired ?? true,
       suggestedArtifactKind: spec?.suggestedArtifactKind ?? 'document' as const,
     }];
   });

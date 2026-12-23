@@ -1,4 +1,6 @@
 import { createIpdProjectActions } from './ipd-project-actions';
+import { requireReviewInitiator } from './ipd/review-initiator';
+import { projectScope } from './project-scope';
 import { loadIpdProjectDetail } from './ipd/ipd-project-queries';
 import type { RdPolicyGateRegistry } from './policy-gate';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +15,6 @@ import {
   getQueryString,
   getRequestBody,
   hydrateNocoBaseAuthIfNeeded,
-  loadUserRolesFromDb,
   sendError,
 } from './auth-helpers';
 import {
@@ -184,19 +185,6 @@ export function createIpdEngineActions(
         if (!currentUser?.id || currentUser.isGuest || !String(currentUser.id).trim()) {
           throw new IpdServiceError('UNAUTHENTICATED', 401, '请先登录后再发送飞书审批卡片');
         }
-        const userIdStr = String(currentUser.id).trim();
-        const dbRoles = await loadUserRolesFromDb(ctx, currentUser.id);
-        const canSendCard = dbRoles.some(
-          (r) => IPD_CARD_SEND_ALLOWED_ROLES.has(r) || IPD_CARD_SEND_ALLOWED_ROLES.has(r.toLowerCase()),
-        );
-        if (!canSendCard) {
-          throw new IpdServiceError(
-            'FORBIDDEN',
-            403,
-            `当前账号（用户 #${userIdStr}）无权发送 IPD 飞书审批卡片（仅限管理员或 PMO 角色）`,
-          );
-        }
-
         const rawBody = getRequestBody(ctx);
         const parsed = SendFeishuCardInputSchema.safeParse(rawBody);
         if (!parsed.success) {
@@ -208,7 +196,16 @@ export function createIpdEngineActions(
           );
         }
         const input = parsed.data;
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
+        if (input.cardKind === 'tr_review') {
+          await projectScope(db)?.requireProject(input.projectId);
+          const project = await db.getCollection('rd_projects')?.model.findOne({
+            where: { work_item_id: input.projectId },
+          });
+          await requireReviewInitiator(db, toPlainRow(project), actor);
+        } else if (!actor.roles?.some(role => IPD_CARD_SEND_ALLOWED_ROLES.has(role.toLowerCase()))) {
+          throw new IpdServiceError('FORBIDDEN', 403, '无权发送该类飞书卡片');
+        }
         const detail = await loadIpdProjectDetail(db, input.projectId);
         if (detail.project.source !== 'native') {
           throw new IpdServiceError(

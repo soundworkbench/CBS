@@ -5,14 +5,16 @@ import { normalizeRunRecord } from '../ai-prereview/run-normalizer';
 import { filesByDeliverable } from './deliverable-attachments';
 import { IpdServiceError, requireCollection, toPlainRow } from './ipd-error';
 import { mapDeliverableRow } from './ipd-mappers';
-import { projectTemplateKey, resolveNodeDeliverables } from './node-deliverables';
+import { projectTemplateKey, resolveNodeDeliverables, reviewDeliverables, slotName } from './node-deliverables';
+import { PLM_CONTROLLED_ARTIFACT_KINDS } from './plm-link-verifier';
+import { isReleaseReview } from './release-bom';
 import { PRODUCT_DEV_FLOW_NODES } from './pmo-prereview-seed';
 
 type Row = Record<string, unknown>;
 export type NotificationApp = Parameters<typeof serverNotifications>[0];
 
 export async function reviewMaterials(db: Database, project: Row, node: Row, nodeKey: ReviewNodeKey,
-  documents: Row[], transaction: unknown) {
+  documents: Row[], transaction: unknown, specs: ReturnType<typeof reviewDeliverables>) {
   const [latest] = await requireCollection(db, 'rd_ai_prereview_runs').model.findAll({
     where: { project_code: project.work_item_id, stage_code: nodeKey },
     order: [['created_at', 'DESC'], ['id', 'DESC']], limit: 1, transaction,
@@ -29,9 +31,29 @@ export async function reviewMaterials(db: Database, project: Row, node: Row, nod
     report: run.snapshot_json, findings: run.findings_json,
   };
   const files = await filesByDeliverable(db, documents, transaction);
+  const deferred = new Set<string>();
+  for (const spec of specs) {
+    const key = slotName(spec.name);
+    if (spec.deliveryTiming === 'post_review_auto_archive') {
+      deferred.add(key);
+      continue;
+    }
+    // Uncatalogued legacy node entries remain advisory, as in the pre-review snapshot.
+    if (spec.deliveryTiming !== 'pre_review_required') continue;
+    const controlled = PLM_CONTROLLED_ARTIFACT_KINDS.has(spec.suggestedArtifactKind)
+      && (isReleaseReview(node) || spec.suggestedArtifactKind !== 'ebom_baseline');
+    const present = documents.some(d => {
+      if (slotName(String(d.deliverable_name)) !== key || d.status === 'blocked' ||
+          ['block', 'fail'].includes(String(d.last_verified_status))) return false;
+      if (controlled) return d.artifact_kind === spec.suggestedArtifactKind && d.last_verified_status === 'pass';
+      return d.last_verified_status === 'pass' || !!String(d.content_markdown ?? '').trim()
+        || !!String(d.artifact_url ?? '').trim() || !!files.get(String(d.id))?.length;
+    });
+    if (!present) throw new IpdServiceError('DELIVERABLE_REQUIRED', 409, '请先补齐评审交付件「' + spec.name + '」');
+  }
   const versions = new Map(documents.map(d => [d.id, Number(d.lock_version ?? 1)]));
   const resolved = resolveNodeDeliverables(projectTemplateKey(project), node, documents.map(mapDeliverableRow));
-  const deliverables = resolved.deliverables.map(d => ({
+  const deliverables = resolved.deliverables.filter(d => !deferred.has(slotName(d.deliverableName))).map(d => ({
     name: d.deliverableName, version: versions.get(d.id) ?? 0, id: d.id ?? null,
     fileIds: (files.get(String(d.id)) ?? []).map(f => f.id),
   }));

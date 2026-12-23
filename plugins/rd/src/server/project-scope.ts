@@ -58,6 +58,7 @@ const legacyIdentityKeys = [
   ...assignments.flatMap(field => [field, field + '_user_id', field + '_name']),
   'pm', 'lpdt_role_code', 'lpdtRoleCode', 'executed_by', 'owner_id', 'project_members',
   'managerNames', 'ow', 'collaborator_names', 'collaborator_user_ids', 'collaborators',
+  'line_owner_user_id', 'project_owner_user_id',
 ];
 
 function participates(row: Row, viewer: ProjectViewer) {
@@ -124,7 +125,8 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
   const [projects, nodes, risks, issues, defects, tests, runs] = await Promise.all([
     rows('rd_projects', ['id', 'work_item_id', 'deleted_at', 'lpdt_role_code', 'project_members', 'raw_json',
       'project_manager', 'product_manager', 'project_manager_name', 'product_manager_name',
-      'project_manager_user_id', 'product_manager_user_id', 'owner', 'pm', ...identities]),
+      'project_manager_user_id', 'product_manager_user_id', 'line_owner_user_id', 'project_owner_user_id',
+      'owner', 'pm', ...identities]),
     rows('rd_workflow_nodes', ['project_work_item_id', 'archived', 'deleted_at', 'owner_role', ...identities]),
     rows('rd_ipd_risks', ['project_id', 'deleted_at', 'owner_department_name', ...identities]),
     rows('rd_ipd_issues', ['project_id', 'deleted_at', 'source_type', 'owner_department_name', ...identities]),
@@ -153,7 +155,10 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     existing.add(code);
     const raw = project.raw_json ?? {};
     const snapshot = raw.project ?? {};
-    if (participates(project, viewer) || participates(raw, viewer) || participates({
+    const lineOwner = project.line_owner_user_id ?? raw.line_owner_user_id ?? snapshot.line_owner_user_id;
+    const owner = project.project_owner_user_id ?? raw.project_owner_user_id ?? snapshot.project_owner_user_id;
+    if (str(owner) === viewer.userId || (viewer.roles.includes('rd_line_owner') && str(lineOwner) === viewer.userId)
+      || participates(project, viewer) || participates(raw, viewer) || participates({
       ...snapshot, project_members: project.project_members ?? snapshot.projectMembers ?? snapshot.project_members,
       lpdtRoleCode: project.lpdt_role_code ?? snapshot.lpdtRoleCode ?? raw.roadmap?.owner,
     }, viewer)) codes.add(code);
@@ -182,7 +187,7 @@ function membershipEntry(db: Database, viewer: ProjectViewer) {
   let entries = memberships.get(db);
   if (!entries) memberships.set(db, entries = new Map());
   const key = JSON.stringify([viewer.userId, membershipGeneration, viewer.tenantId,
-    !!viewer.pendingOnly, viewer.displayName, !!viewer.loadDisplayName]);
+    !!viewer.pendingOnly, viewer.displayName, !!viewer.loadDisplayName, viewer.roles.includes('rd_line_owner')]);
   const now = Date.now();
   const hit = entries.get(key);
   if (hit && hit.expires > now) return hit;
