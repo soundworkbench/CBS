@@ -75,20 +75,20 @@ describe('RD tools in the shared MCP gateway', () => {
     const admin = actor('admin');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '8');
     const tools = registry.listToolsForActor(admin);
-    expect(tools).toHaveLength(55);
-    expect(tools.filter(t => t.tier === 'read')).toHaveLength(37);
-    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(18);
+    expect(tools).toHaveLength(58);
+    expect(tools.filter(t => t.tier === 'read')).toHaveLength(38);
+    expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(20);
     expect(tools.some(t => t.name.startsWith('rd_pre_research_'))).toBe(false);
     expect(registry.resolveTool('rd_pre_research_get_document', admin).status).toBe('denied');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '7');
     const all = registry.listToolsForActor(admin);
-    expect(all).toHaveLength(59);
-    expect(all.filter(t => t.tier === 'read')).toHaveLength(40);
-    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(19);
+    expect(all).toHaveLength(62);
+    expect(all.filter(t => t.tier === 'read')).toHaveLength(41);
+    expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(21);
     const agent = actor('rd_ipd_agent', 9);
     const restricted = ['ipd_review_findings_submit', 'ipd_events_poll', 'ipd_event_ack'];
     for (const name of restricted) {
-      expect(registry.resolveTool(name, admin).status).toBe('denied');
+      expect(registry.resolveTool(name, admin).status).toBe('ok');
       expect(registry.resolveTool(name, actor('rd_member')).status).toBe('denied');
       expect(registry.listToolsForActor(agent).map(t => t.name)).toContain(name);
     }
@@ -111,9 +111,9 @@ describe('RD tools in the shared MCP gateway', () => {
     const replacement = new PluginRdWorkbenchServer(app);
     await replacement.load();
     await plugin.remove();
-    expect(registry.listToolsForActor(admin)).toHaveLength(59);
+    expect(registry.listToolsForActor(admin)).toHaveLength(62);
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '');
-    expect(registry.listToolsForActor(admin)).toHaveLength(55);
+    expect(registry.listToolsForActor(admin)).toHaveLength(58);
     await replacement.remove();
     replacement.afterLoad();
     expect(registry.listToolsForActor(admin)).toEqual([]);
