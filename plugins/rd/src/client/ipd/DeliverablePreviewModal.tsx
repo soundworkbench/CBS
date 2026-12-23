@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -59,7 +59,7 @@ export function DeliverablePreviewModal({
     }
   }, [open, initialIndex, items.length]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

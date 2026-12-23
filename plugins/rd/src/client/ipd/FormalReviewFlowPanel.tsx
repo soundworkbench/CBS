@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import { StageStepper, type StageStep } from '@soundworkbench/workbench-kit';
-import { Alert, Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
   AI_PREREVIEW_STAGE_LABELS,
   type AiPrereviewHistoryFilter,
@@ -11,13 +11,18 @@ import {
   type AiPrereviewRunResponse,
   type ReviewNodeKey,
 } from '../../shared/ai-prereview/index';
-import { DEFAULT_IPD_NODE_REVIEW_ROLES, DEFAULT_IPD_REVIEW_ROLES } from '../../shared/ipd/reviewRoles';
 import { createAiPrereviewApi } from '../ai-prereview/aiPrereviewApi';
 import { errorText } from '../api/feedback';
 import { readDeliverable } from './DeliverableActions';
-import { Step1DeliverablesView, Step2PrereviewView } from './FormalReviewFlowSteps';
-import { FormalReviewSignoffPanel } from './FormalReviewSignoffPanel';
-import { FormalReviewStep3RoleSection, type Step3RoleRowDraft } from './FormalReviewStep3RoleSection';
+import {
+  buildRoleRows,
+  defaultRoleRowsForNode,
+  FormalReviewFlowStepBody,
+  parseTodoLines,
+  reviewerDedupKey,
+  type FormalReviewStepId,
+} from './FormalReviewFlowStepBody';
+import type { Step3RoleRowDraft } from './FormalReviewStep3RoleSection';
 import type {
   FormalReviewDetailResponse,
   FormalReviewNotificationsReceipt,
@@ -29,9 +34,7 @@ import type {
   IpdNodeAgentDrawerResponse,
   IpdNodeStatus,
   IpdPreReviewCriterion,
-  IpdPresetRoleReviewers,
   IpdReviewTodoItem,
-  IpdRoleAssessment,
   IpdRoleAssessmentDecision,
   IpdRoleReviewerRef,
   SaveDeliverableContentInput,
@@ -55,7 +58,7 @@ import {
 } from './ipdEngineApi.js';
 import { IPD_TOKENS, sectionCardStyle, subtleCardStyle } from './ipdStyles.js';
 
-export type FormalReviewStepId = 'deliverables' | 'prereview' | 'start' | 'signoff' | 'summary';
+export type { FormalReviewStepId };
 
 export interface FormalReviewFlowApi {
   loadAgentDrawer?: (params: { projectId: string; nodeKey: string }) => Promise<IpdNodeAgentDrawerResponse>;
@@ -81,59 +84,6 @@ export interface FormalReviewFlowPanelProps {
   api?: FormalReviewFlowApi;
   reviewerOptions?: ReadonlyArray<IpdEmployeeDirectoryItem>;
   onNodeChanged?: () => Promise<void> | void;
-}
-
-function defaultRoleRowsForNode(nodeKey: ReviewNodeKey): Step3RoleRowDraft[] {
-  const nameByKey = new Map(DEFAULT_IPD_REVIEW_ROLES.map((r) => [r.roleKey, r.roleName]));
-  const keys = DEFAULT_IPD_NODE_REVIEW_ROLES[nodeKey] ?? [];
-  return keys.map((roleKey) => ({
-    roleKey,
-    roleName: nameByKey.get(roleKey) ?? roleKey,
-    reviewers: [],
-    decision: 'yes' as const,
-  }));
-}
-
-function buildRoleRows(
-  nodeKey: ReviewNodeKey,
-  presetRoleReviewers?: ReadonlyArray<IpdPresetRoleReviewers>,
-  savedAssessments?: ReadonlyArray<IpdRoleAssessment> | null,
-): Step3RoleRowDraft[] {
-  const base: Step3RoleRowDraft[] =
-    presetRoleReviewers && presetRoleReviewers.length > 0
-      ? presetRoleReviewers.map((p) => ({
-          roleKey: p.roleKey,
-          roleName: p.roleName,
-          reviewers: p.reviewers.map((r) => ({ ...r })),
-          decision: 'yes' as const,
-        }))
-      : defaultRoleRowsForNode(nodeKey);
-
-  if (!savedAssessments?.length) return base;
-  const savedByKey = new Map(savedAssessments.map((a) => [a.roleKey, a]));
-  return base.map((row) => {
-    const saved = savedByKey.get(row.roleKey);
-    if (!saved) return row;
-    return {
-      ...row,
-      reviewers: saved.reviewers.length > 0 ? saved.reviewers.map((r) => ({ ...r })) : row.reviewers,
-      decision: saved.decision,
-    };
-  });
-}
-
-function parseTodoLines(text: string): IpdReviewTodoItem[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((t) => ({ text: t }));
-}
-
-function reviewerDedupKey(r: IpdRoleReviewerRef): string {
-  if (r.userId) return `u:${r.userId}`;
-  if (r.memberId) return `m:${r.memberId}`;
-  return `n:${r.displayName.trim().toLowerCase()}`;
 }
 
 export function FormalReviewFlowPanel({
@@ -586,106 +536,54 @@ export function FormalReviewFlowPanel({
         <div style={{ fontSize: '12px', color: IPD_TOKENS.textMuted }}>正在加载正式评审闭环数据…</div>
       )}
 
-      {activeStep === 'deliverables' && (
-        <Step1DeliverablesView
-          projectId={projectId}
-          deliverables={drawerData?.deliverables ?? []}
-          readonly={step1Readonly}
-          savingKey={savingDeliverableKey}
-          onUpload={(item, file) => void handleUploadDeliverable(item, file)}
-          onDeleteAttachment={(item, attId) => void mutateDeliverable(item, { deleteAttachmentId: attId }, '附件已删除。')}
-          onVerify={(item, status) =>
-            void mutateDeliverable(item, { status }, status === 'verified' ? '交付件已核验通过。' : '交付件已退回。')
-          }
-          onDownloadError={setErrorMsg}
-          onNext={() => setActiveStep('prereview')}
-        />
-      )}
-
-      {activeStep === 'prereview' && (
-        <Step2PrereviewView
-          latestReviewFinding={latestReviewFinding}
-          latestRun={latestRun}
-          hasRisk={hasPrereviewRisk}
-          riskFindings={riskFindings}
-          retainedTodos={retainedTodos}
-          requestingAgent={requestingAgent}
-          running={runningPrereview}
-          disabled={nodeCompleted || isReadonly}
-          onRequestAgent={() => void handleRequestAgentPrereview()}
-          onRefresh={() => void loadAll()}
-          onRun={() => void handleRunPrereview()}
-          onPrev={() => setActiveStep('deliverables')}
-          onNext={() => setActiveStep('start')}
-        />
-      )}
-
-      {activeStep === 'start' && (
-        <FormalReviewStep3RoleSection
-          roleRows={roleRows}
-          selectableReviewers={selectableReviewers}
-          overallDecision={overallDecision}
-          reviewTodosText={reviewTodosText}
-          uniqueReviewerCount={uniqueReviewerIds.size}
-          canSubmit={canSubmitStep3}
-          disabled={nodeCompleted || roundPending || isReadonly}
-          starting={startingReview}
-          lastReceipt={lastReceipt}
-          onAddReviewer={handleAddRoleReviewer}
-          onRemoveReviewer={handleRemoveRoleReviewer}
-          onDecisionChange={handleRoleDecisionChange}
-          onOverallDecisionChange={setOverallDecision}
-          onReviewTodosChange={setReviewTodosText}
-          onStart={() => void handleStartFormalReview()}
-          onPrev={() => setActiveStep('prereview')}
-          onGoSignoff={() => setActiveStep('signoff')}
-        />
-      )}
-
-      {activeStep === 'signoff' && (
-        <div data-testid="formal-review-step-signoff" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {scopedReviewRound ? (
-            <FormalReviewSignoffPanel
-              review={scopedReviewRound}
-              mode="signoff"
-              maxRoundNo={maxRoundNo}
-              reviewerNameMap={reviewerNameMap}
-              loadingRound={loadingRound}
-              onSubmitVote={apiRef.current?.submitFormalReview ?? submitIpdFormalReview}
-              onSubmitted={handleSignoffSubmitted}
-              onSelectRoundNo={handleSelectRoundNo}
-            />
-          ) : (
-            <div style={{ ...subtleCardStyle, padding: '10px 12px', fontSize: '12px', color: IPD_TOKENS.textMuted }}>
-              尚未发起正式评审，请先在第 3 步确认评审角色与结论并发起正式评审。
-            </div>
-          )}
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
-            <Button size="sm" variant="outline" onClick={() => setActiveStep('start')}>上一步：发起正式评审</Button>
-            <Button size="sm" variant="default" data-testid="step4-next-summary" onClick={() => setActiveStep('summary')}>下一步：汇总与复审</Button>
-          </div>
-        </div>
-      )}
-
-      {activeStep === 'summary' && (
-        <div data-testid="formal-review-step-summary" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {scopedReviewRound ? (
-            <FormalReviewSignoffPanel
-              review={scopedReviewRound}
-              mode="summary"
-              maxRoundNo={maxRoundNo}
-              reviewerNameMap={reviewerNameMap}
-              loadingRound={loadingRound}
-              onSelectRoundNo={handleSelectRoundNo}
-              onStartNextRound={scopedReviewRound.status === 'returned' && !nodeCompleted && !isReadonly ? () => setActiveStep('deliverables') : undefined}
-            />
-          ) : (
-            <div style={{ ...subtleCardStyle, padding: '10px 12px', fontSize: '12px', color: IPD_TOKENS.textMuted }}>
-              暂无正式评审汇总记录。
-            </div>
-          )}
-        </div>
-      )}
+      <FormalReviewFlowStepBody
+        activeStep={activeStep}
+        projectId={projectId}
+        deliverables={drawerData?.deliverables ?? []}
+        step1Readonly={step1Readonly}
+        savingDeliverableKey={savingDeliverableKey}
+        latestReviewFinding={latestReviewFinding}
+        latestRun={latestRun}
+        hasPrereviewRisk={hasPrereviewRisk}
+        riskFindings={riskFindings}
+        retainedTodos={retainedTodos}
+        requestingAgent={requestingAgent}
+        runningPrereview={runningPrereview}
+        nodeCompleted={nodeCompleted}
+        roundPending={roundPending}
+        isReadonly={isReadonly}
+        roleRows={roleRows}
+        selectableReviewers={selectableReviewers}
+        overallDecision={overallDecision}
+        reviewTodosText={reviewTodosText}
+        uniqueReviewerCount={uniqueReviewerIds.size}
+        canSubmitStep3={canSubmitStep3}
+        startingReview={startingReview}
+        lastReceipt={lastReceipt}
+        scopedReviewRound={scopedReviewRound}
+        maxRoundNo={maxRoundNo}
+        reviewerNameMap={reviewerNameMap}
+        loadingRound={loadingRound}
+        onSelectStep={setActiveStep}
+        onUploadDeliverable={(item, file) => void handleUploadDeliverable(item, file)}
+        onDeleteAttachment={(item, attId) => void mutateDeliverable(item, { deleteAttachmentId: attId }, '附件已删除。')}
+        onVerifyDeliverable={(item, status) =>
+          void mutateDeliverable(item, { status }, status === 'verified' ? '交付件已核验通过。' : '交付件已退回。')
+        }
+        onDownloadError={setErrorMsg}
+        onRequestAgentPrereview={() => void handleRequestAgentPrereview()}
+        onRefresh={() => void loadAll()}
+        onRunPrereview={() => void handleRunPrereview()}
+        onAddRoleReviewer={handleAddRoleReviewer}
+        onRemoveRoleReviewer={handleRemoveRoleReviewer}
+        onRoleDecisionChange={handleRoleDecisionChange}
+        onOverallDecisionChange={setOverallDecision}
+        onReviewTodosChange={setReviewTodosText}
+        onStartFormalReview={() => void handleStartFormalReview()}
+        onSubmitVote={apiRef.current?.submitFormalReview ?? submitIpdFormalReview}
+        onSignoffSubmitted={handleSignoffSubmitted}
+        onSelectRoundNo={handleSelectRoundNo}
+      />
     </section>
   );
 }
