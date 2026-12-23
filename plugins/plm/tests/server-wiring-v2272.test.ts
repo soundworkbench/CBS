@@ -424,6 +424,41 @@ describe('2.2.72 production wiring', () => {
     expect((await invoke('plmWorkbench', 'systemOverview', { ...user, isGuest: true })).status).toBe(401);
   });
 
+  it.each(['systemBlueprint', 'blueprintMedia'])('serves static %s only to verified blueprint readers without project queries', async actionName => {
+    const host = createHost();
+    await host.plugin.load();
+    const middleware = host.use.mock.calls[0][0];
+    expect(host.acl).toHaveBeenCalledWith('plmWorkbench', expect.arrayContaining([actionName]), 'loggedIn');
+    const read = async (currentUser?: object, method = 'GET', signoff = false) => {
+      const ctx = {
+        db: host.db, state: { currentUser, feishuOidcSignoff: signoff },
+        request: { method, query: { projectId: 'unrelated' }, headers: {} },
+        action: { resourceName: 'plmWorkbench', actionName, params: {} },
+      } as unknown as ActionContext;
+      await middleware(ctx, () => host.actions[actionName](ctx, async () => {}));
+      return ctx;
+    };
+    host.query.mockClear();
+    expect((await read()).status).toBe(401);
+    expect((await read({ id: 7, isGuest: true })).status).toBe(401);
+    const user = { id: 7, roles: ['rd_engineer'] };
+    for (const roleName of ['rd_engineer', 'rd_member']) {
+      host.roleLookup.mockResolvedValue([{ roleName }]);
+      const ctx = await read({ id: 7, roles: [roleName] });
+      expect(ctx.status).toBe(200);
+      const spec = serverBlueprintRegistry(host).get('plm')!;
+      const { id, domainNodes, domainRelations } = spec;
+      expect(ctx.body).toEqual({ data: actionName === 'systemBlueprint' ? spec : { id, domainNodes, domainRelations } });
+    }
+    expect((await read(user, 'POST')).status).toBe(405);
+    expect((await read(user, 'GET', true)).status).toBe(403);
+    host.roleLookup.mockResolvedValue([{ roleName: 'member' }]);
+    expect((await read(user)).status).toBe(403);
+    host.roleLookup.mockResolvedValue([]);
+    expect((await read(user)).status).toBe(403);
+    expect(host.query).not.toHaveBeenCalled();
+  });
+
   it('guards plmWorkbench:systemOverview with 401 for anonymous/guest, 403 FORBIDDEN_BLUEPRINT_ROLE for unauthorized roles, and 200 for blueprint roles', async () => {
     const host = createHost();
     await host.plugin.load();

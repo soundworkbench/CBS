@@ -120,7 +120,10 @@ import { ensurePlmScaleIndexes, isPostgresDb, syncSapPlmBatch } from './sap-plm-
 import { seedWorkbenchCollections } from './seed';
 import { registerRdShellDomain } from './shell-registration';
 
-import { LOGGED_IN_ACTIONS, TOKEN_OR_ROLE_ACTIONS, PUBLIC_CALLBACK_ACTIONS, viewerDatabase, registerReadAccess, WORKBENCH_RESOURCES } from './plugin-access';
+import {
+  LOGGED_IN_ACTIONS, STATIC_BLUEPRINT_ACTIONS, TOKEN_OR_ROLE_ACTIONS, PUBLIC_CALLBACK_ACTIONS,
+  viewerDatabase, registerReadAccess, WORKBENCH_RESOURCES,
+} from './plugin-access';
 
 const BASE_COLLECTIONS = RD_WORKBENCH_COLLECTIONS.filter(
   ({ name }) =>
@@ -255,6 +258,38 @@ export class PluginRdWorkbenchServer extends Plugin {
     const emitDocReleased = (payload: PlmDocReleasedEventPayload) => emitBridgeEvent(RD_PLM_DOC_RELEASED_EVENT, payload);
 
     // 2. Define resourcer resource `plmWorkbench` with all IPD + Planning + PLM + Sync + Hub actions
+    const blueprintRead = (name: 'systemOverview' | 'systemBlueprint' | 'blueprintMedia'): ActionHandler => async (ctx, next) => {
+      try {
+        const method = (ctx.request?.method ?? (ctx as { method?: string }).method ?? 'GET').toUpperCase();
+        if (method !== 'GET') {
+          sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '系统蓝图接口仅支持 GET 请求');
+          await next();
+          return;
+        }
+        const actor = await resolveTrustedAccessActor(ctx, this.db);
+        const hasBlueprintRole =
+          !ctx.state.feishuOidcSignoff && actor.rolesVerifiedFromDb &&
+          (hasBlueprintReadRole(actor.effectiveRoles) || (name !== 'systemOverview' && actor.effectiveRoles.includes('rd_engineer')));
+        if (!hasBlueprintRole) {
+          sendError(ctx, 403, 'FORBIDDEN_BLUEPRINT_ROLE', '当前角色无权查看系统蓝图');
+        } else if (name === 'systemOverview') {
+          sendJson(ctx, { html: '<main><h1>系统蓝图</h1><p>IPD · PLM · GTM</p></main>' }, 200);
+        } else {
+          const registered = this.app.resourceManager && serverBlueprintRegistry(this.app).get('plm');
+          const spec = registered ?? buildRdBlueprintSpec();
+          const { id, domainNodes, domainRelations } = spec;
+          sendJson(ctx, name === 'systemBlueprint' ? spec : { id, domainNodes, domainRelations }, 200);
+        }
+      } catch (err) {
+        if (err instanceof AccessControlError) {
+          sendError(ctx, err.status, err.code, err.message, err.details);
+        } else {
+          handleActionError(ctx, err);
+        }
+      }
+      await next();
+    };
+
     const createActions = (db: Database): Record<string, ActionHandler> => {
       const wave4 = createWave4Actions(db, this.policyGate);
       return {
@@ -351,31 +386,9 @@ export class PluginRdWorkbenchServer extends Plugin {
           await next();
         },
 
-        systemOverview: async (ctx, next) => {
-          try {
-            const method = (ctx.request?.method ?? (ctx as { method?: string }).method ?? 'GET').toUpperCase();
-            if (method !== 'GET') {
-              sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '系统蓝图接口仅支持 GET 请求');
-              await next();
-              return;
-            }
-            const actor = await resolveTrustedAccessActor(ctx, db);
-            const hasBlueprintRole =
-              !ctx.state.feishuOidcSignoff && actor.rolesVerifiedFromDb && hasBlueprintReadRole(actor.effectiveRoles);
-            if (!hasBlueprintRole) {
-              sendError(ctx, 403, 'FORBIDDEN_BLUEPRINT_ROLE', '当前角色无权查看系统蓝图');
-            } else {
-              sendJson(ctx, { html: '<main><h1>系统蓝图</h1><p>IPD · PLM · GTM</p></main>' }, 200);
-            }
-          } catch (err) {
-            if (err instanceof AccessControlError) {
-              sendError(ctx, err.status, err.code, err.message, err.details);
-            } else {
-              handleActionError(ctx, err);
-            }
-          }
-          await next();
-        },
+        systemOverview: blueprintRead('systemOverview'),
+        systemBlueprint: blueprintRead('systemBlueprint'),
+        blueprintMedia: blueprintRead('blueprintMedia'),
 
         // ---- Single-Project Refresh Queue ----
         requestRefresh: async (ctx, next) => {
@@ -746,7 +759,7 @@ export class PluginRdWorkbenchServer extends Plugin {
           }
         }
         // The static blueprint has its own verified role check and reads no project data.
-        if (mcpDirectActions.has(name) || name === 'systemOverview') return guardedHandler(ctx, next);
+        if (mcpDirectActions.has(name) || STATIC_BLUEPRINT_ACTIONS.includes(name)) return guardedHandler(ctx, next);
         let db: Database;
         try {
           db = await viewerDatabase(ctx, this.db, IPD_NODE_ACTIONS.has(name));
@@ -774,7 +787,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       };
     }
     for (const [name, handler] of Object.entries(actions)) {
-      if (personalActions.has(name) || name === 'systemOverview' || name === 'preResearchAccess') continue;
+      if (personalActions.has(name) || STATIC_BLUEPRINT_ACTIONS.includes(name) || name === 'preResearchAccess') continue;
       actions[name] = async (ctx, next) => {
         if (await isSignoffSession(ctx, this.db)) {
           return sendError(ctx, 403, 'SIGNOFF_ONLY', '仅可访问本人会签记录');
