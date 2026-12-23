@@ -132,7 +132,8 @@ function liveRow(
     if (mediaSection(kind) !== section) continue;
     const fields = mediaFields[kind];
     if (fields.some((field) => field in parsed)) {
-      const path = mediaImagePath(kind, parsed, id);
+      // The upstream may also supply the exact same-entity API path without an origin.
+      const path = mediaImagePath(kind, parsed, id, true);
       for (const field of fields) delete payload[field];
       payload[fields[0]] = path;
     }

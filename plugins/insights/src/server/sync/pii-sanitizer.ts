@@ -4,7 +4,7 @@ import { isPrivateField, redactPersonalText } from '../../shared/personal-text';
 
 export { redactPersonalText };
 
-const blockedNestedKeys = new Set(['__proto__', 'constructor', 'prototype']);
+const blockedNestedKeys = new Set(['__proto__', 'constructor', 'prototype', 'tags']);
 const identityKeys = new Set(['id', 'parentId', 'companyId', 'familyId', 'productLineId', 'applicationId', 'industryId', 'mergedInto', 'projectNo', 'taxonomyId']);
 
 export function safeProjectedId(value: unknown) {

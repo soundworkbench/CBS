@@ -7,7 +7,9 @@ export const channels = {
   official: '官网', linkedin: '领英', wechat: '公众号', youtube: 'YouTube', media: '媒体', standard: '标准机构', earnings: '上市公司公告',
 } as const;
 export type Channel = keyof typeof channels;
-const legacyChannelLabels: Record<string, Channel> = { 标准: 'standard', 财报: 'earnings' };
+const channelAliases: Record<string, Channel> = {
+  标准: 'standard', 财报: 'earnings', website: 'official', filing: 'earnings',
+};
 
 export const categoryGroups = [
   { label: '产品技术', items: { product: '新品', technology: '技术', 'case-study': '案例' } },
@@ -77,7 +79,7 @@ export function newsTopicIds(payload: JsonObject, type: keyof typeof newsTopicFi
 
 export function newsChannel(payload: JsonObject, officialHosts?: ReadonlySet<string>): Channel {
   const explicit = normalized(payload.sourceChannel ?? payload.sourceType);
-  if (Object.hasOwn(legacyChannelLabels, explicit)) return legacyChannelLabels[explicit];
+  if (Object.hasOwn(channelAliases, explicit)) return channelAliases[explicit];
   for (const [key, label] of Object.entries(channels) as [Channel, string][]) {
     if (explicit === key || explicit === label.toLowerCase()) return key;
   }
