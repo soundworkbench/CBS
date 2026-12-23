@@ -96,7 +96,7 @@ it('restores a saved query and carries the filters across ledger presentation mo
   fireEvent.click(screen.getByRole('button', { name: /传感器研发.*2/ }))
   expect(search.value).toBe('传感组')
   fireEvent.click(screen.getByRole('radio', { name: '卡片视图' }))
-  expect(screen.getByRole('status').textContent).toBe('2 / 10 项')
+  expect(screen.getByRole('status').textContent).toBe('筛选出 2 / 10 条')
   fireEvent.click(screen.getByRole('radio', { name: '列表视图' }))
   expect(screen.getAllByRole('row')).toHaveLength(3)
   fireEvent.click(screen.getByRole('button', { name: /逾期与风险/ }))

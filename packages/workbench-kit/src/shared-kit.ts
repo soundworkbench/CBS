@@ -55,6 +55,53 @@ export {
   type RelatedRecordItem,
 } from './related-records-section'
 export { TimelineList, type TimelineItem, type TimelineListProps } from './timeline-list'
+export {
+  InlineEditableTable,
+  type InlineEditableColumn,
+  type InlineEditableRow,
+  type InlineEditableTableProps,
+} from './inline-editable-table'
+export {
+  QuickFilterStrip,
+  settleQuickFilters,
+  type QuickChoice,
+  type QuickFilterGroup,
+  type QuickFilterStripProps,
+} from './quick-filter-strip'
+export {
+  PropertyGrid,
+  type PropertyGridItem,
+  type PropertyGridProps,
+} from './property-grid'
+export {
+  FieldDiffList,
+  type FieldDiffEntry,
+  type FieldDiffListProps,
+} from './field-diff'
+export {
+  SignoffChecklist,
+  type SignoffStatus,
+  type SignoffChecklistItem,
+  type SignoffChecklistProps,
+} from './signoff-checklist'
+export {
+  ActivityComposer,
+  type ActivityEntry,
+  type ActivityComposerProps,
+} from './activity-composer'
+export {
+  AttachmentList,
+  type AttachmentItem,
+  type AttachmentListProps,
+} from './attachments'
+export {
+  ComparisonMatrix,
+  type ComparisonMatrixColumn,
+  type ComparisonMatrixValue,
+  type ComparisonMatrixCell,
+  type ComparisonMatrixRow,
+  type ComparisonMatrixProps,
+} from './comparison-matrix'
 
 export interface RecordDetailQuickAction {
   id?: string

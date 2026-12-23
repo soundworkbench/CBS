@@ -89,7 +89,7 @@ export function sizeHeading<T>(column: ColDef<T>): ColDef<T> {
   };
 }
 
-function isNumericColumn(table: Table, header: string, index: number) {
+export function isNumericColumn(table: Table, header: string, index: number) {
   const short = shortHeading.test(header);
   const long = longHeading.test(header);
   const values = table.rows.map(({ cells }) => cells[index] ?? '').filter((value) => !empty.test(value));

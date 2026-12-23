@@ -75,15 +75,17 @@ it('shows plain presets with counts, applies their scope and drops the bar witho
   expect(bar.getAllByRole('button').map(view => view.textContent)).toEqual(['全部4', '我负责的2', '逾期与风险2'])
   expect(bar.queryByRole('img')).toBeNull()
   expect(bar.getByRole('button', { pressed: true }).textContent).toBe('全部4')
+  expect(screen.queryByRole('status')).toBeNull()
   await user.click(button(/我负责的/))
   expect(names()).toEqual(['T1', 'T3'])
-  expect(status()).toBe('2 / 4 项')
+  expect(status()).toBe('筛选出 2 / 4 条')
   // A scenario is not a filter condition.
   expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
   update({ views: undefined })
   expect(document.querySelector('[data-slot="saved-views-bar"]')).toBeNull()
   expect(screen.queryByRole('button', { name: '保存视图' })).toBeNull()
   expect(names()).toEqual(['T1', 'T2', 'T3', 'T4'])
+  expect(status()).toBe('共 4 条')
 })
 
 it('saves the query and layout as a view and restores all of it', async () => {
@@ -347,7 +349,7 @@ it('leaves the query to the server in manual mode and follows controlled values'
     views: [{ id: 'all', label: '全部', count: 48 }],
   } satisfies Partial<CollectionViewProps<Task>>
   update(controlled)
-  expect(status()).toBe('48 项')
+  expect(screen.queryByRole('status')).toBeNull()
   expect(button(/全部.*48/)).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '校准' } })
   expect(changes.search).toHaveBeenLastCalledWith('校准')
@@ -369,6 +371,7 @@ it('leaves the query to the server in manual mode and follows controlled values'
   expect(headers()).toEqual(['任务'])
   expect(names()).toHaveLength(4)
   update({ ...controlled, search: '校准', filterValues: { status: ['已完成'] }, sort: { key: 'hours', direction: 'desc' }, visibleColumns: ['name', 'status'] })
+  expect(status()).toBe('筛选出 48 条')
   expect(names()).toEqual(['T1', 'T2', 'T3', 'T4'])
   expect(headers()).toEqual(['任务', '状态'])
   expect(button(/^状态：\s*已完成$/)).toBeTruthy()
@@ -691,4 +694,46 @@ it('renders the gantt mode button, switches to renderers.gantt and leaves modes 
   expect(screen.queryByRole('radio', { name: '甘特图视图' })).toBeNull()
   expect(screen.getAllByRole('radio').map(radio => radio.getAttribute('aria-label'))).toEqual(['列表视图', '卡片视图'])
   expect(names()).toEqual(['T1', 'T2', 'T3', 'T4'])
+})
+
+it('renders text-only segmented mode switcher labels with intact aria-label and keyboard navigation', async () => {
+  const onModeChange = vi.fn()
+  const { user } = setup({
+    modes: ['list', 'cards', 'tree', 'board', 'gantt'],
+    onDisplayModeChange: onModeChange,
+  })
+  const radios = screen.getAllByRole('radio')
+  expect(radios.map(radio => radio.textContent)).toEqual(['列表', '卡片', '树表', '看板', '甘特图'])
+  expect(radios.map(radio => radio.getAttribute('aria-label'))).toEqual(['列表视图', '卡片视图', '树表视图', '看板视图', '甘特图视图'])
+  expect(radios.every(radio => radio.querySelector('svg') === null)).toBe(true)
+
+  radios[0]!.focus()
+  await user.keyboard('{ArrowRight}')
+  expect(onModeChange).toHaveBeenLastCalledWith('cards')
+  expect(document.activeElement).toBe(radios[1])
+  await user.keyboard('{End}')
+  expect(onModeChange).toHaveBeenLastCalledWith('gantt')
+  expect(document.activeElement).toBe(radios[4])
+  await user.keyboard('{Home}')
+  expect(onModeChange).toHaveBeenLastCalledWith('list')
+  expect(document.activeElement).toBe(radios[0])
+})
+
+it('hides redundant toolbar count when views bar is unfiltered and shows filtered or plain total counts', async () => {
+  const { user, update } = setup()
+  // Views bar present & unfiltered -> hidden.
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(document.querySelector('.sw-cv-count')).toBeNull()
+
+  // Search/filter active -> shows 筛选出 X / Y 条.
+  await user.type(screen.getByRole('searchbox'), '探头')
+  expect(status()).toBe('筛选出 1 / 4 条')
+  await user.click(button('重置'))
+  expect(screen.queryByRole('status')).toBeNull()
+
+  // Without views bar & unfiltered -> shows 共 N 条.
+  update({ views: undefined })
+  expect(status()).toBe('共 4 条')
+  await user.type(screen.getByRole('searchbox'), '报告')
+  expect(status()).toBe('筛选出 1 / 4 条')
 })

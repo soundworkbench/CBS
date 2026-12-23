@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChartGantt, ChevronDown, LayoutGrid, List, ListTree, Lock, PanelLeft, Plus, Search,
-  SlidersHorizontal, SquareKanban, X, type LucideIcon,
+  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, Lock, PanelLeft, Plus, Search,
+  SlidersHorizontal, X,
 } from 'lucide-react'
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
 import { WorkbenchPagination } from './content'
@@ -564,12 +564,12 @@ function DisplayMenu({ sortOptions, sort, showSort, onSortChange, columns, defau
   </DropdownMenu>
 }
 
-const modeOptions: Record<CollectionDisplayMode, { label: string; icon: LucideIcon }> = {
-  list: { label: '列表视图', icon: List },
-  cards: { label: '卡片视图', icon: LayoutGrid },
-  tree: { label: '树表视图', icon: ListTree },
-  board: { label: '看板视图', icon: SquareKanban },
-  gantt: { label: '甘特图视图', icon: ChartGantt },
+const modeOptions: Record<CollectionDisplayMode, { label: string; text: string }> = {
+  list: { label: '列表视图', text: '列表' },
+  cards: { label: '卡片视图', text: '卡片' },
+  tree: { label: '树表视图', text: '树表' },
+  board: { label: '看板视图', text: '看板' },
+  gantt: { label: '甘特图视图', text: '甘特图' },
 }
 
 function ModeSwitch({ modes, value, onChange }: {
@@ -588,12 +588,12 @@ function ModeSwitch({ modes, value, onChange }: {
   }
   return <div role="radiogroup" aria-label="视图切换" className="sw-view-mode-toggle">
     {modes.map((mode, index) => {
-      const { label, icon: Icon } = modeOptions[mode]
+      const { label, text } = modeOptions[mode]
       const active = mode === value
       return <button key={mode} type="button" role="radio" aria-checked={active} aria-label={label} title={label}
         tabIndex={active ? 0 : -1} data-active={active || undefined} className="sw-view-mode-btn"
         onClick={() => onChange(mode)} onKeyDown={event => navigate(event, index)}>
-        <Icon size={15} aria-hidden />
+        {text}
       </button>
     })}
   </div>
@@ -966,6 +966,13 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
 
   const total = manual ? totalCount ?? items.length : items.length
   const firstPreset = presets[0]
+  const hasViewsBar = !!firstPreset
+  const isFiltered = conditions > 0 || (!manual && matched.length < total)
+  const hideCount = failed || (loading && !items.length)
+    || (hasViewsBar && !queryChanged && conditions === 0 && (manual || matched.length === total))
+  const countText = hideCount ? '' : isFiltered
+    ? (manual ? `筛选出 ${total} 条` : `筛选出 ${matched.length} / ${total} 条`)
+    : `共 ${total} 条`
   const menuColumns = (mode === 'list' || mode === 'tree') && columnOptions.length > 1 ? columnOptions : []
   const sortedInHeader = mode === 'list' && !renderers?.list && visible.some(column => (column.sortKey ?? column.key) === sort?.key)
   const sidebarContent = <SidebarSlot.Provider value={slot}>{sidebar}</SidebarSlot.Provider>
@@ -1017,9 +1024,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           && <Button size="sm" variant="ghost" onClick={clearQuery}>{clearLabel}</Button>}
       </div>
       <div className="sw-cv-controls">
-        <span className="sw-cv-count" role="status">
-          {failed || (loading && !items.length) ? '' : manual || matched.length === total ? `${total} 项` : `${matched.length} / ${total} 项`}
-        </span>
+        {countText && <span className="sw-cv-count" role="status">{countText}</span>}
         {(sortOptions.length > 0 || menuColumns.length > 0) && <DisplayMenu sortOptions={sortOptions} sort={sort}
           showSort={!sortedInHeader} onSortChange={changeSort} defaultColumns={defaults.columns}
           columns={menuColumns.map(column => ({

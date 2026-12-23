@@ -20,6 +20,8 @@ it('provides the record components through the shell AMD runtime', () => {
     'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'CategoryTreeSidebar', 'SavedViewsBar',
     'InlineStatusSelect', 'RecordCollectionView', 'StageKanbanBoard', 'TimelineList',
     'RecordDetailLayout', 'RelatedRecordsSection',
+    'InlineEditableTable', 'QuickFilterStrip', 'settleQuickFilters', 'PropertyGrid',
+    'FieldDiffList', 'SignoffChecklist', 'ActivityComposer', 'AttachmentList', 'ComparisonMatrix',
   ] as const) {
     expect(kit[name], name).toBeTypeOf('function')
   }
@@ -100,7 +102,7 @@ it('notices a plugin that takes values nobody provides', () => {
   expect(check(`const load = () => import('${media}')`)).toEqual([media + '#*'])
   // The source barrel has it and its types resolve, but the AMD module of that name does not.
   expect(check(`import { Button, FeedStream } from '${kitName}'`)).toEqual([kitName + '#FeedStream'])
-  expect(check(`import { QuickFilterStrip } from '${kitName}/patterns'`)).toEqual([kitName + '/patterns#QuickFilterStrip'])
+  expect(check(`import { FeedStream } from '${kitName}/patterns'`)).toEqual([kitName + '/patterns#FeedStream'])
 
   expect(check(`import type { FeedMore } from '${media}'; import { type FeedAnchor } from '${media}'; export type { MediaRef } from '${media}'`)).toEqual([])
   expect(check(`import { Button } from '${kitName}/patterns'; import { loadPluginChunk } from '${kitName}/chunk-loader'`)).toEqual([])
@@ -139,11 +141,11 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   const inputs = Object.keys(js.inputs)
   expect(inputs.map(path => basename(path))).toEqual(expect.arrayContaining([
     'controls.tsx', 'record-controls.tsx', 'collection-primitives.tsx', 'collection-view.tsx', 'category-tree-sidebar.tsx',
-    'saved-views-bar.tsx',
+    'saved-views-bar.tsx', 'inline-editable-table.tsx', 'quick-filter-strip.tsx', 'property-grid.tsx', 'field-diff.tsx',
+    'signoff-checklist.tsx', 'activity-composer.tsx', 'attachments.tsx', 'comparison-matrix.tsx',
   ]))
   expect(inputs.filter(path => /(?:records|gantt-timeline)\.tsx$/.test(path))).toEqual([])
-  expect(inputs.filter(path => /activity-composer\.tsx$/.test(path))).toEqual([])
-  expect(inputs.filter(path => /(?:comparison-matrix|split-triage-inbox)\.tsx$/.test(path))).toEqual([])
+  expect(inputs.filter(path => /split-triage-inbox\.tsx$/.test(path))).toEqual([])
   expect(inputs.filter(path => /(?:quote-line-editor|relation-graph)\.tsx$/.test(path))).toEqual([])
   const css = outputs.find(([name]) => name.endsWith('.css'))![1]
   expect(Object.keys(css.inputs).map(path => basename(path))).toEqual(expect.arrayContaining([
@@ -151,7 +153,7 @@ it('keeps explicit styles but excludes unused records from a shell-style bundle'
   ]))
 })
 
-const mediaFiles = /\/(?:media\.ts|media-primitives\.tsx|feed-stream\.tsx|media-cards\.tsx|quick-filter-strip\.tsx|use-card-open\.ts|media-feed\.css)$/
+const mediaFiles = /\/(?:media\.ts|media-primitives\.tsx|feed-stream\.tsx|feed-rail\.tsx|media-cards\.tsx|use-card-open\.ts|media-feed\.css)$/
 async function bundle(contents: string, external?: string[]) {
   const result = await build({
     stdin: { resolveDir: __dirname, contents },
@@ -171,7 +173,8 @@ it('leaves feeds and picture cards out of the shell until they get a provider of
   const shell = await bundle("export { Button } from '../src/index'; export { sharedRuntime } from '../src/runtime'",
     ['react', 'react-dom', 'ag-grid-community', 'ag-grid-react', 'ag-charts-community'])
   expect(shell.media).toEqual([])
-  const names = Object.keys(await import('../src/media'))
+  const sharedQuickFilterExports = new Set(['QuickFilterStrip', 'settleQuickFilters'])
+  const names = Object.keys(await import('../src/media')).filter(name => !sharedQuickFilterExports.has(name))
   for (const [id, provided] of Object.entries(sharedRuntime)) {
     if (id.startsWith(kitName)) expect(names.filter(name => Object.hasOwn(provided, name)), id).toEqual([])
   }
@@ -189,9 +192,9 @@ it('leaves feeds and picture cards out of the shell until they get a provider of
 
 it('resolves the media entry by its package name, with nothing internal in it', async () => {
   const entry = await bundle(`export * from '${kitName}/media'; import '${kitName}/media.css'`, ['react', 'react-dom', 'lucide-react'])
-  expect(entry.media).toEqual(expect.arrayContaining(['media.ts', 'feed-stream.tsx', 'media-feed.css']))
+  expect(entry.media).toEqual(expect.arrayContaining(['media.ts', 'feed-stream.tsx', 'feed-rail.tsx', 'media-feed.css']))
   expect(Object.keys(await import('../src/media')).sort()).toEqual([
-    'FeedAction', 'FeedCard', 'FeedCover', 'FeedStream', 'HighlightTerms', 'MediaCacheProvider', 'MediaCardGrid', 'MediaThumbnail',
+    'FeedAction', 'FeedCard', 'FeedCover', 'FeedFilterRail', 'FeedLayout', 'FeedStream', 'HighlightTerms', 'MediaCacheProvider', 'MediaCardGrid', 'MediaThumbnail',
     'QuickFilterStrip', 'SourceAvatar', 'VisualEntityCard', 'distinctSummary', 'formatSpec', 'isCoverSize', 'settleQuickFilters',
   ])
 })
