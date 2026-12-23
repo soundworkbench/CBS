@@ -377,11 +377,12 @@ export function DraftReviewQueue({
                     <button
                       type="button"
                       className="ont-row-button"
+                      title={`${row.title} (${row.snippet_key})`}
                       aria-pressed={drawerMode === 'inspect' && selectedDraft?.id === row.id}
                       onClick={() => openInspect(row)}
                     >
                       <strong>{row.title}</strong>
-                      <span className="ont-mono">{row.snippet_key}</span>
+                      <span className="ont-mono" title={row.snippet_key}>{row.snippet_key}</span>
                     </button>
                   ),
                 },
@@ -397,7 +398,7 @@ export function DraftReviewQueue({
                 {
                   key: 'domain_id',
                   header: words.scopeDomain,
-                  cell: row => <Badge variant="outline">{row.domain_id}</Badge>,
+                  cell: row => <span className="ont-compact-cell">{row.domain_id}</span>,
                 },
                 {
                   key: 'created_by',

@@ -2,7 +2,7 @@ import React, { useEffect, useReducer, useRef, useState } from 'react';
 import {
   WorkbenchPageShell, WorkbenchPageHeader, WorkbenchTabs, WorkbenchLoading,
   WorkbenchStatGrid, WorkbenchStatCard, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchPagination,
-  WorkbenchFormCard, WorkbenchDataCard, Label, Select, Button, buttonVariants, Badge, Checkbox,
+  WorkbenchFormCard, WorkbenchDataCard, Label, Select, Button, buttonVariants, Checkbox,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Inbox, ClipboardCheck, UserRoundCheck, CircleCheck, RefreshCw, X } from 'lucide-react';
 import organization from '../../../../org/default/organization.json';
@@ -349,6 +349,7 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
         onCheckedChange={value => checkRows(value === true ? [...selection, row] : selection.filter(item => item !== row))} /> },
     { key: 'candidates', header: words.candidates, hideable: false, cell: row =>
       <button className="ont-row-button" type="button" disabled={sending} aria-pressed={selectedRow?.id === row.id}
+        title={`${candidateName(row.candidate_a_urn)} / ${candidateName(row.candidate_b_urn)}`}
         onClick={event => { opener.current = event.currentTarget; select(row); }}><strong>{candidateName(row.candidate_a_urn)} ↔ {candidateName(row.candidate_b_urn)}</strong>
         <span>{formatEntityType(row.entity_type, inChinese)} · {formatConflictKind(row.conflict_kind, inChinese)}</span></button> },
     { key: 'probability', header: words.probability, cell: row => Math.round(row.match_probability * 1000) / 10 + '%' },
@@ -430,11 +431,11 @@ function WorkbenchContent({ api, initialTab = 'entities', entityId, navigateEnti
             rowKey={row => row.id} selected={row => selectedUrn?.id === row.id}
             empty={words.noIdentities} pagination={pager} columns={[
               { key: 'urn', header: words.logicalUrn, cell: row =>
-                <button className="ont-row-button" type="button" aria-pressed={selectedUrn?.id === row.id}
+                <button className="ont-row-button" type="button" title={row.urn} aria-pressed={selectedUrn?.id === row.id}
                   onClick={event => { opener.current = event.currentTarget; setSelectedUrn(row); }}><strong>{row.urn}</strong></button> },
               { key: 'source', header: words.source, cell: row => <span className="whitespace-nowrap">{formatSource(row.source_system, inChinese)}</span> },
               { key: 'identity', header: words.identity, cell: row =>
-                <Badge variant="outline">{row.is_primary ? words.primary : words.alias}</Badge> },
+                <span className="ont-compact-cell">{row.is_primary ? words.primary : words.alias}</span> },
             ]} />}
           {tab === 'audit' && Array.isArray(audit?.data?.items) && <AuditRows items={audit.data.items} zh={inChinese} pagination={pager} />}
         </section>

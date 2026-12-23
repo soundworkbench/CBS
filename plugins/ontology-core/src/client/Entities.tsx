@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import {
-  Badge, Button, Checkbox, Input, Label, Select, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger,
+  Button, Checkbox, Input, Label, Select, StatusPill, Tabs, TabsContent, TabsList, TabsTrigger,
   WorkbenchDataCard, WorkbenchDataTable, WorkbenchFacetFilterBar, WorkbenchHoverCard, WorkbenchLoading,
   WorkbenchPageTabs, WorkbenchPagination, WorkbenchStatCard, WorkbenchStatGrid,
   type WorkbenchColumn,
@@ -223,7 +223,7 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
             disabled={!!preview}
             align="start"
             trigger={
-              <button type="button" aria-haspopup="dialog" data-entity={row.entity_id} className="ont-row-button">
+              <button type="button" aria-haspopup="dialog" data-entity={row.entity_id} className="ont-row-button" title={row.display_name}>
                 <strong>{row.display_name}</strong>
               </button>
             }
@@ -234,7 +234,7 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
         );
       },
     },
-    { key: 'code', header: words.code, cell: row => <code>{row.canonical_code}</code> },
+    { key: 'code', header: words.code, cell: row => <span className="ont-mono" title={row.canonical_code}>{row.canonical_code}</span> },
     { key: 'type', header: words.entityType, cell: row => formatEntityType(row.entity_type, chinese) },
     {
       key: 'owner',
@@ -448,7 +448,7 @@ export function EntityDirectory({ api, session, chinese, refresh, retry, open, q
                           {count}
                         </button>
                       ) : (
-                        <span className="ont-muted">0</span>
+                        <span className="ont-muted ont-num">0</span>
                       );
                     },
                   })),
@@ -1009,11 +1009,10 @@ export function EntityPanorama({ api, session, id, chinese, open, queue, retry, 
       <h2>{words.crosswalk}</h2>
       <WorkbenchDataTable label={words.crosswalk} rows={crosswalks} rowKey={row => row.id} pagination={null}
         empty={words.noIdentities} columns={[
-          { key: 'urn', header: words.logicalUrn, cell: row => row.urn },
+          { key: 'urn', header: words.logicalUrn, cell: row => <span className="ont-mono" title={row.urn}>{row.urn}</span> },
           { key: 'source', header: words.source, cell: row => <span className="whitespace-nowrap">{formatSource(row.source_system, chinese)}</span> },
-          { key: 'native', header: words.nativeId, cell: row => row.native_id },
-          { key: 'primary', header: words.identity, cell: row => <Badge variant={row.is_primary ? 'default' : 'outline'}>
-            {row.is_primary ? words.primary : words.alias}</Badge> },
+          { key: 'native', header: words.nativeId, cell: row => <span className="ont-mono" title={row.native_id}>{row.native_id}</span> },
+          { key: 'primary', header: words.identity, cell: row => <span className="ont-compact-cell">{row.is_primary ? words.primary : words.alias}</span> },
         ]} />
     </section>;
   const relations = <>
