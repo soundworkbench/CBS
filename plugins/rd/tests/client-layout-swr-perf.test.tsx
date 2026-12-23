@@ -281,7 +281,7 @@ describe('Track 2 Regression: Unified Outer Page Padding, Single-Row Headers & U
     expect(gtm.container.querySelector('[data-gtm-hub-root="true"]')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: '上市增长' })).toBeTruthy();
     const gtmTabs = gtm.container.querySelectorAll('[role="tablist"] [role="tab"]');
-    expect(gtmTabs.length).toBe(6);
+    expect(gtmTabs.length).toBe(4);
     for (const tab of Array.from(gtmTabs)) {
       expect(tab.querySelector('svg')).toBeNull();
     }

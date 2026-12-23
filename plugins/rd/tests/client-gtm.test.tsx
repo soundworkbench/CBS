@@ -329,7 +329,7 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     for (const filter of filters) expect(filter.style.width).not.toBe('100%');
     const tabs = Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'));
     const labels = tabs.map((tab) => tab.textContent!.trim());
-    expect(labels).toEqual(['产品表现', '盈利分析', '上市计划', '卖点与竞争', '销售工具包', '样板与复盘']);
+    expect(labels).toEqual(['产品表现', '盈利分析', '上市计划', '样板与复盘']);
     for (const label of labels) expect(Array.from(label).length, label).toBeLessThanOrEqual(5);
     expect(tabs[2].getAttribute('aria-selected')).toBe('true');
     expect(container.querySelector<HTMLElement>('[data-gtm-hub-root]')?.style.display).toBe('flex');
@@ -343,6 +343,8 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     await act(async () => {
       root.render(<GtmHubView api={api} activeSubTab="gtm-value-prop" />);
     });
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(container.querySelectorAll('[role="tab"]')[2]?.getAttribute('aria-selected')).toBe('true');
     expect(container.querySelector('[data-gtm-panel="gtm-value-prop"]')).toBeTruthy();
     expect(container.textContent).toContain('$APPEALS 8 维评分对比');
     expect(container.textContent).toContain('128 通道高精度 MEMS 阵列');
@@ -354,6 +356,8 @@ describe('GTM Hub Client — GtmHubView & 4 Sub-Panels (JSDOM)', () => {
     await act(async () => {
       root.render(<GtmHubView api={api} activeSubTab="gtm-sales-kit" />);
     });
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4);
+    expect(container.querySelectorAll('[role="tab"]')[2]?.getAttribute('aria-selected')).toBe('true');
     expect(container.querySelector('[data-gtm-panel="gtm-sales-kit"]')).toBeTruthy();
     expect(container.querySelector('[data-gtm-internal-faq-badge="true"]')?.textContent).toContain(
       '严禁外发客户',

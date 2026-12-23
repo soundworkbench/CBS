@@ -13,7 +13,14 @@ import type { PlmDrawerPayload } from '../src/client/plm/PlmDetailContent';
 import { PlmView } from '../src/client/plm/PlmView';
 import { computeWorkbenchCapabilities } from '../src/shared/access-control/types';
 import { parsePartDetailHash, partDetailHash, type PartSelectorApi } from '../src/client/part-selector/partSelectorApi';
-import { PART_DETAIL_TABS, type CompanyPart, type ExternalPart, type PartDetail, type PartSearchResult } from '../src/shared/part-selector';
+import {
+  PART_DETAIL_TABS,
+  resolvePartDetailTab,
+  type CompanyPart,
+  type ExternalPart,
+  type PartDetail,
+  type PartSearchResult,
+} from '../src/shared/part-selector';
 
 const PARAMETERS = [
   { key: 'capacitance_f', label: '标称容值', value: '10 µF' },
@@ -230,14 +237,29 @@ describe('part detail and external import', () => {
     expect(screen.getByText(SAP_PART.description)).toBeTruthy();
   });
 
-  it('renders the five approved tabs, finds only the selected parameters and copies the share hash', async () => {
+  it('renders the four approved tabs, shows both specs and documents in 规格资料, finds selected parameters and copies the share hash', async () => {
     const api = client();
+    vi.mocked(api.detail).mockResolvedValueOnce({
+      ...DETAIL,
+      files: [{ id: 'f1', name: 'cap.pdf', category: 'datasheet', version: 'A', media: 'pdf' }],
+      datasheetFileId: 'f1',
+    });
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     try {
       render(<PartDetailPage api={api} sapCode={COMPANY.sapCode} />);
       expect(await screen.findByRole('heading', { name: '工程决策卡' })).toBeTruthy();
-      expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(PART_DETAIL_TABS);
+      const tabLabels = screen.getAllByRole('tab').map((tab) => tab.textContent);
+      expect(tabLabels).toEqual(['规格资料', '整机引用', '二供与变更', '质量合规']);
+      expect(tabLabels).toEqual([...PART_DETAIL_TABS]);
+      for (const label of tabLabels) expect(Array.from(label ?? '').length).toBeLessThanOrEqual(5);
+
+      const specsSection = screen.getByRole('region', { name: '参数规格' });
+      const docsSection = screen.getByRole('region', { name: '规格书图档' });
+      expect(within(specsSection).getByText('标称容值')).toBeTruthy();
+      expect(within(docsSection).getByText('cap.pdf')).toBeTruthy();
+      expect(within(docsSection).getByRole('button', { name: '预览' })).toBeTruthy();
+
       for (const { label } of PARAMETERS.slice(0, 6)) fireEvent.click(screen.getByRole('checkbox', { name: label }));
       expect((screen.getByRole('checkbox', { name: '资质等级' }) as HTMLInputElement).disabled).toBe(true);
       fireEvent.click(screen.getByRole('button', { name: '找库内同参数替代料' }));
@@ -257,6 +279,26 @@ describe('part detail and external import', () => {
     } finally {
       Reflect.deleteProperty(navigator, 'clipboard');
     }
+  });
+
+  it('maps legacy part detail tab aliases smoothly to 规格资料 and focuses the target section', async () => {
+    expect(resolvePartDetailTab('参数规格')).toEqual({ tabIndex: 0, section: 'specs' });
+    expect(resolvePartDetailTab('specs')).toEqual({ tabIndex: 0, section: 'specs' });
+    expect(resolvePartDetailTab('规格书图档')).toEqual({ tabIndex: 0, section: 'docs' });
+    expect(resolvePartDetailTab('docs')).toEqual({ tabIndex: 0, section: 'docs' });
+    expect(resolvePartDetailTab(4)).toEqual({ tabIndex: 3 });
+
+    const api = client();
+    vi.mocked(api.detail).mockResolvedValueOnce({
+      ...DETAIL,
+      files: [{ id: 'f1', name: 'cap.pdf', category: 'datasheet', version: 'A', media: 'pdf' }],
+      datasheetFileId: 'f1',
+    });
+    render(<PartDetailPage api={api} sapCode={COMPANY.sapCode} initialTab="docs" />);
+    const docsSection = await screen.findByRole('region', { name: '规格书图档' });
+    expect(screen.getAllByRole('tab')[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(docsSection);
+    expect(within(docsSection).getByText('cap.pdf')).toBeTruthy();
   });
 
   it.each(['rd_engineer', 'rd_viewer'])('honors the %s role when offering engineering and vault maintenance', async (role) => {

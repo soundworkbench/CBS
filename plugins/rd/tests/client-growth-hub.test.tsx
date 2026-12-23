@@ -339,8 +339,8 @@ function makeMockGrowthApi() {
   return api;
 }
 
-describe('Track 3A Growth Hub (6 Tabs + Scope + Non-Additive Lead + Sandbox + Idempotent Closed Loop + RBAC)', () => {
-  it('renders 6 tabs in exact order, product scope chip, return button, and clear-to-portfolio action', async () => {
+describe('Track 3A Growth Hub (4 Primary Tabs + Launch Sub-Switcher + Scope + Non-Additive Lead + Sandbox + Idempotent Closed Loop + RBAC)', () => {
+  it('renders 4 primary tabs in exact order, product scope chip, return button, clear-to-portfolio action, and launch sub-switcher', async () => {
     const api = makeMockGrowthApi();
     const onBack = vi.fn();
     const onNavigatePath = vi.fn();
@@ -366,10 +366,11 @@ describe('Track 3A Growth Hub (6 Tabs + Scope + Non-Additive Lead + Sandbox + Id
       '产品表现',
       '盈利分析',
       '上市计划',
-      '卖点与竞争',
-      '销售工具包',
       '样板与复盘',
     ]);
+    for (const tab of tabs) {
+      expect(Array.from(tab.textContent!.trim()).length).toBeLessThanOrEqual(5);
+    }
 
     expect(container.querySelector('[data-growth-scope-chip="true"]')?.textContent).toContain(
       '当前产品范围：声学测试仪 Pro',
@@ -390,24 +391,75 @@ describe('Track 3A Growth Hub (6 Tabs + Scope + Non-Additive Lead + Sandbox + Id
     expect(container.querySelector('[data-growth-scope-chip="true"]')).toBeNull();
     expect(api.listPostLaunchReviews).toHaveBeenLastCalledWith({});
 
-    // Switch through remaining tabs
+    // Switch through launch tab and its lightweight segmented sub-switcher
     await act(async () => {
       fireEvent.click(tabs[2]!);
     });
     expect(container.querySelector('[data-gtm-panel="gtm-launch"]')).toBeTruthy();
+    const subBtns = Array.from(
+      container.querySelectorAll<HTMLButtonElement>('[data-growth-launch-subtabs="true"] button'),
+    );
+    expect(subBtns.map((b) => b.textContent?.trim())).toEqual([
+      '上市排期',
+      '卖点与竞争',
+      '销售工具包',
+    ]);
+    for (const btn of subBtns) {
+      expect(Array.from(btn.textContent!.trim()).length).toBeLessThanOrEqual(5);
+    }
     await act(async () => {
-      fireEvent.click(tabs[3]!);
+      fireEvent.click(subBtns[1]!);
     });
     expect(container.querySelector('[data-gtm-panel="gtm-value-prop"]')).toBeTruthy();
     await act(async () => {
-      fireEvent.click(tabs[4]!);
+      fireEvent.click(subBtns[2]!);
     });
     expect(container.querySelector('[data-gtm-panel="gtm-sales-kit"]')).toBeTruthy();
     await act(async () => {
-      fireEvent.click(tabs[5]!);
+      fireEvent.click(tabs[3]!);
     });
     expect(container.querySelector('[data-gtm-panel="gtm-first-orders"]')).toBeTruthy();
     expect(container.querySelector('[data-plr-section="true"]')).toBeTruthy();
+  });
+
+  it('activates 上市计划 top tab and lands directly on target sub-panel for gtm-value-prop / gtm-sales-kit deep links', async () => {
+    const api = makeMockGrowthApi();
+
+    await act(async () => {
+      root.render(
+        <GtmHubView
+          api={api}
+          activeSubTab="gtm-value-prop"
+          canViewBusinessFinancials
+          canWrite
+        />,
+      );
+    });
+    let topTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(topTabs).toHaveLength(4);
+    expect(topTabs[2]!.getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('[data-gtm-panel="gtm-value-prop"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-growth-sub-btn="value-prop"]')?.getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    await act(async () => {
+      root.render(
+        <GtmHubView
+          api={api}
+          activeSubTab="gtm-sales-kit"
+          canViewBusinessFinancials
+          canWrite
+        />,
+      );
+    });
+    topTabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(topTabs).toHaveLength(4);
+    expect(topTabs[2]!.getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('[data-gtm-panel="gtm-sales-kit"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-growth-sub-btn="sales-kit"]')?.getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 
   it('renders NULL 90d actuals as 未接入 (never 0), separate non-additive lead attribution, and idempotent gap->req->task->reopen loop', async () => {
@@ -564,9 +616,9 @@ describe('Track 3A Growth Hub (6 Tabs + Scope + Non-Additive Lead + Sandbox + Id
     expect(api.listCommercialSimulations).not.toHaveBeenCalled();
     expect(api.listPostLaunchReviews).not.toHaveBeenCalled();
 
-    // 3. Switch to Tab 6 (样板与复盘) for engineer — First Orders loads, PLR stays locked with ZERO financial API calls
+    // 3. Switch to Tab 4 (样板与复盘) for engineer — First Orders loads, PLR stays locked with ZERO financial API calls
     await act(async () => {
-      fireEvent.click(tabs[5]!);
+      fireEvent.click(tabs[3]!);
     });
     expect(container.querySelector('[data-gtm-panel="gtm-first-orders"]')).toBeTruthy();
     expect(container.querySelector('[data-plr-financials-locked="true"]')).toBeTruthy();

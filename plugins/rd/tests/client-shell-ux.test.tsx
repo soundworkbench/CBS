@@ -843,17 +843,25 @@ describe('研发工作台搜索与导航', () => {
         expect(host.querySelector('[data-gtm-hub-root="true"]')).not.toBeNull();
       });
 
+      const topTabs = [...host.querySelectorAll<HTMLButtonElement>('[data-gtm-hub-root="true"] [role="tab"]')];
+      expect(topTabs.map((el) => el.textContent?.trim())).toEqual([
+        '产品表现',
+        '盈利分析',
+        '上市计划',
+        '样板与复盘',
+      ]);
+
       const sequence = [
-        { key: 'launch', label: '上市计划' },
-        { key: 'value-prop', label: '卖点与竞争' },
-        { key: 'sales-kit', label: '销售工具包' },
-        { key: 'first-orders', label: '样板与复盘' },
-        { key: 'performance', label: '产品表现' },
-        { key: 'profitability', label: '盈利分析' },
+        { key: 'launch', label: '上市计划', selector: '[data-gtm-hub-root="true"] [role="tab"]' },
+        { key: 'value-prop', label: '卖点与竞争', selector: '[data-growth-launch-subtabs="true"] button' },
+        { key: 'sales-kit', label: '销售工具包', selector: '[data-growth-launch-subtabs="true"] button' },
+        { key: 'first-orders', label: '样板与复盘', selector: '[data-gtm-hub-root="true"] [role="tab"]' },
+        { key: 'performance', label: '产品表现', selector: '[data-gtm-hub-root="true"] [role="tab"]' },
+        { key: 'profitability', label: '盈利分析', selector: '[data-gtm-hub-root="true"] [role="tab"]' },
       ] as const;
 
       for (const step of sequence) {
-        const tabBtn = [...host.querySelectorAll<HTMLButtonElement>('[data-gtm-hub-root="true"] [role="tab"]')]
+        const tabBtn = [...host.querySelectorAll<HTMLButtonElement>(step.selector)]
           .find((el) => el.textContent?.includes(step.label))!;
         expect(tabBtn, `tab ${step.label} should exist`).toBeTruthy();
         await act(async () => {
