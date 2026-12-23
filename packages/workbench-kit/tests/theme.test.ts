@@ -171,8 +171,9 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(patternsCss).toMatch(/\.sw-tabs\s*\{[^}]*display:\s*flex;[^}]*width:\s*100%;[^}]*height:\s*auto;[^}]*padding:\s*0;[^}]*gap:\s*18px;[^}]*border-radius:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;[^}]*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
   expect(patternsCss).toMatch(/\.sw-tabs > button\[role="tab"\]\s*\{[^}]*padding:\s*7px 2px 9px;[^}]*border-radius:\s*0;/s)
   expect(patternsCss).toMatch(/\.sw-tabs > button\[role="tab"\]\[aria-selected="true"\]\s*\{[^}]*background:\s*transparent;\s*box-shadow:\s*none;\s*color:\s*var\(--sw-text\);\s*font-weight:\s*600;/s)
-  expect(patternsCss).toMatch(/\.sw-tabs > button\[role="tab"\]\[aria-selected="true"\]::after\s*\{[^}]*bottom:\s*-1px;[^}]*height:\s*2px;[^}]*background:\s*var\(--primary,\s*var\(--sw-accent\)\);/s)
+  expect(patternsCss).toMatch(/\.sw-tabs > button\[role="tab"\]\[aria-selected="true"\]::after\s*\{[^}]*bottom:\s*0;[^}]*height:\s*2px;[^}]*background:\s*var\(--primary,\s*var\(--sw-accent\)\);/s)
   expect(patternsCss).toMatch(/\.sw-view-mode-toggle\s*\{[^}]*background:\s*var\(--sw-track,\s*var\(--sw-hover\)\);[^}]*box-shadow:\s*none;/s)
+  expect(patternsCss).toMatch(/\.sw-view-mode-btn\[data-active="true"\]\s*\{[^}]*box-shadow:\s*none;/s)
   expect(patternsCss).not.toContain('inset 0 1px 2px')
 
   // 3. controls.css: flat controls, preserved input borders, borderless secondary badge
@@ -190,7 +191,8 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(contentCss).toMatch(/\.sw-stat-grid\s*\{[^}]*gap:\s*0;[^}]*padding-bottom:\s*12px;[^}]*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
   expect(contentCss).toMatch(/\.sw-stat-grid > \.sw-stat-card\s*\{[^}]*border:\s*0;\s*border-radius:\s*0;\s*box-shadow:\s*none;\s*background:\s*transparent;[^}]*padding:\s*8px 16px;/s)
   expect(primitivesCss).toMatch(/\.sw-stat-card:is\(\[data-active="true"\],\s*\[aria-pressed="true"\]\)\s*\{[^}]*box-shadow:\s*inset 0 2px 0 0 var\(--primary,\s*var\(--sw-accent\)\);/s)
-  expect(primitivesCss).toMatch(/\.sw-stat-card:is\(\[data-active="true"\],\s*\[aria-pressed="true"\]\)::after\s*\{[^}]*content:\s*"✓";/s)
+  expect(primitivesCss).toMatch(/\.sw-stat-card\[data-interactive="true"\]\s+\[data-slot="card-header"\]\s*\{[^}]*padding-inline-end:\s*20px;/s)
+  expect(primitivesCss).toMatch(/\.sw-stat-card:is\(\[data-active="true"\],\s*\[aria-pressed="true"\]\)::after\s*\{[^}]*content:\s*"✓";[^}]*top:\s*8px;[^}]*right:\s*12px;[^}]*bottom:\s*auto;/s)
   expect(primitivesCss).toMatch(/\.sw-trend-chart-tooltip\s*\{[^}]*box-shadow:\s*var\(--sw-shadow-md\);/s)
   expect(primitivesCss).toMatch(/\.sw-trend-chart-empty\s*\{[^}]*border:\s*0;/s)
 
@@ -199,4 +201,19 @@ it('enforces CBS 2.0 L0-L3 surface denoising tokens, underline tabs, frameless t
   expect(interactionCss).toMatch(/\[data-slot="alert"\]\[data-variant="destructive"\]\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--sw-danger\) 9%, transparent\);/s)
   expect(interactionCss).toMatch(/\[data-slot="popover-content"\]\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*var\(--sw-shadow-md,\s*var\(--sw-shadow-sm\)\);/s)
   expect(interactionCss).toMatch(/\.sw-modal\s*\{[^}]*border:\s*1px solid var\(--sw-border\);/s)
+
+  // 6. composites.css & collection-view.css: frameless data-card with >=12px toolbar padding, borderless status pills, flat cards/chips/facets
+  const compositesCss = styles.find(style => style.file === 'composites.css')!.css
+  const collectionCss = styles.find(style => style.file === 'collection-view.css')!.css
+  expect(compositesCss).toMatch(/&\s*\.sw-data-card\s*\{[^}]*border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/&\s*:is\(\.sw-data-card-header,\s*\.sw-data-card-toolbar\)\s*\{[^}]*padding:\s*var\(--sw-card-toolbar-pad-y,\s*12px\)\s+12px;[^}]*border-bottom:\s*1px solid var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\s*\{[^}]*border:\s*1px solid transparent;/s)
+  expect(compositesCss).toMatch(/&\s*\.sw-status-pill\[data-tone="warn"\]\s*\{[^}]*color:\s*color-mix\(in srgb,\s*var\(--sw-pill-color\)\s+54%,\s*var\(--sw-text\)\);/s)
+  expect(compositesCss).toMatch(/\.sw-visual-diff-mode-btn\[data-active="true"\]\s*\{[^}]*color:\s*var\(--sw-accent\);[^}]*box-shadow:\s*none;/s)
+  expect(compositesCss).toMatch(/\.sw-fallback-card\s*\{[^}]*box-shadow:\s*none;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-card\s*\{[^}]*border:\s*1px solid var\(--sw-border\);[^}]*box-shadow:\s*none;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-card\[data-selected="true"\]\s*\{[^}]*border-color:\s*var\(--sw-accent\);[^}]*box-shadow:\s*inset 0 0 0 1px var\(--sw-accent\);/s)
+  expect(collectionCss).toMatch(/\.sw-rc-view-strip button\[aria-pressed="true"\]\s*\{[^}]*box-shadow:\s*inset 0 -2px var\(--sw-accent\);\s*background:\s*transparent;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-quick-filters\s*\{[^}]*padding-block:\s*2px;/s)
+  expect(collectionCss).toMatch(/\.sw-rc-tree-qf-chip:focus-visible\s*\{[^}]*outline-offset:\s*-2px;/s)
 })
