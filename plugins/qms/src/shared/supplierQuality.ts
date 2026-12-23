@@ -1,3 +1,5 @@
+import type { QmsScorecardRules } from './runtimeSettings';
+
 export const QMS_SUPPLIER_GRADES = ['A', 'B', 'C', 'D', 'insufficient_sample'] as const;
 export const QMS_FREEZE_TARGETS = ['watch', 'restricted', 'frozen'] as const;
 export const QMS_SUPPLIER_RISKS = ['normal', ...QMS_FREEZE_TARGETS] as const;
@@ -23,7 +25,11 @@ export interface QmsSupplierScorecard {
   grade: typeof QMS_SUPPLIER_GRADES[number];
   trustLevel: 'certified_rule' | 'empirical_estimate';
   plmRiskLevel: typeof QMS_SUPPLIER_RISKS[number];
-  snapshotJson: { start: string; end: string; overdueOpen: number; supplierCodeConflict: boolean };
+  snapshotJson: {
+    start: string; end: string; overdueOpen: number; supplierCodeConflict: boolean;
+    // Absent on cards computed before the rules became configurable.
+    configVersion?: number; rules?: QmsScorecardRules;
+  };
   computedBy: string;
   computedAt: string;
   rowVersion: number;

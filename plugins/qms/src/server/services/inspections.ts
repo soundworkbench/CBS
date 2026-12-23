@@ -1,10 +1,11 @@
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  QMS_INSPECTION_VERDICTS, QMS_PRODUCT_LINES, type QmsInspectionRecord, type QmsMeasurement, type QmsSipTemplate,
+  QMS_INSPECTION_VERDICTS, type QmsInspectionRecord, type QmsMeasurement, type QmsSipTemplate,
 } from '../../shared/inspection';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { readQmsLineCatalog } from '../platform-settings';
 import { insertTimestamps } from '../timestamps';
 import type { PlmBridge } from '../plm-bridge';
 import { createInspectionNcr } from '../qms-service';
@@ -12,7 +13,7 @@ import { issueDecisionProof } from './decisionProof';
 import { audit, checkVersion, code, invalid, listRecords, newCode, parse, positiveId, record, text, type Params } from './inspectionDb';
 import { activeSip, enforceExMode, itemName, mode, partCode, requiresExProof, safetyProfile, stage } from './sip';
 
-const productLine = z.enum(QMS_PRODUCT_LINES);
+const productLine = code(128);
 const verdictSchema = z.enum(QMS_INSPECTION_VERDICTS);
 const measurement = z.object({
   name: itemName, spec: text(250).default(''), actual: z.union([z.number().finite(), text(200).pipe(z.string().min(1))]),
@@ -20,7 +21,7 @@ const measurement = z.object({
 });
 const inspection = z.object({
   inspectionCode: code().optional(), partCode, stage, lotNo: code(100), sipId: positiveId.nullish(),
-  partName: text(200).default(''), supplierName: text(200).default(''), productLine: productLine.default('other'),
+  partName: text(200).default(''), supplierName: text(200).default(''), productLine: productLine.optional(),
   sampleQty: z.number().int().positive().max(10_000_000), defectQty: z.number().int().nonnegative().default(0),
   defectCategory: text(120).default(''), exProof: z.boolean().default(false), ruleMode: mode.optional(),
   verdict: verdictSchema.optional(), measurementsJson: z.array(measurement).max(100).default([]),
@@ -57,7 +58,26 @@ function judge(input: z.output<typeof inspection>, sip?: QmsSipTemplate) {
   return { measurements, allAutomatic, defectQty, verdict };
 }
 
-export function listInspections(db: Database, query: Params) {
+// Lines that were disabled or removed stay searchable while inspections still refer to them.
+async function checkLineFilter(db: Database, value: unknown) {
+  if (value === undefined || value === '') return;
+  const line = parse(productLine, value);
+  if ((await readQmsLineCatalog(db)).lines.some(item => item.code === line)) return;
+  const [used] = await execSql(db, 'SELECT 1 FROM qms_inspections WHERE product_line=$1 LIMIT 1', [line]);
+  if (!used) invalid('产线不存在');
+}
+
+// Databases created before the shared catalog still restrict this column to the six built-in lines.
+function rethrowLineConstraint(error: unknown): never {
+  const { constraint, parent } = error as { constraint?: string; parent?: { constraint?: string } };
+  if ((constraint ?? parent?.constraint) === 'qms_inspections_product_line_check') {
+    throw new QmsAccessError('PRODUCT_LINE_RESTRICTED', 409, '当前数据库仍仅允许内置产线，请联系系统管理员解除限制后再登记该产线');
+  }
+  throw error;
+}
+
+export async function listInspections(db: Database, query: Params) {
+  await checkLineFilter(db, query.productLine);
   return listRecords<QmsInspectionRecord>(db, 'qms_inspections', query, {
     partCode, stage, lotNo: code(100), sipId: positiveId, verdict: verdictSchema, productLine, inspectionCode: code(),
     exProof: z.union([z.boolean(), z.enum(['true', 'false']).transform(v => v === 'true')]),
@@ -74,6 +94,11 @@ export async function getInspection(db: Database, query: Params, tx?: unknown, l
 
 export async function createInspection(db: Database, actor: TrustedQmsActor, raw: Params, bridge?: PlmBridge) {
   const input = parse(inspection, raw);
+  const catalog = await readQmsLineCatalog(db);
+  // An omitted line means unclassified and is always accepted.
+  if (input.productLine !== undefined && !catalog.lines.some(item => item.code === input.productLine)) {
+    invalid('产线不存在或已停用');
+  }
   const plmEx = await safetyProfile(bridge, input.partCode);
   return withQmsTransaction(db, async tx => {
     const sip = input.sipId ? await activeSip(db, input.sipId, input.partCode, input.stage, tx) : undefined;
@@ -90,8 +115,8 @@ export async function createInspection(db: Database, actor: TrustedQmsActor, raw
        defect_category,measurements_json,verdict,rule_mode,ex_proof,inspector_name,inspected_at${timestamps.columns})
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,NOW()${timestamps.values}) RETURNING *`,
     [inspectionCode, input.stage, input.sipId ?? null, input.partCode, input.partName, input.lotNo, input.supplierName,
-      input.productLine, input.sampleQty, defectQty, input.defectCategory, JSON.stringify(measurements), verdict,
-      ruleMode, exProof, actor.displayName], tx);
+      input.productLine ?? 'other', input.sampleQty, defectQty, input.defectCategory, JSON.stringify(measurements), verdict,
+      ruleMode, exProof, actor.displayName], tx).catch(rethrowLineConstraint);
     const proof = await issueDecisionProof(db, tx, actor, {
       decisionType: 'inspection_release', subjectType: 'qms_inspections', subjectId: Number(created.id), subjectCode: inspectionCode,
       trustLevel: exProof || allAutomatic ? 'constitutional_proven' : 'certified_rule',
@@ -102,7 +127,7 @@ export async function createInspection(db: Database, actor: TrustedQmsActor, raw
         sip: sip ? { id: sip.id, rowVersion: sip.rowVersion, itemsJson: sip.itemsJson, aqlLevel: sip.aqlLevel } : null,
       },
       checksJson: { plmEx, allAutomatic, failedItems: measurements.filter(m => !m.pass).map(m => m.name), verdict },
-    });
+    }, { 'platform/product_lines': catalog.configVersion });
     const [saved] = await execSql(db, 'UPDATE qms_inspections SET proof_id=$2,proof_code=$3 WHERE id=$1 RETURNING *',
       [created.id, proof.id, proof.proofCode], tx);
     const item = record<QmsInspectionRecord>(saved);

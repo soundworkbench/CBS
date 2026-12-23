@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { QmsPaginatedResult } from '../../shared/types';
 import { appendQmsAuditLog, QmsAccessError, redactPiiText, type TrustedQmsActor } from '../access-control';
 import { execSql } from '../db';
+import { readInspectionRules } from '../platform-settings';
 
 export type Params = Record<string, unknown>;
 export const positiveId = z.union([z.number(), z.string().regex(/^[1-9]\d*$/).transform(Number)])
@@ -89,7 +90,10 @@ export async function listRecords<T>(
   }
   if (table === 'qms_controlled_docs') {
     const due = parse(z.union([z.boolean(), z.enum(['true', 'false'])]), query.dueReviewOnly ?? false);
-    if (due === true || due === 'true') conditions.push("status='effective' AND next_review_at <= NOW() + INTERVAL '30 days'");
+    if (due === true || due === 'true') {
+      values.push((await readInspectionRules(db)).value.docReviewAlertDays);
+      conditions.push(`status='effective' AND next_review_at <= NOW() + $${values.length}::int * INTERVAL '1 day'`);
+    }
   }
   const source = table + (conditions.length ? ' WHERE ' + conditions.join(' AND ') : '');
   const [count] = await execSql(db, 'SELECT COUNT(*) AS total FROM ' + source, values);

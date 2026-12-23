@@ -8,6 +8,7 @@ import {
 import { QMS_DOC_LEVELS, QMS_DOC_STATUSES, type QmsControlledDoc } from '../../shared/compliance';
 import { EMPTY_QMS_CAPABILITIES } from '../../shared/roles';
 import { createControlledDoc, getControlledDoc, listControlledDocs, publishControlledDoc, type DocumentRow } from '../api';
+import { useQmsRuntimeSettings } from '../useQmsRuntimeSettings';
 import type { QmsPageProps } from './DashboardPage';
 import {
   levelLabels, numeric, options, pageSize, ReadState,
@@ -47,8 +48,8 @@ function baseline(doc: DocumentRow) {
   return doc.plmFileId && doc.plmDocRev ? doc.plmFileId + ' · ' + doc.plmDocRev : '—';
 }
 
-function DraftForm({ source, busy, submit }: {
-  source?: QmsControlledDoc; busy: boolean; submit(body: Parameters<typeof createControlledDoc>[0]): void;
+function DraftForm({ source, busy, cycleDays, submit }: {
+  source?: QmsControlledDoc; busy: boolean; cycleDays: number; submit(body: Parameters<typeof createControlledDoc>[0]): void;
 }) {
   const [docLevel, setLevel] = useState<QmsControlledDoc['docLevel']>(source?.docLevel ?? 'procedure');
   const [file, setFile] = useState(source?.plmFileId ?? '');
@@ -75,7 +76,7 @@ function DraftForm({ source, busy, submit }: {
         <Select<typeof docLevel> label="文件层级" options={options(QMS_DOC_LEVELS, levelLabels)} value={docLevel} onValueChange={setLevel} />
       </div>
       <label className="qms-field">复审周期（天）<Input name="cycle" type="number" required min={1} max={36500}
-        defaultValue={source?.reviewCycleDays ?? 365} /></label>
+        defaultValue={source?.reviewCycleDays ?? cycleDays} /></label>
     </div>
     <div className="qms-form-row-2">
       <label className="qms-field">PLM 图档编号<Input maxLength={128} value={file} onChange={e => setFile(e.target.value)} /></label>
@@ -125,6 +126,7 @@ function DocumentDetail({ id, admin, edit, open, publish, busy }: {
 }
 
 export function DocumentsPage({ capabilities = EMPTY_QMS_CAPABILITIES }: QmsPageProps) {
+  const { inspectionRules: { docReviewAlertDays, defaultDocReviewCycleDays } } = useQmsRuntimeSettings();
   const [tab, setTab] = useState<typeof tabs[number]['key']>('library');
   const [page, setPage] = useState(1);
   const [keyword, setKeyword] = useState('');
@@ -226,8 +228,8 @@ export function DocumentsPage({ capabilities = EMPTY_QMS_CAPABILITIES }: QmsPage
       }}
       contextBar={due ? (
         <div className="qms-inline-row" role="note">
-          <StatusPill tone="info">已锁定生效状态（30 天内待复审）</StatusPill>
-          <span className="qms-muted-text">已超期或未来 30 天内需复审的受控生效文件，关键词与层级筛选保持同步。</span>
+          <StatusPill tone="info">已锁定生效状态（{docReviewAlertDays} 天内待复审）</StatusPill>
+          <span className="qms-muted-text">已超期或未来 {docReviewAlertDays} 天内需复审的受控生效文件，关键词与层级筛选保持同步。</span>
         </div>
       ) : undefined}
       activeId={target && 'id' in target ? String(target.id) : null}
@@ -252,7 +254,7 @@ export function DocumentsPage({ capabilities = EMPTY_QMS_CAPABILITIES }: QmsPage
         edit={edit} open={setTarget} busy={busy} publish={(doc, triggerTraining) => save(async () => {
           const { item, training } = await publishControlledDoc({ id: doc.id, rowVersion: doc.rowVersion, triggerTraining });
           finish(`${item.docCode} · ${item.revision} 已生效` + (training ? `，已派发 ${training.dispatchedCount} 项培训签收` : ''));
-        })} /> : edit && <DraftForm source={target.source} busy={busy} submit={body => save(async () => {
+        })} /> : edit && <DraftForm source={target.source} busy={busy} cycleDays={defaultDocReviewCycleDays} submit={body => save(async () => {
           const { item } = await createControlledDoc(body);
           finish(`已保存草稿 ${item.docCode} · ${item.revision}`);
         })} />}

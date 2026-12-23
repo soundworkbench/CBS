@@ -558,7 +558,11 @@ export function usePlmWorkspaceState({
   // Hydrate part detail from server when opened by SAP code alone
   useEffect(() => {
     if (!activeDrawer || activeDrawer.kind !== 'part' || activeDrawer.part) return;
-    const localMatch = parts.find((p) => p.sap === activeDrawer.sap);
+    const localMatch =
+      parts.find((p) => p.sap === activeDrawer.sap) ??
+      (bomResponse?.diffSummary?.rows ?? bomResponse?.rows ?? []).find(
+        (r) => r.sap === activeDrawer.sap && r.part,
+      )?.part;
     if (localMatch) {
       setActiveDrawer((prev) =>
         prev && prev.kind === 'part' && prev.sap === localMatch.sap
@@ -570,9 +574,9 @@ export function usePlmWorkspaceState({
     let cancelled = false;
     fetchPlmPartDetail(activeDrawer.sap)
       .then((detail) => {
-        if (cancelled) return;
+        if (cancelled || !detail?.part) return;
         setActiveDrawer((prev) =>
-          prev && prev.kind === 'part' && prev.sap === detail.part.sap
+          prev && prev.kind === 'part' && prev.sap === detail?.part?.sap
             ? { ...prev, part: detail.part, whereUsed: detail.whereUsed }
             : prev,
         );
@@ -585,7 +589,7 @@ export function usePlmWorkspaceState({
     return () => {
       cancelled = true;
     };
-  }, [activeDrawer, parts, onToast]);
+  }, [activeDrawer, parts, bomResponse, onToast]);
 
   const openPartDrawer = useCallback(
     (part: PlmPart, opts?: { hasSubBom?: boolean }) => {
@@ -611,13 +615,19 @@ export function usePlmWorkspaceState({
         onOpenDrawer(null);
         return;
       }
+      const localPart =
+        parts.find((p) => p.sap === sap) ??
+        (bomResponse?.diffSummary?.rows ?? bomResponse?.rows ?? []).find(
+          (r) => r.sap === sap && r.part,
+        )?.part;
       setActiveDrawer({
         kind: 'part',
         sap,
-        hasSubBom: opts?.hasSubBom,
+        ...(localPart ? { part: localPart } : {}),
+        hasSubBom: opts?.hasSubBom ?? (localPart ? Boolean(localPart.hasBom) : undefined),
       });
     },
-    [drawerOpen, activeDrawer, onOpenDrawer],
+    [drawerOpen, activeDrawer, onOpenDrawer, parts, bomResponse],
   );
 
   const openEcnDrawer = useCallback(

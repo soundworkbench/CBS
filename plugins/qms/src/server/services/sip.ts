@@ -6,6 +6,7 @@ import {
 } from '../../shared/inspection';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { readInspectionRules } from '../platform-settings';
 import { insertTimestamps } from '../timestamps';
 import type { PlmBridge } from '../plm-bridge';
 import { audit, checkVersion, code, invalid, listRecords, newCode, parse, positiveId, record, text, type Params } from './inspectionDb';
@@ -99,17 +100,21 @@ export async function suggestInspectionMode(db: Database, query: Params, bridge?
     parse(partCode.optional(), query.partCode), parse(stage.optional(), query.stage));
   const part = parse(partCode, query.partCode ?? sip?.partCode);
   const phase = parse(stage, query.stage ?? sip?.stage);
+  const { value: rules } = await readInspectionRules(db);
+  const history = Math.max(rules.tightenWindowLots, rules.reduceConsecutivePassLots, rules.minConfidenceLots);
   // Multiple inspections of one lot must not inflate the sample count.
   const lots = await execSql(db, `SELECT lot_no, bool_or(verdict='fail') AS failed,
     bool_and(verdict='pass') AS passed, bool_or(ex_proof) AS ex
     FROM qms_inspections WHERE part_code=$1 AND stage=$2 GROUP BY lot_no
-    ORDER BY max(inspected_at) DESC, max(id) DESC LIMIT 10`, [part, phase]);
-  const recentFailCount = lots.slice(0, 5).filter(row => row.failed).length;
+    ORDER BY max(inspected_at) DESC, max(id) DESC LIMIT $3::int`, [part, phase, history]);
+  const recentFailCount = lots.slice(0, rules.tightenWindowLots).filter(row => row.failed).length;
+  const streak = lots.slice(0, rules.reduceConsecutivePassLots);
   const ex = query.exProofRequired === true || query.exProofRequired === 'true' || lots.some(row => row.ex) ||
     await requiresExProof(db, part) || await safetyProfile(bridge, part);
   return {
-    sampleSize: lots.length, recentFailCount, trustLevel: lots.length < 5 ? 'empirical_estimate' : 'certified_rule',
-    suggestedMode: recentFailCount >= 2 ? 'tightened' :
-      lots.length === 10 && lots.every(row => row.passed) && !ex ? 'reduced' : 'normal',
+    sampleSize: lots.length, recentFailCount,
+    trustLevel: lots.length < rules.minConfidenceLots ? 'empirical_estimate' : 'certified_rule',
+    suggestedMode: recentFailCount >= rules.tightenFailThreshold ? 'tightened' :
+      streak.length === rules.reduceConsecutivePassLots && streak.every(row => row.passed) && !ex ? 'reduced' : 'normal',
   };
 }
