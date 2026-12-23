@@ -6,6 +6,7 @@ import { reviewPathColumns } from '../../shared/legacy/planning-section-rows';
 import type { Query } from '../database';
 import { currentTargetTiers, planningYears } from '../mcp/target-tiers';
 import { listUnits, projection, recordOf, type LineRow } from './annual';
+import { readPlanningAnnualRules, type PlanningAnnualRules } from './planning-settings';
 import { companyTargetSummary, growthReconciliation } from './strategy';
 
 const titles = ['四要素', '状态分开', '毛利齐全', '毛利公式', '覆盖倍数', '市场重叠'];
@@ -26,7 +27,14 @@ function usableCell(row: Table['rows'][number], column: number) {
   return row.marks[column]?.pending ? '' : row.cells[column]?.trim() ?? '';
 }
 
-function productChecks(line: LineRow, chapters: Chapter[], base: number | null, stretch: number | null): Check[] {
+// recordOf already fills in missing years, so the configured default needs the original declaration.
+function declaredYears({ raw, values, source }: LineRow) {
+  const record = raw ?? { ...(source?.body as Record<string, unknown> | undefined), ...source };
+  return values?.planning_years ?? record.planning_years;
+}
+
+function productChecks(line: LineRow, chapters: Chapter[], base: number | null, stretch: number | null,
+  rules: PlanningAnnualRules): Check[] {
   const record = recordOf(line);
   const projected = projection(line, record);
   const paths = projected?.paths.rows ?? [];
@@ -144,8 +152,9 @@ function productChecks(line: LineRow, chapters: Chapter[], base: number | null, 
   const targetDetail = (label: string, value: number | null) =>
     ({ name: label, detail: value === null || value <= 0 ? '缺少有效目标' : (coverage / value).toFixed(2) + ' 倍' });
   const coverageItems = [targetDetail('达标', base), targetDetail('挑战', stretch)];
-  const coverageStatus = base === null || stretch === null || base <= 0 || stretch <= 0 || coverage < base
-    ? '未通过' : coverage < stretch ? '提示' : '通过';
+  const coverageStatus = base === null || stretch === null || base <= 0 || stretch <= 0
+    || coverage < base * rules.minBaseCoverageRatio
+    ? '未通过' : coverage < stretch * rules.minStretchCoverageRatio ? '提示' : '通过';
   const overlaps = [...markets].filter(([, paths]) => paths.length > 1);
   const duplicateRevenue = overlaps.some(([, paths]) => paths.filter(({ counted }) => counted).length > 1);
   return [
@@ -163,8 +172,10 @@ function productChecks(line: LineRow, chapters: Chapter[], base: number | null, 
 
 export async function validateAnnual(query: Query, line: LineRow, chapters: Chapter[]): Promise<ReviewSummary> {
   const record = recordOf(line);
-  const years = planningYears(record.planning_years, line.recordId);
-  const [units, forecasts] = await Promise.all([listUnits(query), growthReconciliation(query)]);
+  const rules = await readPlanningAnnualRules(query);
+  const outOfTolerance = (value: number | null) => value === null || !(Math.abs(value) <= rules.targetDiffToleranceWan);
+  const years = planningYears(declaredYears(line), line.recordId, rules.defaultBaseYear);
+  const [units, forecasts] = await Promise.all([listUnits(query), growthReconciliation(query, rules.defaultBaseYear)]);
   const products = units.filter(({ scope }) => scope === 'product_line');
   const tiers = await currentTargetTiers(query, [...new Set([line.id, ...products.map(({ id }) => id)])]);
   const own = tiers.get(line.id);
@@ -172,7 +183,7 @@ export async function validateAnnual(query: Query, line: LineRow, chapters: Chap
   const productYears = line.scope === 'company' ? await query<{ line_id: string; record_id: string; years: unknown }>(`SELECT line_id, record_id,
       coalesce(line_values->'planning_years', mcp_plan->'planning_years', source_records->0->'record'->'planning_years') AS years
     FROM planning.planning_lines WHERE line_id = ANY($1::text[])`, [products.map(({ id }) => id)]) : [];
-  const yearsByLine = new Map(productYears.map((row) => [row.line_id, planningYears(row.years, row.record_id)]));
+  const yearsByLine = new Map(productYears.map((row) => [row.line_id, planningYears(row.years, row.record_id, rules.defaultBaseYear)]));
   const official = companyTargetSummary(record, years, []);
   const company = line.scope === 'company' ? years.map((year, index) => {
     const amounts = products.map(({ id }) => tiers.get(id)?.达标[yearsByLine.get(id)?.indexOf(year) ?? -1]);
@@ -180,7 +191,7 @@ export async function validateAnnual(query: Query, line: LineRow, chapters: Chap
       ? round(amounts.reduce((sum, value) => sum + value, 0)) : null;
     return difference(line.id, line.name, year, official.find((item) => item.year === year)?.amount ?? own?.达标[index] ?? null, total);
   }) : [];
-  const checks = line.scope === 'product_line' ? productChecks(line, chapters, own?.达标[0] ?? null, own?.挑战[0] ?? null)
+  const checks = line.scope === 'product_line' ? productChecks(line, chapters, own?.达标[0] ?? null, own?.挑战[0] ?? null, rules)
     : titles.map((title, index) => ({ id: 'C' + (index + 1), title, summary: '本项适用于产品线增量路径。', result: '不适用', items: [] }));
   const blockers = checks.filter(({ result }) => result === '未通过')
     .map(({ id, title, summary, items }) => ({ code: id, message: title + ' · ' + summary, items }));
@@ -190,7 +201,7 @@ export async function validateAnnual(query: Query, line: LineRow, chapters: Chap
     difference(line.id, line.name, year, amount, own?.达标[years.indexOf(year)] ?? null)) : [];
   const required = line.scope === 'company' ? company : [...sales, ...crossLine.filter((row) => row.line === line.id)];
   for (const row of required) {
-    if (row.difference === null || row.difference !== 0) blockers.push({
+    if (outOfTolerance(row.difference)) blockers.push({
       code: 'TARGET_RECONCILIATION',
       message: row.name + ' ' + row.year + (row.difference === null ? ' 年缺少可对账的达标目标或合计。' : ` 年达标目标差额 ${row.difference} 万元。`),
       items: [],
@@ -204,13 +215,13 @@ export async function validateAnnual(query: Query, line: LineRow, chapters: Chap
   if (!filled && !record.targets_3y.length && !record.sections.some((section) => section.table_rows?.length)) {
     blockers.push({ code: 'ANNUAL_CONTENT_MISSING', message: '请先填写年度规划内容。', items: [] });
   }
-  for (const row of crossLine.filter((item) => item.line !== line.id && item.difference !== 0)) {
+  for (const row of crossLine.filter((item) => item.line !== line.id && outOfTolerance(item.difference))) {
     redFlags.push({ code: 'CROSS_LINE_TARGET', message: row.name + ' ' + row.year +
       (row.difference === null ? ' 年缺少对账数据。' : ` 年达标目标差额 ${row.difference} 万元。`), items: [] });
   }
   const riskSection = line.scope === 'company' ? '5.1' : '6.1';
   for (const risk of riskModel(record, riskSection)) {
-    if ((risk.impact ?? 0) * (risk.likelihood ?? 0) >= 15) {
+    if ((risk.impact ?? 0) * (risk.likelihood ?? 0) >= rules.highRiskScoreThreshold) {
       redFlags.push({ code: 'HIGH_RISK', message: risk.name + ' · ' + (risk.mitigation || '待补缓释措施'), items: [] });
     }
   }

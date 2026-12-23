@@ -15,7 +15,7 @@ import { workbenchRegistrationSchema } from '../../workbench-shell/src/shared/re
 import { createWorkbenchRegistry, type WorkbenchRegistry } from '../../workbench-shell/src/shared/registry';
 import type { PlanningWorkbenchView } from '../src/client/Workbench';
 import { planningCollections } from '../src/server/collections';
-import { serverBlueprintRegistry, serverMcpRegistry, serverWorkbenchRegistry } from '../../workbench-shell/src/shared/server-registry';
+import { platformConfigRegistry, serverBlueprintRegistry, serverMcpRegistry, serverWorkbenchRegistry } from '../../workbench-shell/src/shared/server-registry';
 import { legacyPaths, planningDestination, planningDomain, registerPlanning } from '../src/shared/workbench';
 // @ts-expect-error Build script is plain Node ESM.
 import { buildPlanning, hostVersions, maxClientBytes, verifyClient, verifyStyles } from '../scripts/build.mjs';
@@ -278,6 +278,8 @@ async function verifyServerLifecycle(code: string) {
   expect(created).toHaveLength(24);
   await plugin.load();
   expect(collections).toEqual(names);
+  const configs = platformConfigRegistry(db);
+  expect(configs.list('planning').map(({ module }) => module)).toEqual(['annual_rules']);
   const registry = serverWorkbenchRegistry({ resourceManager });
   const [registered] = registry.getSnapshot();
   expect(registered).toMatchObject(planningDomain);
@@ -314,6 +316,7 @@ async function verifyServerLifecycle(code: string) {
   }]);
   await expect(registered.pendingCountAdapter?.()).resolves.toMatchObject({ count: 2 });
   await plugin.afterDisable();
+  expect(configs.list('planning')).toEqual([]);
   expect(registry.getSnapshot()).toEqual([]);
   expect(mcpRegistry.countTools()).toBe(0);
   for (const name of registeredNames) expect(mcpRegistry.resolveTool(name, reader).status).toBe('not_found');

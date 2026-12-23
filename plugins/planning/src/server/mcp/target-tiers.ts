@@ -34,10 +34,10 @@ export async function workbenchTargetTiers(query: Query, lineIds: string[]) {
   ]));
 }
 
-export function planningYears(value: unknown, lineId: string) {
+export function planningYears(value: unknown, lineId: string, defaultBaseYear = 2027) {
   const declared = Array.isArray(value) ? value : value && typeof value === 'object'
     ? ['y1', 'y2', 'y3'].map((key) => (value as Record<string, unknown>)[key]) : [];
-  const start = Number(/^PLAN-(\d{4})-/.exec(lineId)?.[1] ?? '2027');
+  const start = Number(/^PLAN-(\d{4})-/.exec(lineId)?.[1] ?? defaultBaseYear);
   return [0, 1, 2].map((index) => Number(declared[index] ?? (start + index)));
 }
 
