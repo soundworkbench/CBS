@@ -226,6 +226,7 @@ function mergeRemoteAndLocalParams(
 }
 
 export interface ExternalCatalogLookupOptions {
+  registry?: import('../plm/category-registry').CategoryRegistry;
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   overrideBaseUrl?: string;
@@ -251,7 +252,7 @@ export async function lookupExternalCatalogByMpn(
   const localParse = parseSapPartText({
     name: partName || mpn,
     mpn: mpn || undefined,
-  });
+  }, options.registry);
   const localTagged = tagLocalParams(localParse.params);
 
   if (options.overrideBaseUrl) {

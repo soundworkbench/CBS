@@ -1,3 +1,4 @@
+import { configCollection } from './fixtures/parametric-config';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import { describe, expect, it } from 'vitest';
@@ -63,6 +64,7 @@ describe('catalog operating temperature', () => {
           ('QA-TEMP-LOW', 'fixture', 'operating_temperature', '-20 - +50 ℃', NULL, '°C');
       `);
       const db = {
+        getCollection: configCollection,
         sequelize: {
           transaction: (fn: (tx: Transaction) => Promise<unknown>) => pg.transaction(fn),
           query: async (sql: string, { bind = {}, transaction }: {

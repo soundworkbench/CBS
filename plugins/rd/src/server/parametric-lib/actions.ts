@@ -1,3 +1,6 @@
+import { ZodError } from 'zod';
+import { getCategoryRegistry } from '../plm/category-registry';
+import { adminActions, categoryAdmin, type AdminAction } from './category-admin';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
 import {
@@ -13,6 +16,7 @@ import {
 } from '../plugin-action-helpers';
 import {
   assertParametricAuthenticated,
+  assertParametricBatchAuthorized,
   isUniqueConstraintError,
   normalizeRoleList,
   ParametricLibError,
@@ -42,6 +46,7 @@ export {
 };
 
 export const PARAMETRIC_LIB_ACTION_NAMES = [
+  ...adminActions,
   'parametricCategoryTree',
   'parametricTemplatesList',
   'parametricPartGet',
@@ -200,6 +205,10 @@ async function resolveTrustedParametricActor(
 }
 
 function handleParametricActionError(ctx: ActionContext, error: unknown): void {
+  if (error instanceof ZodError) {
+    sendError(ctx, 400, 'INVALID_CONFIG', '分类或模板输入无效');
+    return;
+  }
   if (error instanceof ParametricLibError) {
     sendError(ctx, error.status, error.code, error.message, error.details);
     return;
@@ -217,7 +226,27 @@ export function createParametricLibActions(
 ): Record<ParametricLibActionName, ResourcerActionHandler> {
   const db = resolvePluginDb(plugin);
 
+  const configure = (action: AdminAction): ResourcerActionHandler => async (ctx, next) => {
+    try {
+      const actor = await resolveTrustedParametricActor(ctx, db);
+      assertParametricBatchAuthorized(actor, '物料分类配置');
+      const method = action === 'parametricCategoryList' ? 'GET' : 'POST';
+      if (ctx.request.method && ctx.request.method.toUpperCase() !== method) {
+        throw new ParametricLibError('METHOD_NOT_ALLOWED', 405, '请求方法无效');
+      }
+      sendJson(ctx, await categoryAdmin(db, actor, action, getRequestBody(ctx)));
+    } catch (error) {
+      handleParametricActionError(ctx, error);
+    }
+    await next();
+  };
+
   return {
+    parametricCategoryList: configure('parametricCategoryList'),
+    parametricCategoryUpsert: configure('parametricCategoryUpsert'),
+    parametricTemplateUpsert: configure('parametricTemplateUpsert'),
+    parametricParseRuleTest: configure('parametricParseRuleTest'),
+    parametricCategoryReorder: configure('parametricCategoryReorder'),
     parametricCategoryTree: async (ctx, next) => {
       try {
         await resolveTrustedParametricActor(ctx, db);
@@ -290,7 +319,7 @@ export function createParametricLibActions(
           spec: spec || undefined,
           mpn: mpn || undefined,
           category_hint: categoryHint || undefined,
-        });
+        }, await getCategoryRegistry(db));
         sendJson(ctx, parsed);
       } catch (err) {
         handleParametricActionError(ctx, err);
@@ -348,7 +377,7 @@ export function createParametricLibActions(
           mpn,
           part_name: partName || undefined,
           provider,
-        });
+        }, { registry: await getCategoryRegistry(db) });
         sendJson(ctx, result);
       } catch (err) {
         handleParametricActionError(ctx, err);

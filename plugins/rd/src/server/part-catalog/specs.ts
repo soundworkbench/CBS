@@ -1,3 +1,4 @@
+import { getCategoryRegistry, type CategoryRegistry } from '../plm/category-registry';
 import { createHash } from 'node:crypto';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
@@ -5,7 +6,6 @@ import { runPgSelect } from '../sap-plm-service';
 import { audit, cleanText, code, fail, positive, readPart, type Actor } from '../plm-media/common';
 import { parseSapPartText } from '../parametric-lib/sap-part-auto-parser';
 import { parseSiValue } from '../parametric-lib/si-unit-parser';
-import { effectiveEnumOptions } from '../parametric-lib/catalog-seed';
 import { evaluate, extractLookupCandidate, searchKey } from './candidates';
 import { parameter, type CatalogItem, type Parameter } from './providers/mapping';
 import { publicItem, type Catalog } from './lookup';
@@ -29,15 +29,16 @@ export function partHash(part: Record<string, unknown>) {
     part.eng_lock_version,part.lifecycle,part.sap_deletion_flag])).digest('hex');
 }
 
-function manualProposal(part: Record<string, any>, input: NonNullable<z.infer<typeof draftInput>['manual']>) {
+async function manualProposal(db: Database, part: Record<string, any>, input: NonNullable<z.infer<typeof draftInput>['manual']>) {
+  const registry = await getCategoryRegistry(db);
   const { parameters, ...fields } = input;
   const parameters_json = parameters.map(p => parameter(p.label, p.value));
-  const field = (key: string) => parameters_json.find(p => searchKey(p) === key)?.valueText ?? '';
+  const field = (key: string) => parameters_json.find(p => searchKey(p, registry) === key)?.valueText ?? '';
   return evaluate({
     ...fields, parameters_json, cleansing_source: 'manual', lifecycle_status: 'Unknown', provider_part_id: '',
     package_case: field('package_case'), mounting_type: field('mounting_type'), operating_temp: field('operating_temperature'),
     rohs_status: '', datasheet_url: null, catalog_photo_url: null,
-  }, extractLookupCandidate(part.name), part.name);
+  }, extractLookupCandidate(part.name, part.spec, registry), part.name);
 }
 
 export async function saveDraft(db: Database, actor: Actor, body: unknown, catalog: Catalog) {
@@ -45,7 +46,7 @@ export async function saveDraft(db: Database, actor: Actor, body: unknown, catal
   const sap = input.sap_code;
   const origin = await readPart(db, sap);
   if ((input.source === 'manual') !== Boolean(input.manual)) fail(400,'INVALID_DRAFT','请核对草稿来源');
-  const proposal = input.manual ? manualProposal(origin, input.manual)
+  const proposal = input.manual ? await manualProposal(db, origin, input.manual)
     : await catalog.proposal(origin, input.source, input.provider_part_id);
   const status = proposal.conflicts_json.length ? 'conflict' : 'external_draft';
   const saved = await db.sequelize.transaction(async (tx: unknown) => {
@@ -90,24 +91,25 @@ function widthPackage(value: string) {
   return `${family.toUpperCase()}-${pins}`;
 }
 
-async function publishParameters(db: Database, tx: unknown, sap: string, spec: CatalogItem, name: string, confidence: number) {
-  const category = parseSapPartText({ name: spec.category_path + ' ' + name, spec: spec.spec_normalized }).category_code
+async function publishParameters(db: Database, tx: unknown, sap: string, spec: CatalogItem, name: string, confidence: number, registry: CategoryRegistry) {
+  const category = parseSapPartText({ name: spec.category_path + ' ' + name, spec: spec.spec_normalized }, registry).category_code
     ?? spec.taxonomy_standard;
-  const templates = await runPgSelect(db, 'SELECT * FROM rd_plm_param_templates WHERE category_code=$1', [category], tx);
+  const templates = await runPgSelect(db, 'SELECT * FROM rd_plm_param_templates WHERE category_code=$1 AND is_enabled', [category], tx);
   const keys = new Set<string>();
   for (const p of spec.parameters_json as Parameter[]) {
-    const mapped = searchKey(p) ?? standardKey(p, spec);
+    const mapped = searchKey(p, registry, category) ?? standardKey(p, spec);
     // Store absolute tolerances in farads so percentage filters cannot match them.
     const absolute = mapped === 'tolerance_pct' && (category === 'capacitor_mlcc' || category === 'capacitor_elec')
       && /^±\s*\d+(?:\.\d+)?\s*pF$/.test(p.valueText);
     const key = absolute ? 'tolerance_f' : mapped;
+    if (registry.disabled.has(category + ':' + key)) fail(409, 'DISABLED_PARAMETER', '参数已停用');
     if (keys.has(key)) fail(409, 'DUPLICATE_PARAMETER', '参数重复，请核对规格');
     keys.add(key);
     const template = templates.find(t => t.param_key === key);
     let value = p.valueText;
     const widthCase = key === 'package_case' && spec.cleansing_source === 'digikey_v4' ? widthPackage(value) : undefined;
     if (key === 'package_case') value = widthCase ?? value.replace(/\s*\(\d{4} Metric\)$/i, '');
-    const options = template?.data_type === 'enum' ? effectiveEnumOptions(category, key, template.enum_options_json) : [];
+    const options = template?.data_type === 'enum' ? template.enum_options_json : [];
     if (options.length && !options.includes(value) && !widthCase) {
       fail(409, 'INVALID_ENUM', '参数与分类模板不符');
     }
@@ -145,6 +147,7 @@ function standardKey(p: Parameter, spec: CatalogItem) {
 export async function approve(db: Database, actor: Actor, body: unknown, batch: boolean) {
   const refs = batch ? z.object({ items: z.array(ref).min(1).max(50) }).strict().parse(body).items : [ref.parse(body)];
   if (new Set(refs.map(i => i.sap_code)).size !== refs.length) fail(400,'DUPLICATE_PART','批次内料号重复');
+  const registry = await getCategoryRegistry(db);
   const res = await db.sequelize.transaction(async (tx: unknown) => {
     const approved = [];
     for (const item of refs.sort((a,b) => a.sap_code.localeCompare(b.sap_code))) {
@@ -158,7 +161,7 @@ export async function approve(db: Database, actor: Actor, body: unknown, batch: 
       if (!['external_draft','pending_review'].includes(draft.cleansing_status) || draft.conflicts_json.length || draft.cleansing_confidence < 0.95) {
         fail(409,'REVIEW_REQUIRED','草稿存在冲突或置信度不足');
       }
-      await publishParameters(db, tx, sap, draft as CatalogItem, part.name, draft.cleansing_confidence);
+      await publishParameters(db, tx, sap, draft as CatalogItem, part.name, draft.cleansing_confidence, registry);
       await runPgSelect(db, `UPDATE rd_plm_part_specs SET superseded_at=now(),lock_version=lock_version+1
         WHERE sap_code=$1 AND superseded_at IS NULL AND cleansing_status='approved'`, [sap], tx);
       const [updated] = await runPgSelect(db, `UPDATE rd_plm_part_specs SET approved_by=$1,approved_at=now(),

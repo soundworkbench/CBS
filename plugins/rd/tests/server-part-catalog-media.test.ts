@@ -1,3 +1,4 @@
+import { configCollection } from './fixtures/parametric-config';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import { beforeAll, beforeEach, afterAll, expect, it, vi } from 'vitest';
@@ -23,6 +24,7 @@ import { strictPartAudit } from './fixtures/part-audit';
 vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
 const pg = new PGlite();
 const testDb = {
+  getCollection: configCollection,
   sequelize: {
     getDialect: () => 'postgres',
     query: async (sql: string, opts?: { transaction?: Transaction; bind?: unknown[] }) =>
@@ -86,7 +88,7 @@ beforeAll(async () => {
     ALTER COLUMN "updatedAt" SET NOT NULL, ALTER COLUMN "updatedAt" DROP DEFAULT,
     ALTER COLUMN created_at DROP DEFAULT, ALTER COLUMN updated_at DROP DEFAULT,
     ALTER COLUMN lock_version DROP DEFAULT`);
-  for (const t of PARAM_TEMPLATE_SEEDS.filter(t => ['capacitor_mlcc','fastener_mech'].includes(t.category_code))) {
+  for (const t of PARAM_TEMPLATE_SEEDS.filter(t => ['capacitor_mlcc','fastener_mech','mcu_soc'].includes(t.category_code))) {
     await pg.query(`INSERT INTO rd_plm_param_templates(category_code,category_name,param_key,param_label,data_type,base_unit,enum_options_json)
       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,[t.category_code,t.category_name,t.param_key,t.param_label,t.data_type,t.base_unit,JSON.stringify(t.enum_options_json)]);
   }
@@ -312,7 +314,7 @@ it.each([
 
 // Exercise the actual approval and template queries. Unrelated detail sections are empty.
 function selectorDb(base: { sap_code: string }) {
-  return { sequelize: {
+  return { getCollection: configCollection, sequelize: {
     query: async (sql: string, { bind }: { bind: { sapCodes: string[]; keys: string[] | null } }) => {
       if (sql.includes('p.avl_json') || sql.includes('SELECT sap_code FROM rd_plm_parts')) return [[base]];
       if (sql.includes('to_regclass')) return [(await pg.query(sql)).rows];

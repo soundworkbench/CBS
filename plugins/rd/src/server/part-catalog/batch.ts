@@ -1,3 +1,4 @@
+import { getCategoryRegistry } from '../plm/category-registry';
 import type { Database } from '@nocobase/database';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -48,6 +49,7 @@ export async function partSpecsBatchParse(db: Database, actor: Actor, body: unkn
     bind = [input.limit, input.offset, ...(minimum ? [minimum] : [])];
   }
 
+  const registry = await getCategoryRegistry(db);
   const out = await db.sequelize.transaction(async (tx: unknown) => {
     const rows = await runPgSelect(db, `SELECT ${partFields} FROM rd_plm_parts p
       WHERE ${filter} ORDER BY p.sap_code LIMIT $1 OFFSET $2 ${apply ? 'FOR UPDATE' : ''}`, bind, tx);
@@ -73,7 +75,7 @@ export async function partSpecsBatchParse(db: Database, actor: Actor, body: unkn
       const prior = bySap.get(part.sap_code);
       if (prior?.approved) { skippedApproved++; continue; }
       if (part.sap_deletion_flag || part.lifecycle?.startsWith('已停用')) continue;
-      const candidate = extractLookupCandidate(part.name,part.spec);
+      const candidate = extractLookupCandidate(part.name,part.spec,registry);
       const rule = ruleProposal(candidate,part.product_type);
       if (!rule) continue;
       const proposal = evaluate(rule,candidate,part.name);
@@ -118,6 +120,7 @@ export async function partSpecsBatchEnrichExternal(db: Database, actor: Actor, b
   const result = { scanned: 0, matched: 0, written: 0, images: 0, failed: 0,
     status: 'complete', warnings: [] as { sap_code: string; lifecycle: string }[] };
   try {
+    const registry = await getCategoryRegistry(db);
     const provider = catalog.providers.find(p => p.name === 'digikey_v4' && p.configured);
     if (!provider) return { ...result, status: 'unconfigured' };
     // A cached miss must not keep later, unqueried MPNs out of every batch.
@@ -134,7 +137,7 @@ export async function partSpecsBatchEnrichExternal(db: Database, actor: Actor, b
     [input.limit,input.offset,(provider.scope ?? '') + '/']);
     for (const row of rows) {
       result.scanned++;
-      const candidate = extractLookupCandidate(row.name,row.spec);
+      const candidate = extractLookupCandidate(row.name,row.spec,registry);
       if (!candidate.mpn || candidate.mechanical || candidate.mpn !== normalizeMpn(row.mpn)
         || partHash(row) !== row.input_hash) continue;
       const wait = nextRequest - Date.now();

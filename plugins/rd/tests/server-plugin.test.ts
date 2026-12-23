@@ -739,7 +739,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_plm_firmware_releases',
       'rd_plm_hw_fw_compat',
       'rd_plm_firmware_audits',
-      // Wave 3C + Wave 4 + Wave 4B (26 new native tables across 12 modules)
+      // Wave 3C + Wave 4 + Wave 4B (27 new native tables across 12 modules)
       'rd_doc_templates',
       'rd_doc_number_sequences',
       'rd_rma_feedbacks',
@@ -760,6 +760,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_plm_cost_source_approvals',
       'rd_plm_param_templates',
       'rd_plm_part_params',
+      'rd_plm_categories',
       'rd_dept_capacity_budgets',
       'rd_project_schedule_baselines',
       'rd_plm_dfmea_items',
@@ -810,7 +811,7 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
       'rd_ipd_agent_events',
       'rd_ipd_formal_review_rounds', 'rd_ipd_formal_review_items',
     ];
-    expect(expectedCollections).toHaveLength(114);
+    expect(expectedCollections).toHaveLength(115);
     expect(Array.from(db._collections.keys())).toEqual(expectedCollections);
     expect(db._executedSqls.filter((s: string) => s.startsWith('CREATE INDEX IF NOT EXISTS')).length).toBe(15);
 
@@ -1755,8 +1756,8 @@ describe('@soundworkbench/plugin-rd Server CJS Runtime', () => {
     process.env.RD_GOVERNED_READS = 'true';
     app = createMockNocoBaseApp(db);
     await new serverMod.default(app).load();
-    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(114);
-    expect(db._collections.size).toBe(114);
+    expect(serverMod.RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(115);
+    expect(db._collections.size).toBe(115);
 
     // 1. All tables have index names strictly <= 60 bytes (PostgreSQL 63-byte NAMELEN-1 safe)
     for (const col of serverMod.RD_WORKBENCH_COLLECTIONS) {

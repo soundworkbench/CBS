@@ -15,7 +15,9 @@ import { ensureEcnImpactTables } from './ecn-impact/collections';
 import { ensureFirmwareBomTables } from './firmware-bom/schema';
 import { ensureIntelIntakeTables } from './intel-intake/collections';
 import { ensureIpdOpsWave2aSchema } from './ipd-ops/collections';
-import { ensureTemplatesSeededIfEmpty } from './parametric-lib/parametric-service';
+import { invalidateCategoryRegistry } from './plm/category-registry';
+import { invalidatePartFacets } from './plm/parts-facet-cache';
+import { seedParametricTemplates } from './parametric-lib/catalog-seed';
 import { ensurePartMedia } from './plm-media/schema';
 import { ensurePlmOptimization } from './plm-optimization/schema';
 import { ensurePartCatalog } from './part-catalog/schema';
@@ -202,6 +204,7 @@ export async function ensureMissingNativeTablesExist(
     'rd_plm_cost_source_approvals',
     'rd_plm_param_templates',
     'rd_plm_part_params',
+    'rd_plm_categories',
     'rd_dept_capacity_budgets',
     'rd_project_schedule_baselines',
     'rd_plm_dfmea_items',
@@ -359,8 +362,8 @@ export async function applyWave3AdditiveSchemaBootstrap(
 
 /**
  * Wave 3C + Wave 4 + Wave 4B Idempotent PostgreSQL Schema Bootstrap:
- * Ensures all 26 new native tables, <=60B indexes/constraints, immutability triggers,
- * and 20-category IEC 61360 parametric templates seed across all 12 modules.
+ * Ensures all 27 new native tables, <=60B indexes/constraints, immutability triggers,
+ * and 21-category IEC 61360 parametric templates seed across all 12 modules.
  * 100% non-destructive & idempotent across repeated container restarts.
  */
 export async function applyWave4AdditiveSchemaBootstrap(
@@ -415,7 +418,9 @@ export async function applyWave4AdditiveSchemaBootstrap(
   let parametricTemplatesSeeded = false;
   if (db.getCollection('rd_plm_param_templates')?.model?.findAll) {
     try {
-      await ensureTemplatesSeededIfEmpty(db);
+      await seedParametricTemplates(db);
+      invalidateCategoryRegistry(db);
+      invalidatePartFacets(db);
       parametricTemplatesSeeded = true;
     } catch (err) {
       logger?.warn?.(

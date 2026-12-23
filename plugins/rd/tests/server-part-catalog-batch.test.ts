@@ -1,3 +1,4 @@
+import { configCollection } from './fixtures/parametric-config';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 import type { Database } from '@nocobase/database';
 import { beforeAll, beforeEach, afterAll, expect, it, vi } from 'vitest';
@@ -29,7 +30,7 @@ const db = {
       [(await (opts?.transaction ?? pg).query(sql,opts?.bind)).rows,{}],
     transaction: (callback: (tx: Transaction) => Promise<unknown>) => pg.transaction(callback),
   },
-  getCollection: (name: string) => ({ model: {
+  getCollection: (name: string) => configCollection(name) ?? ({ model: {
     findAll: async ({ where }: { where: { userId: string | number } }) => name === 'rolesUsers'
       ? rolesUsers.filter(row => row.userId === Number(where.userId))
       : [],

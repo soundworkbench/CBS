@@ -1,20 +1,6 @@
 import type { CatalogNode } from '../../shared/plm/parts-catalog';
-import { PARAM_CATEGORY_CATALOG } from '../parametric-lib/catalog-seed';
+import type { CategoryRegistry } from './category-registry';
 import { PlmServiceError } from './common';
-
-interface CatalogNodeDef {
-  key: string;
-  label: string;
-  categoryCode?: string;
-  unclassified?: true;
-  children?: CatalogNodeDef[];
-}
-
-interface CatalogGroupDef extends CatalogNodeDef {
-  types: string[];
-  fallback?: { key: string; label: string };
-  children: CatalogNodeDef[];
-}
 
 const shortcuts = [
   { key: 'all', label: '全部' },
@@ -22,105 +8,38 @@ const shortcuts = [
   { key: 'unclassified', label: '待清洗/未归类' },
 ];
 
-const ELECTRONICS_SUBGROUPS = [
-  { key: 'electronics_passive', label: '被动元件', parentGroup: 'passive' },
-  { key: 'electronics_semiconductor', label: '半导体与集成电路', parentGroup: 'semiconductor' },
-  { key: 'electronics_measurement_sensor', label: '声学与测量传感', parentGroup: 'measurement_sensor' },
-  { key: 'electronics_interconnect_power', label: '连接与电源/显示', parentGroup: 'interconnect_power' },
-] as const;
-
-function categoriesByGroup(parentGroup: string): CatalogNodeDef[] {
-  return PARAM_CATEGORY_CATALOG.filter(c => c.parent_group === parentGroup)
-    .map(c => ({ key: c.category_code, label: c.category_name, categoryCode: c.category_code }));
-}
-
-const groups: CatalogGroupDef[] = [
-  {
-    key: 'electronics',
-    label: '电子元器件',
-    types: ['9005'],
-    fallback: { key: 'electronics_other', label: '待归类电子件' },
-    children: [
-      ...ELECTRONICS_SUBGROUPS.map(sub => ({
-        key: sub.key,
-        label: sub.label,
-        children: categoriesByGroup(sub.parentGroup),
-      })),
-      { key: 'electronics_other', label: '待归类电子件', unclassified: true },
-    ],
-  },
-  {
-    key: 'mechanical',
-    label: '五金结构与机械',
-    types: ['9007', '9009', '9010'],
-    fallback: { key: 'mechanical_other', label: '待归类机械件' },
-    children: [
-      ...categoriesByGroup('mechanical'),
-      { key: 'mechanical_other', label: '待归类机械件', unclassified: true },
-    ],
-  },
-  { key: 'packaging', label: '标签包材与辅料', types: ['9008'], children: [] },
-  { key: 'in_house', label: '自产整机与半成品', types: ['9001', '9003', '9004', 'FERT'], children: [] },
-  { key: 'custom', label: '定制成品与测试设备', types: ['9006'], children: [] },
-  { key: 'services', label: '软件服务与其他', types: ['9002', '9011', '9012', 'SERV'], children: [] },
-  { key: 'other', label: '其他待归类', types: [], unclassified: true, children: [] },
-];
-
-function collectLeaves(node: CatalogNodeDef): CatalogNodeDef[] {
-  if (!node.children?.length) return [node];
-  return node.children.flatMap(collectLeaves);
-}
-
-function collectCategoryCodes(node: CatalogNodeDef): string[] {
-  return collectLeaves(node)
-    .map(leaf => leaf.categoryCode)
-    .filter((code): code is string => Boolean(code));
-}
-
-function findNode(nodes: readonly CatalogNodeDef[], key: string): CatalogNodeDef | undefined {
-  for (const node of nodes) {
-    if (node.key === key) return node;
-    if (node.children?.length) {
-      const hit = findNode(node.children, key);
-      if (hit) return hit;
-    }
-  }
-  return undefined;
-}
-
 export type Bind = (value: unknown) => string;
 export const productTypeSql = "UPPER(TRIM(COALESCE(product_type, '')))";
+const purchased = ['9005', '9007', '9008', '9009', '9010'];
 
-// Each SAP row has exactly one leaf. Mixed historical parameter sets vote only
-// within the SAP family, with a deterministic category-code tie break.
-export function catalogLeafSql(bind: Bind) {
-  const branches = groups.filter(g => g.types.length).map(g => {
-    const test = `${productTypeSql} = ANY(${bind(g.types)}::text[])`;
-    if (!g.fallback) return `WHEN ${test} THEN '${g.key}'`;
-    const codes = bind(collectCategoryCodes(g));
-    return `WHEN ${test} THEN COALESCE((
-      SELECT a.category_code FROM rd_plm_part_params a
-      WHERE a.sap_code = rd_plm_parts.sap_code AND a.category_code = ANY(${codes}::text[])
-      GROUP BY a.category_code ORDER BY COUNT(*) DESC, a.category_code LIMIT 1
-    ), '${g.fallback.key}')`;
+export function catalogLeafSql(registry: CategoryRegistry, bind: Bind) {
+  const nodes = [...registry.nodes.values()];
+  const branches = nodes.filter(n => n.node_kind === 'sap_group' && n.sap_product_types_json.length).map(g => {
+    const fallback = nodes.find(n => n.parent_code === g.code && n.node_kind === 'fallback_unclassified');
+    return `WHEN ${productTypeSql} = ANY(${bind(g.sap_product_types_json)}::text[]) THEN ${bind(fallback?.code ?? g.code)}::text`;
   });
-  return `CASE ${branches.join('\n')} ELSE 'other' END`;
+  const family = branches.length ? `CASE ${branches.join(' ')} ELSE 'other' END` : "'other'";
+  return `COALESCE(CASE WHEN ${productTypeSql} = ANY(${bind(purchased)}::text[]) THEN (
+    SELECT a.category_code FROM rd_plm_part_params a
+    WHERE a.sap_code = rd_plm_parts.sap_code AND a.category_code = ANY(${bind([...registry.leaves.keys()])}::text[])
+    GROUP BY a.category_code ORDER BY COUNT(*) DESC, a.category_code COLLATE "C" LIMIT 1
+  ) END, ${family})`;
 }
 
-export const unclassifiedLeaves = groups.flatMap(g =>
-  collectLeaves(g).filter(leaf => leaf.unclassified).map(leaf => leaf.key),
-);
+export function unclassifiedLeaves(registry: CategoryRegistry) {
+  return [...registry.nodes.values()].filter(n => n.node_kind === 'fallback_unclassified' || n.code === 'other')
+    .map(n => n.code);
+}
 
-export function nodePredicate(key: string, bind: Bind) {
+export function nodePredicate(registry: CategoryRegistry, key: string, bind: Bind) {
   if (key === 'all') return 'TRUE';
   if (key === 'preferred_cbb') return 'preferred';
   if (key === 'unclassified') return 'unclassified';
-  const node = findNode(groups, key);
-  if (!node) throw new PlmServiceError('INVALID_NODE', 400, '物料目录节点无效');
-  if (node.children?.length) {
-    return `leaf = ANY(${bind(collectLeaves(node).map(leaf => leaf.key))}::text[])`;
-  }
-  return `leaf = ${bind(key)}`;
+  if (!registry.nodes.has(key)) throw new PlmServiceError('INVALID_NODE', 400, '物料目录节点无效');
+  // Include direct SAP defaults, even when an administrator adds children later.
+  const keys = new Set([key]);
+  for (const n of registry.nodes.values()) if (n.parent_code && keys.has(n.parent_code)) keys.add(n.code);
+  return `leaf = ANY(${bind([...keys])}::text[])`;
 }
 
 export interface LeafCount {
@@ -130,54 +49,35 @@ export interface LeafCount {
   unclassified: number;
 }
 
-export function aggregateCounts(rows: LeafCount[]) {
+export function aggregateCounts(registry: CategoryRegistry, rows: LeafCount[]) {
   const counts: Record<string, number> = { all: 0, preferred_cbb: 0, unclassified: 0 };
+  for (const key of registry.nodes.keys()) counts[key] = 0;
   for (const row of rows) {
-    counts[row.leaf] = row.total;
+    counts[row.leaf] += row.total;
     counts.all += row.total;
     counts.preferred_cbb += row.preferred;
     counts.unclassified += row.unclassified;
   }
-  const rollup = (node: CatalogNodeDef): number => {
-    if (!node.children?.length) {
-      counts[node.key] ??= 0;
-      return counts[node.key];
-    }
-    let sum = 0;
-    for (const child of node.children) {
-      sum += rollup(child);
-    }
-    counts[node.key] = sum;
-    return sum;
-  };
-  for (const g of groups) {
-    rollup(g);
+  for (const n of [...registry.nodes.values()].reverse()) {
+    if (n.parent_code) counts[n.parent_code] += counts[n.code];
   }
   return counts;
 }
 
-function mapCatalogNode(node: CatalogNodeDef, treeCounts: Record<string, number>): CatalogNode {
-  const mapped: CatalogNode = {
-    key: node.key,
-    label: node.label,
-    count: treeCounts[node.key] ?? 0,
-    ...(node.categoryCode ? { categoryCode: node.categoryCode } : {}),
-  };
-  if (node.children?.length) {
-    mapped.children = node.children.map(child => mapCatalogNode(child, treeCounts));
+export function catalogTree(registry: CategoryRegistry, treeCounts: Record<string, number>) {
+  const nodes = [...registry.nodes.values()];
+  function children(key: string): CatalogNode[] {
+    return nodes.filter(n => n.parent_code === key).map(n => ({
+      key: n.code, label: n.name, count: treeCounts[n.code] ?? 0,
+      ...(n.node_kind === 'leaf_category' ? { categoryCode: n.code } : {}),
+      ...(n.node_kind === 'subgroup' ? { children: children(n.code) } : {}),
+    }));
   }
-  return mapped;
-}
-
-export function catalogTree(treeCounts: Record<string, number>) {
   return {
     shortcuts: shortcuts.map(s => ({ ...s, count: treeCounts[s.key] ?? 0 })),
-    groups: groups.map(({ key, label, types, children }) => ({
-      key,
-      label,
-      count: treeCounts[key] ?? 0,
-      productTypes: [...types],
-      children: children.map(child => mapCatalogNode(child, treeCounts)),
+    groups: nodes.filter(n => n.node_kind === 'sap_group').map(n => ({
+      key: n.code, label: n.name, count: treeCounts[n.code] ?? 0,
+      productTypes: [...n.sap_product_types_json], children: children(n.code),
     })),
     treeCounts,
   };

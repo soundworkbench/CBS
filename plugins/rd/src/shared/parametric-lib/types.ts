@@ -8,7 +8,7 @@ export const PARAM_PARENT_GROUPS = [
   'mechanical',
 ] as const;
 
-export type ParamParentGroup = (typeof PARAM_PARENT_GROUPS)[number];
+export type ParamParentGroup = string;
 
 export const PARAM_PARENT_GROUP_LABELS: Record<ParamParentGroup, string> = {
   passive: '无源基础器件',
@@ -25,6 +25,7 @@ export const PARAM_CATEGORY_CODES = [
   'capacitor_elec',
   'inductor',
   'crystal_osc',
+  'through_hole_passive',
   // semiconductor (3)
   'diode_mos',
   'analog_ic',
@@ -46,7 +47,7 @@ export const PARAM_CATEGORY_CODES = [
   'packaging_aux',
 ] as const;
 
-export type ParamCategoryCode = (typeof PARAM_CATEGORY_CODES)[number];
+export type ParamCategoryCode = string;
 
 export const PARAM_DATA_TYPES = [
   'number_si',
@@ -87,6 +88,8 @@ export const CATEGORY_CODE_REGEX = /^[a-z][a-z0-9_]{0,63}$/;
 // ==================== Template & Category Entities ====================
 
 export interface ParamTemplateRecord {
+  external_aliases_json?: string[];
+  is_enabled?: boolean;
   id: number;
   category_code: string;
   category_name: string;

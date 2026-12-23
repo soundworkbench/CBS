@@ -65,7 +65,7 @@ const EXPECTED_WAVE4_TABLES = [
   'rd_plm_2d_markups', 'rd_plm_diff_sessions', 'rd_ai_prereview_runs',
   'rd_plm_ecn_dispositions', 'rd_plm_mass_replace_jobs',
   'rd_plm_part_target_costs', 'rd_plm_bom_cost_targets', 'rd_plm_cost_source_approvals',
-  'rd_plm_param_templates', 'rd_plm_part_params',
+  'rd_plm_param_templates', 'rd_plm_part_params', 'rd_plm_categories',
   'rd_dept_capacity_budgets', 'rd_project_schedule_baselines',
   'rd_plm_dfmea_items', 'rd_plm_lab_test_metrics',
   'rd_tech_trl_assessments', 'rd_bom_reuse_snapshots',
@@ -292,11 +292,11 @@ function createV2270MockApp(db: any) {
 }
 
 describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () => {
-  it('registers all unique native tables and isolates all 26 Wave 4 tables strictly in RESTRICTED_REST_COLLECTION_NAMES', async () => {
-    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(114);
-    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(114);
-    expect(new Set(RD_WORKBENCH_COLLECTION_NAMES).size).toBe(114);
-    expect(WAVE4_COLLECTION_NAMES).toHaveLength(26);
+  it('registers all unique native tables and isolates all 27 Wave 4 tables strictly in RESTRICTED_REST_COLLECTION_NAMES', async () => {
+    expect(RD_WORKBENCH_COLLECTIONS).toHaveLength(115);
+    expect(RD_WORKBENCH_COLLECTION_NAMES).toHaveLength(115);
+    expect(new Set(RD_WORKBENCH_COLLECTION_NAMES).size).toBe(115);
+    expect(WAVE4_COLLECTION_NAMES).toHaveLength(27);
     expect(Array.from(WAVE4_COLLECTION_NAMES)).toEqual(Array.from(EXPECTED_WAVE4_TABLES));
 
     const restrictedSet = new Set<string>(RESTRICTED_REST_COLLECTION_NAMES);
@@ -310,7 +310,7 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     const db = createV2270MockDb('sqlite');
     const app = createV2270MockApp(db);
     await new PluginRdWorkbenchServer(app as any).load();
-    expect(db._collections.size).toBe(114);
+    expect(db._collections.size).toBe(115);
     for (const tbl of EXPECTED_WAVE4_TABLES) {
       expect(app._aclRules.filter((r) => r.resource === tbl)).toHaveLength(0);
     }
@@ -321,10 +321,10 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     expect(source).toMatch(/^  createWave4Actions,$/m);
   });
 
-  it('registers all 104 Wave 4 actions with zero collisions, 100% loggedIn ACL, zero new public actions, and anonymous 401', async () => {
-    expect(WAVE4_LOGGED_IN_ACTION_NAMES).toHaveLength(104);
+  it('registers all 109 Wave 4 actions with zero collisions, 100% loggedIn ACL, zero new public actions, and anonymous 401', async () => {
+    expect(WAVE4_LOGGED_IN_ACTION_NAMES).toHaveLength(109);
     expect(WAVE4_ALL_ACTION_NAMES).toEqual(WAVE4_LOGGED_IN_ACTION_NAMES);
-    expect(new Set(WAVE4_LOGGED_IN_ACTION_NAMES).size).toBe(104);
+    expect(new Set(WAVE4_LOGGED_IN_ACTION_NAMES).size).toBe(109);
 
     const wave3Set = new Set<string>(WAVE3_ALL_ACTION_NAMES);
     for (const act of WAVE4_LOGGED_IN_ACTION_NAMES) {
@@ -352,7 +352,7 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
       expect(publicSet.has(act)).toBe(false);
     }
 
-    // P1-1: Verify ALL 104 Wave 4 actions reject anonymous AND DB guest-only sessions with 401
+    // P1-1: Verify ALL 109 Wave 4 actions reject anonymous AND DB guest-only sessions with 401
     db.collection({ name: 'rolesUsers', fields: [] });
     await db.getCollection('rolesUsers').model.create({ userId: 7001, roleName: 'guest' });
 
@@ -365,7 +365,7 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     }
 
     // P1-1 (incremental): When BOTH primary (`rolesUsers`) and secondary (`users`) DB role queries
-    // throw exceptions, ALL 102/104 Wave 4 actions MUST fail closed (503, NEVER 200) even with data in DB.
+    // throw exceptions, ALL 109 Wave 4 actions MUST fail closed (503, NEVER 200) even with data in DB.
     await db.getCollection('rd_tech_trl_assessments').model.create({
       tech_code: 'TECH-SYN-01', tech_name: '合成技术项', tech_domain: 'acoustic',
       current_trl: 6, target_trl_for_npi: 6, risk_flag: 'ready',
@@ -398,20 +398,21 @@ describe('v2.2.70 Wave 4 Unified Wiring & Cross-Module Security Guardrails', () 
     expect(okTrlRes.status).toBe(200);
   });
 
-  it('idempotently bootstraps all 26 Wave 4 PG tables and 20 IEC 61360 parametric templates', async () => {
+  it('idempotently bootstraps all 27 Wave 4 PG tables and 21 IEC 61360 parametric templates', async () => {
     const existing47 = new Set(RD_WORKBENCH_COLLECTION_NAMES.slice(0, 47));
     const pgDb = createV2270MockDb('postgres', existing47);
     const pgApp = createV2270MockApp(pgDb);
     await new PluginRdWorkbenchServer(pgApp as any).load();
 
     const res1 = await ensureMissingNativeTablesExist(pgDb as any, RD_WORKBENCH_COLLECTIONS, pgApp.log);
-    expect(res1.checked).toBe(114);
+    expect(res1.checked).toBe(115);
     for (const tbl of EXPECTED_WAVE4_TABLES) {
       expect(pgDb._pgTables.has(tbl)).toBe(true);
     }
 
+    expect(pgDb._tables.get('rd_plm_categories')).toHaveLength(34);
     const seededTemplates = pgDb._tables.get('rd_plm_param_templates') ?? [];
-    expect(new Set(seededTemplates.map((r) => r.category_code)).size).toBe(20);
+    expect(new Set(seededTemplates.map((r) => r.category_code)).size).toBe(21);
 
     const countBefore = seededTemplates.length;
     await applyWave4AdditiveSchemaBootstrap(pgDb as any, pgApp.log);

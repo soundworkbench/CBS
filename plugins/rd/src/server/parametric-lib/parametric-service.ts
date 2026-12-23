@@ -2,15 +2,10 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
   CATEGORY_CODE_REGEX,
-  PARAM_DATA_TYPES,
   PARAM_KEY_REGEX,
-  PARAM_PARENT_GROUP_LABELS,
-  PARAM_PARENT_GROUPS,
   PARAM_VALUE_SOURCES,
   type CategoryTreeResponse,
   type ParamCategoryGroupTree,
-  type ParamDataType,
-  type ParamParentGroup,
   type ParamTemplateRecord,
   type ParamValueSource,
   type PartParamRecord,
@@ -18,12 +13,8 @@ import {
   type PartParamsSaveInput,
   type PartParamsSaveResponse,
 } from '../../shared/parametric-lib/index';
-import {
-  PARAM_CATEGORY_CATALOG,
-  PARAM_CATEGORY_NAME_MAP,
-  effectiveEnumOptions,
-  seedParametricTemplates,
-} from './catalog-seed';
+import { getCategoryRegistry } from '../plm/category-registry';
+import { invalidatePartFacets } from '../plm/parts-facet-cache';
 import {
   assertCasAffectedOne,
   assertParametricAuthenticated,
@@ -64,14 +55,6 @@ const PartParamsSaveSchema = z.object({
   replace_category: z.boolean().optional(),
 });
 
-export function getTemplatesModel(db: Database) {
-  const col = db.getCollection('rd_plm_param_templates');
-  if (!col?.model) {
-    throw new ParametricLibError('COLLECTION_MISSING', 500, '数据表 rd_plm_param_templates 尚未注册');
-  }
-  return col.model;
-}
-
 export function getPartParamsModel(db: Database) {
   const col = db.getCollection('rd_plm_part_params');
   if (!col?.model) {
@@ -80,49 +63,7 @@ export function getPartParamsModel(db: Database) {
   return col.model;
 }
 
-function parseJsonStringArray(raw: unknown): string[] {
-  if (Array.isArray(raw)) {
-    return raw.map((x) => String(x)).filter((s) => s.length > 0);
-  }
-  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed.map((x) => String(x)).filter((s) => s.length > 0);
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
-
-export function mapParamTemplateRow(raw: unknown): ParamTemplateRecord {
-  const p = toPlain(raw);
-  const groupRaw = String(p.parent_group ?? 'passive');
-  const parentGroup: ParamParentGroup = (PARAM_PARENT_GROUPS as readonly string[]).includes(groupRaw)
-    ? (groupRaw as ParamParentGroup)
-    : 'passive';
-  const typeRaw = String(p.data_type ?? 'text');
-  const dataType: ParamDataType = (PARAM_DATA_TYPES as readonly string[]).includes(typeRaw)
-    ? (typeRaw as ParamDataType)
-    : 'text';
-  return {
-    id: Number(p.id ?? 0),
-    category_code: String(p.category_code ?? ''),
-    category_name: String(p.category_name ?? ''),
-    parent_group: parentGroup,
-    param_key: String(p.param_key ?? ''),
-    param_label: String(p.param_label ?? ''),
-    data_type: dataType,
-    base_unit: String(p.base_unit ?? ''),
-    display_units_json: parseJsonStringArray(p.display_units_json),
-    enum_options_json: effectiveEnumOptions(String(p.category_code), String(p.param_key), parseJsonStringArray(p.enum_options_json)),
-    is_required: Boolean(p.is_required),
-    sort_order: Number(p.sort_order ?? 10),
-    lock_version: Number(p.lock_version ?? 1),
-    created_at: toIsoString(p.created_at ?? p.createdAt),
-    updated_at: toIsoString(p.updated_at ?? p.updatedAt),
-  };
-}
+export { mapParamTemplateRow } from '../plm/category-registry';
 
 export function mapPartParamRow(raw: unknown): PartParamRecord {
   const p = toPlain(raw);
@@ -152,63 +93,25 @@ export function mapPartParamRow(raw: unknown): PartParamRecord {
   };
 }
 
-export async function ensureTemplatesSeededIfEmpty(db: Database): Promise<void> {
-  const model = getTemplatesModel(db);
-  const existing = await model.findAll({});
-  if (!Array.isArray(existing) || existing.length === 0) {
-    await seedParametricTemplates(db);
-  }
-}
-
 export async function getParametricCategoryTree(db: Database): Promise<CategoryTreeResponse> {
-  await ensureTemplatesSeededIfEmpty(db);
-  const tplModel = getTemplatesModel(db);
-  const paramModel = getPartParamsModel(db);
-
-  const tplRows = (await tplModel.findAll({ order: [['sort_order', 'ASC']] })).map(mapParamTemplateRow);
-  const paramRows = (await paramModel.findAll({})).map(mapPartParamRow);
-
-  const tplCountByCat = new Map<string, number>();
-  const metaByCat = new Map<string, { name: string; group: ParamParentGroup }>();
-
-  for (const cat of PARAM_CATEGORY_CATALOG) {
-    metaByCat.set(cat.category_code, { name: cat.category_name, group: cat.parent_group });
-  }
-  for (const tpl of tplRows) {
-    tplCountByCat.set(tpl.category_code, (tplCountByCat.get(tpl.category_code) ?? 0) + 1);
-    if (!metaByCat.has(tpl.category_code)) {
-      metaByCat.set(tpl.category_code, { name: tpl.category_name, group: tpl.parent_group });
-    }
-  }
-
+  const registry = await getCategoryRegistry(db);
+  const paramRows = (await getPartParamsModel(db).findAll({})).map(mapPartParamRow);
   const partsByCat = new Map<string, Set<string>>();
   for (const row of paramRows) {
     if (!partsByCat.has(row.category_code)) partsByCat.set(row.category_code, new Set());
     partsByCat.get(row.category_code)!.add(row.sap_code);
   }
 
-  const groups: ParamCategoryGroupTree[] = PARAM_PARENT_GROUPS.map((group) => {
-    const categories = Array.from(metaByCat.entries())
-      .filter(([, meta]) => meta.group === group)
-      .map(([code, meta]) => ({
-        category_code: code,
-        category_name: meta.name,
-        parent_group: group,
-        template_count: tplCountByCat.get(code) ?? 0,
-        part_count: partsByCat.get(code)?.size ?? 0,
-      }));
-    return {
-      parent_group: group,
-      group_label: PARAM_PARENT_GROUP_LABELS[group],
-      categories,
-    };
-  });
-
-  return {
-    groups,
-    total_categories: metaByCat.size,
-    total_templates: tplRows.length,
-  };
+  const groups: ParamCategoryGroupTree[] = [];
+  for (const parent of registry.nodes.values()) {
+    const categories = [...registry.leaves.values()].filter(c => c.parent_code === parent.code).map(c => ({
+      category_code: c.code, category_name: c.name, parent_group: parent.code,
+      template_count: registry.byCategory.get(c.code)?.length ?? 0,
+      part_count: partsByCat.get(c.code)?.size ?? 0,
+    }));
+    if (categories.length) groups.push({ parent_group: parent.code, group_label: parent.name, categories });
+  }
+  return { groups, total_categories: registry.leaves.size, total_templates: registry.templates.length };
 }
 
 export async function getCategoryTemplates(
@@ -219,13 +122,7 @@ export async function getCategoryTemplates(
   if (!CATEGORY_CODE_REGEX.test(code)) {
     throw new ParametricLibError('INVALID_CATEGORY', 400, '分类编码格式非法');
   }
-  await ensureTemplatesSeededIfEmpty(db);
-  const tplModel = getTemplatesModel(db);
-  const rows = await tplModel.findAll({
-    where: { category_code: code },
-    order: [['sort_order', 'ASC']],
-  });
-  return rows.map(mapParamTemplateRow);
+  return (await getCategoryRegistry(db)).byCategory.get(code) ?? [];
 }
 
 async function getDraftHint(db: Database, sapCode: string) {
@@ -239,9 +136,10 @@ async function getDraftHint(db: Database, sapCode: string) {
 
   const path = String(draft.category_path ?? '').trim();
   const summary = String(draft.spec_normalized ?? '').trim().slice(0, 300);
-  const suggested = PARAM_CATEGORY_CATALOG.find(cat => cat.category_name === path)?.category_code
-    ?? parseSapPartText({ name: path }).category_code
-    ?? parseSapPartText({ name: summary }).category_code;
+  const registry = await getCategoryRegistry(db);
+  const suggested = [...registry.leaves.values()].find(cat => cat.name === path)?.code
+    ?? parseSapPartText({ name: path }, registry).category_code
+    ?? parseSapPartText({ name: summary }, registry).category_code;
   return {
     draft_spec_status: draft.cleansing_status,
     draft_spec_summary: summary,
@@ -276,8 +174,13 @@ export async function getPartParametricValues(
     }
   }
 
-  const categoryCode = stored[0]?.category_code ?? null;
-  const templates = categoryCode ? await getCategoryTemplates(db, categoryCode) : [];
+  const registry = await getCategoryRegistry(db);
+  const votes = new Map<string, number>();
+  for (const row of stored) {
+    if (registry.leaves.has(row.category_code)) votes.set(row.category_code, (votes.get(row.category_code) ?? 0) + 1);
+  }
+  const categoryCode = [...votes.keys()].sort((a, b) => votes.get(b)! - votes.get(a)! || (a < b ? -1 : 1))[0] ?? null;
+  const templates = categoryCode ? registry.byCategory.get(categoryCode) ?? [] : [];
 
   return {
     sap_code: sapCode,
@@ -308,8 +211,9 @@ export async function savePartParametricValues(
     );
   }
   const input: PartParamsSaveInput = parsed.data;
-  const templates = await getCategoryTemplates(db, input.category_code);
-  if (templates.length === 0 && !PARAM_CATEGORY_NAME_MAP[input.category_code]) {
+  const registry = await getCategoryRegistry(db);
+  const templates = registry.byCategory.get(input.category_code) ?? [];
+  if (!registry.leaves.has(input.category_code)) {
     throw new ParametricLibError('UNKNOWN_CATEGORY', 404, `未找到物料分类「${input.category_code}」`);
   }
 
@@ -332,6 +236,9 @@ export async function savePartParametricValues(
     const out: PartParamRecord[] = [];
 
     for (const item of input.params) {
+      if (registry.disabled.has(input.category_code + ':' + item.param_key)) {
+        throw new ParametricLibError('DISABLED_PARAMETER', 400, '参数已停用');
+      }
       const tpl = tplByKey.get(item.param_key);
       const baseUnit = tpl?.base_unit || item.unit || '';
       let numericBase: number | null = null;
@@ -463,6 +370,7 @@ export async function savePartParametricValues(
     return out;
   });
 
+  invalidatePartFacets(db);
   return {
     sap_code: input.sap_code,
     category_code: input.category_code,

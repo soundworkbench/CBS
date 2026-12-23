@@ -99,10 +99,10 @@ describe('v2.2.65 E2E Backend Wiring — 30 Collections, Read-Only REST ACLs & A
     const legacy19 = new Set(RD_WORKBENCH_COLLECTION_NAMES.slice(0, 19));
     const wave1And2Fifteen = RD_WORKBENCH_COLLECTION_NAMES.slice(19, 34);
     const wave3Thirteen = RD_WORKBENCH_COLLECTION_NAMES.slice(34, 47);
-    const wave4TwentySix = RD_WORKBENCH_COLLECTION_NAMES.slice(47, 73);
+    const wave4TwentySeven = RD_WORKBENCH_COLLECTION_NAMES.slice(47, 74);
     expect(wave1And2Fifteen).toHaveLength(15);
     expect(wave3Thirteen).toHaveLength(13);
-    expect(wave4TwentySix).toHaveLength(26);
+    expect(wave4TwentySeven).toHaveLength(27);
 
     const pgDb = createWiringMockDb('postgres', legacy19);
     const pgApp = createWiringMockApp(pgDb);

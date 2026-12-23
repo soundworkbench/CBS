@@ -13,7 +13,7 @@ import {
   sanitizeParametricActorName,
   savePartParametricValues,
   searchPartsByParams,
-  seedParametricTemplates,
+  seedParametricTemplates, CATEGORY_SEEDS, PARAM_TEMPLATE_SEEDS,
 } from '../src/server/parametric-lib/index';
 
 function matchesWhere(row: Record<string, any>, where?: Record<string, any>): boolean {
@@ -168,6 +168,8 @@ function createMockDb(options: {
     _lockCalls: lockCalls,
   };
 
+  tables.set('rd_plm_categories', CATEGORY_SEEDS.map(c => ({ id: autoId++, ...structuredClone(c) })));
+  tables.set('rd_plm_param_templates', PARAM_TEMPLATE_SEEDS.map(t => ({ id: autoId++, lock_version: 1, ...structuredClone(t) })));
   registerParametricLibCollections(db);
   return db;
 }
@@ -515,8 +517,8 @@ describe('Parametric Lib — Service Concurrency, Range Search & Batch Auto-Pars
 });
 
 describe('Parametric Lib — Actions Fail-Closed DB Auth, RBAC & Zero-PII', () => {
-  it('exposes all 8 parametric actions and rejects unauthenticated/guest sessions with 401', async () => {
-    expect(PARAMETRIC_LIB_ACTION_NAMES).toHaveLength(8);
+  it('exposes all 13 parametric actions and rejects unauthenticated/guest sessions with 401', async () => {
+    expect(PARAMETRIC_LIB_ACTION_NAMES).toHaveLength(13);
     const db = createMockDb();
     const actions = createParametricLibActions(db);
 
@@ -550,7 +552,7 @@ describe('Parametric Lib — Actions Fail-Closed DB Auth, RBAC & Zero-PII', () =
     const ctxEngRead = makeActionCtx(db, { user: { id: 101, nickname: '硬件工程师' } });
     await actions.parametricCategoryTree(ctxEngRead as any, async () => {});
     expect(ctxEngRead.status).toBe(200);
-    expect(ctxEngRead.body.data.total_categories).toBe(20);
+    expect(ctxEngRead.body.data.total_categories).toBe(21);
 
     const ctxEngBatch = makeActionCtx(db, {
       user: { id: 101, nickname: '硬件工程师', roles: ['plm_admin'] },
@@ -589,5 +591,75 @@ describe('Parametric Lib — Actions Fail-Closed DB Auth, RBAC & Zero-PII', () =
     expect(sanitizeParametricActorName('部门成员', '101', ['rd_engineer'])).toBe('研发工程师');
     expect(sanitizeParametricActorName('部门成员', '17', ['custom_unknown_role'])).toBe('研发成员');
     expect(sanitizeParametricActorName('林测试', '101', [])).toBe('研发成员');
+  });
+});
+
+describe('category configuration', () => {
+  it('deduplicates reads per database for 60 seconds, preserving an empty template set', async () => {
+    const { getCategoryRegistry } = await import('../src/server/plm/category-registry');
+    const db = createMockDb();
+    db._tables.set('rd_plm_param_templates', []);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100);
+    try {
+      const initial = await getCategoryRegistry(db);
+      expect(initial.templates).toEqual([]);
+      expect((await getCategoryRegistry(createMockDb())).templates.length).toBeGreaterThan(80);
+      now.mockReturnValue(60099);
+      expect(await getCategoryRegistry(db)).toBe(initial);
+      now.mockReturnValue(60100);
+      expect(await getCategoryRegistry(db)).not.toBe(initial);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('uses canonical roles, validates the whole tree and refreshes rules and templates after CAS writes', async () => {
+    const db = createMockDb({ userRoles: [{ userId: 1, roleName: 'admin' }, { userId: 2, roleName: 'rd_member' }] });
+    await seedParametricTemplates(db);
+    const actions = createParametricLibActions(db);
+    async function invoke(name: keyof typeof actions, body: Record<string, unknown> = {}, id = 1) {
+      const ctx = makeActionCtx(db, { user: id ? { id, roles: ['admin'] } : null, body });
+      await actions[name](ctx as any, async () => {});
+      return ctx;
+    }
+    for (const name of ['parametricCategoryList', 'parametricCategoryUpsert', 'parametricTemplateUpsert',
+      'parametricParseRuleTest', 'parametricCategoryReorder'] as const) {
+      expect((await invoke(name, {}, 0)).status).toBe(401);
+      expect((await invoke(name, {}, 2)).status).toBe(403);
+    }
+    expect((await invoke('parametricCategoryList')).body.data.categories).toHaveLength(34);
+    const parse = async (name: string) => (await invoke('parametricPartAutoParse', { name })).body.data;
+    expect(await parse('薄膜电容 10nF')).toMatchObject({ category_code: 'through_hole_passive' });
+    const upsert = 'parametricCategoryUpsert';
+    const leaf = { code: 'test_part', name: '测试元件', node_kind: 'leaf_category',
+      parent_code: 'electronics_passive', parse_rules_json: [{ pattern: 'Alpha[0-9]{2}' }] };
+    for (const pattern of ['(a+)+', '(a)\\1', 'a'.repeat(161), 'a?a?a?a?a?a?a?a?b']) {
+      expect((await invoke('parametricParseRuleTest', { pattern, text: 'aaa' })).status).toBe(400);
+      expect((await invoke(upsert, { ...leaf, parse_rules_json: [pattern] })).status).toBe(400);
+    }
+    expect((await invoke('parametricParseRuleTest', { pattern: '^alpha', text: 'Alpha20' })).body.data.matched).toBe(true);
+    expect((await invoke(upsert, { ...leaf, code: 'all' })).status).toBe(400);
+    expect((await invoke(upsert, { code: 'electronics_passive', parent_code: 'electronics_passive', lock_version: 1 })).status).toBe(400);
+    expect((await invoke(upsert, { code: 'in_house', sap_product_types_json: ['9005'], lock_version: 1 })).status).toBe(400);
+    expect((await invoke(upsert, { ...leaf, parent_code: leaf.code })).status).toBe(400);
+    expect((await invoke(upsert, leaf)).status).toBe(200);
+    expect((await invoke(upsert, leaf)).status).toBe(409);
+    expect(await parse('Alpha20')).toMatchObject({ category_code: leaf.code, category_name: leaf.name });
+    const tpl = { category_code: leaf.code, param_key: 'rating', param_label: '额定值', data_type: 'text',
+      external_aliases_json: ['Rated Value'] };
+    expect((await invoke('parametricTemplateUpsert', tpl)).status).toBe(200);
+    expect((await invoke('parametricTemplateUpsert', tpl)).status).toBe(409);
+    const { getCategoryRegistry } = await import('../src/server/plm/category-registry');
+    const { searchKey } = await import('../src/server/part-catalog/candidates');
+    expect(searchKey({ parameterId: 8, parameterText: 'Rated Value', valueText: '5' },
+      await getCategoryRegistry(db), leaf.code)).toBe('rating');
+    const items = [{ code: leaf.code, expected_lock_version: 1, sort_order: 0 }];
+    expect((await invoke('parametricCategoryReorder', { items })).status).toBe(200);
+    expect((await invoke('parametricCategoryReorder', { items })).status).toBe(409);
+    expect((await invoke(upsert, { code: leaf.code, lock_version: 2, is_enabled: false })).status).toBe(200);
+    expect((await parse('Alpha20')).category_code).toBeNull();
+    expect(db._executedSql.filter((q: any) => q.sql.includes('INSERT INTO rd_plm_part_audit_logs'))).toHaveLength(4);
+    await seedParametricTemplates(db);
+    expect(db._tables.get('rd_plm_categories').find((r: any) => r.code === leaf.code)).toMatchObject({ is_enabled: false, lock_version: 3 });
   });
 });
