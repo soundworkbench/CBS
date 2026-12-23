@@ -372,3 +372,124 @@ export interface TriggerNodeAgentEventResult {
   eventType: 'draft_requested' | 'review_requested';
   createdAt: string;
 }
+
+// ==================== Project Docs Workspace & Preview (Batch 2) ====================
+
+export interface ProjectDocAttachmentDto {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  downloadUrl: string;
+  previewUrl: string;
+}
+
+export interface ProjectDocOwnerDto {
+  userId: string | null;
+  role: string;
+}
+
+export interface ProjectDocItemDto {
+  id: number | string | null;
+  projectId: string;
+  nodeKey: string;
+  nodeCode: string;
+  nodeName: string;
+  stageKey: string;
+  stageLabel: string;
+  nodeType: string;
+  deliverableName: string;
+  artifactKind: string;
+  artifactRefId: string;
+  isRequired: boolean;
+  status: string;
+  lastVerifiedStatus: string;
+  lockVersion: number;
+  hasContent: boolean;
+  hasMarkdown: boolean;
+  contentLength: number;
+  artifactUrl: string | null;
+  previewUrl: string | null;
+  attachments: ProjectDocAttachmentDto[];
+  updatedAt: string | null;
+  owner: ProjectDocOwnerDto;
+  contentMarkdown?: string | null;
+  contentTruncated?: boolean;
+}
+
+export interface ProjectDocNodeSummaryDto {
+  nodeKey: string;
+  nodeCode: string;
+  nodeName: string;
+  stageKey: string;
+  stageLabel: string;
+  uploadedCount: number;
+  totalCount: number;
+  primaryDoc: {
+    id: number | string | null;
+    deliverableName: string;
+    status: string;
+    hasContent: boolean;
+    updatedAt: string | null;
+    previewUrl: string | null;
+    attachmentCount: number;
+  } | null;
+}
+
+export interface ProjectDocsStageSummaryDto {
+  stageKey: string;
+  stageLabel: string;
+  nodeCount: number;
+  uploadedCount: number;
+  totalCount: number;
+}
+
+export interface ProjectDocsListResultDto {
+  project: {
+    projectId: string;
+    name: string;
+    stage: string;
+    status: string;
+    source: string;
+  };
+  stages: ProjectDocsStageSummaryDto[];
+  nodes: Array<{
+    nodeKey: string;
+    code: string;
+    name: string;
+    stageKey: string;
+    stageLabel: string;
+    nodeType: string;
+    status: string;
+    ownerRole: string;
+  }>;
+  items: ProjectDocItemDto[];
+  total: number;
+  byNodeSummary: Record<string, ProjectDocNodeSummaryDto>;
+}
+
+export interface BatchSubmitSkippedItemDto {
+  deliverableId: number | string | null;
+  nodeKey?: string;
+  deliverableName?: string;
+  status?: string;
+  reason: string;
+}
+
+export interface BatchSubmitStageResultDto {
+  projectId: string;
+  stage: string | null;
+  submittedIds: Array<number | string>;
+  submittedCount: number;
+  skipped: BatchSubmitSkippedItemDto[];
+  skippedCount: number;
+  eventsEmitted: number;
+}
+
+export interface DeliverablePreviewResult {
+  blob: Blob;
+  contentType: string;
+  disposition: 'inline' | 'attachment';
+  filename: string;
+  text?: string;
+}

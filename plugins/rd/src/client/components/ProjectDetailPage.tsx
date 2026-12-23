@@ -70,7 +70,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
     editDrawerOpen, setEditDrawerOpen, detailStages, currentStageIndex, activeStageMeta, setSelectedStageKey,
     activeTabGroup, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey,
     sheetOpen, setSheetOpen, setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt,
-    setFeishuError, loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail,
+    setFeishuError, loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail, openInDocsTab,
     projectId, snapshot, apiClient, onBack, onSwitchProject, onDataChanged, onToast,
   } = model;
   const summaries = useMemo(
@@ -360,6 +360,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         isReadOnly={isReadOnly && !(canEditProject && selectedNodeDetail?.syncedEditable)}
         canEditNode={canEditNodes && selectedNodeDetail?.source !== 'meegle'}
         onClose={() => setSheetOpen(false)}
+        onOpenInDocsTab={openInDocsTab}
         onUpdated={async () => {
           await loadProjectDetailData(undefined, true);
           await onDataChanged?.();

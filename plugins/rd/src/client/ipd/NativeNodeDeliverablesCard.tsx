@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { Download, Eye, FileText } from 'lucide-react';
 import { isReviewNodeKey } from '../../shared/ai-prereview/index';
 import { errorText } from '../api/feedback';
+import { deferPanel } from '../deferPanel';
 import { RdSelect } from '../ui/RdSelect';
 import {
   DeliverableActions,
@@ -9,6 +10,11 @@ import {
   downloadMarkdownDeliverable,
   readDeliverable,
 } from './DeliverableActions';
+import type { PreviewModalItem } from './ProjectDocsWorkspace.js';
+
+const DeliverablePreviewModal = deferPanel(() =>
+  import('./index.js').then((m) => m.DeliverablePreviewModal),
+);
 import {
   IPD_ARTIFACT_KIND_LABELS,
   IPD_DELIVERABLE_STATUS_META,
@@ -42,6 +48,7 @@ export function mapNodeDeliverablesToDisplayItems(
 import {
   downloadDeliverable,
   fetchIpdNodeAgentDrawer,
+  IpdApiError,
   saveIpdDeliverableContent,
 } from './ipdEngineApi.js';
 import type { NodeAgentSectionsApi } from './NodeAgentSections.js';
@@ -63,6 +70,7 @@ export interface NativeNodeDeliverablesCardProps {
   docsEditable: boolean;
   api?: Pick<NodeAgentSectionsApi, 'loadAgentDrawer' | 'saveDeliverableContent'>;
   onDeliverableSaved?: () => Promise<void> | void;
+  onOpenInDocsTab?: (target: { deliverableId?: number | string | null; nodeKey: string; deliverableName: string }) => void;
   plmBind?: {
     unboundArtifacts: readonly IpdPlmCandidateArtifact[];
     disabled: boolean;
@@ -103,12 +111,15 @@ export function NativeNodeDeliverablesCard({
   docsEditable,
   api,
   onDeliverableSaved,
+  onOpenInDocsTab,
   plmBind,
 }: NativeNodeDeliverablesCardProps) {
   const [drawerData, setDrawerData] = useState<IpdNodeAgentDrawerResponse | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState(0);
 
   const activeScope = `${projectId}::${nodeKey}`;
   const activeScopeRef = useRef(activeScope);
@@ -220,6 +231,49 @@ export function NativeNodeDeliverablesCard({
 
   const effectiveReadonly = !docsEditable || !scopedDrawerData || scopedDrawerData.nodeReadonly;
 
+  const previewItems = useMemo<PreviewModalItem[]>(() => {
+    const out: PreviewModalItem[] = [];
+    for (const row of rows) {
+      const item = row.agentItem;
+      if (!item) continue;
+      if (item.attachments?.length) {
+        for (const att of item.attachments) {
+          out.push({
+            key: `att:${att.id}`,
+            deliverableId: item.id,
+            deliverableName: item.deliverableName,
+            nodeKey,
+            status: item.status,
+            lastVerifiedStatus: item.lastVerifiedStatus,
+            hasContent: true,
+            attachmentId: att.id,
+            attachmentFilename: att.filename,
+          });
+        }
+      } else if (item.contentMarkdown?.trim()) {
+        out.push({
+          key: `md:${String(item.id ?? item.deliverableName)}`,
+          deliverableId: item.id,
+          deliverableName: item.deliverableName,
+          nodeKey,
+          status: item.status,
+          lastVerifiedStatus: item.lastVerifiedStatus,
+          hasContent: true,
+          inlineMarkdown: item.contentMarkdown,
+        });
+      }
+    }
+    return out;
+  }, [rows, nodeKey]);
+
+  const openPreviewByKey = (targetKey: string) => {
+    const idx = previewItems.findIndex((item) => item.key === targetKey);
+    if (idx >= 0) {
+      setPreviewIndex(idx);
+      setPreviewOpen(true);
+    }
+  };
+
   const handleAction = async (
     item: IpdAgentDeliverableRecord,
     action: 'submitted' | 'verified' | 'blocked' | File | { deleteAttachmentId: string },
@@ -237,6 +291,7 @@ export function NativeNodeDeliverablesCard({
     const scopeAtStart = activeScope;
     const key = String(item.id ?? item.deliverableName);
     const deleting = Boolean(typeof action === 'object' && 'deleteAttachmentId' in action);
+    const isFileUpload = typeof action === 'object' && !('deleteAttachmentId' in action);
     if (deleting && !isReviewNodeKey(nodeKey)) return;
     setSavingKey(key);
     setErrorMsg(null);
@@ -251,14 +306,35 @@ export function NativeNodeDeliverablesCard({
         changes = await readDeliverable(action);
       }
       if (activeScopeRef.current !== scopeAtStart) return;
-      const payload: SaveDeliverableContentInput = {
+      const basePayload: SaveDeliverableContentInput = {
         projectId: scopedDrawerData.projectId,
         nodeKey: scopedDrawerData.nodeKey,
         ...(item.id != null ? { deliverableId: item.id } : { deliverableName: item.deliverableName }),
         ...changes,
         ...(item.lockVersion > 0 ? { expectedLockVersion: item.lockVersion } : {}),
       };
-      const res = await (apiRef.current?.saveDeliverableContent ?? saveIpdDeliverableContent)(payload);
+      const saveFn = apiRef.current?.saveDeliverableContent ?? saveIpdDeliverableContent;
+      let res;
+      let fallbackDraftMessage: string | null = null;
+      try {
+        res = await saveFn(basePayload);
+      } catch (uploadErr) {
+        const status =
+          uploadErr instanceof IpdApiError
+            ? uploadErr.status
+            : Number((uploadErr as { status?: number; response?: { status?: number } })?.status ?? (uploadErr as { response?: { status?: number } })?.response?.status ?? 0);
+        const code =
+          uploadErr instanceof IpdApiError
+            ? uploadErr.code
+            : String((uploadErr as { code?: string })?.code ?? '');
+        if (isFileUpload && status === 409 && code !== 'VERSION_CONFLICT') {
+          const blockReason = errorText(uploadErr, '上游阶段评审尚未通过');
+          res = await saveFn({ ...basePayload, status: 'draft' });
+          fallbackDraftMessage = `文件已上传并保留为草稿；因上游评审未完成无法自动提审（${blockReason}），待上游通过后可点击「提审」。`;
+        } else {
+          throw uploadErr;
+        }
+      }
       if (activeScopeRef.current !== scopeAtStart) return;
       setDrawerData((prev) =>
         prev && prev.projectId === scopedDrawerData.projectId && prev.nodeKey === scopedDrawerData.nodeKey
@@ -271,15 +347,16 @@ export function NativeNodeDeliverablesCard({
           : prev,
       );
       setNoticeMsg(
-        deleting
-          ? '附件已删除。'
-          : res.eventEmitted
-            ? '交付件已提审。'
-            : action === 'verified'
-              ? '交付件已核验通过。'
-              : action === 'blocked'
-                ? '交付件已退回。'
-                : '交付件已更新。',
+        fallbackDraftMessage ??
+          (deleting
+            ? '附件已删除。'
+            : res.eventEmitted
+              ? '交付件已提审。'
+              : action === 'verified'
+                ? '交付件已核验通过。'
+                : action === 'blocked'
+                  ? '交付件已退回。'
+                  : '交付件已更新。'),
       );
       await onDeliverableSaved?.();
     } catch (err) {
@@ -394,6 +471,7 @@ export function NativeNodeDeliverablesCard({
                   attachments={agentItem.attachments}
                   canDelete={!effectiveReadonly && isReviewNodeKey(nodeKey)}
                   disabled={savingKey !== null}
+                  onPreview={(id) => openPreviewByKey(`att:${id}`)}
                   onDownload={(id, filename) =>
                     void downloadDeliverable(id, filename).catch(() => {
                       if (activeScopeRef.current === activeScope) setErrorMsg('下载附件失败。');
@@ -404,20 +482,63 @@ export function NativeNodeDeliverablesCard({
               )}
 
               {hasLegacyMarkdown && agentItem && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    data-testid={`native-deliverable-preview-md-${row.key}`}
+                    style={{ ...compactButtonStyle, maxWidth: '100%', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                    onClick={() => openPreviewByKey(`md:${String(agentItem.id ?? agentItem.deliverableName)}`)}
+                  >
+                    <Eye size={12} aria-hidden="true" />
+                    <span>{agentItem.deliverableName}.md</span>
+                  </button>
                   <button
                     type="button"
                     data-testid={`native-deliverable-export-md-${row.key}`}
-                    style={{ ...compactButtonStyle, maxWidth: '100%' }}
+                    style={{ ...compactButtonStyle, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                     onClick={() => downloadMarkdownDeliverable(agentItem.deliverableName, agentItem.contentMarkdown!)}
                   >
-                    下载 {agentItem.deliverableName}.md
+                    <Download size={11} aria-hidden="true" />
+                    <span>下载 {agentItem.deliverableName}.md</span>
                   </button>
                 </div>
               )}
             </div>
           );
         })
+      )}
+
+      {previewOpen && previewItems.length > 0 && (
+        <DeliverablePreviewModal
+          open={previewOpen}
+          projectId={projectId}
+          items={previewItems}
+          initialIndex={previewIndex}
+          canEdit={!effectiveReadonly}
+          onClose={() => setPreviewOpen(false)}
+          onOpenInDocsTab={
+            onOpenInDocsTab
+              ? (item) =>
+                  onOpenInDocsTab({
+                    deliverableId: item.deliverableId,
+                    nodeKey: item.nodeKey,
+                    deliverableName: item.deliverableName,
+                  })
+              : undefined
+          }
+          onVerify={
+            !effectiveReadonly
+              ? async (item, nextStatus) => {
+                  const target = agentDeliverables.find(
+                    (d) =>
+                      (item.deliverableId != null && String(d.id) === String(item.deliverableId)) ||
+                      d.deliverableName === item.deliverableName,
+                  );
+                  if (target) await handleAction(target, nextStatus);
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   );

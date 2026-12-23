@@ -295,16 +295,17 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(ruler.querySelector('[data-stage-key="charter"]')?.textContent).toContain('未开始节点 0/0');
     expect(ruler.querySelector('[data-stage-key="develop"]')?.textContent).toContain('进行中节点 1/3');
     await waitFor(() => expect(ruler.querySelector('[data-stage-key="develop"]')?.textContent).toContain('有卡点节点 1/3'));
-    expect(PROJECT_DETAIL_TABS).toHaveLength(8);
+    expect(PROJECT_DETAIL_TABS).toHaveLength(9);
     for (const tab of PROJECT_DETAIL_TABS) {
       expect(tab.label.length).toBeLessThanOrEqual(5);
     }
-    expect(PROJECT_DETAIL_TAB_GROUPS).toHaveLength(4);
+    expect(PROJECT_DETAIL_TAB_GROUPS).toHaveLength(5);
     for (const group of PROJECT_DETAIL_TAB_GROUPS) {
       expect(group.label.length).toBeLessThanOrEqual(5);
     }
     expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
       '概览',
+      '文档',
       '执行',
       '质量',
       '工程',
@@ -465,7 +466,7 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
         />
       </div>,
     );
-    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '执行', '质量', '工程']);
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '文档', '执行', '质量', '工程']);
     expect(first.container.querySelector('[data-project-tab-group="execution"]')?.getAttribute('aria-selected')).toBe('true');
     expect(first.container.querySelector('[data-project-subtab="tasks"]')?.getAttribute('data-active')).toBe('true');
     expect(first.container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();

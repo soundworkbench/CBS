@@ -65,3 +65,10 @@ export {
   FORMAL_REVIEW_VERDICT_OPTIONS,
   type FormalReviewSignoffPanelProps,
 } from './FormalReviewSignoffPanel.js';
+export {
+  ProjectDocsWorkspace,
+  DeliverablePreviewModal,
+  type ProjectDocsWorkspaceProps,
+  type DeliverablePreviewModalProps,
+  type PreviewModalItem,
+} from './ProjectDocsWorkspace.js';

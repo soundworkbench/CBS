@@ -218,7 +218,8 @@ describe('EditableNodeDrawer native deliverables (A/B/C removed)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('节点交付件（2）')).toBeTruthy();
-      expect(screen.getByText('下载 emc-report.pdf')).toBeTruthy();
+      expect(screen.getByText('emc-report.pdf')).toBeTruthy();
+      expect(screen.getByRole('button', { name: '下载 emc-report.pdf' })).toBeTruthy();
     });
 
     // A / B / C redundant sections are completely absent
@@ -276,7 +277,7 @@ describe('EditableNodeDrawer native deliverables (A/B/C removed)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('下载 emc-report.pdf')).toBeTruthy();
+      expect(screen.getByText('emc-report.pdf')).toBeTruthy();
     });
 
     const nodeB: IpdWorkflowNodeDetail = {
@@ -298,7 +299,7 @@ describe('EditableNodeDrawer native deliverables (A/B/C removed)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('native-deliverable-error').textContent).toContain('项目 B 节点读取失败');
     });
-    expect(screen.queryByText('下载 emc-report.pdf')).toBeNull();
+    expect(screen.queryByText('emc-report.pdf')).toBeNull();
   });
 });
 
@@ -335,7 +336,7 @@ describe('ProjectDetailNodeSheet single native deliverable block (A/B/C removed)
     await waitFor(() => {
       expect(screen.getByTestId('native-node-deliverables-section')).toBeTruthy();
       expect(screen.getByText('节点交付件（2）')).toBeTruthy();
-      expect(screen.getByText('下载 emc-report.pdf')).toBeTruthy();
+      expect(screen.getByText('emc-report.pdf')).toBeTruthy();
     });
 
     // Zero redundant A/B/C UI
