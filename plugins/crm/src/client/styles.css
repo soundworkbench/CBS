@@ -1,4 +1,7 @@
 .sw-crm-root {
+  --sw-crm-control-height: var(--sw-control-height, 2rem);
+  --sw-crm-field-gap: var(--sw-field-gap, 0.25rem);
+  --sw-crm-label-line-height: var(--sw-label-line-height, 1.25rem);
   min-height: 100%;
   font-size: 13px;
   line-height: 1.5;
@@ -25,6 +28,8 @@
 }
 
 .sw-crm-surface {
+  box-sizing: border-box;
+  max-width: 100%;
   border: 1px solid var(--sw-border, var(--border));
   border-radius: 6px;
   background: var(--background, var(--sw-surface));
@@ -35,6 +40,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  margin: 0;
 }
 
 .sw-crm-create-head {
@@ -59,29 +65,63 @@
 
 .sw-crm-create-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(9.25rem, 1fr));
+  gap: 0.5rem;
   align-items: end;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .sw-crm-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  justify-content: flex-end;
+  gap: var(--sw-crm-field-gap);
+  margin: 0;
+  padding: 0;
+  min-width: 0;
   font-size: 13px;
 }
 
 .sw-crm-field-label {
+  display: block;
+  margin: 0;
+  padding: 0;
   font-size: 13px;
+  line-height: var(--sw-crm-label-line-height);
   color: var(--muted-foreground, var(--sw-muted-text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sw-crm-field .sw-select {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.sw-crm-field :is([data-slot="input"], [data-slot="select-trigger"]) {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--sw-crm-control-height);
+  min-height: var(--sw-crm-control-height);
+  margin: 0;
+}
+
+.sw-crm-field input[type="date"][data-slot="input"] {
+  display: inline-flex;
+  align-items: center;
+  line-height: normal;
 }
 
 .sw-crm-create-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .sw-crm-dedup-hint {

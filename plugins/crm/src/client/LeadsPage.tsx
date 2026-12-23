@@ -60,6 +60,7 @@ import {
   canAdvanceLead,
   formatShortDate,
   INTENT_LABELS,
+  resolveScopeLabel,
   STAGE_LABELS,
   STAGE_TONES,
 } from './lead-helpers';
@@ -567,7 +568,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
   const productLineFilterOptions = metadata
     ? [
         { value: '', label: '全部授权产线' },
-        ...authorizedProductLines.map(line => ({ value: line, label: line })),
+        ...authorizedProductLines.map(line => ({ value: line, label: resolveScopeLabel(line) })),
       ]
     : [];
 
@@ -835,7 +836,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                             <div className="sw-crm-cell-stack">
                               <CellText truncate>{lead.source}</CellText>
                               <span className="sw-crm-cell-sub">
-                                {lead.productLine} · {lead.region}
+                                {resolveScopeLabel(lead.productLine)} · {resolveScopeLabel(lead.region)}
                               </span>
                             </div>
                           </TableCell>
@@ -882,7 +883,7 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
                   getCardProps={item => ({
                     code: item.leadCode,
                     title: item.company,
-                    subtitle: `${item.source} · ${item.productLine}`,
+                    subtitle: `${item.source} · ${resolveScopeLabel(item.productLine)}`,
                     metric: `${item.score} 分`,
                     metricLabel: `${item.grade} 级`,
                     alerts: item.overdue ? [{ label: '超 48 工作小时', tone: 'danger' }] : undefined,

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LEAD_GRADES, LEAD_STAGES, STAGE_TRANSITIONS } from '../src/shared/lead-domain';
 import { LeadsPage } from '../src/client/LeadsPage';
+import { resolveScopeLabel } from '../src/client/lead-helpers';
 import {
   advanceLeadStage,
   asrExtractLead,
@@ -148,6 +149,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  delete (globalThis as { __WORKBENCH_ORG__?: unknown }).__WORKBENCH_ORG__;
   window.history.replaceState({}, '', '/');
   vi.restoreAllMocks();
 });
@@ -179,7 +181,8 @@ describe('CRM LeadsPage frontend', () => {
     const table = await screen.findByRole('table', { name: '销售线索列表' });
     const headers = within(table).getAllByRole('columnheader').map(th => th.textContent?.trim() ?? '');
     expect(headers.slice(1)).toEqual(['线索与公司', '意向评分', '下次动作', '渠道来源', '当前状态']);
-    expect(screen.getByText(/授权产线：photon \/ acoustic/)).toBeTruthy();
+    expect(screen.queryByText(/授权区域：/)).toBeNull();
+    expect(screen.getByRole('combobox', { name: '授权产线' }).textContent).toContain('photon');
     expect(screen.getByText(/当前账号为只读权限/)).toBeTruthy();
     expect((screen.getByRole('button', { name: '录入线索' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -671,5 +674,170 @@ describe('CRM LeadsPage frontend', () => {
     fireEvent.click(screen.getByRole('button', { name: '系统蓝图' }));
     expect(onOpenBlueprint).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes(':leadList'))).toBe(false);
+  });
+
+  it('resolves window.__WORKBENCH_ORG__.ownerLineLabels across selects, table, drawer, insights, removes footer scope hint, and keeps 7 create fields structurally uniform', async () => {
+    (globalThis as { __WORKBENCH_ORG__?: { ownerLineLabels?: Record<string, string | { zh?: string; en?: string }> } }).__WORKBENCH_ORG__ = {
+      ownerLineLabels: {
+        line_alpha: '光学传感线',
+        line_beta: { zh: '工业视觉线', en: 'Industrial Vision' },
+        region_east: '华东区域',
+        channel_web: '官网线索',
+      },
+    };
+
+    expect(resolveScopeLabel('line_alpha')).toBe('光学传感线');
+    expect(resolveScopeLabel('line_beta')).toBe('工业视觉线');
+    expect(resolveScopeLabel('unknown_code')).toBe('unknown_code');
+    expect(resolveScopeLabel('')).toBe('');
+
+    const lead = makeLead({
+      id: '601',
+      leadCode: 'LD-000601',
+      company: '映射测试制造有限公司',
+      productLine: 'line_alpha',
+      region: 'region_east',
+      source: '官网线索',
+    });
+    const analytics: LeadAnalyticsResponse = {
+      view: 'management',
+      total: 1,
+      overdue: 0,
+      byStatus: { pending_triage: 1 },
+      byGrade: { A: 1 },
+      bySource: { channel_web: 1 },
+      overdueRule: { workHours: 48, holidaysConfigured: true },
+    };
+    const createPayloads: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes(':leadMetadata')) {
+          return jsonResponse(makeMetadata({ productLines: ['line_alpha', 'line_beta'], region: 'region_east' }));
+        }
+        if (url.includes(':access')) {
+          return jsonResponse(makeAccess({ productLines: ['line_alpha', 'line_beta'] }));
+        }
+        if (url.includes(':leadList')) {
+          return jsonResponse({
+            view: 'personal',
+            page: 1,
+            pageSize: 50,
+            total: 1,
+            emptyReason: null,
+            items: [lead],
+          } satisfies LeadListResponse);
+        }
+        if (url.includes(':leadGet')) {
+          return jsonResponse({ lead, events: [] } satisfies LeadDetailResponse);
+        }
+        if (url.includes(':leadAnalytics')) {
+          return jsonResponse(analytics);
+        }
+        if (url.includes(':createLead')) {
+          createPayloads.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+          return jsonResponse({
+            created: true,
+            merged: false,
+            reviewRequired: false,
+            eventPersisted: true,
+            replayed: false,
+            masked: false,
+            lead,
+          });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const { container } = render(<LeadsPage onOpenBlueprint={vi.fn()} />);
+
+    // 1) Table cell renders mapped Chinese labels instead of raw codes
+    const table = await screen.findByRole('table', { name: '销售线索列表' });
+    expect(within(table).getByText('光学传感线 · 华东区域')).toBeTruthy();
+    expect(within(table).queryByText(/line_alpha/)).toBeNull();
+    expect(within(table).queryByText(/region_east/)).toBeNull();
+
+    // 2) Footer no longer shows old engineering scope hint
+    expect(screen.queryByText(/授权区域：/)).toBeNull();
+
+    // 3) Create bar productLine select displays mapped Chinese label while submitting raw code
+    const createProductLineTrigger = screen.getByRole('combobox', { name: '授权产线' });
+    expect(createProductLineTrigger.textContent).toContain('光学传感线');
+    expect(createProductLineTrigger.textContent).not.toContain('line_alpha');
+
+    // Verify filter select contains mapped labels when opened
+    const filterProductLineTrigger = screen.getByRole('combobox', { name: '产线筛选' });
+    fireEvent.keyDown(filterProductLineTrigger, { key: 'ArrowDown' });
+    expect(await screen.findByRole('option', { name: '光学传感线' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '工业视觉线' })).toBeTruthy();
+    fireEvent.keyDown(filterProductLineTrigger, { key: 'Escape' });
+
+    // Submit create form and assert raw code contract is preserved
+    fireEvent.change(screen.getByLabelText('公司名称'), { target: { value: '合同契约验证公司' } });
+    fireEvent.click(screen.getByRole('button', { name: '录入线索' }));
+    await waitFor(() => {
+      expect(createPayloads).toHaveLength(1);
+    });
+    expect(createPayloads[0].productLine).toBe('line_alpha');
+    expect(createPayloads[0].region).toBe('region_east');
+
+    // 4) Detail drawer displays mapped Chinese labels
+    fireEvent.click(screen.getByText('映射测试制造有限公司'));
+    expect(await screen.findByText('光学传感线 / 华东区域')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+
+    // 5) Insights panel displays mapped Chinese label for source code
+    fireEvent.click(screen.getByRole('button', { name: '展开洞察' }));
+    const panel = await screen.findByRole('region', { name: '管理与市场洞察面板' });
+    expect(await within(panel).findByText('官网线索')).toBeTruthy();
+    expect(within(panel).queryByText('channel_web')).toBeNull();
+
+    // 6) All 7 create fields share identical wrapper tag/class and label->control binding
+    const grid = container.querySelector('[data-slot="inline-create-grid"]');
+    expect(grid).toBeTruthy();
+    const fields = Array.from(grid!.children) as HTMLElement[];
+    expect(fields).toHaveLength(7);
+    for (const field of fields) {
+      expect(field.tagName).toBe('DIV');
+      expect(field.classList.contains('sw-crm-field')).toBe(true);
+      expect(field.getAttribute('data-slot')).toBe('inline-create-field');
+      const label = field.querySelector(':scope > label.sw-crm-field-label') as HTMLLabelElement | null;
+      expect(label).toBeTruthy();
+      expect(label!.htmlFor).toBeTruthy();
+      const control = document.getElementById(label!.htmlFor);
+      expect(control).toBeTruthy();
+      expect(field.contains(control)).toBe(true);
+    }
+  });
+
+  it('keeps Chinese no-permission notice when authorizedProductLines is empty', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata({ productLines: [] }));
+        if (url.includes(':access')) return jsonResponse(makeAccess({ productLines: [], readOnly: false }));
+        if (url.includes(':leadList')) {
+          return jsonResponse({
+            view: 'personal',
+            page: 1,
+            pageSize: 50,
+            total: 0,
+            emptyReason: 'NO_DATA',
+            items: [],
+          } satisfies LeadListResponse);
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    render(<LeadsPage onOpenBlueprint={vi.fn()} />);
+
+    expect(await screen.findByText('当前账号尚未分配可用产线，暂无法录入新线索。')).toBeTruthy();
+    expect(screen.queryByText(/授权区域：/)).toBeNull();
+    expect((screen.getByRole('button', { name: '录入线索' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

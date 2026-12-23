@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Alert, Button, Input, Select, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { normalizePhone, type LeadIntent } from '../../shared/lead-domain';
 import {
@@ -12,6 +12,7 @@ import {
   type IntakeResponse,
   type LeadMetadata,
 } from '../api';
+import { resolveScopeLabel } from '../lead-helpers';
 
 type CreateMode = 'standard' | 'asr' | 'multimodal';
 
@@ -29,6 +30,7 @@ const INTENT_OPTIONS = [
 ] as const;
 
 export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLeadCreateBarProps) {
+  const idPrefix = useId();
   const [mode, setMode] = useState<CreateMode>('standard');
   const [company, setCompany] = useState('');
   const [contactName, setContactName] = useState('');
@@ -94,7 +96,10 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
     };
   }, [phone, writeDisabled]);
 
-  const productLineOptions = metadata.productLines.map(line => ({ value: line, label: line }));
+  const productLineOptions = metadata.productLines.map(line => ({
+    value: line,
+    label: resolveScopeLabel(line),
+  }));
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -217,10 +222,11 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
       )}
 
       <form onSubmit={handleSubmit} className="sw-crm-inline-create">
-        <div className="sw-crm-create-grid">
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">公司名称</span>
+        <div className="sw-crm-create-grid" data-slot="inline-create-grid">
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-company`}>公司名称</label>
             <Input
+              id={`${idPrefix}-company`}
               name="company"
               aria-label="公司名称"
               placeholder="输入客户公司全称"
@@ -228,11 +234,12 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
               disabled={writeDisabled || submitting}
               onChange={e => setCompany(e.target.value)}
             />
-          </label>
+          </div>
 
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">联系人</span>
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-contactName`}>联系人</label>
             <Input
+              id={`${idPrefix}-contactName`}
               name="contactName"
               aria-label="联系人"
               placeholder="联系人姓名"
@@ -240,11 +247,12 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
               disabled={writeDisabled || submitting}
               onChange={e => setContactName(e.target.value)}
             />
-          </label>
+          </div>
 
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">手机号</span>
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-phone`}>手机号</label>
             <Input
+              id={`${idPrefix}-phone`}
               name="phone"
               aria-label="手机号"
               placeholder="输入手机号实时查重"
@@ -252,11 +260,12 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
               disabled={writeDisabled || submitting}
               onChange={e => setPhone(e.target.value)}
             />
-          </label>
+          </div>
 
-          <div className="sw-crm-field">
-            <span className="sw-crm-field-label">授权产线</span>
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-productLine`}>授权产线</label>
             <Select
+              id={`${idPrefix}-productLine`}
               label="授权产线"
               name="productLine"
               value={productLine}
@@ -266,9 +275,10 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
             />
           </div>
 
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">渠道来源</span>
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-source`}>渠道来源</label>
             <Input
+              id={`${idPrefix}-source`}
               name="source"
               aria-label="渠道来源"
               placeholder="如官网咨询、展会、客户介绍"
@@ -276,11 +286,12 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
               disabled={writeDisabled || submitting}
               onChange={e => setSource(e.target.value)}
             />
-          </label>
+          </div>
 
-          <div className="sw-crm-field">
-            <span className="sw-crm-field-label">采购意向</span>
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-intent`}>采购意向</label>
             <Select
+              id={`${idPrefix}-intent`}
               label="采购意向"
               name="intent"
               value={intent}
@@ -290,9 +301,10 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
             />
           </div>
 
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">下次跟进日期</span>
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-nextFollowAt`}>下次跟进日期</label>
             <Input
+              id={`${idPrefix}-nextFollowAt`}
               name="nextFollowAt"
               aria-label="下次跟进日期"
               type="date"
@@ -300,13 +312,14 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
               disabled={writeDisabled || submitting}
               onChange={e => setNextFollowAt(e.target.value)}
             />
-          </label>
+          </div>
         </div>
 
         {mode === 'asr' && (
-          <label className="sw-crm-field">
-            <span className="sw-crm-field-label">语音转写文本</span>
+          <div className="sw-crm-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-transcript`}>语音转写文本</label>
             <Textarea
+              id={`${idPrefix}-transcript`}
               name="transcript"
               aria-label="语音转写文本"
               rows={2}
@@ -315,14 +328,15 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
               disabled={writeDisabled || submitting}
               onChange={e => setTranscript(e.target.value)}
             />
-          </label>
+          </div>
         )}
 
         {mode === 'multimodal' && (
           <div className="sw-crm-create-grid">
-            <label className="sw-crm-field">
-              <span className="sw-crm-field-label">图文摘要内容</span>
+            <div className="sw-crm-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-mediaText`}>图文摘要内容</label>
               <Input
+                id={`${idPrefix}-mediaText`}
                 name="mediaText"
                 aria-label="图文摘要内容"
                 placeholder="输入名片或聊天摘录"
@@ -330,10 +344,11 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
                 disabled={writeDisabled || submitting}
                 onChange={e => setMediaText(e.target.value)}
               />
-            </label>
-            <label className="sw-crm-field">
-              <span className="sw-crm-field-label">图片引用编号</span>
+            </div>
+            <div className="sw-crm-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-mediaRef`}>图片引用编号</label>
               <Input
+                id={`${idPrefix}-mediaRef`}
                 name="mediaRef"
                 aria-label="图片引用编号"
                 placeholder="可选，如 img_card_01"
@@ -341,7 +356,7 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
                 disabled={writeDisabled || submitting}
                 onChange={e => setMediaRef(e.target.value)}
               />
-            </label>
+            </div>
           </div>
         )}
 
@@ -394,9 +409,6 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
         )}
 
         <div className="sw-crm-create-footer">
-          <span className="sw-crm-cell-sub">
-            授权区域：{metadata.region || '未配置'} · 授权产线：{metadata.productLines.length ? metadata.productLines.join(' / ') : '无'}
-          </span>
           <Button type="submit" variant="default" disabled={writeDisabled || submitting}>
             {submitting
               ? '提交中…'

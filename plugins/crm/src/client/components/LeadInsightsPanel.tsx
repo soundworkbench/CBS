@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, WorkbenchError, WorkbenchLoading } from '@soundworkbench/workbench-kit/patterns';
 import { LEAD_GRADES, LEAD_STAGES, type LeadGrade, type LeadStatus } from '../../shared/lead-domain';
 import type { LeadAnalyticsResponse } from '../api';
+import { resolveScopeLabel } from '../lead-helpers';
 
 export interface DrilldownFilters {
   status?: LeadStatus;
@@ -136,7 +137,7 @@ export function LeadInsightsPanel({
                     aria-pressed={selected}
                     onClick={() => onDrilldown({ source: selected ? undefined : sourceName })}
                   >
-                    <span>{sourceName}</span>
+                    <span>{resolveScopeLabel(sourceName)}</span>
                     <span className="sw-crm-num">{count}</span>
                   </button>
                 );
