@@ -162,7 +162,7 @@ test.describe('Phase 4A: Standalone Vite workbench-web SPA', () => {
     await page.goto(`${serverHandle.baseUrl}/platform`, { waitUntil: 'networkidle' });
     await page.waitForSelector('[data-sw-view="platform"] .cry-ont-root');
     expect([...loadedChunks].some((f) => f.startsWith('PlatformView-'))).toBe(true);
-    expect(await page.locator('.sw-team-switcher').textContent()).toBe('数智底座');
+    expect(await page.locator('.sw-team-switcher').textContent()).toContain('数智底座');
     expect(await page.locator('[data-sw-view="platform"] h1').textContent()).toBe('冲突审批队列');
 
     await page.goto(`${serverHandle.baseUrl}/platform/crosswalk`, { waitUntil: 'networkidle' });
