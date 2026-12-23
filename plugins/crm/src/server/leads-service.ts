@@ -23,7 +23,7 @@ import {
   type ScoreFactor,
   type ScoreLeadInput,
 } from '../shared/leads';
-import { CrmDenied, requireRecordAccess, requireWritable, userId, type CrmActor } from './access';
+import { CrmDenied, normalizeOrgPath, requireRecordAccess, requireWritable, userId, type CrmActor } from './access';
 import { verifyLeadUniqueIndexes, type SqlExecutor } from './leads-schema';
 
 export class CrmLeadError extends Error {
@@ -563,6 +563,89 @@ export function createLeadService(executor: SqlExecutor, adapters: LeadAdapters 
       });
     }
     return lead;
+  }
+
+  interface ResolvedTargetOwner {
+    id: string;
+    department: string;
+    team: string;
+    region: string;
+    productLines: readonly string[];
+    leaderId?: string;
+  }
+
+  function canAssignTargetOwner(actor: CrmActor, target: { department: string; team: string }): boolean {
+    return actor.roles.some(role => {
+      switch (role) {
+        case 'crm_admin':
+        case 'crm_mgmt':
+        case 'crm_product_lead':
+          return true;
+        case 'crm_dept_head':
+          return target.department === actor.department;
+        case 'crm_team_lead':
+          return target.department === actor.department && target.team === actor.team;
+        default:
+          return false;
+      }
+    });
+  }
+
+  async function resolveTargetOwner(tx: SqlExecutor, targetOwnerId: string): Promise<ResolvedTargetOwner | null> {
+    if (adapters.lookupStaff) {
+      const staff = await adapters.lookupStaff();
+      const member = staff.find(s => String(s.id) === targetOwnerId);
+      if (!member || !member.active) {
+        throw new CrmLeadError(400, 'INVALID_TARGET_OWNER');
+      }
+      return {
+        id: targetOwnerId,
+        department: member.department,
+        team: member.team,
+        region: member.region,
+        productLines: member.productLines,
+        leaderId: member.leaderId,
+      };
+    }
+
+    const tblRows = await tx.query<{ scope_tbl: string | null; norm_tbl: string | null }>(
+      "SELECT to_regclass('public.crm_user_scope_ext') AS scope_tbl, to_regclass('public.crm_org_norm_rules') AS norm_tbl",
+    );
+    if (!tblRows[0]?.scope_tbl || !tblRows[0]?.norm_tbl) {
+      return null;
+    }
+
+    const scopeRows = await tx.query(
+      'SELECT user_id, region, org_path, team_id, product_lines FROM crm_user_scope_ext WHERE user_id = $1 AND enabled = TRUE',
+      [targetOwnerId],
+    );
+    if (scopeRows.length !== 1) {
+      throw new CrmLeadError(400, 'INVALID_TARGET_OWNER');
+    }
+    const scope = scopeRows[0];
+    const region = String(scope.region ?? '').trim();
+    const team = String(scope.team_id ?? '').trim();
+    const productLines = parseJson<string[]>(scope.product_lines, []);
+    let pattern: string;
+    try {
+      pattern = normalizeOrgPath(scope.org_path);
+    } catch {
+      throw new CrmLeadError(400, 'INVALID_TARGET_OWNER');
+    }
+    const ruleRows = await tx.query(
+      'SELECT dept_id FROM crm_org_norm_rules WHERE pattern = $1 AND region = $2 AND enabled = TRUE',
+      [pattern, region],
+    );
+    if (ruleRows.length !== 1 || !team || !region) {
+      throw new CrmLeadError(400, 'INVALID_TARGET_OWNER');
+    }
+    return {
+      id: targetOwnerId,
+      department: String(ruleRows[0].dept_id),
+      team,
+      region,
+      productLines,
+    };
   }
 
   async function findEventByKey(tx: SqlExecutor, eventKey: string): Promise<LeadEventRecord | null> {
@@ -1516,6 +1599,30 @@ export function createLeadService(executor: SqlExecutor, adapters: LeadAdapters 
           throw new CrmLeadError(409, 'VERSION_CONFLICT');
         }
 
+        const resolvedTarget = await resolveTargetOwner(tx, targetOwnerId);
+        if (resolvedTarget) {
+          if (!resolvedTarget.productLines.includes(lead.productLine)) {
+            throw new CrmDenied('PRODUCT_LINE_LOCKED');
+          }
+          if (!canAssignTargetOwner(actor, resolvedTarget)) {
+            throw new CrmDenied('TARGET_OWNER_OUT_OF_SCOPE');
+          }
+        }
+
+        const nextDepartmentId = resolvedTarget ? resolvedTarget.department : lead.departmentId;
+        const nextTeamId = resolvedTarget ? resolvedTarget.team : lead.teamId;
+        const nextRegionCode = resolvedTarget ? resolvedTarget.region : lead.regionCode;
+        const orgChanged = nextDepartmentId !== lead.departmentId || nextTeamId !== lead.teamId;
+        const nextLeaderId = resolvedTarget
+          ? (resolvedTarget.leaderId ?? (
+              !orgChanged
+                ? lead.leaderId
+                : (actor.department === nextDepartmentId && actor.team === nextTeamId && lead.leaderId === actor.id
+                    ? lead.leaderId
+                    : null)
+            ))
+          : lead.leaderId;
+
         let syncOk = true;
         let syncResult: Record<string, unknown> = { status: 'not_needed' };
         if (lead.externalTicketNo && adapters.externalTicketAdapter) {
@@ -1547,6 +1654,8 @@ export function createLeadService(executor: SqlExecutor, adapters: LeadAdapters 
                owner_id = $1,
                department_id = $6,
                team_id = $7,
+               region_code = $8,
+               leader_id = $9,
                assigned_at = COALESCE(assigned_at, $2),
                external_sync_status = $3,
                version = version + 1,
@@ -1559,8 +1668,10 @@ export function createLeadService(executor: SqlExecutor, adapters: LeadAdapters 
             lead.externalTicketNo ? (syncOk ? 'synced' : 'failed') : lead.externalSyncStatus,
             lead.id,
             lead.version,
-            actor.department,
-            actor.team,
+            nextDepartmentId,
+            nextTeamId,
+            nextRegionCode,
+            nextLeaderId,
           ],
         );
         if (!updated.length) throw new CrmLeadError(409, 'VERSION_CONFLICT');
@@ -1573,6 +1684,10 @@ export function createLeadService(executor: SqlExecutor, adapters: LeadAdapters 
           delta: {
             fromOwnerId: lead.ownerId,
             toOwnerId: targetOwnerId,
+            fromDepartmentId: lead.departmentId,
+            toDepartmentId: nextDepartmentId,
+            fromTeamId: lead.teamId,
+            toTeamId: nextTeamId,
             followerId: input.followerId ?? null,
             reason: input.reason ?? '',
             channel: input.channel ?? 'web',

@@ -6,6 +6,7 @@ import { guardResources } from '../src/server/actions';
 import { createLeadActions } from '../src/server/leads-actions';
 import { buildLeadDdlStatements, type SqlExecutor } from '../src/server/leads-schema';
 import { createLeadService, type LeadAdapters } from '../src/server/leads-service';
+import { buildCrmDdlStatements } from '../src/server/schema';
 import { calculateWorkingHours, hasContactData } from '../src/shared/leads';
 import { searchCrm } from '../src/shared/shell-domain';
 
@@ -364,5 +365,118 @@ describe('Phase 1 Batch 2 Leads service & security', () => {
     );
     await expect(slowActions.list(makeCtx({ state: {} }), vi.fn())).rejects.toMatchObject({ status: 401 });
     await expect(slowActions.list(makeCtx(), vi.fn())).rejects.toMatchObject({ status: 403, code: 'CRM_AUTH_TIMEOUT' });
+  });
+
+  it('prevents cross-team visibility leak when admin reassigns a team B lead to team B sales', async () => {
+    const teamBLeader: CrmActor = {
+      id: '6', roles: ['crm_team_lead'], department: 'sales', team: 'B', region: 'east',
+      productLines: ['alpha'], impersonating: false,
+    };
+    const teamBSales: CrmActor = {
+      id: '7', roles: ['crm_sales'], department: 'sales', team: 'B', region: 'east',
+      productLines: ['alpha'], impersonating: false,
+    };
+
+    // 1. With DB scope tables (production path without lookupStaff adapter)
+    await db.exec(buildCrmDdlStatements().join(';\n'));
+    await db.query(
+      `INSERT INTO crm_org_norm_rules (pattern, region, dept_id, enabled, version)
+       VALUES ('hq/sales', 'east', 'sales', TRUE, 1)`,
+    );
+    await db.query(
+      `INSERT INTO crm_user_scope_ext (user_id, region, org_path, team_id, product_lines, enabled, version)
+       VALUES
+         (4, 'east', 'hq/sales', 'A', '["alpha"]'::jsonb, TRUE, 1),
+         (7, 'east', 'hq/sales', 'B', '["alpha"]'::jsonb, TRUE, 1),
+         (8, 'east', 'hq/sales', 'B', '["beta"]'::jsonb, TRUE, 1)`,
+    );
+
+    const service = createLeadService(exec);
+    const { lead } = await service.createLead(teamBSales, {
+      phone: syntheticMobile('7001'),
+      terminalCompany: 'B组专属客户',
+    });
+    const confirmed = await service.marketConfirm(marketActor, {
+      leadId: lead.id,
+      version: lead.version,
+      eventKey: 'mc-7001',
+      leaderId: teamBLeader.id,
+    });
+
+    // Team A admin reassigns Team B's lead to Team B sales -> MUST stay in Team B
+    const reassigned = await service.leaderReassign(adminActor, {
+      leadId: lead.id,
+      version: confirmed.lead.version,
+      eventKey: 'lr-7001',
+      targetOwnerId: teamBSales.id,
+    });
+    expect(reassigned.lead.departmentId).toBe('sales');
+    expect(reassigned.lead.teamId).toBe('B');
+    expect(reassigned.lead.ownerId).toBe(teamBSales.id);
+
+    // Team A leader MUST NOT see Team B's lead or its contact info
+    expect(await service.listLeads(leaderActor)).toHaveLength(0);
+    await expect(service.getLead(leaderActor, lead.id)).rejects.toMatchObject({ status: 404, code: 'LEAD_NOT_FOUND' });
+
+    // Team B leader MUST keep access
+    const teamBList = await service.listLeads(teamBLeader);
+    expect(teamBList.map(item => item.id)).toEqual([lead.id]);
+    const teamBDetail = await service.getLead(teamBLeader, lead.id);
+    expect(teamBDetail.lead.phoneNormalized).toBe(syntheticMobile('7001'));
+
+    // Cross-team reassign from Team A to Team B clears stale Team A leader_id
+    const teamALead = await service.createLead(salesActor, {
+      phone: syntheticMobile('7002'),
+      terminalCompany: 'A组转B组客户',
+    });
+    const teamAConfirmed = await service.marketConfirm(marketActor, {
+      leadId: teamALead.lead.id,
+      version: teamALead.lead.version,
+      eventKey: 'mc-7002',
+      leaderId: leaderActor.id,
+    });
+    const movedToB = await service.leaderReassign(adminActor, {
+      leadId: teamALead.lead.id,
+      version: teamAConfirmed.lead.version,
+      eventKey: 'lr-7002',
+      targetOwnerId: teamBSales.id,
+    });
+    expect(movedToB.lead.teamId).toBe('B');
+    expect(movedToB.lead.leaderId).toBeNull();
+    await expect(service.getLead(leaderActor, teamALead.lead.id)).rejects.toMatchObject({ status: 404, code: 'LEAD_NOT_FOUND' });
+    expect((await service.getLead(teamBLeader, teamALead.lead.id)).lead.id).toBe(teamALead.lead.id);
+
+    // Team A leader cannot reassign a lead to Team B sales (out of scope)
+    const teamALead2 = await service.createLead(salesActor, {
+      phone: syntheticMobile('7003'),
+      terminalCompany: 'A组受限客户',
+    });
+    const teamAConfirmed2 = await service.marketConfirm(marketActor, {
+      leadId: teamALead2.lead.id,
+      version: teamALead2.lead.version,
+      eventKey: 'mc-7003',
+      leaderId: leaderActor.id,
+    });
+    await expect(service.leaderReassign(leaderActor, {
+      leadId: teamALead2.lead.id,
+      version: teamAConfirmed2.lead.version,
+      eventKey: 'lr-7003-denied',
+      targetOwnerId: teamBSales.id,
+    })).rejects.toMatchObject({ status: 403, code: 'TARGET_OWNER_OUT_OF_SCOPE' });
+
+    // Reassigning to user without matching product line or unknown user is rejected
+    await expect(service.leaderReassign(adminActor, {
+      leadId: teamALead2.lead.id,
+      version: teamAConfirmed2.lead.version,
+      eventKey: 'lr-7003-pl',
+      targetOwnerId: '8',
+    })).rejects.toMatchObject({ status: 403, code: 'PRODUCT_LINE_LOCKED' });
+
+    await expect(service.leaderReassign(adminActor, {
+      leadId: teamALead2.lead.id,
+      version: teamAConfirmed2.lead.version,
+      eventKey: 'lr-7003-unknown',
+      targetOwnerId: '999',
+    })).rejects.toMatchObject({ status: 400, code: 'INVALID_TARGET_OWNER' });
   });
 });
