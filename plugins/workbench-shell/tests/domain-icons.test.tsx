@@ -238,6 +238,12 @@ describe('WorkbenchShell domain icon integration', () => {
     });
 
     const trigger = el('.sw-team-switcher');
+    expect(trigger.classList.contains('text-[13px]')).toBe(true);
+    expect(trigger.classList.contains('leading-[18px]')).toBe(true);
+    expect(trigger.classList.contains('text-sm')).toBe(false);
+    expect(el('.sw-team-title').classList.contains('text-[13px]')).toBe(true);
+    expect(el('.sw-team-title').classList.contains('leading-[18px]')).toBe(true);
+    expect(el('.sw-team-title').classList.contains('text-sm')).toBe(false);
     expect(trigger.getAttribute('aria-label')).toBe('ACME · Research Workbench');
     expect(trigger.getAttribute('title')).toBe('ACME · Research Workbench');
     expect(trigger.textContent).toContain('ACME');
@@ -253,6 +259,13 @@ describe('WorkbenchShell domain icon integration', () => {
 
     await user.click(trigger);
     expect(el('#sw-workbench-switcher [data-slot="dropdown-menu-label"]').textContent).toBe('Acme Workspace');
+    const domainLinks = Array.from(document.querySelectorAll('#sw-workbench-switcher .sw-domain-link'));
+    expect(domainLinks.length).toBeGreaterThan(0);
+    for (const link of domainLinks) {
+      expect(link.classList.contains('text-[13px]')).toBe(true);
+      expect(link.classList.contains('leading-[18px]')).toBe(true);
+      expect(link.classList.contains('text-sm')).toBe(false);
+    }
     await user.keyboard('{Escape}');
 
     go('/rd', { brandName: 'Acme Workspace', brandShortName: 'ACME', locale: 'en-US' });
