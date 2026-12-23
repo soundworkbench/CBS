@@ -230,11 +230,11 @@ describe('EntityDirectory three views, transparent matrix scope, and batch lock 
     });
 
     // Reset filters so both rows are shown, then test batch lock with partial failure
-    fireEvent.click(screen.getByRole('button', { name: '重置筛选' }));
+    fireEvent.click(screen.getByRole('button', { name: '重置' }));
     await screen.findByText('Drive Beta');
 
     const lockCallsBeforeBatch = listLockedCalls;
-    fireEvent.click(screen.getByRole('checkbox', { name: '全选本页实体' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '全选本页' }));
     fireEvent.click(screen.getByRole('button', { name: '批量锁定' }));
 
     await screen.findByText('成功 1 项，失败 1 项');

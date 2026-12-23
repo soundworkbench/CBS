@@ -71,7 +71,7 @@ it('filters the directory, navigates by entity ID, renders both timelines and fo
   expect(Array.from(view.container.querySelectorAll('.sw-stat-value'), node => node.textContent))
     .toEqual(['2', '3', '1', 'Completed']);
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' drive ' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Product line' }));
+  fireEvent.click(within(screen.getByRole('search')).getByRole('button', { name: 'Product line' }));
   fireEvent.click(await screen.findByRole('option', { name: 'Line A' }));
   fireEvent.keyDown(document, { key: 'Escape' });
   await screen.findByText('Total 1');
@@ -288,8 +288,9 @@ it('combines directory facets on the server and toggles optional columns without
   render(<MemoryRouter><OntologyRoute api={api} locale="zh-CN" /></MemoryRouter>);
   await screen.findByText('MOD-71');
   expect(screen.getByText('草稿').dataset.tone).toBe('quiet');
+  const toolbar = screen.getByRole('search');
   for (const [title, item] of [['实体类型', '产品型号'], ['归属产线', 'Line A'], ['状态', '启用']] as const) {
-    fireEvent.click(screen.getByRole('button', { name: title }));
+    fireEvent.click(within(toolbar).getByRole('button', { name: title }));
     fireEvent.click(await screen.findByRole('option', { name: item }));
     fireEvent.keyDown(document, { key: 'Escape' });
     await screen.findByText('MOD-71');
@@ -299,7 +300,7 @@ it('combines directory facets on the server and toggles optional columns without
   });
   const table = screen.getByRole('table');
   expect(within(table).getByText('启用').dataset.slot).toBe('status-pill');
-  fireEvent.keyDown(screen.getByRole('button', { name: '显示列' }), { key: 'Enter' });
+  fireEvent.keyDown(within(toolbar).getByRole('button', { name: '显示' }), { key: 'Enter' });
   const item = await screen.findByRole('menuitemcheckbox', { name: '标准码' });
   expect(screen.getByRole('menuitemcheckbox', { name: '名称' }).getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(item);
