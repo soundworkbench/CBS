@@ -105,7 +105,32 @@ describe('B2 运行时读库策略生效（AI 自动预勾 / MCP 角色矩阵 / 
   it('applies ipd_ai_prereview_policy (off / regular_pass_only / protectManualChecks / vetoAlwaysManual) live without restart', async () => {
     const { model, setConfig, call } = await setup();
 
-    // 1. autoPrecheckMode === 'off' blocks auto precheck while findings submit and deliverable upsert still work
+    // 1. autoPrecheckMode === 'off' (including writebackMode === 'summary_only') blocks auto precheck while findings submit and deliverable upsert still work
+    await setConfig('ipd_ai_prereview_policy', {
+      ...defaultPolicies().ipd_ai_prereview_policy,
+      autoPrecheckMode: 'off',
+      writebackMode: 'summary_only',
+    });
+    expect(await call('ipd_review_findings_submit', {
+      ...node,
+      run_id: 'run-0-summary-only',
+      verdict_suggestion: 'ready',
+      summary_markdown: '仅摘要回写模式预审意见',
+      findings: [{ item_key: 'reg_01', verdict: 'pass', passed: true }],
+    }, ['rd_ipd_agent'])).toMatchObject({ run_id: 'run-0-summary-only' });
+    expect(await call('ipd_deliverable_upsert', {
+      ...node,
+      deliverable_name: '关闭预勾Agent起草件',
+      content_markdown: 'Agent 起草交付件内容',
+      status: 'draft',
+    }, ['rd_ipd_agent'])).toMatchObject({ deliverable_name: '关闭预勾Agent起草件', status: 'draft' });
+    await expect(call('ipd_prereview_checklist_toggle', {
+      ...node,
+      run_id: 'run-0-summary-only',
+      item_key: 'reg_01',
+      status: 'pass',
+    }, ['rd_ipd_agent'])).rejects.toMatchObject({ code: 'AUTO_PRECHECK_DISABLED', status: 403 });
+
     await setConfig('ipd_ai_prereview_policy', {
       ...defaultPolicies().ipd_ai_prereview_policy,
       autoPrecheckMode: 'off',
