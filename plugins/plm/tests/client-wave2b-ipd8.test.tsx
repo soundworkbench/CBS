@@ -740,11 +740,13 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       />,
     );
 
-    const filterBar = container.querySelector('[data-slot="filter-bar"]')!;
-    expect(filterBar).toBeTruthy();
-    const searchInput = within(filterBar as HTMLElement).getByRole('searchbox');
+    const collectionView = container.querySelector('[data-slot="collection-view"]')!;
+    expect(collectionView).toBeTruthy();
+    expect(container.querySelector('[data-slot="saved-views-bar"]')).toBeTruthy();
+    const toolbar = within(collectionView as HTMLElement).getByRole('search');
+    const searchInput = within(toolbar).getByRole('searchbox');
     fireEvent.change(searchInput, { target: { value: '收编' } });
-    const resetBtn = within(filterBar as HTMLElement).getByRole('button', { name: '重置' }) as HTMLButtonElement;
+    const resetBtn = within(toolbar).getByRole('button', { name: '重置' }) as HTMLButtonElement;
     expect(resetBtn.disabled).toBe(false);
     fireEvent.click(resetBtn);
     expect((searchInput as HTMLInputElement).value).toBe('');

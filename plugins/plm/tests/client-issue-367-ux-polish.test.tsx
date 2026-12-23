@@ -309,7 +309,7 @@ describe('Issue #367: 4 Product Workbench UX optimizations', () => {
     expect(container.textContent).toContain('他人任务');
 
     // Manual switch to 我的任务 persists in localStorage and shows empty state + 查看全部任务 CTA
-    fireEvent.click(screen.getByRole('tab', { name: '我的任务' }));
+    fireEvent.click(screen.getByRole('button', { name: '我的任务' }));
     expect(window.localStorage.getItem(TASKS_SCOPE_STORAGE_KEY)).toBe('mine');
     expect(container.querySelector('[data-tasks-mine-empty="true"]')).toBeTruthy();
 

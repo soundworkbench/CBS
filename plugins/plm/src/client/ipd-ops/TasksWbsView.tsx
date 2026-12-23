@@ -6,13 +6,18 @@ import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { GroupBySelect, LIST_GROUP_OPTIONS, type ListGroupBy } from '../ui/listGrouping';
 import { useTaskList, computeSummary, buildClientTree } from './useTaskList';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type CollectionSavedView,
+  type CollectionViewPreset,
+} from '@soundworkbench/workbench-kit';
+import {
   Button,
-  WorkbenchDataCard,
-  WorkbenchFacetedFilter,
   WorkbenchPageHeader,
-  WorkbenchTabs,
 } from '@soundworkbench/workbench-kit/patterns';
-import { FilterBar } from '@soundworkbench/workbench-kit';
+import { defaultHidden, headings, locked } from '../../shared/adminConfig';
 import { errorText } from '../api/feedback';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -26,20 +31,15 @@ import {
   type IpdTaskListResponse,
   type IpdTaskPriority,
   type IpdTaskRecord,
-  type IpdTaskStatus,
   type IpdTaskType,
   type IpdTaskUpdateInput,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
 import { createIpdTaskApi, deleteIpdTaskApi, fetchIpdTasks, updateIpdTaskApi } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
-import {
-  CONTAINER_STYLE,
-  IPD_OPS_TOKENS,
-  NEUTRAL_BORDER,
-} from './sharedStyles';
+import { CONTAINER_STYLE } from './sharedStyles';
 import { readTaskText } from './TaskTextFields';
-import { TaskEditDrawer } from './TaskEditDrawer';
+import { TaskEditDrawerBody } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
 import {
   buildProjectScheduleModel,
@@ -57,7 +57,7 @@ export {
   type ProjectScheduleTaskBar,
 };
 
-export type TasksWbsDisplayMode = 'list' | 'schedule';
+export type TasksWbsDisplayMode = 'list' | 'gantt' | 'schedule';
 
 export interface TaskProjectOption {
   projectId: string;
@@ -82,6 +82,9 @@ export interface TasksWbsViewProps {
   onUpdateTask?: (id: number, input: IpdTaskUpdateInput) => Promise<IpdTaskRecord>;
 }
 
+const TASK_LOCKED_KEYS = new Set(locked.tasks);
+const TASK_DEFAULT_HIDDEN_KEYS = new Set(defaultHidden.tasks);
+
 export function TasksWbsView({
   readOnly = false,
   createRequest,
@@ -104,13 +107,34 @@ export function TasksWbsView({
     setPriorityFilter, lineFilter, changeLines, lineOptions, projectFilter, setProjectFilter,
     hasActiveFilters, resetFilters, selectedIds, setSelectedIds, toggleSelect, toggleSelectAll,
     collapsedIds, toggleExpand, visibleRows, filteredFlat, filteredTree, matchedCount, pagination,
-  } = useTaskList({ readOnly, projectId, currentUserId, userRoles, projectOptions, initialData,
-    initialTaskCode, onFetchTasks });
-  const [viewMode, setViewMode] = useState<TasksWbsDisplayMode>(initialViewMode);
+  } = useTaskList({
+    readOnly, projectId, currentUserId, userRoles, projectOptions, initialData,
+    initialTaskCode, onFetchTasks,
+  });
+
+  const [viewMode, setViewMode] = useState<'list' | 'gantt'>(() => (initialViewMode === 'list' ? 'list' : 'gantt'));
+  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [groupBy, setGroupBy] = useState<ListGroupBy>('none');
-  const [collapsedPhases, setCollapsedPhases] = useState<Record<string, boolean>>({});
+  const [savedViews, setSavedViews] = useState<CollectionSavedView[]>([]);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
+  const [drawerDirty, setDrawerDirty] = useState(false);
+
+  // Keep CollectionView's SavedViewsBar active preset in sync when scopeTab changes
+  // programmatically (role default resolution, auto-fallback, or empty-state CTA).
+  const fromViewBarRef = useRef(false);
+  const prevScopeTabRef = useRef(scopeTab);
+  const [viewSyncKey, setViewSyncKey] = useState(0);
+  useEffect(() => {
+    if (prevScopeTabRef.current !== scopeTab) {
+      prevScopeTabRef.current = scopeTab;
+      if (fromViewBarRef.current) {
+        fromViewBarRef.current = false;
+      } else {
+        setViewSyncKey((k) => k + 1);
+      }
+    }
+  }, [scopeTab]);
 
   const columns = useLedger('tasks');
   const types = useDictionary('task_type');
@@ -219,6 +243,7 @@ export function TasksWbsView({
     setDrawerConflict(false);
     try {
       const updated = await onUpdateTask(taskId, input);
+      setDrawerDirty(false);
       setEditingTask(null);
       if (initialData) {
         setData((prev) => {
@@ -243,19 +268,140 @@ export function TasksWbsView({
     }
   };
 
+  const handleDeleteTask = async () => {
+    if (!editingTask || submitting) return;
+    setSubmitting(true);
+    setDrawerConflict(false);
+    try {
+      await deleteIpdTaskApi(editingTask.id, false, editingTask.lockVersion);
+      pages.tasks.invalidate(viewer);
+      const deletedId = editingTask.id;
+      setDrawerDirty(false);
+      setEditingTask(null);
+      setSelectedIds((prev) => new Set([...prev].filter((id) => id !== deletedId)));
+      setData((prev) => {
+        if (!prev) return prev;
+        const flat = prev.flat.filter((t) => t.id !== deletedId);
+        return { flat, total: flat.length, summary: computeSummary(flat), tree: buildClientTree(flat) };
+      });
+      if (!initialData) await loadTasks();
+    } catch (err) {
+      setDrawerError(errorText(err, '删除任务失败'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleReloadEditingTask = async () => {
     setDrawerError(null);
     setDrawerConflict(false);
+    setDrawerDirty(false);
     await loadTasks();
     setEditingTask(null);
   };
 
-  const activeCount =
-    Number(Boolean(query.trim())) +
-    statusFilter.length +
-    priorityFilter.length +
-    projectFilter.length +
-    lineFilter.length;
+  const collectionViews = useMemo<CollectionViewPreset<IpdTaskRecord>[]>(() => [
+    { id: 'all', label: '全部任务' },
+    { id: 'mine', label: '我的任务' },
+  ], []);
+
+  const collectionFilters = useMemo<CollectionFilterDef<IpdTaskRecord>[]>(() => {
+    const defs: CollectionFilterDef<IpdTaskRecord>[] = [
+      {
+        key: 'status',
+        label: '状态',
+        pinned: true,
+        options: IPD_TASK_STATUSES.map((value) => ({
+          value,
+          label: IPD_TASK_STATUS_LABELS[value],
+          count: scopeFlat.filter((t) => t.status === value).length,
+        })),
+      },
+      {
+        key: 'priority',
+        label: '优先级',
+        pinned: true,
+        options: IPD_TASK_PRIORITIES.map((value) => ({
+          value,
+          label: IPD_TASK_PRIORITY_LABELS[value],
+          count: scopeFlat.filter((t) => t.priority === value).length,
+        })),
+      },
+    ];
+    if (createRequest === undefined) {
+      defs.push({
+        key: 'line',
+        label: '产品线',
+        pinned: true,
+        options: lineOptions,
+      });
+    }
+    if (!projectId && availableProjects.length > 0) {
+      defs.push({
+        key: 'project',
+        label: '项目',
+        pinned: true,
+        options: availableProjects.map((p) => ({
+          value: p.projectId,
+          label: formatProjectDisplayName(p.projectId, p.projectName),
+          count: scopeFlat.filter((t) => t.projectId === p.projectId).length,
+        })),
+      });
+    }
+    return defs;
+  }, [availableProjects, createRequest, lineOptions, projectId, scopeFlat]);
+
+  const collectionFilterValues: CollectionFilterValues = {
+    ...(statusFilter.length ? { status: statusFilter } : {}),
+    ...(priorityFilter.length ? { priority: priorityFilter } : {}),
+    ...(lineFilter.length ? { line: lineFilter } : {}),
+    ...(projectFilter.length ? { project: projectFilter } : {}),
+  };
+
+  const handleCollectionFiltersChange = (next: CollectionFilterValues) => {
+    setStatusFilter([...(next.status ?? [])]);
+    setPriorityFilter([...(next.priority ?? [])]);
+    const nextLines = [...(next.line ?? [])];
+    if (JSON.stringify(nextLines) !== JSON.stringify(lineFilter)) {
+      changeLines(nextLines);
+    }
+    setProjectFilter([...(next.project ?? [])]);
+  };
+
+  const collectionColumns = useMemo<CollectionColumnOption<IpdTaskRecord>[]>(() => {
+    return Object.entries(headings.tasks)
+      .filter(([key]) => !readOnly || key !== 'actions')
+      .map(([key, label]) => ({
+        key,
+        label,
+        primary: key === 'title',
+        locked: TASK_LOCKED_KEYS.has(key),
+        defaultHidden: TASK_DEFAULT_HIDDEN_KEYS.has(key),
+      }));
+  }, [readOnly]);
+
+  const visibleColumnKeys = useMemo(
+    () => collectionColumns.filter((c) => c.locked || columns.visibility[c.key] !== false).map((c) => c.key),
+    [collectionColumns, columns.visibility],
+  );
+
+  const handleVisibleColumnsChange = (keys: readonly string[]) => {
+    const keySet = new Set(keys);
+    const nextVisibility: Record<string, boolean> = {};
+    for (const col of collectionColumns) {
+      nextVisibility[col.key] = Boolean(col.locked) || keySet.has(col.key);
+    }
+    columns.change(nextVisibility);
+  };
+
+  const collectionItems = viewMode === 'list' ? visibleRows : filteredFlat;
+
+  const openTaskDrawer = (task: IpdTaskRecord) => {
+    setEditingTask(task);
+    setDrawerError(null);
+    setDrawerConflict(false);
+    setDrawerDirty(false);
+  };
 
   return (
     <section className="rd-ipd-page" style={CONTAINER_STYLE} data-ipd-ops-view="tasks-wbs">
@@ -279,29 +425,6 @@ export function TasksWbsView({
         />
       )}
 
-      <div className="rd-seg-row">
-        <WorkbenchTabs<'all' | 'mine'>
-          label="任务范围"
-          value={scopeTab}
-          onChange={handleScopeTabChange}
-          items={[
-            { key: 'all', label: '全部任务' },
-            { key: 'mine', label: '我的任务' },
-          ]}
-        />
-        <div data-tasks-view-toggle="true">
-          <WorkbenchTabs<TasksWbsDisplayMode>
-            label="任务视图切换"
-            value={viewMode}
-            onChange={setViewMode}
-            items={[
-              { key: 'list', label: '列表' },
-              { key: 'schedule', label: '项目排期' },
-            ]}
-          />
-        </div>
-      </div>
-
       {autoFallbackHint && scopeTab === 'all' && (
         <div
           data-tasks-auto-fallback-hint="true"
@@ -317,53 +440,8 @@ export function TasksWbsView({
         </div>
       )}
 
-      <WorkbenchDataCard
-        className="rd-list-card"
-        toolbar={
-          <div className="rd-filterbar-row">
-            <FilterBar
-              search={query}
-              searchLabel="搜索任务"
-              placeholder="搜索任务编号、标题、阶段或责任人…"
-              onSearchChange={setQuery}
-              filters={columns.filters ? <>
-                <WorkbenchFacetedFilter title="状态" value={statusFilter} onChange={setStatusFilter}
-                  options={IPD_TASK_STATUSES.map(value => ({
-                    value,
-                    label: IPD_TASK_STATUS_LABELS[value],
-                    count: scopeFlat.filter(t => t.status === value).length,
-                  }))} />
-                <WorkbenchFacetedFilter title="优先级" value={priorityFilter} onChange={setPriorityFilter}
-                  options={IPD_TASK_PRIORITIES.map(value => ({
-                    value,
-                    label: IPD_TASK_PRIORITY_LABELS[value],
-                    count: scopeFlat.filter(t => t.priority === value).length,
-                  }))} />
-                {createRequest === undefined && (
-                  <WorkbenchFacetedFilter title="产品线" value={lineFilter} onChange={changeLines}
-                    options={lineOptions} />
-                )}
-                {!projectId && availableProjects.length > 0 && (
-                  <WorkbenchFacetedFilter title="项目" value={projectFilter} onChange={setProjectFilter}
-                    options={availableProjects.map(p => ({
-                      value: p.projectId,
-                      label: formatProjectDisplayName(p.projectId, p.projectName),
-                      count: scopeFlat.filter(t => t.projectId === p.projectId).length,
-                    }))} />
-                )}
-                {viewMode === 'list' && (
-                  <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
-                )}
-              </> : undefined}
-              activeCount={activeCount}
-              onReset={resetFilters}
-            />
-            {viewMode === 'list' ? columns.toggle : null}
-          </div>
-        }
-      >
-
-        {!readOnly && <BulkActionBar
+      {!readOnly && (
+        <BulkActionBar
           entityType="tasks"
           selectedIds={Array.from(selectedIds)}
           drawerOpen={Boolean(editingTask)}
@@ -375,170 +453,197 @@ export function TasksWbsView({
               void loadTasks();
             }
           }}
-        />}
+        />
+      )}
 
-        {errorMsg ? (
-          <div
-            role="alert"
-            style={{
-              padding: '10px 12px',
-              border: NEUTRAL_BORDER,
-              borderRadius: 'var(--radius)',
-              background: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
-              color: IPD_OPS_TOKENS.danger,
-              fontSize: 12.5,
-            }}
-          >
-            {errorMsg}
-          </div>
-        ) : null}
+      {!readOnly && showInlineCreate ? (
+        <TaskInlineCreateForm
+          projectId={projectId}
+          availableProjects={availableProjects}
+          inlineParentTask={inlineParentTask}
+          inlineProjectId={inlineProjectId}
+          inlineTitle={inlineTitle}
+          errorMsg={createError}
+          inlineType={inlineType}
+          inlinePriority={inlinePriority}
+          inlinePhase={inlinePhase}
+          inlineOwner={inlineOwner} role={role} onRoleChange={setRole}
+          submitting={submitting}
+          onProjectIdChange={setInlineProjectId}
+          onTitleChange={setInlineTitle}
+          onTypeChange={setInlineType}
+          onPriorityChange={setInlinePriority}
+          onPhaseChange={setInlinePhase}
+          onOwnerChange={setInlineOwner}
+          onCancel={() => {
+            setCreateError(null);
+            setInlineTitle('');
+            setInlineOwner({ name: '' }); setRole('研发工程师');
+            setInlineParentTask(null);
+            setShowInlineCreate(false);
+          }}
+          onSubmit={handleInlineCreate}
+        />
+      ) : null}
 
-        {!readOnly && showInlineCreate ? (
-          <TaskInlineCreateForm
-            projectId={projectId}
-            availableProjects={availableProjects}
-            inlineParentTask={inlineParentTask}
-            inlineProjectId={inlineProjectId}
-            inlineTitle={inlineTitle}
-            errorMsg={createError}
-            inlineType={inlineType}
-            inlinePriority={inlinePriority}
-            inlinePhase={inlinePhase}
-            inlineOwner={inlineOwner} role={role} onRoleChange={setRole}
-            submitting={submitting}
-            onProjectIdChange={setInlineProjectId}
-            onTitleChange={setInlineTitle}
-            onTypeChange={setInlineType}
-            onPriorityChange={setInlinePriority}
-            onPhaseChange={setInlinePhase}
-            onOwnerChange={setInlineOwner}
-            onCancel={() => {
-              setCreateError(null);
-              setInlineTitle('');
-              setInlineOwner({ name: '' }); setRole('研发工程师');
-              setInlineParentTask(null);
-              setShowInlineCreate(false);
-            }}
-            onSubmit={handleInlineCreate}
-          />
-        ) : null}
-
-        {viewMode === 'list' ? (
-          <>
-            {!loading && scopeTab === 'mine' && visibleRows.length === 0 && !hasActiveFilters ? (
-              <div
-                data-tasks-mine-empty="true"
-                style={{
-                  padding: '36px 20px',
-                  textAlign: 'center',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 10,
-                  color: 'var(--muted-foreground)',
-                  fontSize: 13,
-                }}
+      <CollectionView<IpdTaskRecord>
+        key={viewSyncKey}
+        label="任务"
+        manual
+        items={collectionItems}
+        totalCount={matchedCount}
+        getItemId={(task) => String(task.id)}
+        views={collectionViews}
+        defaultViewId={scopeTab}
+        savedViews={savedViews}
+        onSavedViewsChange={setSavedViews}
+        onViewChange={(view) => {
+          const nextScope = view.value.scope === 'mine' ? 'mine' : 'all';
+          if (nextScope !== scopeTab) {
+            fromViewBarRef.current = true;
+            handleScopeTabChange(nextScope);
+          }
+        }}
+        searchable
+        searchPlaceholder="搜索任务编号、标题、阶段或责任人…"
+        search={query}
+        onSearchChange={setQuery}
+        filters={columns.filters ? collectionFilters : []}
+        filterValues={collectionFilterValues}
+        onFilterValuesChange={handleCollectionFiltersChange}
+        onClearAllFilters={resetFilters}
+        columns={viewMode === 'list' ? collectionColumns : undefined}
+        visibleColumns={viewMode === 'list' ? visibleColumnKeys : undefined}
+        onVisibleColumnsChange={viewMode === 'list' ? handleVisibleColumnsChange : undefined}
+        modes={['list', 'gantt']}
+        displayMode={viewMode}
+        onDisplayModeChange={(nextMode) => setViewMode(nextMode === 'gantt' ? 'gantt' : 'list')}
+        density={density}
+        loading={loading}
+        loadingMessage={viewMode === 'list' ? '正在加载研发任务…' : '正在加载项目排期数据…'}
+        error={errorMsg || undefined}
+        onRetry={() => void loadTasks()}
+        emptyTitle={
+          scopeTab === 'mine' && !hasActiveFilters
+            ? '当前名下暂无分配给您的研发任务'
+            : viewMode === 'list'
+              ? '暂无匹配的研发任务记录'
+              : '当前筛选条件下暂无任务排期记录'
+        }
+        emptyAction={
+          scopeTab === 'mine' && !hasActiveFilters ? (
+            <div data-tasks-mine-empty="true">
+              <Button
+                size="sm"
+                variant="outline"
+                data-action="view-all-tasks"
+                onClick={() => handleScopeTabChange('all')}
               >
-                <div>当前名下暂无分配给您的研发任务</div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  data-action="view-all-tasks"
-                  onClick={() => handleScopeTabChange('all')}
-                >
-                  查看全部任务
-                </Button>
-              </div>
-            ) : (
-              <TaskWbsTable
-                readOnly={readOnly}
-                ledger={columns}
-                loading={loading}
-                groupBy={groupBy}
-                visibleRows={visibleRows}
-                collapsedIds={collapsedIds}
-                selectedIds={selectedIds}
-                projectOptions={availableProjects}
-                onToggleExpand={toggleExpand}
-                onToggleSelect={toggleSelect}
-                onToggleSelectAll={toggleSelectAll}
-                onAddSubtask={(node) => {
-                  setInlineOwner({ name: '' }); setRole('研发工程师');
-                  setInlineParentTask(node);
-                  setInlineProjectId(node.projectId);
-                  setShowInlineCreate(true);
-                }}
-                onEditTask={(node) => {
-                  setEditingTask(node);
-                  setDrawerError(null);
-                  setDrawerConflict(false);
-                }}
-              />
-            )}
-
+                查看全部任务
+              </Button>
+            </div>
+          ) : undefined
+        }
+        actions={
+          viewMode === 'list' ? (
+            <>
+              <GroupBySelect value={groupBy} onChange={setGroupBy} options={LIST_GROUP_OPTIONS} />
+              <Button
+                size="sm"
+                variant="ghost"
+                data-action="toggle-task-density"
+                aria-pressed={density === 'compact'}
+                onClick={() => setDensity((d) => (d === 'compact' ? 'comfortable' : 'compact'))}
+              >
+                {density === 'compact' ? '紧凑行高' : '标准行高'}
+              </Button>
+            </>
+          ) : undefined
+        }
+        activeId={editingTask ? String(editingTask.id) : null}
+        onActiveIdChange={(id) => {
+          if (!id) {
+            setEditingTask(null);
+            setDrawerError(null);
+            setDrawerConflict(false);
+            setDrawerDirty(false);
+            return;
+          }
+          const found = (data?.flat ?? []).find((t) => String(t.id) === id) ?? null;
+          if (found) openTaskDrawer(found);
+        }}
+        getDetailProps={(task) => {
+          const projectName = availableProjects.find((p) => p.projectId === task.projectId)?.projectName;
+          return {
+            title: readOnly ? `任务详情 ${task.taskCode}` : `编辑任务 ${task.taskCode}`,
+            description: `项目 ${formatProjectDisplayName(task.projectId, projectName)} · 乐观锁版本 v${task.lockVersion}`,
+            code: task.taskCode,
+            closeLabel: '关闭抽屉',
+            dirty: drawerDirty,
+            busy: submitting,
+          };
+        }}
+        renderDetail={(task, { close }) => (
+          <TaskEditDrawerBody
+            key={task.id}
+            task={task}
+            projectOptions={availableProjects}
+            readOnly={readOnly}
+            projectName={availableProjects.find((p) => p.projectId === task.projectId)?.projectName}
+            allTasks={data?.flat ?? []}
+            submitting={submitting}
+            errorMsg={drawerError}
+            isVersionConflict={drawerConflict}
+            bridgeDrawerKey="task"
+            onDirtyChange={setDrawerDirty}
+            onReload={() => void handleReloadEditingTask()}
+            onClose={close}
+            onDelete={handleDeleteTask}
+            onSave={handleSaveEdit}
+          />
+        )}
+        renderers={{
+          list: () => (
+            <TaskWbsTable
+              readOnly={readOnly}
+              ledger={columns}
+              loading={loading}
+              density={density}
+              groupBy={groupBy}
+              visibleRows={visibleRows}
+              collapsedIds={collapsedIds}
+              selectedIds={selectedIds}
+              projectOptions={availableProjects}
+              onToggleExpand={toggleExpand}
+              onToggleSelect={toggleSelect}
+              onToggleSelectAll={toggleSelectAll}
+              onAddSubtask={(node) => {
+                setInlineOwner({ name: '' }); setRole('研发工程师');
+                setInlineParentTask(node);
+                setInlineProjectId(node.projectId);
+                setShowInlineCreate(true);
+              }}
+              onEditTask={openTaskDrawer}
+            />
+          ),
+          gantt: () => (
+            <TasksScheduleSection
+              scheduleModel={scheduleModel}
+              loading={loading}
+              readOnly={readOnly}
+              selectedTaskId={editingTask ? String(editingTask.id) : null}
+              onSelectTask={openTaskDrawer}
+            />
+          ),
+        }}
+        footer={
+          viewMode === 'list' ? (
             <LedgerFooter
               summary={`共 ${matchedCount} 项任务（${filteredTree.length} 项顶层）`}
               pagination={pagination}
             />
-          </>
-        ) : (
-          <TasksScheduleSection
-            scheduleModel={scheduleModel}
-            loading={loading}
-            readOnly={readOnly}
-            collapsedPhases={collapsedPhases}
-            onTogglePhase={(phase) =>
-              setCollapsedPhases((prev) => ({
-                ...prev,
-                [phase]: !prev[phase],
-              }))
-            }
-            onSelectTask={(task) => {
-              setEditingTask(task);
-              setDrawerError(null);
-              setDrawerConflict(false);
-            }}
-          />
-        )}
-      </WorkbenchDataCard>
-
-      <TaskEditDrawer
-        task={editingTask}
-        projectOptions={availableProjects}
-        readOnly={readOnly}
-        projectName={editingTask ? availableProjects.find((p) => p.projectId === editingTask.projectId)?.projectName : undefined}
-        allTasks={data?.flat ?? []}
-        submitting={submitting}
-        errorMsg={drawerError}
-        isVersionConflict={drawerConflict}
-        onReload={() => void handleReloadEditingTask()}
-        onClose={() => {
-          setEditingTask(null);
-          setDrawerError(null);
-          setDrawerConflict(false);
-        }}
-        onDelete={async () => {
-          if (!editingTask || submitting) return;
-          setSubmitting(true);
-          setDrawerConflict(false);
-          try {
-            await deleteIpdTaskApi(editingTask.id, false, editingTask.lockVersion);
-            pages.tasks.invalidate(viewer);
-            setEditingTask(null);
-            setSelectedIds(prev => new Set([...prev].filter(id => id !== editingTask.id)));
-            setData(prev => {
-              if (!prev) return prev;
-              const flat = prev.flat.filter(t => t.id !== editingTask.id);
-              return { flat, total: flat.length, summary: computeSummary(flat), tree: buildClientTree(flat) };
-            });
-            if (!initialData) await loadTasks();
-          } catch (err) {
-            setDrawerError(errorText(err, '删除任务失败'));
-          } finally {
-            setSubmitting(false);
-          }
-        }}
-        onSave={handleSaveEdit}
+          ) : undefined
+        }
       />
     </section>
   );
