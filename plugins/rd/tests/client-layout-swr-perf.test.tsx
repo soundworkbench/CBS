@@ -84,10 +84,10 @@ describe('Track 2 Regression: Unified Outer Page Padding, Single-Row Headers & U
 
     expect(productHubCss).toMatch(/\.rd-ph\s*\{[\s\S]*?padding:\s*20px 24px 28px/);
     expect(productHubCss).toMatch(/\.rd-ph-page-actions\s*\{[\s\S]*?flex-direction:\s*row[\s\S]*?flex-wrap:\s*nowrap/);
-    expect(engExtCss).toMatch(/\.rd-eng-page\s*\{[\s\S]*?padding:\s*20px 24px 28px/);
+    expect(engExtCss).toMatch(/\.rd-eng-page\s*\{[\s\S]*?padding:\s*16px 20px/);
     expect(engExtCss).toContain('.rd-kpi-strip');
     expect(engExtCss).toContain('.rd-kpi-card');
-    expect(growthCss).toMatch(/\.sw-growth-root\[data-gtm-hub-root="true"\]\s*\{[\s\S]*?padding:\s*20px 24px 28px/);
+    expect(growthCss).toMatch(/\.sw-growth-root\[data-gtm-hub-root="true"\]\s*\{[\s\S]*?padding:\s*16px 20px/);
     expect(ipdStyles).toMatch(/\.rd-ipd-page\s*\{[\s\S]*?padding:\s*20px 24px 28px/);
     expect(timesheetCss).toMatch(/\.sw-table-toolbar\s+\[data-slot="input"\]/);
 

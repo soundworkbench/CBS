@@ -271,7 +271,7 @@ export function CommandPaletteModal({
               outline: 'none',
               background: 'transparent',
               color: TEXT_PRIMARY,
-              fontSize: 14,
+              fontSize: 13,
             }}
           />
           {query ? (

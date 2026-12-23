@@ -134,7 +134,7 @@ export function PolicyMatrixConfigPanel({
       <section className="rd-config-panel grid gap-3" aria-label="MCP 工具与角色权限矩阵">
         <div className="rd-config-row">
           <h3 className="font-medium">MCP 工具与角色权限矩阵</h3>
-          <span className="flex-1 text-sm text-muted-foreground">v{mcpVersion}</span>
+          <span className="flex-1 text-[13px] text-muted-foreground">v{mcpVersion}</span>
           <Button
             variant="outline"
             disabled={busy}
@@ -150,7 +150,7 @@ export function PolicyMatrixConfigPanel({
           </Button>
         </div>
 
-        <label className="inline-flex items-center gap-2 text-sm">
+        <label className="inline-flex items-center gap-2 text-[13px]">
           <Switch
             aria-label="允许个人密钥直提写操作"
             checked={mcpDraft.allowPersonalKeyDirectWrite}
@@ -161,7 +161,7 @@ export function PolicyMatrixConfigPanel({
         </label>
 
         <div className="rd-config-scroll">
-          <Table className="w-full text-left text-sm">
+          <Table className="w-full text-left text-[13px]">
             <TableHeader className="bg-muted">
               <TableRow>
                 <TableHead className="p-2 font-medium">工具组</TableHead>
@@ -201,7 +201,7 @@ export function PolicyMatrixConfigPanel({
       <section className="rd-config-panel grid gap-3" aria-label="SAP 物料类型 9001–9012 统一配置">
         <div className="rd-config-row">
           <h3 className="font-medium">SAP 物料类型 9001–9012 统一配置</h3>
-          <span className="flex-1 text-sm text-muted-foreground">v{sapVersion}</span>
+          <span className="flex-1 text-[13px] text-muted-foreground">v{sapVersion}</span>
           <Button
             variant="outline"
             disabled={busy}
@@ -218,7 +218,7 @@ export function PolicyMatrixConfigPanel({
         </div>
 
         <div className="rd-config-scroll">
-          <Table className="w-full text-left text-sm">
+          <Table className="w-full text-left text-[13px]">
             <TableHeader className="bg-muted">
               <TableRow>
                 <TableHead className="p-2 font-medium">编码</TableHead>
@@ -292,7 +292,7 @@ export function PolicyMatrixConfigPanel({
       <section className="rd-config-panel grid gap-3" aria-label="上市增长与 $APPEALS 配置">
         <div className="rd-config-row">
           <h3 className="font-medium">上市增长与 $APPEALS 配置</h3>
-          <span className="flex-1 text-sm text-muted-foreground">v{gtmVersion}</span>
+          <span className="flex-1 text-[13px] text-muted-foreground">v{gtmVersion}</span>
           <Button
             variant="outline"
             disabled={busy}
@@ -309,10 +309,10 @@ export function PolicyMatrixConfigPanel({
         </div>
 
         <div className="grid gap-2">
-          <h4 className="text-sm font-medium">$APPEALS 八维标签</h4>
+          <h4 className="text-[13px] font-medium">$APPEALS 八维标签</h4>
           <div className="grid gap-2 sm:grid-cols-2">
             {GTM_APPEALS_DIMENSIONS.map(dim => (
-              <label key={dim} className="grid gap-1 text-sm">
+              <label key={dim} className="grid gap-1 text-[13px]">
                 <span className="text-muted-foreground">{APPEALS_CODE_HINTS[dim]}（{dim}）</span>
                 <Input
                   aria-label={`APPEALS ${dim}`}
@@ -326,7 +326,7 @@ export function PolicyMatrixConfigPanel({
         </div>
 
         <div className="rd-config-row">
-          <label className="inline-flex items-center gap-2 text-sm">
+          <label className="inline-flex items-center gap-2 text-[13px]">
             <span>货架晋升单数阈值</span>
             <Input
               aria-label="货架晋升单数阈值"
@@ -341,7 +341,7 @@ export function PolicyMatrixConfigPanel({
               }))}
             />
           </label>
-          <label className="inline-flex items-center gap-2 text-sm">
+          <label className="inline-flex items-center gap-2 text-[13px]">
             <span>一纸禅字数下限</span>
             <Input
               aria-label="一纸禅字数下限"
@@ -356,7 +356,7 @@ export function PolicyMatrixConfigPanel({
               }))}
             />
           </label>
-          <label className="inline-flex items-center gap-2 text-sm">
+          <label className="inline-flex items-center gap-2 text-[13px]">
             <span>一纸禅字数上限</span>
             <Input
               aria-label="一纸禅字数上限"
@@ -373,7 +373,7 @@ export function PolicyMatrixConfigPanel({
           </label>
         </div>
         {invalidWordRange && (
-          <p role="alert" className="text-sm text-destructive">一纸禅字数下限不能大于上限。</p>
+          <p role="alert" className="text-[13px] text-destructive">一纸禅字数下限不能大于上限。</p>
         )}
       </section>
     </div>

@@ -385,7 +385,7 @@ const IPD_WAVE2B_CSS = `
   background: var(--card);
   color: var(--foreground);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 20px;
   text-align: left;
   cursor: pointer;

@@ -46,7 +46,7 @@ export function AdminPage({ apiClient, tab, navigatePath, ...page }: AdminPagePr
       ) : !hasRdGovernanceRole(roles) && !canManageAccess ? (
         <section className="rd-forbidden-card" role="alert" data-governance-forbidden="admin">
           <h2 className="text-base font-semibold">无权限访问（403）</h2>
-          <p className="text-sm text-muted-foreground">仅管理员与治理角色可访问工作台管理。</p>
+          <p className="text-[13px] text-muted-foreground">仅管理员与治理角色可访问工作台管理。</p>
           <Button variant="outline" data-governance-return="true" onClick={() => navigatePath('/plm/biz/overview')}>
             返回产品工作台
           </Button>
