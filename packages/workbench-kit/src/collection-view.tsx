@@ -1,6 +1,6 @@
 import * as React from 'react'
 import {
-  ArrowDown, ArrowLeft, ArrowUp, ChevronDown, LayoutGrid, List, ListTree, Lock, PanelLeft, Plus, Search,
+  ArrowDown, ArrowLeft, ArrowUp, ChartGantt, ChevronDown, LayoutGrid, List, ListTree, Lock, PanelLeft, Plus, Search,
   SlidersHorizontal, SquareKanban, X, type LucideIcon,
 } from 'lucide-react'
 import { defaultSidebarWidth, setInert, SidebarHead, SidebarSlot } from './category-tree-sidebar'
@@ -30,7 +30,7 @@ import { cn } from './utils'
 /*  Declarations                                                              */
 /* -------------------------------------------------------------------------- */
 
-export type CollectionDisplayMode = 'list' | 'cards' | 'tree' | 'board'
+export type CollectionDisplayMode = 'list' | 'cards' | 'tree' | 'board' | 'gantt'
 export type CollectionValue = string | number | boolean | null | undefined
 export type CollectionFilterOption = WorkbenchFacetedFilterProps['options'][number]
 /** Selected option values by filter key. Ranges hold `[from, to]`, with an empty string for an open end. */
@@ -569,6 +569,7 @@ const modeOptions: Record<CollectionDisplayMode, { label: string; icon: LucideIc
   cards: { label: '卡片视图', icon: LayoutGrid },
   tree: { label: '树表视图', icon: ListTree },
   board: { label: '看板视图', icon: SquareKanban },
+  gantt: { label: '甘特图视图', icon: ChartGantt },
 }
 
 function ModeSwitch({ modes, value, onChange }: {
