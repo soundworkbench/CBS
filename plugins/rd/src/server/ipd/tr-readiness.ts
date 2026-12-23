@@ -2,10 +2,10 @@ import type { Database } from '@nocobase/database';
 import type {
   IpdAutoCheckRule, IpdPreReviewStage, IpdTrGateBlocker, IpdTrGateCheckItem, IpdTrGateVerdict,
 } from '../../shared/ipd/index';
-import { IpdServiceError, buildLockTxOpts, parseJsonObject, requireCollection, toPlainRow } from './ipd-error';
+import { IpdServiceError, buildLockTxOpts, parseJsonArray, parseJsonObject, requireCollection, toPlainRow } from './ipd-error';
 import { projectTemplateKey, reviewDeliverables, slotName } from './node-deliverables';
 import { isReleaseReview } from './release-bom';
-import { extractNodeAutoRules } from './ipd-mappers';
+import { DRAFT_REF_PREFIX, extractNodeAutoRules } from './ipd-mappers';
 import {
   PMO_ACTIVE_PREREVIEW_GATES,
   loadIpdTemplate,
@@ -15,6 +15,51 @@ import {
   evaluateSingleAutoPlmRule,
   type AutoRuleEvalResult,
 } from './plm-link-verifier';
+
+const SUBMITTED_DELIVERABLE_STATUSES = new Set(['submitted', 'verified', 'approved']);
+
+function cleanDeliverableRefId(raw: unknown): string {
+  const ref = String(raw ?? '').trim();
+  return ref && !ref.startsWith(DRAFT_REF_PREFIX) ? ref : '';
+}
+
+function getActiveAttachmentIds(raw: unknown): string[] {
+  return parseJsonArray<unknown>(raw)
+    .map((id) => String(id ?? '').trim())
+    .filter(Boolean);
+}
+
+function hasDeliverableContent(binding: Record<string, unknown>): boolean {
+  if (getActiveAttachmentIds(binding.active_attachment_ids).length > 0) return true;
+  if (cleanDeliverableRefId(binding.artifact_ref_id)) return true;
+  return typeof binding.content_markdown === 'string' && binding.content_markdown.trim().length > 0;
+}
+
+function isDeliverableBlockedOrReturned(binding: Record<string, unknown>): boolean {
+  const verified = String(binding.last_verified_status ?? '').trim();
+  const status = String(binding.status ?? '').trim();
+  return (
+    verified === 'block' ||
+    verified === 'fail' ||
+    status === 'blocked' ||
+    status === 'returned'
+  );
+}
+
+function isDeliverableReady(
+  binding: Record<string, unknown>,
+  requiresExactPlmKind: boolean,
+  expectedArtifactKind: string,
+): boolean {
+  if (isDeliverableBlockedOrReturned(binding)) return false;
+  if (!hasDeliverableContent(binding)) return false;
+  if (requiresExactPlmKind && String(binding.artifact_kind ?? '') !== expectedArtifactKind) {
+    return false;
+  }
+  const verified = String(binding.last_verified_status ?? '').trim();
+  const status = String(binding.status ?? '').trim();
+  return verified === 'pass' || SUBMITTED_DELIVERABLE_STATUSES.has(status);
+}
 
 export async function resolveProjectAndNode(
   db: Database,
@@ -298,31 +343,44 @@ export async function evaluateTrGateReadiness(
       const bindings = boundByName.get(slotName(spec.name)) ?? [];
       const requiresExactPlmKind = PLM_CONTROLLED_ARTIFACT_KINDS.has(spec.suggestedArtifactKind)
         && (release || spec.suggestedArtifactKind !== 'ebom_baseline');
-      const validBinding = bindings.find((b) => {
-        const statusOk = String(b.last_verified_status ?? '') === 'pass';
-        if (!statusOk) return false;
-        if (requiresExactPlmKind) {
-          return String(b.artifact_kind ?? '') === spec.suggestedArtifactKind;
-        }
-        return true;
-      });
+      const validBinding = bindings.find((b) =>
+        isDeliverableReady(b, requiresExactPlmKind, spec.suggestedArtifactKind),
+      );
       if (validBinding) {
+        const refId = cleanDeliverableRefId(validBinding.artifact_ref_id);
+        const attachmentIds = getActiveAttachmentIds(validBinding.active_attachment_ids);
+        const fallbackRef = refId || attachmentIds[0] || String(validBinding.id ?? '');
         checks.push({
           key: `dlv:${spec.key}`,
           source: 'deliverable',
           label: `必交交付件：${spec.name}`,
           status: 'pass',
           isVeto: false,
-          detail: `已挂接受控交付件（${String(validBinding.artifact_ref_id ?? '')}）`,
-          refIds: [String(validBinding.artifact_ref_id ?? '')],
+          detail: refId
+            ? `已挂接受控交付件（${refId}）`
+            : attachmentIds.length > 0
+              ? `已提交交付件附件（${attachmentIds.length} 个）`
+              : '已提交交付件正文',
+          refIds: refId
+            ? [refId]
+            : attachmentIds.length > 0
+              ? attachmentIds
+              : fallbackRef
+                ? [fallbackRef]
+                : [],
         });
       } else {
         const hasWrongKind =
           requiresExactPlmKind &&
           bindings.some((b) => String(b.artifact_kind ?? '') !== spec.suggestedArtifactKind);
-        const hasBlocked = bindings.some((b) => String(b.last_verified_status ?? '') === 'block');
+        const hasBlocked = bindings.some(
+          (b) =>
+            String(b.last_verified_status ?? '') === 'block' ||
+            String(b.status ?? '') === 'blocked',
+        );
+        const hasReturned = bindings.some((b) => String(b.status ?? '') === 'returned');
         const blocker: IpdTrGateBlocker = {
-          code: hasBlocked
+          code: hasBlocked || hasReturned
             ? `DELIVERABLE_BLOCKED_${spec.key}`
             : hasWrongKind
               ? `DELIVERABLE_KIND_MISMATCH_${spec.key}`
@@ -332,9 +390,11 @@ export async function evaluateTrGateReadiness(
           isVeto: false,
           detail: hasBlocked
             ? `已挂接交付件「${spec.name}」但自动核验处于阻断态`
-            : hasWrongKind
-              ? `交付件「${spec.name}」必须挂接 PLM 类型「${spec.suggestedArtifactKind}」，不可使用普通文档替代`
-              : `缺失节点「${nodeName}」必交交付件「${spec.name}」`,
+            : hasReturned
+              ? `交付件「${spec.name}」已被退回整改，需重新提交`
+              : hasWrongKind
+                ? `交付件「${spec.name}」必须挂接 PLM 类型「${spec.suggestedArtifactKind}」，不可使用普通文档替代`
+                : `缺失节点「${nodeName}」必交交付件「${spec.name}」`,
         };
         checks.push({
           key: `dlv:${spec.key}`,

@@ -436,4 +436,133 @@ describe('IPD Native Engine — TR Gate Readiness, SoD, Concurrency Locks & BFS 
     expect(rejected.node.status).toBe('blocked');
     expect(rejected.auditLog.action).toBe('tr_rejected');
   });
+
+  it('accepts node-drawer submitted deliverables with real attachment or markdown while blocking empty, returned, blocked, and MP PLM mismatch cases', async () => {
+    const created = await createNativeProject(
+      db,
+      {
+        name: 'CRY-DRAWER-866 立项评审',
+        lineName: '光学成像',
+        grade: 'A',
+        planningProductCode: '5016008660',
+      },
+      PDT_ACTOR,
+    );
+    const pid = created.project.workItemId;
+    const nodeKey = 'node_1_13';
+    const delivModel = db.getCollection('rd_node_deliverables')!.model;
+    const checklistModel = db.getCollection('rd_prereview_checklists')!.model;
+    await checklistModel.update(
+      { verdict: 'pass' },
+      { where: { project_work_item_id: pid, node_key: nodeKey } },
+    );
+
+    const initial = await evaluateTrGateReadiness(db, pid, nodeKey);
+    const requiredDeliverableChecks = initial.checks.filter((c) => c.source === 'deliverable');
+    expect(requiredDeliverableChecks.length).toBeGreaterThanOrEqual(2);
+    const firstName = requiredDeliverableChecks[0]!.label.replace(/^必交交付件：/, '');
+    const secondName = requiredDeliverableChecks[1]!.label.replace(/^必交交付件：/, '');
+
+    // 1. Node drawer uploads real file -> status='submitted', last_verified_status='pending' (not yet AI-verified)
+    await delivModel.create({
+      project_work_item_id: pid,
+      node_key: nodeKey,
+      deliverable_name: firstName,
+      artifact_kind: 'document',
+      artifact_ref_id: `mcp-draft:${firstName}`,
+      active_attachment_ids: ['att-charter-001'],
+      content_markdown: '',
+      status: 'submitted',
+      last_verified_status: 'pending',
+      is_required: true,
+    });
+    // 2. Second required deliverable submitted with non-empty markdown and empty last_verified_status
+    await delivModel.create({
+      project_work_item_id: pid,
+      node_key: nodeKey,
+      deliverable_name: secondName,
+      artifact_kind: 'document',
+      artifact_ref_id: `mcp-draft:${secondName}`,
+      active_attachment_ids: [],
+      content_markdown: '# 立项方案正文\n核心需求与预算已确认。',
+      status: 'submitted',
+      last_verified_status: '',
+      is_required: true,
+    });
+
+    const submittedVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
+    expect(
+      submittedVerdict.blockers.filter((b) => b.code.startsWith('DELIVERABLE_MISSING_')),
+    ).toHaveLength(0);
+    expect(
+      submittedVerdict.checks
+        .filter((c) => c.source === 'deliverable')
+        .every((c) => c.status === 'pass'),
+    ).toBe(true);
+    expect(submittedVerdict.canPass).toBe(true);
+
+    // 3. Returned deliverable (status='returned') MUST still be blocked even with attachment & markdown
+    await delivModel.update(
+      { status: 'returned', last_verified_status: 'pending' },
+      { where: { project_work_item_id: pid, node_key: nodeKey, deliverable_name: firstName } },
+    );
+    const returnedVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
+    expect(returnedVerdict.canPass).toBe(false);
+    expect(
+      returnedVerdict.blockers.some(
+        (b) => b.label === `必交交付件：${firstName}` && b.code.startsWith('DELIVERABLE_BLOCKED_'),
+      ),
+    ).toBe(true);
+
+    // 4. Blocked deliverable (last_verified_status='block') MUST still be blocked even if status='submitted'
+    await delivModel.update(
+      { status: 'submitted', last_verified_status: 'block' },
+      { where: { project_work_item_id: pid, node_key: nodeKey, deliverable_name: firstName } },
+    );
+    const blockedVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
+    expect(blockedVerdict.canPass).toBe(false);
+    expect(
+      blockedVerdict.blockers.some(
+        (b) => b.label === `必交交付件：${firstName}` && b.code.startsWith('DELIVERABLE_BLOCKED_'),
+      ),
+    ).toBe(true);
+
+    // 5. Empty draft / empty content slot MUST still report DELIVERABLE_MISSING_*
+    await delivModel.update(
+      {
+        status: 'draft',
+        last_verified_status: 'pending',
+        active_attachment_ids: [],
+        content_markdown: '   ',
+      },
+      { where: { project_work_item_id: pid, node_key: nodeKey, deliverable_name: firstName } },
+    );
+    const emptyDraftVerdict = await evaluateTrGateReadiness(db, pid, nodeKey);
+    expect(emptyDraftVerdict.canPass).toBe(false);
+    expect(
+      emptyDraftVerdict.blockers.some(
+        (b) => b.label === `必交交付件：${firstName}` && b.code.startsWith('DELIVERABLE_MISSING_'),
+      ),
+    ).toBe(true);
+
+    // 6. MP 6.15 PLM-controlled ebom_baseline still strictly requires artifact_kind='ebom_baseline' and non-block status
+    await delivModel.create({
+      project_work_item_id: pid,
+      node_key: 'node_6_15',
+      deliverable_name: 'BOM清单',
+      artifact_kind: 'document',
+      artifact_ref_id: 'mcp-draft:BOM清单',
+      active_attachment_ids: ['att-fake-bom'],
+      content_markdown: '# 普通文档假冒 BOM',
+      status: 'submitted',
+      last_verified_status: 'pending',
+      is_required: true,
+    });
+    const mpMismatch = await evaluateTrGateReadiness(db, pid, 'node_6_15');
+    expect(
+      mpMismatch.blockers.some(
+        (b) => b.label === '必交交付件：BOM清单' && b.code.startsWith('DELIVERABLE_KIND_MISMATCH_'),
+      ),
+    ).toBe(true);
+  });
 });
