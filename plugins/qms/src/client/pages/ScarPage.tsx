@@ -10,30 +10,27 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
+import {
   Alert,
   AlertDescription,
   AlertTitle,
-  BatchActionBar,
   Button,
-  Checkbox,
   ConfirmDangerDialog,
   DetailDrawer,
   EntityLink,
   Input,
   Label,
-  Select,
   StatusPill,
-  Switch,
   Textarea,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
   WorkbenchError,
   WorkbenchLoading,
   WorkbenchPage,
   WorkbenchPageHeader,
-  WorkbenchPagination,
-  type ChoiceOption,
-  type WorkbenchColumn,
 } from '@soundworkbench/workbench-kit/patterns';
 import {
   DEFAULT_QMS_ROLE_LABEL,
@@ -146,9 +143,19 @@ function isVersionConflictError(err: unknown): boolean {
   return candidate.status === 409 && candidate.code === 'VERSION_CONFLICT';
 }
 
-const STATUS_FILTER_OPTIONS: readonly ChoiceOption<string>[] = [
-  { value: '', label: '全部状态' },
-  ...QMS_SCAR_STATUSES.map((s) => ({ value: s, label: QMS_SCAR_STATUS_LABELS[s] })),
+const SCAR_FILTERS: readonly CollectionFilterDef<QmsScarRecord>[] = [
+  {
+    key: 'status',
+    label: '状态',
+    pinned: true,
+    options: QMS_SCAR_STATUSES.map((s) => ({ value: s, label: QMS_SCAR_STATUS_LABELS[s] })),
+  },
+  {
+    key: 'overdue',
+    label: '超期筛选',
+    pinned: true,
+    options: [{ value: '1', label: '仅看已超期' }],
+  },
 ];
 
 interface CreateScarFormState {
@@ -281,7 +288,7 @@ export function ScarPage({
   const [pageSize] = useState(initialUrlParams.pageSize);
   const isFirstUrlSyncRef = useRef(true);
 
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const [drawerMode, setDrawerMode] = useState<'closed' | 'view' | 'create'>(
     initialUrlParams.detailId !== null ? 'view' : 'closed',
@@ -802,71 +809,47 @@ export function ScarPage({
     }
   };
 
-  const toggleSelectRow = (id: number, checked: boolean) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
+  const filterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (statusFilter) next.status = [statusFilter];
+    if (overdueOnly) next.overdue = ['1'];
+    return next;
+  }, [statusFilter, overdueOnly]);
 
-  const handleTableClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (!target) return;
-    if (
-      target.closest(
-        'thead, a, button, input, [role="checkbox"], [data-slot="checkbox-trigger"], [data-slot="entity-link"]',
-      )
-    ) {
-      return;
-    }
-    const tr = target.closest('tbody tr');
-    if (!tr) return;
-    const marker = tr.querySelector<HTMLElement>('[data-scar-row-id]');
-    if (!marker) return;
-    const id = Number(marker.getAttribute('data-scar-row-id'));
-    const found = rows.find((r) => r.id === id);
-    if (found) openDrawerForRow(found);
-  };
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    const nextStatus = next.status?.slice(-1)[0] ?? '';
+    const nextOverdue = Boolean(next.overdue?.length);
+    setStatusFilter((QMS_SCAR_STATUSES as readonly string[]).includes(nextStatus) ? nextStatus : '');
+    setOverdueOnly(nextOverdue);
+    setPage(1);
+    setSelectedIds([]);
+  }, []);
 
-  const columns = useMemo<WorkbenchColumn<QmsScarRecord>[]>(
+  const handleClearAllFilters = useCallback(() => {
+    setSearch('');
+    setStatusFilter('');
+    setOverdueOnly(false);
+    setPage(1);
+    setSelectedIds([]);
+  }, []);
+
+  const columns = useMemo<CollectionColumnOption<QmsScarRecord>[]>(
     () => [
       {
-        key: 'select',
-        header: '选择',
-        sortable: false,
-        cell: (row) => (
-          <Checkbox
-            aria-label={`选择 ${row.scarCode}`}
-            checked={selectedIds.has(row.id)}
-            onCheckedChange={(checked) => toggleSelectRow(row.id, checked === true)}
-          />
-        ),
-      },
-      {
         key: 'scarCode',
-        header: 'SCAR 单号',
-        sortable: true,
-        cell: (row) => (
-          <div className="qms-code-cell whitespace-nowrap" data-scar-row-id={row.id}>
-            <EntityLink
-              href={`${QMS_ROUTES.scar}?full=${row.id}`}
-              onClick={(event) => {
-                event.preventDefault();
-                openFullDetail(row.id);
-              }}
-            >
-              <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.scarCode}</span>
-            </EntityLink>
+        label: 'SCAR 单号',
+        primary: true,
+        render: (row) => (
+          <span className="qms-code-cell whitespace-nowrap">
+            <span className="qms-code-mono whitespace-nowrap qms-nowrap">{row.scarCode}</span>
             {isScarOverdue(row) && <StatusPill tone="danger">超期</StatusPill>}
-          </div>
+          </span>
         ),
       },
       {
         key: 'supplierName',
-        header: '供应商 / 物料编码',
-        cell: (row) => (
+        label: '供应商 / 物料编码',
+        render: (row) => (
           <div>
             <div>
               {row.supplierName}
@@ -882,8 +865,8 @@ export function ScarPage({
       },
       {
         key: 'sourceNcrCode',
-        header: '关联 NCR',
-        cell: (row) =>
+        label: '关联 NCR',
+        render: (row) =>
           row.sourceNcrCode && row.sourceNcrId ? (
             <EntityLink
               href={`${QMS_ROUTES.ncr}?detail=${row.sourceNcrId}`}
@@ -902,9 +885,9 @@ export function ScarPage({
       },
       {
         key: 'consecutivePassLots',
-        header: <span className="qms-col-numeric text-right tabular-nums">连续合格批次</span>,
-        sortable: true,
-        cell: (row) => (
+        label: '连续合格批次',
+        align: 'right',
+        render: (row) => (
           <span className="qms-col-numeric qms-code-mono text-right tabular-nums">
             {row.consecutivePassLots} / {QMS_SCAR_TARGET_PASS_LOTS}
           </span>
@@ -912,8 +895,8 @@ export function ScarPage({
       },
       {
         key: 'dueAt',
-        header: '截止时间',
-        cell: (row) => (
+        label: '截止时间',
+        render: (row) => (
           <span className="qms-code-mono whitespace-nowrap qms-nowrap">
             {row.dueAt ? row.dueAt.slice(0, 10) : '未设定'}
           </span>
@@ -921,15 +904,32 @@ export function ScarPage({
       },
       {
         key: 'status',
-        header: '状态',
-        cell: (row) => (
+        label: '状态',
+        render: (row) => (
           <StatusPill tone={scarStatusTone(row.status)}>
             {QMS_SCAR_STATUS_LABELS[row.status]}
           </StatusPill>
         ),
       },
+      {
+        key: 'fullDetail',
+        label: '详情',
+        align: 'right',
+        render: (row) => (
+          <EntityLink
+            href={`${QMS_ROUTES.scar}?full=${row.id}`}
+            aria-label={`完整详情 ${row.scarCode}`}
+            onClick={(event) => {
+              event.preventDefault();
+              openFullDetail(row.id);
+            }}
+          >
+            完整详情
+          </EntityLink>
+        ),
+      },
     ],
-    [selectedIds, openFullDetail, onNavigate],
+    [openFullDetail, onNavigate],
   );
 
   const matchedDetail =
@@ -1305,8 +1305,6 @@ export function ScarPage({
   };
 
   const isFullDetail = fullDetailId !== null && inspectedRecord !== null;
-  const hasActiveFilters = Boolean(search.trim() || statusFilter || overdueOnly);
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <WorkbenchPage as="main" data-testid={isFullDetail ? 'qms-scar-full-detail' : 'qms-scar-page'}>
@@ -1361,94 +1359,55 @@ export function ScarPage({
         ) : (
           renderDetailSections(inspectedRecord)
         )
-      ) : error && !rows.length ? (
-        <WorkbenchError message={error} retryLabel="重新加载" onRetry={() => void loadList()} />
       ) : (
-        <div className="qms-table-shell" onClick={handleTableClick}>
-          <WorkbenchDataTable
-            label="供应商改善台账"
-            rows={rows}
-            columns={columns}
-            rowKey={(row) => row.id}
-            selected={(row) => selectedIds.has(row.id) || (drawerMode === 'view' && activeId === row.id)}
-            loading={loading}
-            error={error}
-            onRetry={() => void loadList()}
-            empty="当前筛选条件下暂无供应改善（SCAR）记录"
-            pagination={
-              <WorkbenchPagination
-                label="供应改善台账分页"
-                previous="上一页"
-                next="下一页"
-                offset={(page - 1) * pageSize}
-                nextOffset={page * pageSize < total ? page * pageSize : null}
-                pageSize={pageSize}
-                total={total}
-                totalPages={totalPages}
-                onChange={(nextOffset) => setPage(Math.floor(nextOffset / pageSize) + 1)}
-              />
-            }
-            toolbar={
-              <WorkbenchDataTableToolbar
-                search={{
-                  'aria-label': '搜索 SCAR 单号、供应商、物料编码或关联 NCR',
-                  placeholder: '搜索单号、供应商、物料编码或关联 NCR…',
-                  value: search,
-                  onChange: (e) => {
-                    setSearch(e.target.value);
-                    setPage(1);
-                  },
-                }}
-                filters={
-                  <>
-                    <Select
-                      label="状态筛选"
-                      value={statusFilter}
-                      options={STATUS_FILTER_OPTIONS}
-                      onValueChange={(val) => {
-                        setStatusFilter(val);
-                        setPage(1);
-                      }}
-                    />
-                    <Label className="qms-inline-row">
-                      <Switch
-                        aria-label="仅看超期"
-                        checked={overdueOnly}
-                        onCheckedChange={(checked) => {
-                          setOverdueOnly(checked);
-                          setPage(1);
-                        }}
-                      />
-                      <span>仅看超期</span>
-                    </Label>
-                  </>
-                }
-                hasActiveFilters={hasActiveFilters}
-                onReset={() => {
-                  setSearch('');
-                  setStatusFilter('');
-                  setOverdueOnly(false);
-                  setPage(1);
-                }}
-                summary={`共 ${total} 条供应改善记录`}
-              />
-            }
-          />
-        </div>
+        <CollectionView<QmsScarRecord>
+          label="供应商改善台账"
+          items={rows}
+          getItemId={(row) => String(row.id)}
+          manual
+          totalCount={total}
+          pageSize={pageSize}
+          offset={(page - 1) * pageSize}
+          onPageChange={(nextOffset) => {
+            setPage(Math.floor(nextOffset / pageSize) + 1);
+            setSelectedIds([]);
+          }}
+          searchable
+          search={search}
+          searchPlaceholder="搜索单号、供应商、物料编码或关联 NCR…"
+          onSearchChange={(value) => {
+            setSearch(value);
+            setPage(1);
+            setSelectedIds([]);
+          }}
+          filters={SCAR_FILTERS}
+          filterValues={filterValues}
+          onFilterValuesChange={handleFilterValuesChange}
+          onClearAllFilters={handleClearAllFilters}
+          columns={columns}
+          loading={loading}
+          loadingMessage="正在加载供应改善台账…"
+          error={error || undefined}
+          onRetry={() => void loadList()}
+          emptyTitle="当前筛选条件下暂无供应改善（SCAR）记录"
+          selectedIds={selectedIds}
+          onSelectedIdsChange={(ids) => setSelectedIds([...ids])}
+          bulkActions={(selectedRows) => (
+            <span className="qms-muted-text">
+              已勾选 {selectedRows.length} 条供应改善记录
+            </span>
+          )}
+          activeId={drawerMode === 'view' && activeId !== null ? String(activeId) : null}
+          onActiveIdChange={(id) => {
+            if (!id) return;
+            const found = rows.find((r) => String(r.id) === id);
+            if (found) openDrawerForRow(found);
+          }}
+        />
       )}
 
       {!isFullDetail && (
         <>
-          <BatchActionBar
-            selectedCount={selectedIds.size}
-            onClear={() => setSelectedIds(new Set())}
-            drawerOpen={drawerMode !== 'closed'}
-            actions={
-              <span className="qms-muted-text">
-                已勾选 {selectedIds.size} 条供应改善记录
-              </span>
-            }
-          />
 
           <DetailDrawer
             open={drawerMode !== 'closed'}
