@@ -201,6 +201,7 @@ export interface IpdReviewFindingRecord {
   projectId: string;
   nodeKey: string;
   runId: string;
+  status?: string | null;
   verdictSuggestion: IpdReviewVerdictSuggestion;
   summaryMarkdown: string;
   findings: IpdReviewFindingItem[];

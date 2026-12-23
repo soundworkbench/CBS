@@ -311,15 +311,17 @@ export function ProjectDetailNodeSheet({
             </div>
           )}
 
-          <NativeNodeDeliverablesCard
-            open={open}
-            projectId={project.id}
-            nodeKey={effectiveNodeKey}
-            initialItems={deliverables}
-            docsEditable={docsEditable}
-            api={agentApi}
-            onDeliverableSaved={onUpdated}
-          />
+          {!(open && isCoreReview && isReviewNodeKey(effectiveNodeKey)) && (
+            <NativeNodeDeliverablesCard
+              open={open}
+              projectId={project.id}
+              nodeKey={effectiveNodeKey}
+              initialItems={deliverables}
+              docsEditable={docsEditable}
+              api={agentApi}
+              onDeliverableSaved={onUpdated}
+            />
+          )}
 
           {docsEditable && nodeDetail && candidates.length > 0 && (
             <RdSelect aria-label="挂接 PLM 交付件" value="" disabled={saving}

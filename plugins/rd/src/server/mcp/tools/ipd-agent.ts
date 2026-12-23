@@ -1,5 +1,10 @@
 import { attachmentId, upload } from '../../../../../workbench-shell/src/shared/attachments';
-import { filesByDeliverable, type DeliverableAttachment } from '../../ipd/deliverable-attachments';
+import {
+  filesByDeliverable,
+  removeFile,
+  syncMarkdownAttachment,
+  type DeliverableAttachment,
+} from '../../ipd/deliverable-attachments';
 import { scanZeroPiiStrict } from '../../pii-guard';
 import { redactFreeTextPii } from '../../ai-prereview/errors';
 import { assertReviewEditable, assertUpstreamReviews } from '../../ipd/formal-review-state';
@@ -356,14 +361,48 @@ export const ipdAgentTools = [
       artifact_kind: 'document', artifact_ref_id: DRAFT_REF_PREFIX + deliverable_name,
       bound_by_user_id: auth.userId, bound_by_role: auth.roles[0], status: 'draft',
     }, !auth.roles.includes(IPD_AGENT_ROLE));
+    let mdSync: Awaited<ReturnType<typeof syncMarkdownAttachment>> = null;
+    if (typeof patch.content_markdown === 'string' && patch.content_markdown.trim()) {
+      const syntheticCtx = { state: { currentUser: { id: auth.userId }, currentRoles: [...auth.roles] } };
+      mdSync = await syncMarkdownAttachment(db, syntheticCtx, auth.userId, row, patch.content_markdown, transaction);
+      if (mdSync) {
+        try {
+          const [changed] = await requireCollection(db, documents).model.update(
+            { active_attachment_ids: mdSync.activeIds },
+            { where: { id: row.id, lock_version: row.lock_version }, transaction },
+          );
+          if (changed !== 1) conflict();
+          row.active_attachment_ids = mdSync.activeIds;
+        } catch (err) {
+          await mdSync.uploaded.rollback();
+          throw err;
+        }
+      }
+    }
     if (patch.status === 'submitted') {
-      await appendAgentEvent(db, transaction, project_id, node_key, {
-        event_type: 'deliverable_submitted',
-        payload_json: { deliverable_id: row.id, deliverable_name: row.deliverable_name, lock_version: row.lock_version },
-      });
+      try {
+        await appendAgentEvent(db, transaction, project_id, node_key, {
+          event_type: 'deliverable_submitted',
+          payload_json: { deliverable_id: row.id, deliverable_name: row.deliverable_name, lock_version: row.lock_version },
+        });
+      } catch (err) {
+        await mdSync?.uploaded.rollback();
+        throw err;
+      }
     }
     const files = await filesByDeliverable(db, [row], transaction);
-    return { data: documentView(row, files.get(String(row.id))), targetId: String(row.id) };
+    const listForRow = files.get(String(row.id)) ?? [];
+    if (mdSync && !listForRow.some(item => item.id === mdSync!.uploaded.file.id)) {
+      listForRow.unshift(mdSync.uploaded.file);
+    }
+    const onRollback = mdSync ? () => mdSync!.uploaded.rollback() : undefined;
+    const onCommit = mdSync && mdSync.retiredIds.length
+      ? async () => {
+          await Promise.allSettled(mdSync!.retiredIds.map(id =>
+            removeFile(db, mdSync!.effectiveCtx, auth.userId, String(row.id), id)));
+        }
+      : undefined;
+    return { data: documentView(row, listForRow), targetId: String(row.id), onCommit, onRollback };
   }),
 
   readTool({

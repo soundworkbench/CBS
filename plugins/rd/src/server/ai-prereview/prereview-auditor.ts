@@ -328,6 +328,8 @@ async function auditLegacyStage(
           'artifact_kind',
           'artifact_ref_id',
           'is_required',
+          'status',
+          'content_markdown',
           'last_verified_status',
           'bound_by_role',
         ],

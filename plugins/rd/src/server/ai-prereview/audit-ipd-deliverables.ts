@@ -30,6 +30,13 @@ export interface TemplateLoadContext {
  * - Matches every required template deliverable spec by `spec.name` AND verifies exact
  *   `PLM_CONTROLLED_ARTIFACT_KINDS` (`spec.suggestedArtifactKind`) parity with `tr-gate-service.ts`.
  */
+function hasValidMarkdownContent(row: Record<string, unknown>): boolean {
+  const verified = String(row.last_verified_status ?? '').trim();
+  const status = String(row.status ?? '').trim();
+  if (['block', 'fail', 'blocked'].includes(verified) || status === 'blocked') return false;
+  return typeof row.content_markdown === 'string' && row.content_markdown.trim().length > 0;
+}
+
 export function auditDeliverablesDimension(
   project: AuditProjectContext,
   stageCode: AiPrereviewStageCode,
@@ -217,11 +224,11 @@ export function auditDeliverablesDimension(
     const bindings = boundByName.get(spec.name) ?? [];
     const requiresExactPlmKind = PLM_CONTROLLED_ARTIFACT_KINDS.has(spec.suggestedArtifactKind);
     const validBinding = bindings.find((b) => {
-      if (String(b.last_verified_status ?? '').trim() !== 'pass') return false;
+      const verifiedPass = String(b.last_verified_status ?? '').trim() === 'pass';
       if (requiresExactPlmKind) {
-        return String(b.artifact_kind ?? '').trim() === spec.suggestedArtifactKind;
+        return verifiedPass && String(b.artifact_kind ?? '').trim() === spec.suggestedArtifactKind;
       }
-      return true;
+      return verifiedPass || hasValidMarkdownContent(b);
     });
 
     if (validBinding) {
@@ -325,7 +332,7 @@ export function auditDeliverablesDimension(
   for (const d of extraRequired) {
     const status = d.last_verified_status === 'fail' ? 'block' : String(d.last_verified_status ?? 'pending').trim();
     const recordId = String(d.id ?? d.artifact_ref_id ?? 'unknown');
-    if (status === 'pass') {
+    if (status === 'pass' || hasValidMarkdownContent(d)) {
       passCount += 1;
     } else {
       mandatoryMissingCount += 1;

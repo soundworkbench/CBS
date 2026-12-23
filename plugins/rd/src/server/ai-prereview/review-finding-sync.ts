@@ -54,6 +54,9 @@ function mapRawFindings(
     const severity = reviewSeverity(item);
     const isVeto = severity === 'veto';
     const domain = sanitizeSingleTilde(redactFreeTextPii(String(item.domain ?? item.discipline ?? '综合评审').trim()));
+    const deliverable = sanitizeSingleTilde(
+      redactFreeTextPii(String(item.deliverable_name ?? item.deliverable ?? item.target_deliverable ?? '').trim()),
+    );
     const titleCore = sanitizeSingleTilde(
       redactFreeTextPii(String(item.title ?? item.description ?? item.reason ?? `质询项 #${idx + 1}`).trim()),
     );
@@ -63,7 +66,7 @@ function mapRawFindings(
       ),
     );
     const remediation = sanitizeSingleTilde(
-      redactFreeTextPii(String(item.remediation ?? item.suggestion ?? '').trim()),
+      redactFreeTextPii(String(item.remediation ?? item.suggestion ?? item.recommended_action ?? '').trim()),
     );
     const ownerRole = sanitizeOwnerRole(item.ownerRole ?? item.owner_role, 'TR评审专家');
     const status: AiPrereviewFinding['status'] =
@@ -72,10 +75,11 @@ function mapRawFindings(
         : verdictSuggestion === 'ready'
           ? 'warning'
           : 'fail';
+    const prefix = [domain, deliverable].filter(Boolean).join(' · ');
     return {
       findingId: `rf_${findingRowId}_${idx + 1}`,
       dimension: 'prereview_checklists',
-      title: domain ? `[${domain}] ${titleCore}` : titleCore,
+      title: prefix ? `[${prefix}] ${titleCore}` : titleCore,
       severity: isVeto ? 'veto' : severity,
       status,
       isVeto,

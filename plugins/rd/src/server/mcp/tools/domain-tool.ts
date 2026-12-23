@@ -71,24 +71,35 @@ export function writeTool<T>(
   meta: Metadata & Required<Pick<McpToolDefinition, 'invalidateNamespaces'>>,
   schema: z.ZodType<T>,
   run: (db: Database, args: T, auth: McpAuthenticatedContext, tx: unknown) =>
-    Promise<{ data: unknown; targetId: string }>,
+    Promise<{ data: unknown; targetId: string; onCommit?: () => Promise<unknown> | void; onRollback?: () => Promise<unknown> | void }>,
 ): McpToolDefinition {
   return {
     ...meta, actionKind: 'write', accessTier: 'write', inputSchema: inputSchema(schema),
     async execute(db, args, auth, signal) {
       const input = validate(schema, args);
       const start = Date.now();
-      return db.sequelize.transaction(async (tx: unknown) => {
-        const result = await run(db, input, auth, tx);
-        signal.throwIfAborted();
-        await appendMcpAuditLog(db, {
-          keyId: auth.keyId, userId: auth.userId, actionKind: 'write', toolName: meta.name,
-          targetEntity: meta.targetEntity, targetId: result.targetId, status: 'ok',
-          deniedReason: '', durationMs: Date.now() - start,
-        }, start, tx);
-        signal.throwIfAborted();
-        return { ...result, targetEntity: meta.targetEntity, auditRecorded: true };
-      });
+      let onCommit: (() => Promise<unknown> | void) | undefined;
+      let onRollback: (() => Promise<unknown> | void) | undefined;
+      try {
+        const out = await db.sequelize.transaction(async (tx: unknown) => {
+          const { onCommit: commitHook, onRollback: rollbackHook, ...result } = await run(db, input, auth, tx);
+          onCommit = commitHook;
+          onRollback = rollbackHook;
+          signal.throwIfAborted();
+          await appendMcpAuditLog(db, {
+            keyId: auth.keyId, userId: auth.userId, actionKind: 'write', toolName: meta.name,
+            targetEntity: meta.targetEntity, targetId: result.targetId, status: 'ok',
+            deniedReason: '', durationMs: Date.now() - start,
+          }, start, tx);
+          signal.throwIfAborted();
+          return { ...result, targetEntity: meta.targetEntity, auditRecorded: true };
+        });
+        await onCommit?.();
+        return out;
+      } catch (err) {
+        await onRollback?.();
+        throw err;
+      }
     },
   };
 }

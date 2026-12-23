@@ -93,7 +93,10 @@ export async function fileDetailsByDeliverable(
     if (!owner || !activeFile(owner, String(row.id))) continue;
     const filename = String(row.filename ?? '');
     const rawMime = typeof row.mime_type === 'string' && row.mime_type.trim() ? row.mime_type.trim() : '';
-    const mimeType = rawMime || deliverableMime(filename) || 'application/octet-stream';
+    const isMarkdown = /\.(md|markdown)$/i.test(filename);
+    const mimeType = isMarkdown && (!rawMime || rawMime === 'text/plain')
+      ? 'text/markdown'
+      : rawMime || deliverableMime(filename) || 'application/octet-stream';
     const sizeBytes = Number.isFinite(Number(row.size_bytes)) && Number(row.size_bytes) >= 0
       ? Number(row.size_bytes)
       : 0;
@@ -135,6 +138,57 @@ export function removeFile(db: Database, ctx: AttachmentContext | undefined, use
   const service = services.get(projectScope(db)?.source ?? db);
   if (!ctx || !service) throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
   return mutation.run({ userId, entityId, deleteId }, () => service.delete(ctx, { id: deleteId }));
+}
+
+export function hasAttachmentService(db: Database): boolean {
+  return services.has(projectScope(db)?.source ?? db);
+}
+
+export function buildAutoMarkdownFilename(deliverableName: string): string {
+  const cleaned = deliverableName
+    .trim()
+    .replace(/[\\/:*?"<>|\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]+/g, '_')
+    .replace(/\.\.+/g, '_')
+    .replace(/^\.+|\.+$/g, '')
+    .trim();
+  const base = cleaned || 'deliverable';
+  const withExt = /\.md$/i.test(base)
+    ? base
+    : /\.markdown$/i.test(base)
+      ? `${base.slice(0, -'.markdown'.length) || 'deliverable'}.md`
+      : `${base}.md`;
+  if (withExt.length <= 180) return withExt;
+  return `${withExt.slice(0, 177).replace(/\.+$/, '') || 'deliverable'}.md`;
+}
+
+export async function syncMarkdownAttachment(
+  db: Database,
+  ctx: AttachmentContext | undefined,
+  userId: string,
+  deliverableRow: Record<string, unknown>,
+  contentMarkdown: string,
+  transaction?: unknown,
+): Promise<{
+  uploaded: Awaited<ReturnType<typeof attachFile>>;
+  activeIds: string[];
+  retiredIds: string[];
+  effectiveCtx: AttachmentContext;
+} | null> {
+  if (!hasAttachmentService(db)) return null;
+  const sanitizedText = contentMarkdown.replace(/\0/g, '');
+  if (!sanitizedText.trim()) return null;
+  const entityId = String(deliverableRow.id ?? '');
+  if (!/^[1-9]\d*$/.test(entityId)) return null;
+  const effectiveCtx: AttachmentContext = ctx ?? { state: { currentUser: { id: userId } } };
+  const filename = buildAutoMarkdownFilename(String(deliverableRow.deliverable_name ?? ''));
+  const contentBase64 = Buffer.from(sanitizedText, 'utf8').toString('base64');
+  const previous = (await filesByDeliverable(db, [deliverableRow], transaction)).get(entityId) ?? [];
+  const retiredIds = previous.filter((f) => f.filename === filename).map((f) => f.id);
+  const retiredSet = new Set(retiredIds);
+  const uploaded = await attachFile(db, effectiveCtx, userId, entityId, { filename, contentBase64 });
+  const activeIds = previous.filter((f) => !retiredSet.has(f.id)).map((f) => f.id);
+  activeIds.push(uploaded.file.id);
+  return { uploaded, activeIds, retiredIds, effectiveCtx };
 }
 
 export async function attachFile(db: Database, ctx: AttachmentContext | undefined, userId: string,

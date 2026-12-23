@@ -32,6 +32,8 @@ import type {
   StartFormalReviewResult,
   SubmitFormalReviewInput,
   SubmitFormalReviewResult,
+  TriggerNodeAgentEventInput,
+  TriggerNodeAgentEventResult,
 } from './ipdClientTypes.js';
 import {
   fetchIpdEmployeeDirectory,
@@ -41,6 +43,7 @@ import {
   saveIpdDeliverableContent,
   startIpdFormalReview,
   submitIpdFormalReview,
+  triggerIpdNodeAgentEvent,
 } from './ipdEngineApi.js';
 import { IPD_TOKENS, sectionCardStyle, subtleCardStyle } from './ipdStyles.js';
 
@@ -49,6 +52,7 @@ export type FormalReviewStepId = 'deliverables' | 'prereview' | 'start' | 'signo
 export interface FormalReviewFlowApi {
   loadAgentDrawer?: (params: { projectId: string; nodeKey: string }) => Promise<IpdNodeAgentDrawerResponse>;
   saveDeliverableContent?: (input: SaveDeliverableContentInput) => Promise<SaveDeliverableContentResult>;
+  triggerAgentEvent?: (input: TriggerNodeAgentEventInput) => Promise<TriggerNodeAgentEventResult>;
   listPrereviewHistory?: (filter?: AiPrereviewHistoryFilter) => Promise<AiPrereviewHistoryResponse>;
   runPrereview?: (input: AiPrereviewRunInput) => Promise<AiPrereviewRunResponse>;
   loadEmployees?: (params?: { search?: string; limit?: number }) => Promise<IpdEmployeeDirectoryResponse>;
@@ -102,6 +106,7 @@ export function FormalReviewFlowPanel({
 
   const [loadingInit, setLoadingInit] = useState(false);
   const [savingDeliverableKey, setSavingDeliverableKey] = useState<string | null>(null);
+  const [requestingAgent, setRequestingAgent] = useState(false);
   const [runningPrereview, setRunningPrereview] = useState(false);
   const [startingReview, setStartingReview] = useState(false);
   const [loadingRound, setLoadingRound] = useState(false);
@@ -130,8 +135,8 @@ export function FormalReviewFlowPanel({
       ? apiRef.current.loadAgentDrawer({ projectId, nodeKey })
       : fetchIpdNodeAgentDrawer({ projectId, nodeKey })).catch(() => null);
     const loadHistory = (apiRef.current?.listPrereviewHistory
-      ? apiRef.current.listPrereviewHistory({ project_code: projectId, stage_code: nodeKey, limit: 1 })
-      : prereviewClient.listHistory({ project_code: projectId, stage_code: nodeKey, limit: 1 })).catch(() => null);
+      ? apiRef.current.listPrereviewHistory({ project_code: projectId, stage_code: nodeKey, limit: 5 })
+      : prereviewClient.listHistory({ project_code: projectId, stage_code: nodeKey, limit: 5 })).catch(() => null);
     const loadReview = (apiRef.current?.getFormalReview
       ? apiRef.current.getFormalReview({ projectId, nodeKey })
       : fetchIpdFormalReview({ projectId, nodeKey })).catch((err) => (err instanceof IpdApiError && err.status === 404 ? null : null));
@@ -150,7 +155,12 @@ export function FormalReviewFlowPanel({
     if (scopeRef.current !== scopeAtStart || roundReqSeqRef.current !== seq) return;
 
     setDrawerData(drawerRes && drawerRes.projectId === projectId && drawerRes.nodeKey === nodeKey ? drawerRes : null);
-    setLatestRun(historyRes?.rows?.[0] ?? null);
+    const historyRows = historyRes?.rows ?? [];
+    const preferredRun =
+      historyRows.find((r) => r.run_mode === 'ai_assisted' || r.snapshot_json?.sourceKind === 'ipd_review_findings') ??
+      historyRows[0] ??
+      null;
+    setLatestRun(preferredRun);
     if (empRes?.items) setEmployees(empRes.items);
     if (reviewRes && reviewRes.projectId === projectId && reviewRes.nodeKey === nodeKey) {
       setReviewRound(reviewRes);
@@ -226,8 +236,19 @@ export function FormalReviewFlowPanel({
     for (const c of effectiveCriteria) for (const uid of assignments[c.itemKey] ?? []) if (uid) set.add(uid);
     return set.size;
   }, [effectiveCriteria, assignments]);
+  const latestReviewFinding = useMemo(
+    () =>
+      drawerData?.latestReviewFinding &&
+      drawerData.latestReviewFinding.projectId === projectId &&
+      drawerData.latestReviewFinding.nodeKey === nodeKey
+        ? drawerData.latestReviewFinding
+        : null,
+    [drawerData, projectId, nodeKey],
+  );
   const allCriteriaAssigned = effectiveCriteria.length > 0 && effectiveCriteria.every((c) => (assignments[c.itemKey]?.length ?? 0) > 0);
-  const hasPrereviewRisk = Boolean(latestRun && (latestRun.overall_verdict !== 'ready' || latestRun.veto_fail_count > 0 || latestRun.mandatory_missing_count > 0));
+  const hasPrereviewRisk = latestReviewFinding
+    ? latestReviewFinding.verdictSuggestion !== 'ready' || latestReviewFinding.status === 'returned_for_fix'
+    : Boolean(latestRun && (latestRun.overall_verdict !== 'ready' || latestRun.veto_fail_count > 0 || latestRun.mandatory_missing_count > 0));
   const riskFindings = useMemo(
     () => (latestRun && Array.isArray(latestRun.findings_json)
       ? latestRun.findings_json.filter((f) => f && (f.status === 'fail' || f.status === 'warning' || f.severity === 'veto'))
@@ -273,6 +294,28 @@ export function FormalReviewFlowPanel({
     } catch (err) {
       if (scopeRef.current !== scopeAtStart) return;
       setErrorMsg(errorText(err, '读取附件失败。'));
+    }
+  };
+
+  const handleRequestAgentPrereview = async () => {
+    if (requestingAgent || nodeCompleted || isReadonly) return;
+    const scopeAtStart = `${projectId}::${nodeKey}`;
+    setRequestingAgent(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await (apiRef.current?.triggerAgentEvent ?? triggerIpdNodeAgentEvent)({
+        projectId,
+        nodeKey,
+        eventType: 'review_requested',
+      });
+      if (scopeRef.current !== scopeAtStart) return;
+      setNoticeMsg('已通知 IPD 智能体执行预审，请等待预审结论与问题清单回写。');
+    } catch (err) {
+      if (scopeRef.current !== scopeAtStart) return;
+      setErrorMsg(errorText(err, '触发 IPD 智能体预审失败，请稍后重试。'));
+    } finally {
+      if (scopeRef.current === scopeAtStart) setRequestingAgent(false);
     }
   };
 
@@ -395,9 +438,10 @@ export function FormalReviewFlowPanel({
 
   const steps: StageStep[] = useMemo(() => {
     const step1Done = (drawerData?.deliverables ?? []).some((d) => (d.attachments?.length ?? 0) > 0 || Boolean(d.contentMarkdown));
+    const hasPrereviewResult = Boolean(latestReviewFinding || latestRun);
     return [
       { id: 'deliverables', label: '1. 交付件', status: activeStep === 'deliverables' ? 'current' : step1Done ? 'completed' : 'upcoming' },
-      { id: 'prereview', label: '2. 实时预审', status: activeStep === 'prereview' ? 'current' : latestRun ? (hasPrereviewRisk ? 'failed' : 'completed') : 'upcoming' },
+      { id: 'prereview', label: '2. 实时预审', status: activeStep === 'prereview' ? 'current' : hasPrereviewResult ? (hasPrereviewRisk ? 'failed' : 'completed') : 'upcoming' },
       { id: 'start', label: '3. 发起正式评审', status: activeStep === 'start' ? 'current' : scopedReviewRound ? 'completed' : 'upcoming' },
       { id: 'signoff', label: '4. 审核人会签', status: activeStep === 'signoff' ? 'current' : scopedReviewRound?.status === 'passed' ? 'completed' : scopedReviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
       { id: 'summary', label: '5. 汇总与复审', status: activeStep === 'summary' ? 'current' : scopedReviewRound?.status === 'passed' ? 'completed' : scopedReviewRound?.status === 'returned' ? 'failed' : 'upcoming' },
@@ -434,11 +478,15 @@ export function FormalReviewFlowPanel({
 
       {activeStep === 'deliverables' && (
         <Step1DeliverablesView
+          projectId={projectId}
           deliverables={drawerData?.deliverables ?? []}
           readonly={step1Readonly}
           savingKey={savingDeliverableKey}
           onUpload={(item, file) => void handleUploadDeliverable(item, file)}
           onDeleteAttachment={(item, attId) => void mutateDeliverable(item, { deleteAttachmentId: attId }, '附件已删除。')}
+          onVerify={(item, status) =>
+            void mutateDeliverable(item, { status }, status === 'verified' ? '交付件已核验通过。' : '交付件已退回。')
+          }
           onDownloadError={setErrorMsg}
           onNext={() => setActiveStep('prereview')}
         />
@@ -446,11 +494,15 @@ export function FormalReviewFlowPanel({
 
       {activeStep === 'prereview' && (
         <Step2PrereviewView
+          latestReviewFinding={latestReviewFinding}
           latestRun={latestRun}
           hasRisk={hasPrereviewRisk}
           riskFindings={riskFindings}
+          requestingAgent={requestingAgent}
           running={runningPrereview}
           disabled={nodeCompleted || isReadonly}
+          onRequestAgent={() => void handleRequestAgentPrereview()}
+          onRefresh={() => void loadAll()}
           onRun={() => void handleRunPrereview()}
           onPrev={() => setActiveStep('deliverables')}
           onNext={() => setActiveStep('start')}

@@ -542,21 +542,23 @@ export function EditableNodeDrawer({
               nodeTitle={localNode.name} nodeStage={localNode.stageLabel} apiClient={apiClient} />
           )}
 
-          <NativeNodeDeliverablesCard
-            open={open}
-            projectId={localNode.projectWorkItemId}
-            nodeKey={localNode.nodeKey}
-            initialItems={mapNodeDeliverablesToDisplayItems(localNode.deliverables)}
-            docsEditable={!docsReadonly}
-            api={api}
-            onDeliverableSaved={handleRefresh}
-            plmBind={{
-              unboundArtifacts,
-              disabled: isWritingNode,
-              onBindArtifact: handleBindArtifact,
-              testId: 'drawer-bind-plm-select',
-            }}
-          />
+          {!(isCoreReview && isReviewNodeKey(localNode.nodeKey)) && (
+            <NativeNodeDeliverablesCard
+              open={open}
+              projectId={localNode.projectWorkItemId}
+              nodeKey={localNode.nodeKey}
+              initialItems={mapNodeDeliverablesToDisplayItems(localNode.deliverables)}
+              docsEditable={!docsReadonly}
+              api={api}
+              onDeliverableSaved={handleRefresh}
+              plmBind={{
+                unboundArtifacts,
+                disabled: isWritingNode,
+                onBindArtifact: handleBindArtifact,
+                testId: 'drawer-bind-plm-select',
+              }}
+            />
+          )}
 
           <NodeChecklistSection criteria={localNode.criteria} foolproofTip={localNode.foolproofTip}
             isReadonly={checklistReadonly} isMutatingNode={isWritingNode} onToggleItem={handleToggleChecklist} />
