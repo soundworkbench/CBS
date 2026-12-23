@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { checkSource, checkUiStandardsDoc, csTokenBaseline, guard, staleBaselineErrors, staleTableMicroPills, tableMicroPills, uiGuardBaseline, wheelBaseline } from './guard-fast.mjs';
 import { cbsBaseline, cbsFindings, checkCbsGovernance } from './cbs-governance.mjs';
 import { checkUiDriftFile, checkUiDriftRepo } from './check-ui-drift.mjs';
+import { limits } from './plugin-archive.mjs';
 import { auditBundle, budget, ui } from '../packages/workbench-kit/runtime.mjs';
 
 const file = 'plugins/rd/src/Page.tsx';
@@ -96,6 +97,9 @@ test('consumer input paths cannot hide in pnpm folders or use relative kit sourc
   }
   assert.deepEqual(auditBundle('workbench-shell', { inputs: { 'node_modules/lucide-react/a.js': {} } }, 42, 'shell'), []);
   assert.equal(ui.length, new Set(ui).size);
+});
+test('legacy shell archive entry is limited to 1024 KiB', () => {
+  assert.equal(limits.legacyShell, 1024 * 1024);
 });
 test('byte boundary is inclusive and missing measurements fail', () => {
   assert.deepEqual(auditBundle('hub', { inputs: {} }, budget.default), []);
