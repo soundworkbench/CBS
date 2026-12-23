@@ -68,6 +68,7 @@ export const LOGGED_IN_ACTIONS = [
   'plmPartsCatalogTree', 'plmPartsUnifiedQuery',
   'plmOverview', 'plmParts', 'plmPartDetail', 'plmCreatePart', 'plmUpdatePart', 'plmWhereUsed',
   'plmBomSearch', 'plmBomCatalogTree', 'plmBom', 'plmBomDiff', 'plmBomLinkedDocs', 'plmEcns', 'plmCreateEcn', 'plmTransitionEcn',
+  'plmBomRefDesBatchUpdate',
   ...PART_GOVERNANCE_ACTIONS,
   ...BATCH_SPEC_ACTIONS,
   ...OPTIMIZATION_ACTIONS,

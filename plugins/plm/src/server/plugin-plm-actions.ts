@@ -1,5 +1,6 @@
 import { requireBomRead, requireBomCatalogRead, bomCatalogParams } from './plm-access';
 import { plmBomCatalogTree } from './plm/bom-catalog-service';
+import { updateBomRefDes } from './plm/bom-ref-des';
 import { checkPolicyGate, type RdPolicyGateRegistry } from './policy-gate';
 import { PlmServiceError } from './plm/common';
 import { hasRdAccount } from './plm/signoff-access';
@@ -206,6 +207,24 @@ export function createPlmCoreActions(db: Database, policyGate?: RdPolicyGateRegi
           } catch (error) {
             if (error instanceof PlmServiceError) handleActionError(ctx, error);
             else sendError(ctx, 500, 'BOM_CATALOG_ERROR', '工程 BOM 目录查询失败');
+          }
+          await next();
+        },
+
+        plmBomRefDesBatchUpdate: async (ctx, next) => {
+          try {
+            const access = await requireWorkbenchWriteAccess(ctx, db, '维护工程 BOM 位号');
+            if (access.ok) {
+              if ((ctx.request?.method ?? ctx.method ?? 'GET').toUpperCase() !== 'POST') {
+                ctx.set?.('Allow', 'POST');
+                sendError(ctx, 405, 'METHOD_NOT_ALLOWED', '请使用 POST 请求');
+              } else {
+                sendJson(ctx, await updateBomRefDes(db, getRequestBody(ctx)), 200);
+              }
+            }
+          } catch (error) {
+            if (error instanceof PlmServiceError) handleActionError(ctx, error);
+            else sendError(ctx, 500, 'BOM_REF_DES_UPDATE_FAILED', '工程 BOM 位号更新失败');
           }
           await next();
         },

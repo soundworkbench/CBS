@@ -11,6 +11,7 @@ import type {
   SapPlmSyncStats,
 } from '../shared/plm/index';
 import { scanZeroPiiStrict } from './pii-guard';
+import { buildLockTxOpts } from './shared/db-error-utils';
 import { upsertSapPartsBatch } from './sap-plm-parts-upsert';
 
 const MAX_BATCH_ITEMS = 2000;
@@ -91,8 +92,9 @@ const SapPlmSyncBomRowItemSchema = z
     parentMaterial: z.string().trim().min(1).max(80),
     childMaterial: z.string().trim().min(1).max(80),
     itemNo: z.string().trim().max(32).optional(),
+    refDes: z.string().trim().max(2000).nullable().optional(),
     seq: z.number().int().min(0).max(1000000),
-    qty: z.number().finite().min(0).max(1e9),
+    qty: z.number().finite().min(-1e9).max(1e9),
     unit: z.string().trim().max(24).optional(),
     plant: z.string().trim().max(32).optional(),
     note: z.string().trim().max(500).optional(),
@@ -292,6 +294,46 @@ function chunkArray<T>(arr: T[], size: number): T[][] {
     out.push(arr.slice(i, i + size));
   }
   return out;
+}
+
+export function bomRowKey(bomKey: string, itemNo: string, childMaterial: string): string {
+  // Escape delimiters inside components so distinct rows never share a designator.
+  return [bomKey, itemNo, childMaterial]
+    .map(value => value.replaceAll('%', '%25').replaceAll('|', '%7C')).join('||');
+}
+
+// Row locks alone cannot span deletion and recreation of the same logical BOM.
+export async function lockBomKeys(db: Database, keys: string[], transaction: unknown) {
+  if (!keys.length || !isPostgresDb(db)) return;
+  await db.sequelize.query(
+    `SELECT pg_advisory_xact_lock(hashtext('rd_plm_bom_rows'), key_id)
+     FROM (SELECT DISTINCT hashtext(k) AS key_id FROM unnest($1::text[]) AS t(k)) keys
+     ORDER BY key_id`,
+    { bind: [keys], transaction },
+  );
+}
+
+async function loadBomRefDes(db: Database, keys: string[], transaction: unknown) {
+  const existing = new Map<string, string>();
+  if (!keys.length) return existing;
+  const rows = isPostgresDb(db)
+    ? await runPgSelect(db,
+        `SELECT bom_key, item_no, child_material, ref_des FROM rd_plm_bom_rows
+         WHERE data_source = 'sap_live' AND bom_key = ANY($1::text[])
+           AND ref_des IS NOT NULL AND btrim(ref_des) <> '' FOR UPDATE`,
+        [keys], transaction)
+    : await db.getCollection('rd_plm_bom_rows')!.model.findAll({
+        attributes: ['bom_key', 'item_no', 'child_material', 'ref_des'],
+        where: { data_source: 'sap_live', bom_key: keys },
+        ...buildLockTxOpts(transaction),
+      });
+  for (const row of rows) {
+    const { bom_key, item_no, child_material, ref_des } = toPlain(row);
+    if (item_no != null && child_material != null && ref_des?.trim()) {
+      existing.set(bomRowKey(bom_key, item_no, child_material), ref_des);
+    }
+  }
+  return existing;
 }
 
 // ==================== Batch Sync Execution ====================
@@ -520,6 +562,12 @@ export async function syncSapPlmBatch(
     let deleted = 0;
 
     await db.sequelize.transaction(async (transaction: unknown) => {
+      const itemBomKeys = Array.from(new Set(input.items.map(item => item.bomKey)));
+      await lockBomKeys(db, [...keysToReplace, ...itemBomKeys], transaction);
+      const existingRefDesMap = await loadBomRefDes(db, keysToReplace, transaction);
+      const refDesFor = (item: SapPlmSyncBomRowItem) =>
+        existingRefDesMap.get(bomRowKey(item.bomKey, item.itemNo ?? String(item.seq), item.childMaterial))
+        ?? item.refDes ?? null;
       if (usePg) {
         if (keysToReplace.length > 0) {
           const delRes = await runPgSelect<{ id: number }>(
@@ -532,7 +580,6 @@ export async function syncSapPlmBatch(
         }
 
         if (input.items.length > 0) {
-          const itemBomKeys = Array.from(new Set(input.items.map((i) => i.bomKey)));
           const headerRows = await runPgSelect<{ bom_key: string; material_name: string | null }>(
             db,
             'SELECT bom_key, material_name FROM rd_plm_bom_headers WHERE bom_key = ANY($1::text[])',
@@ -566,20 +613,20 @@ export async function syncSapPlmBatch(
                 item.parentMaterial,
                 item.childMaterial,
                 item.itemNo ?? String(item.seq),
+                refDesFor(item),
                 item.plant ?? '',
                 'sap_live',
                 nowDate,
                 nowDate,
               );
-              tuples.push(
-                `($${baseIdx + 1}, $${baseIdx + 2}, $${baseIdx + 3}, $${baseIdx + 4}, $${baseIdx + 5}, $${baseIdx + 6}, $${baseIdx + 7}, $${baseIdx + 8}, $${baseIdx + 9}, $${baseIdx + 10}, $${baseIdx + 11}, $${baseIdx + 12}, $${baseIdx + 13}, $${baseIdx + 14}, $${baseIdx + 15}, $${baseIdx + 16}, $${baseIdx + 17}, $${baseIdx + 18}, $${baseIdx + 19}, $${baseIdx + 20}, $${baseIdx + 21}, $${baseIdx + 22})`,
-              );
+              const placeholders = params.slice(baseIdx).map((_, i) => `$${baseIdx + i + 1}`);
+              tuples.push(`(${placeholders.join(', ')})`);
             }
             const sql = `
               INSERT INTO rd_plm_bom_rows (
                 product_id, product_name, base_rev, draft_rev, feishu_proj_id, sap_status,
                 lvl, seq, sap_code, qty, unit, diff_type, diff_text, note,
-                bom_key, parent_material, child_material, item_no, plant, data_source,
+                bom_key, parent_material, child_material, item_no, ref_des, plant, data_source,
                 "createdAt", "updatedAt"
               ) VALUES ${tuples.join(', ')}
             `;
@@ -626,6 +673,7 @@ export async function syncSapPlmBatch(
             parent_material: item.parentMaterial,
             child_material: item.childMaterial,
             item_no: item.itemNo ?? String(item.seq),
+            ref_des: refDesFor(item),
             plant: item.plant ?? '',
             data_source: 'sap_live',
           }),

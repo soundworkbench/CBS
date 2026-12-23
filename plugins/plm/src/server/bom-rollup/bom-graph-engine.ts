@@ -245,7 +245,7 @@ export function buildEdgesByParent(
         bomRowId: rowId,
         parentMaterial: parentMat,
         childMaterial: childMat,
-        qty: Number.isFinite(qty) && qty > 0 ? qty : 0,
+        qty,
         unit: normalizeOptionalString(r.unit, 32) ?? '件',
         bomKey: normalizeOptionalString(r.bom_key, 120),
         plant: normalizeOptionalString(r.plant, 40) ?? '',
@@ -278,7 +278,7 @@ export function buildEdgesByParent(
         bomRowId: rowId,
         parentMaterial,
         childMaterial: sapCode,
-        qty: Number.isFinite(qty) && qty > 0 ? qty : 0,
+        qty,
         unit: normalizeOptionalString(r.unit, 32) ?? '件',
         bomKey: normalizeOptionalString(r.bom_key, 120),
         plant: normalizeOptionalString(r.plant, 40) ?? '',
@@ -289,7 +289,8 @@ export function buildEdgesByParent(
 
   const grouped = new Map<string, NormalizedBomEdge[]>();
   for (const edge of directEdges) {
-    if (edge.qty <= 0) continue;
+    // By-products and credits reduce the net quantity at every level.
+    if (!Number.isFinite(edge.qty) || edge.qty === 0) continue;
     const arr = grouped.get(edge.parentMaterial) ?? [];
     arr.push(edge);
     grouped.set(edge.parentMaterial, arr);

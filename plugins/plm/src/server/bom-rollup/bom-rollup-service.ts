@@ -478,6 +478,9 @@ async function computeBomRollupCore(
 
   let snapshotSaved = false;
   if (params.saveSnapshot && params.actor) {
+    if (rolledUpTargetCostCny < 0) {
+      throw new BomRollupServiceError('NEGATIVE_ROLLUP_COST', 400, '扣减后净成本为负，无法保存成本快照');
+    }
     targetRecord = await persistBomRollupSnapshotInTx(
       db,
       { ...summary, rolled_up_target_cost_cny: rolledUpTargetCostCny },
