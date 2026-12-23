@@ -10,6 +10,8 @@ import {
   type AiPrereviewVerdict,
   type ParsedAiPrereviewRunInput,
 } from '../../shared/ai-prereview/index';
+import { CONFIG } from '../admin-config/collections';
+import { defaultPolicies, readPolicy } from '../admin-config/policies';
 import { PMO_PREREVIEW_DELIVERABLES } from '../ipd/pmo-prereview-data';
 import { loadIpdTemplate } from '../ipd/pmo-prereview-seed';
 import {
@@ -212,6 +214,26 @@ export async function loadProjectOptions(
     }));
 }
 
+async function savedPolicyThreshold(db: Database): Promise<number | undefined> {
+  // A saved policy can explicitly select 3. An absent policy must leave each node's default intact.
+  const module = 'ipd_ai_prereview_policy';
+  try {
+    const model = db.getCollection?.(CONFIG)?.model;
+    if (!model?.findAll) return undefined;
+    const rows = await model.findAll({ where: { module }, attributes: ['module', 'payload'], raw: true, limit: 1 });
+    const row = rows[0];
+    if (row?.module !== module) return undefined;
+    const policy = readPolicy(module, row.payload, defaultPolicies());
+    return 'maxRegularFailBeforeBlock' in policy ? policy.maxRegularFailBeforeBlock : undefined;
+  } catch (error) {
+    // Match runtimeSettings for optional config storage. Other query failures abort the audit.
+    const e = error as { original?: { code?: string }; parent?: { code?: string }; code?: string; message?: string };
+    if (['42P01', '42703'].includes(e.original?.code ?? e.parent?.code ?? e.code ?? '') ||
+        /does not exist|no such (table|column)|not registered|unknown (table|collection)/i.test(e.message ?? '')) return undefined;
+    throw error;
+  }
+}
+
 export async function runAiPrereviewAudit(
   db: Database,
   rawInput: AiPrereviewRunInput,
@@ -222,9 +244,15 @@ export async function runAiPrereviewAudit(
   const project =
     options.preResolvedProject ?? (await resolveTargetProject(db, project_id, project_code));
   const nowMs = options.nowMs ?? Date.now();
+  const node = reviewNodeFor(stage);
+  const policyThreshold = await savedPolicyThreshold(db);
+  const tpl = project.templateKey ? await loadIpdTemplate(db, project.templateKey).catch(() => null) : null;
+  const nodeThreshold = tpl?.nodes.find(n => n.nodeKey === node)?.blockThreshold;
+  const regularFailThreshold = [nodeThreshold, tpl?.maxRegularFailBeforeBlock, policyThreshold]
+    .find(value => typeof value === 'number' && Number.isFinite(value) && value > 0);
+  const nodeAudit = await auditReviewNode(db, project.projectCode, node,
+    isReviewNodeKey(stage) && project.source === 'native', regularFailThreshold);
   // Legacy stage requests still need the full evidence audit when the formal node is absent.
-  const nodeAudit = await auditReviewNode(db, project.projectCode, reviewNodeFor(stage),
-    isReviewNodeKey(stage) && project.source === 'native');
   const audit = !isReviewNodeKey(stage) && project.source === 'native' && !nodeAudit.findings.length
     ? await auditLegacyStage(db, project, stage, nowMs)
     : nodeAudit;

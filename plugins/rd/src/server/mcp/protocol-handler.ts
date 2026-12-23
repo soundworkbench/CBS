@@ -19,6 +19,7 @@ import {
   getMcpToolByName,
   isToolAllowedForContext,
   listVisibleMcpToolsForContext,
+  loadRuntimeMcpRolePolicy,
 } from './tools';
 import {
   MCP_DEFAULT_TOOL_TIMEOUT_MS,
@@ -334,7 +335,26 @@ export async function handleMcpProtocolRequest(
 
   // ---- tools/list ----
   if (rpcMethod === 'tools/list') {
-    const visibleTools = listVisibleMcpToolsForContext(auth);
+    let rolePolicyState: Awaited<ReturnType<typeof loadRuntimeMcpRolePolicy>>;
+    try {
+      rolePolicyState = await loadRuntimeMcpRolePolicy(db);
+    } catch (err) {
+      const classified = classifyToolError(err);
+      sendJsonRpcError(
+        ctx,
+        reqId,
+        -32003,
+        classified.message,
+        classified.status >= 400 ? classified.status : 503,
+        {
+          code: classified.code,
+          status: 'error',
+        },
+      );
+      return;
+    }
+    const { policy, configured } = rolePolicyState;
+    const visibleTools = listVisibleMcpToolsForContext(auth, configured ? policy : null);
     sendJsonRpc(
       ctx,
       {
@@ -420,7 +440,42 @@ export async function handleMcpProtocolRequest(
     }
 
     // Double-check live DB RBAC & financial isolation BEFORE executing ANY tool
-    const accessCheck = isToolAllowedForContext(tool, auth);
+    let rolePolicyState: Awaited<ReturnType<typeof loadRuntimeMcpRolePolicy>>;
+    try {
+      rolePolicyState = await loadRuntimeMcpRolePolicy(db);
+    } catch (err) {
+      const classified = classifyToolError(err);
+      await safeAppendAudit(
+        db,
+        {
+          keyId: auth.keyId,
+          userId: auth.userId,
+          toolName: tool.name,
+          actionKind: tool.actionKind,
+          targetEntity: tool.targetEntity,
+          targetId: '',
+          status: 'denied',
+          deniedReason: classified.code,
+          durationMs: Math.max(0, nowFn() - callStartMs),
+        },
+        callStartMs,
+      );
+      sendJsonRpcError(
+        ctx,
+        reqId,
+        -32003,
+        classified.message,
+        classified.status >= 400 ? classified.status : 503,
+        {
+          code: classified.code,
+          status: 'denied',
+          toolName: tool.name,
+        },
+      );
+      return;
+    }
+    const { policy, configured } = rolePolicyState;
+    const accessCheck = isToolAllowedForContext(tool, auth, configured ? policy : null);
     if (!accessCheck.allowed) {
       await safeAppendAudit(
         db,
