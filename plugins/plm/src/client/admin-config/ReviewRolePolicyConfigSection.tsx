@@ -78,15 +78,32 @@ const MATRIX_STYLES = `
   border-bottom: 0;
   font-weight: 500;
 }
-.rd-role-matrix-col-role {
+.rd-role-matrix th.rd-role-matrix-col-role,
+.rd-role-matrix td.rd-role-matrix-col-role {
   width: 152px;
   text-align: left;
 }
-.rd-role-matrix-col-summary {
+.rd-role-matrix th.rd-role-matrix-col-summary,
+.rd-role-matrix td.rd-role-matrix-col-summary {
   width: 116px;
   text-align: right;
 }
+.rd-role-matrix thead th.rd-role-matrix-th,
+.rd-role-matrix tbody td.rd-role-matrix-cell,
+.rd-role-matrix tfoot td.rd-role-matrix-col-total {
+  text-align: center;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+.rd-role-matrix-cell-inner,
+.rd-role-matrix-col-total-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
 .rd-role-matrix-col-btn {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -328,7 +345,8 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
         <div className="flex-1" />
         <Input
           aria-label="新增角色编码"
-          placeholder="角色编码（如 acoustics_lead）"
+          placeholder="编码（如 acoustics_lead）"
+          style={{ width: 208 }}
           value={newRoleKey}
           maxLength={80}
           disabled={isDisabled || !policy}
@@ -337,6 +355,7 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
         <Input
           aria-label="新增角色名称"
           placeholder="角色名称（如 声学主审）"
+          style={{ width: 184 }}
           value={newRoleName}
           maxLength={80}
           disabled={isDisabled || !policy}
@@ -467,16 +486,18 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
                           }}
                           onClick={() => toggleNodeRole(node.code, role.roleKey)}
                         >
-                          <input
-                            type="checkbox"
-                            className="rd-role-matrix-checkbox"
-                            checked={checked}
-                            disabled={isDisabled}
-                            aria-label={`${node.fullLabel} - ${role.roleName}`}
-                            data-testid={`policy-node-${node.code}-role-${role.roleKey}`}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => toggleNodeRole(node.code, role.roleKey)}
-                          />
+                          <span className="rd-role-matrix-cell-inner">
+                            <input
+                              type="checkbox"
+                              className="rd-role-matrix-checkbox"
+                              checked={checked}
+                              disabled={isDisabled}
+                              aria-label={`${node.fullLabel} - ${role.roleName}`}
+                              data-testid={`policy-node-${node.code}-role-${role.roleKey}`}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleNodeRole(node.code, role.roleKey)}
+                            />
+                          </span>
                         </TableCell>
                       );
                     })}
@@ -521,10 +542,10 @@ export function ReviewRolePolicyConfigSection({ busy, readOnly = false }: Review
                 {CORE_REVIEW_NODES.map((node) => (
                   <TableCell
                     key={node.code}
-                    className="text-center text-xs tabular-nums"
+                    className="rd-role-matrix-col-total text-center text-xs tabular-nums"
                     data-testid={`policy-matrix-col-total-${node.code}`}
                   >
-                    {colCounts[node.code] ?? 0}
+                    <span className="rd-role-matrix-col-total-inner">{colCounts[node.code] ?? 0}</span>
                   </TableCell>
                 ))}
                 <TableCell
