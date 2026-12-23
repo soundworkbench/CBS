@@ -1,7 +1,7 @@
 import { useViewer } from '../viewer';
 import { getCached, invalidateSwr, reconciliationPage, swrFetch, useSwrScopeKey } from '../api/routeCache';
 import {
-  Alert, Badge, Button, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
+  Alert, Badge, Button, StatusPill, WorkbenchDataTable, WorkbenchDataTableToolbar, WorkbenchStatCard, WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
 import { AlertTriangle, CheckCircle2, Layers, RefreshCw, ShieldAlert } from 'lucide-react';
 import { errorText } from '../api/feedback';
@@ -59,6 +59,20 @@ function formatSourceSystem(source?: string | null): string {
   const key = source?.trim().toLowerCase() ?? '';
   if (!key) return '—';
   return SOURCE_SYSTEM_LABELS[key] ?? source!;
+}
+
+function insightSeverityTone(severity: InsightSeverity): 'danger' | 'warn' | 'quiet' {
+  if (severity === 'P0') return 'danger';
+  if (severity === 'P1') return 'warn';
+  return 'quiet';
+}
+
+function insightStatusTone(status: InsightStatus): 'ok' | 'info' | 'warn' | 'danger' | 'quiet' {
+  if (status === 'closed') return 'ok';
+  if (status === 'verifying') return 'info';
+  if (status === 'in_progress') return 'warn';
+  if (status === 'open') return 'danger';
+  return 'quiet';
 }
 
 export function ProductReconciliation({
@@ -290,36 +304,96 @@ export function ProductReconciliation({
           empty={data?.items.length ? '当前筛选条件下暂无匹配问题' : '暂无登记的洞察问题'}
           columns={[
             { key: 'issueCode', header: '编号', cell: issue => (
-              <button type="button" className="rd-row-link plm-code rd-col-nowrap" ref={button => {
-                // Keep row activation and drawer outside-click detection on the same element.
-                const row = button?.closest('tr');
-                if (row) row.dataset.insightRow = issue.issueCode;
-              }}>{issue.issueCode}</button>
+              <button
+                type="button"
+                className="rd-row-link rd-col-nowrap"
+                style={{
+                  display: 'inline-block',
+                  maxWidth: 160,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+                title={issue.issueCode}
+                ref={button => {
+                  // Keep row activation and drawer outside-click detection on the same element.
+                  const row = button?.closest('tr');
+                  if (row) row.dataset.insightRow = issue.issueCode;
+                }}
+              >
+                {issue.issueCode}
+              </button>
             ) },
-            { key: 'severity', header: '严重度', cell: issue =>
-              <span className="rd-col-nowrap"><Badge variant={issue.severity === 'P0' ? 'destructive' : 'secondary'}>{issue.severity}</Badge></span> },
+            { key: 'severity', header: '严重度', cell: issue => (
+              <span className="rd-col-nowrap">
+                <StatusPill tone={insightSeverityTone(issue.severity)}>{issue.severity}</StatusPill>
+              </span>
+            ) },
             { key: 'category', header: '来源分类', cell: issue => (
               <span className="rd-col-nowrap">{INSIGHT_CATEGORY_LABELS[issue.category] ?? issue.category}</span>
             ) },
-            { key: 'sourceSystem', header: '来源系统', cell: issue => (
-              <span className="rd-col-nowrap">{formatSourceSystem(issue.sourceSystem)}</span>
-            ) },
+            { key: 'sourceSystem', header: '来源系统', cell: issue => {
+              const label = formatSourceSystem(issue.sourceSystem);
+              return (
+                <span className="rd-col-nowrap" style={label === '—' ? { color: 'var(--muted-foreground)' } : undefined}>
+                  {label}
+                </span>
+              );
+            } },
             { key: 'productLine', header: '产线', cell: issue => (
-              <span className="rd-col-nowrap">{issue.productLine || '—'}</span>
+              <span className="rd-col-nowrap" style={!issue.productLine ? { color: 'var(--muted-foreground)' } : undefined}>
+                {issue.productLine || '—'}
+              </span>
             ) },
             { key: 'modelCode', header: '型号', cell: issue => (
-              <span className="rd-col-nowrap" style={{ fontWeight: 500 }}>{issue.modelCode || '—'}</span>
+              <span
+                className="rd-col-nowrap"
+                style={{
+                  display: 'inline-block',
+                  maxWidth: 180,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  fontWeight: 500,
+                  color: issue.modelCode ? undefined : 'var(--muted-foreground)',
+                }}
+                title={issue.modelCode || undefined}
+              >
+                {issue.modelCode || '—'}
+              </span>
             ) },
             { key: 'title', header: '问题描述', cell: issue => (
-              <div className="rd-cell-clamp-2" title={issue.title}>{issue.title}</div>
+              <div
+                style={{
+                  minWidth: 180,
+                  maxWidth: 320,
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+                title={issue.title}
+              >
+                {issue.title}
+              </div>
             ) },
             { key: 'assigneeName', header: '整改责任人', cell: issue => (
               <span className="rd-col-nowrap">{issue.assigneeName || '待分派'}</span>
             ) },
             { key: 'dueDate', header: '截止日期', cell: issue => (
-              <span className="rd-col-nowrap">{issue.dueDate || '—'}</span>
+              <span
+                className="rd-col-nowrap"
+                style={{
+                  fontVariantNumeric: 'tabular-nums',
+                  color: issue.dueDate ? undefined : 'var(--muted-foreground)',
+                }}
+              >
+                {issue.dueDate || '—'}
+              </span>
             ) },
-            { key: 'status', header: '状态', cell: issue => <span className="rd-col-nowrap"><Badge>{INSIGHT_STATUS_LABELS[issue.status]}</Badge></span> },
+            { key: 'status', header: '状态', cell: issue => (
+              <span className="rd-col-nowrap">
+                <StatusPill tone={insightStatusTone(issue.status)}>{INSIGHT_STATUS_LABELS[issue.status]}</StatusPill>
+              </span>
+            ) },
           ]}
         />
       </section>
