@@ -1,8 +1,8 @@
-.sw-page-shell { padding: 24px; }
+.sw-page-shell { padding: 16px 20px; }
 @media (max-width: 640px) {
-  .sw-page-shell { padding: 16px; }
+  .sw-page-shell { padding: 12px 16px; }
 }
-.space-y-6 > * + * { margin-top: 24px; }
+.space-y-6 > * + * { margin-top: 16px; }
 .plan-card-header { display: flex; justify-content: space-between; align-items: center; }
 .plan-grid .ag-root { color: var(--foreground); }
 :is(.plan-static-chapter, .plan-grid) + :is(.plan-static-chapter, .plan-grid) { margin-top: 16px; }
@@ -86,7 +86,7 @@
   color: var(--card-foreground);
   box-shadow: var(--shadow-card);
   border-radius: var(--radius);
-  padding: 24px;
+  padding: 16px;
 }
 .plan-catalog { min-width: 0; }
 .plan-main .sw-card > .plan-card-header { padding: 0; margin-bottom: 16px; flex-wrap: wrap; }
@@ -833,7 +833,7 @@
 .plan-overview-card .plan-progress-pills a { position: relative; z-index: 2; }
 
 .plan-annual-workspace { min-width: 0; }
-.plan-unit-summary { display: grid; gap: 16px; padding: 24px; }
+.plan-unit-summary { display: grid; gap: 16px; padding: 16px; }
 .plan-annual-back { justify-self: start; font-size: 13px; text-decoration: none; }
 .plan-unit-summary .plan-annual-bar { margin: 0; padding: 0 0 8px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 .plan-unit-summary .plan-progress { display: flex; flex-wrap: wrap; gap: 9px 14px; }
@@ -851,7 +851,7 @@
 .plan-annual-directory {
   position: sticky;
   top: calc(var(--plan-topbar, 0px) + 12px);
-  max-height: min(650px, calc(100dvh - var(--plan-shell-chrome, var(--plan-topbar, 0px)) - 24px));
+  max-height: calc(100dvh - var(--plan-shell-chrome, var(--plan-topbar, 0px)) - 24px);
   padding: 7px 8px 10px;
   overflow: auto;
   overscroll-behavior: contain;
