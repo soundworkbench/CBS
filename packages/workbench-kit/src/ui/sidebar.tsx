@@ -60,8 +60,8 @@ const Slot = React.forwardRef<
   })
 })
 
-const SIDEBAR_WIDTH = '240px'
-const SIDEBAR_WIDTH_ICON = '56px'
+export const SIDEBAR_WIDTH = '200px'
+export const SIDEBAR_WIDTH_ICON = '52px'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
 
 function useIsMobile() {

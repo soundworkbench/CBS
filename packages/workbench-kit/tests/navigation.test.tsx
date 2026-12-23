@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { CircleDot } from 'lucide-react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { resolveWorkbenchNavIcon, WorkbenchSidebarNav } from '../src/navigation'
+import { SIDEBAR_WIDTH, SIDEBAR_WIDTH_ICON, SidebarProvider } from '../src/ui/sidebar'
 
 afterEach(cleanup)
 
@@ -242,4 +243,17 @@ it('uses compact 28px sidebar menu buttons, tight submenu spacing, top breathing
   expect(subLink.className).toContain('py-1')
   expect(subLink.className).toContain('focus-visible:ring-2')
   expect(subLink.className).not.toContain('h-8')
+})
+
+it('narrows desktop sidebar width to 200px and icon rail to 52px', () => {
+  expect(SIDEBAR_WIDTH).toBe('200px')
+  expect(SIDEBAR_WIDTH_ICON).toBe('52px')
+  const { container } = render(
+    <SidebarProvider>
+      <div>content</div>
+    </SidebarProvider>,
+  )
+  const wrapper = container.querySelector<HTMLElement>('[data-slot="sidebar-wrapper"]')!
+  expect(wrapper.style.getPropertyValue('--sidebar-width')).toBe('200px')
+  expect(wrapper.style.getPropertyValue('--sidebar-width-icon')).toBe('52px')
 })
