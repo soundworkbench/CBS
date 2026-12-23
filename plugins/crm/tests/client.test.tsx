@@ -7,7 +7,7 @@ import CrmClient from '../src/client';
 vi.mock('@nocobase/client', () => ({ Plugin: class {} }));
 vi.mock('@crm/style', () => ({ default: '' }));
 
-it('mounts /crm/leads workbench and keeps the other four pages as placeholders with blueprint links', async () => {
+it('mounts /crm/leads and /crm/accounts workbenches and keeps the remaining three pages as placeholders with blueprint links', async () => {
   const client = new CrmClient();
   const routes = new Map<string, React.ComponentType>();
   client.app = { router: { add: (_, { path, Component }) => { routes.set(path, Component); } } };
@@ -20,7 +20,13 @@ it('mounts /crm/leads workbench and keeps the other four pages as placeholders w
     expect(leadsHtml).toContain('线索');
     expect(leadsHtml).not.toContain('尚未开放');
 
-    for (const path of ['/crm', '/crm/accounts', '/crm/deals', '/crm/pool']) {
+    const AccountsRoute = routes.get('/crm/accounts')!;
+    const accountsHtml = renderToStaticMarkup(<AccountsRoute />);
+    expect(accountsHtml).toMatch(/<button[^>]*>系统蓝图<\/button>/);
+    expect(accountsHtml).toContain('客户');
+    expect(accountsHtml).not.toContain('尚未开放');
+
+    for (const path of ['/crm', '/crm/deals', '/crm/pool']) {
       const Page = routes.get(path)!;
       const html = renderToStaticMarkup(<Page />);
       expect(html).toMatch(/<button[^>]*>系统蓝图<\/button>/);
