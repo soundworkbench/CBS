@@ -66,8 +66,9 @@ const secondaryEntries: Record<string, { drawer?: string; detail?: string; sync?
   'plm-cad-desktop': { sync: '规划中 · CAD 桌面双向同步' },
   'eng-certs-expiry': { sync: '认证有效期同步' },
   'eng-reuse-shelf': { detail: '组件详情 → 工程清单' },
-  'access-mcp': { detail: '/plm/settings/mcp' },
-  'blueprint-check': { detail: '/plm/overview' },
+  'access-mcp-catalog-auth': { detail: '/plm/settings/mcp' },
+  'access-mcp-key-quota': { detail: '/plm/settings/mcp' },
+  'blueprint-legacy-route-compat': { detail: '/plm/overview' },
   'ai-orchestration-hooks': { sync: '规划中 · 签核与变更事件' },
 };
 

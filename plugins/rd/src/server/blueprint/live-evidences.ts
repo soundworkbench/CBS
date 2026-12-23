@@ -162,18 +162,25 @@ const PLM_BATCH4B_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'eng-certs-mcp-plm_certs_avl_list': '2026-12-22 三画像经统一 /mcp 调用 plm_certs_avl_list 联查认证与二供记录，验收通过。',
 };
 
-const PLATFORM_BATCH5_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  'admin-check': '2026-12-22 正式站与预演站三画像验收通过。projects 表配置从 v0 保存为 v1，回滚快照后生成 v2，逐字段核对与原配置一致，历史快照 57 和 58 均完整保留。',
-};
-
-const B1_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 平台底座（5 项）
-  'access-check': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：成员角色撤销后下一请求即时失效，不跨请求复用旧授权。',
-  'access-limits': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：个人 MCP 读写限流窗口按密钥与动作类型隔离计数生效。',
-  'admin-cache': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：写入后关联读缓存失效且跨角色严格隔离不串数。',
-  'admin-paging': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：受控图档大表条件过滤与分页快照一致性校验通过。',
-  'blueprint-mount': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：共享外壳自动挂载唯一产品台系统蓝图并正确展示版本与节点。',
-};
+// 旧验收只覆盖部分行为。缓存和分页已无对应节点，按原标识留档。
+export const PLATFORM_LIVE_HISTORY = [
+  {
+    artifactRef: PLATFORM_BATCH5_ARTIFACT_REF, verifiedAt: VERIFIED_AT, title: '产品台配置回滚三画像验收',
+    summaries: {
+      'admin-dict-version-rollback': '2026-12-22 正式站与预演站三画像验收通过。projects 表配置从 v0 保存为 v1，回滚快照后生成 v2，逐字段核对与原配置一致，历史快照 57 和 58 均完整保留。',
+    },
+  },
+  {
+    artifactRef: B1_ARTIFACT_REF, verifiedAt: VERIFIED_AT_B1, title: LIVE_EVIDENCE_TITLE,
+    summaries: {
+      'access-member-role-assign': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：成员角色撤销后下一请求即时失效，不跨请求复用旧授权。',
+      'access-mcp-key-quota': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：个人 MCP 读写限流窗口按密钥与动作类型隔离计数生效。',
+      'admin-cache': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：写入后关联读缓存失效且跨角色严格隔离不串数。',
+      'admin-paging': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：受控图档大表条件过滤与分页快照一致性校验通过。',
+      'blueprint-shell-auto-mount': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：共享外壳自动挂载唯一产品台系统蓝图并正确展示版本与节点。',
+    },
+  },
+] as const;
 
 const B2_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   // 项目清单（2 项）
@@ -228,8 +235,6 @@ export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvi
   ...buildLiveEvidences(PROJECTS_BATCH3B_LIVE_SUMMARIES, PROJECTS_BATCH3B_ARTIFACT_REF),
   ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
   ...buildLiveEvidences(PLM_BATCH4B_LIVE_SUMMARIES, PLM_BATCH4B_ARTIFACT_REF, '工程变更、试制、合规与复用三画像验收'),
-  ...buildLiveEvidences(PLATFORM_BATCH5_LIVE_SUMMARIES, PLATFORM_BATCH5_ARTIFACT_REF, '产品台配置回滚三画像验收'),
-  ...buildLiveEvidences(B1_LIVE_SUMMARIES, B1_ARTIFACT_REF, LIVE_EVIDENCE_TITLE, VERIFIED_AT_B1),
   ...buildLiveEvidences(B2_LIVE_SUMMARIES, B2_ARTIFACT_REF, LIVE_EVIDENCE_TITLE, VERIFIED_AT_B1),
 ]);
 
