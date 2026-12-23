@@ -60,7 +60,7 @@ const Slot = React.forwardRef<
   })
 })
 
-export const SIDEBAR_WIDTH = '200px'
+export const SIDEBAR_WIDTH = '176px'
 export const SIDEBAR_WIDTH_ICON = '52px'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
 

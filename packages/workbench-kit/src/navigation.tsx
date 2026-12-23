@@ -256,7 +256,7 @@ export function WorkbenchSidebarNav({
                       <span className="sw-nav-label flex-1 truncate">{item.label}</span>
                       <Indicators item={item} />
                       <ChevronRight
-                        size={16}
+                        size={14}
                         strokeWidth={1.75}
                         className="sw-nav-chevron ml-auto shrink-0 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
                         aria-hidden
