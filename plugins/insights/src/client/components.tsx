@@ -6,12 +6,15 @@ import {
   WorkbenchDataTable, WorkbenchHoverCard, WorkbenchPagination,
 } from '@soundworkbench/workbench-kit';
 import React from 'react';
-import { ArrowRight, Star, ChevronRight, ExternalLink as OpenIcon, Play, Plus, Send } from 'lucide-react';
+import {
+  ArrowRight, BarChart3, BookOpen, Briefcase, ChevronDown, ChevronRight, ChevronUp,
+  ExternalLink as OpenIcon, Globe, MessageSquare, Newspaper, Play, Plus, Send, Star, X,
+} from 'lucide-react';
 import { beijingTime, compactDate, display, errorMessage, forbiddenMessage, InsightsRuntime, request, useOptimisticAction, useRead, type InsightsRow, type Page } from './api';
 import type { Json, JsonObject } from '../server/sync/contracts';
 import { isPrivateField, redactPersonalText } from '../shared/personal-text';
 import { formatCompanyMetric, records, relationLabels, specNumber, tenderLabels, verificationLabels } from '../shared/catalog';
-import { categoryName, externalLink, newsFollowTarget, newsInsight, type FollowTarget } from '../shared/reader';
+import { categoryName, externalLink, newsFollowTarget, newsInsight, type Channel, type FollowTarget } from '../shared/reader';
 
 import { countryLabel, tenderBudget, tenderSource } from '../shared/localized-values';
 import type { MediaKind } from '../server/product-image-path';
@@ -227,20 +230,42 @@ export function ExternalLink({ value, children }: { value: unknown; children: Re
   return link && <a href={link} target="_blank" rel="noopener noreferrer">{children}</a>;
 }
 
-export function ActionIcon({ kind }: { kind: 'open' | 'save' | 'follow' | 'share' | 'details' | 'convert' | 'play' }) {
-  const Icon = { open: OpenIcon, save: Star, follow: Plus, share: Send, details: ChevronRight, convert: ArrowRight, play: Play }[kind];
+export function ActionIcon({ kind }: { kind: 'open' | 'save' | 'follow' | 'share' | 'details' | 'convert' | 'play' | 'expand' | 'collapse' | 'close' }) {
+  const Icon = {
+    open: OpenIcon, save: Star, follow: Plus, share: Send, details: ChevronRight, convert: ArrowRight,
+    play: Play, expand: ChevronDown, collapse: ChevronUp, close: X,
+  }[kind];
   return <Icon aria-hidden="true" className="cry-ins-action-icon" size={16} />;
 }
 
-function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, children }: {
+export function ChannelIcon({ channel }: { channel: Channel }) {
+  const Icon = {
+    official: Globe,
+    linkedin: Briefcase,
+    wechat: MessageSquare,
+    youtube: Play,
+    media: Newspaper,
+    standard: BookOpen,
+    earnings: BarChart3,
+  }[channel];
+  return <Icon aria-hidden="true" className="cry-ins-channel-icon" size={13} />;
+}
+
+function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, collapseOnError = false, children }: {
   id: string; kind?: MediaKind; enabled?: boolean; className: string; size?: string;
-  alt: string; fallback: React.ReactNode; children?: React.ReactNode;
+  alt: string; fallback: React.ReactNode; collapseOnError?: boolean; children?: React.ReactNode;
 }) {
   const api = React.useContext(InsightsRuntime)?.api;
   const ref = React.useRef<HTMLSpanElement>(null);
   const [image, setImage] = React.useState('');
+  const [failed, setFailed] = React.useState(!enabled);
   React.useEffect(() => {
-    if (!enabled || !api || !ref.current) return;
+    setImage('');
+    if (!enabled || !api || !ref.current) {
+      setFailed(true);
+      return;
+    }
+    setFailed(false);
     const controller = new AbortController();
     let url: string | undefined;
     const load = () => {
@@ -248,11 +273,16 @@ function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, child
         method: 'get', url: 'insightsWorkbench:productImage', params: { source_id: id, ...(kind && { kind }) },
         responseType: 'blob', signal: controller.signal, skipNotify: true,
       }).then(({ data }) => {
-        if (!controller.signal.aborted && data instanceof Blob) {
+        if (controller.signal.aborted) return;
+        if (data instanceof Blob && data.size > 0) {
           url = URL.createObjectURL(data);
           setImage(url);
+        } else {
+          setFailed(true);
         }
-      }).catch(() => {});
+      }).catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
     };
     const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
@@ -268,8 +298,9 @@ function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, child
       if (url) URL.revokeObjectURL(url);
     };
   }, [api, enabled, id, kind]);
+  if (collapseOnError && failed) return null;
   return <span ref={ref} className={className} data-size={size} data-enabled={Boolean(enabled)} data-loaded={Boolean(image)}>
-    {image ? <img src={image} alt={alt} onError={() => setImage('')} /> : fallback}
+    {image ? <img src={image} alt={alt} onError={() => { setImage(''); setFailed(true); }} /> : fallback}
     {children}
   </span>;
 }
@@ -289,9 +320,9 @@ export function BrandMark({ name, id = '', kind = 'logo', compact = false }: {
 }
 
 export function StoryCover({ row, video }: { row: InsightsRow; video: boolean }) {
-  if (!row.hasCover && !video) return null;
+  if (!row.hasCover) return null;
   return <ProxiedImage key={row.sourceId} id={row.sourceId} kind="cover" enabled={row.hasCover}
-    className="cry-ins-story-cover" alt="" fallback={null}>
+    className="cry-ins-story-cover" alt="" fallback={null} collapseOnError>
     {video && <span className="cry-ins-play" aria-label="视频" role="img"><ActionIcon kind="play" /></span>}
   </ProxiedImage>;
 }
