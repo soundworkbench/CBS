@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type CollectionSort,
+  type CollectionSortOption,
+} from '@soundworkbench/workbench-kit';
+import {
   Badge,
   Button,
   DetailDrawer,
@@ -10,10 +18,8 @@ import {
   type WorkbenchColumn,
   WorkbenchDataCard,
   WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
   WorkbenchLoading,
   WorkbenchPageTabs,
-  WorkbenchPagination,
   WorkbenchStatCard,
   WorkbenchStatGrid,
 } from '@soundworkbench/workbench-kit/patterns';
@@ -33,11 +39,12 @@ import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { formatEntityType, ontologyWords } from './i18n';
 import { ReadFailure, failureMessage, useResource } from './resources';
 import { entityPath } from './route';
-import { EvidenceGradePill, Facet } from './TableControls';
+import { EvidenceGradePill } from './TableControls';
 
 const UUID_PATTERN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 type KnowledgeSubTab = 'search' | 'health';
 type LayerFilter = '' | KnowledgeLayer;
+type KnowledgeSnippetHit = KnowledgeSearchResult['snippets'][number];
 
 function citationCount(value?: number | null) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : '—';
@@ -71,10 +78,10 @@ export function KnowledgeHealthPanel({
   const ontology = useMemo(() => createOntologyApi(api), [api]);
 
   const [subTab, setSubTab] = useState<KnowledgeSubTab>('search');
-  const [searchInput, setSearchInput] = useState('');
-  const [submittedQuery, setSubmittedQuery] = useState('');
+  const [search, setSearch] = useState('');
   const [domainFilter, setDomainFilter] = useState('');
   const [layerFilter, setLayerFilter] = useState<LayerFilter>('');
+  const [sort, setSort] = useState<CollectionSort | null>(null);
   const [offset, setOffset] = useState(0);
   const [selectedSnippet, setSelectedSnippet] = useState<Graded<KnowledgeSnippet> | null>(null);
   const [feedbackNote, setFeedbackNote] = useState('');
@@ -89,19 +96,50 @@ export function KnowledgeHealthPanel({
     () => ({
       offset,
       limit: 30,
-      ...(submittedQuery.trim() && { query: submittedQuery.trim() }),
+      ...(search.trim() && { query: search.trim() }),
       ...(domainFilter.trim() && { domain_id: domainFilter.trim() }),
     }),
-    [offset, submittedQuery, domainFilter],
+    [offset, search, domainFilter],
   );
 
   const healthRes = useResource<KnowledgeHealth>(api, 'listKnowledgeHealth', healthQuery, refresh, chinese);
   const searchRes = useResource<KnowledgeSearchResult>(api, 'searchKnowledge', searchQuery, refresh, chinese);
 
+  const rawSnippets = useMemo(
+    () => (Array.isArray(searchRes?.data?.snippets) ? searchRes.data.snippets : []),
+    [searchRes?.data?.snippets],
+  );
+
+  const domains = useMemo(() => {
+    const collected = new Set(rawSnippets.flatMap(item => item.domain_id ? [item.domain_id] : []));
+    if (domainFilter.trim()) collected.add(domainFilter.trim());
+    return Array.from(collected).sort((a, b) => a.localeCompare(b));
+  }, [rawSnippets, domainFilter]);
+
+  const sortOptions: CollectionSortOption<KnowledgeSnippetHit>[] = useMemo(() => [
+    { key: 'title', label: words.draftTitle, getValue: row => row.title },
+    { key: 'layer', label: words.layer, getValue: row => row.layer },
+    { key: 'domain_id', label: words.scopeDomain, getValue: row => row.domain_id },
+  ], [words.draftTitle, words.layer, words.scopeDomain]);
+
   const snippets = useMemo(() => {
-    const items = Array.isArray(searchRes?.data?.snippets) ? searchRes.data.snippets : [];
-    return layerFilter ? items.filter(item => item.layer === layerFilter) : items;
-  }, [searchRes?.data?.snippets, layerFilter]);
+    let list = layerFilter ? rawSnippets.filter(item => item.layer === layerFilter) : rawSnippets;
+    if (sort) {
+      const option = sortOptions.find(entry => entry.key === sort.key);
+      if (option?.getValue) {
+        const sign = sort.direction === 'asc' ? 1 : -1;
+        const read = option.getValue;
+        list = [...list].sort((a, b) => {
+          const left = read(a);
+          const right = read(b);
+          if (left == null || right == null) return Number(left == null) - Number(right == null);
+          if (typeof left === 'number' && typeof right === 'number') return sign * (left - right);
+          return sign * String(left).localeCompare(String(right), chinese ? 'zh-CN' : 'en-US', { numeric: true });
+        });
+      }
+    }
+    return list;
+  }, [rawSnippets, layerFilter, sort, sortOptions, chinese]);
 
   const entities = Array.isArray(searchRes?.data?.entities) ? searchRes.data.entities : [];
   const metrics = Array.isArray(searchRes?.data?.metrics) ? searchRes.data.metrics : [];
@@ -193,26 +231,117 @@ export function KnowledgeHealthPanel({
     setFeedbackNote('');
   }
 
-  function handleSearchSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setSubmittedQuery(searchInput.trim());
-    setOffset(0);
+  const searchFilters: CollectionFilterDef<KnowledgeSnippetHit>[] = [
+    {
+      key: 'layer',
+      label: words.layer,
+      pinned: true,
+      options: [
+        { value: 'modeled', label: words.layerModeled },
+        { value: 'learned', label: words.layerLearned },
+      ],
+    },
+    {
+      key: 'domain_id',
+      label: words.scopeDomain,
+      pinned: true,
+      searchable: true,
+      options: domains.map(value => ({ value, label: value })),
+    },
+  ];
+
+  const searchFilterValues = useMemo<CollectionFilterValues>(() => ({
+    ...(layerFilter ? { layer: [layerFilter] } : {}),
+    ...(domainFilter.trim() ? { domain_id: [domainFilter.trim()] } : {}),
+  }), [layerFilter, domainFilter]);
+
+  function handleSearchFilterValuesChange(next: CollectionFilterValues) {
+    const nextDomain = next.domain_id?.at(-1) ?? '';
+    if (nextDomain !== domainFilter) {
+      setDomainFilter(nextDomain);
+      setOffset(0);
+    }
+    setLayerFilter((next.layer?.at(-1) ?? '') as LayerFilter);
   }
+
+  const searchColumns: CollectionColumnOption<KnowledgeSnippetHit>[] = [
+    {
+      key: 'title',
+      label: words.draftTitle,
+      primary: true,
+      locked: true,
+      render: row => (
+        <span className="ont-metric-primary" title={`${row.title} (${row.snippet_key})`}>
+          <strong>{row.title}</strong>
+          <span className="ont-mono" title={row.snippet_key}>{row.snippet_key}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'layer',
+      label: words.layer,
+      render: row => (
+        <StatusPill tone={row.layer === 'modeled' ? 'info' : 'neutral'}>
+          {row.layer === 'modeled' ? words.layerModeled : words.layerLearned}
+        </StatusPill>
+      ),
+    },
+    {
+      key: 'evidence_grade',
+      label: words.evidenceGrade,
+      render: row => gradePill(row.evidence_grade),
+    },
+    {
+      key: 'domain_id',
+      label: words.scopeDomain,
+      render: row => <span className="ont-compact-cell">{row.domain_id}</span>,
+    },
+    {
+      key: 'summary',
+      label: words.fullContent,
+      render: row => (
+        <div className="ont-cell-summary">
+          <span>{summarize(row.content)}</span>
+          {row.entity_ref && UUID_PATTERN.test(row.entity_ref) && (
+            <EntityLink
+              href={entityPath(row.entity_ref)}
+              onClick={event => { event.preventDefault(); openEntity(row.entity_ref!); }}
+            >
+              {row.entity_ref.slice(0, 8)}
+            </EntityLink>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'citations',
+      label: words.citationCount,
+      align: 'right',
+      render: row => <span className="ont-num">{citationCount(row.citationCount ?? row.referenceCount)}</span>,
+    },
+    {
+      key: 'actions',
+      label: words.flagForReview,
+      render: row => (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={submittingId === row.id}
+          onClick={() => sendFeedback('snippet', row.id, false)}
+        >
+          {words.flagForReview}
+        </Button>
+      ),
+    },
+  ];
 
   const health = healthRes?.data;
   const totalApproved = health ? health.approvedModeledCount + health.approvedLearnedCount : 0;
 
-  const pager = searchRes?.data && (offset > 0 || searchRes.data.nextOffset != null)
-    ? <WorkbenchPagination
-        label={words.pager}
-        previous={words.previous}
-        next={words.next}
-        pageSize={30}
-        offset={offset}
-        nextOffset={searchRes.data.nextOffset ?? null}
-        onChange={value => { setOffset(value); selectSnippet(null); }}
-      />
-    : null;
+  const searchTotalCount = searchRes?.data
+    ? (searchRes.data.nextOffset != null ? offset + 31 : offset + snippets.length)
+    : undefined;
+  const searchError = searchRes?.error ? failureMessage(searchRes.error, chinese, words).message : undefined;
 
   const selectedIndex = selectedSnippet ? snippets.findIndex(item => item.id === selectedSnippet.id) : -1;
 
@@ -268,141 +397,43 @@ export function KnowledgeHealthPanel({
       >
         {subTab === 'search' ? (
           <div className="ont-gov-stack">
-            <WorkbenchDataCard
-              toolbar={
-                <form onSubmit={handleSearchSubmit}>
-                  <WorkbenchDataTableToolbar
-                    search={{
-                      'aria-label': words.knowledgeSearchPlaceholder,
-                      placeholder: words.knowledgeSearchPlaceholder,
-                      value: searchInput,
-                      onChange: event => setSearchInput(event.target.value),
-                    }}
-                    filters={
-                      <div className="ont-facets">
-                        <Facet
-                          chinese={chinese}
-                          title={words.layer}
-                          value={layerFilter}
-                          onChange={value => setLayerFilter(value as LayerFilter)}
-                          options={[
-                            { value: 'modeled', label: words.layerModeled },
-                            { value: 'learned', label: words.layerLearned },
-                          ]}
-                        />
-                        <Input
-                          aria-label={words.scopeDomain}
-                          placeholder={words.domainFilterPlaceholder}
-                          value={domainFilter}
-                          onChange={event => { setDomainFilter(event.target.value); setOffset(0); }}
-                        />
-                      </div>
-                    }
-                    hasActiveFilters={Boolean(searchInput.trim() || submittedQuery.trim() || layerFilter || domainFilter.trim())}
-                    onReset={() => {
-                      setSearchInput('');
-                      setSubmittedQuery('');
-                      setLayerFilter('');
-                      setDomainFilter('');
-                      setOffset(0);
-                    }}
-                    resetLabel={chinese ? '重置' : 'Reset'}
-                    actions={<Button size="sm" type="submit">{words.search}</Button>}
-                  />
-                </form>
-              }
-              pagination={pager}
-            >
-              {!searchRes && <WorkbenchLoading message={words.loading} />}
-              {searchRes?.error && <ReadFailure result={searchRes} retry={onRefresh} chinese={chinese} />}
-              {searchRes?.data && (
-                <WorkbenchDataTable
-                  label={words.searchResultsTab}
-                  rows={snippets}
-                  rowKey={row => row.id}
-                  selected={row => selectedSnippet?.id === row.id}
-                  empty={words.noKnowledgeResults}
-                  pagination={null}
-                  columns={[
-                    {
-                      key: 'title',
-                      header: words.draftTitle,
-                      hideable: false,
-                      cell: row => (
-                        <button
-                          type="button"
-                          className="ont-row-button"
-                          title={`${row.title} (${row.snippet_key})`}
-                          aria-pressed={selectedSnippet?.id === row.id}
-                          onClick={() => selectSnippet(row)}
-                        >
-                          <strong>{row.title}</strong>
-                          <span className="ont-mono" title={row.snippet_key}>{row.snippet_key}</span>
-                        </button>
-                      ),
-                    },
-                    {
-                      key: 'layer',
-                      header: words.layer,
-                      cell: row => (
-                        <StatusPill tone={row.layer === 'modeled' ? 'info' : 'neutral'}>
-                          {row.layer === 'modeled' ? words.layerModeled : words.layerLearned}
-                        </StatusPill>
-                      ),
-                    },
-                    {
-                      key: 'evidence_grade',
-                      header: words.evidenceGrade,
-                      cell: row => gradePill(row.evidence_grade),
-                    },
-                    {
-                      key: 'domain_id',
-                      header: words.scopeDomain,
-                      cell: row => <span className="ont-compact-cell">{row.domain_id}</span>,
-                    },
-                    {
-                      key: 'summary',
-                      header: words.fullContent,
-                      cell: row => (
-                        <div className="ont-cell-summary">
-                          <span>{summarize(row.content)}</span>
-                          {row.entity_ref && UUID_PATTERN.test(row.entity_ref) && (
-                            <EntityLink
-                              href={entityPath(row.entity_ref)}
-                              onClick={event => { event.preventDefault(); openEntity(row.entity_ref!); }}
-                            >
-                              {row.entity_ref.slice(0, 8)}
-                            </EntityLink>
-                          )}
-                        </div>
-                      ),
-                    },
-                    {
-                      key: 'citations',
-                      header: words.citationCount,
-                      align: 'right',
-                      cell: row => <span className="ont-num">{citationCount(row.citationCount ?? row.referenceCount)}</span>,
-                    },
-                    {
-                      key: 'actions',
-                      header: words.flagForReview,
-                      cell: row => (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={submittingId === row.id}
-                          onClick={() => sendFeedback('snippet', row.id, false)}
-                        >
-                          {words.flagForReview}
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
-              )}
-            </WorkbenchDataCard>
+            <CollectionView<KnowledgeSnippetHit>
+              label={words.searchResultsTab}
+              manual
+              items={snippets}
+              getItemId={row => row.id}
+              totalCount={searchTotalCount}
+              loading={!searchRes}
+              loadingMessage={words.loading}
+              error={searchError}
+              onRetry={onRefresh}
+              emptyTitle={words.noKnowledgeResults}
+              searchable
+              searchPlaceholder={words.knowledgeSearchPlaceholder}
+              search={search}
+              onSearchChange={value => { setSearch(value); setOffset(0); }}
+              filters={searchFilters}
+              filterValues={searchFilterValues}
+              onFilterValuesChange={handleSearchFilterValuesChange}
+              sortOptions={sortOptions}
+              sort={sort}
+              onSortChange={setSort}
+              columns={searchColumns}
+              pageSize={30}
+              offset={offset}
+              onPageChange={value => { setOffset(value); selectSnippet(null); }}
+              activeId={selectedSnippet?.id ?? null}
+              onActiveIdChange={id => {
+                if (!id) {
+                  selectSnippet(null);
+                  return;
+                }
+                const matched = snippets.find(item => item.id === id) ?? null;
+                selectSnippet(matched);
+              }}
+            />
 
-            {submittedQuery.trim() && (entities.length > 0 || metrics.length > 0) && (
+            {search.trim() && (entities.length > 0 || metrics.length > 0) && (
               <div className="ont-search-related">
                 {entities.length > 0 && (
                   <WorkbenchDataCard title={words.matchedEntities}>

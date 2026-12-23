@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+  type CollectionSort,
+  type CollectionSortOption,
+} from '@soundworkbench/workbench-kit';
+import {
   Badge,
   Button,
   Checkbox,
@@ -9,20 +17,15 @@ import {
   Input,
   Label,
   StatusPill,
-  WorkbenchDataCard,
-  WorkbenchDataTable,
-  WorkbenchDataTableToolbar,
   WorkbenchLoading,
-  WorkbenchPagination,
 } from '@soundworkbench/workbench-kit/patterns';
 import { Plus } from 'lucide-react';
 import type { DraftImpact, KnowledgeDraftStatus, KnowledgeSnippet, NodeTarget, Page } from '../contracts';
 import type { Session } from './conflict-action';
 import { createOntologyApi, type WorkbenchApi } from './host-api';
 import { ontologyWords } from './i18n';
-import { ReadFailure, failureMessage, useResource } from './resources';
+import { failureMessage, useResource } from './resources';
 import { entityPath } from './route';
-import { Facet } from './TableControls';
 
 const UUID_PATTERN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const REVIEWER_ROLES = new Set(['root', 'ontology_steward', 'ontology_reviewer']);
@@ -107,6 +110,7 @@ export function DraftReviewQueue({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('');
   const [domainFilter, setDomainFilter] = useState('');
+  const [sort, setSort] = useState<CollectionSort | null>(null);
   const [reviewedCache, setReviewedCache] = useState<Record<string, KnowledgeSnippet>>({});
   const [drawerMode, setDrawerMode] = useState<'closed' | 'inspect' | 'create'>('closed');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -149,15 +153,44 @@ export function DraftReviewQueue({
     return Array.from(byId.values());
   }, [draftPage?.data?.items, reviewedCache, domainFilter]);
 
+  const domains = useMemo(() => {
+    const collected = new Set(mergedRows.flatMap(item => item.domain_id ? [item.domain_id] : []));
+    if (domainFilter.trim()) collected.add(domainFilter.trim());
+    return Array.from(collected).sort((a, b) => a.localeCompare(b));
+  }, [mergedRows, domainFilter]);
+
+  const sortOptions: CollectionSortOption<KnowledgeSnippet>[] = useMemo(() => [
+    { key: 'title', label: words.draftTitle, getValue: row => row.title },
+    { key: 'layer', label: words.layer, getValue: row => row.layer },
+    { key: 'domain_id', label: words.scopeDomain, getValue: row => row.domain_id },
+    { key: 'created_by', label: words.proposer, getValue: row => row.created_by },
+    { key: 'status', label: words.state, getValue: row => row.status },
+  ], [words.draftTitle, words.layer, words.scopeDomain, words.proposer, words.state]);
+
   const visibleRows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
-    return mergedRows.filter(row => {
+    let list = mergedRows.filter(row => {
       if (statusFilter && row.status !== statusFilter) return false;
       if (!term) return true;
       return [row.title, row.snippet_key, row.created_by, row.domain_id, row.content, row.review_note ?? '']
         .some(value => value.toLocaleLowerCase().includes(term));
     });
-  }, [mergedRows, search, statusFilter]);
+    if (sort) {
+      const option = sortOptions.find(entry => entry.key === sort.key);
+      if (option?.getValue) {
+        const sign = sort.direction === 'asc' ? 1 : -1;
+        const read = option.getValue;
+        list = [...list].sort((a, b) => {
+          const left = read(a);
+          const right = read(b);
+          if (left == null || right == null) return Number(left == null) - Number(right == null);
+          if (typeof left === 'number' && typeof right === 'number') return sign * (left - right);
+          return sign * String(left).localeCompare(String(right), chinese ? 'zh-CN' : 'en-US', { numeric: true });
+        });
+      }
+    }
+    return list;
+  }, [mergedRows, search, statusFilter, sort, sortOptions, chinese]);
 
   const selectedDraft = selectedId ? mergedRows.find(row => row.id === selectedId) ?? null : null;
   const selectedIndex = selectedDraft ? visibleRows.findIndex(row => row.id === selectedDraft.id) : -1;
@@ -276,18 +309,102 @@ export function DraftReviewQueue({
     }
   }
 
-  const pager = canReview && draftPage?.data && (offset > 0 || draftPage.data.nextOffset != null)
-    ? <WorkbenchPagination
-        label={words.pager}
-        previous={words.previous}
-        next={words.next}
-        pageSize={30}
-        offset={offset}
-        nextOffset={draftPage.data.nextOffset ?? null}
-        disabled={submitting}
-        onChange={value => { setOffset(value); setSelectedId(null); }}
-      />
-    : null;
+  const draftFilters: CollectionFilterDef<KnowledgeSnippet>[] = [
+    {
+      key: 'status',
+      label: words.reviewState,
+      pinned: true,
+      options: [
+        { value: 'draft', label: words.draftPending },
+        { value: 'approved', label: words.draftApproved },
+        { value: 'rejected', label: words.draftRejected },
+      ],
+    },
+    {
+      key: 'domain_id',
+      label: words.scopeDomain,
+      pinned: true,
+      searchable: true,
+      options: domains.map(value => ({ value, label: value })),
+    },
+  ];
+
+  const draftFilterValues = useMemo<CollectionFilterValues>(() => ({
+    ...(statusFilter ? { status: [statusFilter] } : {}),
+    ...(domainFilter.trim() ? { domain_id: [domainFilter.trim()] } : {}),
+  }), [statusFilter, domainFilter]);
+
+  function handleFilterValuesChange(next: CollectionFilterValues) {
+    const nextDomain = next.domain_id?.at(-1) ?? '';
+    if (nextDomain !== domainFilter) {
+      setDomainFilter(nextDomain);
+      setOffset(0);
+    }
+    setStatusFilter((next.status?.at(-1) ?? '') as StatusFilter);
+  }
+
+  const draftColumns: CollectionColumnOption<KnowledgeSnippet>[] = [
+    {
+      key: 'title',
+      label: words.draftTitle,
+      primary: true,
+      locked: true,
+      render: row => (
+        <span className="ont-metric-primary" title={`${row.title} (${row.snippet_key})`}>
+          <strong>{row.title}</strong>
+          <span className="ont-mono" title={row.snippet_key}>{row.snippet_key}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'layer',
+      label: words.layer,
+      render: row => (
+        <StatusPill tone={row.layer === 'modeled' ? 'info' : 'neutral'}>
+          {row.layer === 'modeled' ? words.layerModeled : words.layerLearned}
+        </StatusPill>
+      ),
+    },
+    {
+      key: 'domain_id',
+      label: words.scopeDomain,
+      render: row => <span className="ont-compact-cell">{row.domain_id}</span>,
+    },
+    {
+      key: 'created_by',
+      label: words.proposer,
+      render: row => <span className="whitespace-nowrap">{row.created_by}</span>,
+    },
+    {
+      key: 'summary',
+      label: words.conflictOrReviewReason,
+      render: row => (
+        <div className="ont-cell-summary">
+          <span>{row.review_note ? row.review_note : summarize(row.content)}</span>
+          {row.entity_ref && UUID_PATTERN.test(row.entity_ref) && (
+            <EntityLink
+              href={entityPath(row.entity_ref)}
+              onClick={event => { event.preventDefault(); openEntity(row.entity_ref!); }}
+            >
+              {row.entity_ref.slice(0, 8)}
+            </EntityLink>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'status',
+      label: words.state,
+      render: row => <StatusPill tone={statusTone(row.status)}>{statusLabel(row.status, words)}</StatusPill>,
+    },
+  ];
+
+  const draftTotalCount = draftPage?.data?.total ?? (
+    draftPage?.data
+      ? (draftPage.data.nextOffset != null ? offset + 31 : offset + visibleRows.length)
+      : undefined
+  );
+  const draftError = draftPage?.error ? failureMessage(draftPage.error, chinese, words).message : undefined;
 
   const sameAuthor = Boolean(selectedDraft && actorId && selectedDraft.created_by === actorId);
   const canDecideSelected = Boolean(canReview && selectedDraft && selectedDraft.status === 'draft' && !sameAuthor);
@@ -315,122 +432,47 @@ export function DraftReviewQueue({
       )}
 
       {canReview && (
-        <WorkbenchDataCard
-          toolbar={
-            <WorkbenchDataTableToolbar
-              search={{
-                'aria-label': words.findDraft,
-                placeholder: words.findDraft,
-                value: search,
-                onChange: event => setSearch(event.target.value),
-              }}
-              filters={
-                <div className="ont-facets">
-                  <Facet
-                    chinese={chinese}
-                    title={words.reviewState}
-                    value={statusFilter}
-                    onChange={value => setStatusFilter(value as StatusFilter)}
-                    options={[
-                      { value: 'draft', label: words.draftPending },
-                      { value: 'approved', label: words.draftApproved },
-                      { value: 'rejected', label: words.draftRejected },
-                    ]}
-                  />
-                  <Input
-                    aria-label={words.scopeDomain}
-                    placeholder={words.domainFilterPlaceholder}
-                    value={domainFilter}
-                    onChange={event => { setDomainFilter(event.target.value); setOffset(0); }}
-                  />
-                </div>
-              }
-              hasActiveFilters={Boolean(search.trim() || statusFilter || domainFilter.trim())}
-              onReset={() => { setSearch(''); setStatusFilter(''); setDomainFilter(''); setOffset(0); }}
-              resetLabel={chinese ? '重置' : 'Reset'}
-              actions={
-                <Button size="sm" onClick={openCreate}>
-                  <Plus size={15} aria-hidden />
-                  {words.newDraft}
-                </Button>
-              }
-            />
+        <CollectionView<KnowledgeSnippet>
+          label={words.drafts}
+          manual
+          items={visibleRows}
+          getItemId={row => row.id}
+          totalCount={draftTotalCount}
+          loading={!draftPage}
+          loadingMessage={words.loading}
+          error={draftError}
+          onRetry={onRefresh}
+          emptyTitle={words.noDrafts}
+          searchable
+          searchPlaceholder={words.findDraft}
+          search={search}
+          onSearchChange={setSearch}
+          filters={draftFilters}
+          filterValues={draftFilterValues}
+          onFilterValuesChange={handleFilterValuesChange}
+          sortOptions={sortOptions}
+          sort={sort}
+          onSortChange={setSort}
+          columns={draftColumns}
+          pageSize={30}
+          offset={offset}
+          onPageChange={value => { setOffset(value); setSelectedId(null); }}
+          activeId={drawerMode === 'inspect' ? (selectedDraft?.id ?? null) : null}
+          onActiveIdChange={id => {
+            if (!id) {
+              if (drawerMode === 'inspect') closeDrawer();
+              return;
+            }
+            const matched = visibleRows.find(item => item.id === id);
+            if (matched) openInspect(matched);
+          }}
+          actions={
+            <Button size="sm" onClick={openCreate}>
+              <Plus size={15} aria-hidden />
+              {words.newDraft}
+            </Button>
           }
-          pagination={pager}
-        >
-          {!draftPage && <WorkbenchLoading message={words.loading} />}
-          {draftPage?.error && <ReadFailure result={draftPage} retry={onRefresh} chinese={chinese} />}
-          {draftPage?.data && (
-            <WorkbenchDataTable
-              label={words.drafts}
-              rows={visibleRows}
-              rowKey={row => row.id}
-              selected={row => drawerMode === 'inspect' && selectedDraft?.id === row.id}
-              empty={words.noDrafts}
-              pagination={null}
-              columns={[
-                {
-                  key: 'title',
-                  header: words.draftTitle,
-                  hideable: false,
-                  cell: row => (
-                    <button
-                      type="button"
-                      className="ont-row-button"
-                      title={`${row.title} (${row.snippet_key})`}
-                      aria-pressed={drawerMode === 'inspect' && selectedDraft?.id === row.id}
-                      onClick={() => openInspect(row)}
-                    >
-                      <strong>{row.title}</strong>
-                      <span className="ont-mono" title={row.snippet_key}>{row.snippet_key}</span>
-                    </button>
-                  ),
-                },
-                {
-                  key: 'layer',
-                  header: words.layer,
-                  cell: row => (
-                    <StatusPill tone={row.layer === 'modeled' ? 'info' : 'neutral'}>
-                      {row.layer === 'modeled' ? words.layerModeled : words.layerLearned}
-                    </StatusPill>
-                  ),
-                },
-                {
-                  key: 'domain_id',
-                  header: words.scopeDomain,
-                  cell: row => <span className="ont-compact-cell">{row.domain_id}</span>,
-                },
-                {
-                  key: 'created_by',
-                  header: words.proposer,
-                  cell: row => <span className="whitespace-nowrap">{row.created_by}</span>,
-                },
-                {
-                  key: 'summary',
-                  header: words.conflictOrReviewReason,
-                  cell: row => (
-                    <div className="ont-cell-summary">
-                      <span>{row.review_note ? row.review_note : summarize(row.content)}</span>
-                      {row.entity_ref && UUID_PATTERN.test(row.entity_ref) && (
-                        <EntityLink
-                          href={entityPath(row.entity_ref)}
-                          onClick={event => { event.preventDefault(); openEntity(row.entity_ref!); }}
-                        >
-                          {row.entity_ref.slice(0, 8)}
-                        </EntityLink>
-                      )}
-                    </div>
-                  ),
-                },
-                {
-                  key: 'status',
-                  header: words.state,
-                  cell: row => <StatusPill tone={statusTone(row.status)}>{statusLabel(row.status, words)}</StatusPill>,
-                },
-              ]}
-            />
-          )}
-        </WorkbenchDataCard>
+        />
       )}
 
       <DetailDrawer
