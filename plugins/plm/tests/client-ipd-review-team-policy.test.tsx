@@ -329,12 +329,31 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
     ] as const;
     for (const code of allNodes) {
       expect(within(matrix).getByTestId(`policy-matrix-col-toggle-${code}`)).toBeTruthy();
-      expect(within(matrix).getByTestId(`policy-matrix-col-total-${code}`)).toBeTruthy();
+      const totalCell = within(matrix).getByTestId(`policy-matrix-col-total-${code}`);
+      expect(totalCell).toBeTruthy();
+      expect(totalCell.classList.contains('rd-role-matrix-col-total')).toBe(true);
+      expect(totalCell.querySelector('.rd-role-matrix-col-total-inner')).toBeTruthy();
     }
 
+    // Alignment styles & non-truncated role key input
+    const styleText = section.querySelector('style[data-rd-role-matrix-styles]')?.textContent ?? '';
+    expect(styleText).toContain('.rd-role-matrix thead th.rd-role-matrix-th');
+    expect(styleText).toContain('.rd-role-matrix tbody td.rd-role-matrix-cell');
+    expect(styleText).toContain('.rd-role-matrix tfoot td.rd-role-matrix-col-total');
+    expect(styleText).toContain('.rd-role-matrix th.rd-role-matrix-col-summary');
+    expect(styleText).toContain('.rd-role-matrix td.rd-role-matrix-col-summary');
+    expect(styleText).toContain('.rd-role-matrix-cell-inner');
+    expect(styleText).toContain('.rd-role-matrix-col-total-inner');
+
+    const roleKeyInput = within(section).getByLabelText('新增角色编码') as HTMLInputElement;
+    const roleNameInput = within(section).getByLabelText('新增角色名称') as HTMLInputElement;
+    expect(roleKeyInput.placeholder).toBe('编码（如 acoustics_lead）');
+    expect(roleKeyInput.style.width).toBe('208px');
+    expect(roleNameInput.style.width).toBe('184px');
+
     // Add a new role and verify new row appears in matrix
-    fireEvent.change(within(section).getByLabelText('新增角色编码'), { target: { value: 'acoustics_lead' } });
-    fireEvent.change(within(section).getByLabelText('新增角色名称'), { target: { value: '声学主审' } });
+    fireEvent.change(roleKeyInput, { target: { value: 'acoustics_lead' } });
+    fireEvent.change(roleNameInput, { target: { value: '声学主审' } });
     fireEvent.click(within(section).getByTestId('review-role-add-btn'));
 
     expect(within(matrix).getByTestId('policy-matrix-row-acoustics_lead')).toBeTruthy();
@@ -342,6 +361,7 @@ describe('Item #1171 Batch 2: ConfigCenter ReviewRolePolicyConfigSection', () =>
 
     // Hover highlights row and column; clicking cell toggles checkbox
     const cell = within(matrix).getByTestId('policy-matrix-cell-node_3_10-acoustics_lead');
+    expect(cell.querySelector('.rd-role-matrix-cell-inner input[type="checkbox"]')).toBeTruthy();
     fireEvent.mouseEnter(cell);
     expect(cell.getAttribute('data-row-hover')).toBe('true');
     expect(cell.getAttribute('data-col-hover')).toBe('true');
