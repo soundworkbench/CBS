@@ -12,6 +12,11 @@ import { evaluateSingleAutoPlmRule } from './plm-link-verifier';
 import { assertAuthenticatedNodeOperator } from './node-operator';
 import { projectScope } from '../project-scope';
 
+export interface TogglePreReviewItemOptions {
+  transaction?: unknown;
+  sourceChannel?: string;
+}
+
 export interface TogglePreReviewItemResult {
   criterion: IpdPreReviewCriterion;
   nodeLockVersion: number;
@@ -27,6 +32,7 @@ export async function togglePreReviewItem(
   db: Database,
   rawInput: TogglePreReviewItemInput,
   actor: IpdActor,
+  options?: TogglePreReviewItemOptions,
 ): Promise<TogglePreReviewItemResult> {
   const parsed = TogglePreReviewItemInputSchema.safeParse(rawInput);
   if (!parsed.success) {
@@ -232,7 +238,7 @@ export async function togglePreReviewItem(
         action: 'checklist_toggled',
         actor_user_id: actorUserId,
         actor_role: actor.role,
-        source_channel: 'workbench',
+        source_channel: options?.sourceChannel ?? 'workbench',
         before_json: {
           itemKey: input.itemKey,
           verdict: item.verdict,
@@ -265,5 +271,5 @@ export async function togglePreReviewItem(
       nodeLockVersion: nextLockVersion,
       auditLog: mapAuditRow(toPlainRow(createdAudit)),
     };
-  });
+  }, options?.transaction);
 }

@@ -307,7 +307,7 @@ export function projects() {
               '传统流程按阶段规定评审内容，本台将各项标准关联到对应节点。',
               '云端清单显示交付进度，本台可在同一流程展开必交材料与否决项。',
               '智能评审汇总检查结果，本台保留每个要素的核验状态和判定依据。',
-            ), ['ipd_reviews_list', 'ipd_review_criteria_get']),
+            ), ['ipd_reviews_list', 'ipd_review_criteria_get', 'ipd_prereview_checklist_toggle']),
           leaf('reviews-ai-precheck', '八大关口实时预审与一页简报', ['client-ai-prereview.test.tsx', 'client-prereview-stage.test.tsx'],
             '识别评审阶段后按八大关口执行实时预审，将检查结果汇成一页简报，歧义节点需人工选择阶段。',
             '选择阶段冲突的旧节点，确认阶段后执行预审并核对简报中的阻塞项。',

@@ -143,6 +143,8 @@ export const toolCases: Record<string, ToolCase[]> = {
   reviews: [
     readNode('ipd_review_criteria_get', '核对正式评审要素', '列出审查项与否决项的核验状态。',
       '按节点核对判定口径。', '不得混入其他项目的核验结果。'),
+    saveNode('ipd_prereview_checklist_toggle', '勾选预评审要素清单', '单条或批量勾选常规要素与一票否决项并记录操作人与备注审计，网页端人工可随时覆盖。',
+      '单条与批量更新常规项和否决项后，由人工覆盖并核对审计留痕。', '普通研发成员禁止调用，不得绕过自动核验规则或已放行关口锁定。'),
     saveNode('ipd_review_findings_submit', '登记独立质询单', '同一节点同一运行只保存一次。',
       '重复提交后核对交付件正文与终审状态。', '禁止改动交付件或代替人工放行。'),
     read('ipd_reviews_list', '附带阶段评审要素', '按需在评审进度中附加交付物与否决项。',

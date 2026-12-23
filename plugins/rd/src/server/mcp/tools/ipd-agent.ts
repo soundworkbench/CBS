@@ -19,8 +19,23 @@ import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deli
 import { criterionPrompt, indexTemplateCriteria } from '../../ipd/node-criteria';
 import { loadIpdTemplate } from '../../ipd/pmo-prereview-seed';
 import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prereview/review-finding-sync';
+import {
+  AI_PREREVIEW_STAGE_LABELS,
+  isReviewNodeKey,
+  reviewNodeFor,
+  type AiPrereviewStageCode,
+} from '../../../shared/ai-prereview/types';
+import type { IpdActor } from '../../../shared/ipd';
+import { togglePreReviewItem } from '../../ipd/checklist-service';
+import { normalizeIpdDomainRoles } from '../../ipd/feishu-card-service';
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
-import { IPD_AGENT_ROLE, MCP_ADMIN_GOVERNANCE_ROLES, MCP_WRITE_ALLOWED_ROLES, McpServiceError } from '../types';
+import {
+  IPD_AGENT_ROLE,
+  MCP_ADMIN_GOVERNANCE_ROLES,
+  MCP_WRITE_ALLOWED_ROLES,
+  McpServiceError,
+  type McpAuthenticatedContext,
+} from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
 
 const documents = 'rd_node_deliverables';
@@ -240,6 +255,79 @@ const IPD_REVIEW_EVENT_ROLES = [
 const cursor = z.union([z.int().nonnegative(), z.string().regex(/^(0|[1-9]\d{0,18})$/)
   .refine(value => value.length < 19 || value <= '9223372036854775807')]);
 
+const STAGE_TO_NODE_KEY: Readonly<Record<string, string>> = {
+  立项: 'node_1_13',
+  概念: 'node_2_17',
+  计划: 'node_3_22',
+  开发: 'node_4_17',
+  验证: 'node_5_24',
+  发布: 'node_6_15',
+};
+
+function resolveStageToNodeKey(stage: string): string {
+  const trimmed = stage.trim();
+  const normalized = normalizeNodeKey(trimmed);
+  if (isReviewNodeKey(normalized)) return normalized;
+  const upper = trimmed.toUpperCase();
+  if (Object.hasOwn(AI_PREREVIEW_STAGE_LABELS, upper)) {
+    return reviewNodeFor(upper as AiPrereviewStageCode);
+  }
+  if (Object.hasOwn(STAGE_TO_NODE_KEY, trimmed)) {
+    return STAGE_TO_NODE_KEY[trimmed];
+  }
+  throw new McpServiceError('INVALID_INPUT', 400, `不支持的评审阶段标识：${stage}`);
+}
+
+function resolveChecklistNodeKey(node_key?: string, stage?: string): string {
+  if (node_key && stage) {
+    const fromStage = resolveStageToNodeKey(stage);
+    if (node_key !== fromStage) {
+      throw new McpServiceError('INVALID_INPUT', 400, `node_key(${node_key}) 与 stage(${stage}) 指向不同节点`);
+    }
+    return node_key;
+  }
+  if (node_key) return node_key;
+  if (stage) return resolveStageToNodeKey(stage);
+  throw new McpServiceError('INVALID_INPUT', 400, '必须提供 node_key 或 stage');
+}
+
+function buildChecklistToggleActor(auth: McpAuthenticatedContext): IpdActor {
+  const normalized = normalizeIpdDomainRoles(auth.roles);
+  const preferred = [IPD_AGENT_ROLE, 'rd_pmo', 'rd_line_owner', 'rd_admin', 'admin', 'root'];
+  const matched = preferred.find(role => auth.roles.includes(role)) ?? auth.roles[0] ?? IPD_AGENT_ROLE;
+  const displayRole =
+    matched === 'rd_pmo' ? 'PMO'
+      : matched === 'rd_line_owner' ? '产线负责人'
+        : matched;
+  return {
+    userId: auth.userId,
+    role: displayRole,
+    // Caller already passed IPD_REVIEW_EVENT_ROLES MCP RBAC gate; grant TR评审专家 capability for togglePreReviewItem.
+    authorizedRoles: Array.from(new Set([...normalized, displayRole, 'TR评审专家'])),
+  };
+}
+
+const checklistStatus = z.enum(['pending', 'pass', 'fail', 'conditional_pass']);
+const checklistNote = z.string().trim().max(1000).nullable().optional();
+const checklistItemInput = z.strictObject({
+  item_key: text,
+  status: checklistStatus,
+  note: checklistNote,
+});
+const checklistToggleInput = z.strictObject({
+  project_id: text,
+  node_key: nodeKey.optional(),
+  stage: text.optional(),
+  item_key: text.optional(),
+  status: checklistStatus.optional(),
+  note: checklistNote,
+  items: z.array(checklistItemInput).min(1).max(100).optional(),
+  expected_lock_version: z.int().min(1).max(2147483646).optional(),
+}).refine(value => Boolean(value.node_key || value.stage))
+  .refine(value =>
+    (value.items !== undefined && value.item_key === undefined && value.status === undefined && value.note === undefined) ||
+    (value.items === undefined && value.item_key !== undefined && value.status !== undefined));
+
 export const ipdReviewEventTools = [
   readTool({
     name: 'ipd_review_criteria_get', description: '查询节点评审要素、判定口径和人工核验状态。',
@@ -249,6 +337,61 @@ export const ipdReviewEventTools = [
     await nodeRows(db, project_id, node_key);
     const items = await reviewCriteria(db, project_id, node_key, projectTemplateKey(project));
     return { items, total: items.length };
+  }),
+
+  writeTool({
+    name: 'ipd_prereview_checklist_toggle',
+    description: '单条或批量勾选节点预评审常规要素与一票否决项，写入完整操作人与备注审计留痕，网页端人工可随时二次覆盖。',
+    allowedRoles: IPD_REVIEW_EVENT_ROLES,
+    targetEntity: 'rd_prereview_checklists',
+    invalidateNamespaces: WRITE_INVALIDATION_NAMESPACES.ipdPreReviewToggle,
+  }, checklistToggleInput, async (db, input, auth, transaction) => {
+    const resolvedNodeKey = resolveChecklistNodeKey(input.node_key, input.stage);
+    const entries = input.items ?? [{ item_key: input.item_key!, status: input.status!, note: input.note }];
+    const actor = buildChecklistToggleActor(auth);
+    let nextLockVersion = input.expected_lock_version;
+    const results = [];
+    for (const entry of entries) {
+      const toggled = await togglePreReviewItem(
+        db,
+        {
+          projectId: input.project_id,
+          nodeKey: resolvedNodeKey,
+          itemKey: entry.item_key,
+          verdict: entry.status,
+          ...(entry.note !== undefined ? { evidenceNote: entry.note } : {}),
+          ...(nextLockVersion !== undefined ? { expectedLockVersion: nextLockVersion } : {}),
+        },
+        actor,
+        { transaction, sourceChannel: 'mcp' },
+      );
+      nextLockVersion = toggled.nodeLockVersion;
+      results.push(toggled);
+    }
+    const items = results.map(({ criterion }) => ({
+      item_key: criterion.itemKey,
+      title: criterion.title,
+      is_veto: criterion.isVeto,
+      status: criterion.verdict,
+      verdict: criterion.verdict,
+      is_checked: criterion.isChecked,
+      note: criterion.evidenceNote,
+      checked_by_user_id: criterion.checkedByUserId,
+      checked_by_role: criterion.checkedByRole,
+      checked_at: criterion.checkedAt,
+    }));
+    const single = items.length === 1 ? items[0] : undefined;
+    return {
+      targetId: single ? `${input.project_id}:${resolvedNodeKey}:${single.item_key}` : `${input.project_id}:${resolvedNodeKey}`,
+      data: {
+        project_id: input.project_id,
+        node_key: resolvedNodeKey,
+        node_lock_version: results.at(-1)!.nodeLockVersion,
+        updated_count: items.length,
+        items,
+        ...(single ?? {}),
+      },
+    };
   }),
 
   writeTool({

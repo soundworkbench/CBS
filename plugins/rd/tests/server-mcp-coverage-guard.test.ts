@@ -120,22 +120,29 @@ describe('MCP coverage and access guard', () => {
     const { call, auth, tables } = fixture();
     for (const role of ['rd_member', 'rd_viewer', 'member']) {
       auth.mockResolvedValue(actor(role));
-      for (const name of ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit']) {
+      for (const name of ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit', 'ipd_prereview_checklist_toggle']) {
         expect((await call(name)).status).toBe(403);
       }
     }
     tables.rd_projects[0].source = 'native';
-    tables.rd_workflow_nodes = [{ project_work_item_id: 'A', node_key: 'node_2_1' }];
+    tables.rd_workflow_nodes = [{ project_work_item_id: 'A', node_key: 'node_2_1', lock_version: 1 }];
+    tables.rd_prereview_checklists = [{
+      id: 1, project_work_item_id: 'A', node_key: 'node_2_1', item_key: 'chk_guard_1',
+      title: '常规核验项', is_veto: false, check_mode: 'manual', verdict: 'pending', is_checked: false, sort_order: 1,
+    }];
     tables.rd_ipd_agent_events = [
       { id: 1, project_id: 'A', node_key: 'node_2_1', event_type: 'deliverable_submitted', acked_at: null },
     ];
-    for (const role of ['rd_line_owner', 'rd_pmo', 'rd_admin', 'admin', 'root']) {
+    for (const role of ['rd_ipd_agent', 'rd_line_owner', 'rd_pmo', 'rd_admin', 'admin', 'root']) {
       auth.mockResolvedValue(actor(role));
       expect((await call('ipd_events_poll', { project_id: 'A' })).status).toBe(200);
       expect((await call('ipd_event_ack', { event_id: 1, ack_summary: '已确认' })).status).toBe(200);
       expect((await call('ipd_review_findings_submit', {
         project_id: 'A', node_key: '2.1', run_id: 'run-' + role, verdict_suggestion: 'ready',
         summary_markdown: '独立质询摘要', findings: [],
+      })).status).toBe(200);
+      expect((await call('ipd_prereview_checklist_toggle', {
+        project_id: 'A', node_key: '2.1', item_key: 'chk_guard_1', status: 'pass', note: '已核验-' + role,
       })).status).toBe(200);
     }
     const input = { project_id: 'A', node_key: '2.1', deliverable_name: '方案', status: 'submitted' };
@@ -215,8 +222,8 @@ describe('MCP coverage and access guard', () => {
     expect(Object.keys(domains)).toHaveLength(23);
     expect(Object.keys(domains).sort()).toEqual([...keys, 'pre-research'].sort());
     expect(Object.values(domains).flat().sort()).toEqual(MCP_TOOLS.map(tool => tool.name).sort());
-    expect(MCP_TOOLS).toHaveLength(62);
-    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(62);
+    expect(MCP_TOOLS).toHaveLength(63);
+    expect(new Set(MCP_TOOLS.map(t => t.name)).size).toBe(63);
     for (const name of Object.values(modules)) expect(getMcpToolByName(name)?.actionKind).toBe('read');
     for (const tool of MCP_TOOLS) {
       expect(tool.name).not.toMatch(/delete|drop|remove|purge|destroy|access|role|permission|allowlist|whitelist|acl|config|sunset|key|secret|baseline|freeze|download/i);

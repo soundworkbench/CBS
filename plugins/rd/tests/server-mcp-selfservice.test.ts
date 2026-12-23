@@ -803,7 +803,7 @@ describe('Track 1: Personal MCP Self-Service Server, Keys & Immutable Audit (#85
         method: 'tools/list',
       });
       const adminToolNames = adminToolsRes.body.result.tools.map((t: any) => t.name);
-      expect(MCP_TOOLS).toHaveLength(62);
+      expect(MCP_TOOLS).toHaveLength(63);
       expect(adminToolNames.some((name: string) => name.startsWith('rd_pre_research_'))).toBe(false);
       const denied = await h.callMcp(adminToken, {
         jsonrpc: '2.0', id: 31, method: 'tools/call',

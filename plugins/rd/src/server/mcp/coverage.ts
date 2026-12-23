@@ -19,7 +19,7 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
     risks: ['ipd_risks_list', 'ipd_risk_upsert'],
     issues: ['ipd_issues_list', 'ipd_issue_create', 'ipd_issue_transition'],
     tests: ['test_plans_list', 'test_run_record', 'ipd_rtm_and_complaints_get'],
-    reviews: ['ipd_reviews_list', 'ipd_review_criteria_get', 'ipd_review_findings_submit'],
+    reviews: ['ipd_reviews_list', 'ipd_review_criteria_get', 'ipd_prereview_checklist_toggle', 'ipd_review_findings_submit'],
     schedule: ['schedule_capacity_list'],
     timesheet: ['ipd_timesheet_list', 'ipd_timesheet_log'],
     'plm-parts': ['plm_parts_search', 'eng_materials_search'],

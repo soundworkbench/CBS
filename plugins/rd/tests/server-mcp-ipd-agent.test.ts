@@ -24,6 +24,7 @@ import {
 } from '../src/server/mcp';
 import { createAiPrereviewActions } from '../src/server/ai-prereview/index';
 import { rdAiPrereviewRunsCollection } from '../src/server/ai-prereview/collections';
+import { togglePreReviewItem } from '../src/server/ipd/checklist-service';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => value }));
@@ -75,7 +76,7 @@ async function setup() {
 describe('IPD 节点 MCP', () => {
   it('limits review and event tools to their dedicated roles independently of deliverable access', async () => {
     const { call, model, rows } = await setup();
-    const reviewEventTools = ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit'];
+    const reviewEventTools = ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit', 'ipd_prereview_checklist_toggle'];
     for (const role of ['rd_member', 'rd_viewer', 'member']) {
       const visible = listVisibleMcpToolsForContext(actor([role])).map(t => t.name);
       for (const name of reviewEventTools) {
@@ -738,5 +739,128 @@ describe('IPD 节点 MCP', () => {
     expect(briefCtx.body.data.briefMarkdown).toContain('85～105C');
     expect(briefCtx.body.data.briefMarkdown).not.toMatch(/(?<!~)~(?!~)/);
     expect(briefCtx.body.data.snapshotStatus).toBe('persisted');
+  });
+
+  it('toggles single and batch prereview regular and veto items with audit trail and allows web human override', async () => {
+    const { db, call, model, rows } = await setup();
+    const ref = { project_work_item_id: 'A', node_key: 'node_2_17' };
+    await model('rd_workflow_nodes').create({ ...ref, lock_version: 1, status: 'in_progress' });
+    await model('rd_prereview_checklists').create({
+      ...ref, item_key: 'chk_regular', title: '常规评审要素', stage: '概念', is_veto: false, check_mode: 'manual', sort_order: 1,
+    });
+    await model('rd_prereview_checklists').create({
+      ...ref, item_key: 'chk_veto', title: '一票否决项', stage: '概念', is_veto: true, check_mode: 'manual', sort_order: 2,
+    });
+
+    // Regular member / viewer denied with 403
+    for (const role of ['rd_member', 'rd_viewer', 'member']) {
+      await expect(call('ipd_prereview_checklist_toggle', {
+        project_id: 'A', node_key: '2.17', item_key: 'chk_regular', status: 'pass',
+      }, [role])).rejects.toMatchObject({ status: 403 });
+    }
+
+    // Single toggle on regular item via stage alias ('CDCP' -> node_2_17)
+    const single = await call('ipd_prereview_checklist_toggle', {
+      project_id: 'A',
+      stage: 'CDCP',
+      item_key: 'chk_regular',
+      status: 'pass',
+      note: 'AI核验已通过交付件交叉检查',
+    }, agent);
+    expect(single).toMatchObject({
+      project_id: 'A',
+      node_key: 'node_2_17',
+      node_lock_version: 2,
+      updated_count: 1,
+      item_key: 'chk_regular',
+      is_veto: false,
+      status: 'pass',
+      is_checked: true,
+      note: 'AI核验已通过交付件交叉检查',
+      checked_by_user_id: '7',
+      checked_by_role: 'rd_ipd_agent',
+    });
+
+    // Batch toggle regular + veto items via numeric node_key ('2.17' -> node_2_17)
+    const batch = await call('ipd_prereview_checklist_toggle', {
+      project_id: 'A',
+      node_key: '2.17',
+      expected_lock_version: 2,
+      items: [
+        { item_key: 'chk_regular', status: 'conditional_pass', note: '需补充散热测试曲线' },
+        { item_key: 'chk_veto', status: 'fail', note: '缺少安规一票否决证明' },
+      ],
+    }, ['rd_pmo']);
+    expect(batch).toMatchObject({
+      project_id: 'A',
+      node_key: 'node_2_17',
+      node_lock_version: 4,
+      updated_count: 2,
+      items: [
+        {
+          item_key: 'chk_regular', is_veto: false, status: 'conditional_pass', is_checked: true,
+          note: '需补充散热测试曲线', checked_by_user_id: '7', checked_by_role: 'PMO',
+        },
+        {
+          item_key: 'chk_veto', is_veto: true, status: 'fail', is_checked: false,
+          note: '缺少安规一票否决证明', checked_by_user_id: '7', checked_by_role: 'PMO',
+        },
+      ],
+    });
+
+    // Audit trail captures actor, role, note, and mcp source channel
+    const mcpAudits = rows('rd_node_audit_logs').filter(r => r.node_key === 'node_2_17');
+    expect(mcpAudits).toHaveLength(3);
+    expect(mcpAudits[0]).toMatchObject({
+      action: 'checklist_toggled', actor_user_id: '7', actor_role: 'rd_ipd_agent', source_channel: 'mcp',
+      after_json: { itemKey: 'chk_regular', verdict: 'pass', evidenceNote: 'AI核验已通过交付件交叉检查' },
+    });
+    expect(mcpAudits[2]).toMatchObject({
+      action: 'checklist_toggled', actor_user_id: '7', actor_role: 'PMO', source_channel: 'mcp',
+      after_json: { itemKey: 'chk_veto', verdict: 'fail', evidenceNote: '缺少安规一票否决证明' },
+    });
+
+    // Web human operator can override the veto item at any time
+    const humanOverride = await togglePreReviewItem(
+      db as unknown as Database,
+      {
+        projectId: 'A',
+        nodeKey: 'node_2_17',
+        itemKey: 'chk_veto',
+        verdict: 'pass',
+        evidenceNote: '人工复核安规报告后改判通过',
+        expectedLockVersion: 4,
+      },
+      { userId: '99', role: 'TR评审专家', authorizedRoles: ['TR评审专家'] },
+    );
+    expect(humanOverride.nodeLockVersion).toBe(5);
+    expect(humanOverride.criterion).toMatchObject({
+      itemKey: 'chk_veto',
+      isVeto: true,
+      verdict: 'pass',
+      isChecked: true,
+      checkedByUserId: '99',
+      checkedByRole: 'TR评审专家',
+      evidenceNote: '人工复核安规报告后改判通过',
+    });
+    const finalAudits = rows('rd_node_audit_logs').filter(r => r.node_key === 'node_2_17');
+    expect(finalAudits).toHaveLength(4);
+    expect(finalAudits[3]).toMatchObject({
+      action: 'checklist_toggled', actor_user_id: '99', actor_role: 'TR评审专家', source_channel: 'workbench',
+      before_json: { itemKey: 'chk_veto', verdict: 'fail', isChecked: false },
+      after_json: { itemKey: 'chk_veto', verdict: 'pass', isChecked: true, evidenceNote: '人工复核安规报告后改判通过' },
+    });
+
+    // Foreign project and invalid inputs rejected
+    await expect(call('ipd_prereview_checklist_toggle', {
+      project_id: 'B', node_key: 'start', item_key: 'start', status: 'pass',
+    }, agent)).rejects.toMatchObject({ status: 403 });
+    await expect(call('ipd_prereview_checklist_toggle', {
+      project_id: 'A', node_key: '2.17', stage: 'TR5', item_key: 'chk_regular', status: 'pass',
+    }, agent)).rejects.toMatchObject({ status: 400, code: 'INVALID_INPUT' });
+    await expect(call('ipd_prereview_checklist_toggle', {
+      project_id: 'A', node_key: '2.17', item_key: 'chk_regular', status: 'pass',
+      items: [{ item_key: 'chk_veto', status: 'pass' }],
+    }, agent)).rejects.toMatchObject({ status: 400, code: 'INVALID_INPUT' });
   });
 });
