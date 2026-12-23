@@ -10,6 +10,16 @@ vi.mock('@nocobase/server', () => ({
 vi.mock('@nocobase/database', () => ({ defineCollection: (definition: unknown) => definition }));
 vi.mock('@nocobase/client', () => ({}));
 vi.mock('../src/server/seed', () => ({ seedWorkbenchCollections: vi.fn() }));
+// Stands in for a private overlay that adds actions before the plugin wraps them.
+const overlay = vi.hoisted(() => ({ actions: {} as Record<string, ActionHandler> }));
+vi.mock('../src/server/admin-config/actions', async importOriginal => {
+  const original = await importOriginal<typeof import('../src/server/admin-config/actions')>();
+  return {
+    ...original,
+    createConfigActions: (...args: Parameters<typeof original.createConfigActions>) =>
+      ({ ...original.createConfigActions(...args), ...overlay.actions }),
+  };
+});
 
 import { ACCESS_CONTROL_TABS } from '../src/client/access-control/AccessControlPanel';
 import { INSIGHTS_SUB_TAB_LABELS } from '../src/client/components/InsightsView';
@@ -20,6 +30,7 @@ import { RD_GOVERNANCE_ROLES, RD_SHELL_DOMAIN, type RdShellRegistry } from '../s
 import { serverBlueprintRegistry, serverWorkbenchRegistry } from '../../workbench-shell/src/shared/server-registry';
 import { workbenchDomainSchema } from '../../workbench-shell/src/shared/registration';
 import { ACCESS_CONTROL_ACTION_NAMES } from '../src/server/access-control/actions';
+import { resolveTrustedAccessActor } from '../src/server/access-control/auth-resolver';
 import { ACCESS_CONTROL_DDL_STATEMENTS } from '../src/server/access-control/collections';
 import {
   RD_WORKBENCH_COLLECTION_NAMES,
@@ -33,6 +44,7 @@ import { INSIGHT_ACTIONS_DDL_STATEMENTS } from '../src/server/insight-actions/co
 import { PART_SELECTOR_ACTION_NAMES } from '../src/server/part-selector/actions';
 import { PART_SELECTOR_DDL } from '../src/server/part-selector/ddl';
 import { PluginRdWorkbenchServer } from '../src/server/plugin';
+import { LOGGED_IN_ACTIONS, STATIC_BLUEPRINT_ACTIONS } from '../src/server/plugin-access';
 
 const newTables = [
   'rd_access_allowlist', 'rd_access_audit_logs', 'rd_insight_sync_watermarks',
@@ -104,7 +116,15 @@ function createHost(mode: 'admin' | 'default' | 'reads' | 'both' = 'admin') {
 const shellKey = Symbol.for('soundworkbench.shell.registries');
 const runtime = globalThis as typeof globalThis & { [shellKey]?: WeakMap<object, RdShellRegistry> };
 
-afterEach(() => { vi.unstubAllEnvs(); delete runtime[shellKey]; });
+const privateBlueprintActions = ['systemBlueprint', 'blueprintMedia'];
+const defaultLoggedInActions = [...LOGGED_IN_ACTIONS];
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  delete runtime[shellKey];
+  overlay.actions = {};
+  LOGGED_IN_ACTIONS.splice(0, LOGGED_IN_ACTIONS.length, ...defaultLoggedInActions);
+});
 
 describe('2.2.72 production wiring', () => {
   it.each(['default', 'admin', 'reads', 'both'] as const)('loads the %s host with independent opt-ins', async mode => {
@@ -424,38 +444,62 @@ describe('2.2.72 production wiring', () => {
     expect((await invoke('plmWorkbench', 'systemOverview', { ...user, isGuest: true })).status).toBe(401);
   });
 
-  it.each(['systemBlueprint', 'blueprintMedia'])('serves static %s only to verified blueprint readers without project queries', async actionName => {
+  it('leaves private blueprint actions unregistered in the public plugin', async () => {
     const host = createHost();
     await host.plugin.load();
-    const middleware = host.use.mock.calls[0][0];
+    expect(LOGGED_IN_ACTIONS).toContain('systemOverview');
+    expect(host.actions.systemOverview).toBeTypeOf('function');
+    const granted = host.acl.mock.calls.flatMap(([, names]) => names);
+    expect(granted).toContain('systemOverview');
+    for (const name of privateBlueprintActions) {
+      expect(STATIC_BLUEPRINT_ACTIONS).toContain(name);
+      expect(LOGGED_IN_ACTIONS).not.toContain(name);
+      expect(Object.hasOwn(host.actions, name), name).toBe(false);
+      expect(granted).not.toContain(name);
+    }
+  });
+
+  it.each(privateBlueprintActions)('wraps an overlay-injected %s without project queries or signoff interception', async actionName => {
+    const host = createHost();
+    const handler = vi.fn<ActionHandler>(async ctx => {
+      // The overlay handler owns the role check; the wrapper only authenticates.
+      const actor = await resolveTrustedAccessActor(ctx, host.plugin.db);
+      const allowed = actor.rolesVerifiedFromDb &&
+        actor.effectiveRoles.some(role => ['rd_engineer', 'rd_member'].includes(role));
+      ctx.status = allowed ? 200 : 403;
+      ctx.body = allowed ? { data: actionName } : { code: 'FORBIDDEN_BLUEPRINT_ROLE' };
+    });
+    overlay.actions = { [actionName]: handler };
+    LOGGED_IN_ACTIONS.push(actionName);
+    await host.plugin.load();
     expect(host.acl).toHaveBeenCalledWith('plmWorkbench', expect.arrayContaining([actionName]), 'loggedIn');
-    const read = async (currentUser?: object, method = 'GET', signoff = false) => {
+    const middleware = host.use.mock.calls[0][0];
+    const read = async (currentUser?: object, signoff?: object) => {
       const ctx = {
-        db: host.db, state: { currentUser, feishuOidcSignoff: signoff },
-        request: { method, query: { projectId: 'unrelated' }, headers: {} },
+        db: host.db, state: { currentUser, feishuOidcSignoff: signoff }, status: 200,
+        request: { method: 'GET', query: { projectId: 'unrelated' }, headers: {} },
         action: { resourceName: 'plmWorkbench', actionName, params: {} },
       } as unknown as ActionContext;
-      await middleware(ctx, () => host.actions[actionName](ctx, async () => {}));
+      await middleware(ctx, () => host.actions[actionName]!(ctx, async () => {}));
       return ctx;
     };
     host.query.mockClear();
     expect((await read()).status).toBe(401);
     expect((await read({ id: 7, isGuest: true })).status).toBe(401);
-    const user = { id: 7, roles: ['rd_engineer'] };
+    expect(handler).not.toHaveBeenCalled();
     for (const roleName of ['rd_engineer', 'rd_member']) {
       host.roleLookup.mockResolvedValue([{ roleName }]);
-      const ctx = await read({ id: 7, roles: [roleName] });
-      expect(ctx.status).toBe(200);
-      const spec = serverBlueprintRegistry(host).get('plm')!;
-      const { id, domainNodes, domainRelations } = spec;
-      expect(ctx.body).toEqual({ data: actionName === 'systemBlueprint' ? spec : { id, domainNodes, domainRelations } });
+      expect(await read({ id: 7, roles: [roleName] })).toMatchObject({ status: 200, body: { data: actionName } });
     }
-    expect((await read(user, 'POST')).status).toBe(405);
-    expect((await read(user, 'GET', true)).status).toBe(403);
-    host.roleLookup.mockResolvedValue([{ roleName: 'member' }]);
-    expect((await read(user)).status).toBe(403);
-    host.roleLookup.mockResolvedValue([]);
-    expect((await read(user)).status).toBe(403);
+    for (const roles of [[{ roleName: 'member' }], []]) {
+      host.roleLookup.mockResolvedValue(roles);
+      expect(await read({ id: 7, roles: ['rd_engineer'] }))
+        .toMatchObject({ status: 403, body: { code: 'FORBIDDEN_BLUEPRINT_ROLE' } });
+    }
+    handler.mockClear();
+    const signoffCtx = await read({ id: 8 }, { userId: 8, memberKey: 'a'.repeat(64) });
+    expect(handler).toHaveBeenCalledOnce();
+    expect(signoffCtx.body).not.toMatchObject({ code: 'SIGNOFF_ONLY' });
     expect(host.query).not.toHaveBeenCalled();
   });
 
