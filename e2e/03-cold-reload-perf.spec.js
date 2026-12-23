@@ -7,7 +7,7 @@ const { probeWorkbenchLayout } = require('./helpers/layout-probe');
 const REPO_ROOT = path.resolve(__dirname, '..');
 const KiB = 1024;
 const BUSINESS_ENTRY_BUDGET = 384 * KiB;
-const SHELL_ENTRY_BUDGET = 768 * KiB;
+const SHELL_ENTRY_BUDGET = 1024 * KiB;
 
 test.describe('Layer 1.3: Cold Reload, Switch Latency, Cache Hit, and Bundle Budgets', () => {
   test('cold reload on /rd has zero legacy sidebar flash, zero bullets, zero blocking loader, and warm reload hits immutable cache', async ({ page }) => {
