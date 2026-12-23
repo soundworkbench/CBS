@@ -6,8 +6,8 @@
   box-sizing: border-box;
   min-width: 0;
   color: var(--sw-text);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
 }
 
 .sw-rc-card *,
@@ -33,7 +33,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 16px;
+  padding: var(--sw-card-pad, 16px);
   border: 1px solid var(--sw-border);
   border-radius: 10px;
   background: var(--sw-surface);
@@ -125,8 +125,8 @@
 
 .sw-rc-card-title {
   margin: 0;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--sw-fs-section, 14px);
+  line-height: var(--sw-lh-section, 20px);
   font-weight: 600;
   color: var(--sw-text);
   overflow-wrap: anywhere;
@@ -134,8 +134,8 @@
 
 .sw-rc-card-subtitle {
   margin: 0;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: var(--sw-fs-meta, 12px);
+  line-height: var(--sw-lh-meta, 16px);
   color: var(--sw-muted-text);
   overflow-wrap: anywhere;
 }
@@ -818,11 +818,11 @@
   --sw-tree-toggle-size: 24px;
   --sw-tree-guide-offset: 12px;
   --sw-tree-guide-color: color-mix(in srgb, var(--sw-muted-text) 16%, transparent);
-  --sw-tree-row-height: 36px;
+  --sw-tree-row-height: var(--sw-row-height, 36px);
   min-width: 0;
   color: var(--sw-text);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
 }
 
 .sw-rc-tree-tools,
@@ -921,8 +921,8 @@
 .sw-cv {
   min-width: 0;
   color: var(--sw-text);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
 }
 .sw-cv-main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; min-width: 0; }
 .sw-cv-toolbar, .sw-cv-query, .sw-cv-controls, .sw-cv-pills {
@@ -1078,7 +1078,7 @@
 }
 :is(.sw-ct-title, .sw-ct-label, .sw-cv-entry > span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-ct {
-  --sw-ct-row: 30px;
+  --sw-ct-row: var(--sw-tree-row-height, 30px);
   --sw-ct-indent: 16px;
   position: relative;
   display: flex;
@@ -1089,8 +1089,8 @@
   min-height: 0;
   overflow: clip;
   color: var(--sw-text);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
 }
 .sw-ct[data-embedded] { flex: 1 1 auto; }
 .sw-ct[data-collapsed] { width: 44px; }
@@ -1105,8 +1105,8 @@
 }
 .sw-ct-title {
   flex: 1 1 0;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
   font-weight: 600;
   color: var(--sw-text);
 }
@@ -1207,7 +1207,7 @@
 .sw-ct-icon[data-tone="info"] { color: var(--sw-info); }
 .sw-ct-label { flex: 1 1 0; }
 .sw-ct-label > mark { border-radius: 2px; background: var(--sw-ct-mark); color: inherit; }
-.sw-ct-badge { flex: none; font-size: 12px; line-height: 16px; color: var(--sw-muted-text); }
+.sw-ct-badge { flex: none; font-size: var(--sw-fs-meta, 12px); line-height: var(--sw-lh-meta, 16px); color: var(--sw-muted-text); }
 /* As wide as the largest number of the whole tree, whichever one it shows. */
 .sw-ct-count {
   flex: none;
@@ -1217,7 +1217,7 @@
   margin-inline-end: -4px;
   border-radius: 5px;
   text-align: end;
-  font-size: 12px;
+  font-size: var(--sw-fs-meta, 12px);
   font-variant-numeric: tabular-nums;
   color: var(--sw-muted-text);
 }

@@ -6,8 +6,8 @@
   box-sizing: border-box;
   min-width: 0;
   color: var(--sw-text);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
 }
 
 .sw-rc-stepper *,
@@ -391,8 +391,8 @@ button.sw-rc-related-row:focus-visible {
   min-width: 0;
   box-sizing: border-box;
   color: var(--sw-text);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
   overflow-wrap: anywhere;
 }
 .sw-rc-section { container-type: inline-size; }
@@ -1285,13 +1285,13 @@ button.sw-rc-related-row:focus-visible {
   flex-wrap: wrap;
 }
 .sw-rc-identity code, .sw-rc-subtitle {
-  font-size: 13px;
+  font-size: var(--sw-fs-body, 13px);
   color: var(--sw-muted-text);
 }
 .sw-rc-detail-summary h2 { margin: 0 0 4px; color: var(--sw-text); font-size: 20px; line-height: 1.35; text-wrap: balance; }
 .sw-rc-highlight strong { font-size: 20px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .sw-rc-quick-actions [data-slot="button"] { flex: 1; gap: 4px; padding-inline: 6px; }
-.sw-rc-detail-summary summary, .sw-rc-panel-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.sw-rc-detail-summary summary, .sw-rc-panel-head h3 { margin: 0; font-size: var(--sw-fs-section, 14px); font-weight: 600; }
 .sw-rc-detail-summary summary { min-height: 32px; cursor: pointer; list-style: none; }
 .sw-rc-detail-summary summary::-webkit-details-marker { display: none; }
 .sw-rc-detail-summary details:not([open]) summary svg { transform: rotate(-90deg); }
@@ -1344,7 +1344,7 @@ button.sw-rc-related-row:focus-visible {
   }
   @container sw-record (min-width: 940px) {
     .sw-rc-columns {
-      grid-template-columns: 252px minmax(0, 1fr) 268px;
+      grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-detail-right-w, 268px);
       grid-template-rows: minmax(0, 1fr);
       height: var(--sw-record-detail-height, calc(100dvh - 104px));
       min-height: 480px;
@@ -1394,7 +1394,7 @@ button.sw-rc-related-row:focus-visible {
       align-items: stretch;
       height: auto;
     }
-    .sw-rc-columns[data-expanded="false"] { grid-template-columns: 252px minmax(0, 1fr) 52px; }
+    .sw-rc-columns[data-expanded="false"] { grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-sidebar-width-icon, 52px); }
     .sw-rc-columns[data-expanded="false"] .sw-rc-associations { padding-inline: 8px; }
     .sw-rc-columns[data-expanded="false"] .sw-rc-panel-head { flex-direction: column-reverse; }
     .sw-rc-columns[data-expanded="false"] .sw-rc-panel-head button { margin: 0; }
@@ -1567,8 +1567,8 @@ button.sw-rc-related-row:focus-visible {
 }
 .sw-rc-compare h2, .sw-rc-triage h2 {
   margin: 0;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--sw-fs-section, 14px);
+  line-height: var(--sw-lh-section, 20px);
   font-weight: 600;
 }
 .sw-rc-compare label, .sw-rc-compare-label {
@@ -1677,8 +1677,8 @@ button.sw-rc-related-row:focus-visible {
   color: var(--sw-text);
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
 }
 .sw-rc-triage[data-narrow] { grid-template-columns: minmax(0, 1fr); }
 .sw-rc-triage:not([data-narrow]) .sw-rc-triage-list { border-inline-end: 1px solid var(--sw-border); }
@@ -1782,7 +1782,7 @@ button.sw-rc-related-row:focus-visible {
 .sw-rc-triage-notice > span { flex: 1; min-width: 0; }
 .sw-rc-triage-notice [data-slot="button"] { height: 28px; font-size: 13px; }
 .sw-rc-triage-body { padding: var(--sw-triage-pad); line-height: 1.65; }
-.sw-rc-triage-body h3 { margin: 0 0 12px; font-size: 18px; line-height: 26px; text-wrap: balance; }
+.sw-rc-triage-body h3 { margin: 0 0 12px; font-size: var(--sw-fs-page, 18px); line-height: var(--sw-lh-page, 26px); text-wrap: balance; }
 @media (max-width: 480px) {
   .sw-rc-triage { --sw-triage-pad: 12px; }
   .sw-rc-triage-bar { gap: 4px; padding-inline: 6px; }
@@ -1796,8 +1796,8 @@ button.sw-rc-related-row:focus-visible {
   border-radius: var(--radius, 10px);
   background: var(--sw-surface);
   color: var(--sw-text);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--sw-fs-body, 13px);
+  line-height: var(--sw-lh-body, 18px);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -1811,9 +1811,9 @@ button.sw-rc-related-row:focus-visible {
 :is(.sw-rc-quote, .sw-rc-graph) > header { border-bottom: 1px solid var(--sw-border); }
 :is(.sw-rc-quote, .sw-rc-graph) h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--sw-fs-section, 14px);
   font-weight: 600;
-  line-height: 20px;
+  line-height: var(--sw-lh-section, 20px);
   text-wrap: balance;
 }
 :is(.sw-rc-quote, .sw-rc-graph) > header > span {

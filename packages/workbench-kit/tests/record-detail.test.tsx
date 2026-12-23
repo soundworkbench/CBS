@@ -135,8 +135,8 @@ it('allows the caller to flag an elapsed duration', () => {
 it('defines 252px/268px desktop columns with independent vertical scrolling and sticky headers', () => {
   const css = readFileSync(join(__dirname, '../src/records.css'), 'utf8')
   const desktopBlock = css.match(/@media \(min-width: 1180px\) \{[\s\S]*?@container sw-record \(min-width: 940px\) \{([\s\S]*?)\n  \}\n\}/)?.[1] ?? ''
-  expect(desktopBlock).toContain('grid-template-columns: 252px minmax(0, 1fr) 268px;')
-  expect(desktopBlock).toContain('grid-template-columns: 252px minmax(0, 1fr) 52px;')
+  expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-detail-right-w, 268px);')
+  expect(desktopBlock).toContain('grid-template-columns: var(--sw-detail-left-w, 252px) minmax(0, 1fr) var(--sw-sidebar-width-icon, 52px);')
   expect(desktopBlock).toContain('height: var(--sw-record-detail-height, calc(100dvh - 104px));')
   expect(desktopBlock).toContain('min-height: 480px;')
   expect(desktopBlock).toContain('align-items: stretch;')
