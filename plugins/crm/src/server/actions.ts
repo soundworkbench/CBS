@@ -1,47 +1,90 @@
-import type { Handler } from '@nocobase/server';
+import type { ActionContext, Handler } from '@nocobase/server';
 import type { McpToolProvider } from '../../../workbench-shell/src/shared/server-registry';
 import { activeRoleScope } from '../../../workbench-shell/src/server/roles';
 import { isCrmRole } from '../shared/roles';
-import { CrmDenied, previewAs, type ActorReader } from './access';
-import { CRM_COLLECTIONS } from './schema';
+import { CrmDenied, previewAs, type ActorReader, type CrmActor } from './access';
+import { LeadError } from './lead-input';
+import type { LeadService } from './lead-service';
+import { CRM_COLLECTIONS, LEAD_COLLECTIONS } from './schema';
 
 export const RESOURCE = 'crmWorkbench';
-const privateTables = new Set(CRM_COLLECTIONS.map(table => table.name));
+const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS].map(table => table.name));
 
 export const guardResources: Handler = async (ctx, next) => {
   const resource = ctx.action?.resourceName ?? '';
   const internal = resource.split('.').some(part => privateTables.has(part));
   if (internal || resource === RESOURCE) {
+    requireLogin(ctx);
     if (ctx.state.impersonating && ctx.request.method !== 'GET') ctx.throw(403, 'IMPERSONATE_READONLY');
     if (internal) ctx.throw(403, 'CRM_ACCESS_DENIED');
   }
   return next();
 };
 
-export function accessAction(read: ActorReader): Handler {
+function requireLogin(ctx: ActionContext) {
+  const id = ctx.state.currentUser?.id;
+  if (id === undefined || id === null || id === '') ctx.throw(401, 'UNAUTHENTICATED');
+}
+
+async function currentActor(ctx: ActionContext, read: ActorReader): Promise<CrmActor> {
+  requireLogin(ctx);
+  const { activeRole, activeRoles, isApiKey } = activeRoleScope(ctx.state);
+  if (isApiKey || !activeRole || activeRole === 'anonymous') throw new CrmDenied();
+  const roles = activeRole === '__union__' && Array.isArray(activeRoles)
+    ? activeRoles.filter(isCrmRole) : [activeRole].filter(isCrmRole);
+  const actor = await read(ctx.state.currentUser?.id, roles);
+  actor.impersonating = ctx.state.impersonating === true;
+  const query = ctx.query ?? {};
+  return Object.hasOwn(query, 'previewUserId') ? previewAs(actor, query.previewUserId, read) : actor;
+}
+
+function action(method: 'GET' | 'POST', run: (ctx: ActionContext) => Promise<unknown>): Handler {
   return async (ctx, next) => {
     ctx.set('Cache-Control', 'no-store');
-    const query = ctx.query ?? {};
-    const preview = Object.hasOwn(query, 'previewUserId');
-    if (ctx.request.method !== 'GET') {
-      if (preview || ctx.state.impersonating) ctx.throw(403, 'IMPERSONATE_READONLY');
-      ctx.throw(405, 'METHOD_NOT_ALLOWED');
+    if (ctx.request.method !== 'GET' || method !== 'GET') {
+      if (Object.hasOwn(ctx.query ?? {}, 'previewUserId') || ctx.state.impersonating) ctx.throw(403, 'IMPERSONATE_READONLY');
     }
-    if (Object.keys(query).some(key => key !== 'previewUserId')) ctx.throw(400, 'INVALID_QUERY');
-    const { activeRole, activeRoles, isApiKey } = activeRoleScope(ctx.state);
-    if (isApiKey || !activeRole || activeRole === 'anonymous') ctx.throw(403, 'CRM_ACCESS_DENIED');
-    const roles = activeRole === '__union__' && Array.isArray(activeRoles)
-      ? activeRoles.filter(isCrmRole) : [activeRole].filter(isCrmRole);
+    if (ctx.request.method !== method) ctx.throw(405, 'METHOD_NOT_ALLOWED');
     try {
-      const actor = await read(ctx.state.currentUser?.id, roles);
-      actor.impersonating = ctx.state.impersonating === true;
-      const effective = preview ? await previewAs(actor, query.previewUserId, read) : actor;
-      ctx.body = { roles: effective.roles, readOnly: effective.impersonating || effective.roles.every(r => r === 'crm_viewer') };
+      ctx.body = await run(ctx);
     } catch (error) {
-      if (error instanceof CrmDenied) ctx.throw(error.status, error.code);
+      if (error instanceof CrmDenied || error instanceof LeadError) ctx.throw(error.status, error.code);
       throw error;
     }
     return next();
+  };
+}
+
+export function accessAction(read: ActorReader): Handler {
+  return action('GET', async ctx => {
+    if (Object.keys(ctx.query ?? {}).some(key => key !== 'previewUserId')) throw new LeadError(400, 'INVALID_QUERY');
+    const { roles, productLines, impersonating } = await currentActor(ctx, read);
+    return { roles, productLines, readOnly: impersonating || roles.every(role => role === 'crm_viewer') };
+  });
+}
+
+const READS = ['leadGet', 'leadList', 'leadAnalytics', 'stageBoard'] as const;
+const WRITES = ['createLead', 'asrExtract', 'multimodalCapture', 'callbackMerge', 'registryVerify', 'dedupCheck',
+  'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal'] as const;
+
+export function leadActions(read: ActorReader, service: LeadService): Record<string, Handler> {
+  const query = (ctx: ActionContext) => {
+    const { previewUserId: _preview, ...input } = ctx.query ?? {};
+    return input;
+  };
+  const body = (ctx: ActionContext) => {
+    const { params } = (ctx.action ?? {}) as { params?: { values?: unknown } };
+    return params?.values ?? (ctx.request as { body?: unknown }).body;
+  };
+  return {
+    leadMetadata: action('GET', async ctx => {
+      if (Object.keys(query(ctx)).length) throw new LeadError(400, 'INVALID_QUERY');
+      return service.metadata(await currentActor(ctx, read));
+    }),
+    ...Object.fromEntries(READS.map(name => [name, action('GET', async ctx =>
+      service[name](await currentActor(ctx, read), query(ctx)))])),
+    ...Object.fromEntries(WRITES.map(name => [name, action('POST', async ctx =>
+      service[name](await currentActor(ctx, read), body(ctx)))])),
   };
 }
 

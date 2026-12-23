@@ -57,9 +57,98 @@ export function buildCrmDdlStatements() {
   ]);
 }
 
+const leadSqlTypes = { ...sqlTypes, date: 'TIMESTAMPTZ' };
+type LeadColumn = keyof typeof leadSqlTypes;
+
+interface LeadIndex {
+  name: string;
+  fields: string[];
+  unique?: boolean;
+  where?: Record<string, string>;
+}
+
+// A trailing question mark marks a nullable column.
+function leadCollection(name: string, title: string,
+  columns: Record<string, LeadColumn | `${LeadColumn}?`>, indexes: LeadIndex[]) {
+  return {
+    name, title, tableName: name, createdAt: false, updatedAt: false, indexes,
+    fields: Object.entries(columns).map(([name, type]) => ({
+      name, type: type.replace('?', '') as LeadColumn, allowNull: type.endsWith('?'),
+    })),
+  };
+}
+
+export const LEAD_COLLECTIONS = [
+  leadCollection('crm_leads', '线索', {
+    lead_code: 'string', company: 'string', contact_name: 'string?', phone_normalized: 'string?',
+    source: 'string', proxy_purchase: 'boolean', designated_brand: 'string?', terminal_company: 'string?',
+    region_code: 'string', product_line: 'string', department: 'string', team: 'string',
+    owner_id: 'bigInt', leader_id: 'bigInt?', created_by: 'bigInt', status: 'string',
+    intent: 'string?', next_follow_at: 'date?', needs_confirmation: 'jsonb', registry_status: 'string',
+    score: 'integer', grade: 'string', score_factors: 'jsonb', deal_id: 'string?', version: 'integer',
+    status_changed_at: 'date', created_at: 'date', updated_at: 'date',
+  }, [
+    { name: 'uq_crm_leads_lead_code', fields: ['lead_code'], unique: true },
+    { name: 'uq_crm_leads_phone_normalized', fields: ['phone_normalized'], unique: true },
+    { name: 'idx_crm_leads_scope_status', fields: ['region_code', 'product_line', 'status', 'owner_id'] },
+  ]),
+  leadCollection('crm_lead_events', '线索事件', {
+    lead_id: 'bigInt', event_key: 'string', kind: 'string', actor_id: 'bigInt',
+    recording_id: 'string?', request_hash: 'string', payload: 'jsonb', created_at: 'date',
+  }, [
+    { name: 'uq_crm_lead_events_event_key', fields: ['event_key'], unique: true },
+    { name: 'uq_crm_lead_events_recording', fields: ['recording_id'], unique: true },
+    { name: 'uq_crm_lead_events_conversion', fields: ['lead_id'], unique: true, where: { kind: 'convert' } },
+    { name: 'idx_crm_lead_events_timeline', fields: ['lead_id', 'created_at'] },
+  ]),
+];
+
+export function buildLeadDdlStatements() {
+  return LEAD_COLLECTIONS.flatMap(({ name, fields, indexes }) => [
+    'CREATE TABLE IF NOT EXISTS ' + name + ' (id BIGSERIAL, ' + fields.map(field =>
+      field.name + ' ' + leadSqlTypes[field.type] + (field.allowNull ? '' : ' NOT NULL')).join(', ') +
+      ', CONSTRAINT pk_' + name + ' PRIMARY KEY (id))',
+    // A table first created by the host collection sync carries the default key name.
+    "DO $$ BEGIN IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '" + name + "_pkey' AND conrelid = '" +
+      name + "'::regclass) THEN ALTER TABLE " + name + ' RENAME CONSTRAINT ' + name + '_pkey TO pk_' + name +
+      '; END IF; END $$',
+    ...indexes.map(index => 'CREATE ' + (index.unique ? 'UNIQUE ' : '') + 'INDEX IF NOT EXISTS ' + index.name +
+      ' ON ' + name + ' (' + index.fields.join(', ') + ')' + (index.where
+      ? ' WHERE ' + Object.entries(index.where).map(([key, value]) => key + " = '" + value + "'").join(' AND ') : '')),
+  ]);
+}
+
+// Startup guard. IF NOT EXISTS accepts any index of the same name, so compare the actual
+// definitions before serving writes that depend on them.
+export async function verifyLeadSchema(db: Database) {
+  const [rows] = await db.sequelize.transaction(transaction => db.sequelize.query(
+    `SELECT i.relname AS name, t.relname AS table_name, x.indisunique AS is_unique,
+      pg_get_expr(x.indpred, x.indrelid) AS predicate,
+      (SELECT string_agg(a.attname::text, ',' ORDER BY k.ord)
+        FROM unnest(x.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
+        JOIN pg_attribute a ON a.attrelid = x.indrelid AND a.attnum = k.attnum) AS columns
+    FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid
+    WHERE x.indisvalid AND t.relname IN ('crm_leads', 'crm_lead_events') AND pg_table_is_visible(t.oid)`,
+    { transaction })) as [Record<string, unknown>[]];
+  const actual = new Map(rows.map(row => [row.name, row]));
+  for (const table of LEAD_COLLECTIONS) {
+    const expected: LeadIndex[] = [{ name: 'pk_' + table.name, fields: ['id'], unique: true }, ...table.indexes];
+    for (const index of expected) {
+      const row = actual.get(index.name);
+      const predicate = String(row?.predicate ?? '');
+      if (!row || row.table_name !== table.name || row.is_unique !== !!index.unique ||
+          row.columns !== index.fields.join(',') || !!index.where !== !!predicate ||
+          Object.entries(index.where ?? {}).some(([key, value]) =>
+            !predicate.includes(key) || !predicate.includes("'" + value + "'"))) {
+        throw new Error('CRM_LEAD_SCHEMA_INVALID: ' + index.name);
+      }
+    }
+  }
+}
+
 export async function ensureCrmSchema(db: Database) {
   await db.sequelize.transaction(async transaction => {
-    for (const sql of buildCrmDdlStatements()) await db.sequelize.query(sql, { transaction });
+    for (const sql of [...buildCrmDdlStatements(), ...buildLeadDdlStatements()]) await db.sequelize.query(sql, { transaction });
     const roles = db.getRepository('roles');
     for (const name of CRM_ROLES) {
       if (await roles.findOne({ filter: { name }, transaction })) continue;

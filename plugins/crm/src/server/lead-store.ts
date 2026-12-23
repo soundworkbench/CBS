@@ -1,0 +1,276 @@
+import type { Database } from '@nocobase/database';
+import {
+  DEFAULT_CALENDAR, maskPhone, OVERDUE_WORK_HOURS, scoreLead, workingHoursBetween,
+  type LeadStatus, type ScoreFactor, type WorkCalendar,
+} from '../shared/lead-domain';
+import { CrmDenied, type CrmActor, type SalesRecordScope } from './access';
+import { LeadError } from './lead-input';
+
+export type Row = Record<string, unknown>;
+export type Tx = object;
+
+export interface Lead extends SalesRecordScope {
+  id: string;
+  leadCode: string;
+  company: string;
+  contactName: string | null;
+  phone: string | null;
+  source: string;
+  proxyPurchase: boolean;
+  designatedBrand: string | null;
+  terminalCompany: string | null;
+  leaderId: string | null;
+  createdBy: string;
+  status: LeadStatus;
+  intent: string | null;
+  nextFollowAt: string | null;
+  needsConfirmation: string[];
+  registryStatus: string;
+  score: number;
+  grade: string;
+  factors: ScoreFactor[];
+  dealId: string | null;
+  version: number;
+  statusChangedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const COLUMNS = {
+  leadCode: 'lead_code', company: 'company', contactName: 'contact_name', phone: 'phone_normalized',
+  source: 'source', proxyPurchase: 'proxy_purchase', designatedBrand: 'designated_brand',
+  terminalCompany: 'terminal_company', region: 'region_code', productLine: 'product_line',
+  department: 'department', team: 'team', ownerId: 'owner_id', leaderId: 'leader_id', createdBy: 'created_by',
+  status: 'status', intent: 'intent', nextFollowAt: 'next_follow_at', needsConfirmation: 'needs_confirmation',
+  registryStatus: 'registry_status', score: 'score', grade: 'grade', factors: 'score_factors', dealId: 'deal_id',
+  version: 'version', statusChangedAt: 'status_changed_at', createdAt: 'created_at', updatedAt: 'updated_at',
+} satisfies Record<Exclude<keyof Lead, 'id'>, string>;
+const DATES = ['nextFollowAt', 'statusChangedAt', 'createdAt', 'updatedAt'];
+const IDS = ['ownerId', 'leaderId', 'createdBy'];
+const JSONS = ['needsConfirmation', 'factors'];
+
+export type NewLead = Omit<Lead, 'id'>;
+export type LeadPatch = Partial<Omit<Lead, 'id' | 'version' | 'updatedAt' | 'createdAt' | 'createdBy' | 'leadCode' |
+  'phone' | 'region' | 'productLine'>>;
+
+const iso = (value: unknown) => value === null || value === undefined ? null
+  : (value instanceof Date ? value : new Date(String(value))).toISOString();
+
+export function toLead(row: Row): Lead {
+  const lead: Row = { id: String(row.id) };
+  for (const [key, column] of Object.entries(COLUMNS)) {
+    const value = row[column] ?? null;
+    lead[key] = DATES.includes(key) ? iso(value) : IDS.includes(key) ? value && String(value) : value;
+  }
+  return lead as unknown as Lead;
+}
+
+export interface LeadEvent {
+  id: string;
+  leadId: string;
+  eventKey: string;
+  kind: string;
+  actorId: string;
+  recordingId: string | null;
+  requestHash: string;
+  payload: Row;
+  createdAt: string;
+}
+
+const toEvent = (row: Row): LeadEvent => ({
+  id: String(row.id), leadId: String(row.lead_id), eventKey: String(row.event_key), kind: String(row.kind),
+  actorId: String(row.actor_id), recordingId: row.recording_id as string | null,
+  requestHash: String(row.request_hash), payload: row.payload as Row, createdAt: iso(row.created_at)!,
+});
+
+// Placeholders are only ever created together with their value, so positions cannot drift.
+export class Binds {
+  readonly values: unknown[] = [];
+  add(value: unknown) {
+    this.values.push(value);
+    return '$' + this.values.length;
+  }
+}
+
+// Another transaction won a unique key. The caller rolls back and starts over from the committed state.
+export class WriteRace extends Error {}
+
+export type LeadView = 'personal' | 'management';
+const GLOBAL_ROLES = ['crm_admin', 'crm_mgmt', 'crm_product_lead'];
+
+// SQL counterpart of requireRecordAccess. The product line always applies, and roles only widen by OR.
+export function scopeFilter(actor: CrmActor, view: LeadView, binds: Binds): string {
+  const line = 'product_line = ANY(' + binds.add(actor.productLines) + '::text[])';
+  if (view === 'personal') return line + ' AND owner_id = ' + binds.add(actor.id) + '::bigint';
+  if (!hasManagementView(actor)) throw new CrmDenied();
+  if (actor.roles.some(role => GLOBAL_ROLES.includes(role))) return line;
+  const grants: string[] = [];
+  const add = (sql: string) => { if (!grants.includes(sql)) grants.push(sql); };
+  if (actor.roles.includes('crm_dept_head')) add('department = ' + binds.add(actor.department));
+  if (actor.roles.includes('crm_team_lead')) {
+    add('(department = ' + binds.add(actor.department) + ' AND team = ' + binds.add(actor.team) + ')');
+  }
+  if (actor.roles.some(role => role === 'crm_marketing' || role === 'crm_ops_channel')) {
+    add('region_code = ' + binds.add(actor.region));
+  }
+  if (actor.roles.some(role => role === 'crm_sales' || role === 'crm_viewer')) {
+    add('owner_id = ' + binds.add(actor.id) + '::bigint');
+  }
+  return line + ' AND (' + grants.join(' OR ') + ')';
+}
+
+export const hasManagementView = (actor: CrmActor) =>
+  actor.roles.some(role => role !== 'crm_sales' && role !== 'crm_viewer');
+
+export interface LeadFilters {
+  status?: LeadStatus;
+  grade?: string;
+  source?: string;
+  keyword?: string;
+}
+
+export function whereLeads(actor: CrmActor, view: LeadView, filters: LeadFilters, binds: Binds) {
+  const parts = [scopeFilter(actor, view, binds)];
+  if (filters.status) parts.push('status = ' + binds.add(filters.status));
+  if (filters.grade) parts.push('grade = ' + binds.add(filters.grade));
+  if (filters.source) parts.push('source = ' + binds.add(filters.source));
+  if (filters.keyword) {
+    const pattern = binds.add('%' + filters.keyword.replace(/[\\%_]/g, '\\$&') + '%');
+    parts.push('(company ILIKE ' + pattern + ' OR lead_code ILIKE ' + pattern + ')');
+  }
+  return parts.join(' AND ');
+}
+
+export function createLeadStore(db: Database) {
+  async function run(sql: string, bind: unknown[] = [], transaction?: Tx): Promise<Row[]> {
+    const options = { bind, ...(transaction ? { transaction } : {}) } as unknown as { transaction: object };
+    const result = await db.sequelize.query(sql, options);
+    return Array.isArray(result) && Array.isArray(result[0]) ? result[0] as Row[] : [];
+  }
+
+  async function transact<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await db.sequelize.transaction(work);
+      } catch (error) {
+        if (!(error instanceof WriteRace)) throw error;
+        if (attempt === 3) throw new LeadError(409, 'WRITE_CONFLICT');
+      }
+    }
+  }
+
+  const column = (key: string, binds: Binds, value: unknown) => JSONS.includes(key)
+    ? binds.add(JSON.stringify(value)) + '::jsonb'
+    : binds.add(value) + (DATES.includes(key) ? '::timestamptz' : IDS.includes(key) ? '::bigint' : '');
+
+  return {
+    run, transact,
+
+    async byId(id: string, tx?: Tx): Promise<Lead> {
+      const [row] = await run('SELECT * FROM crm_leads WHERE id = $1::bigint' + (tx ? ' FOR UPDATE' : ''), [id], tx);
+      if (!row) throw new CrmDenied();
+      return toLead(row);
+    },
+
+    async byPhone(phone: string, tx?: Tx) {
+      const [row] = await run('SELECT * FROM crm_leads WHERE phone_normalized = $1' + (tx ? ' FOR UPDATE' : ''), [phone], tx);
+      return row && toLead(row);
+    },
+
+    async event(field: 'event_key' | 'recording_id', key: string, tx?: Tx) {
+      const [row] = await run('SELECT * FROM crm_lead_events WHERE ' + field + ' = $1', [key], tx);
+      return row && toEvent(row);
+    },
+
+    async conversion(leadId: string, tx: Tx) {
+      const [row] = await run("SELECT * FROM crm_lead_events WHERE lead_id = $1::bigint AND kind = 'convert'", [leadId], tx);
+      return row && toEvent(row);
+    },
+
+    async events(leadId: string) {
+      const rows = await run('SELECT * FROM crm_lead_events WHERE lead_id = $1::bigint ' +
+        'ORDER BY created_at DESC, id DESC LIMIT 200', [leadId]);
+      return rows.map(toEvent);
+    },
+
+    async insertLead(lead: NewLead, tx: Tx) {
+      const binds = new Binds();
+      const entries = Object.entries(COLUMNS) as [keyof NewLead, string][];
+      const values = entries.map(([key]) => column(key, binds, lead[key]));
+      const [row] = await run('INSERT INTO crm_leads (' + entries.map(([, name]) => name).join(', ') + ') VALUES (' +
+        values.join(', ') + ') ON CONFLICT DO NOTHING RETURNING *', binds.values, tx);
+      return row && toLead(row);
+    },
+
+    async insertEvent(event: Omit<LeadEvent, 'id'>, tx: Tx) {
+      const [row] = await run('INSERT INTO crm_lead_events ' +
+        '(lead_id, event_key, kind, actor_id, recording_id, request_hash, payload, created_at) VALUES ' +
+        '($1::bigint, $2, $3, $4::bigint, $5, $6, $7::jsonb, $8::timestamptz) ON CONFLICT DO NOTHING RETURNING id',
+      [event.leadId, event.eventKey, event.kind, event.actorId, event.recordingId, event.requestHash,
+        JSON.stringify(event.payload), event.createdAt], tx);
+      if (!row) throw new WriteRace();
+    },
+
+    // Every business change bumps the version and refreshes the score in the same statement.
+    async updateLead(lead: Lead, patch: LeadPatch, now: Date, tx: Tx) {
+      const merged = { ...lead, ...patch };
+      const { score, grade, factors } = scoreLead(merged);
+      const changes: Row = { ...patch, score, grade, factors, updatedAt: now.toISOString() };
+      if (patch.status && patch.status !== lead.status) changes.statusChangedAt = now.toISOString();
+      const binds = new Binds();
+      const sets = Object.entries(changes).map(([key, value]) =>
+        COLUMNS[key as keyof typeof COLUMNS] + ' = ' + column(key, binds, value));
+      const [row] = await run('UPDATE crm_leads SET ' + sets.join(', ') + ', version = version + 1 WHERE id = ' +
+        binds.add(lead.id) + '::bigint AND version = ' + binds.add(lead.version) + '::integer RETURNING *', binds.values, tx);
+      if (!row) throw new LeadError(409, 'VERSION_CONFLICT');
+      return toLead(row);
+    },
+
+    async customerOwner(company: string, lead: Lead) {
+      const [row] = await run("SELECT owner_id FROM crm_leads WHERE status = 'converted' AND company = $1 " +
+        'AND region_code = $2 AND product_line = $3 AND id <> $4::bigint ORDER BY updated_at DESC, id DESC LIMIT 1',
+      [company, lead.region, lead.productLine, lead.id]);
+      return row && String(row.owner_id);
+    },
+
+    rules(type: string) {
+      return run('SELECT code, conditions, target FROM crm_routing_rules WHERE type = $1 AND enabled = TRUE ' +
+        'ORDER BY priority, id', [type]);
+    },
+  };
+}
+
+export type LeadStore = ReturnType<typeof createLeadStore>;
+
+export function matchesRule(conditions: unknown, facts: Record<string, unknown>) {
+  if (!conditions || typeof conditions !== 'object' || Array.isArray(conditions)) return false;
+  return Object.entries(conditions).every(([key, expected]) =>
+    Object.hasOwn(facts, key) && (Array.isArray(expected) ? expected.includes(facts[key]) : expected === facts[key]));
+}
+
+// Holidays are organization data and come from the enabled work_calendar rules of the region.
+export async function readCalendars(store: LeadStore) {
+  const rules = await store.rules('work_calendar');
+  const days = (value: unknown) => Array.isArray(value) ? value.filter((day): day is string => typeof day === 'string') : [];
+  return (region: string): WorkCalendar & { configured: boolean } => {
+    const matched = rules.filter(rule => matchesRule(rule.conditions, { region })).map(rule => (rule.target ?? {}) as Row);
+    const offset = matched.find(target => Number.isInteger(target.utcOffsetMinutes))?.utcOffsetMinutes;
+    return {
+      holidays: matched.flatMap(target => days(target.holidays)),
+      workdays: matched.flatMap(target => days(target.workdays)),
+      utcOffsetMinutes: typeof offset === 'number' ? offset : DEFAULT_CALENDAR.utcOffsetMinutes,
+      configured: matched.length > 0,
+    };
+  };
+}
+
+export const WAITING: LeadStatus[] = ['pending_triage', 'pending_dispatch', 'assigned'];
+
+export function isOverdue(lead: Pick<Lead, 'status' | 'statusChangedAt'>, now: Date, calendar: WorkCalendar) {
+  return WAITING.includes(lead.status) &&
+    workingHoursBetween(new Date(lead.statusChangedAt), now, calendar) > OVERDUE_WORK_HOURS;
+}
+
+export function publicLead(lead: Lead, full = false) {
+  return { ...lead, phone: full ? lead.phone : maskPhone(lead.phone) };
+}
