@@ -144,18 +144,6 @@
 }
 .sw-rd-root .sw-table-toolbar-summary, .sw-rd-root .plm-pagination-controls { flex-wrap: wrap; }
 .sw-rd-root .sw-table-toolbar-pagination { max-width: 100%; }
-.sw-rd-root .sw-tabs[data-variant="pill"] { background: var(--muted); border-radius: var(--radius); }
-.sw-rd-root .sw-tabs[data-variant="pill"] > [role="tab"] { gap: .375rem; color: var(--muted-foreground); }
-.sw-rd-root .sw-tabs[data-variant="pill"] > [aria-selected="true"] {
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow: var(--shadow-card);
-}
-.sw-rd-root :is(.border-border, .cs-sheet-panel, .sw-data-card) .sw-table-frame { border: 0; border-radius: 0; }
-.sw-rd-root .border-border .sw-table-frame table { min-width: 52rem; background: var(--card); color: var(--foreground); }
-.sw-rd-root .border-border .sw-table-frame th { background: var(--muted); color: var(--muted-foreground); }
-.sw-rd-root .border-border .sw-table-frame tbody tr { border-top: 1px solid var(--border); }
-.sw-rd-root .border-border .sw-table-frame tr:is(:hover, [data-selected="true"]) { background: var(--accent); }
 .sw-rd-root :is(.rd-project-list, [data-ipd-ops-table="issues"]) tbody tr:has(button) { cursor: pointer; }
 .sw-rd-root .rd-row-link {
   padding: 0;
@@ -185,13 +173,9 @@
 .sw-rd-root .border-border .sw-table-frame small { display: block; color: var(--muted-foreground); }
 
 .sw-rd-root .ops-main > .sw-page-shell {
-  width: 100%;
   min-width: 0;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0;
-  gap: 0;
-  background: var(--background);
 }
 .sw-rd-root .rd-inline-actions {
   display: inline-flex;
@@ -203,9 +187,6 @@
 .sw-rd-root [data-ipd-ops-table="tasks"] th:nth-child(2) { width: 36%; }
 .sw-rd-root [data-insights-panel] tr[data-insight-row] { cursor: pointer; }
 .sw-rd-root [data-insights-panel] th:nth-child(5) { width: 32%; }
-.sw-rd-root [data-product-reconciliation] .sw-stat-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
-}
 .sw-rd-root [data-product-reconciliation] [data-slot="alert"] button { white-space: normal; height: auto; }
 .sw-rd-root [data-gtm-panel="gtm-launch"] .sw-table-toolbar { margin-top: .75rem; }
 
