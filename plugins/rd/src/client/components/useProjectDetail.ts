@@ -27,6 +27,7 @@ import {
   mapNodeToDetailStageKey,
   resolveCurrentStageIndex,
   resolveProjectDetailTab,
+  resolveProjectDetailTabGroup,
   type ProjectDetailStageKey,
   type ProjectDetailTabKey,
   type ResolvedProjectProductLink,
@@ -69,6 +70,7 @@ export function useProjectDetail({
   onBack,
   onSwitchProject,
   onNavigateToPlm,
+  onTabChange,
   onDataChanged,
   onToast,
 }: ProjectDetailPageProps) {
@@ -137,13 +139,21 @@ export function useProjectDetail({
   }, [initialNodeKey, workflowNodes, templateKey, detailStages, currentStageIndex]);
 
   const [selectedStageKey, setSelectedStageKey] = useState<ProjectDetailStageKey>(resolveInitialStageKey);
-  const [activeTab, setActiveTab] = useState<ProjectDetailTabKey>(() => {
+  const [activeTab, setActiveTabState] = useState<ProjectDetailTabKey>(() => {
     if (initialTab) return resolveProjectDetailTab(initialTab, 'overview');
     const urlTab = readTabQueryFromWindow();
     if (urlTab) return resolveProjectDetailTab(urlTab, 'overview');
     if (initialAi || initialNodeKey) return 'reviews';
     return 'overview';
   });
+  const setActiveTab = useCallback(
+    (nextTab: ProjectDetailTabKey) => {
+      setActiveTabState(nextTab);
+      onTabChange?.(nextTab);
+    },
+    [onTabChange],
+  );
+  const activeTabGroup = useMemo(() => resolveProjectDetailTabGroup(activeTab), [activeTab]);
   const [showAiPrereview, setShowAiPrereview] = useState<boolean>(initialAi);
   const [linkedProducts, setLinkedProducts] = useState<ResolvedProjectProductLink[]>(
     () => cachedLinksBundle?.links ?? [],
@@ -176,6 +186,12 @@ export function useProjectDetail({
   useEffect(() => {
     setSelectedStageKey(resolveInitialStageKey());
   }, [projectId, resolveInitialStageKey]);
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTabState(resolveProjectDetailTab(initialTab, 'overview'));
+    }
+  }, [initialTab]);
 
   // A late template response can change the stage mapping while a node is already open.
   useEffect(() => {
@@ -297,7 +313,7 @@ export function useProjectDetail({
   }, [project, ipdDetail, checklist.gateNodeKey]);
 
   const tabGlide = useHorizontalGlide(
-    `${projectId}:${activeTab}`,
+    `${projectId}:${activeTabGroup.key}`,
     '.rd-pd-tab-btn[aria-selected="true"]',
   );
 
@@ -405,7 +421,7 @@ export function useProjectDetail({
   return {
     project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer, editDrawerOpen,
     setEditDrawerOpen, templateKey, detailStages, isSixStage, currentStageIndex, activeStageMeta,
-    setSelectedStageKey, activeTab, setActiveTab,
+    setSelectedStageKey, activeTab, activeTabGroup, setActiveTab,
     ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey, sheetOpen, setSheetOpen,
     setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt, setFeishuError,
     loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail, projectId, snapshot, apiClient,

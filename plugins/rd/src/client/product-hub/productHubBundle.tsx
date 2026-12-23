@@ -5,9 +5,13 @@ export {
   type ProductsDirectoryViewProps,
 } from './ProductsDirectoryView';
 export {
+  PRODUCT_DETAIL_TAB_GROUPS,
   PRODUCT_DETAIL_TABS,
   ProductDetailPage,
+  resolveProductDetailTabGroup,
   type ProductDetailPageProps,
+  type ProductDetailTabGroupKey,
+  type ProductDetailTabGroupMeta,
   type ProductDetailTabKey,
 } from './ProductDetailPage';
 export {

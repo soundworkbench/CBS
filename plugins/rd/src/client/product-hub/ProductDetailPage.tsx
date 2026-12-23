@@ -103,6 +103,28 @@ export const PRODUCT_DETAIL_TABS = [
 
 export type ProductDetailTabKey = (typeof PRODUCT_DETAIL_TABS)[number]['key'];
 
+export interface ProductDetailTabGroupMeta {
+  readonly key: 'overview' | 'planning' | 'engineering' | 'growth';
+  readonly label: string;
+  readonly tabs: readonly ProductDetailTabKey[];
+}
+
+export const PRODUCT_DETAIL_TAB_GROUPS: readonly ProductDetailTabGroupMeta[] = [
+  { key: 'overview', label: '概览', tabs: ['overview'] },
+  { key: 'planning', label: '规划', tabs: ['business-case', 'requirements', 'projects'] },
+  { key: 'engineering', label: '工程', tabs: ['versions', 'bom', 'changes', 'quality'] },
+  { key: 'growth', label: '经营', tabs: ['growth'] },
+] as const;
+
+export type ProductDetailTabGroupKey = ProductDetailTabGroupMeta['key'];
+
+export function resolveProductDetailTabGroup(tab: ProductDetailTabKey): ProductDetailTabGroupMeta {
+  return (
+    PRODUCT_DETAIL_TAB_GROUPS.find((g) => g.tabs.includes(tab)) ??
+    PRODUCT_DETAIL_TAB_GROUPS[0]!
+  );
+}
+
 export interface ProductDetailPageProps {
   productId: string;
   apiClient?: APIClientLike | null;
@@ -1140,6 +1162,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       ? product.tags
       : [];
 
+  const activeGroup = resolveProductDetailTabGroup(activeTab);
+
   return (
     <section
       className="rd-ph rd-ph-detail"
@@ -1228,24 +1252,27 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </div>
       </div>
 
-      {/* 9-Tab Bar (Overview + 8 Dimensions) */}
+      {/* 4-Group Top-Level Tab Bar */}
       <div className="rd-ph-tabs-bar" role="tablist" aria-label="产品详情维度页签">
-        {PRODUCT_DETAIL_TABS.map((tab) => {
-          const selected = activeTab === tab.key;
+        {PRODUCT_DETAIL_TAB_GROUPS.map((group) => {
+          const selected = activeGroup.key === group.key;
+          const singleTabKey = group.tabs.length === 1 ? group.tabs[0] : undefined;
           return (
             <button
-              key={tab.key}
+              key={group.key}
               type="button"
               role="tab"
               aria-selected={selected}
-              data-product-tab={tab.key}
+              data-product-tab-group={group.key}
+              {...(singleTabKey ? { 'data-product-tab': singleTabKey } : {})}
               className="rd-ph-tab-btn"
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => {
+                if (activeGroup.key !== group.key) {
+                  setActiveTab(group.tabs[0]!);
+                }
+              }}
             >
-              <span>{tab.label}</span>
-              {tab.key === 'business-case' && !canViewBusinessFinancials && (
-                <Lock size={12} aria-hidden="true" />
-              )}
+              <span>{group.label}</span>
             </button>
           );
         })}
@@ -1257,7 +1284,37 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         role="tabpanel"
         aria-label={PRODUCT_DETAIL_TABS.find((t) => t.key === activeTab)?.label}
         data-active-product-tab={activeTab}
+        data-active-product-group={activeGroup.key}
       >
+        {activeGroup.tabs.length > 1 && (
+          <nav
+            className="rd-ph-subnav"
+            aria-label={`${activeGroup.label}子视图`}
+            data-product-subnav={activeGroup.key}
+          >
+            {activeGroup.tabs.map((tabKey) => {
+              const meta = PRODUCT_DETAIL_TABS.find((t) => t.key === tabKey);
+              const selected = activeTab === tabKey;
+              return (
+                <button
+                  key={tabKey}
+                  type="button"
+                  className="rd-ph-subnav-btn"
+                  aria-current={selected ? 'page' : undefined}
+                  data-active={selected ? 'true' : 'false'}
+                  data-product-subtab={tabKey}
+                  data-product-tab={tabKey}
+                  onClick={() => setActiveTab(tabKey)}
+                >
+                  <span>{meta?.label ?? tabKey}</span>
+                  {tabKey === 'business-case' && !canViewBusinessFinancials && (
+                    <Lock size={12} aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        )}
         {/* 1. Overview */}
         {activeTab === 'overview' && (
           <>

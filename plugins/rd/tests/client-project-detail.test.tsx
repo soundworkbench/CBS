@@ -13,7 +13,7 @@ import { injectAllWorkbenchApiClients } from '../src/client/api/injectAllApiClie
 import { matchBomSummary } from '../src/client/plm/PlmCrossLinkCard';
 import { reviewNodeCommentId } from '../src/shared/collab-ops/reviewNode';
 import { buildStageChecklist, buildStageSteps, mapDetailNodeStage, resolveCurrentStageIndex,
-  resolveProjectDetailTab, PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS } from '../src/client/components/projectDetailModel';
+  resolveProjectDetailTab, PROJECT_DETAIL_STAGES, PROJECT_DETAIL_TABS, PROJECT_DETAIL_TAB_GROUPS } from '../src/client/components/projectDetailModel';
 import { setIpdApiClient } from '../src/client/ipd/ipdEngineApi';
 import { setIpdOpsApiClient } from '../src/client/ipd-ops/ipdOpsApi';
 import type { RdProject, RdSnapshotResponse, WorkflowNode } from '../src/shared/types';
@@ -81,7 +81,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
 
   it('switches gate-specific evaluation and never fabricates an empty pilot checklist', async () => {
     const { api, click, container } = renderProject({ multiGate: true });
-    click('[data-project-tab="reviews"]');
+    click('[data-project-tab-group="quality"]');
+    click('[data-project-subtab="reviews"]');
     await screen.findByText('第二关口核验');
     click('[data-review-gate="n_tr4_gate"]');
     expect(screen.queryByText('第二关口核验')).toBeNull();
@@ -232,7 +233,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(matchBomSummary(links, { productName: nativeProject.n, feishuProjId: 'missing' })).toBeNull();
     const { click, api } = renderProject();
     await screen.findByText('DEMO-PART');
-    click('[data-project-tab="reviews"]');
+    click('[data-project-tab-group="quality"]');
+    click('[data-project-subtab="reviews"]');
     await screen.findByText('基线通过');
     expect(api.request.mock.calls.find(([c]) => c.url.includes('trReadiness'))?.[0].params)
       .toMatchObject({ projectId: nativeProject.id, material: 'DEMO-PART', stage: 'develop', nodeKey: 'n_tr4_gate' });
@@ -297,16 +299,17 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     for (const tab of PROJECT_DETAIL_TABS) {
       expect(tab.label.length).toBeLessThanOrEqual(5);
     }
+    expect(PROJECT_DETAIL_TAB_GROUPS).toHaveLength(4);
+    for (const group of PROJECT_DETAIL_TAB_GROUPS) {
+      expect(group.label.length).toBeLessThanOrEqual(5);
+    }
     expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
       '概览',
-      '需求',
-      '任务',
-      '风险',
-      '问题',
-      '评审',
-      '工时',
-      'BOM',
+      '执行',
+      '质量',
+      '工程',
     ]);
+    expect(container.querySelector('[data-project-subnav]')).toBeNull();
 
     // Default overview tab renders explicit 未显式关联产品 badge when no rd_product_project_links exist
     expect(container.querySelector('[data-project-subview="overview"]')).toBeTruthy();
@@ -322,8 +325,10 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
       expect(container.querySelector('[data-kpi="total-hours"] .rd-pd-kpi-value')?.textContent).toBe('14.5 h');
     });
 
-    // Switch to reviews tab for checklist, TrGatePanel, PlmTrReadinessCard & Feishu dry_run
-    fireEvent.click(container.querySelector('[data-project-tab="reviews"]')!);
+    // Switch to quality group -> reviews sub-tab for checklist, TrGatePanel, PlmTrReadinessCard & Feishu dry_run
+    fireEvent.click(container.querySelector('[data-project-tab-group="quality"]')!);
+    expect(container.querySelector('[data-project-subnav="quality"]')).toBeTruthy();
+    fireEvent.click(container.querySelector('[data-project-subtab="reviews"]')!);
 
     // Left sequential flow: merged semantic groups without '步骤 N · ', <=12 nodes expanded by default, single-node unwrapped
     expect(container.querySelector('.rd-pd-flow-head')).toBeNull();
@@ -412,7 +417,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
         />
       </div>,
     );
-    expect(first.container.querySelector('[data-project-tab="tasks"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(first.container.querySelector('[data-project-tab-group="execution"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(first.container.querySelector('[data-project-subtab="tasks"]')?.getAttribute('data-active')).toBe('true');
     expect(first.container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
     first.unmount();
 
@@ -431,8 +437,63 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
         />
       </div>,
     );
-    expect(second.container.querySelector('[data-project-tab="reviews"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(second.container.querySelector('[data-project-tab-group="quality"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(second.container.querySelector('[data-project-subtab="reviews"]')?.getAttribute('data-active')).toBe('true');
     expect(second.container.querySelector('[data-project-subview="reviews"]')).toBeTruthy();
+  });
+
+  it('deep-links initialTab="tasks" and initialTab="reviews" directly into their sub-panels and fires onTabChange on sub-tab switch', async () => {
+    const apiClient = makeMockApiClient(vi.fn());
+    injectAllWorkbenchApiClients(apiClient as any);
+    setIpdApiClient(apiClient as any);
+    setIpdOpsApiClient(apiClient as any);
+    const onTabChange = vi.fn();
+
+    const first = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={nativeProject.id}
+          initialTab="tasks"
+          snapshot={snapshot}
+          apiClient={apiClient as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+          onTabChange={onTabChange}
+        />
+      </div>,
+    );
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual(['概览', '执行', '质量', '工程']);
+    expect(first.container.querySelector('[data-project-tab-group="execution"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(first.container.querySelector('[data-project-subtab="tasks"]')?.getAttribute('data-active')).toBe('true');
+    expect(first.container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
+    fireEvent.click(first.container.querySelector('[data-project-subtab="timesheet"]')!);
+    expect(onTabChange).toHaveBeenCalledWith('timesheet');
+    first.unmount();
+
+    const second = render(
+      <div className="sw-workbench-root sw-rd-root">
+        <ProjectDetailPage
+          projectId={nativeProject.id}
+          initialTab="reviews"
+          snapshot={snapshot}
+          apiClient={apiClient as any}
+          currentUser={{ id: '101', isAdmin: true }}
+          canWrite
+          onBack={vi.fn()}
+          onSwitchProject={vi.fn()}
+          onNavigateToPlm={vi.fn()}
+          onTabChange={onTabChange}
+        />
+      </div>,
+    );
+    expect(second.container.querySelector('[data-project-tab-group="quality"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(second.container.querySelector('[data-project-subtab="reviews"]')?.getAttribute('data-active')).toBe('true');
+    expect(second.container.querySelector('[data-project-subview="reviews"]')).toBeTruthy();
+    fireEvent.click(second.container.querySelector('[data-project-subtab="issues"]')!);
+    expect(onTabChange).toHaveBeenCalledWith('issues');
   });
 
   it('allows project metadata & WBS task editing on Feishu-synced projects (source === meegle) while keeping workflow/requirements/risks/issues/bom read-only', async () => {
@@ -441,7 +502,8 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(container.querySelector('[data-project-edit="true"]')).toBeTruthy();
     expect(container.querySelector('[data-project-create-task="true"]')).toBeTruthy();
 
-    click('[data-project-tab="reviews"]');
+    click('[data-project-tab-group="quality"]');
+    click('[data-project-subtab="reviews"]');
     expect(container.querySelector('[data-checklist-readonly="true"]')).toBeNull();
     expect(container.querySelector('[data-launch-feishu-review="true"]')).toBeNull();
 
@@ -458,16 +520,18 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(params?.projectId).toBe(meegleProject.id);
     expect(params?.material).toBeFalsy();
 
-    click('[data-project-tab="requirements"]');
+    click('[data-project-tab-group="execution"]');
     expect(container.querySelector('[data-project-subview="requirements"]')).toBeTruthy();
-    click('[data-project-tab="risks"]');
+    click('[data-project-tab-group="quality"]');
     expect(container.querySelector('[data-project-subview="risks"]')).toBeTruthy();
 
-    click('[data-project-tab="tasks"]');
+    click('[data-project-tab-group="execution"]');
+    click('[data-project-subtab="tasks"]');
     await screen.findByRole('searchbox', { name: '搜索任务' }, { timeout: 5000 });
     expect(container.querySelector('[data-project-subview="tasks"]')).toBeTruthy();
 
-    click('[data-project-tab="issues"]');
+    click('[data-project-tab-group="quality"]');
+    click('[data-project-subtab="issues"]');
     await screen.findByRole('searchbox', { name: '搜索问题' });
     await screen.findByText('项目缺陷样例');
     expect(container.querySelector('[data-issue-select]')).toBeNull();
@@ -479,11 +543,12 @@ describe('ProjectDetailPage standalone route, review checklist, readonly guard, 
     expect(issueDrawer.querySelector<HTMLButtonElement>('[data-action="escalate-ecr"]')?.disabled).toBe(true);
     click('[data-ipd-ops-drawer="issue-detail"] [aria-label="关闭抽屉"]');
 
-    click('[data-project-tab="bom"]');
+    click('[data-project-tab-group="engineering"]');
     expect(await screen.findByText('未显式关联产品与目标版本', {}, { timeout: 5000 })).toBeTruthy();
     await waitFor(() => expect(container.querySelector('[data-bom-meegle-readonly="true"]')).toBeTruthy());
 
-    click('[data-project-tab="timesheet"]');
+    click('[data-project-tab-group="execution"]');
+    click('[data-project-subtab="timesheet"]');
     await screen.findByRole('tab', { name: '日常填报' });
     await waitFor(() => expect(container.querySelector('[data-timesheet-row]')).toBeTruthy());
     expect(screen.queryByText('产能与基线')).toBeNull();

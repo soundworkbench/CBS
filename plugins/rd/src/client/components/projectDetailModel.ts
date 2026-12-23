@@ -75,6 +75,28 @@ export const PROJECT_DETAIL_TABS: ReadonlyArray<{ key: ProjectDetailTabKey; labe
   { key: 'bom', label: 'BOM' },
 ] as const;
 
+export interface ProjectDetailTabGroupMeta {
+  readonly key: 'overview' | 'execution' | 'quality' | 'engineering';
+  readonly label: string;
+  readonly tabs: readonly ProjectDetailTabKey[];
+}
+
+export const PROJECT_DETAIL_TAB_GROUPS: readonly ProjectDetailTabGroupMeta[] = [
+  { key: 'overview', label: '概览', tabs: ['overview'] },
+  { key: 'execution', label: '执行', tabs: ['requirements', 'tasks', 'timesheet'] },
+  { key: 'quality', label: '质量', tabs: ['risks', 'issues', 'reviews'] },
+  { key: 'engineering', label: '工程', tabs: ['bom'] },
+] as const;
+
+export type ProjectDetailTabGroupKey = ProjectDetailTabGroupMeta['key'];
+
+export function resolveProjectDetailTabGroup(tab: ProjectDetailTabKey): ProjectDetailTabGroupMeta {
+  return (
+    PROJECT_DETAIL_TAB_GROUPS.find((g) => g.tabs.includes(tab)) ??
+    PROJECT_DETAIL_TAB_GROUPS[0]!
+  );
+}
+
 export const PRODUCT_LINK_ROLE_LABELS: Readonly<Record<string, string>> = {
   primary_delivery: '主交付项目',
   version_iteration: '版本迭代',

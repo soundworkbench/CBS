@@ -9,6 +9,7 @@ import {
   PlanBusinessCaseView,
   PlanPortfolioView,
   PlanRoadmapView,
+  PRODUCT_DETAIL_TAB_GROUPS,
   PRODUCT_DETAIL_TABS,
   ProductDetailPage,
   ProductsDirectoryView,
@@ -912,7 +913,7 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       expect(screen.getByText('工业声学监测仪 Pro')).toBeTruthy();
     });
 
-    // Verify exact 9 tabs
+    // Verify 9 raw tabs preserved for deep-link compatibility & 4 top-level tab groups (all <= 5 chars)
     expect(PRODUCT_DETAIL_TABS.map((t) => t.label)).toEqual([
       '概览',
       '商业论证',
@@ -924,13 +925,27 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       '质量',
       '增长',
     ]);
+    expect(PRODUCT_DETAIL_TAB_GROUPS).toHaveLength(4);
+    for (const group of PRODUCT_DETAIL_TAB_GROUPS) {
+      expect(group.label.length).toBeLessThanOrEqual(5);
+    }
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
+      '概览',
+      '规划',
+      '工程',
+      '经营',
+    ]);
+    // Single-tab group (overview) renders no secondary subnav
+    expect(document.querySelector('[data-product-subnav]')).toBeNull();
 
     // Overview omits financial data gap rows for engineers
     expect(screen.getByText('产品-研发项目显式绑定覆盖率')).toBeTruthy();
     expect(screen.queryByText('单品净营收（SKU 级）')).toBeNull();
 
-    // 2. Business Case tab -> strictly locked, ZERO financial API calls fired!
-    fireEvent.click(screen.getByRole('tab', { name: '商业论证' }));
+    // 2. Planning group -> defaults to Business Case, strictly locked, ZERO financial API calls fired!
+    fireEvent.click(screen.getByRole('tab', { name: '规划' }));
+    expect(document.querySelector('[data-product-subnav="planning"]')).toBeTruthy();
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
     await waitFor(() => {
       expect(screen.getByText('仅经营/规划/管理角色可见')).toBeTruthy();
     });
@@ -940,14 +955,14 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       ),
     ).toBe(false);
 
-    // 3. Requirements tab
-    fireEvent.click(screen.getByRole('tab', { name: '需求' }));
+    // 3. Requirements sub-tab inside Planning
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="requirements"]')!);
     await waitFor(() => {
       expect(screen.getByText('支持高低温防爆外壳 IP67 密封')).toBeTruthy();
     });
 
-    // 4. Projects tab -> explicit N:M jump, bind drawer & unbind
-    fireEvent.click(screen.getByRole('tab', { name: '项目' }));
+    // 4. Projects sub-tab inside Planning -> explicit N:M jump, bind drawer & unbind
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="projects"]')!);
     await waitFor(() => {
       expect(screen.getByText('监测仪 Pro V2.0 研发项目')).toBeTruthy();
     });
@@ -989,8 +1004,9 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       );
     });
 
-    // 5. Versions tab -> add version modal
-    fireEvent.click(screen.getByRole('tab', { name: '版本' }));
+    // 5. Engineering group -> defaults to Versions sub-tab -> add version modal
+    fireEvent.click(screen.getByRole('tab', { name: '工程' }));
+    expect(document.querySelector('[data-product-subnav="engineering"]')).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByText(/BOM-10010010-V1/)).toBeTruthy();
       expect(screen.getByText('BL-2026-V1')).toBeTruthy();
@@ -1010,8 +1026,8 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       );
     });
 
-    // 6. BOM tab -> read-only BOM + linked docs + Ex-proof badge
-    fireEvent.click(screen.getByRole('tab', { name: 'BOM' }));
+    // 6. BOM sub-tab inside Engineering -> read-only BOM + linked docs + Ex-proof badge
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="bom"]')!);
     await waitFor(() => {
       expect(screen.getByText('防爆隔爆声学传感模组')).toBeTruthy();
       expect(screen.getByText('防爆禁替锁')).toBeTruthy();
@@ -1019,23 +1035,24 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       expect(screen.getByText(/1 份图档/)).toBeTruthy();
     });
 
-    // 7. Changes tab -> ECR & ECN
-    fireEvent.click(screen.getByRole('tab', { name: '变更' }));
+    // 7. Changes sub-tab inside Engineering -> ECR & ECN
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="changes"]')!);
     await waitFor(() => {
       expect(screen.getByText('PRD-FORMAL-01 壳体工艺优化')).toBeTruthy();
       expect(screen.getByText('10010010 固件基线切换')).toBeTruthy();
     });
 
-    // 8. Quality tab -> quality issues, project defects, compliance certs, EOL
-    fireEvent.click(screen.getByRole('tab', { name: '质量' }));
+    // 8. Quality sub-tab inside Engineering -> quality issues, project defects, compliance certs, EOL
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="quality"]')!);
     await waitFor(() => {
       expect(screen.getByText('低温冷启动偶发噪声偏高')).toBeTruthy();
       expect(screen.getByText('外壳按键回弹手感偏差')).toBeTruthy();
       expect(screen.getByText('CNEX-2026-8801')).toBeTruthy();
     });
 
-    // 9. Growth tab -> one-click product-scoped deep link (without requesting financials)
-    fireEvent.click(screen.getByRole('tab', { name: '增长' }));
+    // 9. Growth group (经营) -> single-tab group, no subnav, one-click product-scoped deep link (without requesting financials)
+    fireEvent.click(screen.getByRole('tab', { name: '经营' }));
+    expect(document.querySelector('[data-product-subnav]')).toBeNull();
     await waitFor(() => {
       expect(
         document.querySelector('[data-navigate-growth-deep-link="true"]'),
@@ -1076,6 +1093,36 @@ describe('Track 2C Product Hub: 9-Tab ProductDetailPage & Explicit N:M Governanc
       expect(screen.getByText('上市 90 天实绩复盘摘要')).toBeTruthy();
       expect(screen.getAllByText('未接入').length).toBeGreaterThanOrEqual(2);
     });
+    expect(document.querySelector('[data-product-tab-group="planning"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('[data-product-subtab="business-case"]')?.getAttribute('data-active')).toBe('true');
+  });
+
+  it('deep-links initialTab="bom" directly into Engineering group and BOM sub-panel with strictly 4 top-level tabs', async () => {
+    const request = createMockRequest();
+    mockHost.client = { request };
+
+    renderWithRole(
+      'rd_pmo',
+      <ProductDetailPage
+        productId="10"
+        initialTab="bom"
+        apiClient={mockHost.client as any}
+        onBack={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('防爆隔爆声学传感模组')).toBeTruthy();
+    });
+    expect(screen.getAllByRole('tab').map((el) => el.textContent)).toEqual([
+      '概览',
+      '规划',
+      '工程',
+      '经营',
+    ]);
+    expect(document.querySelector('[data-product-tab-group="engineering"]')?.getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('[data-product-subtab="bom"]')?.getAttribute('data-active')).toBe('true');
+    expect(document.querySelector('[data-active-product-tab="bom"]')).toBeTruthy();
   });
 });
 
@@ -1378,8 +1425,9 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
     });
     expect(screen.queryByText('共 0 条需求')).toBeNull();
 
-    // 2. Changes tab: ECR 403 -> "无权查看" (no "0 条"), while ECN stays intact with "1 条"
-    fireEvent.click(screen.getByRole('tab', { name: '变更' }));
+    // 2. Changes tab (under Engineering group): ECR 403 -> "无权查看" (no "0 条"), while ECN stays intact with "1 条"
+    fireEvent.click(screen.getByRole('tab', { name: '工程' }));
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="changes"]')!);
     await waitFor(() => {
       expect(document.querySelector('[data-source-state="plm-ecrs:forbidden"]')).toBeTruthy();
       expect(screen.getByText('PRD-FORMAL-01 固件切换')).toBeTruthy();
@@ -1387,8 +1435,8 @@ describe('FE-P0-1: ProductDetailPage explicit source states (no false 无锁/无
     });
     expect(screen.queryByText('0 条')).toBeNull();
 
-    // 3. Quality tab: quality issues fails (retryable), certs 403 ("无权查看"), project issues succeeds ("校准漂移问题")
-    fireEvent.click(screen.getByRole('tab', { name: '质量' }));
+    // 3. Quality tab (under Engineering group): quality issues fails (retryable), certs 403 ("无权查看"), project issues succeeds ("校准漂移问题")
+    fireEvent.click(document.querySelector<HTMLButtonElement>('[data-product-subtab="quality"]')!);
     await waitFor(() => {
       expect(document.querySelector('[data-source-state="plm-quality-issues:error"]')).toBeTruthy();
       expect(document.querySelector('[data-source-state="plm-certs:forbidden"]')).toBeTruthy();

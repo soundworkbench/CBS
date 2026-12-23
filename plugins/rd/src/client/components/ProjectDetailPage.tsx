@@ -4,7 +4,7 @@ import projectPanelCss from '../styles/project-detail.css?raw';
 import type { RdSnapshotResponse } from '../../shared/types';
 import { AtSign, Calendar, Check, ChevronLeft, Layers, Pencil, Plus, RefreshCw, ShieldCheck, Star } from 'lucide-react';
 import { invalidateSwr, pages } from '../api/routeCache';
-import { PROJECT_DETAIL_TABS, detailStageSummaries, type ProjectDetailTabAlias } from './projectDetailModel';
+import { PROJECT_DETAIL_TAB_GROUPS, detailStageSummaries, type ProjectDetailTabAlias, type ProjectDetailTabKey } from './projectDetailModel';
 import { useProjectDetail } from './useProjectDetail';
 import { preloadProjectDetailPanelTab, ProjectDetailPanel } from './ProjectDetailPanel';
 import { ProjectEditDrawer } from './ProjectEditDrawer';
@@ -29,6 +29,7 @@ export interface ProjectDetailPageProps {
   onBack: () => void;
   onSwitchProject: (nextProjectId: string) => void;
   onNavigateToPlm: (target: { productId?: string; tab?: PlmTabKey | string; subTab?: string }) => void;
+  onTabChange?: (tab: ProjectDetailTabKey) => void;
   onDataChanged?: () => void | Promise<void>;
   onToast?: (msg: string) => void;
 }
@@ -67,7 +68,7 @@ function ProjectDetail(props: ProjectDetailPageProps) {
   const {
     project, roadmapItem, workflowNodes, isNative, canEditProject, canEditNodes, isReadOnly, viewer,
     editDrawerOpen, setEditDrawerOpen, detailStages, currentStageIndex, activeStageMeta, setSelectedStageKey,
-    activeTab, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey,
+    activeTabGroup, setActiveTab, ipdDetail, criticalOpenCount, totalHours, hoursScope, setGateKey,
     sheetOpen, setSheetOpen, setCreateRequest, togglingId, sendingFeishu, setFeishuReceipt,
     setFeishuError, loadProjectDetailData, tabGlide, selectedNode, selectedNodeDetail,
     projectId, snapshot, apiClient, onBack, onSwitchProject, onDataChanged, onToast,
@@ -303,26 +304,34 @@ function ProjectDetail(props: ProjectDetailPageProps) {
         </div>
       </div>
 
-      {/* 8 Project-Specific Tabs with Sliding Indicator */}
+      {/* 4 Project-Specific Tab Groups with Sliding Indicator */}
       <div
         className="rd-pd-tabs-bar"
         role="tablist"
         aria-label="研发项目详情页签"
         ref={tabGlide.containerRef}
       >
-        {PROJECT_DETAIL_TABS.map((tab) => {
-          const selected = activeTab === tab.key;
+        {PROJECT_DETAIL_TAB_GROUPS.map((group) => {
+          const selected = activeTabGroup.key === group.key;
+          const singleTabKey = group.tabs.length === 1 ? group.tabs[0] : undefined;
           return (
             <button
-              key={tab.key}
+              key={group.key}
               type="button"
               role="tab"
               aria-selected={selected}
-              data-project-tab={tab.key}
+              data-project-tab-group={group.key}
+              {...(singleTabKey ? { 'data-project-tab': singleTabKey } : {})}
               className="rd-pd-tab-btn"
-              onClick={() => { setActiveTab(tab.key); if (tab.key !== 'tasks') setCreateRequest(0); }}
+              onClick={() => {
+                if (activeTabGroup.key !== group.key) {
+                  const nextTab = group.tabs[0]!;
+                  setActiveTab(nextTab);
+                  if (nextTab !== 'tasks') setCreateRequest(0);
+                }
+              }}
             >
-              {tab.label}
+              {group.label}
             </button>
           );
         })}
