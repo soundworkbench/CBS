@@ -69,7 +69,7 @@ async function setup() {
 }
 
 describe('IPD 节点 MCP', () => {
-  it('allows personal keys to submit deliverables while keeping agent-only review/event tools blocked', async () => {
+  it('limits personal keys to drafts even with governance roles', async () => {
     const { call, rows } = await setup();
     for (const role of ['rd_member', 'rd_pmo', 'admin', 'root']) {
       const visible = listVisibleMcpToolsForContext(actor([role])).map(t => t.name);
@@ -77,35 +77,18 @@ describe('IPD 节点 MCP', () => {
         expect(visible).not.toContain(name);
         await expect(call(name, {}, [role])).rejects.toMatchObject({ status: 403 });
       }
+      for (const status of ['pending', 'submitted', 'verified', 'blocked']) {
+        await expect(call('ipd_deliverable_upsert', { ...draft, status }, [role])).rejects.toMatchObject({ status: 403 });
+      }
     }
+    expect(rows('rd_node_deliverables')).toHaveLength(0);
     const name = 'ipd_deliverable_upsert';
-    // Personal key can directly create and submit a deliverable, emitting deliverable_submitted
-    const submitted = await call(name, { ...draft, status: 'submitted' }, ['rd_member']);
-    expect(submitted).toMatchObject({ status: 'submitted', lock_version: 1 });
-    expect(rows('rd_ipd_agent_events')).toHaveLength(1);
-    expect(rows('rd_ipd_agent_events')[0]).toMatchObject({
-      project_id: 'A',
-      node_key: 'start',
-      event_type: 'deliverable_submitted',
-      payload_json: { deliverable_id: submitted.deliverable_id, deliverable_name: draft.deliverable_name, lock_version: 1 },
-    });
-    // Personal key can update an already-submitted deliverable with valid lock_version
-    const revised = await call(name, {
-      ...node,
-      deliverable_id: submitted.deliverable_id,
-      lock_version: 1,
-      content_markdown: '修订终稿',
-      status: 'submitted',
-    }, ['rd_member']);
-    expect(revised).toMatchObject({ status: 'submitted', lock_version: 2, content_markdown: '修订终稿' });
-    expect(rows('rd_ipd_agent_events')).toHaveLength(2);
-    // Stale lock_version still rejected with 409
-    await expect(call(name, {
-      ...node,
-      deliverable_id: submitted.deliverable_id,
-      lock_version: 1,
-      content_markdown: '旧版本覆盖',
-    }, ['rd_member'])).rejects.toMatchObject({ status: 409, code: 'VERSION_CONFLICT' });
+    const first = await call(name, { ...node, deliverable_name: draft.deliverable_name });
+    expect(first.status).toBe('draft');
+    await call(name, { ...draft, lock_version: 1, status: 'submitted' }, agent);
+    await expect(call(name, { ...node, deliverable_id: first.deliverable_id, lock_version: 2, content_markdown: '新稿' }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(rows('rd_node_deliverables')[0].status).toBe('submitted');
   });
 
   it('requires the latest human approvals for all preceding stages and for each finalized slot', async () => {
