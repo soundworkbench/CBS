@@ -36,7 +36,7 @@ it('derives authority from host membership, never from asserted admin roles', as
   await expect(complaintActor(ctx, db)).rejects.toMatchObject({ status: 403 });
 });
 
-it('admits a sync-only account through host middleware for just the three complaint sync actions', async () => {
+it('admits a sync-only account through host middleware for just the six complaint sync actions', async () => {
   const use = vi.fn();
   registerReadAccess({ db: { getCollection: () => roles }, app: { resourcer: { use }, acl: { allow: vi.fn() } } } as any);
   const middleware = use.mock.calls[0][0];
@@ -45,7 +45,8 @@ it('admits a sync-only account through host middleware for just the three compla
     const ctx: any = { state: { currentUser: { id: 4 } }, action: { resourceName: 'rdWorkbench', actionName } };
     const next = vi.fn();
     await middleware(ctx, next);
-    const allowed = ['complaintInbound', 'complaintDequeue', 'complaintConfirm'].includes(actionName);
+    const allowed = ['complaintInbound', 'complaintDequeue', 'complaintConfirm',
+      'complaintGet', 'complaintRule', 'complaintScan'].includes(actionName);
     expect(next, actionName).toHaveBeenCalledTimes(allowed ? 1 : 0);
     if (!allowed) expect(ctx.status, actionName).toBe(403);
   }
@@ -119,22 +120,60 @@ it('syncs across projects with a worker lease while keeping human and machine ac
     expect((await pg.query("SELECT event FROM rd_complaint_audit WHERE actor='4' ORDER BY id")).rows)
       .toEqual([{ event: 'inbound' }, { event: 'claim' }, { event: 'confirm' }]);
 
-    const human = { complaintConfigure: config, complaintScan: {}, complaintGet: { id: 1 },
-      complaintSave: input, complaintRule: {} };
-    const machine = { complaintInbound: remote, complaintDequeue: {}, complaintConfirm: receipt };
+    expect(await call(4, 'complaintGet', { id: 1 })).toMatchObject({ issue: { id: 1 }, canEdit: false });
+    expect(await call(4, 'complaintRule')).toMatchObject({ writeback: true, version: 1 });
+    expect(await call(4, 'complaintScan')).toMatchObject({ dryRun: true, cards: [{ id: 1, ownerUserId: '2' }] });
+
+    const human = { complaintConfigure: config, complaintSave: input };
+    const machine = { complaintInbound: remote, complaintDequeue: {}, complaintConfirm: receipt,
+      complaintRule: {}, complaintScan: {} };
     for (const [name, body] of Object.entries(human)) {
       await expect(call(4, name, body), name).rejects.toMatchObject({ status: 403 });
     }
     for (const [name, body] of Object.entries(machine)) {
       for (const id of [2, 5]) await expect(call(id, name, body), name).rejects.toMatchObject({ status: 403 });
     }
-    for (const [name, body] of Object.entries({ ...human, ...machine })) {
+    for (const [name, body] of Object.entries({ ...human, ...machine, complaintGet: { id: 1 } })) {
       await expect(call(null, name, body), name).rejects.toMatchObject({ status: 401 });
     }
     for (const id of [5, 6]) {
       expect(await call(id, 'complaintGet', { id: 1 })).toMatchObject({ canEdit: false });
       await expect(call(id, 'complaintSave', input)).rejects.toMatchObject({ status: 403 });
     }
+  });
+});
+
+it('lets inbound sync default the owner to its own account only', async () => {
+  await withComplaints(async (pg, run, transaction) => {
+    const call = (id: number, name: string, body: unknown) => transaction(async db => {
+      const ctx: any = { state: { currentUser: { id } }, request: { method: 'POST', body } };
+      const scoped = id === 4 ? await viewerDatabase(ctx, db) : db;
+      await createComplaintActions(scoped, (_, err) => { throw err; }, true)[name](ctx, async () => {});
+      return ctx.body.data;
+    });
+    const remote = { ...input, ...ref, revision: 1, ownerUserId: '4' };
+    expect(await call(4, 'complaintInbound', remote)).toEqual({ id: 1, stale: false });
+    expect(await call(4, 'complaintInbound', { ...remote, revision: 2 })).toEqual({ id: 1, stale: false });
+    expect(await call(4, 'complaintGet', { id: 1 })).toMatchObject({ ownerUserId: '4', canEdit: false });
+
+    const other = { ...remote, recordId: 'case2' };
+    const rejected = [
+      { ownerUserId: '5' }, { ownerUserId: '99' }, { ownerUserId: '6' },
+      { ownerUserId: '2', collaborators: ['4'] }, { collaborators: ['4'] },
+      { collaborators: ['5'] }, { collaborators: ['99'] },
+    ];
+    for (const patch of rejected) {
+      await expect(call(4, 'complaintInbound', { ...other, ...patch }), JSON.stringify(patch))
+        .rejects.toMatchObject({ status: 400 });
+    }
+    // Another caller cannot assign the sync account, whether inbound or through a local save.
+    await expect(call(1, 'complaintInbound', other)).rejects.toMatchObject({ status: 400 });
+    for (const id of [1, 2]) {
+      await expect(call(id, 'complaintSave', { ...input, ownerUserId: '4' })).rejects.toMatchObject({ status: 400 });
+    }
+    await expect(run({ userId: '4', admin: false, writer: true, sync: true } as typeof admin,
+      c => c.save({ ...input, ownerUserId: '4' }))).rejects.toMatchObject({ status: 400 });
+    expect((await pg.query('SELECT id FROM rd_ipd_issues')).rows).toEqual([{ id: 1 }]);
   });
 });
 

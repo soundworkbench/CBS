@@ -22,7 +22,9 @@ const operations = {
   complaintScan: (c: Complaints, body: unknown) => c.scan(body),
 };
 export const complaintActions = Object.keys(operations);
-export const complaintSyncActions: readonly string[] = ['complaintInbound', 'complaintDequeue', 'complaintConfirm'];
+export const complaintSyncActions: readonly string[] = [
+  'complaintInbound', 'complaintDequeue', 'complaintConfirm', 'complaintGet', 'complaintRule', 'complaintScan',
+];
 
 export async function complaintActor(ctx: ActionContext, db: Database, allowSync = true) {
   const { userId, effectiveRoles: roles, rolesVerifiedFromDb } = await resolveTrustedAccessActor(ctx, db);

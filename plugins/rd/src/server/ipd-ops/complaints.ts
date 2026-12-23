@@ -196,7 +196,10 @@ export class Complaints {
     if (collaborators.includes(owner)) fail('协同人员不能重复包含责任人');
     for (const uid of [owner, ...collaborators]) {
       const { roles, verifiedFromDb } = await queryCanonicalDbRoles(this.db, uid);
-      if (!verifiedFromDb || !roles.some(r => (WORKBENCH_WRITE_ALLOWED_ROLES as readonly string[]).includes(r))) {
+      // Inbound sync owns complaints whose follow-up person has no workbench account; it may only name itself.
+      const syncOwner = sync === true && this.actor.sync === true && uid === owner && uid === this.actor.userId
+        && roles.includes('rd_meegle_sync');
+      if (!verifiedFromDb || !(syncOwner || roles.some(r => (WORKBENCH_WRITE_ALLOWED_ROLES as readonly string[]).includes(r)))) {
         fail('请选择有效的工作台成员 ID');
       }
     }
@@ -265,7 +268,7 @@ export class Complaints {
   }
 
   async policy(): Promise<ComplaintRule> {
-    this.requireAdmin();
+    this.requireSync();
     return this.loadPolicy();
   }
 
