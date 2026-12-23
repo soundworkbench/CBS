@@ -617,32 +617,47 @@ export class CrmLeadsService {
     const matches: DedupMatch[] = [];
     const nowMs = this.now().getTime();
 
-    // 1. Local crm_leads (scoped or global exact phone check — masked if out of scope)
+    // 1. Local crm_leads (scoped exact phone check — out-of-scope hits are strictly masked)
     if (phoneNormalized) {
+      const scope = buildLeadScopeSql(actor, 2);
       const localRes = await this.executor.query<Record<string, unknown>>(
-        `SELECT id, lead_code, company_name, owner_id, created_at, updated_at, product_line, region_code, department, team_id
+        `SELECT id, lead_code, company_name, owner_id, created_at, updated_at,
+                (${scope.clause}) AS in_scope
          FROM crm_leads
          WHERE phone_normalized = $1
          LIMIT 5`,
-        [phoneNormalized],
+        [phoneNormalized, ...scope.params],
       );
       for (const row of localRes.rows) {
         const ts = new Date(String(row.updated_at ?? row.created_at)).getTime();
         const within24h = Number.isFinite(ts) && (nowMs - ts) <= CALLBACK_MERGE_WINDOW_MS;
-        matches.push({
-          source: 'crm_leads',
-          matchType: within24h ? 'phone_exact' : 'phone_out_of_window_review',
-          leadId: String(row.id),
-          leadCode: String(row.lead_code),
-          companyName: String(row.company_name),
-          ownerId: row.owner_id == null ? undefined : String(row.owner_id),
-          lastActivityAt: toIsoString(row.updated_at ?? row.created_at) ?? undefined,
-          canCreateNew: false,
-          chatTargetOwnerId: row.owner_id == null ? undefined : String(row.owner_id),
-          reason: within24h
-            ? '本库 24 小时内已有同手机号线索，免重录并支持私聊原跟进人'
-            : '本库存在超过 24 小时同手机号线索，请人工复核且不自动合并',
-        });
+        const inScope = row.in_scope === true;
+        if (inScope) {
+          matches.push({
+            source: 'crm_leads',
+            matchType: within24h ? 'phone_exact' : 'phone_out_of_window_review',
+            leadId: String(row.id),
+            leadCode: String(row.lead_code),
+            companyName: String(row.company_name),
+            ownerId: row.owner_id == null ? undefined : String(row.owner_id),
+            lastActivityAt: toIsoString(row.updated_at ?? row.created_at) ?? undefined,
+            canCreateNew: false,
+            chatTargetOwnerId: row.owner_id == null ? undefined : String(row.owner_id),
+            reason: within24h
+              ? '本库 24 小时内已有同手机号线索，免重录并支持私聊原跟进人'
+              : '本库存在超过 24 小时同手机号线索，请人工复核且不自动合并',
+          });
+        } else {
+          matches.push({
+            source: 'crm_leads',
+            matchType: within24h ? 'phone_exact' : 'phone_out_of_window_review',
+            masked: true,
+            canCreateNew: false,
+            reason: within24h
+              ? '本库 24 小时内已有同手机号线索（无权查看详情），免重录'
+              : '本库存在超过 24 小时同手机号线索（无权查看详情），请人工复核且不自动合并',
+          });
+        }
       }
     }
 
@@ -909,12 +924,20 @@ export class CrmLeadsService {
 
     await ensureLeadWriteGuard(this.executor);
 
+    if (input.leadId) {
+      await this.getLeadById(actor, input.leadId);
+    }
+
     const existing = await this.executor.query<Record<string, unknown>>(
       `SELECT * FROM crm_lead_events WHERE recording_id = $1 LIMIT 1`,
       [recordingId],
     );
     if (existing.rows.length > 0) {
       const ev = mapEventRow(existing.rows[0]);
+      const scopedLead = await this.tryGetScopedLead(actor, ev.lead_id);
+      if (!scopedLead || (input.leadId && String(input.leadId) !== ev.lead_id)) {
+        throw new CrmDenied('CRM_ACCESS_DENIED');
+      }
       return {
         status: 'deduplicated',
         recordingId,
@@ -955,12 +978,17 @@ export class CrmLeadsService {
             [recordingId],
           );
           if (reread.rows.length > 0) {
+            const ev = mapEventRow(reread.rows[0]);
+            const scopedLead = await this.tryGetScopedLead(actor, ev.lead_id);
+            if (!scopedLead || String(input.leadId) !== ev.lead_id) {
+              throw new CrmDenied('CRM_ACCESS_DENIED');
+            }
             return {
               status: 'deduplicated',
               recordingId,
               audioUrl: input.audioUrl,
-              prefill: (mapEventRow(reread.rows[0]).delta.prefill as AsrTranscriptionResult | undefined) ?? prefill,
-              event: mapEventRow(reread.rows[0]),
+              prefill: (ev.delta.prefill as AsrTranscriptionResult | undefined) ?? prefill,
+              event: ev,
             };
           }
         }
@@ -978,7 +1006,8 @@ export class CrmLeadsService {
         },
         event,
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof CrmDenied || err instanceof CrmLeadError) throw err;
       return { status: 'offline_queued', recordingId, audioUrl: input.audioUrl, prefill: null };
     } finally {
       if (timer) clearTimeout(timer);
@@ -1208,15 +1237,22 @@ export class CrmLeadsService {
               created: false,
               duplicate: true,
               lead: scoped,
-              matches: [{
+              matches: [scoped ? {
                 source: 'crm_leads',
                 matchType: 'phone_exact',
-                leadId: String(phoneRow.rows[0].id),
-                leadCode: String(phoneRow.rows[0].lead_code),
-                companyName: String(phoneRow.rows[0].company_name),
-                ownerId: phoneRow.rows[0].owner_id == null ? undefined : String(phoneRow.rows[0].owner_id),
+                leadId: scoped.id,
+                leadCode: scoped.lead_code,
+                companyName: scoped.company_name,
+                ownerId: scoped.owner_id ?? undefined,
+                chatTargetOwnerId: scoped.owner_id ?? undefined,
                 canCreateNew: false,
                 reason: '并发录入命中相同手机号，已转查重分支',
+              } : {
+                source: 'crm_leads',
+                matchType: 'phone_exact',
+                masked: true,
+                canCreateNew: false,
+                reason: '并发录入命中相同手机号（无权查看详情），已转查重分支',
               }],
             };
           }
@@ -1280,10 +1316,13 @@ export class CrmLeadsService {
         const nextModelHint = !lead.model_hint?.trim() && input.modelHint?.trim()
           ? input.modelHint.trim()
           : lead.model_hint;
-        // Preserve manually verified/existing owner
-        const nextOwnerId = !lead.owner_locked && !lead.owner_id && input.ownerId
-          ? userId(input.ownerId)
-          : lead.owner_id;
+        // Preserve manually verified/existing owner; assigning a new owner requires formal reassign privileges & target scope checks
+        let nextOwnerId = lead.owner_id;
+        if (!lead.owner_locked && !lead.owner_id && input.ownerId != null && String(input.ownerId).trim() !== '') {
+          const candidateOwnerId = userId(input.ownerId);
+          await this.assertCanAssignOwner(actor, lead, candidateOwnerId);
+          nextOwnerId = candidateOwnerId;
+        }
 
         // External readback-first guard: if external_code exists, read back first; if readback fails, STOP writing external!
         let syncStatus: SyncStatus = 'none';
@@ -1381,14 +1420,18 @@ export class CrmLeadsService {
 
     const eventKey = input.eventKey?.trim() || generateEventKey(`mc:${input.leadId}:${input.decision}`);
 
-    // Idempotency check
+    // Idempotency check (verify access to the matched event's lead and lead_id match)
     const existingEv = await this.executor.query<Record<string, unknown>>(
       `SELECT * FROM crm_lead_events WHERE event_key = $1 LIMIT 1`,
       [eventKey],
     );
     if (existingEv.rows.length > 0) {
-      const lead = await this.getLeadById(actor, input.leadId);
-      return { lead, event: mapEventRow(existingEv.rows[0]), idempotent: true };
+      const ev = mapEventRow(existingEv.rows[0]);
+      const evLead = await this.tryGetScopedLead(actor, ev.lead_id);
+      if (!evLead || ev.lead_id !== String(input.leadId)) {
+        throw new CrmDenied('CRM_ACCESS_DENIED');
+      }
+      return { lead: evLead, event: ev, idempotent: true };
     }
 
     return this.withLeadLock(input.leadId, () =>
@@ -1531,13 +1574,17 @@ export class CrmLeadsService {
 
     return this.withLeadLock(input.leadId, () =>
       this.runInTx(async tx => {
-        // Idempotent replay by event_key
+        // Idempotent replay by event_key (verify access to the matched event's lead and lead_id match)
         const existingEv = await tx.query<Record<string, unknown>>(
           `SELECT * FROM crm_lead_events WHERE event_key = $1 LIMIT 1`,
           [eventKey],
         );
         if (existingEv.rows.length > 0) {
           const ev = mapEventRow(existingEv.rows[0]);
+          const evLead = await this.tryGetScopedLead(actor, ev.lead_id, tx);
+          if (!evLead || ev.lead_id !== String(input.leadId)) {
+            throw new CrmDenied('CRM_ACCESS_DENIED');
+          }
           const lead = await this.requireScopedLeadForUpdate(actor, input.leadId, tx);
           return { lead, event: ev, idempotent: true, syncStatus: ev.sync_status };
         }
@@ -1564,21 +1611,7 @@ export class CrmLeadsService {
         }
 
         // Validate target owner scope
-        const targetProfile = await this.getStaffProfile(targetOwnerId);
-        if (!targetProfile || targetProfile.resigned) {
-          throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '目标承接人无效或已离职');
-        }
-        if (!targetProfile.productLines?.includes(lead.product_line)) {
-          throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '目标承接人不具备该产品线权限');
-        }
-        if (!isElevated) {
-          if (targetProfile.department !== lead.department) {
-            throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '禁止跨部门改派');
-          }
-          if (!isDeptHead && targetProfile.team !== lead.team_id) {
-            throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '禁止跨团队改派');
-          }
-        }
+        await this.assertCanAssignOwner(actor, lead, targetOwnerId);
 
         const now = this.now();
         const prevLeaderId = lead.leader_id;
@@ -2000,6 +2033,42 @@ export class CrmLeadsService {
         status: item.status,
         scoreGrade: item.score_grade,
       }));
+  }
+
+  private async assertCanAssignOwner(
+    actor: CrmActor,
+    lead: LeadRecord,
+    targetOwnerId: string,
+  ): Promise<void> {
+    if (!actor.roles.some(role => REASSIGN_ROLES.has(role))) {
+      throw new CrmDenied('CRM_ACCESS_DENIED');
+    }
+    const isElevated = actor.roles.some(r => r === 'crm_admin' || r === 'crm_mgmt');
+    const isDeptHead = actor.roles.includes('crm_dept_head');
+    if (!isElevated && !isDeptHead) {
+      if (lead.department !== actor.department || lead.team_id !== actor.team) {
+        throw new CrmDenied('CROSS_TEAM_FORBIDDEN');
+      }
+      if (lead.leader_id && lead.leader_id !== actor.id) {
+        throw new CrmDenied('LEADER_MISMATCH');
+      }
+    }
+
+    const targetProfile = await this.getStaffProfile(targetOwnerId);
+    if (!targetProfile || targetProfile.resigned) {
+      throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '目标承接人无效或已离职');
+    }
+    if (!targetProfile.productLines?.includes(lead.product_line)) {
+      throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '目标承接人不具备该产品线权限');
+    }
+    if (!isElevated) {
+      if (targetProfile.department !== lead.department) {
+        throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '禁止跨部门改派');
+      }
+      if (!isDeptHead && targetProfile.team !== lead.team_id) {
+        throw new CrmLeadError(403, 'TARGET_OUT_OF_SCOPE', '禁止跨团队改派');
+      }
+    }
   }
 
   private async tryGetScopedLead(

@@ -553,8 +553,8 @@ export function LeadsPage({
             {dedupMatches.map((match, index) => (
               <div key={`${match.source}-${index}`} className="sw-crm-dedup-item">
                 <span>{match.reason}</span>
-                {match.companyName && <span> · {match.companyName}</span>}
-                {match.chatTargetOwnerId && (
+                {!match.masked && match.companyName && <span> · {match.companyName}</span>}
+                {!match.masked && match.chatTargetOwnerId && (
                   <Button
                     type="button"
                     variant="ghost"

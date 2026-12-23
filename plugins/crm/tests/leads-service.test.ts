@@ -547,4 +547,159 @@ describe('CrmLeadsService PG16 integration', () => {
     expect(hasContactData(dynamicPhone)).toBe(true);
     await expect(service.searchLeadsMasked(adminActor, dynamicPhone)).rejects.toThrow(CrmDenied);
   });
+
+  it('prevents cross-scope phone dedup leaks, callbackMerge privilege escalation, and cross-lead event/recording idempotency leaks', async () => {
+    const service = new CrmLeadsService({
+      executor: exec,
+      asrProvider: {
+        transcribe: async () => ({ requirement: '机密需求', companyName: '华东核心客户', modelHint: 'SW-900' }),
+      },
+    });
+
+    const phoneA = makePhone(6001);
+    const phoneB = makePhone(6002);
+
+    // Seed Team A lead (owned by salesTeamA=30) and Team B lead (unassigned)
+    const createdA = await service.createLead(marketingActor, {
+      companyName: '华东机密精密科技',
+      phone: phoneA,
+      productLine: 'alpha',
+      department: 'sales',
+      teamId: 'A',
+    });
+    const leadAId = createdA.lead!.id;
+    await db.query(
+      `UPDATE crm_leads SET owner_id = 30, owner_locked = TRUE, status = 'assigned' WHERE id = $1::bigint`,
+      [leadAId],
+    );
+
+    // 1. Cross-scope phone dedup: salesTeamB MUST NOT receive companyName, leadCode, leadId, or ownerId
+    const crossDedup = await service.fourSourceDedup(salesTeamB, { phone: phoneA });
+    expect(crossDedup.blocked).toBe(true);
+    expect(crossDedup.recommendedOwnerId).toBeNull();
+    expect(crossDedup.matches).toHaveLength(1);
+    expect(crossDedup.matches[0].masked).toBe(true);
+    expect(crossDedup.matches[0].companyName).toBeUndefined();
+    expect(crossDedup.matches[0].leadCode).toBeUndefined();
+    expect(crossDedup.matches[0].leadId).toBeUndefined();
+    expect(crossDedup.matches[0].ownerId).toBeUndefined();
+    expect(crossDedup.matches[0].chatTargetOwnerId).toBeUndefined();
+
+    // Same-scope actor (salesTeamA) still sees full match info
+    const ownDedup = await service.fourSourceDedup(salesTeamA, { phone: phoneA });
+    expect(ownDedup.blocked).toBe(true);
+    expect(ownDedup.matches[0].masked).toBeUndefined();
+    expect(ownDedup.matches[0].companyName).toBe('华东机密精密科技');
+    expect(ownDedup.matches[0].leadCode).toBe(createdA.lead!.lead_code);
+
+    // 2. callbackMerge: marketingActor MUST NOT assign ownerId to an unassigned unlocked lead
+    const createdUnassigned = await service.createLead(marketingActor, {
+      companyName: '待分拣客户A',
+      phone: phoneB,
+      productLine: 'alpha',
+      department: 'sales',
+      teamId: 'A',
+    });
+    const unassignedId = createdUnassigned.lead!.id;
+
+    await expect(
+      service.callbackMerge(marketingActor, {
+        leadId: unassignedId,
+        requirement: '补充需求',
+        ownerId: '31',
+      }),
+    ).rejects.toThrow(CrmDenied);
+
+    // Team A leader also MUST NOT assign Team B sales rep via callbackMerge
+    await expect(
+      service.callbackMerge(leaderTeamA, {
+        leadId: unassignedId,
+        ownerId: '31',
+      }),
+    ).rejects.toMatchObject({ status: 403, code: 'TARGET_OUT_OF_SCOPE' });
+
+    // Confirm owner_id remained NULL and salesTeamB still cannot read the lead
+    const checkUnassigned = await service.getLeadById(leaderTeamA, unassignedId);
+    expect(checkUnassigned.owner_id).toBeNull();
+    await expect(service.getLeadById(salesTeamB, unassignedId)).rejects.toThrow(CrmDenied);
+
+    // 3a. asrExtract recording_id idempotency MUST check access to the event's lead
+    const asrOk = await service.asrExtract(salesTeamA, {
+      recordingId: 'rec-secret-team-a',
+      audioUrl: 'https://example.com/audio/secret.mp3',
+      leadId: leadAId,
+    });
+    expect(asrOk.status).toBe('extracted');
+
+    // Out-of-scope actor (salesTeamB / leaderTeamB) probing the recording_id gets 403
+    await expect(
+      service.asrExtract(salesTeamB, {
+        recordingId: 'rec-secret-team-a',
+        audioUrl: 'https://example.com/audio/secret.mp3',
+      }),
+    ).rejects.toThrow(CrmDenied);
+    await expect(
+      service.asrExtract(leaderTeamB, {
+        recordingId: 'rec-secret-team-a',
+        audioUrl: 'https://example.com/audio/secret.mp3',
+      }),
+    ).rejects.toThrow(CrmDenied);
+
+    // Even an in-scope actor passing a different leadId cannot replay another lead's recording
+    await expect(
+      service.asrExtract(marketingActor, {
+        recordingId: 'rec-secret-team-a',
+        audioUrl: 'https://example.com/audio/secret.mp3',
+        leadId: unassignedId,
+      }),
+    ).rejects.toThrow(CrmDenied);
+
+    // 3b. marketConfirm & leaderReassign event_key idempotency MUST reject cross-lead / out-of-scope replay
+    const leadTeamB = (await service.createLead(marketingActor, {
+      companyName: '团队B独立线索',
+      phone: makePhone(6003),
+      productLine: 'alpha',
+      department: 'sales',
+      teamId: 'B',
+    })).lead!;
+
+    const mcA = await service.marketConfirm(marketingActor, {
+      leadId: unassignedId,
+      decision: 'confirm',
+      eventKey: 'mc-key-team-a',
+    });
+    expect(mcA.lead.status).toBe('pending_dispatch');
+
+    // Replaying Team A's marketConfirm eventKey against Team B's lead MUST be rejected
+    await expect(
+      service.marketConfirm(marketingActor, {
+        leadId: leadTeamB.id,
+        decision: 'confirm',
+        eventKey: 'mc-key-team-a',
+      }),
+    ).rejects.toThrow(CrmDenied);
+
+    // Confirm Team B's lead properly, reassign Team A's lead, then attempt cross-team eventKey replay
+    const mcB = await service.marketConfirm(marketingActor, {
+      leadId: leadTeamB.id,
+      decision: 'confirm',
+      eventKey: 'mc-key-team-b',
+    });
+    await service.leaderReassign(leaderTeamA, {
+      leadId: unassignedId,
+      targetOwnerId: '30',
+      version: mcA.lead.version,
+      eventKey: 'reassign-key-team-a',
+    });
+
+    // leaderTeamB passing their own leadTeamB.id + Team A's eventKey MUST get 403 (not Team A's event!)
+    await expect(
+      service.leaderReassign(leaderTeamB, {
+        leadId: leadTeamB.id,
+        targetOwnerId: '31',
+        version: mcB.lead.version,
+        eventKey: 'reassign-key-team-a',
+      }),
+    ).rejects.toThrow(CrmDenied);
+  });
 });

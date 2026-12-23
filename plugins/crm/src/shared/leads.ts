@@ -117,6 +117,7 @@ export interface LeadEventRecord {
 export interface DedupMatch {
   source: 'erp_order_source' | 'legacy_crm_adapter' | 'business_ledger' | 'crm_leads';
   matchType: 'phone_exact' | 'phone_out_of_window_review' | 'company_recommend_owner';
+  masked?: boolean;
   leadId?: string;
   leadCode?: string;
   companyName?: string;
