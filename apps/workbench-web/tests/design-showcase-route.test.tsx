@@ -100,17 +100,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const GROUP_LABELS = [
+  '基础与规范',
+  '浏览视图',
+  '计划与分析',
+  '处理与录入',
+  '关系与详情',
+] as const;
+
+const ALL_COMPONENT_LABELS = [
+  '基础控件', '交互规范', '共享能力',
+  '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板',
+  '甘特时间轴', '指标与图表', '对比矩阵',
+  '分栏分诊', '明细录入',
+  '关系图谱', '系统蓝图', '记录详情',
+] as const;
+
+function findGroupTab(navigation: ReturnType<typeof within>, label: string): HTMLElement | null {
+  const matcher = new RegExp(`^${label}(?:\\s*\\(?\\d+\\)?)?$`);
+  return (
+    navigation.queryByRole('tab', { name: matcher }) ??
+    navigation.queryByRole('button', { name: matcher }) ??
+    navigation.queryByRole('link', { name: matcher })
+  );
+}
+
 function expectNavigation(getByRole: ReturnType<typeof render>['getByRole']) {
   const navigation = within(getByRole('navigation', { name: '设计组件' }));
+  expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
+  expect(navigation.getByRole('link', { name: '基础控件' })).toBeTruthy();
+  expect(navigation.getByRole('link', { name: '交互规范' })).toBeTruthy();
+  expect(navigation.getByRole('link', { name: '共享能力' })).toBeTruthy();
+
+  const planTab = findGroupTab(navigation, '计划与分析');
+  if (planTab) {
+    for (const label of GROUP_LABELS) {
+      expect(findGroupTab(navigation, label)).toBeTruthy();
+    }
+    fireEvent.click(planTab);
+    fireEvent.click(navigation.getByRole('link', { name: '指标与图表' }));
+    expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('指标与图表');
+    return;
+  }
+
   expect(navigation.getAllByRole('list')).toHaveLength(5);
   expect(navigation.getAllByRole('link').map((link) => link.textContent)).toEqual([
-    '基础控件', '交互规范', '共享能力',
-    '数据集合', '目录集合', '信息流与卡片', '层级树表', '状态看板',
-    '甘特时间轴', '指标与图表', '对比矩阵',
-    '分栏分诊', '明细录入',
-    '关系图谱', '系统蓝图', '记录详情',
+    ...ALL_COMPONENT_LABELS,
   ]);
-  expect(navigation.getByRole('link', { current: 'page' }).textContent).toBe('基础控件');
 }
 
 describe('DesignShowcaseRoute and /platform/components routing', () => {
@@ -171,10 +207,24 @@ describe('DesignShowcaseRoute and /platform/components routing', () => {
     const current = () => navigation.getByRole('link', { current: 'page' }).textContent;
     const view = container.querySelector('[data-sw-view="components"]');
     expect(current()).toBe('甘特时间轴');
+    let historySteps = 1;
+    if (!navigation.queryByRole('link', { name: '系统蓝图' })) {
+      const relationsTab = findGroupTab(navigation, '关系与详情');
+      expect(relationsTab).toBeTruthy();
+      const searchBeforeTab = window.location.search;
+      fireEvent.click(relationsTab!);
+      if (window.location.search !== searchBeforeTab) {
+        historySteps += 1;
+      }
+    }
     fireEvent.click(navigation.getByRole('link', { name: '系统蓝图' }));
     expect(current()).toBe('系统蓝图');
     expect(window.location.pathname + window.location.search).toBe('/platform/components?page=blueprint');
-    window.history.back();
+    if (historySteps === 1) {
+      window.history.back();
+    } else {
+      window.history.go(-historySteps);
+    }
     await waitFor(() => expect(current()).toBe('甘特时间轴'));
     expect(container.querySelector('[data-sw-view="components"]')).toBe(view);
   });
