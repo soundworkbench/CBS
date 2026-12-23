@@ -61,7 +61,7 @@ const secondaryEntries: Record<string, { drawer?: string; detail?: string; sync?
   'tests-suite-batch-plan': { drawer: '用例详情' },
   'tests-step-execution': { drawer: '计划执行' },
   'timesheet-quick-daily-log': { drawer: '工时编辑' },
-  'plm-parts-dedup': { drawer: '候选器件', detail: '物料全屏详情' },
+  'parts-fullscreen-detail': { drawer: '候选器件', detail: '物料全屏详情' },
   'plm-cad-desktop': { sync: '规划中 · CAD 桌面双向同步' },
   'eng-certs-expiry': { sync: '认证有效期同步' },
   'eng-reuse-shelf': { detail: '组件详情 → 工程清单' },

@@ -18,12 +18,12 @@ vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => val
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 const planned = new Set([
-  'pr-dossier-handoff', 'plm-parts-domestic', 'plm-cad-desktop',
+  'pr-dossier-handoff', 'parts-domestic-api', 'plm-cad-desktop',
   'insights-ai-cross-domain', 'bc-ai-charter-pnl', 'bc-ai-baff-voice', 'pr-ai-five-dim-eval',
   'growth-ai-presales-deck', 'growth-ai-multilingual-kit', 'growth-ai-channel-reconcile',
   'projects-ai-flow-tailor', 'projects-ai-stage-dossier', 'tasks-ai-change-ripple', 'issues-ai-fourway-rca', 'issues-ai-criteria-feedback',
   'tests-ai-spec-derive', 'reviews-ai-commercial-redteam', 'reviews-ai-tech-reconcile', 'reviews-ai-release-audit',
-  'plm-parts-ai-hardware', 'plm-bom-ai-interfaces', 'plm-cad-ai-dfm', 'plm-cad-ai-manuals',
+  'parts-ai-hardware-audit', 'bom-left-catalog-tree', 'bom-ai-interface-check', 'plm-cad-ai-dfm', 'plm-cad-ai-manuals',
   'eng-prototypes-ai-sop', 'eng-certs-ai-compliance', 'eng-reuse-ai-allocation',
   'ai-orchestration-assistant', 'ai-orchestration-runner', 'ai-orchestration-templates', 'ai-orchestration-hooks',
   'ai-orchestration-capture', 'ai-orchestration-decompose', 'ai-orchestration-prefill', 'ai-orchestration-drift',
@@ -427,17 +427,85 @@ it('keeps the projects hierarchy, tool evidence and benchmark slots stable for o
   }
 });
 
+it('keeps the parts and bom hierarchy, tool evidence and benchmark slots stable for overlays', () => {
+  const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'eng')!.children!
+    .filter(module => module.id === 'plm-parts' || module.id === 'plm-bom');
+  expect(modules.map(module => [module.id, module.tabs])).toEqual([
+    ['plm-parts', ['物料台账', '器件选型', '数据治理']],
+    ['plm-bom', ['结构树', '替代料', '固件清单', '成本与风险']],
+  ]);
+  expect(modules.map(module => module.children!.map(group => [group.id, group.children!.map(node => node.id)]))).toEqual([
+    [
+      ['plm-parts-catalog', [
+        'parts-catalog-tree', 'parts-multiword-search', 'parts-si-param-filter', 'parts-catalog-export', 'parts-bulk-enrich',
+      ]],
+      ['plm-parts-selector', [
+        'parts-dual-source-search', 'parts-four-way-compare', 'parts-external-import-dedup', 'parts-domestic-api',
+      ]],
+      ['plm-parts-detail-request', [
+        'parts-fullscreen-detail', 'parts-datasheet-3d-preview', 'parts-similar-param-replace',
+        'parts-eng-master-avl', 'parts-new-request-dedup',
+      ]],
+      ['plm-parts-governance', [
+        'parts-batch-parse-enrich', 'parts-cleansing-dual-approve', 'parts-normalization-prefer',
+        'parts-deadstock-governance', 'parts-ai-hardware-audit',
+      ]],
+    ],
+    [
+      ['plm-bom-browse', [
+        'bom-multilevel-explode', 'bom-where-used', 'bom-linked-docs-badges',
+        'bom-cad-csv-diff', 'bom-columns-export', 'bom-left-catalog-tree',
+      ]],
+      ['plm-bom-draft-redline', [
+        'bom-draft-editor', 'bom-draft-csv-import', 'bom-baseline-freeze', 'bom-baseline-redline-diff',
+      ]],
+      ['plm-bom-substitute-ex', [
+        'bom-local-global-sub', 'bom-ex-proof-guard', 'bom-substitute-audit',
+      ]],
+      ['plm-bom-firmware', [
+        'bom-firmware-archive', 'bom-hw-fw-matrix', 'bom-ai-interface-check',
+      ]],
+      ['plm-bom-cost-risk', [
+        'bom-target-cost-rollup', 'bom-supply-risk-heatmap',
+      ]],
+    ],
+  ]);
+  const flat = flattenBlueprintTree(modules);
+  const leaves = flat.filter(item => item.isLeaf);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(9);
+  expect(leaves).toHaveLength(37);
+  for (const { node, ancestorIds } of leaves) {
+    expect(node.evidenceTier, node.id).toBe(planned.has(node.id) ? 'L0' : 'L1');
+    expect(node.benchmarks!.map(item => item.era)).toEqual(['gen1', 'gen3', 'gen3']);
+    expect(node.entryCoverage!.page).not.toBe('仅通过 MCP 调用');
+    expect(LIVE_L2_EVIDENCES[node.id]).toBeUndefined();
+    for (const tool of toolCases[ancestorIds[0]]) {
+      if (!node.contract!.userEntrypoints.includes(tool.name)) continue;
+      expect(node.evidences, tool.name).toContainEqual(expect.objectContaining({
+        kind: 'unit', artifactRef: tool.test, summary: expect.stringContaining(tool.behavior),
+      }));
+    }
+  }
+  expect(leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用')
+    .map(({ node }) => [node.id, node.entryCoverage!.mcp])).toEqual([
+    ['parts-multiword-search', 'plm_parts_search'],
+    ['parts-deadstock-governance', 'eng_materials_search'],
+    ['bom-multilevel-explode', 'plm_ebom_query'],
+    ['bom-draft-editor', 'eng_bom_get'],
+  ]);
+});
+
 const plmBatch4aL2Passed = new Set([
   'plm-cad-revision', 'plm-cad-mcp-plm_vault_files_list',
 ]);
 
 const plmBatch4aPartial = [
-  'plm-parts-check', 'plm-parts-dedup', 'plm-parts-mcp-eng_materials_search', 'plm-parts-mcp-plm_parts_search',
-  'plm-bom-explode', 'plm-bom-check', 'plm-bom-substitute', 'plm-bom-mcp-eng_bom_get', 'plm-bom-mcp-plm_ebom_query',
+  'parts-multiword-search', 'parts-dual-source-search', 'parts-fullscreen-detail', 'parts-deadstock-governance',
+  'bom-multilevel-explode', 'bom-where-used', 'bom-local-global-sub', 'bom-ex-proof-guard', 'bom-draft-editor',
   'plm-cad-views', 'plm-cad-release',
 ];
 
-const plmBatch4aFailed = ['plm-parts-cleanse', 'plm-bom-redline'];
+const plmBatch4aFailed = ['parts-cleansing-dual-approve', 'bom-baseline-redline-diff'];
 
 const plmBatch4bL2Passed = new Set([
   'plm-ecn-check', 'eng-prototypes-failure', 'eng-prototypes-metrics', 'eng-reuse-check',
@@ -543,7 +611,7 @@ it('closes only the 12 live-verified actions at L2 and keeps partial and failed 
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(170);
+  expect(count).toBe(193);
   expect(leaves.filter(item => item.ancestorIds[0] === 'biz' && item.node.evidenceTier === 'L2')).toHaveLength(0);
   expect(leaves.filter(item => item.ancestorIds[0] === 'plan' && item.node.evidenceTier === 'L2')).toHaveLength(0);
   expect(leaves.filter(item => item.ancestorIds[0] === 'dev' && item.node.evidenceTier === 'L2')).toHaveLength(0);
@@ -647,13 +715,13 @@ it('closes only the 12 live-verified actions at L2 and keeps partial and failed 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 12, l2RealDriverCount: 12, l3InvariantCount: 0, needsEvidence: 120,
+    closedWithEvidence: 12, l2RealDriverCount: 12, l3InvariantCount: 0, needsEvidence: 142,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(120);
+  expect(metrics.l1UnitOnlyCount).toBe(142);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 12, needsEvidenceCount: 120, tabCompliantModules: count,
+    verifiedCount: 12, needsEvidenceCount: 142, tabCompliantModules: count,
   })]);
 });
