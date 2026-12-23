@@ -358,6 +358,7 @@ describe('Track 2: Native Test Management (开发 → 测试)', () => {
     const devMenu = RD_SHELL_DOMAIN.menus.find((m) => m.key === 'dev')!;
     expect(devMenu.children.map((c) => [c.key, c.label, c.path])).toEqual([
       ['projects', '项目清单', '/plm/ipd/projects'],
+      ['weekly', '项目周会', '/plm/ipd/weekly'],
       ['tasks', '研发任务', '/plm/ipd/tasks'],
       ['risks', '项目风险', '/plm/ipd/risks'],
       ['issues', '问题缺陷', '/plm/ipd/issues'],
