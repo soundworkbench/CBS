@@ -1,18 +1,24 @@
 import { PGlite } from '@electric-sql/pglite';
+import type { Database } from '@nocobase/database';
 import { expect, it, vi } from 'vitest';
 import { complaintKeys } from '../src/shared/ipd-ops/complaints';
 import { complaintDdl } from '../src/server/ipd-ops/complaint-schema';
 import { softDeleteDdl } from '../src/server/ipd-ops/soft-delete-schema';
 import { Complaints } from '../src/server/ipd-ops/complaints';
 import { createIpdOpsActions } from '../src/server/ipd-ops/actions';
-import { complaintActor } from '../src/server/ipd-ops/complaint-actions';
+import { complaintActor, createComplaintActions } from '../src/server/ipd-ops/complaint-actions';
+import { registerReadAccess, viewerDatabase } from '../src/server/plugin-access';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
 
 const admin = { userId: '1', admin: true, writer: true };
 const member = { userId: '2', admin: false, writer: true };
-const roles = { model: { findAll: async ({ where }: any) => ['1', '2', '3'].includes(String(where.userId))
-  ? [{ roleName: String(where.userId) === '1' ? 'admin' : 'rd_member' }] : [] } };
+const assignments: Record<string, string[]> = {
+  1: ['admin'], 2: ['rd_member'], 3: ['rd_member'], 4: ['rd_meegle_sync'], 5: ['rd_viewer'],
+  6: ['rd_viewer', 'rd_meegle_sync'],
+};
+const roles = { model: { findAll: async ({ where }: any) =>
+  (assignments[where.userId] ?? []).map(roleName => ({ roleName })) } };
 const fields = {
   ...Object.fromEntries(complaintKeys.map(k => [k, ''])), title: '样例故障', status: 'open', projectId: 'DEMO',
   productLine: '声像噪声', customerAlias: '样例甲', severity: 'S1',
@@ -23,21 +29,39 @@ const ref = { tableKey: 'demo', recordId: 'case1' };
 it('derives authority from host membership, never from asserted admin roles', async () => {
   const db = { getCollection: () => roles } as any;
   const ctx = { state: { currentUser: { id: 2, roles: ['admin'] } }, headers: {} } as any;
-  expect(await complaintActor(ctx, db)).toEqual(member);
+  expect(await complaintActor(ctx, db)).toEqual({ ...member, sync: false });
+  ctx.state.currentUser.id = 4;
+  expect(await complaintActor(ctx, db)).toEqual({ userId: '4', writer: false, admin: false, sync: true });
   ctx.state.currentUser.id = 99;
   await expect(complaintActor(ctx, db)).rejects.toMatchObject({ status: 403 });
 });
 
-type Run = <T>(actor: typeof admin, fn: (c: Complaints) => Promise<T>, host?: boolean) => Promise<T>;
+it('admits a sync-only account through host middleware for just the three complaint sync actions', async () => {
+  const use = vi.fn();
+  registerReadAccess({ db: { getCollection: () => roles }, app: { resourcer: { use }, acl: { allow: vi.fn() } } } as any);
+  const middleware = use.mock.calls[0][0];
+  for (const actionName of ['complaintInbound', 'complaintDequeue', 'complaintConfirm',
+    'complaintConfigure', 'complaintScan', 'complaintGet', 'complaintSave', 'complaintRule', 'ipdIssuesList']) {
+    const ctx: any = { state: { currentUser: { id: 4 } }, action: { resourceName: 'rdWorkbench', actionName } };
+    const next = vi.fn();
+    await middleware(ctx, next);
+    const allowed = ['complaintInbound', 'complaintDequeue', 'complaintConfirm'].includes(actionName);
+    expect(next, actionName).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    if (!allowed) expect(ctx.status, actionName).toBe(403);
+  }
+});
 
-async function withComplaints(test: (pg: PGlite, run: Run) => Promise<void>) {
+type Run = <T>(actor: typeof admin, fn: (c: Complaints) => Promise<T>, host?: boolean) => Promise<T>;
+type Transaction = <T>(fn: (db: Database, tx: unknown) => Promise<T>) => Promise<T>;
+
+async function withComplaints(test: (pg: PGlite, run: Run, transaction: Transaction) => Promise<void>) {
   const pg = new PGlite();
   try {
     await pg.exec(`CREATE TABLE rd_ipd_issues(id serial PRIMARY KEY, source_type text, issue_code text,
       title text, severity text, status text, root_cause text, repro_steps text, product_code text,
       project_id text, owner_name text, source_system text, lock_version int, synced_at timestamptz)`);
     for (const ddl of [...softDeleteDdl, ...complaintDdl]) await pg.query(ddl);
-    function run<T>(actor: typeof admin, fn: (c: Complaints) => Promise<T>, host = true) {
+    const transaction: Transaction = fn => {
       return pg.transaction(async tx => {
         const query = async (sql: string, bind: unknown[] = []) => (await tx.query(sql, bind)).rows;
         const values = (data: any) => Object.values(data).map(v => typeof v === 'object' ? JSON.stringify(v) : v);
@@ -55,16 +79,64 @@ async function withComplaints(test: (pg: PGlite, run: Run) => Promise<void>) {
         };
         const db = {
           getCollection: (name: string) => name === 'rolesUsers' ? roles : name === 'rd_ipd_issues' ? { model } : undefined,
-          sequelize: { query: async (sql: string, { bind }: any) => [await query(sql, bind)] },
+          sequelize: {
+            query: async (sql: string, { bind }: any) => [await query(sql, bind)],
+            transaction: (callback: (t: unknown) => Promise<unknown>) => callback(tx),
+          },
         };
-        return fn(new Complaints(db as any, tx, actor, host));
+        return fn(db as any, tx);
       });
-    }
-    await test(pg, run);
+    };
+    const run: Run = (actor, fn, host = true) => transaction((db, tx) => fn(new Complaints(db, tx, actor, host)));
+    await test(pg, run, transaction);
   } finally {
     await pg.close();
   }
 }
+
+it('syncs across projects with a worker lease while keeping human and machine actions separate', async () => {
+  await withComplaints(async (pg, run, transaction) => {
+    const call = (id: number | null, name: string, body: unknown = {}, host = true) => transaction(async db => {
+      const ctx: any = { state: { currentUser: id ? { id } : undefined }, request: { method: 'POST', body } };
+      const scoped = id === 4 ? await viewerDatabase(ctx, db) : db;
+      const actions = createComplaintActions(scoped, (_, err) => { throw err; }, host);
+      await actions[name](ctx, async () => {});
+      return ctx.body.data;
+    });
+    const remote = { ...input, ...ref, revision: 1 };
+    expect(await call(4, 'complaintInbound', remote)).toEqual({ id: 1, stale: false });
+    const edit = { ...input, fields: { ...fields, title: '本地修改' }, id: 1, lockVersion: 1 };
+    expect(await call(2, 'complaintSave', edit)).toMatchObject({ canEdit: true });
+    await expect(call(4, 'complaintDequeue')).rejects.toMatchObject({ status: 409 });
+    const config = await run(admin, c => c.policy());
+    await call(1, 'complaintConfigure', { ...config, writeback: true });
+    await expect(call(4, 'complaintDequeue', {}, false)).rejects.toMatchObject({ status: 409 });
+    const [claim] = (await call(4, 'complaintDequeue')).items;
+    expect(claim).toMatchObject({ id: 1, operation: 'update', changed: ['title'] });
+    const receipt = { id: 1, claimId: claim.claimId, ...ref, revision: 2 };
+    await expect(call(6, 'complaintConfirm', receipt)).rejects.toMatchObject({ status: 409 });
+    expect(await call(4, 'complaintConfirm', receipt)).toEqual({ ok: true, pending: false });
+    expect((await pg.query("SELECT event FROM rd_complaint_audit WHERE actor='4' ORDER BY id")).rows)
+      .toEqual([{ event: 'inbound' }, { event: 'claim' }, { event: 'confirm' }]);
+
+    const human = { complaintConfigure: config, complaintScan: {}, complaintGet: { id: 1 },
+      complaintSave: input, complaintRule: {} };
+    const machine = { complaintInbound: remote, complaintDequeue: {}, complaintConfirm: receipt };
+    for (const [name, body] of Object.entries(human)) {
+      await expect(call(4, name, body), name).rejects.toMatchObject({ status: 403 });
+    }
+    for (const [name, body] of Object.entries(machine)) {
+      for (const id of [2, 5]) await expect(call(id, name, body), name).rejects.toMatchObject({ status: 403 });
+    }
+    for (const [name, body] of Object.entries({ ...human, ...machine })) {
+      await expect(call(null, name, body), name).rejects.toMatchObject({ status: 401 });
+    }
+    for (const id of [5, 6]) {
+      expect(await call(id, 'complaintGet', { id: 1 })).toMatchObject({ canEdit: false });
+      await expect(call(id, 'complaintSave', input)).rejects.toMatchObject({ status: 403 });
+    }
+  });
+});
 
 it('defers inbound before create confirmation and replays against the original complaint', async () => {
   await withComplaints(async (pg, run) => {

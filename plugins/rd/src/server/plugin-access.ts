@@ -14,7 +14,7 @@ import { resolveTrustedAccessActor } from './access-control/auth-resolver';
 import { AccessControlError } from './access-control/errors';
 import { sendError } from './auth-helpers';
 import { READONLY_REST_COLLECTION_NAMES } from './collections';
-import { complaintActions } from './ipd-ops/complaint-actions';
+import { complaintActions, complaintSyncActions } from './ipd-ops/complaint-actions';
 import { DRAWING_PKG_ACTION_NAMES } from './plugin-drawing-pkg-actions';
 import { IPD_CALLBACK_ACTION_NAMES, IPD_LOGGED_IN_ACTION_NAMES } from './plugin-ipd-actions';
 import { OPTIMIZATION_ACTIONS } from './plm-optimization/actions';
@@ -196,7 +196,8 @@ export function registerReadAccess(plugin: Plugin) {
         const allowed = isQmsBridgeAction
           ? await hasQmsBridgeAccount(ctx, plugin.db)
           : await hasRdAccount(ctx, plugin.db) ||
-            (table === 'rdWorkbench' && action === 'meegleWritebackStatus' && await hasMeegleSyncAccount(ctx, plugin.db));
+            (table === 'rdWorkbench' && (action === 'meegleWritebackStatus' || complaintSyncActions.includes(action))
+              && await hasMeegleSyncAccount(ctx, plugin.db));
         if (!allowed) return sendError(ctx, 403, 'FORBIDDEN', '无研发工作台访问权限');
       }
       if (ctx.state?.currentUser?.id && table === 'workbenchShell' && action === 'search' && await isSignoffSession(ctx, plugin.db)) {
