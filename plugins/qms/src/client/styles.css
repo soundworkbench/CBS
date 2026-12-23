@@ -72,9 +72,10 @@
 }
 
 .sw-qms-root .qms-panel-fallback {
-  padding: 24px;
+  padding: 16px;
   color: var(--muted-foreground);
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .sw-qms-root .qms-dashboard-grid {
@@ -181,7 +182,8 @@
 }
 
 .sw-qms-root .qms-kv-value {
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
   color: var(--foreground, var(--sw-text));
 }

@@ -49,6 +49,22 @@ describe('QMS theme tokens', () => {
     expect(rmaCanvas).toMatch(/overflow-wrap\s*:\s*break-word/);
   });
 
+  it('tightens fallback padding and non-heading body typography while keeping section titles at 14px', () => {
+    expect(css).not.toMatch(/padding[^;]*\b24px\b/);
+
+    const fallback = ruleBody('.sw-qms-root .qms-panel-fallback');
+    expect(fallback).toMatch(/padding\s*:\s*16px/);
+    expect(fallback).toMatch(/font-size\s*:\s*13px/);
+    expect(fallback).toMatch(/line-height\s*:\s*18px/);
+
+    const kvValue = ruleBody('.sw-qms-root .qms-kv-value');
+    expect(kvValue).toMatch(/font-size\s*:\s*13px/);
+    expect(kvValue).toMatch(/line-height\s*:\s*18px/);
+
+    const sectionTitle = ruleBody('.sw-qms-root .qms-section-title');
+    expect(sectionTitle).toMatch(/font-size\s*:\s*14px/);
+  });
+
   it('maps legacy surfaces when dark mode is on an ancestor or the QMS root', () => {
     const style = document.createElement('style');
     style.textContent = css;
