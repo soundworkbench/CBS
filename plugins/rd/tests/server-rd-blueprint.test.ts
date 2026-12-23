@@ -5,6 +5,7 @@ import {
 } from '../../../packages/workbench-kit/src/blueprint/gate';
 import { createBlueprintRegistry } from '../../workbench-shell/src/shared/blueprint';
 import { area, feature, leaf, portfolio } from '../src/server/blueprint/features';
+import { LIVE_L2_EVIDENCES, PLANNING_LIVE_HISTORY } from '../src/server/blueprint/live-evidences';
 import { toolCases } from '../src/server/blueprint/tool-cases';
 import { buildRdBlueprintSpec } from '../src/server/blueprint/rd-blueprint-spec';
 import { MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/coverage';
@@ -15,8 +16,8 @@ vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => val
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 const planned = new Set([
-  'plan-pre-research-handoff', 'plm-parts-domestic', 'plm-cad-desktop',
-  'insights-ai-intelligence', 'plan-business-case-ai-charter', 'plan-business-case-ai-baff', 'plan-pre-research-ai-feasibility',
+  'pr-dossier-handoff', 'plm-parts-domestic', 'plm-cad-desktop',
+  'insights-ai-cross-domain', 'bc-ai-charter-pnl', 'bc-ai-baff-voice', 'pr-ai-five-dim-eval',
   'growth-ai-presales-deck', 'growth-ai-multilingual-kit', 'growth-ai-channel-reconcile',
   'projects-ai-flow', 'projects-ai-dossier', 'tasks-ai-ripple', 'issues-ai-root-cause', 'issues-ai-feedback',
   'tests-ai-rtm', 'reviews-ai-commercial', 'reviews-ai-technical', 'reviews-ai-final',
@@ -100,6 +101,64 @@ it('keeps the growth hierarchy, tool assignments and benchmark slots stable for 
     ['products-version-ledger', 'product_versions_list, product_version_upsert'],
     ['products-detail-commercial', 'product_detail_get'],
     ['growth-launch-readiness', 'gtm_launches_list'],
+  ]);
+});
+
+it('keeps the planning hierarchy, tool evidence and benchmark slots stable for overlays', () => {
+  const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'plan')!.children!;
+  expect(modules.map(module => module.children!.map(group => [group.id, group.children!.map(node => node.id)]))).toEqual([
+    [
+      ['insights-signal-intake', ['insights-action-engine', 'insights-intel-scoring', 'insights-ai-cross-domain']],
+      ['insights-conversion', ['insights-adopt-convert', 'insights-idea-rice-pool']],
+      ['insights-reconciliation', ['insights-three-source-diff']],
+    ],
+    [
+      ['portfolio-matrix-kpi', ['portfolio-line-matrix', 'portfolio-commercial-gaps']],
+      ['portfolio-span-scoring', ['portfolio-span-quadrant', 'portfolio-bubble-drilldown']],
+      ['portfolio-capacity-balance', ['portfolio-quarterly-fte']],
+    ],
+    [
+      ['roadmap-multi-gen', ['roadmap-generation-plan', 'roadmap-version-timeline']],
+      ['roadmap-dependencies', ['roadmap-delay-propagation', 'roadmap-cycle-guard']],
+      ['roadmap-tech-baseline', ['roadmap-tech-trl-track', 'roadmap-baseline-drift']],
+    ],
+    [
+      ['bc-charter-input', ['bc-ledger-and-gaps', 'bc-ai-charter-pnl', 'bc-ai-baff-voice']],
+      ['bc-financial-baseline', ['bc-scenario-sandbox', 'bc-baseline-freeze']],
+      ['bc-review-plr', ['bc-cdcp-project-handoff', 'bc-post-launch-variance']],
+    ],
+    [
+      ['pr-confidential-vault', ['pr-owner-isolated-entry', 'pr-revoke-instant-clear', 'pr-topic-portfolio']],
+      ['pr-document-library', ['pr-feasibility-viewer', 'pr-structured-reader', 'pr-category-catalog', 'pr-verified-download']],
+      ['pr-review-transfer', ['pr-blind-review-patents', 'pr-dossier-handoff', 'pr-ai-five-dim-eval']],
+    ],
+  ]);
+  const flat = flattenBlueprintTree(modules);
+  const leaves = flat.filter(item => item.isLeaf);
+  expect(leaves).toHaveLength(34);
+  for (const { node } of flat) expect(node.title).toMatch(/^[一-鿿]+$/u);
+  for (const { node, ancestorIds } of leaves) {
+    expect(node.evidenceTier, node.id).toBe(planned.has(node.id) ? 'L0' : 'L1');
+    expect(node.benchmarks!.map(item => item.era)).toEqual(['gen1', 'gen3', 'gen3']);
+    expect(node.entryCoverage!.page).not.toBe('仅通过 MCP 调用');
+    for (const tool of toolCases[ancestorIds[0]]) {
+      if (!node.contract!.userEntrypoints.includes(tool.name)) continue;
+      expect(node.evidences, tool.name).toContainEqual(expect.objectContaining({
+        kind: 'unit', artifactRef: tool.test, summary: expect.stringContaining(tool.behavior),
+      }));
+    }
+  }
+  expect(leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用')
+    .map(({ node }) => [node.id, node.entryCoverage!.mcp])).toEqual([
+    ['insights-action-engine', 'insight_actions_list'],
+    ['insights-adopt-convert', 'insight_idea_create'],
+    ['portfolio-line-matrix', 'portfolio_matrix_list'],
+    ['roadmap-generation-plan', 'roadmap_list'],
+    ['bc-ledger-and-gaps', 'biz_cases_list, biz_case_get'],
+    ['bc-post-launch-variance', 'biz_plr_list'],
+    ['pr-owner-isolated-entry', 'rd_pre_research_list_topics, rd_pre_research_upsert_record'],
+    ['pr-structured-reader', 'rd_pre_research_get_document'],
+    ['pr-category-catalog', 'rd_pre_research_list_documents'],
   ]);
 });
 
@@ -207,14 +266,27 @@ it('requires complete contracts and distinct traditional and cloud benchmarks ev
   expect(summarizeBlueprintMetrics(nodes).benchmarkFullyMetCount).toBe(leaves.length);
 });
 
-const planningL2Passed = new Set([
-  'insights-check', 'insights-reconcile',
-  'insights-mcp-insight_actions_list', 'insights-mcp-insight_idea_create',
-  'plan-portfolio-score', 'plan-portfolio-drill', 'plan-portfolio-mcp-portfolio_matrix_list',
-  'plan-roadmap-cycles', 'plan-roadmap-mcp-roadmap_list',
-  'plan-business-case-check', 'plan-business-case-freeze', 'plan-business-case-variance',
-  'plan-business-case-mcp-biz_cases_list', 'plan-business-case-mcp-biz_case_get', 'plan-business-case-mcp-biz_plr_list',
-]);
+it('retains the original planning checks without promoting partial coverage to live evidence', () => {
+  const plan = buildRdBlueprintSpec().nodes.find(node => node.id === 'plan')!;
+  const leaves = flattenBlueprintTree([plan]).filter(item => item.isLeaf);
+  const [planning, batchOne] = PLANNING_LIVE_HISTORY;
+  expect(planning).toMatchObject({ artifactRef: 'live-verify-planning-20261222', verifiedAt: '2026-12-22' });
+  expect(batchOne).toMatchObject({ artifactRef: 'live-verify-b1-20261223', verifiedAt: '2026-12-23' });
+  expect(Object.values(planning.summaries).flat()).toHaveLength(15);
+  expect(Object.values(batchOne.summaries).flat()).toHaveLength(10);
+  for (const batch of PLANNING_LIVE_HISTORY) {
+    for (const [id, checks] of Object.entries(batch.summaries)) {
+      expect(leaves.find(({ node }) => node.id === id)?.node.evidenceTier, id).toBe('L1');
+      expect(LIVE_L2_EVIDENCES[id]).toBeUndefined();
+      for (const summary of checks) expect(summary).toContain(batch.verifiedAt);
+    }
+  }
+  const controlled = Object.entries(batchOne.summaries).filter(([id]) => id.startsWith('pr-')).flatMap(([, checks]) => checks);
+  expect(controlled).toHaveLength(8);
+  for (const summary of controlled) {
+    expect(summary).toContain('13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口');
+  }
+});
 
 const projectsBatch3aL2Passed = new Set([
   'projects-views', 'projects-weekly',
@@ -262,32 +334,11 @@ const plmBatch4bPartial = [
 const plmBatch4bFailed = ['eng-prototypes-check'];
 
 const b1Live20261223Passed = new Set([
-  'plan-roadmap-check',
-  'plan-roadmap-milestones',
-  'plan-pre-research-check',
-  'plan-pre-research-original',
-  'plan-pre-research-reader',
-  'plan-pre-research-categories',
-  'plan-pre-research-mcp-rd_pre_research_list_topics',
-  'plan-pre-research-mcp-rd_pre_research_list_documents',
-  'plan-pre-research-mcp-rd_pre_research_get_document',
-  'plan-pre-research-mcp-rd_pre_research_upsert_record',
   'access-check',
   'access-limits',
   'admin-cache',
   'admin-paging',
   'blueprint-mount',
-]);
-
-const b1PreResearchControlledIds = new Set([
-  'plan-pre-research-check',
-  'plan-pre-research-original',
-  'plan-pre-research-reader',
-  'plan-pre-research-categories',
-  'plan-pre-research-mcp-rd_pre_research_list_topics',
-  'plan-pre-research-mcp-rd_pre_research_list_documents',
-  'plan-pre-research-mcp-rd_pre_research_get_document',
-  'plan-pre-research-mcp-rd_pre_research_upsert_record',
 ]);
 
 const b2Live20261223Passed = new Set([
@@ -310,14 +361,14 @@ const b2Live20261223Passed = new Set([
 
 const b1DefectsRemainingL1 = [
   'admin-audit',
-  'plan-portfolio-check',
+  'portfolio-commercial-gaps',
   'access-identity',
   'access-mcp',
 ];
 
 const planningLiveOpen = [
-  'insights-signals',
-  'plan-portfolio-check',
+  'insights-action-engine',
+  'portfolio-commercial-gaps',
 ];
 
 const projectsBatch3aPartial = [
@@ -331,13 +382,13 @@ const projectsBatch3bPartial = [
   'timesheet-daily',
 ];
 
-it('closes only the 101 live-verified actions at L2 and keeps partial and failed actions open', () => {
+it('closes only the 76 live-verified actions at L2 and keeps partial and failed actions open', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
   expect(count).toBe(204);
   expect(leaves.filter(item => item.ancestorIds[0] === 'biz' && item.node.evidenceTier === 'L2')).toHaveLength(0);
-  expect(planningL2Passed.size).toBe(15);
+  expect(leaves.filter(item => item.ancestorIds[0] === 'plan' && item.node.evidenceTier === 'L2')).toHaveLength(0);
   expect(projectsBatch3aL2Passed.size).toBe(35);
   expect(projectsBatch3bL2Passed.size).toBe(8);
   expect(new Set(projectsBatch3bPartial).size).toBe(7);
@@ -345,11 +396,10 @@ it('closes only the 101 live-verified actions at L2 and keeps partial and failed
   expect(new Set(plmBatch4aPartial).size).toBe(11);
   expect(plmBatch4bL2Passed.size).toBe(10);
   expect(new Set(plmBatch4bPartial).size).toBe(8);
-  expect(b1Live20261223Passed.size).toBe(15);
+  expect(b1Live20261223Passed.size).toBe(5);
   expect(b2Live20261223Passed.size).toBe(15);
   const allL2Passed = new Map<string, string>();
   for (const [ids, artifactRef] of [
-    [planningL2Passed, 'live-verify-planning-20261222'],
     [projectsBatch3aL2Passed, 'live-verify-projects-3a-20261222'],
     [projectsBatch3bL2Passed, 'live-verify-projects-3b-20261222'],
     [plmBatch4aL2Passed, 'live-verify-plm-4a-20261222'],
@@ -360,7 +410,8 @@ it('closes only the 101 live-verified actions at L2 and keeps partial and failed
     for (const id of ids) allL2Passed.set(id, artifactRef);
   }
   allL2Passed.set('admin-check', 'live-verify-platform-5-20261222');
-  expect(allL2Passed.size).toBe(101);
+  expect(allL2Passed.size).toBe(76);
+  expect(new Set(Object.keys(LIVE_L2_EVIDENCES))).toEqual(new Set(allL2Passed.keys()));
   for (const [id, file] of [['risks-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
       status: 'done', evidenceTier: 'L2', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
@@ -425,11 +476,6 @@ it('closes only the 101 live-verified actions at L2 and keeps partial and failed
         artifactRef: expectedArtifactRef,
       })]);
       expect(e2eEvidences[0].summary?.trim(), node.id).toBeTruthy();
-      if (b1PreResearchControlledIds.has(node.id)) {
-        expect(e2eEvidences[0].summary, node.id).toContain(
-          '13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口',
-        );
-      }
       if (node.id === 'admin-check') {
         expect(e2eEvidences[0].summary).toMatch(/projects.*v0.*v1.*回滚.*v2.*逐字段.*57.*58/);
       }
@@ -455,13 +501,13 @@ it('closes only the 101 live-verified actions at L2 and keeps partial and failed
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 101, l2RealDriverCount: 101, l3InvariantCount: 0, needsEvidence: 65,
+    closedWithEvidence: 76, l2RealDriverCount: 76, l3InvariantCount: 0, needsEvidence: 90,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(65);
+  expect(metrics.l1UnitOnlyCount).toBe(90);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 101, needsEvidenceCount: 65, tabCompliantModules: count,
+    verifiedCount: 76, needsEvidenceCount: 90, tabCompliantModules: count,
   })]);
 });

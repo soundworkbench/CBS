@@ -12,31 +12,78 @@ const B1_ARTIFACT_REF = 'live-verify-b1-20261223';
 const B2_ARTIFACT_REF = 'live-verify-b2-20261223';
 const LIVE_EVIDENCE_TITLE = '三画像真机实驱与 2× 实拍验收';
 
-// 经营增长重组后尚无整项通过真机验收的新叶子，旧页面和单工具实证不跨范围沿用。
-const PLANNING_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 机会洞察（4 项 PASS；insights-signals 等非全绿项保持 L1）
-  'insights-check': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：建议采纳转需求或立项论证及只读角色阻断正常。',
-  'insights-reconcile': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：三源数据对账差异追踪与冷却限制正常。',
-  'insights-mcp-insight_actions_list': '2026-12-22 正式站三合成画像实驱验收通过：insight_actions_list 按权限范围返回可见行动建议。',
-  'insights-mcp-insight_idea_create': '2026-12-22 正式站三合成画像实驱验收通过：insight_idea_create 写权限边界与只读拒绝校验生效。',
-
-  // 投资组合（3 项 PASS；plan-portfolio-check 等非全绿项保持 L1）
-  'plan-portfolio-score': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：双轴评分象限落点与缺项待评区分类准确。',
-  'plan-portfolio-drill': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：组合气泡按产品线过滤并联动定位产品详情。',
-  'plan-portfolio-mcp-portfolio_matrix_list': '2026-12-22 正式站三合成画像实驱验收通过：portfolio_matrix_list 按角色权限隔离返回组合矩阵数据。',
-
-  // 产品路标（2 项 PASS；plan-roadmap-check 等非全绿项保持 L1）
-  'plan-roadmap-cycles': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：循环依赖拦截与冲突提示生效。',
-  'plan-roadmap-mcp-roadmap_list': '2026-12-22 正式站三合成画像实驱验收通过：roadmap_list 按产品线与权限范围返回路标数据。',
-
-  // 商业论证（6 项 PASS）
-  'plan-business-case-check': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：商业论证数据缺口标注与财务字段权限隔离正常。',
-  'plan-business-case-freeze': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：情景比较与带锁版本冻结论证基线正常。',
-  'plan-business-case-variance': '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：上市后多周期复盘偏差展示与结论录入正常。',
-  'plan-business-case-mcp-biz_cases_list': '2026-12-22 正式站三合成画像实驱验收通过：biz_cases_list 按财务权限范围返回可见商业论证列表。',
-  'plan-business-case-mcp-biz_case_get': '2026-12-22 正式站三合成画像实驱验收通过：biz_case_get 按角色裁剪论证详情与敏感财务字段。',
-  'plan-business-case-mcp-biz_plr_list': '2026-12-22 正式站三合成画像实驱验收通过：biz_plr_list 返回对应论证的上市后复盘清单。',
-};
+// 旧页面和单工具的实证仅供追溯，不能证明重组后的整项业务已通过真机验收。
+export const PLANNING_LIVE_HISTORY = [
+  {
+    artifactRef: PLANNING_ARTIFACT_REF, verifiedAt: VERIFIED_AT,
+    summaries: {
+      'insights-adopt-convert': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：建议采纳转需求或立项论证及只读角色阻断正常。',
+        '2026-12-22 正式站三合成画像实驱验收通过：insight_idea_create 写权限边界与只读拒绝校验生效。',
+      ],
+      'insights-three-source-diff': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：三源数据对账差异追踪与冷却限制正常。',
+      ],
+      'insights-action-engine': [
+        '2026-12-22 正式站三合成画像实驱验收通过：insight_actions_list 按权限范围返回可见行动建议。',
+      ],
+      'portfolio-span-quadrant': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：双轴评分象限落点与缺项待评区分类准确。',
+      ],
+      'portfolio-bubble-drilldown': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：组合气泡按产品线过滤并联动定位产品详情。',
+      ],
+      'portfolio-line-matrix': [
+        '2026-12-22 正式站三合成画像实驱验收通过：portfolio_matrix_list 按角色权限隔离返回组合矩阵数据。',
+      ],
+      'roadmap-cycle-guard': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：循环依赖拦截与冲突提示生效。',
+      ],
+      'roadmap-generation-plan': [
+        '2026-12-22 正式站三合成画像实驱验收通过：roadmap_list 按产品线与权限范围返回路标数据。',
+      ],
+      'bc-ledger-and-gaps': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：商业论证数据缺口标注与财务字段权限隔离正常。',
+        '2026-12-22 正式站三合成画像实驱验收通过：biz_cases_list 按财务权限范围返回可见商业论证列表。',
+        '2026-12-22 正式站三合成画像实驱验收通过：biz_case_get 按角色裁剪论证详情与敏感财务字段。',
+      ],
+      'bc-baseline-freeze': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：情景比较与带锁版本冻结论证基线正常。',
+      ],
+      'bc-post-launch-variance': [
+        '2026-12-22 正式站三合成画像实驱与 2× 实拍验收通过：上市后多周期复盘偏差展示与结论录入正常。',
+        '2026-12-22 正式站三合成画像实驱验收通过：biz_plr_list 返回对应论证的上市后复盘清单。',
+      ],
+    },
+  },
+  {
+    artifactRef: B1_ARTIFACT_REF, verifiedAt: VERIFIED_AT_B1,
+    summaries: {
+      'roadmap-version-timeline': [
+        '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：产品路标时间线与只读边界校验正常。',
+      ],
+      'roadmap-delay-propagation': [
+        '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：路标里程碑联动、排期展示与状态核验通过。',
+      ],
+      'pr-owner-isolated-entry': [
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研权限隔离与主列表校验通过。',
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_list_topics 负责人调用返回主题列表且非负责人拒绝。',
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_upsert_record 负责人写入校验生效且非负责人拒绝。',
+      ],
+      'pr-verified-download': [
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研原件受控访问与归档记录校验通过。',
+      ],
+      'pr-structured-reader': [
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：真实原件读取器分页渲染与路径防穿越校验通过。',
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_get_document 负责人读取原件内容准确且非负责人拒绝。',
+      ],
+      'pr-category-catalog': [
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研分类筛选与主题归组校验通过。',
+        '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_list_documents 负责人调用返回文档清单且非负责人拒绝。',
+      ],
+    },
+  },
+] as const;
 
 const PROJECTS_BATCH3A_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   // 项目清单（2 项 UI + 12 项 MCP PASS；projects-check 与 projects-mcp-ipd_project_update 保持 L1）
@@ -120,18 +167,6 @@ const PLATFORM_BATCH5_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
 };
 
 const B1_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 产品规划（10 项：产品路标 2 项 + 技术预研受控容器真机实驱 8 项）
-  'plan-roadmap-check': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：产品路标时间线与只读边界校验正常。',
-  'plan-roadmap-milestones': '2026-12-23 波士顿 13400 真机三合成画像实驱与 2× 实拍验收通过：路标里程碑联动、排期展示与状态核验通过。',
-  'plan-pre-research-check': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研权限隔离与主列表校验通过。',
-  'plan-pre-research-original': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研原件受控访问与归档记录校验通过。',
-  'plan-pre-research-reader': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：真实原件读取器分页渲染与路径防穿越校验通过。',
-  'plan-pre-research-categories': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：预研分类筛选与主题归组校验通过。',
-  'plan-pre-research-mcp-rd_pre_research_list_topics': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_list_topics 负责人调用返回主题列表且非负责人拒绝。',
-  'plan-pre-research-mcp-rd_pre_research_list_documents': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_list_documents 负责人调用返回文档清单且非负责人拒绝。',
-  'plan-pre-research-mcp-rd_pre_research_get_document': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_get_document 负责人读取原件内容准确且非负责人拒绝。',
-  'plan-pre-research-mcp-rd_pre_research_upsert_record': '2026-12-23 13400 容器内同版源码+实库+真实原件读取器+合成负责人受控实驱，站点 4 类非负责人均 403/无入口：rd_pre_research_upsert_record 负责人写入校验生效且非负责人拒绝。',
-
   // 平台底座（5 项）
   'access-check': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：成员角色撤销后下一请求即时失效，不跨请求复用旧授权。',
   'access-limits': '2026-12-23 波士顿 13400 真机三合成画像实驱验收通过：个人 MCP 读写限流窗口按密钥与动作类型隔离计数生效。',
@@ -189,7 +224,6 @@ function buildLiveEvidences(
 }
 
 export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvidence>> = Object.fromEntries([
-  ...buildLiveEvidences(PLANNING_LIVE_SUMMARIES, PLANNING_ARTIFACT_REF),
   ...buildLiveEvidences(PROJECTS_BATCH3A_LIVE_SUMMARIES, PROJECTS_BATCH3A_ARTIFACT_REF),
   ...buildLiveEvidences(PROJECTS_BATCH3B_LIVE_SUMMARIES, PROJECTS_BATCH3B_ARTIFACT_REF),
   ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
