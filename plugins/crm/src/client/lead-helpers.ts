@@ -6,6 +6,48 @@ import type { LeadEventRecord } from './api';
 
 export type PillTone = NonNullable<StatusPillProps['tone']>;
 
+type ScopeLabelEntry = string | { zh?: string; en?: string };
+
+interface WorkbenchOrgGlobal {
+  __WORKBENCH_ORG__?: {
+    ownerLineLabels?: Record<string, ScopeLabelEntry>;
+  };
+}
+
+export function resolveScopeLabel(code: string | null | undefined): string {
+  const raw = typeof code === 'string' ? code.trim() : '';
+  if (!raw) return '';
+  const labels = (globalThis as WorkbenchOrgGlobal).__WORKBENCH_ORG__?.ownerLineLabels;
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) {
+    return raw;
+  }
+  let entry: ScopeLabelEntry | undefined = Object.prototype.hasOwnProperty.call(labels, raw)
+    ? labels[raw]
+    : undefined;
+  if (entry === undefined) {
+    const lowered = raw.toLowerCase();
+    for (const [key, value] of Object.entries(labels)) {
+      if (key.trim().toLowerCase() === lowered) {
+        entry = value;
+        break;
+      }
+    }
+  }
+  if (typeof entry === 'string') {
+    const trimmed = entry.trim();
+    if (trimmed) return trimmed;
+  } else if (entry && typeof entry === 'object') {
+    const preferred =
+      typeof entry.zh === 'string' && entry.zh.trim()
+        ? entry.zh.trim()
+        : typeof entry.en === 'string' && entry.en.trim()
+          ? entry.en.trim()
+          : '';
+    if (preferred) return preferred;
+  }
+  return raw;
+}
+
 export const STAGE_LABELS: Record<LeadStatus, string> = Object.fromEntries(
   LEAD_STAGES.map(stage => [stage.status, stage.label]),
 ) as Record<LeadStatus, string>;

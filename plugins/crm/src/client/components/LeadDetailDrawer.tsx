@@ -33,6 +33,7 @@ import {
   INTENT_LABELS,
   mapLeadEventsToTimeline,
   REGISTRY_LABELS,
+  resolveScopeLabel,
   STAGE_LABELS,
   STAGE_TONES,
 } from '../lead-helpers';
@@ -356,7 +357,7 @@ export function LeadDetailDrawer({
                 </div>
                 <div className="sw-crm-kv-item">
                   <dt>产线 / 区域</dt>
-                  <dd>{detail.productLine} / {detail.region}</dd>
+                  <dd>{resolveScopeLabel(detail.productLine)} / {resolveScopeLabel(detail.region)}</dd>
                 </div>
                 <div className="sw-crm-kv-item">
                   <dt>渠道来源</dt>
