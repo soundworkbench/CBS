@@ -158,8 +158,9 @@ export function checkRdTableGeometry(baseDir = rdRoot) {
   if (!/\.sw-rd-root\s+td\s+\[data-slot="button"\]\[data-variant="link"\]\s*\{[^}]*justify-content\s*:\s*flex-start[^}]*text-align\s*:\s*start[^}]*padding-inline\s*:\s*0/s.test(css)) {
     violations.push('src/client/styles/select.css: rd-table-geometry/cell-link-align — missing global left-aligned td link button rule');
   }
-  if (!/\.sw-rd-root\s+td\s+span\.sw-status-pill\[data-tone="quiet"\]:not\(\.rd-review\)\s*\{[^}]*padding-inline\s*:\s*0/.test(css)) {
-    violations.push('src/client/styles/select.css: rd-table-geometry/quiet-pill-align — missing quiet StatusPill padding-inline: 0 rule');
+  const cssClean = stripComments(css);
+  if (/\.sw-status-pill\[data-tone=["']quiet["']\][^{]*\{[^}]*padding-inline\s*:\s*0(?:px|rem|em)?\b/.test(cssClean)) {
+    violations.push('src/client/styles/select.css: rd-table-geometry/quiet-pill-align — forbidden quiet StatusPill padding-inline: 0 override');
   }
 
   // ---- Poteto-Mode Static Performance Gates ----
