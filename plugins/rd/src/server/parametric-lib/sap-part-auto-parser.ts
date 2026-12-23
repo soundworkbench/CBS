@@ -51,6 +51,7 @@ const SMD_PACKAGE_RE = /(?<![A-Za-z0-9])(0201|0402|0603|0805|1206|1210|1812|2010
 const STRAIN_GAUGE_RE = /应变片|应变计|电阻应变/;
 const HIGH_PRIORITY_PACKAGING_RE = /标签|铭牌|衬垫|包装盒|纸箱|内衬|泡沫|(?<![A-Za-z0-9])EPE(?![A-Za-z0-9])|防震箱/i;
 const HIGH_PRIORITY_PCB_RE = /(?:^|[\s/])pcb-|转接板|按键板|功能板|印制板|电路板|裸板|pcba/i;
+const HIGH_PRIORITY_ANALOG_IC_RE = /有源滤波器|滤波器?芯片|\bfilters\s*-\s*active\b|\bintegrated\s+circuits\s*\(ics\)\s*\/\s*(?:interface|linear|audio)\b/i;
 const STENCIL_RE = /(?<!不锈)钢网/;
 const TOOLING_EXTRA_RE = /清角刀/;
 const PNEUMATIC_EQUIPMENT_RE = /空气压缩机|气泵|空压机|储气罐/;
@@ -102,6 +103,7 @@ function detectCategory(text: string, decoded: DecodedMpnResult | null, hint?: s
 
   if (HIGH_PRIORITY_PACKAGING_RE.test(text)) return 'packaging_aux';
   if (HIGH_PRIORITY_PCB_RE.test(text) && !STENCIL_RE.test(text)) return 'pcb_board';
+  if (HIGH_PRIORITY_ANALOG_IC_RE.test(text)) return 'analog_ic';
   if (/mems\s*拾音器|硅麦|拾音器|microphone|\bmic\b/i.test(text)) return 'mems_mic';
   if (/换能器|超声探头|超声波传感器|压电陶瓷|transducer/i.test(text)) return 'acoustic_transducer';
   if (!STRAIN_GAUGE_RE.test(text) && (/贴片电阻|厚膜电阻|薄膜电阻|电阻|resistor/i.test(text) || decoded?.category === 'resistor_smd')) {

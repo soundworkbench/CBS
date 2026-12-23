@@ -659,6 +659,38 @@ describe('Parametric Lib — Deterministic SAP Part Auto-Parser', () => {
       expect(parseSapPartText({ name: equip }).category_code, equip).not.toBe('sensor_module');
     }
   });
+
+  it('classifies active filter and analog/interface ICs ahead of Switched Capacitor without affecting ceramic capacitors', () => {
+    const lmf = parseSapPartText({
+      name: 'Integrated Circuits (ICs) / Interface / Filters - Active 贴片有源滤波器芯片-LMF100CIWM-TI',
+      spec: 'Switched Capacitor · 2-Channel · SOIC-20',
+    });
+    expect(lmf.category_code).toBe('analog_ic');
+    expect(lmf.mpn).toBe('LMF100CIWM');
+    expect(lmf.mfr).toBe('德州仪器 (TI)');
+    expect(lmf.params.find((p) => p.param_key === 'package_case')?.raw_display_value).toBe('SOIC-20');
+
+    for (const icInput of [
+      { name: '贴片有源滤波器芯片-LMF100CIWM-TI', spec: 'Switched Capacitor' },
+      { name: '滤波芯片 MAX291', spec: 'Switched Capacitor Lowpass Filter' },
+      { name: 'Integrated Circuits (ICs) / Interface / Filters - Active', spec: 'Switched Capacitor' },
+      { name: 'Integrated Circuits (ICs) / Linear / Amplifiers', spec: 'Capacitor-coupled OpAmp' },
+      { name: 'Integrated Circuits (ICs) / Audio / Special Purpose', spec: 'Switched Capacitor' },
+    ]) {
+      expect(parseSapPartText(icInput).category_code, icInput.name).toBe('analog_ic');
+    }
+
+    const ceramicCap = parseSapPartText({
+      name: 'Capacitors / Ceramic Capacitors 0402 100nF 16V X7R ±10%',
+      spec: 'MLCC Ceramic Capacitor 0402 100nF 16V X7R',
+    });
+    expect(ceramicCap.category_code).toBe('capacitor_mlcc');
+    const capMap = Object.fromEntries(ceramicCap.params.map((p) => [p.param_key, p]));
+    expect(capMap.package_case?.raw_display_value).toBe('0402');
+    expect(capMap.capacitance_f?.numeric_base_value).toBeCloseTo(1e-7, 15);
+    expect(capMap.voltage_v?.numeric_base_value).toBe(16);
+    expect(capMap.dielectric?.raw_display_value).toBe('X7R');
+  });
 });
 
 describe('Parametric Lib — External Catalog SSRF Guard & Exact MPN Verification', () => {
