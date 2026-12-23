@@ -46,7 +46,7 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
   linkedPartCode?: string;
 }) {
   const {
-    isNative, canEditProject, isReadOnly, activeTab, setActiveTab, showAiPrereview, setShowAiPrereview,
+    isNative, canEditProject, isReadOnly, activeTab, activeTabGroup, setActiveTab, setCreateRequest, showAiPrereview, setShowAiPrereview,
     linkedProducts, catalogProducts, linkedProductsLoading, trVerdict, criticalOpenCount, totalHours,
     hoursScope, setGateKey, createRequest, togglingId, sendingFeishu, feishuReceipt,
     setFeishuReceipt, feishuError, setFeishuError, loadLinkedProducts,
@@ -113,7 +113,44 @@ export function ProjectDetailPanel({ model, project, linkedPartCode }: {
   };
 
   return (
-    <div className="rd-pd-panel" key={activeTab} role="tabpanel" aria-label={PROJECT_DETAIL_TABS.find((t) => t.key === activeTab)?.label}>
+    <div
+      className="rd-pd-panel"
+      role="tabpanel"
+      aria-label={PROJECT_DETAIL_TABS.find((t) => t.key === activeTab)?.label}
+      data-active-project-tab={activeTab}
+      data-active-project-group={activeTabGroup.key}
+    >
+      {activeTabGroup.tabs.length > 1 && (
+        <div className="rd-pd-subnav-bar">
+          <nav
+            className="rd-pd-subnav"
+            aria-label={`${activeTabGroup.label}子视图`}
+            data-project-subnav={activeTabGroup.key}
+          >
+            {activeTabGroup.tabs.map((tabKey) => {
+              const meta = PROJECT_DETAIL_TABS.find((t) => t.key === tabKey);
+              const selected = activeTab === tabKey;
+              return (
+                <button
+                  key={tabKey}
+                  type="button"
+                  className="rd-pd-subnav-btn"
+                  aria-current={selected ? 'page' : undefined}
+                  data-active={selected ? 'true' : 'false'}
+                  data-project-subtab={tabKey}
+                  data-project-tab={tabKey}
+                  onClick={() => {
+                    setActiveTab(tabKey);
+                    if (tabKey !== 'tasks') setCreateRequest(0);
+                  }}
+                >
+                  {meta?.label ?? tabKey}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      )}
       {activeTab === 'overview' && (
         <div data-project-subview="overview">
           {/* Explicit Linked Products & Target Versions Card */}
