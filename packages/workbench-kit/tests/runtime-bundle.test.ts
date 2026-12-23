@@ -18,6 +18,7 @@ it('provides the record components through the shell AMD runtime', () => {
   for (const name of [
     'HierarchyTreeTable', 'HeatmapMatrix', 'FormField', 'FormSection',
     'StageStepper', 'FilterBar', 'BulkActionBar', 'CollectionView', 'CategoryTreeSidebar', 'SavedViewsBar',
+    'InlineStatusSelect', 'RecordCollectionView', 'StageKanbanBoard', 'TimelineList',
   ] as const) {
     expect(kit[name], name).toBeTypeOf('function')
   }
