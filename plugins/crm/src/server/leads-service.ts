@@ -1222,6 +1222,10 @@ export function createLeadService(db: Database, deps: LeadServiceDeps = {}) {
       if (isPlaceholderValue(targetName)) {
         return runTransaction(db, async tx => {
           await ensureLeadUniqueIndexes(db, tx, { requireCatalogRows: true });
+          const lockedLead = await findLeadById(input.leadId, tx, true);
+          if (!lockedLead) throw new CrmLeadError(404, 'LEAD_NOT_FOUND');
+          requireLeadAccess(actor, lockedLead);
+
           const updated = await queryRows(
             db,
             `UPDATE crm_leads
@@ -1229,17 +1233,19 @@ export function createLeadService(db: Database, deps: LeadServiceDeps = {}) {
                  registry_snapshot = $1::jsonb,
                  updated_at = $2::timestamptz,
                  version = version + 1
-             WHERE id = $3::bigint
+             WHERE id = $3::bigint AND version = $4
              RETURNING *`,
             [
               JSON.stringify({ skipped: true, reason: 'PLACEHOLDER_NAME', queriedName: targetName }),
               now().toISOString(),
-              lead.id,
+              lockedLead.id,
+              lockedLead.version,
             ],
             tx,
           );
+          if (updated.length === 0) throw new CrmLeadError(409, 'VERSION_CONFLICT');
           const ev = await insertEventIdempotent(actor, {
-            leadId: lead.id,
+            leadId: lockedLead.id,
             kind: 'registry_verify',
             eventKey: input.eventKey ?? null,
             payload: { status: 'skipped_placeholder', providerCalled: false, cached: false },
@@ -1300,6 +1306,10 @@ export function createLeadService(db: Database, deps: LeadServiceDeps = {}) {
 
       return runTransaction(db, async tx => {
         await ensureLeadUniqueIndexes(db, tx, { requireCatalogRows: true });
+        const lockedLead = await findLeadById(input.leadId, tx, true);
+        if (!lockedLead) throw new CrmLeadError(404, 'LEAD_NOT_FOUND');
+        requireLeadAccess(actor, lockedLead);
+
         const updated = await queryRows(
           db,
           `UPDATE crm_leads
@@ -1307,13 +1317,14 @@ export function createLeadService(db: Database, deps: LeadServiceDeps = {}) {
                registry_snapshot = $2::jsonb,
                updated_at = $3::timestamptz,
                version = version + 1
-           WHERE id = $4::bigint
+           WHERE id = $4::bigint AND version = $5
            RETURNING *`,
-          [status, JSON.stringify(snapshot), now().toISOString(), lead.id],
+          [status, JSON.stringify(snapshot), now().toISOString(), lockedLead.id, lockedLead.version],
           tx,
         );
+        if (updated.length === 0) throw new CrmLeadError(409, 'VERSION_CONFLICT');
         const ev = await insertEventIdempotent(actor, {
-          leadId: lead.id,
+          leadId: lockedLead.id,
           kind: 'registry_verify',
           eventKey: input.eventKey ?? null,
           payload: { status, providerCalled, cached, isolated, candidateCount: candidates.length },
@@ -1918,6 +1929,17 @@ export function createLeadService(db: Database, deps: LeadServiceDeps = {}) {
       },
     ) {
       requireWritable(actor);
+      const canAdvanceStage = actor.roles.some(role =>
+        role === 'crm_sales'
+        || role === 'crm_team_lead'
+        || role === 'crm_dept_head'
+        || role === 'crm_product_lead'
+        || role === 'crm_mgmt'
+        || role === 'crm_admin',
+      );
+      if (!canAdvanceStage) {
+        throw new CrmDenied('STAGE_ADVANCE_FORBIDDEN');
+      }
       if (!isValidLeadStatus(input.targetStage)) {
         throw new CrmLeadError(400, 'INVALID_STAGE');
       }
@@ -1926,6 +1948,9 @@ export function createLeadService(db: Database, deps: LeadServiceDeps = {}) {
       }
       if (input.targetStage === 'pending_dispatch' || input.targetStage === 'archived_non_inquiry') {
         throw new CrmLeadError(409, 'USE_MARKET_CONFIRM_ACTION');
+      }
+      if (input.targetStage === 'assigned') {
+        throw new CrmLeadError(409, 'USE_LEADER_REASSIGN_ACTION');
       }
       if (!Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1) {
         throw new CrmLeadError(400, 'INVALID_VERSION');
@@ -1936,6 +1961,17 @@ export function createLeadService(db: Database, deps: LeadServiceDeps = {}) {
         const lead = await findLeadById(input.leadId, tx, true);
         if (!lead) throw new CrmLeadError(404, 'LEAD_NOT_FOUND');
         requireLeadAccess(actor, lead);
+
+        if (lead.status === 'pending_dispatch') {
+          const canDispatchClose = actor.roles.some(role =>
+            role === 'crm_team_lead' || role === 'crm_dept_head' || role === 'crm_admin' || role === 'crm_mgmt',
+          );
+          if (!canDispatchClose) {
+            throw new CrmDenied('STAGE_ADVANCE_FORBIDDEN');
+          }
+        } else if (lead.ownerId === null) {
+          throw new CrmLeadError(409, 'LEAD_OWNER_REQUIRED', 'Lead must have an assigned owner before advancing stage');
+        }
 
         if (!canTransitionStage(lead.status, input.targetStage)) {
           throw new CrmLeadError(409, 'INVALID_STAGE_TRANSITION', `Cannot transition from ${lead.status} to ${input.targetStage}`);

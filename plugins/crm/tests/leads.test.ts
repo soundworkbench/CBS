@@ -725,4 +725,117 @@ describe('CRM Leads Phase 1A Backend & Contracts', () => {
     expect(found[0].path).toContain('/crm/leads?lead=');
     expect(normalizePhone(makePhone(801))).toBe(makePhone(801));
   });
+
+  it('blocks advanceStage bypass from pending_dispatch to assigned and enforces sales role & owner presence', async () => {
+    const service = createLeadService(harness.db);
+    const { marketingEast, teamLeadEastA, salesEastA1 } = harness.actors;
+
+    const captured = await service.multimodalCapture(marketingEast, {
+      attachments: [{ filename: 'c.png', mimeType: 'image/png', sizeBytes: 100 }],
+      fields: { phone: makePhone(901), terminalCompany: '风控测试科技', productLine: 'alpha', regionCode: 'east' },
+      fieldSources: { phone: 'ocr_card' },
+    });
+    const confirmed = await service.marketConfirm(marketingEast, {
+      leadId: captured.lead!.id,
+      decision: 'confirm',
+      expectedVersion: captured.lead!.version,
+    });
+    expect(confirmed.lead.status).toBe('pending_dispatch');
+    expect(confirmed.lead.ownerId).toBeNull();
+
+    // Marketing cannot use advanceStage to bypass leaderReassign (403).
+    await expect(service.advanceStage(marketingEast, {
+      leadId: confirmed.lead.id,
+      targetStage: 'assigned',
+      expectedVersion: confirmed.lead.version,
+    })).rejects.toMatchObject({ status: 403, code: 'STAGE_ADVANCE_FORBIDDEN' });
+
+    // Even team lead cannot use advanceStage to transition to assigned (must use leaderReassign, 409).
+    await expect(service.advanceStage(teamLeadEastA, {
+      leadId: confirmed.lead.id,
+      targetStage: 'assigned',
+      expectedVersion: confirmed.lead.version,
+    })).rejects.toMatchObject({ status: 409, code: 'USE_LEADER_REASSIGN_ACTION' });
+
+    // Lead remains pending_dispatch with no owner, so leaderReassign still succeeds.
+    const assigned = await service.leaderReassign(teamLeadEastA, {
+      leadId: confirmed.lead.id,
+      targetOwnerId: salesEastA1.id,
+      expectedVersion: confirmed.lead.version,
+    });
+    expect(assigned.lead.status).toBe('assigned');
+    expect(assigned.lead.ownerId).toBe(salesEastA1.id);
+
+    // Marketing still cannot advance sales stages after assignment.
+    await expect(service.advanceStage(marketingEast, {
+      leadId: assigned.lead.id,
+      targetStage: 'contacted',
+      expectedVersion: assigned.lead.version,
+    })).rejects.toMatchObject({ status: 403, code: 'STAGE_ADVANCE_FORBIDDEN' });
+
+    // Defensive check: an ownerless assigned lead cannot advance to contacted.
+    await harness.pg.query('UPDATE crm_leads SET owner_id = NULL WHERE id = $1::bigint', [assigned.lead.id]);
+    await expect(service.advanceStage(teamLeadEastA, {
+      leadId: assigned.lead.id,
+      targetStage: 'contacted',
+      expectedVersion: assigned.lead.version,
+    })).rejects.toMatchObject({ status: 409, code: 'LEAD_OWNER_REQUIRED' });
+  });
+
+  it('re-checks lead access inside transaction during registryVerify so mid-flight reassignment blocks update and RETURNING leak', async () => {
+    const { marketingEast, teamLeadEastA, salesEastA1, salesEastA2 } = harness.actors;
+    let serviceRef: ReturnType<typeof createLeadService>;
+    let leadIdToReassign = '';
+    let expectedVersionToReassign = 0;
+
+    const service = createLeadService(harness.db, {
+      externalRegistryProvider: {
+        async lookup(companyName: string) {
+          // Simulate team lead reassigning the lead to salesEastA2 while registry lookup is in flight.
+          await serviceRef.leaderReassign(teamLeadEastA, {
+            leadId: leadIdToReassign,
+            targetOwnerId: salesEastA2.id,
+            expectedVersion: expectedVersionToReassign,
+            reason: '并发改派测试',
+          });
+          return [{
+            legalName: companyName,
+            creditCode: '91310000SYNTH00099',
+            registrationStatus: 'active',
+            entityType: 'enterprise',
+          }];
+        },
+      },
+    });
+    serviceRef = service;
+
+    const captured = await service.multimodalCapture(marketingEast, {
+      attachments: [{ filename: 'c.png', mimeType: 'image/png', sizeBytes: 100 }],
+      fields: { phone: makePhone(902), terminalCompany: '竞态核验科技', productLine: 'alpha', regionCode: 'east' },
+      fieldSources: { phone: 'ocr_card' },
+    });
+    const confirmed = await service.marketConfirm(marketingEast, {
+      leadId: captured.lead!.id,
+      decision: 'confirm',
+      expectedVersion: captured.lead!.version,
+    });
+    const assigned = await service.leaderReassign(teamLeadEastA, {
+      leadId: confirmed.lead.id,
+      targetOwnerId: salesEastA1.id,
+      expectedVersion: confirmed.lead.version,
+    });
+    leadIdToReassign = assigned.lead.id;
+    expectedVersionToReassign = assigned.lead.version;
+
+    // Original owner (salesEastA1) starts registryVerify; mid-flight lead moves to salesEastA2 -> must throw 403!
+    await expect(service.registryVerify(salesEastA1, {
+      leadId: assigned.lead.id,
+      companyName: '竞态核验科技',
+    })).rejects.toThrow(CrmDenied);
+
+    // Verify no unauthorized overwrite occurred and new owner still holds unverified lead.
+    const latest = await service.getLead(salesEastA2, assigned.lead.id);
+    expect(latest.lead.ownerId).toBe(salesEastA2.id);
+    expect(latest.lead.registryStatus).toBe('unverified');
+  });
 });
