@@ -48,6 +48,7 @@ export type Targets = {
   actual: { year: number; month: number; revenue: number | null; gross: number | null; perHead: number | null; marginRate: number | null } | null;
 };
 
+export type PlanningProductLine = { code: string; label: string; view: string; prefix: string };
 export type Architecture = { baseline: ArchNode[]; owner: Resolution; revision: number } | null;
 export type Catalog = (ReturnType<typeof resolveCatalog> & { baseline?: ReturnType<typeof resolveCatalog> }) | null;
 export type CompanyArchitecture = { view: string; architecture: NonNullable<Architecture> }[];
@@ -133,6 +134,7 @@ export interface WorkbenchApi {
   revokeMcpCredential: { input: { id: string }; output: { id: string } };
   units: { output: Unit[] };
   overview: { output: Overview };
+  productLines: { output: PlanningProductLine[] };
   companyArchitecture: { output: CompanyArchitecture };
   techTree: { output: TechTree };
   marketCells: { input: { level: 1 | 2 }; output: MarketGrid | null };

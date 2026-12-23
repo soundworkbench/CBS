@@ -84,6 +84,32 @@ it('loads the selected unit and changes the three-year chart scenario', async ()
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:targets', params: { line: 'P1' } }));
 });
 
+it('resolves product deep links and renamed lines from the platform without fetching an unrelated default', async () => {
+  const productLines = [
+    { code: 'L2', label: '新乙线', view: 'line2', prefix: 'P2' },
+    { code: 'Z.6:A', label: '新增线', view: 'z.6:a', prefix: 'Z.6:A' },
+  ];
+  const navigate = vi.fn();
+  const tree = mount(<ProductsPanel path="/planning/products/catalog" params={new URLSearchParams('line=Z.6%3AA')}
+    navigate={navigate} />, { productLines, catalog: null });
+  await screen.findByText('该产品线暂无产品。');
+  expect(screen.getByRole('combobox', { name: '目录产品线' }).textContent).toContain('Z.6:A 新增线');
+  expect(tree.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:catalog', params: { productLine: 'Z.6:A' } }));
+  expect(tree.request).not.toHaveBeenCalledWith(expect.objectContaining({ params: { productLine: 'L1' } }));
+  await chooseOption('目录产品线', 'L2 新乙线');
+  expect(navigate).toHaveBeenCalledWith('/planning/products/catalog?line=L2');
+  tree.unmount();
+
+  const diagram = mount(<ArchitecturePanel path="/planning/products/architecture/z.6:a" navigate={navigate} />,
+    { productLines, architecture: null });
+  await screen.findByText('该视图尚未导入细腰架构基线。');
+  expect(screen.getByRole('combobox', { name: '架构范围' }).textContent).toContain('新增线');
+  expect(diagram.request).toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:architecture', params: { view: 'z.6:a' } }));
+  expect(diagram.request).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'planningWorkbench:companyArchitecture' }));
+  await chooseOption('架构范围', '新乙线');
+  expect(navigate).toHaveBeenCalledWith('/planning/products/architecture/line2');
+});
+
 it('switches architecture versions, filters nodes and links a catalog model to its read-only references', async () => {
   const node = { kind: 'cbb', id: 'C1', name: '基线部件', note: '', parent: null, platforms: [], status: '' };
   const { unmount } = mount(<ArchitecturePanel path="/planning/products/architecture/line3" />, {

@@ -5,8 +5,8 @@ export const ARCHITECTURE_VIEW_ORDER = new Map<string, number>(
   ARCHITECTURE_VIEWS.map(({ view }, index) => [view, index]),
 );
 
-export const compareArchitectureViews = (a: string, b: string) =>
-  (ARCHITECTURE_VIEW_ORDER.get(a) ?? Number.MAX_SAFE_INTEGER) - (ARCHITECTURE_VIEW_ORDER.get(b) ?? Number.MAX_SAFE_INTEGER);
+export const compareArchitectureViews = (a: string, b: string, order = ARCHITECTURE_VIEW_ORDER) =>
+  (order.get(a) ?? Number.MAX_SAFE_INTEGER) - (order.get(b) ?? Number.MAX_SAFE_INTEGER);
 
 export type ArchitectureLayerId =
   | 'industry'
@@ -82,6 +82,7 @@ export type Node = ResolvedNode & {
 export type ArchitectureGraphOptions = {
   company?: boolean;
   techTree?: TechTree | null;
+  viewOrder?: Map<string, number>;
 };
 
 function filterAndBridgeCompanySource(rawSource: ResolvedNode[]): ResolvedNode[] {
@@ -167,7 +168,8 @@ export function architectureGraph(
   options: ArchitectureGraphOptions = {},
 ) {
   const { company = false, techTree } = options;
-  const orderedData = company ? [...data].sort((a, b) => compareArchitectureViews(a.view, b.view)) : data;
+  const compareViews = (a: string, b: string) => compareArchitectureViews(a, b, options.viewOrder);
+  const orderedData = company ? [...data].sort((a, b) => compareViews(a.view, b.view)) : data;
 
   const byNormalizedId = new Map<string, string>();
   const byNormalizedName = new Map<string, string>();
@@ -365,7 +367,7 @@ export function architectureGraph(
 
     const oldTpToNewCts = new Map<string, Set<Node>>();
     const sortViews = (items: Iterable<string>) =>
-      [...new Set(items)].filter(Boolean).sort(compareArchitectureViews);
+      [...new Set(items)].filter(Boolean).sort(compareViews);
 
     if (useTechDomains) {
       for (const old of oldCoreTechs) removeNode(old);

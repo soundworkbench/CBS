@@ -44,8 +44,11 @@ export async function prefetchPlanning(client: HostApiClient, path: string, idle
       await Promise.all([MaterialMarkdown.preload(), warm('annualMaterials', undefined)]); break;
     case planningPath + '/products/architecture':
       await Promise.all([ArchitecturePanel.preload(), warm('companyArchitecture', undefined)]); break;
-    case planningPath + '/products/catalog':
-      await Promise.all([ProductsPanel.preload(), warm('catalog', { productLine: CATALOG_LINES[0].code })]); break;
+    case planningPath + '/products/catalog': {
+      const [lines] = await Promise.all([warm('productLines', undefined), ProductsPanel.preload()]);
+      await warm('catalog', { productLine: lines?.[0]?.code ?? CATALOG_LINES[0].code });
+      break;
+    }
     case planningPath + '/products/catalog/cbb':
       await Promise.all([ProductsPanel.preload(), warm('cbb', undefined)]); break;
     case planningPath + '/markets':

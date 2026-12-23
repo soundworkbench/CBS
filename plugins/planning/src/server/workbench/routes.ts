@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { edits, line, revision, section, tableIndex } from './table-input';
-import { ARCHITECTURE_VIEWS } from '../../shared/legacy/architecture-version';
-import { CATALOG_LINES } from '../../shared/legacy/catalog-version';
+import { readPlatformProductLines, resolveCatalogLineCodes } from './platform-lines';
 import { planningRoles } from '../../shared/workbench';
 import type { Database } from '../database';
 import type { PlanningReferences } from '../ontology';
@@ -36,6 +35,7 @@ interface Context {
 export type WorkbenchAction = (ctx: Context, next: () => Promise<unknown>) => Promise<unknown>;
 
 const sectionInput = z.object({ line, section });
+const productIdentifier = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/);
 const page = z.union([z.number(), z.string().regex(/^\d{1,5}$/).transform(Number)]).pipe(z.number().int().min(1).max(10000)).default(1);
 const exportTableIndex = z.union([tableIndex, z.string().regex(/^\d{1,2}$/).transform(Number).pipe(tableIndex)]);
 const marketLevel = z.union([z.literal(1), z.literal(2), z.literal('1'), z.literal('2')])
@@ -101,15 +101,22 @@ export function createWorkbenchActions(db: Database, references: PlanningReferen
       (actor, { id }) => revokeCredential(db, actor, id)),
     units: get(z.object({}), () => listUnits(db.query)),
     overview: get(z.object({}), () => summary.read()),
+    productLines: get(z.object({}), () => readPlatformProductLines(db.query)),
     companyArchitecture: get(z.object({}), () => companyArchitecture(db.query, references)),
     techTree: treeRead(z.object({}), () => techTree(db.query, references)),
     marketCells: get(z.object({ level: marketLevel }), (_actor, { level }) => marketCells(db.query, level)),
     marketDetail: get(z.object({ level: marketLevel, cell: line }), (_actor, { level, cell }) => marketDetail(db.query, level, cell)),
     targets: cached('targets', z.object({ line }), (actor, input) => targets(db.query, actor, input.line)),
-    architecture: get(z.object({ view: z.string().refine((view) => ARCHITECTURE_VIEWS.some((item) => item.view === view)) }),
-      (_actor, input) => architecture(db.query, input.view, references)),
-    catalog: treeRead(z.object({ productLine: z.string().refine((code) => CATALOG_LINES.some((item) => item.code === code)) }),
-      input => catalog(db.query, input.productLine, references)),
+    architecture: get(z.object({ view: productIdentifier }), async (_actor, { view }) => {
+      const selected = (await readPlatformProductLines(db.query)).find(item => item.view === view);
+      if (!selected) throw new WorkbenchError(400, '请求参数无效');
+      return architecture(db.query, view, references, selected.code);
+    }),
+    catalog: treeRead(z.object({ productLine: productIdentifier }), async ({ productLine }) => {
+      const codes = await resolveCatalogLineCodes(db.query);
+      if (!codes.includes(productLine)) throw new WorkbenchError(400, '请求参数无效');
+      return catalog(db.query, productLine, references, codes);
+    }),
     productReference: cached('productReference', z.object({ key: z.string().min(1).max(255), code: z.string().max(255).default('') }),
       (_actor, input) => productReference(references, input)),
     cbb: cached('cbb', z.object({}), () => cbb(db.query, references)),

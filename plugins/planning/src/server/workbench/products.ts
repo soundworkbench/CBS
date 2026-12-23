@@ -5,6 +5,7 @@ import type { ShelfSearch } from './cbb';
 import type { Query } from '../database';
 import { unavailableReferences, type PlanningReferences } from '../ontology';
 import { searchContactPatterns } from './search-visibility';
+import { readPlatformProductLines } from './platform-lines';
 
 type Version<Base, Op> = { baseline: Base; ops: Op[]; revision: number | string };
 
@@ -15,14 +16,14 @@ function architectureVersions(query: Query, views: readonly string[]) {
     ORDER BY v.view, l.position, l.line_id`, [views]);
 }
 
-export async function architectureProjection(references: PlanningReferences, rows: Version<ArchNode[], ArchOp>[]) {
+export async function architectureProjection(references: PlanningReferences, rows: Version<ArchNode[], ArchOp>[], codes?: string[]) {
   const labels = new Map<string, { name: string; productCount?: number }>();
   const ids = new Set<string>();
   for (const row of rows) {
     for (const item of [...row.baseline, ...row.ops]) if (item.kind === 'cbb') ids.add(item.id);
   }
   if (rows.length) {
-    for (const item of await references.productLabels?.() ?? []) labels.set(item.kind + ':' + item.id, item);
+    for (const item of await references.productLabels?.(codes) ?? []) labels.set(item.kind + ':' + item.id, item);
     const tech = await references.techTree?.();
     for (const platform of tech?.tree.platforms ?? []) {
       labels.set('tech_platform:' + platform.id, platform);
@@ -53,25 +54,24 @@ export async function architectureProjection(references: PlanningReferences, row
   };
 }
 
-export async function architecture(query: Query, view: string, references = unavailableReferences): Promise<Architecture> {
+export async function architecture(query: Query, view: string, references = unavailableReferences, code?: string): Promise<Architecture> {
   const rows = await architectureVersions(query, [view]);
-  const project = await architectureProjection(references, rows);
+  const project = await architectureProjection(references, rows, code ? [code] : undefined);
   return rows.length ? project(rows[0]) : null;
 }
 
-const viewOrder = new Map<string, number>(ARCHITECTURE_VIEWS.map(({ view }, index) => [view, index]));
-
 export async function companyArchitecture(query: Query, references = unavailableReferences): Promise<CompanyArchitecture> {
-  const rows = await architectureVersions(query, ARCHITECTURE_VIEWS.map(({ view }) => view));
-  const ordered = [...rows].sort((a, b) =>
-    (viewOrder.get(a.view) ?? Number.MAX_SAFE_INTEGER) - (viewOrder.get(b.view) ?? Number.MAX_SAFE_INTEGER),
-  );
-  const project = await architectureProjection(references, ordered);
+  const lines = await readPlatformProductLines(query);
+  const views = (lines.length ? lines : ARCHITECTURE_VIEWS).map(({ view }) => view);
+  const rows = await architectureVersions(query, views);
+  const byView = new Map(rows.map(row => [row.view, row]));
+  const ordered = views.flatMap(view => byView.get(view) ?? []);
+  const project = await architectureProjection(references, ordered, lines.map(line => line.code));
   return ordered.map((item) => ({ view: item.view, architecture: project(item) }));
 }
 
-export async function catalog(query: Query, productLine: string, references = unavailableReferences): Promise<Catalog> {
-  const current = await references.catalog?.(productLine);
+export async function catalog(query: Query, productLine: string, references = unavailableReferences, codes?: string[]): Promise<Catalog> {
+  const current = await references.catalog?.(productLine, codes);
   if (current) return current;
   const [item] = await query<Version<CatalogBaseline, CatalogOp>>(`SELECT v.baseline, v.ops, v.revision
     FROM planning.plan_catalog_versions v JOIN planning.planning_lines l USING (line_id)

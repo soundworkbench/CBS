@@ -8,18 +8,18 @@ type Product = Omit<ResolvedProduct, 'change' | 'origin'>;
 
 // A populated tree owns every line, even a line whose last model was removed.
 // A search miss must never bring back a match from the historical archive.
-async function hasCatalog(query: Query, schema: string) {
+async function hasCatalog(query: Query, schema: string, codes = lines) {
   const [state] = await query<{ ready: boolean }>(`SELECT
     EXISTS (SELECT 1 FROM ${schema}.rd_product_families WHERE canonical_line_code = ANY($1::text[]))
     OR EXISTS (SELECT 1 FROM ${schema}.rd_product_series WHERE canonical_line_code = ANY($1::text[]))
-    OR EXISTS (SELECT 1 FROM ${schema}.rd_products WHERE planning_line_code = ANY($1::text[])) AS ready`, [lines]);
+    OR EXISTS (SELECT 1 FROM ${schema}.rd_products WHERE planning_line_code = ANY($1::text[])) AS ready`, [codes]);
   return state?.ready === true;
 }
 
 const modelId = "coalesce(nullif(p.planning_product_id, ''), p.product_code)";
 
-export async function readCatalog(query: Query, schema: string, line: string): Promise<CatalogResolution | null> {
-  if (!lines.includes(line) || !await hasCatalog(query, schema)) return null;
+export async function readCatalog(query: Query, schema: string, line: string, lineCodes = lines): Promise<CatalogResolution | null> {
+  if (!lineCodes.includes(line) || !await hasCatalog(query, schema, lineCodes)) return null;
   const families = await query<{ code: string; name: string; note: string }>(`
     SELECT family_code AS code, display_name AS name, note FROM ${schema}.rd_product_families
     WHERE canonical_line_code = $1 ORDER BY sort_order, family_code`, [line]);
@@ -60,7 +60,7 @@ export async function searchProducts(query: Query, schema: string, pattern: stri
 }
 
 type Label = { kind: string; id: string; name: string; productCount?: number };
-export async function productLabels(query: Query, schema: string) {
+export async function productLabels(query: Query, schema: string, lineCodes = lines) {
   return query<Label>(`SELECT 'family' AS kind, f.family_code AS id, f.display_name AS name, count(p.id)::int AS "productCount"
     FROM ${schema}.rd_product_families f
     LEFT JOIN ${schema}.rd_products p ON p.family_code = f.family_code AND p.planning_line_code = f.canonical_line_code
@@ -69,5 +69,5 @@ export async function productLabels(query: Query, schema: string) {
     SELECT 'platform', s.series_key, s.display_name, count(p.id)::int
     FROM ${schema}.rd_product_series s
     LEFT JOIN ${schema}.rd_products p ON p.series_key = s.series_key AND p.planning_line_code = s.canonical_line_code
-    WHERE s.canonical_line_code = ANY($1::text[]) GROUP BY s.series_key, s.display_name`, [lines]);
+    WHERE s.canonical_line_code = ANY($1::text[]) GROUP BY s.series_key, s.display_name`, [lineCodes]);
 }

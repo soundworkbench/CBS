@@ -105,10 +105,10 @@ type Shapes = {
 
 export type Lookup<T extends Relation> = { available: true; rows: Partial<Shapes[T]>[] } | { available: false; rows: [] };
 export interface PlanningReferences {
-  catalog?(line: string): ReturnType<typeof readCatalog>;
+  catalog?(line: string, codes?: string[]): ReturnType<typeof readCatalog>;
   searchProducts?(pattern: string, limit: number): ReturnType<typeof searchProducts>;
   techTree?(): ReturnType<typeof readTechTree>;
-  productLabels?(): ReturnType<typeof productLabels>;
+  productLabels?(codes?: string[]): ReturnType<typeof productLabels>;
   componentLabels?(ids: string[]): Promise<{ id: string; name: string }[]>;
   coreCbb?(productSap?: readonly string[], search?: ShelfSearch): Promise<CbbShelf>;
   lookup<T extends Relation>(table: T, key: Key<T>, value: string): Promise<Lookup<T>>;
@@ -138,10 +138,10 @@ export function directPlanningReferences(
     }
   };
   return {
-    catalog: line => optional(() => readCatalog(query, schema, line)),
+    catalog: (line, codes) => optional(() => readCatalog(query, schema, line, codes)),
     searchProducts: (pattern, limit) => optional(() => searchProducts(query, schema, pattern, limit)),
     techTree: () => optional(() => readTechTree(query, schema, optional)),
-    productLabels: async () => await optional(() => productLabels(query, schema)) ?? [],
+    productLabels: async codes => await optional(() => productLabels(query, schema, codes)) ?? [],
     componentLabels: async ids => await optional(() => query<{ id: string; name: string }>(
       `SELECT sap_code AS id, name FROM ${schema}.rd_plm_parts WHERE sap_code = ANY($1::text[])`, [ids],
     )) ?? [],

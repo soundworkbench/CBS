@@ -12,14 +12,13 @@ import {
 } from '../../shared/architecture-graph';
 import type { CompanyArchitecture } from '../../shared/panels';
 import { planningPath } from '../../shared/workbench';
-import { DataState, useData } from '../api';
+import { DataState, Loading, useData } from '../api';
 import { ProductWorkbenchLink, VersionSummary, versionOptions, changeLabels, type ProductVersion } from './ProductVersions';
 
 const route = planningPath + '/products/architecture';
 const COMPANY_SCOPE = '__company__';
 const LINE_SELECTION_PREFIX = '__line__:';
-const viewLabel = (view: string) => ARCHITECTURE_VIEWS.find(item => item.view === view)?.label ?? view;
-const lineLabels = (node: Node) => (node.views.length ? node.views : [node.view]).map(viewLabel).join('、');
+type View = { view: string; label: string };
 const isPlatform = (node: Node) => REUSE_KINDS.includes(node.kind);
 const supportCountOf = (node: Node, products?: Node[]) => Math.max(node.productCount ?? 0, products?.length ?? 0);
 const companyDiagramKinds = new Set<NodeKind>([
@@ -36,15 +35,15 @@ function previousValue(value: unknown) {
   return value == null || value === '' ? '—' : String(value);
 }
 
-function ownership(node: Node, direct: Node[]) {
+function ownership(node: Node, direct: Node[], labels: string) {
   const parent = node.parent && (direct.find(item => item.kind === PARENT_KIND[node.kind] && item.id === node.parent)?.name ?? node.parent);
   const platforms = node.platforms.map(id => direct.find(item => item.kind === 'platform' && item.id === id)?.name ?? id);
   const shared = isSharedKind(node.kind);
-  const owner = shared || (isBottomSharedKind(node.kind) && !node.views.length && !node.view) ? '公司' : lineLabels(node);
+  const owner = shared || (isBottomSharedKind(node.kind) && !node.views.length && !node.view) ? '公司' : labels;
   return [owner, node.domainName, parent, ...platforms].filter(Boolean).join(' · ') || '—';
 }
 
-function NodePreview({ node, graph }: { node: Node; graph: ReturnType<typeof architectureGraph> }) {
+function NodePreview({ node, graph, labels }: { node: Node; graph: ReturnType<typeof architectureGraph>; labels: string }) {
   const links = [...graph.trace(node)].filter(item => item !== node);
   const upstream = links.filter(item => nodeLevel(item) < nodeLevel(node)).length;
   const downstream = links.filter(item => nodeLevel(item) > nodeLevel(node)).length;
@@ -53,7 +52,7 @@ function NodePreview({ node, graph }: { node: Node; graph: ReturnType<typeof arc
   const supported = showSupport ? supportCountOf(node, isPlatform(node) ? graph.products(node) : undefined) : null;
   return <>
     <strong>{node.name}</strong>
-    <div>归属 · {ownership(node, graph.direct.get(node.key) ?? [])}</div>
+    <div>归属 · {ownership(node, graph.direct.get(node.key) ?? [], labels)}</div>
     <div>上游 {upstream} · 下游 {downstream}{peers > 0 && ' · 同级 ' + peers}</div>
     {supported !== null && <div>支撑产品 · {supported} 款</div>}
     {node.note && <div>{node.note}</div>}
@@ -83,8 +82,8 @@ function TrapezoidConnector({ from, to }: { from: number; to: number }) {
 
 const versions = versionOptions('变更对照');
 
-function ArchitectureContent({ data, company, container }: {
-  data: CompanyArchitecture; company: boolean; container?: HTMLElement;
+function ArchitectureContent({ data, company, container, views }: {
+  data: CompanyArchitecture; company: boolean; container?: HTMLElement; views: View[];
 }) {
   const [version, setVersion] = useState<ProductVersion>('baseline');
   const [query, setQuery] = useState('');
@@ -94,17 +93,18 @@ function ArchitectureContent({ data, company, container }: {
   const [ranking, setRanking] = useState(false);
   const techTreeLoad = useData('techTree', undefined, company);
   const techTree = company ? techTreeLoad.data : undefined;
-  const orderedData = useMemo(
-    () => (company ? [...data].sort((a, b) => compareArchitectureViews(a.view, b.view)) : data),
-    [company, data],
-  );
+  const viewOrder = useMemo(() => new Map(views.map(({ view }, index) => [view, index])), [views]);
+  const labels = useMemo(() => new Map(views.map(({ view, label }) => [view, label])), [views]);
+  const viewLabel = (view: string) => labels.get(view) ?? view;
+  const lineLabels = (node: Node) => (node.views.length ? node.views : [node.view]).map(viewLabel).join('、');
   const layers = useMemo(() => architectureLayers(company), [company]);
   const graph = useMemo(
-    () => architectureGraph(orderedData, version, { company, techTree }),
-    [orderedData, version, company, techTree],
+    () => architectureGraph(data, version, { company, techTree, viewOrder }),
+    [data, version, company, techTree, viewOrder],
   );
   const { nodes } = graph;
-  const productLines = useMemo(() => orderedData.map(({ view }) => ({ view, label: viewLabel(view) })), [orderedData]);
+  const productLines = useMemo(() => data.map(({ view }) => ({ view, label: labels.get(view) ?? view }))
+    .sort((a, b) => compareArchitectureViews(a.view, b.view, viewOrder)), [data, labels, viewOrder]);
   const reuse = useMemo(() => new Map(nodes.filter(isPlatform).map(node => [node, graph.products(node)])), [graph, nodes]);
   const allowedKinds = useMemo(
     () => NODE_KINDS.filter(item => ranking ? REUSE_KINDS.includes(item) : (!company || companyDiagramKinds.has(item))),
@@ -237,7 +237,7 @@ function ArchitectureContent({ data, company, container }: {
       </span>}
     </Button>;
     return <WorkbenchHoverCard key={node.key} trigger={trigger} disabled={detailsOpen && !!(selected || selectedLine)}>
-      <NodePreview node={node} graph={graph} />
+      <NodePreview node={node} graph={graph} labels={nodeLines} />
     </WorkbenchHoverCard>;
   }
 
@@ -478,7 +478,7 @@ function ArchitectureContent({ data, company, container }: {
               <dl className="plan-fields">
                 <dt>类型</dt><dd>{NODE_KIND_LABELS[selected.kind]}</dd>
                 <dt>编号</dt><dd>{selected.id}</dd>
-                <dt>归属</dt><dd>{ownership(selected, direct)}</dd>
+                <dt>归属</dt><dd>{ownership(selected, direct, lineLabels(selected))}</dd>
                 <dt>直接关联</dt><dd>{direct.map(item => item.name).join('、') || '—'}</dd>
                 {selectedSupportCount !== null && <><dt>支撑产品</dt><dd>支撑 {selectedSupportCount} 款</dd></>}
                 {reuse.has(selected) && <><dt>关联产品</dt><dd>{reuse.get(selected)!.map(item => item.name).join('、') || '—'}</dd></>}
@@ -581,13 +581,16 @@ function ArchitectureContent({ data, company, container }: {
 export function ArchitecturePanel({ path, container, navigate }: {
   path: string; container?: HTMLElement; navigate?(path: string): void;
 }) {
-  const selected = ARCHITECTURE_VIEWS.find(({ view }) => path === route + '/' + view)?.view;
-  const line = useData('architecture', { view: selected ?? '' }, !!selected);
-  const company = useData('companyArchitecture', undefined, !selected);
+  const { data: lines, loading } = useData('productLines', undefined);
+  const views: View[] = lines?.length && lines.every(item => item.view && item.label) ? lines : ARCHITECTURE_VIEWS;
+  const selected = views.find(({ view }) => path === route + '/' + view)?.view;
+  const resolving = loading && path.startsWith(route + '/');
+  const line = useData('architecture', { view: selected ?? '' }, !!selected && !resolving);
+  const company = useData('companyArchitecture', undefined, !selected && !resolving);
   const scopeOptions = useMemo(() => [
     { value: COMPANY_SCOPE, label: '公司' },
-    ...ARCHITECTURE_VIEWS.map(({ view, label }) => ({ value: view, label })),
-  ], []);
+    ...views.map(({ view, label }) => ({ value: view, label })),
+  ], [views]);
   return <>
     <WorkbenchPageHeader title="细腰架构" description="查看公司与各产品线的架构层级、节点关联和版本变更。"
       actions={<>
@@ -604,9 +607,9 @@ export function ArchitecturePanel({ path, container, navigate }: {
         <a href="/planning/products/catalog">查看产品树</a>
       </>} />
     <ProductWorkbenchLink />
-    {selected ? <DataState load={line}>{(data) => data ? <ArchitectureContent container={container} key={selected} data={[{ view: selected, architecture: data }]} company={false} /> :
+    {resolving ? <Loading /> : selected ? <DataState load={line}>{(data) => data ? <ArchitectureContent views={views} container={container} key={selected} data={[{ view: selected, architecture: data }]} company={false} /> :
       <EmptyState title="该视图尚未导入细腰架构基线。" />}</DataState> :
-      <DataState load={company}>{(data) => data.length ? <ArchitectureContent container={container} key="company" data={data} company /> :
+      <DataState load={company}>{(data) => data.length ? <ArchitectureContent views={views} container={container} key="company" data={data} company /> :
         <EmptyState title="尚未导入公司细腰架构基线。" />}</DataState>}
   </>;
 }

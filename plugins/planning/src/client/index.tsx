@@ -4,7 +4,7 @@ import { workbenchRegistry } from '../shared/shell/browser-registry';
 import { legacyPaths, planningDestination, planningDomain, planningPath, planningRegistration, registerPlanning } from '../shared/workbench';
 import { prefetchPlanning } from './viewer';
 // Chunks share the mounted provider and cache through the entry AMD module.
-export { useData, DataState, usePlanningApi, errorMessage } from './api';
+export { useData, DataState, Loading, usePlanningApi, errorMessage } from './api';
 import type { HostApiClient } from './api';
 import { installPlanningStyles, PlanningWorkbenchView, type Location } from './Workbench';
 

@@ -39,6 +39,25 @@ function mount(element: React.ReactElement, data: Record<string, unknown>, failA
   return { request, ...view };
 }
 
+it('shows platform names and order on the company diagram', async () => {
+  const productLines = [
+    { code: 'L4', label: '新丁线', view: 'line4', prefix: 'P4' },
+    { code: 'X', label: '新增线', view: 'x', prefix: 'X' },
+    { code: 'L2', label: '新乙线', view: 'line2', prefix: 'P2' },
+  ];
+  mount(<ArchitecturePanel path="/planning/products/architecture" />, {
+    productLines,
+    companyArchitecture: [...productLines].reverse().map(({ view }) => ({
+      view, architecture: { baseline: [node('family', view, view)], owner: emptyOwner, revision: 1 },
+    })),
+  });
+  const region = await screen.findByRole('region', { name: '细腰架构' });
+  const buttons = region.querySelectorAll('button[data-kind="line"]');
+  expect([...buttons].map(button => button.textContent)).toEqual(productLines.map(line => line.label));
+  const titles = region.querySelectorAll('[data-layer="product"] .plan-waist-card-title');
+  expect([...titles].map(title => title.textContent)).toEqual(productLines.map(line => line.label));
+});
+
 it('orders companyArchitecture strictly by ARCHITECTURE_VIEWS on both server and client', async () => {
   const scrambledViews = ['line4', 'line2', 'line5', 'line1', 'line3'];
   const mockQuery = vi.fn(async () =>
