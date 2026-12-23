@@ -1,3 +1,4 @@
+import { createPlatformConfigRegistry } from './platform-config';
 import { createWorkbenchRegistry, type WorkbenchRegistry } from './registry';
 import type { BlueprintWorkbenchSpec } from '@soundworkbench/workbench-kit/blueprint';
 import { createBlueprintRegistry } from './blueprint';
@@ -471,4 +472,31 @@ export function serverSecurityGuard(app: { resourceManager: object }) {
       }));
     },
   };
+}
+
+// The Sequelize instance is shared by host plugins and isolated per database.
+export interface PlatformConfigDefinition {
+  namespace: string;
+  module: string;
+  title: string;
+  defaultValue: unknown;
+  validate(value: unknown): boolean;
+  editableRoles: readonly string[];
+  readRoles: readonly string[];
+}
+export interface PlatformConfigRegistry {
+  register(definition: PlatformConfigDefinition): () => void;
+  get(namespace: string, module: string): Readonly<PlatformConfigDefinition> | undefined;
+  list(namespace?: string): Readonly<PlatformConfigDefinition>[];
+}
+const configKey = Symbol.for('soundworkbench.shell.platformConfigs');
+const configRuntime = globalThis as typeof globalThis & { [configKey]?: WeakMap<object, PlatformConfigRegistry> };
+export function platformConfigRegistry(db: { sequelize: object }): PlatformConfigRegistry {
+  const registries = configRuntime[configKey] ??= new WeakMap();
+  let registry = registries.get(db.sequelize);
+  if (!registry) {
+    registry = createPlatformConfigRegistry();
+    registries.set(db.sequelize, registry);
+  }
+  return registry;
 }
