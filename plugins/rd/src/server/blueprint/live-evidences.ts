@@ -226,23 +226,49 @@ export const PROJECTS_LIVE_HISTORY = [
   },
 ] as const;
 
-const PLM_BATCH4A_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  'plm-cad-revision': '2026-12-22 正式站与预演站三画像验收通过。WIP 自发布返回 403，独立发布返回 200，缺少 ECN 升大版返回 409 LIFECYCLE_LOCKED。签核前下载返回 403，所有者检查草稿返回 200，旧版本返回 409，自批返回 403，第二人签核及随后下载均返回 200。',
-  'plm-cad-mcp-plm_vault_files_list': '2026-12-22 三画像经统一 /mcp 验收通过。业务接口中 builder 可见 3 条图档，member 和 viewer 各可见 2 条。个人 MCP 调用 plm_vault_files_list 均返回 2 条，保密图档命中 0 条，未泄露路径、上传者或受限数量。',
-};
-
-const PLM_BATCH4B_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  'plm-ecn-check': '2026-12-22 正式站与预演站三画像均默认打开变更申请。viewer 新建返回 403，自批返回 403 SOD_VIOLATION，独立审批返回 200。并发转换分别返回 200 和 409 ECR_ALREADY_CONVERTED，仅生成一张 ECN。',
-  'eng-prototypes-failure': '2026-12-22 预演站三画像验收通过。DFMEA 未关联项目时转任务返回 400，关联后转任务返回 201，解绑返回 409 LINKED_TASK_PROJECT_LOCKED。',
-  'eng-prototypes-metrics': '2026-12-22 预演站三画像验收通过。500 ms 与 1 s 归一后差值为 +500 ms，混入电阻单位 Ω 时返回 comparable=false。',
-  'eng-reuse-check': '2026-12-22 预演站三画像验收通过。无证据直接设为 TRL 9 和留空证据从 TRL 3 升至 9 均返回 400。',
-  'plm-ecn-mcp-eng_ecn_list': '2026-12-22 三画像经统一 /mcp 调用 eng_ecn_list 查询工程变更进度，验收通过。',
-  'plm-ecn-mcp-plm_changes_list': '2026-12-22 三画像经统一 /mcp 调用 plm_changes_list 查询变更申请与通知，验收通过。',
-  'plm-ecn-mcp-plm_ecr_draft_create': '2026-12-22 三画像经统一 /mcp 调用 plm_ecr_draft_create 创建变更申请草稿，验收通过。',
-  'eng-prototypes-mcp-plm_prototypes_list': '2026-12-22 三画像经统一 /mcp 调用 plm_prototypes_list 查询试制批次，验收通过。',
-  'eng-prototypes-mcp-plm_pilot_rma_log': '2026-12-22 三画像经统一 /mcp 调用 plm_pilot_rma_log 登记试制故障反馈，验收通过。',
-  'eng-certs-mcp-plm_certs_avl_list': '2026-12-22 三画像经统一 /mcp 调用 plm_certs_avl_list 联查认证与二供记录，验收通过。',
-};
+// 工程数据域重组后，旧页面与单工具实证仅供追溯，不计入重组后整项业务的 L2 实证。
+export const ENGINEERING_LIVE_HISTORY = [
+  {
+    artifactRef: PLM_BATCH4A_ARTIFACT_REF, verifiedAt: VERIFIED_AT, title: '受控图档三画像实驱验收',
+    summaries: {
+      'cad-immutable-version': [
+        '2026-12-22 正式站与预演站三画像验收通过。WIP 自发布返回 403，独立发布返回 200，缺少 ECN 升大版返回 409 LIFECYCLE_LOCKED。签核前下载返回 403，所有者检查草稿返回 200，旧版本返回 409，自批返回 403，第二人签核及随后下载均返回 200。',
+      ],
+      'cad-vault-browse': [
+        '2026-12-22 三画像经统一 /mcp 验收通过。业务接口中 builder 可见 3 条图档，member 和 viewer 各可见 2 条。个人 MCP 调用 plm_vault_files_list 均返回 2 条，保密图档命中 0 条，未泄露路径、上传者或受限数量。',
+      ],
+    },
+  },
+  {
+    artifactRef: PLM_BATCH4B_ARTIFACT_REF, verifiedAt: VERIFIED_AT, title: '工程变更、试制、合规与复用三画像验收',
+    summaries: {
+      'ecn-ecr-intake-convert': [
+        '2026-12-22 正式站与预演站三画像均默认打开变更申请。viewer 新建返回 403，自批返回 403 SOD_VIOLATION，独立审批返回 200。并发转换分别返回 200 和 409 ECR_ALREADY_CONVERTED，仅生成一张 ECN。',
+        '2026-12-22 三画像经统一 /mcp 调用 eng_ecn_list 查询工程变更进度，验收通过。',
+        '2026-12-22 三画像经统一 /mcp 调用 plm_changes_list 查询变更申请与通知，验收通过。',
+        '2026-12-22 三画像经统一 /mcp 调用 plm_ecr_draft_create 创建变更申请草稿，验收通过。',
+      ],
+      'proto-pilot-yield-trend': [
+        '2026-12-22 三画像经统一 /mcp 调用 plm_prototypes_list 查询试制批次，验收通过。',
+      ],
+      'proto-rma-feedback-loop': [
+        '2026-12-22 三画像经统一 /mcp 调用 plm_pilot_rma_log 登记试制故障反馈，验收通过。',
+      ],
+      'proto-dfmea-task-loop': [
+        '2026-12-22 预演站三画像验收通过。DFMEA 未关联项目时转任务返回 400，关联后转任务返回 201，解绑返回 409 LINKED_TASK_PROJECT_LOCKED。',
+      ],
+      'proto-lab-metric-compare': [
+        '2026-12-22 预演站三画像验收通过。500 ms 与 1 s 归一后差值为 +500 ms，混入电阻单位 Ω 时返回 comparable=false。',
+      ],
+      'certs-avl-concurrent-merge': [
+        '2026-12-22 三画像经统一 /mcp 调用 plm_certs_avl_list 联查认证与二供记录，验收通过。',
+      ],
+      'reuse-trl-evidence-gate': [
+        '2026-12-22 预演站三画像验收通过。无证据直接设为 TRL 9 和留空证据从 TRL 3 升至 9 均返回 400。',
+      ],
+    },
+  },
+] as const;
 
 // 旧验收只覆盖部分行为。缓存和分页已无对应节点，按原标识留档。
 export const PLATFORM_LIVE_HISTORY = [
@@ -264,29 +290,7 @@ export const PLATFORM_LIVE_HISTORY = [
   },
 ] as const;
 
-function buildLiveEvidences(
-  summaries: Readonly<Record<string, string>>,
-  artifactRef: string,
-  title = LIVE_EVIDENCE_TITLE,
-  verifiedAt = VERIFIED_AT,
-): [string, BlueprintVerificationEvidence][] {
-  return Object.entries(summaries).map(([leafId, summary]) => [
-    leafId,
-    {
-      id: `${leafId}-live-l2`,
-      kind: 'e2e',
-      title,
-      summary,
-      verifiedAt,
-      artifactRef,
-    },
-  ]);
-}
-
-export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvidence>> = Object.fromEntries([
-  ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
-  ...buildLiveEvidences(PLM_BATCH4B_LIVE_SUMMARIES, PLM_BATCH4B_ARTIFACT_REF, '工程变更、试制、合规与复用三画像验收'),
-]);
+export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvidence>> = {};
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {
   return LIVE_L2_EVIDENCES[leafId];

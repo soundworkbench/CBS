@@ -247,9 +247,9 @@ describe('2.2.72 production wiring', () => {
     expect(register).toHaveBeenCalledTimes(1);
     const blueprints = serverBlueprintRegistry(host);
     expect(blueprints.listSummaries()).toEqual([expect.objectContaining({
-      id: 'plm', name: '产品工作台', version: 'v6.2', moduleCount: 5, architectureBlocksCount: 6,
+      id: 'plm', name: '产品工作台', version: 'v7.0', moduleCount: 5, architectureBlocksCount: 6,
     })]);
-    expect(blueprints.get('plm')?.updatedAt).toBe('2026-12-21');
+    expect(blueprints.get('plm')?.updatedAt).toBe('2026-12-23');
     const [domain] = registrations;
     expect(domain).toMatchObject(RD_SHELL_DOMAIN);
     expect(domain).toHaveProperty('settings', [

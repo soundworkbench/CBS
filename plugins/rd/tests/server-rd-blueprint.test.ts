@@ -6,7 +6,7 @@ import {
 import { createBlueprintRegistry } from '../../workbench-shell/src/shared/blueprint';
 import { area, feature, leaf, portfolio } from '../src/server/blueprint/features';
 import {
-  LIVE_L2_EVIDENCES, PLANNING_LIVE_HISTORY, PLATFORM_LIVE_HISTORY, PROJECTS_LIVE_HISTORY,
+  ENGINEERING_LIVE_HISTORY, LIVE_L2_EVIDENCES, PLANNING_LIVE_HISTORY, PLATFORM_LIVE_HISTORY, PROJECTS_LIVE_HISTORY,
 } from '../src/server/blueprint/live-evidences';
 import { toolCases } from '../src/server/blueprint/tool-cases';
 import { buildRdBlueprintSpec } from '../src/server/blueprint/rd-blueprint-spec';
@@ -18,13 +18,13 @@ vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => val
 vi.mock('@nocobase/server', () => ({ Plugin: class {} }));
 
 const planned = new Set([
-  'pr-dossier-handoff', 'parts-domestic-api', 'plm-cad-desktop',
+  'pr-dossier-handoff', 'parts-domestic-api', 'cad-desktop-bidirectional-sync',
   'insights-ai-cross-domain', 'bc-ai-charter-pnl', 'bc-ai-baff-voice', 'pr-ai-five-dim-eval',
   'growth-ai-presales-deck', 'growth-ai-multilingual-kit', 'growth-ai-channel-reconcile',
   'projects-ai-flow-tailor', 'projects-ai-stage-dossier', 'tasks-ai-change-ripple', 'issues-ai-fourway-rca', 'issues-ai-criteria-feedback',
   'tests-ai-spec-derive', 'reviews-ai-commercial-redteam', 'reviews-ai-tech-reconcile', 'reviews-ai-release-audit',
-  'parts-ai-hardware-audit', 'bom-left-catalog-tree', 'bom-ai-interface-check', 'plm-cad-ai-dfm', 'plm-cad-ai-manuals',
-  'eng-prototypes-ai-sop', 'eng-certs-ai-compliance', 'eng-reuse-ai-allocation',
+  'parts-ai-hardware-audit', 'bom-left-catalog-tree', 'bom-ai-interface-check', 'cad-ai-dfm-moldflow', 'cad-ai-manual-datasheet',
+  'proto-ai-mfg-sop', 'certs-ai-global-compliance', 'reuse-ai-req-allocation',
   'ai-orchestration-assistant', 'ai-orchestration-runner', 'ai-orchestration-templates', 'ai-orchestration-hooks',
   'ai-orchestration-capture', 'ai-orchestration-decompose', 'ai-orchestration-prefill', 'ai-orchestration-drift',
   'ai-orchestration-blind', 'ai-orchestration-feedback', 'ai-orchestration-approval', 'ai-orchestration-cancel',
@@ -32,7 +32,7 @@ const planned = new Set([
 
 it('aligns all 27 modules with the owner menu and platform and keeps every view compliant', () => {
   const spec = buildRdBlueprintSpec();
-  expect(spec).toMatchObject({ version: 'v6.2', updatedAt: '2026-12-21', gatePolicy: 'pstack-v2' });
+  expect(spec).toMatchObject({ version: 'v7.0', updatedAt: '2026-12-23', gatePolicy: 'pstack-v2' });
   expect(spec.nodes.map(node => node.title)).toEqual(['经营增长', '产品规划', '研发项目', '工程数据', '平台底座']);
   const groups = [...buildRdShellDomain(true).menus, {
     key: 'platform', children: [
@@ -51,7 +51,13 @@ it('aligns all 27 modules with the owner menu and platform and keeps every view 
     }
   }
   const flat = flattenBlueprintTree(spec.nodes);
+  expect(flat.filter(item => item.depth === 0)).toHaveLength(5);
   expect(flat.filter(item => item.depth === 1)).toHaveLength(27);
+  expect(flat.filter(item => item.depth === 2)).toHaveLength(88);
+  expect(flat.filter(item => item.isLeaf)).toHaveLength(197);
+  expect(flat.filter(({ node }) => node.id.endsWith('-area-mcp'))).toHaveLength(0);
+  expect(flat.filter(({ node, isLeaf }) => isLeaf && node.viewForm === '个人 MCP')).toHaveLength(0);
+  expect(flat.filter(({ node, isLeaf }) => isLeaf && node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
   expect(flat.find(({ node }) => node.id === 'ai-orchestration')?.node).toMatchObject({
     viewForm: '节点助手与事件编排', tabs: ['节点助手', '档案袋', '活模板', '事件钩子'],
   });
@@ -495,29 +501,77 @@ it('keeps the parts and bom hierarchy, tool evidence and benchmark slots stable 
   ]);
 });
 
-const plmBatch4aL2Passed = new Set([
-  'plm-cad-revision', 'plm-cad-mcp-plm_vault_files_list',
-]);
-
-const plmBatch4aPartial = [
-  'parts-multiword-search', 'parts-dual-source-search', 'parts-fullscreen-detail', 'parts-deadstock-governance',
-  'bom-multilevel-explode', 'bom-where-used', 'bom-local-global-sub', 'bom-ex-proof-guard', 'bom-draft-editor',
-  'plm-cad-views', 'plm-cad-release',
-];
-
-const plmBatch4aFailed = ['parts-cleansing-dual-approve', 'bom-baseline-redline-diff'];
-
-const plmBatch4bL2Passed = new Set([
-  'plm-ecn-check', 'eng-prototypes-failure', 'eng-prototypes-metrics', 'eng-reuse-check',
-  'plm-ecn-mcp-eng_ecn_list', 'plm-ecn-mcp-plm_changes_list', 'plm-ecn-mcp-plm_ecr_draft_create',
-  'eng-prototypes-mcp-plm_prototypes_list', 'eng-prototypes-mcp-plm_pilot_rma_log', 'eng-certs-mcp-plm_certs_avl_list',
-]);
-
-const plmBatch4bPartial = [
-  'plm-ecn-impact', 'plm-ecn-notify', 'eng-certs-check', 'eng-certs-expiry', 'eng-certs-alternate',
-  'eng-reuse-shelf', 'eng-reuse-score', 'eng-reuse-mcp-plm_reuse_list',
-];
-const plmBatch4bFailed = ['eng-prototypes-check'];
+it('keeps the remaining engineering modules hierarchy, tool evidence and live history stable for overlays', () => {
+  const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'eng')!.children!
+    .filter(module => module.id !== 'plm-parts' && module.id !== 'plm-bom');
+  expect(modules.map(module => module.id)).toEqual(['plm-cad', 'plm-ecn', 'eng-prototypes', 'eng-certs', 'eng-reuse']);
+  expect(modules.map(module => module.children!.map(group => [group.id, group.children!.map(node => node.id)]))).toEqual([
+    [
+      ['plm-cad-browse-3d', ['cad-vault-browse', 'cad-3d-viewer-markup', 'cad-2d-ecad-diff']],
+      ['plm-cad-version-review', ['cad-immutable-version', 'cad-git-merge-signoff', 'cad-drawing-package-stamp']],
+      ['plm-cad-release-bridge', ['cad-watermark-release-pkg', 'cad-ecad-bridge-export', 'cad-desktop-bidirectional-sync']],
+      ['plm-cad-ai-review', ['cad-ai-dfm-moldflow', 'cad-ai-manual-datasheet']],
+    ],
+    [
+      ['plm-ecn-ecr-workflow', ['ecn-ecr-intake-convert', 'ecn-ccb-signoff-notify']],
+      ['plm-ecn-impact-analysis', ['ecn-multilevel-impact']],
+      ['plm-ecn-disposition-replace', ['ecn-four-quadrant-disposition', 'ecn-cross-product-mass-replace']],
+    ],
+    [
+      ['eng-proto-pilot-rma', ['proto-pilot-yield-trend', 'proto-rma-feedback-loop', 'proto-doc-template-number']],
+      ['eng-proto-dfmea-lab', ['proto-dfmea-task-loop', 'proto-lab-metric-compare']],
+      ['eng-proto-mfg-sop', ['proto-ai-mfg-sop']],
+    ],
+    [
+      ['eng-certs-compliance-alert', ['certs-bulk-import-precheck', 'certs-expiry-alert-board']],
+      ['eng-certs-avl-global', ['certs-avl-concurrent-merge', 'certs-ai-global-compliance']],
+      ['eng-certs-quality-boundary', ['certs-dvt-8d-rtm-trace', 'certs-sap-dryrun-boundary']],
+    ],
+    [
+      ['eng-reuse-shelf-techtree', ['reuse-cbb-shelf-trace', 'reuse-tech-tree-mapping']],
+      ['eng-reuse-score-trl', ['reuse-bom-score-snapshot', 'reuse-trl-evidence-gate']],
+      ['eng-reuse-req-allocation', ['reuse-ai-req-allocation']],
+    ],
+  ]);
+  const flat = flattenBlueprintTree(modules);
+  const leaves = flat.filter(item => item.isLeaf);
+  expect(flat.filter(item => item.depth === 1)).toHaveLength(16);
+  expect(leaves).toHaveLength(33);
+  for (const { node, ancestorIds } of leaves) {
+    expect(node.evidenceTier, node.id).toBe(planned.has(node.id) ? 'L0' : 'L1');
+    expect(node.benchmarks!.map(item => item.era)).toEqual(['gen1', 'gen3', 'gen3']);
+    expect(node.benchmarks!.every(item => !/Linear|Aha!/i.test(item.product + item.summary)), node.id).toBe(true);
+    expect(node.entryCoverage!.page).not.toBe('仅通过 MCP 调用');
+    expect(LIVE_L2_EVIDENCES[node.id]).toBeUndefined();
+    for (const tool of toolCases[ancestorIds[0]]) {
+      if (!node.contract!.userEntrypoints.includes(tool.name)) continue;
+      expect(node.evidences, tool.name).toContainEqual(expect.objectContaining({
+        kind: 'unit', artifactRef: tool.test, summary: expect.stringContaining(tool.behavior),
+      }));
+    }
+  }
+  expect(leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用')
+    .map(({ node }) => [node.id, node.entryCoverage!.mcp])).toEqual([
+    ['cad-vault-browse', 'plm_vault_files_list'],
+    ['ecn-ecr-intake-convert', 'plm_changes_list, plm_ecr_draft_create, eng_ecn_list'],
+    ['proto-pilot-yield-trend', 'plm_prototypes_list'],
+    ['proto-rma-feedback-loop', 'plm_pilot_rma_log'],
+    ['certs-avl-concurrent-merge', 'plm_certs_avl_list'],
+    ['reuse-cbb-shelf-trace', 'plm_reuse_list'],
+  ]);
+  const [batch4a, batch4b] = ENGINEERING_LIVE_HISTORY;
+  expect(batch4a).toMatchObject({ artifactRef: 'live-verify-plm-4a-20261222', verifiedAt: '2026-12-22' });
+  expect(batch4b).toMatchObject({ artifactRef: 'live-verify-plm-4b-20261222', verifiedAt: '2026-12-22' });
+  expect(Object.values(batch4a.summaries).flat()).toHaveLength(2);
+  expect(Object.values(batch4b.summaries).flat()).toHaveLength(10);
+  for (const batch of ENGINEERING_LIVE_HISTORY) {
+    for (const [id, checks] of Object.entries(batch.summaries)) {
+      expect(leaves.find(({ node }) => node.id === id)?.node.evidenceTier, id).toBe('L1');
+      expect(LIVE_L2_EVIDENCES[id]).toBeUndefined();
+      for (const summary of checks) expect(summary).toContain(batch.verifiedAt);
+    }
+  }
+});
 
 it('keeps the platform hierarchy, secondary entries and benchmark slots stable for overlays', () => {
   const modules = buildRdBlueprintSpec().nodes.find(node => node.id === 'platform')!.children!;
@@ -607,29 +661,17 @@ const projectsBatch3bPartial = [
   'tests-rtm-gap-fill', 'tests-coverage-csv-export', 'reviews-ai-precheck', 'timesheet-quick-daily-log',
 ];
 
-it('closes only the 12 live-verified actions at L2 and keeps partial and failed actions open', () => {
+it('keeps all 158 implemented v7.0 actions at L1 until live re-verification and leaves zero standalone MCP leaves', () => {
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(193);
-  expect(leaves.filter(item => item.ancestorIds[0] === 'biz' && item.node.evidenceTier === 'L2')).toHaveLength(0);
-  expect(leaves.filter(item => item.ancestorIds[0] === 'plan' && item.node.evidenceTier === 'L2')).toHaveLength(0);
-  expect(leaves.filter(item => item.ancestorIds[0] === 'dev' && item.node.evidenceTier === 'L2')).toHaveLength(0);
+  expect(count).toBe(197);
+  expect(leaves.filter(({ node }) => node.viewForm === '个人 MCP')).toHaveLength(0);
+  expect(leaves.filter(({ node }) => node.id.includes('-mcp-') && !node.id.startsWith('access-mcp-'))).toHaveLength(0);
+  expect(leaves.filter(({ node }) => node.entryCoverage!.page === '仅通过 MCP 调用')).toHaveLength(0);
+  expect(leaves.filter(item => item.node.evidenceTier === 'L2')).toHaveLength(0);
+  expect(Object.keys(LIVE_L2_EVIDENCES)).toEqual([]);
   expect(new Set(projectsBatch3bPartial).size).toBe(4);
-  expect(plmBatch4aL2Passed.size).toBe(2);
-  expect(new Set(plmBatch4aPartial).size).toBe(11);
-  expect(plmBatch4bL2Passed.size).toBe(10);
-  expect(new Set(plmBatch4bPartial).size).toBe(8);
-  expect(leaves.filter(item => item.ancestorIds[0] === 'platform' && item.node.evidenceTier === 'L2')).toHaveLength(0);
-  const allL2Passed = new Map<string, string>();
-  for (const [ids, artifactRef] of [
-    [plmBatch4aL2Passed, 'live-verify-plm-4a-20261222'],
-    [plmBatch4bL2Passed, 'live-verify-plm-4b-20261222'],
-  ] as const) {
-    for (const id of ids) allL2Passed.set(id, artifactRef);
-  }
-  expect(allL2Passed.size).toBe(12);
-  expect(new Set(Object.keys(LIVE_L2_EVIDENCES))).toEqual(new Set(allL2Passed.keys()));
   for (const [id, file] of [['risks-prob-impact-matrix', 'client-risk-matrix-convert.test.tsx'], ['risks-convert-to-task', 'server-risk-matrix-convert.test.ts']]) {
     expect(leaves.find(({ node }) => node.id === id)?.node).toMatchObject({
       status: 'done', evidenceTier: 'L1', coveredPaths: expect.arrayContaining(['plugins/rd/tests/' + file]),
@@ -638,7 +680,6 @@ it('closes only the 12 live-verified actions at L2 and keeps partial and failed 
   expect(new Set(leaves.filter(({ node }) => node.status === 'planned').map(({ node }) => node.id))).toEqual(planned);
   for (const openId of [
     ...planningLiveOpen, ...b1DefectsRemainingL1, ...projectsBatch3aPartial, ...projectsBatch3bPartial,
-    ...plmBatch4aPartial, ...plmBatch4aFailed, ...plmBatch4bPartial, ...plmBatch4bFailed,
   ]) {
     const openNode = leaves.find(({ node }) => node.id === openId)?.node;
     expect(openNode, openId).toBeDefined();
@@ -669,37 +710,6 @@ it('closes only the 12 live-verified actions at L2 and keeps partial and failed 
       expect(gate, node.title).toMatchObject({ effectiveStatus: 'planned', hasEvidence: false });
       continue;
     }
-    if (node.evidenceTier === 'L0') {
-      expect(node.entryCoverage!.mcp).not.toBe('不适用');
-      expect(gate).toMatchObject({ claimedStatus: 'done', effectiveStatus: 'needs_evidence', hasEvidence: false });
-      continue;
-    }
-    const expectedArtifactRef = allL2Passed.get(node.id);
-    if (expectedArtifactRef) {
-      expect(node.evidenceTier).toBe('L2');
-      expect(gate, node.title).toMatchObject({
-        claimedStatus: 'done', completedContractSections: 4, hasEvidence: true, effectiveStatus: 'closed',
-        verificationStatus: 'closed', downgraded: false,
-      });
-      const unitEvidences = node.evidences!.filter(ev => ev.kind === 'unit');
-      const e2eEvidences = node.evidences!.filter(ev => ev.kind === 'e2e');
-      expect(unitEvidences.length, node.id).toBeGreaterThan(0);
-      expect(e2eEvidences, node.id).toEqual([expect.objectContaining({
-        id: `${node.id}-live-l2`,
-        kind: 'e2e',
-        title: plmBatch4aL2Passed.has(node.id) ? '受控图档三画像实驱验收'
-          : '工程变更、试制、合规与复用三画像验收',
-        verifiedAt: '2026-12-22',
-        artifactRef: expectedArtifactRef,
-      })]);
-      expect(e2eEvidences[0].summary?.trim(), node.id).toBeTruthy();
-      for (const evidence of unitEvidences) {
-        expect(node.coveredPaths).toContain('plugins/rd/tests/' + evidence.artifactRef);
-        expect(evidence.artifactRef).toMatch(/^[a-z0-9-]+\.test\.tsx?$/);
-        expect(existsSync(new URL(evidence.artifactRef!, import.meta.url)), evidence.artifactRef).toBe(true);
-      }
-      continue;
-    }
     expect(node.evidenceTier).toBe('L1');
     expect(gate, node.title).toMatchObject({
       claimedStatus: 'done', completedContractSections: 4, hasEvidence: true, effectiveStatus: 'needs_evidence',
@@ -715,13 +725,13 @@ it('closes only the 12 live-verified actions at L2 and keeps partial and failed 
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 12, l2RealDriverCount: 12, l3InvariantCount: 0, needsEvidence: 142,
+    closedWithEvidence: 0, l2RealDriverCount: 0, l3InvariantCount: 0, needsEvidence: 158,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(142);
+  expect(metrics.l1UnitOnlyCount).toBe(158);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 12, needsEvidenceCount: 142, tabCompliantModules: count,
+    verifiedCount: 0, needsEvidenceCount: 158, tabCompliantModules: count,
   })]);
 });
