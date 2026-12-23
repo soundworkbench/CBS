@@ -43,6 +43,7 @@ import { inspectionAnalytics } from './services/inspectionAnalytics';
 import { createInspection, escalateInspectionToNcr, getInspection, listInspections } from './services/inspections';
 import { listSipTemplates, saveSipTemplate, suggestInspectionMode } from './services/sip';
 import { resolveQmsBlueprintHtml } from './blueprint';
+import { readQmsRuntimeSettings } from './platform-settings';
 import {
   cancelScarRecord,
   closeCapaRecord,
@@ -208,6 +209,8 @@ export function createQmsActions(db: Database, bridgeFor: (ctx: ActionContext) =
     createFirstLotTrack: inspectionAction('POST', async (p, actor) => ({ item: await createFirstLotTrack(db, actor, p) }), 201),
     verifyFirstLotTrack: inspectionAction('POST', async (p, actor) => ({ item: await verifyFirstLotTrack(db, actor, p) })),
     inspectionAnalytics: inspectionAction('GET', () => inspectionAnalytics(db)),
+    runtimeSettings: inspectionAction('GET', () => readQmsRuntimeSettings(db), 200,
+      [...QMS_ALL_ACCESS_ROLES, ...QMS_INSPECTION_READ_ROLES]),
 
     lookupPartPlmContext: async (ctx: ActionContext, next: () => Promise<void>) => {
       try {

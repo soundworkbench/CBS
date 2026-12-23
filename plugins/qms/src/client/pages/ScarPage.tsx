@@ -40,7 +40,6 @@ import { QMS_ROUTES } from '../../shared/shell-domain';
 import {
   QMS_SCAR_STATUS_LABELS,
   QMS_SCAR_STATUSES,
-  QMS_SCAR_TARGET_PASS_LOTS,
   type QmsNcrRecord,
   type QmsScarRecord,
   type QmsScarStatus,
@@ -61,6 +60,7 @@ import {
   type RecordSupplierReplyPayload,
   type ReviewScarPayload,
 } from '../api';
+import { useQmsRuntimeSettings } from '../useQmsRuntimeSettings';
 import type { QmsPageProps } from './DashboardPage';
 
 export interface ScarPageApi {
@@ -272,6 +272,7 @@ export function ScarPage({
   onNavigate,
 }: ScarPageProps) {
   const api = useMemo<ScarPageApi>(() => ({ ...DEFAULT_SCAR_API, ...apiOverride }), [apiOverride]);
+  const { scarVerification: { targetPassLots } } = useQmsRuntimeSettings();
   const initialUrlParams = useMemo(() => parseScarInitialUrlParams(), []);
 
   const [rows, setRows] = useState<QmsScarRecord[]>([]);
@@ -656,7 +657,7 @@ export function ScarPage({
         variant: 'default',
         text:
           decision === 'approve'
-            ? `已审核通过 ${res.item.scarCode}，进入连续 3 批来料效果验证`
+            ? `已审核通过 ${res.item.scarCode}，进入连续 ${targetPassLots} 批来料效果验证`
             : `已退回 ${res.item.scarCode} 要求供应商重改（累计退回 ${res.item.rejectCount} 次）`,
       });
       setReviewForm(createEmptyReviewForm(target.id));
@@ -693,7 +694,7 @@ export function ScarPage({
       setFeedback({
         variant: 'default',
         text: passed
-          ? `已登记 ${res.item.scarCode} 来料批次合格（当前连续合格 ${res.item.consecutivePassLots}/${QMS_SCAR_TARGET_PASS_LOTS} 批）`
+          ? `已登记 ${res.item.scarCode} 来料批次合格（当前连续合格 ${res.item.consecutivePassLots}/${targetPassLots} 批）`
           : `已登记 ${res.item.scarCode} 来料批次不合格，连续合格批次数已清零`,
       });
       setLotForm(createEmptyLotForm(target.id));
@@ -889,7 +890,7 @@ export function ScarPage({
         align: 'right',
         render: (row) => (
           <span className="qms-col-numeric qms-code-mono text-right tabular-nums">
-            {row.consecutivePassLots} / {QMS_SCAR_TARGET_PASS_LOTS}
+            {row.consecutivePassLots} / {targetPassLots}
           </span>
         ),
       },
@@ -929,7 +930,7 @@ export function ScarPage({
         ),
       },
     ],
-    [openFullDetail, onNavigate],
+    [openFullDetail, onNavigate, targetPassLots],
   );
 
   const matchedDetail =
@@ -1028,7 +1029,7 @@ export function ScarPage({
           <div className="qms-kv-item">
             <span className="qms-kv-label">连续合格批次 / 退回次数</span>
             <span className="qms-kv-value qms-code-mono">
-              {record.consecutivePassLots} / {QMS_SCAR_TARGET_PASS_LOTS} 批 · 退回 {record.rejectCount} 次
+              {record.consecutivePassLots} / {targetPassLots} 批 · 退回 {record.rejectCount} 次
             </span>
           </div>
           <div className="qms-kv-item">
@@ -1251,7 +1252,7 @@ export function ScarPage({
         {record.status === 'verifying' && capabilities.canManageScar && (
           <div key={`lot-${record.id}`} className="qms-section-box" data-testid="qms-scar-lot-panel">
             <h3 className="qms-section-title">
-              来料连续批次效果验证（当前 {record.consecutivePassLots} / {QMS_SCAR_TARGET_PASS_LOTS} 批）
+              来料连续批次效果验证（当前 {record.consecutivePassLots} / {targetPassLots} 批）
             </h3>
             <div className="qms-form-stack">
               <div className="qms-form-row-2">
@@ -1313,7 +1314,7 @@ export function ScarPage({
         description={
           isFullDetail
             ? `供应改善（SCAR）全屏详情 · 当前身份：${roleLabel}`
-            : `供应商异常下发、一次性令牌 8D 回复、SQE 审核与连续 3 批来料验证闭环 · 当前身份：${roleLabel}`
+            : `供应商异常下发、一次性令牌 8D 回复、SQE 审核与连续 ${targetPassLots} 批来料验证闭环 · 当前身份：${roleLabel}`
         }
         badge={
           isFullDetail ? (

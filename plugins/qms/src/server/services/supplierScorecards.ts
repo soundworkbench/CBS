@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { QMS_SUPPLIER_GRADES, type QmsSupplierScorecard } from '../../shared/supplierQuality';
 import type { TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { readScorecardRules } from '../platform-settings';
 import { insertTimestamps } from '../timestamps';
 import { audit, code, listRecords, parse, positiveId, record, type Params } from './inspectionDb';
 
@@ -48,7 +49,8 @@ const rollup = (timestamps: Awaited<ReturnType<typeof insertTimestamps>>) => `WI
     coalesce(overdue,0) AS overdue, coalesce(codes>1,false) AS conflict
   FROM lots FULL JOIN scars USING (supplier_name)
 ), scores AS (
-  SELECT *, 0.5*pass_rate + 0.3*greatest(0,100-dppm/200.0) + 0.2*coalesce(timely_rate,100) AS score,
+  SELECT *, $6::numeric*pass_rate + $7::numeric*greatest(0,100-dppm/$9::numeric)
+      + $8::numeric*coalesce(timely_rate,100) AS score,
     nextval(pg_get_serial_sequence('qms_supplier_scorecards','id')) AS seq
   FROM metrics ORDER BY supplier_name
 )
@@ -58,10 +60,11 @@ INSERT INTO qms_supplier_scorecards AS card
    trust_level,plm_risk_level,snapshot_json,computed_by,computed_at${timestamps.columns})
 SELECT seq,'SSC-' || replace($4::text,'-','') || '-' || lpad(seq::text,greatest(4,length(seq::text)),'0'),
   $4::text,supplier_code,supplier_name,lots,passed,pass_rate,samples,defects,dppm,total,timely,timely_rate,score,
-  CASE WHEN lots<3 THEN 'insufficient_sample' WHEN overdue>0 THEN 'D'
-       WHEN score>=95 THEN 'A' WHEN score>=88 THEN 'B' WHEN score>=75 THEN 'C' ELSE 'D' END,
-  CASE WHEN lots<3 THEN 'empirical_estimate' ELSE 'certified_rule' END, 'normal',
-  jsonb_build_object('start',$1::timestamptz,'end',$2::timestamptz,'overdueOpen',overdue,'supplierCodeConflict',conflict),
+  CASE WHEN lots<$10::int THEN 'insufficient_sample' WHEN overdue>0 THEN 'D'
+       WHEN score>=$11::numeric THEN 'A' WHEN score>=$12::numeric THEN 'B' WHEN score>=$13::numeric THEN 'C' ELSE 'D' END,
+  CASE WHEN lots<$10::int THEN 'empirical_estimate' ELSE 'certified_rule' END, 'normal',
+  jsonb_build_object('start',$1::timestamptz,'end',$2::timestamptz,'overdueOpen',overdue,'supplierCodeConflict',conflict,
+    'configVersion',$14::int,'rules',$15::jsonb),
   $5,now()${timestamps.values}
 FROM scores
 ON CONFLICT (period_key,supplier_name) DO UPDATE SET
@@ -80,9 +83,14 @@ export async function computeSupplierScorecards(db: Database, actor: TrustedQmsA
   const month = quarter ? (Number(token.slice(1)) - 1) * 3 : Number(token) - 1;
   const start = new Date(Date.UTC(Number(year), month)).toISOString();
   const end = new Date(Date.UTC(Number(year), month + (quarter ? 3 : 1))).toISOString();
+  const { value: rules, configVersion } = await readScorecardRules(db);
   return withQmsTransaction(db, async tx => {
     const timestamps = await insertTimestamps(db, 'qms_supplier_scorecards', tx);
-    const rows = await execSql(db, rollup(timestamps), [start, end, input.supplierName ?? null, input.periodKey, actor.displayName], tx);
+    const rows = await execSql(db, rollup(timestamps), [
+      start, end, input.supplierName ?? null, input.periodKey, actor.displayName,
+      rules.lotPassWeight, rules.dppmWeight, rules.scarTimelyWeight, rules.dppmScale, rules.minSampleLots,
+      rules.gradeAMin, rules.gradeBMin, rules.gradeCMin, configVersion, JSON.stringify(rules),
+    ], tx);
     const items = rows.map(row => record<QmsSupplierScorecard>(row));
     for (const item of items) {
       await audit(db, tx, actor, 'qms_supplier_scorecards', item.scorecardCode, '卷算供应商绩效', { ...item });
