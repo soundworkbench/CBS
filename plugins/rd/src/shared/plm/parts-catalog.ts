@@ -84,6 +84,7 @@ export interface CatalogNode {
   label: string;
   count: number;
   categoryCode?: string;
+  children?: CatalogNode[];
 }
 
 export interface PlmPartsCatalogTree {

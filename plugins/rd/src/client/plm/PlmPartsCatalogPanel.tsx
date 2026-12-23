@@ -332,25 +332,26 @@ export function PlmPartsCatalogView({
       };
     });
 
-    const nodes: CategoryTreeNode[] = (tree.groups ?? []).map((group) => ({
-      id: group.key,
-      label: group.label,
-      count: baseCountFor(group),
-      hitCount: hitCountFor(group.key),
-      keywords: dedupeKeywords([
-        group.key,
-        group.categoryCode,
+    const mapNode = (
+      node: CatalogNode,
+      extraKeywords: readonly (string | undefined)[] = [],
+    ): CategoryTreeNode => ({
+      id: node.key,
+      label: node.label,
+      count: baseCountFor(node),
+      hitCount: hitCountFor(node.key),
+      keywords: dedupeKeywords([node.key, node.categoryCode, ...extraKeywords]),
+      ...(node.children?.length
+        ? { children: node.children.map((child) => mapNode(child)) }
+        : {}),
+    });
+
+    const nodes: CategoryTreeNode[] = (tree.groups ?? []).map((group) =>
+      mapNode(group, [
         ...(group.productTypes ?? []),
         ...(group.productTypes ?? []).map((code) => typeLabels?.[code.toUpperCase()]),
       ]),
-      children: (group.children ?? []).map((child) => ({
-        id: child.key,
-        label: child.label,
-        count: baseCountFor(child),
-        hitCount: hitCountFor(child.key),
-        keywords: dedupeKeywords([child.key, child.categoryCode]),
-      })),
-    }));
+    );
 
     return { sidebarShortcuts: shortcuts, sidebarNodes: nodes };
   }, [tree, queryRes?.treeCounts, typeLabels]);
@@ -509,7 +510,11 @@ export function PlmPartsCatalogView({
       label: tpl.param_label,
       render: (row) => {
         const val = row.params?.[tpl.param_key]?.raw_display_value;
-        return val ? <span className="rd-col-nowrap">{val}</span> : <span className="plm-muted">—</span>;
+        return val ? (
+          <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{val}</span>
+        ) : (
+          <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+        );
       },
     }));
   }, [paramTemplates]);
@@ -521,14 +526,28 @@ export function PlmPartsCatalogView({
         label: 'SAP 料号',
         primary: true,
         sortKey: 'sap_code',
-        render: (row) => <span className="plm-code rd-col-nowrap">{row.sap_code}</span>,
+        render: (row) => (
+          <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500, whiteSpace: 'nowrap' }}>
+            {row.sap_code}
+          </span>
+        ),
       },
       {
         key: 'name',
         label: '物料名称',
         sortKey: 'name',
         render: (row) => (
-          <span className="rd-cell-clamp-2" title={row.name}>
+          <span
+            style={{
+              display: 'block',
+              minWidth: 180,
+              maxWidth: 320,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title={row.name}
+          >
             {row.name}
           </span>
         ),
@@ -539,11 +558,21 @@ export function PlmPartsCatalogView({
         render: (row) => {
           const text = row.spec_normalized || row.spec || row.mpn || '';
           return text ? (
-            <span className="rd-cell-clamp-2" title={text}>
+            <span
+              style={{
+                display: 'block',
+                minWidth: 160,
+                maxWidth: 280,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+              title={text}
+            >
               {text}
             </span>
           ) : (
-            <span className="plm-muted">—</span>
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
           );
         },
       },
@@ -557,9 +586,9 @@ export function PlmPartsCatalogView({
             typeLabels?.[row.product_type?.toUpperCase() ?? ''],
           );
           return meta ? (
-            <span className={meta.className}>{meta.label}</span>
+            <span style={{ whiteSpace: 'nowrap' }}>{meta.label}</span>
           ) : (
-            <span className="plm-muted">—</span>
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
           );
         },
       },
@@ -568,7 +597,7 @@ export function PlmPartsCatalogView({
         label: '优选等级',
         render: (row) => {
           const grade = row.preferred_grade || row.reuse_grade;
-          if (!grade) return <span className="plm-muted">—</span>;
+          if (!grade) return <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
           const tone =
             grade === '优选' || grade === 'CBB' || grade === 'CBB 复用'
               ? 'ok'
@@ -581,18 +610,25 @@ export function PlmPartsCatalogView({
       {
         key: 'lifecycle',
         label: '生命周期',
-        render: (row) => (
-          <StatusPill tone={row.lifecycle === '已停用' ? 'danger' : 'quiet'}>
-            {row.lifecycle || '—'}
-          </StatusPill>
-        ),
+        render: (row) =>
+          row.lifecycle ? (
+            <StatusPill tone={row.lifecycle === '已停用' ? 'danger' : 'quiet'}>
+              {row.lifecycle}
+            </StatusPill>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
       },
       {
         key: 'reuse_count',
         label: '复用次数',
         align: 'right',
         sortKey: 'reuse_count',
-        render: (row) => <span className="plm-qty rd-col-nowrap">{row.reuse_count ?? 0}</span>,
+        render: (row) => (
+          <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+            {row.reuse_count ?? 0}
+          </span>
+        ),
       },
       {
         key: 'updated_at',
@@ -600,7 +636,7 @@ export function PlmPartsCatalogView({
         sortKey: 'updated_at',
         defaultHidden: true,
         render: (row) => (
-          <span className="plm-muted rd-col-nowrap">
+          <span style={{ color: 'var(--muted-foreground)', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
             {row.updated_at ? row.updated_at.slice(0, 10) : '—'}
           </span>
         ),
@@ -623,7 +659,7 @@ export function PlmPartsCatalogView({
               有 BOM <ArrowUpRight size={12} aria-hidden="true" />
             </Button>
           ) : (
-            <span className="plm-muted">—</span>
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
           ),
       },
     ],
@@ -655,14 +691,22 @@ export function PlmPartsCatalogView({
       const label = SHORTCUT_DISPLAY_LABELS[sc.key] ?? sc.label;
       return { activeNodeLabel: label, activeNodeTrail: label };
     }
-    for (const g of tree?.groups ?? []) {
-      if (g.key === nodeKey) {
-        return { activeNodeLabel: g.label, activeNodeTrail: g.label };
+    const findTrail = (nodes: readonly CatalogNode[], target: string): CatalogNode[] | null => {
+      for (const node of nodes) {
+        if (node.key === target) return [node];
+        if (node.children?.length) {
+          const sub = findTrail(node.children, target);
+          if (sub) return [node, ...sub];
+        }
       }
-      const child = g.children.find((c) => c.key === nodeKey);
-      if (child) {
-        return { activeNodeLabel: child.label, activeNodeTrail: `${g.label} / ${child.label}` };
-      }
+      return null;
+    };
+    const trail = findTrail(tree?.groups ?? [], nodeKey);
+    if (trail?.length) {
+      return {
+        activeNodeLabel: trail[trail.length - 1]!.label,
+        activeNodeTrail: trail.map((n) => n.label).join(' / '),
+      };
     }
     const fallback = SHORTCUT_DISPLAY_LABELS[nodeKey] ?? nodeKey;
     return { activeNodeLabel: fallback, activeNodeTrail: fallback };
@@ -707,7 +751,7 @@ export function PlmPartsCatalogView({
         {showCategoryHint && (
           <div className="plm-catalog-context-head">
             <span className="plm-catalog-context-label">
-              <span className="plm-muted">当前分类：</span>
+              <span style={{ color: 'var(--muted-foreground)' }}>当前分类：</span>
               <strong data-plm-active-category-label="true">{activeNodeTrail}</strong>
             </span>
             <Button

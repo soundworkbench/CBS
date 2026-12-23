@@ -90,7 +90,8 @@ export function PlmPartsMasterTable({
     { key: 'sap', header: 'SAP 料号', cell: p => (
       <button
         type="button"
-        className="plm-code rd-part-link rd-col-nowrap"
+        className="rd-part-link"
+        style={{ fontVariantNumeric: 'tabular-nums', fontWeight: 500, whiteSpace: 'nowrap' }}
         data-plm-part-link="sap"
         title={`查看 ${p.sap} 物料详情`}
         onClick={openPartDetailOrDrawer(p)}
@@ -99,25 +100,62 @@ export function PlmPartsMasterTable({
       </button>
     ) },
     { key: 'name', header: '物料名称', cell: p => <>
-      <button type="button" className="plm-part-name rd-row-link rd-part-link rd-cell-clamp-2"
-        data-plm-part-link="name" title={p.name}
-        onClick={openPartDetailOrDrawer(p)}>
+      <button
+        type="button"
+        className="plm-part-name rd-row-link rd-part-link"
+        style={{
+          display: 'block',
+          minWidth: 180,
+          maxWidth: 320,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          textAlign: 'left',
+        }}
+        data-plm-part-link="name"
+        title={p.name}
+        onClick={openPartDetailOrDrawer(p)}
+      >
         {p.name}
       </button>
     </> },
     { key: 'spec', header: '规格', cell: p => {
       const approved = p.specNormalized || p.spec?.trim();
-      if (approved) return <div className="rd-cell-clamp-2" title={approved}>{approved}</div>;
-      const draftSpec = p.specDraft?.specNormalized?.trim();
-      if (draftSpec) {
+      if (approved) {
         return (
-          <div className="rd-cell-clamp-2" title={draftSpec}>
-            <StatusPill tone="quiet">草稿</StatusPill>{' '}
-            <span className="plm-muted">{draftSpec}</span>
+          <div
+            style={{
+              minWidth: 160,
+              maxWidth: 280,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title={approved}
+          >
+            {approved}
           </div>
         );
       }
-      return <span className="plm-muted rd-col-nowrap">未清洗</span>;
+      const draftSpec = p.specDraft?.specNormalized?.trim();
+      if (draftSpec) {
+        return (
+          <div
+            style={{
+              minWidth: 160,
+              maxWidth: 280,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+            title={draftSpec}
+          >
+            <StatusPill tone="quiet">草稿</StatusPill>{' '}
+            <span style={{ color: 'var(--muted-foreground)' }}>{draftSpec}</span>
+          </div>
+        );
+      }
+      return <span style={{ color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>未清洗</span>;
     } },
     { key: 'cleansing', header: '清洗状态', cell: p => {
       const label = p.cleansingStatus === 'approved' ? '已核准' : p.cleansingStatus === 'conflict' ? '有冲突'
@@ -139,23 +177,38 @@ export function PlmPartsMasterTable({
           <input type="checkbox" aria-label={'选择核准 ' + p.sap} checked={checked.includes(draft.id)}
             onChange={e => setChecked(e.target.checked ? [...checked,draft.id] : checked.filter(id => id !== draft.id))} />}
         <button type="button" className="rd-row-link" onClick={() => setReview([p])}>{label}</button>
-        {sourceCue && <span className="plm-muted" style={{ fontSize: 11 }}>{sourceCue}</span>}
+        {sourceCue && <span style={{ color: 'var(--muted-foreground)', fontSize: 12 }}>{sourceCue}</span>}
       </div> : label;
     } },
     { key: 'productType', header: 'SAP 类型', cell: p => {
       const type = getSapTypeMeta(p.productType, typeLabels?.[p.productType?.toUpperCase() ?? '']);
-      return type ? <span className={type.className}>{type.label}</span> : <span className="plm-tool">{p.tool}</span>;
+      if (type) return <span style={{ whiteSpace: 'nowrap' }}>{type.label}</span>;
+      return p.tool
+        ? <span style={{ whiteSpace: 'nowrap' }}>{p.tool}</span>
+        : <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
     } },
-    { key: 'unit', header: '基本单位', cell: p => <span className="plm-qty rd-col-nowrap">{p.baseUnit || p.unit || '—'}</span> },
-    { key: 'plants', header: '工厂代码', cell: p => <span className="plm-code rd-col-nowrap">{p.plants?.join(', ') || '—'}</span> },
-    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => <span className="rd-col-nowrap"><StatusPill tone={/失败|异常/.test(p.sapSyncStatus ?? '') ? 'danger' : 'quiet'}>{p.sapSyncStatus || '—'}</StatusPill></span> },
+    { key: 'unit', header: '基本单位', cell: p => (
+      p.baseUnit || p.unit
+        ? <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{p.baseUnit || p.unit}</span>
+        : <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+    ) },
+    { key: 'plants', header: '工厂代码', cell: p => (
+      p.plants?.length
+        ? <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{p.plants.join(', ')}</span>
+        : <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+    ) },
+    { key: 'sapSyncStatus', header: 'SAP 同步状态', cell: p => (
+      p.sapSyncStatus
+        ? <span style={{ whiteSpace: 'nowrap' }}><StatusPill tone={/失败|异常/.test(p.sapSyncStatus) ? 'danger' : 'quiet'}>{p.sapSyncStatus}</StatusPill></span>
+        : <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+    ) },
     { key: 'actions', header: '操作', cell: p => (
       <div className="rd-inline-actions">
         {p.hasBom ? <Button size="sm" variant="ghost" data-plm-jump-bom={p.sap}
           title={`展开 ${p.sap} 的多级 EBOM`} onClick={event => {
             event.stopPropagation();
             onJumpToBom({ productId: p.sap, plant: p.plants?.[0], label: p.name });
-          }}>有 BOM ↗</Button> : '—'}
+          }}>有 BOM ↗</Button> : <span style={{ color: 'var(--muted-foreground)' }}>—</span>}
       </div>
     ) },
   ];
