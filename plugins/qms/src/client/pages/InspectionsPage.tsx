@@ -41,8 +41,6 @@ import {
   QMS_INSPECTION_STAGES,
   QMS_INSPECTION_VERDICT_LABELS,
   QMS_INSPECTION_VERDICTS,
-  QMS_PRODUCT_LINE_LABELS,
-  QMS_PRODUCT_LINES,
   QMS_SIP_STATUS_LABELS,
   QMS_TRUST_LEVEL_LABELS,
   type QmsDecisionProof,
@@ -63,6 +61,7 @@ import {
   DEFAULT_QMS_ROLE_LABEL,
   EMPTY_QMS_CAPABILITIES,
 } from '../../shared/roles';
+import { qmsLineLabel } from '../../shared/runtimeSettings';
 import { QMS_ROUTES } from '../../shared/shell-domain';
 import type { QmsNcrRecord, QmsPaginatedResult, QmsPartPlmContext } from '../../shared/types';
 import {
@@ -92,6 +91,7 @@ import {
   formatIsoDateTime,
   trustLevelTone,
 } from '../components/DecisionProofBlock';
+import { useQmsRuntimeSettings } from '../useQmsRuntimeSettings';
 import type { QmsPageProps } from './DashboardPage';
 
 export interface InspectionsPageApi {
@@ -201,13 +201,6 @@ const trackFilters: CollectionFilterDef<QmsFirstLotTrack>[] = [
     options: QMS_FIRST_LOT_VERDICTS.map(value => ({ value, label: QMS_FIRST_LOT_VERDICT_LABELS[value] })),
   },
 ];
-
-const PRODUCT_LINE_OPTIONS: readonly ChoiceOption<QmsProductLine>[] = QMS_PRODUCT_LINES.map(
-  (line) => ({
-    value: line,
-    label: QMS_PRODUCT_LINE_LABELS[line],
-  }),
-);
 
 const SIP_STATUS_OPTIONS: readonly ChoiceOption<QmsSipStatus>[] = [
   { value: 'active', label: QMS_SIP_STATUS_LABELS.active },
@@ -410,6 +403,7 @@ export function InspectionsPage({
     [apiOverride],
   );
   const canWrite = Boolean(capabilities.canManageInspections);
+  const { productLines, inspectionRules } = useQmsRuntimeSettings();
 
   const [activeTab, setActiveTab] = useState<InspectionTabKey>('executions');
   const [feedback, setFeedback] = useState<{ variant: 'default' | 'destructive'; text: string } | null>(null);
@@ -429,6 +423,10 @@ export function InspectionsPage({
   // Create inspection drawer
   const [createInspOpen, setCreateInspOpen] = useState(false);
   const [inspForm, setInspForm] = useState<InspectionFormState>(EMPTY_INSPECTION_FORM);
+  // The initial value or an earlier choice may be missing from the live catalog.
+  const productLine = productLines.some((line) => line.code === inspForm.productLine)
+    ? inspForm.productLine
+    : productLines[0].code;
   const [inspSaving, setInspSaving] = useState(false);
   const [plmSyncLoading, setPlmSyncLoading] = useState(false);
   const [plmSyncResult, setPlmSyncResult] = useState<QmsPartPlmContext | null>(null);
@@ -803,7 +801,7 @@ export function InspectionsPage({
         stage: inspForm.stage,
         lotNo: inspForm.lotNo.trim(),
         supplierName: inspForm.supplierName.trim(),
-        productLine: inspForm.productLine,
+        productLine,
         sipId: inspForm.sipId ? Number(inspForm.sipId) : undefined,
         sampleQty: Math.max(1, Math.trunc(Number(inspForm.sampleQty) || 1)),
         defectQty,
@@ -1408,7 +1406,7 @@ export function InspectionsPage({
                   <span className="qms-kv-value qms-code-mono">{suggestion.sampleSize}</span>
                 </div>
                 <div className="qms-kv-item">
-                  <span className="qms-kv-label">近 5 批不合格数</span>
+                  <span className="qms-kv-label">近 {inspectionRules.tightenWindowLots} 批不合格数</span>
                   <span className="qms-kv-value qms-code-mono">{suggestion.recentFailCount}</span>
                 </div>
               </div>
@@ -1563,9 +1561,9 @@ export function InspectionsPage({
               <Label>所属产线</Label>
               <Select
                 label="所属产线"
-                value={inspForm.productLine}
-                options={PRODUCT_LINE_OPTIONS}
-                onValueChange={(val) => setInspForm((p) => ({ ...p, productLine: val as QmsProductLine }))}
+                value={productLine}
+                options={productLines.map(({ code, label }) => ({ value: code, label }))}
+                onValueChange={(val) => setInspForm((p) => ({ ...p, productLine: val }))}
               />
             </div>
             <div className="qms-field">
@@ -1798,7 +1796,7 @@ export function InspectionsPage({
               <div className="qms-kv-item">
                 <span className="qms-kv-label">所属产线 / 模式</span>
                 <span className="qms-kv-value">
-                  {QMS_PRODUCT_LINE_LABELS[activeInsp.productLine]} ·{' '}
+                  {qmsLineLabel(productLines, activeInsp.productLine)} ·{' '}
                   {QMS_INSPECTION_MODE_LABELS[activeInsp.ruleMode]}
                 </span>
               </div>

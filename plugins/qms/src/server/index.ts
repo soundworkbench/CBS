@@ -20,6 +20,7 @@ import {
 } from './access-control';
 import { createQmsActions, createQmsRestGuardMiddleware } from './actions';
 import { createQmsMcpProvider } from './mcp/qmsMcpProvider';
+import { registerQmsPlatformSettings } from './platform-settings';
 import { hostPlmBridge } from './plm-bridge';
 import { DOC_RELEASED, publishPlmRelease } from './plm-bridge/training';
 import { getQmsPendingSummary, searchQmsRecords } from './qms-service';
@@ -124,6 +125,7 @@ export default class PluginQmsWorkbench extends Plugin {
   private unregisterShell?: () => void;
   private unregisterMcp?: () => void;
   private unregisterBlueprint?: () => void;
+  private unregisterSettings?: () => void;
 
   private readonly onDocReleased = async (payload: unknown) => {
     try {
@@ -160,6 +162,8 @@ export default class PluginQmsWorkbench extends Plugin {
       this.app.resourcer.use(createQmsRestGuardMiddleware(this.db));
     }
 
+    this.unregisterSettings?.();
+    this.unregisterSettings = registerQmsPlatformSettings(this.db);
     this.unregisterShell?.();
     this.unregisterShell = registerQmsNavigation(serverWorkbenchRegistry(this.app), {
       searchAdapter: createQmsSearchAdapter({
@@ -176,6 +180,8 @@ export default class PluginQmsWorkbench extends Plugin {
   }
 
   async afterDisable() {
+    this.unregisterSettings?.();
+    this.unregisterSettings = undefined;
     this.unregisterBlueprint?.();
     this.unregisterBlueprint = undefined;
     this.unregisterMcp?.();

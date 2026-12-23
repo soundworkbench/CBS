@@ -203,7 +203,7 @@ export function createQmsMcpProvider(db: Database): McpToolProvider {
         }))),
       read('qms_list_controlled_docs', '分页查询受控文件状态与复审日期', docsQuery, async args =>
         page(await listControlledDocs(db, args), projectDocument)),
-      read('qms_list_due_review_docs', '查询已到期或未来三十天应复审的现行文件', pagination, async args =>
+      read('qms_list_due_review_docs', '查询已到期或在复审预警期内的现行文件', pagination, async args =>
         page(await listControlledDocs(db, { ...args, dueReviewOnly: true }), projectDocument)),
       read('qms_list_audits', '分页查询审核进度与整改闭环率', auditsQuery, async args =>
         page(await listAudits(db, args), r => ({
