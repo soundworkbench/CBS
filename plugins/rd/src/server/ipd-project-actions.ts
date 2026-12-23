@@ -9,11 +9,28 @@ import { weeklyBoardSnapshots, weeklyHistory } from './weekly';
 import { getActorFromContext, getProjectQuery, getQueryString, getRequestBody, sendError } from './auth-helpers';
 import { handleActionError, sendJson, type ResourcerActionHandler } from './plugin-action-helpers';
 import {
-  addNodeComment, approveTrGate, bindNodeDeliverable, createNativeProject, evaluateTrGateReadiness,
-  IpdServiceError, listIpdEmployeeDirectory, loadNodeAgentDrawer, rematchLegacyProjectsToTemplate,
+  addNodeComment, approveTrGate, batchSubmitStageDeliverables, bindNodeDeliverable, buildStageDeliverablesZip,
+  createNativeProject, evaluateTrGateReadiness, IpdServiceError, listIpdEmployeeDirectory, listProjectDocs,
+  loadNodeAgentDrawer, previewProjectDeliverable, rematchLegacyProjectsToTemplate,
   rollbackProjectTemplateRematch, saveNodeDeliverableContent, togglePreReviewItem, triggerNodeAgentEvent,
   updateIpdProject, updateWorkflowNode,
 } from './ipd/index';
+
+function setActionHeader(ctx: ActionContext, key: string, value: string): void {
+  if (typeof ctx.set === 'function') {
+    ctx.set(key, value);
+  } else {
+    ((ctx as unknown as { responseHeaders?: Record<string, string> }).responseHeaders ??= {})[key] = value;
+  }
+}
+
+function parseBoolQuery(raw: string | undefined): boolean | undefined {
+  if (raw === undefined) return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === '1' || v === 'true') return true;
+  if (v === '0' || v === 'false') return false;
+  return undefined;
+}
 
 function rematchActor(ctx: ActionContext): IpdActor {
   const role = ctx.state.rematchRole;
@@ -241,6 +258,110 @@ export function createIpdProjectActions(
         const body = getRequestBody(ctx);
         const actor = await resolveIpdActorFromContext(ctx, db);
         sendJson(ctx, await triggerNodeAgentEvent(db, body, actor), 201);
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdProjectDocsList: async (ctx, next) => {
+      try {
+        if (ctx.request?.method && ctx.request.method !== 'GET') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        }
+        const projectId = String(getProjectQuery(ctx) ?? getQueryString(ctx, 'projectId') ?? '').trim();
+        const stage = getQueryString(ctx, 'stage');
+        const onlyUploaded = parseBoolQuery(getQueryString(ctx, 'onlyUploaded'));
+        const q = getQueryString(ctx, 'q');
+        const includeContent = parseBoolQuery(getQueryString(ctx, 'includeContent'));
+        sendJson(
+          ctx,
+          await listProjectDocs(db, {
+            projectId,
+            ...(stage ? { stage } : {}),
+            ...(onlyUploaded !== undefined ? { onlyUploaded } : {}),
+            ...(q !== undefined ? { q } : {}),
+            ...(includeContent !== undefined ? { includeContent } : {}),
+          }),
+        );
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdDeliverablePreview: async (ctx, next) => {
+      try {
+        if (ctx.request?.method && ctx.request.method !== 'GET') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        }
+        const projectId = String(getProjectQuery(ctx) ?? getQueryString(ctx, 'projectId') ?? '').trim();
+        const deliverableId = String(getQueryString(ctx, 'deliverableId') ?? '').trim();
+        const attachmentId = getQueryString(ctx, 'attachmentId')?.trim();
+        const preview = await previewProjectDeliverable(
+          db,
+          {
+            projectId,
+            deliverableId,
+            ...(attachmentId ? { attachmentId } : {}),
+          },
+          ctx,
+        );
+        const asciiFallback = preview.filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'document';
+        setActionHeader(ctx, 'Content-Type', preview.contentType);
+        setActionHeader(
+          ctx,
+          'Content-Disposition',
+          `${preview.disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(preview.filename)}`,
+        );
+        setActionHeader(ctx, 'X-Content-Type-Options', 'nosniff');
+        setActionHeader(ctx, 'Cache-Control', 'private, no-store');
+        if (preview.sandboxCsp) {
+          setActionHeader(ctx, 'Content-Security-Policy', "default-src 'none'; sandbox");
+        }
+        ctx.withoutDataWrapping = true;
+        ctx.status = 200;
+        ctx.body = preview.body;
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdStageDeliverablesBatchSubmit: async (ctx, next) => {
+      try {
+        if (ctx.request?.method !== 'POST') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
+        }
+        const body = getRequestBody(ctx);
+        const actor = await resolveIpdActorFromContext(ctx, db);
+        sendJson(ctx, await batchSubmitStageDeliverables(db, body, actor));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdStageDeliverablesZip: async (ctx, next) => {
+      try {
+        if (ctx.request?.method && ctx.request.method !== 'GET') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        }
+        const projectId = String(getProjectQuery(ctx) ?? getQueryString(ctx, 'projectId') ?? '').trim();
+        const stage = String(getQueryString(ctx, 'stage') ?? '').trim();
+        const result = await buildStageDeliverablesZip(db, { projectId, stage }, ctx);
+        setActionHeader(ctx, 'Content-Type', 'application/zip');
+        setActionHeader(
+          ctx,
+          'Content-Disposition',
+          `attachment; filename="ipd-stage-docs.zip"; filename*=UTF-8''${encodeURIComponent(result.filename)}`,
+        );
+        setActionHeader(ctx, 'X-Content-Type-Options', 'nosniff');
+        setActionHeader(ctx, 'Cache-Control', 'private, no-store');
+        setActionHeader(ctx, 'Content-Length', String(result.buffer.byteLength));
+        ctx.withoutDataWrapping = true;
+        ctx.status = 200;
+        ctx.body = result.buffer;
       } catch (err) {
         handleActionError(ctx, err);
       }
