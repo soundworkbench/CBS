@@ -4,7 +4,82 @@ export const PROVIDER_LABELS: Record<PartProvider, string> = {
   digikey: 'DigiKey', mouser: 'Mouser', lcsc: '立创商城',
 };
 
-export const PART_DETAIL_TABS = ['参数规格', '规格书图档', '整机引用', '二供与变更', '质量合规'] as const;
+export const PART_DETAIL_TABS = ['规格资料', '整机引用', '二供与变更', '质量合规'] as const;
+export type PartDetailTab = typeof PART_DETAIL_TABS[number];
+export type PartDetailSpecSection = 'specs' | 'docs';
+
+export interface ResolvedPartDetailTab {
+  tabIndex: number;
+  section?: PartDetailSpecSection;
+}
+
+export function resolvePartDetailTab(raw?: string | number | null): ResolvedPartDetailTab {
+  if (raw === undefined || raw === null || raw === '') return { tabIndex: 0 };
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const idx = Math.trunc(raw);
+    if (idx <= 0) return { tabIndex: 0 };
+    if (idx === 4) return { tabIndex: 3 };
+    if (idx >= 1 && idx < PART_DETAIL_TABS.length) return { tabIndex: idx };
+    return { tabIndex: 0 };
+  }
+  const text = String(raw).trim();
+  if (!text) return { tabIndex: 0 };
+  if (/^\d+$/.test(text)) {
+    return resolvePartDetailTab(Number(text));
+  }
+  const normalized = text.toLowerCase();
+  if (normalized === '规格资料' || normalized === 'spec-docs' || normalized === 'specs-docs') {
+    return { tabIndex: 0 };
+  }
+  if (
+    normalized === '参数规格' ||
+    normalized === 'specs' ||
+    normalized === 'spec' ||
+    normalized === 'parameters' ||
+    normalized === 'params'
+  ) {
+    return { tabIndex: 0, section: 'specs' };
+  }
+  if (
+    normalized === '规格书图档' ||
+    normalized === 'docs' ||
+    normalized === 'doc' ||
+    normalized === 'documents' ||
+    normalized === 'files' ||
+    normalized === 'datasheet' ||
+    normalized === 'cad'
+  ) {
+    return { tabIndex: 0, section: 'docs' };
+  }
+  if (
+    normalized === '整机引用' ||
+    normalized === 'where-used' ||
+    normalized === 'whereused' ||
+    normalized === 'usage' ||
+    normalized === 'bom'
+  ) {
+    return { tabIndex: 1 };
+  }
+  if (
+    normalized === '二供与变更' ||
+    normalized === 'avl' ||
+    normalized === 'ecn' ||
+    normalized === 'changes' ||
+    normalized === 'avl-ecn'
+  ) {
+    return { tabIndex: 2 };
+  }
+  if (
+    normalized === '质量合规' ||
+    normalized === 'quality' ||
+    normalized === 'compliance' ||
+    normalized === 'rma'
+  ) {
+    return { tabIndex: 3 };
+  }
+  return { tabIndex: 0 };
+}
+
 export const MAX_COMPARED_PARTS = 4;
 
 export interface PartParameter {

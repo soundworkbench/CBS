@@ -3,7 +3,13 @@ import { Checkbox, WorkbenchPageHeader } from '@soundworkbench/workbench-kit/pat
 import { numericCell, ScrollableTable, Skeleton } from '../ui/WorkbenchDensity';
 import { TabList } from '../ui/TabList';
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { PART_DETAIL_TABS, type CompanyPart, type PartDetail, type PartDocument } from '../../shared/part-selector';
+import {
+  PART_DETAIL_TABS,
+  resolvePartDetailTab,
+  type CompanyPart,
+  type PartDetail,
+  type PartDocument,
+} from '../../shared/part-selector';
 import { formatTierPrices, operatingTemperature, PartCompareModal } from './PartCompareModal';
 import { FileCover, PartFilePreview } from './PartFilePreview';
 import { partDetailHash, partSelectorApi, type PartSelectorApi } from './partSelectorApi';
@@ -21,6 +27,23 @@ export interface PartDetailPageProps {
   onEditEngineering?: (sapCode: string) => void;
   onOpenVault?: (sapCode: string) => void;
   refreshRevision?: number;
+  initialTab?: string | number;
+}
+
+function readPartTabFromLocation(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const hash = window.location.hash ?? '';
+    const qIdx = hash.indexOf('?');
+    if (qIdx !== -1) {
+      const hashTab = new URLSearchParams(hash.slice(qIdx + 1)).get('tab');
+      if (hashTab) return hashTab;
+    }
+    const searchTab = new URLSearchParams(window.location.search ?? '').get('tab');
+    return searchTab || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]; rows: ReactNode[][]; empty: string; numeric?: number[] }) {
@@ -34,11 +57,14 @@ function DetailTable({ columns, rows, empty, numeric = [] }: { columns: string[]
 }
 
 function LoadedPartDetail({
-  detail, api, comparison, onOpenPart, onStartReplacement, onEditEngineering, onOpenVault,
+  detail, api, comparison, onOpenPart, onStartReplacement, onEditEngineering, onOpenVault, initialTab,
 }: Omit<PartDetailPageProps, 'sapCode' | 'api'> & { detail: PartDetail; api: PartSelectorApi }) {
   const { part } = detail;
   const tabsId = useId();
-  const [tab, setTab] = useState(0);
+  const resolvedInitial = resolvePartDetailTab(initialTab ?? readPartTabFromLocation());
+  const [tab, setTab] = useState(resolvedInitial.tabIndex);
+  const specsSectionRef = useRef<HTMLElement | null>(null);
+  const docsSectionRef = useRef<HTMLElement | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [similar, setSimilar] = useState<CompanyPart[] | null>(null);
   const [similarBusy, setSimilarBusy] = useState(false);
@@ -52,6 +78,20 @@ function LoadedPartDetail({
   const step = detail.files.find((file) => file.media === 'step');
   const image = detail.files.find((file) => file.media === 'image');
   const hash = partDetailHash(part.sapCode);
+
+  useEffect(() => {
+    const resolved = resolvePartDetailTab(initialTab ?? readPartTabFromLocation());
+    setTab(resolved.tabIndex);
+    if (resolved.tabIndex === 0 && resolved.section) {
+      const target = resolved.section === 'docs' ? docsSectionRef.current : specsSectionRef.current;
+      if (target) {
+        if (typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+        target.focus({ preventScroll: true });
+      }
+    }
+  }, [initialTab]);
 
   function toggleParam(key: string) {
     similarRequest.current += 1;
@@ -130,6 +170,29 @@ function LoadedPartDetail({
       file.version, file.media === 'other' ? '电子仓查看' : <button type="button" style={buttonStyle()}
         onClick={() => setPreview(file)}>预览</button>,
     ])} />;
+  const specsAndDocs = (
+    <div>
+      <section
+        ref={specsSectionRef}
+        tabIndex={-1}
+        aria-label="参数规格"
+        data-part-detail-section="specs"
+      >
+        <h3 style={{ ...s.sectionTitle, padding: '12px 12px 4px' }}>参数规格</h3>
+        {specs}
+      </section>
+      <section
+        ref={docsSectionRef}
+        tabIndex={-1}
+        aria-label="规格书图档"
+        data-part-detail-section="docs"
+        style={{ borderTop: `1px solid ${c.border}` }}
+      >
+        <h3 style={{ ...s.sectionTitle, padding: '12px 12px 4px' }}>规格书图档</h3>
+        {documents}
+      </section>
+    </div>
+  );
   const whereUsed = <DetailTable columns={['整机料号', '整机名称', '防护护栏']} empty="暂无整机引用"
     rows={detail.whereUsed.map((row) => [openPart(row.sapCode), row.name,
       row.exLocked ? <strong style={s.error}>防护禁替</strong> : '—',
@@ -227,7 +290,7 @@ function LoadedPartDetail({
           ))}
         </TabList>
         <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-tab-${tab}`}>
-          {[specs, documents, whereUsed, avl, quality][tab]}
+          {[specsAndDocs, whereUsed, avl, quality][tab]}
         </div>
       </section>
       {preview && <PartFilePreview file={preview} sapCode={part.sapCode} onClose={() => setPreview(null)} />}

@@ -25,19 +25,39 @@ export const GROWTH_HUB_TABS = [
   'performance',
   'profitability',
   'launch',
+  'first-orders',
+] as const;
+export type GrowthPrimaryTab = (typeof GROWTH_HUB_TABS)[number];
+
+export const LAUNCH_SUB_TABS = [
+  'launch',
+  'value-prop',
+  'sales-kit',
+] as const;
+export type LaunchSubTab = (typeof LAUNCH_SUB_TABS)[number];
+
+export type GrowthHubTab = GrowthPrimaryTab | LaunchSubTab;
+
+const ALL_GROWTH_VIEWS: readonly GrowthHubTab[] = [
+  'performance',
+  'profitability',
+  'launch',
   'value-prop',
   'sales-kit',
   'first-orders',
-] as const;
-export type GrowthHubTab = (typeof GROWTH_HUB_TABS)[number];
+];
 
-export const GROWTH_HUB_TAB_LABELS: Record<GrowthHubTab, string> = {
+export const GROWTH_HUB_TAB_LABELS: Record<GrowthPrimaryTab, string> = {
   performance: '产品表现',
   profitability: '盈利分析',
   launch: '上市计划',
+  'first-orders': '样板与复盘',
+};
+
+export const LAUNCH_SUB_TAB_LABELS: Record<LaunchSubTab, string> = {
+  launch: '上市排期',
   'value-prop': '卖点与竞争',
   'sales-kit': '销售工具包',
-  'first-orders': '样板与复盘',
 };
 
 const LEGACY_TO_GROWTH_TAB: Record<GtmSubTab, GrowthHubTab> = {
@@ -56,10 +76,14 @@ const GROWTH_TO_LEGACY_TAB: Partial<Record<GrowthHubTab, GtmSubTab>> = {
 
 function normalizeGrowthTab(tab?: GtmSubTab | GrowthHubTab): GrowthHubTab | undefined {
   if (!tab) return undefined;
-  if ((GROWTH_HUB_TABS as readonly string[]).includes(tab)) {
+  if ((ALL_GROWTH_VIEWS as readonly string[]).includes(tab)) {
     return tab as GrowthHubTab;
   }
   return LEGACY_TO_GROWTH_TAB[tab as GtmSubTab];
+}
+
+function toPrimaryTab(tab: GrowthHubTab): GrowthPrimaryTab {
+  return tab === 'value-prop' || tab === 'sales-kit' ? 'launch' : tab;
 }
 
 const GROWTH_STYLE_ID = 'swb-rd-growth-hub-styles';
@@ -91,14 +115,14 @@ export interface GtmHubViewProps {
   productId?: string | number | null;
   productName?: string | null;
   returnPath?: string | null;
-  initialTab?: GrowthHubTab;
+  initialTab?: GtmSubTab | GrowthHubTab;
   canViewBusinessFinancials?: boolean;
   onBack?: () => void;
   onNavigatePath?: (path: string) => void;
 }
 
 const GROWTH_TAB_META: ReadonlyArray<{
-  key: GrowthHubTab;
+  key: GrowthPrimaryTab;
   subtitle: string;
 }> = [
   {
@@ -111,15 +135,7 @@ const GROWTH_TAB_META: ReadonlyArray<{
   },
   {
     key: 'launch',
-    subtitle: '营销二级计划 × 6 域就绪矩阵 × IPD 里程碑对齐',
-  },
-  {
-    key: 'value-prop',
-    subtitle: '$APPEALS 8 维对比 × FFAB 卖点卡 × 竞品攻防卡',
-  },
-  {
-    key: 'sales-kit',
-    subtitle: '六五六资料矩阵 × 一纸禅字数核验 × 内部 FAQ 红线锁',
+    subtitle: '营销二级计划 × 卖点与竞争 × 六五六销售工具包',
   },
   {
     key: 'first-orders',
@@ -158,10 +174,11 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
 
   const controlledTab = normalizeGrowthTab(activeSubTab);
   const resolvedDefaultTab =
-    controlledTab ?? initialTab ?? normalizeGrowthTab(defaultSubTab) ?? 'performance';
+    controlledTab ?? normalizeGrowthTab(initialTab) ?? normalizeGrowthTab(defaultSubTab) ?? 'performance';
 
   const [internalTab, setInternalTab] = useState<GrowthHubTab>(resolvedDefaultTab);
   const currentTab: GrowthHubTab = controlledTab ?? internalTab;
+  const activePrimaryTab: GrowthPrimaryTab = toPrimaryTab(currentTab);
 
   const [scopeCleared, setScopeCleared] = useState(false);
   const cachedSummary = !explicitApi
@@ -291,7 +308,7 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           data-growth-tabs="true"
         >
           {GROWTH_TAB_META.map(({ key }) => {
-            const active = currentTab === key;
+            const active = activePrimaryTab === key;
             return (
               <button
                 key={key}
@@ -347,10 +364,10 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
               <div style={styles.small}>上市计划与 GA 就绪度</div>
               <div style={styles.metricRow}>
                 <span style={styles.number}>
-                  {summary ? `${summary.launch_plans.avg_readiness_score}%` : '--'}
+                  {summary?.launch_plans ? `${summary.launch_plans.avg_readiness_score}%` : '--'}
                 </span>
                 <span style={styles.small}>
-                  {summary ? `${summary.launch_plans.total} 个计划` : ''}
+                  {summary?.launch_plans ? `${summary.launch_plans.total} 个计划` : ''}
                 </span>
               </div>
             </div>
@@ -359,10 +376,10 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
               <div style={styles.small}>已核验卖点与竞品攻防</div>
               <div style={styles.metricRow}>
                 <span style={styles.number}>
-                  {summary ? summary.value_propositions.verified : '--'}
+                  {summary?.value_propositions ? summary.value_propositions.verified : '--'}
                 </span>
                 <span style={styles.small}>
-                  {summary ? `/ 共 ${summary.value_propositions.total} 条` : ''}
+                  {summary?.value_propositions ? `/ 共 ${summary.value_propositions.total} 条` : ''}
                 </span>
               </div>
             </div>
@@ -374,10 +391,10 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
               </div>
               <div style={styles.metricRow}>
                 <span style={styles.number}>
-                  {summary ? summary.sales_kits.published : '--'}
+                  {summary?.sales_kits ? summary.sales_kits.published : '--'}
                 </span>
                 <span style={styles.dangerText}>
-                  {summary ? `内部 FAQ 锁 ${summary.sales_kits.internal_faq_locked_count}` : ''}
+                  {summary?.sales_kits ? `内部 FAQ 锁 ${summary.sales_kits.internal_faq_locked_count}` : ''}
                 </span>
               </div>
             </div>
@@ -386,12 +403,12 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
               <div style={styles.small}>前三单样板点达成</div>
               <div style={styles.metricRow}>
                 <span style={styles.number}>
-                  {summary ? summary.first_orders.lighthouse_won : '--'}
+                  {summary?.first_orders ? summary.first_orders.lighthouse_won : '--'}
                 </span>
                 <span style={styles.successText}>
-                  {summary && summary.first_orders.shelf_promotion_ready_groups.length > 0
+                  {summary?.first_orders && summary.first_orders.shelf_promotion_ready_groups.length > 0
                     ? `${summary.first_orders.shelf_promotion_ready_groups.length} 组建议收归货架`
-                    : summary
+                    : summary?.first_orders
                       ? `老客占比 ${summary.first_orders.existing_customer_ratio_pct}%`
                       : ''}
                 </span>
@@ -422,6 +439,32 @@ export const GtmHubView: React.FC<GtmHubViewProps> = ({
           onDataChanged={handleDataChanged}
         />
       )}
+      {!navigationInSidebar && activePrimaryTab === 'launch' && (
+        <div
+          className="sw-growth-sub-switcher"
+          role="group"
+          aria-label="上市计划子视图"
+          data-growth-launch-subtabs="true"
+        >
+          {LAUNCH_SUB_TABS.map((subKey) => {
+            const active = currentTab === subKey;
+            return (
+              <button
+                key={subKey}
+                type="button"
+                className="sw-growth-sub-btn"
+                aria-pressed={active}
+                data-growth-sub-btn={subKey}
+                data-gtm-subtab-btn={GROWTH_TO_LEGACY_TAB[subKey] ?? subKey}
+                onClick={() => handleSelectTab(subKey)}
+              >
+                {LAUNCH_SUB_TAB_LABELS[subKey]}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {currentTab === 'launch' && (
         <GtmLaunchPanel
           api={api}
