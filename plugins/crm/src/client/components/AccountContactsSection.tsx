@@ -30,6 +30,10 @@ interface ContactDraft {
   email: string;
 }
 
+interface RevealedContactEntry extends RevealContactResponse {
+  version: number;
+}
+
 const EMPTY_DRAFT: ContactDraft = {
   name: '',
   title: '',
@@ -63,7 +67,7 @@ export function AccountContactsSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<ContactDraft>(EMPTY_DRAFT);
 
-  const [revealedMap, setRevealedMap] = useState<Record<string, RevealContactResponse>>({});
+  const [revealedMap, setRevealedMap] = useState<Record<string, RevealedContactEntry>>({});
   const [revealingId, setRevealingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -83,6 +87,31 @@ export function AccountContactsSection({
     setError(null);
     setNotice(null);
   }, [accountId]);
+
+  // Invalidate cached plaintext whenever a contact is removed or its version changes
+  useEffect(() => {
+    setRevealedMap(prev => {
+      const entries = Object.entries(prev);
+      if (entries.length === 0) return prev;
+      const versionById = new Map(contacts.map(c => [c.id, c.version]));
+      let changed = false;
+      const next: Record<string, RevealedContactEntry> = {};
+      for (const [id, entry] of entries) {
+        if (versionById.get(id) === entry.version) {
+          next[id] = entry;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [contacts]);
+
+  function getValidRevealed(contact: ContactRecord): RevealContactResponse | undefined {
+    const entry = revealedMap[contact.id];
+    if (!entry || entry.version !== contact.version) return undefined;
+    return entry;
+  }
 
   const writeDisabled = readOnly || !canEdit;
 
@@ -139,16 +168,15 @@ export function AccountContactsSection({
   }
 
   function startEdit(contact: ContactRecord) {
-    const revealed = revealedMap[contact.id];
     setEditingId(contact.id);
     setEditDraft({
       name: contact.name,
       title: contact.title ?? '',
       department: contact.department ?? '',
       decisionRole: contact.decisionRole,
-      phone: revealed?.phone ?? '',
-      imHandle: revealed?.imHandle ?? '',
-      email: revealed?.email ?? '',
+      phone: '',
+      imHandle: '',
+      email: '',
     });
     setError(null);
     setNotice(null);
@@ -174,6 +202,12 @@ export function AccountContactsSection({
         ...(editDraft.phone.trim() ? { phone: editDraft.phone.trim() } : {}),
         ...(editDraft.imHandle.trim() ? { imHandle: editDraft.imHandle.trim() } : {}),
         ...(editDraft.email.trim() ? { email: editDraft.email.trim() } : {}),
+      });
+      setRevealedMap(prev => {
+        if (!(contact.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[contact.id];
+        return next;
       });
       setEditingId(null);
       setNotice(`已更新联系人「${editDraft.name.trim()}」。`);
@@ -218,7 +252,7 @@ export function AccountContactsSection({
     try {
       const result = await revealContact(contact.id);
       if (activeAccountRef.current !== requestedAccountId) return;
-      setRevealedMap(prev => ({ ...prev, [contact.id]: result }));
+      setRevealedMap(prev => ({ ...prev, [contact.id]: { ...result, version: contact.version } }));
       setNotice(`已记录审计日志并展示「${contact.name}」明文联系方式。`);
     } catch (err) {
       if (activeAccountRef.current !== requestedAccountId) return;
@@ -229,7 +263,7 @@ export function AccountContactsSection({
   }
 
   async function handleCopy(contact: ContactRecord) {
-    const revealed = revealedMap[contact.id];
+    const revealed = getValidRevealed(contact);
     const parts = [
       contact.name,
       contact.title || '',
@@ -386,7 +420,7 @@ export function AccountContactsSection({
       ) : (
         <div className="sw-crm-contact-list">
           {contacts.map(contact => {
-            const revealed = revealedMap[contact.id];
+            const revealed = getValidRevealed(contact);
             const isEditing = editingId === contact.id;
             const phoneText = revealed ? (revealed.phone || '未填写') : (contact.phoneMasked || '未填写');
             const imText = revealed ? (revealed.imHandle || '未填写') : (contact.imHandleMasked || '未填写');

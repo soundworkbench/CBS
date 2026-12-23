@@ -587,4 +587,121 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     expect(parsed.imHandle).toBe('zhou_im');
     expect(parsed.decisionRole).toBe('决策人');
   });
+
+  it('invalidates revealed contact cache after update and does not overwrite new phone on subsequent title-only edit', async () => {
+    const account = makeAccount({ id: '201', name: '华科声学研究院' });
+    const oldPhone = makePhone(301);
+    const newPhone = makePhone(999);
+    let currentContact = makeContact({
+      id: '301',
+      name: '赵工',
+      title: '研发总监',
+      phoneMasked: '138****0301',
+      emailMasked: 'z***@example.com',
+      imHandleMasked: 'z***',
+      version: 1,
+    });
+    const updatePayloads: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
+
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+        if (url.includes(':access')) return jsonResponse(makeAccess());
+        if (url.includes(':listAccounts')) {
+          return jsonResponse({ view: 'personal', page: 1, pageSize: 50, total: 1, items: [account] });
+        }
+        if (url.includes(':getAccount')) {
+          return jsonResponse({
+            account,
+            parent: null,
+            collaborators: [],
+            partners: [],
+          });
+        }
+        if (url.includes(':listContacts')) {
+          return jsonResponse({ accountId: '201', total: 1, items: [currentContact] });
+        }
+        if (url.includes(':revealContact')) {
+          return jsonResponse({
+            contactId: '301',
+            phone: oldPhone,
+            email: 'zhao@example.com',
+            imHandle: 'zhao_wx',
+          });
+        }
+        if (url.includes(':updateContact') && body) {
+          updatePayloads.push(body);
+          currentContact = {
+            ...currentContact,
+            name: typeof body.name === 'string' ? body.name : currentContact.name,
+            title: body.title === undefined ? currentContact.title : (body.title as string | null),
+            phoneMasked:
+              typeof body.phone === 'string'
+                ? `${body.phone.slice(0, 3)}****${body.phone.slice(-4)}`
+                : currentContact.phoneMasked,
+            version: currentContact.version + 1,
+          };
+          return jsonResponse({ contact: currentContact });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    render(<AccountsPage onOpenBlueprint={() => {}} />);
+    await screen.findByText('华科声学研究院');
+
+    // Open drawer
+    const row = screen.getByText('AC-000201').closest('tr')!;
+    fireEvent.click(row);
+    await screen.findByText('AI 10 秒近况速览');
+
+    // 1. Reveal plaintext (old phone)
+    const contactCard = screen.getByText('赵工').closest('[data-contact-id="301"]') as HTMLElement;
+    fireEvent.click(within(contactCard).getByRole('button', { name: '查看明文' }));
+    await within(contactCard).findByText(oldPhone);
+
+    // 2. Edit phone to newPhone and save
+    fireEvent.click(within(contactCard).getByRole('button', { name: '编辑' }));
+    const phoneInput = within(contactCard).getByLabelText('新手机号（留空不改）') as HTMLInputElement;
+    expect(phoneInput.value).toBe('');
+    fireEvent.change(phoneInput, { target: { value: newPhone } });
+    fireEvent.click(within(contactCard).getByRole('button', { name: '保存修改' }));
+
+    await waitFor(() => {
+      expect(within(contactCard).getByText('138****0999')).toBeTruthy();
+    });
+    expect(within(contactCard).queryByText(oldPhone)).toBeNull();
+    expect(updatePayloads).toHaveLength(1);
+    expect(updatePayloads[0]).toMatchObject({
+      contactId: '301',
+      version: 1,
+      phone: newPhone,
+    });
+    expect(updatePayloads[0].email).toBeUndefined();
+    expect(updatePayloads[0].imHandle).toBeUndefined();
+
+    // 3. Edit title only and save — must not write back old phone/email/imHandle
+    fireEvent.click(within(contactCard).getByRole('button', { name: '编辑' }));
+    const titleInput = within(contactCard).getByLabelText('职位') as HTMLInputElement;
+    fireEvent.change(titleInput, { target: { value: '首席架构师' } });
+    fireEvent.click(within(contactCard).getByRole('button', { name: '保存修改' }));
+
+    await waitFor(() => {
+      expect(within(contactCard).getByText('首席架构师')).toBeTruthy();
+    });
+    expect(updatePayloads).toHaveLength(2);
+    expect(updatePayloads[1]).toMatchObject({
+      contactId: '301',
+      version: 2,
+      title: '首席架构师',
+    });
+    expect(updatePayloads[1].phone).toBeUndefined();
+    expect(updatePayloads[1].email).toBeUndefined();
+    expect(updatePayloads[1].imHandle).toBeUndefined();
+    expect(within(contactCard).getByText('138****0999')).toBeTruthy();
+  });
 });
