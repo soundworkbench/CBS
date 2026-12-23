@@ -43,6 +43,7 @@ import {
   fetchLeadMetadata,
   fetchStageBoard,
   isAuthError,
+  isPreviewSession,
   makeEventKey,
   scoreLeadAction,
   type CrmAccess,
@@ -307,7 +308,12 @@ export function LeadsPage({ onOpenBlueprint }: LeadsPageProps) {
     return () => controller.abort();
   }, [metadata, authError, insightsOpen, view, filters, refreshTick, handleAuthFailure]);
 
-  const readOnly = Boolean(access?.readOnly || metadata?.roles.every(role => role === 'crm_viewer'));
+  const readOnly = Boolean(
+    isPreviewSession() ||
+    !access ||
+    access.readOnly ||
+    metadata?.roles.every(role => role === 'crm_viewer'),
+  );
   const authorizedProductLines = metadata?.productLines ?? [];
   const writeDisabled = readOnly || authorizedProductLines.length === 0;
   const canUseManagementView = Boolean(metadata?.views.includes('management'));

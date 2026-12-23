@@ -224,22 +224,28 @@ function hostAuthHeaders(): Record<string, string> {
   return headers;
 }
 
-function currentPreviewUserId(): string | undefined {
+function readPreviewUserParam(): { present: boolean; value: string } {
   try {
     if (typeof window !== 'undefined' && window.location?.search) {
-      const val = new URLSearchParams(window.location.search).get('previewUserId')?.trim();
-      return val || undefined;
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.has('previewUserId')) {
+        return { present: true, value: sp.get('previewUserId')?.trim() ?? '' };
+      }
     }
   } catch {
-    return undefined;
+    return { present: false, value: '' };
   }
-  return undefined;
+  return { present: false, value: '' };
+}
+
+export function isPreviewSession(): boolean {
+  return readPreviewUserParam().present;
 }
 
 function buildQuery(params?: Record<string, string | number | boolean | undefined | null>): string {
   const sp = new URLSearchParams();
-  const previewUserId = currentPreviewUserId();
-  if (previewUserId) sp.set('previewUserId', previewUserId);
+  const preview = readPreviewUserParam();
+  if (preview.present) sp.set('previewUserId', preview.value);
   if (params) {
     for (const [key, value] of Object.entries(params)) {
       if (value !== undefined && value !== null && value !== '') {
@@ -373,7 +379,7 @@ export function fetchLeadDetail(leadId: string, signal?: AbortSignal): Promise<L
 }
 
 export function checkLeadDedup(phone: string, signal?: AbortSignal): Promise<DedupCheckResponse> {
-  return requestJson<DedupCheckResponse>('/api/crmWorkbench:dedupCheck', {
+  return requestJson<DedupCheckResponse>(`/api/crmWorkbench:dedupCheck${buildQuery()}`, {
     method: 'POST',
     body: { phone },
     signal,
@@ -393,7 +399,7 @@ export interface CreateLeadPayload {
 }
 
 export function createLead(payload: CreateLeadPayload): Promise<IntakeResponse> {
-  return requestJson<IntakeResponse>('/api/crmWorkbench:createLead', {
+  return requestJson<IntakeResponse>(`/api/crmWorkbench:createLead${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
@@ -404,7 +410,7 @@ export interface AsrExtractPayload extends CreateLeadPayload {
 }
 
 export function asrExtractLead(payload: AsrExtractPayload): Promise<IntakeResponse> {
-  return requestJson<IntakeResponse>('/api/crmWorkbench:asrExtract', {
+  return requestJson<IntakeResponse>(`/api/crmWorkbench:asrExtract${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
@@ -415,14 +421,14 @@ export interface MultimodalCapturePayload extends CreateLeadPayload {
 }
 
 export function multimodalCaptureLead(payload: MultimodalCapturePayload): Promise<IntakeResponse> {
-  return requestJson<IntakeResponse>('/api/crmWorkbench:multimodalCapture', {
+  return requestJson<IntakeResponse>(`/api/crmWorkbench:multimodalCapture${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
 }
 
 export function scoreLeadAction(payload: { leadId: string; eventKey: string }): Promise<MutationResponse> {
-  return requestJson<MutationResponse>('/api/crmWorkbench:scoreLead', {
+  return requestJson<MutationResponse>(`/api/crmWorkbench:scoreLead${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
@@ -435,7 +441,7 @@ export function marketConfirmLead(payload: {
   leaderId?: string;
   source?: string;
 }): Promise<MutationResponse> {
-  return requestJson<MutationResponse>('/api/crmWorkbench:marketConfirm', {
+  return requestJson<MutationResponse>(`/api/crmWorkbench:marketConfirm${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
@@ -449,14 +455,14 @@ export function leaderReassignLead(payload: {
   reason: string;
   status?: LeadStatus;
 }): Promise<MutationResponse> {
-  return requestJson<MutationResponse>('/api/crmWorkbench:leaderReassign', {
+  return requestJson<MutationResponse>(`/api/crmWorkbench:leaderReassign${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
 }
 
 export function registryVerifyLead(payload: { leadId: string; eventKey: string }): Promise<RegistryVerifyResponse> {
-  return requestJson<RegistryVerifyResponse>('/api/crmWorkbench:registryVerify', {
+  return requestJson<RegistryVerifyResponse>(`/api/crmWorkbench:registryVerify${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
@@ -469,7 +475,7 @@ export function advanceLeadStage(payload: {
   toStatus: LeadStatus;
   reason?: string;
 }): Promise<MutationResponse> {
-  return requestJson<MutationResponse>('/api/crmWorkbench:advanceStage', {
+  return requestJson<MutationResponse>(`/api/crmWorkbench:advanceStage${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });
@@ -480,7 +486,7 @@ export function convertLeadToDeal(payload: {
   eventKey: string;
   version: number;
 }): Promise<ConvertToDealResponse> {
-  return requestJson<ConvertToDealResponse>('/api/crmWorkbench:convertToDeal', {
+  return requestJson<ConvertToDealResponse>(`/api/crmWorkbench:convertToDeal${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });

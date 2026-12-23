@@ -4,14 +4,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LEAD_GRADES, LEAD_STAGES, STAGE_TRANSITIONS } from '../src/shared/lead-domain';
 import { LeadsPage } from '../src/client/LeadsPage';
-import type {
-  CrmAccess,
-  LeadAnalyticsResponse,
-  LeadDetailResponse,
-  LeadListResponse,
-  LeadMetadata,
-  LeadRecord,
-  StageBoardResponse,
+import {
+  advanceLeadStage,
+  asrExtractLead,
+  checkLeadDedup,
+  convertLeadToDeal,
+  createLead,
+  leaderReassignLead,
+  marketConfirmLead,
+  multimodalCaptureLead,
+  registryVerifyLead,
+  scoreLeadAction,
+  type CrmAccess,
+  type LeadAnalyticsResponse,
+  type LeadDetailResponse,
+  type LeadListResponse,
+  type LeadMetadata,
+  type LeadRecord,
+  type StageBoardResponse,
 } from '../src/client/api';
 
 const makePhone = (n: number) => ['139', '0000', String(n).padStart(4, '0')].join('');
@@ -138,6 +148,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState({}, '', '/');
   vi.restoreAllMocks();
 });
 
@@ -573,5 +584,78 @@ describe('CRM LeadsPage frontend', () => {
     await waitFor(() => {
       expect(scoreCalls).toEqual(['401', '402']);
     });
+  });
+
+  it('fails closed to readOnly when previewUserId is present and access returns 500', async () => {
+    window.history.replaceState({}, '', '/crm/leads?previewUserId=42');
+    const lead = makeLead({ id: '501', leadCode: 'LD-000501', company: '预览隔离测试公司', status: 'pending_triage' });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes(':leadMetadata')) {
+          return jsonResponse(makeMetadata({ roles: ['crm_sales'], productLines: ['laser'] }));
+        }
+        if (url.includes(':access')) {
+          return jsonResponse({ error: { code: 'INTERNAL_ERROR', message: 'access unavailable' } }, 500);
+        }
+        if (url.includes(':leadList')) {
+          return jsonResponse({
+            view: 'personal',
+            page: 1,
+            pageSize: 50,
+            total: 1,
+            emptyReason: null,
+            items: [lead],
+          } satisfies LeadListResponse);
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    render(<LeadsPage onOpenBlueprint={vi.fn()} />);
+
+    expect(await screen.findByText('预览隔离测试公司')).toBeTruthy();
+    expect(screen.getByText(/当前账号为只读权限/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: '录入线索' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: '全选本页线索' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: '选择线索 LD-000501' }) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('combobox', { name: '修改 LD-000501 状态' })).toBeNull();
+  });
+
+  it('propagates previewUserId on all write API requests so preview sessions cannot mutate as host user', async () => {
+    window.history.replaceState({}, '', '/crm/leads?previewUserId=42');
+    const calledUrls: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        calledUrls.push(String(input));
+        return jsonResponse({ error: { code: 'IMPERSONATE_READONLY' } }, 403);
+      }),
+    );
+
+    const calls = [
+      () => checkLeadDedup(makePhone(5001)),
+      () => createLead({ eventKey: 'k1', company: '测试公司' }),
+      () => asrExtractLead({ eventKey: 'k2', transcript: '语音内容' }),
+      () => multimodalCaptureLead({ eventKey: 'k3', parts: [{ seq: 0, type: 'text', text: '摘要' }] }),
+      () => scoreLeadAction({ leadId: '1', eventKey: 'k4' }),
+      () => marketConfirmLead({ leadId: '1', eventKey: 'k5', version: 1 }),
+      () => leaderReassignLead({ leadId: '1', eventKey: 'k6', version: 1, ownerId: '2', reason: '改派' }),
+      () => registryVerifyLead({ leadId: '1', eventKey: 'k7' }),
+      () => advanceLeadStage({ leadId: '1', eventKey: 'k8', version: 1, toStatus: 'following' }),
+      () => convertLeadToDeal({ leadId: '1', eventKey: 'k9', version: 1 }),
+    ];
+
+    for (const run of calls) {
+      await expect(run()).rejects.toMatchObject({ status: 403, code: 'IMPERSONATE_READONLY' });
+    }
+
+    expect(calledUrls).toHaveLength(calls.length);
+    for (const url of calledUrls) {
+      expect(url).toContain('previewUserId=42');
+    }
   });
 });
