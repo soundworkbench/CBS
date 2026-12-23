@@ -62,9 +62,9 @@ const secondaryEntries: Record<string, { drawer?: string; detail?: string; sync?
   'tests-step-execution': { drawer: '计划执行' },
   'timesheet-quick-daily-log': { drawer: '工时编辑' },
   'parts-fullscreen-detail': { drawer: '候选器件', detail: '物料全屏详情' },
-  'plm-cad-desktop': { sync: '规划中 · CAD 桌面双向同步' },
-  'eng-certs-expiry': { sync: '认证有效期同步' },
-  'eng-reuse-shelf': { detail: '组件详情 → 工程清单' },
+  'cad-desktop-bidirectional-sync': { sync: '规划中 · CAD 桌面双向同步' },
+  'certs-expiry-alert-board': { sync: '认证有效期同步' },
+  'reuse-cbb-shelf-trace': { detail: '组件详情 → 工程清单' },
   'access-mcp-catalog-auth': { detail: '/plm/settings/mcp' },
   'access-mcp-key-quota': { detail: '/plm/settings/mcp' },
   'blueprint-legacy-route-compat': { detail: '/plm/overview' },
@@ -94,7 +94,7 @@ const integration = compare('传统业务接口目录', '云端协作平台', '�
 
 export function feature(
   id: string, title: string, viewForm: string, tabs: string[], source: string,
-  areas: Record<string, string[]> | ReturnType<typeof area>[], ...items: Leaf[]
+  groups: ReturnType<typeof area>[],
 ): BlueprintFeatureNode {
   const unassigned = new Map(toolCases[id]?.map(tool => [tool.name, tool]));
 
@@ -153,17 +153,6 @@ export function feature(
     };
   }
 
-  const remaining = new Map(items.map(item => [item.key, item]));
-  const groups = Array.isArray(areas) ? areas : Object.entries(areas).map(([label, keys]) =>
-    area(`${id}-area-${keys[0]}`, label, ...keys.map(key => {
-      const item = remaining.get(key);
-      if (!item) throw new Error(`Invalid blueprint action ${id}-${key}`);
-      remaining.delete(key);
-      return { ...item, key: `${id}-${key}` };
-    })));
-  if (remaining.size || (!Array.isArray(areas) && items.length !== Object.values(areas).flat().length)) {
-    throw new Error(`Unmapped blueprint actions in ${id}`);
-  }
   const children: BlueprintFeatureNode[] = groups.map(group => ({
     id: group.id, title: group.title, viewForm, tabs,
     children: group.items.map(item => atom(item)),
