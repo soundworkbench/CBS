@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger, Badge, Button, CollectionView, DetailDrawer,
-  EntityLink, Label, Textarea, toast,
+  AlertDialogFooter, AlertDialogTitle, AlertDialogTrigger, Button, CollectionView, DetailDrawer,
+  EntityLink, Label, StatusPill, Textarea, toast,
   type CollectionColumnOption, type CollectionFilterDef, type CollectionFilterValues, type CollectionSortOption,
+  type StatusPillProps,
 } from '@soundworkbench/workbench-kit';
 import type { DirectoryEntry } from '../../shared/directory.js';
 import { moduleRoutes } from '../presentation.js';
@@ -18,6 +19,14 @@ type Props = {
   label: string;
   navigateHost?: (path: string) => void;
 };
+
+const UNSET_STAGE = '未设置';
+
+function stageTone(stage: string): StatusPillProps['tone'] {
+  if (stage === '已启用') return 'ok';
+  if (stage === '试运行') return 'info';
+  return 'neutral';
+}
 
 function isModuleDeepLink(path: string): boolean {
   return new URL(path, 'https://example.org').searchParams.has('module');
@@ -39,14 +48,23 @@ export function Catalog({ viewer, entries, stages, selected, listPath, label, na
   const hasMultipleGroups = groups.length >= 2;
   const routes = useMemo(() => moduleRoutes(viewer), [viewer]);
 
-  const stageOf = (item: DirectoryEntry) =>
-    stages && Object.hasOwn(stages, item.id) ? stages[item.id] : '未设置';
+  const explicitStageOf = (item: DirectoryEntry) => {
+    if (!stages || !Object.hasOwn(stages, item.id)) return undefined;
+    const value = stages[item.id];
+    return value && value !== UNSET_STAGE ? value : undefined;
+  };
+  const stageOf = (item: DirectoryEntry) => explicitStageOf(item) ?? UNSET_STAGE;
+  const renderStage = (item: DirectoryEntry) => {
+    const stage = explicitStageOf(item);
+    if (!stage) return <span className="hub-stage-empty">{UNSET_STAGE}</span>;
+    return <StatusPill tone={stageTone(stage)}>{stage}</StatusPill>;
+  };
 
   const stageOptions = useMemo(() => {
     if (!stages) return [];
     const counts = new Map<string, number>();
     for (const item of entries) {
-      const value = Object.hasOwn(stages, item.id) ? stages[item.id] : '未设置';
+      const value = stageOf(item);
       counts.set(value, (counts.get(value) ?? 0) + 1);
     }
     return Array.from(counts, ([value, count]) => ({ value, label: value, count }));
@@ -78,7 +96,7 @@ export function Catalog({ viewer, entries, stages, selected, listPath, label, na
         label: '建设阶段',
         pinned: true,
         options: stageOptions,
-        getValue: item => (Object.hasOwn(stages, item.id) ? stages[item.id] : '未设置'),
+        getValue: item => stageOf(item),
       });
     }
     if (hasMultipleGroups) {
@@ -136,7 +154,7 @@ export function Catalog({ viewer, entries, stages, selected, listPath, label, na
                 aria-haspopup="dialog"
                 onClick={() => openDetail(item.id)}
               >
-                <strong>{item.name}</strong>
+                {item.name}
               </button>
             );
           }
@@ -181,7 +199,7 @@ export function Catalog({ viewer, entries, stages, selected, listPath, label, na
       list.push({
         key: 'stage',
         label: '建设阶段',
-        render: item => <Badge>{Object.hasOwn(stages, item.id) ? stages[item.id] : '未设置'}</Badge>,
+        render: item => renderStage(item),
       });
     }
     if (viewer) {
@@ -213,7 +231,7 @@ export function Catalog({ viewer, entries, stages, selected, listPath, label, na
       options.push({
         key: 'stage',
         label: '建设阶段',
-        getValue: item => (Object.hasOwn(stages, item.id) ? stages[item.id] : '未设置'),
+        getValue: item => stageOf(item),
       });
     }
     return options;
@@ -286,7 +304,7 @@ export function Catalog({ viewer, entries, stages, selected, listPath, label, na
         title={openEntry?.name ?? ''}
         description={openEntry ? (stages ? `${openEntry.group} · ${stageOf(openEntry)}` : openEntry.group) : undefined}
         code={openEntry?.id}
-        status={openEntry && stages ? <Badge>{stageOf(openEntry)}</Badge> : undefined}
+        status={openEntry && stages ? renderStage(openEntry) : undefined}
         recordKey={openEntry?.id}
         size="sm"
         fullDetailHref={openFullRoute}
