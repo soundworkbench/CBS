@@ -115,7 +115,7 @@ export const plainName = (sql: string) => "lower(regexp_replace(" + sql + ", '\\
 
 export interface AuditEntry {
   action: string;
-  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export';
+  targetType: 'crm_account' | 'crm_contact' | 'crm_account_export' | 'crm_lead';
   targetId: string;
   before?: unknown;
   after?: unknown;

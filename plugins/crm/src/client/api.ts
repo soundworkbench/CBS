@@ -51,6 +51,8 @@ export interface LeadRecord {
   factors: ScoreFactor[];
   dealId: string | null;
   accountId?: string | null;
+  invalidReason?: string | null;
+  voidReason?: string | null;
   version: number;
   statusChangedAt: string;
   createdAt: string;
@@ -186,7 +188,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   VERSION_CONFLICT: '该线索已被他人更新，已回滚为最新状态，请刷新后重试',
   STATUS_CONFLICT: '当前线索状态不支持此操作，请刷新后确认',
   ILLEGAL_TRANSITION: '目标阶段不在允许流转路径内，已自动回滚',
-  REASON_REQUIRED: '关闭线索时必须填写关闭原因',
+  REASON_REQUIRED: '请先选择或填写原因再提交',
+  LEAD_DELETE_DENIED: '仅销售管理员可以删除线索',
+  AUDIT_UNAVAILABLE: '审计服务暂不可用，本次操作未生效，请稍后重试',
   REGISTRY_NOT_CONFIGURED: '主体核验服务暂未配置（503），当前无法在线核验',
   REGISTRY_UNAVAILABLE: '主体核验上游服务暂时不可用（503），请稍后重试',
   DEAL_NOT_READY: '下游商机模块尚未就绪（503），暂不可原地转化',
@@ -577,6 +581,28 @@ export function advanceLeadStage(payload: {
     method: 'POST',
     body: payload,
   });
+}
+
+export const describeError = (code: string) => ERROR_MESSAGES[code] ?? '请求未能完成，请稍后重试';
+
+export function softDeleteLead(payload: {
+  leadId: string;
+  eventKey: string;
+  version: number;
+}): Promise<{ replayed: boolean; leadId: string }> {
+  return requestJson(`/api/crmWorkbench:softDeleteLead${buildQuery()}`, { method: 'POST', body: payload });
+}
+
+export interface SoftDeleteLeadsResponse {
+  deleted: string[];
+  failed: Array<{ leadId: string; code: string }>;
+}
+
+export function softDeleteLeads(payload: {
+  eventKey: string;
+  leads: Array<{ leadId: string; version: number }>;
+}): Promise<SoftDeleteLeadsResponse> {
+  return requestJson(`/api/crmWorkbench:softDeleteLeads${buildQuery()}`, { method: 'POST', body: payload });
 }
 
 export function convertLeadToDeal(payload: {

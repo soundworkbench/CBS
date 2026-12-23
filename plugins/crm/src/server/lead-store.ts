@@ -1,6 +1,6 @@
 import type { Database } from '@nocobase/database';
 import {
-  DEFAULT_CALENDAR, maskPhone, OVERDUE_WORK_HOURS, redactLeadNote, scoreLead, workingHoursBetween,
+  DEFAULT_CALENDAR, maskPhone, redactLeadNote, scoreLead, workingHoursBetween,
   type LeadStatus, type ScoreFactor, type WorkCalendar,
 } from '../shared/lead-domain';
 import { CrmDenied, type CrmActor, type SalesRecordScope } from './access';
@@ -38,6 +38,10 @@ export interface Lead extends SalesRecordScope {
   recommendedSolution: string | null;
   firstCallAdvice: string | null;
   accountId: string | null;
+  invalidReason: string | null;
+  voidReason: string | null;
+  deletedAt: string | null;
+  deletedBy: string | null;
 }
 
 const COLUMNS = {
@@ -49,10 +53,11 @@ const COLUMNS = {
   registryStatus: 'registry_status', score: 'score', grade: 'grade', factors: 'score_factors', dealId: 'deal_id',
   version: 'version', statusChangedAt: 'status_changed_at', createdAt: 'created_at', updatedAt: 'updated_at',
   requirementSummary: 'requirement_summary', recommendedSolution: 'recommended_solution', firstCallAdvice: 'first_call_advice',
-  accountId: 'account_id',
+  accountId: 'account_id', invalidReason: 'invalid_reason', voidReason: 'void_reason',
+  deletedAt: 'deleted_at', deletedBy: 'deleted_by',
 } satisfies Record<Exclude<keyof Lead, 'id'>, string>;
-const DATES = ['nextFollowAt', 'statusChangedAt', 'createdAt', 'updatedAt'];
-const IDS = ['ownerId', 'leaderId', 'createdBy', 'accountId'];
+const DATES = ['nextFollowAt', 'statusChangedAt', 'createdAt', 'updatedAt', 'deletedAt'];
+const IDS = ['ownerId', 'leaderId', 'createdBy', 'accountId', 'deletedBy'];
 const JSONS = ['needsConfirmation', 'factors'];
 
 export type NewLead = Omit<Lead, 'id'>;
@@ -136,8 +141,9 @@ export interface LeadFilters {
 }
 
 export function whereLeads(actor: CrmActor, view: LeadView, filters: LeadFilters, binds: Binds) {
-  const parts = [scopeFilter(actor, view, binds)];
-  if (filters.status) parts.push('status = ' + binds.add(filters.status));
+  const parts = [scopeFilter(actor, view, binds), 'deleted_at IS NULL'];
+  // Voided records only show up when somebody asks for them.
+  parts.push(filters.status ? 'status = ' + binds.add(filters.status) : "status <> 'voided'");
   if (filters.grade) parts.push('grade = ' + binds.add(filters.grade));
   if (filters.source) parts.push('source = ' + binds.add(filters.source));
   if (filters.keyword) {
@@ -172,14 +178,16 @@ export function createLeadStore(db: Database) {
   return {
     run, transact,
 
-    async byId(id: string, tx?: Tx): Promise<Lead> {
-      const [row] = await run('SELECT * FROM crm_leads WHERE id = $1::bigint' + (tx ? ' FOR UPDATE' : ''), [id], tx);
+    async byId(id: string, tx?: Tx, withDeleted = false): Promise<Lead> {
+      const [row] = await run('SELECT * FROM crm_leads WHERE id = $1::bigint' + (withDeleted ? '' : ' AND deleted_at IS NULL') +
+        (tx ? ' FOR UPDATE' : ''), [id], tx);
       if (!row) throw new CrmDenied();
       return toLead(row);
     },
 
     async byPhone(phone: string, tx?: Tx) {
-      const [row] = await run('SELECT * FROM crm_leads WHERE phone_normalized = $1' + (tx ? ' FOR UPDATE' : ''), [phone], tx);
+      const [row] = await run('SELECT * FROM crm_leads WHERE phone_normalized = $1 AND deleted_at IS NULL' +
+        (tx ? ' FOR UPDATE' : ''), [phone], tx);
       return row && toLead(row);
     },
 
@@ -191,6 +199,11 @@ export function createLeadStore(db: Database) {
     async conversion(leadId: string, tx: Tx) {
       const [row] = await run("SELECT * FROM crm_lead_events WHERE lead_id = $1::bigint AND kind = 'convert'", [leadId], tx);
       return row && toEvent(row);
+    },
+
+    async contacted(leadId: string) {
+      const [row] = await run('SELECT ' + CONTACTED + ' AS contacted FROM crm_leads WHERE id = $1::bigint', [leadId]);
+      return row?.contacted === true;
     },
 
     async events(leadId: string) {
@@ -233,7 +246,7 @@ export function createLeadStore(db: Database) {
     },
 
     async customerOwner(company: string, lead: Lead) {
-      const [row] = await run("SELECT owner_id FROM crm_leads WHERE status = 'converted' AND company = $1 " +
+      const [row] = await run("SELECT owner_id FROM crm_leads WHERE status = 'converted' AND deleted_at IS NULL AND company = $1 " +
         'AND region_code = $2 AND product_line = $3 AND id <> $4::bigint ORDER BY updated_at DESC, id DESC LIMIT 1',
       [company, lead.region, lead.productLine, lead.id]);
       return row && String(row.owner_id);
@@ -254,12 +267,13 @@ export function matchesRule(conditions: unknown, facts: Record<string, unknown>)
     Object.hasOwn(facts, key) && (Array.isArray(expected) ? expected.includes(facts[key]) : expected === facts[key]));
 }
 
-// Holidays are organization data and come from the enabled work_calendar rules of the region.
-export async function readCalendars(store: LeadStore) {
+// Holidays are organization data. The enabled work_calendar rules of a region come first, then the platform calendar.
+export async function readCalendars(store: LeadStore, platform: WorkCalendar | null = null) {
   const rules = await store.rules('work_calendar');
   const days = (value: unknown) => Array.isArray(value) ? value.filter((day): day is string => typeof day === 'string') : [];
   return (region: string): WorkCalendar & { configured: boolean } => {
     const matched = rules.filter(rule => matchesRule(rule.conditions, { region })).map(rule => (rule.target ?? {}) as Row);
+    if (!matched.length && platform) return { ...platform, configured: true };
     const offset = matched.find(target => Number.isInteger(target.utcOffsetMinutes))?.utcOffsetMinutes;
     return {
       holidays: matched.flatMap(target => days(target.holidays)),
@@ -272,9 +286,15 @@ export async function readCalendars(store: LeadStore) {
 
 export const WAITING: LeadStatus[] = ['pending_triage', 'pending_dispatch', 'assigned'];
 
-export function isOverdue(lead: Pick<Lead, 'status' | 'statusChangedAt'>, now: Date, calendar: WorkCalendar) {
-  return WAITING.includes(lead.status) &&
-    workingHoursBetween(new Date(lead.statusChangedAt), now, calendar) > OVERDUE_WORK_HOURS;
+// A saved call note or a merged callback counts as contact, as long as it came after the last handover.
+export const CONTACTED = '(EXISTS (SELECT 1 FROM crm_lead_events c WHERE c.lead_id = crm_leads.id ' +
+  "AND c.created_at > crm_leads.status_changed_at AND (c.kind = 'callback' OR " +
+  "c.kind = 'lead_update' AND c.payload->'changes'->'requirementSummary' IS NOT NULL)))";
+
+export function isOverdue(lead: Pick<Lead, 'status' | 'statusChangedAt'>, contacted: boolean, now: Date,
+  calendar: WorkCalendar, hours: number) {
+  return WAITING.includes(lead.status) && !contacted &&
+    workingHoursBetween(new Date(lead.statusChangedAt), now, calendar) >= hours;
 }
 
 export function publicLead(lead: Lead, full = false) {

@@ -24,6 +24,7 @@ import {
   registryVerifyLead,
   revealContact,
   scoreLeadAction,
+  softDeleteLead,
   updateLead,
   type LeadEventRecord,
   type LeadMetadata,
@@ -34,6 +35,7 @@ import {
   canEditLead,
   canLeaderReassign,
   canMarketConfirm,
+  dispositionsFor,
   formatDateTime,
   formatOwnerLabel,
   formatProductLineLabel,
@@ -46,8 +48,9 @@ import {
   STAGE_LABELS,
   STAGE_TONES,
 } from '../lead-helpers';
+import { LeadDispositionDialog, LeadDispositionMenu, type LeadDispositionKind } from './LeadDisposition';
 
-const REASSIGNABLE: readonly LeadStatus[] = ['pending_dispatch', 'assigned', 'following', 'qualified'];
+const REASSIGNABLE: readonly LeadStatus[] = ['pending_dispatch', 'assigned', 'following', 'qualified', 'nurturing'];
 const CONVERTIBLE: readonly LeadStatus[] = ['following', 'qualified'];
 
 export interface LeadDetailDrawerProps {
@@ -61,6 +64,7 @@ export interface LeadDetailDrawerProps {
   onNext?: () => void;
   onClose(): void;
   onMutated(updated: LeadRecord): void;
+  onDeleted(lead: LeadRecord): void;
 }
 
 export function LeadDetailDrawer({
@@ -74,6 +78,7 @@ export function LeadDetailDrawer({
   onNext,
   onClose,
   onMutated,
+  onDeleted,
 }: LeadDetailDrawerProps) {
   const [detail, setDetail] = useState<LeadRecord | null>(null);
   const [events, setEvents] = useState<LeadEventRecord[]>([]);
@@ -96,6 +101,7 @@ export function LeadDetailDrawer({
   const [reassignOpen, setReassignOpen] = useState(false);
   const [reassignOwnerId, setReassignOwnerId] = useState('');
   const [reassignReason, setReassignReason] = useState('');
+  const [disposition, setDisposition] = useState<LeadDispositionKind | null>(null);
 
   // Action feedback & double-click guard
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -131,6 +137,7 @@ export function LeadDetailDrawer({
     setReassignOpen(false);
     setReassignOwnerId('');
     setReassignReason('');
+    setDisposition(null);
     setRevealed(null);
     setRevealBusy(false);
     setCopyNotice(null);
@@ -320,7 +327,7 @@ export function LeadDetailDrawer({
         version: activeLead.version,
         toStatus: 'following',
       });
-      return { lead: result.lead, notice: '已标记完成首通，线索进入跟进中。' };
+      return { lead: result.lead, notice: resuming ? '已恢复跟进。' : '已标记完成首通，线索进入跟进中。' };
     });
   }
 
@@ -407,6 +414,44 @@ export function LeadDetailDrawer({
     });
   }
 
+  async function handleDelete(lead: LeadRecord) {
+    if (busyRef.current || writeDisabled) return;
+    busyRef.current = 'softDelete';
+    setBusyAction('softDelete');
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      await softDeleteLead({ leadId: lead.id, eventKey: makeEventKey('delete'), version: lead.version });
+      onDeleted(lead);
+    } catch (error) {
+      setActionError(error instanceof CrmApiError ? error.message : '删除失败，请稍后重试');
+    } finally {
+      busyRef.current = null;
+      setBusyAction(null);
+    }
+  }
+
+  function handleDisposition(kind: LeadDispositionKind, reason?: string) {
+    if (!activeLead) return;
+    if (kind === 'delete') {
+      void handleDelete(activeLead);
+      return;
+    }
+    void runAction(kind, async () => {
+      const result = await advanceLeadStage({
+        leadId: activeLead.id,
+        eventKey: makeEventKey(kind),
+        version: activeLead.version,
+        toStatus: kind,
+        ...(reason ? { reason } : {}),
+      });
+      return { lead: result.lead, notice: `线索状态已更新为「${STAGE_LABELS[kind]}」。` };
+    });
+  }
+
+  const dispositions = activeLead ? dispositionsFor(roles, [activeLead], metadata.transitions) : [];
+  const exitReason = detail?.voidReason || detail?.invalidReason;
+  const resuming = activeLead?.status === 'nurturing';
   const showMarketConfirm = Boolean(
     activeLead && activeLead.status === 'pending_triage' && canMarketConfirm(roles),
   );
@@ -474,8 +519,15 @@ export function LeadDetailDrawer({
                   disabled={!canMarkFirstCall || Boolean(busyAction)}
                   onClick={handleMarkFirstCallDone}
                 >
-                  {busyAction === 'markFirstCall' ? '处理中…' : '标记已首通'}
+                  {busyAction === 'markFirstCall' ? '处理中…' : resuming ? '恢复跟进' : '标记已首通'}
                 </Button>
+                <LeadDispositionMenu
+                  label="更多操作"
+                  trigger="···"
+                  kinds={dispositions}
+                  disabled={writeDisabled || Boolean(busyAction)}
+                  onSelect={setDisposition}
+                />
               </div>
               <Button
                 size="sm"
@@ -578,6 +630,12 @@ export function LeadDetailDrawer({
                     </StatusPill>
                   </dd>
                 </div>
+                {exitReason && (
+                  <div className="sw-crm-kv-item">
+                    <dt>{detail.voidReason ? '作废原因' : '无效原因'}</dt>
+                    <dd>{exitReason}</dd>
+                  </div>
+                )}
               </dl>
 
               {detail.factors.length > 0 && (
@@ -790,6 +848,14 @@ export function LeadDetailDrawer({
           </div>
         )}
       </DetailDrawer>
+
+      <LeadDispositionDialog
+        kind={disposition}
+        count={1}
+        subject={activeLead ? `${activeLead.leadCode} ${activeLead.company}` : undefined}
+        onCancel={() => setDisposition(null)}
+        onConfirm={handleDisposition}
+      />
 
       <ConfirmDangerDialog
         open={pendingLeave !== null}

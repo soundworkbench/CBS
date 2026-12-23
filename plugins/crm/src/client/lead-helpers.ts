@@ -1,8 +1,9 @@
 import type { TimelineItem } from '@soundworkbench/workbench-kit';
 import type { StatusPillProps } from '@soundworkbench/workbench-kit/patterns';
-import { LEAD_STAGES, type LeadGrade, type LeadIntent, type LeadStatus } from '../shared/lead-domain';
+import { DISPOSITIONS, LEAD_STAGES, type LeadGrade, type LeadIntent, type LeadStatus } from '../shared/lead-domain';
 import type { CrmRole } from '../shared/roles';
 import type { LeadEventRecord, LeadRecord } from './api';
+import type { LeadDispositionKind } from './components/LeadDisposition';
 
 export type PillTone = NonNullable<StatusPillProps['tone']>;
 
@@ -191,6 +192,9 @@ export const STAGE_TONES: Record<LeadStatus, PillTone> = {
   following: 'ok',
   qualified: 'ok',
   converted: 'ok',
+  nurturing: 'neutral',
+  invalid: 'quiet',
+  voided: 'quiet',
   closed: 'quiet',
 };
 
@@ -232,6 +236,18 @@ export function canAdvanceLead(roles: readonly CrmRole[], status: LeadStatus): b
   return roles.some(role => STAGE_ROLES.includes(role));
 }
 
+/** What the drawer menu and the bulk bar may offer. The server decides again on every write. */
+export function dispositionsFor(
+  roles: readonly CrmRole[],
+  leads: ReadonlyArray<Pick<LeadRecord, 'status'>>,
+  transitions: Partial<Record<LeadStatus, LeadStatus[]>>,
+): LeadDispositionKind[] {
+  const kinds: LeadDispositionKind[] = DISPOSITIONS.filter(target =>
+    leads.some(lead => canAdvanceLead(roles, lead.status) && (transitions[lead.status]?.includes(target) ?? false)));
+  if (leads.length && roles.includes('crm_admin')) kinds.push('delete');
+  return kinds;
+}
+
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);
@@ -263,6 +279,9 @@ const EVENT_LABELS: Record<string, { title: string; status: TimelineItem['status
   registry_verify: { title: '主体工商核验', status: 'approved' },
   lead_update: { title: '更新首通纪要与建议', status: 'comment' },
   convert: { title: '原地转化为商机', status: 'approved' },
+  soft_delete: { title: '软删除线索', status: 'comment' },
+  sla_owner_reminder: { title: '首通超时提醒', status: 'pending' },
+  sla_leader_reminder: { title: '超时升级提醒', status: 'pending' },
 };
 
 function summarizeEventPayload(kind: string, payload: Record<string, unknown>): string {
@@ -288,6 +307,9 @@ function summarizeEventPayload(kind: string, payload: Record<string, unknown>): 
   if (kind === 'convert') {
     return `已生成商机 ${String(payload.dealId ?? '')}`;
   }
+  if (kind === 'sla_owner_reminder' || kind === 'sla_leader_reminder') {
+    return `已满 ${String(payload.workHours ?? '—')} 工作小时未首通，已私信提醒${kind === 'sla_owner_reminder' ? '负责人' : '组长'}`;
+  }
   if (kind === 'score') {
     return `评分更新为 ${String(payload.score ?? '—')} 分（${String(payload.grade ?? '—')} 级）`;
   }
@@ -303,7 +325,7 @@ export function mapLeadEventsToTimeline(events: readonly LeadEventRecord[]): Tim
     return {
       id: event.id,
       status: meta.status,
-      actor: `成员 #${event.actorId}`,
+      actor: event.actorId === '0' ? '系统' : `成员 #${event.actorId}`,
       role: meta.title,
       time: formatDateTime(event.createdAt),
       dateTime: event.createdAt,
