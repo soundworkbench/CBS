@@ -8,6 +8,18 @@ const NODE_PRIVILEGED_ROLES: ReadonlySet<string> = new Set([
   'TR评审专家',
 ]);
 
+// Workbench write grants do not confer approval or gate-reopening rights.
+const NODE_WRITERS = new Set(['rd_line_owner', 'rd_pmo', 'rd_admin', 'rd_member', 'admin', 'root']);
+
+export function hasNodeWriteRole(actor: IpdActor): boolean {
+  return actor.roles?.some(role => NODE_WRITERS.has(role)) ?? false;
+}
+
+export function nodeDomainRoles(actor: IpdActor): Set<string> {
+  return new Set([actor.role, ...(actor.roles ?? []), ...(actor.authorizedRoles ?? [])]
+    .map(role => role.trim()).filter(role => role && role !== 'root'));
+}
+
 export function assertAuthenticatedNodeOperator(
   actor: IpdActor,
   nodeOwnerRole: string,
@@ -21,10 +33,7 @@ export function assertAuthenticatedNodeOperator(
       `${actionLabel}需要有效的已认证内部用户标识（userId 不可为空）`,
     );
   }
-  const roles = new Set<string>(
-    [actor.role, ...(actor.authorizedRoles ?? [])].map((r) => r.trim()).filter((r) => r && r !== 'root'),
-  );
-  const allowed = Array.from(roles).some(
+  const allowed = hasNodeWriteRole(actor) || Array.from(nodeDomainRoles(actor)).some(
     (r) => (nodeOwnerRole && r === nodeOwnerRole) || NODE_PRIVILEGED_ROLES.has(r),
   );
   if (!allowed) {

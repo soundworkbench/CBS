@@ -209,6 +209,7 @@ export async function queryCanonicalDbRoles(
 export async function resolveTrustedAccessActor(
   ctx: ActionContext,
   db: Database,
+  ipdNode = false,
 ): Promise<AccessControlActor> {
   await hydrateNocoBaseAuthIfNeeded(ctx);
 
@@ -251,7 +252,7 @@ export async function resolveTrustedAccessActor(
     );
   }
 
-  const effectiveRoles = verifiedFromDb ? extractRoleNames(ctx, { dbRoles }) : [];
+  const effectiveRoles = verifiedFromDb ? extractRoleNames(ctx, { dbRoles, ipdNode }) : [];
 
   return {
     userId: rawId,

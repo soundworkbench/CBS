@@ -1,4 +1,5 @@
 import { assertReviewEditable } from './formal-review-state';
+import { nodeDomainRoles } from './node-operator';
 import { randomUUID } from 'node:crypto';
 import { appendAgentEvent } from './agent-events';
 import type { Database } from '@nocobase/database';
@@ -58,8 +59,7 @@ function assertActorAuthorizedForTrApproval(actor: IpdActor): string {
       '阶段评审决策需要有效的已认证内部用户标识（userId 不可为空）',
     );
   }
-  const roles = new Set<string>([actor.role, ...(actor.authorizedRoles ?? [])]);
-  const hasApproverRole = Array.from(roles).some((r) => TR_GATE_APPROVER_ROLES.has(r));
+  const hasApproverRole = Array.from(nodeDomainRoles(actor)).some((r) => TR_GATE_APPROVER_ROLES.has(r));
   if (!hasApproverRole) {
     throw new IpdServiceError(
       'APPROVER_ROLE_FORBIDDEN',

@@ -7,6 +7,13 @@ import { constantTimeTokenEqual } from './pii-guard';
 
 export { WORKBENCH_WRITE_ALLOWED_ROLES };
 
+export const IPD_NODE_ACTIONS: ReadonlySet<string> = new Set([
+  'ipdNodeUpdate', 'ipdDeliverableBind', 'ipdPreReviewToggle', 'ipdFormalReviewStart',
+  'ipdFormalReviewSubmit', 'ipdFormalReviewGet', 'ipdTrDecide',
+]);
+export const IPD_NODE_WRITE_ROLES: readonly string[] = [...WORKBENCH_WRITE_ALLOWED_ROLES, 'rd_line_owner'];
+const rolePriority = ['root', 'admin', 'rd_admin', 'rd_pmo', 'rd_line_owner', ...WORKBENCH_WRITE_ALLOWED_ROLES];
+
 export const READONLY_ROLE_NAMES: ReadonlySet<string> = new Set([
   'mcp_readonly',
   'readonly',
@@ -19,6 +26,8 @@ export interface WorkbenchActor {
   sourceChannel?: 'workbench' | 'mcp';
   userId: string | null;
   name: string;
+  role?: string;
+  roles?: readonly string[];
 }
 
 export function getHeaderValue(ctx: ActionContext, headerName: string): string {
@@ -109,6 +118,7 @@ function requestedRole(ctx: ActionContext): string {
 }
 
 export interface ExtractRoleOptions {
+  ipdNode?: boolean;
   /** Live DB assignments replace session claims when available. */
   dbRoles?: readonly string[];
   /**
@@ -141,6 +151,17 @@ export function extractRoleNames(
 
   const stateRole = normalizeRoleEntry(ctx.state?.currentRole);
   const headerRole = requestedRole(ctx);
+
+  // The host can echo the default role in both fields even with multiple
+  // active roles. Only node actions use that verified pool. Explicit narrowing,
+  // pinned tokens and union-mode requests retain the normal rules below.
+  const selected = stateRole || headerRole;
+  if (options.ipdNode && verifiedCurrentRoles.length > 1 && selected && selected !== '__union__' &&
+      (!headerRole || headerRole === selected) && !READONLY_ROLE_NAMES.has(selected) &&
+      !ctx.state.authTokenRole && !ctx.state.isApiKey && ctx.state.sourceChannel !== 'mcp') {
+    const pool = verifiedCurrentRoles.filter(role => !hasExplicitUserRoles || assignedRoles.has(role));
+    return pool.includes(selected) ? pool : [];
+  }
 
   if (hasExplicitUserRoles) {
     if (assignedRoles.size === 0) {
@@ -330,7 +351,7 @@ export async function loadUserRolesFromDb(
 export async function resolveLiveRoleNames(
   ctx: ActionContext,
   db: Database,
-  { requireActiveRole = false } = {},
+  { requireActiveRole = false, ipdNode = false } = {},
 ): Promise<string[]> {
   await hydrateNocoBaseAuthIfNeeded(ctx);
   const user = ctx.state?.currentUser;
@@ -344,6 +365,12 @@ export async function resolveLiveRoleNames(
     // Only isolated PLM unit fixtures without a role store use middleware roles alone.
     return requireActiveRole && process.env.NODE_ENV === 'test'
       ? extractRoleNames(ctx, { requireActiveRole }) : [];
+  }
+  if (ipdNode) {
+    // A single-role user snapshot can omit other active roles. Require host
+    // proof of the session, then intersect currentRoles with live assignments.
+    if (requireActiveRole && !extractRoleNames(ctx, { requireActiveRole, ipdNode }).length) return [];
+    return extractRoleNames(ctx, { dbRoles: result.roles, requireActiveRole, ipdNode });
   }
   if (requireActiveRole) {
     return extractRoleNames(ctx, { requireActiveRole }).filter(role => result.roles.includes(role));
@@ -367,7 +394,7 @@ export async function requireWorkbenchWriteAccess(
   ctx: ActionContext,
   db: Database,
   actionLabel: string,
-  allowedRoles: readonly string[] = WORKBENCH_WRITE_ALLOWED_ROLES,
+  allowedRoles: readonly string[] = IPD_NODE_ACTIONS.has(actionLabel) ? IPD_NODE_WRITE_ROLES : WORKBENCH_WRITE_ALLOWED_ROLES,
 ): Promise<{ ok: true; actor: WorkbenchActor; roles: string[] } | { ok: false }> {
   await hydrateNocoBaseAuthIfNeeded(ctx);
   const user = ctx.state?.currentUser;
@@ -376,7 +403,9 @@ export async function requireWorkbenchWriteAccess(
     return { ok: false };
   }
 
-  const roles = await resolveEffectiveRoleNames(ctx, db);
+  const roles = await resolveLiveRoleNames(ctx, db, {
+    requireActiveRole: true, ipdNode: IPD_NODE_ACTIONS.has(actionLabel),
+  });
   if (!roles.some((role) => allowedRoles.includes(role))) {
     sendError(
       ctx,
@@ -388,7 +417,7 @@ export async function requireWorkbenchWriteAccess(
     return { ok: false };
   }
 
-  return { ok: true, actor: getActorFromContext(ctx), roles };
+  return { ok: true, actor: getActorFromContext(ctx, roles), roles };
 }
 
 export async function hydrateNocoBaseAuthIfNeeded(ctx: ActionContext): Promise<void> {
@@ -454,7 +483,10 @@ export async function isAuthorizedForHubSummary(
   return true;
 }
 
-export function getActorFromContext(ctx: ActionContext): WorkbenchActor {
+export function getActorFromContext(
+  ctx: ActionContext,
+  roles = extractRoleNames(ctx, { ipdNode: !ctx.action?.actionName || IPD_NODE_ACTIONS.has(ctx.action.actionName) }),
+): WorkbenchActor {
   const user = ctx.state?.currentUser;
   if (!user) {
     return { userId: null, name: '研发工程师' };
@@ -468,7 +500,8 @@ export function getActorFromContext(ctx: ActionContext): WorkbenchActor {
     (typeof user.username === 'string' && user.username.trim()) ||
     (typeof user.email === 'string' && user.email.trim()) ||
     (userId ? `用户#${userId}` : '研发工程师');
-  return { userId, name, ...(ctx.state.sourceChannel === 'mcp' && { sourceChannel: 'mcp' as const }) };
+  const role = rolePriority.find(candidate => roles.includes(candidate)) ?? roles[0];
+  return { userId, name, role, roles, ...(ctx.state.sourceChannel === 'mcp' && { sourceChannel: 'mcp' as const }) };
 }
 
 export function sendError(

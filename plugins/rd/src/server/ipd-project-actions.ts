@@ -43,7 +43,7 @@ function rematchActor(ctx: ActionContext): IpdActor {
 export function createIpdProjectActions(
   db: Database,
   options: { policyGate?: RdPolicyGateRegistry; app?: { resourceManager: object } },
-  resolveIpdActorFromContext: (ctx: ActionContext, db: Database) => Promise<IpdActor>,
+  resolveIpdActorFromContext: (ctx: ActionContext, db: Database, ipdNode?: boolean) => Promise<IpdActor>,
 ): Record<string, ResourcerActionHandler> {
   return {
     ipdTemplates: async (ctx, next) => {
@@ -201,7 +201,7 @@ export function createIpdProjectActions(
     ipdNodeUpdate: async (ctx, next) => {
       try {
         const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
         if (options.policyGate?.enabled && !await checkPolicyGate(
           options.policyGate, ctx, db, 'rd.ipd.node_update', String(body.projectId ?? '').trim(), body,
         )) return next();
@@ -217,7 +217,7 @@ export function createIpdProjectActions(
     ipdDeliverableBind: async (ctx, next) => {
       try {
         const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
         sendJson(ctx, await bindNodeDeliverable(db, body as any, actor));
       } catch (err) {
         handleActionError(ctx, err);
@@ -371,7 +371,7 @@ export function createIpdProjectActions(
     ipdPreReviewToggle: async (ctx, next) => {
       try {
         const body = getRequestBody(ctx);
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
         sendJson(ctx, await togglePreReviewItem(db, body as any, actor));
       } catch (err) {
         handleActionError(ctx, err);
@@ -412,7 +412,7 @@ export function createIpdProjectActions(
     ipdFormalReviewStart: async (ctx, next) => {
       try {
         if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
         const app = options.app ?? ctx.app;
         if (!app?.resourceManager) throw new IpdServiceError('NOTICE_UNAVAILABLE', 503, '共享通知服务不可用');
         const body = getRequestBody(ctx);
@@ -428,7 +428,7 @@ export function createIpdProjectActions(
     ipdFormalReviewSubmit: async (ctx, next) => {
       try {
         if (ctx.request.method !== 'POST') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST');
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
         const body = getRequestBody(ctx);
         const gate = options.policyGate;
         sendJson(ctx, await signFormalReview(db, body, actor, gate?.enabled
@@ -444,7 +444,7 @@ export function createIpdProjectActions(
     ipdFormalReviewGet: async (ctx, next) => {
       try {
         if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
         const roundId = getQueryString(ctx, 'roundId');
         const roundNo = getQueryString(ctx, 'roundNo');
         sendJson(ctx, await getFormalReview(db, roundId ? { roundId } : {
@@ -470,7 +470,7 @@ export function createIpdProjectActions(
           return;
         }
         const { projectId: _p, nodeKey: _n, ...strictDecisionBody } = rawBody;
-        const actor = await resolveIpdActorFromContext(ctx, db);
+        const actor = await resolveIpdActorFromContext(ctx, db, true);
         // The readiness query and the actual decision are separate host actions.
         if (options.policyGate?.enabled && !await checkPolicyGate(
           options.policyGate, ctx, db, 'rd.ipd.tr_evaluate', projectId, { ...strictDecisionBody, projectId, nodeKey },
