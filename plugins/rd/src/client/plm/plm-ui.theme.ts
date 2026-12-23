@@ -901,6 +901,151 @@ export const PLM_UI_CSS = `
   color: var(--primary-foreground);
 }
 
+/* ==================== BOM Catalog Sidebar & Parent List ==================== */
+.cry-rd-root .plm-bom-catalog-pane {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  overflow: hidden;
+}
+.cry-rd-root .plm-bom-catalog-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  border-top: 1px solid var(--border);
+}
+.cry-rd-root .plm-bom-catalog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.cry-rd-root .plm-bom-catalog-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.cry-rd-root .plm-bom-catalog-header-count {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cry-rd-root .plm-bom-catalog-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: 360px;
+}
+.cry-rd-root .plm-bom-catalog-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.cry-rd-root .plm-bom-catalog-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  transition: background-color 120ms ease-out;
+}
+.cry-rd-root .plm-bom-catalog-item:last-child {
+  border-bottom: 0;
+}
+.cry-rd-root .plm-bom-catalog-item:hover {
+  background: color-mix(in srgb, var(--accent) 60%, var(--card));
+}
+.cry-rd-root .plm-bom-catalog-item--active,
+.cry-rd-root .plm-bom-catalog-item--active:hover {
+  background: var(--accent);
+}
+.cry-rd-root .plm-bom-catalog-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.cry-rd-root .plm-bom-catalog-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.cry-rd-root .plm-bom-catalog-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+.cry-rd-root .plm-bom-catalog-item--active .plm-bom-catalog-title {
+  color: var(--primary);
+  font-weight: 600;
+}
+.cry-rd-root .plm-bom-catalog-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.cry-rd-root .plm-bom-catalog-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+.cry-rd-root .plm-bom-catalog-meta-item {
+  white-space: nowrap;
+}
+.cry-rd-root .plm-bom-catalog-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 12px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.cry-rd-root .plm-bom-catalog-pager-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 `;
 
 export function injectPlmUiStyles(): void {

@@ -315,6 +315,102 @@ describe('PlmBomCatalogPane', () => {
     fireEvent.click(draftButtons[1]!);
     expect(onSelectDraft).toHaveBeenCalledTimes(3);
   });
+
+  it('omits isolated v when baseRev is whitespace or dash and applies semantic .plm-bom-catalog-* classes', async () => {
+    vi.mocked(api.fetchPlmBomCatalogTree).mockResolvedValue(
+      makeCatalog({
+        items: [
+          {
+            bomKey: '9001000002-1101',
+            productId: '9001000002',
+            productName: '防爆对讲终端（空白版本）',
+            sapCode: '9001000002',
+            productType: '9001',
+            plant: '1101',
+            baseRev: ' ',
+            lineCount: 120,
+            dataSource: 'sap_live',
+            isDraft: false,
+            draftBomId: null,
+            draftStatus: null,
+          },
+          {
+            bomKey: '9001000003-1101',
+            productId: '9001000003',
+            productName: '防爆对讲终端（占位短横）',
+            sapCode: '9001000003',
+            productType: '9001',
+            plant: '1101',
+            baseRev: '—',
+            lineCount: 42,
+            dataSource: 'sap_live',
+            isDraft: false,
+            draftBomId: null,
+            draftStatus: null,
+          },
+          {
+            bomKey: '9001000004-1101-02',
+            productId: '9001000004',
+            productName: '防爆对讲终端（正式版本）',
+            sapCode: '9001000004',
+            productType: '9001',
+            plant: '1101',
+            baseRev: ' 02 ',
+            lineCount: 18,
+            dataSource: 'sap_live',
+            isDraft: false,
+            draftBomId: null,
+            draftStatus: null,
+          },
+        ],
+        total: 45,
+        page: 1,
+        pageSize: 20,
+      }),
+    );
+
+    const { container } = render(
+      <PlmBomCatalogPane
+        bomSelection={{ productId: '9001000002', bomKey: '9001000002-1101' }}
+        onSelectBom={vi.fn()}
+        onSelectDraft={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('防爆对讲终端（空白版本）')).toBeTruthy();
+
+    // Semantic class names on list, items, title, meta, pager
+    expect(container.querySelector('.plm-bom-catalog-list')).toBeTruthy();
+    expect(container.querySelector('.plm-bom-catalog-pager')).toBeTruthy();
+
+    const blankRevBtn = container.querySelector<HTMLButtonElement>('[data-plm-bom-item="9001000002"]')!;
+    expect(blankRevBtn.classList.contains('plm-bom-catalog-item')).toBe(true);
+    expect(blankRevBtn.classList.contains('plm-bom-catalog-item--active')).toBe(true);
+    expect(blankRevBtn.querySelector('.plm-bom-catalog-title')?.textContent).toBe('防爆对讲终端（空白版本）');
+
+    const blankRevMeta = blankRevBtn.querySelector('.plm-bom-catalog-meta')!;
+    expect(blankRevMeta).toBeTruthy();
+    expect(blankRevMeta.querySelector('.plm-bom-catalog-code')?.textContent).toBe('9001000002');
+    const blankSpans = Array.from(blankRevMeta.querySelectorAll('span')).map((el) => el.textContent?.trim());
+    expect(blankSpans).toEqual(['9001000002', '工厂 1101', '120 行']);
+    expect(blankSpans.some((t) => t === 'v' || t?.startsWith('v'))).toBe(false);
+
+    // Dash baseRev also omitted
+    const dashRevBtn = container.querySelector<HTMLButtonElement>('[data-plm-bom-item="9001000003"]')!;
+    expect(dashRevBtn.classList.contains('plm-bom-catalog-item')).toBe(true);
+    expect(dashRevBtn.classList.contains('plm-bom-catalog-item--active')).toBe(false);
+    const dashSpans = Array.from(dashRevBtn.querySelectorAll('.plm-bom-catalog-meta span')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(dashSpans).toEqual(['9001000003', '工厂 1101', '42 行']);
+
+    // Valid baseRev is trimmed and rendered as v02
+    const validRevBtn = container.querySelector<HTMLButtonElement>('[data-plm-bom-item="9001000004"]')!;
+    const validSpans = Array.from(validRevBtn.querySelectorAll('.plm-bom-catalog-meta span')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(validSpans).toEqual(['9001000004', '工厂 1101', 'v02', '18 行']);
+  });
 });
 
 describe('PlmEbomModeBar', () => {
