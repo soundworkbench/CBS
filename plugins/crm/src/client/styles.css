@@ -1,5 +1,232 @@
 .sw-crm-root {
   min-height: 100%;
+  font-size: 13px;
   color: var(--foreground, var(--sw-text));
   background: var(--background, var(--sw-surface));
+}
+
+.sw-crm-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-crm-panel {
+  border: 1px solid var(--border, var(--sw-border));
+  border-radius: 8px;
+  background: var(--card, var(--sw-surface));
+}
+
+.sw-crm-inline-create {
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.sw-crm-inline-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.sw-crm-dedup-banner,
+.sw-crm-feedback {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--muted, var(--sw-muted-surface));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.sw-crm-dedup-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sw-crm-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.sw-crm-workspace-split {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.sw-crm-main-column {
+  padding: 12px;
+  min-width: 0;
+}
+
+.sw-crm-bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-crm-col-check {
+  width: 36px;
+}
+
+.sw-crm-lead-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sw-crm-lead-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-crm-score-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-crm-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-crm-overdue-note {
+  margin-top: 2px;
+  color: var(--destructive, var(--sw-accent));
+  font-size: 13px;
+}
+
+.sw-crm-insight-rail {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sw-crm-rail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sw-crm-rail-head h2,
+.sw-crm-drill-group h3,
+.sw-crm-drawer-section h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sw-crm-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sw-crm-kpi-cell {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--muted, var(--sw-muted-surface));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sw-crm-kpi-cell strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.sw-crm-drill-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sw-crm-drill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 1px solid var(--border, var(--sw-border));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+}
+
+.sw-crm-drill-row[aria-pressed='true'] {
+  background: var(--accent, var(--sw-accent-soft));
+}
+
+.sw-crm-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sw-crm-drawer-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sw-crm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sw-crm-meta-pair {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+.sw-crm-factor-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sw-crm-factor-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sw-crm-drawer-actions,
+.sw-crm-reassign-row,
+.sw-crm-convert-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sw-crm-muted {
+  margin: 0;
+  color: var(--muted-foreground, var(--sw-muted-text));
+}
+
+@media (max-width: 960px) {
+  .sw-crm-inline-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sw-crm-workspace-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -18,7 +18,12 @@ it('mounts the five pages with blueprint buttons and a legacy redirect destinati
       const Page = routes.get(path)!;
       const html = renderToStaticMarkup(<Page />);
       expect(html).toMatch(/<button[^>]*>系统蓝图<\/button>/);
-      expect(html).toContain('尚未开放');
+      if (path === '/crm/leads') {
+        expect(html).toContain('新建线索');
+        expect(html).toContain('洞察抽屉');
+      } else {
+        expect(html).toContain('尚未开放');
+      }
     }
     const Redirect = routes.get('/crm/blueprint')!;
     expect(renderToStaticMarkup(<Redirect />)).toContain('href="/blueprint/crm"');

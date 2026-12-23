@@ -21,12 +21,22 @@ function feature(domain: string, path: string, scene: string, key: string,
     mcp: tool ? '统一工具目录 · ' + title : '不适用',
     sync: sync ? '上游只读同步' : '不适用',
   };
+  const isLeadsDelivered = domain === 'crm.leads';
   return {
     id: domain + '.' + key, title, summary: behavior,
-    status: 'planned', evidenceTier: 'L0',
+    status: isLeadsDelivered ? 'in_progress' : 'planned',
+    evidenceTier: isLeadsDelivered ? 'L1' : 'L0',
     viewForm: tool ? '工具目录' : drawer ? '侧边抽屉' : scene,
     tabs: ['概览', '明细', '验证'],
-    coveredPaths: ['plugins/crm/src/server/catalog.ts', 'plugins/crm/src/server/blueprint.ts'],
+    coveredPaths: isLeadsDelivered
+      ? [
+        'plugins/crm/src/shared/leads.ts',
+        'plugins/crm/src/server/leads-schema.ts',
+        'plugins/crm/src/server/leads-service.ts',
+        'plugins/crm/src/server/leads-actions.ts',
+        'plugins/crm/src/client/LeadsPage.tsx',
+      ]
+      : ['plugins/crm/src/server/catalog.ts', 'plugins/crm/src/server/blueprint.ts'],
     entryCoverage,
     contract: {
       observableBehaviors: [behavior],

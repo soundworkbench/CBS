@@ -42,7 +42,7 @@ declare module '@nocobase/server' {
     };
     action?: { resourceName?: string; actionName?: string };
     headers: Record<string, unknown>;
-    request: { method: string };
+    request: { method: string; body?: Record<string, unknown> };
     query?: Record<string, unknown>;
     body?: unknown;
     set(name: string, value: string): void;

@@ -66,8 +66,9 @@ it('matches 85/85 exact domain, module, scene and leaf IDs', () => {
   });
   const actual = spec.nodes.flatMap(d => d.children!.flatMap(m => m.children!.flatMap(s =>
     s.children!.map(leaf => {
-      expect(leaf.status).toBe('planned');
-      expect(leaf.evidenceTier).toBe('L0');
+      const isLeads = d.id === 'crm.leads';
+      expect(leaf.status).toBe(isLeads ? 'in_progress' : 'planned');
+      expect(leaf.evidenceTier).toBe(isLeads ? 'L1' : 'L0');
       expect(leaf.coveredPaths?.length).toBeGreaterThan(0);
       expect(leaf.entryCoverage?.page).toBeTruthy();
       expect(leaf.benchmarks?.map(b => [b.id, b.era])).toEqual([['bm-1', 'gen3'], ['bm-2', 'gen3']]);
@@ -82,7 +83,7 @@ it('matches 85/85 exact domain, module, scene and leaf IDs', () => {
 it('passes the shared contract and tab metrics without claiming completion', () => {
   expect(spec).toMatchObject({ id: 'crm', title: '销售工作台', gatePolicy: 'pstack-v2' });
   expect(summarizeBlueprintMetrics(spec.nodes)).toMatchObject({
-    totalLeaves: 85, planned: 85, l0Count: 85, completeContractCount: 85,
+    totalLeaves: 85, planned: 71, l0Count: 71, completeContractCount: 85,
     viewAndTabsCompliantCount: 85, closedWithEvidence: 0, benchmarkFullyMetCount: 85,
   });
   const registry = createBlueprintRegistry();
