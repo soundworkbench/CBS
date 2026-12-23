@@ -85,7 +85,7 @@ export const PLANNING_LIVE_HISTORY = [
   },
 ] as const;
 
-// 研发项目域前半（projects/tasks/risks/issues）重组后，旧页面与单工具实证仅供追溯，不计入重组后整项业务的 L2 实证。
+// 研发项目域重组后，旧页面与单工具实证仅供追溯，不计入重组后整项业务的 L2 实证。
 export const PROJECTS_LIVE_HISTORY = [
   {
     artifactRef: PROJECTS_BATCH3A_ARTIFACT_REF, verifiedAt: VERIFIED_AT,
@@ -154,6 +154,33 @@ export const PROJECTS_LIVE_HISTORY = [
     },
   },
   {
+    artifactRef: PROJECTS_BATCH3B_ARTIFACT_REF, verifiedAt: VERIFIED_AT,
+    summaries: {
+      'tests-suite-batch-plan': [
+        '2026-12-22 三合成画像经统一 /mcp 验收通过：builder 调用 test_plans_list 可读回执行记录与版本，非成员和 viewer 均返回 403。',
+      ],
+      'tests-step-execution': [
+        '2026-12-22 正式站/预演三合成画像实驱验收通过：测试计划与覆盖报告的通过率均为 50%。',
+      ],
+      'reviews-criteria-library': [
+        '2026-12-22 三合成画像经统一 /mcp 验收通过：ipd_reviews_list 关闭 includeCriteria 时仅返回 flows，开启后同时返回 flows 和 criteria。',
+      ],
+      'schedule-sixweek-load': [
+        '2026-12-22 三合成画像经统一 /mcp 验收通过：schedule_capacity_list 的六周边界与 40% 峰值负荷一致，member 和 viewer 均返回 403。',
+      ],
+      'schedule-dept-fte-heatmap': [
+        '2026-12-22 正式站/预演三合成画像实驱验收通过：7 个专业组 × 6 个月的 FTE 矩阵共 42 格，负荷按配置显示。',
+        '2026-12-22 正式站/预演三合成画像实驱验收通过：336/320（105%）时 0 格超载，337/320（105.3%）时 1 格超载。',
+      ],
+      'schedule-baseline-variance': [
+        '2026-12-22 正式站/预演三合成画像实驱验收通过：排期保存返回 200，旧版本返回 409 SCHEDULE_CONFLICT，冻结后读回基线及 -2 天、+3 天偏差。',
+      ],
+      'timesheet-quick-daily-log': [
+        '2026-12-22 正式站/预演三合成画像实驱验收通过：当日已有 4 小时，并发两次各提交 12 小时，一次返回 200，另一次返回 400 HOURS_LIMIT_EXCEEDED，读回合计 16 小时。',
+      ],
+    },
+  },
+  {
     artifactRef: B2_ARTIFACT_REF, verifiedAt: VERIFIED_AT_B1,
     summaries: {
       'projects-four-view-ledger': [
@@ -168,23 +195,36 @@ export const PROJECTS_LIVE_HISTORY = [
       'tasks-wbs-tree-manage': [
         '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：V 403、M 改标题 200、旧锁 409，增量重放不覆写受保护标题。',
       ],
+      'tests-suite-batch-plan': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：用例库四选三批量加入计划，3 条执行记录精确关联。',
+      ],
+      'tests-step-execution': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：执行详情准确回显多需求业务编号 B2QA-R1/R2。',
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：双名授权生效，V 403、P 实测 200、旧锁 409，复测后通过率由 33.3% 升至 66.7%。',
+      ],
+      'tests-fail-issue-retest': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：失败转问题建单 201、关单 200 后原执行转为 retest_needed 并复测通过。',
+      ],
+      'reviews-criteria-library': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：返回 13 项含 2 条否决、核验数 0 至 13，未授权 M 返回 403。',
+      ],
+      'reviews-deliverable-readiness': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：缺材料、空清单及普通文档冒充发布 BOM 均阻断，立项材料齐备后放行。',
+      ],
+      'reviews-five-step-signoff': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：未指派管理员与发起人拒签 403、职责冲突 SOD_VIOLATION 403、独立或指定签核人 200 放行。',
+      ],
+      'schedule-dept-fte-heatmap': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：真机配置测量组 2027-01 2.5 FTE / 420 h 回显 1/42，负值返回 400、V 返回 403。',
+      ],
+      'timesheet-quick-daily-log': [
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：M/N 双向读改 403 且隔离浏览器迟到响应无串数据。',
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：严限本人查询，传入他人编号仍仅返回本人记录。',
+        '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：增改 200、跨人 403、旧锁 409、非法值及日累计超 24h 返回 400。',
+      ],
     },
   },
 ] as const;
-
-const PROJECTS_BATCH3B_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 测试验证与阶段评审（仅收录全通过项，tests-retest 保持 L1）
-  'tests-check': '2026-12-22 正式站/预演三合成画像实驱验收通过：测试计划与覆盖报告的通过率均为 50%。',
-  'tests-mcp-test_plans_list': '2026-12-22 三合成画像经统一 /mcp 验收通过：builder 调用 test_plans_list 可读回执行记录与版本，非成员和 viewer 均返回 403。',
-  'reviews-mcp-ipd_reviews_list': '2026-12-22 三合成画像经统一 /mcp 验收通过：ipd_reviews_list 关闭 includeCriteria 时仅返回 flows，开启后同时返回 flows 和 criteria。',
-
-  // 人员排期与研发工时
-  'schedule-capacity': '2026-12-22 正式站/预演三合成画像实驱验收通过：7 个专业组 × 6 个月的 FTE 矩阵共 42 格，负荷按配置显示。',
-  'schedule-check': '2026-12-22 正式站/预演三合成画像实驱验收通过：336/320（105%）时 0 格超载，337/320（105.3%）时 1 格超载。',
-  'schedule-baseline': '2026-12-22 正式站/预演三合成画像实驱验收通过：排期保存返回 200，旧版本返回 409 SCHEDULE_CONFLICT，冻结后读回基线及 -2 天、+3 天偏差。',
-  'schedule-mcp-schedule_capacity_list': '2026-12-22 三合成画像经统一 /mcp 验收通过：schedule_capacity_list 的六周边界与 40% 峰值负荷一致，member 和 viewer 均返回 403。',
-  'timesheet-check': '2026-12-22 正式站/预演三合成画像实驱验收通过：当日已有 4 小时，并发两次各提交 12 小时，一次返回 200，另一次返回 400 HOURS_LIMIT_EXCEEDED，读回合计 16 小时。',
-};
 
 const PLM_BATCH4A_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
   'plm-cad-revision': '2026-12-22 正式站与预演站三画像验收通过。WIP 自发布返回 403，独立发布返回 200，缺少 ECN 升大版返回 409 LIFECYCLE_LOCKED。签核前下载返回 403，所有者检查草稿返回 200，旧版本返回 409，自批返回 403，第二人签核及随后下载均返回 200。',
@@ -224,27 +264,6 @@ export const PLATFORM_LIVE_HISTORY = [
   },
 ] as const;
 
-const B2_LIVE_SUMMARIES: Readonly<Record<string, string>> = {
-  // 测试验证（4 项）
-  'tests-library': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：用例库四选三批量加入计划，3 条执行记录精确关联。',
-  'tests-retest': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：失败转问题建单 201、关单 200 后原执行转为 retest_needed 并复测通过。',
-  'tests-requirement': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：执行详情准确回显多需求业务编号 B2QA-R1/R2。',
-  'tests-mcp-test_run_record': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：双名授权生效，V 403、P 实测 200、旧锁 409，复测后通过率由 33.3% 升至 66.7%。',
-
-  // 阶段评审（3 项）
-  'reviews-artifacts': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：缺材料、空清单及普通文档冒充发布 BOM 均阻断，立项材料齐备后放行。',
-  'reviews-check': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：未指派管理员与发起人拒签 403、职责冲突 SOD_VIOLATION 403、独立或指定签核人 200 放行。',
-  'reviews-mcp-ipd_review_criteria_get': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：返回 13 项含 2 条否决、核验数 0 至 13，未授权 M 返回 403。',
-
-  // 人员排期（1 项）
-  'schedule-budget': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：真机配置测量组 2027-01 2.5 FTE / 420 h 回显 1/42，负值返回 400、V 返回 403。',
-
-  // 研发工时（3 项）
-  'timesheet-isolation': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱与 2× 实拍验收通过：M/N 双向读改 403 且隔离浏览器迟到响应无串数据。',
-  'timesheet-mcp-ipd_timesheet_list': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：严限本人查询，传入他人编号仍仅返回本人记录。',
-  'timesheet-mcp-ipd_timesheet_log': '2026-12-23 波士顿 13400 第 2 批三合成画像真机实驱及统一 /mcp 验收通过：增改 200、跨人 403、旧锁 409、非法值及日累计超 24h 返回 400。',
-};
-
 function buildLiveEvidences(
   summaries: Readonly<Record<string, string>>,
   artifactRef: string,
@@ -265,10 +284,8 @@ function buildLiveEvidences(
 }
 
 export const LIVE_L2_EVIDENCES: Readonly<Record<string, BlueprintVerificationEvidence>> = Object.fromEntries([
-  ...buildLiveEvidences(PROJECTS_BATCH3B_LIVE_SUMMARIES, PROJECTS_BATCH3B_ARTIFACT_REF),
   ...buildLiveEvidences(PLM_BATCH4A_LIVE_SUMMARIES, PLM_BATCH4A_ARTIFACT_REF, '受控图档三画像实驱验收'),
   ...buildLiveEvidences(PLM_BATCH4B_LIVE_SUMMARIES, PLM_BATCH4B_ARTIFACT_REF, '工程变更、试制、合规与复用三画像验收'),
-  ...buildLiveEvidences(B2_LIVE_SUMMARIES, B2_ARTIFACT_REF, LIVE_EVIDENCE_TITLE, VERIFIED_AT_B1),
 ]);
 
 export function getLiveL2Evidence(leafId: string): BlueprintVerificationEvidence | undefined {

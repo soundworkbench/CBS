@@ -58,10 +58,9 @@ const secondaryEntries: Record<string, { drawer?: string; detail?: string; sync?
   'risks-convert-to-task': { drawer: '风险详情与处置任务', sync: '同项目回链保护' },
   'issues-complaint-8d': { sync: '客诉优先级更新' },
   'issues-ai-criteria-feedback': { sync: '规划中 · 评审要素与模板自检项同步' },
-  'tests-library': { drawer: '用例详情' },
-  'tests-check': { drawer: '计划执行' },
-  'tests-requirement': { drawer: '计划执行' },
-  'timesheet-daily': { drawer: '工时编辑' },
+  'tests-suite-batch-plan': { drawer: '用例详情' },
+  'tests-step-execution': { drawer: '计划执行' },
+  'timesheet-quick-daily-log': { drawer: '工时编辑' },
   'plm-parts-dedup': { drawer: '候选器件', detail: '物料全屏详情' },
   'plm-cad-desktop': { sync: '规划中 · CAD 桌面双向同步' },
   'eng-certs-expiry': { sync: '认证有效期同步' },
@@ -109,10 +108,9 @@ export function feature(
     });
     const planned = evidence === 'planned';
     const tests = evidence === 'planned' || evidence === 'unverified' ? [] : Array.isArray(evidence) ? [...evidence] : [evidence];
-    if (!planned) {
-      for (const tool of tools) {
-        if (tool.test && !tests.includes(tool.test)) tests.push(tool.test);
-      }
+    // 规划项可追溯已有工具的测试路径，但工具单测不算整项业务的验收证据。
+    for (const tool of tools) {
+      if (tool.test && !tests.includes(tool.test)) tests.push(tool.test);
     }
     const page = planned ? `规划中 · ${title} → ${action}` : pages.get(id);
     const secondary = secondaryEntries[leafId];
@@ -130,14 +128,14 @@ export function feature(
       if (tool.sync) userEntrypoints.push(tool.sync);
     }
     const liveEvidence = planned ? undefined : getLiveL2Evidence(leafId);
-    const unitEvidences: BlueprintVerificationEvidence[] = tests.map((artifactRef, index) => ({
+    const unitEvidences: BlueprintVerificationEvidence[] = planned ? [] : tests.map((artifactRef, index) => ({
       id: `${leafId}-unit-${index}`, kind: 'unit', title: action + '单测', artifactRef,
       summary: standalone ? artifactRef : tools.filter(tool => tool.test === artifactRef)
         .map(tool => tool.behavior).join('') || behavior,
     }));
     return {
       id: leafId, title: action, viewForm: standalone ? '个人 MCP' : viewForm, tabs: standalone ? [] : [...tabs],
-      status: planned ? 'planned' : 'done', evidenceTier: liveEvidence ? 'L2' : (tests.length ? 'L1' : 'L0'),
+      status: planned ? 'planned' : 'done', evidenceTier: liveEvidence ? 'L2' : (unitEvidences.length ? 'L1' : 'L0'),
       coveredPaths: [
         ...(standalone ? [] : ['plugins/rd/src/' + source]),
         ...new Set(tools.map(tool => `plugins/rd/src/server/mcp/tools/${tool.source}.ts`)),
