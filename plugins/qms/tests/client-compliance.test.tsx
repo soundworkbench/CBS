@@ -103,11 +103,46 @@ describe('体系文件', () => {
   it('管理员带详情版本号签批并触发培训', async () => {
     const { posts } = fixture();
     render(<DocumentsPage capabilities={capabilities('qms_admin')} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'DOC-A B' }));
+    const row = await screen.findByRole('row', { name: /检验程序/ });
+    fireEvent.click(within(row).getByRole('button', { name: 'DOC-A' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: '同步触发培训签收' }));
     click('签批生效并作废旧版');
     await screen.findByText(/已派发 3 项培训签收/);
     expect(posts).toHaveBeenCalledWith('publishControlledDoc', { id: 7, rowVersion: 5, triggerTraining: true });
+  });
+
+  it('切换复审提醒与受控文库时保留兼容筛选并恢复原条件，且无嵌套按钮', async () => {
+    const { reads } = fixture();
+    const { container } = render(<DocumentsPage capabilities={capabilities('qms_engineer')} />);
+    await screen.findByText('FILE-A · R2');
+    expect(container.querySelector('.qms-table-shell')).toBeNull();
+    expect(container.querySelector('button button')).toBeNull();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索受控文库' }), { target: { value: '检验' } });
+    fireEvent.click(screen.getByRole('button', { name: '层级' }));
+    fireEvent.click(await screen.findByRole('option', { name: '程序文件' }));
+    fireEvent.click(screen.getByRole('button', { name: '状态' }));
+    fireEvent.click(await screen.findByRole('option', { name: '草稿' }));
+    await screen.findByText('FILE-A · R2');
+    expect(reads).toHaveBeenLastCalledWith('listControlledDocs', expect.objectContaining({
+      keyword: '检验', docLevel: 'procedure', status: 'draft', page: '1',
+    }));
+
+    tab('复审提醒');
+    await screen.findByText('已锁定生效状态（30 天内待复审）');
+    expect(screen.getByRole('searchbox', { name: '搜索复审提醒' })).toHaveProperty('value', '检验');
+    expect(screen.queryByRole('button', { name: /状态/ })).toBeNull();
+    const dueCall = reads.mock.calls.at(-1)?.[1] as Record<string, string>;
+    expect(dueCall).toMatchObject({ dueReviewOnly: 'true', keyword: '检验', docLevel: 'procedure', page: '1' });
+    expect(dueCall.status).toBeUndefined();
+    expect(container.querySelector('button button')).toBeNull();
+
+    tab('受控文库');
+    await screen.findByText('FILE-A · R2');
+    expect(screen.getByRole('searchbox', { name: '搜索受控文库' })).toHaveProperty('value', '检验');
+    expect(reads).toHaveBeenLastCalledWith('listControlledDocs', expect.objectContaining({
+      keyword: '检验', docLevel: 'procedure', status: 'draft', page: '1',
+    }));
   });
 
   it('工程师可新建草稿并提交成对图档基线', async () => {
@@ -194,5 +229,30 @@ describe('内外审核', () => {
     await screen.findByText(/受控资料已隔离/);
     expect(reads).not.toHaveBeenCalledWith('getAuditReadOnlyPack', expect.anything());
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('切页签动态切换页首主动作、撤除多余工具条且两张表零嵌套按钮', async () => {
+    fixture();
+    const { container } = render(<AuditsPage capabilities={capabilities('qms_engineer')} />);
+    await screen.findByRole('row', { name: /年度监督/ });
+    const header = container.querySelector('header');
+    expect(header).toBeTruthy();
+    expect(within(header!).getByRole('button', { name: '新建审核计划' })).toBeTruthy();
+    expect(within(header!).queryByRole('button', { name: '登记不符合项' })).toBeNull();
+    expect(container.querySelector('.qms-table-shell')).toBeNull();
+    expect(container.querySelector('button button')).toBeNull();
+    const closureHeader = screen.getByRole('columnheader', { name: '整改闭环率' });
+    expect(closureHeader.getAttribute('align')).toBe('right');
+
+    tab('不符合项');
+    await screen.findByRole('row', { name: /严重不符合/ });
+    expect(within(header!).getByRole('button', { name: '登记不符合项' })).toBeTruthy();
+    expect(within(header!).queryByRole('button', { name: '新建审核计划' })).toBeNull();
+    expect(container.querySelector('[data-slot="workbench-data-table-toolbar"]')).toBeNull();
+    expect(container.querySelector('button button')).toBeNull();
+
+    tab('迎审资料');
+    await screen.findByText(/摘要指纹/);
+    expect(within(header!).queryByRole('button')).toBeNull();
   });
 });
