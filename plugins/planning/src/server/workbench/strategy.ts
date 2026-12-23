@@ -191,7 +191,7 @@ export async function growth(query: Query, actor: Actor, lineId: string): Promis
   return { reconciliation, sections };
 }
 
-export async function growthReconciliation(query: Query): Promise<Reconciliation[]> {
+export async function growthReconciliation(query: Query, defaultBaseYear?: number): Promise<Reconciliation[]> {
   const scope = 'product_line';
   const data = await query<GrowthSource>(`SELECT l.line_id AS line, l.name, l.record_id,
       coalesce(l.mcp_plan->'planning_years', l.line_values->'planning_years', l.source_records->0->'record'->'planning_years') AS planning_years,
@@ -211,7 +211,7 @@ export async function growthReconciliation(query: Query): Promise<Reconciliation
       WHERE ${liveLines} AND l.status = 'active'
       ORDER BY l.position, l.line_id`, [scope, TIER_TABLES[scope].section]);
   return data.map((row): Reconciliation => {
-    const year = planningYears(row.planning_years, row.record_id)[0];
+    const year = planningYears(row.planning_years, row.record_id, defaultBaseYear)[0];
     const target = readTierYears(row.target, scope, row.confirmed.includes(TIER_TABLES[scope].section)).达标[0];
     const forecast = forecastTotal(row.forecast, row.confirmed.includes('3.15'));
     return {

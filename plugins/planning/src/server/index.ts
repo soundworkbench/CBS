@@ -17,6 +17,7 @@ import { createPlanningMcpProvider } from './mcp/provider';
 import { pendingPlanning, searchPlanning } from './workbench/adapters';
 import { prepareWorkbenchRoles, type RoleReader } from './workbench/roles';
 import { credentialBindings } from './workbench/credentials';
+import { registerPlanningSettings } from './workbench/planning-settings';
 import { createWorkbenchActions, resource } from './workbench/routes';
 
 const planningResourceNames = new Set(planningCollections.map(({ name }) => name as string));
@@ -27,8 +28,11 @@ export class PluginPlanningWorkbenchServer extends Plugin {
   private unregisterWorkbench?: () => void;
   private unregisterMcp?: () => void;
   private unregisterBlueprint?: () => void;
+  private unregisterConfig?: () => void;
 
   async afterDisable() {
+    this.unregisterConfig?.();
+    this.unregisterConfig = undefined;
     this.unregisterMcp?.();
     this.unregisterMcp = undefined;
     this.unregisterBlueprint?.();
@@ -81,6 +85,8 @@ export class PluginPlanningWorkbenchServer extends Plugin {
       (values, transaction) => audit.create({ values, transaction }), (id) => bindings.get(id));
     this.app.resourceManager.define({ name: resource, actions });
     this.app.acl.allow(resource, Object.keys(actions), 'loggedIn');
+    this.unregisterConfig?.();
+    this.unregisterConfig = registerPlanningSettings(this.db);
     this.unregisterWorkbench?.();
     this.unregisterWorkbench = registerPlanning(serverWorkbenchRegistry(this.app), planningRegistration({
       searchAdapter: (input) => searchPlanning(db.query, this.references, input),
