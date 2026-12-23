@@ -32,6 +32,7 @@ export type NavKey =
   | 'workbox'
   | 'insights'
   | 'projects'
+  | 'weekly'
   | 'flow'
   | 'tasks'
   | 'requirements'

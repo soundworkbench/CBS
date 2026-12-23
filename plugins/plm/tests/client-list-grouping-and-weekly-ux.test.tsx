@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ProjectsView } from '../src/client/components/ProjectsView';
+import { ProjectsWeeklyView } from '../src/client/components/ProjectsView';
 import {
   WEEKLY_COL_WIDTHS_KEY,
   WEEKLY_MIN_COL_WIDTHS,
@@ -330,16 +330,14 @@ describe('研发任务 / 项目风险 / 问题缺陷列表分组', () => {
 describe('周会看板分组、行高切换与列宽调整', () => {
   function renderWeekly() {
     return render(
-      <ProjectsView
+      <ProjectsWeeklyView
         projects={WEEKLY_PROJECTS}
         roadmap={[]}
-        projTab="weekly"
         rmLevel="ALL"
         ovTpl="ALL"
         ovShowTest={false}
         canWrite={false}
         onClickProjectRow={vi.fn()}
-        onChangeProjTab={vi.fn()}
         onChangeOvTpl={vi.fn()}
         onChangeRmLevel={vi.fn()}
         onChangeOvShowTest={vi.fn()}

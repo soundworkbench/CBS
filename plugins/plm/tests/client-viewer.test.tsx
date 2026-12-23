@@ -84,13 +84,13 @@ it('keeps the shell menu visible and the roadmap full width throughout a cold /r
   }
   const title = app.querySelector('.ops-content > .sw-page-header')!;
   expect(title.querySelector('h1')?.textContent).toBe('项目清单');
-  const tabs = title.nextElementSibling!;
-  expect(tabs.querySelector('[role="tablist"]')?.getAttribute('aria-label')).toBe('项目视图');
-  expect(tabs.querySelector('[data-slot="data-card"]')).toBeNull();
-  expect(tabs.querySelector('[role="tabpanel"][data-state="active"] [data-slot="collection-view"][data-mode="list"] [data-slot="record-collection-empty"]')).toBeTruthy();
-  fireEvent.mouseDown(tabs.querySelector('[data-ptab="gantt"]')!, {button:0});
-  expect(await screen.findByRole('button', { name: '今天' })).toBeTruthy();
-  expect(tabs.querySelector('[role="tabpanel"][data-state="active"] [data-slot="collection-view"] [data-slot="record-collection-empty"]')).toBeTruthy();
+  const collection = title.nextElementSibling!;
+  expect(collection.matches('[data-slot="collection-view"][data-mode="list"]')).toBe(true);
+  expect(collection.querySelector('[data-slot="data-card"]')).toBeNull();
+  expect(collection.querySelector('[data-slot="record-collection-empty"]')).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio', { name: '看板视图' }));
+  expect(collection.getAttribute('data-mode')).toBe('board');
+  expect(collection.querySelector('[data-slot="record-collection-empty"]')).toBeTruthy();
   await act(async () => {
     container.querySelector('aside')!.dataset.collapsed = 'true';
     slot.setAttribute('data-collapsed', 'true');
@@ -119,18 +119,18 @@ it('preloads the roadmap, renders cached data immediately, then clears it on ret
   expect(client.request).toHaveBeenCalledTimes(2);
   expect(client.request).toHaveBeenCalledWith(expect.objectContaining({ signal: session.viewer.signal }));
   const first = render(<RdWorkbenchApp />);
-  expect(first.container.querySelector('[data-ptab="list"]')).toBeTruthy();
+  expect(first.container.querySelector('[data-slot="collection-view"][data-mode="list"]')).toBeTruthy();
   await act(async () => {});
   first.unmount();
   client.request.mockImplementation(() => new Promise(() => {}));
   const again = render(<RdWorkbenchApp />);
-  expect(again.container.querySelector('[data-ptab="list"]')).toBeTruthy();
+  expect(again.container.querySelector('[data-slot="collection-view"][data-mode="list"]')).toBeTruthy();
   expect(again.container.querySelector('[data-rd-panel-loading],.rd-overview-loading')).toBeNull();
   expect(client.request.mock.calls.map(([config]) => config.url)).not.toContain('auth:check');
   act(() => { session.retire(); publish(null); });
   expect(again.container.childElementCount).toBe(0);
   act(() => publish(login('sample-b').viewer));
-  expect(again.container.querySelector('[data-ptab="list"]')).toBeNull();
+  expect(again.container.querySelector('[data-slot="collection-view"][data-mode="list"]')).toBeNull();
   expect(cachedOverview(session.viewer)).toBeUndefined();
 });
 
@@ -213,7 +213,7 @@ it.each([{ name: 'AbortError' }, { code: 'ERR_CANCELED' }])('replaces a current 
   expect(container.querySelector('.rd-overview-loading')).toBeNull();
   await act(async () => { fireEvent.click(screen.getByText('重试')); });
   expect(attempts).toBe(2);
-  expect(container.querySelector('.sw-page-shell [data-ptab="list"]')).toBeTruthy();
+  expect(container.querySelector('.sw-page-shell [data-slot="collection-view"][data-mode="list"]')).toBeTruthy();
   expect(client.request.mock.calls.some(([config]) => config.url.endsWith('planningBundle'))).toBe(false);
 });
 

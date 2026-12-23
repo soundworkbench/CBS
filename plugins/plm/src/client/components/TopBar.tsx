@@ -168,6 +168,7 @@ export function DomainPage(props: DomainPageProps) {
     );
   }
   if (nav === 'cbb') return page('CBB 货架', '规划');
+  if (nav === 'weekly') return page('项目周会');
   if (nav === 'projects') return (
     <WorkbenchPage inset={inset} title="项目清单" scrolled={scrolled} onToggleMobileNav={onToggleMobileNav}
       actions={<><CommandPaletteTrigger onOpen={onOpenCommandPalette} />
