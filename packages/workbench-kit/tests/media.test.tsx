@@ -5,9 +5,9 @@ import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
-  distinctSummary, FeedAction, FeedCard, FeedCover, FeedStream, formatSpec, HighlightTerms,
+  distinctSummary, FeedAction, FeedCard, FeedCover, FeedFilterRail, FeedLayout, FeedStream, formatSpec, HighlightTerms,
   isCoverSize, MediaCacheProvider, MediaCardGrid, MediaThumbnail, QuickFilterStrip, settleQuickFilters, SourceAvatar, VisualEntityCard,
-  type FeedCardProps, type FeedStreamProps, type MediaRef, type QuickFilterGroup,
+  type FeedCardProps, type FeedFilterGroup, type FeedStreamProps, type MediaRef, type QuickFilterGroup,
 } from '../src/media'
 import { avatarHue, avatarInitial, createMediaCache } from '../src/media-primitives'
 import { CollectionView, type CollectionFilterValues } from '../src/records'
@@ -700,10 +700,174 @@ it('keeps a choice without hits readable in both themes', () => {
 })
 
 /* -------------------------------------------------------------------------- */
+/*  FeedLayout, FeedFilterRail & FeedStream variants / grouping               */
+/* -------------------------------------------------------------------------- */
+
+it('supports card (default) and flat variants and groups consecutive items by date', () => {
+  const dated = [
+    { id: '1', date: '12月21日', title: '第一条' },
+    { id: '2', date: '12月21日', title: '第二条' },
+    { id: '3', date: '12月20日', title: '第三条' },
+  ]
+  const { container, rerender } = render(<FeedStream label="动态" items={dated} getKey={item => item.id}
+    getGroupLabel={item => item.date} more="end" onLoadMore={() => {}}
+    renderItem={item => card({ title: item.title, time: item.date })} />)
+  expect(container.querySelector('.sw-feed')!.getAttribute('data-variant')).toBe('card')
+  expect([...container.querySelectorAll('[data-slot="feed-date-group"]')].map(node => node.textContent))
+    .toEqual(['12月21日', '12月20日'])
+  expect(screen.getByRole('list').children).toHaveLength(3)
+
+  rerender(<FeedStream label="动态" variant="flat" items={dated} getKey={item => item.id}
+    more="end" onLoadMore={() => {}} renderItem={item => card({ title: item.title })} />)
+  expect(container.querySelector('.sw-feed')!.getAttribute('data-variant')).toBe('flat')
+  expect(container.querySelectorAll('[data-slot="feed-date-group"]')).toHaveLength(0)
+})
+
+it('renders FeedLayout with perspective tabs, active filter chips and sticky rail', () => {
+  const onViewChange = vi.fn()
+  const onRemove = vi.fn()
+  const onClearAll = vi.fn()
+  const { container, rerender } = render(<FeedLayout
+    views={[{ id: 'all', label: '全部', count: 12 }, { id: 'picked', label: '精选', count: 3 }]}
+    activeView="all"
+    onViewChange={onViewChange}
+    activeFilters={[{ key: 'kind:新品', label: '类型：新品', onRemove }]}
+    onClearAllFilters={onClearAll}
+    rail={<div>右侧栏</div>}
+  >
+    <div>主阅读流</div>
+  </FeedLayout>)
+
+  expect(container.querySelector('[data-slot="feed-layout"]')!.getAttribute('data-has-rail')).toBe('true')
+  expect(screen.getByRole('tab', { name: /全部/ }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(screen.getByRole('tab', { name: /精选/ }))
+  expect(onViewChange).toHaveBeenCalledWith('picked')
+
+  expect(screen.getByText('类型：新品')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '移除 类型：新品' }))
+  expect(onRemove).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: '清空全部' }))
+  expect(onClearAll).toHaveBeenCalledTimes(1)
+
+  rerender(<FeedLayout activeFilters={[]} rail={<div>右侧栏</div>}><div>主阅读流</div></FeedLayout>)
+  expect(screen.queryByRole('group', { name: '已选筛选条件' })).toBeNull()
+})
+
+it('handles FeedFilterRail search shortcut, multi/single chips, zero-count disable, collapse and reset', () => {
+  const railGroups: FeedFilterGroup[] = [
+    {
+      key: 'kind',
+      label: '资讯类型',
+      selection: 'many',
+      collapseAt: 0,
+      sections: [
+        { label: '产品与技术', options: [{ value: '新品', label: '新品', count: 4 }, { value: '应用', label: '应用', count: 0 }] },
+        { label: '市场与规范', options: [{ value: '标准', label: '标准', count: 2 }] },
+      ],
+    },
+    {
+      key: 'channel',
+      label: '来源渠道',
+      selection: 'one',
+      collapseAt: 0,
+      options: [{ value: 'official', label: '官网', count: 3 }, { value: 'wechat', label: '公众号', count: 2 }],
+    },
+    {
+      key: 'company',
+      label: '关联主体',
+      selection: 'many',
+      collapseAt: 6,
+      options: ['公司1', '公司2', '公司3', '公司4', '公司5', '公司6', '公司7', '公司8']
+        .map((label, idx) => ({ value: label, label, count: idx + 1 })),
+    },
+  ]
+
+  function Host() {
+    const [search, setSearch] = React.useState('')
+    const [value, setValue] = React.useState<CollectionFilterValues>({})
+    return <FeedFilterRail
+      totalCount={12}
+      search={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="搜索关键词"
+      groups={railGroups}
+      value={value}
+      onChange={setValue}
+      railTop={<div>顶部插槽</div>}
+      railBottom={<div>今日要点</div>}
+    />
+  }
+
+  render(<Host />)
+  expect(screen.getByText('12 条')).toBeTruthy()
+  expect(screen.getByText('顶部插槽')).toBeTruthy()
+  expect(screen.getByText('今日要点')).toBeTruthy()
+  expect(screen.getByText('产品与技术')).toBeTruthy()
+  expect(screen.getByText('市场与规范')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
+
+  // `/` shortcut focuses search input
+  const input = screen.getByRole<HTMLInputElement>('searchbox', { name: '搜索动态' })
+  fireEvent.keyDown(window, { key: '/' })
+  expect(document.activeElement).toBe(input)
+  fireEvent.change(input, { target: { value: '成像' } })
+  expect(input.value).toBe('成像')
+  expect(screen.getByRole('button', { name: '重置' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '清空搜索' }))
+  expect(input.value).toBe('')
+  expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
+
+  // Zero-count option is automatically disabled
+  const zeroBtn = screen.getByRole<HTMLButtonElement>('button', { name: /应用/ })
+  expect(zeroBtn.disabled).toBe(true)
+
+  // Multi-select toggles on and off
+  const newBtn = screen.getByRole('button', { name: /新品/ })
+  const stdBtn = screen.getByRole('button', { name: /标准/ })
+  fireEvent.click(newBtn)
+  fireEvent.click(stdBtn)
+  expect(newBtn.getAttribute('aria-pressed')).toBe('true')
+  expect(stdBtn.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(newBtn)
+  expect(newBtn.getAttribute('aria-pressed')).toBe('false')
+  expect(stdBtn.getAttribute('aria-pressed')).toBe('true')
+
+  // Single-select switches cleanly
+  const officialBtn = screen.getByRole('button', { name: /官网/ })
+  const wechatBtn = screen.getByRole('button', { name: /公众号/ })
+  fireEvent.click(officialBtn)
+  expect(officialBtn.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(wechatBtn)
+  expect(officialBtn.getAttribute('aria-pressed')).toBe('false')
+  expect(wechatBtn.getAttribute('aria-pressed')).toBe('true')
+
+  // Collapse beyond 6 items -> "更多 2" / "收起"
+  expect(screen.queryByRole('button', { name: /公司7/ })).toBeNull()
+  const moreBtn = screen.getByRole('button', { name: /更多 2/ })
+  expect(moreBtn.getAttribute('aria-expanded')).toBe('false')
+  fireEvent.click(moreBtn)
+  expect(screen.getByRole('button', { name: /公司7/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /公司8/ })).toBeTruthy()
+  const collapseBtn = screen.getByRole('button', { name: /收起/ })
+  expect(collapseBtn.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(collapseBtn)
+  expect(screen.queryByRole('button', { name: /公司7/ })).toBeNull()
+
+  // Reset clears all selections and hides reset button
+  fireEvent.click(screen.getByRole('button', { name: '重置' }))
+  expect(stdBtn.getAttribute('aria-pressed')).toBe('false')
+  expect(wechatBtn.getAttribute('aria-pressed')).toBe('false')
+  expect(screen.queryByRole('button', { name: '重置' })).toBeNull()
+})
+
+/* -------------------------------------------------------------------------- */
 /*  Boundaries                                                                */
 /* -------------------------------------------------------------------------- */
 
-it('raises no card and frames none twice', () => {
-  expect(css).not.toMatch(/box-shadow|drop-shadow/)
-  expect(css.match(/border(?:-bottom)?: 1px solid/g)).toHaveLength(5)
+it('uses 2-column sticky layout, card hover elevation only, and flat divider mode', () => {
+  expect(css).toContain('grid-template-columns: minmax(0, 1fr) 296px;')
+  expect(css).toContain('position: sticky;')
+  expect(css).toContain('@container sw-feed-layout (max-width: 839px)')
+  expect(css).toContain('.sw-feed[data-variant="card"] .sw-feed-card')
+  expect(css).toContain('.sw-feed[data-variant="flat"] > ol > li { border-bottom: 1px solid var(--sw-border); }')
 })

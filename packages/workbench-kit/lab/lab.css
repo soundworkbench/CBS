@@ -34,6 +34,8 @@
   --sw-danger: hsl(354 90% 75%);
   --sw-backdrop: hsl(0 0% 0% / .54);
   --sw-raised: hsl(240 5% 16%);
+  --sw-hover: color-mix(in srgb, var(--sw-text) 7%, var(--sw-surface));
+  --sw-accent-soft: color-mix(in srgb, var(--sw-accent) 14%, var(--sw-surface));
 }
 
 :root {
@@ -74,4 +76,40 @@ body {
 @media (max-width: 639px) {
   :root { --sw-page-pad-x: 12px; }
   .lab-preferences { margin-inline-start: 0; }
+}
+
+.lab-feed-digest {
+  padding: 14px 16px;
+  border: 1px solid var(--sw-border);
+  border-radius: 12px;
+  background: var(--sw-surface);
+  font-size: 12.5px;
+  line-height: 19px;
+}
+.lab-feed-digest h3 {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.lab-feed-digest p {
+  margin: 0 0 8px;
+  color: var(--sw-muted-text);
+}
+.lab-feed-digest ul {
+  margin: 0;
+  padding-inline-start: 16px;
+  display: grid;
+  gap: 4px;
+  color: var(--sw-text);
+}
+.lab-feed-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+}
+.lab-feed-empty p {
+  margin: 0;
+  color: var(--sw-muted-text);
 }
