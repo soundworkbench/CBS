@@ -37,6 +37,7 @@ export interface Lead extends SalesRecordScope {
   requirementSummary: string | null;
   recommendedSolution: string | null;
   firstCallAdvice: string | null;
+  accountId: string | null;
 }
 
 const COLUMNS = {
@@ -48,9 +49,10 @@ const COLUMNS = {
   registryStatus: 'registry_status', score: 'score', grade: 'grade', factors: 'score_factors', dealId: 'deal_id',
   version: 'version', statusChangedAt: 'status_changed_at', createdAt: 'created_at', updatedAt: 'updated_at',
   requirementSummary: 'requirement_summary', recommendedSolution: 'recommended_solution', firstCallAdvice: 'first_call_advice',
+  accountId: 'account_id',
 } satisfies Record<Exclude<keyof Lead, 'id'>, string>;
 const DATES = ['nextFollowAt', 'statusChangedAt', 'createdAt', 'updatedAt'];
-const IDS = ['ownerId', 'leaderId', 'createdBy'];
+const IDS = ['ownerId', 'leaderId', 'createdBy', 'accountId'];
 const JSONS = ['needsConfirmation', 'factors'];
 
 export type NewLead = Omit<Lead, 'id'>;

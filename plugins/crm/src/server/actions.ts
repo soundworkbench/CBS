@@ -4,11 +4,12 @@ import { activeRoleScope } from '../../../workbench-shell/src/server/roles';
 import { isCrmRole } from '../shared/roles';
 import { CrmDenied, previewAs, type ActorReader, type CrmActor } from './access';
 import { LeadError } from './lead-input';
+import type { AccountService } from './account-service';
 import type { LeadService } from './lead-service';
-import { CRM_COLLECTIONS, LEAD_COLLECTIONS } from './schema';
+import { ACCOUNT_COLLECTIONS, CRM_COLLECTIONS, LEAD_COLLECTIONS } from './schema';
 
 export const RESOURCE = 'crmWorkbench';
-const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS].map(table => table.name));
+const privateTables = new Set([...CRM_COLLECTIONS, ...LEAD_COLLECTIONS, ...ACCOUNT_COLLECTIONS].map(table => table.name));
 
 export const guardResources: Handler = async (ctx, next) => {
   const resource = ctx.action?.resourceName ?? '';
@@ -67,24 +68,40 @@ const READS = ['leadGet', 'leadList', 'leadAnalytics', 'stageBoard'] as const;
 const WRITES = ['suggestLead', 'createLead', 'updateLead', 'asrExtract', 'multimodalCapture', 'callbackMerge',
   'registryVerify', 'dedupCheck', 'scoreLead', 'routeLead', 'marketConfirm', 'leaderReassign', 'advanceStage', 'convertToDeal'] as const;
 
+const ACCOUNT_READS = ['listAccounts', 'getAccount', 'accountTree', 'listContacts'] as const;
+// The duplicate check carries a phone number and the reveal writes an audit entry, so neither is a GET.
+const ACCOUNT_WRITES = ['checkAccountDedup', 'createAccount', 'updateAccount', 'createContact', 'updateContact',
+  'revealContact', 'setCollaborator', 'removeCollaborator', 'linkPartner', 'previewMergeAccounts', 'mergeAccounts',
+  'batchTransferAccounts', 'exportAccounts'] as const;
+
+const queryOf = (ctx: ActionContext) => {
+  const { previewUserId: _preview, ...input } = ctx.query ?? {};
+  return input;
+};
+const bodyOf = (ctx: ActionContext) => {
+  const { params } = (ctx.action ?? {}) as { params?: { values?: unknown } };
+  return params?.values ?? (ctx.request as { body?: unknown }).body;
+};
+
 export function leadActions(read: ActorReader, service: LeadService): Record<string, Handler> {
-  const query = (ctx: ActionContext) => {
-    const { previewUserId: _preview, ...input } = ctx.query ?? {};
-    return input;
-  };
-  const body = (ctx: ActionContext) => {
-    const { params } = (ctx.action ?? {}) as { params?: { values?: unknown } };
-    return params?.values ?? (ctx.request as { body?: unknown }).body;
-  };
   return {
     leadMetadata: action('GET', async ctx => {
-      if (Object.keys(query(ctx)).length) throw new LeadError(400, 'INVALID_QUERY');
+      if (Object.keys(queryOf(ctx)).length) throw new LeadError(400, 'INVALID_QUERY');
       return service.metadata(await currentActor(ctx, read));
     }),
     ...Object.fromEntries(READS.map(name => [name, action('GET', async ctx =>
-      service[name](await currentActor(ctx, read), query(ctx)))])),
+      service[name](await currentActor(ctx, read), queryOf(ctx)))])),
     ...Object.fromEntries(WRITES.map(name => [name, action('POST', async ctx =>
-      service[name](await currentActor(ctx, read), body(ctx)))])),
+      service[name](await currentActor(ctx, read), bodyOf(ctx)))])),
+  };
+}
+
+export function accountActions(read: ActorReader, service: AccountService): Record<string, Handler> {
+  return {
+    ...Object.fromEntries(ACCOUNT_READS.map(name => [name, action('GET', async ctx =>
+      service[name](await currentActor(ctx, read), queryOf(ctx)))])),
+    ...Object.fromEntries(ACCOUNT_WRITES.map(name => [name, action('POST', async ctx =>
+      service[name](await currentActor(ctx, read), bodyOf(ctx)))])),
   };
 }
 

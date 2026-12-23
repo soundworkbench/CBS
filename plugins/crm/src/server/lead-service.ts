@@ -43,6 +43,8 @@ export interface LeadDependencies {
   now?: () => Date;
   registryLookup?: (company: string, region: string) => Promise<RegistryRecord | null>;
   createDeal?: (lead: Lead, context: { transaction: Tx; idempotencyKey: string }) => Promise<{ dealId: string }>;
+  // Binds the customer inside the conversion transaction. Any failure rolls the conversion back.
+  bindAccount?: (actor: CrmActor, lead: Lead, accountId: string | null, tx: Tx) => Promise<string>;
   customerOwner?: (company: string, territory: Territory) => Promise<string | null>;
   dedupSources?: Partial<Record<'accounts' | 'pool' | 'upstream', DedupLookup>>;
   // Optional. Plain rules answer whenever it is absent, late or failing.
@@ -186,7 +188,7 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         const values: NewLead = {
           ...draft, ...recordFor(owner, territory), leadCode: 'LD-' + randomBytes(8).toString('hex').toUpperCase(),
           leaderId: null, createdBy: actor.id, status: 'pending_triage', registryStatus: 'unverified',
-          score: scored.score, grade: scored.grade, factors: scored.factors, dealId: null, version: 1,
+          score: scored.score, grade: scored.grade, factors: scored.factors, dealId: null, accountId: null, version: 1,
           statusChangedAt: at, createdAt: at, updatedAt: at,
         };
         const lead = await store.insertLead(values, tx);
@@ -617,8 +619,9 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
     },
 
     async convertToDeal(actor: CrmActor, raw: unknown) {
-      const input = strictInput(raw, ['leadId', 'eventKey', 'version']);
+      const input = strictInput(raw, ['leadId', 'eventKey', 'version', 'accountId']);
       const version = versionOf(input);
+      const requested = optionalId(input, 'accountId');
       const cmd = command(input, 'convert', within(STAGE_ROLES));
       requireWritable(actor);
       return store.transact(async tx => {
@@ -632,14 +635,16 @@ export function createLeadService(db: Database, read: ActorReader, deps: LeadDep
         }
         requireState(lead, version, ['following', 'qualified']);
         if (!deps.createDeal) throw new LeadError(503, 'DEAL_NOT_READY');
-        const { dealId } = await deps.createDeal(lead, { transaction: tx, idempotencyKey: lead.leadCode });
+        if (requested && !deps.bindAccount) throw new LeadError(503, 'ACCOUNT_NOT_READY');
+        const accountId = deps.bindAccount ? await deps.bindAccount(actor, lead, requested, tx) : lead.accountId;
+        const { dealId } = await deps.createDeal({ ...lead, accountId }, { transaction: tx, idempotencyKey: lead.leadCode });
         if (typeof dealId !== 'string' || !dealId) throw new LeadError(503, 'DEAL_NOT_READY');
         const now = clock();
         await store.insertEvent({
           leadId: lead.id, eventKey: cmd.eventKey, kind: 'convert', actorId: actor.id, recordingId: null,
-          requestHash: cmd.hash, payload: { dealId, from: lead.status }, createdAt: now.toISOString(),
+          requestHash: cmd.hash, payload: { dealId, accountId, from: lead.status }, createdAt: now.toISOString(),
         }, tx);
-        const updated = await store.updateLead(lead, { status: 'converted', dealId }, now, tx);
+        const updated = await store.updateLead(lead, { status: 'converted', dealId, accountId }, now, tx);
         return { replayed: false, dealId, lead: publicLead(updated, true) };
       });
     },
