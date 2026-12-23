@@ -711,4 +711,82 @@ describe('CRM Phase 1 Batch 2 · 1A Leads Backend & Security Rules', () => {
       await expect(guardResources(ctx, vi.fn())).rejects.toMatchObject({ status: 403, code: 'CRM_ACCESS_DENIED' });
     }
   });
+
+  it('rejects cross-region/cross-product-line owner reassignment on callbackMerge and isolates personal view by region', async () => {
+    let clock = new Date('2026-12-21T02:00:00.000Z');
+    const service = makeService({ now: () => clock });
+    const phone = synthPhone(901);
+
+    // East alpha lead created within 24h window.
+    const { lead: eastLead } = await service.createLead(org.actors.eastSalesA1, {
+      companyName: '东区隔离客户',
+      phoneRaw: phone,
+      regionCode: 'east',
+      productLine: 'alpha',
+    });
+
+    clock = new Date('2026-12-21T06:00:00.000Z');
+
+    // Admin submits request claiming west/alpha + west sales 21 targeting the locked east/alpha lead by leadId -> 403 TARGET_REGION_MISMATCH!
+    await expect(
+      service.callbackMerge(org.actors.admin, {
+        leadId: eastLead.id,
+        eventKey: 'cb-admin-cross-region-id',
+        transcript: '管理员误提交西区销售',
+        regionCode: 'west',
+        productLine: 'alpha',
+        ownerId: '21',
+      }),
+    ).rejects.toMatchObject({ status: 403, code: 'TARGET_REGION_MISMATCH' });
+
+    // Same attack via phoneNormalized 24h match without leadId -> 403 TARGET_REGION_MISMATCH!
+    await expect(
+      service.callbackMerge(org.actors.admin, {
+        eventKey: 'cb-admin-cross-region-phone',
+        transcript: '管理员按手机号合并并误提交西区销售',
+        phoneRaw: phone,
+        regionCode: 'west',
+        productLine: 'alpha',
+        ownerId: '21',
+      }),
+    ).rejects.toMatchObject({ status: 403, code: 'TARGET_REGION_MISMATCH' });
+
+    // Admin submitting east/alpha + east sales 11 targeting an east/beta lead -> 403 TARGET_PRODUCT_LINE_LOCKED!
+    const { lead: eastBetaLead } = await service.createLead(org.actors.admin, {
+      companyName: '东区Beta客户',
+      phoneRaw: synthPhone(902),
+      regionCode: 'east',
+      productLine: 'beta',
+    });
+    await expect(
+      service.callbackMerge(org.actors.admin, {
+        leadId: eastBetaLead.id,
+        eventKey: 'cb-admin-cross-pl',
+        transcript: '管理员误提交无Beta权限销售',
+        regionCode: 'east',
+        productLine: 'alpha',
+        ownerId: '11',
+      }),
+    ).rejects.toMatchObject({ status: 403, code: 'TARGET_PRODUCT_LINE_LOCKED' });
+
+    // Confirm eastLead was never mutated (still owned by 11 in east/sales/A).
+    const rows = await org.sql.query<{ owner_id: string; department: string; team: string; region_code: string }>(
+      'SELECT owner_id, department, team, region_code FROM crm_leads WHERE id = $1::bigint',
+      [eastLead.id],
+    );
+    expect(String(rows[0].owner_id)).toBe('11');
+    expect(rows[0].region_code).toBe('east');
+    expect(rows[0].team).toBe('A');
+
+    // Defense-in-depth: even if DB had a corrupted cross-region owner_id, personal view and sales management view still block west sales from reading east lead.
+    await org.sql.query('UPDATE crm_leads SET owner_id = 21 WHERE id = $1::bigint', [eastLead.id]);
+    const westPersonal = await service.listLeads(org.actors.westSalesW1, { view: 'personal' });
+    expect(westPersonal.items).toHaveLength(0);
+    const westMgmt = await service.listLeads(org.actors.westSalesW1, { view: 'management' });
+    expect(westMgmt.items).toHaveLength(0);
+    const westDrill = await service.analyticsDrilldown(org.actors.westSalesW1, { view: 'personal' });
+    expect(westDrill.summary.total).toBe(0);
+    const westBoard = await service.stageBoard(org.actors.westSalesW1, { view: 'personal' });
+    expect(westBoard.total).toBe(0);
+  });
 });

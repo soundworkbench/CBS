@@ -649,16 +649,11 @@ export function createLeadService(deps: LeadServiceDeps) {
 
     const hasExplicitOwner =
       input.ownerId !== undefined && input.ownerId !== null && String(input.ownerId).trim() !== '';
-    let verifiedReassignTarget: Awaited<ReturnType<typeof resolveVerifiedTargetOwner>> | null = null;
     if (hasExplicitOwner) {
       const canReassign = actor.roles.some(
         role => role === 'crm_admin' || role === 'crm_mgmt' || role === 'crm_dept_head' || role === 'crm_team_lead',
       );
       if (!canReassign) throw new CrmDenied('CALLBACK_REASSIGN_FORBIDDEN');
-      verifiedReassignTarget = await resolveVerifiedTargetOwner(db, actor, input.ownerId, {
-        region,
-        productLine,
-      });
     }
 
     const phoneNormalized = normalizePhone(input.phoneRaw);
@@ -694,6 +689,15 @@ export function createLeadService(deps: LeadServiceDeps) {
       }
 
       if (existingLead) {
+        // Re-validate reassignment target strictly against the locked lead's actual region & product line.
+        let verifiedReassignTarget: Awaited<ReturnType<typeof resolveVerifiedTargetOwner>> | null = null;
+        if (hasExplicitOwner) {
+          verifiedReassignTarget = await resolveVerifiedTargetOwner(db, actor, input.ownerId, {
+            region: existingLead.regionCode,
+            productLine: existingLead.productLine,
+          });
+        }
+
         const existingEvent = await findIdempotentEventForLead(tx, eventKey, existingLead.id);
         if (existingEvent) {
           return { lead: existingLead, merged: true, idempotent: true, event: existingEvent };
@@ -786,7 +790,7 @@ export function createLeadService(deps: LeadServiceDeps) {
           nextFollowAt: input.nextFollowAt,
           regionCode: region,
           productLine,
-          ownerId: verifiedReassignTarget?.id,
+          ownerId: hasExplicitOwner ? input.ownerId : undefined,
           eventKey,
           recordingId: input.recordingId?.trim() || null,
         },

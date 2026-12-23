@@ -179,9 +179,17 @@ export function buildLeadScopeWhere(
   const plParam = `$${idx++}`;
   const clauses: string[] = [`product_line = ANY(${plParam}::text[])`];
 
+  const crossRegion = actor.roles.some(
+    role => role === 'crm_admin' || role === 'crm_mgmt' || role === 'crm_product_lead',
+  );
+
   if (options?.view === 'personal') {
     params.push(actor.id);
     clauses.push(`owner_id = $${idx++}::bigint`);
+    if (!crossRegion) {
+      params.push(actor.region);
+      clauses.push(`region_code = $${idx++}`);
+    }
     return { sql: clauses.join(' AND '), params, nextIndex: idx };
   }
 
@@ -213,8 +221,10 @@ export function buildLeadScopeWhere(
         break;
       }
       default: {
-        params.push(actor.id);
-        rolePredicates.push(`owner_id = $${idx++}::bigint`);
+        params.push(actor.id, actor.region);
+        const ownerP = `$${idx++}`;
+        const regionP = `$${idx++}`;
+        rolePredicates.push(`(owner_id = ${ownerP}::bigint AND region_code = ${regionP})`);
         break;
       }
     }
