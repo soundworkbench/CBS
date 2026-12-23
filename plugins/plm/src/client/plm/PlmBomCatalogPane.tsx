@@ -108,6 +108,8 @@ export interface PlmBomCatalogPaneProps {
   bomSelection: ClientPlmBomSelection;
   activeDraftBomId?: number | null;
   isDraftMode?: boolean;
+  /** Automatically collapses the sidebar to yield width when 3D split view is open. */
+  split3dOpen?: boolean;
   onSelectBom: (selection: ClientPlmBomSelection) => void;
   onSelectDraft: (item?: PlmBomCatalogItem) => void;
 }
@@ -117,10 +119,15 @@ export function PlmBomCatalogPane({
   bomSelection,
   activeDraftBomId = null,
   isDraftMode = false,
+  split3dOpen = false,
   onSelectBom,
   onSelectDraft,
 }: PlmBomCatalogPaneProps) {
-  const [collapsed, setCollapsed] = useState<boolean>(readIsNarrowViewport);
+  const [collapsed, setCollapsed] = useState<boolean>(
+    () => split3dOpen || readIsNarrowViewport(),
+  );
+  const prevSplit3dRef = useRef<boolean>(split3dOpen);
+  const preSplitCollapsedRef = useRef<boolean | null>(null);
   const [activeGroupKey, setActiveGroupKey] = useState<string>(
     isDraftMode ? 'shortcut:drafts' : 'all',
   );
@@ -134,6 +141,19 @@ export function PlmBomCatalogPane({
   const [error, setError] = useState<string | null>(null);
 
   const reqSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (split3dOpen && !prevSplit3dRef.current) {
+      preSplitCollapsedRef.current = collapsed;
+      setCollapsed(true);
+    } else if (!split3dOpen && prevSplit3dRef.current) {
+      if (preSplitCollapsedRef.current === false && !readIsNarrowViewport()) {
+        setCollapsed(false);
+      }
+      preSplitCollapsedRef.current = null;
+    }
+    prevSplit3dRef.current = split3dOpen;
+  }, [split3dOpen, collapsed]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
