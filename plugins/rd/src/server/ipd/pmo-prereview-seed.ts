@@ -244,6 +244,10 @@ export const seedPmoPreReviewData = seedIpdTemplatesAndPreReview;
 export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEFAULT_IPD_TEMPLATE_KEY): IpdTemplate {
   const templateKey = String(plain.template_key ?? fallbackKey);
   const defaults = BUILTIN_IPD_TEMPLATES.find(t => t.templateKey === templateKey) ?? DEFAULT_IPD_PDP_TEMPLATE;
+  // Seed rows store a bare list. Managed rows also carry the threshold and edit revision.
+  const rules = plain.guardrails_json as IpdTemplate['guardrails'] | Pick<IpdTemplate,
+    'guardrails' | 'maxRegularFailBeforeBlock' | 'lockVersion'> | null;
+  const managed = rules && !Array.isArray(rules) ? rules : undefined;
   return {
     templateKey,
     name: String(plain.name ?? defaults.name),
@@ -251,7 +255,7 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
     version: String(plain.version ?? defaults.version),
     isActive: plain.is_active !== false,
     // Existing installations retain the original six-entry seed after an upgrade.
-    phases: templateKey === DEFAULT_IPD_TEMPLATE_KEY
+    phases: !managed && templateKey === DEFAULT_IPD_TEMPLATE_KEY
       ? [...IPD_STANDARD_PHASES]
       : (plain.phases_json as IpdTemplate['phases']) ?? [...defaults.phases],
     lanes: (plain.lanes_json as IpdTemplate['lanes']) ?? [...IPD_STANDARD_LANES],
@@ -261,7 +265,8 @@ export function mapTemplateRow(plain: Record<string, unknown>, fallbackKey = DEF
       [...defaults.deliverables],
     criteria:
       (plain.criteria_schema_json as IpdTemplate['criteria']) ?? [...defaults.criteria],
-    guardrails: (plain.guardrails_json as IpdTemplate['guardrails']) ?? [...defaults.guardrails],
+    guardrails: (Array.isArray(rules) ? rules : managed?.guardrails) ?? [...defaults.guardrails],
+    ...(managed && { maxRegularFailBeforeBlock: managed.maxRegularFailBeforeBlock, lockVersion: managed.lockVersion }),
   };
 }
 

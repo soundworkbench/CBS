@@ -1,6 +1,8 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import { requireAccessAdminActor, resolveTrustedAccessActor } from '../access-control/auth-resolver';
+import { PMO_MANAGEABLE_CONFIG_MODULES } from '../../shared/adminConfig';
+import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../ipd/template-admin-service';
+import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError, isUniqueConstraintError } from '../access-control/errors';
 import { getRequestBody, sendError } from '../auth-helpers';
 import { IPD_WAVE2A_READ_ALLOWED_ROLES } from '../ipd-ops/actions';
@@ -8,9 +10,18 @@ import { sendJson, type ResourcerActionHandler } from '../plugin-action-helpers'
 import { runtimeSettings } from './runtime';
 import { adminData, changeConfig } from './service';
 
-export const configActions = ['adminConfigRuntime', 'adminConfigList', 'adminConfigChange'] as const;
+export const configActions = ['adminConfigRuntime', 'adminConfigList', 'adminConfigChange',
+  'ipdTemplateAdminList', 'ipdTemplateAdminSave'] as const;
 
 export function createConfigActions(db: Database) {
+  async function manager(ctx: ActionContext) {
+    const actor = await resolveTrustedAccessActor(ctx, db);
+    const admin = actor.effectiveRoles.some(role => ['rd_builder', 'admin', 'root'].includes(role));
+    if (!actor.rolesVerifiedFromDb || (!admin && !actor.effectiveRoles.includes('rd_pmo'))) {
+      throw new AccessControlError('FORBIDDEN', 403, '无配置管理权限');
+    }
+    return { userId: actor.userId, admin };
+  }
   function handle(run: (ctx: ActionContext) => Promise<unknown>): ResourcerActionHandler {
     return async (ctx, next) => {
       try {
@@ -32,13 +43,26 @@ export function createConfigActions(db: Database) {
       return runtimeSettings(db);
     }),
     adminConfigList: handle(async ctx => {
-      await requireAccessAdminActor(ctx, db, '查看配置中心');
-      return adminData(db);
+      const actor = await manager(ctx);
+      return adminData(db, actor.admin ? undefined : PMO_MANAGEABLE_CONFIG_MODULES);
     }),
     adminConfigChange: handle(async ctx => {
-      const actor = await requireAccessAdminActor(ctx, db, '修改工作台配置');
+      const actor = await manager(ctx);
+      const body = getRequestBody(ctx);
+      if (!actor.admin && !PMO_MANAGEABLE_CONFIG_MODULES.some(key => key === body.module)) {
+        throw new AccessControlError('FORBIDDEN', 403, '无权修改此模块');
+      }
       if (ctx.request.method !== 'POST') throw new AccessControlError('METHOD', 405, '请使用 POST');
-      return changeConfig(db, getRequestBody(ctx), actor.userId);
+      return changeConfig(db, body, actor.userId);
+    }),
+    ipdTemplateAdminList: handle(async ctx => {
+      await manager(ctx);
+      return listIpdTemplatesAdmin(db);
+    }),
+    ipdTemplateAdminSave: handle(async ctx => {
+      const actor = await manager(ctx);
+      if (ctx.request.method !== 'POST') throw new AccessControlError('METHOD', 405, '请使用 POST');
+      return saveIpdTemplateAdmin(db, getRequestBody(ctx), actor.userId);
     }),
   };
 }

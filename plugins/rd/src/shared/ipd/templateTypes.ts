@@ -50,6 +50,7 @@ export interface IpdTemplateNode {
   isCritical?: boolean;
   reviewType?: 'DCP' | 'TR' | 'PEER_REVIEW' | 'PRE_REVIEW' | null;
   durationDays?: number;
+  blockThreshold?: number;
   deliverables?: string[];
 }
 
@@ -74,4 +75,6 @@ export interface IpdTemplate {
   deliverables: IpdTemplateDeliverableSpec[];
   criteria: IpdPreReviewCriterionTemplate[];
   guardrails: IpdDevGuardrail[];
+  maxRegularFailBeforeBlock?: number;
+  lockVersion?: number;
 }

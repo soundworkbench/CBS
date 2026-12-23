@@ -5,7 +5,7 @@ import { CONFIG, HISTORY, configCollections, MCP_READONLY_CONFIG_TABLES } from '
 import { GIT_VAULT_COLLECTION_NAMES } from '../src/server/git-vault/collections';
 import { defaults, optionGuard, runtimeSettings } from '../src/server/admin-config/runtime';
 import { adminData, changeConfig, validate } from '../src/server/admin-config/service';
-import { locked, type Ledger } from '../src/shared/adminConfig';
+import { locked, modules, policies, PMO_MANAGEABLE_CONFIG_MODULES, type Policy, type Ledger } from '../src/shared/adminConfig';
 import { IPD_ISSUE_SOURCE_TYPES } from '../src/shared/ipd-ops/types';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (c: unknown) => c }));
@@ -72,6 +72,113 @@ describe('配置中心', () => {
     expect(await runtimeSettings(db)).toEqual(defaults());
     expect(model.findAll).toHaveBeenCalledTimes(1);
   });
+  it('provides complete factory settings and safely completes partial database overrides', async () => {
+    const { db, rows } = fixture();
+    const base = defaults();
+    expect(base.sap_material_types.map(t => t.code)).toEqual(Array.from({ length: 12 }, (_, i) => String(9001 + i)));
+    expect(base.gtm_policy).toMatchObject({
+      appealsLabels: { performance: 'P 核心性能指标 (Performance)' },
+      onePagerMinWords: 300, onePagerMaxWords: 500, lighthouseThreshold: 3,
+    });
+    expect(new Set(base.gtm_policy.readinessChecklistDefaults.map(i => i.domain)).size).toBe(6);
+    expect(base.escalation_policy.compliance_cert).toEqual({ warningDays: 90, overdueDays: 30, escalationDays: 7 });
+    expect(base.ipd_ai_prereview_policy).toMatchObject({
+      autoPrecheckMode: 'regular_pass_only', protectManualChecks: true, vetoAlwaysManual: true,
+      maxRegularFailBeforeBlock: 3, writebackMode: 'summary_and_findings',
+    });
+    expect(base.mcp_role_policy.allowPersonalKeyDirectWrite).toBe(false);
+    for (const module of ['test_type', 'product_line'] as const) {
+      expect(base[module].length).toBeGreaterThan(0);
+      await changeConfig(db, { action: 'save', module, value: base[module], version: 0 }, '7');
+    }
+    rows[CONFIG].push(
+      { module: 'gtm_policy', payload: { appealsLabels: { performance: '性能' } } },
+      { module: 'escalation_policy', payload: { issue: { warningDays: 365 } } },
+      { module: 'sap_material_types', payload: [{ code: '9001', enabled: false }] },
+      { module: 'mcp_role_policy', payload: { toolGroupRoles: { governance_tools: ['guest'] } } },
+      { module: 'ipd_ai_prereview_policy', payload: { autoPrecheckMode: 'include_veto' } },
+    );
+    base.gtm_policy.appealsLabels.performance = '性能';
+    base.escalation_policy.issue.warningDays = 365;
+    base.sap_material_types[0].enabled = false;
+    expect(await runtimeSettings(db)).toEqual(base);
+    expect((await adminData(db)).settings).toEqual(base);
+  });
+
+  it.each(Object.keys(policies) as Policy[])('versions, resets and rolls back %s', async module => {
+    const { db, rows } = fixture();
+    const next = defaults();
+    next.sap_material_types[1].label = '产品组件';
+    next.gtm_policy.lighthouseThreshold = 5;
+    next.escalation_policy.review_node.overdueDays = 2;
+    next.ipd_ai_prereview_policy.writebackMode = 'summary_only';
+    next.mcp_role_policy.toolGroupRoles.read_tools.push('qa_lead');
+    const value = next[module];
+    await changeConfig(db, { module, version: 0, action: 'save', value }, '7');
+    expect((await runtimeSettings(db))[module]).toEqual(value);
+    await changeConfig(db, { module, version: 1, action: 'reset' }, '7');
+    expect((await runtimeSettings(db))[module]).toEqual(defaults()[module]);
+    await changeConfig(db, { module, version: 2, target: 2, action: 'rollback' }, '7');
+    expect((await runtimeSettings(db))[module]).toEqual(value);
+    expect(rows[HISTORY][2]).toMatchObject({ version: 3, actor: '7', module, payload: value });
+  });
+
+  it('rejects unsafe, incomplete or unknown policy fields before persistence', async () => {
+    const { db, rows } = fixture();
+    const base = defaults();
+    async function reject(module: Policy, value: unknown) {
+      await expect(changeConfig(db, { module, version: 0, action: 'save', value }, '7'))
+        .rejects.toMatchObject({ status: 422 });
+    }
+    for (const role of ['guest', 'anonymous', 'rd_viewer']) {
+      for (const group of ['draft_write_tools', 'prereview_write_tools', 'governance_tools']) {
+        const policy = base.mcp_role_policy;
+        await reject('mcp_role_policy', { ...policy, toolGroupRoles: { ...policy.toolGroupRoles, [group]: ['admin', role] } });
+      }
+    }
+    await reject('ipd_ai_prereview_policy', { ...base.ipd_ai_prereview_policy, autoPrecheckMode: 'include_veto' });
+    for (const warningDays of [-1, 0, 366, 1.5, '3']) {
+      await reject('escalation_policy', { ...base.escalation_policy, task: { ...base.escalation_policy.task, warningDays } });
+    }
+    await reject('gtm_policy', { ...base.gtm_policy, onePagerMinWords: 501 });
+    await reject('gtm_policy', { ...base.gtm_policy, unknown: true });
+    await reject('gtm_policy', { lighthouseThreshold: 4 });
+    await reject('sap_material_types', base.sap_material_types.slice(1));
+    base.sap_material_types[0].label = ['sample', 'example.invalid'].join('@');
+    await reject('sap_material_types', base.sap_material_types);
+    expect(rows[CONFIG]).toEqual([]);
+    expect(rows[HISTORY]).toEqual([]);
+  });
+
+  it.each(['rd_builder', 'admin', 'root', 'rd_pmo'])('limits %s to verified configuration scope', async role => {
+    const { db } = fixture(role);
+    const actions = createConfigActions(db);
+    const user = { id: 7, roles: ['root'] };
+    const allowed = role === 'rd_pmo' ? [...PMO_MANAGEABLE_CONFIG_MODULES] : Object.keys(modules);
+    for (const module of Object.keys(modules)) {
+      const body = { module, action: 'save', version: 0, value: defaults()[module as keyof ReturnType<typeof defaults>] };
+      const ctx = makeAccessCtx(db, { user, body });
+      await actions.adminConfigChange(ctx, async () => {});
+      expect(ctx.status, module).toBe(allowed.some(k => k === module) ? 200 : 403);
+    }
+    const list = makeAccessCtx(db, { user });
+    await actions.adminConfigList(list, async () => {});
+    expect(list.status).toBe(200);
+    const { data } = list.body as any;
+    expect(Object.keys(data.settings).sort()).toEqual([...allowed].sort());
+    expect(Object.keys(data.versions).sort()).toEqual([...allowed].sort());
+    expect(data.history.map((row: any) => row.module).sort()).toEqual([...allowed].sort());
+    if (role === 'rd_pmo') {
+      expect(db.sequelize.query).toBeDefined();
+      expect(data.counts).toEqual({});
+      for (const action of ['reset', 'rollback']) {
+        const ctx = makeAccessCtx(db, { user, body: { action, module: 'mcp_role_policy', version: 0 } });
+        await actions.adminConfigChange(ctx, async () => {});
+        expect(ctx.status).toBe(403);
+      }
+    }
+  });
+
   it('locks identifiers and states on every ledger', () => {
     for (const name of Object.keys(locked) as Ledger[]) {
       for (const key of locked[name]) {
