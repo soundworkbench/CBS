@@ -25,7 +25,7 @@ function sensitiveWordSource(rules: SensitiveWordRule[]) {
 const PRIVATE_LABEL_OR_PRICE_TEXT = new RegExp(sensitiveWordSource(privateWordRules), 'iu');
 const IDENTITY_NUMBER = /(?<!\d)\d{17}[\dXx](?!\d)/u;
 const PRIVATE_TEXT = new RegExp([PRIVATE_LABEL_OR_PRICE_TEXT.source, IDENTITY_NUMBER.source].join('|'), 'iu');
-const PHONE = /(?<!\d)(?:\(\d{3,4}\)\s*\d{3,4}[\s.-]?\d{4}|(?:\+|00)[\s.-]*\d{1,3}(?:[\s.-]*(?:\(\d{1,4}\)|\d)){7,14}|0\d{2,3}[\s.-]?(?:\d{7,8}|\d{3,4}[\s.-]\d{4})|\d{3}[ .-]\d{3}[ .-]\d{4}|1[3-9]\d[ .-]\d{4}[ .-]\d{4})(?!\d)/u;
+const PHONE = /(?<!\d)(?:\(\d{3,4}\)\s*\d{3,4}[\s.-]?\d{4}|(?:\+|(?<![A-Za-z0-9])00)[\s.-]*\d{1,3}(?:[\s.-]*(?:\(\d{1,4}\)|\d)){7,14}|(?<![A-Za-z0-9])0\d{2,3}[\s.-]?(?:\d{7,8}|\d{3,4}[\s.-]\d{4})(?![A-Za-z0-9])|\d{3}[ .-]\d{3}[ .-]\d{4}|1[3-9]\d[ .-]\d{4}[ .-]\d{4})(?!\d)/u;
 
 export const ENGINEERING_TEXT_MAX_LENGTH = 160;
 export const ENGINEERING_LABEL_MAX_LENGTH = 100;
