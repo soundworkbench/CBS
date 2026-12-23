@@ -36,6 +36,7 @@ vi.mock('../src/client/plm/plmApi', async (importOriginal) => ({
   fetchPlmRequirements: vi.fn(),
   fetchPlmCerts: vi.fn(),
   fetchPlmParts: vi.fn(),
+  fetchPlmPartDetail: vi.fn(),
   fetchPlmBomCatalogTree: vi.fn(),
   fetchPlmPartsCatalogTree: vi.fn(),
   queryPlmPartsUnified: vi.fn(),
@@ -81,15 +82,23 @@ function bom(id: string): PlmBomResponse {
 
 const closeDrawer = vi.fn();
 function RoutedPlm({ initialNav }: { initialNav?: 'plm' }) {
-  const router = useWorkbenchRouter(initialNav, closeDrawer);
+  const [drawer, setDrawer] = React.useState<{ headerAction?: React.ReactNode } | null>(null);
+  const handleDrawer = React.useCallback((...args: [unknown, boolean?]) => {
+    closeDrawer(...args);
+    setDrawer((args[0] as { headerAction?: React.ReactNode } | null) ?? null);
+  }, []);
+  const router = useWorkbenchRouter(initialNav, handleDrawer);
   const { tab, subTab, productId, partSapCode, partDetailOrigin } = router.plmTarget;
-  return <PlmView initialTab={tab} initialSubTab={subTab} initialProductId={productId}
-    partSapCode={partSapCode} partDetailOrigin={partDetailOrigin} partListScroll={router.partListScroll}
-    onOpenDrawer={closeDrawer}
-    onShowParts={router.handleShowParts}
-    onOpenPartDetail={router.handleOpenPartDetail}
-    onBackFromPartDetail={router.handleBackFromPartDetail}
-    onTabChange={router.handlePlmTabSync} />;
+  return <>
+    <PlmView initialTab={tab} initialSubTab={subTab} initialProductId={productId}
+      partSapCode={partSapCode} partDetailOrigin={partDetailOrigin} partListScroll={router.partListScroll}
+      onOpenDrawer={handleDrawer}
+      onShowParts={router.handleShowParts}
+      onOpenPartDetail={router.handleOpenPartDetail}
+      onBackFromPartDetail={router.handleBackFromPartDetail}
+      onTabChange={router.handlePlmTabSync} />
+    {drawer?.headerAction && <div data-testid="routed-plm-drawer-header">{drawer.headerAction}</div>}
+  </>;
 }
 
 beforeEach(() => {
@@ -106,6 +115,7 @@ beforeEach(() => {
     total: 110, page, pageSize, totalPages: 3, items: [part], sourceStatus: 'postgres',
     facets: { productTypes: [], sapLiveParts: 110, seedParts: 0, totalBomHeaders: 0 },
   }));
+  vi.mocked(api.fetchPlmPartDetail).mockResolvedValue({ part, whereUsed: {} } as unknown as Awaited<ReturnType<typeof api.fetchPlmPartDetail>>);
   vi.mocked(api.fetchPlmBomCatalogTree).mockResolvedValue({
     shortcuts: [
       { id: 'all', key: 'all', label: '全部正式 BOM', keywords: ['9001'], count: 0, hitCount: 0 },
@@ -667,6 +677,10 @@ describe('part detail history', () => {
     const content = document.querySelector<HTMLElement>('main#mainContent')!;
     content.scrollTop = 138;
     fireEvent.click(screen.getByRole('button', { name: part.sap }));
+    const expandDetailBtn = await screen.findByRole('button', { name: '完整详情' });
+    expect(expandDetailBtn.getAttribute('data-sheet-expand-detail')).toBe('true');
+    expect(window.location.hash).toBe('#plm/parts');
+    fireEvent.click(expandDetailBtn);
     expect(await screen.findByRole('heading', { name: part.name })).toBeTruthy();
     expect(window.location.hash).toBe('#plm/parts/SAP-QA');
     fireEvent.click(screen.getByRole('button', { name: '返回物料台账' }));
