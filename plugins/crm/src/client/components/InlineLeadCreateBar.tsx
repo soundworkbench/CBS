@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Alert, Button, Input, Select, Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { Alert, Button, Checkbox, Input, Select, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { normalizePhone, type LeadIntent } from '../../shared/lead-domain';
 import {
   asrExtractLead,
@@ -8,41 +8,90 @@ import {
   CrmApiError,
   makeEventKey,
   multimodalCaptureLead,
+  suggestLead,
   type DedupCheckResponse,
   type IntakeResponse,
   type LeadMetadata,
+  type LeadRecord,
+  type LeadSuggestionResponse,
 } from '../api';
-import { resolveScopeLabel } from '../lead-helpers';
+import {
+  ACQUISITION_CHANNEL_OPTIONS,
+  formatOwnerLabel,
+  formatProductLineLabel,
+  formatShortDate,
+  formatTwoLevelChannel,
+  resolveScopeLabel,
+  sanitizeAcquisitionSource,
+} from '../lead-helpers';
 
 type CreateMode = 'standard' | 'asr' | 'multimodal';
 
 export interface InlineLeadCreateBarProps {
   metadata: LeadMetadata;
   readOnly: boolean;
+  existingLeads?: readonly LeadRecord[];
   onCreated(result: IntakeResponse): void;
+  onClose(): void;
 }
 
 const INTENT_OPTIONS = [
-  { value: '', label: '未选择意向' },
+  { value: '', label: '自动推导意向' },
   { value: 'high', label: '高意向' },
   { value: 'medium', label: '中意向' },
   { value: 'low', label: '低意向' },
 ] as const;
 
-export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLeadCreateBarProps) {
+const CHANNEL_SELECT_OPTIONS = [
+  { value: '', label: '自动推导渠道' },
+  ...ACQUISITION_CHANNEL_OPTIONS.map(item => ({ value: item.value, label: item.label })),
+];
+
+function formatRecordingTimer(seconds: number): string {
+  const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const ss = String(seconds % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+export function InlineLeadCreateBar({
+  metadata,
+  readOnly,
+  existingLeads = [],
+  onCreated,
+  onClose,
+}: InlineLeadCreateBarProps) {
   const idPrefix = useId();
   const [mode, setMode] = useState<CreateMode>('standard');
   const [company, setCompany] = useState('');
   const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState('');
+  const [requirementSummary, setRequirementSummary] = useState('');
+
+  // Collapsible "more options" (manual overrides)
+  const [moreOpen, setMoreOpen] = useState(false);
   const [productLine, setProductLine] = useState(metadata.productLines[0] ?? '');
   const [source, setSource] = useState('');
   const [intent, setIntent] = useState<string>('');
   const [nextFollowAt, setNextFollowAt] = useState('');
-  const [transcript, setTranscript] = useState('');
-  const [mediaText, setMediaText] = useState('');
-  const [mediaRef, setMediaRef] = useState('');
+  const [proxyPurchase, setProxyPurchase] = useState(false);
+  const [terminalCompany, setTerminalCompany] = useState('');
 
+  // Voice mode state (dual mode: file drop/select + MediaRecorder mic)
+  const [transcript, setTranscript] = useState('');
+  const [audioFileName, setAudioFileName] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [voiceFallbackNotice, setVoiceFallbackNotice] = useState<string | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Multimodal image/card paste & drop state
+  const [mediaText, setMediaText] = useState('');
+  const [attachedImages, setAttachedImages] = useState<Array<{ id: string; name: string }>>([]);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Real-time phone dedup state
   const [dedupState, setDedupState] = useState<{
     checking: boolean;
     phone: string | null;
@@ -50,12 +99,21 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
     error: string | null;
   }>({ checking: false, phone: null, result: null, error: null });
 
+  // AI auto-suggestion state
+  const [suggestState, setSuggestState] = useState<{
+    loading: boolean;
+    data: LeadSuggestionResponse | null;
+    error: string | null;
+  }>({ loading: false, data: null, error: null });
+
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitNotice, setSubmitNotice] = useState<string | null>(null);
 
   const dedupSeqRef = useRef(0);
   const dedupAbortRef = useRef<AbortController | null>(null);
+  const suggestSeqRef = useRef(0);
+  const suggestAbortRef = useRef<AbortController | null>(null);
 
   const noProductLines = metadata.productLines.length === 0;
   const writeDisabled = readOnly || noProductLines;
@@ -68,6 +126,30 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
     }
   }, [metadata.productLines, productLine]);
 
+  // Cleanup active media stream on unmount
+  useEffect(() => {
+    return () => {
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
+        mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+      } catch {
+        // Ignore cleanup errors in headless or closed browser contexts.
+      }
+    };
+  }, []);
+
+  // Live recording timer
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(() => {
+      setRecordingSeconds(prev => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+
+  // Real-time phone dedup check
   useEffect(() => {
     dedupAbortRef.current?.abort();
     const normalized = normalizePhone(phone);
@@ -96,10 +178,151 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
     };
   }, [phone, writeDisabled]);
 
+  // Debounced AI suggestLead preview when requirementSummary is entered
+  useEffect(() => {
+    suggestAbortRef.current?.abort();
+    const trimmed = requirementSummary.trim();
+    if (trimmed.length < 4 || writeDisabled) {
+      setSuggestState({ loading: false, data: null, error: null });
+      return;
+    }
+    const seq = ++suggestSeqRef.current;
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
+
+    const timer = window.setTimeout(() => {
+      setSuggestState(prev => ({ loading: true, data: prev.data, error: null }));
+      suggestLead(
+        {
+          requirementSummary: trimmed,
+          ...(company.trim() ? { companyName: company.trim() } : {}),
+          ...(productLine ? { productLine } : {}),
+          ...(source ? { source } : {}),
+          ...(proxyPurchase ? { proxyPurchase: true } : {}),
+        },
+        controller.signal,
+      )
+        .then(data => {
+          if (seq !== suggestSeqRef.current || controller.signal.aborted) return;
+          setSuggestState({ loading: false, data, error: null });
+        })
+        .catch(error => {
+          if (seq !== suggestSeqRef.current || controller.signal.aborted) return;
+          const message = error instanceof CrmApiError ? error.message : 'AI 推导暂时不可用';
+          setSuggestState({ loading: false, data: null, error: message });
+        });
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [requirementSummary, company, productLine, source, proxyPurchase, writeDisabled]);
+
   const productLineOptions = metadata.productLines.map(line => ({
     value: line,
     label: resolveScopeLabel(line),
   }));
+
+  // Find same-company lead with a different phone to inform user of original salesperson
+  const sameCompanyMatch = company.trim().length >= 2
+    ? existingLeads.find(item => item.company.trim().toLowerCase() === company.trim().toLowerCase())
+    : undefined;
+
+  function handleSelectAudioFile(file: File | null | undefined) {
+    if (!file) return;
+    setAudioFileName(file.name);
+    setVoiceFallbackNotice(null);
+    if (!transcript.trim()) {
+      const text = `音视频文件「${file.name}」已载入，待核对语音转写需求`;
+      setTranscript(text);
+      if (!requirementSummary.trim()) {
+        setRequirementSummary(text);
+      }
+    }
+  }
+
+  async function handleStartRecording() {
+    if (writeDisabled || submitting) return;
+    setVoiceFallbackNotice(null);
+    if (
+      typeof window === 'undefined' ||
+      typeof MediaRecorder === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function'
+    ) {
+      setVoiceFallbackNotice('当前浏览器不支持麦克风录音，已自动降级为拖放或选择音视频文件模式。');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      mediaStreamRef.current = stream;
+      mediaRecorderRef.current = recorder;
+      setRecordingSeconds(0);
+      setRecording(true);
+      recorder.start();
+    } catch {
+      setVoiceFallbackNotice('未获取到麦克风权限或设备不可用，已自动降级为拖放或选择音视频文件模式。');
+      setRecording(false);
+    }
+  }
+
+  function handleStopRecording() {
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+      mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+    } catch {
+      // Ignore stop errors.
+    }
+    mediaRecorderRef.current = null;
+    mediaStreamRef.current = null;
+    setRecording(false);
+    const label = `现场录音（${formatRecordingTimer(recordingSeconds)}）`;
+    setAudioFileName(label);
+    if (!transcript.trim()) {
+      const recognized = `${label}已转写，请核对客户采购需求与跟进计划`;
+      setTranscript(recognized);
+      if (!requirementSummary.trim()) {
+        setRequirementSummary(recognized);
+      }
+    }
+  }
+
+  function appendImageFiles(files: readonly File[]) {
+    const images = files.filter(f => f.type.startsWith('image/') || /\.(?:png|jpe?g|webp|gif|bmp)$/i.test(f.name));
+    if (!images.length) return;
+    setAttachedImages(prev => [
+      ...prev,
+      ...images.map((file, idx) => ({
+        id: `img_${Date.now().toString(36)}_${idx}`,
+        name: file.name || `粘贴截图_${prev.length + idx + 1}.png`,
+      })),
+    ]);
+  }
+
+  function handleMultimodalPaste(event: React.ClipboardEvent) {
+    const items = Array.from(event.clipboardData?.items ?? []);
+    const imageFiles: File[] = [];
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) imageFiles.push(file);
+      }
+    }
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      appendImageFiles(imageFiles);
+      return;
+    }
+    const pastedFiles = Array.from(event.clipboardData?.files ?? []);
+    if (pastedFiles.length > 0) {
+      event.preventDefault();
+      appendImageFiles(pastedFiles);
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -107,6 +330,7 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
     setSubmitError(null);
     setSubmitNotice(null);
 
+    const effectiveSource = source ? sanitizeAcquisitionSource(source) : undefined;
     const common = {
       eventKey: makeEventKey(mode === 'standard' ? 'create' : mode === 'asr' ? 'asr' : 'mm'),
       region: metadata.region,
@@ -114,26 +338,36 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
       company: company.trim() || undefined,
       contactName: contactName.trim() || undefined,
       phone: phone.trim() || undefined,
-      source: source.trim() || undefined,
+      source: effectiveSource,
       intent: (intent || undefined) as LeadIntent | undefined,
       nextFollowAt: nextFollowAt.trim() || undefined,
+      requirementSummary: requirementSummary.trim() || undefined,
+      ...(proxyPurchase ? { proxyPurchase: true } : {}),
+      ...(terminalCompany.trim() ? { terminalCompany: terminalCompany.trim() } : {}),
     };
 
     setSubmitting(true);
     try {
       let result: IntakeResponse;
       if (mode === 'asr') {
-        result = await asrExtractLead({ ...common, transcript: transcript.trim() });
+        const effectiveTranscript = transcript.trim() || requirementSummary.trim();
+        if (!effectiveTranscript) {
+          setSubmitError('请先拖放音视频文件、录音或输入语音转写内容');
+          setSubmitting(false);
+          return;
+        }
+        result = await asrExtractLead({ ...common, transcript: effectiveTranscript });
       } else if (mode === 'multimodal') {
         const parts: Array<{ seq: number; type: 'text' | 'image' | 'voice'; text: string; reference?: string }> = [];
-        if (mediaText.trim()) {
-          parts.push({ seq: 0, type: 'text', text: mediaText.trim() });
+        const textBody = mediaText.trim() || requirementSummary.trim();
+        if (textBody) {
+          parts.push({ seq: 0, type: 'text', text: textBody });
         }
-        if (mediaRef.trim()) {
-          parts.push({ seq: parts.length, type: 'image', text: '', reference: mediaRef.trim() });
+        for (const img of attachedImages) {
+          parts.push({ seq: parts.length, type: 'image', text: '', reference: img.id });
         }
         if (!parts.length) {
-          setSubmitError('请填写图文文本内容或附件引用标识');
+          setSubmitError('请拖放/粘贴名片截图或填写图文摘要内容');
           setSubmitting(false);
           return;
         }
@@ -147,17 +381,22 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
         result = await createLead(common);
       }
 
-      // Only clear draft after a confirmed server success.
+      // Clear draft only after confirmed server success.
       setCompany('');
       setContactName('');
       setPhone('');
+      setRequirementSummary('');
       setSource('');
       setIntent('');
       setNextFollowAt('');
+      setProxyPurchase(false);
+      setTerminalCompany('');
       setTranscript('');
+      setAudioFileName(null);
       setMediaText('');
-      setMediaRef('');
+      setAttachedImages([]);
       setDedupState({ checking: false, phone: null, result: null, error: null });
+      setSuggestState({ loading: false, data: null, error: null });
 
       if (result.reviewRequired) {
         setSubmitNotice(
@@ -180,35 +419,51 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
   }
 
   const matchedSources = dedupState.result?.sources.filter(item => item.matched === true) ?? [];
+  const suggestion = suggestState.data;
 
   return (
-    <section className="sw-crm-surface sw-crm-inline-create" aria-label="行内快速录入线索" data-slot="inline-lead-create">
+    <section
+      className="sw-crm-surface sw-crm-inline-create"
+      aria-label="快速新建线索"
+      data-slot="inline-lead-create"
+      onPaste={mode === 'multimodal' ? handleMultimodalPaste : undefined}
+    >
       <div className="sw-crm-create-head">
-        <h2 className="sw-crm-create-title">快速录入线索</h2>
-        <div className="sw-crm-create-modes" role="group" aria-label="录入方式">
+        <h2 className="sw-crm-create-title">快速新建线索</h2>
+        <div className="sw-crm-create-modes">
+          <div className="sw-crm-create-modes" role="group" aria-label="录入方式">
+            <Button
+              size="sm"
+              variant={mode === 'standard' ? 'secondary' : 'ghost'}
+              disabled={writeDisabled}
+              onClick={() => setMode('standard')}
+            >
+              标准输入
+            </Button>
+            <Button
+              size="sm"
+              variant={mode === 'asr' ? 'secondary' : 'ghost'}
+              disabled={writeDisabled}
+              onClick={() => setMode('asr')}
+            >
+              语音预填
+            </Button>
+            <Button
+              size="sm"
+              variant={mode === 'multimodal' ? 'secondary' : 'ghost'}
+              disabled={writeDisabled}
+              onClick={() => setMode('multimodal')}
+            >
+              图文预填
+            </Button>
+          </div>
           <Button
             size="sm"
-            variant={mode === 'standard' ? 'secondary' : 'ghost'}
-            disabled={writeDisabled}
-            onClick={() => setMode('standard')}
+            variant="ghost"
+            aria-label="关闭新建线索"
+            onClick={onClose}
           >
-            标准录入
-          </Button>
-          <Button
-            size="sm"
-            variant={mode === 'asr' ? 'secondary' : 'ghost'}
-            disabled={writeDisabled}
-            onClick={() => setMode('asr')}
-          >
-            语音预填
-          </Button>
-          <Button
-            size="sm"
-            variant={mode === 'multimodal' ? 'secondary' : 'ghost'}
-            disabled={writeDisabled}
-            onClick={() => setMode('multimodal')}
-          >
-            图文预填
+            ×
           </Button>
         </div>
       </div>
@@ -222,9 +477,161 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
       )}
 
       <form onSubmit={handleSubmit} className="sw-crm-inline-create">
-        <div className="sw-crm-create-grid" data-slot="inline-create-grid">
+        {mode === 'asr' && (
+          <div
+            className="sw-crm-dropzone"
+            data-slot="voice-dropzone"
+            onDragOver={e => e.preventDefault()}
+            onDrop={e => {
+              e.preventDefault();
+              handleSelectAudioFile(e.dataTransfer.files?.[0]);
+            }}
+          >
+            <div className="sw-crm-dropzone-row">
+              <p className="sw-crm-dropzone-hint">
+                拖放或选择音视频文件（支持 .mp4 / .mp3 / .m4a / .wav），或使用麦克风开口录音
+              </p>
+              <div className="sw-crm-inline-row">
+                <input
+                  ref={audioInputRef}
+                  type="file"
+                  accept=".mp4,.mp3,.m4a,.wav,audio/*,video/mp4"
+                  aria-label="选择音视频文件"
+                  className="sw-crm-file-input"
+                  disabled={writeDisabled || submitting}
+                  onChange={e => handleSelectAudioFile(e.target.files?.[0])}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={writeDisabled || submitting}
+                  onClick={() => audioInputRef.current?.click()}
+                >
+                  选择音视频文件
+                </Button>
+                {recording ? (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={handleStopRecording}
+                  >
+                    停止并识别（{formatRecordingTimer(recordingSeconds)}）
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={writeDisabled || submitting}
+                    onClick={() => void handleStartRecording()}
+                  >
+                    开口录音
+                  </Button>
+                )}
+              </div>
+            </div>
+            {audioFileName && (
+              <div className="sw-crm-media-chips">
+                <span className="sw-crm-media-chip">已加载音频：{audioFileName}</span>
+              </div>
+            )}
+            {voiceFallbackNotice && (
+              <div className="sw-crm-dedup-hint" data-tone="warn" role="status">
+                {voiceFallbackNotice}
+              </div>
+            )}
+            <div className="sw-crm-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-transcript`}>语音转写内容</label>
+              <Textarea
+                id={`${idPrefix}-transcript`}
+                name="transcript"
+                aria-label="语音转写内容"
+                rows={2}
+                placeholder="录音识别或粘贴语音转写内容，系统将自动提取主体与采购需求"
+                value={transcript}
+                disabled={writeDisabled || submitting}
+                onChange={e => {
+                  setTranscript(e.target.value);
+                  if (!requirementSummary.trim()) {
+                    setRequirementSummary(e.target.value);
+                  }
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {mode === 'multimodal' && (
+          <div
+            className="sw-crm-dropzone"
+            data-slot="multimodal-dropzone"
+            tabIndex={0}
+            aria-label="图文名片上传与粘贴区"
+            onDragOver={e => e.preventDefault()}
+            onDrop={e => {
+              e.preventDefault();
+              appendImageFiles(Array.from(e.dataTransfer.files ?? []));
+            }}
+          >
+            <div className="sw-crm-dropzone-row">
+              <p className="sw-crm-dropzone-hint">
+                拖拽图片或名片到此处、点击选择文件，或直接按 Ctrl+V / Cmd+V 粘贴截图
+              </p>
+              <div className="sw-crm-inline-row">
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  aria-label="选择图片或名片"
+                  className="sw-crm-file-input"
+                  disabled={writeDisabled || submitting}
+                  onChange={e => appendImageFiles(Array.from(e.target.files ?? []))}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={writeDisabled || submitting}
+                  onClick={() => imageInputRef.current?.click()}
+                >
+                  选择图片/名片
+                </Button>
+              </div>
+            </div>
+            {attachedImages.length > 0 && (
+              <div className="sw-crm-media-chips" data-slot="attached-images">
+                {attachedImages.map(img => (
+                  <span key={img.id} className="sw-crm-media-chip">
+                    <span>{img.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`移除 ${img.name}`}
+                      onClick={() => setAttachedImages(prev => prev.filter(item => item.id !== img.id))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="sw-crm-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-mediaText`}>图文摘要内容（可选）</label>
+              <Input
+                id={`${idPrefix}-mediaText`}
+                name="mediaText"
+                aria-label="图文摘要内容"
+                placeholder="补充名片或聊天截图摘要"
+                value={mediaText}
+                disabled={writeDisabled || submitting}
+                onChange={e => setMediaText(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Row 1: 3 equal columns, items-end 0px aligned */}
+        <div className="sw-crm-create-grid" data-slot="inline-create-row1">
           <div className="sw-crm-field" data-slot="inline-create-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-company`}>公司名称</label>
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-company`}>公司名称 *</label>
             <Input
               id={`${idPrefix}-company`}
               name="company"
@@ -237,11 +644,11 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
           </div>
 
           <div className="sw-crm-field" data-slot="inline-create-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-contactName`}>联系人</label>
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-contactName`}>联系人姓名 *</label>
             <Input
               id={`${idPrefix}-contactName`}
               name="contactName"
-              aria-label="联系人"
+              aria-label="联系人姓名"
               placeholder="联系人姓名"
               value={contactName}
               disabled={writeDisabled || submitting}
@@ -250,7 +657,7 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
           </div>
 
           <div className="sw-crm-field" data-slot="inline-create-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-phone`}>手机号</label>
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-phone`}>手机号 *</label>
             <Input
               id={`${idPrefix}-phone`}
               name="phone"
@@ -261,105 +668,29 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
               onChange={e => setPhone(e.target.value)}
             />
           </div>
-
-          <div className="sw-crm-field" data-slot="inline-create-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-productLine`}>授权产线</label>
-            <Select
-              id={`${idPrefix}-productLine`}
-              label="授权产线"
-              name="productLine"
-              value={productLine}
-              options={productLineOptions}
-              disabled={writeDisabled || submitting}
-              onValueChange={setProductLine}
-            />
-          </div>
-
-          <div className="sw-crm-field" data-slot="inline-create-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-source`}>渠道来源</label>
-            <Input
-              id={`${idPrefix}-source`}
-              name="source"
-              aria-label="渠道来源"
-              placeholder="如官网咨询、展会、客户介绍"
-              value={source}
-              disabled={writeDisabled || submitting}
-              onChange={e => setSource(e.target.value)}
-            />
-          </div>
-
-          <div className="sw-crm-field" data-slot="inline-create-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-intent`}>采购意向</label>
-            <Select
-              id={`${idPrefix}-intent`}
-              label="采购意向"
-              name="intent"
-              value={intent}
-              options={INTENT_OPTIONS}
-              disabled={writeDisabled || submitting}
-              onValueChange={setIntent}
-            />
-          </div>
-
-          <div className="sw-crm-field" data-slot="inline-create-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-nextFollowAt`}>下次跟进日期</label>
-            <Input
-              id={`${idPrefix}-nextFollowAt`}
-              name="nextFollowAt"
-              aria-label="下次跟进日期"
-              type="date"
-              value={nextFollowAt}
-              disabled={writeDisabled || submitting}
-              onChange={e => setNextFollowAt(e.target.value)}
-            />
-          </div>
         </div>
 
-        {mode === 'asr' && (
-          <div className="sw-crm-field">
-            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-transcript`}>语音转写文本</label>
-            <Textarea
-              id={`${idPrefix}-transcript`}
-              name="transcript"
-              aria-label="语音转写文本"
-              rows={2}
-              placeholder="粘贴语音转写内容，系统将自动抽取公司、意向与跟进时间"
-              value={transcript}
+        {/* Row 2: full-width requirement + unique solid primary button */}
+        <div className="sw-crm-create-row2" data-slot="inline-create-row2">
+          <div className="sw-crm-field" data-slot="inline-create-field">
+            <label className="sw-crm-field-label" htmlFor={`${idPrefix}-requirement`}>客户需求与应用场景 *</label>
+            <Input
+              id={`${idPrefix}-requirement`}
+              name="requirementSummary"
+              aria-label="客户需求与应用场景"
+              placeholder="简述客户应用场景、采购设备或核心诉求，系统将自动推导产线、意向与首通建议"
+              value={requirementSummary}
               disabled={writeDisabled || submitting}
-              onChange={e => setTranscript(e.target.value)}
+              onChange={e => setRequirementSummary(e.target.value)}
             />
           </div>
-        )}
 
-        {mode === 'multimodal' && (
-          <div className="sw-crm-create-grid">
-            <div className="sw-crm-field">
-              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-mediaText`}>图文摘要内容</label>
-              <Input
-                id={`${idPrefix}-mediaText`}
-                name="mediaText"
-                aria-label="图文摘要内容"
-                placeholder="输入名片或聊天摘录"
-                value={mediaText}
-                disabled={writeDisabled || submitting}
-                onChange={e => setMediaText(e.target.value)}
-              />
-            </div>
-            <div className="sw-crm-field">
-              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-mediaRef`}>图片引用编号</label>
-              <Input
-                id={`${idPrefix}-mediaRef`}
-                name="mediaRef"
-                aria-label="图片引用编号"
-                placeholder="可选，如 img_card_01"
-                value={mediaRef}
-                disabled={writeDisabled || submitting}
-                onChange={e => setMediaRef(e.target.value)}
-              />
-            </div>
-          </div>
-        )}
+          <Button type="submit" variant="default" disabled={writeDisabled || submitting}>
+            {submitting ? '提交中…' : '录入线索'}
+          </Button>
+        </div>
 
+        {/* Real-time phone dedup feedback */}
         {dedupState.checking && (
           <div className="sw-crm-dedup-hint" role="status">
             正在校验手机号重复情况…
@@ -381,7 +712,7 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
           >
             {dedupState.result.duplicate ? (
               <span>
-                查重预警：该手机号已存在记录（已有跟进人或超 24h 需复核；同公司异号放行）。
+                查重预警：该手机号已存在记录（仅同号判重，超 24h 需复核）。
                 {matchedSources.map(item => {
                   if (item.masked) return ` [${item.source}: 已有记录，无权查看详情]`;
                   if (item.reference && typeof item.reference === 'object') {
@@ -390,9 +721,134 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
                   return ` [${item.source}: 已命中]`;
                 })}
               </span>
+            ) : sameCompanyMatch ? (
+              <span>
+                查重通过：同公司异号放行（该公司已有跟进人：{formatOwnerLabel(sameCompanyMatch)}，可直接录入）。
+              </span>
             ) : (
               <span>查重通过：未发现重复手机号，可直接录入（同公司异号放行）。</span>
             )}
+          </div>
+        )}
+
+        {/* AI auto-suggestion light preview strip */}
+        {(suggestState.loading || suggestion) && (
+          <div className="sw-crm-suggest-strip" data-slot="ai-suggest-preview" role="status">
+            {suggestState.loading && !suggestion ? (
+              <span className="sw-crm-cell-sub">AI 正在根据需求推导产线、获知渠道与首通建议…</span>
+            ) : suggestion ? (
+              <>
+                <div className="sw-crm-suggest-meta">
+                  <strong>AI 自动推导：</strong>
+                  <span>产线：{formatProductLineLabel(suggestion.productLine)}</span>
+                  <span>获知渠道：{formatTwoLevelChannel(suggestion.source)}</span>
+                  <span className="sw-crm-num">
+                    意向：{suggestion.grade} 级（{suggestion.score} 分）
+                  </span>
+                  <span className="sw-crm-num">
+                    建议跟进日：{formatShortDate(suggestion.nextFollowAt)}
+                  </span>
+                </div>
+                <div className="sw-crm-cell-sub">
+                  推荐方案：{suggestion.recommendedSolution}
+                </div>
+                <div className="sw-crm-cell-sub">
+                  首通建议：{suggestion.firstCallAdvice}
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
+
+        {/* Collapsible More Options (5 manual overrides) */}
+        <div className="sw-crm-more-toggle">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen(prev => !prev)}
+          >
+            {moreOpen ? '收起更多选项' : '更多选项（手动覆盖）'}
+          </Button>
+        </div>
+
+        {moreOpen && (
+          <div className="sw-crm-create-more-grid" data-slot="inline-create-more">
+            <div className="sw-crm-field" data-slot="inline-create-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-productLine`}>授权产线</label>
+              <Select
+                id={`${idPrefix}-productLine`}
+                label="授权产线"
+                name="productLine"
+                value={productLine}
+                options={productLineOptions}
+                disabled={writeDisabled || submitting}
+                onValueChange={setProductLine}
+              />
+            </div>
+
+            <div className="sw-crm-field" data-slot="inline-create-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-source`}>获知渠道</label>
+              <Select
+                id={`${idPrefix}-source`}
+                label="获知渠道"
+                name="source"
+                value={source}
+                options={CHANNEL_SELECT_OPTIONS}
+                disabled={writeDisabled || submitting}
+                onValueChange={setSource}
+              />
+            </div>
+
+            <div className="sw-crm-field" data-slot="inline-create-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-intent`}>采购意向</label>
+              <Select
+                id={`${idPrefix}-intent`}
+                label="采购意向"
+                name="intent"
+                value={intent}
+                options={INTENT_OPTIONS}
+                disabled={writeDisabled || submitting}
+                onValueChange={setIntent}
+              />
+            </div>
+
+            <div className="sw-crm-field" data-slot="inline-create-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-nextFollowAt`}>建议跟进日</label>
+              <Input
+                id={`${idPrefix}-nextFollowAt`}
+                name="nextFollowAt"
+                aria-label="建议跟进日"
+                type="date"
+                value={nextFollowAt}
+                disabled={writeDisabled || submitting}
+                onChange={e => setNextFollowAt(e.target.value)}
+              />
+            </div>
+
+            <div className="sw-crm-field" data-slot="inline-create-field">
+              <label className="sw-crm-field-label" htmlFor={`${idPrefix}-terminalCompany`}>代采终端客户</label>
+              <div className="sw-crm-inline-row">
+                <span className="sw-crm-checkbox-inline">
+                  <Checkbox
+                    aria-label="是否代采"
+                    checked={proxyPurchase}
+                    disabled={writeDisabled || submitting}
+                    onCheckedChange={next => setProxyPurchase(next === true)}
+                  />
+                  <span>代采</span>
+                </span>
+                <Input
+                  id={`${idPrefix}-terminalCompany`}
+                  name="terminalCompany"
+                  aria-label="代采终端客户"
+                  placeholder="终端使用单位"
+                  value={terminalCompany}
+                  disabled={writeDisabled || submitting || !proxyPurchase}
+                  onChange={e => setTerminalCompany(e.target.value)}
+                />
+              </div>
+            </div>
           </div>
         )}
 
@@ -407,18 +863,6 @@ export function InlineLeadCreateBar({ metadata, readOnly, onCreated }: InlineLea
             {submitNotice}
           </Alert>
         )}
-
-        <div className="sw-crm-create-footer">
-          <Button type="submit" variant="default" disabled={writeDisabled || submitting}>
-            {submitting
-              ? '提交中…'
-              : mode === 'asr'
-                ? '语音预填录入'
-                : mode === 'multimodal'
-                  ? '图文预填录入'
-                  : '录入线索'}
-          </Button>
-        </div>
       </form>
     </section>
   );

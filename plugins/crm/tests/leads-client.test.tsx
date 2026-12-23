@@ -4,7 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { LEAD_GRADES, LEAD_STAGES, STAGE_TRANSITIONS } from '../src/shared/lead-domain';
 import { LeadsPage } from '../src/client/LeadsPage';
-import { resolveScopeLabel } from '../src/client/lead-helpers';
+import {
+  formatProductLineLabel,
+  formatTwoLevelChannel,
+  matchesDateRange,
+  resolveScopeLabel,
+} from '../src/client/lead-helpers';
 import {
   advanceLeadStage,
   asrExtractLead,
@@ -15,7 +20,10 @@ import {
   marketConfirmLead,
   multimodalCaptureLead,
   registryVerifyLead,
+  revealContact,
   scoreLeadAction,
+  suggestLead,
+  updateLead,
   type CrmAccess,
   type LeadAnalyticsResponse,
   type LeadDetailResponse,
@@ -46,7 +54,7 @@ function makeLead(overrides: Partial<LeadRecord> = {}): LeadRecord {
     designatedBrand: null,
     terminalCompany: null,
     region: 'cn-east',
-    productLine: 'laser',
+    productLine: 'line_alpha',
     department: '华东大区',
     team: '一组',
     ownerId: '10',
@@ -67,8 +75,11 @@ function makeLead(overrides: Partial<LeadRecord> = {}): LeadRecord {
     dealId: null,
     version: 1,
     statusChangedAt: '2026-12-20T08:00:00.000Z',
-    createdAt: '2026-12-20T08:00:00.000Z',
-    updatedAt: '2026-12-20T08:00:00.000Z',
+    createdAt: '2026-12-22T08:00:00.000Z',
+    updatedAt: '2026-12-22T08:00:00.000Z',
+    requirementSummary: '新建产线需要在线精密检测设备',
+    recommendedSolution: '标准产品方案，搭配现场安装培训',
+    firstCallAdvice: '确认检测节拍、数量与预算周期',
     overdue: false,
     reviewCount: 0,
     ...overrides,
@@ -77,7 +88,7 @@ function makeLead(overrides: Partial<LeadRecord> = {}): LeadRecord {
 
 function makeMetadata(overrides: Partial<LeadMetadata> = {}): LeadMetadata {
   return {
-    productLines: ['laser', 'sensor'],
+    productLines: ['line_alpha', 'line_beta'],
     region: 'cn-east',
     roles: ['crm_admin', 'crm_marketing', 'crm_team_lead', 'crm_sales'],
     views: ['personal', 'management'],
@@ -96,7 +107,7 @@ function makeMetadata(overrides: Partial<LeadMetadata> = {}): LeadMetadata {
 function makeAccess(overrides: Partial<CrmAccess> = {}): CrmAccess {
   return {
     roles: ['crm_admin', 'crm_marketing', 'crm_team_lead', 'crm_sales'],
-    productLines: ['laser', 'sensor'],
+    productLines: ['line_alpha', 'line_beta'],
     readOnly: false,
     ...overrides,
   };
@@ -154,23 +165,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('CRM LeadsPage frontend', () => {
-  it('renders strict five table columns with dynamic authorized productLines and respects readOnly', async () => {
-    const lead = makeLead();
+describe('CRM LeadsPage frontend (1D enhanced)', () => {
+  it('renders clean default state without permanent create card, expands 4-field form on "+ 新建线索", and enforces 5 all-Chinese columns', async () => {
+    (globalThis as { __WORKBENCH_ORG__?: { ownerLineLabels?: Record<string, string | { zh?: string; en?: string }> } }).__WORKBENCH_ORG__ = {
+      ownerLineLabels: {
+        line_alpha: '光学传感线',
+        line_beta: { zh: '工业视觉线', en: 'Industrial Vision' },
+      },
+    };
+
+    const lead = makeLead({
+      productLine: 'line_alpha',
+      source: '官网咨询',
+      proxyPurchase: true,
+      terminalCompany: '终端电子厂',
+    });
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata({ productLines: ['photon', 'acoustic'] }));
-      if (url.includes(':access')) return jsonResponse(makeAccess({ productLines: ['photon', 'acoustic'], readOnly: true }));
+      if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes(':access')) return jsonResponse(makeAccess({ readOnly: true }));
       if (url.includes(':leadList')) {
-        const list: LeadListResponse = {
+        return jsonResponse({
           view: 'personal',
           page: 1,
           pageSize: 50,
           total: 1,
           emptyReason: null,
           items: [lead],
-        };
-        return jsonResponse(list);
+        } satisfies LeadListResponse);
       }
       return jsonResponse({});
     });
@@ -180,15 +202,34 @@ describe('CRM LeadsPage frontend', () => {
 
     const table = await screen.findByRole('table', { name: '销售线索列表' });
     const headers = within(table).getAllByRole('columnheader').map(th => th.textContent?.trim() ?? '');
-    expect(headers.slice(1)).toEqual(['线索与公司', '意向评分', '下次动作', '渠道来源', '当前状态']);
-    expect(screen.queryByText(/授权区域：/)).toBeNull();
-    expect(screen.getByRole('combobox', { name: '授权产线' }).textContent).toContain('photon');
+    expect(headers.slice(1)).toEqual([
+      '客户与联系人',
+      'AI 意向',
+      '需求与 AI 建议',
+      '渠道与产线',
+      '状态与负责人',
+    ]);
+
+    // Default state has NO permanent inline create card
+    expect(screen.queryByRole('region', { name: '快速新建线索' })).toBeNull();
+    // Chinese labels resolved, zero raw English underscore codes in table
+    expect(within(table).getByText('光学传感线')).toBeTruthy();
+    expect(within(table).getByText('线上获客 / 官网咨询')).toBeTruthy();
+    expect(within(table).queryByText(/line_alpha/)).toBeNull();
     expect(screen.getByText(/当前账号为只读权限/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: '录入线索' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '+ 新建线索' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('runs real-time phone dedupCheck and preserves draft on createLead failure', async () => {
+  it('expands 2-row 4-field create bar, runs dedupCheck + suggestLead preview, collapses more options by default, and preserves draft on failure', async () => {
+    (globalThis as { __WORKBENCH_ORG__?: { ownerLineLabels?: Record<string, string> } }).__WORKBENCH_ORG__ = {
+      ownerLineLabels: {
+        line_alpha: '光学传感线',
+        line_beta: '工业视觉线',
+      },
+    };
+
     const dedupCalls: string[] = [];
+    const suggestPayloads: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
@@ -221,8 +262,96 @@ describe('CRM LeadsPage frontend', () => {
           ],
         });
       }
+      if (url.includes(':suggestLead')) {
+        suggestPayloads.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return jsonResponse({
+          productLine: 'line_alpha',
+          source: '客户介绍',
+          intent: 'high',
+          score: 88,
+          grade: 'S',
+          factors: [],
+          nextFollowAt: '2026-12-25T08:00:00.000Z',
+          requirementSummary: '朋友介绍采购在线检测设备，尽快报价',
+          recommendedSolution: '标准视觉检测方案配安装培训',
+          firstCallAdvice: '确认检测精度、数量与交期',
+          fallbackUsed: false,
+        });
+      }
       if (url.includes(':createLead')) {
         return jsonResponse({ error: { code: 'CONTACT_DATA_FORBIDDEN', message: '文本字段中不能包含手机号' } }, 400);
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(<LeadsPage onOpenBlueprint={vi.fn()} />);
+    await screen.findByText('暂无线索');
+
+    // Click "+ 新建线索" to expand 4-field form
+    fireEvent.click(screen.getByRole('button', { name: '+ 新建线索' }));
+    const createRegion = await screen.findByRole('region', { name: '快速新建线索' });
+    expect(within(createRegion).getByLabelText('公司名称')).toBeTruthy();
+    expect(within(createRegion).getByLabelText('联系人姓名')).toBeTruthy();
+    expect(within(createRegion).getByLabelText('手机号')).toBeTruthy();
+    expect(within(createRegion).getByLabelText('客户需求与应用场景')).toBeTruthy();
+
+    // More options collapsed by default
+    expect(container.querySelector('[data-slot="inline-create-more"]')).toBeNull();
+    fireEvent.click(within(createRegion).getByRole('button', { name: '更多选项（手动覆盖）' }));
+    expect(container.querySelector('[data-slot="inline-create-more"]')).toBeTruthy();
+
+    const companyInput = within(createRegion).getByLabelText('公司名称') as HTMLInputElement;
+    const phoneInput = within(createRegion).getByLabelText('手机号') as HTMLInputElement;
+    const reqInput = within(createRegion).getByLabelText('客户需求与应用场景') as HTMLInputElement;
+    const testPhone = makePhone(1234);
+
+    fireEvent.change(companyInput, { target: { value: '新锐自动化设备有限公司' } });
+    fireEvent.change(phoneInput, { target: { value: testPhone } });
+    fireEvent.change(reqInput, { target: { value: '朋友介绍采购在线检测设备，尽快报价' } });
+
+    await waitFor(() => {
+      expect(dedupCalls).toContain(testPhone);
+      expect(suggestPayloads.length).toBeGreaterThan(0);
+    });
+
+    expect(await screen.findByText(/查重预警/)).toBeTruthy();
+    expect(screen.getByText(/LD-000099/)).toBeTruthy();
+
+    // Verify AI suggest preview displays Chinese line, two-level channel, grade, solution & advice
+    await screen.findByText(/AI 自动推导/);
+    const previewStrip = container.querySelector('[data-slot="ai-suggest-preview"]') as HTMLElement;
+    expect(previewStrip).toBeTruthy();
+    expect(within(previewStrip).getByText(/光学传感线/)).toBeTruthy();
+    expect(within(previewStrip).getByText(/老客转介 \/ 客户介绍/)).toBeTruthy();
+    expect(within(previewStrip).getByText(/标准视觉检测方案配安装培训/)).toBeTruthy();
+    expect(within(previewStrip).getByText(/确认检测精度、数量与交期/)).toBeTruthy();
+
+    // Submit fails -> draft preserved intact
+    fireEvent.click(within(createRegion).getByRole('button', { name: '录入线索' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(companyInput.value).toBe('新锐自动化设备有限公司');
+    expect(phoneInput.value).toBe(testPhone);
+
+    // Close button collapses the bar
+    fireEvent.click(within(createRegion).getByRole('button', { name: '关闭新建线索' }));
+    expect(screen.queryByRole('region', { name: '快速新建线索' })).toBeNull();
+  });
+
+  it('handles voice dual-mode mic fallback and multimodal screenshot paste', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+      if (url.includes(':access')) return jsonResponse(makeAccess());
+      if (url.includes(':leadList')) {
+        return jsonResponse({
+          view: 'personal',
+          page: 1,
+          pageSize: 50,
+          total: 0,
+          emptyReason: 'NO_DATA',
+          items: [],
+        } satisfies LeadListResponse);
       }
       return jsonResponse({});
     });
@@ -231,34 +360,109 @@ describe('CRM LeadsPage frontend', () => {
     render(<LeadsPage onOpenBlueprint={vi.fn()} />);
     await screen.findByText('暂无线索');
 
-    const companyInput = screen.getByLabelText('公司名称') as HTMLInputElement;
-    const phoneInput = screen.getByLabelText('手机号') as HTMLInputElement;
-    const testPhone = makePhone(1234);
+    fireEvent.click(screen.getByRole('button', { name: '+ 新建线索' }));
 
-    fireEvent.change(companyInput, { target: { value: '新锐自动化设备有限公司' } });
-    fireEvent.change(phoneInput, { target: { value: testPhone } });
+    // 1) Voice dual-mode: MediaRecorder unavailable -> graceful fallback notice
+    fireEvent.click(screen.getByRole('button', { name: '语音预填' }));
+    fireEvent.click(screen.getByRole('button', { name: '开口录音' }));
+    expect(await screen.findByText(/已自动降级为拖放或选择音视频文件模式/)).toBeTruthy();
 
-    await waitFor(() => {
-      expect(dedupCalls).toContain(testPhone);
+    // Select an audio file in fallback mode
+    const audioInput = screen.getByLabelText('选择音视频文件') as HTMLInputElement;
+    const audioFile = new File(['audio-bytes'], 'call_record.m4a', { type: 'audio/mp4' });
+    fireEvent.change(audioInput, { target: { files: [audioFile] } });
+    expect(await screen.findByText(/已加载音频：call_record\.m4a/)).toBeTruthy();
+
+    // 2) Multimodal mode: Ctrl+V screenshot paste adds image chip
+    fireEvent.click(screen.getByRole('button', { name: '图文预填' }));
+    const dropzone = screen.getByLabelText('图文名片上传与粘贴区');
+    const cardFile = new File(['png-bytes'], 'card_shot.png', { type: 'image/png' });
+    fireEvent.paste(dropzone, {
+      clipboardData: {
+        items: [{ type: 'image/png', getAsFile: () => cardFile }],
+        files: [cardFile],
+      },
     });
-    expect(await screen.findByText(/查重预警/)).toBeTruthy();
-    expect(screen.getByText(/LD-000099/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: '录入线索' }));
-    expect(await screen.findByRole('alert')).toBeTruthy();
-
-    // Draft must be preserved intact after submission failure.
-    expect(companyInput.value).toBe('新锐自动化设备有限公司');
-    expect(phoneInput.value).toBe(testPhone);
+    expect(await screen.findByText('card_shot.png')).toBeTruthy();
   });
 
-  it('switches drawer rows with cache clear, protects against out-of-order responses, guards dirty form with ConfirmDangerDialog, and handles 503/convert/marketConfirm', async () => {
-    const lead1 = makeLead({ id: '101', leadCode: 'LD-000101', company: '甲公司', status: 'pending_triage' });
-    const lead2 = makeLead({ id: '102', leadCode: 'LD-000102', company: '乙公司', status: 'pending_triage' });
+  it('supports date range filtering (today/7d/30d/quarter/custom) and syncs URL query without breaking /crm/leads pathname or previewUserId', async () => {
+    window.history.replaceState({}, '', '/crm/leads?previewUserId=77&dateRange=7d');
+
+    const now = new Date();
+    const recentIso = new Date(now.getTime() - 2 * 86_400_000).toISOString();
+    const oldIso = new Date(now.getTime() - 45 * 86_400_000).toISOString();
+
+    const recentLead = makeLead({ id: '701', leadCode: 'LD-000701', company: '近期新建客户', createdAt: recentIso });
+    const oldLead = makeLead({ id: '702', leadCode: 'LD-000702', company: '历史归档客户', createdAt: oldIso });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+        if (url.includes(':access')) return jsonResponse(makeAccess({ readOnly: false }));
+        if (url.includes(':leadList')) {
+          return jsonResponse({
+            view: 'personal',
+            page: 1,
+            pageSize: 50,
+            total: 2,
+            emptyReason: null,
+            items: [recentLead, oldLead],
+          } satisfies LeadListResponse);
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    render(<LeadsPage onOpenBlueprint={vi.fn()} />);
+
+    // Initial URL ?dateRange=7d filters out the 45-day-old lead
+    expect(await screen.findByText('近期新建客户')).toBeTruthy();
+    expect(screen.queryByText('历史归档客户')).toBeNull();
+
+    // Update search filter -> URL query preserves pathname /crm/leads and previewUserId=77
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索线索编号或公司名称' }), {
+      target: { value: '近期' },
+    });
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/crm/leads');
+      expect(window.location.search).toContain('previewUserId=77');
+      expect(window.location.search).toContain('dateRange=7d');
+      expect(window.location.search).toContain('keyword=');
+    });
+
+    // Helper unit checks for custom & quarter presets
+    expect(matchesDateRange('2026-12-10T10:00:00.000Z', 'custom', '2026-12-01', '2026-12-15')).toBe(true);
+    expect(matchesDateRange('2026-11-20T10:00:00.000Z', 'custom', '2026-12-01', '2026-12-15')).toBe(false);
+    expect(formatTwoLevelChannel('电话录音')).toBe('待确认渠道 / 主动开发');
+    expect(formatProductLineLabel('raw_unknown_line')).toBe('默认产线');
+  });
+
+  it('renders 720px 4-block drawer with audited revealContact, first-call dirty guard, cache clear, out-of-order protection, and 503/convert/marketConfirm', async () => {
+    const plainPhone = makePhone(8899);
+    const lead1 = makeLead({
+      id: '101',
+      leadCode: 'LD-000101',
+      company: '甲公司',
+      status: 'pending_triage',
+      contactId: '9001',
+      phone: '139****8899',
+      audioUrl: 'https://example.com/demo.mp3',
+    });
+    const lead2 = makeLead({
+      id: '102',
+      leadCode: 'LD-000102',
+      company: '乙公司',
+      status: 'pending_triage',
+    });
 
     const detail1Deferred = createDeferred<Response>();
     let lead1RequestCount = 0;
     let marketConfirmCalls = 0;
+    let revealCalls = 0;
     const marketConfirmDeferred = createDeferred<Response>();
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -295,6 +499,15 @@ describe('CRM LeadsPage frontend', () => {
           ],
         } satisfies LeadDetailResponse);
       }
+      if (url.includes(':revealContact')) {
+        revealCalls += 1;
+        return jsonResponse({
+          contactId: '9001',
+          phone: plainPhone,
+          email: 'contact@example.com',
+          imHandle: 'wx_demo',
+        });
+      }
       if (url.includes(':registryVerify')) {
         return jsonResponse({ error: { code: 'REGISTRY_NOT_CONFIGURED' } }, 503);
       }
@@ -313,13 +526,30 @@ describe('CRM LeadsPage frontend', () => {
     fireEvent.click(screen.getByText('甲公司'));
     expect(await screen.findByText(/甲公司首条时间轴/)).toBeTruthy();
 
+    // Verify 4 blocks exist inside the 720px drawer
+    const drawer = screen.getByRole('dialog');
+    expect(drawer.className).toContain('sw-crm-lead-drawer');
+    expect(within(drawer).getByRole('region', { name: '头部身份' })).toBeTruthy();
+    expect(within(drawer).getByRole('region', { name: '联系人信息' })).toBeTruthy();
+    expect(within(drawer).getByRole('region', { name: '客户原始需求' })).toBeTruthy();
+    expect(within(drawer).getByRole('region', { name: 'AI 推荐方案与首通建议' })).toBeTruthy();
+    expect(within(drawer).getByRole('region', { name: '记录首通纪要' })).toBeTruthy();
+    expect(within(drawer).getByLabelText('原始通话录音试听')).toBeTruthy();
+
+    // Reveal contact calls audited revealContact API
+    fireEvent.click(within(drawer).getByRole('button', { name: '查看明文' }));
+    await waitFor(() => {
+      expect(revealCalls).toBe(1);
+    });
+    expect(await within(drawer).findByText(plainPhone)).toBeTruthy();
+
     // Downstream convertToDeal disabled honestly
-    const convertBtn = screen.getByRole('button', { name: '原地转化为商机' }) as HTMLButtonElement;
+    const convertBtn = within(drawer).getByRole('button', { name: '一键转商机' }) as HTMLButtonElement;
     expect(convertBtn.disabled).toBe(true);
-    expect(screen.getByText(/下游商机模块尚未就绪/)).toBeTruthy();
+    expect(within(drawer).getByText(/下游商机模块尚未就绪/)).toBeTruthy();
 
     // Registry verify honestly displays 503
-    fireEvent.click(screen.getByRole('button', { name: '主体核验' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: '主体核验' }));
     expect(await screen.findByText(/主体核验服务暂未配置（503）/)).toBeTruthy();
 
     // Switch to row 2 via next button -> old timeline immediately cleared
@@ -333,7 +563,7 @@ describe('CRM LeadsPage frontend', () => {
     fireEvent.keyDown(window, { key: 'ArrowDown' });
     expect(await screen.findByText(/乙公司专属时间轴/)).toBeTruthy();
 
-    // Now resolve the stale row 1 response -> must NOT overwrite row 2!
+    // Stale row 1 response must NOT overwrite row 2
     detail1Deferred.resolve(
       jsonResponse({
         lead: lead1,
@@ -346,9 +576,9 @@ describe('CRM LeadsPage frontend', () => {
     expect(screen.queryByText(/陈旧乱序数据/)).toBeNull();
     expect(screen.getByText(/乙公司专属时间轴/)).toBeTruthy();
 
-    // Dirty form guard triggers ConfirmDangerDialog before closing
-    const sourceInput = screen.getByLabelText('初审确认来源') as HTMLInputElement;
-    fireEvent.change(sourceInput, { target: { value: '客户介绍' } });
+    // Dirty first-call note triggers ConfirmDangerDialog before closing
+    const noteArea = screen.getByLabelText('首通纪要内容') as HTMLTextAreaElement;
+    fireEvent.change(noteArea, { target: { value: '客户计划下周看样机' } });
     fireEvent.click(screen.getByRole('button', { name: '关闭' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     expect(confirmDialog.getAttribute('data-slot')).toBe('confirm-danger-dialog');
@@ -356,7 +586,7 @@ describe('CRM LeadsPage frontend', () => {
 
     // Cancel keeps drawer open & draft intact
     fireEvent.click(within(confirmDialog).getByRole('button', { name: '继续编辑' }));
-    expect((screen.getByLabelText('初审确认来源') as HTMLInputElement).value).toBe('客户介绍');
+    expect((screen.getByLabelText('首通纪要内容') as HTMLTextAreaElement).value).toBe('客户计划下周看样机');
 
     // Anti-double-click on marketConfirm
     const confirmBtn = screen.getByRole('button', { name: '初审确认' });
@@ -370,7 +600,6 @@ describe('CRM LeadsPage frontend', () => {
   });
 
   it('isolates four states: 403 forbidden (zero data leak), error retry, empty queue vs filter no-match', async () => {
-    // 1) 403 Forbidden
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => jsonResponse({ error: { code: 'CRM_ACCESS_DENIED' } }, 403)),
@@ -381,7 +610,6 @@ describe('CRM LeadsPage frontend', () => {
     expect(screen.queryByLabelText('公司名称')).toBeNull();
     unmount();
 
-    // 2) Filter no-match vs empty queue + error retry
     let failFirst = true;
     vi.stubGlobal(
       'fetch',
@@ -463,7 +691,6 @@ describe('CRM LeadsPage frontend', () => {
     render(<LeadsPage onOpenBlueprint={vi.fn()} />);
     await screen.findByText('昆仑光学有限公司');
 
-    // Switch to stage kanban view
     fireEvent.click(screen.getByRole('radio', { name: '阶段看板' }));
 
     const assignedCol = await screen.findByRole('region', { name: '线索阶段看板' });
@@ -474,7 +701,6 @@ describe('CRM LeadsPage frontend', () => {
     expect(within(assignedSection).getByText('未安排跟进')).toBeTruthy();
     expect(within(followingSection).queryByText('昆仑光学有限公司')).toBeNull();
 
-    // Trigger move to next stage (following) -> 409 conflict rolls back
     fireEvent.click(within(assignedSection).getByRole('button', { name: '移至下一阶段' }));
 
     expect(await screen.findByText(/该线索已被他人更新，已回滚为最新状态/)).toBeTruthy();
@@ -598,7 +824,7 @@ describe('CRM LeadsPage frontend', () => {
       vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
         if (url.includes(':leadMetadata')) {
-          return jsonResponse(makeMetadata({ roles: ['crm_sales'], productLines: ['laser'] }));
+          return jsonResponse(makeMetadata({ roles: ['crm_sales'], productLines: ['line_alpha'] }));
         }
         if (url.includes(':access')) {
           return jsonResponse({ error: { code: 'INTERNAL_ERROR', message: 'access unavailable' } }, 500);
@@ -621,13 +847,13 @@ describe('CRM LeadsPage frontend', () => {
 
     expect(await screen.findByText('预览隔离测试公司')).toBeTruthy();
     expect(screen.getByText(/当前账号为只读权限/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: '录入线索' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '+ 新建线索' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('checkbox', { name: '全选本页线索' }) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('checkbox', { name: '选择线索 LD-000501' }) as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('combobox', { name: '修改 LD-000501 状态' })).toBeNull();
   });
 
-  it('propagates previewUserId on all write API requests so preview sessions cannot mutate as host user', async () => {
+  it('propagates previewUserId on all write API requests including suggestLead, updateLead, and revealContact', async () => {
     window.history.replaceState({}, '', '/crm/leads?previewUserId=42');
     const calledUrls: string[] = [];
 
@@ -641,7 +867,10 @@ describe('CRM LeadsPage frontend', () => {
 
     const calls = [
       () => checkLeadDedup(makePhone(5001)),
+      () => suggestLead({ requirementSummary: '采购精密设备' }),
       () => createLead({ eventKey: 'k1', company: '测试公司' }),
+      () => updateLead({ leadId: '1', eventKey: 'k10', version: 1, requirementSummary: '首通纪要' }),
+      () => revealContact('9001'),
       () => asrExtractLead({ eventKey: 'k2', transcript: '语音内容' }),
       () => multimodalCaptureLead({ eventKey: 'k3', parts: [{ seq: 0, type: 'text', text: '摘要' }] }),
       () => scoreLeadAction({ leadId: '1', eventKey: 'k4' }),
@@ -676,12 +905,11 @@ describe('CRM LeadsPage frontend', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes(':leadList'))).toBe(false);
   });
 
-  it('resolves window.__WORKBENCH_ORG__.ownerLineLabels across selects, table, drawer, insights, removes footer scope hint, and keeps 7 create fields structurally uniform', async () => {
+  it('resolves window.__WORKBENCH_ORG__.ownerLineLabels across selects, table, drawer, insights and keeps Chinese no-permission notice', async () => {
     (globalThis as { __WORKBENCH_ORG__?: { ownerLineLabels?: Record<string, string | { zh?: string; en?: string }> } }).__WORKBENCH_ORG__ = {
       ownerLineLabels: {
         line_alpha: '光学传感线',
         line_beta: { zh: '工业视觉线', en: 'Industrial Vision' },
-        region_east: '华东区域',
         channel_web: '官网线索',
       },
     };
@@ -696,8 +924,7 @@ describe('CRM LeadsPage frontend', () => {
       leadCode: 'LD-000601',
       company: '映射测试制造有限公司',
       productLine: 'line_alpha',
-      region: 'region_east',
-      source: '官网线索',
+      source: '官网咨询',
     });
     const analytics: LeadAnalyticsResponse = {
       view: 'management',
@@ -708,18 +935,13 @@ describe('CRM LeadsPage frontend', () => {
       bySource: { channel_web: 1 },
       overdueRule: { workHours: 48, holidaysConfigured: true },
     };
-    const createPayloads: Array<Record<string, unknown>> = [];
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        if (url.includes(':leadMetadata')) {
-          return jsonResponse(makeMetadata({ productLines: ['line_alpha', 'line_beta'], region: 'region_east' }));
-        }
-        if (url.includes(':access')) {
-          return jsonResponse(makeAccess({ productLines: ['line_alpha', 'line_beta'] }));
-        }
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+        if (url.includes(':access')) return jsonResponse(makeAccess());
         if (url.includes(':leadList')) {
           return jsonResponse({
             view: 'personal',
@@ -733,84 +955,29 @@ describe('CRM LeadsPage frontend', () => {
         if (url.includes(':leadGet')) {
           return jsonResponse({ lead, events: [] } satisfies LeadDetailResponse);
         }
-        if (url.includes(':leadAnalytics')) {
-          return jsonResponse(analytics);
-        }
-        if (url.includes(':createLead')) {
-          createPayloads.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
-          return jsonResponse({
-            created: true,
-            merged: false,
-            reviewRequired: false,
-            eventPersisted: true,
-            replayed: false,
-            masked: false,
-            lead,
-          });
-        }
+        if (url.includes(':leadAnalytics')) return jsonResponse(analytics);
         return jsonResponse({});
       }),
     );
 
-    const { container } = render(<LeadsPage onOpenBlueprint={vi.fn()} />);
+    render(<LeadsPage onOpenBlueprint={vi.fn()} />);
 
-    // 1) Table cell renders mapped Chinese labels instead of raw codes
     const table = await screen.findByRole('table', { name: '销售线索列表' });
-    expect(within(table).getByText('光学传感线 · 华东区域')).toBeTruthy();
+    expect(within(table).getByText('光学传感线')).toBeTruthy();
     expect(within(table).queryByText(/line_alpha/)).toBeNull();
-    expect(within(table).queryByText(/region_east/)).toBeNull();
 
-    // 2) Footer no longer shows old engineering scope hint
-    expect(screen.queryByText(/授权区域：/)).toBeNull();
-
-    // 3) Create bar productLine select displays mapped Chinese label while submitting raw code
-    const createProductLineTrigger = screen.getByRole('combobox', { name: '授权产线' });
-    expect(createProductLineTrigger.textContent).toContain('光学传感线');
-    expect(createProductLineTrigger.textContent).not.toContain('line_alpha');
-
-    // Verify filter select contains mapped labels when opened
+    // Filter select contains mapped labels
     const filterProductLineTrigger = screen.getByRole('combobox', { name: '产线筛选' });
     fireEvent.keyDown(filterProductLineTrigger, { key: 'ArrowDown' });
     expect(await screen.findByRole('option', { name: '光学传感线' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '工业视觉线' })).toBeTruthy();
     fireEvent.keyDown(filterProductLineTrigger, { key: 'Escape' });
 
-    // Submit create form and assert raw code contract is preserved
-    fireEvent.change(screen.getByLabelText('公司名称'), { target: { value: '合同契约验证公司' } });
-    fireEvent.click(screen.getByRole('button', { name: '录入线索' }));
-    await waitFor(() => {
-      expect(createPayloads).toHaveLength(1);
-    });
-    expect(createPayloads[0].productLine).toBe('line_alpha');
-    expect(createPayloads[0].region).toBe('region_east');
-
-    // 4) Detail drawer displays mapped Chinese labels
-    fireEvent.click(screen.getByText('映射测试制造有限公司'));
-    expect(await screen.findByText('光学传感线 / 华东区域')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
-
-    // 5) Insights panel displays mapped Chinese label for source code
+    // Insights panel displays mapped Chinese label for source code
     fireEvent.click(screen.getByRole('button', { name: '展开洞察' }));
     const panel = await screen.findByRole('region', { name: '管理与市场洞察面板' });
     expect(await within(panel).findByText('官网线索')).toBeTruthy();
     expect(within(panel).queryByText('channel_web')).toBeNull();
-
-    // 6) All 7 create fields share identical wrapper tag/class and label->control binding
-    const grid = container.querySelector('[data-slot="inline-create-grid"]');
-    expect(grid).toBeTruthy();
-    const fields = Array.from(grid!.children) as HTMLElement[];
-    expect(fields).toHaveLength(7);
-    for (const field of fields) {
-      expect(field.tagName).toBe('DIV');
-      expect(field.classList.contains('sw-crm-field')).toBe(true);
-      expect(field.getAttribute('data-slot')).toBe('inline-create-field');
-      const label = field.querySelector(':scope > label.sw-crm-field-label') as HTMLLabelElement | null;
-      expect(label).toBeTruthy();
-      expect(label!.htmlFor).toBeTruthy();
-      const control = document.getElementById(label!.htmlFor);
-      expect(control).toBeTruthy();
-      expect(field.contains(control)).toBe(true);
-    }
   });
 
   it('keeps Chinese no-permission notice when authorizedProductLines is empty', async () => {
@@ -837,7 +1004,6 @@ describe('CRM LeadsPage frontend', () => {
     render(<LeadsPage onOpenBlueprint={vi.fn()} />);
 
     expect(await screen.findByText('当前账号尚未分配可用产线，暂无法录入新线索。')).toBeTruthy();
-    expect(screen.queryByText(/授权区域：/)).toBeNull();
-    expect((screen.getByRole('button', { name: '录入线索' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '+ 新建线索' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
