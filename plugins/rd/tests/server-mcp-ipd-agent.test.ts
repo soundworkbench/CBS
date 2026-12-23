@@ -24,6 +24,7 @@ import {
 } from '../src/server/mcp';
 import { createAiPrereviewActions } from '../src/server/ai-prereview/index';
 import { rdAiPrereviewRunsCollection } from '../src/server/ai-prereview/collections';
+import { togglePreReviewItem } from '../src/server/ipd/checklist-service';
 import { createSchemaEnforcingMockDb } from './server-ipd-engine-test-helpers';
 
 vi.mock('@nocobase/database', () => ({ defineCollection: (value: unknown) => value }));
@@ -75,7 +76,7 @@ async function setup() {
 describe('IPD 节点 MCP', () => {
   it('limits review and event tools to their dedicated roles independently of deliverable access', async () => {
     const { call, model, rows } = await setup();
-    const reviewEventTools = ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit'];
+    const reviewEventTools = ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit', 'ipd_prereview_checklist_toggle'];
     for (const role of ['rd_member', 'rd_viewer', 'member']) {
       const visible = listVisibleMcpToolsForContext(actor([role])).map(t => t.name);
       for (const name of reviewEventTools) {
@@ -738,5 +739,206 @@ describe('IPD 节点 MCP', () => {
     expect(briefCtx.body.data.briefMarkdown).toContain('85～105C');
     expect(briefCtx.body.data.briefMarkdown).not.toMatch(/(?<!~)~(?!~)/);
     expect(briefCtx.body.data.snapshotStatus).toBe('persisted');
+  });
+
+  it('prechecks passed regular criteria in single and batch mode with MCP audit and without touching formal review', async () => {
+    const { call, model, rows } = await setup();
+    const ref = { project_work_item_id: 'A', node_key: 'start' };
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'reg_1', title: '常规项1', is_veto: false, sort_order: 2 });
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'reg_2', title: '常规项2', is_veto: false, sort_order: 3 });
+    await call('ipd_review_findings_submit', {
+      ...node, run_id: 'run-pass-1', verdict_suggestion: 'ready', summary_markdown: '本轮常规要素全部通过预审',
+      findings: [
+        { item_key: 'start', status: 'pass' },
+        { item_key: 'reg_1', verdict: 'pass' },
+        { item_key: 'reg_2', passed: true },
+      ],
+    }, agent);
+
+    const single = await call('ipd_prereview_checklist_toggle', {
+      ...node, run_id: 'run-pass-1', item_key: 'start', status: 'pass', note: '预审通过自动预勾',
+    }, agent);
+    expect(single).toMatchObject({
+      project_id: 'A', node_key: 'start', run_id: 'run-pass-1', updated_count: 1, node_lock_version: 2,
+      items: [{ item_key: 'start', verdict: 'pass', is_checked: true, checked_by_role: 'mcp_prereview', evidence_note: '预审通过自动预勾', replayed: false }],
+    });
+
+    const batch = await call('ipd_prereview_checklist_toggle', {
+      ...node, run_id: 'run-pass-1',
+      items: [
+        { item_key: 'reg_1', status: 'pass', note: '批量1' },
+        { item_key: 'reg_2', status: 'pass', note: '批量2' },
+      ],
+    }, ['rd_pmo']);
+    expect(batch).toMatchObject({
+      project_id: 'A', node_key: 'start', updated_count: 2, node_lock_version: 3,
+      items: [
+        { item_key: 'reg_1', verdict: 'pass', is_checked: true, checked_by_role: 'mcp_prereview', replayed: false },
+        { item_key: 'reg_2', verdict: 'pass', is_checked: true, checked_by_role: 'mcp_prereview', replayed: false },
+      ],
+    });
+
+    // Idempotent replay on MCP-prechecked item succeeds without duplicating mutations
+    const replay = await call('ipd_prereview_checklist_toggle', {
+      ...node, item_key: 'reg_1', status: 'pass', note: '批量1',
+    }, agent);
+    expect(replay).toMatchObject({ updated_count: 0, node_lock_version: 3, items: [{ item_key: 'reg_1', replayed: true }] });
+
+    expect(rows('rd_node_audit_logs')).toHaveLength(3);
+    expect(rows('rd_node_audit_logs').every(r => r.source_channel === 'mcp' && r.action === 'checklist_toggled')).toBe(true);
+    expect(rows(rounds)).toHaveLength(0);
+  });
+
+  it('hard-rejects any veto item mutation via MCP with 403 for every role including admin and root', async () => {
+    const { call, model, rows } = await setup();
+    const ref = { project_work_item_id: 'A', node_key: 'start' };
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'veto_1', title: '一票否决项', is_veto: true, sort_order: 2 });
+    await call('ipd_review_findings_submit', {
+      ...node, run_id: 'run-veto-1', verdict_suggestion: 'ready', summary_markdown: '预审记录',
+      findings: [{ item_key: 'veto_1', status: 'pass' }],
+    }, agent);
+
+    const before = structuredClone(rows('rd_prereview_checklists'));
+    for (const roles of [agent, ['rd_line_owner'], ['rd_pmo'], ['rd_admin'], ['admin'], ['root']]) {
+      for (const attempt of [
+        { item_key: 'veto_1', status: 'pass' },
+        { item_key: 'veto_1', status: 'pass', is_veto: false, criterion_type: 'review' },
+        { item_key: 'veto_1', status: 'pending', is_checked: false },
+        { item_key: 'veto_1', status: 'na' },
+        { item_key: 'veto_1', status: 'fail' },
+      ]) {
+        await expect(call('ipd_prereview_checklist_toggle', { ...node, ...attempt }, roles))
+          .rejects.toMatchObject({ status: 403, code: 'VETO_ITEM_FORBIDDEN' });
+      }
+    }
+    expect(rows('rd_prereview_checklists')).toEqual(before);
+    expect(rows('rd_node_audit_logs')).toHaveLength(0);
+  });
+
+  it('atomically rejects mixed batches with zero partial writes when any item is disallowed', async () => {
+    const { call, model, rows } = await setup();
+    const ref = { project_work_item_id: 'A', node_key: 'start' };
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'reg_ok', title: '常规通过', is_veto: false, sort_order: 2 });
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'veto_bad', title: '否决项', is_veto: true, sort_order: 3 });
+    await model('rd_prereview_checklists').create({ ...ref, item_key: 'reg_fail', title: '预审未过', is_veto: false, sort_order: 4 });
+    await model('rd_prereview_checklists').create({
+      ...ref, item_key: 'reg_human', title: '人工已判', is_veto: false, sort_order: 5,
+      verdict: 'fail', is_checked: false, checked_by_role: 'PMO', checked_by_user_id: '8', checked_at: new Date(),
+    });
+    await call('ipd_review_findings_submit', {
+      ...node, run_id: 'run-mix-1', verdict_suggestion: 'conditional_pass', summary_markdown: '部分通过',
+      findings: [
+        { item_key: 'reg_ok', status: 'pass' },
+        { item_key: 'reg_fail', severity: 'P1', status: 'fail', reason: '证据不足' },
+      ],
+    }, agent);
+
+    const beforeChecklist = structuredClone(rows('rd_prereview_checklists'));
+    const beforeNodes = structuredClone(rows('rd_workflow_nodes'));
+
+    await expect(call('ipd_prereview_checklist_toggle', {
+      ...node, items: [{ item_key: 'reg_ok', status: 'pass' }, { item_key: 'veto_bad', status: 'pass' }],
+    }, ['admin'])).rejects.toMatchObject({ status: 403, code: 'VETO_ITEM_FORBIDDEN' });
+
+    await expect(call('ipd_prereview_checklist_toggle', {
+      ...node, items: [{ item_key: 'reg_ok', status: 'pass' }, { item_key: 'unknown_key', status: 'pass' }],
+    }, agent)).rejects.toMatchObject({ status: 404, code: 'CHECKLIST_ITEM_NOT_FOUND' });
+
+    await expect(call('ipd_prereview_checklist_toggle', {
+      ...node, items: [{ item_key: 'reg_ok', status: 'pass' }, { item_key: 'reg_fail', status: 'pass' }],
+    }, agent)).rejects.toMatchObject({ status: 409, code: 'PREREVIEW_NOT_PASSED' });
+
+    await expect(call('ipd_prereview_checklist_toggle', {
+      ...node, items: [{ item_key: 'reg_ok', status: 'pass' }, { item_key: 'reg_human', status: 'pass' }],
+    }, agent)).rejects.toMatchObject({ status: 409, code: 'HUMAN_DECISION_PROTECTED' });
+
+    expect(rows('rd_prereview_checklists')).toEqual(beforeChecklist);
+    expect(rows('rd_workflow_nodes')).toEqual(beforeNodes);
+    expect(rows('rd_node_audit_logs')).toHaveLength(0);
+  });
+
+  it('protects human web edits and prevents MCP replay from overwriting or reversing human decisions', async () => {
+    const { db, call, rows } = await setup();
+    await call('ipd_review_findings_submit', {
+      ...node, run_id: 'run-human-1', verdict_suggestion: 'ready', summary_markdown: '预审通过', findings: [],
+    }, agent);
+
+    // Step 1: MCP prechecks regular item
+    await call('ipd_prereview_checklist_toggle', { ...node, item_key: 'start', status: 'pass' }, agent);
+    expect(rows('rd_prereview_checklists').find(r => r.project_work_item_id === 'A' && r.item_key === 'start'))
+      .toMatchObject({ verdict: 'pass', is_checked: true, checked_by_role: 'mcp_prereview' });
+
+    // Step 2: Human unchecks / changes it in web UI
+    await togglePreReviewItem(
+      db as unknown as Database,
+      { projectId: 'A', nodeKey: 'start', itemKey: 'start', isChecked: false, verdict: 'pending', evidenceNote: '人工退回待核' },
+      { userId: '7', role: 'PMO', authorizedRoles: ['PMO'] },
+    );
+    const afterHuman = structuredClone(
+      rows('rd_prereview_checklists').find(r => r.project_work_item_id === 'A' && r.item_key === 'start'),
+    );
+    expect(afterHuman).toMatchObject({ verdict: 'pending', is_checked: false, checked_by_role: 'PMO' });
+
+    // Step 3: MCP replay MUST NOT overwrite or reverse human decision
+    await expect(call('ipd_prereview_checklist_toggle', { ...node, item_key: 'start', status: 'pass' }, ['admin']))
+      .rejects.toMatchObject({ status: 409, code: 'HUMAN_DECISION_PROTECTED' });
+    expect(rows('rd_prereview_checklists').find(r => r.project_work_item_id === 'A' && r.item_key === 'start'))
+      .toEqual(afterHuman);
+  });
+
+  it('rejects project/node mismatch, unknown criterion type, unpassed or stale prereview, and non-pass status', async () => {
+    const { call, model, rows } = await setup();
+    const ref = { project_work_item_id: 'A', node_key: 'start' };
+
+    // No prereview record yet
+    await expect(call('ipd_prereview_checklist_toggle', { ...node, item_key: 'start', status: 'pass' }, agent))
+      .rejects.toMatchObject({ status: 409, code: 'PREREVIEW_REQUIRED' });
+
+    // Foreign project B forbidden for scoped agent
+    await expect(call('ipd_prereview_checklist_toggle', { project_id: 'B', node_key: 'start', item_key: 'start', status: 'pass' }, agent))
+      .rejects.toMatchObject({ status: 403 });
+
+    // Mismatched node (item_key 'next' does not belong to node 'start')
+    await expect(call('ipd_prereview_checklist_toggle', { ...node, item_key: 'next', status: 'pass' }, agent))
+      .rejects.toMatchObject({ status: 404, code: 'CHECKLIST_ITEM_NOT_FOUND' });
+
+    // Unknown criterion type (is_veto is null)
+    const unknownRow = await model('rd_prereview_checklists').create({ ...ref, item_key: 'mystery', title: '未知类型', sort_order: 2 });
+    const rawUnknown = rows('rd_prereview_checklists').find(r => r.id === unknownRow.id)!;
+    rawUnknown.is_veto = null;
+    await expect(call('ipd_prereview_checklist_toggle', { ...node, item_key: 'mystery', status: 'pass', is_veto: false }, agent))
+      .rejects.toMatchObject({ status: 409, code: 'CRITERION_TYPE_UNKNOWN' });
+
+    // Non-pass status rejected
+    for (const bad of [{ status: 'fail' }, { status: 'pending' }, { status: 'na' }, { status: 'pass', is_checked: false }]) {
+      await expect(call('ipd_prereview_checklist_toggle', { ...node, item_key: 'start', ...bad }, agent))
+        .rejects.toMatchObject({ status: 400, code: 'INVALID_CHECKLIST_STATUS' });
+    }
+
+    // Veto-blocked prereview rejected
+    const t1 = new Date(Date.now() - 10_000);
+    await model('rd_ipd_review_findings').create({
+      ...node, run_id: 'run-blocked', status: 'returned_for_fix', verdict_suggestion: 'veto_blocked',
+      summary_markdown: '存在否决项阻断', findings_json: [{ severity: 'P0', reason: '阻断' }], created_by: '7', created_at: t1,
+    });
+    await expect(call('ipd_prereview_checklist_toggle', { ...node, item_key: 'start', status: 'pass' }, agent))
+      .rejects.toMatchObject({ status: 409, code: 'PREREVIEW_NOT_PASSED' });
+
+    // Newer ready run supersedes older run_id
+    const t2 = new Date(Date.now() - 5_000);
+    await model('rd_ipd_review_findings').create({
+      ...node, run_id: 'run-ready-new', status: 'pending_ipmt_review', verdict_suggestion: 'ready',
+      summary_markdown: '新一轮通过', findings_json: [], created_by: '7', created_at: t2,
+    });
+    await expect(call('ipd_prereview_checklist_toggle', { ...node, run_id: 'run-blocked', item_key: 'start', status: 'pass' }, agent))
+      .rejects.toMatchObject({ status: 409, code: 'PREREVIEW_STALE' });
+
+    // Deliverable resubmitted after prereview makes prereview stale
+    await model('rd_ipd_agent_events').create({
+      ...node, event_type: 'deliverable_submitted', payload_json: { lock_version: 2 },
+      created_at: new Date(Date.now() - 1_000), acked_at: null,
+    });
+    await expect(call('ipd_prereview_checklist_toggle', { ...node, run_id: 'run-ready-new', item_key: 'start', status: 'pass' }, agent))
+      .rejects.toMatchObject({ status: 409, code: 'PREREVIEW_STALE' });
   });
 });
