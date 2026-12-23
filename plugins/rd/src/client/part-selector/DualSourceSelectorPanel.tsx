@@ -233,44 +233,60 @@ export function DualSourceSelectorPanel({
   function details(part: SelectablePart) {
     const model = [part.manufacturer, part.mpn].filter(Boolean).join(' ');
     const parameters = part.parameters.slice(0, 3).map(({ value }) => value).join(' · ');
+    const ellipsisStyle = {
+      display: 'block',
+      maxWidth: 280,
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+    } as const;
     if (part.source === 'company') {
       const label = part.name || model || '—';
+      const subText = [model === part.name ? '' : model, part.description, parameters].filter(Boolean).join(' · ');
       return <>
         <a
           href={partDetailHash(part.sapCode)}
           className="rd-part-link"
           data-part-link="name"
-          style={{ fontWeight: 600, color: 'inherit' }}
+          style={{ ...ellipsisStyle, fontWeight: 600, color: 'inherit' }}
+          title={label}
           onClick={openCompanyDetail(part.sapCode)}
         >
           {label}
         </a>
-        <div style={s.muted}>{[model === part.name ? '' : model, part.description, parameters].filter(Boolean).join(' · ')}</div>
+        {subText && <div style={{ ...s.muted, ...ellipsisStyle }} title={subText}>{subText}</div>}
       </>;
     }
+    const extTitle = model || part.externalPartNo;
+    const extSub = parameters || part.description;
     return <>
       <a
         href={`#plm/parts/external/${encodeURIComponent(part.provider)}/${encodeURIComponent(part.externalPartNo)}`}
         className="rd-part-link"
         data-ext-part-link="mpn"
-        style={{ fontWeight: 600, color: 'inherit' }}
+        style={{ ...ellipsisStyle, fontWeight: 600, color: 'inherit' }}
+        title={extTitle}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
           openExternalDetail(part);
         }}
       >
-        {model || part.externalPartNo}
+        {extTitle}
       </a>
-      <div style={s.muted}>{parameters || part.description}</div>
+      {extSub && <div style={{ ...s.muted, ...ellipsisStyle }} title={extSub}>{extSub}</div>}
     </>;
   }
 
   function packageAndTemp(part: SelectablePart) {
     const temp = operatingTemperature(part);
     return <>
-      {part.packageCode || '—'}
-      {temp && <div style={s.muted}>{temp}</div>}
+      {part.packageCode ? (
+        <span style={{ whiteSpace: 'nowrap' }}>{part.packageCode}</span>
+      ) : (
+        <span style={s.muted}>—</span>
+      )}
+      {temp && <div style={{ ...s.muted, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{temp}</div>}
     </>;
   }
 
@@ -346,12 +362,21 @@ export function DualSourceSelectorPanel({
                 onClick={onSelectCompanyPart ? () => { setPreviewExternal(null); onSelectCompanyPart(part.sapCode); } : undefined}
               >
                 <td style={s.td} onClick={(event) => event.stopPropagation()}>{check(part)}</td>
-                <td style={{ ...s.td, ...s.mono }}>
+                <td style={s.td}>
                   <a
                     href={partDetailHash(part.sapCode)}
                     className="rd-part-link"
                     data-part-link="sap"
-                    style={{ color: 'inherit' }}
+                    style={{
+                      display: 'inline-block',
+                      maxWidth: 180,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      fontVariantNumeric: 'tabular-nums',
+                      color: 'inherit',
+                    }}
+                    title={part.sapCode}
                     onClick={openCompanyDetail(part.sapCode)}
                   >
                     {part.sapCode}
@@ -359,8 +384,8 @@ export function DualSourceSelectorPanel({
                 </td>
                 <td style={s.td}>{details(part)}</td>
                 <td style={s.td}>{packageAndTemp(part)}</td>
-                <td style={s.td}>{part.lifecycle || '—'}</td>
-                <td style={s.td}>{part.preferredGrade || '—'}<div style={s.muted}>{part.reuseCount} 台整机</div></td>
+                <td style={s.td}>{part.lifecycle || <span style={s.muted}>—</span>}</td>
+                <td style={s.td}>{part.preferredGrade || <span style={s.muted}>—</span>}<div style={{ ...s.muted, fontVariantNumeric: 'tabular-nums' }}>{part.reuseCount} 台整机</div></td>
               </tr>;
             })}</tbody>
           </table></ScrollableTable> : !companySearch.busy && !companySearch.error && <div style={s.empty}>公司库无匹配物料</div>}
@@ -396,10 +421,25 @@ export function DualSourceSelectorPanel({
                 onClick={() => openExternalDrawer(part)}
               >
                 <td style={s.td} onClick={(event) => event.stopPropagation()}>{check(part)}</td>
-                <td style={s.td}>{PROVIDER_LABELS[part.provider]}<div style={s.muted}>{part.externalPartNo}</div></td>
+                <td style={s.td}>
+                  <span style={{ whiteSpace: 'nowrap' }}>{PROVIDER_LABELS[part.provider]}</span>
+                  <div
+                    style={{
+                      ...s.muted,
+                      maxWidth: 160,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                    title={part.externalPartNo}
+                  >
+                    {part.externalPartNo}
+                  </div>
+                </td>
                 <td style={s.td}>{details(part)}</td>
                 <td style={s.td}>{packageAndTemp(part)}</td>
-                <td style={s.td}>{part.lifecycle || '—'}</td>
+                <td style={s.td}>{part.lifecycle || <span style={s.muted}>—</span>}</td>
                 <td style={{ ...s.td, ...numericCell }}>{part.stockQty ?? '—'}<div style={s.muted}>{part.leadTime}</div></td>
                 <td style={{ ...s.td, ...numericCell }}>{formatTierPrices(part.publicTierPrices)}</td>
                 <td style={s.td} onClick={(event) => event.stopPropagation()}><div style={s.row}>

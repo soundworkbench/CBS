@@ -773,8 +773,15 @@ export function PlmBomTree({
           >
             <button
               type="button"
-              className="rd-ebom-sap rd-part-link"
+              className="rd-part-link"
               data-plm-part-link="sap"
+              style={{
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: '100%',
+              }}
               title={`查看 ${row.sap} 物料详情`}
               onClick={(event) => {
                 event.stopPropagation();
@@ -896,8 +903,31 @@ export function PlmBomTree({
           );
           return (
             <div data-plm-bom-category-cell={row.sap}>
-              <div>{categoryDisplay}</div>
-              {part?.spec && <div className="text-xs text-muted-foreground">{part.spec}</div>}
+              <div
+                style={{
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: 260,
+                }}
+                title={categoryDisplay}
+              >
+                {categoryDisplay}
+              </div>
+              {part?.spec && (
+                <div
+                  style={{
+                    color: 'var(--muted-foreground)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    maxWidth: 260,
+                  }}
+                  title={part.spec}
+                >
+                  {part.spec}
+                </div>
+              )}
             </div>
           );
         },
@@ -911,7 +941,9 @@ export function PlmBomTree({
         render: ({ row }) => (
           <span className="rd-ebom-qty-cell">
             <span className="rd-ebom-qty-num">{row.qty}</span>
-            {row.unit && <span className="rd-ebom-qty-unit">{row.unit}</span>}
+            {row.unit && (
+              <span style={{ marginLeft: 4, color: 'var(--muted-foreground)' }}>{row.unit}</span>
+            )}
           </span>
         ),
       });
@@ -920,7 +952,14 @@ export function PlmBomTree({
       cols.push({
         key: 'rev',
         label: '版本',
-        render: ({ row }) => row.part?.rev || '—',
+        render: ({ row }) =>
+          row.part?.rev ? (
+            <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+              {row.part.rev}
+            </span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          ),
       });
     }
     if (showStatus) {
@@ -954,7 +993,7 @@ export function PlmBomTree({
 
           let content: React.ReactNode;
           if (!enableLinkedDocs || !rowSap) {
-            content = <span className="text-xs text-muted-foreground">—</span>;
+            content = <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
           } else {
             const isControlled = linkedDocsBySap !== undefined;
             const isVerified = isControlled
@@ -1010,16 +1049,16 @@ export function PlmBomTree({
                 );
               } else {
                 content = (
-                  <span className="text-xs text-muted-foreground" data-plm-docs-status="verified">
+                  <span style={{ color: 'var(--muted-foreground)' }} data-plm-docs-status="verified">
                     —
                   </span>
                 );
               }
             } else if (isControlled) {
-              content = <span className="text-xs text-muted-foreground">—</span>;
+              content = <span style={{ color: 'var(--muted-foreground)' }}>—</span>;
             } else if (linkedDocsStatus === 'loading' || linkedDocsStatus === 'idle') {
               content = (
-                <span className="text-xs text-muted-foreground" data-plm-docs-status="loading">
+                <span style={{ color: 'var(--muted-foreground)' }} data-plm-docs-status="loading">
                   加载中…
                 </span>
               );
@@ -1068,7 +1107,14 @@ export function PlmBomTree({
       cols.push({
         key: 'plant',
         label: '工厂 / 工具',
-        render: ({ row }) => row.plant || row.part?.plants?.[0] || row.part?.tool || '—',
+        render: ({ row }) => {
+          const val = row.plant || row.part?.plants?.[0] || row.part?.tool;
+          return val ? (
+            <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{val}</span>
+          ) : (
+            <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+          );
+        },
       });
     }
     if (showDiff) {
@@ -1077,13 +1123,30 @@ export function PlmBomTree({
         label: '红线差异 / SAP 状态',
         render: ({ row }) =>
           row.diff === 'same' ? (
-            row.part?.sapSyncStatus || '—'
+            row.part?.sapSyncStatus ? (
+              <span style={{ whiteSpace: 'nowrap' }}>{row.part.sapSyncStatus}</span>
+            ) : (
+              <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+            )
           ) : (
             <>
               <StatusPill tone={row.diff === 'del' ? 'danger' : 'warn'}>
                 {BOM_DIFF_LABELS[row.diff]}
               </StatusPill>
-              {row.diffTxt && <div className="text-xs text-muted-foreground">{row.diffTxt}</div>}
+              {row.diffTxt && (
+                <div
+                  style={{
+                    color: 'var(--muted-foreground)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    maxWidth: 220,
+                  }}
+                  title={row.diffTxt}
+                >
+                  {row.diffTxt}
+                </div>
+              )}
             </>
           ),
       });

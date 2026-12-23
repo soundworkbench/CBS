@@ -47,8 +47,8 @@ export const partStyles = {
   tableWrap: { width: '100%', overflowX: 'auto' },
   table: { width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 },
   th: { ...tableHeader, borderBottom: border, whiteSpace: 'nowrap' },
-  td: { padding: '9px 12px', verticalAlign: 'top', borderBottom: border, overflowWrap: 'anywhere' },
-  muted: { color: color.muted, fontSize: 12 },
+  td: { padding: '9px 12px', verticalAlign: 'top', borderBottom: border },
+  muted: { color: color.muted },
   mono: { fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace' },
   pill: { borderRadius: 4, padding: '2px 7px', background: color.soft, color: color.brand, fontSize: 12 },
   notice: {
