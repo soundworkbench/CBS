@@ -4,8 +4,9 @@
  * with zero new chunks and zero initial-bundle expansion.
  */
 
-export const CANONICAL_LINE_CODES = ['L1', 'L2', 'L3', 'L4', 'L5'] as const;
-export type CanonicalLineCode = (typeof CANONICAL_LINE_CODES)[number];
+import { canonical } from '../../shared/product-lines.json';
+
+export type CanonicalLineCode = 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
 
 export interface CanonicalLineSpec {
   readonly lineCode: CanonicalLineCode;
@@ -14,21 +15,19 @@ export interface CanonicalLineSpec {
   readonly displayName: string;
 }
 
-export const CANONICAL_PRODUCT_LINES: readonly CanonicalLineSpec[] = [
-  { lineCode: 'L1', shortPrefix: 'EL', shortName: '电声', displayName: '电声产品线' },
-  { lineCode: 'L2', shortPrefix: 'IM', shortName: '声像', displayName: '声像产品线' },
-  { lineCode: 'L3', shortPrefix: 'NO', shortName: '噪声', displayName: '噪声产品线' },
-  { lineCode: 'L4', shortPrefix: 'DA', shortName: '数采', displayName: '数采产品线' },
-  { lineCode: 'L5', shortPrefix: 'SE', shortName: '传感', displayName: '传感产品线' },
-] as const;
+// Built-in names. The catalog API supplies names from the platform dictionary.
+export const CANONICAL_PRODUCT_LINES = canonical.map((line) => ({
+  lineCode: line.code,
+  shortPrefix: line.prefix,
+  shortName: line.shortLabel,
+  displayName: line.displayName,
+})) as readonly CanonicalLineSpec[];
 
-export const CANONICAL_LINE_MAP: Readonly<Record<CanonicalLineCode, CanonicalLineSpec>> = {
-  L1: CANONICAL_PRODUCT_LINES[0]!,
-  L2: CANONICAL_PRODUCT_LINES[1]!,
-  L3: CANONICAL_PRODUCT_LINES[2]!,
-  L4: CANONICAL_PRODUCT_LINES[3]!,
-  L5: CANONICAL_PRODUCT_LINES[4]!,
-};
+export const CANONICAL_LINE_CODES = CANONICAL_PRODUCT_LINES.map((line) => line.lineCode);
+
+export const CANONICAL_LINE_MAP = Object.fromEntries(
+  CANONICAL_PRODUCT_LINES.map((line) => [line.lineCode, line]),
+) as Readonly<Record<CanonicalLineCode, CanonicalLineSpec>>;
 
 export const EXCLUDED_PLANNING_UNIT_CODES = new Set([
   'CO',

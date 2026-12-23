@@ -3,10 +3,10 @@ import { Button, WorkbenchColumnToggle } from '@soundworkbench/workbench-kit/pat
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { requestAccessControlAction } from '../access-control/accessControlApi';
 import {
-  factoryLayout, headings, LEGACY_COLUMN_SPLITS, locked, reconcileLayout, type Dictionary, type Ledger, type Layout, type Option, type Settings,
+  factoryLayout, headings, LEGACY_COLUMN_SPLITS, locked, reconcileLayout, type Dictionary, type Ledger, type Layout, type Option, type RuntimeSettings,
 } from '../../shared/adminConfig';
 
-const pending = new Map<string, Promise<Settings>>();
+const pending = new Map<string, Promise<RuntimeSettings>>();
 const refreshEvent = 'rd-config-refresh';
 
 export function invalidateConfig() {
@@ -17,14 +17,14 @@ export function invalidateConfig() {
 function useSettings() {
   const { userId, roles } = useWorkbenchCapabilities();
   const identity = userId && JSON.stringify([userId, roles]);
-  const [state, set] = useState<{ identity: string; settings: Settings }>();
+  const [state, set] = useState<{ identity: string; settings: RuntimeSettings }>();
   useEffect(() => {
     if (!identity) return;
-    let current: Promise<Settings> | undefined;
+    let current: Promise<RuntimeSettings> | undefined;
     function load() {
       if (!identity) return;
       const key = identity;
-      const task = pending.get(key) ?? requestAccessControlAction<Settings>('adminConfigRuntime');
+      const task = pending.get(key) ?? requestAccessControlAction<RuntimeSettings>('adminConfigRuntime');
       pending.set(key, task);
       current = task;
       void task.then(settings => {
@@ -38,6 +38,10 @@ function useSettings() {
     return () => { current = undefined; window.removeEventListener(refreshEvent, load); };
   }, [identity]);
   return state?.identity === identity ? state?.settings : undefined;
+}
+
+export function usePlatformLines() {
+  return useSettings()?.platform_lines;
 }
 
 export function useDictionary(key: Dictionary) {

@@ -1,4 +1,5 @@
-import { useDictionary, useEnabledDefault } from '../admin-config/runtime';
+import { projectLineNames } from '../../shared/product-lines';
+import { useDictionary, useEnabledDefault, usePlatformLines } from '../admin-config/runtime';
 import { errorText } from '../api/feedback';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
 import { RdSelect } from '../ui/RdSelect';
@@ -16,7 +17,6 @@ import {
   computeRecommendedNodeKeys,
   DEFAULT_IPD_TEMPLATE_KEY,
   DEFAULT_IPD_TEMPLATES,
-  IPD_PRODUCT_LINES,
   IPD_PROJECT_CATEGORIES,
   IPD_PROJECT_LEVELS,
   isNodeLockedForGrade,
@@ -123,7 +123,9 @@ export function CreateProjectWizard({
   );
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [name, setName] = useState(defaultName);
-  const [lineName, setLineName] = useState<string>(IPD_PRODUCT_LINES[0]);
+  const lineNames = projectLineNames(usePlatformLines());
+  const [selectedLine, setLineName] = useState('');
+  const lineName = lineNames.includes(selectedLine) ? selectedLine : lineNames[0];
   const [planningProductCode, setPlanningProductCode] = useState<string>('');
   const [lpdtRoleCode, setLpdtRoleCode] = useState<string>('');
   const [projectTier, setProjectTier] = useState<IpdProjectLevel>('部门级');
@@ -165,7 +167,7 @@ export function CreateProjectWizard({
     const baseTpl = providedTemplates?.[0] ?? DEFAULT_IPD_TEMPLATES[0];
     setStep(1);
     setName(defaultName);
-    setLineName(IPD_PRODUCT_LINES[0]);
+    setLineName('');
     setPlanningProductCode('');
     setLpdtRoleCode('');
     setProjectTier('部门级');
@@ -392,7 +394,7 @@ export function CreateProjectWizard({
                 <label style={fieldGroupStyle}>
                   <span style={fieldLabelStyle}>产品线</span>
                   <RdSelect aria-label="产品线" data-testid="wizard-select-line" value={lineName} onValueChange={setLineName} style={fieldControlStyle}
-                    options={IPD_PRODUCT_LINES.map((line) => ({ value: line, label: line }))} />
+                    options={lineNames.map((line) => ({ value: line, label: line }))} />
                 </label>
 
                 <label style={fieldGroupStyle}>

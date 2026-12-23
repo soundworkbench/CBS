@@ -720,8 +720,8 @@ export async function getBizOverviewSummary(db: Database, actor: ProductWorkbenc
     canFin ? readSummaryRows(db, 'rd_product_lead_attributions', ['attributed_booked_rev_k']) : [],
   ]);
 
-  const lineNames = new Map<string, string>(external.lines.map((l) => [l.lineCode, l.displayName]));
-  const resolveLine = (key: string) => canonicalLine(key) ?? canonicalLine(lineNames.get(key));
+  // Projects can store a name chosen from the platform dictionary.
+  const resolveLine = (key: string) => canonicalLine(key) ?? external.lineNames.code(key);
   const merged = new Map(external.products.map((p) => [p.productCode, {
     kind: p.lifecycleKind,
     stage: p.lifecycleKind === 'formal' ? 'on_sale' : 'planning',

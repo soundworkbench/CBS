@@ -1,3 +1,5 @@
+// Every product line view already loads this module, so the defaults share its chunk.
+import '../../shared/product-lines';
 import { canceled } from './feedback';
 import type { APIClientLike } from '@nocobase/client';
 import type {

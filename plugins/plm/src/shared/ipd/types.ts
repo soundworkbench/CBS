@@ -1,5 +1,6 @@
 import { weeklySchema } from '../weekly-schema';
 import { z } from 'zod';
+import { projectLineNames } from '../product-lines';
 
 // ==================== Core IPD Enumerations & Schemas ====================
 
@@ -9,8 +10,7 @@ export type IpdProjectSource = z.infer<typeof IpdProjectSourceSchema>;
 export const IpdProjectGradeSchema = z.enum(['S', 'A', 'B']);
 export type IpdProjectGrade = z.infer<typeof IpdProjectGradeSchema>;
 
-export const RD_PRODUCT_LINE_OPTIONS = ['数采传感', '声像噪声', '电声异响'] as const;
-export type RdProductLine = (typeof RD_PRODUCT_LINE_OPTIONS)[number];
+export const RD_PRODUCT_LINE_OPTIONS = projectLineNames();
 
 export const RD_PROJECT_LEVEL_OPTIONS = ['公司级', '部门级'] as const;
 export type RdProjectLevel = (typeof RD_PROJECT_LEVEL_OPTIONS)[number];

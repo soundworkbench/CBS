@@ -1,4 +1,6 @@
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { signalLineLabel } from '../../shared/product-lines';
+import { usePlatformLines } from '../admin-config/runtime';
 import { RdSelect } from '../ui/RdSelect';
 import { Overlay } from '../ui/Overlay';
 import React, { useEffect, useState } from 'react';
@@ -8,7 +10,6 @@ import {
   INTEL_CATEGORIES,
   INTEL_CATEGORY_LABELS,
   INTEL_PRODUCT_LINES,
-  INTEL_PRODUCT_LINE_LABELS,
   INTEL_SOURCE_CHANNELS,
   INTEL_SOURCE_CHANNEL_LABELS,
   type IntelCategory,
@@ -43,6 +44,7 @@ export function IntelIntakeModal({
   onClose,
   onSubmit,
 }: IntelIntakeModalProps) {
+  const platformLines = usePlatformLines();
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [sourceChannel, setSourceChannel] = useState<IntelSourceChannel>('customer_voc');
@@ -178,7 +180,7 @@ export function IntelIntakeModal({
                 value={productLine}
                 onValueChange={(nextValue) => setProductLine(nextValue as IntelProductLine)}
                 style={INPUT_STYLE}
-                options={INTEL_PRODUCT_LINES.map((line) => ({ value: line, label: INTEL_PRODUCT_LINE_LABELS[line] }))}
+                options={INTEL_PRODUCT_LINES.map((line) => ({ value: line, label: signalLineLabel(line, platformLines) }))}
               />
             </div>
             <div>

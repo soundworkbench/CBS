@@ -1,6 +1,7 @@
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
-import { PMO_MANAGEABLE_CONFIG_MODULES } from '../../shared/adminConfig';
+import { PMO_MANAGEABLE_CONFIG_MODULES, type RuntimeSettings } from '../../shared/adminConfig';
+import { readPlatformLines } from '../platform-lines';
 import { listIpdTemplatesAdmin, saveIpdTemplateAdmin } from '../ipd/template-admin-service';
 import { resolveTrustedAccessActor } from '../access-control/auth-resolver';
 import { AccessControlError, isUniqueConstraintError } from '../access-control/errors';
@@ -40,7 +41,8 @@ export function createConfigActions(db: Database) {
       if (!actor.rolesVerifiedFromDb || !IPD_WAVE2A_READ_ALLOWED_ROLES.some(role => actor.effectiveRoles.includes(role))) {
         throw new AccessControlError('FORBIDDEN', 403, '仅研发成员可查看工作台默认配置');
       }
-      return runtimeSettings(db);
+      const settings: RuntimeSettings = await runtimeSettings(db);
+      return { ...settings, platform_lines: await readPlatformLines(db) };
     }),
     adminConfigList: handle(async ctx => {
       const actor = await manager(ctx);
