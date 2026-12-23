@@ -618,6 +618,9 @@ export function createLeadService(options: LeadServiceOptions) {
       [params.eventKey],
       tx,
     );
+    if (existing.length !== 1 || String(existing[0].lead_id) !== params.leadId) {
+      throw new CrmHttpError(409, 'EVENT_KEY_CONFLICT');
+    }
     return { event: existing[0], inserted: false };
   }
 
@@ -1029,6 +1032,9 @@ export function createLeadService(options: LeadServiceOptions) {
             tx,
           );
           if (existingEvt.length === 1) {
+            if (String(existingEvt[0].lead_id) !== leadId) {
+              throw new CrmHttpError(409, 'EVENT_KEY_CONFLICT');
+            }
             return { lead: mapLeadRow(lead, now, options.holidays), event: mapEventRow(existingEvt[0]), idempotent: true };
           }
 
@@ -1668,6 +1674,9 @@ export function createLeadService(options: LeadServiceOptions) {
           tx,
         );
         if (existingEvt.length === 1) {
+          if (String(existingEvt[0].lead_id) !== leadId) {
+            throw new CrmHttpError(409, 'EVENT_KEY_CONFLICT');
+          }
           return { lead: mapLeadRow(lead, now, options.holidays), event: mapEventRow(existingEvt[0]), idempotent: true };
         }
 

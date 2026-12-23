@@ -649,4 +649,86 @@ describe('Phase 1 Batch 2 · 1A Leads Backend', () => {
     expect(normalizePhone('+86 ' + synthPhone(999))).toBe(synthPhone(999));
     expect(normalizePhone('abc')).toBeNull();
   });
+
+  it('rejects cross-lead eventKey reuse in multimodalCapture, marketConfirm, and appendEvent conflict branch without leaking cross-scope payloads', async () => {
+    const svc = createLeadService({ db: h.db });
+    const westSales = await h.readActor(31);
+
+    // Lead B in west region with a sensitive callback transcript stored under a global eventKey
+    const westLead = await svc.asrExtract(westSales, {
+      eventKey: 'evt-west-init',
+      companyName: '华西机密装备有限公司',
+      phone: synthPhone(901),
+      regionCode: 'west',
+      productLine: 'alpha',
+    });
+    const secretEventKey = 'evt-cross-lead-shared';
+    await svc.callbackMerge(westSales, {
+      leadId: westLead.lead.id,
+      eventKey: secretEventKey,
+      transcript: '华西机密报价与回访转写内容',
+    });
+
+    // Lead A in east region accessible to marketing
+    const eastLead = await svc.asrExtract(marketing, {
+      eventKey: 'evt-east-init',
+      companyName: '华东普通客户有限公司',
+      phone: synthPhone(902),
+      regionCode: 'east',
+      productLine: 'alpha',
+    });
+    const eastVersionBefore = eastLead.lead.version;
+
+    // 1. multimodalCapture on Lead A reusing Lead B's eventKey -> 409 EVENT_KEY_CONFLICT, no leak, no mutation
+    await expect(svc.multimodalCapture(marketing, {
+      leadId: eastLead.lead.id,
+      eventKey: secretEventKey,
+      attachments: [{ kind: 'text', source: 'feishu://msg/cross', refId: 'txt-cross' }],
+    })).rejects.toMatchObject({ status: 409, code: 'EVENT_KEY_CONFLICT' });
+
+    // 2. marketConfirm on Lead A reusing Lead B's eventKey -> 409 EVENT_KEY_CONFLICT, no leak, no mutation
+    await expect(svc.marketConfirm(marketing, {
+      leadId: eastLead.lead.id,
+      eventKey: secretEventKey,
+    })).rejects.toMatchObject({ status: 409, code: 'EVENT_KEY_CONFLICT' });
+
+    // 3. Common appendEvent conflict path (via recalculateScore) -> 409 EVENT_KEY_CONFLICT and tx rollback
+    await expect(svc.recalculateScore(marketing, {
+      leadId: eastLead.lead.id,
+      intentLevel: 'high',
+      eventKey: secretEventKey,
+    })).rejects.toMatchObject({ status: 409, code: 'EVENT_KEY_CONFLICT' });
+
+    const eastAfterConflicts = await svc.getLead(marketing, eastLead.lead.id);
+    expect(eastAfterConflicts.lead.version).toBe(eastVersionBefore);
+    expect(eastAfterConflicts.lead.status).toBe('pending_triage');
+    expect(eastAfterConflicts.lead.attachments).toEqual([]);
+
+    // 4. Same-lead idempotency still works for multimodalCapture and marketConfirm
+    const mm1 = await svc.multimodalCapture(marketing, {
+      leadId: eastLead.lead.id,
+      eventKey: 'evt-east-mm-idem',
+      attachments: [{ kind: 'text', source: 'feishu://msg/ok', refId: 'txt-ok' }],
+    });
+    const mm2 = await svc.multimodalCapture(marketing, {
+      leadId: eastLead.lead.id,
+      eventKey: 'evt-east-mm-idem',
+      attachments: [{ kind: 'text', source: 'feishu://msg/ok', refId: 'txt-ok' }],
+    });
+    expect(mm2.idempotent).toBe(true);
+    expect(mm2.event.id).toBe(mm1.event.id);
+    expect(mm2.event.leadId).toBe(eastLead.lead.id);
+
+    const mc1 = await svc.marketConfirm(marketing, {
+      leadId: eastLead.lead.id,
+      eventKey: 'evt-east-mc-idem',
+    });
+    const mc2 = await svc.marketConfirm(marketing, {
+      leadId: eastLead.lead.id,
+      eventKey: 'evt-east-mc-idem',
+    });
+    expect(mc2.idempotent).toBe(true);
+    expect(mc2.event.id).toBe(mc1.event.id);
+    expect(mc2.event.leadId).toBe(eastLead.lead.id);
+  });
 });
