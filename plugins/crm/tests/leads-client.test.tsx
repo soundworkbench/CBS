@@ -1006,4 +1006,167 @@ describe('CRM LeadsPage frontend (1D enhanced)', () => {
     expect(await screen.findByText('当前账号尚未分配可用产线，暂无法录入新线索。')).toBeTruthy();
     expect((screen.getByRole('button', { name: '+ 新建线索' }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('discards stale revealContact and fallback leadGet responses after switching leads without cross-lead contamination', async () => {
+    const leadAPhone = makePhone(1111);
+    const leadBPhone = makePhone(2222);
+    const leadCPhone = makePhone(3333);
+
+    const leadA = makeLead({
+      id: '801',
+      leadCode: 'LD-000801',
+      company: '线索甲企业',
+      contactId: '9801',
+      contactName: '甲联系人',
+      phone: '139****1111',
+      wechat: 'wx_mask_a',
+      email: 'mask_a@example.com',
+    });
+    const leadB = makeLead({
+      id: '802',
+      leadCode: 'LD-000802',
+      company: '线索乙企业',
+      contactId: '9802',
+      contactName: '乙联系人',
+      phone: '139****2222',
+      wechat: 'wx_mask_b',
+      email: 'mask_b@example.com',
+    });
+    const leadC = makeLead({
+      id: '803',
+      leadCode: 'LD-000803',
+      company: '线索丙企业',
+      contactId: undefined,
+      contactName: '丙联系人',
+      phone: '139****3333',
+      wechat: 'wx_mask_c',
+      email: 'mask_c@example.com',
+    });
+
+    const revealADeferred = createDeferred<Response>();
+    const revealBDeferred = createDeferred<Response>();
+    const revealCLateDetail = createDeferred<Response>();
+    let leadCGetCount = 0;
+
+    const writeTextMock = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes(':leadMetadata')) return jsonResponse(makeMetadata());
+        if (url.includes(':access')) return jsonResponse(makeAccess());
+        if (url.includes(':leadList')) {
+          return jsonResponse({
+            view: 'personal',
+            page: 1,
+            pageSize: 50,
+            total: 3,
+            emptyReason: null,
+            items: [leadA, leadB, leadC],
+          } satisfies LeadListResponse);
+        }
+        if (url.includes(':leadGet') && url.includes('leadId=801')) {
+          return jsonResponse({ lead: leadA, events: [] } satisfies LeadDetailResponse);
+        }
+        if (url.includes(':leadGet') && url.includes('leadId=802')) {
+          return jsonResponse({ lead: leadB, events: [] } satisfies LeadDetailResponse);
+        }
+        if (url.includes(':leadGet') && url.includes('leadId=803')) {
+          leadCGetCount += 1;
+          if (leadCGetCount === 1) {
+            return jsonResponse({ lead: leadC, events: [] } satisfies LeadDetailResponse);
+          }
+          return revealCLateDetail.promise;
+        }
+        if (url.includes(':revealContact')) {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { contactId?: string };
+          if (body.contactId === '9801') return revealADeferred.promise;
+          if (body.contactId === '9802') return revealBDeferred.promise;
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    render(<LeadsPage onOpenBlueprint={vi.fn()} />);
+    await screen.findByText('线索甲企业');
+
+    // 1) Open Lead A and click "查看明文" (in-flight)
+    fireEvent.click(screen.getByText('线索甲企业'));
+    const drawer = await screen.findByRole('dialog');
+    await within(drawer).findByText('甲联系人');
+    fireEvent.click(within(drawer).getByRole('button', { name: '查看明文' }));
+    expect(within(drawer).getByRole('button', { name: '读取中…' })).toBeTruthy();
+
+    // 2) Switch to Lead B before Lead A's reveal resolves -> revealBusy resets immediately
+    fireEvent.click(screen.getByRole('button', { name: '下一条' }));
+    await within(drawer).findByText('乙联系人');
+    const revealBtnOnB = within(drawer).getByRole('button', { name: '查看明文' }) as HTMLButtonElement;
+    expect(revealBtnOnB.disabled).toBe(false);
+
+    // 3) Lead A's reveal resolves late -> must be discarded; Lead B must keep its own masked phone & copy
+    revealADeferred.resolve(
+      jsonResponse({
+        contactId: '9801',
+        phone: leadAPhone,
+        email: 'plain_a@example.com',
+        imHandle: 'wx_plain_a',
+      }),
+    );
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    const contactCard = within(drawer).getByRole('region', { name: '联系人信息' });
+    expect(within(contactCard).queryByText(leadAPhone)).toBeNull();
+    expect(within(contactCard).queryByText('plain_a@example.com')).toBeNull();
+    expect(within(contactCard).queryByText('wx_plain_a')).toBeNull();
+    expect(within(contactCard).getByText('139****2222')).toBeTruthy();
+
+    fireEvent.click(within(contactCard).getByRole('button', { name: '一键复制' }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+    });
+    const copied = String(writeTextMock.mock.calls[0][0]);
+    expect(copied).toContain('乙联系人');
+    expect(copied).toContain('139****2222');
+    expect(copied).not.toContain(leadAPhone);
+
+    // 4) Switch to Lead C (no contactId), trigger fallback reveal, then switch back to Lead B and start Lead B reveal
+    fireEvent.click(screen.getByRole('button', { name: '下一条' }));
+    await within(drawer).findByText('丙联系人');
+    fireEvent.click(within(drawer).getByRole('button', { name: '查看明文' }));
+
+    fireEvent.click(screen.getByRole('button', { name: '上一条' }));
+    await within(drawer).findByText('乙联系人');
+    fireEvent.click(within(drawer).getByRole('button', { name: '查看明文' }));
+    expect(within(drawer).getByRole('button', { name: '读取中…' })).toBeTruthy();
+
+    // Stale Lead C fallback response arrives late -> must NOT overwrite Lead B detail or clear Lead B's revealBusy
+    revealCLateDetail.resolve(
+      jsonResponse({
+        lead: { ...leadC, phone: leadCPhone, email: 'plain_c@example.com', wechat: 'wx_plain_c' },
+        events: [],
+      } satisfies LeadDetailResponse),
+    );
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    expect(within(drawer).getByText('乙联系人')).toBeTruthy();
+    expect(within(drawer).queryByText('丙联系人')).toBeNull();
+    expect(within(drawer).queryByText(leadCPhone)).toBeNull();
+    expect(within(drawer).getByRole('button', { name: '读取中…' })).toBeTruthy();
+
+    // Lead B's own reveal completes normally
+    revealBDeferred.resolve(
+      jsonResponse({
+        contactId: '9802',
+        phone: leadBPhone,
+        email: 'plain_b@example.com',
+        imHandle: 'wx_plain_b',
+      }),
+    );
+    expect(await within(drawer).findByText(leadBPhone)).toBeTruthy();
+  });
 });

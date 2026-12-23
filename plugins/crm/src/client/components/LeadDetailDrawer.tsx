@@ -104,8 +104,11 @@ export function LeadDetailDrawer({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
-  // Race-condition protection for detail fetch
+  // Race-condition protection for detail fetch and contact reveal
   const seqRef = useRef(0);
+  const revealSeqRef = useRef(0);
+  const activeLeadIdRef = useRef<string | null>(open ? leadId : null);
+  activeLeadIdRef.current = open ? leadId : null;
   const abortRef = useRef<AbortController | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -121,6 +124,7 @@ export function LeadDetailDrawer({
   );
 
   function resetDrafts() {
+    revealSeqRef.current += 1;
     setFirstCallNote('');
     setConfirmSource('');
     setConfirmLeaderId('');
@@ -128,6 +132,7 @@ export function LeadDetailDrawer({
     setReassignOwnerId('');
     setReassignReason('');
     setRevealed(null);
+    setRevealBusy(false);
     setCopyNotice(null);
     setActionError(null);
     setActionNotice(null);
@@ -166,6 +171,7 @@ export function LeadDetailDrawer({
       });
 
     return () => {
+      revealSeqRef.current += 1;
       controller.abort();
     };
   }, [open, leadId, reloadTick]);
@@ -227,20 +233,28 @@ export function LeadDetailDrawer({
   }
 
   async function handleRevealContact() {
-    if (!detail || revealBusy) return;
+    if (!detail || detail.id !== leadId || revealBusy) return;
     if (revealed) {
+      revealSeqRef.current += 1;
       setRevealed(null);
       return;
     }
+    const targetLeadId = detail.id;
+    const revealSeq = ++revealSeqRef.current;
+    const detailSeq = seqRef.current;
     setRevealBusy(true);
     setActionError(null);
     try {
       if (detail.contactId) {
         const res = await revealContact(detail.contactId);
+        if (revealSeq !== revealSeqRef.current || activeLeadIdRef.current !== targetLeadId) return;
         setRevealed({ phone: res.phone, email: res.email, imHandle: res.imHandle });
       } else {
         const fresh = await fetchLeadDetail(detail.id);
-        setDetail(fresh.lead);
+        if (revealSeq !== revealSeqRef.current || activeLeadIdRef.current !== targetLeadId) return;
+        if (detailSeq === seqRef.current) {
+          setDetail(fresh.lead);
+        }
         setRevealed({
           phone: fresh.lead.phone,
           email: fresh.lead.email ?? null,
@@ -248,9 +262,12 @@ export function LeadDetailDrawer({
         });
       }
     } catch (error) {
+      if (revealSeq !== revealSeqRef.current || activeLeadIdRef.current !== targetLeadId) return;
       setActionError(error instanceof CrmApiError ? error.message : '查看明文失败，请确认权限后重试');
     } finally {
-      setRevealBusy(false);
+      if (revealSeq === revealSeqRef.current && activeLeadIdRef.current === targetLeadId) {
+        setRevealBusy(false);
+      }
     }
   }
 
