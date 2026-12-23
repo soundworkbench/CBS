@@ -232,14 +232,17 @@ export function ActionIcon({ kind }: { kind: 'open' | 'save' | 'follow' | 'share
   return <Icon aria-hidden="true" className="cry-ins-action-icon" size={16} />;
 }
 
-function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, children }: {
+function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, collapseOnFail = false, onOpen, children }: {
   id: string; kind?: MediaKind; enabled?: boolean; className: string; size?: string;
-  alt: string; fallback: React.ReactNode; children?: React.ReactNode;
+  alt: string; fallback: React.ReactNode; collapseOnFail?: boolean; onOpen?: () => void; children?: React.ReactNode;
 }) {
   const api = React.useContext(InsightsRuntime)?.api;
   const ref = React.useRef<HTMLSpanElement>(null);
   const [image, setImage] = React.useState('');
+  const [failed, setFailed] = React.useState(false);
   React.useEffect(() => {
+    setImage('');
+    setFailed(false);
     if (!enabled || !api || !ref.current) return;
     const controller = new AbortController();
     let url: string | undefined;
@@ -248,11 +251,16 @@ function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, child
         method: 'get', url: 'insightsWorkbench:productImage', params: { source_id: id, ...(kind && { kind }) },
         responseType: 'blob', signal: controller.signal, skipNotify: true,
       }).then(({ data }) => {
-        if (!controller.signal.aborted && data instanceof Blob) {
+        if (controller.signal.aborted) return;
+        if (data instanceof Blob && data.size > 0) {
           url = URL.createObjectURL(data);
           setImage(url);
+        } else if (collapseOnFail) {
+          setFailed(true);
         }
-      }).catch(() => {});
+      }).catch(() => {
+        if (!controller.signal.aborted && collapseOnFail) setFailed(true);
+      });
     };
     const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) {
@@ -267,10 +275,14 @@ function ProxiedImage({ id, kind, enabled, className, size, alt, fallback, child
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [api, enabled, id, kind]);
+  }, [api, enabled, id, kind, collapseOnFail]);
+  if (collapseOnFail && (!enabled || failed)) return null;
+  if (collapseOnFail && !image) {
+    return <span ref={ref} className="cry-ins-cover-probe" aria-hidden="true" data-enabled={Boolean(enabled)} data-loaded="false" />;
+  }
+  const img = image ? <img src={image} alt={alt} onError={() => { setImage(''); if (collapseOnFail) setFailed(true); }} /> : null;
   return <span ref={ref} className={className} data-size={size} data-enabled={Boolean(enabled)} data-loaded={Boolean(image)}>
-    {image ? <img src={image} alt={alt} onError={() => setImage('')} /> : fallback}
-    {children}
+    {img ? (onOpen ? <button type="button" className="cry-ins-cover-trigger" aria-label={alt ? `查看 ${alt} 详情` : '查看详情'} onClick={onOpen}>{img}{children}</button> : <>{img}{children}</>) : <>{fallback}{children}</>}
   </span>;
 }
 
@@ -288,10 +300,10 @@ export function BrandMark({ name, id = '', kind = 'logo', compact = false }: {
   </span>;
 }
 
-export function StoryCover({ row, video }: { row: InsightsRow; video: boolean }) {
-  if (!row.hasCover && !video) return null;
-  return <ProxiedImage key={row.sourceId} id={row.sourceId} kind="cover" enabled={row.hasCover}
-    className="cry-ins-story-cover" alt="" fallback={null}>
+export function StoryCover({ row, video = false, onOpen }: { row: InsightsRow; video?: boolean; onOpen?: () => void }) {
+  if (!row.hasCover) return null;
+  return <ProxiedImage key={row.sourceId} id={row.sourceId} kind="cover" enabled={row.hasCover} collapseOnFail
+    className="cry-ins-story-cover" alt={rowTitle(row)} fallback={null} onOpen={onOpen}>
     {video && <span className="cry-ins-play" aria-label="视频" role="img"><ActionIcon kind="play" /></span>}
   </ProxiedImage>;
 }
