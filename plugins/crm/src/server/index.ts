@@ -6,11 +6,17 @@ import {
 import { CRM_WORKBENCH_REGISTRATION } from '../shared/shell-domain';
 import { CRM_BLUEPRINT_SPEC } from './blueprint';
 import { createActorReader, readGrants, userId } from './access';
-import { accessAction, crmMcpProvider, guardResources, RESOURCE } from './actions';
+import {
+  LEADS_RESOURCE, RESOURCE, accessAction, createLeadActions, crmMcpProvider, guardResources,
+} from './actions';
+import { createLeadService } from './leads-service';
 import { CRM_COLLECTIONS, ensureCrmSchema } from './schema';
 
 export { CRM_BLUEPRINT_SPEC };
 export { requireApproval, requireRecordAccess, requireWritable } from './access';
+export { createDbLeaderResolver, CrmLeadError } from './leads-scope';
+export { computeExplainableScore, createLeadService } from './leads-service';
+export { ensureLeadUniqueIndexes } from './schema';
 
 export default class CrmServer extends Plugin {
   private readonly cleanup: Array<() => void> = [];
@@ -25,15 +31,24 @@ export default class CrmServer extends Plugin {
     await ensureCrmSchema(this.db);
     const lookup = serverNotifications(this.app);
     const read = createActorReader(this.db, id => lookup.resolveUserChannelIdentity(id, 'feishu'));
+    const leadService = createLeadService(this.db);
+    const leadActions = createLeadActions(read, leadService);
+    const leadActionNames = Object.keys(leadActions);
+
     this.app.acl.use(guardResources);
     this.app.resourceManager.use(async (ctx, next) => {
-      if (ctx.action?.resourceName === RESOURCE) {
+      if (ctx.action?.resourceName === RESOURCE || ctx.action?.resourceName === LEADS_RESOURCE) {
         await recoverStaleRoleHeader(ctx, id => readGrants(this.db, userId(id)));
       }
       return next();
     }, { tag: 'crm-role-recovery', after: 'auth', before: 'setCurrentRole' });
+
     this.app.resourceManager.define({ name: RESOURCE, only: ['access'], actions: { access: accessAction(read) } });
     this.app.acl.allow(RESOURCE, ['access'], 'loggedIn');
+
+    this.app.resourceManager.define({ name: LEADS_RESOURCE, only: leadActionNames, actions: leadActions });
+    this.app.acl.allow(LEADS_RESOURCE, leadActionNames, 'loggedIn');
+
     this.unregister();
     this.cleanup.push(serverWorkbenchRegistry(this.app).register(CRM_WORKBENCH_REGISTRATION));
     this.cleanup.push(serverBlueprintRegistry(this.app).register(CRM_BLUEPRINT_SPEC));
