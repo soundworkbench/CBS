@@ -27,23 +27,23 @@ export type ToolCase = ReturnType<typeof read>;
 // Names follow the plugin registry. The shared gateway also qualifies unprefixed names.
 export const toolCases: Record<string, ToolCase[]> = {
   'biz-overview': [
-    query('biz_overview_summary', '读取经营概况', '工程身份收到财务受限标记，结果省略净收入。',
-      '用经营与工程身份依次查询同一组合，比较返回字段。', '受限时不能用零值暗示收入。'),
+    query('biz_overview_summary', '读取经营概况', '工程成员会看到财务查看受限的提示，看不到净收入。',
+      '分别以经营和工程身份查看同一组产品，比较可见指标。', '受限时不能用零值暗示收入。'),
   ],
   'biz-products': [
     read('product_catalog_list', '筛选目录主档', '清单仅列出匹配产品线和生命周期的产品。',
       '准备两条线的同名产品，按线和阶段筛选。', '同名记录不得合并。', blueprintEvidence),
     read('product_detail_get', '按编码读取产品关联', '产品详情包含对应版本与关联项目，过滤受限附件。',
       '分别按编号和编码查询同一产品，比较关联项与文件字段。', '不得返回存储位置或下载地址。', shell),
-    read('product_versions_list', '按轨道查询版本', '返回指定产品在所选轨道上的版本。',
-      '给两个产品设置同名轨道，限定产品和状态查询。', '不能混入其他产品版本。', blueprintEvidence),
-    write('product_update', '按版本更新产品主档', '具备主档写权限时按预期版本更新属性。',
-      '提交当前版本，再以旧版本改名，核对保存值和响应字段。', '普通项目写权限不能代替主档授权。', shell),
-    write('product_version_upsert', '维护产品版本记录', '新增版本关联指定产品，修订时核对已有版本号。',
-      '为产品新建版本，带记录编号和预期锁版本修改发布日期。', '不得通过修订重复新增版本。', blueprintEvidence),
+    read('product_versions_list', '按轨道查询版本', '选择在售或在研等阶段后，只列出当前产品在该阶段的版本。',
+      '让两个产品各有一个在售版本，选中其中一个产品并筛选在售版本。', '不能混入其他产品版本。', blueprintEvidence),
+    write('product_update', '按版本更新产品主档', '获准编辑产品资料的成员可以保存修改，资料已被他人更新时需重新核对。',
+      '在两处打开同一份资料，先后改名并保存，核对第一次保存的名称是否保留。', '普通项目写权限不能代替主档授权。', shell),
+    write('product_version_upsert', '维护产品版本记录', '新版本归入选定的产品，修改日期时会核对记录是否已更新。',
+      '新建一个版本，修改上市日期，再用修改前的记录尝试保存。', '不得通过修订重复新增版本。', blueprintEvidence),
   ],
   'biz-growth': [
-    query('gtm_launches_list', '检索上市就绪度', '按产品线和状态返回可见计划及就绪度。',
+    query('gtm_launches_list', '检索上市就绪度', '按产品线和状态筛选后，只显示有权查看的计划和准备进度。',
       '用分属两个项目的同状态计划查询并核对总数。', '分页总数不能泄露不可见项目。'),
   ],
   insights: [

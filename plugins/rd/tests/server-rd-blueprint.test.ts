@@ -5,6 +5,7 @@ import {
 } from '../../../packages/workbench-kit/src/blueprint/gate';
 import { createBlueprintRegistry } from '../../workbench-shell/src/shared/blueprint';
 import { buildRdBlueprintSpec } from '../src/server/blueprint/rd-blueprint-spec';
+import { feature, foldMcp, portfolio } from '../src/server/blueprint/features';
 import { MCP_DOMAIN_COVERAGE_MANIFEST } from '../src/server/mcp/coverage';
 import { MCP_TOOLS } from '../src/server/mcp/tools';
 import { buildRdShellDomain } from '../src/shared/shell-domain';
@@ -27,7 +28,7 @@ const planned = new Set([
 
 it('aligns all 27 modules with the owner menu and platform and keeps every view compliant', () => {
   const spec = buildRdBlueprintSpec();
-  expect(spec).toMatchObject({ version: 'v6.2', updatedAt: '2026-12-21', gatePolicy: 'pstack-v2' });
+  expect(spec).toMatchObject({ version: 'v7.0', updatedAt: '2026-12-23', gatePolicy: 'pstack-v2' });
   expect(spec.nodes.map(node => node.title)).toEqual(['经营增长', '产品规划', '研发项目', '工程数据', '平台底座']);
   const groups = [...buildRdShellDomain(true).menus, {
     key: 'platform', children: [
@@ -58,6 +59,58 @@ it('aligns all 27 modules with the owner menu and platform and keeps every view 
     if (isLeaf) expect(depth, node.id).toBe(3);
     else expect(depth, node.id).toBeLessThan(3);
   }
+});
+
+const foldedEvidenceIds: Record<string, string> = {
+  'biz-overview-summary': 'biz-overview-mcp-biz_overview_summary',
+  'biz-products-filter': 'biz-products-mcp-product_catalog_list',
+  'biz-products-links': 'biz-products-mcp-product_detail_get',
+  'biz-products-versions': 'biz-products-mcp-product_versions_list',
+  'biz-products-edit': 'biz-products-mcp-product_update',
+  'biz-products-release': 'biz-products-mcp-product_version_upsert',
+  'biz-growth-plans': 'biz-growth-mcp-gtm_launches_list',
+};
+
+it('shows 29 business actions with page and tool access in the same tree', () => {
+  const biz = buildRdBlueprintSpec().nodes.find(node => node.id === 'biz')!;
+  const flat = flattenBlueprintTree([biz]);
+  const leaves = flat.filter(item => item.isLeaf);
+  expect(leaves).toHaveLength(29);
+  expect(new Set(leaves.map(({ node }) => node.title)).size).toBe(29);
+  expect(biz.children!.map(module => [module.id, leaves.filter(item => item.ancestorIds[1] === module.id).length]))
+    .toEqual([['biz-overview', 9], ['biz-products', 10], ['biz-growth', 10]]);
+  for (const { node } of flat) {
+    expect(node.id).not.toContain('-mcp');
+    expect([node.title, node.viewForm, ...node.tabs!].join(' ')).not.toMatch(/[a-zA-Z_]/);
+  }
+  const folded = leaves.filter(({ node }) => node.entryCoverage!.mcp !== '不适用');
+  expect(folded.map(({ node }) => node.id).sort()).toEqual(Object.keys(foldedEvidenceIds).sort());
+  for (const { node, ancestorIds } of folded) {
+    const module = biz.children!.find(item => item.id === ancestorIds[1])!;
+    const page = '/plm/' + module.id.replace('-', '/');
+    expect(node.entryCoverage!.page).toBe(page);
+    expect(node.contract!.userEntrypoints).toContain(module.title + ' · ' + page);
+    expect(node.tabs).toEqual(module.tabs);
+    expect(node.viewForm).toBe(module.viewForm);
+    expect(node.coveredPaths).toEqual(expect.arrayContaining([
+      expect.stringMatching(/^plugins\/rd\/src\/client\//), expect.stringMatching(/^plugins\/rd\/src\/server\/mcp\/tools\//),
+    ]));
+    expect(foldedEvidenceIds[node.id]).toBe(module.id + '-mcp-' + node.entryCoverage!.mcp);
+  }
+  expect(leaves.filter(({ node }) => node.evidenceTier === 'L1').map(({ node }) => node.id).sort()).toEqual([
+    'biz-growth-performance', 'biz-growth-profit', 'biz-overview-actions', 'biz-overview-hours', 'biz-products-projects',
+  ]);
+});
+
+it('rejects duplicate or out-of-module bindings and keeps other tools available', () => {
+  const build = (names: string[]) => feature('biz-products', '产品目录', '清单', [], 'client/product-hub/ProductsDirectoryView.tsx',
+    { 资料: names.map((_, index) => String(index)) },
+    ...names.map((name, index) => foldMcp(String(index), '修改资料', name, portfolio('甲', '乙', '丙'))));
+  expect(() => build(['gtm_launches_list'])).toThrow(/Unknown or duplicate/);
+  expect(() => build(['product_update', 'product_update'])).toThrow(/Unknown or duplicate/);
+  const tools = build(['product_update']).children!.find(node => node.id === 'biz-products-area-mcp')!.children!;
+  expect(tools).toHaveLength(4);
+  expect(tools.map(node => node.entryCoverage!.mcp)).not.toContain('product_update');
 });
 
 it('maps every registered tool once under its business module with the correct write boundary', () => {
@@ -287,7 +340,7 @@ it('closes only the 122 live-verified actions at L2 and keeps partial and failed
   const spec = buildRdBlueprintSpec();
   const leaves = flattenBlueprintTree(spec.nodes).filter(item => item.isLeaf);
   const count = leaves.length;
-  expect(count).toBe(199);
+  expect(count).toBe(204);
   expect(growthL2Passed.size).toBe(20);
   expect(planningL2Passed.size).toBe(15);
   expect(projectsBatch3aL2Passed.size).toBe(35);
@@ -358,7 +411,8 @@ it('closes only the 122 live-verified actions at L2 and keeps partial and failed
       expect(gate).toMatchObject({ claimedStatus: 'done', effectiveStatus: 'needs_evidence', hasEvidence: false });
       continue;
     }
-    const expectedArtifactRef = allL2Passed.get(node.id);
+    const evidenceId = foldedEvidenceIds[node.id] ?? node.id;
+    const expectedArtifactRef = allL2Passed.get(evidenceId);
     if (expectedArtifactRef) {
       expect(node.evidenceTier).toBe('L2');
       expect(gate, node.title).toMatchObject({
@@ -369,12 +423,12 @@ it('closes only the 122 live-verified actions at L2 and keeps partial and failed
       const e2eEvidences = node.evidences!.filter(ev => ev.kind === 'e2e');
       expect(unitEvidences.length, node.id).toBeGreaterThan(0);
       expect(e2eEvidences, node.id).toEqual([expect.objectContaining({
-        id: `${node.id}-live-l2`,
+        id: `${evidenceId}-live-l2`,
         kind: 'e2e',
         title: node.id === 'admin-check' ? '产品台配置回滚三画像验收'
           : plmBatch4aL2Passed.has(node.id) ? '受控图档三画像实驱验收'
           : plmBatch4bL2Passed.has(node.id) ? '工程变更、试制、合规与复用三画像验收' : '三画像真机实驱与 2× 实拍验收',
-        verifiedAt: b1Live20261223Passed.has(node.id) || b2Live20261223Passed.has(node.id) ? '2026-12-23' : '2026-12-22',
+        verifiedAt: b1Live20261223Passed.has(evidenceId) || b2Live20261223Passed.has(evidenceId) ? '2026-12-23' : '2026-12-22',
         artifactRef: expectedArtifactRef,
       })]);
       expect(e2eEvidences[0].summary?.trim(), node.id).toBeTruthy();
@@ -408,13 +462,13 @@ it('closes only the 122 live-verified actions at L2 and keeps partial and failed
   const metrics = summarizeBlueprintMetrics(spec.nodes, { strictPstackGate: true });
   expect(metrics).toMatchObject({
     totalLeaves: count, completeContractCount: count, planned: planned.size,
-    closedWithEvidence: 122, l2RealDriverCount: 122, l3InvariantCount: 0, needsEvidence: 39,
+    closedWithEvidence: 122, l2RealDriverCount: 122, l3InvariantCount: 0, needsEvidence: 44,
   });
-  expect(metrics.l1UnitOnlyCount).toBe(39);
+  expect(metrics.l1UnitOnlyCount).toBe(44);
   const registry = createBlueprintRegistry();
   registry.register(spec);
   expect(registry.listSummaries()).toEqual([expect.objectContaining({
     moduleCount: 5, architectureBlocksCount: 6, leafCount: count, contractsCount: count,
-    verifiedCount: 122, needsEvidenceCount: 39, tabCompliantModules: count,
+    verifiedCount: 122, needsEvidenceCount: 44, tabCompliantModules: count,
   })]);
 });
