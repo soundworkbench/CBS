@@ -212,10 +212,6 @@
 /* Global table geometry, alignment and row-density guardrails */
 .sw-rd-root table th { white-space: nowrap; }
 .sw-rd-root table.ipd-matrix th { white-space: normal; }
-.sw-rd-root td span.sw-status-pill[data-tone="quiet"]:not(.rd-review) {
-  padding-inline: 0;
-  justify-content: flex-start;
-}
 .sw-rd-root td [data-slot="button"][data-variant="link"] {
   justify-content: flex-start;
   text-align: start;

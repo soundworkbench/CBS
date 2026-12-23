@@ -226,11 +226,11 @@ describe('table geometry, alignment and row-density guardrails', () => {
     expect(alignedCell?.textContent).toBe('8');
   });
 
-  it('enforces global select.css table header nowrap, link button alignment, quiet pill alignment and ghost button compensation', () => {
+  it('enforces global select.css table header nowrap, link button alignment, preserves quiet StatusPill padding and ghost button compensation', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/client/styles/select.css'), 'utf8');
     expect(css).toMatch(/\.sw-rd-root\s+table\s+th\s*\{\s*white-space:\s*nowrap;/);
     expect(css).toMatch(/\.sw-rd-root\s+table\.ipd-matrix\s+th\s*\{\s*white-space:\s*normal;/);
-    expect(css).toMatch(/\.sw-rd-root\s+td\s+span\.sw-status-pill\[data-tone="quiet"\]:not\(\.rd-review\)/);
+    expect(css).not.toMatch(/\.sw-rd-root\s+td\s+span\.sw-status-pill\[data-tone="quiet"\]:not\(\.rd-review\)/);
     expect(css).toMatch(/\.sw-rd-root\s+td\s+\[data-slot="button"\]\[data-variant="link"\]/);
     expect(css).toMatch(/margin-inline-start:\s*-\.75rem/);
     expect(css).toMatch(/\.sw-rd-root\s+td:has\(>\s*\.rd-review\)/);

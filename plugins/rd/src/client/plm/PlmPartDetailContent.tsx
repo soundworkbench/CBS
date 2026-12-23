@@ -1,4 +1,5 @@
 import { Gallery } from '../plm-media/Gallery';
+import { StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import React, { useEffect, useMemo, useState } from 'react';
 import { RD_PART_MASTER_EDIT_ROLES, type PartMasterEnrichedRecord } from '../../shared/part-master/index.js';
 import type {
@@ -479,12 +480,12 @@ export function PlmPartDetailContent({
                     }}
                   >
                     <span>{prod.name || prod.material}</span>
-                    <span className="plm-code" style={{ marginLeft: 4, fontSize: 11 }}>
+                    <span style={{ marginLeft: 4, fontVariantNumeric: 'tabular-nums', color: 'var(--muted-foreground)' }}>
                       {prod.material}
                     </span>
                     {pType && (
-                      <span className={pType.className} style={{ marginLeft: 4, fontSize: 10 }}>
-                        {pType.label}
+                      <span style={{ marginLeft: 4 }}>
+                        <StatusPill tone="quiet">{pType.label}</StatusPill>
                       </span>
                     )}
                   </button>
@@ -496,7 +497,7 @@ export function PlmPartDetailContent({
 
         {sapParents.length > 0 && (
           <div className="plm-wu-table-wrap" data-plm-where-used-sap-parents="true">
-            <table className="plm-wu-table">
+            <table className="plm-wu-table" style={{ fontSize: 'inherit' }}>
               <thead>
                 <tr>
                   <th>层级</th>
@@ -523,24 +524,47 @@ export function PlmPartDetailContent({
                         })
                       }
                     >
-                      <td>
-                        <span className="plm-lvl-chip">L{p.level}</span>
+                      <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', fontWeight: 500 }}>
+                        L{p.level}
                       </td>
                       <td>
-                        <span className="plm-wu-parent-name">
+                        <span
+                          className="plm-wu-parent-name"
+                          title={p.parentName || p.parentMaterial}
+                        >
                           {p.parentName || p.parentMaterial}
                         </span>
-                        <span className="plm-code" style={{ fontSize: 11 }}>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            maxWidth: 170,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            fontVariantNumeric: 'tabular-nums',
+                            color: 'var(--muted-foreground)',
+                            verticalAlign: 'bottom',
+                          }}
+                          title={p.parentMaterial}
+                        >
                           {p.parentMaterial}
                         </span>
                         {pType && (
-                          <span className={pType.className} style={{ marginLeft: 5, fontSize: 10 }}>
-                            {pType.label}
+                          <span style={{ marginLeft: 6 }}>
+                            <StatusPill tone="quiet">{pType.label}</StatusPill>
                           </span>
                         )}
                       </td>
-                      <td className="plm-muted">{p.plant ?? '—'}</td>
-                      <td className="plm-qty">
+                      <td
+                        style={{
+                          whiteSpace: 'nowrap',
+                          fontVariantNumeric: 'tabular-nums',
+                          color: p.plant ? undefined : 'var(--muted-foreground)',
+                        }}
+                      >
+                        {p.plant ?? '—'}
+                      </td>
+                      <td className="plm-qty" style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                         {p.qty} {p.unit}
                       </td>
                     </tr>

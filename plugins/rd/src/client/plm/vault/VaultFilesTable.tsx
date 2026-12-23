@@ -2,7 +2,7 @@ import { useWorkbenchCapabilities } from '../../access-control/AccessControlCont
 import { parseVaultFileNote, vaultLevelLabel } from '../../../shared/plm/vault';
 import { SingleFacet, useVisibleColumns } from '../../ui/tableFilters';
 import { PlmServerTable } from '../PlmServerTable';
-import { Popover, PopoverContent, PopoverTrigger, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
+import { Popover, PopoverContent, PopoverTrigger, StatusPill, type WorkbenchColumn } from '@soundworkbench/workbench-kit/patterns';
 import React from 'react';
 import { LayoutGrid, ListChecks, Lock } from 'lucide-react';
 import { RdSelect } from '../../ui/RdSelect';
@@ -293,10 +293,17 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
       </div> : paths ? <PlmServerTable<TreeFileRow> name="vault-files" label="分支文件" rows={paths}
         rowKey={row => row.path} loading={loading} empty={loading ? '正在加载…' : '当前分支暂无文件'}
         onSelect={row => setPath(row.path)} columns={[
-          { key: 'path', header: '文件名', cell: row => <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <VaultThumbnail small name={row.path} />{row.path}</span> },
-          { key: 'version', header: '版本', cell: row => row.versionLabel },
-          { key: 'lock', header: '检出状态', cell: row => row.lock ? '已检出' : '可检出' },
+          { key: 'path', header: '文件名', cell: row => <span style={{ display: 'flex', gap: 8, alignItems: 'center', minWidth: 0 }}>
+            <VaultThumbnail small name={row.path} />
+            <span
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280 }}
+              title={row.path}
+            >
+              {row.path}
+            </span>
+          </span> },
+          { key: 'version', header: '版本', cell: row => <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>{row.versionLabel}</span> },
+          { key: 'lock', header: '检出状态', cell: row => <StatusPill tone={row.lock ? 'warn' : 'quiet'}>{row.lock ? '已检出' : '可检出'}</StatusPill> },
         ]} /> : <PlmServerTable<PlmVaultFile>
         name="vault-files" label="受控电子仓文件" rows={filteredFiles} rowKey={file => file.fileId}
         loading={loading} empty={loading ? '正在加载受控电子仓…' : '当前筛选条件下暂无受控文件'}
@@ -308,21 +315,47 @@ export function VaultFilesTable(props: VaultFilesTableProps) {
               <VaultThumbnail small name={f.fileName} file={f} isolated={isolated(f)} onEncrypted={markEncrypted} />
               {locked(f) && <Lock size={13} aria-label="已检出" />}
               <span className="plm-file-name" title={f.fileName}
-                style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 240, whiteSpace: 'nowrap' }}>
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: 240,
+                  whiteSpace: 'nowrap',
+                  wordBreak: 'normal',
+                  fontFamily: 'inherit',
+                  fontSize: 'inherit',
+                }}>
                 {f.fileName}
               </span>
-              {confidentiality && <span className="cs-badge cs-badge--info">{vaultLevelLabel[confidentiality]}</span>}
+              {confidentiality && <StatusPill tone="info">{vaultLevelLabel[confidentiality]}</StatusPill>}
             </div>;
           } },
           { key: 'fileCategory', header: '文件类别', cell: f => (
             <span className="rd-col-nowrap">{vaultCategoryLabel(f.fileCategory)}</span>
           ) },
           { key: 'sapCode', header: '归属 SAP 料号', cell: f => (
-            <span className="plm-code rd-col-nowrap">{f.sapCode}</span>
+            f.sapCode ? (
+              <span
+                className="rd-col-nowrap"
+                style={{
+                  display: 'inline-block',
+                  maxWidth: 180,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+                title={f.sapCode}
+              >
+                {f.sapCode}
+              </span>
+            ) : (
+              <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+            )
           ) },
           { key: 'version', header: '版本', cell: f => (
             <div className="rd-col-nowrap" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
-              <span className="plm-rev">{f.version}</span>
+              <span style={{ fontVariantNumeric: 'tabular-nums', color: f.version ? undefined : 'var(--muted-foreground)' }}>
+                {f.version || '—'}
+              </span>
             </div>
           ) },
           { key: 'sizeBytes', header: <span className="rd-align-right">文件大小</span>, cell: f => (

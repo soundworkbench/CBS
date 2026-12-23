@@ -1,5 +1,6 @@
 import {
   Checkbox,
+  StatusPill,
   Table,
   WorkbenchDataTableToolbar,
   WorkbenchFacetedFilter,
@@ -80,11 +81,10 @@ export interface CbbShelfViewProps {
   onToast?: (msg: string) => void;
 }
 
-function preferredDotClass(status: CbbShelfItem['preferredStatus']): string {
-  if (status === '核心平台件') return 'rd-dot rd-dot--brand';
-  if (status === '高频复用件') return 'rd-dot rd-dot--success';
-  if (status === '规划资产') return 'rd-dot rd-dot--info';
-  return 'rd-dot rd-dot--neutral';
+function preferredStatusTone(status: CbbShelfItem['preferredStatus']): 'info' | 'ok' | 'quiet' {
+  if (status === '高频复用件') return 'ok';
+  if (status === '核心平台件' || status === '规划资产') return 'info';
+  return 'quiet';
 }
 
 export function CbbShelfView({
@@ -215,10 +215,9 @@ export function CbbShelfView({
             <div className="cs-node-row">
               <div className="cs-node-head">
                 <span className="cs-node-name">CBB 模组属性</span>
-                <span className="rd-status-pill">
-                  <i className={preferredDotClass(item.preferredStatus)} aria-hidden="true" />
+                <StatusPill tone={preferredStatusTone(item.preferredStatus)}>
                   {item.preferredStatus}
-                </span>
+                </StatusPill>
               </div>
               <div className="cs-deliv-row">
                 <span className="plm-muted">SAP 料号</span>
@@ -531,35 +530,92 @@ export function CbbShelfView({
                         />
                       </td>
                       <td>
-                        <span className="plm-code">{item.sapCode}</span>
+                        {item.sapCode ? (
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              maxWidth: 180,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                            title={item.sapCode}
+                          >
+                            {item.sapCode}
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+                        )}
                         {item.planningCbbId && (
-                          <small className="plm-muted" style={{ display: 'block', fontSize: 11 }}>
+                          <div
+                            style={{
+                              maxWidth: 180,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              color: 'var(--muted-foreground)',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                            title={item.planningCbbId}
+                          >
                             {item.planningCbbId}
-                          </small>
+                          </div>
                         )}
                       </td>
                       <td>
-                        <strong className="plm-part-name" title={item.name}>
+                        <div
+                          className="plm-part-name"
+                          style={{
+                            maxWidth: 260,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            fontWeight: 600,
+                          }}
+                          title={item.name}
+                        >
                           {item.name}
-                        </strong>
-                        {item.sampleParents.length > 0 && (
-                          <small className="plm-muted" style={{ display: 'block', marginTop: 2 }}>
-                            代表成品：{item.sampleParents.slice(0, 3).map((p) => p.sapCode).join('、')}
-                            {item.distinctFinishedCount > 3 ? ` 等 ${item.distinctFinishedCount} 款` : ''}
-                          </small>
+                        </div>
+                        {item.sampleParents.length > 0 && (() => {
+                          const sampleText = `代表成品：${item.sampleParents.slice(0, 3).map((p) => p.sapCode).join('、')}${item.distinctFinishedCount > 3 ? ` 等 ${item.distinctFinishedCount} 款` : ''}`;
+                          return (
+                            <div
+                              style={{
+                                maxWidth: 260,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                color: 'var(--muted-foreground)',
+                                marginTop: 2,
+                              }}
+                              title={sampleText}
+                            >
+                              {sampleText}
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td className="rd-col-nowrap">
+                        {cleanCbbCategoryLabel(item.categoryLabel) === '—' ? (
+                          <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+                        ) : (
+                          cleanCbbCategoryLabel(item.categoryLabel)
                         )}
                       </td>
-                      <td className="rd-col-nowrap">{cleanCbbCategoryLabel(item.categoryLabel)}</td>
-                      <td className="rd-col-nowrap"><span className="plm-muted">{item.dataSource}</span></td>
+                      <td className="rd-col-nowrap">
+                        <span style={{ color: 'var(--muted-foreground)' }}>
+                          {item.dataSource || '—'}
+                        </span>
+                      </td>
                       <td className="plm-qty" style={NUM_COL_STYLE}>
                         <strong>{item.distinctFinishedCount}</strong>
                       </td>
                       <td className="plm-qty" style={NUM_COL_STYLE}>{item.distinctBomCount}</td>
-                      <td>
-                        <span className="rd-status-pill">
-                          <i className={preferredDotClass(item.preferredStatus)} aria-hidden="true" />
+                      <td className="rd-col-nowrap">
+                        <StatusPill tone={preferredStatusTone(item.preferredStatus)}>
                           {item.preferredStatus}
-                        </span>
+                        </StatusPill>
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <button

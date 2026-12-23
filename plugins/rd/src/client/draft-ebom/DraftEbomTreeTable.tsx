@@ -3,7 +3,7 @@ import {
   type HierarchyTreeColumn,
   type HierarchyTreeNode,
 } from '@soundworkbench/workbench-kit';
-import { Badge, Button, ConfirmDangerDialog, Input } from '@soundworkbench/workbench-kit/patterns';
+import { Button, ConfirmDangerDialog, Input, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
@@ -65,6 +65,12 @@ function countSubtreeRows(node: DraftBomTreeNode): number {
   return total;
 }
 
+function draftStatusTone(status: DraftBomStatus): 'ok' | 'info' | 'quiet' {
+  if (status === 'promoted_to_sap') return 'ok';
+  if (status === 'frozen') return 'info';
+  return 'quiet';
+}
+
 function buildHierarchyNodes(
   items: readonly DraftBomTreeNode[],
   term: string,
@@ -79,7 +85,8 @@ function buildHierarchyNodes(
         <span
           data-draft-row-id={node.id}
           data-plm-bom-match={isMatch ? 'true' : undefined}
-          className="font-mono text-xs"
+          style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+          title={node.itemNo}
         >
           {node.itemNo}
         </span>
@@ -152,23 +159,59 @@ export function DraftEbomTreeTable({
       {
         key: 'sapCode',
         label: 'SAP 料号 / 临时编码',
-        render: (node) => (
-          <span className="font-mono text-xs">
-            {node.sapCode || (
-              <Badge variant="outline" data-unregistered-sap="true" title="尚未建立正式 SAP 料号">
+        render: (node) =>
+          node.sapCode ? (
+            <span
+              style={{
+                display: 'inline-block',
+                maxWidth: 200,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+              title={node.sapCode}
+            >
+              {node.sapCode}
+            </span>
+          ) : (
+            <span data-unregistered-sap="true" className="rd-col-nowrap">
+              <StatusPill tone="warn" title="尚未建立正式 SAP 料号">
                 {node.tempPartCode || '未建 SAP 料号'}
-              </Badge>
-            )}
-          </span>
-        ),
+              </StatusPill>
+            </span>
+          ),
       },
       {
         key: 'categorySpec',
         label: '类别与规格',
         render: (node) => (
           <div>
-            <div>{node.category}</div>
-            {node.spec ? <div className="text-xs text-muted-foreground">{node.spec}</div> : null}
+            <div
+              style={{
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                maxWidth: 240,
+              }}
+              title={node.category}
+            >
+              {node.category}
+            </div>
+            {node.spec ? (
+              <div
+                style={{
+                  color: 'var(--muted-foreground)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  maxWidth: 240,
+                }}
+                title={node.spec}
+              >
+                {node.spec}
+              </div>
+            ) : null}
           </div>
         ),
       },
@@ -204,7 +247,7 @@ export function DraftEbomTreeTable({
       {
         key: 'status',
         label: '受控状态',
-        render: () => <Badge>{DRAFT_BOM_STATUS_LABELS[status]}</Badge>,
+        render: () => <StatusPill tone={draftStatusTone(status)}>{DRAFT_BOM_STATUS_LABELS[status]}</StatusPill>,
       },
       {
         key: 'refDes',
@@ -220,14 +263,30 @@ export function DraftEbomTreeTable({
                 className="w-44 font-mono"
               />
               {editPreviewRef?.warning && (
-                <span className="text-xs text-destructive">{editPreviewRef.warning}</span>
+                <span className="text-destructive">{editPreviewRef.warning}</span>
               )}
             </>
           ) : (
             <>
-              <span className="font-mono text-xs">{node.refDes || '—'}</span>
+              {node.refDes ? (
+                <span
+                  style={{
+                    display: 'inline-block',
+                    maxWidth: 200,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                  title={node.refDes}
+                >
+                  {node.refDes}
+                </span>
+              ) : (
+                <span style={{ color: 'var(--muted-foreground)' }}>—</span>
+              )}
               {node.refDesWarning && (
-                <div data-refdes-warning="true" className="text-xs text-destructive">
+                <div data-refdes-warning="true" className="text-destructive">
                   {node.refDesWarning}
                 </div>
               )}
