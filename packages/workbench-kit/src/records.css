@@ -1364,6 +1364,10 @@ button.sw-rc-related-row:focus-visible {
       scrollbar-width: thin;
       scrollbar-color: var(--sw-border) transparent;
     }
+    .sw-rc-activity,
+    .sw-rc-associations {
+      padding-block-start: 0;
+    }
     .sw-rc-detail-summary::-webkit-scrollbar,
     .sw-rc-activity::-webkit-scrollbar,
     .sw-rc-associations::-webkit-scrollbar {
@@ -1380,7 +1384,15 @@ button.sw-rc-related-row:focus-visible {
       position: sticky;
       top: 0;
       z-index: 2;
+      flex-shrink: 0;
+      margin: 0;
+      padding-block-start: var(--sw-card-toolbar-pad-y, 14px);
       background: var(--sw-surface);
+    }
+    .sw-rc-activity > .sw-tabs {
+      display: flex;
+      align-items: stretch;
+      height: auto;
     }
     .sw-rc-columns[data-expanded="false"] { grid-template-columns: 252px minmax(0, 1fr) 52px; }
     .sw-rc-columns[data-expanded="false"] .sw-rc-associations { padding-inline: 8px; }
