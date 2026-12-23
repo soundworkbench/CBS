@@ -149,3 +149,131 @@ it('never exposes an editor without a writable column, a callback and write mode
   view.rerender(<InlineEditableTable columns={columns} rows={[]} />)
   expect(screen.getByText('暂无表格数据')).toBeTruthy()
 })
+
+it('supports per-cell editability via isCellEditable', () => {
+  const commit = vi.fn()
+  render(
+    <InlineEditableTable
+      columns={columns}
+      rows={rows}
+      onCommitCell={commit}
+      isCellEditable={(row, column) => !(row.id === 'A' && column.key === 'note')}
+    />,
+  )
+  // Row A note is read-only
+  expect(screen.getByText('单件').closest('td')?.hasAttribute('data-editable')).toBe(false)
+  fireEvent.click(screen.getByText('单件'))
+  expect(screen.queryByRole('textbox')).toBeNull()
+  // Row B note remains editable
+  expect(screen.getByText('批次').closest('td')?.hasAttribute('data-editable')).toBe(true)
+  fireEvent.click(screen.getByText('批次'))
+  expect(screen.getByRole('textbox')).toBeTruthy()
+})
+
+it('supports select inputType with shared Select, validation, failure retry and Escape cancel', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  HTMLElement.prototype.hasPointerCapture = () => false
+  const user = userEvent.setup()
+  const selectColumns: InlineEditableColumn[] = [
+    { key: 'label', label: '工序' },
+    {
+      key: 'status',
+      label: '状态',
+      editable: true,
+      inputType: 'select',
+      options: [
+        { value: 'todo', label: '待办' },
+        { value: 'doing', label: '进行中' },
+        { value: 'blocked' },
+      ],
+      validate: value => value === 'blocked' ? '暂不可设为阻塞' : null,
+    },
+  ]
+  const selectRows = [
+    { id: 'R1', values: { label: '测试', status: 'todo' } },
+    { id: 'R2', values: { label: '验收', status: 'blocked' } },
+  ]
+  let shouldFail = true
+  const commit = vi.fn(async () => {
+    if (shouldFail) return false
+    return true
+  })
+
+  render(
+    <InlineEditableTable
+      columns={selectColumns}
+      rows={selectRows}
+      onCommitCell={commit}
+      isCellEditable={row => row.id === 'R1'}
+    />,
+  )
+
+  // Display mode maps option.label ?? value for both editable and read-only cells
+  expect(screen.getByRole('button', { name: 'R1 状态，待办' }).textContent).toBe('待办')
+  expect(screen.getByText('blocked').closest('td')?.hasAttribute('data-editable')).toBe(false)
+
+  // Enter edit mode: uses shared Select (combobox), never native <select>
+  await user.click(screen.getByRole('button', { name: 'R1 状态，待办' }))
+  expect(document.querySelector('select')).toBeNull()
+  const trigger = screen.getByRole('combobox', { name: 'R1 状态' })
+  expect(document.activeElement).toBe(trigger)
+
+  // Validation failure retains draft and alerts without committing
+  await user.click(trigger)
+  await user.click(screen.getByRole('option', { name: 'blocked' }))
+  expect(screen.getByRole('alert').textContent).toBe('暂不可设为阻塞')
+  expect(commit).not.toHaveBeenCalled()
+
+  // Submission failure retains draft and shows error; clicking save button retries and succeeds
+  await user.click(trigger)
+  await user.click(screen.getByRole('option', { name: '进行中' }))
+  expect(commit).toHaveBeenCalledTimes(1)
+  expect(commit).toHaveBeenLastCalledWith('R1', 'status', 'doing')
+  expect(screen.getByRole('alert').textContent).toBe('保存失败，请重试')
+
+  shouldFail = false
+  await user.click(screen.getByRole('button', { name: '保存R1 状态' }))
+  expect(commit).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'R1 状态，待办' }))
+
+  // Escape cancels and restores focus
+  await user.click(screen.getByRole('button', { name: 'R1 状态，待办' }))
+  expect(screen.getByRole('combobox', { name: 'R1 状态' })).toBeTruthy()
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('combobox')).toBeNull()
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'R1 状态，待办' }))
+})
+
+it('renders optional row actions column only when renderRowActions is provided', async () => {
+  const user = userEvent.setup()
+  const onDelete = vi.fn()
+  const view = render(<InlineEditableTable columns={columns} rows={rows} />)
+  expect(screen.queryByRole('columnheader', { name: '操作' })).toBeNull()
+  expect(document.querySelectorAll('[data-row-actions]')).toHaveLength(0)
+
+  view.rerender(
+    <InlineEditableTable
+      columns={columns}
+      rows={rows}
+      renderRowActions={row => <button type="button" onClick={() => onDelete(row.id)}>删除{row.id}</button>}
+    />,
+  )
+  expect(screen.getByRole('columnheader', { name: '操作' }).getAttribute('align')).toBe('right')
+  const actionCells = document.querySelectorAll('td[data-row-actions]')
+  expect(actionCells).toHaveLength(2)
+  expect(actionCells[0]?.getAttribute('align')).toBe('right')
+  await user.click(screen.getByRole('button', { name: '删除A' }))
+  expect(onDelete).toHaveBeenCalledWith('A')
+
+  view.rerender(
+    <InlineEditableTable
+      columns={columns}
+      rows={rows}
+      rowActionsLabel="更多"
+      renderRowActions={row => <span>{row.id}</span>}
+    />,
+  )
+  expect(screen.getByRole('columnheader', { name: '更多' })).toBeTruthy()
+})
