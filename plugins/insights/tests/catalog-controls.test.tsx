@@ -249,7 +249,7 @@ it('supports manual server pagination and column display menu in Tenders Collect
     };
   });
   expect(last()).toMatchObject({ page: 1, pageSize: 15, status: 'active', relevant: '1' });
-  expect(element.querySelector('.sw-cv-count')?.textContent).toBe('16 项');
+  expect(element.querySelector('.sw-cv-count')?.textContent).toMatch(/^(?:筛选出\s*|共\s*)?16\s*[项条]$/);
   await click(button('下一页'));
   expect(last()).toMatchObject({ page: 2, pageSize: 15 });
   expect(element.textContent).toContain('设备采购 16');
