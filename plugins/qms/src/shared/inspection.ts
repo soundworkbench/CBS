@@ -1,6 +1,5 @@
 export const QMS_INSPECTION_STAGES = ['iqc', 'ipqc', 'oqc'] as const;
 export const QMS_INSPECTION_MODES = ['normal', 'tightened', 'reduced'] as const;
-export const QMS_PRODUCT_LINES = ['electroacoustic', 'acoustic_imaging', 'noise', 'daq', 'sensor', 'other'] as const;
 export const QMS_INSPECTION_VERDICTS = ['pass', 'fail', 'conditional'] as const;
 export const QMS_FIRST_LOT_VERDICTS = ['pending', 'passed', 'failed'] as const;
 export const QMS_DECISION_TYPES = [
@@ -11,7 +10,8 @@ export const QMS_RULE_VERSION = 'qms-rule-v2.0.0';
 
 export type QmsInspectionStage = typeof QMS_INSPECTION_STAGES[number];
 export type QmsInspectionMode = typeof QMS_INSPECTION_MODES[number];
-export type QmsProductLine = typeof QMS_PRODUCT_LINES[number];
+/** A code of the platform product line catalog, or a historic code kept on existing records. */
+export type QmsProductLine = string;
 export type QmsInspectionVerdict = typeof QMS_INSPECTION_VERDICTS[number];
 export type QmsFirstLotVerdict = typeof QMS_FIRST_LOT_VERDICTS[number];
 export type QmsDecisionType = typeof QMS_DECISION_TYPES[number];

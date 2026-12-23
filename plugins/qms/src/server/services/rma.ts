@@ -2,11 +2,13 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Database } from '@nocobase/database';
 import { z } from 'zod';
 import {
-  QMS_RMA_BLAME, QMS_RMA_CHANNELS, QMS_RMA_SEVERITIES, QMS_RMA_SLA_HOURS, QMS_RMA_STATUSES, QMS_RMA_TARGETS,
+  QMS_RMA_BLAME, QMS_RMA_CHANNELS, QMS_RMA_SEVERITIES, QMS_RMA_STATUSES, QMS_RMA_TARGETS,
   type QmsRmaCase, type QmsRmaExternalReport, type QmsRmaSyncEvent,
 } from '../../shared/rma';
+import { rmaSlaHours } from '../../shared/runtimeSettings';
 import { QmsAccessError, redactPiiText, type TrustedQmsActor } from '../access-control';
 import { execSql, withQmsTransaction } from '../db';
+import { readRmaSla } from '../platform-settings';
 import { insertTimestamps } from '../timestamps';
 import { lookupPartPlmContext, type PlmBridge } from '../plm-bridge';
 import { createLinkedCapa } from '../plm-bridge/issues';
@@ -92,7 +94,8 @@ export async function createRmaCase(db: Database, actor: TrustedQmsActor, raw: P
     if (error instanceof QmsAccessError && error.status < 500 && error.status !== 404) throw error;
     return undefined;
   }) : undefined;
-  const hours = QMS_RMA_SLA_HOURS[input.severity];
+  const { value: sla, configVersion } = await readRmaSla(db);
+  const hours = rmaSlaHours(sla, input.severity);
   const now = new Date();
   const due = new Date(now.getTime() + hours * 3600_000);
   const locked = profile?.exProof === true;
@@ -110,7 +113,7 @@ export async function createRmaCase(db: Database, actor: TrustedQmsActor, raw: P
       input.linkedPlmIssueCode ?? null, actor.displayName, now.toISOString()], tx);
     const item = record<QmsRmaCase>(row);
     await audit(db, tx, actor, 'qms_rma_cases', item.rmaCode, '登记客退', {
-      severity: item.severity, slaHours: hours, exProof: item.exProof, profileAvailable: !!profile,
+      severity: item.severity, slaHours: hours, configVersion, exProof: item.exProof, profileAvailable: !!profile,
     });
     if (item.linkedPlmIssueCode) {
       await event(db, tx, actor, item, 'escalate_plm_issue', '关联研发问题', { issueCode: item.linkedPlmIssueCode });

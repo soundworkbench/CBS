@@ -15,7 +15,6 @@ import {
   QMS_NCR_SOURCE_STAGES,
   QMS_NCR_STATUSES,
   QMS_SCAR_STATUSES,
-  QMS_SCAR_TARGET_PASS_LOTS,
   QMS_TRAINING_DOC_SOURCE_LABELS,
   QMS_TRAINING_DOC_SOURCES,
   QMS_TRAINING_TASK_STATUSES,
@@ -53,6 +52,7 @@ import {
 } from './access-control';
 import { issueDecisionProof } from './services/decisionProof';
 import { execSql, withQmsTransaction } from './db';
+import { readScarVerification } from './platform-settings';
 import { insertTimestamps } from './timestamps';
 import { createPlmEcr, lookupPartPlmContext, requireBridge, requireEffectiveEcn, type PlmBridge } from './plm-bridge';
 
@@ -1958,6 +1958,7 @@ export async function recordScarLotResult(
   const lotLabel = cleanCode(input.lotNo, 100).trim();
   if (!lotLabel) throw new QmsAccessError('VALIDATION_ERROR', 400, '来料批次号不能为空');
   const targetId = (input.scarId ?? input.id)!;
+  const { value: { targetPassLots } } = await readScarVerification(db);
 
   return withQmsTransaction(db, async (tx) => {
     const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
@@ -2022,7 +2023,7 @@ export async function recordScarLotResult(
           actorName: actor.displayName,
         },
         reason: input.passed
-          ? `供应改善单 ${after.scarCode} 来料批次检验合格（连续合格 ${after.consecutivePassLots}/${QMS_SCAR_TARGET_PASS_LOTS} 批）`
+          ? `供应改善单 ${after.scarCode} 来料批次检验合格（连续合格 ${after.consecutivePassLots}/${targetPassLots} 批）`
           : `供应改善单 ${after.scarCode} 来料批次检验不合格，连续合格批次数已清零`,
       },
       tx,
@@ -2038,6 +2039,7 @@ export async function closeScarRecord(
 ): Promise<QmsScarRecord> {
   const input = parseOrThrow(closeScarSchema, rawInput);
   const targetId = (input.scarId ?? input.id)!;
+  const { value: { targetPassLots }, configVersion } = await readScarVerification(db);
 
   return withQmsTransaction(db, async (tx) => {
     const rows = await execSql(db, `SELECT * FROM "qms_scar" WHERE "id" = $1 FOR UPDATE`, [targetId], tx);
@@ -2053,14 +2055,14 @@ export async function closeScarRecord(
       throw new QmsAccessError(
         'INVALID_STATE',
         409,
-        '仅处于效果验证中（verifying）且连续合格批次数达到 3 批的供应改善单允许结案',
+        `仅处于效果验证中（verifying）且连续合格批次数达到 ${targetPassLots} 批的供应改善单允许结案`,
       );
     }
-    if (before.consecutivePassLots < QMS_SCAR_TARGET_PASS_LOTS) {
+    if (before.consecutivePassLots < targetPassLots) {
       throw new QmsAccessError(
         'INSUFFICIENT_PASS_LOTS',
         409,
-        `连续合格批次数不足 ${QMS_SCAR_TARGET_PASS_LOTS} 批（当前 ${before.consecutivePassLots}/${QMS_SCAR_TARGET_PASS_LOTS} 批），禁止供应改善单结案`,
+        `连续合格批次数不足 ${targetPassLots} 批（当前 ${before.consecutivePassLots}/${targetPassLots} 批），禁止供应改善单结案`,
       );
     }
 
@@ -2093,6 +2095,8 @@ export async function closeScarRecord(
         afterJson: {
           status: after.status,
           consecutivePassLots: after.consecutivePassLots,
+          targetPassLots,
+          configVersion,
           actorName: actor.displayName,
         },
         reason: `供应改善单 ${after.scarCode} 连续 ${after.consecutivePassLots} 批验证合格并结案`,

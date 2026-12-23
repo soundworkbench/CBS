@@ -71,11 +71,15 @@ export async function decideSupplierFreeze(db: Database, actor: TrustedQmsActor,
     if (current.status !== 'pending') throw new QmsAccessError('ALREADY_DECIDED', 409, '申请已裁决');
     if (current.requesterKey === actor.userId) throw new QmsAccessError('FORBIDDEN', 403, '申请人不得审批本人申请');
     const before = publicFreeze(current);
+    const card = approved && before.scorecardId
+      ? await getSupplierScorecard(db, { id: before.scorecardId }, tx) : undefined;
+    // Cards computed before versions were recorded carry none.
+    const scored = card?.snapshotJson.configVersion;
     const proof = approved ? await issueDecisionProof(db, tx, actor, {
       decisionType: 'supplier_freeze', subjectType: table, subjectId: id, subjectCode: before.freezeCode,
       trustLevel: 'constitutional_proven', verdict: 'pass', inputSnapshotJson: { ...before },
       checksJson: { decision, separateApprover: true, rowVersion: version },
-    }) : null;
+    }, scored === undefined ? undefined : { 'qms/supplier_scorecard': scored }) : null;
     const [saved] = await execSql(db, `UPDATE qms_supplier_freezes SET status=$2, approved_by=$3, approved_at=$4,
       proof_id=$5, proof_code=$6, plm_sync_status=$7, row_version=row_version+1 WHERE id=$1 RETURNING *`,
     [id, decision, actor.displayName, new Date().toISOString(), proof?.id ?? null, proof?.proofCode ?? null,

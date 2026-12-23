@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { QMS_DOC_LEVELS, QMS_DOC_STATUSES, type QmsControlledDoc } from '../../shared/compliance';
 import { QmsAccessError, type TrustedQmsActor } from '../access-control';
 import { execSql, requireQmsTransaction } from '../db';
+import { readInspectionRules } from '../platform-settings';
 import { insertTimestamps } from '../timestamps';
 import { publishTrainingDoc } from '../qms-service';
 import { audit, checkVersion, code, listRecords, parse, positiveId, record, text, type Params } from './inspectionDb';
@@ -11,7 +12,7 @@ const docCode = code(80).min(2);
 const docLevel = z.enum(QMS_DOC_LEVELS);
 const draft = z.object({
   docCode, revision: code(40), title: text(200).pipe(z.string().min(2)), docLevel,
-  reviewCycleDays: positiveId.pipe(z.number().max(36500)).default(365),
+  reviewCycleDays: positiveId.pipe(z.number().max(36500)).optional(),
   plmFileId: code(128).nullish(), plmDocRev: code(80).nullish(), contentSummary: text(4000).default(''),
 }).refine(d => !!d.plmFileId === !!d.plmDocRev);
 const publication = z.object({
@@ -21,13 +22,14 @@ const publication = z.object({
 
 export async function createControlledDoc(db: Database, actor: TrustedQmsActor, raw: Params) {
   const input = parse(draft, raw);
+  const reviewCycleDays = input.reviewCycleDays ?? (await readInspectionRules(db)).value.defaultDocReviewCycleDays;
   return requireQmsTransaction(db, async tx => {
     const timestamps = await insertTimestamps(db, 'qms_controlled_docs', tx);
     const [row] = await execSql(db, `INSERT INTO qms_controlled_docs
       (doc_code,revision,title,doc_level,status,review_cycle_days,plm_file_id,plm_doc_rev,
        content_summary,training_triggered,owner_name${timestamps.columns})
       VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,false,$9${timestamps.values}) RETURNING *`,
-    [input.docCode, input.revision, input.title, input.docLevel, input.reviewCycleDays,
+    [input.docCode, input.revision, input.title, input.docLevel, reviewCycleDays,
       input.plmFileId ?? null, input.plmDocRev ?? null, input.contentSummary, actor.displayName], tx);
     const item = record<QmsControlledDoc>(row);
     await audit(db, tx, actor, 'qms_controlled_docs', String(item.id), '创建体系文件草稿',

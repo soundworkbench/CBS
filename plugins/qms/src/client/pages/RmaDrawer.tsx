@@ -7,6 +7,7 @@ import {
   getRmaCase, recordRmaStatusSync, updateRmaTeardown, type RmaAnalysis,
 } from '../api';
 import { formatIsoDateTime } from '../components/DecisionProofBlock';
+import { useQmsRuntimeSettings } from '../useQmsRuntimeSettings';
 import { RmaEvidence } from './RmaEvidence';
 import { RmaRegistrationForm } from './RmaRegistrationForm';
 import { RmaReport } from './RmaReport';
@@ -20,6 +21,7 @@ interface DrawerProps {
 }
 
 export function RmaDrawer({ target, capabilities, close, refresh }: DrawerProps) {
+  const { rmaSla } = useQmsRuntimeSettings();
   const [item, setItem] = useState<QmsRmaCase>();
   const [events, setEvents] = useState<QmsRmaSyncEvent[]>([]);
   const [busy, setBusy] = useState(target !== 'create');
@@ -190,7 +192,7 @@ export function RmaDrawer({ target, capabilities, close, refresh }: DrawerProps)
     code={item?.rmaCode} status={item && <StatusPill>{statusLabels[item.status]}</StatusPill>}
     footer={error ? <span role="alert">{error}</span> : message && <span role="status">{message}</span>}>
     {item ? detail(item) : target === 'create' && capabilities.canManageInspections
-      ? <RmaRegistrationForm busy={busy} submit={data => run(async () => {
+      ? <RmaRegistrationForm busy={busy} sla={rmaSla} submit={data => run(async () => {
           const result = await createRmaCase(data);
           await reloadAfterWrite(result.item);
           return '客诉登记成功';
