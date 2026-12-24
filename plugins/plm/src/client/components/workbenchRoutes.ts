@@ -224,6 +224,9 @@ function parseHashRoute(hash: string): InitialRouteState | null {
       gtmSubTab: Object.hasOwn(LEGACY_GTM_TO_GROWTH_TAB, subTab) ? subTab : 'gtm-launch',
     });
   }
+  if (baseLower === '#plm/pilot') {
+    return withQuery({ nav: 'eng-prototypes', projTab: 'list', flowMode: 'l2' });
+  }
   const plmTabFromHash = parsePlmHashTab(baseLower);
   if (plmTabFromHash) {
     const partSapCode = parsePartDetailHash(hash.split('?', 1)[0] ?? '');

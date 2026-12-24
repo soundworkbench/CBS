@@ -104,8 +104,9 @@ describe('GET plmBomCatalogTree', () => {
       '9004': 1, other: 1, 'line:9001:L1': 2, 'line:9003:L4': 1, 'line:9001:unknown': 5700,
     });
     expect(result.shortcuts.map(s => [s.key, s.count])).toEqual([
-      ['all', 5706], ['finished', 5702], ['pcba_semi', 2], ['drafts', 2],
+      ['all', 5706], ['drafts', 2],
     ]);
+    expect(result.groups.map(g => g.id)).toEqual(['9001', '9003', '9006', '9004', 'other']);
     const nodes = [...result.shortcuts, ...result.groups, ...result.groups.flatMap(g => g.children ?? [])];
     expect(new Set(nodes.map(n => n.id)).size).toBe(nodes.length);
     for (const node of nodes) {
@@ -144,8 +145,8 @@ describe('GET plmBomCatalogTree', () => {
       { draftBomId: 8, draftStatus: 'frozen', lineCount: 0 },
     ]);
     expect(JSON.stringify(drafts)).not.toMatch(/private-|hidden|owner|notes|price|cost|snapshot/i);
-    const branch = drafts.groups.find(g => g.id === 'drafts')!;
-    expect(branch.children?.map(n => n.id)).toEqual(['draft:7', 'draft:8']);
+    expect(drafts.groups.find(g => g.id === 'drafts')).toBeUndefined();
+    expect(drafts.shortcuts.find(s => s.key === 'drafts')).toMatchObject({ id: 'shortcut:drafts', count: 2, hitCount: 2 });
     expect((await tree(db, { groupKey: 'draft:8' })).items).toEqual([drafts.items[1]]);
     expect((await tree(db, { q: 'MX4 EVT 原型' })).items).toEqual([drafts.items[0]]);
     expect((await tree(db, { groupKey: 'shortcut:drafts' })).items).toEqual(drafts.items);
