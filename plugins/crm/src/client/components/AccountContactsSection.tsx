@@ -15,6 +15,7 @@ import {
   StatusPill,
   Textarea,
 } from '@soundworkbench/workbench-kit/patterns';
+import { Copy, Eye, EyeOff, MoreHorizontal } from 'lucide-react';
 import { CONTACT_DECISIONS, type ContactDecision } from '../../shared/account-domain';
 import {
   createContact,
@@ -272,6 +273,15 @@ export function AccountContactsSection({
     }
   }
 
+  function handleHideRevealed(contactId: string) {
+    setRevealedMap(prev => {
+      if (!(contactId in prev)) return prev;
+      const next = { ...prev };
+      delete next[contactId];
+      return next;
+    });
+  }
+
   async function handleCopy(contact: ContactRecord) {
     const revealed = getValidRevealed(contact);
     const parts = [
@@ -447,27 +457,56 @@ export function AccountContactsSection({
                 data-contact-id={contact.id}
               >
                 <div className="sw-crm-contact-head">
-                  <div className="sw-crm-inline-row">
-                    <strong>{contact.name}</strong>
-                    {contact.title && <span className="sw-crm-cell-sub">{contact.title}</span>}
+                  <div className="sw-crm-contact-identity">
+                    <span className="sw-crm-contact-name-row">
+                      <strong>{contact.name}</strong>
+                      {contact.title && (
+                        <>
+                          <span className="sw-crm-cell-sub" aria-hidden>·</span>
+                          <span className="sw-crm-cell-sub">{contact.title}</span>
+                        </>
+                      )}
+                    </span>
                     <StatusPill tone={contact.isDeparted ? 'quiet' : 'info'}>
                       {contact.isDeparted ? '已离职' : contact.decisionRole}
                     </StatusPill>
                   </div>
                   <div className="sw-crm-contact-actions">
-                    {!readOnly && !revealed && known.length > 0 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={revealingId === contact.id}
-                        onClick={() => void handleReveal(contact)}
-                      >
-                        {revealingId === contact.id ? '核验中…' : '查看明文'}
-                      </Button>
+                    {!readOnly && known.length > 0 && (
+                      revealed ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="隐藏明文"
+                          title="隐藏明文"
+                          onClick={() => handleHideRevealed(contact.id)}
+                        >
+                          <EyeOff size={14} aria-hidden />
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="查看明文"
+                          title="查看明文（记入审计）"
+                          disabled={revealingId === contact.id}
+                          onClick={() => void handleReveal(contact)}
+                        >
+                          <Eye size={14} aria-hidden />
+                        </Button>
+                      )
                     )}
-                    <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopy(contact)}>
-                      复制
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="复制"
+                      title="复制联系方式"
+                      onClick={() => void handleCopy(contact)}
+                    >
+                      <Copy size={14} aria-hidden />
                     </Button>
                     {!writeDisabled && (
                       <DropdownMenu modal={false}>
@@ -475,11 +514,12 @@ export function AccountContactsSection({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="sm"
+                            size="icon-sm"
                             aria-label={`更多操作 ${contact.name}`}
+                            title="更多操作"
                             disabled={busyId === contact.id}
                           >
-                            ···
+                            <MoreHorizontal size={14} aria-hidden />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" aria-label={`联系人 ${contact.name} 更多操作`}>

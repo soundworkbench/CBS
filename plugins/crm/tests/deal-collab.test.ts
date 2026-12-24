@@ -258,6 +258,34 @@ describe('timeline', () => {
     await f.configure('platform', 'rbac_policies', { rules: [] });
     expect(await seen(4)).toMatchObject({ openDeals: null, lastNote: null });
   });
+
+  it('allows self-retracting a timeline note within 30 minutes and rejects foreign or expired retracts', async () => {
+    const seller = await f.actor(4);
+    const deal = await f.deal(4);
+    await f.actions.addTimelineNote(seller, { accountId: deal.accountId, eventKey: 'retract-ok', note: '临时跟进记录' });
+    const before = await f.actions.timeline(seller, { accountId: deal.accountId });
+    const added = before.items.find(item => item.eventKey === 'retract-ok');
+    expect(added?.retractable).toBe(true);
+
+    // Another member cannot retract someone else's note
+    const admin = await f.actor(1);
+    await expect(
+      f.actions.retractTimelineNote(admin, { accountId: deal.accountId, eventKey: 'retract-ok' }),
+    ).rejects.toMatchObject({ status: 403, code: 'CRM_ACTION_DENIED' });
+
+    // Author retracts within 30 minutes -> hidden from timeline
+    const retracted = await f.actions.retractTimelineNote(seller, { accountId: deal.accountId, eventKey: 'retract-ok' });
+    expect(retracted).toMatchObject({ accountId: deal.accountId, eventKey: 'retract-ok', retracted: true, replayed: false });
+    const after = await f.actions.timeline(seller, { accountId: deal.accountId });
+    expect(after.items.some(item => item.eventKey === 'retract-ok')).toBe(false);
+
+    // Past 30 minutes -> 409 RETRACT_WINDOW_EXPIRED
+    await f.actions.addTimelineNote(seller, { accountId: deal.accountId, eventKey: 'retract-late', note: '超时跟进记录' });
+    f.state.clock = new Date(f.state.clock.getTime() + 31 * 60_000);
+    await expect(
+      f.actions.retractTimelineNote(seller, { accountId: deal.accountId, eventKey: 'retract-late' }),
+    ).rejects.toMatchObject({ status: 409, code: 'RETRACT_WINDOW_EXPIRED' });
+  });
 });
 
 describe('HTTP', () => {
@@ -267,7 +295,7 @@ describe('HTTP', () => {
   it('answers anonymous requests with 401 and foreign, forged or previewed ones with 403', async () => {
     const reads = ['dealMetadata', 'listDeals', 'dealBoard', 'getDeal', 'searchDeals', 'timeline', 'myBlockers'];
     const entries = Object.entries(actions());
-    expect(entries).toHaveLength(20);
+    expect(entries).toHaveLength(21);
     for (const [name, handler] of entries) {
       const method = reads.includes(name) ? 'GET' : 'POST';
       await expect(handler(httpContext(method), next), name).rejects.toMatchObject({ status: 401 });

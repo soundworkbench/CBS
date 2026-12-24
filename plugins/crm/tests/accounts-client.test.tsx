@@ -585,20 +585,22 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
 
     // Click customer name to enter Batch 7B 3-column cockpit
     fireEvent.click(screen.getByRole('button', { name: '示例声学研究院' }));
-    await screen.findByText('基本信息');
-    expect(screen.queryByText('AI 10 秒近况速览')).toBeNull();
+    await screen.findByText('核心属性');
+    expect(screen.getByText('AI 10 秒近况速览')).toBeTruthy();
     expect(screen.queryByText('静态主档与原地编辑')).toBeNull();
-    expect(screen.getByText('ERP 历史订单与近 180 天应收')).toBeTruthy();
+    expect(screen.getByText('在跟商机（0）')).toBeTruthy();
+    expect(screen.getByText('三层签约主体与代采路径')).toBeTruthy();
     expect(screen.getByText('示例系统集成')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /全部动态/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '记入时间轴' })).toBeTruthy();
 
-    // Edit master profile -> hit VERSION_CONFLICT -> auto rollback with friendly Chinese prompt
-    fireEvent.click(screen.getByRole('button', { name: '编辑主档' }));
+    // Edit core attributes -> hit VERSION_CONFLICT -> auto rollback with friendly Chinese prompt
+    fireEvent.click(screen.getByRole('button', { name: '编辑所属组织（BG / BU）' }));
     fireEvent.change(screen.getByLabelText('客户名称'), { target: { value: '我的本地修改' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存主档' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存属性' }));
 
     await screen.findByText(/该客户档案已被他人更新，已自动回滚为最新数据/);
-    expect(screen.getByText('示例声学研究院（他人已改）')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '示例声学研究院（他人已改）' })).toBeTruthy();
 
     // Verify parseContactCardText helper directly
     const parsed = parseContactCardText(`示例联系人 声学总监 ${makePhone(777)} ${mail('parsed')} 微信: parsed_im`);
@@ -623,7 +625,7 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts/201?previewUserId=5');
     try {
       render(<AccountsPage onOpenBlueprint={() => {}} />);
-      await screen.findByText('基本信息');
+      await screen.findByText('核心属性');
       expect(requested.some(url => url.includes(':getAccount') && url.includes('accountId=201'))).toBe(true);
       fireEvent.click(screen.getByRole('button', { name: /返回/ }));
       expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
@@ -995,17 +997,17 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts?previewUserId=5');
     render(<AccountsPage onOpenBlueprint={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: '示例声学研究院' }));
-    await screen.findByText('基本信息');
+    await screen.findByText('核心属性');
     expect(window.location.pathname).toBe('/crm/accounts/201');
     expect(window.location.search).toContain('previewUserId=5');
     expect(document.body.textContent).not.toMatch(/未填写|AC-000201/);
     window.history.back();
     expect(await screen.findByRole('button', { name: '示例声学研究院' })).toBeTruthy();
     expect(window.location.pathname).toBe('/crm/accounts');
-    expect(screen.queryByText('基本信息')).toBeNull();
+    expect(screen.queryByText('核心属性')).toBeNull();
   });
 
-  it('omits boilerplate AI summary when healthy, shows single-column basic info with parent jump link and single-badge timeline', async () => {
+  it('renders upgraded 3-column cockpit with center AI summary & Q&A, quick follow-up, single-column core attributes, parent jump link, and single-badge timeline', async () => {
     const childAccount = makeAccount({
       id: '201',
       name: '示例声学研究院',
@@ -1061,6 +1063,18 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
             items: url.includes('accountId=100') ? [] : [makeContact()],
           });
         }
+        if (url.includes(':askAccountAi')) {
+          return jsonResponse({
+            accountId: '201',
+            answer: '示例声学研究院：历史累计成交 ¥150 万，当前无未决卡点。',
+            sources: ['客户主档', 'ERP 成交实账'],
+            mode: 'local',
+            generatedAt: '2026-12-24T08:00:00.000Z',
+          });
+        }
+        if (url.includes(':addTimelineNote')) {
+          return jsonResponse({ accountId: '201', eventKey: 'acct_note_1', replayed: false });
+        }
         return jsonResponse({});
       }),
     );
@@ -1068,21 +1082,36 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
     window.history.replaceState({}, '', '/crm/accounts/201');
     try {
       render(<AccountsPage onOpenBlueprint={() => {}} />);
-      await screen.findByText('基本信息');
+      await screen.findByText('核心属性');
 
-      // 1. No boilerplate AI summary and no risk block when account is healthy
-      expect(screen.queryByText('AI 10 秒近况速览')).toBeNull();
+      // 1. Center AI summary card & Q&A bar present; no risk block when account is healthy
+      expect(document.querySelector('[data-slot="account-ai-cockpit-card"]')).toBeTruthy();
       expect(document.querySelector('[data-slot="full-detail-risk-insight"]')).toBeNull();
+      expect(screen.getByRole('button', { name: /依据来源/ })).toBeTruthy();
 
-      // 2. Single-column basic info with all 6 expected rows (legalEntityName differs from name)
+      // Ask AI question and render local aggregated answer
+      fireEvent.change(screen.getByLabelText('向 AI 追问该客户'), { target: { value: '历史成交如何？' } });
+      fireEvent.click(screen.getByRole('button', { name: '提问' }));
+      await screen.findByText(/历史累计成交 ¥150 万，当前无未决卡点/);
+
+      // Quick follow-up writes to timeline optimistically with sole primary button
+      fireEvent.change(screen.getByLabelText('快捷记跟进'), { target: { value: '客户已确认下周技术对接。' } });
+      fireEvent.click(screen.getByRole('button', { name: '记入时间轴' }));
+      await screen.findByText('客户已确认下周技术对接。');
+      expect(requested.some(url => url.includes(':addTimelineNote'))).toBe(true);
+
+      // 2. Single-column core attributes with expected rows (legalEntityName differs from name)
       const basicInfo = document.querySelector('[data-slot="account-basic-info"]') as HTMLElement;
       expect(basicInfo).toBeTruthy();
       expect(basicInfo.classList.contains('sw-crm-kv-grid')).toBe(false);
       expect([...basicInfo.querySelectorAll('dt')].map(el => el.textContent)).toEqual([
+        '客户分级',
         '上级集团',
-        '所属组织',
+        '所属组织（BG / BU）',
         '股权与产线',
         '负责人',
+        '近 180 天应收',
+        '核心适配产线',
         '末次跟进',
         '签约法人',
       ]);
@@ -1091,7 +1120,10 @@ describe('CRM AccountsPage frontend (Batch 2B + 7B)', () => {
       expect(within(basicInfo).getByText('示例销售')).toBeTruthy();
       expect(within(basicInfo).getByText('示例声学研究所有限公司')).toBeTruthy();
 
-      // 3. Middle timeline renders exactly 1 semantic badge per entry, no duplicate status badge
+      // 3. Middle timeline renders 5 tabs and exactly 1 semantic badge per entry, no duplicate status badge
+      for (const tabLabel of ['全部动态', '客户跟进', '工作伙伴留痕', '商机推进', '外部订单']) {
+        expect(screen.getByRole('tab', { name: new RegExp(tabLabel) })).toBeTruthy();
+      }
       const timeline = document.querySelector('[data-slot="timeline-list"]') as HTMLElement;
       expect(timeline).toBeTruthy();
       expect(timeline.querySelectorAll('.sw-rc-event-status')).toHaveLength(0);

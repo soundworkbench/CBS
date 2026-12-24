@@ -294,6 +294,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   PRODUCT_LINE_LOCKED: '存在当前产线授权范围外的产品明细，无法覆盖保存',
   CONTACT_ACCOUNT_MISMATCH: '仅支持关联当前商机归属客户下的联系人',
   NOTE_REQUIRED: '请先输入跟进或评论内容',
+  RETRACT_WINDOW_EXPIRED: '超过 30 分钟撤回时限，该留痕已不可撤回',
+  NOTE_NOT_FOUND: '未找到对应的跟进留痕',
 };
 
 export class CrmApiError extends Error {
@@ -366,6 +368,7 @@ function buildQuery(params?: Record<string, string | number | boolean | undefine
 
 // Keeps a preview session in preview on the way to the customer.
 export const accountDetailPath = (accountId: string | number) => `/crm/accounts/${accountId}${buildQuery()}`;
+export const dealDetailPath = (dealId: string | number) => `/crm/deals/${dealId}${buildQuery()}`;
 
 async function parseErrorResponse(response: Response): Promise<CrmApiError> {
   try {
@@ -1159,6 +1162,24 @@ export function batchTransferAccounts(payload: {
   });
 }
 
+export interface AccountAiAnswerResponse {
+  accountId: string;
+  answer: string;
+  sources: string[];
+  mode: 'gateway' | 'local';
+  generatedAt: string;
+}
+
+export function askAccountAi(payload: {
+  accountId: string;
+  question: string;
+}): Promise<AccountAiAnswerResponse> {
+  return requestJson<AccountAiAnswerResponse>(`/api/crmWorkbench:askAccountAi${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export function exportAccounts(
   payload: Omit<AccountListQuery, 'view' | 'page' | 'pageSize'>,
 ): Promise<ExportAccountsResponse> {
@@ -1304,6 +1325,7 @@ export interface DealTimelineEntry {
   actorName?: string | null;
   at: string;
   note: string | null;
+  retractable?: boolean;
 }
 
 export interface DealDetailResponse {
@@ -1595,6 +1617,16 @@ export function addTimelineNote(payload: {
   note: string;
 }): Promise<{ accountId: string; eventKey: string; replayed: boolean }> {
   return requestJson(`/api/crmWorkbench:addTimelineNote${buildQuery()}`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function retractTimelineNote(payload: {
+  accountId: string;
+  eventKey: string;
+}): Promise<{ accountId: string; eventKey: string; retracted: boolean; replayed: boolean }> {
+  return requestJson(`/api/crmWorkbench:retractTimelineNote${buildQuery()}`, {
     method: 'POST',
     body: payload,
   });

@@ -704,7 +704,7 @@ describe('HTTP actions', () => {
 
   it('fails closed for anonymous, forged and impersonated requests', async () => {
     const next = vi.fn(async () => {});
-    expect(Object.keys(actions)).toHaveLength(17);
+    expect(Object.keys(actions)).toHaveLength(18);
     for (const [name, handler] of Object.entries(actions)) {
       const method = /^(?:listAccounts|getAccount|accountTree|listContacts)$/.test(name) ? 'GET' : 'POST';
       await expect(handler(context(method), next)).rejects.toMatchObject({ status: 401 });
@@ -759,6 +759,14 @@ describe('HTTP actions', () => {
 
     const detail = await service.getAccount(sales, { accountId: created.account.id });
     expect(detail.account.ownerName).toBe('示例负责人');
+
+    // askAccountAi degrades cleanly to local structured aggregation when CBS_AI_* env vars are absent
+    const aiReply = await service.askAccountAi(sales, { accountId: created.account.id, question: '历史成交和保护状态如何？' });
+    expect(aiReply.accountId).toBe(created.account.id);
+    expect(aiReply.mode).toBe('local');
+    expect(aiReply.answer).toContain('示例显名客户');
+    expect(aiReply.sources.length).toBeGreaterThan(0);
+    await expect(service.askAccountAi(await actor(7), { accountId: created.account.id, question: '近况如何' })).rejects.toMatchObject(denied);
     expect(detail.account.createdByName).toBe('示例负责人');
     expect(detail.collaborators[0].userName).toBe('示例协作人');
 

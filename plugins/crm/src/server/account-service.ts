@@ -10,6 +10,7 @@ import { DEFAULT_CALENDAR, isPlaceholderCompany } from '../shared/lead-domain';
 import {
   CrmDenied, requireCreateScope, requireWritable, scopeKey, type ActorReader, type CrmActor,
 } from './access';
+import { createAccountAiActions } from './account-ai';
 import { createContactActions, phoneOf } from './account-contacts';
 import { createAccountDigest } from './account-digest';
 import { createMergeActions } from './account-merge';
@@ -89,7 +90,8 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
   const people = createPeople(db, read);
   const clock = deps.now ?? (() => new Date());
   const { run } = store;
-  const digest = createAccountDigest(run, createDealSettings(run), people.names);
+  const dealSettings = createDealSettings(run);
+  const digest = createAccountDigest(run, dealSettings, people.names);
 
   const childCount = async (id: string, tx?: Tx) => Number((await run('SELECT count(*)::int AS total FROM crm_accounts ' +
     'WHERE parent_group_id = $1::bigint AND merged_into_id IS NULL', [id], tx))[0].total);
@@ -609,7 +611,12 @@ export function createAccountService(db: Database, read: ActorReader, deps: Acco
       return { scope: { ownerId, department, team, region, productLine: scopeKey(productLine) }, reference: accountCode };
     },
   };
-  return { ...service, ...createContactActions(store, clock, people.names), ...createMergeActions(store, clock) };
+  return {
+    ...service,
+    ...createContactActions(store, clock, people.names),
+    ...createMergeActions(store, clock),
+    ...createAccountAiActions(store, dealSettings, clock),
+  };
 }
 
 export type AccountService = ReturnType<typeof createAccountService>;

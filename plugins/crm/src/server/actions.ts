@@ -96,11 +96,11 @@ const ACCOUNT_READS = ['listAccounts', 'getAccount', 'accountTree', 'listContact
 // The duplicate check carries a phone number and the reveal writes an audit entry, so neither is a GET.
 const ACCOUNT_WRITES = ['checkAccountDedup', 'createAccount', 'updateAccount', 'createContact', 'updateContact',
   'revealContact', 'setCollaborator', 'removeCollaborator', 'linkPartner', 'previewMergeAccounts', 'mergeAccounts',
-  'batchTransferAccounts', 'exportAccounts'] as const;
+  'batchTransferAccounts', 'exportAccounts', 'askAccountAi'] as const;
 
 const DEAL_READS = ['dealMetadata', 'listDeals', 'dealBoard', 'getDeal', 'searchDeals', 'timeline'] as const;
 const DEAL_WRITES = ['createDeal', 'updateDeal', 'markDeal', 'setDealItems', 'setDealContacts', 'updateMilestone', 'advanceDeal',
-  'reopenDeal', 'starDeal', 'addTimelineNote', 'createBlocker', 'nudgeBlocker'] as const;
+  'reopenDeal', 'starDeal', 'addTimelineNote', 'retractTimelineNote', 'createBlocker', 'nudgeBlocker'] as const;
 
 const POOL_READS = ['poolMetadata', 'listPool', 'getPoolAccount', 'poolReminders', 'poolAssignees', 'poolInsights', 'listPoolEvents',
   'getPoolPolicy'] as const;
