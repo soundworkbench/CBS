@@ -162,7 +162,7 @@ export function DetailDrawer({
 }: DetailDrawerProps) {
   const isNested = React.useContext(DetailDrawerContext) !== null
   const drawer = React.useRef<HTMLDivElement>(null)
-  const mainRef = React.useRef<HTMLDivElement>(null)
+  const [mainEl, setMainEl] = React.useState<HTMLDivElement | null>(null)
   const fullDetail = React.useRef<HTMLElement>(null)
   const interrupted = React.useRef<Element | null>(null)
   const warnedNestedRef = React.useRef(false)
@@ -182,27 +182,45 @@ export function DetailDrawer({
 
   React.useEffect(() => {
     setScrolled(false)
-    if (mainRef.current) mainRef.current.scrollTop = 0
-  }, [open, recordKey])
+    if (mainEl) mainEl.scrollTop = 0
+  }, [open, recordKey, mainEl])
 
   React.useLayoutEffect(() => {
-    if (!open) return
-    const main = mainRef.current
-    if (!main) return
+    if (!open || !mainEl) return
+    let lastSbw = -1
     const syncScrollbar = () => {
-      const sbw = Math.max(0, main.offsetWidth - main.clientWidth)
-      main.style.setProperty('--sw-drawer-scrollbar-w', `${sbw}px`)
+      const sbw = Math.max(0, mainEl.offsetWidth - mainEl.clientWidth)
+      if (sbw === lastSbw) return
+      lastSbw = sbw
+      mainEl.style.setProperty('--sw-drawer-scrollbar-w', `${sbw}px`)
     }
     syncScrollbar()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(syncScrollbar)
-    observer.observe(main)
-    if (main.firstElementChild) observer.observe(main.firstElementChild)
-    if (main.lastElementChild && main.lastElementChild !== main.firstElementChild) {
-      observer.observe(main.lastElementChild)
+
+    const resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(syncScrollbar)
+      : null
+    if (resizeObserver) {
+      resizeObserver.observe(mainEl)
+      if (mainEl.firstElementChild) resizeObserver.observe(mainEl.firstElementChild)
+      if (mainEl.lastElementChild && mainEl.lastElementChild !== mainEl.firstElementChild) {
+        resizeObserver.observe(mainEl.lastElementChild)
+      }
     }
-    return () => observer.disconnect()
-  }, [open, recordKey, resolvedLayout])
+
+    const mutationObserver = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(syncScrollbar)
+      : null
+    if (mutationObserver) {
+      mutationObserver.observe(mainEl, { childList: true, subtree: true })
+    }
+
+    window.addEventListener('resize', syncScrollbar)
+    return () => {
+      resizeObserver?.disconnect()
+      mutationObserver?.disconnect()
+      window.removeEventListener('resize', syncScrollbar)
+    }
+  }, [open, mainEl, recordKey, resolvedLayout])
 
   React.useEffect(() => {
     if (isNested && open && !warnedNestedRef.current) {
@@ -354,7 +372,7 @@ export function DetailDrawer({
             <React.Fragment key={recordKey}>
               <div className="sw-detail-drawer-content" data-slot="detail-drawer-content">
                 <div
-                  ref={mainRef}
+                  ref={setMainEl}
                   className="sw-detail-drawer-main"
                   data-slot="detail-drawer-main"
                   onScroll={event => {
