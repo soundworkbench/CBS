@@ -16,6 +16,12 @@ import { useListPage, type ListPage } from '../ui/useListPage';
 import { StandaloneHeading } from './WorkbenchPage';
 import { ProjectsListPanel, useProjectColumns, useProjectLedger } from './ProjectsListPanel';
 import {
+  PLAN_STAGE_OPTIONS,
+  PlanCompletionAuditDrawer,
+} from './PlanCompletionAuditDrawer';
+import type { StageKey } from '../../shared/ipd/planCompletionRate';
+import { RdSelect } from '../ui/RdSelect';
+import {
   flowStages, listStages, phase, projectFlow, projectFlows, projectRows,
   type OpenProject, type ProjectFlow, type ProjectRow, type ProjectTab,
 } from './projectModel';
@@ -91,7 +97,7 @@ const states = [
   ...['延期阻塞', '待核验', '正常'].map(value => ({ value, label: value })),
 ];
 
-const SORTABLE_COLUMN_KEYS = ['project', 'productLine', 'owner', 'date'] as const;
+const SORTABLE_COLUMN_KEYS = ['project', 'productLine', 'owner', 'planCompletionRate', 'date'] as const;
 
 function compareText(a: string, b: string) {
   return a.localeCompare(b, 'zh-CN', { numeric: true });
@@ -118,6 +124,12 @@ function compareProjectRows(
     }
     case 'owner':
       return sign * compareText(a.owner, b.owner);
+    case 'planCompletionRate': {
+      const aEmpty = a.project.planCompletionRate == null;
+      const bEmpty = b.project.planCompletionRate == null;
+      if (aEmpty || bEmpty) return Number(aEmpty) - Number(bEmpty);
+      return sign * ((a.project.planCompletionRate ?? 0) - (b.project.planCompletionRate ?? 0));
+    }
     case 'date': {
       const aEmpty = !a.end;
       const bEmpty = !b.end;
@@ -140,6 +152,8 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
   const [localFilters, setLocalFilters] = useState<ProjectsListFilterState>(DEFAULT_PROJECTS_LIST_FILTERS);
   const [localActiveId, setLocalActiveId] = useState<string | null>(null);
   const [activeViewId, setActiveViewId] = useState<string>('all');
+  const [dateStage, setDateStage] = useState<'current' | StageKey>('current');
+  const [auditProject, setAuditProject] = useState<RdProject | null>(null);
 
   const currentFilters = listFilters ?? localFilters;
   const latestFiltersRef = useRef(currentFilters);
@@ -188,7 +202,10 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     () => patchFilters({ visibility: undefined, savedId: null }));
   const categoriesConfig = useDictionary('project_category');
   const flowRows = useMemo(() => flow === '全部' ? all : all.filter(row => projectFlow(row.project) === flow), [all, flow]);
-  const { columns, allColumns } = useProjectColumns(flowRows, safeOpen, ledger.visibility, ledger.change, flow);
+  const { columns, allColumns } = useProjectColumns(flowRows, safeOpen, ledger.visibility, ledger.change, flow, {
+    dateStage,
+    onOpenPlanAudit: setAuditProject,
+  });
   const scopeBaseRows = useMemo(
     () => all.filter(({ project: p }) => ovShowTest || !p.tst),
     [all, ovShowTest],
@@ -300,6 +317,7 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     { key: 'category', label: '项目状态' },
     { key: 'stage', label: '阶段' },
     { key: 'owner', label: '负责人' },
+    { key: 'planCompletionRate', label: '计划完成率' },
     { key: 'date', label: '计划发布与延期' },
   ], []);
 
@@ -393,6 +411,10 @@ function useProjectsCollection(props: ProjectsBaseProps, isListMode: boolean) {
     visibleColumnKeys,
     handleVisibleColumnsChange,
     displayTotal,
+    dateStage,
+    setDateStage,
+    auditProject,
+    setAuditProject,
   };
 }
 
@@ -451,6 +473,17 @@ export function ProjectsView(props: ProjectsViewProps) {
         columns={isList ? state.allColumns : undefined}
         visibleColumns={isList ? state.visibleColumnKeys : undefined}
         onVisibleColumnsChange={isList ? state.handleVisibleColumnsChange : undefined}
+        actions={isList ? (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} data-stage-date-selector="true">
+            <span style={{ fontSize: 12, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>阶段日期</span>
+            <RdSelect
+              aria-label="选择阶段日期口径"
+              value={state.dateStage}
+              onValueChange={(next) => state.setDateStage(next as 'current' | StageKey)}
+              options={[...PLAN_STAGE_OPTIONS]}
+            />
+          </div>
+        ) : undefined}
         loading={loading}
         loadingMessage={loadingMessage}
         error={error}
@@ -497,6 +530,11 @@ export function ProjectsView(props: ProjectsViewProps) {
             {state.pagination}
           </div>
         ) : undefined}
+      />
+      <PlanCompletionAuditDrawer
+        open={Boolean(state.auditProject)}
+        project={state.auditProject}
+        onClose={() => state.setAuditProject(null)}
       />
     </>
   );

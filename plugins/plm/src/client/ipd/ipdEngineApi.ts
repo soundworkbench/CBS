@@ -36,6 +36,7 @@ import type {
   SaveReviewRolePolicyInput,
   SendFeishuCardInput,
   SendFeishuCardResult,
+  StageBaselineResponse,
   StartFormalReviewInput,
   StartFormalReviewResult,
   SubmitFormalReviewInput,
@@ -46,6 +47,8 @@ import type {
   TriggerNodeAgentEventResult,
   UpdateIpdProjectInput,
   UpdateIpdProjectResult,
+  UpdateStageBaselineInput,
+  UpdateStageBaselineResult,
   UpdateWorkflowNodeInput,
   UpdateWorkflowNodeResult,
 } from './ipdClientTypes.js';
@@ -572,6 +575,28 @@ export async function fetchWeeklyBoard(weekStart: string, ids: string[], signal:
 export function fetchWeeklyHistory(projectId: string, signal: AbortSignal) {
   return requestIpdAction<{ items: import('../../shared/weekly').WeeklySnapshot[] }>({
     action: 'ipdWeeklyHistory', params: { projectId }, signal,
+  });
+}
+
+export async function fetchIpdStageBaseline(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<StageBaselineResponse> {
+  return requestIpdAction<StageBaselineResponse>({
+    action: 'ipdStageBaselineGet',
+    method: 'GET',
+    params: { projectId },
+    signal,
+  });
+}
+
+export async function updateIpdStageBaseline(
+  input: UpdateStageBaselineInput,
+): Promise<UpdateStageBaselineResult> {
+  return requestIpdAction<UpdateStageBaselineResult>({
+    action: 'ipdStageBaselineUpdate',
+    method: 'POST',
+    data: input,
   });
 }
 

@@ -296,7 +296,7 @@ export function projectWorkbenchCases() {
     expect(PROJECT_DETAIL_STAGES.map((s) => s.shortLabel)).toEqual(
       ['立项', '概念', '计划', '开发', '验证', '试产', '发布']);
     expect(PROJECT_DETAIL_STAGES.every((s) => !/[A-Z0-9]/.test(s.shortLabel))).toBe(true);
-    expect(PROJECT_DETAIL_TABS.map((t) => t.label)).toEqual(['概览', '文档', '需求', '任务', '风险', '问题', '评审', '工时', 'BOM']);
+    expect(PROJECT_DETAIL_TABS.map((t) => t.label)).toEqual(['概览', '文档', '计划', '研发任务', '需求', '风险', '问题', '评审', '工时', 'BOM']);
 
     const makeNode = (k: string, bd: WorkflowBand, g = 0): WorkflowNode => ({
       k, n: `节点-${k}`, pk: '', st: '开发', bd, s: 'doing', g, t: '', rl: '工程师', ow: [],
