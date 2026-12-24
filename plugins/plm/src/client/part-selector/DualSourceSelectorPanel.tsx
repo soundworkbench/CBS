@@ -1,11 +1,12 @@
 import { errorText } from '../api/feedback';
 import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import { RdSelect } from '../ui/RdSelect';
-import { numericCell, ScrollableTable } from '../ui/WorkbenchDensity';
-import React, { useEffect, useMemo, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
+import { numericCell } from '../ui/WorkbenchDensity';
+import React, { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import {
-  MAX_COMPARED_PARTS, matchesCatalogFilters, PART_PROVIDERS, partKey, PROVIDER_LABELS, type ExternalPart,
+  MAX_COMPARED_PARTS, matchesCatalogFilters, PART_PROVIDERS, partKey, PROVIDER_LABELS, type CompanyPart, type ExternalPart,
   type PartProviderStatus, type PartSearchOptions, type PartSearchResult, type SelectablePart,
 } from '../../shared/part-selector';
 import { ExternalPartImportModal } from './ExternalPartImportModal';
@@ -67,13 +68,6 @@ function Section({ title, count, busy, children }: { title: string; count: numbe
     <div style={s.sectionHeader}><h3 style={s.sectionTitle}>{title}</h3><span style={s.pill}>{count}</span></div>
     {children}
   </section>;
-}
-
-function Header({ external }: { external: boolean }) {
-  const columns = external
-    ? ['对比', '来源', '品牌 / MPN 与关键参数', '封装 / 温区', '生命周期', '现货 / 交期', '公开目录参考价', '操作']
-    : ['对比', 'SAP 料号', '型号与关键参数', '封装 / 温区', '生命周期', '优选 / 整机引用'];
-  return <thead><tr>{columns.map((label) => <th key={label} scope="col" style={external && (label === '现货 / 交期' || label === '公开目录参考价') ? { ...s.th, ...numericCell } : s.th}>{label}</th>)}</tr></thead>;
 }
 
 export function DualSourceSelectorPanel({
@@ -291,6 +285,185 @@ export function DualSourceSelectorPanel({
   }
 
   const selectedExternalKey = previewExternal ? partKey(previewExternal) : null;
+  const cellCtxRef = useRef({
+    check,
+    details,
+    packageAndTemp,
+    openCompanyDetail,
+    onSelectCompanyPart,
+    canImport: Boolean(externalResult?.canImport),
+    setImporting,
+  });
+  cellCtxRef.current = {
+    check,
+    details,
+    packageAndTemp,
+    openCompanyDetail,
+    onSelectCompanyPart,
+    canImport: Boolean(externalResult?.canImport),
+    setImporting,
+  };
+
+  const companyColumns = useMemo<WorkbenchColumn<CompanyPart>[]>(() => [
+    {
+      key: 'compare',
+      header: '对比',
+      cell: (part) => (
+        <div
+          data-stop-row-click="true"
+          onClick={(event) => event.stopPropagation()}
+          ref={(el) => {
+            const row = el?.closest('tr');
+            if (!row) return;
+            row.dataset.selectorCompanyRow = part.sapCode;
+            row.classList.toggle('is-click', Boolean(cellCtxRef.current.onSelectCompanyPart));
+            row.style.cursor = cellCtxRef.current.onSelectCompanyPart ? 'pointer' : '';
+          }}
+        >
+          {cellCtxRef.current.check(part)}
+        </div>
+      ),
+    },
+    {
+      key: 'sapCode',
+      header: 'SAP 料号',
+      cell: (part) => (
+        <a
+          href={partDetailHash(part.sapCode)}
+          className="rd-part-link"
+          data-part-link="sap"
+          style={{
+            display: 'inline-block',
+            maxWidth: 180,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            fontVariantNumeric: 'tabular-nums',
+            color: 'inherit',
+          }}
+          title={part.sapCode}
+          onClick={cellCtxRef.current.openCompanyDetail(part.sapCode)}
+        >
+          {part.sapCode}
+        </a>
+      ),
+    },
+    {
+      key: 'details',
+      header: '型号与关键参数',
+      cell: (part) => cellCtxRef.current.details(part),
+    },
+    {
+      key: 'package',
+      header: '封装 / 温区',
+      cell: (part) => cellCtxRef.current.packageAndTemp(part),
+    },
+    {
+      key: 'lifecycle',
+      header: '生命周期',
+      cell: (part) => part.lifecycle || <span style={s.muted}>—</span>,
+    },
+    {
+      key: 'preferred',
+      header: '优选 / 整机引用',
+      cell: (part) => (
+        <>
+          {part.preferredGrade || <span style={s.muted}>—</span>}
+          <div style={{ ...s.muted, fontVariantNumeric: 'tabular-nums' }}>{part.reuseCount} 台整机</div>
+        </>
+      ),
+    },
+  ], []);
+
+  const externalColumns = useMemo<WorkbenchColumn<ExternalPart>[]>(() => [
+    {
+      key: 'compare',
+      header: '对比',
+      cell: (part) => {
+        const key = partKey(part);
+        return (
+          <div
+            data-stop-row-click="true"
+            onClick={(event) => event.stopPropagation()}
+            ref={(el) => {
+              const row = el?.closest('tr');
+              if (!row) return;
+              row.dataset.selectorExternalRow = part.externalPartNo;
+              row.dataset.selectorExternalKey = key;
+              row.classList.add('is-click');
+              row.style.cursor = 'pointer';
+            }}
+          >
+            {cellCtxRef.current.check(part)}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'source',
+      header: '来源',
+      cell: (part) => (
+        <>
+          <span style={{ whiteSpace: 'nowrap' }}>{PROVIDER_LABELS[part.provider]}</span>
+          <div
+            style={{
+              ...s.muted,
+              maxWidth: 160,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+            title={part.externalPartNo}
+          >
+            {part.externalPartNo}
+          </div>
+        </>
+      ),
+    },
+    {
+      key: 'details',
+      header: '品牌 / MPN 与关键参数',
+      cell: (part) => cellCtxRef.current.details(part),
+    },
+    {
+      key: 'package',
+      header: '封装 / 温区',
+      cell: (part) => cellCtxRef.current.packageAndTemp(part),
+    },
+    {
+      key: 'lifecycle',
+      header: '生命周期',
+      cell: (part) => part.lifecycle || <span style={s.muted}>—</span>,
+    },
+    {
+      key: 'stock',
+      header: '现货 / 交期',
+      align: 'right',
+      cell: (part) => (
+        <div style={numericCell}>
+          {part.stockQty ?? '—'}
+          <div style={s.muted}>{part.leadTime}</div>
+        </div>
+      ),
+    },
+    {
+      key: 'price',
+      header: '公开目录参考价',
+      align: 'right',
+      cell: (part) => <span style={numericCell}>{formatTierPrices(part.publicTierPrices)}</span>,
+    },
+    {
+      key: 'actions',
+      header: '操作',
+      cell: (part) => (
+        <div style={s.row} data-stop-row-click="true" onClick={(event) => event.stopPropagation()}>
+          {part.datasheetUrl && <a href={part.datasheetUrl} style={s.ghostAction} target="_blank" rel="noreferrer noopener">规格书</a>}
+          {cellCtxRef.current.canImport && <button type="button" style={s.ghostAction} onClick={() => cellCtxRef.current.setImporting(part)}>引入</button>}
+        </div>
+      ),
+    },
+  ], []);
 
   return (
     <>
@@ -350,45 +523,30 @@ export function DualSourceSelectorPanel({
           {companySearch.error && <div role="alert" style={s.error}>
             {companySearch.error}{companySearch.result && '，暂显示上次结果'} <button type="button" style={buttonStyle()} onClick={companySearch.retry}>重试公司库</button>
           </div>}
-          {company.length ? <ScrollableTable label="公司优选库结果" style={s.tableWrap}><table style={s.table}><Header external={false} />
-            <tbody>{company.map((part) => {
-              const isSelected = selectedCompanySap === part.sapCode;
-              return <tr
-                key={part.sapCode}
-                data-selector-company-row={part.sapCode}
-                data-selected={isSelected || undefined}
-                className={onSelectCompanyPart ? 'is-click' : undefined}
-                style={onSelectCompanyPart ? { cursor: 'pointer', background: isSelected ? c.soft : undefined } : undefined}
-                onClick={onSelectCompanyPart ? () => { setPreviewExternal(null); onSelectCompanyPart(part.sapCode); } : undefined}
-              >
-                <td style={s.td} onClick={(event) => event.stopPropagation()}>{check(part)}</td>
-                <td style={s.td}>
-                  <a
-                    href={partDetailHash(part.sapCode)}
-                    className="rd-part-link"
-                    data-part-link="sap"
-                    style={{
-                      display: 'inline-block',
-                      maxWidth: 180,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      fontVariantNumeric: 'tabular-nums',
-                      color: 'inherit',
-                    }}
-                    title={part.sapCode}
-                    onClick={openCompanyDetail(part.sapCode)}
-                  >
-                    {part.sapCode}
-                  </a>
-                </td>
-                <td style={s.td}>{details(part)}</td>
-                <td style={s.td}>{packageAndTemp(part)}</td>
-                <td style={s.td}>{part.lifecycle || <span style={s.muted}>—</span>}</td>
-                <td style={s.td}>{part.preferredGrade || <span style={s.muted}>—</span>}<div style={{ ...s.muted, fontVariantNumeric: 'tabular-nums' }}>{part.reuseCount} 台整机</div></td>
-              </tr>;
-            })}</tbody>
-          </table></ScrollableTable> : !companySearch.busy && !companySearch.error && <div style={s.empty}>公司库无匹配物料</div>}
+          {company.length ? (
+            <div
+              style={s.tableWrap}
+              onClick={onSelectCompanyPart ? (event) => {
+                const target = event.target as Element;
+                if (target.closest('a, button, input, label, [role="checkbox"], [data-stop-row-click]')) return;
+                const sap = target.closest('tr')?.dataset.selectorCompanyRow;
+                if (sap) {
+                  setPreviewExternal(null);
+                  onSelectCompanyPart(sap);
+                }
+              } : undefined}
+            >
+              <WorkbenchDataTable<CompanyPart>
+                label="公司优选库结果"
+                rows={company}
+                rowKey={(part) => part.sapCode}
+                selected={(part) => selectedCompanySap === part.sapCode}
+                pagination={null}
+                empty="公司库无匹配物料"
+                columns={companyColumns}
+              />
+            </div>
+          ) : !companySearch.busy && !companySearch.error && <div style={s.empty}>公司库无匹配物料</div>}
           {(page > 1 || companySearch.result?.companyHasMore) && <div style={{ ...s.row, padding: 12 }}>
             <button type="button" style={buttonStyle()} disabled={page === 1 || companySearch.busy}
               onClick={() => setPage((n) => n - 1)}>上一页</button>
@@ -408,47 +566,28 @@ export function DualSourceSelectorPanel({
               {PROVIDER_LABELS[state.provider]} · {STATE_LABEL[state.status]}
             </span>)}
           </div>}
-          {external.length ? <ScrollableTable label="公开目录结果" style={s.tableWrap}><table style={s.table}><Header external />
-            <tbody>{external.map((part) => {
-              const key = partKey(part);
-              const isSelected = selectedExternalKey === key;
-              return <tr
-                key={key}
-                data-selector-external-row={part.externalPartNo}
-                data-selected={isSelected || undefined}
-                className="is-click"
-                style={{ cursor: 'pointer', background: isSelected ? c.soft : undefined }}
-                onClick={() => openExternalDrawer(part)}
-              >
-                <td style={s.td} onClick={(event) => event.stopPropagation()}>{check(part)}</td>
-                <td style={s.td}>
-                  <span style={{ whiteSpace: 'nowrap' }}>{PROVIDER_LABELS[part.provider]}</span>
-                  <div
-                    style={{
-                      ...s.muted,
-                      maxWidth: 160,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                    title={part.externalPartNo}
-                  >
-                    {part.externalPartNo}
-                  </div>
-                </td>
-                <td style={s.td}>{details(part)}</td>
-                <td style={s.td}>{packageAndTemp(part)}</td>
-                <td style={s.td}>{part.lifecycle || <span style={s.muted}>—</span>}</td>
-                <td style={{ ...s.td, ...numericCell }}>{part.stockQty ?? '—'}<div style={s.muted}>{part.leadTime}</div></td>
-                <td style={{ ...s.td, ...numericCell }}>{formatTierPrices(part.publicTierPrices)}</td>
-                <td style={s.td} onClick={(event) => event.stopPropagation()}><div style={s.row}>
-                  {part.datasheetUrl && <a href={part.datasheetUrl} style={s.ghostAction} target="_blank" rel="noreferrer noopener">规格书</a>}
-                  {externalResult?.canImport && <button type="button" style={s.ghostAction} onClick={() => setImporting(part)}>引入</button>}
-                </div></td>
-              </tr>;
-            })}</tbody>
-          </table></ScrollableTable> : externalResult && <div style={s.empty}>{!search.keyword ? '输入型号或参数以查询外部器件' : '当前没有可显示的外部结果'}</div>}
+          {external.length ? (
+            <div
+              style={s.tableWrap}
+              onClick={(event) => {
+                const target = event.target as Element;
+                if (target.closest('a, button, input, label, [role="checkbox"], [data-stop-row-click]')) return;
+                const rowKeyVal = target.closest('tr')?.dataset.selectorExternalKey;
+                const matched = rowKeyVal ? external.find((item) => partKey(item) === rowKeyVal) : undefined;
+                if (matched) openExternalDrawer(matched);
+              }}
+            >
+              <WorkbenchDataTable<ExternalPart>
+                label="公开目录结果"
+                rows={external}
+                rowKey={(part) => partKey(part)}
+                selected={(part) => selectedExternalKey === partKey(part)}
+                pagination={null}
+                empty={!search.keyword ? '输入型号或参数以查询外部器件' : '当前没有可显示的外部结果'}
+                columns={externalColumns}
+              />
+            </div>
+          ) : externalResult && <div style={s.empty}>{!search.keyword ? '输入型号或参数以查询外部器件' : '当前没有可显示的外部结果'}</div>}
         </Section>}
       </div>
       {!onOpenDrawer && previewExternal && (
