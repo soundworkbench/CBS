@@ -1,13 +1,11 @@
 import React from 'react';
 import { FormField } from '@soundworkbench/workbench-kit';
+import { productDevFlowRoleLabels } from '../../shared/access-control/roles';
 import { RdSelect } from '../ui/RdSelect';
 import { INPUT_STYLE } from './sharedStyles';
 
 // Keep the task drawer independent of the full workflow template bundle.
-const PRODUCT_DEV_FLOW_ROLES = [
-  'ID代表', '产品经理', '品质代表', '工程代表', '市场经理', '测试代表', '生产',
-  '硬件代表', '系统工程师', '结构代表', '软件代表', '采购代表', '销售代表', '项目经理',
-];
+const PRODUCT_DEV_FLOW_ROLES = productDevFlowRoleLabels;
 
 export function TaskRole({ value, onChange, disabled }: {
   value: string; onChange: (role: string) => void; disabled: boolean;

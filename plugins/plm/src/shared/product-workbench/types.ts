@@ -25,7 +25,14 @@ export type ProductLifecycleKind = (typeof PRODUCT_LIFECYCLE_KINDS)[number];
 export const PRODUCT_MATURITY_CODES = ['M1', 'M2', 'M3', 'M4'] as const;
 export type ProductMaturityCode = (typeof PRODUCT_MATURITY_CODES)[number];
 
-export const PRODUCT_IMAGE_ROLES = ['primary', 'gallery', 'diagram'] as const;
+import {
+  productWorkbenchReadRoles,
+  productWorkbenchWriteRoles,
+  rdFinancialWriteRoles,
+} from '../access-control/roles';
+
+const productImageSlots = ['primary', 'gallery', 'diagram'] as const;
+export const PRODUCT_IMAGE_ROLES = productImageSlots;
 export type ProductImageRole = (typeof PRODUCT_IMAGE_ROLES)[number];
 
 export const ALLOWED_PRODUCT_IMAGE_MIMES = [
@@ -57,13 +64,14 @@ export type ProductVersionTrack = (typeof PRODUCT_VERSION_TRACKS)[number];
 export const PRODUCT_VERSION_STATUSES = ['draft', 'active', 'released', 'deprecated'] as const;
 export type ProductVersionStatus = (typeof PRODUCT_VERSION_STATUSES)[number];
 
-export const PRODUCT_PROJECT_LINK_ROLES = [
+const productProjectLinkKinds = [
   'primary_delivery',
   'version_iteration',
   'cost_down',
   'platform_cbb',
   'compliance_upgrade',
 ] as const;
+export const PRODUCT_PROJECT_LINK_ROLES = productProjectLinkKinds;
 export type ProductProjectLinkRole = (typeof PRODUCT_PROJECT_LINK_ROLES)[number];
 
 export const LEAD_ATTRIBUTION_STATUSES = ['verified', 'pending_verify', 'unconnected'] as const;
@@ -78,42 +86,13 @@ export type DataGapDomain = (typeof DATA_GAP_DOMAINS)[number];
 export const DATA_GAP_STATUSES = ['connected', 'pending_verify', 'not_connected'] as const;
 export type DataGapStatus = (typeof DATA_GAP_STATUSES)[number];
 
-export const PRODUCT_WORKBENCH_READ_ROLES = [
-  'rd_viewer',
-  'rd_member',
-  'rd_engineer',
-  'rd_pmo',
-  'plm_admin',
-  'doc_control',
-  'rd_builder',
-  'planning_reader',
-  ...RD_FINANCIAL_VIEW_ROLES,
-] as const;
+export const PRODUCT_WORKBENCH_READ_ROLES = productWorkbenchReadRoles;
 
-export const PRODUCT_WORKBENCH_WRITE_ROLES = [
-  'root',
-  'admin',
-  'rd_builder',
-  'rd_pmo',
-  'plm_admin',
-  'hub_admin',
-  'planning_admin',
-  'planning_approver',
-  'planning_editor',
-  'biz_exec',
-] as const;
+export const PRODUCT_WORKBENCH_WRITE_ROLES = productWorkbenchWriteRoles;
 
 export const PRODUCT_WORKBENCH_FINANCIAL_READ_ROLES = RD_FINANCIAL_VIEW_ROLES;
 
-export const PRODUCT_WORKBENCH_FINANCIAL_WRITE_ROLES = [
-  'root',
-  'admin',
-  'hub_admin',
-  'planning_admin',
-  'planning_approver',
-  'planning_editor',
-  'biz_exec',
-] as const;
+export const PRODUCT_WORKBENCH_FINANCIAL_WRITE_ROLES = rdFinancialWriteRoles;
 
 export interface ProductSpecItem {
   key: string;

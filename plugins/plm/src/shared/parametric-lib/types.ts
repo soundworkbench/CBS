@@ -72,15 +72,15 @@ export const PARAM_VALUE_SOURCE_LABELS: Record<ParamValueSource, string> = {
   external_catalog: '外部器件库拉参',
 };
 
+const parametricLibPolicy = {
+  batchPrivileged: ['rd_builder', 'admin', 'plm_admin'] as const,
+};
+
 /**
  * Privileged roles allowed to trigger bulk SAP part auto-parsing.
  * Checked strictly against canonical DB roles (never client X-Role headers).
  */
-export const PARAMETRIC_BATCH_PRIVILEGED_ROLES = [
-  'rd_builder',
-  'admin',
-  'plm_admin',
-] as const;
+export const PARAMETRIC_BATCH_PRIVILEGED_ROLES = parametricLibPolicy.batchPrivileged;
 
 export const PARAM_KEY_REGEX = /^[a-z][a-z0-9_]{0,63}$/;
 export const CATEGORY_CODE_REGEX = /^[a-z][a-z0-9_]{0,63}$/;

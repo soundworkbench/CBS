@@ -1,21 +1,10 @@
+import { tasksAllDefaultRoles, tasksMineDefaultRoles } from '../../shared/access-control/roles';
+
 export const TASKS_SCOPE_STORAGE_KEY = 'sw.rd.tasks.scopeTab';
 
-const TASKS_ALL_DEFAULT_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'pmo',
-  'rd_viewer',
-]);
+const TASKS_ALL_DEFAULT_ROLES = new Set<string>(tasksAllDefaultRoles);
 
-const TASKS_MINE_DEFAULT_ROLES = new Set([
-  'rd_member',
-  'rd_engineer',
-  'plm_engineer',
-  'qa_lead',
-]);
+const TASKS_MINE_DEFAULT_ROLES = new Set<string>(tasksMineDefaultRoles);
 
 export function resolveDefaultTasksScope(
   roles?: readonly string[],

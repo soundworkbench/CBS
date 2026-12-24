@@ -10,7 +10,7 @@ import type { RdFinancialViewRole } from '../access-control/types';
  * - Non-financial roadmap dependency endpoints (`roadmapDeps*`) remain accessible to engineering roles.
  */
 
-export const COMMERCIAL_FINANCIAL_READ_ROLES = [
+const commercialFinancialReadRoleList = [
   'root',
   'admin',
   'hub_admin',
@@ -23,39 +23,54 @@ export const COMMERCIAL_FINANCIAL_READ_ROLES = [
   'product_business_viewer',
 ] as const satisfies readonly RdFinancialViewRole[];
 
-export const COMMERCIAL_FINANCIAL_WRITE_ROLES = [
-  'root',
-  'admin',
-  'hub_admin',
-  'planning_admin',
-  'planning_approver',
-  'planning_editor',
-  'biz_exec',
-] as const satisfies readonly RdFinancialViewRole[];
+const commercialLoopPolicy = {
+  financialRead: commercialFinancialReadRoleList,
+  financialWrite: [
+    'root',
+    'admin',
+    'hub_admin',
+    'planning_admin',
+    'planning_approver',
+    'planning_editor',
+    'biz_exec',
+  ] as const satisfies readonly RdFinancialViewRole[],
+  roadmapDepRead: [
+    'rd_viewer',
+    'rd_member',
+    'rd_pmo',
+    'plm_admin',
+    'doc_control',
+    'rd_builder',
+    'planning_reader',
+    ...commercialFinancialReadRoleList,
+  ] as const,
+  roadmapDepWrite: [
+    'rd_member',
+    'rd_pmo',
+    'plm_admin',
+    'rd_builder',
+    'root',
+    'admin',
+    'hub_admin',
+    'planning_admin',
+    'planning_approver',
+    'planning_editor',
+  ] as const,
+  freeze: [
+    'admin',
+    'hub_admin',
+    'planning_admin',
+    'planning_approver',
+  ] as const,
+};
 
-export const ROADMAP_DEP_READ_ROLES = [
-  'rd_viewer',
-  'rd_member',
-  'rd_pmo',
-  'plm_admin',
-  'doc_control',
-  'rd_builder',
-  'planning_reader',
-  ...COMMERCIAL_FINANCIAL_READ_ROLES,
-] as const;
+export const COMMERCIAL_FINANCIAL_READ_ROLES = commercialLoopPolicy.financialRead;
 
-export const ROADMAP_DEP_WRITE_ROLES = [
-  'rd_member',
-  'rd_pmo',
-  'plm_admin',
-  'rd_builder',
-  'root',
-  'admin',
-  'hub_admin',
-  'planning_admin',
-  'planning_approver',
-  'planning_editor',
-] as const;
+export const COMMERCIAL_FINANCIAL_WRITE_ROLES = commercialLoopPolicy.financialWrite;
+
+export const ROADMAP_DEP_READ_ROLES = commercialLoopPolicy.roadmapDepRead;
+
+export const ROADMAP_DEP_WRITE_ROLES = commercialLoopPolicy.roadmapDepWrite;
 
 export const COMMERCIAL_LOOP_READ_ROLES = COMMERCIAL_FINANCIAL_READ_ROLES;
 
@@ -64,12 +79,7 @@ export const COMMERCIAL_LOOP_WRITE_ROLES = COMMERCIAL_FINANCIAL_WRITE_ROLES;
 /**
  * Strictly restricted to executive/planning financial freeze governance roles (no `rd_builder`, no implicit `root` bypass).
  */
-export const COMMERCIAL_LOOP_FREEZE_ROLES = [
-  'admin',
-  'hub_admin',
-  'planning_admin',
-  'planning_approver',
-] as const;
+export const COMMERCIAL_LOOP_FREEZE_ROLES = commercialLoopPolicy.freeze;
 
 export const BUSINESS_CASE_SCENARIOS = ['base', 'bull', 'bear'] as const;
 export type BusinessCaseScenario = (typeof BUSINESS_CASE_SCENARIOS)[number];

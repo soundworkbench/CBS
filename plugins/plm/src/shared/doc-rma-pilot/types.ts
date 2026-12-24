@@ -31,45 +31,29 @@ export const DOC_TEMPLATE_STATUS_LABELS: Record<DocTemplateStatus, string> = {
   deprecated: '已废止',
 };
 
+import {
+  docRmaPilotReadRoles,
+  docRmaPilotWriteRoles,
+  rdBuilderAdminRoles,
+} from '../access-control/roles';
+
 /**
  * Controlled roles authorized to create/edit/seed controlled document templates.
  * Checked strictly against canonical DB roles (never client X-Role headers).
  */
-export const DOC_TEMPLATE_ADMIN_ROLES = ['rd_builder', 'admin'] as const;
+export const DOC_TEMPLATE_ADMIN_ROLES = rdBuilderAdminRoles;
 
 /**
  * Explicit R&D roles permitted to execute domain write actions
  * (allocate controlled doc numbers, create/update/convert RMA feedbacks, upsert pilot batches).
  * Read-only roles (`rd_viewer`, `mcp_readonly`, `readonly`) are strictly excluded.
  */
-export const DOC_RMA_PILOT_WRITE_ROLES = [
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_member',
-  'rd_engineer',
-  'hw_engineer',
-  'me_engineer',
-  'sw_engineer',
-  'qa_lead',
-  'quality_engineer',
-  'plm_engineer',
-  'plm_admin',
-  'pdt_manager',
-  'rd_pmo',
-  'pmo',
-  'lpdt',
-] as const;
+export const DOC_RMA_PILOT_WRITE_ROLES = docRmaPilotWriteRoles;
 
 /**
  * Explicit workbench roles permitted to read templates, sequences, RMA feedbacks, and pilot batches.
  */
-export const DOC_RMA_PILOT_READ_ROLES = [
-  ...DOC_RMA_PILOT_WRITE_ROLES,
-  'rd_viewer',
-  'mcp_readonly',
-  'readonly',
-] as const;
+export const DOC_RMA_PILOT_READ_ROLES = docRmaPilotReadRoles;
 
 export const DOC_PREFIX_REGEX = /^[A-Z][A-Z0-9-]{1,23}$/;
 export const PRODUCT_SAP_CODE_REGEX = /^[A-Za-z0-9][A-Za-z0-9._-]{1,79}$/;

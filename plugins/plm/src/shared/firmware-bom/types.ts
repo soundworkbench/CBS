@@ -60,15 +60,15 @@ export const HW_FW_COMPAT_STATUS_LABELS: Record<HwFwCompatStatus, string> = {
   blocked_incompatible: '禁止不兼容',
 };
 
+const firmwareBomPolicy = {
+  releasePrivileged: ['rd_builder', 'admin', 'plm_admin'] as const,
+};
+
 /**
  * Controlled roles authorized to release or obsolete embedded firmware images.
  * Checked strictly against canonical DB roles (never client X-Role headers).
  */
-export const FIRMWARE_RELEASE_PRIVILEGED_ROLES = [
-  'rd_builder',
-  'admin',
-  'plm_admin',
-] as const;
+export const FIRMWARE_RELEASE_PRIVILEGED_ROLES = firmwareBomPolicy.releasePrivileged;
 
 export const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/i;
 

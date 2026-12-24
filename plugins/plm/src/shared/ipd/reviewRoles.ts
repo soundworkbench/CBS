@@ -80,7 +80,7 @@ export interface IpdReviewTodoItem {
   dueDate?: string;
 }
 
-export const DEFAULT_IPD_REVIEW_ROLES: readonly IpdReviewRoleDef[] = [
+const defaultIpdReviewRoleCatalog: readonly IpdReviewRoleDef[] = [
   { roleKey: 'product_line_owner', roleName: '产品线负责人', enabled: true, sortOrder: 10 },
   { roleKey: 'general_manager', roleName: '总经理', enabled: true, sortOrder: 20 },
   { roleKey: 'sales', roleName: '销售', enabled: true, sortOrder: 30 },
@@ -99,6 +99,8 @@ export const DEFAULT_IPD_REVIEW_ROLES: readonly IpdReviewRoleDef[] = [
   { roleKey: 'finance_rep', roleName: '财务代表', enabled: true, sortOrder: 160 },
   { roleKey: 'pmo', roleName: 'PMO', enabled: true, sortOrder: 170 },
 ];
+
+export const DEFAULT_IPD_REVIEW_ROLES: readonly IpdReviewRoleDef[] = defaultIpdReviewRoleCatalog;
 
 export const DEFAULT_IPD_NODE_REVIEW_ROLES: Readonly<Record<ReviewNodeKey, readonly string[]>> = {
   // 1.13 市场立项（任务书评审）

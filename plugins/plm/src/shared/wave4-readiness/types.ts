@@ -45,12 +45,16 @@ export const SoundWorkbench_SAP_MATERIAL_TYPE_LABELS: Record<SoundWorkbenchSapMa
   'ROH': 'ROH 原料器件',
 };
 
+const wave4ReadinessPolicy = {
+  sapApprover: ['rd_builder', 'admin'] as const,
+};
+
 /**
  * Strictly scoped privileged roles per Wave 4 Lane M specification:
  * ONLY `rd_builder` and `admin` may approve SAP writeback dry-runs or authoritatively
  * certify CAD/ECAD pilot workstations.
  */
-export const WAVE4_SAP_APPROVER_ROLES = ['rd_builder', 'admin'] as const;
+export const WAVE4_SAP_APPROVER_ROLES = wave4ReadinessPolicy.sapApprover;
 
 export const SAP_BOM_ITEM_ACTIONS = ['add', 'update', 'delete', 'replace'] as const;
 export type SapBomItemAction = (typeof SAP_BOM_ITEM_ACTIONS)[number];

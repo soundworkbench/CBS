@@ -1,4 +1,9 @@
-import { WORKBENCH_WRITE_ALLOWED_ROLES } from '../../../shared/access-control/roles';
+import {
+  WORKBENCH_WRITE_ALLOWED_ROLES,
+  gitVaultWriteRoles,
+  qualitySignoffRoles,
+  vaultPrivilegedRoles,
+} from '../../../shared/access-control/roles';
 import { PlmApiError, requestAction } from '../../api/workbenchApi';
 
 export type VaultSignoffParty = 'design' | 'review' | 'quality' | 'doc_control';
@@ -196,43 +201,17 @@ export const SIGNOFF_PARTY_META: ReadonlyArray<{ party: VaultSignoffParty; label
   { party: 'doc_control', label: '文控' },
 ];
 
-export const DLP_ALLOWED_ROLES = new Set([
-  'doc_control',
-  'rd_builder',
-  'plm_admin',
-  'rd_admin',
-  'admin',
-  'root',
-]);
+export const DLP_ALLOWED_ROLES = new Set<string>(vaultPrivilegedRoles);
 
-const WRITE_ROLES = new Set([
-  ...WORKBENCH_WRITE_ALLOWED_ROLES.map((r) => r.toLowerCase()),
-  'rd_lead',
-  'project_manager',
-  'product_manager',
-]);
+const WRITE_ROLES = new Set<string>(gitVaultWriteRoles.map((r) => r.toLowerCase()));
 
 const WORKBENCH_WRITE_ROLE_SET = new Set(
   WORKBENCH_WRITE_ALLOWED_ROLES.map((r) => r.toLowerCase()),
 );
 
-const QUALITY_SIGNOFF_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'qa_lead',
-  'quality_admin',
-]);
+const QUALITY_SIGNOFF_ROLES = new Set<string>(qualitySignoffRoles);
 
-const PUBLISH_ROLES = new Set([
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'plm_admin',
-  'doc_control',
-]);
+const PUBLISH_ROLES = new Set<string>(vaultPrivilegedRoles);
 
 export function canWriteGitVault(args: {
   isAdmin?: boolean;

@@ -170,19 +170,9 @@ export function CertDetails({ cert }: { cert: PlmComplianceCert }) {
   );
 }
 
-export const QUALITY_BULK_IMPORT_ALLOWED_ROLES = [
-  'root',
-  'admin',
-  'rd_admin',
-  'rd_builder',
-  'rd_pmo',
-  'quality_admin',
-  'plm_admin',
-  'qa_lead',
-  'compliance_admin',
-  'procurement_admin',
-  'avl_admin',
-] as const;
+import { qualityBulkImportAllowedRoles } from '../../../shared/access-control/roles';
+
+export const QUALITY_BULK_IMPORT_ALLOWED_ROLES = qualityBulkImportAllowedRoles;
 
 const QUALITY_BULK_IMPORT_ROLE_SET = new Set<string>(QUALITY_BULK_IMPORT_ALLOWED_ROLES);
 
