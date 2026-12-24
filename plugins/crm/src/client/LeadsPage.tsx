@@ -1031,7 +1031,7 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
                     </span>
                   }
                   renderList={rows => (
-                    <Table aria-label="销售线索列表">
+                    <Table className="sw-crm-main-table" aria-label="销售线索列表">
                       <TableHeader>
                         <TableRow>
                           <TableHead>
@@ -1083,7 +1083,7 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
                               </TableCell>
                               <TableCell>
                                 <div className="sw-crm-cell-stack">
-                                  <CellText truncate>
+                                  <CellText truncate className="sw-crm-cell-primary">
                                     {lead.company}
                                     {lead.proxyPurchase && lead.terminalCompany
                                       ? `（代采 · ${lead.terminalCompany}）`
@@ -1096,7 +1096,7 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
                               </TableCell>
                               <TableCell className="sw-crm-lead-intent-col">
                                 <div className="sw-crm-cell-stack" title={factorTooltip || undefined}>
-                                  <span className="sw-crm-num sw-crm-nowrap sw-crm-lead-intent-score">
+                                  <span className="sw-crm-cell-primary sw-crm-num sw-crm-nowrap sw-crm-lead-intent-score">
                                     {lead.grade} 级 · {lead.score} 分
                                   </span>
                                   <span className="sw-crm-cell-sub">
@@ -1106,7 +1106,7 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
                               </TableCell>
                               <TableCell>
                                 <div className="sw-crm-cell-stack">
-                                  <CellText truncate>
+                                  <CellText truncate className="sw-crm-cell-primary">
                                     {lead.requirementSummary || (lead.intent ? `${INTENT_LABELS[lead.intent]}线索` : '待补充客户需求')}
                                   </CellText>
                                   <span className="sw-crm-cell-sub">
@@ -1116,7 +1116,7 @@ export function LeadsPage({ onOpenBlueprint, onOpenAccount }: LeadsPageProps) {
                               </TableCell>
                               <TableCell>
                                 <div className="sw-crm-cell-stack">
-                                  <CellText truncate>
+                                  <CellText truncate className="sw-crm-cell-primary">
                                     {formatTwoLevelChannel(lead.source, lead.channelCategory, metadata.leadChannels)}
                                   </CellText>
                                   <span className="sw-crm-cell-sub">

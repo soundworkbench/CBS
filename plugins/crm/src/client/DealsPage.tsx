@@ -782,7 +782,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
           emptyTitle="暂无匹配商机"
           emptyDescription="可调整筛选条件，或点击右上角新建商机。"
           renderList={() => (
-            <Table>
+            <Table className="sw-crm-main-table">
               <TableHeader>
                 <TableRow>
                   <TableHead>
@@ -876,7 +876,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
                             />
                           </button>
                           <div className="sw-crm-cell-stack">
-                            <div className="sw-crm-inline-row">
+                            <div className="sw-crm-inline-row sw-crm-cell-primary">
                               <button
                                 type="button"
                                 className="sw-crm-name-link"
@@ -940,7 +940,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
                           <div className="sw-crm-cell-stack">
                             <div className="sw-crm-inline-row">
                               {deal.nextAction ? (
-                                <CellText>{deal.nextAction}</CellText>
+                                <CellText className="sw-crm-cell-primary">{deal.nextAction}</CellText>
                               ) : (
                                 <span className="sw-crm-cell-sub">待补充下一步</span>
                               )}
@@ -1001,7 +1001,7 @@ export function DealsPage({ onOpenBlueprint, onOpenAccount }: DealsPageProps) {
                       {visibleColumns.includes('amount') && (
                         <TableCell>
                           <div className="sw-crm-cell-stack sw-crm-num">
-                            <strong>{formatDealMoney(deal.amount)}</strong>
+                            <strong className="sw-crm-cell-primary">{formatDealMoney(deal.amount)}</strong>
                             <span className="sw-crm-cell-sub">
                               加权 {formatDealMoney(deal.weightedAmount)}
                             </span>

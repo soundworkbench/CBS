@@ -408,14 +408,32 @@
   background: var(--sw-accent-soft, var(--accent));
 }
 
+.sw-crm-main-table tbody td {
+  height: auto;
+  padding-block: 14px;
+  vertical-align: middle;
+}
+
+.sw-crm-main-table .sw-crm-name-link {
+  font-weight: 500;
+}
+
 .sw-crm-cell-stack {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
+}
+
+.sw-crm-cell-primary {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--foreground, var(--sw-text));
 }
 
 .sw-crm-cell-sub {
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--muted-foreground, var(--sw-muted-text));
 }
 
@@ -613,17 +631,33 @@
 
 .sw-crm-contact-head {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 
+.sw-crm-contact-head > .sw-crm-inline-row {
+  min-width: 0;
+}
+
+.sw-crm-contact-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .sw-crm-contact-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   margin: 0;
+}
+
+.sw-crm-contact-meta > div {
+  min-width: 0;
 }
 
 .sw-crm-contact-meta dt {
@@ -635,6 +669,12 @@
   margin: 0;
   font-size: 13px;
   word-break: break-all;
+}
+
+.sw-crm-contact-meta dd.sw-crm-contact-phone {
+  white-space: nowrap;
+  word-break: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .sw-crm-contact-edit {
