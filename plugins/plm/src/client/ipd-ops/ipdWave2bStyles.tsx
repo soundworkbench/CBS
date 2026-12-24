@@ -15,14 +15,13 @@ const IPD_WAVE2B_CSS = `
 .sw-rd-root .rd-pd-subview-pad .rd-ipd-page {
   padding: 0;
 }
-.sw-rd-root [data-ipd-view="risks"] .sw-rc-filter,
-.sw-rd-root [data-ipd-view="risks"] .sw-rc-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.sw-rd-root [data-ipd-view="risks"] {
+  padding: 16px 16px 24px;
+  font-size: 13px;
 }
-.sw-rd-root [data-ipd-view="risks"] .sw-rc-filter { flex-wrap: wrap; }
-.sw-rd-root [data-ipd-view="risks"] .sw-rc-search { flex: 1 1 260px; }
+.sw-rd-root .rd-pd-subview-pad [data-ipd-view="risks"] {
+  padding: 0;
+}
 .sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap { --sw-heatmap-axis: 8rem; }
 .sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap h2 { font: inherit; margin: 0; }
 .sw-rd-root [data-ipd-view="risks"] .sw-rc-heatmap th { text-align: center; }

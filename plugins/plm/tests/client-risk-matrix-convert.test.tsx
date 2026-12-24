@@ -115,4 +115,35 @@ describe('项目风险矩阵与转项', () => {
     ] }} />);
     expect(screen.queryByText('转为处置任务')).toBeNull();
   });
+
+  it('uses standard CollectionView with SavedViewsBar presets and density toggle', () => {
+    const base = data();
+    const items: IpdRiskRecord[] = [
+      { ...base.items[0], riskLevel: 'high', status: 'triggered' },
+      { ...base.items[1], riskLevel: 'high', status: 'monitoring' },
+      { ...base.items[2], riskLevel: 'low', status: 'closed' },
+    ];
+    const { container } = render(<RisksView initialData={{ ...base, total: 3, items }} />);
+    const cv = container.querySelector<HTMLElement>('[data-slot="collection-view"]');
+    expect(cv).toBeTruthy();
+    expect(cv?.getAttribute('data-density')).toBe('comfortable');
+
+    // Preset view bar switches scope and updates both table and matrix
+    fireEvent.click(screen.getByRole('button', { name: /高风险/ }));
+    expect(list().getByText('备件延误')).toBeTruthy();
+    expect(list().getByText('备件短缺')).toBeTruthy();
+    expect(list().queryByText('样品损耗')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /已触发/ }));
+    expect(list().getByText('备件延误')).toBeTruthy();
+    expect(list().queryByText('备件短缺')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /全部风险/ }));
+    expect(list().getAllByRole('row')).toHaveLength(4);
+
+    // Density toggle
+    const densityBtn = container.querySelector<HTMLButtonElement>('[data-action="toggle-risk-density"]')!;
+    fireEvent.click(densityBtn);
+    expect(cv?.getAttribute('data-density')).toBe('compact');
+  });
 });
