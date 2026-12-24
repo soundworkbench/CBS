@@ -490,6 +490,148 @@ describe('TasksWbsView', () => {
     expect(drawer.querySelector('button[type="submit"]')).toBeNull();
     expect(drawer.textContent).not.toContain('保存变更');
   });
+
+  it('sorts recent/overdue unfinished tasks first by default, renders 任务时间 & 项目阶段 columns, filters by 项目阶段, and switches sort mode', async () => {
+    HTMLElement.prototype.scrollIntoView ??= vi.fn();
+    const oldDone: IpdTaskRecord = {
+      id: 101,
+      taskCode: 'TSK-OLD-DONE',
+      parentTaskId: null,
+      projectId: 'PRJ-DEMO5104',
+      phase: '立项 · 需求评审',
+      title: '历史已完成旧任务',
+      taskType: 'dev',
+      priority: 'P2',
+      status: 'done',
+      ownerRole: '研发工程师',
+      assigneeName: '张工',
+      plannedStart: '2025-01-01',
+      plannedEnd: '2025-01-10',
+      actualEnd: '2025-01-09',
+      lockVersion: 1,
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-10T00:00:00.000Z',
+    };
+    const undatedNew: IpdTaskRecord = {
+      id: 102,
+      taskCode: 'TSK-UNDATED-NEW',
+      parentTaskId: null,
+      projectId: 'PRJ-DEMO5104',
+      phase: '开发 · 原理图设计',
+      title: '最新创建的无排期任务',
+      taskType: 'dev',
+      priority: 'P1',
+      status: 'todo',
+      ownerRole: '硬件工程师',
+      assigneeName: '李工',
+      plannedStart: null,
+      plannedEnd: null,
+      actualEnd: null,
+      lockVersion: 1,
+      createdAt: '2026-12-24T09:00:00.000Z',
+      updatedAt: '2026-12-24T09:00:00.000Z',
+    };
+    const upcomingTask: IpdTaskRecord = {
+      id: 103,
+      taskCode: 'TSK-UPCOMING',
+      parentTaskId: null,
+      projectId: 'PRJ-DEMO5104',
+      phase: '验证 · DVT测试',
+      title: '即将到期的验证任务',
+      taskType: 'test_submit',
+      priority: 'P1',
+      status: 'in_progress',
+      ownerRole: '测试工程师',
+      assigneeName: '王工',
+      plannedStart: null,
+      plannedEnd: '2026-12-28',
+      actualEnd: null,
+      lockVersion: 1,
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-23T08:00:00.000Z',
+    };
+    const overdueTask: IpdTaskRecord = {
+      id: 104,
+      taskCode: 'TSK-OVERDUE',
+      parentTaskId: null,
+      projectId: 'PRJ-DEMO5104',
+      phase: '开发 · 原理图设计',
+      title: '已逾期紧急任务',
+      taskType: 'dev',
+      priority: 'P0',
+      status: 'in_progress',
+      ownerRole: '软件工程师',
+      assigneeName: '赵工',
+      plannedStart: '2026-12-01',
+      plannedEnd: '2026-12-20',
+      actualEnd: null,
+      overdueDays: 4,
+      lockVersion: 1,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    };
+
+    const flat = [oldDone, undatedNew, upcomingTask, overdueTask];
+    const initialData: IpdTaskListResponse = {
+      total: flat.length,
+      summary: { total: 4, todo: 1, inProgress: 2, blocked: 0, done: 1, cancelled: 0 },
+      flat,
+      tree: flat.map((t) => ({ ...t, depth: 0, children: [], rollupHint: null })),
+    };
+
+    await act(async () => {
+      root.render(
+        <TasksWbsView
+          initialData={initialData}
+          projectOptions={[{ projectId: 'PRJ-DEMO5104', projectName: '示例项目' }]}
+        />,
+      );
+    });
+
+    // 1. Headers include 项目阶段 and 任务时间, with zero '/' in any header
+    const headerTexts = Array.from(container.querySelectorAll('[data-ipd-ops-table="tasks"] thead th')).map(
+      (th) => th.textContent?.trim() ?? '',
+    );
+    expect(headerTexts).toContain('项目阶段');
+    expect(headerTexts).toContain('任务时间');
+    for (const text of headerTexts) {
+      expect(text).not.toContain('/');
+    }
+
+    // 2. Default 'recent' order: overdue -> upcoming -> undated unfinished -> old done sunk to bottom
+    const rowCodes = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('[data-task-row]')).map((el) => el.dataset.taskRow);
+    expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW', 'TSK-OLD-DONE']);
+
+    // 3. 任务时间 & 项目阶段 cells render expected content and overdue red highlight
+    const overdueTime = container.querySelector<HTMLElement>('[data-task-time="TSK-OVERDUE"]')!;
+    expect(overdueTime.dataset.taskTimeOverdue).toBe('true');
+    expect(overdueTime.textContent).toContain('2026-12-01 – 2026-12-20');
+    expect(overdueTime.textContent).toContain('已逾期 4 天');
+    expect(container.querySelector<HTMLElement>('[data-task-time="TSK-UPCOMING"]')?.textContent).toBe('截止 2026-12-28');
+    expect(container.querySelector<HTMLElement>('[data-task-phase="TSK-OVERDUE"]')?.textContent).toBe('开发 · 原理图设计');
+
+    // 4. Switch sort mode to 最新创建 / 最新更新 / 截止时间最近
+    const sortTrigger = screen.getByRole('combobox', { name: '排序' });
+    await chooseOption(sortTrigger, 'created_desc');
+    expect(rowCodes()).toEqual(['TSK-UNDATED-NEW', 'TSK-UPCOMING', 'TSK-OVERDUE', 'TSK-OLD-DONE']);
+
+    await chooseOption(sortTrigger, 'due_asc');
+    expect(rowCodes()).toEqual(['TSK-OLD-DONE', 'TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW']);
+
+    await chooseOption(sortTrigger, 'updated_desc');
+    expect(rowCodes()).toEqual(['TSK-UNDATED-NEW', 'TSK-UPCOMING', 'TSK-OVERDUE', 'TSK-OLD-DONE']);
+
+    await chooseOption(sortTrigger, 'recent');
+    expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UPCOMING', 'TSK-UNDATED-NEW', 'TSK-OLD-DONE']);
+
+    // 5. Filter by 项目阶段 via standard CollectionView filter bar
+    fireEvent.click(screen.getByRole('button', { name: '项目阶段' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option', { name: /开发 · 原理图设计/ }));
+    });
+    expect(rowCodes()).toEqual(['TSK-OVERDUE', 'TSK-UNDATED-NEW']);
+  });
 });
 
 describe('UnifiedIssuesView', () => {

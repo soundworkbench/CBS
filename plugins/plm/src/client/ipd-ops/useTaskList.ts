@@ -4,7 +4,14 @@ import { pages } from '../api/routeCache';
 import { useListPage } from '../ui/useListPage';
 import { useWorkbenchCapabilities } from '../access-control/AccessControlContext';
 import { errorText } from '../api/feedback';
-import type { IpdTaskRecord, IpdTaskTreeNode, IpdTaskListResponse, IpdTaskSummary } from '../../shared/ipd-ops';
+import {
+  sortIpdTasks,
+  type IpdTaskRecord,
+  type IpdTaskTreeNode,
+  type IpdTaskListResponse,
+  type IpdTaskSortMode,
+  type IpdTaskSummary,
+} from '../../shared/ipd-ops';
 import { readStoredTasksScope, resolveDefaultTasksScope, writeStoredTasksScope } from './tasksScopePreference';
 import type { TasksWbsViewProps, TaskProjectOption } from './TasksWbsView';
 import { fetchIpdTasks } from './ipdOpsApi';
@@ -61,6 +68,15 @@ function computeSummary(flat: IpdTaskRecord[]): IpdTaskSummary {
   };
 }
 
+const CANONICAL_TASK_PHASES = [
+  '立项', '概念', '计划', '开发', '开发EVT', 'EVT', '验证', '验证DVT', 'DVT',
+  '试产', '试产PVT', 'PVT', '发布', '发布MP', 'MP',
+];
+
+function taskPhaseLabel(phase?: string | null): string {
+  return phase?.trim() || '未分阶段';
+}
+
 export { computeSummary, buildClientTree };
 
 export function useTaskList({
@@ -108,8 +124,10 @@ export function useTaskList({
   const [query, setQuery] = useState(initialTaskCode ?? '');
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [priorityFilter, setPriorityFilter] = useState<string[]>([]);
+  const [phaseFilter, setPhaseFilter] = useState<string[]>([]);
   const [lineFilter, setLineFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<IpdTaskSortMode>('recent');
   const [collapsedIds, setCollapsedIds] = useState<Set<number>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const requestIdRef = useRef(0);
@@ -173,6 +191,29 @@ export function useTaskList({
     return flat.filter(t => (t.assigneeUserId || (!t.assigneeDepartmentName && t.assigneeName)) === effectiveUserId);
   }, [data, effectiveUserId, initialData, scopeTab, lineFilter, lineByProject]);
 
+  const phaseOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const task of scopeFlat) {
+      const label = taskPhaseLabel(task.phase);
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    for (const selected of phaseFilter) {
+      if (!counts.has(selected)) counts.set(selected, 0);
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => {
+        if (a === '未分阶段' && b !== '未分阶段') return 1;
+        if (b === '未分阶段' && a !== '未分阶段') return -1;
+        const ia = CANONICAL_TASK_PHASES.indexOf(a);
+        const ib = CANONICAL_TASK_PHASES.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b, 'zh-CN', { numeric: true });
+      })
+      .map(([value, count]) => ({ value, label: value, count }));
+  }, [phaseFilter, scopeFlat]);
+
   const { filteredTree, filteredFlat, matchedCount } = useMemo(() => {
     if (!data) {
       return {
@@ -182,14 +223,19 @@ export function useTaskList({
       };
     }
     const q = query.trim().toLowerCase();
-    const isUnfiltered = !q && !statusFilter.length && !priorityFilter.length && !projectFilter.length && scopeFlat === data.flat;
+    const isUnfiltered = !q && !statusFilter.length && !priorityFilter.length && !phaseFilter.length && !projectFilter.length && scopeFlat === data.flat;
     if (isUnfiltered) {
-      return { filteredTree: data.tree, filteredFlat: data.flat, matchedCount: data.flat.length };
+      return {
+        filteredTree: sortIpdTasks(data.tree, sortBy),
+        filteredFlat: sortIpdTasks(data.flat, sortBy),
+        matchedCount: data.flat.length,
+      };
     }
 
     const matched = scopeFlat.filter((task) => {
       if (statusFilter.length && !statusFilter.includes(task.status)) return false;
       if (priorityFilter.length && !priorityFilter.includes(task.priority)) return false;
+      if (phaseFilter.length && !phaseFilter.includes(taskPhaseLabel(task.phase))) return false;
       if (projectFilter.length && !projectFilter.includes(task.projectId)) return false;
       if (q) {
         const hit =
@@ -201,11 +247,15 @@ export function useTaskList({
       }
       return true;
     });
-    return { filteredTree: buildClientTree(matched), filteredFlat: matched, matchedCount: matched.length };
-  }, [data, initialData, priorityFilter, projectFilter, query, scopeFlat, scopeTab, statusFilter]);
+    return {
+      filteredTree: sortIpdTasks(buildClientTree(matched), sortBy),
+      filteredFlat: sortIpdTasks(matched, sortBy),
+      matchedCount: matched.length,
+    };
+  }, [data, initialData, phaseFilter, priorityFilter, projectFilter, query, scopeFlat, scopeTab, sortBy, statusFilter]);
 
-  const filterKey = JSON.stringify({ scopeTab, statusFilter, priorityFilter, projectFilter, lineFilter, query, projectId });
-  const hasActiveFilters = Boolean(query.trim() || statusFilter.length || priorityFilter.length || projectFilter.length || lineFilter.length);
+  const filterKey = JSON.stringify({ scopeTab, statusFilter, priorityFilter, phaseFilter, projectFilter, lineFilter, query, projectId, sortBy });
+  const hasActiveFilters = Boolean(query.trim() || statusFilter.length || priorityFilter.length || phaseFilter.length || projectFilter.length || lineFilter.length);
 
   // Auto-fallback: when an ordinary R&D member lands on default "我的任务" with 0 tasks,
   // smoothly fall back to "全部任务" so they never see an empty board on entry.
@@ -228,6 +278,7 @@ export function useTaskList({
     setQuery('');
     setStatusFilter([]);
     setPriorityFilter([]);
+    setPhaseFilter([]);
     setProjectFilter([]);
     if (lineFilter.length) changeLines([]);
   };
@@ -273,8 +324,9 @@ export function useTaskList({
   return {
     data, setData, loadTasks, loading, errorMsg, availableProjects, scopeTab, handleScopeTabChange,
     autoFallbackHint, scopeFlat, query, setQuery, statusFilter, setStatusFilter, priorityFilter,
-    setPriorityFilter, lineFilter, changeLines, lineOptions, projectFilter, setProjectFilter,
-    hasActiveFilters, resetFilters, selectedIds, setSelectedIds, toggleSelect, toggleSelectAll,
-    collapsedIds, toggleExpand, visibleRows, filteredFlat, filteredTree, matchedCount, pagination,
+    setPriorityFilter, phaseFilter, setPhaseFilter, phaseOptions, lineFilter, changeLines, lineOptions,
+    projectFilter, setProjectFilter, sortBy, setSortBy, hasActiveFilters, resetFilters, selectedIds,
+    setSelectedIds, toggleSelect, toggleSelectAll, collapsedIds, toggleExpand, visibleRows,
+    filteredFlat, filteredTree, matchedCount, pagination,
   };
 }
