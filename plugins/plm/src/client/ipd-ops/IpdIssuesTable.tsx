@@ -183,6 +183,7 @@ export function IpdIssuesTable({
       { key: 'productCode', header: '产品型号', cell: issue =>
         <span className="rd-col-nowrap">{issue.productCode || '—'}</span> },
       { key: 'ownerName', header: '责任人', cell: issue => <span className="rd-col-nowrap">{personName(issue.ownerName) || '待分配'}</span> },
+      { key: 'dueDate', header: '截止日期', cell: issue => <span className="rd-col-nowrap">{issue.dueDate || '—'}</span> },
       { key: 'linkedEcrNo', header: '关联变更', cell: issue => issue.linkedEcrNo
         ? <span className="rd-col-nowrap"><SemanticPill label={issue.linkedEcrNo} tone="info" /></span>
         : <span className="cs-muted rd-col-nowrap">未转变更</span> },

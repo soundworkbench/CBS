@@ -1,7 +1,7 @@
 import { useDictionary } from '../admin-config/runtime';
 import { ResponsiblePersonPicker, type Person } from './ResponsiblePersonPicker';
 import { canEdit, fieldOptions } from './writeback';
-import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { Input, Textarea } from '@soundworkbench/workbench-kit/patterns';
 import { FormField, FormSection } from '@soundworkbench/workbench-kit';
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { RdSelect } from '../ui/RdSelect';
@@ -24,6 +24,7 @@ import {
   type IpdIssueSourceType,
   type IpdIssueStatus,
   type IpdWorkItemLinksResponse,
+  type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { EntityCommentThread } from '../collab-ops/index';
 import {
@@ -39,6 +40,8 @@ import {
   type SemanticTone,
 } from './sharedStyles';
 import { WorkItemLinksSection } from './WorkItemLinksSection';
+import { WorkItemHistorySection } from './WorkItemHistorySection';
+import { WorkItemResourcesSection } from './WorkItemResourcesSection';
 
 export interface IssueProjectOption {
   productLine?: string;
@@ -82,6 +85,8 @@ export interface IssueCreateDrawerProps {
   severity: IpdIssueSeverity;
   productCode: string;
   reproSteps: string;
+  dueDate?: string;
+  docLinks?: WorkItemDocLink[];
   owner: Person;
   busy: boolean;
   errorMsg: string | null;
@@ -91,6 +96,8 @@ export interface IssueCreateDrawerProps {
   onSeverityChange: (v: IpdIssueSeverity) => void;
   onProductCodeChange: (v: string) => void;
   onReproStepsChange: (v: string) => void;
+  onDueDateChange?: (v: string) => void;
+  onDocLinksChange?: (v: WorkItemDocLink[]) => void;
   onOwnerChange: (v: Person) => void;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -108,6 +115,8 @@ export function IssueCreateDrawer({
   severity,
   productCode,
   reproSteps,
+  dueDate = '',
+  docLinks = [],
   owner,
   busy,
   errorMsg,
@@ -117,6 +126,8 @@ export function IssueCreateDrawer({
   onSeverityChange,
   onProductCodeChange,
   onReproStepsChange,
+  onDueDateChange,
+  onDocLinksChange,
   onOwnerChange,
   onClose,
   onSubmit,
@@ -232,12 +243,22 @@ export function IssueCreateDrawer({
         </FormSection>
 
         <FormSection title="跟进与现象" columns={2}>
-          <FormField label="责任人" span={2}>
+          <FormField label="责任人" hint="指派后将自动发送飞书通知">
             <ResponsiblePersonPicker
               label="问题责任人"
               value={owner}
               onChange={onOwnerChange}
               disabled={busy || sourceType === 'customer_complaint'}
+            />
+          </FormField>
+          <FormField label="截止日期" hint="截止前 3 天自动提醒项目经理与负责人">
+            <Input
+              type="date"
+              aria-label="问题截止日期"
+              value={dueDate}
+              onChange={(e) => onDueDateChange?.(e.target.value)}
+              disabled={busy}
+              style={{ ...INPUT_STYLE, width: '100%' }}
             />
           </FormField>
           <FormField label="复现步骤 / 现象" span={2}>
@@ -249,6 +270,15 @@ export function IssueCreateDrawer({
             />
           </FormField>
         </FormSection>
+        {onDocLinksChange ? (
+          <WorkItemResourcesSection
+            entityType="issue"
+            docLinks={docLinks}
+            onDocLinksChange={onDocLinksChange}
+            onAttachmentIdsChange={() => undefined}
+            readOnly={busy}
+          />
+        ) : null}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" style={SECONDARY_BTN_STYLE} onClick={dismissOverlayFromButton}>
             取消
@@ -266,6 +296,7 @@ export interface IssueDetailDrawerProps {
   projectOptions?: IssueProjectOption[];
   allowSyncedMove?: boolean;
   ownerChanged?: boolean;
+  localMetaChanged?: boolean;
   title: string;
   onTitleChange: (value: string) => void;
   readOnly?: boolean;
@@ -273,6 +304,9 @@ export interface IssueDetailDrawerProps {
   projectName?: string;
   rootCause: string;
   reproSteps: string;
+  dueDate?: string;
+  docLinks?: WorkItemDocLink[];
+  attachmentIds?: string[];
   priority: IpdIssuePriority;
   onPriorityChange: (value: IpdIssuePriority) => void;
   severity: IpdIssueSeverity;
@@ -282,6 +316,9 @@ export interface IssueDetailDrawerProps {
   isVersionConflict: boolean;
   onRootCauseChange: (v: string) => void;
   onReproStepsChange: (v: string) => void;
+  onDueDateChange?: (v: string) => void;
+  onDocLinksChange?: (v: WorkItemDocLink[]) => void;
+  onAttachmentIdsChange?: (v: string[]) => void;
   onSeverityChange: (v: IpdIssueSeverity) => void;
   onOwnerChange: (v: Person) => void;
   onSave: (nextStatus?: IpdIssueStatus, projectId?: string) => void;
@@ -303,6 +340,9 @@ export function IssueDetailDrawer({
   projectName,
   rootCause,
   reproSteps,
+  dueDate = '',
+  docLinks = [],
+  attachmentIds = [],
   priority, onPriorityChange,
   severity,
   owner,
@@ -311,11 +351,15 @@ export function IssueDetailDrawer({
   isVersionConflict,
   onRootCauseChange,
   onReproStepsChange,
+  onDueDateChange,
+  onDocLinksChange,
+  onAttachmentIdsChange,
   onSeverityChange,
   onOwnerChange,
   onSave,
   onDelete, onEscalateEcr,
   ownerChanged,
+  localMetaChanged = false,
   onReload,
   onClose,
   onDerived,
@@ -496,12 +540,22 @@ export function IssueDetailDrawer({
                 options={fieldOptions(issue, 'severity', IPD_ISSUE_SEVERITIES, severity, IPD_ISSUE_SEVERITY_LABELS)}
               />
             </FormField>
-            <FormField label="责任人" span={2}>
+            <FormField label="责任人" hint="指派或变更后将自动发送飞书通知">
               <ResponsiblePersonPicker
                 label="详情责任人"
                 disabled={readOnly || complaint || busy}
                 value={owner}
                 onChange={onOwnerChange}
+              />
+            </FormField>
+            <FormField label="截止日期" hint="截止前 3 天自动提醒项目经理与负责人">
+              <Input
+                type="date"
+                aria-label="详情截止日期"
+                disabled={readOnly || complaint || busy}
+                value={dueDate}
+                onChange={(e) => onDueDateChange?.(e.target.value)}
+                style={{ ...INPUT_STYLE, width: '100%' }}
               />
             </FormField>
           </FormSection>
@@ -530,6 +584,17 @@ export function IssueDetailDrawer({
             </FormField>
           </FormSection>
 
+          <WorkItemResourcesSection
+            key={issue.id}
+            entityType="issue"
+            entityId={issue.id}
+            docLinks={docLinks}
+            onDocLinksChange={onDocLinksChange}
+            attachmentIds={attachmentIds}
+            onAttachmentIdsChange={onAttachmentIdsChange}
+            readOnly={readOnly || complaint}
+          />
+
           {!locked && !isMeegle && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <span style={{ fontSize: 12, color: IPD_OPS_TOKENS.textSecondary }}>流转至下一状态</span>
@@ -556,7 +621,7 @@ export function IssueDetailDrawer({
             </button>
             {!locked && !isMeegle && !issue.externalWorkItemId && onDelete &&
               <DeleteRecordButton key={issue.id} kind="问题" title={issue.title} busy={busy} onDelete={onDelete} />}
-            {(moving || !locked || (!readOnly && !complaint && ownerChanged)) && (
+            {(moving || !locked || (!readOnly && !complaint && (ownerChanged || localMetaChanged))) && (
               <button
                 type="button"
                 disabled={busy}
@@ -564,7 +629,13 @@ export function IssueDetailDrawer({
                 style={PRIMARY_BTN_STYLE}
                 onClick={() => onSave(undefined, moving ? target : undefined)}
               >
-                {busy ? '保存中…' : moving ? '保存所属项目' : locked ? '保存责任人' : '保存根因与信息'}
+                {busy
+                  ? '保存中…'
+                  : moving
+                    ? '保存所属项目'
+                    : locked
+                      ? (localMetaChanged && !ownerChanged ? '保存本地信息' : '保存责任人')
+                      : '保存根因与信息'}
               </button>
             )}
           </div>
@@ -594,6 +665,13 @@ export function IssueDetailDrawer({
               onDerived={onDerived}
               onLinksLoaded={onLinksLoaded}
               onNavigatePath={onNavigatePath}
+            />
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <WorkItemHistorySection
+              entityType="issue"
+              entityId={issue.id}
+              refreshKey={issue.lockVersion}
             />
           </div>
           <div style={{ marginTop: 10 }} data-drawer-comments="issue">
