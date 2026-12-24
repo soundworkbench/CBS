@@ -121,6 +121,7 @@
     "parametric-lib": "src/client/compiled/parametric-lib.js",
     "part-master": "src/client/compiled/part-master.js",
     "part-selector": "src/client/compiled/part-selector.js",
+    "plan-completion-audit-drawer": "src/client/compiled/plan-completion-audit-drawer.js",
     "planning-domain-container": "src/client/compiled/planning-domain-container.js",
     "plm-baseline-diff-drawer": "src/client/compiled/plm-baseline-diff-drawer.js",
     "plm-bom-tree": "src/client/compiled/plm-bom-tree.js",
