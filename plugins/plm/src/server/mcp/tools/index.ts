@@ -50,13 +50,15 @@ import {
 } from '../../ipd-ops/requirements-service';
 import { listIpdReviewCriteria, listIpdReviewFlows } from '../../ipd-ops/reviews-service';
 import { createIpdRisk, listIpdRisks, updateIpdRisk } from '../../ipd-ops/risks-service';
-import { createIpdTask, listIpdTasks, updateIpdTask } from '../../ipd-ops/tasks-service';
+import { createIpdTask, listIpdTasks, mapTaskRow, updateIpdTask } from '../../ipd-ops/tasks-service';
 import {
   createIpdTimesheet,
   listIpdTimesheets,
   updateIpdTimesheet,
 } from '../../ipd-ops/timesheet-service';
 import { scanZeroPiiStrict } from '../../pii-guard';
+import type { NotificationApp } from '../../ipd/formal-review-materials';
+import { listMembers, notifyTaskAssignee, parseTaskAssignment, resolveTaskAssignee } from '../member-directory';
 import { buildProductActor } from './domain-tool';
 import {
   getProductDetail,
@@ -92,11 +94,14 @@ export interface McpToolDefinition {
   allowedRoles?: readonly string[];
   invalidateNamespaces?: readonly RdCacheNamespace[];
   inputSchema: Record<string, unknown>;
+  // Person names are rejected by default. Values of the arguments listed here are still scanned.
+  personNameArgs?: readonly string[];
   execute: (
     db: Database,
     args: Record<string, unknown>,
     auth: McpAuthenticatedContext,
     signal: AbortSignal,
+    app?: NotificationApp,
   ) => Promise<McpToolExecutionResult>;
 }
 
@@ -128,8 +133,9 @@ function asOptionalBoolean(v: unknown): boolean | undefined {
   return undefined;
 }
 
-function assertZeroPiiArgs(args: Record<string, unknown>, toolName: string): void {
-  const violations = scanZeroPiiStrict(args);
+function assertZeroPiiArgs(args: Record<string, unknown>, toolName: string, nameArgs: readonly string[] = []): void {
+  const violations = scanZeroPiiStrict(args)
+    .filter(({ kind, path }) => kind !== 'forbidden_key' || !nameArgs.some(name => path === '$.' + name));
   if (violations.length > 0) {
     throw new McpServiceError(
       'ZERO_PII_VIOLATION',
@@ -241,6 +247,12 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
     auditLogs: auditRows.slice(0, 30).map((r: unknown) => mapAuditRow(toPlainRow(r))),
   };
 }
+
+const assigneeProperties = {
+  assigneeUserId: { type: 'integer', minimum: 1, description: '执行人用户 ID，可用 ipd_member_directory_list 查询' },
+  assigneeName: { type: 'string', description: '执行人姓名，须与启用成员完全一致，重名时改传 assigneeUserId' },
+  notifyAssignee: { type: 'boolean', default: true, description: '执行人不是操作人时发送飞书指派提醒' },
+};
 
 /**
  * Complete governed MCP tool catalog.
@@ -379,6 +391,32 @@ const definitions: readonly McpToolDefinition[] = [
         targetEntity: 'rd_ipd_tasks',
         targetId: asOptionalString(args.projectId) ?? '',
       };
+    },
+  },
+
+  {
+    name: 'ipd_member_directory_list',
+    description: '查询可指派的启用工作台成员，支持按姓名模糊匹配或按有权访问的项目过滤。仅返回用户 ID、姓名、部门和角色。',
+    actionKind: 'read',
+    accessTier: 'read',
+    targetEntity: 'users',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        keyword: { type: 'string', description: '姓名关键词' },
+        projectId: { type: 'string', description: '仅返回该项目的成员' },
+        limit: { type: 'integer', minimum: 1, maximum: 200, description: '返回条数上限（默认 50）' },
+      },
+      additionalProperties: false,
+    },
+    async execute(db, args) {
+      const projectId = asOptionalString(args.projectId);
+      const data = await listMembers(db, {
+        keyword: asOptionalString(args.keyword),
+        projectId,
+        limit: Math.min(asOptionalPositiveInt(args.limit) ?? 50, 200),
+      });
+      return { data, targetEntity: 'users', targetId: projectId ?? '' };
     },
   },
 
@@ -860,7 +898,8 @@ const definitions: readonly McpToolDefinition[] = [
 
   {
     name: 'ipd_task_create',
-    description: '在指定 IPD 项目下创建 WBS 研发任务或子任务。',
+    description: '在指定 IPD 项目下创建 WBS 研发任务或子任务，可指定执行人（未指定时归属创建人）。',
+    personNameArgs: ['assigneeName'],
     actionKind: 'write',
     accessTier: 'write',
     targetEntity: 'rd_ipd_tasks',
@@ -877,6 +916,7 @@ const definitions: readonly McpToolDefinition[] = [
         priority: { type: 'string' },
         status: { type: 'string' },
         ownerRole: { type: 'string' },
+        ...assigneeProperties,
         plannedStart: { type: ['string', 'null'] },
         plannedEnd: { type: ['string', 'null'] },
         estimatedHours: { type: ['number', 'null'] },
@@ -884,8 +924,13 @@ const definitions: readonly McpToolDefinition[] = [
       },
       additionalProperties: false,
     },
-    async execute(db, args, auth) {
-      const created = await createIpdTask(db, args, buildWorkbenchActor(auth));
+    async execute(db, args, auth, _signal, app) {
+      const { payload, selection, notify } = parseTaskAssignment(args);
+      // Check the project before the directory so outsiders cannot probe member names.
+      if (selection) await projectScope(db)?.requireProject(args.projectId);
+      const assignee = selection && await resolveTaskAssignee(db, selection, auth);
+      const created = await createIpdTask(db, { ...payload, ...assignee }, buildWorkbenchActor(auth),
+        undefined, undefined, false);
       const ipdActor = buildIpdActor(auth);
       await appendIpdNodeMcpAuditLog(db, {
         projectWorkItemId: created.projectId,
@@ -898,8 +943,10 @@ const definitions: readonly McpToolDefinition[] = [
           taskId: created.id,
           taskCode: created.taskCode,
           title: created.title,
+          ...(selection && { assigneeUserId: created.assigneeUserId }),
         },
       });
+      if (notify) notifyTaskAssignee(app, created, auth.userId);
       return {
         data: created,
         targetEntity: 'rd_ipd_tasks',
@@ -911,7 +958,8 @@ const definitions: readonly McpToolDefinition[] = [
   {
     name: 'ipd_task_update',
     description:
-      '受控更新 IPD 研发任务（支持原生与飞书同步任务；必须提供 id 与 lockVersion，自动登记 local_edited_fields 防覆盖保护）。',
+      '受控更新 IPD 研发任务（支持原生与飞书同步任务，可改派执行人；必须提供 id 与 lockVersion，自动登记 local_edited_fields 防覆盖保护）。',
+    personNameArgs: ['assigneeName'],
     actionKind: 'write',
     accessTier: 'write',
     targetEntity: 'rd_ipd_tasks',
@@ -928,6 +976,7 @@ const definitions: readonly McpToolDefinition[] = [
         priority: { type: 'string' },
         status: { type: 'string' },
         ownerRole: { type: 'string' },
+        ...assigneeProperties,
         plannedStart: { type: ['string', 'null'] },
         plannedEnd: { type: ['string', 'null'] },
         actualEnd: { type: ['string', 'null'] },
@@ -939,9 +988,19 @@ const definitions: readonly McpToolDefinition[] = [
       },
       additionalProperties: false,
     },
-    async execute(db, args, auth) {
+    async execute(db, args, auth, _signal, app) {
       const id = asOptionalPositiveInt(args.id) ?? 0;
-      const { id: _id, ...patch } = args;
+      const { payload: { id: _id, ...patch }, selection, notify } = parseTaskAssignment(args);
+      let previousId: string | null | undefined;
+      if (selection) {
+        const row = toPlainRow(await db.getCollection('rd_ipd_tasks')!.model.findOne({ where: { id } }));
+        if (row.id) {
+          // An assignee can edit a task without project access. Reassigning it requires that access.
+          await projectScope(db)?.requireProject(row.project_id);
+          previousId = mapTaskRow(row).assigneeUserId;
+          Object.assign(patch, await resolveTaskAssignee(db, selection));
+        }
+      }
       const updated = await updateIpdTask(db, id, patch, buildWorkbenchActor(auth));
       const ipdActor = buildIpdActor(auth);
       await appendIpdNodeMcpAuditLog(db, {
@@ -957,8 +1016,10 @@ const definitions: readonly McpToolDefinition[] = [
           status: updated.status,
           lockVersion: updated.lockVersion,
           localEditedFields: updated.localEditedFields ?? [],
+          ...(selection && { assigneeUserId: updated.assigneeUserId }),
         },
       });
+      if (notify && selection && updated.assigneeUserId !== previousId) notifyTaskAssignee(app, updated, auth.userId);
       return {
         data: updated,
         targetEntity: 'rd_ipd_tasks',
@@ -1267,14 +1328,14 @@ export { loadRuntimeMcpRolePolicy };
 
 export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => ({
   ...tool,
-  async execute(db, args, auth, signal) {
+  async execute(db, args, auth, signal, app) {
     const { policy, configured } = await loadRuntimeMcpRolePolicy(db);
     const access = isToolAllowedForContext(tool, auth, configured ? policy : null);
     if (!access.allowed) throw new McpServiceError(access.code, 403, access.message);
-    if (tool.actionKind === 'write') assertZeroPiiArgs(args, tool.name);
+    if (tool.actionKind === 'write') assertZeroPiiArgs(args, tool.name, tool.personNameArgs);
     const scoped = forProjectViewer(db, auth);
     const scope = projectScope(scoped);
-    const result = await tool.execute(scoped, args, auth, signal);
+    const result = await tool.execute(scoped, args, auth, signal, app);
     if (scope?.denied) scope.deny();
     return { ...result, data: sanitizeMcpRead(result.data) ?? null };
   },
@@ -1282,10 +1343,10 @@ export const MCP_TOOLS: readonly McpToolDefinition[] = definitions.map(tool => (
 
 export async function executeMcpTool(
   tool: McpToolDefinition, db: Database, args: Record<string, unknown>,
-  auth: McpAuthenticatedContext, signal: AbortSignal, readCache?: RdReadCache,
+  auth: McpAuthenticatedContext, signal: AbortSignal, readCache?: RdReadCache, app?: NotificationApp,
 ) {
   signal.throwIfAborted();
-  const result = await tool.execute(db, args, auth, signal);
+  const result = await tool.execute(db, args, auth, signal, app);
   if (tool.actionKind === 'write' && tool.invalidateNamespaces?.length) {
     readCache?.invalidateNamespaces(tool.invalidateNamespaces);
   }

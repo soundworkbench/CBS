@@ -114,6 +114,8 @@ export const toolCases: Record<string, ToolCase[]> = {
       '提供同项目父任务编号创建，再用异项目父项重试。', '拒绝跨项目挂接。', blueprintEvidence),
     write('ipd_task_update', '保护同步任务的本地编辑', '按锁版本更新任务并记录变更字段。',
       '修改任务标题后同步上游旧值，复查标题和缓存。', '迟到的同步不能抹去本地修改。', selfService, '任务增量同步'),
+    read('ipd_member_directory_list', '查找可指派成员', '仅返回启用成员的编号、姓名、部门和角色。',
+      '分别按姓名和项目查询，再以项目外成员重试。', '不得返回联系方式或项目外名单。', blueprintEvidence),
     read('ipd_requirements_list', '按层级追踪研发需求', '按项目、来源及层级筛选需求。',
       '准备不同层级的需求，限定来源和层级查询。', '不得把其他来源的同名需求混入。', blueprintEvidence),
     write('ipd_requirement_upsert', '保存研发需求修订', '创建需求后可带编号及锁版本修订描述。',

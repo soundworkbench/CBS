@@ -83,6 +83,19 @@ function participates(row: Row, viewer: ProjectViewer) {
     || array(row.collaborators).some(v => str(v) === id || person(v));
 }
 
+// Project records carry identities in columns, synced snapshots and legacy roadmap owners.
+export function participatesInProject(project: Row, viewer: ProjectViewer): boolean {
+  const raw = project.raw_json ?? {};
+  const snapshot = raw.project ?? {};
+  const lineOwner = project.line_owner_user_id ?? raw.line_owner_user_id ?? snapshot.line_owner_user_id;
+  const owner = project.project_owner_user_id ?? raw.project_owner_user_id ?? snapshot.project_owner_user_id;
+  return str(owner) === viewer.userId || (viewer.roles.includes('rd_line_owner') && str(lineOwner) === viewer.userId)
+    || participates(project, viewer) || participates(raw, viewer) || participates({
+      ...snapshot, project_members: project.project_members ?? snapshot.projectMembers ?? snapshot.project_members,
+      lpdtRoleCode: project.lpdt_role_code ?? snapshot.lpdtRoleCode ?? raw.roadmap?.owner,
+    }, viewer);
+}
+
 async function readMembership(db: Database, viewer: ProjectViewer) {
   const codes = new Set<string>();
   const internal = new Set<string>();
@@ -159,15 +172,7 @@ async function readMembership(db: Database, viewer: ProjectViewer) {
     const code = str(project.work_item_id);
     if (!code) continue;
     existing.add(code);
-    const raw = project.raw_json ?? {};
-    const snapshot = raw.project ?? {};
-    const lineOwner = project.line_owner_user_id ?? raw.line_owner_user_id ?? snapshot.line_owner_user_id;
-    const owner = project.project_owner_user_id ?? raw.project_owner_user_id ?? snapshot.project_owner_user_id;
-    if (str(owner) === viewer.userId || (viewer.roles.includes('rd_line_owner') && str(lineOwner) === viewer.userId)
-      || participates(project, viewer) || participates(raw, viewer) || participates({
-      ...snapshot, project_members: project.project_members ?? snapshot.projectMembers ?? snapshot.project_members,
-      lpdtRoleCode: project.lpdt_role_code ?? snapshot.lpdtRoleCode ?? raw.roadmap?.owner,
-    }, viewer)) codes.add(code);
+    if (participatesInProject(project, viewer)) codes.add(code);
     if (codes.has(code) && project.id != null) internal.add(str(project.id));
   }
   for (const code of codes) if (!existing.has(code)) codes.delete(code);

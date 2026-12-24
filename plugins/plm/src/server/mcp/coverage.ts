@@ -16,7 +16,10 @@ export const MCP_DOMAIN_COVERAGE_MANIFEST = {
       'ipd_events_poll', 'ipd_event_ack',
     ],
     weekly: [],
-    tasks: ['ipd_tasks_list', 'ipd_task_create', 'ipd_task_update', 'ipd_requirements_list', 'ipd_requirement_upsert'],
+    tasks: [
+      'ipd_tasks_list', 'ipd_task_create', 'ipd_task_update', 'ipd_member_directory_list',
+      'ipd_requirements_list', 'ipd_requirement_upsert',
+    ],
     risks: ['ipd_risks_list', 'ipd_risk_upsert'],
     issues: ['ipd_issues_list', 'ipd_issue_create', 'ipd_issue_transition'],
     tests: ['test_plans_list', 'test_run_record', 'ipd_rtm_and_complaints_get'],

@@ -124,7 +124,7 @@ export function projects() {
               '工作分解结构分层管理交付，本台校验完整祖先链并拒绝跨项目挂接。',
               '父任务聚合子项进展，本台串行核验并发父项变更并给出层级汇总。',
               '子工作项逐级拆分协同，本台用锁版本和变更字段保护同步任务的本地编辑。',
-            ), ['ipd_tasks_list', 'ipd_task_create', 'ipd_task_update']),
+            ), ['ipd_tasks_list', 'ipd_task_create', 'ipd_task_update', 'ipd_member_directory_list']),
           leaf('tasks-req-hierarchy', '项目研发需求分层台账追踪', 'server-ipd-ops.test.ts',
             '按项目、来源与系统或产品层级追踪研发需求，支持新建与带锁版本修订需求描述。',
             '在同一项目录入不同层级和来源的同名需求，限定条件查询后修订描述，再提交过期版本核对冲突拦截。',

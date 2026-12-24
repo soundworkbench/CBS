@@ -8,6 +8,7 @@ import { TestMgmtError } from '../test-mgmt/errors';
 import { AccessControlError } from '../access-control/errors';
 import { getRequestBody } from '../auth-helpers';
 import { CommercialLoopError } from '../commercial-loop/errors';
+import type { NotificationApp } from '../ipd/formal-review-materials';
 import { IpdServiceError } from '../ipd/index';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import { ProductWorkbenchError } from '../product-workbench/errors';
@@ -41,6 +42,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
 
 export interface McpProtocolHandlerOptions {
   readCache?: RdReadCache;
+  app?: NotificationApp;
   toolTimeoutMs?: number;
   rateLimits?: { read?: number; write?: number };
   nowMs?: () => number;
@@ -516,7 +518,7 @@ export async function handleMcpProtocolRequest(
     const timeoutMs = options.toolTimeoutMs ?? MCP_DEFAULT_TOOL_TIMEOUT_MS;
     try {
       const execResult = await runWithTimeout(timeoutMs, (signal) =>
-        executeMcpTool(tool, db, toolArgs, auth, signal, options.readCache),
+        executeMcpTool(tool, db, toolArgs, auth, signal, options.readCache, options.app),
       );
 
       const durationMs = Math.max(0, nowFn() - callStartMs);

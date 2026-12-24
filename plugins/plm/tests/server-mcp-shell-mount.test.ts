@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMcpGateway } from '../../workbench-shell/src/server/mcp-gateway';
 import * as shellKeys from '../../workbench-shell/src/server/mcp-keys';
 import { serverMcpRegistry, type McpToolActor } from '../../workbench-shell/src/shared/mcp-registry';
+import { notificationBindings } from '../../workbench-shell/src/shared/server-registry';
 import { MCP_TOOLS, rdMcpAuditLogsCollection } from '../src/server/mcp';
 import { PluginRdWorkbenchServer } from '../src/server/plugin';
 import * as catalog from '../src/server/product-workbench/product-catalog-service';
@@ -75,15 +76,16 @@ describe('RD tools in the shared MCP gateway', () => {
     const admin = actor('admin');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '8');
     const tools = registry.listToolsForActor(admin);
-    expect(tools).toHaveLength(59);
-    expect(tools.filter(t => t.tier === 'read')).toHaveLength(38);
+    expect(tools).toHaveLength(60);
+    expect(tools.map(t => t.name)).toContain('ipd_member_directory_list');
+    expect(tools.filter(t => t.tier === 'read')).toHaveLength(39);
     expect(tools.filter(t => t.tier === 'controlled_write')).toHaveLength(21);
     expect(tools.some(t => t.name.startsWith('rd_pre_research_'))).toBe(false);
     expect(registry.resolveTool('rd_pre_research_get_document', admin).status).toBe('denied');
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '7');
     const all = registry.listToolsForActor(admin);
-    expect(all).toHaveLength(63);
-    expect(all.filter(t => t.tier === 'read')).toHaveLength(41);
+    expect(all).toHaveLength(64);
+    expect(all.filter(t => t.tier === 'read')).toHaveLength(42);
     expect(all.filter(t => t.tier === 'controlled_write')).toHaveLength(22);
     const agent = actor('rd_ipd_agent', 9);
     const restricted = ['ipd_review_findings_submit', 'ipd_prereview_checklist_toggle', 'ipd_events_poll', 'ipd_event_ack'];
@@ -111,9 +113,9 @@ describe('RD tools in the shared MCP gateway', () => {
     const replacement = new PluginRdWorkbenchServer(app);
     await replacement.load();
     await plugin.remove();
-    expect(registry.listToolsForActor(admin)).toHaveLength(63);
+    expect(registry.listToolsForActor(admin)).toHaveLength(64);
     vi.stubEnv('RD_PRE_RESEARCH_OWNER_IDENTIFIERS', '');
-    expect(registry.listToolsForActor(admin)).toHaveLength(59);
+    expect(registry.listToolsForActor(admin)).toHaveLength(60);
     await replacement.remove();
     replacement.afterLoad();
     expect(registry.listToolsForActor(admin)).toEqual([]);
@@ -168,6 +170,19 @@ describe('RD tools in the shared MCP gateway', () => {
     expect(tables.get('rd_test_plan_runs')?.[0].executed_by).toBe('7');
     expect(tables.get('rd_mcp_audit_logs')).toMatchObject([{ key_id: member.keyId, user_id: 7, action_kind: 'write' }]);
     expect(invalidate).toHaveBeenCalledWith(WRITE_INVALIDATION_NAMESPACES.testPlanRunRecord);
+  });
+
+  it('passes the host app to task tools so assignment reminders use the shared Feishu channel', async () => {
+    const { app, db, call } = await mount();
+    db.collection({ name: 'users' });
+    db._tables.set('users', [{ id: 7, nickname: '测试成员' }, { id: 8, nickname: '示例乙' }]);
+    db._tables.set('rd_projects', [{ id: 1, work_item_id: 'A', owner_user_id: '7' }]);
+    const send = vi.fn(async () => ({ id: 'receipt', status: 'suppressed', retryCount: 0 }));
+    Object.assign(notificationBindings(app), { service: { send } });
+    const task = await call(actor('rd_member'), 'ipd_task_create', { projectId: 'A', title: '检查布线', assigneeName: '示例乙' });
+    expect(task).toMatchObject({ assigneeUserId: '8', assigneeName: '示例乙' });
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ channel: 'feishu', recipientUserId: '8' }));
   });
 
   it('returns recursively sanitized business data for both reads and writes', async () => {
