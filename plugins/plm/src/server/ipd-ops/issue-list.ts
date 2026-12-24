@@ -5,8 +5,9 @@ import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import {
   IPD_ISSUE_SEVERITIES, IPD_ISSUE_SOURCE_TYPES, IPD_ISSUE_STATUSES,
   type IpdIssueListFilter, type IpdIssueListResponse, type IpdIssueRecord,
-  type IpdIssueSeverity, type IpdIssueSourceType, type IpdIssueStatus,
+  type IpdIssueSeverity, type IpdIssueSourceType, type IpdIssueStatus, type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
+import { parseJsonArray } from '../ipd/ipd-error';
 import { projectScope } from '../project-scope';
 import { runtimeSettings } from '../admin-config/runtime';
 import { issueCreateOptions, markWritable } from '../meegle-writeback/item-edits';
@@ -50,6 +51,10 @@ export function mapIssueRow(raw: Record<string, any>): IpdIssueRecord {
     ownerName: names ? names[0] ?? '' : String(raw.owner_name ?? ''),
     ownerDepartmentName: raw.owner_department_name ?? undefined,
     ...(raw.stage_name && { stageName: String(raw.stage_name) }),
+    dueDate: raw.due_date || null,
+    // JSONB does not keep the key order.
+    docLinks: parseJsonArray<WorkItemDocLink>(raw.doc_links).map(({ title, url }) => ({ title, url })),
+    attachmentIds: parseJsonArray<string>(raw.attachment_ids),
     linkedEcrNo: raw.linked_ecr_no ? String(raw.linked_ecr_no) : null,
     sourceSystem: raw.source_system === 'meegle' ? 'meegle' : 'native',
     externalWorkItemId: raw.external_work_item_id ? String(raw.external_work_item_id) : null,
@@ -133,7 +138,7 @@ export async function listIpdIssues(
           'id', 'deleted_at', 'source_type', 'external_record_id', 'follow_up_names', 'product_line', 'customer_alias',
           'custom_fields', 'collaborators', 'reported_on', 'issue_code', 'priority', 'severity', 'project_id',
           'product_code', 'title', 'repro_steps', 'root_cause', 'status', 'owner_name',
-          'owner_user_id', 'owner_department_name', 'stage_name', 'linked_ecr_no',
+          'owner_user_id', 'owner_department_name', 'stage_name', 'due_date', 'doc_links', 'attachment_ids', 'linked_ecr_no',
           'source_system', 'external_work_item_id', 'external_item_type', 'synced_at', 'lock_version',
           'createdAt', 'updatedAt', 'local_edited_fields',
         ],

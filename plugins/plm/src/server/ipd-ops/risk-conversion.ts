@@ -6,6 +6,7 @@ import { projectScope } from '../project-scope';
 import { IpdOpsServiceError, runInIpdOpsTransaction, toPlain } from './errors';
 import { mapRiskRow } from './risks-service';
 import { createIpdTask, mapTaskRow } from './tasks-service';
+import { recordWorkItem } from './work-item-history';
 
 const conversionSchema = z.object({
   id: z.number().int().positive().safe(),
@@ -66,6 +67,7 @@ export async function convertIpdRiskToTask(
     if (Number(Array.isArray(result) ? result[0] : result) !== 1) {
       throw new IpdOpsServiceError('VERSION_CONFLICT', 409, '风险已更新，请刷新后重试');
     }
+    await recordWorkItem(db, transaction, 'risk', actor, row, { ...row, ...patch });
     await db.getCollection('rd_workbox_audit_logs')!.model.create({
       action: 'ipd_risk_converted', actor_user_id: actor.userId, actor_name: '工作台成员',
       detail_json: { riskId: id, projectId, taskId: task.id, lockVersion }, created_at: now,

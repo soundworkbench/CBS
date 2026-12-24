@@ -28,6 +28,8 @@ import {
   toPlain,
 } from './errors';
 import { itemAssignment } from './responsible-person';
+import { recordWorkItem } from './work-item-history';
+import { notifyAssignees } from './work-item-notices';
 import { assertZeroPiiWorkItemPayload } from './pii-check';
 
 function getRisksModel(db: Database) {
@@ -217,8 +219,11 @@ export async function createIpdRisk(
           },
           txOpts,
         );
-        if (!localOnly) await enqueueItem(db, transaction, actor, 'risk', toPlain(created));
-        return mapRiskRow(toPlain(created));
+        const saved = toPlain(created);
+        if (!localOnly) await enqueueItem(db, transaction, actor, 'risk', saved);
+        await recordWorkItem(db, transaction, 'risk', actor, undefined, saved);
+        notifyAssignees(db, transaction, 'risk', actor, [{ after: saved }]);
+        return mapRiskRow(saved);
       });
     } catch (err) {
       const isConflict =
@@ -267,7 +272,8 @@ export async function updateIpdRisk(
     if (!row) {
       throw new IpdOpsServiceError('RISK_NOT_FOUND', 404, `未找到项目风险 #${id}`);
     }
-    const existing = mapRiskRow(toPlain(row));
+    const before = toPlain(row);
+    const existing = mapRiskRow(before);
     const moving = data.projectId !== undefined && data.projectId !== existing.projectId;
     if (moving) {
       await projectScope(db)?.requireProject(existing.projectId);
@@ -338,8 +344,11 @@ export async function updateIpdRisk(
       );
     }
 
+    const after = { ...before, ...updates };
+    await recordWorkItem(db, transaction, 'risk', actor, before, after);
+    notifyAssignees(db, transaction, 'risk', actor, [{ before, after }]);
     const refreshed = await model.findOne({ where: { id }, ...txOpts });
-    const result = mapRiskRow(refreshed ? toPlain(refreshed) : { ...toPlain(row), ...updates });
+    const result = mapRiskRow(refreshed ? toPlain(refreshed) : after);
     return { ...result, ...hint };
   });
 }

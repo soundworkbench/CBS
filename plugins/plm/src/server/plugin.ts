@@ -3,6 +3,7 @@ import { createConfigActions } from './admin-config/actions';
 import { RdPolicyGateRegistry, type PolicyGateEvaluator } from './policy-gate';
 import { isSignoffSession, personalActions } from './plm/signoff-access';
 import { scheduleReminders } from './plm/signoff-reminders';
+import { scheduleIssueDueReminders } from './ipd-ops/issue-due-reminders';
 import { MCP_READONLY_CONFIG_TABLES, upgradeConfig } from './admin-config/collections';
 import type { Database } from '@nocobase/database';
 import { membershipCacheKey, projectScope } from './project-scope';
@@ -164,6 +165,7 @@ export class PluginRdWorkbenchServer extends Plugin {
   private unregisterBlueprint?: () => void;
   private unregisterMcp?: () => void;
   private stopReminders?: () => void;
+  private stopDueReminders?: () => void;
   private lifecycleHooksRegistered = false;
   private disabled = false;
 
@@ -609,6 +611,7 @@ export class PluginRdWorkbenchServer extends Plugin {
         ...createPlmVaultAndP3Actions(db, { onDocReleased: emitDocReleased }),
         ...createIpdEngineActions(db, process.env, { policyGate: this.policyGate, app: this.app }),
         ...createIpdOpsActions(db, {
+          app: this.app,
           createEcrHook: async ({ issue, metadata, actor, note, transaction }) => {
             const targetMaterial = (
               metadata.suggestedEcrPayload.productCode ||
@@ -703,7 +706,7 @@ export class PluginRdWorkbenchServer extends Plugin {
       'ipdProjectDocsList', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
       'ipdRequirementsList', 'ipdRisksList', 'ipdReviewFlowsList', 'ipdReviewCriteriaList', 'ipdScheduleWeeklyLoad',
-      'ipdWorkItemLinks', 'ipdWorkItemCloseCheck']);
+      'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdWorkItemHistory']);
     for (const [name, handler] of Object.entries(actions)) {
       if (!enabled.has(name)) {
         actions[name] = mcpDirectActions.has(name)
@@ -823,6 +826,10 @@ export class PluginRdWorkbenchServer extends Plugin {
     await this.runIdempotentBootstrap();
     if (!this.disabled) this.stopReminders ??= scheduleReminders(this.db,
       () => this.app.log?.warn('工程变更会签每日催办失败'), this.app);
+    if (!this.disabled && this.app.resourceManager) {
+      this.stopDueReminders ??= scheduleIssueDueReminders(this.db, this.app,
+        () => this.app.log?.warn('研发问题截止提醒发送失败'));
+    }
     // Join the same in-flight request and TTL cache as the planning action.
     if (!this.disabled) void getPlanningBundle().catch(() => {
       this.app.log?.warn?.('研发规划预热失败，首次访问时将重新加载');
@@ -859,6 +866,8 @@ export class PluginRdWorkbenchServer extends Plugin {
     this.unregisterMcp = undefined;
     this.stopReminders?.();
     this.stopReminders = undefined;
+    this.stopDueReminders?.();
+    this.stopDueReminders = undefined;
     this.readCache.clear();
     this.snapshots.clear();
     this.unregisterShell?.();

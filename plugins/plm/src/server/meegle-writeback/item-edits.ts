@@ -38,11 +38,21 @@ function localIssueProject(family: Family, row: Row, patch: Row) {
     patch.project_id !== undefined && patch.project_id !== row.project_id;
 }
 
+// These columns exist only in the workbench. They have no outbound mapping.
+const workbenchColumns = ['due_date', 'doc_links', 'attachment_ids'];
+function workbenchEdits(family: Family, row: Row, patch: Row) {
+  return family === 'issue' && row.source_type !== 'customer_complaint'
+    ? workbenchColumns.filter(key => Object.hasOwn(patch, key)) : [];
+}
+
 function localOnly(family: Family, row: Row, patch: Row) {
   const owner = localAssignment(family, row, patch);
   const project = localIssueProject(family, row, patch);
-  return (owner || project) && Object.keys(patch).every(key => (owner && ownerColumns.includes(key))
+  const extra = workbenchEdits(family, row, patch);
+  return (owner || project || extra.length > 0) && Object.keys(patch).every(key => (owner && ownerColumns.includes(key))
     || (project && key === 'project_id')
+    // A form may resend its unchanged upstream fields along with these columns.
+    || (extra.length > 0 && (extra.includes(key) || (row[key] ?? '') === (patch[key] ?? '')))
     || ['lock_version', 'updated_at', 'local_edited_fields', 'local_edited_by', 'local_edited_at'].includes(key));
 }
 
@@ -50,8 +60,9 @@ export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
   if (row.source_system !== 'meegle') return;
   const local = localAssignment(family, row, patch);
   const moving = localIssueProject(family, row, patch);
-  if (local || moving) {
-    const columns = [...(local ? ownerFields : []), ...(moving ? ['project_id'] : [])];
+  const extra = workbenchEdits(family, row, patch);
+  if (local || moving || extra.length) {
+    const columns = [...(local ? ownerFields : []), ...(moving ? ['project_id'] : []), ...extra];
     Object.assign(patch, {
       local_edited_fields: mergeLocalEditedFields(row.local_edited_fields, columns),
       local_edited_at: new Date(), local_edited_by: actor.userId ?? 'workbench',
@@ -64,7 +75,8 @@ export function trackItem(family: Family, row: Row, patch: Row, actor: Editor) {
   if (!config) readOnly();
   if (family !== 'timesheet') {
     for (const [column, value] of Object.entries(patch)) {
-      if (local && (ownerColumns.includes(column) || column.startsWith('local_edited_'))) continue;
+      if (local && ownerColumns.includes(column)) continue;
+      if (extra.includes(column) || ((local || extra.length) && column.startsWith('local_edited_'))) continue;
       if (family === 'issue' && kind !== 'complaint' && column === 'root_cause') continue;
       if (itemColumns[kind].includes(column) || ['updated_at', 'lock_version'].includes(column)) continue;
       if (column === 'parent_req_id' && row[column] != null && Number(row[column]) === value) continue;

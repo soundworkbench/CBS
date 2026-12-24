@@ -71,7 +71,7 @@ async function loadLinks(db: Database, type: IpdLinkEntityType, ids: number[], t
   });
 }
 
-async function requireEntity(db: Database, type: IpdLinkEntityType, id: number) {
+export async function requireEntity(db: Database, type: IpdLinkEntityType, id: number) {
   if (!Number.isSafeInteger(id) || id < 1) throw new IpdOpsServiceError('INVALID_ID', 400, '记录 ID 无效');
   // The scoped model rejects a record from another project with 403.
   const row = toPlain(await db.getCollection(linkTables[type])!.model.findOne({ where: { id } }));

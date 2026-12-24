@@ -12,10 +12,11 @@ function identity(row: Row) {
   return row.assignee_name ? JSON.stringify([row.assignee_name, row.assignee_department_name]) : '';
 }
 
+/** Resolves to true if this card will be sent, so that the caller skips its own reminder. */
 export async function onTaskAssigned(db: Database, transaction: unknown, task: Row) {
-  if (task.source_system !== 'native' || Number(task.lock_version ?? 1) !== 1 || task.deleted_at) return;
+  if (task.source_system !== 'native' || Number(task.lock_version ?? 1) !== 1 || task.deleted_at) return false;
   const assigned = identity(task);
-  if (!assigned) return;
+  if (!assigned) return false;
   const audit = db.getCollection('rd_workbox_audit_logs')!.model;
   const policy = await rule(db, transaction);
   const dry_run = !enabled() || !policy.taskAssignment || policy.taskDryRun || !task.assignee_user_id;
@@ -25,7 +26,7 @@ export async function onTaskAssigned(db: Database, transaction: unknown, task: R
     action: 'ipd_task_assignment', actor_name: '任务指派通知', actor_user_id: 0,
     detail_json: event, created_at: new Date(),
   }, { transaction });
-  if (dry_run) return;
+  if (dry_run) return false;
   const tx = transaction as { afterCommit?: (fn: () => void) => void } | undefined;
   tx?.afterCommit?.(() => {
     void send(db, task).catch(() => 'failed').then(result => audit.create({
@@ -33,6 +34,7 @@ export async function onTaskAssigned(db: Database, transaction: unknown, task: R
       detail_json: { ...event, result }, created_at: new Date(),
     })).catch(() => console.warn('任务指派通知结果记录失败'));
   });
+  return !!tx?.afterCommit;
 }
 
 async function directRecipient(db: Database, id: unknown) {

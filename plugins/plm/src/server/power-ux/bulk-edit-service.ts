@@ -1,6 +1,8 @@
 import { isClosedStatus, unclosedLinksMessage, unclosedLinksOf } from '../ipd-ops/entity-links';
 import { IpdOpsServiceError } from '../ipd-ops/errors';
 import { resolvePerson } from '../ipd-ops/responsible-person';
+import { recordWorkItem } from '../ipd-ops/work-item-history';
+import { notifyAssignees } from '../ipd-ops/work-item-notices';
 import { enqueueItem, trackItem } from '../meegle-writeback/item-edits';
 import { projectScope } from '../project-scope';
 import { enqueueEdits, type Edit } from '../meegle-writeback/enqueue';
@@ -322,6 +324,7 @@ export async function bulkEditWorkItems(
     const lockedMap = await lockRowsAscending(db, tableName, model, sortedIds, transaction);
 
     const edits: Edit[] = [];
+    const changes: { before: Record<string, any>; after: Record<string, any> }[] = [];
     const updatedIds: number[] = [];
     const skipped: BulkEditItemOutcome[] = [];
     const failed: BulkEditItemOutcome[] = [];
@@ -474,6 +477,7 @@ export async function bulkEditWorkItems(
           continue;
         }
         if (existing.source_system === 'meegle') edits.push({ kind: 'task', row: existing, patch: updates });
+        changes.push({ before: existing, after: { ...existing, ...updates } });
         updatedIds.push(id);
       } else if (entityType === 'issues' && issuePatch) {
         const curStatus = String(existing.status ?? 'open') as IpdIssueStatus;
@@ -555,11 +559,14 @@ export async function bulkEditWorkItems(
           continue;
         }
         await enqueueItem(db, transaction, actor, 'issue', existing, updates);
+        changes.push({ before: existing, after: { ...existing, ...updates } });
         updatedIds.push(id);
       }
     }
 
     await enqueueEdits(db, transaction, actor, edits);
+    for (const { before, after } of changes) await recordWorkItem(db, transaction, kind, actor, before, after);
+    notifyAssignees(db, transaction, kind, actor, changes);
     const unclosedLinks = failed.flatMap(item => item.unclosedLinks ?? []);
     return {
       ...(unclosedLinks.length > 0 && { hasUnclosedLinks: true as const, unclosedLinks }),
