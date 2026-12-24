@@ -30,6 +30,7 @@ import {
   SECONDARY_BTN_STYLE,
   TEXTAREA_STYLE,
 } from './sharedStyles';
+import { WorkItemHistorySection } from './WorkItemHistorySection';
 import { WorkItemLinksSection } from './WorkItemLinksSection';
 
 const axisOptions = [
@@ -222,7 +223,7 @@ export function RiskDrawer({
           </FormField>
         </FormSection>
         <FormSection title="处置跟踪" columns={2}>
-          <FormField label="责任人">
+          <FormField label="责任人" hint="保存或变更责任人后将自动发送飞书指派通知">
             <ResponsiblePersonPicker
               label="风险责任人"
               disabled={readOnly || busy}
@@ -294,6 +295,15 @@ export function RiskDrawer({
             onDerived={onDerived}
             onLinksLoaded={onLinksLoaded}
             onNavigatePath={onNavigatePath}
+          />
+        </div>
+      ) : null}
+      {editing ? (
+        <div style={{ marginTop: 12 }}>
+          <WorkItemHistorySection
+            entityType="risk"
+            entityId={editing.id}
+            refreshKey={editing.lockVersion}
           />
         </div>
       ) : null}

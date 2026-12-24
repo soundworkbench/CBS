@@ -24,6 +24,7 @@ import {
   type IpdTaskType,
   type IpdTaskUpdateInput,
   type IpdWorkItemLinksResponse,
+  type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { isUnlinkedProjectId } from '../ui/formatFileSize';
 import { EntityCommentThread } from '../collab-ops/index';
@@ -36,6 +37,8 @@ import {
   RightDrawer,
   SECONDARY_BTN_STYLE,
 } from './sharedStyles';
+import { WorkItemAttachmentsSection } from './WorkItemAttachmentsSection';
+import { WorkItemHistorySection } from './WorkItemHistorySection';
 import { WorkItemLinksSection } from './WorkItemLinksSection';
 
 export interface TaskEditDrawerProps {
@@ -207,6 +210,9 @@ export function TaskEditDrawerBody({
   const [assignee, setAssignee] = useState<Person | null>(null);
   const [plannedStart, setPlannedStart] = useState(task.plannedStart ?? '');
   const [plannedEnd, setPlannedEnd] = useState(task.plannedEnd ?? '');
+  const [progressDocLinks, setProgressDocLinks] = useState<WorkItemDocLink[]>([]);
+  const [progressAttachmentIds, setProgressAttachmentIds] = useState<string[]>([]);
+  const [progressAttachError, setProgressAttachError] = useState<string | null>(null);
   const [overdueDismissed, setOverdueDismissed] = useState(false);
   const [externalDeriveTarget, setExternalDeriveTarget] = useState<IpdLinkEntityType | null>(null);
 
@@ -222,6 +228,9 @@ export function TaskEditDrawerBody({
     setAssignee(null);
     setPlannedStart(task.plannedStart ?? '');
     setPlannedEnd(task.plannedEnd ?? '');
+    setProgressDocLinks([]);
+    setProgressAttachmentIds([]);
+    setProgressAttachError(null);
   }, [task]);
 
   useEffect(() => {
@@ -247,10 +256,29 @@ export function TaskEditDrawerBody({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (readOnly) return;
+    const textPatch = readTaskText(e.currentTarget, task);
+    const hasProgressExtras = progressDocLinks.length > 0 || progressAttachmentIds.length > 0;
+    let extraProgressPatch: Partial<IpdTaskUpdateInput> = {};
+    if (hasProgressExtras) {
+      const rawProgress = String(new FormData(e.currentTarget).get('progress') ?? '').trim();
+      if (!rawProgress) {
+        setProgressAttachError('请先填写任务进展内容，再随进展保存文档链接或图片附件');
+        return;
+      }
+      setProgressAttachError(null);
+      extraProgressPatch = {
+        progress: rawProgress,
+        ...(progressDocLinks.length > 0 && { docLinks: progressDocLinks }),
+        ...(progressAttachmentIds.length > 0 && { attachmentIds: progressAttachmentIds }),
+      };
+    } else {
+      setProgressAttachError(null);
+    }
     await onSave(task.id, {
       ...(projectId && projectId !== task.projectId && { projectId }),
       title: title.trim(),
-      ...readTaskText(e.currentTarget, task),
+      ...textPatch,
+      ...extraProgressPatch,
       parentTaskId: parentId ? Number(parentId) : null,
       phase: phase.trim() || '开发',
       taskType,
@@ -464,7 +492,7 @@ export function TaskEditDrawerBody({
 
           <FormSection title="执行与排期" columns={2}>
             <TaskRole value={role} onChange={setRole} disabled={readOnly || submitting} />
-            <FormField label="执行人（责任人）">
+            <FormField label="执行人（责任人）" hint="保存或变更责任人后将自动发送飞书指派通知">
               <ResponsiblePersonPicker
                 label="任务责任人"
                 disabled={readOnly || submitting}
@@ -496,6 +524,35 @@ export function TaskEditDrawerBody({
             <TaskTextFields key={task.id} task={task} />
           </FormSection>
         </fieldset>
+
+        {progressAttachError ? (
+          <div
+            role="alert"
+            data-task-progress-attach-error="true"
+            style={{
+              padding: '8px 10px',
+              border: NEUTRAL_BORDER,
+              borderRadius: 6,
+              background: 'color-mix(in srgb, var(--destructive) 10%, var(--card))',
+              color: IPD_OPS_TOKENS.danger,
+              fontSize: 12,
+            }}
+          >
+            {progressAttachError}
+          </div>
+        ) : null}
+
+        <WorkItemAttachmentsSection
+          entityType="task"
+          entityId={task.id}
+          docLinks={progressDocLinks}
+          onDocLinksChange={setProgressDocLinks}
+          attachmentIds={progressAttachmentIds}
+          onAttachmentIdsChange={setProgressAttachmentIds}
+          readOnly={readOnly}
+          title="进展文档链接与图片附件"
+          hint="填写任务进展后，可随本次进展一并保存文档链接与图片附件"
+        />
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
           <button
@@ -540,6 +597,13 @@ export function TaskEditDrawerBody({
           onDerived={onDerived}
           onLinksLoaded={onLinksLoaded}
           onNavigatePath={onNavigatePath}
+        />
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <WorkItemHistorySection
+          entityType="task"
+          entityId={task.id}
+          refreshKey={task.lockVersion}
         />
       </div>
       <div style={{ marginTop: 12 }} data-drawer-comments="task">

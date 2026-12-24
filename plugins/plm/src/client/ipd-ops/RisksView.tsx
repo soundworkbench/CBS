@@ -68,6 +68,7 @@ import {
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
 import type { IpdProjectOption } from './RequirementsView';
 import { RiskDrawer } from './RiskDrawer';
+import { IPD_OPS_TOKENS, NEUTRAL_BORDER } from './sharedStyles';
 import { UnclosedLinksConfirmDialog } from './UnclosedLinksConfirmDialog';
 import { extractUnclosedLinksError } from './workItemLinkHelpers';
 
@@ -191,6 +192,7 @@ export function RisksView({
   const [formDueDate, setFormDueDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [assignNotice, setAssignNotice] = useState<string | null>(null);
   const [linkRelations, setLinkRelations] = useState<Map<number, '衍生自' | '已派生'>>(new Map());
   const [pendingClose, setPendingClose] = useState<{
     riskId: number;
@@ -361,6 +363,9 @@ export function RisksView({
         }
       }
       const updated = await onUpdateRisk(riskId, payload);
+      if (payload.ownerName) {
+        setAssignNotice(`已更新风险责任人为 ${payload.ownerName}，系统已自动发送飞书指派通知`);
+      }
       setPendingClose(null);
       setData(prev => prev && projectId && updated.projectId !== projectId
         ? { ...prev, total: prev.total - 1, items: prev.items.filter(x => x.id !== updated.id) }
@@ -416,6 +421,9 @@ export function RisksView({
         ...(formOwner && ownerFields(formOwner)),
         dueDate: formDueDate || null,
       });
+      if (formOwner?.name) {
+        setAssignNotice(`已登记风险「${created.title}」，系统已自动发送飞书指派通知给 ${formOwner.name}`);
+      }
       setData((prev) => prev ? { ...prev, total: prev.total + 1, items: [created, ...prev.items] } : prev);
       invalidateSwr('ipd:risks');
       setDrawerOpen(false);
@@ -679,6 +687,34 @@ export function RisksView({
           />
         ) : undefined}
       />
+
+      {assignNotice ? (
+        <div
+          role="status"
+          data-assign-notice="risk"
+          style={{
+            padding: '8px 12px',
+            border: NEUTRAL_BORDER,
+            borderRadius: 'var(--radius)',
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            color: IPD_OPS_TOKENS.textPrimary,
+            fontSize: 12.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span>{assignNotice}</span>
+          <button
+            type="button"
+            onClick={() => setAssignNotice(null)}
+            style={{ border: 0, background: 'transparent', color: IPD_OPS_TOKENS.textSecondary, cursor: 'pointer', fontSize: 12 }}
+          >
+            关闭
+          </button>
+        </div>
+      ) : null}
 
       <RiskDrawer
         open={drawerOpen}

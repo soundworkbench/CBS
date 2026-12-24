@@ -46,7 +46,7 @@ import {
   updateIpdTaskApi,
 } from './ipdOpsApi';
 import { LedgerFooter, useIpdWave2bStyles } from './ipdWave2bStyles';
-import { CONTAINER_STYLE } from './sharedStyles';
+import { CONTAINER_STYLE, IPD_OPS_TOKENS, NEUTRAL_BORDER } from './sharedStyles';
 import { readTaskText } from './TaskTextFields';
 import { TaskEditDrawerBody } from './TaskEditDrawer';
 import { TaskInlineCreateForm } from './TaskInlineCreateForm';
@@ -131,6 +131,7 @@ export function TasksWbsView({
   const [savedViews, setSavedViews] = useState<CollectionSavedView[]>([]);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerConflict, setDrawerConflict] = useState(false);
+  const [assignNotice, setAssignNotice] = useState<string | null>(null);
   const [drawerDirty, setDrawerDirty] = useState(false);
 
   // Keep CollectionView's SavedViewsBar active preset in sync when scopeTab changes
@@ -231,6 +232,9 @@ export function TasksWbsView({
         ownerRole: role,
         ...assigneeFields(inlineOwner),
       });
+      if (inlineOwner.name) {
+        setAssignNotice(`已创建任务「${created.title}」，系统已自动发送飞书指派通知给 ${inlineOwner.name}`);
+      }
       setInlineTitle('');
       setInlineOwner({ name: '' }); setRole('研发工程师');
       setInlineParentTask(null);
@@ -279,6 +283,9 @@ export function TasksWbsView({
         }
       }
       const updated = await onUpdateTask(taskId, input);
+      if (input.assigneeName) {
+        setAssignNotice(`已更新任务责任人为 ${input.assigneeName}，系统已自动发送飞书指派通知`);
+      }
       setPendingClose(null);
       setDrawerDirty(false);
       setEditingTask(null);
@@ -550,6 +557,34 @@ export function TasksWbsView({
           }}
           onSubmit={handleInlineCreate}
         />
+      ) : null}
+
+      {assignNotice ? (
+        <div
+          role="status"
+          data-assign-notice="task"
+          style={{
+            padding: '8px 12px',
+            border: NEUTRAL_BORDER,
+            borderRadius: 'var(--radius)',
+            background: IPD_OPS_TOKENS.surfaceMuted,
+            color: IPD_OPS_TOKENS.textPrimary,
+            fontSize: 12.5,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span>{assignNotice}</span>
+          <button
+            type="button"
+            onClick={() => setAssignNotice(null)}
+            style={{ border: 0, background: 'transparent', color: IPD_OPS_TOKENS.textSecondary, cursor: 'pointer', fontSize: 12 }}
+          >
+            关闭
+          </button>
+        </div>
       ) : null}
 
       <CollectionView<IpdTaskRecord>
