@@ -225,9 +225,9 @@ const nodes: BlueprintFeatureNode[] = [
           ],
         },
       ]),
-      moduleNode('components', '设计组件', [
+      moduleNode('components', '设计系统', [
         {
-          key: 'gallery', title: '设计组件展示', viewForm: '组件示例库', tabs: ['目录', '状态示例'],
+          key: 'gallery', title: '设计系统中心', viewForm: '组件示例库', tabs: ['目录', '状态示例'],
           source: 'shell-registration.ts',
           benchmarks: [['组件目录', '按用途定位可复用组件。'], ['交互样例库', '使用独立样例比较不同状态。']],
           features: [

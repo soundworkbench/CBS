@@ -9,13 +9,18 @@ import { usingHost, type WorkbenchApi } from '../src/client/host-api';
 
 afterEach(cleanup);
 
-it.each(['/platform/components', '/platform/components/?view=all'])('opens the design handoff without loading the directory on %s', path => {
+it.each([
+  '/platform/design-system',
+  '/platform/design-system/?view=all',
+  '/platform/components',
+  '/platform/components/?view=all',
+])('opens the design handoff without loading the directory on %s', path => {
   const call = vi.fn();
   render(<MemoryRouter initialEntries={[path]}><OntologyRoute api={{ call }} locale="zh-CN" /></MemoryRouter>);
-  expect(screen.getByRole('heading', { name: '设计组件' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '设计系统' })).toBeTruthy();
   expect(screen.getByText(/网页版工作台/)).toBeTruthy();
-  const link = screen.getByRole('link', { name: '打开设计组件' });
-  expect(link.getAttribute('href')).toBe('/platform/components');
+  const link = screen.getByRole('link', { name: '打开设计系统' });
+  expect(link.getAttribute('href')).toBe('/platform/design-system');
   expect(link.getAttribute('target')).toBe('_blank');
   expect(screen.queryByText('实体目录')).toBeNull();
   expect(call).not.toHaveBeenCalled();
