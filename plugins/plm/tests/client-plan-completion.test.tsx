@@ -200,10 +200,13 @@ describe('Item #1304 Batch 2B: Projects list plan columns, warning levels & shar
 
     const drawer = await screen.findByText('计划完成率核算明细');
     expect(drawer).toBeTruthy();
-    const auditHeader = document.querySelector<HTMLElement>('[data-plan-audit-header="true"]')!;
-    expect(auditHeader.style.justifyContent).toBe('flex-start');
-    expect(auditHeader.style.paddingRight).toBe('40px');
-    expect(auditHeader.style.flexWrap).toBe('wrap');
+    const detailDrawer = document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')!;
+    expect(detailDrawer).toBeTruthy();
+    expect(detailDrawer.getAttribute('data-size')).toBe('xl');
+    const chrome = detailDrawer.querySelector<HTMLElement>('[data-slot="detail-drawer-chrome"]')!;
+    expect(chrome.querySelector('[data-plan-audit-status="true"]')).toBeTruthy();
+    expect(chrome.querySelector('[data-slot="detail-drawer-close"]')).toBeTruthy();
+    expect(detailDrawer.querySelector('[data-slot="detail-drawer-title"]')?.textContent).toBe('计划完成率核算明细');
     expect(screen.getByText('仅作起点，不计分')).toBeTruthy();
     expect(screen.getByText('暂占位，不代表通过')).toBeTruthy();
 

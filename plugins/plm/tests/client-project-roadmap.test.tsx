@@ -349,7 +349,7 @@ it('renders one clickable review pill, batch actions and the matching embedded n
   await act(async () => { await vi.dynamicImportSettled(); });
   expect(await screen.findByTestId('drawer-readonly-banner')).toBeTruthy();
   const sheet = screen.getByRole('dialog');
-  expect(sheet.dataset.slot).toBe('sheet-content');
+  expect(sheet.dataset.slot).toBe('detail-drawer');
   expect(sheet.querySelector('h2#ipd-drawer-title')?.textContent).toBe(task.n);
   const tabLabels = Array.from(sheet.querySelectorAll('[role="tab"]'), tab => tab.textContent?.trim() ?? '');
   expect(tabLabels).toEqual(['概览与排期','评审与交付','AI 预审']);
@@ -416,7 +416,7 @@ const POST_MOUNT_SHELL_CSS = `
   .sw-shell-root .sw-drawer { margin: 0 0 0 auto; height: 100dvh; max-height: none; width: min(440px, 100vw); }
 `;
 
-it('keeps ProjectSheet content strictly above its backdrop and shell chrome even when shell styles load later in body', async () => {
+it('renders ProjectSheet via CBS DetailDrawer without legacy rd-project-sheet width overrides', async () => {
   const rdStyle = document.createElement('style');
   rdStyle.textContent = SCOPED_PLUGIN_OVERRIDES_CSS;
   document.head.appendChild(rdStyle);
@@ -436,29 +436,18 @@ it('keeps ProjectSheet content strictly above its backdrop and shell chrome even
       </div>,
     );
     const overlay = container.querySelector<HTMLElement>('[data-slot="sheet-overlay"]');
-    const sheet = container.querySelector<HTMLElement>('[data-slot="sheet-content"].rd-project-sheet');
+    const sheet = container.querySelector<HTMLElement>('[data-slot="detail-drawer"]');
     expect(overlay).toBeTruthy();
     expect(sheet).toBeTruthy();
     expect(overlay?.classList.contains('sw-overlay')).toBe(true);
+    expect(overlay?.classList.contains('sw-detail-drawer-overlay')).toBe(true);
     expect(sheet?.classList.contains('sw-modal')).toBe(true);
     expect(sheet?.classList.contains('sw-drawer')).toBe(true);
+    expect(sheet?.classList.contains('sw-detail-drawer')).toBe(true);
+    expect(sheet?.getAttribute('data-size')).toBe('lg');
     expect(overlay?.nextElementSibling).toBe(sheet);
-    expect(sheet?.matches('.cry-rd-root [data-slot="sheet-content"].sw-modal.sw-drawer.rd-project-sheet')).toBe(true);
-
-    // Real cascade order: <head> rd overrides followed by <body> workbench-shell styles.
-    const cascade = [SCOPED_PLUGIN_OVERRIDES_CSS, POST_MOUNT_SHELL_CSS];
-    const overlayRuleMatch = SCOPED_PLUGIN_OVERRIDES_CSS.match(
-      /(\.cry-rd-root \[data-slot="sheet-overlay"\]:has\(\+ \.rd-project-sheet\))\s*\{([^}]*)\}/,
-    );
-    expect(overlayRuleMatch).toBeTruthy();
-    const overlayZ = Number(overlayRuleMatch![2]!.match(/z-index:\s*(\d+)/)?.[1]);
-    const sheetZ = Number(resolveCascadedProperty(sheet!, 'z-index', cascade));
-    expect(overlayZ).toBe(50);
-    expect(sheetZ).toBe(51);
-    expect(sheetZ).toBeGreaterThan(overlayZ);
-    expect(resolveCascadedProperty(sheet!, 'background', cascade)).toBe('var(--card)');
-    expect(resolveCascadedProperty(sheet!, 'padding', cascade)).toBe('24px');
-    expect(resolveCascadedProperty(sheet!, 'width', cascade)).toBe('min(720px,100vw)');
+    expect(sheet?.querySelector('[data-slot="detail-drawer-close"]')).toBeTruthy();
+    expect(SCOPED_PLUGIN_OVERRIDES_CSS).not.toContain('rd-project-sheet');
   } finally {
     rdStyle.remove();
   }

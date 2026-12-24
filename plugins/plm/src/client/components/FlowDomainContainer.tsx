@@ -1,6 +1,6 @@
 import React from 'react';
 import type { APIClientLike } from '@nocobase/client';
-import { Sheet, SheetContent, SheetTitle, SheetDescription, Tabs, TabsContent, TabsList, TabsTrigger,
+import { DetailDrawer, Tabs, TabsContent, TabsList, TabsTrigger,
   Button, Input } from '@soundworkbench/workbench-kit';
 import { scheduleProject } from '../api/workbenchApi';
 import { updateIpdProject } from '../ipd/ipdEngineApi';
@@ -80,13 +80,15 @@ export function ProjectSheet({ snapshot, projectId, tab, nodeKey, apiClient, onC
     left: Number.isFinite(days) ? days : null,
   };
   const milestones = [['DVT 试产', x.dvt], ['研发交付评审', x.dlv], ['PVT 试产', x.pvt], ['发布评审（GA）', x.rel]];
-  return <Sheet open onOpenChange={open => { if (!open) onClose(); }}>
-    <SheetContent side="right" className="rd-project-sheet" onEscapeKeyDown={event => {
-      if (host?.querySelector('[role="dialog"]')) event.preventDefault();
-    }}>
-      <SheetTitle>{project.n}</SheetTitle>
-      <SheetDescription>{project.ln} · {project.st} · 完成 {project.rt}%</SheetDescription>
-      <OverlayHostContext.Provider value={host}>
+  return <DetailDrawer
+    open
+    onOpenChange={open => { if (!open) onClose(); }}
+    size="lg"
+    code={project.id}
+    title={project.n}
+    description={`${project.ln} · ${project.st} · 完成 ${project.rt}%`}
+  >
+    <OverlayHostContext.Provider value={host}>
         <Tabs defaultValue={tab}>
           <TabsList aria-label="项目详情" data-variant="pill">
             <TabsTrigger value="overview">概览与排期</TabsTrigger>
@@ -157,8 +159,7 @@ export function ProjectSheet({ snapshot, projectId, tab, nodeKey, apiClient, onC
             <AiPrereviewPanel initialProjectCode={project.id} apiClient={apiClient} onToast={onToast} />
           </TabsContent>
         </Tabs>
-        <div ref={setHost} />
-      </OverlayHostContext.Provider>
-    </SheetContent>
-  </Sheet>;
+      <div ref={setHost} />
+    </OverlayHostContext.Provider>
+  </DetailDrawer>;
 }

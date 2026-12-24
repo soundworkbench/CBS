@@ -1,10 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetTitle,
-} from '@soundworkbench/workbench-kit';
+import { DetailDrawer } from '@soundworkbench/workbench-kit';
 import { Button, EmptyState, StatusPill } from '@soundworkbench/workbench-kit/patterns';
 import {
   Table,
@@ -142,46 +137,29 @@ export function PlanCompletionAuditDrawer({
     (activeData?.stageBaselines ?? project?.stageBaselines)?.find((s) => s.stageKey === 'charter') ?? null;
 
   return (
-    <Sheet open={open && Boolean(project)} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent
-        side="right"
-        data-plan-audit-drawer="true"
-        style={{
-          width: 'min(760px, 94vw)',
-          maxWidth: '94vw',
-          padding: '20px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 16,
-          overflowY: 'auto',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div
-            data-plan-audit-header="true"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-start',
-              gap: 10,
-              flexWrap: 'wrap',
-              paddingRight: 40,
-            }}
-          >
-            <SheetTitle style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>
-              计划完成率核算明细
-            </SheetTitle>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <StatusPill tone={gradeLabel === '公司级' ? 'warn' : 'quiet'}>{gradeLabel}</StatusPill>
-              {warningInfo.tone ? (
-                <StatusPill tone={warningInfo.tone}>{warningInfo.label}</StatusPill>
-              ) : null}
-            </div>
-          </div>
-          <SheetDescription style={{ margin: 0, fontSize: 13, color: 'var(--muted-foreground)' }}>
-            {project ? `${project.n}（${project.id}）` : ''}
-          </SheetDescription>
+    <DetailDrawer
+      open={open && Boolean(project)}
+      onOpenChange={(next) => { if (!next) onClose(); }}
+      size="xl"
+      code={project?.id}
+      status={
+        <div
+          data-plan-audit-status="true"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+        >
+          <StatusPill tone={gradeLabel === '公司级' ? 'warn' : 'quiet'}>{gradeLabel}</StatusPill>
+          {warningInfo.tone ? (
+            <StatusPill tone={warningInfo.tone}>{warningInfo.label}</StatusPill>
+          ) : null}
         </div>
+      }
+      title="计划完成率核算明细"
+      description={project ? `${project.n}（${project.id}）` : undefined}
+    >
+      <div
+        data-plan-audit-drawer="true"
+        style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+      >
 
         {/* Summary strip */}
         <div
@@ -511,7 +489,7 @@ export function PlanCompletionAuditDrawer({
           </div>
           )}
         </div>
-      </SheetContent>
-    </Sheet>
+      </div>
+    </DetailDrawer>
   );
 }
