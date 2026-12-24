@@ -1,7 +1,8 @@
 import { formatProjectDisplayName } from '../ui/formatFileSize';
 import { errorText } from '../api/feedback';
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { RdSelect } from '../ui/RdSelect';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowRightLeft, CheckCircle2, Link2, RefreshCw, Search } from 'lucide-react';
 import type { APIClientLike } from '@nocobase/client';
 import {
@@ -35,8 +36,6 @@ import {
   KPI_BOX,
   SEVERITY_DOT_COLOR,
   SUCCESS_BANNER,
-  TD_CELL,
-  TH_CELL,
 } from './styles';
 
 export interface UnifiedDefectBoardProps {
@@ -134,6 +133,226 @@ export function UnifiedDefectBoard({
     { key: 'ipd' as const, label: `IPD 问题 (${data?.countsByOrigin.ipd ?? 0})` },
     { key: 'plm_dvt' as const, label: `PLM DVT (${data?.countsByOrigin.plm_dvt ?? 0})` },
   ];
+
+  const columns = useMemo<WorkbenchColumn<UnifiedDefectRecord>[]>(() => {
+    const base: WorkbenchColumn<UnifiedDefectRecord>[] = [
+      {
+        key: 'unifiedCode',
+        header: '统一编号',
+        cell: (item) => (
+          <div data-testid={`defect-row-${item.unifiedCode}`} style={{ fontWeight: 600, fontFamily: 'monospace' }}>
+            {item.unifiedCode}
+          </div>
+        ),
+      },
+      {
+        key: 'sourceOrigin',
+        header: '来源',
+        cell: (item) => (
+          <span
+            style={{
+              fontSize: 11,
+              padding: '1px 6px',
+              borderRadius: 999,
+              background: item.sourceOrigin === 'ipd' ? 'var(--accent)' : 'var(--cs-warning-bg)',
+              color: item.sourceOrigin === 'ipd' ? 'var(--primary)' : 'var(--cs-warning-fg)',
+              border: '1px solid var(--border)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {DEFECT_SOURCE_ORIGIN_LABELS[item.sourceOrigin]}
+          </span>
+        ),
+      },
+      {
+        key: 'title',
+        header: '严重度与缺陷现象',
+        cell: (item) => (
+          <div style={{ maxWidth: 320 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span
+                data-testid={`severity-dot-${item.unifiedCode}`}
+                title={UNIFIED_DEFECT_SEVERITY_LABELS[item.severity]}
+                style={{ width: 8, height: 8, borderRadius: 9999, background: SEVERITY_DOT_COLOR[item.severity], flexShrink: 0 }}
+              />
+              <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--foreground)' }}>{item.severity}</span>
+              <span style={{ fontWeight: 500 }}>{item.title}</span>
+            </div>
+            {item.rootCause && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--muted-foreground)' }}>根因：{item.rootCause}</div>}
+          </div>
+        ),
+      },
+      {
+        key: 'projectId',
+        header: '所属项目',
+        cell: (item) => (
+          <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--foreground)' }}>
+            {formatProjectDisplayName(item.projectId)}
+          </span>
+        ),
+      },
+      {
+        key: 'materialCode',
+        header: '料号',
+        cell: (item) => (
+          <div>
+            <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.materialCode || '—'}</div>
+            {(item.linkedEcrNo || item.linkedEcnNo) && (
+              <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
+                {item.linkedEcrNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>{item.linkedEcrNo}</span>}
+                {item.linkedEcnNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--accent)', color: 'var(--cs-brand)' }}>{item.linkedEcnNo}</span>}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'status',
+        header: '状态与同步',
+        cell: (item) => {
+          const stStyle = DEFECT_STATUS_BADGE[item.status];
+          return (
+            <div>
+              <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: stStyle.bg, color: stStyle.color, border: `1px solid ${stStyle.border}` }}>
+                {UNIFIED_DEFECT_STATUS_LABELS[item.status]}
+              </span>
+              <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 4 }}>
+                {DEFECT_SYNC_STATUS_LABELS[item.syncStatus]} · {item.ownerName || '待指派'}
+              </div>
+            </div>
+          );
+        },
+      },
+    ];
+    if (!readOnly) {
+      base.push({
+        key: 'actions',
+        header: '快捷闭环操作',
+        cell: (item) => {
+          const nextStatus = NEXT_STATUS_MAP[item.status];
+          const isBusy = busyCode === item.unifiedCode;
+          return (
+            <div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {item.ipdIssueId != null && item.plmDefectId == null && (
+                  <button
+                    type="button"
+                    data-testid={`upgrade-plm-btn-${item.unifiedCode}`}
+                    style={BTN_PRIMARY}
+                    disabled={isBusy}
+                    onClick={() =>
+                      void runSync(
+                        item.unifiedCode,
+                        { operation: 'upgrade_to_plm_dvt', ipdIssueId: item.ipdIssueId!, material: item.materialCode || undefined },
+                        (res) => `已升级为 PLM DVT 缺陷 ${res.defect.plmIssueNo ?? ''}（统一编号 ${res.defect.unifiedCode}）`,
+                      )
+                    }
+                  >
+                    <ArrowRightLeft size={12} />
+                    升为 DVT 缺陷
+                  </button>
+                )}
+                {item.plmDefectId != null && item.ipdIssueId == null && (
+                  <button
+                    type="button"
+                    data-testid={`bridge-ipd-btn-${item.unifiedCode}`}
+                    style={BTN_SECONDARY}
+                    disabled={isBusy}
+                    onClick={() =>
+                      void runSync(
+                        item.unifiedCode,
+                        { operation: 'bridge_to_ipd', plmDefectId: item.plmDefectId!, projectId: item.projectId || undefined },
+                        (res) => `已同步建立 IPD 问题 ${res.defect.ipdIssueCode ?? ''}（统一编号 ${res.defect.unifiedCode}）`,
+                      )
+                    }
+                  >
+                    <ArrowRightLeft size={12} />
+                    同步至 IPD
+                  </button>
+                )}
+                {nextStatus && (
+                  <button
+                    type="button"
+                    data-testid={`advance-status-btn-${item.unifiedCode}`}
+                    style={BTN_SECONDARY}
+                    disabled={isBusy}
+                    onClick={() =>
+                      void runSync(
+                        item.unifiedCode,
+                        {
+                          operation: 'advance_status',
+                          ipdIssueId: item.ipdIssueId ?? undefined,
+                          plmDefectId: item.plmDefectId ?? undefined,
+                          targetStatus: nextStatus,
+                          rootCause: item.rootCause || undefined,
+                        },
+                        (res) => `缺陷 ${res.defect.unifiedCode} 已统一推进至「${UNIFIED_DEFECT_STATUS_LABELS[nextStatus]}」`,
+                      )
+                    }
+                  >
+                    推进至{UNIFIED_DEFECT_STATUS_LABELS[nextStatus]}
+                  </button>
+                )}
+                {!item.linkedEcrNo && (
+                  <button
+                    type="button"
+                    data-testid={`open-ecr-link-${item.unifiedCode}`}
+                    style={BTN_SECONDARY}
+                    disabled={isBusy}
+                    onClick={() => {
+                      setEcrDraftFor(ecrDraftFor === item.unifiedCode ? null : item.unifiedCode);
+                      setEcrNoInput('');
+                    }}
+                  >
+                    <Link2 size={12} />
+                    关联 ECR
+                  </button>
+                )}
+              </div>
+
+              {ecrDraftFor === item.unifiedCode && (
+                <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                  <input
+                    type="text"
+                    data-testid={`ecr-input-${item.unifiedCode}`}
+                    placeholder="输入 ECR-2026-001"
+                    value={ecrNoInput}
+                    onChange={(e) => setEcrNoInput(e.target.value)}
+                    style={{ ...INPUT_STYLE, height: 28, width: 150 }}
+                  />
+                  <button
+                    type="button"
+                    data-testid={`ecr-submit-${item.unifiedCode}`}
+                    style={BTN_PRIMARY}
+                    disabled={isBusy || !ecrNoInput.trim()}
+                    onClick={() => {
+                      const ecrNo = ecrNoInput.trim();
+                      if (!ecrNo) return;
+                      setEcrDraftFor(null);
+                      setEcrNoInput('');
+                      void runSync(
+                        item.unifiedCode,
+                        {
+                          operation: 'link_ecr',
+                          ipdIssueId: item.ipdIssueId ?? undefined,
+                          plmDefectId: item.plmDefectId ?? undefined,
+                          ecrNo,
+                        },
+                        (res) => `缺陷 ${res.defect.unifiedCode} 已双侧关联 ${ecrNo}`,
+                      );
+                    }}
+                  >
+                    确认关联
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        },
+      });
+    }
+    return base;
+  }, [busyCode, ecrDraftFor, ecrNoInput, readOnly, runSync]);
 
   return (
     <div data-testid="unified-defect-board" style={{ display: 'flex', flexDirection: 'column', gap: 14, color: 'var(--foreground)' }}>
@@ -253,208 +472,16 @@ export function UnifiedDefectBoard({
       )}
 
       <div style={{ ...CARD_BOX, padding: 0, overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead>
-            <tr style={{ background: 'var(--muted)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-              <th style={TH_CELL}>统一编号</th>
-              <th style={TH_CELL}>来源</th>
-              <th style={TH_CELL}>严重度与缺陷现象</th>
-              <th style={TH_CELL}>所属项目</th>
-              <th style={TH_CELL}>料号</th>
-              <th style={TH_CELL}>状态与同步</th>
-              {!readOnly && <th style={TH_CELL}>快捷闭环操作</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {loading && items.length === 0 ? (
-              <tr><td colSpan={readOnly ? 6 : 7} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>正在合并加载 IPD 问题与 PLM DVT 缺陷台账...</td></tr>
-            ) : items.length === 0 ? (
-              <tr><td colSpan={readOnly ? 6 : 7} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>暂无匹配的缺陷记录</td></tr>
-            ) : (
-              items.map((item: UnifiedDefectRecord) => {
-                const stStyle = DEFECT_STATUS_BADGE[item.status];
-                const nextStatus = NEXT_STATUS_MAP[item.status];
-                const isBusy = busyCode === item.unifiedCode;
-                return (
-                  <tr key={item.unifiedCode} data-testid={`defect-row-${item.unifiedCode}`} style={{ borderBottom: '1px solid var(--muted)' }}>
-                    <td style={TD_CELL}>
-                      <div style={{ fontWeight: 600, fontFamily: 'monospace' }}>{item.unifiedCode}</div>
-                    </td>
-                    <td style={TD_CELL}>
-                      <span
-                        style={{
-                          fontSize: 11,
-                          padding: '1px 6px',
-                          borderRadius: 999,
-                          background: item.sourceOrigin === 'ipd' ? 'var(--accent)' : 'var(--cs-warning-bg)',
-                          color: item.sourceOrigin === 'ipd' ? 'var(--primary)' : 'var(--cs-warning-fg)',
-                          border: '1px solid var(--border)',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {DEFECT_SOURCE_ORIGIN_LABELS[item.sourceOrigin]}
-                      </span>
-                    </td>
-
-                    <td style={{ ...TD_CELL, maxWidth: 320 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span
-                          data-testid={`severity-dot-${item.unifiedCode}`}
-                          title={UNIFIED_DEFECT_SEVERITY_LABELS[item.severity]}
-                          style={{ width: 8, height: 8, borderRadius: 9999, background: SEVERITY_DOT_COLOR[item.severity], flexShrink: 0 }}
-                        />
-                        <span style={{ fontWeight: 600, fontSize: 12, color: 'var(--foreground)' }}>{item.severity}</span>
-                        <span style={{ fontWeight: 500 }}>{item.title}</span>
-                      </div>
-                      {item.rootCause && <div style={{ marginTop: 4, fontSize: 12, color: 'var(--muted-foreground)' }}>根因：{item.rootCause}</div>}
-                    </td>
-
-                    <td style={TD_CELL}>
-                      <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--foreground)' }}>
-                        {formatProjectDisplayName(item.projectId)}
-                      </span>
-                    </td>
-
-                    <td style={TD_CELL}>
-                      <div style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.materialCode || '—'}</div>
-                      {(item.linkedEcrNo || item.linkedEcnNo) && (
-                        <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
-                          {item.linkedEcrNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--muted)', color: 'var(--foreground)' }}>{item.linkedEcrNo}</span>}
-                          {item.linkedEcnNo && <span style={{ fontSize: 11, padding: '1px 6px', borderRadius: 4, background: 'var(--accent)', color: 'var(--cs-brand)' }}>{item.linkedEcnNo}</span>}
-                        </div>
-                      )}
-                    </td>
-
-                    <td style={TD_CELL}>
-                      <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 999, background: stStyle.bg, color: stStyle.color, border: `1px solid ${stStyle.border}` }}>
-                        {UNIFIED_DEFECT_STATUS_LABELS[item.status]}
-                      </span>
-                      <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 4 }}>
-                        {DEFECT_SYNC_STATUS_LABELS[item.syncStatus]} · {item.ownerName || '待指派'}
-                      </div>
-                    </td>
-
-                    {!readOnly && <td style={TD_CELL}>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {item.ipdIssueId != null && item.plmDefectId == null && (
-                          <button
-                            type="button"
-                            data-testid={`upgrade-plm-btn-${item.unifiedCode}`}
-                            style={BTN_PRIMARY}
-                            disabled={isBusy}
-                            onClick={() =>
-                              void runSync(
-                                item.unifiedCode,
-                                { operation: 'upgrade_to_plm_dvt', ipdIssueId: item.ipdIssueId!, material: item.materialCode || undefined },
-                                (res) => `已升级为 PLM DVT 缺陷 ${res.defect.plmIssueNo ?? ''}（统一编号 ${res.defect.unifiedCode}）`,
-                              )
-                            }
-                          >
-                            <ArrowRightLeft size={12} />
-                            升为 DVT 缺陷
-                          </button>
-                        )}
-                        {item.plmDefectId != null && item.ipdIssueId == null && (
-                          <button
-                            type="button"
-                            data-testid={`bridge-ipd-btn-${item.unifiedCode}`}
-                            style={BTN_SECONDARY}
-                            disabled={isBusy}
-                            onClick={() =>
-                              void runSync(
-                                item.unifiedCode,
-                                { operation: 'bridge_to_ipd', plmDefectId: item.plmDefectId!, projectId: item.projectId || undefined },
-                                (res) => `已同步建立 IPD 问题 ${res.defect.ipdIssueCode ?? ''}（统一编号 ${res.defect.unifiedCode}）`,
-                              )
-                            }
-                          >
-                            <ArrowRightLeft size={12} />
-                            同步至 IPD
-                          </button>
-                        )}
-                        {nextStatus && (
-                          <button
-                            type="button"
-                            data-testid={`advance-status-btn-${item.unifiedCode}`}
-                            style={BTN_SECONDARY}
-                            disabled={isBusy}
-                            onClick={() =>
-                              void runSync(
-                                item.unifiedCode,
-                                {
-                                  operation: 'advance_status',
-                                  ipdIssueId: item.ipdIssueId ?? undefined,
-                                  plmDefectId: item.plmDefectId ?? undefined,
-                                  targetStatus: nextStatus,
-                                  rootCause: item.rootCause || undefined,
-                                },
-                                (res) => `缺陷 ${res.defect.unifiedCode} 已统一推进至「${UNIFIED_DEFECT_STATUS_LABELS[nextStatus]}」`,
-                              )
-                            }
-                          >
-                            推进至{UNIFIED_DEFECT_STATUS_LABELS[nextStatus]}
-                          </button>
-                        )}
-                        {!item.linkedEcrNo && (
-                          <button
-                            type="button"
-                            data-testid={`open-ecr-link-${item.unifiedCode}`}
-                            style={BTN_SECONDARY}
-                            disabled={isBusy}
-                            onClick={() => {
-                              setEcrDraftFor(ecrDraftFor === item.unifiedCode ? null : item.unifiedCode);
-                              setEcrNoInput('');
-                            }}
-                          >
-                            <Link2 size={12} />
-                            关联 ECR
-                          </button>
-                        )}
-                      </div>
-
-                      {ecrDraftFor === item.unifiedCode && (
-                        <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-                          <input
-                            type="text"
-                            data-testid={`ecr-input-${item.unifiedCode}`}
-                            placeholder="输入 ECR-2026-001"
-                            value={ecrNoInput}
-                            onChange={(e) => setEcrNoInput(e.target.value)}
-                            style={{ ...INPUT_STYLE, height: 28, width: 150 }}
-                          />
-                          <button
-                            type="button"
-                            data-testid={`ecr-submit-${item.unifiedCode}`}
-                            style={BTN_PRIMARY}
-                            disabled={isBusy || !ecrNoInput.trim()}
-                            onClick={() => {
-                              const ecrNo = ecrNoInput.trim();
-                              if (!ecrNo) return;
-                              setEcrDraftFor(null);
-                              setEcrNoInput('');
-                              void runSync(
-                                item.unifiedCode,
-                                {
-                                  operation: 'link_ecr',
-                                  ipdIssueId: item.ipdIssueId ?? undefined,
-                                  plmDefectId: item.plmDefectId ?? undefined,
-                                  ecrNo,
-                                },
-                                (res) => `缺陷 ${res.defect.unifiedCode} 已双侧关联 ${ecrNo}`,
-                              );
-                            }}
-                          >
-                            确认关联
-                          </button>
-                        </div>
-                      )}
-                    </td>}
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+        <WorkbenchDataTable
+          label="统一研发问题与 PLM DVT 缺陷台账"
+          rows={items}
+          columns={columns}
+          rowKey={(item) => item.unifiedCode}
+          loading={loading && items.length === 0}
+          toolbar={null}
+          pagination={null}
+          empty="暂无匹配的缺陷记录"
+        />
       </div>
     </div>
   );
