@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import {
   Boxes,
@@ -28,18 +28,15 @@ import { formatCount } from './PlmBomPicker.js';
 import type { ClientPlmBomSelection } from './plmClientTypes.js';
 
 const CATALOG_PAGE_SIZE = 20;
-const NARROW_BREAKPOINT_PX = 960;
+const NARROW_BREAKPOINT_PX = 1360;
+const EXPANDED_WIDTH_PX = 220;
 
 function readIsNarrowViewport(): boolean {
   if (typeof window === 'undefined') return false;
-  if (
-    typeof window.innerWidth === 'number' &&
-    window.innerWidth > 0 &&
-    window.innerWidth <= NARROW_BREAKPOINT_PX
-  ) {
-    return true;
+  if (typeof window.innerWidth === 'number' && window.innerWidth > 0) {
+    return window.innerWidth < NARROW_BREAKPOINT_PX;
   }
-  return Boolean(window.matchMedia?.(`(max-width: ${NARROW_BREAKPOINT_PX}px)`).matches);
+  return Boolean(window.matchMedia?.(`(max-width: ${NARROW_BREAKPOINT_PX - 1}px)`).matches);
 }
 
 function shortcutIcon(key: PlmBomCatalogTree['shortcuts'][number]['key']): React.ReactNode {
@@ -141,6 +138,7 @@ export function PlmBomCatalogPane({
   const [error, setError] = useState<string | null>(null);
 
   const reqSeqRef = useRef(0);
+  const treeWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (split3dOpen && !prevSplit3dRef.current) {
@@ -241,6 +239,27 @@ export function PlmBomCatalogPane({
     return { shortcuts: mappedShortcuts, treeNodes: mappedNodes };
   }, [catalog, debouncedQuery, showHitCounts]);
 
+  const draftShortcutIds = useMemo(() => {
+    const rawShortcuts = Array.isArray(catalog?.shortcuts) ? catalog.shortcuts : [];
+    return rawShortcuts
+      .filter((entry) => entry.key === 'drafts' || entry.id === 'shortcut:drafts')
+      .map((entry) => entry.id);
+  }, [catalog]);
+
+  useLayoutEffect(() => {
+    const root = treeWrapRef.current;
+    if (!root) return;
+    const rows = root.querySelectorAll<HTMLElement>('.sw-ct-shortcuts [role="treeitem"]');
+    const idSet = new Set(draftShortcutIds);
+    rows.forEach((row) => {
+      if (row.dataset.id && idSet.has(row.dataset.id)) {
+        row.setAttribute('data-plm-bom-draft', 'true');
+      } else {
+        row.removeAttribute('data-plm-bom-draft');
+      }
+    });
+  }, [draftShortcutIds, shortcuts, collapsed]);
+
   const items = Array.isArray(catalog?.items) ? catalog.items : [];
   const total = typeof catalog?.total === 'number' ? catalog.total : items.length;
   const currentPage = typeof catalog?.page === 'number' ? catalog.page : page;
@@ -333,12 +352,13 @@ export function PlmBomCatalogPane({
   return (
     <aside
       className={`plm-bom-catalog-pane${collapsed ? ' plm-bom-catalog-pane--collapsed' : ''}`}
-      style={{ width: collapsed ? 44 : 240, flexShrink: 0 }}
+      style={{ width: collapsed ? 44 : EXPANDED_WIDTH_PX, flexShrink: 0 }}
       data-plm-bom-catalog="true"
       data-collapsed={collapsed ? 'true' : undefined}
       aria-label="工程 BOM 目录"
     >
       <div
+        ref={treeWrapRef}
         onChange={handleTreeSearchChange}
         onClick={handleTreeSearchClick}
         onKeyDownCapture={handleTreeSearchKeyDownCapture}
@@ -357,7 +377,7 @@ export function PlmBomCatalogPane({
           collapsible
           collapsed={collapsed}
           onCollapsedChange={setCollapsed}
-          width={240}
+          width={EXPANDED_WIDTH_PX}
           loading={loading && !catalog}
           error={error}
           onRetry={() => setRetryNonce((n) => n + 1)}

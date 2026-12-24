@@ -103,6 +103,7 @@ function RoutedPlm({ initialNav }: { initialNav?: 'plm' }) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  Object.defineProperty(window, 'innerWidth', { value: 1440, writable: true, configurable: true });
   window.sessionStorage.clear();
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   vi.mocked(api.fetchPlmBomOverview).mockResolvedValue({ bomSummaries: [], totalBomHeaders: 0, defaultSapBom: null });
@@ -776,4 +777,14 @@ it('uses configured material descriptions and translates imported CAD metadata w
   expect(VAULT_CATEGORIES).not.toContain('cad_3d_native');
   expect(vaultToolLabel('creo')).toBe('Creo 三维设计');
   expect(render(renderVaultLifecycleBadge('WIP')).container.textContent).toContain('设计中');
+});
+
+it('routes /plm/plm/pilot and #plm/pilot to eng-prototypes (样机试制) instead of falling back to BOM', async () => {
+  const { readInitialRoute } = await import('../src/client/components/workbenchRoutes');
+  expect(readInitialRoute(undefined, { pathname: '/plm/plm/pilot', hash: '', search: '' })).toMatchObject({
+    nav: 'eng-prototypes',
+  });
+  expect(readInitialRoute(undefined, { pathname: '/plm', hash: '#plm/pilot', search: '' })).toMatchObject({
+    nav: 'eng-prototypes',
+  });
 });
