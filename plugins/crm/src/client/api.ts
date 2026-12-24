@@ -1114,18 +1114,6 @@ export function removeCollaborator(payload: {
   });
 }
 
-export function linkPartner(payload: {
-  accountId: string;
-  partnerId: string;
-  kind: PartnerKind;
-  notes?: string;
-}): Promise<{ accountId: string; partnerId: string; kind: PartnerKind; notes: string | null }> {
-  return requestJson(`/api/crmWorkbench:linkPartner${buildQuery()}`, {
-    method: 'POST',
-    body: payload,
-  });
-}
-
 export function previewMergeAccounts(payload: {
   sourceId: string;
   targetId: string;
@@ -1386,20 +1374,6 @@ export interface DealBoardResponse {
   stages: DealBoardStage[];
 }
 
-export interface DealSearchResponse {
-  items: Array<{
-    id: string;
-    dealCode: string;
-    name: string;
-    stage: DealStage;
-    controlLevel: ControlLevel;
-    priorityGrade: PriorityGrade | null;
-    isKeyDeal: boolean;
-    expectedEndDate: string | null;
-    version: number;
-  }>;
-}
-
 export interface DealTimelineResponse {
   accountId: string;
   dealId?: string | null;
@@ -1528,10 +1502,6 @@ export function fetchDealBoard(
 
 export function fetchDealDetail(dealId: string, signal?: AbortSignal): Promise<DealDetailResponse> {
   return requestJson<DealDetailResponse>(`/api/crmWorkbench:getDeal${buildQuery({ dealId })}`, { signal });
-}
-
-export function searchDeals(keyword: string, limit = 10, signal?: AbortSignal): Promise<DealSearchResponse> {
-  return requestJson<DealSearchResponse>(`/api/crmWorkbench:searchDeals${buildQuery({ keyword, limit })}`, { signal });
 }
 
 export function fetchDealTimeline(

@@ -346,6 +346,42 @@ describe('first call deadline', () => {
     await pg.exec("UPDATE wb_platform_configs SET payload = '{\"ownerHours\": 0, \"leaderHours\": 1}' WHERE module = 'lead_sla'");
     await expect(service.leadAnalytics(await actor(4), {})).resolves.toMatchObject({ overdue: 0, overdueRule: { workHours: 48 } });
   });
+
+  it('batch-checks reminder event keys in a single query and prevents duplicate reminders across sweeps', async () => {
+    for (let i = 0; i < 5; i++) await assign();
+    at('2026-12-18T02:00:00Z');
+    const querySpy = vi.spyOn(db.sequelize, 'query');
+    const eventKeyQueries = () => querySpy.mock.calls.map(([sql]) => String(sql)).filter(sql => sql.includes('crm_lead_events') && sql.includes('event_key'));
+    try {
+      await expect(monitor.sweep()).resolves.toEqual({ owner: 5, leader: 0, failed: 0 });
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = ANY($1::text[])'))).toHaveLength(1);
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = $1'))).toHaveLength(0);
+
+      querySpy.mockClear();
+      notify.mockClear();
+      await expect(monitor.sweep()).resolves.toEqual({ owner: 0, leader: 0, failed: 0 });
+      expect(notify).not.toHaveBeenCalled();
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = ANY($1::text[])'))).toHaveLength(1);
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = $1'))).toHaveLength(0);
+
+      at('2026-12-21T02:00:00Z');
+      querySpy.mockClear();
+      notify.mockClear();
+      await expect(monitor.sweep()).resolves.toEqual({ owner: 0, leader: 5, failed: 0 });
+      expect(recipients()).toEqual(['3', '3', '3', '3', '3']);
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = ANY($1::text[])'))).toHaveLength(1);
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = $1'))).toHaveLength(0);
+
+      querySpy.mockClear();
+      notify.mockClear();
+      await expect(monitor.sweep()).resolves.toEqual({ owner: 0, leader: 0, failed: 0 });
+      expect(notify).not.toHaveBeenCalled();
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = ANY($1::text[])'))).toHaveLength(1);
+      expect(eventKeyQueries().filter(sql => sql.includes('event_key = $1'))).toHaveLength(0);
+    } finally {
+      querySpy.mockRestore();
+    }
+  });
 });
 
 describe('lead channel catalog and media prefill', () => {

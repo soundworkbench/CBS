@@ -5,8 +5,6 @@ import {
   type ControlLevel,
   type DealSettings,
   type DealStage,
-  type Milestone,
-  type PriorityGrade,
 } from '../shared/deal-domain';
 import type {
   DealActionKey,
@@ -41,13 +39,6 @@ export const CONTROL_LEVEL_LABELS: Record<ControlLevel, string> = {
   self: '自管',
 };
 
-export const PRIORITY_GRADE_TONES: Record<PriorityGrade, PillTone> = {
-  A: 'danger',
-  B: 'warn',
-  C: 'info',
-  D: 'neutral',
-};
-
 export const BLOCKER_PRIORITY_LABELS: Record<BlockerPriority, string> = {
   high: '高优',
   medium: '中优',
@@ -59,8 +50,6 @@ export const BLOCKER_PRIORITY_TONES: Record<BlockerPriority, PillTone> = {
   medium: 'warn',
   low: 'neutral',
 };
-
-const FORWARD_ORDER: readonly DealStage[] = ['discovery', 'solution', 'quote', 'negotiation', 'won'];
 
 export function hasDealAction(metadata: DealMetadata | null, action: DealActionKey): boolean {
   return Boolean(metadata?.actions?.includes(action));
@@ -102,14 +91,6 @@ export function isExpectedInCurrentQuarter(iso: string | null | undefined, now =
   if (Number.isNaN(d.getTime())) return false;
   if (d.getFullYear() !== now.getFullYear()) return false;
   return Math.floor(d.getMonth() / 3) === Math.floor(now.getMonth() / 3);
-}
-
-export function nextForwardStage(stage: DealStage, transitions: readonly DealStage[]): DealStage | null {
-  if (isClosed(stage)) return null;
-  const idx = FORWARD_ORDER.indexOf(stage);
-  if (idx < 0 || idx >= FORWARD_ORDER.length - 1) return null;
-  const candidate = FORWARD_ORDER[idx + 1];
-  return transitions.includes(candidate) ? candidate : null;
 }
 
 export function needsPlaybookMilestones(deal: Pick<DealRecord, 'amount'>, settings: DealSettings): boolean {
@@ -235,23 +216,6 @@ export function computeIndustrialKpis(
     return sum + count;
   }, 0);
   return { openLargeTotalAmount, techRatioPercent, missingNodeCount, activeBlockerCount };
-}
-
-export function resolveMilestonesForDisplay(
-  deal: Pick<DealRecord, 'milestones' | 'amount'>,
-  settings: DealSettings,
-): Milestone[] {
-  if (deal.milestones.length > 0) return deal.milestones;
-  if (needsPlaybookMilestones(deal, settings)) {
-    return settings.playbook.steps.map(step => ({
-      key: step.key,
-      label: step.label,
-      done: false,
-      doneAt: null,
-      note: null,
-    }));
-  }
-  return [];
 }
 
 const TIMELINE_KIND_LABELS: Record<string, string> = {
