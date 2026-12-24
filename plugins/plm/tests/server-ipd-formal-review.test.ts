@@ -78,12 +78,12 @@ async function decisionFixture() {
   const { db, app, rows } = f;
   for (const definition of configCollections) db.collection(definition);
   const nodeKey = 'node_1_13';
-  const name = '市场立项评审决议';
+  const name = '任务书评审决议';
   rows(rounds).splice(0);
   for (const check of rows('rd_prereview_checklists')) Object.assign(check, { node_key: nodeKey, verdict: 'pass' });
   for (const run of rows('rd_ai_prereview_runs')) run.stage_code = nodeKey;
   Object.assign(rows('rd_workflow_nodes')[0], {
-    node_key: nodeKey, name: '市场立项', raw_json: { preReviewStage: '立项', deliverables: [name] },
+    node_key: nodeKey, name: '任务书评审', raw_json: { preReviewStage: '立项', deliverables: [name] },
   });
   const [template] = await listIpdTemplatesAdmin(db);
   rows('rd_projects')[0].template_key = template.templateKey;
@@ -147,7 +147,7 @@ describe('正式评审', () => {
     const preview = await previewProjectDeliverable(member('9'), { projectId: start.projectId, deliverableId: doc.id });
     expect(preview.filename).toBe(name + '.md');
     expect(preview.body).toEqual([...store.values()][0]);
-    for (const text of ['样例项目', '市场立项', '第 2 轮', '内部要素v', '已验证', '评审结论', '通过']) {
+    for (const text of ['样例项目', '任务书评审', '第 2 轮', '内部要素v', '已验证', '评审结论', '通过']) {
       expect(preview.body.toString()).toContain(text);
     }
     expect(rows('sw_attachments').at(-1)?.filename).toBe(preview.filename);

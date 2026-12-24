@@ -16,6 +16,7 @@ import {
   type IpdWorkflowNodeRecord,
   type RdProjectCategory,
 } from '../../shared/ipd/index';
+import { currentReviewName, currentReviewText } from '../../shared/ipd/reviewRenames';
 import { parseLocalEditedFields } from '../../shared/local-edit-fields';
 import { parseJsonArray, parseJsonObject, toIsoString } from './ipd-error';
 
@@ -167,7 +168,7 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     projectWorkItemId: String(row.project_work_item_id ?? ''),
     nodeKey: String(row.node_key ?? ''),
     code: String(row.code ?? ''),
-    name: String(row.name ?? ''),
+    name: currentReviewName(row.node_key, String(row.name ?? '')),
     stageKey: row.node_key === 'node_1_13' ? 'charter' : (row.stage_key as IpdWorkflowNodeRecord['stageKey']) ?? 'charter',
     stageLabel: row.node_key === 'node_1_13' ? '立项' : String(row.stage_label ?? ''),
     laneKey: (row.lane_key as IpdWorkflowNodeRecord['laneKey']) ?? 'eng',
@@ -214,7 +215,7 @@ export function mapDeliverableRow(row: Record<string, unknown>): IpdNodeDelivera
     id: row.id as number | string | undefined,
     projectWorkItemId: String(row.project_work_item_id ?? ''),
     nodeKey: String(row.node_key ?? ''),
-    deliverableName: String(row.deliverable_name ?? ''),
+    deliverableName: currentReviewText(String(row.deliverable_name ?? '')),
     artifactKind: row.artifact_kind as IpdNodeDeliverable['artifactKind'],
     artifactRefId: ref.startsWith(DRAFT_REF_PREFIX) ? '' : ref,
     isRequired: row.is_required !== false,

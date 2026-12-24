@@ -420,6 +420,7 @@ export type SubmitFormalReviewInput =
       roundNo: number;
       roleKey: string;
       decision: 'yes' | 'no';
+      opinion?: string;
     }
   | {
       projectId: string;

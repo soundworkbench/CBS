@@ -503,7 +503,7 @@ describe('FormalReviewFlowPanel 5-step closed loop', () => {
       projectName: '飞书同步项目',
       nodeKey: 'node_2_17',
       code: '2.17',
-      name: '2.17 方案立项（市场评审）',
+      name: '2.17 市场评审',
       stageKey: 'concept',
       stageLabel: '概念',
       laneKey: 'gate',

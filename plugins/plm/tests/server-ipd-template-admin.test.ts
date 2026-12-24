@@ -24,17 +24,17 @@ describe('IPD 模板管理', () => {
     const row = mock._tables.get('rd_ipd_templates')![0];
     row.deliverables_schema_json = BUILTIN_IPD_TEMPLATES[0].deliverables.map(({ deliveryTiming, ...d }) => d);
     const [draft] = await listIpdTemplatesAdmin(db);
-    expect(draft.deliverables.filter(d => d.deliveryTiming === 'post_review_auto_archive')).toHaveLength(10);
+    expect(draft.deliverables.filter(d => d.deliveryTiming === 'post_review_auto_archive')).toHaveLength(6);
     expect(draft.deliverables.find(d => d.name === '市场评审报告')?.deliveryTiming).toBe('pre_review_required');
     expect(draft.reviewInitiatorPolicy).toEqual({
       allowAdmin: true, allowPmo: true, allowProjectOwner: true, allowLineOwner: true,
     });
     draft.reviewInitiatorPolicy!.allowProjectOwner = false;
-    draft.deliverables.find(d => d.name === '市场立项评审决议')!.deliveryTiming = 'pre_review_required';
+    draft.deliverables.find(d => d.name === '任务书评审决议')!.deliveryTiming = 'pre_review_required';
     const saved = await saveIpdTemplateAdmin(db, draft, '7');
     expect(await loadIpdTemplate(db, draft.templateKey)).toEqual(saved);
     expect(saved.reviewInitiatorPolicy?.allowProjectOwner).toBe(false);
-    expect(saved.deliverables.find(d => d.name === '市场立项评审决议')?.deliveryTiming).toBe('pre_review_required');
+    expect(saved.deliverables.find(d => d.name === '任务书评审决议')?.deliveryTiming).toBe('pre_review_required');
   });
 
   it('round-trips all built-in templates on a cold database', async () => {

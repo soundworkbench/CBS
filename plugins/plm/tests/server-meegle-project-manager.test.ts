@@ -118,7 +118,7 @@ describe('Meegle project manager mapping', () => {
     }
     const old = { node_key: 'archived::rematch::ga', archived: true, name: '发布评审',
       raw_json: { ef: '2028-02-27' } };
-    const gate = { node_key: 'node_6_15', name: '推广立项（发布决策评审）', code: '6.15',
+    const gate = { node_key: 'node_6_15', name: '发布评审', code: '6.15',
       stage_label: '发布', node_type: 'gate', planned_end: '2028-02-29' };
     await nodes.bulkCreate([
       ...['manual', 'current', 'history', 'closed', 'task'].map(project_work_item_id => ({ ...old, project_work_item_id })),

@@ -1,7 +1,10 @@
 import type { Database } from '@nocobase/database';
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { verificationFields } from '../../shared/ipd/deliverableProgress';
-import { formatReviewerConflict, type IpdReviewerConflictDisclosure } from '../../shared/ipd/reviewRoles';
+import { currentReviewName, currentReviewText } from '../../shared/ipd/reviewRenames';
+import {
+  formatReviewerConflict, type IpdReviewerConflictDisclosure, type IpdRoleReviewerVote,
+} from '../../shared/ipd/reviewRoles';
 import { removeFile, syncMarkdownAttachment } from './deliverable-attachments';
 import { buildLockTxOpts, IpdServiceError, requireCollection, runInTransaction, toPlainRow } from './ipd-error';
 import { reviewDeliverables, slotName } from './node-deliverables';
@@ -13,7 +16,7 @@ type Decision = {
   passed: boolean;
   elements: { title: string; isVeto: boolean; verdict: string; opinions: unknown[] }[];
   comment?: string;
-  roleAssessments?: Array<{ roleName: string; decision: string }>;
+  roleAssessments?: Array<{ roleName: string; decision: string; votes?: IpdRoleReviewerVote[] }>;
   reviewTodos?: Array<{ text: string; owner?: string; dueDate?: string }>;
   conflictDisclosures?: IpdReviewerConflictDisclosure[];
 };
@@ -39,7 +42,7 @@ function markdown(name: string, project: Row, node: Row, decision: Decision) {
   const lines = [
     '# ' + literal(name), '',
     '- 项目：' + literal(project.name) + '（' + literal(project.work_item_id) + '）',
-    '- 节点：' + literal(node.name ?? node.code) + '（' + literal(node.node_key) + '）',
+    '- 节点：' + literal(currentReviewName(node.node_key, String(node.name ?? node.code ?? ''))) + '（' + literal(node.node_key) + '）',
     '- 轮次：第 ' + decision.roundNo + ' 轮', '',
     '## 要素会签意见汇总', '',
   ];
@@ -53,6 +56,9 @@ function markdown(name: string, project: Row, node: Row, decision: Decision) {
     lines.push('', '## 角色会签表决', '');
     for (const role of decision.roleAssessments) {
       lines.push('- ' + literal(role.roleName) + '：' + (roleDecisionLabels.get(role.decision) ?? literal(role.decision)));
+      for (const vote of role.votes ?? []) {
+        if (vote.opinion) lines.push('  - 评审意见（' + literal(vote.displayName || '评审人') + '）：' + literal(vote.opinion));
+      }
     }
   }
   if (decision.conflictDisclosures?.length) {
@@ -88,18 +94,21 @@ export async function reviewTransaction<T>(db: Database, userId: string, ctx: At
       const rows = (await model.findAll({ where, ...buildLockTxOpts(transaction) })).map(toPlainRow);
       const records: Row[] = [];
       for (const slot of slots) {
-        const matches = rows.filter(r => slotName(String(r.deliverable_name)) === slotName(slot.name));
+        const slotRows = rows.filter(r => slotName(String(r.deliverable_name)) === slotName(slot.name));
+        // A row under the former title may remain beside the current one. Leave it as history.
+        const current = slotRows.filter(r => currentReviewText(String(r.deliverable_name)) === r.deliverable_name);
+        const matches = current.length ? current : slotRows;
         const previous = matches[0];
         if (matches.length > 1 || previous && previous.artifact_kind !== 'document') {
           throw new IpdServiceError('AMBIGUOUS_NAME', 409, '请核对归档交付件名称和类型');
         }
-        const name = String(previous?.deliverable_name ?? slot.name);
+        const name = String(previous?.deliverable_name ?? currentReviewText(slot.name));
         const content = markdown(name, project, node, decision);
         const version = previous ? Number(previous.lock_version ?? 1) + 1 : 1;
         const patch = { ...verificationFields('verified'), content_markdown: content, lock_version: version,
           artifact_url: null, is_required: slot.isRequired };
         const row = previous ?? toPlainRow(await model.create({
-          ...where, ...patch, deliverable_name: name, artifact_kind: 'document', artifact_ref_id: slot.name,
+          ...where, ...patch, deliverable_name: name, artifact_kind: 'document', artifact_ref_id: name,
           bound_by_user_id: null, bound_by_role: '评审自动归档', active_attachment_ids: [],
         }, { transaction }));
         const sync = await syncMarkdownAttachment(db, ctx, userId, row, content, transaction);

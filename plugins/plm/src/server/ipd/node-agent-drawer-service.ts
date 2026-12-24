@@ -1,6 +1,7 @@
 import type { AttachmentContext } from '../../../../workbench-shell/src/shared/server-registry';
 import { deliverableMime } from '../../shared/ipd/deliverableFiles';
 import { verificationFields } from '../../shared/ipd/deliverableProgress';
+import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import {
   attachFile,
   fileInput,
@@ -101,7 +102,8 @@ const SaveDeliverableContentSchema = z
     projectId: z.string().trim().min(1).max(120),
     nodeKey: z.string().trim().min(1).max(120),
     deliverableId: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d{0,18}$/)]).optional(),
-    deliverableName: z.string().trim().min(1).max(240).optional(),
+    // A page opened before the review rename still sends the former title.
+    deliverableName: z.string().trim().min(1).max(240).transform(currentReviewText).optional(),
     file: fileInput.optional(),
     deleteAttachmentId: z.string().uuid().optional(),
     contentMarkdown: z.string().max(200_000).optional(),
@@ -355,7 +357,8 @@ export async function saveNodeDeliverableContent(
     }
 
     const current = toPlainRow(matches[0]);
-    if (input.deliverableName && matches.length && current.deliverable_name !== input.deliverableName) {
+    if (input.deliverableName && matches.length
+      && currentReviewText(String(current.deliverable_name)) !== input.deliverableName) {
       throw new IpdServiceError('INVALID_INPUT', 400, '交付件名称与编号不匹配');
     }
     const manageFiles = isReviewNodeKey(input.nodeKey) && !!(input.file || input.deleteAttachmentId);

@@ -74,7 +74,7 @@ function assertActorAuthorizedForTrApproval(actor: IpdActor): string {
  * BFS over all successors skipping tailored-out nodes, activating each downstream active node
  * only when ALL of its active (non-tailored-out) predecessors are in 'done' status.
  */
-function findEligibleSuccessorsToActivate(
+export function findEligibleSuccessorsToActivate(
   approvedNodeKey: string,
   allProjectNodes: Array<Record<string, unknown>>,
 ): Array<Record<string, unknown>> {

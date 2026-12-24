@@ -948,7 +948,7 @@ describe('@soundworkbench/plugin-plm Server CJS Runtime', () => {
     expect((await detail(previousOwner)).status).toBe(200);
     const result = await post('ipdProjectRematch', builder, migrate);
     expect(result.status).toBe(200);
-    expect((await detail(member)).body.nodes).toHaveLength(148);
+    expect((await detail(member)).body.nodes).toHaveLength(144);
     expect((await detail(previousOwner)).status).toBe(403);
     expect(await post('ipdProjectRematch', builder, migrate)).toMatchObject({
       status: 409, body: { code: 'PROJECT_ALREADY_ON_TARGET_TEMPLATE' },

@@ -1,5 +1,6 @@
 import { deliverableProgress } from '../../shared/ipd/deliverableProgress';
 import type { IpdNodeDeliverable, IpdTemplate, IpdTemplateNode } from '../../shared/ipd/types';
+import { currentReviewText } from '../../shared/ipd/reviewRenames';
 import type { DeliverableItem } from '../../shared/types';
 import { parseJsonObject } from './ipd-error';
 import { BUILTIN_IPD_TEMPLATES } from './pmo-prereview-seed';
@@ -20,8 +21,9 @@ export function projectTemplateKey(project: Row) {
     BUILTIN_IPD_TEMPLATES.find(t => t.name === (project.template_name || base?.tpl))?.templateKey;
 }
 
+// Former decision titles share the slot of the current one, so pending rounds still archive in place.
 export function slotName(name: string) {
-  return name.normalize('NFKC').replace(/[\s\u200b]+/g, '').toLowerCase();
+  return currentReviewText(name.normalize('NFKC').replace(/[\s\u200b]+/g, '')).toLowerCase();
 }
 
 function names(value: unknown): string[] {

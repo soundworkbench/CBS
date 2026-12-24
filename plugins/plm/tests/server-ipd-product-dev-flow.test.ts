@@ -37,7 +37,7 @@ import {
 const ADMIN_ACTOR = { userId: 'u_admin_01', role: 'admin' };
 const PROJECT_MANAGER_ACTOR = { userId: 'u_proj_mgr_01', role: '项目经理' };
 
-describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 deliverables)', () => {
+describe('IPD Product Dev Flow (6 stages / 144 nodes / 17 reviews / 189 deliverables)', () => {
   let mock: ReturnType<typeof createSchemaEnforcingMockDb>;
   let db: Database;
 
@@ -47,20 +47,20 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
   });
 
   describe('1. New Standard Template Definition & Cleanups', () => {
-    it('loads 6 stages (13/17/25/27/44/22), 148 nodes, 13 summaries, 21 reviews, 193 deliverables, 14 roles', () => {
+    it('loads 6 stages (13/17/24/25/43/22), 144 nodes, 13 summaries, 17 reviews, 189 deliverables, 14 roles', () => {
       expect(PRODUCT_DEV_FLOW_TEMPLATE.templateKey).toBe('ipd_product_dev_flow_20260923');
       expect(PRODUCT_DEV_FLOW_TEMPLATE.name).toBe('产品开发流程');
       expect(PRODUCT_DEV_FLOW_PHASES).toHaveLength(6);
-      expect(PRODUCT_DEV_FLOW_NODES).toHaveLength(148);
+      expect(PRODUCT_DEV_FLOW_NODES).toHaveLength(144);
       expect(PRODUCT_DEV_FLOW_NODES.filter((n) => n.isSummary)).toHaveLength(13);
-      expect(PRODUCT_DEV_FLOW_NODES.filter((n) => n.nodeType === 'gate')).toHaveLength(21);
-      expect(PRODUCT_DEV_FLOW_DELIVERABLES).toHaveLength(193);
+      expect(PRODUCT_DEV_FLOW_NODES.filter((n) => n.nodeType === 'gate')).toHaveLength(17);
+      expect(PRODUCT_DEV_FLOW_DELIVERABLES).toHaveLength(189);
       expect(PRODUCT_DEV_FLOW_ROLES).toHaveLength(14);
 
       const stageCounts = PRODUCT_DEV_FLOW_PHASES.map(
         (p) => PRODUCT_DEV_FLOW_NODES.filter((n) => n.phaseKey === p.key).length,
       );
-      expect(stageCounts).toEqual([13, 17, 25, 27, 44, 22]);
+      expect(stageCounts).toEqual([13, 17, 24, 25, 43, 22]);
     });
 
     it('cleans xx placeholders, fixes 4.17 typo, adds 5.24 -> 6.12 dependency, and has zero PII', () => {
@@ -119,7 +119,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
         PDT_ACTOR,
       );
       expect(newFlow.project.templateKey).toBe(PRODUCT_DEV_FLOW_TEMPLATE_KEY);
-      expect(newFlow.nodes).toHaveLength(148);
+      expect(newFlow.nodes).toHaveLength(144);
 
       const legacyFlow = await createNativeProject(
         db,
@@ -318,7 +318,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       );
       expect(dryRes.dryRun).toBe(true);
       expect(dryRes.items[0]?.legacyNodesArchived).toBe(24);
-      expect(dryRes.items[0]?.newNodesCreated).toBe(148);
+      expect(dryRes.items[0]?.newNodesCreated).toBe(144);
       expect(dryRes.items[0]?.businessCountsBefore).toEqual({
         tasks: 1,
         requirements: 1,
@@ -347,7 +347,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       expect(execRes.items[0]?.businessDataIntact).toBe(true);
       expect(execRes.items[0]?.businessCountsAfter).toEqual(execRes.items[0]?.businessCountsBefore);
 
-      // Legacy 24 nodes soft-archived (zero physical DELETE), 148 new active nodes created -> 172 total rows
+      // Legacy 24 nodes soft-archived (zero physical DELETE), 144 new active nodes created -> 168 total rows
       const allNodesAfter = mock._tables
         .get('rd_workflow_nodes')!
         .filter((r) => r.project_work_item_id === 'NAT-REMATCH-PVT');
@@ -355,7 +355,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const activeNew = allNodesAfter.filter((r) => r.archived !== true);
       expect(archivedLegacy).toHaveLength(24);
       expect(archivedLegacy.every((r) => r.legacy_snapshot_id === execRes.items[0]?.legacySnapshotId)).toBe(true);
-      expect(activeNew).toHaveLength(148);
+      expect(activeNew).toHaveLength(144);
 
       // Verify PVT mapping: stages 1-5 done, 6.1.1 active (in_progress), 6.10 not_started
       expect(activeNew.find((r) => r.node_key === 'node_5_24')?.status).toBe('done');
@@ -371,7 +371,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       expect(rbRes.restoredTemplateKey).toBe(DEFAULT_IPD_TEMPLATE_KEY);
       expect(rbRes.restoredStage).toBe('试产PVT');
       expect(rbRes.restoredLegacyNodes).toBe(24);
-      expect(rbRes.archivedRematchedNodes).toBe(148);
+      expect(rbRes.archivedRematchedNodes).toBe(144);
       expect(rbRes.businessDataIntact).toBe(true);
       expect(projectRaw()).toEqual(originalRaw);
 
@@ -430,7 +430,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const activeAfterBadRb = mock._tables
         .get('rd_workflow_nodes')!
         .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.archived !== true);
-      expect(activeAfterBadRb).toHaveLength(148);
+      expect(activeAfterBadRb).toHaveLength(144);
       const projAfterBadRb = mock._tables
         .get('rd_projects')!
         .find((r) => r.work_item_id === 'NAT-REMATCH-GUARD') as any;
@@ -449,7 +449,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
       const activeAfterDup = mock._tables
         .get('rd_workflow_nodes')!
         .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.archived !== true);
-      expect(activeAfterDup).toHaveLength(148);
+      expect(activeAfterDup).toHaveLength(144);
       expect(activeAfterDup.find((r) => r.node_key === 'node_6_1_1')?.status).toBe('in_progress');
       expect(activeAfterDup.find((r) => r.node_key === 'node_6_9')?.status).toBe('not_started');
       expect(activeAfterDup.find((r) => r.node_key === 'node_6_10')?.status).toBe('not_started');
@@ -478,7 +478,7 @@ describe('IPD Product Dev Flow (6 stages / 148 nodes / 21 reviews / 193 delivera
         mock._tables
           .get('rd_workflow_nodes')!
           .filter((r) => r.project_work_item_id === 'NAT-REMATCH-GUARD' && r.archived !== true),
-      ).toHaveLength(148);
+      ).toHaveLength(144);
 
       // Restore corrupted row and verify genuine rollback with snapshot B succeeds cleanly
       const corruptedRow = mock._tables
