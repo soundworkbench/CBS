@@ -41,6 +41,7 @@ import {
   type IpdIssueUpdateInput,
   type IpdWorkItemLink,
   type IpdWorkItemLinksResponse,
+  type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { BulkActionBar } from '../power-ux/index';
 import {
@@ -184,11 +185,16 @@ export function UnifiedIssuesView({
   const [newSeverity, setNewSeverity] = useState<IpdIssueSeverity>('S1');
   const [newProductCode, setNewProductCode] = useState('');
   const [newReproSteps, setNewReproSteps] = useState('');
+  const [newDueDate, setNewDueDate] = useState('');
+  const [newDocLinks, setNewDocLinks] = useState<WorkItemDocLink[]>([]);
   const [newOwner, setNewOwner] = useState<Person>({ name: '' });
 
   const [selectedIssue, setSelectedIssue] = useState<IpdIssueRecord | null>(null);
   const [detailRootCause, setDetailRootCause] = useState('');
   const [detailReproSteps, setDetailReproSteps] = useState('');
+  const [detailDueDate, setDetailDueDate] = useState('');
+  const [detailDocLinks, setDetailDocLinks] = useState<WorkItemDocLink[]>([]);
+  const [detailAttachmentIds, setDetailAttachmentIds] = useState<string[]>([]);
   const [detailSeverity, setDetailSeverity] = useState<IpdIssueSeverity>('S1');
   const [detailOwner, setDetailOwner] = useState<Person | null>(null);
   const [busy, setBusy] = useState(false);
@@ -225,6 +231,9 @@ export function UnifiedIssuesView({
     setSelectedIssue(issue);
     setDetailRootCause(issue.rootCause);
     setDetailReproSteps(issue.reproSteps);
+    setDetailDueDate(issue.dueDate ?? '');
+    setDetailDocLinks(issue.docLinks ?? []);
+    setDetailAttachmentIds(issue.attachmentIds ?? []);
     setDetailTitle(issue.title);
     setDetailPriority(issue.priority ?? 'P1');
     setDetailSeverity(issue.severity);
@@ -237,6 +246,9 @@ export function UnifiedIssuesView({
     setSelectedIssue(updated);
     setDetailRootCause(updated.rootCause);
     setDetailReproSteps(updated.reproSteps);
+    setDetailDueDate(updated.dueDate ?? '');
+    setDetailDocLinks(updated.docLinks ?? []);
+    setDetailAttachmentIds(updated.attachmentIds ?? []);
     setDetailTitle(updated.title);
     setDetailPriority(updated.priority ?? 'P1');
     setDetailSeverity(updated.severity);
@@ -271,6 +283,8 @@ export function UnifiedIssuesView({
         productCode: newProductCode.trim(),
         title: newTitle.trim(),
         reproSteps: newReproSteps.trim(),
+        ...(newDueDate ? { dueDate: newDueDate } : {}),
+        ...(newDocLinks.length > 0 ? { docLinks: newDocLinks } : {}),
         ...(newOwner.name && newSource !== 'customer_complaint' && ownerFields(newOwner)),
       });
       setCreateOpen(false);
@@ -278,6 +292,8 @@ export function UnifiedIssuesView({
       setNewOwner({ name: '' });
       setNewProductCode('');
       setNewReproSteps('');
+      setNewDueDate('');
+      setNewDocLinks([]);
       if (initialData) {
         setData((prev) => rebuildIssueListResponse([created, ...(prev?.items ?? [])], prev?.createOptions));
       } else {
@@ -326,6 +342,9 @@ export function UnifiedIssuesView({
         }
       }
       const synced = selectedIssue.sourceSystem === 'meegle';
+      const dueDateChanged = detailDueDate !== (selectedIssue.dueDate ?? '');
+      const docLinksChanged = JSON.stringify(detailDocLinks) !== JSON.stringify(selectedIssue.docLinks ?? []);
+      const attachmentIdsChanged = JSON.stringify(detailAttachmentIds) !== JSON.stringify(selectedIssue.attachmentIds ?? []);
       const updated = await onUpdateIssue(selectedIssue.id, {
         ...(target ? { projectId: target } : !synced || (selectedIssue.writebackEnabled && selectedIssue.externalItemType !== '11') ? {
           rootCause: detailRootCause,
@@ -334,6 +353,9 @@ export function UnifiedIssuesView({
           ...(canEdit(selectedIssue, 'severity') && { severity: detailSeverity }),
         } : {}),
         ...(!target && canEdit(selectedIssue, 'priority') && { priority: detailPriority }),
+        ...(!target && selectedIssue.sourceType !== 'customer_complaint' && dueDateChanged && { dueDate: detailDueDate || null }),
+        ...(!target && selectedIssue.sourceType !== 'customer_complaint' && docLinksChanged && { docLinks: detailDocLinks }),
+        ...(!target && selectedIssue.sourceType !== 'customer_complaint' && attachmentIdsChanged && { attachmentIds: detailAttachmentIds }),
         ...(detailOwner && selectedIssue.sourceType !== 'customer_complaint' && ownerFields(detailOwner)),
         ...(!synced && nextStatus ? { status: nextStatus } : {}),
         ...(forceClose ? { forceClose: true } : {}),
@@ -667,6 +689,8 @@ export function UnifiedIssuesView({
         severity={createSeverity}
         productCode={newProductCode}
         reproSteps={newReproSteps}
+        dueDate={newDueDate}
+        docLinks={newDocLinks}
         owner={newOwner}
         busy={busy}
         errorMsg={drawerError}
@@ -681,6 +705,8 @@ export function UnifiedIssuesView({
         onSeverityChange={setNewSeverity}
         onProductCodeChange={setNewProductCode}
         onReproStepsChange={setNewReproSteps}
+        onDueDateChange={setNewDueDate}
+        onDocLinksChange={setNewDocLinks}
         onOwnerChange={setNewOwner}
         onClose={() => setCreateOpen(false)}
         onSubmit={handleCreate}
@@ -694,10 +720,20 @@ export function UnifiedIssuesView({
         projectName={selectedIssue ? availableProjects.find((p) => p.projectId === selectedIssue.projectId)?.projectName : undefined}
         rootCause={detailRootCause}
         reproSteps={detailReproSteps}
+        dueDate={detailDueDate}
+        docLinks={detailDocLinks}
+        attachmentIds={detailAttachmentIds}
         title={detailTitle} onTitleChange={setDetailTitle}
         priority={detailPriority} onPriorityChange={setDetailPriority}
         severity={detailSeverity}
         ownerChanged={detailOwner !== null}
+        localMetaChanged={Boolean(
+          selectedIssue && (
+            detailDueDate !== (selectedIssue.dueDate ?? '') ||
+            JSON.stringify(detailDocLinks) !== JSON.stringify(selectedIssue.docLinks ?? []) ||
+            JSON.stringify(detailAttachmentIds) !== JSON.stringify(selectedIssue.attachmentIds ?? [])
+          ),
+        )}
         owner={detailOwner ?? { name: selectedIssue?.ownerName ?? '', userId: selectedIssue?.ownerUserId,
           departmentName: selectedIssue?.ownerDepartmentName }}
         busy={busy}
@@ -705,6 +741,9 @@ export function UnifiedIssuesView({
         isVersionConflict={drawerConflict}
         onRootCauseChange={setDetailRootCause}
         onReproStepsChange={setDetailReproSteps}
+        onDueDateChange={setDetailDueDate}
+        onDocLinksChange={setDetailDocLinks}
+        onAttachmentIdsChange={setDetailAttachmentIds}
         onSeverityChange={setDetailSeverity}
         onOwnerChange={setDetailOwner}
         onSave={(nextStatus, target) => void handleSaveDetail(nextStatus, target)}

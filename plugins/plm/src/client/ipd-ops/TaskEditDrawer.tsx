@@ -24,6 +24,7 @@ import {
   type IpdTaskType,
   type IpdTaskUpdateInput,
   type IpdWorkItemLinksResponse,
+  type WorkItemDocLink,
 } from '../../shared/ipd-ops/index';
 import { isUnlinkedProjectId } from '../ui/formatFileSize';
 import { EntityCommentThread } from '../collab-ops/index';
@@ -37,6 +38,8 @@ import {
   SECONDARY_BTN_STYLE,
 } from './sharedStyles';
 import { WorkItemLinksSection } from './WorkItemLinksSection';
+import { WorkItemHistorySection } from './WorkItemHistorySection';
+import { WorkItemResourcesSection } from './WorkItemResourcesSection';
 
 export interface TaskEditDrawerProps {
   task: IpdTaskRecord | null;
@@ -209,6 +212,9 @@ export function TaskEditDrawerBody({
   const [plannedEnd, setPlannedEnd] = useState(task.plannedEnd ?? '');
   const [overdueDismissed, setOverdueDismissed] = useState(false);
   const [externalDeriveTarget, setExternalDeriveTarget] = useState<IpdLinkEntityType | null>(null);
+  const [progressDocLinks, setProgressDocLinks] = useState<WorkItemDocLink[]>([]);
+  const [progressAttachmentIds, setProgressAttachmentIds] = useState<string[]>([]);
+  const [progressExtrasError, setProgressExtrasError] = useState<string | null>(null);
 
   useEffect(() => {
     setTitle(task.title);
@@ -222,6 +228,9 @@ export function TaskEditDrawerBody({
     setAssignee(null);
     setPlannedStart(task.plannedStart ?? '');
     setPlannedEnd(task.plannedEnd ?? '');
+    setProgressDocLinks([]);
+    setProgressAttachmentIds([]);
+    setProgressExtrasError(null);
   }, [task]);
 
   useEffect(() => {
@@ -247,10 +256,23 @@ export function TaskEditDrawerBody({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (readOnly) return;
+    const textPatch = readTaskText(e.currentTarget, task);
+    const hasExtras = progressDocLinks.length > 0 || progressAttachmentIds.length > 0;
+    const currentProgress = String(new FormData(e.currentTarget).get('progress') ?? '').trim();
+    if (hasExtras && !currentProgress) {
+      setProgressExtrasError('请先填写任务进展内容，再随进展提交文档链接或图片附件');
+      return;
+    }
+    setProgressExtrasError(null);
     await onSave(task.id, {
       ...(projectId && projectId !== task.projectId && { projectId }),
       title: title.trim(),
-      ...readTaskText(e.currentTarget, task),
+      ...textPatch,
+      ...(hasExtras && {
+        progress: currentProgress,
+        ...(progressDocLinks.length > 0 && { docLinks: progressDocLinks }),
+        ...(progressAttachmentIds.length > 0 && { attachmentIds: progressAttachmentIds }),
+      }),
       parentTaskId: parentId ? Number(parentId) : null,
       phase: phase.trim() || '开发',
       taskType,
@@ -464,7 +486,7 @@ export function TaskEditDrawerBody({
 
           <FormSection title="执行与排期" columns={2}>
             <TaskRole value={role} onChange={setRole} disabled={readOnly || submitting} />
-            <FormField label="执行人（责任人）">
+            <FormField label="执行人（责任人）" hint="指派或变更后将自动发送飞书通知">
               <ResponsiblePersonPicker
                 label="任务责任人"
                 disabled={readOnly || submitting}
@@ -496,6 +518,30 @@ export function TaskEditDrawerBody({
             <TaskTextFields key={task.id} task={task} />
           </FormSection>
         </fieldset>
+
+        {progressExtrasError ? (
+          <div role="alert" style={{ fontSize: 12.5, color: IPD_OPS_TOKENS.danger }}>
+            {progressExtrasError}
+          </div>
+        ) : null}
+
+        <WorkItemResourcesSection
+          entityType="task"
+          entityId={task.id}
+          title="进展文档链接与图片附件"
+          hint="文档链接与图片附件将随本次任务进展一并留痕"
+          docLinks={progressDocLinks}
+          onDocLinksChange={(next) => {
+            setProgressDocLinks(next);
+            if (progressExtrasError) setProgressExtrasError(null);
+          }}
+          attachmentIds={progressAttachmentIds}
+          onAttachmentIdsChange={(next) => {
+            setProgressAttachmentIds(next);
+            if (progressExtrasError) setProgressExtrasError(null);
+          }}
+          readOnly={readOnly}
+        />
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
           <button
@@ -540,6 +586,13 @@ export function TaskEditDrawerBody({
           onDerived={onDerived}
           onLinksLoaded={onLinksLoaded}
           onNavigatePath={onNavigatePath}
+        />
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <WorkItemHistorySection
+          entityType="task"
+          entityId={task.id}
+          refreshKey={task.lockVersion}
         />
       </div>
       <div style={{ marginTop: 12 }} data-drawer-comments="task">

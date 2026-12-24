@@ -73,7 +73,7 @@ export const headings: Record<Ledger, Record<string, string>> = {
   },
   issues: {
     title: '问题标题', sourceType: '来源分类', severity: '严重等级', status: '状态',
-    projectName: '所属项目', productCode: '产品型号', ownerName: '责任人', linkedEcrNo: '关联变更',
+    projectName: '所属项目', productCode: '产品型号', ownerName: '责任人', dueDate: '截止日期', linkedEcrNo: '关联变更',
   },
   reviews: {
     project: '项目名称', productLine: '产品线', stage: '阶段', node: '评审节点', nodeStatus: '节点状态',
