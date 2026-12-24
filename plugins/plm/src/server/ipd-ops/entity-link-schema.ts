@@ -1,4 +1,4 @@
-import { defineCollection, type CollectionFieldOptions } from '@nocobase/database';
+import type { CollectionFieldOptions, CollectionOptions } from '@nocobase/database';
 
 export const ENTITY_LINKS = 'rd_ipd_entity_links';
 
@@ -10,7 +10,7 @@ function field(name: string, title: string, type = 'string'): CollectionFieldOpt
 const pair = ['source_type', 'source_id', 'target_type', 'target_id', 'relation_type'];
 
 // One row is read from both ends, so the two directions can never disagree.
-export const rdIpdEntityLinksCollection = defineCollection({
+export const rdIpdEntityLinksCollection: CollectionOptions = {
   name: 'rd_ipd_entity_links',
   title: '任务、风险与问题关联',
   createdAt: false,
@@ -25,7 +25,7 @@ export const rdIpdEntityLinksCollection = defineCollection({
     { ...field('relation_type', '关联关系'), defaultValue: 'derived' },
     field('created_by', '创建人标识'), field('created_at', '创建时间', 'date'),
   ],
-});
+};
 
 export const entityLinksDdl = [
   `CREATE TABLE IF NOT EXISTS rd_ipd_entity_links (
