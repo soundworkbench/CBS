@@ -172,7 +172,7 @@ describe('dual-source panel', () => {
     expect(within(dialog).getByRole('columnheader', { name: 'EXT-10UF' })).toBeTruthy();
     expect(within(dialog).getByRole('rowheader', { name: '标称容值' })).toBeTruthy();
     expect(within(dialog).getAllByText('DigiKey · 10+ · USD 0.23').length).toBeGreaterThan(0);
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: '仅看差异项' }));
+    fireEvent.click(within(dialog).getByRole('switch', { name: '仅看差异项' }));
     expect(within(dialog).queryByRole('rowheader', { name: '标称容值' })).toBeNull();
     expect(within(dialog).getByRole('rowheader', { name: '封装' }).closest('tr')?.dataset.different).toBe('true');
     fireEvent.click(dialog);

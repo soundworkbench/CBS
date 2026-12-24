@@ -1,9 +1,7 @@
-import { Checkbox } from '@soundworkbench/workbench-kit/patterns';
-import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
-import React, { useMemo, useState } from 'react';
+import { ComparisonMatrix, type ComparisonMatrixColumn, type ComparisonMatrixRow } from '@soundworkbench/workbench-kit';
+import React, { useMemo } from 'react';
 import { MAX_COMPARED_PARTS, operatingTemperature, partKey, PROVIDER_LABELS, type PublicTierPrice, type SelectablePart } from '../../shared/part-selector';
 import { PartSelectorDialog } from './PartSelectorDialog';
-import { partSelectorColors as c, partStyles as s } from './partSelectorStyles';
 
 export function formatTierPrices(prices: PublicTierPrice[], full = false): string {
   if (!prices.length) return '—';
@@ -21,75 +19,49 @@ export function formatTierPrices(prices: PublicTierPrice[], full = false): strin
 export { operatingTemperature };
 
 export function PartCompareModal({ parts, onClose }: { parts: SelectablePart[]; onClose: () => void }) {
-  const [differencesOnly, setDifferencesOnly] = useState(false);
   const selected = useMemo(() => parts.slice(0, MAX_COMPARED_PARTS), [parts]);
-  const parameters = new Map(selected.flatMap((part) => part.parameters.map(({ key, label }) => [key, label])));
-  const rows: Array<[string, string, string[]]> = [
-    ['source', '来源', selected.map((part) => part.source === 'company' ? `公司库 · ${part.sapCode}` : PROVIDER_LABELS[part.provider])],
-    ['manufacturer', '原厂品牌', selected.map((part) => part.manufacturer)],
-    ['package', '封装', selected.map((part) => part.packageCode)],
-    ['temperature', '工作温区', selected.map(operatingTemperature)],
-    ['lifecycle', '生命周期', selected.map((part) => part.lifecycle)],
-    ['price', '公开目录阶梯价', selected.map((part) => formatTierPrices(part.publicTierPrices, true))],
-    ...[...parameters].map(([key, label]): [string, string, string[]] => [
-      `param:${key}`, label, selected.map((part) => part.parameters.find((param) => param.key === key)?.value ?? ''),
-    ]),
-  ];
-  const visible = rows
-    .filter(([, , values]) => !differencesOnly || new Set(values).size > 1)
-    .map(([key, label, values]) => ({ key, label, values, differs: new Set(values).size > 1 }));
-  type CompareRow = (typeof visible)[number];
-  const columns = useMemo<WorkbenchColumn<CompareRow>[]>(() => [
-    {
-      key: 'parameter',
-      header: '参数',
-      cell: (row) => (
-        <span
-          role="rowheader"
-          className="rd-col-nowrap"
-          style={{ fontWeight: 500 }}
-          ref={(el) => {
-            const tr = el?.closest('tr');
-            if (tr) tr.dataset.different = String(row.differs);
-          }}
-        >
-          {row.label}
-        </span>
-      ),
-    },
-    ...selected.map((part, index): WorkbenchColumn<CompareRow> => ({
-      key: partKey(part),
-      header: part.mpn || (part.source === 'company' ? part.sapCode : part.externalPartNo),
-      cell: (row) => (
-        <div
-          style={{
-            whiteSpace: 'pre-line',
-            background: row.differs ? c.soft : undefined,
-            borderRadius: row.differs ? 4 : undefined,
-            padding: row.differs ? '2px 6px' : undefined,
-          }}
-        >
-          {row.values[index] || '—'}
-        </div>
-      ),
-    })),
-  ], [selected]);
+  const columns = useMemo<ComparisonMatrixColumn[]>(() => selected.map((part) => ({
+    id: partKey(part),
+    label: part.mpn || (part.source === 'company' ? part.sapCode : part.externalPartNo),
+  })), [selected]);
+  const rows = useMemo<ComparisonMatrixRow[]>(() => {
+    const parameters = new Map(selected.flatMap((part) => part.parameters.map(({ key, label }) => [key, label])));
+    const entries: Array<[string, string, (part: SelectablePart) => string]> = [
+      ['source', '来源', (part) => part.source === 'company' ? `公司库 · ${part.sapCode}` : PROVIDER_LABELS[part.provider]],
+      ['manufacturer', '原厂品牌', (part) => part.manufacturer],
+      ['package', '封装', (part) => part.packageCode],
+      ['temperature', '工作温区', operatingTemperature],
+      ['lifecycle', '生命周期', (part) => part.lifecycle],
+      ['price', '公开目录阶梯价', (part) => formatTierPrices(part.publicTierPrices, true)],
+      ...[...parameters].map(([key, label]): [string, string, (part: SelectablePart) => string] => [
+        `param:${key}`,
+        label,
+        (part) => part.parameters.find((param) => param.key === key)?.value ?? '',
+      ]),
+    ];
+    return entries.map(([id, label, read]) => ({
+      id,
+      label,
+      cells: Object.fromEntries(selected.map((part) => {
+        const raw = read(part);
+        const value = raw || null;
+        return [
+          partKey(part),
+          id === 'price' && raw
+            ? { value, display: <span style={{ whiteSpace: 'pre-line' }}>{raw}</span> }
+            : value,
+        ];
+      })),
+    }));
+  }, [selected]);
   return (
     <PartSelectorDialog title="器件对比" wide onClose={onClose}>
-      <label style={s.row}>
-        <Checkbox style={s.checkbox} checked={differencesOnly}
-          onCheckedChange={(next) => setDifferencesOnly(next === true)} />仅看差异项
-      </label>
-      <div style={{ ...s.tableWrap, marginTop: 10 }}>
-        <WorkbenchDataTable<CompareRow>
-          label="器件对比表"
-          rows={visible}
-          columns={columns}
-          rowKey={(row) => row.key}
-          pagination={null}
-          empty="所选器件无可显示的差异"
-        />
-      </div>
+      <ComparisonMatrix
+        title="器件对比表"
+        columns={columns}
+        rows={rows}
+        baselineId={columns[0]?.id}
+      />
     </PartSelectorDialog>
   );
 }

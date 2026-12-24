@@ -2,6 +2,7 @@ import { deferPanel } from '../deferPanel';
 import { previewKind } from '../../shared/drawingPreview';
 import { errorText } from '../api/feedback';
 import { Textarea } from '@soundworkbench/workbench-kit/patterns';
+import { SignoffChecklist, type SignoffChecklistItem, type SignoffStatus } from '@soundworkbench/workbench-kit';
 import { Overlay } from '../ui/Overlay';
 import type { DrawingFileUpload } from './drawingPkgApi.js';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -18,7 +19,6 @@ import {
 } from 'lucide-react';
 import {
   DRAWING_PACKAGE_STATUS_LABELS,
-  SIGNOFF_DECISION_LABELS,
   STAGE_STAMP_LABELS,
   STAGE_STAMP_SHORT_LABELS,
   type DrawingPackageDetailResponse,
@@ -33,7 +33,6 @@ import {
 import {
   BORDER_SUBTLE,
   formatFileSize,
-  SIGNOFF_DOT_COLOR,
   STATUS_DOT_COLOR,
   StatusDot,
 } from './drawingPkgShared.js';
@@ -97,8 +96,15 @@ export function PackageSignoffDrawer({
     const node = detail.craft_tree.find((c) => c.folder_name === selectedFolder);
     return node ? node.files : [];
   }, [detail, selectedFolder]);
-  const approvedCount = useMemo(
-    () => (detail ? detail.signoffs.filter((s) => s.decision === 'approved').length : 0),
+  const signoffItems = useMemo<SignoffChecklistItem[]>(
+    () => (detail?.signoffs ?? []).map((item, index) => ({
+      id: `${item.signer_user_id}-${index}`,
+      label: item.signer_role,
+      owner: item.signer_name,
+      status: (item.decision === 'approved' ? 'passed' : item.decision === 'rejected' ? 'rejected' : 'pending') as SignoffStatus,
+      signedAt: item.signed_at ?? undefined,
+      note: item.comment ?? undefined,
+    })),
     [detail],
   );
   if (!open) return null;
@@ -573,84 +579,13 @@ export function PackageSignoffDrawer({
               )}
             </section>
             {/* Section 2: Signoff Progress Checklist */}
-            <section
-              aria-label="跨部门电子会签进度"
-              style={{
-                border: BORDER_SUBTLE,
-                borderRadius: 10,
-                padding: 14,
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  marginBottom: 10,
-                }}
-              >
-                <span style={{ fontSize: 13, fontWeight: 600 }}>跨部门会签清单</span>
-                <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>
-                  已批准 {approvedCount} / {detail.signoffs.length}
-                </span>
-              </div>
-              {detail.signoffs.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--muted-foreground)', padding: '8px 0' }}>
-                  尚未发起会签，草稿阶段可由负责人提交跨部门会签名单
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {detail.signoffs.map((item, index) => (
-                    <div
-                      key={`${item.signer_user_id}-${index}`}
-                      data-signoff-row={item.signer_user_id}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        border: BORDER_SUBTLE,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 4,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span style={{ fontSize: 13, fontWeight: 500 }}>{item.signer_role}</span>
-                          <span style={{ fontSize: 12, color: 'var(--muted-foreground)' }}>{item.signer_name}</span>
-                        </div>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            fontSize: 12,
-                          }}
-                        >
-                          <StatusDot color={SIGNOFF_DOT_COLOR[item.decision]} />
-                          {SIGNOFF_DECISION_LABELS[item.decision]}
-                        </span>
-                      </div>
-                      {item.comment && (
-                        <div style={{ fontSize: 12, color: 'var(--foreground)' }}>
-                          意见：{item.comment}
-                        </div>
-                      )}
-                      {item.signed_at && (
-                        <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>
-                          会签时间：{item.signed_at}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+            <section aria-label="跨部门电子会签进度" data-signoff-checklist="true">
+              <SignoffChecklist
+                title="跨部门会签清单"
+                description={signoffItems.length === 0 ? '尚未发起会签，草稿阶段可由负责人提交跨部门会签名单' : undefined}
+                items={signoffItems}
+                readOnly
+              />
             </section>
             {/* Section 3: Draft Upload/Submit OR Signoff Decision / Release Controls */}
             {pkg.status === 'draft' && (onAttachFile || onSubmitSignoff) && (
