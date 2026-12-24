@@ -28,29 +28,15 @@ import {
   type IpdTemplate,
   type IpdTemplateCategory,
 } from './ipdClientTypes.js';
+import type { RdSnapshotResponse } from '../../shared/types';
 import { createIpdProject, fetchIpdTemplates } from './ipdEngineApi.js';
-import { ProjectManagerCombobox } from './ProjectManagerCombobox.js';
+import { extractSnapshotMemberNames, ProjectManagerCombobox } from './ProjectManagerCombobox.js';
 import { useNocoBaseIpdAuth } from './useNocoBaseIpdAuth.js';
 import {
-  alertRowStyle,
-  cardSurfaceStyle,
-  fieldControlStyle,
-  fieldGroupStyle,
-  fieldLabelStyle,
-  footerBarStyle,
-  iconCloseButtonStyle,
-  IPD_TOKENS,
-  modalBackdropStyle,
-  modalDialogStyle,
-  mutedPillStyle,
-  panelHeaderStyle,
-  primaryButtonStyle,
-  secondaryButtonStyle,
-  selectableCardStyle,
-  statusDotStyle,
-  subtleCardStyle,
-  twoColGridStyle,
-  useIpdDialogLayer,
+  alertRowStyle, cardSurfaceStyle, fieldControlStyle, fieldGroupStyle, fieldLabelStyle, footerBarStyle,
+  iconCloseButtonStyle, IPD_TOKENS, modalBackdropStyle, modalDialogStyle, mutedPillStyle, panelHeaderStyle,
+  primaryButtonStyle, secondaryButtonStyle, selectableCardStyle, statusDotStyle, subtleCardStyle,
+  twoColGridStyle, useIpdDialogLayer,
 } from './ipdStyles.js';
 
 export interface PlanningProductOption {
@@ -64,6 +50,7 @@ export interface CreateProjectWizardProps {
   templates?: IpdTemplate[];
   planningProducts?: PlanningProductOption[];
   fallbackMembers?: readonly string[];
+  snapshot?: RdSnapshotResponse | null;
   defaultName?: string;
   onClose: () => void;
   onSubmit?: (input: CreateNativeProjectInput) => Promise<CreateNativeProjectResult>;
@@ -110,6 +97,7 @@ export function CreateProjectWizard({
   templates: providedTemplates,
   planningProducts = EMPTY_PLANNING_PRODUCTS,
   fallbackMembers,
+  snapshot,
   defaultName = '',
   onClose,
   onSubmit,
@@ -151,6 +139,7 @@ export function CreateProjectWizard({
 
   useIpdDialogLayer(open, dialogRef, onClose, () => !submittingRef.current, true);
 
+  const resolvedFallbackMembers = useMemo(() => fallbackMembers ?? extractSnapshotMemberNames(snapshot), [fallbackMembers, snapshot]);
   const templates = useMemo(
     () => (providedTemplates?.length ? providedTemplates : loadedTemplates),
     [providedTemplates, loadedTemplates],
@@ -405,7 +394,7 @@ export function CreateProjectWizard({
 
                 <div style={{ ...fieldGroupStyle, gridColumn: 'span 2' }}>
                   <span style={fieldLabelStyle}>项目经理</span>
-                  <ProjectManagerCombobox aria-label="项目经理" data-testid="wizard-select-lpdt" value={lpdtRoleCode} onChange={setLpdtRoleCode} fallbackMembers={fallbackMembers} />
+                  <ProjectManagerCombobox aria-label="项目经理" data-testid="wizard-select-lpdt" value={lpdtRoleCode} onChange={setLpdtRoleCode} fallbackMembers={resolvedFallbackMembers} />
                 </div>
 
                 <label style={fieldGroupStyle}>

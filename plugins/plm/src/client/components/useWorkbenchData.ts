@@ -2,7 +2,6 @@ import type { NavKey } from './Sidebar';
 import { useViewer } from '../viewer';
 import { canceled, errorText } from '../api/feedback';
 import { cachedOverview, refreshPlanning, refreshSnapshot, routeData } from '../api/overviewCache';
-import { isOverlayTop, requestOverlayDismiss } from '../ui/overlayStack';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { APIClientLike } from '@nocobase/client';
 import type {
@@ -202,31 +201,20 @@ export function useWorkbenchData({
   };
 }
 
-const SHEET_CLICK_KEEP_SELECTOR =
-  '#detailSheet, [data-ipd-drawer], [data-ipd-create-project], [data-cmdk-trigger], [data-command-palette], [role="dialog"], .rm-item, .rm-unsched-btn, .rm-m-card, .ipd-matrix td, [data-open-proj], .waist-node, .ptree-prod, .ttree-card, .ttree-plat, [data-plm-bom-row], [data-plm-part-row], [data-plm-ecn-card], [data-plm-ecr-card], [data-plm-new-ecn], [data-plm-drawer-trigger], #btnTopNewEcn, [data-plm-cad-row], [data-plm-vault-row], [data-plm-pkg-row], [data-plm-quality-row], [data-plm-cert-row], [data-plm-req-row], [data-cbb-row], [data-insight-row], [data-insight-new-btn]';
-
 export function useWorkbenchDismissListeners(args: {
   sheetOpen: boolean;
   onEscapeExtra: () => void;
 }): void {
-  const { sheetOpen, onEscapeExtra } = args;
+  const { onEscapeExtra } = args;
   useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      const sheet = document.getElementById('detailSheet');
-      if (!sheet || !sheetOpen || !isOverlayTop(sheet)) return;
-      if ((e.target as HTMLElement | null)?.closest(SHEET_CLICK_KEEP_SELECTOR)) return;
-      requestOverlayDismiss(sheet);
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.defaultPrevented && e.key === 'Escape') {
         onEscapeExtra();
       }
     };
-    document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('click', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [sheetOpen, onEscapeExtra]);
+  }, [onEscapeExtra]);
 }

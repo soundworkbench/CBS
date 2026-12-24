@@ -3,7 +3,7 @@ import { Alert, Skeleton, toast, WorkbenchPageShell } from '@soundworkbench/work
 import type { ProjectsListFilterState } from './ProjectsView';
 import { canceled, errorText } from '../api/feedback';
 import { confirmedViewer, resolveShellRdBasePath, ViewerContext, useShellViewer } from '../viewer';
-import { OverlayHostContext } from '../ui/Overlay';
+import { OverlayHostContext } from '../ui/overlayHost';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAPIClient, useCurrentUserContext } from '@nocobase/client';
 import type { PlanningLine, PlanningProduct, RdProject } from '../../shared/types';
@@ -12,13 +12,11 @@ import type { GrowthHubTab } from '../gtm/GtmHubView';
 import type { ProjectDetailTabAlias } from './projectDetailModel';
 import { injectAllWorkbenchApiClients } from '../api/injectAllApiClients';
 import type { PlanningProductOption } from '../ipd/index';
-import {
-  buildPackages,
-  type ActivityPackage,
-  type TechSelection,
-  type TechSelKind,
-  type WaistKind,
-  type WaistSelection,
+import type {
+  TechSelection,
+  TechSelKind,
+  WaistKind,
+  WaistSelection,
 } from '../lib/ipd';
 import type { PlmDrawerPayload } from '../plm/PlmDetailContent';
 import { injectWorkbenchStyles } from '../styles/injectStyles';
@@ -316,10 +314,6 @@ function RdWorkbenchView({
     () => (snapshot && currentProject ? snapshot.workflows[currentProject.id] : undefined),
     [snapshot, currentProject],
   );
-  const currentFlowPackages = useMemo(
-    () => (currentWorkflow ? buildPackages(currentWorkflow) : { pkgList: [], pkgById: {} as Record<string, ActivityPackage> }),
-    [currentWorkflow],
-  );
   const ipdOpsProjectOptions = useMemo(
     () =>
       (snapshot?.projects ?? []).map((p) => ({
@@ -460,7 +454,7 @@ function RdWorkbenchView({
         snapshot,
         planning,
         currentProject,
-        currentFlowPackages,
+        currentWorkflow,
         onScheduled: capabilities.canFreezeBaseline ? () => { closeSheet(true); void refreshSnapshotOnly(); } : undefined,
         setProjectId,
         setRoleFilter,
@@ -475,7 +469,7 @@ function RdWorkbenchView({
         closeSheet,
         handleNavigateToPlm,
       }),
-    [sheet, snapshot, planning, currentProject, currentFlowPackages, setNav, closeSheet, handleNavigateToPlm, capabilities.canFreezeBaseline, refreshSnapshotOnly],
+    [sheet, snapshot, planning, currentProject, currentWorkflow, setNav, closeSheet, handleNavigateToPlm, capabilities.canFreezeBaseline, refreshSnapshotOnly],
   );
 
   const updateBadge = useCallback((summary: { openP0P1: number }) => {
