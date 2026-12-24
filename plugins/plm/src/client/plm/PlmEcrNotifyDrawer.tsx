@@ -81,7 +81,7 @@ export function PlmEcrNotifyPreviewDrawer({
     <div
       className="w-full max-w-[640px] overflow-x-hidden"
       style={{
-        padding: 24,
+        padding: 16,
         display: 'flex',
         flexDirection: 'column',
         gap: 16,
@@ -98,7 +98,7 @@ export function PlmEcrNotifyPreviewDrawer({
         <>
           <div style={CARD_STYLE} data-plm-notify-governance="true">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-              <strong style={{ fontSize: 14 }}>治理与安全开关提示</strong>
+              <strong style={{ fontSize: 'var(--sw-fs-body, 13px)' }}>治理与安全开关提示</strong>
               <span
                 className={
                   preview.autoNotifyEnabled
@@ -119,7 +119,7 @@ export function PlmEcrNotifyPreviewDrawer({
           </div>
 
           <div style={CARD_STYLE}>
-            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>
+            <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>
               通告部门与接收组映射（零明文手机号/邮箱）
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -156,7 +156,7 @@ export function PlmEcrNotifyPreviewDrawer({
           </div>
 
           <div style={CARD_STYLE} data-plm-feishu-card-preview="true">
-            <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 10 }}>
+            <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)', marginBottom: 10 }}>
               飞书变更通告卡片预览
             </div>
             <div
@@ -173,7 +173,7 @@ export function PlmEcrNotifyPreviewDrawer({
                   borderBottom: '1px solid var(--sw-border)',
                 }}
               >
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{preview.feishuCard.title}</div>
+                <div style={{ fontWeight: 600, fontSize: 'var(--sw-fs-body, 13px)' }}>{preview.feishuCard.title}</div>
                 <div style={{ fontSize: 12, color: 'var(--sw-muted-text)', marginTop: 2 }}>
                   {preview.feishuCard.subtitle}
                 </div>

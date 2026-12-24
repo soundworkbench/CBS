@@ -48,7 +48,7 @@ export * from './search-terms'
 export * from './saved-views-bar'
 export { InlineStatusSelect, type InlineStatusSelectProps } from './inline-quick-edit'
 export {
-  RecordCollectionView, StageKanbanBoard,
+  RecordCard, RecordCollectionView, StageKanbanBoard,
   type RecordCollectionViewProps, type StageKanbanBoardProps,
   type RecordCardProps, type RecordStatusSpec, type RecordStatusValue,
   type RecordField, type RecordMetaStrip, type RecordNextActivity,

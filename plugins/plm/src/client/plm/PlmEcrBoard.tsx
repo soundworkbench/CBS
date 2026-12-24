@@ -1,27 +1,38 @@
-import { EcrCreateButton } from './EcrCreateButton';
-import { Button, FilterBar, StatusPill } from '@soundworkbench/workbench-kit';
-import { useDictionary } from '../admin-config/runtime';
-import { RdSelect } from '../ui/RdSelect';
-import { TabList } from '../ui/TabList';
-import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
-import React, { useLayoutEffect, useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo } from 'react';
+import {
+  Button,
+  CollectionView,
+  StatusPill,
+  type CollectionColumnOption,
+  type CollectionFilterDef,
+  type CollectionSortOption,
+  type CollectionViewPreset,
+} from '@soundworkbench/workbench-kit';
 import type { PlmEcr } from '../../shared/plm/index.js';
-
+import { useDictionary } from '../admin-config/runtime';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
+import { EcrCreateButton } from './EcrCreateButton';
 import { ECR_STATUS_META } from './ecrPresentation';
+
 export * from './PlmNewEcrForm';
 export * from './PlmEcrDetail';
 export { PlmEcrNotifyPreviewDrawer } from './PlmEcrNotifyDrawer.js';
 
-type EcrViewTab = 'apply' | 'approve' | 'notify';
-
-const ECR_VIEW_TABS: Array<{ key: EcrViewTab; label: string }> = [
-  { key: 'apply', label: '变更申请' },
-  { key: 'approve', label: '变更审批' },
-  { key: 'notify', label: '变更通知' },
+const ECR_VIEWS: readonly CollectionViewPreset<PlmEcr>[] = [
+  { id: 'apply', label: '变更申请' },
+  {
+    id: 'approve',
+    label: '变更审批',
+    matches: (e) => e.status === 'in_review' || e.status === 'evaluating',
+  },
+  {
+    id: 'notify',
+    label: '变更通知',
+    matches: (e) => e.status === 'approved_pending_notify' || e.status === 'notified_archived',
+  },
 ];
 
-const ECR_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'ALL', label: '全部状态' },
+const ECR_STATUS_OPTIONS = [
   { value: 'draft', label: '草稿' },
   { value: 'in_review', label: '会签评审中' },
   { value: 'approved_pending_notify', label: '通过待通告' },
@@ -32,23 +43,44 @@ const ECR_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'converted', label: '已转 ECN' },
 ];
 
-const ECR_QUICK_STATUSES: Array<{ value: string; label: string }> = [
-  { value: 'draft', label: '草稿' },
-  { value: 'in_review', label: '会签评审中' },
-  { value: 'approved_pending_notify', label: '通过待通告' },
-  { value: 'notified_archived', label: '已通告归档' },
-];
-
 const CERT_FILTER_OPTIONS = [
-  { value: 'ALL', label: '认证：全部' },
   { value: 'yes', label: '涉及认证变更' },
   { value: 'no', label: '不涉及认证' },
 ];
 
 const NOTIFY_FILTER_OPTIONS = [
-  { value: 'ALL', label: '通知：全部' },
   { value: 'unnotified', label: '待通知' },
   { value: 'notified', label: '已通知' },
+];
+
+const ECR_FILTERS: readonly CollectionFilterDef<PlmEcr>[] = [
+  {
+    key: 'status',
+    label: '评审状态',
+    pinned: true,
+    options: ECR_STATUS_OPTIONS,
+    getValue: (e) => e.status,
+  },
+  {
+    key: 'cert',
+    label: '涉及认证',
+    pinned: true,
+    options: CERT_FILTER_OPTIONS,
+    getValue: (e) => (e.involvesCertification ? 'yes' : 'no'),
+  },
+  {
+    key: 'notify',
+    label: '通知状态',
+    pinned: true,
+    options: NOTIFY_FILTER_OPTIONS,
+    getValue: (e) => e.notifyStatus ?? 'unnotified',
+  },
+];
+
+const ECR_SORT_OPTIONS: readonly CollectionSortOption<PlmEcr>[] = [
+  { key: 'applyDate', label: '申请日期', getValue: (e) => e.applyDate || e.createdAt.slice(0, 10) },
+  { key: 'ecrNo', label: '变更单号', getValue: (e) => e.originalEcrNo ?? e.ecrNo },
+  { key: 'status', label: '状态', getValue: (e) => ECR_STATUS_META[e.status]?.label ?? e.status },
 ];
 
 function getReviewProgress(ecr: PlmEcr): {
@@ -77,6 +109,24 @@ function getReviewProgress(ecr: PlmEcr): {
       ? `待${pending.assigneeName}`
       : '已全签';
   return { approved, total: nodes.length, pct, pendingLabel };
+}
+
+function getEcrSearchText(e: PlmEcr): string {
+  return [
+    e.ecrNo,
+    e.originalEcrNo,
+    e.title,
+    e.productModel,
+    e.projectName,
+    e.reasonType,
+    e.applicant,
+    ...e.targetMaterials,
+    e.convertedEcnNo,
+    e.beforeChangeDesc,
+    e.afterChangePlan,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 // ==================== ECR List Board ====================
@@ -113,417 +163,211 @@ export function PlmEcrBoard({
   }, []);
 
   const scopes = useDictionary('change_scope');
-  const [viewTab, setViewTab] = useState<EcrViewTab>('apply');
-  const [localSearch, setLocalSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [certFilter, setCertFilter] = useState<string>('ALL');
-  const [notifyFilter, setNotifyFilter] = useState<string>('ALL');
-  const [page, setPage] = useState(1);
 
-  const effectiveSearch = onSearchChange ? searchQuery : localSearch;
-  const setEffectiveSearch = (val: string) => {
-    setPage(1);
-    if (onSearchChange) onSearchChange(val);
-    else setLocalSearch(val);
-  };
-
-  const query = effectiveSearch.trim().toLowerCase();
-
-  const tabCounts = useMemo(() => {
-    const approve = ecrs.filter((e) => e.status === 'in_review' || e.status === 'evaluating').length;
-    const notify = ecrs.filter(
-      (e) => e.status === 'approved_pending_notify' || e.status === 'notified_archived',
-    ).length;
-    return { apply: ecrs.length, approve, notify };
-  }, [ecrs]);
-
-  const tabScopedEcrs = useMemo(() => {
-    return ecrs.filter((e) => {
-      if (viewTab === 'approve' && e.status !== 'in_review' && e.status !== 'evaluating') {
-        return false;
-      }
-      if (
-        viewTab === 'notify' &&
-        e.status !== 'approved_pending_notify' &&
-        e.status !== 'notified_archived'
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [ecrs, viewTab]);
-
-  const quickFilters = useMemo(
-    () =>
-      ECR_QUICK_STATUSES.map((opt) => ({
-        id: opt.value,
-        label: opt.label,
-        count: tabScopedEcrs.filter((e) => e.status === opt.value).length,
-        selected: statusFilter === opt.value,
-        onClick: () => {
-          setStatusFilter((prev) => (prev === opt.value ? 'ALL' : opt.value));
-          setPage(1);
+  const columns = useMemo<readonly CollectionColumnOption<PlmEcr>[]>(
+    () => [
+      {
+        key: 'ecrNo',
+        label: '变更单号',
+        primary: true,
+        locked: true,
+        sortKey: 'ecrNo',
+        render: (ecr) => (
+          <span className="inline-flex flex-col items-start gap-1">
+            <span className="plm-code" style={{ fontWeight: 600 }}>
+              {ecr.originalEcrNo ?? ecr.ecrNo}
+            </span>
+            {ecr.isHistoricalImport && <StatusPill tone="quiet">历史导入</StatusPill>}
+          </span>
+        ),
+      },
+      {
+        key: 'summary',
+        label: '变更概要与关联产品',
+        render: (ecr) => (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+            <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {ecr.title}
+              {ecr.changeScope && <small> · {scopes.label(ecr.changeScope)}</small>}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+                fontSize: 12,
+                color: 'var(--sw-muted-text)',
+              }}
+            >
+              {ecr.productModel && <span>型号 {ecr.productModel}</span>}
+              {ecr.targetMaterials.slice(0, 3).map((sap) => (
+                <span key={sap} className="cs-rel-chip plm-code">
+                  {sap}
+                </span>
+              ))}
+              {ecr.targetMaterials.length > 3 && <span>+{ecr.targetMaterials.length - 3}</span>}
+              <span>申请人：{ecr.applicant || '—'}</span>
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'status',
+        label: '状态',
+        sortKey: 'status',
+        render: (ecr) => {
+          const st = ECR_STATUS_META[ecr.status] ?? ECR_STATUS_META.draft;
+          return <StatusPill tone={st.tone}>{st.label}</StatusPill>;
         },
-      })),
-    [tabScopedEcrs, statusFilter],
-  );
-
-  const activeFilterCount =
-    (statusFilter !== 'ALL' ? 1 : 0) +
-    (certFilter !== 'ALL' ? 1 : 0) +
-    (notifyFilter !== 'ALL' ? 1 : 0) +
-    (query ? 1 : 0);
-
-  const filtered = useMemo(() => {
-    return tabScopedEcrs.filter((e) => {
-      if (statusFilter !== 'ALL' && e.status !== statusFilter) return false;
-      if (certFilter === 'yes' && !e.involvesCertification) return false;
-      if (certFilter === 'no' && e.involvesCertification) return false;
-      const nStatus = e.notifyStatus ?? 'unnotified';
-      if (notifyFilter !== 'ALL' && nStatus !== notifyFilter) return false;
-      if (query) {
-        const hay = [
-          e.ecrNo, e.originalEcrNo, e.title, e.productModel, e.projectName, e.reasonType,
-          e.applicant, ...e.targetMaterials, e.convertedEcnNo, e.beforeChangeDesc, e.afterChangePlan,
-        ].join(' ').toLowerCase();
-        if (!hay.includes(query)) return false;
-      }
-      return true;
-    });
-  }, [tabScopedEcrs, statusFilter, certFilter, notifyFilter, query]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const pagedItems = useMemo(
-    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [filtered, safePage],
+      },
+      {
+        key: 'progress',
+        label: '会签进度',
+        render: (ecr) => {
+          const prog = getReviewProgress(ecr);
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 124 }}>
+              <div style={{ fontSize: 12, color: 'var(--sw-text)' }}>
+                {prog.approved}/{prog.total} · {prog.pendingLabel}
+              </div>
+              <div
+                style={{
+                  height: 6,
+                  width: '100%',
+                  borderRadius: 999,
+                  background: 'var(--sw-muted-surface)',
+                  border: '1px solid var(--sw-border)',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${prog.pct}%`,
+                    background: 'var(--sw-accent)',
+                    borderRadius: 999,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        key: 'cert',
+        label: '涉及认证',
+        align: 'center',
+        render: (ecr) =>
+          ecr.involvesCertification ? (
+            <StatusPill tone="danger">涉及认证</StatusPill>
+          ) : (
+            <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>否</span>
+          ),
+      },
+      {
+        key: 'notify',
+        label: '通知状态',
+        align: 'center',
+        render: (ecr) => {
+          const isNotified = (ecr.notifyStatus ?? 'unnotified') === 'notified';
+          return (
+            <StatusPill tone={isNotified ? 'ok' : 'warn'}>
+              {isNotified ? '已通知' : '待通知'}
+            </StatusPill>
+          );
+        },
+      },
+      {
+        key: 'applyDate',
+        label: '申请日期',
+        sortKey: 'applyDate',
+        render: (ecr) => (
+          <span className="rd-col-nowrap" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
+            {ecr.applyDate || ecr.createdAt.slice(0, 10)}
+          </span>
+        ),
+      },
+      {
+        key: 'actions',
+        label: '操作',
+        align: 'right',
+        render: (ecr) => (
+          <div
+            style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', justifyContent: 'flex-end' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Button
+              variant="outline"
+              size="sm"
+              data-plm-drawer-trigger="true"
+              data-plm-ecr-open-detail={ecr.ecrNo}
+              onClick={() => onSelectEcr(ecr)}
+            >
+              {canWrite && ecr.status === 'draft' && !ecr.isHistoricalImport ? '编辑草稿' : '会签详情'}
+            </Button>
+            {onOpenNotifyPreview && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-plm-drawer-trigger="true"
+                data-plm-ecr-open-notify={ecr.ecrNo}
+                onClick={() => onOpenNotifyPreview(ecr)}
+              >
+                通告预览
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [scopes, canWrite, onSelectEcr, onOpenNotifyPreview],
   );
 
   return (
-    <div data-plm-ecr-board="true" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Top 3-tab switcher (<= 5 chars each) + right governance badge & primary CTA */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          flexWrap: 'wrap',
+    <div data-plm-ecr-board="true">
+      <CollectionView<PlmEcr>
+        label="变更申请"
+        items={ecrs}
+        getItemId={(ecr) => ecr.ecrNo}
+        views={ECR_VIEWS}
+        savedViews={[]}
+        searchable
+        searchPlaceholder="搜索变更单号 / 标题 / 产品型号 / 料号…"
+        getSearchText={getEcrSearchText}
+        search={onSearchChange ? searchQuery : undefined}
+        defaultSearch={onSearchChange ? undefined : searchQuery}
+        onSearchChange={onSearchChange}
+        filters={ECR_FILTERS}
+        sortOptions={ECR_SORT_OPTIONS}
+        columns={columns}
+        pageSize={PAGE_SIZE}
+        density="compact"
+        activeId={selectedEcrNo}
+        onActiveIdChange={(id) => {
+          if (!id) return;
+          const found = ecrs.find((e) => e.ecrNo === id);
+          if (found) onSelectEcr(found);
         }}
-      >
-        <TabList className="sw-tabs" data-variant="pill" data-plm-ecr-view-tabs="true" aria-label="设计变更评审视图">
-          {ECR_VIEW_TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              role="tab"
-              aria-selected={viewTab === t.key}
-              data-plm-ecr-view-tab={t.key}
-              data-state={viewTab === t.key ? 'active' : 'inactive'}
-              onClick={() => {
-                setViewTab(t.key);
-                setPage(1);
-              }}
-            >
-              {t.label}
-              {tabCounts[t.key] > 0 && <span className="plm-facet-cnt">{tabCounts[t.key]}</span>}
-            </button>
-          ))}
-        </TabList>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span data-plm-auto-notify-badge="true">
-            <StatusPill tone={autoNotifyEnabled ? 'ok' : 'warn'}>
-              {autoNotifyEnabled ? '自动发信：已开启' : '自动发信：已关闭'}
-            </StatusPill>
-          </span>
-          {onOpenNewEcr && <EcrCreateButton canWrite={canWrite} onOpen={onOpenNewEcr} />}
-        </div>
-      </div>
-
-      {/* Filter Toolbar */}
-      <div
-        className="flex flex-wrap items-center gap-2"
-        style={{
-          padding: '10px 12px',
-          border: '1px solid var(--sw-border)',
-          borderRadius: 10,
-          background: 'var(--sw-surface)',
-        }}
-        data-plm-ecr-toolbar="true"
-      >
-        <FilterBar
-          search={effectiveSearch}
-          onSearchChange={setEffectiveSearch}
-          searchLabel="搜索变更申请"
-          placeholder="搜索变更单号 / 标题 / 产品型号 / 料号…"
-          quickFilters={quickFilters}
-          filters={
-            <>
-              <RdSelect
-                aria-label="筛选评审状态"
-                className="cs-select"
-                style={{ width: 140, flex: '0 0 auto' }}
-                value={statusFilter}
-                onValueChange={(v) => {
-                  setStatusFilter(v);
-                  setPage(1);
-                }}
-                options={ECR_STATUS_OPTIONS}
-              />
-              <RdSelect
-                aria-label="筛选涉及认证"
-                className="cs-select"
-                style={{ width: 140, flex: '0 0 auto' }}
-                value={certFilter}
-                onValueChange={(v) => {
-                  setCertFilter(v);
-                  setPage(1);
-                }}
-                options={CERT_FILTER_OPTIONS}
-              />
-              <RdSelect
-                aria-label="筛选通知状态"
-                className="cs-select"
-                style={{ width: 136, flex: '0 0 auto' }}
-                value={notifyFilter}
-                onValueChange={(v) => {
-                  setNotifyFilter(v);
-                  setPage(1);
-                }}
-                options={NOTIFY_FILTER_OPTIONS}
-              />
-            </>
-          }
-          activeCount={activeFilterCount}
-          onReset={() => {
-            setStatusFilter('ALL');
-            setCertFilter('ALL');
-            setNotifyFilter('ALL');
-            setEffectiveSearch('');
-            setPage(1);
-          }}
-        />
-      </div>
-
-      {loading && ecrs.length === 0 ? (
-        <div className="plm-empty">正在加载设计变更评审单（JL-QA-005 V1.5）…</div>
-      ) : pagedItems.length === 0 ? (
-        <div className="plm-empty">
-          {ecrs.length === 0
-            ? !canWrite ? '暂无设计变更申请' : '暂无设计变更申请，点击右上角「+ 发起变更申请」创建《设计变更评审单 (JL-QA-005 V1.5)》'
-            : '当前筛选条件下暂无变更申请'}
-        </div>
-      ) : (
-        <div
-          role="table"
-          aria-label="设计变更评审单列表"
-          data-plm-ecr-list="true"
-          style={{
-            border: '1px solid var(--sw-border)',
-            borderRadius: 10,
-            background: 'var(--sw-surface)',
-            overflowX: 'auto',
-          }}
-        >
-          <div
-            role="row"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '132px minmax(220px, 1.8fr) 118px 148px 82px 86px 96px 144px',
-              gap: 10,
-              padding: '10px 14px',
-              fontSize: 12,
-              fontWeight: 600,
-              color: 'var(--sw-muted-text)',
-              background: 'var(--sw-muted-surface)',
-              borderBottom: '1px solid var(--sw-border)',
-              minWidth: 1020,
-            }}
-          >
-            <div role="columnheader">变更单号</div>
-            <div role="columnheader">变更概要与关联产品</div>
-            <div role="columnheader">状态</div>
-            <div role="columnheader">会签进度</div>
-            <div role="columnheader">涉及认证</div>
-            <div role="columnheader">通知状态</div>
-            <div role="columnheader">申请日期</div>
-            <div role="columnheader">操作</div>
-          </div>
-
-          <div role="rowgroup">
-            {pagedItems.map((ecr, idx) => {
-              const isSelected = selectedEcrNo === ecr.ecrNo;
-              const st = ECR_STATUS_META[ecr.status] ?? ECR_STATUS_META.draft;
-              const prog = getReviewProgress(ecr);
-              const isNotified = (ecr.notifyStatus ?? 'unnotified') === 'notified';
-              return (
-                <div
-                  key={ecr.ecrNo}
-                  role="row"
-                  className="is-click"
-                  data-plm-ecr-card={ecr.ecrNo}
-                  onClick={() => onSelectEcr(ecr)}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '132px minmax(220px, 1.8fr) 118px 148px 82px 86px 96px 144px',
-                    gap: 10,
-                    padding: '12px 14px',
-                    alignItems: 'center',
-                    fontSize: 13,
-                    minWidth: 1020,
-                    cursor: 'pointer',
-                    borderBottom: idx < pagedItems.length - 1 ? '1px solid var(--sw-border)' : 'none',
-                    background: isSelected ? 'var(--sw-muted-surface)' : 'transparent',
-                  }}
-                >
-                  <div role="cell" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="plm-code" style={{ fontWeight: 600 }}>
-                      {ecr.originalEcrNo ?? ecr.ecrNo}
-                    </span>
-                    {ecr.isHistoricalImport && (
-                      <StatusPill tone="quiet">历史导入</StatusPill>
-                    )}
-                  </div>
-
-                  <div role="cell" style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
-                    <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {ecr.title}
-                      {ecr.changeScope && <small> · {scopes.label(ecr.changeScope)}</small>}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12, color: 'var(--sw-muted-text)' }}>
-                      {ecr.productModel && <span>型号 {ecr.productModel}</span>}
-                      {ecr.targetMaterials.slice(0, 3).map((sap) => (
-                        <span key={sap} className="cs-rel-chip plm-code">
-                          {sap}
-                        </span>
-                      ))}
-                      {ecr.targetMaterials.length > 3 && (
-                        <span>+{ecr.targetMaterials.length - 3}</span>
-                      )}
-                      <span>申请人：{ecr.applicant || '—'}</span>
-                    </div>
-                  </div>
-
-                  <div role="cell">
-                    <StatusPill tone={st.tone}>
-                      {st.label}
-                    </StatusPill>
-                  </div>
-
-                  <div role="cell" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <div style={{ fontSize: 12, color: 'var(--sw-text)' }}>
-                      {prog.approved}/{prog.total} · {prog.pendingLabel}
-                    </div>
-                    <div
-                      style={{
-                        height: 6,
-                        width: '100%',
-                        borderRadius: 999,
-                        background: 'var(--sw-muted-surface)',
-                        border: '1px solid var(--sw-border)',
-                        overflow: 'hidden',
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: '100%',
-                          width: `${prog.pct}%`,
-                          background: 'var(--sw-accent)',
-                          borderRadius: 999,
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div role="cell">
-                    {ecr.involvesCertification ? (
-                      <StatusPill tone="danger">涉及认证</StatusPill>
-                    ) : (
-                      <span style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>否</span>
-                    )}
-                  </div>
-
-                  <div role="cell">
-                    <StatusPill tone={isNotified ? 'ok' : 'warn'}>
-                      {isNotified ? '已通知' : '待通知'}
-                    </StatusPill>
-                  </div>
-
-                  <div role="cell" style={{ fontSize: 12, color: 'var(--sw-muted-text)' }}>
-                    {ecr.applyDate || ecr.createdAt.slice(0, 10)}
-                  </div>
-
-                  <div
-                    role="cell"
-                    style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-plm-drawer-trigger="true"
-                      data-plm-ecr-open-detail={ecr.ecrNo}
-                      onClick={() => onSelectEcr(ecr)}
-                    >
-                      {canWrite && ecr.status === 'draft' && !ecr.isHistoricalImport ? '编辑草稿' : '会签详情'}
-                    </Button>
-                    {onOpenNotifyPreview && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        data-plm-drawer-trigger="true"
-                        data-plm-ecr-open-notify={ecr.ecrNo}
-                        onClick={() => onOpenNotifyPreview(ecr)}
-                      >
-                        通告预览
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Pagination & Total Count */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: 12,
-          color: 'var(--sw-muted-text)',
-          padding: '4px 2px',
-        }}
-        data-plm-ecr-pagination="true"
-      >
-        <span>
-          共 <strong>{filtered.length}</strong> 条变更申请（总计 {ecrs.length} 条）
-        </span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={safePage <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            上一页
-          </Button>
-          <span>
-            第 {safePage} / {totalPages} 页
-          </span>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={safePage >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-          >
-            下一页
-          </Button>
-        </div>
-      </div>
+        loading={loading && ecrs.length === 0}
+        loadingMessage="正在加载设计变更评审单（JL-QA-005 V1.5）…"
+        emptyTitle="暂无设计变更申请"
+        emptyDescription={
+          canWrite
+            ? '点击右上角「+ 发起变更申请」创建《设计变更评审单 (JL-QA-005 V1.5)》'
+            : undefined
+        }
+        actions={
+          <>
+            <span data-plm-auto-notify-badge="true">
+              <StatusPill tone={autoNotifyEnabled ? 'ok' : 'warn'}>
+                {autoNotifyEnabled ? '自动发信：已开启' : '自动发信：已关闭'}
+              </StatusPill>
+            </span>
+            {onOpenNewEcr && <EcrCreateButton canWrite={canWrite} onOpen={onOpenNewEcr} />}
+          </>
+        }
+      />
     </div>
   );
 }
