@@ -1739,3 +1739,29 @@
     .sw-cv-context { opacity: 0; translate: 0 -4px; }
   }
 }
+
+/* CollectionGridAdapter (AG Grid v37) alignment & active row */
+.sw-cv-grid {
+  width: 100%;
+  min-width: 0;
+}
+.sw-cv-grid .sw-grid-align-right,
+.sw-grid-align-right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sw-grid-align-right .ag-header-cell-label,
+.sw-grid-align-right .ag-cell-wrapper {
+  justify-content: flex-end;
+}
+.sw-cv-grid .sw-grid-align-center,
+.sw-grid-align-center {
+  text-align: center;
+}
+.sw-grid-align-center .ag-header-cell-label,
+.sw-grid-align-center .ag-cell-wrapper {
+  justify-content: center;
+}
+.sw-grid-row-active {
+  background-color: var(--sw-accent-soft, color-mix(in srgb, var(--sw-accent) 10%, transparent));
+}
