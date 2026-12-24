@@ -540,8 +540,8 @@ export function PlmPartsCatalogView({
           <span
             style={{
               display: 'block',
-              minWidth: 180,
-              maxWidth: 320,
+              minWidth: 136,
+              maxWidth: 210,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -561,8 +561,8 @@ export function PlmPartsCatalogView({
             <span
               style={{
                 display: 'block',
-                minWidth: 160,
-                maxWidth: 280,
+                minWidth: 88,
+                maxWidth: 148,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -586,7 +586,19 @@ export function PlmPartsCatalogView({
             typeLabels?.[row.product_type?.toUpperCase() ?? ''],
           );
           return meta ? (
-            <span style={{ whiteSpace: 'nowrap' }}>{meta.label}</span>
+            <span
+              style={{
+                display: 'inline-block',
+                maxWidth: 112,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                verticalAlign: 'bottom',
+              }}
+              title={meta.label}
+            >
+              {meta.label}
+            </span>
           ) : (
             <span style={{ color: 'var(--muted-foreground)' }}>—</span>
           );
