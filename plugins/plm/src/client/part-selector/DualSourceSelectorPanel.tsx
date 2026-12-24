@@ -272,23 +272,10 @@ export function DualSourceSelectorPanel({
     </>;
   }
 
-  function packageAndTemp(part: SelectablePart) {
-    const temp = operatingTemperature(part);
-    return <>
-      {part.packageCode ? (
-        <span style={{ whiteSpace: 'nowrap' }}>{part.packageCode}</span>
-      ) : (
-        <span style={s.muted}>—</span>
-      )}
-      {temp && <div style={{ ...s.muted, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{temp}</div>}
-    </>;
-  }
-
   const selectedExternalKey = previewExternal ? partKey(previewExternal) : null;
   const cellCtxRef = useRef({
     check,
     details,
-    packageAndTemp,
     openCompanyDetail,
     onSelectCompanyPart,
     canImport: Boolean(externalResult?.canImport),
@@ -297,7 +284,6 @@ export function DualSourceSelectorPanel({
   cellCtxRef.current = {
     check,
     details,
-    packageAndTemp,
     openCompanyDetail,
     onSelectCompanyPart,
     canImport: Boolean(externalResult?.canImport),
@@ -355,8 +341,24 @@ export function DualSourceSelectorPanel({
     },
     {
       key: 'package',
-      header: '封装 / 温区',
-      cell: (part) => cellCtxRef.current.packageAndTemp(part),
+      header: '封装',
+      cell: (part) => (part.packageCode ? (
+        <span style={{ whiteSpace: 'nowrap' }}>{part.packageCode}</span>
+      ) : (
+        <span style={s.muted}>—</span>
+      )),
+    },
+    {
+      key: 'temperature',
+      header: '温区',
+      cell: (part) => {
+        const temp = operatingTemperature(part);
+        return temp ? (
+          <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{temp}</span>
+        ) : (
+          <span style={s.muted}>—</span>
+        );
+      },
     },
     {
       key: 'lifecycle',
@@ -365,13 +367,14 @@ export function DualSourceSelectorPanel({
     },
     {
       key: 'preferred',
-      header: '优选 / 整机引用',
-      cell: (part) => (
-        <>
-          {part.preferredGrade || <span style={s.muted}>—</span>}
-          <div style={{ ...s.muted, fontVariantNumeric: 'tabular-nums' }}>{part.reuseCount} 台整机</div>
-        </>
-      ),
+      header: '优选等级',
+      cell: (part) => part.preferredGrade || <span style={s.muted}>—</span>,
+    },
+    {
+      key: 'reuseCount',
+      header: '整机引用',
+      align: 'right',
+      cell: (part) => <span style={numericCell}>{part.reuseCount} 台整机</span>,
     },
   ], []);
 
@@ -423,13 +426,29 @@ export function DualSourceSelectorPanel({
     },
     {
       key: 'details',
-      header: '品牌 / MPN 与关键参数',
+      header: '型号与关键参数',
       cell: (part) => cellCtxRef.current.details(part),
     },
     {
       key: 'package',
-      header: '封装 / 温区',
-      cell: (part) => cellCtxRef.current.packageAndTemp(part),
+      header: '封装',
+      cell: (part) => (part.packageCode ? (
+        <span style={{ whiteSpace: 'nowrap' }}>{part.packageCode}</span>
+      ) : (
+        <span style={s.muted}>—</span>
+      )),
+    },
+    {
+      key: 'temperature',
+      header: '温区',
+      cell: (part) => {
+        const temp = operatingTemperature(part);
+        return temp ? (
+          <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{temp}</span>
+        ) : (
+          <span style={s.muted}>—</span>
+        );
+      },
     },
     {
       key: 'lifecycle',
@@ -438,14 +457,18 @@ export function DualSourceSelectorPanel({
     },
     {
       key: 'stock',
-      header: '现货 / 交期',
+      header: '现货',
       align: 'right',
-      cell: (part) => (
-        <div style={numericCell}>
-          {part.stockQty ?? '—'}
-          <div style={s.muted}>{part.leadTime}</div>
-        </div>
-      ),
+      cell: (part) => <span style={numericCell}>{part.stockQty ?? '—'}</span>,
+    },
+    {
+      key: 'leadTime',
+      header: '交期',
+      cell: (part) => (part.leadTime ? (
+        <span style={{ whiteSpace: 'nowrap' }}>{part.leadTime}</span>
+      ) : (
+        <span style={s.muted}>—</span>
+      )),
     },
     {
       key: 'price',
