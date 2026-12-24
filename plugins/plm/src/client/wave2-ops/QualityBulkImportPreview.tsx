@@ -1,3 +1,4 @@
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import React from 'react';
 import type {
   BulkAvlImportResponse,
@@ -101,20 +102,122 @@ function MetricCard({
   );
 }
 
-const TH_CELL: React.CSSProperties = {
-  padding: '8px 10px',
-  textAlign: 'left',
-  borderBottom: WAVE2_BORDER_1PX,
-  color: WAVE2_TOKENS.textSecondary,
-  fontWeight: 600,
-  whiteSpace: 'nowrap',
-};
+type CertImportRow = BulkCertImportResponse['rows'][number];
+type AvlImportRow = BulkAvlImportResponse['rows'][number];
 
-const TD_CELL: React.CSSProperties = {
-  padding: '8px 10px',
-  borderBottom: WAVE2_BORDER_1PX,
-  verticalAlign: 'top',
-};
+const CERT_PREVIEW_COLUMNS: readonly WorkbenchColumn<CertImportRow>[] = [
+  {
+    key: 'rowIndex',
+    header: '行号',
+    cell: (r) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>#{r.rowIndex}</span>,
+  },
+  {
+    key: 'certNo',
+    header: '证书编号',
+    cell: (r) => <span style={{ fontWeight: 500 }}>{r.certNo || '—'}</span>,
+  },
+  {
+    key: 'certType',
+    header: '类型',
+    cell: (r) => <span style={{ color: WAVE2_TOKENS.textSecondary }}>{r.certType || '—'}</span>,
+  },
+  {
+    key: 'material',
+    header: '关联料号与到期状态',
+    cell: (r) => (
+      <div>
+        <div>
+          {r.material || '—'}
+          {r.productName ? ` · ${r.productName}` : ''}
+        </div>
+        {r.expiryStatus ? (
+          <div style={{ color: WAVE2_TOKENS.textSecondary }}>
+            {r.expiryStatus === 'expired'
+              ? `已过期 ${Math.abs(r.daysRemaining ?? 0)} 天`
+              : r.expiryStatus === 'expiring_soon'
+                ? `90 天临期预警（剩余 ${r.daysRemaining ?? 0} 天）`
+                : `有效（剩余 ${r.daysRemaining ?? 0} 天）`}
+          </div>
+        ) : null}
+      </div>
+    ),
+  },
+  {
+    key: 'action',
+    header: '预检结果',
+    cell: (r) => {
+      const meta = ACTION_BADGE_META[r.action];
+      return <StatusChip label={meta.label} dotColor={meta.dot} />;
+    },
+  },
+  {
+    key: 'errors',
+    header: '说明',
+    cell: (r) => (
+      <span
+        style={{
+          color: r.errors.length > 0 ? WAVE2_TOKENS.danger : WAVE2_TOKENS.textSecondary,
+        }}
+      >
+        {r.errors.length > 0 ? r.errors.join('；') : '通过'}
+      </span>
+    ),
+  },
+];
+
+const AVL_PREVIEW_COLUMNS: readonly WorkbenchColumn<AvlImportRow>[] = [
+  {
+    key: 'rowIndex',
+    header: '行号',
+    cell: (r) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>#{r.rowIndex}</span>,
+  },
+  {
+    key: 'sapCode',
+    header: 'SAP 料号',
+    cell: (r) => <span style={{ fontWeight: 500 }}>{r.sapCode || '—'}</span>,
+  },
+  {
+    key: 'vendor',
+    header: '供应商',
+    cell: (r) => <span style={{ color: WAVE2_TOKENS.textSecondary }}>{r.vendor || '—'}</span>,
+  },
+  {
+    key: 'role',
+    header: '等级',
+    cell: (r) => <span>{r.role ? `${r.role}供` : '—'}</span>,
+  },
+  {
+    key: 'mpn',
+    header: 'MPN',
+    cell: (r) => <span>{r.mpn || '无 MPN'}</span>,
+  },
+  {
+    key: 'status',
+    header: '状态',
+    cell: (r) => <span>{r.status || '—'}</span>,
+  },
+  {
+    key: 'action',
+    header: '预检结果',
+    cell: (r) => {
+      const meta = ACTION_BADGE_META[r.action];
+      return <StatusChip label={meta.label} dotColor={meta.dot} />;
+    },
+  },
+  {
+    key: 'errors',
+    header: '说明',
+    cell: (r) => (
+      <span
+        style={{
+          color: r.errors.length > 0 ? WAVE2_TOKENS.danger : WAVE2_TOKENS.textSecondary,
+        }}
+      >
+        {r.errors.length > 0 ? r.errors.join('；') : '通过'}
+      </span>
+    ),
+  },
+];
 
 export function QualityBulkImportPreview({
   preview,
@@ -174,6 +277,7 @@ export function QualityBulkImportPreview({
       </div>
 
       <div
+        data-testid="bulk-import-preview-table"
         style={{
           border: WAVE2_BORDER_1PX,
           borderRadius: 8,
@@ -181,103 +285,27 @@ export function QualityBulkImportPreview({
           maxHeight: 300,
         }}
       >
-        <table
-          data-testid="bulk-import-preview-table"
-          style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}
-        >
-          <thead>
-            <tr style={{ background: WAVE2_TOKENS.surfaceMuted }}>
-              <th style={TH_CELL}>行号</th>
-              <th style={TH_CELL}>
-                {preview.kind === 'compliance_certs' ? '证书编号 / 类型' : 'SAP 料号 / 供应商'}
-              </th>
-              <th style={TH_CELL}>
-                {preview.kind === 'compliance_certs' ? '关联料号与到期状态' : '等级 / MPN / 状态'}
-              </th>
-              <th style={TH_CELL}>预检结果</th>
-              <th style={TH_CELL}>说明</th>
-            </tr>
-          </thead>
-          <tbody>
-            {preview.kind === 'compliance_certs'
-              ? preview.rows.map((r) => {
-                  const meta = ACTION_BADGE_META[r.action];
-                  return (
-                    <tr key={r.rowIndex}>
-                      <td style={{ ...TD_CELL, fontVariantNumeric: 'tabular-nums' }}>
-                        #{r.rowIndex}
-                      </td>
-                      <td style={TD_CELL}>
-                        <div style={{ fontWeight: 500 }}>{r.certNo || '—'}</div>
-                        <div style={{ color: WAVE2_TOKENS.textSecondary }}>
-                          {r.certType || '—'}
-                        </div>
-                      </td>
-                      <td style={TD_CELL}>
-                        <div>
-                          {r.material || '—'}
-                          {r.productName ? ` · ${r.productName}` : ''}
-                        </div>
-                        {r.expiryStatus ? (
-                          <div style={{ color: WAVE2_TOKENS.textSecondary }}>
-                            {r.expiryStatus === 'expired'
-                              ? `已过期 ${Math.abs(r.daysRemaining ?? 0)} 天`
-                              : r.expiryStatus === 'expiring_soon'
-                                ? `90 天临期预警（剩余 ${r.daysRemaining ?? 0} 天）`
-                                : `有效（剩余 ${r.daysRemaining ?? 0} 天）`}
-                          </div>
-                        ) : null}
-                      </td>
-                      <td style={TD_CELL}>
-                        <StatusChip label={meta.label} dotColor={meta.dot} />
-                      </td>
-                      <td
-                        style={{
-                          ...TD_CELL,
-                          color:
-                            r.errors.length > 0
-                              ? WAVE2_TOKENS.danger
-                              : WAVE2_TOKENS.textSecondary,
-                        }}
-                      >
-                        {r.errors.length > 0 ? r.errors.join('；') : '通过'}
-                      </td>
-                    </tr>
-                  );
-                })
-              : preview.rows.map((r) => {
-                  const meta = ACTION_BADGE_META[r.action];
-                  return (
-                    <tr key={r.rowIndex}>
-                      <td style={{ ...TD_CELL, fontVariantNumeric: 'tabular-nums' }}>
-                        #{r.rowIndex}
-                      </td>
-                      <td style={TD_CELL}>
-                        <div style={{ fontWeight: 500 }}>{r.sapCode || '—'}</div>
-                        <div style={{ color: WAVE2_TOKENS.textSecondary }}>{r.vendor || '—'}</div>
-                      </td>
-                      <td style={TD_CELL}>
-                        {r.role ? `${r.role}供` : '—'} · {r.mpn || '无 MPN'} · {r.status || '—'}
-                      </td>
-                      <td style={TD_CELL}>
-                        <StatusChip label={meta.label} dotColor={meta.dot} />
-                      </td>
-                      <td
-                        style={{
-                          ...TD_CELL,
-                          color:
-                            r.errors.length > 0
-                              ? WAVE2_TOKENS.danger
-                              : WAVE2_TOKENS.textSecondary,
-                        }}
-                      >
-                        {r.errors.length > 0 ? r.errors.join('；') : '通过'}
-                      </td>
-                    </tr>
-                  );
-                })}
-          </tbody>
-        </table>
+        {preview.kind === 'compliance_certs' ? (
+          <WorkbenchDataTable<CertImportRow>
+            label="合规证书批量导入预检结果"
+            rows={preview.rows}
+            rowKey={(r) => r.rowIndex}
+            columns={CERT_PREVIEW_COLUMNS}
+            pagination={null}
+            stickyHeader
+            empty="暂无导入预检行"
+          />
+        ) : (
+          <WorkbenchDataTable<AvlImportRow>
+            label="AVL 批量导入预检结果"
+            rows={preview.rows}
+            rowKey={(r) => r.rowIndex}
+            columns={AVL_PREVIEW_COLUMNS}
+            pagination={null}
+            stickyHeader
+            empty="暂无导入预检行"
+          />
+        )}
       </div>
     </>
   );
