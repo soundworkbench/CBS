@@ -205,7 +205,9 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
       );
     });
 
-    expect(container.querySelectorAll('input[data-drawing-pkg-search="true"]')).toHaveLength(1);
+    expect(container.querySelector('[data-slot="collection-view"]')).not.toBeNull();
+    expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[role="radiogroup"][aria-label="视图切换"] [role="radio"]')).toHaveLength(2);
     expect(container.textContent).toContain('草稿');
     expect(container.textContent).toContain('会签中');
     expect(container.textContent).toContain('已签发');
@@ -220,8 +222,8 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
     }
 
     // Fast A -> B click; B resolves first, then stale A resolves later -> drawer must keep B!
-    const rowA = container.querySelector<HTMLTableRowElement>('tr[data-drawing-pkg-row="DP-LAB4380-V0.3"]')!;
-    const rowB = container.querySelector<HTMLTableRowElement>('tr[data-drawing-pkg-row="DP-LAB1692-V1.0"]')!;
+    const rowA = container.querySelector<HTMLButtonElement>('button[data-record-id="DP-LAB4380-V0.3"]')!;
+    const rowB = container.querySelector<HTMLButtonElement>('button[data-record-id="DP-LAB1692-V1.0"]')!;
 
     await act(async () => {
       rowA.click();
@@ -325,7 +327,7 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
       root.render(<DrawingPackagesView apiConfig={{ fetcher: failingFetch as any }} />);
     });
 
-    const errEl = container.querySelector('[data-drawing-pkg-list-error="true"]');
+    const errEl = container.querySelector('[role="alert"]');
     expect(errEl).not.toBeNull();
     expect(errEl?.textContent).toContain('后端服务暂不可用');
     assertZeroColoredLeftBorderBars(container);
@@ -361,7 +363,8 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
     await act(async () => {
       root.render(<DrawingPackagesView apiConfig={{ fetcher }} />);
     });
-    const next = container.querySelectorAll<HTMLButtonElement>('[data-drawing-pkg-pagination] button')[1];
+    const nav = container.querySelector('nav[aria-label="受控图纸包分页"]')!;
+    const next = Array.from(nav.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent?.trim() === '下一页')!;
     expect(container.textContent).toContain('共 51 条');
     expect(container.querySelector('[data-product-filter="LAB4380"]')?.textContent).toContain('50');
     await act(async () => { next.click(); });
@@ -427,9 +430,15 @@ describe('PLM Drawing Packages Client UI (soundworkbench 2.0 + P2-14/15/16 Harde
     // Zero bare <select> elements
     expect(container.querySelectorAll('select').length).toBe(0);
 
-    // Discipline & purpose RdSelect triggers exist
-    expect(container.querySelector('[data-drawing-pkg-discipline-filter="true"]')).not.toBeNull();
-    expect(container.querySelector('[data-drawing-pkg-purpose-filter="true"]')).not.toBeNull();
+    // CollectionView standard discipline & purpose pinned filters + ModeSwitch exist
+    expect(container.querySelector('[data-filter="discipline"]')).not.toBeNull();
+    expect(container.querySelector('[data-filter="purpose"]')).not.toBeNull();
+    const cardsRadio = container.querySelector<HTMLButtonElement>('[role="radio"][aria-label="卡片视图"]');
+    expect(cardsRadio).not.toBeNull();
+    await act(async () => {
+      cardsRadio?.click();
+    });
+    expect(container.querySelector('.sw-rc-grid')).not.toBeNull();
 
     // Open create modal and verify template selector exists with zero bare <select>
     const newBtn = container.querySelector<HTMLButtonElement>('[data-drawing-pkg-new-btn="true"]');

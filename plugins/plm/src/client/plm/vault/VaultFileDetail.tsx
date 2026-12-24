@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Maximize2 } from 'lucide-react';
+import { Button } from '@soundworkbench/workbench-kit/patterns';
 import type { PlmVaultFile } from '../../../shared/plm/vault';
 import { parseVaultFileNote, vaultLevelLabel } from '../../../shared/plm/vault';
 import { isTerminalEncryptedHeader, isTerminalEncryptedJsonPayload } from '../../../shared/drawingPreview';
@@ -111,10 +111,15 @@ export function VaultFileDetail({ file, table, close, isolated, onEncrypted }: {
   }, [file.fileId, onEncrypted]);
   const previewBlock = getVaultPreviewBlockReason(file, pkg);
   const canFullPreview = !previewBlock;
-  return <VaultSheet title={file.fileName} wide={full || compare} onClose={close}
-    tools={compare ? <button className="cs-btn" onClick={() => setCompare(false)}>返回详情</button> :
-      canFullPreview ? <button type="button" className="cs-btn" style={{ border: 0, background: 'transparent' }}
-        onClick={() => setFull(!full)}><Maximize2 size={14} />{full ? '返回详情' : '完整看图'}</button> : undefined}>
+  return <VaultSheet
+    title={file.fileName}
+    code={file.sapCode || file.docMasterId}
+    status={renderVaultLifecycleBadge(file.lifecycle)}
+    wide={full || compare}
+    onClose={close}
+    onOpenFullDetail={!compare && canFullPreview ? () => setFull(!full) : undefined}
+    fullDetailLabel={full ? '返回详情' : '完整看图'}
+    tools={compare ? <Button size="sm" variant="ghost" onClick={() => setCompare(false)}>返回详情</Button> : undefined}>
     {compare && base ? <>
       <RdSelect aria-label="历史版本" value={base.id} onValueChange={v => setBaseId(Number(v))}
         options={others.map(f => ({ value: f.id, label: f.version }))} />

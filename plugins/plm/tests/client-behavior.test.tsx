@@ -1031,7 +1031,7 @@ describe('2. PlmView sidebar-driven 6-module switching, zero duplicate search & 
       }
       if (tabKey === 'cad') {
         await expectTabLabels('[data-plm-panel="cad"] .plm-catalog .plm-seg-inline button', ['产品树', '图纸包']);
-        expect(container.querySelectorAll('[data-plm-panel="cad"] button[aria-pressed][title="网格"], [data-plm-panel="cad"] button[aria-pressed][title="列表"]')).toHaveLength(2);
+        expect(container.querySelectorAll('[data-plm-panel="cad"] [role="radiogroup"][aria-label="视图切换"] [role="radio"]')).toHaveLength(2);
         expect(container.querySelectorAll('[data-plm-vault-subtab] [role="tab"]')).toHaveLength(3);
       }
       // Every PLM view has AT MOST 1 main search input (excluding shared CategoryTreeSidebar's own tree filter)
@@ -2970,34 +2970,38 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
         root.render(<VaultPaginationHarness />);
       });
 
-      // 1. Synthetic 4,920 count in tab badge, top-right meta, and bottom pagination bar
+      const getPagerButtons = () => {
+        const nav = container.querySelector('nav[aria-label="受控电子仓分页"]');
+        const buttons = nav ? Array.from(nav.querySelectorAll<HTMLButtonElement>('button')) : [];
+        return {
+          nav,
+          prev: buttons.find((b) => b.textContent?.trim() === '上一页'),
+          next: buttons.find((b) => b.textContent?.trim() === '下一页'),
+          current: nav?.querySelector('[aria-current="page"]')?.textContent?.trim(),
+        };
+      };
+
+      // 1. Synthetic count in tab badge, CollectionView count, and standard pagination bar
       expect(container.querySelector('[data-plm-vault-tab-count]')?.textContent).toBe(sample.countText);
-      expect(container.querySelector('[data-plm-vault-total-count]')?.textContent).toContain(sample.countText);
-      expect(container.querySelector('[data-plm-vault-page-info]')?.textContent).toContain(sample.pageOne);
-      expect(container.querySelector('[data-plm-vault-pagination]')?.textContent).toContain('每页 50 条');
-      expect(
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-prev]')!.disabled,
-      ).toBe(true);
-      expect(
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-next]')!.disabled,
-      ).toBe(false);
+      expect(container.querySelector('.sw-cv-count')?.textContent).toContain(String(sample.fileCount));
+      expect(getPagerButtons().current).toBe('1');
+      expect(getPagerButtons().prev!.disabled).toBe(true);
+      expect(getPagerButtons().next!.disabled).toBe(false);
 
       // 2. Click "下一页" -> requests page=2&pageSize=50 and renders page 2
       await act(async () => {
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-next]')!.click();
+        getPagerButtons().next!.click();
       });
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
       });
       expect(requestedUrls.some((u) => u.includes('plmVaultFiles') && u.includes('page=2') && u.includes('pageSize=50'))).toBe(true);
-      expect(container.querySelector('[data-plm-vault-page-info]')?.textContent).toContain(sample.pageTwo);
+      expect(getPagerButtons().current).toBe('2');
       expect(container.textContent).toContain('受控图纸_0051.pdf');
 
-      // 3. Changing category filter via solid-1px SingleFacet ("文件类别") resets to page=1 and updates filtered count while preserving 4,920 tab badge
-      const catTrigger = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
-        (btn) => btn.textContent?.includes('文件类别'),
-      )!;
+      // 3. Changing category filter via CollectionView pinned filter ("文件类别") resets to page=1 and updates filtered count while preserving tab badge
+      const catTrigger = container.querySelector<HTMLButtonElement>('[data-filter="fileCategory"]')!;
       expect(catTrigger).toBeTruthy();
       await act(async () => {
         catTrigger.click();
@@ -3018,13 +3022,12 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
           (u) => u.includes('fileCategory=pdf_2d') && u.includes('page=1') && u.includes('pageSize=50'),
         ),
       ).toBe(true);
-      expect(container.querySelector('[data-plm-vault-total-count]')?.textContent).toContain('12');
+      expect(container.querySelector('.sw-cv-count')?.textContent).toContain('12');
       expect(container.querySelector('[data-plm-vault-tab-count]')?.textContent).toBe(sample.countText);
-      expect(container.querySelector('[data-plm-vault-page-info]')?.textContent).toContain('第 1 / 1 页');
       expect(container.textContent).toContain('过滤图纸_PDF.pdf');
 
       // 4. Debounced search + requestSeqRef out-of-order response guard
-      const searchInput = container.querySelector<HTMLInputElement>('#plmVaultSearch')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[type="search"][aria-label="搜索受控电子仓"]')!;
       const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
 
       await act(async () => {
@@ -3171,12 +3174,15 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
 
       // 1. Kick off page=2 request (stays in flight)
       await act(async () => {
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-next]')!.click();
+        const nextBtn = Array.from(
+          container.querySelectorAll<HTMLButtonElement>('nav[aria-label="受控电子仓分页"] button'),
+        ).find((b) => b.textContent?.trim() === '下一页')!;
+        nextBtn.click();
       });
       expect(resolvePage2).toBeTruthy();
 
       // 2. Immediately type a search query (BEFORE 250ms debounce fires!) and resolve page=2 during debounce window
-      const searchInput = container.querySelector<HTMLInputElement>('#plmVaultSearch')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[type="search"][aria-label="搜索受控电子仓"]')!;
       const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
       await act(async () => {
         nativeSetter.call(searchInput, 'FAIL_THEN_OK');
@@ -3213,8 +3219,10 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      expect(container.querySelector('[data-plm-vault-error]')?.textContent).toContain('数据库查询暂时不可用');
-      const retryBtn = container.querySelector<HTMLButtonElement>('[data-plm-vault-retry]')!;
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('数据库查询暂时不可用');
+      const retryBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="alert"] button')).find(
+        (b) => b.textContent?.includes('重试'),
+      )!;
       expect(retryBtn).toBeTruthy();
 
       // 4. Click Retry -> succeeds and clears error alert
@@ -3225,7 +3233,7 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      expect(container.querySelector('[data-plm-vault-error]')).toBeNull();
+      expect(container.querySelector('[role="alert"]')).toBeNull();
       expect(container.textContent).toContain('重试成功_RECOVERED.pdf');
     } finally {
       vi.useRealTimers();
@@ -3488,14 +3496,23 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
         root.render(<RevertVaultHarness />);
       });
 
+      const getVaultPager = () => {
+        const nav = container.querySelector('nav[aria-label="受控电子仓分页"]');
+        const buttons = nav ? Array.from(nav.querySelectorAll<HTMLButtonElement>('button')) : [];
+        return {
+          prev: buttons.find((b) => b.textContent?.trim() === '上一页')!,
+          next: buttons.find((b) => b.textContent?.trim() === '下一页')!,
+        };
+      };
+
       // 1. Go to page 2 (in flight)
       await act(async () => {
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-next]')!.click();
+        getVaultPager().next.click();
       });
       expect(resolveVaultPage2First).toBeTruthy();
 
       // 2. Type "A" then clear back to "" within 250ms
-      const searchInput = container.querySelector<HTMLInputElement>('#plmVaultSearch')!;
+      const searchInput = container.querySelector<HTMLInputElement>('input[type="search"][aria-label="搜索受控电子仓"]')!;
       const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
       await act(async () => {
         nativeSetter.call(searchInput, 'A');
@@ -3534,12 +3551,8 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
       expect(vaultPage2Calls).toBe(2);
       expect(container.textContent).toContain('恢复后第2页.pdf');
       expect(container.textContent).not.toContain('过期第2页.pdf');
-      expect(
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-next]')!.disabled,
-      ).toBe(false);
-      expect(
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-prev]')!.disabled,
-      ).toBe(false);
+      expect(getVaultPager().next.disabled).toBe(false);
+      expect(getVaultPager().prev.disabled).toBe(false);
 
       // Part B: PlmReleasePkgCreateDrawer
       await act(async () => {
@@ -3740,17 +3753,24 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
 
       // 1. Page 2 fails with 503 -> error alert + retry button visible
       await act(async () => {
-        container.querySelector<HTMLButtonElement>('[data-plm-vault-page-next]')!.click();
+        const nextBtn = Array.from(
+          container.querySelectorAll<HTMLButtonElement>('nav[aria-label="受控电子仓分页"] button'),
+        ).find((b) => b.textContent?.trim() === '下一页')!;
+        nextBtn.click();
       });
       await act(async () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      expect(container.querySelector('[data-plm-vault-error]')?.textContent).toContain('503');
-      expect(container.querySelector('[data-plm-vault-retry]')).toBeTruthy();
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('503');
+      expect(
+        Array.from(container.querySelectorAll<HTMLButtonElement>('[role="alert"] button')).find((b) =>
+          b.textContent?.includes('重试'),
+        ),
+      ).toBeTruthy();
 
       // 2. Type and clear search within 100ms, then advance past 250ms debounce
-      const vaultSearch = container.querySelector<HTMLInputElement>('#plmVaultSearch')!;
+      const vaultSearch = container.querySelector<HTMLInputElement>('input[type="search"][aria-label="搜索受控电子仓"]')!;
       await act(async () => {
         nativeSetter.call(vaultSearch, 'X');
         vaultSearch.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3766,8 +3786,10 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
       });
 
       // Error banner & Retry button MUST STILL BE VISIBLE!
-      expect(container.querySelector('[data-plm-vault-error]')?.textContent).toContain('503');
-      const vaultRetryBtn = container.querySelector<HTMLButtonElement>('[data-plm-vault-retry]')!;
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('503');
+      const vaultRetryBtn = Array.from(
+        container.querySelectorAll<HTMLButtonElement>('[role="alert"] button'),
+      ).find((b) => b.textContent?.includes('重试'))!;
       expect(vaultRetryBtn).toBeTruthy();
 
       // 3. Click Retry -> recovers page 2 cleanly
@@ -3778,7 +3800,7 @@ describe('Vault Server-Side Pagination UI (4,920 synthetic drawings)', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      expect(container.querySelector('[data-plm-vault-error]')).toBeNull();
+      expect(container.querySelector('[role="alert"]')).toBeNull();
       expect(container.textContent).toContain('503重试恢复第2页.pdf');
 
       // Part B: PlmReleasePkgCreateDrawer

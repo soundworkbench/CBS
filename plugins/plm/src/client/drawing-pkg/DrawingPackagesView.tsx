@@ -1,16 +1,23 @@
-import { drawingPackagePage, type ListDrawingPackagesFilter } from '../../shared/drawing-pkg/list';
-import { errorText } from '../api/feedback';
-import { RdSelect } from '../ui/RdSelect';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   FolderTree,
   Lock,
   Plus,
-  Search,
   ShieldCheck,
   Stamp,
 } from 'lucide-react';
+import {
+  CollectionView,
+  type CollectionColumnOption,
+  type CollectionDisplayMode,
+  type CollectionFilterDef,
+  type CollectionFilterValues,
+} from '@soundworkbench/workbench-kit';
+import { Button, StatusPill } from '@soundworkbench/workbench-kit/patterns';
+import { drawingPackagePage, type ListDrawingPackagesFilter } from '../../shared/drawing-pkg/list';
+import { errorText } from '../api/feedback';
+import { ensureKitRecordsStyles } from '../ui/WorkbenchDensity';
 import {
   DRAWING_DISCIPLINE_LABELS,
   DRAWING_DISCIPLINES,
@@ -64,17 +71,19 @@ export interface DrawingPackagesViewProps {
 function getLockBadgeMeta(pkg: DrawingPackage): {
   label: string;
   kind: 'stamped' | 'locked' | 'unlocked';
+  tone: 'ok' | 'warn' | 'quiet';
 } {
   if (pkg.status === 'released') {
-    return { label: '已盖受控红章', kind: 'stamped' };
+    return { label: '已盖受控红章', kind: 'stamped', tone: 'ok' };
   }
   if (pkg.sign_before_download && pkg.status !== 'approved') {
-    return { label: '会签后可下载', kind: 'locked' };
+    return { label: '会签后可下载', kind: 'locked', tone: 'warn' };
   }
-  return { label: '已解锁可下载', kind: 'unlocked' };
+  return { label: '已解锁可下载', kind: 'unlocked', tone: 'quiet' };
 }
 
 const PAGE_SIZE = 50;
+const DISPLAY_MODES: readonly [CollectionDisplayMode, ...CollectionDisplayMode[]] = ['list', 'cards'];
 
 export function DrawingPackagesView({
   initialPackages,
@@ -84,13 +93,21 @@ export function DrawingPackagesView({
   onReleasePackage,
   onPreviewOrDownloadFile,
 }: DrawingPackagesViewProps) {
+  useLayoutEffect(() => {
+    ensureKitRecordsStyles();
+  }, []);
+
   const [seed, setSeed] = useState(initialPackages);
   const [response, setResponse] = useState<DrawingPackagesListResponse | null>(null);
   const [loadingList, setLoadingList] = useState(!initialPackages);
   const [listError, setListError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ListDrawingPackagesFilter>({ limit: PAGE_SIZE, offset: 0 });
-  const changeFilter = (changes: ListDrawingPackagesFilter) =>
-    setFilter((prev) => ({ ...prev, ...changes, offset: 0 }));
+  const [displayMode, setDisplayMode] = useState<CollectionDisplayMode>('list');
+  const changeFilter = useCallback(
+    (changes: ListDrawingPackagesFilter) =>
+      setFilter((prev) => ({ ...prev, ...changes, offset: 0 })),
+    [],
+  );
   const selectedProduct = filter.product_code || 'ALL';
   const offset = filter.offset ?? 0;
 
@@ -141,8 +158,6 @@ export function DrawingPackagesView({
   const packages = page?.items ?? [];
   const productGroups = page?.productCounts ?? [];
   const total = page?.total ?? 0;
-  const pageNumber = Math.floor(offset / PAGE_SIZE) + 1;
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const syncPackageRow = useCallback((updatedPkg: DrawingPackage) => {
     const update = (pkg: DrawingPackage) =>
@@ -310,429 +325,317 @@ export function DrawingPackagesView({
     [onReleasePackage, apiConfig, loadDetail, syncPackageRow],
   );
 
-  return (
-    <div
-      className="swb-rd-root"
-      data-drawing-packages-view="true"
+  const filters = useMemo<readonly CollectionFilterDef<DrawingPackage>[]>(() => [
+    {
+      key: 'discipline',
+      label: '专业',
+      pinned: true,
+      options: DRAWING_DISCIPLINES.filter((d) => d !== 'all').map((d) => ({
+        value: d,
+        label: DRAWING_DISCIPLINE_LABELS[d],
+      })),
+    },
+    {
+      key: 'purpose',
+      label: '用途',
+      pinned: true,
+      options: DRAWING_PURPOSES.filter((p) => p !== 'all').map((p) => ({
+        value: p,
+        label: DRAWING_PURPOSE_LABELS[p],
+      })),
+    },
+    {
+      key: 'stage_stamp',
+      label: '章型',
+      pinned: true,
+      options: (['sample', 'trial', 'formal'] as const).map((stage) => ({
+        value: stage,
+        label: STAGE_STAMP_SHORT_LABELS[stage],
+      })),
+    },
+    {
+      key: 'craft_folder',
+      label: '工艺目录',
+      options: (page?.craftFolders ?? []).map((name) => ({ value: name, label: name })),
+    },
+  ], [page?.craftFolders]);
+
+  const filterValues = useMemo<CollectionFilterValues>(() => {
+    const next: Record<string, readonly string[]> = {};
+    if (filter.discipline && filter.discipline !== 'all') next.discipline = [filter.discipline];
+    if (filter.purpose && filter.purpose !== 'all') next.purpose = [filter.purpose];
+    if (filter.stage_stamp && filter.stage_stamp !== 'ALL') next.stage_stamp = [filter.stage_stamp];
+    if (filter.craft_folder) next.craft_folder = [filter.craft_folder];
+    return next;
+  }, [filter.discipline, filter.purpose, filter.stage_stamp, filter.craft_folder]);
+
+  const handleFilterValuesChange = useCallback((next: CollectionFilterValues) => {
+    const pickLast = (arr?: readonly string[]) => (arr && arr.length > 0 ? arr[arr.length - 1]! : undefined);
+    changeFilter({
+      discipline: pickLast(next.discipline) ?? 'all',
+      purpose: pickLast(next.purpose) ?? 'all',
+      stage_stamp: pickLast(next.stage_stamp) ?? 'ALL',
+      craft_folder: pickLast(next.craft_folder) ?? '',
+    });
+  }, [changeFilter]);
+
+  const handleClearAllFilters = useCallback(() => {
+    setFilter({ limit: PAGE_SIZE, offset: 0 });
+  }, []);
+
+  const columns = useMemo<readonly CollectionColumnOption<DrawingPackage>[]>(() => [
+    {
+      key: 'package_name',
+      label: '图纸包名称',
+      primary: true,
+      locked: true,
+      render: (pkg) => (
+        <div
+          className="rd-cell-clamp-2"
+          data-drawing-pkg-row={pkg.package_code}
+          title={pkg.package_name}
+          style={{ fontWeight: 600 }}
+        >
+          {pkg.package_name}
+        </div>
+      ),
+    },
+    {
+      key: 'product_code',
+      label: '产品编码',
+      render: (pkg) => <span className="rd-col-nowrap">{pkg.product_code || '—'}</span>,
+    },
+    {
+      key: 'craft_folders',
+      label: '工艺子目录',
+      render: (pkg) => (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+          {pkg.craft_folders.slice(0, 4).map((folder) => (
+            <StatusPill key={folder} tone="quiet">{folder}</StatusPill>
+          ))}
+          {pkg.craft_folders.length > 4 && (
+            <span style={{ fontSize: 12, color: 'var(--muted-foreground)', padding: '2px 4px' }}>
+              +{pkg.craft_folders.length - 4}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'stage_stamp',
+      label: '受控红章',
+      render: (pkg) => (
+        <StatusPill tone="quiet">
+          <Stamp size={12} aria-hidden />
+          <span>{STAGE_STAMP_SHORT_LABELS[pkg.stage_stamp]}</span>
+        </StatusPill>
+      ),
+    },
+    {
+      key: 'status',
+      label: '流程状态',
+      render: (pkg) => (
+        <span
+          data-pkg-status={pkg.status}
+          className="rd-col-nowrap"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}
+        >
+          <StatusDot color={STATUS_DOT_COLOR[pkg.status]} />
+          {DRAWING_PACKAGE_STATUS_LABELS[pkg.status]}
+        </span>
+      ),
+    },
+    {
+      key: 'download_control',
+      label: '下载控制',
+      render: (pkg) => {
+        const lockBadge = getLockBadgeMeta(pkg);
+        return (
+          <StatusPill tone={lockBadge.tone} data-lock-badge={lockBadge.kind}>
+            {lockBadge.kind === 'stamped' ? (
+              <ShieldCheck size={12} aria-hidden />
+            ) : lockBadge.kind === 'locked' ? (
+              <Lock size={12} aria-hidden />
+            ) : (
+              <CheckCircle2 size={12} aria-hidden />
+            )}
+            <span>{lockBadge.label}</span>
+          </StatusPill>
+        );
+      },
+    },
+    {
+      key: 'file_count',
+      label: '文件数',
+      align: 'right',
+      render: (pkg) => (
+        <span className="rd-col-nowrap" style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {pkg.file_count}
+        </span>
+      ),
+    },
+  ], []);
+
+  const sidebar = useMemo(() => (
+    <nav
+      aria-label="产品型号目录"
       style={{
+        padding: 8,
         display: 'flex',
         flexDirection: 'column',
-        gap: 16,
-        color: 'var(--foreground)',
-        fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
+        gap: 4,
       }}
     >
-      {/* Top Toolbar — single search input + stage stamp filter */}
       <div
+        style={{
+          fontSize: 12,
+          fontWeight: 600,
+          color: 'var(--muted-foreground)',
+          padding: '4px 8px 6px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+        }}
+      >
+        <FolderTree size={12} aria-hidden />
+        产品型号 ({productGroups.length})
+      </div>
+      <button
+        type="button"
+        data-product-filter="ALL"
+        onClick={() => changeFilter({ product_code: undefined })}
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
-          flexWrap: 'wrap',
-          padding: '12px 16px',
-          borderRadius: 10,
-          border: BORDER_SUBTLE,
-          backgroundColor: 'var(--card)',
+          padding: '7px 10px',
+          borderRadius: 7,
+          border: selectedProduct === 'ALL' ? BORDER_SUBTLE : '1px solid transparent',
+          fontSize: 12,
+          cursor: 'pointer',
+          backgroundColor: selectedProduct === 'ALL' ? 'var(--muted)' : 'transparent',
+          fontWeight: selectedProduct === 'ALL' ? 600 : 400,
+          color: 'inherit',
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            flex: '1 1 280px',
-            maxWidth: 460,
-            padding: '6px 10px',
-            borderRadius: 8,
-            border: BORDER_SUBTLE,
-            backgroundColor: 'var(--muted)',
-          }}
-        >
-          <Search size={14} style={{ color: 'var(--muted-foreground)', flexShrink: 0 }} />
-          <input
-            type="search"
-            data-drawing-pkg-search="true"
-            aria-label="搜索受控图纸包"
-            value={filter.q ?? ''}
-            onChange={(e) => changeFilter({ q: e.target.value })}
-            placeholder="搜索产品型号、包编号、工艺子目录或负责人…"
-            style={{
-              border: 'none',
-              outline: 'none',
-              background: 'transparent',
-              width: '100%',
-              fontSize: 13,
-              color: 'inherit',
-            }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', overflowX: 'auto', whiteSpace: 'nowrap' }}>
-          <RdSelect
-            aria-label="按专业筛选"
-            data-drawing-pkg-discipline-filter="true"
-            className="cs-select"
-            style={{ width: 104, fontSize: 12 }}
-            value={filter.discipline ?? 'all'}
-            onValueChange={(nextValue) => changeFilter({ discipline: nextValue })}
-            options={DRAWING_DISCIPLINES.map((d) => ({
-              value: d,
-              label: DRAWING_DISCIPLINE_LABELS[d],
-            }))}
-          />
-          <RdSelect
-            aria-label="按用途筛选"
-            data-drawing-pkg-purpose-filter="true"
-            className="cs-select"
-            style={{ width: 134, fontSize: 12 }}
-            value={filter.purpose ?? 'all'}
-            onValueChange={(nextValue) => changeFilter({ purpose: nextValue })}
-            options={DRAWING_PURPOSES.map((p) => ({
-              value: p,
-              label: DRAWING_PURPOSE_LABELS[p],
-            }))}
-          />
-          <RdSelect
-            aria-label="按工艺目录筛选"
-            data-drawing-pkg-folder-filter="true"
-            className="cs-select"
-            style={{ width: 116, fontSize: 12 }}
-            value={filter.craft_folder ?? ''}
-            onValueChange={(craft_folder) => changeFilter({ craft_folder })}
-            options={[
-              { value: '', label: '全部目录' },
-              ...(page?.craftFolders ?? []).map((name) => ({ value: name, label: name })),
-            ]}
-          />
-          <RdSelect
-            aria-label="按章型筛选"
-            data-drawing-pkg-stage-filter="true"
-            className="cs-select"
-            style={{ width: 104, fontSize: 12 }}
-            value={filter.stage_stamp ?? 'ALL'}
-            onValueChange={(stage_stamp) => changeFilter({ stage_stamp })}
-            options={(['ALL', 'sample', 'trial', 'formal'] as const).map((stage) => ({
-              value: stage, label: stage === 'ALL' ? '全部章型' : STAGE_STAMP_SHORT_LABELS[stage],
-            }))}
-          />
+        <span>全部产品</span>
+        <span style={{ color: 'var(--muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>
+          {productGroups.reduce((sum, group) => sum + group.count, 0)}
+        </span>
+      </button>
+      {productGroups.map((prod) => {
+        const active = selectedProduct === prod.code;
+        return (
           <button
+            key={prod.code}
             type="button"
-            data-drawing-pkg-new-btn="true"
-            onClick={() => {
-              setCreateError(null);
-              setCreateModalOpen(true);
-            }}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              padding: '6px 12px',
-              borderRadius: 8,
-              border: BORDER_SUBTLE,
-              backgroundColor: 'var(--foreground)',
-              color: 'var(--primary-foreground)',
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: 'pointer',
-              marginLeft: 4,
-            }}
-          >
-            <Plus size={13} />
-            新建图纸包
-          </button>
-        </div>
-      </div>
-
-      {listError && (
-        <div
-          role="alert"
-          data-drawing-pkg-list-error="true"
-          style={{
-            padding: '10px 14px',
-            borderRadius: 8,
-            border: BORDER_SUBTLE,
-            backgroundColor: 'var(--muted)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 13,
-            color: 'var(--cs-danger-fg)',
-          }}
-        >
-          <StatusDot color="var(--cs-danger-fg)" />
-          <span>{listError}</span>
-        </div>
-      )}
-
-      {/* Main Explorer: Product Rail -> Drawing Packages -> Craft Subfolders */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(180px, 220px) minmax(0, 1fr)',
-          gap: 16,
-          alignItems: 'start',
-        }}
-      >
-        {/* Left Product Tree */}
-        <nav
-          aria-label="产品型号目录"
-          style={{
-            border: BORDER_SUBTLE,
-            borderRadius: 10,
-            padding: 10,
-            backgroundColor: 'var(--card)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-          }}
-        >
-          <div
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: 'var(--muted-foreground)',
-              padding: '4px 8px 6px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <FolderTree size={12} />
-            产品型号 ({productGroups.length})
-          </div>
-          <button
-            type="button"
-            data-product-filter="ALL"
-            onClick={() => changeFilter({ product_code: undefined })}
+            data-product-filter={prod.code}
+            onClick={() => changeFilter({ product_code: prod.code })}
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '7px 10px',
               borderRadius: 7,
-              border: BORDER_SUBTLE,
+              border: active ? BORDER_SUBTLE : '1px solid transparent',
               fontSize: 12,
               cursor: 'pointer',
-              backgroundColor:
-                selectedProduct === 'ALL'
-                  ? 'var(--muted)'
-                  : 'transparent',
-              fontWeight: selectedProduct === 'ALL' ? 600 : 400,
+              textAlign: 'left',
+              backgroundColor: active ? 'var(--muted)' : 'transparent',
+              fontWeight: active ? 600 : 400,
               color: 'inherit',
             }}
           >
-            <span>全部产品</span>
-            <span style={{ color: 'var(--muted-foreground)' }}>{productGroups.reduce((sum, group) => sum + group.count, 0)}</span>
+            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {prod.code}
+            </span>
+            <span style={{ color: 'var(--muted-foreground)', marginLeft: 6, fontVariantNumeric: 'tabular-nums' }}>
+              {prod.count}
+            </span>
           </button>
-          {productGroups.map((prod) => {
-            const active = selectedProduct === prod.code;
-            return (
-              <button
-                key={prod.code}
-                type="button"
-                data-product-filter={prod.code}
-                onClick={() => changeFilter({ product_code: prod.code })}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '7px 10px',
-                  borderRadius: 7,
-                  border: active ? BORDER_SUBTLE : '1px solid transparent',
-                  fontSize: 12,
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  backgroundColor: active
-                    ? 'var(--muted)'
-                    : 'transparent',
-                  fontWeight: active ? 600 : 400,
-                  color: 'inherit',
-                }}
-              >
-                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {prod.code}
-                </span>
-                <span style={{ color: 'var(--muted-foreground)', marginLeft: 6 }}>{prod.count}</span>
-              </button>
-            );
-          })}
-        </nav>
+        );
+      })}
+    </nav>
+  ), [productGroups, selectedProduct, changeFilter]);
 
-        {/* Right Packages Table */}
-        <div
-          style={{
-            border: BORDER_SUBTLE,
-            borderRadius: 10,
-            backgroundColor: 'var(--card)',
-            overflowX: 'auto',
-          }}
-        >
-          <table
-            data-drawing-pkg-table="true"
-            style={{
-              width: '100%',
-              borderCollapse: 'collapse',
-              fontSize: 13,
+  const getCardProps = useCallback((pkg: DrawingPackage) => {
+    const lockBadge = getLockBadgeMeta(pkg);
+    return {
+      title: pkg.package_name,
+      subtitle: `${pkg.product_code || '—'} · ${pkg.version}`,
+      badge: <StatusPill tone={lockBadge.tone} data-lock-badge={lockBadge.kind}>{lockBadge.label}</StatusPill>,
+      meta: [
+        { label: '流程状态', value: DRAWING_PACKAGE_STATUS_LABELS[pkg.status] },
+        { label: '受控红章', value: STAGE_STAMP_SHORT_LABELS[pkg.stage_stamp] },
+        { label: '文件数', value: String(pkg.file_count) },
+      ],
+    };
+  }, []);
+
+  return (
+    <div
+      className="swb-rd-root"
+      data-drawing-packages-view="true"
+      data-drawing-pkg-table="true"
+      style={{
+        color: 'var(--foreground)',
+        fontFamily: 'var(--font-sans, system-ui, -apple-system, sans-serif)',
+      }}
+    >
+      <CollectionView<DrawingPackage>
+        label="受控图纸包"
+        manual
+        items={packages}
+        getItemId={(pkg) => pkg.package_code}
+        totalCount={total}
+        pageSize={PAGE_SIZE}
+        offset={offset}
+        onPageChange={(nextOffset) => setFilter((prev) => ({ ...prev, offset: nextOffset }))}
+        sidebar={sidebar}
+        sidebarCollapsible
+        sidebarTitle="产品型号"
+        sidebarActiveLabel={selectedProduct === 'ALL' ? '全部产品' : selectedProduct}
+        sidebarActive={selectedProduct !== 'ALL'}
+        searchable
+        searchPlaceholder="搜索产品型号、包编号、工艺子目录或负责人…"
+        search={filter.q ?? ''}
+        onSearchChange={(q) => changeFilter({ q })}
+        filters={filters}
+        filterValues={filterValues}
+        onFilterValuesChange={handleFilterValuesChange}
+        onClearAllFilters={handleClearAllFilters}
+        columns={columns}
+        modes={DISPLAY_MODES}
+        displayMode={displayMode}
+        onDisplayModeChange={setDisplayMode}
+        getCardProps={getCardProps}
+        activeId={drawerOpen ? activeDetail?.package.package_code ?? null : null}
+        onActiveIdChange={(id) => {
+          if (id) void loadDetail(id);
+          else setDrawerOpen(false);
+        }}
+        loading={loadingList}
+        loadingMessage="正在加载受控图纸包…"
+        error={listError}
+        onRetry={() => setFilter((prev) => ({ ...prev }))}
+        emptyTitle="当前筛选条件下暂无匹配的受控图纸包"
+        emptyDescription="可切换左侧产品型号、调整筛选条件或新建受控图纸包"
+        density="compact"
+        actions={
+          <Button
+            size="sm"
+            type="button"
+            data-drawing-pkg-new-btn="true"
+            onClick={() => {
+              setCreateError(null);
+              setCreateModalOpen(true);
             }}
           >
-            <thead>
-              <tr style={{ borderBottom: BORDER_SUBTLE, textAlign: 'left', color: 'var(--muted-foreground)' }}>
-                <th className="rd-col-nowrap" style={{ padding: '10px 14px', fontWeight: 500 }}>图纸包名称</th>
-                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>产品编码</th>
-                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>工艺子目录</th>
-                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>受控红章</th>
-                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>流程状态</th>
-                <th className="rd-col-nowrap" style={{ padding: '10px 12px', fontWeight: 500 }}>下载控制</th>
-                <th className="rd-col-nowrap" style={{ padding: '10px 14px', fontWeight: 500, textAlign: 'right' }}>文件数</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loadingList ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
-                    正在加载受控图纸包…
-                  </td>
-                </tr>
-              ) : packages.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ padding: 28, textAlign: 'center', color: 'var(--muted-foreground)' }}>
-                    当前筛选条件下暂无匹配的受控图纸包
-                  </td>
-                </tr>
-              ) : (
-                packages.map((pkg) => {
-                  const lockBadge = getLockBadgeMeta(pkg);
-                  return (
-                    <tr
-                      key={pkg.package_code}
-                      data-drawing-pkg-row={pkg.package_code}
-                      onClick={() => loadDetail(pkg.package_code)}
-                      style={{
-                        borderBottom: BORDER_SUBTLE,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <td style={{ padding: '12px 14px' }}>
-                        <div className="rd-cell-clamp-2" title={pkg.package_name} style={{ fontWeight: 600 }}>{pkg.package_name}</div>
-                      </td>
-                      <td className="rd-col-nowrap" style={{ padding: '12px' }}>
-                        <span>{pkg.product_code || '—'}</span>
-                      </td>
-
-                      <td style={{ padding: '12px 12px' }}>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                          {pkg.craft_folders.slice(0, 4).map((folder) => (
-                            <span
-                              key={folder}
-                              style={{
-                                padding: '2px 7px',
-                                borderRadius: 5,
-                                border: BORDER_SUBTLE,
-                                fontSize: 11,
-                                color: 'var(--foreground)',
-                                backgroundColor: 'var(--muted)',
-                              }}
-                            >
-                              {folder}
-                            </span>
-                          ))}
-                          {pkg.craft_folders.length > 4 && (
-                            <span style={{ fontSize: 11, color: 'var(--muted-foreground)', padding: '2px 4px' }}>
-                              +{pkg.craft_folders.length - 4}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td style={{ padding: '12px 12px', whiteSpace: 'nowrap' }}>
-                        <span
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            padding: '2px 8px',
-                            borderRadius: 6,
-                            border: BORDER_SUBTLE,
-                            fontSize: 12,
-                          }}
-                        >
-                          <Stamp size={12} />
-                          {STAGE_STAMP_SHORT_LABELS[pkg.stage_stamp]}
-                        </span>
-                      </td>
-
-                      <td style={{ padding: '12px 12px', whiteSpace: 'nowrap' }}>
-                        <span
-                          data-pkg-status={pkg.status}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
-                            fontSize: 12,
-                          }}
-                        >
-                          <StatusDot color={STATUS_DOT_COLOR[pkg.status]} />
-                          {DRAWING_PACKAGE_STATUS_LABELS[pkg.status]}
-                        </span>
-                      </td>
-
-                      <td style={{ padding: '12px 12px', whiteSpace: 'nowrap' }}>
-                        <span
-                          data-lock-badge={lockBadge.kind}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            padding: '2px 8px',
-                            borderRadius: 6,
-                            border: BORDER_SUBTLE,
-                            fontSize: 12,
-                            color:
-                              lockBadge.kind === 'stamped'
-                                ? 'var(--cs-success-fg)'
-                                : lockBadge.kind === 'locked'
-                                  ? 'var(--cs-warning-fg)'
-                                  : 'var(--foreground)',
-                          }}
-                        >
-                          {lockBadge.kind === 'stamped' ? (
-                            <ShieldCheck size={12} />
-                          ) : lockBadge.kind === 'locked' ? (
-                            <Lock size={12} />
-                          ) : (
-                            <CheckCircle2 size={12} />
-                          )}
-                          {lockBadge.label}
-                        </span>
-                      </td>
-
-                      <td
-                        style={{
-                          padding: '12px 14px',
-                          textAlign: 'right',
-                          fontVariantNumeric: 'tabular-nums',
-                          color: 'var(--foreground)',
-                        }}
-                      >
-                        {pkg.file_count}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-          <nav aria-label="图纸包分页" data-drawing-pkg-pagination="true"
-            style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12, padding: 12, fontSize: 12 }}>
-            <span aria-live="polite">共 {total} 条 · 第 {pageNumber} / {pageCount} 页</span>
-            <button type="button" disabled={loadingList || offset === 0}
-              onClick={() => setFilter({ ...filter, offset: offset - PAGE_SIZE })}>上一页</button>
-            <button type="button" disabled={loadingList || pageNumber >= pageCount}
-              onClick={() => setFilter({ ...filter, offset: offset + PAGE_SIZE })}>下一页</button>
-          </nav>
-        </div>
-      </div>
+            <Plus size={14} aria-hidden />
+            <span>新建图纸包</span>
+          </Button>
+        }
+      />
 
       {/* Right-Hand Signoff & Craft Files Drawer */}
       <PackageSignoffDrawer
