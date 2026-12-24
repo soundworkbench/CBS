@@ -288,6 +288,8 @@ export interface MentionComposerProps {
   submitting?: boolean
   disabled?: boolean
   rows?: number
+  /** Compact single-row auto-growing bar (defaults to true when `rows <= 1`). */
+  compact?: boolean
   autoFocus?: boolean
   placeholder?: string
   submitLabel?: string
@@ -307,7 +309,8 @@ export function MentionComposer({
   maxLength,
   submitting = false,
   disabled = false,
-  rows = 3,
+  rows = 1,
+  compact,
   autoFocus = false,
   placeholder,
   submitLabel,
@@ -393,6 +396,17 @@ export function MentionComposer({
     },
     [controlledMentions, onChange, onMentionsChange],
   )
+
+  const isCompact = compact ?? rows <= 1
+
+  useIsomorphicLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el || !isCompact) return
+    el.style.height = 'auto'
+    if (el.scrollHeight > 0) {
+      el.style.height = `${Math.min(el.scrollHeight, 88)}px`
+    }
+  }, [value, isCompact])
 
   useIsomorphicLayoutEffect(() => {
     const pending = pendingSelectionRef.current
@@ -529,6 +543,7 @@ export function MentionComposer({
   return (
     <div
       data-slot="mention-composer"
+      data-compact={isCompact ? 'true' : undefined}
       data-submitting={isSubmitting ? 'true' : undefined}
       data-over-limit={isOverLimit ? 'true' : undefined}
       className={cn('sw-mention-composer', className)}
@@ -748,6 +763,7 @@ const COMMENT_THREAD_COPY: Record<CollaborationLocale, CommentThreadLabels> = {
 }
 
 export interface CommentThreadProps {
+  title?: React.ReactNode
   comments: readonly CommentItem[]
   currentUserId?: string
   order?: CommentSortOrder
@@ -775,6 +791,7 @@ export interface CommentThreadProps {
 }
 
 export function CommentThread({
+  title,
   comments,
   currentUserId,
   order: controlledOrder,
@@ -861,6 +878,11 @@ export function CommentThread({
       data-order={activeOrder}
       className={cn('sw-comment-thread', className)}
     >
+      {title != null && (
+        <h3 className="sw-comment-thread-title" data-slot="comment-thread-title">
+          {title}
+        </h3>
+      )}
       {(showFilter || allowOrderToggle || headerExtra) && (
         <div className="sw-comment-thread-toolbar" data-slot="comment-thread-toolbar">
           {showFilter && (

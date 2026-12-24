@@ -43,6 +43,25 @@ export const EntityLink = React.forwardRef<HTMLAnchorElement, EntityLinkProps>(
 EntityLink.displayName = 'EntityLink'
 
 export type DetailDrawerSize = 'sm' | 'md' | 'lg'
+export type DetailDrawerLayout = 'single' | 'split'
+
+function containsButtonChild(node: React.ReactNode): boolean {
+  if (node == null || typeof node === 'boolean' || typeof node === 'string' || typeof node === 'number') {
+    return false
+  }
+  if (Array.isArray(node)) return node.some(containsButtonChild)
+  if (!React.isValidElement(node)) return false
+  if (node.type === 'button' || node.type === Button) return true
+  const children = (node.props as { children?: React.ReactNode } | null)?.children
+  return children !== undefined && containsButtonChild(children)
+}
+
+function isChromeStatusControl(status: React.ReactNode): boolean {
+  if (!React.isValidElement(status)) return false
+  if (status.type === 'button' || status.type === Button) return false
+  const children = (status.props as { children?: React.ReactNode } | null)?.children
+  return children !== undefined && containsButtonChild(children)
+}
 
 export interface DetailDrawerControls {
   /** Closes the drawer, asking first when there are unsaved changes. */
@@ -109,8 +128,16 @@ export interface DetailDrawerProps {
   onOpenFullDetail?: React.MouseEventHandler<HTMLElement>
   fullDetailLabel?: string
   closeLabel?: string
-  /** Drawer width tier mapped to CSS width tokens (default: 'md'). */
+  /** Drawer width tier mapped to CSS width tokens (default: 'sm'). */
   size?: DetailDrawerSize
+  /** Layout mode: 'single' (default 520px) or 'split' (760px with 288px side column). */
+  layout?: DetailDrawerLayout
+  /** Side column content rendered in split layout. Providing `aside` implies `layout="split"` unless overridden. */
+  aside?: React.ReactNode
+  /** Non-modal inspect mode: removes backdrop veil and keeps drawer open on outside clicks. */
+  nonModal?: boolean
+  /** Alias for `nonModal`: pass `modal={false}` for non-modal inspect mode (default: true). */
+  modal?: boolean
   /** Stable id of the record. Its content remounts with it, so no draft carries over to the next record. */
   recordKey?: React.Key
   /** Opens the previous record, from the header or with ArrowUp outside of inputs and scrolled content. */
@@ -163,8 +190,17 @@ export function DetailDrawer({
   if (open) latest.current = content
   const {
     title, description, code, status, fullDetailHref, onOpenFullDetail, fullDetailLabel = '完整详情',
-    closeLabel = '关闭', size = 'md', recordKey, headerExtra, footer, className, children,
+    closeLabel = '关闭', size = 'sm', layout, aside, nonModal = false, modal = true,
+    recordKey, headerExtra, footer, className, children,
   } = latest.current
+  const effectiveLayout: DetailDrawerLayout = layout ?? (aside != null ? 'split' : 'single')
+  const isNonModal = nonModal || modal === false
+  const statusInChrome = status != null && isChromeStatusControl(status)
+  const [stuck, setStuck] = React.useState(false)
+
+  React.useEffect(() => {
+    setStuck(false)
+  }, [open, recordKey])
 
   React.useEffect(() => {
     if (isNested && open && !warnedNestedRef.current) {
@@ -236,14 +272,17 @@ export function DetailDrawer({
 
   return (
     <>
-      <Sheet open={open} onOpenChange={next => { if (next) onOpenChange(true); else close() }}>
+      <Sheet open={open} modal={!isNonModal} onOpenChange={next => { if (next) onOpenChange(true); else close() }}>
         <SheetContent
           ref={drawer}
           side="right"
           showCloseButton={false}
+          showOverlay={!isNonModal}
           overlayClassName="sw-detail-drawer-overlay"
           data-slot="detail-drawer"
           data-size={size}
+          data-layout={effectiveLayout}
+          data-non-modal={isNonModal ? 'true' : undefined}
           {...(description == null ? { 'aria-describedby': undefined } : {})}
           className={cn('sw-detail-drawer', className)}
           returnFocus={returnFocus}
@@ -253,21 +292,35 @@ export function DetailDrawer({
             event.preventDefault()
             drawer.current?.focus()
           }}
+          onPointerDownOutside={isNonModal ? event => event.preventDefault() : undefined}
+          onInteractOutside={isNonModal ? event => event.preventDefault() : undefined}
           onEscapeKeyDown={event => {
             // Escape first dismisses the candidates of an input method.
             if (event.isComposing) event.preventDefault()
           }}
         >
-          <div className="sw-detail-drawer-chrome" data-slot="detail-drawer-chrome">
+          <div
+            className="sw-detail-drawer-chrome"
+            data-slot="detail-drawer-chrome"
+            data-stuck={stuck ? 'true' : undefined}
+          >
             <div className="sw-detail-drawer-meta" data-slot="detail-drawer-meta">
               {code != null && (
                 <span className="sw-detail-drawer-code" data-slot="detail-drawer-code">
                   {code}
                 </span>
               )}
-              {status != null && (
+              {statusInChrome && (
                 <span className="sw-detail-drawer-status" data-slot="detail-drawer-status">
                   {status}
+                </span>
+              )}
+              {stuck && (
+                <span
+                  className="sw-detail-drawer-stuck-title"
+                  data-slot="detail-drawer-stuck-title"
+                >
+                  {title}
                 </span>
               )}
             </div>
@@ -300,30 +353,56 @@ export function DetailDrawer({
           </div>
 
           <React.Fragment key={recordKey}>
-            <div className="sw-detail-drawer-header" data-slot="detail-drawer-header">
-              <SheetTitle className="sw-detail-drawer-title" data-slot="detail-drawer-title">
-                {title}
-              </SheetTitle>
-              {description != null && (
-                <SheetDescription className="sw-detail-drawer-description" data-slot="detail-drawer-description">
-                  {description}
-                </SheetDescription>
-              )}
-              {headerExtra}
-            </div>
+            <div className="sw-detail-drawer-shell" data-slot="detail-drawer-shell">
+              <div className="sw-detail-drawer-main" data-slot="detail-drawer-main">
+                {/* Focusable, so that a click or Tab hands the arrow keys over to scrolling. */}
+                <div
+                  className="sw-detail-drawer-body"
+                  data-slot="detail-drawer-body"
+                  tabIndex={0}
+                  onScroll={event => {
+                    const nextStuck = event.currentTarget.scrollTop > 36
+                    setStuck(prev => (prev === nextStuck ? prev : nextStuck))
+                  }}
+                >
+                  <div className="sw-detail-drawer-header" data-slot="detail-drawer-header">
+                    <div className="sw-detail-drawer-title-row" data-slot="detail-drawer-title-row">
+                      <SheetTitle className="sw-detail-drawer-title" data-slot="detail-drawer-title">
+                        {title}
+                      </SheetTitle>
+                      {status != null && !statusInChrome && (
+                        <span className="sw-detail-drawer-status" data-slot="detail-drawer-status">
+                          {status}
+                        </span>
+                      )}
+                    </div>
+                    {description != null && (
+                      <SheetDescription className="sw-detail-drawer-description" data-slot="detail-drawer-description">
+                        {description}
+                      </SheetDescription>
+                    )}
+                    {headerExtra}
+                  </div>
+                  <DetailDrawerContext.Provider value={controls}>
+                    {children}
+                  </DetailDrawerContext.Provider>
+                </div>
 
-            {/* Focusable, so that a click or Tab hands the arrow keys over to scrolling. */}
-            <div className="sw-detail-drawer-body" data-slot="detail-drawer-body" tabIndex={0}>
-              <DetailDrawerContext.Provider value={controls}>
-                {children}
-              </DetailDrawerContext.Provider>
-            </div>
-
-            {footer != null && (
-              <div className="sw-detail-drawer-footer" data-slot="detail-drawer-footer">
-                {footer}
+                {footer != null && (
+                  <div className="sw-detail-drawer-footer" data-slot="detail-drawer-footer">
+                    {footer}
+                  </div>
+                )}
               </div>
-            )}
+
+              {effectiveLayout === 'split' && aside != null && (
+                <aside className="sw-detail-drawer-aside" data-slot="detail-drawer-aside">
+                  <DetailDrawerContext.Provider value={controls}>
+                    {aside}
+                  </DetailDrawerContext.Provider>
+                </aside>
+              )}
+            </div>
           </React.Fragment>
         </SheetContent>
       </Sheet>

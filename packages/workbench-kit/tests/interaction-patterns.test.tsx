@@ -124,7 +124,7 @@ it('renders DetailDrawer Plan A floating chrome (without header step buttons), i
   expect(chrome.contains(title)).toBe(false)
   expect(header.contains(title)).toBe(true)
   expect(chrome.querySelector('[data-slot="detail-drawer-code"]')?.textContent).toBe('ECO-2026-018')
-  expect(chrome.querySelector('[data-slot="detail-drawer-status"]')?.textContent).toContain('评审中')
+  expect(header.querySelector('[data-slot="detail-drawer-status"]')?.textContent).toContain('评审中')
 
   // Header step buttons (^ 1 / 10 v) are intentionally omitted by default
   expect(chrome.querySelector('[data-slot="detail-drawer-steps"]')).toBeNull()
@@ -447,26 +447,34 @@ it('omits header step controls by default while arrow keys step and stop at eith
   const css = readFileSync(path.resolve(__dirname, '../src/composites.css'), 'utf8')
   const interactionCss = readFileSync(path.resolve(__dirname, '../src/interaction.css'), 'utf8')
 
-  // Plan A width tokens, floating desktop card, mobile flush fallback and 12% light / 28% dark veil
+  // Impeccable v2 width tokens, floating desktop card, mobile flush fallback and 12% light / 28% dark veil
   expect(css).toContain('--sw-drawer-width-sm: 520px;')
   expect(css).toContain('--sw-drawer-width-md: 600px;')
   expect(css).toContain('--sw-drawer-width-lg: 720px;')
+  expect(css).toContain('--sw-drawer-width-split: 760px;')
+  expect(css).toContain('--sw-drawer-aside-width: 288px;')
+  expect(css).toContain('--sw-drawer-pad-x: 24px;')
+  expect(css).toContain('--sw-drawer-indent: 14px;')
   expect(css).toContain('--sw-detail-drawer-backdrop: color-mix(in srgb, var(--sw-text) 12%, transparent);')
   expect(css).toContain('--sw-detail-drawer-backdrop: hsl(0 0% 0% / 28%);')
   expect(interactionCss).toContain('color-mix(in srgb, var(--sw-text) 12%, transparent)')
   expect(css).toMatch(/@media\s*\(min-width:\s*768px\)\s*\{[\s\S]*\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*top:\s*10px;[^}]*right:\s*10px;[^}]*bottom:\s*10px;[^}]*left:\s*auto;[^}]*height:\s*auto;[^}]*border-radius:\s*12px;/s)
   expect(css).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer\s*\{[^}]*inset:\s*0;[^}]*border-radius:\s*0;/s)
 
-  // 42px chrome, header rhythm, A2 pure-white body, 3x12px accent bar, indented hairline, muted property grid, sticky footer
-  expect(css).toMatch(/\.sw-detail-drawer-chrome\s*\{[^}]*height:\s*42px;[^}]*border-bottom:\s*1px solid color-mix\(in srgb, var\(--sw-border\) 65%, transparent\);/s)
-  expect(css).toMatch(/\.sw-detail-drawer-header\s*\{[^}]*padding:\s*12px 20px 13px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-title\s*\{[^}]*font-size:\s*17px;[^}]*letter-spacing:\s*-0\.01em;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-description\s*\{[^}]*font-size:\s*12px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-body\s*\{[^}]*padding:\s*14px 20px 20px;[^}]*background:\s*var\(--sw-surface\);/s)
-  expect(css).toContain('border-top: 1px solid color-mix(in srgb, var(--sw-border) 65%, transparent);')
-  expect(css).toMatch(/::before\s*\{[^}]*width:\s*3px;[^}]*height:\s*12px;[^}]*border-radius:\s*2px;[^}]*background:\s*color-mix\(in srgb, var\(--sw-accent\) 78%, transparent\);/s)
-  expect(css).toMatch(/\.sw-detail-drawer-body\s+:is\(\[data-slot="property-grid"\],\s*\.sw-prop-grid\)\s*\{[^}]*background:\s*var\(--sw-muted-surface\);[^}]*border-radius:\s*8px;[^}]*padding:\s*12px 14px;/s)
-  expect(css).toMatch(/\.sw-detail-drawer-footer\s*\{[^}]*flex:\s*none;[^}]*padding:\s*10px 18px 12px;[^}]*border-top:\s*1px solid var\(--sw-border\);[^}]*background:\s*var\(--sw-surface\);/s)
+  // Impeccable v2: no outer focus ring, 44px chrome with sticky title, 20px/650 hero title with 18px gap,
+  // 14px/600 L2 headings, +14px content indent, +16px reply indent, 6px thin scrollbar with compensated right padding
+  expect(css).toMatch(/\.sw-modal\.sw-drawer\.sw-detail-drawer:is\(:focus,\s*:focus-visible\)[\s\S]*?outline:\s*none;/s)
+  const samplesCss = readFileSync(path.resolve(__dirname, '../lab/samples.css'), 'utf8')
+  expect(samplesCss).not.toMatch(/\.lab-content\s+\[id\]\[tabindex="-1"\]:focus\s*\{/)
+  expect(css).toMatch(/\.sw-detail-drawer-chrome\s*\{[^}]*height:\s*44px;[^}]*border-bottom:\s*1px solid transparent;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-chrome\[data-stuck="true"\]\s*\{[^}]*border-bottom-color:\s*var\(--sw-hairline,\s*var\(--sw-border\)\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-header\s*\{[^}]*padding:\s*0 0 18px;[^}]*margin-bottom:\s*18px;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-title\s*\{[^}]*font-size:\s*20px;[^}]*line-height:\s*28px;[^}]*font-weight:\s*650;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s*\{[^}]*scrollbar-gutter:\s*stable;[^}]*padding:\s*6px calc\(var\(--sw-drawer-pad-x,\s*24px\) - 6px\) 24px var\(--sw-drawer-pad-x,\s*24px\);/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body::-webkit-scrollbar\s*\{[^}]*width:\s*6px;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s+\[data-slot="comment-avatar"\]\s*\{[^}]*display:\s*none;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-body\s+\.sw-comment-card\[data-reply\]\s*\{[^}]*margin-inline-start:\s*16px;[^}]*padding-inline-start:\s*12px;/s)
+  expect(css).toMatch(/\.sw-detail-drawer-footer\s*\{[^}]*flex:\s*none;[^}]*padding:\s*10px var\(--sw-drawer-pad-x,\s*24px\) 14px;/s)
 
   render(<Records initial="A" />)
   const drawer = screen.getByRole('dialog')
@@ -646,4 +654,69 @@ it('stays open when the press that reopens it falls into the closing animation',
   expect(drawer()!.dataset.state).toBe('closed')
   finish()
   await waitFor(() => expect(document.activeElement).toBe(second))
+})
+
+it('supports Impeccable v2 single/split/nonModal layouts, sticky chrome title on scroll, and interactive chrome status preservation', async () => {
+  const user = userEvent.setup()
+  const onOutsideClick = vi.fn()
+  const onOpenChange = vi.fn()
+
+  // 1. Default single (520px) + sticky title on scroll
+  const { rerender } = render(
+    <DetailDrawer open onOpenChange={onOpenChange} title="激光测距模块" status={<StatusPill tone="info">进行中</StatusPill>}>
+      <p>正文内容</p>
+    </DetailDrawer>,
+  )
+  const drawer = document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')!
+  expect(drawer.dataset.size).toBe('sm')
+  expect(drawer.dataset.layout).toBe('single')
+  expect(drawer.dataset.nonModal).toBeUndefined()
+
+  const chrome = drawer.querySelector<HTMLElement>('[data-slot="detail-drawer-chrome"]')!
+  const body = drawer.querySelector<HTMLElement>('[data-slot="detail-drawer-body"]')!
+  expect(chrome.dataset.stuck).toBeUndefined()
+  expect(chrome.querySelector('[data-slot="detail-drawer-stuck-title"]')).toBeNull()
+  Object.defineProperty(body, 'scrollTop', { value: 60, configurable: true })
+  fireEvent.scroll(body)
+  expect(chrome.dataset.stuck).toBe('true')
+  expect(chrome.querySelector('[data-slot="detail-drawer-stuck-title"]')?.textContent).toBe('激光测距模块')
+
+  // 2. Split layout (760px + 288px aside)
+  rerender(
+    <DetailDrawer open onOpenChange={onOpenChange} title="激光测距模块" aside={<div>右侧属性栏</div>}>
+      <p>左侧协作流</p>
+    </DetailDrawer>,
+  )
+  expect(drawer.dataset.layout).toBe('split')
+  expect(drawer.querySelector('[data-slot="detail-drawer-aside"]')?.textContent).toContain('右侧属性栏')
+
+  // 3. Interactive toolbar in `status` stays pinned in chrome (e.g. CRM pool stepper)
+  rerender(
+    <DetailDrawer
+      open
+      onOpenChange={onOpenChange}
+      title="样本客户"
+      code="认领前速览"
+      status={<span>1 / 2<Button size="sm" variant="ghost">下一家</Button></span>}
+    >
+      <p>正文</p>
+    </DetailDrawer>,
+  )
+  expect(drawer.querySelector('[data-slot="detail-drawer-chrome"]')?.textContent).toContain('1 / 2')
+
+  // 4. Non-modal inspect mode: no overlay, outside button remains clickable without closing drawer
+  cleanup()
+  render(
+    <>
+      <button type="button" onClick={onOutsideClick}>外部操作</button>
+      <DetailDrawer open nonModal onOpenChange={onOpenChange} title="非模态审阅">
+        <p>跟随内容</p>
+      </DetailDrawer>
+    </>,
+  )
+  expect(document.querySelector('[data-slot="sheet-overlay"]')).toBeNull()
+  expect(document.querySelector<HTMLElement>('[data-slot="detail-drawer"]')?.dataset.nonModal).toBe('true')
+  await user.click(screen.getByRole('button', { name: '外部操作' }))
+  expect(onOutsideClick).toHaveBeenCalledOnce()
+  expect(onOpenChange).not.toHaveBeenCalled()
 })

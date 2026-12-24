@@ -449,3 +449,18 @@ it('adheres to semantic CSS variables and v2 standard gates without raw confirm/
   expect(css).toContain('.sw-activity-marker')
   expect(css).not.toMatch(/--cs-/)
 })
+
+it('defaults MentionComposer to compact single-row auto-grow mode and supports optional CommentThread title', () => {
+  render(
+    <>
+      <CommentThread title="协作评论" comments={[]} />
+      <MentionComposer value="" onChange={() => {}} candidates={CANDIDATES} onSubmit={() => {}} />
+    </>,
+  )
+  const heading = document.querySelector('[data-slot="comment-thread-title"]')
+  expect(heading?.textContent).toBe('协作评论')
+  const composer = document.querySelector<HTMLElement>('[data-slot="mention-composer"]')!
+  expect(composer.dataset.compact).toBe('true')
+  const textarea = screen.getByRole('textbox', { name: '评论输入框' }) as HTMLTextAreaElement
+  expect(textarea.rows).toBe(1)
+})
