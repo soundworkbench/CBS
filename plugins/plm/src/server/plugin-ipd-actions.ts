@@ -53,6 +53,8 @@ export const IPD_LOGGED_IN_ACTION_NAMES = [
   'ipdProjectCreate',
   'ipdProjectUpdate',
   'ipdProjectSchedule',
+  'ipdStageBaselineGet',
+  'ipdStageBaselineUpdate',
   'ipdProjectDetail',
   'ipdProjectRematch',
   'ipdProjectRematchRollback',

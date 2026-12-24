@@ -1,3 +1,4 @@
+import type { ProjectPlanFields } from './planCompletionRate';
 import { weeklySchema } from '../weekly-schema';
 import { z } from 'zod';
 import { projectLineNames } from '../product-lines';
@@ -129,7 +130,7 @@ export type * from './templateTypes';
 
 // ==================== Domain Entity Interfaces ====================
 
-export interface IpdProjectRecord {
+export interface IpdProjectRecord extends Partial<ProjectPlanFields> {
   weekly?: Partial<import('../weekly').Weekly>;
   id?: number | string;
   workItemId: string;

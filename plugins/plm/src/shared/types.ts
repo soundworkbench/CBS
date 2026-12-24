@@ -1,3 +1,4 @@
+import type { ProjectPlanFields } from './ipd/planCompletionRate';
 import type { PlmHubSummaryCounters } from './plm-types.js';
 
 export type AccessMode = 'pilot' | 'all_company';
@@ -112,7 +113,7 @@ export interface RoadmapItem {
   hasWf: number;
 }
 
-export interface RdProject {
+export interface RdProject extends Partial<ProjectPlanFields> {
   weekly?: Partial<import('./weekly').Weekly>;
   activeTasks?: string[];
   stageSummaries?: import('./projectStages').ProjectStageSummary[];

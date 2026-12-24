@@ -1,3 +1,4 @@
+import { projectPlans } from './stage-baseline-service';
 import type { Database } from '@nocobase/database';
 import { IpdServiceError, parseJsonArray, parseJsonObject, toPlainRow } from './ipd-error';
 import {
@@ -304,9 +305,13 @@ export async function loadIpdProjectDetail(db: Database, projectId: string) {
     };
   });
 
-  const release = (await projectSchedules(db, [projectRow], nodeRows)).get(cleanId)!;
+  const now = Date.now();
+  const [schedules, plans] = await Promise.all([
+    projectSchedules(db, [projectRow], nodeRows, now), projectPlans(db, [projectRow], nodeRows, now, auditRows),
+  ]);
+  const release = schedules.get(cleanId)!;
   return {
-    project: { ...project, ...completionRates(activeNodes), plannedReleaseDate: release.rel, od: release.od },
+    project: { ...project, ...plans.get(cleanId), ...completionRates(activeNodes), plannedReleaseDate: release.rel, od: release.od },
     nodes,
     availableArtifacts,
   };
