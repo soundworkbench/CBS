@@ -1795,6 +1795,43 @@
   line-height: 1.35;
 }
 
+.sw-cv-grid-cell-text {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw-cv-grid .sw-cv-open {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.sw-cv-grid-compact .ag-row {
+  min-height: 32px;
+}
+
+.sw-cv-grid-compact .ag-cell:not(:has(.ag-cell-wrapper)) {
+  padding-block: 3px;
+}
+
+.sw-cv-grid-compact .ag-cell-wrapper {
+  min-height: 32px;
+  padding-block: 3px;
+}
+
+.sw-cv-grid-compact .ag-header,
+.sw-cv-grid-compact .ag-header-row {
+  min-height: 32px;
+}
+
+.sw-cv-grid-compact .sw-cv-open {
+  min-height: 24px;
+}
+
 .sw-cv-grid .sw-cv-grid-cell-right .ag-cell-wrapper,
 .sw-cv-grid .sw-cv-grid-cell-right .ag-cell-value {
   justify-content: flex-end;

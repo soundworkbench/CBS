@@ -79,6 +79,14 @@ export interface CollectionColumnOption<T = any> {
   defaultHidden?: boolean
   /** The sort option its header applies. Defaults to the option with the same key. */
   sortKey?: string
+  /** Fixed column width in pixels (AG Grid engine). Omits flex sizing when set. */
+  width?: number
+  /** Minimum column width in pixels (AG Grid engine). */
+  minWidth?: number
+  /** Maximum column width in pixels (AG Grid engine). */
+  maxWidth?: number
+  /** Pins the column to the left or right edge (AG Grid engine). */
+  pinned?: 'left' | 'right'
 }
 
 /** A serializable snapshot, safe to persist or put in a link. */
@@ -229,6 +237,8 @@ export interface CollectionViewProps<T> extends Pick<RecordCollectionViewProps<T
   tableEngine?: 'native' | 'grid'
   /** Explicit height for the AG Grid engine. Omit to auto-size to content. */
   gridHeight?: React.CSSProperties['height']
+  /** Fires when a user finishes resizing a column in AG Grid list mode. */
+  onColumnResized?: (columnKey: string, width: number) => void
   className?: string
 }
 
@@ -708,7 +718,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
     searchPlaceholder = '搜索…', getSearchText = defaultSearchText, filters: defs = [], sortOptions = [],
     columns, modes = ['list'], tree, board, gantt, renderers, pageSize, footer, bulkActions, actions, density, className,
     renderDetail, getDetailProps, onActiveIdChange, loading, loadingMessage, error, onRetry, stickyHeader,
-    tableEngine = 'native', gridHeight,
+    tableEngine = 'native', gridHeight, onColumnResized,
     emptyTitle, emptyDescription, emptyAction, sidebar, sidebarCollapsible = true, sidebarActiveLabel,
     sidebarActive = !!sidebarActiveLabel, contextBar, contextKey, onClearAllFilters, searchMode,
   } = props
@@ -1055,6 +1065,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
           onSelectedIdsChange={context.onSelectedIdsChange}
           density={density}
           height={gridHeight}
+          onColumnResized={onColumnResized}
         />
       </React.Suspense>
     }

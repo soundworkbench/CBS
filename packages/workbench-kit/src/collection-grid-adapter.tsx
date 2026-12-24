@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { ColDef, GridApi, GridReadyEvent, RowClassRules, RowClickedEvent, SelectionChangedEvent, SortChangedEvent } from 'ag-grid-community'
+import type { ColDef, ColumnResizedEvent, GridApi, GridReadyEvent, RowClassRules, RowClickedEvent, SelectionChangedEvent, SortChangedEvent } from 'ag-grid-community'
 import { Button, Switch } from './controls'
 import { EmptyState } from './feedback'
 import {
@@ -32,6 +32,17 @@ function readColumnCell<T>(column: CollectionColumnOption<T>, item: T): React.Re
     .concat(raw as CollectionValue | CollectionValue[])
     .filter((value): value is string | number | boolean => value != null && value !== '')
   return values.length ? values.join('、') : <CellEmpty />
+}
+
+function renderGridCellContent(content: React.ReactNode): React.ReactNode {
+  if (typeof content === 'string' || typeof content === 'number') {
+    return (
+      <span className="sw-cv-grid-cell-text" title={String(content)}>
+        {content}
+      </span>
+    )
+  }
+  return content
 }
 
 function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -126,6 +137,7 @@ export interface CollectionGridListProps<T> {
   onSelectedIdsChange: (ids: readonly string[]) => void
   density?: 'comfortable' | 'compact'
   height?: React.CSSProperties['height']
+  onColumnResized?: (columnKey: string, width: number) => void
 }
 
 export function CollectionGridList<T>({
@@ -145,6 +157,7 @@ export function CollectionGridList<T>({
   onSelectedIdsChange,
   density,
   height,
+  onColumnResized,
 }: CollectionGridListProps<T>) {
   const gridApiRef = React.useRef<GridApi<T> | null>(null)
   const syncingSelectionRef = React.useRef(false)
@@ -166,7 +179,6 @@ export function CollectionGridList<T>({
     resizable: true,
     sortable: false,
     suppressMovable: true,
-    flex: 1,
     minWidth: 110,
   }), [])
 
@@ -174,6 +186,8 @@ export function CollectionGridList<T>({
     const sortKey = column.sortKey ?? column.key
     const isSortable = sortKeys.includes(sortKey)
     const isPrimary = column.key === primaryKey
+    const hasFixedWidth = column.width != null
+    const defaultMinWidth = isPrimary ? 180 : 110
     const alignClass = column.align === 'right'
       ? 'sw-cv-grid-cell-right'
       : column.align === 'center'
@@ -196,11 +210,13 @@ export function CollectionGridList<T>({
       type: column.align === 'right' ? 'rightAligned' : undefined,
       cellClass: alignClass,
       headerClass: headerAlignClass,
-      flex: isPrimary ? 1.4 : 1,
-      minWidth: isPrimary ? 180 : 110,
+      minWidth: column.minWidth ?? (hasFixedWidth ? Math.min(column.width!, defaultMinWidth) : defaultMinWidth),
+      ...(hasFixedWidth ? { width: column.width } : { flex: isPrimary ? 1.4 : 1 }),
+      ...(column.maxWidth != null ? { maxWidth: column.maxWidth } : {}),
+      ...(column.pinned != null ? { pinned: column.pinned } : {}),
       cellRenderer: (params: { data?: T }) => {
         if (params.data == null) return null
-        const content = readColumnCell(column, params.data)
+        const content = renderGridCellContent(readColumnCell(column, params.data))
         if (canOpen && isPrimary) {
           const id = getItemId(params.data)
           return (
@@ -286,12 +302,30 @@ export function CollectionGridList<T>({
     onOpen(event.data)
   }, [canOpen, onOpen])
 
+  const handleColumnResized = React.useCallback((event: ColumnResizedEvent<T>) => {
+    if (!onColumnResized || !event.finished) return
+    const targetColumn = event.column ?? (event.columns?.length === 1 ? event.columns[0] : null)
+    if (!targetColumn) return
+    const colId = targetColumn.getColId?.()
+    const actualWidth = targetColumn.getActualWidth?.()
+    if (!colId || typeof actualWidth !== 'number' || !Number.isFinite(actualWidth) || actualWidth <= 0) return
+    onColumnResized(colId, Math.round(actualWidth))
+  }, [onColumnResized])
+
+  const isCompact = density === 'compact'
+  const rowHeight = isCompact ? 32 : 38
+  const headerHeight = isCompact ? 32 : 36
+
   const rowSelection = React.useMemo(() => selectable
     ? { mode: 'multiRow' as const, checkboxes: true, headerCheckbox: true, enableClickSelection: false }
     : undefined, [selectable])
 
   return (
-    <div className="sw-cv-grid" data-slot="collection-grid-list" data-density={density}>
+    <div
+      className={isCompact ? 'sw-cv-grid sw-cv-grid-compact' : 'sw-cv-grid'}
+      data-slot="collection-grid-list"
+      data-density={density}
+    >
       <WorkbenchDataGrid<T>
         label={label}
         height={height ?? 'auto'}
@@ -299,6 +333,8 @@ export function CollectionGridList<T>({
         rowData={items as T[]}
         columnDefs={columnDefs}
         defaultColDef={defaultColDef}
+        rowHeight={rowHeight}
+        headerHeight={headerHeight}
         getRowId={params => getItemId(params.data)}
         rowClassRules={rowClassRules}
         rowSelection={rowSelection}
@@ -308,6 +344,7 @@ export function CollectionGridList<T>({
         onSortChanged={handleSortChanged}
         onSelectionChanged={handleSelectionChanged}
         onRowClicked={handleRowClicked}
+        onColumnResized={onColumnResized ? handleColumnResized : undefined}
       />
     </div>
   )
@@ -474,10 +511,10 @@ export function CollectionGridTree<T>({
         cellRenderer: (params: { data?: FlatGridTreeRow<GridTreePayload<T>> }) => {
           const row = params.data
           if (!row) return null
-          if ('render' in column) return column.render(row.data.node.data)
+          if ('render' in column) return renderGridCellContent(column.render(row.data.node.data))
           const value = row.data.numbers[index]
           if (value == null) return <CellEmpty />
-          return column.format ? column.format(value) : value
+          return renderGridCellContent(column.format ? column.format(value) : value)
         },
       }
     })
@@ -511,7 +548,11 @@ export function CollectionGridTree<T>({
   const showToolbar = hasExpandable || Boolean(tree.showEmptyFilter)
 
   return (
-    <div className="sw-cv-grid sw-cv-grid-tree" data-slot="collection-grid-tree" data-density={density}>
+    <div
+      className={density === 'compact' ? 'sw-cv-grid sw-cv-grid-tree sw-cv-grid-compact' : 'sw-cv-grid sw-cv-grid-tree'}
+      data-slot="collection-grid-tree"
+      data-density={density}
+    >
       {showToolbar && (
         <div className="sw-rc-tree-tools sw-cv-grid-tree-tools" data-slot="grid-tree-toolbar">
           {hasExpandable && (
@@ -552,6 +593,8 @@ export function CollectionGridTree<T>({
           rowData={flatRows}
           columnDefs={columnDefs}
           defaultColDef={defaultColDef}
+          rowHeight={density === 'compact' ? 32 : 38}
+          headerHeight={density === 'compact' ? 32 : 36}
           getRowId={getFlatGridTreeRowId}
           rowClassRules={rowClassRules}
           suppressCellFocus
