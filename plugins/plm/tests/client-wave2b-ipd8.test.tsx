@@ -687,7 +687,10 @@ describe('Product Workbench navigation, governance and IPD modules', () => {
       ),
     ).toEqual(['全部', '软研缺陷', '研发问题', '客户投诉']);
     // Risk row is excluded
-    expect(container.textContent).toContain('固件升级中断恢复失败');
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
+      expect(container.textContent).toContain('固件升级中断恢复失败');
+    }, { timeout: 5000 });
     expect(container.textContent).not.toContain('历史风险条目');
 
     // Checkbox click stops propagation

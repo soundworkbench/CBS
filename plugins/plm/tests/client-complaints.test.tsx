@@ -42,9 +42,10 @@ it('resolves a single complaint by URL and submits collaborator changes with its
 it('searches the table and registers a complaint with line-specific extensions', async () => {
   api.mockResolvedValue(detail);
   render(<UnifiedIssuesView initialSubTab="customer_complaint" initialData={initial} />);
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="collection-grid-list"] [data-issue-row="CC-42"]')).toBeTruthy(), { timeout: 5000 });
   fireEvent.change(screen.getByRole('searchbox', { name: '搜索问题' }), { target: { value: '声像噪声' } });
-  expect(screen.queryByText(issue.title)).toBeNull();
-  expect(screen.getByText('样例延迟')).toBeTruthy();
+  await vi.waitFor(() => expect(screen.queryByText(issue.title)).toBeNull(), { timeout: 5000 });
+  expect(await screen.findByText('样例延迟', undefined, { timeout: 5000 })).toBeTruthy();
   fireEvent.click(screen.getByText('登记客户投诉'));
   expect(screen.getByLabelText('异响特征')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('异响特征'), { target: { value: '振动' } });
@@ -84,8 +85,10 @@ it('isolates the complaint ledger and opens a legacy line in the matching templa
     { ...issue, id: 44, sourceSystem: 'meegle', issueCode: 'CC-44' }] };
   api.mockResolvedValue({ ...detail, customFields: { abnormalSound: '共振', extraNote: '说明' } });
   render(<UnifiedIssuesView initialSubTab="customer_complaint" initialData={data} />);
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="collection-grid-list"] [data-issue-row="CC-42"]')).toBeTruthy(), { timeout: 5000 });
+  const headers = Array.from(document.querySelectorAll('[data-slot="collection-grid-list"] [role="columnheader"]'), el => el.textContent?.trim());
   for (const name of ['序号', '客诉内容', '产品线', '产品型号', '故障分类', '严重度', '脱敏客户', '责任人', '协同人员', '反馈日期', '状态']) {
-    expect(screen.getByRole('columnheader', { name })).toBeTruthy();
+    expect(headers).toContain(name);
   }
   expect(screen.queryByText('来源分类')).toBeNull();
   expect(screen.queryByText('CC-44')).toBeNull();
@@ -95,8 +98,8 @@ it('isolates the complaint ledger and opens a legacy line in the matching templa
   expect(screen.queryByText('客诉编号')).toBeNull();
   expect(screen.queryByText('CC-42')).toBeNull();
   const content = screen.getByRole('button', { name: issue.title });
-  expect(content.getAttribute('data-issue-row')).toBe('CC-42');
-  expect(content.closest('tr')?.cells[0].textContent).toBe('1');
+  expect(content.querySelector('[data-issue-row]')?.getAttribute('data-issue-row')).toBe('CC-42');
+  expect(content.closest('[role="row"]')?.querySelector('[col-id="sequence"]')?.textContent).toBe('1');
   fireEvent.click(content);
   await waitFor(() => expect(api).toHaveBeenCalledWith('complaintGet', { id: 42 }));
   expect(await screen.findByDisplayValue('共振')).toBeTruthy();
@@ -126,13 +129,14 @@ it('uses the server total only in the footer, numbers consecutive pages and keep
   const footer = (await screen.findByText('共 2 页')).closest('[data-ledger-footer]');
   expect(load).toHaveBeenCalledWith(expect.objectContaining({ sourceType: 'customer_complaint', page: 1, pageSize: 20 }));
   expect(footer?.contains(screen.getByRole('navigation', { name: '问题分页' }))).toBe(true);
-  expect(screen.getByText('样例 20').closest('tr')?.cells[0].textContent).toBe('20');
+  await vi.waitFor(() => expect(document.querySelector('[data-slot="collection-grid-list"] [data-issue-row="CC-1"]')).toBeTruthy(), { timeout: 5000 });
+  expect(screen.getByText('样例 1').closest('[role="row"]')?.querySelector('[col-id="sequence"]')?.textContent).toBe('1');
   fireEvent.click(screen.getByRole('button', { name: '下一页' }));
-  const content = await screen.findByRole('button', { name: '模拟故障' });
+  const content = await screen.findByRole('button', { name: '模拟故障' }, { timeout: 5000 });
   expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 20 }));
-  const table = screen.getByRole('table', { name: '客诉列表' });
-  expect(table.textContent).not.toMatch(/CC-|ISS-/);
-  expect(Array.from(table.querySelectorAll('tbody tr'), row => row.firstElementChild?.textContent))
+  const grid = document.querySelector('[data-slot="collection-grid-list"]')!;
+  expect(grid.textContent).not.toMatch(/CC-|ISS-/);
+  expect(Array.from(grid.querySelectorAll('[role="row"][row-index] [col-id="sequence"]'), cell => cell.textContent))
     .toEqual(['21', '22', '23', '24']);
   for (const title of ['延迟', '重启后信号中断', '按键失效']) expect(screen.getByText(title)).toBeTruthy();
   expect(footer?.textContent).toContain('共 24 条客诉');
@@ -142,9 +146,9 @@ it('uses the server total only in the footer, numbers consecutive pages and keep
   expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, q: '模拟' }));
   expect(screen.getByText('共 1 页')).toBeTruthy();
   expect(screen.queryByText('下一页')).toBeNull();
-  expect(content.getAttribute('data-issue-row')).toBe('CC-42');
-  const filtered = screen.getByRole('button', { name: '模拟故障' });
-  expect(filtered.closest('tr')?.cells[0].textContent).toBe('1');
+  const filtered = await screen.findByRole('button', { name: '模拟故障' }, { timeout: 5000 });
+  expect(filtered.querySelector('[data-issue-row]')?.getAttribute('data-issue-row')).toBe('CC-42');
+  expect(filtered.closest('[role="row"]')?.querySelector('[col-id="sequence"]')?.textContent).toBe('1');
   fireEvent.click(filtered);
   await waitFor(() => expect(api).toHaveBeenCalledWith('complaintGet', { id: 42 }));
 });
@@ -158,10 +162,10 @@ it.each([
   const item = { ...issue, followUpNames: names, ownerName: '硬件工程师', maskedCustomer: '样＊＊＊' };
   api.mockResolvedValue({ ...detail, issue: item });
   render(<UnifiedIssuesView readOnly initialSubTab="customer_complaint" initialData={{ ...initial, items: [item] }} />);
-  const button = screen.getByRole('button', { name: issue.title });
-  const row = button.closest('tr')!;
-  expect(row.cells[7].textContent).toBe(summary);
-  expect(row.cells[8].textContent).toBe(others);
+  const button = await screen.findByRole('button', { name: issue.title }, { timeout: 5000 });
+  const row = button.closest('[role="row"]')!;
+  expect(row.querySelector('[col-id="ownerName"]')?.textContent).toBe(summary);
+  expect(row.querySelector('[col-id="collaborators"]')?.textContent).toBe(others);
   expect(row.textContent).toContain('样＊＊＊');
   fireEvent.click(button);
   const alias = await screen.findByLabelText('客户代称') as HTMLInputElement;

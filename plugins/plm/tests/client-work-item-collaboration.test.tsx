@@ -236,8 +236,11 @@ describe('Work item collaboration frontend wiring (Batch 2)', () => {
     );
 
     // Table shows dueDate column and value
-    expect(screen.getByText('截止日期')).toBeTruthy();
-    expect(screen.getByText('2026-12-30')).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(container.querySelector('[data-slot="collection-grid-list"]')).toBeTruthy();
+      expect(screen.getByText('截止日期')).toBeTruthy();
+      expect(screen.getByText('2026-12-30')).toBeTruthy();
+    }, { timeout: 5000 });
 
     // Open create drawer, set dueDate & docLink, verify reminder hint
     fireEvent.click(screen.getByRole('button', { name: '登记问题' }));
@@ -464,6 +467,7 @@ describe('Work item collaboration frontend wiring (Batch 2)', () => {
     );
 
     // Open Issue A and start uploading an image
+    await vi.waitFor(() => expect(container.querySelector('[data-slot="collection-grid-list"] [data-issue-row="ISS-2026-041"]')).toBeTruthy(), { timeout: 5000 });
     fireEvent.click(container.querySelector('[data-issue-row="ISS-2026-041"]')!);
     const dialogA = await screen.findByRole('dialog', { name: 'ISS-2026-041 · 低温启动偶发异常' });
     const fileInputA = within(dialogA).getByLabelText('上传图片附件') as HTMLInputElement;

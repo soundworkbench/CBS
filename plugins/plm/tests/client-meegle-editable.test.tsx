@@ -35,7 +35,9 @@ it.each(['风险', '问题'])('allows local %s changes with writeback off and ke
     ? <RisksView initialData={initialData} readOnly={readOnly} onUpdateRisk={update} />
     : <UnifiedIssuesView initialData={initialData} readOnly={readOnly} onUpdateIssue={update} />;
   const { container, rerender } = render(view(false));
-  const open = () => fireEvent.click(container.querySelector(risk ? '[data-risk-row]' : '[data-issue-row]')!);
+  const rowSelector = risk ? '[data-risk-row]' : '[data-issue-row]';
+  await vi.waitFor(() => expect(container.querySelector(rowSelector)).toBeTruthy(), { timeout: 5000 });
+  const open = () => fireEvent.click(container.querySelector(rowSelector)!);
   open();
   const picker = screen.getByRole('combobox', { name: risk ? '风险责任人' : '详情责任人' }) as HTMLInputElement;
   expect((screen.getByLabelText(risk ? '风险标题' : '详情标题') as HTMLInputElement).disabled).toBe(!risk);
@@ -68,8 +70,10 @@ it.each(['任务', '风险', '问题'])('moves a synced %s from the project draw
         initialData={syncedTasksResponse} onUpdateTask={update} />
     : kind === '风险' ? <RisksView {...props} onUpdateRisk={update} />
       : <UnifiedIssuesView {...props} onUpdateIssue={update} />);
-  fireEvent.click(container.querySelector(kind === '任务' ? '[data-edit-task]' :
-    kind === '风险' ? '[data-risk-row]' : '[data-issue-row]')!);
+  const rowSelector = kind === '任务' ? '[data-edit-task]' :
+    kind === '风险' ? '[data-risk-row]' : '[data-issue-row]';
+  await vi.waitFor(() => expect(container.querySelector(rowSelector)).toBeTruthy(), { timeout: 5000 });
+  fireEvent.click(container.querySelector(rowSelector)!);
   await chooseOption(await screen.findByRole('combobox', { name: kind + '所属项目' }), 'DEST');
   fireEvent.click(screen.getByRole('button', { name: kind === '任务' ? '保存变更' : kind === '风险' ? '保存修改' : '保存所属项目' }));
   await waitFor(() => expect(update).toHaveBeenCalledWith(kind === '任务' ? 901 : 8,
