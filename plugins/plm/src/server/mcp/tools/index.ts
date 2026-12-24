@@ -1,3 +1,4 @@
+import { projectPlans } from '../../ipd/stage-baseline-service';
 import { canPlmAction, plmConstraints, plmRoles, hasPlmOverrides, type PlmPolicyAction } from '../../rbac-policy';
 import { completionRates } from '../../ipd/ipd-mappers';
 import type { IpdRiskRecord } from '../../../shared/ipd-ops/wave2a';
@@ -239,9 +240,13 @@ async function loadProjectDetailForMcp(db: Database, projectId: string) {
       : Promise.resolve([]),
   ]);
 
-  const release = (await projectSchedules(db, [projectRow], nodeRows)).get(cleanId)!;
+  const now = Date.now();
+  const [schedules, plans] = await Promise.all([
+    projectSchedules(db, [projectRow], nodeRows, now), projectPlans(db, [projectRow], nodeRows, now, auditRows),
+  ]);
+  const release = schedules.get(cleanId)!;
   return {
-    project: { ...project, ...completionRates(nodeRows.map(toPlainRow)), plannedReleaseDate: release.rel, od: release.od },
+    project: { ...project, ...plans.get(cleanId), ...completionRates(nodeRows.map(toPlainRow)), plannedReleaseDate: release.rel, od: release.od },
     nodes: nodeRows.map((r: unknown) => mapWorkflowNodeRow(toPlainRow(r))),
     deliverables: delivRows.map((r: unknown) => mapDeliverableRow(toPlainRow(r))),
     criteria: critRows.map((r: unknown) => mapCriterionRow(toPlainRow(r))),
@@ -274,7 +279,7 @@ const definitions: readonly McpToolDefinition[] = [
   // ==================== 1. IPD Projects & Nodes (Read) ====================
   {
     name: 'ipd_projects_list',
-    description: '查询产品工作台 IPD 研发项目列表，支持按关键词、产品线、阶段或状态筛选。',
+    description: '查询 IPD 项目列表，含项目级别、计划完成率、预警等级、计分明细与阶段基线，支持按关键词、产品线、阶段或状态筛选。',
     actionKind: 'read',
     accessTier: 'read',
     targetEntity: 'rd_projects',
@@ -331,7 +336,7 @@ const definitions: readonly McpToolDefinition[] = [
 
   {
     name: 'ipd_project_detail',
-    description: '获取单个 IPD 研发项目的详情（含 lockVersion、本地防覆盖字段、流程节点、交付物及审计轨迹）。',
+    description: '获取单个 IPD 研发项目的详情（含项目级别、计划完成率、预警等级、计分明细、阶段基线、lockVersion、本地防覆盖字段、流程节点、交付物及审计轨迹）。',
     actionKind: 'read',
     accessTier: 'read',
     targetEntity: 'rd_projects',

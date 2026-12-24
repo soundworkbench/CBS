@@ -9,7 +9,7 @@ const MAX_ENTRIES = 24;
 // Unknown actions invalidate by default, including pollers that claim work via GET.
 const reads = new Set([
   'snapshot', 'planningBundle', 'cbbShelf', 'insightsList', 'systemOverview', 'refreshStatus',
-  'accessProfileMe', 'engineeringCatalog', 'hubSummary', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdProjectDetail',
+  'accessProfileMe', 'engineeringCatalog', 'hubSummary', 'ipdTemplates', 'ipdEmployeeDirectory', 'ipdProjectDetail', 'ipdStageBaselineGet',
   'ipdTasksList', 'ipdIssuesList', 'ipdWorkItemLinks', 'ipdWorkItemCloseCheck', 'ipdWorkItemHistory', 'ipdTimesheetList', 'ipdTimesheetSummary', 'gtmLaunchList',
   'ipdTimesheetMonthly', 'ipdTimesheetExport', 'feishuSunsetReadiness', 'feishuSunsetControls',
   'gtmSummary', 'plmOverview', 'plmParts', 'plmPartDetail', 'plmBom', 'plmBomSearch', 'plmBomCatalogTree',

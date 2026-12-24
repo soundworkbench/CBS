@@ -701,7 +701,7 @@ export class PluginRdWorkbenchServer extends Plugin {
     const actions = createActions(this.db);
     const enabled = new Set<string>(LOGGED_IN_ACTIONS);
     const mcpDirectActions = new Set<string>(MCP_ALL_ACTION_NAMES);
-    const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdTrEvaluate', 'ipdFormalReviewGet',
+    const ipdQueries = new Set(['ipdTemplates', 'ipdEmployeeDirectory', 'ipdWeeklyHistory', 'ipdProjectDetail', 'ipdStageBaselineGet', 'ipdTrEvaluate', 'ipdFormalReviewGet',
       'ipdProjectTeamGet', 'ipdReviewRolePolicyGet',
       'ipdProjectDocsList', 'ipdDeliverablePreview', 'ipdStageDeliverablesZip',
       'ipdTasksList', 'ipdIssuesList', 'ipdTimesheetList', 'ipdTimesheetSummary', 'ipdTimesheetDepartmentsList', 'ipdTimesheetMonthly', 'ipdTimesheetExport',
@@ -749,7 +749,7 @@ export class PluginRdWorkbenchServer extends Plugin {
               return sendError(ctx, 403, 'REVIEW_POLICY_FORBIDDEN', '仅管理员或 PMO 可修改评审角色配置');
             }
           }
-          if (name === 'ipdProjectSchedule') {
+          if (name === 'ipdProjectSchedule' || name === 'ipdStageBaselineUpdate') {
             ctx.state.scheduleRole = verified.find(role => computeWorkbenchCapabilities([role]).capabilities.canFreezeBaseline);
             if (!ctx.state.scheduleRole) return sendError(ctx, 403, 'FORBIDDEN_WRITE_ROLE', '需要项目基线管理权限');
           }

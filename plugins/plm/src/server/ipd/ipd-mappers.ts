@@ -1,3 +1,4 @@
+import { resolvePlanLevel } from '../../shared/ipd/planCompletionRate';
 import { criterionPrompt } from './node-criteria';
 import { isReleaseReview } from './release-bom';
 import { weeklyFromRow } from '../weekly';
@@ -152,7 +153,7 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
       ? row.plan_level.trim()
       : typeof rawMeta?.planLevel === 'string' && rawMeta.planLevel.trim()
         ? rawMeta.planLevel.trim()
-        : null;
+        : row.source !== 'native' ? resolvePlanLevel(String(row.node_key ?? ''), String(row.code ?? '')) : undefined;
   const wbsLevel =
     typeof rawMeta?.wbsLevel === 'number' && Number.isFinite(rawMeta.wbsLevel)
       ? rawMeta.wbsLevel
@@ -193,7 +194,7 @@ export function mapWorkflowNodeRow(row: Record<string, unknown>): IpdWorkflowNod
     autoRules: extractNodeAutoRules(row),
     ...(parentNodeKey !== null ? { parentNodeKey } : {}),
     ...(isSummary ? { isSummary: true } : {}),
-    ...(planLevel !== null ? { planLevel } : {}),
+    ...(planLevel ? { planLevel } : {}),
     ...(typeof rawMeta?.wbsLinked === 'boolean' && { wbsLinked: rawMeta.wbsLinked }),
     ...(wbsLevel !== undefined ? { wbsLevel } : {}),
     ...(reviewType !== null ? { reviewType } : {}),

@@ -1,3 +1,4 @@
+import { getStageBaseline, updateStageBaseline } from './ipd/stage-baseline-service';
 import { canPlmAction } from './rbac-policy';
 import type { Database } from '@nocobase/database';
 import type { ActionContext } from '@nocobase/server';
@@ -96,6 +97,34 @@ export function createIpdProjectActions(
           ...actor, sourceChannel: ctx.state.sourceChannel === 'mcp' ? 'mcp' : 'workbench',
         });
         sendJson(ctx, result);
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdStageBaselineGet: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'GET') throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 GET');
+        sendJson(ctx, await getStageBaseline(db, getProjectQuery(ctx)));
+      } catch (err) {
+        handleActionError(ctx, err);
+      }
+      await next();
+    },
+
+    ipdStageBaselineUpdate: async (ctx, next) => {
+      try {
+        if (ctx.request.method !== 'POST' && ctx.request.method !== 'PATCH') {
+          throw new IpdServiceError('METHOD_NOT_ALLOWED', 405, '请使用 POST 或 PATCH');
+        }
+        const role = ctx.state.scheduleRole;
+        if (typeof role !== 'string' || ctx.state.sourceChannel === 'mcp') {
+          throw new IpdServiceError('FORBIDDEN_WRITE_ROLE', 403, '需要项目基线管理权限');
+        }
+        sendJson(ctx, await updateStageBaseline(db, getRequestBody(ctx), {
+          userId: getActorFromContext(ctx).userId, role,
+        }));
       } catch (err) {
         handleActionError(ctx, err);
       }
