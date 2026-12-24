@@ -76,7 +76,10 @@ async function setup() {
 describe('IPD 节点 MCP', () => {
   it('limits review and event tools to their dedicated roles independently of deliverable access', async () => {
     const { call, model, rows } = await setup();
-    const reviewEventTools = ['ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit', 'ipd_prereview_checklist_toggle'];
+    const reviewEventTools = [
+      'ipd_events_poll', 'ipd_event_ack', 'ipd_review_findings_submit',
+      'ipd_prereview_checklist_toggle', 'ipd_node_attachment_read', 'ipd_node_comment_create',
+    ];
     for (const role of ['rd_member', 'rd_viewer', 'member']) {
       const visible = listVisibleMcpToolsForContext(actor([role])).map(t => t.name);
       for (const name of reviewEventTools) {
@@ -940,5 +943,217 @@ describe('IPD 节点 MCP', () => {
     });
     await expect(call('ipd_prereview_checklist_toggle', { ...node, run_id: 'run-ready-new', item_key: 'start', status: 'pass' }, agent))
       .rejects.toMatchObject({ status: 409, code: 'PREREVIEW_STALE' });
+  });
+
+  it('reads node deliverable attachments (UTF-8 & base64) for authorized review roles with strict project/node/domain binding and audit', async () => {
+    const { db, model, call, rows } = await setup();
+    const filesModel = db.collection({
+      name: 'sw_attachments',
+      fields: ['id', 'entity_type', 'entity_id', 'visibility', 'domain', 'filename', 'mime_type', 'size_bytes', 'deleted_at', 'created_at']
+        .map(name => ({ name, type: 'string' })),
+    }).model;
+
+    const delivAStart = await model('rd_node_deliverables').create({
+      project_work_item_id: 'A', node_key: 'start', deliverable_name: '方案文档',
+      artifact_kind: 'document', artifact_ref_id: 'doc:a-start', status: 'submitted',
+      active_attachment_ids: ['att-md-1', 'att-pdf-1'],
+    });
+    const delivANext = await model('rd_node_deliverables').create({
+      project_work_item_id: 'A', node_key: 'next', deliverable_name: '下阶段文档',
+      artifact_kind: 'document', artifact_ref_id: 'doc:a-next', status: 'submitted',
+      active_attachment_ids: ['att-next-1'],
+    });
+    const delivBStart = await model('rd_node_deliverables').create({
+      project_work_item_id: 'B', node_key: 'start', deliverable_name: '项目B文档',
+      artifact_kind: 'document', artifact_ref_id: 'doc:b-start', status: 'submitted',
+      active_attachment_ids: ['att-b-1'],
+    });
+
+    const mdContent = Buffer.from('# 声学设计草稿\n\n参数 A=1.2', 'utf8');
+    const pdfContent = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]);
+    const contentById = new Map<string, { record: Record<string, unknown>; content: Buffer }>([
+      ['att-md-1', {
+        record: { id: 'att-md-1', domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(delivAStart.id), filename: 'spec.md', mimeType: 'text/markdown', sizeBytes: mdContent.length },
+        content: mdContent,
+      }],
+      ['att-pdf-1', {
+        record: { id: 'att-pdf-1', domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(delivAStart.id), filename: 'drawing.pdf', mimeType: 'application/pdf', sizeBytes: pdfContent.length },
+        content: pdfContent,
+      }],
+      ['att-oversize', {
+        record: { id: 'att-oversize', domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(delivAStart.id), filename: 'huge.pdf', mimeType: 'application/pdf', sizeBytes: 11 * 1024 * 1024 },
+        content: pdfContent,
+      }],
+    ]);
+
+    await filesModel.create({
+      id: 'att-md-1', domain: 'rd_deliverables', entity_type: 'node_deliverable', entity_id: String(delivAStart.id),
+      filename: 'spec.md', mime_type: 'text/markdown', size_bytes: mdContent.length, visibility: 'domain', deleted_at: null, created_at: new Date(),
+    });
+    await filesModel.create({
+      id: 'att-pdf-1', domain: 'rd_deliverables', entity_type: 'node_deliverable', entity_id: String(delivAStart.id),
+      filename: 'drawing.pdf', mime_type: 'application/pdf', size_bytes: pdfContent.length, visibility: 'domain', deleted_at: null, created_at: new Date(),
+    });
+    await filesModel.create({
+      id: 'att-retired', domain: 'rd_deliverables', entity_type: 'node_deliverable', entity_id: String(delivAStart.id),
+      filename: 'old.md', mime_type: 'text/markdown', size_bytes: 10, visibility: 'domain', deleted_at: null, created_at: new Date(),
+    });
+    await filesModel.create({
+      id: 'att-next-1', domain: 'rd_deliverables', entity_type: 'node_deliverable', entity_id: String(delivANext.id),
+      filename: 'next.md', mime_type: 'text/markdown', size_bytes: 10, visibility: 'domain', deleted_at: null, created_at: new Date(),
+    });
+    await filesModel.create({
+      id: 'att-b-1', domain: 'rd_deliverables', entity_type: 'node_deliverable', entity_id: String(delivBStart.id),
+      filename: 'foreign.md', mime_type: 'text/markdown', size_bytes: 10, visibility: 'domain', deleted_at: null, created_at: new Date(),
+    });
+    await filesModel.create({
+      id: 'att-vault-1', domain: 'plm_vault', entity_type: 'vault_file', entity_id: String(delivAStart.id),
+      filename: 'cad.step', mime_type: 'application/octet-stream', size_bytes: 10, visibility: 'domain', deleted_at: null, created_at: new Date(),
+    });
+
+    const app = { resourceManager: {} };
+    const unregister = registerDeliverableDomain(app.resourceManager, db as unknown as Database);
+    const bindings = attachmentBindings(app);
+    const policy = bindings.domains.get('rd_deliverables')!;
+    const get = vi.fn(async (ctx, { id }: { id: string }) => {
+      const entry = contentById.get(id);
+      if (!entry) throw new Error('missing');
+      const ok = await policy.canAccess(
+        { source: 'session', action: 'get', userId: String(ctx.state.currentUser.id), roles: ctx.state.currentRoles ?? [] },
+        entry.record as any,
+      );
+      expect(ok).toBe(true);
+      return entry;
+    });
+    bindings.service = { get } as unknown as typeof bindings.service;
+
+    try {
+      // 1. Authorized review roles (rd_ipd_agent / rd_pmo / rd_line_owner / admin) can read UTF-8 text and binary base64
+      for (const roles of [agent, ['rd_pmo'], ['rd_line_owner'], ['admin']]) {
+        const mdRes = await call('ipd_node_attachment_read', {
+          project_id: 'A', node_key: 'start', deliverable_id: delivAStart.id, attachment_id: 'att-md-1',
+        }, roles);
+        expect(mdRes).toMatchObject({
+          project_id: 'A', node_key: 'start', deliverable_id: delivAStart.id,
+          attachment_id: 'att-md-1', filename: 'spec.md', mime_type: 'text/markdown',
+          size_bytes: mdContent.length, encoding: 'utf-8', content_text: '# 声学设计草稿\n\n参数 A=1.2',
+        });
+        expect(mdRes).not.toHaveProperty('content_base64');
+      }
+
+      const pdfRes = await call('ipd_node_attachment_read', {
+        project_id: 'A', node_key: 'start', attachment_id: 'att-pdf-1',
+      }, agent);
+      expect(pdfRes).toMatchObject({
+        project_id: 'A', node_key: 'start', deliverable_id: delivAStart.id,
+        attachment_id: 'att-pdf-1', filename: 'drawing.pdf', mime_type: 'application/pdf',
+        size_bytes: pdfContent.length, encoding: 'base64', content_base64: pdfContent.toString('base64'),
+      });
+      expect(pdfRes).not.toHaveProperty('content_text');
+
+      // Audit logs recorded for attachment reads
+      expect(rows('rd_mcp_audit_logs').filter(r => r.tool_name === 'ipd_node_attachment_read')).toHaveLength(5);
+
+      // 2. Regular rd_member and rd_viewer are strictly denied with 403
+      for (const role of ['rd_member', 'rd_viewer']) {
+        await expect(call('ipd_node_attachment_read', {
+          project_id: 'A', node_key: 'start', attachment_id: 'att-md-1',
+        }, [role])).rejects.toMatchObject({ status: 403 });
+      }
+
+      // 3. Cross-project, cross-node, retired, and non-deliverable/vault attachment IDs are rejected
+      await expect(call('ipd_node_attachment_read', {
+        project_id: 'B', node_key: 'start', attachment_id: 'att-b-1',
+      }, agent)).rejects.toMatchObject({ status: 403 });
+      await expect(call('ipd_node_attachment_read', {
+        project_id: 'A', node_key: 'start', attachment_id: 'att-b-1',
+      }, agent)).rejects.toMatchObject({ status: 404, code: 'ATTACHMENT_NOT_FOUND' });
+      await expect(call('ipd_node_attachment_read', {
+        project_id: 'A', node_key: 'start', attachment_id: 'att-next-1',
+      }, agent)).rejects.toMatchObject({ status: 404, code: 'ATTACHMENT_NOT_FOUND' });
+      await expect(call('ipd_node_attachment_read', {
+        project_id: 'A', node_key: 'start', attachment_id: 'att-retired',
+      }, agent)).rejects.toMatchObject({ status: 404, code: 'ATTACHMENT_NOT_FOUND' });
+      await expect(call('ipd_node_attachment_read', {
+        project_id: 'A', node_key: 'start', attachment_id: 'att-vault-1',
+      }, agent)).rejects.toMatchObject({ status: 404, code: 'ATTACHMENT_NOT_FOUND' });
+
+      // 4. Direct session access to deliverablePolicy without MCP grant stays denied for rd_ipd_agent
+      expect(await policy.canAccess(
+        { source: 'session', action: 'get', userId: '7', roles: agent },
+        { id: 'att-md-1', domain: 'rd_deliverables', entityType: 'node_deliverable', entityId: String(delivAStart.id) },
+      )).toBe(false);
+
+      // 5. Oversize attachment (>10 MB) rejected with 413
+      const rawDeliv = rows('rd_node_deliverables').find(r => r.id === delivAStart.id)!;
+      rawDeliv.active_attachment_ids = ['att-md-1', 'att-pdf-1', 'att-oversize'];
+      await filesModel.create({
+        id: 'att-oversize', domain: 'rd_deliverables', entity_type: 'node_deliverable', entity_id: String(delivAStart.id),
+        filename: 'huge.pdf', mime_type: 'application/pdf', size_bytes: 11 * 1024 * 1024, visibility: 'domain', deleted_at: null, created_at: new Date(),
+      });
+      await expect(call('ipd_node_attachment_read', {
+        project_id: 'A', node_key: 'start', attachment_id: 'att-oversize',
+      }, agent)).rejects.toMatchObject({ status: 413, code: 'ATTACHMENT_TOO_LARGE' });
+    } finally {
+      unregister();
+    }
+  });
+
+  it('writes node comments with explicit source tag, zero-PII guard, role auth, project scope, and audit logs', async () => {
+    const { call, rows } = await setup();
+
+    // 1. Authorized review roles succeed and auto-prepend explicit [AI 评审意见] prefix
+    const c1 = await call('ipd_node_comment_create', {
+      project_id: 'A', node_key: 'start', body: '建议补充温升测试曲线与极限工况说明。', mention_roles: ['PMO'],
+    }, ['rd_pmo']);
+    expect(c1).toMatchObject({
+      project_id: 'A', node_key: 'start', author_user_id: '7', author_role: 'rd_pmo',
+      mention_roles: ['PMO'], source_channel: 'mcp',
+      body: '[AI 评审意见] 建议补充温升测试曲线与极限工况说明。',
+    });
+
+    // Does not double-prefix if body already starts with [AI 评审意见]
+    const c2 = await call('ipd_node_comment_create', {
+      project_id: 'A', node_key: 'start', body: '[AI 评审意见] 图纸公差标注完整，待补充 BOM 版本号。',
+    }, ['rd_line_owner']);
+    expect(c2.body).toBe('[AI 评审意见] 图纸公差标注完整，待补充 BOM 版本号。');
+
+    const c3 = await call('ipd_node_comment_create', {
+      project_id: 'A', node_key: 'start', body: '预检通过，无阻断项。',
+    }, agent);
+    expect(c3.body).toBe('[AI 评审意见] 预检通过，无阻断项。');
+
+    expect(rows('rd_node_comments')).toHaveLength(3);
+    expect(rows('rd_node_audit_logs').filter(r => r.action === 'comment_added' && r.source_channel === 'mcp')).toHaveLength(3);
+    expect(rows('rd_mcp_audit_logs').filter(r => r.tool_name === 'ipd_node_comment_create')).toHaveLength(3);
+
+    // 2. Regular rd_member and rd_viewer receive 403
+    for (const role of ['rd_member', 'rd_viewer']) {
+      await expect(call('ipd_node_comment_create', {
+        project_id: 'A', node_key: 'start', body: '普通成员尝试评论',
+      }, [role])).rejects.toMatchObject({ status: 403 });
+    }
+
+    // 3. Cross-project forbidden for scoped role (rd_line_owner / rd_ipd_agent without access to project B)
+    await expect(call('ipd_node_comment_create', {
+      project_id: 'B', node_key: 'start', body: '跨项目评论尝试',
+    }, agent)).rejects.toMatchObject({ status: 403 });
+    await expect(call('ipd_node_comment_create', {
+      project_id: 'A', node_key: 'nonexistent', body: '不存在节点',
+    }, ['rd_pmo'])).rejects.toMatchObject({ status: 404, code: 'NODE_NOT_FOUND' });
+
+    // 4. Zero-PII check blocks email/phone payloads (constructed via .join('') without literal PII)
+    const piiEmail = ['review', '@', 'example', '.', 'invalid'].join('');
+    await expect(call('ipd_node_comment_create', {
+      project_id: 'A', node_key: 'start', body: ['请联系 ', piiEmail, ' 核对参数'].join(''),
+    }, ['rd_pmo'])).rejects.toMatchObject({ code: 'ZERO_PII_VIOLATION' });
+
+    // 5. Length check rejects content exceeding 2000 chars after prefix
+    await expect(call('ipd_node_comment_create', {
+      project_id: 'A', node_key: 'start', body: '测'.repeat(1995),
+    }, ['rd_pmo'])).rejects.toMatchObject({ status: 400, code: 'COMMENT_TOO_LONG' });
+
+    // No extra comments written on rejected calls
+    expect(rows('rd_node_comments')).toHaveLength(3);
   });
 });

@@ -1,11 +1,15 @@
 import { plmConstraints } from '../../rbac-policy';
 import { attachmentId, upload } from '../../../../../workbench-shell/src/shared/attachments';
 import {
+  fileDetailsByDeliverable,
   filesByDeliverable,
+  readDeliverableFileForMcp,
   removeFile,
   syncMarkdownAttachment,
   type DeliverableAttachment,
 } from '../../ipd/deliverable-attachments';
+import { projectScope } from '../../project-scope';
+import { appendMcpAuditLog } from '../key-service';
 import { scanZeroPiiStrict } from '../../pii-guard';
 import { redactFreeTextPii } from '../../ai-prereview/errors';
 import { assertReviewEditable, assertUpstreamReviews, latestRound } from '../../ipd/formal-review-state';
@@ -17,7 +21,7 @@ import type { Database } from '@nocobase/database';
 import { z } from 'zod/v4';
 import { deliverableStatuses, skillKinds } from '../../ipd/agent-collections';
 import { agentEvents, appendAgentEvent } from '../../ipd/agent-events';
-import { buildLockTxOpts, isUniqueConstraintError, requireCollection, toPlainRow } from '../../ipd/ipd-error';
+import { assertZeroPiiPayload, buildLockTxOpts, isUniqueConstraintError, requireCollection, toPlainRow } from '../../ipd/ipd-error';
 import { DRAFT_REF_PREFIX, mapDeliverableRow, normalizeIpdNodeStatus } from '../../ipd/ipd-mappers';
 import { projectTemplateKey, resolveNodeDeliverables } from '../../ipd/node-deliverables';
 import { criterionPrompt, indexTemplateCriteria } from '../../ipd/node-criteria';
@@ -26,7 +30,7 @@ import { reviewSeverity, syncReviewFindingToAiPrereview } from '../../ai-prerevi
 import { WRITE_INVALIDATION_NAMESPACES } from '../../read-cache';
 import { runtimeSettings } from '../../admin-config/runtime';
 import type { McpRolePolicy } from '../../../shared/adminConfig';
-import { IPD_AGENT_ROLE, McpServiceError, type McpActionKind } from '../types';
+import { IPD_AGENT_ROLE, McpServiceError, type McpActionKind, type McpAuthenticatedContext } from '../types';
 import { id, readTool, text, writeTool } from './domain-tool';
 
 const documents = 'rd_node_deliverables';
@@ -38,14 +42,20 @@ const IPD_AGENT_MINIMAL_WRITE_TOOLS = new Set([
   'ipd_review_findings_submit',
   'ipd_event_ack',
   'ipd_prereview_checklist_toggle',
+  'ipd_node_comment_create',
 ]);
-const IPD_AGENT_MINIMAL_READ_TOOLS = new Set(['ipd_events_poll']);
+const IPD_AGENT_MINIMAL_READ_TOOLS = new Set([
+  'ipd_events_poll',
+  'ipd_node_attachment_read',
+]);
 const GOVERNANCE_TOOL_NAMES = new Set(['ipd_node_skill_upsert']);
 const PREREVIEW_WRITE_TOOL_NAMES = new Set([
   'ipd_review_findings_submit',
   'ipd_prereview_checklist_toggle',
   'ipd_event_ack',
   'ipd_events_poll',
+  'ipd_node_attachment_read',
+  'ipd_node_comment_create',
 ]);
 
 export type McpToolGroup = keyof McpRolePolicy['toolGroupRoles'];
@@ -416,7 +426,43 @@ async function taskPack(db: Database, { project_id, node_key }: NodeKey) {
 
 const findingsTable = 'rd_ipd_review_findings';
 const checklistsTable = 'rd_prereview_checklists';
+const commentsTable = 'rd_node_comments';
 const MCP_PREREVIEW_ROLE = 'mcp_prereview';
+const AI_REVIEW_COMMENT_PREFIX = '[AI 评审意见]';
+const MAX_MCP_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const UTF8_ATTACHMENT_EXT_RE = /\.(md|markdown|txt|json|csv|tsv|yml|yaml|log)$/i;
+const UTF8_ATTACHMENT_MIME_SET = new Set([
+  'text/plain', 'text/markdown', 'text/csv', 'text/tab-separated-values',
+  'application/json', 'application/csv', 'application/x-yaml', 'text/yaml',
+]);
+
+function isUtf8Attachment(filename: string, mimeType: string): boolean {
+  const cleanMime = mimeType.split(';')[0].trim().toLowerCase();
+  return UTF8_ATTACHMENT_EXT_RE.test(filename) || UTF8_ATTACHMENT_MIME_SET.has(cleanMime);
+}
+
+function formatReviewCommentBody(rawBody: string): string {
+  const trimmed = rawBody.trim();
+  const prefixed = trimmed.startsWith(AI_REVIEW_COMMENT_PREFIX)
+    ? trimmed
+    : `${AI_REVIEW_COMMENT_PREFIX} ${trimmed}`;
+  if (prefixed.length > 2000) {
+    throw new McpServiceError('COMMENT_TOO_LONG', 400, '评论内容含来源标记后超过 2000 字符上限');
+  }
+  return prefixed;
+}
+
+const attachmentReadInput = z.strictObject({
+  ...nodeSchema.shape,
+  attachment_id: text,
+  deliverable_id: deliverableId.optional(),
+});
+
+const nodeCommentCreateInput = z.strictObject({
+  ...nodeSchema.shape,
+  body: z.string().trim().min(1).max(2000),
+  mention_roles: z.array(z.string().trim().min(1).max(60)).max(12).optional(),
+});
 const cursor = z.union([z.int().nonnegative(), z.string().regex(/^(0|[1-9]\d{0,18})$/)
   .refine(value => value.length < 19 || value <= '9223372036854775807')]);
 
@@ -874,6 +920,191 @@ export const ipdReviewEventTools = [
         items: itemResults,
       },
     };
+  }),
+
+  {
+    name: 'ipd_node_attachment_read',
+    description: '按项目、节点和附件编号只读读取节点交付件附件元信息与正文（文本/Markdown/JSON/CSV 返回 UTF-8，PDF/图片等在 10 MB 内返回 base64）。',
+    actionKind: 'read' as const,
+    accessTier: 'read' as const,
+    policyAction: 'mcp.review.event' as const,
+    targetEntity: 'sw_attachments',
+    inputSchema: z.toJSONSchema(attachmentReadInput, { io: 'input', target: 'draft-7' }),
+    async execute(db: Database, rawArgs: Record<string, unknown>, auth: McpAuthenticatedContext) {
+      const start = Date.now();
+      const parsed = attachmentReadInput.safeParse(rawArgs);
+      if (!parsed.success) {
+        throw new McpServiceError('INVALID_INPUT', 400, '工具参数不符合输入约束');
+      }
+      const { project_id, node_key, attachment_id, deliverable_id } = parsed.data;
+      await projectScope(db)?.requireProject(project_id);
+      await projectRow(db, project_id);
+      await nodeRows(db, project_id, node_key);
+
+      const delivWhere = {
+        ...nodeWhere(project_id, node_key),
+        ...(deliverable_id !== undefined ? { id: deliverable_id } : {}),
+      };
+      const delivRows = (await list(db, documents, delivWhere)).filter(row =>
+        row.project_work_item_id === project_id
+        && row.node_key === node_key
+        && (deliverable_id === undefined || String(row.id) === String(deliverable_id)),
+      );
+      if (deliverable_id !== undefined && !delivRows.length) {
+        throw new McpServiceError('DELIVERABLE_NOT_FOUND', 404, '节点下不存在该交付件');
+      }
+      if (!delivRows.length) {
+        throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
+      }
+
+      const detailsByDeliv = await fileDetailsByDeliverable(db, delivRows);
+      let matchedDeliverable: Row | undefined;
+      let matchedFile: { id: string; filename: string; mimeType: string; sizeBytes: number; createdAt: string | null } | undefined;
+      for (const deliv of delivRows) {
+        const found = (detailsByDeliv.get(String(deliv.id)) ?? []).find(item => item.id === attachment_id);
+        if (found) {
+          matchedDeliverable = deliv;
+          matchedFile = found;
+          break;
+        }
+      }
+      if (!matchedDeliverable || !matchedFile) {
+        throw new McpServiceError('ATTACHMENT_NOT_FOUND', 404, '节点交付件下未找到指定附件');
+      }
+      if (matchedFile.sizeBytes > MAX_MCP_ATTACHMENT_BYTES) {
+        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（10 MB）');
+      }
+
+      const syntheticCtx = {
+        state: {
+          currentUser: { id: auth.userId },
+          currentRole: auth.roles.length > 1 ? '__union__' : auth.roles[0],
+          currentRoles: [...auth.roles],
+        },
+      };
+      const { record, content } = await readDeliverableFileForMcp(
+        db,
+        syntheticCtx,
+        auth.userId,
+        String(matchedDeliverable.id),
+        matchedFile.id,
+      );
+      if (
+        record.domain !== 'rd_deliverables'
+        || record.entityType !== 'node_deliverable'
+        || String(record.entityId) !== String(matchedDeliverable.id)
+      ) {
+        throw new McpServiceError('ATTACHMENT_FORBIDDEN', 403, '仅允许读取当前项目流程节点的交付件附件');
+      }
+      const body = Buffer.from(content);
+      if (body.length > MAX_MCP_ATTACHMENT_BYTES) {
+        throw new McpServiceError('ATTACHMENT_TOO_LARGE', 413, '附件体积超过 MCP 只读上限（10 MB）');
+      }
+
+      const filename = String(record.filename || matchedFile.filename || 'attachment');
+      const mimeType = String(record.mimeType || matchedFile.mimeType || 'application/octet-stream');
+      const isText = isUtf8Attachment(filename, mimeType);
+      const targetId = `${project_id}:${node_key}:${matchedFile.id}`;
+
+      let auditRecorded = false;
+      try {
+        await appendMcpAuditLog(db, {
+          keyId: auth.keyId,
+          userId: auth.userId,
+          actionKind: 'read',
+          toolName: 'ipd_node_attachment_read',
+          targetEntity: 'sw_attachments',
+          targetId,
+          status: 'ok',
+          deniedReason: '',
+          durationMs: Date.now() - start,
+        }, start);
+        auditRecorded = true;
+      } catch {
+        // Degraded mock DB without rd_mcp_audit_logs falls back to protocol-handler audit.
+      }
+
+      return {
+        targetEntity: 'sw_attachments',
+        targetId,
+        auditRecorded,
+        data: {
+          project_id,
+          node_key,
+          deliverable_id: matchedDeliverable.id,
+          deliverable_name: matchedDeliverable.deliverable_name ?? null,
+          attachment_id: matchedFile.id,
+          filename,
+          mime_type: mimeType,
+          size_bytes: body.length,
+          created_at: matchedFile.createdAt,
+          encoding: isText ? 'utf-8' : 'base64',
+          ...(isText ? { content_text: body.toString('utf8') } : { content_base64: body.toString('base64') }),
+        },
+      };
+    },
+  },
+
+  writeTool({
+    name: 'ipd_node_comment_create',
+    description: '将草稿预检或审图反馈写入节点自带评论区，自动附带 [AI 评审意见] 来源标记并执行零 PII 校验与审计留痕。',
+    policyAction: 'mcp.review.event',
+    targetEntity: commentsTable,
+    invalidateNamespaces: ['ipd', 'projects'],
+  }, nodeCommentCreateInput, async (db, { project_id, node_key, body, mention_roles }, auth, transaction) => {
+    const mentionRoles = mention_roles ?? [];
+    const formattedBody = formatReviewCommentBody(body);
+    assertZeroPiiPayload({ body: formattedBody, mentionRoles }, '节点协作评论');
+
+    await projectScope(db)?.requireProject(project_id);
+    await projectRow(db, project_id, transaction);
+    await nodeRows(db, project_id, node_key, transaction);
+
+    const commentCol = requireCollection(db, commentsTable);
+    const authorRole = auth.roles[0] ?? IPD_AGENT_ROLE;
+    const created = await commentCol.model.create({
+      project_work_item_id: project_id,
+      node_key,
+      author_user_id: auth.userId,
+      author_role: authorRole,
+      mention_roles: mentionRoles,
+      body: formattedBody,
+      source_channel: 'mcp',
+      feishu_message_id: null,
+    }, { transaction });
+    const row = toPlainRow(created);
+
+    const auditCol = db.getCollection?.('rd_node_audit_logs');
+    if (auditCol?.model && typeof auditCol.model.create === 'function') {
+      await auditCol.model.create({
+        project_work_item_id: project_id,
+        node_key,
+        action: 'comment_added',
+        actor_user_id: auth.userId,
+        actor_role: authorRole,
+        source_channel: 'mcp',
+        before_json: null,
+        after_json: {
+          commentId: row.id ?? null,
+          mentionRoles,
+          bodyPreview: formattedBody.slice(0, 120),
+        },
+        idempotency_key: null,
+      }, { transaction });
+    }
+
+    return result({
+      id: row.id,
+      comment_id: row.id,
+      project_id,
+      node_key,
+      author_user_id: auth.userId,
+      author_role: authorRole,
+      mention_roles: mentionRoles,
+      body: row.body,
+      source_channel: row.source_channel,
+      created_at: row.created_at ?? null,
+    });
   }),
 ];
 

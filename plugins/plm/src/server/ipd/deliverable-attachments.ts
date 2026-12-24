@@ -15,7 +15,7 @@ import { IpdServiceError, parseJsonArray, toPlainRow } from './ipd-error';
 const domain = 'rd_deliverables';
 const entityType = 'node_deliverable';
 const services = new WeakMap<Database, ReturnType<typeof serverAttachments>>();
-const mutation = new AsyncLocalStorage<{ userId: string; entityId: string; deleteId?: string }>();
+const mutation = new AsyncLocalStorage<{ userId: string; entityId: string; deleteId?: string; readId?: string }>();
 export const fileInput = z.object({
   filename: upload.shape.filename,
   contentBase64: z.string().min(4).max(4 * Math.ceil(maxDeliverableBytes / 3)),
@@ -38,7 +38,13 @@ export function deliverablePolicy(db: Database): AttachmentPolicy {
       if (actor.action === 'register' || actor.action === 'delete') {
         const grant = mutation.getStore();
         return grant?.userId === actor.userId && grant.entityId === record.entityId &&
-          (actor.action === 'delete' ? grant.deleteId === record.id : !grant.deleteId);
+          (actor.action === 'delete' ? grant.deleteId === record.id : !grant.deleteId && !grant.readId);
+      }
+      if (actor.action === 'get') {
+        const grant = mutation.getStore();
+        if (grant?.readId && grant.userId === actor.userId && grant.entityId === record.entityId && grant.readId === record.id) {
+          return true;
+        }
       }
       if (actor.action !== 'get' || !actor.roles.some(role =>
         plmConstraints.accounts.has(role))) return false;
@@ -132,6 +138,20 @@ export async function getDeliverableFile(
     throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
   }
   return service.get(ctx, { id });
+}
+
+export function readDeliverableFileForMcp(
+  db: Database,
+  ctx: AttachmentContext | undefined,
+  userId: string,
+  entityId: string,
+  readId: string,
+) {
+  const service = services.get(projectScope(db)?.source ?? db);
+  if (!ctx || !service || !/^[1-9]\d*$/.test(entityId)) {
+    throw new IpdServiceError('ATTACHMENTS_UNAVAILABLE', 503, '共享附件服务不可用');
+  }
+  return mutation.run({ userId, entityId, readId }, () => service.get(ctx, { id: readId }));
 }
 
 export function removeFile(db: Database, ctx: AttachmentContext | undefined, userId: string,
