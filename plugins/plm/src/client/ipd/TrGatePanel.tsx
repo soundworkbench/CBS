@@ -1,3 +1,4 @@
+import { WorkbenchDataTable, type WorkbenchColumn } from '@soundworkbench/workbench-kit/table';
 import { errorText } from '../api/feedback';
 /**
  * Same-DB PLM Auto-Verification Panel for IPD Stage Reviews (TR4 / TR5 / TR5A / CDCP / PDCP / GA).
@@ -33,6 +34,72 @@ import {
   statusDotStyle,
   subtleCardStyle,
 } from './ipdStyles.js';
+
+type TrCheckItem = IpdTrGateVerdict['checks'][number];
+
+const TR_CHECK_COLUMNS: readonly WorkbenchColumn<TrCheckItem>[] = [
+  {
+    key: 'label',
+    header: '核验项',
+    cell: (check) => (
+      <div data-testid={`tr-check-row-${check.key}`}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
+          <span>{check.label}</span>
+          {check.isVeto && <span style={mutedPillStyle}>一票否决</span>}
+        </div>
+        <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted, marginTop: '2px' }}>
+          {IPD_TR_CHECK_SOURCE_LABELS[check.source] ?? check.source}
+        </div>
+      </div>
+    ),
+  },
+  {
+    key: 'detail',
+    header: '核验详情',
+    cell: (check) => (
+      <span
+        style={{
+          fontSize: '12px',
+          color: check.status === 'fail' ? IPD_TOKENS.errText : IPD_TOKENS.textSecondary,
+        }}
+      >
+        {check.detail}
+      </span>
+    ),
+  },
+  {
+    key: 'status',
+    header: '状态',
+    align: 'right',
+    cell: (check) => {
+      const stMeta =
+        IPD_TR_CHECK_STATUS_META[check.status] ?? IPD_TR_CHECK_STATUS_META.pending;
+      const statusColor =
+        check.status === 'pass'
+          ? IPD_TOKENS.okText
+          : check.status === 'fail'
+            ? IPD_TOKENS.errText
+            : IPD_TOKENS.warnText;
+      return (
+        <span
+          data-testid={`tr-check-status-${check.key}`}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: '5px',
+            fontSize: '12px',
+            fontWeight: 500,
+            color: statusColor,
+          }}
+        >
+          <span style={statusDotStyle(stMeta.dotColor)} />
+          {stMeta.label}
+        </span>
+      );
+    },
+  },
+];
 
 export interface TrGatePanelApi {
   evaluateTr?: (
@@ -373,43 +440,14 @@ export function TrGatePanel({
           </span>
         </div>
 
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <tbody>
-            {activeVerdict.checks.map((check, idx) => {
-              const stMeta =
-                IPD_TR_CHECK_STATUS_META[check.status] ?? IPD_TR_CHECK_STATUS_META.pending;
-              const isLast = idx === activeVerdict.checks.length - 1;
-              const statusColor =
-                check.status === 'pass'
-                  ? IPD_TOKENS.okText
-                  : check.status === 'fail'
-                    ? IPD_TOKENS.errText
-                    : IPD_TOKENS.warnText;
-              return (
-                <tr key={check.key} data-testid={`tr-check-row-${check.key}`} style={{ borderBottom: isLast ? 'none' : `1px solid ${IPD_TOKENS.border}` }}>
-                  <td style={{ padding: '11px 14px', width: '48%', verticalAlign: 'middle' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
-                      <span>{check.label}</span>
-                      {check.isVeto && <span style={mutedPillStyle}>一票否决</span>}
-                    </div>
-                    <div style={{ fontSize: '11.5px', color: IPD_TOKENS.textMuted, marginTop: '2px' }}>
-                      {IPD_TR_CHECK_SOURCE_LABELS[check.source] ?? check.source}
-                    </div>
-                  </td>
-                  <td style={{ padding: '11px 14px', width: '34%', fontSize: '12px', color: check.status === 'fail' ? IPD_TOKENS.errText : IPD_TOKENS.textSecondary, verticalAlign: 'middle' }}>
-                    {check.detail}
-                  </td>
-                  <td style={{ padding: '11px 14px', width: '18%', textAlign: 'right', verticalAlign: 'middle' }}>
-                    <span data-testid={`tr-check-status-${check.key}`} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: '5px', fontSize: '12px', fontWeight: 500, color: statusColor }}>
-                      <span style={statusDotStyle(stMeta.dotColor)} />
-                      {stMeta.label}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <WorkbenchDataTable<TrCheckItem>
+          label="同库 PLM 准出自动核验项"
+          rows={activeVerdict.checks}
+          rowKey={(check) => check.key}
+          columns={TR_CHECK_COLUMNS}
+          pagination={null}
+          empty="暂无准出核验项"
+        />
       </div>
 
       <div style={{ ...subtleCardStyle, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
