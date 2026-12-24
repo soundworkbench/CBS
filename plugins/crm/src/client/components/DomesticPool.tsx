@@ -23,14 +23,24 @@ const quickLabels = { all: '全部', dormant: '沉睡老客', recent: '新释放
 type Quick = keyof typeof quickLabels;
 const day = 86400000;
 
+function cooldownDaysLeft(claimableAt: string | null | undefined): number | null {
+  if (!claimableAt) return null;
+  const remaining = Date.parse(claimableAt) - Date.now();
+  return remaining > 0 ? Math.ceil(remaining / day) : null;
+}
+
 // The list has no actor identifier. Only a personal cooldown proves a return without comparing display names.
 async function myReturns(rows: PoolItem[], signal: AbortSignal) {
-  const candidates = rows.filter(item => Object.hasOwn(RETURN_REASONS, item.reason));
-  const mine = new Set<string>();
-  for (let i = 0; i < candidates.length && !signal.aborted; i += 3) {
-    await Promise.all(candidates.slice(i, i + 3).map(async ({ accountId }) => {
+  const mine = new Map<string, string>();
+  const pending: PoolItem[] = [];
+  for (const item of rows) {
+    if (item.claimableAt) mine.set(item.accountId, item.claimableAt);
+    else if (item.claimableAt === undefined && Object.hasOwn(RETURN_REASONS, item.reason)) pending.push(item);
+  }
+  for (let i = 0; i < pending.length && !signal.aborted; i += 3) {
+    await Promise.all(pending.slice(i, i + 3).map(async ({ accountId }) => {
       const detail = await getPoolAccount(accountId, signal);
-      if (detail.claimableAt) mine.add(accountId);
+      if (detail.claimableAt) mine.set(accountId, detail.claimableAt);
     }));
   }
   return mine;
@@ -103,31 +113,42 @@ export function DomesticPool(props: PoolProps) {
       <Table className="sw-crm-pool-table sw-crm-main-table" aria-label="国内公海">
         <TableHeader><TableRow>
           {['客户', '产线 / 大区', '沉睡时长', '历史成交', '入池原因 / 日期'].map(label => <TableHead key={label}>{label}</TableHead>)}
+          <TableHead className="sw-crm-pool-action-col">操作</TableHead>
         </TableRow></TableHeader>
-        <TableBody>{visible.map(row => <TableRow key={row.accountId} tabIndex={0}
-          onClick={() => select(row.accountId)}
-          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(row.accountId); } }}>
-          <TableCell>
-            <div className="sw-crm-inline-row">
-              <strong className="sw-crm-cell-primary">{row.maskedName}</strong>
-              <StatusPill tone="quiet">{row.grade} 级</StatusPill>
-            </div>
-          </TableCell>
-          <TableCell>
-            <div className="sw-crm-cell-stack">
-              <span className="sw-crm-cell-primary">{formatProductLineLabel(row.productLine)}</span>
-              <span className="sw-crm-cell-sub">{resolveScopeLabel(row.region)}</span>
-            </div>
-          </TableCell>
-          <TableCell><span className="sw-crm-cell-primary">{row.dormantDays} 天</span></TableCell>
-          <TableCell><span className="sw-crm-cell-primary">{row.dealBand}</span></TableCell>
-          <TableCell>
-            <div className="sw-crm-cell-stack">
-              <span className="sw-crm-cell-primary">{row.reasonLabel}</span>
-              <span className="sw-crm-cell-sub">{formatShortDate(row.enteredAt)}</span>
-            </div>
-          </TableCell>
-        </TableRow>)}</TableBody>
+        <TableBody>{visible.map(row => {
+          const cooldownDays = cooldownDaysLeft(row.claimableAt ?? releases.data?.get(row.accountId));
+          return <TableRow key={row.accountId} tabIndex={0}
+            onClick={() => select(row.accountId)}
+            onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(row.accountId); } }}>
+            <TableCell>
+              <div className="sw-crm-inline-row">
+                <strong className="sw-crm-cell-primary">{row.name}</strong>
+                <StatusPill tone="quiet">{row.grade} 级</StatusPill>
+              </div>
+            </TableCell>
+            <TableCell>
+              <div className="sw-crm-cell-stack">
+                <span className="sw-crm-cell-primary">{formatProductLineLabel(row.productLine)}</span>
+                <span className="sw-crm-cell-sub">{resolveScopeLabel(row.region)}</span>
+              </div>
+            </TableCell>
+            <TableCell><span className="sw-crm-cell-primary">{row.dormantDays} 天</span></TableCell>
+            <TableCell><span className="sw-crm-cell-primary">{row.dealBand}</span></TableCell>
+            <TableCell>
+              <div className="sw-crm-cell-stack">
+                <span className="sw-crm-cell-primary">{row.reasonLabel}</span>
+                <span className="sw-crm-cell-sub">{formatShortDate(row.enteredAt)}</span>
+              </div>
+            </TableCell>
+            <TableCell className="sw-crm-pool-action-col">
+              {cooldownDays !== null
+                ? <Button size="sm" variant="outline" disabled className="sw-crm-pool-action-btn"
+                  onClick={e => e.stopPropagation()}>冷却剩 {cooldownDays} 天</Button>
+                : <Button size="sm" variant="outline" className="sw-crm-pool-action-btn"
+                  onClick={e => { e.stopPropagation(); select(row.accountId); }}>认领跟进</Button>}
+            </TableCell>
+          </TableRow>;
+        })}</TableBody>
       </Table>
       {!visible.length && !(quick === 'mine' && releases.status) && <WorkbenchEmpty message="本页暂无符合条件的客户" />}
       <div className="sw-crm-toolbar-row">
@@ -172,7 +193,7 @@ function Preview({ rows, index, select, meta, readOnly, changed }: PoolProps & {
     ['入池原因', item.reasonLabel], ['入池日期', item.enteredAt && formatShortDate(item.enteredAt)],
   ] : [];
   const prev = rows[index - 1], next = rows[index + 1];
-  return <DetailDrawer open size="lg" busy={busy} recordKey={id} title={rows[index].maskedName}
+  return <DetailDrawer open size="lg" busy={busy} recordKey={id} title={rows[index].name}
     code="认领前速览" onOpenChange={open => { if (!open) select(); }}
     onPrev={prev && (() => select(prev.accountId))} onNext={next && (() => select(next.accountId))}
     status={<span className="sw-crm-inline-row sw-crm-num">

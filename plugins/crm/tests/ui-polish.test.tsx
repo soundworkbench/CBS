@@ -296,7 +296,7 @@ describe('CRM four main tables dual-line spacing and typography classes', () => 
     const item: PoolItem = {
       accountId: '21',
       accountCode: 'hidden-code',
-      maskedName: '样本***',
+      name: '上海样本声学仪器有限公司',
       grade: 'A',
       ownershipType: 'independent',
       region: '东区',
@@ -309,6 +309,7 @@ describe('CRM four main tables dual-line spacing and typography classes', () => 
       reasonLabel: '无负责人且长期沉睡',
       enteredAt: '2026-01-10T12:00:00Z',
       version: 4,
+      claimableAt: null,
     };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -330,7 +331,8 @@ describe('CRM four main tables dual-line spacing and typography classes', () => 
 
     render(<PoolPage onOpenBlueprint={vi.fn()} />);
     const table = await screen.findByRole('table', { name: '国内公海' });
-    await within(table).findByText('样本***');
+    await within(table).findByText('上海样本声学仪器有限公司');
+    expect(within(table).getByRole('button', { name: '认领跟进' }).getAttribute('data-variant')).toBe('outline');
     expect(table.classList.contains('sw-crm-main-table')).toBe(true);
     expect(table.querySelectorAll('.sw-crm-cell-stack').length).toBeGreaterThanOrEqual(2);
     expect(table.querySelectorAll('.sw-crm-cell-primary').length).toBeGreaterThanOrEqual(5);

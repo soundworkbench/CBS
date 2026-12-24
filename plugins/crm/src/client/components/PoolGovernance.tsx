@@ -33,7 +33,7 @@ function Assign({ item, close, changed }: { item: PoolItem; close(): void; chang
   }
   return <Dialog open onOpenChange={open => { if (!busy && !open) close(); }}>
     <DialogContent showCloseButton={!busy}>
-      <DialogHeader><DialogTitle>定向指派 · {item.maskedName}</DialogTitle></DialogHeader>
+      <DialogHeader><DialogTitle>定向指派 · {item.name}</DialogTitle></DialogHeader>
       {status}
       {data && <Select label="接收成员" disabled={busy} value={ownerId} onValueChange={choose}
         options={[{ value: '', label: data.items.length ? '请选择接收成员' : '暂无可指派成员' }, ...data.items.map(row => ({
@@ -58,7 +58,7 @@ function HighValue({ changed }: { changed: Changed }) {
     <h3 className="sw-crm-drawer-heading">高价值老客定向指派</h3>
     {status}
     {data?.items.map(row => <div key={row.accountId} className="sw-crm-toolbar-row">
-      <span>{row.maskedName} · {formatProductLineLabel(row.productLine)} · {row.dealBand} · 沉睡 {row.dormantDays} 天</span>
+      <span>{row.name} · {formatProductLineLabel(row.productLine)} · {row.dealBand} · 沉睡 {row.dormantDays} 天</span>
       <Button size="sm" variant="outline" onClick={() => select(row)}>定向指派</Button>
     </div>)}
     {data?.total === 0 && <WorkbenchEmpty message="暂无待指派的 A 级老客" />}

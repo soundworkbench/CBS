@@ -60,16 +60,18 @@ export const POOL_COLUMNS = 'crm_accounts.id, crm_accounts.account_code, crm_acc
   'r.version AS pool_version, (SELECT count(*)::int FROM crm_contacts c WHERE c.account_id = crm_accounts.id) AS contact_count';
 
 export const maskName = (name: unknown) => [...redactContactData(String(name))].slice(0, 2).join('') + '***';
+export const poolCompanyName = (name: unknown) => redactContactData(String(name));
 export const reasonLabel = (reason: unknown) => POOL_REASONS[String(reason) as PoolReason] ?? '其他原因';
 
-export const publicPoolItem = (row: Row, now: Date) => ({
-  accountId: String(row.id), accountCode: String(row.account_code), maskedName: maskName(row.name), grade: String(row.grade),
+export const publicPoolItem = (row: Row, now: Date, claimableAt?: string | null) => ({
+  accountId: String(row.id), accountCode: String(row.account_code), name: poolCompanyName(row.name), grade: String(row.grade),
   ownershipType: String(row.ownership_type), region: String(row.region_code), productLine: String(row.product_line),
   dormantDays: Math.max(0, Math.floor((now.getTime() - Date.parse(iso(row.last_follow_at ?? row.created_at))) / DAY)),
   // The month is enough to judge an old customer.
   lastDealMonth: row.last_deal_at ? iso(row.last_deal_at).slice(0, 7) : null,
   dealBand: dealBand(Number(row.historical_deal_amount)), contactCount: Number(row.contact_count),
   reason: String(row.reason), reasonLabel: reasonLabel(row.reason), enteredAt: iso(row.entered_at), version: Number(row.pool_version),
+  claimableAt: claimableAt !== undefined ? claimableAt : (row.claimable_at ? iso(row.claimable_at) : null),
 });
 
 export interface PoolFacts {

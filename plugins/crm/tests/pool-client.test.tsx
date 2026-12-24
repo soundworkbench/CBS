@@ -10,14 +10,14 @@ import { DEFAULT_POOL_POLICY, RETURN_REASONS } from '../src/shared/pool-domain';
 const date = '2026-01-10T12:00:00Z';
 const examples: PoolItem[] = [
   {
-    accountId: '21', accountCode: 'hidden-code', maskedName: '样本***', grade: 'A', ownershipType: 'independent',
+    accountId: '21', accountCode: 'hidden-code', name: '上海样本声学仪器有限公司', grade: 'A', ownershipType: 'independent',
     region: '东区', productLine: '甲类', dormantDays: 200, lastDealMonth: '2022-01', dealBand: '100 万以上',
-    contactCount: 3, reason: 'dormant_unowned', reasonLabel: '无负责人且长期沉睡', enteredAt: date, version: 4,
+    contactCount: 3, reason: 'dormant_unowned', reasonLabel: '无负责人且长期沉睡', enteredAt: date, version: 4, claimableAt: null,
   },
   {
-    accountId: '22', accountCode: 'hidden-code', maskedName: '示例***', grade: 'D', ownershipType: 'independent',
+    accountId: '22', accountCode: 'hidden-code', name: '深圳示例精密科技有限公司', grade: 'D', ownershipType: 'independent',
     region: '西区', productLine: '乙类', dormantDays: 10, lastDealMonth: null, dealBand: '无历史成交',
-    contactCount: 0, reason: 'no_demand', reasonLabel: RETURN_REASONS.no_demand, enteredAt: date, version: 2,
+    contactCount: 0, reason: 'no_demand', reasonLabel: RETURN_REASONS.no_demand, enteredAt: date, version: 2, claimableAt: null,
   },
 ];
 const account = {
@@ -89,11 +89,15 @@ afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 
-it('keeps a five-column pool and loads insights, advanced filters and admin data only when appropriate', async () => {
+it('shows six columns with outline action buttons and loads insights, advanced filters and admin data only when appropriate', async () => {
   const calls = serve();
   const { table, onOpenBlueprint } = await start();
-  expect(within(table).getAllByRole('columnheader')).toHaveLength(5);
-  expect(table.querySelector('button')).toBeNull();
+  expect(within(table).getAllByRole('columnheader')).toHaveLength(6);
+  expect(within(table).getByText('上海样本声学仪器有限公司')).toBeTruthy();
+  expect(table.textContent).not.toContain('***');
+  const buttons = within(table).getAllByRole('button', { name: '认领跟进' });
+  expect(buttons).toHaveLength(2);
+  expect(buttons.every(btn => btn.getAttribute('data-variant') === 'outline')).toBe(true);
   expect(screen.getByText('本月认领 2 / 20')).toBeTruthy();
   expect(screen.queryByText('管理治理')).toBeNull();
   expect(screen.queryByRole('combobox')).toBeNull();
@@ -115,38 +119,52 @@ it('keeps a five-column pool and loads insights, advanced filters and admin data
   expect(calls('getPoolPolicy')).toHaveLength(0);
 });
 
-it('counts quick filters and identifies my returns by personal cooldown, never by shared member name', async () => {
+it('counts quick filters, disables cooldown action buttons and identifies my returns by personal cooldown', async () => {
   vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-01-12T12:00:00Z'));
-  serve(call => call.action === 'getPoolAccount' && call.query.get('accountId') === '22'
-    ? json({ ...detail(examples[1]), claimableAt: '2026-02-10T12:00:00Z' }) : undefined);
+  const cooldownAt = '2026-02-10T12:00:00Z';
+  serve(call => {
+    if (call.action === 'listPool') {
+      return json({ items: [examples[0], { ...examples[1], claimableAt: cooldownAt }], total: 2, page: 1, pageSize: 20 });
+    }
+    if (call.action === 'getPoolAccount' && call.query.get('accountId') === '22') {
+      return json({ ...detail(examples[1]), claimableAt: cooldownAt });
+    }
+  });
   const { table } = await start();
   await waitFor(() => expect(screen.getByText('我曾释放').closest('button')?.textContent).toContain('1'));
   expect(screen.getByText('新释放').closest('button')?.textContent).toContain('2');
+  const cooldownBtn = within(table).getByRole('button', { name: '冷却剩 29 天' }) as HTMLButtonElement;
+  expect(cooldownBtn.disabled).toBe(true);
+  expect(cooldownBtn.getAttribute('data-variant')).toBe('outline');
+  expect(within(table).getAllByRole('button', { name: '认领跟进' })).toHaveLength(1);
   fireEvent.click(screen.getByText('沉睡老客'));
-  expect(table.textContent).not.toContain('示例***');
+  expect(table.textContent).not.toContain('深圳示例精密科技有限公司');
   fireEvent.click(screen.getByText('我曾释放'));
-  expect(table.textContent).not.toContain('样本***');
-  fireEvent.click(within(table).getByText('示例***'));
+  expect(table.textContent).not.toContain('上海样本声学仪器有限公司');
+  fireEvent.click(within(table).getByText('深圳示例精密科技有限公司'));
   expect(await screen.findByText(/起可再次认领/)).toBeTruthy();
   expect(screen.getByText('确认认领到我的客户').closest('button')?.disabled).toBe(true);
 });
 
-it('switches the 720px preview safely, claims with the latest pool version and refreshes quota and list', async () => {
+it('opens the 720px preview via action button without double-triggering, claims with latest version and refreshes', async () => {
   let finish!: (result: Response) => void;
   const calls = serve(call => call.action === 'getPoolAccount' && call.query.get('accountId') === '21'
     ? new Promise<Response>(resolve => { finish = resolve; }) : undefined);
   const { table } = await start();
-  fireEvent.click(within(table).getByText('样本***'));
+  fireEvent.click(within(table).getAllByRole('button', { name: '认领跟进' })[0]);
   const drawer = await screen.findByRole('dialog');
   expect(drawer.getAttribute('data-size')).toBe('lg');
+  expect(calls('getPoolAccount').filter(c => c.query.get('accountId') === '21')).toHaveLength(1);
   const chrome = drawer.querySelector('[data-slot="detail-drawer-chrome"]')!;
   expect(chrome.textContent).toContain('认领前速览');
+  expect(drawer.textContent).toContain('上海样本声学仪器有限公司');
   expect(drawer.textContent).toContain('1 / 2');
   expect(within(drawer).getByRole('button', { name: '关闭' })).toBeTruthy();
   fireEvent.click(within(drawer).getByRole('button', { name: '下一家' }));
   await within(drawer).findByText('联系方式认领后解锁');
   await act(async () => finish(json(detail(examples[0]))));
   expect(drawer.textContent).toContain('2 / 2');
+  expect(drawer.textContent).toContain('深圳示例精密科技有限公司');
   expect(drawer.textContent).toContain('认领后本月还可认领 17 家');
   expect(drawer.textContent).not.toMatch(/最近成交月|未填写|private-data|hidden-code|样本/);
   fireEvent.click(screen.getByText('确认认领到我的客户'));
@@ -160,7 +178,7 @@ it('switches the 720px preview safely, claims with the latest pool version and r
 it('closes a contested claim and refreshes the list on conflict', async () => {
   const calls = serve(call => call.action === 'claimPoolAccount' ? json({ errors: [{ code: 'POOL_ALREADY_CLAIMED' }] }, 409) : undefined);
   const { table } = await start();
-  fireEvent.click(within(table).getByText('样本***'));
+  fireEvent.click(within(table).getByText('上海样本声学仪器有限公司'));
   await screen.findByText('客户画像');
   fireEvent.click(screen.getByText('确认认领到我的客户'));
   expect(await screen.findByText(/已被认领/)).toBeTruthy();
@@ -173,7 +191,7 @@ it('preserves the preview scope on reads and account links and prevents writes',
   const calls = serve(call => call.action === 'poolReminders'
     ? json({ items: [{ accountId: '22', name: '临期客户', workdaysLeft: 3, dueAt: date }] }) : undefined);
   const { table, onOpenAccount } = await start();
-  fireEvent.click(within(table).getByText('样本***'));
+  fireEvent.click(within(table).getByText('上海样本声学仪器有限公司'));
   await screen.findByText('客户画像');
   expect(screen.getByText('确认认领到我的客户').closest('button')?.disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '关闭' }));
