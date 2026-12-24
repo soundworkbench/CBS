@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   collectGridTreeExpandableIds,
+  computeGridTreeOutlines,
   filterGridTree,
+  findGridTreeTrail,
   flattenGridTree,
+  resolveGridTreeArrowNavigation,
   rollupGridTree,
   type GridTreeNode,
 } from '../src/grid-tree'
@@ -158,5 +161,63 @@ describe('grid-tree pure engine', () => {
     expect(rolled[0]!.children![1]!.value).toBe(45)
     expect(rolled[1]!.value).toBe(1.5)
     expect(tree).toEqual(snapshot)
+  })
+
+  it('computes hierarchical 1-based outline numbers via computeGridTreeOutlines and flattenGridTree', () => {
+    const tree = makeBomTree()
+    const outlines = computeGridTreeOutlines(tree)
+    expect(Object.fromEntries(outlines)).toEqual({
+      'asm-1': '1',
+      'sub-1': '1.1',
+      'part-1': '1.1.1',
+      'part-2': '1.1.2',
+      'sub-2': '1.2',
+      'part-3': '1.2.1',
+      'doc-1': '2',
+    })
+
+    const prefixed = computeGridTreeOutlines(tree, '3')
+    expect(prefixed.get('asm-1')).toBe('3.1')
+    expect(prefixed.get('part-1')).toBe('3.1.1.1')
+
+    const flatWithOutline = flattenGridTree(tree, new Set(['asm-1', 'sub-1']), { includeOutline: true })
+    expect(flatWithOutline.map(r => [r.id, r.outline])).toEqual([
+      ['asm-1', '1'],
+      ['sub-1', '1.1'],
+      ['part-1', '1.1.1'],
+      ['part-2', '1.1.2'],
+      ['sub-2', '1.2'],
+      ['doc-1', '2'],
+    ])
+  })
+
+  it('finds full ancestor trail for focusRootId via findGridTreeTrail', () => {
+    const tree = makeBomTree()
+    expect(findGridTreeTrail(tree, 'asm-1')?.map(n => n.id)).toEqual(['asm-1'])
+    expect(findGridTreeTrail(tree, 'part-2')?.map(n => n.id)).toEqual(['asm-1', 'sub-1', 'part-2'])
+    expect(findGridTreeTrail(tree, 'missing-id')).toBeNull()
+  })
+
+  it('resolves ArrowRight and ArrowLeft keyboard navigation transitions accurately', () => {
+    const tree = makeBomTree()
+    // asm-1 expanded, sub-1 expanded, sub-2 collapsed
+    const rows = flattenGridTree(tree, new Set(['asm-1', 'sub-1']))
+    // Order: [0: asm-1 (exp), 1: sub-1 (exp), 2: part-1 (leaf), 3: part-2 (leaf), 4: sub-2 (col), 5: doc-1 (leaf)]
+
+    // ArrowRight on collapsed branch -> expand
+    expect(resolveGridTreeArrowNavigation(rows, 4, 'ArrowRight')).toEqual({ action: 'expand', id: 'sub-2' })
+    // ArrowRight on expanded branch -> focus first child
+    expect(resolveGridTreeArrowNavigation(rows, 0, 'ArrowRight')).toEqual({ action: 'focus', index: 1, id: 'sub-1' })
+    // ArrowRight on leaf -> none
+    expect(resolveGridTreeArrowNavigation(rows, 2, 'ArrowRight')).toEqual({ action: 'none' })
+
+    // ArrowLeft on expanded branch -> collapse
+    expect(resolveGridTreeArrowNavigation(rows, 1, 'ArrowLeft')).toEqual({ action: 'collapse', id: 'sub-1' })
+    // ArrowLeft on leaf -> jump to parent
+    expect(resolveGridTreeArrowNavigation(rows, 3, 'ArrowLeft')).toEqual({ action: 'focus', index: 1, id: 'sub-1' })
+    // ArrowLeft on collapsed child branch -> jump to parent
+    expect(resolveGridTreeArrowNavigation(rows, 4, 'ArrowLeft')).toEqual({ action: 'focus', index: 0, id: 'asm-1' })
+    // ArrowLeft on root leaf -> none
+    expect(resolveGridTreeArrowNavigation(rows, 5, 'ArrowLeft')).toEqual({ action: 'none' })
   })
 })

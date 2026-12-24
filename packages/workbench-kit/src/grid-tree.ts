@@ -11,6 +11,7 @@ export interface FlatGridTreeRow<T = unknown> {
   hasChildren: boolean
   childCount: number
   isExpanded: boolean
+  outline?: string
   data: T
 }
 
@@ -18,7 +19,15 @@ export interface FlattenGridTreeOptions {
   expandAll?: boolean
   maxDepth?: number
   initialDepth?: number
+  includeOutline?: boolean
+  outlinePrefix?: string
 }
+
+export type GridTreeArrowAction =
+  | { action: 'expand'; id: string }
+  | { action: 'collapse'; id: string }
+  | { action: 'focus'; index: number; id: string }
+  | { action: 'none' }
 
 export interface GridTreeRollupNode<T = unknown, V = number> {
   id: string
@@ -54,19 +63,31 @@ export function flattenGridTree<T>(
   const expandAll = options.expandAll === true
   const maxDepth = options.maxDepth
   const startDepth = options.initialDepth ?? 0
+  const includeOutline = options.includeOutline === true
+  const rootPrefix = options.outlinePrefix ?? ''
   const rows: FlatGridTreeRow<T>[] = []
   const activePath = new Set<string>()
 
-  function visit(list: readonly GridTreeNode<T>[], parentId: string | null, depth: number) {
+  function visit(
+    list: readonly GridTreeNode<T>[],
+    parentId: string | null,
+    depth: number,
+    prefix: string,
+  ) {
     if (maxDepth !== undefined && depth > maxDepth) return
+    let siblingIndex = 0
     for (const node of list) {
       if (activePath.has(node.id)) continue
+      siblingIndex += 1
+      const outline = includeOutline
+        ? (prefix ? `${prefix}.${siblingIndex}` : String(siblingIndex))
+        : undefined
       const children = node.children ?? []
       const childCount = children.length
       const hasChildren = childCount > 0
       const canDescend = maxDepth === undefined || depth < maxDepth
       const isExpanded = hasChildren && canDescend && (expandAll || expanded.has(node.id))
-      rows.push({
+      const row: FlatGridTreeRow<T> = {
         id: node.id,
         parentId,
         depth,
@@ -74,16 +95,18 @@ export function flattenGridTree<T>(
         childCount,
         isExpanded,
         data: node.data,
-      })
+      }
+      if (outline !== undefined) row.outline = outline
+      rows.push(row)
       if (isExpanded) {
         activePath.add(node.id)
-        visit(children, node.id, depth + 1)
+        visit(children, node.id, depth + 1, outline ?? '')
         activePath.delete(node.id)
       }
     }
   }
 
-  visit(nodes, null, startDepth)
+  visit(nodes, null, startDepth, rootPrefix)
   return rows
 }
 
@@ -154,4 +177,90 @@ export function collectGridTreeExpandableIds<T>(nodes: readonly GridTreeNode<T>[
   }
   walk(nodes)
   return ids
+}
+
+/**
+ * Compute hierarchical 1-based outline numbers (e.g. `1`, `1.1`, `1.2.1`) for every node in the tree.
+ * Pure function; never mutates input nodes.
+ */
+export function computeGridTreeOutlines<T>(
+  nodes: readonly GridTreeNode<T>[],
+  prefix = '',
+): Map<string, string> {
+  const outlines = new Map<string, string>()
+  const activePath = new Set<string>()
+  function walk(list: readonly GridTreeNode<T>[], currentPrefix: string) {
+    let index = 0
+    for (const node of list) {
+      if (activePath.has(node.id)) continue
+      index += 1
+      const outline = currentPrefix ? `${currentPrefix}.${index}` : String(index)
+      outlines.set(node.id, outline)
+      if (node.children?.length) {
+        activePath.add(node.id)
+        walk(node.children, outline)
+        activePath.delete(node.id)
+      }
+    }
+  }
+  walk(nodes, prefix)
+  return outlines
+}
+
+/**
+ * Find the ancestor trail from a root node down to `targetId` (inclusive).
+ * Returns `null` if `targetId` is not found in the tree.
+ */
+export function findGridTreeTrail<T>(
+  nodes: readonly GridTreeNode<T>[],
+  targetId: string,
+): GridTreeNode<T>[] | null {
+  const activePath = new Set<string>()
+  function walk(list: readonly GridTreeNode<T>[]): GridTreeNode<T>[] | null {
+    for (const node of list) {
+      if (activePath.has(node.id)) continue
+      if (node.id === targetId) return [node]
+      if (node.children?.length) {
+        activePath.add(node.id)
+        const sub = walk(node.children)
+        activePath.delete(node.id)
+        if (sub) return [node, ...sub]
+      }
+    }
+    return null
+  }
+  return walk(nodes)
+}
+
+/**
+ * Resolve keyboard ArrowRight / ArrowLeft tree navigation on flattened rows:
+ * - ArrowRight: expand collapsed branch, or move focus to first child when already expanded.
+ * - ArrowLeft: collapse expanded branch, or move focus to parent row when collapsed/leaf.
+ */
+export function resolveGridTreeArrowNavigation<T>(
+  rows: readonly Pick<FlatGridTreeRow<T>, 'id' | 'parentId' | 'hasChildren' | 'isExpanded'>[],
+  currentIndex: number,
+  key: 'ArrowRight' | 'ArrowLeft',
+): GridTreeArrowAction {
+  if (currentIndex < 0 || currentIndex >= rows.length) return { action: 'none' }
+  const row = rows[currentIndex]!
+  if (key === 'ArrowRight') {
+    if (row.hasChildren && !row.isExpanded) {
+      return { action: 'expand', id: row.id }
+    }
+    if (row.hasChildren && row.isExpanded && currentIndex + 1 < rows.length) {
+      return { action: 'focus', index: currentIndex + 1, id: rows[currentIndex + 1]!.id }
+    }
+    return { action: 'none' }
+  }
+  if (row.hasChildren && row.isExpanded) {
+    return { action: 'collapse', id: row.id }
+  }
+  if (row.parentId != null) {
+    const parentIndex = rows.findIndex(entry => entry.id === row.parentId)
+    if (parentIndex >= 0) {
+      return { action: 'focus', index: parentIndex, id: row.parentId }
+    }
+  }
+  return { action: 'none' }
 }

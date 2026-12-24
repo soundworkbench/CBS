@@ -1880,10 +1880,12 @@
 }
 
 .sw-cv-grid-tree-label {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  width: 100%;
   max-width: 100%;
 }
 
@@ -1901,7 +1903,130 @@
   white-space: nowrap;
 }
 
+.sw-cv-grid-tree-text .sw-rc-tree-path {
+  flex-basis: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sw-cv-grid-tree-label .sw-rc-tree-count,
 .sw-cv-grid-tree-label .sw-rc-tree-diff {
   flex-shrink: 0;
+}
+
+/* Tree level-1 group tint */
+.sw-cv-grid-tree .ag-row.sw-grid-row-level-1 {
+  background-color: color-mix(in srgb, var(--sw-accent) 4%, var(--sw-surface));
+}
+
+.sw-cv-grid-tree .ag-row.sw-grid-row-level-1 .sw-rc-tree-name {
+  font-weight: 600;
+}
+
+/* Diff status row backgrounds & semantic badges (light + dark theme) */
+.sw-cv-grid-tree .ag-row.sw-grid-row-diff-added {
+  --sw-tree-change: var(--sw-success);
+  background-color: color-mix(in srgb, var(--sw-success) 8%, var(--sw-surface));
+}
+
+.sw-cv-grid-tree .ag-row.sw-grid-row-diff-changed {
+  --sw-tree-change: var(--sw-warning);
+  background-color: color-mix(in srgb, var(--sw-warning) 9%, var(--sw-surface));
+}
+
+.sw-cv-grid-tree .ag-row.sw-grid-row-diff-removed {
+  --sw-tree-change: var(--sw-danger);
+  background-color: color-mix(in srgb, var(--sw-danger) 8%, var(--sw-surface));
+}
+
+.sw-cv-grid-tree .ag-row.sw-grid-row-diff-removed .sw-rc-tree-name {
+  text-decoration: line-through;
+  opacity: 0.78;
+}
+
+.sw-cv-grid-tree .sw-rc-tree-diff[data-diff="added"] {
+  color: var(--sw-success);
+  background: color-mix(in srgb, var(--sw-success) 14%, var(--sw-surface));
+  font-weight: 500;
+}
+
+.sw-cv-grid-tree .sw-rc-tree-diff[data-diff="changed"] {
+  color: var(--sw-warning);
+  background: color-mix(in srgb, var(--sw-warning) 16%, var(--sw-surface));
+  font-weight: 500;
+}
+
+.sw-cv-grid-tree .sw-rc-tree-diff[data-diff="removed"] {
+  color: var(--sw-danger);
+  background: color-mix(in srgb, var(--sw-danger) 14%, var(--sw-surface));
+  font-weight: 500;
+}
+
+:is([data-theme="dark"], .dark) .sw-cv-grid-tree .ag-row.sw-grid-row-diff-added {
+  background-color: color-mix(in srgb, var(--sw-success) 16%, var(--sw-surface));
+}
+
+:is([data-theme="dark"], .dark) .sw-cv-grid-tree .ag-row.sw-grid-row-diff-changed {
+  background-color: color-mix(in srgb, var(--sw-warning) 18%, var(--sw-surface));
+}
+
+:is([data-theme="dark"], .dark) .sw-cv-grid-tree .ag-row.sw-grid-row-diff-removed {
+  background-color: color-mix(in srgb, var(--sw-danger) 16%, var(--sw-surface));
+}
+
+:is([data-theme="dark"], .dark) .sw-cv-grid-tree .sw-rc-tree-diff[data-diff="added"] {
+  background: color-mix(in srgb, var(--sw-success) 24%, var(--sw-surface));
+}
+
+:is([data-theme="dark"], .dark) .sw-cv-grid-tree .sw-rc-tree-diff[data-diff="changed"] {
+  background: color-mix(in srgb, var(--sw-warning) 26%, var(--sw-surface));
+}
+
+:is([data-theme="dark"], .dark) .sw-cv-grid-tree .sw-rc-tree-diff[data-diff="removed"] {
+  background: color-mix(in srgb, var(--sw-danger) 24%, var(--sw-surface));
+}
+
+/* Attached sub-rows & rollup detail rows: low-noise indented presentation */
+.sw-cv-grid-tree .ag-row.sw-grid-row-attached {
+  background-color: color-mix(in srgb, var(--sw-accent) 3%, var(--sw-surface));
+  color: var(--sw-muted-text);
+}
+
+.sw-cv-grid-tree .ag-row.sw-grid-row-rollup-detail {
+  background-color: color-mix(in srgb, var(--sw-text) 2.5%, var(--sw-surface));
+  color: var(--sw-muted-text);
+}
+
+.sw-cv-grid-tree-attached-label .sw-rc-tree-name {
+  color: var(--sw-muted-text);
+}
+
+/* Pinned bottom summary row */
+.sw-cv-grid-tree .ag-floating-bottom {
+  border-top: 1px solid var(--sw-border);
+}
+
+.sw-cv-grid-tree .ag-row.sw-grid-row-summary {
+  background-color: var(--sw-muted-surface, var(--sw-hover));
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sw-cv-grid-summary-label {
+  font-weight: 600;
+  color: var(--sw-text);
+}
+
+/* Subtree focus-drill button inside grid tree rows */
+.sw-cv-grid-tree .ag-row:is(:hover, :focus-within) .sw-rc-tree-focus-btn,
+.sw-cv-grid-tree .sw-rc-tree-focus-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Sticky left pinned first column divider */
+.sw-cv-grid-tree[data-sticky-first-column="true"] .ag-pinned-left-cols-container,
+.sw-cv-grid-tree[data-sticky-first-column="true"] .ag-pinned-left-header {
+  border-inline-end: 1px solid var(--sw-border);
 }

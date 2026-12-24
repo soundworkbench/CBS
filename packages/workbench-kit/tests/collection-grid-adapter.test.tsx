@@ -14,17 +14,19 @@ import { CollectionView, type CollectionColumnOption, type HierarchyTreeColumn, 
 
 interface MockGridProps {
   rowData?: any[]
+  pinnedBottomRowData?: any[]
   columnDefs?: any[]
   defaultColDef?: any
   getRowId?: (params: { data: any }) => string
   rowClassRules?: Record<string, (params: { data: any }) => boolean>
   getRowClass?: unknown
-  rowSelection?: unknown
+  rowSelection?: any
   domLayout?: string
   rowHeight?: number
   headerHeight?: number
   onGridReady?: (event: { api: any }) => void
   onRowClicked?: (event: { data: any; event?: { target: EventTarget | null } }) => void
+  onCellKeyDown?: (event: { data: any; rowIndex: number; api: any; event: KeyboardEvent }) => void
   onSortChanged?: (event: { api: any }) => void
   onSelectionChanged?: (event: { api: any }) => void
   onColumnResized?: (event: any) => void
@@ -32,18 +34,24 @@ interface MockGridProps {
 
 let lastGridProps: MockGridProps | null = null
 const mockRedrawRows = vi.fn()
+const mockSetFocusedCell = vi.fn()
+const mockEnsureIndexVisible = vi.fn()
 let mockSelectedRows: any[] = []
 let mockColumnState: Array<{ colId: string; sort: 'asc' | 'desc' | null }> = []
 
 function installAgGridMock() {
   lastGridProps = null
   mockRedrawRows.mockClear()
+  mockSetFocusedCell.mockClear()
+  mockEnsureIndexVisible.mockClear()
   mockSelectedRows = []
   mockColumnState = []
 
   const api = {
     isDestroyed: () => false,
     redrawRows: (...args: unknown[]) => mockRedrawRows(...args),
+    setFocusedCell: (...args: unknown[]) => mockSetFocusedCell(...args),
+    ensureIndexVisible: (...args: unknown[]) => mockEnsureIndexVisible(...args),
     forEachNode: (cb: (node: { data: any; isSelected: () => boolean; setSelected: (v: boolean) => void }) => void) => {
       for (const row of lastGridProps?.rowData ?? []) {
         let selected = mockSelectedRows.includes(row)
@@ -70,27 +78,39 @@ function installAgGridMock() {
       }
     }, [])
 
+    const renderRows = (rows: any[], prefix: string) => rows.map((row, rowIndex) => {
+      const id = props.getRowId ? props.getRowId({ data: row }) : String(rowIndex)
+      const matchedClasses = Object.entries(props.rowClassRules ?? {})
+        .filter(([, rule]) => typeof rule === 'function' && rule({ data: row }))
+        .map(([cls]) => cls)
+      const active = matchedClasses.includes('sw-grid-row-active')
+      return (
+        <div
+          key={`${prefix}-${id}`}
+          data-testid={`${prefix}${id}`}
+          data-active-class={active ? 'sw-grid-row-active' : ''}
+          data-row-classes={matchedClasses.join(' ')}
+          className={['ag-row', ...matchedClasses].join(' ')}
+          onClick={event => props.onRowClicked?.({ data: row, event: { target: event.target } })}
+          onKeyDown={event => props.onCellKeyDown?.({ data: row, rowIndex, api, event: event.nativeEvent })}
+        >
+          {(props.columnDefs ?? []).map((col: any) => (
+            <div key={col.colId} data-col={col.colId} data-auto-height={String(Boolean(col.autoHeight))}>
+              {col.cellRenderer ? col.cellRenderer({ data: row, value: row?.[col.colId] }) : String(row?.[col.colId] ?? '')}
+            </div>
+          ))}
+        </div>
+      )
+    })
+
     return (
       <div data-testid="ag-grid-mock" data-dom-layout={props.domLayout}>
-        {(props.rowData ?? []).map((row, rowIndex) => {
-          const id = props.getRowId ? props.getRowId({ data: row }) : String(rowIndex)
-          const active = props.rowClassRules?.['sw-grid-row-active']?.({ data: row }) ?? false
-          return (
-            <div
-              key={id}
-              data-testid={`grid-row-${id}`}
-              data-active-class={active ? 'sw-grid-row-active' : ''}
-              className={active ? 'ag-row sw-grid-row-active' : 'ag-row'}
-              onClick={event => props.onRowClicked?.({ data: row, event: { target: event.target } })}
-            >
-              {(props.columnDefs ?? []).map((col: any) => (
-                <div key={col.colId} data-col={col.colId} data-auto-height={String(Boolean(col.autoHeight))}>
-                  {col.cellRenderer ? col.cellRenderer({ data: row, value: row?.[col.colId] }) : String(row?.[col.colId] ?? '')}
-                </div>
-              ))}
-            </div>
-          )
-        })}
+        {renderRows(props.rowData ?? [], 'grid-row-')}
+        {props.pinnedBottomRowData?.length ? (
+          <div data-testid="ag-grid-pinned-bottom">
+            {renderRows(props.pinnedBottomRowData, 'grid-pinned-bottom-row-')}
+          </div>
+        ) : null}
       </div>
     )
   }
@@ -690,5 +710,380 @@ describe('CollectionGridList & CollectionGridTree r2 regressions', () => {
     expect(css).toMatch(
       /\.sw-cv-grid-cell-text\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?overflow:\s*hidden;[\s\S]*?text-overflow:\s*ellipsis;[\s\S]*?white-space:\s*nowrap;/,
     )
+  })
+})
+
+describe('CollectionGridTree HierarchyTreeTable parity capabilities', () => {
+  const richTreeNodes: HierarchyTreeNode<Item>[] = [
+    {
+      id: 'ASM-1',
+      title: '主控整机',
+      data: { id: 'ASM-1', title: '主控整机', status: '进行中', budget: 0, due: '2026-07-01', isGroup: true },
+      children: [
+        {
+          id: 'SUB-1',
+          title: '电源模组',
+          data: { id: 'SUB-1', title: '电源模组', status: '进行中', budget: 0, due: '2026-07-01', isGroup: true },
+          children: [
+            {
+              id: 'PART-A',
+              title: '降压芯片',
+              diffStatus: 'added',
+              data: { id: 'PART-A', title: '降压芯片', status: '新增', budget: 30, due: '2026-07-02' },
+              attachedRows: [
+                {
+                  id: 'ALT-A1',
+                  badge: '替代',
+                  badgeTone: 'info',
+                  title: '兼容降压芯片 B',
+                  data: { id: 'ALT-A1', title: '兼容降压芯片 B', status: '备选', budget: 26, due: '2026-07-02' },
+                  renderCells: { status: '认证备选' },
+                },
+              ],
+            },
+            {
+              id: 'PART-B',
+              title: '固态电容',
+              diffStatus: 'changed',
+              data: { id: 'PART-B', title: '固态电容', status: '变更', budget: 12, due: '2026-07-03' },
+            },
+          ],
+        },
+        {
+          id: 'SUB-2',
+          title: '外壳组件',
+          data: { id: 'SUB-2', title: '外壳组件', status: '待评审', budget: 0, due: '2026-07-04', isGroup: true },
+          children: [
+            {
+              id: 'PART-B-DUP',
+              title: '固态电容',
+              diffStatus: 'removed',
+              data: { id: 'PART-B-DUP', title: '固态电容', status: '移除', budget: 8, due: '2026-07-04' },
+            },
+          ],
+        },
+      ],
+    },
+  ]
+
+  it('wires diffStatus into rowClassRules, semantic badges, and light/dark CSS rules', async () => {
+    installAgGridMock()
+    render(
+      <CollectionGridTree<Item>
+        label="BOM 差异树"
+        tree={{ nodes: richTreeNodes, columns: sampleTreeColumns, defaultExpandedLevel: 4 }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-PART-A')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-PART-A').getAttribute('data-row-classes')).toContain('sw-grid-row-diff-added')
+    expect(screen.getByTestId('grid-row-PART-B').getAttribute('data-row-classes')).toContain('sw-grid-row-diff-changed')
+    expect(screen.getByTestId('grid-row-PART-B-DUP').getAttribute('data-row-classes')).toContain('sw-grid-row-diff-removed')
+
+    const addedBadge = screen.getByTestId('grid-row-PART-A').querySelector('.sw-rc-tree-diff[data-diff="added"]')
+    const changedBadge = screen.getByTestId('grid-row-PART-B').querySelector('.sw-rc-tree-diff[data-diff="changed"]')
+    const removedBadge = screen.getByTestId('grid-row-PART-B-DUP').querySelector('.sw-rc-tree-diff[data-diff="removed"]')
+    expect(addedBadge?.textContent).toBe('新增')
+    expect(changedBadge?.textContent).toBe('变更')
+    expect(removedBadge?.textContent).toBe('移除')
+
+    const css = readFileSync(resolve(__dirname, '../src/collection-view.css'), 'utf8')
+    expect(css).toMatch(/\.sw-cv-grid-tree\s+\.ag-row\.sw-grid-row-diff-added/)
+    expect(css).toMatch(/\.sw-cv-grid-tree\s+\.ag-row\.sw-grid-row-diff-changed/)
+    expect(css).toMatch(/\.sw-cv-grid-tree\s+\.ag-row\.sw-grid-row-diff-removed/)
+    expect(css).toMatch(/\.sw-cv-grid-tree\s+\.sw-rc-tree-diff\[data-diff="added"\]/)
+    expect(css).toMatch(/:is\(\[data-theme="dark"\],\s*\.dark\)\s+\.sw-cv-grid-tree\s+\.ag-row\.sw-grid-row-diff-added/)
+  })
+
+  it('supports stickyFirstColumn pinned left and pinnedBottomRowData summaryRow with right-aligned numeric columns', async () => {
+    installAgGridMock()
+    const { container } = render(
+      <CollectionGridTree<Item>
+        label="汇总树"
+        tree={{
+          nodes: richTreeNodes,
+          columns: sampleTreeColumns,
+          stickyFirstColumn: true,
+          summaryRow: { label: '总计' },
+          defaultExpandedLevel: 4,
+        }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-ASM-1')).toBeTruthy()
+    expect(container.querySelector('[data-slot="collection-grid-tree"]')?.getAttribute('data-sticky-first-column')).toBe('true')
+
+    const defs = lastGridProps?.columnDefs ?? []
+    expect(defs[0]).toMatchObject({ colId: '__tree__', pinned: 'left' })
+    const budgetCol = defs.find((col: any) => col.colId === 'budget')
+    expect(budgetCol).toMatchObject({
+      type: 'rightAligned',
+      cellClass: 'sw-cv-grid-cell-right',
+      headerClass: 'sw-cv-grid-header-right',
+    })
+
+    const summaryRow = screen.getByTestId('grid-pinned-bottom-row-__summary__')
+    expect(summaryRow.getAttribute('data-row-classes')).toContain('sw-grid-row-summary')
+    expect(summaryRow.querySelector('[data-slot="grid-tree-summary-label"]')?.textContent).toBe('总计')
+    // Total budget across ASM-1 subtree: 30 + 12 + 8 = 50
+    expect(summaryRow.querySelector('[data-col="budget"]')?.textContent).toBe('50')
+  })
+
+  it('renders attachedRows indented under parent and hides them when parent collapses', async () => {
+    installAgGridMock()
+    render(
+      <CollectionGridTree<Item>
+        label="替代料树"
+        tree={{ nodes: richTreeNodes, columns: sampleTreeColumns, defaultExpandedLevel: 4 }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+      />,
+    )
+
+    const attachedRow = await screen.findByTestId('grid-row-ALT-A1')
+    expect(attachedRow.getAttribute('data-row-classes')).toContain('sw-grid-row-attached')
+    expect(attachedRow.querySelector('[data-slot="tree-attached-badge"]')?.textContent).toBe('替代')
+    expect(attachedRow.querySelector('[data-col="status"]')?.textContent).toBe('认证备选')
+    expect(attachedRow.querySelector('[data-col="budget"]')?.textContent).toBe('26')
+
+    // Collapse SUB-1 -> both PART-A and its attached row ALT-A1 disappear
+    const sub1Toggle = screen.getByTestId('grid-row-SUB-1').querySelector('[data-slot="grid-tree-toggle"]')!
+    fireEvent.click(sub1Toggle)
+    expect(screen.queryByTestId('grid-row-PART-A')).toBeNull()
+    expect(screen.queryByTestId('grid-row-ALT-A1')).toBeNull()
+
+    // Expand SUB-1 again -> ALT-A1 reappears
+    fireEvent.click(screen.getByTestId('grid-row-SUB-1').querySelector('[data-slot="grid-tree-toggle"]')!)
+    expect(screen.getByTestId('grid-row-ALT-A1')).toBeTruthy()
+  })
+
+  it('auto-generates hierarchical outline numbers when showOutline is enabled', async () => {
+    installAgGridMock()
+    render(
+      <CollectionGridTree<Item>
+        label="大纲树"
+        tree={{ nodes: richTreeNodes, columns: sampleTreeColumns, showOutline: true, defaultExpandedLevel: 4 }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-ASM-1')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-ASM-1').querySelector('[data-slot="tree-outline"]')?.textContent).toBe('1')
+    expect(screen.getByTestId('grid-row-SUB-1').querySelector('[data-slot="tree-outline"]')?.textContent).toBe('1.1')
+    expect(screen.getByTestId('grid-row-PART-A').querySelector('[data-slot="tree-outline"]')?.textContent).toBe('1.1.1')
+    expect(screen.getByTestId('grid-row-PART-B').querySelector('[data-slot="tree-outline"]')?.textContent).toBe('1.1.2')
+    expect(screen.getByTestId('grid-row-SUB-2').querySelector('[data-slot="tree-outline"]')?.textContent).toBe('1.2')
+    expect(screen.getByTestId('grid-row-PART-B-DUP').querySelector('[data-slot="tree-outline"]')?.textContent).toBe('1.2.1')
+  })
+
+  it('supports subtree focus-drill with breadcrumb navigation and reset to full tree', async () => {
+    installAgGridMock()
+    const onFocusChange = vi.fn()
+    render(
+      <CollectionGridTree<Item>
+        label="聚焦树"
+        tree={{
+          nodes: richTreeNodes,
+          columns: sampleTreeColumns,
+          focusable: true,
+          onFocusChange,
+          defaultExpandedLevel: 4,
+        }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-SUB-1')).toBeTruthy()
+    const focusBtn = screen.getByRole('button', { name: '聚焦电源模组' })
+    fireEvent.click(focusBtn)
+
+    expect(onFocusChange).toHaveBeenCalledWith('SUB-1')
+    // Breadcrumb rendered with path 根 > 主控整机 > 电源模组
+    const breadcrumb = screen.getByRole('navigation', { name: '聚焦路径' })
+    expect(breadcrumb.textContent).toContain('主控整机')
+    expect(breadcrumb.textContent).toContain('电源模组')
+    // Only SUB-1 subtree visible; SUB-2 hidden
+    expect(screen.getByTestId('grid-row-SUB-1')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-PART-A')).toBeTruthy()
+    expect(screen.queryByTestId('grid-row-SUB-2')).toBeNull()
+
+    // Reset back to full tree
+    fireEvent.click(screen.getByRole('button', { name: '返回全树' }))
+    expect(onFocusChange).toHaveBeenCalledWith(null)
+    expect(screen.getByTestId('grid-row-SUB-2')).toBeTruthy()
+  })
+
+  it('switches cleanly across all 4 viewModes: tree, flat, single, and rollup', async () => {
+    installAgGridMock()
+    const onViewModeChange = vi.fn()
+    render(
+      <CollectionGridTree<Item>
+        label="多态树表"
+        tree={{
+          nodes: richTreeNodes,
+          columns: sampleTreeColumns,
+          viewModes: ['tree', 'flat', 'single', 'rollup'],
+          rollupBy: node => (!node.children ? node.title : null),
+          rollupSumKeys: ['budget'],
+          onViewModeChange,
+          defaultExpandedLevel: 4,
+        }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+      />,
+    )
+
+    // 1. tree mode
+    expect(await screen.findByTestId('grid-row-ASM-1')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-PART-A')).toBeTruthy()
+
+    // 2. flat mode: leaves only with parent path
+    fireEvent.click(screen.getByRole('button', { name: '平铺' }))
+    expect(onViewModeChange).toHaveBeenCalledWith('flat')
+    expect(screen.queryByTestId('grid-row-ASM-1')).toBeNull()
+    expect(screen.getByTestId('grid-row-PART-A')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-PART-A').querySelector('[data-slot="grid-tree-path"]')?.textContent).toBe('主控整机 / 电源模组')
+
+    // 3. single mode: direct children of root ASM-1 only (SUB-1, SUB-2)
+    fireEvent.click(screen.getByRole('button', { name: '单层' }))
+    expect(onViewModeChange).toHaveBeenCalledWith('single')
+    expect(screen.getByTestId('grid-row-SUB-1')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-SUB-2')).toBeTruthy()
+    expect(screen.queryByTestId('grid-row-PART-A')).toBeNull()
+
+    // 4. rollup mode: merges two '固态电容' occurrences (12 + 8 = 20) and expands details
+    fireEvent.click(screen.getByRole('button', { name: '汇总' }))
+    expect(onViewModeChange).toHaveBeenCalledWith('rollup')
+    const rolledCap = screen.getByTestId('grid-row-PART-B')
+    expect(rolledCap.querySelector('[data-col="budget"]')?.textContent).toBe('20')
+    const mergeBtn = rolledCap.querySelector('[data-slot="tree-rollup-toggle"]')!
+    expect(mergeBtn.textContent).toBe('跨 2 处合并')
+    fireEvent.click(mergeBtn)
+    expect(screen.getByTestId('grid-row-rollup:固态电容:PART-B:0')).toBeTruthy()
+    expect(screen.getByTestId('grid-row-rollup:固态电容:PART-B-DUP:1')).toBeTruthy()
+  })
+
+  it('supports multi-select checkboxes and BulkActionBar in CollectionView grid tree mode', async () => {
+    const { api } = installAgGridMock()
+    const onBulkExport = vi.fn()
+    render(
+      <CollectionView<Item>
+        label="研发项目"
+        items={sampleItems}
+        getItemId={item => item.id}
+        columns={sampleColumns}
+        modes={['tree']}
+        tableEngine="grid"
+        tree={{
+          nodes: sampleTreeNodes,
+          columns: sampleTreeColumns,
+          defaultExpandedLevel: 3,
+        }}
+        bulkActions={(selected, clear) => (
+          <button type="button" onClick={() => { onBulkExport(selected.map(i => i.id)); clear() }}>
+            批量导出
+          </button>
+        )}
+      />,
+    )
+
+    expect(await screen.findByTestId('grid-row-RD-101')).toBeTruthy()
+    expect(lastGridProps?.rowSelection).toMatchObject({
+      mode: 'multiRow',
+      checkboxes: true,
+      headerCheckbox: true,
+    })
+
+    // Simulate selecting RD-101 & RD-102 in AG Grid
+    const rd101Row = lastGridProps!.rowData!.find(r => r.id === 'RD-101')
+    const rd102Row = lastGridProps!.rowData!.find(r => r.id === 'RD-102')
+    mockSelectedRows = [rd101Row, rd102Row]
+    lastGridProps?.onSelectionChanged?.({ api })
+
+    // BulkActionBar appears with selected count and fires action
+    const bulkBtn = await screen.findByRole('button', { name: '批量导出' })
+    fireEvent.click(bulkBtn)
+    expect(onBulkExport).toHaveBeenCalledWith(['RD-101', 'RD-102'])
+  })
+
+  it('supports controlled expandedIds/onExpandedIdsChange and ArrowRight/ArrowLeft keyboard navigation', async () => {
+    installAgGridMock()
+    const onExpandedIdsChange = vi.fn()
+    const { rerender } = render(
+      <CollectionGridTree<Item>
+        label="键盘树"
+        tree={{ nodes: richTreeNodes, columns: sampleTreeColumns }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+        expandedIds={['ASM-1']}
+        onExpandedIdsChange={onExpandedIdsChange}
+      />,
+    )
+
+    // Controlled expandedIds=['ASM-1']: SUB-1 and SUB-2 visible, PART-A hidden
+    expect(await screen.findByTestId('grid-row-SUB-1')).toBeTruthy()
+    expect(screen.queryByTestId('grid-row-PART-A')).toBeNull()
+
+    // ArrowRight on collapsed SUB-1 -> requests expanding SUB-1
+    fireEvent.keyDown(screen.getByTestId('grid-row-SUB-1'), { key: 'ArrowRight' })
+    expect(onExpandedIdsChange).toHaveBeenCalledWith(['ASM-1', 'SUB-1'])
+
+    // Rerender with SUB-1 expanded
+    onExpandedIdsChange.mockClear()
+    rerender(
+      <CollectionGridTree<Item>
+        label="键盘树"
+        tree={{ nodes: richTreeNodes, columns: sampleTreeColumns }}
+        nodes={richTreeNodes}
+        columns={sampleTreeColumns}
+        activeId={null}
+        canOpen
+        onSelect={vi.fn()}
+        expandedIds={['ASM-1', 'SUB-1']}
+        onExpandedIdsChange={onExpandedIdsChange}
+      />,
+    )
+
+    expect(screen.getByTestId('grid-row-PART-A')).toBeTruthy()
+
+    // ArrowRight on already-expanded SUB-1 -> focuses first child (PART-A at index 2)
+    fireEvent.keyDown(screen.getByTestId('grid-row-SUB-1'), { key: 'ArrowRight' })
+    expect(mockSetFocusedCell).toHaveBeenCalledWith(2, '__tree__')
+
+    // ArrowLeft on leaf PART-A -> jumps focus back to parent SUB-1 (index 1)
+    mockSetFocusedCell.mockClear()
+    fireEvent.keyDown(screen.getByTestId('grid-row-PART-A'), { key: 'ArrowLeft' })
+    expect(mockSetFocusedCell).toHaveBeenCalledWith(1, '__tree__')
+
+    // ArrowLeft on expanded SUB-1 -> collapses SUB-1
+    fireEvent.keyDown(screen.getByTestId('grid-row-SUB-1'), { key: 'ArrowLeft' })
+    expect(onExpandedIdsChange).toHaveBeenCalledWith(['ASM-1'])
   })
 })

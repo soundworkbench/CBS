@@ -1002,6 +1002,9 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
             onVisibleIdsChange={ids => { setTreeOrder(ids); tree.onVisibleIdsChange?.(ids) }}
             density={density}
             height={gridHeight}
+            selectable={!!bulkActions}
+            selectedIds={context.selectedIds}
+            onSelectedIdsChange={context.onSelectedIdsChange}
           />
         </React.Suspense>
       }
@@ -1161,7 +1164,7 @@ export function CollectionView<T>(props: CollectionViewProps<T>) {
       nextOffset={(paged || totalCount !== undefined ? start + pageSize! < (paged ? ordered.length : totalCount!) : items.length >= pageSize!)
         ? start + pageSize! : null} />}
     {footer}
-    {bulkActions && (mode === 'list' || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
+    {bulkActions && (mode === 'list' || (mode === 'tree' && tableEngine === 'grid') || renderers?.[mode]) && <BulkActionBar selectedCount={selected.length}
       onClear={clearSelection} drawerOpen={drawerOpen} blockedReason={blocked}>
       {!blocked && bulkActions(selected, clearSelection)}
     </BulkActionBar>}
