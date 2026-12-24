@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
@@ -141,10 +144,41 @@ describe('CRM route integration in workbench-web', () => {
         const root = view?.querySelector('.sw-crm-root');
         expect(root).not.toBeNull();
         expect(root?.textContent).toContain(expectedLabel);
-        expect(root?.textContent ?? '').toMatch(expectedKey === 'leads' || expectedKey === 'accounts' ? /系统蓝图/ : expectedKey === 'deals' ? /系统蓝图|尚未开放/ : /尚未开放/);
+        expect(root?.textContent ?? '').toMatch(
+          expectedKey === 'leads' || expectedKey === 'accounts' || expectedKey === 'deals'
+            ? /系统蓝图/
+            : /尚未开放/,
+        );
       });
     },
   );
+
+  it('registers every clientChunk declared in plugins/crm/package.json in planning-chunk-loader.ts', () => {
+    const testDir = path.dirname(fileURLToPath(import.meta.url));
+    const repoRoot = path.resolve(testDir, '../../..');
+    const crmPkg = JSON.parse(readFileSync(path.join(repoRoot, 'plugins/crm/package.json'), 'utf8')) as {
+      clientChunks?: Record<string, string>;
+    };
+    const loaderSource = readFileSync(
+      path.join(repoRoot, 'apps/workbench-web/src/planning-chunk-loader.ts'),
+      'utf8',
+    );
+
+    const chunkEntries = Object.entries(crmPkg.clientChunks ?? {});
+    expect(chunkEntries.length).toBeGreaterThanOrEqual(1);
+
+    for (const [chunkId, relPath] of chunkEntries) {
+      const importPath = `../../../plugins/crm/${relPath.replace(/\.tsx?$/, '')}`;
+      const escapedChunkId = chunkId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedImportPath = importPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(
+        `case\\s+['"]${escapedChunkId}['"]\\s*:\\s*return\\s+import\\(['"]${escapedImportPath}['"]\\)`,
+      );
+      expect(loaderSource, `Missing or mismatched CRM chunk mapping for "${chunkId}" -> "${importPath}"`).toMatch(
+        pattern,
+      );
+    }
+  });
 
   it('redirects /crm/blueprint smoothly to /blueprint/crm', async () => {
     stubSessionFetch();
