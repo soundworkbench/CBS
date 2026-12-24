@@ -28,25 +28,25 @@ export const WEEKLY_ROW_HEIGHT_OPTIONS: ReadonlyArray<{ value: WeeklyRowHeight; 
 ];
 
 export const WEEKLY_MIN_COL_WIDTHS: Record<string, number> = {
-  project: 140,
-  owner: 88,
-  stage: 88,
-  required: 96,
-  completed: 140,
-  nextPlan: 140,
-  risks: 140,
-  actions: 120,
+  project: 124,
+  owner: 74,
+  stage: 74,
+  required: 84,
+  completed: 126,
+  nextPlan: 126,
+  risks: 126,
+  actions: 148,
 };
 
 const DEFAULT_COL_WIDTHS: Record<string, number> = {
-  project: 200,
-  owner: 108,
-  stage: 96,
-  required: 108,
+  project: 184,
+  owner: 92,
+  stage: 82,
+  required: 94,
   completed: 240,
-  nextPlan: 240,
-  risks: 240,
-  actions: 156,
+  nextPlan: 224,
+  risks: 224,
+  actions: 164,
 };
 
 export function minWidthForColumn(key: string): number {
@@ -96,7 +96,7 @@ export function writeWeeklyColWidths(widths: Record<string, number>): void {
 function cellStyleForRowHeight(rowHeight: WeeklyRowHeight, width?: number, minWidth?: number): React.CSSProperties {
   const base: React.CSSProperties = {
     verticalAlign: rowHeight === 'compact' ? 'middle' : 'top',
-    padding: rowHeight === 'compact' ? '4px 10px' : rowHeight === 'comfortable' ? '14px 12px' : '10px 12px',
+    padding: rowHeight === 'compact' ? '4px 8px' : rowHeight === 'comfortable' ? '14px 10px' : '10px 10px',
     lineHeight: rowHeight === 'compact' ? 1.35 : rowHeight === 'comfortable' ? 1.65 : 1.5,
   };
   if (width) {
@@ -222,6 +222,7 @@ export function WeeklyBoardTable({
                   data-weekly-col={col.key}
                   style={{
                     position: 'relative',
+                    paddingInline: 10,
                     minWidth,
                     ...(width ? { width } : {}),
                   }}
