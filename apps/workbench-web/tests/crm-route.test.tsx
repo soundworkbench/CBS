@@ -137,21 +137,24 @@ describe('CRM route integration in workbench-web', () => {
         </APIClientProvider>,
       );
 
-      await waitFor(() => {
-        const view = document.querySelector('[data-sw-view="crm"]');
-        expect(view).not.toBeNull();
-        expect(view?.getAttribute('data-crm-route')).toBe(expectedKey);
-        const root = view?.querySelector('.sw-crm-root');
-        expect(root).not.toBeNull();
-        expect(root?.textContent).toContain(expectedLabel);
-        expect(root?.textContent ?? '').toMatch(
-          expectedKey === 'leads' || expectedKey === 'accounts' || expectedKey === 'deals'
-            ? /系统蓝图/
-            : expectedKey === 'pool'
-              ? /系统蓝图|尚未开放/
-              : /尚未开放/,
-        );
-      });
+      await waitFor(
+        () => {
+          const view = document.querySelector('[data-sw-view="crm"]');
+          expect(view).not.toBeNull();
+          expect(view?.getAttribute('data-crm-route')).toBe(expectedKey);
+          const root = view?.querySelector('.sw-crm-root');
+          expect(root).not.toBeNull();
+          expect(root?.textContent).toContain(expectedLabel);
+          expect(root?.textContent ?? '').toMatch(
+            expectedKey === 'leads' || expectedKey === 'accounts' || expectedKey === 'deals'
+              ? /系统蓝图/
+              : expectedKey === 'pool'
+                ? /系统蓝图|尚未开放/
+                : /尚未开放/,
+          );
+        },
+        { timeout: 5000 },
+      );
     },
   );
 

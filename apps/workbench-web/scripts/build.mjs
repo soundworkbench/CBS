@@ -48,6 +48,48 @@ assert.equal(
   `Expected exactly 1 vendor-lucide chunk in dist/wb-assets, got ${lucideChunks.length}: ${jsFiles.join(', ')}`,
 );
 
+const entryChunks = jsFiles.filter((file) => file.startsWith('index-'));
+assert.equal(
+  entryChunks.length,
+  1,
+  `Expected exactly 1 index entry chunk in dist/wb-assets, got ${entryChunks.length}: ${jsFiles.join(', ')}`,
+);
+
+const ENTRY_FORBIDDEN_PATTERNS = [
+  { name: 'zod (ZodParsedType)', pattern: /\bZodParsedType\b/ },
+  { name: 'zod (ZodIssueCode)', pattern: /\bZodIssueCode\b/ },
+  { name: 'zod (invalid_intersection_types)', pattern: /\binvalid_intersection_types\b/ },
+  { name: 'zod (unrecognized_keys)', pattern: /\bunrecognized_keys\b/ },
+  { name: 'zod (addIssueToContext)', pattern: /\baddIssueToContext\b/ },
+  { name: 'duplicate shell CSS (.sw-shell-root[data-theme="dark"])', pattern: /\.sw-shell-root\[data-theme="dark"\]/ },
+  { name: 'duplicate shell CSS (.sw-inset-sidebar{)', pattern: /\.sw-inset-sidebar\{/ },
+];
+
+const entryChunkContent = readFileSync(path.join(assetsDir, entryChunks[0]), 'utf8');
+for (const { name, pattern } of ENTRY_FORBIDDEN_PATTERNS) {
+  assert(!pattern.test(entryChunkContent), `Forbidden regression "${name}" found in entry chunk ${entryChunks[0]}`);
+}
+
+const entryCssChunks = cssFiles.filter((file) => file.startsWith('index-'));
+assert.equal(
+  entryCssChunks.length,
+  1,
+  `Expected exactly 1 index CSS bundle in dist/wb-assets, got ${entryCssChunks.length}: ${cssFiles.join(', ')}`,
+);
+const entryCssContent = readFileSync(path.join(assetsDir, entryCssChunks[0]), 'utf8');
+for (const expectedPattern of [
+  /\.sw-shell-root\[data-theme=["']?dark["']?\]/,
+  /\.sw-shell-root\[data-theme=["']?light["']?\]/,
+  /\.sw-bootstrap/,
+  /max-width:\s*959px/,
+  /max-width:\s*760px/,
+]) {
+  assert(
+    expectedPattern.test(entryCssContent),
+    `Expected shell style pattern ${expectedPattern} missing from ${entryCssChunks[0]}`,
+  );
+}
+
 const FORBIDDEN_PATTERNS = [
   { name: 'requirejs', pattern: /\brequirejs\b/i },
   { name: 'define.amd', pattern: /\bdefine\.amd\b/ },

@@ -1,6 +1,7 @@
 import { workbenchRegistry, type WorkbenchViewer } from '../../../plugins/workbench-shell/src/shared/browser-registry';
 import { isBusinessDomain } from '../../../plugins/workbench-shell/src/shared/catalog';
-import { invokePrefetch, menuLinks, pathWithin, type WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
+import type { WorkbenchDomain } from '../../../plugins/workbench-shell/src/shared/registration';
+import { invokePrefetch, menuLinks, pathWithin } from '../../../plugins/workbench-shell/src/shared/validation-lite';
 import { preloadView } from './view-loaders';
 
 export type PrefetchIntent = 'hover' | 'idle';
